@@ -134,8 +134,6 @@ const SaveNewPolicyModal = ({
       ({
         id: -1,
         fleet_id: policyTeamId ?? null,
-        calendar_events_enabled: false,
-        conditional_access_enabled: false,
         continuous_automations_enabled: false,
       } as IPolicy),
     [policyTeamId]
@@ -386,11 +384,11 @@ const SaveNewPolicyModal = ({
             >
               <TooltipWrapper
                 tipContent={
-                  <p>
+                  <>
                     If automations are turned on, this information is included.
                     If Okta conditional access is configured, end users can
                     never bypass critical policies.
-                  </p>
+                  </>
                 }
               >
                 Critical

@@ -169,7 +169,7 @@ func (svc *Service) getVPPTokenByID(ctx context.Context, id *uint) (*fleet.VPPTo
 	}
 
 	if time.Now().After(token.RenewDate) {
-		return nil, fleet.NewUserMessageError(errors.New("Couldn't install. VPP token expired."), http.StatusUnprocessableEntity)
+		return nil, fleet.NewUserMessageError(fmt.Errorf("Couldn't install. VPP token %q is expired. Please renew it and try again.", token.Location), http.StatusUnprocessableEntity)
 	}
 
 	return token, nil
@@ -336,7 +336,7 @@ func vppLocationNotFoundError(location string) error {
 }
 
 func vppTokenExpiredError(tok *fleet.VPPTokenDB) error {
-	return fleet.NewInvalidArgumentError("app_store_apps", fmt.Sprintf("Couldn't apply. %q VPP token is expired. Please renew it.", tok.Location))
+	return fleet.NewInvalidArgumentError("app_store_apps", fmt.Sprintf("Couldn't apply. VPP token %q is expired. Please renew it and try again.", tok.Location))
 }
 
 // vppMissingAsset is an app that its token's assets don't include.
@@ -356,6 +356,21 @@ func vppAssetsMissingError(missing []vppMissingAsset) error {
 	lines := make([]string, 0, len(missing))
 	for _, m := range missing {
 		lines = append(lines, fmt.Sprintf(`Couldn't apply. App %q isn't available in the %q VPP token. Please purchase a license in Apple Business and try again.`, m.adamID, m.location))
+	}
+	return fleet.NewInvalidArgumentError("app_store_apps", strings.Join(lines, "\n"))
+}
+
+// vppAssetsMissingInAnyTokenError is the dry-run new-team equivalent of
+// vppAssetsMissingError: before the fleet exists its token can't be known, so
+// each missing app is blamed on the token set, not a specific location.
+func vppAssetsMissingInAnyTokenError(adamIDs []string) error {
+	if len(adamIDs) == 0 {
+		return nil
+	}
+	sort.Strings(adamIDs)
+	lines := make([]string, 0, len(adamIDs))
+	for _, adamID := range adamIDs {
+		lines = append(lines, fmt.Sprintf(`Couldn't apply. App %q isn't available in any VPP token. Please purchase a license in Apple Business and try again.`, adamID))
 	}
 	return fleet.NewInvalidArgumentError("app_store_apps", strings.Join(lines, "\n"))
 }
@@ -409,7 +424,14 @@ func vppBatchPayloadPlatforms(payload fleet.VPPBatchPayload) []fleet.Installable
 	case payload.Platform != "":
 		return []fleet.InstallableDevicePlatform{payload.Platform}
 	case isAdamID.MatchString(payload.AppStoreID):
-		return []fleet.InstallableDevicePlatform{fleet.MacOSPlatform, fleet.IOSPlatform, fleet.IPadOSPlatform}
+		platforms := []fleet.InstallableDevicePlatform{fleet.MacOSPlatform, fleet.IOSPlatform, fleet.IPadOSPlatform}
+		// This fan-out is speculative, so tvOS is only a candidate when the requested configuration is one tvOS can
+		// honor. Self-service is not: including it would reject the whole request over a platform the caller never
+		// asked for. Naming tvos explicitly still gets the validation error.
+		if !payload.SelfService {
+			platforms = append(platforms, fleet.TVOSPlatform)
+		}
+		return platforms
 	default:
 		return []fleet.InstallableDevicePlatform{fleet.MacOSPlatform}
 	}
@@ -458,12 +480,26 @@ func (svc *Service) validateVPPVersionNamesUnderCollation(ctx context.Context, v
 	return nil
 }
 
+// validateSelfServiceSupported rejects self-service for an Apple TV app. Apple TV has no browser and no Fleet Desktop,
+// so there is no surface an end user could install from.
+func validateSelfServiceSupported(platform fleet.InstallableDevicePlatform, selfService bool) error {
+	if selfService && platform == fleet.TVOSPlatform {
+		return fleet.NewInvalidArgumentError("self_service",
+			"Self-service isn't available for tvOS. Apple TVs have no end user interface to install from.")
+	}
+	return nil
+}
+
 // validateVPPBatchPayloadPlatform rejects a platform that cannot carry App
-// Store apps and the Fleet agent package, which Fleet manages itself.
-func validateVPPBatchPayloadPlatform(platform fleet.InstallableDevicePlatform, appStoreID string) error {
+// Store apps, self-service on a platform without it, and the Fleet agent package, which Fleet manages itself.
+func validateVPPBatchPayloadPlatform(platform fleet.InstallableDevicePlatform, appStoreID string, selfService bool) error {
 	if !platform.SupportsAppStoreApps() {
 		return fleet.NewInvalidArgumentError("app_store_apps.platform",
-			fmt.Sprintf("platform must be one of '%s', '%s', '%s', or '%s'", fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.MacOSPlatform, fleet.AndroidPlatform))
+			fmt.Sprintf("platform must be one of '%s', '%s', '%s', '%s', or '%s'", fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform, fleet.MacOSPlatform, fleet.AndroidPlatform))
+	}
+
+	if err := validateSelfServiceSupported(platform, selfService); err != nil {
+		return err
 	}
 
 	if platform == fleet.AndroidPlatform && strings.HasPrefix(appStoreID, fleetAgentPackagePrefix) {
@@ -540,10 +576,10 @@ func (svc *Service) dryRunValidateVPPAssetsForNewTeam(ctx context.Context, paylo
 			return ctxerr.Wrap(ctx, err, "validating app store app categories")
 		}
 		for _, platform := range vppBatchPayloadPlatforms(payload) {
-			if err := validateVPPBatchPayloadPlatform(platform, payload.AppStoreID); err != nil {
+			if err := validateVPPBatchPayloadPlatform(platform, payload.AppStoreID, payload.SelfService); err != nil {
 				return err
 			}
-			if platform == fleet.IOSPlatform || platform == fleet.IPadOSPlatform {
+			if fleet.IsAppleMDMOnlyPlatform(string(platform)) {
 				if err := validateVPPAutoUpdateWindow(payload.AutoUpdateEnabled, payload.AutoUpdateStartTime, payload.AutoUpdateEndTime); err != nil {
 					return ctxerr.Wrap(ctx, err, "invalid auto-update window for vpp app")
 				}
@@ -673,7 +709,7 @@ func (svc *Service) dryRunValidateVPPAssetsForNewTeam(ctx context.Context, paylo
 		}
 	}
 	if unexpired == 0 {
-		return fleet.NewUserMessageError(errors.New("Couldn't install. VPP token expired."), http.StatusUnprocessableEntity)
+		return fleet.NewInvalidArgumentError("app_store_apps", "Couldn't apply. All VPP tokens are expired. Please renew one and try again.")
 	}
 	if readable == 0 {
 		return ctxerr.Wrap(ctx, fetchErr, "unable to retrieve assets")
@@ -685,12 +721,7 @@ func (svc *Service) dryRunValidateVPPAssetsForNewTeam(ctx context.Context, paylo
 			missing = append(missing, adamID)
 		}
 	}
-	if len(missing) != 0 {
-		sort.Strings(missing)
-		reqErr := ctxerr.Errorf(ctx, "requested app not available on vpp account: %s", strings.Join(missing, ", "))
-		return fleet.NewUserMessageError(reqErr, http.StatusUnprocessableEntity)
-	}
-	return nil
+	return vppAssetsMissingInAnyTokenError(missing)
 }
 
 func (svc *Service) BatchAssociateVPPApps(ctx context.Context, teamName string, payloads []fleet.VPPBatchPayload, dryRun bool) ([]fleet.VPPAppResponse, []string, error) {
@@ -753,61 +784,29 @@ func (svc *Service) BatchAssociateVPPApps(ctx context.Context, teamName string, 
 
 		if payload.Platform == "" && isAdamID.MatchString(payload.AppStoreID) {
 			// add all possible Apple platforms, we'll remove the ones that this app doesn't support later
-			for _, p := range []fleet.InstallableDevicePlatform{fleet.MacOSPlatform, fleet.IOSPlatform, fleet.IPadOSPlatform} {
+			for _, p := range vppBatchPayloadPlatforms(payload) {
 				expandedPlatforms[fleet.VPPAppID{AdamID: payload.AppStoreID, Platform: p}] = struct{}{}
+				entry := fleet.VPPBatchPayloadWithPlatform{
+					AppStoreID:          payload.AppStoreID,
+					VersionName:         payload.VersionName,
+					SelfService:         payload.SelfService,
+					InstallDuringSetup:  payload.InstallDuringSetup,
+					Platform:            p,
+					Location:            payload.Location,
+					LabelsExcludeAny:    payload.LabelsExcludeAny,
+					LabelsIncludeAny:    payload.LabelsIncludeAny,
+					LabelsIncludeAll:    payload.LabelsIncludeAll,
+					Categories:          payload.Categories,
+					DisplayName:         payload.DisplayName,
+					AutoUpdateEnabled:   payload.AutoUpdateEnabled,
+					AutoUpdateStartTime: payload.AutoUpdateStartTime,
+					AutoUpdateEndTime:   payload.AutoUpdateEndTime,
+				}
+				if p.SupportsManagedAppConfiguration() {
+					entry.Configuration = payload.Configuration
+				}
+				payloadsWithPlatform = append(payloadsWithPlatform, entry)
 			}
-			payloadsWithPlatform = append(payloadsWithPlatform,
-				fleet.VPPBatchPayloadWithPlatform{
-					AppStoreID:          payload.AppStoreID,
-					VersionName:         payload.VersionName,
-					SelfService:         payload.SelfService,
-					InstallDuringSetup:  payload.InstallDuringSetup,
-					Platform:            fleet.MacOSPlatform,
-					Location:            payload.Location,
-					LabelsExcludeAny:    payload.LabelsExcludeAny,
-					LabelsIncludeAny:    payload.LabelsIncludeAny,
-					LabelsIncludeAll:    payload.LabelsIncludeAll,
-					Categories:          payload.Categories,
-					DisplayName:         payload.DisplayName,
-					AutoUpdateEnabled:   payload.AutoUpdateEnabled,
-					AutoUpdateStartTime: payload.AutoUpdateStartTime,
-					AutoUpdateEndTime:   payload.AutoUpdateEndTime,
-				},
-				fleet.VPPBatchPayloadWithPlatform{
-					AppStoreID:          payload.AppStoreID,
-					VersionName:         payload.VersionName,
-					SelfService:         payload.SelfService,
-					InstallDuringSetup:  payload.InstallDuringSetup,
-					Platform:            fleet.IOSPlatform,
-					Location:            payload.Location,
-					LabelsExcludeAny:    payload.LabelsExcludeAny,
-					LabelsIncludeAny:    payload.LabelsIncludeAny,
-					LabelsIncludeAll:    payload.LabelsIncludeAll,
-					Categories:          payload.Categories,
-					DisplayName:         payload.DisplayName,
-					Configuration:       payload.Configuration,
-					AutoUpdateEnabled:   payload.AutoUpdateEnabled,
-					AutoUpdateStartTime: payload.AutoUpdateStartTime,
-					AutoUpdateEndTime:   payload.AutoUpdateEndTime,
-				},
-				fleet.VPPBatchPayloadWithPlatform{
-					AppStoreID:          payload.AppStoreID,
-					VersionName:         payload.VersionName,
-					SelfService:         payload.SelfService,
-					InstallDuringSetup:  payload.InstallDuringSetup,
-					Platform:            fleet.IPadOSPlatform,
-					Location:            payload.Location,
-					LabelsExcludeAny:    payload.LabelsExcludeAny,
-					LabelsIncludeAny:    payload.LabelsIncludeAny,
-					LabelsIncludeAll:    payload.LabelsIncludeAll,
-					Categories:          payload.Categories,
-					DisplayName:         payload.DisplayName,
-					Configuration:       payload.Configuration,
-					AutoUpdateEnabled:   payload.AutoUpdateEnabled,
-					AutoUpdateStartTime: payload.AutoUpdateStartTime,
-					AutoUpdateEndTime:   payload.AutoUpdateEndTime,
-				},
-			)
 			continue
 		}
 
@@ -877,7 +876,7 @@ func (svc *Service) BatchAssociateVPPApps(ctx context.Context, teamName string, 
 			if payload.Platform == "" {
 				payload.Platform = fleet.MacOSPlatform
 			}
-			if err := validateVPPBatchPayloadPlatform(payload.Platform, payload.AppStoreID); err != nil {
+			if err := validateVPPBatchPayloadPlatform(payload.Platform, payload.AppStoreID, payload.SelfService); err != nil {
 				return nil, nil, err
 			}
 
@@ -962,7 +961,7 @@ func (svc *Service) BatchAssociateVPPApps(ctx context.Context, teamName string, 
 				AutoUpdateStartTime: payload.AutoUpdateStartTime,
 				AutoUpdateEndTime:   payload.AutoUpdateEndTime,
 			}
-			if payload.Platform == fleet.IOSPlatform || payload.Platform == fleet.IPadOSPlatform {
+			if fleet.IsAppleMDMOnlyPlatform(string(payload.Platform)) {
 				if appStoreApp.AutoUpdateEnabled == nil {
 					appStoreApp.AutoUpdateEnabled = new(false)
 				}
@@ -986,22 +985,22 @@ func (svc *Service) BatchAssociateVPPApps(ctx context.Context, teamName string, 
 					if err := fleet.ValidateAndroidAppConfiguration(payload.Configuration); err != nil {
 						return nil, nil, err
 					}
-					if err := svc.ds.ValidateReferencedCustomHostVitals(ctx, []string{string(payload.Configuration)}); err != nil {
-						if !fleet.IsInvalidReferencedCustomHostVitalsError(err) {
-							return nil, nil, ctxerr.Wrap(ctx, err, "validating referenced custom host vitals")
-						}
-						return nil, nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("configuration", err.Error()))
+					if err := svc.validateAppConfigCustomHostVitals(ctx, payload.Configuration); err != nil {
+						return nil, nil, err
 					}
 				}
 				appStoreApp.Configuration = payload.Configuration
 				incomingAndroidApps = append(incomingAndroidApps, appStoreApp)
-			case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.MacOSPlatform:
-				if payload.Configuration != nil && payload.Platform != fleet.MacOSPlatform {
+			case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform, fleet.MacOSPlatform:
+				if payload.Configuration != nil && payload.Platform.SupportsManagedAppConfiguration() {
 					var plist string
 					if err := json.Unmarshal(payload.Configuration, &plist); err != nil {
 						return nil, nil, fleet.NewInvalidArgumentError("configuration", "expected configuration as a JSON string containing the XML")
 					}
 					if err := fleet.ValidateAppleAppConfiguration([]byte(plist)); err != nil {
+						return nil, nil, err
+					}
+					if err := svc.validateAppConfigCustomHostVitals(ctx, []byte(plist)); err != nil {
 						return nil, nil, err
 					}
 					appStoreApp.Configuration = []byte(plist)
@@ -1144,7 +1143,7 @@ func (svc *Service) BatchAssociateVPPApps(ctx context.Context, teamName string, 
 		macOSVersionCountByAdamID[app.AdamID]++
 		if macOSVersionCountByAdamID[app.AdamID] > 1 {
 			return nil, nil, fleet.NewInvalidArgumentError("app_store_apps.versions",
-				fmt.Sprintf("Couldn't edit app store app (%s). macOS App Store apps can only have one version. Set \"platform\" to add versions for iOS or iPadOS only.", app.AdamID))
+				fmt.Sprintf("Couldn't edit app store app (%s). macOS App Store apps can only have one version. Set \"platform\" to add versions for iOS, iPadOS, or tvOS only.", app.AdamID))
 		}
 	}
 	allPlatformApps = validPlatformApps
@@ -1305,7 +1304,10 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 
 	if !appID.Platform.SupportsAppStoreApps() {
 		return nil, fleet.NewInvalidArgumentError("platform",
-			fmt.Sprintf("platform must be one of '%s', '%s', '%s', or '%s'", fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.MacOSPlatform, fleet.AndroidPlatform))
+			fmt.Sprintf("platform must be one of '%s', '%s', '%s', '%s', or '%s'", fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform, fleet.MacOSPlatform, fleet.AndroidPlatform))
+	}
+	if err := validateSelfServiceSupported(appID.Platform, appID.SelfService); err != nil {
+		return nil, err
 	}
 	if appID.Platform == fleet.AndroidPlatform && appID.VPPTokenID != nil {
 		return nil, fleet.NewInvalidArgumentError("vpp_token_id", "Couldn't add software. vpp_token_id isn't supported for Android apps.")
@@ -1316,8 +1318,8 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 		}
 	}
 
-	// Auto-update is iOS/iPadOS only. Validate here and clear on other platforms; the datastore stores whatever strings arrive, and gitops/API bypass the FE validator.
-	if appID.Platform == fleet.IOSPlatform || appID.Platform == fleet.IPadOSPlatform {
+	// Auto-update is iOS/iPadOS/tvOS only. Validate here and clear on other platforms; the datastore stores whatever strings arrive, and gitops/API bypass the FE validator.
+	if fleet.IsAppleMDMOnlyPlatform(string(appID.Platform)) {
 		if appID.AutoUpdateEnabled != nil && *appID.AutoUpdateEnabled {
 			schedule := fleet.SoftwareAutoUpdateSchedule{
 				AutoUpdateEnabled:   appID.AutoUpdateEnabled,
@@ -1436,11 +1438,8 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 		}
 
 		if appID.Configuration != nil {
-			if err := svc.ds.ValidateReferencedCustomHostVitals(ctx, []string{string(appID.Configuration)}); err != nil {
-				if !fleet.IsInvalidReferencedCustomHostVitalsError(err) {
-					return nil, ctxerr.Wrap(ctx, err, "validating referenced custom host vitals")
-				}
-				return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("configuration", err.Error()))
+			if err := svc.validateAppConfigCustomHostVitals(ctx, appID.Configuration); err != nil {
+				return nil, err
 			}
 		}
 
@@ -1548,7 +1547,7 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 						assetMD.Attributes.Name, teamName),
 				}, "vpp app conflicts with existing software installer")
 			}
-		} else if appID.Platform == fleet.IOSPlatform || appID.Platform == fleet.IPadOSPlatform {
+		} else if fleet.IsAppleMDMOnlyPlatform(string(appID.Platform)) {
 			// Check if an in-house app (IPA) with the same bundle identifier already exists
 			exists, err := svc.ds.CheckConflictingInHouseAppExists(ctx, teamID, appFromApple.BundleIdentifier, string(appID.Platform))
 			if err != nil {
@@ -1586,12 +1585,15 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 	// update or remove it), so here we ignore it too if it is nil.
 	if appID.Configuration != nil {
 		switch appID.Platform {
-		case fleet.IOSPlatform, fleet.IPadOSPlatform:
+		case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform:
 			var plist string
 			if err := json.Unmarshal(appID.Configuration, &plist); err != nil {
 				return nil, fleet.NewInvalidArgumentError("configuration", "expected configuration as a JSON string containing the XML")
 			}
 			if err := fleet.ValidateAppleAppConfiguration([]byte(plist)); err != nil {
+				return nil, err
+			}
+			if err := svc.validateAppConfigCustomHostVitals(ctx, []byte(plist)); err != nil {
 				return nil, err
 			}
 			app.Configuration = []byte(plist)
@@ -1882,18 +1884,24 @@ func (svc *Service) UpdateAppStoreApp(ctx context.Context, titleID uint, teamID 
 	if payload.SelfService != nil && meta.Platform != fleet.AndroidPlatform {
 		selfServiceVal = *payload.SelfService
 	}
+	if err := validateSelfServiceSupported(meta.Platform, selfServiceVal); err != nil {
+		return nil, nil, err
+	}
 	if meta.Platform == fleet.MacOSPlatform {
 		payload.Configuration = nil
 	}
 
-	// datastoreConfig holds the decoded plist for iOS/iPadOS; payload.Configuration stays in its incoming form for the activity below.
+	// datastoreConfig holds the decoded plist for iOS/iPadOS/tvOS; payload.Configuration stays in its incoming form for the activity below.
 	datastoreConfig := payload.Configuration
-	if payload.Configuration != nil && (meta.Platform == fleet.IOSPlatform || meta.Platform == fleet.IPadOSPlatform) {
+	if payload.Configuration != nil && meta.Platform.SupportsManagedAppConfiguration() {
 		var plist string
 		if err := json.Unmarshal(payload.Configuration, &plist); err != nil {
 			return nil, nil, fleet.NewInvalidArgumentError("configuration", "expected configuration as a JSON string containing the XML")
 		}
 		if err := fleet.ValidateAppleAppConfiguration([]byte(plist)); err != nil {
+			return nil, nil, err
+		}
+		if err := svc.validateAppConfigCustomHostVitals(ctx, []byte(plist)); err != nil {
 			return nil, nil, err
 		}
 		datastoreConfig = []byte(plist)
@@ -1977,11 +1985,8 @@ func (svc *Service) UpdateAppStoreApp(ctx context.Context, titleID uint, teamID 
 			return nil, nil, fleet.NewInvalidArgumentError("configuration", "Couldn't edit. Android web apps don't support configurations.")
 		}
 
-		if err := svc.ds.ValidateReferencedCustomHostVitals(ctx, []string{string(payload.Configuration)}); err != nil {
-			if !fleet.IsInvalidReferencedCustomHostVitalsError(err) {
-				return nil, nil, ctxerr.Wrap(ctx, err, "validating referenced custom host vitals")
-			}
-			return nil, nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("configuration", err.Error()))
+		if err := svc.validateAppConfigCustomHostVitals(ctx, payload.Configuration); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -2043,7 +2048,23 @@ func (svc *Service) UpdateAppStoreApp(ctx context.Context, titleID uint, teamID 
 		}
 	}
 
-	actLabelsInclAny, actLabelsExclAny, actLabelsInclAll := activitySoftwareLabelsFromValidatedLabels(validatedLabels)
+	// Build the activity's labels and configuration from the pre-update read and the request, not from
+	// the re-read above (which can hit a lagging replica): a partial edit keeps the stored values.
+	actLabelsInclAny, actLabelsExclAny, actLabelsInclAll := activitySoftwareLabelsFromSoftwareScopeLabels(meta.LabelsIncludeAny, meta.LabelsExcludeAny, meta.LabelsIncludeAll)
+	if validatedLabels != nil {
+		actLabelsInclAny, actLabelsExclAny, actLabelsInclAll = activitySoftwareLabelsFromValidatedLabels(validatedLabels)
+	}
+	actConfiguration := payload.Configuration
+	if actConfiguration == nil && len(meta.Configuration) > 0 {
+		actConfiguration = meta.Configuration
+		if meta.Platform.SupportsManagedAppConfiguration() {
+			wrapped, err := json.Marshal(string(meta.Configuration))
+			if err != nil {
+				return nil, nil, ctxerr.Wrap(ctx, err, "wrapping configuration for activity")
+			}
+			actConfiguration = wrapped
+		}
+	}
 
 	act := fleet.ActivityEditedAppStoreApp{
 		VPPToken:            actVPPToken,
@@ -2059,7 +2080,7 @@ func (svc *Service) UpdateAppStoreApp(ctx context.Context, titleID uint, teamID 
 		LabelsIncludeAll:    actLabelsInclAll,
 		SoftwareIconURL:     meta.IconURL,
 		SoftwareDisplayName: updatedAppMeta.DisplayName,
-		Configuration:       payload.Configuration,
+		Configuration:       actConfiguration,
 	}
 
 	act.VersionName = updatedAppMeta.VersionName
@@ -2071,10 +2092,10 @@ func (svc *Service) UpdateAppStoreApp(ctx context.Context, titleID uint, teamID 
 		}
 	}
 
-	// Wrap iOS / iPadOS plist as a JSON string for the response.
+	// Wrap the iOS / iPadOS / tvOS plist as a JSON string for the response.
 	if len(updatedAppMeta.Configuration) > 0 {
 		switch updatedAppMeta.Platform {
-		case fleet.IOSPlatform, fleet.IPadOSPlatform:
+		case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform:
 			wrapped, err := json.Marshal(string(updatedAppMeta.Configuration))
 			if err != nil {
 				return nil, nil, ctxerr.Wrap(ctx, err, "wrapping configuration for response")
@@ -2424,7 +2445,7 @@ func ReconcileAppStoreAppConfigurations(ctx context.Context, ds fleet.Datastore,
 	}
 
 	// Read every fleet's versions, so a host moved from another fleet gets an install only when the configuration differs
-	platforms := []fleet.InstallableDevicePlatform{fleet.IOSPlatform, fleet.IPadOSPlatform}
+	platforms := []fleet.InstallableDevicePlatform{fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform}
 	versionsByTitleIDByFleetID, err := ds.GetAppStoreAppVersionsByFleetAndTitle(ctx, platforms)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "get app store app versions")
@@ -2633,6 +2654,16 @@ func reconcileAppStoreAppConfigurations(ctx context.Context, ds fleet.Datastore,
 				}
 			}
 		}
+	}
+	return nil
+}
+
+func (svc *Service) validateAppConfigCustomHostVitals(ctx context.Context, config []byte) error {
+	if err := svc.ds.ValidateReferencedCustomHostVitals(ctx, []string{string(config)}); err != nil {
+		if !fleet.IsInvalidReferencedCustomHostVitalsError(err) {
+			return ctxerr.Wrap(ctx, err, "validating referenced custom host vitals")
+		}
+		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("configuration", err.Error()))
 	}
 	return nil
 }

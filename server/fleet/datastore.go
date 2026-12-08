@@ -85,6 +85,7 @@ type Datastore interface {
 	UserOrDeletedUserByID(ctx context.Context, id uint) (*User, error)
 	SaveUser(ctx context.Context, user *User) error
 	SaveUsers(ctx context.Context, users []*User) error
+	SetUserAdminForcedPasswordReset(ctx context.Context, userID uint, required bool) error
 	// DeleteUser permanently deletes the user identified by the provided ID.
 	DeleteUser(ctx context.Context, id uint) error
 	// DeleteUserIfNotLastAdmin atomically checks that the user being deleted
@@ -96,10 +97,13 @@ type Datastore interface {
 	SaveUserIfNotLastAdmin(ctx context.Context, user *User) error
 	// PendingEmailChange creates a record with a pending email change for a user identified by uid. The change record
 	// is keyed by a unique token. The token is emailed to the user with a link that they can use to confirm the change.
+	// It replaces any change the user had pending.
 	PendingEmailChange(ctx context.Context, userID uint, newEmail, token string) error
 	// ConfirmPendingEmailChange will confirm new email address identified by token is valid. The new email will be
-	// written to user record. userID is the ID of the user whose e-mail is being changed.
+	// written to user record. userID is the ID of the user whose e-mail is being changed. Expired changes can't be
+	// confirmed.
 	ConfirmPendingEmailChange(ctx context.Context, userID uint, token string) (string, error)
+	DeletePendingEmailChanges(ctx context.Context, userID uint) error
 
 	UserSettings(ctx context.Context, userID uint) (*UserSettings, error)
 
@@ -237,9 +241,6 @@ type Datastore interface {
 	// If a host is already not a member of a label then such label will be ignored.
 	RemoveLabelsFromHost(ctx context.Context, hostID uint, labelIDs []uint) error
 
-	// UpdateLabelMembershipByHostIDs updates the label membership for the given label with host
-	// IDs, applied in batches, then returns the updated label
-	UpdateLabelMembershipByHostIDs(ctx context.Context, label Label, hostIds []uint, teamFilter TeamFilter) (*Label, []uint, error)
 	// UpdateLabelMembershipByHostCriteria updates the label membership for the given label.
 	// It returns the IDs of hosts whose membership actually changed (added or
 	// removed), computed inside the update transaction, so callers (the
@@ -251,11 +252,17 @@ type Datastore interface {
 	UpdateLabelMembershipByHostCriteria(ctx context.Context, hvl HostVitalsLabel) (*Label, []uint, error)
 
 	NewLabel(ctx context.Context, label *Label, opts ...OptionalArg) (*Label, error)
+	// NewManualLabel creates a manual label with the given hosts as members, or fails without creating the label.
+	// It returns the label and the host IDs of its members.
+	NewManualLabel(ctx context.Context, label *Label, hostIDs []uint, teamFilter TeamFilter) (*Label, []uint, error)
 	// SaveLabel updates the label and returns the label and an array of host IDs
 	// members of this label, or an error. When hostIDs is non-nil, the label's
 	// manual membership is replaced with exactly those hosts.
 	SaveLabel(ctx context.Context, label *Label, hostIDs []uint, teamFilter TeamFilter) (*LabelWithTeamName, []uint, error)
 	DeleteLabel(ctx context.Context, id uint) error
+	// CleanupOrphanedLabelMembership deletes label_membership rows of labels that no longer exist: the ones an
+	// interrupted label deletion left behind, and the ones hosts reported after the label was deleted.
+	CleanupOrphanedLabelMembership(ctx context.Context) error
 	// Label returns the label and an array of host IDs members of this label, or an error.
 	Label(ctx context.Context, lid uint, teamFilter TeamFilter) (*LabelWithTeamName, []uint, error)
 	// LabelMembershipHostIDs returns every host_id row in label_membership for
@@ -343,7 +350,7 @@ type Datastore interface {
 	CleanupIncomingHosts(ctx context.Context, now time.Time) ([]uint, error)
 	// GenerateHostStatusStatistics retrieves the count of online, offline, MIA and new hosts.
 	GenerateHostStatusStatistics(ctx context.Context, filter TeamFilter, now time.Time, platform *string, lowDiskSpace *int) (*HostSummary, error)
-	// HostIDsByIdentifier retrieves the IDs associated with the given hostnames, UUIDs, hardware serials, node keys or osquery host IDs.
+	// HostIDsByIdentifier retrieves the IDs associated with the given hostnames, UUIDs or hardware serials.
 	// Empty and whitespace-only identifiers are ignored.
 	HostIDsByIdentifier(ctx context.Context, filter TeamFilter, hostnames []string) ([]uint, error)
 	// HostIDsByLabelIdentifier retrieves the IDs of hosts matching a manual label's host identifiers: UUIDs or hardware serials.
@@ -362,14 +369,18 @@ type Datastore interface {
 	// HostIDsByOSVersion retrieves the IDs of all host matching osVersion
 	HostIDsByOSVersion(ctx context.Context, osVersion OSVersion, offset int, limit int) ([]uint, error)
 	// HostByIdentifier returns one host matching the provided identifier. Possible matches are, in priority order,
-	// hardware_serial, UUID, hostname, osquery_host_id and node_key. The lowest host ID wins among hosts matching on the same column.
+	// hardware_serial, UUID and hostname. The lowest host ID wins among hosts matching on the same column.
 	HostByIdentifier(ctx context.Context, identifier string) (*Host, error)
+	// HostIDByIdentifier returns the ID of the host matching identifier. Possible matches are, in priority order, the host ID (with
+	// opts.MatchID and a numeric identifier), hardware_serial, UUID and hostname. The newest host wins among hosts matching on the same
+	// column.
+	HostIDByIdentifier(ctx context.Context, identifier string, opts HostIDByIdentifierOptions) (uint, error)
 	// HostByUUID returns one host whose uuid column matches exactly. Unlike
 	// HostByIdentifier, it does not fall back to other identifier columns.
 	HostByUUID(ctx context.Context, uuid string) (*Host, error)
 	// HostLiteByIdentifier returns a host and a subset of its fields using an
 	// "identifier" string. The identifier string will be matched against the
-	// hostname, osquery_host_id, node_key, uuid and hardware_serial columns.
+	// hostname, uuid and hardware_serial columns.
 	HostLiteByIdentifier(ctx context.Context, identifier string) (*HostLite, error)
 	// HostLiteByIdentifier returns a host and a subset of its fields from its id.
 	HostLiteByID(ctx context.Context, id uint) (*HostLite, error)
@@ -382,7 +393,8 @@ type Datastore interface {
 	UpdateHostIssuesFailingPolicies(ctx context.Context, hostIDs []uint) error
 	// UpdateHostIssuesFailingPoliciesForSingleHost updates the failing policies count in host_issues table for a single host.
 	UpdateHostIssuesFailingPoliciesForSingleHost(ctx context.Context, hostID uint) error
-	// Gets the last time the host's row in `host_issues` was updated
+	// GetHostIssuesLastUpdated gets the last time the host's row in `host_issues` was updated, or the zero time if it has none. It returns
+	// a not found error if the host doesn't exist.
 	GetHostIssuesLastUpdated(ctx context.Context, hostId uint) (time.Time, error)
 	// UpdateHostIssuesVulnerabilities updates the critical vulnerabilities counts in host_issues.
 	UpdateHostIssuesVulnerabilities(ctx context.Context) error
@@ -636,6 +648,7 @@ type Datastore interface {
 	ResetPassword(ctx context.Context, token string, user *User) error
 	// CleanupExpiredPasswordResetRequests deletes any password reset requests that have expired.
 	CleanupExpiredPasswordResetRequests(ctx context.Context) error
+	CleanupExpiredEmailChanges(ctx context.Context) error
 
 	///////////////////////////////////////////////////////////////////////////////
 	// SessionStore is the abstract interface that all session backends must conform to.
@@ -985,9 +998,10 @@ type Datastore interface {
 	// CreateIntermediateInstallFailureRecord creates a completed failure record for an
 	// installation attempt that will be retried, while keeping the original pending.
 	// It returns a deterministic execution ID for the failure record (unique per base
-	// install UUID and retry ordinal) to support idempotency. This method is for
-	// persistence/bookkeeping only and must not be used to trigger user-visible side effects.
-	CreateIntermediateInstallFailureRecord(ctx context.Context, result *HostSoftwareInstallResultPayload) (string, error)
+	// install UUID and retry ordinal) to support idempotency, and the original install it
+	// copied from. This method is for persistence/bookkeeping only and must not be used to
+	// trigger user-visible side effects.
+	CreateIntermediateInstallFailureRecord(ctx context.Context, result *HostSoftwareInstallResultPayload) (string, *HostSoftwareInstallerResult, error)
 
 	// Software categories — per-fleet, user-managed categories used to group
 	// software (e.g. for the self-service UI).
@@ -1139,8 +1153,9 @@ type Datastore interface {
 	//
 	// It is also used to update team policies.
 	SavePolicy(ctx context.Context, p *Policy, shouldRemoveAllPolicyMemberships bool, removePolicyStats bool) error
-	// ResetPolicy clears pass/fail results: wipes policy_membership, policy_stats,
-	// and resets automation retry attempts, identical to a query-change side-effect.
+	// ResetPolicy clears pass/fail results: deletes policy_stats, resets automation retry attempts, and requests the
+	// removal of all policy_membership rows, which the policy_membership_cleanup schedule does. Identical to a
+	// query-change side-effect.
 	ResetPolicy(ctx context.Context, policyID uint) error
 	// ResetPolicyForHost clears a single host's pass/fail result for the policy and
 	// resets its automation retry attempts atomically, then refreshes the policy's counts
@@ -1149,6 +1164,8 @@ type Datastore interface {
 
 	ListGlobalPolicies(ctx context.Context, opts ListOptions, platform string) ([]*Policy, error)
 	PoliciesByID(ctx context.Context, ids []uint) (map[uint]*Policy, error)
+	// DeleteGlobalPolicies deletes the policies from every read at once; CleanupPendingPolicyMembership removes their
+	// rows later.
 	DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]uint, error)
 	CountPolicies(ctx context.Context, teamID *uint, matchQuery string, automationType PolicyAutomationType, platform string) (int, error)
 	CountMergedTeamPolicies(ctx context.Context, teamID uint, matchQuery string, automationType PolicyAutomationType, platform string) (int, error)
@@ -1276,10 +1293,16 @@ type Datastore interface {
 	// CountPoliciesInScope counts the policies ListPoliciesInScope returns.
 	CountPoliciesInScope(ctx context.Context, teamID *uint, mergeInherited bool, matchQuery string, filter PolicyListFilter) (int, error)
 
+	// DeleteTeamPolicies deletes the fleet's policies from every read at once; CleanupPendingPolicyMembership removes
+	// their rows later.
 	DeleteTeamPolicies(ctx context.Context, teamID uint, ids []uint) ([]uint, error)
 	TeamPolicy(ctx context.Context, teamID uint, policyID uint) (*Policy, error)
 
+	// CleanupPolicyMembership removes the results of hosts that policies updated in the last 24 hours no longer target.
 	CleanupPolicyMembership(ctx context.Context, now time.Time) error
+	// CleanupPendingPolicyMembership removes deleted policies and runs the policy result cleanups that policy changes
+	// requested.
+	CleanupPendingPolicyMembership(ctx context.Context) error
 	// IsPolicyFailing checks if a policy is currently failing for a given host.
 	IsPolicyFailing(ctx context.Context, policyID, hostID uint) (bool, error)
 	// CountHostSoftwareInstallAttempts counts how many install attempts exist for a specific
@@ -1450,6 +1473,10 @@ type Datastore interface {
 	// RecordLabelQueryExecutions saves the results of label queries. The results map is a map of label id -> whether or
 	// not the label matches. The time parameter is the timestamp to save with the query execution.
 	RecordLabelQueryExecutions(ctx context.Context, host *Host, results map[uint]*bool, t time.Time, deferredSaveHost bool) error
+
+	// RecordLabelQueryExecutionsWithChanges is RecordLabelQueryExecutions, also reporting whether any label membership
+	// row was added or removed.
+	RecordLabelQueryExecutionsWithChanges(ctx context.Context, host *Host, results map[uint]*bool, t time.Time, deferredSaveHost bool) (membershipChanged bool, err error)
 
 	// SaveHostUsers updates the user list of a host.
 	// The update consists of deleting existing entries that are not in the given `users`
@@ -1677,6 +1704,10 @@ type Datastore interface {
 	// Fleet and was previously orbit-enrolled (i.e. it has an orbit node key).
 	HostPreviouslyOrbitEnrolled(ctx context.Context, hostInfo OrbitHostInfo, isMDMEnabled bool) (bool, error)
 
+	// HostAgentEnrolled reports whether orbit or osquery has enrolled as the host, which then holds a node key on either plane.
+	// Security checks must pass a ctxdb.RequirePrimary context, since a replica can lag an enrollment.
+	HostAgentEnrolled(ctx context.Context, hostID uint) (bool, error)
+
 	// OtherMDMHostIDWithUUID returns the ID of a host other than excludeHostID that has the given UUID and an Apple or Windows
 	// MDM enrollment, or 0 if there is none.
 	OtherMDMHostIDWithUUID(ctx context.Context, uuid string, excludeHostID uint) (uint, error)
@@ -1866,7 +1897,7 @@ type Datastore interface {
 
 	// IngestMDMAppleDevicesFromDEPSync creates new Fleet host records for MDM-enrolled devices that are
 	// not already enrolled in Fleet. It returns the number of hosts created, and an error.
-	IngestMDMAppleDevicesFromDEPSync(ctx context.Context, devices []godep.Device, abmTokenID uint, macOSTeam, iosTeam, ipadTeam *Team) (int64, error)
+	IngestMDMAppleDevicesFromDEPSync(ctx context.Context, devices []godep.Device, abmTokenID uint, defaultTeams ABDefaultTeams) (int64, error)
 
 	// SetHostMDMMigrationCompleted sets a host's DEP record's migration as having completed by setting the
 	// completed migration timestamp equal to the migration deadline timestamp. Once set, the host is no
@@ -1885,6 +1916,10 @@ type Datastore interface {
 	// GetAppleSerialEnrolledUnderAnotherUUID returns the UUID of the host that's enrolled with the serial under a UUID
 	// other than uuid, or "" if there's none or the device with uuid has a host of its own.
 	GetAppleSerialEnrolledUnderAnotherUUID(ctx context.Context, serial, uuid string) (string, error)
+
+	// GetAppleAccountDrivenEnrollmentIDTaken reports whether a host other than the account-driven user enrollment's
+	// own would be matched by its enrollment ID.
+	GetAppleAccountDrivenEnrollmentIDTaken(ctx context.Context, enrollmentID string) (bool, error)
 
 	// GetHostMDMAppleEnrollmentPermissions returns the stored AccessRights for an
 	// Apple host. Returns a NotFound error when no row exists; callers that
@@ -1921,6 +1956,14 @@ type Datastore interface {
 
 	// GetHostDEPAssignmentsBySerial returns the DEP assignment for the host with the specified serial number.
 	GetHostDEPAssignmentsBySerial(ctx context.Context, serial string) ([]*HostDEPAssignment, error)
+
+	// SetHostDEPAssignmentsDeviceFamily records the device_family Apple Business reported for the serials assigned
+	// through the Apple Business token.
+	SetHostDEPAssignmentsDeviceFamily(ctx context.Context, abmTokenID uint, deviceFamily string, serials []string) error
+
+	// ListDEPSerialsWithDeviceFamily returns the serials, among the ones provided, that Apple Business reported with
+	// the device family.
+	ListDEPSerialsWithDeviceFamily(ctx context.Context, deviceFamily string, serials []string) ([]string, error)
 
 	// GetHostDEPAssignmentsByHostIDs returns the DEP assignments for the hosts with the specified host IDs,
 	// and deleted_at IS NULL.
@@ -1959,14 +2002,6 @@ type Datastore interface {
 
 	// FilterWebhooksAndTicketsPolicies returns the policies among policyIDs that have the webhook or ticket automation on.
 	FilterWebhooksAndTicketsPolicies(ctx context.Context, policyIDs []uint) ([]PolicyIDAndTeam, error)
-	// WebhooksAndTicketsPolicyIDs returns the IDs of the policies in the scope that have the webhook or ticket automation
-	// on. A nil teamID is "All fleets", and 0 is "Unassigned".
-	WebhooksAndTicketsPolicyIDs(ctx context.Context, teamID *uint) ([]uint, error)
-	// WebhooksAndTicketsPolicyIDsByTeam is WebhooksAndTicketsPolicyIDs for several fleets at once, keyed by fleet ID.
-	WebhooksAndTicketsPolicyIDsByTeam(ctx context.Context, teamIDs []uint) (map[uint][]uint, error)
-	// PoliciesWithOtherAutomations returns the scope's policies among policyIDs that have the webhook or ticket
-	// automation off and another automation on. IDs of other scopes and deleted policies are ignored.
-	PoliciesWithOtherAutomations(ctx context.Context, teamID *uint, policyIDs []uint) ([]*Policy, error)
 	// WebhooksAndTicketsByPolicyName returns whether each named policy of the scope has the webhook or ticket automation
 	// on. Names without a policy are left out.
 	WebhooksAndTicketsByPolicyName(ctx context.Context, teamID *uint, names []string) (map[string]bool, error)
@@ -1974,9 +2009,6 @@ type Datastore interface {
 	// the webhook or ticket automation on. Spec apply matches patch policies by app rather than by name. Slugs without a
 	// patch policy are left out.
 	WebhooksAndTicketsByPatchPolicySlug(ctx context.Context, teamID uint, slugs []string) (map[string]bool, error)
-	// SetWebhooksAndTicketsPolicies turns the webhook or ticket automation on for exactly the policies in policyIDs that
-	// belong to the scope, and off for the scope's other policies.
-	SetWebhooksAndTicketsPolicies(ctx context.Context, teamID *uint, policyIDs []uint) error
 
 	// IncreasePolicyAutomationIteration marks the policy to fire automation again.
 	IncreasePolicyAutomationIteration(ctx context.Context, policyID uint) error
@@ -2433,6 +2465,17 @@ type Datastore interface {
 	// represented by the organization name.
 	GetMDMAppleDefaultSetupAssistant(ctx context.Context, teamID *uint, abmTokenOrgName string) (profileUUID string, updatedAt time.Time, err error)
 
+	// GetMDMAppleSetupAssistantTvOSProfileUUID returns the profile UUID Apple TVs are assigned in place of the
+	// team's custom (or default) setup assistant profile registered with the Apple Business token. It returns nil if it hasn't
+	// been worked out since that profile was last registered, and an empty string if Apple TVs use the same profile.
+	GetMDMAppleSetupAssistantTvOSProfileUUID(ctx context.Context, teamID *uint, custom bool, abmTokenOrgName string) (*string, error)
+
+	// SetMDMAppleSetupAssistantTvOSProfileUUID stores the profile UUID Apple TVs are assigned in place of
+	// mainProfileUUID, the team's custom (or default) setup assistant profile registered with the Apple Business token. It
+	// stores nothing if that profile has been registered again since, because the value was worked out from the
+	// one it replaced.
+	SetMDMAppleSetupAssistantTvOSProfileUUID(ctx context.Context, teamID *uint, custom bool, mainProfileUUID, tvOSProfileUUID, abmTokenOrgName string) error
+
 	// GetMatchingHostSerials receives a list of serial numbers and returns
 	// a map that only contains the serials that have a matching row in the `hosts` table.
 	GetMatchingHostSerials(ctx context.Context, serials []string) (map[string]*Host, error)
@@ -2682,7 +2725,9 @@ type Datastore interface {
 	// WSTEPAssociateCertHash associates a certificate hash with a device.
 	WSTEPAssociateCertHash(ctx context.Context, deviceUUID string, hash string) error
 
-	// MDMWindowsInsertEnrolledDevice inserts a new MDMWindowsEnrolledDevice in the database
+	// MDMWindowsInsertEnrolledDevice inserts a new MDMWindowsEnrolledDevice in the database. When HostUUID is set, LinkedHostID must
+	// name the enrolling host, which claims the Windows MDM ownership of the UUID in the same transaction. It returns a
+	// *WindowsMDMUUIDOwnedByOtherHostError if another host owns it.
 	MDMWindowsInsertEnrolledDevice(ctx context.Context, device *MDMWindowsEnrolledDevice) error
 
 	// MDMWindowsDeleteEnrolledDeviceOnReenrollment deletes a given windows device enrollment entry from the database using the HW
@@ -2697,7 +2742,7 @@ type Datastore interface {
 
 	// MDMWindowsEnqueuePollScheduleCommand enqueues the DMClient poll-schedule Replace command and records the intended relaxed state for the
 	// enrollment.
-	MDMWindowsEnqueuePollScheduleCommand(ctx context.Context, mdmDeviceID string, enrollmentID uint, cmd *MDMWindowsCommand, relaxed bool) error
+	MDMWindowsEnqueuePollScheduleCommand(ctx context.Context, enrollmentID uint, cmd *MDMWindowsCommand, relaxed bool) error
 
 	// SetMDMWindowsEnrollmentLoginStatus records the com.microsoft/MDM/LoginStatus value the device reported for this enrollment.
 	SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enrollmentID uint, status *WindowsMDMLoginStatus) error
@@ -2742,16 +2787,8 @@ type Datastore interface {
 	WindowsHostLiteByUUID(ctx context.Context, hostUUID string) (*HostLite, error)
 
 	// MDMWindowsSaveUnlinkedEnrollmentHardwareSerial stores the SMBIOS serial reported over OMA-DM (DevDetail) on a still-unlinked
-	// Windows MDM enrollment, so the orbit enrollment path can reverse-link the enrollment once the host record exists.
+	// Windows MDM enrollment, so a one-time enroll secret minted for the enrollment captures it.
 	MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx context.Context, mdmDeviceID string, hardwareSerial string) error
-
-	// MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial returns the most recent unlinked (host_uuid = "") Windows
-	// MDM enrollment whose device-reported SMBIOS serial matches. Returns a NotFound error when there is none.
-	MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx context.Context, hardwareSerial string) (*MDMWindowsEnrolledDevice, error)
-
-	// MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID returns the unlinked Windows MDM enrollment
-	// whose Autopilot device ID (ZTDID) matches. Returns a NotFound error when there is none.
-	MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID(ctx context.Context, ztdRegistrationID string) (*MDMWindowsEnrolledDevice, error)
 
 	// MDMWindowsConflictingEnrollmentHardwareID returns the mdm_hardware_id of an enrollment already linked to hostUUID
 	// that belongs to hardware other than mdmHardwareID, or "" when the host is unclaimed or claimed by this same
@@ -2788,10 +2825,9 @@ type Datastore interface {
 	// MDMWindowsInsertCommandForHostUUIDs is a fire-and-forget enqueue of a single command to multiple hosts identified by UUID.
 	MDMWindowsInsertCommandForHostUUIDs(ctx context.Context, hostUUIDs []string, cmd *MDMWindowsCommand) error
 
-	// MDMWindowsInsertCommandsForHost atomically inserts a batch of Windows MDM commands targeting a single host
-	// (identified by host UUID or MDM device ID). All commands succeed or none do, in one transaction. Used by
-	// the ESP finalize path so a partial-insert + fresh-UUID retry can't leave orphan rows in the queue.
-	MDMWindowsInsertCommandsForHost(ctx context.Context, hostUUIDOrDeviceID string, cmds []*MDMWindowsCommand) error
+	// MDMWindowsInsertCommandsForEnrollment atomically inserts a batch of Windows MDM commands for one enrollment. All commands succeed
+	// or none do, in one transaction, so a partial-insert + fresh-UUID retry can't leave orphan rows in the queue.
+	MDMWindowsInsertCommandsForEnrollment(ctx context.Context, enrollmentID uint, cmds []*MDMWindowsCommand) error
 
 	MDMWindowsBulkInsertCommands(ctx context.Context, cmds []*MDMWindowsCommand) error
 
@@ -2834,9 +2870,15 @@ type Datastore interface {
 	// GetMDMWindowsCommands returns the results of command
 	GetMDMWindowsCommandResults(ctx context.Context, commandUUID string, hostUUID string) ([]*MDMCommandResult, error)
 
-	// UpdateMDMWindowsEnrollmentsHostUUID updates the host UUID for a given MDM device ID. It returns true when the host UUID
-	// changed, or when the enrollment's host was deleted and this is its first link since.
-	UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, hostUUID string, mdmDeviceID string) (bool, error)
+	// UpdateMDMWindowsEnrollmentsHostUUID links the enrollment with the MDM device ID to the host, which claims the Windows MDM
+	// ownership of its UUID in the same transaction. It returns true when the host UUID changed, or when the enrollment's host was
+	// deleted and this is its first link since. When the enrollment is already linked to a different host that still exists, the
+	// link is refused (returns false, nil). It returns a *WindowsMDMUUIDOwnedByOtherHostError, and links nothing, if another host
+	// owns the UUID.
+	UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, hostID uint, hostUUID string, mdmDeviceID string) (bool, error)
+
+	// GetWindowsMDMUUIDOwner returns the ID of the host that owns the Windows MDM state of the hardware UUID, or 0 if none does.
+	GetWindowsMDMUUIDOwner(ctx context.Context, hostUUID string) (uint, error)
 
 	// MDMWindowsClearDeletedHostTeam clears the deleted host marker of the device's enrollments.
 	MDMWindowsClearDeletedHostTeam(ctx context.Context, mdmDeviceID string) error
@@ -2994,19 +3036,24 @@ type Datastore interface {
 	// profiles.
 	ReconcileWindowsProfilesStatus(ctx context.Context) error
 
+	// ReconcileAppleMDMStatusRollups recomputes the per-host Apple profile and declaration status rollups and drops rollup rows
+	// for hosts with no profiles or declarations.
+	ReconcileAppleMDMStatusRollups(ctx context.Context) error
+
 	///////////////////////////////////////////////////////////////////////////////
 	// Windows MDM Profiles
 
-	// GetWindowsMDMHostForReconcile returns reconcile info for an eligible MDM-enrolled Windows host, using the same eligibility
-	// rules as the batched reconciler's host listing. Returns (nil, nil) when the host doesn't exist or isn't eligible.
+	// GetWindowsMDMHostForReconcile returns reconcile info for an eligible MDM-enrolled Windows host, selecting the same host row
+	// as the batched reconciler's host listing when several hosts share the UUID. Returns (nil, nil) when the host doesn't exist or
+	// isn't eligible.
 	GetWindowsMDMHostForReconcile(ctx context.Context, hostUUID string) (*WindowsHostReconcileInfo, error)
 
 	// ListWindowsProfilesForReconcileByTeam is the per-host variant of the reconcile snapshot's profile loader: it loads only
 	// profiles for the host's team (team_id=0 is its own "no team" scope).
 	ListWindowsProfilesForReconcileByTeam(ctx context.Context, teamID uint) ([]*WindowsProfileForReconcile, error)
 
-	// BulkGetHostMDMWindowsProfilesByUUIDs returns the current host_mdm_windows_profiles rows for the given host UUIDs, grouped by
-	// host UUID.
+	// BulkGetHostMDMWindowsProfilesByUUIDs returns the current host_mdm_windows_profiles rows for the given host UUIDs, keyed by
+	// each UUID as given, whatever letter case the rows were stored with.
 	BulkGetHostMDMWindowsProfilesByUUIDs(ctx context.Context, hostUUIDs []string) (map[string][]*MDMWindowsProfilePayload, error)
 
 	// GetWindowsMDMProfilePriorContents returns the retained syncml for the given (profile_uuid, checksum) version keys.
@@ -3370,9 +3417,23 @@ type Datastore interface {
 	// states in host_mdm_actions.
 	WipeHostViaScript(ctx context.Context, request *HostScriptRequestPayload, hostFleetPlatform string) error
 
-	// WipeHostViaWindowsMDM sends a Windows MDM command to wipe a host and
-	// updates the states in host_mdm_actions.
+	// WipeHostViaWindowsMDM sends a Windows MDM command to wipe or reset a host and
+	// updates the states in host_mdm_actions. A wipe replaces a reset the host
+	// hasn't picked up, and waits behind one it acknowledged.
 	WipeHostViaWindowsMDM(ctx context.Context, host *Host, cmd *MDMWindowsCommand) error
+
+	// MDMWindowsFailInterruptedReset runs when an MDM session starts. If the enrollment acknowledged the host's reset
+	// more than WindowsResetRestartWindow ago, the reset was rolled back: it clears the reset status (handing it to a
+	// wipe queued behind the reset, if any) and returns true.
+	MDMWindowsFailInterruptedReset(ctx context.Context, enrollmentID, hostID uint) (bool, error)
+
+	// MDMWindowsRemoteWipeInProgress reports whether the enrollment's device acknowledged a RemoteWipe it may still be acting
+	// on: within WindowsResetRestartWindow, or a reset that MDMWindowsFailInterruptedReset hasn't cleared yet.
+	MDMWindowsRemoteWipeInProgress(ctx context.Context, enrollmentID, hostID uint) (bool, error)
+
+	// ClearEndUserAfterWindowsReset removes the end user mappings that a Windows host had before it acknowledged a reset, if
+	// EnrollOrbit would accept an enrollment with these options over that host. It returns whether it did.
+	ClearEndUserAfterWindowsReset(ctx context.Context, opts ...DatastoreEnrollOrbitOption) (bool, error)
 
 	// UpdateHostLockWipeStatusFromAppleMDMResult updates the host_mdm_actions
 	// table to reflect the result of the corresponding lock/wipe MDM command for
@@ -3882,6 +3943,9 @@ type Datastore interface {
 
 	// CancelPendingSetupExperienceSteps cancels any setup experience items for the given host that aren't already completed.
 	CancelPendingSetupExperienceSteps(ctx context.Context, hostUUID string) error
+	// HostIDBySetupExperienceUUID returns the ID of the host that fleet.HostUUIDForSetupExperience gives hostUUID for: its osquery host ID
+	// on Windows and Linux, and its UUID on the other platforms.
+	HostIDBySetupExperienceUUID(ctx context.Context, hostUUID string) (uint, error)
 
 	// GetSetupExperienceScript gets the setup experience script for a team. There can only be 1
 	// setup experience script per team.
@@ -4056,7 +4120,7 @@ type Datastore interface {
 	// QueueWindowsMDMEnrollSecretPush makes sure the Windows MDM enrollment has a live one-time enroll secret, reusing an unconsumed
 	// one, and queues pushCmd, which delivers it, plus installCmd when not nil, in one transaction. It does nothing and returns false
 	// when WindowsMDMEnrollSecretPushed reports the live secret as pushed.
-	QueueWindowsMDMEnrollSecretPush(ctx context.Context, enrollmentID uint, mdmDeviceID string, pushCmd, installCmd *MDMWindowsCommand) (bool, error)
+	QueueWindowsMDMEnrollSecretPush(ctx context.Context, enrollmentID uint, pushCmd, installCmd *MDMWindowsCommand) (bool, error)
 
 	// DeleteUnusedWindowsMDMOneTimeEnrollSecrets deletes the unused one-time enroll secrets not bound to a host that were minted for
 	// the Windows MDM enrollment.
@@ -4066,6 +4130,14 @@ type Datastore interface {
 	// targeting pushLocURI queued since the secret was minted, is still pending or was delivered successfully. It is false when the
 	// enrollment has no live secret, or when the last push failed on the device.
 	WindowsMDMEnrollSecretPushed(ctx context.Context, enrollmentID uint, pushLocURI string) (bool, error)
+
+	// MDMWindowsEnrollSecretPolicySentSinceDelete reports whether a command targeting installLocURI that carries policyLocURI (a
+	// fleetd install that sent the enroll secret through the registry) is queued for the Windows MDM enrollment or was accepted by its
+	// device, and is newer than the enrollment's last command targeting policyLocURI.
+	MDMWindowsEnrollSecretPolicySentSinceDelete(ctx context.Context, enrollmentID uint, installLocURI, policyLocURI string) (bool, error)
+
+	// MDMWindowsGetCommandAttempts summarizes the commands targeting targetLocURI, pending or answered, of the Windows MDM enrollment.
+	MDMWindowsGetCommandAttempts(ctx context.Context, enrollmentID uint, targetLocURI string) (*MDMWindowsCommandAttempts, error)
 
 	// /////////////////////////////////////////////////////////////////////////////
 	// Custom host vitals
@@ -4231,7 +4303,7 @@ type Datastore interface {
 	// Emails and groups are NOT populated in this method.
 	ScimUserByUserNameOrEmail(ctx context.Context, userName string, email string) (*ScimUser, error)
 	// ScimUserByHostID retrieves a SCIM user associated with a host ID
-	ScimUserByHostID(ctx context.Context, hostID uint) (*ScimUser, error)
+	ScimUserByHostID(ctx context.Context, hostID uint) (*HostScimUser, error)
 	// ExistingScimUserIDs returns the subset of the provided SCIM user IDs that exist.
 	ExistingScimUserIDs(ctx context.Context, ids []uint) (map[uint]struct{}, error)
 	// ExistingScimGroupIDs returns the subset of the provided SCIM group IDs that exist.
@@ -4269,12 +4341,13 @@ type Datastore interface {
 	// /////////////////////////////////////////////////////////////////////////////
 	// Challenges
 
-	// NewChallenge generates a random, base64-encoded challenge and inserts it into the challenges table.
-	NewChallenge(ctx context.Context) (string, error)
-	// ConsumeChallenge checks if a valid challenge exists in the challenges table
-	// and deletes it if it does. The error will include sql.ErrNoRows if the challenge
-	// is not found or is expired.
-	ConsumeChallenge(ctx context.Context, challenge string) error
+	// NewChallenge generates a random, base64-encoded challenge for the given scope and inserts it into the challenges
+	// table.
+	NewChallenge(ctx context.Context, scope ChallengeScope) (string, error)
+	// ConsumeChallenge checks if a valid challenge exists in the challenges table for the given scope and deletes it if
+	// it does. The error will include sql.ErrNoRows if the challenge is not found, is expired, or was created for a
+	// different scope; in the last case the challenge is left in place.
+	ConsumeChallenge(ctx context.Context, challenge string, scope ChallengeScope) error
 	// CleanupExpiredChallenges removes expired challenges from the challenges table,
 	// intended to be run as a cron job.
 	CleanupExpiredChallenges(ctx context.Context) (int64, error)
@@ -4525,14 +4598,14 @@ type Datastore interface {
 	GetCurrentTime(ctx context.Context) (time.Time, error)
 
 	// GetWindowsMDMCommandsForResending retrieves Windows MDM commands that failed to be delivered
-	// and need to be resent based on their command IDs.
+	// and need to be resent based on their command IDs, from the given enrollment's queue.
 	//
 	// Returns a slice of MDMWindowsCommand pointers containing the commands to be resent.
-	GetWindowsMDMCommandsForResending(ctx context.Context, deviceID string, failedCommandIds []string) ([]*MDMWindowsCommand, error)
+	GetWindowsMDMCommandsForResending(ctx context.Context, enrollmentID uint, failedCommandIds []string) ([]*MDMWindowsCommand, error)
 
-	// ResendWindowsMDMCommand marks the specified Windows MDM command for resend
+	// ResendWindowsMDMCommand marks the specified Windows MDM command for resend on the given enrollment
 	// by inserting a new command entry, command queue, but also updates the host profile reference.
-	ResendWindowsMDMCommand(ctx context.Context, mdmDeviceId string, newCmd *MDMWindowsCommand, oldCmd *MDMWindowsCommand) error
+	ResendWindowsMDMCommand(ctx context.Context, enrolledDevice *MDMWindowsEnrolledDevice, newCmd *MDMWindowsCommand, oldCmd *MDMWindowsCommand) error
 
 	// GetHostVPPInstallByCommandUUID retrieves the Apple VPP app install record
 	// for the given command UUID.
@@ -4808,10 +4881,10 @@ type AndroidDatastore interface {
 	// cron to retire commands issued under an enterprise Fleet is no longer connected to.
 	FailPendingMDMAndroidCommandsOutsidePrefix(ctx context.Context, operationNamePrefix string, createdBefore time.Time, errorMessage string, limit int) (int64, error)
 
-	// LockHostViaAndroidMDM inserts the LOCK row into mdm_android_commands and writes the lock_ref on host_mdm_actions in a
-	// single transaction, mirroring WipeHostViaWindowsMDM. The caller must populate cmd.CommandUUID and cmd.OperationName
-	// (returned by EnterprisesDevicesIssueCommand) before invoking.
-	LockHostViaAndroidMDM(ctx context.Context, host *Host, cmd *android.MDMAndroidCommand) error
+	// LockHostViaAndroidMDM inserts the lock's RESET_PASSWORD row into mdm_android_commands and writes lock_ref and
+	// unlock_pin on host_mdm_actions in a single transaction, mirroring WipeHostViaWindowsMDM. The caller must populate
+	// cmd.CommandUUID and cmd.OperationName (returned by EnterprisesDevicesIssueCommand) before invoking.
+	LockHostViaAndroidMDM(ctx context.Context, host *Host, cmd *android.MDMAndroidCommand, unlockPIN string) error
 
 	// WipeHostViaAndroidMDM inserts the WIPE row into mdm_android_commands and writes the wipe_ref on host_mdm_actions in a
 	// single transaction. Used by COBO Wipe (which surfaces as PendingAction=wipe -> DeviceStatus=wiped) and by BYO Unenroll
@@ -5041,6 +5114,12 @@ func (c *SecretUsedError) Error() string {
 			c.SecretName, c.Entity.TeamName,
 		)
 	}
+	if c.Entity.Type == "software_package" {
+		return fmt.Sprintf(
+			"%s is used by the %q software in the %q fleet. Please edit or delete the software and try again.",
+			c.SecretName, c.Entity.Name, c.Entity.TeamName,
+		)
+	}
 	return fmt.Sprintf(
 		"%s is used by the %q configuration profile in the %q fleet. Please delete the configuration profile and try again.",
 		c.SecretName, c.Entity.Name, c.Entity.TeamName,
@@ -5049,7 +5128,8 @@ func (c *SecretUsedError) Error() string {
 
 // EntityUsingSecret describes the entity using a secret variable.
 type EntityUsingSecret struct {
-	// Type is the entity type, "script", "apple_profile", "apple_declaration", or "windows_profile".
+	// Type is the entity type, "script", "apple_profile", "apple_declaration",
+	// "windows_profile", "software_package", or "host_name_template".
 	Type string
 	// Name is the name of the entity.
 	Name string

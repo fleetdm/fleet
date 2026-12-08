@@ -45,7 +45,7 @@ func wireDedupHost(t *testing.T, mockDS *AndroidMockDS, hostID uint, hostUUID st
 	}
 	mockDS.DeleteAllHostCertificateTemplatesFunc = func(ctx context.Context, hostUUID string) error { return nil }
 	mockDS.ClearHostMDMActionsFunc = func(ctx context.Context, id uint) error { return nil }
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, id uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, id uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {

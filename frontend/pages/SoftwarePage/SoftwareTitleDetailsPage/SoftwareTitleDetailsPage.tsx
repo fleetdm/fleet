@@ -10,8 +10,8 @@ import Button from "components/buttons/Button";
 import MainContent from "components/MainContent";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
 import PageDescription from "components/PageDescription";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import SectionHeader from "components/SectionHeader";
-import Spinner from "components/Spinner";
 import TeamsHeader from "components/TeamsHeader";
 import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
@@ -26,7 +26,7 @@ import {
   IAppStoreApp,
   IAppStoreAppVersion,
   isAndroidSoftwareSource,
-  isIpadOrIphoneSoftwareSource,
+  isAppleMdmOnlySoftwareSource,
   ISoftwareInstallPolicyUI,
   ISoftwarePackage,
   ISoftwareTitleDetails,
@@ -53,9 +53,11 @@ import { getPathWithQueryParams } from "utilities/url";
 import DetailsNoHosts from "../components/cards/DetailsNoHosts";
 import AndroidPlayStore from "../components/icons/AndroidPlayStore";
 import AppleAppStore from "../components/icons/AppleAppStore";
+import SoftwareIcon from "../components/icons/SoftwareIcon";
 import {
   getDefaultAutoUpdateFromVersions,
   getDisplayedSoftwareName,
+  isAndroidWebApp,
   mergePolicies,
 } from "../helpers";
 
@@ -138,6 +140,7 @@ const SoftwareTitleDetailsPage = ({
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showAddPackageModal, setShowAddPackageModal] = useState(false);
   const [showAddVersionModal, setShowAddVersionModal] = useState(false);
+  const [iconUploadedAt, setIconUploadedAt] = useState("");
   // When set, opens a PoliciesModal scoped to a single package's policies
   // (the auto-install icon on a custom-package row). Distinct from the
   // SoftwareSummaryCard's title-aggregate PoliciesModal — that one stays
@@ -229,8 +232,15 @@ const SoftwareTitleDetailsPage = ({
   const canActivateMultipleVersions =
     !!isPremiumTier &&
     !!softwareTitle?.app_store_apps?.length &&
-    (isIpadOrIphoneSoftwareSource(softwareTitle.source) ||
+    (isAppleMdmOnlySoftwareSource(softwareTitle.source) ||
       isAndroidSoftwareSource(softwareTitle.source));
+
+  // Android web apps use the versions layout but can only ever hold one
+  // version, so version-specific affordances (name, config, Add version) are
+  // hidden.
+  const isWebApp = isAndroidWebApp(
+    softwareTitle?.app_store_apps?.[0]?.app_store_id
+  );
 
   const onDeleteInstaller = useCallback(
     (opts?: { siblingVersionsRemain?: boolean }) => {
@@ -309,6 +319,8 @@ const SoftwareTitleDetailsPage = ({
         router={router}
         refetchSoftwareTitle={refetchSoftwareTitle}
         onClickVersions={() => setShowVersionsModal(true)}
+        iconUploadedAt={iconUploadedAt}
+        setIconUploadedAt={setIconUploadedAt}
         canActivateMultiplePackages={canActivateMultiplePackages}
         canActivateMultipleVersions={canActivateMultipleVersions}
       />
@@ -375,7 +387,7 @@ const SoftwareTitleDetailsPage = ({
       if (!appStore) return null;
       const { labels, kind } = pickLabels(appStore);
       const isAndroidPlayStoreApp = appStore.platform === "android";
-      const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(title.source);
+      const isIosOrIpadosApp = isAppleMdmOnlySoftwareSource(title.source);
       return (
         <LibraryItemAccordion
           filename={getDisplayedSoftwareName(
@@ -418,11 +430,15 @@ const SoftwareTitleDetailsPage = ({
     const renderAppStoreVersionRow = (version: IAppStoreAppVersion) => {
       const { labels, kind } = pickLabels(version);
       const isAndroidPlayStoreApp = version.platform === "android";
-      const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(title.source);
+      const isIosOrIpadosApp = isAppleMdmOnlySoftwareSource(title.source);
       return (
         <LibraryItemAccordion
           key={version.id}
-          filename={version.name}
+          filename={
+            isWebApp
+              ? getDisplayedSoftwareName(title.name, title.display_name)
+              : version.name
+          }
           version={version.version}
           addedAt={version.created_at}
           installerType="app-store"
@@ -430,7 +446,18 @@ const SoftwareTitleDetailsPage = ({
             isAndroidPlayStoreApp ? version.app_store_id : undefined
           }
           isIosOrIpadosApp={isIosOrIpadosApp}
-          graphicOverride="file-configuration-profile"
+          graphicOverride={isWebApp ? undefined : "file-configuration-profile"}
+          iconOverride={
+            isWebApp ? (
+              <SoftwareIcon
+                name={title.name}
+                source={title.source}
+                url={title.icon_url}
+                uploadedAt={iconUploadedAt}
+                size="medium"
+              />
+            ) : undefined
+          }
           hideVersion
           isActive
           labels={labels}
@@ -520,7 +547,7 @@ const SoftwareTitleDetailsPage = ({
         installerResult?.meta.isLatestFmaVersion ?? false;
       const isScriptPackage =
         installerResult?.cardInfo.isScriptPackage ?? false;
-      const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(title.source);
+      const isIosOrIpadosApp = isAppleMdmOnlySoftwareSource(title.source);
       const perPackagePolicies = mergePolicies({
         automaticInstallPolicies: pkg.automatic_install_policies,
         patchPolicy: pkg.patch_policy,
@@ -620,7 +647,8 @@ const SoftwareTitleDetailsPage = ({
     // (iOS/iPadOS/Android). The 10-version limit mirrors the backend cap. In
     // GitOps mode the button stays clickable so admins can open the modal in
     // its disabled state; the lock is enforced inside the modal.
-    const showAddVersionAction = canActivateMultipleVersions && canEditSoftware;
+    const showAddVersionAction =
+      canActivateMultipleVersions && canEditSoftware && !isWebApp;
     const versionCount = title.app_store_apps?.length ?? (appStore ? 1 : 0);
     const atVersionLimit = versionCount >= MAX_APP_STORE_APP_VERSIONS_PER_TITLE;
     const addVersionButton = showAddVersionAction && (
@@ -700,10 +728,12 @@ const SoftwareTitleDetailsPage = ({
     return (
       <section className={`${baseClass}__section`}>
         <SectionHeader title="Library" />
-        <div className={`${baseClass}__library-description-row`}>
-          <PageDescription content={descriptionContent} />
-          {headerAction}
-        </div>
+        {!isWebApp && (
+          <div className={`${baseClass}__library-description-row`}>
+            <PageDescription content={descriptionContent} />
+            {headerAction}
+          </div>
+        )}
         <div className={`${baseClass}__library-list`}>
           {useVersionsLayout && renderAppStoreVersionsHeader()}
           <LibraryItemAccordionList>
@@ -741,7 +771,7 @@ const SoftwareTitleDetailsPage = ({
           source={title.source}
           isLoading={isSoftwareTitleLoading}
           teamIdForApi={teamIdForApi}
-          isIPadOSOrIOSApp={isIpadOrIphoneSoftwareSource(title.source)}
+          isIPadOSOrIOSApp={isAppleMdmOnlySoftwareSource(title.source)}
           isAvailableForInstall={isAvailableForInstall}
           countsUpdatedAt={title.counts_updated_at}
         />
@@ -792,7 +822,12 @@ const SoftwareTitleDetailsPage = ({
       <DeleteSoftwareModal
         softwareId={softwareId}
         teamId={teamIdForApi}
-        installerId={selected?.installer_id}
+        // Don't send installer_id for in-house apps because delete only accepts it for custom packages.
+        installerId={
+          isAppleMdmOnlySoftwareSource(title.source)
+            ? undefined
+            : selected?.installer_id
+        }
         versionId={isVersionDelete ? selectedVersionId ?? undefined : undefined}
         isLastVersion={isLastVersion}
         gitOpsModeEnabled={gitOpsModeEnabled}
@@ -843,6 +878,7 @@ const SoftwareTitleDetailsPage = ({
             title.display_name
           )}
           siblingVersionNames={siblingVersionNames}
+          isWebApp={isWebApp}
           onExit={closeLibraryEditModal}
           onSuccess={() => {
             closeLibraryEditModal();
@@ -973,7 +1009,7 @@ const SoftwareTitleDetailsPage = ({
 
   const renderContent = () => {
     if (isSoftwareTitleLoading) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (isSoftwareTitleError) {

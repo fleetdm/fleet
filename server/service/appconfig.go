@@ -295,12 +295,6 @@ func (svc *Service) AppConfigObfuscated(ctx context.Context) (*fleet.AppConfig, 
 	if err != nil {
 		return nil, err
 	}
-	if !deviceAuthenticated {
-		if err := svc.loadGlobalWebhookPolicyIDs(ctx, ac); err != nil {
-			return nil, err
-		}
-	}
-
 	// Rewrite Fleet-hosted relative logo URLs to absolute ones using the
 	// current ServerURL. Persisted form stays relative; this is purely a
 	// read-time view. Safe to do here because no SaveAppConfig caller
@@ -328,28 +322,6 @@ func (svc *Service) AppConfigObfuscated(ctx context.Context) (*fleet.AppConfig, 
 	ac.Obfuscate()
 
 	return ac, nil
-}
-
-// loadGlobalWebhookPolicyIDs fills failing_policies_webhook.policy_ids from the "All fleets" policies that have the webhook or
-// ticket automation on.
-//
-// TODO(#58577): remove with policy_ids. Until the UI and GitOps set the automation on the policy, they read and write it
-// through policy_ids, so the list is built from the per-policy flag on reads and sets the flags on writes.
-func (svc *Service) loadGlobalWebhookPolicyIDs(ctx context.Context, ac *fleet.AppConfig) error {
-	ids, err := svc.ds.WebhooksAndTicketsPolicyIDs(ctx, nil)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "load webhook and ticket policy IDs")
-	}
-	ac.WebhookSettings.FailingPoliciesWebhook.PolicyIDs = ids
-	return nil
-}
-
-// samePolicyIDs reports whether a and b hold the same IDs, ignoring order and duplicates.
-func samePolicyIDs(a, b []uint) bool {
-	a, b = slices.Clone(a), slices.Clone(b)
-	slices.Sort(a)
-	slices.Sort(b)
-	return slices.Equal(slices.Compact(a), slices.Compact(b))
 }
 
 func (svc *Service) AppConfigUrls(ctx context.Context) (*fleet.AppConfigUrls, error) {
@@ -651,9 +623,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	// AppConfig, in which case the cache will be up-to-date and safe to use).
 	ctx = ctxdb.BypassCachedMysql(ctx, false)
 
-	if err := svc.loadGlobalWebhookPolicyIDs(ctx, appConfig); err != nil {
-		return nil, err
-	}
 	oldAppConfig := appConfig.Copy()
 
 	// We do not use svc.License(ctx) to allow roles (like GitOps) write but not read access to AppConfig.
@@ -807,13 +776,15 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	gcaRequested := mergeGoogleConditionalAccessSettings(appConfig, oldGoogleConditionalAccess,
 		newAppConfig.Integrations.GoogleConditionalAccess, applyOpts.Overwrite, p)
 
-	// AppleOSUpdateSettings.UpdateNewHosts only applies to macOS ... so just ignore w/e posted for iOS/iPadOS
+	// AppleOSUpdateSettings.UpdateNewHosts only applies to macOS ... so just ignore w/e posted for iOS/iPadOS/tvOS
 	appConfig.MDM.IOSUpdates.UpdateNewHosts = optjson.Bool{}
 	appConfig.MDM.IPadOSUpdates.UpdateNewHosts = optjson.Bool{}
+	appConfig.MDM.TvOSUpdates.UpdateNewHosts = optjson.Bool{}
 
 	clearStaleAppleOSUpdateDeadline(&appConfig.MDM.MacOSUpdates, newAppConfig.MDM.MacOSUpdates)
 	clearStaleAppleOSUpdateDeadline(&appConfig.MDM.IOSUpdates, newAppConfig.MDM.IOSUpdates)
 	clearStaleAppleOSUpdateDeadline(&appConfig.MDM.IPadOSUpdates, newAppConfig.MDM.IPadOSUpdates)
+	clearStaleAppleOSUpdateDeadline(&appConfig.MDM.TvOSUpdates, newAppConfig.MDM.TvOSUpdates)
 
 	// Handle Google Calendar API key preservation/replacement.
 	// The custom GoogleCalendarApiKey type handles unmarshaling "********" as masked.
@@ -1107,7 +1078,8 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		}
 	}
 
-	if appConfig.MDM.MacOSUpdates.Configured() || appConfig.MDM.IOSUpdates.Configured() || appConfig.MDM.IPadOSUpdates.Configured() {
+	if appConfig.MDM.MacOSUpdates.Configured() || appConfig.MDM.IOSUpdates.Configured() ||
+		appConfig.MDM.IPadOSUpdates.Configured() || appConfig.MDM.TvOSUpdates.Configured() {
 		// Verify that we don't have a custom OS updates declaration
 		hasProfile, err := svc.ds.HasAppleUpdateConfigProfileConfigured(ctx, 0)
 		if err != nil {
@@ -1197,11 +1169,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	fleet.ValidateEnabledFailingPoliciesIntegrations(appConfig.WebhookSettings.FailingPoliciesWebhook, appConfig.Integrations, invalid)
 	fleet.ValidateEnabledHostStatusIntegrations(appConfig.WebhookSettings.HostStatusWebhook, invalid)
 	fleet.ValidateEnabledActivitiesWebhook(appConfig.WebhookSettings.ActivitiesWebhook, invalid)
-	if newIDs := appConfig.WebhookSettings.FailingPoliciesWebhook.PolicyIDs; !samePolicyIDs(oldAppConfig.WebhookSettings.FailingPoliciesWebhook.PolicyIDs, newIDs) {
-		if err := fleet.CheckWebhookOrTicketPolicyIDs(ctx, svc.ds, nil, newIDs); err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "check webhook and ticket policies")
-		}
-	}
 
 	if err := applyAndValidateConditionalAccessOktaFields(ctx, appConfig, &newAppConfig, invalid, lic); err != nil {
 		return nil, err
@@ -1309,9 +1276,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		// must reload to get the unchanged app config (retrieve with obfuscated secrets)
 		obfuscatedAppConfig, err := svc.ds.AppConfig(ctx)
 		if err != nil {
-			return nil, err
-		}
-		if err := svc.loadGlobalWebhookPolicyIDs(ctx, obfuscatedAppConfig); err != nil {
 			return nil, err
 		}
 		obfuscatedAppConfig.Obfuscate()
@@ -1460,22 +1424,12 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	}
 	dropGoogleConditionalAccessStatus(appConfig)
 
-	// TODO(#58577): remove with policy_ids, see loadGlobalWebhookPolicyIDs. The list lives on the policies, so it isn't
-	// stored, and only a changed list is written, so a request that doesn't change it can't undo a concurrent change.
-	newIDs := appConfig.WebhookSettings.FailingPoliciesWebhook.PolicyIDs
-	appConfig.WebhookSettings.FailingPoliciesWebhook.PolicyIDs = nil
 	if err := svc.ds.SaveAppConfig(ctx, appConfig); err != nil {
 		return nil, err
 	}
 
 	// Returned once the rest of the update is done: the config is already saved.
 	gcaErr := svc.finishGoogleConditionalAccessPlan(ctx, gcaPlan)
-
-	if !samePolicyIDs(oldAppConfig.WebhookSettings.FailingPoliciesWebhook.PolicyIDs, newIDs) {
-		if err := svc.ds.SetWebhooksAndTicketsPolicies(ctx, nil, newIDs); err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "set webhook and ticket policies from policy_ids")
-		}
-	}
 
 	if aapChanged {
 		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), fleet.ActivityTypeEditedAccountProvisioning{}); err != nil {
@@ -1656,9 +1610,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	if err != nil {
 		return nil, err
 	}
-	if err := svc.loadGlobalWebhookPolicyIDs(ctxdb.RequirePrimary(ctx, true), obfuscatedAppConfig); err != nil {
-		return nil, err
-	}
 	obfuscatedAppConfig.Obfuscate()
 
 	newAgentOptions := ""
@@ -1704,6 +1655,7 @@ func (svc *Service) applyABMTokenAssignments(
 				tok.MacOSDefaultTeamID = nil
 				tok.IOSDefaultTeamID = nil
 				tok.IPadOSDefaultTeamID = nil
+				tok.TvOSDefaultTeamID = nil
 				tok.BYODDefaultTeamID = nil
 				if err := svc.ds.SaveABMToken(ctx, tok); err != nil {
 					return ctxerr.Wrap(ctx, err, "saving ABM token assignments")
@@ -1859,6 +1811,12 @@ func (svc *Service) processSavedAppConfigChanges(
 		appConfig.MDM.IPadOSUpdates,
 	); err != nil {
 		return ctxerr.Wrap(ctx, err, "process iPadOS OS updates config change")
+	}
+	if err := svc.processAppleOSUpdateSettings(ctx, lic, fleet.TvOS,
+		oldAppConfig.MDM.TvOSUpdates,
+		appConfig.MDM.TvOSUpdates,
+	); err != nil {
+		return ctxerr.Wrap(ctx, err, "process tvOS OS updates config change")
 	}
 
 	if appConfig.YaraRules != nil {
@@ -2201,7 +2159,7 @@ func validateSMTPPasswordForNewDestination(incoming *fleet.SMTPSettings, old fle
 	}
 	if merged.SMTPServer != old.SMTPServer || merged.SMTPPort != old.SMTPPort ||
 		merged.SMTPUserName != old.SMTPUserName || merged.SMTPAuthenticationType != old.SMTPAuthenticationType {
-		invalid.Append("smtp_settings.password", "must be provided when changing server, port, user_name, or authentication_type")
+		invalid.Append("smtp_settings.password", "smtp_settings.password must be provided when changing server, port, user_name, or authentication_type")
 	}
 }
 
@@ -2287,6 +2245,11 @@ func (svc *Service) processAppleOSUpdateSettings(
 			}
 		case fleet.IPadOS:
 			activity = fleet.ActivityTypeEditedIPadOSMinVersion{
+				MinimumVersion: newOSUpdateSettings.MinimumVersion.Value,
+				Deadline:       newOSUpdateSettings.Deadline.Value,
+			}
+		case fleet.TvOS:
+			activity = fleet.ActivityTypeEditedTvOSMinVersion{
 				MinimumVersion: newOSUpdateSettings.MinimumVersion.Value,
 				Deadline:       newOSUpdateSettings.Deadline.Value,
 			}
@@ -2555,24 +2518,35 @@ func (svc *Service) validateMDM(
 		mdm.IPadOSUpdates.Deadline != oldMdm.IPadOSUpdates.Deadline
 	updatingIPadOSDeadlineDays := mdm.IPadOSUpdates.DeadlineDays.Valid &&
 		mdm.IPadOSUpdates.DeadlineDays != oldMdm.IPadOSUpdates.DeadlineDays
+	// TvOSUpdates
+	updatingTvOSVersion := mdm.TvOSUpdates.MinimumVersion.Value != "" &&
+		mdm.TvOSUpdates.MinimumVersion != oldMdm.TvOSUpdates.MinimumVersion
+	updatingTvOSDeadline := mdm.TvOSUpdates.Deadline.Value != "" &&
+		mdm.TvOSUpdates.Deadline != oldMdm.TvOSUpdates.Deadline
+	updatingTvOSDeadlineDays := mdm.TvOSUpdates.DeadlineDays.Valid &&
+		mdm.TvOSUpdates.DeadlineDays != oldMdm.TvOSUpdates.DeadlineDays
 
 	updatingMacOS := updatingMacOSVersion || updatingMacOSDeadline || updatingMacOSDeadlineDays
 	updatingIOS := updatingIOSVersion || updatingIOSDeadline || updatingIOSDeadlineDays
 	updatingIPadOS := updatingIPadOSVersion || updatingIPadOSDeadline || updatingIPadOSDeadlineDays
+	updatingTvOS := updatingTvOSVersion || updatingTvOSDeadline || updatingTvOSDeadlineDays
 
-	if updatingMacOS || updatingIOS || updatingIPadOS {
+	if updatingMacOS || updatingIOS || updatingIPadOS || updatingTvOS {
 		// TODO: Should we validate MDM configured on here too?
 
 		if !lic.IsPremium() {
-			// The gate is shared by all three platforms, so a fixed field name
+			// The gate is shared by all the platforms, so a fixed field name
 			// would report macOS for an iOS-only edit.
-			field := "macos_updates.minimum_version"
+			var field string
 			switch {
 			case updatingMacOS:
+				field = "macos_updates.minimum_version"
 			case updatingIOS:
 				field = "ios_updates.minimum_version"
-			default:
+			case updatingIPadOS:
 				field = "ipados_updates.minimum_version"
+			default:
+				field = "tvos_updates.minimum_version"
 			}
 			invalid.Append(field, ErrMissingLicense.Error())
 			return nil
@@ -2586,6 +2560,9 @@ func (svc *Service) validateMDM(
 	}
 	if err := mdm.IPadOSUpdates.Validate(); err != nil {
 		invalid.Append("ipados_updates", err.Error())
+	}
+	if err := mdm.TvOSUpdates.Validate(); err != nil {
+		invalid.Append("tvos_updates", err.Error())
 	}
 
 	// Only check whether specified versions are supported by Apple if they were updated in this request.
@@ -2606,6 +2583,9 @@ func (svc *Service) validateMDM(
 	}
 	if v, ok := m["ipados"]; ok && updatingIPadOSVersion {
 		invalid.Append("ipados_updates.minimum_version", v)
+	}
+	if v, ok := m["tvos"]; ok && updatingTvOSVersion {
+		invalid.Append("tvos_updates.minimum_version", v)
 	}
 
 	// A request that has the URL is checked against it: GitOps sends the URL before it uploads the
@@ -2883,8 +2863,9 @@ func (svc *Service) validateABMAssignments(
 			token.MacOSDefaultTeamID = nil
 			token.IOSDefaultTeamID = nil
 			token.IPadOSDefaultTeamID = nil
+			token.TvOSDefaultTeamID = nil
 			token.BYODDefaultTeamID = nil
-			tokensByName[token.OrganizationName] = token
+			tokensByName[norm.NFC.String(token.OrganizationName)] = token
 		}
 
 		for _, bm := range mdm.AppleBusinessManager.Value {
@@ -2903,7 +2884,7 @@ func (svc *Service) validateABMAssignments(
 				}
 			}
 
-			for _, tmName := range []string{bm.MacOSTeam, bm.IOSTeam, bm.IpadOSTeam, bm.BYODTeam} {
+			for _, tmName := range []string{bm.MacOSTeam, bm.IOSTeam, bm.IpadOSTeam, bm.TvOSTeam, bm.BYODTeam} {
 				if reason, removed := removedFleetName(tmName, false); removed {
 					invalid.Append("mdm.apple_business", reason)
 					return nil, nil, nil
@@ -2930,6 +2911,7 @@ func (svc *Service) validateABMAssignments(
 			tok.MacOSDefaultTeamID = fleetID(bm.MacOSTeam)
 			tok.IOSDefaultTeamID = fleetID(bm.IOSTeam)
 			tok.IPadOSDefaultTeamID = fleetID(bm.IpadOSTeam)
+			tok.TvOSDefaultTeamID = fleetID(bm.TvOSTeam)
 			tok.BYODDefaultTeamID = fleetID(bm.BYODTeam)
 		}
 
