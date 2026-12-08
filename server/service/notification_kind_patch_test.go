@@ -88,6 +88,8 @@ func TestCreatePatchNotificationForEndUser(t *testing.T) {
 		awaitingPastInstallAt bool
 		// the awaiting notification was dispatched, as the cron sends a reminder before install_at
 		awaitingDispatched bool
+		// the awaiting notification was scheduled after install_at, as the cron's re-send to a host offline at the deadline
+		awaitingScheduledAfterInstallAt bool
 		// the skipped install carries no software title, so there is no app to name
 		noTitle bool
 		// NewPatchNotification: the patch_notifications row can't be written
@@ -116,7 +118,7 @@ func TestCreatePatchNotificationForEndUser(t *testing.T) {
 			wantAppOn:           createdUUID,
 		},
 		{
-			name:                  "the app gets its own notification when a reminder sent before install_at can still reach the screen after it",
+			name:                  "the app gets its own notification when a reminder scheduled before install_at can still reach the screen after it",
 			awaiting:              true,
 			awaitingPastInstallAt: true,
 			awaitingDispatched:    true,
@@ -124,11 +126,19 @@ func TestCreatePatchNotificationForEndUser(t *testing.T) {
 			wantAppOn:             createdUUID,
 		},
 		{
-			name:                  "the app is added to a notification past install_at that is not sent yet",
+			name:                  "the app gets its own notification when a reminder scheduled before install_at is held behind another notification",
 			awaiting:              true,
 			awaitingPastInstallAt: true,
-			wantCreated:           false,
-			wantAppOn:             awaitingUUID,
+			wantCreated:           true,
+			wantAppOn:             createdUUID,
+		},
+		{
+			name:                            "the app is added to a notification past install_at that was scheduled after it",
+			awaiting:                        true,
+			awaitingPastInstallAt:           true,
+			awaitingScheduledAfterInstallAt: true,
+			wantCreated:                     false,
+			wantAppOn:                       awaitingUUID,
 		},
 		{
 			name:      "an app already listed on a pending or dispatched notification is not listed twice",
@@ -198,6 +208,9 @@ func TestCreatePatchNotificationForEndUser(t *testing.T) {
 				}
 				if c.awaitingDispatched {
 					awaiting.Status = notifications_api.EndUserNotificationDispatched
+				}
+				if c.awaitingScheduledAfterInstallAt {
+					awaiting.NextAttemptAt = new(time.Now().UTC().Add(-30 * time.Second))
 				}
 				return awaiting, nil
 			}
@@ -813,23 +826,23 @@ func TestShouldNotificationBeReminder(t *testing.T) {
 	cases := []struct {
 		name      string
 		installAt *time.Time
-		// how long before now Fleet sent the notice the host is about to show
-		sentAgo time.Duration
-		want    bool
+		// how long before now Fleet scheduled the notice the host is about to show
+		scheduledAgo time.Duration
+		want         bool
 	}{
 		{"a notification with no install_at is not the reminder", nil, 0, false},
 		{"a notification with install_at more than 5 minutes ahead is not the reminder", new(now.Add(6 * time.Minute)), 0, false},
 		{"a notification with install_at within 5 minutes is the reminder", new(now.Add(4 * time.Minute)), 0, true},
-		{"a reminder sent before install_at and run 30 seconds after it is the reminder", new(now.Add(-30 * time.Second)), 4*time.Minute + 30*time.Second, true},
-		{"a reminder sent before install_at and run 5 minutes after it is the reminder", new(now.Add(-5 * time.Minute)), 9 * time.Minute, true},
-		{"a reminder sent before install_at and run more than 5 minutes after it is not the reminder", new(now.Add(-5*time.Minute - time.Second)), 9 * time.Minute, false},
-		{"a notice sent at install_at is not the reminder", new(now.Add(-time.Minute)), time.Minute, false},
-		{"a notice sent after install_at is not the reminder", new(now.Add(-time.Minute)), 30 * time.Second, false},
+		{"a reminder scheduled before install_at and run 30 seconds after it is the reminder", new(now.Add(-30 * time.Second)), 4*time.Minute + 30*time.Second, true},
+		{"a reminder scheduled before install_at and run 5 minutes after it is the reminder", new(now.Add(-5 * time.Minute)), 9 * time.Minute, true},
+		{"a reminder scheduled before install_at and run more than 5 minutes after it is not the reminder", new(now.Add(-5*time.Minute - time.Second)), 9 * time.Minute, false},
+		{"a notice scheduled at install_at is not the reminder", new(now.Add(-time.Minute)), time.Minute, false},
+		{"a notice scheduled after install_at is not the reminder", new(now.Add(-time.Minute)), 30 * time.Second, false},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := shouldNotificationBeReminder(&fleet.PatchNotification{InstallAt: c.installAt}, now.Add(-c.sentAgo), now)
+			got := shouldNotificationBeReminder(&fleet.PatchNotification{InstallAt: c.installAt}, now.Add(-c.scheduledAgo), now)
 			require.Equal(t, c.want, got)
 		})
 	}
@@ -1900,7 +1913,7 @@ func TestSetPatchNotificationPayloadForDisplayPrunesUpdatedApps(t *testing.T) {
 		require.JSONEq(t, `{"reminder":true}`, string(*payload))
 	})
 
-	t.Run("a reminder sent before install_at is still the reminder when the host runs it just after", func(t *testing.T) {
+	t.Run("a reminder scheduled before install_at is still the reminder when the host runs it just after", func(t *testing.T) {
 		now := time.Now().UTC()
 		svc, ds, _, _, payload := newService(&fleet.PatchNotification{
 			InstallAt: new(now.Add(-30 * time.Second)), NextAttemptAt: new(now.Add(-4*time.Minute - 30*time.Second)),
@@ -1911,7 +1924,7 @@ func TestSetPatchNotificationPayloadForDisplayPrunesUpdatedApps(t *testing.T) {
 		require.JSONEq(t, `{"reminder":true}`, string(*payload))
 	})
 
-	t.Run("a notice sent after install_at is the 1 hour notice", func(t *testing.T) {
+	t.Run("a notice scheduled after install_at is the 1 hour notice", func(t *testing.T) {
 		now := time.Now().UTC()
 		svc, _, _, _, payload := newService(&fleet.PatchNotification{
 			InstallAt: new(now.Add(-time.Minute)), NextAttemptAt: new(now.Add(-30 * time.Second)),

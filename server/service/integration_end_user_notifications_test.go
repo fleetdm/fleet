@@ -90,6 +90,30 @@ func setTestInstallAt(t *testing.T, ds *mysql.Datastore, notificationUUID string
 	})
 }
 
+// moveTestNoticeBack stands in for time passing after Fleet scheduled a notice: it moves install_at, the
+// notification's next_attempt_at and the start of its script back by the same amount. A script still
+// waiting behind another activity has not started, so it starts after the move.
+func moveTestNoticeBack(t *testing.T, ds *mysql.Datastore, notificationUUID string, by time.Duration) {
+	t.Helper()
+	mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		ctx := context.Background()
+		if _, err := q.ExecContext(ctx, `UPDATE patch_notifications SET install_at = install_at - INTERVAL ? MICROSECOND WHERE notification_uuid = ?`,
+			by.Microseconds(), notificationUUID); err != nil {
+			return err
+		}
+		if _, err := q.ExecContext(ctx, `UPDATE notifications_end_user SET next_attempt_at = next_attempt_at - INTERVAL ? MICROSECOND WHERE uuid = ?`,
+			by.Microseconds(), notificationUUID); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, `
+			UPDATE host_script_results hsr
+				JOIN notifications_end_user neu ON neu.execution_id = hsr.execution_id
+			SET hsr.created_at = hsr.created_at - INTERVAL ? MICROSECOND
+			WHERE neu.uuid = ?`, by.Microseconds(), notificationUUID)
+		return err
+	})
+}
+
 // markTestHostSeen puts the host inside its online window, which the deadline pass requires before
 // it closes the end user's apps. The fixtures leave a host a minute behind, outside that window.
 func markTestHostSeen(t *testing.T, ds *mysql.Datastore, hostID uint) {
@@ -1590,12 +1614,12 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 		// display the 1 hour notification
 		notificationUUID := skipAndDisplay(t, host, map[uint]*bool{policyID: new(false)}, installerID)
 
-		// queue the reminder without the host fetching it, then move the deadline into the past
+		// queue the reminder without the host fetching it, then let the deadline pass by more than 5 minutes
 		expireTestToast(t, notificationUUID)
 		setTestInstallAt(t, s.ds, notificationUUID, "NOW(6) + INTERVAL 4 MINUTE")
 		require.NoError(t, s.patchNotificationKind.RemindAndInstallDuePatches(ctx))
 		dispatch(t)
-		setTestInstallAt(t, s.ds, notificationUUID, "NOW(6) - INTERVAL 1 MINUTE")
+		moveTestNoticeBack(t, s.ds, notificationUUID, 10*time.Minute)
 
 		// set the host to online and display the notification, it should be the 1 hour notification again
 		markTestHostSeen(t, s.ds, host.ID)
@@ -1702,9 +1726,8 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 		require.Equal(t, 1, queued, "the install is queued once the host is online at the reminder's deadline")
 	})
 
-	// The cron sends the reminder before install_at and the host runs it after: stand in for the time
-	// passing by moving install_at and the notification's next_attempt_at back together. With behindScript,
-	// another script is running on the host, so the reminder only starts once that one finishes.
+	// The cron sends the reminder 4 minutes before install_at and the host runs it late after it. With
+	// behindScript, another script is running on the host, so the reminder only starts once that one finishes.
 	fetchReminderAfterInstallAt := func(t *testing.T, host *fleet.Host, notificationUUID string, late time.Duration, behindScript bool) notifications_api.NotificationView {
 		expireTestToast(t, notificationUUID)
 		setTestInstallAt(t, s.ds, notificationUUID, "NOW(6) + INTERVAL 4 MINUTE")
@@ -1719,12 +1742,7 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 		reminder := getTestNotification(t, s.ds, notificationUUID)
 		require.NotNil(t, reminder.ExecutionID)
 
-		setTestInstallAt(t, s.ds, notificationUUID, fmt.Sprintf("NOW(6) - INTERVAL %d SECOND", int(late.Seconds())))
-		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `UPDATE notifications_end_user SET next_attempt_at = NOW(6) - INTERVAL ? SECOND WHERE uuid = ?`,
-				int((4*time.Minute + late).Seconds()), notificationUUID)
-			return err
-		})
+		moveTestNoticeBack(t, s.ds, notificationUUID, 4*time.Minute+late)
 		if blocker != nil {
 			postScriptResult(host, blocker.ExecutionID, 0)
 		}
