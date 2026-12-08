@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -100,14 +103,99 @@ func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
 				require.Equal(t, "the-token", signIn.Query().Get("sign_in_token"))
 				require.Equal(t, host.UUID, signIn.Query().Get("host_uuid"))
 				require.Equal(t, []string{"https://fleet.example.com"}, cfg.AllowedOrigins)
+				require.Equal(t, fleet.WindowsZeroTouchIdPNotConfigured, cfg.SignInError)
 			case fleet.WindowsZeroTouchSettingUp:
 				require.Equal(t, &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "end.user", FullName: "End User"}, cfg.EndUser)
 			default:
 				require.Empty(t, cfg.SignInURL)
 				require.Nil(t, cfg.EndUser)
 			}
+			if tc.wantStatus != fleet.WindowsZeroTouchAwaitingSignIn {
+				require.Empty(t, cfg.SignInError)
+			}
 		})
 	}
+
+	t.Run("the sign-in screen learns whether the IdP can be reached before the end user tries", func(t *testing.T) {
+		const idpMetadata = `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp.example.com">
+<IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+<SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example.com/sso"/>
+</IDPSSODescriptor></EntityDescriptor>`
+		var downloads atomic.Int32
+		metadataServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			downloads.Add(1)
+			if r.URL.Path != "/metadata" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write([]byte(idpMetadata))
+		}))
+		t.Cleanup(metadataServer.Close)
+
+		ds := new(mock.Store)
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInToken: new("the-token")}, nil
+		}
+		svc, _ := newTestService(t, ds, nil, nil)
+		zeroTouchSvc := svc.(validationMiddleware).Service.(*Service)
+		ctx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
+
+		// Each case has its own settings, since the IdP's origins are cached by settings.
+		noEndpoint := `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp.example.com"/>`
+		for _, tc := range []struct {
+			name          string
+			settings      fleet.SSOProviderSettings
+			wantDownloads int32
+			wantIdPOrigin bool
+			wantErr       fleet.WindowsZeroTouchSignInError
+		}{
+			{
+				name:          "metadata URL",
+				settings:      fleet.SSOProviderSettings{EntityID: "fleet", MetadataURL: metadataServer.URL + "/metadata"},
+				wantDownloads: 1, wantIdPOrigin: true,
+			},
+			{
+				name:          "inline metadata",
+				settings:      fleet.SSOProviderSettings{EntityID: "fleet", Metadata: idpMetadata},
+				wantIdPOrigin: true,
+			},
+			{
+				name:          "the metadata download fails",
+				settings:      fleet.SSOProviderSettings{EntityID: "fleet", MetadataURL: metadataServer.URL},
+				wantDownloads: 1, wantErr: fleet.WindowsZeroTouchIdPUnavailable,
+			},
+			{
+				name:     "the metadata doesn't parse",
+				settings: fleet.SSOProviderSettings{EntityID: "fleet", Metadata: "<EntityDescriptor"},
+				wantErr:  fleet.WindowsZeroTouchIdPUnavailable,
+			},
+			{
+				name:     "the metadata has no sign-in endpoint",
+				settings: fleet.SSOProviderSettings{EntityID: "fleet", Metadata: noEndpoint},
+				wantErr:  fleet.WindowsZeroTouchIdPUnavailable,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				downloads.Store(0)
+				appConfig := &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"}}
+				appConfig.MDM.WindowsEnabledAndConfigured = true
+				appConfig.MDM.EndUserAuthentication.SSOProviderSettings = tc.settings
+				wantOrigins := []string{"https://fleet.example.com"}
+				if tc.wantIdPOrigin {
+					wantOrigins = append(wantOrigins, "https://idp.example.com")
+				}
+				// The second config is served from the cache, failure included.
+				for range 2 {
+					cfg, _, err := zeroTouchSvc.windowsZeroTouchOrbitConfig(ctx, host, appConfig)
+					require.NoError(t, err)
+					require.Equal(t, tc.wantErr, cfg.SignInError)
+					require.NotEmpty(t, cfg.SignInURL)
+					require.Equal(t, wantOrigins, cfg.AllowedOrigins)
+				}
+				require.Equal(t, tc.wantDownloads, downloads.Load())
+			})
+		}
+	})
 
 	t.Run("the sign-in screen allows the MDM URL, where the IdP posts its response", func(t *testing.T) {
 		ds := new(mock.Store)

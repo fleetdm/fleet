@@ -231,6 +231,8 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		initiateSignIn(host.UUID, "", http.StatusUnauthorized)
 		initiateSignIn(host.UUID, token+"x", http.StatusUnauthorized)
 		initiateSignIn(uuid.NewString(), token, http.StatusUnauthorized)
+		require.Equal(t, fleet.WindowsZeroTouchIdPNotConfigured, orbitConfig(nodeKey).WindowsZeroTouch.SignInError,
+			"the sign-in screen knows there's no IdP before the end user tries")
 		res := initiateSignIn(host.UUID, token, http.StatusConflict)
 		require.Contains(t, extractServerErrorText(res.Body), fleet.WindowsZeroTouchNoIdPMessage)
 		acct, err := s.ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
@@ -364,6 +366,7 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 			setMDM(appleMDM, true)
 			host, nodeKey := enrollHeld(newDevice(fmt.Sprintf("sso-apple-mdm-%t", appleMDM), euaSecret, true))
 			token := signInToken(nodeKey)
+			require.Empty(t, orbitConfig(nodeKey).WindowsZeroTouch.SignInError)
 			res := s.loginSSOUserWithBody("sso_user", "user123#", "/api/v1/fleet/mdm/sso", http.StatusSeeOther,
 				jsonMustMarshal(t, initiateMDMSSORequest{Initiator: fleet.SSOInitiatorOrbitSetupExperience, HostUUID: host.UUID, SignInToken: token}))
 			loc, err := url.Parse(res.Header.Get("Location"))
