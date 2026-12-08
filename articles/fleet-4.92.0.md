@@ -75,7 +75,7 @@ GitHub issue: [#40637](https://github.com/fleetdm/fleet/issues/40637)
 
 _Available in Fleet Premium_
 
-The vulnerability exposure chart on the dashboard can now be filtered by severity (CVSS score), giving Security Engineers more control over what the chart shows. We can also set the default severity filter for the whole organization by configuring [`cvss_min`/`cvss_max` in GitOps](https://fleetdm.com/docs/configuration/yaml-files#features).
+The vulnerability exposure chart on the dashboard can now be filtered by severity (CVSS score), giving Security Engineers more control over what the chart shows. We can also set the default severity filter for the whole organization by configuring [`cvss_min`/`cvss_max` in GitOps](https://fleetdm.com/docs/configuration/yaml-files#vulnerability-exposure-historical-reporting).
 
 GitHub issue: [#47326](https://github.com/fleetdm/fleet/issues/47326)
 
