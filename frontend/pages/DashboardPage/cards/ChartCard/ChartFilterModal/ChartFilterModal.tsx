@@ -427,6 +427,7 @@ const ChartFilterModal = ({
           <div key={host.id} className={`${baseClass}__results-row`}>
             <Checkbox
               name={`host-${host.id}`}
+              ariaLabel={`Select ${host.display_name}`}
               value={selectedHostIds.has(host.id)}
               onChange={() => toggleHost(host)}
             >
@@ -454,6 +455,7 @@ const ChartFilterModal = ({
   const renderHostFilters = () => (
     <div className={`${baseClass}__form`}>
       <Dropdown
+        ariaLabel="Labels"
         label="Labels"
         name="labels"
         options={labelOptions}
@@ -471,6 +473,7 @@ const ChartFilterModal = ({
         clearable
       />
       <Dropdown
+        ariaLabel="Platforms"
         label="Platforms"
         name="platforms"
         options={PLATFORM_OPTIONS}

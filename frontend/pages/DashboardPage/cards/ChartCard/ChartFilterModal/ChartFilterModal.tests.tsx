@@ -434,3 +434,32 @@ describe("ChartFilterModal Clear all scope", () => {
     );
   });
 });
+
+describe("ChartFilterModal accessible names", () => {
+  beforeEach(mockModalRequests);
+
+  it("names the Labels and Platforms dropdowns", () => {
+    renderModal({ initialTab: "hosts" });
+
+    expect(
+      screen.getByRole("combobox", { name: "Labels" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "Platforms" })
+    ).toBeInTheDocument();
+  });
+
+  it("names each host checkbox after its host", async () => {
+    const host = createMockHost({ id: 7, display_name: "web-01" });
+    mockServer.use(
+      http.get(baseUrl("/hosts"), () =>
+        HttpResponse.json({ hosts: [host], software: null })
+      )
+    );
+    renderModal({ initialTab: "hosts" });
+
+    expect(
+      await screen.findByRole("checkbox", { name: "Select web-01" })
+    ).toBeInTheDocument();
+  });
+});
