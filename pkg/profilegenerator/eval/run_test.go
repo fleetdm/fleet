@@ -52,7 +52,7 @@ func (c *fakeClient) CheckSettings(context.Context, ...string) (map[string]llm.C
 	return nil, nil
 }
 
-func runCases(t *testing.T, client *fakeClient, cases []Case, opts Options) (Summary, string) {
+func runCases(t *testing.T, client llm.Client, cases []Case, opts Options) (Summary, string) {
 	t.Helper()
 	var output bytes.Buffer
 	opts.Output = &output
@@ -80,7 +80,7 @@ func TestRunTalliesEachPlatformAndTheRouter(t *testing.T) {
 		map[string]any{"profileFilename": "camera.xml", "deliveryNotes": "", "commands": []map[string]any{{"verb": "Replace", "locURI": "./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", "data": 0}}},
 	}}
 	summary, output := runCases(t, client, []Case{cameraCase, windowsCase}, Options{Repeats: 3})
-	assert.Equal(t, []PlatformTally{{Platform: apple, Ran: 3, Passed: 3}, {Platform: windows, Ran: 3, Passed: 3}}, summary.Platforms)
+	assert.Equal(t, []Tally{{ProfileType: "mobileconfig", Ran: 3, Passed: 3}, {ProfileType: "csp", Ran: 3, Passed: 3}}, summary.ProfileTypes)
 	assert.Equal(t, RoutingTally{Ran: 3, Correct: 3, Wrong: map[string]int{}}, summary.Routing)
 	assert.True(t, summary.Passes())
 	assert.Contains(t, output, "PASS apple    camera #3")
@@ -99,10 +99,10 @@ func TestRunReportsWhatWentWrong(t *testing.T) {
 	summary, output := runCases(t, &fakeClient{routerReply: routesToADeclaration, generations: []any{declaration}}, []Case{{
 		ID: "canary", Platform: apple, RoutesTo: mobileconfig, Canary: true, Instructions: "Require a passcode", Expect: Expect{MustContain: []string{"forcePIN"}}, ReadByEye: "Look closely.",
 	}}, Options{})
-	assert.Equal(t, []PlatformTally{{Platform: apple, Ran: 1}}, summary.Platforms)
+	assert.Equal(t, []Tally{{ProfileType: "mobileconfig", Ran: 1}}, summary.ProfileTypes)
 	assert.Equal(t, RoutingTally{Ran: 1, Wrong: map[string]int{"mobileconfig -> ddm": 1}}, summary.Routing)
 	assert.False(t, summary.Passes())
-	for _, want := range []string{"FAIL apple    canary #1 (CANARY)", "routed to ddm rather than mobileconfig", "Read by eye: Look closely.", "Routed because: one declaration type covers every setting", `"passcode": declaration com.apple.configuration.passcode.settings/MinimumLength`, "expected mobileconfig -> ddm: 1", "Below the 95% threshold: apple, routing."} {
+	for _, want := range []string{"FAIL apple    canary #1 (CANARY)", "routed to ddm rather than mobileconfig", "Read by eye: Look closely.", "Routed because: one declaration type covers every setting", `"passcode": declaration com.apple.configuration.passcode.settings/MinimumLength`, "expected mobileconfig -> ddm: 1", "Below the 95% threshold: mobileconfig, routing."} {
 		assert.Contains(t, output, want)
 	}
 
@@ -149,7 +149,7 @@ func TestRunRoutingOnly(t *testing.T) {
 	cases := []Case{cameraCase, {ID: "no-route", Platform: apple, Instructions: "x", Expect: Expect{ExpectFailure: true}}, {ID: "windows", Platform: windows, Instructions: "x"}}
 	client := &fakeClient{routerReply: airDropMapping}
 	summary, output := runCases(t, client, cases, Options{RoutingOnly: true, Repeats: 2})
-	assert.Empty(t, summary.Platforms)
+	assert.Empty(t, summary.ProfileTypes)
 	assert.Equal(t, RoutingTally{Ran: 2, Correct: 2, Wrong: map[string]int{}}, summary.Routing)
 	assert.True(t, summary.Passes())
 	assert.Zero(t, client.calls, "nothing is generated")
@@ -159,6 +159,41 @@ func TestRunRoutingOnly(t *testing.T) {
 	summary, _ = runCases(t, &fakeClient{}, []Case{{ID: "too-long", Platform: apple, RoutesTo: ddm, Instructions: strings.Repeat("é", 2001)}}, Options{RoutingOnly: true})
 	assert.Equal(t, 1, summary.Errors)
 	assert.False(t, summary.Passes())
+}
+
+// Each Apple case is tallied under the profile type it should be routed to, so a .mobileconfig's passes can't hide a
+// declaration's failures.
+func TestRunTalliesAppleCasesByProfileType(t *testing.T) {
+	declaration := map[string]any{"configurationProfile": `{"Type": "com.apple.configuration.passcode.settings", "Identifier": "com.example.p", "Payload": {"MinimumLength": 8}}`, "profileFilename": "p", "settingsEnforced": []map[string]string{{"name": "a", "value": "b"}}}
+	routesToADeclaration := `{"settings": [{"setting": "passcode", "declaration": "com.apple.configuration.passcode.settings/MinimumLength", "payload": "com.apple.mobiledevice.passwordpolicy/minLength"}]}`
+	passcode := Case{ID: "passcode", Platform: apple, RoutesTo: ddm, Instructions: "Require a passcode", Expect: Expect{MustContain: []string{"MinimumLength"}}}
+	refused := Case{ID: "refused", Platform: apple, Instructions: "Restart the Mac", Expect: Expect{ExpectFailure: true}}
+	summary, _ := runCases(t, &fakeClient{routerReply: routesToADeclaration, generations: []any{declaration}}, []Case{passcode}, Options{})
+	assert.Equal(t, []Tally{{ProfileType: "ddm", Ran: 1, Passed: 1}}, summary.ProfileTypes)
+	summary, _ = runCases(t, &fakeClient{routerReply: "", generations: []any{map[string]any{"couldNotGenerateProfile": true}}}, []Case{refused}, Options{})
+	assert.Equal(t, []Tally{{ProfileType: "apple declines", Ran: 1, Passed: 1}}, summary.ProfileTypes)
+}
+
+// A stalled generation is given up on rather than holding up the cases after it.
+func TestRunGivesUpOnAStalledGeneration(t *testing.T) {
+	timeout := attemptTimeout
+	attemptTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { attemptTimeout = timeout })
+	summary, output := runCases(t, &stallingClient{}, []Case{{ID: "stalls", Platform: windows, Instructions: "Turn off the camera"}}, Options{})
+	assert.False(t, summary.Passes())
+	assert.Contains(t, output, "unexpected error: gave up after 50ms")
+}
+
+// stallingClient never answers before the request's context ends.
+type stallingClient struct{}
+
+func (stallingClient) Prompt(ctx context.Context, _ llm.Request) (*llm.Response, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func (stallingClient) CheckSettings(context.Context, ...string) (map[string]llm.Category, error) {
+	return nil, nil
 }
 
 func TestAssessChecksLatency(t *testing.T) {
@@ -186,11 +221,12 @@ func TestPasses(t *testing.T) {
 		summary Summary
 		passes  bool
 	}{
-		"exactly 95%":          {Summary{Platforms: []PlatformTally{{Ran: 20, Passed: 19}}}, true},
-		"below 95%":            {Summary{Platforms: []PlatformTally{{Ran: 20, Passed: 18}}}, false},
-		"routing below 95%":    {Summary{Platforms: []PlatformTally{{Ran: 1, Passed: 1}}, Routing: RoutingTally{Ran: 20, Correct: 18}}, false},
-		"an untallied failure": {Summary{Errors: 1}, false},
-		"nothing ran":          {Summary{}, true},
+		"exactly 95%":          {Summary{ProfileTypes: []Tally{{Ran: 20, Passed: 19}}}, true},
+		"below 95%":            {Summary{ProfileTypes: []Tally{{Ran: 20, Passed: 18}}}, false},
+		"one type below 95%":   {Summary{ProfileTypes: []Tally{{Ran: 100, Passed: 100}, {Ran: 20, Passed: 16}}}, false},
+		"routing below 95%":    {Summary{ProfileTypes: []Tally{{Ran: 1, Passed: 1}}, Routing: RoutingTally{Ran: 20, Correct: 18}}, false},
+		"an untallied failure": {Summary{Errors: 1, Routing: RoutingTally{Ran: 1, Correct: 1}}, false},
+		"nothing ran":          {Summary{}, false},
 	} {
 		assert.Equal(t, c.passes, c.summary.Passes(), name)
 	}

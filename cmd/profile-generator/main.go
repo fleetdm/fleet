@@ -16,7 +16,9 @@
 // a caller that gives back requests the model never answered can tell which.  It exits 1 for failed and invalidInput,
 // 2 for a command line it can't use, and 0 otherwise.  Logs go to stderr, never stdout.
 //
-// The API key comes from ANTHROPIC_API_KEY or OPENAI_API_KEY.  Without --low and --high, the tuned models are used.
+// The API key comes from ANTHROPIC_API_KEY or OPENAI_API_KEY.  Without --low and --high, the tuned models are used,
+// which are Anthropic's, so another provider needs both.  A request still running after --timeout fails with the
+// error category "timeout".
 //
 // "profile-generator eval" generates every test case and reports each platform's pass rate and the router's accuracy.
 // It exits 1 when any is below 95%.
@@ -33,6 +35,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator"
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/eval"
@@ -91,6 +94,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	platform := flags.String("platform", "", "eval: run only this platform's cases")
 	routingOnly := flags.Bool("routing-only", false, "eval: only check where each Apple case is routed")
 	logAll := flags.Bool("log-all", false, "eval: print every generated profile, passing ones included")
+	timeout := flags.Duration("timeout", time.Minute, "how long a request is waited for")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -100,6 +104,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 	if (*low == "") != (*high == "") {
 		fmt.Fprintln(stderr, "--low and --high go together")
+		return 2
+	}
+	if *low == "" && llm.Provider(*provider) != llm.ProviderAnthropic {
+		fmt.Fprintf(stderr, "--provider %s needs --low and --high: the tuned models are Anthropic's\n", *provider)
 		return 2
 	}
 
@@ -121,10 +129,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 		cases := slices.DeleteFunc(slices.Clone(eval.Cases()), func(c eval.Case) bool {
 			return *caseIDs != "" && !slices.ContainsFunc(strings.Split(*caseIDs, ","), func(id string) bool { return strings.TrimSpace(id) == c.ID }) ||
+				*routingOnly && (c.Platform != profilegenerator.PlatformApple || c.RoutesTo == "") ||
 				*platform != "" && string(c.Platform) != *platform
 		})
 		if len(cases) == 0 {
-			fmt.Fprintln(stderr, "no cases match --case and --platform")
+			fmt.Fprintln(stderr, "no cases match --case, --platform, and --routing-only")
 			return 2
 		}
 		summary := eval.Run(ctx, generator, cases, eval.Options{Repeats: *repeats, RoutingOnly: *routingOnly, LogAll: *logAll, Output: stdout})
@@ -133,6 +142,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 		return 0
 	}
+	ctx, cancel := context.WithTimeout(ctx, *timeout)
+	defer cancel()
 	return write(stdout, stderr, respond(ctx, generator, stdin))
 }
 
@@ -229,6 +240,10 @@ func invalidInput(reason string) response {
 // failure is a failed request.  Only a request the model never answered is reported as unanswered: an answer that
 // couldn't be used still cost a generation, and a bug may have come after one.
 func failure(err error) response {
+	if errors.Is(err, context.DeadlineExceeded) {
+		answered := false
+		return response{Outcome: "failed", ErrorCategory: categoryTimeout, ModelAnswered: &answered}
+	}
 	if errors.Is(err, profilegenerator.ErrInstructionsTooLong) {
 		return invalidInput(fmt.Sprintf("Instructions must be %d characters or fewer.", profilegenerator.MaxInstructionsLength))
 	}

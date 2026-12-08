@@ -181,3 +181,52 @@ func TestModels(t *testing.T) {
 	assert.Equal(t, 2, run(t.Context(), []string{"evall"}, strings.NewReader(`{}`), &stdout, &stderr, func(string) string { return "k" }, nil))
 	assert.Empty(t, stdout.String())
 }
+
+// stallingClient never answers before the request's context ends.
+type stallingClient struct{}
+
+func (stallingClient) Prompt(ctx context.Context, _ llm.Request) (*llm.Response, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func (stallingClient) CheckSettings(context.Context, ...string) (map[string]llm.Category, error) {
+	return nil, nil
+}
+
+func TestRequestTimesOut(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	getenv := func(string) string { return "test-key" }
+	code := run(t.Context(), []string{"--timeout", "50ms"}, strings.NewReader(`{"kind": "profile", "platform": "windows", "instructions": "Turn off the camera"}`), &stdout, &stderr, getenv, func(llm.Provider, string) (llm.Client, error) { return stallingClient{}, nil })
+	assert.Equal(t, 1, code)
+	assert.JSONEq(t, `{"outcome": "failed", "errorCategory": "timeout", "modelAnswered": false}`, stdout.String())
+}
+
+func TestUsageErrors(t *testing.T) {
+	getenv := func(string) string { return "test-key" }
+	newClient := func(llm.Provider, string) (llm.Client, error) { return &fakeClient{}, nil }
+	for name, c := range map[string]struct {
+		args   []string
+		stderr string
+	}{
+		"another provider without models":    {[]string{"--provider", "openai"}, "--provider openai needs --low and --high"},
+		"routing only, but no Apple case":    {[]string{"eval", "--routing-only", "--platform", "windows"}, "no cases match"},
+		"routing only, a case with no route": {[]string{"eval", "--routing-only", "--case", "csp-device-password"}, "no cases match"},
+	} {
+		var stdout, stderr bytes.Buffer
+		assert.Equal(t, 2, run(t.Context(), c.args, strings.NewReader(`{}`), &stdout, &stderr, getenv, newClient), name)
+		assert.Contains(t, stderr.String(), c.stderr, name)
+		assert.Empty(t, stdout.String(), name)
+	}
+	// With models, another provider is fine.
+	var stdout, stderr bytes.Buffer
+	code := run(t.Context(), []string{"--provider", "openai", "--low", "small", "--high", "big"}, strings.NewReader(`{"kind": "nameAndDescription", "platform": "apple", "instructions": "x"}`), &stdout, &stderr, func(name string) string {
+		if name == "OPENAI_API_KEY" {
+			return "test-key"
+		}
+		return ""
+	}, func(llm.Provider, string) (llm.Client, error) {
+		return &fakeClient{naming: map[string]string{"name": "n", "description": "d"}}, nil
+	})
+	assert.Equal(t, 0, code, stderr.String())
+}

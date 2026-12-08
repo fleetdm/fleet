@@ -26,14 +26,22 @@ const (
 	// maxElapsed is how long Fleet waits.  A profile the admin waits half a minute for is a broken feature even when
 	// it's right, so latency is checked like content, declines included.
 	maxElapsed = 10 * time.Second
-	// passRate is the share of generations each platform, and the router, must get right.  A run is judged on its
+	// passRate is the share of generations each profile type, and the router, must get right.  A run is judged on its
 	// success rate rather than on one generation out of hundreds coming back wrong.
 	passRate = 0.95
+	// appleDeclines tallies the Apple requests that should be declined, by the router or at generation, which have no
+	// profile type to tally under.
+	appleDeclines = "apple declines"
 )
 
-// retryPause is how long a generation the API rate-limited or couldn't serve waits before its one retry, so the
-// API's trouble doesn't count against a case.  A var so tests don't wait.
-var retryPause = 3 * time.Second
+var (
+	// retryPause is how long a generation the API rate-limited or couldn't serve waits before its one retry, so the
+	// API's trouble doesn't count against a case.
+	retryPause = 3 * time.Second
+	// attemptTimeout is how long one generation is waited for, well past the latency budget so a slow one is reported
+	// as slow, while a stalled one doesn't hold up the cases after it.
+	attemptTimeout = 60 * time.Second
+)
 
 // Options is how an eval runs.
 type Options struct {
@@ -50,18 +58,19 @@ type Options struct {
 
 // Summary is an eval's tally.
 type Summary struct {
-	// Platforms is each platform's tally, in the order the cases first name them.
-	Platforms []PlatformTally
-	Routing   RoutingTally
+	// ProfileTypes is the tally for each profile type the cases expect, in the order the cases first name them.
+	ProfileTypes []Tally
+	Routing      RoutingTally
 	// Errors is runs that failed without a generation to tally, such as a router call that errored.
 	Errors int
 }
 
-// PlatformTally is how many of one platform's generations passed.
-type PlatformTally struct {
-	Platform profilegenerator.Platform
-	Ran      int
-	Passed   int
+// Tally is how many of one profile type's generations passed.  An Apple case is tallied under the profile type it
+// should be routed to, so one profile type's passes can't hide the other's failures.
+type Tally struct {
+	ProfileType string
+	Ran         int
+	Passed      int
 }
 
 // RoutingTally is how many Apple requests were routed where their cases say, and where the others went.
@@ -72,9 +81,12 @@ type RoutingTally struct {
 	Wrong map[string]int
 }
 
-// Passes is whether every platform and the router meet the pass rate, and nothing else failed.
+// Passes is whether every profile type and the router meet the pass rate, nothing else failed, and something ran.
 func (s Summary) Passes() bool {
-	for _, tally := range s.Platforms {
+	if len(s.ProfileTypes) == 0 && s.Routing.Ran == 0 {
+		return false
+	}
+	for _, tally := range s.ProfileTypes {
 		if float64(tally.Passed) < passRate*float64(tally.Ran) {
 			return false
 		}
@@ -94,8 +106,8 @@ type outcome struct {
 // another, and a case's repeats together, so a run measures the prompt rather than the API's rate limit.
 func Run(ctx context.Context, generator *profilegenerator.Generator, cases []Case, opts Options) Summary {
 	summary := Summary{Routing: RoutingTally{Wrong: map[string]int{}}}
-	tallies := map[profilegenerator.Platform]PlatformTally{}
-	var platforms []profilegenerator.Platform
+	tallies := map[string]Tally{}
+	var profileTypes []string
 	for _, c := range cases {
 		if opts.RoutingOnly && (c.Platform != profilegenerator.PlatformApple || c.RoutesTo == "") {
 			continue
@@ -123,25 +135,39 @@ func Run(ctx context.Context, generator *profilegenerator.Generator, cases []Cas
 			case opts.RoutingOnly && out.err != nil:
 				summary.Errors++
 			case !opts.RoutingOnly:
-				tally, ok := tallies[c.Platform]
+				profileType := expectedProfileType(c)
+				tally, ok := tallies[profileType]
 				if !ok {
-					tally.Platform = c.Platform
-					platforms = append(platforms, c.Platform)
+					tally.ProfileType = profileType
+					profileTypes = append(profileTypes, profileType)
 				}
 				tally.Ran++
 				if len(failures) == 0 {
 					tally.Passed++
 				}
-				tallies[c.Platform] = tally
+				tallies[profileType] = tally
 			}
 			writeResult(opts, c, i, out, failures)
 		}
 	}
-	for _, platform := range platforms {
-		summary.Platforms = append(summary.Platforms, tallies[platform])
+	for _, profileType := range profileTypes {
+		summary.ProfileTypes = append(summary.ProfileTypes, tallies[profileType])
 	}
 	writeSummary(opts.Output, summary)
 	return summary
+}
+
+// expectedProfileType is the profile type a case's generation is tallied under.
+func expectedProfileType(c Case) string {
+	switch {
+	case c.Platform == profilegenerator.PlatformWindows:
+		return string(profilegenerator.ProfileTypeCSP)
+	case c.Platform == profilegenerator.PlatformAndroid:
+		return string(profilegenerator.ProfileTypeAndroid)
+	case c.RoutesTo == mobileconfig || c.RoutesTo == ddm:
+		return string(c.RoutesTo)
+	}
+	return appleDeclines
 }
 
 // runOnce generates a case once, or routes it, and times it.  A generation the API rate-limited or couldn't serve is
@@ -149,13 +175,18 @@ func Run(ctx context.Context, generator *profilegenerator.Generator, cases []Cas
 func runOnce(ctx context.Context, generator *profilegenerator.Generator, c Case, routingOnly bool) outcome {
 	for attempt := 1; ; attempt++ {
 		startedAt := time.Now()
+		attemptCtx, cancel := context.WithTimeout(ctx, attemptTimeout)
 		var out outcome
 		if routingOnly {
-			out.route, out.err = generator.RouteApple(ctx, c.Instructions)
+			out.route, out.err = generator.RouteApple(attemptCtx, c.Instructions)
 		} else {
-			out.result, out.err = generator.Generate(ctx, c.Platform, c.Instructions)
+			out.result, out.err = generator.Generate(attemptCtx, c.Platform, c.Instructions)
 		}
 		out.elapsed = time.Since(startedAt)
+		if out.err != nil && errors.Is(attemptCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			out.err = fmt.Errorf("gave up after %s: %w", attemptTimeout, out.err)
+		}
+		cancel()
 		if attempt == 1 && isWorthRetryingAfterAPause(out.err) {
 			select {
 			case <-time.After(retryPause):
@@ -309,14 +340,14 @@ func writeSummary(w io.Writer, summary Summary) {
 	}
 	fmt.Fprintln(w, "\n==== Profile generator summary ====")
 	var below []string
-	for _, tally := range summary.Platforms {
-		fmt.Fprintf(w, "  %-10s %4d ran  %4d passed  %6s\n", tally.Platform, tally.Ran, tally.Passed, percent(tally.Passed, tally.Ran))
+	for _, tally := range summary.ProfileTypes {
+		fmt.Fprintf(w, "  %-14s %4d ran  %4d passed  %6s\n", tally.ProfileType, tally.Ran, tally.Passed, percent(tally.Passed, tally.Ran))
 		if float64(tally.Passed) < passRate*float64(tally.Ran) {
-			below = append(below, string(tally.Platform))
+			below = append(below, tally.ProfileType)
 		}
 	}
 	if summary.Routing.Ran > 0 {
-		fmt.Fprintf(w, "  %-10s %4d ran  %4d correct %6s\n", "routing", summary.Routing.Ran, summary.Routing.Correct, percent(summary.Routing.Correct, summary.Routing.Ran))
+		fmt.Fprintf(w, "  %-14s %4d ran  %4d correct %6s\n", "routing", summary.Routing.Ran, summary.Routing.Correct, percent(summary.Routing.Correct, summary.Routing.Ran))
 		for _, route := range slices.Sorted(maps.Keys(summary.Routing.Wrong)) {
 			fmt.Fprintf(w, "    expected %s: %d\n", route, summary.Routing.Wrong[route])
 		}
@@ -325,6 +356,8 @@ func writeSummary(w io.Writer, summary Summary) {
 		}
 	}
 	switch {
+	case len(summary.ProfileTypes) == 0 && summary.Routing.Ran == 0:
+		fmt.Fprintln(w, "\nNothing ran.")
 	case len(below) > 0:
 		fmt.Fprintf(w, "\nBelow the %.0f%% threshold: %s.\n", 100*passRate, strings.Join(below, ", "))
 	default:
