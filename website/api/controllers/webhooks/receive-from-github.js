@@ -377,7 +377,7 @@ ${issueSummary}`;
         // [?] https://docs.github.com/en/rest/reference/pulls#list-pull-requests-files
         let changedPaths = _.pluck(await sails.helpers.http.get(`https://api.github.com/repos/${owner}/${repo}/pulls/${prNumber}/files`, {
           per_page: 100,//eslint-disable-line camelcase
-        }, baseHeaders).retry(), 'filename');// (don't worry, it's the whole path, not the filename)
+        }, baseHeaders).retry(['requestFailed', {name: 'TimeoutError'}, {raw: {statusCode: 500}}, {raw: {statusCode: 502}}, {raw: {statusCode: 503}}, {raw: {statusCode: 504}}]), 'filename');// (don't worry, it's the whole path, not the filename)
 
         // Create an array of paths that will determine if the "~ga4-annotation" label will be automatically added to this PR.
         let CHANGED_PATHS_THAT_CREATE_ANALYTICS_ANNOTATIONS = [ 'website/views/pages/homepage.ejs', 'website/views/pages/pricing.ejs', 'website/views/partials/primary-tagline.partial.ejs', 'website/views/pages/contact.ejs'];
@@ -536,7 +536,7 @@ ${issueSummary}`;
             let existingComments = await sails.helpers.http.get(`https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/comments`, {
               per_page: 100,//eslint-disable-line camelcase
             }, baseHeaders)
-            .retry()
+            .retry(['requestFailed', {name: 'TimeoutError'}, {raw: {statusCode: 500}}, {raw: {statusCode: 502}}, {raw: {statusCode: 503}}, {raw: {statusCode: 504}}])
             .tolerate((err)=>{
               sails.log.warn(`When the receive-from-github webhook sent a request to list comments on a pull request (${owner}/${repo} #${prNumber}), an error occured. Full error: ${require('util').inspect(err)}`);
               return undefined;
