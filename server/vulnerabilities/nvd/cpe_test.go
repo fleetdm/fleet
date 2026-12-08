@@ -1721,6 +1721,17 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			cpe: "cpe:2.3:a:microsoft:python_extension:2024.2.1:*:*:*:*:visual_studio_code:*:*",
 		},
 		{
+			// Without a translation, the Live Server extension didn't match ritwickdey:live_server,
+			// so its CVEs (like CVE-2025-65717) were never reported.
+			software: fleet.Software{
+				Name:    "ritwickdey.liveserver",
+				Source:  "vscode_extensions",
+				Version: "5.7.10",
+				Vendor:  "Ritwick Dey",
+			},
+			cpe: "cpe:2.3:a:ritwickdey:live_server:5.7.10:*:*:*:*:visual_studio_code:*:*",
+		},
+		{
 			software: fleet.Software{
 				Name:    "ms-toolsai.jupyter",
 				Source:  "vscode_extensions",
@@ -2041,6 +2052,17 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			}, cpe: "cpe:2.3:a:hashicorp:vault:1.4.0:*:*:*:*:macos:*:*",
 		},
 		{
+			// Without a translation, Homebrew's "openvpn" formula matched aviatrix:openvpn (the
+			// Aviatrix VPN Client) instead of openvpn:openvpn.
+			software: fleet.Software{
+				Name:             "openvpn",
+				Source:           "homebrew_packages",
+				Version:          "2.6.13",
+				Vendor:           "",
+				BundleIdentifier: "",
+			}, cpe: "cpe:2.3:a:openvpn:openvpn:2.6.13:*:*:*:*:macos:*:*",
+		},
+		{
 			software: fleet.Software{
 				Name:             "pass",
 				Source:           "homebrew_packages",
@@ -2165,6 +2187,22 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			cpe: "cpe:2.3:a:mozilla:firefox:128.14.0:*:*:*:esr:macos:*:*",
 		},
 		{
+			software: fleet.Software{
+				Name:    "Firefox",
+				Source:  "apps",
+				Version: "137.0.2",
+			},
+			cpe: "cpe:2.3:a:mozilla:firefox:137.0.2:*:*:*:*:macos:*:*",
+		},
+		{
+			software: fleet.Software{
+				Name:    "Firefox ESR",
+				Source:  "apps",
+				Version: "128.14.0",
+			},
+			cpe: "cpe:2.3:a:mozilla:firefox:128.14.0:*:*:*:esr:macos:*:*",
+		},
+		{
 			// confirmed that as of Oct. 6 '25 there is no CPE and therefore no CVEs for this software in
 			// the NVD db, so safe to skip checking for one
 			software: fleet.Software{
@@ -2196,6 +2234,35 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			cpe: "",
 		},
 		{
+			// The Homebrew "mako" formula is the makojs web bundler, which has no CPE of its own.
+			// Without a translation it matched sqlalchemy:mako, the Python template library.
+			software: fleet.Software{
+				Name:    "mako",
+				Source:  "homebrew_packages",
+				Version: "0.11.15",
+			},
+			cpe: "",
+		},
+		{
+			software: fleet.Software{
+				Name:    "mako",
+				Source:  "python_packages",
+				Version: "1.3.10",
+			},
+			cpe: "cpe:2.3:a:sqlalchemy:mako:1.3.10:*:*:*:*:python:*:*",
+		},
+		{
+			// The "omni" formula from the exploreomni tap is the Omni Analytics CLI, which has no CPE
+			// of its own. Without a translation it matched siderolabs:omni (Sidero Omni), whose CLI
+			// ships in Homebrew as "omnictl".
+			software: fleet.Software{
+				Name:    "omni",
+				Source:  "homebrew_packages",
+				Version: "1.0.0",
+			},
+			cpe: "",
+		},
+		{
 			// The Homebrew "codex" formula is the OpenAI Codex CLI, which has no CPE of its own.
 			// Without a translation it matched codexnotes:codex, a notes app, and inherited its
 			// CVEs (CVE-2021-43635).
@@ -2203,6 +2270,18 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 				Name:    "codex",
 				Source:  "homebrew_packages",
 				Version: "0.165.0",
+			},
+			cpe: "",
+		},
+		{
+			// On Windows the Linear desktop app is a program named "Linear <version>" from
+			// Linear Orbit, Inc. Like the macOS app above, it has no CPE of its own and must not
+			// match linear:linear, the "Linear" WordPress plugin.
+			software: fleet.Software{
+				Name:    "Linear 1.32.8",
+				Source:  "programs",
+				Version: "1.32.8",
+				Vendor:  "Linear Orbit, Inc.",
 			},
 			cpe: "",
 		},
@@ -2216,6 +2295,24 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 				Version: "1.2.1",
 			},
 			cpe: "",
+		},
+		{
+			// "ninja" is the ninja-build tool, which has no CPE of its own. Without a translation it
+			// matched itrsgroup:ninja (ITRS monitor-ninja) and inherited its CVEs (CVE-2021-4336).
+			software: fleet.Software{Name: "ninja", Source: "homebrew_packages", Version: "1.13.2"},
+			cpe:      "",
+		},
+		{
+			software: fleet.Software{Name: "ninja", Source: "python_packages", Version: "1.13.0"},
+			cpe:      "",
+		},
+		{
+			software: fleet.Software{Name: "ninja", Source: "pacman_packages", Version: "1.13.0", Release: "1"},
+			cpe:      "",
+		},
+		{
+			software: fleet.Software{Name: "ninja", Source: "chocolatey_packages", Version: "1.13.0"},
+			cpe:      "",
 		},
 		{
 			software: fleet.Software{

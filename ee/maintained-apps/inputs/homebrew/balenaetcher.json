@@ -1,5 +1,5 @@
 {
-  "name": "balenaEtcher",
+  "name": "Etcher",
   "unique_identifier": "io.balena.etcher",
   "token": "balenaetcher",
   "installer_format": "dmg",

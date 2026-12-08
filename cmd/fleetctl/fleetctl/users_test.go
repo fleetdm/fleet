@@ -84,11 +84,15 @@ func TestUserCreateForcePasswordReset(t *testing.T) {
 		expectedAdminForcePasswordReset bool
 		displaysToken                   bool
 		isAPIOnly                       bool
+		// expectedEmail is the email the user must be created with; empty means
+		// any non-empty (server-generated) email.
+		expectedEmail string
 	}{
 		{
 			name:                            "sso",
 			args:                            []string{"--email", "foo@example.com", "--name", "foo", "--sso"},
 			expectedAdminForcePasswordReset: false,
+			expectedEmail:                   "foo@example.com",
 		},
 		{
 			name:                            "api-only",
@@ -105,17 +109,21 @@ func TestUserCreateForcePasswordReset(t *testing.T) {
 			expectedAdminForcePasswordReset: false,
 			displaysToken:                   true,
 			isAPIOnly:                       true,
+			expectedEmail:                   "baz@example.com",
 		},
 		{
 			name:                            "non-sso-non-api-only",
 			args:                            []string{"--email", "zoo@example.com", "--password", pwd, "--name", "zoo"},
 			expectedAdminForcePasswordReset: true,
+			expectedEmail:                   "zoo@example.com",
 		},
 	} {
 		ds.NewUserFuncInvoked = false
+		var createdEmail string
 		ds.NewUserFunc = func(ctx context.Context, user *fleet.User) (*fleet.User, error) {
 			assert.Equal(t, tc.expectedAdminForcePasswordReset, user.AdminForcedPasswordReset)
 			createdUsers[user.Email] = user
+			createdEmail = user.Email
 			return user, nil
 		}
 
@@ -132,5 +140,20 @@ func TestUserCreateForcePasswordReset(t *testing.T) {
 			require.Empty(t, stdout)
 		}
 		require.True(t, ds.NewUserFuncInvoked)
+		if tc.expectedEmail != "" {
+			require.Equal(t, tc.expectedEmail, createdEmail, tc.name)
+		} else {
+			require.NotEmpty(t, createdEmail, tc.name)
+		}
 	}
+}
+
+func TestUserCreateAPIOnlyRejectsPassword(t *testing.T) {
+	_, ds := testing_utils.RunServerWithMockedDS(t)
+	ds.NewUserFuncInvoked = false
+
+	runAppCheckErr(t, []string{
+		"user", "create", "--name", "foo", "--api-only", "--password", test.GoodPassword,
+	}, "--password cannot be used with --api-only")
+	require.False(t, ds.NewUserFuncInvoked)
 }

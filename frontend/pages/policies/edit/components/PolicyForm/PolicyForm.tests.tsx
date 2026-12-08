@@ -226,6 +226,17 @@ describe("PolicyForm - component", () => {
       expect(hiddenCheckbox).not.toBeChecked();
     });
 
+    it("shows the Critical tooltip as plain text so it matches other tooltips", async () => {
+      const { user } = renderEditForm(createMockPolicy({ fleet_id: 2 }), false);
+
+      await user.hover(await screen.findByText("Critical"));
+
+      const tooltip = await screen.findByRole("tooltip");
+      expect(tooltip).toHaveTextContent(/bypass critical policies/i);
+      // A <p> picks up the global 14px paragraph size instead of the 12px tooltip size.
+      expect(tooltip.querySelector("p")).toBeNull();
+    });
+
     it("sends the conditional access disable together with hidden in the core update", async () => {
       // The core PATCH runs before the automations PATCH; without carrying the
       // disable along, the backend rejects hidden against the stored value.
@@ -489,12 +500,10 @@ describe("PolicyForm - component", () => {
         />
       );
 
-      // Validation runs on editor blur / submit, not on mount: the user
-      // should not see a syntax error before they interact with the editor.
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      // The stored policy is validated as soon as it loads.
       expect(
-        screen.queryByText(/Syntax error\. Please review before saving\./)
-      ).not.toBeInTheDocument();
+        await screen.findByText(/Please review before saving\./)
+      ).toBeInTheDocument();
 
       // Save stays enabled for syntactically invalid (but non-empty) SQL.
       const saveButton = screen.getByRole("button", { name: "Save" });
@@ -1155,6 +1164,7 @@ describe("PolicyForm - component", () => {
         await waitFor(() =>
           expect(updatePolicySpy).toHaveBeenCalledWith(teamPatchPolicy.id, {
             automation_type: "software",
+            force_patch: false,
             patch_when_closed: false,
             notify_before_patching: false,
             patch_deadline: true,
@@ -1192,6 +1202,7 @@ describe("PolicyForm - component", () => {
 
         await waitFor(() =>
           expect(updatePolicySpy).toHaveBeenCalledWith(teamPatchPolicy.id, {
+            force_patch: false,
             patch_when_closed: false,
             notify_before_patching: false,
             patch_deadline: false,

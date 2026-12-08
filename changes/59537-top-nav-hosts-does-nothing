@@ -1,0 +1,1 @@
+- Fixed the "Hosts" link in the top navigation doing nothing on the 404 page for an invalid host ID.

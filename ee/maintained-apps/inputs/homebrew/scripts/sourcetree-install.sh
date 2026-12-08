@@ -188,17 +188,21 @@ relaunch_application() {
 unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 # copy to the applications folder
 quit_and_track_application 'com.torusknot.SourceTreeNotMAS' || exit 1
-if [ -d "$APPDIR/Sourcetree.app" ]; then
-	sudo mv "$APPDIR/Sourcetree.app" "$TMPDIR/Sourcetree.app.bkp" || exit $?
-fi
+rm -rf "$APPDIR/.Sourcetree.app.fleet-new" || exit 1
 # The vendor zip stores owner-only permissions, so make the app readable by
 # non-root users after copying it.
-if ! sudo cp -R "$TMPDIR/Sourcetree.app" "$APPDIR" || ! sudo chmod -R go+rX "$APPDIR/Sourcetree.app"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Sourcetree.app"
+if ! cp -R "$TMPDIR/Sourcetree.app" "$APPDIR/.Sourcetree.app.fleet-new" || ! chmod -R go+rX "$APPDIR/.Sourcetree.app.fleet-new"; then
+	rm -rf "$APPDIR/.Sourcetree.app.fleet-new"
+	exit 1
+fi
+if [ -d "$APPDIR/Sourcetree.app" ] && ! mv "$APPDIR/Sourcetree.app" "$TMPDIR/Sourcetree.app.bkp"; then
+	rm -rf "$APPDIR/.Sourcetree.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Sourcetree.app.fleet-new" "$APPDIR/Sourcetree.app"; then
+	rm -rf "$APPDIR/.Sourcetree.app.fleet-new"
 	if [ -d "$TMPDIR/Sourcetree.app.bkp" ]; then
-		sudo mv "$TMPDIR/Sourcetree.app.bkp" "$APPDIR/Sourcetree.app"
+		mv "$TMPDIR/Sourcetree.app.bkp" "$APPDIR/Sourcetree.app"
 	fi
 	exit 1
 fi

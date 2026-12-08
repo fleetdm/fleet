@@ -45,18 +45,26 @@ func TestValidateBERDepth_RealMdmSignature(t *testing.T) {
 	}
 }
 
+// buildChainedEmptyIndefiniteSequences returns N empty indefinite-length SEQUENCEs, an INTEGER, and N end-of-contents markers.
+// pkcs7's decoder reads one child before looking for a terminator, so it parses this as N nested levels.
+func buildChainedEmptyIndefiniteSequences(depth int) []byte {
+	out := append(bytes.Repeat([]byte{0x30, 0x80, 0x00, 0x00}, depth), 0x02, 0x01, 0x01)
+	return append(out, bytes.Repeat(eoc, depth)...)
+}
+
 func TestValidateBERDepth_AcceptsExactlyAtCap(t *testing.T) {
-	payload := buildNestedIndefiniteSequences(MaxBERDepth)
-	if err := ValidateBERDepth(payload, MaxBERDepth); err != nil {
-		t.Fatalf("depth %d should be accepted, got: %v", MaxBERDepth, err)
+	for _, build := range []func(int) []byte{buildNestedIndefiniteSequences, buildChainedEmptyIndefiniteSequences} {
+		if err := ValidateBERDepth(build(MaxBERDepth), MaxBERDepth); err != nil {
+			t.Fatalf("depth %d should be accepted, got: %v", MaxBERDepth, err)
+		}
 	}
 }
 
 func TestValidateBERDepth_RejectsOneOverCap(t *testing.T) {
-	payload := buildNestedIndefiniteSequences(MaxBERDepth + 1)
-	err := ValidateBERDepth(payload, MaxBERDepth)
-	if !errors.Is(err, ErrBERTooDeep) {
-		t.Fatalf("depth %d should be rejected with ErrBERTooDeep, got: %v", MaxBERDepth+1, err)
+	for _, build := range []func(int) []byte{buildNestedIndefiniteSequences, buildChainedEmptyIndefiniteSequences} {
+		if err := ValidateBERDepth(build(MaxBERDepth+1), MaxBERDepth); !errors.Is(err, ErrBERTooDeep) {
+			t.Fatalf("depth %d should be rejected with ErrBERTooDeep, got: %v", MaxBERDepth+1, err)
+		}
 	}
 }
 

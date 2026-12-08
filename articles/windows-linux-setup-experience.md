@@ -28,7 +28,7 @@ Fleet automatically opens the default web browser and directs the end user to lo
 
 The sign-in page only works for a host that Fleet is currently waiting on. If the end user signs in with the wrong account, they can sign in again with the right one until the host finishes enrolling. Enrollment completes within about 30 seconds of a successful sign-in. After that, signing in again from the same page won't change the account linked to the host.
 
-Fleet records every link between a host and an IdP account in the [audit log](https://fleetdm.com/docs/using-fleet/audit-logs#bound_host_to_idp_account), including any account it replaced, and records a separate [audit log entry](https://fleetdm.com/docs/using-fleet/audit-logs#refused_host_idp_account_change) when a sign-in that arrives after enrollment is not applied.
+Fleet records every link between a host and an IdP account in the [audit log](https://fleetdm.com/docs/using-fleet/audit-logs#bound-host-to-idp-account), including any account it replaced, and records a separate [audit log entry](https://fleetdm.com/docs/using-fleet/audit-logs#refused-host-idp-account-change) when a sign-in that arrives after enrollment is not applied.
 
 Until the end user logs in, Fleet opens a new browser tab with the login page every 5 minutes. If your IdP settings in **Settings > Integrations > Identity provider (IdP)** are wrong, the end user can't log in, and new tabs keep opening. Fleet doesn't show a clear error yet: the **Sign in** button may spin forever, or the end user sees a generic "Something's gone wrong" page. This is a [known bug](https://github.com/fleetdm/fleet/issues/54343).
 
@@ -128,7 +128,7 @@ On Autopilot or Entra-OOBE, the device shows "Working on it..." for roughly a mi
 
 Add setup experience software setup experience:
 
-1. Click on the **Controls** tab in the main navigation bar,  then **Setup experience** > **3. Install software**.
+1. Click on the **Controls** tab in the main navigation bar,  then **Setup experience** > **Install software**.
 
 2. Click on the tab corresponding to the operating system (e.g. Linux).
 
@@ -161,8 +161,8 @@ running an earlier fleetd are skipped, and no error is reported for them.
 
 4. Press **Save**.
 
-You can also turn it on with Fleet's [REST API](https://fleetdm.com/docs/rest-api/rest-api#modify-configuration) or
-[GitOps](https://fleetdm.com/docs/configuration/yaml-files), using `windows_settings.enable_managed_local_account`.
+You can also turn it on with Fleet's [REST API](https://fleetdm.com/docs/rest-api/rest-api#update-setup-experience) or
+[GitOps](https://fleetdm.com/docs/configuration/yaml-files#setup-experience), using `windows_managed_local_account_enabled`.
 
 Hosts create their account on their next check-in, usually within a couple of minutes. Fleet stops asking a host once it has
 reported the password back.
@@ -186,7 +186,7 @@ If the host can't set the new password, the managed account modal says the rotat
 password it received. The reason the host reported is on the failed rotation entry in **Host details** > **Activity**.
 
 Fleet does not try again on its own. The request is cleared and the automatic rotation timer is turned off, so nothing changes
-until someone presses **Rotate password** again. Fix the cause first: see [Troubleshoot the managed local account](#Troubleshoot the managed local account) for the
+until someone presses **Rotate password** again. Fix the cause first: see [Troubleshoot the managed local account](#troubleshoot-the-managed-local-account) for the
 failures a host can report.
 
 ### Sign in as the managed account

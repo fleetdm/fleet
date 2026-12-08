@@ -518,7 +518,7 @@ policies:
       path: ../lib/socket-firewall/trust-socket-firewall-ca.ps1
 ```
 
-To do the same in the Fleet UI, go to **Policies**, select the fleet, click **Add policy**, and paste each query. Then click **Manage automations > Run script**, check each policy, and pick the matching script.
+To do the same in the Fleet UI, go to **Policies**, select the fleet, click **Add policy**, and paste each query. For each policy, click the pencil icon in its **Automation** column, choose **Run script**, pick the matching script, and click **Save**.
 
 A few things to know about these policies:
 

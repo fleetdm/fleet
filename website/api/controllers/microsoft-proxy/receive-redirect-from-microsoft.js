@@ -10,7 +10,8 @@ module.exports = {
   inputs: {
     tenant: {
       type: 'string',
-      description: 'The entra tenant ID of a Microsoft Compliance Partner tenant'
+      description: 'The entra tenant ID of a Microsoft Compliance Partner tenant',
+      regex: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     },
     state: {
       type: 'string',
@@ -57,6 +58,9 @@ module.exports = {
     } else if (!tenant) {
       throw 'badRequest';
     }
+
+    // Records are matched on the exact tenant ID string, so normalize its case.
+    tenant = tenant.toLowerCase();
 
     let informationAboutThisTenant = await MicrosoftComplianceTenant.findOne({entraTenantId: tenant, stateTokenForAdminConsent: state});
     // If no tenant was found that matches the provided tenant id and state, return a not found response.
