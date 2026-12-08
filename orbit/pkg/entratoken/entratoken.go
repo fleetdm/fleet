@@ -77,14 +77,8 @@ func GetIDToken(ctx context.Context, r Request) (string, error) {
 	if err := r.Validate(); err != nil {
 		return "", err
 	}
-	// Refuse other hosts' nonces, so this command can't be used on this device to mint a token
-	// that another host then reports as its own.
-	hostID, err := hostUUID()
-	if err != nil {
+	if err := checkNonceHost(r.Nonce); err != nil {
 		return "", err
-	}
-	if !nonceIsForHost(r.Nonce, hostID) {
-		return "", errNonceForAnotherHost
 	}
 	return getIDToken(ctx, r, authorize)
 }

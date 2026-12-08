@@ -2,10 +2,9 @@
 
 package entratoken
 
-import "github.com/fleetdm/fleet/v4/orbit/pkg/platform"
-
-// hostUUID returns the SMBIOS UUID, which osquery reports as the host UUID.
-func hostUUID() (string, error) {
-	uuid, _, err := platform.GetSMBiosUUID()
-	return uuid, err
+// checkNonceHost accepts any nonce: orbit has already matched it to the host UUID it enrolled with.
+// That UUID can't be derived here: when the SMBIOS UUID is a placeholder (all zeros on some VMs),
+// osquery reports a random UUID kept in its database instead.
+func checkNonceHost(string) error {
+	return nil
 }
