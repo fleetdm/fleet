@@ -9,6 +9,7 @@
 - **It reads real usage on every platform.** macOS records when each app was last opened, Windows keeps a record of recently run programs, and Linux shows when common desktop apps were last used.
 - **The list knows what isn't a seat.** Tools IT deploys everywhere, helpers, updaters, and web shortcuts are listed separately and left out of the totals.
 - **Three groups, three conversations.** Mostly idle apps are candidates to remove, half-used apps get right-sized at renewal, and the rest are healthy.
+- **Reassign before you buy.** When someone asks for a new license, check for an idle seat you already pay for first.
 
 <a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">Find your idle seats</a>
 
@@ -65,6 +66,8 @@ The dashboard also keeps tools IT deploys everywhere, such as Fleet Desktop, Nud
 ## Take it to the renewal meeting
 
 The reclaim list is built for the meeting where seat counts get decided. Instead of asking a vendor for usage data, you bring your own, per app, per vendor, across macOS, Windows, and Linux.
+
+Check it before you buy more seats, too. When a team asks for new licenses, the reclaim list shows whether you already pay for idle seats of that app. Reassign those first, then buy only what's left.
 
 It's also useful outside renewals. Adam Anklewicz, who manages IT systems engineering at Thumbtack, described why usage data matters to an engineering org:
 
