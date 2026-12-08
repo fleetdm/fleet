@@ -88,7 +88,7 @@ func localAccountExists(name string) (bool, error) {
 	var buf *byte
 	err := windows.NetUserGetInfo(nil, utf16Ptr(name), 1, &buf)
 	if err == nil {
-		windows.NetApiBufferFree(buf)
+		_ = windows.NetApiBufferFree(buf)
 		return true, nil
 	}
 	if errors.Is(err, windows.Errno(nerrUserNotFound)) {
@@ -103,7 +103,7 @@ func isOwnAccount(name, comment string) (bool, error) {
 	if err := windows.NetUserGetInfo(nil, utf16Ptr(name), 1, &buf); err != nil {
 		return false, fmt.Errorf("NetUserGetInfo %s: %w", name, err)
 	}
-	defer windows.NetApiBufferFree(buf)
+	defer func() { _ = windows.NetApiBufferFree(buf) }()
 	c := (*userInfo1)(unsafe.Pointer(buf)).comment
 	return c != nil && windows.UTF16PtrToString(c) == comment, nil
 }
@@ -125,7 +125,7 @@ func localAccountEnabled(name string) (bool, error) {
 		}
 		return false, fmt.Errorf("NetUserGetInfo %s: %w", name, err)
 	}
-	defer windows.NetApiBufferFree(buf)
+	defer func() { _ = windows.NetApiBufferFree(buf) }()
 	return (*userInfo1)(unsafe.Pointer(buf)).flags&ufAccountDisable == 0, nil
 }
 
