@@ -3421,6 +3421,91 @@ describe("Host Actions Dropdown", () => {
         ).toBeInTheDocument();
       }
     );
+
+    it.each([
+      {
+        case: "is disabled with the passcode profile tooltip on Android",
+        hostPlatform: "android",
+        hostMdmEnrollmentStatus: "On (personal)" as const,
+        tooltip: /This host has a profile that requires a passcode/,
+      },
+      {
+        case: "keeps the permissions tooltip on iOS",
+        hostPlatform: "ios",
+        hostMdmEnrollmentStatus: "On (manual)" as const,
+        tooltip: /Clear passcode permissions/,
+      },
+    ])(
+      "$case when clear_passcode_allowed is false",
+      async ({ hostPlatform, hostMdmEnrollmentStatus, tooltip }) => {
+        const render = createCustomRenderer({
+          context: {
+            app: {
+              isGlobalAdmin: true,
+              isPremiumTier: true,
+              isMacMdmEnabledAndConfigured: true,
+              isAndroidMdmEnabledAndConfigured: true,
+              currentUser: createMockUser(),
+            },
+          },
+        });
+
+        const { user } = render(
+          <HostActionsDropdown
+            hostTeamId={null}
+            onSelect={noop}
+            hostStatus="online"
+            hostPlatform={hostPlatform}
+            hostMdmEnrollmentStatus={hostMdmEnrollmentStatus}
+            isConnectedToFleetMdm
+            hostMdmDeviceStatus="unlocked"
+            hostScriptsEnabled
+            clearPasscodeAllowed={false}
+          />
+        );
+
+        await user.click(screen.getByText("Actions"));
+
+        const option = screen.getByText("Clear passcode");
+        expect(option).toHaveAttribute("aria-disabled", "true");
+        await user.hover(option);
+        expect(await screen.findByText(tooltip)).toBeInTheDocument();
+      }
+    );
+
+    it("is enabled on Android when clear_passcode_allowed is true", async () => {
+      const render = createCustomRenderer({
+        context: {
+          app: {
+            isGlobalAdmin: true,
+            isPremiumTier: true,
+            isAndroidMdmEnabledAndConfigured: true,
+            currentUser: createMockUser(),
+          },
+        },
+      });
+
+      const { user } = render(
+        <HostActionsDropdown
+          hostTeamId={null}
+          onSelect={noop}
+          hostStatus="online"
+          hostPlatform="android"
+          hostMdmEnrollmentStatus="On (personal)"
+          isConnectedToFleetMdm
+          hostMdmDeviceStatus="unlocked"
+          hostScriptsEnabled
+          clearPasscodeAllowed
+        />
+      );
+
+      await user.click(screen.getByText("Actions"));
+
+      expect(screen.getByText("Clear passcode")).not.toHaveAttribute(
+        "aria-disabled",
+        "true"
+      );
+    });
   });
 
   describe("Release from Apple Business action", () => {
