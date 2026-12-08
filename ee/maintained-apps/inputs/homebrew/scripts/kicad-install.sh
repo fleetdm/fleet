@@ -194,18 +194,24 @@ BUNDLE_IDS=()
 while IFS= read -r bundle_id; do
 	[[ -n "$bundle_id" ]] && BUNDLE_IDS+=("$bundle_id")
 done < <(installed_bundle_ids)
+rm -rf "$APPDIR/.KiCad.fleet-new" || abort_install
 for bundle_id in "${BUNDLE_IDS[@]}"; do
 	quit_and_track_application "$bundle_id" || abort_install
 done
 
-# copy to the applications folder
-if [ -d "$APPDIR/KiCad" ]; then
-	mv "$APPDIR/KiCad" "$TMPDIR/KiCad.bkp" || abort_install
+# copy to the applications folder beside the installed folder, then swap the
+# two with renames, so the apps aren't missing long enough for the Dock to unpin
+# them
+if ! cp -R "$MOUNT_POINT/KiCad" "$APPDIR/.KiCad.fleet-new"; then
+	rm -rf "$APPDIR/.KiCad.fleet-new"
+	abort_install
 fi
-if ! cp -R "$MOUNT_POINT/KiCad" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/KiCad"
+if [ -d "$APPDIR/KiCad" ] && ! mv "$APPDIR/KiCad" "$TMPDIR/KiCad.bkp"; then
+	rm -rf "$APPDIR/.KiCad.fleet-new"
+	abort_install
+fi
+if ! mv "$APPDIR/.KiCad.fleet-new" "$APPDIR/KiCad"; then
+	rm -rf "$APPDIR/.KiCad.fleet-new"
 	if [ -d "$TMPDIR/KiCad.bkp" ]; then
 		mv "$TMPDIR/KiCad.bkp" "$APPDIR/KiCad"
 	fi
