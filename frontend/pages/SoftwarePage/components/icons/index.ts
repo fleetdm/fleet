@@ -815,6 +815,7 @@ import Pastebot from "./png/Pastebot.png";
 import Pcoipclient from "./png/Pcoipclient.png";
 import Pd from "./png/Pd.png";
 import Pdf24Creator from "./png/Pdf24Creator.png";
+import PdfArranger from "./png/PdfArranger.png";
 import PdfExpert from "./png/PdfExpert.png";
 import PdfPals from "./png/PdfPals.png";
 import PdfsamBasic from "./png/PdfsamBasic.png";
@@ -869,6 +870,7 @@ import Privileges from "./png/Privileges.png";
 import Prizmo from "./png/Prizmo.png";
 import Processing from "./png/Processing.png";
 import Processspy from "./png/Processspy.png";
+import Projectlibre from "./png/Projectlibre.png";
 import Pronotes from "./png/Pronotes.png";
 import ProtonDrive from "./png/ProtonDrive.png";
 import ProtonMail from "./png/ProtonMail.png";
@@ -879,6 +881,7 @@ import ProtonVpn from "./png/ProtonVpn.png";
 import Protopie from "./png/Protopie.png";
 import Proxifier from "./png/Proxifier.png";
 import Proxyman from "./png/Proxyman.png";
+import PrtgDesktop from "./png/PrtgDesktop.png";
 import Pulsar from "./png/Pulsar.png";
 import Purevpn from "./png/Purevpn.png";
 import Putty from "./png/Putty.png";
@@ -917,6 +920,7 @@ import Reflector from "./png/Reflector.png";
 import RemindersMenubar from "./png/RemindersMenubar.png";
 import RemoteBuddy from "./png/RemoteBuddy.png";
 import RemoteDesktopManager from "./png/RemoteDesktopManager.png";
+import Renderdoc from "./png/Renderdoc.png";
 import Reqable from "./png/Reqable.png";
 import Requestly from "./png/Requestly.png";
 import Resharper from "./png/Resharper.png";
@@ -945,6 +949,7 @@ import RustDesk from "./png/RustDesk.png";
 import RustRover from "./png/RustRover.png";
 import Sabnzbd from "./png/Sabnzbd.png";
 import SafeExamBrowser from "./png/SafeExamBrowser.png";
+import Saml2aws from "./png/Saml2aws.png";
 import SandboxiePlus from "./png/SandboxiePlus.png";
 import Sanesidebuttons from "./png/Sanesidebuttons.png";
 import Santa from "./png/Santa.png";
@@ -991,8 +996,10 @@ import Smoothscroll from "./png/Smoothscroll.png";
 import Smultron from "./png/Smultron.png";
 import Snagit from "./png/Snagit.png";
 import Snapmotion from "./png/Snapmotion.png";
+import SnowflakeCli from "./png/SnowflakeCli.png";
 import SnowflakeSnowsql from "./png/SnowflakeSnowsql.png";
 import Sococo from "./png/Sococo.png";
+import SonicPi from "./png/SonicPi.png";
 import SonicVisualiser from "./png/SonicVisualiser.png";
 import SonicwallNetextender from "./png/SonicwallNetextender.png";
 import Sonobus from "./png/Sonobus.png";
@@ -1015,6 +1022,7 @@ import Spokenly from "./png/Spokenly.png";
 import Spotify from "./png/Spotify.png";
 import SpringToolsForEclipse from "./png/SpringToolsForEclipse.png";
 import Spyder from "./png/Spyder.png";
+import Sqlcmd from "./png/Sqlcmd.png";
 import Sqlectron from "./png/Sqlectron.png";
 import SqlproForMssql from "./png/SqlproForMssql.png";
 import SqlproForMysql from "./png/SqlproForMysql.png";
@@ -1121,12 +1129,14 @@ import UnityHub from "./png/UnityHub.png";
 import UnnaturalScrollWheels from "./png/UnnaturalScrollWheels.png";
 import Updf from "./png/Updf.png";
 import Upscayl from "./png/Upscayl.png";
+import UrbackupClient from "./png/UrbackupClient.png";
 import UsageApp from "./png/UsageApp.png";
 import Utm from "./png/Utm.png";
 import Vagrant from "./png/Vagrant.png";
 import Vanilla from "./png/Vanilla.png";
 import VcRedistX64 from "./png/VcRedistX64.png";
 import Vellum from "./png/Vellum.png";
+import Veracrypt from "./png/Veracrypt.png";
 import VernierSpectralAnalysis from "./png/VernierSpectralAnalysis.png";
 import Versions from "./png/Versions.png";
 import Via from "./png/Via.png";
@@ -1169,6 +1179,7 @@ import WillowVoice from "./png/WillowVoice.png";
 import Windirstat from "./png/Windirstat.png";
 import Windowkeys from "./png/Windowkeys.png";
 import WindowsApp from "./png/WindowsApp.png";
+import WindowsExporter from "./png/WindowsExporter.png";
 import Windscribe from "./png/Windscribe.png";
 import Windsurf from "./png/Windsurf.png";
 import Winlogbeat from "./png/Winlogbeat.png";
@@ -1194,6 +1205,7 @@ import Xmplify from "./png/Xmplify.png";
 import Xnapper from "./png/Xnapper.png";
 import Xnconvert from "./png/Xnconvert.png";
 import Xnviewmp from "./png/Xnviewmp.png";
+import Xpipe from "./png/Xpipe.png";
 import Xquartz from "./png/Xquartz.png";
 import Yaak from "./png/Yaak.png";
 import Yacreader from "./png/Yacreader.png";
@@ -1201,6 +1213,7 @@ import Yarn from "./png/Yarn.png";
 import Yattee from "./png/Yattee.png";
 import YtMusic from "./png/YtMusic.png";
 import YubicoAuthenticator from "./png/YubicoAuthenticator.png";
+import YubicoPivTool from "./png/YubicoPivTool.png";
 import YubikeyManager from "./png/YubikeyManager.png";
 import Zappy from "./png/Zappy.png";
 import Zeal from "./png/Zeal.png";
@@ -2075,6 +2088,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "password safe": PasswordSafe,
   pastebot: Pastebot,
   pd: Pd,
+  "pdf arranger": PdfArranger,
   "pdf expert": PdfExpert,
   "pdf pals": PdfPals,
   "pdf-xchange editor": PdfXchangeEditor,
@@ -2130,6 +2144,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   prizmo: Prizmo,
   processing: Processing,
   processspy: Processspy,
+  projectlibre: Projectlibre,
   pronotes: Pronotes,
   "proton drive": ProtonDrive,
   "proton mail": ProtonMail,
@@ -2140,6 +2155,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   protopie: Protopie,
   proxifier: Proxifier,
   proxyman: Proxyman,
+  "prtg desktop": PrtgDesktop,
   "ps remote play": SonyPsRemotePlay,
   pulsar: Pulsar,
   purevpn: Purevpn,
@@ -2182,6 +2198,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "reminders menubar": RemindersMenubar,
   "remote buddy": RemoteBuddy,
   "remote desktop manager": RemoteDesktopManager,
+  renderdoc: Renderdoc,
   reqable: Reqable,
   requestly: Requestly,
   resharper: Resharper,
@@ -2211,6 +2228,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   sabnzbd: Sabnzbd,
   safari: Safari,
   "safe exam browser": SafeExamBrowser,
+  saml2aws: Saml2aws,
   "sandboxie-plus": SandboxiePlus,
   sanesidebuttons: Sanesidebuttons,
   santa: Santa,
@@ -2258,8 +2276,11 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   smultron: Smultron,
   snagit: Snagit,
   snapmotion: Snapmotion,
+  "snowflake cli": SnowflakeCli,
+  "snowflake snowsql": SnowflakeSnowsql,
   snowsql: SnowflakeSnowsql,
   sococo: Sococo,
+  "sonic pi": SonicPi,
   "sonic visualiser": SonicVisualiser,
   "sonicwall global vpn client": SonicwallNetextender,
   "sonicwall netextender": SonicwallNetextender,
@@ -2286,6 +2307,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "sproutcube shortcat": Shortcat,
   spyder: Spyder,
   "sql server management studio": SqlServerManagementStudio,
+  "sqlcmd tools": Sqlcmd,
   sqlectron: Sqlectron,
   "sqlpro for mssql": SqlproForMssql,
   "sqlpro for mysql": SqlproForMysql,
@@ -2395,11 +2417,13 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   unnaturalscrollwheels: UnnaturalScrollWheels,
   updf: Updf,
   upscayl: Upscayl,
+  "urbackup client": UrbackupClient,
   usage: UsageApp,
   utm: Utm,
   vagrant: Vagrant,
   vanilla: Vanilla,
   vellum: Vellum,
+  veracrypt: Veracrypt,
   "vernier spectral analysis": VernierSpectralAnalysis,
   versions: Versions,
   via: Via,
@@ -2451,6 +2475,8 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "windows app": WindowsApp,
   "windows app remote": WindowsAppRemote,
   "windows defender": WindowsDefender,
+  "windows exporter": WindowsExporter,
+  windows_exporter: WindowsExporter,
   windscribe: Windscribe,
   windsurf: Windsurf,
   winlogbeat: Winlogbeat,
@@ -2476,6 +2502,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   xnapper: Xnapper,
   "xnsoft xnconvert": Xnconvert,
   xnviewmp: Xnviewmp,
+  xpipe: Xpipe,
   xquartz: Xquartz,
   yaak: Yaak,
   yacreader: Yacreader,
@@ -2483,6 +2510,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   yattee: Yattee,
   "youtube music": YtMusic,
   "yubico authenticator": YubicoAuthenticator,
+  "yubico piv tool": YubicoPivTool,
   "yubikey manager": YubikeyManager,
   zappy: Zappy,
   zeal: Zeal,
