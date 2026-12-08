@@ -100,6 +100,23 @@ describe("VppFleetsSelector", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows a message for an unmatched search and restores the selection when cleared", async () => {
+    const { user } = render(
+      <Harness initial={{ allFleets: false, fleetIds: [1] }} />
+    );
+    const search = screen.getByPlaceholderText("Search fleets");
+
+    await user.type(search, "no such fleet");
+    expect(await screen.findByText("No matching fleets")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+
+    await user.clear(search);
+    expect(
+      await screen.findByRole("checkbox", { name: "Workstations" })
+    ).toBeChecked();
+    expect(screen.queryByText("No matching fleets")).toBeNull();
+  });
+
   it("checking a fleet adds a pill and reports the new ids", async () => {
     const onChangeSpy = jest.fn();
     const { user } = render(

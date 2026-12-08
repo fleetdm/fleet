@@ -1721,6 +1721,17 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			cpe: "cpe:2.3:a:microsoft:python_extension:2024.2.1:*:*:*:*:visual_studio_code:*:*",
 		},
 		{
+			// Without a translation, the Live Server extension didn't match ritwickdey:live_server,
+			// so its CVEs (like CVE-2025-65717) were never reported.
+			software: fleet.Software{
+				Name:    "ritwickdey.liveserver",
+				Source:  "vscode_extensions",
+				Version: "5.7.10",
+				Vendor:  "Ritwick Dey",
+			},
+			cpe: "cpe:2.3:a:ritwickdey:live_server:5.7.10:*:*:*:*:visual_studio_code:*:*",
+		},
+		{
 			software: fleet.Software{
 				Name:    "ms-toolsai.jupyter",
 				Source:  "vscode_extensions",
