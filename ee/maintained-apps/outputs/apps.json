@@ -992,7 +992,7 @@
       "name": "balenaEtcher",
       "slug": "balenaetcher/windows",
       "platform": "windows",
-      "unique_identifier": "balenaEtcher",
+      "unique_identifier": "Etcher",
       "description": "balenaEtcher is a tool to flash OS images to SD cards & USB drives."
     },
     {
