@@ -1,5 +1,5 @@
 // Package jsjson reads and writes JSON the way JavaScript's JSON.parse and JSON.stringify do, so output written here
-// matches fleetdm.com's generator byte for byte.  Go's encoding/json differs: it sorts map keys, escapes <, > and &,
+// matches the JavaScript generator's byte for byte.  Go's encoding/json differs: it sorts map keys, escapes <, > and &,
 // and keeps number literals as written.
 package jsjson
 

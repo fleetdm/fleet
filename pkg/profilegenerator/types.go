@@ -1,3 +1,7 @@
+// Package profilegenerator generates configuration profiles from an IT admin's instructions.
+//
+// Its prompts, schemas, and test cases are copies of website/'s, which the website uses until it calls this package.
+// Change both copies together until then.
 package profilegenerator
 
 // Platform is what a profile is generated for.  Each platform's profile type is decided by the generator.
