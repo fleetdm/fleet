@@ -1,8 +1,7 @@
 package profilegenerator
 
-// The Apple prompt text, copied from fleetdm.com's get-configuration-profile-generator-configuration.js with Fleet's
-// settings: Fleet's own rules on, and .mobileconfig profiles written from the settings the model returns.  Keep it the
-// same as the website's until fleetdm.com uses this package.
+// The Apple prompt text, with Fleet's own rules on, and .mobileconfig profiles written from the settings the model
+// returns.
 
 const mobileconfigProfileDescription = `.mobileconfig profile that enforces OS settings on macOS/iOS/ipadOS devices`
 
