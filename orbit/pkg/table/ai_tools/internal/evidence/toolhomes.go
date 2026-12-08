@@ -4,7 +4,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/homes"
 )
@@ -38,7 +37,7 @@ var knownToolHomes = []struct {
 // every project directory called "agent" would be labelled as that tool.
 func toolHomeLabel(base string) (string, bool) {
 	for _, k := range knownToolHomes {
-		if path.Base(k.dir) == base && (!strings.Contains(k.dir, "/") || base == k.name) {
+		if path.Base(k.dir) == base && (path.Dir(k.dir) == "." || base == k.name) {
 			return k.name, true
 		}
 	}
