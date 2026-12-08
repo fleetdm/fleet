@@ -72,6 +72,8 @@ type googleCADisconnectTest struct {
 	activityErr error
 	// beforePromote runs as the unconfirmed secret is confirmed.
 	beforePromote func()
+	// afterGuardedUpdate runs once an update guarded by the secret has changed the row.
+	afterGuardedUpdate func()
 	// baseCtx is the admin's context, which each request derives from.
 	baseCtx context.Context
 }
@@ -129,21 +131,38 @@ func newGoogleCADisconnectTest(t *testing.T, customerID string) *googleCADisconn
 		g.row = &saved
 		return nil
 	}
-	ds.SetGoogleConditionalAccessIntegrationStateFunc = func(
+	guardedUpdate := func(
 		ctx context.Context, secret string, fromStates []fleet.ConditionalAccessGoogleState,
-		toState fleet.ConditionalAccessGoogleState, errorMessage *string,
+		row *fleet.ConditionalAccessGoogleIntegration,
 	) (bool, error) {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		if g.beforePromote != nil {
-			g.beforePromote()
-		}
 		if g.row == nil || g.row.ProxyServerSecret != secret || !slices.Contains(fromStates, g.row.State) {
 			return false, nil
 		}
-		g.row = &fleet.ConditionalAccessGoogleIntegration{ProxyServerSecret: secret, State: toState, ErrorMessage: errorMessage}
+		g.row = row
+		if g.afterGuardedUpdate != nil {
+			g.afterGuardedUpdate()
+		}
 		return true, nil
+	}
+	ds.SetGoogleConditionalAccessIntegrationStateFunc = func(
+		ctx context.Context, secret string, fromStates []fleet.ConditionalAccessGoogleState,
+		toState fleet.ConditionalAccessGoogleState, errorMessage *string,
+	) (bool, error) {
+		if g.beforePromote != nil && ctx.Err() == nil {
+			g.beforePromote()
+		}
+		return guardedUpdate(ctx, secret, fromStates,
+			&fleet.ConditionalAccessGoogleIntegration{ProxyServerSecret: secret, State: toState, ErrorMessage: errorMessage})
+	}
+	ds.ClearGoogleConditionalAccessIntegrationSecretFunc = func(
+		ctx context.Context, secret string, fromStates []fleet.ConditionalAccessGoogleState,
+		toState fleet.ConditionalAccessGoogleState, errorMessage *string,
+	) (bool, error) {
+		return guardedUpdate(ctx, secret, fromStates,
+			&fleet.ConditionalAccessGoogleIntegration{State: toState, ErrorMessage: errorMessage})
 	}
 	ds.GetAllMDMConfigAssetsByNameFunc = func(context.Context, []fleet.MDMAssetName, sqlx.QueryerContext) (map[fleet.MDMAssetName]fleet.MDMConfigAsset, error) {
 		if g.key == nil {
@@ -723,6 +742,42 @@ func TestGoogleConditionalAccessConnect(t *testing.T) {
 			require.ErrorAs(t, err, &gwErr, finishErr)
 			require.Equal(t, &other, g.row, finishErr)
 		}
+	})
+
+	t.Run("a connection fleetdm.com dropped gives up its secret, and only its own", func(t *testing.T) {
+		connect := func(t *testing.T, g *googleCADisconnectTest) string {
+			g.relay.finishErr = &conditional_access_google.RelayStatusError{
+				Code: http.StatusBadGateway, ErrorCode: conditional_access_google.RelayErrorGoogleUnavailable,
+			}
+			err := g.svc.ConnectGoogleConditionalAccess(g.ctx, "C02cajzvg", "admin@example.com", []byte(key))
+			var gwErr *fleet.GatewayError
+			require.ErrorAs(t, err, &gwErr)
+			return gwErr.Error()
+		}
+
+		t.Run("after a resend recorded it as failed", func(t *testing.T) {
+			g := newGoogleCADisconnectTest(t, "")
+			// The resend asked fleetdm.com about the connection while its finish was in flight.
+			g.relay.duringFinish = func() { g.row.State = fleet.ConditionalAccessGoogleStateRegistrationFailed }
+			reason := connect(t, g)
+			require.Equal(t, &fleet.ConditionalAccessGoogleIntegration{
+				State: fleet.ConditionalAccessGoogleStateRegistrationFailed, ErrorMessage: &reason,
+			}, g.row)
+		})
+
+		t.Run("while another attempt connects", func(t *testing.T) {
+			g := newGoogleCADisconnectTest(t, "")
+			other := fleet.ConditionalAccessGoogleIntegration{
+				ProxyServerSecret: "secret-other", State: fleet.ConditionalAccessGoogleStateConnected,
+			}
+			// The other attempt saves its secret right after this one's failure is recorded.
+			g.afterGuardedUpdate = func() {
+				row := other
+				g.row = &row
+			}
+			connect(t, g)
+			require.Equal(t, &other, g.row)
+		})
 	})
 
 	t.Run("a proof that can't be signed is recorded against the connection", func(t *testing.T) {

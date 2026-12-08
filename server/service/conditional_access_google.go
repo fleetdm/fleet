@@ -985,41 +985,44 @@ func (svc *Service) failGoogleConditionalAccessConnection(ctx context.Context, u
 	reason := gwErr.Error()
 	failed := ctxerr.Wrap(ctx, gwErr, "connect with fleetdm.com")
 
-	if unconfirmed != "" {
-		// fleetdm.com drops the connection without judging the proof when it can't reach Google.
-		dropped := code == conditional_access_google.RelayErrorGoogleUnavailable
+	switch {
+	case unconfirmed == "":
+		// A start that failed leaves no secret to keep.
+		row := &fleet.ConditionalAccessGoogleIntegration{
+			State: fleet.ConditionalAccessGoogleStateRegistrationFailed, ErrorMessage: &reason,
+		}
+		if saveErr := svc.ds.SaveGoogleConditionalAccessIntegration(ctx, row); saveErr != nil {
+			svc.logger.ErrorContext(ctx, "record google conditional access registration error", "err", saveErr)
+		}
+	case code == conditional_access_google.RelayErrorGoogleUnavailable:
+		// fleetdm.com drops the connection without judging the proof when it can't reach
+		// Google, so its secret goes too, in the update that checks the row still holds it.
+		// A resend may have recorded the connection as failed while its finish was in flight.
+		if _, dropErr := svc.ds.ClearGoogleConditionalAccessIntegrationSecret(ctx, unconfirmed,
+			[]fleet.ConditionalAccessGoogleState{fleet.ConditionalAccessGoogleStatePending, fleet.ConditionalAccessGoogleStateRegistrationFailed},
+			fleet.ConditionalAccessGoogleStateRegistrationFailed, &reason); dropErr != nil {
+			svc.logger.ErrorContext(ctx, "record google conditional access registration error", "err", dropErr)
+		}
+	default:
 		state := fleet.ConditionalAccessGoogleStatePending
-		if dropped || conditional_access_google.RelayRefused(err) {
+		if conditional_access_google.RelayRefused(err) {
 			state = fleet.ConditionalAccessGoogleStateRegistrationFailed
 		}
-		recorded := svc.recordGoogleConditionalAccessConnectionFailure(ctx, unconfirmed, state, reason)
-		if !recorded || !dropped {
-			return failed
-		}
-	}
-	// No secret to keep: a start that failed, or a dropped connection's, which the update
-	// above found still in this attempt's row.
-	row := &fleet.ConditionalAccessGoogleIntegration{
-		State: fleet.ConditionalAccessGoogleStateRegistrationFailed, ErrorMessage: &reason,
-	}
-	if saveErr := svc.ds.SaveGoogleConditionalAccessIntegration(ctx, row); saveErr != nil {
-		svc.logger.ErrorContext(ctx, "record google conditional access registration error", "err", saveErr)
+		svc.recordGoogleConditionalAccessConnectionFailure(ctx, unconfirmed, state, reason)
 	}
 	return failed
 }
 
 // recordGoogleConditionalAccessConnectionFailure records why the connection of secret
-// failed, and reports whether the row was updated. A row that no longer holds that secret
-// in state pending is left alone: another attempt replaced it while fleetdm.com was called.
+// failed. A row that no longer holds that secret in state pending is left alone: another
+// attempt replaced it while fleetdm.com was called.
 func (svc *Service) recordGoogleConditionalAccessConnectionFailure(
 	ctx context.Context, secret string, state fleet.ConditionalAccessGoogleState, reason string,
-) bool {
-	recorded, err := svc.ds.SetGoogleConditionalAccessIntegrationState(ctx, secret,
-		[]fleet.ConditionalAccessGoogleState{fleet.ConditionalAccessGoogleStatePending}, state, &reason)
-	if err != nil {
+) {
+	if _, err := svc.ds.SetGoogleConditionalAccessIntegrationState(ctx, secret,
+		[]fleet.ConditionalAccessGoogleState{fleet.ConditionalAccessGoogleStatePending}, state, &reason); err != nil {
 		svc.logger.ErrorContext(ctx, "record google conditional access registration error", "err", err)
 	}
-	return recorded
 }
 
 // leaveGoogleConditionalAccessCustomer drops what fleetdm.com holds for customerID's

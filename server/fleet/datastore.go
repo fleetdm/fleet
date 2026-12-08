@@ -4383,6 +4383,9 @@ type Datastore interface {
 	// message if it still has the registration whose secret is given and is in one of
 	// fromStates, and reports whether it did.
 	SetGoogleConditionalAccessIntegrationState(ctx context.Context, secret string, fromStates []ConditionalAccessGoogleState, toState ConditionalAccessGoogleState, errorMessage *string) (bool, error)
+	// ClearGoogleConditionalAccessIntegrationSecret is SetGoogleConditionalAccessIntegrationState
+	// for a secret fleetdm.com no longer holds: the same update clears the secret.
+	ClearGoogleConditionalAccessIntegrationSecret(ctx context.Context, secret string, fromStates []ConditionalAccessGoogleState, toState ConditionalAccessGoogleState, errorMessage *string) (bool, error)
 	// GetGoogleConditionalAccessDevice returns the host's registration row for the
 	// customer with its DeviceUsers, or a NotFoundError.
 	GetGoogleConditionalAccessDevice(ctx context.Context, hostUUID, customerID string) (*GoogleConditionalAccessDevice, error)
