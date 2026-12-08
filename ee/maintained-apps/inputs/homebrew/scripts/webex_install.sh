@@ -234,7 +234,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'Cisco-Systems.Spark' || exit 1
-rm -rf "$APPDIR/.Webex.app.fleet-new"
+rm -rf "$APPDIR/.Webex.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/Webex.app" "$APPDIR/.Webex.app.fleet-new"; then
 	rm -rf "$APPDIR/.Webex.app.fleet-new"
 	exit 1

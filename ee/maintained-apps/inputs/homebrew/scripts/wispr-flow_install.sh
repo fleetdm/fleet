@@ -215,7 +215,7 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 quit_and_track_application 'com.electron.wispr-flow' || exit 1
-rm -rf "$APPDIR/.Wispr Flow.app.fleet-new"
+rm -rf "$APPDIR/.Wispr Flow.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/Wispr Flow.app" "$APPDIR/.Wispr Flow.app.fleet-new"; then
 	rm -rf "$APPDIR/.Wispr Flow.app.fleet-new"
 	exit 1
