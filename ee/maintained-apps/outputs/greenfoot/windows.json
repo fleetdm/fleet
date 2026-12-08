@@ -5,7 +5,7 @@
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Greenfoot' AND publisher = 'Greenfoot Team';",
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Greenfoot' AND publisher = 'Greenfoot Team' AND version_compare(version, '3.9.0') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'greenfoot.exe');"
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('greenfoot.exe','java.exe','javaw.exe') AND LOWER(path) LIKE '%\\greenfoot\\%');"
       },
       "installer_url": "https://www.greenfoot.org/download/files/Greenfoot-windows-390.msi",
       "install_script_ref": "822f00c8",
