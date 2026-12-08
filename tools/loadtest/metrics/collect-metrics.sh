@@ -613,6 +613,8 @@ LOCK_STALL_SESSIONS=5
 collect_lock_waits() {
   local rid="$1" period periods chunk cs ce token page_dir n=0
   local query='[{"Metric":"db.load.avg","GroupBy":{"Group":"db.wait_event","Dimensions":["db.wait_event.name"],"Limit":10}}]'
+  # PI returns its series even where it has no data, as datapoints without a Value.
+  local has_values='[.[].MetricList[]?.DataPoints[]? | select(.Value != null)] | length > 0'
   page_dir=$(mktemp -d)
   # PI returns a few hundred points per request, the last ones of the range (600 at 1 s,
   # about 6 hours at 60 s), so the window is fetched in chunks. Per-second data for windows
@@ -637,9 +639,9 @@ collect_lock_waits() {
       done
       cs=$ce
     done
-    jq -e -s '[.[].MetricList // [] | .[]] | length > 0' "$page_dir"/*.json >/dev/null 2>&1 && break
+    jq -e -s "$has_values" "$page_dir"/*.json >/dev/null 2>&1 && break
   done
-  if ! ls "$page_dir"/*.json >/dev/null 2>&1; then
+  if ! jq -e -s "$has_values" "$page_dir"/*.json >/dev/null 2>&1; then
     rm -rf "$page_dir"
     echo null
     return
