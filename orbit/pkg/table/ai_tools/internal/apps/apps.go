@@ -98,7 +98,7 @@ func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
 // fixed list, but a vendor match is one row, and one hash of up to
 // fsutil's size limit, per app name, and a user can create any number of
 // app bundles, .desktop files or uninstall keys named after a vendor.
-const maxVendorApps = 64
+const maxVendorApps = 16
 
 func capVendorApps(apps []App) []App {
 	out, vendor := apps[:0], 0
