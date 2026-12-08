@@ -1236,8 +1236,8 @@ describe("HostInstallerActionCell dropdown on My Device page", () => {
       `${baseClass}__uninstall-button--test`
     );
     expect(uninstallBtn).toHaveTextContent("Uninstall");
-    expect(installBtn).not.toBeDisabled();
-    expect(uninstallBtn).not.toBeDisabled();
+    expect(installBtn.closest("button")).not.toBeDisabled();
+    expect(uninstallBtn.closest("button")).not.toBeDisabled();
   });
 
   it.each([["installed" as const], ["recently_installed" as const]])(
