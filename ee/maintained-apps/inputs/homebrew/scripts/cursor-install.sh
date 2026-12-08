@@ -190,7 +190,7 @@ relaunch_application() {
 ditto -x -k "$INSTALLER_PATH" "$TMPDIR" || exit 1
 # copy to the applications folder
 quit_and_track_application 'com.todesktop.230313mzl4w4u92' || exit 1
-sudo rm -rf "$APPDIR/.Grok Build.app.fleet-new"
+sudo rm -rf "$APPDIR/.Grok Build.app.fleet-new" || exit 1
 if ! sudo cp -R "$TMPDIR/Grok Build.app" "$APPDIR/.Grok Build.app.fleet-new"; then
 	sudo rm -rf "$APPDIR/.Grok Build.app.fleet-new"
 	exit 1

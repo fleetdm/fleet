@@ -125,7 +125,7 @@ if [ -z "$SRC" ]; then
 	exit 1
 fi
 quit_and_track_wezterm || exit 1
-rm -rf "$APPDIR/.WezTerm.app.fleet-new"
+rm -rf "$APPDIR/.WezTerm.app.fleet-new" || exit 1
 if ! cp -R "$SRC" "$APPDIR/.WezTerm.app.fleet-new"; then
 	rm -rf "$APPDIR/.WezTerm.app.fleet-new"
 	exit 1

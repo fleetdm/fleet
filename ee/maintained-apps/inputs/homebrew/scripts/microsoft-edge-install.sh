@@ -254,7 +254,10 @@ cleanup_backup_files
 
 # Copy beside the installed app, then swap the two with renames, so Edge isn't
 # missing from /Applications long enough for the Dock to unpin it.
-rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"
+if ! rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"; then
+	echo "Installation failed"
+	exit 1
+fi
 if ! cp -R "$TMPDIR/Microsoft Edge.app" "$APPDIR/.Microsoft Edge.app.fleet-new"; then
 	rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"
 	echo "Installation failed"

@@ -253,7 +253,10 @@ reopen_quit_apps() {
 		relaunch_application "$OLD_BUNDLE_ID"
 	fi
 }
-rm -rf "$APPDIR/.MindManager.app.fleet-new"
+if ! rm -rf "$APPDIR/.MindManager.app.fleet-new"; then
+	reopen_quit_apps 1
+	exit 1
+fi
 if ! cp -R "$TMPDIR/MindManager.app" "$APPDIR/.MindManager.app.fleet-new"; then
 	rm -rf "$APPDIR/.MindManager.app.fleet-new"
 	reopen_quit_apps 1

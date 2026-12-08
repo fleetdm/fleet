@@ -196,7 +196,10 @@ fi
 
 # copy to the applications folder
 quit_and_track_application 'sh.brew.app' || exit 1
-rm -rf "$APPDIR/.Homebrew.app.fleet-new"
+if ! rm -rf "$APPDIR/.Homebrew.app.fleet-new"; then
+	relaunch_application 'sh.brew.app'
+	exit 1
+fi
 if ! cp -R "$TMPDIR/Homebrew.app" "$APPDIR/.Homebrew.app.fleet-new"; then
 	rm -rf "$APPDIR/.Homebrew.app.fleet-new"
 	relaunch_application 'sh.brew.app'

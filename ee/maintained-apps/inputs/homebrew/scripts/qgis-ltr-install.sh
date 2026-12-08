@@ -126,7 +126,7 @@ fi
 
 quit_app_at_path "$APP_PATH"
 
-rm -rf "$TMPDIR/QGIS-LTR.app.bkp" "$APPDIR/.QGIS-LTR.app.fleet-new"
+rm -rf "$TMPDIR/QGIS-LTR.app.bkp" "$APPDIR/.QGIS-LTR.app.fleet-new" || exit 1
 if ! cp -R "$MOUNT_POINT/QGIS.app" "$APPDIR/.QGIS-LTR.app.fleet-new"; then
   rm -rf "$APPDIR/.QGIS-LTR.app.fleet-new"
   exit 1

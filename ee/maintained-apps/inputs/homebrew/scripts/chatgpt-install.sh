@@ -210,7 +210,7 @@ fi
 if ! is_app_owner "$target_user"; then
 	target_user=$(defaults read /Library/Preferences/com.apple.loginwindow lastUserName 2>/dev/null)
 fi
-rm -rf "$APPDIR/.ChatGPT.app.fleet-new"
+rm -rf "$APPDIR/.ChatGPT.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/ChatGPT.app" "$APPDIR/.ChatGPT.app.fleet-new"; then
 	rm -rf "$APPDIR/.ChatGPT.app.fleet-new"
 	exit 1
