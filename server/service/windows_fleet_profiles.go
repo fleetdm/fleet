@@ -180,7 +180,8 @@ func (svc *Service) pushEnrollSecretToOrphanedEnrollment(ctx context.Context, en
 
 // windowsEnrollSecretPushCommands splits the enroll secret profile into its ADMX ingest and its policy write, each its own
 // command. They are not wrapped in one <Atomic>: SyncMLCmd marshals an Atomic's nested Replaces before its Adds, and Windows
-// rejects a policy write that precedes its ADMX.
+// rejects a policy write that precedes its ADMX. They are separate commands because a command's status is that of the
+// element carrying its UUID, and the push is tracked by the policy write's.
 func windowsEnrollSecretPushCommands() (admxCmd, pushCmd *fleet.MDMWindowsCommand, err error) {
 	syncML, err := windowsEnrollSecretProfileSyncML()
 	if err != nil {

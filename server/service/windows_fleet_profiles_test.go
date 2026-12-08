@@ -227,9 +227,10 @@ func TestPushEnrollSecretToOrphanedEnrollment(t *testing.T) {
 		) (bool, error) {
 			require.Equal(t, orphaned.ID, enrollmentID)
 			st.pushed, st.installed = pushCmd, installCmd
-			st.queued = []*fleet.MDMWindowsCommand{admxCmd, pushCmd}
-			if installCmd != nil {
-				st.queued = append(st.queued, installCmd)
+			for _, cmd := range []*fleet.MDMWindowsCommand{admxCmd, pushCmd, installCmd} {
+				if cmd != nil {
+					st.queued = append(st.queued, cmd)
+				}
 			}
 			return true, nil
 		}
@@ -268,6 +269,14 @@ func TestPushEnrollSecretToOrphanedEnrollment(t *testing.T) {
 		require.NotEqual(t, -1, admxAt)
 		require.NotEqual(t, -1, policyAt)
 		require.Less(t, admxAt, policyAt, "the ADMX is ingested before the policy write: %s", raw)
+
+		require.Len(t, st.queued, 2)
+		require.Equal(t, windowsEnrollSecretADMXInstallURI, st.queued[0].TargetLocURI)
+		for _, cmd := range st.queued {
+			require.NotContains(t, cmd.CommandUUID, fleet.FleetInternalCmdIDPrefix,
+				"a device that already holds the ADMX answers its <Add> with 418, which Fleet resends as a <Replace> only for a stored command")
+			require.Contains(t, string(cmd.RawCommand), "<CmdID>"+cmd.CommandUUID+"</CmdID>")
+		}
 
 		cmds, err := fleet.UnmarshallMultiTopLevelXMLProfile(st.pushed.RawCommand)
 		require.NoError(t, err)
