@@ -181,8 +181,10 @@ jobs:
               newIssues.forEach(issue => {
                 if (issue.isNew) {
                   console.log(`  - NEW: ${issue.name} (score: ${issue.prScore})`);
+                  console.log(`    Reason: ${issue.reason}`);
                 } else if (issue.detailsAdded) {
                   console.log(`  - REGRESSED: ${issue.name} (${issue.baseDetailCount} → ${issue.prDetailCount} issues)`);
+                  console.log(`    Reason: ${issue.reason}`);
                   if (issue.newDetails && issue.newDetails.length > 0) {
                     console.log(`    New issues detected: ${issue.newDetailsCount}`);
                     issue.newDetails.forEach(detail => {
@@ -191,6 +193,7 @@ jobs:
                   }
                 } else if (issue.isRegression) {
                   console.log(`  - REGRESSED: ${issue.name} (${issue.baseScore} → ${issue.prScore})`);
+                  console.log(`    Reason: ${issue.reason}`);
                 }
               });
             } else {
