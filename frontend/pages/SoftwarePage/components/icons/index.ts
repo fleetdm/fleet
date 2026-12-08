@@ -600,6 +600,7 @@ import Kreya from "./png/Kreya.png";
 import Krisp from "./png/Krisp.png";
 import Krita from "./png/Krita.png";
 import Ksnip from "./png/Ksnip.png";
+import Langflow from "./png/Langflow.png";
 import Lapce from "./png/Lapce.png";
 import LassoApp from "./png/LassoApp.png";
 import LastPass from "./png/LastPass.png";
@@ -763,6 +764,7 @@ import NoTunes from "./png/noTunes.png";
 import NounProject from "./png/NounProject.png";
 import Nova from "./png/Nova.png";
 import Novabench from "./png/Novabench.png";
+import Nswagstudio from "./png/Nswagstudio.png";
 import Nucleo from "./png/Nucleo.png";
 import Nudge from "./png/Nudge.png";
 import Numi from "./png/Numi.png";
@@ -796,6 +798,7 @@ import Openinterminal from "./png/Openinterminal.png";
 import Openlens from "./png/Openlens.png";
 import Openmtp from "./png/Openmtp.png";
 import Openrefine from "./png/Openrefine.png";
+import OpensslLight from "./png/OpensslLight.png";
 import Openvpn from "./png/Openvpn.png";
 import OpenvpnConnect from "./png/OpenvpnConnect.png";
 import Opera from "./png/Opera.png";
@@ -892,6 +895,7 @@ import PyCharm from "./png/PyCharm.png";
 import PyCharmCe from "./png/PyCharmCe.png";
 import Python313 from "./png/Python313.png";
 import Python314 from "./png/Python314.png";
+import PythonInstallManager from "./png/PythonInstallManager.png";
 import Qalculate from "./png/Qalculate.png";
 import Qemu from "./png/Qemu.png";
 import Qgis from "./png/Qgis.png";
@@ -949,6 +953,7 @@ import Rtools from "./png/Rtools.png";
 import RubyMine from "./png/RubyMine.png";
 import Runjs from "./png/Runjs.png";
 import RustDesk from "./png/RustDesk.png";
+import RustMsvc from "./png/RustMsvc.png";
 import RustRover from "./png/RustRover.png";
 import Sabnzbd from "./png/Sabnzbd.png";
 import SafeExamBrowser from "./png/SafeExamBrowser.png";
@@ -999,6 +1004,7 @@ import Smoothscroll from "./png/Smoothscroll.png";
 import Smultron from "./png/Smultron.png";
 import Snagit from "./png/Snagit.png";
 import Snapmotion from "./png/Snapmotion.png";
+import Snoop from "./png/Snoop.png";
 import SnowflakeCli from "./png/SnowflakeCli.png";
 import SnowflakeSnowsql from "./png/SnowflakeSnowsql.png";
 import Sococo from "./png/Sococo.png";
@@ -1051,6 +1057,7 @@ import Superhuman from "./png/Superhuman.png";
 import SuperhumanDocs from "./png/SuperhumanDocs.png";
 import Superkey from "./png/Superkey.png";
 import SuperProductivity from "./png/SuperProductivity.png";
+import Superputty from "./png/Superputty.png";
 import Superset from "./png/Superset.png";
 import Superwhisper from "./png/Superwhisper.png";
 import Supportcompanion from "./png/Supportcompanion.png";
@@ -1082,6 +1089,7 @@ import Telegram from "./png/Telegram.png";
 import TeleportConnect from "./png/TeleportConnect.png";
 import Terminal from "./png/Terminal.png";
 import Termius from "./png/Termius.png";
+import Testfully from "./png/Testfully.png";
 import TexLiveUtility from "./png/TexLiveUtility.png";
 import Texmaker from "./png/Texmaker.png";
 import Texshop from "./png/Texshop.png";
@@ -1200,6 +1208,7 @@ import Workflowy from "./png/Workflowy.png";
 import WorksheetCrafter from "./png/WorksheetCrafter.png";
 import Workspaces from "./png/Workspaces.png";
 import WrikeForMac from "./png/WrikeForMac.png";
+import Wsl from "./png/Wsl.png";
 import Xca from "./png/Xca.png";
 import XCreds from "./png/XCreds.png";
 import Xld from "./png/Xld.png";
@@ -1860,6 +1869,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   krisp: Krisp,
   krita: Krita,
   ksnip: Ksnip,
+  langflow: Langflow,
   lapce: Lapce,
   lasso: LassoApp,
   "last window quits": LastWindowQuits,
@@ -2040,6 +2050,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "noun project": NounProject,
   nova: Nova,
   novabench: Novabench,
+  nswagstudio: Nswagstudio,
   nucleo: Nucleo,
   nudge: Nudge,
   numi: Numi,
@@ -2074,6 +2085,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   openlens: Openlens,
   openmtp: Openmtp,
   openrefine: Openrefine,
+  "openssl light": OpensslLight,
   openvpn: Openvpn,
   "openvpn connect": OpenvpnConnect,
   opera: Opera,
@@ -2121,6 +2133,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "plex media server": PlexMediaServer,
   "plistedit pro": PlisteditPro,
   plugdata: Plugdata,
+  "podman cli": PodmanDesktop,
   "podman desktop": PodmanDesktop,
   "poly studio": PolyStudio,
   "popchar x": Popchar,
@@ -2171,6 +2184,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "pycharm ce": PyCharmCe,
   "python 3.13": Python313,
   "python 3.14": Python314,
+  "python install manager": PythonInstallManager,
   "qalculate!": Qalculate,
   qemu: Qemu,
   qgis: Qgis,
@@ -2230,6 +2244,8 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   rtools: Rtools,
   rubymine: RubyMine,
   runjs: Runjs,
+  rust: RustMsvc,
+  "rust (msvc)": RustMsvc,
   rustdesk: RustDesk,
   rustrover: RustRover,
   sabnzbd: Sabnzbd,
@@ -2283,6 +2299,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   smultron: Smultron,
   snagit: Snagit,
   snapmotion: Snapmotion,
+  snoop: Snoop,
   "snowflake cli": SnowflakeCli,
   "snowflake snowsql": SnowflakeSnowsql,
   snowsql: SnowflakeSnowsql,
@@ -2340,6 +2357,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   superhuman: Superhuman,
   "superhuman docs": SuperhumanDocs,
   superkey: Superkey,
+  superputty: Superputty,
   superset: Superset,
   superwhisper: Superwhisper,
   "support companion": Supportcompanion,
@@ -2375,6 +2393,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "teradici pcoip software client for macos": Pcoipclient,
   terminal: Terminal,
   termius: Termius,
+  testfully: Testfully,
   "tex live utility": TexLiveUtility,
   texmaker: Texmaker,
   texshop: Texshop,
@@ -2483,6 +2502,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "windows app remote": WindowsAppRemote,
   "windows defender": WindowsDefender,
   "windows exporter": WindowsExporter,
+  "windows subsystem for linux": Wsl,
   windows_exporter: WindowsExporter,
   windscribe: Windscribe,
   windsurf: Windsurf,
