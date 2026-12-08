@@ -913,6 +913,13 @@ func TestNewMDMAppleConfigProfilePayloadDisplayNameErrors(t *testing.T) {
 		require.NoError(t, add(atLimit, ""))
 		require.Equal(t, atLimit, savedName)
 	})
+
+	t.Run("other parse errors keep their message", func(t *testing.T) {
+		_, err := svc.NewMDMAppleConfigProfile(ctx, 0, mcBytesForTest("Foo", "", "UUID"), nil, fleet.LabelsIncludeAll, nil, "Given name", "", false, false)
+		var badReq *fleet.BadRequestError
+		require.ErrorAs(t, err, &badReq)
+		require.Equal(t, "failed to parse config profile: new MDMAppleConfigProfile: empty PayloadIdentifier in profile", badReq.Message)
+	})
 }
 
 func TestNewMDMAppleDeclarationCustomHostVitalErrors(t *testing.T) {
