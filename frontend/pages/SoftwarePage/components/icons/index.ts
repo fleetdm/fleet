@@ -955,6 +955,7 @@ import Runjs from "./png/Runjs.png";
 import RustDesk from "./png/RustDesk.png";
 import RustMsvc from "./png/RustMsvc.png";
 import RustRover from "./png/RustRover.png";
+import Rvtools from "./png/Rvtools.png";
 import Sabnzbd from "./png/Sabnzbd.png";
 import SafeExamBrowser from "./png/SafeExamBrowser.png";
 import Saml2aws from "./png/Saml2aws.png";
@@ -2180,6 +2181,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   pulsar: Pulsar,
   purevpn: Purevpn,
   putty: Putty,
+  "putty cac": Putty,
   pycharm: PyCharm,
   "pycharm ce": PyCharmCe,
   "python 3.13": Python313,
@@ -2248,6 +2250,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "rust (msvc)": RustMsvc,
   rustdesk: RustDesk,
   rustrover: RustRover,
+  rvtools: Rvtools,
   sabnzbd: Sabnzbd,
   safari: Safari,
   "safe exam browser": SafeExamBrowser,
