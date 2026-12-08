@@ -123,6 +123,9 @@ func SetupHasSteps(status *fleet.SetupExperienceStatusPayload) bool {
 // Setup still running after fleet.WindowsZeroTouchSetupTimeLimit fails if the fleet requires all software, as on Autopilot's ESP, and
 // finishes otherwise: the end user gets in, and the steps still running go on in the background.
 func SetupResult(status *fleet.SetupExperienceStatusPayload, setupRunFor time.Duration) setupResult {
+	if status == nil {
+		return setupFinished
+	}
 	result := setupStepsResult(status)
 	if result == setupRunning && setupRunFor >= fleet.WindowsZeroTouchSetupTimeLimit {
 		if status.RequireAllSoftware {

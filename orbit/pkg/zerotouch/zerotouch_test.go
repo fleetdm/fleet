@@ -713,6 +713,7 @@ func TestRunnerSetupExperienceDisabled(t *testing.T) {
 	require.Zero(t, h.client.initCalls)
 	info, err := setupexperience.ReadSetupExperienceStatusFile(h.root)
 	require.NoError(t, err)
+	require.NotNil(t, info)
 	require.NotNil(t, info.TimeFinished, "fleetd's regular setup experience doesn't start later either")
 }
 
@@ -1215,14 +1216,14 @@ func TestRunnerStateCantBeAccessed(t *testing.T) {
 		h := newHarness(t)
 		h.toSignIn()
 		dir := filepath.Join(h.root, dirName)
-		require.NoError(t, os.Chmod(dir, 0o500))
-		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		require.NoError(t, os.Chmod(dir, 0o500))       //nolint:gosec // a directory needs its execute bit
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // a directory needs its execute bit
 		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
 		_, err := h.runner.step(h.now)
 		require.Error(t, err)
 		require.True(t, h.sys.removed, "the credential provider goes anyway")
 
-		require.NoError(t, os.Chmod(dir, 0o700))
+		require.NoError(t, os.Chmod(dir, 0o700)) //nolint:gosec // a directory needs its execute bit
 		h.step()
 		require.Equal(t, PhaseDone, h.phase())
 	})
