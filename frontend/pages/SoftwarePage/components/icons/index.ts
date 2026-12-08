@@ -542,6 +542,7 @@ import ImazingConverter from "./png/ImazingConverter.png";
 import ImazingHeicConverter from "./png/ImazingHeicConverter.png";
 import IMazingProfileEditor from "./png/IMazingProfileEditor.png";
 import Imhex from "./png/Imhex.png";
+import InfixPdfEditor from "./png/InfixPdfEditor.png";
 import Inkscape from "./png/Inkscape.png";
 import InputSourcePro from "./png/InputSourcePro.png";
 import Insomnia from "./png/Insomnia.png";
@@ -674,7 +675,9 @@ import MenubarStats from "./png/MenubarStats.png";
 import Menubarx from "./png/Menubarx.png";
 import MerlinProject from "./png/MerlinProject.png";
 import Microsoft365Copilot from "./png/Microsoft365Copilot.png";
+import MicrosoftAccessDatabaseEngine2016 from "./png/MicrosoftAccessDatabaseEngine2016.png";
 import MicrosoftAutoUpdate from "./png/MicrosoftAutoUpdate.png";
+import MicrosoftAzureCli from "./png/MicrosoftAzureCli.png";
 import MicrosoftAzureStorageExplorer from "./png/MicrosoftAzureStorageExplorer.png";
 import MicrosoftCopilot from "./png/MicrosoftCopilot.png";
 import MicrosoftDefender from "./png/MicrosoftDefender.png";
@@ -1453,6 +1456,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "citrix workspace": CitrixWorkspace,
   "citrix workspace ltsr": CitrixWorkspace,
   claude: Claude,
+  "claude devtools": ClaudeDevtools,
   "claude-devtools": ClaudeDevtools,
   cleanclip: Cleanclip,
   cleanmymac: CleanMyMac,
@@ -1798,6 +1802,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "imazing heic converter": ImazingHeicConverter,
   "imazing profile editor": IMazingProfileEditor,
   imhex: Imhex,
+  "infix pdf editor": InfixPdfEditor,
   inkscape: Inkscape,
   "input source pro": InputSourcePro,
   insomnia: Insomnia,
@@ -1932,8 +1937,10 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "microsoft .net runtime": MicrosoftDotnetRuntime,
   "microsoft .net sdk": MicrosoftDotnetRuntime,
   "microsoft 365 copilot": Microsoft365Copilot,
+  "microsoft access database engine 2016": MicrosoftAccessDatabaseEngine2016,
   "microsoft auto update": MicrosoftAutoUpdate,
   "microsoft autoupdate": MicrosoftAutoUpdate,
+  "microsoft azure cli": MicrosoftAzureCli,
   "microsoft azure storage explorer": MicrosoftAzureStorageExplorer,
   "microsoft copilot": MicrosoftCopilot,
   "microsoft defender": MicrosoftDefender,
