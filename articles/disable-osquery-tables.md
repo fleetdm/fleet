@@ -1,4 +1,4 @@
-# Disable osquery tables on your hosts
+# Disable specific tables on your hosts
 
 Some osquery and fleetd tables can read data your privacy or legal team doesn't want collected. The `ai_agent_session_messages` table returns the full conversation from AI coding agents, `file_contents` and `file_lines` read any file on disk, `file` lists file paths and metadata, and `carves` uploads whole files to Fleet. This guide shows you how to turn these tables off on your hosts so no report, policy, or live report can query them.
 
@@ -101,7 +101,7 @@ Fleet keeps asking hosts for tool calls after you disable `ai_agent_session_mess
 - [File carving](https://fleetdm.com/guides/file-carving)
 - [osquery flags reference](https://osquery.readthedocs.io/en/stable/installation/cli-flags/)
 
-<meta name="articleTitle" value="Disable osquery tables on your hosts">
+<meta name="articleTitle" value="Disable specific tables on your hosts">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="category" value="guides">
