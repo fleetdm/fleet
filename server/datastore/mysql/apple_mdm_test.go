@@ -15700,6 +15700,21 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 				require.Equal(t, &agentFleet.ID, after.TeamID)
 			})
 		}
+
+		// matched by serial, since the instance ID isn't the UDID, and only the letter case of the UUID differs
+		t.Run("UUID in another letter case", func(t *testing.T) {
+			serial, udid := "SERIAL-"+uuid.NewString()[:8], strings.ToUpper(uuid.NewString())
+			agent := agentEnroll(t, strings.ToLower(udid), uuid.NewString(), serial)
+			before := load(t, agent.ID)
+
+			otaEnroll(t, udid, serial, &abFleet.ID)
+			mdmCheckin(t, udid, serial)
+			after := load(t, agent.ID)
+			require.Equal(t, before.OsqueryHostID, after.OsqueryHostID)
+			require.Equal(t, before.OrbitNodeKey, after.OrbitNodeKey)
+			require.Equal(t, before.NodeKey, after.NodeKey)
+			require.Equal(t, &agentFleet.ID, after.TeamID)
+		})
 	})
 }
 

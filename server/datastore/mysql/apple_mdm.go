@@ -1626,7 +1626,8 @@ func rejectAppleMDMCheckinDB(ctx context.Context, q sqlx.QueryerContext, logger 
 	// A host matched by the self-reported serial gets its UUID rewritten by updateMDMAppleHostDB, so the serial
 	// mustn't be enrolled under another UUID. Hosts can share a serial, and the match picks the lowest ID, so
 	// every host with the serial is checked, not just the matched one.
-	if matched.UUID == uuid || serial == "" {
+	// hosts.uuid compares case-insensitively, like the match that found this host.
+	if strings.EqualFold(matched.UUID, uuid) || serial == "" {
 		return nil
 	}
 	enrolledUUID, err := enrolledUUIDForSerial(ctx, q, serial, uuid)
@@ -1644,7 +1645,7 @@ func rejectAppleMDMCheckinDB(ctx context.Context, q sqlx.QueryerContext, logger 
 // agentClaimedAppleHost reports whether an Apple MDM device with uuid matched a host only an agent has enrolled as, by
 // the device's serial but not its UUID. The host's identifiers are then the agent's own report, and not this device's.
 func agentClaimedAppleHost(matched *enrolledHostInfo, uuid string) bool {
-	return matched.MatchedBy == hostMatchedByAppleSerial && matched.State() == hostEnrollmentStateAgentOnly && matched.UUID != uuid
+	return matched.MatchedBy == hostMatchedByAppleSerial && matched.State() == hostEnrollmentStateAgentOnly && !strings.EqualFold(matched.UUID, uuid)
 }
 
 // takeAppleHostFromAgentDB gives an Apple MDM device the host an agent claimed with the device's serial
