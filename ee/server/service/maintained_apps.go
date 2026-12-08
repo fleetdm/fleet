@@ -171,6 +171,11 @@ func (svc *Service) AddFleetMaintainedApp(
 		version = meta.Version
 	}
 
+	bundleIdentifier, err := maintained_apps.InstallerBundleIdentifier(ctx, svc.ds, app, teamID, nil)
+	if err != nil {
+		return 0, ctxerr.Wrap(ctx, err, "resolving installer bundle identifier")
+	}
+
 	payload := &fleet.UploadSoftwareInstallerPayload{
 		InstallerFile:         installerTFR,
 		Title:                 appName,
@@ -181,7 +186,7 @@ func (svc *Service) AddFleetMaintainedApp(
 		Platform:              app.Platform,
 		Source:                app.Source(),
 		Extension:             extension,
-		BundleIdentifier:      app.BundleIdentifier(),
+		BundleIdentifier:      bundleIdentifier,
 		UpgradeCode:           app.UpgradeCode,
 		StorageID:             app.SHA256,
 		FleetMaintainedAppID:  maintainedAppID,

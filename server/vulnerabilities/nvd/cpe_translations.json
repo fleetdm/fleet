@@ -452,6 +452,16 @@
   },
   {
     "software": {
+      "name": ["ritwickdey.liveserver"],
+      "source": ["vscode_extensions"]
+    },
+    "filter": {
+      "product": ["live_server"],
+      "vendor": ["ritwickdey"]
+    }
+  },
+  {
+    "software": {
       "name": ["dbaeumer.vscode-eslint"],
       "source": ["vscode_extensions"]
     },
