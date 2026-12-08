@@ -4991,13 +4991,13 @@ func TestGenerateSoftwareStoreTitleNameCollision(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, map[string]any{
-		"lib/some-team/scripts/zoom-windows-install.ps1":                "package install",
-		"lib/some-team/scripts/zoom-windows-xp99j3kp4xz4vv-install.ps1": "store install XP99J3KP4XZ4VV",
-		"lib/some-team/scripts/zoom-windows-9wzdncrfj3tj-install.ps1":   "store install 9WZDNCRFJ3TJ",
+		"lib/some-team/scripts/zoom-windows-install.ps1":                  "package install",
+		"lib/some-team/scripts/zoom-windows-2-xp99j3kp4xz4vv-install.ps1": "store install XP99J3KP4XZ4VV",
+		"lib/some-team/scripts/zoom-windows-3-9wzdncrfj3tj-install.ps1":   "store install 9WZDNCRFJ3TJ",
 	}, cmd.FilesToWrite)
 
 	apps := res["app_store_apps"].([]map[string]any)
 	require.Len(t, apps, 2)
-	assert.Equal(t, "../lib/some-team/scripts/zoom-windows-xp99j3kp4xz4vv-install.ps1", apps[0]["install_script"].(map[string]any)["path"])
-	assert.Equal(t, "../lib/some-team/scripts/zoom-windows-9wzdncrfj3tj-install.ps1", apps[1]["install_script"].(map[string]any)["path"])
+	assert.Equal(t, "../lib/some-team/scripts/zoom-windows-2-xp99j3kp4xz4vv-install.ps1", apps[0]["install_script"].(map[string]any)["path"])
+	assert.Equal(t, "../lib/some-team/scripts/zoom-windows-3-9wzdncrfj3tj-install.ps1", apps[1]["install_script"].(map[string]any)["path"])
 }
