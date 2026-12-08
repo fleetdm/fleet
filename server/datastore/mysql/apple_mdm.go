@@ -1632,12 +1632,10 @@ func rejectAppleMDMCheckinDB(ctx context.Context, q sqlx.QueryerContext, logger 
 		}
 	}
 
-	// Taking a host from an agent rests on Apple vouching for the device's serial and UDID. Without that, the device's
-	// claim is as unproven as the agent's.
-	if agentClaimedAppleHost(matched, uuid) && !serialAttested {
-		logger.InfoContext(ctx, "refusing MDM check-in: host an agent enrolled as, and the device's serial isn't attested",
-			"host_id", matched.ID, "serial", serial, "claimed_uuid", uuid, "agent_uuid", matched.UUID)
-		return ctxerr.Wrap(ctx, errAppleHostClaimedByAgent())
+	if agentClaimedAppleHost(matched, uuid) {
+		if err := refuseAppleHostTakeover(ctx, logger, matched, uuid, serial, serialAttested); err != nil {
+			return err
+		}
 	}
 
 	// A host matched by the self-reported serial gets its UUID rewritten by updateMDMAppleHostDB, so the serial
@@ -1670,12 +1668,37 @@ func agentClaimedAppleHost(matched *enrolledHostInfo, uuid string) bool {
 	return matched.MatchedBy == hostMatchedByAppleSerial || matched.HasUUID
 }
 
+// refuseAppleHostTakeover returns a ConflictError when an Apple MDM device may not take matched, a host an agent enrolled
+// as (agentClaimedAppleHost). Taking it rests on Apple vouching for the device's serial; without that, the device's claim
+// is as unproven as the agent's. Matched by the agent's osquery identifier, the host must also have no serial or the
+// device's: Apple doesn't vouch for every device's UDID (ACME binds the serial only), so a device could present another
+// machine's identifier.
+func refuseAppleHostTakeover(ctx context.Context, logger *slog.Logger, matched *enrolledHostInfo, uuid, serial string,
+	serialAttested bool,
+) error {
+	if !serialAttested {
+		logger.InfoContext(ctx, "refusing Apple MDM enrollment: host an agent enrolled as, and the device's serial isn't attested",
+			"host_id", matched.ID, "serial", serial, "claimed_uuid", uuid, "agent_uuid", matched.UUID)
+		return ctxerr.Wrap(ctx, errAppleHostClaimedByAgent())
+	}
+	if matched.MatchedBy == hostMatchedByOsqueryIdentifier && matched.HardwareSerial != "" &&
+		!strings.EqualFold(matched.HardwareSerial, serial) {
+		logger.InfoContext(ctx, "refusing Apple MDM enrollment: identifier of a host an agent enrolled as with another serial",
+			"host_id", matched.ID, "serial", serial, "host_serial", matched.HardwareSerial, "claimed_uuid", uuid)
+		return ctxerr.Wrap(ctx, errAppleIdentifierOfAnotherHost())
+	}
+	return nil
+}
+
 // takeAppleHostFromAgentDB gives an Apple MDM device the host an agent claimed with the device's serial
 // (agentClaimedAppleHost). The agent loses its identifier and credentials, so it enrolls again as a host of its own
 // instead of matching this one. The caller decides the host's fleet.
 func takeAppleHostFromAgentDB(ctx context.Context, tx sqlx.ExtContext, logger *slog.Logger, matched *enrolledHostInfo, uuid, serial string) error {
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE hosts SET osquery_host_id = ?, orbit_node_key = NULL, node_key = NULL WHERE id = ?`, uuid, matched.ID); err != nil {
+		// The device's UUID and serial too, so that an OTA enrollment's host creation, which finds hosts by serial, finds
+		// this one instead of adding another.
+		`UPDATE hosts SET osquery_host_id = ?, uuid = ?, hardware_serial = ?, orbit_node_key = NULL, node_key = NULL WHERE id = ?`,
+		uuid, uuid, serial, matched.ID); err != nil {
 		return ctxerr.Wrap(ctx, err, "clear agent identity of apple host")
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM host_device_auth WHERE host_id = ?`, matched.ID); err != nil {
@@ -1691,6 +1714,12 @@ func takeAppleHostFromAgentDB(ctx context.Context, tx sqlx.ExtContext, logger *s
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE host_id = ?", table), matched.ID); err != nil {
 			return ctxerr.Wrapf(ctx, err, "clear agent %s of apple host", table)
 		}
+	}
+	// Through queries, since query_results is only indexed by query first: a delete by host_id alone scans every
+	// host's results.
+	if _, err := tx.ExecContext(ctx,
+		`DELETE qr FROM queries q JOIN query_results qr ON qr.query_id = q.id AND qr.host_id = ?`, matched.ID); err != nil {
+		return ctxerr.Wrap(ctx, err, "clear agent query_results of apple host")
 	}
 	// The agent's host identity certificate would otherwise make every enrollment over the host prove it holds that
 	// certificate, which the device's own fleetd can't.
@@ -1718,7 +1747,6 @@ var appleHostRefsTakenFromAgent = append(slices.Clone(appleHostRefsForMDMReset),
 	"host_orbit_info",
 	"host_additional",
 	"scheduled_query_stats",
-	"query_results",
 	"host_disk_encryption_keys",
 )
 
@@ -1760,6 +1788,12 @@ func (ds *Datastore) RejectAppleMDMCheckin(ctx context.Context, uuid, serial str
 func errAppleHostClaimedByAgent() error {
 	return &fleet.ConflictError{
 		Message: "This device's serial number belongs to another host. Delete that host, then try again.",
+	}
+}
+
+func errAppleIdentifierOfAnotherHost() error {
+	return &fleet.ConflictError{
+		Message: "This device's identifier belongs to another host. Delete that host, then try again.",
 	}
 }
 
@@ -2222,10 +2256,8 @@ func (ds *Datastore) IngestMDMAppleDeviceFromOTAEnrollment(
 		case err != nil:
 			return ctxerr.Wrap(ctx, err, "match host for OTA enrollment")
 		case agentClaimedAppleHost(matched, deviceInfo.UDID):
-			if !cfg.SerialAttested {
-				ds.logger.InfoContext(ctx, "refusing OTA enrollment: host an agent enrolled as, and the device's serial isn't attested",
-					"host_id", matched.ID, "serial", deviceInfo.Serial, "claimed_uuid", deviceInfo.UDID, "agent_uuid", matched.UUID)
-				return ctxerr.Wrap(ctx, errAppleHostClaimedByAgent())
+			if err := refuseAppleHostTakeover(ctx, ds.logger, matched, deviceInfo.UDID, deviceInfo.Serial, cfg.SerialAttested); err != nil {
+				return err
 			}
 			if err := takeAppleHostFromAgentDB(ctx, tx, ds.logger, matched, deviceInfo.UDID, deviceInfo.Serial); err != nil {
 				return err

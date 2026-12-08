@@ -138,6 +138,9 @@ func TestHostEnrollmentFacts(t *testing.T) {
 			if want.HasUUID {
 				want.UUID = h.UUID
 			}
+			current, err := ds.Host(ctx, h.ID)
+			require.NoError(t, err)
+			want.HardwareSerial = current.HardwareSerial
 			require.Equal(t, want, candidates[0].hostEnrollmentFacts)
 			require.Equal(t, c.state, candidates[0].State())
 		})

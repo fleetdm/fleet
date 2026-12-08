@@ -19,7 +19,8 @@ const (
 // query so that guards agree on their meaning, and so that an empty UUID is judged by the same collation as the
 // enrollment updates that only fill in a missing UUID.
 type hostEnrollmentFacts struct {
-	Platform string `db:"platform"`
+	Platform       string `db:"platform"`
+	HardwareSerial string `db:"hardware_serial"`
 	UUID     string `db:"uuid"`
 	HasUUID  bool   `db:"has_uuid"`
 	// The planes are separate because a host can have enrolled on one and not the other.
@@ -52,6 +53,7 @@ func (f hostEnrollmentFacts) State() hostEnrollmentState {
 // hostEnrollmentFactsColumns selects a hostEnrollmentFacts for the hosts row aliased h.
 const hostEnrollmentFactsColumns = `
 	h.platform,
+	h.hardware_serial,
 	h.uuid,
 	h.uuid <> '' AS has_uuid,
 	h.orbit_node_key IS NOT NULL AS orbit_enrolled,

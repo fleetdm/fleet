@@ -15692,6 +15692,12 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		_, err = ds.SetOrUpdateHostDiskEncryptionKey(ctx, &fleet.Host{ID: agent.ID, Platform: "darwin"}, "agent-key", "", nil)
 		require.NoError(t, err)
+		report, err := ds.NewQuery(ctx, &fleet.Query{Name: "report-" + uuid.NewString()[:8], Query: "SELECT 1", Saved: true, Logging: fleet.LoggingSnapshot})
+		require.NoError(t, err)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO query_results (query_id, host_id, last_fetched) VALUES (?, ?, NOW())`, report.ID, agent.ID)
+			return err
+		})
 
 		// the device is an iPhone, whatever platform the agent reported
 		require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
@@ -15706,6 +15712,7 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 		}
 		require.Zero(t, count(`SELECT COUNT(*) FROM host_software WHERE host_id = ?`))
 		require.Zero(t, count(`SELECT COUNT(*) FROM host_disk_encryption_keys WHERE host_id = ?`))
+		require.Zero(t, count(`SELECT COUNT(*) FROM query_results WHERE host_id = ?`))
 		var labels []string
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			return sqlx.SelectContext(ctx, q, &labels,
@@ -15749,6 +15756,26 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 		// the device's own fleetd enrolls without the agent's certificate
 		own := agentEnroll(t, udid, "", serial)
 		require.Equal(t, agent.ID, own.ID)
+	})
+
+	t.Run("device presenting another machine's osquery identifier", func(t *testing.T) {
+		// fleetd that uses an instance ID as its osquery identifier, on another machine
+		instanceID, victimSerial := uuid.NewString(), "SERIAL-"+uuid.NewString()[:8]
+		victim := agentEnroll(t, uuid.NewString(), instanceID, victimSerial)
+		before := load(t, victim.ID)
+		var conflict *fleet.ConflictError
+
+		// an attested device with its own serial presents the instance ID as its UDID
+		deviceSerial := "SERIAL-" + uuid.NewString()[:8]
+		require.ErrorAs(t, ds.RejectAppleMDMCheckin(ctx, instanceID, deviceSerial, false, true), &conflict)
+		err := ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+			UUID: instanceID, HardwareSerial: deviceSerial, HardwareModel: "MacBookPro18,3", Platform: "darwin",
+		}, fleet.PersonalEnrollmentTypeNone, attested)
+		require.ErrorAs(t, err, &conflict)
+		_, err = ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, &abFleet.ID, "",
+			fleet.MDMAppleMachineInfo{UDID: instanceID, Serial: deviceSerial, Product: "MacBookPro18,3"}, fleet.PersonalEnrollmentTypeNone, attested)
+		require.ErrorAs(t, err, &conflict)
+		require.Equal(t, before, load(t, victim.ID))
 	})
 
 	t.Run("device whose serial isn't attested", func(t *testing.T) {
@@ -15810,6 +15837,23 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 			fleet.MDMAppleMachineInfo{UDID: udid, Serial: serial, Product: "MacBookPro18,3"}, fleet.PersonalEnrollmentTypeNone, attested)
 		require.NoError(t, err)
 	}
+
+	t.Run("profile-based enrollment over an agent matched by identifier", func(t *testing.T) {
+		// the agent reported the device's UDID as its osquery identifier, and no serial
+		serial, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString()
+		agent := agentEnroll(t, uuid.NewString(), udid, "")
+
+		otaEnroll(t, udid, serial, &abFleet.ID)
+		mdmCheckin(t, udid, serial)
+		row := load(t, agent.ID)
+		requireTaken(t, row, udid)
+		require.Equal(t, &abFleet.ID, row.TeamID)
+		var hosts []uint
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &hosts, `SELECT id FROM hosts WHERE uuid = ? OR hardware_serial = ?`, udid, serial)
+		})
+		require.Equal(t, []uint{agent.ID}, hosts, "one host for the device")
+	})
 
 	t.Run("profile-based enrollment", func(t *testing.T) {
 		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()

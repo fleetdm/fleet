@@ -253,7 +253,8 @@ func (d *Datastore) IngestMDMAppleDeviceFromOTAEnrollment(ctx context.Context, t
 	if err != nil || !d.hostCacheEnabled {
 		return previousAcctUUID, err
 	}
-	host, err := d.Datastore.HostLiteByIdentifier(ctx, deviceInfo.UDID)
+	// By UUID only: a lookup by any identifier tries the serial first, which another host can have set to this UDID.
+	host, err := d.Datastore.HostByUUID(ctx, deviceInfo.UDID)
 	switch {
 	case fleet.IsNotFound(err):
 	case err != nil:

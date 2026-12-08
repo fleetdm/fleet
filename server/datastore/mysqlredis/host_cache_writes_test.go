@@ -226,9 +226,9 @@ func TestWritePathInvalidation(t *testing.T) {
 					) (string, error) {
 						return "", nil
 					}
-					ds.HostLiteByIdentifierFunc = func(_ context.Context, identifier string) (*fleet.HostLite, error) {
-						require.Equal(t, "udid-12", identifier)
-						return &fleet.HostLite{ID: 12}, nil
+					ds.HostByUUIDFunc = func(_ context.Context, uuid string) (*fleet.Host, error) {
+						require.Equal(t, "udid-12", uuid)
+						return &fleet.Host{ID: 12}, nil
 					}
 				},
 				invoke: func(ctx context.Context, d *Datastore, _ uint, _ string) error {
