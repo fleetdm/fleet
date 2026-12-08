@@ -209,9 +209,9 @@ func chromePolicy(name, data string, recommended bool) string {
 }
 
 func TestGenerateWindowsNotesWhatAChromeHomepageNeeds(t *testing.T) {
-	homepageLocation := chromePolicy("HomepageLocation", `<enabled/><data id="HomepageLocation" value="https://fleetdm.com"/>`, false)
+	homepageLocation := chromePolicy("HomepageLocation", `<enabled/><data id="HomepageLocation" value="https://example.com"/>`, false)
 	notesFor := func(profile string, deliveryNotes ...string) string {
-		result := generateWindows(t, &fakeClient{generations: []any{responseWith(profile, deliveryNotes...)}}, "Set the Google Chrome homepage to https://fleetdm.com")
+		result := generateWindows(t, &fakeClient{generations: []any{responseWith(profile, deliveryNotes...)}}, "Set the Google Chrome homepage to https://example.com")
 		require.NotNil(t, result.Profile, result.Reason)
 		return result.Profile.DeliveryNotes
 	}
@@ -228,20 +228,20 @@ func TestGenerateWindowsNotesWhatAChromeHomepageNeeds(t *testing.T) {
 	assert.Contains(t, notes, "enable ShowHomeButton")
 
 	// For the recommended homepage too.
-	assert.Contains(t, notesFor(chromePolicy("HomepageLocation", `<enabled/><data id="HomepageLocation" value="https://fleetdm.com"/>`, true)), "disable HomepageIsNewTabPage")
+	assert.Contains(t, notesFor(chromePolicy("HomepageLocation", `<enabled/><data id="HomepageLocation" value="https://example.com"/>`, true)), "disable HomepageIsNewTabPage")
 
 	// But not when the profile sets everything.
 	notes = notesFor(homepageLocation +
 		chromePolicy("HomepageIsNewTabPage", "<disabled/>", false) +
 		chromePolicy("ShowHomeButton", "<enabled/>", false) +
 		chromePolicy("RestoreOnStartup", `<enabled/><data id="RestoreOnStartup" value="4"/>`, false) +
-		chromePolicy("RestoreOnStartupURLs", `<enabled/><data id="RestoreOnStartupURLsDesc" value="1&#xF000;https://fleetdm.com"/>`, false))
+		chromePolicy("RestoreOnStartupURLs", `<enabled/><data id="RestoreOnStartupURLsDesc" value="1&#xF000;https://example.com"/>`, false))
 	assert.NotRegexp(t, `HomepageIsNewTabPage|ShowHomeButton|RestoreOnStartup`, notes)
 
 	// When startup does not open the URLs.
 	homeButtonShown := homepageLocation + chromePolicy("HomepageIsNewTabPage", "<disabled/>", false) + chromePolicy("ShowHomeButton", "<enabled/>", false)
 	for _, startup := range []string{
-		chromePolicy("RestoreOnStartup", `<enabled/><data id="RestoreOnStartup" value="1"/>`, false) + chromePolicy("RestoreOnStartupURLs", `<enabled/><data id="RestoreOnStartupURLsDesc" value="1&#xF000;https://fleetdm.com"/>`, false),
+		chromePolicy("RestoreOnStartup", `<enabled/><data id="RestoreOnStartup" value="1"/>`, false) + chromePolicy("RestoreOnStartupURLs", `<enabled/><data id="RestoreOnStartupURLsDesc" value="1&#xF000;https://example.com"/>`, false),
 		chromePolicy("RestoreOnStartup", `<enabled/><data id="RestoreOnStartup" value="4"/>`, false),
 	} {
 		notes = notesFor(homeButtonShown + startup)
