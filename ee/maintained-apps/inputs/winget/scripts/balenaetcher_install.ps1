@@ -77,9 +77,13 @@ try {
 
     $exitCode = Invoke-AsUser -Account $userAccount -ExePath $stagedInstaller -Arguments "--silent" -TimeoutSeconds 900
     Write-Host "Install exit code: $exitCode"
+    # 3010 = success, reboot required; 1641 = success, reboot initiated.
+    if ($exitCode -eq 3010 -or $exitCode -eq 1641) { $exitCode = 0 }
 
     # Version 2.1.12 renamed the app to Etcher and installs it next to an existing
-    # balenaEtcher instead of upgrading it, so remove that older copy.
+    # balenaEtcher instead of upgrading it, so remove that older copy. If that fails,
+    # Etcher stays installed and the install is reported as failed so a retry can
+    # finish removing it.
     $profilePath = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -ErrorAction SilentlyContinue).ProfileImagePath
     $legacyUpdater = if ($profilePath) { Join-Path $profilePath 'AppData\Local\balena_etcher\Update.exe' } else { "" }
     if ($exitCode -eq 0 -and $legacyUpdater -and (Test-Path -LiteralPath $legacyUpdater)) {
@@ -87,8 +91,10 @@ try {
         try {
             $legacyResult = Invoke-AsUser -Account $userAccount -ExePath $legacyUpdater -Arguments "--uninstall -s" -TimeoutSeconds 300
             Write-Host "Older balenaEtcher uninstall exit code: $legacyResult"
+            if ($legacyResult -ne 0) { $exitCode = 1 }
         } catch {
             Write-Host "Could not remove the older balenaEtcher: $_"
+            $exitCode = 1
         }
     }
 
