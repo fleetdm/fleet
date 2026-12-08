@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.1.9",
+      "version": "2.1.12",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'balenaEtcher' AND publisher = 'Balena Ltd. <hello@balena.io>';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'balenaEtcher' AND publisher = 'Balena Ltd. <hello@balena.io>' AND version_compare(version, '2.1.9') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'balenaEtcher' AND publisher = 'Balena Ltd. <hello@balena.io>' AND version_compare(version, '2.1.12') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'balenaetcher.exe');"
       },
-      "installer_url": "https://github.com/balena-io/etcher/releases/download/v2.1.9/balenaEtcher-2.1.9.Setup.exe",
+      "installer_url": "https://github.com/balena-io/etcher/releases/download/v2.1.12/Etcher-2.1.12.Setup.exe",
       "install_script_ref": "4915fedc",
       "uninstall_script_ref": "bf3ab5d3",
-      "sha256": "3fa63ea453e75c0338f8f1444b511f38decdd002e17922a910aec5e29b85b751",
+      "sha256": "6d05593b1b08ae886ff85c4bb70db494d7c628538b18aecd54a436fcb19c078e",
       "default_categories": [
         "Developer tools"
       ]
