@@ -44,7 +44,7 @@ You can require IdP authentication during automatic enrollment (ADE) for Apple (
 
 ## Rejected automatic enrollments
 
-When **Require IdP authentication** is turned on for a fleet, Fleet only accepts automatic enrollments (ADE) where the end user signs in with your IdP. Fleet rejects enrollments that present the fleet's static enrollment token instead. Apple TVs (tvOS) are the exception: an Apple TV assigned to Fleet in Apple Business enrolls with the static enrollment token.
+When **Require IdP authentication** is turned on for a fleet, Fleet only accepts automatic enrollments (ADE) where the end user signs in with your IdP. Fleet rejects enrollments that present the fleet's static enrollment token instead. Apple TVs (tvOS) are the exception: an Apple TV assigned to Fleet in Apple Business enrolls without IdP authentication.
 
 > If an Apple TV was assigned to Fleet in Apple Business before you upgraded to Fleet 5.1, Fleet rejects its enrollment in a fleet that requires IdP authentication. Before you reset or re-enroll the Apple TV, transfer it to a fleet that doesn't require IdP authentication. You only need to do this once. Afterward, you can transfer it back or turn on **Require IdP authentication** for that fleet. If its enrollment is rejected first, the Apple TV stays stuck in Setup Assistant, and reassigning it in Apple Business doesn't fix it.
 

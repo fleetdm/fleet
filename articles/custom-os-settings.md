@@ -129,7 +129,7 @@ Fleet API: pass the same fields to the [Create configuration profile endpoint](h
 
 When a configuration profile is removed from Fleet or a host changes teams, Fleet reverses the settings that were applied by the profile:
 
-- **macOS, iOS, iPadOS, and Android:** Removing a configuration profile removes enforcement of the OS setting on the host.
+- **macOS, iOS, iPadOS, tvOS, and Android:** Removing a configuration profile removes enforcement of the OS setting on the host.
 
 - **Windows:** Fleet sends SyncML `<Delete>` commands to reverse the settings applied by the profile. This is best-effort: most common CSPs (Policy, VPNv2) support `<Delete>` and revert to their defaults, but some CSPs (e.g. Firewall, WDATP) only accept `<Replace>` and return an error for `<Delete>`. Fleet treats these errors as success since the profile is no longer managed. The setting remains on the device at its last configured value but is no longer enforced by Fleet.
 
@@ -366,7 +366,7 @@ Android then asks the end user to set a work profile lock. Until they set it, An
 
 If one or more labels included in the profile's scope are deleted, the profile will not apply to new hosts that enroll.
 
-On macOS, iOS, iPadOS, and Windows, a broken profile will not remove the enforcement of the OS settings applied to existing hosts. To enforce the OS setting on new hosts, delete it and upload it again.
+On macOS, iOS, iPadOS, tvOS, and Windows, a broken profile will not remove the enforcement of the OS settings applied to existing hosts. To enforce the OS setting on new hosts, delete it and upload it again.
 
 On Android hosts, a broken profile will remove the enforcement of the OS settings for existing hosts. To enforce the OS setting on existing and new hosts, delete it and upload it again.
 
