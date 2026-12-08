@@ -1702,6 +1702,98 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 		require.Equal(t, 1, queued, "the install is queued once the host is online at the reminder's deadline")
 	})
 
+	// The cron sends the reminder before install_at and the host runs it after: stand in for the time
+	// passing by moving install_at and the notification's next_attempt_at back together. With behindScript,
+	// another script is running on the host, so the reminder only starts once that one finishes.
+	fetchReminderAfterInstallAt := func(t *testing.T, host *fleet.Host, notificationUUID string, late time.Duration, behindScript bool) notifications_api.NotificationView {
+		expireTestToast(t, notificationUUID)
+		setTestInstallAt(t, s.ds, notificationUUID, "NOW(6) + INTERVAL 4 MINUTE")
+		require.NoError(t, s.patchNotificationKind.RemindAndInstallDuePatches(ctx))
+		var blocker *fleet.HostScriptResult
+		if behindScript {
+			var err error
+			blocker, err = s.ds.NewHostScriptExecutionRequest(ctx, &fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: "echo blocker"})
+			require.NoError(t, err)
+		}
+		dispatch(t)
+		reminder := getTestNotification(t, s.ds, notificationUUID)
+		require.NotNil(t, reminder.ExecutionID)
+
+		setTestInstallAt(t, s.ds, notificationUUID, fmt.Sprintf("NOW(6) - INTERVAL %d SECOND", int(late.Seconds())))
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE notifications_end_user SET next_attempt_at = NOW(6) - INTERVAL ? SECOND WHERE uuid = ?`,
+				int((4*time.Minute + late).Seconds()), notificationUUID)
+			return err
+		})
+		if blocker != nil {
+			postScriptResult(host, blocker.ExecutionID, 0)
+		}
+		markTestHostSeen(t, s.ds, host.ID)
+
+		_, token := fetchScript(t, host, *reminder.ExecutionID)
+		var view notifications_api.NotificationView
+		s.DoJSONWithoutAuth("GET", fmt.Sprintf("/api/latest/fleet/device/%s/notifications/%s", token, notificationUUID),
+			nil, http.StatusOK, &view)
+		postScriptResult(host, *reminder.ExecutionID, 0)
+		return view
+	}
+
+	t.Run("a reminder an online host runs just after install_at is still the reminder and installs 5 minutes later", func(t *testing.T) {
+		host, teamID := notifyTeamAndHost(t, "notif-late-reminder")
+		policyID, installerID := newNotifyPatchPolicy(t, teamID, "Late Reminder App")
+		notificationUUID := skipAndDisplay(t, host, map[uint]*bool{policyID: new(false)}, installerID)
+
+		view := fetchReminderAfterInstallAt(t, host, notificationUUID, 30*time.Second, false)
+		require.Contains(t, view.Description, "**5 minutes**")
+
+		displayed := getTestNotification(t, s.ds, notificationUUID)
+		require.NotNil(t, displayed.DisplayedAt)
+		require.JSONEq(t, `{"reminder": true}`, string(displayed.Payload))
+		deadline := getTestInstallAt(t, s.ds, notificationUUID)
+		require.NotNil(t, deadline)
+		require.WithinDuration(t, displayed.DisplayedAt.Add(5*time.Minute), *deadline, time.Second,
+			"the install is forced 5 minutes after the reminder displays, not an hour")
+
+		markTestHostSeen(t, s.ds, host.ID)
+		setTestInstallAt(t, s.ds, notificationUUID, "NOW(6) - INTERVAL 1 SECOND")
+		require.NoError(t, s.patchNotificationKind.RemindAndInstallDuePatches(ctx))
+		require.Equal(t, notifications_api.EndUserNotificationActed, getTestNotification(t, s.ds, notificationUUID).Status)
+		var queued int
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &queued, `
+				SELECT COUNT(*)
+				FROM upcoming_activities ua
+					JOIN software_install_upcoming_activities siua ON siua.upcoming_activity_id = ua.id
+				WHERE ua.host_id = ? AND siua.software_installer_id = ?`, host.ID, installerID)
+		})
+		require.Equal(t, 1, queued)
+	})
+
+	t.Run("a reminder that waits behind another script until after install_at is still the reminder", func(t *testing.T) {
+		host, teamID := notifyTeamAndHost(t, "notif-behind-reminder")
+		policyID, installerID := newNotifyPatchPolicy(t, teamID, "Behind Reminder App")
+		notificationUUID := skipAndDisplay(t, host, map[uint]*bool{policyID: new(false)}, installerID)
+
+		view := fetchReminderAfterInstallAt(t, host, notificationUUID, 30*time.Second, true)
+		require.Contains(t, view.Description, "**5 minutes**")
+		require.JSONEq(t, `{"reminder": true}`, string(getTestNotification(t, s.ds, notificationUUID).Payload))
+	})
+
+	t.Run("a reminder a host runs more than 5 minutes after install_at gets the 1 hour notification again", func(t *testing.T) {
+		host, teamID := notifyTeamAndHost(t, "notif-asleep-reminder")
+		policyID, installerID := newNotifyPatchPolicy(t, teamID, "Asleep Reminder App")
+		notificationUUID := skipAndDisplay(t, host, map[uint]*bool{policyID: new(false)}, installerID)
+
+		view := fetchReminderAfterInstallAt(t, host, notificationUUID, 6*time.Minute, false)
+		require.Contains(t, view.Description, "**1 hour**")
+
+		displayed := getTestNotification(t, s.ds, notificationUUID)
+		require.JSONEq(t, `{"reminder": false}`, string(displayed.Payload))
+		deadline := getTestInstallAt(t, s.ds, notificationUUID)
+		require.NotNil(t, deadline)
+		require.WithinDuration(t, displayed.DisplayedAt.Add(time.Hour), *deadline, time.Second)
+	})
+
 	// A deadline policy on a host whose fleet has a deadline every day at 09:30, local time
 	newDeadlinePolicy := func(t *testing.T, host *fleet.Host, teamID uint, timezone, name string) (uint, uint) {
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
