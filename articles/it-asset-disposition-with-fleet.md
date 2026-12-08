@@ -12,8 +12,8 @@ Most partners follow [NIST SP 800-88 Rev. 2](https://csrc.nist.gov/pubs/sp/800/8
 
 PC makers offer ITAD alongside new purchases and lease returns:
 
-- [Dell Asset Recovery Services](https://www.dell.com/en-us/lp/dt/ars) takes any brand, owned or leased, including PC as a Service returns, with chain-of-custody reports.
-- [HP IT Asset Disposition](https://www.hp.com/us-en/services/workforce-solutions/workforce-computing/it-asset-disposition.html) provides a Certificate of Data Sanitization citing NIST 800-88. It takes other brands only with a new HP purchase.
+- [Dell Asset Recovery Services](https://www.dell.com/en-us/learn/services/lp/ars) takes any brand, owned or leased, including PC as a Service returns, with a documented chain of custody.
+- [HP IT Asset Disposition](https://www.hp.com/us-en/services/workforce-solutions/workforce-computing/it-asset-disposition.html) follows NIST 800-88 and provides a Certificate of Data Sanitization. It takes other brands only with a new HP purchase.
 - [Lenovo Asset Recovery Services](https://lenovopress.lenovo.com/datasheet/ds0091-asset-recovery-services) provides a certificate of data destruction for each device.
 
 Apple runs [Apple Business Trade In](https://www.apple.com/shop/trade-in) for five or more devices. You erase each device and turn off Find My first, which the steps below cover.
@@ -31,8 +31,8 @@ On the partner side, one [medical technology company running Fleet](https://flee
 ## Before you begin
 
 - Fleet Premium. Lock, wipe, and releasing devices from Apple Business are Premium features.
-- MDM turned on for macOS, Windows, iOS, and iPadOS hosts. Linux hosts need [scripts enabled](https://fleetdm.com/docs/using-fleet/scripts).
-- A global admin account, to release devices from Apple Business.
+- MDM turned on for macOS, Windows, iOS, and iPadOS hosts. Linux hosts need [scripts enabled](https://fleetdm.com/guides/scripts).
+- An admin account (global or fleet admin), to release devices from Apple Business.
 - Access to Apple Business, and to Microsoft Intune if your PCs are registered with Windows Autopilot.
 
 ## Retire a computer with Fleet
@@ -49,7 +49,7 @@ Go to **Controls > OS settings > Disk encryption** and check that the hosts you'
 
 If a departing employee still has the computer, [lock it](https://fleetdm.com/guides/lock-wipe-hosts) from **Actions > Lock** on the **Host details** page. On a Mac, Fleet shows a six-digit PIN.
 
-> **Note:** Fleet can't wipe a locked host. When the device comes back, select **Actions > Unlock** before step 5. On a Mac, Fleet shows the PIN again, and you type it on the device. Other platforms unlock remotely.
+> **Note:** Fleet can't wipe a locked host. When the device comes back, select **Actions > Unlock** before step 5. On a Mac, Fleet shows the PIN again, and you type it on the device. Windows, Linux, iPhone, and iPad hosts unlock remotely.
 
 ### 4. Clear the locks that block resale
 
@@ -69,7 +69,7 @@ On the **Host details** page, select **Actions > Wipe**. What happens depends on
 | iOS and iPadOS | Erases the device |
 | Windows | Sends Microsoft's `doWipeProtected` command. Microsoft warns this [can leave a PC unable to boot](https://learn.microsoft.com/en-us/windows/client-management/mdm/remotewipe-csp#dowipeprotected). |
 | Linux | Runs a script that deletes user and system files and halts the computer. It's [not a secure erase](https://fleetdm.com/guides/lock-wipe-hosts#linux-wipe-behavior), so plan to reinstall. |
-| Android | Erases company-owned devices. Deletes only the work profile on personal ones. |
+| Android | Erases company-owned devices |
 
 > **Note:** A Fleet wipe doesn't replace your ITAD partner's certified sanitization. Ask for a certificate either way.
 
@@ -82,7 +82,7 @@ Wait until the wipe finishes, then:
 
 > **Warning:** Release Apple devices and wipe every device before you delete it, or it can come back. See [Troubleshoot](#troubleshoot).
 
-Fleet keeps archived disk encryption keys, so a global admin can still [look one up by serial number](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-disk-encryption-key) after the host is deleted.
+> **Note:** Fleet can't show a host's disk encryption key after you delete the host. If your records need the key, copy it from **Actions > Show disk encryption key** first.
 
 ### 7. Hand it to your ITAD partner
 
@@ -116,7 +116,7 @@ AUTH="Authorization: Bearer $FLEET_API_TOKEN"
 SERIAL=C02XXXXXXXXX
 
 # Find the host
-ID=$(curl -s -H "$AUTH" "$FLEET/api/v1/fleet/hosts/identifier/$SERIAL?exclude_software=true" | jq .host.id)
+ID=$(curl -s -H "$AUTH" "$FLEET/api/v1/fleet/hosts/$SERIAL?exclude_software=true" | jq .host.id)
 
 # Wipe it (if it's locked, unlock it first in the UI)
 curl -s -X POST -H "$AUTH" "$FLEET/api/v1/fleet/hosts/$ID/wipe"
