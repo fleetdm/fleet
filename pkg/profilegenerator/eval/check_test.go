@@ -118,7 +118,7 @@ func TestCheck(t *testing.T) {
 				MustNotContain: []string{`"a" : 1`, "absent"},
 			},
 			profile:     "{\n  \"maximumTimeToLock\":\t\"300000\",\n  \"a\": 1\n}",
-			profileType: android,
+			profileType: profilegenerator.ProfileTypeAndroid,
 			want: []string{
 				`missing expected substring: "missing"`,
 				`contains forbidden substring: "\"a\" : 1"`,
@@ -133,7 +133,7 @@ func TestCheck(t *testing.T) {
 			},
 			profile:       "{}",
 			deliveryNotes: "Needs macOS 27 on supervised Macs.",
-			profileType:   android,
+			profileType:   profilegenerator.ProfileTypeAndroid,
 			want: []string{
 				`deliveryNotes missing expected text: "windows" -- deliveryNotes were "Needs macOS 27 on supervised Macs."`,
 				`deliveryNotes contain forbidden text: "SUPERVISED" -- deliveryNotes were "Needs macOS 27 on supervised Macs."`,
@@ -143,7 +143,7 @@ func TestCheck(t *testing.T) {
 			name:        "delivery notes not matching",
 			expect:      Expect{DeliveryNotesMustMatch: regexp.MustCompile(`macOS 27\.0`)},
 			profile:     "{}",
-			profileType: android,
+			profileType: profilegenerator.ProfileTypeAndroid,
 			want:        []string{`delivery notes do not match macOS 27\.0 -- they were ""`},
 		},
 		{

@@ -9,8 +9,8 @@
 //
 // The accessors return the embedded bytes themselves, so callers must not modify them.
 //
-// They are about 6 MB.  Only generation code may reference them, so that fleetctl, which imports the Fleet server's
-// packages, doesn't carry them (see TestFleetctlLeavesOutSchemas).
+// They are about 6 MB, so fleetctl, which imports the Fleet server's packages, must not import this package (see
+// TestFleetctlLeavesOutSchemas).
 package schema
 
 import (
