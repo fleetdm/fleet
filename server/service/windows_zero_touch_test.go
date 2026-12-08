@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -140,8 +141,14 @@ func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
 		zeroTouchSvc := svc.(validationMiddleware).Service.(*Service)
 		ctx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
 
+		t.Cleanup(func() {
+			idpOriginsCache.Lock()
+			defer idpOriginsCache.Unlock()
+			idpOriginsCache.expires = time.Time{}
+		})
 		// Each case has its own settings, since the IdP's origins are cached by settings.
 		noEndpoint := `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp.example.com"/>`
+		postOnly := strings.Replace(idpMetadata, "HTTP-Redirect", "HTTP-POST", 1)
 		for _, tc := range []struct {
 			name          string
 			settings      fleet.SSOProviderSettings
@@ -172,6 +179,12 @@ func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
 			{
 				name:     "the metadata has no sign-in endpoint",
 				settings: fleet.SSOProviderSettings{EntityID: "fleet", Metadata: noEndpoint},
+				wantErr:  fleet.WindowsZeroTouchIdPUnavailable,
+			},
+			{
+				// The sign-in only uses the HTTP-Redirect endpoint.
+				name:     "the metadata has only an HTTP-POST endpoint",
+				settings: fleet.SSOProviderSettings{EntityID: "fleet", Metadata: postOnly},
 				wantErr:  fleet.WindowsZeroTouchIdPUnavailable,
 			},
 		} {

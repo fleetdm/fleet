@@ -107,7 +107,7 @@ const (
 	// WindowsZeroTouchIdPNotConfigured means no IdP is connected for end user authentication.
 	WindowsZeroTouchIdPNotConfigured WindowsZeroTouchSignInError = "idp_not_configured"
 	// WindowsZeroTouchIdPUnavailable means Fleet can't get the IdP's sign-in address from its metadata: the download failed, the
-	// metadata doesn't parse, or it lists no sign-in endpoint.
+	// metadata doesn't parse, or it lists no HTTP-Redirect endpoint, the only kind the sign-in uses.
 	WindowsZeroTouchIdPUnavailable WindowsZeroTouchSignInError = "idp_unavailable"
 )
 

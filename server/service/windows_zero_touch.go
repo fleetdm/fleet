@@ -166,8 +166,10 @@ func (svc *Service) idpOrigins(ctx context.Context, settings *fleet.SSOProviderS
 			}
 		}
 	}
-	if len(origins) == 0 {
-		svc.logger.ErrorContext(ctx, "idp metadata for windows zero-touch has no sign-in endpoint")
+	// The screen may load any of the IdP's endpoints, but the sign-in starts at this one.
+	if _, err := sso.DestinationURL(metadata); err != nil {
+		svc.logger.ErrorContext(ctx, "idp metadata for windows zero-touch has no usable sign-in endpoint",
+			"idp_name", settings.IDPName, "err", err)
 		cache(nil, fleet.WindowsZeroTouchIdPUnavailable, idpOriginsFailureTTL)
 		return nil, fleet.WindowsZeroTouchIdPUnavailable
 	}
