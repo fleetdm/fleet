@@ -450,11 +450,9 @@ ${issueSummary}`;
         if(repo === 'fleet'){
           isHandbookPR = await sails.helpers.githubAutomations.getIsPrOnlyHandbookChanges.with({prNumber: prNumber, changedPaths: changedPaths});
         }//ﬁ
+        let labelsToAdd = [];// « added below in a single request
         if(isHandbookPR && !existingLabels.includes('#handbook')) {
-          // [?] https://docs.github.com/en/rest/issues/labels#add-labels-to-an-issue
-          await sails.helpers.http.post(`https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/labels`, {
-            labels: ['#handbook']
-          }, baseHeaders);
+          labelsToAdd.push('#handbook');
         } else if (!isHandbookPR && existingLabels.includes('#handbook')) {
           // [?] https://docs.github.com/en/rest/issues/labels?apiVersion=2022-11-28#remove-a-label-from-an-issue
           await sails.helpers.http.del(`https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/labels/${encodeURIComponent('#handbook')}`, {}, baseHeaders)
@@ -467,10 +465,7 @@ ${issueSummary}`;
         // [?] https://docs.github.com/en/webhooks-and-events/webhooks/webhook-events-and-payloads?actionType=edited#pull_request
         let isPRStillDependentOnAndReadyForCeoReview = expectedReviewers.includes('mikermcneil') && !issueOrPr.draft;
         if (isPRStillDependentOnAndReadyForCeoReview && !existingLabels.includes('~ceo')) {
-          // [?] https://docs.github.com/en/rest/issues/labels#add-labels-to-an-issue
-          await sails.helpers.http.post(`https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/labels`, {
-            labels: ['~ceo']
-          }, baseHeaders);
+          labelsToAdd.push('~ceo');
         } else if (!isPRStillDependentOnAndReadyForCeoReview && existingLabels.includes('~ceo')) {
           // [?] https://docs.github.com/en/rest/issues/labels?apiVersion=2022-11-28#remove-a-label-from-an-issue
           await sails.helpers.http.del(`https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/labels/${encodeURIComponent('~ceo')}`, {}, baseHeaders)
@@ -482,11 +477,15 @@ ${issueSummary}`;
         // If the prShouldCreateGoogleAnalyticsAnnotation was set to true, and this PR does not already have the ~ga4-annotation label, add it.
         // Note: unlike the #handbook and ~ceo labels, we don't automatically remove this label if it is added to a pull request, because it may have been added manually.
         if(prShouldCreateGoogleAnalyticsAnnotation && !existingLabels.includes('~ga4-annotation')) {
+          labelsToAdd.push('~ga4-annotation');
+        }//ﬁ
+
+        if (labelsToAdd.length >= 1) {
           // [?] https://docs.github.com/en/rest/issues/labels#add-labels-to-an-issue
           await sails.helpers.http.post(`https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/labels`, {
-            labels: ['~ga4-annotation']
+            labels: labelsToAdd
           }, baseHeaders).tolerate((err)=>{
-            sails.log.warn(`When the receive-from-github webhook sent a request to add the "~ga4-annotation" label on an open pull request (${owner}/${repo} #${prNumber}), an error occured. Full error: ${require('util').inspect(err)}`);
+            sails.log.warn(`When the receive-from-github webhook sent a request to add labels (${labelsToAdd.join(', ')}) to an open pull request (${owner}/${repo} #${prNumber}), an error occured. Full error: ${require('util').inspect(err)}`);
           });
         }//ﬁ
 
