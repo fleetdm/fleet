@@ -270,7 +270,7 @@ detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.samschott.maestral' || exit 1
 stop_processes_in_bundle "${APPDIR%/}/Maestral.app" || exit 1
-rm -rf "$APPDIR/.Maestral.app.fleet-new"
+rm -rf "$APPDIR/.Maestral.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/Maestral.app" "$APPDIR/.Maestral.app.fleet-new"; then
 	rm -rf "$APPDIR/.Maestral.app.fleet-new"
 	exit 1
