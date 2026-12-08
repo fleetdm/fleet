@@ -1595,6 +1595,7 @@ func getTLSConfig(profile string) *tls.Config {
 		cfg.MinVersion = tls.VersionTLS13
 		cfg.CurvePreferences = append(
 			cfg.CurvePreferences,
+			tls.X25519MLKEM768, // hybrid post-quantum; classical curves stay enabled for older clients
 			tls.X25519,
 			tls.CurveP256,
 			tls.CurveP384,
@@ -1614,6 +1615,7 @@ func getTLSConfig(profile string) *tls.Config {
 		cfg.MinVersion = tls.VersionTLS12
 		cfg.CurvePreferences = append(
 			cfg.CurvePreferences,
+			tls.X25519MLKEM768, // hybrid post-quantum; classical curves stay enabled for older clients
 			tls.X25519,
 			tls.CurveP256,
 			tls.CurveP384,
