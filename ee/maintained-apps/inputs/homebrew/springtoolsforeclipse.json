@@ -1,0 +1,12 @@
+{
+  "name": "Spring Tools for Eclipse",
+  "unique_identifier": "org.springframework.boot.ide.branding.springtools",
+  "token": "springtoolsforeclipse",
+  "installer_format": "dmg",
+  "slug": "springtoolsforeclipse/darwin",
+  "default_categories": ["Developer tools"],
+  "post_uninstall_scripts": [
+    "trash \"$LOGGED_IN_USER\" '~/Library/Preferences/org.springframework.boot.ide.branding.springtools.plist'",
+    "trash \"$LOGGED_IN_USER\" '~/Library/Saved Application State/org.springframework.boot.ide.branding.springtools.savedState'"
+  ]
+}

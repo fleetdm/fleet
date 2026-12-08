@@ -193,13 +193,17 @@ relaunch_application() {
 unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 # copy to the applications folder
 quit_and_track_application 'com.anthropic.claudefordesktop' || exit 1
-if [ -d "$APPDIR/Claude.app" ]; then
-	mv "$APPDIR/Claude.app" "$TMPDIR/Claude.app.bkp" || exit $?
+rm -rf "$APPDIR/.Claude.app.fleet-new"
+if ! cp -R "$TMPDIR/Claude.app" "$APPDIR/.Claude.app.fleet-new"; then
+	rm -rf "$APPDIR/.Claude.app.fleet-new"
+	exit 1
 fi
-if ! cp -R "$TMPDIR/Claude.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/Claude.app"
+if [ -d "$APPDIR/Claude.app" ] && ! mv "$APPDIR/Claude.app" "$TMPDIR/Claude.app.bkp"; then
+	rm -rf "$APPDIR/.Claude.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Claude.app.fleet-new" "$APPDIR/Claude.app"; then
+	rm -rf "$APPDIR/.Claude.app.fleet-new"
 	if [ -d "$TMPDIR/Claude.app.bkp" ]; then
 		mv "$TMPDIR/Claude.app.bkp" "$APPDIR/Claude.app"
 	fi
