@@ -337,8 +337,9 @@ REDIS_EXT_DEFS=(
 
 # Other
 OTHER_DEFS=(
-  # Errors per 4 hours: 1,000 or more fails, any warns (the goal is 0).
-  "(.fleet_server_errors.error_count // empty) * 4|Fleet Errors/4h||50|100|false|lt0|1000|rate|50|fleet_errors"
+  # Errors per 4 hours: 1,000 or more fails, any warns (the goal is 0). Errors a known issue
+  # covers are left out (judged_count), as in the collector's verdict.
+  "((.fleet_server_errors.judged_count // .fleet_server_errors.error_count) // empty) * 4|Fleet Errors/4h||50|100|false|lt0|1000|rate|50|fleet_errors"
   ".context_canceled.total|Context Canceled/h||50|100|false|||rate|60"
   ".apns_mock_errors.error_count|apns-mock Errors||0|0|true|eq|0||"
   ".container_health.abnormal_stops|Container Stops||0|0|true|eq|0||"

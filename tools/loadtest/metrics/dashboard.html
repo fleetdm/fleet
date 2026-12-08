@@ -175,6 +175,7 @@
 /* =========================================================================
  * Metric registry — mirrors the definitions in compare-metrics.sh.
  * path: dot path into the run JSON (numeric segments index arrays)
+ * fallbackPath: read when path is missing (fleet errors: judged_count, else error_count)
  * unit: '%', 's', 'ms', 'min', 'dur' (seconds shown as 13m02s), 'bytes', '' (count)
  * warn/alert: percent-change grading thresholds (vs previous run)
  * abs: absolute "should stay below" threshold, drawn on the chart
@@ -269,7 +270,7 @@ const REGISTRY = [
   { group: 'ALB', name: 'New Conns/h', path: 'alb.new_connections.Sum', unit: '', warn: 50, alert: 100, floor: 1000, rate: true },
   { group: 'ALB', name: 'Traffic/h', path: 'alb.processed_bytes.Sum', unit: 'bytes', dir: 'info', rate: true },
 
-  { group: 'Errors & Restarts', name: 'Fleet Errors/4h', path: 'fleet_server_errors.error_count', scale: 4, rate: true, unit: '', warn: 50, alert: 100, abs: 1000, floor: 50, check: 'fleet_errors' },
+  { group: 'Errors & Restarts', name: 'Fleet Errors/4h', path: 'fleet_server_errors.judged_count', fallbackPath: 'fleet_server_errors.error_count', scale: 4, rate: true, unit: '', warn: 50, alert: 100, abs: 1000, floor: 50, check: 'fleet_errors' },
   { group: 'Errors & Restarts', name: 'Context Canceled/h', path: 'context_canceled.total', unit: '', warn: 50, alert: 100, floor: 60, rate: true },
   { group: 'Errors & Restarts', name: 'Container Stops', path: 'container_health.abnormal_stops', unit: '', zero: true },
   { group: 'Errors & Restarts', name: 'Fleet Container Stops', path: 'container_health.fleet_abnormal_stops', unit: '', zero: true },
@@ -391,7 +392,7 @@ function buildSeries(metric) {
   return state.runs
     .filter((r) => state.selected.has(r.id))
     .map((r) => {
-      let value = getPath(r.data, metric.path);
+      let value = getPath(r.data, metric.path) ?? (metric.fallbackPath ? getPath(r.data, metric.fallbackPath) : null);
       if (metric.knownBadZero && value === 0) value = null; // pre-4.90 rounding bug recorded 0
       // A cron job still running at the window end has only a lower bound.
       let lowerBound = false;
