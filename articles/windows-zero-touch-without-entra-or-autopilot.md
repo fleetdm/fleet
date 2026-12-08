@@ -38,28 +38,35 @@ Follow the provisioning package guide from [Create the provisioning package](htt
 
 ## Step 3: Create an Unattend.xml file
 
-An `Unattend.xml` file tells Windows setup which pages to skip during out of box experience (OOBE). To author one, use [Windows System Image Manager](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/wsim/windows-system-image-manager-technical-reference), which is part of the Windows Assessment and Deployment Kit (ADK).
+An `Unattend.xml` file creates a required account so that the logon screen loads, and to tell Windows which pages to skip during out of box experience (OOBE). To author one, use [Windows System Image Manager](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/wsim/windows-system-image-manager-technical-reference), which is part of the Windows Assessment and Deployment Kit (ADK).
 
-This example hides four Windows setup pages.
+This example hides five Windows setup pages.
 
 | Setting | Page Windows hides |
 |---|---|
 | `HideEULAPage` | Microsoft Software License Terms |
 | `HideOEMRegistrationScreen` | OEM registration |
 | `HideOnlineAccountScreens` | Sign in with a Microsoft account |
+| `HideLocalAccountScreen` | Create a local account |
 | `ProtectYourPC` | Help protect your computer and improve Windows automatically |
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
-<unattend xmlns="urn:schemas-microsoft-com:unattend">
+<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
   <settings pass="oobeSystem">
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <OOBE>
         <HideEULAPage>true</HideEULAPage>
         <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
         <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideLocalAccountScreen>true</HideLocalAccountScreen>
         <ProtectYourPC>3</ProtectYourPC>
       </OOBE>
+      <UserAccounts>
+        <LocalAccounts>
+          <LocalAccount wcm:action="add"><Name>_fleetsetup</Name><Description>Temporary account for Fleet zero-touch setup</Description><Group>Administrators</Group><Password><Value>CHANGE_ME</Value><PlainText>true</PlainText></Password></LocalAccount>
+        </LocalAccounts>
+      </UserAccounts>
     </component>
   </settings>
 </unattend>
