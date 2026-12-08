@@ -120,7 +120,7 @@ On Macs enrolled in Fleet MDM, a profile has two advantages over the script:
 
 Use the script for Linux, Windows, and Macs that aren't enrolled in Fleet MDM.
 
-> **Warning:** Deploy the profile or the file to a Mac, not both. The profile ranks above the file, so Claude Code ignores most of the file when both are present. If a host already has the file, delete `/Library/Application Support/ClaudeCode/managed-settings.json` from it. To use both, set `managedSourcesBehavior` to `merge` in the profile (Claude Code v2.1.242 or later).
+> **Warning:** Deploy the profile or the file to a Mac, not both, unless you merge them. The profile ranks above the file, so Claude Code ignores most of the file when both are present. If a host already has the file, delete `/Library/Application Support/ClaudeCode/managed-settings.json` from it. To merge them instead, set `managedSourcesBehavior` to `merge` in the profile (Claude Code v2.1.242 or later).
 
 Save this as `claude-code-settings.mobileconfig` and replace the keys with your policy:
 
