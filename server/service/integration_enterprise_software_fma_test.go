@@ -1268,6 +1268,89 @@ func (s *integrationEnterpriseTestSuite) TestFMAAutoUpdateCron() {
 	require.Equal(t, warp.patchQuery, patchPolicyQuery())
 }
 
+func (s *integrationEnterpriseTestSuite) TestFMAPinnedApplyWithoutScripts() {
+	t := s.T()
+	ctx := t.Context()
+
+	const slug = "cloudflare-warp/windows"
+	const v1Script = `msiexec /i "$INSTALLER_PATH" /qn REBOOT=ReallySuppress # Cloudflare_WARP_1.0.msi`
+	const v2Script = `msiexec /i "$INSTALLER_PATH" /qn REBOOT=ReallySuppress # Cloudflare_WARP_2.0.msi`
+	const customInstall = "echo custom-install"
+	const customUninstall = "echo custom-uninstall"
+	warp := &fmaTestState{version: "1.0", installerBytes: []byte("warp-1-0"), installerPath: "/cloudflare-warp.msi", installScript: v1Script}
+	downloads := startFMAServers(t, s.ds, map[string]*fmaTestState{"/" + slug + ".json": warp})
+
+	var teamResp teamResponse
+	s.DoJSON("POST", "/api/latest/fleet/fleets", &createTeamRequest{Name: new("team_" + t.Name())}, http.StatusOK, &teamResp)
+	team := *teamResp.Team
+
+	apply := func(installScript, uninstallScript string) {
+		var resp batchSetSoftwareInstallersResponse
+		s.DoJSON("POST", "/api/latest/fleet/software/batch",
+			batchSetSoftwareInstallersRequest{Software: []*fleet.SoftwareInstallerPayload{{
+				Slug: new(slug), RollbackVersion: "1.0", InstallScript: installScript, UninstallScript: uninstallScript,
+			}}, TeamName: team.Name},
+			http.StatusAccepted, &resp, "fleet_name", team.Name, "fleet_id", fmt.Sprint(team.ID))
+		waitBatchSetSoftwareInstallersCompleted(t, &s.withServer, team.Name, resp.RequestUUID)
+	}
+	type installerRow struct {
+		Version         string `db:"version"`
+		InstallScript   string `db:"install_script"`
+		UninstallScript string `db:"uninstall_script"`
+		InstallEdited   bool   `db:"install_script_edited"`
+		UninstallEdited bool   `db:"uninstall_script_edited"`
+	}
+	active := func() installerRow {
+		var row installerRow
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &row, `
+				SELECT si.version, inst.contents AS install_script, uninst.contents AS uninstall_script,
+					si.install_script_edited, si.uninstall_script_edited
+				FROM software_installers si
+				JOIN script_contents inst ON inst.id = si.install_script_content_id
+				JOIN script_contents uninst ON uninst.id = si.uninstall_script_content_id
+				WHERE si.global_or_team_id = ? AND si.is_active = 1`, team.ID)
+		})
+		return row
+	}
+
+	apply(customInstall, customUninstall)
+	require.Equal(t, installerRow{"1.0", customInstall, customUninstall, true, true}, active())
+
+	apply("", "")
+	require.Equal(t, installerRow{"1.0", v1Script, v1Script, false, false}, active(),
+		"dropping the scripts while the pin stays brings back the manifest's")
+
+	apply(customInstall, customUninstall)
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE software_installers SET install_script_edited = 0, uninstall_script_edited = 0
+			WHERE global_or_team_id = ?`, team.ID)
+		return err
+	})
+	apply("", "")
+	require.Equal(t, installerRow{"1.0", v1Script, v1Script, false, false}, active(),
+		"the manifest replaces custom scripts stored with the flags cleared")
+
+	warp.version = "2.0"
+	warp.installerBytes = []byte("warp-2-0")
+	warp.ComputeSHA(warp.installerBytes)
+	warp.installScript = v2Script
+	apply("", "")
+	require.Equal(t, installerRow{"1.0", v1Script, v1Script, false, false}, active(),
+		"a pin the manifest moved past keeps its own scripts")
+	require.Equal(t, 1, downloads("/cloudflare-warp.msi"), "the pinned installer isn't downloaded again")
+
+	apply(customInstall, "")
+	require.Equal(t, installerRow{"1.0", customInstall, v1Script, true, false}, active(),
+		"a script in the request is kept and only the other is filled in")
+
+	apply(customInstall, customUninstall)
+	apply("", "")
+	require.Equal(t, installerRow{"1.0", v2Script, v2Script, false, false}, active(),
+		"with the pinned version's own scripts replaced, the newest manifest's are the fallback")
+	require.Equal(t, 1, downloads("/cloudflare-warp.msi"))
+}
+
 func (s *integrationEnterpriseTestSuite) TestFMAAutoUpdateCronTimeBudget() {
 	t := s.T()
 	ctx := context.Background()

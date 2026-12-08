@@ -757,6 +757,142 @@ func TestSoftwareInstallerPayloadFromSlug(t *testing.T) {
 	}
 }
 
+func TestSoftwareInstallerPayloadFromMaintainedAppPinnedScripts(t *testing.T) {
+	const (
+		manifestInstall   = `installer -pkg "$TMPDIR/Cloudflare_WARP_2.0.pkg" -target /`
+		manifestUninstall = `pkgutil --forget com.cloudflare.1dot1dot1dot1.macos.2.0`
+		v1Install         = `installer -pkg "$TMPDIR/Cloudflare_WARP_1.0.pkg" -target /`
+		v1Uninstall       = `pkgutil --forget com.cloudflare.1dot1dot1dot1.macos.1.0`
+		customInstall     = "echo custom-install"
+		customUninstall   = "echo custom-uninstall"
+	)
+	var manifestDown atomic.Bool
+	manifestServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if manifestDown.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		assert.NoError(t, json.NewEncoder(w).Encode(ma.FMAManifestFile{
+			Versions: []*ma.FMAManifestApp{{
+				Version:            "2.0",
+				Queries:            ma.FMAQueries{Exists: "SELECT 1 FROM osquery_info;", Patched: "SELECT 2.0"},
+				InstallerURL:       "https://downloads.example.com/Cloudflare_WARP_2.0.pkg",
+				SHA256:             "no_check",
+				InstallScriptRef:   "install",
+				UninstallScriptRef: "uninstall",
+				DefaultCategories:  []string{"Productivity"},
+			}},
+			Refs: map[string]string{"install": manifestInstall, "uninstall": manifestUninstall},
+		}))
+	}))
+	t.Cleanup(manifestServer.Close)
+	dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_BASE_URL", manifestServer.URL, t)
+	dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_FALLBACK_BASE_URL", manifestServer.URL, t)
+
+	ds := new(mock.Store)
+	svc := newTestService(t, ds)
+	ds.GetMaintainedAppBySlugFunc = func(ctx context.Context, slug string, teamID *uint) (*fleet.MaintainedApp, error) {
+		return &fleet.MaintainedApp{ID: 1, Name: "Cloudflare WARP", Platform: "darwin", Slug: slug, TitleID: new(uint(7))}, nil
+	}
+	ds.GetFleetMaintainedVersionsByTitleIDFunc = func(ctx context.Context, teamID *uint, titleID uint) ([]fleet.FleetMaintainedVersion, error) {
+		return []fleet.FleetMaintainedVersion{{ID: 2, Version: "2.0"}, {ID: 1, Version: "1.0"}}, nil
+	}
+
+	cases := []struct {
+		name                            string
+		pin                             string
+		cachedInstall, cachedUninstall  string
+		reqInstall, reqUninstall        string
+		manifestDown                    bool
+		wantInstall, wantUninstall      string
+		wantInstallEdited, wantUnEdited bool
+		wantVersion                     string
+		wantErr                         bool
+	}{
+		{
+			name: "pin to the manifest's version replaces custom scripts", pin: "2.0",
+			wantInstall: manifestInstall, wantUninstall: manifestUninstall, wantVersion: "2.0",
+		},
+		{
+			name: "pin to the manifest's version repairs unflagged custom scripts", pin: "2.0",
+			cachedInstall: customInstall, cachedUninstall: customUninstall,
+			wantInstall: manifestInstall, wantUninstall: manifestUninstall, wantVersion: "2.0",
+		},
+		{
+			name: "pin to an older version keeps its own manifest scripts", pin: "1.0",
+			cachedInstall: v1Install, cachedUninstall: v1Uninstall,
+			wantInstall: v1Install, wantUninstall: v1Uninstall, wantVersion: "1.0",
+		},
+		{
+			name: "pin to an older version with custom scripts falls back to the manifest's", pin: "1.0",
+			wantInstall: manifestInstall, wantUninstall: manifestUninstall, wantVersion: "1.0",
+		},
+		{
+			name: "a script in the request is kept and only the other is filled in", pin: "1.0",
+			cachedUninstall: v1Uninstall, reqInstall: customInstall,
+			wantInstall: customInstall, wantInstallEdited: true, wantUninstall: v1Uninstall, wantVersion: "1.0",
+		},
+		{
+			name: "both scripts in the request need no manifest", pin: "1.0", manifestDown: true,
+			reqInstall: customInstall, reqUninstall: customUninstall,
+			wantInstall: customInstall, wantInstallEdited: true, wantUninstall: customUninstall, wantUnEdited: true, wantVersion: "1.0",
+		},
+		{
+			name: "an unreachable manifest fails the apply", pin: "2.0", manifestDown: true,
+			cachedInstall: customInstall, cachedUninstall: customUninstall,
+			wantErr: true,
+		},
+		{
+			name: "caret pin on an older major falls back per script", pin: "^1",
+			cachedInstall: v1Install,
+			wantInstall:   v1Install, wantUninstall: manifestUninstall, wantVersion: "1.0",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds.GetCachedFMAInstallerMetadataFunc = func(ctx context.Context, teamID *uint, fmaID uint, version string) (*fleet.MaintainedApp, error) {
+				return &fleet.MaintainedApp{
+					Version:         version,
+					Platform:        "darwin",
+					InstallerURL:    "https://downloads.example.com/Cloudflare_WARP_" + version + ".pkg",
+					SHA256:          "sha-" + version,
+					InstallScript:   c.cachedInstall,
+					UninstallScript: c.cachedUninstall,
+					PatchQuery:      "SELECT " + version,
+				}, nil
+			}
+			manifestDown.Store(c.manifestDown)
+
+			payload := fleet.SoftwareInstallerPayload{
+				Slug:            new("cloudflare-warp/darwin"),
+				RollbackVersion: c.pin,
+				InstallScript:   c.reqInstall,
+				UninstallScript: c.reqUninstall,
+			}
+			require.NoError(t, svc.maintainedAppFromSlug(t.Context(), &payload, nil))
+			err := svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), &payload, nil)
+			if c.wantErr {
+				var gwErr *fleet.GatewayError
+				require.ErrorAs(t, err, &gwErr)
+				assert.Equal(t, http.StatusBadGateway, gwErr.StatusCode())
+				return
+			}
+			require.NoError(t, err)
+
+			assert.Equal(t, c.wantInstall, payload.InstallScript)
+			assert.Equal(t, c.wantUninstall, payload.UninstallScript)
+			assert.Equal(t, c.wantInstallEdited, payload.InstallScriptEdited)
+			assert.Equal(t, c.wantUnEdited, payload.UninstallScriptEdited)
+			assert.Equal(t, c.wantVersion, payload.MaintainedApp.Version)
+			if c.wantVersion == "1.0" {
+				assert.Equal(t, "https://downloads.example.com/Cloudflare_WARP_1.0.pkg", payload.URL)
+				assert.Equal(t, "sha-1.0", payload.SHA256)
+				assert.Equal(t, "SELECT 1.0", payload.MaintainedApp.PatchQuery)
+			}
+		})
+	}
+}
+
 func TestGetInHouseAppManifest(t *testing.T) {
 	ds := new(mock.Store)
 	svc := newTestService(t, ds)
