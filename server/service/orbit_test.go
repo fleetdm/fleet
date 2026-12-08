@@ -22,6 +22,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/capabilities"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -2124,17 +2125,26 @@ func TestGetOrbitConfigWindowsManagedLocalAccount(t *testing.T) {
 	}
 
 	// Enabling the setting provisions the whole fleet: a host long past its ESP is asked to create the account just like
-	// one that just enrolled. This guards against the notification being re-scoped to the ESP.
-	t.Run("set regardless of setup experience state", func(t *testing.T) {
+	// one that just enrolled. This guards against the notification being re-scoped to the ESP. A host held for Windows
+	// zero-touch setup gets it too: the hold covers profiles, scripts and software.
+	t.Run("set regardless of setup experience state or a zero-touch hold", func(t *testing.T) {
 		for _, awaiting := range []fleet.WindowsMDMAwaitingConfiguration{
 			fleet.WindowsMDMAwaitingConfigurationPending,
 			fleet.WindowsMDMAwaitingConfigurationActive,
 			fleet.WindowsMDMAwaitingConfigurationNone,
 		} {
-			_, svc, ctx := setupSvc(t, fleet.TierPremium, true, awaiting, false)
-			cfg, err := svc.GetOrbitConfig(withMLACapability(ctx))
-			require.NoError(t, err)
-			assert.True(t, cfg.Notifications.CreateWindowsManagedLocalAccount, "awaiting_configuration=%v", awaiting)
+			for _, held := range []bool{false, true} {
+				ds, svc, ctx := setupSvc(t, fleet.TierPremium, true, awaiting, false)
+				if held {
+					ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+						return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInToken: new("token")}, nil
+					}
+				}
+				cfg, err := svc.GetOrbitConfig(withMLACapability(ctx))
+				require.NoError(t, err)
+				require.Equal(t, held, cfg.WindowsZeroTouch != nil)
+				assert.True(t, cfg.Notifications.CreateWindowsManagedLocalAccount, "awaiting_configuration=%v held=%v", awaiting, held)
+			}
 		}
 	})
 
@@ -3073,6 +3083,60 @@ func TestEnrollOrbitChecksResetWhateverPlatformReported(t *testing.T) {
 	_, err := f.svc.EnrollOrbit(f.ctx, info, "shared-secret", "")
 	require.NoError(t, err)
 	require.Equal(t, []string{info.HardwareUUID}, checked)
+}
+
+func TestEnrollOrbitWindowsZeroTouchHold(t *testing.T) {
+	cases := []struct {
+		name          string
+		platform      string
+		windowsMDM    bool
+		premium       bool
+		reset         bool
+		wantHold      fleet.WindowsZeroTouchEnrollHold
+		checksAllowed bool
+	}{
+		{name: "held", platform: "windows", windowsMDM: true, premium: true, wantHold: fleet.WindowsZeroTouchEnrollHoldNew, checksAllowed: true},
+		{name: "back from a reset", platform: "windows", windowsMDM: true, premium: true, reset: true,
+			wantHold: fleet.WindowsZeroTouchEnrollHoldAfterReset},
+		{name: "Windows MDM off", platform: "windows", premium: true},
+		{name: "Fleet Free", platform: "windows", windowsMDM: true},
+		{name: "not Windows", platform: "darwin", windowsMDM: true, premium: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newOneTimeEnrollFixture(t, false)
+			f.ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				ac := &fleet.AppConfig{}
+				ac.MDM.EnabledAndConfigured = true
+				ac.MDM.WindowsEnabledAndConfigured = c.windowsMDM
+				return ac, nil
+			}
+			f.ds.ClearEndUserAfterWindowsResetFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (bool, error) {
+				return c.reset, nil
+			}
+			f.ds.WindowsZeroTouchHoldAllowedFunc = func(ctx context.Context, hostInfo fleet.OrbitHostInfo, mdmEnabled bool) (bool, error) {
+				return true, nil
+			}
+			f.ds.MaybeAssociateHostWithScimUserFunc = func(ctx context.Context, hostID uint) error { return nil }
+			var gotHold fleet.WindowsZeroTouchEnrollHold
+			f.ds.EnrollOrbitFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (*fleet.Host, error) {
+				gotHold = orbitEnrollConfig(opts).WindowsZeroTouchHold
+				return &fleet.Host{ID: 42, UUID: f.row.HardwareUUID, Platform: c.platform}, nil
+			}
+			ctx := f.ctx
+			if c.premium {
+				ctx = license.NewContext(ctx, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+			}
+			info := f.orbitInfo()
+			info.Platform = c.platform
+			info.WindowsZeroTouch = true
+
+			_, err := f.svc.EnrollOrbit(ctx, info, "shared-secret", "")
+			require.NoError(t, err)
+			assert.Equal(t, c.wantHold, gotHold)
+			assert.Equal(t, c.checksAllowed, f.ds.WindowsZeroTouchHoldAllowedFuncInvoked)
+		})
+	}
 }
 
 func TestRecordOrbitConfigFallbackChanges(t *testing.T) {

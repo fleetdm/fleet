@@ -2744,6 +2744,11 @@ func rejectOrbitEnrollmentOverHostDB(ctx context.Context, tx sqlx.ExtContext, en
 			return err
 		}
 	}
+	if enrollConfig.OneTimeEnrollSecretID == nil && matched.NodeKeySet {
+		if err := rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx, tx, matched.ID); err != nil {
+			return err
+		}
+	}
 	if !androidSecret && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
 		reason := fleet.EnrollmentRejectedSharedSecretForMDMManagedHost
 		if enrollConfig.OneTimeEnrollSecretID != nil {

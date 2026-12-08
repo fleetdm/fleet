@@ -63,11 +63,6 @@ func (h *WindowsZeroTouchHost) SignInTokenMatches(token string) bool {
 	return subtle.ConstantTimeCompare([]byte(*h.SignInToken), []byte(token)) == 1
 }
 
-// HostMDMWindowsZeroTouch is a zero-touch host's setup status in the host API.
-type HostMDMWindowsZeroTouch struct {
-	Status WindowsZeroTouchStatus `json:"status"`
-}
-
 // WindowsZeroTouchSetupTimeLimit is how long zero-touch setup can run after the sign-in, as on Autopilot's ESP. fleetd then fails
 // setup if the fleet requires all software, and otherwise lets the end user in while the steps still running go on.
 const WindowsZeroTouchSetupTimeLimit = 3 * time.Hour
@@ -100,7 +95,21 @@ type OrbitWindowsZeroTouch struct {
 	AllowedOrigins []string `json:"allowed_origins,omitempty"`
 	// EndUser is the IdP account that signed in, which fleetd creates the local Windows account from. Set once released.
 	EndUser *OrbitWindowsZeroTouchEndUser `json:"end_user,omitempty"`
+	// SignInError is why the end user can't sign in yet, so the sign-in screen can say so before they try. Set while the host awaits
+	// its sign-in; empty when Fleet sees nothing wrong.
+	SignInError WindowsZeroTouchSignInError `json:"sign_in_error,omitempty"`
 }
+
+// WindowsZeroTouchSignInError is a reason, not a message: the sign-in screen has its own text for each one.
+type WindowsZeroTouchSignInError string
+
+const (
+	// WindowsZeroTouchIdPNotConfigured means no IdP is connected for end user authentication.
+	WindowsZeroTouchIdPNotConfigured WindowsZeroTouchSignInError = "idp_not_configured"
+	// WindowsZeroTouchIdPUnavailable means Fleet can't get the IdP's sign-in address from its metadata: the download failed, the
+	// metadata doesn't parse, or it lists no HTTP-Redirect endpoint, the only kind the sign-in uses.
+	WindowsZeroTouchIdPUnavailable WindowsZeroTouchSignInError = "idp_unavailable"
+)
 
 type OrbitWindowsZeroTouchEndUser struct {
 	IdPUsername string `json:"idp_username"`

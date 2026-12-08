@@ -63,7 +63,9 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 		if mdmURL, err := url.Parse(appConfig.MDMUrl()); err == nil && mdmURL.Host != "" && !slices.Contains(cfg.AllowedOrigins, originOf(mdmURL)) {
 			cfg.AllowedOrigins = append(cfg.AllowedOrigins, originOf(mdmURL))
 		}
-		cfg.AllowedOrigins = append(cfg.AllowedOrigins, svc.idpOrigins(ctx, &appConfig.MDM.EndUserAuthentication.SSOProviderSettings)...)
+		idpOrigins, signInErr := svc.idpOrigins(ctx, &appConfig.MDM.EndUserAuthentication.SSOProviderSettings)
+		cfg.AllowedOrigins = append(cfg.AllowedOrigins, idpOrigins...)
+		cfg.SignInError = signInErr
 	case fleet.WindowsZeroTouchSettingUp:
 		account, err := svc.ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
 		if err != nil {
@@ -117,34 +119,40 @@ func originOf(u *url.URL) string {
 // metadata may have to be downloaded.
 var idpOriginsCache struct {
 	sync.Mutex
-	settings fleet.SSOProviderSettings
-	origins  []string
-	expires  time.Time
+	settings  fleet.SSOProviderSettings
+	origins   []string
+	signInErr fleet.WindowsZeroTouchSignInError
+	expires   time.Time
 }
 
 const (
 	idpOriginsCacheTTL = 10 * time.Minute
 	// idpOriginsFailureTTL keeps a failed metadata download for a short while, so an IdP that's down or slow doesn't make every held
-	// host's config request wait on its own download.
+	// host's config request wait on its own download, and a fix shows up on the sign-in screen soon.
 	idpOriginsFailureTTL = time.Minute
 )
 
-// idpOrigins returns the origins of the IdP's single sign-on endpoints, where the end user signs in. Errors are logged: without the
-// origins, the sign-in screen still loads Fleet's page and refuses the IdP's, which the end user and IT can see.
-func (svc *Service) idpOrigins(ctx context.Context, settings *fleet.SSOProviderSettings) []string {
+// idpOrigins returns the origins of the IdP's single sign-on endpoints, where the end user signs in, or why the end user can't sign
+// in there. The error's detail is only logged: it can carry the metadata URL, which held hosts shouldn't get.
+func (svc *Service) idpOrigins(ctx context.Context, settings *fleet.SSOProviderSettings) ([]string, fleet.WindowsZeroTouchSignInError) {
+	// The same check as the sign-in's, so the screen and the sign-in agree on whether an IdP is connected.
 	if settings.IsEmpty() {
-		return nil
+		return nil, fleet.WindowsZeroTouchIdPNotConfigured
 	}
 	idpOriginsCache.Lock()
 	defer idpOriginsCache.Unlock()
 	if idpOriginsCache.settings == *settings && time.Now().Before(idpOriginsCache.expires) {
-		return idpOriginsCache.origins
+		return idpOriginsCache.origins, idpOriginsCache.signInErr
+	}
+	cache := func(origins []string, signInErr fleet.WindowsZeroTouchSignInError, ttl time.Duration) {
+		idpOriginsCache.settings, idpOriginsCache.origins, idpOriginsCache.signInErr = *settings, origins, signInErr
+		idpOriginsCache.expires = time.Now().Add(ttl)
 	}
 	metadata, err := sso.GetMetadata(settings)
 	if err != nil {
 		svc.logger.ErrorContext(ctx, "get idp metadata for windows zero-touch", "err", err)
-		idpOriginsCache.settings, idpOriginsCache.origins, idpOriginsCache.expires = *settings, nil, time.Now().Add(idpOriginsFailureTTL)
-		return nil
+		cache(nil, fleet.WindowsZeroTouchIdPUnavailable, idpOriginsFailureTTL)
+		return nil, fleet.WindowsZeroTouchIdPUnavailable
 	}
 	var origins []string
 	for _, idp := range metadata.IDPSSODescriptors {
@@ -158,8 +166,21 @@ func (svc *Service) idpOrigins(ctx context.Context, settings *fleet.SSOProviderS
 			}
 		}
 	}
-	idpOriginsCache.settings, idpOriginsCache.origins, idpOriginsCache.expires = *settings, origins, time.Now().Add(idpOriginsCacheTTL)
-	return origins
+	// The screen may load any of the IdP's endpoints, but the sign-in starts at this one. The metadata parser checks only its scheme.
+	signIn, err := sso.DestinationURL(metadata)
+	if err == nil {
+		if u, parseErr := url.Parse(signIn); parseErr != nil || u.Host == "" {
+			err = fmt.Errorf("sign-in endpoint %q has no host", signIn)
+		}
+	}
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "idp metadata for windows zero-touch has no usable sign-in endpoint",
+			"idp_name", settings.IDPName, "err", err)
+		cache(nil, fleet.WindowsZeroTouchIdPUnavailable, idpOriginsFailureTTL)
+		return nil, fleet.WindowsZeroTouchIdPUnavailable
+	}
+	cache(origins, "", idpOriginsCacheTTL)
+	return origins, ""
 }
 
 func postOrbitWindowsZeroTouchResultEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {

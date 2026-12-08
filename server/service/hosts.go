@@ -2258,7 +2258,7 @@ func (svc *Service) getHostDetails(ctx context.Context, host *fleet.Host, opts f
 			return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 		}
 		if zt != nil {
-			host.MDM.WindowsZeroTouch = &fleet.HostMDMWindowsZeroTouch{Status: zt.Status}
+			host.MDM.ZeroTouchStatus = &zt.Status
 		}
 	}
 
