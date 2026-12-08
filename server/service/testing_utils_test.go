@@ -1538,6 +1538,9 @@ type fmaTestState struct {
 	// placeholder when empty; set it to vary the script across builds (a real FMA
 	// script embeds the versioned installer filename, so a rebuild changes it).
 	installScript string
+	// uninstallScript is the manifest uninstall script content. When empty, the
+	// uninstall script is the install script.
+	uninstallScript string
 	// installerDelay holds each installer download for this long, standing in for a slow but reachable CDN.
 	installerDelay time.Duration
 	// noCheckSHA publishes Homebrew's no_check sentinel instead of the computed
@@ -1649,9 +1652,14 @@ func startFMAServers(t *testing.T, ds fleet.Datastore, states map[string]*fmaTes
 		if installScript == "" {
 			installScript = "Hello World!"
 		}
+		refs := map[string]string{"foobaz": installScript}
+		if state.uninstallScript != "" {
+			versions[0].UninstallScriptRef = "uninstall"
+			refs["uninstall"] = state.uninstallScript
+		}
 		manifest := ma.FMAManifestFile{
 			Versions: versions,
-			Refs:     map[string]string{"foobaz": installScript},
+			Refs:     refs,
 		}
 		require.NoError(t, json.NewEncoder(w).Encode(manifest))
 	}))

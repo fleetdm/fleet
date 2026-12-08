@@ -3222,6 +3222,19 @@ func (svc *Service) maintainedAppFromSlug(ctx context.Context, payload *fleet.So
 	return nil
 }
 
+// fmaCacheProbe records whether Hydrate served a pinned version from the cache. On a miss it read the
+// manifest, so the scripts are already the manifest's for that version.
+type fmaCacheProbe struct {
+	cache maintained_apps.FMAInstallerCache
+	hit   bool
+}
+
+func (p *fmaCacheProbe) GetCachedFMAInstallerMetadata(ctx context.Context, teamID *uint, fmaID uint, version string) (*fleet.MaintainedApp, error) {
+	app, err := p.cache.GetCachedFMAInstallerMetadata(ctx, teamID, fmaID, version)
+	p.hit = err == nil
+	return app, err
+}
+
 func (svc *Service) softwareInstallerPayloadFromMaintainedApp(ctx context.Context, payload *fleet.SoftwareInstallerPayload, teamID *uint) error {
 	app := payload.MaintainedApp
 	majorVersionString, usesCaret, err := parsePinnedVersion(ctx, payload.RollbackVersion)
@@ -3236,10 +3249,12 @@ func (svc *Service) softwareInstallerPayloadFromMaintainedApp(ctx context.Contex
 		hydrateVersion = ""
 	}
 
-	_, err = maintained_apps.Hydrate(ctx, app, hydrateVersion, teamID, svc.ds)
+	cache := &fmaCacheProbe{cache: svc.ds}
+	_, err = maintained_apps.Hydrate(ctx, app, hydrateVersion, teamID, cache)
 	if err != nil {
 		return err
 	}
+	scriptsFromCache := cache.hit
 	var latest *fleet.MaintainedApp
 	if hydrateVersion == "" {
 		latest = new(*app)
@@ -3284,12 +3299,13 @@ func (svc *Service) softwareInstallerPayloadFromMaintainedApp(ctx context.Contex
 			app.Categories = installer.Categories
 			app.PatchQuery = installer.PatchQuery
 			app.AppOpenQuery = installer.AppOpenQuery
+			scriptsFromCache = true
 		}
 	}
 
 	// A cached version's own manifest scripts can name its installer file, so they beat
 	// the newest manifest's unless the manifest still publishes that version.
-	if (payload.InstallScript == "" || payload.UninstallScript == "") && (latest == nil || latest.Version != app.Version) {
+	if scriptsFromCache && (payload.InstallScript == "" || payload.UninstallScript == "") {
 		if latest == nil {
 			latest = new(*app)
 			if _, err := maintained_apps.Hydrate(ctx, latest, "", teamID, nil); err != nil {

@@ -1,1 +1,1 @@
-- Fixed GitOps keeping a version-pinned Fleet-maintained app's custom install and uninstall scripts, marked as unedited, after the `install_script` and `uninstall_script` keys were removed. Fleet now uses the manifest's scripts for that version.
+- Fixed GitOps keeping a version-pinned Fleet-maintained app's custom install and uninstall scripts, marked as unedited, after the `install_script` and `uninstall_script` keys were removed. Fleet now fills them in from the manifest.

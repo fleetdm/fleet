@@ -1272,13 +1272,19 @@ func (s *integrationEnterpriseTestSuite) TestFMAPinnedApplyWithoutScripts() {
 	t := s.T()
 	ctx := t.Context()
 
-	const slug = "cloudflare-warp/windows"
-	const v1Script = `msiexec /i "$INSTALLER_PATH" /qn REBOOT=ReallySuppress # Cloudflare_WARP_1.0.msi`
-	const v2Script = `msiexec /i "$INSTALLER_PATH" /qn REBOOT=ReallySuppress # Cloudflare_WARP_2.0.msi`
+	// knime/darwin's manifest scripts name the version's app bundle.
+	const slug = "knime/darwin"
+	const v1Install = `cp -R "$TMPDIR/KNIME 4.7.8.app" "$APPDIR"`
+	const v1Uninstall = `rm -rf "$APPDIR/KNIME 4.7.8.app"`
+	const v2Install = `cp -R "$TMPDIR/KNIME 5.12.1.app" "$APPDIR"`
+	const v2Uninstall = `rm -rf "$APPDIR/KNIME 5.12.1.app"`
 	const customInstall = "echo custom-install"
 	const customUninstall = "echo custom-uninstall"
-	warp := &fmaTestState{version: "1.0", installerBytes: []byte("warp-1-0"), installerPath: "/cloudflare-warp.msi", installScript: v1Script}
-	downloads := startFMAServers(t, s.ds, map[string]*fmaTestState{"/" + slug + ".json": warp})
+	knime := &fmaTestState{
+		version: "4.7.8", installerBytes: []byte("knime-4-7-8"), installerPath: "/knime.dmg",
+		installScript: v1Install, uninstallScript: v1Uninstall,
+	}
+	downloads := startFMAServers(t, s.ds, map[string]*fmaTestState{"/" + slug + ".json": knime})
 
 	var teamResp teamResponse
 	s.DoJSON("POST", "/api/latest/fleet/fleets", &createTeamRequest{Name: new("team_" + t.Name())}, http.StatusOK, &teamResp)
@@ -1288,7 +1294,7 @@ func (s *integrationEnterpriseTestSuite) TestFMAPinnedApplyWithoutScripts() {
 		var resp batchSetSoftwareInstallersResponse
 		s.DoJSON("POST", "/api/latest/fleet/software/batch",
 			batchSetSoftwareInstallersRequest{Software: []*fleet.SoftwareInstallerPayload{{
-				Slug: new(slug), RollbackVersion: "1.0", InstallScript: installScript, UninstallScript: uninstallScript,
+				Slug: new(slug), RollbackVersion: "4.7.8", InstallScript: installScript, UninstallScript: uninstallScript,
 			}}, TeamName: team.Name},
 			http.StatusAccepted, &resp, "fleet_name", team.Name, "fleet_id", fmt.Sprint(team.ID))
 		waitBatchSetSoftwareInstallersCompleted(t, &s.withServer, team.Name, resp.RequestUUID)
@@ -1315,10 +1321,10 @@ func (s *integrationEnterpriseTestSuite) TestFMAPinnedApplyWithoutScripts() {
 	}
 
 	apply(customInstall, customUninstall)
-	require.Equal(t, installerRow{"1.0", customInstall, customUninstall, true, true}, active())
+	require.Equal(t, installerRow{"4.7.8", customInstall, customUninstall, true, true}, active())
 
 	apply("", "")
-	require.Equal(t, installerRow{"1.0", v1Script, v1Script, false, false}, active(),
+	require.Equal(t, installerRow{"4.7.8", v1Install, v1Uninstall, false, false}, active(),
 		"dropping the scripts while the pin stays brings back the manifest's")
 
 	apply(customInstall, customUninstall)
@@ -1328,27 +1334,27 @@ func (s *integrationEnterpriseTestSuite) TestFMAPinnedApplyWithoutScripts() {
 		return err
 	})
 	apply("", "")
-	require.Equal(t, installerRow{"1.0", v1Script, v1Script, false, false}, active(),
+	require.Equal(t, installerRow{"4.7.8", v1Install, v1Uninstall, false, false}, active(),
 		"the manifest replaces custom scripts stored with the flags cleared")
 
-	warp.version = "2.0"
-	warp.installerBytes = []byte("warp-2-0")
-	warp.ComputeSHA(warp.installerBytes)
-	warp.installScript = v2Script
+	knime.version = "5.12.1"
+	knime.installerBytes = []byte("knime-5-12-1")
+	knime.ComputeSHA(knime.installerBytes)
+	knime.installScript, knime.uninstallScript = v2Install, v2Uninstall
 	apply("", "")
-	require.Equal(t, installerRow{"1.0", v1Script, v1Script, false, false}, active(),
+	require.Equal(t, installerRow{"4.7.8", v1Install, v1Uninstall, false, false}, active(),
 		"a pin the manifest moved past keeps its own scripts")
-	require.Equal(t, 1, downloads("/cloudflare-warp.msi"), "the pinned installer isn't downloaded again")
+	require.Equal(t, 1, downloads("/knime.dmg"), "the pinned installer isn't downloaded again")
 
 	apply(customInstall, "")
-	require.Equal(t, installerRow{"1.0", customInstall, v1Script, true, false}, active(),
+	require.Equal(t, installerRow{"4.7.8", customInstall, v1Uninstall, true, false}, active(),
 		"a script in the request is kept and only the other is filled in")
 
 	apply(customInstall, customUninstall)
 	apply("", "")
-	require.Equal(t, installerRow{"1.0", v2Script, v2Script, false, false}, active(),
+	require.Equal(t, installerRow{"4.7.8", v2Install, v2Uninstall, false, false}, active(),
 		"with the pinned version's own scripts replaced, the newest manifest's are the fallback")
-	require.Equal(t, 1, downloads("/cloudflare-warp.msi"))
+	require.Equal(t, 1, downloads("/knime.dmg"))
 }
 
 func (s *integrationEnterpriseTestSuite) TestFMAAutoUpdateCronTimeBudget() {

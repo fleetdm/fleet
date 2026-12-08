@@ -758,29 +758,35 @@ func TestSoftwareInstallerPayloadFromSlug(t *testing.T) {
 }
 
 func TestSoftwareInstallerPayloadFromMaintainedAppPinnedScripts(t *testing.T) {
+	// knime/darwin's manifest scripts name the version's app bundle.
 	const (
-		manifestInstall   = `installer -pkg "$TMPDIR/Cloudflare_WARP_2.0.pkg" -target /`
-		manifestUninstall = `pkgutil --forget com.cloudflare.1dot1dot1dot1.macos.2.0`
-		v1Install         = `installer -pkg "$TMPDIR/Cloudflare_WARP_1.0.pkg" -target /`
-		v1Uninstall       = `pkgutil --forget com.cloudflare.1dot1dot1dot1.macos.1.0`
+		manifestInstall   = `cp -R "$TMPDIR/KNIME 5.12.1.app" "$APPDIR"`
+		manifestUninstall = `rm -rf "$APPDIR/KNIME 5.12.1.app"`
+		oldInstall        = `cp -R "$TMPDIR/KNIME 4.7.8.app" "$APPDIR"`
+		oldUninstall      = `rm -rf "$APPDIR/KNIME 4.7.8.app"`
 		customInstall     = "echo custom-install"
 		customUninstall   = "echo custom-uninstall"
 	)
+	installerURL := func(version string) string {
+		return "https://download.knime.org/analytics-platform/macosx/knime_" + version + ".app.macosx.cocoa.aarch64.dmg"
+	}
 	var manifestDown atomic.Bool
+	var manifestFetches atomic.Int32
 	manifestServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		manifestFetches.Add(1)
 		if manifestDown.Load() {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
 		assert.NoError(t, json.NewEncoder(w).Encode(ma.FMAManifestFile{
 			Versions: []*ma.FMAManifestApp{{
-				Version:            "2.0",
-				Queries:            ma.FMAQueries{Exists: "SELECT 1 FROM osquery_info;", Patched: "SELECT 2.0"},
-				InstallerURL:       "https://downloads.example.com/Cloudflare_WARP_2.0.pkg",
+				Version:            "5.12.1",
+				Queries:            ma.FMAQueries{Exists: "SELECT 1 FROM osquery_info;", Patched: "SELECT 5.12.1"},
+				InstallerURL:       installerURL("5.12.1"),
 				SHA256:             "no_check",
 				InstallScriptRef:   "install",
 				UninstallScriptRef: "uninstall",
-				DefaultCategories:  []string{"Productivity"},
+				DefaultCategories:  []string{"Developer tools"},
 			}},
 			Refs: map[string]string{"install": manifestInstall, "uninstall": manifestUninstall},
 		}))
@@ -792,69 +798,78 @@ func TestSoftwareInstallerPayloadFromMaintainedAppPinnedScripts(t *testing.T) {
 	ds := new(mock.Store)
 	svc := newTestService(t, ds)
 	ds.GetMaintainedAppBySlugFunc = func(ctx context.Context, slug string, teamID *uint) (*fleet.MaintainedApp, error) {
-		return &fleet.MaintainedApp{ID: 1, Name: "Cloudflare WARP", Platform: "darwin", Slug: slug, TitleID: new(uint(7))}, nil
+		return &fleet.MaintainedApp{ID: 1, Name: "KNIME", Platform: "darwin", Slug: slug, TitleID: new(uint(7))}, nil
 	}
 	ds.GetFleetMaintainedVersionsByTitleIDFunc = func(ctx context.Context, teamID *uint, titleID uint) ([]fleet.FleetMaintainedVersion, error) {
-		return []fleet.FleetMaintainedVersion{{ID: 2, Version: "2.0"}, {ID: 1, Version: "1.0"}}, nil
+		return []fleet.FleetMaintainedVersion{{ID: 2, Version: "5.12.1"}, {ID: 1, Version: "4.7.8"}}, nil
 	}
 
 	cases := []struct {
 		name                            string
 		pin                             string
+		notCached                       bool
 		cachedInstall, cachedUninstall  string
 		reqInstall, reqUninstall        string
 		manifestDown                    bool
 		wantInstall, wantUninstall      string
 		wantInstallEdited, wantUnEdited bool
 		wantVersion                     string
+		wantFetches                     int32
 		wantErr                         bool
 	}{
 		{
-			name: "pin to the manifest's version replaces custom scripts", pin: "2.0",
-			wantInstall: manifestInstall, wantUninstall: manifestUninstall, wantVersion: "2.0",
+			name: "pin to the manifest's version replaces custom scripts", pin: "5.12.1",
+			wantInstall: manifestInstall, wantUninstall: manifestUninstall, wantVersion: "5.12.1", wantFetches: 1,
 		},
 		{
-			name: "pin to the manifest's version repairs unflagged custom scripts", pin: "2.0",
+			name: "pin to the manifest's version repairs unflagged custom scripts", pin: "5.12.1",
 			cachedInstall: customInstall, cachedUninstall: customUninstall,
-			wantInstall: manifestInstall, wantUninstall: manifestUninstall, wantVersion: "2.0",
+			wantInstall: manifestInstall, wantUninstall: manifestUninstall, wantVersion: "5.12.1", wantFetches: 1,
 		},
 		{
-			name: "pin to an older version keeps its own manifest scripts", pin: "1.0",
-			cachedInstall: v1Install, cachedUninstall: v1Uninstall,
-			wantInstall: v1Install, wantUninstall: v1Uninstall, wantVersion: "1.0",
+			name: "pin to a published version not yet cached reads the manifest once", pin: "5.12.1", notCached: true,
+			wantInstall: manifestInstall, wantUninstall: manifestUninstall, wantVersion: "5.12.1", wantFetches: 1,
 		},
 		{
-			name: "pin to an older version with custom scripts falls back to the manifest's", pin: "1.0",
-			wantInstall: manifestInstall, wantUninstall: manifestUninstall, wantVersion: "1.0",
+			name: "pin to an older version keeps its own manifest scripts", pin: "4.7.8",
+			cachedInstall: oldInstall, cachedUninstall: oldUninstall,
+			wantInstall: oldInstall, wantUninstall: oldUninstall, wantVersion: "4.7.8", wantFetches: 1,
 		},
 		{
-			name: "a script in the request is kept and only the other is filled in", pin: "1.0",
-			cachedUninstall: v1Uninstall, reqInstall: customInstall,
-			wantInstall: customInstall, wantInstallEdited: true, wantUninstall: v1Uninstall, wantVersion: "1.0",
+			name: "pin to an older version with custom scripts falls back to the manifest's", pin: "4.7.8",
+			wantInstall: manifestInstall, wantUninstall: manifestUninstall, wantVersion: "4.7.8", wantFetches: 1,
 		},
 		{
-			name: "both scripts in the request need no manifest", pin: "1.0", manifestDown: true,
+			name: "a script in the request is kept and only the other is filled in", pin: "4.7.8",
+			cachedUninstall: oldUninstall, reqInstall: customInstall,
+			wantInstall: customInstall, wantInstallEdited: true, wantUninstall: oldUninstall, wantVersion: "4.7.8", wantFetches: 1,
+		},
+		{
+			name: "both scripts in the request need no manifest", pin: "4.7.8", manifestDown: true,
 			reqInstall: customInstall, reqUninstall: customUninstall,
-			wantInstall: customInstall, wantInstallEdited: true, wantUninstall: customUninstall, wantUnEdited: true, wantVersion: "1.0",
+			wantInstall: customInstall, wantInstallEdited: true, wantUninstall: customUninstall, wantUnEdited: true, wantVersion: "4.7.8",
 		},
 		{
-			name: "an unreachable manifest fails the apply", pin: "2.0", manifestDown: true,
+			name: "an unreachable manifest fails the apply", pin: "5.12.1", manifestDown: true,
 			cachedInstall: customInstall, cachedUninstall: customUninstall,
 			wantErr: true,
 		},
 		{
-			name: "caret pin on an older major falls back per script", pin: "^1",
-			cachedInstall: v1Install,
-			wantInstall:   v1Install, wantUninstall: manifestUninstall, wantVersion: "1.0",
+			name: "caret pin on an older major falls back per script", pin: "^4",
+			cachedInstall: oldInstall,
+			wantInstall:   oldInstall, wantUninstall: manifestUninstall, wantVersion: "4.7.8", wantFetches: 1,
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			ds.GetCachedFMAInstallerMetadataFunc = func(ctx context.Context, teamID *uint, fmaID uint, version string) (*fleet.MaintainedApp, error) {
+				if c.notCached {
+					return nil, &testNotFoundError{}
+				}
 				return &fleet.MaintainedApp{
 					Version:         version,
 					Platform:        "darwin",
-					InstallerURL:    "https://downloads.example.com/Cloudflare_WARP_" + version + ".pkg",
+					InstallerURL:    installerURL(version),
 					SHA256:          "sha-" + version,
 					InstallScript:   c.cachedInstall,
 					UninstallScript: c.cachedUninstall,
@@ -864,12 +879,13 @@ func TestSoftwareInstallerPayloadFromMaintainedAppPinnedScripts(t *testing.T) {
 			manifestDown.Store(c.manifestDown)
 
 			payload := fleet.SoftwareInstallerPayload{
-				Slug:            new("cloudflare-warp/darwin"),
+				Slug:            new("knime/darwin"),
 				RollbackVersion: c.pin,
 				InstallScript:   c.reqInstall,
 				UninstallScript: c.reqUninstall,
 			}
 			require.NoError(t, svc.maintainedAppFromSlug(t.Context(), &payload, nil))
+			manifestFetches.Store(0)
 			err := svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), &payload, nil)
 			if c.wantErr {
 				var gwErr *fleet.GatewayError
@@ -884,10 +900,11 @@ func TestSoftwareInstallerPayloadFromMaintainedAppPinnedScripts(t *testing.T) {
 			assert.Equal(t, c.wantInstallEdited, payload.InstallScriptEdited)
 			assert.Equal(t, c.wantUnEdited, payload.UninstallScriptEdited)
 			assert.Equal(t, c.wantVersion, payload.MaintainedApp.Version)
-			if c.wantVersion == "1.0" {
-				assert.Equal(t, "https://downloads.example.com/Cloudflare_WARP_1.0.pkg", payload.URL)
-				assert.Equal(t, "sha-1.0", payload.SHA256)
-				assert.Equal(t, "SELECT 1.0", payload.MaintainedApp.PatchQuery)
+			assert.Equal(t, installerURL(c.wantVersion), payload.URL)
+			assert.Equal(t, c.wantFetches, manifestFetches.Load(), "manifest fetches")
+			if c.wantVersion == "4.7.8" {
+				assert.Equal(t, "sha-4.7.8", payload.SHA256)
+				assert.Equal(t, "SELECT 4.7.8", payload.MaintainedApp.PatchQuery)
 			}
 		})
 	}
