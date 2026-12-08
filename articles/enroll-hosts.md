@@ -169,14 +169,14 @@ In the Google Admin console:
 
 ## Unenroll
 
-Unenroll a host when Fleet should stop managing it, for example when you give it to an employee through a buyback program.
+To repurpose a company-owned host, for example to give it to a new employee, go to the **Host details** page and select **Actions > Wipe**. This removes all company data. If the host automatically enrolls through Apple Business (AB) or Windows Autopilot, it re-enrolls in Fleet when it's set up again.
 
-To unenroll a company-owned host, wipe it to remove all company data and disconnect it from Fleet:
+If you're retiring or gifting the host, for example through a buyback program, wipe it and then remove it from AB or Autopilot so it doesn't re-enroll:
 
-1. If the host automatically enrolls, remove it from Apple Business (AB) or Windows Autopilot:
-  - For AB hosts, [release](https://fleetdm.com/guides/apple-mdm-setup#release-a-host-from-apple-business) or reassign the device in AB.
-  - For Autopilot hosts, de-register the device from Windows Autopilot.
-2. On the **Host details** page, select **Actions > Wipe**.
+1. On the **Host details** page, select **Actions > Wipe**.
+2. Remove the host from AB or Autopilot:
+  - For AB hosts, [release](https://fleetdm.com/guides/apple-mdm-setup#release-a-host-from-apple-business) the device in AB.
+  - For Autopilot hosts, deregister the device from Windows Autopilot.
 
 To unenroll a personal (BYOD) iOS, iPadOS, or Android host, go to the **Host details** page and select **Actions > Unenroll** instead of wiping it.
 
