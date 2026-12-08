@@ -86,6 +86,7 @@ func TestAndroid(t *testing.T) {
 		{"UpdateAndroidAppConfigurationSetsConfigurationUpdatedAt", testUpdateAndroidAppConfigurationSetsConfigurationUpdatedAt},
 		{"GetAndroidAppStoreAppVersionsByID", testGetAndroidAppStoreAppVersionsByID},
 		{"AndroidFleetDefaultPolicies", testAndroidFleetDefaultPolicies},
+		{"HostHasAndroidPasscodeProfile", testHostHasAndroidPasscodeProfile},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -5652,4 +5653,73 @@ func testAndroidFleetDefaultPolicies(t *testing.T, ds *Datastore) {
 	checksums, err = ds.GetAndroidFleetDefaultPolicyChecksums(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, checksums)
+}
+
+func testHostHasAndroidPasscodeProfile(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "passcode-fleet"})
+	require.NoError(t, err)
+
+	newProfile := func(name, payload string, teamID *uint) *fleet.MDMAndroidConfigProfile {
+		prof := &fleet.MDMAndroidConfigProfile{Name: name, RawJSON: []byte(payload), TeamID: teamID}
+		prof, err := ds.NewMDMAndroidConfigProfile(ctx, *prof, nil)
+		require.NoError(t, err)
+		return prof
+	}
+	nonPasscodeProfile := newProfile("non-passcode", `{"maximumTimeToLock": "1234"}`, nil)
+	passwordPoliciesProfile := newProfile("password-policies",
+		`{"passwordPolicies": [{"passwordMinimumLength": 6, "passwordQuality": "NUMERIC"}]}`, nil)
+	passwordRequirementsProfile := newProfile("password-requirements",
+		`{"passwordRequirements": {"passwordMinimumLength": 6, "passwordQuality": "NUMERIC"}}`, &team.ID)
+
+	setRow := func(hostUUID, profileUUID string, operation fleet.MDMOperationType, status *fleet.MDMDeliveryStatus) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_android_profiles (host_uuid, profile_uuid, status, operation_type)
+				VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE status = VALUES(status), operation_type = VALUES(operation_type)`,
+				hostUUID, profileUUID, status, operation)
+			return err
+		})
+	}
+
+	cases := []struct {
+		name      string
+		profile   *fleet.MDMAndroidConfigProfile
+		operation fleet.MDMOperationType
+		status    *fleet.MDMDeliveryStatus
+		want      bool
+	}{
+		{"non-passcode profile", nonPasscodeProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified, false},
+		{"passwordPolicies pending with NULL status", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, nil, true},
+		{"passwordPolicies pending", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryPending, true},
+		{"passwordPolicies verifying", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerifying, true},
+		{"passwordPolicies verified", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified, true},
+		{"passwordPolicies failed", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryFailed, false},
+		{"passwordPolicies being removed", passwordPoliciesProfile, fleet.MDMOperationTypeRemove, &fleet.MDMDeliveryPending, false},
+		{"passwordRequirements verified", passwordRequirementsProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			host, err := ds.NewAndroidHost(ctx, createAndroidHost(uuid.NewString()), false)
+			require.NoError(t, err)
+			otherHost, err := ds.NewAndroidHost(ctx, createAndroidHost(uuid.NewString()), false)
+			require.NoError(t, err)
+
+			got, err := ds.HostHasAndroidPasscodeProfile(ctx, host.UUID)
+			require.NoError(t, err)
+			require.False(t, got)
+
+			setRow(host.UUID, c.profile.ProfileUUID, c.operation, c.status)
+			// Another host's passcode profile doesn't count for this one.
+			setRow(otherHost.UUID, passwordPoliciesProfile.ProfileUUID, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified)
+
+			got, err = ds.HostHasAndroidPasscodeProfile(ctx, host.UUID)
+			require.NoError(t, err)
+			require.Equal(t, c.want, got)
+
+			got, err = ds.HostHasAndroidPasscodeProfile(ctx, otherHost.UUID)
+			require.NoError(t, err)
+			require.True(t, got)
+		})
+	}
 }
