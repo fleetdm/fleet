@@ -5437,7 +5437,7 @@ The `extension_for` field is included when set and when empty. It shows the brow
 
 `release` is included when set. For `rpm_packages`, it's the package release (for example, `1.212.el6`). For `go_binaries`, it's the version of the Go toolchain the binary was built with (for example, `go1.26.1`). Fleet uses it to detect Go standard library vulnerabilities, so the same binary version built with two toolchains is listed as two versions. `generated_cpe` is empty for Go binaries. Their vulnerabilities come from the [Go vulnerability database](https://vuln.go.dev) instead of NVD.
 
-> Note: `geolocation` with `"source": "public_ip"` requires a [GeoIP database](https://fleetdm.com/docs/deploying/configuration#geoip). If none is configured, `geolocation` is only included for hosts that report their exact location (`"source": "device"`). `region_iso` is the host's state or region code (for example, `NY`). It's omitted when it isn't available.
+> Note: `geolocation` with `"source": "public_ip"` requires a [GeoIP database](https://fleetdm.com/docs/configuration/fleet-server-configuration#geoip). If none is configured, `geolocation` is only included for hosts that report their exact location (`"source": "device"`). `region_iso` is the host's state or region code (for example, `NY`). It's omitted when it isn't available.
 
 > Note: `disk_encryption_enabled` is omitted when Fleet doesn't know the host's disk encryption status, such as when the host hasn't reported it yet. It's also omitted for Linux hosts that report their root volume as unencrypted, because Fleet can't confirm that a Linux host's disk is unencrypted.
 
