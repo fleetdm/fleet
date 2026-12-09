@@ -2117,6 +2117,14 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 		},
 		{
 			software: fleet.Software{
+				Name:    "claude-code",
+				Source:  "homebrew_packages",
+				Version: "2.0.0",
+			},
+			cpe: "cpe:2.3:a:anthropic:claude_code:2.0.0:*:*:*:*:macos:*:*",
+		},
+		{
+			software: fleet.Software{
 				Name:    "cline",
 				Source:  "npm_packages",
 				Version: "3.0.29",

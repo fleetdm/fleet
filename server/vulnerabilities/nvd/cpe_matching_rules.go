@@ -231,6 +231,26 @@ func GetKnownNVDBugRules() (CPEMatchingRules, error) {
 				return cpeMeta.TargetSW != "android"
 			},
 		},
+		// CVE-2026-88066 affects Claude Desktop below 1.8089.0, but the VulnCheck CPE data maps it
+		// to anthropic:claude_code, which flags every Claude Code 1.x.
+		CPEMatchingRule{
+			CVEs: map[string]struct{}{
+				"CVE-2026-88066": {},
+			},
+			IgnoreIf: func(cpeMeta *wfn.Attributes) bool {
+				return cpeMeta.Vendor == "anthropic" && cpeMeta.Product == "claude_code"
+			},
+		},
+		// CVE-2026-30313 affects DSAI-Cline, a third-party fork, but NVD maps it to cline:cline
+		// up to 1.1.2, which flags the official Cline CLI 1.0.x.
+		CPEMatchingRule{
+			CVEs: map[string]struct{}{
+				"CVE-2026-30313": {},
+			},
+			IgnoreIf: func(cpeMeta *wfn.Attributes) bool {
+				return cpeMeta.Vendor == "cline" && cpeMeta.Product == "cline"
+			},
+		},
 		// These vulnerabilities in the MongoDB client incorrectly match
 		// the VS Code extension.
 		CPEMatchingRule{

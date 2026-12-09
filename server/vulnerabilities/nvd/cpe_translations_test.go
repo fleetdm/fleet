@@ -36,11 +36,8 @@ func TestFirefoxDeveloperEditionTranslation(t *testing.T) {
 	require.Empty(t, filter.SWEdition)
 }
 
-// TestClaudeCodeNPMTranslation loads the real, shipped cpe_translations.json and
-// verifies the @anthropic-ai/claude-code npm package translates to NVD's
-// anthropic:claude_code product. Without this rule the generic npm_packages rule
-// uses the package name as the product, which has no NVD entry, so Claude Code
-// CVEs are never matched (#57926). This test needs no CPE dictionary or network.
+// TestClaudeCodeNPMTranslation checks the shipped rules map the npm package to
+// NVD's anthropic:claude_code without needing a CPE dictionary.
 func TestClaudeCodeNPMTranslation(t *testing.T) {
 	translations, err := loadCPETranslations(filepath.Join(".", cpeTranslationsFilename))
 	require.NoError(t, err)
@@ -71,9 +68,8 @@ func TestClaudeCodeNPMTranslation(t *testing.T) {
 	require.Equal(t, []string{"node.js"}, filter.TargetSW)
 }
 
-// TestClineNPMTranslation covers the cline CLI from #57926: the npm package maps
-// to NVD's cline:cline product. Its CVEs use target_sw "*", so the rule must not
-// pin target_sw to node.js the way the generic npm_packages rule does.
+// TestClineNPMTranslation checks the npm package maps to NVD's cline:cline. Its
+// CPEs use target_sw "*", so the rule must not pin target_sw to node.js.
 func TestClineNPMTranslation(t *testing.T) {
 	translations, err := loadCPETranslations(filepath.Join(".", cpeTranslationsFilename))
 	require.NoError(t, err)
