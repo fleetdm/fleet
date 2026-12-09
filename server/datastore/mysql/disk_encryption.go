@@ -136,12 +136,17 @@ VALUES (?, ?, ?, ?, ?, ?)`
 	return false, nil
 }
 
-func (ds *Datastore) DeleteLUKSData(ctx context.Context, hostID, keySlot uint) error {
-	return ds.withTx(ctx, func(tx sqlx.ExtContext) error {
-		_, err := tx.ExecContext(ctx, `
-DELETE FROM host_disk_encryption_keys WHERE host_id = ? AND key_slot = ?`, hostID, keySlot)
-		return err
-	})
+func (ds *Datastore) DeleteLUKSData(ctx context.Context, hostID, keySlot uint, storedBefore time.Time) (bool, error) {
+	res, err := ds.writer(ctx).ExecContext(ctx, `
+DELETE FROM host_disk_encryption_keys WHERE host_id = ? AND key_slot = ? AND updated_at < ?`, hostID, keySlot, storedBefore)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "deleting LUKS key")
+	}
+	deleted, err := res.RowsAffected()
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "deleting LUKS key: rows affected")
+	}
+	return deleted > 0, nil
 }
 
 func (ds *Datastore) SaveLUKSData(

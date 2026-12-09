@@ -4227,10 +4227,10 @@ func TestLuksVerifyQueryIngester(t *testing.T) {
 		return encrypted, nil
 	}
 	ctx := t.Context()
-	logger := slog.New(slog.DiscardHandler)
 
 	nonLUKSHost := &fleet.Host{ID: 1, Platform: "skynet"}
-	luksHost := &fleet.Host{ID: 1, Platform: "ubuntu"}
+	lastDetailIngest := time.Date(2026, 11, 10, 23, 39, 0, 0, time.UTC)
+	luksHost := &fleet.Host{ID: 1, Platform: "ubuntu", DetailUpdatedAt: lastDetailIngest}
 
 	testCases := []struct {
 		name         string
@@ -4239,6 +4239,8 @@ func TestLuksVerifyQueryIngester(t *testing.T) {
 		host         *fleet.Host
 		setUp        func(t *testing.T, ds *mock.Store)
 		expectations func(t *testing.T, ds *mock.Store, err error)
+		// the operator-facing line must appear exactly when a key was deleted
+		wantDeleteLog bool
 	}{
 		{
 			name: "No results",
@@ -4347,14 +4349,67 @@ func TestLuksVerifyQueryIngester(t *testing.T) {
 						Base64EncryptedSalt: base64.StdEncoding.EncodeToString([]byte("some salty bits")),
 					}, nil
 				}
-				ds.DeleteLUKSDataFunc = func(ctx context.Context, hostID uint, keySlot uint) error {
+				ds.DeleteLUKSDataFunc = func(ctx context.Context, hostID uint, keySlot uint, storedBefore time.Time) (bool, error) {
 					require.Equal(t, uint(1), hostID)
-					return nil
+					require.Equal(t, uint(0), keySlot)
+					// only a key stored before the batch was requested may go
+					require.Equal(t, lastDetailIngest, storedBefore)
+					return true, nil
 				}
 			},
 			expectations: func(t *testing.T, ds *mock.Store, err error) {
 				require.NoError(t, err)
 				require.True(t, ds.DeleteLUKSDataFuncInvoked)
+			},
+			wantDeleteLog: true,
+		},
+		{
+			name: "stored key does not match but was updated after the previous detail ingest",
+			host: luksHost,
+			rows: []map[string]string{
+				{
+					"key_slot": "0",
+					"salt":     "some sour bits",
+				},
+			},
+			setUp: func(t *testing.T, ds *mock.Store) {
+				ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, hostID uint) (*fleet.HostDiskEncryptionKey, error) {
+					return &fleet.HostDiskEncryptionKey{
+						KeySlot:             new(uint(1)),
+						Base64EncryptedSalt: "some salty bits",
+					}, nil
+				}
+				ds.DeleteLUKSDataFunc = func(ctx context.Context, hostID uint, keySlot uint, storedBefore time.Time) (bool, error) {
+					return false, nil
+				}
+			},
+			expectations: func(t *testing.T, ds *mock.Store, err error) {
+				require.NoError(t, err)
+				require.True(t, ds.DeleteLUKSDataFuncInvoked)
+			},
+		},
+		{
+			name: "error is returned while deleting the key",
+			host: luksHost,
+			rows: []map[string]string{
+				{
+					"key_slot": "0",
+					"salt":     "some sour bits",
+				},
+			},
+			setUp: func(t *testing.T, ds *mock.Store) {
+				ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, hostID uint) (*fleet.HostDiskEncryptionKey, error) {
+					return &fleet.HostDiskEncryptionKey{
+						KeySlot:             new(uint(1)),
+						Base64EncryptedSalt: "some salty bits",
+					}, nil
+				}
+				ds.DeleteLUKSDataFunc = func(ctx context.Context, hostID uint, keySlot uint, storedBefore time.Time) (bool, error) {
+					return false, errors.New("some error")
+				}
+			},
+			expectations: func(t *testing.T, ds *mock.Store, err error) {
+				require.Error(t, err)
 			},
 		},
 	}
@@ -4366,7 +4421,10 @@ func TestLuksVerifyQueryIngester(t *testing.T) {
 			if tc.setUp != nil {
 				tc.setUp(t, ds)
 			}
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
 			tc.expectations(t, ds, sut(ctx, logger, tc.host, ds, tc.rows))
+			require.Equal(t, tc.wantDeleteLog, strings.Contains(logs.String(), "LUKS key do not match, deleting"), logs.String())
 		})
 	}
 }

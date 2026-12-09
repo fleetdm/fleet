@@ -4282,12 +4282,26 @@ var luksVerifyQueryIngester = func(decrypter func(string) (string, error)) func(
 				break
 			}
 		}
-		if !entryFound {
+		if entryFound {
+			return nil
+		}
+		// These results may have been gathered before the key was stored (an escrow landing while osquery ran the
+		// batch), so only a key last updated before the host's previous detail ingest is deleted: that ingest
+		// happened before this batch was sent.
+		deleted, err := ds.DeleteLUKSData(ctx, host.ID, *dek.KeySlot, host.DetailUpdatedAt)
+		if err != nil {
+			return err
+		}
+		if deleted {
 			logger.InfoContext(ctx, "LUKS key do not match, deleting",
 				"component", "service",
 				"method", "luksVerifyQueryIngester",
 				"host", host.ID)
-			return ds.DeleteLUKSData(ctx, host.ID, *dek.KeySlot)
+		} else {
+			logger.DebugContext(ctx, "LUKS key do not match, but no key last updated before the host's previous detail ingest to delete",
+				"component", "service",
+				"method", "luksVerifyQueryIngester",
+				"host", host.ID)
 		}
 		return nil
 	}

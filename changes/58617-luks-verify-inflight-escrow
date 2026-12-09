@@ -1,0 +1,1 @@
+- Fixed a Linux disk encryption key escrowed while the host was running its detail queries being deleted by those queries' results, which were gathered before the key existed.

@@ -1532,8 +1532,9 @@ type Datastore interface {
 	// and salt are empty/nil for recovery-key escrow, where snapd owns the LUKS
 	// key slots.
 	SaveLUKSData(ctx context.Context, host *Host, encryptedBase64Passphrase string, encryptedBase64Salt string, keySlot *uint) (bool, error)
-	// DeleteLUKSData deletes the LUKS encryption key associated with the provided host ID and key slot.
-	DeleteLUKSData(ctx context.Context, hostID, keySlot uint) error
+	// DeleteLUKSData deletes the LUKS encryption key associated with the provided host ID and key slot, only if
+	// that key was last updated before storedBefore. It returns whether a key was deleted.
+	DeleteLUKSData(ctx context.Context, hostID, keySlot uint, storedBefore time.Time) (bool, error)
 
 	// SetOrUpdateHostBitLockerProtectionOutcome records what the agent did about a volume that was encrypted but
 	// unprotected, and why.
