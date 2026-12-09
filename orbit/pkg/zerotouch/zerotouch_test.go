@@ -42,6 +42,8 @@ type fakeSystem struct {
 	installErr       error
 	removeErr        error
 	setupInProgressE error
+	emulated         bool
+	emulatedErr      error
 	prepareViewErr   error
 	// prewarmRunning keeps the prewarm running until the test sets it to exited.
 	prewarmRunning bool
@@ -56,6 +58,7 @@ type fakeSystem struct {
 }
 
 func (s *fakeSystem) SetupInProgress() (bool, error) { return s.inSetup, s.setupInProgressE }
+func (s *fakeSystem) RunsEmulated() (bool, error)    { return s.emulated, s.emulatedErr }
 func (s *fakeSystem) SignInScreenUp() bool           { return s.signInScreenUp }
 func (s *fakeSystem) ConsoleUser() string            { return s.consoleUser }
 func (s *fakeSystem) InstallCredentialProvider(componentsDir, dir string) error {
@@ -309,6 +312,21 @@ func TestDecide(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, active)
 		require.True(t, sys.shiftF10Allowed, "removed at every start, in case it failed before")
+	})
+
+	t.Run("x64 package on an Arm device", func(t *testing.T) {
+		root := t.TempDir()
+		sys := &fakeSystem{inSetup: true, emulated: true}
+		active, err := Decide(root, true, sys)
+		require.NoError(t, err)
+		require.False(t, active, "the sign-in screen can't load the x64 components")
+		require.True(t, sys.shiftF10Allowed, "no zero-touch run will remove the package's Shift+F10 file")
+	})
+
+	t.Run("processor check fails", func(t *testing.T) {
+		active, err := Decide(t.TempDir(), true, &fakeSystem{inSetup: true, emulatedErr: errors.New("not found")})
+		require.NoError(t, err)
+		require.True(t, active)
 	})
 
 	t.Run("shift+f10 can't be allowed", func(t *testing.T) {

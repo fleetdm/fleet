@@ -4,12 +4,14 @@ package zerotouch
 
 import (
 	"crypto/sha256"
+	"debug/pe"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unsafe"
@@ -73,6 +75,18 @@ func (s *WindowsSystem) WebViewRuntimeInstalled() bool {
 		}
 	}
 	return false
+}
+
+func (s *WindowsSystem) RunsEmulated() (bool, error) {
+	if runtime.GOARCH != "amd64" {
+		return false, nil
+	}
+	// An x64 process on Arm isn't WOW64, but the native machine is still reported.
+	var processMachine, nativeMachine uint16
+	if err := windows.IsWow64Process2(windows.CurrentProcess(), &processMachine, &nativeMachine); err != nil {
+		return false, fmt.Errorf("IsWow64Process2: %w", err)
+	}
+	return nativeMachine == pe.IMAGE_FILE_MACHINE_ARM64, nil
 }
 
 func (s *WindowsSystem) SetupInProgress() (bool, error) {

@@ -161,6 +161,9 @@ type Client interface {
 type System interface {
 	// SetupInProgress reports whether Windows setup (OOBE) is still running.
 	SetupInProgress() (bool, error)
+	// RunsEmulated reports whether fleetd is an x64 build running on an Arm device, where the sign-in screen can't load the x64
+	// credential provider the package bundles.
+	RunsEmulated() (bool, error)
 	// WebViewRuntimeInstalled reports whether the WebView2 runtime the view needs is installed.
 	WebViewRuntimeInstalled() bool
 	// SignInScreenUp reports whether Windows setup finished and the sign-in screen is up with nobody signed in.
@@ -314,6 +317,14 @@ func Decide(rootDir string, requested bool, sys System) (bool, error) {
 		st.Phase = PhaseInactive
 		if requested && inSetup {
 			st.Phase = PhasePreparing
+			// Only Windows on Arm emulates x64, and it always has the API behind this check, so a failed check goes on.
+			if emulated, err := sys.RunsEmulated(); err != nil {
+				log.Warn().Err(err).Msg("windows zero-touch: check the device's processor")
+			} else if emulated {
+				log.Error().Msg("windows zero-touch: an x64 package can't set up an Arm device at the sign-in screen, build it with " +
+					"--arch=arm64; continuing as a regular install")
+				st.Phase = PhaseInactive
+			}
 		}
 		if err := writeJSON(filepath.Join(dir, stateFile), st); err != nil {
 			return false, err
