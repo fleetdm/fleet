@@ -1,5 +1,5 @@
 // Package sshd_config exposes the OpenSSH server's effective configuration, as
-// printed by `sshd -G`, as the `sshd_config` osquery table.
+// printed by `sshd -G`, as the `fleetd_sshd_config` osquery table.
 package sshd_config
 
 import (
@@ -15,7 +15,7 @@ import (
 
 // cacheTTL is how long a parsed dump is reused. osquery rescans an extension
 // table once per row of the outer table in a join, so without the cache
-// `users JOIN sshd_config` runs sshd once per user.
+// `users JOIN fleetd_sshd_config` runs sshd once per user.
 const cacheTTL = 5 * time.Second
 
 type cachedConfig struct {
@@ -43,7 +43,7 @@ func Columns() []table.ColumnDefinition {
 func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
 	sshd, ok := findSSHD()
 	if !ok {
-		log.Debug().Msg("sshd not found; reporting no sshd_config rows")
+		log.Debug().Msg("sshd not found; reporting no fleetd_sshd_config rows")
 		return []map[string]string{}, nil
 	}
 

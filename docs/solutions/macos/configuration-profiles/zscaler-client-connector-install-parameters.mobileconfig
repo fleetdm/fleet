@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>PayloadType</key>
+      <string>com.zscaler.installparams</string>
+      <key>PayloadIdentifier</key>
+      <string>com.example.zscaler.installparams</string>
+      <key>PayloadUUID</key>
+      <string>C8D2F6A1-3B4E-4D7C-9E05-1A2B3C4D5E6F</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+      <key>installation-parameters</key>
+      <dict>
+        <key>cloudName</key>
+        <string>zscalertwo</string>
+        <key>userDomain</key>
+        <string>example.com</string>
+        <key>launchTray</key>
+        <string>1</string>
+      </dict>
+    </dict>
+  </array>
+  <key>PayloadDisplayName</key>
+  <string>Zscaler Client Connector install parameters</string>
+  <key>PayloadIdentifier</key>
+  <string>com.example.zscaler.installparams.profile</string>
+  <key>PayloadType</key>
+  <string>Configuration</string>
+  <key>PayloadUUID</key>
+  <string>D4E5F6A7-B8C9-4D0E-8F1A-2B3C4D5E6F70</string>
+  <key>PayloadVersion</key>
+  <integer>1</integer>
+</dict>
+</plist>

@@ -804,6 +804,163 @@ print_top_sql_section() {
 print_top_sql_section "Top SQL — RDS Writer" writer
 print_top_sql_section "Top SQL — RDS Reader 1" reader
 
+# ---------------------------------------------------------------------------
+# Cron timings (cron_schedules / cron_jobs / vuln_phases)
+# ---------------------------------------------------------------------------
+# Graded on each job's max duration (or, if longer, how long it had been
+# running at the window end) between the two most recent runs:
+#   WARN  — max grew > 50% and > 60s;  ALERT — grew ≥ 100% and > 60s.
+# Also WARN for any job over 10 minutes in a schedule that runs hourly or more
+# often: the hourly query_aggregated_stats job took 13–17 min at 100k hosts
+# with 200 scheduled reports and no other metric moved. Whole runs are graded
+# only for schedules without per-job data (no debug logging). Rows where every
+# run stays under 10s are hidden. Runs collected before cron timings existed
+# have no cron keys and show "—". The duration helpers below are a copy of
+# JQ_FMT_DUR in collect-metrics.sh (each script runs standalone): change both.
+CRON_COMPARE_JQ='
+def pad2: tostring | if length < 2 then "0" + . else . end;
+def fmt_d:
+  if . == null then "—"
+  elif . < 1 then "\(. * 1000 | round)ms"
+  elif . < 10 then (. * 100 | round) as $c | "\($c / 100 | floor).\($c % 100 | pad2)s"
+  elif . < 60 then (. * 10 | round) as $c | "\($c / 10 | floor).\($c % 10)s"
+  elif . < 3600 then round as $r | "\($r / 60 | floor)m\($r % 60 | pad2)s"
+  else round as $r | "\($r / 3600 | floor)h\($r % 3600 / 60 | floor | pad2)m" end;
+def fmt_iv:
+  if . == null then "?"
+  elif . >= 3600 and (. % 3600) == 0 then "\(. / 3600)h"
+  elif . >= 60 and (. % 60) == 0 then "\(. / 60)m"
+  else "\(.)s" end;
+def pad($n): tostring | if length < $n then . + " " * ($n - length) else . end;
+def lpad($n): tostring | if length < $n then " " * ($n - length) + . else . end;
+def eff: if . == null then null
+         else [.max_s, .unfinished_s] | map(select(. != null)) | if length > 0 then max else null end end;
+def is_lb: . != null and .unfinished_s != null and (.max_s == null or .unfinished_s > .max_s);
+def cell: if . == null then "—" else (.avg_s | fmt_d) + "/" + (if is_lb then "≥" else "" end) + (eff | fmt_d) end;
+def growth($p; $l):
+  ($p | eff) as $pe | ($l | eff) as $le
+  | if $pe == null and $le == null then {d: "—", s: "—"}
+    elif $pe == null then {d: "new", s: "—"}
+    elif $le == null then {d: "gone", s: "—"}
+    else ($le - $pe) as $abs
+      | (if $pe > 0 then $abs / $pe * 100 else null end) as $pct
+      | ($p | is_lb) as $pLb | ($l | is_lb) as $lLb
+      | {d: (if $pct == null then (if $abs > 0 then "0→new" else "0%" end)
+             else (if $pct > 0 then "+" else "" end) + ($pct | round | tostring) + "%" end),
+         s: (if $abs <= 60 then "ok" elif $pct == null or $pct >= 100 then "ALERT" elif $pct > 50 then "WARN" else "ok" end),
+         from: ((if $pLb then "≥" else "" end) + ($pe | fmt_d)),
+         to: ((if $lLb then "≥" else "" end) + ($le | fmt_d))}
+      # A value still running at its window end is a lower bound. An older bound
+      # caps the real growth (≤: a WARN/ALERT is unproven), a newer bound floors
+      # it (≥: an "ok" is unproven), and with both the change is unknown.
+      | if $pLb and $lLb then .d = "?" | .s = "—"
+        elif $pLb then .d = "≤" + .d | (if .s == "WARN" or .s == "ALERT" then .s = "—" else . end)
+        elif $lLb then .d = "≥" + .d | (if .s == "ok" then .s = "—" else . end)
+        else . end
+    end;
+
+. as $runs | ($runs | length) as $n
+| [ $runs[] | .metadata.workspace ] as $ws
+| [ $runs[] | (.cron_schedules // {}) ] as $S
+| [ $runs[] | (.cron_jobs // {}) ] as $J
+| [ $runs[] | (.vuln_phases // {}) ] as $V
+| select(([ $S[], $J[], $V[] | length ] | add) > 0)
+# Growth between two runs is not graded when either collection missed data
+# (failed or truncated queries, or a window the log group only partly holds):
+# the missing range could hold the real max.
+| [ $runs[] | .cron_collection // {} | ((.failed_queries // 0) > 0 or .truncated == true or (.clipped_s // 0) > 0) ] as $partialRuns
+| ($partialRuns[-1] or $partialRuns[-2]) as $partial
+| def grade($p; $l): growth($p; $l) | if $partial and (.s == "ok" or .s == "WARN" or .s == "ALERT") then .s = "—" else . end;
+  def row($name; $cells; $g): {name: $name, cells: $cells, d: $g.d, s: $g.s};
+  def logs($name; $g; $hourly):
+    (if $g.s == "ALERT" or $g.s == "WARN" then
+       "L\t\(if $g.s == "ALERT" then 1 else 2 end)\t\($name)\tmax \($g.from) → \($g.to) (\($g.d))"
+     else empty end),
+    ($hourly[] | "L\t2\t\($name)\t\(if .lb then "still running at window end after " else "took " end)\(.v | fmt_d) in \(.ws) (schedule runs every \(.iv | fmt_iv); expected < 10m)");
+  # Runs whose value is over 10 minutes in an hourly-or-faster schedule.
+  def hourly_flags($vals; $ivs; $on):
+    [ range(0; $n) as $i | select($on[$i]) | ($vals[$i] | eff) as $v | $ivs[$i] as $iv
+      | select($v != null and $iv != null and $iv <= 3660 and $v > 600)
+      | {i: $i, v: $v, iv: $iv, ws: $ws[$i], lb: ($vals[$i] | is_lb)} ];
+  def cells($vals; $flags): [ range(0; $n) as $i | ($vals[$i] | cell) + (if any($flags[]; .i == $i) then " ⚠" else "" end) ];
+  def shown($vals; $g; $flags): ($flags | length) > 0 or $g.s == "WARN" or $g.s == "ALERT"
+                                or any($vals[]; (eff // 0) >= 10);
+
+  [
+  "T\tCron — avg/max per run  (≥ still running at window end; ⚠ over 10m in an hourly-or-faster schedule)",
+  {hdr: true},
+  ( range(0; $n) as $i | $runs[$i]
+    | select(($S[$i] | length) == 0 and ($J[$i] | length) == 0)
+    | if ($V[$i] | length) > 0 then "T\t  (no schedule or job timings in \($ws[$i]); vulnerabilities phases only)"
+      else "T\t  (no cron data in \($ws[$i]): \(.cron_collection.status // "collected before cron timings were added"))" end ),
+  ( range(0; $n) as $i | $runs[$i].cron_collection // {}
+    | select((.failed_queries // 0) > 0 or .truncated == true or (.clipped_s // 0) > 0)
+    | "T\t  (partial cron data in \($ws[$i]): \([ (if (.failed_queries // 0) > 0 then "\(.failed_queries) failed quer(ies)" else empty end),
+                                                   (if .truncated then "truncated" else empty end),
+                                                   (if (.clipped_s // 0) > 0 then "first \(.clipped_s | fmt_d) of the window not in the log group" else empty end) ] | join(", ")) — growth vs this run not graded)" ),
+  ( [ $S[], $J[] | keys[] ] | unique
+    | map(. as $sc | {sc: $sc, top: ([ ($S[-1][$sc] | eff), ($J[-1][$sc] // {} | .[] | eff) ] | map(. // 0) | max)})
+    | sort_by(-.top, .sc)[] | .sc as $sc
+    | [ $S[] | .[$sc] ] as $runVals
+    # Each run is checked against its own interval; the heading shows the latest known one.
+    | [ $S[] | .[$sc].interval_s ] as $ivs
+    | [ $J[] | (.[$sc] // {} | length) > 0 ] as $hasJobs
+    | ($hasJobs[-1] or $hasJobs[-2]) as $jobsGraded
+    | ([ $J[] | (.[$sc] // {}) | keys[] ] | unique) as $jobs
+    | [ $jobs[] as $j | [ $J[] | .[$sc][$j] ] as $vals
+        | grade($vals[-2]; $vals[-1]) as $g
+        | hourly_flags($vals; $ivs; [ range(0; $n) | true ]) as $f
+        | select(shown($vals; $g; $f))
+        | {j: $j, vals: $vals, g: $g, f: $f, top: ($vals[-1] | eff // 0)} ] as $shownJobs
+    | (if $jobsGraded then {d: "", s: ""} else grade($runVals[-2]; $runVals[-1]) end) as $rg
+    | hourly_flags($runVals; $ivs; [ $hasJobs[] | not ]) as $rf
+    | select(($shownJobs | length) > 0 or shown($runVals; $rg; $rf))
+    | row("\($sc) [every \([ $ivs[] | select(. != null) ] | last | fmt_iv)]"; cells($runVals; $rf); $rg),
+      logs("Cron run \($sc)"; $rg; $rf),
+      ( $shownJobs | sort_by(-.top, .j)[]
+        | row("  " + .j; cells(.vals; .f); .g),
+          logs("Cron job \($sc)/\(.j)"; .g; .f) ),
+      ( ($jobs | length) - ($shownJobs | length) | select(. > 0)
+        | "T\t    (\(.) more job(s) under 10s in every run)" ) ),
+  "T\t",
+  ( select(([ $V[] | length ] | add) > 0)
+    | "T\tVulnerabilities cron phases — avg/max per run",
+      ( [ $V[] | .total ] as $vals | grade($vals[-2]; $vals[-1]) as $g
+        | row("all phases (total)"; cells($vals; []); $g), logs("Vuln phases total"; $g; []) ),
+      ( [ $V[] | (.phases // {}) | keys[] ] | unique | .[] as $p
+        | [ $V[] | .phases[$p] ] as $vals | grade($vals[-2]; $vals[-1]) as $g
+        | select(shown($vals; $g; []))
+        | row("  " + $p; cells($vals; []); $g), logs("Vuln phase \($p)"; $g; []) ),
+      "T\t" )
+  ] as $out
+  | ([ $out[] | objects | .name // empty | length ] + [20] | max + 2) as $w
+  | $out[]
+  | if type == "string" then .
+    elif .hdr then "T\t  " + ("Schedule (whole run) / job" | pad($w)) + ([ $ws[] | lpad(17) ] | join(""))
+                   + "  " + ("Δmax" | lpad(7)) + "  Status"
+    else "T\t  " + (.name | pad($w)) + (.cells | map(lpad(17)) | join("")) + "  " + (.d | lpad(7)) + "  " + .s end
+'
+
+print_cron_section() {
+  local out line sev name detail
+  if ! out=$(jq -s -r "$CRON_COMPARE_JQ" "${ORDERED_FILES[@]}"); then
+    echo "Warning: cron timings section skipped: jq failed (error above)." >&2
+    return
+  fi
+  [[ -z "$out" ]] && return
+  while IFS= read -r line; do
+    case "$line" in
+      T$'\t'*) echo "${line#T$'\t'}" ;;
+      L$'\t'*)
+        IFS=$'\t' read -r _ sev name detail <<< "$line"
+        log_alert "$sev" "$name" "$detail"
+        ;;
+    esac
+  done <<< "$out"
+}
+
+print_cron_section
+
 if [[ "$LOW_COVERAGE_SEEN" == true ]]; then
   echo "* value had <75% datapoint coverage in that run's window — treat with caution"
   echo ""

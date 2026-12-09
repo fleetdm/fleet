@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.202.0",
+      "version": "3.202.11",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Standard Notes %' AND publisher = 'Standard Notes';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Standard Notes %' AND publisher = 'Standard Notes' AND version_compare(version, '3.202.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Standard Notes %' AND publisher = 'Standard Notes' AND version_compare(version, '3.202.11') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'standard notes.exe');"
       },
-      "installer_url": "https://github.com/standardnotes/app/releases/download/@standardnotes/desktop@3.202.0/standard-notes-3.202.0-win-x64.exe",
+      "installer_url": "https://github.com/standardnotes/app/releases/download/@standardnotes/desktop@3.202.11/standard-notes-3.202.11-win-x64.exe",
       "install_script_ref": "71d633c4",
       "uninstall_script_ref": "ae28b6af",
-      "sha256": "d69d93d098665c2b62a25ab45b72bdf983a4dae9432ee071981afcb61035761f",
+      "sha256": "63167dadf3f370a1b2055303e8f7754eefac6a10a07c9896ad7b8f5c36d6af6d",
       "default_categories": [
         "Security"
       ]
