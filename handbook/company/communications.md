@@ -276,12 +276,13 @@ Keynote collaboration works in real time, like Google Slides. Everyone in the pr
 2. Click **Sign in** at the top of the sidebar and enter your Fleet email address. If you're asked to sign in with Google, use your Fleet Google account.
 3. Click your name, then **iCloud** > **Drive**, and make sure **Keynote** can sync to iCloud Drive.
 4. To keep using your personal Apple Account for apps, open the **App Store**, choose **Store** > **Sign In**, and sign in with your personal Apple Account.
+5. To keep your personal iCloud mail, contacts, and calendars, open **System Settings** > **Internet Accounts** and add your personal Apple Account.
 
 After you switch, a few things change on your Mac:
 
 - Apple Pay and Wallet cards, including Brex, aren't available, because a Managed Apple Account can't add payment cards. Apple Pay on your iPhone and Apple Watch isn't affected. To pay with Brex on your Mac, save your Brex card in 1Password and let 1Password fill it in at checkout.
 - Payment cards saved to your personal iCloud Keychain no longer autofill in Safari.
-- Find My doesn't work on your Mac, and personal iCloud data (Photos, Mail, Messages history, and Family Sharing) stops syncing to it. When you sign out, you can keep a local copy.
+- Find My doesn't work on your Mac, and personal iCloud data like Photos, Messages history, and Family Sharing stops syncing to it. When you sign out, you can keep a local copy.
 
 #### Collaborate from a Windows computer
 
