@@ -1,5 +1,5 @@
 - name: Signed in to iCloud with a Managed Apple Account
-  query: SELECT 1 WHERE EXISTS (SELECT 1 FROM apple_accounts WHERE is_primary = 1) AND NOT EXISTS (SELECT 1 FROM apple_accounts WHERE is_primary = 1 AND NOT (COALESCE(is_managed, 0) = 1 AND apple_account LIKE '%@fleetdm.com'));
+  query: SELECT 1 WHERE EXISTS (SELECT 1 FROM apple_accounts WHERE is_primary = 1) AND NOT EXISTS (SELECT 1 FROM apple_accounts WHERE COALESCE(is_primary, 1) = 1 AND NOT (COALESCE(is_managed, 0) = 1 AND apple_account LIKE '%@fleetdm.com'));
   critical: false
   description: |-
     Your Fleet-issued Mac's primary iCloud account, the one in System Settings, should be your Managed Apple Account (your @fleetdm.com email address). A personal Apple Account added in Internet Accounts is fine. This keeps work files, including synced Desktop and Documents folders, in Fleet's iCloud instead of your personal one, and lets you collaborate on Keynote presentations with other Fleeties.
