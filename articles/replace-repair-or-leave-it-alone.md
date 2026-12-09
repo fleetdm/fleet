@@ -6,7 +6,7 @@
 
 - **Refresh by evidence, not purchase date.** The Hardware lifecycle dashboard sorts every computer into what to do next, based on how it's actually holding up.
 - **Four signals decide the verdict.** CPU age, battery health, sustained memory strain, and Windows 10. If you track warranty dates, the dashboard shows what expires when.
-- **Repair before you replace.** A newer computer with a worn battery gets a repair, not a new laptop, which saves budget and a lot of manufacturing carbon.
+- **Repair before you replace.** A newer computer with a worn battery gets a repair, not a new laptop, which saves budget.
 - **One bad day doesn't count.** Memory strain has to show up across several days before it changes a verdict, so a single heavy afternoon won't put a laptop on the list.
 - **A short list for budget season.** On Fleet's own work computers, 7 of 82 scored computers are refresh candidates and 5 more need a closer look.
 
