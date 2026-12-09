@@ -3504,10 +3504,16 @@ check_threshold "osquery-perf tasks below desired (min)" '.loadtest_containers.t
 check_threshold "Fleet hottest task Memory"  '.fleet_server.per_task.memory.max_pct' lt 90 fleet_hottest_memory
 check_threshold "Fleet hottest task CPU"     '.fleet_server.per_task.cpu.max_pct'    lt 95 fleet_hottest_cpu
 # Runs from before the all-load-balancer totals fall back to the busiest one's. When a request
-# failed, the total is unknown and what the other requests counted is a lower bound.
-CHECK_INCOMPLETE=$(jq -r 'if (.alb.failed_requests // []) != [] then "CloudWatch requests failed (\(.alb.failed_requests | join(", ")))" else empty end' "$OUTPUT")
+# behind a total failed, the total is unknown and what the other requests counted is a lower bound.
+# alb_incomplete <counter>...: the failed requests among these counters, as a CHECK_INCOMPLETE reason.
+alb_incomplete() {
+  jq -r --arg keys "$*" '[.alb.failed_requests[]? | select(split(" ") | last | IN($keys | split(" ")[]))]
+    | if . == [] then empty else "CloudWatch requests failed (\(join(", ")))" end' "$OUTPUT"
+}
+CHECK_INCOMPLETE=$(alb_incomplete http_5xx elb_5xx)
 check_threshold "ALB 5xx per hour (all load balancers)" \
   'if .alb | has("http_5xx_per_hour_all") then .alb.http_5xx_per_hour_all // .alb.http_5xx_per_hour_all_at_least else .alb.http_5xx_per_hour end' lt 60 alb_5xx
+CHECK_INCOMPLETE=$(alb_incomplete rejected)
 check_threshold "ALB Rejected Connections (all)" \
   'if .alb | has("rejected_connections_all") then .alb.rejected_connections_all // .alb.rejected_connections_all_at_least else .alb.rejected_connections.Sum end' eq 0 alb_rejected
 CHECK_INCOMPLETE=""
