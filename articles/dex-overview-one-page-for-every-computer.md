@@ -92,7 +92,7 @@ Each weekday, a new article opens one dashboard. We'll add links here as they go
 
 <!-- TODO: add each link as the article publishes. -->
 - **Day 2, Dec 8:** [Find the software seats nobody opens before your next renewal](/articles/find-software-seats-nobody-opens)
-- **Day 3, Dec 9:** Replace, repair, or leave it alone: refresh laptops by evidence, not age
+- **Day 3, Dec 9:** [Replace, repair, or leave it alone: refresh laptops by evidence, not age](/articles/replace-repair-or-leave-it-alone)
 - **Day 4, Dec 10:** How many days does an update take to reach every computer?
 - **Day 5, Dec 11:** Every AI tool, MCP server, and risky setting on your computers
 - **Day 6, Dec 14:** Which coding agents your teams use, which models they run, and what's allowed
