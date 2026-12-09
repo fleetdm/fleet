@@ -301,6 +301,11 @@ func resolveSystemBinary(p string) string {
 // same home (fsutil.LinkTargetWithin), so the scanner never opens anything
 // through a user-controlled link.
 func resolveInstall(home, p, versionsDir string) (path, version string) {
+	// A version manager's shim (mise, asdf, Scoop) links to the manager's own
+	// dispatcher, which is not the agent's install.
+	if filepath.Base(filepath.Dir(p)) == "shims" {
+		return p, ""
+	}
 	target := resolveSystemBinary(p)
 	if target == p && home != "" {
 		if t, ok := fsutil.LinkTargetWithin(home, p); ok {
@@ -353,13 +358,15 @@ func agentBinDirsFor(goos, home string) []string {
 			filepath.Join(local, "Volta", "bin"),
 			filepath.Join(local, "pnpm"),
 			filepath.Join(local, "pnpm", "bin"),
-			// nvm-windows points this at the active Node version, whose npm
-			// shims sit beside node.exe. Only admin-writable machine dirs belong
-			// here: any user can create C:\ProgramData\chocolatey before
-			// Chocolatey is installed, and a binary planted there would be
-			// reported for every account.
-			filepath.Join(paths.WindowsDir("ProgramFiles", "Program Files"), "nodejs"),
+			filepath.Join(local, "mise", "shims"),
 		)
+		// The Node installer puts npm's shims beside node.exe. Only
+		// admin-writable machine dirs belong here: any user can create
+		// C:\ProgramData\chocolatey before Chocolatey is installed, and a
+		// binary planted there would be reported for every account.
+		if d := paths.MachineNodeDir(); d != "" {
+			dirs = append(dirs, d)
+		}
 	case "darwin":
 		dirs = append(dirs, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin",
 			filepath.Join(home, "Library", "pnpm"),

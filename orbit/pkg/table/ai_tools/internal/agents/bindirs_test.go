@@ -4,6 +4,7 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/proc"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/homes"
 	"github.com/stretchr/testify/require"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -19,6 +20,7 @@ func TestAgentBinDirsCoverPackageManagers(t *testing.T) {
 			filepath.Join(home, "AppData", "Local", "Volta", "bin"),
 			filepath.Join(home, "AppData", "Local", "pnpm"),
 			filepath.Join(home, "AppData", "Local", "pnpm", "bin"),
+			filepath.Join(home, "AppData", "Local", "mise", "shims"),
 			filepath.Join("X:", "Program Files", "nodejs"),
 		},
 		"linux": {
@@ -57,4 +59,19 @@ func TestDetectAgentFromPackageManagerShim(t *testing.T) {
 	got := byName(Scan(homes.Home{Dir: home, Username: "tester"}, &proc.Snapshot{Procs: map[int]proc.Process{}}, nil), "codex")
 	require.Len(t, got, 1)
 	require.Equal(t, filepath.Join(home, ".volta", "bin", "codex"), got[0].BinaryPath)
+}
+
+// A mise shim links to mise itself; the row keeps the shim, not the dispatcher.
+func TestShimLinkIsNotResolvedToDispatcher(t *testing.T) {
+	home := t.TempDir()
+	mise := filepath.Join(home, ".local", "bin", "mise")
+	writeExec(t, mise)
+	shim := filepath.Join(home, ".local", "share", "mise", "shims", "codex")
+	require.NoError(t, os.MkdirAll(filepath.Dir(shim), 0o755))
+	if err := os.Symlink(mise, shim); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	got := byName(Scan(homes.Home{Dir: home, Username: "tester"}, &proc.Snapshot{Procs: map[int]proc.Process{}}, nil), "codex")
+	require.Len(t, got, 1)
+	require.Equal(t, shim, got[0].Path)
 }

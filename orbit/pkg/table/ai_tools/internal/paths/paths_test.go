@@ -52,3 +52,16 @@ func TestNodeModulesDirsBoundedPerManager(t *testing.T) {
 	}
 	require.Equal(t, maxNodeVersions, n)
 }
+
+// nvm-windows makes %ProgramFiles%\nodejs a link into one user's profile.
+func TestMachineNodeDirSkipsLink(t *testing.T) {
+	pf := t.TempDir()
+	t.Setenv("ProgramFiles", pf)
+	require.Equal(t, filepath.Join(pf, "nodejs"), MachineNodeDir(), "absent or a real directory")
+
+	if err := os.Symlink(t.TempDir(), filepath.Join(pf, "nodejs")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	require.Empty(t, MachineNodeDir())
+	require.NotContains(t, nodeModulesDirsFor("windows", "h"), filepath.Join(pf, "nodejs", "node_modules"))
+}

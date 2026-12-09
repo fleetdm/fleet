@@ -53,6 +53,24 @@ func WindowsDir(env, fallback string) string {
 	return filepath.Join(drive+`\`, fallback)
 }
 
+// MachineNodeDir returns %ProgramFiles%\nodejs, or "" when that path is a link.
+// nvm-windows makes it a link into one user's profile, and that user's tools
+// must not be reported, or hashed as SYSTEM, for every account. The per-user
+// nvm directories already cover them.
+func MachineNodeDir() string {
+	d := filepath.Join(WindowsDir("ProgramFiles", "Program Files"), "nodejs")
+	if isLink(d) {
+		return ""
+	}
+	return d
+}
+
+// isLink reports whether p is a symlink or a Windows junction.
+func isLink(p string) bool {
+	fi, err := os.Lstat(p)
+	return err == nil && fi.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0
+}
+
 // NodeModulesDirs returns the global node_modules directories that may hold
 // npm-installed tools for this home: per-user npm and bun prefixes, every
 // version a Node version manager (nvm, nvm-windows, fnm) installed, and the
@@ -73,10 +91,10 @@ func nodeModulesDirsFor(goos, home string) []string {
 	var versioned []string
 	switch goos {
 	case "windows":
-		dirs = append(dirs,
-			filepath.Join(home, "AppData", "Roaming", "npm", "node_modules"),
-			filepath.Join(WindowsDir("ProgramFiles", "Program Files"), "nodejs", "node_modules"),
-		)
+		dirs = append(dirs, filepath.Join(home, "AppData", "Roaming", "npm", "node_modules"))
+		if d := MachineNodeDir(); d != "" {
+			dirs = append(dirs, filepath.Join(d, "node_modules"))
+		}
 		versioned = []string{
 			filepath.Join(home, "AppData", "Roaming", "nvm", "*", "node_modules"),
 			filepath.Join(home, "AppData", "Local", "nvm", "*", "node_modules"),
