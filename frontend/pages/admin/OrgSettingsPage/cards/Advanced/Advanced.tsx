@@ -137,7 +137,7 @@ const Advanced = ({
     onlyAllowAppleBusinessEnrollment:
       appConfig.mdm.only_allow_apple_business_enrollment,
     onlyAllowAndroidZeroTouchEnrollment:
-      appConfig.mdm.only_allow_android_zero_touch_enrollment || false,
+      appConfig.mdm.only_allow_android_zero_touch_enrollment,
     preserveHostActivitiesOnReenrollment:
       appConfig.activity_expiry_settings
         .preserve_host_activities_on_reenrollment || false,
