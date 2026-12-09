@@ -209,7 +209,7 @@ describe("EditIconModal", () => {
       expect(editSoftwarePackageSpy).toHaveBeenCalledWith({
         data: { displayName: "New Name" }, // whitespace was trimmed
         // The modal targets `packages[0]`.
-        packageId: softwarePackage.installer_id,
+        packageId: softwarePackage.id,
         softwareId: 123,
         teamId: 456,
       });
@@ -243,13 +243,13 @@ describe("EditIconModal", () => {
 
       expect(editSoftwarePackageSpy).toHaveBeenCalledWith({
         data: { displayName: "" },
-        packageId: softwarePackage.installer_id,
+        packageId: softwarePackage.id,
         softwareId: 123,
         teamId: 456,
       });
     });
 
-    it("targets the software package's id on display-name save (#49239)", async () => {
+    it("targets the software package's id on display-name save", async () => {
       // Regression guard for the multi-package Edit-appearance flow: the
       // modal must always name the package it's targeting (packages[0]).
       const editSoftwarePackageSpy = jest
@@ -258,7 +258,7 @@ describe("EditIconModal", () => {
 
       const MULTI_PACKAGE_PROPS = {
         ...MOCK_PROPS,
-        software: createMockSoftwarePackage({ installer_id: 42 }),
+        software: createMockSoftwarePackage({ id: 42 }),
       };
 
       const render = createCustomRenderer({ withBackendMock: true });

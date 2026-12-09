@@ -3609,8 +3609,9 @@ func (svc *Service) processScriptsForNewlyFailingPolicies(
 
 		// skip incompatible scripts
 		hostPlatform := fleet.PlatformFromHost(hostPlatform)
-		if (hostPlatform == "windows" && strings.HasSuffix(scriptMetadata.Name, ".sh")) ||
-			(hostPlatform != "windows" && strings.HasSuffix(scriptMetadata.Name, ".ps1")) {
+		lowerScriptName := strings.ToLower(scriptMetadata.Name)
+		if (hostPlatform == "windows" && strings.HasSuffix(lowerScriptName, ".sh")) ||
+			(hostPlatform != "windows" && strings.HasSuffix(lowerScriptName, ".ps1")) {
 			logger.InfoContext(ctx, "script type does not match host platform")
 			continue
 		}
@@ -3882,6 +3883,14 @@ func (svc *Service) setHostConditionalAccess(
 	)
 	if err != nil {
 		recordConditionalAccessFailureActivity(ctx, svc.activitySvc, hostID, failingPolicyIDs, err, logger)
+		// The proxy answers 404 (with no body) only when the host's UPN doesn't
+		// exist in Entra, which retrying can't fix. Store the attempted state so
+		// the push is retried only when the host's state or UPN changes.
+		if se, ok := errors.AsType[*conditional_access_microsoft_proxy.StatusError](err); ok && se.Code == http.StatusNotFound {
+			if dsErr := svc.ds.SetHostConditionalAccessStatus(ctx, hostID, managed, compliant); dsErr != nil {
+				logger.ErrorContext(ctx, "set conditional access status after entra user not found", "err", dsErr)
+			}
+		}
 		return ctxerr.Wrap(ctx, err, "failed to set compliance status")
 	}
 

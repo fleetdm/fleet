@@ -65,7 +65,7 @@ const VersionsModal = ({
       await softwareAPI.editSoftwarePackage({
         data: { pinnedVersion: selectedValue },
         softwareId,
-        packageId: pkg.installer_id,
+        packageId: pkg.id,
         teamId,
       });
       notify.success(

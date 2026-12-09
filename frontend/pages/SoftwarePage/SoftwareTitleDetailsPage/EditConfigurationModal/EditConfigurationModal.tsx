@@ -132,7 +132,7 @@ const EditConfigurationModal = ({
         await softwareAPI.editSoftwarePackage({
           data: buildSubmitPayload(),
           softwareId,
-          packageId: softwareInstaller.installer_id,
+          packageId: softwareInstaller.id,
           teamId,
         });
       } else {

@@ -351,7 +351,6 @@ const ConfigurationProfiles = ({
                 {showAdvancedButton && (
                   <Button
                     variant="secondary"
-                    size="small"
                     onClick={() => setShowAddAssetModal(true)}
                     disabled={disableChildren}
                   >
@@ -360,7 +359,6 @@ const ConfigurationProfiles = ({
                 )}
                 {showAddProfileButton && (
                   <Button
-                    size="small"
                     onClick={onClickAdd}
                     disabled={disableChildren}
                     icon="plus"

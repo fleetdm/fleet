@@ -224,7 +224,7 @@ const EditSoftwareModal = ({
         data: formData,
         orignalPackage: softwareInstaller as ISoftwarePackage,
         softwareId,
-        packageId: (softwareInstaller as ISoftwarePackage).installer_id,
+        packageId: (softwareInstaller as ISoftwarePackage).id,
         teamId,
         directUpload: config?.staged_upload_available,
         onUploadProgress: (progressEvent) => {

@@ -107,7 +107,7 @@ describe("per-item software URLs", () => {
         softwareId={5}
         teamId={1}
         softwareInstaller={createMockSoftwarePackage({
-          installer_id: 11,
+          id: 11,
           self_service: false,
         })}
         refetchSoftwareTitle={jest.fn()}
@@ -152,7 +152,7 @@ describe("per-item software URLs", () => {
       <EditConfigurationModal
         softwareId={6}
         teamId={1}
-        softwareInstaller={createMockSoftwarePackageIos({ installer_id: 21 })}
+        softwareInstaller={createMockSoftwarePackageIos({ id: 21 })}
         isApplePlatform
         refetchSoftwareTitle={jest.fn()}
         onExit={jest.fn()}
@@ -190,7 +190,7 @@ describe("per-item software URLs", () => {
         softwareTitle={createMockSoftwareTitle({
           packages: [
             createMockSoftwarePackage({
-              installer_id: 31,
+              id: 31,
               fleet_maintained_app_id: 5,
               version: "149.0.2",
               pinned_version: null,
@@ -265,7 +265,7 @@ describe("per-item software URLs", () => {
       <EditIconModal
         softwareId={10}
         teamIdForApi={1}
-        software={createMockSoftwarePackage({ installer_id: 61 })}
+        software={createMockSoftwarePackage({ id: 61 })}
         onExit={jest.fn()}
         refetchSoftwareTitle={jest.fn()}
         iconUploadedAt=""

@@ -49,6 +49,7 @@ export interface ISoftwareApiParams {
   max_cvss_score?: number;
   min_cvss_score?: number;
   exploit?: boolean;
+  without_vulnerability_details?: boolean;
   /** Comma-separated software sources. */
   source?: string;
   /** Comma-separated extension_for values, each narrowing its own source. */
@@ -868,14 +869,14 @@ export default {
     teamId: number,
     /** Pins the token to a specific package on a multi-package title. Omit for
      * single-package titles to fall back to the first-added package. */
-    installerId?: number
+    packageId?: number
   ): Promise<ISoftwareInstallTokenResponse> => {
     const path = `${endpoints.SOFTWARE_PACKAGE_TOKEN(
       softwareTitleId
     )}?${buildQueryStringFromParams({
       alt: "media",
       fleet_id: teamId,
-      installer_id: installerId,
+      package_id: packageId,
     })}`;
 
     return sendRequest("POST", path);

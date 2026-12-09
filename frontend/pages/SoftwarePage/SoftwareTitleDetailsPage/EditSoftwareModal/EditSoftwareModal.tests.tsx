@@ -158,7 +158,7 @@ describe("EditSoftwareModal — multi-package title", () => {
   it("saves a package self-service-only edit without the cancel-installs confirm modal", async () => {
     const { user } = renderModal({
       softwareInstaller: createMockSoftwarePackage({
-        installer_id: 11,
+        id: 11,
         self_service: false,
       }),
     });

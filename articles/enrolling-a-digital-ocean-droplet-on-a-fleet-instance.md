@@ -26,10 +26,10 @@ Make sure to replace the IP address above with the IP address of your Droplet. Y
 Once you're logged in, download the fleetctl command-line tool with the following command:
 
 ```sh
-wget https://github.com/fleetdm/fleet/releases/download/fleet-v4.14.0/fleetctl_v4.14.0_linux.tar.gz
+wget https://github.com/fleetdm/fleet/releases/download/fleet-v<version>/fleetctl_v<version>_linux_amd64.tar.gz
 ```
 
-Next to replace the `v4.14.0` part of the URL with the current version of the fleetctl CLI tool.
+Replace `<version>` in the URL with the [latest Fleet version](https://github.com/fleetdm/fleet/releases/latest), for example `fleet-v5.0.0` and `fleetctl_v5.0.0_linux_amd64.tar.gz`.
 
 Once downloaded, you can run `ls` to see the downloaded file.
 
@@ -39,13 +39,13 @@ Once downloaded, you can run `ls` to see the downloaded file.
 You can move on to extract that file by running the following commands:
 
 ```sh
-tar xzvf fleetctl_v4.14.0_linux.tar.gz
+tar xzvf fleetctl_v<version>_linux_amd64.tar.gz
 ```
 
 After the extraction is successful, you can `cd` into the folder that was extracted by running:
 
 ```sh
-cd fleetctl_v4.14.0_linux/
+cd fleetctl_v<version>_linux_amd64/
 ```
 
 Again, replace the folder with the directory you got when you did the extraction, as you may change if you are doing this setup on a later date with a newer version of the fleetctl tool.
@@ -67,7 +67,7 @@ cd ~
 And when you run `ls`, you'll see the fleetctl binary as well as the folder you extracted and the zipped file. You can now delete the folder and zipped file as we won’t be needing them anymore.
 
 ```sh
-rm -rf fleetctl_v4.14.0_linux/ fleetctl_v4.14.0_linux.tar.gz
+rm -rf fleetctl_v<version>_linux_amd64/ fleetctl_v<version>_linux_amd64.tar.gz
 ```
 
 With that clean-up out of the way, execute the fleetctl binary and pass the `--version` flag to it.
@@ -78,7 +78,7 @@ If you get an output similar to the example above everything you did leading up 
 
 ## The osquery installer
 
-With fleetctl, you can create an osquery installer for several OSes. Since we are on an Ubuntu server, we can go to our Fleet instance, locate the “Add host” button and click on the Linux(deb) tab. Then copy the command and run it on our Ubuntu machine. The command will look something like this:
+With fleetctl, you can create an osquery installer for several OSes. Since we are on an Ubuntu server, we can go to our Fleet instance, select **Hosts** > **Add hosts** and open the **Linux** tab. Then copy the command and run it on our Ubuntu machine. The command will look something like this:
 
 ```sh
 ./fleetctl package --type=deb --fleet-url=YOUR_FLEET_INSTANCE_URL --enroll-secret=YOUR_ENROL_SECRET_KEY
@@ -96,7 +96,7 @@ From the output we know that a .deb file was generated in the root directory of 
 Finally, let’s execute that installer.
 
 ```sh
-sudo apt install ./fleet-osquery_0.0.11_amd64.deb
+sudo apt install ./fleet-linux-amd64.deb
 ```
 
 This will execute the installer which will, in turn, install the osquery agent and connect to your Fleet instance.
@@ -105,7 +105,7 @@ If you visit your Fleet instance, and check for hosts, you should see your Dropl
 
 ![Droplet online in Fleet instance](../website/assets/images/articles/enrolling-a-digital-ocean-droplet-in-a-fleet-instance-4-1085x54@2x.png)
 
-That’s it: you’ve successfully deployed an osquery agent on a DigitalOcean Droplet. You will see the name of your Droplet and not fleet-box(the original name). You can now start running queries against that Droplet in your Fleet instance.
+That’s it: you’ve successfully deployed an osquery agent on a DigitalOcean Droplet. You will see the name of your Droplet and not fleet-box(the original name). You can now run live reports against that Droplet in your Fleet instance.
 
 To test out things I ran the report below in my Fleet instance with the recently enrolled Droplet as target:
 

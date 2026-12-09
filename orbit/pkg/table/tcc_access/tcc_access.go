@@ -56,6 +56,21 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 	var rows []map[string]string
 	uidConstraintList, ok := queryContext.Constraints["uid"]
 
+	// The system TCC.db is needed for the system rows and to exclude system pairs from tccutil
+	// user rows; read it at most once.
+	var sysRows []map[string]string
+	sysRowsRead := false
+	getSysRows := func() ([]map[string]string, error) {
+		if !sysRowsRead {
+			sRs, err := getTCCAccessRows("0", tccPathPrefix+tccPathSuffix)
+			if err != nil {
+				return nil, err
+			}
+			sysRows, sysRowsRead = sRs, true
+		}
+		return sysRows, nil
+	}
+
 	// build rows for every user-level TCC.db
 	for _, userInfo := range usersInfo {
 		username, uid := userInfo[0], userInfo[1]
@@ -74,6 +89,19 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 			if _, err := os.Stat(tccPath); err != nil {
 				if errors.Is(err, os.ErrNotExist) {
 					log.Debug().Err(err).Msgf("file for user %s not found: %s", username, tccPath)
+					if useTCCUtil(username) {
+						sRs, err := getSysRows()
+						if err != nil {
+							return nil, err
+						}
+						uRs, err := getTCCUtilUserRows(ctx, uid, username, sRs)
+						if err != nil {
+							// Don't fail the whole table: system rows are still available.
+							log.Warn().Err(err).Msgf("tcc_access: listing TCC records with tccutil for user %s", username)
+							continue
+						}
+						rows = append(rows, uRs...)
+					}
 					continue
 				}
 				return nil, err
@@ -96,7 +124,7 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 		}
 	}
 	if sysSatisfiesUidConstraints {
-		sRs, err := getTCCAccessRows("0", tccPathPrefix+tccPathSuffix)
+		sRs, err := getSysRows()
 		if err != nil {
 			return nil, err
 		}
