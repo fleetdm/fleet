@@ -1020,13 +1020,13 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		// No other option set means force patch, matching the Create policy API default.
 		forcePatchFlag := !patchWhenClosedFlag && !notifyBeforePatchingFlag && !patchDeadlineFlag
 		if _, err := svc.NewTeamPolicy(ctx, patchTeamID, fleet.NewTeamPolicyPayload{
-			Type:                 &patchType,
-			AutomationType:       &automationType,
-			SoftwareTitleID:      &payload.TitleID,
-			PatchSoftwareTitleID: &payload.TitleID,
-			PatchWhenClosed:      patchWhenClosedFlag,
-			NotifyBeforePatching: notifyBeforePatchingFlag,
-			PatchDeadline:        patchDeadlineFlag,
+			Type:                         &patchType,
+			AutomationType:               &automationType,
+			SoftwareTitleID:              &payload.TitleID,
+			PatchSoftwareTitleID:         &payload.TitleID,
+			PatchWhenClosed:              patchWhenClosedFlag,
+			NotifyBeforePatching:         notifyBeforePatchingFlag,
+			PatchDeadline:                patchDeadlineFlag,
 			ForcePatch:                   forcePatchFlag,
 			ContinuousAutomationsEnabled: patchWhenClosedFlag || notifyBeforePatchingFlag || patchDeadlineFlag,
 		}); err != nil {
