@@ -272,14 +272,17 @@ Keynote collaboration works in real time, like Google Slides. Everyone in the pr
 
 #### Sign in to your Managed Apple Account
 
-macOS signs in to iCloud with one Apple Account at a time, so your Managed Apple Account goes in System Settings, and your personal Apple Account can stay in the App Store.
+To use the Keynote app on your Fleet-issued Mac:
 
-1. On your Fleet-issued Mac, open **System Settings**. If you're signed in with a personal Apple Account, click your name at the top of the sidebar, then click **Sign Out**.
-2. Click **Sign in** at the top of the sidebar and enter your Fleet email address. If you're asked to sign in with Google, use your Fleet Google account.
+1. Open **System Settings** and click **Sign in** at the top of the sidebar.
+2. Enter your Fleet email address. If you're asked to sign in with Google, use your Fleet Google account.
 3. Click your name, then **iCloud** > **Drive**, and make sure **Keynote** can sync to iCloud Drive.
-4. To keep buying and updating apps with your personal Apple Account, open the **App Store**, choose **Store** > **Sign In**, and sign in with your personal Apple Account.
 
-On a personal device, you can open shared presentations in [Keynote for iCloud](https://www.icloud.com/keynote) in your browser and sign in with your Managed Apple Account there.
+If your Mac is already signed in with a personal Apple Account, you don't need to sign out. Open [Keynote for iCloud](https://www.icloud.com/keynote) in your browser and sign in with your Managed Apple Account there.
+
+#### Collaborate from a Windows computer
+
+Keynote isn't available as a Windows app, so Windows users collaborate in the browser. Open [Keynote for iCloud](https://www.icloud.com/keynote), sign in with your Managed Apple Account, and open the presentation from the invitation link. You get the same real-time editing as on a Mac.
 
 #### Invite people to a Keynote presentation
 
