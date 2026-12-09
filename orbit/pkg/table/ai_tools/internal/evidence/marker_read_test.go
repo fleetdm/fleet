@@ -20,6 +20,8 @@ func TestFileMentionsMCPReadsHeadOnly(t *testing.T) {
 	require.False(t, fileMentionsMCP(tail))
 
 	link := filepath.Join(dir, "link.json")
-	require.NoError(t, os.Symlink(head, link))
+	if err := os.Symlink(head, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
 	require.False(t, fileMentionsMCP(link), "a link is never followed")
 }
