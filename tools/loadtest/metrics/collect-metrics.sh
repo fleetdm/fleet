@@ -604,7 +604,7 @@ collect_task_availability() {
       running_min: ([$all[] | select(.steady) | .running] | min),
       below_desired_minutes: ([$judged[] | select(.deficit > 0)
         | ([.e + $period, $we] | min) - ([.e, $ws] | max) | if . > 0 then . else 0 end]
-        | add // 0 | . / 60 | round),
+        | add // 0 | . / 60 | ceil),
       worst_deficit_pct: ([$judged[] | .deficit / .steady_desired * 100] | max // 0 | . * 100 | round / 100),
       steady_periods: ($judged | length),
       periods: ($all | length),
