@@ -355,7 +355,14 @@ const PlatformWrapper = ({
     }
 
     if (packageType === "android") {
-      return <AndroidPanel enrollSecret={enrollSecret} />;
+      return (
+        <AndroidPanel
+          enrollSecret={enrollSecret}
+          isZeroTouchOnly={
+            config?.mdm.only_allow_android_zero_touch_enrollment || false
+          }
+        />
+      );
     }
 
     if (packageType === "pkg") {
