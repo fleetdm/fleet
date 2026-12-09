@@ -1237,7 +1237,7 @@ const DeviceUserPage = ({
               </div>
             </li>
           </ul>
-          {isMobileView && (
+          {isMobileView && !location.query.sign_in_screen && (
             <div className="site-nav-better-link">
               <CustomLink
                 url={PATHS.DEVICE_TRANSPARENCY(deviceAuthToken)}
