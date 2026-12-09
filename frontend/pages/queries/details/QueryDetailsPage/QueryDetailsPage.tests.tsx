@@ -1,7 +1,8 @@
 import { screen, waitFor, act } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import React from "react";
-import { focusManager } from "react-query";
+import { ErrorBoundary } from "react-error-boundary";
+import { focusManager, QueryClient, QueryClientProvider } from "react-query";
 
 import createMockConfig from "__mocks__/configMock";
 import createMockQueryReport from "__mocks__/queryReportMock";
@@ -64,12 +65,12 @@ const setupQueryHandlers = () => {
   mockServer.use(
     http.get(baseUrl(`/reports/${QUERY_ID}`), () =>
       HttpResponse.json({
-        query: createMockSchedulableQuery({ id: QUERY_ID, fleet_id: null }),
+        report: createMockSchedulableQuery({ id: QUERY_ID, fleet_id: null }),
       })
     ),
     http.get(baseUrl(`/reports/${QUERY_ID}/report`), () =>
       HttpResponse.json(
-        createMockQueryReport({ query_id: QUERY_ID, results: [] })
+        createMockQueryReport({ report_id: QUERY_ID, results: [] })
       )
     )
   );
@@ -114,7 +115,7 @@ describe("QueryDetailsPage - renders fresh query data (regression #43310)", () =
     mockServer.use(
       http.get(baseUrl(`/reports/${QUERY_ID}`), () =>
         HttpResponse.json({
-          query: createMockSchedulableQuery({
+          report: createMockSchedulableQuery({
             id: QUERY_ID,
             fleet_id: null,
             name: "Fresh report name",
@@ -127,7 +128,7 @@ describe("QueryDetailsPage - renders fresh query data (regression #43310)", () =
       ),
       http.get(baseUrl(`/reports/${QUERY_ID}/report`), () =>
         HttpResponse.json(
-          createMockQueryReport({ query_id: QUERY_ID, results: [] })
+          createMockQueryReport({ report_id: QUERY_ID, results: [] })
         )
       )
     );
@@ -176,7 +177,7 @@ describe("QueryDetailsPage - renders fresh query data (regression #43310)", () =
     mockServer.use(
       http.get(baseUrl(`/reports/${QUERY_ID}`), () =>
         HttpResponse.json({
-          query: createMockSchedulableQuery({
+          report: createMockSchedulableQuery({
             id: QUERY_ID,
             fleet_id: null,
             observer_can_run: true,
@@ -185,7 +186,7 @@ describe("QueryDetailsPage - renders fresh query data (regression #43310)", () =
       ),
       http.get(baseUrl(`/reports/${QUERY_ID}/report`), () =>
         HttpResponse.json(
-          createMockQueryReport({ query_id: QUERY_ID, results: [] })
+          createMockQueryReport({ report_id: QUERY_ID, results: [] })
         )
       )
     );
@@ -273,7 +274,7 @@ const setupReportHandlers = ({
     http.get(baseUrl(`/reports/${QUERY_ID}`), () => {
       metadataCalls += 1;
       return HttpResponse.json({
-        query: createMockSchedulableQuery({
+        report: createMockSchedulableQuery({
           id: QUERY_ID,
           fleet_id: null,
           ...queryOverrides,
@@ -284,7 +285,7 @@ const setupReportHandlers = ({
       const results = reportSequence(reportCalls);
       reportCalls += 1;
       return HttpResponse.json(
-        createMockQueryReport({ query_id: QUERY_ID, results })
+        createMockQueryReport({ report_id: QUERY_ID, results })
       );
     })
   );
@@ -365,5 +366,38 @@ describe("QueryDetailsPage - report refetching", () => {
     );
     expect(handlers.getReportCalls()).toBe(1);
     expect(screen.getByTestId("no-results")).toBeInTheDocument();
+  });
+});
+
+describe("QueryDetailsPage - missing report (#60855)", () => {
+  it("does not retry the report request after a 404", async () => {
+    let metadataCalls = 0;
+    mockServer.use(
+      http.get(baseUrl(`/reports/${QUERY_ID}`), () => {
+        metadataCalls += 1;
+        return new HttpResponse(null, { status: 404 });
+      }),
+      http.get(
+        baseUrl(`/reports/${QUERY_ID}/report`),
+        () => new HttpResponse(null, { status: 404 })
+      )
+    );
+    const onError = jest.fn();
+    // The shared test renderer turns retries off, so use a client with React
+    // Query's default retries, as the app does.
+    const render = createCustomRenderer({ context: { app: baseAppContext } });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ErrorBoundary fallback={<div>error page</div>} onError={onError}>
+          <QueryDetailsPage {...createProps()} />
+        </ErrorBoundary>
+      </QueryClientProvider>
+    );
+
+    // React Query's first default retry only comes after 1s, so this times out
+    // unless the 404 is surfaced right away.
+    expect(await screen.findByText("error page")).toBeInTheDocument();
+    expect(onError.mock.calls[0][0]).toMatchObject({ status: 404 });
+    expect(metadataCalls).toBe(1);
   });
 });

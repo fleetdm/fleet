@@ -12,6 +12,7 @@ import DropdownWrapper, {
 } from "components/forms/fields/DropdownWrapper/DropdownWrapper";
 import InputField from "components/forms/fields/InputField";
 import MainContent from "components/MainContent";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import PremiumFeatureMessage from "components/PremiumFeatureMessage";
 import Spinner from "components/Spinner";
 import { AppContext } from "context/app";
@@ -117,7 +118,7 @@ const AndroidZeroTouchPage = () => {
 
   const renderContent = () => {
     if (!isTierKnown) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (!isPremiumTier) {

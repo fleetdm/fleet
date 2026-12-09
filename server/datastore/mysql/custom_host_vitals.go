@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -22,9 +23,10 @@ var customHostVitalAllowedOrderKeys = common_mysql.OrderKeyAllowlist{
 }
 
 func (ds *Datastore) CreateCustomHostVital(ctx context.Context, name string) (fleet.CustomHostVital, error) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	res, err := ds.writer(ctx).ExecContext(ctx,
-		`INSERT INTO custom_host_vitals (name) VALUES (?)`,
-		name,
+		`INSERT INTO custom_host_vitals (name, created_at, updated_at) VALUES (?, ?, ?)`,
+		name, now, now,
 	)
 	if err != nil {
 		if IsDuplicate(err) {
@@ -33,7 +35,8 @@ func (ds *Datastore) CreateCustomHostVital(ctx context.Context, name string) (fl
 		return fleet.CustomHostVital{}, ctxerr.Wrap(ctx, err, "insert custom host vital")
 	}
 	id, _ := res.LastInsertId()
-	return fleet.CustomHostVital{ID: uint(id), Name: name}, nil //nolint:gosec // dismiss G115
+	ts := now.Format(time.RFC3339Nano)
+	return fleet.CustomHostVital{ID: uint(id), Name: name, CreatedAt: ts, UpdatedAt: ts}, nil //nolint:gosec // dismiss G115
 }
 
 func (ds *Datastore) ListCustomHostVitals(ctx context.Context, opt fleet.ListOptions) (
@@ -82,7 +85,7 @@ func (ds *Datastore) ListCustomHostVitals(ctx context.Context, opt fleet.ListOpt
 }
 
 func (ds *Datastore) UpdateCustomHostVital(ctx context.Context, id uint, name string) (fleet.CustomHostVital, error) {
-	res, err := ds.writer(ctx).ExecContext(ctx,
+	_, err := ds.writer(ctx).ExecContext(ctx,
 		`UPDATE custom_host_vitals SET name = ? WHERE id = ?`,
 		name, id,
 	)
@@ -92,22 +95,12 @@ func (ds *Datastore) UpdateCustomHostVital(ctx context.Context, id uint, name st
 		}
 		return fleet.CustomHostVital{}, ctxerr.Wrap(ctx, err, "update custom host vital")
 	}
-	affected, _ := res.RowsAffected()
-	if affected == 0 {
-		// No rows affected can mean the id was not found, or the name is unchanged.
-		// Distinguish the two so a no-op rename doesn't surface as NotFound.
-		// Check on the writer: the UPDATE above targeted the primary, so a replica
-		// lagging behind it could otherwise report a false NotFound.
-		var exists bool
-		if err := sqlx.GetContext(ctx, ds.writer(ctx), &exists,
-			`SELECT 1 FROM custom_host_vitals WHERE id = ?`, id); err != nil {
-			if err == sql.ErrNoRows {
-				return fleet.CustomHostVital{}, ctxerr.Wrap(ctx, notFound("CustomHostVital").WithID(id))
-			}
-			return fleet.CustomHostVital{}, ctxerr.Wrap(ctx, err, "check custom host vital exists")
-		}
-	}
-	return fleet.CustomHostVital{ID: id, Name: name}, nil
+	// No rows affected can mean the id was not found, or the name is unchanged,
+	// so the read-back decides NotFound rather than RowsAffected; that way a
+	// no-op rename doesn't surface as NotFound. Read from the writer: the UPDATE
+	// above targeted the primary, so a replica lagging behind it could
+	// otherwise report a false NotFound.
+	return getCustomHostVitalDB(ctx, ds.writer(ctx), id)
 }
 
 func (ds *Datastore) DeleteCustomHostVital(ctx context.Context, id uint) (name string, err error) {
@@ -141,7 +134,9 @@ func (ds *Datastore) DeleteCustomHostVital(ctx context.Context, id uint) (name s
 // customHostVitalRefEntity is a script or profile scanned for $FLEET_HOST_VITAL_<id>
 // references during delete-protection.
 type customHostVitalRefEntity struct {
-	// Type is the entity type, "script", "apple_profile", "apple_declaration", or "windows_profile".
+	// Type is the entity type: "script", "apple_profile", "apple_declaration",
+	// "windows_profile", "android_profile", "app_config", "software_installer",
+	// "setup_experience_script", or "host_name_template".
 	Type string `db:"entity"`
 	// Name is the name of the entity.
 	Name string `db:"name"`
@@ -208,18 +203,28 @@ func (ds *Datastore) customHostVitalUsedBy(ctx context.Context, tx sqlx.ExtConte
 				FROM mdm_android_configuration_profiles p
 				LEFT JOIN teams t ON t.id = p.team_id;`,
 		},
-		// An Android app's managed configuration is delivered by the software
-		// worker rather than the profile reconciler, but it references vitals the
-		// same way a profile does, so it gets the same delete protection.
+		// App configurations are delivered with the app install rather than by the
+		// profile reconciler, but they reference vitals the same way a profile
+		// does, so they get the same delete protection.
 		{
-			desc: "get android app configuration contents",
-			stmt: `SELECT 'android_app_config' AS entity,
+			desc: "get app store app configuration contents",
+			stmt: `SELECT 'app_config' AS entity,
 				COALESCE(NULLIF(va.name, ''), vat.adam_id) AS name,
 				COALESCE(t.name, 'Unassigned') AS team_name, vat.configuration AS contents
 				FROM vpp_apps_teams vat
-				LEFT JOIN vpp_apps va ON va.adam_id = vat.adam_id AND va.platform = 'android'
+				LEFT JOIN vpp_apps va ON va.adam_id = vat.adam_id AND va.platform = vat.platform
 				LEFT JOIN teams t ON t.id = vat.team_id
-				WHERE vat.platform = 'android' AND vat.configuration IS NOT NULL;`,
+				WHERE vat.configuration IS NOT NULL;`,
+		},
+		{
+			desc: "get in-house app configuration contents",
+			stmt: `SELECT 'app_config' AS entity,
+				COALESCE(st.name, iha.filename) AS name,
+				COALESCE(t.name, 'Unassigned') AS team_name, ihac.configuration AS contents
+				FROM in_house_app_configurations ihac
+				JOIN in_house_apps iha ON iha.id = ihac.in_house_app_id
+				LEFT JOIN software_titles st ON st.id = iha.title_id
+				LEFT JOIN teams t ON t.id = iha.team_id;`,
 		},
 		// Software installer and setup-experience scripts exceed secret-variable
 		// delete-protection (which doesn't scan them), so a vital can't be deleted
@@ -290,7 +295,8 @@ func (ds *Datastore) customHostVitalUsedBy(ctx context.Context, tx sqlx.ExtConte
 		FleetName string          `db:"team_name"`
 		Criteria  json.RawMessage `db:"criteria"`
 	}
-	labelStmt := `SELECT l.name, COALESCE(t.name, 'Unassigned') AS team_name, l.criteria
+	// A NULL team_id means a global label, so FleetName stays empty for it.
+	labelStmt := `SELECT l.name, COALESCE(t.name, '') AS team_name, l.criteria
 		FROM labels l
 		LEFT JOIN teams t ON t.id = l.team_id
 		WHERE l.label_membership_type = ? AND l.criteria IS NOT NULL`
@@ -351,6 +357,10 @@ func (ds *Datastore) SetHostCustomHostVitalValue(ctx context.Context, hostID uin
 		// Flag the Android app configurations that reference the vital for the Android app reconciler.
 		if err := resendAndroidAppConfigsForCustomHostVital(ctx, tx, hostID, vitalID); err != nil {
 			return ctxerr.Wrap(ctx, err, "resend android app configs for custom host vital value change")
+		}
+
+		if err := resendAppleAppStoreAppConfigsForCustomHostVital(ctx, tx, hostID, vitalID); err != nil {
+			return ctxerr.Wrap(ctx, err, "resend apple app store app configs for custom host vital value change")
 		}
 		return nil
 	})
@@ -418,6 +428,7 @@ func resendMDMProfilesForCustomHostVital(ctx context.Context, tx sqlx.ExtContext
 		selectStmt string
 		updateStmt string
 		isWindows  bool
+		apple      *appleStatusRollup
 	}{
 		{
 			desc:       "apple profiles",
@@ -425,12 +436,13 @@ func resendMDMProfilesForCustomHostVital(ctx context.Context, tx sqlx.ExtContext
 			updateStmt: `UPDATE host_mdm_apple_profiles
 				SET status = NULL, detail = NULL, command_uuid = '', retries = 0
 				WHERE host_uuid = ? AND operation_type = ? AND profile_uuid IN (?)`,
+			apple: &appleProfilesStatusRollup,
 		},
 		{
 			desc:       "windows profiles",
 			selectStmt: customHostVitalResendWindowsProfilesSelectStmt,
 			updateStmt: `UPDATE host_mdm_windows_profiles
-				SET status = NULL, detail = NULL, command_uuid = ''
+				SET status = NULL, detail = NULL, command_uuid = '', retries = 0
 				WHERE host_uuid = ? AND operation_type = ? AND profile_uuid IN (?)`,
 			isWindows: true,
 		},
@@ -440,6 +452,7 @@ func resendMDMProfilesForCustomHostVital(ctx context.Context, tx sqlx.ExtContext
 			updateStmt: `UPDATE host_mdm_apple_declarations
 				SET status = NULL, detail = NULL
 				WHERE host_uuid = ? AND operation_type = ? AND declaration_uuid IN (?)`,
+			apple: &appleDeclarationsStatusRollup,
 		},
 		{
 			desc:       "android profiles",
@@ -484,6 +497,11 @@ func resendMDMProfilesForCustomHostVital(ctx context.Context, tx sqlx.ExtContext
 				return ctxerr.Wrap(ctx, err, "update windows profiles status rollup for custom host vital resend")
 			}
 		}
+		if tgt.apple != nil {
+			if err := tgt.apple.refreshDB(ctx, tx, []string{hostUUID}, true); err != nil {
+				return ctxerr.Wrap(ctx, err, "update "+tgt.desc+" status rollup for custom host vital resend")
+			}
+		}
 	}
 
 	return nil
@@ -526,6 +544,66 @@ WHERE
 		return nil
 	}
 	return setHostAndroidSoftwareInstallsNeedsResendTx(ctx, tx, []uint{hostID}, appTeamIDs)
+}
+
+// Mirrors queueManagedConfigResendJobs, which can't be reused because custom
+// host vitals aren't tracked in mdm_configuration_profile_variables.
+func resendAppleAppStoreAppConfigsForCustomHostVital(ctx context.Context, tx sqlx.ExtContext, hostID, vitalID uint) error {
+	varName := fmt.Sprintf("%s%d", fleet.CustomHostVitalPrefix, vitalID)
+
+	// Skip a version when the host is in scope for an earlier version of the
+	// same app: the host gets the configuration of that earlier version.
+	selectStmt := fmt.Sprintf(`
+SELECT
+	vat.id AS app_team_id,
+	vat.configuration
+FROM
+	vpp_apps_teams vat
+	JOIN hosts h ON vat.global_or_team_id = COALESCE(h.team_id, 0)
+WHERE
+	h.id = ? AND
+	vat.platform != ? AND
+	INSTR(vat.configuration, ?) > 0 AND
+	NOT EXISTS (
+		SELECT 1 FROM vpp_apps_teams earlier_vat
+		WHERE earlier_vat.adam_id = vat.adam_id AND earlier_vat.platform = vat.platform
+			AND earlier_vat.global_or_team_id = vat.global_or_team_id AND earlier_vat.id < vat.id
+			AND EXISTS (%s)
+	)
+`, fmt.Sprintf(labelScopedFilter, softwareTypeVPP, "earlier_vat.id"))
+
+	var candidates []struct {
+		AppTeamID     uint   `db:"app_team_id"`
+		Configuration string `db:"configuration"`
+	}
+	if err := sqlx.SelectContext(ctx, tx, &candidates, selectStmt, hostID, fleet.AndroidPlatform, varName); err != nil {
+		return ctxerr.Wrap(ctx, err, "select apple app store app configs referencing custom host vital")
+	}
+
+	var appTeamIDs []uint
+	for _, candidate := range candidates {
+		if fleet.ContainsVar(candidate.Configuration, varName) {
+			appTeamIDs = append(appTeamIDs, candidate.AppTeamID)
+		}
+	}
+	if len(appTeamIDs) == 0 {
+		return nil
+	}
+
+	// Flag installs of any version, since a host's latest install can be of
+	// another version with the same configuration.
+	stmt, args, err := sqlx.In(`
+UPDATE host_vpp_software_installs hvsi
+JOIN vpp_apps_teams vat ON vat.adam_id = hvsi.adam_id AND vat.platform = hvsi.platform
+SET hvsi.needs_resend = 1
+WHERE hvsi.host_id = ? AND vat.id IN (?) AND hvsi.canceled = 0`, hostID, appTeamIDs)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "build apple app store app configuration resend update")
+	}
+	if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+		return ctxerr.Wrap(ctx, err, "mark apple app store app configuration resend for custom host vital")
+	}
+	return nil
 }
 
 func (ds *Datastore) GetHostCustomHostVitals(ctx context.Context, hostID uint) ([]fleet.HostCustomHostVital, error) {
@@ -585,7 +663,7 @@ func (ds *Datastore) ExpandCustomHostVitals(ctx context.Context, hostID uint, do
 		return "", &fleet.MissingCustomHostVitalValueError{MissingIDs: missingIDs, MissingNames: missingNames}
 	}
 
-	expanded := expandDocumentVars(document, func(s string) (string, bool) {
+	expanded, _ := expandDocumentVars(document, func(s string) (string, bool) {
 		if !strings.HasPrefix(s, fleet.CustomHostVitalPrefix) {
 			return "", false
 		}
@@ -743,4 +821,16 @@ func (ds *Datastore) UpsertCustomHostVitals(ctx context.Context, vitals []fleet.
 		return nil, nil, err
 	}
 	return created, deleted, nil
+}
+
+func getCustomHostVitalDB(ctx context.Context, q sqlx.QueryerContext, id uint) (fleet.CustomHostVital, error) {
+	var vital fleet.CustomHostVital
+	if err := sqlx.GetContext(ctx, q, &vital,
+		`SELECT id, name, created_at, updated_at FROM custom_host_vitals WHERE id = ?`, id); err != nil {
+		if err == sql.ErrNoRows {
+			return fleet.CustomHostVital{}, ctxerr.Wrap(ctx, notFound("CustomHostVital").WithID(id))
+		}
+		return fleet.CustomHostVital{}, ctxerr.Wrap(ctx, err, "get custom host vital")
+	}
+	return vital, nil
 }
