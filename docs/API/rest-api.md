@@ -7313,7 +7313,7 @@ Sends a command to lock the specified macOS, iOS, iPadOS, Linux, Windows, or And
 
 To lock a macOS, iOS, or iPadOS host, the host must have MDM turned on. To lock a Windows or Linux host, the host must have [scripts enabled](https://fleetdm.com/docs/using-fleet/scripts).
 
-For iOS and iPadOS, this enables [Lost Mode](https://developer.apple.com/documentation/devicemanagement/enable-lost-mode-command) and sends a [Device Location](https://developer.apple.com/documentation/devicemanagement/device-location-command) MDM command. To see the host's exact location, use the [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) endpoint. While the host is locked, `geolocation.source` is `"device"`.
+For iOS and iPadOS, this enables [Lost Mode](https://developer.apple.com/documentation/devicemanagement/enable-lost-mode-command) and sends a [Device Location](https://developer.apple.com/documentation/devicemanagement/device-location-command) MDM command. To see the host's exact location, use [Get host](#get-host). While an automatically enrolled host is locked, `geolocation.source` is `"device"`.
 
 For Android, Fleet sends a [`RESET_PASSWORD`](https://developers.google.com/android/management/reference/rest/v1/enterprises.devices/issueCommand#resetpasswordflag) command with a Fleet-generated password and the `LOCK_NOW` flag. The password is a 6-digit PIN unless the host's password policy requires more, in which case Fleet generates a longer or alphanumeric password. To get the password, set `view_pin` to `true`, or use [Unlock host](#unlock-host) after the host acknowledges the lock.
 
