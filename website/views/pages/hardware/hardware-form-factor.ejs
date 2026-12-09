@@ -21,18 +21,18 @@
         <h2><%= productLinesHeading %></h2>
         <div purpose="section-body">
           <div purpose="cards">
-            <% cards.forEach((card, index)=>{ %>
-            <a purpose="card" href="<%= card.url %>" <% if (index >= 12) { %>v-if="showAll"<% } %>>
-              <div purpose="card-frame"><% if (card.drawingUrl) { %><img purpose="card-drawing" src="<%= card.drawingUrl %>" alt=""><% } %></div>
+            <% productLineCards.forEach((productLineCard, cardIndex)=>{ %>
+            <a purpose="card" href="<%= productLineCard.url %>" <% if (cardIndex >= 12) { %>v-if="showAllProductLines"<% } %>>
+              <div purpose="card-frame"><% if (productLineCard.drawingUrl) { %><img purpose="card-drawing" src="<%= productLineCard.drawingUrl %>" alt=""><% } %></div>
               <span purpose="card-text">
-                <span purpose="card-name"><%= card.name %></span>
-                <% if (card.models.length) { %><span purpose="card-meta"><%= card.models.length > 3 ? card.models.length + ' models' : card.models.join(', ') %></span><% } %>
-                <span purpose="card-meta"><%= card.operatingSystems.join(', ') %></span>
+                <span purpose="card-name"><%= productLineCard.name %></span>
+                <% if (productLineCard.models.length) { %><span purpose="card-meta"><%= productLineCard.models.length > 3 ? productLineCard.models.length + ' models' : productLineCard.models.join(', ') %></span><% } %>
+                <span purpose="card-meta"><%= productLineCard.operatingSystems.join(', ') %></span>
               </span>
             </a>
             <% }) %>
           </div>
-          <% if (cards.length > 12) { %><button purpose="show-all" v-if="!showAll" @click="showAll = true"><span>Show all <%= cards.length %> <%= formFactor.nameInSentence %></span><img src="/images/chevron-down-75-16x16@2x.png" alt=""></button><% } %>
+          <% if (productLineCards.length > 12) { %><button purpose="show-all" v-if="!showAllProductLines" @click="showAllProductLines = true"><span>Show all <%= productLineCards.length %> <%= formFactor.nameInSentence %></span><img src="/images/chevron-down-75-16x16@2x.png" alt=""></button><% } %>
         </div>
       </div>
 
@@ -40,11 +40,11 @@
       <div purpose="section">
         <h2>Where you’ll find them</h2>
         <div purpose="places">
-          <% subSegments.forEach((sub)=>{ %>
+          <% subSegments.forEach((subSegment)=>{ %>
           <div purpose="place">
-            <div purpose="place-names"><p purpose="place-segment"><%= sub.segmentName %></p><h3 purpose="place-name"><%= sub.name %></h3></div>
-            <% if (sub.plain) { %><p purpose="place-description"><%= sub.plain %></p><% } %>
-            <% if (sub.situation) { %><p purpose="place-example"><%= sub.situation %></p><% } %>
+            <div purpose="place-names"><p purpose="place-segment"><%= subSegment.segmentName %></p><h3 purpose="place-name"><%= subSegment.name %></h3></div>
+            <% if (subSegment.plain) { %><p purpose="place-description"><%= subSegment.plain %></p><% } %>
+            <% if (subSegment.situation) { %><p purpose="place-example"><%= subSegment.situation %></p><% } %>
           </div>
           <% }) %>
         </div>
@@ -57,16 +57,16 @@
           <p>These device management tools work with <%= formFactor.nameInSentence %>.</p>
         </div>
         <div purpose="tiles-group">
-          <%- partial('../../partials/hardware-tools.partial.ejs', { toolRows, makerTools: [] }) %>
+          <%- partial('../../partials/hardware-tools.partial.ejs', { managementTools, makerTools: [] }) %>
         </div>
       </div>
 
-      <% if (siblings.length) { %>
+      <% if (otherFormFactorsInThisClass.length) { %>
       <div purpose="section">
         <h3>Other <%= formFactorClassName.toLowerCase() %></h3>
         <div purpose="related">
-          <% for (let sibling of siblings) { %>
-          <a href="<%= sibling.url %>"><%= sibling.name %></a>
+          <% for (let otherFormFactor of otherFormFactorsInThisClass) { %>
+          <a href="<%= otherFormFactor.url %>"><%= otherFormFactor.name %></a>
           <% } %>
         </div>
       </div>

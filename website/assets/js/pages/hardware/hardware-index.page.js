@@ -3,24 +3,24 @@ parasails.registerPage('hardware-index', {
   //  ║║║║║ ║ ║╠═╣║    ╚═╗ ║ ╠═╣ ║ ║╣
   //  ╩╝╚╝╩ ╩ ╩╩ ╩╩═╝  ╚═╝ ╩ ╩ ╩ ╩ ╚═╝
   data: {
-    query: '',
+    searchQuery: '',
     selectedLetter: '',
   },
 
   computed: {
-    results: function() {
-      let terms = this.query.trim().toLowerCase().split(/\s+/).filter((term)=>term);
-      if (!terms.length) {
+    searchResults: function() {
+      let searchTerms = this.searchQuery.trim().toLowerCase().split(/\s+/).filter((searchTerm)=>searchTerm);
+      if (!searchTerms.length) {
         return [];
       }
       // Keep the index order (types, makers, then lines), but within each kind put names that start with the first term first (so "tablet" shows Tablets before Rugged tablets).
-      let kinds = ['Type', 'Maker', 'Product line'];
+      let kindsInDisplayOrder = ['Type', 'Maker', 'Product line'];
       return this.searchIndex
-      .map((entry, index)=>({ entry, index }))
-      .filter(({entry})=>terms.every((term)=>entry.text.includes(term)))
-      .sort((a, b)=>(kinds.indexOf(a.entry.kind) - kinds.indexOf(b.entry.kind)) || (Number(!_.startsWith(a.entry.label.toLowerCase(), terms[0])) - Number(!_.startsWith(b.entry.label.toLowerCase(), terms[0]))) || (a.index - b.index))
+      .map((searchEntry, positionInIndex)=>({ searchEntry, positionInIndex }))
+      .filter(({searchEntry})=>searchTerms.every((searchTerm)=>searchEntry.searchableText.includes(searchTerm)))
+      .sort((match, otherMatch)=>(kindsInDisplayOrder.indexOf(match.searchEntry.kind) - kindsInDisplayOrder.indexOf(otherMatch.searchEntry.kind)) || (Number(!_.startsWith(match.searchEntry.label.toLowerCase(), searchTerms[0])) - Number(!_.startsWith(otherMatch.searchEntry.label.toLowerCase(), searchTerms[0]))) || (match.positionInIndex - otherMatch.positionInIndex))
       .slice(0, 12)
-      .map(({entry})=>entry);
+      .map(({searchEntry})=>searchEntry);
     },
   },
 
@@ -29,7 +29,7 @@ parasails.registerPage('hardware-index', {
   //  ╩═╝╩╚  ╚═╝╚═╝ ╩ ╚═╝╩═╝╚═╝
   beforeMount: function() {
     let letterFromHash = window.location.hash.replace('#letter-', '');
-    this.selectedLetter = this.letters.includes(letterFromHash) ? letterFromHash : this.letters[0];
+    this.selectedLetter = this.firstLettersOfMakers.includes(letterFromHash) ? letterFromHash : this.firstLettersOfMakers[0];
   },
   mounted: async function() {
     //…

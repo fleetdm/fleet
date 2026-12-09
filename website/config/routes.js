@@ -509,7 +509,7 @@ module.exports.routes = {
     }
   },
 
-  // Hardware pages. Order matters: fixed paths before :makerId.
+  // Hardware pages. Order matters: fixed paths before :manufacturer.
   'GET /hardware': {
     action: 'hardware/view-hardware-index',
     locals: {
@@ -518,8 +518,8 @@ module.exports.routes = {
     }
   },
   'GET /hardware/type/:formFactorId': { action: 'hardware/view-hardware-form-factor' },
-  'GET /hardware/:makerId': { action: 'hardware/view-hardware-maker' },
-  'GET /hardware/:makerId/:lineId': { action: 'hardware/view-hardware-device' },
+  'GET /hardware/:manufacturer': { action: 'hardware/view-hardware-maker' },
+  'GET /hardware/:manufacturer/:deviceName': { action: 'hardware/view-hardware-device' },
 
   'GET /customers': {
     action: 'view-customers',

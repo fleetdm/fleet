@@ -7,11 +7,11 @@
     <div purpose="search">
       <label purpose="search-box">
         <img purpose="search-icon" src="/images/icon-search-16x16@2x.png" alt="">
-        <input type="search" placeholder="Search makers and devices" v-model="query" aria-label="Search makers and devices" autocomplete="off">
+        <input type="search" placeholder="Search makers and devices" v-model="searchQuery" aria-label="Search makers and devices" autocomplete="off">
       </label>
-      <div purpose="search-results" v-if="query.trim().length >= 2">
-        <a purpose="search-result" v-for="result in results" :key="result.url" :href="result.url"><span purpose="search-label">{{result.label}}</span><span purpose="search-kind">{{result.kind}}</span></a>
-        <p purpose="search-empty" v-if="!results.length">No matches</p>
+      <div purpose="search-results" v-if="searchQuery.trim().length >= 2">
+        <a purpose="search-result" v-for="searchResult in searchResults" :key="searchResult.url" :href="searchResult.url"><span purpose="search-label">{{searchResult.label}}</span><span purpose="search-kind">{{searchResult.kind}}</span></a>
+        <p purpose="search-empty" v-if="!searchResults.length">No matches</p>
       </div>
     </div>
   </div>
@@ -22,14 +22,14 @@
       <div purpose="section">
         <h2>Browse by type</h2>
         <div purpose="class-grid">
-          <% for (let group of classGroups) { %>
+          <% for (let formFactorClassGroup of formFactorClassGroups) { %>
           <div purpose="class-group">
-            <h3 purpose="class-name"><%= group.name %></h3>
+            <h3 purpose="class-name"><%= formFactorClassGroup.name %></h3>
             <div purpose="type-links">
-              <% for (let link of group.links) { let frame = link.drawingUrl ? '<img purpose="type-drawing" src="' + link.drawingUrl + '" alt="">' : ''; %>
-              <a purpose="type-link" href="<%= link.url %>">
-                <span purpose="type-frame"><%- frame %></span>
-                <span purpose="type-name"><%= link.name %></span>
+              <% for (let formFactorLink of formFactorClassGroup.formFactorLinks) { %>
+              <a purpose="type-link" href="<%= formFactorLink.url %>">
+                <span purpose="type-frame"><% if (formFactorLink.drawingUrl) { %><img purpose="type-drawing" src="<%= formFactorLink.drawingUrl %>" alt=""><% } %></span>
+                <span purpose="type-name"><%= formFactorLink.name %></span>
               </a>
               <% } %>
             </div>
@@ -40,15 +40,15 @@
 
       <div purpose="section" class="makers">
         <h2>All makers A–Z</h2>
-        <% let allLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''); if (makersByLetter['#']) { allLetters.unshift('#'); } %>
+        <% let lettersInLetterBar = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''); if (makersByFirstLetter['#']) { lettersInLetterBar.unshift('#'); } %>
         <nav purpose="letter-bar" aria-label="Makers by letter">
-          <% for (let letter of allLetters) { %><% if (makersByLetter[letter]) { %><a href="#letter-<%= letter %>" :class="{ selected: selectedLetter === '<%= letter %>' }" @click.prevent="clickLetter('<%= letter %>')"><%= letter %></a><% } else { %><span purpose="empty-letter"><%= letter %></span><% } %><% } %>
+          <% for (let letter of lettersInLetterBar) { %><% if (makersByFirstLetter[letter]) { %><a href="#letter-<%= letter %>" :class="{ selected: selectedLetter === '<%= letter %>' }" @click.prevent="clickLetter('<%= letter %>')"><%= letter %></a><% } else { %><span purpose="empty-letter"><%= letter %></span><% } %><% } %>
         </nav>
-        <% for (let letter of letters) { %>
+        <% for (let letter of firstLettersOfMakers) { %>
         <div purpose="letter-group" id="letter-<%= letter %>" v-show="selectedLetter === '<%= letter %>'">
           <h3><%= letter %></h3>
           <div purpose="maker-list">
-            <% for (let maker of makersByLetter[letter]) { %><a href="<%= maker.url %>"><%= maker.name %></a><% } %>
+            <% for (let maker of makersByFirstLetter[letter]) { %><a href="<%= maker.url %>"><%= maker.name %></a><% } %>
           </div>
         </div>
         <% } %>

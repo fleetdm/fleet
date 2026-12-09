@@ -5,11 +5,15 @@
 # scripts/build-static-content.js validates this file and builds it into sails.config.builtStaticContent.hardware.
 #
 # hardware:  form_factor_classes, form_factors, and manufacturers.<maker-id>.series.<series-id> (the product lines)
+#            "drawing" is the filename of an image in website/assets/images/. A series uses its form factor's
+#            drawing unless it has its own.
 # segments:  <segment-id>.sub_segments.<sub-segment-id>: name, plain, situation, and hardware_units_millions
 #            (millions of devices in use, keyed by "<maker-id>/<series-id>"). A segment without sub-segments
 #            carries those keys itself.
 # vendors:   <company-id>: name and short_name, for the makers and for the ids in managed_with.mdm, and a
-#            description for makers that have a page
+#            description for makers that have a page. "mdm_product_name" is the name of the company's management
+#            tool, for companies that sell more than one thing. "logo" is the filename of an image in
+#            website/assets/images/, shown on the maker's page.
 hardware:
   form_factor_classes:
     personal-computers:
@@ -28,6 +32,7 @@ hardware:
     laptops:
       name: Laptops
       class: personal-computers
+      drawing: hardware-drawing-laptops-160x104.svg
       description: A laptop is a computer that folds shut, so you can carry it from
         your desk to a meeting to home. It’s the everyday work computer for
         office staff, sales teams, developers, and executives. Schools hand out
@@ -36,6 +41,7 @@ hardware:
     media-players:
       name: Media players
       class: displays-and-terminals
+      drawing: hardware-drawing-media-players-160x104.svg
       description: A media player is a small box that sits behind a screen and tells
         it what to show. Stores, lobbies, and offices use them to run digital
         signs, kiosks, and meeting room screens. Some also work as small desk
@@ -43,6 +49,7 @@ hardware:
     deskside-compute-boxes:
       name: Desk-side compute boxes
       class: personal-computers
+      drawing: hardware-drawing-workstations-160x104.svg
       description: A desk-side compute box is a small computer with a huge amount of
         memory. It can run AI models or edit giant video and 3D files right on a
         desk. AI developers, researchers, and data scientists use them to build
@@ -51,6 +58,7 @@ hardware:
     mobile-robots:
       name: Mobile robots
       class: machines-and-gadgets
+      drawing: hardware-drawing-robot-160x104.svg
       description: A mobile robot is a machine that moves around on its own to do
         work. Stores, airports, and warehouses use them to clean floors, check
         shelves, and bring boxes to the people packing orders. Some companies
@@ -58,6 +66,7 @@ hardware:
     desktops:
       name: Desktops
       class: personal-computers
+      drawing: hardware-drawing-desktops-160x104.svg
       description: A desktop is a computer that stays in one place, on a desk or under
         it. Offices, schools, hospitals, and store counters use them as the
         standard work computer, and small ones hide behind screens to run signs
@@ -66,6 +75,7 @@ hardware:
     tablets:
       name: Tablets
       class: handhelds-and-wearables
+      drawing: hardware-drawing-tablets-160x104.svg
       description: A tablet is a flat touchscreen computer with no keyboard attached.
         Students share them in class, restaurant servers take orders on them,
         and front desks use them for check-in. Sales reps, nurses, pilots, and
@@ -73,6 +83,7 @@ hardware:
     smartphones:
       name: Smartphones
       class: handhelds-and-wearables
+      drawing: hardware-drawing-smartphones-160x104.svg
       description: A smartphone is a phone that runs apps, like the one in your
         pocket. Companies hand them to staff or let people use their own for
         email, chat, calls, and sign-in codes. Frontline workers, delivery
@@ -81,6 +92,7 @@ hardware:
     work-handhelds:
       name: Work handhelds
       class: handhelds-and-wearables
+      drawing: hardware-drawing-handhelds-160x104.svg
       description: A work handheld looks like a smartphone, but it’s built as a work
         tool, often with a barcode scanner in the top. Store associates, nurses,
         couriers, and warehouse teams carry one all shift for price checks,
@@ -89,6 +101,7 @@ hardware:
     industrial-pcs-and-edge-gateways:
       name: Industrial PCs and edge gateways
       class: machines-and-gadgets
+      drawing: hardware-drawing-edge-computers-160x104.svg
       description: Industrial PCs and edge gateways are small, tough computers that
         run close to the machines and screens they work with. Factories, stores,
         and offices use them to drive digital signs, read sensors, and run AI on
@@ -103,6 +116,7 @@ hardware:
     ultra-rugged-handhelds:
       name: Ultra-rugged handhelds
       class: handhelds-and-wearables
+      drawing: hardware-drawing-handhelds-rugged-160x104.svg
       description: An ultra-rugged handheld is a barcode scanner built for the hardest
         jobs, like freezers, loading docks, and drops onto concrete. Warehouse,
         factory, and delivery workers use them to scan all shift, often wearing
@@ -111,6 +125,7 @@ hardware:
     rugged-tablets:
       name: Rugged tablets
       class: handhelds-and-wearables
+      drawing: hardware-drawing-tablets-rugged-160x104.svg
       description: A rugged tablet is a tablet built to survive drops, rain, heat, and
         dust. Warehouse workers mount them on forklifts, and police officers,
         utility crews, soldiers, and field technicians use them in vehicles and
@@ -119,6 +134,7 @@ hardware:
     virtual-servers:
       name: Virtual servers
       class: virtual
+      drawing: hardware-drawing-virtual-160x104.svg
       description: A virtual server is a computer that lives in a data center, with no
         box of its own. You reach it over the network, and one physical server
         can run many of them. Businesses and government agencies use them to run
@@ -126,6 +142,7 @@ hardware:
     virtual-desktops:
       name: Virtual desktops
       class: virtual
+      drawing: hardware-drawing-virtual-160x104.svg
       description: A virtual desktop is a computer that runs in a data center or the
         cloud. You see it through a window on your own device. Hospitals, branch
         offices, schools, and security teams use them so apps and data stay in
@@ -133,6 +150,7 @@ hardware:
     interactive-flat-panels:
       name: Interactive flat panels
       class: displays-and-terminals
+      drawing: hardware-drawing-displays-160x104.svg
       description: An interactive flat panel is a giant touchscreen that hangs on a
         wall like a whiteboard. Teachers in schools and colleges write on them
         and run lessons. Companies use them in meeting rooms for video calls,
@@ -140,6 +158,7 @@ hardware:
     rugged-laptops:
       name: Rugged laptops
       class: personal-computers
+      drawing: hardware-drawing-laptops-rugged-160x104.svg
       description: A rugged laptop is a laptop built to survive drops, rain, dust, and
         years of bumping around in a vehicle. Police officers, paramedics,
         firefighters, soldiers, and utility crews use them in patrol cars,
@@ -147,6 +166,7 @@ hardware:
     physical-servers:
       name: Physical servers
       class: physical-servers
+      drawing: hardware-drawing-servers-160x104.svg
       description: A server is a computer that runs a company’s apps, databases,
         websites, and AI models for everyone else. Most sit in racks in data
         centers and server rooms, and smaller rugged ones sit in stores,
@@ -155,6 +175,7 @@ hardware:
     atms:
       name: ATMs
       class: displays-and-terminals
+      drawing: hardware-drawing-atms-160x104.svg
       description: An ATM is a machine that hands out cash and takes deposits without
         a bank teller. Banks and credit unions put them in branch lobbies,
         through walls, and in drive-up lanes. Convenience stores, gas stations,
@@ -162,6 +183,7 @@ hardware:
     pos-terminals:
       name: POS terminals
       class: displays-and-terminals
+      drawing: hardware-drawing-pos-terminals-160x104.svg
       description: A POS terminal is the computer at a checkout counter that rings up
         what you buy and takes your payment. Cashiers use them at staffed lanes
         in grocery stores and other retailers, and restaurant staff use them at
@@ -169,6 +191,7 @@ hardware:
     self-service-kiosks:
       name: Self-service kiosks
       class: displays-and-terminals
+      drawing: hardware-drawing-kiosks-160x104.svg
       description: A self-service kiosk is a machine that lets customers help
         themselves without waiting for staff. Grocery stores, drugstores, and
         convenience stores use self-checkouts so shoppers can scan and pay.
@@ -184,6 +207,7 @@ hardware:
     desk-and-conference-phones:
       name: Desk and conference phones
       class: machines-and-gadgets
+      drawing: hardware-drawing-phones-160x104.svg
       description: A desk phone is a business phone that sits on a desk and connects
         over the office network. Offices put them on desks, at front desks, and
         in conference rooms for calls through their company phone system or
@@ -191,6 +215,7 @@ hardware:
     room-systems:
       name: Room systems
       class: machines-and-gadgets
+      drawing: hardware-drawing-room-systems-160x104.svg
       description: A room system is the camera, microphones, and speakers that turn a
         meeting room into a video call room. Companies mount them under a TV in
         huddle rooms and meeting rooms for video meetings, and clinics use them
@@ -198,6 +223,7 @@ hardware:
     other-embedded:
       name: Other machines and gadgets
       class: machines-and-gadgets
+      drawing: hardware-drawing-embedded-160x104.svg
       description: Some connected machines don’t fit any other device type. They’re
         built for one special job, like satellites that photograph the Earth
         from orbit. Farmers, insurers, governments, and mapmakers use what these
@@ -205,6 +231,7 @@ hardware:
     wearable-computers:
       name: Wearable computers
       class: handhelds-and-wearables
+      drawing: hardware-drawing-wearables-160x104.svg
       description: A wearable computer is a small computer strapped to the wrist,
         forearm, or back of the hand. Warehouse pickers, grocery order pickers,
         and parcel workers wear one so they can read pick lists and scan
@@ -212,6 +239,7 @@ hardware:
     vehicle-mount-computers:
       name: Vehicle-mount computers
       class: displays-and-terminals
+      drawing: hardware-drawing-vehicle-mounts-160x104.svg
       description: A vehicle-mount computer is a rugged computer bolted inside a
         forklift or other work vehicle. Drivers in warehouses, ports, and cold
         storage use them to run warehouse apps from the driver’s seat.
@@ -960,6 +988,7 @@ hardware:
         mac-pro:
           name: Mac Pro
           form_factor: desktops
+          drawing: hardware-drawing-workstations-160x104.svg
           operating_systems:
             - macOS
           status: legacy
@@ -2118,6 +2147,7 @@ hardware:
         apexx:
           name: APEXX workstations
           form_factor: desktops
+          drawing: hardware-drawing-workstations-160x104.svg
           operating_systems:
             - Windows
             - Linux
@@ -2243,6 +2273,7 @@ hardware:
         ct4x:
           name: CT30, CT37, CT40 and CT45
           form_factor: work-handhelds
+          drawing: hardware-drawing-handhelds-rugged-160x104.svg
           operating_systems:
             - Android
           status: current
@@ -2313,6 +2344,7 @@ hardware:
         ct50:
           name: Dolphin CT50
           form_factor: work-handhelds
+          drawing: hardware-drawing-handhelds-rugged-160x104.svg
           operating_systems:
             - Android
           status: legacy
@@ -2474,6 +2506,7 @@ hardware:
         eda:
           name: ScanPal EDA handhelds
           form_factor: work-handhelds
+          drawing: hardware-drawing-handhelds-rugged-160x104.svg
           operating_systems:
             - Android
           status: current
@@ -2995,6 +3028,7 @@ hardware:
         maxhub-interactive-panels:
           name: MAXHUB interactive flat panels
           form_factor: interactive-flat-panels
+          drawing: hardware-drawing-displays-rugged-160x104.svg
           operating_systems:
             - Android (AOSP)
             - Windows
@@ -3835,6 +3869,7 @@ hardware:
         precision-desktop:
           name: Precision desktop workstations
           form_factor: desktops
+          drawing: hardware-drawing-workstations-160x104.svg
           operating_systems:
             - Windows
             - Linux
@@ -3997,6 +4032,7 @@ hardware:
         poweredge:
           name: PowerEdge
           form_factor: physical-servers
+          drawing: hardware-drawing-edge-computers-160x104.svg
           operating_systems:
             - Linux
             - Windows Server
@@ -4095,6 +4131,7 @@ hardware:
         poweredge-edge:
           name: PowerEdge XR
           form_factor: physical-servers
+          drawing: hardware-drawing-edge-computers-160x104.svg
           operating_systems:
             - Linux
             - Windows Server
@@ -5130,6 +5167,7 @@ hardware:
         celsius:
           name: CELSIUS workstations
           form_factor: desktops
+          drawing: hardware-drawing-workstations-160x104.svg
           operating_systems:
             - Windows
             - Linux
@@ -6189,6 +6227,7 @@ hardware:
         z-workstations:
           name: Z workstations
           form_factor: desktops
+          drawing: hardware-drawing-workstations-160x104.svg
           operating_systems:
             - Windows
             - Linux
@@ -6828,6 +6867,7 @@ hardware:
         edgeline:
           name: Edgeline
           form_factor: physical-servers
+          drawing: hardware-drawing-edge-computers-160x104.svg
           operating_systems:
             - Linux
             - Windows Server
@@ -7787,6 +7827,7 @@ hardware:
         thinkstation:
           name: ThinkStation
           form_factor: desktops
+          drawing: hardware-drawing-workstations-160x104.svg
           operating_systems:
             - Windows
             - Linux
@@ -8180,6 +8221,7 @@ hardware:
         thinkedge:
           name: ThinkEdge
           form_factor: physical-servers
+          drawing: hardware-drawing-edge-computers-160x104.svg
           operating_systems:
             - Linux
             - Windows Server
@@ -9513,6 +9555,7 @@ hardware:
         interactive-displays:
           name: Newline interactive and signage displays
           form_factor: interactive-flat-panels
+          drawing: hardware-drawing-displays-rugged-160x104.svg
           operating_systems:
             - Android (AOSP)
             - Windows
@@ -10229,6 +10272,7 @@ hardware:
         workstations:
           name: Puget workstations
           form_factor: desktops
+          drawing: hardware-drawing-workstations-160x104.svg
           operating_systems:
             - Windows
             - Linux
@@ -10673,6 +10717,7 @@ hardware:
         galaxy-xcover:
           name: Galaxy XCover
           form_factor: smartphones
+          drawing: hardware-drawing-smartphones-rugged-160x104.svg
           operating_systems:
             - Android
           status: current
@@ -12172,6 +12217,7 @@ hardware:
         tc5x:
           name: TC5x
           form_factor: work-handhelds
+          drawing: hardware-drawing-handhelds-rugged-160x104.svg
           operating_systems:
             - Android
           status: current
@@ -12251,6 +12297,7 @@ hardware:
         tc2x:
           name: TC2x
           form_factor: work-handhelds
+          drawing: hardware-drawing-handhelds-rugged-160x104.svg
           operating_systems:
             - Android
           status: current
@@ -12379,6 +12426,7 @@ hardware:
         ec5x:
           name: EC5x
           form_factor: work-handhelds
+          drawing: hardware-drawing-handhelds-rugged-160x104.svg
           operating_systems:
             - Android
           status: legacy
@@ -12441,6 +12489,7 @@ hardware:
         ec30:
           name: EC30
           form_factor: work-handhelds
+          drawing: hardware-drawing-handhelds-rugged-160x104.svg
           operating_systems:
             - Android
           status: current
@@ -12565,6 +12614,7 @@ hardware:
         mc3x:
           name: MC3x
           form_factor: work-handhelds
+          drawing: hardware-drawing-handhelds-rugged-160x104.svg
           operating_systems:
             - Android
           status: current
@@ -12632,6 +12682,7 @@ hardware:
         mc2x:
           name: MC2x
           form_factor: work-handhelds
+          drawing: hardware-drawing-handhelds-rugged-160x104.svg
           operating_systems:
             - Android
           status: current
@@ -13097,6 +13148,7 @@ hardware:
         ps20:
           name: PS20 personal shopper
           form_factor: work-handhelds
+          drawing: hardware-drawing-handhelds-rugged-160x104.svg
           operating_systems:
             - Android
           status: current
@@ -13151,6 +13203,7 @@ hardware:
         vc8x:
           name: Vehicle-mounted computers
           form_factor: vehicle-mount-computers
+          drawing: hardware-drawing-vehicle-mounts-rugged-160x104.svg
           operating_systems:
             - Android
             - Windows
@@ -13209,6 +13262,7 @@ hardware:
         cc6000:
           name: CC600 and CC6000
           form_factor: self-service-kiosks
+          drawing: hardware-drawing-kiosks-rugged-160x104.svg
           operating_systems:
             - Android
           status: current
@@ -14139,6 +14193,7 @@ vendors:
     name: AgiBot
   apple:
     name: Apple
+    logo: logo-apple-36x36@2x.png
     description: Apple makes the iPhone, iPad, and Mac computers that many companies
       and schools hand to their people. Office staff work on MacBooks,
       developers and video teams use high-end Macs, and stores, restaurants, and
@@ -14202,6 +14257,7 @@ vendors:
       Bologna, Italy.
   dell:
     name: Dell
+    logo: logo-dell-60x20.svg
     description: Dell makes business laptops, desktops, workstations, rugged laptops
       and tablets, and PowerEdge servers. Offices, schools, hospitals, and data
       centers buy them in bulk, and police, utility, and military crews use its
@@ -14254,6 +14310,7 @@ vendors:
     name: GoGuardian
   google:
     name: Google
+    mdm_product_name: Google endpoint management
     description: Google makes Pixel phones and the Pixel Tablet, its own Android
       devices. Companies hand out Pixels as work phones in retail, healthcare,
       finance, and government, and use the tablet at front desks and in meeting
@@ -14271,12 +14328,14 @@ vendors:
     name: Hapara
   hcl:
     name: HCLSoftware
+    mdm_product_name: HCL BigFix
   hexnode:
     name: Hexnode
   hmd:
     name: HMD Global
   hp:
     name: HP
+    logo: logo-hp-20x20.svg
     description: HP makes business laptops and desktops, workstations, Chromebooks
       for schools, POS terminals, and Poly desk phones and video bars. They’re
       used in offices, schools, hospitals, stores, and engineering firms. HP
@@ -14291,6 +14350,7 @@ vendors:
     name: Hyosung
   ibm:
     name: IBM
+    mdm_product_name: IBM MaaS360
   inventec:
     name: Inventec
   isoftstone:
@@ -14314,6 +14374,7 @@ vendors:
     name: Keyence
   lenovo:
     name: Lenovo
+    logo: logo-lenovo-60x20.svg
     description: Lenovo makes ThinkPad and ThinkCentre business computers,
       ThinkSystem servers, Lenovo Tab tablets, and Motorola phones. It bought
       IBM's PC business, including ThinkPad, in 2005, and Motorola Mobility from
@@ -14324,6 +14385,8 @@ vendors:
     name: ManageEngine
   microsoft:
     name: Microsoft
+    mdm_product_name: Microsoft Intune
+    logo: logo-microsoft-16x16.svg
     description: Microsoft makes Surface laptops and tablets and runs Windows
       desktops from servers and its cloud. Office workers, executives, schools,
       clinics, and field staff use Surface devices, often at companies that run
@@ -14360,6 +14423,7 @@ vendors:
       and Jetson modules go inside robots, drones, and smart cameras.
   omnissa:
     name: Omnissa
+    mdm_product_name: Omnissa Workspace ONE
   osquery:
     name: osquery
   panasonic:
@@ -14391,6 +14455,7 @@ vendors:
       and gateways.
   samsung:
     name: Samsung
+    mdm_product_name: Samsung Knox
     description: Samsung makes Galaxy phones and tablets, from budget and rugged
       models to folding phones, plus touchscreen kiosks. Companies, schools, and
       stores hand Galaxy devices to executives, sales teams, delivery drivers,
@@ -14453,6 +14518,7 @@ vendors:
   zebra:
     name: Zebra Technologies
     short_name: Zebra
+    logo: logo-zebra-240x80@2x.png
     description: Zebra Technologies makes the rugged handhelds, tablets, wearables,
       and label printers used in warehouses, stores, hospitals, and delivery
       vans. Most of its handheld computers trace back to Motorola Solutions'

@@ -20,18 +20,18 @@
 
       <div purpose="product-lines">
         <h2><%= maker.name %> devices by type</h2>
-        <% for (let group of groups) { %>
+        <% for (let productLineGroup of productLineGroups) { %>
         <div purpose="group">
-          <h3><% if (group.formFactorUrl) { %><a href="<%= group.formFactorUrl %>"><%= group.heading %></a><% } else { %><%= group.heading %><% } %></h3>
-          <% if (group.intro) { %><p purpose="group-intro"><%= group.intro %></p><% } %>
+          <h3><% if (productLineGroup.formFactorUrl) { %><a href="<%= productLineGroup.formFactorUrl %>"><%= productLineGroup.heading %></a><% } else { %><%= productLineGroup.heading %><% } %></h3>
+          <% if (productLineGroup.intro) { %><p purpose="group-intro"><%= productLineGroup.intro %></p><% } %>
           <div purpose="cards">
-            <% for (let card of group.cards) { %>
-            <a purpose="card" href="<%= card.url %>">
-              <div purpose="card-frame"><% if (card.drawingUrl) { %><img purpose="card-drawing" src="<%= card.drawingUrl %>" alt=""><% } %></div>
+            <% for (let productLineCard of productLineGroup.productLineCards) { %>
+            <a purpose="card" href="<%= productLineCard.url %>">
+              <div purpose="card-frame"><% if (productLineCard.drawingUrl) { %><img purpose="card-drawing" src="<%= productLineCard.drawingUrl %>" alt=""><% } %></div>
               <span purpose="card-text">
-                <span purpose="card-name"><%= card.name %></span>
-                <span purpose="card-meta"><%= card.models.length > 3 ? card.models.length + ' models' : card.models.join(', ') %></span>
-                <span purpose="card-meta"><%= card.operatingSystems.join(', ') %></span>
+                <span purpose="card-name"><%= productLineCard.name %></span>
+                <span purpose="card-meta"><%= productLineCard.models.length > 3 ? productLineCard.models.length + ' models' : productLineCard.models.join(', ') %></span>
+                <span purpose="card-meta"><%= productLineCard.operatingSystems.join(', ') %></span>
               </span>
             </a>
             <% } %>
@@ -41,27 +41,27 @@
       </div>
 
       <%
-        let hasOtherMdms = toolRows.length > 1;
-        let toolsAreOnlyOption = !hasOtherMdms && makerTools.length > 0;
+        let hasManagementToolsOtherThanFleet = managementTools.length > 1;
+        let makerToolsAreTheOnlyOption = !hasManagementToolsOtherThanFleet && makerTools.length > 0;
       %>
       <div purpose="management">
         <div purpose="section-heading">
           <h2>How <%= maker.name %> devices are managed</h2>
-          <% if (hasOtherMdms) { %>
+          <% if (hasManagementToolsOtherThanFleet) { %>
           <p>These device management tools work with <%= maker.name %> devices.<% if (makerTools.length) { %> <%= maker.name %> also makes its own tools for setting them up and keeping them updated.<% } %></p>
-          <% } else if (toolsAreOnlyOption) { %>
+          <% } else if (makerToolsAreTheOnlyOption) { %>
           <p>Device management tools don't manage <%= maker.name %> devices. You add, update, and monitor them in <%= makerTools.join(', ') %>.</p>
           <% } %>
         </div>
         <div purpose="tiles-group">
-          <%- partial('../../partials/hardware-tools.partial.ejs', { toolRows, makerTools }) %>
+          <%- partial('../../partials/hardware-tools.partial.ejs', { managementTools, makerTools }) %>
         </div>
       </div>
 
       <% if (otherMakers.length) { %>
       <div purpose="related-makers">
         <h3><%= otherMakersHeading %></h3>
-        <p purpose="link-row"><% for (let other of otherMakers) { %><a href="<%= other.url %>"><%= other.name %></a><% } %></p>
+        <p purpose="link-row"><% for (let otherMaker of otherMakers) { %><a href="<%= otherMaker.url %>"><%= otherMaker.name %></a><% } %></p>
       </div>
       <% } %>
 

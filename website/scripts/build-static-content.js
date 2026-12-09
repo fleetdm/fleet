@@ -1747,194 +1747,349 @@ module.exports = {
       //  ╦ ╦╔═╗╦═╗╔╦╗╦ ╦╔═╗╦═╗╔═╗
       //  ╠═╣╠═╣╠╦╝ ║║║║║╠═╣╠╦╝║╣
       //  ╩ ╩╩ ╩╩╚══╩╝╚╩╝╩ ╩╩╚═╚═╝
-      // Validate the hardware data and work out which /hardware pages exist: device, maker and form factor.
+      // Validate the hardware YAML, work out which /hardware pages exist (device, maker and form factor), and add them to builtStaticContent.hardware.
       async()=>{
         let RELATIVE_PATH_TO_HARDWARE_YML_IN_FLEET_REPO = 'website/data/hardware.yml';
         let yaml = await sails.helpers.fs.read(path.join(topLvlRepoPath, RELATIVE_PATH_TO_HARDWARE_YML_IN_FLEET_REPO)).intercept('doesNotExist', (err)=>new Error(`Could not find hardware YAML file at "${RELATIVE_PATH_TO_HARDWARE_YML_IN_FLEET_REPO}".  Was it accidentally moved?  Raw error: `+err.message));
-        let hardwareData = YAML.parse(yaml, {prettyErrors: true});
+        let parsedYaml = YAML.parse(yaml, {prettyErrors: true});
+        for(let requiredKey of ['hardware', 'segments', 'vendors']) {
+          if(!_.isObject(parsedYaml) || !_.isObject(parsedYaml[requiredKey]) || _.isArray(parsedYaml[requiredKey])) {
+            throw new Error(`Could not build hardware configuration from ${RELATIVE_PATH_TO_HARDWARE_YML_IN_FLEET_REPO}. The file must have a top-level "${requiredKey}" dictionary.`);
+          }
+        }
+        for(let requiredKey of ['form_factor_classes', 'form_factors', 'manufacturers']) {
+          if(!_.isObject(parsedYaml.hardware[requiredKey]) || _.isArray(parsedYaml.hardware[requiredKey])) {
+            throw new Error(`Could not build hardware configuration from ${RELATIVE_PATH_TO_HARDWARE_YML_IN_FLEET_REPO}. "hardware" must have a "${requiredKey}" dictionary.`);
+          }
+        }
+        let manufacturers = parsedYaml.hardware.manufacturers;
+        let vendors = parsedYaml.vendors;
+        // Ids are used in page URLs.
+        let URL_SAFE_ID_REGEX = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+        let VALID_SERIES_STATUSES = ['current', 'legacy'];
+        // Lines get a page when they list Fleet or run one of these. Embedded Linux, AOSP Android (no Google services), firmware and RTOS appliances don't count.
+        let OPERATING_SYSTEMS_FLEET_MANAGES = ['macOS', 'iOS', 'iPadOS', 'Windows', 'Windows Server', 'Windows IoT Enterprise', 'Android', 'ChromeOS', 'Linux', 'Ubuntu', 'Pop!_OS', 'SUSE Linux Enterprise', 'Raspberry Pi OS', 'DGX OS'];
+        let filenamesInImagesFolder = await sails.helpers.fs.ls.with({
+          dir: path.join(topLvlRepoPath, 'website/assets/images'),
+          depth: 1,
+          includeDirs: false,
+        });
+        filenamesInImagesFolder = filenamesInImagesFolder.map((imagePath)=>{
+          return path.basename(imagePath);
+        });
 
-        //  ╦  ╦╔═╗╦  ╦╔╦╗╔═╗╔╦╗╔═╗
-        //  ╚╗╔╝╠═╣║  ║ ║║╠═╣ ║ ║╣
-        //   ╚╝ ╩ ╩╩═╝╩═╩╝╩ ╩ ╩ ╚═╝
-        for (let key of ['hardware', 'segments', 'vendors']) {
-          if (!_.isObject(hardwareData) || !_.isObject(hardwareData[key]) || _.isArray(hardwareData[key])) {
-            throw new Error(`Could not build hardware configuration from YAML. The file is missing a top-level "${key}" dictionary.`);
+        // Vendors
+        for(let vendorId of _.keys(vendors)) {
+          for(let expectedStringAttribute of ['name', 'short_name', 'mdm_product_name', 'description', 'logo']) {
+            if(!_.isObject(vendors[vendorId]) || (vendors[vendorId][expectedStringAttribute] !== undefined && !_.isString(vendors[vendorId][expectedStringAttribute]))) {
+              throw new Error(`Could not build hardware configuration from YAML. A vendor (${vendorId}) has an invalid "${expectedStringAttribute}" value. To resolve, change the ${expectedStringAttribute} to be a string or remove it, and try running this script again.`);
+            }
+          }
+          if(vendors[vendorId].logo && !filenamesInImagesFolder.includes(vendors[vendorId].logo)) {
+            throw new Error(`Could not build hardware configuration from YAML. A vendor (${vendorId}) has a logo (${vendors[vendorId].logo}) that doesn't exist in the website/assets/images/ folder. To resolve, add the image or change the logo value.`);
           }
         }
-        let hardware = hardwareData.hardware;
-        let segments = hardwareData.segments;
-        let vendors = hardwareData.vendors;
-        for (let key of ['form_factor_classes', 'form_factors', 'manufacturers']) {
-          if (!_.isObject(hardware[key]) || _.isArray(hardware[key])) {
-            throw new Error(`Could not build hardware configuration from YAML. "hardware" is missing a "${key}" dictionary.`);
+
+        // Form factor classes
+        let formFactorClasses = {};
+        for(let classId of _.keys(parsedYaml.hardware.form_factor_classes)) {
+          let formFactorClass = parsedYaml.hardware.form_factor_classes[classId];
+          if(!_.isObject(formFactorClass) || !formFactorClass.name) {
+            throw new Error(`Could not build hardware configuration from YAML. A form factor class (${classId}) is missing a "name" value. To resolve, add a name to this form factor class and try running this script again.`);
           }
+          if(!_.isString(formFactorClass.name)) {
+            throw new Error(`Could not build hardware configuration from YAML. A form factor class (${classId}) has an invalid "name" value (expected a string, but got: ${typeof formFactorClass.name}). To resolve, change the name to be a string and try running this script again.`);
+          }
+          formFactorClasses[classId] = {
+            id: classId,
+            name: formFactorClass.name,
+            plain: formFactorClass.plain || '',
+          };
         }
-        for (let classId in hardware.form_factor_classes) {
-          if (!_.isString(hardware.form_factor_classes[classId].name) || !hardware.form_factor_classes[classId].name) {
-            throw new Error(`Could not build hardware configuration from YAML. A form factor class (${classId}) is missing a "name".`);
+
+        // Form factors
+        let formFactors = {};
+        for(let formFactorId of _.keys(parsedYaml.hardware.form_factors)) {
+          let formFactor = parsedYaml.hardware.form_factors[formFactorId];
+          if(!formFactorId.match(URL_SAFE_ID_REGEX)) {
+            throw new Error(`Could not build hardware configuration from YAML. A form factor has an id (${formFactorId}) that can't be used in a URL. To resolve, change the id to use only lowercase letters, numbers, and dashes, and try running this script again.`);
           }
+          if(!_.isObject(formFactor) || !formFactor.name) {
+            throw new Error(`Could not build hardware configuration from YAML. A form factor (${formFactorId}) is missing a "name" value. To resolve, add a name to this form factor and try running this script again.`);
+          }
+          if(!_.isString(formFactor.name)) {
+            throw new Error(`Could not build hardware configuration from YAML. A form factor (${formFactorId}) has an invalid "name" value (expected a string, but got: ${typeof formFactor.name}). To resolve, change the name to be a string and try running this script again.`);
+          }
+          if(!formFactorClasses[formFactor.class]) {
+            throw new Error(`Could not build hardware configuration from YAML. A form factor (${formFactorId}) has a "class" value (${formFactor.class}) that is not in form_factor_classes. To resolve, change it to one of: ${_.keys(formFactorClasses).join(', ')}`);
+          }
+          if(formFactor.description !== undefined && !_.isString(formFactor.description)) {
+            throw new Error(`Could not build hardware configuration from YAML. A form factor (${formFactorId}) has an invalid "description" value (expected a string, but got: ${typeof formFactor.description}). To resolve, change the description to be a string or remove it, and try running this script again.`);
+          }
+          // Note: A form factor without a drawing is shown without one.
+          if(formFactor.drawing !== undefined) {
+            if(!_.isString(formFactor.drawing)) {
+              throw new Error(`Could not build hardware configuration from YAML. A form factor (${formFactorId}) has an invalid "drawing" value (expected a string, but got: ${typeof formFactor.drawing}). To resolve, change the drawing to be the filename of an image in the website/assets/images/ folder and try running this script again.`);
+            }
+            if(!filenamesInImagesFolder.includes(formFactor.drawing)) {
+              throw new Error(`Could not build hardware configuration from YAML. A form factor (${formFactorId}) has a drawing (${formFactor.drawing}) that doesn't exist in the website/assets/images/ folder. To resolve, add the image or change the drawing value.`);
+            }
+          }
+          formFactors[formFactorId] = {
+            id: formFactorId,
+            name: formFactor.name,
+            classId: formFactor.class,
+            plain: formFactor.plain || '',
+            // The name as it reads mid-sentence: "Laptops" becomes "laptops", but "POS terminals" and "Wi-Fi access points" keep their capitals.
+            nameInSentence: formFactor.name.replace(/^[A-Z][^A-Z\s]*(?=\s|$)/, (firstWord)=>{
+              return firstWord.toLowerCase();
+            }),
+            description: formFactor.description || '',
+            drawingUrl: formFactor.drawing ? '/images/'+formFactor.drawing : '',
+            productLineKeysWithPages: [],
+          };
         }
-        for (let formFactorId in hardware.form_factors) {
-          let formFactor = hardware.form_factors[formFactorId];
-          if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(formFactorId)) {
-            throw new Error(`Could not build hardware configuration from YAML. A form factor id (${formFactorId}) can't be used in a URL. To resolve, use lowercase letters, numbers and dashes.`);
+
+        // Manufacturers and their series (validation only, lines are built below once the segments are known.)
+        // While we're here, we'll count how many times each series name is used.
+        let timesUsedBySeriesName = {};
+        for(let makerId of _.keys(manufacturers)) {
+          let manufacturer = manufacturers[makerId];
+          if(!makerId.match(URL_SAFE_ID_REGEX)) {
+            throw new Error(`Could not build hardware configuration from YAML. A manufacturer has an id (${makerId}) that can't be used in a URL. To resolve, change the id to use only lowercase letters, numbers, and dashes, and try running this script again.`);
           }
-          if (!_.isString(formFactor.name) || !formFactor.name) {
-            throw new Error(`Could not build hardware configuration from YAML. A form factor (${formFactorId}) is missing a "name".`);
+          if(makerId === 'type') {
+            throw new Error(`Could not build hardware configuration from YAML. A manufacturer has an id (${makerId}) that is reserved for the URLs of form factor pages (/hardware/type/). To resolve, change the id of this manufacturer and try running this script again.`);
           }
-          if (!hardware.form_factor_classes[formFactor.class]) {
-            throw new Error(`Could not build hardware configuration from YAML. A form factor (${formFactorId}) has a "class" (${formFactor.class}) that isn't in form_factor_classes.`);
+          if(!_.isObject(vendors[makerId]) || !vendors[makerId].name) {
+            throw new Error(`Could not build hardware configuration from YAML. A manufacturer (${makerId}) is missing a "name" value in "vendors". To resolve, add a "${makerId}" entry with a name to "vendors" and try running this script again.`);
           }
-          if (formFactor.description !== undefined && !_.isString(formFactor.description)) {
-            throw new Error(`Could not build hardware configuration from YAML. A form factor (${formFactorId}) has an invalid "description" value. To resolve, change it to a string.`);
+          if(!_.isString(vendors[makerId].name)) {
+            throw new Error(`Could not build hardware configuration from YAML. A manufacturer (${makerId}) has an invalid "name" value in "vendors" (expected a string, but got: ${typeof vendors[makerId].name}). To resolve, change the name to be a string and try running this script again.`);
           }
-        }
-        for (let makerId in hardware.manufacturers) {
-          if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(makerId)) {
-            throw new Error(`Could not build hardware configuration from YAML. A manufacturer id (${makerId}) can't be used in a URL. To resolve, use lowercase letters, numbers and dashes.`);
+          if(!_.isObject(manufacturer) || !_.isObject(manufacturer.series) || _.keys(manufacturer.series).length === 0) {
+            throw new Error(`Could not build hardware configuration from YAML. A manufacturer (${makerId}) is missing a "series" value. To resolve, add at least one series to this manufacturer and try running this script again.`);
           }
-          // /hardware/type/… holds the form factor pages.
-          if (makerId === 'type') {
-            throw new Error(`Could not build hardware configuration from YAML. A manufacturer id (${makerId}) collides with the URL of another hardware page.`);
-          }
-          if (!vendors[makerId] || !_.isString(vendors[makerId].name) || !vendors[makerId].name) {
-            throw new Error(`Could not build hardware configuration from YAML. A manufacturer (${makerId}) has no "name" in "vendors".`);
-          }
-          if (!_.isObject(hardware.manufacturers[makerId].series) || !_.size(hardware.manufacturers[makerId].series)) {
-            throw new Error(`Could not build hardware configuration from YAML. A manufacturer (${makerId}) has no "series".`);
-          }
-          for (let formFactorId in (hardware.manufacturers[makerId].form_factor_intros || {})) {
-            if (!hardware.form_factors[formFactorId] || !_.isString(hardware.manufacturers[makerId].form_factor_intros[formFactorId])) {
-              throw new Error(`Could not build hardware configuration from YAML. A manufacturer (${makerId}) has an invalid "form_factor_intros" entry (${formFactorId}). To resolve, key each introduction by a form factor id and make it a string.`);
-            }
-          }
-          for (let seriesId in hardware.manufacturers[makerId].series) {
-            let key = makerId + '/' + seriesId;
-            let series = hardware.manufacturers[makerId].series[seriesId];
-            if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(seriesId)) {
-              throw new Error(`Could not build hardware configuration from YAML. A series id (${key}) can't be used in a URL. To resolve, use lowercase letters, numbers and dashes.`);
-            }
-            if (!_.isString(series.name) || !series.name) {
-              throw new Error(`Could not build hardware configuration from YAML. A series (${key}) is missing a "name".`);
-            }
-            if (!hardware.form_factors[series.form_factor]) {
-              throw new Error(`Could not build hardware configuration from YAML. A series (${key}) has a "form_factor" (${series.form_factor}) that isn't in form_factors.`);
-            }
-            if (series.status !== undefined && !_.contains(['current', 'legacy'], series.status)) {
-              throw new Error(`Could not build hardware configuration from YAML. A series (${key}) has an unsupported "status" (${series.status}). To resolve, change it to "current" or "legacy".`);
-            }
-            if (series.display_name !== undefined && (!_.isString(series.display_name) || !series.display_name)) {
-              throw new Error(`Could not build hardware configuration from YAML. A series (${key}) has an invalid "display_name" value. To resolve, change it to a string or remove it.`);
-            }
-            if (!_.isString(series.used_for) || !series.used_for) {
-              throw new Error(`Could not build hardware configuration from YAML. A series (${key}) is missing a "used_for" value. Its page uses this as the introduction and the meta description.`);
-            }
-            for (let listKey of ['operating_systems', 'models', 'facts']) {
-              if (series[listKey] !== undefined && (!_.isArray(series[listKey]) || !_.every(series[listKey], _.isString))) {
-                throw new Error(`Could not build hardware configuration from YAML. A series (${key}) has an invalid "${listKey}" value. To resolve, change it to a list of strings.`);
+          if(manufacturer.form_factor_intros !== undefined) {
+            for(let formFactorId of _.keys(manufacturer.form_factor_intros)) {
+              if(!formFactors[formFactorId]) {
+                throw new Error(`Could not build hardware configuration from YAML. A manufacturer (${makerId}) has a "form_factor_intros" value for a form factor (${formFactorId}) that is not in form_factors. To resolve, change it to the id of a form factor and try running this script again.`);
+              }
+              if(!_.isString(manufacturer.form_factor_intros[formFactorId])) {
+                throw new Error(`Could not build hardware configuration from YAML. A manufacturer (${makerId}) has an invalid "form_factor_intros" value for ${formFactorId} (expected a string, but got: ${typeof manufacturer.form_factor_intros[formFactorId]}). To resolve, change it to be a string and try running this script again.`);
               }
             }
-            if (series.price_usd !== undefined && (!_.isArray(series.price_usd) || !_.contains([1, 2], series.price_usd.length) || !_.every(series.price_usd, _.isNumber))) {
-              throw new Error(`Could not build hardware configuration from YAML. A series (${key}) has an invalid "price_usd" value. To resolve, change it to a list of one or two numbers.`);
+          }
+          for(let seriesId of _.keys(manufacturer.series)) {
+            let series = manufacturer.series[seriesId];
+            let productLineKey = makerId+'/'+seriesId;
+            if(!seriesId.match(URL_SAFE_ID_REGEX)) {
+              throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has an id that can't be used in a URL. To resolve, change the id to use only lowercase letters, numbers, and dashes, and try running this script again.`);
             }
-            if (series.faq !== undefined && (!_.isArray(series.faq) || !_.every(series.faq, (item)=>_.isObject(item) && _.isString(item.q) && _.isString(item.a)))) {
-              throw new Error(`Could not build hardware configuration from YAML. A series (${key}) has an invalid "faq" value. To resolve, change it to a list of items that each have a "q" and an "a".`);
+            for(let requiredKey of ['name', 'used_for']) {
+              if(!_.isObject(series) || !series[requiredKey]) {
+                throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) is missing a "${requiredKey}" value. To resolve, add a ${requiredKey} to this series and try running this script again.`);
+              }
+              if(!_.isString(series[requiredKey])) {
+                throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has an invalid "${requiredKey}" value (expected a string, but got: ${typeof series[requiredKey]}). To resolve, change the ${requiredKey} to be a string and try running this script again.`);
+              }
             }
-            if (series.managed_with !== undefined) {
-              for (let listKey of ['mdm', 'maker_tools']) {
-                if (series.managed_with[listKey] !== undefined && (!_.isArray(series.managed_with[listKey]) || !_.every(series.managed_with[listKey], _.isString))) {
-                  throw new Error(`Could not build hardware configuration from YAML. A series (${key}) has an invalid "managed_with.${listKey}" value. To resolve, change it to a list of strings.`);
+            if(!formFactors[series.form_factor]) {
+              throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has a "form_factor" value (${series.form_factor}) that is not in form_factors. To resolve, change it to the id of a form factor and try running this script again.`);
+            }
+            if(series.status !== undefined && !VALID_SERIES_STATUSES.includes(series.status)) {
+              throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has an unsupported "status" value (${series.status}). To resolve, change the status to be one of: ${VALID_SERIES_STATUSES.join(', ')}`);
+            }
+            if(series.display_name !== undefined && (!series.display_name || !_.isString(series.display_name))) {
+              throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has an invalid "display_name" value. To resolve, change the display_name to be a string or remove it, and try running this script again.`);
+            }
+            for(let keyOfExpectedListOfStrings of ['operating_systems', 'models', 'facts']) {
+              if(series[keyOfExpectedListOfStrings] !== undefined && (!_.isArray(series[keyOfExpectedListOfStrings]) || !_.every(series[keyOfExpectedListOfStrings], _.isString))) {
+                throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has an invalid "${keyOfExpectedListOfStrings}" value. To resolve, change ${keyOfExpectedListOfStrings} to be a list of strings and try running this script again.`);
+              }
+            }
+            if(series.drawing !== undefined) {
+              if(!_.isString(series.drawing)) {
+                throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has an invalid "drawing" value (expected a string, but got: ${typeof series.drawing}). To resolve, change the drawing to be the filename of an image in the website/assets/images/ folder, or remove it to use the form factor's drawing, and try running this script again.`);
+              }
+              if(!filenamesInImagesFolder.includes(series.drawing)) {
+                throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has a drawing (${series.drawing}) that doesn't exist in the website/assets/images/ folder. To resolve, add the image or change the drawing value.`);
+              }
+            }
+            if(series.price_usd !== undefined) {
+              if(!_.isArray(series.price_usd) || ![1, 2].includes(series.price_usd.length) || !_.every(series.price_usd, _.isNumber)) {
+                throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has an invalid "price_usd" value. To resolve, change price_usd to be a list of one number (a price) or two numbers (a price range) and try running this script again.`);
+              }
+            }
+            if(series.faq !== undefined) {
+              if(!_.isArray(series.faq)) {
+                throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has an invalid "faq" value. To resolve, change faq to be a list of questions and try running this script again.`);
+              }
+              for(let question of series.faq) {
+                if(!_.isObject(question) || !_.isString(question.q) || !_.isString(question.a)) {
+                  throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has a question in its "faq" (${util.inspect(question)}) that is missing a "q" or "a" value, or has one that isn't a string. To resolve, give every question a "q" and an "a" and try running this script again.`);
                 }
               }
             }
+            if(series.managed_with !== undefined) {
+              for(let keyOfExpectedListOfStrings of ['mdm', 'maker_tools']) {
+                if(series.managed_with[keyOfExpectedListOfStrings] !== undefined && (!_.isArray(series.managed_with[keyOfExpectedListOfStrings]) || !_.every(series.managed_with[keyOfExpectedListOfStrings], _.isString))) {
+                  throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has an invalid "managed_with.${keyOfExpectedListOfStrings}" value. To resolve, change it to be a list of strings and try running this script again.`);
+                }
+              }
+            }
+            let lowerCaseSeriesName = series.name.toLowerCase();
+            timesUsedBySeriesName[lowerCaseSeriesName] = (timesUsedBySeriesName[lowerCaseSeriesName] || 0) + 1;
           }
         }
 
-        // Sub-segments, keyed by "<maker-id>/<series-id>". A segment without sub-segments carries the same keys itself.
-        let allSubSegments = [];
-        let subSegmentsBySeriesKey = {};
-        for (let segmentId in segments) {
-          let segment = segments[segmentId];
-          if (!_.isString(segment.name) || !segment.name) {
-            throw new Error(`Could not build hardware configuration from YAML. A segment (${segmentId}) is missing a "name".`);
+        // Segments
+        let segmentAndSubSegmentNames = [];
+        let subSegmentsByProductLineKey = {};
+        for(let segmentId of _.keys(parsedYaml.segments)) {
+          let segment = parsedYaml.segments[segmentId];
+          if(!_.isObject(segment) || !segment.name || !_.isString(segment.name)) {
+            throw new Error(`Could not build hardware configuration from YAML. A segment (${segmentId}) is missing a "name" value, or has one that isn't a string. To resolve, add a name to this segment and try running this script again.`);
           }
-          let subSegments = segment.sub_segments ? _.map(segment.sub_segments, (sub, subId)=>_.extend({id: subId}, sub)) : [_.extend({id: segmentId}, segment)];
-          for (let sub of subSegments) {
-            if (!_.isString(sub.name) || !sub.name) {
-              throw new Error(`Could not build hardware configuration from YAML. A sub-segment (${segmentId}: ${sub.id}) is missing a "name".`);
+          segmentAndSubSegmentNames.push(segment.name);
+          // A segment without sub-segments counts devices itself, so we'll treat it as its own sub-segment.
+          let subSegments = [];
+          if(segment.sub_segments) {
+            for(let subSegmentId of _.keys(segment.sub_segments)) {
+              subSegments.push(_.extend({id: subSegmentId}, segment.sub_segments[subSegmentId]));
             }
-            allSubSegments.push({ name: sub.name, segmentName: segment.name });
-            for (let seriesKey in (sub.hardware_units_millions || {})) {
-              let [makerId, seriesId] = seriesKey.split('/');
-              if (!hardware.manufacturers[makerId] || !hardware.manufacturers[makerId].series[seriesId]) {
-                throw new Error(`Could not build hardware configuration from YAML. A sub-segment (${segmentId}: ${sub.id}) counts devices for a series (${seriesKey}) that isn't in "hardware".`);
+          } else {
+            subSegments.push(_.extend({id: segmentId}, segment));
+          }
+          for(let subSegment of subSegments) {
+            if(!subSegment.name || !_.isString(subSegment.name)) {
+              throw new Error(`Could not build hardware configuration from YAML. A sub-segment (${segmentId}: ${subSegment.id}) is missing a "name" value, or has one that isn't a string. To resolve, add a name to this sub-segment and try running this script again.`);
+            }
+            segmentAndSubSegmentNames.push(subSegment.name);
+            for(let productLineKey of _.keys(subSegment.hardware_units_millions || {})) {
+              let makerId = productLineKey.split('/')[0];
+              let seriesId = productLineKey.split('/')[1];
+              if(!manufacturers[makerId] || !manufacturers[makerId].series[seriesId]) {
+                throw new Error(`Could not build hardware configuration from YAML. A sub-segment (${segmentId}: ${subSegment.id}) has a "hardware_units_millions" value for a series (${productLineKey}) that is not in "hardware". To resolve, change it to "<manufacturer id>/<series id>" for an existing series, or remove it, and try running this script again.`);
               }
-              if (!_.isNumber(sub.hardware_units_millions[seriesKey])) {
-                throw new Error(`Could not build hardware configuration from YAML. A sub-segment (${segmentId}: ${sub.id}) has an invalid device count for ${seriesKey}. To resolve, change it to a number.`);
+              if(!_.isNumber(subSegment.hardware_units_millions[productLineKey])) {
+                throw new Error(`Could not build hardware configuration from YAML. A sub-segment (${segmentId}: ${subSegment.id}) has an invalid "hardware_units_millions" value for ${productLineKey} (expected a number, but got: ${typeof subSegment.hardware_units_millions[productLineKey]}). To resolve, change it to be a number and try running this script again.`);
               }
-              subSegmentsBySeriesKey[seriesKey] = subSegmentsBySeriesKey[seriesKey] || [];
-              subSegmentsBySeriesKey[seriesKey].push({
-                id: sub.id,
+              if(!subSegmentsByProductLineKey[productLineKey]) {
+                subSegmentsByProductLineKey[productLineKey] = [];
+              }
+              subSegmentsByProductLineKey[productLineKey].push({
+                id: subSegment.id,
                 segmentName: segment.name,
-                name: sub.name,
-                plain: sub.plain || '',
-                situation: sub.situation || '',
-                unitsMillions: sub.hardware_units_millions[seriesKey],
+                name: subSegment.name,
+                plain: subSegment.plain || '',
+                situation: subSegment.situation || '',
+                unitsMillions: subSegment.hardware_units_millions[productLineKey],
               });
             }
           }
         }
 
-        //  ╔╗ ╦ ╦╦╦  ╔╦╗
-        //  ╠╩╗║ ║║║   ║║
-        //  ╚═╝╚═╝╩╩═╝═╩╝
-        let formFactorClasses = _.mapValues(hardware.form_factor_classes, (formFactorClass, id)=>({id, name: formFactorClass.name, plain: formFactorClass.plain || ''}));
-        let formFactors = _.mapValues(hardware.form_factors, (formFactor, id)=>({
-          id,
-          name: formFactor.name,
-          classId: formFactor.class,
-          plain: formFactor.plain || '',
-          // Mid-sentence form: "Other laptops", but "Other POS terminals" and "Other Wi-Fi access points" keep their capitals.
-          nameInSentence: formFactor.name.replace(/^[A-Z][^A-Z\s]*(?=\s|$)/, (word)=>word.toLowerCase()),
-          description: formFactor.description || '',
-          lineKeysWithPages: [],
-        }));
+        // The words used in form factor and segment names, without their plural or past tense endings.
+        // A series named only with these ("Self-checkout", "POS terminals") has a generic name, so its page adds the maker: "NCR self-checkout".
+        let genericWords = [];
+        for(let formFactorOrSegmentName of _.pluck(formFactors, 'name').concat(segmentAndSubSegmentNames)) {
+          for(let word of formFactorOrSegmentName.toLowerCase().split(/[\s,()\/-]+/)) {
+            genericWords.push(word.replace(/(s|ed)$/, ''));
+          }
+        }
 
-        // Words from the type and segment names. A series named only with these ("Self-checkout", "POS terminals") is generic, so headings add the maker: "NCR self-checkout".
-        let genericWords = _.flatten(_.pluck(_.values(formFactors), 'name').concat(_.pluck(allSubSegments, 'name'), _.pluck(allSubSegments, 'segmentName')).map((name)=>name.toLowerCase().split(/[\s,()\/-]+/))).map((word)=>word.replace(/(s|ed)$/, ''));
-        // A name two or more makers use ("Education Chromebooks", "ATMs") is generic too.
-        let seriesNameCounts = _.countBy(_.flatten(_.map(hardware.manufacturers, (manufacturer)=>_.map(manufacturer.series, (series)=>series.name.toLowerCase()))));
+        // Makers and product lines
         let makers = {};
-        let lines = {};
-        for (let makerId in hardware.manufacturers) {
-          let vendor = vendors[makerId];
-          let makerName = vendor.short_name || vendor.name;
-          makers[makerId] = {
-            id: makerId,
-            name: makerName,
-            description: vendor.description || '',
-            // The introduction above each group of lines on the maker's page, by form factor.
-            formFactorIntros: hardware.manufacturers[makerId].form_factor_intros || {},
-            lineKeysWithPages: [],
-          };
-          for (let seriesId in hardware.manufacturers[makerId].series) {
-            let key = makerId + '/' + seriesId;
-            let series = hardware.manufacturers[makerId].series[seriesId];
+        let productLines = {};
+        let mdmNames = {};
+        for(let makerId of _.keys(manufacturers)) {
+          let manufacturer = manufacturers[makerId];
+          let makerName = vendors[makerId].short_name || vendors[makerId].name;
+          let productLineKeysWithPages = [];
+          for(let seriesId of _.keys(manufacturer.series)) {
+            let series = manufacturer.series[seriesId];
+            let productLineKey = makerId+'/'+seriesId;
+            let operatingSystems = series.operating_systems || [];
             let managedWith = series.managed_with || {};
-            let subSegments = _.sortBy(subSegmentsBySeriesKey[key] || [], (sub)=>-sub.unitsMillions);
-            let nameWithoutBrackets = series.name.replace(/\s*\(.*?\)/g, '');
-            let startsWithMakerName = _.startsWith(series.name.toLowerCase(), makerName.toLowerCase().split(' ')[0]);
-            let line = {
-              key,
+            let mdmIds = managedWith.mdm || [];
+            // Only devices Fleet manages get pages: the line lists Fleet, or runs an operating system Fleet manages.
+            // (The operating systems cover iPhone, Android, ChromeOS and similar lines that don't list Fleet yet.)
+            if(!mdmIds.includes('fleet') && _.intersection(operatingSystems, OPERATING_SYSTEMS_FLEET_MANAGES).length === 0) {
+              continue;
+            }
+            let subSegments = _.sortBy(subSegmentsByProductLineKey[productLineKey] || [], (subSegment)=>{
+              return -subSegment.unitsMillions;
+            });
+            let lowerCaseSeriesName = series.name.toLowerCase();
+            let seriesNameWithoutBrackets = series.name.replace(/\s*\(.*?\)/g, '');
+
+            // The data has no grammatical number, so guess: a list of models ("CT40 and CT45") or a plural last word ("cameras" yes, "T series" no).
+            // A "plural" value in the YAML wins.
+            let seriesNameIsListOfModels = !!seriesNameWithoutBrackets.match(/,| and /);
+            let isPlural = seriesNameIsListOfModels || (!!_.last(seriesNameWithoutBrackets.split(' ')).match(/[a-rt-zA-RT-Z]s$/) && !series.name.match(/series$/i));
+            if(series.plural !== undefined) {
+              isPlural = !!series.plural;
+            }
+
+            // A name is generic if two or more makers use it ("Education Chromebooks", "ATMs"), or if it is made up of generic words.
+            let seriesNameStartsWithMakerName = _.startsWith(lowerCaseSeriesName, makerName.toLowerCase().split(' ')[0]);
+            let seriesNameIsMadeOfGenericWords = _.every(lowerCaseSeriesName.split(/[\s-]+/), (word)=>{
+              return genericWords.includes(word.replace(/(s|ed)$/, ''));
+            });
+            let isGenericName = !seriesNameStartsWithMakerName && (timesUsedBySeriesName[lowerCaseSeriesName] > 1 || seriesNameIsMadeOfGenericWords);
+
+            // The name used in headings, like "What is the Zebra TC7x?" and "What are Panasonic Toughbook tablets?"
+            let displayName = series.name;
+            if(!seriesNameStartsWithMakerName) {
+              displayName = makerName+' '+series.name;
+            }
+            if(isGenericName) {
+              // Lowercase the first word of a generic name ("NCR self-checkout"), unless the name has other capitals or the first word isn't a generic one.
+              let firstWordOfSeriesNameMatch = series.name.match(/^[A-Z][^A-Z\s]*(?=[\s-]|$)/);
+              if(firstWordOfSeriesNameMatch) {
+                let firstWordOfSeriesName = firstWordOfSeriesNameMatch[0];
+                let restOfSeriesName = series.name.slice(firstWordOfSeriesName.length);
+                if(!restOfSeriesName.match(/[A-Z]/) && genericWords.includes(firstWordOfSeriesName.toLowerCase().split('-')[0].replace(/(s|ed)$/, ''))) {
+                  displayName = makerName+' '+firstWordOfSeriesName.toLowerCase()+restOfSeriesName;
+                }
+              }
+            }
+            // A "display_name" in the YAML fixes names these rules get wrong, like "Lenovo Motorola moto g".
+            if(series.display_name) {
+              displayName = series.display_name;
+            }
+            // Plural names and cloud services don't take an article: "What are Panasonic Toughbook tablets?", "What is Microsoft Dev Box?"
+            let nameInSentence = 'the '+displayName;
+            if((isPlural && !seriesNameIsListOfModels) || formFactors[series.form_factor].classId === 'virtual') {
+              nameInSentence = displayName;
+            }
+            // A price note that is about licensing is shown on the device page as "License:".
+            let licenseNote = '';
+            if(series.price_note && series.price_note.match(/licen[cs]e|subscription|upgrade/i)) {
+              licenseNote = series.price_note;
+            }
+
+            for(let mdmId of mdmIds) {
+              // Management tools are named by product, not company, for vendors that sell more than one thing.
+              // An id that isn't in "vendors" is already the tool's name.
+              mdmNames[mdmId] = mdmId;
+              if(vendors[mdmId]) {
+                mdmNames[mdmId] = vendors[mdmId].mdm_product_name || vendors[mdmId].short_name || vendors[mdmId].name;
+              }
+            }
+
+            productLines[productLineKey] = {
+              key: productLineKey,
               id: seriesId,
               makerId,
               makerName,
               name: series.name,
-              displayName: startsWithMakerName ? series.name : makerName + ' ' + series.name,
-              isGenericName: !startsWithMakerName && (seriesNameCounts[series.name.toLowerCase()] > 1 || series.name.toLowerCase().split(/[\s-]+/).every((word)=>_.contains(genericWords, word.replace(/(s|ed)$/, '')))),
+              displayName,
+              isGenericName,
               formFactorId: series.form_factor,
               status: series.status || 'current',
-              operatingSystems: series.operating_systems || [],
+              operatingSystems,
               models: series.models || [],
               looksLike: series.looks_like || '',
               imagine: series.imagine || '',
@@ -1942,134 +2097,69 @@ module.exports = {
               facts: series.facts || [],
               priceUsd: series.price_usd || null,
               priceNote: series.price_note || '',
-              licenseNote: /licen[cs]e|subscription|upgrade/i.test(series.price_note || '') ? series.price_note : '',
+              licenseNote,
               makerLocked: series.maker_locked || '',
-              mdmIds: managedWith.mdm || [],
+              mdmIds,
               makerTools: managedWith.maker_tools || [],
               enrollment: managedWith.enrollment || '',
               howToTell: series.how_to_tell || '',
               faq: series.faq || [],
-              image: series.image || '',
+              // A line uses its form factor's drawing unless it has its own.
+              drawingUrl: series.drawing ? '/images/'+series.drawing : formFactors[series.form_factor].drawingUrl,
               subSegments,
-              unitsMillions: _.sum(subSegments, (sub)=>sub.unitsMillions),
-              // The data has no grammatical number yet, so guess: a list of models ("CT40 and CT45") or a plural last word ("cameras" yes, "T series" no). A `plural` field in the data wins.
-              isPlural: series.plural !== undefined ? !!series.plural : /,| and /.test(nameWithoutBrackets) || (/[a-rt-zA-RT-Z]s$/.test(_.last(nameWithoutBrackets.split(' '))) && !/series$/i.test(series.name)),
+              unitsMillions: _.sum(subSegments, (subSegment)=>{
+                return subSegment.unitsMillions;
+              }),
+              isPlural,
+              nameInSentence,
             };
-            // For headings like "What is the Zebra TC7x?", "What are Panasonic Toughbook tablets?" and "What are the Brady CT40 and CT45?".
-            if (line.isGenericName) {
-              line.displayName = makerName + ' ' + series.name.replace(/^[A-Z][^A-Z\s]*(?=[\s-]|$)/, (word)=>(/[A-Z]/.test(series.name.slice(word.length)) || !_.contains(genericWords, word.toLowerCase().split('-')[0].replace(/(s|ed)$/, '')) ? word : word.toLowerCase()));
-            }
-            // `display_name` fixes names the rules get wrong, like "Lenovo Motorola moto g".
-            line.displayName = series.display_name || line.displayName;
-            // Cloud services are products, not things, so no article: "What is Microsoft Dev Box?"
-            line.nameInSentence = ((line.isPlural && !/,| and /.test(nameWithoutBrackets)) || formFactors[series.form_factor].classId === 'virtual' ? '' : 'the ') + line.displayName;
-            lines[key] = line;
-            makers[makerId].lineKeysWithPages.push(key);
-            formFactors[series.form_factor].lineKeysWithPages.push(key);
-          }
-        }
+            productLineKeysWithPages.push(productLineKey);
+            formFactors[series.form_factor].productLineKeysWithPages.push(productLineKey);
+          }//∞
 
-        // Only devices Fleet manages get pages: the line lists Fleet, or runs an OS Fleet manages.
-        // The OS test covers iPhone, Android, ChromeOS and similar lines that the data doesn't list Fleet for yet.
-        // Embedded Linux, AOSP Android (no Google services), firmware and RTOS appliances don't count.
-        let fleetManagedOs = /^(macOS|iOS|iPadOS|Windows|Windows Server|Windows IoT Enterprise|Android|ChromeOS|Linux|Ubuntu|Pop!_OS|SUSE Linux Enterprise|Raspberry Pi OS|DGX OS)$/;
-        for (let formFactorId in formFactors) {
-          let formFactor = formFactors[formFactorId];
-          let droppedLines = formFactor.lineKeysWithPages.map((key)=>lines[key]).filter((line)=>!_.contains(line.mdmIds, 'fleet') && !line.operatingSystems.some((os)=>fleetManagedOs.test(os)));
-          for (let line of droppedLines) {
-            delete lines[line.key];
-            makers[line.makerId].lineKeysWithPages = _.without(makers[line.makerId].lineKeysWithPages, line.key);
-            formFactor.lineKeysWithPages = _.without(formFactor.lineKeysWithPages, line.key);
-          }
-        }
-
-        // A maker gets a page when 2+ of its lines have pages. With exactly 1, its URL is that device page.
-        for (let makerId in makers) {
-          let maker = makers[makerId];
-          if (!maker.lineKeysWithPages.length) {
-            delete makers[makerId];
+          // A maker with no lines that have pages is left out.
+          if(productLineKeysWithPages.length === 0) {
             continue;
           }
-          maker.lineKeysWithPages = _.sortBy(maker.lineKeysWithPages, (key)=>-lines[key].unitsMillions);
-          maker.hasPage = maker.lineKeysWithPages.length >= 2;
-          maker.redirectTo = maker.lineKeysWithPages.length === 1 ? '/hardware/' + maker.lineKeysWithPages[0] : '';
-          maker.url = maker.hasPage ? '/hardware/' + makerId : maker.redirectTo;
-        }
-        for (let formFactorId in formFactors) {
-          let formFactor = formFactors[formFactorId];
-          formFactor.lineKeysWithPages = _.sortBy(formFactor.lineKeysWithPages, (key)=>-lines[key].unitsMillions);
-          formFactor.hasPage = formFactor.lineKeysWithPages.length >= 1;
-          formFactor.url = formFactor.hasPage ? '/hardware/type/' + formFactorId : '';
-        }
-
-        // Management tools are named by product, not company, for vendors that sell more than one thing.
-        // An id that isn't in "vendors" is already the tool's name.
-        let productNames = { microsoft: 'Microsoft Intune', omnissa: 'Omnissa Workspace ONE', google: 'Google endpoint management', ibm: 'IBM MaaS360', hcl: 'HCL BigFix', samsung: 'Samsung Knox' };
-        let mdmNames = {};
-        for (let key in lines) {
-          for (let mdmId of lines[key].mdmIds) {
-            mdmNames[mdmId] = productNames[mdmId] || (vendors[mdmId] && (vendors[mdmId].short_name || vendors[mdmId].name)) || mdmId;
+          // A maker gets a page when two or more of its lines have pages. With exactly one, its URL is that device page.
+          let makerHasPage = productLineKeysWithPages.length >= 2;
+          let redirectTo = '';
+          if(!makerHasPage) {
+            redirectTo = '/hardware/'+productLineKeysWithPages[0];
           }
+          makers[makerId] = {
+            id: makerId,
+            name: makerName,
+            description: vendors[makerId].description || '',
+            // The introduction above each group of lines on the maker's page, by form factor.
+            formFactorIntros: manufacturer.form_factor_intros || {},
+            productLineKeysWithPages: _.sortBy(productLineKeysWithPages, (productLineKey)=>{
+              return -productLines[productLineKey].unitsMillions;
+            }),
+            hasPage: makerHasPage,
+            redirectTo,
+            url: makerHasPage ? '/hardware/'+makerId : redirectTo,
+            logoUrl: vendors[makerId].logo ? '/images/'+vendors[makerId].logo : '',
+          };
+        }//∞
+
+        // Now that we know which lines have pages, work out which form factors have a page.
+        for(let formFactor of _.values(formFactors)) {
+          formFactor.productLineKeysWithPages = _.sortBy(formFactor.productLineKeysWithPages, (productLineKey)=>{
+            return -productLines[productLineKey].unitsMillions;
+          });
+          formFactor.hasPage = formFactor.productLineKeysWithPages.length >= 1;
+          formFactor.url = formFactor.hasPage ? '/hardware/type/'+formFactor.id : '';
         }
 
-        // Device drawings: one per kind of device, chosen by form factor and, for a few, by the maker or line name.
-        // A form factor that isn't listed here has no drawing yet, and its `drawingUrl` is empty.
-        // > Each entry: [[[pattern on "<maker-id>/<series-id> <name>", kind], …], default kind]
-        let drawingKindsByFormFactor = {
-          'laptops': [[], 'laptops'],
-          'rugged-laptops': [[], 'laptops'],
-          'desktops': [[[/workstation|thinkstation|precision|mac-pro|mac-studio|z-by-hp/, 'workstations'], [/chromebox/, 'media-players']], 'desktops'],
-          'deskside-compute-boxes': [[], 'workstations'],
-          'smartphones': [[], 'smartphones'],
-          'tablets': [[], 'tablets'],
-          'rugged-tablets': [[], 'tablets'],
-          'work-handhelds': [[], 'handhelds'],
-          'ultra-rugged-handhelds': [[], 'handhelds'],
-          'wearable-computers': [[], 'wearables'],
-          'vehicle-mount-computers': [[], 'vehicle-mounts'],
-          'pos-terminals': [[], 'pos-terminals'],
-          'self-service-kiosks': [[], 'kiosks'],
-          'atms': [[], 'atms'],
-          'displays': [[], 'displays'],
-          'interactive-flat-panels': [[], 'displays'],
-          'media-players': [[], 'media-players'],
-          'physical-servers': [[[/edge/, 'edge-computers']], 'servers'],
-          'industrial-pcs-and-edge-gateways': [[], 'edge-computers'],
-          'switches': [[], 'network'],
-          'industrial-switches': [[], 'network'],
-          'routers-and-sd-wan': [[], 'network'],
-          'firewalls': [[], 'network'],
-          'virtual-servers': [[], 'virtual'],
-          'virtual-desktops': [[], 'virtual'],
-          'security-cameras': [[], 'cameras'],
-          'desk-and-conference-phones': [[], 'phones'],
-          'room-systems': [[], 'room-systems'],
-          'mobile-robots': [[], 'robot'],
-          'other-embedded': [[[/raspberry-pi/, 'single-board-computers']], 'embedded'],
+        // Note: Only makers and lines that have a URL are included. `productLines` are the device pages, keyed by "<maker id>/<series id>".
+        builtStaticContent.hardware = {
+          formFactorClasses,
+          formFactors,
+          makers,
+          productLines,
+          mdmNames,
         };
-        let imageFilenames = require('fs').readdirSync(path.resolve(sails.config.appPath, 'assets/images'));
-        for (let formFactorOrLine of _.values(formFactors).concat(_.values(lines))) {
-          let formFactorId = formFactorOrLine.formFactorId || formFactorOrLine.id;
-          let lineText = formFactorOrLine.key ? (formFactorOrLine.key + ' ' + formFactorOrLine.name).toLowerCase() : '';
-          let drawingKinds = drawingKindsByFormFactor[formFactorId];
-          if (formFactorOrLine.image || !drawingKinds) {
-            formFactorOrLine.drawingUrl = formFactorOrLine.image || '';
-            continue;
-          }
-          let drawingKind = (_.find(drawingKinds[0], (patternAndKind)=>patternAndKind[0].test(lineText)) || [undefined, drawingKinds[1]])[1];
-          // Rugged lines get the dark body with bumpers, where that drawing exists.
-          let isRugged = /^(ultra-)?rugged-/.test(formFactorId) || _.contains(['zebra', 'brady', 'panasonic', 'getac'], formFactorOrLine.makerId) || /rugged|toughbook|xcover|active/.test(lineText);
-          let ruggedFilename = 'hardware-drawing-' + drawingKind + '-rugged-160x104.svg';
-          formFactorOrLine.drawingUrl = '/images/' + (isRugged && _.contains(imageFilenames, ruggedFilename) ? ruggedFilename : 'hardware-drawing-' + drawingKind + '-160x104.svg');
-        }
-        // Maker logos: a logo already in assets/images, named logo-<maker-id>-<width>x<height>.
-        for (let maker of _.values(makers)) {
-          let logoFilename = _.find(imageFilenames, (filename)=>new RegExp('^logo-' + _.escapeRegExp(maker.id) + '-\\d+x\\d+(@2x)?\\.(png|svg)$').test(filename));
-          maker.logoUrl = logoFilename ? '/images/' + logoFilename : '';
-        }
-
-        // Only makers and lines that have a URL are kept: `lines` holds the device pages, keyed by "<maker-id>/<series-id>".
-        builtStaticContent.hardware = {formFactorClasses, formFactors, makers, lines, mdmNames};
         builtStaticContent.hardwareYmlRepoPath = RELATIVE_PATH_TO_HARDWARE_YML_IN_FLEET_REPO;
       },
       //

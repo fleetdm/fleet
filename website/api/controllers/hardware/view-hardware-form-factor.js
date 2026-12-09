@@ -30,43 +30,44 @@ module.exports = {
     if (!_.isObject(sails.config.builtStaticContent) || !_.isObject(sails.config.builtStaticContent.hardware)) {
       throw {badConfig: 'builtStaticContent.hardware'};
     }
-    let data = sails.config.builtStaticContent.hardware;
-    let formFactor = data.formFactors[formFactorId];
+    let hardwareConfig = sails.config.builtStaticContent.hardware;
+    let formFactor = hardwareConfig.formFactors[formFactorId];
     if (!formFactor || !formFactor.hasPage) {
       throw 'notFound';
     }
-    let formFactorClass = data.formFactorClasses[formFactor.classId] || { name: '' };
-    let lines = formFactor.lineKeysWithPages.map((key)=>data.lines[key]);
+    let formFactorClass = hardwareConfig.formFactorClasses[formFactor.classId] || { name: '' };
+    let productLinesWithThisFormFactor = formFactor.productLineKeysWithPages.map((productLineKey)=>hardwareConfig.productLines[productLineKey]);
 
-    let cards = [];
-    for (let line of lines) {
-      cards.push({
-        name: line.displayName,
-        url: '/hardware/' + line.key,
-        models: line.models,
-        operatingSystems: line.operatingSystems,
-        isLegacy: line.status === 'legacy',
-        drawingUrl: line.drawingUrl,
+    let productLineCards = [];
+    for (let productLine of productLinesWithThisFormFactor) {
+      productLineCards.push({
+        name: productLine.displayName,
+        url: '/hardware/' + productLine.key,
+        models: productLine.models,
+        operatingSystems: productLine.operatingSystems,
+        isLegacy: productLine.status === 'legacy',
+        drawingUrl: productLine.drawingUrl,
       });
     }
 
-    let unitsBySub = {};
-    for (let line of lines) {
-      for (let sub of line.subSegments) {
-        unitsBySub[sub.id] = unitsBySub[sub.id] || _.extend({ units: 0 }, _.pick(sub, ['name', 'segmentName', 'plain', 'situation']));
-        unitsBySub[sub.id].units += sub.unitsMillions;
+    // The places these product lines are used, with the most devices first.
+    let subSegmentTotalsById = {};
+    for (let productLine of productLinesWithThisFormFactor) {
+      for (let subSegment of productLine.subSegments) {
+        subSegmentTotalsById[subSegment.id] = subSegmentTotalsById[subSegment.id] || _.extend({ unitsMillions: 0 }, _.pick(subSegment, ['name', 'segmentName', 'plain', 'situation']));
+        subSegmentTotalsById[subSegment.id].unitsMillions += subSegment.unitsMillions;
       }
     }
-    let subSegments = _.sortBy(_.values(unitsBySub), (sub)=>-sub.units);
+    let subSegments = _.sortBy(_.values(subSegmentTotalsById), (subSegment)=>-subSegment.unitsMillions);
 
-    let mdmCounts = _.countBy(_.flatten(lines.map((line)=>line.mdmIds)));
+    let numberOfProductLinesByMdmId = _.countBy(_.flatten(_.pluck(productLinesWithThisFormFactor, 'mdmIds')));
     // Tools are listed as text, not logos (legal, and we don't advertise competitors). Fleet first, then Microsoft, then by how many lines list them.
-    let otherMdmIds = _.sortBy(_.keys(mdmCounts).filter((id)=>id !== 'fleet'), (id)=>id === 'microsoft' ? -Infinity : -mdmCounts[id]);
+    let mdmIdsOtherThanFleet = _.sortBy(_.keys(numberOfProductLinesByMdmId).filter((mdmId)=>mdmId !== 'fleet'), (mdmId)=>mdmId === 'microsoft' ? -Infinity : -numberOfProductLinesByMdmId[mdmId]);
 
-    let siblings = [];
-    for (let other of _.values(data.formFactors)) {
-      if (other.classId === formFactor.classId && other.id !== formFactorId && other.hasPage) {
-        siblings.push({ name: other.name, url: other.url });
+    let otherFormFactorsInThisClass = [];
+    for (let otherFormFactor of _.values(hardwareConfig.formFactors)) {
+      if (otherFormFactor.classId === formFactor.classId && otherFormFactor.id !== formFactorId && otherFormFactor.hasPage) {
+        otherFormFactorsInThisClass.push({ name: otherFormFactor.name, url: otherFormFactor.url });
       }
     }
 
@@ -75,10 +76,10 @@ module.exports = {
       formFactorClassName: formFactorClass.name,
       drawingUrl: formFactor.drawingUrl,
       productLinesHeading: (formFactor.name.replace(/s$/, '')) + ' product lines',
-      cards,
+      productLineCards,
       subSegments,
-      toolRows: [{ name: 'Fleet' }].concat(otherMdmIds.map((id)=>({ name: data.mdmNames[id] }))),
-      siblings,
+      managementTools: [{ name: 'Fleet' }].concat(mdmIdsOtherThanFleet.map((mdmId)=>({ name: hardwareConfig.mdmNames[mdmId] }))),
+      otherFormFactorsInThisClass,
       pageTitleForMeta: `${formFactor.name}`,
       pageDescriptionForMeta: formFactor.description,
     };

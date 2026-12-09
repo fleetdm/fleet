@@ -1,7 +1,7 @@
 <%
-/* Management tools, listed as text (not logos). Expects toolRows (Fleet first, then Microsoft) and makerTools (names), which go last. */
+/* Management tools, listed as text (not logos). Expects managementTools (Fleet first, then Microsoft) and makerTools (names), which go last. */
 %>
 <ul purpose="tools-list">
-  <% for (let row of toolRows) { %><li><%= row.name %></li><% } %>
-  <% for (let name of makerTools) { %><li><%= name %></li><% } %>
+  <% for (let managementTool of managementTools) { %><li><%= managementTool.name %></li><% } %>
+  <% for (let makerToolName of makerTools) { %><li><%= makerToolName %></li><% } %>
 </ul>

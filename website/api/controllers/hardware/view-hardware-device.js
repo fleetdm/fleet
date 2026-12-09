@@ -8,8 +8,8 @@ module.exports = {
 
 
   inputs: {
-    makerId: { type: 'string', required: true },
-    lineId: { type: 'string', required: true },
+    manufacturer: { type: 'string', required: true },
+    deviceName: { type: 'string', required: true },
   },
 
 
@@ -26,57 +26,57 @@ module.exports = {
   },
 
 
-  fn: async function ({makerId, lineId}) {
+  fn: async function ({manufacturer, deviceName}) {
 
     if (!_.isObject(sails.config.builtStaticContent) || !_.isObject(sails.config.builtStaticContent.hardware)) {
       throw {badConfig: 'builtStaticContent.hardware'};
     }
-    let data = sails.config.builtStaticContent.hardware;
-    let line = data.lines[makerId + '/' + lineId];
-    if (!line) {
+    let hardwareConfig = sails.config.builtStaticContent.hardware;
+    let productLine = hardwareConfig.productLines[manufacturer + '/' + deviceName];
+    if (!productLine) {
       throw 'notFound';
     }
-    let maker = data.makers[makerId];
-    let formFactor = data.formFactors[line.formFactorId] || { name: line.formFactorId, hasPage: false, url: '' };
+    let maker = hardwareConfig.makers[manufacturer];
+    let formFactor = hardwareConfig.formFactors[productLine.formFactorId] || { name: productLine.formFactorId, hasPage: false, url: '' };
 
-    let longestModelName = _.max(line.models.map((model)=>model.length)) || 0;
-    let modelColumns = longestModelName <= 16 ? 4 : longestModelName <= 26 ? 3 : 2;
+    let longestModelNameLength = _.max(productLine.models.map((modelName)=>modelName.length)) || 0;
+    let numberOfModelColumns = longestModelNameLength <= 16 ? 4 : longestModelNameLength <= 26 ? 3 : 2;
 
     // Tools are listed as text, not logos (legal, and we don't advertise competitors). Fleet first, then Microsoft.
-    let managementTiles = [{ name: 'Fleet' }];
-    for (let mdmId of _.sortBy(line.mdmIds.filter((id)=>id !== 'fleet'), (id)=>id === 'microsoft' ? 0 : 1)) {
-      managementTiles.push({ name: data.mdmNames[mdmId] });
+    let managementTools = [{ name: 'Fleet' }];
+    for (let mdmId of _.sortBy(productLine.mdmIds.filter((mdmId)=>mdmId !== 'fleet'), (mdmId)=>mdmId === 'microsoft' ? 0 : 1)) {
+      managementTools.push({ name: hardwareConfig.mdmNames[mdmId] });
     }
 
-    let subSegmentGroups = line.subSegments.map((sub, index)=>_.extend({ isOpen: line.subSegments.length <= 3 || index < 3 }, sub));
-
-    let faq = [];
-    if (line.howToTell) {
+    let frequentlyAskedQuestions = [];
+    if (productLine.howToTell) {
       // Letter names like MC9x and L10 are read aloud with a vowel sound ("an MC9x").
-      faq.push({ q: `How to tell what management software is running on ${line.isPlural ? line.nameInSentence : line.nameInSentence.replace(/^the (.*)$/, (match, name)=>((/^[aeiou]/i.test(name) || /^[FHLMNRSX][A-Z0-9]/.test(name)) ? 'an ' : 'a ') + name)}`, a: line.howToTell });
+      frequentlyAskedQuestions.push({ q: `How to tell what management software is running on ${productLine.isPlural ? productLine.nameInSentence : productLine.nameInSentence.replace(/^the (.*)$/, (match, nameWithoutArticle)=>((/^[aeiou]/i.test(nameWithoutArticle) || /^[FHLMNRSX][A-Z0-9]/.test(nameWithoutArticle)) ? 'an ' : 'a ') + nameWithoutArticle)}`, a: productLine.howToTell });
     }
-    faq = faq.concat(line.faq);
+    frequentlyAskedQuestions = frequentlyAskedQuestions.concat(productLine.faq);
 
-    let mySubIds = line.subSegments.map((sub)=>sub.id);
-    let related = _.sortByAll(
-      formFactor.lineKeysWithPages ? formFactor.lineKeysWithPages.filter((key)=>key !== line.key).map((key)=>data.lines[key]) : [],
-      [(other)=>-other.subSegments.filter((sub)=>mySubIds.includes(sub.id)).length, (other)=>-other.unitsMillions]
-    ).slice(0, 4);
-    let relatedCards = related.map((other)=>({ name: other.displayName, url: '/hardware/' + other.key }));
+    // Other product lines with the same form factor: the ones used in the most of the same places first, then the most widely used.
+    let subSegmentIdsForThisProductLine = _.pluck(productLine.subSegments, 'id');
+    let otherProductLinesWithThisFormFactor = [];
+    if (formFactor.productLineKeysWithPages) {
+      otherProductLinesWithThisFormFactor = formFactor.productLineKeysWithPages.filter((productLineKey)=>productLineKey !== productLine.key).map((productLineKey)=>hardwareConfig.productLines[productLineKey]);
+    }
+    let relatedProductLines = _.sortByAll(otherProductLinesWithThisFormFactor, [
+      (otherProductLine)=>-otherProductLine.subSegments.filter((subSegment)=>subSegmentIdsForThisProductLine.includes(subSegment.id)).length,
+      (otherProductLine)=>-otherProductLine.unitsMillions,
+    ]).slice(0, 4).map((otherProductLine)=>({ name: otherProductLine.displayName, url: '/hardware/' + otherProductLine.key }));
 
     return {
-      line,
+      productLine,
       maker: { name: maker.name, url: maker.url },
       formFactor: { name: formFactor.name, nameInSentence: formFactor.nameInSentence, url: formFactor.url },
-      drawingUrl: line.drawingUrl,
-      modelColumns,
-      toolRows: managementTiles,
-      subSegmentGroups,
-      faq,
-      relatedCards,
+      numberOfModelColumns,
+      managementTools,
+      frequentlyAskedQuestions,
+      relatedProductLines,
       // Headings use the line's own name; the page title keeps the maker for search.
-      pageTitleForMeta: `${line.displayName}`,
-      pageDescriptionForMeta: line.usedFor,
+      pageTitleForMeta: `${productLine.displayName}`,
+      pageDescriptionForMeta: productLine.usedFor,
     };
 
   }

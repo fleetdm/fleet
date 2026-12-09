@@ -8,7 +8,7 @@ module.exports = {
 
 
   inputs: {
-    makerId: { type: 'string', required: true },
+    manufacturer: { type: 'string', required: true },
   },
 
 
@@ -27,13 +27,13 @@ module.exports = {
   },
 
 
-  fn: async function ({makerId}) {
+  fn: async function ({manufacturer}) {
 
     if (!_.isObject(sails.config.builtStaticContent) || !_.isObject(sails.config.builtStaticContent.hardware)) {
       throw {badConfig: 'builtStaticContent.hardware'};
     }
-    let data = sails.config.builtStaticContent.hardware;
-    let maker = data.makers[makerId];
+    let hardwareConfig = sails.config.builtStaticContent.hardware;
+    let maker = hardwareConfig.makers[manufacturer];
     if (!maker) {
       throw 'notFound';
     }
@@ -45,66 +45,68 @@ module.exports = {
       throw 'notFound';
     }
 
-    let lines = maker.lineKeysWithPages.map((key)=>data.lines[key]);
-    let linesByFormFactor = _.groupBy(lines, 'formFactorId');
-    let groups = [];
-    for (let formFactorId of _.sortBy(_.keys(linesByFormFactor), (id)=>-_.sum(linesByFormFactor[id], 'unitsMillions'))) {
-      let formFactor = data.formFactors[formFactorId] || { name: formFactorId, url: '' };
-      let cards = [];
-      for (let line of linesByFormFactor[formFactorId]) {
-        cards.push({
-          name: line.name,
-          url: '/hardware/' + line.key,
-          models: line.models,
-          operatingSystems: line.operatingSystems,
-          isLegacy: line.status === 'legacy',
-          drawingUrl: line.drawingUrl,
+    let productLinesFromThisMaker = maker.productLineKeysWithPages.map((productLineKey)=>hardwareConfig.productLines[productLineKey]);
+    let productLinesByFormFactorId = _.groupBy(productLinesFromThisMaker, 'formFactorId');
+    let formFactorIdsByUnitsInUse = _.sortBy(_.keys(productLinesByFormFactorId), (formFactorId)=>-_.sum(productLinesByFormFactorId[formFactorId], 'unitsMillions'));
+    let productLineGroups = [];
+    for (let formFactorId of formFactorIdsByUnitsInUse) {
+      let formFactor = hardwareConfig.formFactors[formFactorId] || { name: formFactorId, url: '' };
+      let productLineCards = [];
+      for (let productLine of productLinesByFormFactorId[formFactorId]) {
+        productLineCards.push({
+          name: productLine.name,
+          url: '/hardware/' + productLine.key,
+          models: productLine.models,
+          operatingSystems: productLine.operatingSystems,
+          isLegacy: productLine.status === 'legacy',
+          drawingUrl: productLine.drawingUrl,
         });
       }
-      groups.push({
+      productLineGroups.push({
         heading: maker.name + ' ' + formFactor.nameInSentence,
         formFactorUrl: formFactor.url,
         intro: maker.formFactorIntros[formFactorId] || '',
-        cards,
+        productLineCards,
       });
     }
 
-    let mdmCounts = _.countBy(_.flatten(lines.map((line)=>line.mdmIds)));
+    let numberOfProductLinesByMdmId = _.countBy(_.flatten(_.pluck(productLinesFromThisMaker, 'mdmIds')));
     // Tools are listed as text, not logos (legal, and we don't advertise competitors). Fleet first, then Microsoft, then by how many lines list them.
-    let otherMdmIds = _.sortBy(_.keys(mdmCounts).filter((id)=>id !== 'fleet'), (id)=>id === 'microsoft' ? -Infinity : -mdmCounts[id]);
-    let makerTools = _.uniq(_.flatten(lines.map((line)=>line.makerTools)));
+    let mdmIdsOtherThanFleet = _.sortBy(_.keys(numberOfProductLinesByMdmId).filter((mdmId)=>mdmId !== 'fleet'), (mdmId)=>mdmId === 'microsoft' ? -Infinity : -numberOfProductLinesByMdmId[mdmId]);
+    let makerTools = _.uniq(_.flatten(_.pluck(productLinesFromThisMaker, 'makerTools')));
 
     // Other makers: the biggest makers in this maker's largest sub-segment.
-    let unitsBySub = {};
-    for (let line of lines) {
-      for (let sub of line.subSegments) {
-        unitsBySub[sub.id] = unitsBySub[sub.id] || { name: sub.name, units: 0 };
-        unitsBySub[sub.id].units += sub.unitsMillions;
+    let subSegmentTotalsById = {};
+    for (let productLine of productLinesFromThisMaker) {
+      for (let subSegment of productLine.subSegments) {
+        subSegmentTotalsById[subSegment.id] = subSegmentTotalsById[subSegment.id] || { name: subSegment.name, unitsMillions: 0 };
+        subSegmentTotalsById[subSegment.id].unitsMillions += subSegment.unitsMillions;
       }
     }
-    let topSubId = _.max(_.keys(unitsBySub), (id)=>unitsBySub[id].units);
-    let otherMakerUnits = {};
-    if (unitsBySub[topSubId]) {
-      for (let key in data.lines) {
-        let other = data.lines[key];
-        if (other.makerId === makerId) {
+    let largestSubSegmentId = _.max(_.keys(subSegmentTotalsById), (subSegmentId)=>subSegmentTotalsById[subSegmentId].unitsMillions);
+    let largestSubSegment = subSegmentTotalsById[largestSubSegmentId];
+    let unitsMillionsByOtherMakerId = {};
+    if (largestSubSegment) {
+      for (let otherProductLine of _.values(hardwareConfig.productLines)) {
+        if (otherProductLine.makerId === manufacturer) {
           continue;
         }
-        let sub = _.find(other.subSegments, { id: topSubId });
-        if (sub) {
-          otherMakerUnits[other.makerId] = (otherMakerUnits[other.makerId] || 0) + sub.unitsMillions;
+        let matchingSubSegment = _.find(otherProductLine.subSegments, { id: largestSubSegmentId });
+        if (matchingSubSegment) {
+          unitsMillionsByOtherMakerId[otherProductLine.makerId] = (unitsMillionsByOtherMakerId[otherProductLine.makerId] || 0) + matchingSubSegment.unitsMillions;
         }
       }
     }
-    let otherMakers = _.sortBy(_.keys(otherMakerUnits), (id)=>-otherMakerUnits[id]).slice(0, 3).map((id)=>({ name: data.makers[id].name, url: data.makers[id].url }));
+    let otherMakerIds = _.sortBy(_.keys(unitsMillionsByOtherMakerId), (otherMakerId)=>-unitsMillionsByOtherMakerId[otherMakerId]).slice(0, 3);
+    let otherMakers = otherMakerIds.map((otherMakerId)=>({ name: hardwareConfig.makers[otherMakerId].name, url: hardwareConfig.makers[otherMakerId].url }));
 
     return {
-      maker: { id: makerId, name: maker.name, description: maker.description },
+      maker: { id: manufacturer, name: maker.name, description: maker.description },
       logoUrl: maker.logoUrl,
-      groups,
-      toolRows: [{ name: 'Fleet' }].concat(otherMdmIds.map((id)=>({ name: data.mdmNames[id] }))),
+      productLineGroups,
+      managementTools: [{ name: 'Fleet' }].concat(mdmIdsOtherThanFleet.map((mdmId)=>({ name: hardwareConfig.mdmNames[mdmId] }))),
       makerTools,
-      otherMakersHeading: unitsBySub[topSubId] ? 'Other makers of ' + unitsBySub[topSubId].name.replace(/^[A-Z][^A-Z\s]*(?=\s|$)/, (word)=>word.toLowerCase()) : '',
+      otherMakersHeading: largestSubSegment ? 'Other makers of ' + largestSubSegment.name.replace(/^[A-Z][^A-Z\s]*(?=\s|$)/, (firstWord)=>firstWord.toLowerCase()) : '',
       otherMakers,
       pageTitleForMeta: `${maker.name} devices`,
       pageDescriptionForMeta: maker.description || `The ${maker.name} devices companies use, what they run, and how they're managed.`,
