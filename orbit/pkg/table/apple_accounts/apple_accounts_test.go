@@ -4,6 +4,7 @@ package apple_accounts
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -20,7 +21,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/micromdm/plist"
 	"github.com/osquery/osquery-go/plugin/table"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -788,39 +788,107 @@ func TestParseAccounts(t *testing.T) {
 	}))
 }
 
+// bplist assembles a binary plist from encoded objects, with one-byte
+// offsets and references, and top as the root object. Fixtures are small, so
+// every offset and count fits in a byte.
+//
+//nolint:gosec // see above
+func bplist(top int, objects ...[]byte) []byte {
+	b := []byte("bplist00")
+	var offsets []byte
+	for _, o := range objects {
+		offsets = append(offsets, byte(len(b)))
+		b = append(b, o...)
+	}
+	table := len(b)
+	b = append(b, offsets...)
+	trailer := make([]byte, 32)
+	trailer[6], trailer[7] = 1, 1
+	binary.BigEndian.PutUint64(trailer[8:], uint64(len(objects)))
+	binary.BigEndian.PutUint64(trailer[16:], uint64(top))
+	binary.BigEndian.PutUint64(trailer[24:], uint64(table))
+	return append(b, trailer...)
+}
+
+// ascii encodes a short (under 15 bytes) ASCII string object.
+func ascii(s string) []byte {
+	return append([]byte{0x50 | byte(len(s))}, s...) //nolint:gosec // short fixture strings
+}
+
+// archive builds an NSKeyedArchiver-shaped plist whose $objects are objects
+// (objects 7 onward) and whose root UID is root.
+//
+//nolint:gosec // fixtures have fewer than 16 objects
+func archive(root byte, objects ...[]byte) []byte {
+	refs := make([]byte, len(objects))
+	for i := range objects {
+		refs[i] = byte(7 + i)
+	}
+	return bplist(0, append([][]byte{
+		{0xD2, 3, 4, 1, 2}, // {"$top": 1, "$objects": 2}
+		{0xD1, 5, 6},       // {"root": UID}
+		append([]byte{0xA0 | byte(len(objects))}, refs...),
+		ascii("$top"),
+		ascii("$objects"),
+		ascii("root"),
+		{0x80, root},
+	}, objects...)...)
+}
+
 func TestBoolProperty(t *testing.T) {
 	hexOf := func(sqlLiteral string) string {
 		return strings.TrimSuffix(strings.TrimPrefix(sqlLiteral, "X'"), "'")
 	}
-	plain := func(v any) string {
-		data, err := plist.Marshal(v)
-		require.NoError(t, err)
-		return hex.EncodeToString(data)
+	enc := hex.EncodeToString
+
+	// Each level is an array referencing the next level twice. A decoder that
+	// expands shared references would build 2^20 values from about 120 bytes.
+	var dag [][]byte
+	for i := 1; i <= 20; i++ {
+		dag = append(dag, []byte{0xA2, byte(i), byte(i)})
 	}
-	archived := func(objects []any, root uint64) string {
-		return plain(map[string]any{
-			"$archiver": "NSKeyedArchiver",
-			"$version":  100000,
-			"$top":      map[string]any{"root": plist.UID(root)},
-			"$objects":  objects,
-		})
-	}
+	dag = append(dag, []byte{0x09})
+
+	truncated := hexOf(archivedTrue)
+	truncated = truncated[:len(truncated)-10]
 
 	for name, tc := range map[string]struct{ value, want string }{
-		"archived true":        {hexOf(archivedTrue), "1"},
-		"archived false":       {hexOf(archivedFalse), "0"},
-		"plain true":           {plain(true), "1"},
-		"plain false":          {plain(false), "0"},
-		"missing":              {"", ""},
-		"not hex":              {"zz", ""},
-		"not a plist":          {"00010203", ""},
-		"archived string":      {archived([]any{"$null", "yes"}, 1), ""},
-		"root out of range":    {archived([]any{"$null", true}, 5), ""},
-		"archive without root": {plain(map[string]any{"$objects": []any{"$null", true}}), ""},
-		"plain number":         {plain(1), ""},
+		"archived true":              {hexOf(archivedTrue), "1"},
+		"archived false":             {hexOf(archivedFalse), "0"},
+		"built archive true":         {enc(archive(1, ascii("$null"), []byte{0x09})), "1"},
+		"plain true":                 {enc(bplist(0, []byte{0x09})), "1"},
+		"plain false":                {enc(bplist(0, []byte{0x08})), "0"},
+		"missing":                    {"", ""},
+		"not hex":                    {"zz", ""},
+		"xml plist":                  {enc([]byte(`<?xml version="1.0"?><plist><true/></plist>`)), ""},
+		"truncated":                  {truncated, ""},
+		"archived string":            {enc(archive(1, ascii("$null"), ascii("yes"))), ""},
+		"root out of range":          {enc(archive(5, ascii("$null"), []byte{0x09})), ""},
+		"root is not a uid":          {enc(bplist(0, []byte{0xD2, 3, 4, 1, 2}, []byte{0xD1, 5, 6}, []byte{0xA1, 7}, ascii("$top"), ascii("$objects"), ascii("root"), []byte{0x09}, []byte{0x09})), ""},
+		"archive without $top":       {enc(bplist(0, []byte{0xD1, 1, 2}, ascii("$objects"), []byte{0xA1, 3}, []byte{0x09})), ""},
+		"plain number":               {enc(bplist(0, []byte{0x10, 1})), ""},
+		"shared references":          {enc(bplist(0, dag...)), ""},
+		"top object out of range":    {enc(bplist(3, []byte{0x09})), ""},
+		"reference past the objects": {enc(bplist(0, []byte{0xA1, 9})), ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, tc.want, boolProperty(tc.value))
 		})
 	}
+}
+
+// boolProperty reads bytes from a user-controlled database as root, so no
+// input may panic it.
+func FuzzBoolProperty(f *testing.F) {
+	for _, seed := range []string{archivedTrue, archivedFalse} {
+		data, err := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(seed, "X'"), "'"))
+		require.NoError(f, err)
+		f.Add(data)
+	}
+	f.Add(archive(1, ascii("$null"), []byte{0x09}))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if got := boolProperty(hex.EncodeToString(data)); got != "" && got != "0" && got != "1" {
+			t.Fatalf("unexpected result %q", got)
+		}
+	})
 }

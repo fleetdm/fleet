@@ -7,6 +7,7 @@ package apple_accounts
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/csv"
 	"encoding/hex"
 	"errors"
@@ -23,7 +24,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/micromdm/plist"
 	"github.com/osquery/osquery-go/plugin/table"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sync/singleflight"
@@ -635,32 +635,190 @@ func parseAccounts(records [][]string) []appleAccount {
 
 // boolProperty decodes a hex-encoded account property holding a boolean,
 // either archived with NSKeyedArchiver (as accountsd stores it) or as a plain
-// plist. It returns "1" or "0", or "" if the property is missing or isn't a
-// boolean, so a policy checking for 1 fails rather than guessing.
+// binary plist. It returns "1" or "0", or "" if the property is missing or
+// isn't a boolean, so a policy checking for 1 fails rather than guessing.
+//
+// The value comes from a user-controlled database and fleetd runs as root, so
+// rather than a general plist decoder, which expands shared references and
+// can turn a few hundred bytes into hundreds of megabytes, this follows only
+// the handful of references that lead to the boolean.
 func boolProperty(hexValue string) string {
 	data, err := hex.DecodeString(hexValue)
-	if err != nil || len(data) == 0 {
+	if err != nil {
 		return ""
 	}
-	var v any
-	if err := plist.Unmarshal(data, &v); err != nil {
+	bp, ok := parseBinaryPlist(data)
+	if !ok {
 		return ""
 	}
-	if archive, ok := v.(map[string]any); ok {
-		top, _ := archive["$top"].(map[string]any)
-		root, ok := top["root"].(plist.UID)
-		objects, _ := archive["$objects"].([]any)
-		if !ok || uint64(root) >= uint64(len(objects)) {
+	obj := bp.top
+	if marker, ok := bp.marker(obj); ok && marker>>4 == 0xD {
+		top, ok := bp.dictValue(obj, "$top")
+		if !ok {
 			return ""
 		}
-		v = objects[root]
+		rootRef, ok := bp.dictValue(top, "root")
+		if !ok {
+			return ""
+		}
+		root, ok := bp.uid(rootRef)
+		if !ok {
+			return ""
+		}
+		objects, ok := bp.dictValue(obj, "$objects")
+		if !ok {
+			return ""
+		}
+		if obj, ok = bp.arrayElement(objects, root); !ok {
+			return ""
+		}
 	}
-	switch b, ok := v.(bool); {
-	case !ok:
-		return ""
-	case b:
+	switch marker, _ := bp.marker(obj); marker {
+	case 0x09:
 		return "1"
-	default:
+	case 0x08:
 		return "0"
+	default:
+		return ""
 	}
+}
+
+// binaryPlist gives bounds-checked access to the objects of a binary plist
+// ("bplist00") by index, without decoding the whole object graph.
+type binaryPlist struct {
+	data       []byte
+	offsets    []byte // the offset table
+	offsetSize uint64
+	refSize    uint64
+	numObjects uint64
+	top        uint64
+}
+
+// ulen returns len(b) as a uint64, for offset arithmetic.
+func ulen(b []byte) uint64 {
+	return uint64(len(b)) //nolint:gosec // a length is never negative
+}
+
+func parseBinaryPlist(data []byte) (binaryPlist, bool) {
+	const headerLen, trailerLen = 8, 32
+	if len(data) < headerLen+trailerLen || string(data[:headerLen]) != "bplist00" {
+		return binaryPlist{}, false
+	}
+	trailer := data[len(data)-trailerLen:]
+	bp := binaryPlist{
+		data:       data,
+		offsetSize: uint64(trailer[6]),
+		refSize:    uint64(trailer[7]),
+		numObjects: binary.BigEndian.Uint64(trailer[8:16]),
+		top:        binary.BigEndian.Uint64(trailer[16:24]),
+	}
+	tableStart := binary.BigEndian.Uint64(trailer[24:32])
+	tableEnd := ulen(data) - trailerLen
+	if bp.offsetSize < 1 || bp.offsetSize > 8 || bp.refSize < 1 || bp.refSize > 8 ||
+		bp.top >= bp.numObjects || tableStart < headerLen || tableStart > tableEnd ||
+		bp.numObjects > (tableEnd-tableStart)/bp.offsetSize {
+		return binaryPlist{}, false
+	}
+	bp.offsets = data[tableStart:tableEnd]
+	bp.data = data[:tableStart]
+	return bp, true
+}
+
+// readUint reads a big-endian unsigned integer of size bytes at pos in b.
+func readUint(b []byte, pos, size uint64) (uint64, bool) {
+	if size > 8 || pos > ulen(b) || size > ulen(b)-pos {
+		return 0, false
+	}
+	var v uint64
+	for _, c := range b[pos : pos+size] {
+		v = v<<8 | uint64(c)
+	}
+	return v, true
+}
+
+// offset returns where object i starts.
+func (bp binaryPlist) offset(i uint64) (uint64, bool) {
+	if i >= bp.numObjects {
+		return 0, false
+	}
+	off, ok := readUint(bp.offsets, i*bp.offsetSize, bp.offsetSize)
+	if !ok || off < 8 || off >= ulen(bp.data) {
+		return 0, false
+	}
+	return off, true
+}
+
+func (bp binaryPlist) marker(i uint64) (byte, bool) {
+	off, ok := bp.offset(i)
+	if !ok {
+		return 0, false
+	}
+	return bp.data[off], true
+}
+
+// container returns the element count of the array, dict, or ASCII string at
+// i, and where its contents start.
+func (bp binaryPlist) container(i uint64, kind byte) (count, start uint64, ok bool) {
+	off, ok := bp.offset(i)
+	if !ok || bp.data[off]>>4 != kind {
+		return 0, 0, false
+	}
+	count, start = uint64(bp.data[off]&0x0F), off+1
+	if count == 0x0F {
+		// The count follows as an integer object: 0x1n, then 2^n bytes.
+		if start >= ulen(bp.data) || bp.data[start]>>4 != 0x1 || bp.data[start]&0x0F > 3 {
+			return 0, 0, false
+		}
+		size := uint64(1) << (bp.data[start] & 0x0F)
+		if count, ok = readUint(bp.data, start+1, size); !ok {
+			return 0, 0, false
+		}
+		start += 1 + size
+	}
+	return count, start, true
+}
+
+// ref returns the n-th object reference stored from start.
+func (bp binaryPlist) ref(start, n uint64) (uint64, bool) {
+	if n > ulen(bp.data)/bp.refSize {
+		return 0, false
+	}
+	return readUint(bp.data, start+n*bp.refSize, bp.refSize)
+}
+
+func (bp binaryPlist) arrayElement(i, n uint64) (uint64, bool) {
+	count, start, ok := bp.container(i, 0xA)
+	if !ok || n >= count {
+		return 0, false
+	}
+	return bp.ref(start, n)
+}
+
+// dictValue returns the value of the dict at i whose key is the ASCII string
+// key. A dict stores all its key references, then all its value references.
+func (bp binaryPlist) dictValue(i uint64, key string) (uint64, bool) {
+	count, start, ok := bp.container(i, 0xD)
+	if !ok || count > bp.numObjects {
+		return 0, false
+	}
+	for n := range count {
+		k, ok := bp.ref(start, n)
+		if !ok {
+			return 0, false
+		}
+		if length, kstart, ok := bp.container(k, 0x5); ok && length == uint64(len(key)) &&
+			kstart+length <= ulen(bp.data) && string(bp.data[kstart:kstart+length]) == key {
+			return bp.ref(start, count+n)
+		}
+	}
+	return 0, false
+}
+
+// uid returns the value of the UID object at i.
+func (bp binaryPlist) uid(i uint64) (uint64, bool) {
+	off, ok := bp.offset(i)
+	if !ok || bp.data[off]>>4 != 0x8 || bp.data[off]&0x0F > 7 {
+		return 0, false
+	}
+	return readUint(bp.data, off+1, uint64(bp.data[off]&0x0F)+1)
 }

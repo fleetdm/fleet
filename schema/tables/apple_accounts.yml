@@ -63,10 +63,10 @@ examples: |-
   SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apple_accounts WHERE apple_account NOT LIKE '%@example.com');
   ```
 
-  Policy that passes if every user's primary Apple Account is a Managed Apple Account in the company domain, and at least one user is signed in. Personal Apple Accounts added in Internet Accounts are allowed. An account whose primary or managed status is unknown is treated as noncompliant. Replace `example.com` with your domain.
+  Policy that passes if every user's primary Apple Account is a Managed Apple Account in the company domain, and at least one user is signed in. Personal Apple Accounts added in Internet Accounts are allowed. The policy fails if any account's primary status is unknown, or if a primary account's managed status is unknown. Replace `example.com` with your domain.
 
   ```
   SELECT 1 WHERE EXISTS (SELECT 1 FROM apple_accounts WHERE is_primary = 1)
-    AND NOT EXISTS (SELECT 1 FROM apple_accounts WHERE COALESCE(is_primary, 1) = 1
-      AND NOT (COALESCE(is_managed, 0) = 1 AND apple_account LIKE '%@example.com'));
+    AND NOT EXISTS (SELECT 1 FROM apple_accounts WHERE is_primary IS NULL
+      OR (is_primary = 1 AND NOT (COALESCE(is_managed, 0) = 1 AND apple_account LIKE '%@example.com')));
   ```
