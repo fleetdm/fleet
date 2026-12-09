@@ -165,3 +165,32 @@ func TestLoneSurrogatesAreKept(t *testing.T) {
 	assert.Equal(t, `["a\udc00b","😀","\ud83d","\ud83dx","\ude00\ud83d","\ud83d😀","𐀀","Aé"]`, Stringify(v, ""))
 	assert.Len(t, v.Items[0].String, 5, "a lone surrogate is held as three bytes")
 }
+
+// The expected values are what String() returns in JavaScript.
+func TestToString(t *testing.T) {
+	for in, want := range map[string]string{
+		`null`:               "null",
+		`true`:               "true",
+		`1.5`:                "1.5",
+		`1e21`:               "1e+21",
+		`"s"`:                "s",
+		`[1,null,[2,3],"x"]`: "1,,2,3,x",
+		`{"a":1}`:            "[object Object]",
+		`[]`:                 "",
+		`1e400`:              "Infinity",
+		`-1e400`:             "-Infinity",
+	} {
+		v, err := Parse([]byte(in))
+		require.NoError(t, err)
+		assert.Equal(t, want, ToString(v), in)
+	}
+}
+
+// The expected value is what the JavaScript generator's framework (rttc) makes of the same JSON.
+func TestJSONCompatible(t *testing.T) {
+	v, err := Parse([]byte(`[{"a":1e400,"b":-1e400,"c":[1e400,1.5],"d":{"e":-1e400},"f":"x"}]`))
+	require.NoError(t, err)
+	want := `[{"a":0,"b":0,"c":[0,1.5],"d":{"e":0},"f":"x"}]`
+	assert.Equal(t, want, Stringify(JSONCompatible(v), ""))
+	assert.True(t, math.IsInf(v.Items[0].Fields["a"].Number, 1), "the original is unchanged")
+}
