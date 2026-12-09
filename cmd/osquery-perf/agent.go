@@ -5501,7 +5501,7 @@ func main() {
 			}
 		})
 		if len(conflicting) > 0 {
-			log.Fatalf("%s can't be used with --software_churn_per_day (which --host_behavior realistic sets): drop it, or pass --software_churn_per_day -1",
+			log.Fatalf("%s can't be used with --software_churn_per_day, which --host_behavior realistic sets: churn already removes software over time, so drop it",
 				strings.Join(conflicting, ", "))
 		}
 		for _, p := range uninstallProbs {
