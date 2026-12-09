@@ -11,6 +11,7 @@ import {
   createMockRouter,
 } from "test/test-utils";
 
+import { getSignInScreenStart } from "./helpers";
 import DEPSSOLoginPage from "./MDMAppleSSOPage";
 
 const mdmSSOUrl = baseUrl("/mdm/sso");
@@ -18,6 +19,8 @@ const mdmSSOUrl = baseUrl("/mdm/sso");
 const render = createCustomRenderer({ withBackendMock: true });
 
 describe("MDMAppleSSOPage", () => {
+  beforeEach(() => sessionStorage.clear());
+
   const createMockLocation = (
     overrides?: Partial<HistoryLocation<IMDMSSOParams>>
   ): HistoryLocation<IMDMSSOParams> => {
@@ -92,6 +95,28 @@ describe("MDMAppleSSOPage", () => {
     });
 
     expect(postSpy).not.toHaveBeenCalled();
+    expect(getSignInScreenStart()).toBeNull();
+  });
+
+  it("remembers the start page when the Windows sign-in screen opens it", async () => {
+    render(
+      <DEPSSOLoginPage
+        location={createMockLocation({
+          pathname: "/mdm/sso",
+          query: {
+            initiator: "setup_experience",
+            deviceinfo: "",
+            sign_in_token: "the-token",
+          },
+        })}
+        params={{}}
+        router={createMockRouter()}
+        routes={[]}
+      />
+    );
+
+    expect(await screen.findByText("Sign in")).toBeInTheDocument();
+    expect(getSignInScreenStart()).toBe(window.location.href);
   });
 
   it("fallbacks to mdm_sso initiator when no initiator is provided", async () => {
