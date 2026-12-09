@@ -240,6 +240,6 @@ A script `path` in your YAML file doesn't match where the script is saved. Paths
 <meta name="articleTitle" value="Detect and remove JetBrains plugins on macOS and Linux">
 <meta name="authorFullName" value="Matthew Thomas">
 <meta name="authorGitHubUsername" value="adriant172">
-<meta name="publishedOn" value="YYYY-MM-DD">
+<meta name="publishedOn" value="2026-12-09">
 <meta name="category" value="guides">
 <meta name="description" value="Find JetBrains IDE plugins you don't trust on macOS and Linux hosts and remove them automatically with Fleet scripts and policies.">
