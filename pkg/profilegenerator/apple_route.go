@@ -202,6 +202,18 @@ func lastJSONObjectIn(text string) (jsjson.Value, bool) {
 	return jsjson.Value{}, false
 }
 
+// RouteApple routes an Apple request without generating it, for an eval of the router alone.
+func (g *Generator) RouteApple(ctx context.Context, instructions string) (*AppleRoute, error) {
+	if err := checkInstructions(ctx, instructions); err != nil {
+		return nil, err
+	}
+	schemas, err := loadAppleSchemas()
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "reading the Apple schemas")
+	}
+	return g.routeApple(ctx, schemas, instructions)
+}
+
 // routeApple decides whether an Apple request is a declaration or a .mobileconfig, or can't be one profile at all.  A
 // router that fails or is slow leaves the request a .mobileconfig shown the whole schema, which every request got
 // before routing existed.
