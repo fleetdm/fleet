@@ -1558,7 +1558,8 @@ func (ds *Datastore) applyHostLabelFilters(ctx context.Context, filter fleet.Tea
 	// TODO: should search columns include display_name (requires join to host_display_names)?
 	query, whereParams = hostSearchLike(query, whereParams, opt.MatchQuery, hostSearchColumns...)
 
-	query, whereParams, err = appendListOptionsWithCursorToSQLSecure(query, whereParams, &opt.ListOptions, hostsInLabelAllowedOrderKeys)
+	orderKeys := hostListOrderKeys(&opt.ListOptions, hostsInLabelAllowedOrderKeys, true)
+	query, whereParams, err = appendListOptionsWithCursorToSQLSecure(query, whereParams, &opt.ListOptions, orderKeys)
 	if err != nil {
 		return "", nil, ctxerr.Wrap(ctx, err, "apply host list options")
 	}

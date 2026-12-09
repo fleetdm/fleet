@@ -1117,6 +1117,24 @@ func amountEnrolledHostsByOSDB(ctx context.Context, db sqlx.QueryerContext) (byO
 	return byOS, totalCount, nil
 }
 
+// hostListOrderKeys sets opt to sort hosts that tie on the order key by ID, and returns the allowlist to sort with. MySQL may
+// return tied rows in a different order for each LIMIT and OFFSET, so pages would repeat some hosts and skip others. The ID
+// sorts in the order's direction so that an index on the order key still serves the sort. displayNamesInnerJoined says whether
+// the query inner joins host_display_names hdn when it sorts by display_name.
+func hostListOrderKeys(opt *fleet.ListOptions, allowlist common_mysql.OrderKeyAllowlist, displayNamesInnerJoined bool) common_mysql.OrderKeyAllowlist {
+	if opt.OrderKey == "" || opt.OrderKey == "id" || opt.TestSecondaryOrderKey != "" {
+		return allowlist
+	}
+	opt.TestSecondaryOrderKey, opt.TestSecondaryOrderDirection = "id", opt.OrderDirection
+	if opt.OrderKey == "display_name" && displayNamesInnerJoined {
+		// The display_name index of host_display_names ends with host_id. Breaking ties on h.id instead makes MySQL sort
+		// every host rather than read the first page from that index.
+		allowlist = maps.Clone(allowlist)
+		allowlist["id"] = "hdn.host_id"
+	}
+	return allowlist
+}
+
 func (ds *Datastore) ListHosts(ctx context.Context, filter fleet.TeamFilter, opt fleet.HostListOptions) ([]*fleet.Host, error) {
 	fields := newHostFields(opt.SelectFields)
 	sql := hostListSelectSQL(fields, !opt.DisableIssues)
@@ -1635,7 +1653,9 @@ func (ds *Datastore) applyHostFilters(
 	sqlStmt, whereParams = filterHostsByProfileStatus(sqlStmt, opt, whereParams)
 	sqlStmt, whereParams = hostSearchLike(sqlStmt, whereParams, opt.MatchQuery, append(hostSearchColumns, "display_name")...)
 
-	sqlStmt, whereParams, err = appendListOptionsWithCursorToSQLSecure(sqlStmt, whereParams, &opt.ListOptions, hostAllowedOrderKeys)
+	// A search LEFT joins host_display_names (see displayNameJoin).
+	orderKeys := hostListOrderKeys(&opt.ListOptions, hostAllowedOrderKeys, opt.MatchQuery == "")
+	sqlStmt, whereParams, err = appendListOptionsWithCursorToSQLSecure(sqlStmt, whereParams, &opt.ListOptions, orderKeys)
 	if err != nil {
 		return "", nil, ctxerr.Wrap(ctx, err, "apply list options")
 	}
@@ -1646,7 +1666,7 @@ func (ds *Datastore) applyHostFilters(
 			hostListJoins + hostMDMJoin + failingPoliciesJoin + hostOSJoin + displayNameJoin + hostMobileMDMSeenTimeJoin
 		outerOpts := opt.ListOptions
 		outerOpts.Page, outerOpts.After = 0, ""
-		sqlStmt, _, err = appendListOptionsWithCursorToSQLSecure(sqlStmt, nil, &outerOpts, hostAllowedOrderKeys)
+		sqlStmt, _, err = appendListOptionsWithCursorToSQLSecure(sqlStmt, nil, &outerOpts, orderKeys)
 		if err != nil {
 			return "", nil, ctxerr.Wrap(ctx, err, "apply list options to page")
 		}
