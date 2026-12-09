@@ -605,23 +605,27 @@ func TestReadAppleAccountsRejectsOversizedFile(t *testing.T) {
 // query run SQL of the user's choosing is refused before that query runs.
 func TestReadAppleAccountsRejectsNonOrdinaryTables(t *testing.T) {
 	requireSQLite(t)
+	// Each case has exactly one unsafe or missing object; the others are
+	// ordinary, so a case can't pass because of a table it isn't about.
 	const accountType = `CREATE TABLE ZACCOUNTTYPE (Z_PK INTEGER PRIMARY KEY, ZIDENTIFIER VARCHAR);
 INSERT INTO ZACCOUNTTYPE VALUES (1, 'com.apple.account.AppleAccount');`
+	const property = `CREATE TABLE ZACCOUNTPROPERTY (Z_PK INTEGER PRIMARY KEY, ZOWNER INTEGER, ZKEY VARCHAR, ZVALUE BLOB);`
 	const endless = `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n)`
 	const account = `CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, ZACTIVE INTEGER, ZAUTHENTICATED INTEGER,
   ZACCOUNTTYPE INTEGER, ZUSERNAME VARCHAR);
 INSERT INTO ZACCOUNT VALUES (1, 1, 1, 1, 'someone@icloud.com');`
 
 	for name, sql := range map[string]string{
-		"missing tables": `CREATE TABLE ZSOMETHINGELSE (Z_PK INTEGER);`,
-		"endless view": accountType + `CREATE VIEW ZACCOUNT AS ` + endless + `
+		"missing tables":         `CREATE TABLE ZSOMETHINGELSE (Z_PK INTEGER);`,
+		"missing property table": accountType + account,
+		"endless view": accountType + property + `CREATE VIEW ZACCOUNT AS ` + endless + `
   SELECT x AS Z_PK, 1 AS ZACTIVE, 1 AS ZAUTHENTICATED, 1 AS ZACCOUNTTYPE, 'x' AS ZUSERNAME FROM n;`,
-		"view calling writefile": accountType + `CREATE VIEW ZACCOUNT AS
+		"view calling writefile": accountType + property + `CREATE VIEW ZACCOUNT AS
   SELECT 1 AS Z_PK, 1 AS ZACTIVE, 1 AS ZAUTHENTICATED, 1 AS ZACCOUNTTYPE, writefile('/dev/null', 'x') AS ZUSERNAME;`,
-		"virtual table backed by an endless view": accountType + `CREATE VIEW spin AS ` + endless + `
+		"virtual table backed by an endless view": accountType + property + `CREATE VIEW spin AS ` + endless + `
   SELECT x AS rowid, 1 AS ZACCOUNTTYPE, 'x' AS ZUSERNAME FROM n;
 CREATE VIRTUAL TABLE ZACCOUNT USING fts5(ZACCOUNTTYPE, ZUSERNAME, content='spin');`,
-		"virtual generated column": accountType + `CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, ZACTIVE INTEGER,
+		"virtual generated column": accountType + property + `CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, ZACTIVE INTEGER,
   ZAUTHENTICATED INTEGER, ZACCOUNTTYPE INTEGER, ZUSERNAME AS (hex(zeroblob(100000000))));
 INSERT INTO ZACCOUNT (Z_PK, ZACCOUNTTYPE) VALUES (1, 1);`,
 		"endless property view": accountType + account + `CREATE VIEW ZACCOUNTPROPERTY AS ` + endless + `
@@ -671,6 +675,38 @@ INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE) VALUES
 	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
 	require.NoError(t, err)
 	assert.Equal(t, []appleAccount{{AppleAccount: "someone@icloud.com", Active: "1", Authenticated: "1", IsPrimary: "", IsManaged: "1"}}, accounts)
+}
+
+// length() counts characters for TEXT, so a TEXT value short in characters
+// could still be far larger in bytes. Only BLOBs are read.
+func TestReadAppleAccountsSkipsTextProperty(t *testing.T) {
+	requireSQLite(t)
+	home := t.TempDir()
+	writeAccountsDB(t, home, oneAppleAccount+`
+INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE) VALUES
+  (1, 'primaryAccount', CAST(`+archivedTrue+` AS TEXT)),
+  (1, 'isManagedAppleID', replace(printf('%.`+strconv.Itoa(maxPropertyBytes)+`c', 'x'), 'x', char(128512)));`, "")
+
+	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	require.NoError(t, err)
+	assert.Equal(t, []appleAccount{{AppleAccount: "someone@icloud.com", Active: "1", Authenticated: "1"}}, accounts)
+}
+
+// Every account the row limit allows can carry both properties at their size
+// limit without exceeding the output cap.
+func TestReadAppleAccountsPropertiesAtLimit(t *testing.T) {
+	requireSQLite(t)
+	home := t.TempDir()
+	writeAccountsDB(t, home, `
+WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n LIMIT `+strconv.Itoa(maxAccounts)+`)
+INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) SELECT x, 1, 1, 1, 'user' || x || '@icloud.com' FROM n;
+INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE)
+  SELECT Z_PK, k.key, zeroblob(`+strconv.Itoa(maxPropertyBytes)+`) FROM ZACCOUNT,
+    (SELECT 'primaryAccount' AS key UNION ALL SELECT 'isManagedAppleID') k;`, "")
+
+	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	require.NoError(t, err)
+	assert.Len(t, accounts, maxAccounts)
 }
 
 // Near-empty rows are a few bytes each, so the output cap alone would let a

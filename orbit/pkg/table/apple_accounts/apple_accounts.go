@@ -59,13 +59,14 @@ const schemaCheckQuery = `SELECT (SELECT count(*) FROM sqlite_schema WHERE type 
 // A user can be signed in to more than one Apple Account: the one in System
 // Settings and others added in Internet Accounts. The primaryAccount and
 // isManagedAppleID properties tell them apart. Their values are archived
-// plists, returned as hex so binary data survives the CSV output, and skipped
-// if larger than maxPropertyBytes.
+// plists, returned as hex so binary data survives the CSV output. Only BLOBs
+// up to maxPropertyBytes are read: length() counts characters for TEXT, not
+// bytes.
 var appleAccountQuery = fmt.Sprintf(`SELECT a.ZUSERNAME AS apple_account, a.ZACTIVE AS active, a.ZAUTHENTICATED AS authenticated,
   (SELECT hex(p.ZVALUE) FROM ZACCOUNTPROPERTY p WHERE p.ZOWNER = a.Z_PK AND p.ZKEY = 'primaryAccount'
-    AND length(p.ZVALUE) <= %[2]d LIMIT 1) AS primary_account,
+    AND typeof(p.ZVALUE) = 'blob' AND length(p.ZVALUE) <= %[2]d LIMIT 1) AS primary_account,
   (SELECT hex(p.ZVALUE) FROM ZACCOUNTPROPERTY p WHERE p.ZOWNER = a.Z_PK AND p.ZKEY = 'isManagedAppleID'
-    AND length(p.ZVALUE) <= %[2]d LIMIT 1) AS managed
+    AND typeof(p.ZVALUE) = 'blob' AND length(p.ZVALUE) <= %[2]d LIMIT 1) AS managed
 FROM ZACCOUNT a JOIN ZACCOUNTTYPE t ON a.ZACCOUNTTYPE = t.Z_PK
 WHERE t.ZIDENTIFIER = 'com.apple.account.AppleAccount' AND a.ZUSERNAME IS NOT NULL
 LIMIT %[1]d;`, maxAccounts+1, maxPropertyBytes)
@@ -79,10 +80,14 @@ const (
 	// near-empty rows are a few bytes each, so the output cap alone would still
 	// allow hundreds of thousands of them.
 	maxAccounts      = 100
-	maxPropertyBytes = 512
+	maxPropertyBytes = 256
 	maxFileBytes     = 64 << 20
-	maxStdoutBytes   = 64 << 10
 	maxStderrBytes   = 4 << 10
+
+	// maxStdoutBytes leaves room for every row, including the one past
+	// maxAccounts, to carry both properties at their limit (two hex digits
+	// per byte, plus a separator each) on top of the other columns' budget.
+	maxStdoutBytes = 64<<10 + (maxAccounts+1)*2*(2*maxPropertyBytes+1)
 
 	// osquery calls Generate once per joined row, back to back, for a query
 	// that joins on this table. Reusing the user list that briefly lets those
