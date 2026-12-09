@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useIsHydrated } from "@/hooks/use-is-hydrated";
 
 type TechnicalHelpCtx = {
   on: boolean;
@@ -10,19 +11,24 @@ type TechnicalHelpCtx = {
 const Ctx = createContext<TechnicalHelpCtx | null>(null);
 
 const KEY = "fleet-atlas:technical-help-on";
+const DEFAULT_ON = true;
 
 export function TechnicalHelpProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const [on, setOn] = useState<boolean>(() => {
-    if (typeof window === "undefined") return true;
-    const stored = localStorage.getItem(KEY);
-    return stored == null ? true : stored === "1";
+  const hydrated = useIsHydrated();
+  const [stored, setStored] = useState<boolean>(() => {
+    if (typeof window === "undefined") return DEFAULT_ON;
+    const s = localStorage.getItem(KEY);
+    return s == null ? DEFAULT_ON : s === "1";
   });
+  // Server and first-client render both see DEFAULT_ON; after hydration the
+  // stored preference takes over without a React mismatch warning.
+  const on: boolean = hydrated ? stored : DEFAULT_ON;
   const toggle = () => {
-    setOn((prev) => {
+    setStored((prev) => {
       const next = !prev;
       localStorage.setItem(KEY, next ? "1" : "0");
       return next;

@@ -26,14 +26,18 @@ Open [http://localhost:3737](http://localhost:3737).
 
 Many pages cite specific files in `fleetdm/fleet`. By default those render as
 `github.com/fleetdm/fleet/blob/main/...` links. If you keep a local checkout,
-set `FLEET_REPO_PATH` and the same citations become clickable editor links
-(VS Code by default; override with `EDITOR_URL_SCHEME`):
+set `NEXT_PUBLIC_FLEET_REPO_PATH` and the same citations become clickable
+editor links (VS Code by default; override with
+`NEXT_PUBLIC_EDITOR_URL_SCHEME`):
 
 ```bash
-FLEET_REPO_PATH=~/src/fleet yarn dev
+NEXT_PUBLIC_FLEET_REPO_PATH=~/src/fleet yarn dev
 ```
 
-Any absolute path works; `~` is expanded.
+Any absolute path works; `~` is expanded. The `NEXT_PUBLIC_` prefix is
+required so the link value resolves identically on the server-rendered and
+client-rendered copies of each citation. Unset in production, so unless you
+set it yourself, links go to github.com/fleetdm/fleet.
 
 ## Keep the content honest: the audit script
 
@@ -51,32 +55,28 @@ What it verifies:
 - **Endpoint paths** — checks that endpoint paths mentioned in subsystem
   descriptions match handlers in Fleet.
 - **Premium gates** — verifies that premium-only claims in
-  `src/components/tiers/tiers-data.ts` are still backed by
+  `src/components/tiers/tiers.ts` are still backed by
   `ErrMissingLicense` call sites in Fleet source.
 
-Run from this directory:
+Run it against a Fleet checkout:
 
 ```bash
-./scripts/audit-fleet-claims.py
+FLEET_REPO_PATH=~/src/fleet ./scripts/audit-fleet-claims.py
 ```
 
-The script auto-detects the Fleet root as `../../..` of itself when living
-at `tools/fleet-atlas/scripts/`. To audit against a different Fleet checkout
-(e.g. a release branch), set `FLEET_REPO_PATH`:
+Exits `0` if everything matches, `1` on drift, `2` on config errors (missing
+env var, bad path). Python 3 stdlib only — no `pip install` needed.
 
-```bash
-FLEET_REPO_PATH=~/src/fleet-release-branch ./scripts/audit-fleet-claims.py
-```
+Rerun after upgrading your Fleet checkout; fix drift in Atlas (or, if Fleet
+actually changed the behavior, update Atlas to match).
 
-Exits `0` if everything matches, `1` on drift, `2` on config errors. Python 3
-stdlib only — no `pip install` needed.
-
-This audit also runs automatically on every Fleet release. The workflow
-at `.github/workflows/atlas-drift-check.yml` (at the Fleet repo root)
-triggers on `fleet-*` tag pushes, runs the script against the tagged tree,
-and opens a `fleet-atlas` / `drift` issue if anything slipped. Issue bodies
-include the full report and a link back to the workflow run. Re-runs comment
-on an existing open issue instead of filing duplicates.
+Once Atlas is checked in to `fleetdm/fleet/tools/fleet-atlas/`, the audit runs
+automatically on every Fleet release: the workflow
+(`ci/atlas-drift-check.yml` in this repo, destined for `.github/workflows/`
+at the Fleet root) triggers on `fleet-*` tag pushes, runs this script, and
+opens a `fleet-atlas` / `drift` issue in `fleetdm/fleet` if anything slipped.
+Issue bodies include the full audit report and a link back to the workflow
+run. Re-runs comment on the existing issue instead of filing duplicates.
 
 ## Stack
 

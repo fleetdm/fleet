@@ -1,11 +1,13 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
+import { useIsHydrated } from "@/hooks/use-is-hydrated";
 
 type Theme = "light" | "dark";
 type Ctx = { theme: Theme; toggle: () => void };
 
 const KEY = "fleet-atlas:theme";
+const DEFAULT_THEME: Theme = "dark";
 const ThemeCtx = createContext<Ctx | null>(null);
 
 function applyToDocument(t: Theme) {
@@ -14,21 +16,32 @@ function applyToDocument(t: Theme) {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => {
-    if (typeof window === "undefined") return "dark";
-    const stored = localStorage.getItem(KEY) as Theme | null;
+  const hydrated = useIsHydrated();
+  // Stored holds the user's actual preference once we can read localStorage.
+  // Keep it eager-read on client mount so the useEffect below can apply it
+  // the moment the component hydrates.
+  const [stored, setStored] = useState<Theme>(() => {
+    if (typeof window === "undefined") return DEFAULT_THEME;
+    const s = localStorage.getItem(KEY) as Theme | null;
     const prefersDark = window.matchMedia(
       "(prefers-color-scheme: dark)",
     ).matches;
-    return stored ?? (prefersDark ? "dark" : "light");
+    return s ?? (prefersDark ? "dark" : "light");
   });
 
+  // Display the default until hydration completes, then the stored value.
+  // Both server and the very-first client render see DEFAULT_THEME, so the
+  // HTML trees match and React doesn't warn. After hydration flips, the
+  // component re-renders with the user's actual theme and the <html> class
+  // follows via the effect below.
+  const theme: Theme = hydrated ? stored : DEFAULT_THEME;
+
   useEffect(() => {
-    applyToDocument(theme);
-  }, [theme]);
+    if (hydrated) applyToDocument(theme);
+  }, [theme, hydrated]);
 
   const toggle = () => {
-    setTheme((prev) => {
+    setStored((prev) => {
       const next: Theme = prev === "dark" ? "light" : "dark";
       localStorage.setItem(KEY, next);
       applyToDocument(next);
