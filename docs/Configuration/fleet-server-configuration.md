@@ -4039,25 +4039,13 @@ If you have an [Apple Developer account that is enabled as an MDM vendor](https:
 
 ### mdm.enable_custom_disk_encryption
 
-> `mdm.enable_custom_filevault` is deprecated as of Fleet 4.90.0 and `mdm.enable_custom_os_updates_and_filevault` is deprecated as of Fleet 4.87.0. Both are maintained for backwards compatibility. Please use `mdm.enable_custom_disk_encryption` instead. As of Fleet 4.87.0, custom OS updates are enabled by default. If any of these settings is `false`, custom disk encryption profiles are blocked, even if another one is `true`.
+> This setting is deprecated as of Fleet 5.2.0 and has no effect. So are `mdm.enable_custom_filevault` and `mdm.enable_custom_os_updates_and_filevault`. Fleet still accepts all three, so existing configurations keep working.
 
 *Available in Fleet Premium.*
 
-For macOS, allows users to add custom macOS [configuration profiles](https://fleetdm.com/guides/custom-os-settings) for FileVault, including [FDEFileVault](https://developer.apple.com/documentation/devicemanagement/fdefilevault), [FDEFileVaultOptions](https://developer.apple.com/documentation/devicemanagement/fdefilevaultoptions), and [FDERecoveryKeyEscrow](https://developer.apple.com/documentation/devicemanagement/fderecoverykeyescrow) configuration profiles.
-
-For Windows, allows users to add custom Windows profiles for BitLocker.
-
-As of Fleet 5.2.0, this setting is on by default. Set it to `false` to block custom disk encryption profiles. In Fleet Free, they're always blocked.
+Fleet Premium always allows custom macOS [configuration profiles](https://fleetdm.com/guides/custom-os-settings) for FileVault, including [FDEFileVault](https://developer.apple.com/documentation/devicemanagement/fdefilevault), [FDEFileVaultOptions](https://developer.apple.com/documentation/devicemanagement/fdefilevaultoptions), and [FDERecoveryKeyEscrow](https://developer.apple.com/documentation/devicemanagement/fderecoverykeyescrow) configuration profiles, and custom Windows profiles for BitLocker. Fleet Free rejects them.
 
 A custom disk encryption profile can't be used together with [Fleet's disk encryption](https://fleetdm.com/guides/enforce-disk-encryption) on the same platform. Fleet won't add a custom profile to a fleet that enforces disk encryption, and won't turn on disk encryption for a fleet that has a custom profile. Some profiles are exceptions. Learn more in the [Custom disk encryption profiles guide](https://fleetdm.com/guides/custom-disk-encryption-profiles).
-
-- Default value: `true`
-- Environment variable: `FLEET_MDM_ENABLE_CUSTOM_DISK_ENCRYPTION`
-- Config file format:
-  ```yaml
-  mdm:
-    enable_custom_disk_encryption: false
-  ```
 
 ### mdm.allow_all_declarations
 

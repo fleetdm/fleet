@@ -9504,7 +9504,7 @@ A profile with disk encryption settings (FileVault payloads for macOS, BitLocker
 - For macOS, if the fleet only escrows the recovery key (`enable_escrow_disk_encryption_key` without `enable_disk_encryption`), only profiles with an `FDERecoveryKeyEscrow` payload conflict.
 - For Windows, profiles that only include these [BitLocker CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp) settings for removable drives and fixed data drives don't conflict: `RemovableDrivesRequireEncryption`, `RemovableDrivesConfigureBDE`, `RemovableDrivesEncryptionType`, `RemovableDrivesExcludedFromEncryption`, `FixedDrivesRequireEncryption`, `FixedDrivesRecoveryOptions`, and `FixedDrivesEncryptionType`.
 
-If the [`mdm.enable_custom_disk_encryption`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-enable-custom-disk-encryption) server setting is `false`, profiles with disk encryption settings are always rejected.
+In Fleet Free, profiles with disk encryption settings are rejected with `Status: 402`.
 
 #### Example
 
