@@ -1957,9 +1957,8 @@ WHERE
 	}
 
 	// Bulk-fetch managed configurations for the in-house apps being installed.
-	// In-house Configuration is iOS/iPadOS-only; the builder drops it for
-	// macOS hosts anyway, but in_house_apps are always Apple-mobile so we just
-	// fetch unconditionally.
+	// The builder drops Configuration for macOS hosts, but in_house_apps are
+	// always for iOS, iPadOS or tvOS, so we just fetch unconditionally.
 	ids := make([]uint, 0, len(pending))
 	for _, p := range pending {
 		ids = append(ids, p.InHouseAppID)
@@ -1973,6 +1972,7 @@ WHERE
 	// one batch INSERT into nano_commands. Per-host, per-app build also drives
 	// $FLEET_VAR_* substitution against host context.
 	subHost := apple_mdm.AppConfigSubstitutionHost{
+		HostID:         hostID,
 		UUID:           hostData.UUID,
 		HardwareSerial: hostData.HardwareSerial,
 		Platform:       hostData.Platform,

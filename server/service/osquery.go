@@ -264,6 +264,7 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 		fleet.WithEnrollOsqueryIdentityCert(identityCert),
 		fleet.WithEnrollOsqueryCreated(&hostCreated),
 		fleet.WithEnrollOsqueryRejectSharedSecretForWindowsMDMHosts(rejectSharedSecretForWindowsMDMHosts(svc.config.MDM, appConfig)),
+		fleet.WithEnrollOsqueryRejectSharedSecretForAndroidMDMHosts(rejectSharedSecretForAndroidMDMHosts(svc.config.MDM, appConfig)),
 	}, secretOpts...)
 	host, err := svc.ds.EnrollOsquery(ctx, enrollOpts...)
 	if err != nil {
@@ -912,9 +913,25 @@ func (svc *Service) GetClientConfigWithETag(ctx context.Context, clientETag *str
 	// would send every config request to the database for the whole outage.
 	labelScopesUnknown := false
 	mode := fleet.ConfigETagModeOff
+	hasClientETag := clientETag != nil && *clientETag != ""
+	// Set when the label-scope state was cached and the record came back in
+	// the same Redis round trip; otherwise the record is read separately below.
+	var prefetched *fleet.ConfigETagLookup
 	if store != nil {
 		mode = fleet.ConfigETagModeBypass
-		scopes, err := store.LabelScopes(ctx, svc.labelScopedReportScopes)
+		var scopes fleet.ConfigETagLabelScopes
+		var err error
+		if hasClientETag {
+			var lookup fleet.ConfigETagLookup
+			lookup, err = store.LookupETag(ctx, host.ID, host.TeamID, scope, host.Platform)
+			if err == nil && lookup.LabelScopesCached {
+				prefetched = &lookup
+				scopes = lookup.LabelScopes
+			}
+		}
+		if err == nil && prefetched == nil {
+			scopes, err = store.LabelScopes(ctx, svc.labelScopedReportScopes)
+		}
 		switch {
 		case errors.Is(err, fleet.ErrConfigETagGateLoading):
 			// Another request on this instance is loading the gate state:
@@ -938,17 +955,20 @@ func (svc *Service) GetClientConfigWithETag(ctx context.Context, clientETag *str
 		})
 	}
 
-	// THE SHORT CIRCUIT One Redis MGET; zero database reads on a hit.
+	// THE SHORT CIRCUIT One Redis MGET (shared with the label-scope read
+	// above when that state is cached); zero database reads on a hit.
 	// Gated on a non-empty client etag: an agent that did not opt in (nil)
 	// or holds no validator yet ("") always gets a full build, and can never
 	// be answered "unchanged". The store != nil guard is technically implied
 	// (mode can only be shared/host when a store was selected above) but is
 	// stated here so the invariant is local — for nilaway, and for anyone
 	// who later reorders the mode selection.
-	if store != nil && clientETag != nil && *clientETag != "" {
+	if store != nil && hasClientETag {
 		switch mode {
 		case fleet.ConfigETagModeShared:
-			storedETag, valid, err := store.GetETagIfCurrent(ctx, scope, host.Platform)
+			storedETag, valid, err := readETag(prefetched, func() (string, bool, error) {
+				return store.GetETagIfCurrent(ctx, scope, host.Platform)
+			})
 			switch {
 			case err != nil:
 				// FAIL OPEN: fall through to the full build.
@@ -965,7 +985,9 @@ func (svc *Service) GetClientConfigWithETag(ctx context.Context, clientETag *str
 			// GetHostETagIfCurrent validates generation, stored scope, and stored
 			// platform against the authenticated host context — a team
 			// transfer or platform change reads as a miss.
-			storedETag, valid, err := store.GetHostETagIfCurrent(ctx, host.ID, scope, host.Platform)
+			storedETag, valid, err := readETag(prefetched, func() (string, bool, error) {
+				return store.GetHostETagIfCurrent(ctx, host.ID, scope, host.Platform)
+			})
 			switch {
 			case err != nil:
 				svc.logConfigETagError(ctx, "config etag: redis host read failed; falling back to full config build", err)
@@ -1047,6 +1069,13 @@ func (svc *Service) GetClientConfigWithETag(ctx context.Context, clientETag *str
 		}
 	}
 	return result, nil
+}
+
+func readETag(prefetched *fleet.ConfigETagLookup, read func() (string, bool, error)) (string, bool, error) {
+	if prefetched != nil {
+		return prefetched.ETag, prefetched.Valid, nil
+	}
+	return read()
 }
 
 // labelScopedReportScopes is the loader for the label-scope mode state: one
@@ -1334,7 +1363,16 @@ func (svc *Service) loadHostDetailQueryConfig(ctx context.Context, host *fleet.H
 // osqueryd to fill in the host details.
 func (svc *Service) detailQueriesForHost(ctx context.Context, host *fleet.Host) (queries map[string]string, discovery map[string]string, err error) {
 	var criticalQueriesOnly bool
-	if !svc.shouldUpdate(host.DetailUpdatedAt, svc.config.Osquery.DetailUpdateInterval, host.ID) && !host.RefetchRequested {
+	send := host.RefetchRequested || svc.shouldUpdate(host.DetailUpdatedAt, svc.config.Osquery.DetailUpdateInterval, host.ID)
+	if send && !host.RefetchRequested && !svc.newlyEnrolled(host) {
+		unsaved, ok := svc.hasUnsavedSend(ctx, "detail", host.ID, host.DetailUpdatedAt)
+		if unsaved {
+			send = false
+		} else if ok {
+			svc.recordSend(ctx, "detail", host.ID, host.DetailUpdatedAt)
+		}
+	}
+	if !send {
 		// would not return anything, check if critical queries should be returned
 		if host.RefetchCriticalQueriesUntil != nil && host.RefetchCriticalQueriesUntil.After(svc.clock.Now()) {
 			// return only those critical queries
@@ -1436,9 +1474,48 @@ func (svc *Service) shouldUpdate(lastUpdated time.Time, interval time.Duration, 
 	return lastUpdated.Before(cutoff)
 }
 
+// unsavedResendTTL is how long a host isn't resent its detail or policy queries after a send whose results were never
+// saved (e.g. its distributed/write failed during a database stall), so failed writes don't turn every check-in into a
+// full resend.
+const unsavedResendTTL = 5 * time.Minute
+
+// newlyEnrolled reports whether the host enrolled in the last 15 minutes. Callers skip hasUnsavedSend and recordSend
+// for such hosts, so failed writes in their first minutes don't hold back their detail and policy queries.
+func (svc *Service) newlyEnrolled(host *fleet.Host) bool {
+	return svc.clock.Now().Sub(host.LastEnrolledAt) < 15*time.Minute
+}
+
+// hasUnsavedSend reports whether queries of the given kind were sent to the host within unsavedResendTTL and the
+// host's timestamp for them hasn't moved since, i.e. their results weren't saved. ok is false if there's no store or
+// the read failed; callers then skip recordSend, so a failing Redis isn't hit twice.
+// Refetches don't use it: any write clears refetch_requested, so holding one back could drop it.
+func (svc *Service) hasUnsavedSend(ctx context.Context, kind string, hostID uint, updatedAt time.Time) (unsaved, ok bool) {
+	if svc.keyValueStore == nil {
+		return false, false
+	}
+	key, sentAt := sendMarker(kind, hostID, updatedAt)
+	last, err := svc.keyValueStore.Get(ctx, key)
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "get unsaved resend key", "host_id", hostID, "err", err)
+		return false, false
+	}
+	return last != nil && *last == sentAt, true
+}
+
+// recordSend records that the host was sent its queries of the given kind, for hasUnsavedSend.
+func (svc *Service) recordSend(ctx context.Context, kind string, hostID uint, updatedAt time.Time) {
+	key, sentAt := sendMarker(kind, hostID, updatedAt)
+	if err := svc.keyValueStore.Set(ctx, key, sentAt, unsavedResendTTL); err != nil {
+		svc.logger.ErrorContext(ctx, "set unsaved resend key", "host_id", hostID, "err", err)
+	}
+}
+
+func sendMarker(kind string, hostID uint, updatedAt time.Time) (key, value string) {
+	return fmt.Sprintf("distributed_resend:%s:%d", kind, hostID), strconv.FormatInt(updatedAt.UnixMicro(), 10)
+}
+
 func (svc *Service) labelQueriesForHost(ctx context.Context, host *fleet.Host) (map[string]string, error) {
-	labelReportedAt := svc.task.GetHostLabelReportedAt(ctx, host)
-	if !svc.shouldUpdate(labelReportedAt, svc.config.Osquery.LabelUpdateInterval, host.ID) && !host.RefetchRequested {
+	if !svc.shouldUpdate(host.LabelUpdatedAt, svc.config.Osquery.LabelUpdateInterval, host.ID) && !host.RefetchRequested {
 		return nil, nil
 	}
 	labelQueries, err := svc.ds.LabelQueriesForHost(ctx, host)
@@ -1464,11 +1541,6 @@ const dueHostsChunkSize = 1000
 // a campaign whose one-shot wake-up was lost anywhere along the way is
 // recovered within one interval check tick, and hosts stop being re-notified
 // once they answer (answering clears their targeting in the store).
-//
-// Known limitation: with async task processing enabled, the label/policy
-// reported-at timestamps may be fresher in Redis than the hosts table columns
-// used here. This can only over-notify (one cheap empty read per tick until
-// the async timestamps are flushed), never miss due work.
 func (svc *Service) ListHostIDsDueForDistributedRead(ctx context.Context, hostIDs []uint) (map[uint]string, error) {
 	// skipauth: internal caller (the per-instance interval check job), not a
 	// user-facing endpoint.
@@ -1541,7 +1613,8 @@ func (svc *Service) hostDueForLiveQuery(ctx context.Context, hostID uint) string
 // labelQueriesForHost and policyQueriesForHost: any single gate being due
 // means the host's next distributed/read carries work. It returns the first
 // due gate's reason ("" when none); the reason is informational only, so ties
-// are not enumerated.
+// are not enumerated. It doesn't check hasUnsavedSend, so a host held back
+// there is still notified and reads nothing.
 func (svc *Service) hostDueForDistributedRead(host *fleet.Host) string {
 	switch {
 	case host.RefetchRequested:
@@ -1656,8 +1729,7 @@ func (svc *Service) cleanupOutOfScopePolicyMembership(ctx context.Context, host 
 // It returns (nil, true, nil) if the interval is so that policies should be executed on the host, but there are no policies
 // assigned to such host.
 func (svc *Service) policyQueriesForHost(ctx context.Context, host *fleet.Host) (policyQueries map[string]string, noPoliciesForHost bool, err error) {
-	policyReportedAt := svc.task.GetHostPolicyReportedAt(ctx, host)
-	if !svc.shouldUpdate(policyReportedAt, svc.config.Osquery.PolicyUpdateInterval, host.ID) && !host.RefetchRequested {
+	if !svc.shouldUpdate(host.PolicyUpdatedAt, svc.config.Osquery.PolicyUpdateInterval, host.ID) && !host.RefetchRequested {
 		return nil, false, nil
 	}
 	// This must come after the check above to avoid unnecessary queries to the database. Most
@@ -1691,6 +1763,16 @@ func (svc *Service) policyQueriesForHost(ctx context.Context, host *fleet.Host) 
 		// detects that and falls back to installing the item, so we don't flag the host as "no policies" (which would bump the
 		// policy timestamp).
 		return policyQueries, false, nil
+	}
+	// Setup experience can send no policies without saving the timestamp, so it isn't backed off.
+	if !host.RefetchRequested && !svc.newlyEnrolled(host) {
+		unsaved, ok := svc.hasUnsavedSend(ctx, "policy", host.ID, host.PolicyUpdatedAt)
+		if unsaved {
+			return nil, false, nil
+		}
+		if ok {
+			svc.recordSend(ctx, "policy", host.ID, host.PolicyUpdatedAt)
+		}
 	}
 	policyQueries, err = svc.ds.PolicyQueriesForHost(ctx, host)
 	if err != nil {
@@ -1737,7 +1819,9 @@ func (shim *submitDistributedQueryResultsRequestShim) hostNodeKey() string {
 func (shim *submitDistributedQueryResultsRequestShim) DecodeBody(_ context.Context, r io.Reader, _ url.Values, _ []*x509.Certificate) error {
 	if err := json.NewDecoder(r).Decode(shim); err != nil {
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			osqueryErr := NewOsqueryError("request body read error: "+err.Error(), false)
+			// err's text names the server's bound address, so it is only logged.
+			osqueryErr := NewOsqueryError("request body read timed out", false)
+			osqueryErr.internal = "request body read error: " + err.Error()
 			osqueryErr.StatusCode = http.StatusRequestTimeout
 			return osqueryErr
 		}
@@ -1972,7 +2056,9 @@ func (svc *Service) SubmitDistributedQueryResults(
 		}
 
 		if len(labelResults) > 0 {
-			if err := svc.task.RecordLabelQueryExecutions(ctx, host, labelResults, svc.clock.Now(), ac.ServerSettings.DeferredSaveHost); err != nil {
+			now := svc.clock.Now()
+			host.LabelUpdatedAt = now
+			if err := svc.ds.RecordLabelQueryExecutions(ctx, host, labelResults, now, ac.ServerSettings.DeferredSaveHost); err != nil {
 				logging.WithErr(ctx, err)
 			}
 		}
@@ -1986,7 +2072,7 @@ func (svc *Service) SubmitDistributedQueryResults(
 			ctx, "received policy results",
 			"host_id", host.ID,
 			"host_platform", host.Platform,
-			"team_id", ptr.ValOrZero(host.TeamID),
+			"fleet_id", ptr.ValOrZero(host.TeamID),
 			"failing", failing,
 			"passing", passing,
 			"not_executed", notExecuted,
@@ -2065,24 +2151,7 @@ func (svc *Service) SubmitDistributedQueryResults(
 			logging.WithErr(ctx, err)
 		}
 
-		// Filter policy results for webhooks using pre-computed flipping sets.
-		var policyIDs []uint
-		if globalPolicyAutomationsEnabled(ac.WebhookSettings, ac.Integrations) {
-			policyIDs = append(policyIDs, ac.WebhookSettings.FailingPoliciesWebhook.PolicyIDs...)
-		}
-
-		teamID := uint(0)
-		if host.TeamID != nil {
-			teamID = *host.TeamID
-		}
-		team, err := svc.ds.TeamLite(ctx, teamID)
-		if err != nil {
-			logging.WithErr(ctx, err)
-		} else if teamPolicyAutomationsEnabled(team.Config.WebhookSettings, team.Config.Integrations) {
-			policyIDs = append(policyIDs, team.Config.WebhookSettings.FailingPoliciesWebhook.PolicyIDs...)
-		}
-
-		filteredResults := filterPolicyResults(policyResults, policyIDs)
+		filteredResults := svc.webhookAndTicketPolicyResults(ctx, ac, policyResults, newFailing, newPassing)
 		if len(filteredResults) > 0 {
 			// Filter the pre-computed flipping results to only webhook-enabled policies.
 			webhookFailing := filterByPolicyIDs(newFailing, filteredResults)
@@ -2097,14 +2166,9 @@ func (svc *Service) SubmitDistributedQueryResults(
 			}
 		}
 
-		// NOTE(mna): currently, failing policies webhook wouldn't see the new
-		// flipped policies on the next run if async processing is enabled and the
-		// collection has not been done yet (not persisted in mysql). Should
-		// FlippingPoliciesForHost take pending redis data into consideration, or
-		// maybe we should impose restrictions between async collection interval
-		// and policy update interval?
-
-		stalePolicyIDs, err := svc.task.RecordPolicyQueryExecutions(ctx, host, policyResults, svc.clock.Now(), ac.ServerSettings.DeferredSaveHost, newPassing)
+		now := svc.clock.Now()
+		host.PolicyUpdatedAt = now
+		stalePolicyIDs, err := svc.ds.RecordPolicyQueryExecutions(ctx, host, policyResults, now, ac.ServerSettings.DeferredSaveHost, newPassing)
 		if err != nil {
 			logging.WithErr(ctx, err)
 		}
@@ -2113,7 +2177,9 @@ func (svc *Service) SubmitDistributedQueryResults(
 		// RecordPolicyQueryExecutions called with results=nil will still update the host's policy_updated_at column.
 		// The host was sent the "no policies" wildcard query, so no policies are in scope
 		// for it and all of its stored policy_membership rows are stale.
-		stalePolicyIDs, err := svc.task.RecordPolicyQueryExecutions(ctx, host, nil, svc.clock.Now(), ac.ServerSettings.DeferredSaveHost, []uint{})
+		now := svc.clock.Now()
+		host.PolicyUpdatedAt = now
+		stalePolicyIDs, err := svc.ds.RecordPolicyQueryExecutions(ctx, host, nil, now, ac.ServerSettings.DeferredSaveHost, []uint{})
 		if err != nil {
 			logging.WithErr(ctx, err)
 		}
@@ -2669,12 +2735,6 @@ func (svc *Service) directIngestDetailQuery(ctx context.Context, host *fleet.Hos
 			return false, newOsqueryError(fmt.Sprintf("ingesting query %s: %s", name, err.Error()))
 		}
 		return true, nil
-	} else if query.DirectTaskIngestFunc != nil {
-		err = query.DirectTaskIngestFunc(ctx, svc.logger, host, svc.task, rows)
-		if err != nil {
-			return false, newOsqueryError(fmt.Sprintf("ingesting query %s: %s", name, err.Error()))
-		}
-		return true, nil
 	}
 	return false, nil
 }
@@ -2846,18 +2906,45 @@ func (svc *Service) unsetUUIDOwnedByAnotherMDMHost(ctx context.Context, host *fl
 	}
 }
 
-// filterPolicyResults filters out policies that aren't configured for webhook automation.
-func filterPolicyResults(incoming map[uint]*bool, webhookPolicies []uint) map[uint]*bool {
-	wp := make(map[uint]struct{})
-	for _, policyID := range webhookPolicies {
-		wp[policyID] = struct{}{}
+// webhookAndTicketPolicyResults returns the results of the flipped policies that have the webhook or ticket
+// automation on and whose scope has a destination turned on. Only flipped policies can trigger it, so most
+// check-ins skip the lookup.
+func (svc *Service) webhookAndTicketPolicyResults(ctx context.Context, ac *fleet.AppConfig,
+	results map[uint]*bool, newFailing, newPassing []uint,
+) map[uint]*bool {
+	flipped := append(append(make([]uint, 0, len(newFailing)+len(newPassing)), newFailing...), newPassing...)
+	if len(flipped) == 0 {
+		return nil
 	}
-	filtered := make(map[uint]*bool)
-	for policyID, passes := range incoming {
-		if _, ok := wp[policyID]; !ok {
-			continue
+	policies, err := svc.ds.FilterWebhooksAndTicketsPolicies(ctx, flipped)
+	if err != nil {
+		logging.WithErr(ctx, err)
+		return nil
+	}
+
+	var teamChecked, teamEnabled bool
+	filtered := make(map[uint]*bool, len(policies))
+	for _, p := range policies {
+		if p.TeamID == nil {
+			if !globalPolicyAutomationsEnabled(ac.WebhookSettings, ac.Integrations) {
+				continue
+			}
+		} else {
+			// A host only reports global policies and policies of its own fleet, so there's one fleet to load.
+			if !teamChecked {
+				teamChecked = true
+				team, err := svc.ds.TeamLite(ctx, *p.TeamID)
+				if err != nil {
+					logging.WithErr(ctx, err)
+				} else {
+					teamEnabled = teamPolicyAutomationsEnabled(team.Config.WebhookSettings, team.Config.Integrations)
+				}
+			}
+			if !teamEnabled {
+				continue
+			}
 		}
-		filtered[policyID] = passes
+		filtered[p.ID] = results[p.ID]
 	}
 	return filtered
 }
@@ -3080,9 +3167,19 @@ func (svc *Service) processSoftwareForNewlyFailingPolicies(
 		// install because only success requests the refetch that drives the loop; failed
 		// installs are retried via the dedicated retry path (see
 		// shouldRetryPolicyAutomationSoftwareInstall). See continuousAutomationOnCooldown.
+		//
+		// Check execution_status instead of status, because the refetch sets
+		// removed = 1 on the install if the software isn't found, and that clears status.
+		// Compare the last install's created_at with this installer's uploaded_at time,
+		// so an install of a replaced package doesn't start a cooldown.
+		//
+		// Setting removed = 1 also moves updated_at, so an old install whose software is no
+		// longer in the host's software inventory restarts the cooldown and delays the
+		// reinstall by up to one interval.
 		if !newlyFailing && failingPolicyWithInstaller.ContinuousAutomationsEnabled &&
-			hostLastInstall != nil && hostLastInstall.Status != nil &&
-			*hostLastInstall.Status == fleet.SoftwareInstalled &&
+			hostLastInstall != nil && hostLastInstall.ExecutionStatus != nil &&
+			*hostLastInstall.ExecutionStatus == fleet.SoftwareInstalled &&
+			hostLastInstall.CreatedAt.After(installerMetadata.UploadedAt) &&
 			svc.continuousAutomationOnCooldown(hostLastInstall.UpdatedAt) {
 			logger.InfoContext(
 				ctx, "skipping continuous policy automation install; within policy update interval cooldown",
@@ -3093,7 +3190,7 @@ func (svc *Service) processSoftwareForNewlyFailingPolicies(
 		}
 
 		// Don't attempt another install for this policy if the retry limit is reached.
-		if svc.installFailureLimitReached(ctx, hostID, installerMetadata.InstallerID, policyID) {
+		if svc.installAttemptLimitReached(ctx, hostID, installerMetadata.InstallerID, policyID) {
 			continue
 		}
 
@@ -3367,7 +3464,7 @@ func (svc *Service) processProfileResendsForNewlyFailingPolicies(
 	svc.logger.DebugContext(
 		ctx, "looked up profiles to resend for newly failing policies",
 		"host_id", host.ID,
-		"team_id", policyTeamID,
+		"fleet_id", policyTeamID,
 		"newly_failing", newlyFailingPolicyIDs,
 		"with_profile", len(policiesWithProfile),
 	)
@@ -3512,8 +3609,9 @@ func (svc *Service) processScriptsForNewlyFailingPolicies(
 
 		// skip incompatible scripts
 		hostPlatform := fleet.PlatformFromHost(hostPlatform)
-		if (hostPlatform == "windows" && strings.HasSuffix(scriptMetadata.Name, ".sh")) ||
-			(hostPlatform != "windows" && strings.HasSuffix(scriptMetadata.Name, ".ps1")) {
+		lowerScriptName := strings.ToLower(scriptMetadata.Name)
+		if (hostPlatform == "windows" && strings.HasSuffix(lowerScriptName, ".sh")) ||
+			(hostPlatform != "windows" && strings.HasSuffix(lowerScriptName, ".ps1")) {
 			logger.InfoContext(ctx, "script type does not match host platform")
 			continue
 		}
@@ -3524,7 +3622,7 @@ func (svc *Service) processScriptsForNewlyFailingPolicies(
 			scriptTeamID = *scriptMetadata.TeamID
 		}
 		if policyTeamID != scriptTeamID { // this should not happen
-			logger.ErrorContext(ctx, "script team does not match host team")
+			logger.ErrorContext(ctx, "script fleet does not match host fleet")
 			continue
 		}
 
@@ -3785,6 +3883,14 @@ func (svc *Service) setHostConditionalAccess(
 	)
 	if err != nil {
 		recordConditionalAccessFailureActivity(ctx, svc.activitySvc, hostID, failingPolicyIDs, err, logger)
+		// The proxy answers 404 (with no body) only when the host's UPN doesn't
+		// exist in Entra, which retrying can't fix. Store the attempted state so
+		// the push is retried only when the host's state or UPN changes.
+		if se, ok := errors.AsType[*conditional_access_microsoft_proxy.StatusError](err); ok && se.Code == http.StatusNotFound {
+			if dsErr := svc.ds.SetHostConditionalAccessStatus(ctx, hostID, managed, compliant); dsErr != nil {
+				logger.ErrorContext(ctx, "set conditional access status after entra user not found", "err", dsErr)
+			}
+		}
 		return ctxerr.Wrap(ctx, err, "failed to set compliance status")
 	}
 
@@ -4084,7 +4190,7 @@ func (svc *Service) preProcessOsqueryResults(
 			continue
 		}
 		if err != nil {
-			svc.logger.DebugContext(ctx, "querying name and team ID from result", "err", err)
+			svc.logger.DebugContext(ctx, "querying name and fleet ID from result", "err", err)
 			parsedByRaw[queryResult.QueryName] = parsedName{}
 			continue
 		}
@@ -4249,7 +4355,7 @@ func (svc *Service) SubmitResultLogs(ctx context.Context, logs []json.RawMessage
 		}
 
 		if queryReportsDisabled {
-			// If query_reports_disabled=true we write the logs to the logging destination without
+			// If discard_reports_data=true we write the logs to the logging destination without
 			// any processing beyond the schedule check above.
 			//
 			// If a query was recently configured with automations_enabled = 0 we may still write

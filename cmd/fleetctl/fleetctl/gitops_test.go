@@ -1,6 +1,7 @@
 package fleetctl
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -41,6 +42,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v2"
 )
 
 const (
@@ -127,8 +129,8 @@ org_settings:
     server_url: $FLEET_SERVER_URL
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: ${ORG_NAME}
   secrets:
 `,
@@ -201,6 +203,58 @@ org_settings:
 	assert.Equal(t, orgName, savedAppConfig.OrgInfo.OrgName)
 	assert.Equal(t, fleetServerURL, savedAppConfig.ServerSettings.ServerURL)
 	assert.Empty(t, enrolledSecrets)
+}
+
+func TestGitOpsGlobalYaraRules(t *testing.T) {
+	_, ds := testing_utils.RunServerWithMockedDS(t)
+
+	setupEmptyGitOpsMocks(ds)
+
+	var savedAppConfig *fleet.AppConfig
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{}, nil
+	}
+	ds.SaveAppConfigFunc = func(ctx context.Context, config *fleet.AppConfig) error {
+		savedAppConfig = config
+		return nil
+	}
+	ds.ApplyEnrollSecretsFunc = func(ctx context.Context, teamID *uint, secrets []*fleet.EnrollSecret) error {
+		return nil
+	}
+	var appliedRules []fleet.YaraRule
+	ds.ApplyYaraRulesFunc = func(ctx context.Context, rules []fleet.YaraRule) error {
+		appliedRules = rules
+		return nil
+	}
+
+	const ruleContents = "rule test { condition: true }"
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "rule1.yar"), []byte(ruleContents), 0o600))
+	defaultFile := filepath.Join(dir, "default.yml")
+	require.NoError(t, os.WriteFile(defaultFile, []byte(`
+controls:
+queries:
+policies:
+agent_options:
+org_settings:
+  server_settings:
+    server_url: https://fleet.example.com
+  org_info:
+    contact_url: https://example.com/contact
+    org_name: GitOps Test
+  secrets:
+  yara_rules:
+    - path: ./rule1.yar
+`), 0o600))
+
+	_ = runAppForTest(t, []string{"gitops", "-f", defaultFile, "--dry-run"})
+	assert.Nil(t, savedAppConfig)
+
+	_ = runAppForTest(t, []string{"gitops", "-f", defaultFile})
+	want := []fleet.YaraRule{{Name: "rule1.yar", Contents: ruleContents}}
+	require.NotNil(t, savedAppConfig)
+	assert.Equal(t, want, savedAppConfig.YaraRules)
+	assert.Equal(t, want, appliedRules)
 }
 
 func TestGitOpsGlobalGoogleWorkspaceRequiresPremium(t *testing.T) {
@@ -331,6 +385,66 @@ org_settings:
 	}
 }
 
+func TestGitOpsGlobalGoogleConditionalAccessTurnedOff(t *testing.T) {
+	// Cannot run t.Parallel() because it sets environment variables.
+	// An absent or null google_conditional_access turns the integration off.
+	cases := []struct {
+		name         string
+		integrations string
+	}{
+		{"absent", "  integrations:"},
+		{"null", "  integrations:\n    google_conditional_access:"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, ds := testing_utils.RunServerWithMockedDS(t)
+			setupEmptyGitOpsMocks(ds)
+
+			var savedAppConfig *fleet.AppConfig
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				cfg := &fleet.AppConfig{}
+				cfg.Integrations.GoogleConditionalAccess = &fleet.GoogleConditionalAccessIntegration{
+					CustomerID: "C02cajzvg", AdminEmail: "admin@example.com",
+				}
+				return cfg, nil
+			}
+			ds.SaveAppConfigFunc = func(ctx context.Context, config *fleet.AppConfig) error {
+				savedAppConfig = config
+				return nil
+			}
+			ds.ApplyEnrollSecretsFunc = func(ctx context.Context, teamID *uint, secrets []*fleet.EnrollSecret) error {
+				return nil
+			}
+
+			t.Setenv("FLEET_SERVER_URL", "https://fleet.example.com")
+
+			tmpFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+			require.NoError(t, err)
+			_, err = fmt.Fprintf(tmpFile, `
+controls:
+queries:
+policies:
+agent_options:
+org_settings:
+  server_settings:
+    server_url: $FLEET_SERVER_URL
+  org_info:
+    contact_url: https://example.com/contact
+    org_name: GitOps GCA Test
+%s
+  secrets:
+`, c.integrations)
+			require.NoError(t, err)
+
+			_ = runAppForTest(t, []string{"gitops", "-f", tmpFile.Name()})
+
+			require.NotNil(t, savedAppConfig)
+			require.Nil(t, savedAppConfig.Integrations.GoogleConditionalAccess)
+		})
+	}
+}
+
 func TestGitOpsQueryLabelsIncludeAnyRequiresPremium(t *testing.T) {
 	// Cannot run t.Parallel() because it sets environment variables
 
@@ -356,8 +470,8 @@ org_settings:
     server_url: https://fleet.example.com
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: GitOps Test
   secrets:
 queries:
@@ -465,7 +579,7 @@ func TestGitOpsBasicGlobalPremium(t *testing.T) {
 	var storedCAs fleet.GroupedCertificateAuthorities
 	muStoredCAs := sync.Mutex{}
 
-	ds.BatchApplyCertificateAuthoritiesFunc = func(ctx context.Context, ops fleet.CertificateAuthoritiesBatchOperations) error {
+	ds.BatchApplyCertificateAuthoritiesFunc = func(ctx context.Context, ops fleet.CertificateAuthoritiesBatchOperations) ([]uint, error) {
 		muStoredCAs.Lock()
 		defer muStoredCAs.Unlock()
 		if len(ops.Delete) > 0 {
@@ -477,7 +591,7 @@ func TestGitOpsBasicGlobalPremium(t *testing.T) {
 		if len(upserts) > 0 {
 			g, err := fleet.GroupCertificateAuthoritiesByType(upserts)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			// Merge into stored state per CA type, like a real DB upsert.
 			if g.NDESSCEP != nil {
@@ -496,7 +610,7 @@ func TestGitOpsBasicGlobalPremium(t *testing.T) {
 				storedCAs.GoogleCAS = g.GoogleCAS
 			}
 		}
-		return nil
+		return nil, nil
 	}
 
 	ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
@@ -571,8 +685,8 @@ org_settings:
     server_url: $FLEET_SERVER_URL
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: ${ORG_NAME}
   secrets:
 software:
@@ -596,9 +710,9 @@ software:
 	assert.Equal(t, fleetServerURL, savedAppConfig.ServerSettings.ServerURL)
 	assert.Empty(t, enrolledSecrets)
 
-	// GitOps should not overwrite GitOps UI Mode.
-	assert.Equal(t, savedAppConfig.GitOpsConfig.GitopsModeEnabled, true)
-	assert.Equal(t, savedAppConfig.GitOpsConfig.RepositoryURL, "https://didsomeonesaygitops.biz")
+	// GitOps mode is reset because the YAML omits it; the exceptions are UI-only and survive.
+	assert.False(t, savedAppConfig.GitOpsConfig.GitopsModeEnabled)
+	assert.Empty(t, savedAppConfig.GitOpsConfig.RepositoryURL)
 	assert.Equal(t, savedAppConfig.GitOpsConfig.Exceptions.Labels, false)
 	assert.Equal(t, savedAppConfig.GitOpsConfig.Exceptions.Software, true)
 	assert.Equal(t, savedAppConfig.GitOpsConfig.Exceptions.Secrets, false)
@@ -836,8 +950,8 @@ org_settings:
     server_url: %s
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: %s
   secrets:
     - secret: globalSecret
@@ -849,8 +963,8 @@ software:
 	}
 
 	// include the Windows managed local account toggle in the applied controls
-	globalFile := writeGlobalFile(`  windows_settings:
-    enable_managed_local_account: true`)
+	globalFile := writeGlobalFile(`  setup_experience:
+    windows_managed_local_account_enabled: true`)
 
 	_ = runAppForTest(t, []string{"gitops", "-f", globalFile})
 
@@ -860,11 +974,11 @@ software:
 	require.Equal(t,
 		[]string{"abcdef12-3456-7890-abcd-ef1234567890", "11111111-2222-3333-4444-555555555555"},
 		(*savedAppConfigPtr).MDM.WindowsEntraClientIDs.Value)
-	require.True(t, (*savedAppConfigPtr).MDM.WindowsSettings.EnableManagedLocalAccount.Value)
+	require.True(t, (*savedAppConfigPtr).MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value)
 
 	// gitops is declarative for the managed local account toggle: re-applying without the key disables it
 	_ = runAppForTest(t, []string{"gitops", "-f", writeGlobalFile("")})
-	require.False(t, (*savedAppConfigPtr).MDM.WindowsSettings.EnableManagedLocalAccount.Value)
+	require.False(t, (*savedAppConfigPtr).MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value)
 }
 
 // Disk encryption and key escrow moved from the flat controls.enable_disk_encryption
@@ -893,8 +1007,8 @@ org_settings:
     server_url: %s
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: %s
   secrets:
     - secret: globalSecret
@@ -1552,7 +1666,7 @@ func TestGitOpsSoftwareExceptionPolicyValidation(t *testing.T) {
 		return nil
 	}
 
-	// Server-side software for "Test Fleet" (teamID=1) and "No team" (teamID=0).
+	// Server-side software for "Test Fleet" (teamID=1) and Unassigned (teamID=0).
 	// This is what the pre-fetch will retrieve and inject as synthetic data into the parser.
 	// For team software, page 0 returns a full page of bogus results to exercise pagination,
 	// and page 1 returns the actual software that policies reference.
@@ -1564,12 +1678,14 @@ func TestGitOpsSoftwareExceptionPolicyValidation(t *testing.T) {
 					ID:         30,
 					Name:       "No-Team Package",
 					HashSHA256: ptr.String("eeee1111eeee1111eeee1111eeee1111eeee1111eeee1111eeee1111eeee1111"),
-					SoftwarePackage: &fleet.SoftwarePackageOrApp{
-						Name:       "noteam-pkg.deb",
-						Platform:   "linux",
-						Version:    "2.0",
-						PackageURL: ptr.String("https://example.com/noteam-pkg.deb"),
-					},
+					Packages: []fleet.SoftwarePackageListItem{{
+						InstallerID: 30,
+						HashSHA256:  "eeee1111eeee1111eeee1111eeee1111eeee1111eeee1111eeee1111eeee1111",
+						Name:        "noteam-pkg.deb",
+						Platform:    "linux",
+						Version:     "2.0",
+						PackageURL:  new("https://example.com/noteam-pkg.deb"),
+					}},
 				},
 			}, 1, nil, nil
 		}
@@ -1582,12 +1698,13 @@ func TestGitOpsSoftwareExceptionPolicyValidation(t *testing.T) {
 					ID:         uint(1000 + i),
 					Name:       fmt.Sprintf("Bogus Package %d", i),
 					HashSHA256: ptr.String(fmt.Sprintf("%064x", i)),
-					SoftwarePackage: &fleet.SoftwarePackageOrApp{
+					Packages: []fleet.SoftwarePackageListItem{{
+						HashSHA256: fmt.Sprintf("%064x", i),
 						Name:       fmt.Sprintf("bogus-%d.deb", i),
 						Platform:   "linux",
 						Version:    "0.0.1",
 						PackageURL: ptr.String(fmt.Sprintf("https://example.com/bogus-%d.deb", i)),
-					},
+					}},
 				}
 			}
 			return bogus, int(opt.ListOptions.PerPage), nil, nil //nolint:gosec // dismiss G115
@@ -1598,11 +1715,36 @@ func TestGitOpsSoftwareExceptionPolicyValidation(t *testing.T) {
 				ID:         10,
 				Name:       "Custom Package",
 				HashSHA256: ptr.String("a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6abcd"),
-				SoftwarePackage: &fleet.SoftwarePackageOrApp{
-					Name:       "custom-pkg.deb",
-					Platform:   "linux",
-					Version:    "1.0",
-					PackageURL: ptr.String("https://example.com/custom-pkg.deb"),
+				Packages: []fleet.SoftwarePackageListItem{{
+					InstallerID: 10,
+					HashSHA256:  "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6abcd",
+					Name:        "custom-pkg.deb",
+					Platform:    "linux",
+					Version:     "1.0",
+					PackageURL:  new("https://example.com/custom-pkg.deb"),
+				}},
+			},
+			{
+				ID:         50,
+				Name:       "Multi Package",
+				HashSHA256: new("1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa"),
+				Packages: []fleet.SoftwarePackageListItem{
+					{
+						InstallerID: 51,
+						HashSHA256:  "1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa",
+						Name:        "multi-pkg-amd64.deb",
+						Platform:    "linux",
+						Version:     "1.0",
+						PackageURL:  new("https://example.com/multi-pkg-amd64.deb"),
+					},
+					{
+						InstallerID: 52,
+						HashSHA256:  "2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb",
+						Name:        "multi-pkg-arm64.deb",
+						Platform:    "linux",
+						Version:     "1.0",
+						PackageURL:  new("https://example.com/multi-pkg-arm64.deb"),
+					},
 				},
 			},
 			{
@@ -1614,12 +1756,14 @@ func TestGitOpsSoftwareExceptionPolicyValidation(t *testing.T) {
 				ID:         40,
 				Name:       "Zoom",
 				HashSHA256: ptr.String("fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1"),
-				SoftwarePackage: &fleet.SoftwarePackageOrApp{
+				Packages: []fleet.SoftwarePackageListItem{{
+					InstallerID:          40,
+					HashSHA256:           "fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1",
 					Name:                 "zoom.pkg",
 					Platform:             "darwin",
 					Version:              "6.0",
 					FleetMaintainedAppID: ptr.Uint(100),
-				},
+				}},
 			},
 		}, 3, nil, nil
 	}
@@ -1652,6 +1796,14 @@ policies:
     query: SELECT 1
     install_software:
       hash_sha256: a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6abcd
+  - name: Multi Package First Policy
+    query: SELECT 1
+    install_software:
+      hash_sha256: 1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa
+  - name: Multi Package Second Policy
+    query: SELECT 1
+    install_software:
+      hash_sha256: 2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb
   - name: VPP Policy
     query: SELECT 1
     install_software:
@@ -1680,11 +1832,17 @@ policies:
 	require.NoError(t, err, "gitops should succeed when policies reference server-side software and software is excepted")
 	// Check that policies for "Test Fleet" contained the expected software title IDs.
 	testFleetPolicySpecs := policySpecsByTeam["Test Fleet"]
-	require.Len(t, testFleetPolicySpecs, 3, "expected 3 policies for Test Fleet")
+	require.Len(t, testFleetPolicySpecs, 5, "expected 5 policies for Test Fleet")
 	for _, spec := range testFleetPolicySpecs {
 		switch spec.Name {
 		case "Package Policy":
 			assert.Equal(t, uint(10), *spec.SoftwareTitleID, "expected server-side software ID to be injected into Package Policy spec")
+		case "Multi Package First Policy":
+			assert.Equal(t, uint(50), *spec.SoftwareTitleID, "expected the first package to resolve to the multi package title")
+			assert.Equal(t, uint(51), *spec.SoftwarePackageID, "expected the first package's installer ID to be pinned")
+		case "Multi Package Second Policy":
+			assert.Equal(t, uint(50), *spec.SoftwareTitleID, "expected the second package to resolve to the multi package title")
+			assert.Equal(t, uint(52), *spec.SoftwarePackageID, "expected the second package's installer ID to be pinned")
 		case "VPP Policy":
 			assert.Equal(t, uint(20), *spec.SoftwareTitleID, "expected server-side software ID to be injected into VPP Policy spec")
 		case "FMA Policy":
@@ -1694,7 +1852,7 @@ policies:
 		}
 	}
 	// Check that no-team policy also had the expected software title ID.
-	noTeamPolicySpecs := policySpecsByTeam["No team"]
+	noTeamPolicySpecs := policySpecsByTeam[fleet.DisplayNameNoTeam]
 	require.Len(t, noTeamPolicySpecs, 1, "expected 1 no-team policy")
 	assert.Equal(t, uint(30), *noTeamPolicySpecs[0].SoftwareTitleID, "expected server-side software ID to be injected into no-team policy spec")
 }
@@ -1870,7 +2028,7 @@ func TestGitOpsBasicTeam(t *testing.T) {
 			// Return a mock team 0 with the default config
 			return &fleet.TeamLite{
 				ID:     0,
-				Name:   fleet.ReservedNameNoTeam,
+				Name:   fleet.DisplayNameNoTeam,
 				Config: defaultTeamConfig.ToLite(),
 			}, nil
 		}
@@ -1987,6 +2145,11 @@ software:
 	_, err = runAppNoChecks([]string{"gitops", "-f", tmpFile.Name()})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `is a reserved fleet name`)
+
+	t.Setenv("TEST_TEAM_NAME", "Un-assigned")
+	_, err = runAppNoChecks([]string{"gitops", "-f", tmpFile.Name(), "--dry-run"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `"Un-assigned" is too similar to the reserved name "Unassigned"`)
 
 	// Dry run
 	t.Setenv("TEST_TEAM_NAME", teamName)
@@ -2196,8 +2359,8 @@ policies:
 agent_options:
 software:
 controls:
-  macos_settings:
-    custom_settings:
+  apple_settings:
+    configuration_profiles:
       - path: %s
         labels_include_any:
           - new-team-label
@@ -2472,12 +2635,6 @@ func TestGitOpsFullGlobal(t *testing.T) {
 			logs := runAppForTest(t, []string{"gitops", "-f", path, "--dry-run"})
 			if useDeprecatedKeys {
 				assert.Contains(t, logs, "'queries' is deprecated; use 'reports' instead")
-				assert.Contains(t, logs, "'controls.macos_settings' is deprecated; use 'controls.apple_settings' instead")
-				assert.Contains(t, logs, "'controls.apple_settings.custom_settings' is deprecated; use 'controls.apple_settings.configuration_profiles' instead")
-				assert.Contains(t, logs, "'controls.windows_settings.custom_settings' is deprecated; use 'controls.windows_settings.configuration_profiles' instead")
-				assert.Contains(t, logs, "'org_settings.server_settings.live_query_disabled' is deprecated; use 'org_settings.server_settings.live_reporting_disabled' instead")
-				assert.Contains(t, logs, "'org_settings.server_settings.query_reports_disabled' is deprecated; use 'org_settings.server_settings.discard_reports_data' instead")
-				assert.Contains(t, logs, "'org_settings.server_settings.query_report_cap' is deprecated; use 'org_settings.server_settings.report_cap' instead")
 			}
 			assert.Equal(t, fleet.AppConfig{}, *savedAppConfig, "AppConfig should be empty")
 			assert.Empty(t, enrolledSecrets)
@@ -2493,12 +2650,6 @@ func TestGitOpsFullGlobal(t *testing.T) {
 			logs = runAppForTest(t, []string{"gitops", "-f", path})
 			if useDeprecatedKeys {
 				assert.Contains(t, logs, "'queries' is deprecated; use 'reports' instead")
-				assert.Contains(t, logs, "'controls.macos_settings' is deprecated; use 'controls.apple_settings' instead")
-				assert.Contains(t, logs, "'controls.apple_settings.custom_settings' is deprecated; use 'controls.apple_settings.configuration_profiles' instead")
-				assert.Contains(t, logs, "'controls.windows_settings.custom_settings' is deprecated; use 'controls.windows_settings.configuration_profiles' instead")
-				assert.Contains(t, logs, "'org_settings.server_settings.live_query_disabled' is deprecated; use 'org_settings.server_settings.live_reporting_disabled' instead")
-				assert.Contains(t, logs, "'org_settings.server_settings.query_reports_disabled' is deprecated; use 'org_settings.server_settings.discard_reports_data' instead")
-				assert.Contains(t, logs, "'org_settings.server_settings.query_report_cap' is deprecated; use 'org_settings.server_settings.report_cap' instead")
 			}
 			assert.Equal(t, orgName, savedAppConfig.OrgInfo.OrgName)
 			assert.Equal(t, fleetServerURL, savedAppConfig.ServerSettings.ServerURL)
@@ -2815,9 +2966,6 @@ func TestGitOpsFullTeam(t *testing.T) {
 			logs := runAppForTest(t, []string{"gitops", "-f", gitopsFile, "--dry-run"})
 			if useDeprecatedKeys {
 				assert.Contains(t, logs, "'queries' is deprecated; use 'reports' instead")
-				assert.Contains(t, logs, "'controls.macos_settings' is deprecated; use 'controls.apple_settings' instead")
-				assert.Contains(t, logs, "'controls.apple_settings.custom_settings' is deprecated; use 'controls.apple_settings.configuration_profiles' instead")
-				assert.Contains(t, logs, "'controls.windows_settings.custom_settings' is deprecated; use 'controls.windows_settings.configuration_profiles' instead")
 			}
 			assert.Nil(t, savedTeam)
 			assert.Empty(t, enrolledSecrets)
@@ -2836,9 +2984,6 @@ func TestGitOpsFullTeam(t *testing.T) {
 			logs = runAppForTest(t, []string{"gitops", "-f", gitopsFile})
 			if useDeprecatedKeys {
 				assert.Contains(t, logs, "'queries' is deprecated; use 'reports' instead")
-				assert.Contains(t, logs, "'controls.macos_settings' is deprecated; use 'controls.apple_settings' instead")
-				assert.Contains(t, logs, "'controls.apple_settings.custom_settings' is deprecated; use 'controls.apple_settings.configuration_profiles' instead")
-				assert.Contains(t, logs, "'controls.windows_settings.custom_settings' is deprecated; use 'controls.windows_settings.configuration_profiles' instead")
 			}
 			require.NotNil(t, savedTeam)
 			assert.Equal(t, teamName, savedTeam.Name)
@@ -2895,9 +3040,9 @@ func TestGitOpsFullTeam(t *testing.T) {
 			// Try to change team name again, but this time the new name conflicts with an existing team
 			t.Setenv("TEST_TEAM_NAME", "Conflict")
 			_, err := runAppNoChecks([]string{"gitops", "-f", gitopsFile, "--dry-run"})
-			require.ErrorContains(t, err, `conflicts with existing fleet "Conflict"`)
+			require.ErrorContains(t, err, `"Conflict" is too similar to the fleet name "Conflict". Please try another name.`)
 			_, err = runAppNoChecks([]string{"gitops", "-f", gitopsFile})
-			require.ErrorContains(t, err, `conflicts with existing fleet "Conflict"`)
+			require.ErrorContains(t, err, `"Conflict" is too similar to the fleet name "Conflict". Please try another name.`)
 
 			// Now clear the settings
 			t.Setenv("TEST_TEAM_NAME", newTeamName)
@@ -2937,12 +3082,9 @@ software:
 			assert.NotNil(t, savedTeam.Config.Integrations.GoogleCalendar)
 			assert.False(t, savedTeam.Config.Integrations.GoogleCalendar.Enable)
 			assert.Empty(t, savedTeam.Config.Integrations.GoogleCalendar)
-			assert.Empty(t, savedTeam.Config.MDM.MacOSSettings.CustomSettings)
-			assert.Empty(t, savedTeam.Config.MDM.WindowsSettings.CustomSettings.Value)
 			assert.Empty(t, savedTeam.Config.MDM.MacOSUpdates.Deadline.Value)
 			assert.Empty(t, savedTeam.Config.MDM.MacOSUpdates.MinimumVersion.Value)
 			assert.False(t, savedTeam.Config.MDM.MacOSUpdates.UpdateNewHosts.Value)
-			assert.Empty(t, savedTeam.Config.MDM.MacOSSetup.BootstrapPackage.Value)
 			assert.False(t, savedTeam.Config.MDM.EnableDiskEncryption)
 			assert.Equal(t, filepath.Base(tmpFile.Name()), *savedTeam.Filename)
 		})
@@ -3050,7 +3192,7 @@ func TestGitOpsBasicGlobalAndTeam(t *testing.T) {
 			// Return a mock team 0 with the default config
 			return &fleet.TeamLite{
 				ID:     0,
-				Name:   fleet.ReservedNameNoTeam,
+				Name:   fleet.DisplayNameNoTeam,
 				Config: defaultTeamConfig.ToLite(),
 			}, nil
 		}
@@ -3170,8 +3312,8 @@ org_settings:
     server_url: $FLEET_SERVER_URL
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: ${ORG_NAME}
   mdm:
     volume_purchasing_program:
@@ -3401,7 +3543,7 @@ func TestGitOpsBasicGlobalAndNoTeam(t *testing.T) {
 			// Return a mock team 0 with the default config
 			return &fleet.TeamLite{
 				ID:     0,
-				Name:   fleet.ReservedNameNoTeam,
+				Name:   fleet.DisplayNameNoTeam,
 				Config: defaultTeamConfig.ToLite(),
 			}, nil
 		}
@@ -3472,8 +3614,8 @@ org_settings:
     server_url: %s
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: %s
   secrets:
     - secret: globalSecret
@@ -3715,7 +3857,7 @@ func TestGitOpsDDMAssetsNotAppliedOnFreeTier(t *testing.T) {
 		return nil
 	}
 	ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
-		return &fleet.TeamLite{ID: 0, Name: fleet.ReservedNameNoTeam, Config: defaultTeamConfig.ToLite()}, nil
+		return &fleet.TeamLite{ID: 0, Name: fleet.DisplayNameNoTeam, Config: defaultTeamConfig.ToLite()}, nil
 	}
 	ds.NewJobFunc = func(ctx context.Context, job *fleet.Job) (*fleet.Job, error) {
 		job.ID = 1
@@ -3737,7 +3879,7 @@ func TestGitOpsDDMAssetsNotAppliedOnFreeTier(t *testing.T) {
 		orgName        = "GitOps Test"
 	)
 
-	// A global config that manages macos_settings and declares a DDM asset. A
+	// A global config that manages apple_settings and declares a DDM asset. A
 	// non-empty asset set forces the client down the (premium-gated) apply path.
 	dir := t.TempDir()
 	assetPath := filepath.Join(dir, "asset.json")
@@ -3750,7 +3892,7 @@ func TestGitOpsDDMAssetsNotAppliedOnFreeTier(t *testing.T) {
 	globalFilePath := filepath.Join(dir, "global.yml")
 	require.NoError(t, os.WriteFile(globalFilePath, fmt.Appendf(nil, `
 controls:
-  macos_settings:
+  apple_settings:
     assets:
       - path: ./asset.json
 queries:
@@ -3806,8 +3948,8 @@ org_settings:
     server_url: %s
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: %s
   secrets:
     - secret: globalSecret
@@ -3833,8 +3975,8 @@ org_settings:
     server_url: %s
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: %s
   secrets:
     - secret: globalSecret
@@ -3863,8 +4005,8 @@ org_settings:
     server_url: %s
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: %s
   secrets:
     - secret: globalSecret
@@ -4025,16 +4167,7 @@ func TestGitOpsFullGlobalAndTeam(t *testing.T) {
 			logs := runAppForTest(t, []string{"gitops", "-f", globalFile, "-f", teamFile, "--dry-run", flagName})
 			if useDeprecatedKeys {
 				assert.Contains(t, logs, "'queries' is deprecated; use 'reports' instead")
-				assert.Contains(t, logs, "'controls.macos_settings' is deprecated; use 'controls.apple_settings' instead")
-				assert.Contains(t, logs, "'controls.apple_settings.custom_settings' is deprecated; use 'controls.apple_settings.configuration_profiles' instead")
-				assert.Contains(t, logs, "'controls.windows_settings.custom_settings' is deprecated; use 'controls.windows_settings.configuration_profiles' instead")
-				assert.Contains(t, logs, "'org_settings.server_settings.live_query_disabled' is deprecated; use 'org_settings.server_settings.live_reporting_disabled' instead")
-				assert.Contains(t, logs, "'org_settings.server_settings.query_reports_disabled' is deprecated; use 'org_settings.server_settings.discard_reports_data' instead")
-				assert.Contains(t, logs, "'org_settings.server_settings.query_report_cap' is deprecated; use 'org_settings.server_settings.report_cap' instead")
 				assert.Contains(t, logs, "'queries' is deprecated; use 'reports' instead")
-				assert.Contains(t, logs, "'controls.macos_settings' is deprecated; use 'controls.apple_settings' instead")
-				assert.Contains(t, logs, "'controls.apple_settings.custom_settings' is deprecated; use 'controls.apple_settings.configuration_profiles' instead")
-				assert.Contains(t, logs, "'controls.windows_settings.custom_settings' is deprecated; use 'controls.windows_settings.configuration_profiles' instead")
 			}
 			assert.False(t, ds.SaveAppConfigFuncInvoked)
 			assert.Empty(t, enrolledSecrets)
@@ -4046,16 +4179,7 @@ func TestGitOpsFullGlobalAndTeam(t *testing.T) {
 			logs = runAppForTest(t, []string{"gitops", "-f", globalFile, "-f", teamFile, flagName})
 			if useDeprecatedKeys {
 				assert.Contains(t, logs, "'queries' is deprecated; use 'reports' instead")
-				assert.Contains(t, logs, "'controls.macos_settings' is deprecated; use 'controls.apple_settings' instead")
-				assert.Contains(t, logs, "'controls.apple_settings.custom_settings' is deprecated; use 'controls.apple_settings.configuration_profiles' instead")
-				assert.Contains(t, logs, "'controls.windows_settings.custom_settings' is deprecated; use 'controls.windows_settings.configuration_profiles' instead")
-				assert.Contains(t, logs, "'org_settings.server_settings.live_query_disabled' is deprecated; use 'org_settings.server_settings.live_reporting_disabled' instead")
-				assert.Contains(t, logs, "'org_settings.server_settings.query_reports_disabled' is deprecated; use 'org_settings.server_settings.discard_reports_data' instead")
-				assert.Contains(t, logs, "'org_settings.server_settings.query_report_cap' is deprecated; use 'org_settings.server_settings.report_cap' instead")
 				assert.Contains(t, logs, "'queries' is deprecated; use 'reports' instead")
-				assert.Contains(t, logs, "'controls.macos_settings' is deprecated; use 'controls.apple_settings' instead")
-				assert.Contains(t, logs, "'controls.apple_settings.custom_settings' is deprecated; use 'controls.apple_settings.configuration_profiles' instead")
-				assert.Contains(t, logs, "'controls.windows_settings.custom_settings' is deprecated; use 'controls.windows_settings.configuration_profiles' instead")
 			}
 			assert.Equal(t, orgName, (*savedAppConfigPtr).OrgInfo.OrgName)
 			assert.Equal(t, fleetServerURL, (*savedAppConfigPtr).ServerSettings.ServerURL)
@@ -4085,14 +4209,14 @@ controls:
     - path: ./script.sh
   windows_mdm_enabled: true
   android_enabled_and_configured: true
-  macos_settings:
-    custom_settings:
+  apple_settings:
+    configuration_profiles:
     - path: ./config.json
   windows_settings:
-    custom_settings:
+    configuration_profiles:
     - path: ./config2.xml
   android_settings:
-    custom_settings:
+    configuration_profiles:
     - path: ./config3.json
 policies:
 name: Unassigned
@@ -4143,15 +4267,30 @@ software:
 		assert.False(t, ds.BatchSetScriptsFuncInvoked)
 
 		// Real run
+		var noTeamDecls []*fleet.MDMAppleDeclaration
+		var noTeamWindows []*fleet.MDMWindowsConfigProfile
+		var noTeamAndroid []*fleet.MDMAndroidConfigProfile
+		batchSetMDMProfiles := ds.BatchSetMDMProfilesFunc
+		t.Cleanup(func() { ds.BatchSetMDMProfilesFunc = batchSetMDMProfiles })
+		ds.BatchSetMDMProfilesFunc = func(
+			ctx context.Context, tmID *uint, macProfiles []*fleet.MDMAppleConfigProfile, winProfiles []*fleet.MDMWindowsConfigProfile,
+			macDecls []*fleet.MDMAppleDeclaration, androidProfiles []*fleet.MDMAndroidConfigProfile, vars []fleet.MDMProfileIdentifierFleetVariables,
+		) (fleet.MDMProfilesUpdates, error) {
+			if tmID == nil || *tmID == 0 {
+				noTeamDecls, noTeamWindows, noTeamAndroid = macDecls, winProfiles, androidProfiles
+			}
+			return fleet.MDMProfilesUpdates{}, nil
+		}
 		_ = runAppForTest(t, []string{"gitops", "-f", globalFileBasic.Name(), "-f", teamFileBasic.Name(), "-f", noTeamFile.Name()})
 		assert.Equal(t, orgName, (*savedAppConfigPtr).OrgInfo.OrgName)
 		assert.Equal(t, fleetServerURL, (*savedAppConfigPtr).ServerSettings.ServerURL)
-		require.Len(t, (*savedAppConfigPtr).MDM.MacOSSettings.CustomSettings, 1)
-		assert.Equal(t, filepath.Base(ddmFile.Name()), filepath.Base((*savedAppConfigPtr).MDM.MacOSSettings.CustomSettings[0].Path))
-		require.Len(t, (*savedAppConfigPtr).MDM.WindowsSettings.CustomSettings.Value, 1)
-		assert.Equal(t, filepath.Base(cspFile.Name()), filepath.Base((*savedAppConfigPtr).MDM.WindowsSettings.CustomSettings.Value[0].Path))
-		require.Len(t, (*savedAppConfigPtr).MDM.AndroidSettings.CustomSettings.Value, 1)
-		assert.Equal(t, filepath.Base(androidFile.Name()), filepath.Base((*savedAppConfigPtr).MDM.AndroidSettings.CustomSettings.Value[0].Path))
+		// The profiles go to the batch endpoint, read from the paths relative to unassigned.yml.
+		require.Len(t, noTeamDecls, 1)
+		assert.Equal(t, "config", noTeamDecls[0].Name)
+		require.Len(t, noTeamWindows, 1)
+		assert.Equal(t, "config2", noTeamWindows[0].Name)
+		require.Len(t, noTeamAndroid, 1)
+		assert.Equal(t, "config3", noTeamAndroid[0].Name)
 		assert.True(t, ds.BatchSetScriptsFuncInvoked)
 
 		// Get applied policies for the team
@@ -4485,51 +4624,10 @@ software:
 		tokens           []*fleet.ABMToken
 	}{
 		{
-			name: "backwards compat",
-			cfgs: []string{
-				global("apple_bm_default_team: 💻 Workstations"),
-				workstations,
-			},
-			tokens: []*fleet.ABMToken{{OrganizationName: "Fleet Device Management Inc."}},
-			dryRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
-				assert.NoError(t, err)
-				assert.Empty(t, appCfg.MDM.AppleBusinessManager.Value)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
-				assert.Contains(t, out, "[!] gitops dry run succeeded")
-			},
-			realRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
-				assert.NoError(t, err)
-				assert.Empty(t, appCfg.MDM.AppleBusinessManager.Value)
-				assert.Equal(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam, "💻 Workstations")
-				assert.Contains(t, out, "[!] gitops succeeded")
-			},
-		},
-		{
-			name: "deprecated config with two tokens in the db fails",
-			cfgs: []string{
-				global("apple_bm_default_team: 💻 Workstations"),
-				workstations,
-			},
-			tokens: []*fleet.ABMToken{{OrganizationName: "Fleet Device Management Inc."}, {OrganizationName: "Second Token LLC"}},
-			dryRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
-				t.Logf("got: %s", out)
-				require.ErrorContains(t, err, "mdm.apple_bm_default_team has been deprecated")
-				assert.Empty(t, appCfg.MDM.AppleBusinessManager.Value)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
-				assert.NotContains(t, out, "[!] gitops dry run succeeded")
-			},
-			realRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
-				require.ErrorContains(t, err, "mdm.apple_bm_default_team has been deprecated")
-				assert.Empty(t, appCfg.MDM.AppleBusinessManager.Value)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
-				assert.NotContains(t, out, "[!] gitops succeeded")
-			},
-		},
-		{
 			name: "new key all valid",
 			cfgs: []string{
 				global(`
-                                  apple_business_manager:
+                                  apple_business:
                                     - organization_name: Fleet Device Management Inc.
                                       byod_fleet: "📱🔐 Personal mobile devices"
                                       macos_fleet: "💻 Workstations"
@@ -4543,12 +4641,10 @@ software:
 			dryRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
 				assert.NoError(t, err)
 				assert.Empty(t, appCfg.MDM.AppleBusinessManager.Value)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
 				assert.Contains(t, out, "[!] gitops dry run succeeded")
 			},
 			realRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
 				assert.NoError(t, err)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
 				assert.ElementsMatch(
 					t,
 					appCfg.MDM.AppleBusinessManager.Value,
@@ -4569,7 +4665,7 @@ software:
 			name: "renamed new key all valid",
 			cfgs: []string{
 				global(`
-                                  apple_business_manager:
+                                  apple_business:
                                     - organization_name: Fleet Device Management Inc.
                                       byod_fleet: "📱🔐 Personal mobile devices"
                                       macos_fleet: "💻 Workstations"
@@ -4583,12 +4679,10 @@ software:
 			dryRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
 				require.NoError(t, err)
 				assert.Empty(t, appCfg.MDM.AppleBusinessManager.Value)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
 				assert.Contains(t, out, "[!] gitops dry run succeeded")
 			},
 			realRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
 				require.NoError(t, err)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
 				assert.ElementsMatch(
 					t,
 					appCfg.MDM.AppleBusinessManager.Value,
@@ -4609,7 +4703,7 @@ software:
 			name: "new key multiple elements",
 			cfgs: []string{
 				global(`
-                                  apple_business_manager:
+                                  apple_business:
                                     - organization_name: Foo Inc.
                                       byod_fleet: "📱🔐 Personal mobile devices"
                                       macos_fleet: "💻 Workstations"
@@ -4628,12 +4722,10 @@ software:
 			dryRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
 				assert.NoError(t, err)
 				assert.Empty(t, appCfg.MDM.AppleBusinessManager.Value)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
 				assert.Contains(t, out, "[!] gitops dry run succeeded")
 			},
 			realRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
 				assert.NoError(t, err)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
 				assert.ElementsMatch(
 					t,
 					appCfg.MDM.AppleBusinessManager.Value,
@@ -4658,35 +4750,10 @@ software:
 			},
 		},
 		{
-			name: "both keys errors",
+			name: "using an undefined fleet errors",
 			cfgs: []string{
 				global(`
-                                  apple_bm_default_team: "💻 Workstations"
-                                  apple_business_manager:
-                                    - organization_name: Fleet Device Management Inc.
-                                      byod_fleet: "📱🔐 Personal mobile devices"
-                                      macos_fleet: "💻 Workstations"
-                                      ios_fleet: "📱🏢 Company-owned iPhones"
-                                      ipados_fleet: "🔳🏢 Company-owned iPads"`),
-				workstations,
-				iosTeam,
-				ipadTeam,
-				byodTeam,
-			},
-			dryRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
-				require.ErrorContains(t, err, "mdm.apple_bm_default_team has been deprecated")
-				assert.NotContains(t, out, "[!] gitops dry run succeeded")
-			},
-			realRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
-				require.ErrorContains(t, err, "mdm.apple_bm_default_team has been deprecated")
-				assert.NotContains(t, out, "[!] gitops succeeded")
-			},
-		},
-		{
-			name: "using an undefined team errors",
-			cfgs: []string{
-				global(`
-                                  apple_business_manager:
+                                  apple_business:
                                     - organization_name: Fleet Device Management Inc.
                                       byod_fleet: "📱🔐 Personal mobile devices"
                                       macos_fleet: "💻 Workstations"
@@ -4695,42 +4762,40 @@ software:
 				workstations,
 			},
 			dryRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
-				assert.ErrorContains(t, err, "apple_business team \"📱🏢 Company-owned iPhones\" not found in team configs")
+				assert.ErrorContains(t, err, "apple_business fleet \"📱🏢 Company-owned iPhones\" not found in fleet configs")
 			},
 			realRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
-				assert.ErrorContains(t, err, "apple_business team \"📱🏢 Company-owned iPhones\" not found in team configs")
+				assert.ErrorContains(t, err, "apple_business fleet \"📱🏢 Company-owned iPhones\" not found in fleet configs")
 			},
 		},
 		{
-			name: "no team is supported",
+			name: "Unassigned is supported",
 			cfgs: []string{
 				global(`
-                                  apple_business_manager:
+                                  apple_business:
                                     - organization_name: Fleet Device Management Inc.
-                                      byod_fleet: "No team"
-                                      macos_fleet: "No team"
-                                      ios_fleet: "No team"
-                                      ipados_fleet: "No team"`),
+                                      byod_fleet: "Unassigned"
+                                      macos_fleet: "Unassigned"
+                                      ios_fleet: "Unassigned"
+                                      ipados_fleet: "Unassigned"`),
 			},
 			dryRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
 				assert.NoError(t, err)
 				assert.Empty(t, appCfg.MDM.AppleBusinessManager.Value)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
 				assert.Contains(t, out, "[!] gitops dry run succeeded")
 			},
 			realRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
 				assert.NoError(t, err)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
 				assert.ElementsMatch(
 					t,
 					appCfg.MDM.AppleBusinessManager.Value,
 					[]fleet.MDMAppleABMAssignmentInfo{
 						{
 							OrganizationName: "Fleet Device Management Inc.",
-							BYODTeam:         "No team",
-							MacOSTeam:        "No team",
-							IOSTeam:          "No team",
-							IpadOSTeam:       "No team",
+							BYODTeam:         "Unassigned",
+							MacOSTeam:        "Unassigned",
+							IOSTeam:          "Unassigned",
+							IpadOSTeam:       "Unassigned",
 						},
 					},
 				)
@@ -4738,30 +4803,28 @@ software:
 			},
 		},
 		{
-			name: "not provided teams defaults to no team",
+			name: "not provided fleets default to Unassigned",
 			cfgs: []string{
 				global(`
-                                  apple_business_manager:
+                                  apple_business:
                                     - organization_name: Fleet Device Management Inc.
-                                      macos_fleet: "No team"
+                                      macos_fleet: "Unassigned"
                                       ios_fleet: ""`),
 			},
 			dryRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
 				assert.NoError(t, err)
 				assert.Empty(t, appCfg.MDM.AppleBusinessManager.Value)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
 				assert.Contains(t, out, "[!] gitops dry run succeeded")
 			},
 			realRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
 				assert.NoError(t, err)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
 				assert.ElementsMatch(
 					t,
 					appCfg.MDM.AppleBusinessManager.Value,
 					[]fleet.MDMAppleABMAssignmentInfo{
 						{
 							OrganizationName: "Fleet Device Management Inc.",
-							MacOSTeam:        "No team",
+							MacOSTeam:        "Unassigned",
 							IOSTeam:          "",
 							IpadOSTeam:       "",
 							BYODTeam:         "",
@@ -4775,21 +4838,19 @@ software:
 			name: "non existent org name fails",
 			cfgs: []string{
 				global(`
-                                  apple_business_manager:
+                                  apple_business:
                                     - organization_name: Does not exist
-                                      macos_fleet: "No team"`),
+                                      macos_fleet: "Unassigned"`),
 			},
 			tokens: []*fleet.ABMToken{{OrganizationName: "Fleet Device Management Inc."}},
 			dryRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
 				assert.ErrorContains(t, err, "token with organization name Does not exist doesn't exist")
 				assert.Empty(t, appCfg.MDM.AppleBusinessManager.Value)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
 				assert.NotContains(t, out, "[!] gitops dry run succeeded")
 			},
 			realRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
 				assert.ErrorContains(t, err, "token with organization name Does not exist doesn't exist")
 				assert.Empty(t, appCfg.MDM.AppleBusinessManager.Value)
-				assert.Empty(t, appCfg.MDM.DeprecatedAppleBMDefaultTeam)
 				assert.NotContains(t, out, "[!] gitops dry run succeeded")
 			},
 		},
@@ -4800,9 +4861,9 @@ software:
 			name: "org name in a different unicode form matches",
 			cfgs: []string{
 				global(`
-                                  apple_business_manager:
+                                  apple_business:
                                     - organization_name: "Café Inc."
-                                      macos_fleet: "No team"`),
+                                      macos_fleet: "Unassigned"`),
 			},
 			tokens: []*fleet.ABMToken{{ID: 1, OrganizationName: "Café Inc."}},
 			dryRunAssertion: func(t *testing.T, appCfg *fleet.AppConfig, ds fleet.Datastore, out string, err error) {
@@ -4818,12 +4879,12 @@ software:
 			name: "default on one token applies",
 			cfgs: []string{
 				global(`
-                                  apple_business_manager:
+                                  apple_business:
                                     - organization_name: Fleet Device Management Inc.
-                                      macos_fleet: "No team"
+                                      macos_fleet: "Unassigned"
                                     - organization_name: Foo Inc.
                                       default: true
-                                      macos_fleet: "No team"`),
+                                      macos_fleet: "Unassigned"`),
 			},
 			tokens: []*fleet.ABMToken{
 				{ID: 1, OrganizationName: "Fleet Device Management Inc.", IsDefault: true},
@@ -4851,13 +4912,13 @@ software:
 			name: "two defaults fails",
 			cfgs: []string{
 				global(`
-                                  apple_business_manager:
+                                  apple_business:
                                     - organization_name: Fleet Device Management Inc.
                                       default: true
-                                      macos_fleet: "No team"
+                                      macos_fleet: "Unassigned"
                                     - organization_name: Foo Inc.
                                       default: true
-                                      macos_fleet: "No team"`),
+                                      macos_fleet: "Unassigned"`),
 			},
 			tokens: []*fleet.ABMToken{
 				{ID: 1, OrganizationName: "Fleet Device Management Inc."},
@@ -4880,11 +4941,11 @@ software:
 			name: "no default on multiple tokens clears it",
 			cfgs: []string{
 				global(`
-                                  apple_business_manager:
+                                  apple_business:
                                     - organization_name: Fleet Device Management Inc.
-                                      macos_fleet: "No team"
+                                      macos_fleet: "Unassigned"
                                     - organization_name: Foo Inc.
-                                      macos_fleet: "No team"`),
+                                      macos_fleet: "Unassigned"`),
 			},
 			tokens: []*fleet.ABMToken{
 				{ID: 1, OrganizationName: "Fleet Device Management Inc.", IsDefault: true},
@@ -4910,9 +4971,9 @@ software:
 			name: "single token with no default key stays default",
 			cfgs: []string{
 				global(`
-                                  apple_business_manager:
+                                  apple_business:
                                     - organization_name: Fleet Device Management Inc.
-                                      macos_fleet: "No team"`),
+                                      macos_fleet: "Unassigned"`),
 			},
 			tokens: []*fleet.ABMToken{
 				{ID: 1, OrganizationName: "Fleet Device Management Inc.", IsDefault: true},
@@ -5103,11 +5164,11 @@ software:
 				workstations,
 			},
 			dryRunAssertion: func(t *testing.T, out string, defaultTeamID *uint, err error) {
-				require.ErrorContains(t, err, `windows_automatic_enrollment default_fleet "Ghosts" not found in team configs`)
+				require.ErrorContains(t, err, `windows_automatic_enrollment default_fleet "Ghosts" not found in fleet configs`)
 				assert.Nil(t, defaultTeamID)
 			},
 			realRunAssertion: func(t *testing.T, out string, defaultTeamID *uint, err error) {
-				require.ErrorContains(t, err, `windows_automatic_enrollment default_fleet "Ghosts" not found in team configs`)
+				require.ErrorContains(t, err, `windows_automatic_enrollment default_fleet "Ghosts" not found in fleet configs`)
 				assert.Nil(t, defaultTeamID)
 			},
 		},
@@ -5310,16 +5371,14 @@ func TestGitOpsPreserveHostActivitiesOnReenrollment(t *testing.T) {
 		require.False(t, (*appConfig).ActivityExpirySettings.PreserveHostActivitiesOnReenrollment)
 	})
 
-	t.Run("omitted preserves prior value", func(t *testing.T) {
+	t.Run("omitted resets to false", func(t *testing.T) {
 		_, appConfig, _ := testing_utils.SetupFullGitOpsPremiumServer(t)
 
-		// Seed the AppConfig with true so we can confirm gitops does not clobber
-		// the value when the field is absent from the YAML.
 		(*appConfig).ActivityExpirySettings.PreserveHostActivitiesOnReenrollment = true
 
 		_, err := runAppNoChecks([]string{"gitops", "-f", "testdata/gitops/global_config_preserve_host_activities_omitted.yml"})
 		require.NoError(t, err)
-		require.True(t, (*appConfig).ActivityExpirySettings.PreserveHostActivitiesOnReenrollment)
+		require.False(t, (*appConfig).ActivityExpirySettings.PreserveHostActivitiesOnReenrollment)
 	})
 }
 
@@ -5400,8 +5459,10 @@ func TestGitOpsGlobalWebhooksAndTicketsEnabled(t *testing.T) {
 
 	// Track applied policies and return them with IDs.
 	var appliedPolicies []*fleet.Policy
+	appliedSpecs := map[string]bool{}
 	ds.ApplyPolicySpecsFunc = func(ctx context.Context, authorID uint, specs []*fleet.PolicySpec) error {
 		for i, spec := range specs {
+			appliedSpecs[spec.Name] = spec.WebhooksAndTicketsEnabled
 			appliedPolicies = append(appliedPolicies, &fleet.Policy{
 				PolicyData: fleet.PolicyData{
 					ID:   uint(i + 1),
@@ -5435,8 +5496,8 @@ org_settings:
     server_url: %s
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: GitOps Test
   secrets:
     - secret: globalSecret
@@ -5454,15 +5515,12 @@ software:
 	require.True(t, (*appConfig).WebhookSettings.FailingPoliciesWebhook.Enable)
 	require.Equal(t, "http://example.com/global-webhook", (*appConfig).WebhookSettings.FailingPoliciesWebhook.DestinationURL)
 
-	// Get the IDs of the policies with webhooks_and_tickets_enabled.
-	policiesWithWebhooksEnabled := []string{"Global Webhook Policy 1", "Global Webhook Policy 2"}
-	expectedIDs := make([]uint, 0)
-	for _, p := range appliedPolicies {
-		if slices.Contains(policiesWithWebhooksEnabled, p.Name) {
-			expectedIDs = append(expectedIDs, p.ID)
-		}
-	}
-	require.ElementsMatch(t, expectedIDs, (*appConfig).WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
+	// Each policy spec carries its automation, and no settings write sets it.
+	require.Equal(t, map[string]bool{
+		"Global Webhook Policy 1":  true,
+		"Global Webhook Policy 2":  true,
+		"Global No Webhook Policy": false,
+	}, appliedSpecs)
 }
 
 func TestGitOpsFleetFailingPoliciesWebhookPolicyIDs(t *testing.T) {
@@ -5496,15 +5554,13 @@ agent_options:
 `, fleetName))
 	require.NoError(t, err)
 
+	// policy_ids was removed in Fleet 5, and nothing is applied.
 	_, err = runAppNoChecks([]string{"gitops", "-f", cfgFile.Name()})
-	require.NoError(t, err)
+	require.ErrorContains(t, err, `The "settings.webhook_settings.failing_policies_webhook.policy_ids" key is not available anymore.`)
 
 	savedFleet, err := ds.TeamByName(context.Background(), fleetName)
 	require.NoError(t, err)
-	require.True(t, savedFleet.Config.WebhookSettings.FailingPoliciesWebhook.Enable)
-	require.Equal(t, "http://example.com/webhook", savedFleet.Config.WebhookSettings.FailingPoliciesWebhook.DestinationURL)
-	// Note -- this codepath doesn't actually verify that the policies with the specified IDs exist, it just saves the IDs from the config.
-	require.Equal(t, []uint{1, 2}, savedFleet.Config.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
+	require.False(t, savedFleet.Config.WebhookSettings.FailingPoliciesWebhook.Enable)
 }
 
 func TestGitOpsFleetWebhooksAndTicketsEnabled(t *testing.T) {
@@ -5519,8 +5575,10 @@ func TestGitOpsFleetWebhooksAndTicketsEnabled(t *testing.T) {
 
 	// Override ApplyPolicySpecs to track applied policies and assign IDs.
 	var appliedPolicies []*fleet.Policy
+	var appliedSpecs map[string]bool
 	ds.ApplyPolicySpecsFunc = func(ctx context.Context, authorID uint, specs []*fleet.PolicySpec) error {
 		for i, spec := range specs {
+			appliedSpecs[spec.Name] = spec.WebhooksAndTicketsEnabled
 			appliedPolicies = append(appliedPolicies, &fleet.Policy{
 				PolicyData: fleet.PolicyData{
 					ID:   uint(i + 1),
@@ -5538,8 +5596,9 @@ func TestGitOpsFleetWebhooksAndTicketsEnabled(t *testing.T) {
 		return appliedPolicies, nil, nil
 	}
 
-	t.Run("conflict with policy_ids", func(t *testing.T) {
+	t.Run("policy_ids is rejected", func(t *testing.T) {
 		appliedPolicies = nil
+		appliedSpecs = map[string]bool{}
 
 		cfgFile, err := os.CreateTemp(t.TempDir(), "*.yml")
 		require.NoError(t, err)
@@ -5565,12 +5624,41 @@ agent_options:
 		require.NoError(t, err)
 
 		_, err = runAppNoChecks([]string{"gitops", "-f", cfgFile.Name()})
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "cannot use both 'webhooks_and_tickets_enabled' on policies and 'policy_ids'")
+		require.ErrorContains(t, err, `The "settings.webhook_settings.failing_policies_webhook.policy_ids" key is not available anymore.`)
+		require.Empty(t, appliedSpecs)
 	})
 
-	t.Run("sets policy_ids from webhooks_and_tickets_enabled", func(t *testing.T) {
+	t.Run("two automations fail before anything is applied", func(t *testing.T) {
+		cfgFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+		require.NoError(t, err)
+		_, err = cfgFile.WriteString(fmt.Sprintf(`
+name: %s
+settings:
+  secrets:
+    - secret: "testSecret"
+software:
+queries:
+policies:
+  - name: Two automations
+    query: "SELECT 1"
+    calendar_events_enabled: true
+    webhooks_and_tickets_enabled: true
+agent_options:
+`, fleetName))
+		require.NoError(t, err)
+
+		for _, args := range [][]string{{"gitops", "-f", cfgFile.Name(), "--dry-run"}, {"gitops", "-f", cfgFile.Name()}} {
+			appliedSpecs = map[string]bool{}
+			_, err = runAppNoChecks(args)
+			require.ErrorContains(t, err, fmt.Sprintf(`Couldn't apply policy "Two automations" in %s: a policy can only have one automation, `+
+				`but it sets calendar_events_enabled, webhooks_and_tickets_enabled.`, filepath.Base(cfgFile.Name())))
+			require.Empty(t, appliedSpecs)
+		}
+	})
+
+	t.Run("sends webhooks_and_tickets_enabled on each policy", func(t *testing.T) {
 		appliedPolicies = nil
+		appliedSpecs = map[string]bool{}
 
 		cfgFile, err := os.CreateTemp(t.TempDir(), "*.yml")
 		require.NoError(t, err)
@@ -5600,20 +5688,10 @@ agent_options:
 		_, err = runAppNoChecks([]string{"gitops", "-f", cfgFile.Name()})
 		require.NoError(t, err)
 
-		// Verify the fleet's webhook settings were updated with the correct policy IDs.
 		savedFleet, err := ds.TeamByName(context.Background(), fleetName)
 		require.NoError(t, err)
 		require.Equal(t, "http://example.com/webhook", savedFleet.Config.WebhookSettings.FailingPoliciesWebhook.DestinationURL)
-
-		// Get the IDs of the policies with webhooks_and_tickets_enabled.
-		policiesWithWebhooksEnabled := []string{"Webhook Policy 1", "Webhook Policy 2"}
-		expectedIDs := make([]uint, 0)
-		for _, p := range appliedPolicies {
-			if slices.Contains(policiesWithWebhooksEnabled, p.Name) {
-				expectedIDs = append(expectedIDs, p.ID)
-			}
-		}
-		require.ElementsMatch(t, expectedIDs, savedFleet.Config.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
+		require.Equal(t, map[string]bool{"Webhook Policy 1": true, "Webhook Policy 2": true, "No Webhook Policy": false}, appliedSpecs)
 	})
 
 	t.Run("does not re-fetch policies when all already exist", func(t *testing.T) {
@@ -5622,6 +5700,7 @@ agent_options:
 			{PolicyData: fleet.PolicyData{ID: 10, Name: "Existing Policy 1"}},
 			{PolicyData: fleet.PolicyData{ID: 20, Name: "Existing Policy 2"}},
 		}
+		appliedSpecs = map[string]bool{}
 
 		// Track how many times ListTeamPolicies is called.
 		listTeamPoliciesCalls := 0
@@ -5663,9 +5742,7 @@ agent_options:
 		// since all policies already existed.
 		require.Equal(t, 1, listTeamPoliciesCalls)
 
-		savedFleet, err := ds.TeamByName(context.Background(), fleetName)
-		require.NoError(t, err)
-		require.ElementsMatch(t, []uint{10, 20}, savedFleet.Config.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
+		require.Equal(t, map[string]bool{"Existing Policy 1": true, "Existing Policy 2": true}, appliedSpecs)
 	})
 }
 
@@ -5700,8 +5777,8 @@ org_settings:
     server_url: %s
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: %s
   secrets:
     - secret: globalSecret
@@ -5767,7 +5844,7 @@ software:
 	)
 	require.NoError(t, err)
 	_, err = runAppNoChecks([]string{"gitops", "-f", globalFileDetailQueryOverrides.Name()})
-	require.ErrorContains(t, err, `unknown key "org_settings.features.detail_query_overrides"`)
+	require.ErrorContains(t, err, `The "org_settings.features.detail_query_overrides" key is not available anymore.`)
 }
 
 func TestGitOpsHistoricalData(t *testing.T) {
@@ -5801,8 +5878,8 @@ org_settings:
     server_url: %s
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: %s
   secrets:
     - secret: globalSecret
@@ -5855,8 +5932,8 @@ org_settings:
     server_url: %s
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: %s
   secrets:
     - secret: globalSecret
@@ -6074,25 +6151,15 @@ func TestGitOpsSMTPSettings(t *testing.T) {
 		return nil
 	}
 
-	// Do a GitOps run with no smtp settings.
+	// A run with no smtp_settings resets them to the defaults.
 	_, err := runAppNoChecks([]string{"gitops", "-f", globalFileBasic.Name()})
 	require.NoError(t, err)
 
-	// Currently we do NOT clear the SMTP settings if they are not in the config,
-	// because the smtp_settings key is not documented in the GitOps config.
-	// TODO - update this test if we change this behavior.
 	require.Equal(t, &fleet.SMTPSettings{
-		SMTPEnabled:              true,
-		SMTPConfigured:           true,
-		SMTPSenderAddress:        "http://example.com",
-		SMTPServer:               "server.example.com",
 		SMTPPort:                 587,
-		SMTPAuthenticationType:   "smoooth",
-		SMTPUserName:             "uzer",
-		SMTPPassword:             "********",
+		SMTPAuthenticationType:   fleet.AuthTypeNameUserNamePassword,
+		SMTPAuthenticationMethod: fleet.AuthMethodNamePlain,
 		SMTPEnableTLS:            true,
-		SMTPAuthenticationMethod: "crunchy",
-		SMTPDomain:               "smtp.example.com",
 		SMTPVerifySSLCerts:       true,
 		SMTPEnableStartTLS:       true,
 	}, appConfig.SMTPSettings)
@@ -7197,17 +7264,13 @@ settings:
     macos_updates:
       minimum_version: null
       deadline: null
-    macos_settings:
-      custom_settings: null
+    apple_settings:
     setup_experience:
-      macos_bootstrap_package: null
       enable_end_user_authentication: false
-      apple_setup_assistant: null
     windows_updates:
       deadline_days: null
       grace_period_days: null
     windows_settings:
-      custom_settings: null
 agent_options:
   config:
     options:
@@ -7261,17 +7324,13 @@ settings:
     macos_updates:
       minimum_version: null
       deadline: null
-    macos_settings:
-      custom_settings: null
+    apple_settings:
     setup_experience:
-      macos_bootstrap_package: null
       enable_end_user_authentication: false
-      apple_setup_assistant: null
     windows_updates:
       deadline_days: null
       grace_period_days: null
     windows_settings:
-      custom_settings: null
 agent_options:
   config:
     options:
@@ -7324,17 +7383,13 @@ settings:
     macos_updates:
       minimum_version: null
       deadline: null
-    macos_settings:
-      custom_settings: null
+    apple_settings:
     setup_experience:
-      macos_bootstrap_package: null
       enable_end_user_authentication: false
-      apple_setup_assistant: null
     windows_updates:
       deadline_days: null
       grace_period_days: null
     windows_settings:
-      custom_settings: null
 agent_options:
   config:
     options:
@@ -7439,17 +7494,13 @@ settings:
     macos_updates:
       minimum_version: null
       deadline: null
-    macos_settings:
-      custom_settings: null
+    apple_settings:
     setup_experience:
-      macos_bootstrap_package: null
       enable_end_user_authentication: false
-      apple_setup_assistant: null
     windows_updates:
       deadline_days: null
       grace_period_days: null
     windows_settings:
-      custom_settings: null
 agent_options:
   config:
     options:
@@ -7558,17 +7609,13 @@ settings:
     macos_updates:
       minimum_version: null
       deadline: null
-    macos_settings:
-      custom_settings: null
+    apple_settings:
     setup_experience:
-      macos_bootstrap_package: null
       enable_end_user_authentication: false
-      apple_setup_assistant: null
     windows_updates:
       deadline_days: null
       grace_period_days: null
     windows_settings:
-      custom_settings: null
 agent_options:
   config:
     options:
@@ -7670,7 +7717,7 @@ func TestGitOpsWindowsUpdates(t *testing.T) {
 		if tid == 0 {
 			return &fleet.TeamLite{
 				ID:     0,
-				Name:   fleet.ReservedNameNoTeam,
+				Name:   fleet.DisplayNameNoTeam,
 				Config: defaultTeamConfig.ToLite(),
 			}, nil
 		}
@@ -8381,7 +8428,7 @@ func TestGitOpsAppleOSUpdates(t *testing.T) {
 		if tid == 0 {
 			return &fleet.TeamLite{
 				ID:     0,
-				Name:   fleet.ReservedNameNoTeam,
+				Name:   fleet.DisplayNameNoTeam,
 				Config: defaultTeamConfig.ToLite(),
 			}, nil
 		}
@@ -8608,7 +8655,7 @@ func TestGitOpsHostNameTemplate(t *testing.T) {
 	defaultTeamConfig := &fleet.TeamConfig{}
 	ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
 		if tid == 0 {
-			return &fleet.TeamLite{ID: 0, Name: fleet.ReservedNameNoTeam, Config: defaultTeamConfig.ToLite()}, nil
+			return &fleet.TeamLite{ID: 0, Name: fleet.DisplayNameNoTeam, Config: defaultTeamConfig.ToLite()}, nil
 		}
 		if tid == 1 && savedTeam != nil {
 			return savedTeam.ToTeamLite(), nil
@@ -8711,8 +8758,8 @@ org_settings:
     server_url: %s
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: %s
   secrets:
 software:
@@ -8818,8 +8865,8 @@ org_settings:
     server_url: %s
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: %s
   secrets:
 software:
@@ -8939,7 +8986,7 @@ func TestGitOpsWindowsOSUpdates(t *testing.T) {
 		if tid == 0 {
 			return &fleet.TeamLite{
 				ID:     0,
-				Name:   fleet.ReservedNameNoTeam,
+				Name:   fleet.DisplayNameNoTeam,
 				Config: defaultTeamConfig.ToLite(),
 			}, nil
 		}
@@ -9034,6 +9081,131 @@ software:
 		_ = runAppForTest(t, []string{"gitops", "-f", teamFile.Name()})
 
 		assert.Equal(t, 1, setOrUpdateCalls, "SetOrUpdateMDMWindowsConfigProfile should be called when grace_period_days changes")
+	})
+}
+
+func TestGitOpsFleetNameRules(t *testing.T) {
+	// Cannot t.Parallel() — RunServerWithMockedDS sets environment variables.
+	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	_, ds := testing_utils.RunServerWithMockedDS(t, &service.TestServerOpts{
+		License:       license,
+		KeyValueStore: testing_utils.NewMemKeyValueStore(),
+	})
+	setupEmptyGitOpsMocks(ds)
+	setupDefaultTeamConfigMocks(ds)
+	ds.TeamByNameFunc = func(ctx context.Context, name string) (*fleet.Team, error) {
+		return nil, &notFoundError{}
+	}
+	ds.TeamByFilenameFunc = func(ctx context.Context, filename string) (*fleet.Team, error) {
+		return nil, &notFoundError{}
+	}
+	ds.NewTeamFunc = func(ctx context.Context, newTeam *fleet.Team) (*fleet.Team, error) {
+		return nil, errors.New("no fleet may be created")
+	}
+
+	writeFleet := func(t *testing.T, dir, filename, name string) string {
+		path := filepath.Join(dir, filename)
+		require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, `
+controls:
+reports:
+policies:
+agent_options:
+name: %q
+settings:
+  secrets:
+    - secret: %q
+software:
+`, name, filename), 0o600))
+		return path
+	}
+	requireNothingApplied := func(t *testing.T) {
+		require.False(t, ds.NewTeamFuncInvoked)
+		require.False(t, ds.SaveTeamFuncInvoked)
+		require.False(t, ds.ApplyEnrollSecretsFuncInvoked)
+	}
+
+	for _, dryRun := range []bool{true, false} {
+		args := func(files ...string) []string {
+			a := []string{"gitops"}
+			for _, f := range files {
+				a = append(a, "-f", f)
+			}
+			if dryRun {
+				a = append(a, "--dry-run")
+			}
+			return a
+		}
+
+		t.Run(fmt.Sprintf("names that only differ by ignored characters, dry run %t", dryRun), func(t *testing.T) {
+			for _, names := range [][2]string{
+				{"Work Stations", "work-stations"},
+				{"Workstations", "Workstations 💻"},
+				{"Workstations!", "WORK_STATIONS"},
+				{"開発チーム", "開発・チーム"},
+				{"straße", "Strasse"},
+			} {
+				dir := t.TempDir()
+				first := writeFleet(t, dir, "first.yml", names[0])
+				second := writeFleet(t, dir, "second.yml", names[1])
+				// A valid fleet listed first must not be applied before the check runs.
+				valid := writeFleet(t, dir, "valid.yml", "Servers")
+
+				_, err := runAppNoChecks(args(valid, first, second))
+				require.ErrorContains(t, err, fmt.Sprintf(
+					"duplicate fleet names in GitOps files: %q and %q both resolve to the same fleet name. Please try another name.",
+					first, second), names)
+				requireNothingApplied(t)
+			}
+		})
+
+		t.Run(fmt.Sprintf("name with no letter or number, dry run %t", dryRun), func(t *testing.T) {
+			for _, name := range []string{"🚀", "🚀🚀🚀", "!!!", "---", "「」", "・・・"} {
+				dir := t.TempDir()
+				valid := writeFleet(t, dir, "valid.yml", "Servers")
+				invalid := writeFleet(t, dir, "invalid.yml", name)
+
+				_, err := runAppNoChecks(args(valid, invalid))
+				require.ErrorContains(t, err, "fleet 'name' must include at least one letter or number", name)
+				requireNothingApplied(t)
+			}
+		})
+
+	}
+
+	t.Run("distinct names pass the dry run", func(t *testing.T) {
+		dir := t.TempDir()
+		_, err := runAppNoChecks([]string{
+			"gitops", "--dry-run",
+			"-f", writeFleet(t, dir, "workstations.yml", "Workstations"),
+			"-f", writeFleet(t, dir, "workstations2.yml", "Workstations 2"),
+			"-f", writeFleet(t, dir, "dev.yml", "開発"),
+			"-f", writeFleet(t, dir, "rocket.yml", "Fleet 🚀"),
+			"-f", writeFleet(t, dir, "ram.yml", "राम"),
+			"-f", writeFleet(t, dir, "ram2.yml", "रम"),
+		})
+		require.NoError(t, err)
+
+		// Unassigned is fleet 0, so a fleet whose name only differs from it by ignored characters is not a duplicate of
+		// another file. The server rejects it as too similar to a reserved name.
+		globalFile := filepath.Join(dir, "default.yml")
+		require.NoError(t, os.WriteFile(globalFile, []byte(`
+controls:
+reports:
+policies:
+agent_options:
+org_settings:
+  server_settings:
+    server_url: https://example.com
+  org_info:
+    org_name: Fleet
+  secrets:
+labels:
+`), 0o600))
+		unassignedFile := filepath.Join(dir, "unassigned.yml")
+		require.NoError(t, os.WriteFile(unassignedFile, []byte("name: Unassigned\npolicies:\ncontrols:\nsoftware:\n"), 0o600))
+		_, err = runAppNoChecks([]string{"gitops", "--dry-run", "-f", globalFile, "-f", unassignedFile,
+			"-f", writeFleet(t, dir, "un-assigned.yml", "Un-assigned")})
+		require.ErrorContains(t, err, `"Un-assigned" is too similar to the reserved name "Unassigned"`)
 	})
 }
 
@@ -9167,8 +9339,8 @@ org_settings:
     server_url: https://fleet.example.com
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: GitOps Test
   secrets:
 queries:
@@ -9212,8 +9384,8 @@ org_settings:
     server_url: https://fleet.example.com
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: GitOps Test
   secrets:
 queries:
@@ -9257,8 +9429,8 @@ org_settings:
     server_url: https://fleet.example.com
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: GitOps Test
   secrets:
 policies:
@@ -9303,8 +9475,8 @@ org_settings:
     server_url: https://fleet.example.com
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: GitOps Test
   secrets:
 policies:
@@ -9490,7 +9662,7 @@ func TestGitOpsModeYamlAppliesAndPreserves(t *testing.T) {
 		assert.Equal(t, "https://github.com/example/fleet-config", saved.GitOpsConfig.RepositoryURL)
 	})
 
-	t.Run("YAML omitting gitops preserves stored mode and url", func(t *testing.T) {
+	t.Run("YAML omitting gitops resets stored mode and url", func(t *testing.T) {
 		seed := fleet.GitOpsConfig{
 			GitopsModeEnabled: true,
 			RepositoryURL:     "https://prior.example.com",
@@ -9501,8 +9673,8 @@ func TestGitOpsModeYamlAppliesAndPreserves(t *testing.T) {
 		_ = runAppForTest(t, []string{"gitops", "-f", yml})
 
 		saved := *savedAppConfigPtr
-		assert.True(t, saved.GitOpsConfig.GitopsModeEnabled)
-		assert.Equal(t, "https://prior.example.com", saved.GitOpsConfig.RepositoryURL)
+		assert.False(t, saved.GitOpsConfig.GitopsModeEnabled)
+		assert.Empty(t, saved.GitOpsConfig.RepositoryURL)
 	})
 
 	t.Run("YAML omitting gitops preserves exceptions", func(t *testing.T) {
@@ -9685,8 +9857,8 @@ org_settings:
     server_url: https://fleet.example.com
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: Test Org
   secrets:
     - secret: globalSecret
@@ -9922,9 +10094,7 @@ func TestValidateGitOpsGroupEUA(t *testing.T) {
 			},
 		}
 		if euaEnabled {
-			cf.Config.Controls.MacOSSetup = &fleet.MacOSSetup{
-				EnableEndUserAuthentication: true,
-			}
+			cf.Config.Controls.MacOSSetup = &fleet.GitOpsMacOSSetup{EnableEndUserAuthentication: true}
 		}
 		return cf
 	}
@@ -9981,7 +10151,7 @@ func TestValidateGitOpsGroupEUA(t *testing.T) {
 
 	t.Run("global file enables EUA at no-team and has complete IdP: accepted", func(t *testing.T) {
 		global := globalConfig(completeIdP)
-		global.Config.Controls.MacOSSetup = &fleet.MacOSSetup{EnableEndUserAuthentication: true}
+		global.Config.Controls.MacOSSetup = &fleet.GitOpsMacOSSetup{EnableEndUserAuthentication: true}
 		err := validateGitOpsGroupEUA([]ConfigFile{global}, storedEmpty, noTeams, false)
 		assert.NoError(t, err)
 	})
@@ -10000,7 +10170,7 @@ func TestValidateGitOpsGroupEUA(t *testing.T) {
 				},
 			},
 		})
-		global.Config.Controls.MacOSSetup = &fleet.MacOSSetup{EnableEndUserAuthentication: true}
+		global.Config.Controls.MacOSSetup = &fleet.GitOpsMacOSSetup{EnableEndUserAuthentication: true}
 		err := validateGitOpsGroupEUA([]ConfigFile{global}, storedConfigured, noTeams, false)
 		require.Error(t, err)
 		require.ErrorContains(t, err, "default.yml")
@@ -10193,8 +10363,8 @@ org_settings:
     server_url: %s
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: %s
   secrets:
     - secret: globalSecret
@@ -10248,8 +10418,8 @@ org_settings:
     server_url: https://fleet.example.com
   org_info:
     contact_url: https://example.com/contact
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     org_name: Test
   secrets:
     - secret: globalSecret
@@ -10306,8 +10476,8 @@ queries:
 agent_options:
 software:
 controls:
-  macos_settings:
-    custom_settings:
+  apple_settings:
+    configuration_profiles:
       - path: %s
 policies:
   - name: Resend policy
@@ -10391,4 +10561,199 @@ policies:
 	_, err = runAppNoChecks([]string{"gitops", "-f", teamYAMLPath})
 	require.ErrorContains(t, err, `"hidden" and "conditional_access_enabled" cannot both be set`)
 	require.Empty(t, appliedSpecs)
+}
+
+func TestGitOpsPatchPolicyOptions(t *testing.T) {
+	var appliedSpecs []*fleet.PolicySpec
+	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	_, ds := testing_utils.RunServerWithMockedDS(
+		t, &service.TestServerOpts{
+			License:       license,
+			KeyValueStore: testing_utils.NewMemKeyValueStore(),
+		},
+	)
+	setupEmptyGitOpsMocks(ds)
+
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{
+			GitOpsConfig: fleet.GitOpsConfig{
+				Exceptions: fleet.GitOpsExceptions{Labels: true, Secrets: true, Software: true},
+			},
+		}, nil
+	}
+	ds.SaveAppConfigFunc = func(ctx context.Context, config *fleet.AppConfig) error { return nil }
+	ds.GetMDMProfileChecksumsFunc = func(ctx context.Context, teamID uint) (*fleet.MDMProfileChecksums, error) {
+		return &fleet.MDMProfileChecksums{}, nil
+	}
+	ds.BatchSetMDMProfilesFunc = func(
+		ctx context.Context, tmID *uint, macProfiles []*fleet.MDMAppleConfigProfile, winProfiles []*fleet.MDMWindowsConfigProfile,
+		macDecls []*fleet.MDMAppleDeclaration, androidProfiles []*fleet.MDMAndroidConfigProfile, vars []fleet.MDMProfileIdentifierFleetVariables,
+	) (updates fleet.MDMProfilesUpdates, err error) {
+		return fleet.MDMProfilesUpdates{}, nil
+	}
+	ds.BulkSetPendingMDMHostProfilesFunc = func(
+		ctx context.Context, hostIDs []uint, teamIDs []uint, profileUUIDs []string, hostUUIDs []string,
+	) (updates fleet.MDMProfilesUpdates, err error) {
+		return fleet.MDMProfilesUpdates{}, nil
+	}
+	ds.ListTeamsFunc = func(ctx context.Context, filter fleet.TeamFilter, opt fleet.ListOptions) ([]*fleet.Team, error) {
+		return []*fleet.Team{{ID: 1, Name: "Test Fleet"}}, nil
+	}
+	setupDefaultTeamConfigMocks(ds)
+	ds.TeamByNameFunc = func(ctx context.Context, name string) (*fleet.Team, error) {
+		if name == "Test Fleet" {
+			return &fleet.Team{ID: 1, Name: "Test Fleet"}, nil
+		}
+		return nil, &notFoundError{}
+	}
+	ds.SaveTeamFunc = func(ctx context.Context, team *fleet.Team) (*fleet.Team, error) {
+		return team, nil
+	}
+	ds.IsEnrollSecretAvailableFunc = func(ctx context.Context, secret string, isNew bool, teamID *uint) (bool, error) {
+		return true, nil
+	}
+	ds.ApplyPolicySpecsFunc = func(ctx context.Context, authorID uint, specs []*fleet.PolicySpec) error {
+		appliedSpecs = specs
+		return nil
+	}
+	ds.ListSoftwareTitlesFunc = func(ctx context.Context, opt fleet.SoftwareTitleListOptions, tmFilter fleet.TeamFilter) ([]fleet.SoftwareTitleListResult, int, *fleet.PaginationMetadata, error) {
+		if opt.TeamID == nil || *opt.TeamID != 1 {
+			return nil, 0, nil, nil
+		}
+		return []fleet.SoftwareTitleListResult{
+			{ID: 50, Name: "Maccy", HashSHA256: new("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), Packages: []fleet.SoftwarePackageListItem{{Name: "maccy.pkg", HashSHA256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Platform: "darwin", FleetMaintainedAppID: new(uint(101))}}},
+			{ID: 60, Name: "Slack", HashSHA256: new("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"), Packages: []fleet.SoftwarePackageListItem{{Name: "slack.pkg", HashSHA256: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", Platform: "darwin", FleetMaintainedAppID: new(uint(102))}}},
+			{ID: 70, Name: "Chrome", HashSHA256: new("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"), Packages: []fleet.SoftwarePackageListItem{{Name: "chrome.pkg", HashSHA256: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", Platform: "darwin", FleetMaintainedAppID: new(uint(103))}}},
+			{ID: 80, Name: "Firefox", HashSHA256: new("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"), Packages: []fleet.SoftwarePackageListItem{{Name: "firefox.pkg", HashSHA256: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", Platform: "darwin", FleetMaintainedAppID: new(uint(104))}}},
+		}, 4, nil, nil
+	}
+	ds.ListAvailableFleetMaintainedAppsFunc = func(ctx context.Context, teamID *uint, opt fleet.MaintainedAppListOptions) ([]fleet.MaintainedApp, *fleet.PaginationMetadata, error) {
+		return []fleet.MaintainedApp{
+			{ID: 101, Slug: "maccy/darwin"},
+			{ID: 102, Slug: "slack/darwin"},
+			{ID: 103, Slug: "google-chrome/darwin"},
+			{ID: 104, Slug: "firefox/darwin"},
+		}, nil, nil
+	}
+
+	tmpDir := t.TempDir()
+	globalFile := filepath.Join(tmpDir, "default.yml")
+	require.NoError(t, os.WriteFile(globalFile, []byte(`
+org_settings:
+  server_settings:
+    server_url: https://fleet.example.com
+  org_info:
+    org_name: Test
+controls:
+policies:
+agent_options:
+reports:
+`), 0o644))
+	teamFile := filepath.Join(tmpDir, "test-team.yml")
+	require.NoError(t, os.WriteFile(teamFile, []byte(`
+name: Test Fleet
+policies:
+  - name: Install software true policy
+    type: patch
+    fleet_maintained_app_slug: slack/darwin
+    install_software: true
+  - name: Install software other app policy
+    type: patch
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software:
+      fleet_maintained_app_slug: maccy/darwin
+  - name: Force patch policy
+    type: patch
+    fleet_maintained_app_slug: firefox/darwin
+    force_patch: true
+agent_options:
+reports:
+`), 0o644))
+
+	output, err := runAppNoChecks([]string{"gitops", "-f", globalFile, "-f", teamFile})
+	require.NoError(t, err)
+	outputText := output.String()
+	require.Contains(t, outputText, `[!] The "policies.install_software" key is deprecated. Use "policies.force_patch" instead.`)
+
+	softwareTitleIDsByPolicyName := make(map[string]uint, len(appliedSpecs))
+	for _, spec := range appliedSpecs {
+		softwareTitleIDsByPolicyName[spec.Name] = ptr.ValOrZero(spec.SoftwareTitleID)
+	}
+	// Set install_software: true, the policy should install its own app.
+	require.Equal(t, uint(60), softwareTitleIDsByPolicyName["Install software true policy"])
+	// Point the install_software object at a different app, the policy should install that app.
+	require.Equal(t, uint(50), softwareTitleIDsByPolicyName["Install software other app policy"])
+	// Set force_patch, the policy should install its own app.
+	require.Equal(t, uint(80), softwareTitleIDsByPolicyName["Force patch policy"])
+}
+
+func TestGitOpsRedactsExpandedSecretsInOutput(t *testing.T) {
+	// Cannot t.Parallel() — RunServerWithMockedDS sets environment variables.
+	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	_, ds := testing_utils.RunServerWithMockedDS(t, &service.TestServerOpts{
+		License:       license,
+		KeyValueStore: testing_utils.NewMemKeyValueStore(),
+	})
+	setupEmptyGitOpsMocks(ds)
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}}, nil
+	}
+	ds.TeamByNameFunc = func(ctx context.Context, name string) (*fleet.Team, error) { return nil, &notFoundError{} }
+	ds.TeamByFilenameFunc = func(ctx context.Context, filename string) (*fleet.Team, error) {
+		return nil, &notFoundError{}
+	}
+
+	const secret = "FAKE-SECRET-139-e3b0c442"
+	t.Setenv("FLEET_SECRET_X", secret)
+
+	dir := t.TempDir()
+	profile := `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array/>
+	<key>PayloadDisplayName</key>
+	<string>Leaky</string>
+	<key>PayloadIdentifier</key>
+	<string>com.example.leaky</string>
+	<key>PayloadType</key>
+	<string>$FLEET_SECRET_X</string>
+	<key>PayloadUUID</key>
+	<string>5A1F2C4E-6B7D-4E8F-9A0B-1C2D3E4F5A6B</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "p.mobileconfig"), []byte(profile), 0o644))
+	fleetFile := filepath.Join(dir, "fleet.yml")
+	require.NoError(t, os.WriteFile(fleetFile, []byte(`name: Leaky Fleet
+controls:
+  apple_settings:
+    configuration_profiles:
+      - path: ./p.mobileconfig
+reports:
+policies:
+agent_options:
+software:
+settings:
+  secrets:
+    - secret: enroll
+`), 0o644))
+
+	// Print the returned error the way cmd/fleetctl/main.go's exitErrHandler does.
+	var stdout, stderr bytes.Buffer
+	app := CreateApp(nil, &stdout, &stderr, func(c *cli.Context, err error) {
+		if err != nil {
+			_, _ = fmt.Fprintf(c.App.ErrWriter, "Error: %+v\n", err)
+		}
+	})
+	args := []string{"", "gitops", "-f", fleetFile, "--dry-run"}
+	StashRawArgs(app, args)
+	require.Error(t, app.Run(args))
+
+	out := stdout.String() + stderr.String()
+	require.Contains(t, out, "skipping profile")
+	require.Contains(t, out, "Couldn't edit apple_settings.configuration_profiles (p.mobileconfig): invalid PayloadType: [redacted]")
+	require.NotContains(t, out, secret)
 }

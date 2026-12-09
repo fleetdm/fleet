@@ -69,6 +69,9 @@ type SoftwareInstallerURL struct {
 // SoftwareInstaller represents a software installer package that can be used to install software on
 // hosts in Fleet.
 type SoftwareInstaller struct {
+	// ID mirrors InstallerID so callers can migrate off the deprecated
+	// `installer_id` key. Datastore methods call HydrateIDAlias after scan.
+	ID uint `json:"id" db:"-"`
 	// TeamID is the ID of the team. A value of nil means it is scoped to hosts that are assigned to
 	// no team.
 	TeamID *uint `json:"fleet_id" db:"team_id"`
@@ -161,6 +164,15 @@ type SoftwareInstaller struct {
 	UninstallScriptEdited bool `json:"-" db:"uninstall_script_edited"`
 }
 
+// HydrateIDAlias mirrors InstallerID into ID so JSON responses carry the new
+// `id` key. Datastore methods call this after scan.
+func (s *SoftwareInstaller) HydrateIDAlias() {
+	if s == nil {
+		return
+	}
+	s.ID = s.InstallerID
+}
+
 // SoftwarePackageResponse is the response type used when applying software by batch.
 type SoftwarePackageResponse struct {
 	// TeamID is the ID of the team.
@@ -168,6 +180,10 @@ type SoftwarePackageResponse struct {
 	TeamID *uint `json:"fleet_id" db:"team_id"`
 	// TitleID is the id of the software title associated with the software installer.
 	TitleID *uint `json:"title_id" db:"title_id"`
+	// PackageID mirrors InstallerID so callers can migrate off the deprecated
+	// `installer_id` key. Hydrated by HydrateIDAlias; call it after scan or
+	// construction.
+	PackageID uint `json:"package_id" db:"-"`
 	// InstallerID is the row ID of the specific software_installers entry this
 	// response describes. Zero for in-house apps, which come from a different
 	// table. GitOps uses this to pin a policy to the exact package the YAML
@@ -192,6 +208,15 @@ type SoftwarePackageResponse struct {
 	LocalIconHash string `json:"-" db:"-"`
 	// LocalIconPath is the path to the icon specified in YAML
 	LocalIconPath string `json:"-" db:"-"`
+}
+
+// HydrateIDAlias mirrors InstallerID into PackageID so JSON responses carry the
+// new `package_id` key. Callers that build this struct invoke this.
+func (p *SoftwarePackageResponse) HydrateIDAlias() {
+	if p == nil {
+		return
+	}
+	p.PackageID = p.InstallerID
 }
 
 func (p SoftwarePackageResponse) GetTeamID() uint {
@@ -268,7 +293,7 @@ type BatchSetSoftwareInstallersResult struct {
 type VPPAppResponse struct {
 	// TeamID is the ID of the team.
 	// A value of nil means it is scoped to hosts that are assigned to "No team".
-	TeamID *uint `json:"team_id" renameto:"fleet_id" db:"team_id"`
+	TeamID *uint `json:"fleet_id" db:"team_id"`
 	// TitleID is the id of the software title associated with the software installer.
 	TitleID *uint `json:"title_id" db:"title_id"`
 	// AppStoreID is the ADAM ID for this app (set when uploading via batch/gitops).
@@ -494,6 +519,12 @@ type HostLastInstallData struct {
 	ExecutionID string `db:"execution_id"`
 	// Status is the status of the installation on the host.
 	Status *SoftwareInstallerStatus `db:"status"`
+	// ExecutionStatus is Status without the removed = 1 check, so the install has its result
+	// instead of nil. Software inventory, package replacement and installer deletion set
+	// removed = 1. Not set when listing many hosts at once.
+	ExecutionStatus *SoftwareInstallerStatus `db:"execution_status"`
+	// CreatedAt is when the install request was created. Not set when listing many hosts at once.
+	CreatedAt time.Time `db:"created_at"`
 	// UpdatedAt is when the install record was last updated. For a completed install
 	// this reflects when it reached its terminal status (e.g. installed), which is what
 	// requests the host refetch; it is used to throttle continuous policy automation
@@ -517,6 +548,10 @@ type HostSoftwareInstallerResult struct {
 	SoftwareTitleID *uint `json:"software_title_id" db:"software_title_id"`
 	// SoftwareInstallerID is the unique numerical ID of the software installer assigned by the datastore.
 	SoftwareInstallerID *uint `json:"-" db:"software_installer_id"`
+	// InstallerGlobalOrTeamID is the fleet the installer belongs to, 0 for no fleet, or nil if the installer was deleted.
+	InstallerGlobalOrTeamID *uint `json:"-" db:"installer_global_or_team_id"`
+	// HostTeamID is the host's fleet when the result was read, or nil for no fleet or a deleted host.
+	HostTeamID *uint `json:"-" db:"host_team_id"`
 	// SoftwarePackage is the name of the software installer package.
 	SoftwarePackage string `json:"software_package" db:"software_package"`
 	// HashSHA256 is the SHA256 hash of the software installer package. It is
@@ -745,6 +780,12 @@ func (p *UploadSoftwareInstallerPayload) FMADisplayName() string {
 	return p.Title
 }
 
+// FromMaintainedApp reports whether the payload was built from a Fleet-maintained app. An app added with
+// edited scripts has no FleetMaintainedAppID, but keeps its catalog name.
+func (p *UploadSoftwareInstallerPayload) FromMaintainedApp() bool {
+	return p.FleetMaintainedAppID != nil || p.FMAName != ""
+}
+
 // SoftwareInstallerLookupRow projects the columns needed to resolve an
 // installer's identity from its (filename, platform) natural key.
 type SoftwareInstallerLookupRow struct {
@@ -786,6 +827,8 @@ type UpdateSoftwareInstallerPayload struct {
 	TitleID     uint
 	TeamID      *uint
 	InstallerID uint
+	// InstallerIDInPath marks InstallerID as named by the per-item URL, so 0 is an id rather than "no selection".
+	InstallerIDInPath bool
 	// used for authorization and persisted as author
 	UserID uint
 	// optional; used for pulling metadata + persisting new installer package to file system
@@ -890,7 +933,7 @@ func SoftwareInstallerPlatformFromExtension(ext string) (string, error) {
 		return "windows", nil
 	case "pkg":
 		return "darwin", nil
-	case "ipa": // TODO(JVE): what about iPads? Can we get the platforms from the Info.plist file?
+	case "ipa": // the default; the archive's Info.plist decides between iOS and tvOS
 		return "ios", nil
 	default:
 		return "", fmt.Errorf("unsupported file type: %s", ext)
@@ -915,17 +958,21 @@ func CanonicalPlatform(p string) string {
 	return p
 }
 
-// AllowedSetupExperiencePlatformsForExtension returns the canonical platform
-// names that may appear in a package's setup_experience_platform field. Both
-// the native platform and any supported non-native targets are allowed —
-// listing the native platform is the declarative equivalent of
-// setup_experience: true.
-func AllowedSetupExperiencePlatformsForExtension(ext string) []string {
+// AllowedSetupExperiencePlatforms returns the canonical platform names that
+// may appear in a package's setup_experience_platform field. Both the native
+// platform and any supported non-native targets are allowed — listing the
+// native platform is the declarative equivalent of setup_experience: true.
+// installerPlatform only matters for an .ipa, which is an iOS and iPadOS app
+// or a tvOS app.
+func AllowedSetupExperiencePlatforms(ext, installerPlatform string) []string {
 	ext = strings.TrimPrefix(strings.ToLower(ext), ".")
 	switch ext {
 	case "sh", "py":
 		return []string{"darwin", "linux"}
 	case "ipa":
+		if installerPlatform == string(TVOSPlatform) {
+			return []string{"tvos"}
+		}
 		return []string{"ios", "ipados"}
 	default:
 		return nil
@@ -955,8 +1002,10 @@ type HostSoftwareWithInstaller struct {
 	// field: the service clears it on Free so it's omitted from responses.
 	AITool *bool `json:"ai_tool,omitempty" db:"-"`
 
-	// SoftwarePackage provides software installer package information, it is
+	// Package provides software installer package information, it is
 	// only present if a software installer is available for the software title.
+	Package *SoftwarePackageOrApp `json:"package"`
+	// SoftwarePackage is kept for backwards compatibility and is set to the same value as Package.
 	SoftwarePackage *SoftwarePackageOrApp `json:"software_package"`
 
 	// AppStoreApp provides VPP app information, it is only present if a VPP app
@@ -1050,8 +1099,12 @@ type SoftwarePackageOrApp struct {
 // SoftwarePackageListItem is the trimmed list-response package shape; it omits the
 // host-only last_install/last_uninstall fields that SoftwarePackageOrApp carries.
 type SoftwarePackageListItem struct {
-	// InstallerID is the per-package id used to pin a policy to a specific package.
+	// ID mirrors InstallerID so callers can migrate off the deprecated
+	// `installer_id` key. No HydrateIDAlias method; callers construct this
+	// struct inline and set ID alongside InstallerID.
+	ID                       uint                     `json:"id"`
 	InstallerID              uint                     `json:"installer_id"`
+	HashSHA256               string                   `json:"hash_sha256"`
 	Name                     string                   `json:"name"`
 	AutomaticInstallPolicies []AutomaticInstallPolicy `json:"automatic_install_policies"`
 	Version                  string                   `json:"version"`
@@ -1059,6 +1112,9 @@ type SoftwarePackageListItem struct {
 	SelfService              *bool                    `json:"self_service,omitempty"`
 	PackageURL               *string                  `json:"package_url"`
 	UploadedAt               time.Time                `json:"uploaded_at"`
+	FleetMaintainedAppID     *uint                    `json:"fleet_maintained_app_id"`
+	FleetMaintainedVersions  []FleetMaintainedVersion `json:"fleet_maintained_versions,omitempty"`
+	InstallDuringSetup       *bool                    `json:"install_during_setup,omitempty"`
 }
 
 type SoftwarePackageSpec struct {
@@ -1520,10 +1576,9 @@ func BatchSoftwareInstallerRetryInterval() time.Duration {
 	return defaultInterval
 }
 
-// SoftwareInstallAttemptCounter counts failed software install attempts per host and
-// installer.
+// SoftwareInstallAttemptCounter counts software install attempts per host and installer.
 type SoftwareInstallAttemptCounter interface {
-	// RecordAttempt counts one failed attempt and returns the running count. It sets
+	// RecordAttempt counts one attempt and returns the running count. It sets
 	// the key to expire after expireIn, so the count clears when the key expires.
 	RecordAttempt(ctx context.Context, hostID uint, softwareInstallerID uint, expireIn time.Duration) (int, error)
 	// CountAttempts returns the current count without recording anything, and 0 when

@@ -36,7 +36,8 @@ interface ISiteTopNavProps {
 // top nav links that match the expected UX.
 
 const REGEX_DETAIL_PAGES = {
-  HOST_DETAILS: /\/hosts\/\d+/i,
+  // Not numeric-only: an invalid ID (e.g. /hosts/abc) still renders under host details as a 404
+  HOST_DETAILS: /\/hosts\/(?!manage(?:\/|$))[^/]+/i,
   LABEL_EDIT: /\/labels\/\d+/i,
   LABEL_NEW: /\/labels\/new/i,
   QUERIES_EDIT: /\/queries\/\d+/i,
@@ -164,12 +165,9 @@ const SiteTopNav = ({
 
   const renderNavItem = (navItem: INavItem) => {
     const { name, iconName, withParams } = navItem;
-    const darkLogoURL =
-      config.org_info.org_logo_url_dark_mode || config.org_info.org_logo_url;
-    const lightLogoURL =
-      config.org_info.org_logo_url_light_mode ||
-      config.org_info.org_logo_url_light_background;
-    const orgLogoURL = darkMode ? darkLogoURL : lightLogoURL;
+    const orgLogoURL = darkMode
+      ? config.org_info.org_logo_url_dark_mode
+      : config.org_info.org_logo_url_light_mode;
     const active = navItem.location.regex.test(currentPath);
 
     const navItemBaseClass = "site-nav-item";

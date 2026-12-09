@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/fleetdm/fleet/v4/server/mdm/android"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/stretchr/testify/require"
 )
@@ -95,6 +96,40 @@ func TestScriptValidate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.script.ValidateNewScript()
 			require.Equal(t, tt.wantErr, err)
+		})
+	}
+}
+
+func TestValidateScriptPlatform(t *testing.T) {
+	tests := []struct {
+		name       string
+		scriptName string
+		platform   string
+		want       bool
+	}{
+		{"sh on darwin", "run.sh", "darwin", true},
+		{"sh on ubuntu", "run.sh", "ubuntu", true},
+		{"sh on windows", "run.sh", "windows", false},
+		{"upper-case sh on darwin", "RUN.SH", "darwin", true},
+		{"upper-case sh on windows", "RUN.SH", "windows", false},
+		{"py on darwin", "hello.py", "darwin", true},
+		{"py on linux", "hello.py", "linux", true},
+		{"py on windows", "hello.py", "windows", false},
+		{"upper-case py on darwin", "HELLO.PY", "darwin", true},
+		{"upper-case py on linux", "HELLO.PY", "linux", true},
+		{"upper-case py on windows", "HELLO.PY", "windows", false},
+		{"mixed-case py on darwin", "Hello.Py", "darwin", true},
+		{"ps1 on windows", "win.ps1", "windows", true},
+		{"ps1 on darwin", "win.ps1", "darwin", false},
+		{"upper-case ps1 on windows", "WIN.PS1", "windows", true},
+		{"upper-case ps1 on darwin", "WIN.PS1", "darwin", false},
+		{"unknown ext on darwin", "run.txt", "darwin", false},
+		{"no ext on windows", "run", "windows", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, ValidateScriptPlatform(tt.scriptName, tt.platform))
 		})
 	}
 }
@@ -500,4 +535,75 @@ func TestUserMessage(t *testing.T) {
 	hsr.ExitCode = ptr.Int64(-2)
 	m = hsr.UserMessage(false, ptr.Int(0))
 	require.Equal(t, RunScriptDisabledErrMsg, m)
+}
+
+func TestHostLockWipeStatusAndroidUnlockPIN(t *testing.T) {
+	ackedAt := time.Date(2026, 11, 11, 10, 30, 0, 0, time.UTC)
+	resetPassword := &MDMCommand{RequestType: string(android.MDMAndroidCommandTypeResetPassword)}
+	acked := &MDMCommandResult{Status: string(android.MDMAndroidCommandStatusAcknowledged), UpdatedAt: ackedAt}
+
+	cases := []struct {
+		name   string
+		status HostLockWipeStatus
+		want   bool
+	}{
+		{
+			name:   "acknowledged lock with a PIN",
+			status: HostLockWipeStatus{HostFleetPlatform: "android", UnlockPIN: "135792", LockMDMCommand: resetPassword, LockMDMCommandResult: acked},
+			want:   true,
+		},
+		{
+			name:   "pending lock",
+			status: HostLockWipeStatus{HostFleetPlatform: "android", UnlockPIN: "135792", LockMDMCommand: resetPassword},
+		},
+		{
+			name: "failed lock",
+			status: HostLockWipeStatus{
+				HostFleetPlatform: "android", UnlockPIN: "135792", LockMDMCommand: resetPassword,
+				LockMDMCommandResult: &MDMCommandResult{Status: string(android.MDMAndroidCommandStatusError), UpdatedAt: ackedAt},
+			},
+		},
+		{
+			name: "lock from before Fleet 5",
+			status: HostLockWipeStatus{
+				HostFleetPlatform: "android", LockMDMCommand: &MDMCommand{RequestType: string(android.MDMAndroidCommandTypeLock)},
+				LockMDMCommandResult: acked,
+			},
+		},
+		{
+			name:   "no PIN",
+			status: HostLockWipeStatus{HostFleetPlatform: "android", LockMDMCommand: resetPassword, LockMDMCommandResult: acked},
+		},
+		{
+			name:   "never locked",
+			status: HostLockWipeStatus{HostFleetPlatform: "android"},
+		},
+		{
+			name: "wiped after the lock",
+			status: HostLockWipeStatus{
+				HostFleetPlatform: "android", UnlockPIN: "135792", LockMDMCommand: resetPassword, LockMDMCommandResult: acked,
+				WipeMDMCommand:       &MDMCommand{RequestType: "WIPE"},
+				WipeMDMCommandResult: &MDMCommandResult{Status: string(android.MDMAndroidCommandStatusAcknowledged), UpdatedAt: ackedAt.Add(time.Minute)},
+			},
+		},
+		{
+			name:   "macOS lock with a PIN",
+			status: HostLockWipeStatus{HostFleetPlatform: "darwin", UnlockPIN: "135792", LockMDMCommand: resetPassword, LockMDMCommandResult: acked},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, tc.status.IsAndroidUnlockPINAvailable())
+			if tc.want {
+				require.Equal(t, ackedAt, tc.status.AndroidLockedAt())
+			} else {
+				require.True(t, tc.status.AndroidLockedAt().IsZero())
+			}
+			// Android is never reported as locked, so Lock and Wipe stay available.
+			if tc.status.HostFleetPlatform == "android" && !tc.status.IsWiped() {
+				require.False(t, tc.status.IsLocked())
+				require.Equal(t, DeviceStatusUnlocked, tc.status.DeviceStatus())
+			}
+		})
+	}
 }

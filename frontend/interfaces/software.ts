@@ -124,12 +124,12 @@ export interface IFleetMaintainedVersion {
 }
 
 export interface ISoftwarePackage {
-  /** Per-installer id — distinct from `title_id`. Used by per-package edit
-   * and delete endpoints so the request targets one specific package on a
-   * title that may have several. */
-  installer_id: number;
+  /** Per-package id, distinct from `title_id`. Used by per-package edit and
+   * delete endpoints so the request targets one specific package on a title
+   * that may have several. */
+  id: number;
   name: string;
-  /** Not included in SoftwareTitle software.software_package response, hoisted up one level
+  /** Not included in SoftwareTitle software.packages response, hoisted up one level
    * Custom name set per team by admin
    */
   display_name?: string;
@@ -159,8 +159,10 @@ export interface ISoftwarePackage {
    * ("^149") = major-version pin. */
   pinned_version?: string | null;
   hash_sha256?: string | null;
-  /** XML plist string for iOS/iPadOS in-house .ipa managed app configuration. */
+  /** XML plist string for an in-house .ipa managed app configuration. */
   configuration?: string;
+  /** The platform the package installs on. An .ipa is "ios", "ipados" or "tvos". */
+  platform?: string;
 }
 
 export interface IAppStoreApp {
@@ -216,6 +218,7 @@ export interface IAppStoreAppVersion {
   version: string;
   status: ISoftwareAppStoreAppStatus;
   self_service: boolean;
+  install_during_setup?: boolean;
   automatic_install_policies?: ISoftwareInstallPolicy[] | null;
   labels_include_any: ILabelSoftwareTitle[] | null;
   labels_include_all: ILabelSoftwareTitle[] | null;
@@ -230,10 +233,13 @@ export interface IAppStoreAppVersion {
   /** iOS/iPadOS: XML plist string. Android: parsed JSON object (BE sends
    * json.RawMessage which Axios auto-parses). */
   configuration?: string | Record<string, unknown>;
+  /** The token the app was added from on this fleet. Null for Google Play
+   * apps and when the title isn't fetched for a fleet. */
+  vpp_token?: IVppTokenSummary | null;
 }
 
 /**
- * package: includes FMA, custom packages, and are defined under software_package
+ * package: includes FMA, custom packages, and are defined under packages
  * app-store: includes VPP, Google Play Store apps and are defined under app_store_app
  */
 export type InstallerType = "package" | "app-store";
@@ -256,12 +262,9 @@ export interface ISoftwareTitle {
   extension_for?: SoftwareExtensionFor;
   hosts_count: number;
   versions: ISoftwareTitleVersion[] | null;
-  /** First-added; mirrors packages[0]. Retained for back-compat. */
-  software_package: ISoftwarePackage | null;
-  /** All custom packages on this title (trimmed shape on list responses).
-   * `null` when the title has no custom packages. */
+  /** All custom packages on this title, including in-house apps (trimmed
+   * shape on list responses). `null` when the title has no custom packages. */
   packages: ISoftwarePackage[] | null;
-  app_store_app: IAppStoreApp | null;
   /** All App Store app versions on this title, in `created_at` order.
    * `null` when the title has no App Store app. See
    * [[ISoftwareTitleDetails.app_store_apps]]. */
@@ -280,19 +283,14 @@ export interface ISoftwareTitleDetails {
   /** Custom name set per team by admin */
   display_name?: string;
   icon_url: string | null;
-  /** First-added; mirrors packages[0]. Retained for back-compat. */
-  software_package: ISoftwarePackage | null;
-  /** All custom packages on this title, in first-added order (smallest
-   * `installer_id` first). `null` when the title has no custom packages.
-   * When present, treat as the source of truth; `software_package` is a
-   * convenience alias to `packages[0]`. */
+  /** All custom packages on this title, including in-house apps, in
+   * first-added order (smallest `id` first). `null` when the title
+   * has no custom packages. */
   packages: ISoftwarePackage[] | null;
-  app_store_app: IAppStoreApp | null;
   /** All App Store app versions on this title, in `created_at` order
    * (first-added precedence). `null` when the title has no App Store app.
    * iOS/iPadOS/Android titles may have up to 10 versions; macOS VPP has at
-   * most one entry. When present, treat as the source of truth;
-   * `app_store_app` is a convenience alias to `app_store_apps[0]`. */
+   * most one entry. */
   app_store_apps: IAppStoreAppVersion[] | null;
   source: SoftwareSource;
   extension_for?: SoftwareExtensionFor;
@@ -348,6 +346,7 @@ export type SoftwareTypePlatform =
   | "chrome"
   | "ios"
   | "ipados"
+  | "tvos"
   | "android";
 
 const DESKTOP = ["darwin", "windows", "linux"] as const;
@@ -664,6 +663,12 @@ const SOFTWARE_TYPE_VARIANTS = [
     platforms: DESKTOP,
   },
   {
+    key: "tvos_app",
+    displayName: "App (tvOS)",
+    source: "tvos_apps",
+    platforms: ["tvos"],
+  },
+  {
     key: "vs_code_extension",
     displayName: "IDE extension (VS Code)",
     source: "vscode_extensions",
@@ -791,6 +796,7 @@ const getSoftwareTypePlatform = (
     case "chrome":
     case "ios":
     case "ipados":
+    case "tvos":
     case "android":
       return platform;
     default:
@@ -865,6 +871,7 @@ export const INSTALLABLE_SOURCE_PLATFORM_CONVERSION = {
   apps: "darwin",
   ios_apps: "ios",
   ipados_apps: "ipados",
+  tvos_apps: "tvos",
   android_apps: "android", // 4.76 Currently hidden upstream as not installable
   chrome_extensions: null,
   firefox_addons: null,
@@ -1200,7 +1207,7 @@ export interface IHostSoftware {
   /** Custom name set per team by admin */
   display_name?: string; // e.g. "Mock Software"
   icon_url: string | null;
-  software_package: IHostSoftwarePackage | null;
+  package: IHostSoftwarePackage | null;
   app_store_app: IHostAppStoreApp | null;
   source: SoftwareSource;
   extension_for?: SoftwareExtensionFor;
@@ -1468,9 +1475,9 @@ type IHostSoftwarePackageWithLastInstall = IHostSoftwarePackage & {
 export const hasHostSoftwarePackageLastInstall = (
   software: IHostSoftware
 ): software is IHostSoftware & {
-  software_package: IHostSoftwarePackageWithLastInstall;
+  package: IHostSoftwarePackageWithLastInstall;
 } => {
-  return !!software.software_package?.last_install;
+  return !!software.package?.last_install;
 };
 
 type IHostAppWithLastInstall = IHostAppStoreApp & {
@@ -1485,11 +1492,16 @@ export const hasHostSoftwareAppLastInstall = (
   return !!software.app_store_app?.last_install;
 };
 
-export const isIpadOrIphoneSoftwareSource = (source: string) =>
-  ["ios_apps", "ipados_apps"].includes(source);
+/**
+ * Software delivered to an Apple platform Fleet manages purely over MDM
+ * (iOS, iPadOS, tvOS). These apps install via MDM rather than a package, can't
+ * be uninstalled, and have no osquery-reported install path.
+ */
+export const isAppleMdmOnlySoftwareSource = (source: string) =>
+  ["ios_apps", "ipados_apps", "tvos_apps"].includes(source);
 
-export const isIpadOrIphoneSoftware = (platform: string) =>
-  ["ios", "ipados"].includes(platform);
+export const isAppleMdmOnlySoftware = (platform: string) =>
+  ["ios", "ipados", "tvos"].includes(platform);
 
 export const isAndroidSoftwareSource = (source: string) =>
   source === "android_apps";
@@ -1499,7 +1511,7 @@ export interface IFleetMaintainedApp {
   name: string;
   version: string;
   platform: FleetMaintainedAppPlatform;
-  slug: string; // "<app-token>/<platform>", e.g. "figma/darwin"; the token uniquely identifies an app across its platform entries
+  slug: string; // "<app-token>/<platform>", e.g. "figma/darwin"
   software_title_id?: number; // null unless the team already has the software added (as a Fleet-maintained app, App Store (app), or custom package)
 }
 

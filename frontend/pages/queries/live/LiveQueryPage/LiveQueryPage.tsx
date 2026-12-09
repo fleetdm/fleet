@@ -67,6 +67,9 @@ const RunQueryPage = ({
     setLastEditedQueryPlatforms,
   } = useContext(QueryContext);
 
+  // host_id is removed from the URL after the host is preselected, so keep it
+  // to restore the "Back to host details" link when leaving this page
+  const [originHostId] = useState(location.query.host_id);
   const [queryParamHostsAdded, setQueryParamHostsAdded] = useState(false);
   const [step, setStep] = useState(LIVE_QUERY_STEPS[1]);
   const [targetedHosts, setTargetedHosts] = useState<IHost[]>(
@@ -80,7 +83,7 @@ const RunQueryPage = ({
   );
   const [targetsTotalCount, setTargetsTotalCount] = useState(0);
 
-  const disabledLiveQuery = config?.server_settings.live_query_disabled;
+  const disabledLiveQuery = config?.server_settings.live_reporting_disabled;
 
   // Reroute users out of live flow when live queries are globally disabled
   if (disabledLiveQuery) {
@@ -102,7 +105,7 @@ const RunQueryPage = ({
   >(["query", queryId], () => queryAPI.load(queryId as number), {
     enabled: !!queryId && !editingExistingQuery,
     refetchOnWindowFocus: false,
-    select: (data) => data.query,
+    select: (data) => data.report,
     onSuccess: (returnedQuery) => {
       setLastEditedQueryId(returnedQuery.id);
       setLastEditedQueryName(returnedQuery.name);
@@ -172,8 +175,13 @@ const RunQueryPage = ({
           : PATHS.REPORT_DETAILS(queryId);
     }
 
-    router.push(getPathWithQueryParams(path, { fleet_id: teamIdForApi }));
-  }, [queryId, location.query.from, router, teamIdForApi]);
+    router.push(
+      getPathWithQueryParams(path, {
+        fleet_id: teamIdForApi,
+        host_id: originHostId,
+      })
+    );
+  }, [queryId, location.query.from, router, teamIdForApi, originHostId]);
 
   const renderScreen = () => {
     const step1Props = {

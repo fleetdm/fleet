@@ -20,7 +20,10 @@ on:
       - "website/api/controllers/profile-generator/**"
       - "website/api/helpers/profile-generator/**"
       - "website/api/models/ProfileGeneratorRegistration.js"
+      - "website/config/profile-generator-limits.js"
       - "website/.mocharc.json"
+      - "pkg/profilegenerator/**"
+      - "cmd/profile-generator/**"
 
 # This allows a subsequently queued workflow run to interrupt previous runs
 concurrency:
@@ -32,15 +35,51 @@ defaults:
     # fail-fast using bash -eo pipefail. See https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#exit-codes-and-error-action-preference
     shell: bash
 
-permissions:
-  contents: read
+permissions: {}
 
 env:
   # Supply-chain guard: refuse npm packages younger than 12 hours. See .npmrc.
   NPM_CONFIG_MIN_RELEASE_AGE: 0.5
 
 jobs:
+  # Each run makes hundreds of real model calls, so each generator is only evaluated when its own files change.
+  changes:
+    permissions:
+      contents: read
+    name: Find which generator changed
+    runs-on: ubuntu-latest
+    outputs:
+      javascript: ${{ steps.changes.outputs.javascript }}
+      go: ${{ steps.changes.outputs.go }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE_SHA"...HEAD)
+          # The website files this workflow's paths list.
+          if grep -qE '^(website/profile-generator/|website/api/controllers/profile-generator/|website/api/helpers/profile-generator/|website/api/helpers/(get-configuration-profile-generator-configuration|generate-configuration-profile|add-admx-install-commands-to-windows-profile|build-mobileconfig-from-payload-settings|build-windows-profile-from-commands|build-wlan-profile-xml|route-apple-configuration-profile-request|add-lifecycle-notes-to-apple-profile|get-apple-schema-lifecycle|get-apple-platforms-named|ai/prompt)\.js$|website/api/controllers/get-llm-generated-configuration-profile\.js$|website/api/models/ProfileGeneratorRegistration\.js$|website/config/profile-generator-limits\.js$|website/\.mocharc\.json$|\.github/workflows/test-configuration-profile-generator\.yml$)' <<< "$changed"; then
+            echo "javascript=true" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -qE '^(pkg/profilegenerator/|cmd/profile-generator/|\.github/workflows/test-configuration-profile-generator\.yml$)' <<< "$changed"; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: changes
+    if: needs.changes.outputs.javascript == 'true'
+    permissions:
+      contents: read
     name: Test profile generator (${{ matrix.suite }} requests)
     runs-on: ubuntu-latest
 
@@ -55,7 +94,7 @@ jobs:
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:
           egress-policy: audit
 
@@ -88,3 +127,33 @@ jobs:
         env:
           sails_custom__anthropicSecret: ${{ secrets.ANTHROPIC_TOKEN_FOR_PROFILE_GENERATOR_TESTS }}
           SUITE: ${{ matrix.suite }}
+
+  # After the JavaScript suites rather than beside them, since generations on one API key slow each other past the
+  # latency budget.
+  go:
+    needs: [changes, build]
+    if: ${{ !cancelled() && needs.changes.outputs.go == 'true' }}
+    permissions:
+      contents: read
+    name: Test profile generator (Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Go
+        uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version-file: 'go.mod'
+
+      - run: go run ./cmd/profile-generator eval
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_TOKEN_FOR_PROFILE_GENERATOR_TESTS }}

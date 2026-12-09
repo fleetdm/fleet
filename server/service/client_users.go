@@ -8,12 +8,16 @@ import (
 )
 
 // CreateAPIOnlyUser creates a new API-only user, returning the API token for the new user.
-func (c *Client) CreateAPIOnlyUser(name string, globalRole *string, teams []fleet.UserTeam) (*string, error) {
+// If email is empty, the server generates one.
+func (c *Client) CreateAPIOnlyUser(name, email string, globalRole *string, teams []fleet.UserTeam) (*string, error) {
 	verb, path := "POST", "/api/latest/fleet/users/api_only"
 	payload := fleet.UserPayload{
 		Name:       &name,
 		GlobalRole: globalRole,
 		Teams:      &teams,
+	}
+	if email != "" {
+		payload.Email = &email
 	}
 	var responseBody createUserResponse
 	if err := c.authenticatedRequest(payload, verb, path, &responseBody); err != nil {

@@ -1,0 +1,12 @@
+{
+  "name": "dnGrep (ARM64)",
+  "slug": "dngrep-arm64/windows",
+  "package_identifier": "dnGrep.dnGrep",
+  "unique_identifier": "dnGrep",
+  "open_process_names": ["dnGREP.exe"],
+  "fuzzy_match_name": true,
+  "installer_arch": "arm64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Utilities"]
+}

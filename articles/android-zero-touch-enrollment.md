@@ -13,6 +13,8 @@ Connect Fleet to the Android zero-touch portal so that company-owned Android dev
 3. Pick the fleet that hosts will enroll to. The default is **Unassigned**.
 4. Copy the **Name** and the **DPC extras** JSON.
 
+> **Upgrading to Fleet 4.96.0 or later:** Copy the new DPC extras for each fleet into its configuration in the zero-touch portal. Configurations created before 4.96.0 still enroll hosts, but the end user isn't asked for a passcode during setup.
+
 ## Step 2: Create a configuration
 
 1. Sign in to the [Android zero-touch portal](https://enterprise.google.com/android/zero-touch/customers).
@@ -64,7 +66,11 @@ If your reseller entered the device's info incorrectly, Google won't recognize t
 
 **Device enters setup but fails to enroll**
 
-Confirm that Android MDM is turned on in Fleet (**Settings > Integrations > MDM**). If Android MDM was turned off and back on, the DPC extras have changed — copy the new JSON from Fleet and update the configuration in the zero-touch portal.
+Confirm that Android MDM is turned on in Fleet (**Settings > Integrations > MDM**). If Android MDM was turned off and back on, the DPC extras have changed. Copy the new JSON from Fleet and update the configuration in the zero-touch portal.
+
+**End user isn't asked for a passcode, or sees "Blocked by work policy" during setup**
+
+The configuration in the zero-touch portal was likely created before Fleet 4.96.0 and uses old DPC extras. The end user isn't asked for a passcode during setup. If the fleet's passcode profile uses `blockAfterDays: 0`, the end user sees "Blocked by work policy" at the legal terms screen. Copy the DPC extras from **Settings > Integrations > Mobile device management (MDM) > Android zero-touch** and update each configuration in the zero-touch portal.
 
 **Host enrolls to Unassigned instead of the fleet you picked**
 
