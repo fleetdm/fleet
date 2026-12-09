@@ -1052,3 +1052,59 @@ func TestSoftwareItemEndpointsSelectorAndDeprecationLog(t *testing.T) {
 		})
 	}
 }
+
+func TestGetSoftwareInstallerRequestResolvePackageID(t *testing.T) {
+	warning := []any{
+		"deprecated_parameter", "installer_id",
+		"deprecation_warning", `The "installer_id" parameter is deprecated. Use "package_id" instead.`,
+	}
+
+	cases := []struct {
+		name       string
+		req        getSoftwareInstallerRequest
+		wantID     *uint
+		wantErr    string
+		wantExtras []any
+	}{
+		{
+			name:   "neither set",
+			req:    getSoftwareInstallerRequest{},
+			wantID: nil,
+		},
+		{
+			name:   "package_id alone",
+			req:    getSoftwareInstallerRequest{PackageID: new(uint(5))},
+			wantID: new(uint(5)),
+		},
+		{
+			name:       "installer_id alone logs deprecation",
+			req:        getSoftwareInstallerRequest{InstallerID: new(uint(7))},
+			wantID:     new(uint(7)),
+			wantExtras: warning,
+		},
+		{
+			name:    "both set returns 400",
+			req:     getSoftwareInstallerRequest{PackageID: new(uint(5)), InstallerID: new(uint(7))},
+			wantErr: "Conflicting parameters: cannot specify both `installer_id` (deprecated) and `package_id`",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			lc := &logging.LoggingContext{}
+			id, err := c.req.resolvePackageID(logging.NewContext(t.Context(), lc))
+			if c.wantErr != "" {
+				require.Error(t, err)
+				require.Contains(t, err.Error(), c.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, c.wantID, id)
+			require.Equal(t, c.wantExtras, lc.Extras)
+			if c.wantExtras != nil {
+				require.NotNil(t, lc.ForceLevel)
+				require.Equal(t, slog.LevelWarn, *lc.ForceLevel)
+			}
+		})
+	}
+}
