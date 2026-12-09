@@ -266,6 +266,33 @@ Fleet uses these levels to standardize a commitment to minimal esotericism acros
 When sharing access to a Google Doc outside of the company, first prefix the name of the Google Doc with `[shared externally to the company] `. This makes it easier for others to notice when a doc is shared externally as they open it up, and easier to notice when something is shared externally which no longer should be (for example, after a consultant is no longer working with the company and should no longer have access).
 
 
+### Collaborating on Keynote presentations
+
+Keynote collaboration works in real time, like Google Slides. Everyone in the presentation sees changes as they happen, and each person's selection shows in a different color. Every Fleetie has a Managed Apple Account (formerly called a managed Apple ID) for work, and you can keep using a personal Apple Account too.
+
+#### Sign in to your Managed Apple Account
+
+macOS signs in to iCloud with one Apple Account at a time, so your Managed Apple Account goes in System Settings, and your personal Apple Account can stay in the App Store.
+
+1. On your Fleet-issued Mac, open **System Settings**. If you're signed in with a personal Apple Account, click your name at the top of the sidebar, then click **Sign Out**.
+2. Click **Sign in** at the top of the sidebar and enter your Fleet email address. If you're asked to sign in with Google, use your Fleet Google account.
+3. Click your name, then **iCloud** > **Drive**, and make sure **Keynote** can sync to iCloud Drive.
+4. To keep buying and updating apps with your personal Apple Account, open the **App Store**, choose **Store** > **Sign In**, and sign in with your personal Apple Account.
+
+On a personal device, you can open shared presentations in [Keynote for iCloud](https://www.icloud.com/keynote) in your browser and sign in with your Managed Apple Account there.
+
+#### Invite people to a Keynote presentation
+
+1. Open the presentation in Keynote and click **Share** in the toolbar. If the presentation isn't in iCloud Drive yet, Keynote asks you to move it there.
+2. Make sure **Collaborate** is selected in the pop-up menu.
+3. Under the access settings, choose who can open the presentation (**Only invited people** or **Anyone with the link**) and whether they **Can make changes** or can only view.
+4. Choose how to send the invitation (for example, **Messages**, **Mail**, or **Copy Link**) and add each person's Fleet email address.
+
+Invitees open the link and sign in with their Managed Apple Account. They can work in Keynote on a Mac, iPhone, or iPad, or in Keynote for iCloud in a browser. To see who has access, change permissions, or stop sharing, click **Share** in the toolbar and choose **Manage Shared File**.
+
+Collaborative presentations live in the owner's iCloud Drive, not in Google Drive. When a deck for an audience outside Fleet is final, follow the [slide deck process](https://fleetdm.com/handbook/company/go-to-market-operations#slide-decks) to save the Keynote file and PDF to Google Drive.
+
+
 ## The archives
 
 The files in Google Drive are our history, our unfiltered treasure trove, and our archives of thousands of call transcripts and meeting notes. That makes them extremely useful with AI. For example, generate a NotebookLM podcast from Google Docs.
