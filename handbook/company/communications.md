@@ -277,12 +277,13 @@ Keynote collaboration works in real time, like Google Slides. Everyone in the pr
 3. Click your name, then **iCloud** > **Drive**, and make sure **Keynote** can sync to iCloud Drive.
 4. To keep using your personal Apple Account for apps, open the **App Store**, choose **Store** > **Sign In**, and sign in with your personal Apple Account.
 5. To keep your personal iCloud mail, contacts, and calendars, open **System Settings** > **Internet Accounts** and add your personal Apple Account.
+6. Messages and FaceTime can stay signed in with your personal Apple Account. If either one signs you out, open **Messages** > **Settings** > **iMessage** or **FaceTime** > **Settings** and sign in with your personal Apple Account.
 
 After you switch, a few things change on your Mac:
 
 - Apple Pay and Wallet cards, including Brex, aren't available, because a Managed Apple Account can't add payment cards. Apple Pay on your iPhone and Apple Watch isn't affected. To pay with Brex on your Mac, save your Brex card in 1Password and let 1Password fill it in at checkout.
 - Payment cards saved to your personal iCloud Keychain no longer autofill in Safari.
-- Find My doesn't work on your Mac, and personal iCloud data like Photos, Messages history, and Family Sharing stops syncing to it. When you sign out, you can keep a local copy.
+- Find My doesn't work on your Mac, and personal iCloud data like Photos and Family Sharing stops syncing to it. Older messages stored in iCloud might not sync to this Mac, but new messages still arrive. When you sign out, you can keep a local copy.
 
 #### Collaborate from a Windows computer
 
