@@ -90,19 +90,13 @@ To enforce used space only instead, change `value="1"` to `value="2"` and save t
 <Data>&lt;enabled/&gt;&lt;data id="OSEncryptionTypeDropDown_Name" value="2"/&gt;</Data>
 ```
 
-<!-- TODO (Deelan): Microsoft's CSP docs say silent encryption through RequireDeviceEncryption only supports full disk. Confirm what the used space only profile did on your VM. If it fell back to full disk, replace this comment with a Warning callout saying so. If it worked, delete this comment. -->
-
 ## Step 2: Upload the profile to Fleet
 
 1. In Fleet, go to **Controls** > **OS settings** > **Configuration profiles**.
 2. Select the fleet you want to target.
 3. Select **Add profile**, then **Create manually**, and choose your XML file.
 
-<!-- TODO (Deelan): Screenshot of the profile listed under Configuration profiles. -->
-
-> **Warning:** If Fleet's built-in disk encryption enforcement is also on for this fleet, the two can conflict. Test on a fleet with built-in enforcement turned off before rolling out more widely.
-
-<!-- TODO (Deelan): Confirm whether built-in enforcement was on or off during your test and adjust the warning above if needed. -->
+> **Warning:** Turn off Fleet's built-in disk encryption for this fleet before you upload the profile. If built-in enforcement is on, it takes precedence over the encryption type in your custom profile.
 
 ## Verify the encryption type
 
@@ -111,8 +105,6 @@ Once the profile is delivered and BitLocker has started, check the result on a h
 1. Open PowerShell as an administrator.
 2. Run `manage-bde -status C:`.
 3. Check **Conversion Status**. It reads `Used Space Only Encrypted` for used space only, and `Fully Encrypted` for full disk.
-
-<!-- TODO (Deelan): manage-bde output for each type, and how long encryption took with the disk size. -->
 
 To confirm the policy itself landed, check the registry value `OSEncryptionType` under `HKLM\SOFTWARE\Policies\Microsoft\FVE`. It should be `1` for full disk or `2` for used space only.
 
