@@ -635,6 +635,7 @@
       const ANDROID_MDM_ENABLED = "{{.AndroidMDMEnabled}}" === "true";
       const MAC_MDM_ENABLED = "{{.MacMDMEnabled}}" == "true";
       const IS_APPLE_MANUAL_ENROLLMENT_BLOCKED = "{{.AppleManualEnrollmentBlocked}}" == "true";
+      const IS_ANDROID_MANUAL_ENROLLMENT_BLOCKED = "{{.AndroidManualEnrollmentBlocked}}" == "true";
       const IS_NEXT_STEPS = "{{.NextSteps}}" === "true";
       const ERROR_MESSAGE = "{{.ErrorMessage}}";
       const isFullyManaged = new URLSearchParams(window.location.search).has(
@@ -956,6 +957,12 @@
         }
       };
 
+      const renderAndroidManualEnrollmentBlocked = () =>
+        renderError(
+          "Android devices can only enroll via Android zero-touch.",
+          "To enroll your device to Fleet, reach out to your IT admin."
+        );
+
       const getEnrollmentSecret = () => {
         const urlParams = new URLSearchParams(window.location.search);
         return urlParams.get("enroll_secret");
@@ -1032,6 +1039,13 @@
             return;
           }
 
+          // Checked on every platform: the fully managed link is often opened on a
+          // computer so the Android device can scan the QR code.
+          if (IS_ANDROID_MANUAL_ENROLLMENT_BLOCKED) {
+            renderAndroidManualEnrollmentBlocked();
+            return;
+          }
+
           try {
             const data = await getEnrollmentToken(true);
             if (!data.android_enrollment_qr_code) {
@@ -1075,6 +1089,11 @@
             return;
           }
 
+          if (IS_ANDROID_MANUAL_ENROLLMENT_BLOCKED) {
+            renderAndroidManualEnrollmentBlocked();
+            return;
+          }
+
           // we need to get the token and then place it in the enroll link
           try {
             const data = await getEnrollmentToken();
@@ -1103,7 +1122,7 @@
             return;
           }
           if (!MAC_MDM_ENABLED) {
-            if (ANDROID_MDM_ENABLED) {
+            if (ANDROID_MDM_ENABLED && !IS_ANDROID_MANUAL_ENROLLMENT_BLOCKED) {
               renderAndroidRedirect();
               return;
             }
@@ -1131,7 +1150,7 @@
             return;
           }
           if (!MAC_MDM_ENABLED) {
-            if (ANDROID_MDM_ENABLED) {
+            if (ANDROID_MDM_ENABLED && !IS_ANDROID_MANUAL_ENROLLMENT_BLOCKED) {
               renderAndroidRedirect();
               return;
             }

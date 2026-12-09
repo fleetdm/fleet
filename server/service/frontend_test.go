@@ -180,6 +180,7 @@ func TestServeEndUserEnrollOTA(t *testing.T) {
 		t.Run(fmt.Sprintf("MDM enabled: %t", enabled), func(t *testing.T) {
 			appCfg.MDM.EnabledAndConfigured = enabled
 			appCfg.MDM.AndroidEnabledAndConfigured = enabled
+			appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment = enabled
 
 			logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 			h := ServeEndUserEnrollOTA(svc, "", ds, newMemKeyValueStore(), clock.C, logger, false)
@@ -204,6 +205,7 @@ func TestServeEndUserEnrollOTA(t *testing.T) {
 			require.Contains(t, bodyString, "/api/v1/fleet/android_enterprise/enrollment_token")
 			require.Contains(t, bodyString, fmt.Sprintf(`const ANDROID_MDM_ENABLED = "%t" === "true";`, enabled))
 			require.Contains(t, bodyString, fmt.Sprintf(`const MAC_MDM_ENABLED = "%t" == "true";`, enabled))
+			require.Contains(t, bodyString, fmt.Sprintf(`const IS_ANDROID_MANUAL_ENROLLMENT_BLOCKED = "%t" == "true";`, enabled))
 		})
 	}
 }
