@@ -59,6 +59,7 @@ func TestLabels(t *testing.T) {
 		{"ListHostsInLabel", testLabelsListHostsInLabel},
 		{"ListHostsInLabelAndStatus", testLabelsListHostsInLabelAndStatus},
 		{"ListHostsInLabelInaccessibleFleetSoftwareStatus", testLabelsListHostsInLabelInaccessibleFleetSoftwareStatus},
+		{"ListHostsInLabelSoftwareStatusWithoutInstaller", testLabelsListHostsInLabelSoftwareStatusWithoutInstaller},
 		{"ListHostsInLabelAndTeamFilterDeferred", func(t *testing.T, ds *Datastore) { testLabelsListHostsInLabelAndTeamFilter(true, t, ds) }},
 		{"ListHostsInLabelAndTeamFilterNotDeferred", func(t *testing.T, ds *Datastore) { testLabelsListHostsInLabelAndTeamFilter(false, t, ds) }},
 		{"BuiltIn", testLabelsBuiltIn},
@@ -729,6 +730,73 @@ func testLabelsListHostsInLabelInaccessibleFleetSoftwareStatus(t *testing.T, db 
 			titleWithoutInstaller)
 		return err
 	})
+	listHostsInLabelCheckCount(t, db, filter, label.ID, fleet.HostListOptions{
+		SoftwareTitleIDFilter: &titleWithoutInstaller,
+		SoftwareStatusFilter:  &installed,
+	}, 0)
+}
+
+func testLabelsListHostsInLabelSoftwareStatusWithoutInstaller(t *testing.T, db *Datastore) {
+	ctx := t.Context()
+
+	team, err := db.NewTeam(ctx, &fleet.Team{Name: "issue-61353-team"})
+	require.NoError(t, err)
+
+	var titleWithoutInstaller uint
+	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
+		res, err := q.ExecContext(ctx,
+			`INSERT INTO software_titles (name, source, extension_for) VALUES (?, 'apps', '')`, "issue-61353-inventory-only")
+		if err != nil {
+			return err
+		}
+		id, _ := res.LastInsertId()
+		titleWithoutInstaller = uint(id) //nolint:gosec // bounded by test fixture
+		return nil
+	})
+
+	label := &fleet.LabelSpec{ID: 1, Name: "issue-61353-label", Query: "query1"}
+	require.NoError(t, db.ApplyLabelSpecs(ctx, []*fleet.LabelSpec{label}))
+
+	host, err := db.NewHost(ctx, &fleet.Host{
+		DetailUpdatedAt: time.Now(),
+		LabelUpdatedAt:  time.Now(),
+		PolicyUpdatedAt: time.Now(),
+		SeenTime:        time.Now(),
+		OsqueryHostID:   new("issue-61353-host"),
+		NodeKey:         new("issue-61353-host"),
+		UUID:            "issue-61353-host",
+		Hostname:        "issue-61353-host.local",
+		Platform:        "darwin",
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team.ID, []uint{host.ID})))
+	require.NoError(t, db.RecordLabelQueryExecutions(ctx, host, map[uint]*bool{label.ID: new(true)}, time.Now(), false))
+
+	_, err = db.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+		{Name: "issue-61353-inventory-only", Version: "1.0", Source: "apps"},
+	})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx,
+			`UPDATE software SET title_id = ? WHERE name = 'issue-61353-inventory-only' AND source = 'apps'`,
+			titleWithoutInstaller)
+		return err
+	})
+
+	admin := &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}
+	filter := fleet.TeamFilter{User: admin}
+	installed := fleet.SoftwareInstalled
+
+	// Authorized admin filtering by label + software_title_id + software_status
+	// for a title with no installer or App Store app in the fleet should return
+	// 0 hosts without error, matching the non-label path.
+	listHostsInLabelCheckCount(t, db, filter, label.ID, fleet.HostListOptions{
+		TeamFilter:            &team.ID,
+		SoftwareTitleIDFilter: &titleWithoutInstaller,
+		SoftwareStatusFilter:  &installed,
+	}, 0)
+
+	// Same without TeamFilter (probing Unassigned inventory).
 	listHostsInLabelCheckCount(t, db, filter, label.ID, fleet.HostListOptions{
 		SoftwareTitleIDFilter: &titleWithoutInstaller,
 		SoftwareStatusFilter:  &installed,
