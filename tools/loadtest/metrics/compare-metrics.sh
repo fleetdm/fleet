@@ -220,7 +220,7 @@ FLEET_DEFS=(
 LOADTEST_DEFS=(
   ".loadtest_containers.cpu_utilization.Average|Loadtest CPU|%|20|40|false|lt|90||5"
   ".loadtest_containers.memory_utilization.Average|Loadtest Memory|%|20|40|false|lt|90||5"
-  ".loadtest_containers.task_availability.below_desired_minutes|Loadtest Tasks Below Desired|min|0|0|true|eq|0||"
+  ".loadtest_containers.task_availability.below_desired_minutes|Loadtest Tasks Below Desired|min|0|0|true|eq|0|||osquery_perf_tasks_below_desired"
   ".loadtest_containers.task_counts.runningCount|Loadtest Containers||0|0|false||||"
 )
 
@@ -291,11 +291,11 @@ ALB_DEFS=(
   ".alb.http_5xx_count.Sum|ALB Target 5xx/h||0|0|true|eq|0|rate|"
   ".alb.http_elb_5xx_count.Sum|ALB ELB 5xx/h||0|0|true|eq|0|rate|"
   # Target + ALB 5xx, already per hour. collect-metrics.sh fails a run at 60/h.
-  # Every load balancer of the instance (older runs: the busiest one only).
-  ".alb.http_5xx_per_hour_all // .alb.http_5xx_per_hour|ALB 5xx/h (total)||50|100|true|lt|60|||alb_5xx"
+  # Every load balancer of the instance (older runs: the busiest one only; null: a request failed).
+  ".alb.http_5xx_per_hour_all // (if .alb.load_balancers then null else .alb.http_5xx_per_hour end)|ALB 5xx/h (total)||50|100|true|lt|60|||alb_5xx"
   ".alb.request_count.Sum|ALB Requests/h||0|0|false|||rate|"
   ".alb.rejected_connections.Sum|ALB Rejected Conns||0|0|true|eq|0||"
-  ".alb.rejected_connections_all|ALB Rejected Conns (all LBs)||0|0|true|eq|0||"
+  ".alb.rejected_connections_all|ALB Rejected Conns (all LBs)||0|0|true|eq|0|||alb_rejected"
   # Includes 460: the client closed the connection before Fleet answered.
   ".alb.http_elb_4xx_count.Sum|ALB ELB 4xx/h (incl. 460)||50|100|false|||rate|100"
   ".alb.active_connections.Maximum|ALB Active Conns (peak)||25|50|false||||1000"
@@ -320,10 +320,11 @@ RDS_WRITER_EXT_DEFS=(
   ".rds_writer_extended.row_lock_waits.longest_wait_seconds|Row-lock Wait (longest)|s|50|100|false|lt|30||5|row_lock_wait"
 )
 
-# RDS Reader extended (first reader)
+# RDS Reader extended (first reader). The collector checks each reader's maximum lag, so that
+# row is the worst reader's (reduce: defs can't hold a pipe).
 RDS_READER_EXT_DEFS=(
   ".rds_readers_extended[0].aurora_replica_lag.Average|Aurora Replica Lag|ms|50|100|false||||5"
-  ".rds_readers_extended[0].aurora_replica_lag.Maximum|Aurora Replica Lag (max)|ms|50|100|false|lt|1000||50|replica_lag"
+  "reduce .rds_readers_extended[]?.aurora_replica_lag.Maximum as \$v (null; if \$v != null and (. == null or \$v > .) then \$v else . end)|Replica Lag (worst reader)|ms|50|100|false|lt|1000||50|replica_lag"
   ".rds_readers_extended[0].buffer_cache_hit_ratio.Average|Reader Cache Hit Ratio|%|1|3|false||||0.5"
   ".rds_readers_extended[0].iops_utilization.utilization_pct|Reader IOPS Utilization|%|15|30|false|lt|80||5"
 )
@@ -612,8 +613,10 @@ compare_metric_set() {
       fi
       local abs_icon known=""
       abs_icon=$(check_abs_threshold "$val" "$abs_op" "$abs_threshold")
-      # A failure an open issue covers (verdict.known_failures) is shown as known, not failed.
-      if [[ -n "$check_id" ]]; then
+      # A failure an open issue covers (verdict.known_failures) is shown as known, not failed,
+      # if this value is the one that failed: a judged value (what's left after the known
+      # issues) keeps its own grade.
+      if [[ -n "$check_id" && ( -z "$abs_op" || "$abs_icon" == *🔴* ) ]]; then
         known=$(jq -r --arg c "$check_id" '[.verdict.known_failures[]? | select(.check == $c) | .issues[].issue] | unique | join(", ")' "${ORDERED_FILES[$i]}" 2>/dev/null || true)
       fi
       [[ $i -eq $(( ${#ORDERED_FILES[@]} - 1 )) ]] && last_known="$known"

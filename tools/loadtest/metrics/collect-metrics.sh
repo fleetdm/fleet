@@ -3360,8 +3360,8 @@ check_threshold() {
       ge) printf "  🔴 ALERT: %s = %s (expected >= %s)\n" "$label" "$value" "$threshold" ;;
     esac
     ALERT_COUNT=$((ALERT_COUNT + 1))
-    jq -n --arg l "$label" --arg v "$value" --arg o "$op" --arg t "$threshold" \
-      '{check: $l, value: ($v | tonumber? // $v), op: $o, threshold: ($t | tonumber? // $t)}' >> "$ALERTS_FILE"
+    jq -n --arg l "$label" --arg id "$id" --arg v "$value" --arg o "$op" --arg t "$threshold" \
+      '{check: $l, id: $id, value: ($v | tonumber? // $v), op: $o, threshold: ($t | tonumber? // $t)}' >> "$ALERTS_FILE"
   fi
 }
 
