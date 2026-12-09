@@ -29,7 +29,7 @@ On the CrowdStrike Falcon dashboard, click the hamburger menu in the top-left co
 
 Select the appropriate Falcon Sensor package for your platform and copy the **Customer ID** string found in the **How to install** sidebar on the right side of the page. The **Customer ID** *must be collected* during the CrowdStrike Falcon installation to activate the Falcon application on a host.
 
->For Windows, CrowdStrike offers `.exe` and `.msi` Falcon installers. Selecting the `.msi` package is preferable because it performs a silent, fully-automated installation when using the **Automatic install** option in Fleet.
+>For Windows, CrowdStrike offers `.exe` and `.msi` Falcon installers. Selecting the `.msi` package is preferable because it performs a silent, fully-automated installation when you turn on **Deploy** in Fleet.
 
 ## macOS CrowdStrike Falcon installation
 
@@ -49,7 +49,7 @@ Below is an explanation of what each of the macOS CrowdStrike Falcon payloads do
 
 Download each profile from the links above.
 
-To upload Configuration Profiles to your Fleet instance: go to **Controls > OS Settings > Configuration profiles** then click **Add Profile**.
+To upload Configuration Profiles to your Fleet instance: go to **Controls > OS settings > Configuration profiles** and click **Add profile** (then **Create manually**, if the AI profile builder opens).
 
 ![Manage configuration profiles](../website/assets/images/articles/fleet-crowdstrike-add-profile-800x450@2x.png)
 
