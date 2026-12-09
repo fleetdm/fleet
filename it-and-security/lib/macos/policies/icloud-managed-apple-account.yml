@@ -1,0 +1,18 @@
+- name: Signed in to iCloud with a Managed Apple Account
+  query: SELECT 1 WHERE EXISTS (SELECT 1 FROM apple_accounts WHERE apple_account LIKE '%@fleetdm.com') AND NOT EXISTS (SELECT 1 FROM apple_accounts WHERE apple_account NOT LIKE '%@fleetdm.com');
+  critical: false
+  description: |-
+    Your Fleet-issued Mac should be signed in to iCloud with your Managed Apple Account (your @fleetdm.com email address), not a personal Apple Account. This keeps work files, including synced Desktop and Documents folders, in Fleet's iCloud instead of your personal one, and lets you collaborate on Keynote presentations with other Fleeties.
+  resolution: |-
+    If you're signed in with a personal Apple Account:
+    1. Open  > System Settings and click your name at the top of the sidebar.
+    2. Click Sign Out. If you're asked, enter your personal Apple Account password to turn off Find My, and choose whether to keep a copy of your iCloud data on this Mac.
+
+    To sign in with your Managed Apple Account:
+    1. In System Settings, click Sign in at the top of the sidebar.
+    2. Enter your @fleetdm.com email address. If you're asked to sign in with Google, use your Fleet Google account.
+
+    You can still use your personal Apple Account for the App Store. Open the App Store, choose Store > Sign In, and sign in with your personal Apple Account.
+
+    If you need help, please reach out in #help-it.
+  platform: darwin

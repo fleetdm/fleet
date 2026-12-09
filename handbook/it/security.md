@@ -261,7 +261,7 @@ We do not apply ultra restrictive Data Loss Prevention style policies to our dev
 
 
 **Why?**
-* Every Fleetie has a Managed Apple Account for work, and contributors can also use their own personal Apple Accounts. We allow iCloud Drive, including Desktop and Documents sync, so Fleeties can [collaborate on Keynote presentations](https://fleetdm.com/handbook/company/communications#collaborating-on-keynote-presentations) and use other apps that store files in iCloud.
+* Every Fleetie has a Managed Apple Account for work. Fleet-issued Macs should be signed in to iCloud with your Managed Apple Account, and a policy in Fleet checks this. You can still use a personal Apple Account for the App Store. We allow iCloud Drive, including Desktop and Documents sync, so Fleeties can [collaborate on Keynote presentations](https://fleetdm.com/handbook/company/communications#collaborating-on-keynote-presentations) and use other apps that store files in iCloud.
 
 **User experience impact**
 
