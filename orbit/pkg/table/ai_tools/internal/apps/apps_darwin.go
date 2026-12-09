@@ -25,17 +25,23 @@ func scanApps(homesList []homes.Home) []App {
 	seen := map[string]struct{}{}
 	var out []App
 
-	scanDir := func(dir, scope string) {
+	// root is the directory the bundle's files must stay inside: a bundle, or
+	// a directory in it, can be a link, and the scan runs as root.
+	scanDir := func(root, dir, scope string) {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return
 		}
+		apps := 0
 		for _, e := range entries {
 			if !strings.HasSuffix(e.Name(), ".app") {
 				continue
 			}
+			if apps++; apps > maxAppsPerDir {
+				break
+			}
 			appPath := filepath.Join(dir, e.Name())
-			info := readInfoPlist(appPath)
+			info := readInfoPlist(root, appPath)
 			k, ok := matchKnown(e.Name(), info.BundleName, info.BundleID)
 			if _, dup := seen[k.name]; !ok || dup {
 				continue
@@ -57,21 +63,28 @@ func scanApps(homesList []homes.Home) []App {
 				PlatformSource: "applications",
 				Scope:          scope,
 				execPath:       exec,
+				execRoot:       root,
 			})
 		}
 	}
 
-	scanDir("/Applications", "system")
-	scanDir("/Applications/Utilities", "system")
+	scanDir("/Applications", "/Applications", "system")
+	scanDir("/Applications", "/Applications/Utilities", "system")
 	for _, h := range homesList {
-		scanDir(filepath.Join(h.Dir, "Applications"), "user")
+		scanDir(h.Dir, filepath.Join(h.Dir, "Applications"), "user")
 	}
 	return out
 }
 
-func readInfoPlist(appPath string) infoPlist {
+// A user can fill ~/Applications with bundles, each with a large Info.plist.
+const (
+	maxAppsPerDir    = 1024
+	maxInfoPlistSize = 1 << 20
+)
+
+func readInfoPlist(root, appPath string) infoPlist {
 	var info infoPlist
-	b, err := fsutil.ReadFileBounded(filepath.Join(appPath, "Contents", "Info.plist"))
+	b, err := fsutil.ReadFileWithin(root, filepath.Join(appPath, "Contents", "Info.plist"), maxInfoPlistSize)
 	if err != nil {
 		return info
 	}

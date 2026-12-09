@@ -219,6 +219,11 @@ func AgentCandidates(h homes.Home, snap *proc.Snapshot, b *Bundle) []AgentCandid
 				if !p.MatchesBin(bin) {
 					continue
 				}
+				// Another account's process is not this home's agent. The owner
+				// is read last: it costs a syscall per process.
+				if u := p.User(); u != "" && h.Username != "" && !strings.EqualFold(u[strings.LastIndex(u, `\`)+1:], h.Username) {
+					continue
+				}
 				// Prefer binary path alignment when we have one.
 				if a.c.BinaryPath != "" {
 					baseWant := strings.ToLower(filepath.Base(a.c.BinaryPath))

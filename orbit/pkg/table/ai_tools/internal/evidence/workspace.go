@@ -20,7 +20,7 @@ func scanWorkspaces(h homes.Home, dirs []fsutil.WalkedDir) []Workspace {
 		if _, dup := seen[root]; root == "" || dup {
 			return
 		}
-		markers := detectMarkers(d)
+		markers := detectMarkers(h.Dir, d)
 		if len(markers) == 0 {
 			return
 		}
@@ -111,7 +111,7 @@ func hasQuickHint(d fsutil.WalkedDir) bool {
 
 // detectMarkers reads a directory's agent-shaped markers from its listing;
 // only nested paths and marker contents touch the disk.
-func detectMarkers(d fsutil.WalkedDir) []string {
+func detectMarkers(home string, d fsutil.WalkedDir) []string {
 	root := d.Path
 	var m []string
 	// Instructions
@@ -136,7 +136,7 @@ func detectMarkers(d fsutil.WalkedDir) []string {
 	}
 	// MCP config
 	for _, f := range mcpConfigMarkers {
-		if d.Exists(f) && fileMentionsMCP(filepath.Join(root, f)) {
+		if d.Exists(f) && fileMentionsMCP(home, filepath.Join(root, f)) {
 			m = append(m, "mcp_config")
 			break
 		}
@@ -144,7 +144,7 @@ func detectMarkers(d fsutil.WalkedDir) []string {
 	// Also bare mcpServers in claude json at root. Presence alone is not the
 	// signal: an unrelated .claude.json would otherwise lend a project enough
 	// workspace shape to emit an agent row on its own.
-	if d.Exists(".claude.json") && fileMentionsMCP(filepath.Join(root, ".claude.json")) {
+	if d.Exists(".claude.json") && fileMentionsMCP(home, filepath.Join(root, ".claude.json")) {
 		m = append(m, "mcp_config")
 	}
 	// Loop / harness config
@@ -158,14 +158,12 @@ func detectMarkers(d fsutil.WalkedDir) []string {
 	return unique(m)
 }
 
-func fileMentionsMCP(path string) bool {
-	b, err := fsutil.ReadFileBounded(path)
+// fileMentionsMCP reads a marker file under home. A directory on the way can
+// be a link (~/project/.claude -> elsewhere), so the read stays inside home.
+func fileMentionsMCP(home, path string) bool {
+	b, err := fsutil.ReadFileWithin(home, path, 64<<10)
 	if err != nil {
 		return false
-	}
-	// Cap read
-	if len(b) > 64<<10 {
-		b = b[:64<<10]
 	}
 	s := string(b)
 	return strings.Contains(s, "mcpServers") || strings.Contains(s, `"servers"`) ||

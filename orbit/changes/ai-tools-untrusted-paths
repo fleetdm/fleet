@@ -1,0 +1,1 @@
+* Hardened the fleetd `ai_tools` table for hosts with more than one local account: the scan reads and hashes a file through a link only when the file stays in the directory that is scanned, limits the macOS app scan, and reports a process as running only for the account that runs it.
