@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -282,11 +283,22 @@ func (ds *Datastore) AffectedHostIDsByCVE(ctx context.Context, disabledFleetIDs 
 //
 // Returns a non-nil empty slice when no CVEs match.
 func (ds *Datastore) CollectibleCVEs(ctx context.Context) ([]string, error) {
+	set, err := ds.trackedCVEs(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return setToSlice(set), nil
+}
+
+// trackedCVEs returns the CVEs linked to software matching
+// trackedCVESoftwareMatchers in the given categories, plus every OS
+// vulnerability when the OS category is among them. Nil categories means all.
+func (ds *Datastore) trackedCVEs(ctx context.Context, categories map[string]struct{}) (map[string]struct{}, error) {
 	set := make(map[string]struct{})
 
-	// Software-side: every tracked-matcher CVE, no cve_meta join or severity
-	// filter — we collect all severities and narrow only at read time.
-	if swClause, swArgs, ok := softwareMatcherClause(nil); ok {
+	// Software-side: skip entirely when no matcher falls in the selected
+	// categories (e.g. only the OS category is selected).
+	if swClause, swArgs, ok := softwareMatcherClause(categories); ok {
 		swQuery := `
 			SELECT DISTINCT sc.cve
 			FROM software_cve sc
@@ -294,27 +306,36 @@ func (ds *Datastore) CollectibleCVEs(ctx context.Context) ([]string, error) {
 			WHERE ` + swClause
 		expanded, expandedArgs, err := sqlx.In(swQuery, swArgs...)
 		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "expand collectible-CVE software args")
+			return nil, ctxerr.Wrap(ctx, err, "expand tracked-CVE software args")
 		}
 		expanded = ds.rebind(expanded)
 		if err := streamCVEStrings(ctx, ds.reader(ctx), expanded, expandedArgs, set); err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "stream collectible-CVE software results")
+			return nil, ctxerr.Wrap(ctx, err, "stream tracked-CVE software results")
 		}
 	}
 
 	// OS-side: all OS vulnerabilities. Fleet's OS vuln coverage is already
 	// scoped to desktop OSes.
-	const osQuery = `SELECT DISTINCT osv.cve FROM operating_system_vulnerabilities osv`
-	if err := streamCVEStrings(ctx, ds.reader(ctx), osQuery, nil, set); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "stream collectible-CVE OS results")
+	if categories == nil || containsCategory(categories, api.CVECategoryOS) {
+		const osQuery = `SELECT DISTINCT osv.cve FROM operating_system_vulnerabilities osv`
+		if err := streamCVEStrings(ctx, ds.reader(ctx), osQuery, nil, set); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "stream tracked-CVE OS results")
+		}
 	}
 
-	return setToSlice(set), nil
+	return set, nil
 }
 
-// ResolveCVEChartEntities resolves the read-time CVE allow-set by intersecting
-// the curated universe with the filter's predicates (software category, CVSS
-// range, EPSS range, known-exploit) and subtracting any excluded CVEs.
+// ResolveCVEChartEntities resolves the read-time CVE allow-set: the CVEs the
+// last collection found on a host, narrowed by the filter's predicates (software
+// category, CVSS range, EPSS range, known-exploit), minus any excluded CVEs.
+//
+// Only a CVE with history can add hosts to the chart, and the collector closes
+// the row of every CVE it no longer finds on a host, so the open rows are the
+// curated universe as of the last collection. Reading them spares every request
+// a pass over the software and OS vulnerability tables. The rows do not carry a
+// category, so a category filter still makes that pass, only to drop the CVEs
+// outside its categories.
 //
 // Filtering on any cve_meta column (CVSS, EPSS, known-exploit) requires that
 // row to exist, so those filters exclude CVEs Fleet has no NVD metadata for.
@@ -326,45 +347,20 @@ func (ds *Datastore) CollectibleCVEs(ctx context.Context) ([]string, error) {
 // never pass nil to GetSCDData, which would mean "no entity filter" and widen
 // the chart to everything the collector recorded.
 func (ds *Datastore) ResolveCVEChartEntities(ctx context.Context, filter types.CVEChartFilter) ([]string, error) {
-	cats := categorySet(filter.Categories) // nil == all categories
-	metaClause, metaArgs := cveMetaPredicate(filter)
-
-	if cats == nil && metaClause == "" && len(filter.ExcludeCVEs) == 0 {
-		return ds.CollectibleCVEs(ctx)
+	set, err := ds.collectedCVEs(ctx, filter)
+	if err != nil {
+		return nil, err
 	}
 
-	set := make(map[string]struct{})
-
-	// Software-side: skip entirely when no matcher falls in the selected
-	// categories (e.g. only the OS category is selected).
-	if swClause, swArgs, ok := softwareMatcherClause(cats); ok {
-		args := slices.Concat(swArgs, metaArgs)
-		swQuery := narrowByCVEMeta(`
-			SELECT DISTINCT sc.cve
-			FROM software_cve sc
-			JOIN software s  ON s.id = sc.software_id
-			WHERE `+swClause, metaClause)
-		expanded, expandedArgs, err := sqlx.In(swQuery, args...)
+	if cats := categorySet(filter.Categories); cats != nil {
+		inCategories, err := ds.trackedCVEs(ctx, cats)
 		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "expand resolve-CVE software args")
+			return nil, err
 		}
-		expanded = ds.rebind(expanded)
-		if err := streamCVEStrings(ctx, ds.reader(ctx), expanded, expandedArgs, set); err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "stream resolve-CVE software results")
-		}
-	}
-
-	// OS-side: only when the OS category is selected (or no category filter).
-	if cats == nil || containsCategory(cats, api.CVECategoryOS) {
-		osQuery := narrowByCVEMeta(`SELECT DISTINCT osv.cve FROM operating_system_vulnerabilities osv`, metaClause)
-		expanded, expandedArgs, err := sqlx.In(osQuery, metaArgs...)
-		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "expand resolve-CVE OS args")
-		}
-		expanded = ds.rebind(expanded)
-		if err := streamCVEStrings(ctx, ds.reader(ctx), expanded, expandedArgs, set); err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "stream resolve-CVE OS results")
-		}
+		maps.DeleteFunc(set, func(cve string, _ struct{}) bool {
+			_, ok := inCategories[cve]
+			return !ok
+		})
 	}
 
 	// Subtract excluded CVEs. Excluding a CVE not in the set is a no-op, so a
@@ -376,20 +372,32 @@ func (ds *Datastore) ResolveCVEChartEntities(ctx context.Context, filter types.C
 	return setToSlice(set), nil
 }
 
-// narrowByCVEMeta applies the cve_meta predicate (as cveMetaPredicate returns
-// it) to a query of distinct CVEs. The CVEs are deduplicated first because one
-// is linked to many software or OS versions: joining cve_meta before DISTINCT
-// looks its row up once per link, millions of times on a large instance,
-// instead of once per CVE.
-func narrowByCVEMeta(distinctCVEs, metaClause string) string {
-	if metaClause == "" {
-		return distinctCVEs
+// collectedCVEs returns the CVEs with an open row that pass the filter's
+// cve_meta predicate. It ignores the filter's categories and exclusions.
+func (ds *Datastore) collectedCVEs(ctx context.Context, filter types.CVEChartFilter) (map[string]struct{}, error) {
+	metaClause, metaArgs := cveMetaPredicate(filter)
+
+	// A dataset's open rows sit together in idx_valid_to_dataset, which also
+	// holds the CVE, so the hint keeps this read off the history.
+	from := `host_scd_data d FORCE INDEX (idx_valid_to_dataset)`
+	cvssOnly := metaClause != "" && filter.EPSSMin == nil && filter.EPSSMax == nil && !filter.KnownExploit
+	switch {
+	case cvssOnly:
+		// cve_meta's score index answers a CVSS range by itself. MySQL prefers
+		// to start from the open rows and read a cve_meta row for each, which
+		// is a hundred times the page reads when cve_meta is not in memory.
+		from = `cve_meta cm FORCE INDEX (idx_cve_meta_cvss_score) STRAIGHT_JOIN ` + from + ` ON d.entity_id = cm.cve`
+	case metaClause != "":
+		from += ` JOIN cve_meta cm ON cm.cve = d.entity_id`
 	}
-	return `
-		SELECT linked.cve
-		FROM (` + distinctCVEs + `) linked
-		JOIN cve_meta cm ON cm.cve = linked.cve
-		WHERE 1=1` + metaClause
+	query := `SELECT d.entity_id FROM ` + from + ` WHERE d.dataset = ? AND d.valid_to = ?` + metaClause
+
+	set := make(map[string]struct{})
+	args := slices.Concat([]any{api.MetricCVE, scdOpenSentinel}, metaArgs)
+	if err := streamCVEStrings(ctx, ds.reader(ctx), query, args, set); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "stream collected CVEs")
+	}
+	return set, nil
 }
 
 // softwareMatcherClause builds the OR-chained software matcher subclause for the
@@ -419,10 +427,10 @@ func softwareMatcherClause(categories map[string]struct{}) (clause string, args 
 }
 
 // cveMetaPredicate builds the cve_meta WHERE fragment (with a leading " AND ")
-// shared by the software- and OS-side resolve queries, plus its args. Every
-// predicate is optional: CVSS and EPSS bounds are applied only when set, and
-// the known-exploit flag only when true. Returns an empty fragment when no
-// predicate applies, so callers must not assume a leading " AND ".
+// of the resolve query, plus its args. Every predicate is optional: CVSS and
+// EPSS bounds are applied only when set, and the known-exploit flag only when
+// true. Returns an empty fragment when no predicate applies, so callers must
+// not assume a leading " AND ".
 func cveMetaPredicate(filter types.CVEChartFilter) (string, []any) {
 	var clauses []string
 	var args []any

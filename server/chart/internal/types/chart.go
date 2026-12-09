@@ -77,9 +77,9 @@ type Datastore interface {
 	// matches.
 	CollectibleCVEs(ctx context.Context) ([]string, error)
 
-	// ResolveCVEChartEntities resolves the read-time CVE allow-set for the chart
-	// by intersecting the curated universe with the filter's predicates
-	// (category, CVSS range, EPSS range, known-exploit) and subtracting any
+	// ResolveCVEChartEntities resolves the read-time CVE allow-set for the chart:
+	// the CVEs the last collection found on a host, narrowed by the filter's
+	// predicates (category, CVSS range, EPSS range, known-exploit), minus any
 	// excluded CVEs. Returns a non-nil empty slice when the filter resolves to
 	// nothing — callers pass this to GetSCDData's entityIDs parameter, never
 	// nil, so lower-severity CVEs never leak into the chart.

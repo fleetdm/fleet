@@ -47,3 +47,9 @@ Render `fromService`):
 - SCD encoding constants (`9999-12-31` open sentinel, batch size) mirror
   `server/chart/internal/mysql/data.go`. Keep in sync when either side changes.
 - Errors in one collector (uptime/cve) are logged but do not block the other.
+- The CVE rows cover every vulnerable CVE the API reports on a host. The
+  in-server collector records only the CVEs of tracked software and operating
+  systems, and the chart counts every CVE with an open row unless a software
+  category is selected. On a database fed by this tool the unfiltered chart
+  therefore includes CVEs the server would not collect, and a category filter
+  leaves them out.

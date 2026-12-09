@@ -255,6 +255,18 @@ The storage work of steps 4 and 5, including resolving the CVE filters to entity
 IDs, runs under a 30-second deadline (`chartRequestTimeout`). When it fires the
 request returns a 422 asking the user to narrow the filters.
 
+**Which CVEs a cve chart counts.** `ResolveCVEChartEntities` starts from the CVEs
+with an open row, the ones the last collection found on a host, and narrows them
+with `cve_meta` (CVSS, EPSS, known exploit). It does not read the software or OS
+vulnerability tables unless a category is selected, and then only to drop the
+CVEs outside the categories. Two things follow:
+
+- A CVE stops counting on every day, past ones included, at the first collection
+  that finds no host with it.
+- A CVE that Fleet's vulnerability data no longer links to tracked software keeps
+  counting until that collection, up to an hour. A category filter drops it at
+  once, because the categories are read from those links.
+
 **Daily points of a snapshot dataset** skip `GetSCDData`. A day's point needs
 only the rows live at the end of that day, so `dailySnapshotPoints` reads those
 alone with `GetSCDSnapshotAt`, one day per query. It reads today first, then the
@@ -280,7 +292,7 @@ to 12 hours east of UTC, yesterday's midnight is still ahead during as many hour
 of their day as their offset: until it passes, yesterday's point shows the
 current state too.
 
-Two things in the reads are there for MySQL's planner, not for correctness:
+Three things in the reads are there for MySQL's planner, not for correctness:
 
 - `GetSCDSnapshotAt` writes the dataset and the entity list into the SQL as hex
   literals. MySQL jumps to each entity's latest row in the index (`Using index
@@ -291,6 +303,14 @@ Two things in the reads are there for MySQL's planner, not for correctness:
   window of at most `scdValidToIndexMaxWindow`. MySQL's own choice,
   `uniq_entity_bucket`, reads the rows since the start of retention however
   short the window is.
+- `ResolveCVEChartEntities` forces `idx_valid_to_dataset` on `host_scd_data`,
+  which holds the open rows with their CVE IDs, so the history is never read.
+  For a filter on CVSS alone it also starts from `cve_meta`'s score index
+  (`STRAIGHT_JOIN`) and looks each CVE up among the open rows, which reads
+  indexes only. MySQL's own order reads a `cve_meta` row for every open row: it
+  is quicker while those rows are cached and reads up to a hundred times the
+  pages when they are not. The forced order costs what `cve_meta` holds in the
+  score range, whatever the instance collects.
 
 Bucket boundaries are aligned to the client's local time via `tz_offset`
 (`computeBucketRange`), so an "hourly" or "daily" chart lines up with the user's

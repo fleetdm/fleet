@@ -2,8 +2,12 @@ package mysql
 
 import (
 	"crypto/sha256"
+	"slices"
 	"testing"
+	"time"
 
+	"github.com/RoaringBitmap/roaring"
+	"github.com/fleetdm/fleet/v4/server/chart"
 	"github.com/fleetdm/fleet/v4/server/chart/api"
 	"github.com/fleetdm/fleet/v4/server/chart/internal/testutils"
 	"github.com/fleetdm/fleet/v4/server/chart/internal/types"
@@ -66,6 +70,18 @@ func seedCVEMetaNoScore(t *testing.T, tdb *testutils.TestDB, cve string, epss fl
 	require.NoError(t, err)
 }
 
+// collectCVEs records a collection of the CVE dataset for the given UTC day in
+// which each CVE affects one host. CVEs with an open row that are left out get
+// their row closed, as when the collector no longer finds a host for them.
+func collectCVEs(t *testing.T, ds *Datastore, day time.Time, cves ...string) {
+	t.Helper()
+	bitmaps := make(map[string]*roaring.Bitmap, len(cves))
+	for _, cve := range cves {
+		bitmaps[cve] = chart.NewBitmap([]uint{1})
+	}
+	require.NoError(t, ds.RecordBucketData(t.Context(), api.MetricCVE, day, 24*time.Hour, api.SampleStrategySnapshot, bitmaps))
+}
+
 // TestCollectibleCVEs verifies the wide collection set: all severities on
 // tracked software and OS vulnerabilities are collected (even without cve_meta),
 // while CVEs on untracked software are excluded.
@@ -103,6 +119,18 @@ func TestCollectibleCVEs(t *testing.T) {
 //	CVE-G  Chrome (browsers)   cvss NULL epss 0.40  kev=false  (no CVSS score)
 //	CVE-H  Chrome (browsers)   no cve_meta row at all         (no NVD metadata)
 //	CVE-I  OS vuln (OS)        no cve_meta row at all         (no NVD metadata)
+//
+// The resolver starts from the CVEs the last collection found on a host, so
+// without a category a link in the software tables is neither needed nor
+// enough. The rest of the fixture pins that under every filter:
+//
+//	CVE-J  Chrome (browsers)   cvss 9.6  epss 0.95  kev=true   (on no host, never collected)
+//	CVE-K  Chrome (browsers)   cvss 9.6  epss 0.95  kev=true   (lost its last host today)
+//	CVE-L  no software link    cvss 5.0  epss 0.35  kev=false  (collected, unlinked since)
+//	CVE-M  Chrome (browsers)   cvss 9.6  epss 0.95  kev=true   (a row of another dataset only)
+//
+// Categories are read from the software tables, so CVE-L resolves only without
+// one, and a category never lists more than no category does.
 func TestResolveCVEChartEntities(t *testing.T) {
 	tdb := testutils.SetupTestDB(t, "chart_mysql")
 	defer tdb.TruncateTables(t)
@@ -125,6 +153,19 @@ func TestResolveCVEChartEntities(t *testing.T) {
 	seedCVEMetaNoScore(t, tdb, "CVE-G", 0.40, false)
 	seedSoftware(t, tdb, "Google Chrome", "apps", "CVE-H")
 	seedOSVuln(t, tdb, 1, "CVE-I")
+	for _, cve := range []string{"CVE-J", "CVE-K", "CVE-M"} {
+		seedSoftware(t, tdb, "Google Chrome", "apps", cve)
+		seedCVEMeta(t, tdb, cve, 9.6, 0.95, true)
+	}
+	seedCVEMeta(t, tdb, "CVE-L", 5.0, 0.35, false)
+
+	// CVE-F is on untracked software, which the collector never records.
+	today := time.Date(2026, 4, 8, 0, 0, 0, 0, time.UTC)
+	onHosts := []string{"CVE-A", "CVE-B", "CVE-C", "CVE-D", "CVE-E", "CVE-G", "CVE-H", "CVE-I", "CVE-L"}
+	collectCVEs(t, ds, today.Add(-24*time.Hour), slices.Concat(onHosts, []string{"CVE-K"})...)
+	collectCVEs(t, ds, today, onHosts...)
+	require.NoError(t, ds.RecordBucketData(ctx, "other", today, 24*time.Hour, api.SampleStrategySnapshot,
+		map[string]*roaring.Bitmap{"CVE-M": chart.NewBitmap([]uint{1})}))
 
 	critMin, critMax := new(9.0), new(10.0)
 	allCats := types.CVEChartFilter{CVSSMin: critMin, CVSSMax: critMax}
@@ -177,16 +218,14 @@ func TestResolveCVEChartEntities(t *testing.T) {
 		{
 			// No cve_meta predicate at all: the cvss_score comparison is gone, and
 			// so is the cve_meta join, so CVEs with a NULL score (G) and CVEs with
-			// no metadata row whatsoever (H software-side, I OS-side) all resolve.
+			// no metadata row whatsoever (H on software, I on an OS) all resolve.
 			name:   "no severity bound includes every severity, unscored, and unknown-metadata CVEs",
 			filter: types.CVEChartFilter{},
-			want:   []string{"CVE-A", "CVE-B", "CVE-C", "CVE-D", "CVE-E", "CVE-G", "CVE-H", "CVE-I"},
+			want:   []string{"CVE-A", "CVE-B", "CVE-C", "CVE-D", "CVE-E", "CVE-G", "CVE-H", "CVE-I", "CVE-L"},
 		},
 		{
-			// Pins the OS-side join drop on its own: the software side is skipped
-			// except for the kernel matcher, so CVE-I can only resolve if the OS
-			// query dropped its cve_meta join too. Without this case the OS branch
-			// is indistinguishable from an unconditional join.
+			// A category alone reads no cve_meta column: CVE-I has no metadata
+			// row and is in the OS category only through its OS vulnerability.
 			name:   "OS category with no bounds keeps unknown-metadata OS vulns",
 			filter: types.CVEChartFilter{Categories: []string{api.CVECategoryOS}},
 			want:   []string{"CVE-D", "CVE-E", "CVE-I"},
@@ -202,10 +241,10 @@ func TestResolveCVEChartEntities(t *testing.T) {
 		{
 			name:   "an EPSS bound alone still requires cve_meta",
 			filter: types.CVEChartFilter{EPSSMin: new(0.30)},
-			want:   []string{"CVE-A", "CVE-D", "CVE-E", "CVE-G"},
+			want:   []string{"CVE-A", "CVE-D", "CVE-E", "CVE-G", "CVE-L"},
 		},
 		{
-			// Category narrowing is a software-side predicate, so it does not
+			// Category narrowing does not read cve_meta, so it does not
 			// reintroduce the cve_meta requirement.
 			name:   "category narrowing alone keeps unknown-metadata CVEs",
 			filter: types.CVEChartFilter{Categories: []string{api.CVECategoryBrowsers}},
@@ -216,7 +255,7 @@ func TestResolveCVEChartEntities(t *testing.T) {
 			// NULL fails every comparison, so the unscored CVE drops out.
 			name:   "explicit full range excludes unscored CVEs",
 			filter: types.CVEChartFilter{CVSSMin: new(0.0), CVSSMax: new(10.0)},
-			want:   []string{"CVE-A", "CVE-B", "CVE-C", "CVE-D", "CVE-E"},
+			want:   []string{"CVE-A", "CVE-B", "CVE-C", "CVE-D", "CVE-E", "CVE-L"},
 		},
 		{
 			name:   "lower bound only",
@@ -236,7 +275,7 @@ func TestResolveCVEChartEntities(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, got, "resolver must return a non-nil slice")
 			assert.ElementsMatch(t, tc.want, got)
-			assert.NotContains(t, got, "CVE-F", "untracked software CVE must never resolve")
+			require.NotContains(t, got, "CVE-F", "a CVE the collector never records must never resolve")
 		})
 	}
 }
