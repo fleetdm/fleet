@@ -397,20 +397,22 @@ collect_metric() {
 # JSON with Average, Minimum, Maximum as percentages, plus data_coverage info.
 collect_ecs_utilization() {
   local cluster="$1" services="$2" util_metric="$3" resv_metric="$4"
-  local svc dims raw util_all='[]' resv_all='[]'
+  local svc dims dir i=0
 
-  # Get utilized and reserved at 5-min granularity using Sum stat
+  # Get utilized and reserved at 5-min granularity using Sum stat. Each service's points go
+  # to a file: a day of them for a dozen services is too big for shell arguments.
+  dir=$(mktemp -d)
   for svc in $services; do
+    i=$((i + 1))
     dims="Name=ClusterName,Value=$cluster Name=ServiceName,Value=$svc"
-    raw=$(get_metric "ECS/ContainerInsights" "$util_metric" "$dims" 300 Sum)
-    util_all=$(jq -n --argjson a "$util_all" --argjson b "$raw" '$a + ($b.Datapoints // [])')
-    raw=$(get_metric "ECS/ContainerInsights" "$resv_metric" "$dims" 300 Sum)
-    resv_all=$(jq -n --argjson a "$resv_all" --argjson b "$raw" '$a + ($b.Datapoints // [])')
+    get_metric "ECS/ContainerInsights" "$util_metric" "$dims" 300 Sum > "$dir/util-$i.json"
+    get_metric "ECS/ContainerInsights" "$resv_metric" "$dims" 300 Sum > "$dir/resv-$i.json"
   done
-  local sum_by_ts='{Datapoints: [group_by(.Timestamp)[] | {Timestamp: .[0].Timestamp, Sum: (map(.Sum) | add)}]}'
+  local sum_by_ts='{Datapoints: ([.[].Datapoints // [] | .[]] | group_by(.Timestamp) | map({Timestamp: .[0].Timestamp, Sum: (map(.Sum) | add)}))}'
   local util_raw resv_raw
-  util_raw=$(echo "$util_all" | jq "$sum_by_ts")
-  resv_raw=$(echo "$resv_all" | jq "$sum_by_ts")
+  util_raw=$(jq -s "$sum_by_ts" "$dir"/util-*.json 2>/dev/null || echo '{"Datapoints":[]}')
+  resv_raw=$(jq -s "$sum_by_ts" "$dir"/resv-*.json 2>/dev/null || echo '{"Datapoints":[]}')
+  rm -rf "$dir"
 
   # Compute utilization percentage per 5-min period, then derive avg/min/max.
   # As above, data_coverage is a 0-1 ratio (1.0 == full coverage), not a percentage.
@@ -471,6 +473,17 @@ collect_ecs_per_task() {
     end'
 }
 
+# describe_tasks <cluster> <arn>...: describe-tasks takes at most 100 tasks a call.
+describe_tasks() {
+  local cluster="$1"
+  shift
+  while (( $# > 0 )); do
+    aws ecs describe-tasks --cluster "$cluster" --tasks "${@:1:100}" \
+      --region "$REGION" --output json 2>/dev/null || echo '{"tasks":[]}'
+    shift $(( $# < 100 ? $# : 100 ))
+  done | jq -s '{tasks: [.[].tasks[]?]}'
+}
+
 # collect_service_health <cluster> <service>
 # Abnormal stops and start spread scoped to one service. Unlike the
 # cluster-wide loadtest check further down, this filters by service so a
@@ -481,11 +494,10 @@ collect_service_health() {
 
   stopped=$(aws ecs list-tasks --cluster "$cluster" --service-name "$service" --desired-status STOPPED \
     --region "$REGION" --output json 2>/dev/null || echo '{"taskArns":[]}')
-  stopped_arns=$(echo "$stopped" | jq -r '.taskArns[]' | head -50)
+  stopped_arns=$(echo "$stopped" | jq -r '.taskArns[]')
 
   if [[ -n "$stopped_arns" ]]; then
-    details=$(aws ecs describe-tasks --cluster "$cluster" --tasks $stopped_arns \
-      --region "$REGION" --output json 2>/dev/null || echo '{"tasks":[]}')
+    details=$(describe_tasks "$cluster" $stopped_arns)
     # The CLI prints timestamps with a local offset, so compare instants, not strings.
     abnormal=$(echo "$details" | jq --argjson start "$START_EPOCH" --argjson wend "$END_EPOCH" \
       "$JQ_TS_EPOCH$JQ_STOP_DEFS"'
@@ -500,8 +512,7 @@ collect_service_health() {
 
   details='{"tasks":[]}'
   if [[ -n "$running_arns" ]]; then
-    details=$(aws ecs describe-tasks --cluster "$cluster" --tasks $running_arns \
-      --region "$REGION" --output json 2>/dev/null || echo '{"tasks":[]}')
+    details=$(describe_tasks "$cluster" $running_arns)
   fi
 
   echo "$details" | jq --argjson now "$END_EPOCH" --argjson abnormal "${abnormal:-0}" "$JQ_TS_EPOCH"'
@@ -575,24 +586,27 @@ collect_task_availability() {
         desired_min: $dm[.Timestamp].Minimum, desired_max: $dm[.Timestamp].Maximum,
         deploys: ($xm[.Timestamp] // 1)}]' > "$dir/points-$i.json"
   done
+  # Steady state and deficits are judged per service, then combined per period: summed first,
+  # one service's extra task (ECS starts a replacement before stopping an unhealthy task)
+  # would hide another's missing one.
   jq -s --argjson period "$FINE_PERIOD" --argjson ws "$START_EPOCH" --argjson we "$END_EPOCH" "$JQ_TS_EPOCH"'
-    (add // []) as $p |
-    [$p | group_by(.t)[] | {
-      t: .[0].t, e: (.[0].t | ts_epoch), running: (map(.running) | add),
-      desired_min: (map(.desired_min) | add), desired_max: (map(.desired_max) | add),
-      deploys: (map(.deploys) | max)}] | sort_by(.e) as $s |
-    [range(0; $s | length) as $i | $s[$i] + {
-      steady: ($s[$i].desired_min == $s[$i].desired_max and $s[$i].deploys <= 1 and $s[$i].desired_max > 0
-               and ($i == 0 or $s[$i - 1].desired_max == $s[$i].desired_max))}] as $all |
-    [$all[] | select(.steady)] as $st |
+    [.[] | map(. + {e: (.t | ts_epoch)}) | sort_by(.e) as $s
+      | range(0; $s | length) as $i | $s[$i] + {
+        steady: ($s[$i].desired_min == $s[$i].desired_max and $s[$i].deploys <= 1 and $s[$i].desired_max > 0
+                 and ($i == 0 or $s[$i - 1].desired_max == $s[$i].desired_max))}]
+    | [group_by(.e)[] | {
+        e: .[0].e, running: (map(.running) | add), desired_max: (map(.desired_max) | add), steady: all(.steady),
+        steady_desired: (map(select(.steady) | .desired_max) | add // 0),
+        deficit: (map(select(.steady) | [.desired_max - .running, 0] | max) | add // 0)}] as $all |
+    [$all[] | select(.steady_desired > 0)] as $judged |
     if ($all | length) == 0 then null else {
       desired: ([$all[].desired_max] | max),
-      running_min: (if ($st | length) > 0 then ([$st[].running] | min) else null end),
-      below_desired_minutes: ([$st[] | select(.running < .desired_max)
+      running_min: ([$all[] | select(.steady) | .running] | min),
+      below_desired_minutes: ([$judged[] | select(.deficit > 0)
         | ([.e + $period, $we] | min) - ([.e, $ws] | max) | if . > 0 then . else 0 end]
         | add // 0 | . / 60 | round),
-      worst_deficit_pct: ([$st[] | (.desired_max - .running) / .desired_max * 100] | max // 0 | . * 100 | round / 100),
-      steady_periods: ($st | length),
+      worst_deficit_pct: ([$judged[] | .deficit / .steady_desired * 100] | max // 0 | . * 100 | round / 100),
+      steady_periods: ($judged | length),
       periods: ($all | length),
       period_seconds: $period
     } end' "$dir"/points-*.json
@@ -2701,16 +2715,14 @@ if [[ -n "$LOADTEST_SVC" && "$ECS_LIVE" == true ]]; then
   # undercounts — treat it as "recent crashes", not a full-window total.
   stopped_tasks=$(aws ecs list-tasks --cluster "$ECS_CLUSTER" --desired-status STOPPED \
     --region "$REGION" --output json 2>/dev/null || echo '{"taskArns":[]}')
-  stopped_arns=$(echo "$stopped_tasks" | jq -r '.taskArns[]' | head -100)
+  stopped_arns=$(echo "$stopped_tasks" | jq -r '.taskArns[]')
 
   restart_count=0
   fleet_restart_count=0
   STOP_KINDS='{"oom":0,"health_check":0,"exit_code":0}'
   STOP_SAMPLES="[]"
   if [[ -n "$stopped_arns" ]]; then
-    task_details=$(aws ecs describe-tasks --cluster "$ECS_CLUSTER" \
-      --tasks $stopped_arns \
-      --region "$REGION" --output json 2>/dev/null || echo '{"tasks":[]}')
+    task_details=$(describe_tasks "$ECS_CLUSTER" $stopped_arns)
 
     abnormal_stops_json=$(echo "$task_details" | jq \
       --argjson start "$START_EPOCH" --argjson wend "$END_EPOCH" --arg fsvc "service:${FLEET_SERVICE:-fleet}" \
@@ -2742,9 +2754,7 @@ if [[ -n "$LOADTEST_SVC" && "$ECS_LIVE" == true ]]; then
 
   uptime_json="[]"
   if [[ -n "$running_arns" ]] && [[ "$running_count" -gt 0 ]]; then
-    running_details=$(aws ecs describe-tasks --cluster "$ECS_CLUSTER" \
-      --tasks $running_arns \
-      --region "$REGION" --output json 2>/dev/null || echo '{"tasks":[]}')
+    running_details=$(describe_tasks "$ECS_CLUSTER" $running_arns)
 
     # Extract task start times and compute uptime in minutes. startedAt comes
     # back with fractional seconds and a timezone offset, so parse via ts_epoch.
