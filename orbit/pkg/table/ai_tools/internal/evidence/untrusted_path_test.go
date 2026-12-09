@@ -24,27 +24,34 @@ func TestFileMentionsMCPStaysInsideHome(t *testing.T) {
 	require.False(t, fileMentionsMCP(home, filepath.Join(home, "project", ".claude", "settings.json")))
 }
 
-// A process counts for a home's candidate only when that home's user runs it.
+// A process counts for a home's candidate only when that home's account runs
+// it. Accounts are compared by id, so two accounts with the same name differ.
 func TestAgentCandidateIgnoresOtherUsersProcess(t *testing.T) {
+	ids := map[string]string{"root": "0", "alice": "501", `CORP\alice`: "S-1-5-21-1", `MACHINE\alice`: "S-1-5-21-2"}
+	old := accountID
+	accountID = func(name string) string { return ids[name] }
+	t.Cleanup(func() { accountID = old })
+
 	home := t.TempDir()
-	h := homes.Home{Dir: home, Username: "alice", UID: "501"}
 	write(t, filepath.Join(home, ".grok", "config.json"), `{}`)
 	writeExec(t, filepath.Join(home, ".grok", "bin", "grok"))
 
-	grok := func(owner string) AgentCandidate {
+	pid := func(homeUID, owner string) int {
+		h := homes.Home{Dir: home, Username: "alice", UID: homeUID}
 		snap := &proc.Snapshot{Procs: map[int]proc.Process{99: {PID: 99, Name: "grok", Username: owner}}}
 		b := Gather(t.Context(), []homes.Home{h}, snap, map[string]struct{}{"agents": {}}, walks(h))
 		for _, c := range AgentCandidates(h, snap, b) {
 			if c.Name == "grok" {
-				return c
+				return c.PID
 			}
 		}
 		t.Fatal("grok candidate missing")
-		return AgentCandidate{}
+		return 0
 	}
-	require.Zero(t, grok("root").Running)
-	require.Zero(t, grok("root").PID)
-	require.Equal(t, 99, grok("alice").PID)
-	require.Equal(t, 99, grok(`CORP\Alice`).PID, "Windows reports DOMAIN\\account")
-	require.Equal(t, 99, grok("").PID, "owner unknown")
+	require.Zero(t, pid("501", "root"))
+	require.Equal(t, 99, pid("501", "alice"))
+	require.Equal(t, 99, pid("S-1-5-21-1", `CORP\alice`))
+	require.Zero(t, pid("S-1-5-21-1", `MACHINE\alice`), "same name, different account")
+	require.Equal(t, 99, pid("501", "nobody-knows"), "owner not resolved")
+	require.Equal(t, 99, pid("501", ""), "owner unknown")
 }

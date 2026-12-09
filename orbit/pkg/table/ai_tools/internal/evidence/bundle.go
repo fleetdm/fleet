@@ -2,6 +2,7 @@ package evidence
 
 import (
 	"context"
+	"os/user"
 	"path/filepath"
 	"strings"
 
@@ -220,8 +221,9 @@ func AgentCandidates(h homes.Home, snap *proc.Snapshot, b *Bundle) []AgentCandid
 					continue
 				}
 				// Another account's process is not this home's agent. The owner
-				// is read last: it costs a syscall per process.
-				if u := p.User(); u != "" && h.Username != "" && !strings.EqualFold(u[strings.LastIndex(u, `\`)+1:], h.Username) {
+				// is read last: it costs a syscall per process. An owner that
+				// can't be resolved is not held against the candidate.
+				if uid := accountID(p.User()); uid != "" && h.UID != "" && uid != h.UID {
 					continue
 				}
 				// Prefer binary path alignment when we have one.
@@ -283,4 +285,18 @@ func underHome(path, home string) bool {
 	}
 	sep := string(filepath.Separator)
 	return strings.HasPrefix(path, home+sep)
+}
+
+// accountID returns the id homes.Home.UID carries (the uid on Unix, the SID on
+// Windows) for a process owner's name, or "" when it can't be resolved. Names
+// are not compared: MACHINE\alice and CORP\alice are different accounts.
+var accountID = func(name string) string {
+	if name == "" {
+		return ""
+	}
+	u, err := user.Lookup(name)
+	if err != nil {
+		return ""
+	}
+	return u.Uid
 }

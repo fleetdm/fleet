@@ -26,6 +26,11 @@ func writeBundle(t *testing.T, app string) {
 // A bundle in ~/Applications, or a directory in it, can be a link out of the
 // home. Nothing is read or hashed through it.
 func TestScanAppsStaysInsideHome(t *testing.T) {
+	// The same app installed on the test host would win the name.
+	old := systemAppDirs
+	systemAppDirs = nil
+	t.Cleanup(func() { systemAppDirs = old })
+
 	home, outside := t.TempDir(), t.TempDir()
 	apps := filepath.Join(home, "Applications")
 	writeBundle(t, filepath.Join(apps, "ChatGPT.app"))

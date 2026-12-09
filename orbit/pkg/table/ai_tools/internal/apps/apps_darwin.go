@@ -21,6 +21,10 @@ type infoPlist struct {
 	Executable    string `plist:"CFBundleExecutable"`
 }
 
+// System-wide app directories, all under the first; a variable so a test can
+// scan a home in isolation.
+var systemAppDirs = []string{"/Applications", "/Applications/Utilities"}
+
 func scanApps(homesList []homes.Home) []App {
 	seen := map[string]struct{}{}
 	var out []App
@@ -68,8 +72,9 @@ func scanApps(homesList []homes.Home) []App {
 		}
 	}
 
-	scanDir("/Applications", "/Applications", "system")
-	scanDir("/Applications", "/Applications/Utilities", "system")
+	for _, d := range systemAppDirs {
+		scanDir(systemAppDirs[0], d, "system")
+	}
 	for _, h := range homesList {
 		scanDir(h.Dir, filepath.Join(h.Dir, "Applications"), "user")
 	}

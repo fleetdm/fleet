@@ -20,6 +20,7 @@ func TestWithinRefusesLinksOutOfDir(t *testing.T) {
 	require.NoError(t, os.Symlink(outside, filepath.Join(dir, "dirlink")))
 	require.NoError(t, os.Symlink(secret, filepath.Join(dir, "filelink")))
 	require.NoError(t, os.Symlink("real", filepath.Join(dir, "inlink")))
+	require.NoError(t, os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "abslink")))
 
 	b, err := ReadFileWithin(dir, inside, 1)
 	require.NoError(t, err)
@@ -27,6 +28,7 @@ func TestWithinRefusesLinksOutOfDir(t *testing.T) {
 	require.NotEmpty(t, SHA256Within(dir, inside, nil))
 	// A link that stays inside dir is followed.
 	require.Equal(t, SHA256(inside), SHA256Within(dir, filepath.Join(dir, "inlink", "f"), nil))
+	require.Equal(t, SHA256(inside), SHA256Within(dir, filepath.Join(dir, "abslink", "f"), nil), "absolute link inside dir")
 
 	for _, p := range []string{
 		filepath.Join(dir, "dirlink", "secret"), // a directory on the way is a link

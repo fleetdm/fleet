@@ -73,7 +73,19 @@ func OpenRegular(path string) (*os.File, error) {
 // the directories on the way to the file. The open goes through an os.Root on
 // dir, so no link in any path element leads outside dir. dir itself is the
 // caller's anchor and must not be the user's to replace.
+//
+// Both paths are resolved first, because an os.Root refuses every absolute
+// link, also one that points inside dir (~/project/.vscode ->
+// ~/dotfiles/.vscode). The resolved path is only a name: the open is still
+// confined, so a path swapped after the resolve cannot lead outside dir.
 func OpenRegularWithin(dir, path string) (*os.File, error) {
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	if path, err = filepath.EvalSymlinks(path); err != nil {
+		return nil, err
+	}
 	rel, ok := relWithin(dir, path)
 	if !ok {
 		return nil, os.ErrInvalid
