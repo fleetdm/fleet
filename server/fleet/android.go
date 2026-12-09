@@ -58,7 +58,7 @@ var AndroidForbiddenJSONKeys = map[string]string{
 	"appAutoUpdatePolicy":           androidSoftwareKeyErrPremium("appAutoUpdatePolicy"),
 	"kioskCustomLauncherEnabled":    `Android configuration profile can't include "kioskCustomLauncherEnabled" setting. Currently, kiosk mode isn't supported.`,
 	"kioskCustomization":            `Android configuration profile can't include "kioskCustomization" setting. Currently, kiosk mode isn't supported.`,
-	"persistentPreferredActivities": `Android configuration profile can't include "persistentPreferredActivities" setting. Currently, setting default apps isn't supported.`,
+	"persistentPreferredActivities": `Android configuration profile can't include "persistentPreferredActivities" setting. To set default apps, use "defaultApplicationSettings" instead.`,
 	"setupActions":                  `Android configuration profile can't include "setupActions" setting. Currently, setup experience customization isn't supported.`,
 	"encryptionPolicy":              `Android configuration profile can't include "encryptionPolicy" setting. Currently, disk encryption isn't supported.`,
 }
