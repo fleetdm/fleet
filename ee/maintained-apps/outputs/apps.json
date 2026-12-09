@@ -4587,6 +4587,13 @@
       "description": "Hubstaff is a work time tracker."
     },
     {
+      "name": "Hubstaff",
+      "slug": "hubstaff/windows",
+      "platform": "windows",
+      "unique_identifier": "Hubstaff",
+      "description": "Hubstaff is a work time tracker."
+    },
+    {
       "name": "HWMonitor",
       "slug": "hwmonitor/windows",
       "platform": "windows",
@@ -5070,6 +5077,13 @@
       "description": "Kdenlive is a free and Open Source Video Editor."
     },
     {
+      "name": "Kdenlive",
+      "slug": "kdenlive/windows",
+      "platform": "windows",
+      "unique_identifier": "Kdenlive",
+      "description": "Kdenlive is a free and Open Source Video Editor."
+    },
+    {
       "name": "KeePass",
       "slug": "keepass/windows",
       "platform": "windows",
@@ -5186,6 +5200,13 @@
       "slug": "kicad/darwin",
       "platform": "darwin",
       "unique_identifier": "org.kicad.kicad",
+      "description": "KiCad is an electronics design automation suite for schematic capture and PCB layout."
+    },
+    {
+      "name": "KiCad",
+      "slug": "kicad/windows",
+      "platform": "windows",
+      "unique_identifier": "KiCad",
       "description": "KiCad is an electronics design automation suite for schematic capture and PCB layout."
     },
     {
@@ -5448,6 +5469,13 @@
       "description": "LM Studio is an app to discover, download, and run local LLMs."
     },
     {
+      "name": "LM Studio",
+      "slug": "lm-studio/windows",
+      "platform": "windows",
+      "unique_identifier": "LM Studio",
+      "description": "LM Studio is an app to discover, download, and run local LLMs."
+    },
+    {
       "name": "Local",
       "slug": "local/darwin",
       "platform": "darwin",
@@ -5515,6 +5543,13 @@
       "slug": "logseq/darwin",
       "platform": "darwin",
       "unique_identifier": "com.logseq.logseq",
+      "description": "Logseq is a privacy-first, open-source platform for knowledge sharing and management."
+    },
+    {
+      "name": "Logseq",
+      "slug": "logseq/windows",
+      "platform": "windows",
+      "unique_identifier": "Logseq",
       "description": "Logseq is a privacy-first, open-source platform for knowledge sharing and management."
     },
     {
@@ -5900,6 +5935,13 @@
       "slug": "microsoft-azure-storage-explorer/darwin",
       "platform": "darwin",
       "unique_identifier": "com.microsoft.StorageExplorer",
+      "description": "Microsoft Azure Storage Explorer is an explorer for Azure Storage."
+    },
+    {
+      "name": "Microsoft Azure Storage Explorer",
+      "slug": "microsoft-azure-storage-explorer/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft Azure Storage Explorer",
       "description": "Microsoft Azure Storage Explorer is an explorer for Azure Storage."
     },
     {
@@ -7793,6 +7835,13 @@
       "description": "Proton Mail Bridge is a bridges Proton Mail to email clients supporting IMAP and SMTP protocols."
     },
     {
+      "name": "Proton Mail Bridge",
+      "slug": "proton-mail-bridge/windows",
+      "platform": "windows",
+      "unique_identifier": "Proton Mail Bridge",
+      "description": "Proton Mail Bridge connects Proton Mail to email clients that support IMAP and SMTP."
+    },
+    {
       "name": "Proton Mail",
       "slug": "proton-mail/darwin",
       "platform": "darwin",
@@ -8654,6 +8703,13 @@
       "description": "Scribus is a free and open-source page layout program."
     },
     {
+      "name": "Scribus",
+      "slug": "scribus/windows",
+      "platform": "windows",
+      "unique_identifier": "Scribus",
+      "description": "Scribus is a free and open-source page layout program."
+    },
+    {
       "name": "Scrivener",
       "slug": "scrivener/darwin",
       "platform": "darwin",
@@ -9340,6 +9396,13 @@
       "description": "Stellarium is a tool to render realistic skies in real time on the screen."
     },
     {
+      "name": "Stellarium",
+      "slug": "stellarium/windows",
+      "platform": "windows",
+      "unique_identifier": "Stellarium",
+      "description": "Stellarium is a tool to render realistic skies in real time on the screen."
+    },
+    {
       "name": "Stillcolor",
       "slug": "stillcolor/darwin",
       "platform": "darwin",
@@ -9568,6 +9631,13 @@
       "slug": "tabby/darwin",
       "platform": "darwin",
       "unique_identifier": "org.tabby",
+      "description": "Tabby is a terminal emulator, SSH and serial client."
+    },
+    {
+      "name": "Tabby",
+      "slug": "tabby/windows",
+      "platform": "windows",
+      "unique_identifier": "Tabby",
       "description": "Tabby is a terminal emulator, SSH and serial client."
     },
     {
@@ -9848,6 +9918,13 @@
       "slug": "ticktick/darwin",
       "platform": "darwin",
       "unique_identifier": "com.TickTick.task.mac",
+      "description": "TickTick is a to-do & task list manager."
+    },
+    {
+      "name": "TickTick",
+      "slug": "ticktick/windows",
+      "platform": "windows",
+      "unique_identifier": "TickTick",
       "description": "TickTick is a to-do & task list manager."
     },
     {
