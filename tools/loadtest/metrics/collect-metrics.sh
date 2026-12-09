@@ -870,6 +870,15 @@ else
         break
       fi
     done
+    # With stable_host_identities each osquery-perf container is its own service, numbered from 0.
+    n=0
+    while [[ -n "$ECS_CLUSTER" && $n -lt 200 ]]; do
+      samples=$(get_metric "ECS/ContainerInsights" "DesiredTaskCount" "Name=ClusterName,Value=$ECS_CLUSTER Name=ServiceName,Value=osquery_perf_$n" \
+        "$WINDOW_PERIOD" SampleCount | jq '[.Datapoints[].SampleCount] | add // 0')
+      [[ "$samples" == "0" ]] && break
+      ECS_SERVICE_NAMES+=$'\n'"osquery_perf_$n"
+      n=$((n + 1))
+    done
   fi
   if [[ -z "$ECS_CLUSTER" ]]; then
     # Without it every check would be skipped and the run would pass on nothing.
@@ -940,15 +949,18 @@ elif [[ "$ECS_LIVE" == false ]]; then
       '[.Metrics[].Dimensions[] | select(.Name == "DBInstanceIdentifier") | .Value
         | select(test("^(" + $a + "|" + $b + ")-(" + $keys + ")$"))] | unique | .[]' || true)
   if [[ -z "$RDS_WRITER_INSTANCE" && ${#RDS_READER_INSTANCES[@]} -eq 0 ]]; then
-    # Older than list-metrics looks back: try the infra module's instance names.
-    for n in $RDS_INSTANCE_KEYS; do
-      inst="${PREFIX}-$n"
-      cpu=$(get_metric "AWS/RDS" "CPUUtilization" "Name=DBInstanceIdentifier,Value=$inst" "$WINDOW_PERIOD" SampleCount \
-        | jq '[.Datapoints[].SampleCount] | add // 0')
-      [[ "$cpu" == "0" ]] && continue
-      lag=$(get_metric "AWS/RDS" "AuroraReplicaLag" "Name=DBInstanceIdentifier,Value=$inst" "$WINDOW_PERIOD" SampleCount \
-        | jq '[.Datapoints[].SampleCount] | add // 0')
-      if [[ "$lag" == "0" ]]; then RDS_WRITER_INSTANCE="$inst"; else RDS_READER_INSTANCES+=("$inst"); fi
+    # Older than list-metrics looks back: try both configs' instance names (a workspace uses one).
+    for family in "${PREFIX}" "fleetdm-${WORKSPACE}-mysql"; do
+      for n in $RDS_INSTANCE_KEYS; do
+        inst="$family-$n"
+        cpu=$(get_metric "AWS/RDS" "CPUUtilization" "Name=DBInstanceIdentifier,Value=$inst" "$WINDOW_PERIOD" SampleCount \
+          | jq '[.Datapoints[].SampleCount] | add // 0')
+        [[ "$cpu" == "0" ]] && continue
+        lag=$(get_metric "AWS/RDS" "AuroraReplicaLag" "Name=DBInstanceIdentifier,Value=$inst" "$WINDOW_PERIOD" SampleCount \
+          | jq '[.Datapoints[].SampleCount] | add // 0')
+        if [[ "$lag" == "0" ]]; then RDS_WRITER_INSTANCE="$inst"; else RDS_READER_INSTANCES+=("$inst"); fi
+      done
+      if [[ -n "$RDS_WRITER_INSTANCE" || ${#RDS_READER_INSTANCES[@]} -gt 0 ]]; then break; fi
     done
   fi
   echo "  RDS Writer: ${RDS_WRITER_INSTANCE:-<not found>} (from CloudWatch)"
