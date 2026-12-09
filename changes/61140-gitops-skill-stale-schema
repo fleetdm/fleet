@@ -1,0 +1,1 @@
+- Fixed the fleet-gitops agent skill's `validate.py` silently using an out-of-date cached copy of its reference data when a download fails, and `--table` ignoring `--offline`.
