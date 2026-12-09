@@ -15,7 +15,7 @@ This handbook page details processes specific to working [with](#contact-us) and
 
 ## Contact us
 
-- To **make a request** of the Product Marketing department, [create an issue](https://github.com/fleetdm/confidential/issues/new?assignees=&labels=%3Ahelp-marketing&projects=&template=1-custom-request.md&title=Request%3A+_______________________) and a team member will get back to you within one business day. (If urgent, at-mention a [team member](#team) in the [:help-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) Slack channel.)
+- To **make a request** of the Product Marketing department, [create an issue](https://github.com/fleetdm/confidential/issues/new?assignees=&labels=%3Ahelp-product-marketing&projects=&template=1-custom-request.md&title=Request%3A+_______________________) and a team member will get back to you within one business day. (If urgent, at-mention a [team member](#team) in the [:help-product-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) Slack channel.)
   - Please use **issue comments and GitHub mentions** to communicate follow-ups or answer questions related to your request.
   - Any Fleet team member can [view the kanban board](https://github.com/orgs/fleetdm/projects/94) for this department, including pending tasks and the status of new requests.
 - To **request content**, like a guide, article, blog post, or sales collateral, [create an issue with the `:mktg-content` label](https://github.com/fleetdm/confidential/issues/new?labels=%3Amktg-content&title=Content%20request%3A+) in the fleetdm/confidential repository. In the issue, include:
@@ -111,12 +111,12 @@ Add notes in the meeting document if you cannot find a Salesforce account for an
 When a prospect is not an ICP fit (for example, an organization with only a few dozen hosts), send them to the "Let's get you set up!" group office hours instead of booking time with sales: [https://calendly.com/fleetdm/chat](https://calendly.com/fleetdm/chat)
 
 
-### Monitor the #help-marketing Slack channel
+### Monitor the #help-product-marketing Slack channel
 
-The Marketing Coordinator is the DRI for the #help-marketing Slack channel and is responsible for making sure nothing posted there goes unnoticed.
+The Marketing Coordinator is the DRI for the #help-product-marketing Slack channel and is responsible for making sure nothing posted there goes unnoticed.
 
 To do this:
-- Check #help-marketing at least daily and review every new thread and top-level post.
+- Check #help-product-marketing at least daily and review every new thread and top-level post.
 - Reply to each message within one business day, looping in the appropriate DRI as necessary. 
 - Keep an eye on open threads until they're resolved, following up as needed.
 
@@ -215,7 +215,7 @@ To keep finance's projections accurate:
 
 1. When an event is confirmed or its costs change, the Marketing Coordinator updates column W in the [event spreadsheet](https://docs.google.com/spreadsheets/d/1YQXAX2Q_WnGkAwMYjMbQpV3nbCj7gOBbv7Y0u4twxzQ/edit?pli=1&gid=692710204#gid=692710204).
 2. Finance updates actual spend in the Budgets tab every month, after the books close.
-3. If a change in plans affects the quarterly budget, ping the CFO in the [#help-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) channel so the Budgets tab can be updated.
+3. If a change in plans affects the quarterly budget, ping the CFO in the [#help-product-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) channel so the Budgets tab can be updated.
 
 
 ### Offer NFR license keys at an event
@@ -296,11 +296,11 @@ To localize content, pick the best fleetie to do the translation, and refer to t
 ### Create an article
 Article creation begins with creation of an issue using the "Article request" template.
 
-1. Create a [new GitHub issue for the :help-marketing board](https://github.com/fleetdm/confidential/issues/new?assignees=mikermcneil&labels=%3Ahelp-marketing=&template=1-custom-request.md&title=Article%20Idea%3A+_______________________) and select the "Event-preparation" template..
+1. Create a [new GitHub issue for the :help-product-marketing board](https://github.com/fleetdm/confidential/issues/new?assignees=mikermcneil&labels=%3Ahelp-product-marketing=&template=1-custom-request.md&title=Article%20Idea%3A+_______________________) and select the "Event-preparation" template..
 2. Move the issue into the "📃 Planned articles" column.
 
 ### Review ongoing articles
-Check the "📃 Planned articles" column in [:help-marketing board](https://github.com/orgs/fleetdm/projects/65) and continue to work through steps in each event's issue.
+Check the "📃 Planned articles" column in [:help-product-marketing board](https://github.com/orgs/fleetdm/projects/65) and continue to work through steps in each event's issue.
 -->
 
 
@@ -452,7 +452,7 @@ After each release demo, the marketing team is responsible for doing a quick pos
 
 1. **Download the release demo recording**
 
-   This video is recorded and found in Gong. If the video is not uploaded, reach out to the CTO and Head of Product Design in the #help-marketing channel.
+   This video is recorded and found in Gong. If the video is not uploaded, reach out to the CTO and Head of Product Design in the #help-product-marketing channel.
    
 3. **Review and scrub the recording**
 
