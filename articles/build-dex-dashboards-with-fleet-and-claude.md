@@ -217,8 +217,8 @@ On a large fleet, keep these in mind:
 
 - A run that takes longer than one 10-minute command saves what it collected and continues in the next command. The routine prompt handles this, up to 10 commands per run.
 - Each page's data and history are stored compressed, about a fifth of their size, and split into parts when they'd pass the artifact's 16 MB file limit. Pages load their files before they draw.
-- On a fleet of more than 2,000 computers, battery health, warranty dates, and country come from each computer's details, which are read once a week per computer, up to 10,000 a run. A setup that grows past 2,000 computers, or moves to this version, reads them over its first few runs, and until then some computers show none.
-- One publish carries at most 64 MB, so on a large fleet the routine publishes the pages in batches. All the files together must stay under 256 MB, the most one artifact version holds. Above about 44,000 computers, Patching times updates from fewer than the last 90 days (40 days at 100,000) to stay inside these limits.
+- On a fleet of more than 2,000 computers, battery health, warranty dates, and country come from each computer's details, which are read once a week per computer, up to 10,000 a run, longest-waiting first. Above 70,000 computers, each computer's turn comes about every computers ÷ 10,000 runs instead (10 at 100,000). A setup that grows past 2,000 computers, or moves to this version, reads them over its first few runs, and until then some computers show none.
+- One publish carries at most 64 MB, so on a large fleet the routine publishes the pages in batches. All the files together must stay under 256 MB, the most one artifact version holds, after every batch, not only the last, so pages that shrink publish first. Above about 44,000 computers, Patching times updates from fewer than the last 90 days (40 days at 100,000) to stay inside these limits.
 - The scripts send up to 8 requests to Fleet at once. If your Fleet server is busy during runs, add `DEX_WORKERS=4` to the cloud environment's variables.
 - Tables show their first 200 rows, with a button to show more.
 

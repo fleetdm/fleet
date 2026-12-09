@@ -415,7 +415,8 @@ def save_history(hist, data_dir, page_parts):
 
 
 def history_digest(hist):
-    return hashlib.sha256(dumps(hist).encode()).hexdigest()
+    # Sorted keys: a history read back from parts can list its keys in another order.
+    return hashlib.sha256(json.dumps(hist, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def trim_daily(daily, keep_days, today):
@@ -2639,11 +2640,14 @@ def build_experience(snap, hist, pages, page_hists, scoring=None, scoring_source
         s = codes.get(hid, "")[:(n_days - 1) * S]
         s += blank * (n_days - 1 - len(s) // S)
         codes[hid] = s + blocks.get(hid, blank)
-    per_day = max(1, len(blocks) * S)
+    # Every kept history counts, not only today's active computers: an enrolled computer
+    # that stopped checking in still keeps its days, and each run rescores them.
+    kept_hosts = max(1, len(codes))
+    per_day = kept_hosts * S
     chars = sum(len(c) for c in codes.values())
     ratio = chars / max(1, len(encode(codes))) if chars else 1
     window = min(EXP_MAX_DAYS, max(EXP_MIN_DAYS, min(int(EXP_MAX_BYTES * ratio) // per_day,
-                                                     EXP_HOST_DAYS // max(1, len(blocks)))))
+                                                     EXP_HOST_DAYS // kept_hosts)))
     if n_days > window:
         drop = n_days - window
         codes = {hid: s[drop * S:] for hid, s in codes.items()}

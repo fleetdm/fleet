@@ -662,8 +662,9 @@ let writing = Promise.resolve();
 function savePolicy(change) {
   if (!DB || !EDIT) return;
   const at = new Date().toISOString();
-  const next = { posture: POLICY.posture, tools: { ...POLICY.tools }, models: { ...POLICY.models }, signin: POLICY.signin };
   writing = writing.then(async () => {
+    // Copied here, after the changes queued before this one have applied, so none is lost.
+    const next = { posture: POLICY.posture, tools: { ...POLICY.tools }, models: { ...POLICY.models }, signin: POLICY.signin };
     const by = USER ? await USER.id() : null;
     if (change.posture_to) next.posture = change.posture_to;
     if (change.product) next.tools[change.product] = { status: change.to, by, at };

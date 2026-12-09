@@ -564,7 +564,8 @@
         (SELECT MAX(f.atime) FROM deb_package_files d CROSS JOIN file f USING (path)
          WHERE d.package = deb_packages.name AND f.type = 'regular' AND regex_match(f.mode, '[1357]', 0)) AS last_opened
       FROM deb_packages
-      WHERE name IN ('1password', 'brave-browser', 'chromium', 'chromium-browser', 'claude-desktop', 'code',
+      WHERE status LIKE '% ok installed'
+        AND name IN ('1password', 'brave-browser', 'chromium', 'chromium-browser', 'claude-desktop', 'code',
         'cursor', 'dbeaver-ce', 'discord', 'docker-desktop', 'firefox', 'gimp', 'github-desktop',
         'google-chrome-stable', 'inkscape', 'insomnia', 'keepassxc', 'libreoffice-core',
         'microsoft-edge-stable', 'obsidian', 'postman', 'remmina', 'signal-desktop', 'slack',

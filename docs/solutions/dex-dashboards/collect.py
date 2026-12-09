@@ -25,7 +25,9 @@ List hosts. DEX_SOFTWARE=report or fleet picks one source either way.
 Host details: Get host is the only source of battery health, custom host vitals, GeoIP
 country, and the marketing model name, which change slowly. A fleet of more than
 DEX_DETAIL_ALL computers (2,000) fetches them for each computer every DEX_DETAIL_DAYS
-(7), at most DEX_DETAIL_MAX (10,000) a run, and reuses the last values in between.
+(7), at most DEX_DETAIL_MAX (10,000) a run, longest-waiting first, and reuses the last
+values in between. Past DEX_DETAIL_DAYS x DEX_DETAIL_MAX computers (70,000), each
+computer waits about computers / DEX_DETAIL_MAX runs instead: 10 at 100,000.
 Smaller fleets fetch them for every computer on every run.
 """
 import argparse
@@ -161,8 +163,10 @@ def report_results(fleet, report_id):
     whether Fleet clipped the report."""
     rows, page, clipped = [], 0, False
     while True:
+        # By host: a host's refresh replaces its rows with new IDs, which would shift an
+        # ID-ordered page boundary and skip a host, but it keeps the host's place here.
         rep = fleet.get(f"/api/v1/fleet/reports/{report_id}/report",
-                        {"per_page": REPORT_PAGE, "page": page, "order_key": "id", "order_direction": "asc"})
+                        {"per_page": REPORT_PAGE, "page": page, "order_key": "host_id", "order_direction": "asc"})
         clipped = clipped or bool(rep.get("report_clipped"))
         got = rep.get("results") or []
         rows += got
@@ -178,7 +182,7 @@ def report_rows(fleet, fleets, name, info=None, many=False):
 
     Pass a dict as info to learn whether the report exists and whether Fleet clipped it.
     """
-    rows, seen = {}, set()
+    rows, seen, source = {}, set(), {}
     info = {} if info is None else info
     info.update(found=False, clipped=False)
     scopes = [{}] + [{"fleet_id": f["id"]} for f in fleets]
@@ -196,9 +200,11 @@ def report_rows(fleet, fleets, name, info=None, many=False):
                 prev = rows.get(hid)
                 fetched = row.get("last_fetched") or ""
                 if many:
+                    # One copy's results per host, so two copies never add up.
                     if prev is None or fetched > (prev["last_fetched"] or ""):
                         prev = rows[hid] = {"last_fetched": row.get("last_fetched"), "rows": []}
-                    if fetched == (prev["last_fetched"] or ""):
+                        source[hid] = r["id"]
+                    if fetched == (prev["last_fetched"] or "") and source[hid] == r["id"]:
                         prev["rows"].append(row.get("columns") or {})
                 elif prev is None or fetched > (prev.get("last_fetched") or ""):
                     rows[hid] = {"last_fetched": row.get("last_fetched"), **(row.get("columns") or {})}
@@ -217,25 +223,15 @@ def ai_tools(fleet, fleets):
     per_host = set(hosts)
 
     # The per-tool report fills in hosts the per-host report hasn't heard from,
-    # such as while a newly added per-host report is still collecting.
-    clipped, seen = False, set()
-    for scope in [{}] + [{"fleet_id": f["id"]} for f in fleets]:
-        d = fleet.get("/api/v1/fleet/reports", {**scope, "per_page": 500, "query": AI_TOOLS_ROWS_REPORT}) or {}
-        for r in d.get("reports") or d.get("queries") or []:
-            if r.get("name") != AI_TOOLS_ROWS_REPORT or r["id"] in seen:
-                continue
-            seen.add(r["id"])
-            results, was_clipped = report_results(fleet, r["id"])
-            clipped = clipped or was_clipped
-            for row in results:
-                hid = str(row.get("host_id"))
-                if hid in per_host:
-                    continue
-                h = hosts.setdefault(hid, {"last_fetched": row.get("last_fetched"), "tools": []})
-                h["last_fetched"] = max(h["last_fetched"] or "", row.get("last_fetched") or "")
-                h["tools"].append({AI_ROWS_COLUMNS.get(k, k): v for k, v in (row.get("columns") or {}).items()})
+    # such as while a newly added per-host report is still collecting. Each host
+    # takes its newest results from one copy of the report, global or per fleet.
+    info = {}
+    for hid, r in report_rows(fleet, fleets, AI_TOOLS_ROWS_REPORT, info, many=True).items():
+        if hid not in per_host:
+            hosts[hid] = {"last_fetched": r["last_fetched"],
+                          "tools": [{AI_ROWS_COLUMNS.get(k, k): v for k, v in row.items()} for row in r["rows"]]}
     report = AI_TOOLS_REPORT if per_host else AI_TOOLS_ROWS_REPORT if hosts else None
-    return {"report": report, "clipped": clipped and not per_host, "per_host": len(per_host), "hosts": hosts}
+    return {"report": report, "clipped": info["clipped"] and not per_host, "per_host": len(per_host), "hosts": hosts}
 
 
 def awaiting_enrollment(h):
@@ -339,16 +335,22 @@ def write_json(path, obj):
 
 
 def software_from_reports(fleet, fleets, keep):
-    """({host ID: software rows}, whether any tracked apps report exists) from the
+    """({host ID: software rows}, [platforms whose tracked apps report exists]) from the
     "DEX - Software - Tracked apps" reports."""
-    software, found = {}, False
+    software, found = {}, []
     for plat, name in SOFTWARE_REPORTS.items():
         info = {}
         for hid, row in report_rows(fleet, fleets, name, info).items():
             rows = report_software(row, plat)
             software[hid] = [r for r in rows if not keep or keep(r[2], r[0], r[5], r[3])]
-        found = found or info["found"]
+        if info["found"]:
+            found.append(plat)
     return software, found
+
+
+def report_platform(platform):
+    """The SOFTWARE_REPORTS key that covers a host platform."""
+    return platform if platform in ("darwin", "windows") else "linux"
 
 
 def stale(entry, now):
@@ -381,18 +383,19 @@ def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, dead
     fleets = fl.get("fleets") or fl.get("teams") or []
 
     mode = (os.environ.get("DEX_SOFTWARE") or "auto").lower()
-    report_software_rows, use_reports = {}, False
+    report_software_rows, use_reports, found = {}, False, []
+    sw_file = os.path.join(checkpoint, "software-reports.json") if checkpoint and mode != "fleet" else None
     if mode != "fleet":
-        sw_file = os.path.join(checkpoint, "software.json") if checkpoint else None
         if sw_file and os.path.exists(sw_file):
             with open(sw_file) as f:
-                report_software_rows, found = json.load(f), True
+                saved = json.load(f)
+            report_software_rows, found = saved["rows"], saved["found"]
         else:
             report_software_rows, found = software_from_reports(fleet, fleets, keep)
+            if mode == "report" and not found:
+                die("DEX_SOFTWARE=report, but none of the \"DEX - Software - Tracked apps\" reports exist in Fleet.")
             if sw_file:
-                write_json(sw_file, report_software_rows)
-        if mode == "report" and not found:
-            die("DEX_SOFTWARE=report, but none of the \"DEX - Software - Tracked apps\" reports exist in Fleet.")
+                write_json(sw_file, {"found": found, "rows": report_software_rows})
         use_reports = mode == "report" or len(report_software_rows) > SOFTWARE_REPORT_HOSTS
         if not use_reports:
             report_software_rows = {}
@@ -401,6 +404,10 @@ def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, dead
     cache = dict(detail_cache or {})
     # Small fleets refresh every computer's details each run, as the cache is new or small.
     refresh_all = len(cache) <= DETAIL_ALL
+    # Past DETAIL_MAX due a run, the longest-waiting go first, never-fetched computers
+    # (no time) ahead of all, so every computer gets its turn whatever its page.
+    due = sorted((e.get("t") or "", hid) for hid, e in cache.items() if stale(e, started))
+    first_due = {hid for _, hid in due[:DETAIL_MAX]}
     refreshed = 0
 
     done, last = {}, None
@@ -468,6 +475,16 @@ def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, dead
                 if len(hosts) < per_page:
                     last = n if last is None else min(last, n)
                 hosts = [h for h in hosts if not awaiting_enrollment(h)]
+                if use_reports:
+                    uncovered = {report_platform(h["platform"]) for h in hosts
+                                 if h["platform"] and h["platform"] not in NOT_COMPUTERS} - set(found)
+                    if uncovered:
+                        if sw_file and os.path.exists(sw_file):
+                            os.remove(sw_file)
+                        names = ", ".join(f'"{SOFTWARE_REPORTS[p]}"' for p in sorted(uncovered))
+                        die(f"Software comes from the tracked apps reports on this fleet, but {names} doesn't "
+                            "exist in Fleet, so those computers would show no apps. Add it from dex-reports.yml, "
+                            "or set DEX_SOFTWARE=fleet.")
                 ids = {str(h["id"]) for h in hosts}
                 software = {k: v for k, v in software.items() if k in ids}
                 listed = {k: v for k, v in listed.items() if k in ids}
@@ -476,7 +493,7 @@ def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, dead
                     hid = str(h["id"])
                     if not h["platform"] or h["platform"] in NOT_COMPUTERS:
                         continue
-                    if (refresh_all or hid not in cache or stale(cache[hid], started)) and refreshed < DETAIL_MAX:
+                    if (refresh_all or hid not in cache or hid in first_due) and refreshed < DETAIL_MAX:
                         futs[hid] = detail_pool.submit(detail, fleet, h)
                         refreshed += 1
                 pending_details[n] = (hosts, software, listed, futs)
@@ -514,6 +531,8 @@ def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, dead
         cache.update(done[n]["cache"])
     computers = {str(h["id"]) for h in hosts if h["platform"] and h["platform"] not in NOT_COMPUTERS}
     cache = {hid: e for hid, e in cache.items() if hid in computers}
+    # A computer this run had no room for waits with no time, first in line next run.
+    cache.update({hid: {"t": None} for hid in computers - set(cache)})
     details = {}
     for hid in computers:
         d = dict(listed.get(hid) or {})

@@ -942,8 +942,11 @@ async function saveDraft() {
     const by = USER ? await USER.id() : null;
     await DB.doc("scoring/config").set({ settings: next, updated_at: at, updated_by: by });
     await addLogEntry(DB, "scoring-log", { at, by, changes: changes.slice(0, 40), more: Math.max(0, changes.length - 40) });
-    SAVED = next;
-    SAVED_META = { at, by };
+    // Another editor's newer save may have arrived while the log was written.
+    if (!SAVED_META || !SAVED_META.at || SAVED_META.at <= at) {
+      SAVED = next;
+      SAVED_META = { at, by };
+    }
     setDraft(null);
     SAVE_ERROR = "";
   } catch (e) {

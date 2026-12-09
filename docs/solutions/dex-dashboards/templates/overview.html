@@ -58,7 +58,8 @@
 <script>
 // A link to the artifact can open one dashboard: "#hardware" or "#lifecycle" (tab label or page name).
 {
-  const want = decodeURIComponent(location.hash.slice(1)).toLowerCase();
+  let want = "";
+  try { want = decodeURIComponent(location.hash.slice(1)).toLowerCase(); } catch (e) { /* malformed fragment: stay here */ }
   const hit = want && NAV.find(([p, label]) => p !== "overview" && (p === want || label.toLowerCase() === want));
   if (hit && DATA.links[hit[0]]) location.replace(DATA.links[hit[0]]);
 }

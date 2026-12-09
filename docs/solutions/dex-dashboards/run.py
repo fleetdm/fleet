@@ -17,8 +17,11 @@ artifact's files under WORK/out, then prints one or more lines:
 Each is one Artifact publish call, file removals included. One publish carries at
 most 64 MB, so a large fleet's pages are split across several. A page's history can
 go in an earlier batch than the page, but the page and its data parts always go
-together, and so do a history's parts. --artifact is the artifact's URL. --site also writes a static copy of every
-page, without histories, for hosting on your own domain.
+together, with a list of their files and sizes (data/history-page.txt, read back with
+the histories), and so do a history's parts. Pages that shrink publish first, so no
+batch leaves the artifact over its version limit. --artifact is the artifact's URL.
+--site also writes a static copy of every page, without histories, for hosting on
+your own domain.
 
 The experience score uses scoring settings from --scoring, else IN/experience/scoring.json
 (the settings saved on the Experience page, which the routine reads first), else
@@ -59,6 +62,9 @@ VERSION_LIMIT = 240_000_000
 VERSION_FILES = 500
 # A saved snapshot older than this is from an earlier run, not a resumed one.
 RESUME_HOURS = 6
+# The page's published files and their sizes, published with the page so it always
+# matches it. Named like a history so the routine reads it back and --site leaves it out.
+PAGE_MANIFEST = "data/history-page.txt"
 
 
 def check_size(page, paths):
@@ -83,34 +89,63 @@ def check_conversion(page, hist, work):
 
 
 def batches(main_page, groups, artifact=True):
-    """Pack the file groups into publish calls under the size and file limits, in order,
-    never splitting a group. Each page has two: its history, then the page with its data
-    parts, so a page always matches its data and a history's parts always match each
-    other, even when a later batch fails. Without an artifact (a site on your own host),
+    """Pack the file groups into publish calls under the size and file limits, never
+    splitting a group. Each page has two, in this order: its history, then the page with
+    its data parts, so a page always matches its data and a history's parts always match
+    each other, even when a later batch fails. A group is {"files", "old_bytes",
+    "old_count"}: what it replaces on the artifact, with old_bytes None when unknown
+    (taken as unchanged). Pages that shrink go first, and every state between calls is
+    checked against the version limit. Without an artifact (a site on your own host),
     there's no version limit to check."""
     def size(files):
         return sum(os.path.getsize(f["from"]) for f in files.values() if f)
+
+    def count(files):
+        return sum(1 for f in files.values() if f)
+
+    def name(g):
+        return next(iter(g["files"])).split("/")[0]
+
     main_size = os.path.getsize(main_page)
-    total = main_size + sum(size(g) for g in groups)
-    count = 1 + sum(sum(1 for f in g.values() if f) for g in groups)
-    if artifact and (total > VERSION_LIMIT or count > VERSION_FILES):
-        sys.exit(f"FATAL: the pages are {total} bytes in {count} files, over what one artifact version holds "
+    total = main_size + sum(size(g["files"]) for g in groups)
+    n_files = 1 + sum(count(g["files"]) for g in groups)
+    if artifact and (total > VERSION_LIMIT or n_files > VERSION_FILES):
+        sys.exit(f"FATAL: the pages are {total} bytes in {n_files} files, over what one artifact version holds "
                  "(256 MB, 511 files). Shorten the histories or move to a self-hosted site.")
     for g in groups:
-        if main_size + size(g) > PUBLISH_LIMIT:
-            name = next(iter(g)).split("/")[0]
-            what = "history" if any("/data/history" in k for k in g) else "page and its data"
-            sys.exit(f"FATAL: {name}'s {what} is {size(g)} bytes, over what one publish carries (64 MB).")
-    calls, cur, cur_size = [], {}, main_size
-    for g in groups:
-        g_size, g_count = size(g), len(g)
-        if cur and (cur_size + g_size > PUBLISH_LIMIT or len(cur) + g_count > PUBLISH_FILES):
+        what = "history" if g["kind"] == "history" else "page and its data"
+        if main_size + size(g["files"]) > PUBLISH_LIMIT:
+            sys.exit(f"FATAL: {name(g)}'s {what} is {size(g['files'])} bytes, over what one publish carries (64 MB).")
+        if 1 + len(g["files"]) > PUBLISH_FILES:
+            sys.exit(f"FATAL: {name(g)}'s {what} adds or removes {len(g['files'])} files, over what one publish "
+                     f"carries ({PUBLISH_FILES}).")
+
+    def old_size(g):
+        return size(g["files"]) if g["old_bytes"] is None else g["old_bytes"]
+    pairs = [groups[i:i + 2] for i in range(0, len(groups), 2)]
+    pairs.sort(key=lambda pair: sum(size(g["files"]) - old_size(g) for g in pair))
+    calls, cur, cur_size, cur_count = [], [], main_size, 1
+    for g in (g for pair in pairs for g in pair):
+        g_size, g_count = size(g["files"]), len(g["files"])
+        if cur and (cur_size + g_size > PUBLISH_LIMIT or cur_count + g_count > PUBLISH_FILES):
             calls.append(cur)
-            cur, cur_size = {}, main_size
-        cur.update(g)
+            cur, cur_size, cur_count = [], main_size, 1
+        cur.append(g)
         cur_size += g_size
+        cur_count += g_count
     calls.append(cur)
-    return calls
+
+    if artifact:
+        state = main_size + sum(old_size(g) for g in groups)
+        state_files = 1 + sum(g["old_count"] for g in groups)
+        for i, call in enumerate(calls[:-1], 1):
+            state += sum(size(g["files"]) - old_size(g) for g in call)
+            state_files += sum(count(g["files"]) - g["old_count"] for g in call)
+            if state > VERSION_LIMIT or state_files > VERSION_FILES:
+                sys.exit(f"FATAL: after batch {i} of {len(calls)}, the artifact would hold {state} bytes in "
+                         f"{state_files} files, over what one version holds (256 MB, 511 files). "
+                         "Shorten the histories or move to a self-hosted site.")
+    return [{k: v for g in call for k, v in g["files"].items()} for call in calls]
 
 
 def scoring_settings(args):
@@ -137,7 +172,7 @@ def main():
     args.work = os.path.abspath(args.work)
     started = time.monotonic()
 
-    hist = {}
+    hist, manifests, old_hist_bytes = {}, {}, {}
     for page in PAGES:
         # A previous run's out folder keeps each page's files under data/.
         p = args.indir and (build.find_history(os.path.join(args.indir, page))
@@ -148,6 +183,13 @@ def main():
         hist[page] = build.load_history(p) if p else ({}, [], [])
         if p and not p.endswith(build.HISTORY_SUFFIX):
             check_conversion(page, hist[page][0], args.work)
+        folder = os.path.dirname(p) if p else None
+        old_hist_bytes[page] = sum(os.path.getsize(os.path.join(folder, os.path.basename(n))) for n in hist[page][1])
+        manifest = folder and os.path.join(folder, os.path.basename(PAGE_MANIFEST))
+        manifests[page] = None
+        if manifest and os.path.exists(manifest):
+            with open(manifest) as f:
+                manifests[page] = json.load(f)["files"]
 
     os.makedirs(args.work, exist_ok=True)
     snap_path = os.path.join(args.work, "snapshot.json")
@@ -190,6 +232,9 @@ def main():
     groups, page_data = [], {}
     for page in PAGES:
         h, old_hist_parts, old_page_parts = hist[page]
+        manifest = manifests[page]
+        if manifest is not None:
+            old_page_parts = [p for p in manifest if p != "index.html"]
         if page == "experience":
             scoring, source = scoring_settings(args)
             data = build.build_experience(snap, h, page_data, {p: hist[p][0] for p in PAGES}, scoring, source)
@@ -200,20 +245,33 @@ def main():
         page_dir = os.path.join(out, page)
         html_text, page_files = build.render(templates, page, data)
         written = build.write_page(page_dir, build.DOC_HEAD + html_text, page_files)
-        written = build.save_history(h, os.path.join(page_dir, "data"), written) + written
-        check_size(page, [os.path.join(page_dir, p) for p in ["index.html", *written]])
+        page_paths = ["index.html", *written]
+        collect.write_json(os.path.join(page_dir, PAGE_MANIFEST),
+                           {"files": {p: os.path.getsize(os.path.join(page_dir, p)) for p in page_paths}})
+        # The history's list of page files only counts until a manifest is published.
+        # Till then it names what's on the artifact, which stays the old files if
+        # this run's page publish fails after its history's.
+        history_written = build.save_history(h, os.path.join(page_dir, "data"),
+                                             written if manifest is not None else old_page_parts)
+        check_size(page, [os.path.join(page_dir, p) for p in [*page_paths, PAGE_MANIFEST, *history_written]])
         history = {f"{page}/{p}": {"from": os.path.join(page_dir, p), "contentType": "text/plain"}
-                   for p in written if p.startswith("data/history")}
+                   for p in history_written}
         files = {f"{page}/index.html": {"from": os.path.join(page_dir, "index.html"), "contentType": "text/html"}}
         files.update({f"{page}/{p}": {"from": os.path.join(page_dir, p), "contentType": "text/plain"}
-                      for p in written if not p.startswith("data/history")})
+                      for p in [*written, PAGE_MANIFEST]})
         # Files the last run wrote that this one didn't: remove them from the artifact.
         for p in old_hist_parts:
             history.setdefault(f"{page}/{p}", None)
         for p in old_page_parts:
             files.setdefault(f"{page}/{p}", None)
-        print(f"{page}: html={len(html_text)}B files={len(written)}")
-        groups += [history, files]
+        print(f"{page}: html={len(html_text)}B files={len(written) + len(history_written)}")
+        groups += [
+            {"kind": "history", "files": history, "old_bytes": old_hist_bytes[page], "old_count": len(old_hist_parts)},
+            {"kind": "page", "files": files,
+             "old_bytes": sum(manifest.values()) if manifest is not None else None,
+             "old_count": len(manifest) + 1 if manifest is not None
+             else (1 + len(old_page_parts) if old_hist_parts else 0)},
+        ]
 
     overview = build.build_overview(snap, {page: hist[page][0] for page in PAGES})
     overview["page"], overview["links"] = "overview", build.nav_links("overview")
