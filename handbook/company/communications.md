@@ -277,6 +277,12 @@ Keynote collaboration works in real time, like Google Slides. Everyone in the pr
 3. Click your name, then **iCloud** > **Drive**, and make sure **Keynote** can sync to iCloud Drive.
 4. To keep using your personal Apple Account for apps, open the **App Store**, choose **Store** > **Sign In**, and sign in with your personal Apple Account.
 
+After you switch, a few things change on your Mac:
+
+- Apple Pay and Wallet cards, including Brex, aren't available, because a Managed Apple Account can't add payment cards. Apple Pay on your iPhone and Apple Watch isn't affected. To pay with Brex on your Mac, enter the card number.
+- Payment cards saved to your personal iCloud Keychain no longer autofill in Safari.
+- Find My doesn't work on your Mac, and personal iCloud data (Photos, Mail, Messages history, and Family Sharing) stops syncing to it. When you sign out, you can keep a local copy.
+
 #### Collaborate from a Windows computer
 
 Keynote isn't available as a Windows app, so Windows users collaborate in the browser. Open [Keynote for iCloud](https://www.icloud.com/keynote), sign in with your Managed Apple Account, and open the presentation from the invitation link. You get the same real-time editing as on a Mac.
