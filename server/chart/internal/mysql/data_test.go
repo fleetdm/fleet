@@ -663,8 +663,6 @@ func TestRecordSnapshot(t *testing.T) {
 				require.Equal(t, want, hostsAt(t, d0.Add(2*day), id), id)
 			}
 		}},
-		// Lives here, not in its own top-level test, because those run in
-		// parallel and it shrinks the package's close batch.
 		{"open rows close across batches", func(t *testing.T) {
 			testRecordSnapshotClosesAcrossBatches(t, tdb, ds)
 		}},
@@ -680,9 +678,8 @@ func TestRecordSnapshot(t *testing.T) {
 func testRecordSnapshotClosesAcrossBatches(t *testing.T, tdb *testutils.TestDB, ds *Datastore) {
 	ctx := t.Context()
 
-	prev := scdCloseBatch
-	scdCloseBatch = 2
-	t.Cleanup(func() { scdCloseBatch = prev })
+	ds.closeBatch = 2
+	t.Cleanup(func() { ds.closeBatch = 0 })
 
 	bucket := time.Now().UTC().Truncate(time.Hour).Add(-time.Hour)
 	open := map[string]*roaring.Bitmap{"e0": chart.NewBitmap([]uint{1}), "e1": chart.NewBitmap([]uint{1}), "e2": chart.NewBitmap([]uint{1})}

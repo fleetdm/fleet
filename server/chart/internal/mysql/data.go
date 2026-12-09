@@ -22,8 +22,8 @@ var scdOpenSentinel = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
 const scdUpsertBatch = 200
 
 // scdCloseBatch caps how many entity IDs go into one snapshot close UPDATE. A few thousand IDs exceed
-// range_optimizer_max_mem_size, so MySQL falls back to a full table scan. var (not const) so tests can shrink it.
-var scdCloseBatch = 500
+// range_optimizer_max_mem_size, so MySQL falls back to a full table scan.
+const scdCloseBatch = 500
 
 // scdCleanupBatch caps how many rows CleanupSCDData deletes per statement, so
 // each batch's lock window is short and concurrent writers can interleave.
@@ -285,8 +285,12 @@ func (ds *Datastore) recordSnapshot(
 	}
 
 	// GREATEST keeps a row that started after bucketStart from ending before it starts.
-	for i := 0; i < len(toClose); i += scdCloseBatch {
-		batch := toClose[i:min(i+scdCloseBatch, len(toClose))]
+	closeBatch := scdCloseBatch
+	if ds.closeBatch > 0 {
+		closeBatch = ds.closeBatch
+	}
+	for i := 0; i < len(toClose); i += closeBatch {
+		batch := toClose[i:min(i+closeBatch, len(toClose))]
 		closeQuery, closeArgs, err := sqlx.In(
 			`UPDATE host_scd_data SET valid_to = GREATEST(valid_from, ?)
 			 WHERE dataset = ? AND valid_to = ? AND entity_id IN (?)`,
