@@ -74,6 +74,8 @@ Example:
 
 To upload an asset declaration, use the same workflow (UI, API, or GitOps) as configuration profiles. 
 
+If you don't want to host the data an asset references, upload it to Fleet with the asset. Set `Reference.DataURL` to `$FLEET_VAR_ASSET_DATA_URL`, and Fleet serves the data to enrolled hosts using MDM authentication. This is supported for `com.apple.asset.data`, `com.apple.asset.credential.acme`, and `com.apple.asset.credential.scep` assets.
+
 For more complex workflows, such as deploying an in-house app package (`.ipa`), the recommended approach is to host the manifest and package on your own infrastructure and upload the corresponding asset declaration to Fleet. Asset files are raw JSON following Apple's [DDM schema](https://developer.apple.com/documentation/devicemanagement).
 
 ## Enforce
