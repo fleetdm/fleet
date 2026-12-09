@@ -390,7 +390,12 @@ collect_flow() {
   note=$(ask "Note (what the window covers; Enter to skip):")
   [[ -n "${issue:-}" ]] && note="${issue}${note:+: $note}"
 
-  local cmd=(./collect-metrics.sh --workspace "$ws" --interval "$(interval_label "$seconds")")
+  local cmd=(./collect-metrics.sh --workspace "$ws" --region "$REGION")
+  # A window with a fixed start keeps it, however long the prompts below take.
+  case "$window" in
+    "Since the last Fleet deploy" | "Custom start and end") cmd+=(--from "$(to_iso "$start_epoch")") ;;
+    *) cmd+=(--interval "$(interval_label "$seconds")") ;;
+  esac
   # A window ending now needs no --end, which keeps the command short and rerunnable.
   if ((end_epoch < $(date -u +%s) - 60)); then
     cmd+=(--end "$(to_iso "$end_epoch")")
@@ -405,7 +410,8 @@ collect_flow() {
   "${cmd[@]}" 2>&1 | tee "$log" || status=$?
   out=$(sed -n 's/^Done! Metrics written to: //p' "$log" | tail -1)
   rm -f "$log"
-  [[ -z "$out" ]] && return 0
+  # The collector exits 2 on a failed verdict, 1 on an error; `collect` passes it on to its caller.
+  [[ -z "$out" ]] && return "$status"
   out="${out#"$SCRIPT_DIR"/}"
 
   if [[ "$(ask "Compare it with an earlier $category run? [y/N]")" =~ ^[Yy] ]]; then
@@ -414,7 +420,7 @@ collect_flow() {
       | pick_runs "Earlier run" false | head -1)
     [[ -n "$earlier" ]] && run_compare "$earlier" "$out"
   fi
-  return 0
+  return "$status"
 }
 
 dashboard_flow() {
@@ -438,7 +444,7 @@ case "${1:-}" in
       choice=$(pick "Load test metrics" "Collect metrics from a load test" "Compare saved runs" "Read a saved run" \
         "Open the dashboard" "Quit")
       case "$choice" in
-        Collect*) collect_flow ;;
+        Collect*) collect_flow || true ;;
         Compare*) compare_flow ;;
         Read*) show_flow ;;
         Open*) dashboard_flow ;;
