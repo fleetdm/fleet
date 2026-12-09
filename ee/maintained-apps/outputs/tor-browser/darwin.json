@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "16.0.3",
+      "version": "16.0.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.torproject.torbrowser';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.torproject.torbrowser' AND version_compare(bundle_short_version, '16.0.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.torproject.torbrowser' AND version_compare(bundle_short_version, '16.0.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.torproject.torbrowser' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.torproject.org/dist/torbrowser/16.0.3/tor-browser-macos-16.0.3.dmg",
+      "installer_url": "https://www.torproject.org/dist/torbrowser/16.0.4/tor-browser-macos-16.0.4.dmg",
       "install_script_ref": "73857073",
       "uninstall_script_ref": "8c83c105",
-      "sha256": "9655e0a29702e60653cbcf5c547858b0fbff95535471ef8d7aa94e6013619e05",
+      "sha256": "9c545d60f154ee33f84d293edb026af053a1ed4ef74a5d6a3d5f0b7e479c7ca1",
       "default_categories": [
         "Browsers"
       ]

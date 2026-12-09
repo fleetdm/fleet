@@ -244,14 +244,14 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	exit 1
 fi
 detach_dmg "$MOUNT_POINT"
-FIREFOX_PROFILES=$(firefox_profiles_in_use 'org.mozilla.firefoxdeveloperedition')
-quit_and_track_application 'org.mozilla.firefoxdeveloperedition' || exit 1
-restore_firefox_session_once 'org.mozilla.firefoxdeveloperedition' "$FIREFOX_PROFILES"
 rm -rf "$APPDIR/.Firefox Developer Edition.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/Firefox Developer Edition.app" "$APPDIR/.Firefox Developer Edition.app.fleet-new"; then
 	rm -rf "$APPDIR/.Firefox Developer Edition.app.fleet-new"
 	exit 1
 fi
+FIREFOX_PROFILES=$(firefox_profiles_in_use 'org.mozilla.firefoxdeveloperedition')
+quit_and_track_application 'org.mozilla.firefoxdeveloperedition' || { rm -rf "$APPDIR/.Firefox Developer Edition.app.fleet-new"; exit 1; }
+restore_firefox_session_once 'org.mozilla.firefoxdeveloperedition' "$FIREFOX_PROFILES"
 if [ -d "$APPDIR/Firefox Developer Edition.app" ] && ! mv "$APPDIR/Firefox Developer Edition.app" "$TMPDIR/Firefox Developer Edition.app.bkp"; then
 	rm -rf "$APPDIR/.Firefox Developer Edition.app.fleet-new"
 	exit 1

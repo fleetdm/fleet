@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.0.2",
+      "version": "2026.3.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.pycharm';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.pycharm' AND version_compare(bundle_short_version, '2026.3.0.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.pycharm' AND version_compare(bundle_short_version, '2026.3.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.jetbrains.pycharm' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.jetbrains.com/python/pycharm-professional-2026.3.0.2-aarch64.dmg",
+      "installer_url": "https://download.jetbrains.com/python/pycharm-professional-2026.3.1-aarch64.dmg",
       "install_script_ref": "fc40959a",
       "uninstall_script_ref": "204ebbda",
-      "sha256": "0c7f310214c1c96293c155306209db80341f68cce3cfe638128aa0488783e7d0",
+      "sha256": "529743d6577e3a5b687f16c1251c17c955796283c1240c60a01b6cbbb4a75925",
       "default_categories": [
         "Developer tools"
       ]

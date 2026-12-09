@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.5.0",
+      "version": "1.6.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'co.gitup.mac';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'co.gitup.mac' AND version_compare(bundle_short_version, '1.5.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'co.gitup.mac' AND version_compare(bundle_short_version, '1.6.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'co.gitup.mac' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/git-up/GitUp/releases/download/v1.5.0/GitUp.zip",
+      "installer_url": "https://github.com/git-up/GitUp/releases/download/v1.6.0/GitUp.zip",
       "install_script_ref": "e1e562a3",
       "uninstall_script_ref": "766270ae",
-      "sha256": "5e1d915ed533334e1691f9c01eb3cb9d2e5f459fb7aa2631b71120ff59ad585b",
+      "sha256": "1cec2949a1944d97cfc6aef6b5b5996f2fd3d0ffda556da1b6c8989f629bff22",
       "default_categories": [
         "Productivity"
       ]
