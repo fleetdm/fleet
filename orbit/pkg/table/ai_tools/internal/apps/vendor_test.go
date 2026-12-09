@@ -16,6 +16,12 @@ func TestMatchVendor(t *testing.T) {
 		{[]string{"DeepSeek Harness 1.4.2 (x64)"}, "deepseek-harness"},
 		{[]string{"deepseek-harness.desktop", "DeepSeek Harness", "/opt/DeepSeek Harness/deepseek-harness %U"}, "deepseek-harness"},
 		{[]string{"DeepSeek.Harness", "DeepSeek Harness"}, "deepseek-harness"},
+		{[]string{"DeepSeek Harness v1.4.2"}, "deepseek-harness"},
+		{[]string{"DeepSeek Harness (1.4.2)"}, "deepseek-harness"},
+
+		// A digit-leading word that is not a version belongs to the name.
+		{[]string{"3D LLM Viewer"}, "3d-llm-viewer"},
+		{[]string{"DeepSeek 3D Editor 2.0"}, "deepseek-3d-editor"},
 
 		// The vendor can sit in any identifying string, not only the name.
 		{[]string{"Studio.app", "Studio", "ai.qwen.studio"}, "ai-qwen-studio"},
@@ -82,5 +88,16 @@ func TestAppSlugBounded(t *testing.T) {
 	k, ok := matchKnown("DeepSeek " + strings.Repeat("x", 5000))
 	if !ok || len(k.name) > 64 {
 		t.Errorf("slug len=%d ok=%v, want <= 64", len(k.name), ok)
+	}
+}
+
+// When the vendor is only in the bundle id, the process still carries the
+// app's own name.
+func TestScanVendorAppRunningByDisplayName(t *testing.T) {
+	a := App{Name: "ai-qwen-studio", DisplayName: "Studio"}
+	k := knownApp{processNames: []string{a.Name, "ai qwen studio", strings.ToLower(a.DisplayName)}}
+	markRunning(&a, k, &proc.Snapshot{Procs: map[int]proc.Process{7: {PID: 7, Name: "Studio"}}})
+	if a.Running != 1 || a.PID != 7 {
+		t.Errorf("process not matched: %+v", a)
 	}
 }

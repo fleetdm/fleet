@@ -73,9 +73,10 @@ func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
 		k, ok := knownByName(out[i].Name)
 		if !ok {
 			// An app matched by vendor has no catalog entry; its process is
-			// named after the app itself.
+			// named after the app itself. The display name is included because
+			// the row name comes from the bundle id when the vendor is only there.
 			k = knownApp{name: out[i].Name, processNames: []string{
-				out[i].Name, strings.ReplaceAll(out[i].Name, "-", " "),
+				out[i].Name, strings.ReplaceAll(out[i].Name, "-", " "), strings.ToLower(out[i].DisplayName),
 			}}
 		}
 		if k.apiPort > 0 {
@@ -198,7 +199,7 @@ func appSlug(low string) string {
 	}
 	var b strings.Builder
 	for word := range strings.FieldsSeq(low) {
-		if word[0] >= '0' && word[0] <= '9' {
+		if isVersionWord(word) {
 			break // version and everything after it
 		}
 		for i := 0; i < len(word); i++ {
@@ -219,6 +220,13 @@ func appSlug(low string) string {
 		slug = slug[:64]
 	}
 	return strings.Trim(slug, "-")
+}
+
+// isVersionWord reports whether a word of an app name is a version ("1.4.2",
+// "v2", "(1.4.2)") and not part of the product name ("3d").
+func isVersionWord(w string) bool {
+	w = strings.TrimPrefix(strings.Trim(w, "()"), "v")
+	return w != "" && strings.Trim(w, "0123456789.") == "" && w[0] != '.'
 }
 
 func knownByName(name string) (knownApp, bool) {

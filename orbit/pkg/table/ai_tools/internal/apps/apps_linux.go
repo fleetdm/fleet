@@ -73,8 +73,12 @@ func parseDesktop(path string) (name, exec string) {
 			exec = strings.TrimPrefix(line, "Exec=")
 		}
 	}
-	return name, exec
+	// Copies, so the rows don't keep the whole file in memory, and bounded,
+	// because any user can write a .desktop file.
+	return strings.Clone(name[:min(len(name), maxDesktopField)]), strings.Clone(exec[:min(len(exec), maxDesktopField)])
 }
+
+const maxDesktopField = 4096
 
 // execBinary extracts the binary path from a .desktop Exec= line (the first
 // whitespace-separated token), returning it only when it is an absolute path to
