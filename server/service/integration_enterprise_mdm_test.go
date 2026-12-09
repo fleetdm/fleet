@@ -994,7 +994,8 @@ func (s *integrationEnterpriseTestSuite) TestLinuxDiskEncryptionVerifyDuringEscr
 	s.lq.On("QueriesForHost", host.ID).Return(map[string]string{}, nil)
 	// runBatch models one osquery check-in: read the batch, let escrowDuringBatch run while osquery
 	// executes it, then write back a result for every detail query, with luks_verify reporting slots.
-	runBatch := func(escrowDuringBatch func(), slots []map[string]string) {
+	// It returns a func that sends the same write again, as osquery does when a write's response is lost.
+	runBatch := func(escrowDuringBatch func(), slots []map[string]string) (resend func()) {
 		var dqResp getDistributedQueriesResponse
 		s.DoJSON("POST", "/api/osquery/distributed/read", getDistributedQueriesRequest{NodeKey: *host.NodeKey}, http.StatusOK, &dqResp)
 		require.Contains(t, dqResp.Queries, "fleet_detail_query_luks_verify")
@@ -1010,18 +1011,22 @@ func (s *integrationEnterpriseTestSuite) TestLinuxDiskEncryptionVerifyDuringEscr
 			}
 		}
 		results["fleet_detail_query_luks_verify"] = rows
-		s.Do("POST", "/api/osquery/distributed/write", submitDistributedQueryResultsRequestShim{
-			NodeKey:  *host.NodeKey,
-			Results:  results,
-			Statuses: map[string]any{},
-			Messages: map[string]string{},
-			Stats:    map[string]*fleet.Stats{},
-		}, http.StatusOK)
+		write := func() {
+			s.Do("POST", "/api/osquery/distributed/write", submitDistributedQueryResultsRequestShim{
+				NodeKey:  *host.NodeKey,
+				Results:  results,
+				Statuses: map[string]any{},
+				Messages: map[string]string{},
+				Stats:    map[string]*fleet.Stats{},
+			}, http.StatusOK)
+		}
+		write()
+		return write
 	}
 	preEscrowSlots := []map[string]string{{"salt": userSlotSalt, "key_slot": "0"}}
 
 	// The batch was requested before fleetd escrowed its key, so its slots predate the new one.
-	runBatch(func() {
+	resend := runBatch(func() {
 		s.Do("POST", "/api/fleet/orbit/luks_data", fleet.OrbitPostLUKSRequest{
 			OrbitNodeKey: *host.OrbitNodeKey,
 			Passphrase:   passphrase,
@@ -1037,6 +1042,10 @@ func (s *integrationEnterpriseTestSuite) TestLinuxDiskEncryptionVerifyDuringEscr
 	}, preEscrowSlots)
 	requireKey(host, passphrase)
 	requireKey(other, "the mome raths outgrabe")
+
+	// The same results again, after the first write was saved, still predate the key.
+	resend()
+	requireKey(host, passphrase)
 
 	// The previous batch was ingested after the key was stored, so a batch that still lacks its slot means the key
 	// is gone from the disk.
