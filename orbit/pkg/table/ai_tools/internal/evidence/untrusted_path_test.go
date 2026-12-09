@@ -6,22 +6,24 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/proc"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/fsutil"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/homes"
 	"github.com/stretchr/testify/require"
 )
 
 // A marker directory in a project can be a link out of the home.
-func TestFileMentionsMCPStaysInsideHome(t *testing.T) {
+func TestMarkerReadStaysInsideHome(t *testing.T) {
 	home, outside := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(outside, "settings.json"), `{"mcpServers":{}}`)
 	write(t, filepath.Join(home, "real", ".claude", "settings.json"), `{"mcpServers":{}}`)
-	require.True(t, fileMentionsMCP(home, filepath.Join(home, "real", ".claude", "settings.json")))
+	rel := filepath.Join(".claude", "settings.json")
+	require.True(t, markerMentionsMCP(fsutil.WalkedDir{Path: filepath.Join(home, "real"), Home: home}, rel))
 
 	require.NoError(t, os.MkdirAll(filepath.Join(home, "project"), 0o755))
 	if err := os.Symlink(outside, filepath.Join(home, "project", ".claude")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	require.False(t, fileMentionsMCP(home, filepath.Join(home, "project", ".claude", "settings.json")))
+	require.False(t, markerMentionsMCP(fsutil.WalkedDir{Path: filepath.Join(home, "project"), Home: home}, rel))
 }
 
 // A process counts for a home's candidate only when that home's account runs
