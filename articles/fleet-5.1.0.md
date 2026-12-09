@@ -22,9 +22,7 @@ TODO
 
 ### Changes that may require action
 
-> Fleet follows [semantic versioning](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility), so breaking changes usually only ship in major versions. Fleet makes an exception for security, and this change is one.
-
-- Fleet now fails to start unless a [server private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) is set with `server_private_key` (`FLEET_SERVER_PRIVATE_KEY`) or `server_private_key_arn`. The key must be at least 32 bytes long. Before, the key was optional, and only features that store sensitive data, like MDM, required it. Requiring it means Fleet can always encrypt the sensitive data it stores in its database. If you don't have a key yet, generate one with `openssl rand -base64 32`, store it somewhere safe, and add it to your server configuration before you upgrade. If you already have one, keep using it. Fleet can't decrypt data saved with a different key.
+- Fleet now fails to start without a [server private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) (`server_private_key` or `server_private_key_arn`), so it can always encrypt sensitive data in its database. If you don't have one, generate one with `openssl rand -base64 32` and add it before you upgrade. If you do, keep using it. This breaking change ships in a minor version under Fleet's [security exception](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility) to semantic versioning.
 - TODO
 
 ### TODO
