@@ -1,0 +1,2 @@
+- **Breaking change:** Fleet now fails to start unless a server private key is configured with `server.private_key` (`FLEET_SERVER_PRIVATE_KEY`) or 
+  `server.private_key_arn`. The key must be at least 32 bytes long.
