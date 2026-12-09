@@ -11,14 +11,19 @@ module.exports = {
 
     success: {
       viewTemplatePath: 'pages/hardware/hardware-index'
-    }
+    },
+
+    badConfig: { responseType: 'badConfig' },
 
   },
 
 
   fn: async function () {
 
-    let data = await sails.helpers.hardware.getData();
+    if (!_.isObject(sails.config.builtStaticContent) || !_.isObject(sails.config.builtStaticContent.hardware)) {
+      throw {badConfig: 'builtStaticContent.hardware'};
+    }
+    let data = sails.config.builtStaticContent.hardware;
 
     // Class order from the Figma design: most relevant to Fleet first. Links sort by number of device pages.
     let classOrder = ['personal-computers', 'handhelds-and-wearables', 'physical-servers', 'virtual', 'displays-and-terminals', 'machines-and-gadgets', 'network-appliances'];
@@ -27,7 +32,7 @@ module.exports = {
       let links = [];
       for (let formFactor of _.sortBy(_.values(data.formFactors), (formFactor)=>-formFactor.lineKeysWithPages.length)) {
         if (formFactor.classId === formFactorClass.id && formFactor.hasPage) {
-          links.push({ name: formFactor.name, url: formFactor.url, isThin: formFactor.isThin, devicePageCount: formFactor.lineKeysWithPages.length, drawingUrl: await sails.helpers.hardware.getDrawingUrl.with({ formFactorId: formFactor.id }) });
+          links.push({ name: formFactor.name, url: formFactor.url, drawingUrl: formFactor.drawingUrl });
         }
       }
       if (links.length) {
@@ -44,7 +49,7 @@ module.exports = {
     // Makers with one device page have no page of their own (their url is that device page), so only the device is listed; it matches the maker name too.
     searchIndex = searchIndex.concat(makersWithUrls.filter((maker)=>maker.hasPage).map((maker)=>({ label: maker.name, kind: 'Maker', url: maker.url, text: maker.name.toLowerCase() })));
     // Lines also match their type's name (so "tablet" finds iPad), most widely used first.
-    for (let line of _.sortBy(_.values(data.lines).filter((line)=>line.hasPage), (line)=>-line.unitsMillions)) {
+    for (let line of _.sortBy(_.values(data.lines), (line)=>-line.unitsMillions)) {
       let formFactorName = (data.formFactors[line.formFactorId] || {}).name || '';
       searchIndex.push({ label: line.displayName, kind: 'Product line', url: '/hardware/' + line.key, text: (line.displayName + ' ' + line.makerName + ' ' + formFactorName + ' ' + line.models.join(' ')).toLowerCase() });
     }

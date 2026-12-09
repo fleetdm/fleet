@@ -2,6 +2,6 @@
 /* Management tools, listed as text (not logos). Expects toolRows (Fleet first, then Microsoft) and makerTools (names), which go last. */
 %>
 <ul purpose="tools-list">
-  <% for (let row of toolRows) { %><li><%= row.name %><% if (row.isFleet && !row.isListed) { %> <span purpose="prototype-flag" title="Fleet isn't in managed_with.mdm here. The page shows Fleet because these devices run an OS Fleet manages.">not in data</span><% } %></li><% } %>
+  <% for (let row of toolRows) { %><li><%= row.name %></li><% } %>
   <% for (let name of makerTools) { %><li><%= name %></li><% } %>
 </ul>

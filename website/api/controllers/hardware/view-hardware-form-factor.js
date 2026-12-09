@@ -18,6 +18,8 @@ module.exports = {
       viewTemplatePath: 'pages/hardware/hardware-form-factor'
     },
 
+    badConfig: { responseType: 'badConfig' },
+
     notFound: { responseType: 'notFound' },
 
   },
@@ -25,7 +27,10 @@ module.exports = {
 
   fn: async function ({formFactorId}) {
 
-    let data = await sails.helpers.hardware.getData();
+    if (!_.isObject(sails.config.builtStaticContent) || !_.isObject(sails.config.builtStaticContent.hardware)) {
+      throw {badConfig: 'builtStaticContent.hardware'};
+    }
+    let data = sails.config.builtStaticContent.hardware;
     let formFactor = data.formFactors[formFactorId];
     if (!formFactor || !formFactor.hasPage) {
       throw 'notFound';
@@ -41,7 +46,7 @@ module.exports = {
         models: line.models,
         operatingSystems: line.operatingSystems,
         isLegacy: line.status === 'legacy',
-        drawingUrl: line.image || await sails.helpers.hardware.getDrawingUrl.with({ formFactorId, makerId: line.makerId, lineId: line.id, lineName: line.name }),
+        drawingUrl: line.drawingUrl,
       });
     }
 
@@ -55,28 +60,27 @@ module.exports = {
     let subSegments = _.sortBy(_.values(unitsBySub), (sub)=>-sub.units);
 
     let mdmCounts = _.countBy(_.flatten(lines.map((line)=>line.mdmIds)));
-    let fleetIsListed = !!mdmCounts.fleet;
     // Tools are listed as text, not logos (legal, and we don't advertise competitors). Fleet first, then Microsoft, then by how many lines list them.
     let otherMdmIds = _.sortBy(_.keys(mdmCounts).filter((id)=>id !== 'fleet'), (id)=>id === 'microsoft' ? -Infinity : -mdmCounts[id]);
 
     let siblings = [];
     for (let other of _.values(data.formFactors)) {
       if (other.classId === formFactor.classId && other.id !== formFactorId && other.hasPage) {
-        siblings.push({ name: other.name, url: other.url, drawingUrl: await sails.helpers.hardware.getDrawingUrl.with({ formFactorId: other.id }) });
+        siblings.push({ name: other.name, url: other.url });
       }
     }
 
     return {
-      formFactor: { id: formFactorId, name: formFactor.name, nameInSentence: formFactor.nameInSentence, plain: formFactor.plain, description: formFactor.description, isThin: formFactor.isThin, devicePageCount: formFactor.lineKeysWithPages.length },
+      formFactor: { id: formFactorId, name: formFactor.name, nameInSentence: formFactor.nameInSentence, description: formFactor.description },
       formFactorClassName: formFactorClass.name,
-      drawingUrl: await sails.helpers.hardware.getDrawingUrl.with({ formFactorId }),
+      drawingUrl: formFactor.drawingUrl,
       productLinesHeading: (formFactor.name.replace(/s$/, '')) + ' product lines',
       cards,
       subSegments,
-      toolRows: [{ name: 'Fleet', isFleet: true, isListed: fleetIsListed }].concat(otherMdmIds.map((id)=>({ name: data.mdmNames[id] }))),
+      toolRows: [{ name: 'Fleet' }].concat(otherMdmIds.map((id)=>({ name: data.mdmNames[id] }))),
       siblings,
       pageTitleForMeta: `${formFactor.name}`,
-      pageDescriptionForMeta: formFactor.description || formFactor.plain,
+      pageDescriptionForMeta: formFactor.description,
     };
 
   }

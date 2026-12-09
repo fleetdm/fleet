@@ -19,6 +19,8 @@ module.exports = {
       viewTemplatePath: 'pages/hardware/hardware-device'
     },
 
+    badConfig: { responseType: 'badConfig' },
+
     notFound: { responseType: 'notFound' },
 
   },
@@ -26,24 +28,24 @@ module.exports = {
 
   fn: async function ({makerId, lineId}) {
 
-    let data = await sails.helpers.hardware.getData();
+    if (!_.isObject(sails.config.builtStaticContent) || !_.isObject(sails.config.builtStaticContent.hardware)) {
+      throw {badConfig: 'builtStaticContent.hardware'};
+    }
+    let data = sails.config.builtStaticContent.hardware;
     let line = data.lines[makerId + '/' + lineId];
-    if (!line || !line.hasPage) {
+    if (!line) {
       throw 'notFound';
     }
     let maker = data.makers[makerId];
     let formFactor = data.formFactors[line.formFactorId] || { name: line.formFactorId, hasPage: false, url: '' };
 
-    let drawingUrl = line.image || await sails.helpers.hardware.getDrawingUrl.with({ formFactorId: line.formFactorId, makerId, lineId, lineName: line.name });
-
     let longestModelName = _.max(line.models.map((model)=>model.length)) || 0;
     let modelColumns = longestModelName <= 16 ? 4 : longestModelName <= 26 ? 3 : 2;
 
-    let fleetIsListed = line.mdmIds.includes('fleet');
     // Tools are listed as text, not logos (legal, and we don't advertise competitors). Fleet first, then Microsoft.
-    let managementTiles = [{ name: 'Fleet', isFleet: true, isListed: fleetIsListed }];
+    let managementTiles = [{ name: 'Fleet' }];
     for (let mdmId of _.sortBy(line.mdmIds.filter((id)=>id !== 'fleet'), (id)=>id === 'microsoft' ? 0 : 1)) {
-      managementTiles.push({ name: data.mdmNames[mdmId], isFleet: false });
+      managementTiles.push({ name: data.mdmNames[mdmId] });
     }
 
     let subSegmentGroups = line.subSegments.map((sub, index)=>_.extend({ isOpen: line.subSegments.length <= 3 || index < 3 }, sub));
@@ -60,16 +62,13 @@ module.exports = {
       formFactor.lineKeysWithPages ? formFactor.lineKeysWithPages.filter((key)=>key !== line.key).map((key)=>data.lines[key]) : [],
       [(other)=>-other.subSegments.filter((sub)=>mySubIds.includes(sub.id)).length, (other)=>-other.unitsMillions]
     ).slice(0, 4);
-    let relatedCards = [];
-    for (let other of related) {
-      relatedCards.push({ name: other.displayName, url: '/hardware/' + other.key, drawingUrl: other.image || await sails.helpers.hardware.getDrawingUrl.with({ formFactorId: other.formFactorId, makerId: other.makerId, lineId: other.id, lineName: other.name }) });
-    }
+    let relatedCards = related.map((other)=>({ name: other.displayName, url: '/hardware/' + other.key }));
 
     return {
       line,
       maker: { name: maker.name, url: maker.url },
       formFactor: { name: formFactor.name, nameInSentence: formFactor.nameInSentence, url: formFactor.url },
-      drawingUrl,
+      drawingUrl: line.drawingUrl,
       modelColumns,
       toolRows: managementTiles,
       subSegmentGroups,

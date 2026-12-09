@@ -18,6 +18,8 @@ module.exports = {
       viewTemplatePath: 'pages/hardware/hardware-maker'
     },
 
+    badConfig: { responseType: 'badConfig' },
+
     notFound: { responseType: 'notFound' },
 
     redirect: { responseType: 'redirect' },
@@ -27,7 +29,10 @@ module.exports = {
 
   fn: async function ({makerId}) {
 
-    let data = await sails.helpers.hardware.getData();
+    if (!_.isObject(sails.config.builtStaticContent) || !_.isObject(sails.config.builtStaticContent.hardware)) {
+      throw {badConfig: 'builtStaticContent.hardware'};
+    }
+    let data = sails.config.builtStaticContent.hardware;
     let maker = data.makers[makerId];
     if (!maker) {
       throw 'notFound';
@@ -53,7 +58,7 @@ module.exports = {
           models: line.models,
           operatingSystems: line.operatingSystems,
           isLegacy: line.status === 'legacy',
-          drawingUrl: line.image || await sails.helpers.hardware.getDrawingUrl.with({ formFactorId, makerId, lineId: line.id, lineName: line.name }),
+          drawingUrl: line.drawingUrl,
         });
       }
       groups.push({
@@ -65,7 +70,6 @@ module.exports = {
     }
 
     let mdmCounts = _.countBy(_.flatten(lines.map((line)=>line.mdmIds)));
-    let fleetIsListed = !!mdmCounts.fleet;
     // Tools are listed as text, not logos (legal, and we don't advertise competitors). Fleet first, then Microsoft, then by how many lines list them.
     let otherMdmIds = _.sortBy(_.keys(mdmCounts).filter((id)=>id !== 'fleet'), (id)=>id === 'microsoft' ? -Infinity : -mdmCounts[id]);
     let makerTools = _.uniq(_.flatten(lines.map((line)=>line.makerTools)));
@@ -83,7 +87,7 @@ module.exports = {
     if (unitsBySub[topSubId]) {
       for (let key in data.lines) {
         let other = data.lines[key];
-        if (other.makerId === makerId || !other.hasPage) {
+        if (other.makerId === makerId) {
           continue;
         }
         let sub = _.find(other.subSegments, { id: topSubId });
@@ -96,9 +100,9 @@ module.exports = {
 
     return {
       maker: { id: makerId, name: maker.name, description: maker.description },
-      logoUrl: await sails.helpers.hardware.getLogoUrl.with({ vendorId: makerId }),
+      logoUrl: maker.logoUrl,
       groups,
-      toolRows: [{ name: 'Fleet', isFleet: true, isListed: fleetIsListed }].concat(otherMdmIds.map((id)=>({ name: data.mdmNames[id] }))),
+      toolRows: [{ name: 'Fleet' }].concat(otherMdmIds.map((id)=>({ name: data.mdmNames[id] }))),
       makerTools,
       otherMakersHeading: unitsBySub[topSubId] ? 'Other makers of ' + unitsBySub[topSubId].name.replace(/^[A-Z][^A-Z\s]*(?=\s|$)/, (word)=>word.toLowerCase()) : '',
       otherMakers,
