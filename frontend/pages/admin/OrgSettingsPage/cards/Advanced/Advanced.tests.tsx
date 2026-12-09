@@ -44,6 +44,9 @@ const renderAdvanced = (
           gitops: {
             ...config.gitops,
             gitops_mode_enabled: !!overrides.gitOpsModeEnabled,
+            repository_url: overrides.gitOpsModeEnabled
+              ? "https://github.com/example/fleet-gitops"
+              : config.gitops.repository_url,
           },
         },
       },
@@ -273,13 +276,16 @@ describe("Advanced settings — Allow only Android zero-touch enrollments", () =
   it("is disabled without the Android MDM tooltip in GitOps mode", async () => {
     const { user } = renderAdvanced({
       gitOpsModeEnabled: true,
-      mdm: { android_enabled_and_configured: true },
+      mdm: { android_enabled_and_configured: false },
     });
 
     expect(getCheckbox()).toBeDisabled();
 
     await user.hover(screen.getByText(LABEL));
 
+    expect(await screen.findByRole("link", { name: "YAML" })).toBeVisible();
+    // Both wrappers open on a 250ms group-hover timer, so let the inner one fire too.
+    await new Promise((resolve) => setTimeout(resolve, 300));
     expect(
       screen.queryByRole("link", { name: "Android MDM" })
     ).not.toBeInTheDocument();
