@@ -9,8 +9,8 @@ import DataError from "components/DataError";
 import EmptyState from "components/EmptyState";
 import MainContent from "components/MainContent";
 import PageDescription from "components/PageDescription";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import PremiumFeatureMessage from "components/PremiumFeatureMessage";
-import Spinner from "components/Spinner";
 import { AppContext } from "context/app";
 import { IMdmVppToken } from "interfaces/mdm";
 import PATHS from "router/paths";
@@ -150,7 +150,7 @@ const VppPage = ({ router }: IVppPageProps) => {
     }
 
     if (isLoading) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     // TODO: error UI

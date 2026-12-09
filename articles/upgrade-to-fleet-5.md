@@ -731,7 +731,7 @@ GitHub issue: [#57406](https://github.com/fleetdm/fleet/issues/57406)
 | Fleet 4 | Fleet 5 |
 |:--|:--|
 | Certificate authorities (CAs) of different types can share a name | Every CA needs a unique name, ignoring case, in [Connect certificate authority](https://fleetdm.com/docs/rest-api/rest-api#connect-certificate-authority-ca) and [Update certificate authority](https://fleetdm.com/docs/rest-api/rest-api#update-certificate-authority-ca) |
-| A name that's already used returns `400` in Connect certificate authority and `409` in Update certificate authority | Both return `422` |
+| A name that's already used returns `400` in Connect certificate authority and `409` in Update certificate authority | Both return `409` |
 
 #### What to do
 
@@ -739,7 +739,7 @@ Change these before you upgrade.
 
 1. Call [List certificate authorities](https://fleetdm.com/docs/rest-api/rest-api#list-certificate-authorities-cas), find CAs that share a `name` (ignoring case), and rename them.
 2. Update the configuration profiles that reference them.
-3. If your scripts or integrations check for a `400` or `409` when a CA name is taken, check for `422` instead.
+3. If your scripts or integrations check for a `400` when Connect certificate authority rejects a name that's already used, check for `409` instead.
 
 GitHub issue: [#56271](https://github.com/fleetdm/fleet/issues/56271)
 
@@ -1516,6 +1516,8 @@ By default, manual enrollment profiles you downloaded before the upgrade stop wo
 1. If you use the [manual enrollment profile endpoint](https://fleetdm.com/docs/rest-api/rest-api#get-manual-enrollment-profile), set `mdm.apple_scep_static_challenge_enabled` (`FLEET_MDM_APPLE_SCEP_STATIC_CHALLENGE_ENABLED`) to `true`.
    - That turns the static SCEP challenge back on for all Apple MDM enrollments, so anyone with the challenge can turn on MDM for any host.
    - Manual enrollment profiles you downloaded before the upgrade work again.
+1. If a fleet requires [IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication), don't send end users a manual enrollment profile. Have them [turn on MDM from **My device**](https://fleetdm.com/guides/apple-mdm-setup#turn-on-mdm-on-a-host) instead. The `/enroll` link it opens asks them to sign in with your IdP and works with the setting off.
+1. If your automatic enrollment profile's `configuration_web_url` points to a [custom web application](https://github.com/fleetdm/fleet/blob/main/docs/Contributing/mdm/custom-configuration-web-url.md) that sends end users a manual enrollment profile, set `mdm.apple_scep_static_challenge_enabled` to `true`. Otherwise, the application can't get the profile, and Macs can't turn on MDM in Setup Assistant.
 
 GitHub issue: [#54190](https://github.com/fleetdm/fleet/issues/54190)
 

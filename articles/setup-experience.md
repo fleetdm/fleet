@@ -262,6 +262,8 @@ Add setup experience software:
 
 To see the end user experience on iOS/iPadOS, check out the [iOS video](https://www.youtube.com/shorts/_XXNGrQPqys) and [iPadOS video](https://www.youtube.com/shorts/IIzo4NyUolM)
 
+On company-owned Android hosts, add Chrome and other built-in Google apps with high-priority updates turned on, so they update right after setup. Learn how in the [app store apps guide](https://fleetdm.com/guides/install-app-store-apps#update-built-in-apps-after-setup).
+
 Fleet retries failed installs automatically. Learn more in [Software install retries](#software-install-retries). Before you add App Store (VPP) apps or Python (`.py`) packages, see [App Store (VPP) apps in setup experience](#app-store-vpp-apps-in-setup-experience) and [Python (.py) packages on macOS](#python-py-packages-on-macos). If a host gets stuck, see [Host stuck during setup experience](#host-stuck-during-setup-experience).
 
 ### Stop setup on failed software installs
