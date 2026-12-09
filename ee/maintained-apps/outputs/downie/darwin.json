@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.13.6",
+      "version": "4.13.8",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.charliemonroe.Downie-4';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.charliemonroe.Downie-4' AND version_compare(bundle_short_version, '4.13.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.charliemonroe.Downie-4' AND version_compare(bundle_short_version, '4.13.8') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.charliemonroe.Downie-4' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://software.charliemonroe.net/trial/downie/v4/Downie_4_5312.dmg",
+      "installer_url": "https://software.charliemonroe.net/trial/downie/v4/Downie_4_5320.dmg",
       "install_script_ref": "0857d18d",
       "uninstall_script_ref": "b64767a8",
-      "sha256": "c19ed605a32c6d326e2050b7c3392a1f29197a4acc69009a3168c6b6fe5b4b4b",
+      "sha256": "07a340f9b7027010cd4f6f629e242339d99cbf25cc50010b9c90a2b78b3bc545",
       "default_categories": [
         "Productivity"
       ]
