@@ -723,7 +723,7 @@ Ordered to match the Fleet UI's Software library. Click any underlined term for 
 | **[VPP](glossary:vpp) (iOS/iPadOS)** | Apple VPP API | Apple | [APNs](glossary:apns) → Apple MDM InstallApplication → Apple CDN | host_vpp_software_installs |
 | **Managed Google Play** | Google Play catalog | Google | [AMAPI](glossary:amapi) policy update → Google → Play Store | host_vpp_software_installs (platform='android') |
 | **Custom installer** | Admin-uploaded | Fleet | [osqueryd](glossary:osqueryd) config poll + [fleetd](glossary:fleetd) scripts | host_software_installs |
-| **In-house apps** | Admin-uploaded IPA | Fleet | [APNs](glossary:apns) → InstallEnterpriseApplication → Fleet CDN | host_in_house_software_installs |
+| **In-house apps** | Admin-uploaded IPA | Fleet | [APNs](glossary:apns) → InstallApplication → Fleet CDN | host_in_house_software_installs |
 | **Scripts** | Admin-authored (bash / zsh / powershell) | Fleet | [osqueryd](glossary:osqueryd) config poll + [fleetd](glossary:fleetd) execution | host_script_results |
 
 ### Shared infrastructure
@@ -968,7 +968,7 @@ Nearly identical. iPadOS adds a few multi-user features (Shared iPad) that affec
     label: "Software: In-house apps",
     category: "Software installs",
     one_liner:
-      "Private IPAs (iOS) or installers that Fleet owns the bytes for. Delivered via Apple MDM InstallEnterpriseApplication.",
+      "Private IPAs (iOS) or installers that Fleet owns the bytes for. Delivered via Apple MDM InstallApplication with a Fleet-hosted manifest URL.",
     repoPaths: [
       "server/service/software_installers.go",
       "server/datastore/mysql/in_house_apps.go",
@@ -992,7 +992,7 @@ In-house apps require Apple's **Enterprise Developer Program** account and must 
 2. **Admin assigns to a fleet**: software_titles row + association.
 3. **Admin clicks Install**: host_in_house_software_installs row + in_house_app_upcoming_activities entry.
 4. **APNs push** wakes the device.
-5. **Device MDM check-in**: Fleet sends \`InstallEnterpriseApplication\` with a Fleet-served manifest URL + expected IPA hash.
+5. **Device MDM check-in**: Fleet sends \`InstallApplication\` with a Fleet-served manifest URL + expected IPA hash. (InstallEnterpriseApplication is the cousin command used for macOS .pkg installs; IPAs use InstallApplication.)
 6. **Device downloads from Fleet**: OS MDM client fetches manifest and IPA bytes from Fleet's endpoint.
 7. **Device installs**: OS validates signature against the enterprise cert and installs.
 8. **MDM ACK**: device reports status.

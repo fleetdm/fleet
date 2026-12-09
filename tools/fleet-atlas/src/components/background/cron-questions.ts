@@ -110,17 +110,17 @@ export const CRON_QUESTIONS: CronQuestion[] = [
     id: "vpp-install-stuck",
     difficulty: 5,
     question:
-      "A VPP install is stuck in pending for 90 seconds. Which cron drives the license assignment half of the flow?",
+      "A VPP install is stuck in pending for 90 seconds. Which cron is most likely to unblock it by waking the device?",
     options: [
       "refresh_vpp_app_versions",
-      "integrations (drains the apple_software worker)",
+      "integrations",
       "mdm_apple_profile_manager",
-      "apple_mdm_apns_sweep",
+      "apple_mdm_apns_pusher (or apple_mdm_apns_sweep)",
     ],
-    correctIndex: 1,
+    correctIndex: 3,
     explanation:
-      "The `apple_software` worker job calls Apple's VPP API to assign the license. The `integrations` cron (every minute) drains the worker queue that enqueues it. APNs push happens AFTER license assignment succeeds.",
-    cronName: "integrations",
+      "The InstallApplication MDM command is queued during activity activation (synchronous with the admin's Install click, no cron) and includes the VPP license assignment. The apple_mdm_apns_pusher cron (1m) then sends an APNs wake to the device so it pulls the queued command from Fleet. The apple_software worker runs LATER to verify installs via InstalledApplicationList — it doesn't assign or dispatch.",
+    cronName: "apple_mdm_apns_pusher",
   },
   {
     id: "activity-stream-delay",
@@ -227,13 +227,13 @@ export const CRON_QUESTIONS: CronQuestion[] = [
       "What's the difference between the `apple_mdm_worker` cron (~10s) and the `apple_software` worker job?",
     options: [
       "They're the same thing",
-      "`apple_mdm_worker` is a FAST schedule that drains worker jobs; `apple_software` is one of the JOB TYPES that gets drained (specifically VPP license-assignment)",
+      "`apple_mdm_worker` is a FAST schedule that drains worker jobs; `apple_software` is one of the JOB TYPES that gets drained (it VERIFIES VPP installs after the fact via InstalledApplicationList)",
       "`apple_mdm_worker` is for Apple-silicon only",
       "`apple_software` is deprecated",
     ],
     correctIndex: 1,
     explanation:
-      "`apple_mdm_worker` is a schedule that polls the jobs table; `apple_software` is a job type (VPP license assignment) handled when the queue tick fires. Confusing because both share a prefix.",
+      "`apple_mdm_worker` is a schedule that polls the jobs table; `apple_software` is a job type handled when the queue tick fires. It verifies VPP installs via InstalledApplicationList — it does NOT assign VPP licenses or dispatch installs (those happen during activity activation). Confusing because both share a prefix.",
   },
   {
     id: "activity-aging-drops",

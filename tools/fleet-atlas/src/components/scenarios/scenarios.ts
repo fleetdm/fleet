@@ -1071,7 +1071,7 @@ export const SCENARIOS: Scenario[] = [
         t: "T+Xm",
         actor: "Fleet Service",
         action:
-          "When all required titles installed and all setup scripts finished, Fleet releases the device from 'awaiting configuration' via the Apple DDM activation.",
+          "When all required titles installed and all setup scripts finished, Fleet enqueues the Apple MDM DeviceConfigured command (see server/mdm/apple/release_device.go) and clears the host's awaiting-configuration flag.",
       },
       {
         t: "T+Xm+1s",
@@ -1081,7 +1081,7 @@ export const SCENARIOS: Scenario[] = [
       },
     ],
     takeaway:
-      "Setup experience is three normal mechanisms stacked: MDM bootstrap, standard software install, and DDM-based release. The hard part is coordination (the device is literally paused waiting). If setup experience hangs, the stuck step is almost always one specific installer or script that silently exited non-zero; check setup_experience_status_results for the row that never flipped to success.",
+      "Setup experience is three normal mechanisms stacked: MDM bootstrap, standard software install, and the DeviceConfigured release command. The hard part is coordination (the device is literally paused waiting). If setup experience hangs, the stuck step is almost always one specific installer or script that silently exited non-zero; check setup_experience_status_results for the row that never flipped to success.",
     tags: ["software", "apple", "mdm", "onboarding"],
   },
   {

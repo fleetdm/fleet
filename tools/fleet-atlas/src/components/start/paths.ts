@@ -9,7 +9,8 @@ export type PathKind = "role" | "team";
 export type AssessmentRef = {
   // Which quiz surface + bucket slug within it.
   // For "tracer", bucketSlug is the tracer slug (e.g. "list-hosts").
-  surface: "glossary" | "architecture" | "tracer";
+  // For "roles", bucketSlug is "rbac-can-do-that".
+  surface: "glossary" | "architecture" | "tracer" | "roles";
   bucketSlug: string;
   bucketLabel: string;
 };
@@ -36,6 +37,7 @@ export const PATHS: RolePath[] = [
       { surface: "architecture", bucketSlug: "gitops", bucketLabel: "GitOps map" },
       { surface: "tracer", bucketSlug: "list-hosts", bucketLabel: "GET /hosts. Order the steps" },
       { surface: "tracer", bucketSlug: "install-software-title", bucketLabel: "POST /install. Order the steps" },
+      { surface: "roles", bucketSlug: "rbac-can-do-that", bucketLabel: "Roles (RBAC) quiz" },
     ],
     steps: [
       {
@@ -47,6 +49,11 @@ export const PATHS: RolePath[] = [
         label: "Backend conventions",
         href: "/backend-conventions",
         why: "The house conventions. ctxerr, authz, datastore interface, DBReader vs DBWriter. Read these before you open a PR.",
+      },
+      {
+        label: "Roles (RBAC)",
+        href: "/roles",
+        why: "Every endpoint calls authz.Authorize. Learn the six roles and their capability matrix before writing one.",
       },
       {
         label: "Request tracer: List hosts",
@@ -92,6 +99,7 @@ export const PATHS: RolePath[] = [
       { surface: "architecture", bucketSlug: "gitops", bucketLabel: "GitOps map" },
       { surface: "tracer", bucketSlug: "list-hosts", bucketLabel: "GET /hosts. Order the steps" },
       { surface: "tracer", bucketSlug: "install-software-title", bucketLabel: "POST /install. Order the steps" },
+      { surface: "roles", bucketSlug: "rbac-can-do-that", bucketLabel: "Roles (RBAC) quiz" },
     ],
     steps: [
       {
@@ -129,6 +137,11 @@ export const PATHS: RolePath[] = [
         href: "/subsystems/auth-sessions",
         why: "How your Authorization header gets turned into a user. Critical for debugging 401s.",
       },
+      {
+        label: "Roles (RBAC)",
+        href: "/roles",
+        why: "The user's role decides what UI they see and which actions render as enabled. The matrix maps API capabilities to the six roles.",
+      },
     ],
   },
   {
@@ -144,6 +157,7 @@ export const PATHS: RolePath[] = [
       { surface: "glossary", bucketSlug: "mdm", bucketLabel: "MDM (glossary)" },
       { surface: "tracer", bucketSlug: "list-hosts", bucketLabel: "GET /hosts. Order the steps" },
       { surface: "tracer", bucketSlug: "install-software-title", bucketLabel: "POST /install. Order the steps" },
+      { surface: "roles", bucketSlug: "rbac-can-do-that", bucketLabel: "Roles (RBAC) quiz" },
     ],
     steps: [
       {
@@ -175,6 +189,11 @@ export const PATHS: RolePath[] = [
         label: "Backend conventions",
         href: "/backend-conventions",
         why: "What reviewers flag; good context when writing bug reports.",
+      },
+      {
+        label: "Roles (RBAC)",
+        href: "/roles",
+        why: "Many bugs are role-dependent. The matrix lets you set up a repro matrix per role.",
       },
     ],
   },
@@ -250,6 +269,7 @@ export const PATHS: RolePath[] = [
       { surface: "glossary", bucketSlug: "mdm", bucketLabel: "MDM (glossary)" },
       { surface: "architecture", bucketSlug: "software", bucketLabel: "Software installs map" },
       { surface: "architecture", bucketSlug: "mdm", bucketLabel: "MDM map" },
+      { surface: "roles", bucketSlug: "rbac-can-do-that", bucketLabel: "Roles (RBAC) quiz" },
     ],
     steps: [
       {
@@ -282,6 +302,11 @@ export const PATHS: RolePath[] = [
         href: "/background/cron",
         why: "Explains delay windows. 'Why does the vuln show up an hour late?' lives here.",
       },
+      {
+        label: "Roles (RBAC)",
+        href: "/roles",
+        why: "Which role sees which UI is a core design constraint. The matrix maps each capability.",
+      },
     ],
   },
   {
@@ -296,6 +321,7 @@ export const PATHS: RolePath[] = [
       { surface: "architecture", bucketSlug: "mdm", bucketLabel: "MDM map" },
       { surface: "architecture", bucketSlug: "software", bucketLabel: "Software installs map" },
       { surface: "architecture", bucketSlug: "gitops", bucketLabel: "GitOps map" },
+      { surface: "roles", bucketSlug: "rbac-can-do-that", bucketLabel: "Roles (RBAC) quiz" },
     ],
     steps: [
       {
@@ -333,6 +359,11 @@ export const PATHS: RolePath[] = [
         href: "/architecture/maps",
         why: "For scoping GitOps-based implementations and troubleshooting admin-reported drift.",
       },
+      {
+        label: "Roles (RBAC)",
+        href: "/roles",
+        why: "Tickets and scoping calls both ask 'who can do X?' The matrix answers for all six roles with code anchors.",
+      },
     ],
   },
   {
@@ -346,6 +377,7 @@ export const PATHS: RolePath[] = [
       { surface: "glossary", bucketSlug: "mdm", bucketLabel: "MDM (glossary)" },
       { surface: "architecture", bucketSlug: "software", bucketLabel: "Software installs map" },
       { surface: "architecture", bucketSlug: "mdm", bucketLabel: "MDM map" },
+      { surface: "roles", bucketSlug: "rbac-can-do-that", bucketLabel: "Roles (RBAC) quiz" },
     ],
     steps: [
       {
@@ -378,6 +410,11 @@ export const PATHS: RolePath[] = [
         href: "/subsystems",
         why: "The two product pillars most customers care about day-to-day.",
       },
+      {
+        label: "Roles (RBAC)",
+        href: "/roles",
+        why: "Customers routinely ask 'who on my team can do X?' This matrix gives the authoritative answer per role.",
+      },
     ],
   },
   {
@@ -392,6 +429,7 @@ export const PATHS: RolePath[] = [
       { surface: "architecture", bucketSlug: "mdm", bucketLabel: "MDM map" },
       { surface: "architecture", bucketSlug: "software", bucketLabel: "Software installs map" },
       { surface: "architecture", bucketSlug: "gitops", bucketLabel: "GitOps map" },
+      { surface: "roles", bucketSlug: "rbac-can-do-that", bucketLabel: "Roles (RBAC) quiz" },
     ],
     steps: [
       {
@@ -429,6 +467,11 @@ export const PATHS: RolePath[] = [
         href: "/glossary/terms",
         why: "Industry acronym fluency. Investor, analyst, and partner conversations use every one.",
       },
+      {
+        label: "Roles (RBAC)",
+        href: "/roles",
+        why: "Fleet's role model is a differentiator vs competing MDMs. Know the six roles and where they map to typical IT staffing.",
+      },
     ],
   },
   {
@@ -442,6 +485,7 @@ export const PATHS: RolePath[] = [
       { surface: "glossary", bucketSlug: "non-coding", bucketLabel: "Non-coding (glossary)" },
       { surface: "architecture", bucketSlug: "software", bucketLabel: "Software installs map" },
       { surface: "architecture", bucketSlug: "mdm", bucketLabel: "MDM map" },
+      { surface: "roles", bucketSlug: "rbac-can-do-that", bucketLabel: "Roles (RBAC) quiz" },
     ],
     steps: [
       {
@@ -468,6 +512,11 @@ export const PATHS: RolePath[] = [
         label: "Architecture map (MDM view)",
         href: "/architecture/maps",
         why: "The biggest buyer concern area. Enough to answer DEP/VPP/DDM questions on your own.",
+      },
+      {
+        label: "Roles (RBAC)",
+        href: "/roles",
+        why: "Buyers ask who on their team can do what. Six roles with code anchors; sounds expert without hand-waving.",
       },
     ],
   },
@@ -515,7 +564,7 @@ export const TEAMS: RolePath[] = [
       {
         label: "Scenario: Setup experience install",
         href: "/scenarios/setup-experience-install",
-        why: "DEP + bootstrap + required apps + DDM release. Your most complex flow.",
+        why: "DEP + bootstrap + required apps + DeviceConfigured release. Your most complex flow.",
       },
       {
         label: "Background work: Queues",

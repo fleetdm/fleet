@@ -712,7 +712,7 @@ When Fleet is built with the Enterprise wrapper (every production binary), \`ee/
 1. Runs authz against the host and the title.
 2. Loads the title and branches on type:
    - **Custom installer** → svc.insertSoftwareInstallation
-   - **VPP app** → svc.insertVPPAppInstall (plus apple_software worker enqueue)
+   - **VPP app** → svc.insertVPPAppInstall (the InstallApplication MDM command with VPP license assignment is queued during activity activation via nanoEnqueueVPPInstall; the apple_software worker is enqueued too but only for post-install verification)
    - **FMA** → resolves to a custom installer under the hood
    - **In-house app** → svc.insertInHouseAppInstall
 
@@ -727,7 +727,7 @@ Each branch writes to \`upcoming_activities\` and a per-type companion row (\`so
         layer: "Datastore",
         title: "Multi-table write: upcoming_activities + per-type",
         narrative: `
-The install intent is persisted across multiple tables in one transaction. On success the admin sees a pending row immediately. The device-side delivery is driven separately by osquery polling (for custom + FMA + in-house) or by the apple_software worker (for VPP).
+The install intent is persisted across multiple tables in one transaction. On success the admin sees a pending row immediately. Device-side delivery is driven separately: custom / FMA installers ride fleetd's Orbit /config endpoint (change-notification + fallback poll); in-house IPAs and VPP apps are queued as InstallApplication MDM commands during activity activation and the device is woken via APNs. The apple_software worker runs independently afterwards to verify VPP installs — it does not dispatch them.
 `,
         technicalHelp: {
           technical: "A single mutation touches multiple tables inside one DB transaction. If the transaction fails, nothing is partially-visible.",

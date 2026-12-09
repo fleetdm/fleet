@@ -29,7 +29,7 @@ export const INHOUSE_INSTALL_STEPS: SortStep[] = [
   {
     key: "mdm-command",
     actor: "Fleet",
-    text: "Device checks in; Fleet responds with an InstallEnterpriseApplication command carrying a Fleet-served manifest URL + expected IPA hash.",
+    text: "Device checks in; Fleet responds with an InstallApplication command carrying a Fleet-served manifest URL + expected IPA hash. (The macOS pkg equivalent is InstallEnterpriseApplication; for IPAs Fleet uses InstallApplication.)",
   },
   {
     key: "device-downloads",

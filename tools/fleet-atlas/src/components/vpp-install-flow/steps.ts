@@ -1,8 +1,10 @@
 import type { SortStep } from "@/components/flow-sorts/SortQuiz";
 
-// VPP install flow: Fleet never touches the app bytes. Fleet tells Apple to
-// assign a volume license, Apple pushes the install, device acks back through
-// MDM. The license-assign step is the one everyone forgets.
+// VPP install flow: Fleet never touches the app bytes. During activity
+// activation Fleet queues an InstallApplication MDM command (which carries
+// the VPP license assignment) and the APNs cron wakes the device to pull it.
+// The apple_software worker runs LATER to verify the install, not to dispatch
+// it — a common point of confusion.
 
 export const VPP_INSTALL_STEPS: SortStep[] = [
   {
@@ -16,28 +18,28 @@ export const VPP_INSTALL_STEPS: SortStep[] = [
     text: "Service recognizes the title is VPP-backed; writes upcoming_activities + vpp_app_upcoming_activities with status=pending.",
   },
   {
-    key: "worker-calls-vpp-api",
+    key: "activation-queues-command",
     actor: "Fleet",
-    text: "The apple_software worker job picks up the row and calls Apple's VPP API: 'assign this app license to this device identifier.'",
+    text: "During activity activation, nanoEnqueueVPPInstall builds the InstallApplication MDM command (with the VPP license assignment) and inserts it into nano_commands. host_vpp_software_installs row is written at the same time.",
   },
   {
-    key: "apple-pushes-install",
-    actor: "Apple",
-    text: "Apple accepts the assignment and sends an InstallApplication MDM command to the device via APNs.",
+    key: "apns-wake",
+    actor: "Fleet",
+    text: "apple_mdm_apns_pusher cron sends an APNs push to wake the device; APNs is a doorbell, not a channel for the command itself.",
   },
   {
-    key: "device-downloads",
+    key: "device-pulls-command",
     actor: "Device",
-    text: "Device wakes, downloads the app from Apple's App Store CDN, installs it, ACKs via MDM.",
+    text: "Device wakes, checks in to Fleet's Apple MDM endpoint, receives the queued InstallApplication, downloads the app from Apple's App Store CDN using the assigned license, installs, and ACKs via MDM.",
   },
   {
     key: "fleet-updates-status",
     actor: "Fleet",
-    text: "On MDM ACK, Fleet updates host_vpp_software_installs to installed.",
+    text: "On MDM ACK, Fleet updates host_vpp_software_installs to installed or failed.",
   },
   {
-    key: "detail-queries-refresh",
-    actor: "Device",
-    text: "Next osquery detail-queries refresh host_software; Fleet's software inventory now reflects the install.",
+    key: "worker-verifies",
+    actor: "Fleet",
+    text: "Separately, the apple_software worker job (server/worker/vpp_verification.go) calls InstalledApplicationList to VERIFY the install really landed — a second, independent confirmation on top of the MDM ACK. The worker does NOT dispatch or license-assign.",
   },
 ];

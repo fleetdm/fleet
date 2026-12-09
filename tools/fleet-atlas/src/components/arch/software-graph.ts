@@ -205,7 +205,7 @@ export const SOFTWARE_NODES: ArchNode[] = [
     group: "mdm",
     premium: true,
     blurb:
-      "apple_mdm_apns_pusher cron sends APNs; device wakes and pulls InstallEnterpriseApplication / InstallApplication.",
+      "apple_mdm_apns_pusher cron sends APNs; device wakes and pulls InstallApplication (IPAs + VPP) or InstallEnterpriseApplication (macOS pkgs).",
     repoPaths: [{ path: "server/mdm/apple/" }],
     x: COL * 2.5,
     y: ROW * 4,
@@ -436,9 +436,9 @@ export const SOFTWARE_EDGES: ArchEdge[] = [
     to: "sw-delivery-apns",
     label: "VPP / in-house IPA",
     tooltip:
-      "For VPP apps and in-house IPAs, the queue is drained by the apple_mdm_apns_pusher cron (1m). Each pending install gets an APNs push that wakes the device, which then pulls the InstallApplication (VPP) or InstallEnterpriseApplication (in-house) MDM command.",
+      "For VPP apps and in-house IPAs, the queue is drained by the apple_mdm_apns_pusher cron (1m). Each pending install gets an APNs push that wakes the device, which then pulls the InstallApplication MDM command (used for both VPP and in-house IPAs).",
     techHelp:
-      "Two distinct Apple MDM commands with very different semantics:\n\n- **InstallApplication**: for VPP apps. Device downloads from the App Store CDN using an assigned volume license.\n- **InstallEnterpriseApplication**: for private IPAs. Fleet hosts the IPA, device downloads directly from Fleet.\n\nDifferent wire format, different auth, different storage path. Fleet picks which command based on the title's type.",
+      "InstallApplication is the Apple MDM command Fleet uses for both VPP apps and in-house IPAs. Fleet distinguishes them by the manifest/payload it builds:\n\n- **VPP**: a volume-license assignment is attached; the device downloads from the App Store CDN.\n- **In-house (.ipa)**: Fleet includes a manifest URL pointing at Fleet's own CDN; the device downloads the IPA bytes directly from Fleet.\n\nThe cousin command InstallEnterpriseApplication is reserved for macOS .pkg installs (e.g. the bootstrap package during setup experience), not IPAs.",
   },
   {
     from: "sw-queue-upcoming",

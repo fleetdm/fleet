@@ -18,7 +18,7 @@ export const SSO_SAML_STEPS: SSOStep[] = [
   {
     key: "fleet-redirect",
     actor: "Fleet",
-    text: "Fleet responds with a 302 to the IdP with a signed SAML AuthnRequest.",
+    text: "Fleet responds with a 302 to the IdP carrying an unsigned SAML AuthnRequest via HTTP-Redirect binding (see server/sso/authorization_request.go). The signature guarantee is on the SAML Response the IdP sends back, not the request Fleet sends out.",
   },
   {
     key: "idp-auth",

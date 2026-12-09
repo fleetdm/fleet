@@ -18,13 +18,13 @@ const RELATED_FLOW_QUIZZES: Array<{
     label: "VPP install: Flow order",
     href: "/subsystems/software-install-vpp-mac#vpp-install-sort",
     blurb:
-      "Seven steps from admin click through the apple_software worker job to Apple's App Store delivery.",
+      "Seven steps from admin click through activity activation (which queues the InstallApplication MDM command) to the device pulling it. The apple_software worker only runs later to verify.",
   },
   {
     label: "Custom installer: Lifecycle order",
     href: "/subsystems/software-install-custom#custom-install-sort",
     blurb:
-      "Nine steps. Pull-based through fleetd's osquery /config poll; no MDM in the picture.",
+      "Nine steps. Pull-based through fleetd's Orbit /api/fleet/orbit/config endpoint (change-notification + fallback poll). No MDM.",
   },
   {
     label: "Live query: Flow order",

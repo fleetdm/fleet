@@ -1,8 +1,8 @@
 import type { SortStep } from "@/components/flow-sorts/SortQuiz";
 
 // Setup experience: Fleet pre-installs apps during Mac setup assistant so new
-// devices arrive ready. The "awaiting_configuration" row + DDM release are
-// the Fleet-specific pieces.
+// devices arrive ready. The "awaiting_configuration" row + DeviceConfigured
+// release command are the Fleet-specific pieces.
 
 export const SETUP_EXPERIENCE_STEPS: SortStep[] = [
   {
@@ -38,7 +38,7 @@ export const SETUP_EXPERIENCE_STEPS: SortStep[] = [
   {
     key: "release-device",
     actor: "Fleet",
-    text: "When every required item reports success, Fleet releases the device via DDM (SetHostAwaitingConfiguration false).",
+    text: "When every required item reports success, Fleet enqueues the MDM DeviceConfigured command and clears the awaiting-configuration flag (see server/mdm/apple/release_device.go).",
   },
   {
     key: "login-screen",

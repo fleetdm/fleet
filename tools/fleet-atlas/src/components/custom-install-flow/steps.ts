@@ -2,8 +2,9 @@ import type { SortStep } from "@/components/flow-sorts/SortQuiz";
 
 // Custom installer lifecycle (.pkg / .msi / .deb / .exe). Fleet owns the
 // bytes; fleetd runs the three-script pattern on the device. This is the
-// pull-based path. No MDM involved, everything rides on the osquery poll
-// cycle.
+// pull-based path. No MDM involved; delivery rides on the Orbit
+// /api/fleet/orbit/config endpoint — fleetd polls it with a configurable
+// cadence and Fleet can also push change-notifications to shorten the gap.
 
 export const CUSTOM_INSTALL_STEPS: SortStep[] = [
   {
@@ -19,7 +20,7 @@ export const CUSTOM_INSTALL_STEPS: SortStep[] = [
   {
     key: "fleetd-config-poll",
     actor: "Device",
-    text: "On its next POST /api/osquery/config poll (~10s), fleetd sees the pending install work in the config response.",
+    text: "On its next GET /api/fleet/orbit/config call, fleetd sees the install in PendingSoftwareInstallerIDs. Fleet uses change-notification to prod fleetd to re-poll early when work is pending; a slower fallback poll catches changes that notifications missed.",
   },
   {
     key: "pre-install-query",
