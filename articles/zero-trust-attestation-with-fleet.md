@@ -38,7 +38,7 @@ The relevant Fleet API endpoint is [`GET /api/v1/fleet/hosts/{id}`](https://flee
 ### Self-remediation communication with Fleet Desktop
 What happens if a user is blocked? A complete zero trust device posture implementation has to let users know why they were blocked and what they can do to address it. 
 
-When writing a policy, Fleet includes a field called "remediation." This is where security and IT teams should include simple steps to resolve the issue. End users can find these remediation instructions in Fleet Desktop.
+When writing a policy, Fleet includes a field called "Resolution." This is where security and IT teams should include simple steps to resolve the issue. End users can find these remediation instructions in Fleet Desktop.
 
 [Fleet Desktop](https://fleetdm.com/announcements/fleet-desktop-says-hello-world) lives in the computer’s menu bar. Clicking the Fleet logo lets users access the My Device page, which provides timely data about their computer. For our purposes, we’ll focus on policies.
 
