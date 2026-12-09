@@ -197,7 +197,10 @@ func main() {
 		close(trayAppDisplayed)
 		log.Info().Msg("ready")
 
-		systray.SetTooltip("Fleet Desktop")
+		// No tooltip on macOS: macOS 27.2+ can leave menu bar tooltips stuck on screen.
+		if runtime.GOOS != "darwin" {
+			systray.SetTooltip("Fleet Desktop")
+		}
 
 		if runtime.GOOS == "linux" {
 			// Set a static title to ensure a consistent System Tray ID across
@@ -816,7 +819,10 @@ func runWithPermanentError(errorMessage string) {
 	onReady := func() {
 		log.Info().Msg("ready")
 
-		systray.SetTooltip("Fleet Desktop")
+		// No tooltip on macOS: macOS 27.2+ can leave menu bar tooltips stuck on screen.
+		if runtime.GOOS != "darwin" {
+			systray.SetTooltip("Fleet Desktop")
+		}
 
 		// Default to dark theme icon because this seems to be a better fit on Linux (Ubuntu at
 		// least). On macOS this is used as a template icon anyway.

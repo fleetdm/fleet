@@ -738,6 +738,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Justification:** `component_not_present`
 - **Timestamp:** 2026-01-30 09:25:41
 
+### [CVE-2026-135736](https://nvd.nist.gov/vuln/detail/CVE-2026-135736)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** The vulnerable code is the deband filter in libavfilter, which is not installed in the image. The ffmpeg libraries that are installed are transitive dependencies of Wine, and fleetdm/fleetctl functionality does not make use of ffmpeg.
+- **Products:** `fleetctl`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_present`
+- **Timestamp:** 2026-12-07 15:03:17
+
 ### [CVE-2026-13221](https://nvd.nist.gov/vuln/detail/CVE-2026-13221)
 - **Author:** @lucasmrod
 - **Status:** `not_affected`
@@ -745,6 +753,22 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Products:** `fleetctl`,`pkg:deb/debian/perl-base`
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-07-17 18:43:57
+
+### [CVE-2026-116375](https://nvd.nist.gov/vuln/detail/CVE-2026-116375)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetdm/fleetctl does not use Mbed TLS. The issue is in the TLS 1.3 handshake code of the Mbed TLS library (libmbedtls), which is not installed in the image. The libmbedcrypto16 package is an unused transitive dependency of Wine.
+- **Products:** `fleetctl`,`pkg:deb/debian/libmbedcrypto16`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:03:17
+
+### [CVE-2026-115490](https://nvd.nist.gov/vuln/detail/CVE-2026-115490)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetdm/fleetctl does not use Mbed TLS. The issue is in the TLS 1.3 handshake code of the Mbed TLS library (libmbedtls), which is not installed in the image. The libmbedcrypto16 package is an unused transitive dependency of Wine.
+- **Products:** `fleetctl`,`pkg:deb/debian/libmbedcrypto16`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:03:17
 
 ### [CVE-2026-102554](https://nvd.nist.gov/vuln/detail/CVE-2026-102554)
 - **Author:** @lucasmrod
@@ -1115,6 +1139,46 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-07-01 13:31:34
 
+### [CVE-2026-75146](https://nvd.nist.gov/vuln/detail/CVE-2026-75146)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-75144](https://nvd.nist.gov/vuln/detail/CVE-2026-75144)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-75143](https://nvd.nist.gov/vuln/detail/CVE-2026-75143)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-75142](https://nvd.nist.gov/vuln/detail/CVE-2026-75142)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-75141](https://nvd.nist.gov/vuln/detail/CVE-2026-75141)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
 ### [CVE-2026-71200](https://nvd.nist.gov/vuln/detail/CVE-2026-71200)
 - **Author:** @lucasmrod
 - **Status:** `not_affected`
@@ -1131,6 +1195,22 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-11-24 16:14:02
 
+### [CVE-2026-70632](https://nvd.nist.gov/vuln/detail/CVE-2026-70632)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-70628](https://nvd.nist.gov/vuln/detail/CVE-2026-70628)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
 ### [CVE-2026-66046](https://nvd.nist.gov/vuln/detail/CVE-2026-66046)
 - **Author:** @lucasmrod
 - **Status:** `not_affected`
@@ -1138,6 +1218,78 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Products:** `wix`,`pkg:deb/debian/libexpat1`
 - **Justification:** `vulnerable_code_cannot_be_controlled_by_adversary`
 - **Timestamp:** 2026-10-26 09:29:45
+
+### [CVE-2026-66041](https://nvd.nist.gov/vuln/detail/CVE-2026-66041)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-66040](https://nvd.nist.gov/vuln/detail/CVE-2026-66040)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-66039](https://nvd.nist.gov/vuln/detail/CVE-2026-66039)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-66036](https://nvd.nist.gov/vuln/detail/CVE-2026-66036)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-64835](https://nvd.nist.gov/vuln/detail/CVE-2026-64835)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-64834](https://nvd.nist.gov/vuln/detail/CVE-2026-64834)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-64833](https://nvd.nist.gov/vuln/detail/CVE-2026-64833)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-64832](https://nvd.nist.gov/vuln/detail/CVE-2026-64832)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-64830](https://nvd.nist.gov/vuln/detail/CVE-2026-64830)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
 
 ### [CVE-2026-6276](https://nvd.nist.gov/vuln/detail/CVE-2026-6276)
 - **Author:** @lucasmrod
@@ -1178,6 +1330,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Products:** `wix`,`pkg:deb/debian/libssh2-1t64`
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-10-26 09:29:45
+
+### [CVE-2026-58049](https://nvd.nist.gov/vuln/detail/CVE-2026-58049)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
 
 ### [CVE-2026-58016](https://nvd.nist.gov/vuln/detail/CVE-2026-58016)
 - **Author:** @lucasmrod
@@ -1763,6 +1923,118 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-10-26 09:29:44
 
+### [CVE-2026-137907](https://nvd.nist.gov/vuln/detail/CVE-2026-137907)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-135743](https://nvd.nist.gov/vuln/detail/CVE-2026-135743)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-135742](https://nvd.nist.gov/vuln/detail/CVE-2026-135742)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-135740](https://nvd.nist.gov/vuln/detail/CVE-2026-135740)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-135739](https://nvd.nist.gov/vuln/detail/CVE-2026-135739)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-135738](https://nvd.nist.gov/vuln/detail/CVE-2026-135738)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-135737](https://nvd.nist.gov/vuln/detail/CVE-2026-135737)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-135736](https://nvd.nist.gov/vuln/detail/CVE-2026-135736)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-135734](https://nvd.nist.gov/vuln/detail/CVE-2026-135734)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-135725](https://nvd.nist.gov/vuln/detail/CVE-2026-135725)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-135723](https://nvd.nist.gov/vuln/detail/CVE-2026-135723)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-135722](https://nvd.nist.gov/vuln/detail/CVE-2026-135722)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-135709](https://nvd.nist.gov/vuln/detail/CVE-2026-135709)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-135706](https://nvd.nist.gov/vuln/detail/CVE-2026-135706)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
 ### [CVE-2026-13221](https://nvd.nist.gov/vuln/detail/CVE-2026-13221)
 - **Author:** @lucasmrod
 - **Status:** `not_affected`
@@ -1778,6 +2050,142 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Products:** `wix`,`pkg:deb/debian/libtiff6`
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-07-27 17:21:36
+
+### [CVE-2026-125267](https://nvd.nist.gov/vuln/detail/CVE-2026-125267)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-125262](https://nvd.nist.gov/vuln/detail/CVE-2026-125262)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-125259](https://nvd.nist.gov/vuln/detail/CVE-2026-125259)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-125250](https://nvd.nist.gov/vuln/detail/CVE-2026-125250)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-125244](https://nvd.nist.gov/vuln/detail/CVE-2026-125244)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-125233](https://nvd.nist.gov/vuln/detail/CVE-2026-125233)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-125229](https://nvd.nist.gov/vuln/detail/CVE-2026-125229)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-125214](https://nvd.nist.gov/vuln/detail/CVE-2026-125214)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-125213](https://nvd.nist.gov/vuln/detail/CVE-2026-125213)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-125212](https://nvd.nist.gov/vuln/detail/CVE-2026-125212)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-125209](https://nvd.nist.gov/vuln/detail/CVE-2026-125209)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-125204](https://nvd.nist.gov/vuln/detail/CVE-2026-125204)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-125203](https://nvd.nist.gov/vuln/detail/CVE-2026-125203)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-125202](https://nvd.nist.gov/vuln/detail/CVE-2026-125202)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-125201](https://nvd.nist.gov/vuln/detail/CVE-2026-125201)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-124851](https://nvd.nist.gov/vuln/detail/CVE-2026-124851)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not decompress untrusted Zstandard data when using fleetdm/wix to generate MSI packages.
+- **Products:** `wix`,`pkg:deb/debian/libzstd1`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:26
+
+### [CVE-2026-124709](https://nvd.nist.gov/vuln/detail/CVE-2026-124709)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use OpenSSL (QUIC) when using fleetdm/wix to generate MSI packages.
+- **Products:** `wix`,`pkg:deb/debian/libssl3t64`,`pkg:deb/debian/openssl`,`pkg:deb/debian/openssl-provider-legacy`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:34
 
 ### [CVE-2026-119079](https://nvd.nist.gov/vuln/detail/CVE-2026-119079)
 - **Author:** @lucasmrod
@@ -1898,6 +2306,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Products:** `wix`,`pkg:deb/debian/apt`,`pkg:deb/debian/libapt-pkg7.0`
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-11-06 13:40:33
+
+### [CVE-2026-107494](https://nvd.nist.gov/vuln/detail/CVE-2026-107494)
+- **Author:** @nulmete
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use OpenSSL (QUIC) when using fleetdm/wix to generate MSI packages.
+- **Products:** `wix`,`pkg:deb/debian/libssl3t64`,`pkg:deb/debian/openssl`,`pkg:deb/debian/openssl-provider-legacy`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-07 15:10:34
 
 ### [CVE-2026-107364](https://nvd.nist.gov/vuln/detail/CVE-2026-107364)
 - **Author:** @lucasmrod

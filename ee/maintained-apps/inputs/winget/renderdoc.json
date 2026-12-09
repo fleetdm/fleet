@@ -1,0 +1,11 @@
+{
+  "name": "RenderDoc",
+  "slug": "renderdoc/windows",
+  "package_identifier": "BaldurKarlsson.RenderDoc",
+  "unique_identifier": "RenderDoc",
+  "open_process_names": ["qrenderdoc.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}
