@@ -11,7 +11,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"github.com/fleetdm/fleet/v4/pkg/str"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -3804,9 +3803,20 @@ func (r listMDMConfigProfilesResponse) Error() error { return r.Err }
 func listMDMConfigProfilesEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*listMDMConfigProfilesRequest)
 
+	labelIDs, labelErr := parseLabelIDsParam(ctx, "label_ids", req.LabelIDs)
+	excludeLabelIDs, excludeErr := parseLabelIDsParam(ctx, "exclude_label_ids", req.ExcludeLabelIDs)
+	if err := cmp.Or(labelErr, excludeErr); err != nil {
+		// The service never runs, so mark authz as checked; otherwise the
+		// missing-authorization guard replaces the 400.
+		if az, ok := authz_ctx.FromContext(ctx); ok {
+			az.SetChecked()
+		}
+		return &listMDMConfigProfilesResponse{Err: err}, nil
+	}
+
 	profs, meta, err := svc.ListMDMConfigProfiles(ctx, req.TeamID, fleet.MDMConfigProfileLabelFilter{
-		LabelIDs:        str.ParseUintList(req.LabelIDs),
-		ExcludeLabelIDs: str.ParseUintList(req.ExcludeLabelIDs),
+		LabelIDs:        labelIDs,
+		ExcludeLabelIDs: excludeLabelIDs,
 	}, req.ListOptions)
 	if err != nil {
 		return &listMDMConfigProfilesResponse{Err: err}, nil
@@ -3818,6 +3828,24 @@ func listMDMConfigProfilesEndpoint(ctx context.Context, request interface{}, svc
 		res.Profiles = []*fleet.MDMConfigProfilePayload{}
 	}
 	return &res, nil
+}
+
+// parseLabelIDsParam rejects any value that isn't a label ID, so that a
+// malformed filter fails instead of silently matching every profile.
+func parseLabelIDsParam(ctx context.Context, name, value string) ([]uint, error) {
+	if value == "" {
+		return nil, nil
+	}
+	parts := strings.Split(value, ",")
+	ids := make([]uint, 0, len(parts))
+	for _, p := range parts {
+		id, err := strconv.ParseUint(strings.TrimSpace(p), 10, 32)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, badRequestf("Invalid %s: %s", name, value))
+		}
+		ids = append(ids, uint(id))
+	}
+	return ids, nil
 }
 
 func (svc *Service) ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {

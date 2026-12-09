@@ -1186,6 +1186,15 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 	require.Equal(t, []string{"tF"}, listTeam2Names("exclude_label_ids", fmt.Sprint(lblBar.ID)))
 	require.Equal(t, []string{}, listTeam2Names("label_ids", fmt.Sprint(lblBaz.ID), "exclude_label_ids", fmt.Sprint(lblBar.ID)))
 	require.Equal(t, []string{"tG"}, listTeam2Names("label_ids", fmt.Sprint(lblBar.ID), "query", "tg"))
+	for _, params := range [][]string{
+		{"label_ids", "abc"},
+		{"label_ids", fmt.Sprintf("%d,1x", lblBar.ID)},
+		{"exclude_label_ids", fmt.Sprintf("%d,", lblBar.ID)},
+	} {
+		res := s.Do("GET", "/api/latest/fleet/configuration_profiles", nil, http.StatusBadRequest,
+			append([]string{"fleet_id", fmt.Sprint(tm2.ID)}, params...)...)
+		require.Contains(t, extractServerErrorText(res.Body), "Invalid "+params[0])
+	}
 
 	// get the specific include-all label-based profile returns the information
 	var getProfResp getMDMConfigProfileResponse
