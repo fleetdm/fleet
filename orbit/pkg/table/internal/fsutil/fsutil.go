@@ -394,6 +394,9 @@ var projectRootNames = []string{
 // per probe.
 type WalkedDir struct {
 	Path string
+	// Home is the home directory the walk started from. A reader uses it as
+	// the directory a file under Path must stay inside. Empty for ListDir.
+	Home string
 	// Project is true at or under a dev-project root (~/src, ~/Projects, ...)
 	// and false for the home itself and its other subtrees.
 	Project bool
@@ -522,6 +525,7 @@ func WalkHome(home string, probes []string) []WalkedDir {
 			return false
 		}
 		if d, ok := newWalkedDir(dir, entries, kept); ok {
+			d.Home = home
 			out = append(out, d)
 		}
 		return true
@@ -529,7 +533,7 @@ func WalkHome(home string, probes []string) []WalkedDir {
 	for _, root := range roots {
 		walkBounded(root, walkDepth, func(dir string, entries []fs.DirEntry, _ int) bool {
 			if d, ok := newWalkedDir(dir, entries, kept); ok {
-				d.Project = true
+				d.Project, d.Home = true, home
 				out = append(out, d)
 			}
 			return true

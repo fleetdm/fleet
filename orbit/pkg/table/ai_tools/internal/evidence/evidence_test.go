@@ -240,7 +240,7 @@ func TestClaudeJSONWithoutMCPIsNotAnMCPConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".claude.json"), []byte(`{"theme":"dark"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range detectMarkers(root, listDir(t, root)) {
+	for _, m := range detectMarkers(listDir(t, root)) {
 		if m == "mcp_config" {
 			t.Fatal("unrelated .claude.json produced an mcp_config marker")
 		}
@@ -250,7 +250,7 @@ func TestClaudeJSONWithoutMCPIsNotAnMCPConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	var found bool
-	for _, m := range detectMarkers(root, listDir(t, root)) {
+	for _, m := range detectMarkers(listDir(t, root)) {
 		if m == "mcp_config" {
 			found = true
 		}

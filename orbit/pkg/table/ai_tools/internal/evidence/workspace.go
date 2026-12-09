@@ -1,6 +1,7 @@
 package evidence
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,7 +21,8 @@ func scanWorkspaces(h homes.Home, dirs []fsutil.WalkedDir) []Workspace {
 		if _, dup := seen[root]; root == "" || dup {
 			return
 		}
-		markers := detectMarkers(h.Dir, d)
+		d.Home = h.Dir
+		markers := detectMarkers(d)
 		if len(markers) == 0 {
 			return
 		}
@@ -111,8 +113,11 @@ func hasQuickHint(d fsutil.WalkedDir) bool {
 
 // detectMarkers reads a directory's agent-shaped markers from its listing;
 // only nested paths and marker contents touch the disk.
-func detectMarkers(home string, d fsutil.WalkedDir) []string {
+func detectMarkers(d fsutil.WalkedDir) []string {
 	root := d.Path
+	// Marker files are read inside the user's home: a directory on the way
+	// (~/project/.claude) can be a link, and the scan runs as root.
+	home := cmp.Or(d.Home, d.Path)
 	var m []string
 	// Instructions
 	if slices.ContainsFunc(instructionMarkers, d.Exists) {
