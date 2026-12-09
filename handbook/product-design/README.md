@@ -196,7 +196,7 @@ Fleet has several brand fronts that need to be updated from time to time. Check 
 - The current pitch, found in the "Overall pitch" section of the [Why Fleet?](https://docs.google.com/document/d/1h8N9Icow6g-08EZPQMnbH-bDKDbXoPy-lwlUm9DiPJA/edit?tab=t.0) doc.
 - The current brand imagery, found in the [Imagery section of the brand guidelines](https://fleetdm.com/handbook/company/brand#imagery).
 
-### Notify Customer Success about new macOS and Windows features
+### Notify Customer Success about new Apple and Windows features
 
 Apple releases new major macOS versions every year (ex. [macOS Tahoe](https://fleetdm.com/announcements/fleet-supports-macos-26-tahoe-ios-26-and-ipados-26)).
 
