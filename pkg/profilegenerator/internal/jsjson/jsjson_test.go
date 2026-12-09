@@ -177,6 +177,8 @@ func TestToString(t *testing.T) {
 		`[1,null,[2,3],"x"]`: "1,,2,3,x",
 		`{"a":1}`:            "[object Object]",
 		`[]`:                 "",
+		`1e400`:              "Infinity",
+		`-1e400`:             "-Infinity",
 	} {
 		v, err := Parse([]byte(in))
 		require.NoError(t, err)
