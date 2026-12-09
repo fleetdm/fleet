@@ -2,7 +2,9 @@
 
 _Available in Fleet Premium_
 
-In Fleet, you can install Apple App Store apps on your macOS, iOS, and iPadOS hosts, including custom apps.
+In Fleet, you can install Apple App Store apps on your macOS, iOS, iPadOS, and tvOS hosts, including custom apps.
+
+> Self-service isn't available for tvOS apps. Apple TVs have no browser and no **My device** page.
 
 You can also manage which Google Play Store apps are available for self-service in your end user's Android work profiles. Google only allows free Google Play Store apps. [Paid apps aren't supported](https://www.androidenterprise.community/discussions/conversations/distributing-paid-apps/653).
 
@@ -104,7 +106,7 @@ To check an app before you add it, look at the ID at the end of its Microsoft St
 
 ### Apple (VPP)
 
-You can configure automatic updates for iOS and iPadOS apps:
+You can configure automatic updates for iOS, iPadOS, and tvOS apps:
 
 1. In Fleet, head to the **Software** page and select a fleet in the fleets dropdown.
 
@@ -496,4 +498,4 @@ To manage App Store apps using Fleet's best practice GitOps, check out the `app_
 <meta name="authorGitHubUsername" value="jahzielv">
 <meta name="category" value="guides">
 <meta name="publishedOn" value="2026-01-08">
-<meta name="description" value="Install Apple App Store, Google Play Store, and Microsoft Store apps on macOS, iOS, iPadOS, Android, and Windows hosts.">
+<meta name="description" value="Install Apple App Store, Google Play Store, and Microsoft Store apps on macOS, iOS, iPadOS, tvOS, Android, and Windows hosts.">
