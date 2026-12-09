@@ -2737,6 +2737,12 @@ const TAGGED_TEMPLATES = {
   disabledOnlyAppleBusinessEnrollment: () => {
     return <>disabled Apple Business only enrollment for Apple hosts.</>;
   },
+  enabledOnlyAndroidZeroTouchEnrollment: () => {
+    return <>enabled zero-touch only enrollment for Android hosts.</>;
+  },
+  disabledOnlyAndroidZeroTouchEnrollment: () => {
+    return <>disabled zero-touch only enrollment for Android hosts.</>;
+  },
   editedPatchDeadlineSettings: (activity: IActivity) => {
     const { details } = activity;
     if (!details) {
@@ -3379,6 +3385,12 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.DisabledAppleBusinessOnlyEnrollment: {
       return TAGGED_TEMPLATES.disabledOnlyAppleBusinessEnrollment();
+    }
+    case ActivityType.EnabledAndroidZeroTouchOnlyEnrollment: {
+      return TAGGED_TEMPLATES.enabledOnlyAndroidZeroTouchEnrollment();
+    }
+    case ActivityType.DisabledAndroidZeroTouchOnlyEnrollment: {
+      return TAGGED_TEMPLATES.disabledOnlyAndroidZeroTouchEnrollment();
     }
     default: {
       return TAGGED_TEMPLATES.defaultActivityTemplate(activity);

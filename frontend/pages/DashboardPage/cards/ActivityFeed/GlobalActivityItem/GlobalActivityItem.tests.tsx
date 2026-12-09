@@ -3748,6 +3748,36 @@ describe("Activity Feed", () => {
     ).toBeInTheDocument();
   });
 
+  it("renders enabled android zero-touch only enrollment activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.EnabledAndroidZeroTouchOnlyEnrollment,
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(
+      screen.getByText(
+        "enabled zero-touch only enrollment for Android hosts.",
+        {
+          exact: false,
+        }
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("renders disabled android zero-touch only enrollment activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.DisabledAndroidZeroTouchOnlyEnrollment,
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(
+      screen.getByText(
+        "disabled zero-touch only enrollment for Android hosts.",
+        { exact: false }
+      )
+    ).toBeInTheDocument();
+  });
+
   it("renders an 'unbound_host_from_idp_account' type activity", () => {
     const activity = createMockActivity({
       type: ActivityType.UnboundHostFromIdpAccount,
