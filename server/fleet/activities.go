@@ -3041,6 +3041,18 @@ func (a ActivityTypeDisabledAppleBusinessOnlyEnrollment) ActivityName() string {
 	return "disabled_apple_business_only_enrollment"
 }
 
+type ActivityTypeEnabledAndroidZeroTouchOnlyEnrollment struct{}
+
+func (a ActivityTypeEnabledAndroidZeroTouchOnlyEnrollment) ActivityName() string {
+	return "enabled_android_zero_touch_only_enrollment"
+}
+
+type ActivityTypeDisabledAndroidZeroTouchOnlyEnrollment struct{}
+
+func (a ActivityTypeDisabledAndroidZeroTouchOnlyEnrollment) ActivityName() string {
+	return "disabled_android_zero_touch_only_enrollment"
+}
+
 type ActivityTypeInstalledOptInConfigurationProfile struct {
 	HostID          uint   `json:"host_id"`
 	HostDisplayName string `json:"host_display_name"`

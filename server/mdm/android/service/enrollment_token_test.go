@@ -172,3 +172,82 @@ func TestCreateEnrollmentTokenUsesFleetDefaultPolicy(t *testing.T) {
 		})
 	}
 }
+
+// With only zero-touch enrollment allowed, QR code and work profile tokens are refused before any AMAPI call,
+// while a bad secret and an unconfigured server keep their earlier errors.
+func TestCreateEnrollmentTokenZeroTouchOnly(t *testing.T) {
+	cases := []struct {
+		name              string
+		validSecret       bool
+		androidConfigured bool
+		zeroTouchOnly     bool
+		fullyManaged      bool
+		wantStatus        int
+	}{
+		{name: "fully managed blocked", validSecret: true, androidConfigured: true, zeroTouchOnly: true, fullyManaged: true, wantStatus: http.StatusForbidden},
+		{name: "work profile blocked", validSecret: true, androidConfigured: true, zeroTouchOnly: true, wantStatus: http.StatusForbidden},
+		{name: "invalid secret keeps auth error", androidConfigured: true, zeroTouchOnly: true, wantStatus: http.StatusUnauthorized},
+		{name: "android not configured keeps conflict", validSecret: true, zeroTouchOnly: true, wantStatus: http.StatusConflict},
+		{name: "fully managed allowed when off", validSecret: true, androidConfigured: true, fullyManaged: true, wantStatus: http.StatusOK},
+		{name: "work profile allowed when off", validSecret: true, androidConfigured: true, wantStatus: http.StatusOK},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			androidAPIClient := android_mock.Client{}
+			androidAPIClient.InitCommonMocks()
+			androidAPIClient.EnterprisesEnrollmentTokensCreateFunc = func(_ context.Context, _ string, _ *androidmanagement.EnrollmentToken) (*androidmanagement.EnrollmentToken, error) {
+				return &androidmanagement.EnrollmentToken{Value: "token"}, nil
+			}
+
+			fleetDS := InitCommonDSMocks()
+			fleetDS.Store.VerifyEnrollSecretFunc = func(_ context.Context, _ string) (*fleet.EnrollSecret, error) {
+				if !c.validSecret {
+					return nil, &notFoundError{}
+				}
+				return &fleet.EnrollSecret{Secret: "secret"}, nil
+			}
+			fleetDS.Store.AppConfigFunc = func(_ context.Context) (*fleet.AppConfig, error) {
+				appCfg := &fleet.AppConfig{}
+				appCfg.MDM.AndroidEnabledAndConfigured = c.androidConfigured
+				appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment = c.zeroTouchOnly
+				return appCfg, nil
+			}
+			fleetDS.Store.GetEnterpriseFunc = func(_ context.Context) (*android.Enterprise, error) {
+				return &android.Enterprise{EnterpriseID: "LC00test"}, nil
+			}
+			fleetDS.Store.GetAllMDMConfigAssetsByNameFunc = func(_ context.Context, _ []fleet.MDMAssetName, _ sqlx.QueryerContext) (map[fleet.MDMAssetName]fleet.MDMConfigAsset, error) {
+				return map[fleet.MDMAssetName]fleet.MDMConfigAsset{fleet.MDMAssetAndroidFleetServerSecret: {Value: []byte("secret")}}, nil
+			}
+			fleetDS.Store.GetAndroidFleetDefaultPolicyChecksumsFunc = func(_ context.Context) (map[uint][]byte, error) {
+				return map[uint][]byte{0: []byte("checksum")}, nil
+			}
+			svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
+			require.NoError(t, err)
+
+			token, err := svc.CreateEnrollmentToken(t.Context(), "secret", "", c.fullyManaged)
+			if c.wantStatus == http.StatusOK {
+				require.NoError(t, err)
+				require.NotNil(t, token)
+				require.True(t, androidAPIClient.EnterprisesEnrollmentTokensCreateFuncInvoked)
+				return
+			}
+
+			require.Error(t, err)
+			require.False(t, androidAPIClient.EnterprisesEnrollmentTokensCreateFuncInvoked)
+			switch c.wantStatus {
+			case http.StatusForbidden:
+				var zeroTouchErr *fleet.ZeroTouchOnlyEnrollmentForbiddenError
+				require.ErrorAs(t, err, &zeroTouchErr)
+				require.Equal(t, http.StatusForbidden, zeroTouchErr.StatusCode())
+				require.Equal(t, "Android devices can only enroll via Android zero-touch. To enroll your device to Fleet, reach out to your IT admin.", err.Error())
+			case http.StatusUnauthorized:
+				var authFailed *fleet.AuthFailedError
+				require.ErrorAs(t, err, &authFailed)
+			case http.StatusConflict:
+				var statusErr interface{ Status() int }
+				require.ErrorAs(t, err, &statusErr)
+				require.Equal(t, http.StatusConflict, statusErr.Status())
+			}
+		})
+	}
+}
