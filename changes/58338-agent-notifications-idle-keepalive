@@ -1,0 +1,1 @@
+- Fixed Fleet logging an "agent notifications subscription failed" error and reconnecting to Redis after every hour without agent notifications when `websocket.transport_enabled` is on. The subscription now pings Redis every minute, so it stays connected while idle instead of reconnecting every hour and dropping the notifications published while it reconnected.
