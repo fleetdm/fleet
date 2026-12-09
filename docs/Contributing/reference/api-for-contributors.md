@@ -970,7 +970,7 @@ This endpoint is used to retrieve an Android enrollment token and enrollment URL
 
 #### Example
 
-`GET /api/v1/fleet/android/enterprise/enrollment_token?enroll_secret=0Z6IuKpKU4y7xl%2BZcrp2gPcMi1kKNs3p`
+`GET /api/v1/fleet/android_enterprise/enrollment_token?enroll_secret=0Z6IuKpKU4y7xl%2BZcrp2gPcMi1kKNs3p`
 
 ##### Default response
 
@@ -981,6 +981,24 @@ This endpoint is used to retrieve an Android enrollment token and enrollment URL
   "android_enrollment_token": "OJDDNCYSEZPAUZZOXHDF",
   "android_enrollment_url": "https://enterprise.google.com/android/enroll?et=OJDDNCYSEZPAUZZOXHDF",
   "android_enrollment_qrcode": "{\"android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME\":\"com.google.android.apps.work.clouddpc\/.receivers.CloudDeviceAdminReceiver\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM\":\"I9DvS1O5hXZ46mb01AlRjq4oJJGs2kuZcHvCkACEXlg\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION\":\"https:\/\/play.google.com\/managed\/downloadManagingApp?identifier=setup\",\"android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE\":{\"com.google.android.apps.work.clouddpc.EXTRA_ENROLLMENT_TOKEN\":\"OJDDNCYSEZPAUZZOXHDF\"}}"
+}
+```
+
+##### Zero-touch only enrollment
+
+When `mdm.only_allow_android_zero_touch_enrollment` is `true`, Fleet doesn't issue enrollment tokens for fully managed (QR code) or work profile enrollment. Zero-touch enrollment isn't affected.
+
+`Status: 403`
+
+```json
+{
+  "message": "Android devices can only enroll via Android zero-touch. To enroll your device to Fleet, reach out to your IT admin.",
+  "errors": [
+    {
+      "name": "base",
+      "reason": "Android devices can only enroll via Android zero-touch. To enroll your device to Fleet, reach out to your IT admin."
+    }
+  ]
 }
 ```
 
