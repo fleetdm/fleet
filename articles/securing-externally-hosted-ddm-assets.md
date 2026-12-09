@@ -17,6 +17,8 @@ Declarative device management (DDM) lets you define an asset once and reference 
 
 When a device processes this asset, it downloads the data from `DataURL` itself. That URL can live anywhere: a CDN, an S3 bucket behind a small service, or your own host. This is what "externally hosted assets" means. The data never passes through Fleet.
 
+> If you'd rather not host asset data yourself, you can [upload it to Fleet](https://fleetdm.com/guides/custom-os-settings#assets-code-com-apple-asset-code). Fleet only serves it to hosts enrolled in your Fleet server.
+
 That raises a problem. If the asset holds something sensitive, like a certificate or a credential, an open URL is a liability. Anyone who learns the URL could fetch the file. Even worse, a device enrolled in a different organization's Fleet server should not be able to read your assets.
 
 Apple solves this with the same mechanism it uses for the MDM protocol itself: the `Mdm-Signature` header. This guide explains how that header works and how your asset host can verify it, so only enrolled devices can download the data. It also covers mutual TLS (mTLS), an alternative that verifies the same identity certificate during the TLS handshake.
