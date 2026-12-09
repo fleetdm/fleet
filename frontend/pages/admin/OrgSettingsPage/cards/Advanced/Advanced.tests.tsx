@@ -291,6 +291,15 @@ describe("Advanced settings — Allow only Android zero-touch enrollments", () =
     ).not.toBeInTheDocument();
   });
 
+  it("is disabled in GitOps mode even when Android MDM is on", () => {
+    renderAdvanced({
+      gitOpsModeEnabled: true,
+      mdm: { android_enabled_and_configured: true },
+    });
+
+    expect(getCheckbox()).toBeDisabled();
+  });
+
   it("is hidden on Fleet Free", () => {
     renderAdvanced({
       tier: "free",
