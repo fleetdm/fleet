@@ -35,7 +35,7 @@ describe("generateTableData - host name row", () => {
     detail: "",
   };
 
-  it.each(["darwin", "ios", "ipados"])(
+  it.each(["darwin", "ios", "ipados", "tvos"])(
     "appends the host name row for %s hosts when os_settings.host_name is present",
     (platform) => {
       const mdmData = createMockHostMdmData({
@@ -57,7 +57,7 @@ describe("generateTableData - host name row", () => {
     }
   );
 
-  it.each(["darwin", "ios", "ipados"])(
+  it.each(["darwin", "ios", "ipados", "tvos"])(
     "does not append the host name row for %s hosts when os_settings.host_name is omitted",
     (platform) => {
       const mdmData = createMockHostMdmData();
@@ -70,7 +70,7 @@ describe("generateTableData - host name row", () => {
     }
   );
 
-  it.each(["darwin", "ios", "ipados"])(
+  it.each(["darwin", "ios", "ipados", "tvos"])(
     "does not append the host name row for %s hosts that are not enrolled in MDM",
     (platform) => {
       const mdmData = createMockHostMdmData({
@@ -150,7 +150,7 @@ describe("generateTableData - Linux disk encryption row", () => {
     },
   });
 
-  it.each(["ubuntu", "zorin", "rhel"])(
+  it.each(["ubuntu", "zorin", "rhel", "omarchy"])(
     "builds the disk encryption row for %s hosts",
     (platform) => {
       const rows = generateTableData(mdmData, platform) ?? [];
@@ -160,7 +160,7 @@ describe("generateTableData - Linux disk encryption row", () => {
     }
   );
 
-  it.each(["arch", "omarchy", "cachyos", "manjaro", "debian"])(
+  it.each(["arch", "cachyos", "manjaro", "debian"])(
     "builds no rows for %s hosts, which Fleet cannot escrow keys for",
     (platform) => {
       expect(generateTableData(mdmData, platform)).toBeNull();

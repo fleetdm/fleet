@@ -6,6 +6,8 @@ To use automatic enrollment (aka zero-touch) features on macOS, iOS, and iPadOS,
 
 To turn on MDM features on other platforms, head to the [Windows MDM setup](https://fleetdm.com/guides/windows-mdm-setup) or [Android MDM setup](https://fleetdm.com/guides/android-mdm-setup) guides. Migrating from another MDM solution? See the [macOS](https://fleetdm.com/guides/mdm-migration), [Windows](https://fleetdm.com/guides/windows-mdm-setup#automatic-windows-mdm-migration), and [Android BYOD](https://fleetdm.com/guides/android-byod-mdm-migration) migration guides.
 
+To manage Apple TVs after you finish setup, see [Manage Apple TVs with Fleet](https://fleetdm.com/guides/manage-apple-tvs-with-fleet).
+
 ## Turn on Apple MDM
 
 Apple uses Apple Push Notification service (APNs) APNs to authenticate and manage interactions between Fleet and hosts.
@@ -195,7 +197,7 @@ You can trigger policy automations right when MDM is turned on, because Fleet re
 
 2. Clicking **Turn on MDM** opens a new tab.
    - If [IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication) is enabled, the end user is prompted to sign in with your organization’s identity provider (IdP).
-   - If authentication is successful, or if IdP authentication is disabled, the end user is taken to a page with instructions to download the manual enrollment profile and install it on their macOS host.
+   - If authentication is successful, or if IdP authentication is disabled, the end user is taken to a page with instructions to download an enrollment profile and install it on their macOS host.
 
 ## Volume Purchasing Program (VPP)
 
@@ -209,11 +211,13 @@ Connect Fleet to VPP to deploy [Apple App Store apps](https://fleetdm.com/guides
 
 3. Sign in to [Apple Business](https://business.apple.com). If your organization doesn't have an account, select **Sign up now**.
 
-4. Select your organization's name in the top-right corner, then select **Settings > Organizational Units**. Select the organizational unit you want to use, and then select **Download** next to **Content Token**. Each token is based on an organizational unit in Apple Business.
+4. Head to **Settings > Organizational Units** and select the organizational unit you want to use. Each token is based on an organizational unit in Apple Business. Select **Download** next to **Content Token**. Each token is based on an organizational unit in Apple Business.
 
 5. Upload the content token (.vpptoken file) to Fleet.
 
-6. To assign the VPP token to a specific fleet, find the token in the table of VPP tokens. Select the **Actions** dropdown, and then select **Edit fleets**. Use the picker to select which fleet(s) this VPP token should be assigned to.
+6. Under **Fleets**, choose **All fleets**, or choose **Custom** and select which fleet(s) this VPP token should be assigned to.
+
+To edit the token's fleet assignments later, head back to **Settings > Integrations > MDM** and select **Edit** next to **Volume Purchasing Program (VPP)**. Select the token's **Actions** dropdown, and then select **Edit fleets**.
 
 ### Renew VPP:
 
@@ -223,11 +227,11 @@ Connect Fleet to VPP to deploy [Apple App Store apps](https://fleetdm.com/guides
 
 2. Under **Apple Business (AB)**, select **Edit** next to **Volume Purchasing Program (VPP)** and then find the token that you want to renew.
 
-3. Select the **Actions > Renew** for the token.
+3. Select **Actions > Renew** for the token.
 
 4. Sign in to [Apple Business](https://business.apple.com).
 
-5. Select your organization's name in the top-right corner, then select **Settings > Organizational Units**. Select the organizational unit for the token you're renewing, and then select **Download** next to **Content Token**.
+5. Head to **Settings > Organizational Units** and select the token's organizational unit for the token you're renewing, and then select **Download** next to **Content Token**.
 
 6. Upload the content token (.vpptoken file) to Fleet.
 
@@ -241,6 +245,8 @@ These organizations may need multiple AB and VPP tokens:
 - [Enterprises that acquire](#enterprises-that-acquire) new businesses and as a result inherit new hosts
 - [Umbrella organizations](#umbrella-organizations) that preside over entities with separated purchasing authority (i.e. a hospital or university)
 - [International organizations](#international-organizations) that manage hosts across multiple countries
+
+Multiple VPP tokens can be assigned to a single fleet. When adding an app to a fleet, select the VPP token it should be available from.
 
 ### MSPs
 
@@ -288,7 +294,22 @@ Entity A's VPP token will be assigned to the above fleets.
 
 For international organizations that manage hosts across multiple countries, the best practice is to have one AB and VPP connection per country. Apple Business and VPP tokens are tied to a specific country or region.
 
-The default fleets for each country's AB token will look like this:
+How you organize fleets depends on whether each country needs a different baseline configuration.
+
+#### Same baseline in every country
+
+Keep hosts in the same fleets. Set the same default fleets for each country's AB token:
+- macOS: 💻 Workstations
+- iOS: 📱🏢 Company-owned iPhones
+- iPadOS: 🔳🏢 Company-owned iPads
+
+Assign each country's VPP token to the above fleets. When you add an App Store app, choose the VPP token that has the app's licenses.
+
+Personal (BYOD) hosts enrolled with Account-driven User Enrollment (ADUE) can only get app licenses from VPP tokens in the Apple Business that owns the host's Managed Apple Account. For example, a host with a Managed Apple Account from your US Apple Business can't install an app that uses your Japan VPP token. If you manage personal hosts in several countries, keep each country's personal hosts in their own fleet.
+
+#### Different baseline per country
+
+Create separate fleets for each country. The default fleets for each country's AB token will look like this:
 - macOS: 💻 Country A - Workstations
 - iOS: 📱🏢 Country A - Company-owned iPhones
 - iPadOS: 🔳🏢 Country A - Company-owned iPads
@@ -365,6 +386,29 @@ This means you **do not need to delete** an Apple Business host from Fleet befor
 > This automatic state clearing does not apply to hosts undergoing Apple Business MDM migration. During migration, the host's existing state (labels, pending activity) is preserved to ensure a seamless transition from your previous MDM solution.
 
 > For AB hosts, you do not need to delete the host from Fleet before re-enrolling. Fleet automatically clears pending and completed commands, scripts, software installs, and labels when the host re-enrolls. See [Re-enrolling AB hosts](#re-enrolling-ab-hosts).
+
+### Re-enrolling after a logic board replacement
+
+When a Mac's logic board is replaced, the Mac keeps its serial number but gets a new hardware UUID. If the Mac is assigned to Fleet in Apple Business (AB), automatic enrollment fails during Setup Assistant with this error:
+
+`Conflict: This device's serial number belongs to a host that's already enrolled. Delete the host or turn off MDM, then try again.`
+
+Deleting the host in Fleet doesn't fix this on its own. While the Mac is still assigned to Fleet in AB, Fleet re-creates the host right away with its previous enrollment.
+
+To re-enroll the Mac:
+
+1. In AB, select **Devices > Inventory**, select the Mac, then select **Unassign Device Management**. Confirm, and wait for the activity to finish.
+
+   > **Warning:** Use **Unassign Device Management**, not **Release from Organization** in AB or **Release from Apple Business** in Fleet. Releasing a Mac removes it from AB, so you have to erase it and add it back with Apple Configurator, and you can't manage its Activation Lock from AB. Apple also recommends not releasing devices that are sent to Apple for repair. [Learn more about releasing devices](https://support.apple.com/guide/business/axmec4d28461/web).
+
+2. Wait for Fleet's next sync with AB, so Fleet sees the Mac is no longer assigned to it. By default, Fleet syncs with AB every minute ([`mdm.apple_dep_sync_periodicity`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-apple-dep-sync-periodicity)).
+3. In Fleet, go to **Hosts**, find the Mac by its serial number, and delete it.
+4. In AB, select the Mac again, select **Assign Device Management**, and choose your Fleet server.
+5. Wait for the next sync. The Mac appears in Fleet with **MDM status** set to "Pending".
+6. If the Mac hasn't finished Setup Assistant, restart it and go through Setup Assistant again.
+7. If the **Remote Management** pane doesn't appear, erase the Mac and start Setup Assistant again.
+
+A fix that removes the need for these steps is tracked in [#60985](https://github.com/fleetdm/fleet/issues/60985).
 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="zhumo">

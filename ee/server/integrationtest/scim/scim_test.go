@@ -33,6 +33,7 @@ func TestSCIM(t *testing.T) {
 		{"HostIdPAssociationAndRename", testHostIdPAssociationAndRename},
 		{"CreateGroup", testCreateGroup},
 		{"UpdateUser", testUpdateUser},
+		{"UserEmptyEmailValue", testUserEmptyEmailValue},
 		{"DeactivationDeprovisionsMutatedUser", testDeactivationDeprovisionsMutatedUser},
 		{"TwoStepDeactivationDeprovisionsFleetUser", testTwoStepDeactivationDeprovisionsFleetUser},
 		{"JITDeactivationDeprovisionsFleetUser", testJITDeactivationDeprovisionsFleetUser},
@@ -107,6 +108,8 @@ func testAuth(t *testing.T, s *Suite) {
 		"userName": "maintainer-attempt@example.com",
 	}, http.StatusForbidden, &resp)
 	assert.Contains(t, resp["detail"], "forbidden")
+	// Maintainer denied on delete user
+	s.Do(t, "DELETE", scimPath("/Users/1"), nil, http.StatusForbidden)
 	// Maintainer denied on details endpoint
 	resp = nil
 	s.DoJSON(t, "GET", scimPath("/details"), nil, http.StatusForbidden, &resp)
@@ -1565,6 +1568,83 @@ func testUpdateUser(t *testing.T, s *Suite) {
 	// Delete the users we created.
 	s.Do(t, "DELETE", scimPath("/Users/"+firstUserID), nil, http.StatusNoContent)
 	s.Do(t, "DELETE", scimPath("/Users/"+secondUserID), nil, http.StatusNoContent)
+}
+
+func testUserEmptyEmailValue(t *testing.T, s *Suite) {
+	userPayload := func(emails ...map[string]any) map[string]any {
+		return map[string]any{
+			"schemas":  []string{"urn:ietf:params:scim:schemas:core:2.0:User"},
+			"userName": "empty-email@example.com",
+			"name": map[string]any{
+				"givenName":  "Empty",
+				"familyName": "Email",
+			},
+			"emails": emails,
+			"active": true,
+		}
+	}
+	primaryEmail := map[string]any{"primary": true, "type": "work", "value": "empty-email@example.com"}
+	requireEmails := func(t *testing.T, resp map[string]any, want ...string) {
+		t.Helper()
+		var got []string
+		if emails, ok := resp["emails"].([]any); ok {
+			for _, e := range emails {
+				got = append(got, e.(map[string]any)["value"].(string))
+			}
+		}
+		assert.ElementsMatch(t, want, got)
+	}
+
+	var createResp map[string]any
+	s.DoJSON(t, "POST", scimPath("/Users"), userPayload(
+		primaryEmail,
+		map[string]any{"type": "home", "value": "secondary@example.com"},
+	), http.StatusCreated, &createResp)
+	userID := createResp["id"].(string)
+	requireEmails(t, createResp, "empty-email@example.com", "secondary@example.com")
+
+	t.Run("PUT clears an email sent with an empty value", func(t *testing.T) {
+		var resp map[string]any
+		s.DoJSON(t, "PUT", scimPath("/Users/"+userID), userPayload(
+			primaryEmail,
+			map[string]any{"type": "home", "value": ""},
+		), http.StatusOK, &resp)
+		requireEmails(t, resp, "empty-email@example.com")
+
+		var getResp map[string]any
+		s.DoJSON(t, "GET", scimPath("/Users/"+userID), nil, http.StatusOK, &getResp)
+		requireEmails(t, getResp, "empty-email@example.com")
+	})
+
+	t.Run("PUT ignores emails without a value", func(t *testing.T) {
+		var resp map[string]any
+		s.DoJSON(t, "PUT", scimPath("/Users/"+userID), userPayload(
+			primaryEmail,
+			map[string]any{"type": "home", "value": nil},
+			map[string]any{"type": "other", "value": "   "},
+		), http.StatusOK, &resp)
+		requireEmails(t, resp, "empty-email@example.com")
+	})
+
+	t.Run("PUT still rejects a malformed email", func(t *testing.T) {
+		var resp map[string]any
+		s.DoJSON(t, "PUT", scimPath("/Users/"+userID), userPayload(
+			primaryEmail,
+			map[string]any{"type": "home", "value": "not-an-email"},
+		), http.StatusBadRequest, &resp)
+		assert.Contains(t, resp["detail"], "Invalid parameter provided in request: value")
+	})
+
+	t.Run("POST ignores an email sent with an empty value", func(t *testing.T) {
+		payload := userPayload(
+			map[string]any{"primary": true, "type": "work", "value": "empty-email-create@example.com"},
+			map[string]any{"type": "home", "value": ""},
+		)
+		payload["userName"] = "empty-email-create@example.com"
+		var resp map[string]any
+		s.DoJSON(t, "POST", scimPath("/Users"), payload, http.StatusCreated, &resp)
+		requireEmails(t, resp, "empty-email-create@example.com")
+	})
 }
 
 func testUpdateGroup(t *testing.T, s *Suite) {

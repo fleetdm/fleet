@@ -37,8 +37,8 @@ datastore folds that observation into a slowly-changing-dimension (SCD) history 
 the `host_scd_data` table.
 
 On read, a chart request resolves which hosts the caller may see (a "filter mask"
-bitmap), walks the SCD history bucket by bucket, ANDs each bucket's host-set
-against the mask, and returns the population count per bucket. Everything is set
+bitmap), ORs the SCD history into one host-set per bucket, ANDs each bucket's
+host-set against the mask, and returns the population count per bucket. Everything is set
 math on bitmaps; a "value" on the chart is always a distinct-host count.
 
 ```
@@ -52,7 +52,7 @@ HTTP GET /api/_version_/fleet/charts/{metric}
        ├─ ViewerProvider.ViewerScope()      → team scope for authz + data
        ├─ authz.Authorize()                 → fail closed
        ├─ GetHostIDsForFilter() → mask      → cached per filter (hostFilterCache)
-       └─ GetSCDData(...) walks buckets, AND mask, popcount ─▶ []DataPoint
+       └─ GetSCDData(...) ORs rows per bucket, AND mask, popcount ─▶ []DataPoint
 ```
 
 ## Package layout
@@ -159,7 +159,10 @@ granularity** regardless of the *display* resolution requested at read time.
   insert). Repeated samples within the same bucket OR-merge into the existing row
   (ODKU on `uniq_entity_bucket`). A sample in a new bucket starts a fresh row. No
   explicit close step, no cross-bucket collapse.
-- **Read:** a bucket's value = OR of every row whose interval overlaps the bucket.
+- **Read:** a bucket's value = OR of every row whose midpoint falls in the bucket.
+  Bucket edges follow the client's `tz_offset`, which can be :30 or :45, so an
+  hourly row can straddle an edge; using the midpoint counts it in exactly one
+  bucket.
 
 ### `SampleStrategySnapshot`
 
@@ -170,8 +173,8 @@ granularity** regardless of the *display* resolution requested at read time.
   the row open (`valid_to` stays sentinel); a **changed** sample closes the prior
   row at the new boundary and opens a new one. An entity that disappears from the
   input has its open row closed.
-- **Read:** for each entity, pick the row active at `bucketEnd`, then OR across
-  entities.
+- **Read:** OR every row active at `bucketEnd` (`valid_from < bucketEnd <=
+  valid_to`). The write path keeps at most one such row per entity.
 
 > **Snapshot collectors must call `RecordBucketData` even with an empty map.** An
 > empty input is meaningful — it means "no entities are in the tracked state right
@@ -179,7 +182,7 @@ granularity** regardless of the *display* resolution requested at read time.
 > (nothing to merge, no state to reconcile). See the comments in `datasets.go`
 > (`CVEDataset.Collect`) and `data.go` (`RecordBucketData`).
 
-The read-side aggregation for both strategies lives in `aggregateBucket`
+The read-side aggregation for both strategies lives in `GetSCDData`
 (`internal/mysql/data.go`).
 
 ## The write path (collection)
@@ -222,12 +225,45 @@ Open rows (sentinel `valid_to`) are never deleted.
    list → `NewBitmap`. This is memoized per canonicalized filter by `hostFilterCache`
    (60s TTL, singleflight-collapsed). The mask encodes "currently visible hosts,"
    which incidentally drops hosts deleted since the SCD rows were written.
-5. **Walk buckets.** `GetSCDData` selects every row overlapping the range,
-   decodes each once, then for each bucket: `aggregateBucket` (per strategy) → AND
-   the mask → `popcount` → one `DataPoint`. Zero buckets are emitted as `0`, not
-   omitted.
+5. **Aggregate buckets.** `GetSCDData` streams the rows overlapping the range one
+   at a time and ORs each into one accumulator per bucket it counts for (per
+   strategy), so memory is bounded by the bucket count, not the rows read. Each
+   accumulator is then AND-ed with the mask → `popcount` → one `DataPoint`. Zero
+   buckets are emitted as `0`, not omitted. Entity lists longer than
+   `scdEntityInListMax` are filtered in Go rather than sent as an `IN` list, which
+   MySQL stops using for an index range at a few thousand IDs.
 6. **Respond** with metric, visualization, `TotalHosts` (popcount of the mask),
    resolution label, applied filters, and the data points.
+
+The storage work of steps 4 and 5, including resolving the CVE filters to entity
+IDs, runs under a 30-second deadline (`chartRequestTimeout`). When it fires the
+request returns a 422 asking the user to narrow the filters.
+
+**Daily points of a snapshot dataset** skip `GetSCDData`. A day's point needs
+only the rows live at the end of that day, so `dailySnapshotPoints` reads those
+alone with `GetSCDSnapshotAt`, one day per query. It reads today first, then the
+oldest day, then the middle of each remaining gap (`spreadDays`), so the points
+it has always span the whole range. Once it has spent `chartDailyPointsBudget`
+(10 seconds) reading days it starts no further day and responds with the days it
+has; `days` stays the range requested. The budget starts at the first day read,
+so resolving the filters does not use it up. Today is always read, and the
+30-second deadline still applies to the whole request: if it cuts off a later
+read the days already read are returned, and if it cuts off today the request is
+a 422. The dashboard's vulnerability exposure chart asks for this resolution, so
+a large instance shows a 30-day chart with fewer points instead of timing out,
+and the same instance shows more points once MySQL has the rows cached.
+
+Two things in the reads are there for MySQL's planner, not for correctness:
+
+- `GetSCDSnapshotAt` writes the dataset and the entity list into the SQL as hex
+  literals. MySQL jumps to each entity's latest row in the index (`Using index
+  for group-by`) only when they are literals. As parameters of a prepared
+  statement it reads every index entry of the listed entities for every day.
+- `forEachSCDRow` forces `idx_valid_to_dataset` for snapshot reads with no entity
+  `IN` list, or with a list of at least `scdValidToIndexMinEntities` over a
+  window of at most `scdValidToIndexMaxWindow`. MySQL's own choice,
+  `uniq_entity_bucket`, reads the rows since the start of retention however
+  short the window is.
 
 Bucket boundaries are aligned to the client's local time via `tz_offset`
 (`computeBucketRange`), so an "hourly" or "daily" chart lines up with the user's
@@ -241,8 +277,8 @@ slice. **Do not "normalize" one to the other.**
 - `HostFilter.TeamIDs`: `nil` = no team filter (all hosts); `[]uint{}` = team user
   with zero teams → SQL emits `1=0` (see nothing); `[]uint{0}` = no-team hosts
   (`team_id IS NULL`).
-- `GetSCDData` `entityIDs`: `nil` = match every entity; `[]uint{}` non-nil = match
-  nothing (zero-valued buckets), avoiding an `IN ()` syntax error.
+- `GetSCDData` and `GetSCDSnapshotAt` `entityIDs`: `nil` = match every entity;
+  `[]string{}` non-nil = match nothing (zero-valued buckets) without running a query.
 - `TrackedCriticalCVEs` returns a non-nil empty slice when nothing matches so the
   caller can tell "filter resolved to empty" from "no filter."
 
@@ -332,10 +368,12 @@ new column or index).
 
 - Route: `GET /api/_version_/fleet/charts/{metric}` (registered in
   `internal/service/handler.go`).
-- Query params: `days`, `resolution` (hours), `tz_offset` (minutes, from JS
-  `Date.getTimezoneOffset()`), `fleet_id` (note the teams→fleets rename — the wire
-  name is `fleet_id`, the Go field stays `TeamID`), `label_ids`, `platforms`,
-  `include_host_ids`, `exclude_host_ids` (comma lists).
+- Query params: `days` (daily points of a snapshot dataset can come back with
+  fewer points than days, see the read path), `resolution` (hours), `tz_offset`
+  (minutes, from JS `Date.getTimezoneOffset()`), `fleet_id` (note the
+  teams→fleets rename — the wire name is `fleet_id`, the Go field stays
+  `TeamID`), `label_ids`, `platforms`, `include_host_ids`, `exclude_host_ids`
+  (comma lists).
 - The response carries `visualization` (from `DefaultVisualization()`), so the
   frontend learns how to render each metric from the backend rather than hardcoding
   it.
@@ -371,7 +409,7 @@ mocks elsewhere can crash if an interface method is missing.
 | `internal/service/service.go` | `GetChartData`, scope/authz, scrub, bucket range math |
 | `internal/service/host_cache.go` | Per-filter mask cache (TTL + singleflight) |
 | `internal/service/handler.go` | Route registration + endpoint decode |
-| `internal/mysql/data.go` | SCD read/write: `RecordBucketData`, `GetSCDData`, cleanup, scrub |
+| `internal/mysql/data.go` | SCD read/write: `RecordBucketData`, `GetSCDData`, `GetSCDSnapshotAt`, cleanup, scrub |
 | `internal/mysql/charts.go` | Host-filter SQL, online-host query, CVE collection + tracked-CVE filter |
 | `bootstrap/bootstrap.go` | `New(...)` — wires the context together |
 | `arch_test.go` | Enforces the dependency rules above |
