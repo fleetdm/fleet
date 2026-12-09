@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -187,9 +188,8 @@ func TestGetSCDData(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			defer tdb.TruncateTables(t)
 			if c.inListMax > 0 {
-				prev := scdEntityInListMax
-				scdEntityInListMax = c.inListMax
-				t.Cleanup(func() { scdEntityInListMax = prev })
+				ds.entityInListMax = c.inListMax
+				t.Cleanup(func() { ds.entityInListMax = 0 })
 			}
 			for _, r := range c.rows {
 				tdb.InsertSCDRowWithHostIDs(t, "cve", r.entityID, r.hostIDs, r.validFrom, r.validTo)
@@ -221,6 +221,23 @@ func TestGetSCDSnapshotAt(t *testing.T) {
 		{"CVE-C", []uint{3}, d0, open},
 		{"CVE-D", []uint{4}, d0, open},
 	}
+	// openEntities returns n entities E01..En, each open since d0 with host i alone.
+	openEntities := func(n int) []scdSeedRow {
+		rows := make([]scdSeedRow, n)
+		for i := range rows {
+			rows[i] = scdSeedRow{fmt.Sprintf("E%02d", i+1), []uint{uint(i + 1)}, d0, open} //nolint:gosec // small test index
+		}
+		return rows
+	}
+	sharedHosts := openEntities(10)
+	sharedHosts[0].hostIDs = []uint{1, 2}
+	sharedHosts[1].hostIDs = []uint{2, 3}
+	sharedHosts[2].hostIDs = []uint{3, 1}
+	pastHistory := openEntities(12)
+	pastHistory[0].validTo = d0.Add(day)
+	pastHistory[1].validTo = d0.Add(2 * day)
+	pastHistory = append(pastHistory, scdSeedRow{"E02", []uint{20, 21}, d0.Add(2 * day), open})
+	pastHistory[2].validFrom = d0.Add(3 * day)
 
 	cases := []struct {
 		name      string
@@ -303,6 +320,48 @@ func TestGetSCDSnapshotAt(t *testing.T) {
 			want:      3,
 		},
 		{
+			name:      "a long list naming at most half of the entities",
+			rows:      openEntities(10),
+			at:        d0.Add(day),
+			entityIDs: []string{"E01", "E03", "E05", "E07", "CVE-missing"},
+			inListMax: 2,
+			want:      4,
+		},
+		{
+			name:      "a long list of an exact number of IN lists",
+			rows:      openEntities(10),
+			at:        d0.Add(day),
+			entityIDs: []string{"E02", "E04", "E06", "E08"},
+			inListMax: 2,
+			want:      4,
+		},
+		{
+			name:      "hosts shared by entities of different IN lists count once",
+			rows:      sharedHosts,
+			at:        d0.Add(day),
+			entityIDs: []string{"E01", "E02", "E03"},
+			inListMax: 2,
+			want:      3,
+		},
+		{
+			name:      "a long list with a filter mask",
+			rows:      openEntities(10),
+			at:        d0.Add(day),
+			mask:      chart.NewBitmap([]uint{1, 3, 5, 99}),
+			entityIDs: []string{"E01", "E02", "E03", "E04", "E05"},
+			inListMax: 2,
+			want:      3,
+		},
+		{
+			name: "a long list read at a past instant",
+			rows: pastHistory,
+			at:   d0.Add(day + 12*time.Hour),
+			// E01 closed before the instant, E02 changed after it and E03 starts after it.
+			entityIDs: []string{"E01", "E02", "E03", "E04", "CVE-missing"},
+			inListMax: 2,
+			want:      2,
+		},
+		{
 			name: "filter mask",
 			rows: fourEntities,
 			at:   d0.Add(day),
@@ -325,9 +384,8 @@ func TestGetSCDSnapshotAt(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			defer tdb.TruncateTables(t)
 			if c.inListMax > 0 {
-				prev := scdEntityInListMax
-				scdEntityInListMax = c.inListMax
-				t.Cleanup(func() { scdEntityInListMax = prev })
+				ds.entityInListMax = c.inListMax
+				t.Cleanup(func() { ds.entityInListMax = 0 })
 			}
 			for _, r := range c.rows {
 				tdb.InsertSCDRowWithHostIDs(t, "cve", r.entityID, r.hostIDs, r.validFrom, r.validTo)
@@ -342,10 +400,12 @@ func TestGetSCDSnapshotAt(t *testing.T) {
 	}
 }
 
-// A daily chart built one day at a time must match the range read.
+// A daily chart built one day at a time, several days at once, must match the
+// range read.
 func TestGetSCDSnapshotAtMatchesGetSCDData(t *testing.T) {
 	tdb := testutils.SetupTestDB(t, "chart_mysql")
 	ds := NewDatastore(tdb.Conns(), tdb.Logger)
+	ds.entityInListMax = 2
 
 	day := 24 * time.Hour
 	// Buckets start at 18:30 UTC, as a UTC+5:30 client's midnight; rows change on UTC hours.
@@ -362,18 +422,36 @@ func TestGetSCDSnapshotAtMatchesGetSCDData(t *testing.T) {
 	} {
 		tdb.InsertSCDRowWithHostIDs(t, "cve", r.entityID, r.hostIDs, r.validFrom, r.validTo)
 	}
-	mask := chart.NewBitmap([]uint{1, 2, 3, 4, 5, 6, 8, 9})
+	// Always-open entities, so that a list of three names at most half of the
+	// dataset and is read as several IN lists.
+	for i := range 6 {
+		tdb.InsertSCDRowWithHostIDs(t, "cve", fmt.Sprintf("CVE-OPEN-%d", i), []uint{uint(10 + i)}, hour(-200), scdOpenSentinel) //nolint:gosec // small test index
+	}
+	mask := chart.NewBitmap([]uint{1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 14})
 
-	for _, entityIDs := range [][]string{nil, {"CVE-A", "CVE-B", "CVE-D"}} {
+	for _, entityIDs := range [][]string{
+		nil,
+		{"CVE-A", "CVE-B"},
+		{"CVE-A", "CVE-B", "CVE-D"},
+		{"CVE-A", "CVE-B", "CVE-C", "CVE-D", "CVE-OPEN-0", "CVE-OPEN-1"},
+	} {
 		pts, err := ds.GetSCDData(t.Context(), "cve", start.Add(-day), start.Add(5*day), day, api.SampleStrategySnapshot, mask, entityIDs)
 		require.NoError(t, err)
 		require.Len(t, pts, 6)
+		got := make([]int, len(pts))
+		errs := make([]error, len(pts))
+		var wg sync.WaitGroup
+		for i, p := range pts {
+			wg.Go(func() {
+				got[i], errs[i] = ds.GetSCDSnapshotAt(t.Context(), "cve", p.Timestamp.Add(day), mask, entityIDs)
+			})
+		}
+		wg.Wait()
 		distinct := map[int]struct{}{}
-		for _, p := range pts {
-			got, err := ds.GetSCDSnapshotAt(t.Context(), "cve", p.Timestamp.Add(day), mask, entityIDs)
-			require.NoError(t, err)
-			require.Equal(t, p.Value, got, "day starting %s, entities %v", p.Timestamp, entityIDs)
-			distinct[got] = struct{}{}
+		for i, p := range pts {
+			require.NoError(t, errs[i])
+			require.Equal(t, p.Value, got[i], "day starting %s, entities %v", p.Timestamp, entityIDs)
+			distinct[got[i]] = struct{}{}
 		}
 		require.Greater(t, len(distinct), 2, "the seeded history must change from day to day")
 	}

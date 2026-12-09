@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/RoaringBitmap/roaring"
@@ -19,6 +20,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	platform_authz "github.com/fleetdm/fleet/v4/server/platform/authz"
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -37,6 +39,12 @@ const (
 	// timeout. It starts at the first day read: the time resolving the filters
 	// took says nothing about what a day costs.
 	chartDailyPointsBudget = 10 * time.Second
+
+	// chartDailyPointsConcurrency is how many days of a chart read one day at a
+	// time are read at once. The time goes to MySQL reading rows, so it shortens
+	// the chart about as well with one CPU as with many; each day in flight holds
+	// a connection.
+	chartDailyPointsConcurrency = 4
 )
 
 // Service is the chart bounded context service implementation.
@@ -251,12 +259,15 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 }
 
 // dailySnapshotPoints returns the daily buckets GetSCDData would for a
-// snapshot dataset, read one day at a time. A day's point needs only the rows
+// snapshot dataset, read one day per query and up to
+// chartDailyPointsConcurrency days at once. A day's point needs only the rows
 // live at the end of that day, where the range read loads every row of the
-// window. It stops reading days once it has used its budget, so the result
-// holds between one and `days` points, oldest first and always ending today.
-// The days are read in spreadDays order, so the points of a request that ran
-// out of time still span the whole range.
+// window. Once it has used its budget it starts no further day; reads in
+// flight finish and are kept. The result holds between one and `days` points,
+// oldest first and always ending today, which the dashboard lays the other
+// days out from: if today's read fails, the request fails. The days are
+// started in spreadDays order, so the points of a request that ran out of
+// time still span the whole range.
 func (s *Service) dailySnapshotPoints(
 	ctx, storageCtx context.Context,
 	dataset string,
@@ -267,24 +278,75 @@ func (s *Service) dailySnapshotPoints(
 ) ([]api.DataPoint, error) {
 	const day = 24 * time.Hour
 	begin := time.Now()
-	points := make([]api.DataPoint, 0, days)
-	for _, i := range spreadDays(days) {
-		dayStart := startDate.Add(time.Duration(i) * day)
-		value, err := s.store.GetSCDSnapshotAt(storageCtx, dataset, dayStart.Add(day), filterMask, entityIDs)
-		if err != nil {
-			// The request deadline cut off a later read: the days read so far are still a chart.
-			if len(points) > 0 && ctx.Err() == nil && storageCtx.Err() != nil {
-				break
-			}
-			return nil, err
-		}
-		points = append(points, api.DataPoint{Timestamp: dayStart, Value: value})
-		if time.Since(begin) >= s.dailyPointsBudget {
+	order := spreadDays(days)
+
+	g, readCtx := errgroup.WithContext(storageCtx)
+	g.SetLimit(chartDailyPointsConcurrency)
+
+	var (
+		mu     sync.Mutex
+		next   int
+		stop   bool
+		points = make([]api.DataPoint, 0, days)
+	)
+	for range order {
+		mu.Lock()
+		stopped := stop
+		mu.Unlock()
+		if stopped {
 			break
 		}
+		// g.Go waits while the limit is reached, so a read takes its day when it
+		// starts: by then the budget may be spent or a read may have failed. Taking
+		// days in that order, not in the order g.Go was called, also means the
+		// first read to start is today's, which no earlier read can stop.
+		g.Go(func() error {
+			mu.Lock()
+			if stop {
+				mu.Unlock()
+				return nil
+			}
+			today := next == 0
+			dayStart := startDate.Add(time.Duration(order[next]) * day)
+			next++
+			mu.Unlock()
+
+			value, err := s.snapshotAt(readCtx, dataset, dayStart.Add(day), filterMask, entityIDs)
+
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				points = append(points, api.DataPoint{Timestamp: dayStart, Value: value})
+				stop = stop || time.Since(begin) >= s.dailyPointsBudget
+				return nil
+			case !today && ctx.Err() == nil && storageCtx.Err() != nil:
+				// The request deadline cut off a day other than today: the days read are still a chart.
+				stop = true
+				return nil
+			default:
+				stop = true
+				return err
+			}
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 	slices.SortFunc(points, func(a, b api.DataPoint) int { return a.Timestamp.Compare(b.Timestamp) })
 	return points, nil
+}
+
+// snapshotAt reads one day for dailySnapshotPoints. It runs outside the
+// request's goroutine, where a panic would end the process instead of the
+// request, so it returns one as an error.
+func (s *Service) snapshotAt(ctx context.Context, dataset string, at time.Time, filterMask *roaring.Bitmap, entityIDs []string) (value int, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = ctxerr.Errorf(ctx, "panic reading chart day: %v", p)
+		}
+	}()
+	return s.store.GetSCDSnapshotAt(ctx, dataset, at, filterMask, entityIDs)
 }
 
 // spreadDays orders the days 1..n so that however many of them are read, they

@@ -241,17 +241,24 @@ request returns a 422 asking the user to narrow the filters.
 
 **Daily points of a snapshot dataset** skip `GetSCDData`. A day's point needs
 only the rows live at the end of that day, so `dailySnapshotPoints` reads those
-alone with `GetSCDSnapshotAt`, one day per query. It reads today first, then the
-oldest day, then the middle of each remaining gap (`spreadDays`), so the points
-it has always span the whole range. Once it has spent `chartDailyPointsBudget`
-(10 seconds) reading days it starts no further day and responds with the days it
-has; `days` stays the range requested. The budget starts at the first day read,
-so resolving the filters does not use it up. Today is always read, and the
-30-second deadline still applies to the whole request: if it cuts off a later
-read the days already read are returned, and if it cuts off today the request is
-a 422. The dashboard's vulnerability exposure chart asks for this resolution, so
-a large instance shows a 30-day chart with fewer points instead of timing out,
-and the same instance shows more points once MySQL has the rows cached.
+alone with `GetSCDSnapshotAt`, one day per query and up to
+`chartDailyPointsConcurrency` (4) days at once. The time goes to MySQL reading
+rows, so reading days at once fits more of them in the budget even on one CPU;
+each day in flight holds a reader connection. Days are started in `spreadDays`
+order: today, then the oldest day, then the middle of each remaining gap, so the
+points it has always span the whole range. Once it has spent
+`chartDailyPointsBudget` (10 seconds) reading days it starts no further day; the
+reads in flight finish and are kept, and it responds with the days it has; `days`
+stays the range requested. The budget starts at the first day read, so resolving
+the filters does not use it up. Today is required, because the dashboard lays the
+other days out from the last point: if today's read fails the request fails, and
+if the 30-second deadline cuts it off the request is a 422, even when other days
+were read. If the deadline cuts off another day, no further day starts and the
+days already read are returned. Any other error fails the request and cancels
+the reads in flight. The dashboard's vulnerability exposure chart asks for this
+resolution, so a large instance shows a 30-day chart with fewer points instead
+of timing out, and the same instance shows more points once MySQL has the rows
+cached.
 
 Two things in the reads are there for MySQL's planner, not for correctness:
 
@@ -259,6 +266,11 @@ Two things in the reads are there for MySQL's planner, not for correctness:
   literals. MySQL jumps to each entity's latest row in the index (`Using index
   for group-by`) only when they are literals. As parameters of a prepared
   statement it reads every index entry of the listed entities for every day.
+  A list longer than `scdEntityInListMax` is sent as several `IN` lists of that
+  size, one query each, when it names at most half of the dataset's entities
+  (counted among the open rows, stopping at twice the list's length). Each jump
+  costs more than reading the rows in order, so it wins only when it skips
+  enough of the dataset; a longer list reads every entity and is filtered in Go.
 - `forEachSCDRow` forces `idx_valid_to_dataset` for snapshot reads with no entity
   `IN` list, or with a list of at least `scdValidToIndexMinEntities` over a
   window of at most `scdValidToIndexMaxWindow`. MySQL's own choice,
