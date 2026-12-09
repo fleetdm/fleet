@@ -1,0 +1,29 @@
+- name: Windows - End user is standard user
+  description: |-
+    Checks that the signed-in user isn't a local administrator, unless they have an active temporary admin session from the "Temporary admin" self-service script (temp-admin-grant.ps1).
+    If the policy fails, a script removes the signed-in user from the local Administrators group. This is the backstop if the scheduled removal task was deleted or didn't run.
+    The _fleetadmin account and the built-in Administrator account are ignored.
+    For the automation to run each time the policy fails (not only the first time), also turn on continuous automations for this policy.
+  resolution: |-
+    Your admin rights have been removed. If you need them again for a short time, open Fleet Desktop, go to Self-service, and select "Temporary admin".
+  query: |-
+    SELECT 1 WHERE EXISTS (
+      SELECT 1 FROM registry
+      WHERE key  = 'HKEY_LOCAL_MACHINE\SOFTWARE\TempAdmin'
+        AND name = 'ExpiresAt'
+        AND CAST(data AS INTEGER) >  (SELECT unix_time FROM time)
+        AND CAST(data AS INTEGER) <= (SELECT unix_time FROM time) + 1260)
+    OR NOT EXISTS (
+      SELECT 1 FROM logged_in_users
+      WHERE type = 'active'
+        AND sid NOT IN (SELECT uuid FROM users WHERE username = '_fleetadmin')
+        AND sid IN (
+          SELECT u.uuid FROM users u
+          JOIN user_groups ug ON ug.uid = u.uid
+          JOIN groups g ON g.gid = ug.gid
+          WHERE g.group_sid = 'S-1-5-32-544'
+            AND u.uuid NOT LIKE '%-500'));
+  platform: windows
+  critical: false
+  run_script:
+    path: ../scripts/temp-admin-demote.ps1
