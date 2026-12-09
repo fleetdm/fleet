@@ -54,14 +54,18 @@ PAGES = ("lifecycle", "software", "patch", "ai", "connectivity", "analytics", "s
 FRESH_OK = {"experience"}
 # Room left in the time budget for building and writing pages.
 BUILD_RESERVE = 150
-# One Artifact publish carries at most 64 MB and 255 files; one version holds at most
-# 256 MB and 511 files, counting the source bundle.
+# One Artifact publish carries at most 64 MB and 255 files, and one version holds at most
+# 256 MB and 511 files. These stay under those with room for request overhead and the
+# files the routine doesn't publish: the source bundle and the scoring settings.
 PUBLISH_LIMIT = 60_000_000
 PUBLISH_FILES = 250
 VERSION_LIMIT = 240_000_000
 VERSION_FILES = 500
 # A saved snapshot older than this is from an earlier run, not a resumed one.
 RESUME_HOURS = 6
+# A first run whose publish stopped partway left only some pages' histories. The next run
+# finishes it when every history it finds began within this many days.
+FIRST_RUN_DAYS = 3
 # The page's published files and their sizes, published with the page so it always
 # matches it. Named like a history so the routine reads it back and --site leaves it out.
 PAGE_MANIFEST = "data/history-page.txt"
@@ -88,6 +92,10 @@ def check_conversion(page, hist, work):
     print(f"{page}: converted history checks out ({build.history_digest(hist)[:12]}).")
 
 
+def mb(n):
+    return f"{n / 1_000_000:g} MB"
+
+
 def batches(main_page, groups, artifact=True):
     """Pack the file groups into publish calls under the size and file limits, never
     splitting a group. Each page has two, in this order: its history, then the page with
@@ -111,11 +119,11 @@ def batches(main_page, groups, artifact=True):
     n_files = 1 + sum(count(g["files"]) for g in groups)
     if artifact and (total > VERSION_LIMIT or n_files > VERSION_FILES):
         sys.exit(f"FATAL: the pages are {total} bytes in {n_files} files, over what one artifact version holds "
-                 "(256 MB, 511 files). Shorten the histories or move to a self-hosted site.")
+                 f"({mb(VERSION_LIMIT)}, {VERSION_FILES} files). Shorten the histories or move to a self-hosted site.")
     for g in groups:
         what = "history" if g["kind"] == "history" else "page and its data"
         if main_size + size(g["files"]) > PUBLISH_LIMIT:
-            sys.exit(f"FATAL: {name(g)}'s {what} is {size(g['files'])} bytes, over what one publish carries (64 MB).")
+            sys.exit(f"FATAL: {name(g)}'s {what} is {size(g['files'])} bytes, over what one publish carries ({mb(PUBLISH_LIMIT)}).")
         if 1 + len(g["files"]) > PUBLISH_FILES:
             sys.exit(f"FATAL: {name(g)}'s {what} adds or removes {len(g['files'])} files, over what one publish "
                      f"carries ({PUBLISH_FILES}).")
@@ -143,7 +151,7 @@ def batches(main_page, groups, artifact=True):
             state_files += sum(count(g["files"]) - g["old_count"] for g in call)
             if state > VERSION_LIMIT or state_files > VERSION_FILES:
                 sys.exit(f"FATAL: after batch {i} of {len(calls)}, the artifact would hold {state} bytes in "
-                         f"{state_files} files, over what one version holds (256 MB, 511 files). "
+                         f"{state_files} files, over what one version holds ({mb(VERSION_LIMIT)}, {VERSION_FILES} files). "
                          "Shorten the histories or move to a self-hosted site.")
     return [{k: v for g in call for k, v in g["files"].items()} for call in calls]
 
@@ -172,14 +180,13 @@ def main():
     args.work = os.path.abspath(args.work)
     started = time.monotonic()
 
-    hist, manifests, old_hist_bytes = {}, {}, {}
+    hist, manifests, old_hist_bytes, missing = {}, {}, {}, []
     for page in PAGES:
         # A previous run's out folder keeps each page's files under data/.
         p = args.indir and (build.find_history(os.path.join(args.indir, page))
                             or build.find_history(os.path.join(args.indir, page, "data")))
-        if not args.first_run and page not in FRESH_OK and not p:
-            sys.exit(f"FATAL: history for {page} is missing from {args.indir}/{page}. Re-read it from the "
-                     "artifact; pass --first-run only when starting over.")
+        if not p and page not in FRESH_OK:
+            missing.append(page)
         hist[page] = build.load_history(p) if p else ({}, [], [])
         if p and not p.endswith(build.HISTORY_SUFFIX):
             check_conversion(page, hist[page][0], args.work)
@@ -190,6 +197,13 @@ def main():
         if manifest and os.path.exists(manifest):
             with open(manifest) as f:
                 manifests[page] = json.load(f)["files"]
+    if missing and not args.first_run:
+        today = dt.datetime.now(dt.timezone.utc).date()
+        began = [hist[page][0].get("since") for page in PAGES if hist[page][1]]
+        if not began or not all(s and (today - dt.date.fromisoformat(s)).days <= FIRST_RUN_DAYS for s in began):
+            sys.exit(f"FATAL: history for {', '.join(missing)} is missing from {args.indir}. Re-read it from the "
+                     "artifact; pass --first-run only when starting over.")
+        print(f"Finishing the first run, whose publish stopped partway: starting history for {', '.join(missing)}.")
 
     os.makedirs(args.work, exist_ok=True)
     snap_path = os.path.join(args.work, "snapshot.json")

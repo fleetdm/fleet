@@ -768,7 +768,7 @@ async function renderLog() {
   const posture = (k) => (POSTURES.find(([p]) => p === k) || [k, k])[1].toLowerCase();
   mount("log", h("ul", { class: "log" }, LOG.map((e) => h("li", {},
     h("span", {}, h("b", {}, who(e.by)), changeText(e, label, posture)),
-    h("span", { class: "cell-sub" }, `${fmt.date(e.at)}, ${String(e.at).slice(11, 16)} UTC`)))));
+    h("span", { class: "cell-sub" }, `${fmt.date(e.at)}, ${String(e.at).slice(11, 16)} UTC`)))), logNote());
 }
 
 function renderTools(c, oop) {
@@ -833,7 +833,7 @@ async function initPolicy() {
       POLICY = { posture: (d && d.posture) || "sanctioned", tools: (d && d.tools) || {}, models: (d && d.models) || {}, signin: (d && d.signin) || "any" };
       render();
     }, () => {});
-    db.collection("governance-log").orderBy("at", "desc").limit(30).onSnapshot((s) => {
+    db.collection("governance-log").orderBy("at", "desc").limit(LOG_SHOWN).onSnapshot((s) => {
       LOG = s.docs.map((d) => d.data());
       renderLog();
     }, () => { LOG = []; renderLog(); });

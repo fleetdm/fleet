@@ -88,7 +88,7 @@ The dashboards read 18 reports, all in [`dex-reports.yml`](https://github.com/fl
 
 Experience score also uses Device health, OS health (for crash reports), Security posture, Wi-Fi signal quality, and the three Windows security reports.
 
-The three tracked apps reports matter on fleets of more than 5,000 computers. Each packs a computer's apps into one small row, so a run doesn't download every computer's whole software inventory, the biggest load the dashboards put on Fleet. On smaller fleets the scripts read the inventory instead and ignore these reports, so you can leave them out. They run once a day. Add each one globally, or to every fleet with computers on its platform. If some computers have no report that runs on them, the run stops and names the report and fleet.
+The three tracked apps reports matter on fleets of more than 5,000 computers. Each packs a computer's apps into one small row, so a run doesn't download every computer's whole software inventory, the biggest load the dashboards put on Fleet. On smaller fleets the scripts read the inventory instead and ignore these reports, so you can leave them out. They run once a day. Add each one globally, or to every fleet with computers on its platform. If some computers have no report that runs on them, the run stops and names the report and fleet. A computer the report hasn't sent results for yet, such as one that just enrolled, is left out of the software counts until it does.
 
 Analytics also checks every report for missing or stale results. Where no report covers a platform, the dashboards use Fleet's built-in host data, such as check-in times, disk encryption, and policy results.
 
@@ -226,7 +226,7 @@ On a large fleet, keep these in mind:
 
 Each computer's score is a weighted average of its category scores (performance, device health, security, and software), and each category is a weighted average of its signals, such as days since restart, free disk space, disk encryption, and apps behind on updates. Connectivity is shown but doesn't count by default, since Wi-Fi changes by the minute. By default, computers that haven't checked in for more than 7 days aren't scored, since their data is old.
 
-To change the scoring, open the Experience score dashboard and select **Scoring settings**. You can change each category's and signal's weight, the points each value earns, what happens when a computer doesn't report a signal, the grades, the score that counts as a good experience, how many days without a check-in before a computer isn't scored, and whether the page shows individual computers. Changes preview on the page right away and apply to every day in its history. Only people who can edit the dashboard can save them, and each save is logged.
+To change the scoring, open the Experience score dashboard and select **Scoring settings**. You can change each category's and signal's weight, the points each value earns, what happens when a computer doesn't report a signal, the grades, the score that counts as a good experience, how many days without a check-in before a computer isn't scored, and whether the page shows individual computers. Changes preview on the page right away and apply to every day in its history. Only people who can edit the dashboard can save them, and each save is logged. The change log keeps the newest 500 saves and deletes older ones, since the artifact's database holds a limited number of entries.
 
 The overview's Experience score card picks up saved settings on the routine's next run. Select **Download settings** to keep a copy of the settings as JSON.
 
@@ -366,6 +366,8 @@ Setups from before December 2026 published each dashboard, and the overview, as 
 
 ```
 Move my DEX dashboards from ten artifacts to one. My routine's prompt lists the ten artifact URLs; read them from it. Don't run the routine until step 5.
+
+0. The overview artifact will hold every dashboard's history and saved settings, so anyone who can view it sees all of them, and anyone who can edit it can change the AI policy and scoring settings. Before anything else, list the ten artifact URLs and ask me to check their sharing on claude.ai: the overview must be shared with no one who can't already view every dashboard, and edit access only with people who can already edit AI governance and Experience score. Wait until I confirm. If I don't, stop.
 
 1. Run `python3 bundle.py --out <dir> --artifact <overview URL>`, where <dir> is a new temporary directory outside this folder. Note the sha256 it prints.
 2. On the overview artifact, publish placeholder.html from <dir>, with dex-dashboards.json as src/dex-dashboards.json, and the capabilities that step 5 of the setup prompt in the guide gives the artifact.

@@ -652,6 +652,11 @@ def app_kind(name, bid):
     return "app"
 
 
+def no_software_result(snap, hid):
+    """A computer the tracked apps reports have no row for yet: its apps are unknown, not none."""
+    return (snap.get("software_source") or {}).get("source") == "report" and hid not in snap["software"]
+
+
 def build_software(snap, hist):
     now = parse_ts(snap["generated_at"])
     today = now.date()
@@ -659,6 +664,8 @@ def build_software(snap, hist):
     hist.setdefault("since", today.isoformat())
     hosts = {str(h["id"]): h for h in snap["hosts"]}
     def has_usage_data(hid, h):
+        if no_software_result(snap, hid):
+            return False
         # With Windows prefetch (SysMain) turned off, no program ever gets a
         # last-opened time, and every seat on the computer would look idle.
         if platform_of(h) != "windows":
@@ -1021,6 +1028,10 @@ def build_patch(snap, hist):
                 lag = (today - dt.date.fromisoformat(first)).days if first else None
                 events.setdefault(key, []).append([int(hid), today_i, lag])
             new_host[key] = ver
+        if no_software_result(snap, hid):
+            # Keep its app versions, so its next update is still timed from them.
+            for key, ver in prev_host.items():
+                new_host.setdefault(key, ver)
         state[hid] = new_host
     for hid in list(state):
         if hid not in current:
@@ -2804,8 +2815,11 @@ def build_overview(snap, page_hists):
     return {"generated_at": snap["generated_at"], "fleet_url": snap["fleet_url"], "hosts": hosts, "pages": pages}
 
 
-# The overview's data is small and stays in its page; the dashboards fetch theirs.
+# The overview's data stays in its page; the dashboards fetch theirs.
 INLINE_PAGES = {"overview"}
+# Past this, the overview's data goes in its page compressed: each card's daily trend
+# repeats every fleet's name, which adds up with hundreds of fleets.
+INLINE_RAW_LIMIT = 4_000_000
 
 
 def page_files(data):
@@ -2826,9 +2840,13 @@ def render(templates, page, data):
     page_html = read(f"{page}.html")
     if page in INLINE_PAGES:
         head, files = data, {}
+        if len(dumps(data)) > INLINE_RAW_LIMIT:
+            # generated_at stays readable: the routine checks it in the live page.
+            head = {"generated_at": data["generated_at"], "__gz__": encode(data)}
     else:
         files = page_files(data)
         head = {"__parts__": list(files)}
+    if "__gz__" in head or "__parts__" in head:
         start = page_html.index("<script>", page_html.index("/*__BASE_JS__*/")) + len("<script>")
         end = page_html.index("</script>", start)
         page_html = page_html[:start] + "\ndexReady(function () {" + page_html[start:end] + "});\n" + page_html[end:]

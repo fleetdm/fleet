@@ -30,23 +30,27 @@ function mount(id, ...kids) {
 }
 
 // A data file is gzip-compressed JSON, base64-encoded so the artifact serves it as text.
-async function dexFetch(path) {
-  const r = await fetch(path);
-  if (!r.ok) throw new Error(`${path} returned ${r.status}`);
-  const text = (await r.text()).trim();
+async function dexDecode(text) {
   const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(text) : Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
   const json = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
   return JSON.parse(await new Response(json).text());
 }
+async function dexFetch(path) {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(`${path} returned ${r.status}`);
+  return dexDecode((await r.text()).trim());
+}
 
-// A dashboard's data lives in files under data/, which build.py lists in __parts__,
-// and build.py wraps the page script in dexReady() so it draws after they load.
+// A dashboard's data lives in files under data/, which build.py lists in __parts__; a
+// large overview keeps its data in the page, compressed, as __gz__. build.py wraps the
+// page script in dexReady() so it draws after they load.
 function dexReady(draw) {
   const parts = DATA.__parts__ || [];
+  const inline = DATA.__gz__ ? [dexDecode(DATA.__gz__).then((value) => ({ merge: "head", value }))] : [];
   const wrap = document.querySelector(".wrap");
   const note = h("p", { class: "hint", role: "status" }, "Loading data…");
   wrap.prepend(note);
-  Promise.all(parts.map(dexFetch)).then((loaded) => {
+  Promise.all([...inline, ...parts.map(dexFetch)]).then((loaded) => {
     for (const part of loaded) {
       const { key, merge, value } = part;
       if (merge === "head") Object.assign(DATA, value);
@@ -55,6 +59,7 @@ function dexReady(draw) {
       else DATA[key] = value;
     }
     delete DATA.__parts__;
+    delete DATA.__gz__;
     note.remove();
     draw();
   }).catch((e) => {
@@ -268,8 +273,10 @@ function renderTop(fleets, onChange, counts = {}, unsupported = {}) {
 const inPlatform = (p) => !PLATFORM || p === PLATFORM;
 
 // Every page shares one artifact database, which holds at most 25,000 documents. A change
-// log adds one per saved change, so keep only its newest entries.
+// log adds one per saved change, so keep only its newest entries. logNote() says so on the page.
 const LOG_KEEP = 500;
+const LOG_SHOWN = 30;
+const logNote = () => h("p", { class: "cell-sub" }, `Shows the newest ${LOG_SHOWN} changes. The change log keeps the newest ${fmt.n(LOG_KEEP)}.`);
 async function addLogEntry(db, name, entry) {
   await db.collection(name).add(entry);
   try {

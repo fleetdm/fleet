@@ -1146,7 +1146,7 @@ async function renderLog() {
   el.replaceChildren(h("ul", { class: "log" }, LOG.map((e) => h("li", {},
     h("div", {}, h("b", {}, who(e.by)), " changed the scoring",
       h("ul", { class: "changes" }, (e.changes || []).map((t) => h("li", {}, t)), e.more ? h("li", {}, `and ${fmt.n(e.more)} more`) : null)),
-    h("span", { class: "cell-sub" }, `${fmt.date(e.at)}, ${String(e.at).slice(11, 16)} UTC`)))));
+    h("span", { class: "cell-sub" }, `${fmt.date(e.at)}, ${String(e.at).slice(11, 16)} UTC`)))), logNote());
 }
 
 function footer() {
@@ -1169,7 +1169,7 @@ async function initStore() {
       if (VIEW.kind !== "scoring") render();
       else { renderImpact(); renderEditorButtons(); }
     }, () => {});
-    db.collection("scoring-log").orderBy("at", "desc").limit(30).onSnapshot((s) => {
+    db.collection("scoring-log").orderBy("at", "desc").limit(LOG_SHOWN).onSnapshot((s) => {
       LOG = s.docs.map((d) => d.data());
       renderLog();
     }, () => { LOG = []; renderLog(); });
