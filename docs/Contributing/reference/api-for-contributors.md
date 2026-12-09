@@ -986,7 +986,7 @@ This endpoint is used to retrieve an Android enrollment token and enrollment URL
 
 ##### Zero-touch only enrollment
 
-When `mdm.only_allow_android_zero_touch_enrollment` is `true`, Fleet doesn't issue enrollment tokens for fully managed (QR code) or work profile enrollment. Zero-touch enrollment isn't affected.
+When `mdm.only_allow_android_zero_touch_enrollment` is `true`, Fleet doesn't issue enrollment tokens for fully managed (QR code) or work profile enrollment. Zero-touch enrollment isn't affected. Fleet checks the enroll secret and whether Android MDM is turned on first, so those still return `Status: 401` and `Status: 409`.
 
 `Status: 403`
 
@@ -998,7 +998,8 @@ When `mdm.only_allow_android_zero_touch_enrollment` is `true`, Fleet doesn't iss
       "name": "base",
       "reason": "Android devices can only enroll via Android zero-touch. To enroll your device to Fleet, reach out to your IT admin."
     }
-  ]
+  ],
+  "uuid": "1272014b-902b-4b36-bcdb-75fde5eac1fc"
 }
 ```
 
