@@ -14514,10 +14514,11 @@ func testCountHostsJoinsOnlyTablesItReads(t *testing.T, ds *Datastore) {
 	}{
 		{"low disk", byName["low disk"], []string{"hd"}},
 		{"dep profile", byName["dep profile"], []string{"hdep"}},
-		{"mdm id", byName["mdm id"], []string{"hm"}},
-		{"missing", byName["missing"], []string{"hst", "hm", "nes", "nst"}},
+		{"mdm id", byName["mdm id"], []string{"hm", "mdms"}},
+		// The missing status reads the MDM seen time of every enrollment, not only of active mobile ones.
+		{"missing", byName["missing"], []string{"hst", "hm", "mdms", "nes", "nst"}},
 		{"online", fleet.HostListOptions{StatusFilter: fleet.StatusOnline}, []string{"hst", "nesm", "nstm"}},
-		{"filevault verified", fileVaultVerified, []string{"hdek"}},
+		{"filevault verified", fileVaultVerified, []string{"hdek", "hm", "mdms"}},
 		{"order fleet_name", fleet.HostListOptions{OrderKey: "fleet_name"}, []string{"t"}},
 		{"order software_updated_at", fleet.HostListOptions{OrderKey: "software_updated_at"}, []string{"hu"}},
 		{"order agent", fleet.HostListOptions{OrderKey: "agent"}, []string{"hoi"}},
@@ -14525,15 +14526,13 @@ func testCountHostsJoinsOnlyTablesItReads(t *testing.T, ds *Datastore) {
 		{"cursor gigs_disk_space_available", fleet.HostListOptions{OrderKey: "gigs_disk_space_available", After: "30"}, []string{"hd"}},
 	}
 	for _, n := range needs {
-		require.Subset(t, joined(n.opt), n.tables, n.name)
+		require.ElementsMatch(t, n.tables, joined(n.opt), n.name)
 		hosts, err := ds.ListHosts(ctx, admin, n.opt)
 		require.NoError(t, err, n.name)
 		count, err := ds.CountHosts(ctx, admin, n.opt)
 		require.NoError(t, err, n.name)
 		require.Equal(t, len(hosts), count, n.name)
 	}
-	// The missing status reads the MDM seen time of every enrollment, not only of active mobile ones.
-	require.NotContains(t, joined(byName["missing"]), "nstm")
 
 	for _, c := range cases {
 		hosts, err := ds.ListHosts(ctx, c.filter, c.opt)
