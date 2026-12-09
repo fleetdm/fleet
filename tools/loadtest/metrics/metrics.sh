@@ -396,8 +396,9 @@ collect_flow() {
     "Since the last Fleet deploy" | "Custom start and end") cmd+=(--from "$(to_iso "$start_epoch")") ;;
     *) cmd+=(--interval "$(interval_label "$seconds")") ;;
   esac
-  # A window ending now needs no --end, which keeps the command short and rerunnable.
-  if ((end_epoch < $(date -u +%s) - 60)); then
+  # A window ending now needs no --end, which keeps the command short and rerunnable. A custom
+  # window keeps the end it was given.
+  if [[ "$window" == "Custom start and end" ]] || ((end_epoch < $(date -u +%s) - 60)); then
     cmd+=(--end "$(to_iso "$end_epoch")")
   fi
   cmd+=(--category "$category")
