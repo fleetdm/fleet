@@ -201,7 +201,7 @@ jobs:
         with:
           go-version-file: 'go.mod'
 
-      - run: go run ./cmd/profile-generator eval --provider openai --low gpt-6-luna --high gpt-6.2-sol --latency-budget 20s
+      - run: go run ./cmd/profile-generator eval --provider openai --low gpt-6-luna --high gpt-6.2-sol
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_TOKEN_FOR_PROFILE_GENERATOR_TESTS }}
 

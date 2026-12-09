@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,6 +11,10 @@ import (
 	"strings"
 	"sync"
 )
+
+// DefaultOpenAIServiceTier is the processing tier an OpenAI request asks for when it names none.  At OpenAI's standard
+// tier, its models take longer than Fleet waits for a profile.
+const DefaultOpenAIServiceTier = "fast"
 
 type openAIClient struct {
 	apiKey     string
@@ -45,8 +50,8 @@ func isOpenAINonTextModel(model string) bool {
 	return false
 }
 
-// openAIModelSupport caches, for the life of the process, the reasoning and caching settings each model rejected, so
-// they aren't sent again. OpenAI has no free way to ask a model what it supports.
+// openAIModelSupport caches, for the life of the process, the reasoning, caching, and service tier settings each model
+// rejected, so they aren't sent again. OpenAI has no free way to ask a model what it supports.
 var openAIModelSupport sync.Map // model ID -> openAIModelLimits
 
 // openAIModelSupportWrites serializes merges, so requests that learn about one model at once all keep what they
@@ -62,6 +67,8 @@ type openAIModelLimits struct {
 	noReasoning bool
 	// noExplicitCache: the model rejects explicit cache breakpoints, which only GPT-5.6 and later take.
 	noExplicitCache bool
+	// noServiceTier: the model rejected the service tier asked for, as a model Fast mode doesn't cover can.
+	noServiceTier bool
 }
 
 func (c *openAIClient) headers() map[string]string {
@@ -120,8 +127,9 @@ type openAIRequest struct {
 	PromptCacheKey     string           `json:"prompt_cache_key,omitempty"`
 	PromptCacheOptions *openAICacheMode `json:"prompt_cache_options,omitempty"`
 	// Always sent: OpenAI keeps responses by default.
-	Store     bool             `json:"store"`
-	Reasoning *openAIReasoning `json:"reasoning,omitempty"`
+	Store       bool             `json:"store"`
+	Reasoning   *openAIReasoning `json:"reasoning,omitempty"`
+	ServiceTier string           `json:"service_tier,omitempty"`
 }
 
 type openAIMessage struct {
@@ -149,8 +157,9 @@ type openAIResponse struct {
 	IncompleteDetails *struct {
 		Reason string `json:"reason"`
 	} `json:"incomplete_details"`
-	Output []openAIOutputItem `json:"output"`
-	Usage  struct {
+	Output      []openAIOutputItem `json:"output"`
+	ServiceTier string             `json:"service_tier"`
+	Usage       struct {
 		InputTokens        int `json:"input_tokens"`
 		OutputTokens       int `json:"output_tokens"`
 		InputTokensDetails struct {
@@ -198,8 +207,8 @@ func (c *openAIClient) Prompt(ctx context.Context, req Request) (*Response, erro
 	})
 }
 
-// promptWithSupportedSettings drops a reasoning or caching setting the model rejects, and remembers that, so the
-// request still gets an answer and later requests don't fail first.
+// promptWithSupportedSettings drops a reasoning, caching, or service tier setting the model rejects, and remembers that,
+// so the request still gets an answer and later requests don't fail first.
 func (c *openAIClient) promptWithSupportedSettings(ctx context.Context, req Request) (*Response, error) {
 	for {
 		var limits openAIModelLimits
@@ -214,6 +223,10 @@ func (c *openAIClient) promptWithSupportedSettings(ctx context.Context, req Requ
 		}
 		var learned openAIModelLimits
 		switch {
+		case rejected.serviceTier && body.ServiceTier == "":
+			return nil, rejected.err
+		case rejected.serviceTier:
+			learned.noServiceTier = true
 		case rejected.explicitCache && body.PromptCacheOptions == nil, !rejected.explicitCache && body.Reasoning == nil:
 			return nil, rejected.err
 		case rejected.explicitCache:
@@ -245,6 +258,7 @@ func rememberModelLimits(model string, learned openAIModelLimits) {
 	limits.noMinimal = limits.noMinimal || learned.noMinimal
 	limits.noReasoning = limits.noReasoning || learned.noReasoning
 	limits.noExplicitCache = limits.noExplicitCache || learned.noExplicitCache
+	limits.noServiceTier = limits.noServiceTier || learned.noServiceTier
 	openAIModelSupport.Store(model, limits)
 }
 
@@ -257,6 +271,9 @@ func (c *openAIClient) buildRequest(req Request, limits openAIModelLimits) openA
 		Model:           req.Model,
 		MaxOutputTokens: maxTokens,
 		Store:           false,
+	}
+	if !limits.noServiceTier {
+		body.ServiceTier = cmp.Or(req.ServiceTier, DefaultOpenAIServiceTier)
 	}
 	if req.CachedSystemPrompt != "" && !limits.noExplicitCache {
 		// GPT-5.6 and later cache only up to a breakpoint, and top-level instructions can't hold one, so the stable part
@@ -301,11 +318,12 @@ func (c *openAIClient) buildRequest(req Request, limits openAIModelLimits) openA
 	return body
 }
 
-// openAISettingRejected is a request the model rejected for its reasoning or caching settings.
+// openAISettingRejected is a request the model rejected for its reasoning, caching, or service tier settings.
 type openAISettingRejected struct {
 	err error
 	// explicitCache: the caching settings were rejected rather than the reasoning setting.
 	explicitCache        bool
+	serviceTier          bool
 	parameterUnsupported bool
 }
 
@@ -323,6 +341,8 @@ func (c *openAIClient) prompt(ctx context.Context, req Request, body openAIReque
 			// names no parameter.
 			case strings.Contains(apiErr.Param, "prompt_cache") || apiErr.Param == "" && strings.Contains(apiErr.Message, "prompt_cache"):
 				return nil, &openAISettingRejected{err: openAIError(resp), explicitCache: true}
+			case apiErr.Param == "service_tier" || apiErr.Param == "" && strings.Contains(apiErr.Message, "service_tier"):
+				return nil, &openAISettingRejected{err: openAIError(resp), serviceTier: true}
 			case strings.HasPrefix(apiErr.Param, "reasoning"):
 				return nil, &openAISettingRejected{err: openAIError(resp), parameterUnsupported: apiErr.Code == "unsupported_parameter"}
 			}
@@ -349,12 +369,16 @@ func (c *openAIClient) prompt(ctx context.Context, req Request, body openAIReque
 			}
 		}
 	}
-	return answerFrom(req, text.String(), Usage{
+	response, err := answerFrom(req, text.String(), Usage{
 		InputTokens:      answer.Usage.InputTokens,
 		OutputTokens:     answer.Usage.OutputTokens,
 		CacheReadTokens:  answer.Usage.InputTokensDetails.CachedTokens,
 		CacheWriteTokens: answer.Usage.InputTokensDetails.CacheWriteTokens,
 	}, resp.statusCode)
+	if response != nil {
+		response.ServiceTier = answer.ServiceTier
+	}
+	return response, err
 }
 
 type openAIErrorBody struct {

@@ -61,7 +61,8 @@ func TestOpenAIPrompt(t *testing.T) {
 		"prompt_cache_key": "fleet-7ddecd0cd360558157060fcc1b96bbe4",
 		"prompt_cache_options": {"mode": "explicit"},
 		"store": false,
-		"reasoning": {"effort": "low"}
+		"reasoning": {"effort": "low"},
+		"service_tier": "fast"
 	}`, toJSON(t, posts[0].body))
 
 	// The cache key depends only on the cached part, so requests that share it share a cache.
@@ -149,6 +150,52 @@ func TestOpenAIStoreIsAlwaysSent(t *testing.T) {
 	assert.NotContains(t, body, "reasoning")
 	assert.NotContains(t, body, "instructions")
 	assert.NotContains(t, body, "prompt_cache_key")
+}
+
+func TestOpenAIServiceTier(t *testing.T) {
+	resetCaches(t)
+	answer := fakeResponse{status: http.StatusOK, body: `{
+		"status": "completed",
+		"service_tier": "default",
+		"output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "{}"}]}]
+	}`}
+	fake, srv := newFakeProvider(t, answer, answer)
+	client := newTestClient(ProviderOpenAI, srv.URL)
+	resp, err := client.Prompt(t.Context(), Request{Model: "gpt-6", Prompt: testPrompt})
+	require.NoError(t, err)
+	_, err = client.Prompt(t.Context(), Request{Model: "gpt-6", Prompt: testPrompt, ServiceTier: "default"})
+	require.NoError(t, err)
+	posts := fake.posts()
+	require.Len(t, posts, 2)
+	assert.Equal(t, DefaultOpenAIServiceTier, posts[0].body["service_tier"])
+	assert.Equal(t, "default", posts[1].body["service_tier"])
+	// OpenAI can serve a request at a tier other than the one asked for, and says so.
+	assert.Equal(t, "default", resp.ServiceTier)
+}
+
+func TestOpenAIUnsupportedServiceTier(t *testing.T) {
+	for name, rejection := range map[string]string{
+		"named parameter":   `{"error": {"message": "Unsupported value: 'service_tier' does not support 'fast' with this model.", "type": "invalid_request_error", "param": "service_tier", "code": "unsupported_value"}}`,
+		"only in a message": `{"error": {"message": "The requested service_tier is not available for this model.", "type": "invalid_request_error", "param": null, "code": null}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			resetCaches(t)
+			fake, srv := newFakeProvider(t, fakeResponse{status: http.StatusBadRequest, body: rejection}, recorded(t, "200-answer"), recorded(t, "200-answer"))
+			client := newTestClient(ProviderOpenAI, srv.URL)
+			_, err := client.Prompt(t.Context(), Request{Model: "gpt-5", Prompt: testPrompt})
+			require.NoError(t, err)
+			posts := fake.posts()
+			require.Len(t, posts, 2)
+			assert.Equal(t, DefaultOpenAIServiceTier, posts[0].body["service_tier"])
+			assert.NotContains(t, posts[1].body, "service_tier")
+
+			_, err = client.Prompt(t.Context(), Request{Model: "gpt-5", Prompt: testPrompt})
+			require.NoError(t, err)
+			posts = fake.posts()
+			require.Len(t, posts, 3, "the tier isn't sent again")
+			assert.NotContains(t, posts[2].body, "service_tier")
+		})
+	}
 }
 
 // A model that rejects a reasoning setting still answers, and later requests don't send that setting again.
@@ -253,6 +300,7 @@ func TestOpenAIRecordedResponses(t *testing.T) {
 		require.NoError(t, err, fixture)
 		assert.JSONEq(t, `{"ok": true}`, string(resp.JSON), fixture)
 		assert.Positive(t, resp.Usage.InputTokens, fixture)
+		assert.Equal(t, "default", resp.ServiceTier, fixture)
 	}
 
 	mux := http.NewServeMux()

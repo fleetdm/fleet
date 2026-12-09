@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
@@ -27,6 +28,9 @@ type ModelUsage struct {
 	// Failed is the requests that weren't, such as rate-limited ones, which the providers report no usage for.
 	Failed int
 	llm.Usage
+	// ServiceTiers counts the answered requests by the OpenAI service tier that served them, which shows whether a
+	// tier asked for was used.
+	ServiceTiers map[string]int
 }
 
 // CountUsage wraps a client to tally its token usage by model.
@@ -52,6 +56,12 @@ func (c *UsageCounter) Prompt(ctx context.Context, req llm.Request) (*llm.Respon
 	usage.OutputTokens += resp.Usage.OutputTokens
 	usage.CacheReadTokens += resp.Usage.CacheReadTokens
 	usage.CacheWriteTokens += resp.Usage.CacheWriteTokens
+	if resp.ServiceTier != "" {
+		if usage.ServiceTiers == nil {
+			usage.ServiceTiers = map[string]int{}
+		}
+		usage.ServiceTiers[resp.ServiceTier]++
+	}
 	return resp, err
 }
 
@@ -61,7 +71,9 @@ func (c *UsageCounter) ByModel() map[string]ModelUsage {
 	defer c.mu.Unlock()
 	usage := make(map[string]ModelUsage, len(c.byModel))
 	for model, u := range c.byModel {
-		usage[model] = *u
+		copied := *u
+		copied.ServiceTiers = maps.Clone(u.ServiceTiers)
+		usage[model] = copied
 	}
 	return usage
 }
@@ -76,6 +88,13 @@ func (c *UsageCounter) write(w io.Writer) {
 		u := usage[model]
 		fmt.Fprintf(w, "    %s: requests %d, input %d (cache read %d, cache write %d), output %d",
 			model, u.Requests, u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens, u.OutputTokens)
+		if len(u.ServiceTiers) > 0 {
+			var served []string
+			for _, tier := range slices.Sorted(maps.Keys(u.ServiceTiers)) {
+				served = append(served, fmt.Sprintf("%s %d", tier, u.ServiceTiers[tier]))
+			}
+			fmt.Fprintf(w, ", service tiers served: %s", strings.Join(served, ", "))
+		}
 		if u.Failed > 0 {
 			fmt.Fprintf(w, "; %d failed", u.Failed)
 		}

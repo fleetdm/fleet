@@ -245,6 +245,18 @@ func TestUsageCounterTalliesEachModel(t *testing.T) {
 	var output bytes.Buffer
 	counter.write(&output)
 	assert.Contains(t, output.String(), "fails: requests 0, input 0 (cache read 0, cache write 0), output 0; 1 failed\n")
+	assert.NotContains(t, output.String(), "service tiers")
+}
+
+func TestUsageCounterTalliesServiceTiers(t *testing.T) {
+	counter := CountUsage(usageClient{})
+	for _, tier := range []string{"fast", "default", "fast"} {
+		_, _ = counter.Prompt(t.Context(), llm.Request{Model: "a", ServiceTier: tier})
+	}
+	assert.Equal(t, map[string]int{"fast": 2, "default": 1}, counter.ByModel()["a"].ServiceTiers)
+	var output bytes.Buffer
+	counter.write(&output)
+	assert.Contains(t, output.String(), "a: requests 3, input 0 (cache read 0, cache write 0), output 0, service tiers served: default 1, fast 2\n")
 }
 
 func TestPercentile(t *testing.T) {
@@ -315,12 +327,13 @@ type usageClient struct {
 	usage llm.Usage
 }
 
-// usageClient answers every request with the same usage, except for the model "fails", which is rate limited.
+// usageClient answers every request with the same usage, at the service tier asked for, except for the model "fails",
+// which is rate limited.
 func (c usageClient) Prompt(_ context.Context, req llm.Request) (*llm.Response, error) {
 	if req.Model == "fails" {
 		return nil, &llm.Error{Category: llm.CategoryRateLimited, StatusCode: 429}
 	}
-	return &llm.Response{JSON: []byte("{}"), Usage: c.usage}, nil
+	return &llm.Response{JSON: []byte("{}"), Usage: c.usage, ServiceTier: req.ServiceTier}, nil
 }
 
 func (usageClient) CheckSettings(context.Context, ...string) (map[string]llm.Category, error) {

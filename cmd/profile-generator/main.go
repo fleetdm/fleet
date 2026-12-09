@@ -18,8 +18,8 @@
 //
 // The API key comes from ANTHROPIC_API_KEY or OPENAI_API_KEY.  Without --low and --high, the tuned models are used,
 // which are Anthropic's, so another provider needs both.  --low-effort and --high-effort replace the effort each of
-// those models is given, to compare settings.  A request still running after --timeout fails with the error category
-// "timeout".
+// those models is given, to compare settings.  OpenAI requests ask for the fast service tier, which --low-service-tier
+// and --high-service-tier replace.  A request still running after --timeout fails with the error category "timeout".
 //
 // "profile-generator eval" generates every test case and reports each profile type's pass rate and latency, the
 // router's accuracy, and the tokens each model used.  A generation fails when it takes longer than --latency-budget:
@@ -63,6 +63,9 @@ const thinkingOff = "off"
 
 var effortFlagValues = []string{thinkingOff, llm.EffortLow, llm.EffortMedium, llm.EffortHigh}
 
+// serviceTierFlagValues are the OpenAI service tiers a model can be given, where default is OpenAI's standard tier.
+var serviceTierFlagValues = []string{"default", "fast", "ultrafast"}
+
 type newClientFunc func(llm.Provider, string) (llm.Client, error)
 
 func main() {
@@ -103,6 +106,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	effortHelp := "in place of the default effort: " + strings.Join(effortFlagValues, ", ") + ", where off turns thinking off"
 	lowEffort := flags.String("low-effort", "", "the low model's effort, "+effortHelp)
 	highEffort := flags.String("high-effort", "", "the high model's effort, "+effortHelp)
+	serviceTierHelp := fmt.Sprintf("in place of %s: %s, where default is OpenAI's standard tier", llm.DefaultOpenAIServiceTier, strings.Join(serviceTierFlagValues, ", "))
+	lowServiceTier := flags.String("low-service-tier", "", "the low model's OpenAI service tier, "+serviceTierHelp)
+	highServiceTier := flags.String("high-service-tier", "", "the high model's OpenAI service tier, "+serviceTierHelp)
 	repeats := flags.Int("repeats", eval.DefaultRepeats, "eval: how many times each case runs")
 	caseIDs := flags.String("case", "", "eval: a comma-separated list of the case IDs to run")
 	platform := flags.String("platform", "", "eval: run only this platform's cases")
@@ -136,6 +142,20 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintln(stderr, "--low-effort and --high-effort need --low and --high: the tuned models' efforts are tuned per call")
 		return 2
 	}
+	for _, tier := range []string{*lowServiceTier, *highServiceTier} {
+		if tier != "" && !slices.Contains(serviceTierFlagValues, tier) {
+			fmt.Fprintf(stderr, "a service tier must be one of %s\n", strings.Join(serviceTierFlagValues, ", "))
+			return 2
+		}
+	}
+	if (*lowServiceTier != "" || *highServiceTier != "") && llm.Provider(*provider) != llm.ProviderOpenAI {
+		fmt.Fprintln(stderr, "--low-service-tier and --high-service-tier are OpenAI's")
+		return 2
+	}
+	if *low == *high && *lowServiceTier != *highServiceTier {
+		fmt.Fprintln(stderr, "--low and --high are the same model, so they can't have different service tiers")
+		return 2
+	}
 	if *routingOnly && *naming {
 		fmt.Fprintln(stderr, "--routing-only and --naming each choose what an eval runs")
 		return 2
@@ -151,7 +171,14 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		models = profilegenerator.BYOModels(*low, *high)
 		withEffort(models.LowModelCalls(), *lowEffort)
 		withEffort(models.HighModelCalls(), *highEffort)
-		label = fmt.Sprintf("%s: low %s (effort %s), high %s (effort %s)", *provider, *low, cmp.Or(*lowEffort, "default"), *high, cmp.Or(*highEffort, "default"))
+		describe := func(model, effort, serviceTier string) string {
+			settings := "effort " + cmp.Or(effort, "default")
+			if llm.Provider(*provider) == llm.ProviderOpenAI {
+				settings += ", service tier " + cmp.Or(serviceTier, llm.DefaultOpenAIServiceTier)
+			}
+			return fmt.Sprintf("%s (%s)", model, settings)
+		}
+		label = fmt.Sprintf("%s: low %s, high %s", *provider, describe(*low, *lowEffort, *lowServiceTier), describe(*high, *highEffort, *highServiceTier))
 		*latencyBudget = cmp.Or(*latencyBudget, eval.BYOLatencyBudget)
 	}
 	*latencyBudget = cmp.Or(*latencyBudget, eval.DefaultLatencyBudget)
@@ -164,6 +191,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 		answered := false
 		return write(stdout, stderr, response{Outcome: "failed", ErrorCategory: llm.CategoryInvalidKey, ModelAnswered: &answered})
+	}
+	if *lowServiceTier != "" || *highServiceTier != "" {
+		client = serviceTierClient{Client: client, byModel: map[string]string{*low: *lowServiceTier, *high: *highServiceTier}}
 	}
 	if !isEval {
 		ctx, cancel := context.WithTimeout(ctx, *timeout)
@@ -214,6 +244,17 @@ func newProviderClient(provider llm.Provider, getenv func(string) string, newCli
 		return nil, fmt.Errorf("%s is not set", keyVariable)
 	}
 	return newClient(provider, key)
+}
+
+// serviceTierClient asks OpenAI to serve each model's requests at the service tier given for that model.
+type serviceTierClient struct {
+	llm.Client
+	byModel map[string]string
+}
+
+func (c serviceTierClient) Prompt(ctx context.Context, req llm.Request) (*llm.Response, error) {
+	req.ServiceTier = c.byModel[req.Model]
+	return c.Client.Prompt(ctx, req)
 }
 
 // withEffort sets an effort from --low-effort or --high-effort on each of a model's calls, or leaves them be when

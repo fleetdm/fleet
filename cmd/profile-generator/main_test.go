@@ -241,6 +241,9 @@ func TestUsageErrors(t *testing.T) {
 		"an effort that isn't one":           {[]string{"--low", "s", "--high", "b", "--high-effort", "none"}, "an effort must be one of off, low, medium, high"},
 		"an effort for the tuned models":     {[]string{"--low-effort", "low"}, "--low-effort and --high-effort need --low and --high"},
 		"a negative latency budget":          {[]string{"eval", "--latency-budget", "-1s"}, "--latency-budget can't be negative"},
+		"a service tier that isn't one":      {[]string{"--provider", "openai", "--low", "s", "--high", "b", "--high-service-tier", "flex"}, "a service tier must be one of default, fast, ultrafast"},
+		"a service tier on Anthropic":        {[]string{"--low", "s", "--high", "b", "--low-service-tier", "fast"}, "are OpenAI's"},
+		"two service tiers for one model":    {[]string{"--provider", "openai", "--low", "m", "--high", "m", "--high-service-tier", "fast"}, "can't have different service tiers"},
 	} {
 		var stdout, stderr bytes.Buffer
 		assert.Equal(t, 2, run(t.Context(), c.args, strings.NewReader(`{}`), &stdout, &stderr, getenv, newClient), name)
@@ -270,15 +273,25 @@ func TestEval(t *testing.T) {
 
 	// The customer's models get Fleet's BYO deadline, and the summary says what ran.
 	_, output := evaluate(&fakeClient{generation: map[string]any{"couldNotGenerateProfile": true}}, "--case", "csp-device-password", "--provider", "openai", "--low", "small", "--high", "big", "--high-effort", "off")
-	for _, want := range []string{"openai: low small (effort default), high big (effort off), latency budget 9.5s", "over the 9.5s budget", "Tokens by model:", "big: requests 1", "small: requests 1"} {
+	for _, want := range []string{"openai: low small (effort default, service tier fast), high big (effort off, service tier fast), latency budget 9.5s", "over the 9.5s budget", "Tokens by model:", "big: requests 1", "small: requests 1"} {
 		assert.Contains(t, output, want)
 	}
+	// Each model's requests ask for its own service tier.
+	client := &fakeClient{generation: map[string]any{"couldNotGenerateProfile": true}}
+	_, output = evaluate(client, "--case", "csp-device-password", "--provider", "openai", "--low", "small", "--high", "big", "--high-service-tier", "ultrafast")
+	assert.Contains(t, output, "openai: low small (effort default, service tier fast), high big (effort default, service tier ultrafast)")
+	tiers := map[string]string{}
+	for _, req := range client.requests {
+		tiers[req.Model] = req.ServiceTier
+	}
+	assert.Equal(t, map[string]string{"small": "", "big": "ultrafast"}, tiers)
+
 	_, output = evaluate(&fakeClient{generation: map[string]any{"couldNotGenerateProfile": true}}, "--case", "csp-device-password", "--latency-budget", "3s")
 	assert.Contains(t, output, "fleetdm.com's tuned models, latency budget 3s")
 	assert.Contains(t, output, "over the 3s budget")
 
 	// --naming names each case rather than generating it.
-	client := &fakeClient{naming: map[string]string{"name": "Password policy", "description": "Requires a password."}}
+	client = &fakeClient{naming: map[string]string{"name": "Password policy", "description": "Requires a password."}}
 	code, output := evaluate(client, "--naming", "--case", "csp-device-password")
 	assert.Equal(t, 0, code, output)
 	assert.Contains(t, output, "naming windows")
