@@ -356,7 +356,7 @@ get_metric() {
     --period "$period" \
     --statistics "${stats[@]}" \
     --region "$REGION" \
-    --output json 2>/dev/null || echo '{"Datapoints":[]}'
+    --output json 2>/dev/null || echo '{"Datapoints":[],"failed":true}'
 }
 
 # collect_metric <namespace> <metric_name> <dimensions> <statistics...>
@@ -1819,7 +1819,7 @@ if [[ -n "$ALB_ARN_SUFFIX" ]]; then
   for candidate in $ALB_CANDIDATES; do
     lb_sums=$(for m in RequestCount HTTPCode_Target_5XX_Count HTTPCode_ELB_5XX_Count HTTPCode_ELB_4XX_Count RejectedConnectionCount; do
       get_metric "AWS/ApplicationELB" "$m" "Name=LoadBalancer,Value=$candidate" "$WINDOW_PERIOD" Sum \
-        | jq --arg m "$m" '{($m): ([.Datapoints[].Sum] | add // 0)}'
+        | jq --arg m "$m" '{($m): (if .failed then null else [.Datapoints[].Sum] | add // 0 end)}'
     done | jq -s --arg lb "$candidate" 'add | {load_balancer: $lb, requests: .RequestCount,
       http_5xx: .HTTPCode_Target_5XX_Count, elb_5xx: .HTTPCode_ELB_5XX_Count, elb_4xx: .HTTPCode_ELB_4XX_Count,
       rejected: .RejectedConnectionCount}')
@@ -1829,10 +1829,14 @@ if [[ -n "$ALB_ARN_SUFFIX" ]]; then
     --argjson hours "$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { print s / 3600 }')" '
     . + {
       load_balancers: $all,
-      # Target and ALB-generated 5xx on every load balancer of the instance, per hour.
-      http_5xx_per_hour_all: (([$all[] | .http_5xx + .elb_5xx] | add // 0) / $hours | . * 100 | round / 100),
-      rejected_connections_all: ([$all[].rejected] | add // 0)
+      # Target and ALB-generated 5xx on every load balancer of the instance, per hour. A failed
+      # request makes the total unknown (null), not 0.
+      http_5xx_per_hour_all: (if any($all[]; .http_5xx == null or .elb_5xx == null) then null
+        else ([$all[] | .http_5xx + .elb_5xx] | add // 0) / $hours | . * 100 | round / 100 end),
+      rejected_connections_all: (if any($all[]; .rejected == null) then null else [$all[].rejected] | add // 0 end)
     }')
+  failed=$(echo "$alb_all" | jq -r '[.[] | .load_balancer as $lb | to_entries[] | select(.value == null) | "\($lb | split("/")[1]) \(.key)"] | join(", ")')
+  [[ -n "$failed" ]] && echo "  Warning: CloudWatch requests failed ($failed): the all-load-balancer totals they feed aren't checked." >&2
 fi
 
 # -------------------------------------------------------------------------
@@ -3438,8 +3442,11 @@ check_threshold "Fleet tasks below desired (min)"        '.fleet_server.task_ava
 check_threshold "osquery-perf tasks below desired (min)" '.loadtest_containers.task_availability.below_desired_minutes' eq 0 osquery_perf_tasks_below_desired
 check_threshold "Fleet hottest task Memory"  '.fleet_server.per_task.memory.max_pct' lt 90 fleet_hottest_memory
 check_threshold "Fleet hottest task CPU"     '.fleet_server.per_task.cpu.max_pct'    lt 95 fleet_hottest_cpu
-check_threshold "ALB 5xx per hour (all load balancers)" '.alb.http_5xx_per_hour_all // .alb.http_5xx_per_hour' lt 60 alb_5xx
-check_threshold "ALB Rejected Connections (all)"        '.alb.rejected_connections_all // .alb.rejected_connections.Sum' eq 0 alb_rejected
+# Runs from before the all-load-balancer totals fall back to the busiest one's.
+check_threshold "ALB 5xx per hour (all load balancers)" \
+  'if .alb | has("http_5xx_per_hour_all") then .alb.http_5xx_per_hour_all else .alb.http_5xx_per_hour end' lt 60 alb_5xx
+check_threshold "ALB Rejected Connections (all)" \
+  'if .alb | has("rejected_connections_all") then .alb.rejected_connections_all else .alb.rejected_connections.Sum end' eq 0 alb_rejected
 for reader_label in $(jq -r '.rds_readers_extended[].instance // empty' "$OUTPUT" 2>/dev/null); do
   check_threshold "RDS $reader_label Replica Lag max (ms)" \
     ".rds_readers_extended[] | select(.instance==\"$reader_label\") | .aurora_replica_lag.Maximum" lt 1000 replica_lag
