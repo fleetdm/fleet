@@ -4601,6 +4601,63 @@ This activity contains the following fields:
 }
 ```
 
+## IdP custom attributes
+
+- [created_idp_custom_attribute](#created-idp-custom-attribute)
+- [edited_idp_custom_attribute](#edited-idp-custom-attribute)
+- [deleted_idp_custom_attribute](#deleted-idp-custom-attribute)
+
+### created_idp_custom_attribute
+
+Generated when a user adds an IdP custom attribute.
+
+This activity contains the following fields:
+- "idp_custom_attribute_id": ID of the IdP custom attribute.
+- "idp_custom_attribute_name": Name of the IdP custom attribute.
+
+#### Example
+
+```json
+{
+  "idp_custom_attribute_id": 1,
+  "idp_custom_attribute_name": "Cost center"
+}
+```
+
+### edited_idp_custom_attribute
+
+Generated when a user edits an IdP custom attribute.
+
+This activity contains the following fields:
+- "idp_custom_attribute_id": ID of the IdP custom attribute.
+- "idp_custom_attribute_name": Name of the IdP custom attribute.
+
+#### Example
+
+```json
+{
+  "idp_custom_attribute_id": 1,
+  "idp_custom_attribute_name": "Cost center"
+}
+```
+
+### deleted_idp_custom_attribute
+
+Generated when a user deletes an IdP custom attribute.
+
+This activity contains the following fields:
+- "idp_custom_attribute_id": ID of the IdP custom attribute.
+- "idp_custom_attribute_name": Name of the IdP custom attribute.
+
+#### Example
+
+```json
+{
+  "idp_custom_attribute_id": 1,
+  "idp_custom_attribute_name": "Cost center"
+}
+```
+
 <meta name="title" value="Global audit logs">
 <meta name="pageOrderInSection" value="60">
 <meta name="description" value="Learn how Fleet logs administrative actions in JSON format."> 

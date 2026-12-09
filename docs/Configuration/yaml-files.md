@@ -29,6 +29,33 @@ custom_host_vitals:
   - name: ITAM device ID
 ```
 
+## idp_custom_attributes
+
+_Available in Fleet Premium._
+
+IdP custom attributes are custom fields Fleet collects from your identity provider (IdP), like cost center or manager, through [SCIM](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts) or [Google Workspace](#google-workspace). They're global and can only be specified inline in your `default.yml` file. They cannot be specified in `fleets/fleet-name.yml` or `fleets/unassigned.yml`.
+
+- `name` is the name shown in Fleet. Must be unique across IdP custom attributes.
+- `attribute` is the attribute's path in your IdP. For SCIM (Okta, Microsoft Entra ID, etc.), the full attribute name, including its schema URN (for example, `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:costCenter`). For Google Workspace, the field's path in the user's directory profile (for example, `customSchemas.Employment.costCenter`).
+
+Each attribute is assigned an ID by Fleet when it's created, which isn't set in YAML. Find it in **Settings** > **Integrations** > **Identity provider (IdP)** to reference the attribute as `$FLEET_VAR_HOST_END_USER_IDP_ATTRIBUTE_<id>` in scripts and configuration profiles, or as `idp_custom_attribute_id` in a [Host vitals label](#labels)'s `criteria`.
+
+> `idp_custom_attributes` is an optional key, but omitting it entirely deletes every existing IdP custom attribute. To keep existing attributes, list them.
+>
+> Removing an entry deletes that attribute on the next GitOps run. A run fails if the attribute is still referenced by a script, configuration profile, or Host vitals label. Remove the reference first.
+
+### Example
+
+`default.yml`
+
+```yaml
+idp_custom_attributes:
+  - name: Cost center
+    attribute: urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:costCenter
+  - name: Manager
+    attribute: urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:manager.displayName
+```
+
 ## labels
 
 Labels can be specified in your `default.yml` and `fleets/fleet-name.yml` files using inline configuration or references to separate files in your `lib/` folder. Labels cannot be specified in `fleets/unassigned.yml`.
@@ -42,7 +69,7 @@ Labels support `path:` (single file) and `paths:` (glob pattern) references. See
 - `label_membership_type` specifies label type which determines how hosts are added to the label. Choices for type are `dynamic` , `manual`, and `host_vitals` (default: `dynamic`).
 - `query` is the query in SQL syntax used to filter the hosts. Only supported if `label_membership_type` is `dynamic`.
 - `hosts` is a list of host identifiers (`id`, `hardware_serial`, or `uuid`). The label will apply to any host with a matching identifier. Only supported if `label_membership_type` is `manual`. If omitted, existing host membership is preserved (no changes). If provided but empty, all hosts are removed from the label.
-- `criteria` is the criteria for adding hosts to a host vitals label. Hosts with `vital` data matching the specified `value` will be added to the label. To match on a [custom host vital](https://fleetdm.com/guides/custom-host-vitals), set `vital` to `custom_host_vital` and also specify `custom_host_vital_id`. See [criteria](https://fleetdm.com/docs/rest-api/rest-api#criteria) documentation for details.
+- `criteria` is the criteria for adding hosts to a host vitals label. Hosts with `vital` data matching the specified `value` will be added to the label. To match on a [custom host vital](https://fleetdm.com/guides/custom-host-vitals), set `vital` to `custom_host_vital` and also specify `custom_host_vital_id`. To match on an [IdP custom attribute](#idp-custom-attributes), set `vital` to `end_user_idp_custom_attribute` and also specify `idp_custom_attribute_id`. See [criteria](https://fleetdm.com/docs/rest-api/rest-api#criteria) documentation for details.
 
 Only one of `query`, `hosts`, or `criteria` can be specified. If none are specified, a manual label with no hosts will be created.
 
