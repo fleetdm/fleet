@@ -327,6 +327,9 @@ export default function SelfAssessmentsDashboard() {
   const [cron] = useState<Record<string, StoredEntry>>(() =>
     ssr ? {} : readSurface("cron"),
   );
+  const [roles] = useState<Record<string, StoredEntry>>(() =>
+    ssr ? {} : readSurface("roles"),
+  );
   const [formatFilter, setFormatFilter] = useState<QuizFormat | "all">("all");
 
   const results: Record<SurfaceKind, Record<string, StoredEntry>> = {
@@ -339,6 +342,7 @@ export default function SelfAssessmentsDashboard() {
     values,
     flow,
     cron,
+    roles,
   };
 
   const taken = buckets.filter(

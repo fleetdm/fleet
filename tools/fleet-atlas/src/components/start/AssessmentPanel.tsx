@@ -19,10 +19,12 @@ const STORAGE_KEYS: Record<AssessmentRef["surface"], string> = {
   glossary: "fleet-atlas:quiz-results:glossary",
   architecture: "fleet-atlas:quiz-results:architecture",
   tracer: "fleet-atlas:tracer-quiz-best",
+  roles: "fleet-atlas:roles-quiz-best",
 };
 
 function hrefFor(a: AssessmentRef): string {
   if (a.surface === "tracer") return `/tracer/${a.bucketSlug}`;
+  if (a.surface === "roles") return "/roles#quiz";
   const base =
     a.surface === "glossary"
       ? "/glossary/self-assessments"

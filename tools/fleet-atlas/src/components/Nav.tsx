@@ -44,6 +44,7 @@ const GROUPS: NavGroup[] = [
     items: [
       { href: "/glossary", label: "Glossary" },
       { href: "/tiers", label: "Free vs Premium" },
+      { href: "/roles", label: "Roles (RBAC)" },
       { href: "/backend-conventions", label: "Backend conventions" },
       { href: "/handbook", label: "Fleet handbook bridge" },
     ],

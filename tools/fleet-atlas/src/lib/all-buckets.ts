@@ -5,6 +5,7 @@ import { TIER_QUESTIONS } from "@/components/tiers/questions";
 import { TERMS } from "@/components/glossary/terms";
 import { REVIEW_AI_QUESTIONS } from "@/components/review-ai/questions";
 import { CRON_QUESTIONS } from "@/components/background/cron-questions";
+import { ROLE_QUESTIONS } from "@/components/roles/questions";
 
 export type SurfaceKind =
   | "glossary"
@@ -15,7 +16,8 @@ export type SurfaceKind =
   | "review-ai"
   | "values"
   | "flow"
-  | "cron";
+  | "cron"
+  | "roles";
 
 export type UnifiedBucket = {
   surface: SurfaceKind;
@@ -169,7 +171,7 @@ export function allBuckets(): UnifiedBucket[] {
       slug: "setup-experience",
       label: "Setup experience install: Flow order",
       description:
-        "Eight steps. Fleet pre-installs apps while the Mac is paused at 'awaiting configuration,' then releases via DDM. Embedded on the Apple MDM subsystem page.",
+        "Eight steps. Fleet pre-installs apps while the Mac is paused at 'awaiting configuration,' then releases via the DeviceConfigured MDM command. Embedded on the Apple MDM subsystem page.",
       questionCount: 8,
       surfaceLabel: "Flow order",
       surfaceHref: "/subsystems/apple-mdm#setup-experience-sort",
@@ -248,6 +250,18 @@ export function allBuckets(): UnifiedBucket[] {
       surfaceHref: "/background/cron#cron-quiz",
     },
   ];
+  const roles = [
+    {
+      surface: "roles" as const,
+      slug: "rbac-can-do-that",
+      label: "Roles (RBAC): Can this role do that?",
+      description:
+        "Four-way MCQ on Fleet's six roles. Covers the gotcha cases: GitOps blocked from MDM commands, Technician's saved-script constraint, Observer+ vs Observer live queries, cross-team admin rules.",
+      questionCount: ROLE_QUESTIONS.length,
+      surfaceLabel: "Roles (RBAC)",
+      surfaceHref: "/roles#quiz",
+    },
+  ];
   return [
     ...glossary,
     ...arch,
@@ -258,6 +272,7 @@ export function allBuckets(): UnifiedBucket[] {
     ...values,
     ...flow,
     ...cron,
+    ...roles,
   ];
 }
 
@@ -271,4 +286,5 @@ export const STORAGE_KEYS: Record<SurfaceKind, string> = {
   values: "fleet-atlas:values-quiz-best",
   flow: "fleet-atlas:sso-saml-sort-quiz-best",
   cron: "fleet-atlas:cron-quiz-best",
+  roles: "fleet-atlas:roles-quiz-best",
 };

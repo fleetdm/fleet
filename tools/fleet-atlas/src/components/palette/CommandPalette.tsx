@@ -14,6 +14,7 @@ const GROUP_ORDER: PaletteItem["group"][] = [
   "Background",
   "Subsystems",
   "Scenarios",
+  "Roles",
   "Glossary",
   "Backend conventions",
 ];

@@ -58,4 +58,5 @@ export const SURFACE_TO_FORMAT: Record<SurfaceKind, QuizFormat> = {
   values: "recall",
   flow: "sorting",
   cron: "adaptive-multiple-choice",
+  roles: "binary",
 };

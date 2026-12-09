@@ -5,6 +5,7 @@ import { SCENARIOS } from "@/components/scenarios/scenarios";
 import { TERMS } from "@/components/glossary/terms";
 import { ISMS } from "@/components/fleetisms/isms";
 import { PATHS } from "@/components/start/paths";
+import { ROLES } from "@/components/roles/roles";
 
 export type PaletteItem = {
   group:
@@ -17,6 +18,7 @@ export type PaletteItem = {
     | "Subsystems"
     | "Scenarios"
     | "Glossary"
+    | "Roles"
     | "Backend conventions";
   label: string;
   hint?: string;
@@ -74,6 +76,12 @@ const MODE_ITEMS: PaletteItem[] = [
     label: "Fleet Free vs Premium",
     hint: "Binary quiz: pick the tier each feature belongs to.",
     href: "/tiers",
+  },
+  {
+    group: "Modes",
+    label: "Roles (RBAC)",
+    hint: "Six roles, 11 capability buckets. Matrix + per-role deep-dives.",
+    href: "/roles",
   },
   {
     group: "Modes",
@@ -158,6 +166,13 @@ const SCEN_ITEMS: PaletteItem[] = SCENARIOS.map((s) => ({
   href: `/scenarios/${s.slug}`,
 }));
 
+const ROLE_ITEMS: PaletteItem[] = ROLES.map((r) => ({
+  group: "Roles" as const,
+  label: r.label + (r.premium ? " (Premium)" : ""),
+  hint: r.oneLine,
+  href: `/roles/${r.slug}`,
+}));
+
 export const PALETTE_ITEMS: PaletteItem[] = [
   ...MODE_ITEMS,
   ...START_ITEMS,
@@ -167,6 +182,7 @@ export const PALETTE_ITEMS: PaletteItem[] = [
   ...TRACER_ITEMS,
   ...SUB_ITEMS,
   ...SCEN_ITEMS,
+  ...ROLE_ITEMS,
   ...GLOSSARY_ITEMS,
   ...ISM_ITEMS,
 ];
