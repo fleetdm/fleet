@@ -45,21 +45,21 @@ func attachFleetAPIRoutes(r *eu.Router, svc api.Service, authMiddleware endpoint
 
 	// check identifier before parsing requests
 	// will do a double lookup, but it's a cheap indexed read
-	ae = ae.WithHTTPPreAuth(acmeIdentifierPreAuth(svc))
+	ae = ae.WithHTTPPreAuth(acmeIdentifierPreAuth(svc)).WithRequestBodySizeLimit(MaxJWSRequestContainerSize)
 
-	ae.WithRequestBodySizeLimit(MaxJWSRequestContainerSize).POST("/api/mdm/acme/{identifier}/new_account", createAccountEndpoint, api_http.JWSRequestContainer{})
-	ae.WithRequestBodySizeLimit(MaxJWSRequestContainerSize).POST("/api/mdm/acme/{identifier}/new_order", createOrderEndpoint, api_http.JWSRequestContainer{})
+	ae.POST("/api/mdm/acme/{identifier}/new_account", createAccountEndpoint, api_http.JWSRequestContainer{})
+	ae.POST("/api/mdm/acme/{identifier}/new_order", createOrderEndpoint, api_http.JWSRequestContainer{})
 
 	// POST-as-GET for order endpoint, as per RFC.
-	ae.WithRequestBodySizeLimit(MaxJWSRequestContainerSize).POST("/api/mdm/acme/{identifier}/orders/{order_id}", getOrderEndpoint, api_http.GetOrderRequest{})
+	ae.POST("/api/mdm/acme/{identifier}/orders/{order_id}", getOrderEndpoint, api_http.GetOrderRequest{})
 	// POST-as-GET for list orders endpoint, as per RFC.
-	ae.WithRequestBodySizeLimit(MaxJWSRequestContainerSize).POST("/api/mdm/acme/{identifier}/accounts/{account_id}/orders", listOrdersEndpoint, api_http.ListOrdersRequest{})
+	ae.POST("/api/mdm/acme/{identifier}/accounts/{account_id}/orders", listOrdersEndpoint, api_http.ListOrdersRequest{})
 	// POST-as-GET for download certificate endpoint, as per RFC.
-	ae.WithRequestBodySizeLimit(MaxJWSRequestContainerSize).POST("/api/mdm/acme/{identifier}/orders/{order_id}/certificate", getCertificateEndpoint, api_http.GetCertificateRequest{})
+	ae.POST("/api/mdm/acme/{identifier}/orders/{order_id}/certificate", getCertificateEndpoint, api_http.GetCertificateRequest{})
 
-	ae.WithRequestBodySizeLimit(MaxJWSRequestContainerSize).POST("/api/mdm/acme/{identifier}/authorizations/{authorization_id}", getAuthorizationEndpoint, api_http.GetAuthorizationRequest{})
-	ae.WithRequestBodySizeLimit(MaxJWSRequestContainerSize).POST("/api/mdm/acme/{identifier}/challenges/{challenge_id}", getChallengeEndpoint, api_http.DoChallengeRequest{})
-	ae.WithRequestBodySizeLimit(MaxJWSRequestContainerSize).POST("/api/mdm/acme/{identifier}/orders/{order_id}/finalize", finalizeOrderEndpoint, api_http.FinalizeOrderRequestContainer{})
+	ae.POST("/api/mdm/acme/{identifier}/authorizations/{authorization_id}", getAuthorizationEndpoint, api_http.GetAuthorizationRequest{})
+	ae.POST("/api/mdm/acme/{identifier}/challenges/{challenge_id}", getChallengeEndpoint, api_http.DoChallengeRequest{})
+	ae.POST("/api/mdm/acme/{identifier}/orders/{order_id}/finalize", finalizeOrderEndpoint, api_http.FinalizeOrderRequestContainer{})
 }
 
 func skipStandardFleetAuth() endpoint.Middleware {
