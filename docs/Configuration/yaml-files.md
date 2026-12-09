@@ -1124,13 +1124,14 @@ Currently, managing users is only supported using Fleet's UI or [API](https://fl
 
 ### ai_provider
 
-The `ai_provider` section lets you [use your own AI provider](https://fleetdm.com/guides/byo-ai) for Fleet's generative AI features: the AI profile builder and policy autofill. When no provider is configured, Fleet uses its built-in AI. When a provider is configured, Fleet only uses that provider.
+The `ai_provider` section lets you [use your own AI provider](https://fleetdm.com/guides/byo-ai) for Fleet's generative AI features: the AI profile builder and policy autofill. When no provider is configured, Fleet uses its [built-in AI](https://fleetdm.com/guides/ai-in-fleet). When a provider is configured, Fleet only uses that provider.
 
 - `provider` is the AI provider. Valid values: `anthropic` and `openai` (default: `""`).
 - `api_key` is the provider's API key. Required for `anthropic` and `openai`.
-- `models` sets the model ID for each tier. Both are required for `anthropic` and `openai`. Fleet sends `low` effort with both models. Models that don't support effort are used without it.
-  - `low` is used for configuration profile names and descriptions, lookups during configuration profile generation, and policy autofill (default: `""`).
-  - `high` is used for configuration profile generation (default: `""`).
+- `low_model` is the model ID used for configuration profile names and descriptions, lookups during configuration profile generation, and policy autofill. Required for `anthropic` and `openai` (default: `""`).
+- `high_model` is the model ID used for configuration profile generation. Required for `anthropic` and `openai` (default: `""`).
+
+Fleet sends `low` effort with both models. Models that don't support effort are used without it.
 
 Can only be configured for "All fleets" (`org_settings`).
 
@@ -1143,9 +1144,8 @@ org_settings:
   ai_provider:
     provider: anthropic
     api_key: $AI_PROVIDER_API_KEY
-    models:
-      low: claude-haiku-5-5
-      high: claude-sonnet-5-5
+    low_model: claude-haiku-5-5
+    high_model: claude-sonnet-5-5
 ```
 
 ### features

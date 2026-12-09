@@ -2397,10 +2397,8 @@ None.
   "ai_provider": {
     "provider": "anthropic",
     "api_key": "********",
-    "models": {
-      "low": "claude-haiku-5-5",
-      "high": "claude-sonnet-5-5"
-    }
+    "low_model": "claude-haiku-5-5",
+    "high_model": "claude-sonnet-5-5"
   },
   "webhook_settings": {
     "host_status_webhook": {
@@ -3051,10 +3049,10 @@ _Available in Fleet Premium._
 
 | Name                  | Type    | Description   |
 | --------------------- | ------- | -------------------------------------------------------------------------------- |
-| provider              | string  | The AI provider for Fleet's generative AI features: the AI profile builder and policy autofill. Valid values: `anthropic` and `openai`. When empty, Fleet uses its built-in AI and clears `api_key` and `models`. |
+| provider              | string  | The AI provider for Fleet's generative AI features: the AI profile builder and policy autofill. Valid values: `anthropic` and `openai`. When empty, Fleet uses its [built-in AI](https://fleetdm.com/guides/ai-in-fleet) and clears `api_key`, `low_model`, and `high_model`. |
 | api_key               | string  | The provider's API key. Required when you set or change `provider`. To keep the stored key, leave it out or send `********`. |
-| models.low            | string  | Model ID used for configuration profile names and descriptions, lookups during configuration profile generation, and policy autofill. Required when `provider` is set. |
-| models.high           | string  | Model ID used for configuration profile generation. Required when `provider` is set. |
+| low_model             | string  | Model ID used for configuration profile names and descriptions, lookups during configuration profile generation, and policy autofill. Required when `provider` is set. |
+| high_model            | string  | Model ID used for configuration profile generation. Required when `provider` is set. |
 
 Fleet sends `low` effort with both models. Models that don't support effort are used without it.
 
@@ -3069,10 +3067,8 @@ When `provider`, `api_key`, or a model changes, Fleet checks the settings with t
   "ai_provider": {
     "provider": "anthropic",
     "api_key": "sk-ant-...",
-    "models": {
-      "low": "claude-haiku-5-5",
-      "high": "claude-sonnet-5-5"
-    }
+    "low_model": "claude-haiku-5-5",
+    "high_model": "claude-sonnet-5-5"
   }
 }
 ```
@@ -3085,9 +3081,9 @@ Fleet doesn't save the settings, and returns `422`, when:
 
 - `provider` isn't `anthropic`, `openai`, or empty (`ai_provider.provider`).
 - `api_key` is left out or `********`, and there's no stored key to keep, because none is stored or `provider` changed (`ai_provider.api_key`).
-- A model is empty when `provider` is set (`ai_provider.models.low` or `ai_provider.models.high`).
+- A model is empty when `provider` is set (`ai_provider.low_model` or `ai_provider.high_model`).
 - The API key isn't valid, or doesn't have access (`ai_provider.api_key`).
-- A model isn't found, or can't generate text (`ai_provider.models.low` or `ai_provider.models.high`).
+- A model isn't found, or can't generate text (`ai_provider.low_model` or `ai_provider.high_model`).
 - The provider is rate limiting requests, can't be reached, or sends a response Fleet can't read (`ai_provider`).
 - The Fleet server has no [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) (`ai_provider.api_key`).
 
@@ -3096,7 +3092,7 @@ Fleet doesn't save the settings, and returns `422`, when:
   "message": "Validation Failed",
   "errors": [
     {
-      "name": "ai_provider.models.high",
+      "name": "ai_provider.high_model",
       "reason": "Model not found. Check the model ID."
     }
   ]

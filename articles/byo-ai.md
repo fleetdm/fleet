@@ -97,9 +97,8 @@ org_settings:
   ai_provider:
     provider: anthropic
     api_key: $AI_PROVIDER_API_KEY
-    models:
-      low: claude-haiku-5-5
-      high: claude-opus-5-5
+    low_model: claude-haiku-5-5
+    high_model: claude-opus-5-5
 ```
 
 ## Switch back to Fleet's built-in AI

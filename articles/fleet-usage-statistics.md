@@ -199,6 +199,8 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
 }
 ```
 
+<!-- Dev note: `aiProviderName` is `"fleet"` (default, Fleet's built-in AI), `"anthropic"`, or `"openai"`. It reports the configured provider regardless of `aiFeaturesDisabled`. When AI features are off, it still reports the saved provider. -->
+
 Statistics contain no personal information about any particular device or person.
 
 For Fleet Free instances, usage statistics are anonymous. The "organization" property is reported as "unknown."
