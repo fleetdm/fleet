@@ -478,14 +478,15 @@ export const SoftwareInstallDetailsModal = ({
 
   // Used only for overriding failed_install/failed_uninstall -> "is installed."
   // - Admin Host -> Software: override only when inventory is on the installer
-  //   version. If an update is still available the row says "Failed" and the
+  //   version. If an update is still available, or there's no installer
+  //   version to compare (Microsoft Store apps), the row says "Failed" and the
   //   modal must mirror that; otherwise keep the installed override.
   // - My device: never override. The end user just triggered Update and needs
   //   to see the failure + Details + Retry.
   // - Activity feed: never override (always show the failure).
   const canOverrideFailureWithInstalled =
     openedFromHostSoftwarePage && !deviceAuthToken
-      ? inventoryReportsInstalled && !hasAvailableUpdate
+      ? inventoryReportsInstalled && !!installerVersion && !hasAvailableUpdate
       : false;
 
   // Treat failed_install / failed_uninstall with installed versions as installed.

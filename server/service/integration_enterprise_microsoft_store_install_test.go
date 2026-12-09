@@ -482,6 +482,28 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreInstallPolicyAutomati
 	fail(p1.ID, p2.ID)
 	time.Sleep(500 * time.Millisecond)
 	assert.Empty(t, s.msiUpcomingByType(h.ID, fleet.ActivityInstalledAppStoreApp{}.ActivityName()))
+
+	// Past the cooldown, the re-fire requeues and restarts the retry sequence, so the earlier success no longer counts.
+	attemptNumber := func() *int {
+		var n *int
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &n, `SELECT attempt_number FROM host_software_installs WHERE execution_id = ?`, uuid)
+		})
+		return n
+	}
+	if n := attemptNumber(); n != nil {
+		require.NotZero(t, *n)
+	}
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE host_software_installs SET updated_at = NOW(6) - INTERVAL 1 DAY WHERE execution_id = ?`, uuid)
+		return err
+	})
+	fail(p1.ID, p2.ID)
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.Len(c, s.msiUpcomingByType(h.ID, fleet.ActivityInstalledAppStoreApp{}.ActivityName()), 1)
+	}, 5*time.Second, 100*time.Millisecond)
+	require.NotNil(t, attemptNumber())
+	assert.Equal(t, 0, *attemptNumber())
 }
 
 // B4

@@ -325,6 +325,11 @@ func TestMicrosoftStorePolicyAutomation(t *testing.T) {
 			return &fleet.VPPApp{TitleID: titleID,
 				AdamID: "9NT1R1C2HH7J", Platform: fleet.WindowsPlatform, AppTeamID: vppAppTeamID}, nil
 		}
+		var resets [][]uint
+		ds.ResetPolicyAutomationRetryAttemptsForHostFunc = func(ctx context.Context, hostID uint, policyIDs []uint) error {
+			resets = append(resets, policyIDs)
+			return nil
+		}
 		var installs []fleet.HostSoftwareInstallOptions
 		ds.InsertMicrosoftStoreAppInstallRequestFunc = func(ctx context.Context, hostID, vppAppTeamID uint, opts fleet.HostSoftwareInstallOptions) (string, error) {
 			require.Equal(t, storeResultVPPAppTeamID, vppAppTeamID)
@@ -346,6 +351,12 @@ func TestMicrosoftStorePolicyAutomation(t *testing.T) {
 		}
 		require.False(t, ds.MapAdamIDsPendingInstallFuncInvoked)
 		require.False(t, ds.InsertHostVPPSoftwareInstallFuncInvoked)
+		// a continuous re-fire restarts the retry sequence of the policy that queued the install
+		if s.continuous && s.wantInstalls > 0 {
+			require.Equal(t, [][]uint{{1}}, resets)
+		} else {
+			require.Empty(t, resets)
+		}
 	}
 
 	t.Run("newly failing queues an install", func(t *testing.T) {

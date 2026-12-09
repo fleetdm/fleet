@@ -227,6 +227,12 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsAddRejected() {
 	}
 	assert.Equal(t, before, env.store.requestCount())
 
+	// A script that references a missing secret is rejected.
+	_, msg = s.msAdd(env.fleetA.ID, msChatGPTID, http.StatusUnprocessableEntity, func(r *addAppStoreAppRequest) {
+		r.InstallScript = new("echo $FLEET_SECRET_STORE_MISSING")
+	})
+	assert.Contains(t, msg, "FLEET_SECRET_STORE_MISSING")
+
 	// A9: a Store failure is a 502.
 	env.store.setForcedCode(http.StatusInternalServerError)
 	_, msg = s.msAdd(env.fleetA.ID, msChatGPTID, http.StatusBadGateway)
@@ -433,8 +439,13 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsEditScripts() {
 	patch(map[string]any{"fleet_id": env.fleetA.ID, "install_script": ""}, http.StatusUnprocessableEntity)
 	assert.Equal(t, "edited install", *version(addedA.TitleID, env.fleetA.ID).InstallScript)
 
+	// A script that references a missing secret is rejected.
+	msg := patch(map[string]any{"fleet_id": env.fleetA.ID, "post_install_script": "echo $FLEET_SECRET_STORE_MISSING"}, http.StatusUnprocessableEntity)
+	assert.Contains(t, msg, "FLEET_SECRET_STORE_MISSING")
+	assert.Equal(t, "edited install", *version(addedA.TitleID, env.fleetA.ID).InstallScript)
+
 	// A pre_install_query too long for its column is rejected by name.
-	msg := patch(map[string]any{"fleet_id": env.fleetA.ID, "pre_install_query": strings.Repeat("x", 65536)}, http.StatusBadRequest)
+	msg = patch(map[string]any{"fleet_id": env.fleetA.ID, "pre_install_query": strings.Repeat("x", 65536)}, http.StatusBadRequest)
 	assert.Contains(t, msg, "pre_install_query can't be longer than 65535 bytes")
 
 	// The deprecated route takes the fields too.

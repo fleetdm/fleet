@@ -9,6 +9,7 @@ import { notify } from "components/ToastNotification";
 import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import { ILabelSummary } from "interfaces/label";
+import { isIPadOrIPhone } from "interfaces/platform";
 import { IAppStoreAppVersion, isMsStoreApp } from "interfaces/software";
 import CategoriesEndUserExperienceModal from "pages/SoftwarePage/components/modals/CategoriesEndUserExperienceModal";
 import {
@@ -242,8 +243,7 @@ const AddVersionModal = ({
         <CategoriesEndUserExperienceModal
           onCancel={() => setShowPreviewEndUserExperience(false)}
           teamId={teamId}
-          // Button that opens this is iOS/iPadOS-only (gated in VersionFormFields).
-          isIosOrIpadosApp
+          isIosOrIpadosApp={isIPadOrIPhone(appStore.platform)}
         />
       )}
     </>
