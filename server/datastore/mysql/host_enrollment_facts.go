@@ -21,8 +21,8 @@ const (
 type hostEnrollmentFacts struct {
 	Platform       string `db:"platform"`
 	HardwareSerial string `db:"hardware_serial"`
-	UUID     string `db:"uuid"`
-	HasUUID  bool   `db:"has_uuid"`
+	UUID           string `db:"uuid"`
+	HasUUID        bool   `db:"has_uuid"`
 	// The planes are separate because a host can have enrolled on one and not the other.
 	OrbitEnrolled   bool `db:"orbit_enrolled"`
 	OsqueryEnrolled bool `db:"osquery_enrolled"`
