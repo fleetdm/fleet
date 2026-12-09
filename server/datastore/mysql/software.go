@@ -3366,6 +3366,7 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 			"scv.cve",
 			"scv.created_at",
 			goqu.COALESCE(goqu.I("scp.cpe"), "").As("generated_cpe"),
+			goqu.I("c.published").As("nvd_published"),
 		).
 		LeftJoin(
 			goqu.I("software_cpe").As("scp"),
@@ -3380,8 +3381,7 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 		LeftJoin(
 			goqu.I("cve_meta").As("c"),
 			goqu.On(goqu.I("c.cve").Eq(goqu.I("scv.cve"))),
-		).
-		SelectAppend(goqu.I("c.published").As("nvd_published"))
+		)
 
 	// join only on software_id as we'll need counts for all teams
 	// to filter down to the teams the user has access to
