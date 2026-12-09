@@ -1,6 +1,6 @@
 # Bring your own (BYO) AI
 
-By default, Fleet's [AI profile builder](https://fleetdm.com/guides/custom-os-settings) uses Fleet's built-in AI. If your organization requires an approved AI provider, you can connect a custom AI provider, Anthropic or OpenAI, instead.
+By default, Fleet's [AI profile builder](https://fleetdm.com/guides/custom-os-settings) uses Fleet's [built-in AI](https://fleetdm.com/guides/ai-in-fleet). If your organization requires an approved AI provider, you can connect a custom AI provider, Anthropic or OpenAI, instead. The same provider is used for [policy autofill](https://fleetdm.com/guides/fleet-ai-assisted-policy-descriptions-and-resolutions).
 
 When a custom AI provider is configured, Fleet only uses that provider. If the provider is unavailable, profile generation fails with an error. Fleet doesn't fall back to its built-in AI.
 
@@ -34,7 +34,7 @@ If **Create key** is disabled, your role might not allow you to create keys. Ask
 
 1. Sign in to the [OpenAI Platform](https://platform.openai.com/).
 
-2. Go to the **API keys** page.
+2. Go to the [API keys](https://platform.openai.com/api-keys) page.
 
 3. Select **Create new secret key**.
 
@@ -80,8 +80,8 @@ After you save, the API key is hidden. To change it, enter a new key.
 
 Fleet uses a different model depending on how complex the request is:
 
-- **Low**: description, name, and Android profile generation.
-- **High**: pre-profile generation checks and Windows and macOS profile generation.
+- **Low**: configuration profile names and descriptions, lookups during configuration profile generation, and policy autofill. Support for Android profiles is [coming soon](https://github.com/fleetdm/fleet/issues/54801).
+- **High**: Windows and macOS profile generation.
 
 Fleet sends the matching effort level to your provider with each request. Models that don't support effort are used without it. These models support effort:
 
@@ -92,18 +92,9 @@ Fleet sends the matching effort level to your provider with each request. Models
 
 To configure your provider in GitOps, use the [`ai_provider`](https://fleetdm.com/docs/configuration/yaml-files#ai-provider) section in your `default.yml`. Store your API key as an environment variable, not in plain text.
 
-```yaml
-org_settings:
-  ai_provider:
-    provider: anthropic
-    api_key: $AI_PROVIDER_API_KEY
-    low_model: claude-haiku-5-5
-    high_model: claude-opus-5-5
-```
-
 ## Switch back to Fleet's built-in AI
 
-To stop using your custom AI provider, go to **Organization settings** > **AI and MCP** and TODO. Fleet uses its built-in AI for all new requests.
+To stop using your custom AI provider, go to **Organization settings** > **AI and MCP** and select **Fleet's native AI** under **AI models**. Fleet uses its built-in AI for all new requests.
 
 ## Troubleshooting
 
@@ -113,8 +104,6 @@ If profile generation fails, Fleet shows an error explaining why:
 - **No available credits**: Add credits or update billing in your provider's console.
 - **Model wasn't found**: The provider may have retired the model. Update the model ID in Fleet.
 - **Couldn't connect** or **rate limiting requests**: The provider is temporarily unavailable. Try again later.
-
-Only global admins can change custom AI provider settings. If you're a maintainer, contact your Fleet administrator.
 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="melpike">
