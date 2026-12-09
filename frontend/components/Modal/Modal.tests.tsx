@@ -819,6 +819,110 @@ describe("Modal", () => {
       document.body.removeChild(listbox);
     });
 
+    it("skips controls inside a disabled fieldset when choosing boundaries", () => {
+      render(
+        <Modal title="Trap" onExit={noop}>
+          <input type="text" aria-label="real-input" />
+          <fieldset disabled>
+            <input type="text" aria-label="fieldset-input" />
+          </fieldset>
+        </Modal>
+      );
+
+      const realInput = screen.getByLabelText("real-input");
+      realInput.focus();
+      fireEvent.keyDown(document, { key: "Tab" });
+
+      // Must wrap to the close button, not the disabled-fieldset input.
+      expect(screen.getByTestId("close-icon").closest("button")).toHaveFocus();
+    });
+
+    it("skips disabled buttons that carry an explicit tabIndex when wrapping Tab", () => {
+      render(
+        <Modal title="Trap" onExit={noop}>
+          <input type="text" aria-label="real-input" />
+          <button type="button" disabled tabIndex={0}>
+            disabled-explicit-tabindex
+          </button>
+        </Modal>
+      );
+
+      const realInput = screen.getByLabelText("real-input");
+      realInput.focus();
+      fireEvent.keyDown(document, { key: "Tab" });
+
+      expect(screen.getByTestId("close-icon").closest("button")).toHaveFocus();
+    });
+
+    it("contains Tab when focus is on a tabIndex=-1 descendant used for SR announcement", () => {
+      render(
+        <Modal title="Trap" onExit={noop}>
+          <h2 tabIndex={-1} aria-label="announce">
+            announce
+          </h2>
+          <input type="text" aria-label="real-input" />
+        </Modal>
+      );
+
+      const heading = screen.getByLabelText("announce");
+      heading.focus();
+      fireEvent.keyDown(document, { key: "Tab" });
+
+      // Must wrap to a focusable inside the modal, not escape to the page.
+      expect(screen.getByTestId("close-icon").closest("button")).toHaveFocus();
+    });
+
+    it("focuses plain-text content under isContentDisabled + disableClosingModal (no close button)", () => {
+      render(
+        <Modal
+          title="Disabled"
+          onExit={noop}
+          isContentDisabled
+          disableClosingModal
+        >
+          plain text with no focusable children
+        </Modal>
+      );
+
+      // No close button, no focusables: the dialog container itself takes
+      // focus so screen-reader users land inside the dialog.
+      expect(screen.getByRole("dialog", { name: "Disabled" })).toHaveFocus();
+    });
+
+    it("does not restore focus to the opener when an inactive hidden sibling unmounts", () => {
+      const trigger = document.createElement("button");
+      trigger.textContent = "open";
+      document.body.appendChild(trigger);
+      trigger.focus();
+
+      const ScriptModalGroup = ({ showHidden }: { showHidden: boolean }) => (
+        <>
+          <Modal title="Visible" onExit={noop}>
+            <input type="text" aria-label="visible-input" />
+          </Modal>
+          {showHidden && (
+            <Modal title="Hidden" onExit={noop} isHidden>
+              <input type="text" aria-label="hidden-input" />
+            </Modal>
+          )}
+        </>
+      );
+
+      const { rerender } = render(<ScriptModalGroup showHidden />);
+      // Simulate the user tabbing to the visible dialog's input.
+      const visibleInput = screen.getByLabelText("visible-input");
+      visibleInput.focus();
+      expect(visibleInput).toHaveFocus();
+
+      // Hidden sibling unmounts: must NOT restore focus to the opener,
+      // which would pull focus off the still-mounted visible dialog.
+      rerender(<ScriptModalGroup showHidden={false} />);
+      expect(visibleInput).toHaveFocus();
+      expect(trigger).not.toHaveFocus();
+
+      document.body.removeChild(trigger);
+    });
+
     it("only the topmost of two stacked modals handles Tab", () => {
       render(
         <>

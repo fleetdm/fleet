@@ -64,6 +64,10 @@ const getFocusable = (container: HTMLElement): HTMLElement[] => {
     // Native controls can opt out of Tab navigation via tabIndex=-1
     // (e.g. react-select's hidden sentinel input).
     if (el.tabIndex < 0) return false;
+    // Catches disabled buttons/inputs with [tabindex=0] (which match the
+    // tabindex selector) and controls inside fieldset[disabled] (whose own
+    // disabled attribute isn't set but inherit disabled state).
+    if (el.matches(":disabled")) return false;
     // Walk ancestors up to the container: display:none / visibility:hidden
     // set higher up doesn't propagate into the element's own computed style.
     let node: HTMLElement | null = el;
@@ -203,7 +207,12 @@ const Modal = ({
   // but exhaustive-deps can't prove that for a ref read in cleanup.
   useEffect(() => {
     const trigger = triggerRef.current;
+    const container = containerRef.current;
     return () => {
+      // Another visible dialog is still mounted (filter out our own entry in
+      // case the Tab-trap cleanup runs after this one). Skip restore so a
+      // hidden sibling unmount (ScriptModalGroup) doesn't yank focus off it.
+      if (focusTrapStack.some((c) => c !== container)) return;
       if (trigger && document.body.contains(trigger)) {
         trigger.focus();
       }
@@ -217,10 +226,10 @@ const Modal = ({
     if (isHidden) return;
     const container = containerRef.current;
     if (!container) return;
+    // Preserves a close button that autofocused itself (isContentDisabled)
+    // and any child autofocus. Covers plain-text content under
+    // isContentDisabled + disableClosingModal, where no close button exists.
     if (container.contains(document.activeElement)) return;
-    // isContentDisabled autofocuses the close button via the Button's own
-    // autofocus prop, so don't fight it.
-    if (isContentDisabled) return;
     const focusables = getFocusable(container);
     (focusables[0] ?? container).focus();
   }, [isHidden, isContentDisabled]);
@@ -268,9 +277,11 @@ const Modal = ({
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
 
-      // Container itself holds focus (tabIndex=-1): treat as a boundary so
-      // Shift+Tab doesn't escape to the page behind.
-      if (active === container) {
+      // Focus is in the container but outside the Tab sequence: the container
+      // itself (tabIndex=-1), or a descendant like a heading given tabIndex=-1
+      // for a screen-reader announcement. Treat as a boundary so Tab doesn't
+      // escape to the page behind.
+      if (active && !focusables.includes(active)) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
         return;
