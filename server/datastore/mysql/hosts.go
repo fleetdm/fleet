@@ -6996,7 +6996,7 @@ func (ds *Datastore) UpdateHost(ctx context.Context, host *fleet.Host) error {
 			refetch_critical_queries_until = ?,
 			last_restarted_at = COALESCE(?, last_restarted_at),
 			timezone = ?
-		WHERE id = ?
+		WHERE id = ? AND (uuid = ? OR uuid = '')
 	`
 
 	lastRestartedAt := &host.LastRestartedAt
@@ -7044,17 +7044,21 @@ func (ds *Datastore) UpdateHost(ctx context.Context, host *fleet.Host) error {
 				lastRestartedAt,
 				host.TimeZone,
 				host.ID,
+				// A host that got another UUID since it was loaded, as when an Apple MDM device takes it from an agent,
+				// isn't saved, or a stale copy would bring back the agent's UUID and node keys.
+				host.UUID,
 			)
 			if err != nil {
 				return ctxerr.Wrapf(ctx, err, "save host with id %d", host.ID)
 			}
 			_, err = tx.ExecContext(
 				ctx, `
-			UPDATE host_display_names
-			SET display_name=?
-			WHERE host_id=?`,
+			UPDATE host_display_names hdn JOIN hosts h ON h.id = hdn.host_id
+			SET hdn.display_name = ?
+			WHERE hdn.host_id = ? AND h.uuid = ?`,
 				host.DisplayName(),
 				host.ID,
+				host.UUID,
 			)
 			if err != nil {
 				return ctxerr.Wrapf(ctx, err, "update host_display_names for host id %d", host.ID)

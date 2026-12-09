@@ -191,6 +191,42 @@ func TestTranslateCPEToCVE(t *testing.T) {
 			},
 			continuesToUpdate: true,
 		},
+		"cpe:2.3:a:anthropic:claude_code:1.0.61:*:*:*:*:node.js:*:*": {
+			includedCVEs: []cve{
+				{ID: "CVE-2025-58764", resolvedInVersion: "1.0.105"},
+				{ID: "CVE-2025-64755", resolvedInVersion: "2.0.31"},
+				{ID: "CVE-2026-54316", resolvedInVersion: "2.1.163"},
+			},
+			excludedCVEs: []string{
+				"CVE-2025-59828", // fixed in 1.0.39
+				"CVE-2026-46406", // affects 2.1.58 and later
+				"CVE-2026-35603", // Windows only
+				"CVE-2026-88066", // Claude Desktop, mis-mapped to claude_code
+			},
+			continuesToUpdate: true,
+		},
+		"cpe:2.3:a:anthropic:claude_code:2.0.0:*:*:*:*:macos:*:*": {
+			includedCVEs: []cve{
+				{ID: "CVE-2025-64755", resolvedInVersion: "2.0.31"},
+				{ID: "CVE-2026-21852", resolvedInVersion: "2.0.65"},
+				{ID: "CVE-2026-33068", resolvedInVersion: "2.1.53"},
+			},
+			excludedCVEs: []string{
+				"CVE-2025-66032", // fixed in 1.0.93
+				"CVE-2026-35603", // Windows only
+			},
+			continuesToUpdate: true,
+		},
+		"cpe:2.3:a:cline:cline:1.0.5:*:*:*:*:node.js:*:*": {
+			includedCVEs: []cve{
+				{ID: "CVE-2026-44211"},
+				{ID: "CVE-2026-59723", resolvedInVersion: "3.0.30"},
+			},
+			excludedCVEs: []string{
+				"CVE-2026-30313", // DSAI-Cline fork, mis-mapped to cline:cline
+			},
+			continuesToUpdate: true,
+		},
 		"cpe:2.3:a:mozilla:firefox:93.0:*:*:*:*:windows:*:*": {
 			includedCVEs:      firefox93WindowsVulnerabilities,
 			continuesToUpdate: true,
@@ -1365,11 +1401,33 @@ func TestExpandCPEAliases(t *testing.T) {
 	pgadminWindowsAliasPgadmin4.Product = "pgadmin4"
 	pgadminWindowsAliasPgadmin4.TargetSW = "postgresql"
 
+	claudeCodeMacOS := &wfn.Attributes{
+		Vendor:   "anthropic",
+		Product:  "claude_code",
+		Version:  "2.0.0",
+		TargetSW: "macos",
+	}
+	claudeCodeMacOSAlias := *claudeCodeMacOS
+	claudeCodeMacOSAlias.TargetSW = `node\.js`
+
+	claudeCodeNPM, err := wfn.UnbindFmtString("cpe:2.3:a:anthropic:claude_code:1.0.61:*:*:*:*:node.js:*:*")
+	require.NoError(t, err)
+
 	for _, tc := range []struct {
 		name            string
 		cpeItem         *wfn.Attributes
 		expectedAliases []*wfn.Attributes
 	}{
+		{
+			name:            "claude code from homebrew",
+			cpeItem:         claudeCodeMacOS,
+			expectedAliases: []*wfn.Attributes{claudeCodeMacOS, &claudeCodeMacOSAlias},
+		},
+		{
+			name:            "claude code from npm",
+			cpeItem:         claudeCodeNPM,
+			expectedAliases: []*wfn.Attributes{claudeCodeNPM},
+		},
 		{
 			name:            "no expansion without target_sw",
 			cpeItem:         firefox,
