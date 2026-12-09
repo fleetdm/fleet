@@ -5,7 +5,7 @@
 ## Key takeaways
 
 - **Refresh by evidence, not purchase date.** The Hardware lifecycle dashboard sorts every computer into what to do next, based on how it's actually holding up.
-- **Five signals decide the verdict.** CPU age, battery health, sustained memory strain, OS support, and warranty dates, across macOS, Windows, and Linux.
+- **Four signals decide the verdict.** CPU age, battery health, sustained memory strain, and Windows 10. If you track warranty dates, the dashboard shows what expires when.
 - **Repair before you replace.** A newer computer with a worn battery gets a repair, not a new laptop, which saves budget and a lot of manufacturing carbon.
 - **One bad day doesn't count.** Memory strain has to show up across several days before it changes a verdict, so a single heavy afternoon won't put a laptop on the list.
 - **A short list for budget season.** On Fleet's own work computers, 7 of 82 scored computers are refresh candidates and 5 more need a closer look.
@@ -14,11 +14,11 @@
 
 Most refresh plans start with a spreadsheet of purchase dates and a rule: replace everything older than three or four years. It's simple, and it's wrong in both directions. It retires laptops that have years left in them and keeps ones that make someone's day worse right now.
 
-Fleet already knows the CPU, battery condition, and OS on every computer. The Hardware lifecycle dashboard turns that into a verdict.
+Fleet already collects the CPU, battery condition, and OS on every computer. The Hardware lifecycle dashboard turns that into a verdict.
 
 ## Age is a weak signal
 
-At Fleet's Virtual Summit, Mohammed Saqr of Block summed up why this matters:
+At Fleet's Virtual Summit, Mohammed Saqr, who manages infrastructure and platform engineering at Block, summed up why this matters:
 
 <div purpose="attribution-quote">
 
@@ -26,10 +26,10 @@ At Fleet's Virtual Summit, Mohammed Saqr of Block summed up why this matters:
 
 **Mohammed Saqr**
 
-Block
+Manager of Infrastructure and Platform Engineering, Block
 </div>
 
-Lifecycle management is about getting the right computer to the right person at the right time, not about replacing on a calendar. John Marcante, CIO in residence at Deloitte and former global CIO of Vanguard, framed it the same way:
+Lifecycle management is about getting the right computer to the right person at the right time, not about replacing on a calendar. John Marcante, US CIO at Deloitte and former global CIO of Vanguard, framed it the same way:
 
 <div purpose="attribution-quote">
 
@@ -37,7 +37,7 @@ Lifecycle management is about getting the right computer to the right person at 
 
 **John Marcante**
 
-CIO in residence, Deloitte
+US CIO, Deloitte
 </div>
 
 A purchase date tells you when a computer arrived. It doesn't tell you whether it's struggling.
@@ -46,7 +46,9 @@ A purchase date tells you when a computer arrived. It doesn't tell you whether i
 
 ### Age
 
-On a Mac, age comes from the model year in its marketing name, such as "MacBook Pro (16-inch, 2021)." On other computers, it comes from the CPU's release year, since a computer can't be newer than its processor.
+The verdict looks at the CPU, not the purchase date. An Apple silicon chip counts as old once it's three or more generations behind the newest one. Any other CPU counts as old four or more years after its release.
+
+The dashboard also shows each computer's age, from the model year in a Mac's marketing name, such as "MacBook Pro (16-inch, 2021)," or from the CPU's release year on other computers.
 
 ### Battery
 
@@ -54,7 +56,7 @@ A battery needs service when Fleet reports "Service recommended," on macOS and W
 
 ### Memory strain
 
-On Macs, the dashboard watches how hard the computer leans on swap. A single heavy day isn't enough. Strain counts as sustained only when at least five days are recorded and at least half of them, and at least three, were strained. That's the difference between someone who opened a huge file once and someone whose laptop can't keep up with their work.
+On Macs, the dashboard watches how hard the computer leans on swap. A single heavy day isn't enough. Strain counts as sustained only when, over the last 30 days, at least five days are recorded and at least half of them, and at least three, were strained. That's the difference between someone who opened a huge file once and someone whose laptop can't keep up with their work.
 
 ### OS support and warranty
 
@@ -62,7 +64,7 @@ Windows 10 counts as a signal on its own. If you store warranty end dates in a [
 
 ![Warranty runway, from an AppleCare expiration custom host vital](../website/assets/images/articles/12-days-of-dex-hardware-lifecycle-warranty-runway-557x586@2x.png)
 
-## Five verdicts
+## Six verdicts
 
 Every computer that checked in during the last 30 days lands in one group:
 
@@ -71,6 +73,7 @@ Every computer that checked in during the last 30 days lands in one group:
 - **Investigate:** sustained strain or Windows 10 on a newer CPU. The fix is the workload, the memory, or the OS, not the age.
 - **Watch:** a signal showed up but isn't sustained yet.
 - **Defer OK:** an older CPU with no signals. No action needed yet.
+- **Healthy:** a newer CPU with no signals.
 
 Computers that haven't checked in for 30 days are listed separately and aren't scored, since their data is stale. Virtual machines and cloud servers are left out too.
 
@@ -83,13 +86,15 @@ On Fleet's own work computers, 7 of the 82 scored computers came up as refresh c
 
 That's a very different conversation from "replace a third of the fleet because it turned four." It's a list with a reason next to every name, which is exactly what a budget owner wants to see.
 
+The shortlist is for budget planning. When a laptop comes up in a help desk ticket, ask Fleet in Teams or Slack through [Fleet's MCP server](/guides/claude-in-slack-and-teams), for example "Which Macs have a battery that needs service?", or open the computer in Fleet to see its battery, CPU, and OS.
+
 ## Spend where it makes a difference
 
 The best refresh budget goes to the people whose computers are actually holding them back. Evidence gets it there, and the laptops that are fine get to stay fine a while longer.
 
 ## See it live
 
-- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Hardware lifecycle and the other eight dashboards.
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Hardware lifecycle and the other eight dashboards. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow instead.
 - **Get a demo:** [Talk to us](/contact) about the hardware data Fleet collects across macOS, Windows, and Linux.
 
 *This is day 3 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Tomorrow: how many days an update really takes to land.*
