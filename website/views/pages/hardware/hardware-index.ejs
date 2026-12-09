@@ -14,10 +14,6 @@
         <p purpose="search-empty" v-if="!results.length">No matches</p>
       </div>
     </div>
-    <div purpose="prototype-banner">
-      <span>Prototype built from the market research YAML. <a href="/hardware/missing-assets">See missing assets</a></span>
-      <button purpose="debug-toggle" type="button" :class="{ on: debugMode }" :aria-pressed="debugMode ? 'true' : 'false'" @click="clickToggleDebugMode()"><span purpose="debug-switch"></span>Debug mode</button>
-    </div>
   </div>
 
   <div purpose="page-container">
@@ -30,10 +26,10 @@
           <div purpose="class-group">
             <h3 purpose="class-name"><%= group.name %></h3>
             <div purpose="type-links">
-              <% for (let link of group.links) { let frame = link.drawingUrl ? '<img purpose="type-drawing" src="' + link.drawingUrl + '" alt="">' : '<span purpose="missing-asset" class="index-size" title="No drawing for this kind of device yet. Drawings are assets/images/hardware-drawing-*.svg, matched to form factors in get-drawing-url.js.">?</span>'; %>
+              <% for (let link of group.links) { let frame = link.drawingUrl ? '<img purpose="type-drawing" src="' + link.drawingUrl + '" alt="">' : ''; %>
               <a purpose="type-link" href="<%= link.url %>">
                 <span purpose="type-frame"><%- frame %></span>
-                <span purpose="type-name"><%= link.name %><% if (link.isThin) { %> <span purpose="prototype-flag" title="Thin page: only <%= link.devicePageCount %> device page<%= link.devicePageCount === 1 ? '' : 's' %> (fewer than 5). Review whether this type page has enough on it to stand on its own.">thin</span><% } %></span>
+                <span purpose="type-name"><%= link.name %></span>
               </a>
               <% } %>
             </div>

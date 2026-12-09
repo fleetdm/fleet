@@ -6,10 +6,10 @@
       <div purpose="hero-row">
         <div purpose="hero-text">
           <h1><%= maker.name %></h1>
-          <% if (maker.description) { %><p purpose="hero-intro"><%= maker.description %></p><% } else { %><div purpose="missing-copy">Missing maker description (new <code>description</code> field in vendors.yml)</div><% } %>
+          <% if (maker.description) { %><p purpose="hero-intro"><%= maker.description %></p><% } %>
         </div>
         <div purpose="logo-card">
-          <% if (logoUrl) { %><img src="<%= logoUrl %>" alt="<%= maker.name %>"><% } else { %><div purpose="missing-asset" class="logo-card-size" title="The website has no logo for this maker yet. Add it to assets/images as logo-{maker}-{width}x{height}@2x.png.">Missing maker logo</div><% } %>
+          <% if (logoUrl) { %><img src="<%= logoUrl %>" alt="<%= maker.name %>"><% } %>
         </div>
       </div>
     </div>
@@ -23,11 +23,11 @@
         <% for (let group of groups) { %>
         <div purpose="group">
           <h3><% if (group.formFactorUrl) { %><a href="<%= group.formFactorUrl %>"><%= group.heading %></a><% } else { %><%= group.heading %><% } %></h3>
-          <% if (group.intro) { %><p purpose="group-intro"><%= group.intro %></p><% } else { %><div purpose="missing-copy">Missing form factor intro (proposed <code>form_factor_intros</code> field)</div><% } %>
+          <% if (group.intro) { %><p purpose="group-intro"><%= group.intro %></p><% } %>
           <div purpose="cards">
             <% for (let card of group.cards) { %>
             <a purpose="card" href="<%= card.url %>">
-              <div purpose="card-frame"><% if (card.drawingUrl) { %><img purpose="card-drawing" src="<%= card.drawingUrl %>" alt=""><% } else { %><div purpose="missing-asset" class="card-size" title="No drawing for this kind of device yet. Drawings are assets/images/hardware-drawing-*.svg, matched to form factors in get-drawing-url.js.">Missing drawing</div><% } %></div>
+              <div purpose="card-frame"><% if (card.drawingUrl) { %><img purpose="card-drawing" src="<%= card.drawingUrl %>" alt=""><% } %></div>
               <span purpose="card-text">
                 <span purpose="card-name"><%= card.name %></span>
                 <span purpose="card-meta"><%= card.models.length > 3 ? card.models.length + ' models' : card.models.join(', ') %></span>

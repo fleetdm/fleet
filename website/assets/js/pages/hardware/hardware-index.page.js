@@ -5,7 +5,6 @@ parasails.registerPage('hardware-index', {
   data: {
     query: '',
     selectedLetter: '',
-    debugMode: false,
   },
 
   computed: {
@@ -29,11 +28,6 @@ parasails.registerPage('hardware-index', {
   //  ║  ║╠╣ ║╣ ║  ╚╦╝║  ║  ║╣
   //  ╩═╝╩╚  ╚═╝╚═╝ ╩ ╚═╝╩═╝╚═╝
   beforeMount: function() {
-    // Prototype: debug mode (red review tags and placeholders) is remembered per browser and applies to every hardware page.
-    try {
-      this.debugMode = window.localStorage.getItem('hardwareDebugMode') === 'on';
-    } catch (unusedErr) { /* Storage can be blocked; debug mode just starts off. */ }
-    document.documentElement.classList.toggle('hardware-debug', this.debugMode);
     let letterFromHash = window.location.hash.replace('#letter-', '');
     this.selectedLetter = this.letters.includes(letterFromHash) ? letterFromHash : this.letters[0];
   },
@@ -45,14 +39,6 @@ parasails.registerPage('hardware-index', {
   //  ║║║║ ║ ║╣ ╠╦╝╠═╣║   ║ ║║ ║║║║╚═╗
   //  ╩╝╚╝ ╩ ╚═╝╩╚═╩ ╩╚═╝ ╩ ╩╚═╝╝╚╝╚═╝
   methods: {
-
-    clickToggleDebugMode: function() {
-      this.debugMode = !this.debugMode;
-      document.documentElement.classList.toggle('hardware-debug', this.debugMode);
-      try {
-        window.localStorage.setItem('hardwareDebugMode', this.debugMode ? 'on' : 'off');
-      } catch (unusedErr) { /* Storage can be blocked; the toggle still works on this page. */ }
-    },
 
     clickLetter: function(letter) {
       this.selectedLetter = letter;

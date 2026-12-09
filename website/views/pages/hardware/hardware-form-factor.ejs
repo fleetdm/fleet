@@ -4,16 +4,11 @@
       <p purpose="breadcrumbs"><a href="/hardware">Hardware</a>&nbsp;&nbsp;/&nbsp;&nbsp;<%= formFactor.name %></p>
       <div purpose="hero-row">
         <div purpose="hero-text">
-          <h1><%= formFactor.name %><% if (formFactor.isThin) { %> <span purpose="prototype-flag" title="Thin page: only <%= formFactor.devicePageCount %> device page<%= formFactor.devicePageCount === 1 ? '' : 's' %> (fewer than 5). Review whether this type page has enough on it to stand on its own.">thin</span><% } %></h1>
-          <% if (formFactor.description) { %><p purpose="hero-intro"><%= formFactor.description %></p><% } else { %>
-          <div purpose="hero-intro">
-            <p><%= formFactor.plain %></p>
-            <div purpose="missing-copy">Placeholder: this is the data's classification rule (<code>form_factors.<%= formFactor.id %>.plain</code>). Needs a reader-facing description.</div>
-          </div>
-          <% } %>
+          <h1><%= formFactor.name %></h1>
+          <% if (formFactor.description) { %><p purpose="hero-intro"><%= formFactor.description %></p><% } %>
         </div>
         <div purpose="drawing-card">
-          <% if (drawingUrl) { %><img purpose="hero-drawing" src="<%= drawingUrl %>" alt=""><% } else { %><div purpose="missing-asset" class="hero-size" title="No drawing for this kind of device yet. Drawings are assets/images/hardware-drawing-*.svg, matched to form factors in get-drawing-url.js.">Missing drawing</div><% } %>
+          <% if (drawingUrl) { %><img purpose="hero-drawing" src="<%= drawingUrl %>" alt=""><% } %>
         </div>
       </div>
     </div>
@@ -28,7 +23,7 @@
           <div purpose="cards">
             <% cards.forEach((card, index)=>{ %>
             <a purpose="card" href="<%= card.url %>" <% if (index >= 12) { %>v-if="showAll"<% } %>>
-              <div purpose="card-frame"><% if (card.drawingUrl) { %><img purpose="card-drawing" src="<%= card.drawingUrl %>" alt=""><% } else { %><div purpose="missing-asset" class="card-size" title="No drawing for this kind of device yet. Drawings are assets/images/hardware-drawing-*.svg, matched to form factors in get-drawing-url.js.">Missing drawing</div><% } %></div>
+              <div purpose="card-frame"><% if (card.drawingUrl) { %><img purpose="card-drawing" src="<%= card.drawingUrl %>" alt=""><% } %></div>
               <span purpose="card-text">
                 <span purpose="card-name"><%= card.name %></span>
                 <% if (card.models.length) { %><span purpose="card-meta"><%= card.models.length > 3 ? card.models.length + ' models' : card.models.join(', ') %></span><% } %>
