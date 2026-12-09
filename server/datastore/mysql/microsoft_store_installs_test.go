@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -33,6 +34,8 @@ func TestMicrosoftStoreInstalls(t *testing.T) {
 		{"HostSoftwareWithoutMDM", testStoreHostSoftwareWithoutMDM},
 		{"HostSoftwareInstalledVersions", testStoreHostSoftwareInstalledVersions},
 		{"HostSoftwareSelfServiceLaterVersion", testStoreHostSoftwareSelfServiceLaterVersion},
+		{"PolicyResetKeepsSuccessTime", testStorePolicyResetKeepsSuccessTime},
+		{"HostSoftwareDeletedVersionHistory", testStoreHostSoftwareDeletedVersionHistory},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -875,4 +878,64 @@ func testStoreHostSoftwareSelfServiceLaterVersion(t *testing.T, ds *Datastore) {
 	require.NotNil(t, sw[0].AppStoreApp)
 	require.NotNil(t, sw[0].AppStoreApp.LastInstall)
 	require.Equal(t, execID, sw[0].AppStoreApp.LastInstall.InstallUUID)
+}
+
+func testStorePolicyResetKeepsSuccessTime(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	team, app := newStoreTestApp(t, ds, "fleet", false)
+	h := newStoreTestHost(t, ds, "h", &team.ID)
+	policy, err := ds.NewTeamPolicy(ctx, team.ID, nil, fleet.PolicyPayload{Name: "p", Query: "SELECT 1"})
+	require.NoError(t, err)
+
+	execID := storeInstall(t, ds, h.ID, app.AppTeamID, fleet.HostSoftwareInstallOptions{PolicyID: &policy.ID})
+	storeInstallResult(t, ds, h.ID, execID, 0, nil)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE host_software_installs SET updated_at = NOW(6) - INTERVAL 2 HOUR WHERE execution_id = ?`, execID)
+		return err
+	})
+	recent, err := ds.MapStoreAppTitlesRecentlyInstalled(ctx, h.ID, 3600)
+	require.NoError(t, err)
+	require.Empty(t, recent)
+
+	// a continuous re-fire resets the policy's attempts, which mustn't make the old success look recent
+	require.NoError(t, ds.ResetPolicyAutomationRetryAttemptsForHost(ctx, h.ID, []uint{policy.ID}))
+	require.Equal(t, 0, *storeTestReadHSI(t, ds, execID).AttemptNumber)
+	recent, err = ds.MapStoreAppTitlesRecentlyInstalled(ctx, h.ID, 3600)
+	require.NoError(t, err)
+	require.Empty(t, recent)
+}
+
+func testStoreHostSoftwareDeletedVersionHistory(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	team, v1 := newStoreTestApp(t, ds, "fleet", false)
+	h := newStoreTestHost(t, ds, "h", &team.ID)
+	v2, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		Name: "ChatGPT", BundleIdentifier: "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0",
+		AdamID: storeTestAdamID, Platform: fleet.WindowsPlatform, VersionName: "Beta",
+		SelfService:   true,
+		InstallScript: new("install $MICROSOFT_STORE_ID"), UninstallScript: new("uninstall $PACKAGE_ID"),
+	}, &team.ID, nil)
+	require.NoError(t, err)
+
+	execID := storeInstall(t, ds, h.ID, v1.AppTeamID, fleet.HostSoftwareInstallOptions{})
+	storeInstallResult(t, ds, h.ID, execID, 0, nil)
+	require.NoError(t, ds.DeleteVPPAppFromTeam(ctx, &team.ID, fleet.VPPAppID{AdamID: storeTestAdamID, Platform: fleet.WindowsPlatform}, &v1.AppTeamID))
+
+	// the install from the deleted version stays the app's last install, with the remaining version's settings
+	for name, opts := range map[string]fleet.HostSoftwareTitleListOptions{
+		"library":      {IncludeAvailableForInstall: true, ListOptions: fleet.ListOptions{PerPage: 10}},
+		"self-service": {SelfServiceOnly: true, IncludeAvailableForInstall: true, ListOptions: fleet.ListOptions{PerPage: 10}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sw, _, err := ds.ListHostSoftware(ctx, h, opts)
+			require.NoError(t, err)
+			require.Len(t, sw, 1)
+			require.Equal(t, v2.TitleID, sw[0].ID)
+			require.NotNil(t, sw[0].AppStoreApp)
+			require.True(t, ptr.ValOrZero(sw[0].AppStoreApp.SelfService))
+			require.NotNil(t, sw[0].AppStoreApp.LastInstall)
+			require.Equal(t, execID, sw[0].AppStoreApp.LastInstall.InstallUUID)
+			require.Equal(t, fleet.SoftwareInstalled, *sw[0].Status)
+		})
+	}
 }
