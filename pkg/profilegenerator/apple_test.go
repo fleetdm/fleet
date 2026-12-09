@@ -65,6 +65,33 @@ func TestMobileconfigWritesDataAsBase64(t *testing.T) {
 	assert.Contains(t, built.Profile, "<data>"+base64.StdEncoding.EncodeToString([]byte("S3cret&<x>"))+"</data>")
 }
 
+func TestAppleSchemaDropsRequiredFlagsAPayloadWorksWithout(t *testing.T) {
+	schemas := testAppleSchemas(t)
+	i := slices.IndexFunc(schemas.payloads, func(entry appleEntry) bool { return entry.Name == "com.apple.screensaver" })
+	require.NotEqual(t, -1, i)
+	j := slices.IndexFunc(schemas.payloads[i].Keys, func(key appleKey) bool { return key.Key == "moduleName" })
+	require.NotEqual(t, -1, j, "Apple dropped moduleName, so requiredOnlyInAppleManifest can drop it too")
+	assert.False(t, schemas.payloads[i].Keys[j].Required)
+}
+
+func TestMobileconfigKeepsAFleetVariableForData(t *testing.T) {
+	for value, want := range map[string]string{
+		"$FLEET_SECRET_ESCROW_CERT":      "$FLEET_SECRET_ESCROW_CERT",
+		" ${FLEET_SECRET_ESCROW_CERT}\n": "${FLEET_SECRET_ESCROW_CERT}",
+		"-----BEGIN CERTIFICATE-----\n$FLEET_SECRET_ESCROW_CERT\n-----END CERTIFICATE-----": "$FLEET_SECRET_ESCROW_CERT",
+		"$FLEET_HOST_SECRET_ESCROW_CERT":   "$FLEET_HOST_SECRET_ESCROW_CERT",
+		"$FLEET_VAR_ESCROW_CERT":           "$FLEET_VAR_ESCROW_CERT",
+		"$FLEET_SECRET_ESCROW_CERT, again": base64.StdEncoding.EncodeToString([]byte("$FLEET_SECRET_ESCROW_CERT, again")),
+		"${FLEET_SECRET_ESCROW_CERT":       base64.StdEncoding.EncodeToString([]byte("${FLEET_SECRET_ESCROW_CERT")),
+		"$OTHER_SECRET_ESCROW_CERT":        base64.StdEncoding.EncodeToString([]byte("$OTHER_SECRET_ESCROW_CERT")),
+	} {
+		settings := `{"PayloadCertificateFileName": "escrow.cer", "PayloadContent": ` + jsjson.Quote(value) + `}`
+		built := buildTestMobileconfig(t, `[{"payloadType": "com.apple.security.pkcs1", "settings": `+settings+`}]`, "")
+		assert.Empty(t, built.UnusableValues, value)
+		assert.Contains(t, built.Profile, "<data>"+want+"</data>", value)
+	}
+}
+
 func TestMobileconfigWritesRootLevelKeysOnTheRootDict(t *testing.T) {
 	built := buildTestMobileconfig(t, `[{"payloadType": "com.apple.applicationaccess", "settings": {"allowCamera": false, "PayloadScope": "System"}}]`,
 		`{"PayloadRemovalDisallowed": true, "PayloadUUID": "NOT-SETTABLE"}`)

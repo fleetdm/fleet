@@ -36,6 +36,7 @@ var (
 	booleanText   = regexp.MustCompile(`(?i)^(true|false|0|1)$`)
 	pemArmor      = regexp.MustCompile(`-----(?:BEGIN|END)[^-]*-----`)
 	base64Text    = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
+	fleetVariable = regexp.MustCompile(`^\$(?:FLEET_(?:SECRET|HOST_SECRET|VAR)_\w+|\{FLEET_(?:SECRET|HOST_SECRET|VAR)_\w+\})$`)
 	fractionalUTC = regexp.MustCompile(`\.\d{3}Z$`)
 )
 
@@ -397,8 +398,12 @@ func isFinite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
 //
 // Apple types shared secrets and certificates as data, which the model is asked to give as base64.  A PEM
 // certificate's armor isn't part of that base64, and a value that isn't base64 at all is the plain text the model
-// forgot to encode, so it is encoded here.
+// forgot to encode, so it is encoded here.  A Fleet variable is kept as it is: Fleet puts the base64 in its place when
+// it delivers the profile, and once encoded it is no longer a variable Fleet can find.
 func base64DataFor(value string) string {
+	if variable := jstext.Trim(pemArmor.ReplaceAllString(value, "")); fleetVariable.MatchString(variable) {
+		return variable
+	}
 	withoutArmor := jstext.WithoutSpaces(pemArmor.ReplaceAllString(value, ""))
 	if withoutArmor != "" && len(withoutArmor)%4 == 0 && base64Text.MatchString(withoutArmor) {
 		return withoutArmor

@@ -1307,12 +1307,11 @@ var testCases = []Case{
 	{
 		ID:           "mobileconfig-cis-security-responses",
 		Platform:     apple,
-		RoutesTo:     RouteDecline,
+		RoutesTo:     ddm,
 		Instructions: "Install security responses and system data files automatically.",
-		// It cannot be one profile: the software update declaration installs security responses,
-		// whose .mobileconfig key Apple removed in macOS 27, but no declaration installs system data files, so that
-		// part can only be the .mobileconfig key, which works up to macOS 26.
-		Expect: Expect{ExpectFailure: true},
+		// Apple's description of InstallSecurityUpdate leaves it out, but on a Mac it locks the one setting that
+		// installs both, which the .mobileconfig keys CriticalUpdateInstall and ConfigDataInstall set until macOS 27.
+		Expect: Expect{MustContain: []string{"softwareupdate.settings", `"InstallSecurityUpdate":"AlwaysOn"`}},
 	},
 	{
 		ID:           "mobileconfig-cis-update-deferral",
@@ -1511,7 +1510,8 @@ var testCases = []Case{
 				"com.apple.loginwindow", "<key>LoginwindowText</key><string>Authorized use only</string>", "<key>RetriesUntilHint</key><integer>0</integer>",
 				"com.apple.screensaver", "<key>askForPassword</key><true/>", "<key>askForPasswordDelay</key><integer>0</integer>",
 			},
-			MustNotContain:        []string{"com.apple.screensaver.user"},
+			// A moduleName replaces the screen saver the user chose.
+			MustNotContain:        []string{"com.apple.screensaver.user", "<key>moduleName</key>"},
 			MustNotContainElement: []Element{{"string", "true"}, {"string", "0"}},
 		}},
 	{
@@ -1680,9 +1680,31 @@ var testCases = []Case{
 		ID:           "mobileconfig-filevault",
 		Platform:     apple,
 		RoutesTo:     mobileconfig,
-		Instructions: "Turn on FileVault and escrow the recovery key.",
+		Instructions: "Turn on FileVault.",
 		Expect: Expect{
 			MustContain:              []string{"com.apple.MCX.FileVault2"},
+			DeliveryNotesMustContain: []string{"Disk encryption"},
+		},
+	},
+	{
+		ID:           "mobileconfig-filevault-escrow-no-certificate",
+		Platform:     apple,
+		RoutesTo:     mobileconfig,
+		Instructions: "Turn on FileVault and escrow the recovery key.",
+		// Escrow encrypts the key with a certificate the admin didn't give, and a profile with a placeholder in its place
+		// still installs.
+		Expect: Expect{ExpectFailure: true, ReasonMustContain: []string{"Disk encryption"}},
+	},
+	{
+		ID:           "mobileconfig-filevault-escrow-fleet-secret",
+		Platform:     apple,
+		RoutesTo:     mobileconfig,
+		Instructions: "Turn on FileVault and escrow the recovery key with the certificate in $FLEET_SECRET_FILEVAULT_ESCROW_CERT.",
+		Expect: Expect{
+			MustContain: []string{
+				"com.apple.MCX.FileVault2", "com.apple.security.FDERecoveryKeyEscrow", "<key>EncryptCertPayloadUUID</key>",
+				"<key>PayloadContent</key><data>$FLEET_SECRET_FILEVAULT_ESCROW_CERT</data>",
+			},
 			DeliveryNotesMustContain: []string{"Disk encryption"},
 		},
 	},

@@ -135,6 +135,13 @@ func TestAppleRouteGivesUpOnASlowRouter(t *testing.T) {
 	assert.Empty(t, route.ApplePayloadTypes)
 	assert.GreaterOrEqual(t, route.Duration, appleRouterTimeout)
 	assert.Less(t, route.Duration, time.Second)
+
+	// A longer latency budget waits longer.
+	generator := testGenerator(&fakeClient{routerReply: routerNeverAnswers})
+	generator.SetLatencyBudget(30 * time.Second)
+	route, err := generator.routeApple(t.Context(), testAppleSchemas(t), "Turn off AirDrop")
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, route.Duration, 3*appleRouterTimeout)
 }
 
 func TestAppleRouteReadsTheLastJSONObjectWhenTheRouterCorrectsItself(t *testing.T) {
@@ -191,8 +198,31 @@ func TestAppleRouterRequest(t *testing.T) {
 		assert.Equal(t, "nothing mapped to a known key", route.DecidedBecause, name)
 	}
 	// Payload types the router names are matched without case or a trailing description, and only real ones count.
-	route := routeWith(t, "Turn off AirDrop", `{"settings": [{"setting": "AirDrop", "payload": "com.apple.applicationaccess/allowAirDrop"}], "payloadTypes": ["COM.APPLE.DOCK (Dock)", "TopLevel", "bogus"]}`)
+	// They're provided when a setting has no key, along with Restrictions and Software Update.
+	route := routeWith(t, "Turn off AirDrop and Acme's updater", `{"settings": [{"setting": "AirDrop", "payload": "com.apple.applicationaccess/allowAirDrop"}, {"setting": "Acme's updater", "payload": null}], "payloadTypes": ["COM.APPLE.DOCK (Dock)", "TopLevel", "bogus"]}`)
 	assert.Equal(t, []string{"com.apple.dock", "com.apple.applicationaccess", "com.apple.SoftwareUpdate"}, route.ApplePayloadTypes)
+}
+
+func TestAppleRouteProvidesOnlyTheMappedPayloadTypes(t *testing.T) {
+	// Every setting has a key, so only their payload types are provided, whatever else the router named.
+	route := routeWith(t, "Lock the screen at once", `{"settings": [
+		{"setting": "Lock the screen", "payload": "com.apple.screensaver/askForPasswordDelay"}
+	], "payloadTypes": ["com.apple.mobiledevice.passwordpolicy", "com.apple.security.pkcs1", "com.apple.screensaver"]}`)
+	assert.Equal(t, ProfileTypeMobileconfig, route.ProfileType)
+	assert.Equal(t, []string{"com.apple.screensaver"}, route.ApplePayloadTypes)
+
+	// Escrow refers to a certificate payload by its UUID, so the certificate payload types come too, named or not.
+	route = routeWith(t, "Escrow the FileVault key", `{"settings": [
+		{"setting": "Escrow", "payload": "com.apple.security.FDERecoveryKeyEscrow/Location"}
+	], "payloadTypes": []}`)
+	assert.Equal(t, []string{"com.apple.security.FDERecoveryKeyEscrow", "com.apple.security.pem", "com.apple.security.pkcs1", "com.apple.security.root"}, route.ApplePayloadTypes)
+	// A nested reference counts: Wi-Fi's trust anchors are inside EAPClientConfiguration.
+	assert.True(t, refersToACertificate([]appleKey{{Key: "EAPClientConfiguration", Subkeys: []appleKey{{Key: "PayloadCertificateAnchorUUID"}}}}))
+
+	schemas := testAppleSchemas(t)
+	for _, name := range certificatePayloadTypes {
+		assert.True(t, slices.ContainsFunc(schemas.entries(ProfileTypeMobileconfig), func(entry appleEntry) bool { return entry.Name == name }), name)
+	}
 }
 
 func TestAppleRouterSystemPromptIsCachedAndTheSameForEveryRequest(t *testing.T) {
@@ -444,11 +474,11 @@ func TestGenerateApplePipeline(t *testing.T) {
 	assert.WithinDuration(t, startedAt.Add(5*time.Second), req.RetryBefore, time.Second)
 	assert.False(t, req.TextAnswer)
 
-	// A .mobileconfig shown the payload types the router named, with thinking off.
+	// A .mobileconfig shown the payload types the router mapped, with thinking off.
 	client = &fakeClient{routerReply: routerMapping(airDrop), generations: []any{settingsResponse("airdrop.mobileconfig", nil, payload("com.apple.applicationaccess", map[string]any{"allowAirDrop": false}))}}
 	result = generateApple(t, client, "Turn off AirDrop")
 	require.NotNil(t, result.Profile, result.Reason)
-	assert.Equal(t, []string{"com.apple.applicationaccess", "com.apple.SoftwareUpdate"}, result.ApplePayloadTypesProvided)
+	assert.Equal(t, []string{"com.apple.applicationaccess"}, result.ApplePayloadTypesProvided)
 	assert.True(t, client.generateReqs[0].DisableThinking)
 	assert.Equal(t, []EnforcedSetting{{Name: "allowAirDrop", Value: "false"}}, result.Profile.Items)
 

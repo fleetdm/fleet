@@ -172,8 +172,13 @@ func TestCheck(t *testing.T) {
 }
 
 func TestCheckDeclineReason(t *testing.T) {
-	assert.Empty(t, CheckDeclineReason("Not supported on Android."))
-	assert.Empty(t, CheckDeclineReason("http:/ is fine"))
-	assert.Equal(t, []string{`reason contains a link: "See https://example.com."`}, CheckDeclineReason("See https://example.com."))
-	assert.Equal(t, []string{`reason contains a link: "See WWW.example.com"`}, CheckDeclineReason("See WWW.example.com"))
+	assert.Empty(t, CheckDeclineReason(Expect{}, "Not supported on Android."))
+	assert.Empty(t, CheckDeclineReason(Expect{}, "http:/ is fine"))
+	assert.Equal(t, []string{`reason contains a link: "See https://example.com."`}, CheckDeclineReason(Expect{}, "See https://example.com."))
+	assert.Equal(t, []string{`reason contains a link: "See WWW.example.com"`}, CheckDeclineReason(Expect{}, "See WWW.example.com"))
+
+	diskEncryption := Expect{ReasonMustContain: []string{"Disk encryption"}}
+	assert.Empty(t, CheckDeclineReason(diskEncryption, "Fleet's disk encryption feature escrows the key."))
+	assert.Equal(t, []string{`reason missing expected text: "Disk encryption" -- reason was "An escrow certificate is needed."`},
+		CheckDeclineReason(diskEncryption, "An escrow certificate is needed."))
 }

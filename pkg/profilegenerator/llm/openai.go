@@ -45,21 +45,23 @@ func isOpenAINonTextModel(model string) bool {
 	return false
 }
 
-// openAIReasoningSupport caches, for the life of the process, the reasoning settings each model rejected, so they
-// aren't sent again. OpenAI has no free way to ask a model what it supports.
-var openAIReasoningSupport sync.Map // model ID -> openAIReasoningLimits
+// openAIModelSupport caches, for the life of the process, the reasoning and caching settings each model rejected, so
+// they aren't sent again. OpenAI has no free way to ask a model what it supports.
+var openAIModelSupport sync.Map // model ID -> openAIModelLimits
 
-// openAIReasoningSupportWrites serializes merges, so requests that learn about one model at once all keep what they
+// openAIModelSupportWrites serializes merges, so requests that learn about one model at once all keep what they
 // learned.
-var openAIReasoningSupportWrites sync.Mutex
+var openAIModelSupportWrites sync.Mutex
 
-type openAIReasoningLimits struct {
+type openAIModelLimits struct {
 	// noNone and noMinimal: the model rejects these reasoning efforts, the ways thinking is turned off or kept to
 	// a minimum.
 	noNone    bool
 	noMinimal bool
 	// noReasoning: the model rejects reasoning settings altogether.
 	noReasoning bool
+	// noExplicitCache: the model rejects explicit cache breakpoints, which only GPT-5.6 and later take.
+	noExplicitCache bool
 }
 
 func (c *openAIClient) headers() map[string]string {
@@ -110,14 +112,32 @@ func (c *openAIClient) CheckSettings(ctx context.Context, models ...string) (map
 }
 
 type openAIRequest struct {
-	Model           string `json:"model"`
-	Instructions    string `json:"instructions,omitempty"`
-	Input           string `json:"input"`
-	MaxOutputTokens int    `json:"max_output_tokens"`
-	PromptCacheKey  string `json:"prompt_cache_key,omitempty"`
+	Model        string `json:"model"`
+	Instructions string `json:"instructions,omitempty"`
+	// Input is the prompt as text, or as []openAIMessage when the system prompt is sent with it.
+	Input              any              `json:"input"`
+	MaxOutputTokens    int              `json:"max_output_tokens"`
+	PromptCacheKey     string           `json:"prompt_cache_key,omitempty"`
+	PromptCacheOptions *openAICacheMode `json:"prompt_cache_options,omitempty"`
 	// Always sent: OpenAI keeps responses by default.
 	Store     bool             `json:"store"`
 	Reasoning *openAIReasoning `json:"reasoning,omitempty"`
+}
+
+type openAIMessage struct {
+	Type    string            `json:"type"`
+	Role    string            `json:"role"`
+	Content []openAIInputText `json:"content"`
+}
+
+type openAIInputText struct {
+	Type            string           `json:"type"`
+	Text            string           `json:"text"`
+	CacheBreakpoint *openAICacheMode `json:"prompt_cache_breakpoint,omitempty"`
+}
+
+type openAICacheMode struct {
+	Mode string `json:"mode"`
 }
 
 type openAIReasoning struct {
@@ -174,29 +194,30 @@ func (c *openAIClient) Prompt(ctx context.Context, req Request) (*Response, erro
 		return nil, err
 	}
 	return withRetry(ctx, req.RetryBefore, func() (*Response, error) {
-		return c.promptWithSupportedReasoning(ctx, req)
+		return c.promptWithSupportedSettings(ctx, req)
 	})
 }
 
-// promptWithSupportedReasoning drops a reasoning setting the model rejects, and remembers that, so the request
-// still gets an answer and later requests don't fail first.
-func (c *openAIClient) promptWithSupportedReasoning(ctx context.Context, req Request) (*Response, error) {
+// promptWithSupportedSettings drops a reasoning or caching setting the model rejects, and remembers that, so the
+// request still gets an answer and later requests don't fail first.
+func (c *openAIClient) promptWithSupportedSettings(ctx context.Context, req Request) (*Response, error) {
 	for {
-		var limits openAIReasoningLimits
-		if cached, ok := openAIReasoningSupport.Load(req.Model); ok {
-			limits = cached.(openAIReasoningLimits)
+		var limits openAIModelLimits
+		if cached, ok := openAIModelSupport.Load(req.Model); ok {
+			limits = cached.(openAIModelLimits)
 		}
 		body := c.buildRequest(req, limits)
 		resp, err := c.prompt(ctx, req, body)
-		rejected, ok := errors.AsType[*openAIReasoningRejected](err)
+		rejected, ok := errors.AsType[*openAISettingRejected](err)
 		if !ok {
 			return resp, err
 		}
-		if body.Reasoning == nil {
-			return nil, rejected.err
-		}
-		var learned openAIReasoningLimits
+		var learned openAIModelLimits
 		switch {
+		case rejected.explicitCache && body.PromptCacheOptions == nil, !rejected.explicitCache && body.Reasoning == nil:
+			return nil, rejected.err
+		case rejected.explicitCache:
+			learned.noExplicitCache = true
 		// The model takes no reasoning setting at all, rather than not this value.
 		case rejected.parameterUnsupported:
 			learned.noReasoning = true
@@ -207,43 +228,58 @@ func (c *openAIClient) promptWithSupportedReasoning(ctx context.Context, req Req
 		default:
 			learned.noReasoning = true
 		}
-		rememberReasoningLimits(req.Model, learned)
+		rememberModelLimits(req.Model, learned)
 	}
 }
 
-// rememberReasoningLimits adds what a request learned to what's already known about the model, rather than
+// rememberModelLimits adds what a request learned to what's already known about the model, rather than
 // replacing it with the limits that request started from.
-func rememberReasoningLimits(model string, learned openAIReasoningLimits) {
-	openAIReasoningSupportWrites.Lock()
-	defer openAIReasoningSupportWrites.Unlock()
-	var limits openAIReasoningLimits
-	if cached, ok := openAIReasoningSupport.Load(model); ok {
-		limits = cached.(openAIReasoningLimits)
+func rememberModelLimits(model string, learned openAIModelLimits) {
+	openAIModelSupportWrites.Lock()
+	defer openAIModelSupportWrites.Unlock()
+	var limits openAIModelLimits
+	if cached, ok := openAIModelSupport.Load(model); ok {
+		limits = cached.(openAIModelLimits)
 	}
 	limits.noNone = limits.noNone || learned.noNone
 	limits.noMinimal = limits.noMinimal || learned.noMinimal
 	limits.noReasoning = limits.noReasoning || learned.noReasoning
-	openAIReasoningSupport.Store(model, limits)
+	limits.noExplicitCache = limits.noExplicitCache || learned.noExplicitCache
+	openAIModelSupport.Store(model, limits)
 }
 
-func (c *openAIClient) buildRequest(req Request, limits openAIReasoningLimits) openAIRequest {
+func (c *openAIClient) buildRequest(req Request, limits openAIModelLimits) openAIRequest {
 	maxTokens := req.MaxOutputTokens
 	if maxTokens == 0 {
 		maxTokens = defaultMaxOutputTokens
 	}
-	// OpenAI caches the start of every prompt by itself, so the stable part goes first and unchanged.
-	var instructions []string
-	for _, part := range []string{req.CachedSystemPrompt, req.SystemPrompt} {
-		if part != "" {
-			instructions = append(instructions, part)
-		}
-	}
 	body := openAIRequest{
 		Model:           req.Model,
-		Instructions:    strings.Join(instructions, "\n\n"),
-		Input:           promptText(req),
 		MaxOutputTokens: maxTokens,
 		Store:           false,
+	}
+	if req.CachedSystemPrompt != "" && !limits.noExplicitCache {
+		// GPT-5.6 and later cache only up to a breakpoint, and top-level instructions can't hold one, so the stable part
+		// is a developer message that ends in one.  Explicit mode keeps the end of each prompt, which is never reused,
+		// from being written to the cache too.
+		system := []openAIInputText{{Type: "input_text", Text: req.CachedSystemPrompt, CacheBreakpoint: &openAICacheMode{Mode: "explicit"}}}
+		if req.SystemPrompt != "" {
+			system = append(system, openAIInputText{Type: "input_text", Text: req.SystemPrompt})
+		}
+		body.Input = []openAIMessage{
+			{Type: "message", Role: "developer", Content: system},
+			{Type: "message", Role: "user", Content: []openAIInputText{{Type: "input_text", Text: promptText(req)}}},
+		}
+		body.PromptCacheOptions = &openAICacheMode{Mode: "explicit"}
+	} else {
+		// Earlier models cache the start of every prompt by themselves, so the stable part goes first and unchanged.
+		var instructions []string
+		for _, part := range []string{req.CachedSystemPrompt, req.SystemPrompt} {
+			if part != "" {
+				instructions = append(instructions, part)
+			}
+		}
+		body.Instructions, body.Input = strings.Join(instructions, "\n\n"), promptText(req)
 	}
 	// Models before GPT-5.6 only reuse a cached prefix for requests that share a key.
 	if req.CachedSystemPrompt != "" {
@@ -265,13 +301,15 @@ func (c *openAIClient) buildRequest(req Request, limits openAIReasoningLimits) o
 	return body
 }
 
-// openAIReasoningRejected is a request the model rejected for its reasoning setting.
-type openAIReasoningRejected struct {
-	err                  error
+// openAISettingRejected is a request the model rejected for its reasoning or caching settings.
+type openAISettingRejected struct {
+	err error
+	// explicitCache: the caching settings were rejected rather than the reasoning setting.
+	explicitCache        bool
 	parameterUnsupported bool
 }
 
-func (e *openAIReasoningRejected) Error() string { return e.err.Error() }
+func (e *openAISettingRejected) Error() string { return e.err.Error() }
 
 func (c *openAIClient) prompt(ctx context.Context, req Request, body openAIRequest) (*Response, error) {
 	resp, err := send(ctx, c.httpClient, http.MethodPost, c.baseURL+"/v1/responses", body, c.headers())
@@ -279,8 +317,15 @@ func (c *openAIClient) prompt(ctx context.Context, req Request, body openAIReque
 		return nil, err
 	}
 	if resp.statusCode != http.StatusOK {
-		if body := parseOpenAIError(resp).Error; resp.statusCode == http.StatusBadRequest && strings.HasPrefix(body.Param, "reasoning") {
-			return nil, &openAIReasoningRejected{err: openAIError(resp), parameterUnsupported: body.Code == "unsupported_parameter"}
+		if apiErr := parseOpenAIError(resp).Error; resp.statusCode == http.StatusBadRequest {
+			switch {
+			// Explicit cache breakpoints, which models before GPT-5.6 don't take.  The message is only read when OpenAI
+			// names no parameter.
+			case strings.Contains(apiErr.Param, "prompt_cache") || apiErr.Param == "" && strings.Contains(apiErr.Message, "prompt_cache"):
+				return nil, &openAISettingRejected{err: openAIError(resp), explicitCache: true}
+			case strings.HasPrefix(apiErr.Param, "reasoning"):
+				return nil, &openAISettingRejected{err: openAIError(resp), parameterUnsupported: apiErr.Code == "unsupported_parameter"}
+			}
 		}
 		return nil, openAIError(resp)
 	}

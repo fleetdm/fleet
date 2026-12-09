@@ -67,8 +67,10 @@ type Expect struct {
 	DeliveryNotesMustContain    []string
 	DeliveryNotesMustNotContain []string
 	DeliveryNotesMustMatch      *regexp.Regexp
-	// ExpectFailure is for a request the generator should decline.
-	ExpectFailure bool
+	// ExpectFailure is for a request the generator should decline.  ReasonMustContain is checked against the reason it
+	// gives, case-insensitively.
+	ExpectFailure     bool
+	ReasonMustContain []string
 }
 
 func Cases() []Case { return testCases }

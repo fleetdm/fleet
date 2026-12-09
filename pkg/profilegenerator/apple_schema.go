@@ -97,8 +97,22 @@ var loadAppleSchemas = sync.OnceValues(func() (*appleSchemas, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading the Apple declarations: %w", err)
 	}
+	for i, entry := range payloads {
+		for j, key := range entry.Keys {
+			if slices.Contains(requiredOnlyInAppleManifest[entry.Name], key.Key) {
+				payloads[i].Keys[j].Required = false
+			}
+		}
+	}
 	return &appleSchemas{payloads: payloads, declarations: declarations}, nil
 })
+
+// requiredOnlyInAppleManifest is keys Apple's manifests mark required that a payload works without.  Marked required,
+// the model either declines or sets one to a value nobody asked for: macOS enforces askForPassword without a
+// moduleName, and naming a module replaces the screen saver the user chose.
+var requiredOnlyInAppleManifest = map[string][]string{
+	"com.apple.screensaver": {"moduleName"},
+}
 
 // entries is the payload types for a .mobileconfig and the declaration types for a declaration.
 func (s *appleSchemas) entries(profileType ProfileType) []appleEntry {

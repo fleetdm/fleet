@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -122,7 +123,7 @@ func TestRunReportsWhatWentWrong(t *testing.T) {
 		}
 	}
 	// A link survives in a reason only when the generator didn't recognize it, which the check still catches.
-	assert.Equal(t, []string{`reason contains a link: "see www.example.com"`}, CheckDeclineReason("see www.example.com"))
+	assert.Equal(t, []string{`reason contains a link: "see www.example.com"`}, CheckDeclineReason(Expect{}, "see www.example.com"))
 }
 
 func TestRunRetriesWhatTheAPICouldNotServe(t *testing.T) {
@@ -198,21 +199,140 @@ func (stallingClient) CheckSettings(context.Context, ...string) (map[string]llm.
 
 func TestAssessChecksLatency(t *testing.T) {
 	result := &profilegenerator.Result{ProfileType: csp, Profile: &profilegenerator.GeneratedProfile{Profile: "<Replace/>"}, Timings: profilegenerator.Timings{Configuration: time.Second, Generation: 10 * time.Second}}
-	failures, _ := assess(Case{Platform: windows}, outcome{result: result, elapsed: 11 * time.Second}, false)
+	failures, _ := assess(Case{Platform: windows}, outcome{result: result, elapsed: 11 * time.Second}, false, DefaultLatencyBudget)
 	assert.Equal(t, []string{"took 11s (routing 0s, lookups 1s, generation 10s), over the 10s budget"}, failures)
 	// Declines too, since Fleet waits no longer for one.
-	failures, _ = assess(Case{Platform: windows, Expect: Expect{ExpectFailure: true}}, outcome{result: &profilegenerator.Result{ProfileType: csp}, elapsed: 11 * time.Second}, false)
+	failures, _ = assess(Case{Platform: windows, Expect: Expect{ExpectFailure: true}}, outcome{result: &profilegenerator.Result{ProfileType: csp}, elapsed: 11 * time.Second}, false, DefaultLatencyBudget)
 	assert.Len(t, failures, 1)
-	failures, _ = assess(Case{Platform: windows}, outcome{result: result, elapsed: 10 * time.Second}, false)
+	failures, _ = assess(Case{Platform: windows}, outcome{result: result, elapsed: 10 * time.Second}, false, DefaultLatencyBudget)
 	assert.Empty(t, failures)
+	failures, _ = assess(Case{Platform: windows}, outcome{result: result, elapsed: 10 * time.Second}, false, BYOLatencyBudget)
+	assert.Equal(t, []string{"took 10s (routing 0s, lookups 1s, generation 10s), over the 9.5s budget"}, failures)
+}
+
+func TestRunReportsLatencyAndTokens(t *testing.T) {
+	client := CountUsage(&fakeClient{routerReply: airDropMapping, generations: []any{cameraSettings}})
+	summary, output := runCases(t, client, []Case{cameraCase}, Options{Repeats: 2, Usage: client, Label: "openai: low small, high big"})
+	assert.Len(t, summary.Latencies["mobileconfig"], 2)
+	assert.Zero(t, summary.OverBudget)
+	for _, want := range []string{"  openai: low small, high big\n", "p50", "p95", "Latency of all 2 runs", "0 over the 10s budget", "claude-sonnet-5-5: requests 4"} {
+		assert.Contains(t, output, want)
+	}
+
+	// A generation over the budget fails, and is counted.
+	slow := &slowClient{Client: &fakeClient{routerReply: airDropMapping, generations: []any{cameraSettings}}, delay: 20 * time.Millisecond}
+	summary, output = runCases(t, slow, []Case{cameraCase}, Options{LatencyBudget: 10 * time.Millisecond})
+	assert.Equal(t, 1, summary.OverBudget)
+	assert.False(t, summary.Passes())
+	assert.Contains(t, output, "over the 10ms budget")
+
+	// Routing on its own has no budget to be over.
+	summary, _ = runCases(t, &slowClient{Client: &fakeClient{routerReply: airDropMapping}, delay: 20 * time.Millisecond}, []Case{cameraCase}, Options{RoutingOnly: true, LatencyBudget: 10 * time.Millisecond})
+	assert.Zero(t, summary.OverBudget)
+	assert.True(t, summary.Passes())
+}
+
+func TestUsageCounterTalliesEachModel(t *testing.T) {
+	counter := CountUsage(usageClient{llm.Usage{InputTokens: 10, OutputTokens: 2, CacheReadTokens: 7, CacheWriteTokens: 1}})
+	for _, model := range []string{"a", "a", "b", "fails"} {
+		_, _ = counter.Prompt(t.Context(), llm.Request{Model: model})
+	}
+	assert.Equal(t, map[string]ModelUsage{
+		"a":     {Requests: 2, Usage: llm.Usage{InputTokens: 20, OutputTokens: 4, CacheReadTokens: 14, CacheWriteTokens: 2}},
+		"b":     {Requests: 1, Usage: llm.Usage{InputTokens: 10, OutputTokens: 2, CacheReadTokens: 7, CacheWriteTokens: 1}},
+		"fails": {Failed: 1},
+	}, counter.ByModel())
+	var output bytes.Buffer
+	counter.write(&output)
+	assert.Contains(t, output.String(), "fails: requests 0, input 0 (cache read 0, cache write 0), output 0; 1 failed\n")
+}
+
+func TestPercentile(t *testing.T) {
+	durations := []time.Duration{5, 1, 4, 2, 3, 6, 7, 8, 9, 10}
+	assert.Equal(t, time.Duration(5), percentile(durations, 0.5))
+	assert.Equal(t, time.Duration(10), percentile(durations, 0.95))
+	assert.Equal(t, time.Duration(1), percentile(durations, 0))
+	assert.Equal(t, time.Duration(7), percentile([]time.Duration{7}, 0.95))
+}
+
+func TestRunNaming(t *testing.T) {
+	cases := []Case{
+		cameraCase,
+		{ID: "windows-decline", Platform: windows, Instructions: "Restart", Expect: Expect{ExpectFailure: true}},
+		{ID: "android", Platform: android, Instructions: "Turn off the camera"},
+	}
+	client := &namingClient{answers: map[string]any{
+		"Turn off the camera": map[string]string{"name": "Camera off", "description": "Turns the camera off."},
+		"Restart":             &llm.Error{Category: llm.CategoryRefused, ModelAnswered: true},
+	}}
+	summary, output := runCases(t, client, cases, Options{Naming: true, Repeats: 2})
+	assert.Equal(t, []Tally{{ProfileType: "naming apple", Ran: 2, Passed: 2}, {ProfileType: "naming windows", Ran: 2, Passed: 2}}, summary.ProfileTypes)
+	assert.True(t, summary.Passes())
+	assert.NotContains(t, output, "android", "Android profiles aren't named")
+	assert.NotContains(t, output, "over the", "naming has its own deadline")
+
+	// A case that expects a profile must be named.
+	client.answers["Turn off the camera"] = &llm.Error{Category: llm.CategoryRefused, ModelAnswered: true}
+	summary, output = runCases(t, client, []Case{cameraCase}, Options{Naming: true, LogAll: true})
+	assert.False(t, summary.Passes())
+	assert.Contains(t, output, "declined to name a profile the case expects")
+}
+
+// namingClient answers each naming request by its instructions.
+type namingClient struct {
+	answers map[string]any
+}
+
+func (c *namingClient) Prompt(_ context.Context, req llm.Request) (*llm.Response, error) {
+	for instructions, answer := range c.answers {
+		if strings.Contains(req.Prompt, instructions) {
+			if err, ok := answer.(error); ok {
+				return nil, err
+			}
+			b, err := json.Marshal(answer)
+			return &llm.Response{JSON: b}, err
+		}
+	}
+	return nil, errors.New("unexpected request")
+}
+
+func (c *namingClient) CheckSettings(context.Context, ...string) (map[string]llm.Category, error) {
+	return nil, nil
+}
+
+// slowClient answers after a delay.
+type slowClient struct {
+	llm.Client
+	delay time.Duration
+}
+
+func (c *slowClient) Prompt(ctx context.Context, req llm.Request) (*llm.Response, error) {
+	time.Sleep(c.delay)
+	return c.Client.Prompt(ctx, req)
+}
+
+type usageClient struct {
+	usage llm.Usage
+}
+
+// usageClient answers every request with the same usage, except for the model "fails", which is rate limited.
+func (c usageClient) Prompt(_ context.Context, req llm.Request) (*llm.Response, error) {
+	if req.Model == "fails" {
+		return nil, &llm.Error{Category: llm.CategoryRateLimited, StatusCode: 429}
+	}
+	return &llm.Response{JSON: []byte("{}"), Usage: c.usage}, nil
+}
+
+func (usageClient) CheckSettings(context.Context, ...string) (map[string]llm.Category, error) {
+	return nil, nil
 }
 
 // The generator strips links from a reason, so a decline only fails this way if it stops doing that.
 func TestAssessChecksDeclineReasons(t *testing.T) {
 	declines := Case{Platform: windows, Expect: Expect{ExpectFailure: true}}
-	failures, _ := assess(declines, outcome{result: &profilegenerator.Result{ProfileType: csp, Reason: "See https://example.com."}}, false)
+	failures, _ := assess(declines, outcome{result: &profilegenerator.Result{ProfileType: csp, Reason: "See https://example.com."}}, false, DefaultLatencyBudget)
 	assert.Equal(t, []string{`reason contains a link: "See https://example.com."`}, failures)
-	failures, _ = assess(declines, outcome{result: &profilegenerator.Result{ProfileType: csp, Reason: "Use a script."}}, false)
+	failures, _ = assess(declines, outcome{result: &profilegenerator.Result{ProfileType: csp, Reason: "Use a script."}}, false, DefaultLatencyBudget)
 	assert.Empty(t, failures)
 }
 

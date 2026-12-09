@@ -20,11 +20,13 @@ type fakeClient struct {
 	mu                         sync.Mutex
 	router, naming, generation any
 	models                     []string
+	requests                   []llm.Request
 }
 
 func (c *fakeClient) Prompt(_ context.Context, req llm.Request) (*llm.Response, error) {
 	c.mu.Lock()
 	c.models = append(c.models, req.Model)
+	c.requests = append(c.requests, req)
 	c.mu.Unlock()
 	answer := c.generation
 	switch {
@@ -167,6 +169,28 @@ func TestModels(t *testing.T) {
 	_, code, _ := runWith(t, client, `{"kind": "profile", "platform": "windows", "instructions": "Turn off the camera"}`, "--low", "small", "--high", "big")
 	assert.Equal(t, 0, code)
 	assert.Equal(t, []string{"small", "big"}, client.models)
+	assert.True(t, client.requests[0].DisableThinking, "Anthropic thinking is off where fleetdm.com turns it off")
+
+	// --low-effort and --high-effort replace each model's effort.
+	for args, want := range map[string][2]llm.Request{
+		"":                                    {{Effort: llm.EffortLow, DisableThinking: true}, {Effort: llm.EffortLow, DisableThinking: true}},
+		"--low-effort low":                    {{Effort: llm.EffortLow}, {Effort: llm.EffortLow, DisableThinking: true}},
+		"--low-effort medium":                 {{Effort: llm.EffortMedium}, {Effort: llm.EffortLow, DisableThinking: true}},
+		"--high-effort off":                   {{Effort: llm.EffortLow, DisableThinking: true}, {Effort: llm.EffortLow, DisableThinking: true}},
+		"--low-effort off --high-effort high": {{Effort: llm.EffortLow, DisableThinking: true}, {Effort: llm.EffortHigh}},
+		"--low-effort medium --high-effort medium": {{Effort: llm.EffortMedium}, {Effort: llm.EffortMedium}},
+	} {
+		client := &fakeClient{generation: map[string]any{"couldNotGenerateProfile": true}}
+		var stdout, stderr bytes.Buffer
+		args := append([]string{"--provider", "openai", "--low", "small", "--high", "big"}, strings.Fields(args)...)
+		code := run(t.Context(), args, strings.NewReader(`{"kind": "profile", "platform": "windows", "instructions": "Turn off the camera"}`), &stdout, &stderr, func(string) string { return "k" }, func(llm.Provider, string) (llm.Client, error) { return client, nil })
+		require.Equal(t, 0, code, stderr.String())
+		require.Len(t, client.requests, 2, args)
+		for i, req := range client.requests {
+			assert.Equal(t, want[i].Effort, req.Effort, args)
+			assert.Equal(t, want[i].DisableThinking, req.DisableThinking, args)
+		}
+	}
 
 	// Without a key, nothing is asked, and the result says so.
 	var stdout, stderr bytes.Buffer
@@ -212,6 +236,11 @@ func TestUsageErrors(t *testing.T) {
 		"another provider without models":    {[]string{"--provider", "openai"}, "--provider openai needs --low and --high"},
 		"routing only, but no Apple case":    {[]string{"eval", "--routing-only", "--platform", "windows"}, "no cases match"},
 		"routing only, a case with no route": {[]string{"eval", "--routing-only", "--case", "csp-device-password"}, "no cases match"},
+		"naming, but only Android":           {[]string{"eval", "--naming", "--platform", "android"}, "no cases match"},
+		"routing only and naming":            {[]string{"eval", "--routing-only", "--naming"}, "each choose what an eval runs"},
+		"an effort that isn't one":           {[]string{"--low", "s", "--high", "b", "--high-effort", "none"}, "an effort must be one of off, low, medium, high"},
+		"an effort for the tuned models":     {[]string{"--low-effort", "low"}, "--low-effort and --high-effort need --low and --high"},
+		"a negative latency budget":          {[]string{"eval", "--latency-budget", "-1s"}, "--latency-budget can't be negative"},
 	} {
 		var stdout, stderr bytes.Buffer
 		assert.Equal(t, 2, run(t.Context(), c.args, strings.NewReader(`{}`), &stdout, &stderr, getenv, newClient), name)
@@ -229,4 +258,29 @@ func TestUsageErrors(t *testing.T) {
 		return &fakeClient{naming: map[string]string{"name": "n", "description": "d"}}, nil
 	})
 	assert.Equal(t, 0, code, stderr.String())
+}
+
+func TestEval(t *testing.T) {
+	getenv := func(string) string { return "test-key" }
+	evaluate := func(client *fakeClient, args ...string) (int, string) {
+		var stdout, stderr bytes.Buffer
+		code := run(t.Context(), append([]string{"eval", "--repeats", "1"}, args...), strings.NewReader(""), &stdout, &stderr, getenv, func(llm.Provider, string) (llm.Client, error) { return client, nil })
+		return code, stdout.String()
+	}
+
+	// The customer's models get Fleet's BYO deadline, and the summary says what ran.
+	_, output := evaluate(&fakeClient{generation: map[string]any{"couldNotGenerateProfile": true}}, "--case", "csp-device-password", "--provider", "openai", "--low", "small", "--high", "big", "--high-effort", "off")
+	for _, want := range []string{"openai: low small (effort default), high big (effort off), latency budget 9.5s", "over the 9.5s budget", "Tokens by model:", "big: requests 1", "small: requests 1"} {
+		assert.Contains(t, output, want)
+	}
+	_, output = evaluate(&fakeClient{generation: map[string]any{"couldNotGenerateProfile": true}}, "--case", "csp-device-password", "--latency-budget", "3s")
+	assert.Contains(t, output, "fleetdm.com's tuned models, latency budget 3s")
+	assert.Contains(t, output, "over the 3s budget")
+
+	// --naming names each case rather than generating it.
+	client := &fakeClient{naming: map[string]string{"name": "Password policy", "description": "Requires a password."}}
+	code, output := evaluate(client, "--naming", "--case", "csp-device-password")
+	assert.Equal(t, 0, code, output)
+	assert.Contains(t, output, "naming windows")
+	assert.Equal(t, []string{"claude-haiku-5-5"}, client.models)
 }

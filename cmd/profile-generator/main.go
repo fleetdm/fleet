@@ -17,14 +17,19 @@
 // 2 for a command line it can't use, and 0 otherwise.  Logs go to stderr, never stdout.
 //
 // The API key comes from ANTHROPIC_API_KEY or OPENAI_API_KEY.  Without --low and --high, the tuned models are used,
-// which are Anthropic's, so another provider needs both.  A request still running after --timeout fails with the
-// error category "timeout".
+// which are Anthropic's, so another provider needs both.  --low-effort and --high-effort replace the effort each of
+// those models is given, to compare settings.  A request still running after --timeout fails with the error category
+// "timeout".
 //
-// "profile-generator eval" generates every test case and reports each platform's pass rate and the router's accuracy.
-// It exits 1 when any is below 95%.
+// "profile-generator eval" generates every test case and reports each profile type's pass rate and latency, the
+// router's accuracy, and the tokens each model used.  A generation fails when it takes longer than --latency-budget:
+// 10 seconds for the tuned models, and 9.5 with --low and --high.  A budget over 10 seconds stretches the Apple router's
+// and naming's deadlines in proportion, to measure models too slow for Fleet's.  "eval --naming" names and describes
+// each case instead.  It exits 1 when any pass rate is below 95%.
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -51,6 +56,12 @@ const (
 	categoryTimeout          llm.Category = "timeout"
 	categoryInternal         llm.Category = "internal"
 )
+
+// thinkingOff is the --low-effort and --high-effort value that turns thinking off, which on OpenAI is reasoning effort
+// none, or minimal on models without it.
+const thinkingOff = "off"
+
+var effortFlagValues = []string{thinkingOff, llm.EffortLow, llm.EffortMedium, llm.EffortHigh}
 
 type newClientFunc func(llm.Provider, string) (llm.Client, error)
 
@@ -89,11 +100,16 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	provider := flags.String("provider", string(llm.ProviderAnthropic), "the AI provider: anthropic or openai")
 	low := flags.String("low", "", "the low model, for lookups, naming, and policy autofill (with --high, in place of the tuned models)")
 	high := flags.String("high", "", "the high model, for the Apple router and every generation (with --low)")
+	effortHelp := "in place of the default effort: " + strings.Join(effortFlagValues, ", ") + ", where off turns thinking off"
+	lowEffort := flags.String("low-effort", "", "the low model's effort, "+effortHelp)
+	highEffort := flags.String("high-effort", "", "the high model's effort, "+effortHelp)
 	repeats := flags.Int("repeats", eval.DefaultRepeats, "eval: how many times each case runs")
 	caseIDs := flags.String("case", "", "eval: a comma-separated list of the case IDs to run")
 	platform := flags.String("platform", "", "eval: run only this platform's cases")
 	routingOnly := flags.Bool("routing-only", false, "eval: only check where each Apple case is routed")
+	naming := flags.Bool("naming", false, "eval: name and describe each Apple and Windows case rather than generating it")
 	logAll := flags.Bool("log-all", false, "eval: print every generated profile, passing ones included")
+	latencyBudget := flags.Duration("latency-budget", 0, fmt.Sprintf("eval: how long a generation may take (default %s, or %s with --low and --high); over 10s, the Apple router's and naming's deadlines grow in proportion", eval.DefaultLatencyBudget, eval.BYOLatencyBudget))
 	timeout := flags.Duration("timeout", time.Minute, "how long a request is waited for")
 	if err := flags.Parse(args); err != nil {
 		return 2
@@ -110,9 +126,37 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintf(stderr, "--provider %s needs --low and --high: the tuned models are Anthropic's\n", *provider)
 		return 2
 	}
+	for _, effort := range []string{*lowEffort, *highEffort} {
+		if effort != "" && !slices.Contains(effortFlagValues, effort) {
+			fmt.Fprintf(stderr, "an effort must be one of %s\n", strings.Join(effortFlagValues, ", "))
+			return 2
+		}
+	}
+	if (*lowEffort != "" || *highEffort != "") && *low == "" {
+		fmt.Fprintln(stderr, "--low-effort and --high-effort need --low and --high: the tuned models' efforts are tuned per call")
+		return 2
+	}
+	if *routingOnly && *naming {
+		fmt.Fprintln(stderr, "--routing-only and --naming each choose what an eval runs")
+		return 2
+	}
+	if *latencyBudget < 0 {
+		fmt.Fprintln(stderr, "--latency-budget can't be negative")
+		return 2
+	}
 
+	models := profilegenerator.FleetdmComModels
+	label := "fleetdm.com's tuned models"
+	if *low != "" {
+		models = profilegenerator.BYOModels(*low, *high)
+		withEffort(models.LowModelCalls(), *lowEffort)
+		withEffort(models.HighModelCalls(), *highEffort)
+		label = fmt.Sprintf("%s: low %s (effort %s), high %s (effort %s)", *provider, *low, cmp.Or(*lowEffort, "default"), *high, cmp.Or(*highEffort, "default"))
+		*latencyBudget = cmp.Or(*latencyBudget, eval.BYOLatencyBudget)
+	}
+	*latencyBudget = cmp.Or(*latencyBudget, eval.DefaultLatencyBudget)
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	generator, err := newGenerator(llm.Provider(*provider), *low, *high, getenv, newClient, logger)
+	client, err := newProviderClient(llm.Provider(*provider), getenv, newClient)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		if isEval {
@@ -121,33 +165,46 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		answered := false
 		return write(stdout, stderr, response{Outcome: "failed", ErrorCategory: llm.CategoryInvalidKey, ModelAnswered: &answered})
 	}
-
-	if isEval {
-		if *repeats < 1 || *repeats > eval.MaxRepeats {
-			fmt.Fprintf(stderr, "--repeats must be from 1 to %d\n", eval.MaxRepeats)
-			return 2
-		}
-		cases := slices.DeleteFunc(slices.Clone(eval.Cases()), func(c eval.Case) bool {
-			return *caseIDs != "" && !slices.ContainsFunc(strings.Split(*caseIDs, ","), func(id string) bool { return strings.TrimSpace(id) == c.ID }) ||
-				*routingOnly && (c.Platform != profilegenerator.PlatformApple || c.RoutesTo == "") ||
-				*platform != "" && string(c.Platform) != *platform
-		})
-		if len(cases) == 0 {
-			fmt.Fprintln(stderr, "no cases match --case, --platform, and --routing-only")
-			return 2
-		}
-		summary := eval.Run(ctx, generator, cases, eval.Options{Repeats: *repeats, RoutingOnly: *routingOnly, LogAll: *logAll, Output: stdout})
-		if !summary.Passes() {
-			return 1
-		}
-		return 0
+	if !isEval {
+		ctx, cancel := context.WithTimeout(ctx, *timeout)
+		defer cancel()
+		return write(stdout, stderr, respond(ctx, profilegenerator.New(client, models, logger), stdin))
 	}
-	ctx, cancel := context.WithTimeout(ctx, *timeout)
-	defer cancel()
-	return write(stdout, stderr, respond(ctx, generator, stdin))
+
+	if *repeats < 1 || *repeats > eval.MaxRepeats {
+		fmt.Fprintf(stderr, "--repeats must be from 1 to %d\n", eval.MaxRepeats)
+		return 2
+	}
+	cases := slices.DeleteFunc(slices.Clone(eval.Cases()), func(c eval.Case) bool {
+		return *caseIDs != "" && !slices.ContainsFunc(strings.Split(*caseIDs, ","), func(id string) bool { return strings.TrimSpace(id) == c.ID }) ||
+			*routingOnly && (c.Platform != profilegenerator.PlatformApple || c.RoutesTo == "") ||
+			*naming && !eval.CanBeNamed(c) ||
+			*platform != "" && string(c.Platform) != *platform
+	})
+	if len(cases) == 0 {
+		fmt.Fprintln(stderr, "no cases match --case, --platform, --routing-only, and --naming")
+		return 2
+	}
+	usage := eval.CountUsage(client)
+	generator := profilegenerator.New(usage, models, logger)
+	generator.SetLatencyBudget(*latencyBudget)
+	summary := eval.Run(ctx, generator, cases, eval.Options{
+		Repeats:       *repeats,
+		RoutingOnly:   *routingOnly,
+		Naming:        *naming,
+		LogAll:        *logAll,
+		LatencyBudget: *latencyBudget,
+		Usage:         usage,
+		Label:         fmt.Sprintf("%s, latency budget %s", label, *latencyBudget),
+		Output:        stdout,
+	})
+	if !summary.Passes() {
+		return 1
+	}
+	return 0
 }
 
-func newGenerator(provider llm.Provider, low, high string, getenv func(string) string, newClient newClientFunc, logger *slog.Logger) (*profilegenerator.Generator, error) {
+func newProviderClient(provider llm.Provider, getenv func(string) string, newClient newClientFunc) (llm.Client, error) {
 	keyVariable := map[llm.Provider]string{llm.ProviderAnthropic: "ANTHROPIC_API_KEY", llm.ProviderOpenAI: "OPENAI_API_KEY"}[provider]
 	if keyVariable == "" {
 		return nil, fmt.Errorf("unknown provider %q", provider)
@@ -156,15 +213,21 @@ func newGenerator(provider llm.Provider, low, high string, getenv func(string) s
 	if key == "" {
 		return nil, fmt.Errorf("%s is not set", keyVariable)
 	}
-	client, err := newClient(provider, key)
-	if err != nil {
-		return nil, err
+	return newClient(provider, key)
+}
+
+// withEffort sets an effort from --low-effort or --high-effort on each of a model's calls, or leaves them be when
+// none was given.
+func withEffort(calls []*profilegenerator.ModelSettings, effort string) {
+	if effort == "" {
+		return
 	}
-	models := profilegenerator.FleetdmComModels
-	if low != "" {
-		models = profilegenerator.BYOModels(low, high)
+	for _, settings := range calls {
+		settings.Effort, settings.DisableThinking = effort, effort == thinkingOff
+		if settings.DisableThinking {
+			settings.Effort = llm.EffortLow
+		}
 	}
-	return profilegenerator.New(client, models, logger), nil
 }
 
 // write writes the response, and is the exit code: 1 for a failure or invalid input, and 0 otherwise.
