@@ -7,20 +7,25 @@ import { matchLoosePrefixToKey } from "utilities/strings/stringUtils";
 
 import AcrobatReader from "./AcrobatReader";
 import AdobePlugin from "./AdobePlugin";
+import AdvancedIpScanner from "./png/AdvancedIpScanner.png";
 import AmazonDCV from "./AmazonDCV";
 import AndroidOS from "./AndroidOS";
 import AndroidPlayStore from "./AndroidPlayStore";
+import AngryIpScanner from "./png/AngryIpScanner.png";
 import AppleAppStore from "./AppleAppStore";
 import Box from "./Box";
 import Brave from "./Brave";
 import ChromeApp from "./ChromeApp";
 import ChromeOS from "./ChromeOS";
 import Cloudflare from "./Cloudflare";
+import Crystaldiskinfo from "./png/Crystaldiskinfo.png";
 import Edge from "./Edge";
+import Everything from "./png/Everything.png";
 import Excel from "./Excel";
 import Extension from "./Extension";
 import Falcon from "./Falcon";
 import Figma from "./Figma";
+import Freelens from "./png/Freelens.png";
 import GoBinary from "./GoBinary";
 import IntuneCompanyPortal from "./IntuneCompanyPortal";
 import iOS from "./iOS";
@@ -28,8 +33,15 @@ import iPadOS from "./iPadOS";
 import LinuxOS from "./LinuxOS";
 import MacOS from "./MacOS";
 import { TMatchedIcon } from "./MatchedIcon";
+import Meld from "./png/Meld.png";
+import Minikube from "./png/Minikube.png";
+import Notepad3 from "./png/Notepad3.png";
 import OnePassword from "./OnePassword";
 import Package from "./Package";
+import TeraTerm from "./png/TeraTerm.png";
+import TreesizeFree from "./png/TreesizeFree.png";
+import Winmerge from "./png/Winmerge.png";
+import Wiztree from "./png/Wiztree.png";
 import ZeroOneZeroEditor from "./png/010Editor.png";
 import ThreeDconnexion3DxWare10 from "./png/3Dconnexion3DxWare10.png";
 import ThreeDfZephyrFree from "./png/3DfZephyrFree.png";
@@ -1294,6 +1306,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "adobe digital editions": AdobeDigitalEditions45,
   "adobe dng converter": AdobeDngConverter,
   "advanced installer": AdvancedInstaller,
+  "advanced ip scanner": AdvancedIpScanner,
   "advanced renamer": AdvancedRenamer,
   affinity: Affinity,
   "affinity designer": AffinityDesigner1,
@@ -1339,6 +1352,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   amie: Amie,
   "android studio": AndroidStudio,
   androidPlayStore: AndroidPlayStore,
+  "angry ip scanner": AngryIpScanner,
   anka: Anka,
   "another redis desktop manager": AnotherRedisDesktopManager,
   antigravity: Antigravity,
@@ -1525,6 +1539,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   crisisgo: Crisisgo,
   crossover: Crossover,
   cryptomator: Cryptomator,
+  crystaldiskinfo: Crystaldiskinfo,
   crystaldiskmark: Crystaldiskmark,
   crystalfetch: Crystalfetch,
   "cube browser": CubeBrowser,
@@ -1659,6 +1674,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   etcher: BalenaEtcher,
   etrecheck: Etrecheckpro,
   evernote: Evernote,
+  everything: Everything,
   exifrenamer: Exifrenamer,
   expressvpn: ExpressVpn,
   extradock: Extradock,
@@ -1707,6 +1723,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "free download manager": FreeDownloadManager,
   freecad: Freecad,
   freefilesync: Freefilesync,
+  freelens: Freelens,
   front: Front,
   fsmonitor: Fsmonitor,
   funter: Funter,
@@ -1949,6 +1966,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   max: Max,
   meetingbar: Meetingbar,
   megasync: Megasync,
+  meld: Meld,
   mellel: Mellel,
   melodics: Melodics,
   "memory cleaner": MemoryCleaner,
@@ -1992,6 +2010,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   mimestream: Mimestream,
   mindmac: Mindmac,
   mindmanager: MindManager,
+  minikube: Minikube,
   minisim: Minisim,
   minstaller: Minstaller,
   miro: Miro,
@@ -2056,6 +2075,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "nota gyazo gif": Gyazo,
   "notepad++": Notepad,
   "notepad.exe": Notepadexe,
+  notepad3: Notepad3,
   notesnook: Notesnook,
   notesollama: Notesollama,
   notion: Notion,
@@ -2412,6 +2432,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   teleport: TeleportConnect,
   "teleport connect": TeleportConnect,
   "teleport suite": TeleportConnect,
+  "tera term": TeraTerm,
   "teradici pcoip software client for macos": Pcoipclient,
   terminal: Terminal,
   termius: Termius,
@@ -2445,6 +2466,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   transfer: Transfer,
   transmission: Transmission,
   transmit: Transmit,
+  "treesize free": TreesizeFree,
   trex: Trex,
   "trezor suite": TrezorSuite,
   tripmode: Tripmode,
@@ -2531,6 +2553,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   windscribe: Windscribe,
   windsurf: Windsurf,
   winlogbeat: Winlogbeat,
+  winmerge: Winmerge,
   winrar: Winrar,
   wins: Wins,
   winscp: Winscp,
@@ -2538,6 +2561,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   wireguard: Wireguard,
   wireshark: Wireshark,
   "wispr flow": WisprFlow,
+  wiztree: Wiztree,
   "wondershare filmora": WondershareFilmora,
   wordservice: Wordservice,
   workflowy: Workflowy,

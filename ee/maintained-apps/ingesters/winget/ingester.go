@@ -537,6 +537,9 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	// Adobe Creative Cloud runs its own node.exe, Zoom Workplace runs zoom.exe), so match only
 	// this app's install dir: another copy running shouldn't block its updates.
 	switch input.Slug {
+	// Everything's indexing service runs the same exe with -svc, so it's always running.
+	case "everything/windows":
+		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'everything.exe' AND cmdline NOT LIKE '%-svc%');`
 	// Greenfoot.exe only launches its bundled javaw.exe and exits.
 	case "greenfoot/windows":
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('greenfoot.exe','java.exe','javaw.exe') AND LOWER(path) LIKE '%\greenfoot\%');`
