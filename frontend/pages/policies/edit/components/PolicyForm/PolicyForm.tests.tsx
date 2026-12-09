@@ -655,6 +655,70 @@ describe("PolicyForm - component", () => {
       expect(screen.getByRole("checkbox", { name: /^ChromeOS/ })).toBeChecked();
     });
 
+    it("reseeds new-policy save modal platforms after Cancel instead of keeping the previous selection", async () => {
+      const setLastEditedQueryPlatform = jest.fn();
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: {
+          policy: {
+            policyTeamId: undefined,
+            lastEditedQueryId: undefined,
+            lastEditedQueryName: "",
+            lastEditedQueryDescription: "",
+            lastEditedQueryBody: "SELECT 1 FROM plist;",
+            lastEditedQueryResolution: "",
+            lastEditedQueryCritical: false,
+            lastEditedQueryPlatform: null,
+            lastEditedQueryLabelsIncludeAny: [],
+            lastEditedQueryLabelsIncludeAll: [],
+            lastEditedQueryLabelsExcludeAny: [],
+            defaultPolicy: false,
+            setLastEditedQueryName: jest.fn(),
+            setLastEditedQueryDescription: jest.fn(),
+            setLastEditedQueryBody: jest.fn(),
+            setLastEditedQueryResolution: jest.fn(),
+            setLastEditedQueryCritical: jest.fn(),
+            setLastEditedQueryPlatform,
+          },
+          app: {
+            currentUser: createMockUser(),
+            isGlobalObserver: false,
+            isGlobalAdmin: true,
+            isGlobalMaintainer: false,
+            isOnGlobalTeam: true,
+            isPremiumTier: true,
+            isSandboxMode: false,
+            config: createMockConfig(),
+          },
+        },
+      });
+
+      const { user } = render(
+        <PolicyForm
+          {...defaultProps}
+          policyIdForEdit={null}
+          storedPolicy={undefined}
+        />
+      );
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.click(
+        await screen.findByRole("checkbox", { name: /^Windows/ })
+      );
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      // A changed platformContext makes usePlatformSelector overwrite the
+      // modal's seed, so it must carry the seed, not the stale selection.
+      expect(setLastEditedQueryPlatform).toHaveBeenLastCalledWith("darwin");
+      expect(
+        await screen.findByRole("checkbox", { name: /^macOS/ })
+      ).toBeChecked();
+      expect(
+        screen.getByRole("checkbox", { name: /^Windows/ })
+      ).not.toBeChecked();
+    });
+
     it("disables run button with tooltip when live queries are globally disabled", async () => {
       const render = createCustomRenderer({
         withBackendMock: true,
