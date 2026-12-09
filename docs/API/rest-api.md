@@ -4150,7 +4150,7 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
         "total_issues_count": 3
       },
       "geolocation": {
-        "source": "public_ip",
+        "source": "device",
         "country_iso": "US",
         "region_iso": "NY",
         "city_name": "New York",
@@ -4667,7 +4667,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
       }
     ],
     "geolocation": {
-      "source": "public_ip",
+      "source": "device",
       "country_iso": "US",
       "region_iso": "NY",
       "city_name": "New York",
@@ -5048,7 +5048,7 @@ A profile with `"status": null` is a self-service profile the host can install b
       }
     ],
     "geolocation": {
-      "source": "public_ip",
+      "source": "device",
       "country_iso": "US",
       "region_iso": "NY",
       "city_name": "New York",
