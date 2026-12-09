@@ -3,6 +3,12 @@ name: Gradle wrapper validation
 on:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - '**/gradle/wrapper/**'
+      - '**/gradlew'
+      - '**/gradlew.bat'
+      - '.github/workflows/gradle-wrapper-validation.yml'
 
 permissions: {}
 
@@ -28,7 +34,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Slack notification on failure
-        if: failure()
+        if: github.event_name == 'push' && failure()
         uses: slackapi/slack-github-action@e28cf165c92ffef168d23c5c9000cffc8a25e117 # v1.24.0
         with:
           payload: |
