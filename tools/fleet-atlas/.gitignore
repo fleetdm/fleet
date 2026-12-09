@@ -46,3 +46,6 @@ next-env.d.ts
 .fleet-atlas.db
 .fleet-atlas.db-shm
 .fleet-atlas.db-wal
+
+# Local Claude Code harness notes; not Atlas source.
+.claude/

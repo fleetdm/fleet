@@ -92,11 +92,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # GitHub's advisory API returns the full advisory. We look at the
-          # patched_versions field for the picomatch vulnerability entry; if a
-          # non-null value appears, a fixed version exists and the "no patch
-          # available" claim no longer holds.
+          # first_patched_version field for the picomatch vulnerability entry;
+          # if a non-null value appears, a fixed version exists and the
+          # "no patch available" claim no longer holds.
+          # Field reference: https://docs.github.com/en/rest/security-advisories/global-advisories
           patched=$(gh api /advisories/GHSA-fc5q-39xc-vjpf \
-            --jq '.vulnerabilities[] | select(.package.name == "picomatch") | .patched_versions // ""')
+            --jq '.vulnerabilities[] | select(.package.name == "picomatch") | .first_patched_version // ""')
           withdrawn=$(gh api /advisories/GHSA-fc5q-39xc-vjpf --jq '.withdrawn_at // ""')
           if [ -n "$withdrawn" ]; then
             echo "::warning::Advisory GHSA-fc5q-39xc-vjpf was withdrawn at $withdrawn. The exemption can be removed."

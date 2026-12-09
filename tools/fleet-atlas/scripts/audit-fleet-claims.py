@@ -5,7 +5,7 @@ Verifies:
   * cron intervals in src/components/background/jobs.ts
   * table names referenced in src/components/data/key-tables.ts
   * endpoint paths referenced in subsystem bodies
-  * ErrMissingLicense call sites that back premium claims in src/components/tiers/tiers-data.ts
+  * ErrMissingLicense call sites that back premium claims in src/components/tiers/tiers.ts
 
 Resolves the Fleet checkout in order:
   1. $FLEET_REPO_PATH (local-dev override).
@@ -298,8 +298,8 @@ def audit_endpoints():
 
 
 def premium_citations_in_atlas():
-    """Each tiers-data note referencing a specific Fleet file + anchor word."""
-    src = (ATLAS / "src/components/tiers/tiers-data.ts").read_text()
+    """Each tiers note referencing a specific Fleet file + anchor word."""
+    src = (ATLAS / "src/components/tiers/tiers.ts").read_text()
     anchors = re.findall(
         r"note:\s*\"[^\"]*?\b(InstallSoftwareTitle|SelfServiceInstallSoftwareTitle|UploadSoftwareInstaller|ListFleetMaintainedApps|validateActivation|PSSO)\b",
         src,

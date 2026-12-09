@@ -50,18 +50,37 @@ jobs:
         with:
           egress-policy: audit
 
+      - name: Checkout main for tag discovery
+        if: github.event_name == 'workflow_dispatch' && inputs.tag == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Resolve tag to audit
         id: resolve
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           if [[ -n "$INPUT_TAG" ]]; then
             tag="$INPUT_TAG"
-          else
+          elif [[ "$EVENT_NAME" == "push" ]]; then
+            # On a tag push GITHUB_REF is refs/tags/fleet-vX.Y.Z.
             tag="${GITHUB_REF#refs/tags/}"
+          else
+            # Manual dispatch without an explicit tag: pick the most recent
+            # fleet-* tag across the whole repo (requires the fetch-depth: 0
+            # checkout above so git can see tag history).
+            tag=$(git tag --list 'fleet-*' --sort=-version:refname | head -n1)
+            if [[ -z "$tag" ]]; then
+              echo "::error::No fleet-* tag found in the repository; cannot auto-resolve for manual dispatch."
+              exit 1
+            fi
+            echo "Manual dispatch with no tag input: resolved latest fleet-* tag as $tag"
           fi
           if [[ ! "$tag" =~ ^fleet- ]]; then
-            echo "Resolved tag '$tag' does not match fleet-*; nothing to audit." >&2
+            echo "::error::Resolved tag '$tag' does not match fleet-*; nothing to audit."
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -92,12 +111,18 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           # Always print the report to the job log.
           echo "$output"
-          # Exit codes: 0 clean, 1 drift, 2 config error.
-          # Drift is expected feedback; only config errors should fail the job.
-          if [[ $code -eq 2 ]]; then
-            echo "::error::Atlas audit script reported a configuration error."
-            exit 2
-          fi
+          # Documented exit codes: 0 clean, 1 drift. Anything else (2 for a
+          # script-reported config error, 126/127 for a missing or
+          # non-executable binary, etc.) is an infrastructure failure that
+          # must surface as a red CI job, not a silently green release.
+          case "$code" in
+            0|1)
+              ;;
+            *)
+              echo "::error::Atlas audit script exited with unexpected code $code. Treating as job failure."
+              exit "$code"
+              ;;
+          esac
 
       - name: Open drift issue
         if: steps.audit.outputs.exit_code == '1'
