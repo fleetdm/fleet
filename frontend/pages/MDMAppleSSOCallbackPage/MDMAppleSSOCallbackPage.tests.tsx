@@ -80,10 +80,13 @@ describe("MDMAppleSSOCallbackPage", () => {
       expect(screen.queryByText(/exit and try again/)).not.toBeInTheDocument();
     });
 
-    it("says setup continues instead of asking to close the window", () => {
+    it("goes straight to the setup screen instead of asking to close the window", () => {
       renderWithQuery({ initiator: "setup_experience" });
 
-      expect(screen.getByText(/Finishing setup/)).toBeInTheDocument();
+      expect(screen.getByText("Setting up your device...")).toBeInTheDocument();
+      expect(
+        screen.queryByText("Authentication complete")
+      ).not.toBeInTheDocument();
       expect(screen.queryByText(/close this window/)).not.toBeInTheDocument();
     });
   });
