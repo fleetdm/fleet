@@ -269,7 +269,10 @@ server:
   cert: /etc/letsencrypt/live/fleet.localhost.invalid/fullchain.pem
   key: /etc/letsencrypt/live/fleet.localhost.invalid/privkey.pem
   websockets_allow_unsafe_origin: true # This is needed for live report functionality to work with the nginx reverse proxy we are using
+  private_key: <your_private_key> # Required. Generate one with: openssl rand -base64 32
 ```
+
+Keep your private key somewhere safe. Fleet uses it to encrypt sensitive data in the database and can't decrypt that data without the same key.
 
 Next, let's run the `prepare db` command to complete the necessary database prep.
 
