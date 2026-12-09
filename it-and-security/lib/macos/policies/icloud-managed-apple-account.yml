@@ -17,7 +17,7 @@
     What changes on this Mac:
     - Apple Pay and Wallet cards, including Brex, aren't available, because a Managed Apple Account can't add payment cards. Apple Pay on your iPhone and Apple Watch isn't affected. To pay with Brex on this Mac, enter the card number.
     - Payment cards saved to your personal iCloud Keychain no longer autofill in Safari.
-    - Find My and personal iCloud services (Photos, Mail, Messages history, and Family Sharing) stop syncing to this Mac. When you sign out, you can keep a local copy.
+    - Find My doesn't work on this Mac, and personal iCloud data (Photos, Mail, Messages history, and Family Sharing) stops syncing to it. When you sign out, you can keep a local copy.
 
     If you need help, please reach out in #help-it.
   platform: darwin
