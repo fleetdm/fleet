@@ -139,6 +139,18 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 			},
 		},
 		{
+			name:   "emptied model",
+			stored: storedState{settings: anthropic},
+			body:   `{"ai_provider":{"models":{"high":""}}}`,
+			want:   want{errs: map[string]string{"ai_provider.models.high": aiProviderReasonModelRequired}},
+		},
+		{
+			name:   "null ai_provider",
+			stored: storedState{settings: anthropic, keyErr: errUndecryptable},
+			body:   `{"ai_provider":null}`,
+			want:   want{saved: &anthropic},
+		},
+		{
 			name:   "new key with the same provider",
 			stored: storedState{settings: anthropic},
 			body:   fmt.Sprintf(`{"ai_provider":{"api_key":%q}}`, newKey),
@@ -311,9 +323,10 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 				}, nil
 			}
 			var insertedKey string
-			ds.InsertOrReplaceMDMConfigAssetFunc = func(ctx context.Context, asset fleet.MDMConfigAsset) error {
-				require.Equal(t, fleet.MDMAssetAIProviderAPIKey, asset.Name)
-				insertedKey = string(asset.Value)
+			ds.ReplaceMDMConfigAssetsFunc = func(ctx context.Context, assets []fleet.MDMConfigAsset, _ sqlx.ExtContext) error {
+				require.Len(t, assets, 1)
+				require.Equal(t, fleet.MDMAssetAIProviderAPIKey, assets[0].Name)
+				insertedKey = string(assets[0].Value)
 				return nil
 			}
 			var deleted bool
@@ -361,7 +374,7 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 			}
 			if err != nil || tc.dryRun {
 				require.False(t, ds.SaveAppConfigFuncInvoked)
-				require.False(t, ds.InsertOrReplaceMDMConfigAssetFuncInvoked)
+				require.False(t, ds.ReplaceMDMConfigAssetsFuncInvoked)
 				require.False(t, ds.DeleteMDMConfigAssetsByNameFuncInvoked)
 				require.Empty(t, activities)
 				return

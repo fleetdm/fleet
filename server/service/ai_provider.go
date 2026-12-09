@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -50,8 +51,8 @@ type aiProviderUpdate struct {
 
 // newAIProviderUpdate captures an ai_provider change from the merged config, and strips the key from it.  An empty
 // provider clears the models as well as the key.
-func newAIProviderUpdate(old fleet.AIProviderSettings, incoming fleet.AIProviderSettings, merged *fleet.AIProviderSettings, gitOps bool) *aiProviderUpdate {
-	update := &aiProviderUpdate{old: old, gitOps: gitOps, inRequest: gitOps || incoming != fleet.AIProviderSettings{}}
+func newAIProviderUpdate(old fleet.AIProviderSettings, merged *fleet.AIProviderSettings, inRequest, gitOps bool) *aiProviderUpdate {
+	update := &aiProviderUpdate{old: old, gitOps: gitOps, inRequest: gitOps || inRequest}
 	update.newKey = merged.APIKey
 	update.newKeyProvided = update.newKey != "" && update.newKey != fleet.MaskedPassword
 	merged.APIKey = ""
@@ -66,7 +67,6 @@ func newAIProviderUpdate(old fleet.AIProviderSettings, incoming fleet.AIProvider
 // provider stays the same: a key for one provider is useless for the other.
 func (u *aiProviderUpdate) validate(ctx context.Context, svc *Service, invalid *fleet.InvalidArgumentError) error {
 	merged := u.merged
-	// Checked first because {"provider": ""} decodes to the zero value, which reads as no ai_provider in the request.
 	if !merged.Configured() {
 		u.changed = u.old.Configured()
 		return nil
@@ -171,10 +171,11 @@ func (u *aiProviderUpdate) check(ctx context.Context, svc *Service) error {
 func (u *aiProviderUpdate) persist(ctx context.Context, svc *Service) error {
 	switch {
 	case u.merged.Configured() && u.keyChanged:
-		if err := svc.ds.InsertOrReplaceMDMConfigAsset(ctx, fleet.MDMConfigAsset{
+		// Replaced without reading the old key, which can't be decrypted after a private key change.
+		if err := svc.ds.ReplaceMDMConfigAssets(ctx, []fleet.MDMConfigAsset{{
 			Name:  fleet.MDMAssetAIProviderAPIKey,
 			Value: []byte(u.newKey),
-		}); err != nil {
+		}}, nil); err != nil {
 			return ctxerr.Wrap(ctx, err, "store AI provider API key")
 		}
 	case !u.merged.Configured() && u.old.Configured():
@@ -200,6 +201,18 @@ func (u *aiProviderUpdate) newActivity(ctx context.Context, svc *Service) error 
 		return ctxerr.Wrapf(ctx, err, "create activity %s", activity.ActivityName())
 	}
 	return nil
+}
+
+// aiProviderInPayload is whether the request has ai_provider.  The decoded settings can't tell: {"models": {"high":
+// ""}} decodes to the zero value.
+func aiProviderInPayload(p []byte) bool {
+	var view struct {
+		AIProvider json.RawMessage `json:"ai_provider"`
+	}
+	if err := json.Unmarshal(p, &view); err != nil {
+		return false // the main decode surfaces the error
+	}
+	return len(view.AIProvider) > 0 && string(view.AIProvider) != "null"
 }
 
 // aiProviderAPIKey is the stored AI provider API key, or "" when none is stored or it can't be decrypted, after the

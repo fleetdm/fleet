@@ -101,6 +101,25 @@ func TestIntegrationsAIProvider(t *testing.T) {
 	require.Equal(t, map[string]string{"ai_provider.api_key": aiProviderReasonInvalidKey}, validationErrors(t, resp))
 	client.err = nil
 
+	// A stored key that can't be decrypted, after a private key change, is replaced by a new one.
+	mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(t.Context(), "UPDATE mdm_config_assets SET value = RANDOM_BYTES(64) WHERE name = ? AND deleted_at IS NULL", fleet.MDMAssetAIProviderAPIKey)
+		return err
+	})
+	resp = do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"models":{"high":"claude-high"}}}`, http.StatusUnprocessableEntity)
+	require.Equal(t, map[string]string{"ai_provider.api_key": aiProviderReasonKeyRequired}, validationErrors(t, resp))
+	const newKey = "sk-ant-integration-key-2" //nolint:gosec // G101: test value, not a real credential
+	do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"api_key":"`+newKey+`"}}`, http.StatusOK)
+	lastCheckedKey := func() string {
+		if len(checkedKeys) == 0 {
+			return ""
+		}
+		return checkedKeys[len(checkedKeys)-1]
+	}
+	require.Equal(t, newKey, lastCheckedKey())
+	do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"models":{"high":"claude-high"}}}`, http.StatusOK)
+	require.Equal(t, newKey, lastCheckedKey(), "the new key is stored and readable")
+
 	// Clearing removes the key, so setting the provider again needs a new one.
 	do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"provider":""}}`, http.StatusOK)
 	require.Equal(t, fleet.AIProviderSettings{}, getAIProvider("admin1"))
@@ -124,6 +143,8 @@ func TestIntegrationsAIProvider(t *testing.T) {
 	}
 	require.Equal(t, []string{
 		`changed_ai_provider {"provider":"anthropic"}`,
+		`edited_custom_ai_provider {"provider":"anthropic"}`,
+		`edited_custom_ai_provider {"provider":"anthropic"}`,
 		`edited_custom_ai_provider {"provider":"anthropic"}`,
 		`changed_ai_provider {"provider":"fleet"}`,
 	}, activities)

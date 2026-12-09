@@ -1016,7 +1016,7 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	if applyOpts.Overwrite {
 		appConfig.AIProvider = newAppConfig.AIProvider
 	}
-	aiProvider := newAIProviderUpdate(oldAppConfig.AIProvider, newAppConfig.AIProvider, &appConfig.AIProvider, applyOpts.Overwrite)
+	aiProvider := newAIProviderUpdate(oldAppConfig.AIProvider, &appConfig.AIProvider, aiProviderInPayload(p), applyOpts.Overwrite)
 	if err := aiProvider.validate(ctx, svc, invalid); err != nil {
 		return nil, err
 	}
@@ -1418,10 +1418,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		mergedAAP.OAuthIdPTokenURL.Value != oldAAP.OAuthIdPTokenURL.Value ||
 		mergedAAP.OAuthIdPClientID.Value != oldAAP.OAuthIdPClientID.Value
 
-	if err := aiProvider.persist(ctx, svc); err != nil {
-		return nil, err
-	}
-
 	// Mint the PSSO signing key and CA the first time the feature is configured.
 	// Idempotent: existing assets are preserved (never recreated on reconfigure),
 	// and they are deliberately kept when the feature is disabled so a later
@@ -1443,6 +1439,10 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	}
 	dropGoogleConditionalAccessStatus(appConfig)
 
+	// Written last before the save, so no other failure can leave the key and the saved settings mismatched.
+	if err := aiProvider.persist(ctx, svc); err != nil {
+		return nil, err
+	}
 	if err := svc.ds.SaveAppConfig(ctx, appConfig); err != nil {
 		return nil, err
 	}
