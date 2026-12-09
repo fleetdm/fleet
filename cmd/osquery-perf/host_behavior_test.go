@@ -115,6 +115,9 @@ func TestHostSeed(t *testing.T) {
 			seen[u] = struct{}{}
 		}
 	}
+
+	// These two shared a UUID when the generator kept only 31 bits of the hash.
+	assert.NotEqual(t, hostSeed{seed: 42, index: 817}.uuid("host-uuid"), hostSeed{seed: 42, index: 25986}.uuid("host-uuid"))
 }
 
 func TestCachedStringStableForSeed(t *testing.T) {
@@ -389,10 +392,21 @@ func TestAwaitMDMPush(t *testing.T) {
 	require.False(t, offline.awaitMDMPush(pings, tick, &missed))
 	require.True(t, missed)
 
-	// Back online: the next check answers the missed push.
+	// Back online: the next check answers the missed push. It stays pending until the
+	// caller's check-in succeeds, so a failed one is retried on the next check.
+	online := &agent{onlineFraction: 1}
 	tick <- time.Now()
-	require.True(t, (&agent{onlineFraction: 1}).awaitMDMPush(make(chan apnsmock.Ping), tick, &missed))
-	require.False(t, missed)
+	require.True(t, online.awaitMDMPush(make(chan apnsmock.Ping), tick, &missed))
+	require.True(t, missed)
+	tick <- time.Now()
+	require.True(t, online.awaitMDMPush(make(chan apnsmock.Ping), tick, &missed))
+
+	// After a successful check-in, a check with no new push doesn't start another one.
+	missed = false
+	tick <- time.Now()
+	pings = make(chan apnsmock.Ping)
+	close(pings)
+	require.False(t, online.awaitMDMPush(pings, tick, &missed))
 }
 
 func TestLargeInventorySizes(t *testing.T) {
@@ -650,17 +664,24 @@ func TestApplyHostBehavior(t *testing.T) {
 		return fs
 	}
 
+	// Flags before --host_behavior (like the Terraform modules' defaults) are overridden; flags
+	// after it win.
 	fs := newFlags()
-	require.NoError(t, fs.Parse([]string{"--label_match_prob", "0.5"}))
-	require.NoError(t, applyHostBehavior(fs, "realistic"))
-	assert.Equal(t, "0.5", fs.Lookup("label_match_prob").Value.String(), "an explicit flag wins")
+	fs.String("host_behavior", "", "")
+	args := []string{"--policy_pass_prob", "0.5", "-host_behavior=realistic", "--label_match_prob", "0.2"}
+	require.NoError(t, fs.Parse(args))
+	require.NoError(t, applyHostBehavior(fs, "realistic", args))
+	assert.Equal(t, "0.9", fs.Lookup("policy_pass_prob").Value.String())
+	assert.Equal(t, "0.2", fs.Lookup("label_match_prob").Value.String())
 	assert.Equal(t, "large", fs.Lookup("software_inventory").Value.String())
 	assert.Equal(t, "0.04", fs.Lookup("policy_flip_per_day").Value.String())
 
 	fs = newFlags()
-	require.NoError(t, applyHostBehavior(fs, ""))
+	require.NoError(t, applyHostBehavior(fs, "", nil))
 	assert.Equal(t, "default", fs.Lookup("software_inventory").Value.String())
-	require.Error(t, applyHostBehavior(fs, "nope"))
+	require.Error(t, applyHostBehavior(fs, "nope", nil))
+
+	assert.Equal(t, map[string]struct{}{"b": {}, "1": {}}, flagsAfter([]string{"-a", "1", "--host_behavior", "x", "--b=2", "-1", "--", "-c"}, "host_behavior"))
 
 	// Every preset flag is one osquery-perf defines.
 	src, err := os.ReadFile("agent.go")
@@ -670,4 +691,12 @@ func TestApplyHostBehavior(t *testing.T) {
 			assert.Regexp(t, `flag\.[A-Za-z0-9]+\("`+v[0]+`",`, string(src), "%s preset: --%s", name, v[0])
 		}
 	}
+}
+
+func TestWindowsProgramDir(t *testing.T) {
+	assert.Equal(t, "Google Chrome", windowsProgramDir("Google Chrome"))
+	slash, pipe := windowsProgramDir("PDF Merger / Splitter"), windowsProgramDir("PDF Merger | Splitter")
+	assert.NotEqual(t, slash, pipe)
+	assert.Equal(t, slash, windowsProgramDir("PDF Merger / Splitter"))
+	assert.NotContains(t, slash, "/")
 }

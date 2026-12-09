@@ -3,12 +3,14 @@ package main
 import (
 	"crypto/sha1" //nolint:gosec
 	"crypto/x509"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"maps"
 	"math"
 	// osquery-perf shares one global math/rand RNG seeded from the --seed flag so load-test runs are reproducible
 	"math/rand" //nolint:depguard
+	randv2 "math/rand/v2"
 	"slices"
 	"strings"
 	"time"
@@ -215,11 +217,10 @@ func (a *agent) newPerHostCertSpecs() []simulatedCert {
 	users := a.hostUsers()
 	specs := make([]simulatedCert, 0, count+1)
 	for i := range count {
-		r := rand.New(rand.NewSource(rand.Int63()))                            //nolint:gosec // load testing, not security-sensitive
 		notBefore := time.Now().Add(-time.Duration(rand.Intn(10)+1) * certDay) //nolint:gosec // ignore weak randomizer
 		// notAfter in [-1d, +99d], so some are expired
 		notAfter := time.Now().Add(-1 * certDay).Add(time.Duration(rand.Intn(100)) * certDay) //nolint:gosec // ignore weak randomizer
-		specs = append(specs, newPerHostCertSpec(r, i, users, notBefore, notAfter))
+		specs = append(specs, newPerHostCertSpec(randomChaCha8(), i, users, notBefore, notAfter))
 	}
 	// Model a device certificate present in both the machine store and a user's store (same SHA1, two scopes),
 	// exercising the server's cross-scope handling (one host_certificates row, two host_certificate_sources rows).
@@ -245,7 +246,7 @@ var certEpoch = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 // average, each replaced by a new cert every 1/certChurnPerDay days at its own phase. A restarted
 // host reports the same certs.
 func (a *agent) stablePerHostCertSpecs(now time.Time) []simulatedCert {
-	count := a.id.rng("cert-count").Intn(2*a.hostCertCount + 1)
+	count := a.id.rng("cert-count").IntN(2*a.hostCertCount + 1)
 	users := a.hostUsers()
 	slices.SortFunc(users, func(x, y map[string]string) int { return strings.Compare(x["username"], y["username"]) })
 	var period float64 // seconds a cert lives before it's replaced
@@ -262,31 +263,42 @@ func (a *agent) stablePerHostCertSpecs(now time.Time) []simulatedCert {
 			key = fmt.Sprintf("%s-%d", key, int64(generation))
 			issued = time.Unix(int64(generation*period-phase), 0)
 		}
-		r := a.id.rng(key)
-		notBefore := issued.Add(-time.Duration(r.Intn(10)+1) * certDay)
-		notAfter := issued.Add(time.Duration(30+r.Intn(700)) * certDay)
-		specs = append(specs, newPerHostCertSpec(r, i, users, notBefore, notAfter))
+		src := a.id.source(key)
+		r := randv2.New(src) //nolint:gosec // G404: load testing, not for crypto
+		notBefore := issued.Add(-time.Duration(r.IntN(10)+1) * certDay)
+		notAfter := issued.Add(time.Duration(30+r.IntN(700)) * certDay)
+		specs = append(specs, newPerHostCertSpec(src, i, users, notBefore, notAfter))
 	}
 	if count > 0 && len(users) > 0 {
 		dup := specs[0]
 		dup.user = !specs[0].user
 		dup.username = ""
 		if dup.user {
-			dup.username = users[a.id.rng("cert-dup-user").Intn(len(users))]["username"]
+			dup.username = users[a.id.rng("cert-dup-user").IntN(len(users))]["username"]
 		}
 		specs = append(specs, dup)
 	}
 	return specs
 }
 
-func newPerHostCertSpec(r *rand.Rand, i int, users []map[string]string, notBefore, notAfter time.Time) simulatedCert {
-	user := r.Intn(2) == 0 && len(users) > 0
+// randomChaCha8 returns a generator seeded from the global --seed generator.
+func randomChaCha8() *randv2.ChaCha8 {
+	var seed [32]byte
+	for i := 0; i < len(seed); i += 8 {
+		binary.LittleEndian.PutUint64(seed[i:], rand.Uint64()) //nolint:gosec // ignore weak randomizer
+	}
+	return randv2.NewChaCha8(seed)
+}
+
+func newPerHostCertSpec(src *randv2.ChaCha8, i int, users []map[string]string, notBefore, notAfter time.Time) simulatedCert {
+	r := randv2.New(src) //nolint:gosec // G404: load testing, not for crypto
+	user := r.IntN(2) == 0 && len(users) > 0
 	username := ""
 	if user {
-		username = users[r.Intn(len(users))]["username"]
+		username = users[r.IntN(len(users))]["username"]
 	}
 	return simulatedCert{
-		commonName:         uuid.Must(uuid.NewRandomFromReader(r)).String(),
+		commonName:         uuid.Must(uuid.NewRandomFromReader(src)).String(),
 		subjectCommonName:  fmt.Sprintf("Subject %d Common Name", i),
 		subjectOrg:         fmt.Sprintf("Subject %d Inc.", i),
 		subjectOrgUnit:     fmt.Sprintf("Subject %d Org Unit", i),
@@ -298,7 +310,7 @@ func newPerHostCertSpec(r *rand.Rand, i int, users []map[string]string, notBefor
 		keyStrength:        "2048",
 		keyUsage:           "Data Encipherment, Key Encipherment, Digital Signature",
 		signingAlgorithm:   "sha256WithRSAEncryption",
-		serial:             uuid.Must(uuid.NewRandomFromReader(r)).String(),
+		serial:             uuid.Must(uuid.NewRandomFromReader(src)).String(),
 		notValidAfterUnix:  fmt.Sprint(notAfter.Unix()),
 		notValidBeforeUnix: fmt.Sprint(notBefore.Unix()),
 		user:               user,

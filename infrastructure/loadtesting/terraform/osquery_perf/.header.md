@@ -44,9 +44,9 @@ Although deployments through the github action should be prioritized, for manual
 
 These options make simulated hosts behave more like a real fleet. All of them are off by default, so existing load tests behave as before. The flags need an osquery-perf build that has them: osquery-perf exits on flags it doesn't know.
 
-**Stable host identities.** Set the workflow's `stable_host_identities` input (or `-var=stable_host_identities=true`) to run each container as its own ECS service with its own `--seed`. A container that ECS replaces, or that you redeploy with a new osquery-perf build or new flags, comes back as the same hosts instead of enrolling new ones. Pass `--http_message_signature_prob 0` with it: hosts that sign their requests can't re-enroll after a restart. MDM hosts re-enroll after a restart, so Fleet resends their profiles.
+**Stable host identities.** Set the workflow's `stable_host_identities` input (or `-var=stable_host_identities=true`) to run each container as its own ECS service with its own `--seed`. A container that ECS replaces, or that you redeploy with a new osquery-perf build or new flags, comes back as the same hosts instead of enrolling new ones. It passes `--http_message_signature_prob 0` ahead of `extra_flags`: hosts that sign their requests can't re-enroll after a restart, so a nonzero value in `extra_flags` means those hosts don't come back. MDM hosts re-enroll after a restart, so Fleet resends their profiles.
 
-**Host behavior flags.** Add these to `extra_flags`. The suggested values are deliberately worse than a typical fleet, but each one still happens in real fleets. `--host_behavior realistic` sets all of them except `--stale_prob` and `--online_fraction`, which change how many hosts load Fleet. A flag you pass yourself overrides the preset.
+**Host behavior flags.** Add these to `extra_flags`. The suggested values are deliberately worse than a typical fleet, but each one still happens in real fleets. `--host_behavior realistic` sets all of them except `--stale_prob` and `--online_fraction`, which change how many hosts load Fleet. A flag after `--host_behavior` in `extra_flags` overrides the preset; the defaults the module passes ahead of `extra_flags` (like `--policy_pass_prob 0.5`) don't.
 
 | Flag | Default | Suggested | What it does |
 |---|---|---|---|

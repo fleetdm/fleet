@@ -8,8 +8,9 @@ locals {
   image_tag = replace(var.git_tag_branch, "/", "-")
 
   server_url = "http://${data.terraform_remote_state.infra.outputs.internal_alb_dns_name}"
-  # Taken from the pushed image so tasks only (re)start once the new image is in ECR.
-  osquery_perf_image = docker_registry_image.loadtest.name
+  # The pushed image's digest, so tasks only (re)start once the new image is in ECR, and a
+  # rebuild under the same tag still rolls them.
+  osquery_perf_image = "${aws_ecr_repository.loadtest.repository_url}@${docker_registry_image.loadtest.sha256_digest}"
 
   # Container index => its osquery-perf --seed (index + 1).
   stable_containers = var.stable_host_identities ? {

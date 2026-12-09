@@ -76,6 +76,8 @@ resource "aws_ecs_task_definition" "osquery_perf_stable" {
         "-server_url", local.server_url,
         "--policy_pass_prob", "0.5",
         "--start_period", "5m",
+        # Hosts that sign their requests can't re-enroll after a restart.
+        "--http_message_signature_prob", "0",
       ], var.extra_flags, ["--seed", each.value])
     }
   ])

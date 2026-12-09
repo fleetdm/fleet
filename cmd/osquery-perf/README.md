@@ -84,15 +84,17 @@ like a real host's updates, installs and uninstalls. With `--software_churn_per_
 3% of each host's DB-sourced inventory is replaced every day. Each host's inventory size, its
 DB-or-fixtures choice and its items come from the seed and the clock, so a restarted agent with
 the same `--seed` reports what it would have reported anyway. `0` keeps the inventory fixed. The
-`*_uninstall_prob` flags are ignored in this mode. The embedded fixtures, the template software
-and the common and unique software don't churn.
+`*_uninstall_prob` flags are off in this mode, and osquery-perf won't start if one is set above 0.
+The embedded fixtures, the template software and the common and unique software don't churn.
 
 ### Realistic hosts preset
 
 `--host_behavior realistic` turns on the host behavior below with the values the load tests use
-(see `infrastructure/loadtesting/terraform/osquery_perf/README.md`). Flags you pass yourself
-override it. It leaves host counts, OS templates, MDM and offline hosts (`--stale_prob`,
-`--online_fraction`) to you. Without it, osquery-perf behaves as before.
+(see `infrastructure/loadtesting/terraform/osquery_perf/README.md`). It applies where it appears
+on the command line: flags after `--host_behavior` override it, and flags before it (like the
+defaults the Terraform modules pass ahead of `extra_flags`) don't. It leaves host counts, OS
+templates, MDM and offline hosts (`--stale_prob`, `--online_fraction`) to you. Without it,
+osquery-perf behaves as before.
 
 ### Inventory size, releases and app launches
 

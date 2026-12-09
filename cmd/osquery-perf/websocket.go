@@ -201,6 +201,7 @@ func (w *wsTransport) trigger() {
 // failed read drops the queued trigger, like orbit: retrying immediately
 // would tight-loop against a failing server, and the server's per-tick
 // re-notify (or the polling fallback) re-triggers while work remains due.
+// So does a host that went offline during the cycle.
 func (w *wsTransport) runCycle() {
 	for {
 		resp, err := w.agent.DistributedRead()
@@ -208,7 +209,7 @@ func (w *wsTransport) runCycle() {
 			_ = w.agent.DistributedWrite(resp.Queries)
 		}
 		w.mu.Lock()
-		fire := w.pending && err == nil && !w.stopped()
+		fire := w.pending && err == nil && !w.stopped() && w.agent.online(time.Now())
 		w.pending = false
 		if !fire {
 			w.busy = false

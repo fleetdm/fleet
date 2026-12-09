@@ -106,6 +106,11 @@ func TestEscrowFileVaultKeyIgnoresOtherProfiles(t *testing.T) {
 	_, rows, _, _, _ := a.processQuery("fleet_detail_query_mdm_disk_encryption_key_file_darwin", "", nil)
 	assert.Equal(t, []map[string]string{{"encrypted": "0", "filevault_key": ""}}, rows)
 
+	// Encrypted without an escrowed key, as disk_encryption_darwin last reported.
+	a.DiskEncryptionEnabled = true
+	_, rows, _, _, _ = a.processQuery("fleet_detail_query_mdm_disk_encryption_key_file_darwin", "", nil)
+	assert.Equal(t, []map[string]string{{"encrypted": "1", "filevault_key": ""}}, rows)
+
 	handled, rows, status, _, _ := a.processQuery("fleet_detail_query_mdm_disk_encryption_key_file_lines_darwin", "", nil)
 	assert.True(t, handled)
 	assert.Nil(t, rows)

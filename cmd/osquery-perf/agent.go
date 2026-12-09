@@ -23,6 +23,7 @@ import (
 	"maps"
 	"math"
 	"math/rand"
+	randv2 "math/rand/v2"
 	"net/http"
 	_ "net/http/pprof"
 	"os"
@@ -664,6 +665,7 @@ type agent struct {
 	// which calls genLastOpenedAt).
 	cachedLastOpenedAtMutex sync.RWMutex
 	cachedLastOpenedAt      map[string]*time.Time
+	lastOpenedAtCount       int // entries of cachedLastOpenedAt that have a timestamp
 
 	// Host identity client for HTTP message signatures
 	hostIdentityClient *hostidentity.Client
@@ -806,9 +808,14 @@ type hostSeed struct {
 	index int
 }
 
-func (h hostSeed) rng(purpose string) *rand.Rand {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%d/%d/%s", h.seed, h.index, purpose))
-	return rand.New(rand.NewSource(int64(binary.BigEndian.Uint64(sum[:8])))) //nolint:gosec // G115, G404: any bit pattern is a valid seed; not for crypto
+// source keys a generator with the whole hash: math/rand's sources keep only 31 bits of a
+// seed, so the hosts of a large fleet would share streams, and with them UUIDs.
+func (h hostSeed) source(purpose string) *randv2.ChaCha8 {
+	return randv2.NewChaCha8(sha256.Sum256(fmt.Appendf(nil, "%d/%d/%s", h.seed, h.index, purpose)))
+}
+
+func (h hostSeed) rng(purpose string) *randv2.Rand {
+	return randv2.New(h.source(purpose)) //nolint:gosec // G404: load testing, not for crypto
 }
 
 func (h hostSeed) fraction(purpose string) float64 {
@@ -816,14 +823,14 @@ func (h hostSeed) fraction(purpose string) float64 {
 }
 
 func (h hostSeed) uuid(purpose string) string {
-	return uuid.Must(uuid.NewRandomFromReader(h.rng(purpose))).String()
+	return uuid.Must(uuid.NewRandomFromReader(h.source(purpose))).String()
 }
 
 func (h hostSeed) str(purpose, charset string, n int) string {
 	r := h.rng(purpose)
 	b := make([]byte, n)
 	for i := range b {
-		b[i] = charset[r.Intn(len(charset))]
+		b[i] = charset[r.IntN(len(charset))]
 	}
 	return string(b)
 }
@@ -842,7 +849,7 @@ func softwareVersionOption(id hostSeed, firstChar rune) int {
 	case f < 0.999:
 		return 1
 	default:
-		return 2 + r.Intn(30)
+		return 2 + r.IntN(30)
 	}
 }
 
@@ -1000,7 +1007,7 @@ func newAgent(
 ) *agent {
 	var deviceAuthToken *string
 	if id.fraction("orbit") <= orbitProb {
-		deviceAuthToken = new(id.uuid("device-auth-token"))
+		deviceAuthToken = new(uuid.NewString())
 	}
 	serialNumber := id.str("serial", serialCharset, 12)
 	if id.fraction("empty-serial") <= emptySerialProb {
@@ -1037,7 +1044,7 @@ func newAgent(
 	case agentOS == "windows" && mdmRoll < mdmProbWindows:
 		// windows MDM enrollment requires orbit enrollment
 		if deviceAuthToken == nil {
-			deviceAuthToken = new(id.uuid("device-auth-token"))
+			deviceAuthToken = new(uuid.NewString())
 		}
 		// creating the Windows MDM client requires the orbit node key, but we
 		// only get it after orbit enrollment. So here we just set the value to a
@@ -1095,7 +1102,7 @@ func newAgent(
 		UUID:                          hostUUID,
 		SerialNumber:                  serialNumber,
 		defaultSerialProb:             defaultSerialProb,
-		OSPatchLevel:                  id.rng("os-patch-level").Intn(25),
+		OSPatchLevel:                  id.rng("os-patch-level").IntN(25),
 
 		softwareQueryFailureProb:         softwareQueryFailureProb,
 		softwareVSCodeExtensionsFailProb: softwareVSCodeExtensionsQueryFailureProb,
@@ -1139,7 +1146,7 @@ func newAgent(
 
 	// AI agent sessions come from fleetd tables, so only fleetd hosts report them.
 	if deviceAuthToken != nil && id.fraction("ai-sessions") < aiSessions.prob {
-		agent.aiSessions = newAISessionsSim(aiSessions, agentOS, id.rng("ai-sessions").Int63(), time.Now())
+		agent.aiSessions = newAISessionsSim(aiSessions, agentOS, id.rng("ai-sessions").Int64(), time.Now())
 	}
 
 	// Windows MDM agents can be woken on demand by the server, so give them a wake channel for the MDM loop.
@@ -1925,7 +1932,8 @@ func (a *agent) profileNotNowRequested(cmd *mdm.Command, channel string) bool {
 
 // awaitMDMPush blocks until the device should check in: a push arrives while the host is
 // online, or the host comes back online after missing one, as a real Mac does when it
-// reconnects to APNs. It returns false when the push channel closes.
+// reconnects to APNs. It returns false when the push channel closes. The caller clears
+// missedPush once a check-in succeeds, so a failed one is retried on the next tick.
 func (a *agent) awaitMDMPush(pings <-chan apnsmock.Ping, tick <-chan time.Time, missedPush *bool) bool {
 	for {
 		select {
@@ -1939,7 +1947,6 @@ func (a *agent) awaitMDMPush(pings <-chan apnsmock.Ping, tick <-chan time.Time, 
 			*missedPush = true
 		case <-tick:
 			if *missedPush && a.online(time.Now()) {
-				*missedPush = false
 				return true
 			}
 		}
@@ -1971,6 +1978,7 @@ func (a *agent) runMacosMDMLoop() {
 			a.stats.IncrementMDMErrors()
 			continue
 		}
+		missedPush = false
 		a.stats.IncrementMDMSessions()
 
 	INNER_FOR_LOOP:
@@ -2203,6 +2211,7 @@ func (a *agent) runMacosMDMUserLoop() {
 			a.stats.IncrementMDMUserErrors()
 			continue
 		}
+		missedPush = false
 		a.stats.IncrementMDMUserSessions()
 
 	INNER_FOR_LOOP_USER:
@@ -2373,7 +2382,9 @@ func (a *agent) runMacosPSSOInterval() {
 		if d := s.at - time.Since(start); d > 0 {
 			time.Sleep(d)
 		}
-		s.fn()
+		if a.online(time.Now()) {
+			s.fn()
+		}
 	}
 	if d := a.pssoParams.interval - time.Since(start); d > 0 {
 		time.Sleep(d)
@@ -3249,8 +3260,10 @@ var hostBehaviorPresets = map[string][][2]string{
 	},
 }
 
-// applyHostBehavior sets the preset's flags on fs, except those passed explicitly.
-func applyHostBehavior(fs *flag.FlagSet, preset string) error {
+// applyHostBehavior sets the preset's flags on fs as if they were passed where --host_behavior
+// is in args: flags after it win, and flags before it, like the defaults the load-test
+// Terraform modules pass ahead of extra_flags, are overridden.
+func applyHostBehavior(fs *flag.FlagSet, preset string, args []string) error {
 	if preset == "" {
 		return nil
 	}
@@ -3258,10 +3271,9 @@ func applyHostBehavior(fs *flag.FlagSet, preset string) error {
 	if !ok {
 		return fmt.Errorf("unknown --host_behavior %q", preset)
 	}
-	explicit := map[string]struct{}{}
-	fs.Visit(func(f *flag.Flag) { explicit[f.Name] = struct{}{} })
+	after := flagsAfter(args, "host_behavior")
 	for _, v := range values {
-		if _, ok := explicit[v[0]]; ok {
+		if _, ok := after[v[0]]; ok {
 			continue
 		}
 		if err := fs.Set(v[0], v[1]); err != nil {
@@ -3271,8 +3283,41 @@ func applyHostBehavior(fs *flag.FlagSet, preset string) error {
 	return nil
 }
 
+// flagsAfter returns the names of the flags in args after the last --name.
+func flagsAfter(args []string, name string) map[string]struct{} {
+	after := map[string]struct{}{}
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		// Values that start with "-" (like -1) land here too; no flag has such a name.
+		n, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
+		if n == name {
+			clear(after)
+			continue
+		}
+		after[n] = struct{}{}
+	}
+	return after
+}
+
 // windowsDirName strips the characters a Windows directory name can't hold.
 var windowsDirName = strings.NewReplacer(`\`, "", "/", "", ":", "", "*", "", "?", "", `"`, "", "<", "", ">", "", "|", "")
+
+// windowsProgramDir is a program's synthetic install directory. A name that loses characters gets
+// a suffix from the full name, so programs like "A / B" and "A | B" don't share a directory.
+func windowsProgramDir(name string) string {
+	dir := windowsDirName.Replace(name)
+	if dir != name {
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(name))
+		dir = fmt.Sprintf("%s %08x", dir, h.Sum32())
+	}
+	return dir
+}
 
 // npmCount is how many npm packages a Mac reports with --software_inventory=large.
 func (a *agent) npmCount() int {
@@ -3292,7 +3337,7 @@ func (a *agent) dbSoftwareIndices(platform string, poolSize int) []uint32 {
 			}
 		} else {
 			lo, hi := softwaredb.CountRange(platform)
-			count = lo + a.id.rng("software-count").Intn(hi-lo+1)
+			count = lo + a.id.rng("software-count").IntN(hi-lo+1)
 		}
 		return stableSoftwareIndices(a.id, "software-slots", count, poolSize, a.softwareChurnPerDay, time.Now())
 	}
@@ -3886,7 +3931,7 @@ func (a *agent) softwareAITools() []map[string]string {
 	return rows
 }
 
-func selectKernels(rng *rand.Rand, kernelList []map[string]string) []map[string]string {
+func selectKernels(rng *randv2.Rand, kernelList []map[string]string) []map[string]string {
 	// Determine number of kernels based on probability distribution
 	r := rng.Float64()
 	var numKernels int
@@ -3987,15 +4032,7 @@ func (a *agent) genLastOpenedAt(softwareName string) *time.Time {
 	}
 
 	// First time seeing this software - decide if it should have a last_opened_at
-	// Count how many software items already have a timestamp
-	countWithTimestamp := 0
-	for _, v := range a.cachedLastOpenedAt {
-		if v != nil {
-			countWithTimestamp++
-		}
-	}
-
-	if countWithTimestamp >= a.softwareCount.withLastOpened {
+	if a.lastOpenedAtCount >= a.softwareCount.withLastOpened {
 		// We've reached the limit, this software won't have last_opened_at
 		a.cachedLastOpenedAt[softwareName] = nil
 		return nil
@@ -4004,6 +4041,7 @@ func (a *agent) genLastOpenedAt(softwareName string) *time.Time {
 	// Assign a timestamp to this software
 	now := time.Now()
 	a.cachedLastOpenedAt[softwareName] = &now
+	a.lastOpenedAtCount++
 	return &now
 }
 
@@ -4512,8 +4550,13 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 		}
 		return true, results, &ss, nil, nil
 	case name == hostDetailQueryPrefix+"mdm_disk_encryption_key_file_darwin":
+		// Same encryption state as disk_encryption_darwin: an encrypted Mac that hasn't escrowed a
+		// key reports encrypted=1 with no key, as a real one does.
 		if key := a.fileVaultKey.Load(); key != nil {
 			return true, []map[string]string{{"encrypted": "1", "filevault_key": *key}}, &statusOK, nil, nil
+		}
+		if a.DiskEncryptionEnabled {
+			return true, []map[string]string{{"encrypted": "1", "filevault_key": ""}}, &statusOK, nil, nil
 		}
 		return true, []map[string]string{{"encrypted": "0", "filevault_key": ""}}, &statusOK, nil, nil
 	case name == hostDetailQueryPrefix+"mdm_disk_encryption_key_file_lines_darwin":
@@ -4681,7 +4724,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 				// Fleet matches app launches (software_windows_last_opened_at) to programs by install path.
 				for _, r := range results {
 					if r["source"] == "programs" && r["installed_path"] == "" {
-						r["installed_path"] = `C:\Program Files\` + windowsDirName.Replace(r["name"]) + `\`
+						r["installed_path"] = `C:\Program Files\` + windowsProgramDir(r["name"]) + `\`
 					}
 				}
 			}
@@ -4821,7 +4864,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 				// sufficient for kernel-CVE load testing.
 				rpmPool := loadSoftwareDBRPM()
 				if len(rpmPool) > 0 {
-					results = rpmSliceToMaps(rpmPool, a.dbSoftwareIndices("ubuntu", len(rpmPool)), a.softwareCount.rpmEpochPercent)
+					results = a.withReleases(rpmSliceToMaps(rpmPool, a.dbSoftwareIndices("ubuntu", len(rpmPool)), a.softwareCount.rpmEpochPercent), time.Now())
 				}
 
 				// Add pre-selected kernels for this agent
@@ -5382,7 +5425,7 @@ func main() {
 		scriptExecFailProb = flag.Float64("script_exec_fail_prob", 0.5, "Probability of a script execution exiting with code 1 [0, 1]")
 
 		hostBehavior = flag.String("host_behavior", "",
-			"Preset of host behavior flags: \"realistic\" sets the suggested values from the load-test docs (policy flips, label membership, software churn, inventory sizes, releases, certificates and more). Flags passed explicitly win; host counts, OS templates, MDM and offline hosts stay separate")
+			"Preset of host behavior flags: \"realistic\" sets the suggested values from the load-test docs (policy flips, label membership, software churn, inventory sizes, releases, certificates and more). It applies where it appears: flags after it win, flags before it are overridden. Host counts, OS templates, MDM and offline hosts stay separate")
 		softwareInventory = flag.String("software_inventory", "",
 			"Software inventory sizes: empty keeps each platform's fixed range; \"large\" gives every host software DB items in a long-tailed spread (macOS ~685 on average including ~100 npm packages, Windows ~400, Ubuntu ~2,900). \"large\" needs --software_churn_per_day")
 		hostCertCount = flag.Int("host_cert_count", -1,
@@ -5418,7 +5461,7 @@ func main() {
 	)
 
 	flag.Parse()
-	if err := applyHostBehavior(flag.CommandLine, *hostBehavior); err != nil {
+	if err := applyHostBehavior(flag.CommandLine, *hostBehavior, os.Args[1:]); err != nil {
 		log.Fatal(err)
 	}
 	rand.Seed(*randSeed)
@@ -5451,11 +5494,16 @@ func main() {
 			commonVSCodeExtensionsSoftwareUninstallProb, uniqueVSCodeExtensionsSoftwareUninstallProb,
 			commonAdobePluginsSoftwareUninstallProb, uniqueAdobePluginsSoftwareUninstallProb,
 		}
+		var conflicting []string
 		flag.Visit(func(f *flag.Flag) {
-			if strings.HasSuffix(f.Name, "_uninstall_prob") {
-				log.Printf("WARNING: --%s is ignored with --software_churn_per_day", f.Name)
+			if strings.HasSuffix(f.Name, "_uninstall_prob") && f.Value.String() != "0" {
+				conflicting = append(conflicting, "--"+f.Name)
 			}
 		})
+		if len(conflicting) > 0 {
+			log.Fatalf("%s can't be used with --software_churn_per_day (which --host_behavior realistic sets): drop it, or pass --software_churn_per_day -1",
+				strings.Join(conflicting, ", "))
+		}
 		for _, p := range uninstallProbs {
 			*p = 0
 		}
