@@ -409,7 +409,7 @@ func testTeamsUsers(t *testing.T, ds *Datastore) {
 
 	team2, err = ds.TeamWithExtras(ctx, team2.ID)
 	require.NoError(t, err)
-	assert.Len(t, team2.Users, 0)
+	assert.Empty(t, team2.Users)
 }
 
 func testTeamsUpdateUsers(t *testing.T, ds *Datastore) {
