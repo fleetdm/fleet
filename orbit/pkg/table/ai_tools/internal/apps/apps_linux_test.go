@@ -12,6 +12,11 @@ import (
 )
 
 func TestScanAppsFindsAppImages(t *testing.T) {
+	// A system-wide Cursor on the test host would win the name over the fixture.
+	desktopDirs, appImageDirs := systemDesktopDirs, systemAppImageDirs
+	systemDesktopDirs, systemAppImageDirs = nil, nil
+	t.Cleanup(func() { systemDesktopDirs, systemAppImageDirs = desktopDirs, appImageDirs })
+
 	home := t.TempDir()
 	write := func(rel string) string {
 		p := filepath.Join(home, rel)
@@ -21,10 +26,12 @@ func TestScanAppsFindsAppImages(t *testing.T) {
 	}
 	cursor := write("Applications/Cursor-1.7.52-x86_64.AppImage")
 	write("Downloads/Windsurf-linux-x64-1.12.0.appimage")
-	write("Downloads/Krita-5.2.AppImage")                                                       // not an AI app
-	write("Downloads/cursor-notes.txt")                                                         // not an AppImage
-	require.NoError(t, os.MkdirAll(filepath.Join(home, "AppImages", "Cursor.AppImage"), 0o755)) // a directory
-	require.NoError(t, os.Symlink("/etc/passwd", filepath.Join(home, "Desktop.AppImage")))
+	write("Downloads/Krita-5.2.AppImage") // not an AI app
+	write("Downloads/cursor-notes.txt")   // not an AppImage
+	// Not regular files: a directory and a link, each named after an app that
+	// no other fixture provides.
+	require.NoError(t, os.MkdirAll(filepath.Join(home, "AppImages", "ChatGPT.AppImage"), 0o755))
+	require.NoError(t, os.Symlink(cursor, filepath.Join(home, "Downloads", "Perplexity.AppImage")))
 
 	byName := map[string]App{}
 	for _, a := range scanApps([]homes.Home{{Dir: home}}) {

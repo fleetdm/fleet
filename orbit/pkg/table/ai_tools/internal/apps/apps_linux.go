@@ -12,6 +12,12 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/homes"
 )
 
+// System-wide app locations; variables so a test can scan a home in isolation.
+var (
+	systemDesktopDirs  = []string{"/usr/share/applications", "/usr/local/share/applications"}
+	systemAppImageDirs = []string{"/opt"}
+)
+
 func scanApps(homesList []homes.Home) []App {
 	seen := map[string]struct{}{}
 	var out []App
@@ -42,8 +48,9 @@ func scanApps(homesList []homes.Home) []App {
 		}
 	}
 
-	scanDir("/usr/share/applications", "system")
-	scanDir("/usr/local/share/applications", "system")
+	for _, d := range systemDesktopDirs {
+		scanDir(d, "system")
+	}
 	for _, h := range homesList {
 		scanDir(filepath.Join(h.Dir, ".local", "share", "applications"), "user")
 	}
@@ -76,7 +83,9 @@ func scanApps(homesList []homes.Home) []App {
 			})
 		}
 	}
-	scanAppImages("/opt", "system")
+	for _, d := range systemAppImageDirs {
+		scanAppImages(d, "system")
+	}
 	for _, h := range homesList {
 		for _, d := range appImageDirs {
 			scanAppImages(filepath.Join(h.Dir, d), "user")
