@@ -136,6 +136,15 @@ hello world
 			expectOutput: expectedOutputSuccess,
 		},
 		{
+			name:       "upper-case extension",
+			scriptPath: func() string { return writeTmpScriptContents(t, "#!/bin/sh", ".SH") },
+			scriptResult: &fleet.HostScriptResult{
+				ExitCode: new(int64(0)),
+				Output:   "hello world",
+			},
+			expectOutput: expectedOutputSuccess,
+		},
+		{
 			name:       "zsh hashbang",
 			scriptPath: func() string { return writeTmpScriptContents(t, "#!/bin/zsh", ".sh") },
 			scriptResult: &fleet.HostScriptResult{
