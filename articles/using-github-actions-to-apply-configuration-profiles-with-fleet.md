@@ -1,5 +1,7 @@
 # Using GitHub Actions to apply configuration profiles with Fleet
 
+> **Archived.** The GitHub Action this guide uses is no longer maintained, and these steps may not work with current versions of Fleet. To manage configuration profiles from a GitHub repository, use [GitOps](https://fleetdm.com/docs/configuration/yaml-files) instead.
+
 ![Using GitHub Actions to apply configuration profiles with Fleet](../website/assets/images/articles/using-github-actions-to-apply-configuration-profiles-with-fleet-1600x900@2x.jpg)
 
 In the ever-evolving realm of software management, automated workflows are an essential tool in maintaining system efficiency and security. At the heart of this drive towards automation is GitHub Actions, a powerful platform that enables developers to automate, customize, and execute software development workflows directly in their repositories. In this blog post, we focus on utilizing GitHub Actions with Fleet to apply the latest configuration profiles from your repository.
