@@ -197,7 +197,7 @@ func appSlug(low string) string {
 		low = strings.TrimSuffix(low, ext)
 	}
 	var b strings.Builder
-	for _, word := range strings.Fields(low) {
+	for word := range strings.FieldsSeq(low) {
 		if word[0] >= '0' && word[0] <= '9' {
 			break // version and everything after it
 		}
