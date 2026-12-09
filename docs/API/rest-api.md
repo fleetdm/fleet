@@ -4849,8 +4849,7 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
           ],
           "idp_custom_attributes": [
             {
-              "id": 1,
-              "name": "Cost center",
+              "name": "costCenter",
               "value": "4410"
             }
           ],
@@ -5318,8 +5317,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
         ],
         "idp_custom_attributes": [
           {
-            "id": 1,
-            "name": "Cost center",
+            "name": "costCenter",
             "value": "4410"
           }
         ],
@@ -5697,8 +5695,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         ],
         "idp_custom_attributes": [
           {
-            "id": 1,
-            "name": "Cost center",
+            "name": "costCenter",
             "value": "4410"
           }
         ],
@@ -5963,8 +5960,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         ],
         "idp_custom_attributes": [
           {
-            "id": 1,
-            "name": "Cost center",
+            "name": "costCenter",
             "value": "4410"
           }
         ],
@@ -8908,7 +8904,7 @@ If `query`, `criteria`, and `hosts` aren't specified, a manual label with no hos
 | --------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | vital                 | string | The type of host vital to use when creating a host vital label. Can be `"end_user_idp_group"`, `"end_user_idp_department"`, `"end_user_idp_custom_attribute"`, or `"custom_host_vital"`. |
 | custom_host_vital_id  | integer | The ID of the [custom host vital](https://fleetdm.com/guides/custom-host-vitals) to match on. Required when `vital` is `"custom_host_vital"`. |
-| idp_custom_attribute_id | integer | The ID of the [IdP custom attribute](#list-idp-custom-attributes) to match on. Required when `vital` is `"end_user_idp_custom_attribute"`. |
+| idp_custom_attribute  | string | The name of the [IdP custom attribute](#scim) to match on, as your identity provider (IdP) sends it (for example, `costCenter`). Required when `vital` is `"end_user_idp_custom_attribute"`. |
 | value                 | string | Hosts with vital data matching this value will be added to the label. |
 
 
@@ -12256,13 +12252,10 @@ As part of this request, Fleet generates a token w/ 1,000 year expiry for the sp
 - [Get service provider config](#get-scim-service-provider-config)
 - [Get resource types](#get-scim-resource-types)
 - [Get identity provider (IdP) details](#get-identity-provider-idp-details)
-- [List IdP custom attributes](#list-idp-custom-attributes)
-- [Create IdP custom attribute](#create-idp-custom-attribute)
-- [Update IdP custom attribute](#update-idp-custom-attribute)
-- [Delete IdP custom attribute](#delete-idp-custom-attribute)
-- [Replace all IdP custom attributes](#replace-all-idp-custom-attributes)
 
 Fleet's SCIM ([System for Cross-domain Identity Management](https://datatracker.ietf.org/doc/html/rfc7644)) API endpoints are used to [map end user's identity providers (IdPs) details](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts) to their hosts and automatically delete a user's Fleet account when the user is deleted or deactivated in the IdP.
+
+Fleet also collects every custom attribute your IdP sends for a user, like cost center or manager, without any setup in Fleet. To choose which attributes Fleet gets, add them to the Fleet app's attribute mappings in Okta or Microsoft Entra ID. With [Google Workspace](https://fleetdm.com/docs/configuration/yaml-files#google-workspace), Fleet collects your users' custom schema fields. Custom attributes show in each host's `end_users[].idp_custom_attributes`, by name as your IdP sends them, without the schema URN. Reference one as `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>` in scripts and configuration profiles, where `<NAME>` is the attribute's name in uppercase (for example, `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_COSTCENTER`), or as `idp_custom_attribute` in a Host vitals label's [`criteria`](#criteria).
 
 SCIM resource type names (e.g. `Users`, `Groups`, `Schemas`) are defined by the [SCIM spec](https://datatracker.ietf.org/doc/html/rfc7644#section-2) and must be capitalized exactly as shown to work with identity providers. This is why they differ from Fleet's usual lowercase API naming convention.
 
@@ -13096,208 +13089,6 @@ None.
   }
 }
 ```
-
-### List IdP custom attributes
-
-((Admin)) ((Maintainer)) ((GitOps)) ((Technician)) ((Observer+)) ((Observer))
-
-_Available in Fleet Premium_
-
-Lists the custom attributes Fleet collects from your identity provider (IdP), like cost center or manager. Values show on the host's **User** card in Fleet, and can be referenced as `$FLEET_VAR_HOST_END_USER_IDP_ATTRIBUTE_<id>` in scripts and configuration profiles, or as `idp_custom_attribute_id` in a Host vitals label's [`criteria`](#criteria).
-
-`GET /api/v1/fleet/idp/custom_attributes`
-
-#### Parameters
-
-None.
-
-#### Example
-
-`GET /api/v1/fleet/idp/custom_attributes`
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "idp_custom_attributes": [
-    {
-      "id": 1,
-      "name": "Cost center",
-      "attribute": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:costCenter",
-      "created_at": "2026-12-09T15:22:36Z",
-      "updated_at": "2026-12-09T15:22:36Z"
-    }
-  ]
-}
-```
-
-### Create IdP custom attribute
-
-((Global admin)) ((Global maintainer)) ((Global GitOps))
-
-_Available in Fleet Premium_
-
-Adds a custom attribute for Fleet to collect from your IdP. Fleet shows values right away for users whose IdP already sent the attribute. Other values appear the next time your IdP sends the user (SCIM) or Fleet syncs with Google Workspace.
-
-`POST /api/v1/fleet/idp/custom_attributes`
-
-#### Parameters
-
-| Name      | Type   | In   | Description |
-|:--------- |:------ |:---- |:----------- |
-| name      | string | body | **Required.** The name shown in Fleet (for example, `Cost center`). Must be unique across IdP custom attributes (case-insensitive), and 255 characters or fewer. |
-| attribute | string | body | **Required.** The attribute's path in your IdP. For SCIM (Okta, Microsoft Entra ID, etc.), the full attribute name, including its schema URN (for example, `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:costCenter`). For Google Workspace, the field's path in the user's directory profile (for example, `customSchemas.Employment.costCenter` or `organizations.costCenter`). |
-
-Fails with a `409` if an IdP custom attribute with this name already exists.
-
-#### Example
-
-`POST /api/v1/fleet/idp/custom_attributes`
-
-##### Request body
-
-```json
-{
-  "name": "Cost center",
-  "attribute": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:costCenter"
-}
-```
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "idp_custom_attribute": {
-    "id": 1,
-    "name": "Cost center",
-    "attribute": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:costCenter",
-    "created_at": "2026-12-09T15:22:36Z",
-    "updated_at": "2026-12-09T15:22:36Z"
-  }
-}
-```
-
-### Update IdP custom attribute
-
-((Global admin)) ((Global maintainer)) ((Global GitOps))
-
-_Available in Fleet Premium_
-
-Renames an IdP custom attribute or changes the IdP attribute it reads. The ID and its `$FLEET_VAR_HOST_END_USER_IDP_ATTRIBUTE_<id>` variable stay the same.
-
-`PATCH /api/v1/fleet/idp/custom_attributes/:id`
-
-#### Parameters
-
-| Name      | Type    | In   | Description |
-|:--------- |:------- |:---- |:----------- |
-| id        | integer | path | **Required.** The IdP custom attribute's ID. |
-| name      | string  | body | The new name. |
-| attribute | string  | body | The new attribute path in your IdP. |
-
-Fails with a `409` if another IdP custom attribute already has this name.
-
-#### Example
-
-`PATCH /api/v1/fleet/idp/custom_attributes/1`
-
-##### Request body
-
-```json
-{
-  "name": "Cost center code"
-}
-```
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "idp_custom_attribute": {
-    "id": 1,
-    "name": "Cost center code",
-    "attribute": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:costCenter",
-    "created_at": "2026-12-09T15:22:36Z",
-    "updated_at": "2026-12-10T09:03:11Z"
-  }
-}
-```
-
-### Delete IdP custom attribute
-
-((Global admin)) ((Global maintainer)) ((Global GitOps))
-
-_Available in Fleet Premium_
-
-Deletes an IdP custom attribute. Fleet stops showing its values on hosts.
-
-`DELETE /api/v1/fleet/idp/custom_attributes/:id`
-
-#### Parameters
-
-| Name | Type    | In   | Description |
-|:---- |:------- |:---- |:----------- |
-| id   | integer | path | **Required.** The IdP custom attribute's ID. |
-
-Fails with a `409` if the attribute is still referenced by a script, configuration profile, or Host vitals label. Remove the reference first.
-
-#### Example
-
-`DELETE /api/v1/fleet/idp/custom_attributes/1`
-
-##### Default response
-
-`Status: 200`
-
-### Replace all IdP custom attributes
-
-((Global admin)) ((Global maintainer)) ((Global GitOps))
-
-_Available in Fleet Premium_
-
-Replaces all existing IdP custom attributes with the provided list. Existing attributes are matched by `name`. Attributes not included in the list are deleted, which fails if one of them is still referenced by a script, configuration profile, or Host vitals label.
-
-`PUT /api/v1/fleet/spec/idp_custom_attributes`
-
-#### Parameters
-
-| Name                  | Type    | In   | Description |
-|:--------------------- |:------- |:---- |:----------- |
-| idp_custom_attributes | array   | body | The full list of IdP custom attributes. Each item is an object with a `name` and an `attribute`. |
-| dry_run               | boolean | body | If `true`, validates the request without applying changes. Default is `false`. |
-
-> Omitting `idp_custom_attributes` from the request, or sending an empty list, deletes every existing IdP custom attribute. This is the endpoint `fleetctl gitops` uses to apply the `idp_custom_attributes:` key in `default.yml`.
-
-#### Example
-
-`PUT /api/v1/fleet/spec/idp_custom_attributes`
-
-##### Request body
-
-```json
-{
-  "idp_custom_attributes": [
-    {
-      "name": "Cost center",
-      "attribute": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:costCenter"
-    },
-    {
-      "name": "Manager",
-      "attribute": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:manager.displayName"
-    }
-  ]
-}
-```
-
-##### Default response
-
-`Status: 200`
 
 ---
 
