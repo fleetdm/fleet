@@ -141,15 +141,15 @@ CREATE TABLE `activity_past` (
   `batch_row_uuid` binary(16) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `fk_activities_user_id` (`user_id`),
-  KEY `activities_streamed_idx` (`streamed`),
   KEY `activities_created_at_idx` (`created_at`),
   KEY `idx_activities_user_name` (`user_name`),
   KEY `idx_activities_user_email` (`user_email`),
   KEY `idx_activities_activity_type` (`activity_type`),
   KEY `idx_activities_type_created` (`activity_type`,`created_at`),
+  KEY `idx_activity_past_streamed_host_only` (`streamed`,`host_only`),
   KEY `idx_activity_past_policy_type_created` (`policy_id`,`activity_type`,`created_at` DESC),
   CONSTRAINT `activity_past_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
