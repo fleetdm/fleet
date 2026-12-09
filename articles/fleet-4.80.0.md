@@ -14,7 +14,7 @@ Fleet 4.80.0 is now available. See the complete [changelog](https://github.com/f
 
 ### Dedicated devices: Schedule App Store app updates and view location
 
-Now you can [schedule App Store app updates](https://fleetdm.com/guides/install-app-store-apps#schedule-app-updates) on dedicated (ex. Zoom room) iOS and iPadOS devices. This way, updates happen during overnight windows to minimize user disruption. In addition, Fleet now displays the last known location for these devices, making it easier to track down lost or missing hardware. Learn how to [find the location](https://fleetdm.com/guides/lock-wipe-hosts#get-location-of-locked-ios-ipados-host).
+Now you can [schedule App Store app updates](https://fleetdm.com/guides/install-app-store-apps#update-apps) on dedicated (ex. Zoom room) iOS and iPadOS devices. This way, updates happen during overnight windows to minimize user disruption. In addition, Fleet now displays the last known location for these devices, making it easier to track down lost or missing hardware. Learn how to [find the location](https://fleetdm.com/guides/lock-wipe-hosts#get-location-of-locked-ios-ipados-host).
 
 ### Personal devices: Only report managed apps and auto uninstall apps when employees leave
 

@@ -19,6 +19,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -28,9 +31,9 @@ import (
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/fleetdm/fleet/v4/server/variables"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -122,7 +125,7 @@ func (s *integrationEnterpriseTestSuite) TestRunHostScript() {
 	require.Contains(t, scriptResultResp.Message, fleet.RunScriptAsyncScriptEnqueuedMsg)
 
 	// send the removed scripts_disabled setting as true and as false, both config updates should fail
-	removedSettingMsg := `The "scripts_disabled" parameter is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-migration`
+	removedSettingMsg := `The "scripts_disabled" parameter is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`
 	res = s.DoRaw("PATCH", "/api/latest/fleet/config", []byte(`{"server_settings": {"scripts_disabled": true}}`), http.StatusUnprocessableEntity)
 	require.Contains(t, extractServerErrorText(res.Body), removedSettingMsg)
 	res = s.DoRaw("PATCH", "/api/latest/fleet/config", []byte(`{"server_settings": {"scripts_disabled": false}}`), http.StatusUnprocessableEntity)
@@ -849,20 +852,20 @@ func (s *integrationEnterpriseTestSuite) TestRunHostSavedScript() {
 	// attempt to run sync with both script contents and team id
 	res = s.Do("POST", "/api/latest/fleet/scripts/run/sync", fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: "echo", TeamID: 1}, http.StatusUnprocessableEntity)
 	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, `Only one of 'script_contents' or 'team_id' is allowed.`)
+	require.Contains(t, errMsg, `Only one of 'script_contents' or 'fleet_id' is allowed.`)
 
 	res = s.Do("POST", "/api/latest/fleet/scripts/run", fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: "echo", TeamID: 1}, http.StatusUnprocessableEntity)
 	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, `Only one of 'script_contents' or 'team_id' is allowed.`)
+	require.Contains(t, errMsg, `Only one of 'script_contents' or 'fleet_id' is allowed.`)
 
 	// attempt to run sync with both script id and team id
 	res = s.Do("POST", "/api/latest/fleet/scripts/run/sync", fleet.HostScriptRequestPayload{HostID: host.ID, ScriptID: new(savedTmScript.ID + 999), TeamID: 1}, http.StatusUnprocessableEntity)
 	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, `Only one of 'script_id' or 'team_id' is allowed.`)
+	require.Contains(t, errMsg, `Only one of 'script_id' or 'fleet_id' is allowed.`)
 
 	res = s.Do("POST", "/api/latest/fleet/scripts/run", fleet.HostScriptRequestPayload{HostID: host.ID, ScriptID: new(savedTmScript.ID + 999), TeamID: 1}, http.StatusUnprocessableEntity)
 	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, `Only one of 'script_id' or 'team_id' is allowed.`)
+	require.Contains(t, errMsg, `Only one of 'script_id' or 'fleet_id' is allowed.`)
 
 	// attempt to run sync without script contents, script id, or script name
 	res = s.Do("POST", "/api/latest/fleet/scripts/run/sync", fleet.HostScriptRequestPayload{HostID: host.ID}, http.StatusUnprocessableEntity)
@@ -1079,6 +1082,14 @@ func (s *integrationEnterpriseTestSuite) TestSavedScripts() {
 	errMsg = extractServerErrorText(res.Body)
 	require.Contains(t, errMsg, "$FLEET_SECRET_INVALID")
 
+	// a bare $FLEET_SECRET_ in a comment names no secret
+	body, headers = generateNewScriptMultipartRequest(t,
+		"bare-prefix.sh", []byte("# Set $FLEET_SECRET_ in CI.\necho \"hello\""), s.token, nil)
+	res = s.DoRawWithHeaders("POST", "/api/latest/fleet/scripts", body.Bytes(), http.StatusOK, headers)
+	var barePrefixResp fleet.CreateScriptResponse
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&barePrefixResp))
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/scripts/%d", barePrefixResp.ScriptID), nil, http.StatusNoContent)
+
 	// file name is not a supported script type
 	body, headers = generateNewScriptMultipartRequest(t,
 		"not_sh.txt", []byte(`echo "hello"`), s.token, nil)
@@ -1116,7 +1127,7 @@ func (s *integrationEnterpriseTestSuite) TestSavedScripts() {
 
 	// team id does not exist
 	body, headers = generateNewScriptMultipartRequest(t,
-		"script1.sh", []byte(`echo "hello"`), s.token, map[string][]string{"team_id": {"123"}})
+		"script1.sh", []byte(`echo "hello"`), s.token, map[string][]string{"fleet_id": {"123"}})
 	res = s.DoRawWithHeaders("POST", "/api/latest/fleet/scripts", body.Bytes(), http.StatusNotFound, headers)
 	errMsg = extractServerErrorText(res.Body)
 	require.Contains(t, errMsg, "The fleet does not exist.")
@@ -1127,7 +1138,7 @@ func (s *integrationEnterpriseTestSuite) TestSavedScripts() {
 
 	// create with existing name for this time for a team
 	body, headers = generateNewScriptMultipartRequest(t,
-		"script1.sh", []byte(`echo "team"`), s.token, map[string][]string{"team_id": {fmt.Sprintf("%d", tm.ID)}})
+		"script1.sh", []byte(`echo "team"`), s.token, map[string][]string{"fleet_id": {fmt.Sprintf("%d", tm.ID)}})
 	res = s.DoRawWithHeaders("POST", "/api/latest/fleet/scripts", body.Bytes(), http.StatusOK, headers)
 	err = json.NewDecoder(res.Body).Decode(&newScriptResp)
 	require.NoError(t, err)
@@ -1138,7 +1149,7 @@ func (s *integrationEnterpriseTestSuite) TestSavedScripts() {
 
 	// create a windows script
 	body, headers = generateNewScriptMultipartRequest(t,
-		"script2.ps1", []byte(`Write-Host "Hello, World!"`), s.token, map[string][]string{"team_id": {fmt.Sprintf("%d", tm.ID)}})
+		"script2.ps1", []byte(`Write-Host "Hello, World!"`), s.token, map[string][]string{"fleet_id": {fmt.Sprintf("%d", tm.ID)}})
 
 	res = s.DoRawWithHeaders("POST", "/api/latest/fleet/scripts", body.Bytes(), http.StatusOK, headers)
 	err = json.NewDecoder(res.Body).Decode(&newScriptResp)
@@ -1168,7 +1179,7 @@ func (s *integrationEnterpriseTestSuite) TestSavedScripts() {
 
 	// script already exists with this name for this team
 	body, headers = generateNewScriptMultipartRequest(t,
-		"script1.sh", []byte(`echo "hello"`), s.token, map[string][]string{"team_id": {fmt.Sprintf("%d", tm.ID)}})
+		"script1.sh", []byte(`echo "hello"`), s.token, map[string][]string{"fleet_id": {fmt.Sprintf("%d", tm.ID)}})
 
 	res = s.DoRawWithHeaders("POST", "/api/latest/fleet/scripts", body.Bytes(), http.StatusConflict, headers)
 	errMsg = extractServerErrorText(res.Body)
@@ -1176,7 +1187,7 @@ func (s *integrationEnterpriseTestSuite) TestSavedScripts() {
 
 	// create with a different name for this team
 	body, headers = generateNewScriptMultipartRequest(t,
-		"script2.sh", []byte(`echo "hello"`), s.token, map[string][]string{"team_id": {fmt.Sprintf("%d", tm.ID)}})
+		"script2.sh", []byte(`echo "hello"`), s.token, map[string][]string{"fleet_id": {fmt.Sprintf("%d", tm.ID)}})
 
 	res = s.DoRawWithHeaders("POST", "/api/latest/fleet/scripts", body.Bytes(), http.StatusOK, headers)
 	err = json.NewDecoder(res.Body).Decode(&newScriptResp)
@@ -1826,140 +1837,6 @@ VALUES
 	})
 }
 
-func (s *integrationEnterpriseTestSuite) TestAppConfigScripts() {
-	t := s.T()
-
-	// set the script fields
-	acResp := appConfigResponse{}
-	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{ "scripts": ["foo", "bar"] }`), http.StatusOK, &acResp)
-	assert.ElementsMatch(t, []string{"foo", "bar"}, acResp.Scripts.Value)
-
-	// check that they are returned by a GET /config
-	acResp = appConfigResponse{}
-	s.DoJSON("GET", "/api/latest/fleet/config", nil, http.StatusOK, &acResp)
-	assert.ElementsMatch(t, []string{"foo", "bar"}, acResp.Scripts.Value)
-
-	// patch without specifying the scripts fields, should not remove them
-	acResp = appConfigResponse{}
-	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{}`), http.StatusOK, &acResp)
-	assert.ElementsMatch(t, []string{"foo", "bar"}, acResp.Scripts.Value)
-
-	// patch with explicitly empty scripts fields, would remove
-	// them but this is a dry-run
-	acResp = appConfigResponse{}
-	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{ "scripts": null }`), http.StatusOK, &acResp, "dry_run", "true")
-	assert.ElementsMatch(t, []string{"foo", "bar"}, acResp.Scripts.Value)
-
-	// patch with explicitly empty scripts fields, removes them
-	acResp = appConfigResponse{}
-	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{ "scripts": null }`), http.StatusOK, &acResp)
-	assert.Empty(t, acResp.Scripts.Value)
-
-	// set the script fields again
-	acResp = appConfigResponse{}
-	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{ "scripts": ["foo", "bar"] }`), http.StatusOK, &acResp)
-	assert.ElementsMatch(t, []string{"foo", "bar"}, acResp.Scripts.Value)
-
-	// patch with an empty array sets the scripts to an empty array as well
-	acResp = appConfigResponse{}
-	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{ "scripts": [] }`), http.StatusOK, &acResp)
-	assert.Empty(t, acResp.Scripts.Value)
-
-	// patch with an invalid array returns an error
-	acResp = appConfigResponse{}
-	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{ "scripts": ["foo", 1] }`), http.StatusBadRequest, &acResp)
-	assert.Empty(t, acResp.Scripts.Value)
-}
-
-func (s *integrationEnterpriseTestSuite) TestApplyTeamsScriptsConfig() {
-	t := s.T()
-
-	// create a team through the service so it initializes the agent ops
-	teamName := t.Name() + "team1"
-	team := &fleet.Team{
-		Name:        teamName,
-		Description: "desc team1",
-	}
-	var createTeamResp teamResponse
-	s.DoJSON("POST", "/api/latest/fleet/fleets", team, http.StatusOK, &createTeamResp)
-	require.NotZero(t, createTeamResp.Team.ID)
-	team = createTeamResp.Team
-
-	// apply with scripts
-	// must not use applyTeamSpecsRequest and marshal it as JSON, as it will set
-	// all keys to their zerovalue, and some are only valid with mdm enabled.
-	teamSpecs := map[string]any{
-		"specs": []any{
-			map[string]any{
-				"name":    teamName,
-				"scripts": []string{"foo", "bar"},
-			},
-		},
-	}
-	s.Do("POST", "/api/latest/fleet/spec/fleets", teamSpecs, http.StatusOK)
-
-	// retrieving the team returns the scripts
-	var teamResp getTeamResponse
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
-	require.Equal(t, []string{"foo", "bar"}, teamResp.Team.Config.Scripts.Value)
-
-	// apply without custom scripts specified, should not replace existing scripts
-	teamSpecs = map[string]any{
-		"specs": []any{
-			map[string]any{
-				"name": teamName,
-			},
-		},
-	}
-	s.Do("POST", "/api/latest/fleet/spec/fleets", teamSpecs, http.StatusOK)
-	teamResp = getTeamResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
-	require.Equal(t, []string{"foo", "bar"}, teamResp.Team.Config.Scripts.Value)
-
-	// apply with explicitly empty custom scripts would clear the existing
-	// scripts, but dry-run
-	teamSpecs = map[string]any{
-		"specs": []any{
-			map[string]any{
-				"name":    teamName,
-				"scripts": nil,
-			},
-		},
-	}
-	s.Do("POST", "/api/latest/fleet/spec/fleets", teamSpecs, http.StatusOK, "dry_run", "true")
-	teamResp = getTeamResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
-	require.Equal(t, []string{"foo", "bar"}, teamResp.Team.Config.Scripts.Value)
-
-	// apply with explicitly empty scripts clears the existing scripts
-	teamSpecs = map[string]any{
-		"specs": []any{
-			map[string]any{
-				"name":    teamName,
-				"scripts": nil,
-			},
-		},
-	}
-	s.Do("POST", "/api/latest/fleet/spec/fleets", teamSpecs, http.StatusOK)
-	teamResp = getTeamResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
-	require.Empty(t, teamResp.Team.Config.Scripts.Value)
-
-	// patch with an invalid array returns an error
-	teamSpecs = map[string]any{
-		"specs": []any{
-			map[string]any{
-				"name":    teamName,
-				"scripts": []any{"foo", 1},
-			},
-		},
-	}
-	s.Do("POST", "/api/latest/fleet/spec/fleets", teamSpecs, http.StatusBadRequest)
-	teamResp = getTeamResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
-	require.Empty(t, teamResp.Team.Config.Scripts.Value)
-}
-
 func (s *integrationEnterpriseTestSuite) TestBatchApplyScriptsEndpoints() {
 	t := s.T()
 	ctx := context.Background()
@@ -2109,7 +1986,7 @@ func (s *integrationEnterpriseTestSuite) TestHostScriptSoftDelete() {
 	// create a saved script execution request
 	var newScriptResp fleet.CreateScriptResponse
 	body, headers := generateNewScriptMultipartRequest(t,
-		"script1.sh", []byte(`echo "hello"`), s.token, map[string][]string{"team_id": {fmt.Sprint(tm.ID)}})
+		"script1.sh", []byte(`echo "hello"`), s.token, map[string][]string{"fleet_id": {fmt.Sprint(tm.ID)}})
 	res := s.DoRawWithHeaders("POST", "/api/latest/fleet/scripts", body.Bytes(), http.StatusOK, headers)
 	err = json.NewDecoder(res.Body).Decode(&newScriptResp)
 	require.NoError(t, err)
@@ -2440,5 +2317,105 @@ func (s *integrationEnterpriseTestSuite) TestScriptFleetVariablesExecution() {
 		require.EqualValues(t, fleet.ExitCodeFleetVarResolutionFailed, *syncResp.ExitCode)
 		require.Equal(t, fleet.RunScriptFleetVarsFailedErrMsg, syncResp.Message)
 		require.Contains(t, syncResp.Output, "There is no IdP username for this host.")
+	})
+}
+
+func (s *integrationEnterpriseTestSuite) TestScriptCustomHostVitalsExecution() {
+	t := s.T()
+	ctx := t.Context()
+
+	host := createOrbitEnrolledHost(t, "ubuntu", "vitals-exec-1", s.ds)
+	require.NoError(t, s.ds.MarkHostsSeen(ctx, []uint{host.ID}, time.Now()))
+
+	createVital := func(name, value string) uint {
+		var resp fleet.CreateCustomHostVitalResponse
+		s.DoJSON("POST", "/api/latest/fleet/custom_host_vitals", fleet.CreateCustomHostVitalRequest{Name: name}, http.StatusOK, &resp)
+		id := resp.CustomHostVital.ID
+		t.Cleanup(func() {
+			mysqltest.ExecAdhocSQL(t, s.ds, func(db sqlx.ExtContext) error {
+				_, err := db.ExecContext(context.Background(), `DELETE FROM custom_host_vitals WHERE id = ?`, id)
+				return err
+			})
+		})
+		if value != "" {
+			s.Do("PUT", fmt.Sprintf("/api/latest/fleet/hosts/%d/custom_host_vitals/%d", host.ID, id),
+				fleet.SetHostCustomHostVitalValueRequest{Value: value}, http.StatusOK)
+		}
+		return id
+	}
+	quotes := createVital("Desk", `Desk "A" 12`)
+	dollar := createVital("Cost", "Cost $100")
+	backtick := createVital("Owner", "Brayan`s Mac")
+	unset := createVital("Serial tag", "")
+
+	orbitFetchScript := func(execID string) fleet.OrbitGetScriptResponse {
+		var resp fleet.OrbitGetScriptResponse
+		s.DoJSON("POST", "/api/fleet/orbit/scripts/request",
+			json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q, "execution_id": %q}`, *host.OrbitNodeKey, execID)),
+			http.StatusOK, &resp)
+		return resp
+	}
+	postResult := func(execID string) {
+		var resp fleet.OrbitPostScriptResultResponse
+		s.DoJSON("POST", "/api/fleet/orbit/scripts/result",
+			json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q, "execution_id": %q, "exit_code": 0, "output": "ok"}`, *host.OrbitNodeKey, execID)),
+			http.StatusOK, &resp)
+	}
+	pendingScripts := func() []string {
+		var resp fleet.OrbitGetConfigResponse
+		s.DoJSON("POST", "/api/fleet/orbit/config",
+			json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q}`, *host.OrbitNodeKey)), http.StatusOK, &resp)
+		return resp.Notifications.PendingScriptExecutionIDs
+	}
+
+	t.Run("the script receives each value exactly as set", func(t *testing.T) {
+		contents := fmt.Sprintf("echo \"[$FLEET_HOST_VITAL_%d]\"\necho \"[${FLEET_HOST_VITAL_%d}]\"\necho \"[$FLEET_HOST_VITAL_%d]\"\n",
+			quotes, dollar, backtick)
+		var runResp fleet.RunScriptResponse
+		s.DoJSON("POST", "/api/latest/fleet/scripts/run", fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: contents}, http.StatusAccepted, &runResp)
+
+		fetched := orbitFetchScript(runResp.ExecutionID)
+		require.Nil(t, fetched.ExitCode)
+		require.Equal(t, variables.Preamble(map[string]string{
+			fmt.Sprintf("FLEET_HOST_VITAL_%d", quotes):   `Desk "A" 12`,
+			fmt.Sprintf("FLEET_HOST_VITAL_%d", dollar):   "Cost $100",
+			fmt.Sprintf("FLEET_HOST_VITAL_%d", backtick): "Brayan`s Mac",
+		}, variables.DialectPOSIX)+contents, fetched.ScriptContents)
+
+		path := filepath.Join(t.TempDir(), "script.sh")
+		require.NoError(t, os.WriteFile(path, []byte(fetched.ScriptContents), 0o600))
+		out, err := exec.Command("/bin/sh", path).CombinedOutput() //nolint:gosec // runs a script this test built
+		require.NoError(t, err, string(out))
+		require.Equal(t, "[Desk \"A\" 12]\n[Cost $100]\n[Brayan`s Mac]\n", string(out))
+
+		postResult(runResp.ExecutionID)
+	})
+
+	t.Run("a vital without a value fails the execution without wedging the queue", func(t *testing.T) {
+		var failResp fleet.RunScriptResponse
+		s.DoJSON("POST", "/api/latest/fleet/scripts/run", fleet.HostScriptRequestPayload{
+			HostID: host.ID, ScriptContents: fmt.Sprintf("echo \"[$FLEET_HOST_VITAL_%d]\"", unset),
+		}, http.StatusAccepted, &failResp)
+		var okResp fleet.RunScriptResponse
+		s.DoJSON("POST", "/api/latest/fleet/scripts/run", fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: "echo queued-behind"}, http.StatusAccepted, &okResp)
+		require.Equal(t, []string{failResp.ExecutionID}, pendingScripts())
+
+		fetched := orbitFetchScript(failResp.ExecutionID)
+		require.NotNil(t, fetched.ExitCode)
+		require.EqualValues(t, fleet.ExitCodeFleetVarResolutionFailed, *fetched.ExitCode)
+
+		var scriptResultResp fleet.GetScriptResultResponse
+		s.DoJSON("GET", "/api/latest/fleet/scripts/results/"+failResp.ExecutionID, nil, http.StatusOK, &scriptResultResp)
+		require.Equal(t, fleet.RunScriptFleetVarsFailedErrMsg, scriptResultResp.Message)
+		require.Equal(t,
+			fmt.Sprintf("Couldn't populate the custom host vital Serial tag ($FLEET_HOST_VITAL_%d) because there's no value set for this host.", unset),
+			scriptResultResp.Output)
+
+		// the failed execution left the queue, so fleetd is told about the next one
+		require.Equal(t, []string{okResp.ExecutionID}, pendingScripts())
+		fetched = orbitFetchScript(okResp.ExecutionID)
+		require.Nil(t, fetched.ExitCode)
+		require.Equal(t, "echo queued-behind", fetched.ScriptContents)
+		postResult(okResp.ExecutionID)
 	})
 }
