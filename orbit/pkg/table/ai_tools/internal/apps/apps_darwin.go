@@ -36,13 +36,19 @@ func scanApps(homesList []homes.Home) []App {
 		if err != nil {
 			return
 		}
-		apps := 0
+		// Bundles with a known file name have their own budget, so bundles
+		// with other names can't use it up and hide them.
+		named, other := 0, 0
 		for _, e := range entries {
 			if !strings.HasSuffix(e.Name(), ".app") {
 				continue
 			}
-			if apps++; apps > maxAppsPerDir {
-				break
+			n := &other
+			if _, ok := matchKnown(e.Name()); ok {
+				n = &named
+			}
+			if *n++; *n > maxAppsPerDir {
+				continue
 			}
 			appPath := filepath.Join(dir, e.Name())
 			info := readInfoPlist(root, appPath)
@@ -82,6 +88,8 @@ func scanApps(homesList []homes.Home) []App {
 }
 
 // A user can fill ~/Applications with bundles, each with a large Info.plist.
+// The bundle limit applies twice per directory: to bundles with a known file
+// name, and to the others, which are matched by their Info.plist only.
 const (
 	maxAppsPerDir    = 1024
 	maxInfoPlistSize = 1 << 20

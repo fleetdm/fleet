@@ -3,6 +3,7 @@
 package apps
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -55,13 +56,33 @@ func TestScanAppsStaysInsideHome(t *testing.T) {
 }
 
 func TestScanAppsLimitsBundlesPerDirectory(t *testing.T) {
+	old := systemAppDirs
+	systemAppDirs = nil
+	t.Cleanup(func() { systemAppDirs = old })
+
 	home := t.TempDir()
+	dir := filepath.Join(home, "Applications")
+	bundle := func(name, bundleID string) {
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, name, "Contents"), 0o755))
+		if bundleID != "" {
+			body := `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>` + bundleID + `</string></dict></plist>`
+			require.NoError(t, os.WriteFile(filepath.Join(dir, name, "Contents", "Info.plist"), []byte(body), 0o644))
+		}
+	}
 	for i := range maxAppsPerDir {
-		require.NoError(t, os.MkdirAll(filepath.Join(home, "Applications", "a"+string(rune('0'+i%10))+string(rune('a'+i/10%26))+string(rune('a'+i/260))+".app"), 0o755))
+		bundle(fmt.Sprintf("a%04d.app", i), "")
 	}
-	// Sorts after every filler bundle, so it is past the limit.
-	require.NoError(t, os.MkdirAll(filepath.Join(home, "Applications", "zz Trae.app"), 0o755))
+	// Both sort after every filler bundle.
+	bundle("zz Trae.app", "")
+	bundle("zz other.app", "com.example.perplexity")
+	// Sorts first: shows that the bundle id alone matches inside the limit.
+	bundle("0 first.app", "com.example.chatgpt")
+
+	paths := map[string]struct{}{}
 	for _, a := range scanApps([]homes.Home{{Dir: home}}) {
-		require.NotEqual(t, filepath.Join(home, "Applications", "zz Trae.app"), a.Path)
+		paths[a.Path] = struct{}{}
 	}
+	require.Contains(t, paths, filepath.Join(dir, "zz Trae.app"), "a known file name has its own budget")
+	require.Contains(t, paths, filepath.Join(dir, "0 first.app"))
+	require.NotContains(t, paths, filepath.Join(dir, "zz other.app"), "matched by Info.plist only: past the limit")
 }
