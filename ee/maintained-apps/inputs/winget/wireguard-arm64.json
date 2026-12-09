@@ -1,0 +1,12 @@
+{
+  "name": "WireGuard (ARM64)",
+  "slug": "wireguard-arm64/windows",
+  "package_identifier": "WireGuard.WireGuard",
+  "unique_identifier": "WireGuard",
+  "open_process_names": ["wireguard.exe"],
+  "installer_arch": "arm64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/wireguard_install.ps1",
+  "default_categories": ["Productivity"]
+}

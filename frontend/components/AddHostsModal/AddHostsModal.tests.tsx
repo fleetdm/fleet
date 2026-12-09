@@ -89,6 +89,11 @@ describe("AddHostsModal", () => {
     await user.click(screen.getByRole("tab", { name: "iOS & iPadOS" }));
     expect(screen.queryByText(/Turn on Apple MDM/i)).toBeInTheDocument();
 
+    await user.click(screen.getByRole("tab", { name: "tvOS" }));
+    expect(
+      screen.getByText("Only tvOS hosts in Apple Business can enroll.")
+    ).toBeInTheDocument();
+
     await user.click(screen.getByRole("tab", { name: "Android" }));
     expect(screen.queryByText(/Turn on Android MDM/i)).toBeInTheDocument();
 
@@ -110,6 +115,37 @@ describe("AddHostsModal", () => {
     // fleetctl command above it (with --enable-scripts) stays on screen.
     expect(screen.queryByText(/--enable-scripts/i)).toBeInTheDocument();
   });
+
+  it.each(["Windows", "Linux"])(
+    "switches the %s host type with the arrow keys",
+    async (platform) => {
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: {
+          app: {
+            isPreviewMode: false,
+            config: createMockConfig(),
+          },
+        },
+      });
+
+      const { user } = render(
+        <AddHostsModal
+          isAnyTeamSelected
+          enrollSecret={ENROLL_SECRET}
+          isLoading={false}
+          onCancel={noop}
+        />
+      );
+
+      await user.click(screen.getByRole("tab", { name: platform }));
+      await user.click(screen.getByLabelText("Workstation"));
+      await user.keyboard("{ArrowDown}");
+
+      expect(screen.getByLabelText("Server")).toBeChecked();
+      expect(screen.getByLabelText("Server")).toHaveFocus();
+    }
+  );
 
   it("renders enroll url input for macOS if mac mdm is enabled", async () => {
     const render = createCustomRenderer({

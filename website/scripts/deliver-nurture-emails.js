@@ -28,19 +28,19 @@ module.exports = {
     // Only send emails to stage 3 users who have not received a nurture email for this stage, and that have been stage 3 for at least one day.
     let stageThreeMdmFocusedUsersWhoHaveNotReceivedAnEmail = _.filter(usersWithMdmBuyingSituation, (user)=>{
       return user.stageThreeNurtureEmailSentAt === 0
-      && user.psychologicalStage === '3 - Intrigued';
+      && user.psychologicalStage === '3 - Skeptical';
     });
 
     // Only send emails to stage 4 users who have not received a a nurture email for this stage, and that have been stage 4 for at least one day.
     let stageFourMdmFocusedUsersWhoHaveNotReceivedAnEmail = _.filter(usersWithMdmBuyingSituation, (user)=>{
       return user.stageFourNurtureEmailSentAt === 0
-      && user.psychologicalStage === '4 - Has use case';
+      && user.psychologicalStage === '4 - Enthusiastic';
     });
 
     // Only send emails to stage 5 users who have not received a nurture email for this stage, and that have been stage 5 for at least six weeks.
     let stageFiveMdmFocusedUsersWhoHaveNotReceivedAnEmail = _.filter(usersWithMdmBuyingSituation, (user)=>{
       return user.stageFiveNurtureEmailSentAt === 0
-      && user.psychologicalStage === '5 - Personally confident';
+      && user.psychologicalStage === '5 - Serious';
     });
 
     let emailedStageThreeUserIds = [];

@@ -1,0 +1,1 @@
+- Linux unlock now restores each local account to its state before the lock: accounts that never had a password, or that were locked before the host was locked, stay locked, and accounts with an empty password get it back.

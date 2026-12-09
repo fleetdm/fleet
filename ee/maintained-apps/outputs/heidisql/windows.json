@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "12.22.0.7382",
+      "version": "12.23.0.7453",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'HeidiSQL%' AND publisher = 'Ansgar Becker';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'HeidiSQL%' AND publisher = 'Ansgar Becker' AND version_compare(version, '12.22.0.7382') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'HeidiSQL%' AND publisher = 'Ansgar Becker' AND version_compare(version, '12.23.0.7453') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'heidisql.exe');"
       },
-      "installer_url": "https://github.com/HeidiSQL/HeidiSQL/releases/download/v12.22/HeidiSQL_12.22.0.7382_Setup.exe",
+      "installer_url": "https://github.com/HeidiSQL/HeidiSQL/releases/download/v12.23/HeidiSQL_12.23.0.7453_Setup.exe",
       "install_script_ref": "29821452",
       "uninstall_script_ref": "71bb5d85",
-      "sha256": "468055814dcedc057821f2692d28cfdde181332265240538b9acb320cae49904",
+      "sha256": "4304ea8a221e37685a2e9b0d000208cddab4c380ec0e316802ab6e247bdb28b8",
       "default_categories": [
         "Developer tools"
       ]

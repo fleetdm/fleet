@@ -327,7 +327,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		initFatal(errors.New("migration status was nil"), "retrieving migration status")
 		return
 	}
-	if evalMigrationStatus(migrationStatus, dev_mode.IsEnabled, config.Upgrades.AllowMissingMigrations) {
+	if evalMigrationStatus(migrationStatus, dev_mode.IsEnabled) {
 		os.Exit(1)
 	}
 
@@ -335,6 +335,10 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		if err := initializingDS.Initialize(); err != nil {
 			initFatal(err, "loading built in data")
 		}
+	}
+
+	if err := mds.EncryptConditionalAccessSecrets(cmd.Context()); err != nil {
+		initFatal(err, "encrypting conditional access secrets")
 	}
 
 	var redisPool fleet.RedisPool
@@ -1010,7 +1014,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	rootMux.Handle("/healthz", service.PrometheusMetricsHandler("healthz", otelmw.WrapHandler(health.Handler(httpLogger, healthCheckers), "/healthz", config)))
 	// Without its own handler, /version would fall through to the frontend.
 	rootMux.Handle("/version", service.PrometheusMetricsHandler("version", otelmw.WrapHandler(service.RemovedRootPathHandler("/version", httpLogger), "/version", config)))
-	rootMux.Handle("/assets/", service.PrometheusMetricsHandler("static_assets", otelmw.WrapHandlerDynamic(service.ServeStaticAssets("/assets/", serveCSP), config)))
+	rootMux.Handle("/assets/", service.PrometheusMetricsHandler("static_assets", otelmw.WrapHandlerDynamic(service.ServeStaticAssets("/assets/", serveCSP, frontendHandler), config)))
 
 	if len(config.Server.PrivateKey) > 0 {
 		mdmStorage.SetNewActivityFunc(svc.NewActivity)
@@ -1536,11 +1540,6 @@ func printMissingMigrationsWarning(w io.Writer, tables []int64) {
 		"#   Missing migrations: %s.\n"+
 		"#\n"+
 		"#   Run `%s prepare db` to perform migrations.\n"+
-		"#\n"+
-		"#   To run the server without performing migrations:\n"+
-		"#     - Set environment variable FLEET_UPGRADES_ALLOW_MISSING_MIGRATIONS=1, or,\n"+
-		"#     - Set config updates.allow_missing_migrations to true, or,\n"+
-		"#     - Use command line argument --upgrades_allow_missing_migrations=true\n"+
 		"################################################################################\n",
 		migrationsToString(tables), os.Args[0])
 }

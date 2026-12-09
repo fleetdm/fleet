@@ -522,9 +522,10 @@ update-go-cloner:
 	go run ./tools/cloner-check/main.go --update
 
 .help-short--migration:
-	@echo "Create a database migration file (supply name=TheNameOfYourMigration)"
+	@echo "Create a database migration file (supply name=TheNameOfYourMigration title=\"Sentence case title\")"
 migration:
-	go run ./server/goose/cmd/goose -dir server/datastore/mysql/migrations/tables create $(name)
+	@if [ -z "$(name)" ] || [ -z "$$title" ]; then echo 'Usage: make migration name=CamelCaseName title="Sentence case title"'; exit 1; fi
+	go run ./server/goose/cmd/goose -dir server/datastore/mysql/migrations/tables create $(name) "$$title"
 	gofmt -w server/datastore/mysql/migrations/tables/*_$(name)*.go
 
 .help-short--clean:
@@ -1158,11 +1159,21 @@ update-go:
 	@for dockerfile in $(UPDATE_GO_DOCKERFILES) ; do \
 		go run ./tools/tuf/replace $$dockerfile "golang:.+-" "golang:$(version)-" ; \
 		tag=$$(grep -oE 'golang:[^@[:space:]]+' $$dockerfile | head -n1) ; \
-		echo "Resolving index digest for $$tag ..." ; \
-		digest=$$(docker buildx imagetools inspect $$tag | awk '/^Digest:/ { print $$2 }') ; \
-		echo "$$digest" | grep -qE '^sha256:[0-9a-f]{64}$$' || { echo "Failed to resolve digest for $$tag (got: $$digest)" ; exit 1 ; } ; \
-		go run ./tools/tuf/replace $$dockerfile "$$tag@sha256:[0-9a-f]+" "$$tag@$$digest" ; \
-		echo "* Updated $$dockerfile -> $$tag@$$digest" ; \
+		newtag=$$tag ; \
+		echo "Resolving index digest for $$newtag ..." ; \
+		digest=$$(docker buildx imagetools inspect $$newtag | awk '/^Digest:/ { print $$2 }') ; \
+		case "$$tag" in *-alpine*.*) \
+			prefix=$${tag%-alpine*} ; alpine=$${tag##*-alpine} ; major=$${alpine%%.*} ; minor=$${alpine#*.} ; \
+			for next in $$(seq $$((minor + 5)) -1 $$((minor + 1))) ; do \
+				echo "$$digest" | grep -qE '^sha256:[0-9a-f]{64}$$' && break ; \
+				newtag="$$prefix-alpine$$major.$$next" ; \
+				echo "Resolving index digest for $$newtag ..." ; \
+				digest=$$(docker buildx imagetools inspect $$newtag | awk '/^Digest:/ { print $$2 }') ; \
+			done ;; \
+		esac ; \
+		echo "$$digest" | grep -qE '^sha256:[0-9a-f]{64}$$' || { echo "Failed to resolve digest for $$newtag (got: $$digest)" ; exit 1 ; } ; \
+		go run ./tools/tuf/replace $$dockerfile "$$tag@sha256:[0-9a-f]+" "$$newtag@$$digest" ; \
+		echo "* Updated $$dockerfile -> $$newtag@$$digest" ; \
 	done
 	@for gomod in $(UPDATE_GO_MODS) ; do \
 		go run ./tools/tuf/replace $$gomod "(?m)^go .+$$" "go $(version)" ; \
