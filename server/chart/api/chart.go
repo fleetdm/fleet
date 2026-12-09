@@ -25,11 +25,12 @@ const (
 	SampleStrategyAccumulate SampleStrategy = "accumulate"
 
 	// SampleStrategySnapshot means each sample is the full state of a single moment.
-	// Writes: rows are always keyed to 1h boundaries (so row transitions align
-	// to hour marks regardless of tz). Within a 1h write-bucket, the latest
-	// sample's bitmap overwrites via ODKU — last sample wins. Across buckets,
-	// unchanged state keeps the row open (valid_to = sentinel); a changed sample
-	// closes the prior row at the new hour boundary and opens a new one.
+	// Writes: rows are keyed to the dataset's write-bucket boundaries (UTC, so
+	// row transitions don't depend on the viewer's tz). Within a write-bucket,
+	// the latest sample's bitmap overwrites via ODKU — last sample wins. Across
+	// buckets, unchanged state keeps the row open (valid_to = sentinel); a
+	// changed sample closes the prior row at the new bucket boundary and opens
+	// a new one.
 	// Reads: bucket value = OR across entities of each entity's row active at
 	// bucketEnd ("state as of the end of the bucket"). An entity whose row was
 	// closed mid-bucket with no replacement is absent at bucketEnd.
@@ -44,9 +45,14 @@ type Dataset interface {
 
 	// DefaultResolutionHours returns the default display granularity in hours.
 	// Used when the caller doesn't specify RequestOpts.Resolution. Unrelated
-	// to write-side granularity — all collectors write at 1h regardless of
-	// display resolution; see SampleStrategy for details.
+	// to write-side granularity; see WriteBucketSize.
 	DefaultResolutionHours() int
+
+	// WriteBucketSize returns the bucket Collect files its rows under: every
+	// collection runs hourly, and those falling in one bucket share its rows.
+	// A snapshot dataset's stored state changes only at these boundaries, so
+	// reads of past instants are taken at the nearest one.
+	WriteBucketSize() time.Duration
 
 	// SampleStrategy returns how samples combine within and across buckets.
 	SampleStrategy() SampleStrategy

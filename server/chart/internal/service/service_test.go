@@ -404,6 +404,55 @@ func TestGetChartDataDailySnapshot(t *testing.T) {
 		require.True(t, today.Add(day).After(before))
 	})
 
+	t.Run("past days are read at the write-bucket boundary nearest to their end", func(t *testing.T) {
+		// The stored state of a snapshot dataset changes only at the
+		// boundaries of the bucket its collector writes under.
+		for _, dataset := range []api.Dataset{&chart.CVEDataset{}, &hourlySnapshotDataset{}} {
+			bucket := dataset.WriteBucketSize()
+			for _, tc := range []struct {
+				name            string
+				tzOffsetMinutes int
+			}{
+				{"west of UTC", 300},
+				{"east of UTC", -120},
+				{"half-hour offset", -330},
+				{"UTC", 0},
+				// The ends of the offset range, which a day bucket rounds furthest.
+				{"UTC+14", -840},
+				{"UTC-12", 720},
+			} {
+				t.Run(bucket.String()+" "+tc.name, func(t *testing.T) {
+					ds := &mockDatastore{}
+					svc := newCVEService(ds)
+					svc.RegisterDataset(dataset)
+					failOnRangeRead(t, ds)
+					var instants []time.Time
+					ds.getSCDSnapshotAtFunc = func(_ context.Context, _ string, at time.Time, _ *roaring.Bitmap, _ []string) (int, error) {
+						instants = append(instants, at)
+						return len(instants), nil
+					}
+
+					resp, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 7, Resolution: 24, TZOffsetMinutes: tc.tzOffsetMinutes})
+					require.NoError(t, err)
+					require.Len(t, resp.Data, 7)
+
+					for i, p := range resp.Data {
+						dayEnd := p.Timestamp.Add(day)
+						at := instants[p.Value-1]
+						if i == len(resp.Data)-1 {
+							// Today has no boundary behind its end yet: it is read at that end, which only open rows reach.
+							require.Equal(t, dayEnd, at)
+							require.True(t, at.After(time.Now()))
+							continue
+						}
+						require.Equal(t, at.UTC().Truncate(bucket), at.UTC(), "day ending %s read at %s", dayEnd, at)
+						require.LessOrEqual(t, at.Sub(dayEnd).Abs(), bucket/2, "day ending %s read at %s", dayEnd, at)
+					}
+				})
+			}
+		}
+	})
+
 	t.Run("an empty CVE filter reaches the store as a non-nil empty list", func(t *testing.T) {
 		ds := &mockDatastore{}
 		svc := newCVEService(ds)
@@ -579,6 +628,11 @@ func TestGetChartDataUptimePassesNilEntityIDs(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, gotEntityIDsIsNil, "uptime must pass nil entityIDs — the CVE branch must not leak")
 }
+
+// hourlySnapshotDataset is the cve dataset written under hour buckets.
+type hourlySnapshotDataset struct{ chart.CVEDataset }
+
+func (hourlySnapshotDataset) WriteBucketSize() time.Duration { return time.Hour }
 
 func newCVEService(ds *mockDatastore) *Service {
 	svc := NewService(&mockAuthorizer{}, ds, globalViewer(), nil, nil)
@@ -1232,7 +1286,8 @@ func TestCollectDatasetsCVE(t *testing.T) {
 	svc.RegisterDataset(&chart.CVEDataset{})
 
 	now := time.Date(2026, 4, 8, 14, 37, 0, 0, time.UTC)
-	wantBucketStart := time.Date(2026, 4, 8, 14, 0, 0, 0, time.UTC)
+	// One host set per CVE per day: every collection of a UTC day files under its start.
+	wantBucketStart := time.Date(2026, 4, 8, 0, 0, 0, 0, time.UTC)
 
 	wantTracked := []string{"CVE-2024-0001", "CVE-2024-0002"}
 	ds.collectibleCVEsFn = func(_ context.Context) ([]string, error) {
@@ -1249,7 +1304,7 @@ func TestCollectDatasetsCVE(t *testing.T) {
 	ds.recordBucketDataFn = func(_ context.Context, dataset string, bucketStart time.Time, bucketSize time.Duration, strategy api.SampleStrategy, entityBitmaps map[string]*roaring.Bitmap) error {
 		assert.Equal(t, "cve", dataset)
 		assert.Equal(t, wantBucketStart, bucketStart)
-		assert.Equal(t, time.Hour, bucketSize)
+		assert.Equal(t, 24*time.Hour, bucketSize)
 		assert.Equal(t, api.SampleStrategySnapshot, strategy)
 		require.Len(t, entityBitmaps, 2)
 		assert.NotEmpty(t, entityBitmaps["CVE-2024-0001"])

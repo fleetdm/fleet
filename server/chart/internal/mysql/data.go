@@ -43,9 +43,8 @@ const scdScrubWriteByteBudget = 2_000_000
 var scdScrubWriteBatchCap = 1000
 
 // scdEntityInListMax is the largest entity list sent as an IN clause. With a few thousand IDs MySQL stops using the
-// list for an index range and reads every row of the dataset, so longer lists are filtered in Go instead. var (not
-// const) so tests can shrink it.
-var scdEntityInListMax = 2000
+// list for an index range and reads every row of the dataset, so longer lists are filtered in Go instead.
+const scdEntityInListMax = 2000
 
 // scdRow is a single row of host_scd_data as streamed by forEachSCDRow.
 type scdRow struct {
@@ -172,9 +171,16 @@ func (ds *Datastore) recordAccumulate(
 
 // recordSnapshot reconciles the current per-entity bitmaps against open rows.
 // Unchanged entities keep their open row (valid_to = sentinel extends naturally).
-// Changed entities get their open row closed at bucketStart (if it opened in a
-// prior bucket) and a new open row inserted for this bucket. Entities absent
-// from the input whose open rows still exist are closed.
+// Changed entities get their open row closed at bucketStart and a new open row
+// inserted for this bucket, or, when the open row already belongs to this
+// bucket, that row overwritten. Entities absent from the input whose open rows
+// still exist are closed.
+//
+// A bucket can receive many collections (the CVE collector runs hourly and
+// files under the day), and its rows can start later than bucketStart when a
+// dataset moves to a larger bucket. Either way an entity's latest row must be
+// the one that says whether it is live: the reads take the latest row starting
+// before an instant as the only one that can be live at it.
 func (ds *Datastore) recordSnapshot(
 	ctx context.Context,
 	dataset string,
@@ -190,7 +196,8 @@ func (ds *Datastore) recordSnapshot(
 	var openRows []openRow
 	// Reader is safe here: the close UPDATE filters by valid_to = sentinel and the
 	// insert uses ODKU on uniq_entity_bucket, so a stale read at worst produces
-	// idempotent re-work (a no-op close or a same-bucket overwrite).
+	// idempotent re-work (a no-op close or a same-bucket overwrite; a row of this
+	// bucket closed by mistake is reopened by the insert that follows).
 	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &openRows,
 		`SELECT entity_id, host_bitmap, encoding_type, valid_from
 		 FROM host_scd_data
@@ -216,10 +223,32 @@ func (ds *Datastore) recordSnapshot(
 		openByEntity[r.EntityID] = openEntity{row: r, bitmap: rb}
 	}
 
+	// Closed rows ending after bucketStart exist only while a dataset's bucket
+	// has just grown: an entity with no open row that comes back starts where
+	// its latest one ended, or a row inserted at bucketStart would overlap it.
+	// The upper bound keeps the open rows out of the valid_to index range.
+	var laterRows []struct {
+		EntityID string    `db:"entity_id"`
+		ValidTo  time.Time `db:"valid_to"`
+	}
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &laterRows,
+		`SELECT entity_id, MAX(valid_to) AS valid_to
+		 FROM host_scd_data
+		 WHERE valid_to > ? AND valid_to < ? AND dataset = ?
+		 GROUP BY entity_id`,
+		bucketStart, scdOpenSentinel, dataset); err != nil {
+		return ctxerr.Wrap(ctx, err, "fetch SCD rows closed in the bucket")
+	}
+	closedAt := make(map[string]time.Time, len(laterRows))
+	for _, r := range laterRows {
+		closedAt[r.EntityID] = r.ValidTo
+	}
+
 	var toClose []string
 	type upsertRow struct {
-		entityID string
-		blob     chart.Blob
+		entityID  string
+		blob      chart.Blob
+		validFrom time.Time
 	}
 	var toUpsert []upsertRow
 
@@ -228,12 +257,21 @@ func (ds *Datastore) recordSnapshot(
 		if hasOpen && existing.bitmap.Equals(incoming) {
 			continue // unchanged state — leave the row alone
 		}
-		if hasOpen && existing.row.ValidFrom.Before(bucketStart) {
+		validFrom := bucketStart
+		switch {
+		case hasOpen && existing.row.ValidFrom.Before(bucketStart):
 			toClose = append(toClose, entityID)
+		case hasOpen:
+			validFrom = existing.row.ValidFrom
+		default:
+			if end, ok := closedAt[entityID]; ok {
+				validFrom = end
+			}
 		}
 		toUpsert = append(toUpsert, upsertRow{
-			entityID: entityID,
-			blob:     chart.BitmapToBlob(incoming),
+			entityID:  entityID,
+			blob:      chart.BitmapToBlob(incoming),
+			validFrom: validFrom,
 		})
 	}
 
@@ -246,10 +284,11 @@ func (ds *Datastore) recordSnapshot(
 		}
 	}
 
+	// GREATEST keeps a row that started after bucketStart from ending before it starts.
 	for i := 0; i < len(toClose); i += scdCloseBatch {
 		batch := toClose[i:min(i+scdCloseBatch, len(toClose))]
 		closeQuery, closeArgs, err := sqlx.In(
-			`UPDATE host_scd_data SET valid_to = ?
+			`UPDATE host_scd_data SET valid_to = GREATEST(valid_from, ?)
 			 WHERE dataset = ? AND valid_to = ? AND entity_id IN (?)`,
 			bucketStart, dataset, scdOpenSentinel, batch)
 		if err != nil {
@@ -261,24 +300,24 @@ func (ds *Datastore) recordSnapshot(
 		}
 	}
 
-	// Snapshot inserts leave valid_to at its DEFAULT (the sentinel). ODKU on
-	// uniq_entity_bucket means same-bucket overwrites collapse onto this bucket's
-	// row; new-bucket writes create a fresh row whose predecessor (if any) was
-	// just closed above.
+	// ODKU on uniq_entity_bucket means same-bucket overwrites collapse onto this
+	// bucket's row; new-bucket writes create a fresh row whose predecessor (if
+	// any) was just closed above. The overwrite also reopens the row: an entity
+	// that lost its hosts earlier in the bucket left it closed at its own start.
 	for i := 0; i < len(toUpsert); i += scdUpsertBatch {
 		end := min(i+scdUpsertBatch, len(toUpsert))
 		batch := toUpsert[i:end]
 
 		placeholders := make([]string, 0, len(batch))
-		args := make([]any, 0, len(batch)*5)
+		args := make([]any, 0, len(batch)*6)
 		for _, r := range batch {
-			placeholders = append(placeholders, "(?, ?, ?, ?, ?)")
-			args = append(args, dataset, r.entityID, r.blob.Bytes, r.blob.Encoding, bucketStart)
+			placeholders = append(placeholders, "(?, ?, ?, ?, ?, ?)")
+			args = append(args, dataset, r.entityID, r.blob.Bytes, r.blob.Encoding, r.validFrom, scdOpenSentinel)
 		}
-		// Concatenating hardcoded "(?,?,?,?,?)" placeholder strings, not user input.
-		stmt := `INSERT INTO host_scd_data (dataset, entity_id, host_bitmap, encoding_type, valid_from) VALUES ` + //nolint:gosec // G202
+		// Concatenating hardcoded "(?,?,?,?,?,?)" placeholder strings, not user input.
+		stmt := `INSERT INTO host_scd_data (dataset, entity_id, host_bitmap, encoding_type, valid_from, valid_to) VALUES ` + //nolint:gosec // G202
 			strings.Join(placeholders, ", ") +
-			` ON DUPLICATE KEY UPDATE host_bitmap = VALUES(host_bitmap), encoding_type = VALUES(encoding_type)`
+			` ON DUPLICATE KEY UPDATE host_bitmap = VALUES(host_bitmap), encoding_type = VALUES(encoding_type), valid_to = VALUES(valid_to)`
 		if _, err := ds.writer(ctx).ExecContext(ctx, stmt, args...); err != nil {
 			return ctxerr.Wrap(ctx, err, "upsert snapshot rows")
 		}
@@ -405,7 +444,7 @@ func (ds *Datastore) GetSCDSnapshotAt(
 		return 0, nil
 	}
 	at = at.UTC()
-	allow := scdAllowSet(entityIDs)
+	allow := ds.allowSet(entityIDs)
 
 	// An entity's rows don't overlap, so only its latest row starting before
 	// the instant can be live at it. Grouping by the unique key's prefix lets
@@ -498,7 +537,7 @@ func (ds *Datastore) forEachSCDRow(
 	if entityIDs != nil && len(entityIDs) == 0 {
 		return nil
 	}
-	allow := scdAllowSet(entityIDs)
+	allow := ds.allowSet(entityIDs)
 	inList := entityIDs != nil && allow == nil
 
 	// Left alone, MySQL enters through (dataset, entity_id, valid_from), which
@@ -527,10 +566,14 @@ func (ds *Datastore) forEachSCDRow(
 	return ds.streamSCDRows(ctx, query, args, allow, fn)
 }
 
-// scdAllowSet returns the set a read checks each row's entity against in Go
+// allowSet returns the set a read checks each row's entity against in Go
 // when entityIDs is too long to send as an IN list, and nil otherwise.
-func scdAllowSet(entityIDs []string) map[string]struct{} {
-	if len(entityIDs) <= scdEntityInListMax {
+func (ds *Datastore) allowSet(entityIDs []string) map[string]struct{} {
+	maxInList := scdEntityInListMax
+	if ds.entityInListMax > 0 {
+		maxInList = ds.entityInListMax
+	}
+	if len(entityIDs) <= maxInList {
 		return nil
 	}
 	allow := make(map[string]struct{}, len(entityIDs))

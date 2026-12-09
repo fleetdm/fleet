@@ -187,9 +187,8 @@ func TestGetSCDData(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			defer tdb.TruncateTables(t)
 			if c.inListMax > 0 {
-				prev := scdEntityInListMax
-				scdEntityInListMax = c.inListMax
-				t.Cleanup(func() { scdEntityInListMax = prev })
+				ds.entityInListMax = c.inListMax
+				t.Cleanup(func() { ds.entityInListMax = 0 })
 			}
 			for _, r := range c.rows {
 				tdb.InsertSCDRowWithHostIDs(t, "cve", r.entityID, r.hostIDs, r.validFrom, r.validTo)
@@ -325,9 +324,8 @@ func TestGetSCDSnapshotAt(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			defer tdb.TruncateTables(t)
 			if c.inListMax > 0 {
-				prev := scdEntityInListMax
-				scdEntityInListMax = c.inListMax
-				t.Cleanup(func() { scdEntityInListMax = prev })
+				ds.entityInListMax = c.inListMax
+				t.Cleanup(func() { ds.entityInListMax = 0 })
 			}
 			for _, r := range c.rows {
 				tdb.InsertSCDRowWithHostIDs(t, "cve", r.entityID, r.hostIDs, r.validFrom, r.validTo)
@@ -436,7 +434,6 @@ func TestCleanupSCDData(t *testing.T) {
 		{"PreservesOpenAndRecent", testCleanupPreservesOpenAndRecent},
 		{"MultipleBatches", testCleanupMultipleBatches},
 		{"HonorsCtxCancellation", testCleanupHonorsCtxCancellation},
-		{"RecordSnapshotClosesAcrossBatches", testRecordSnapshotClosesAcrossBatches},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -502,6 +499,182 @@ func testCleanupHonorsCtxCancellation(t *testing.T, tdb *testutils.TestDB, ds *D
 	err := ds.CleanupSCDData(ctx, 30)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, 1, tdb.CountSCDRows(t), "no rows should be deleted when ctx was canceled before the first batch")
+}
+
+// Most cases record day buckets: the CVE collector runs every hour and files
+// what it writes under the UTC day, so one bucket receives many collections.
+func TestRecordSnapshot(t *testing.T) {
+	tdb := testutils.SetupTestDB(t, "chart_mysql")
+	ds := NewDatastore(tdb.Conns(), tdb.Logger)
+
+	const day = 24 * time.Hour
+	d0 := time.Date(2026, 4, 21, 0, 0, 0, 0, time.UTC)
+	open := scdOpenSentinel
+
+	collect := func(t *testing.T, bucket time.Time, sets map[string][]uint) {
+		t.Helper()
+		bitmaps := make(map[string]*roaring.Bitmap, len(sets))
+		for id, hosts := range sets {
+			bitmaps[id] = chart.NewBitmap(hosts)
+		}
+		require.NoError(t, ds.RecordBucketData(t.Context(), "cve", bucket, day, api.SampleStrategySnapshot, bitmaps))
+	}
+	hostsAt := func(t *testing.T, at time.Time, entityIDs ...string) int {
+		t.Helper()
+		got, err := ds.GetSCDSnapshotAt(t.Context(), "cve", at, nil, entityIDs)
+		require.NoError(t, err)
+		return got
+	}
+	rowsOf := func(t *testing.T, entityID string) int {
+		t.Helper()
+		var n int
+		require.NoError(t, tdb.DB.GetContext(t.Context(), &n,
+			`SELECT COUNT(*) FROM host_scd_data WHERE dataset = 'cve' AND entity_id = ?`, entityID))
+		return n
+	}
+	// The reads rely on an entity's rows never overlapping.
+	requireSoundRows := func(t *testing.T) {
+		t.Helper()
+		var overlapping, backwards int
+		require.NoError(t, tdb.DB.GetContext(t.Context(), &overlapping, `
+			SELECT COUNT(*) FROM host_scd_data a
+			JOIN host_scd_data b ON b.dataset = a.dataset AND b.entity_id = a.entity_id AND b.id <> a.id
+			WHERE a.dataset = 'cve' AND a.valid_from < b.valid_to AND b.valid_from < a.valid_to`))
+		require.Zero(t, overlapping, "overlapping rows of one entity")
+		require.NoError(t, tdb.DB.GetContext(t.Context(), &backwards,
+			`SELECT COUNT(*) FROM host_scd_data WHERE valid_to < valid_from`))
+		require.Zero(t, backwards, "rows ending before they start")
+	}
+
+	cases := []struct {
+		name string
+		fn   func(t *testing.T)
+	}{
+		{"collections of one day leave one row holding the last set", func(t *testing.T) {
+			collect(t, d0, map[string][]uint{"CVE-A": {1}})
+			collect(t, d0, map[string][]uint{"CVE-A": {1, 2}})
+			collect(t, d0, map[string][]uint{"CVE-A": {3, 4, 5}})
+
+			require.Equal(t, 1, rowsOf(t, "CVE-A"))
+			require.Equal(t, 3, hostsAt(t, d0.Add(day)))
+		}},
+		{"a change on a later day keeps the earlier day's last set", func(t *testing.T) {
+			collect(t, d0, map[string][]uint{"CVE-A": {1}})
+			collect(t, d0, map[string][]uint{"CVE-A": {1, 2}})
+			collect(t, d0.Add(day), map[string][]uint{"CVE-A": {1, 2, 3}})
+			collect(t, d0.Add(day), map[string][]uint{"CVE-A": {7}})
+
+			require.Equal(t, 2, rowsOf(t, "CVE-A"))
+			require.Equal(t, 2, hostsAt(t, d0.Add(day)))
+			require.Equal(t, 1, hostsAt(t, d0.Add(2*day)))
+			requireSoundRows(t)
+		}},
+		{"a set that does not change for days stays one row", func(t *testing.T) {
+			for i := range 3 {
+				collect(t, d0.Add(time.Duration(i)*day), map[string][]uint{"CVE-A": {1, 2}})
+			}
+
+			require.Equal(t, 1, rowsOf(t, "CVE-A"))
+			for i := 1; i <= 3; i++ {
+				require.Equal(t, 2, hostsAt(t, d0.Add(time.Duration(i)*day)))
+			}
+		}},
+		{"an entity that loses its hosts and gets some back the same day is counted", func(t *testing.T) {
+			collect(t, d0, map[string][]uint{"CVE-A": {1}})
+			collect(t, d0, nil)
+			collect(t, d0, map[string][]uint{"CVE-A": {2, 3}})
+
+			require.Equal(t, 2, hostsAt(t, d0.Add(day)))
+			requireSoundRows(t)
+		}},
+		{"an entity that appears and loses its hosts the same day is not counted for it", func(t *testing.T) {
+			collect(t, d0, map[string][]uint{"CVE-A": {1}, "CVE-B": {9}})
+			collect(t, d0, map[string][]uint{"CVE-B": {9}})
+
+			require.Zero(t, hostsAt(t, d0.Add(day), "CVE-A"))
+			require.Equal(t, 1, hostsAt(t, d0.Add(day)))
+			requireSoundRows(t)
+		}},
+		{"an entity open since an earlier day that loses its hosts and gets some back the same day", func(t *testing.T) {
+			collect(t, d0, map[string][]uint{"CVE-A": {1, 2}})
+			collect(t, d0.Add(day), nil)
+			collect(t, d0.Add(day), map[string][]uint{"CVE-A": {3}})
+
+			require.Equal(t, 2, rowsOf(t, "CVE-A"))
+			require.Equal(t, 2, hostsAt(t, d0.Add(day)))
+			require.Equal(t, 1, hostsAt(t, d0.Add(2*day)))
+			requireSoundRows(t)
+		}},
+		{"an entity that loses its hosts is counted through the day before", func(t *testing.T) {
+			collect(t, d0, map[string][]uint{"CVE-A": {1, 2}})
+			collect(t, d0.Add(day), nil)
+
+			require.Equal(t, 2, hostsAt(t, d0.Add(day)))
+			require.Zero(t, hostsAt(t, d0.Add(2*day)))
+			requireSoundRows(t)
+		}},
+		{"the first day buckets after history written by the hour", func(t *testing.T) {
+			hour := func(h int) time.Time { return d0.Add(time.Duration(h) * time.Hour) }
+			for _, r := range []scdSeedRow{
+				// Changed during the day: its open row starts after the day's start.
+				{"CVE-A", []uint{1}, hour(-43), hour(3)},
+				{"CVE-A", []uint{1, 2}, hour(3), open},
+				// Open since an earlier day.
+				{"CVE-B", []uint{5}, hour(-17), open},
+				// Opened during the day, about to lose its hosts.
+				{"CVE-C", []uint{8}, hour(6), open},
+				// Lost its hosts during the day, about to get some back.
+				{"CVE-D", []uint{20}, hour(-30), hour(1)},
+				{"CVE-D", []uint{20, 21}, hour(1), hour(4)},
+				// Opened during the day and unchanged.
+				{"CVE-E", []uint{30}, hour(2), open},
+				// Its only row, from an earlier day, ended during the day; about to get hosts back.
+				{"CVE-F", []uint{50, 51}, hour(-40), hour(3)},
+			} {
+				tdb.InsertSCDRowWithHostIDs(t, "cve", r.entityID, r.hostIDs, r.validFrom, r.validTo)
+			}
+
+			collect(t, d0, map[string][]uint{"CVE-A": {1, 2, 3}, "CVE-B": {5, 6}, "CVE-D": {22, 23, 24}, "CVE-E": {30}, "CVE-F": {52}})
+			requireSoundRows(t)
+			for id, want := range map[string]int{"CVE-A": 3, "CVE-B": 2, "CVE-C": 0, "CVE-D": 3, "CVE-E": 1, "CVE-F": 1} {
+				require.Equal(t, want, hostsAt(t, d0.Add(day), id), id)
+			}
+			// The days before keep what the hourly rows said.
+			for id, want := range map[string]int{"CVE-A": 1, "CVE-B": 1, "CVE-C": 0, "CVE-D": 1, "CVE-E": 0, "CVE-F": 2} {
+				require.Equal(t, want, hostsAt(t, d0, id), id)
+			}
+			// So do the hours of the day the hourly rows already cover for entities that come back.
+			for id, want := range map[string]int{"CVE-D": 2, "CVE-F": 2} {
+				require.Equal(t, want, hostsAt(t, hour(2), id), id)
+			}
+
+			collect(t, d0, map[string][]uint{"CVE-A": {4}, "CVE-B": {5, 6}, "CVE-C": {8, 9}, "CVE-E": {30}, "CVE-F": {52}})
+			requireSoundRows(t)
+			for id, want := range map[string]int{"CVE-A": 1, "CVE-B": 2, "CVE-C": 2, "CVE-D": 0, "CVE-E": 1, "CVE-F": 1} {
+				require.Equal(t, want, hostsAt(t, d0.Add(day), id), id)
+			}
+
+			collect(t, d0.Add(day), map[string][]uint{"CVE-A": {4, 5}, "CVE-B": {5, 6}, "CVE-C": {8, 9}, "CVE-D": {40}, "CVE-E": {31, 32, 33}, "CVE-F": {52}})
+			requireSoundRows(t)
+			for id, want := range map[string]int{"CVE-A": 1, "CVE-B": 2, "CVE-C": 2, "CVE-D": 0, "CVE-E": 1, "CVE-F": 1} {
+				require.Equal(t, want, hostsAt(t, d0.Add(day), id), id)
+			}
+			for id, want := range map[string]int{"CVE-A": 2, "CVE-B": 2, "CVE-C": 2, "CVE-D": 1, "CVE-E": 3, "CVE-F": 1} {
+				require.Equal(t, want, hostsAt(t, d0.Add(2*day), id), id)
+			}
+		}},
+		// Lives here, not in its own top-level test, because those run in
+		// parallel and it shrinks the package's close batch.
+		{"open rows close across batches", func(t *testing.T) {
+			testRecordSnapshotClosesAcrossBatches(t, tdb, ds)
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			defer tdb.TruncateTables(t)
+			c.fn(t)
+		})
+	}
 }
 
 func testRecordSnapshotClosesAcrossBatches(t *testing.T, tdb *testutils.TestDB, ds *Datastore) {
