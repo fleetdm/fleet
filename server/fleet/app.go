@@ -1137,6 +1137,9 @@ type AppConfig struct {
 	// Note: In API responses, this is combined with Microsoft Entra settings from the database.
 	ConditionalAccess *ConditionalAccessSettings `json:"conditional_access,omitempty"`
 
+	// AIProvider is the customer's own AI provider for Fleet's generative AI features.
+	AIProvider AIProviderSettings `json:"ai_provider"`
+
 	// when true, strictDecoding causes the UnmarshalJSON method to return an
 	// error if there are unknown fields in the raw JSON.
 	strictDecoding bool
@@ -1175,6 +1178,10 @@ func (c *AppConfig) Obfuscate() {
 	// secret), so the API never leaks it but still signals it's set.
 	if c.MDM.AppleAccountProvisioning.Configured() || c.MDM.AppleAccountProvisioning.OAuthIdPClientSecret.Value != "" {
 		c.MDM.AppleAccountProvisioning.OAuthIdPClientSecret = optjson.SetString(MaskedPassword)
+	}
+	// The AI provider's API key lives in mdm_config_assets too, and a provider is only saved with a key.
+	if c.AIProvider.Configured() {
+		c.AIProvider.APIKey = MaskedPassword
 	}
 	// // TODO(hca): confirm that we're properly masking credentials in the new endpoints
 	// if c.Integrations.NDESSCEPProxy.Valid {

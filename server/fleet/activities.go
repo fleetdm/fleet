@@ -878,6 +878,25 @@ func (a ActivityTypeDisabledSSOFleetDesktop) ActivityName() string {
 	return "disabled_sso_fleet_desktop"
 }
 
+// ActivityTypeChangedAIProvider is emitted when the AI provider changes, including back to Fleet's AI.
+type ActivityTypeChangedAIProvider struct {
+	Provider string `json:"provider"`
+}
+
+func (a ActivityTypeChangedAIProvider) ActivityName() string {
+	return "changed_ai_provider"
+}
+
+// ActivityTypeEditedCustomAIProvider is emitted when the AI provider's API key or a model changes and the provider
+// doesn't.  It never carries the key.
+type ActivityTypeEditedCustomAIProvider struct {
+	Provider string `json:"provider"`
+}
+
+func (a ActivityTypeEditedCustomAIProvider) ActivityName() string {
+	return "edited_custom_ai_provider"
+}
+
 // ActivityTypeEditedAccountProvisioning is emitted whenever the Apple account
 // provisioning (Platform SSO) settings actually change. It carries no details:
 // the settings are global-only and the IdP client secret must never be logged.

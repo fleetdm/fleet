@@ -1948,6 +1948,51 @@ func TestGenerateOrgSettingsMicrosoftGraphCredentials(t *testing.T) {
 	assert.True(t, foundWarning, "expected a SecretWarning for microsoft_graph_credentials.client_secret")
 }
 
+func TestGenerateOrgSettingsAIProvider(t *testing.T) {
+	fleetClient := &MockClient{}
+	appConfig, err := fleetClient.GetAppConfig()
+	require.NoError(t, err)
+	appConfig.AIProvider = fleet.AIProviderSettings{
+		Provider: fleet.AIProviderOpenAI,
+		APIKey:   fleet.MaskedPassword,
+		Models:   fleet.AIProviderModels{Low: "gpt-low", High: "gpt-high"},
+	}
+
+	// The key never comes back from the API, so even --insecure writes a placeholder.
+	flagSet := flag.NewFlagSet("test", flag.ContinueOnError)
+	flagSet.Bool("insecure", true, "Output sensitive information in plaintext.")
+	cmd := &GenerateGitopsCommand{
+		Client:       fleetClient,
+		CLI:          cli.NewContext(&cli.App{}, flagSet, nil),
+		Messages:     Messages{},
+		FilesToWrite: make(map[string]any),
+		AppConfig:    appConfig,
+	}
+
+	orgSettingsRaw, err := cmd.generateOrgSettings()
+	require.NoError(t, err)
+	b, err := yamlMarshalRenamed(orgSettingsRaw)
+	require.NoError(t, err)
+	var orgSettings map[string]any
+	require.NoError(t, yaml.Unmarshal(b, &orgSettings))
+
+	aiProvider, ok := orgSettings["ai_provider"].(map[string]any)
+	require.True(t, ok, "ai_provider must be emitted under org_settings")
+	assert.Equal(t, "openai", aiProvider["provider"])
+	assert.Equal(t, map[string]any{"low": "gpt-low", "high": "gpt-high"}, aiProvider["models"])
+	key, ok := aiProvider["api_key"].(string)
+	require.True(t, ok)
+	assert.Contains(t, key, "GITOPS_COMMENT", "the key must be a TODO comment, not a value")
+	assert.NotContains(t, key, fleet.MaskedPassword)
+	assert.Contains(t, cmd.Messages.SecretWarnings, SecretWarning{Filename: "default.yml", Key: "ai_provider.api_key"})
+
+	// Fleet's AI isn't written out: omitting ai_provider is what selects it.
+	appConfig.AIProvider = fleet.AIProviderSettings{}
+	orgSettingsRaw, err = cmd.generateOrgSettings()
+	require.NoError(t, err)
+	assert.NotContains(t, orgSettingsRaw, "ai_provider")
+}
+
 func TestGenerateOrgSettingsMaskedGoogleCalendarApiKey(t *testing.T) {
 	// This test verifies that generateOrgSettings handles the case where
 	// api_key_json is masked (returned as "********" string instead of a map).

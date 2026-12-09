@@ -261,6 +261,7 @@ func getAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet.Se
 			MDM:               appConfig.MDM,
 			GitOpsConfig:      appConfig.GitOpsConfig,
 			ConditionalAccess: appConfig.ConditionalAccess,
+			AIProvider:        appConfig.AIProvider,
 		},
 		appConfigResponseFields: appConfigResponseFields{
 			UpdateInterval:         updateIntervalConfig,
@@ -1010,6 +1011,16 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 			"oauth_idp_token_url, oauth_idp_client_id, and oauth_idp_client_secret must all be set together, or all be empty")
 	}
 
+	// The AI provider's API key is stored encrypted in mdm_config_assets, never in the AppConfig JSON.  Omitting
+	// ai_provider in GitOps clears it.
+	if applyOpts.Overwrite {
+		appConfig.AIProvider = newAppConfig.AIProvider
+	}
+	aiProvider := newAIProviderUpdate(oldAppConfig.AIProvider, newAppConfig.AIProvider, &appConfig.AIProvider, applyOpts.Overwrite)
+	if err := aiProvider.validate(ctx, svc, invalid); err != nil {
+		return nil, err
+	}
+
 	// this is to handle the case where `apple_enable_release_device_manually: null` is
 	// passed in the request payload, which should be treated as "not present/not
 	// changed" by the PATCH. We should really try to find a more general way to
@@ -1230,6 +1241,10 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return nil, err
 	}
 
+	if err := aiProvider.check(ctx, svc); err != nil {
+		return nil, err
+	}
+
 	gcaPlan, err := svc.planVerifiedGoogleConditionalAccess(ctx, lic.IsPremium(), oldGoogleConditionalAccess,
 		appConfig.Integrations.GoogleConditionalAccess, gcaRequested, gcaKey, oldServerURL, appConfig.ServerSettings.ServerURL)
 	if err != nil {
@@ -1403,6 +1418,10 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		mergedAAP.OAuthIdPTokenURL.Value != oldAAP.OAuthIdPTokenURL.Value ||
 		mergedAAP.OAuthIdPClientID.Value != oldAAP.OAuthIdPClientID.Value
 
+	if err := aiProvider.persist(ctx, svc); err != nil {
+		return nil, err
+	}
+
 	// Mint the PSSO signing key and CA the first time the feature is configured.
 	// Idempotent: existing assets are preserved (never recreated on reconfigure),
 	// and they are deliberately kept when the feature is disabled so a later
@@ -1438,6 +1457,10 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	}
 
 	if err := svc.newFleetDesktopSSOActivity(ctx, oldAppConfig.FleetDesktop, appConfig.FleetDesktop); err != nil {
+		return nil, err
+	}
+
+	if err := aiProvider.newActivity(ctx, svc); err != nil {
 		return nil, err
 	}
 
