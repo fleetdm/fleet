@@ -1562,6 +1562,22 @@ secrets:
 		assert.Equal(t, filepath.Join(tmpDir, "docs/terms.md"), mdm["windows_eula"])
 	})
 
+	t.Run("yara_rules paths resolve relative to nested file", func(t *testing.T) {
+		gitops, tmpDir := setup(t, `
+server_settings:
+  server_url: https://fleet.example.com
+org_info:
+  contact_url: https://example.com/contact
+  org_name: Test Org
+yara_rules:
+  - path: ../lib/rule1.yar
+secrets:
+`)
+		rules := gitops.OrgSettings["yara_rules"].([]any)
+		require.Len(t, rules, 1)
+		assert.Equal(t, filepath.Join(tmpDir, "lib/rule1.yar"), rules[0].(map[string]any)["path"])
+	})
+
 	t.Run("absolute paths in nested file are untouched", func(t *testing.T) {
 		abs := "/etc/fleet/logo.png"
 		gitops, _ := setup(t, fmt.Sprintf(`

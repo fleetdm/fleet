@@ -1269,8 +1269,8 @@ ON DUPLICATE KEY UPDATE
   script_content_id = VALUES(script_content_id), id=LAST_INSERT_ID(id)
 `
 
-	const clearPendingExecutionsWithObsoleteScriptHSR = `DELETE FROM host_script_results WHERE
-		exit_code IS NULL AND (sync_request = 0 OR created_at >= NOW() - INTERVAL ? SECOND)
+	const cancelPendingExecutionsWithObsoleteScriptHSR = `UPDATE host_script_results SET canceled = 1 WHERE
+		exit_code IS NULL AND canceled = 0 AND (sync_request = 0 OR created_at >= NOW() - INTERVAL ? SECOND)
 		AND script_id = ? AND script_content_id != ?`
 
 	const loadAffectedHostsPendingExecutionsWithObsoleteScriptUA = `
@@ -1360,8 +1360,9 @@ ON DUPLICATE KEY UPDATE
 			}
 			scriptID, _ := insertRes.LastInsertId()
 
-			if _, err := tx.ExecContext(ctx, clearPendingExecutionsWithObsoleteScriptHSR, int(constants.MaxServerWaitTime.Seconds()), scriptID, contentID); err != nil {
-				return ctxerr.Wrapf(ctx, err, "clear obsolete pending script executions with name %q", s.Name)
+			// Cancel instead of delete so batch runs list the host as canceled.
+			if _, err := tx.ExecContext(ctx, cancelPendingExecutionsWithObsoleteScriptHSR, int(constants.MaxServerWaitTime.Seconds()), scriptID, contentID); err != nil {
+				return ctxerr.Wrapf(ctx, err, "cancel obsolete pending script executions with name %q", s.Name)
 			}
 
 			var affectedHosts []uint

@@ -1368,6 +1368,10 @@ func testBatchSetSoftwareInstallers(t *testing.T, ds *Datastore) {
 	require.NotNil(t, softwareInstallers[0].TitleID)
 	require.Equal(t, "https://example.com", softwareInstallers[0].URL)
 	require.Equal(t, maintainedApp.ID, *softwareInstallers[0].FleetMaintainedAppID)
+	// package_id alias is hydrated on the batch result. Removing the loop in
+	// GetSoftwareInstallers would leave PackageID at 0 while InstallerID is set.
+	require.NotZero(t, softwareInstallers[0].InstallerID)
+	require.Equal(t, softwareInstallers[0].InstallerID, softwareInstallers[0].PackageID, "PackageID alias should mirror InstallerID")
 	assertSoftware([]fleet.SoftwareTitle{
 		{Name: ins0, Source: "apps", ExtensionFor: ""},
 	})

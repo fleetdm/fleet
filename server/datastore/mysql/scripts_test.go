@@ -67,6 +67,7 @@ func TestScripts(t *testing.T) {
 		{"CleanupHostScriptResultsQueryPlan", testCleanupHostScriptResultsQueryPlan},
 		{"BatchScriptCancelWithLateResults", testBatchScriptCancelWithLateResults},
 		{"CleanupScriptContentsKeepsAppStoreAppScripts", testCleanupScriptContentsKeepsAppStoreAppScripts},
+		{"BatchSetScriptsCancelsRunningScript", testBatchSetScriptsCancelsRunningScript},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -3994,4 +3995,84 @@ func testCleanupScriptContentsKeepsAppStoreAppScripts(t *testing.T, ds *Datastor
 	var contents []string
 	require.NoError(t, sqlx.SelectContext(ctx, ds.reader(ctx), &contents, `SELECT contents FROM script_contents ORDER BY contents`))
 	require.Equal(t, []string{"new body", "post body", "shared body", "uninstall body"}, contents)
+}
+
+func testBatchSetScriptsCancelsRunningScript(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "user1", "user@example.com", true)
+	tm, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+
+	cases := []struct {
+		name   string
+		teamID *uint
+	}{
+		{"batch edit cancels script on unassigned", nil},
+		{"batch edit cancels script on fleet", &tm.ID},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			set, err := ds.BatchSetScripts(ctx, c.teamID, []*fleet.Script{{Name: "changed.sh", ScriptContents: "echo v1"}})
+			require.NoError(t, err)
+			hostFinished := test.NewHost(t, ds, fmt.Sprintf("finished%d", i), fmt.Sprintf("10.0.%d.1", i), fmt.Sprintf("finishedkey%d", i), fmt.Sprintf("finisheduuid%d", i), time.Now())
+			hostRunning := test.NewHost(t, ds, fmt.Sprintf("running%d", i), fmt.Sprintf("10.0.%d.2", i), fmt.Sprintf("runningkey%d", i), fmt.Sprintf("runninguuid%d", i), time.Now())
+
+			test.SetOrbitEnrollment(t, hostFinished, ds)
+			test.SetOrbitEnrollment(t, hostRunning, ds)
+			if c.teamID != nil {
+				err = ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(c.teamID, []uint{hostFinished.ID, hostRunning.ID}))
+				require.NoError(t, err)
+			}
+
+			// batch run the script on two hosts and report a result for the first one, the second one is still running
+			batchID, err := ds.NewBatchScriptExecution(ctx, &user.ID, set[0].ID, []uint{hostFinished.ID, hostRunning.ID})
+			require.NoError(t, err)
+			err = ds.RunScheduledBatchActivity(ctx, batchID)
+			require.NoError(t, err)
+			finishedUpcoming, err := ds.listUpcomingHostScriptExecutions(ctx, hostFinished.ID, false)
+			require.NoError(t, err)
+			require.Len(t, finishedUpcoming, 1)
+			runningUpcoming, err := ds.listUpcomingHostScriptExecutions(ctx, hostRunning.ID, false)
+			require.NoError(t, err)
+			require.Len(t, runningUpcoming, 1)
+			_, _, err = ds.SetHostScriptExecutionResult(ctx, &fleet.HostScriptResultPayload{HostID: hostFinished.ID, ExecutionID: finishedUpcoming[0].ExecutionID, ExitCode: 0}, nil)
+			require.NoError(t, err)
+
+			// batch set the script with new contents, the unfinished execution should be canceled and the finished execution should not change
+			_, err = ds.BatchSetScripts(ctx, c.teamID, []*fleet.Script{{Name: "changed.sh", ScriptContents: "echo v2"}})
+			require.NoError(t, err)
+			finishedResult, err := ds.getHostScriptExecutionResultDB(ctx, ds.reader(ctx), finishedUpcoming[0].ExecutionID, scriptExecutionSearchOpts{IncludeCanceled: true})
+			require.NoError(t, err)
+			require.NotNil(t, finishedResult.ExitCode)
+			require.Equal(t, int64(0), *finishedResult.ExitCode)
+			require.False(t, finishedResult.Canceled)
+			runningResult, err := ds.getHostScriptExecutionResultDB(ctx, ds.reader(ctx), runningUpcoming[0].ExecutionID, scriptExecutionSearchOpts{IncludeCanceled: true})
+			require.NoError(t, err)
+			require.Nil(t, runningResult.ExitCode)
+			require.True(t, runningResult.Canceled)
+
+			// get the batch summary and host lists, the running host should be canceled and no host should be pending
+			summary, err := ds.ListBatchScriptExecutions(ctx, fleet.BatchExecutionStatusFilter{ExecutionID: &batchID})
+			require.NoError(t, err)
+			require.Equal(t, uint(2), *summary[0].NumTargeted)
+			require.Equal(t, uint(0), *summary[0].NumPending)
+			require.Equal(t, uint(1), *summary[0].NumRan)
+			require.Equal(t, uint(0), *summary[0].NumErrored)
+			require.Equal(t, uint(1), *summary[0].NumCanceled)
+			canceledHosts := listHostsCheckCount(t, ds, fleet.TeamFilter{User: test.UserAdmin}, fleet.HostListOptions{
+				BatchScriptExecutionIDFilter:     &batchID,
+				BatchScriptExecutionStatusFilter: fleet.BatchScriptExecutionCanceled,
+			}, 1)
+			require.Equal(t, hostRunning.ID, canceledHosts[0].ID)
+			ranHosts := listHostsCheckCount(t, ds, fleet.TeamFilter{User: test.UserAdmin}, fleet.HostListOptions{
+				BatchScriptExecutionIDFilter:     &batchID,
+				BatchScriptExecutionStatusFilter: fleet.BatchScriptExecutionRan,
+			}, 1)
+			require.Equal(t, hostFinished.ID, ranHosts[0].ID)
+			listHostsCheckCount(t, ds, fleet.TeamFilter{User: test.UserAdmin}, fleet.HostListOptions{
+				BatchScriptExecutionIDFilter:     &batchID,
+				BatchScriptExecutionStatusFilter: fleet.BatchScriptExecutionPending,
+			}, 0)
+		})
+	}
 }

@@ -2392,6 +2392,7 @@ func generateSoftwareForValidation(client generateGitopsClient, appConfig *fleet
 					InstallerID: pkg.InstallerID,
 					HashSHA256:  pkg.HashSHA256,
 				}
+				installer.HydrateIDAlias()
 				if pkg.PackageURL != nil {
 					installer.URL = *pkg.PackageURL
 				}

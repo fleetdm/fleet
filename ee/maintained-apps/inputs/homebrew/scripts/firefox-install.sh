@@ -244,14 +244,14 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	exit 1
 fi
 detach_dmg "$MOUNT_POINT"
-FIREFOX_PROFILES=$(firefox_profiles_in_use 'org.mozilla.firefox')
-quit_and_track_application 'org.mozilla.firefox' || exit 1
-restore_firefox_session_once 'org.mozilla.firefox' "$FIREFOX_PROFILES"
 rm -rf "$APPDIR/.Firefox.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/Firefox.app" "$APPDIR/.Firefox.app.fleet-new"; then
 	rm -rf "$APPDIR/.Firefox.app.fleet-new"
 	exit 1
 fi
+FIREFOX_PROFILES=$(firefox_profiles_in_use 'org.mozilla.firefox')
+quit_and_track_application 'org.mozilla.firefox' || { rm -rf "$APPDIR/.Firefox.app.fleet-new"; exit 1; }
+restore_firefox_session_once 'org.mozilla.firefox' "$FIREFOX_PROFILES"
 if [ -d "$APPDIR/Firefox.app" ] && ! mv "$APPDIR/Firefox.app" "$TMPDIR/Firefox.app.bkp"; then
 	rm -rf "$APPDIR/.Firefox.app.fleet-new"
 	exit 1
