@@ -989,6 +989,8 @@ Minimum time since a certificate was removed from a host before Fleet's hourly c
 
 How long an SSO authentication process can take between initiation and callback. Applies to both users logging into the Fleet web UI and end users during MDM enrollment.
 
+For Windows zero-touch sign-ins, Fleet allows 60 minutes, even if this is set lower. If you set a longer value, Fleet uses it.
+
 > Note: Once logged in, `session_duration` determines how long a user stays logged into Fleet.
 
 - Default value: `15m` (15 minutes)
