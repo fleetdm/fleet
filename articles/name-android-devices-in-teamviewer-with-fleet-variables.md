@@ -96,6 +96,6 @@ TeamViewer uses `partnerListDeviceName` when it adds a device. <!-- TODO: confir
 <meta name="articleTitle" value="Name Android devices in TeamViewer with Fleet variables">
 <meta name="authorFullName" value="[author name]">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="[2026-12-09]">
+<meta name="publishedOn" value="2026-12-09">
 <meta name="category" value="guides">
 <meta name="description" value="Use Fleet variables, like serial number or a custom host vital, to set the name TeamViewer shows for each Android device.">
