@@ -4281,7 +4281,7 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
 }
 ```
 
-> Note: `geolocation` requires a [GeoIP database](https://fleetdm.com/docs/deploying/configuration#geoip). This endpoint always returns the location based on the host's public IP (`"source": "public_ip"`). To see the exact location of a locked iOS/iPadOS host, use the [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) endpoint. `region_iso` is the host's state or region code (for example, `NY`). It's omitted when it isn't available.
+> Note: `geolocation` requires a [GeoIP database](https://fleetdm.com/docs/configuration/fleet-server-configuration#geoip). `region_iso` is the host's state or region code (for example, `NY`). It's omitted when it isn't available. This endpoint always returns the location based on the host's public IP (`"source": "public_ip"`). To see the exact location of a locked iOS/iPadOS host, use [Get host](#get-host).
 
 > Note: `disk_encryption_enabled` is omitted when Fleet doesn't know the host's disk encryption status, such as when the host hasn't reported it yet. It's also omitted for Linux hosts that report their root volume as unencrypted, because Fleet can't confirm that a Linux host's disk is unencrypted.
 
