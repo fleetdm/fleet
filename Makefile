@@ -222,7 +222,7 @@ serve:
 		./build/fleet serve $(FORWARDED_ARGS); \
 	else \
 		if ! [[ -f ~/.fleet/last-serve-invocation ]]; then \
-			echo "./build/fleet serve --server_address=localhost:8080 --dev --dev_license" > ~/.fleet/last-serve-invocation; \
+			echo "./build/fleet serve --server_address=localhost:8080 --dev --dev_license --server_private_key=insecure-serve-dev-private-key-00" > ~/.fleet/last-serve-invocation; \
 		fi; \
 		cat ~/.fleet/last-serve-invocation; \
 		$$(cat ~/.fleet/last-serve-invocation); \
