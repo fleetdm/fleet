@@ -559,6 +559,10 @@ compare_metric_set() {
     # low coverage was averaged over only part of the window — mark it.
     local cov_path=""
     case "$path" in
+      # The worst reader's lag: the coverage of the reader it came from.
+      "reduce .rds_readers_extended[]?.aurora_replica_lag.Maximum"*)
+        cov_path='(reduce .rds_readers_extended[]? as $r (null; if $r.aurora_replica_lag.Maximum != null
+          and (. == null or $r.aurora_replica_lag.Maximum > .aurora_replica_lag.Maximum) then $r else . end)).aurora_replica_lag.data_coverage' ;;
       *.Average|*.Maximum|*.Minimum|*.Sum) cov_path="${path%.*}.data_coverage" ;;
     esac
 

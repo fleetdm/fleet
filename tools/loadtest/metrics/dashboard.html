@@ -190,43 +190,44 @@
  *        the check (verdict.failed_checks), the card is an alert whatever the change.
  * dir: 'invert' (decrease is bad) | 'info' (context only, never graded)
  * zero: going 0 -> non-zero is always an alert
+ * goalZero: any value above 0 (and below abs) is at least a warning, whatever the trend
  * lb: path of a lower bound (cron unfinished_s) used instead when it is larger
  * ======================================================================= */
 const REGISTRY = [
-  { group: 'Fleet Server', name: 'Fleet CPU', path: 'fleet_server.cpu_utilization.Average', unit: '%', warn: 10, alert: 30, abs: 80, floor: 5 },
+  { group: 'Fleet Server', name: 'Fleet CPU', path: 'fleet_server.cpu_utilization.Average', unit: '%', warn: 10, alert: 30, abs: 80, floor: 5, check: 'fleet_server_cpu_avg' },
   { group: 'Fleet Server', name: 'Fleet CPU (max)', path: 'fleet_server.cpu_utilization.Maximum', unit: '%', warn: 20, alert: 40, floor: 5 },
-  { group: 'Fleet Server', name: 'Fleet Memory', path: 'fleet_server.memory_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 80, floor: 5 },
-  { group: 'Fleet Server', name: 'Fleet CPU (hottest task)', path: 'fleet_server.per_task.cpu.max_pct', unit: '%', warn: 20, alert: 40, abs: 95, floor: 5 },
-  { group: 'Fleet Server', name: 'Fleet Memory (hottest task)', path: 'fleet_server.per_task.memory.max_pct', unit: '%', warn: 20, alert: 40, abs: 90, floor: 5 },
+  { group: 'Fleet Server', name: 'Fleet Memory', path: 'fleet_server.memory_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 80, floor: 5, check: 'fleet_server_memory_avg' },
+  { group: 'Fleet Server', name: 'Fleet CPU (hottest task)', path: 'fleet_server.per_task.cpu.max_pct', unit: '%', warn: 20, alert: 40, abs: 95, floor: 5, check: 'fleet_hottest_cpu' },
+  { group: 'Fleet Server', name: 'Fleet Memory (hottest task)', path: 'fleet_server.per_task.memory.max_pct', unit: '%', warn: 20, alert: 40, abs: 90, floor: 5, check: 'fleet_hottest_memory' },
   { group: 'Fleet Server', name: 'Fleet Tasks Below Desired', path: 'fleet_server.task_availability.below_desired_minutes', unit: 'min', zero: true, check: 'fleet_tasks_below_desired' },
   { group: 'Fleet Server', name: 'Fleet Containers', path: 'fleet_server.task_counts.runningCount', unit: '', dir: 'info' },
 
-  { group: 'Loadtest', name: 'Loadtest CPU', path: 'loadtest_containers.cpu_utilization.Average', unit: '%', warn: 20, alert: 40, abs: 90, floor: 5 },
-  { group: 'Loadtest', name: 'Loadtest Memory', path: 'loadtest_containers.memory_utilization.Average', unit: '%', warn: 20, alert: 40, abs: 90, floor: 5 },
+  { group: 'Loadtest', name: 'Loadtest CPU', path: 'loadtest_containers.cpu_utilization.Average', unit: '%', warn: 20, alert: 40, abs: 90, floor: 5, check: 'loadtest_cpu_avg' },
+  { group: 'Loadtest', name: 'Loadtest Memory', path: 'loadtest_containers.memory_utilization.Average', unit: '%', warn: 20, alert: 40, abs: 90, floor: 5, check: 'loadtest_memory_avg' },
   { group: 'Loadtest', name: 'Loadtest Tasks Below Desired', path: 'loadtest_containers.task_availability.below_desired_minutes', unit: 'min', zero: true, check: 'osquery_perf_tasks_below_desired' },
   { group: 'Loadtest', name: 'Loadtest Containers', path: 'loadtest_containers.task_counts.runningCount', unit: '', dir: 'info' },
 
   // CPU/Memory are service-wide averages across every running container; the
   // hottest-task rows are what reveal an unevenly loaded instance.
-  { group: 'apns-mock', name: 'apns-mock CPU', path: 'apns_mock.cpu_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 90, floor: 5 },
-  { group: 'apns-mock', name: 'apns-mock Memory', path: 'apns_mock.memory_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 80, floor: 5 },
-  { group: 'apns-mock', name: 'apns-mock CPU (hottest task)', path: 'apns_mock.per_task.cpu.max_pct', unit: '%', warn: 20, alert: 40, abs: 95, floor: 5 },
-  { group: 'apns-mock', name: 'apns-mock Memory (hottest task)', path: 'apns_mock.per_task.memory.max_pct', unit: '%', warn: 20, alert: 40, abs: 90, floor: 5 },
+  { group: 'apns-mock', name: 'apns-mock CPU', path: 'apns_mock.cpu_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 90, floor: 5, check: 'apns_mock_cpu_avg' },
+  { group: 'apns-mock', name: 'apns-mock Memory', path: 'apns_mock.memory_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 80, floor: 5, check: 'apns_mock_memory_avg' },
+  { group: 'apns-mock', name: 'apns-mock CPU (hottest task)', path: 'apns_mock.per_task.cpu.max_pct', unit: '%', warn: 20, alert: 40, abs: 95, floor: 5, check: 'apns_mock_hottest_task_cpu' },
+  { group: 'apns-mock', name: 'apns-mock Memory (hottest task)', path: 'apns_mock.per_task.memory.max_pct', unit: '%', warn: 20, alert: 40, abs: 90, floor: 5, check: 'apns_mock_hottest_task_memory' },
   { group: 'apns-mock', name: 'apns-mock Containers', path: 'apns_mock.task_counts.runningCount', unit: '', dir: 'info' },
   { group: 'apns-mock', name: 'apns-mock Traffic TX/h', path: 'apns_mock.network.network_tx_bytes.Sum', unit: 'bytes', dir: 'info', rate: true },
-  { group: 'apns-mock', name: 'apns-mock Stops', path: 'apns_mock.container_health.abnormal_stops', unit: '', zero: true },
+  { group: 'apns-mock', name: 'apns-mock Stops', path: 'apns_mock.container_health.abnormal_stops', unit: '', zero: true, check: 'apns_mock_abnormal_stops' },
 
-  { group: 'apns-mock Redis', name: 'apns Redis CPU', path: 'apns_mock_redis.0.cpu_utilization.Average', unit: '%', warn: 20, alert: 40, abs: 80, floor: 5 },
+  { group: 'apns-mock Redis', name: 'apns Redis CPU', path: 'apns_mock_redis.0.cpu_utilization.Average', unit: '%', warn: 20, alert: 40, abs: 80, floor: 5, check: 'apns_mock_redis_cpu_avg' },
   { group: 'apns-mock Redis', name: 'apns Redis CPU (max)', path: 'apns_mock_redis.0.cpu_utilization.Maximum', unit: '%', warn: 20, alert: 40, floor: 5 },
-  { group: 'apns-mock Redis', name: 'apns Redis Memory', path: 'apns_mock_redis.0.memory_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 70, floor: 5 },
+  { group: 'apns-mock Redis', name: 'apns Redis Memory', path: 'apns_mock_redis.0.memory_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 70, floor: 5, check: 'apns_mock_redis_memory_avg' },
   { group: 'apns-mock Redis', name: 'apns Redis Conns', path: 'apns_mock_redis.0.curr_connections.Average', unit: '', warn: 50, alert: 100, floor: 5 },
   { group: 'apns-mock Redis', name: 'apns Redis Pending Items', path: 'apns_mock_redis.0.curr_items.Average', unit: '', warn: 50, alert: 100, floor: 100 },
-  { group: 'apns-mock Redis', name: 'apns Redis Evictions/h', path: 'apns_mock_redis.0.evictions.Sum', unit: '', zero: true, rate: true },
+  { group: 'apns-mock Redis', name: 'apns Redis Evictions/h', path: 'apns_mock_redis.0.evictions.Sum', unit: '', zero: true, rate: true, check: 'apns_mock_redis_evictions' },
   { group: 'apns-mock Redis', name: 'apns Redis String Cmds/h', path: 'apns_mock_redis.0.string_based_cmds.Sum', unit: '', dir: 'info', rate: true },
   { group: 'apns-mock Redis', name: 'apns Redis PubSub Cmds/h', path: 'apns_mock_redis.0.pubsub_based_cmds.Sum', unit: '', dir: 'info', rate: true },
 
-  { group: 'RDS Writer', name: 'Writer CPU', path: 'rds_writer.cpu_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 80, floor: 5 },
-  { group: 'RDS Writer', name: 'Writer CPU (max)', path: 'rds_writer.cpu_utilization.Maximum', unit: '%', warn: 20, alert: 40, abs: 95, floor: 5 },
+  { group: 'RDS Writer', name: 'Writer CPU', path: 'rds_writer.cpu_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 80, floor: 5, check: 'writer_cpu_avg' },
+  { group: 'RDS Writer', name: 'Writer CPU (max)', path: 'rds_writer.cpu_utilization.Maximum', unit: '%', warn: 20, alert: 40, abs: 95, floor: 5, check: 'writer_cpu_max' },
   { group: 'RDS Writer', name: 'Writer Connections', path: 'rds_writer.database_connections.Average', unit: '', warn: 50, alert: 100, floor: 50 },
   { group: 'RDS Writer', name: 'Writer Read IOPS', path: 'rds_writer.read_iops.Average', unit: '', warn: 50, alert: 100, floor: 200 },
   { group: 'RDS Writer', name: 'Writer Write IOPS', path: 'rds_writer.write_iops.Average', unit: '', warn: 20, alert: 40, floor: 300 },
@@ -236,8 +237,8 @@ const REGISTRY = [
   { group: 'RDS Writer', name: 'Select Latency', path: 'rds_writer_extended.select_latency.Average', unit: 'ms', warn: 50, alert: 100, floor: 2 },
   { group: 'RDS Writer', name: 'Insert Latency', path: 'rds_writer_extended.insert_latency.Average', unit: 'ms', warn: 25, alert: 50, floor: 2 },
   { group: 'RDS Writer', name: 'DML Latency', path: 'rds_writer_extended.dml_latency.Average', unit: 'ms', warn: 25, alert: 50, floor: 2 },
-  { group: 'RDS Writer', name: 'Active Sessions', path: 'rds_writer_extended.threads_running.average', unit: '', warn: 25, alert: 50, floor: 2 },
-  { group: 'RDS Writer', name: 'IOPS Utilization', path: 'rds_writer_extended.iops_utilization.utilization_pct', unit: '%', warn: 15, alert: 30, abs: 80, floor: 5 },
+  { group: 'RDS Writer', name: 'Active Sessions', path: 'rds_writer_extended.threads_running.average', unit: '', warn: 25, alert: 50, floor: 2, check: 'writer_threads_running' },
+  { group: 'RDS Writer', name: 'IOPS Utilization', path: 'rds_writer_extended.iops_utilization.utilization_pct', unit: '%', warn: 15, alert: 30, abs: 80, floor: 5, check: 'iops_utilization' },
   { group: 'RDS Writer', name: 'Row-lock Waits (peak)', path: 'rds_writer_extended.row_lock_waits.peak_sessions', unit: '', warn: 50, alert: 100, floor: 5 },
   { group: 'RDS Writer', name: 'Row-lock Stall (longest)', path: 'rds_writer_extended.row_lock_waits.longest_stall_seconds', unit: 's', warn: 50, alert: 100, abs: 30, floor: 5, zero: true, check: 'row_lock_stall' },
   { group: 'RDS Writer', name: 'Row-lock Wait (longest)', path: 'rds_writer_extended.row_lock_waits.longest_wait_seconds', unit: 's', warn: 50, alert: 100, abs: 30, floor: 5, check: 'row_lock_wait' },
@@ -251,8 +252,8 @@ const REGISTRY = [
   { group: 'RDS Readers', name: 'Reader 2 CPU', path: 'rds_readers.1.cpu_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 90, floor: 5 },
   { group: 'RDS Readers', name: 'Reader 2 Connections', path: 'rds_readers.1.database_connections.Average', unit: '', warn: 50, alert: 100, floor: 50 },
 
-  { group: 'Redis', name: 'Redis CPU', path: 'redis.0.cpu_utilization.Average', unit: '%', warn: 20, alert: 40, abs: 80, floor: 5 },
-  { group: 'Redis', name: 'Redis Memory', path: 'redis.0.memory_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 70, floor: 5 },
+  { group: 'Redis', name: 'Redis CPU', path: 'redis.0.cpu_utilization.Average', unit: '%', warn: 20, alert: 40, abs: 80, floor: 5, check: 'redis_cpu_avg' },
+  { group: 'Redis', name: 'Redis Memory', path: 'redis.0.memory_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 70, floor: 5, check: 'redis_memory_avg' },
   { group: 'Redis', name: 'Redis Connections', path: 'redis_extended.0.curr_connections.Average', unit: '', warn: 50, alert: 100, floor: 50 },
   { group: 'Redis', name: 'Redis Evictions/h', path: 'redis_extended.0.evictions.Sum', unit: '', zero: true, rate: true },
   { group: 'Redis', name: 'Redis Cache Hit Rate', path: 'redis_extended.0.cache_hit_rate.Average', unit: '%', warn: 5, alert: 15, dir: 'invert', floor: 5 },
@@ -273,19 +274,19 @@ const REGISTRY = [
   { group: 'ALB', name: 'New Conns/h', path: 'alb.new_connections.Sum', unit: '', warn: 50, alert: 100, floor: 1000, rate: true },
   { group: 'ALB', name: 'Traffic/h', path: 'alb.processed_bytes.Sum', unit: 'bytes', dir: 'info', rate: true },
 
-  { group: 'Errors & Restarts', name: 'Fleet Errors/4h', path: 'fleet_server_errors.judged_count', fallbackPath: 'fleet_server_errors.error_count', scale: 4, rate: true, unit: '', warn: 50, alert: 100, abs: 1000, floor: 50, check: 'fleet_errors' },
+  { group: 'Errors & Restarts', name: 'Fleet Errors/4h', path: 'fleet_server_errors.judged_count', fallbackPath: 'fleet_server_errors.error_count', scale: 4, rate: true, unit: '', warn: 50, alert: 100, abs: 1000, floor: 50, goalZero: true, check: 'fleet_errors' },
   { group: 'Errors & Restarts', name: 'Context Canceled/h', path: 'context_canceled.total', unit: '', warn: 50, alert: 100, floor: 60, rate: true },
-  { group: 'Errors & Restarts', name: 'Container Stops', path: 'container_health.abnormal_stops', unit: '', zero: true },
-  { group: 'Errors & Restarts', name: 'Fleet Container Stops', path: 'container_health.fleet_abnormal_stops', unit: '', zero: true },
-  { group: 'Errors & Restarts', name: 'Failed Health Checks', path: 'container_health.failed_health_checks', unit: '', zero: true },
-  { group: 'Errors & Restarts', name: 'Placement Failures', path: 'container_health.unable_to_place', unit: '', zero: true },
+  { group: 'Errors & Restarts', name: 'Container Stops', path: 'container_health.abnormal_stops', unit: '', zero: true, check: 'abnormal_stops' },
+  { group: 'Errors & Restarts', name: 'Fleet Container Stops', path: 'container_health.fleet_abnormal_stops', unit: '', zero: true, check: 'fleet_abnormal_stops' },
+  { group: 'Errors & Restarts', name: 'Failed Health Checks', path: 'container_health.failed_health_checks', unit: '', zero: true, check: 'failed_health_checks' },
+  { group: 'Errors & Restarts', name: 'Placement Failures', path: 'container_health.unable_to_place', unit: '', zero: true, check: 'placement_failure_events' },
   { group: 'Errors & Restarts', name: 'OOM Kills', path: 'container_health.stop_kinds.oom', unit: '', zero: true },
 
   // Software installer downloads (ALB access logs + Fleet logs); fleetdm/fleet#51086.
   { group: 'Installers', name: 'Installer GB/h', path: 'egress.gb_per_hour', unit: '', warn: 50, alert: 100, floor: 0.5 },
   { group: 'Installers', name: 'Repeating Hosts', path: 'egress.repeating_hosts_pct', unit: '%', warn: 50, alert: 100, floor: 5 },
   { group: 'Installers', name: 'Est. CDN USD/day', path: 'egress.est_cdn_cost.usd_per_day', unit: '', warn: 50, alert: 100, floor: 5 },
-  { group: 'Installers', name: 'Re-downloads est. CDN USD/day', path: 'egress.est_cdn_cost.repeats_usd_per_day', unit: '', warn: 50, alert: 100, abs: 50, floor: 5 },
+  { group: 'Installers', name: 'Re-downloads est. CDN USD/day', path: 'egress.est_cdn_cost.repeats_usd_per_day', unit: '', warn: 50, alert: 100, abs: 50, floor: 5, check: 'installer_redownloads' },
 
   // Cron timings from the Fleet log group. Any other schedule or job is
   // chartable via the raw path cron_jobs.<schedule>.<job>.max_s.
@@ -313,20 +314,32 @@ function esc(s) {
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function getPath(obj, path) {
-  const segs = path.split('.');
+function rawPath(obj, path) {
   let cur = obj;
-  for (let i = 0; i < segs.length; i++) {
-    const seg = segs[i];
+  for (const seg of path.split('.')) {
     if (cur == null) return null;
-    if (seg === '*') {
-      const rest = segs.slice(i + 1).join('.');
-      const vals = (Array.isArray(cur) ? cur : []).map((el) => getPath(el, rest)).filter((v) => v != null);
-      return vals.length ? Math.max(...vals) : null;
-    }
     cur = /^\d+$/.test(seg) ? (Array.isArray(cur) ? cur[+seg] : null) : cur[seg];
   }
+  return cur;
+}
+
+function getPath(obj, path) {
+  const cur = rawPath(obj, resolvePath(obj, path));
   return (typeof cur === 'number' && isFinite(cur)) ? cur : null;
+}
+
+/* '*' becomes the index of the array element with the largest value (the worst reader), so
+ * the same element's other fields, such as its data_coverage, can be read with it. */
+function resolvePath(obj, path) {
+  const m = /^(.*?)\.\*\.(.*)$/.exec(path);
+  if (!m) return path;
+  const arr = rawPath(obj, m[1]);
+  let best = -1, bestVal = null;
+  (Array.isArray(arr) ? arr : []).forEach((el, i) => {
+    const v = getPath(el, m[2]);
+    if (v != null && (bestVal == null || v > bestVal)) { best = i; bestVal = v; }
+  });
+  return best < 0 ? path : m[1] + '.' + best + '.' + m[2];
 }
 
 function intervalHours(interval) {
@@ -398,7 +411,6 @@ function cronPartial(data) {
 /* Build the chronological series for a metric across the selected runs. */
 function buildSeries(metric) {
   const isCron = /^(cron_|vuln_phases\.)/.test(metric.path);
-  const covP = coveragePath(metric.path);
   return state.runs
     .filter((r) => state.selected.has(r.id))
     .map((r) => {
@@ -410,6 +422,7 @@ function buildSeries(metric) {
       if (lbVal != null && (value == null || lbVal > value)) { value = lbVal; lowerBound = true; }
       if (value != null && metric.scale) value = value * metric.scale;
       if (value != null && metric.rate) value = value / r.hours;
+      const covP = coveragePath(resolvePath(r.data, metric.path));
       const cov = covP ? getPath(r.data, covP) : null;
       const verdict = r.data.verdict || {};
       // A judged value (what's left after the known issues) below abs keeps its own grade.
@@ -434,6 +447,11 @@ function grade(metric, series) {
   const g = gradeChange(metric, series);
   // The collector failed the newest run on this check: an alert even if the value didn't rise.
   if (lastPt && lastPt.failed) return { status: 'alert', deltaLabel: 'failed' + (g.deltaLabel ? ', ' + g.deltaLabel : '') };
+  // Above a goal of 0 is a warning even when the value didn't rise (compare's ⚠️).
+  if (metric.goalZero && lastPt && lastPt.value > 0 && (metric.abs == null || lastPt.value < metric.abs)) {
+    if (g.status !== 'alert') g.status = 'warn';
+    if (!g.deltaLabel) g.deltaLabel = 'above 0';
+  }
   const pts = series.filter((p) => p.value != null);
   if (pts.length < 2 || !g.deltaLabel) return g;
   const prev = pts[pts.length - 2], last = pts[pts.length - 1];
@@ -643,7 +661,7 @@ function renderOverview() {
     div.innerHTML =
       '<div class="name">' + c.m.group + ' · ' + c.m.name + '</div>' +
       '<div class="row"><span class="val">' + (c.lastLb ? '≥' : '') + fmtVal(c.lastVal, c.m.unit) + '</span>' +
-      '<span class="delta d-' + s + '">' + (c.g.deltaLabel || (c.g.status === 'info' ? 'info' : '')) + '</span></div>' +
+      '<span class="delta d-' + s + '">' + esc(c.g.deltaLabel || (c.g.status === 'info' ? 'info' : '')) + '</span></div>' +
       sparkline(c.series, c.g.status);
     div.onclick = () => { state.metric = c.m; state.view = 'detail'; renderAll(); };
     grid.appendChild(div);

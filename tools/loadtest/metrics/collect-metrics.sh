@@ -3516,7 +3516,7 @@ check_threshold "ALB Requests data coverage"     '.alb.request_count.data_covera
 writer_vcpus=$(jq -r '.rds_writer_extended.threads_running.vcpus // 0' "$OUTPUT")
 if [[ "$writer_vcpus" -gt 0 ]]; then
   check_threshold "RDS Writer Threads Running (vCPUs=$writer_vcpus)" \
-    '.rds_writer_extended.threads_running.average' lt "$writer_vcpus"
+    '.rds_writer_extended.threads_running.average' lt "$writer_vcpus" writer_threads_running
 fi
 
 for reader_label in $(jq -r '.rds_readers_extended[].instance // empty' "$OUTPUT" 2>/dev/null); do

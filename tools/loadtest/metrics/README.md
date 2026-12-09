@@ -230,7 +230,7 @@ Optional `workspaces` limits an entry to some instances. Optional `requires` (`f
 something apart, for a failure that has other causes too: the lt2 `alb_5xx` entry needs #56357's
 Redis pool errors, and "waiting for listener" needs #59921's row-lock waits. Check ids are `fleet_errors`,
 `row_lock_stall`, `row_lock_wait`, `alb_5xx`, `alb_rejected`, `replica_lag`, `deadlocks`,
-`writer_cpu_avg`, `writer_cpu_max`, `fleet_tasks_below_desired`, `osquery_perf_tasks_below_desired`,
+`writer_cpu_avg`, `writer_cpu_max`, `writer_threads_running`, `fleet_tasks_below_desired`, `osquery_perf_tasks_below_desired`,
 `fleet_hottest_memory`, `fleet_hottest_cpu`, `abnormal_stops`, `fleet_abnormal_stops`,
 `failed_health_checks` and `installer_redownloads`; any other check is its label in lower case with
 `_` for spaces and punctuation. Add an entry only for an open issue in the public fleetdm/fleet
@@ -423,7 +423,9 @@ network, nothing leaves the browser.
 
 - **Overview** — one sparkline card per metric across the selected runs, colored by the
   latest release-over-release movement (green/amber/red, using the same thresholds,
-  per-hour normalization, and noise floors as `compare-metrics.sh`), worst first.
+  per-hour normalization, and noise floors as `compare-metrics.sh`), worst first. A card is
+  red when the collector failed that check in the newest run, and Fleet errors are amber at
+  any value above 0, as in `compare-metrics.sh`.
 - **Detail** — click any card (or pick from the metric dropdown) for a full line chart
   with the absolute threshold drawn in. Any numeric path in the JSON can also be charted
   via the raw-path input.
