@@ -58,7 +58,7 @@ After a device is factory reset or unboxed and connected to a network: The devic
 
 ## Allow only Android zero-touch enrollments
 
-To make sure only company-owned devices you bought can enroll, turn on **Allow only Android zero-touch enrollments** in **Settings > Organization settings > Advanced options**. This setting applies to all fleets.
+To allow only devices provisioned with your zero-touch configuration to enroll, turn on **Allow only Android zero-touch enrollments** in **Settings > Organization settings > Advanced options**. This setting applies to all fleets.
 
 When it's on:
 
