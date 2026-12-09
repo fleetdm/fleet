@@ -475,3 +475,51 @@ func Quote(s string) string {
 	writeString(&b, s)
 	return b.String()
 }
+
+// ToString is String(v) in JavaScript.
+func ToString(v Value) string {
+	switch v.Kind {
+	case Null:
+		return "null"
+	case Bool:
+		return strconv.FormatBool(v.Bool)
+	case Number:
+		return NumberString(v.Number)
+	case String:
+		return v.String
+	case Array:
+		// Array.prototype.join writes null as nothing.
+		items := make([]string, len(v.Items))
+		for i, item := range v.Items {
+			if item.Kind != Null {
+				items[i] = ToString(item)
+			}
+		}
+		return strings.Join(items, ",")
+	}
+	return "[object Object]"
+}
+
+// JSONCompatible is v with every number JSON can't hold, Infinity or NaN, as 0, which is what the JavaScript
+// generator's framework does to a JSON value it passes to a helper.
+func JSONCompatible(v Value) Value {
+	switch v.Kind {
+	case Number:
+		if math.IsInf(v.Number, 0) || math.IsNaN(v.Number) {
+			v.Number = 0
+		}
+	case Array:
+		items := make([]Value, len(v.Items))
+		for i, item := range v.Items {
+			items[i] = JSONCompatible(item)
+		}
+		v.Items = items
+	case Object:
+		compatible := NewObject()
+		for _, key := range v.Keys {
+			compatible.Set(key, JSONCompatible(v.Fields[key]))
+		}
+		return compatible
+	}
+	return v
+}
