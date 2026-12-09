@@ -41,6 +41,23 @@
   }
 }
 
+.global-variables,
+.custom-host-vitals-tab {
+  .data-table-block .data-table tbody {
+    // The base rule sizes this column for an actions dropdown (99px), which
+    // leaves dead space left of the narrower icon buttons. Shrink to content.
+    td.actions__cell {
+      width: 1%;
+    }
+
+    // Keep the timestamp on one line; the table wrapper scrolls instead.
+    td.created_at__cell,
+    td.updated_at__cell {
+      white-space: nowrap;
+    }
+  }
+}
+
 .add-custom-variable-modal {
   &__add-variable-form {
     .form-field__help-text {
