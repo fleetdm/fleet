@@ -1,0 +1,1 @@
+* The fleetd `ai_tools` table now reports an AI agent that isn't in its list of known agents when the agent's home directory (`~/.name`, `~/.name/*`, or `~/.config/name`) has the shape of one: two or more of skills, instructions, MCP config, loop config, and session state.
