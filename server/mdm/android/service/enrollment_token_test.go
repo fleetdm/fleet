@@ -251,3 +251,8 @@ func TestCreateEnrollmentTokenZeroTouchOnly(t *testing.T) {
 		})
 	}
 }
+
+// A blocked token request is the caller's doing, so it must not be logged as a server error.
+func TestZeroTouchOnlyEnrollmentForbiddenErrorIsClientError(t *testing.T) {
+	require.True(t, (&fleet.ZeroTouchOnlyEnrollmentForbiddenError{}).IsClientError())
+}

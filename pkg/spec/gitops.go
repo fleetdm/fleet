@@ -1397,8 +1397,9 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 	multiError = multierror.Append(multiError, processControlsPathIfNeeded(controlsTop, result, &controlsFilePath)...)
 
 	// apple_account_provisioning, enable_profile_validation and
-	// only_allow_android_zero_touch_enrollment are global-only MDM settings (they map to global AppConfig.MDM). Reject them in a specific team's
-	// file; they belong in the global configuration (or the no-team/unassigned file).
+	// only_allow_android_zero_touch_enrollment are global-only MDM settings (they
+	// map to global AppConfig.MDM). Reject them in a specific team's file; they
+	// belong in the global configuration (or the no-team/unassigned file).
 	// Checked after path resolution, so a referenced controls file can't bypass it.
 	if !result.global() && !result.IsNoTeam() && !result.IsUnassignedTeam() {
 		if result.Controls.AppleAccountProvisioning != nil {

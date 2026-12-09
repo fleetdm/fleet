@@ -349,6 +349,18 @@ describe("enroll-ota.html — /enroll, only Android zero-touch allowed", () => {
     }
   );
 
+  it("shows the zero-touch error for the fully managed link on macOS with Android MDM off", async () => {
+    const { fetchMock } = await loadPage({
+      userAgent: MACOS_USER_AGENT,
+      search: FULLY_MANAGED_SEARCH,
+      androidMDMEnabled: "false",
+      androidManualEnrollmentBlocked: "true",
+    });
+
+    expectZeroTouchOnlyError();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("keeps the Android MDM off error for the fully managed link on Android", async () => {
     const { fetchMock } = await loadPage({
       search: FULLY_MANAGED_SEARCH,

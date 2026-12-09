@@ -791,6 +791,8 @@ func (e *ZeroTouchOnlyEnrollmentForbiddenError) Error() string {
 
 func (e *ZeroTouchOnlyEnrollmentForbiddenError) StatusCode() int { return http.StatusForbidden }
 
+func (e *ZeroTouchOnlyEnrollmentForbiddenError) IsClientError() bool { return true }
+
 func (e *ZeroTouchOnlyEnrollmentForbiddenError) Internal() string {
 	if e.InternalErr != nil {
 		return e.InternalErr.Error()
