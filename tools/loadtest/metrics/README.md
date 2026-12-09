@@ -116,7 +116,9 @@ catch outages that averages and error logs miss (an OOM kill logs no error):
 - **5xx per hour.** `alb.http_5xx_per_hour_all` adds target and load-balancer 5xx on every load
   balancer of the instance (`alb.load_balancers` lists each one); `alb.http_5xx_per_hour` is the
   busiest one's. The public load balancer carries little traffic, but its 5xx are what admins and
-  API clients get. Rejected connections are summed the same way.
+  API clients get. Rejected connections are summed the same way. When a CloudWatch request fails
+  (`alb.failed_requests`), the total is null and the `_at_least` sum of the others is checked:
+  over the threshold it fails, under it it's a warning rather than a pass.
 - **Replica lag (max).** Around 10 ms at idle; seconds mean readers serve stale data.
 - **Writer CPU (max).** A saturated writer queues every write, even when the average looks fine.
 - **Row-lock stalls.** `rds_writer_extended.row_lock_waits` counts sessions waiting on InnoDB
@@ -127,7 +129,10 @@ catch outages that averages and error logs miss (an OOM kill logs no error):
   a host transfer waited 50 s and failed); the run fails at 30 seconds, below InnoDB's 50-second
   lock wait timeout. Both are provisional until calibrated on more load tests. Windows up to
   6 hours use per-second data; longer ones use minute data, where a "second" of waiting is a
-  minute in which sessions averaged at least half a session waiting.
+  minute in which sessions averaged at least half a session waiting. A minute's average can't
+  tell a short pile-up from a long wait, so minute data only warns (30 or more) and isn't judged.
+  When a Performance Insights request fails (`row_lock_waits.failed_requests`), a stall or wait
+  that already fails still fails, and one under 30 is a warning rather than a pass.
 - **Load balancer connections.** Rejected connections must stay at 0. `http_elb_4xx_count`
   includes 460s (the client gave up before Fleet answered), which have no metric of their own.
 - **Stopped tasks.** `container_health` counts Fleet and osquery-perf tasks that stopped

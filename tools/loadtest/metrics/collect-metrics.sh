@@ -1842,13 +1842,19 @@ if [[ -n "$ALB_ARN_SUFFIX" ]]; then
     . + {
       load_balancers: $all,
       # Target and ALB-generated 5xx on every load balancer of the instance, per hour. A failed
-      # request makes the total unknown (null), not 0.
+      # request makes the total unknown (null), not 0; what the others counted is a lower bound.
       http_5xx_per_hour_all: (if any($all[]; .http_5xx == null or .elb_5xx == null) then null
         else ([$all[] | .http_5xx + .elb_5xx] | add // 0) / $hours | . * 100 | round / 100 end),
       rejected_connections_all: (if any($all[]; .rejected == null) then null else [$all[].rejected] | add // 0 end)
-    }')
-  failed=$(echo "$alb_all" | jq -r '[.[] | .load_balancer as $lb | to_entries[] | select(.value == null) | "\($lb | split("/")[1]) \(.key)"] | join(", ")')
-  [[ -n "$failed" ]] && echo "  Warning: CloudWatch requests failed ($failed): the all-load-balancer totals they feed aren't checked." >&2
+    }
+    | [$all[] | .load_balancer as $lb | to_entries[] | select(.value == null) | "\($lb | split("/")[1]) \(.key)"] as $failed
+    | if $failed == [] then . else . + {
+        failed_requests: $failed,
+        http_5xx_per_hour_all_at_least: (([$all[] | (.http_5xx // 0) + (.elb_5xx // 0)] | add // 0) / $hours | . * 100 | round / 100),
+        rejected_connections_all_at_least: ([$all[] | .rejected // 0] | add // 0)
+      } end')
+  failed=$(echo "$ALB_METRICS" | jq -r '.failed_requests // [] | join(", ")')
+  [[ -n "$failed" ]] && echo "  Warning: CloudWatch requests failed ($failed): the all-load-balancer totals they feed are lower bounds." >&2
 fi
 
 # -------------------------------------------------------------------------
@@ -2901,7 +2907,8 @@ if [[ -n "$FLEET_LOG_GROUP" && "$(echo "$known_err" | jq length)" -gt 0 ]] \
       '$a + [{issue: $e.issue, match: $e.match, count: (if $c == "" then null else ($c | tonumber) end)}]')
   done
   rest_n=$(count_of "$rest_id")
-  if [[ -n "$rest_n" ]]; then
+  # A known issue's query that didn't complete would leave its errors in neither count.
+  if [[ -n "$rest_n" && "$(echo "$known_counts" | jq 'all(.count != null)')" == true ]]; then
     LOGS_ERRORS=$(echo "$LOGS_ERRORS" | jq --argjson known "$known_counts" --argjson judged "$rest_n" \
       --argjson hours "$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { print s / 3600 }')" \
       '. + {known: $known, judged_count: $judged, judged_per_4h: ($judged / $hours * 4 * 10 | round / 10)}')
@@ -3319,6 +3326,15 @@ echo '```'
 #                              often (WARN, not ALERT)
 # ---------------------------------------------------------------------------
 ALERT_COUNT=0
+WARN_COUNT=0
+warn() {
+  printf "  ⚠️  WARN: %s\n" "$1"
+  WARN_COUNT=$((WARN_COUNT + 1))
+  jq -n --arg w "$1" '$w' >> "$WARNS_FILE"
+}
+# CHECK_INCOMPLETE: why the data behind the next checks is partial. A value that already
+# fails still fails; one that passes is a warning, not a pass.
+CHECK_INCOMPLETE=""
 
 # fails <value> <op> <threshold>: "true" when the value breaks the threshold.
 fails() {
@@ -3374,6 +3390,8 @@ check_threshold() {
     ALERT_COUNT=$((ALERT_COUNT + 1))
     jq -n --arg l "$label" --arg id "$id" --arg v "$value" --arg o "$op" --arg t "$threshold" \
       '{check: $l, id: $id, value: ($v | tonumber? // $v), op: $o, threshold: ($t | tonumber? // $t)}' >> "$ALERTS_FILE"
+  elif [[ -n "$CHECK_INCOMPLETE" ]]; then
+    warn "$label is at least $value, but $CHECK_INCOMPLETE, so it isn't judged"
   fi
 }
 
@@ -3407,12 +3425,26 @@ check_threshold "RDS Writer deadlocks per hour" '.rds_writer.deadlocks_per_hour'
 # 1,000 fails the runs that were abnormal: 4.86's baseline, MDM profile storms, a push storm.
 check_judged "Fleet server errors per 4 h" '.fleet_server_errors.errors_per_4h' '.fleet_server_errors.judged_per_4h' \
   lt 1000 fleet_errors '.fleet_server_errors.known[]?' 
-# Provisional: calibrate on the next load test with Performance Insights.
-check_judged "RDS Writer longest row-lock stall (s)" '.rds_writer_extended.row_lock_waits.longest_stall_seconds' \
-  '.rds_writer_extended.row_lock_waits.judged.longest_stall_seconds' lt 30 row_lock_stall '.rds_writer_extended.row_lock_waits.known[]?' 
-# InnoDB gives up on a lock wait after 50 s (innodb_lock_wait_timeout).
-check_judged "RDS Writer longest row-lock wait (s)" '.rds_writer_extended.row_lock_waits.longest_wait_seconds' \
-  '.rds_writer_extended.row_lock_waits.judged.longest_wait_seconds' lt 30 row_lock_wait '.rds_writer_extended.row_lock_waits.known[]?' 
+# Durations need per-second data: a minute's average can't tell 6 s at 5 sessions from
+# 60 s at 0.5. Minute data (windows over 6 hours) is shown, and warns, but isn't judged.
+lock_res=$(jq -r '.rds_writer_extended.row_lock_waits.resolution_seconds // empty' "$OUTPUT")
+if [[ "$lock_res" == 1 ]]; then
+  CHECK_INCOMPLETE=$(jq -r '.rds_writer_extended.row_lock_waits.failed_requests // empty | "\(.) Performance Insights requests failed"' "$OUTPUT")
+  # Provisional: calibrate on the next load test with Performance Insights.
+  check_judged "RDS Writer longest row-lock stall (s)" '.rds_writer_extended.row_lock_waits.longest_stall_seconds' \
+    '.rds_writer_extended.row_lock_waits.judged.longest_stall_seconds' lt 30 row_lock_stall '.rds_writer_extended.row_lock_waits.known[]?'
+  # InnoDB gives up on a lock wait after 50 s (innodb_lock_wait_timeout).
+  check_judged "RDS Writer longest row-lock wait (s)" '.rds_writer_extended.row_lock_waits.longest_wait_seconds' \
+    '.rds_writer_extended.row_lock_waits.judged.longest_wait_seconds' lt 30 row_lock_wait '.rds_writer_extended.row_lock_waits.known[]?'
+  CHECK_INCOMPLETE=""
+elif [[ -n "$lock_res" ]]; then
+  for f in stall wait; do
+    v=$(jq -r --arg f "longest_${f}_seconds" '.rds_writer_extended.row_lock_waits | .judged[$f] // .[$f] // empty' "$OUTPUT")
+    if [[ -n "$v" && "$(fails "$v" lt 30)" == true ]]; then
+      warn "RDS Writer longest row-lock $f ≈ $v s from ${lock_res}-second averages, so it isn't judged (per-second data covers windows up to 6 hours)"
+    fi
+  done
+fi
 check_threshold "Redis CPU avg"            '.redis[0].cpu_utilization.Average'            lt 80
 check_threshold "Redis Memory avg"         '.redis[0].memory_utilization.Average'         lt 70
 check_threshold "Loadtest CPU avg"         '.loadtest_containers.cpu_utilization.Average'  lt 90
@@ -3460,11 +3492,14 @@ check_threshold "Fleet tasks below desired (min)"        '.fleet_server.task_ava
 check_threshold "osquery-perf tasks below desired (min)" '.loadtest_containers.task_availability.below_desired_minutes' eq 0 osquery_perf_tasks_below_desired
 check_threshold "Fleet hottest task Memory"  '.fleet_server.per_task.memory.max_pct' lt 90 fleet_hottest_memory
 check_threshold "Fleet hottest task CPU"     '.fleet_server.per_task.cpu.max_pct'    lt 95 fleet_hottest_cpu
-# Runs from before the all-load-balancer totals fall back to the busiest one's.
+# Runs from before the all-load-balancer totals fall back to the busiest one's. When a request
+# failed, the total is unknown and what the other requests counted is a lower bound.
+CHECK_INCOMPLETE=$(jq -r 'if (.alb.failed_requests // []) != [] then "CloudWatch requests failed (\(.alb.failed_requests | join(", ")))" else empty end' "$OUTPUT")
 check_threshold "ALB 5xx per hour (all load balancers)" \
-  'if .alb | has("http_5xx_per_hour_all") then .alb.http_5xx_per_hour_all else .alb.http_5xx_per_hour end' lt 60 alb_5xx
+  'if .alb | has("http_5xx_per_hour_all") then .alb.http_5xx_per_hour_all // .alb.http_5xx_per_hour_all_at_least else .alb.http_5xx_per_hour end' lt 60 alb_5xx
 check_threshold "ALB Rejected Connections (all)" \
-  'if .alb | has("rejected_connections_all") then .alb.rejected_connections_all else .alb.rejected_connections.Sum end' eq 0 alb_rejected
+  'if .alb | has("rejected_connections_all") then .alb.rejected_connections_all // .alb.rejected_connections_all_at_least else .alb.rejected_connections.Sum end' eq 0 alb_rejected
+CHECK_INCOMPLETE=""
 for reader_label in $(jq -r '.rds_readers_extended[].instance // empty' "$OUTPUT" 2>/dev/null); do
   check_threshold "RDS $reader_label Replica Lag max (ms)" \
     ".rds_readers_extended[] | select(.instance==\"$reader_label\") | .aurora_replica_lag.Maximum" lt 1000 replica_lag
@@ -3492,16 +3527,6 @@ for reader_label in $(jq -r '.rds_readers_extended[].instance // empty' "$OUTPUT
   fi
 done
 
-# Cron: a job over 10 minutes in a schedule that runs hourly or more often
-# (unfinished_s counts: a job still running at the window end). Whole runs are
-# checked only for schedules without per-job data (no debug logging).
-WARN_COUNT=0
-warn() {
-  printf "  ⚠️  WARN: %s\n" "$1"
-  WARN_COUNT=$((WARN_COUNT + 1))
-  jq -n --arg w "$1" '$w' >> "$WARNS_FILE"
-}
-
 # Any Fleet server error warns: the goal is 0. 1,000 or more per 4 hours fails (above).
 # Errors a known issue covers don't warn either (judged_count is what's left).
 errs_n=$(jq -r '.fleet_server_errors.judged_count // .fleet_server_errors.error_count // empty' "$OUTPUT")
@@ -3510,6 +3535,9 @@ if [[ -n "$errs_n" && -n "$errs_4h" ]] && awk -v n="$errs_n" -v v="$errs_4h" 'BE
   warn "Fleet server errors = $errs_n ($errs_4h per 4 h$(jq -r 'if .fleet_server_errors.judged_count != null then " not covered by a known issue" else "" end' "$OUTPUT"); the goal is 0, 1,000 per 4 h fails; messages under Fleet Errors above)"
 fi
 
+# Cron: a job over 10 minutes in a schedule that runs hourly or more often
+# (unfinished_s counts: a job still running at the window end). Whole runs are
+# checked only for schedules without per-job data (no debug logging).
 cron_warns=$(jq -r "$JQ_FMT_DUR"'
   def eff: [.max_s, .unfinished_s] | map(. // 0) | max;
   def took: (eff | fmt_d) + (if (.unfinished_s // 0) > (.max_s // 0) then "+ (still running at window end)" else "" end);
