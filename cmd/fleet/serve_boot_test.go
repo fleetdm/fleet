@@ -67,10 +67,6 @@ func configureBootEnv(t *testing.T, dbName string, redisDB int) string {
 	t.Setenv("FLEET_REDIS_DATABASE", strconv.Itoa(redisDB))
 	t.Setenv("FLEET_SERVER_ADDRESS", serverAddr)
 	t.Setenv("FLEET_SERVER_TLS", "false")
-	// The test schema is loaded from a dump that does not mark every data
-	// migration as applied, so allow the server to boot past the migration
-	// status check (the schema is functionally complete for a boot test).
-	t.Setenv("FLEET_UPGRADES_ALLOW_MISSING_MIGRATIONS", "1")
 
 	return serverAddr
 }

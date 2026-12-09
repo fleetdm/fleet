@@ -140,7 +140,15 @@ This activity does not contain any detail fields.
 - [added_smallstep](#added-smallstep)
 - [deleted_smallstep](#deleted-smallstep)
 - [edited_smallstep](#edited-smallstep)
+- [added_google_cas](#added-google-cas)
+- [edited_google_cas](#edited-google-cas)
+- [deleted_google_cas](#deleted-google-cas)
+- [added_ejbca](#added-ejbca)
+- [edited_ejbca](#edited-ejbca)
+- [deleted_ejbca](#deleted-ejbca)
 - [resent_certificate](#resent-certificate)
+- [added_certificate](#added-certificate)
+- [deleted_certificate](#deleted-certificate)
 
 ### edited_android_certificate
 
@@ -154,8 +162,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -441,6 +447,96 @@ This activity contains the following fields:
 }
 ```
 
+### added_google_cas
+
+Generated when Google CAS certificate authority configuration is added in Fleet.
+
+This activity contains the following fields:
+- "name": Name of the certificate authority.
+
+#### Example
+
+```json
+{
+  "name": "WIFI_CERTIFICATE"
+}
+```
+
+### edited_google_cas
+
+Generated when Google CAS certificate authority configuration is edited in Fleet.
+
+This activity contains the following fields:
+- "name": Name of the certificate authority.
+
+#### Example
+
+```json
+{
+  "name": "WIFI_CERTIFICATE"
+}
+```
+
+### deleted_google_cas
+
+Generated when Google CAS certificate authority configuration is deleted in Fleet.
+
+This activity contains the following fields:
+- "name": Name of the certificate authority.
+
+#### Example
+
+```json
+{
+  "name": "WIFI_CERTIFICATE"
+}
+```
+
+### added_ejbca
+
+Generated when EJBCA certificate authority configuration is added in Fleet.
+
+This activity contains the following fields:
+- "name": Name of the certificate authority.
+
+#### Example
+
+```json
+{
+  "name": "WIFI_CERTIFICATE"
+}
+```
+
+### edited_ejbca
+
+Generated when EJBCA certificate authority configuration is edited in Fleet.
+
+This activity contains the following fields:
+- "name": Name of the certificate authority.
+
+#### Example
+
+```json
+{
+  "name": "WIFI_CERTIFICATE"
+}
+```
+
+### deleted_ejbca
+
+Generated when EJBCA certificate authority configuration is deleted in Fleet.
+
+This activity contains the following fields:
+- "name": Name of the certificate authority.
+
+#### Example
+
+```json
+{
+  "name": "WIFI_CERTIFICATE"
+}
+```
+
 ### resent_certificate
 
 Generated when a user resends a certificate to a host.
@@ -459,6 +555,44 @@ This activity contains the following fields:
   "host_display_name": "Anna's MacBook Pro",
   "certificate_template_id": 123,
   "certificate_name": "Zero trust certificate"
+}
+```
+
+### added_certificate
+
+Generated when a user adds a certificate template for Android hosts.
+
+This activity contains the following fields:
+- "name": Name of the certificate template.
+- "fleet_id": The ID of the fleet that the certificate template applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
+- "fleet_name": The name of the fleet that the certificate template applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
+
+#### Example
+
+```json
+{
+  "name": "WiFi cert",
+  "fleet_id": 123,
+  "fleet_name": "Workstations"
+}
+```
+
+### deleted_certificate
+
+Generated when a user deletes a certificate template for Android hosts.
+
+This activity contains the following fields:
+- "name": Name of the certificate template.
+- "fleet_id": The ID of the fleet that the certificate template applied to, `null` if it applied to devices that are not in a fleet ("Unassigned").
+- "fleet_name": The name of the fleet that the certificate template applied to, `null` if it applied to devices that are not in a fleet ("Unassigned").
+
+#### Example
+
+```json
+{
+  "name": "WiFi cert",
+  "fleet_id": 123,
+  "fleet_name": "Workstations"
 }
 ```
 
@@ -511,8 +645,13 @@ This activity contains the following fields:
 - [deleted_conditional_access_integration_microsoft](#deleted-conditional-access-integration-microsoft)
 - [added_conditional_access_okta](#added-conditional-access-okta)
 - [deleted_conditional_access_okta](#deleted-conditional-access-okta)
+- [added_conditional_access_integration_google](#added-conditional-access-integration-google)
+- [edited_conditional_access_integration_google](#edited-conditional-access-integration-google)
+- [deleted_conditional_access_integration_google](#deleted-conditional-access-integration-google)
 - [enabled_conditional_access_automations](#enabled-conditional-access-automations)
 - [disabled_conditional_access_automations](#disabled-conditional-access-automations)
+- [update_conditional_access_bypass](#update-conditional-access-bypass)
+- [host_bypassed_conditional_access](#host-bypassed-conditional-access)
 
 ### added_conditional_access_integration_microsoft
 
@@ -538,6 +677,26 @@ Generated when Okta conditional access configuration is removed.
 
 This activity does not contain any detail fields.
 
+### added_conditional_access_integration_google
+
+Generated when Google conditional access is configured.
+
+This activity does not contain any detail fields.
+
+### edited_conditional_access_integration_google
+
+Generated when the Google customer ID, the admin email, or the service account key of a connected Google conditional access integration is changed.
+
+This activity does not contain any detail fields.
+
+### deleted_conditional_access_integration_google
+
+Generated when Google conditional access is removed. Hosts stay marked as managed in Google.
+
+Also generated when a change of Google customer ID disconnects Fleet from the previous customer and Fleet can't connect to the new one. The next successful connection generates `added_conditional_access_integration_google`.
+
+This activity does not contain any detail fields.
+
 ### enabled_conditional_access_automations
 
 Generated when conditional access automations are enabled for a fleet.
@@ -550,8 +709,6 @@ This activity contains the following field:
 
 ```json
 {
-  "team_id": 5,
-  "team_name": "Workstations",
   "fleet_id": 5,
   "fleet_name": "Workstations"
 }
@@ -569,10 +726,42 @@ This activity contains the following field:
 
 ```json
 {
-  "team_id": 5,
-  "team_name": "Workstations",
   "fleet_id": 5,
   "fleet_name": "Workstations"
+}
+```
+
+### update_conditional_access_bypass
+
+Generated when conditional access bypass settings are updated.
+
+This activity contains the following field:
+- "bypass_disabled": Whether conditional access bypass was disabled.
+
+#### Example
+
+```json
+{
+  "bypass_disabled": true
+}
+```
+
+### host_bypassed_conditional_access
+
+Generated when a host bypasses conditional access.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+- "idp_full_name": The end user's full name from the identity provider. "An end user" if Fleet doesn't have a name.
+
+#### Example
+
+```json
+{
+  "host_id": 123,
+  "host_display_name": "Anna's MacBook Pro",
+  "idp_full_name": "Anna Chao"
 }
 ```
 
@@ -593,6 +782,12 @@ This activity contains the following field:
 - [disabled_windows_mdm_migration](#disabled-windows-mdm-migration)
 - [edited_enroll_secrets](#edited-enroll-secrets)
 - [edited_windows_enrollment_default_fleet](#edited-windows-enrollment-default-fleet)
+- [added_microsoft_entra_tenant](#added-microsoft-entra-tenant)
+- [deleted_microsoft_entra_tenant](#deleted-microsoft-entra-tenant)
+- [added_microsoft_entra_client_id](#added-microsoft-entra-client-id)
+- [deleted_microsoft_entra_client_id](#deleted-microsoft-entra-client-id)
+- [changed_org_logo](#changed-org-logo)
+- [deleted_org_logo](#deleted-org-logo)
 
 ### edited_agent_options
 
@@ -607,8 +802,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations",
   "global": false
@@ -717,8 +910,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -741,6 +932,96 @@ This activity contains the following fields:
 }
 ```
 
+### added_microsoft_entra_tenant
+
+Generated when a Microsoft Entra tenant is added. Fleet generates one activity for each tenant added.
+
+This activity contains the following field:
+- "tenant_id": The ID of the Entra tenant.
+
+#### Example
+
+```json
+{
+  "tenant_id": "ada00076-06f6-459b-8c45-88a843a2271f"
+}
+```
+
+### deleted_microsoft_entra_tenant
+
+Generated when a Microsoft Entra tenant is deleted. Fleet generates one activity for each tenant deleted.
+
+This activity contains the following field:
+- "tenant_id": The ID of the Entra tenant.
+
+#### Example
+
+```json
+{
+  "tenant_id": "ada00076-06f6-459b-8c45-88a843a2271f"
+}
+```
+
+### added_microsoft_entra_client_id
+
+Generated when a Microsoft Entra client ID is added. Fleet generates one activity for each client ID added.
+
+This activity contains the following field:
+- "client_id": The Entra client ID.
+
+#### Example
+
+```json
+{
+  "client_id": "5f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c"
+}
+```
+
+### deleted_microsoft_entra_client_id
+
+Generated when a Microsoft Entra client ID is deleted. Fleet generates one activity for each client ID deleted.
+
+This activity contains the following field:
+- "client_id": The Entra client ID.
+
+#### Example
+
+```json
+{
+  "client_id": "5f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c"
+}
+```
+
+### changed_org_logo
+
+Generated when a user uploads or changes the organization logo.
+
+This activity contains the following field:
+- "mode": The logo that was changed. Options are "light", "dark", or "all".
+
+#### Example
+
+```json
+{
+  "mode": "light"
+}
+```
+
+### deleted_org_logo
+
+Generated when the organization logo is deleted. Also generated when changing the logo URL in the organization settings removes a logo that Fleet hosted.
+
+This activity contains the following field:
+- "mode": The logo that was deleted. Options are "light", "dark", or "all".
+
+#### Example
+
+```json
+{
+  "mode": "dark"
+}
+```
+
 ## Hosts
 
 - [transferred_hosts](#transferred-hosts)
@@ -755,17 +1036,20 @@ This activity contains the following fields:
 - [unlocked_host](#unlocked-host)
 - [wiped_host](#wiped-host)
 - [failed_wipe](#failed-wipe)
+- [reset_host](#reset-host)
+- [failed_reset](#failed-reset)
 - [escrowed_disk_encryption_key](#escrowed-disk-encryption-key)
 - [rotated_disk_encryption_key](#rotated-disk-encryption-key)
 - [failed_to_rotate_disk_encryption_key](#failed-to-rotate-disk-encryption-key)
 - [bound_host_to_idp_account](#bound-host-to-idp-account)
+- [unbound_host_from_idp_account](#unbound-host-from-idp-account)
 - [refused_host_idp_account_change](#refused-host-idp-account-change)
 - [set_host_google_device_id](#set-host-google-device-id)
 - [deleted_host_google_device_id](#deleted-host-google-device-id)
 - [edited_host_idp_data](#edited-host-idp-data)
 - [read_host_recovery_lock_password](#read-host-recovery-lock-password)
-- [escrowed_recovery_lock_password](#escrowed-recovery-lock-password)
-- [rotated_recovery_lock_password](#rotated-recovery-lock-password)
+- [set_host_recovery_lock_password](#set-host-recovery-lock-password)
+- [rotated_host_recovery_lock_password](#rotated-host-recovery-lock-password)
 - [rotated_managed_local_account_password](#rotated-managed-local-account-password)
 - [failed_to_rotate_managed_local_account_password](#failed-to-rotate-managed-local-account-password)
 - [read_managed_local_account](#read-managed-local-account)
@@ -791,8 +1075,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations",
   "host_ids": [1, 2, 3],
@@ -844,8 +1126,9 @@ This activity contains the following fields:
 
 ### host_enrollment_rejected
 
-Generated when Fleet refuses an enrollment in either of these cases:
+Generated when Fleet refuses an enrollment in any of these cases:
 - An Orbit or osquery enrollment is refused under the one-time enroll secret rules. See the [`mdm.apple_one_time_enroll_secrets`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-apple-one-time-enroll-secrets) server configuration for macOS, and [`auth_mdm_windows_one_time_enroll_secrets`](https://fleetdm.com/docs/configuration/fleet-server-configuration#auth-mdm-windows-one-time-enroll-secrets) for Windows.
+- An Orbit or osquery enrollment is refused because it presented the hardware UUID of another host that has MDM turned on.
 - An automatic enrollment (ADE) is refused because the host is in a fleet that requires end user authentication and the device didn't complete it.
 
 Fleet records at most one of these per host and reason per 12 hours, so a host that keeps retrying doesn't flood the activity feed.
@@ -863,6 +1146,7 @@ This activity contains the following fields:
   - "one_time_secret_spent": the host's one-time enroll secret was already used. Resend the "Fleetd configuration" profile (macOS) or the "Fleetd enroll secret" profile (Windows) to issue a new one.
   - "one_time_secret_identifier_mismatch": a one-time enroll secret was presented with a different serial number or hardware UUID than it was issued for.
   - "shared_secret_for_mdm_managed_host": a global or fleet-level enroll secret was used for a host that is enrolled in Fleet MDM, assigned to Fleet in Apple Business, or registered in Windows Autopilot. On Windows, this also covers a deleted host whose device checked in with Fleet MDM after it was deleted.
+  - "uuid_of_another_mdm_host": an enrollment tried to add a host with the hardware UUID of another host that is enrolled in Fleet MDM. "host_id" is that other host.
   - "end_user_authentication_required": the host is in a fleet that requires end user authentication, but the device tried to enroll without completing it. This happens when the device got its automatic enrollment configuration before its fleet required end user authentication, or before it moved to that fleet. Erase and reactivate the device so it goes through end user authentication. Fleet only records this reason when every other enrollment check passed.
 
 #### Example
@@ -989,7 +1273,7 @@ Generated when a user sends a request to lock a host.
 This activity contains the following fields:
 - "host_id": ID of the host.
 - "host_display_name": Display name of the host.
-- "view_pin": Whether lock PIN was viewed (for Apple devices).
+- "view_pin": Whether lock PIN was viewed (for Apple and Android devices).
 
 #### Example
 
@@ -1003,7 +1287,7 @@ This activity contains the following fields:
 
 ### unlocked_host
 
-Generated when a user sends a request to unlock a host.
+Generated when a user sends a request to unlock a host. For macOS and Android hosts, Fleet doesn't send an unlock command, so this activity is generated when a user views the host's unlock PIN.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -1027,19 +1311,57 @@ Generated when a user sends a request to wipe a host.
 This activity contains the following fields:
 - "host_id": ID of the host.
 - "host_display_name": Display name of the host.
+- "host_platform": Platform of the host.
 
 #### Example
 
 ```json
 {
   "host_id": 1,
-  "host_display_name": "Anna's MacBook Pro"
+  "host_display_name": "Anna's MacBook Pro",
+  "host_platform": "darwin"
 }
 ```
 
 ### failed_wipe
 
 Generated when a Windows host reports that a wipe MDM command failed.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+- "host_platform": Platform of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 1,
+  "host_display_name": "DESKTOP-1C3ARC1",
+  "host_platform": "windows"
+}
+```
+
+### reset_host
+
+Generated when a user sends a request to reset a host.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 1,
+  "host_display_name": "DESKTOP-1C3ARC1"
+}
+```
+
+### failed_reset
+
+Generated when a Windows host reports that a reset MDM command failed.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -1126,7 +1448,7 @@ This activity contains the following fields:
 }
 ```
 
-## unbound_host_from_idp_account
+### unbound_host_from_idp_account
 
 Generated when a host's link to an identity provider (IdP) account is removed, for example when the host re-enrolls without end user authentication. Fleet records this activity, so it does not include a user.
 
@@ -1164,12 +1486,15 @@ This activity contains the following fields:
 
 ### set_host_google_device_id
 
-Generated when a host is marked as company-owned in Google by saving its Google device ID, for example by the registration page from the Google conditional access guide. Not generated when the same ID is set again.
+Generated when a host is marked as company-owned in Google by saving its Google device ID. Not generated when the same ID is set again.
+
+The activity has no Fleet user when the end user's Google sign-in registered the host (iOS and iPadOS) or when Fleet registered it automatically (Android).
 
 This activity contains the following fields:
 - "host_id": ID of the host.
 - "host_display_name": Display name of the host.
 - "google_device_id": The host's device ID in Google.
+- "google_email": The Google account that signed in. Only present when the end user's Google sign-in registered the host.
 
 #### Example
 
@@ -1177,13 +1502,14 @@ This activity contains the following fields:
 {
   "host_id": 1,
   "host_display_name": "Anna's iPhone",
-  "google_device_id": "c3d1a9e2-7b4f-4e8a-9f1d-2a6b8c0e4f12"
+  "google_device_id": "c3d1a9e2-7b4f-4e8a-9f1d-2a6b8c0e4f12",
+  "google_email": "anna@example.com"
 }
 ```
 
 ### deleted_host_google_device_id
 
-Generated when a user unmarks a host as company-owned in Google by removing its Google device ID. Not generated when the host has no Google device ID.
+Generated when a user removes a host's Google device ID. Fleet unmarks the host in Google within 5 minutes. Not generated when the host has no Google device ID, or when Fleet unmarks a host because it was deleted or unenrolled.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -1236,9 +1562,9 @@ This activity contains the following fields:
 }
 ```
 
-### escrowed_recovery_lock_password
+### set_host_recovery_lock_password
 
-Generated when a Recovery Lock password is escrowed.
+Generated when Fleet sets the Recovery Lock password on a host.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -1253,9 +1579,9 @@ This activity contains the following fields:
 }
 ```
 
-### rotated_recovery_lock_password
+### rotated_host_recovery_lock_password
 
-Generated when a Recovery Lock password is rotated.
+Generated when the Recovery Lock password for a host is rotated, either by a user or automatically by Fleet after the password is viewed.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -1530,13 +1856,12 @@ This activity contains the following fields:
 - [edited_ipados_min_version](#edited-ipados-min-version)
 - [edited_tvos_min_version](#edited-tvos-min-version)
 - [edited_windows_updates](#edited-windows-updates)
+- [edited_patch_deadline_settings](#edited-patch-deadline-settings)
 - [enabled_macos_update_new_hosts](#enabled-macos-update-new-hosts)
 - [disabled_macos_update_new_hosts](#disabled-macos-update-new-hosts)
 - [created_macos_profile](#created-macos-profile)
 - [deleted_macos_profile](#deleted-macos-profile)
 - [edited_macos_profile](#edited-macos-profile)
-- [enabled_macos_disk_encryption](#enabled-macos-disk-encryption)
-- [disabled_macos_disk_encryption](#disabled-macos-disk-encryption)
 - [created_windows_profile](#created-windows-profile)
 - [deleted_windows_profile](#deleted-windows-profile)
 - [edited_windows_profile](#edited-windows-profile)
@@ -1550,8 +1875,8 @@ This activity contains the following fields:
 - [resent_configuration_profile_batch](#resent-configuration-profile-batch)
 - [installed_opt_in_configuration_profile](#installed-opt-in-configuration-profile)
 - [uninstalled_opt_in_configuration_profile](#uninstalled-opt-in-configuration-profile)
-- [enabled_recovery_lock_password](#enabled-recovery-lock-password)
-- [disabled_recovery_lock_password](#disabled-recovery-lock-password)
+- [enabled_recovery_lock_passwords](#enabled-recovery-lock-passwords)
+- [disabled_recovery_lock_passwords](#disabled-recovery-lock-passwords)
 - [edited_host_name_template](#edited-host-name-template)
 - [created_apple_asset_declaration](#created-apple-asset-declaration)
 - [edited_disk_encryption_settings](#edited-disk-encryption-settings)
@@ -1572,8 +1897,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 3,
-  "team_name": "Workstations",
   "fleet_id": 3,
   "fleet_name": "Workstations",
   "minimum_version": "13.0.1",
@@ -1595,8 +1918,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 3,
-  "team_name": "iPhones",
   "fleet_id": 3,
   "fleet_name": "iPhones",
   "minimum_version": "17.5.1",
@@ -1618,8 +1939,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 3,
-  "team_name": "iPads",
   "fleet_id": 3,
   "fleet_name": "iPads",
   "minimum_version": "17.5.1",
@@ -1662,12 +1981,31 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 3,
-  "team_name": "Workstations",
   "fleet_id": 3,
   "fleet_name": "Workstations",
   "deadline_days": 5,
   "grace_period_days": 2
+}
+```
+
+### edited_patch_deadline_settings
+
+Generated when the patch deadline days or time are modified for a fleet.
+
+This activity contains the following fields:
+- "fleet_id": The ID of the fleet that the patch deadline settings apply to, `null` if they apply to devices that are not in a fleet ("Unassigned").
+- "fleet_name": The name of the fleet that the patch deadline settings apply to, `null` if they apply to devices that are not in a fleet ("Unassigned").
+- "days": Days of the week when the deadline applies.
+- "time": The deadline, formatted as `HH:MM` in the host's local time.
+
+#### Example
+
+```json
+{
+  "fleet_id": 3,
+  "fleet_name": "Workstations",
+  "days": ["monday", "wednesday", "friday"],
+  "time": "11:00"
 }
 ```
 
@@ -1683,8 +2021,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1702,8 +2038,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1725,8 +2059,6 @@ This activity contains the following fields:
 {
   "profile_name": "Custom settings 1",
   "profile_identifier": "com.my.profile",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1748,8 +2080,6 @@ This activity contains the following fields:
 {
   "profile_name": "Custom settings 1",
   "profile_identifier": "com.my.profile",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1771,48 +2101,6 @@ This activity contains the following fields:
 {
   "profile_name": "Custom settings 1",
   "profile_identifier": "com.my.profile",
-  "team_id": 123,
-  "team_name": "Workstations",
-  "fleet_id": 123,
-  "fleet_name": "Workstations"
-}
-```
-
-### enabled_macos_disk_encryption
-> **Deprecated:** Use `edited_disk_encryption_settings` instead.
-
-Generated when a user turns on disk encryption for a fleet (or no fleet).
-
-This activity contains the following fields:
-- "fleet_id": The ID of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-- "fleet_name": The name of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-
-#### Example
-
-```json
-{
-  "team_id": 123,
-  "team_name": "Workstations",
-  "fleet_id": 123,
-  "fleet_name": "Workstations"
-}
-```
-
-### disabled_macos_disk_encryption
-> **Deprecated:** Use `edited_disk_encryption_settings` instead.
-
-Generated when a user turns off disk encryption for a fleet (or no fleet).
-
-This activity contains the following fields:
-- "fleet_id": The ID of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-- "fleet_name": The name of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-
-#### Example
-
-```json
-{
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1832,8 +2120,6 @@ This activity contains the following fields:
 ```json
 {
   "profile_name": "Custom settings 1",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1853,8 +2139,6 @@ This activity contains the following fields:
 ```json
 {
   "profile_name": "Custom settings 1",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1874,8 +2158,6 @@ This activity contains the following fields:
 ```json
 {
   "profile_name": "Custom settings 1",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1897,8 +2179,6 @@ This activity contains the following fields:
 {
   "profile_name": "Passcode requirements",
   "profile_identifier": "com.my.declaration",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1920,8 +2200,6 @@ This activity contains the following fields:
 {
   "profile_name": "Passcode requirements",
   "profile_identifier": "com.my.declaration",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1943,8 +2221,6 @@ This activity contains the following fields:
 {
   "profile_name": "Passcode requirements",
   "profile_identifier": "com.my.declaration",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1964,8 +2240,6 @@ This activity contains the following fields:
 ```json
 {
   "profile_name": "Custom settings 1",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1985,8 +2259,6 @@ This activity contains the following fields:
 ```json
 {
   "profile_name": "Custom settings 1",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2006,8 +2278,6 @@ This activity contains the following fields:
 ```json
 {
   "profile_name": "Custom settings 1",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2099,7 +2369,7 @@ This activity contains the following fields:
 }
 ```
 
-### enabled_recovery_lock_password
+### enabled_recovery_lock_passwords
 
 Generated when a user turns on Recovery Lock password for a fleet (or no fleet).
 
@@ -2111,14 +2381,12 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
 ```
 
-### disabled_recovery_lock_password
+### disabled_recovery_lock_passwords
 
 Generated when a user turns off Recovery Lock password for a fleet (or no fleet).
 
@@ -2130,8 +2398,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2182,7 +2448,7 @@ Generated when a user edits disk encryption settings for hosts on a fleet (or un
 This activity contains the following fields:
 - "fleet_id": The ID of the fleet, `null` if it applies to hosts that are not in a fleet ("Unassigned").
 - "fleet_name": The name of the fleet, `null` if it applies to devices that are not in a fleet ("Unassigned").
-- "platform": The platform that disk encryption settings were updated for. Options are "macos", "windows", or "linux".
+- "platform": The platform that disk encryption settings were updated for. Options are "macos", "windows", or "linux". `null` for activities generated before Fleet 4.92, when one setting applied to all platforms.
 
 #### Example
 
@@ -2266,8 +2532,6 @@ This activity contains the following fields:
 ```json
 {
   "name": "dep_profile.json",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2287,8 +2551,6 @@ This activity contains the following fields:
 ```json
 {
   "name": "dep_profile.json",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2308,8 +2570,6 @@ This activity contains the following fields:
 ```json
 {
   "bootstrap_package_name": "bootstrap-package.pkg",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2329,8 +2589,6 @@ This activity contains the following fields:
 ```json
 {
   "package_name": "bootstrap-package.pkg",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2378,8 +2636,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2397,8 +2653,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2430,8 +2684,6 @@ This activity contains the following fields:
 ```json
 {
   "platform": "darwin",
-  "team_id": 1,
-  "team_name": "Workstations",
   "fleet_id": 1,
   "fleet_name": "Workstations"
 }
@@ -2796,8 +3048,6 @@ This activity contains the following fields:
 {
   "policy_id": 123,
   "policy_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "fleet_id": 1,
   "fleet_name": "Workstations"
 }
@@ -2819,8 +3069,6 @@ This activity contains the following fields:
 {
   "policy_id": 123,
   "policy_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "fleet_id": 1,
   "fleet_name": "Workstations"
 }
@@ -2842,8 +3090,6 @@ This activity contains the following fields:
 {
   "policy_id": 123,
   "policy_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "fleet_id": 1,
   "fleet_name": "Workstations"
 }
@@ -2867,8 +3113,6 @@ This activity contains the following fields:
 {
   "policy_id": 123,
   "policy_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "fleet_id": 1,
   "fleet_name": "Workstations",
   "host_id": 42,
@@ -3096,10 +3340,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "query_id": 123,
-  "query_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "report_id": 123,
   "report_name": "foo",
   "fleet_id": 1,
@@ -3121,10 +3361,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "query_id": 123,
-  "query_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "report_id": 123,
   "report_name": "foo",
   "fleet_id": 1,
@@ -3145,9 +3381,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "query_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "report_name": "foo",
   "fleet_id": 1,
   "fleet_name": "Workstations"
@@ -3167,9 +3400,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "query_ids": [1, 42, 100],
-  "team_id": 123,
-  "team_name": "Workstations",
   "report_ids": [1, 42, 100],
   "fleet_id": 123,
   "fleet_name": "Workstations"
@@ -3205,7 +3435,7 @@ Generated when running live queries.
 
 This activity contains the following fields:
 - "targets_count": Number of hosts where the live query was targeted to run.
-- "query_sql": The SQL query to run on hosts.
+- "query": The SQL query to run on hosts.
 - "report_name": Name of the report (this field is not set if this was not a saved report).
 
 #### Example
@@ -3213,8 +3443,7 @@ This activity contains the following fields:
 ```json
 {
   "targets_count": 5000,
-  "query_sql": "SELECT * from osquery_info;",
-  "query_name": "foo",
+  "query": "SELECT * from osquery_info;",
   "report_name": "foo"
 }
 ```
@@ -3276,8 +3505,6 @@ This activity contains the following fields:
 ```json
 {
   "script_name": "set-timezones.sh",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -3297,8 +3524,6 @@ This activity contains the following fields:
 ```json
 {
   "script_name": "set-timezones.sh",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -3316,8 +3541,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -3337,8 +3560,6 @@ This activity contains the following fields:
 ```json
 {
   "script_name": "set-timezones.sh",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -3429,6 +3650,7 @@ This activity contains the following fields:
 - [installed_software](#installed-software)
 - [installed_all_self_service_software](#installed-all-self-service-software)
 - [notified_end_user_before_patching](#notified-end-user-before-patching)
+- [edited_patch_deadline_settings](#edited-patch-deadline-settings)
 - [uninstalled_software](#uninstalled-software)
 - [added_software](#added-software)
 - [edited_software](#edited-software)
@@ -3460,8 +3682,10 @@ This activity contains the following fields:
 - "command_uuid": ID of the in-house app installation.
 - "from_setup_experience": Whether the installation was triggered as part of the setup experience.
 - "failure_reason": Reason the installation failed before reaching the device (e.g. an unresolvable Fleet variable in the managed app configuration). Only present when "status" is "failed_install" and Fleet failed the install pre-flight; omitted otherwise.
-- "skipped_install": Whether the install was skipped because the app was open. This is `true` when the Fleet-maintained app is installed by the patch policy's automation, when the policy had `patch_when_closed` or `notify_before_patching` enabled at the time of the install. Only present when "status" is "failed_install" and the install was skipped for this reason, omitted otherwise.
+- "skipped_install": Whether the install was skipped because the app was open. This is `true` when the Fleet-maintained app is installed by the patch policy's automation, when the policy had `patch_when_closed`, `notify_before_patching`, or `patch_deadline` enabled at the time of the install. Only present when "status" is "failed_install" and the install was skipped for this reason, omitted otherwise.
 - "patch_when_closed": Whether the policy that triggered this install had `patch_when_closed` enabled at the time of the install.
+- "notify_before_patching": Whether the policy that triggered this install had `notify_before_patching` enabled at the time of the install. Only present when `true`.
+- "patch_deadline": Whether the policy that triggered this install had `patch_deadline` enabled at the time of the install. Only present when `true`.
 
 #### Example
 
@@ -3485,7 +3709,7 @@ This activity contains the following fields:
 
 ### installed_all_self_service_software
 
-Generated when an end user clicks **Install all** on the **My device > Self-service** page. A separate [`installed_software`](#installed_software) activity is also generated for each queued title.
+Generated when an end user clicks **Install all** on the **My device > Self-service** page. A separate [`installed_software`](#installed-software) activity is also generated for each queued title.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -3508,14 +3732,14 @@ This activity contains the following fields:
 
 ### notified_end_user_before_patching
 
-Generated when Fleet shows an end user a notification before patching.
+Generated when Fleet shows an end user a notification before patching, for patch policies with `notify_before_patching` or `patch_deadline` set to `true`.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
 - "host_display_name": Display name of the host.
 - "patch_notification_uuid": ID of the notification. The reminder for the same notification reuses this ID.
 - "status": Whether notification is displayed or failed.
-- "software_titles": Names of the software titles included in the notification.
+- "software": Software titles included in the notification. Each entry has `title` (raw name), `title_id`, and `display_name` (set only when an admin picked a per-fleet override).
 - "policy_ids": IDs of the patch policies included in the notification.
 - "time_before": Either 1 hour or 5 minutes before patch is forced.
 - "install_at": Timestamp at which the apps will be installed if the end user doesn't update them first.
@@ -3529,13 +3753,37 @@ This activity contains the following fields:
   "host_id": 1,
   "host_display_name": "Anna's MacBook Pro",
   "patch_notification_uuid": "9f8c1c1e-0b1a-4f2a-9a3e-6c5d4b3a2f10",
-  "software_titles": ["1Password", "Slack"],
+  "software": [
+    { "title": "1Password", "title_id": 42, "display_name": "1Password 8" },
+    { "title": "Slack", "title_id": 57 }
+  ],
   "status": "success",
   "policy_ids": [1337, 1338],
   "time_before": 3600,
   "install_at": "2026-08-06T14:00:00Z",
   "script_execution_id": "c672cccb-fcfa-4424-a25f-dd2d2e3eb3be",
   "exit_code": 0
+}
+```
+
+### edited_patch_deadline_settings
+
+Generated when the patch deadline days or time are modified for a fleet.
+
+This activity contains the following fields:
+- "fleet_id": The ID of the fleet that the patch deadline settings apply to, `null` if they apply to devices that are not in a fleet ("Unassigned").
+- "fleet_name": The name of the fleet that the patch deadline settings apply to, `null` if they apply to devices that are not in a fleet ("Unassigned").
+- "days": Days of the week when the deadline applies.
+- "time": The deadline, formatted as `HH:MM` in the host's local time.
+
+#### Example
+
+```json
+{
+  "fleet_id": 3,
+  "fleet_name": "Workstations",
+  "days": ["monday", "wednesday", "friday"],
+  "time": "11:00"
 }
 ```
 
@@ -3588,8 +3836,6 @@ This activity contains the following fields:
 {
   "software_title": "Falcon.app",
   "software_package": "FalconSensor-6.44.pkg",
-  "team_name": "Workstations",
-  "team_id": 123,
   "fleet_name": "Workstations",
   "fleet_id": 123,
   "self_service": true,
@@ -3629,13 +3875,11 @@ This activity contains the following fields:
 {
   "software_title": "Falcon.app",
   "software_package": "FalconSensor-6.44.pkg",
-  "team_name": "Workstations",
-  "team_id": 123,
   "fleet_name": "Workstations",
   "fleet_id": 123,
   "self_service": true,
   "software_title_id": 2234,
-  "software_icon_url": "/api/latest/fleet/software/titles/2234/icon?team_id=123",
+  "software_icon_url": "/api/latest/fleet/software/titles/2234/icon?fleet_id=123",
   "software_display_name": "Crowdstrike Falcon",
   "pinned_version": "149.0.7827.54",
   "labels_include_any": [
@@ -3670,8 +3914,6 @@ This activity contains the following fields:
 {
   "software_title": "Falcon.app",
   "software_package": "FalconSensor-6.44.pkg",
-  "team_name": "Workstations",
-  "team_id": 123,
   "fleet_name": "Workstations",
   "fleet_id": 123,
   "self_service": true,
@@ -3698,13 +3940,17 @@ This activity contains the following fields:
 - "software_title_id": ID of the added software title.
 - "app_store_id": ID of the app on the Apple App Store or Google Play.
 - "platform": Platform of the app (`android`, `darwin`, `ios`, `ipados`, or `tvos`).
+- "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play apps.
+  - "id": ID of the VPP token.
+  - "location": Name of the organization unit in Apple Business for the VPP token.
+  - "country_code": Country code of the VPP token (e.g. `us`).
 - "self_service": App installation can be initiated by device owner.
 - "fleet_name": Name of the fleet to which this App Store app was added, or `null` if it was added to no fleet.
 - "fleet_id": ID of the fleet to which this App Store app was added, or `null` if it was added to no fleet.
 - "labels_include_any": Target hosts that have any label in the array.
 - "labels_exclude_any": Target hosts that don't have any label in the array.
 - "version_name": Name of the admin-created App Store app version. Defaults to "Default version" when the admin didn't set one.
-- "configuration": The app's managed configuration, if set. For iOS, iPadOS, and tvOS apps it is in XML format, and for Android Play Store apps it is in JSON format.
+- "configuration": The app's managed configuration, if set. For iOS, iPadOS, and tvOS apps it is in XML format, and for Google Play Store apps it is in JSON format.
 - "auto_update_enabled": Whether automatic updates are enabled for this version (iOS, iPadOS, and tvOS only; omitted when unset).
 - "auto_update_window_start": Start of the auto-update maintenance window in `HH:MM` host local time (omitted when unset).
 - "auto_update_window_end": End of the auto-update maintenance window in `HH:MM` host local time (omitted when unset).
@@ -3717,9 +3963,12 @@ This activity contains the following fields:
   "software_title_id": 123,
   "app_store_id": "618783545",
   "platform": "ios",
+  "vpp_token": {
+    "id": 2,
+    "location": "Acme Japan",
+    "country_code": "jp"
+  },
   "self_service": false,
-  "team_name": "Workstations",
-  "team_id": 1,
   "fleet_name": "Workstations",
   "fleet_id": 1,
   "labels_include_any": [
@@ -3743,6 +3992,7 @@ Generated when an App Store app is deleted from Fleet.
 
 This activity contains the following fields:
 - "software_title": Name of the App Store app.
+- "software_display_name": Custom name that's displayed in the UI. Empty ("") when not set.
 - "app_store_id": ID of the app on the Apple App Store or Google Play.
 - "platform": Platform of the app (`android`, `darwin`, `ios`, `ipados`, or `tvos`).
 - "fleet_name": Name of the fleet from which this App Store app was deleted, or `null` if it was deleted from no fleet.
@@ -3750,17 +4000,16 @@ This activity contains the following fields:
 - "labels_include_any": Target hosts that have any label in the array.
 - "labels_exclude_any": Target hosts that don't have any label in the array.
 - "version_name": Name of the admin-created App Store app version that was deleted. Defaults to "Default version" when the admin didn't set one.
-- "configuration": The app's managed configuration, if set. For iOS, iPadOS, and tvOS apps it is in XML format, and for Android Play Store apps it is in JSON format.
+- "configuration": The app's managed configuration, if set. For iOS, iPadOS, and tvOS apps it is in XML format, and for Google Play Store apps it is in JSON format.
 
 #### Example
 
 ```json
 {
   "software_title": "Slack",
+  "software_display_name": "Slack (work)",
   "app_store_id": "618783545",
   "platform": "ios",
-  "team_name": "Workstations",
-  "team_id": 1,
   "fleet_name": "Workstations",
   "fleet_id": 1,
   "software_icon_url": "",
@@ -3790,14 +4039,21 @@ This activity contains the following fields:
 - "software_title": Name of the App Store app.
 - "software_display_name": Custom name that's displayed in the UI. Empty ("") when not set.
 - "app_store_id": ID of the app on the Apple App Store or Google Play.
+- "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play apps, or if the VPP token was deleted before the install finished.
+  - "id": ID of the VPP token.
+  - "location": Name of the organization unit in Apple Business for the VPP token.
+  - "country_code": Country code of the VPP token (e.g. `us`).
 - "status": Status of the App Store app installation.
 - "command_uuid": UUID of the MDM command used to install the app.
 - "policy_id": ID of the policy whose failure triggered the install. Null if no associated policy.
 - "policy_name": Name of the policy whose failure triggered the install. Null if no associated policy.
 - "host_platform": Platform of the host (e.g., "darwin", "ios", "ipados", "tvos", "android").
 - "from_setup_experience": Whether the app was installed as part of the setup experience.
+- "from_configuration_resend": Whether Fleet re-installed the app to deliver an updated managed app configuration or a label change.
 - "from_auto_update": Whether the app was installed by an automatic update.
 - "failure_reason": Reason the installation failed before reaching the device (e.g. an unresolvable Fleet variable in the managed app configuration). Only present when "status" is "failed_install" and Fleet failed the install pre-flight; omitted otherwise.
+- "version_name": Name of the app version that was installed. An app can have more than one version on the same fleet, each with its own settings and managed app configuration.
+- "configuration": The managed app configuration that was applied, in XML format for iOS, iPadOS, and tvOS apps and JSON format for Android apps. Null if the version has no managed app configuration.
 
 #### Example
 
@@ -3809,13 +4065,49 @@ This activity contains the following fields:
   "software_title": "Logic Pro",
   "software_display_name": "Logic Pro",
   "app_store_id": "1234567",
+  "vpp_token": {
+    "id": 2,
+    "location": "Acme Japan",
+    "country_code": "jp"
+  },
   "command_uuid": "98765432-1234-1234-1234-1234567890ab",
   "status": "installed",
   "policy_id": 123,
   "policy_name": "[Install Software] Logic Pro",
   "host_platform": "darwin",
+  "from_auto_update": false,
   "from_setup_experience": false,
-  "from_auto_update": false
+  "from_configuration_resend": false,
+  "version_name": "Logic Pro",
+  "configuration": null
+}
+```
+
+#### Example (iOS app with a managed app configuration)
+
+```json
+{
+  "host_id": 57,
+  "self_service": false,
+  "host_display_name": "Anna's iPhone",
+  "software_title": "Zoom Workplace",
+  "software_display_name": "Zoom Workplace",
+  "app_store_id": "546505307",
+  "vpp_token": {
+    "id": 2,
+    "location": "Acme Japan",
+    "country_code": "jp"
+  },
+  "command_uuid": "12345678-90ab-cdef-1234-567890abcdef",
+  "status": "installed",
+  "policy_id": null,
+  "policy_name": null,
+  "host_platform": "ios",
+  "from_setup_experience": false,
+  "from_auto_update": false,
+  "from_configuration_resend": true,
+  "version_name": "Production",
+  "configuration": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>..."
 }
 ```
 
@@ -3828,6 +4120,10 @@ This activity contains the following fields:
 - "software_title_id": ID of the updated app's software title.
 - "app_store_id": ID of the app on the Apple App Store or Google Play.
 - "platform": Platform of the app (`android`, `darwin`, `ios`, `ipados`, or `tvos`).
+- "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play apps.
+  - "id": ID of the VPP token.
+  - "location": Name of the organization unit in Apple Business for the VPP token.
+  - "country_code": Country code of the VPP token (e.g. `us`).
 - "self_service": App installation can be initiated by device owner.
 - "fleet_name": Name of the fleet on which this App Store app was updated, or `null` if it was updated on no fleet.
 - "fleet_id": ID of the fleet on which this App Store app was updated, or `null` if it was updated on no fleet.
@@ -3838,7 +4134,7 @@ This activity contains the following fields:
 - "auto_update_window_start": Update window start time (local time of the device) when automatic updates will take place for iOS/iPadOS/tvOS App Store (VPP) apps, formatted as HH:MM.
 - "auto_update_window_end": Update window end time (local time of the device) when automatic updates will take place for iOS/iPadOS/tvOS App Store (VPP) apps, formatted as HH:MM.
 - "version_name": Name of the admin-created App Store app version that was edited. Defaults to "Default version" when the admin didn't set one.
-- "configuration": The app's managed configuration, if set. For iOS, iPadOS, and tvOS apps it is in XML format, and for Android Play Store apps it is in JSON format.
+- "configuration": The app's managed configuration, if set. For iOS, iPadOS, and tvOS apps it is in XML format, and for Google Play Store apps it is in JSON format.
 
 
 #### Example
@@ -3849,12 +4145,15 @@ This activity contains the following fields:
   "software_title_id": 123,
   "app_store_id": "618783545",
   "platform": "ios",
+  "vpp_token": {
+    "id": 2,
+    "location": "Acme Japan",
+    "country_code": "jp"
+  },
   "self_service": true,
-  "team_name": "Workstations",
-  "team_id": 1,
   "fleet_name": "Workstations",
   "fleet_id": 1,
-  "software_icon_url": "/api/latest/fleet/software/titles/123/icon?team_id=1",
+  "software_icon_url": "/api/latest/fleet/software/titles/123/icon?fleet_id=1",
   "labels_include_any": [
     {
       "name": "Engineering",
@@ -4010,11 +4309,11 @@ This activity contains the following fields:
 
 ## Fleets
 
-- [created_team](#created-team)
-- [deleted_team](#deleted-team)
-- [applied_spec_team](#applied-spec-team)
+- [created_fleet](#created-fleet)
+- [deleted_fleet](#deleted-fleet)
+- [applied_spec_fleet](#applied-spec-fleet)
 
-### created_team
+### created_fleet
 
 Generated when creating fleets.
 
@@ -4026,14 +4325,12 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
 ```
 
-### deleted_team
+### deleted_fleet
 
 Generated when deleting fleets.
 
@@ -4045,18 +4342,16 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
 ```
 
-### applied_spec_team
+### applied_spec_fleet
 
 Generated when applying fleet specs.
 
-This activity contains a field "teams" where each item contains the fleet details with the following fields:
+This activity contains a field "fleets" where each item contains the fleet details with the following fields:
 - "id": Unique ID of the fleet.
 - "name": Name of the fleet.
 
@@ -4064,7 +4359,7 @@ This activity contains a field "teams" where each item contains the fleet detail
 
 ```json
 {
-  "teams": [
+  "fleets": [
     {
       "id": 123,
       "name": "foo"
@@ -4079,8 +4374,8 @@ This activity contains a field "teams" where each item contains the fleet detail
 - [deleted_user](#deleted-user)
 - [changed_user_global_role](#changed-user-global-role)
 - [deleted_user_global_role](#deleted-user-global-role)
-- [changed_user_team_role](#changed-user-team-role)
-- [deleted_user_team_role](#deleted-user-team-role)
+- [changed_user_fleet_role](#changed-user-fleet-role)
+- [deleted_user_fleet_role](#deleted-user-fleet-role)
 
 ### created_user
 
@@ -4164,7 +4459,7 @@ This activity contains the following fields:
 }
 ```
 
-### changed_user_team_role
+### changed_user_fleet_role
 
 Generated when user fleet roles are changed.
 
@@ -4185,14 +4480,12 @@ This activity contains the following fields:
   "user_name": "Foo",
   "user_email": "foo@example.com",
   "role": "Maintainer",
-  "team_id": 5,
-  "team_name": "Bar",
   "fleet_id": 5,
   "fleet_name": "Bar"
 }
 ```
 
-### deleted_user_team_role
+### deleted_user_fleet_role
 
 Generated when user fleet roles are deleted.
 
@@ -4213,8 +4506,6 @@ This activity contains the following fields:
   "user_name": "Foo",
   "user_email": "foo@example.com",
   "role": "Observer",
-  "team_id": 2,
-  "team_name": "Zoo",
   "fleet_id": 2,
   "fleet_name": "Zoo"
 }
@@ -4272,6 +4563,63 @@ This activity contains the following fields:
 {
   "custom_variable_id": 123,
   "custom_variable_name": "SOME_API_KEY"
+}
+```
+
+## Custom host vitals
+
+- [created_custom_host_vital](#created-custom-host-vital)
+- [edited_custom_host_vital](#edited-custom-host-vital)
+- [deleted_custom_host_vital](#deleted-custom-host-vital)
+
+### created_custom_host_vital
+
+Generated when a user creates a custom host vital.
+
+This activity contains the following fields:
+- "custom_host_vital_id": ID of the custom host vital.
+- "custom_host_vital_name": Name of the custom host vital.
+
+#### Example
+
+```json
+{
+  "custom_host_vital_id": 12,
+  "custom_host_vital_name": "Asset tag"
+}
+```
+
+### edited_custom_host_vital
+
+Generated when a user edits a custom host vital.
+
+This activity contains the following fields:
+- "custom_host_vital_id": ID of the custom host vital.
+- "custom_host_vital_name": Name of the custom host vital.
+
+#### Example
+
+```json
+{
+  "custom_host_vital_id": 12,
+  "custom_host_vital_name": "Asset tag"
+}
+```
+
+### deleted_custom_host_vital
+
+Generated when a user deletes a custom host vital.
+
+This activity contains the following fields:
+- "custom_host_vital_id": ID of the custom host vital.
+- "custom_host_vital_name": Name of the custom host vital.
+
+#### Example
+
+```json
+{
+  "custom_host_vital_id": 12,
+  "custom_host_vital_name": "Asset tag"
 }
 ```
 

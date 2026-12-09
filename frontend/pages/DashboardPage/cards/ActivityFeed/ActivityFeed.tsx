@@ -1,9 +1,18 @@
 import { isEmpty } from "lodash";
-import React, { useMemo, useRef, useState } from "react";
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQuery } from "react-query";
 import { InjectedRouter } from "react-router";
 
-import { SoftwareInstallDetailsModal } from "components/ActivityDetails/InstallDetails/SoftwareInstallDetailsModal/SoftwareInstallDetailsModal";
+import {
+  SoftwareInstallDetailsModal,
+  IPackageInstallDetails,
+} from "components/ActivityDetails/InstallDetails/SoftwareInstallDetailsModal/SoftwareInstallDetailsModal";
 import SoftwareIpaInstallDetailsModal from "components/ActivityDetails/InstallDetails/SoftwareIpaInstallDetailsModal";
 import SoftwareScriptDetailsModal from "components/ActivityDetails/InstallDetails/SoftwareScriptDetailsModal/SoftwareScriptDetailsModal";
 import SoftwareUninstallDetailsModal, {
@@ -67,7 +76,9 @@ interface IActvityCardProps {
   router: InjectedRouter;
 }
 
-const DEFAULT_PAGE_SIZE = 8;
+// A page shows this many activities, or fewer when they wouldn't all fit the
+// card's fixed height (narrow windows, activities that wrap).
+const MAX_PAGE_SIZE = 8;
 
 const generateDateFilter = (dateFilter: string) => {
   const startDate = new Date();
@@ -117,17 +128,33 @@ const ActivityFeed = ({
   isPremiumTier,
   router,
 }: IActvityCardProps): JSX.Element => {
-  const [pageIndex, setPageIndex] = useState(0);
+  // Pages are tracked by their first activity rather than a page number.
+  // Each page loads a full page and shows as many as fit (pageSize), so Next
+  // continues right after the last one shown, with no repeats or gaps.
+  const [startIndex, setStartIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(MAX_PAGE_SIZE);
+  const [itemsBox, setItemsBox] = useState("");
+  const itemsRef = useRef<HTMLDivElement>(null);
+  // Where earlier pages started, so Previous returns to exactly those pages.
+  const previousStarts = useRef<number[]>([]);
+  const goToStart = (start: number) => {
+    setStartIndex(start);
+    setPageSize(MAX_PAGE_SIZE);
+  };
+  const setPageIndex = (index: number) => {
+    previousStarts.current = [];
+    goToStart(index * pageSize);
+  };
   const [showShowQueryModal, setShowShowQueryModal] = useState(false);
   const [showScriptDetailsModal, setShowScriptDetailsModal] = useState(false);
   const [
     packageInstallDetails,
     setPackageInstallDetails,
-  ] = useState<IActivityDetails | null>(null); // Also includes Android Play Store installs
+  ] = useState<IPackageInstallDetails | null>(null); // Also includes Android Play Store installs
   const [
     scriptPackageDetails,
     setScriptPackageDetails,
-  ] = useState<IActivityDetails | null>(null);
+  ] = useState<IPackageInstallDetails | null>(null);
   const [
     ipaPackageInstallDetails,
     setIpaPackageInstallDetails,
@@ -206,7 +233,7 @@ const ActivityFeed = ({
     IActivitiesResponse,
     Array<{
       scope: string;
-      pageIndex: number;
+      startIndex: number;
       perPage: number;
       query?: string;
       orderDirection?: string;
@@ -218,8 +245,8 @@ const ActivityFeed = ({
     [
       {
         scope: "activities",
-        pageIndex,
-        perPage: DEFAULT_PAGE_SIZE,
+        startIndex,
+        perPage: MAX_PAGE_SIZE,
         query: searchQuery,
         orderDirection: createdAtDirection,
         startDate,
@@ -230,7 +257,7 @@ const ActivityFeed = ({
     ({
       queryKey: [
         {
-          pageIndex: page,
+          startIndex: start,
           perPage,
           query,
           orderDirection,
@@ -240,36 +267,103 @@ const ActivityFeed = ({
         },
       ],
     }) => {
-      return activitiesAPI.loadNext(
-        page,
-        perPage,
-        query,
-        orderDirection,
-        queryStartDate,
-        queryEndDate,
-        queryTypeFilter
+      // The API pages in fixed blocks of perPage, so a page that starts
+      // mid-block is stitched together from the two blocks around it.
+      const block = Math.floor(start / perPage);
+      const offset = start - block * perPage;
+      const load = (page: number) =>
+        activitiesAPI.loadNext(
+          page,
+          perPage,
+          query,
+          orderDirection,
+          queryStartDate,
+          queryEndDate,
+          queryTypeFilter
+        );
+      if (offset === 0) return load(block);
+      return Promise.all([load(block), load(block + 1)]).then(
+        ([first, second]) => {
+          const stitched = [
+            ...(first.activities ?? []),
+            ...(second.activities ?? []),
+          ];
+          return {
+            ...first,
+            activities: stitched.slice(offset, offset + perPage),
+            meta: {
+              has_previous_results: start > 0,
+              has_next_results:
+                stitched.length > offset + perPage ||
+                second.meta.has_next_results,
+            },
+          };
+        }
       );
     },
     {
       keepPreviousData: true,
       staleTime: 5000,
-      onSuccess: () => {
-        setShowActivityFeedTitle(true);
-      },
-      onError: () => {
-        setShowActivityFeedTitle(true);
-      },
     }
   );
 
+  useLayoutEffect(() => {
+    if (activitiesData || errorActivities) {
+      setShowActivityFeedTitle(true);
+    }
+  }, [activitiesData, errorActivities, setShowActivityFeedTitle]);
+
   setRefetchActivities(refetch);
 
+  // When the page's activities overflow the card, page by however many fit,
+  // keeping the first activity on screen.
+  useLayoutEffect(() => {
+    const el = itemsRef.current;
+    if (!el || isFetchingActivities || el.scrollHeight <= el.clientHeight) {
+      return;
+    }
+    const bottom = el.getBoundingClientRect().bottom;
+    const fitting = Array.from(el.children).filter(
+      (child) => child.getBoundingClientRect().bottom <= bottom + 0.5
+    ).length;
+    const newSize = Math.max(1, fitting);
+    if (newSize >= pageSize) return;
+    setPageSize(newSize);
+  }, [activitiesData, isFetchingActivities, pageSize, itemsBox]);
+
+  // Re-check whenever the list's box changes (filters wrapping, the card
+  // settling to its final height while the page loads). If it got wider or
+  // taller, more may fit, so try a full page again.
+  const hasActivities = !!activitiesData?.activities?.length;
+  useEffect(() => {
+    const el = itemsRef.current;
+    if (!el) return undefined;
+    let width = el.clientWidth;
+    let height = el.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width && el.clientHeight === height) return;
+      if (el.clientWidth !== width || el.clientHeight > height) {
+        setPageSize(MAX_PAGE_SIZE);
+      }
+      // Earlier pages were sized for the old box; step back by what fits now.
+      previousStarts.current = [];
+      width = el.clientWidth;
+      height = el.clientHeight;
+      setItemsBox(`${width}x${height}`);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasActivities]);
+
   const onLoadPrevious = () => {
-    setPageIndex(pageIndex - 1);
+    goToStart(
+      previousStarts.current.pop() ?? Math.max(0, startIndex - pageSize)
+    );
   };
 
   const onLoadNext = () => {
-    setPageIndex(pageIndex + 1);
+    previousStarts.current.push(startIndex);
+    goToStart(startIndex + pageSize);
   };
 
   const handleDetailsClick = ({
@@ -281,7 +375,7 @@ const ActivityFeed = ({
   }: IShowActivityDetailsData) => {
     switch (type) {
       case ActivityType.LiveQuery:
-        queryShown.current = details?.query_sql ?? "";
+        queryShown.current = details?.query ?? "";
         queryImpact.current = details?.stats
           ? getPerformanceImpactDescription(details.stats)
           : undefined;
@@ -293,15 +387,22 @@ const ActivityFeed = ({
         break;
       case ActivityType.InstalledSoftware:
         if (SCRIPT_PACKAGE_SOURCES.includes(details?.source || "")) {
-          setScriptPackageDetails({ ...details });
+          setScriptPackageDetails({
+            ...details,
+            activity_created_at: created_at,
+          });
         } else {
           details?.command_uuid
             ? setIpaPackageInstallDetails({
                 ...details,
                 actor_full_name,
                 fleet_initiated,
+                activity_created_at: created_at,
               })
-            : setPackageInstallDetails({ ...details });
+            : setPackageInstallDetails({
+                ...details,
+                activity_created_at: created_at,
+              });
         }
         break;
       case ActivityType.UninstalledSoftware:
@@ -319,7 +420,12 @@ const ActivityFeed = ({
       case ActivityType.InstalledAppStoreApp:
         // Apple VPP + Android installs. Envelope actor fields ride along so
         // the modal can render the actor-driven failure copy per Figma.
-        setVppInstallDetails({ ...details, actor_full_name, fleet_initiated });
+        setVppInstallDetails({
+          ...details,
+          actor_full_name,
+          fleet_initiated,
+          activity_created_at: created_at,
+        });
         break;
       case ActivityType.EnabledActivityAutomations:
       case ActivityType.EditedActivityAutomations:
@@ -405,7 +511,11 @@ const ActivityFeed = ({
   const opacity = isFetchingActivities ? { opacity: 0.4 } : { opacity: 1 };
 
   const activities = activitiesData?.activities;
-  const meta = activitiesData?.meta;
+  const hasPrevious = !!activitiesData?.meta.has_previous_results;
+  // Activities loaded but not shown (they didn't fit) are still to come.
+  const hasNext =
+    (activities?.length ?? 0) > pageSize ||
+    !!activitiesData?.meta.has_next_results;
 
   return (
     <div className={baseClass}>
@@ -430,8 +540,8 @@ const ActivityFeed = ({
               <Spinner />
             </div>
           )}
-          <div style={opacity}>
-            {activities?.map((activity) => (
+          <div className={`${baseClass}__items`} style={opacity} ref={itemsRef}>
+            {activities?.slice(0, pageSize).map((activity) => (
               <GlobalActivityItem
                 activity={activity}
                 isPremiumTier={isPremiumTier}
@@ -442,20 +552,15 @@ const ActivityFeed = ({
           </div>
         </>
       )}
-      {!errorActivities &&
-        (!isEmpty(activities) || (isEmpty(activities) && pageIndex > 0)) && (
-          <Pagination
-            disablePrev={isFetchingActivities || !meta?.has_previous_results}
-            disableNext={isFetchingActivities || !meta?.has_next_results}
-            hidePagination={
-              !isFetchingActivities &&
-              !meta?.has_previous_results &&
-              !meta?.has_next_results
-            }
-            onPrevPage={onLoadPrevious}
-            onNextPage={onLoadNext}
-          />
-        )}
+      {!errorActivities && (!isEmpty(activities) || startIndex > 0) && (
+        <Pagination
+          disablePrev={isFetchingActivities || !hasPrevious}
+          disableNext={isFetchingActivities || !hasNext}
+          hidePagination={!isFetchingActivities && !hasPrevious && !hasNext}
+          onPrevPage={onLoadPrevious}
+          onNextPage={onLoadNext}
+        />
+      )}
       {showShowQueryModal && (
         <ShowQueryModal
           query={queryShown.current}
@@ -502,6 +607,7 @@ const ActivityFeed = ({
             actorFullName: ipaPackageInstallDetails.actor_full_name,
             fleetInitiated: ipaPackageInstallDetails.fleet_initiated,
             selfService: ipaPackageInstallDetails.self_service,
+            activityCreatedAt: ipaPackageInstallDetails.activity_created_at,
           }}
           onCancel={() => setIpaPackageInstallDetails(null)}
         />
@@ -530,6 +636,7 @@ const ActivityFeed = ({
             fleetInitiated: vppInstallDetails.fleet_initiated,
             selfService: vppInstallDetails.self_service,
             vppTokenLocation: vppInstallDetails.vpp_token?.location,
+            activityCreatedAt: vppInstallDetails.activity_created_at,
           }}
           onCancel={() => setVppInstallDetails(null)}
         />
@@ -583,7 +690,7 @@ const ActivityFeed = ({
           command={mdmCommandActivityDetails}
           contentBody={(cls, result) => {
             const isDeleted = result.status === "Deleted";
-            const isPending = getIconName(result.status) === "pending-outline";
+            const isPending = getIconName(result.status) === "pending";
             const cmdDisplayName = getMdmCommandDisplayName(
               isDeleted
                 ? mdmCommandActivityDetails.request_type
@@ -609,7 +716,7 @@ const ActivityFeed = ({
                 <>
                   <IconStatusMessage
                     className={`${cls}__status-message`}
-                    iconName="info-outline"
+                    iconName="info"
                     message={
                       <span>
                         {actorText && <b>{actorText}</b>}

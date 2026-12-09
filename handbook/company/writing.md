@@ -4,8 +4,13 @@ This page outlines how to write for Fleet, including how to contribute to Fleet'
 
 Writing using the principles on this page ensures that content on fleetdm.com, the docs, and the handbook looks consistent.
 
-> ### What is "markdown"?
-> Markdown itself is a simple formatting syntax used to write content on the web. In order to publish content like [docs](https://fleetdm.com/docs), [handbook entries](https://fleetdm.com/handbook), and [articles](https://fleetdm.com/articles), you must format your content in Markdown. 
+## If you read nothing else
+
+- "Read what you write. Shorten it. Repeat." —[Fleet values | Empathy](https://fleetdm.com/handbook/company#empathy)
+- "They won't read 80% of what you write, so cut 80% of what you write to increase your odds." —[@mikermcneil](https://github.com/mikermcneil)
+- "Always list the most important thing first. (When you write something like a list of bullets, or sentences on a page.)" —[@sytses](https://gitlab.com/sytses) (paraphrased)
+- "Remove outdated content so your writing is trustworthy, and write simply so it is outsider friendly." —[Fleet values | Openness](https://fleetdm.com/handbook/company#openness)
+- "You can always go back and find it in the revision history if it really matters." —[@sytses](https://gitlab.com/sytses) (paraphrased)
 
 
 ## Contributing to the handbook
@@ -19,13 +24,16 @@ To contribute to a handbook page:
 
 All done! 
 
+> #### What is "markdown"?
+> Markdown itself is a simple formatting syntax used to write content on the web. In order to publish content like [docs](https://fleetdm.com/docs), [handbook entries](https://fleetdm.com/handbook), and [articles](https://fleetdm.com/articles), you must format your content in Markdown. 
+
 
 ### Adding a new handbook page
 
 To contribute a new handbook page:
 1. Determine where the new page should live in the handbook.  That is, nested under either:
   a. [the "Company" handbook](https://fleetdm.com/handbook/company), or
-  b. the handbook for a particular division (Engineering, Product Design, Customer Support, Sales, Marketing, Finance, IT & Enablement)
+  b. the handbook for a particular division (Engineering, Product Design, Customer Support, Sales, Product Marketing, Finance, IT & Enablement)
 2. Locate the appropriate folder for the new page in [the GitHub repository under `handbook/`](https://github.com/fleetdm/fleet/tree/main/handbook).
 3. Create a new markdown file (like [one of these](https://github.com/fleetdm/fleet/tree/f90148abad96fccb6c5647a31877fa7e91b5ee57/handbook/digital-experience)).  A simple, easy way to do this is by clicking "Add file" on GitHub.com.
   a. Name your new file the kebab-cased, all lowercase version of your page title, with `.md` at the end.  (For example, a page titled "Why this way?" would have the file path: `handbook/company/why-this-way.md`.)
@@ -89,7 +97,7 @@ Case study articles use a separate article template that requires additional `<m
   - `useBasicArticleTemplate` - Whether or not the case study should use the standard article template or the non-anonymous case study template. **Note:** if this meta tag is set, the case study specific meta tags below are not required.
   - `summaryChallenge` - The challenge this case study subject faced before they started using Fleet. Used in the case study summary on the non-anonymous case study template page.
   - `summarySolution` - How Fleet helped the case study subject accomplish their goals. Used in the case study summary on the non-anonymous case study template page.
-  - `summaryKeyResults` - A semicolon-separated list of results that the case study subject saw after using Fleet. Each item in the list is added a bullet point to the case study summary on the non-anonymous case study template page.
+  - `summaryKeyResults` - A semicolon-separated list of results that the case study subject saw after using Fleet. Each item in the list is added as a bullet point to the case study summary on the non-anonymous case study template page.
 - Optional `<meta>` tags:
   - `companyLogoFilename` - The filename of the case study subject's logo in the `website/assets/images/` folder. **Note:** images for this value are not stored in the articles folder, because they may be used outside of articles (e.g., Testimonial cards on landing pages)
   - `quoteContent` - A quote from the case study subject. Used in the quote below the article title on the non-anonymous case study template.
@@ -135,7 +143,7 @@ Comparison articles use a separate article template that requires additional `<m
   - `introductionTextBlockOne` - The introduction paragraph for the comparison. This is a required meta tag because the article title and introduction text is displayed above the Markdown content of comparison articles.
   - `articleSlugInCategory` - The URL slug of the comparison article after `fleetdm.com/compare`. i.e., If an article has a `articleSlugInCategory` value set to `jamf`, it will be available at `fleetdm.com/compare/jamf` .
 - Optional `<meta>` tags: 
-  - `introductionTextBlockTwo` - A optional second introduction paragraph for the comparison. The contents of this meta tag are added as a separate paragraph to the introduction above the Markdown content.
+  - `introductionTextBlockTwo` - An optional second introduction paragraph for the comparison. The contents of this meta tag are added as a separate paragraph to the introduction above the Markdown content.
 
 
 **Example comparison article meta tag section**
@@ -231,7 +239,7 @@ Our handbook and docs pages are written in Markdown and are editable from our we
 
 When merging a PR to the main branch of the [Fleet repo](https://github.com/fleetdm/fleet), remember that whatever you merge gets deployed live immediately. Ensure that the appropriate quality checks have been completed before merging. [Learn about the website QA process](#quality).
 
-When merging changes to the [docs](https://fleetdm.com/docs), [handbook](https://fleetdm.com/handbook), and articles, make sure that the PR’s changes do not contain inappropriate content (goes without saying) or confidential information, and that the content represents our [brand](#brand) accordingly. When in doubt reach out to the product manager of the [website group](https://fleetdm.com/handbook/company/product-groups#website-group) in the [#g-website](https://fleetdm.slack.com/archives/C097P4TAPRR) channel on Slack.
+When merging changes to the [docs](https://fleetdm.com/docs), [handbook](https://fleetdm.com/handbook), and articles, make sure that the PR’s changes do not contain inappropriate content (goes without saying) or confidential information, and that the content represents our [brand](#brand) accordingly. When in doubt reach out to the product manager of the [First impressions group](https://fleetdm.com/handbook/company/product-groups#first-impressions) in the [#g-website](https://fleetdm.slack.com/archives/C097P4TAPRR) channel on Slack.
 
 ### Editing a merged pull request
 
@@ -331,7 +339,7 @@ When adding or reordering a page, try to leave as much room between values as po
 
 ## Temporary landing pages
 
-> To create a new page for the main website, use the standard [website request](https://fleetdm.com/handbook/company/communications#fleetdm-com) process.
+> To create a new page for the main website, use the standard [#g-first-impressions request](https://fleetdm.com/handbook/company/communications#fleetdm-com) process.
 
 Temporary landing pages are intended for driving traffic from ads, events, and campaigns. They live in the [landing-pages](https://github.com/fleetdm/fleet/tree/main/website/views/pages/landing-pages) folder of the Fleet repo, and use the `/lp` URL path.
  
@@ -345,7 +353,7 @@ Examples of pages that live behind `/lp`:
 - A landing page for an ad campaign
 - A giveaway page for an event
 
-If an `/lp` page gets traction and the messaging resonates, it can be promoted to the main site. At which point, it goes through the [website request](https://fleetdm.com/handbook/company/communications#fleetdm-com) process.
+If an `/lp` page gets traction and the messaging resonates, it can be promoted to the main site. At which point, it goes through the [#g-first-impressions request](https://fleetdm.com/handbook/company/communications#fleetdm-com) process.
 
 
 ## Writing style
@@ -479,7 +487,7 @@ Output: valid Markdown.
 
 ## Writing mechanics
 
-Writing mechanics cover everything from capitalization and punctuation to list formatting and SQL examples. Following them keeps our content consistent and easy to read. For Markdown-specific rules, see [Writing in Fleet-flavored Markdown](#writing-in-fleet-flavored-markdown).
+Writing mechanics cover everything from capitalization and punctuation to list formatting and SQL examples. Following them keeps our content consistent and easy to read.
 
 
 ### Sentence case
@@ -578,7 +586,7 @@ It's a classic.
 #### Link with a tooltip
 
 Adding a tooltip to your link is a great way to provide additional information.
-- **Markdown:** `[This is link with a tooltip](https://domain.com/example.md "You're awesome!")`
+- **Markdown:** `[This is a link with a tooltip](https://domain.com/example.md "You're awesome!")`
 - **Rendered output:** [This is link with a tooltip](https://domain.com/example.md "You're awesome!")
 
 
@@ -598,7 +606,7 @@ To create a mailto link... oh wait, I'm not going to tell you.
 Headings and titles should:
 - Give an accurate idea of a topic's content.
 - Help guide readers through your writing so they can quickly find what they need.
-- [Make good permalinks](https://fleetdm.com/handbook/company/communications#use-links-in-your-writing).
+- [Make good permalinks](https://fleetdm.com/handbook/company/writing#links-and-anchors).
 
 Each heading needs two lines of empty space separating it from the previous section and one line of empty space between the heading and related content. This helps break up blocks of text and is especially important on larger, more detailed pages. Here's an example:
 

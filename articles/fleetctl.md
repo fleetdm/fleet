@@ -227,7 +227,7 @@ In the v4.82.0 version of `fleetctl`, several commands and options (like `fleetc
 > fleetctl get queries --enable_log_topics=deprecated-field-names
 ```
 
-Once the warnings become enabled by default (in v4.83.0), you can use the `FLEET_DISABLE_LOG_TOPICS` environment variable or `--enable_log_topics` command-line option to disable them.
+Since v4.83.0, these warnings are on by default. To turn them off, set the `FLEET_DISABLE_LOG_TOPICS` environment variable to `deprecated-field-names`, or use the `--disable_log_topics=deprecated-field-names` option.
 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="noahtalerman">
