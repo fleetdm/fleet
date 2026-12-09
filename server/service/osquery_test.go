@@ -8122,10 +8122,6 @@ func TestWebhookAndTicketPolicyResults(t *testing.T) {
 	require.Zero(t, teamLoads)
 }
 
-// TestProcessScriptsForNewlyFailingPoliciesScriptPlatform verifies that policy
-// automations skip scripts whose file extension is incompatible with the host
-// platform, regardless of the extension's letter case (e.g. RUN.SH must be
-// skipped on Windows hosts just like run.sh).
 func TestProcessScriptsForNewlyFailingPoliciesScriptPlatform(t *testing.T) {
 	const (
 		policyID = uint(1)
@@ -8172,11 +8168,9 @@ func TestProcessScriptsForNewlyFailingPoliciesScriptPlatform(t *testing.T) {
 				return &fleet.HostScriptResult{HostID: request.HostID, ExecutionID: "exec-id"}, nil
 			}
 
-			orbitKey := "orbit-key"
-			policyFailed := false
-			failing := map[uint]*bool{policyID: &policyFailed}
+			failing := map[uint]*bool{policyID: new(false)}
 			newlyFailing := map[uint]struct{}{policyID: {}}
-			require.NoError(t, svcImpl.processScriptsForNewlyFailingPolicies(ctx, hostID, nil, tt.platform, &orbitKey, nil, failing, newlyFailing))
+			require.NoError(t, svcImpl.processScriptsForNewlyFailingPolicies(ctx, hostID, nil, tt.platform, new("orbit-key"), nil, failing, newlyFailing))
 			require.Equal(t, tt.wantRun, ds.NewHostScriptExecutionRequestFuncInvoked)
 		})
 	}

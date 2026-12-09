@@ -1,1 +1,1 @@
-- Fixed batch script runs marking every host as incompatible when a script's file extension is upper-case (e.g. `.PY`), and fixed policy automations not skipping upper-case `.SH`/`.PS1` scripts on incompatible platforms.
+- Fixed scripts with an upper-case file extension (e.g. `HELLO.PY`): batch runs no longer mark every host as incompatible, policy automations skip them on incompatible platforms, the setup experience accepts an upper-case `.SH`, and the UI shows the right icon and platform for them.
