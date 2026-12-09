@@ -1854,6 +1854,7 @@ This activity contains the following fields:
 - [edited_macos_min_version](#edited-macos-min-version)
 - [edited_ios_min_version](#edited-ios-min-version)
 - [edited_ipados_min_version](#edited-ipados-min-version)
+- [edited_tvos_min_version](#edited-tvos-min-version)
 - [edited_windows_updates](#edited-windows-updates)
 - [edited_patch_deadline_settings](#edited-patch-deadline-settings)
 - [enabled_macos_update_new_hosts](#enabled-macos-update-new-hosts)
@@ -1942,6 +1943,27 @@ This activity contains the following fields:
   "fleet_name": "iPads",
   "minimum_version": "17.5.1",
   "deadline": "2023-06-01"
+}
+```
+
+### edited_tvos_min_version
+
+Generated when the minimum required tvOS version or deadline is modified.
+
+This activity contains the following fields:
+- "fleet_id": The ID of the fleet that the minimum tvOS version applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
+- "fleet_name": The name of the fleet that the minimum tvOS version applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
+- "minimum_version": The minimum tvOS version required, empty if the requirement was removed.
+- "deadline": The deadline by which the minimum version requirement must be applied, empty if the requirement was removed.
+
+#### Example
+
+```json
+{
+  "fleet_id": 5,
+  "fleet_name": "Apple TVs",
+  "minimum_version": "26.1",
+  "deadline": "2026-12-31"
 }
 ```
 
@@ -3917,7 +3939,7 @@ This activity contains the following fields:
 - "software_title": Name of the App Store app.
 - "software_title_id": ID of the added software title.
 - "app_store_id": ID of the app on the Apple App Store or Google Play.
-- "platform": Platform of the app (`android`, `darwin`, `ios`, or `ipados`).
+- "platform": Platform of the app (`android`, `darwin`, `ios`, `ipados`, or `tvos`).
 - "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play apps.
   - "id": ID of the VPP token.
   - "location": Name of the organization unit in Apple Business for the VPP token.
@@ -3928,8 +3950,8 @@ This activity contains the following fields:
 - "labels_include_any": Target hosts that have any label in the array.
 - "labels_exclude_any": Target hosts that don't have any label in the array.
 - "version_name": Name of the admin-created App Store app version. Defaults to "Default version" when the admin didn't set one.
-- "configuration": The app's managed configuration, if set. For iOS and iPadOS apps it is in XML format, and for Google Play Store apps it is in JSON format.
-- "auto_update_enabled": Whether automatic updates are enabled for this version (iOS and iPadOS only; omitted when unset).
+- "configuration": The app's managed configuration, if set. For iOS, iPadOS, and tvOS apps it is in XML format, and for Google Play Store apps it is in JSON format.
+- "auto_update_enabled": Whether automatic updates are enabled for this version (iOS, iPadOS, and tvOS only; omitted when unset).
 - "auto_update_window_start": Start of the auto-update maintenance window in `HH:MM` host local time (omitted when unset).
 - "auto_update_window_end": End of the auto-update maintenance window in `HH:MM` host local time (omitted when unset).
 
@@ -3972,13 +3994,13 @@ This activity contains the following fields:
 - "software_title": Name of the App Store app.
 - "software_display_name": Custom name that's displayed in the UI. Empty ("") when not set.
 - "app_store_id": ID of the app on the Apple App Store or Google Play.
-- "platform": Platform of the app (`android`, `darwin`, `ios`, or `ipados`).
+- "platform": Platform of the app (`android`, `darwin`, `ios`, `ipados`, or `tvos`).
 - "fleet_name": Name of the fleet from which this App Store app was deleted, or `null` if it was deleted from no fleet.
 - "fleet_id": ID of the fleet from which this App Store app was deleted, or `null` if it was deleted from no fleet.
 - "labels_include_any": Target hosts that have any label in the array.
 - "labels_exclude_any": Target hosts that don't have any label in the array.
 - "version_name": Name of the admin-created App Store app version that was deleted. Defaults to "Default version" when the admin didn't set one.
-- "configuration": The app's managed configuration, if set. For iOS and iPadOS apps it is in XML format, and for Google Play Store apps it is in JSON format.
+- "configuration": The app's managed configuration, if set. For iOS, iPadOS, and tvOS apps it is in XML format, and for Google Play Store apps it is in JSON format.
 
 #### Example
 
@@ -4025,13 +4047,13 @@ This activity contains the following fields:
 - "command_uuid": UUID of the MDM command used to install the app.
 - "policy_id": ID of the policy whose failure triggered the install. Null if no associated policy.
 - "policy_name": Name of the policy whose failure triggered the install. Null if no associated policy.
-- "host_platform": Platform of the host (e.g., "darwin", "ios", "ipados", "android").
+- "host_platform": Platform of the host (e.g., "darwin", "ios", "ipados", "tvos", "android").
 - "from_setup_experience": Whether the app was installed as part of the setup experience.
 - "from_configuration_resend": Whether Fleet re-installed the app to deliver an updated managed app configuration or a label change.
 - "from_auto_update": Whether the app was installed by an automatic update.
 - "failure_reason": Reason the installation failed before reaching the device (e.g. an unresolvable Fleet variable in the managed app configuration). Only present when "status" is "failed_install" and Fleet failed the install pre-flight; omitted otherwise.
 - "version_name": Name of the app version that was installed. An app can have more than one version on the same fleet, each with its own settings and managed app configuration.
-- "configuration": The managed app configuration that was applied, in XML format for iOS and iPadOS apps and JSON format for Android apps. Null if the version has no managed app configuration.
+- "configuration": The managed app configuration that was applied, in XML format for iOS, iPadOS, and tvOS apps and JSON format for Android apps. Null if the version has no managed app configuration.
 
 #### Example
 
@@ -4097,7 +4119,7 @@ This activity contains the following fields:
 - "software_title": Name of the App Store app.
 - "software_title_id": ID of the updated app's software title.
 - "app_store_id": ID of the app on the Apple App Store or Google Play.
-- "platform": Platform of the app (`android`, `darwin`, `ios`, or `ipados`).
+- "platform": Platform of the app (`android`, `darwin`, `ios`, `ipados`, or `tvos`).
 - "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play apps.
   - "id": ID of the VPP token.
   - "location": Name of the organization unit in Apple Business for the VPP token.
@@ -4108,11 +4130,11 @@ This activity contains the following fields:
 - "labels_include_any": Target hosts that have any label in the array.
 - "labels_exclude_any": Target hosts that don't have any label in the array.
 - "software_display_name": Display name of the software title.
-- "auto_update_enabled": Whether automatic updates are enabled for iOS/iPadOS App Store (VPP) apps.
-- "auto_update_window_start": Update window start time (local time of the device) when automatic updates will take place for iOS/iPadOS App Store (VPP) apps, formatted as HH:MM.
-- "auto_update_window_end": Update window end time (local time of the device) when automatic updates will take place for iOS/iPadOS App Store (VPP) apps, formatted as HH:MM.
+- "auto_update_enabled": Whether automatic updates are enabled for iOS/iPadOS/tvOS App Store (VPP) apps.
+- "auto_update_window_start": Update window start time (local time of the device) when automatic updates will take place for iOS/iPadOS/tvOS App Store (VPP) apps, formatted as HH:MM.
+- "auto_update_window_end": Update window end time (local time of the device) when automatic updates will take place for iOS/iPadOS/tvOS App Store (VPP) apps, formatted as HH:MM.
 - "version_name": Name of the admin-created App Store app version that was edited. Defaults to "Default version" when the admin didn't set one.
-- "configuration": The app's managed configuration, if set. For iOS and iPadOS apps it is in XML format, and for Google Play Store apps it is in JSON format.
+- "configuration": The app's managed configuration, if set. For iOS, iPadOS, and tvOS apps it is in XML format, and for Google Play Store apps it is in JSON format.
 
 
 #### Example

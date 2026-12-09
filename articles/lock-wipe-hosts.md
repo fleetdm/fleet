@@ -4,7 +4,9 @@
 
 _Available in Fleet Premium_
 
-In Fleet, you can lock and wipe macOS, Windows, Linux, iOS, iPadOS, and Android hosts remotely when a host might have been lost or stolen, or to remotely prepare a device to be re-deployed to another end user. For macOS, Windows, iOS, and iPadOS, wipe is performed via MDM commands. For Linux, wipe is [script-based](#linux-wipe-behavior). To prepare a Windows host for another end user, you can [reset](#reset-a-host) it.
+In Fleet, you can lock and wipe macOS, Windows, Linux, iOS, iPadOS, and Android hosts remotely when a host might have been lost or stolen, or to remotely prepare a device to be re-deployed to another end user. You can also wipe tvOS hosts. For macOS, Windows, iOS, iPadOS, and tvOS, wipe is performed via MDM commands. For Linux, wipe is [script-based](#linux-wipe-behavior). To prepare a Windows host for another end user, you can [reset](#reset-a-host) it.
+
+Apple TVs (tvOS) can be wiped via MDM command. Lock, unlock, and clear passcode aren't available for Apple TVs, because tvOS doesn't support them.
 
 Restricting wipe for iPhones and iPads to only company-owned iPhones and iPads is coming soon.
 
@@ -101,7 +103,7 @@ Example URL:
 2. Click the host to open the **Host Overview** page.
 3. Click the **Actions** dropdown, then click **Wipe**.
 4. Confirm that you want to wipe the device in the dialog.
-   - **macOS, Windows, iOS, iPadOS**: The host will be marked with a "Wipe pending" badge. Once the wipe command is acknowledged by the host, the badge will update to "Wiped".
+   - **macOS, Windows, iOS, iPadOS, tvOS**: The host will be marked with a "Wipe pending" badge. Once the wipe command is acknowledged by the host, the badge will update to "Wiped".
    - **Linux**: No "Wipe pending" or "Wiped" badge is shown. See [Linux wipe behavior](#linux-wipe-behavior) below for details.
 
 Wiping a host silently cancels all of its upcoming activities. No canceled activity entries are added to the host's activity history.
@@ -224,7 +226,7 @@ The following MDM commands can be canceled:
 |---|---|---|---|
 | Lock (macOS) | macOS | `DeviceLock` | **Actions > Lock** |
 | Lock (iOS/iPadOS) | iOS/iPadOS | `EnableLostMode` | **Actions > Lock** |
-| Wipe | macOS, iOS/iPadOS | `EraseDevice` | **Actions > Wipe** |
+| Wipe | macOS, iOS/iPadOS, tvOS | `EraseDevice` | **Actions > Wipe** |
 | Clear passcode | iOS/iPadOS | `ClearPasscode` | **Actions > Clear passcode** |
 
 Configuration profile installations and other MDM command types cannot be canceled.
