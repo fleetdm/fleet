@@ -68,7 +68,10 @@ func MachineNodeDir() string {
 // isLink reports whether p is a symlink or a Windows junction.
 func isLink(p string) bool {
 	fi, err := os.Lstat(p)
-	return err == nil && fi.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0
+	if err != nil {
+		return false
+	}
+	return fi.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0
 }
 
 // NodeModulesDirs returns the global node_modules directories that may hold
