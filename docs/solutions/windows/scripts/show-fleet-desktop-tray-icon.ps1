@@ -43,7 +43,7 @@ try {
             continue
         }
 
-        Set-ItemProperty -LiteralPath $targetKey.PSPath -Name 'IsPromoted' -Value 1 -Type DWord
+        Set-ItemProperty -LiteralPath $targetKey.PSPath -Name 'IsPromoted' -Value 1 -Type DWord -ErrorAction Stop
         Write-Host "Fleet Desktop icon shown for $sid."
     }
 
