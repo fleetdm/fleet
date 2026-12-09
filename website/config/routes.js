@@ -509,7 +509,7 @@ module.exports.routes = {
     }
   },
 
-  // Hardware pages (prototype for #59348). Order matters: fixed paths before :makerId.
+  // Hardware pages. Order matters: fixed paths before :makerId.
   'GET /hardware': {
     action: 'hardware/view-hardware-index',
     locals: {
