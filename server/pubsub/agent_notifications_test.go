@@ -271,8 +271,9 @@ func TestAgentNotificationsIdleSubscription(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 
-		var received atomic.Int32
-		go notifier.Subscribe(ctx, func(n AgentNotification) { received.Add(1) })
+		var delivered sync.Map
+		go notifier.Subscribe(ctx, recordDeliveredHosts(&delivered))
+		publishUntilDelivered(t, notifier, &delivered, testHostIDOffset+1)
 
 		// Nothing is published for several receive timeouts.
 		time.Sleep(time.Second)
@@ -280,8 +281,11 @@ func TestAgentNotificationsIdleSubscription(t *testing.T) {
 			assert.Less(t, r.Level, slog.LevelError, "logged %q while idle", r.Message)
 		}
 
-		require.NoError(t, notifier.NotifyOrbitConfigHosts(ctx, []uint{testHostIDOffset + 1}, fleet.AgentWSReasonActivity))
-		require.Eventually(t, func() bool { return received.Load() > 0 }, 2*time.Second, 20*time.Millisecond)
+		require.NoError(t, notifier.NotifyOrbitConfigHosts(ctx, []uint{testHostIDOffset + 2}, fleet.AgentWSReasonActivity))
+		require.Eventually(t, func() bool {
+			_, ok := delivered.Load(testHostIDOffset + 2)
+			return ok
+		}, 2*time.Second, 20*time.Millisecond)
 	}
 
 	t.Run("standalone", func(t *testing.T) { runTest(t, false) })
@@ -301,9 +305,9 @@ func TestAgentNotificationsUnresponsiveRedis(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	var received atomic.Int32
-	go notifier.Subscribe(ctx, func(n AgentNotification) { received.Add(1) })
-	time.Sleep(200 * time.Millisecond)
+	var delivered sync.Map
+	go notifier.Subscribe(ctx, recordDeliveredHosts(&delivered))
+	publishUntilDelivered(t, notifier, &delivered, testHostIDOffset+1)
 
 	// Redis stops answering, so no pong arrives: the subscription fails
 	// within 3 ping intervals and is re-created.
@@ -319,10 +323,26 @@ func TestAgentNotificationsUnresponsiveRedis(t *testing.T) {
 	}, time.Second, 20*time.Millisecond)
 
 	silent.Store(false)
+	publishUntilDelivered(t, notifier, &delivered, testHostIDOffset+2)
+}
+
+func recordDeliveredHosts(delivered *sync.Map) func(AgentNotification) {
+	return func(n AgentNotification) {
+		for _, id := range n.HostIDs {
+			delivered.Store(id, struct{}{})
+		}
+	}
+}
+
+// publishUntilDelivered publishes a notification for hostID until the
+// subscription delivers it. SUBSCRIBE returns before Redis registers the
+// subscription, so this is how a test knows it is live.
+func publishUntilDelivered(t *testing.T, notifier *RedisAgentNotifier, delivered *sync.Map, hostID uint) {
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
-		assert.NoError(c, notifier.NotifyOrbitConfigHosts(ctx, []uint{testHostIDOffset + 1}, fleet.AgentWSReasonActivity))
-		assert.Positive(c, received.Load())
-	}, 5*time.Second, 200*time.Millisecond)
+		assert.NoError(c, notifier.NotifyOrbitConfigHosts(t.Context(), []uint{hostID}, fleet.AgentWSReasonActivity))
+		_, ok := delivered.Load(hostID)
+		assert.True(c, ok)
+	}, 5*time.Second, 100*time.Millisecond)
 }
 
 // startReplyDroppingProxy forwards TCP connections to addr and drops
