@@ -835,7 +835,7 @@ const SoftwareTitleDetailsPage = ({
     const isAndroidApp = !!meta?.isAndroidPlayStoreApp;
     // Microsoft Store delete cancels pending installs like a package delete,
     // so it gets the package copy rather than the Apple "won't be canceled" one.
-    const isAppStoreApp =
+    const isAppleAppStoreApp =
       meta?.installerType === "app-store" &&
       !isAndroidApp &&
       !isMsStoreApp(title.app_store_apps?.[0]);
@@ -860,7 +860,7 @@ const SoftwareTitleDetailsPage = ({
         versionId={isVersionDelete ? selectedVersionId ?? undefined : undefined}
         isLastVersion={isLastVersion}
         gitOpsModeEnabled={gitOpsModeEnabled}
-        isAppStoreApp={isAppStoreApp}
+        isAppleAppStoreApp={isAppleAppStoreApp}
         isAndroidApp={isAndroidApp}
         canActivateMultiplePackages={canActivateMultiplePackages}
         packageName={selected?.name}
