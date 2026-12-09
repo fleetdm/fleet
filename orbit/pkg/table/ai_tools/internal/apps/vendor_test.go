@@ -34,6 +34,7 @@ func TestMatchVendor(t *testing.T) {
 		// Whole words only, and no word that also names unrelated software.
 		{[]string{"Gemini 2.app", "Gemini 2", "com.macpaw.site.Gemini2"}, ""},
 		{[]string{"Copilot.app", "Copilot", "com.copilot.production"}, ""},
+		{[]string{"foo.desktop", "Foo", "/home/u/llm-tools/bin/foo %U"}, ""}, // vendor only in a path
 		{[]string{"Harness Delegate"}, ""},
 		{[]string{"Datadog Agent"}, ""},
 		{[]string{"MBR to GPT Converter"}, ""},

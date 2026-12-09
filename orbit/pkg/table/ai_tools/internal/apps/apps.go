@@ -177,6 +177,11 @@ var aiVendorTokens = []string{
 // name for it.
 func matchVendor(tokens []string) (knownApp, bool) {
 	for _, tok := range tokens {
+		// A path or command line (a .desktop Exec= value) names directories,
+		// not the app: "/home/u/llm-tools/bin/foo" is not an AI app.
+		if strings.ContainsAny(tok, `/\`) {
+			continue
+		}
 		low := strings.ToLower(tok)
 		for _, v := range aiVendorTokens {
 			if !containsWordBoundary(low, v) {
