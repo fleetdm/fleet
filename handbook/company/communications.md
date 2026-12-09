@@ -290,7 +290,7 @@ On a personal device, you can open shared presentations in [Keynote for iCloud](
 
 Invitees open the link and sign in with their Managed Apple Account. They can work in Keynote on a Mac, iPhone, or iPad, or in Keynote for iCloud in a browser. To see who has access, change permissions, or stop sharing, click **Share** in the toolbar and choose **Manage Shared File**.
 
-Collaborative presentations live in the owner's iCloud Drive, not in Google Drive. When a deck for an audience outside Fleet is final, follow the [slide deck process](https://fleetdm.com/handbook/company/go-to-market-operations#slide-decks) to save the Keynote file and PDF to Google Drive.
+A shared presentation lives in the owner's managed iCloud Drive, so only invited people can see it. When the presentation is final, save a copy to Google Drive so the rest of Fleet can find it. For decks shown to customers, prospects, or other audiences outside Fleet, follow the [slide deck process](https://fleetdm.com/handbook/company/go-to-market-operations#slide-decks).
 
 
 ## The archives
