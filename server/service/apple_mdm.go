@@ -4526,6 +4526,7 @@ func (svc *MDMAppleCheckinAndCommandService) Authenticate(r *mdm.Request, m *mdm
 		UserEnrollmentID:       m.EnrollmentID,
 		TeamID:                 byodTeamID,
 		PersonalEnrollmentType: personalType,
+		SerialAttested:         appleSerialAttestedByCert(r.Certificate, m),
 	}); err != nil {
 		svc.logger.WarnContext(r.Context, "could not reset Apple mdm information", "UDID", m.UDID, "EnrollmentID", m.EnrollmentID, "err", err)
 		return err
@@ -8873,7 +8874,9 @@ func (svc *Service) MDMAppleProcessOTAEnrollment(
 	if personal {
 		otaPersonalType = fleet.PersonalEnrollmentTypeManualProfile
 	}
-	previousAcctUUID, err := svc.ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, enrollSecretInfo.TeamID, idpUUID, deviceInfo, otaPersonalType)
+	// The device info matched the phase 1 binding, which was minted from Apple-signed MachineInfo.
+	previousAcctUUID, err := svc.ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, enrollSecretInfo.TeamID, idpUUID, deviceInfo, otaPersonalType,
+		fleet.WithMDMAppleSerialAttested(apple_mdm.MachineInfoVerificationEnabled()))
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating new host record")
 	}
