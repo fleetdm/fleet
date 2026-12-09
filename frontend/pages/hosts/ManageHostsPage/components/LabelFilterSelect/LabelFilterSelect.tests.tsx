@@ -60,4 +60,12 @@ describe("LabelFilterSelect", () => {
 
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
+
+  it("gives the dropdown an accessible name", () => {
+    renderWithSetup(<LabelFilterSelect {...defaultProps} />);
+
+    expect(
+      screen.getByRole("combobox", { name: "Filter by platform or label" })
+    ).toBeInTheDocument();
+  });
 });

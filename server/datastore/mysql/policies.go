@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -346,7 +345,7 @@ func policyDB(ctx context.Context, q sqlx.QueryerContext, id uint, teamID *uint)
 		LEFT JOIN users u ON p.author_id = u.id
 		LEFT JOIN policy_stats ps ON p.id = ps.policy_id
 		AND ((p.team_id IS NULL AND ps.inherited_team_id IS NULL) OR (p.team_id IS NOT NULL))
-		WHERE p.id=? AND %s`, policyCols, teamWhere),
+		WHERE p.id=? AND p.pending_deletion = 0 AND %s`, policyCols, teamWhere),
 		args...)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -366,7 +365,7 @@ func (ds *Datastore) PolicyLite(ctx context.Context, id uint) (*fleet.PolicyLite
 	var policy fleet.PolicyLite
 	err := sqlx.GetContext(
 		ctx, ds.reader(ctx), &policy,
-		`SELECT id, name, description, resolution FROM policies WHERE id=?`, id,
+		`SELECT id, name, description, resolution FROM policies WHERE id=? AND pending_deletion = 0`, id,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -472,7 +471,7 @@ func savePolicy(ctx context.Context, db sqlx.ExtContext, p *fleet.Policy) error 
 			notify_before_patching = ?, patch_deadline = ?,
 			resend_apple_profile_uuid = ?, resend_windows_profile_uuid = ?, hidden = ?, webhooks_and_tickets_enabled = ?,
 			checksum = ` + policiesChecksumComputedColumn() + `
-			WHERE id = ?
+			WHERE id = ? AND pending_deletion = 0
 	`
 	result, err := db.ExecContext(
 		ctx, updateStmt, p.Name, p.Query, p.Description, p.Resolution, p.Platform,
@@ -1049,6 +1048,7 @@ func listPoliciesDB(ctx context.Context, q sqlx.QueryerContext, teamID *uint, op
 	} else {
 		query += " WHERE team_id IS NULL"
 	}
+	query += " AND p.pending_deletion = 0"
 
 	query += filterClause
 	if len(filterArgs) > 0 {
@@ -1092,8 +1092,7 @@ func getInheritedPoliciesForTeam(ctx context.Context, q sqlx.QueryerContext, tea
         FROM policies p
         LEFT JOIN users u ON p.author_id = u.id
         LEFT JOIN policy_stats ps ON p.id = ps.policy_id AND ps.inherited_team_id = ?
-        WHERE p.team_id IS NULL
-    `
+        WHERE p.team_id IS NULL AND p.pending_deletion = 0`
 
 	args = append(args, teamID)
 
@@ -1133,9 +1132,9 @@ func (ds *Datastore) CountPolicies(ctx context.Context, teamID *uint, matchQuery
 	)
 
 	if teamID == nil {
-		query = `SELECT count(*) FROM policies p WHERE team_id IS NULL`
+		query = `SELECT count(*) FROM policies p WHERE team_id IS NULL AND p.pending_deletion = 0`
 	} else {
-		query = `SELECT count(*) FROM policies p WHERE team_id = ?`
+		query = `SELECT count(*) FROM policies p WHERE team_id = ? AND p.pending_deletion = 0`
 		args = append(args, *teamID)
 	}
 
@@ -1171,7 +1170,7 @@ func (ds *Datastore) CountPolicies(ctx context.Context, teamID *uint, matchQuery
 func (ds *Datastore) CountMergedTeamPolicies(ctx context.Context, teamID uint, matchQuery string, automationType fleet.PolicyAutomationType, platform string) (int, error) {
 	var args []interface{}
 
-	query := `SELECT count(*) FROM policies p WHERE (p.team_id = ? OR p.team_id IS NULL)`
+	query := `SELECT count(*) FROM policies p WHERE (p.team_id = ? OR p.team_id IS NULL) AND p.pending_deletion = 0`
 	args = append(args, teamID)
 
 	automationFilter, filterArgs, err := ds.createAutomationClause(ctx, automationType, teamID)
@@ -1213,7 +1212,7 @@ func (ds *Datastore) PoliciesByID(ctx context.Context, ids []uint) (map[uint]*fl
 	  LEFT JOIN users u ON p.author_id = u.id
 	  LEFT JOIN policy_stats ps ON p.id = ps.policy_id
 	  	AND ((p.team_id IS NULL AND ps.inherited_team_id IS NULL) OR (p.team_id IS NOT NULL))
-	  WHERE p.id IN (?)`
+	  WHERE p.id IN (?) AND p.pending_deletion = 0`
 	query, args, err := sqlx.In(sql, ids)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "building query to get policies by ID")
@@ -1244,176 +1243,146 @@ func (ds *Datastore) PoliciesByID(ctx context.Context, ids []uint) (map[uint]*fl
 }
 
 func (ds *Datastore) DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]uint, error) {
-	return ds.deletePolicies(ctx, ids, nil)
+	return ds.markPoliciesForDeletion(ctx, ids, nil)
 }
 
-// deletePolicies deletes the policies with the given ids, limited to those of the fleet when teamID is set.
-func (ds *Datastore) deletePolicies(ctx context.Context, ids []uint, teamID *uint) ([]uint, error) {
-	// Cancelling activates each affected host's next activity, which can take minutes when many automations are
-	// pending. Doing it before the cleanup keeps that out of the window in which hosts add back the membership rows the
-	// final DELETE then cascades through.
-	if err := ds.cancelPendingAutomationsForPolicies(ctx, ids, teamID); err != nil {
-		return nil, err
-	}
-	if err := ds.cleanupPoliciesBeforeDelete(ctx, ids, teamID); err != nil {
-		return nil, err
-	}
-	// Again, for the automations hosts queued while the cleanup ran.
-	if err := ds.cancelPendingAutomationsForPolicies(ctx, ids, teamID); err != nil {
-		return nil, err
-	}
-
-	return deletePolicyDB(ctx, ds.writer(ctx), ids, teamID)
-}
-
-func (ds *Datastore) cancelPendingAutomationsForPolicies(ctx context.Context, ids []uint, teamID *uint) error {
-	for _, id := range ids {
-		if err := ds.deletePendingSoftwareInstallsForPolicy(ctx, teamID, id); err != nil {
-			return ctxerr.Wrap(ctx, err, "delete pending software installs for policy")
-		}
-		if err := ds.deletePendingHostScriptExecutionsForPolicy(ctx, teamID, id); err != nil {
-			return ctxerr.Wrap(ctx, err, "delete pending host script executions for policy")
-		}
-	}
-	return nil
-}
-
-// cleanupPoliciesBeforeDelete removes the per-host rows that reference the policies in small batches, each in its own
-// transaction. Left to the foreign keys, they would all go in the policy DELETE itself, whose row locks on
-// policy_membership stall policy result ingestion fleet-wide for as long as the cascade runs. Rows hosts write
-// meanwhile are left to the cascade.
-func (ds *Datastore) cleanupPoliciesBeforeDelete(ctx context.Context, ids []uint, teamID *uint) error {
+// markPoliciesForDeletion deletes the policies as far as every read is concerned, and leaves removing their rows to
+// the policy_membership_cleanup schedule (see deletePolicy). The policy row has to outlive the request: deleting it
+// cascades through all of its per-host rows in one statement, and batching them takes minutes at scale. Only policies
+// of the fleet are marked when teamID is set.
+//
+// Reads that find policies by ID, name or scope skip marked rows with pending_deletion = 0. The row is also detached
+// from everything it referenced, so its unique name and patch title are free, the script, installer, app or profile it
+// used can be deleted, and the reads keyed by those or by an automation flag skip it without that filter. The policies'
+// queued script runs and installs are canceled once the mark commits.
+func (ds *Datastore) markPoliciesForDeletion(ctx context.Context, ids []uint, teamID *uint) ([]uint, error) {
 	if len(ids) == 0 {
-		return nil
+		return ids, nil
 	}
-	stmt, args, err := sqlx.In(`SELECT id FROM policies WHERE id IN (?)`, ids)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "build select policies to clean up")
+	var marked []struct {
+		ID     uint  `db:"id"`
+		TeamID *uint `db:"team_id"`
 	}
-	if teamID != nil {
-		stmt += ` AND team_id = ?`
-		args = append(args, *teamID)
-	}
-	db := ds.writer(ctx)
-	var policyIDs []uint
-	if err := sqlx.SelectContext(ctx, db, &policyIDs, stmt, args...); err != nil {
-		return ctxerr.Wrap(ctx, err, "select policies to clean up")
-	}
-
-	for _, policyID := range policyIDs {
-		// Pending script runs and installs keep their policy_id so the caller can still find and cancel them.
-		for _, cleanup := range []struct{ table, stmt string }{
-			{"host_policy_automation_run_counts", `DELETE FROM host_policy_automation_run_counts WHERE policy_id = ? LIMIT ?`},
-			{"host_script_results", `UPDATE host_script_results SET policy_id = NULL WHERE policy_id = ? AND exit_code IS NOT NULL LIMIT ?`},
-			{"host_software_installs", `UPDATE host_software_installs SET policy_id = NULL
-				WHERE policy_id = ? AND (status IS NULL OR status NOT IN ('pending_install', 'pending_uninstall')) LIMIT ?`},
-			// Queued installs go before the activated ones, which they turn into.
-			{"vpp_app_upcoming_activities", `UPDATE vpp_app_upcoming_activities SET policy_id = NULL WHERE policy_id = ? LIMIT ?`},
-			{"host_vpp_software_installs", `UPDATE host_vpp_software_installs SET policy_id = NULL WHERE policy_id = ? LIMIT ?`},
-		} {
-			if err := execPolicyCleanupInBatches(ctx, db, cleanup.stmt, policyID, ds.logger); err != nil {
-				return ctxerr.Wrapf(ctx, err, "clean up %s of policy %d before delete", cleanup.table, policyID)
-			}
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		stmt, args, err := sqlx.In(`SELECT id, team_id FROM policies WHERE id IN (?) AND pending_deletion = 0`, ids)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build select policies to delete")
 		}
-	}
-	// Membership goes last: hosts keep reporting results for the policies, and the rows they add back after their batch
-	// is cleared fall to the DELETE's cascade, so the shorter that window the better.
-	if err := cleanupPolicyMembershipBeforeDelete(ctx, db, policyIDs, ds.logger); err != nil {
-		return ctxerr.Wrap(ctx, err, "clean up policy membership before delete")
-	}
-	return nil
-}
-
-// cleanupPolicyMembershipBeforeDelete deletes the policies' membership in batches, and recomputes each host's failing
-// policy count once none of the policies has a row left for it, rather than once per policy.
-func cleanupPolicyMembershipBeforeDelete(ctx context.Context, db *sqlx.DB, policyIDs []uint, logger *slog.Logger) error {
-	batchSize := policyMembershipDeleteBatchSize
-	type cursor struct {
-		policyID uint
-		// The policy's members up to this host are deleted. Members added behind it fall to the DELETE's cascade.
-		after   uint
-		drained bool
-		// Deleted members, in host order, that a policy further behind may still have a row for.
-		unsettled []uint
-	}
-	cursors := make([]cursor, len(policyIDs))
-	for i, policyID := range policyIDs {
-		cursors[i].policyID = policyID
-	}
-	recompute := func(hostIDs []uint) error {
-		if len(hostIDs) == 0 {
+		if teamID != nil {
+			stmt += ` AND team_id = ?`
+			args = append(args, *teamID)
+		}
+		marked = marked[:0]
+		if err := sqlx.SelectContext(ctx, tx, &marked, stmt+` FOR UPDATE`, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "select policies to delete")
+		}
+		if len(marked) == 0 {
 			return nil
 		}
-		if err := common_mysql.WithRetryTxx(ctx, db, func(tx sqlx.ExtContext) error {
-			return updateHostIssuesFailingPolicies(ctx, tx, hostIDs)
-		}, logger); err != nil {
-			return ctxerr.Wrap(ctx, err, "recompute host issues after policy membership delete")
+		policyIDs := make([]uint, 0, len(marked))
+		for _, p := range marked {
+			policyIDs = append(policyIDs, p.ID)
+		}
+
+		// A live policy's checksum input starts with its fleet ID, or with the separator for a global policy, so this
+		// can't collide with one.
+		stmt, args, err = sqlx.In(`
+			UPDATE policies SET
+				pending_deletion = 1,
+				checksum = UNHEX(MD5(CONCAT('pending_deletion', CHAR(0), id))),
+				patch_software_title_id = NULL,
+				software_installer_id = NULL,
+				script_id = NULL,
+				vpp_apps_teams_id = NULL,
+				resend_apple_profile_uuid = NULL,
+				resend_windows_profile_uuid = NULL,
+				calendar_events_enabled = 0,
+				conditional_access_enabled = 0,
+				webhooks_and_tickets_enabled = 0,
+				continuous_automations_enabled = 0,
+				patch_when_closed = 0,
+				notify_before_patching = 0,
+				patch_deadline = 0
+			WHERE id IN (?)`, policyIDs)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build mark policies for deletion")
+		}
+		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "mark policies for deletion")
+		}
+		stmt, args, err = sqlx.In(`DELETE FROM policy_labels WHERE policy_id IN (?)`, policyIDs)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build delete policy_labels of deleted policies")
+		}
+		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "delete policy_labels of deleted policies")
 		}
 		return nil
+	})
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "mark policies for deletion")
 	}
-
-	// Hosts with no row left in any of the policies, in host order, held until they fill a batch.
-	var settled []uint
-	for {
-		// The policy furthest behind goes next. Every delete is then a full batch however the policies' hosts overlap,
-		// and the host that all the policies are past keeps moving forward.
-		var next *cursor
-		for i := range cursors {
-			if c := &cursors[i]; !c.drained && (next == nil || c.after < next.after) {
-				next = c
-			}
-		}
-		if next == nil {
-			break
-		}
-		hostIDs, err := selectPolicyMembershipBatch(ctx, db, next.policyID, next.after)
-		if err != nil {
-			return err
-		}
-		next.drained = len(hostIDs) < batchSize
-		if len(hostIDs) > 0 {
-			if err := deletePolicyMembershipBatch(ctx, db, next.policyID, hostIDs, false, logger); err != nil {
-				return ctxerr.Wrap(ctx, err, "batch cleanup policy membership")
-			}
-			// Being the furthest behind, its previous batch is already settled.
-			next.after, next.unsettled = hostIDs[len(hostIDs)-1], hostIDs
-		}
-
-		// Every policy with members left to read is past this host, so the hosts up to it are settled.
-		passed := uint(math.MaxUint)
-		for i := range cursors {
-			if !cursors[i].drained {
-				passed = min(passed, cursors[i].after)
-			}
-		}
-		var newlySettled []uint
-		for i := range cursors {
-			c := &cursors[i]
-			n, found := slices.BinarySearch(c.unsettled, passed)
-			if found {
-				n++
-			}
-			newlySettled = append(newlySettled, c.unsettled[:n]...)
-			c.unsettled = c.unsettled[n:]
-		}
-		slices.Sort(newlySettled)
-		settled = append(settled, slices.Compact(newlySettled)...)
-		for len(settled) >= batchSize {
-			if err := recompute(settled[:batchSize]); err != nil {
-				return err
-			}
-			settled = settled[batchSize:]
+	// The policies are already deleted, so a failure here doesn't fail the request: the cleanup cancels them again.
+	for _, p := range marked {
+		if err := ds.cancelPendingAutomationsForPolicy(ctx, p.ID, p.TeamID); err != nil {
+			ds.logger.ErrorContext(ctx, "cancel pending automations of deleted policy", "policy_id", p.ID, "err", err)
 		}
 	}
-	if err := recompute(settled); err != nil {
+	return ids, nil
+}
+
+// deletePolicy removes a policy marked for deletion: its per-host rows in batches, then the policy.
+func (ds *Datastore) deletePolicy(ctx context.Context, id uint, teamID *uint) error {
+	// Hosts stop reporting results for a marked policy, but a check-in that read it just before it was marked can still
+	// queue an automation.
+	if err := ds.cancelPendingAutomationsForPolicy(ctx, id, teamID); err != nil {
 		return err
 	}
+	if err := ds.cleanupPolicyBeforeDelete(ctx, id); err != nil {
+		return err
+	}
+	// Again, for the automations hosts queued while the cleanup ran.
+	if err := ds.cancelPendingAutomationsForPolicy(ctx, id, teamID); err != nil {
+		return err
+	}
+	if _, err := ds.writer(ctx).ExecContext(ctx, `DELETE FROM policies WHERE id = ? AND pending_deletion = 1`, id); err != nil {
+		return ctxerr.Wrap(ctx, err, "delete policy")
+	}
+	return nil
+}
 
-	// Clean up orphaned memberships (host_id refs to deleted hosts, not covered by the join above)
-	for _, policyID := range policyIDs {
-		if err := cleanupOrphanedPolicyMembership(ctx, db, policyID, logger); err != nil {
-			return ctxerr.Wrap(ctx, err, "cleanup orphaned policy membership")
+func (ds *Datastore) cancelPendingAutomationsForPolicy(ctx context.Context, id uint, teamID *uint) error {
+	if err := ds.deletePendingSoftwareInstallsForPolicy(ctx, teamID, id); err != nil {
+		return ctxerr.Wrap(ctx, err, "delete pending software installs for policy")
+	}
+	if err := ds.deletePendingHostScriptExecutionsForPolicy(ctx, teamID, id); err != nil {
+		return ctxerr.Wrap(ctx, err, "delete pending host script executions for policy")
+	}
+	return nil
+}
+
+// cleanupPolicyBeforeDelete removes the per-host rows that reference the policy in small batches, each in its own
+// transaction. Left to the foreign keys, they would all go in the policy DELETE itself, whose row locks on
+// policy_membership stall policy result ingestion fleet-wide for as long as the cascade runs.
+func (ds *Datastore) cleanupPolicyBeforeDelete(ctx context.Context, policyID uint) error {
+	db := ds.writer(ctx)
+	// Pending script runs and installs keep their policy_id so the caller can still find and cancel them.
+	for _, cleanup := range []struct{ table, stmt string }{
+		{"host_policy_automation_run_counts", `DELETE FROM host_policy_automation_run_counts WHERE policy_id = ? LIMIT ?`},
+		{"host_script_results", `UPDATE host_script_results SET policy_id = NULL WHERE policy_id = ? AND exit_code IS NOT NULL LIMIT ?`},
+		{"host_software_installs", `UPDATE host_software_installs SET policy_id = NULL
+			WHERE policy_id = ? AND (status IS NULL OR status NOT IN ('pending_install', 'pending_uninstall')) LIMIT ?`},
+		// Queued installs go before the activated ones, which they turn into.
+		{"vpp_app_upcoming_activities", `UPDATE vpp_app_upcoming_activities SET policy_id = NULL WHERE policy_id = ? LIMIT ?`},
+		{"host_vpp_software_installs", `UPDATE host_vpp_software_installs SET policy_id = NULL WHERE policy_id = ? LIMIT ?`},
+		{"patch_notification_apps", `UPDATE patch_notification_apps SET policy_id = NULL WHERE policy_id = ? LIMIT ?`},
+	} {
+		if err := execPolicyCleanupInBatches(ctx, db, cleanup.stmt, policyID, ds.logger); err != nil {
+			return ctxerr.Wrapf(ctx, err, "clean up %s of policy %d before delete", cleanup.table, policyID)
 		}
+	}
+	if err := cleanupPolicyMembershipForPolicy(ctx, db, db, policyID, ds.logger); err != nil {
+		return ctxerr.Wrapf(ctx, err, "clean up policy membership of policy %d before delete", policyID)
 	}
 	return nil
 }
@@ -1437,26 +1406,6 @@ func execPolicyCleanupInBatches(ctx context.Context, db *sqlx.DB, stmt string, p
 			return nil
 		}
 	}
-}
-
-func deletePolicyDB(ctx context.Context, q sqlx.ExtContext, ids []uint, teamID *uint) ([]uint, error) {
-	stmt := `DELETE FROM policies WHERE id IN (?) AND %s`
-	stmt, args, err := sqlx.In(stmt, ids)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "IN for DELETE FROM policies")
-	}
-	stmt = q.Rebind(stmt)
-
-	teamWhere := "TRUE"
-	if teamID != nil {
-		teamWhere = "team_id = ?"
-		args = append(args, *teamID)
-	}
-
-	if _, err := q.ExecContext(ctx, fmt.Sprintf(stmt, teamWhere), args...); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "delete policies")
-	}
-	return ids, nil
 }
 
 // policyLabelScopeSubquery aggregates a host's label scoping for every label-scoped policy in one pass, instead of correlated
@@ -1531,7 +1480,8 @@ const policyQueriesForHostStmt = `
 		) pl_agg ON pl_agg.policy_id = p.id
 		WHERE
 			(p.team_id IS NULL OR p.team_id = COALESCE(?, 0)) AND
-			(p.platforms = '' OR FIND_IN_SET(?, p.platforms)) AND` + policyLabelScopeWhere
+			(p.platforms = '' OR FIND_IN_SET(?, p.platforms)) AND
+			p.pending_deletion = 0 AND` + policyLabelScopeWhere
 
 // PolicyQueriesForHost returns the policy queries that are to be executed on the given host.
 func (ds *Datastore) PolicyQueriesForHost(ctx context.Context, host *fleet.Host) (map[string]string, error) {
@@ -1808,7 +1758,7 @@ func listMergedTeamPoliciesDB(ctx context.Context, q sqlx.QueryerContext, teamID
 		LEFT JOIN users u ON p.author_id = u.id
 		LEFT JOIN policy_stats ps ON p.id = ps.policy_id
 		AND (p.team_id IS NOT NULL OR ps.inherited_team_id = ?)
-		WHERE (p.team_id = ? OR p.team_id IS NULL)
+		WHERE (p.team_id = ? OR p.team_id IS NULL) AND p.pending_deletion = 0
 		` + filterClause
 	args := append([]any{teamID, teamID}, filterArgs...)
 
@@ -1875,6 +1825,7 @@ func (ds *Datastore) CountPoliciesInScope(ctx context.Context, teamID *uint, mer
 	case teamID != nil:
 		query, args = `SELECT COUNT(*) FROM policies p WHERE p.team_id = ?`, []any{*teamID}
 	}
+	query += " AND p.pending_deletion = 0"
 	filterClause, filterArgs := policyListFilterClause(filter)
 	query += filterClause
 	args = append(args, filterArgs...)
@@ -1890,7 +1841,7 @@ func (ds *Datastore) CountPoliciesInScope(ctx context.Context, teamID *uint, mer
 }
 
 func (ds *Datastore) DeleteTeamPolicies(ctx context.Context, teamID uint, ids []uint) ([]uint, error) {
-	return ds.deletePolicies(ctx, ids, &teamID)
+	return ds.markPoliciesForDeletion(ctx, ids, &teamID)
 }
 
 func (ds *Datastore) TeamPolicy(ctx context.Context, teamID uint, policyID uint) (*fleet.Policy, error) {
@@ -2083,10 +2034,10 @@ func (ds *Datastore) ApplyPolicySpecs(ctx context.Context, authorID uint, specs 
 		var args []any
 		var err error
 		if teamID == nil {
-			query, args, err = sqlx.In("SELECT "+policyLiteColumns+" FROM policies WHERE team_id IS NULL AND name IN (?)", policyNames)
+			query, args, err = sqlx.In("SELECT "+policyLiteColumns+" FROM policies WHERE team_id IS NULL AND name IN (?) AND pending_deletion = 0", policyNames)
 		} else {
 			query, args, err = sqlx.In(
-				"SELECT "+policyLiteColumns+" FROM policies WHERE team_id = ? AND name IN (?)", *teamID, policyNames,
+				"SELECT "+policyLiteColumns+" FROM policies WHERE team_id = ? AND name IN (?) AND pending_deletion = 0", *teamID, policyNames,
 			)
 		}
 		if err != nil {
@@ -2408,7 +2359,7 @@ func (ds *Datastore) ApplyPolicySpecs(ctx context.Context, authorID uint, specs 
 					var err error
 					// Get the policy that was updated.
 					if teamID == nil {
-						err = sqlx.GetContext(ctx, tx, &lastID, "SELECT id FROM policies WHERE name = ? AND team_id is NULL", spec.Name)
+						err = sqlx.GetContext(ctx, tx, &lastID, "SELECT id FROM policies WHERE name = ? AND team_id is NULL AND pending_deletion = 0", spec.Name)
 					} else {
 						// Patch policies are unique by patch_software_title_id so we need to get them by that, and update their name
 						// so that it doesn't get deleted later.
@@ -2418,7 +2369,7 @@ func (ds *Datastore) ApplyPolicySpecs(ctx context.Context, authorID uint, specs 
 								shouldUpdatePatchPolicyName = true
 							}
 						} else {
-							err = sqlx.GetContext(ctx, tx, &lastID, "SELECT id FROM policies WHERE name = ? AND team_id = ?", spec.Name, teamID)
+							err = sqlx.GetContext(ctx, tx, &lastID, "SELECT id FROM policies WHERE name = ? AND team_id = ? AND pending_deletion = 0", spec.Name, teamID)
 						}
 					}
 					if err != nil {
@@ -2466,7 +2417,7 @@ func (ds *Datastore) ApplyPolicySpecs(ctx context.Context, authorID uint, specs 
 
 func amountPoliciesDB(ctx context.Context, db sqlx.QueryerContext) (int, error) {
 	var amount int
-	err := sqlx.GetContext(ctx, db, &amount, `SELECT count(*) FROM policies`)
+	err := sqlx.GetContext(ctx, db, &amount, `SELECT count(*) FROM policies WHERE pending_deletion = 0`)
 	if err != nil {
 		return 0, err
 	}
@@ -2724,9 +2675,18 @@ func cleanupPolicyMembershipForPolicy(
 	// its row-locks for an extremely short period of time.
 	var afterHostID uint
 	for {
-		batchHostIDs, err := selectPolicyMembershipBatch(ctx, queryerContext, policyID, afterHostID)
+		var batchHostIDs []uint
+		// Join order is pinned: the optimizer otherwise leads with hosts (range scan +
+		// filesort), making each batch O(#hosts) rather than O(batch size).
+		err := sqlx.SelectContext(ctx, queryerContext, &batchHostIDs, `
+			SELECT pm.host_id
+			FROM policy_membership pm
+			STRAIGHT_JOIN hosts h ON pm.host_id = h.id
+			WHERE pm.policy_id = ? AND pm.host_id > ?
+			ORDER BY pm.host_id ASC
+			LIMIT ?`, policyID, afterHostID, policyMembershipDeleteBatchSize)
 		if err != nil {
-			return err
+			return ctxerr.Wrap(ctx, err, "select batch of hosts for policy membership cleanup")
 		}
 		if len(batchHostIDs) == 0 {
 			break
@@ -2743,25 +2703,6 @@ func cleanupPolicyMembershipForPolicy(
 	}
 
 	return nil
-}
-
-// selectPolicyMembershipBatch returns the policy's next batch of members after the given host, in host order. Members
-// whose host no longer exists are skipped.
-func selectPolicyMembershipBatch(ctx context.Context, q sqlx.QueryerContext, policyID, afterHostID uint) ([]uint, error) {
-	var hostIDs []uint
-	// Join order is pinned: the optimizer otherwise leads with hosts (range scan +
-	// filesort), making each batch O(#hosts) rather than O(batch size).
-	err := sqlx.SelectContext(ctx, q, &hostIDs, `
-		SELECT pm.host_id
-		FROM policy_membership pm
-		STRAIGHT_JOIN hosts h ON pm.host_id = h.id
-		WHERE pm.policy_id = ? AND pm.host_id > ?
-		ORDER BY pm.host_id ASC
-		LIMIT ?`, policyID, afterHostID, policyMembershipDeleteBatchSize)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "select batch of hosts for policy membership cleanup")
-	}
-	return hostIDs, nil
 }
 
 // cleanupOrphanedPolicyMembership deletes the policy's membership rows whose host no longer exists. Deleting a host
@@ -2856,13 +2797,14 @@ func (ds *Datastore) CleanupPolicyMembership(ctx context.Context, now time.Time)
 	return nil
 }
 
-// CleanupPendingPolicyMembership runs the membership cleanups requested by policy changes (see
-// requestPolicyMembershipCleanup), until none are left. A policy whose cleanup fails is retried on
-// the next run, and doesn't stop the others.
+// CleanupPendingPolicyMembership deletes the policies marked for deletion (see markPoliciesForDeletion) and runs the
+// membership cleanups requested by policy changes (see requestPolicyMembershipCleanup), until none are left. A policy
+// whose cleanup or deletion fails is retried on the next run, and doesn't stop the others.
 func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 	// The primary, because the schedule is triggered right after a request commits, which a lagging replica may not show yet.
 	db := ds.writer(ctx)
 	failed := make(map[uint]struct{})
+	failedDeletions := make(map[uint]struct{})
 	var errs []error
 	for {
 		if err := ctx.Err(); err != nil {
@@ -2870,16 +2812,23 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 			return errors.Join(errs...)
 		}
 
+		deleted, err := ds.deletePoliciesPendingDeletion(ctx, failedDeletions)
+		if err != nil {
+			errs = append(errs, err)
+		}
+
 		var pendingIDs []uint
 		if err := sqlx.SelectContext(ctx, db, &pendingIDs, `
-			SELECT id FROM policies WHERE needs_full_membership_cleanup = 1 OR needs_partial_membership_cleanup = 1 ORDER BY id`,
+			SELECT id FROM policies
+			WHERE (needs_full_membership_cleanup = 1 OR needs_partial_membership_cleanup = 1) AND pending_deletion = 0
+			ORDER BY id`,
 		); err != nil {
 			errs = append(errs, ctxerr.Wrap(ctx, err, "select policies with pending membership cleanup"))
 			return errors.Join(errs...)
 		}
 
 		// Passes repeat so requests made during one don't wait for the next run.
-		var cleaned int
+		cleaned := deleted
 		for _, id := range pendingIDs {
 			if _, ok := failed[id]; ok {
 				continue
@@ -2896,7 +2845,7 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 			err := sqlx.GetContext(ctx, db, &p, `
 				SELECT id, platforms, needs_full_membership_cleanup, membership_cleanup_generation
 				FROM policies
-				WHERE id = ? AND (needs_full_membership_cleanup = 1 OR needs_partial_membership_cleanup = 1)`, id)
+				WHERE id = ? AND (needs_full_membership_cleanup = 1 OR needs_partial_membership_cleanup = 1) AND pending_deletion = 0`, id)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue // deleted, or a run on another server already cleaned it
 			}
@@ -2938,6 +2887,33 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 			return errors.Join(errs...)
 		}
 	}
+}
+
+// deletePoliciesPendingDeletion deletes the policies marked for deletion and returns how many it tried to delete. A
+// policy whose deletion fails is added to failed and skipped by later calls; it stays marked, so the next run retries it.
+func (ds *Datastore) deletePoliciesPendingDeletion(ctx context.Context, failed map[uint]struct{}) (int, error) {
+	var pending []struct {
+		ID     uint  `db:"id"`
+		TeamID *uint `db:"team_id"`
+	}
+	if err := sqlx.SelectContext(ctx, ds.writer(ctx), &pending,
+		`SELECT id, team_id FROM policies WHERE pending_deletion = 1 ORDER BY id`); err != nil {
+		return 0, ctxerr.Wrap(ctx, err, "select policies pending deletion")
+	}
+
+	var tried int
+	var errs []error
+	for _, p := range pending {
+		if _, ok := failed[p.ID]; ok {
+			continue
+		}
+		tried++
+		if err := ds.deletePolicy(ctx, p.ID, p.TeamID); err != nil {
+			failed[p.ID] = struct{}{}
+			errs = append(errs, ctxerr.Wrapf(ctx, err, "delete policy %d pending deletion", p.ID))
+		}
+	}
+	return tried, errors.Join(errs...)
 }
 
 // PolicyViolationDays is a structure used for aggregate counts of policy violation days.
@@ -3007,9 +2983,10 @@ func (ds *Datastore) WebhooksAndTicketsByPolicyName(ctx context.Context, teamID 
 	if len(names) == 0 {
 		return nil, nil
 	}
-	stmt, args := `SELECT name, webhooks_and_tickets_enabled FROM policies WHERE team_id IS NULL AND name IN (?)`, []any{names}
+	stmt, args := `SELECT name, webhooks_and_tickets_enabled FROM policies WHERE team_id IS NULL AND name IN (?) AND pending_deletion = 0`, []any{names}
 	if teamID != nil {
-		stmt, args = `SELECT name, webhooks_and_tickets_enabled FROM policies WHERE team_id = ? AND name IN (?)`, []any{*teamID, names}
+		stmt, args = `SELECT name, webhooks_and_tickets_enabled FROM policies WHERE team_id = ? AND name IN (?) AND pending_deletion = 0`,
+			[]any{*teamID, names}
 	}
 	query, args, err := sqlx.In(stmt, args...)
 	if err != nil {
@@ -3297,8 +3274,9 @@ func (ds *Datastore) UpdateHostPolicyCounts(ctx context.Context) error {
 }
 
 // policyHasNoPendingMembershipCleanup leaves a policy's counts alone until its requested membership
-// cleanup is done, so they aren't rebuilt from results that are about to be deleted.
-const policyHasNoPendingMembershipCleanup = `p.needs_full_membership_cleanup = 0 AND p.needs_partial_membership_cleanup = 0`
+// cleanup is done, or the policy is deleted, so they aren't rebuilt from results that are about to be deleted.
+const policyHasNoPendingMembershipCleanup = `p.needs_full_membership_cleanup = 0 AND p.needs_partial_membership_cleanup = 0 AND
+	p.pending_deletion = 0`
 
 // updateInheritedGlobalPolicyCounts refreshes the per-team ("inherited") and "No team"
 // policy_stats rows of one global policy.

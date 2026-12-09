@@ -47,6 +47,7 @@ export enum ActivityType {
   EditedMacosMinVersion = "edited_macos_min_version",
   EditedIosMinVersion = "edited_ios_min_version",
   EditedIpadosMinVersion = "edited_ipados_min_version",
+  EditedTvosMinVersion = "edited_tvos_min_version",
   EnabledMacosUpdateNewHosts = "enabled_macos_update_new_hosts",
   DisabledMacosUpdateNewHosts = "disabled_macos_update_new_hosts",
   ReadHostDiskEncryptionKey = "read_host_disk_encryption_key",
@@ -224,6 +225,8 @@ export enum ActivityType {
   CreatedLabel = "created_label",
   EditedLabel = "edited_label",
   DeletedLabel = "deleted_label",
+  AddedLabelToHost = "added_label_to_host",
+  RemovedLabelFromHost = "removed_label_from_host",
   ChangedOrgLogo = "changed_org_logo",
   DeletedOrgLogo = "deleted_org_logo",
   EnabledHistoricalDataset = "enabled_historical_dataset",
@@ -312,7 +315,9 @@ export type IHostPastActivityType =
   | ActivityType.InstalledOptInConfigurationProfile
   | ActivityType.UninstalledOptInConfigurationProfile
   | ActivityType.ResetPolicy
-  | ActivityType.HostEnrollmentRejected;
+  | ActivityType.HostEnrollmentRejected
+  | ActivityType.AddedLabelToHost
+  | ActivityType.RemovedLabelFromHost;
 
 /** This is a subset of ActivityType that are shown only for the host upcoming activities */
 export type IHostUpcomingActivityType =
@@ -615,6 +620,7 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   edited_ios_min_version: "OS updates: edited iOS",
   edited_ipados_min_version: "OS updates: edited iPadOS",
   edited_macos_min_version: "OS updates: edited macOS",
+  edited_tvos_min_version: "OS updates: edited tvOS",
   edited_macos_profile: "Edited configuration profiles: Apple",
   edited_microsoft_graph_credential: "Edited Microsoft Graph credential",
   edited_ndes_scep_proxy: "Edited certificate authority (CA): NDES",
@@ -774,6 +780,8 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   [ActivityType.CreatedLabel]: "Created label",
   [ActivityType.EditedLabel]: "Edited label",
   [ActivityType.DeletedLabel]: "Deleted label",
+  [ActivityType.AddedLabelToHost]: "Added label to host",
+  [ActivityType.RemovedLabelFromHost]: "Removed label from host",
   [ActivityType.EnabledHistoricalDataset]: "Enabled chart data collection",
   [ActivityType.DisabledHistoricalDataset]: "Disabled chart data collection",
   [ActivityType.FailedAutomationWebhook]: "Failed policy automation: webhook",
