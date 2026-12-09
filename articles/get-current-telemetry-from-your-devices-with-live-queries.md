@@ -1,27 +1,27 @@
-# Get current telemetry from your devices with live queries
+# Get current telemetry from your devices with live reports
 
 <!--
 <div class="video-container" style="position: relative; width: 100%; padding-bottom: 56.25%; margin-top: 24px; margin-bottom: 40px;">
 	<iframe class="video" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0;" src="https://www.youtube.com/embed/jbkPLQpzPtc?si=k1BUb98QWRT1V8fZ" allowfullscreen></iframe>
 </div> // -->
 
-[Fleet](https://fleetdm.com/) is an open-source platform for managing and gathering telemetry from devices such as laptops, desktops, VMs, etc. [Osquery](https://www.osquery.io/) agents run on these devices and report to the Fleet server. One of Fleet’s features is the ability to get information from the devices in near real-time, called _live reports_. This article discusses how live queries work “under the hood.”
+[Fleet](https://fleetdm.com/) is an open-source platform for managing and gathering telemetry from devices such as laptops, desktops, VMs, etc. [Osquery](https://www.osquery.io/) agents run on these devices and report to the Fleet server. One of Fleet’s features is the ability to get information from the devices in near real-time, called _live reports_. This article discusses how live reports work “under the hood.”
 
 
 ## Why a live report?
 
-Live reports enable administrators to ask near real-time questions of all online devices, such as checking the encryption status of SSH keys across endpoints, or obtaining the uptime of each server within their purview. This enables them to promptly identify and address any issues, thereby reducing downtime and maintaining operational efficiency. These tasks, which would be time-consuming and complex if done manually, are streamlined through live queries, offering real-time insights into the status and posture of the entire fleet of devices helping IT and security.
+Live reports enable administrators to ask near real-time questions of all online devices, such as checking the encryption status of SSH keys across endpoints, or obtaining the uptime of each server within their purview. This enables them to promptly identify and address any issues, thereby reducing downtime and maintaining operational efficiency. These tasks, which would be time-consuming and complex if done manually, are streamlined through live reports, offering real-time insights into the status and posture of the entire fleet of devices helping IT and security.
 
 
 ## How to run a live report
 
-Live queries can be run from the web UI, the REST API, or the command-line interface called `fleetctl`.
+Live reports can be run from the web UI, the REST API, or the command-line interface called `fleetctl`.
 
-For detailed instructions on creating and running queries in the web UI, refer to this [guide](https://fleetdm.com/guides/queries).
+For detailed instructions on creating and running reports in the web UI, refer to this [guide](https://fleetdm.com/guides/reports).
 
-Using the REST API, users can run a live report [using a saved reports's id](https://fleetdm.com/docs/rest-api/rest-api#run-live-query) or with [custom SQL on a specific host](https://fleetdm.com/docs/rest-api/rest-api#live-query-one-host-ad-hoc).
+Using the REST API, users can run a live report [using a saved report's ID](https://fleetdm.com/docs/rest-api/rest-api#run-live-report) or with [custom SQL on a specific host](https://fleetdm.com/docs/rest-api/rest-api#run-live-report-on-host-ad-hoc).
 
-> Note: Users with the observer role do not have permission to run live reports.
+> Note: Users with the Observer role can run only saved reports that have **Observers can run** turned on. Observer+ users can run any report.
 
 ## Running a live report using fleetctl
 
@@ -68,19 +68,19 @@ The response time can vary due to osquery's heartbeat response time. This is bec
 
 ## Discover more
 
-Fleet’s live report feature represents a powerful tool in the arsenal of IT and security administrators. By harnessing the capabilities of live queries, tasks that once required extensive manual effort can now be executed swiftly and efficiently. This real-time reporting ability enhances operational efficiency and significantly bolsters security and compliance measures across a range of devices.
+Fleet’s live report feature represents a powerful tool in the arsenal of IT and security administrators. By harnessing the capabilities of live reports, tasks that once required extensive manual effort can now be executed swiftly and efficiently. This real-time reporting ability enhances operational efficiency and significantly bolsters security and compliance measures across a range of devices.
 
 The integration of Fleet with Osquery agents, the flexibility offered by interfaces like the web UI, `fleetctl`, and the REST API, and the efficient data handling through mechanisms like Redis Pub/Sub and WebSockets API all come together to create a robust, real-time telemetry gathering system. This system is designed to keep you informed about the current state of your device fleet, helping you make informed decisions quickly.
 
-As you reflect on the capabilities of live queries with Fleet, consider your network environment's unique challenges and needs. **What questions could live queries help you answer about your devices?** Whether it's security audits, performance monitoring, or compliance checks, live queries offer a dynamic solution to address these concerns.
+As you reflect on the capabilities of live reports with Fleet, consider your network environment's unique challenges and needs. **What questions could live reports help you answer about your devices?** Whether it's security audits, performance monitoring, or compliance checks, live reports offer a dynamic solution to address these concerns.
 
-We encourage you to explore the possibilities and share your thoughts or questions. Perhaps you’re facing a specific reporting challenge or an innovative use case you’ve discovered. Whatever it may be, the world of live queries is vast and ripe for exploration. Join us in [Fleet’s Slack forums](https://fleetdm.com/support) to engage with a community of like-minded professionals and deepen your understanding of what live queries can achieve in your environment.
+We encourage you to explore the possibilities and share your thoughts or questions. Perhaps you’re facing a specific reporting challenge or an innovative use case you’ve discovered. Whatever it may be, the world of live reports is vast and ripe for exploration. Join us in [Fleet’s Slack forums](https://fleetdm.com/support) to engage with a community of like-minded professionals and deepen your understanding of what live reports can achieve in your environment.
 
 Documentation: 
 
-* [Run live report with the UI](https://fleetdm.com/guides/queries)
-* [Run live report with REST API](https://fleetdm.com/docs/rest-api/rest-api#run-live-query)
-* [Run live report with WebSockets](https://github.com/fleetdm/fleet/blob/main/docs/Contributing/reference/api-for-contributors.md#run-live-query)
+* [Run live report with the UI](https://fleetdm.com/guides/reports)
+* [Run live report with REST API](https://fleetdm.com/docs/rest-api/rest-api#run-live-report)
+* [Run live report with WebSockets](https://fleetdm.com/docs/rest-api/rest-api#retrieve-live-report-results-standard-websocket-api)
 
 
 <meta name="articleTitle" value="Get current telemetry from your devices with live reports">

@@ -10,9 +10,9 @@ To use this flow, we must have Apple MDM enabled in Fleet and a macOS host ready
 
 ### What is Apple Business?
 
-Apple Business (AB) is a web-based portal that helps organizations deploy and manage Apple devices, including macOS computers, iPhones, and iPads. ABM provides a centralized platform for IT administrators to purchase hardware, assign devices to Mobile Device Management (MDM) servers, and distribute apps and content.
+Apple Business (AB) is a web-based portal that helps organizations deploy and manage Apple devices, including macOS computers, iPhones, and iPads. AB provides a centralized platform for IT administrators to purchase hardware, assign devices to Mobile Device Management (MDM) servers, and distribute apps and content.
 
-![Mac mini in ABM](../website/assets/images/articles/end-user-authentication-mac-in-abm-1354x920@2x.png "Mac mini in ABM")
+![Mac mini in AB](../website/assets/images/articles/end-user-authentication-mac-in-abm-1354x920@2x.png "Mac mini in AB")
 
 ### Apple's ADE vs DEP
 
