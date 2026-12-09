@@ -1149,7 +1149,11 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 		originalURL = customOriginalURL
 	}
 
-	sessionDurationSeconds = int(svc.config.Auth.SsoSessionValidityPeriod.Seconds())
+	sessionDuration := svc.config.Auth.SsoSessionValidityPeriod
+	if windowsZeroTouch && sessionDuration < windowsZeroTouchSSOSessionValidity {
+		sessionDuration = windowsZeroTouchSSOSessionValidity
+	}
+	sessionDurationSeconds = int(sessionDuration.Seconds())
 	sessionID, idpURL, err = sso.CreateAuthorizationRequest(
 		ctx,
 		samlProvider, svc.ssoSessionStore, originalURL,
@@ -1163,6 +1167,11 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 
 	return sessionID, sessionDurationSeconds, idpURL, nil
 }
+
+// windowsZeroTouchSSOSessionValidity is the least time an end user gets between
+// clicking Sign in on a new computer's sign-in screen and finishing at the IdP,
+// since they may step away from the computer in between.
+const windowsZeroTouchSSOSessionValidity = 30 * time.Minute
 
 // checkOrbitSetupExperienceSSO refuses a setup_experience SSO request that does
 // not name a device Fleet just answered with END_USER_AUTH_REQUIRED.

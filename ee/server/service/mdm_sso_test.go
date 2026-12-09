@@ -457,9 +457,11 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 		badMetadata   bool
 		// prompted is whether Fleet asked the host's end user to sign in at orbit enrollment.
 		prompted bool
-		wantErr  func(t *testing.T, err error)
+		// longSession is whether the sign-in gets the zero-touch session length instead of the configured one.
+		longSession bool
+		wantErr     func(t *testing.T, err error)
 	}{
-		{name: "the held host's token starts the sign-in", zeroTouchHost: held, token: token, idpConfigured: true},
+		{name: "the held host's token starts the sign-in", zeroTouchHost: held, token: token, idpConfigured: true, longSession: true},
 		{
 			name: "a wrong token is refused", zeroTouchHost: held, token: "wrong", idpConfigured: true,
 			wantErr: requireAuthFailed,
@@ -532,7 +534,7 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 				return tc.zeroTouchHost, nil
 			}
 
-			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), fleet.SSOInitiatorOrbitSetupExperience, "", hostUUID, tc.token, nil)
+			_, sessionSeconds, idpURL, err := svc.InitiateMDMSSO(t.Context(), fleet.SSOInitiatorOrbitSetupExperience, "", hostUUID, tc.token, nil)
 			if tc.wantErr != nil {
 				require.Error(t, err)
 				require.Empty(t, idpURL)
@@ -541,6 +543,11 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.NotEmpty(t, idpURL)
+			wantSession := svc.config.Auth.SsoSessionValidityPeriod
+			if tc.longSession {
+				wantSession = windowsZeroTouchSSOSessionValidity
+			}
+			require.Equal(t, int(wantSession.Seconds()), sessionSeconds)
 		})
 	}
 }
