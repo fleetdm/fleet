@@ -688,10 +688,10 @@ const EditIconModal = ({
             ? softwareAPI.editSoftwarePackage({
                 data: { displayName: trimmedDisplayName },
                 softwareId,
-                // Multi-package titles require `installer_id` on any edit; display_name
+                // Multi-package titles require a package id on any edit; display_name
                 // is title-level, so target the first-added package (`software` is
                 // `packages[0]`).
-                installerId: (software as ISoftwarePackage).installer_id,
+                installerId: (software as ISoftwarePackage).id,
                 teamId: teamIdForApi,
               })
             : softwareAPI.editAppStoreApp(softwareId, teamIdForApi, {

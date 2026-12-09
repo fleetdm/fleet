@@ -1,0 +1,11 @@
+{
+  "name": "Sonic Pi",
+  "slug": "sonic-pi/windows",
+  "package_identifier": "SonicPi.SonicPi",
+  "unique_identifier": "Sonic Pi",
+  "open_process_names": ["sonic-pi.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Productivity"]
+}

@@ -758,6 +758,17 @@ func expandCPEAliases(cpeItem *wfn.Attributes) []*wfn.Attributes {
 		}
 	}
 
+	// NVD pins Claude Code CVEs to target_sw=node.js (the npm package), but the same releases
+	// also ship as native builds, e.g. the Homebrew cask. WFN attributes keep the "." escaped.
+	const nodeJSTargetSW = `node\.js`
+	for _, cpeItem := range cpeItems {
+		if cpeItem.Vendor == "anthropic" && cpeItem.Product == "claude_code" && cpeItem.TargetSW != nodeJSTargetSW {
+			newItem := *cpeItem
+			newItem.TargetSW = nodeJSTargetSW
+			cpeItems = append(cpeItems, &newItem)
+		}
+	}
+
 	// Python pre-release versions can have the pre-release part in the version field or in the
 	// update field (the technically correct place). We generate the "correct" CPEs (with the
 	// pre-release part in the update field), so we have to create an alias here with the

@@ -537,7 +537,11 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	// Adobe Creative Cloud runs its own node.exe, Zoom Workplace runs zoom.exe), so match only
 	// this app's install dir: another copy running shouldn't block its updates.
 	switch input.Slug {
-	case "nodejs/windows", "nodejs-22/windows", "nodejs-24/windows":
+	// Greenfoot.exe only launches its bundled javaw.exe and exits.
+	case "greenfoot/windows":
+		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('greenfoot.exe','java.exe','javaw.exe') AND LOWER(path) LIKE '%\greenfoot\%');`
+	case "nodejs/windows", "nodejs-22/windows", "nodejs-24/windows",
+		"nodejs-arm64/windows", "nodejs-22-arm64/windows", "nodejs-24-arm64/windows":
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'node.exe' AND LOWER(path) LIKE '%\nodejs\node.exe');`
 	case "python-3.13/windows":
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('python.exe','pythonw.exe') AND LOWER(path) LIKE '%\python313\%');`
@@ -545,8 +549,10 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('python.exe','pythonw.exe') AND LOWER(path) LIKE '%\python313-arm64\%');`
 	case "python-3.14/windows":
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('python.exe','pythonw.exe') AND LOWER(path) LIKE '%\python314\%');`
-	case "zoom-vdi-universal-plugin/windows":
+	case "zoom-vdi-universal-plugin/windows", "zoom-vdi-universal-plugin-arm64/windows":
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('zoom.exe','cpthost.exe','airhost.exe','aomhost64.exe') AND LOWER(path) LIKE '%\zoomvdiuniversalplugin\%');`
+	case "zoom-vdi-workplace/windows":
+		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('zoom.exe','cpthost.exe','airhost.exe','aomhost64.exe') AND LOWER(path) LIKE '%\zoomvdi\bin\%');`
 	}
 
 	// arm64 builds can't run on x64 hosts, so their policies must pass there. The open

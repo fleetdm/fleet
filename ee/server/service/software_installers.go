@@ -3662,6 +3662,13 @@ func (svc *Service) softwareBatchUpload(
 		}
 	}
 
+	batchSlugs := make([]string, 0, len(payloads))
+	for _, p := range payloads {
+		if p.Slug != nil {
+			batchSlugs = append(batchSlugs, *p.Slug)
+		}
+	}
+
 	for i, p := range payloads {
 		i, p := i, p
 
@@ -4071,7 +4078,10 @@ func (svc *Service) softwareBatchUpload(
 				}
 
 				installer.Extension = extension
-				installer.BundleIdentifier = p.MaintainedApp.BundleIdentifier()
+				installer.BundleIdentifier, err = maintained_apps.InstallerBundleIdentifier(ctx, svc.ds, p.MaintainedApp, teamID, batchSlugs)
+				if err != nil {
+					return err
+				}
 				installer.StorageID = p.MaintainedApp.SHA256
 				installer.FleetMaintainedAppID = &p.MaintainedApp.ID
 				installer.FMAName = p.MaintainedApp.Name

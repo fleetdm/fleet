@@ -8,6 +8,7 @@ import createMockConfig from "__mocks__/configMock";
 import createMockPolicy from "__mocks__/policyMock";
 import createMockUser from "__mocks__/userMock";
 import { notify } from "components/ToastNotification";
+import { IAppContext } from "context/app";
 import mockServer from "test/mock-server";
 import {
   createCustomRenderer,
@@ -231,12 +232,13 @@ describe("ManagePoliciesPage - fleet's own policies", () => {
 
   /** `fleetId` undefined is "All fleets". `handlers` override the defaults.
    *  `keepCache` keeps inactive queries cached like the app does; the test
-   *  renderer drops them at once. */
+   *  renderer drops them at once. `app` overrides the global admin context. */
   const renderPage = (
     fleetId: number | undefined,
     isPrimo = false,
     handlers: RequestHandler[] = [],
-    keepCache = false
+    keepCache = false,
+    app: Partial<IAppContext> = {}
   ) => {
     const config = createMockConfig({
       partnerships: { enable_primo: isPrimo },
@@ -277,6 +279,7 @@ describe("ManagePoliciesPage - fleet's own policies", () => {
           setCurrentTeam: jest.fn(),
           setFilteredPoliciesPath: jest.fn(),
           setConfig: jest.fn(),
+          ...app,
         },
       },
     });
@@ -361,6 +364,43 @@ describe("ManagePoliciesPage - fleet's own policies", () => {
       ).toBeEnabled()
     );
     expect(screen.queryAllByRole("checkbox").length).toBeGreaterThan(0);
+  });
+
+  it("lets a fleet admin turn on the webhook for the fleet's policies but not inherited ones", async () => {
+    const { user } = renderPage(MIXED_FLEET_ID, false, [], false, {
+      currentUser: createMockUser({
+        global_role: null,
+        fleets: [{ id: MIXED_FLEET_ID, name: "Mixed", role: "admin" }],
+      }),
+      isGlobalAdmin: false,
+      isOnGlobalTeam: false,
+    });
+
+    const getWebhookOption = async (policyName: string) => {
+      const row = (await screen.findAllByText(policyName))[0].closest(
+        "tr"
+      ) as HTMLElement;
+      await user.click(
+        within(row).getByRole("button", { name: "Add automation" })
+      );
+      await user.click(
+        await screen.findByRole("combobox", { name: "Automation" })
+      );
+      return Array.from(
+        document.querySelectorAll(".react-select__option")
+      ).find((o) => o.textContent?.startsWith("Send webhook"));
+    };
+
+    expect(await getWebhookOption("Own policy")).not.toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(await getWebhookOption("Inherited one")).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
   });
 
   it("still lets Primo mode delete inherited policies", async () => {

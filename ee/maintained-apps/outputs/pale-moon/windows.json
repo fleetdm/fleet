@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "35.0.3",
+      "version": "35.1.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Pale Moon %' AND publisher = 'Moonchild Productions';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Pale Moon %' AND publisher = 'Moonchild Productions' AND version_compare(version, '35.0.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Pale Moon %' AND publisher = 'Moonchild Productions' AND version_compare(version, '35.1.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'palemoon.exe');"
       },
-      "installer_url": "https://rm-eu.palemoon.org/release/palemoon-35.0.3.win64.installer.exe",
+      "installer_url": "https://rm-eu.palemoon.org/release/palemoon-35.1.0.win64.installer.exe",
       "install_script_ref": "a946384e",
       "uninstall_script_ref": "eef8e905",
-      "sha256": "585c2fa5cda8f717f942ca66c13144f17feeabcc788f3b5eaa5c432d849131a9",
+      "sha256": "e56f3697d8b7d7bed3f7821aad52b512e82eaa328013ce252ef2e4dfd745ed07",
       "default_categories": [
         "Browsers"
       ]
