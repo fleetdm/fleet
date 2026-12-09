@@ -63,6 +63,7 @@ const ACTIVITIES_WITH_DETAILS = new Set([
   ActivityType.NotifiedEndUserBeforePatching,
   ActivityType.HostEnrollmentRejected,
   ActivityType.FailedToRotateDiskEncryptionKey,
+  ActivityType.FailedServiceNowSync,
 ]);
 
 const getProfilesPlatformDisplayName = (
@@ -2694,6 +2695,9 @@ const TAGGED_TEMPLATES = {
       </>
     );
   },
+  failedServiceNowSync: () => {
+    return <>failed to sync hosts to ServiceNow.</>;
+  },
   releasedDeviceFromAB: (activity: IActivity) => {
     return (
       <>
@@ -3364,6 +3368,9 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.FailedEnrollmentProfileRenewal: {
       return TAGGED_TEMPLATES.failedEnrollmentRenewalProfile(activity);
+    }
+    case ActivityType.FailedServiceNowSync: {
+      return TAGGED_TEMPLATES.failedServiceNowSync();
     }
     case ActivityType.ReleasedDeviceFromAB: {
       return TAGGED_TEMPLATES.releasedDeviceFromAB(activity);

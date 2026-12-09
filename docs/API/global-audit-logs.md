@@ -2855,6 +2855,7 @@ This activity contains the following fields:
 - [added_microsoft_graph_credential](#added-microsoft-graph-credential)
 - [edited_microsoft_graph_credential](#edited-microsoft-graph-credential)
 - [deleted_microsoft_graph_credential](#deleted-microsoft-graph-credential)
+- [failed_servicenow_sync](#failed-servicenow-sync)
 
 ### enabled_vpp
 
@@ -2970,6 +2971,21 @@ This activity contains the following fields:
 ```json
 {
   "tenant_id": "5b1fc5b6-9502-4cf9-90cf-d0b656eaf7a4"
+}
+```
+
+### failed_servicenow_sync
+
+Generated when Fleet's hourly sync of host and software vitals to ServiceNow starts failing. Fleet generates it once, not on every failed sync, and again only if a sync fails after one succeeded.
+
+This activity contains the following fields:
+- "error": the error ServiceNow returned, or the reason Fleet couldn't reach it.
+
+#### Example
+
+```json
+{
+  "error": "ServiceNow responded with status 401: User is not authenticated: Required to provide Auth information"
 }
 ```
 

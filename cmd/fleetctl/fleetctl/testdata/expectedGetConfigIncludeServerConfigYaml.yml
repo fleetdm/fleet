@@ -34,6 +34,7 @@ spec:
     conditional_access_enabled: null
     google_calendar: null
     jira: null
+    servicenow: null
     zendesk: null
   mdm:
     android_enabled_and_configured: false

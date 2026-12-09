@@ -115,9 +115,15 @@ const buildSettingsItems = (ctx: ICommandPaletteContext): ICommandItem[] => {
             "entra",
           ],
         },
-        // Calendars and Change management are Premium-only.
+        // Asset management, Calendars, and Change management are Premium-only.
         ...(isPremiumTier
           ? [
+              {
+                id: "settings-int-asset-management",
+                label: "Asset management",
+                path: paths.ADMIN_INTEGRATIONS_ASSET_MANAGEMENT,
+                keywords: ["servicenow", "cmdb", "itam"],
+              },
               {
                 id: "settings-int-calendars",
                 label: "Calendar events",

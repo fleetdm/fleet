@@ -19,6 +19,7 @@ import (
 	"slices"
 	strconv "strconv"
 	"strings"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/pkg/rawjson"
@@ -33,6 +34,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/platform/logging"
 	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/service/externalsvc"
 	"github.com/fleetdm/fleet/v4/server/version"
 	"golang.org/x/text/unicode/norm"
 )
@@ -764,6 +766,7 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	// Copied before the merge below, which writes into the same struct. Read from
 	// appConfig rather than oldAppConfig, which nilaway can't prove non-nil.
 	oldGoogleConditionalAccess := copyGoogleConditionalAccessSettings(appConfig.Integrations.GoogleConditionalAccess)
+	oldServiceNow := appConfig.Integrations.ServiceNow.Copy()
 	oldServerURL := appConfig.ServerSettings.ServerURL
 
 	// We apply the config that is incoming to the old one
@@ -819,6 +822,8 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		invalid.Append("integrations.google_conditional_access", ErrMissingLicense.Error())
 		return nil, ctxerr.Wrap(ctx, invalid)
 	}
+
+	serviceNowClient := mergeServiceNowIntegration(appConfig, oldServiceNow, newAppConfig.Integrations.ServiceNow, lic, invalid)
 
 	// Handle Google Workspace API key preservation/replacement (same masking
 	// semantics as Google Calendar): a masked or omitted api_key_json means
@@ -1280,6 +1285,11 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		}
 		obfuscatedAppConfig.Obfuscate()
 		return obfuscatedAppConfig, nil
+	}
+
+	// Tested before the steps below, which delete integrations from fleets ahead of the save.
+	if err := testServiceNowConnection(ctx, serviceNowClient); err != nil {
+		return nil, err
 	}
 
 	// Perform validation of the applied SMTP settings.
@@ -2161,6 +2171,63 @@ func validateSMTPPasswordForNewDestination(incoming *fleet.SMTPSettings, old fle
 		merged.SMTPUserName != old.SMTPUserName || merged.SMTPAuthenticationType != old.SMTPAuthenticationType {
 		invalid.Append("smtp_settings.password", "smtp_settings.password must be provided when changing server, port, user_name, or authentication_type")
 	}
+}
+
+// A hung instance must fail the request before the server's write timeout drops the connection.
+const serviceNowConnectionTestTimeout = 30 * time.Second
+
+// Returns a client only when the URL or key changed, so an unchanged connection isn't tested again.
+func mergeServiceNowIntegration(
+	appConfig *fleet.AppConfig, old, given *fleet.ServiceNowIntegration, lic *fleet.LicenseInfo, invalid *fleet.InvalidArgumentError,
+) *externalsvc.ServiceNow {
+	if given == nil {
+		// The decode already kept the stored connection for an absent key and removed it for a null one.
+		return nil
+	}
+	if !lic.IsPremium() {
+		invalid.Append("integrations.servicenow", ErrMissingLicense.Error())
+		return nil
+	}
+
+	merged := fleet.ServiceNowIntegration{
+		URL:    strings.TrimRight(strings.TrimSpace(given.URL), "/"),
+		APIKey: given.APIKey,
+	}
+	if merged.APIKey == "" || merged.APIKey == fleet.MaskedPassword {
+		switch {
+		case old == nil || old.APIKey == "":
+			invalid.Append("integrations.servicenow", "ServiceNow API key is required")
+			return nil
+		case merged.URL != old.URL:
+			// The connection test would send the stored key to a host picked by someone who doesn't know it.
+			invalid.Append("integrations.servicenow", "ServiceNow API key is required when the URL changes")
+			return nil
+		}
+		merged.APIKey = old.APIKey
+	}
+	appConfig.Integrations.ServiceNow = &merged
+	if old != nil && *old == merged {
+		return nil
+	}
+
+	client, err := externalsvc.NewServiceNowClient(merged.URL, merged.APIKey)
+	if err != nil {
+		invalid.Append("integrations.servicenow", err.Error())
+		return nil
+	}
+	return client
+}
+
+func testServiceNowConnection(ctx context.Context, client *externalsvc.ServiceNow) error {
+	if client == nil {
+		return nil
+	}
+	testCtx, cancel := context.WithTimeout(ctx, serviceNowConnectionTestTimeout)
+	defer cancel()
+	if err := client.TestConnection(testCtx); err != nil {
+		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("integrations.servicenow", err.Error()))
+	}
+	return nil
 }
 
 // validateCertificateRequestIdentityControlsLicense premium-gates the request_certificate IdP

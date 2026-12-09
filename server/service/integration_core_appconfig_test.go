@@ -1507,6 +1507,29 @@ func (s *integrationTestSuite) TestGoogleCalendarIntegrations() {
 // Free tier must not expose or accept fleet_desktop.sso_enabled, and must not
 // let a value stored under a premium license (before a downgrade) block
 // unrelated config changes.
+func (s *integrationTestSuite) TestServiceNowIntegrationFreeTier() {
+	t := s.T()
+
+	res := s.Do("GET", "/api/latest/fleet/config", nil, http.StatusOK)
+	var raw struct {
+		Integrations map[string]json.RawMessage `json:"integrations"`
+	}
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&raw))
+	require.NoError(t, res.Body.Close())
+	require.JSONEq(t, `null`, string(raw.Integrations["servicenow"]))
+
+	instance := newFakeServiceNow(t, "servicenow-api-key")
+	res = s.DoRaw("PATCH", "/api/latest/fleet/config", fmt.Appendf(nil,
+		`{"integrations": {"servicenow": {"url": %q, "api_key": "servicenow-api-key"}}}`, instance.URL),
+		http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), ErrMissingLicense.Error())
+	require.Zero(t, instance.requests.Load())
+	require.Nil(t, s.getConfig().Integrations.ServiceNow)
+
+	s.DoRaw("PATCH", "/api/latest/fleet/config", []byte(`{"integrations": {"servicenow": null}}`), http.StatusOK)
+	require.Nil(t, s.getConfig().Integrations.ServiceNow)
+}
+
 func (s *integrationTestSuite) TestFleetDesktopSSOFreeTier() {
 	t := s.T()
 	ctx := t.Context()

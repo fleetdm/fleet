@@ -3072,3 +3072,15 @@ func (a ActivityTypeUninstalledOptInConfigurationProfile) ActivityName() string 
 func (a ActivityTypeUninstalledOptInConfigurationProfile) HostIDs() []uint {
 	return []uint{a.HostID}
 }
+
+type ActivityTypeFailedServiceNowSync struct {
+	Error string `json:"error"`
+}
+
+func (a ActivityTypeFailedServiceNowSync) ActivityName() string {
+	return "failed_servicenow_sync"
+}
+
+func (a ActivityTypeFailedServiceNowSync) WasFromAutomation() bool {
+	return true
+}

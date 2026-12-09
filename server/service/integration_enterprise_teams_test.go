@@ -24,6 +24,7 @@ import (
 
 	"github.com/docker/go-units"
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	mdmtest "github.com/fleetdm/fleet/v4/server/mdm/testing_utils"
@@ -2690,6 +2691,73 @@ func (s *integrationEnterpriseTestSuite) TestExternalIntegrationsTeamConfig() {
 	}`), http.StatusOK, &appCfgResp)
 	require.Empty(t, appCfgResp.Integrations.Jira)
 	require.Empty(t, appCfgResp.Integrations.Zendesk)
+}
+
+func (s *integrationEnterpriseTestSuite) TestServiceNowIntegrationConfig() {
+	t := s.T()
+
+	const apiKey = "servicenow-api-key"
+	instance := newFakeServiceNow(t, apiKey)
+	otherInstance := newFakeServiceNow(t, apiKey)
+	t.Cleanup(func() {
+		s.DoRaw("PATCH", "/api/latest/fleet/config", []byte(`{"integrations": {"servicenow": null}}`), http.StatusOK)
+	})
+	patch := func(url, key string, status int) *http.Response {
+		return s.DoRaw("PATCH", "/api/latest/fleet/config",
+			fmt.Appendf(nil, `{"integrations": {"servicenow": {"url": %q, "api_key": %q}}}`, url, key), status)
+	}
+	stored := func() *fleet.ServiceNowIntegration {
+		ac, err := s.ds.AppConfig(ctxdb.RequirePrimary(t.Context(), true))
+		require.NoError(t, err)
+		return ac.Integrations.ServiceNow
+	}
+
+	require.Nil(t, s.getConfig().Integrations.ServiceNow)
+
+	res := patch(instance.URL, "wrong-key", http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), "ServiceNow rejected the API key")
+	require.Nil(t, stored())
+
+	var resp appConfigResponse
+	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(fmt.Appendf(nil,
+		`{"integrations": {"servicenow": {"url": %q, "api_key": %q}}}`, instance.URL+"/", apiKey)), http.StatusOK, &resp)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: instance.URL, APIKey: fleet.MaskedPassword}, resp.Integrations.ServiceNow)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: instance.URL, APIKey: fleet.MaskedPassword}, s.getConfig().Integrations.ServiceNow)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: instance.URL, APIKey: apiKey}, stored())
+
+	// What the other integration cards send.
+	s.DoRaw("PATCH", "/api/latest/fleet/config", []byte(`{"integrations": {"jira": [], "zendesk": []}}`), http.StatusOK)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: instance.URL, APIKey: apiKey}, stored())
+
+	instance.requests.Store(0)
+	res = patch(otherInstance.URL, fleet.MaskedPassword, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), "ServiceNow API key is required when the URL changes")
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: instance.URL, APIKey: apiKey}, stored())
+	require.Zero(t, instance.requests.Load())
+	require.Zero(t, otherInstance.requests.Load())
+
+	patch(otherInstance.URL, apiKey, http.StatusOK)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: otherInstance.URL, APIKey: apiKey}, stored())
+	require.EqualValues(t, 2, otherInstance.requests.Load())
+	require.Zero(t, instance.requests.Load())
+
+	otherInstance.noDiscoverySource.Store(true)
+	otherInstance.requests.Store(0)
+	patch(otherInstance.URL+"/", fleet.MaskedPassword, http.StatusOK)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: otherInstance.URL, APIKey: apiKey}, stored())
+	require.Zero(t, otherInstance.requests.Load())
+
+	instance.noDiscoverySource.Store(true)
+	res = patch(instance.URL, apiKey, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), `ServiceNow has no "Fleet" discovery source`)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: otherInstance.URL, APIKey: apiKey}, stored())
+
+	s.DoRaw("PATCH", "/api/latest/fleet/config", []byte(`{"integrations": {"servicenow": null}}`), http.StatusOK)
+	require.Nil(t, stored())
+	require.Nil(t, s.getConfig().Integrations.ServiceNow)
+
+	res = patch(instance.URL, fleet.MaskedPassword, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), "ServiceNow API key is required")
 }
 
 func (s *integrationEnterpriseTestSuite) TestNoTeamWebhookConfig() {

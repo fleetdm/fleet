@@ -28,10 +28,10 @@ certificate_authorities:
       certificate_profile_name: some-ejbca-certificate-profile-name
       certificate_user_principal_names:
         - some-ejbca-certificate-user-principal-name
-      client_p12: ___GITOPS_COMMENT_5___
+      client_p12: ___GITOPS_COMMENT_6___
       end_entity_profile_name: some-ejbca-end-entity-profile-name
       name: some-ejbca-name
-      password: ___GITOPS_COMMENT_6___
+      password: ___GITOPS_COMMENT_7___
       trust_ca_bundle: |
         -----BEGIN CERTIFICATE-----
         some-ejbca-trust-bundle
@@ -102,6 +102,9 @@ integrations:
       project_key: some-jira-project-key
       url: https://some-jira-url.com
       username: some-jira-username
+  servicenow:
+    api_key: ___GITOPS_COMMENT_5___
+    url: https://example.service-now.com
   zendesk:
     - api_token: ___GITOPS_COMMENT_2___
       email: some-zendesk-email@example.com

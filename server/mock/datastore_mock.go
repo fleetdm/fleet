@@ -2440,6 +2440,22 @@ type ConditionalAccessMicrosoftMarkSetupDoneFunc func(ctx context.Context) error
 
 type ConditionalAccessMicrosoftDeleteFunc func(ctx context.Context) error
 
+type ServiceNowSyncStatusFunc func(ctx context.Context) (*fleet.ServiceNowSyncStatus, error)
+
+type ResetServiceNowSyncFunc func(ctx context.Context, url string) error
+
+type SetServiceNowSyncResultFunc func(ctx context.Context, syncErr error, at time.Time) error
+
+type ListServiceNowHostsFunc func(ctx context.Context, afterID uint, limit int) ([]*fleet.ServiceNowHost, error)
+
+type ListServiceNowHostSoftwareFunc func(ctx context.Context, hostIDs []uint) ([]*fleet.ServiceNowHostSoftware, error)
+
+type ListServiceNowLinkedHostsFunc func(ctx context.Context, externalIDs []string) ([]*fleet.ServiceNowLinkedHost, error)
+
+type SaveServiceNowHostFunc func(ctx context.Context, hostID uint, externalID string, checksum []byte, syncedAt time.Time) error
+
+type SaveServiceNowHostSoftwareFunc func(ctx context.Context, hostID uint, checksum []byte, asOf time.Time) error
+
 type GetGoogleConditionalAccessIntegrationFunc func(ctx context.Context) (*fleet.ConditionalAccessGoogleIntegration, error)
 
 type SaveGoogleConditionalAccessIntegrationFunc func(ctx context.Context, integration *fleet.ConditionalAccessGoogleIntegration) error
@@ -6306,6 +6322,30 @@ type DataStore struct {
 
 	ConditionalAccessMicrosoftDeleteFunc        ConditionalAccessMicrosoftDeleteFunc
 	ConditionalAccessMicrosoftDeleteFuncInvoked bool
+
+	ServiceNowSyncStatusFunc        ServiceNowSyncStatusFunc
+	ServiceNowSyncStatusFuncInvoked bool
+
+	ResetServiceNowSyncFunc        ResetServiceNowSyncFunc
+	ResetServiceNowSyncFuncInvoked bool
+
+	SetServiceNowSyncResultFunc        SetServiceNowSyncResultFunc
+	SetServiceNowSyncResultFuncInvoked bool
+
+	ListServiceNowHostsFunc        ListServiceNowHostsFunc
+	ListServiceNowHostsFuncInvoked bool
+
+	ListServiceNowHostSoftwareFunc        ListServiceNowHostSoftwareFunc
+	ListServiceNowHostSoftwareFuncInvoked bool
+
+	ListServiceNowLinkedHostsFunc        ListServiceNowLinkedHostsFunc
+	ListServiceNowLinkedHostsFuncInvoked bool
+
+	SaveServiceNowHostFunc        SaveServiceNowHostFunc
+	SaveServiceNowHostFuncInvoked bool
+
+	SaveServiceNowHostSoftwareFunc        SaveServiceNowHostSoftwareFunc
+	SaveServiceNowHostSoftwareFuncInvoked bool
 
 	GetGoogleConditionalAccessIntegrationFunc        GetGoogleConditionalAccessIntegrationFunc
 	GetGoogleConditionalAccessIntegrationFuncInvoked bool
@@ -15127,6 +15167,62 @@ func (s *DataStore) ConditionalAccessMicrosoftDelete(ctx context.Context) error 
 	s.ConditionalAccessMicrosoftDeleteFuncInvoked = true
 	s.mu.Unlock()
 	return s.ConditionalAccessMicrosoftDeleteFunc(ctx)
+}
+
+func (s *DataStore) ServiceNowSyncStatus(ctx context.Context) (*fleet.ServiceNowSyncStatus, error) {
+	s.mu.Lock()
+	s.ServiceNowSyncStatusFuncInvoked = true
+	s.mu.Unlock()
+	return s.ServiceNowSyncStatusFunc(ctx)
+}
+
+func (s *DataStore) ResetServiceNowSync(ctx context.Context, url string) error {
+	s.mu.Lock()
+	s.ResetServiceNowSyncFuncInvoked = true
+	s.mu.Unlock()
+	return s.ResetServiceNowSyncFunc(ctx, url)
+}
+
+func (s *DataStore) SetServiceNowSyncResult(ctx context.Context, syncErr error, at time.Time) error {
+	s.mu.Lock()
+	s.SetServiceNowSyncResultFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetServiceNowSyncResultFunc(ctx, syncErr, at)
+}
+
+func (s *DataStore) ListServiceNowHosts(ctx context.Context, afterID uint, limit int) ([]*fleet.ServiceNowHost, error) {
+	s.mu.Lock()
+	s.ListServiceNowHostsFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListServiceNowHostsFunc(ctx, afterID, limit)
+}
+
+func (s *DataStore) ListServiceNowHostSoftware(ctx context.Context, hostIDs []uint) ([]*fleet.ServiceNowHostSoftware, error) {
+	s.mu.Lock()
+	s.ListServiceNowHostSoftwareFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListServiceNowHostSoftwareFunc(ctx, hostIDs)
+}
+
+func (s *DataStore) ListServiceNowLinkedHosts(ctx context.Context, externalIDs []string) ([]*fleet.ServiceNowLinkedHost, error) {
+	s.mu.Lock()
+	s.ListServiceNowLinkedHostsFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListServiceNowLinkedHostsFunc(ctx, externalIDs)
+}
+
+func (s *DataStore) SaveServiceNowHost(ctx context.Context, hostID uint, externalID string, checksum []byte, syncedAt time.Time) error {
+	s.mu.Lock()
+	s.SaveServiceNowHostFuncInvoked = true
+	s.mu.Unlock()
+	return s.SaveServiceNowHostFunc(ctx, hostID, externalID, checksum, syncedAt)
+}
+
+func (s *DataStore) SaveServiceNowHostSoftware(ctx context.Context, hostID uint, checksum []byte, asOf time.Time) error {
+	s.mu.Lock()
+	s.SaveServiceNowHostSoftwareFuncInvoked = true
+	s.mu.Unlock()
+	return s.SaveServiceNowHostSoftwareFunc(ctx, hostID, checksum, asOf)
 }
 
 func (s *DataStore) GetGoogleConditionalAccessIntegration(ctx context.Context) (*fleet.ConditionalAccessGoogleIntegration, error) {

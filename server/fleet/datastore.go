@@ -4367,6 +4367,19 @@ type Datastore interface {
 	// ConditionalAccessMicrosoftDelete deletes the integration from the datastore.
 	// It will also cleanup all recorded compliance status of all hosts from the datastore.
 	ConditionalAccessMicrosoftDelete(ctx context.Context) error
+	// ServiceNowSyncStatus returns a NotFoundError until ResetServiceNowSync stores an instance URL.
+	ServiceNowSyncStatus(ctx context.Context) (*ServiceNowSyncStatus, error)
+	// ResetServiceNowSync forgets everything Fleet sent, because CI IDs only mean something on
+	// the instance they came from. An empty url also removes the sync status.
+	ResetServiceNowSync(ctx context.Context, url string) error
+	SetServiceNowSyncResult(ctx context.Context, syncErr error, at time.Time) error
+	ListServiceNowHosts(ctx context.Context, afterID uint, limit int) ([]*ServiceNowHost, error)
+	// ListServiceNowHostSoftware returns one row per installed path, so the same software can repeat.
+	ListServiceNowHostSoftware(ctx context.Context, hostIDs []uint) ([]*ServiceNowHostSoftware, error)
+	ListServiceNowLinkedHosts(ctx context.Context, externalIDs []string) ([]*ServiceNowLinkedHost, error)
+	SaveServiceNowHost(ctx context.Context, hostID uint, externalID string, checksum []byte, syncedAt time.Time) error
+	SaveServiceNowHostSoftware(ctx context.Context, hostID uint, checksum []byte, asOf time.Time) error
+
 	// GetGoogleConditionalAccessIntegration returns the Google conditional access integration.
 	// Returns a NotFoundError error if there's none.
 	GetGoogleConditionalAccessIntegration(ctx context.Context) (*ConditionalAccessGoogleIntegration, error)

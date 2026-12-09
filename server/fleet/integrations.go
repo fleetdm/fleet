@@ -486,12 +486,27 @@ type GoogleWorkspaceIntegration struct {
 	ApiKey GoogleCalendarApiKey `json:"api_key_json"`
 }
 
+type ServiceNowIntegration struct {
+	URL    string `json:"url"`
+	APIKey string `json:"api_key"`
+}
+
+func (s *ServiceNowIntegration) Copy() *ServiceNowIntegration {
+	if s == nil {
+		return nil
+	}
+	clone := *s
+	return &clone
+}
+
 // Integrations configures the integrations with external systems.
 type Integrations struct {
 	Jira            []*JiraIntegration            `json:"jira"`
 	Zendesk         []*ZendeskIntegration         `json:"zendesk"`
 	GoogleCalendar  []*GoogleCalendarIntegration  `json:"google_calendar"`
 	GoogleWorkspace []*GoogleWorkspaceIntegration `json:"google_workspace,omitempty"`
+	// Not omitempty: a disconnected instance returns "servicenow": null, and a null in a PATCH disconnects.
+	ServiceNow *ServiceNowIntegration `json:"servicenow"`
 	// GoogleConditionalAccess is nil when the integration isn't configured; a nil value in a PATCH keeps the existing settings.
 	GoogleConditionalAccess *GoogleConditionalAccessIntegration `json:"google_conditional_access,omitempty"`
 	// CertificatesIdPIntrospectionURLs allowlists the OAuth 2.0 token introspection endpoints permitted

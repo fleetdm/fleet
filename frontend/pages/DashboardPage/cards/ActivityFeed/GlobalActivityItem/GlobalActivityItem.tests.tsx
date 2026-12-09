@@ -1130,6 +1130,40 @@ describe("Activity Feed", () => {
     );
   });
 
+  it("renders a 'failed_servicenow_sync' activity from Fleet with details", async () => {
+    const error =
+      "ServiceNow rejected the API key. Check the key, and that the Table API has an access policy that allows API keys";
+    const onDetailsClick = jest.fn();
+    const activity = createMockActivity({
+      type: ActivityType.FailedServiceNowSync,
+      fleet_initiated: true,
+      created_at: "2026-01-01T00:00:00Z",
+      details: { error },
+    });
+    render(
+      <GlobalActivityItem
+        activity={activity}
+        isPremiumTier
+        onDetailsClick={onDetailsClick}
+      />
+    );
+
+    expect(screen.getByText("Fleet")).toBeInTheDocument();
+    expect(
+      screen.getByText("failed to sync hosts to ServiceNow.", { exact: false })
+    ).toBeInTheDocument();
+    expect(screen.queryByText(error)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /show info/i }));
+    expect(onDetailsClick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: ActivityType.FailedServiceNowSync,
+        created_at: "2026-01-01T00:00:00Z",
+        details: expect.objectContaining({ error }),
+      })
+    );
+  });
+
   it("renders an 'enabled_recovery_lock_passwords' type activity for a team", () => {
     const activity = createMockActivity({
       type: ActivityType.EnabledRecoveryLockPasswords,

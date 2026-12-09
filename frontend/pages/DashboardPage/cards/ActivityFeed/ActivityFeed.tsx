@@ -66,6 +66,7 @@ import ActivityFeedFilters from "./components/ActivityFeedFilters";
 import AppStoreDetailsModal from "./components/AppStoreDetailsModal/AppStoreDetailsModal";
 import SoftwareDetailsModal from "./components/LibrarySoftwareDetailsModal";
 import RunScriptDetailsModal from "./components/RunScriptDetailsModal/RunScriptDetailsModal";
+import ServiceNowSyncFailedDetailsModal from "./components/ServiceNowSyncFailedDetailsModal";
 import GlobalActivityItem from "./GlobalActivityItem";
 
 const baseClass = "activity-feed";
@@ -208,6 +209,10 @@ const ActivityFeed = ({
     hostDisplayName: string;
     createdAt?: string;
   } | null>(null);
+  const [
+    serviceNowSyncFailedDetails,
+    setServiceNowSyncFailedDetails,
+  ] = useState<{ error: string; createdAt?: string } | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [createdAtDirection, setCreatedAtDirection] = useState("desc");
@@ -466,6 +471,12 @@ const ActivityFeed = ({
           createdAt: created_at,
         });
         break;
+      case ActivityType.FailedServiceNowSync:
+        setServiceNowSyncFailedDetails({
+          error: details?.error || "",
+          createdAt: created_at,
+        });
+        break;
       case ActivityType.HostEnrollmentRejected:
         setEnrollmentRejectedDetails({
           hostDisplayName: details?.host_display_name,
@@ -674,6 +685,13 @@ const ActivityFeed = ({
           }
           createdAt={diskEncryptionKeyRotationFailedDetails.createdAt}
           onCancel={() => setDiskEncryptionKeyRotationFailedDetails(null)}
+        />
+      )}
+      {serviceNowSyncFailedDetails && (
+        <ServiceNowSyncFailedDetailsModal
+          error={serviceNowSyncFailedDetails.error}
+          createdAt={serviceNowSyncFailedDetails.createdAt}
+          onCancel={() => setServiceNowSyncFailedDetails(null)}
         />
       )}
       {enrollmentRejectedDetails && (

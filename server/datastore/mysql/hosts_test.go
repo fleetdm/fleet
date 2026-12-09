@@ -10950,6 +10950,8 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	// Insert into host_mdm_uuid_owners table (no host FK, cleaned up via hostRefs).
 	require.NoError(t, claimWindowsMDMUUIDOwnerDB(ctx, ds.writer(ctx), host.UUID, host.ID, windowsMDMOwnerClaimedByLink))
 
+	require.NoError(t, ds.SaveServiceNowHost(ctx, host.ID, "0a41a4ad6385531034fb1ed848488c2a", nil, time.Now()))
+
 	// Check there's an entry for the host in all the associated tables.
 	for _, hostRef := range hostRefs {
 		var ok bool
