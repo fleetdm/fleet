@@ -784,7 +784,8 @@ type Datastore interface {
 
 	// NewTeam creates a new Team object in the store.
 	NewTeam(ctx context.Context, team *Team) (*Team, error)
-	// SaveTeam saves any changes to the team.
+	// SaveTeam saves the team's name, filename, description and config. It doesn't change the team's users; use
+	// UpdateTeamUsers for that.
 	SaveTeam(ctx context.Context, team *Team) (*Team, error)
 	// UpdateTeamUsers sets the role of each user in set and removes the users in removeIDs from the team, in one
 	// transaction. It returns the identity and roles from before the change of each named user that exists, by ID, read
