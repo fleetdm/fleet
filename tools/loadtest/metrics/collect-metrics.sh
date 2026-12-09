@@ -625,7 +625,7 @@ collect_task_availability() {
 # pages for a long window are too big for shell arguments, so they go to files.
 LOCK_STALL_SESSIONS=5
 collect_lock_waits() {
-  local rid="$1" period periods chunk cs ce token page_dir n=0
+  local rid="$1" period periods chunk cs ce token page_dir n=0 failed=0
   local query='[{"Metric":"db.load.avg","GroupBy":{"Group":"db.wait_event","Dimensions":["db.wait_event.name"],"Limit":10}}]'
   # PI returns its series even where it has no data, as datapoints without a Value.
   local has_values='[.[].MetricList[]?.DataPoints[]? | select(.Value != null)] | length > 0'
@@ -637,6 +637,7 @@ collect_lock_waits() {
   (( INTERVAL_SECONDS <= 21600 )) && periods="1 60"
   for period in $periods; do
     rm -f "$page_dir"/*.json
+    failed=0
     chunk=$(( period == 1 ? 600 : 18000 ))
     cs=$START_EPOCH
     while (( cs < END_EPOCH && n < 400 )); do
@@ -647,7 +648,8 @@ collect_lock_waits() {
         aws pi get-resource-metrics --service-type RDS --identifier "$rid" \
           --start-time "$cs" --end-time "$ce" --period-in-seconds "$period" \
           --metric-queries "$query" ${token:+--next-token "$token"} \
-          --region "$REGION" --output json > "$page_dir/$n.json" 2>/dev/null || { rm -f "$page_dir/$n.json"; break; }
+          --region "$REGION" --output json > "$page_dir/$n.json" 2>/dev/null \
+          || { rm -f "$page_dir/$n.json"; failed=$((failed + 1)); break; }
         token=$(jq -r '.NextToken // empty' "$page_dir/$n.json")
         [[ -z "$token" || $n -ge 400 ]] && break
       done
@@ -679,11 +681,16 @@ collect_lock_waits() {
         stalls: $r.stalls,
         longest_wait_seconds: ($w.longest * $period)
       };'
-  raw=$(jq -s --argjson period "$period" --argjson n "$LOCK_STALL_SESSIONS" "$JQ_TS_EPOCH$stats"'
+  # Row-lock wait load per second, every row_lock_wait event summed; the judged series below
+  # is this minus the known statements' load.
+  jq -s "$JQ_TS_EPOCH"'
     [.[].MetricList // [] | .[] | (.Key.Dimensions["db.wait_event.name"] // "") as $ev | select($ev | test("row_lock_wait"))
      | .DataPoints[] | select(.Value != null) | {e: $ev, t: (.Timestamp | ts_epoch), v: .Value}]
-    | unique_by([.e, .t]) | group_by(.t) | map({t: .[0].t, v: (map(.v) | add)}) | sort_by(.t) as $pts
-    | {resolution_seconds: $period, stall_sessions: $n} + lock_stats($pts; $period; $n)' "$page_dir"/*.json 2>/dev/null || echo null)
+    | unique_by([.e, .t]) | group_by(.t) | map({t: .[0].t, v: (map(.v) | add)}) | sort_by(.t)' \
+    "$page_dir"/*.json > "$page_dir/points.raw" 2>/dev/null || echo '[]' > "$page_dir/points.raw"
+  raw=$(jq --argjson period "$period" --argjson n "$LOCK_STALL_SESSIONS" --argjson failed "$failed" "$stats"'
+    . as $pts | {resolution_seconds: $period, stall_sessions: $n} + lock_stats($pts; $period; $n)
+    + (if $failed > 0 then {failed_requests: $failed} else {} end)' "$page_dir/points.raw" 2>/dev/null || echo null)
 
   # Known issues with a statement signature: Performance Insights gives the row-lock wait
   # load per statement (the statement that waits, not the one holding the lock). The known
@@ -710,16 +717,17 @@ collect_lock_waits() {
       cs2=$ce2
     done
     if ls "$sql_dir"/*.json >/dev/null 2>&1; then
+      # Only known load is taken off the raw series, so an attribution request that failed, or
+      # a row_lock_wait event other than $ev, leaves its waits in the judged series.
       raw=$(jq -s --argjson raw "$raw" --argjson known "$known" --argjson period "$period" --argjson n "$LOCK_STALL_SESSIONS" \
-        "$JQ_TS_EPOCH$stats"'
+        --slurpfile pts "$page_dir/points.raw" "$JQ_TS_EPOCH$stats"'
         [.[].MetricList // [] | .[]] as $ml
-        | [$ml[] | select((.Key.Dimensions // {})["db.sql_tokenized.statement"] == null) | .DataPoints[] | select(.Value != null)
-           | {t: (.Timestamp | ts_epoch), v: .Value}] | unique_by(.t) as $total
+        | $pts[0] as $total
         | [$ml[] | select((.Key.Dimensions // {})["db.sql_tokenized.statement"] != null)] as $stm
         | ($known | map(.match) | join("|")) as $any
-        | ([$stm[] | select(.Key.Dimensions["db.sql_tokenized.statement"] | test($any))
-            | .DataPoints[] | select(.Value != null) | {t: (.Timestamp | ts_epoch), v: .Value}]
-           | group_by(.t) | map({key: (.[0].t | tostring), value: (map(.v) | add)}) | from_entries) as $kt
+        | ([$stm[] | .Key.Dimensions["db.sql_tokenized.statement"] as $s | select($s | test($any))
+            | .DataPoints[] | select(.Value != null) | {s: $s, t: (.Timestamp | ts_epoch), v: .Value}]
+           | unique_by([.s, .t]) | group_by(.t) | map({key: (.[0].t | tostring), value: (map(.v) | add)}) | from_entries) as $kt
         | [$total[] | {t, v: ([.v - ($kt[.t | tostring] // 0), 0] | max)}] | sort_by(.t) as $rest
         | $raw + {
             judged: lock_stats($rest; $period; $n),
