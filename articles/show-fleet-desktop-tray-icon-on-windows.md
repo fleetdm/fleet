@@ -33,7 +33,7 @@ Users can still drag the icon back into the overflow menu, and new users won't h
      LEFT JOIN registry p ON p.key = e.key AND p.name = 'IsPromoted'
      WHERE e.key LIKE 'HKEY_USERS\%\Control Panel\NotifyIconSettings\%'
        AND e.name = 'ExecutablePath'
-       AND e.data LIKE '%\Orbit\bin\desktop\windows\%\fleet-desktop.exe'
+       AND e.data LIKE '%\Orbit\bin\desktop\windows%\%\fleet-desktop.exe'
        AND (p.data IS NULL OR p.data != '1')
    );
    ```

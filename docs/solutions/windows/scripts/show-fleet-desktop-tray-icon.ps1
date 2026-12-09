@@ -2,7 +2,7 @@
 # Writes to HKU:\<SID> instead of HKCU:, because HKCU resolves to the SYSTEM profile when Fleet runs the script.
 # Matches local/Active Directory (S-1-5-21-...) and Microsoft Entra ID (S-1-12-1-...) user SIDs.
 
-$targetExePattern = '*\Orbit\bin\desktop\windows\*\fleet-desktop.exe'
+$targetExePattern = '*\Orbit\bin\desktop\windows*\*\fleet-desktop.exe'
 $userSidPattern = '^S-1-(5-21|12-1)-\d+-\d+-\d+-\d+$'
 
 $anyTargetFound = $false
