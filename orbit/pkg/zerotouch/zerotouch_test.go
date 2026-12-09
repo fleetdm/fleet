@@ -35,6 +35,7 @@ type fakeSystem struct {
 	viewAccount      bool
 	viewAccountGone  bool
 	shiftF10Allowed  bool
+	shiftF10Err      error
 	brokers          []*fakeProcess
 	prewarms         int
 	bindCalls        int
@@ -100,7 +101,13 @@ func (s *fakeSystem) BindMDMEnrollmentToSystem() (string, error) {
 	s.bindCalls++
 	return s.enrollmentID, nil
 }
-func (s *fakeSystem) AllowShiftF10() error { s.shiftF10Allowed = true; return nil }
+func (s *fakeSystem) AllowShiftF10() error {
+	if s.shiftF10Err != nil {
+		return s.shiftF10Err
+	}
+	s.shiftF10Allowed = true
+	return nil
+}
 
 func (s *fakeSystem) ChangeSetupAccountPassword() (bool, error) {
 	if s.setupAccountPasswordErr != nil {
@@ -302,6 +309,26 @@ func TestDecide(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, active)
 		require.True(t, sys.shiftF10Allowed, "removed at every start, in case it failed before")
+	})
+
+	t.Run("shift+f10 can't be allowed", func(t *testing.T) {
+		root := t.TempDir()
+		_, err := Decide(root, true, &fakeSystem{shiftF10Err: errors.New("access denied")})
+		require.ErrorContains(t, err, "access denied")
+		st, err := readState(filepath.Join(root, dirName))
+		require.NoError(t, err)
+		require.Equal(t, PhaseInactive, st.Phase, "the decision is kept, and the next start tries again")
+	})
+
+	t.Run("package reinstalled after a finished setup", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, writeJSON(filepath.Join(root, dirName, stateFile),
+			State{Phase: PhaseDone, SetupAccountDeleted: true, Finished: true}))
+		sys := &fakeSystem{}
+		active, err := Decide(root, true, sys)
+		require.NoError(t, err)
+		require.False(t, active)
+		require.True(t, sys.shiftF10Allowed, "the reinstalled package's Shift+F10 file goes")
 	})
 
 	t.Run("windows setup check fails", func(t *testing.T) {

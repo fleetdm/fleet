@@ -320,8 +320,9 @@ func Decide(rootDir string, requested bool, sys System) (bool, error) {
 		}
 		log.Info().Str("phase", string(st.Phase)).Bool("requested", requested).Msg("windows zero-touch: first start")
 	}
-	if requested && st.Phase == PhaseInactive {
-		// The zero-touch package turns off Shift+F10 for Windows setup, and otherwise only a zero-touch run turns it back on.
+	if requested && (st.Phase == PhaseInactive || st.Finished) {
+		// The zero-touch package turns off Shift+F10 for Windows setup, and only a running zero-touch setup turns it back on. A
+		// finished one doesn't run again when the package is reinstalled.
 		if err := sys.AllowShiftF10(); err != nil {
 			return false, fmt.Errorf("allow shift+f10: %w", err)
 		}
