@@ -35,11 +35,12 @@ If you would like to use Fleet's macOS MDM features, the following endpoints nee
 - `/api/mdm/acme/*`: Allows hosts to obtain an ACME certificate (required if Hardware Attestation is enabled)
 - `/mdm/apple/mdm`: Allows hosts to reach the server using the MDM protocol.
 - `/api/mdm/apple/enroll`: If you use automatic enrollment, allows hosts to get an enrollment profile.
+- `/enroll`, `/api/*/fleet/enrollment_profiles/ota`, and `/api/*/fleet/ota_enrollment`: Allows end users to turn on MDM from the **My device** page or with an enrollment link (over-the-air enrollment). If the fleet requires [IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication), the `/mdm/sso` endpoints below are also required.
 - `/api/*/fleet/device/*`: Provides end users access to their **My device** page.
-  - This page is where they download their manual enrollment profile, rotate their disk encryption key, and use other features. For more information on these API endpoints see the [API documentation for device-authenticated routes](https://github.com/fleetdm/fleet/blob/main/docs/Contributing/reference/api-for-contributors.md#device-authenticated-routes).
+  - This page is where they turn on MDM, rotate their disk encryption key, and use other features. For more information on these API endpoints see the [API documentation for device-authenticated routes](https://github.com/fleetdm/fleet/blob/main/docs/Contributing/reference/api-for-contributors.md#device-authenticated-routes).
 - `/mdm/sso`, `/api/*/fleet/mdm/sso`, `/mdm/sso/callback`, `/api/*/fleet/mdm/sso/callback`, and `/assets/*`: If you use automatic enrollment and you require [IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication) during out-of-the-box macOS setup, allows end users to authenticate with your IdP.
-- `/api/*/fleet/mdm/setup/eula/*`: If you use automatic enrollment and you require that the end user agrees to an [End User License Agreement (EULA)](https://fleetdm.com/guides/setup-experience#end-user-license-agreement-eula) during out-of-the-box macOS setup, allows end user to see the EULA.
-- `/api/*/fleet/mdm/bootstrap`: If you use automatic enrollment and you install a [bootstrap package](https://fleetdm.com/guides/setup-experience#bootstrap-package) during out-of-the-box macOS setup, installs the bootstrap package.
+- `/api/*/fleet/setup_experience/eula/*`: If you use automatic enrollment and you require that the end user agrees to an [End User License Agreement (EULA)](https://fleetdm.com/guides/setup-experience#end-user-license-agreement-eula) during out-of-the-box macOS setup, allows end user to see the EULA.
+- `/api/*/fleet/bootstrap`: If you use automatic enrollment and you install a [bootstrap package](https://fleetdm.com/guides/setup-experience#bootstrap-package) during out-of-the-box macOS setup, installs the bootstrap package.
 - `/api/mdm/apple/psso/*` and `/.well-known/apple-app-site-association`: If you use Fleet's Platform SSO extension (not a third-party extension provided by your IdP), allows macOS hosts to authenticate for user provisioning and password syncing.
 
 > The `/mdm/apple/scep` and `/mdm/apple/mdm` endpoints are outside of the `/api` path because they
@@ -87,6 +88,28 @@ If you would like to use Fleet's Android features, the following endpoints need 
 - `/api/*/fleet/android_enterprise/enrollment_token`: Allows Fleet to receive the [Android Management API enrollment token](https://developers.google.com/android/management/reference/rest/v1/enterprises.enrollmentTokens/get).
 - `/api/*/fleet/android_enterprise/pubsub`: Allows Fleet to receive enrollment and status report [notifications from the Android Management API](https://developers.google.com/android/management/reference/rest/v1/enterprises).
 - `/api/fleetd/*`: Allows deploying certificates for [connecting end users to Wi-Fi/VPN](https://fleetdm.com/guides/connect-end-user-to-wifi-with-certificate#basic-article).
+
+## Conditional access: Google
+
+If you would like Fleet to automatically mark company-owned iOS and iPadOS hosts as managed in Google ([Conditional access: Google](https://fleetdm.com/guides/google-conditional-access-integration)), the following endpoint needs to be exposed to fleetdm.com:
+
+- `/api/*/fleet/google_conditional_access/*`: Allows fleetdm.com to tell Fleet which device in Google a host is, after the end user signs in to Google. Fleet then marks the host as managed in Google.
+
+The **Self-service** web clip, where the end user's Google sign-in starts, also needs `/device/*`, `/assets/*`, and `/api/*/fleet/device/*` exposed.
+
+Android hosts don't need an endpoint for this. Fleet finds them in Google by itself.
+
+## Vanta
+
+If you would like to [connect Fleet to Vanta](https://fleetdm.com/guides/connect-fleet-to-vanta), the following endpoints need to be exposed to fleetdm.com:
+
+- `/api/v1/fleet/me` and `/api/v1/fleet/config`: Allows fleetdm.com to verify the API token when you connect your Fleet instance.
+- `/api/v1/fleet/users`: Allows fleetdm.com to read your Fleet users every hour.
+- `/api/v1/fleet/hosts` and `/api/v1/fleet/hosts/*`: Allows fleetdm.com to read your hosts every hour.
+
+Vanta never connects to your Fleet server. All requests come from fleetdm.com, which then sends the data to Vanta.
+
+To limit exposure, allow only `GET` requests on these paths. Every request needs the token of the API-only user you created for Vanta, so limit that user to these five endpoints.
 
 ## SCEP proxy
 

@@ -71,20 +71,22 @@ describe("EditLabelPage", () => {
           id: 1,
           hostname: "hosty numero uno",
           display_name: "Test host #1",
-          team_id: 2,
-          team_name: "Mobile",
+          fleet_id: 2,
+          fleet_name: "Mobile",
           platform: "ios",
-          os_version: "iOS 14.7.1",
+          os_name: "iOS",
+          os_version: "14.7.1",
           hardware_serial: "test-serial-1",
         },
         {
           id: 2,
           hostname: "hosty numero dos",
           display_name: "Test host #2",
-          team_id: 2,
-          team_name: "Mobile",
+          fleet_id: 2,
+          fleet_name: "Mobile",
           platform: "ios",
-          os_version: "iOS 14.7.1",
+          os_name: "iOS",
+          os_version: "14.7.1",
           hardware_serial: "test-serial-2",
         },
       ])
@@ -102,8 +104,17 @@ describe("EditLabelPage", () => {
     expect(selectHostsLabel).toBeInTheDocument();
 
     // expect host info to be on the page
-    await screen.findByText("Test host #1");
-    await screen.findByText("Test host #2");
+    // Truncating cells repeat their text in a tooltip, so match the cell text only.
+    expect(
+      await screen.findByText("Test host #1", {
+        selector: ".data-table__tooltip-truncated-text",
+      })
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Test host #2", {
+        selector: ".data-table__tooltip-truncated-text",
+      })
+    ).toBeInTheDocument();
   });
 
   describe("saving a manual label", () => {
