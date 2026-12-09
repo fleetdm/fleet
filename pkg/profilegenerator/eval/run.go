@@ -42,8 +42,8 @@ var (
 	// retryPause is how long a generation the API rate-limited or couldn't serve waits before its one retry, so the
 	// API's trouble doesn't count against a case.
 	retryPause = 3 * time.Second
-	// attemptTimeout is how long one generation is waited for, well past the latency budget so a slow one is reported
-	// as slow, while a stalled one doesn't hold up the cases after it.
+	// attemptTimeout is how long one generation is waited for, or twice the latency budget when that's longer: well past
+	// the budget so a slow one is reported as slow, while a stalled one doesn't hold up the cases after it.
 	attemptTimeout = 60 * time.Second
 )
 
@@ -236,7 +236,8 @@ func expectedProfileType(c Case) string {
 func runOnce(ctx context.Context, generator *profilegenerator.Generator, c Case, opts Options) outcome {
 	for attempt := 1; ; attempt++ {
 		startedAt := time.Now()
-		attemptCtx, cancel := context.WithTimeout(ctx, attemptTimeout)
+		timeout := max(attemptTimeout, 2*opts.LatencyBudget)
+		attemptCtx, cancel := context.WithTimeout(ctx, timeout)
 		var out outcome
 		switch {
 		case opts.RoutingOnly:
@@ -248,7 +249,7 @@ func runOnce(ctx context.Context, generator *profilegenerator.Generator, c Case,
 		}
 		out.elapsed = time.Since(startedAt)
 		if out.err != nil && errors.Is(attemptCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-			out.err = fmt.Errorf("gave up after %s: %w", attemptTimeout, out.err)
+			out.err = fmt.Errorf("gave up after %s: %w", timeout, out.err)
 		}
 		cancel()
 		if attempt == 1 && isWorthRetryingAfterAPause(out.err) {

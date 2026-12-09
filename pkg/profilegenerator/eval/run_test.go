@@ -180,9 +180,14 @@ func TestRunGivesUpOnAStalledGeneration(t *testing.T) {
 	timeout := attemptTimeout
 	attemptTimeout = 50 * time.Millisecond
 	t.Cleanup(func() { attemptTimeout = timeout })
-	summary, output := runCases(t, &stallingClient{}, []Case{{ID: "stalls", Platform: windows, Instructions: "Turn off the camera"}}, Options{})
+	stalls := []Case{{ID: "stalls", Platform: windows, Instructions: "Turn off the camera"}}
+	summary, output := runCases(t, &stallingClient{}, stalls, Options{LatencyBudget: 10 * time.Millisecond})
 	assert.False(t, summary.Passes())
 	assert.Contains(t, output, "unexpected error: gave up after 50ms")
+
+	// A longer latency budget waits longer, so a generation within the budget isn't given up on.
+	_, output = runCases(t, &stallingClient{}, stalls, Options{LatencyBudget: 40 * time.Millisecond})
+	assert.Contains(t, output, "unexpected error: gave up after 80ms")
 }
 
 // stallingClient never answers before the request's context ends.

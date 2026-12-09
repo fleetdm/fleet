@@ -36,8 +36,14 @@ var (
 	booleanText   = regexp.MustCompile(`(?i)^(true|false|0|1)$`)
 	pemArmor      = regexp.MustCompile(`-----(?:BEGIN|END)[^-]*-----`)
 	base64Text    = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
-	fleetVariable = regexp.MustCompile(`^\$(?:FLEET_(?:SECRET|HOST_SECRET|VAR)_\w+|\{FLEET_(?:SECRET|HOST_SECRET|VAR)_\w+\})$`)
 	fractionalUTC = regexp.MustCompile(`\.\d{3}Z$`)
+
+	fleetVariable = regexp.MustCompile(`^\$(?:FLEET_(?:SECRET|HOST_SECRET|VAR)_\w+|\{FLEET_(?:SECRET|HOST_SECRET|VAR)_\w+\})$`)
+	// dataVariable is a Fleet variable a data value can hold: a secret, expanded before Fleet reads the profile, or a
+	// DigiCert or EJBCA certificate's data, which the read skips.  A host secret counts too, though Fleet rejects it in a
+	// custom profile: kept out of base64, it stays where Fleet's upload check names it.
+	dataVariable = regexp.MustCompile(`^\$\{?FLEET_(?:SECRET|HOST_SECRET|VAR_(?:DIGICERT|EJBCA)_DATA)_\w+\}?$`)
+	secretInData = regexp.MustCompile(`<data>\$\{?(FLEET_SECRET_\w+)\}?</data>`)
 )
 
 // builtMobileconfig is a .mobileconfig written from the payloads and settings the model chose.
@@ -327,7 +333,11 @@ func (r plistRenderer) render(value jsjson.Value, keySchema *appleKey, depth int
 	case "real":
 		return []string{indent + "<real>" + jsjson.ToString(jsjson.Value{Kind: jsjson.Number, Number: jsNumber(value)}) + "</real>"}
 	case "data":
-		return []string{indent + "<data>" + base64DataFor(jsjson.ToString(value)) + "</data>"}
+		text := jsjson.ToString(value)
+		if variable := fleetVariableIn(text); variable != "" && !dataVariable.MatchString(variable) {
+			*r.unusableValues = append(*r.unusableValues, fmt.Sprintf("%s takes base64 data, where Fleet can't put %s: use a secret variable ($FLEET_SECRET_<NAME>) that holds the base64.", keyPath, variable))
+		}
+		return []string{indent + "<data>" + base64DataFor(text) + "</data>"}
 	case "date":
 		date, ok := jstext.ParseDate(value.String)
 		if !ok {
@@ -398,10 +408,10 @@ func isFinite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
 //
 // Apple types shared secrets and certificates as data, which the model is asked to give as base64.  A PEM
 // certificate's armor isn't part of that base64, and a value that isn't base64 at all is the plain text the model
-// forgot to encode, so it is encoded here.  A Fleet variable is kept as it is: Fleet puts the base64 in its place when
-// it delivers the profile, and once encoded it is no longer a variable Fleet can find.
+// forgot to encode, so it is encoded here.  A Fleet variable a data value can hold is kept as it is: Fleet puts the
+// value in its place as it is, and once encoded it is no longer a variable Fleet can find.
 func base64DataFor(value string) string {
-	if variable := jstext.Trim(pemArmor.ReplaceAllString(value, "")); fleetVariable.MatchString(variable) {
+	if variable := fleetVariableIn(value); dataVariable.MatchString(variable) {
 		return variable
 	}
 	withoutArmor := jstext.WithoutSpaces(pemArmor.ReplaceAllString(value, ""))
@@ -409,6 +419,30 @@ func base64DataFor(value string) string {
 		return withoutArmor
 	}
 	return base64.StdEncoding.EncodeToString([]byte(value))
+}
+
+// fleetVariableIn is value's Fleet variable when the value is one alone, PEM armor or not, or empty.
+func fleetVariableIn(value string) string {
+	if variable := jstext.Trim(pemArmor.ReplaceAllString(value, "")); fleetVariable.MatchString(variable) {
+		return variable
+	}
+	return ""
+}
+
+// secretDataNote tells the admin to store each secret a data value holds as base64, since Fleet puts the secret's
+// value in as it is, and a profile whose data isn't base64 doesn't upload.
+func secretDataNote(profileType ProfileType, profile string) string {
+	if profileType != ProfileTypeMobileconfig {
+		return ""
+	}
+	var secrets []string
+	for _, match := range secretInData.FindAllStringSubmatch(profile, -1) {
+		secrets = append(secrets, "$"+match[1])
+	}
+	if len(secrets) == 0 {
+		return ""
+	}
+	return "Store " + listed(uniqueStrings(secrets)) + " as base64 -- for a certificate, its PEM text without the BEGIN and END lines -- since Fleet puts the value into the profile's data as it is."
 }
 
 // mobileconfigWrittenFromPayloadSettings is a .mobileconfig response with its configurationProfile and

@@ -84,6 +84,7 @@ var ddmFleetRules = []string{
 }
 
 var mobileconfigFleetRules = []string{
+	`A secret variable that is a data value must hold base64.  A note saying so is added to "deliveryNotes" for you, so do not write one.`,
 	`A payload type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers the profile to the user, so set "PayloadScope": "User" in "profileSettings".  Say in "deliveryNotes" that Fleet delivers it through the Mac's user channel, so it reaches one user per Mac -- the user created during setup on a Mac that enrolled automatically, or the user who turned on MDM from My device -- and that it fails on iPhones and iPads, so it should be scoped to Macs with a label.  When the instructions name only iPhones or iPads, leave PayloadScope out and write nothing about the user channel.`,
 	`A Mac installs a profile on one channel, so a payload type marked "(on macOS: device channel only)" cannot share a profile with one marked "(on macOS: user channel only)".  When a setting is in one of each, such as idleTime in com.apple.screensaver and com.apple.screensaver.user, use the device channel one, which applies to every user of the Mac.  When the request needs a payload type of each kind, return the "couldNotGenerateProfile" shape, name them, and say each must be generated as its own profile.`,
 }

@@ -26,6 +26,7 @@ what was asked: the software update declaration's keys are for OS updates, so Ap
 not among them.  Its AutomaticActions.InstallSecurityUpdate is the macOS setting "Install system data files
 and security updates" (also labeled "Install Security Responses and system files"), so it is the declaration
 key for both com.apple.SoftwareUpdate/CriticalUpdateInstall and com.apple.SoftwareUpdate/ConfigDataInstall.
+It sets both at once, so a request to change one of them and leave the other as it is gets no declaration.
 
 Also name one to four .mobileconfig payload types the profile would need, in "payloadTypes": a shortlist
 for the model that writes a .mobileconfig, so add any payload type that could plausibly hold a setting.

@@ -217,7 +217,22 @@ func TestAppleRouteProvidesOnlyTheMappedPayloadTypes(t *testing.T) {
 	], "payloadTypes": []}`)
 	assert.Equal(t, []string{"com.apple.security.FDERecoveryKeyEscrow", "com.apple.security.pem", "com.apple.security.pkcs1", "com.apple.security.root"}, route.ApplePayloadTypes)
 	// A nested reference counts: Wi-Fi's trust anchors are inside EAPClientConfiguration.
-	assert.True(t, refersToACertificate([]appleKey{{Key: "EAPClientConfiguration", Subkeys: []appleKey{{Key: "PayloadCertificateAnchorUUID"}}}}))
+	assert.True(t, hasAKey([]appleKey{{Key: "EAPClientConfiguration", Subkeys: []appleKey{{Key: "PayloadCertificateAnchorUUID"}}}}, refersToACertificate))
+
+	// A per-app VPN mapping names its VPN payload by VPNUUID, so the VPN payload the router named comes too.
+	route = routeWith(t, "Send Safari through the per-app VPN", `{"settings": [
+		{"setting": "Per-app VPN for Safari", "payload": "com.apple.vpn.managed.appmapping/AppLayerVPNMapping"}
+	], "payloadTypes": ["com.apple.vpn.managed.applayer"]}`)
+	assert.Equal(t, []string{"com.apple.vpn.managed.appmapping", "com.apple.vpn.managed.applayer"}, route.ApplePayloadTypes)
+	assert.False(t, refersToAnotherPayload("PayloadUUID"))
+	assert.False(t, refersToAnotherPayload("PayloadCertificateUUID"))
+
+	// A setting without a key doesn't skip the certificate payload types.
+	route = routeWith(t, "Escrow the FileVault key and set Acme's updater", `{"settings": [
+		{"setting": "Escrow", "payload": "com.apple.security.FDERecoveryKeyEscrow/Location"},
+		{"setting": "Acme's updater", "payload": null}
+	], "payloadTypes": ["com.apple.security.FDERecoveryKeyEscrow"]}`)
+	assert.Equal(t, []string{"com.apple.security.FDERecoveryKeyEscrow", "com.apple.applicationaccess", "com.apple.SoftwareUpdate", "com.apple.security.pem", "com.apple.security.pkcs1", "com.apple.security.root"}, route.ApplePayloadTypes)
 
 	schemas := testAppleSchemas(t)
 	for _, name := range certificatePayloadTypes {

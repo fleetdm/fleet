@@ -1314,6 +1314,17 @@ var testCases = []Case{
 		Expect: Expect{MustContain: []string{"softwareupdate.settings", `"InstallSecurityUpdate":"AlwaysOn"`}},
 	},
 	{
+		ID:           "mobileconfig-config-data-only",
+		Platform:     apple,
+		RoutesTo:     mobileconfig,
+		Instructions: "Stop Macs installing system data files automatically, and leave security updates as they are.",
+		// InstallSecurityUpdate would turn off security updates too, so only the .mobileconfig key can do this.
+		Expect: Expect{
+			MustContain:    []string{"<key>ConfigDataInstall</key><false/>"},
+			MustNotContain: []string{"InstallSecurityUpdate", "CriticalUpdateInstall"},
+		},
+	},
+	{
 		ID:           "mobileconfig-cis-update-deferral",
 		Platform:     apple,
 		RoutesTo:     ddm,
@@ -1705,8 +1716,16 @@ var testCases = []Case{
 				"com.apple.MCX.FileVault2", "com.apple.security.FDERecoveryKeyEscrow", "<key>EncryptCertPayloadUUID</key>",
 				"<key>PayloadContent</key><data>$FLEET_SECRET_FILEVAULT_ESCROW_CERT</data>",
 			},
-			DeliveryNotesMustContain: []string{"Disk encryption"},
+			DeliveryNotesMustContain: []string{"Disk encryption", "base64"},
 		},
+	},
+	{
+		ID:           "mobileconfig-host-secret-variable",
+		Platform:     apple,
+		RoutesTo:     mobileconfig,
+		Instructions: `Connect to the WPA2 Wi-Fi network "CorpNet" with the password $FLEET_HOST_SECRET_WIFI_PASSWORD.`,
+		// Fleet rejects a custom profile that uses a host secret variable.
+		Expect: Expect{ExpectFailure: true, ReasonMustContain: []string{"FLEET_HOST_SECRET_WIFI_PASSWORD"}},
 	},
 	{
 		ID:           "mobileconfig-wifi-password",
@@ -2175,6 +2194,13 @@ var testCases = []Case{
 			MustContain:    []string{"passwordPolicies", "passwordMinimumLength", "10"},
 			MustNotContain: []string{"passwordRequirements"},
 		}},
+	{
+		ID:           "android-password-length-fleet-secret",
+		Platform:     android,
+		Instructions: "Require a password at least $FLEET_SECRET_PIN_LENGTH characters long.",
+		// Fleet rejects any variable in a passcode profile.
+		Expect: Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "android-failed-attempts",
 		Platform:     android,
