@@ -58,6 +58,7 @@ sequenceDiagram
 ```
 
 - **Hardware hash** is a device fingerprint (TPM + SMBIOS data) that lets Microsoft's Autopilot service recognize the device before anyone signs in. It must be registered per device -- either manually by the admin (CSV upload) or by the OEM before shipping (e.g. a company orders laptops from Dell and provides their Entra tenant ID; Dell registers all the hashes into the company's Autopilot before the devices ship).
+- **Autopilot device preparation (v2)** is Microsoft's newer Autopilot flow. It doesn't use a hardware hash (v1). The admin pre-associates the device in Intune by uploading a CSV exported from the device, and Microsoft binds the device to the tenant using its TPM-backed identity. Fleet's cron sync lists both v1 and v2 devices and shows them as pending hosts.
 - **Entra join** means the device registers itself as an object in Entra ID. Entra's Mobility settings tell the device which MDM to enroll in.
 - The **MDM discovery URL** points to Fleet (e.g. `https://fleet.example.com/api/mdm/microsoft/discovery`).
 
@@ -174,6 +175,7 @@ sequenceDiagram
 | MD5 digest auth | OMA-DM application-level authentication (username, password, nonce) that Fleet uses for SyncML sessions |
 | Graph API | Microsoft's REST API; Fleet uses it to list Autopilot devices |
 | Hardware hash | TPM + SMBIOS fingerprint that uniquely identifies a device to Autopilot |
+| Autopilot device preparation (v2) | Microsoft's newer Autopilot flow. Devices are pre-associated with a CSV exported from the device instead of a hardware hash |
 | CSP | Configuration Service Provider: Windows interface for reading/writing device settings |
 | MS-MDE2 | Microsoft's MDM enrollment protocol (discovery, policy, enroll) |
 
@@ -197,3 +199,4 @@ For team members familiar with Apple's Automated Device Enrollment:
 - [Windows MDM setup guide](https://fleetdm.com/guides/windows-mdm-setup): User-facing setup instructions
 - [MS-MDE2 enrollment spec](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-mde2/): Microsoft's enrollment protocol reference
 - [Autopilot overview](https://learn.microsoft.com/en-us/autopilot/windows-autopilot): Microsoft's Autopilot documentation
+- [Autopilot device preparation overview](https://learn.microsoft.com/en-us/autopilot/device-preparation/overview): Microsoft's documentation for v2
