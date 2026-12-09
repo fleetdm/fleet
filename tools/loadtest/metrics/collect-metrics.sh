@@ -797,6 +797,8 @@ vcpus_for_class() {
 #   Infra module: cluster = fleet-<ws>,         rds = fleet-<ws>,         redis = fleet-<ws>
 
 PREFIX="fleet-${WORKSPACE}"
+# Aurora instance suffixes: the infra module's fleet-terraform names them one ... sixteen.
+RDS_INSTANCE_KEYS="one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen"
 
 # ---------------------------------------------------------------------------
 # Discovery: find actual resource names
@@ -836,9 +838,21 @@ else
     fi
   done
   if [[ -z "$ECS_CLUSTER" ]]; then
-    # Older than list-metrics looks back: assume the infra module's names.
-    ECS_CLUSTER="${PREFIX}"
-    ECS_SERVICE_NAMES=$'fleet\nosquery_perf'
+    # Older than list-metrics looks back: take the name with Fleet task counts in the window.
+    for candidate in "${PREFIX}" "${PREFIX}-backend"; do
+      samples=$(get_metric "ECS/ContainerInsights" "DesiredTaskCount" "Name=ClusterName,Value=$candidate Name=ServiceName,Value=fleet" \
+        "$WINDOW_PERIOD" SampleCount | jq '[.Datapoints[].SampleCount] | add // 0')
+      if [[ "$samples" != "0" ]]; then
+        ECS_CLUSTER="$candidate"
+        ECS_SERVICE_NAMES=$'fleet\nosquery_perf'
+        break
+      fi
+    done
+  fi
+  if [[ -z "$ECS_CLUSTER" ]]; then
+    # Without it every check would be skipped and the run would pass on nothing.
+    echo "Error: workspace '$WORKSPACE' has no ECS cluster, and CloudWatch has no Fleet task counts for one in this window." >&2
+    exit 1
   fi
   echo "  ECS Cluster: $ECS_CLUSTER (not running; collecting from CloudWatch only)"
 fi
@@ -900,12 +914,12 @@ elif [[ "$ECS_LIVE" == false ]]; then
       RDS_READER_INSTANCES+=("$inst")
     fi
   done < <(aws cloudwatch list-metrics --namespace AWS/RDS --metric-name CPUUtilization --region "$REGION" --output json 2>/dev/null \
-    | jq -r --arg a "${PREFIX}" --arg b "fleetdm-${WORKSPACE}-mysql" \
+    | jq -r --arg a "${PREFIX}" --arg b "fleetdm-${WORKSPACE}-mysql" --arg keys "${RDS_INSTANCE_KEYS// /|}" \
       '[.Metrics[].Dimensions[] | select(.Name == "DBInstanceIdentifier") | .Value
-        | select(test("^(" + $a + "|" + $b + ")-(one|two|three|four|five)$"))] | unique | .[]' || true)
+        | select(test("^(" + $a + "|" + $b + ")-(" + $keys + ")$"))] | unique | .[]' || true)
   if [[ -z "$RDS_WRITER_INSTANCE" && ${#RDS_READER_INSTANCES[@]} -eq 0 ]]; then
     # Older than list-metrics looks back: try the infra module's instance names.
-    for n in one two three four five; do
+    for n in $RDS_INSTANCE_KEYS; do
       inst="${PREFIX}-$n"
       cpu=$(get_metric "AWS/RDS" "CPUUtilization" "Name=DBInstanceIdentifier,Value=$inst" "$WINDOW_PERIOD" SampleCount \
         | jq '[.Datapoints[].SampleCount] | add // 0')
