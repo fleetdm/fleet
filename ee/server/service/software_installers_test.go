@@ -1205,6 +1205,34 @@ func TestUpdateSoftwareInstallerMatchesSoftwareIdentity(t *testing.T) {
 		require.True(t, state.ds.SaveInstallerUpdatesFuncInvoked)
 	})
 
+	t.Run("display name only edit keeps policy automation attempts", func(t *testing.T) {
+		_, storageID := readInstaller(t, "testdata/dummy_installer.pkg")
+		state := setup(t, "Dummy App", "dummy_installer.pkg", "pkg", "darwin", storageID, []string{"com.example.dummy"}, true)
+		counter := &fakeAttemptCounter{}
+		state.svc.installAttemptCounter = counter
+		var saved *fleet.UpdateSoftwareInstallerPayload
+		saveFn := state.ds.SaveInstallerUpdatesFunc
+		state.ds.SaveInstallerUpdatesFunc = func(ctx context.Context, payload *fleet.UpdateSoftwareInstallerPayload) error {
+			saved = payload
+			return saveFn(ctx, payload)
+		}
+		state.ds.ProcessInstallerUpdateSideEffectsFunc = func(ctx context.Context, installerID uint, metadataUpdated, packageUpdated bool) error {
+			return nil
+		}
+
+		_, err := state.svc.UpdateSoftwareInstaller(state.ctx, &fleet.UpdateSoftwareInstallerPayload{
+			TitleID:     titleID,
+			TeamID:      &state.teamID,
+			InstallerID: targetInstallerID,
+			DisplayName: new("A new display name"),
+		})
+		require.NoError(t, err)
+		require.True(t, state.ds.SaveInstallerUpdatesFuncInvoked)
+		require.NotNil(t, saved)
+		require.True(t, saved.KeepPolicyAutomationAttempts)
+		require.Empty(t, counter.resetIDs)
+	})
+
 	t.Run("rejects patch controls on a non-FMA installer", func(t *testing.T) {
 		state := setup(t, "Dummy App", "dummy_installer.pkg", "pkg", "darwin", "dummy-storage", []string{"com.example.dummy"}, false)
 		_, err := state.svc.UpdateSoftwareInstaller(state.ctx, &fleet.UpdateSoftwareInstallerPayload{
@@ -4782,4 +4810,14 @@ func TestSoftwareBatchUploadRecoversPanic(t *testing.T) {
 	require.NotContains(t, status, "goroutine")
 	require.Contains(t, logs, "panic processing software package")
 	require.Contains(t, logs, "stack=")
+}
+
+type fakeAttemptCounter struct {
+	fleet.SoftwareInstallAttemptCounter
+	resetIDs []uint
+}
+
+func (f *fakeAttemptCounter) ResetInstallerAttempts(_ context.Context, ids []uint) error {
+	f.resetIDs = append(f.resetIDs, ids...)
+	return nil
 }

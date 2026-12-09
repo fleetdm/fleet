@@ -1269,9 +1269,12 @@ func (ds *Datastore) SaveInstallerUpdates(ctx context.Context, payload *fleet.Up
 			}
 		}
 
-		// When an installer is modified reset attempt numbers for policy automations
-		if err := ds.resetInstallerPolicyAutomationAttempts(ctx, tx, payload.InstallerID); err != nil {
-			return ctxerr.Wrap(ctx, err, "resetting policy automation attempts for installer")
+		// When an installer is modified reset attempt numbers for policy automations, unless
+		// the edit doesn't affect what gets installed (e.g. display name, categories).
+		if !payload.KeepPolicyAutomationAttempts {
+			if err := ds.resetInstallerPolicyAutomationAttempts(ctx, tx, payload.InstallerID); err != nil {
+				return ctxerr.Wrap(ctx, err, "resetting policy automation attempts for installer")
+			}
 		}
 
 		return nil
