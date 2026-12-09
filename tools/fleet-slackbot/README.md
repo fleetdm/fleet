@@ -53,7 +53,7 @@ graph TD
 Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps) with:
 
 - **Socket Mode** enabled (generates the App-Level Token)
-- **Bot Token Scopes:** `chat:write`, `app_mentions:read`, `channels:history`, `groups:history`, `im:history`, `reactions:write`, `reactions:read`, `files:write`
+- **Bot Token Scopes:** `chat:write`, `app_mentions:read`, `channels:history`, `groups:history`, `im:history`, `reactions:write`, `reactions:read`, `files:write`, `users:read`, `users:read.email` (to match "my host" to the person asking)
 - **Event Subscriptions:** `app_mention`, `message.im`
 
 ### 2. GitHub
@@ -89,6 +89,7 @@ MAX_TOOL_CALLS=100                               # safety cap on tool calls per 
 FLEET_MCP_URL=https://fleet.example.com/api/v1/fleet/mcp
 FLEET_MCP_AUTH_TOKEN=...                         # API token of the bot's API-only Fleet user
 FLEET_MCP_TOOL_TIMEOUT_MS=240000                 # optional, per-tool-call timeout (default: 4 minutes)
+FLEET_MAINTAINED_APPS_URL=                       # optional, Fleet-maintained app catalog (default: apps.json on fleetdm/fleet main)
 PORT=3000                                        # port for the GitHub webhook listener
 
 GITOPS_CI_CHECK_NAME=fleet-gitops               # name of the CI check to watch for auto-fix
