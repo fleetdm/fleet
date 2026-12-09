@@ -9827,7 +9827,7 @@ This request doesn't count toward the [monthly generation limit](#autofill-confi
 
 | Name                          | Type   | In   | Description                                    |
 | ----------------------------- | ------ | ---- | ---------------------------------------------- |
-| natural_language_instructions | string | body | **Required.** What the profile should enforce. |
+| natural_language_instructions | string | body | **Required.** What the profile should enforce. Must be 100,000 characters or fewer. |
 | platform                      | string | body | **Required.** One of `apple` or `windows`.     |
 
 #### Example
@@ -9932,7 +9932,7 @@ On Fleet Free, or with an expired license, the Fleet server needs a [private key
 
 | Name                          | Type    | In   | Description                                    |
 | ----------------------------- | ------- | ---- | ---------------------------------------------- |
-| natural_language_instructions | string  | body | **Required.** What the profile should enforce. |
+| natural_language_instructions | string  | body | **Required.** What the profile should enforce. Must be 100,000 characters or fewer. |
 | platform                      | string  | body | **Required.** One of `apple` or `windows`.     |
 | fleet_id                      | integer | body | _Available in Fleet Premium_. The fleet ID for the profile. Fleet checks the generated profile against this fleet's settings, like OS updates, before returning it. If not specified, Fleet checks against hosts that are "Unassigned". |
 
