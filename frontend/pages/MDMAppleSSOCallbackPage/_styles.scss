@@ -22,5 +22,9 @@
 
   &.form {
     height: auto;
+
+    .mdm-apple-sso-callback-page__retry-btn {
+      width: 240px;
+    }
   }
 }

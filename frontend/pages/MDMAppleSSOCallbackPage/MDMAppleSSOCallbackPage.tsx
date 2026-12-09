@@ -5,6 +5,7 @@ import AuthenticationFormWrapper from "components/AuthenticationFormWrapper";
 import Button from "components/buttons/Button";
 import SSOError from "components/MDM/SSOError";
 import Spinner from "components/Spinner/Spinner";
+import { getSignInScreenStart } from "pages/MDMAppleSSOPage/helpers";
 import endpoints from "utilities/endpoints";
 
 const baseClass = "mdm-apple-sso-callback-page";
@@ -12,6 +13,44 @@ const baseClass = "mdm-apple-sso-callback-page";
 const RedirectTo = ({ url }: { url: string }) => {
   window.location.href = url;
   return <Spinner />;
+};
+
+interface ISignInScreenRetryProps {
+  startUrl: string;
+  sessionExpired: boolean;
+}
+
+/** The Windows sign-in screen's view has no other way back to the start. */
+const SignInScreenRetry = ({
+  startUrl,
+  sessionExpired,
+}: ISignInScreenRetryProps) => {
+  const onSignInAgain = () => {
+    window.location.href = startUrl;
+  };
+
+  return (
+    <AuthenticationFormWrapper
+      header={
+        sessionExpired ? "Authentication timed out" : "Authentication failed"
+      }
+    >
+      <div className={`${baseClass} form`}>
+        <p>
+          {sessionExpired
+            ? "Sign in again to continue."
+            : "Sign in again to continue. If this keeps happening, contact IT support."}
+        </p>
+        <Button
+          className={`${baseClass}__retry-btn`}
+          type="button"
+          onClick={onSignInAgain}
+        >
+          Sign in again
+        </Button>
+      </div>
+    </AuthenticationFormWrapper>
+  );
 };
 
 interface IEnrollmentGateProps {
@@ -33,7 +72,17 @@ const EnrollmentGate = ({
 
   const deviceinfo = localStorage.getItem("deviceinfo") || "";
 
+  const signInScreenStart = getSignInScreenStart();
+
   if ((!profileToken && initiator !== "setup_experience") || error) {
+    if (signInScreenStart) {
+      return (
+        <SignInScreenRetry
+          startUrl={signInScreenStart}
+          sessionExpired={reason === "session_expired"}
+        />
+      );
+    }
     return <SSOError sessionExpired={reason === "session_expired"} />;
   }
 
@@ -41,7 +90,11 @@ const EnrollmentGate = ({
     return (
       <AuthenticationFormWrapper header="Authentication complete">
         <div className={`${baseClass} form`}>
-          <p>You’re done! You may now close this window.</p>
+          <p>
+            {signInScreenStart
+              ? "Finishing setup..."
+              : "You’re done! You may now close this window."}
+          </p>
         </div>
       </AuthenticationFormWrapper>
     );
