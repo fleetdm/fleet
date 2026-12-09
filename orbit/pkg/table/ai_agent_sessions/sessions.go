@@ -176,11 +176,14 @@ func sanitizeRepoURL(s string) string {
 	return s
 }
 
-func unixString(t time.Time) string {
+func unixString(t time.Time) string { return strconv.FormatInt(unixSeconds(t), 10) }
+
+// unixSeconds is t as the time columns report it: 0 when unknown.
+func unixSeconds(t time.Time) int64 {
 	if t.IsZero() {
-		return "0"
+		return 0
 	}
-	return strconv.FormatInt(t.Unix(), 10)
+	return t.Unix()
 }
 
 // parseTime reads the RFC 3339 timestamps agents write; anything else is the
@@ -279,6 +282,17 @@ func resolveSlugPath(root, slug string) string {
 		return ""
 	}
 	parts := strings.Split(slug, "-")
+	// On Windows, Cursor project slugs start with the drive letter (e.g.
+	// "c-Users-marcus-qa-ai-sessions"), while root is already a drive root
+	// such as "C:\". Treat the leading drive segment as the volume so the
+	// directory walk doesn't probe "C:\c".
+	if isWindowsDriveRoot(root) && len(parts[0]) == 1 && isASCIIAlpha(parts[0][0]) {
+		root = strings.ToUpper(parts[0]) + root[1:]
+		parts = parts[1:]
+		if len(parts) == 0 {
+			return root
+		}
+	}
 	if len(parts) > maxSlugSegments {
 		return filepath.Join(root, filepath.Join(parts...))
 	}
@@ -299,4 +313,12 @@ func resolveSlugPath(root, slug string) string {
 		}
 	}
 	return current
+}
+
+func isWindowsDriveRoot(root string) bool {
+	return len(root) == 3 && isASCIIAlpha(root[0]) && root[1] == ':' && (root[2] == '\\' || root[2] == '/')
+}
+
+func isASCIIAlpha(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }

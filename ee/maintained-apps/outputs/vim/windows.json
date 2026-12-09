@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.2.1310",
+      "version": "9.2.1470",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Vim %' AND publisher = 'The Vim Project';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Vim %' AND publisher = 'The Vim Project' AND version_compare(version, '9.2.1310') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Vim %' AND publisher = 'The Vim Project' AND version_compare(version, '9.2.1470') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('gvim.exe','vim.exe','evim.exe','gview.exe','gvimdiff.exe','view.exe','vimdiff.exe'));"
       },
-      "installer_url": "https://github.com/vim/vim-win32-installer/releases/download/v9.2.1310/gvim_9.2.1310_x64.exe",
+      "installer_url": "https://github.com/vim/vim-win32-installer/releases/download/v9.2.1470/gvim_9.2.1470_x64.exe",
       "install_script_ref": "6234c09e",
       "uninstall_script_ref": "5b23726a",
-      "sha256": "fc24e3fc1ad1c255d5cfbe387360f1bb1e025aa46c3c18cc3f420fef7364c217",
+      "sha256": "4ed91b4066ae81adaa501082261681aab626b6a9cf92a3497932519a8fb2ef75",
       "default_categories": [
         "Developer tools"
       ]

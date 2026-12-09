@@ -14,6 +14,7 @@ const mockRouter = createMockRouter();
 describe("AdminWrapper - component", () => {
   it("renders correct navigation for free global admin", async () => {
     const render = createCustomRenderer({
+      withBackendMock: true,
       context: {
         app: {
           isPremiumTier: false,
@@ -36,6 +37,7 @@ describe("AdminWrapper - component", () => {
   });
   it("renders correct navigation for free global maintainer", async () => {
     const render = createCustomRenderer({
+      withBackendMock: true,
       context: {
         app: {
           isPremiumTier: false,
@@ -58,6 +60,7 @@ describe("AdminWrapper - component", () => {
   });
   it("renders correct navigation for premium global admin", async () => {
     const render = createCustomRenderer({
+      withBackendMock: true,
       context: {
         app: {
           isPremiumTier: true,
@@ -79,6 +82,7 @@ describe("AdminWrapper - component", () => {
   });
   it("renders correct navigation for premium global maintainer", async () => {
     const render = createCustomRenderer({
+      withBackendMock: true,
       context: {
         app: {
           isPremiumTier: true,
@@ -100,6 +104,7 @@ describe("AdminWrapper - component", () => {
   });
   it("renders correct navigation for premium team admin", async () => {
     const render = createCustomRenderer({
+      withBackendMock: true,
       context: {
         app: {
           isPremiumTier: true,
@@ -121,6 +126,7 @@ describe("AdminWrapper - component", () => {
   });
   it("renders correct navigation for premium team maintainer", async () => {
     const render = createCustomRenderer({
+      withBackendMock: true,
       context: {
         app: {
           isPremiumTier: true,
@@ -142,6 +148,7 @@ describe("AdminWrapper - component", () => {
   });
   it("renders correct navigation for sandbox mode", async () => {
     const render = createCustomRenderer({
+      withBackendMock: true,
       context: {
         app: {
           isPremiumTier: true,

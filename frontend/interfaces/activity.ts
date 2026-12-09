@@ -47,6 +47,7 @@ export enum ActivityType {
   EditedMacosMinVersion = "edited_macos_min_version",
   EditedIosMinVersion = "edited_ios_min_version",
   EditedIpadosMinVersion = "edited_ipados_min_version",
+  EditedTvosMinVersion = "edited_tvos_min_version",
   EnabledMacosUpdateNewHosts = "enabled_macos_update_new_hosts",
   DisabledMacosUpdateNewHosts = "disabled_macos_update_new_hosts",
   ReadHostDiskEncryptionKey = "read_host_disk_encryption_key",
@@ -136,7 +137,9 @@ export enum ActivityType {
   LockedHost = "locked_host",
   UnlockedHost = "unlocked_host",
   WipedHost = "wiped_host",
+  ResetHost = "reset_host",
   FailedWipe = "failed_wipe",
+  FailedReset = "failed_reset",
   CreatedDeclarationProfile = "created_declaration_profile",
   DeletedDeclarationProfile = "deleted_declaration_profile",
   EditedDeclarationProfile = "edited_declaration_profile",
@@ -173,6 +176,9 @@ export enum ActivityType {
   EditedAppleAccountProvisioning = "edited_apple_account_provisioning",
   ConfiguredMSEntraConditionalAccess = "added_conditional_access_integration_microsoft",
   DeletedMSEntraConditionalAccess = "deleted_conditional_access_integration_microsoft",
+  AddedConditionalAccessGoogle = "added_conditional_access_integration_google",
+  EditedConditionalAccessGoogle = "edited_conditional_access_integration_google",
+  DeletedConditionalAccessGoogle = "deleted_conditional_access_integration_google",
   AddedConditionalAccessOkta = "added_conditional_access_okta",
   DeletedConditionalAccessOkta = "deleted_conditional_access_okta",
   HostBypassedConditionalAccess = "host_bypassed_conditional_access",
@@ -211,6 +217,7 @@ export enum ActivityType {
   EnabledManagedLocalAccount = "enabled_managed_local_account",
   DisabledManagedLocalAccount = "disabled_managed_local_account",
   ViewedManagedLocalAccount = "read_managed_local_account",
+  ViewedHostUnlockPin = "viewed_host_unlock_pin",
   CreatedManagedLocalAccount = "created_managed_local_account",
   RotatedManagedLocalAccountPassword = "rotated_managed_local_account_password",
   FailedToRotateManagedLocalAccountPassword = "failed_to_rotate_managed_local_account_password",
@@ -218,6 +225,8 @@ export enum ActivityType {
   CreatedLabel = "created_label",
   EditedLabel = "edited_label",
   DeletedLabel = "deleted_label",
+  AddedLabelToHost = "added_label_to_host",
+  RemovedLabelFromHost = "removed_label_from_host",
   ChangedOrgLogo = "changed_org_logo",
   DeletedOrgLogo = "deleted_org_logo",
   EnabledHistoricalDataset = "enabled_historical_dataset",
@@ -255,7 +264,9 @@ export type IHostPastActivityType =
   | ActivityType.RanScript
   | ActivityType.LockedHost
   | ActivityType.WipedHost
+  | ActivityType.ResetHost
   | ActivityType.FailedWipe
+  | ActivityType.FailedReset
   | ActivityType.MdmUnenrolled
   | ActivityType.MdmEnrolled
   | ActivityType.ReadHostDiskEncryptionKey
@@ -282,6 +293,7 @@ export type IHostPastActivityType =
   | ActivityType.ResentCertificate
   | ActivityType.ClearedPasscode
   | ActivityType.ViewedManagedLocalAccount
+  | ActivityType.ViewedHostUnlockPin
   | ActivityType.CreatedManagedLocalAccount
   | ActivityType.CreatedDiskEncryptionPIN
   | ActivityType.RotatedManagedLocalAccountPassword
@@ -303,7 +315,9 @@ export type IHostPastActivityType =
   | ActivityType.InstalledOptInConfigurationProfile
   | ActivityType.UninstalledOptInConfigurationProfile
   | ActivityType.ResetPolicy
-  | ActivityType.HostEnrollmentRejected;
+  | ActivityType.HostEnrollmentRejected
+  | ActivityType.AddedLabelToHost
+  | ActivityType.RemovedLabelFromHost;
 
 /** This is a subset of ActivityType that are shown only for the host upcoming activities */
 export type IHostUpcomingActivityType =
@@ -405,11 +419,11 @@ export interface IActivityDetails {
   profile_name?: string;
   profile_uuid?: string;
   public_ip?: string;
-  query_id?: number;
-  query_ids?: number[];
-  query_name?: string;
+  report_id?: number;
+  report_ids?: number[];
+  report_name?: string;
   reason?: EnrollmentRejectedReason | string;
-  query_sql?: string;
+  query?: string;
   request_type?: string;
   role?: UserRole;
   script_execution_id?: string;
@@ -480,6 +494,7 @@ export interface IActivityDetails {
   domain?: string;
   host_idp_username?: string;
   google_device_id?: string;
+  google_email?: string;
   idp_full_name?: string;
   idp_email?: string;
   replaced_idp_email?: string;
@@ -605,6 +620,7 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   edited_ios_min_version: "OS updates: edited iOS",
   edited_ipados_min_version: "OS updates: edited iPadOS",
   edited_macos_min_version: "OS updates: edited macOS",
+  edited_tvos_min_version: "OS updates: edited tvOS",
   edited_macos_profile: "Edited configuration profiles: Apple",
   edited_microsoft_graph_credential: "Edited Microsoft Graph credential",
   edited_ndes_scep_proxy: "Edited certificate authority (CA): NDES",
@@ -670,12 +686,20 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   user_logged_in: "User login: success",
   user_mfa_requested: "User login: MFA email sent",
   wiped_host: "Wiped host",
+  reset_host: "Reset host",
   failed_wipe: "Failed wipe",
+  failed_reset: "Failed reset",
   edited_apple_account_provisioning: "Edited Apple account provisioning",
   added_conditional_access_integration_microsoft:
     "Added conditional access integration: Microsoft",
   deleted_conditional_access_integration_microsoft:
     "Deleted conditional access integration: Microsoft",
+  [ActivityType.AddedConditionalAccessGoogle]:
+    "Added conditional access integration: Google",
+  [ActivityType.EditedConditionalAccessGoogle]:
+    "Edited conditional access integration: Google",
+  [ActivityType.DeletedConditionalAccessGoogle]:
+    "Deleted conditional access integration: Google",
   escrowed_disk_encryption_key: "Escrowed disk encryption key",
   [ActivityType.RotatedDiskEncryptionKey]:
     "Triggered disk encryption key rotation",
@@ -745,6 +769,7 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   [ActivityType.DisabledManagedLocalAccount]:
     "Turned off managed local account",
   [ActivityType.ViewedManagedLocalAccount]: "Viewed managed account",
+  [ActivityType.ViewedHostUnlockPin]: "Viewed unlock PIN",
   [ActivityType.CreatedManagedLocalAccount]: "Created managed account",
   [ActivityType.RotatedManagedLocalAccountPassword]:
     "Triggered managed local account password rotation",
@@ -755,6 +780,8 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   [ActivityType.CreatedLabel]: "Created label",
   [ActivityType.EditedLabel]: "Edited label",
   [ActivityType.DeletedLabel]: "Deleted label",
+  [ActivityType.AddedLabelToHost]: "Added label to host",
+  [ActivityType.RemovedLabelFromHost]: "Removed label from host",
   [ActivityType.EnabledHistoricalDataset]: "Enabled chart data collection",
   [ActivityType.DisabledHistoricalDataset]: "Disabled chart data collection",
   [ActivityType.FailedAutomationWebhook]: "Failed policy automation: webhook",

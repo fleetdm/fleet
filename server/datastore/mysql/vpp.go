@@ -723,7 +723,7 @@ ORDER BY vat.id
 						return ctxerr.Wrap(ctx, err, "setting configuration for android app")
 					}
 				}
-			case fleet.IOSPlatform, fleet.IPadOSPlatform:
+			case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform:
 				if len(toAdd.Configuration) > 0 {
 					if err := ds.updateVPPAppConfigurationTx(ctx, tx, vppAppTeamID, toAdd.Configuration); err != nil {
 						return ctxerr.Wrap(ctx, err, "setting configuration for vpp app")
@@ -898,7 +898,7 @@ func (ds *Datastore) InsertVPPAppWithTeam(ctx context.Context, app *fleet.VPPApp
 				if err := ds.updateAndroidAppConfigurationTx(ctx, tx, vppAppTeamID, app.Configuration); err != nil {
 					return ctxerr.Wrap(ctx, err, "setting configuration for android app")
 				}
-			case fleet.IOSPlatform, fleet.IPadOSPlatform:
+			case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform:
 				// Empty bytes signals a clear (PATCH `"configuration": null`). Non-empty
 				// bytes upsert. Mirrors the batch path above so single-app and batch
 				// flows behave the same way.
@@ -1114,10 +1114,8 @@ func (ds *Datastore) getOrInsertSoftwareTitleForVPPApp(ctx context.Context, tx s
 	// back by osquery. Since it may change, we're using a variable for the source.
 	var source string
 	switch app.Platform {
-	case fleet.IOSPlatform:
-		source = "ios_apps"
-	case fleet.IPadOSPlatform:
-		source = "ipados_apps"
+	case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform:
+		source = fleet.AppleSoftwareSourceForPlatform(string(app.Platform))
 	case fleet.AndroidPlatform:
 		source = "android_apps"
 	default:
@@ -1135,7 +1133,7 @@ func (ds *Datastore) getOrInsertSoftwareTitleForVPPApp(ctx context.Context, tx s
 		insertStmt = `INSERT INTO software_titles (name, source, bundle_identifier, extension_for) VALUES (?, ?, ?, '')`
 		insertArgs = append(insertArgs, app.BundleIdentifier)
 		switch source {
-		case "ios_apps", "ipados_apps":
+		case "ios_apps", "ipados_apps", "tvos_apps":
 			selectStmt = `
 				    SELECT id
 				    FROM software_titles
@@ -1224,7 +1222,7 @@ func (ds *Datastore) DeleteVPPAppFromTeam(ctx context.Context, teamID *uint, app
 		if installDuringSetup {
 			return errDeleteInstallerInstalledDuringSetup
 		}
-		return notFound("VPPApp").WithMessage(fmt.Sprintf("adam id %s platform %s for team id %d", appID.AdamID, appID.Platform,
+		return notFound("VPPApp").WithMessage(fmt.Sprintf("adam id %s platform %s for fleet id %d", appID.AdamID, appID.Platform,
 			globalOrTeamID))
 	}
 
@@ -2157,14 +2155,14 @@ TEAMLOOP:
 			// This should only be possible if there are no other teams
 			// Make sure something array is non-nil
 			if len(tokTeams) != 1 {
-				return nil, ctxerr.Errorf(ctx, "team \"%s\" belongs to All teams, and %d other team(s)", tok.OrgName, len(tokTeams)-1)
+				return nil, ctxerr.Errorf(ctx, "fleet \"%s\" belongs to All fleets, and %d other fleet(s)", tok.OrgName, len(tokTeams)-1)
 			}
 			tok.Teams = []fleet.TeamTuple{}
 			break TEAMLOOP
 		case fleet.NullTeamNoTeam:
 			tok.Teams = append(tok.Teams, fleet.TeamTuple{
 				ID:   0,
-				Name: fleet.TeamNameNoTeam,
+				Name: fleet.DisplayNameNoTeam,
 			})
 		case fleet.NullTeamNone:
 			// Regular team
@@ -2421,11 +2419,14 @@ func (ds *Datastore) ListVPPTokens(ctx context.Context) ([]*fleet.VPPTokenDB, er
 	}
 
 	for _, team := range teams {
-		token := tokens[team.VPPTokenID]
+		token, ok := tokens[team.VPPTokenID]
+		if !ok {
+			continue // the token was added between the two reads
+		}
 		if token.Teams != nil && len(token.Teams) == 0 {
 			// Token was already assigned to All Teams, we should not
 			// see it again in a loop
-			return nil, fmt.Errorf("vpp token \"%s\" has been assigned to All teams, and another team", token.OrgName)
+			return nil, fmt.Errorf("vpp token \"%s\" has been assigned to All fleets, and another fleet", token.OrgName)
 		}
 		switch team.NullTeam {
 		case fleet.NullTeamAllTeams:
@@ -2434,11 +2435,11 @@ func (ds *Datastore) ListVPPTokens(ctx context.Context) ([]*fleet.VPPTokenDB, er
 			if token.Teams != nil {
 				// This team has already been assigned something, this
 				// should not happen
-				return nil, fmt.Errorf("vpp token \"%s\" has been asssigned to All teams, and another team", token.OrgName)
+				return nil, fmt.Errorf("vpp token \"%s\" has been asssigned to All fleets, and another fleet", token.OrgName)
 			}
 			token.Teams = []fleet.TeamTuple{}
 		case fleet.NullTeamNoTeam:
-			token.Teams = append(token.Teams, fleet.TeamTuple{ID: 0, Name: fleet.TeamNameNoTeam})
+			token.Teams = append(token.Teams, fleet.TeamTuple{ID: 0, Name: fleet.DisplayNameNoTeam})
 		case fleet.NullTeamNone:
 			// Regular team
 			token.Teams = append(token.Teams, fleet.TeamTuple{ID: *team.TeamID, Name: team.TeamName})
@@ -2546,14 +2547,14 @@ TEAMLOOP:
 			// This should only be possible if there are no other teams
 			// Make sure something array is non-nil
 			if len(tokTeams) != 1 {
-				return nil, ctxerr.Errorf(ctx, "team \"%s\" belongs to All teams, and %d other team(s)", tok.OrgName, len(tokTeams)-1)
+				return nil, ctxerr.Errorf(ctx, "fleet \"%s\" belongs to All fleets, and %d other fleet(s)", tok.OrgName, len(tokTeams)-1)
 			}
 			tok.Teams = []fleet.TeamTuple{}
 			break TEAMLOOP
 		case fleet.NullTeamNoTeam:
 			tok.Teams = append(tok.Teams, fleet.TeamTuple{
 				ID:   0,
-				Name: fleet.TeamNameNoTeam,
+				Name: fleet.DisplayNameNoTeam,
 			})
 		case fleet.NullTeamNone:
 			// Regular team
@@ -3237,7 +3238,7 @@ func (ds *Datastore) hasAppStoreAppChanged(ctx context.Context, teamID *uint, in
 			if configurationChanged && len(incomingApp.Configuration) == 0 {
 				incomingApp.Configuration = json.RawMessage("{}")
 			}
-		case fleet.IOSPlatform, fleet.IPadOSPlatform:
+		case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform:
 			configurationChanged, err = ds.HasVPPAppConfigurationChanged(ctx, incomingApp.Platform, existingApp.AdamID, ptr.ValOrZero(teamID), &existingApp.AppTeamID, incomingApp.Configuration)
 			if err != nil {
 				return appStoreAppChanges{}, ctxerr.Wrap(ctx, err, "getting existing configuration for vpp app")
@@ -3303,7 +3304,7 @@ func (ds *Datastore) checkSoftwareConflictsForVPPApp(ctx context.Context, tx sql
 	}
 
 	// check if the vpp app conflicts with an existing in-house app
-	if appID.Platform == fleet.IOSPlatform || appID.Platform == fleet.IPadOSPlatform {
+	if fleet.IsAppleMDMOnlyPlatform(string(appID.Platform)) {
 		exists, conflictingTitle, err := ds.checkInHouseAppExistsForAdamID(ctx, tx, teamID, appID)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "check if in-house app exists")
@@ -3471,7 +3472,7 @@ WHERE
 	// drop the field at the builder level (and we don't even bother fetching).
 	var vppAppTeamIDs []uint
 	for _, p := range pending {
-		if p.VPPAppTeamID != nil && (p.Platform == string(fleet.IOSPlatform) || p.Platform == string(fleet.IPadOSPlatform)) {
+		if p.VPPAppTeamID != nil && fleet.IsAppleMDMOnlyPlatform(p.Platform) {
 			vppAppTeamIDs = append(vppAppTeamIDs, *p.VPPAppTeamID)
 		}
 	}
@@ -3485,6 +3486,7 @@ WHERE
 	// so the Configuration dict (which varies by team / adam_id) can be
 	// inlined and per-host $FLEET_VAR_* tokens can be substituted.
 	subHost := apple_mdm.AppConfigSubstitutionHost{
+		HostID:         hostID,
 		UUID:           hostData.UUID,
 		HardwareSerial: hostData.HardwareSerial,
 		Platform:       hostData.Platform,
@@ -3966,7 +3968,7 @@ FROM
 	hosts h
 WHERE
 	h.id > ? AND
-	h.platform IN ('ios', 'ipados') AND
+	h.platform IN ('ios', 'ipados', 'tvos') AND
 	EXISTS (
 		SELECT 1 FROM nano_enrollments ne
 		WHERE ne.id = h.uuid AND ne.enabled = 1 AND ne.type IN ('Device', 'User Enrollment (Device)')
