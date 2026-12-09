@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.2.1",
+      "version": "9.2.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.cycling74.Max';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.cycling74.Max' AND version_compare(bundle_version, '9.2.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.cycling74.Max' AND version_compare(bundle_version, '9.2.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.cycling74.Max' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://downloads.cdn.cycling74.com/max9/Max921_261103.dmg",
+      "installer_url": "https://downloads.cdn.cycling74.com/max9/Max922_261208.dmg",
       "install_script_ref": "4db07afd",
       "uninstall_script_ref": "732b7663",
-      "sha256": "f9eb35423d09b9fbc565408f14e7721871296035389c4e3c67a96e0a4ee4a49b",
+      "sha256": "654b4c924e849321b242e921aa987b73becbdb7f549ba107b5c616d8ac22138d",
       "default_categories": [
         "Developer tools"
       ]
