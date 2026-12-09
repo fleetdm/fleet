@@ -8,10 +8,13 @@
     Runs as SYSTEM via Fleet (self-service script package).
     - Adds the signed-in user to the local Administrators group (by SID, so it
       works on non-English Windows).
-    - Schedules a SYSTEM task that removes them after $AdminMinutes.
-    - Writes HKLM\SOFTWARE\TempAdmin\ExpiresAt (Unix seconds). The
-      "Security - End user is standard user" policy allows an active session
-      while this is in the future.
+    - Records the grant in HKLM\SOFTWARE\TempAdmin\Grants as a value named
+      after the user's SID, holding the expiry time (Unix seconds). The
+      "Windows - End user is standard user" policy allows that user, and only
+      that user, to be admin while this is in the future.
+    - Schedules a SYSTEM task for that SID that removes them after
+      $AdminMinutes. The removal code is passed inline to the task, so there's
+      no script file on disk for anyone to change.
     - Running it again during an active session resets the timer.
 
     If you change $AdminMinutes, update the 1260-second window in the policy
@@ -24,24 +27,27 @@ param([int]$AdminMinutes = 20)
 $ErrorActionPreference = 'Stop'
 
 # ---------------- Constants ----------------
-$Version    = '1.0.0'
-$TaskName   = 'Temporary admin - demote'
-$Root       = 'C:\ProgramData\TempAdmin'
-$LogFile    = Join-Path $Root 'temp-admin.log'
-$DemoteDest = Join-Path $Root 'demote.ps1'
-$RegSubKey  = 'SOFTWARE\TempAdmin'
-$AdminsSid  = 'S-1-5-32-544'
-# Accounts that are never promoted or demoted. Add any IT break-glass accounts here.
-$Excluded   = @('_fleetadmin')
+$Version     = '1.1.0'
+$TaskPrefix  = 'Temporary admin - demote'
+$Root        = 'C:\ProgramData\TempAdmin'
+$LogFile     = Join-Path $Root 'temp-admin.log'
+$RegSubKey   = 'SOFTWARE\TempAdmin'
+$GrantSubKey = 'SOFTWARE\TempAdmin\Grants'
+$AdminsSid   = 'S-1-5-32-544'
+$TrustedSids = @('S-1-5-18', 'S-1-5-32-544')   # SYSTEM, Administrators
+# Accounts that are never promoted or demoted. Keep in sync with temp-admin-demote.ps1.
+# Add any IT break-glass accounts here. The built-in Administrator (RID 500) is always skipped.
+$Excluded    = @('_fleetadmin')
+
+$script:LogReady = $false
 
 # ---------------- Helpers ----------------
 function Write-Log {
     param([string]$Message, [string]$Level = 'INFO')
     $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') [TEMPADMIN][$Level] $Message"
-    try {
-        [void][IO.Directory]::CreateDirectory($Root)
-        Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8
-    } catch { }
+    if ($script:LogReady) {
+        try { Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8 } catch { }
+    }
     Write-Host $line
 }
 
@@ -49,12 +55,24 @@ function Get-AdminsGroupName {
     ([Security.Principal.SecurityIdentifier]$AdminsSid).Translate([Security.Principal.NTAccount]).Value.Split('\')[-1]
 }
 
-function Protect-Directory {
-    param([string]$Path)
-    [void][IO.Directory]::CreateDirectory($Path)
-    # demote.ps1 runs as SYSTEM, so standard users must not be able to change it.
+function Initialize-LogDirectory {
+    # Only logs live here. Standard users can create folders in ProgramData, so a
+    # folder we didn't create (wrong owner, or a junction) is moved aside, not trusted.
     try {
-        $acl = Get-Acl -LiteralPath $Path
+        $item = Get-Item -LiteralPath $Root -Force -ErrorAction SilentlyContinue
+        if ($item) {
+            $isLink = [bool]($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
+            $owner  = if ($isLink) { $null } else {
+                (Get-Acl -LiteralPath $Root).GetOwner([Security.Principal.SecurityIdentifier]).Value }
+            if ($isLink -or $TrustedSids -notcontains $owner) {
+                if ($isLink) { [IO.Directory]::Delete($Root, $false) }   # removes the link only
+                else { Rename-Item -LiteralPath $Root -NewName "TempAdmin.untrusted-$(Get-Date -Format 'yyyyMMddHHmmss')" }
+                Write-Host "Moved aside an untrusted '$Root' (owner: $owner, link: $isLink)."
+            }
+        }
+        [void][IO.Directory]::CreateDirectory($Root)
+        $acl = New-Object Security.AccessControl.DirectorySecurity
+        $acl.SetOwner([Security.Principal.SecurityIdentifier]'S-1-5-32-544')
         $acl.SetAccessRuleProtection($true, $false)
         $inherit = [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'
         $none    = [Security.AccessControl.PropagationFlags]::None
@@ -67,9 +85,10 @@ function Protect-Directory {
                 [Security.Principal.SecurityIdentifier]$r[0],
                 [Security.AccessControl.FileSystemRights]$r[1], $inherit, $none, 'Allow'))
         }
-        Set-Acl -LiteralPath $Path -AclObject $acl
+        Set-Acl -LiteralPath $Root -AclObject $acl
+        $script:LogReady = $true
     } catch {
-        Write-Log "Could not harden ACL on '$Path' (continuing): $($_.Exception.Message)" 'WARN'
+        Write-Host "Could not prepare '$Root' for logging (continuing without a log file): $($_.Exception.Message)"
     }
 }
 
@@ -83,6 +102,7 @@ function Get-InteractiveUsers {
             $sid = ([Security.Principal.NTAccount]::new($o.Domain, $o.User)).Translate(
                 [Security.Principal.SecurityIdentifier]).Value
         } catch { continue }
+        if ($sid -like '*-500') { continue }   # built-in Administrator
         if (@($result | Where-Object Sid -eq $sid).Count -eq 0) {
             $result += [pscustomobject]@{ FullName = "$($o.Domain)\$($o.User)"; Sid = $sid }
         }
@@ -91,14 +111,13 @@ function Get-InteractiveUsers {
 }
 
 function Test-IsLocalAdminBySid {
+    # Throws if membership can't be read, so callers don't mistake an error for "not admin".
     param([string]$Sid)
-    try {
-        $group = [ADSI]"WinNT://$env:COMPUTERNAME/$(Get-AdminsGroupName),group"
-        foreach ($m in @($group.Invoke('Members'))) {
-            $bytes = $m.GetType().InvokeMember('objectSid', 'GetProperty', $null, $m, $null)
-            if ($bytes -and (New-Object Security.Principal.SecurityIdentifier($bytes, 0)).Value -eq $Sid) { return $true }
-        }
-    } catch { Write-Log "Admin lookup failed: $($_.Exception.Message)" 'WARN' }
+    $group = [ADSI]"WinNT://$env:COMPUTERNAME/$(Get-AdminsGroupName),group"
+    foreach ($m in @($group.Invoke('Members'))) {
+        $bytes = $m.GetType().InvokeMember('objectSid', 'GetProperty', $null, $m, $null)
+        if ($bytes -and (New-Object Security.Principal.SecurityIdentifier($bytes, 0)).Value -eq $Sid) { return $true }
+    }
     return $false
 }
 
@@ -110,65 +129,112 @@ function Add-LocalAdminBySid {
     catch { Write-Log "ADSI add failed: $($_.Exception.Message)" 'ERROR'; return $false }
 }
 
-function Register-DemoteTask {
-    param([datetime]$RunAt)
-    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-    $action    = New-ScheduledTaskAction -Execute 'powershell.exe' `
-                   -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$DemoteDest`""
-    $trigger   = New-ScheduledTaskTrigger -Once -At $RunAt
-    $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-    $settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
-        -Principal $principal -Settings $settings -Force | Out-Null
+function Remove-LocalAdminBySid {
+    param([string]$Sid)
+    try { Remove-LocalGroupMember -SID $AdminsSid -Member $Sid -ErrorAction Stop; return $true }
+    catch { Write-Log "Remove-LocalGroupMember failed ($($_.Exception.Message)), trying ADSI" 'WARN' }
+    try { ([ADSI]"WinNT://$env:COMPUTERNAME/$(Get-AdminsGroupName),group").Remove("WinNT://$Sid"); return $true }
+    catch { Write-Log "ADSI remove failed: $($_.Exception.Message)" 'ERROR'; return $false }
 }
 
-function Set-Marker {
-    param([string]$User, [string]$Sid, [long]$ExpiresAt)
+function Open-HklmKey {
+    param([string]$SubKey, [switch]$Create)
     $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
         [Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
     try {
-        $k = $base.CreateSubKey($RegSubKey, $true)
-        try {
-            $k.SetValue('Version',     $Version,               'String')
-            $k.SetValue('GrantedOn',   (Get-Date -Format 'o'), 'String')
-            $k.SetValue('LastUser',    $User,                  'String')
-            $k.SetValue('LastUserSid', $Sid,                   'String')
-            $k.SetValue('ExpiresAt',   "$ExpiresAt",           'String')
-        } finally { $k.Dispose() }
+        if ($Create) { return $base.CreateSubKey($SubKey, $true) }
+        return $base.OpenSubKey($SubKey, $true)
     } finally { $base.Dispose() }
 }
 
-# ---------------- Demote task payload (runs at expiry) ----------------
-$demoteContent = @'
-$ErrorActionPreference = 'Continue'
-$LogFile = 'C:\ProgramData\TempAdmin\temp-admin.log'
-function Log($m) { Add-Content -LiteralPath $LogFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') [TEMPADMIN-EXPIRE] $m" -Encoding UTF8 -ErrorAction SilentlyContinue }
-$base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
-$key  = $base.OpenSubKey('SOFTWARE\TempAdmin', $true)
-if (-not $key) { Log 'No marker, nothing to do.'; exit 0 }
-$sid = $key.GetValue('LastUserSid')
-$key.SetValue('ExpiresAt', '0', [Microsoft.Win32.RegistryValueKind]::String)
-$key.Dispose(); $base.Dispose()
-if (-not $sid) { Log 'No LastUserSid, nothing to do.'; exit 0 }
-try {
-    Remove-LocalGroupMember -SID 'S-1-5-32-544' -Member $sid -ErrorAction Stop
-    Log "Removed $sid from Administrators."
-} catch {
+function Get-GrantExpiry {
+    param([string]$Sid)
+    $k = Open-HklmKey -SubKey $GrantSubKey
+    if (-not $k) { return 0L }
     try {
-        $g = ([Security.Principal.SecurityIdentifier]'S-1-5-32-544').Translate([Security.Principal.NTAccount]).Value.Split('\')[-1]
-        ([ADSI]"WinNT://$env:COMPUTERNAME/$g,group").Remove("WinNT://$sid")
-        Log "Removed $sid via ADSI."
-    } catch { Log "Failed to remove ${sid}: $($_.Exception.Message)" }
+        $v = 0L
+        [void][long]::TryParse([string]$k.GetValue($Sid), [ref]$v)
+        return $v
+    } finally { $k.Dispose() }
 }
-exit 0
+
+function Set-GrantExpiry {
+    # $ExpiresAt 0 removes the grant.
+    param([string]$Sid, [long]$ExpiresAt)
+    $k = Open-HklmKey -SubKey $GrantSubKey -Create
+    try {
+        if ($ExpiresAt -gt 0) { $k.SetValue($Sid, "$ExpiresAt", [Microsoft.Win32.RegistryValueKind]::String) }
+        else { $k.DeleteValue($Sid, $false) }
+    } finally { $k.Dispose() }
+}
+
+function Set-GrantInfo {
+    # Informational only. Nothing reads these to make decisions.
+    param([string]$User, [string]$Sid)
+    $k = Open-HklmKey -SubKey $RegSubKey -Create
+    try {
+        $k.SetValue('Version',     $Version,               'String')
+        $k.SetValue('GrantedOn',   (Get-Date -Format 'o'), 'String')
+        $k.SetValue('LastUser',    $User,                  'String')
+        $k.SetValue('LastUserSid', $Sid,                   'String')
+    } finally { $k.Dispose() }
+}
+
+function Get-DemotePayload {
+    # Runs as SYSTEM at expiry. The SID is fixed in the payload, so it never
+    # depends on registry state about who was granted.
+    param([string]$Sid, [string]$TaskName)
+    $payload = @'
+$ErrorActionPreference = 'Continue'
+$Sid = '__SID__'
+$TaskName = '__TASK__'
+function Log($m) { Add-Content -LiteralPath 'C:\ProgramData\TempAdmin\temp-admin.log' -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') [TEMPADMIN-EXPIRE] $m" -Encoding UTF8 -ErrorAction SilentlyContinue }
+$base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+$key = $base.OpenSubKey('SOFTWARE\TempAdmin\Grants', $true)
+$expires = 0L
+if ($key) { [void][long]::TryParse([string]$key.GetValue($Sid), [ref]$expires) }
+if ($expires -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) {
+    Log "Grant for $Sid was renewed until $expires. No changes."
+    if ($key) { $key.Dispose() }; $base.Dispose(); exit 0
+}
+$removed = $false
+try { Remove-LocalGroupMember -SID 'S-1-5-32-544' -Member $Sid -ErrorAction Stop; $removed = $true }
+catch {
+    if ($_.FullyQualifiedErrorId -like 'MemberNotFound*') { $removed = $true }
+    else {
+        try {
+            $g = ([Security.Principal.SecurityIdentifier]'S-1-5-32-544').Translate([Security.Principal.NTAccount]).Value.Split('\')[-1]
+            ([ADSI]"WinNT://$env:COMPUTERNAME/$g,group").Remove("WinNT://$Sid"); $removed = $true
+        } catch { Log "Failed to remove ${Sid}: $($_.Exception.Message)" }
+    }
+}
+if ($removed) { Log "Removed $Sid from Administrators." }
+if ($key) { $key.DeleteValue($Sid, $false); $key.Dispose() }
+$base.Dispose()
+Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+if ($removed) { exit 0 } else { exit 1 }
 '@
+    return $payload.Replace('__SID__', $Sid).Replace('__TASK__', $TaskName)
+}
+
+function Register-DemoteTask {
+    param([string]$Sid, [datetime]$RunAt)
+    $taskName = "$TaskPrefix $Sid"
+    $encoded  = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes((Get-DemotePayload -Sid $Sid -TaskName $taskName)))
+    $action    = New-ScheduledTaskAction -Execute 'powershell.exe' `
+                   -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded"
+    $trigger   = New-ScheduledTaskTrigger -Once -At $RunAt
+    $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+    # -Force replaces an existing task for this SID (renewal). If this fails, the old task stays.
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger `
+        -Principal $principal -Settings $settings -Force | Out-Null
+    return $taskName
+}
 
 # ---------------- Main ----------------
+Initialize-LogDirectory
 Write-Log "===== temporary admin v$Version start (as $([Security.Principal.WindowsIdentity]::GetCurrent().Name)) ====="
-
-Protect-Directory -Path $Root
-Set-Content -LiteralPath $DemoteDest -Value $demoteContent -Encoding UTF8 -Force
-Write-Log "Staged $DemoteDest"
 
 $users = @(Get-InteractiveUsers)
 if ($users.Count -eq 0) { Write-Log 'No signed-in user. Nothing to do.' 'WARN'; exit 0 }
@@ -176,29 +242,45 @@ if ($users.Count -gt 1) {
     Write-Log "Multiple signed-in users ($($users.FullName -join ', ')). Sign out other users and retry." 'ERROR'; exit 1
 }
 $user = $users[0]
+if ($user.Sid -notmatch '^S-1-[0-9-]+$') { Write-Log "Unexpected SID format '$($user.Sid)'. Aborting." 'ERROR'; exit 1 }
 Write-Log "Signed-in user: $($user.FullName) SID=$($user.Sid)"
 
-if (Test-IsLocalAdminBySid -Sid $user.Sid) {
-    Write-Log 'Already admin (active temporary session). Resetting the timer.'
-} elseif (-not (Add-LocalAdminBySid -Sid $user.Sid)) {
-    Write-Log 'Failed to grant admin. Aborting.' 'ERROR'; exit 1
-} else {
-    Write-Log "Added $($user.FullName) to Administrators."
+try { $wasAdmin = Test-IsLocalAdminBySid -Sid $user.Sid }
+catch { Write-Log "Could not read Administrators membership: $($_.Exception.Message). Aborting." 'ERROR'; exit 1 }
+
+$now           = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+$previousGrant = Get-GrantExpiry -Sid $user.Sid
+if ($wasAdmin -and $previousGrant -gt $now) {
+    Write-Log 'Active temporary session. Resetting the timer.'
+} elseif ($wasAdmin) {
+    Write-Log 'Already an admin without an active temporary grant. Admin will be removed when this grant expires.' 'WARN'
 }
 
+$expiresAt = $now + ($AdminMinutes * 60)
 $runAt     = (Get-Date).AddMinutes($AdminMinutes)
-$expiresAt = [DateTimeOffset]::UtcNow.AddMinutes($AdminMinutes).ToUnixTimeSeconds()
+$added     = $false
 try {
-    Register-DemoteTask -RunAt $runAt
-    Write-Log "Demote task '$TaskName' scheduled for $runAt."
+    # Record the grant first, so the policy and an old demote task already see
+    # the new expiry by the time the user is admin.
+    Set-GrantExpiry -Sid $user.Sid -ExpiresAt $expiresAt
+    if (-not $wasAdmin) {
+        if (-not (Add-LocalAdminBySid -Sid $user.Sid)) { throw 'Failed to add the user to Administrators.' }
+        $added = $true
+        Write-Log "Added $($user.FullName) to Administrators."
+    }
+    $taskName = Register-DemoteTask -Sid $user.Sid -RunAt $runAt
+    Write-Log "Demote task '$taskName' scheduled for $runAt."
 } catch {
     # Never leave someone admin without a removal scheduled.
-    Write-Log "Failed to register demote task: $($_.Exception.Message). Rolling back." 'ERROR'
-    try { Remove-LocalGroupMember -SID $AdminsSid -Member $user.Sid -ErrorAction Stop } catch { }
+    Write-Log "Setup failed: $($_.Exception.Message). Rolling back." 'ERROR'
+    if ($added -and -not (Remove-LocalAdminBySid -Sid $user.Sid)) {
+        Write-Log "Rollback could not remove $($user.FullName) from Administrators. The policy will remove it." 'ERROR'
+    }
+    try { Set-GrantExpiry -Sid $user.Sid -ExpiresAt $(if ($previousGrant -gt $now) { $previousGrant } else { 0 }) }
+    catch { Write-Log "Could not restore the grant record: $($_.Exception.Message)" 'ERROR' }
     exit 1
 }
 
-Set-Marker -User $user.FullName -Sid $user.Sid -ExpiresAt $expiresAt
-Write-Log "Marker written. ExpiresAt=$expiresAt"
-Write-Log "===== done: $($user.FullName) is admin for $AdminMinutes minutes ====="
+try { Set-GrantInfo -User $user.FullName -Sid $user.Sid } catch { Write-Log "Could not write grant info: $($_.Exception.Message)" 'WARN' }
+Write-Log "===== done: $($user.FullName) is admin for $AdminMinutes minutes (ExpiresAt=$expiresAt) ====="
 exit 0
