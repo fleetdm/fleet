@@ -1,89 +1,86 @@
-# Locates Omnissa Horizon Client's uninstaller from the registry and runs it
-# silently.
-#
-# Omnissa Horizon Client ships as a WiX Burn bundle that registers two entries
-# with the same DisplayName: the Burn bundle itself (has a BundleVersion
-# registry value; UninstallString points to a .exe in
-# C:\ProgramData\Package Cache) and the inner MSI (UninstallString is
-# "MsiExec.exe /X{ProductCode}").
-#
-# Running the Burn bundle's uninstaller hangs / times out in CI, so we instead:
-#   1. Run msiexec on the inner MSI (fast, ~15-20s)
-#   2. Delete the Burn bundle's registry key so osquery / Add-Remove no longer
-#      sees the app
-# Both steps are needed: msiexec removes the files and the MSI's own registry
-# entry, but the Burn bundle's wrapper entry persists.
+# Uninstalls Omnissa Horizon Client with its WiX Burn bundle's own quiet
+# uninstall, which also removes the HTML5 Multimedia Redirection client and the
+# Experience Management (telemetry) agent the bundle installed. Anything still
+# registered afterwards (a bundle that couldn't run, or a partial bundle entry
+# left by an interrupted install) is removed directly.
 
-$softwareNameLike = "*Omnissa Horizon Client*"
+$displayName = 'Omnissa Horizon Client'
+$packageCache = Join-Path $env:ProgramData 'Package Cache'
+$bundleTimeoutSeconds = 900
+$msiTimeoutSeconds = 300
+$successCodes = @(0, 3010, 1641)
 
-$paths = @(
-  'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
-  'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+# Horizon Client, then Horizon HTML5 Multimedia Redirection Client.
+$msiUpgradeCodes = @('{5BCBA8F7-2FC0-417E-9574-2C2AC26AB7CE}', '{00B3FB3C-D6B7-435C-AB07-D412C38A3CE5}')
+
+$uninstallRoots = @(
+    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
 )
+
+function Get-BundleEntries {
+    @(Get-ChildItem -Path $uninstallRoots -ErrorAction SilentlyContinue | Where-Object {
+        $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+        $p.DisplayName -eq $displayName -and $p.WindowsInstaller -ne 1 -and (-not $p.Publisher -or $p.Publisher -like 'Omnissa*')
+    })
+}
+
+function Get-InstalledMsiProducts($installer) {
+    @($msiUpgradeCodes | ForEach-Object { $installer.RelatedProducts($_) })
+}
 
 try {
 
-[array]$uninstallEntries = Get-ChildItem `
-    -Path $paths `
-    -ErrorAction SilentlyContinue |
-        ForEach-Object {
-            $props = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
-            if ($props -and $props.DisplayName -like $softwareNameLike) {
-                [PSCustomObject]@{
-                    Props    = $props
-                    KeyPath  = $_.PSPath
-                }
-            }
-        }
+$installer = New-Object -ComObject 'WindowsInstaller.Installer'
 
-if (-not $uninstallEntries -or $uninstallEntries.Count -eq 0) {
-    Write-Host "Uninstall entry not found for $softwareNameLike"
-    Exit 1
-}
-
-Write-Host "Found $($uninstallEntries.Count) matching uninstall entries"
-
-$msiEntry = $uninstallEntries | Where-Object {
-    $_.Props.UninstallString -match '^\s*MsiExec\.exe'
-} | Select-Object -First 1
-
-$bundleEntry = $uninstallEntries | Where-Object {
-    $_.Props.BundleVersion -or ($_.Props.UninstallString -and $_.Props.UninstallString -notmatch '^\s*MsiExec\.exe')
-} | Select-Object -First 1
-
-# Step 1: run msiexec on the inner MSI (fast).
-$msiExitCode = 0
-if ($msiEntry) {
-    if ($msiEntry.Props.UninstallString -match 'MsiExec\.exe\s+(.*)$') {
-        $msiArgs = $matches[1].Trim()
+# 1. The bundle's own uninstall. Its key name is the bundle id, which is also
+#    its Package Cache folder; a partial entry has no BundleCachePath.
+foreach ($key in Get-BundleEntries) {
+    $props = Get-ItemProperty $key.PSPath
+    $exe = $props.BundleCachePath
+    if (-not $exe -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+        $exe = Get-ChildItem -LiteralPath (Join-Path $packageCache $key.PSChildName) -Filter '*.exe' -File -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+    }
+    if (-not $exe -or -not $exe.StartsWith("$packageCache\", [StringComparison]::OrdinalIgnoreCase)) {
+        Write-Host "No cached installer for bundle $($key.PSChildName)."
+        continue
+    }
+    Write-Host "Running: `"$exe`" /uninstall /quiet /norestart"
+    $process = Start-Process -FilePath $exe -ArgumentList '/uninstall /quiet /norestart' -PassThru
+    if (-not $process.WaitForExit($bundleTimeoutSeconds * 1000)) {
+        Write-Host "Bundle uninstall didn't finish in $($bundleTimeoutSeconds / 60) minutes; stopping it."
+        & taskkill.exe /T /F /PID $process.Id 2>&1 | Out-Null
     } else {
-        $msiArgs = ""
+        Write-Host "Bundle uninstall exit code: $($process.ExitCode)"
     }
-    if ($msiArgs -notmatch '/quiet' -and $msiArgs -notmatch '/qn') {
-        $msiArgs = "$msiArgs /quiet /norestart"
-    }
-    Write-Host "Running: MsiExec.exe $msiArgs"
-    $process = Start-Process -FilePath "MsiExec.exe" -ArgumentList $msiArgs -PassThru -Wait
-    $msiExitCode = $process.ExitCode
-    Write-Host "msiexec exit code: $msiExitCode"
-
-    # msiexec returns 3010 (reboot-required) or 1641 (reboot-initiated) on
-    # successful uninstall when a reboot is needed; treat both as success.
-    if ($msiExitCode -ne 0 -and $msiExitCode -ne 3010 -and $msiExitCode -ne 1641) {
-        Write-Host "msiexec failed; not removing Burn bundle entry"
-        Exit $msiExitCode
-    }
-} else {
-    Write-Host "No inner MSI entry found; skipping msiexec step"
 }
 
-# Step 2: delete the leftover Burn bundle registry key, if any. osquery reads
-# the programs table from these uninstall keys, so leaving it behind makes
-# Add-Remove (and Fleet) still see the app.
-if ($bundleEntry) {
-    Write-Host "Removing Burn bundle registry key: $($bundleEntry.KeyPath)"
-    Remove-Item -Path $bundleEntry.KeyPath -Recurse -Force -ErrorAction Stop
-    Write-Host "Burn bundle registry key removed"
+# 2. Any Horizon MSI the bundle didn't remove.
+foreach ($productCode in Get-InstalledMsiProducts $installer) {
+    Write-Host "Running: msiexec /x $productCode /quiet /norestart"
+    $process = Start-Process msiexec.exe -ArgumentList @('/x', $productCode, '/quiet', '/norestart') -PassThru
+    if (-not $process.WaitForExit($msiTimeoutSeconds * 1000)) {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Write-Host "msiexec didn't finish for $productCode."
+        Exit 1603
+    }
+    Write-Host "msiexec exit code: $($process.ExitCode)"
+    if ($successCodes -notcontains $process.ExitCode) { Exit $process.ExitCode }
+}
+
+$remaining = Get-InstalledMsiProducts $installer
+if ($remaining.Count) {
+    Write-Host "Error: still installed: $($remaining -join ', ')"
+    Exit 1603
+}
+
+# 3. A bundle entry that's still registered with nothing left to uninstall.
+foreach ($key in Get-BundleEntries) {
+    Write-Host "Removing leftover bundle entry $($key.PSChildName)."
+    Remove-Item -LiteralPath $key.PSPath -Recurse -Force
+    $cacheDir = Join-Path $packageCache $key.PSChildName
+    if (Test-Path -LiteralPath $cacheDir) { Remove-Item -LiteralPath $cacheDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 Exit 0

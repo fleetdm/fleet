@@ -49,7 +49,7 @@ func TestGetDeviceHostEndpointScrubbing(t *testing.T) {
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 		return &fleet.AppConfig{
 			OrgInfo: fleet.OrgInfo{
-				OrgLogoURL: "http://example.com/logo.png",
+				OrgLogoURLDarkMode: "http://example.com/logo.png",
 			},
 		}, nil
 	}
@@ -84,9 +84,6 @@ func TestGetDeviceHostEndpointScrubbing(t *testing.T) {
 	ds.ListLabelsForHostFunc = func(ctx context.Context, hostID uint) ([]*fleet.Label, error) {
 		return nil, nil
 	}
-	ds.ListPacksForHostFunc = func(ctx context.Context, hostID uint) ([]*fleet.Pack, error) {
-		return nil, nil
-	}
 	ds.ListHostBatteriesFunc = func(ctx context.Context, id uint) ([]*fleet.HostBattery, error) {
 		return nil, nil
 	}
@@ -99,7 +96,7 @@ func TestGetDeviceHostEndpointScrubbing(t *testing.T) {
 	ds.GetHostLockWipeStatusFunc = func(ctx context.Context, host *fleet.Host) (*fleet.HostLockWipeStatus, error) {
 		return &fleet.HostLockWipeStatus{}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -108,7 +105,7 @@ func TestGetDeviceHostEndpointScrubbing(t *testing.T) {
 	ds.ConditionalAccessBypassedAtFunc = func(ctx context.Context, hostID uint) (*time.Time, error) {
 		return nil, nil
 	}
-	ds.GetHostGoogleDeviceIDFunc = func(ctx context.Context, hostID uint) (string, error) {
+	ds.GetHostGoogleDeviceIDFunc = func(ctx context.Context, hostUUID, customerID string) (string, error) {
 		return "sensitive-google-device-id", nil
 	}
 	ds.GetHostCustomHostVitalsFunc = func(ctx context.Context, hostID uint) ([]fleet.HostCustomHostVital, error) {
@@ -162,7 +159,7 @@ func TestGetDeviceHostEndpointScrubbing(t *testing.T) {
 	assert.Equal(t, "", deviceResp.Host.DisplayName)
 
 	// Verify other fields are present
-	assert.Equal(t, "http://example.com/logo.png", deviceResp.OrgLogoURL)
+	assert.Equal(t, "http://example.com/logo.png", deviceResp.OrgLogoURLDarkMode)
 }
 
 func TestGetDeviceHostEndpointNoScrubbingForMacOS(t *testing.T) {
@@ -208,7 +205,7 @@ func TestGetDeviceHostEndpointNoScrubbingForMacOS(t *testing.T) {
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 		return &fleet.AppConfig{
 			OrgInfo: fleet.OrgInfo{
-				OrgLogoURL: "http://example.com/logo.png",
+				OrgLogoURLDarkMode: "http://example.com/logo.png",
 			},
 		}, nil
 	}
@@ -234,9 +231,6 @@ func TestGetDeviceHostEndpointNoScrubbingForMacOS(t *testing.T) {
 	ds.ListLabelsForHostFunc = func(ctx context.Context, hostID uint) ([]*fleet.Label, error) {
 		return nil, nil
 	}
-	ds.ListPacksForHostFunc = func(ctx context.Context, hostID uint) ([]*fleet.Pack, error) {
-		return nil, nil
-	}
 	ds.ListHostBatteriesFunc = func(ctx context.Context, id uint) ([]*fleet.HostBattery, error) {
 		return nil, nil
 	}
@@ -249,7 +243,7 @@ func TestGetDeviceHostEndpointNoScrubbingForMacOS(t *testing.T) {
 	ds.GetHostLockWipeStatusFunc = func(ctx context.Context, host *fleet.Host) (*fleet.HostLockWipeStatus, error) {
 		return &fleet.HostLockWipeStatus{}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -369,7 +363,7 @@ func TestGetDeviceHostEndpointConditionalAccessBypass(t *testing.T) {
 			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 				return &fleet.AppConfig{
 					OrgInfo: fleet.OrgInfo{
-						OrgLogoURL: "http://example.com/logo.png",
+						OrgLogoURLDarkMode: "http://example.com/logo.png",
 					},
 					ConditionalAccess: tc.conditionalAccessConfig,
 				}, nil
@@ -392,9 +386,6 @@ func TestGetDeviceHostEndpointConditionalAccessBypass(t *testing.T) {
 			ds.ListLabelsForHostFunc = func(ctx context.Context, hostID uint) ([]*fleet.Label, error) {
 				return nil, nil
 			}
-			ds.ListPacksForHostFunc = func(ctx context.Context, hostID uint) ([]*fleet.Pack, error) {
-				return nil, nil
-			}
 			ds.ListHostBatteriesFunc = func(ctx context.Context, id uint) ([]*fleet.HostBattery, error) {
 				return nil, nil
 			}
@@ -407,7 +398,7 @@ func TestGetDeviceHostEndpointConditionalAccessBypass(t *testing.T) {
 			ds.GetHostLockWipeStatusFunc = func(ctx context.Context, host *fleet.Host) (*fleet.HostLockWipeStatus, error) {
 				return &fleet.HostLockWipeStatus{}, nil
 			}
-			ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+			ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 				return nil, nil
 			}
 			ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {

@@ -186,6 +186,59 @@ func TestWritePathInvalidation(t *testing.T) {
 				invoked: func(ds *mock.Store) bool { return ds.UpdateHostIdentityCertHostIDBySerialFuncInvoked },
 			},
 			{
+				name: "MDMWindowsDeleteEnrolledDeviceOnReenrollment",
+				id:   10,
+				setupMock: func(ds *mock.Store) {
+					ds.MDMWindowsDeleteEnrolledDeviceOnReenrollmentFunc = func(_ context.Context, _ string) (string, error) {
+						return "uuid-10", nil
+					}
+					ds.HostLiteByIdentifierFunc = func(_ context.Context, identifier string) (*fleet.HostLite, error) {
+						require.Equal(t, "uuid-10", identifier)
+						return &fleet.HostLite{ID: 10}, nil
+					}
+				},
+				invoke: func(ctx context.Context, d *Datastore, _ uint, _ string) error {
+					_, err := d.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, "hardware-id")
+					return err
+				},
+				invoked: func(ds *mock.Store) bool { return ds.MDMWindowsDeleteEnrolledDeviceOnReenrollmentFuncInvoked },
+			},
+			{
+				name: "MDMAppleUpsertHost",
+				id:   11,
+				setupMock: func(ds *mock.Store) {
+					ds.MDMAppleUpsertHostFunc = func(_ context.Context, mdmHost *fleet.Host, _ fleet.PersonalEnrollmentType, _ ...fleet.MDMAppleIngestOption) error {
+						mdmHost.ID = 11
+						return nil
+					}
+				},
+				invoke: func(ctx context.Context, d *Datastore, _ uint, _ string) error {
+					return d.MDMAppleUpsertHost(ctx, &fleet.Host{UUID: "udid-11"}, fleet.PersonalEnrollmentTypeNone)
+				},
+				invoked: func(ds *mock.Store) bool { return ds.MDMAppleUpsertHostFuncInvoked },
+			},
+			{
+				name: "IngestMDMAppleDeviceFromOTAEnrollment",
+				id:   12,
+				setupMock: func(ds *mock.Store) {
+					ds.IngestMDMAppleDeviceFromOTAEnrollmentFunc = func(_ context.Context, _ *uint, _ string, _ fleet.MDMAppleMachineInfo,
+						_ fleet.PersonalEnrollmentType, _ ...fleet.MDMAppleIngestOption,
+					) (string, error) {
+						return "", nil
+					}
+					ds.HostByUUIDFunc = func(_ context.Context, uuid string) (*fleet.Host, error) {
+						require.Equal(t, "udid-12", uuid)
+						return &fleet.Host{ID: 12}, nil
+					}
+				},
+				invoke: func(ctx context.Context, d *Datastore, _ uint, _ string) error {
+					_, err := d.IngestMDMAppleDeviceFromOTAEnrollment(ctx, nil, "", fleet.MDMAppleMachineInfo{UDID: "udid-12"},
+						fleet.PersonalEnrollmentTypeNone)
+					return err
+				},
+				invoked: func(ds *mock.Store) bool { return ds.IngestMDMAppleDeviceFromOTAEnrollmentFuncInvoked },
+			},
+			{
 				name: "DeleteHost",
 				id:   7,
 				setupMock: func(ds *mock.Store) {

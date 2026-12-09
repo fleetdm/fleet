@@ -55,6 +55,8 @@ type HostOptions struct {
 	// enrollment where the end user chose "Personal" on the /enroll page. For
 	// Account-Driven User Enrollments (UserEnrollmentID != "") it is set automatically.
 	PersonalEnrollmentType fleet.PersonalEnrollmentType
+	// SerialAttested is whether Apple vouched for the device's serial and UDID (see fleet.MDMAppleIngestConfig).
+	SerialAttested bool
 }
 
 // HostLifecycle manages MDM host lifecycle actions
@@ -81,7 +83,7 @@ func New(ds fleet.Datastore, logger *slog.Logger, newActivityFn NewActivityFunc)
 // Do executes the provided HostAction based on the platform requested
 func (t *HostLifecycle) Do(ctx context.Context, opts HostOptions) error {
 	switch opts.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		err := t.doApple(ctx, opts)
 		return ctxerr.Wrapf(ctx, err, "running apple lifecycle action %s", opts.Action)
 	case "windows":
@@ -177,7 +179,7 @@ func (t *HostLifecycle) resetApple(ctx context.Context, opts HostOptions) error 
 	// to centralize the flow control in the lifecycle methods.
 	if !opts.SCEPRenewalInProgress {
 		// upsert the host to ensure we have the latest information
-		if err := t.ds.MDMAppleUpsertHost(ctx, host, personalType); err != nil {
+		if err := t.ds.MDMAppleUpsertHost(ctx, host, personalType, fleet.WithMDMAppleSerialAttested(opts.SerialAttested)); err != nil {
 			return ctxerr.Wrap(ctx, err, "upserting mdm host")
 		}
 	}
@@ -430,8 +432,10 @@ func (t *HostLifecycle) getDefaultTeamForABMToken(ctx context.Context, host *fle
 		abmDefaultTeamID = tok.IOSDefaultTeamID
 	case "ipados":
 		abmDefaultTeamID = tok.IPadOSDefaultTeamID
+	case "tvos":
+		abmDefaultTeamID = tok.TvOSDefaultTeamID
 	default:
-		return nil, ctxerr.NewWithData(ctx, "attempting to get default ABM team for host with invalid platform", map[string]any{"host_platform": host.FleetPlatform(), "host_id": host.ID})
+		return nil, ctxerr.NewWithData(ctx, "attempting to get default ABM fleet for host with invalid platform", map[string]any{"host_platform": host.FleetPlatform(), "host_id": host.ID})
 	}
 
 	if abmDefaultTeamID == nil {
@@ -445,8 +449,8 @@ func (t *HostLifecycle) getDefaultTeamForABMToken(ctx context.Context, host *fle
 	}
 
 	if !exists {
-		t.logger.InfoContext(ctx, "unable to find default team assigned to abm token, mdm devices won't be assigned to a team",
-			"team_id", abmDefaultTeamID,
+		t.logger.InfoContext(ctx, "unable to find default fleet assigned to abm token, mdm devices won't be assigned to a fleet",
+			"fleet_id", abmDefaultTeamID,
 		)
 		return nil, nil
 	}

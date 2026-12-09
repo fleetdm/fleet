@@ -3,16 +3,16 @@ package tables
 import (
 	"database/sql"
 	_ "embed"
-	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jmoiron/sqlx"
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261103120000, Down_20261103120000)
+	MigrationClient.AddMigration("Create the Fleet 5 baseline schema", Up_20261103120000, Down_20261103120000)
 }
 
 const Fleet5BaselineVersion = 20261103120000
@@ -42,17 +42,25 @@ func Up_20261103120000(tx *sql.Tx) error {
 		return fmt.Errorf("checking for Fleet 4 data migrations table: %w", err)
 	}
 	if len(legacyMigrations) > 0 || legacyDataTable > 0 {
-		// A 4.95.x database already has the baseline schema. Running the
-		// baseline on any other Fleet 4 database would fill in missing tables
-		// and leave a mix of both schemas.
+		// A 4.95.0 or later database already has the baseline schema. Running the
+		// baseline on an older Fleet 4 database would fill in missing tables and
+		// leave a mix of both schemas.
 		var dataMigrations []int64
 		if legacyDataTable > 0 {
 			if err := txx.Select(&dataMigrations, `SELECT DISTINCT version_id FROM migration_status_data WHERE version_id > 0 AND is_applied`); err != nil {
 				return fmt.Errorf("loading Fleet 4 data migrations: %w", err)
 			}
 		}
-		if !isFleet495Database(legacyMigrations, dataMigrations) {
-			return errors.New("this database is not on Fleet 4.95; upgrade to the latest Fleet 4.95.x before upgrading to Fleet 5")
+		reasons, unknown := fleet495Mismatches(legacyMigrations, dataMigrations)
+		if len(unknown) > 0 {
+			// Usually left by a pre-release Fleet 4 build (main, an RC) that ran a
+			// migration later renumbered, whose new version is also applied. Fleet 4
+			// only warned about these, and refusing would leave deleting the records
+			// as the only fix.
+			logger.Warn.Printf("Ignoring applied migrations not part of Fleet 4.95.0, usually recorded by a pre-release Fleet 4 build: %v\n", unknown)
+		}
+		if len(reasons) > 0 {
+			return fmt.Errorf("this database must be upgraded to Fleet 4.95.0 or later before upgrading to Fleet 5: %s", strings.Join(reasons, "; "))
 		}
 		return nil
 	}
@@ -77,33 +85,57 @@ func Up_20261103120000(tx *sql.Tx) error {
 	return nil
 }
 
-// isFleet495Database reports whether a database's applied Fleet 4 table and
-// data migrations are exactly those of 4.95, ignoring Fleet4OptionalMigrations.
-func isFleet495Database(tableMigrations, dataMigrations []int64) bool {
-	required := make(map[int64]struct{}, len(Fleet4Migrations))
-	for _, v := range Fleet4Migrations {
-		required[v] = struct{}{}
-	}
+// fleet495Mismatches returns why a database's applied Fleet 4 table and data
+// migrations don't include all of 4.95.0's, or nil if they do, and the sorted
+// applied table migrations that aren't part of 4.95.0 (ignoring
+// Fleet4OptionalMigrations).
+func fleet495Mismatches(tableMigrations, dataMigrations []int64) (reasons []string, unknown []int64) {
+	applied := make(map[int64]struct{}, len(tableMigrations))
 	for _, v := range tableMigrations {
-		if slices.Contains(Fleet4OptionalMigrations, v) {
-			continue
+		applied[v] = struct{}{}
+		if !slices.Contains(Fleet4Migrations, v) && !slices.Contains(Fleet4OptionalMigrations, v) {
+			unknown = append(unknown, v)
 		}
-		if _, ok := required[v]; !ok {
-			return false
-		}
-		delete(required, v)
 	}
-	if len(required) > 0 {
-		return false
+	var missing []int64
+	for _, v := range Fleet4Migrations {
+		if _, ok := applied[v]; !ok {
+			missing = append(missing, v)
+		}
 	}
 	// Fleet 4 also accepted data migrations removed in old releases, so only
 	// the current ones are required.
+	var missingData []int64
 	for _, v := range fleet4DataMigrations {
 		if !slices.Contains(dataMigrations, v) {
-			return false
+			missingData = append(missingData, v)
 		}
 	}
-	return true
+
+	if len(missing) > 0 {
+		reason := fmt.Sprintf("%d of %d Fleet 4.95.0 migrations not applied (first missing %d", len(missing), len(Fleet4Migrations), missing[0])
+		if len(tableMigrations) > 0 {
+			reason += fmt.Sprintf(", latest applied %d", slices.Max(tableMigrations))
+		}
+		reasons = append(reasons, reason+")")
+	}
+	if len(missingData) > 0 {
+		reasons = append(reasons, fmt.Sprintf("Fleet 4 data migrations not applied (%s)", formatVersions(missingData)))
+	}
+	slices.Sort(unknown)
+	return reasons, unknown
+}
+
+func formatVersions(versions []int64) string {
+	const maxShown = 3
+	parts := make([]string, 0, maxShown+1)
+	for _, v := range versions[:min(len(versions), maxShown)] {
+		parts = append(parts, strconv.FormatInt(v, 10))
+	}
+	if len(versions) > maxShown {
+		parts = append(parts, fmt.Sprintf("and %d more", len(versions)-maxShown))
+	}
+	return strings.Join(parts, ", ")
 }
 
 func execBaselineStatements(tx *sql.Tx) error {

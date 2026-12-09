@@ -36,6 +36,7 @@ export interface IMdmAbToken {
   macos_fleet: ITokenFleet;
   ios_fleet: ITokenFleet;
   ipados_fleet: ITokenFleet;
+  tvos_fleet: ITokenFleet;
   byod_fleet: ITokenFleet;
 }
 
@@ -192,6 +193,7 @@ export type ProfilePlatform =
   | "windows"
   | "ios"
   | "ipados"
+  | "tvos"
   | "linux"
   | "android";
 
@@ -207,7 +209,7 @@ export const isMDMConfiguredForPlatform = (
   }
 
   if (isWindows(platform)) {
-    return mdmConfig.windows_enabled_and_configured;
+    return mdmConfig.windows_mdm_enabled;
   }
 
   if (isAppleDevice(platform)) {
@@ -227,7 +229,7 @@ export const isMDMConfiguredForPlatform = (
 export const isAnyMDMConfigured = (mdmConfig: IMdmConfig | undefined) =>
   !!mdmConfig &&
   (mdmConfig.enabled_and_configured ||
-    mdmConfig.windows_enabled_and_configured ||
+    mdmConfig.windows_mdm_enabled ||
     mdmConfig.android_enabled_and_configured);
 
 export const platformToMDMLabel = (platform: ProfilePlatform) => {
@@ -237,6 +239,7 @@ export const platformToMDMLabel = (platform: ProfilePlatform) => {
     case "darwin":
     case "ios":
     case "ipados":
+    case "tvos":
       return "Apple";
     case "windows":
       return "Windows";

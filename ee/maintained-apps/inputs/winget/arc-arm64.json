@@ -1,0 +1,13 @@
+{
+  "name": "Arc (ARM64)",
+  "slug": "arc-arm64/windows",
+  "package_identifier": "TheBrowserCompany.Arc",
+  "unique_identifier": "Arc",
+  "open_process_names": ["Arc.exe"],
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/arc_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/arc_uninstall.ps1",
+  "installer_arch": "arm64",
+  "installer_type": "msix",
+  "installer_scope": "user",
+  "default_categories": ["Browsers"]
+}

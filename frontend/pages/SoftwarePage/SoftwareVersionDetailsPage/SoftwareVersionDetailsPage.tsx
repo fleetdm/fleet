@@ -8,7 +8,7 @@ import { RouteComponentProps } from "react-router";
 
 import Card from "components/Card";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TeamsHeader from "components/TeamsHeader";
 import { AppContext } from "context/app";
 import useTeamIdParam from "hooks/useTeamIdParam";
@@ -18,7 +18,6 @@ import {
   ISoftwareVersion,
   formatSoftwareType,
   formatSoftwareVersion,
-  isIpadOrIphoneSoftwareSource,
   isAndroidSoftwareSource,
 } from "interfaces/software";
 import hostsCountAPI, {
@@ -53,10 +52,16 @@ const getVulnUnsupportedSourceText = (
   source: string
 ): DisplayPlatform | undefined => {
   if (isAndroidSoftwareSource(source)) return "Android";
-  if (isIpadOrIphoneSoftwareSource(source)) {
-    return source === "ios_apps" ? "iOS" : "iPadOS";
+  switch (source) {
+    case "ios_apps":
+      return "iOS";
+    case "ipados_apps":
+      return "iPadOS";
+    case "tvos_apps":
+      return "tvOS";
+    default:
+      return undefined;
   }
-  return undefined;
 };
 
 const SoftwareVersionDetailsPage = ({
@@ -149,7 +154,7 @@ const SoftwareVersionDetailsPage = ({
 
   const renderContent = () => {
     if (isSoftwareVersionLoading) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (!softwareVersion && !isSoftwareVersionError) {

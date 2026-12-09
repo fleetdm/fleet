@@ -74,7 +74,8 @@ describe("EditLabelPage", () => {
           fleet_id: 2,
           fleet_name: "Mobile",
           platform: "ios",
-          os_version: "iOS 14.7.1",
+          os_name: "iOS",
+          os_version: "14.7.1",
           hardware_serial: "test-serial-1",
         },
         {
@@ -84,7 +85,8 @@ describe("EditLabelPage", () => {
           fleet_id: 2,
           fleet_name: "Mobile",
           platform: "ios",
-          os_version: "iOS 14.7.1",
+          os_name: "iOS",
+          os_version: "14.7.1",
           hardware_serial: "test-serial-2",
         },
       ])
@@ -102,8 +104,17 @@ describe("EditLabelPage", () => {
     expect(selectHostsLabel).toBeInTheDocument();
 
     // expect host info to be on the page
-    await screen.findByText("Test host #1");
-    await screen.findByText("Test host #2");
+    // Truncating cells repeat their text in a tooltip, so match the cell text only.
+    expect(
+      await screen.findByText("Test host #1", {
+        selector: ".data-table__tooltip-truncated-text",
+      })
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Test host #2", {
+        selector: ".data-table__tooltip-truncated-text",
+      })
+    ).toBeInTheDocument();
   });
 
   describe("saving a manual label", () => {

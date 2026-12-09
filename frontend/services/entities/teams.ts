@@ -26,7 +26,6 @@ interface ILoadTeamsParams {
  * See https://fleetdm.com/docs/using-fleet/rest-api#get-team
  */
 export interface ILoadTeamResponse {
-  team: ITeamConfig;
   fleet: ITeamConfig;
 }
 
@@ -52,6 +51,10 @@ export interface IUpdateTeamFormData {
       deadline: string;
     };
     ipados_updates?: {
+      minimum_version: string;
+      deadline: string;
+    };
+    tvos_updates?: {
       minimum_version: string;
       deadline: string;
     };

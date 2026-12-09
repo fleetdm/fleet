@@ -146,14 +146,13 @@ func (s *integrationMDMTestSuite) TestPersonalEnrollmentFlagFromDevice() {
 		return hostMDM.IsPersonalEnrollment
 	}
 
-	t.Run("a company-owned host stays company-owned", func(t *testing.T) {
+	t.Run("a company-owned host can't re-enroll as personal", func(t *testing.T) {
 		host, device := enrollMac(s.server.URL + apple_mdm.MDMPath)
 		require.False(t, isPersonal(host))
 
-		// The device repeats Authenticate and TokenUpdate, with its own identity, to the URL a personal profile has.
+		// The device repeats Authenticate, with its own identity, to the URL a personal profile has.
 		device.EnrollInfo.MDMURL = s.server.URL + apple_mdm.MDMPath + "?" + apple_mdm.FleetPersonalEnrollmentKey + "=1"
-		require.NoError(t, device.Authenticate())
-		require.NoError(t, device.TokenUpdate(false))
+		require.ErrorContains(t, device.Authenticate(), "403")
 
 		require.False(t, isPersonal(host))
 		var permissions int
@@ -185,15 +184,54 @@ func (s *integrationMDMTestSuite) TestPersonalEnrollmentFlagFromDevice() {
 		require.True(t, isPersonal(host))
 	})
 
-	t.Run("a company-owned host stays company-owned over the air", func(t *testing.T) {
+	t.Run("a company-owned host can't re-enroll as personal over the air", func(t *testing.T) {
 		corporate := mdmtest.NewTestMDMClientAppleOTA(s.server.URL, secret, "MacBookPro16,1")
 		host := enrollOTA(corporate)
 		require.False(t, isPersonal(host))
 
 		personal := mdmtest.NewTestMDMClientAppleOTA(s.server.URL, secret, "MacBookPro16,1", mdmtest.WithOTAPersonal())
 		personal.UUID, personal.SerialNumber = corporate.UUID, corporate.SerialNumber
-		host = enrollOTA(personal)
+		require.ErrorContains(t, personal.Enroll(), "403")
 		require.False(t, isPersonal(host))
+	})
+
+	abmToken, err := s.ds.InsertABMToken(ctx, &fleet.ABMToken{OrganizationName: "personal-flag-org", EncryptedToken: []byte(uuid.NewString()), RenewAt: time.Now().Add(24 * time.Hour)})
+	require.NoError(t, err)
+	assignInAppleBusiness := func(serial string) {
+		host, err := s.ds.NewHost(ctx, &fleet.Host{
+			Hostname: serial, OsqueryHostID: new(serial), NodeKey: new(serial), UUID: serial, HardwareSerial: serial, Platform: "darwin",
+		})
+		require.NoError(t, err)
+		require.NoError(t, s.ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*host}, abmToken.ID, nil))
+	}
+	requireNotEnrolled := func(udid string) {
+		var enrolled, permissions int
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			if err := sqlx.GetContext(ctx, q, &enrolled, `SELECT COUNT(*) FROM nano_enrollments WHERE device_id = ? AND enabled = 1`, udid); err != nil {
+				return err
+			}
+			return sqlx.GetContext(ctx, q, &permissions, `SELECT COUNT(*) FROM host_mdm_apple_enrollment_permissions WHERE host_uuid = ?`, udid)
+		})
+		require.Zero(t, enrolled)
+		require.Zero(t, permissions)
+	}
+
+	t.Run("an Apple Business-assigned Mac can't enroll as personal over the air", func(t *testing.T) {
+		device := mdmtest.NewTestMDMClientAppleOTA(s.server.URL, secret, "MacBookPro16,1", mdmtest.WithOTAPersonal())
+		assignInAppleBusiness(device.SerialNumber)
+		require.ErrorContains(t, device.Enroll(), "403")
+		requireNotEnrolled(device.UUID)
+	})
+
+	t.Run("an Apple Business-assigned Mac can't enroll with a personal profile", func(t *testing.T) {
+		device := mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
+			SCEPChallenge: s.scepChallenge,
+			SCEPURL:       s.server.URL + apple_mdm.SCEPPath,
+			MDMURL:        s.server.URL + apple_mdm.MDMPath + "?" + apple_mdm.FleetPersonalEnrollmentKey + "=1",
+		}, "MacBookPro16,1")
+		assignInAppleBusiness(device.SerialNumber)
+		require.ErrorContains(t, device.Enroll(), "403")
+		requireNotEnrolled(device.UUID)
 	})
 }
 
@@ -238,6 +276,53 @@ func (s *integrationMDMTestSuite) TestDeviceChannelIDCannotTakeUserChannelID() {
 		})
 		require.Zero(t, n, table)
 	}
+}
+
+func (s *integrationMDMTestSuite) TestAuthenticateOnUserChannel() {
+	t := s.T()
+	ctx := t.Context()
+
+	device := mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
+		SCEPChallenge: s.scepChallenge,
+		SCEPURL:       s.server.URL + apple_mdm.SCEPPath,
+		MDMURL:        s.server.URL + apple_mdm.MDMPath,
+	}, "MacBookPro16,1")
+	require.NoError(t, device.Enroll())
+	require.NoError(t, device.UserEnroll())
+	host, err := s.ds.HostByIdentifier(ctx, device.UUID)
+	require.NoError(t, err)
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/lock", host.ID), nil, http.StatusOK)
+
+	type hostState struct {
+		HardwareSerial string `db:"hardware_serial"`
+		IsPersonal     bool   `db:"is_personal_enrollment"`
+		LockRef        string `db:"lock_ref"`
+	}
+	readHostState := func() hostState {
+		var st hostState
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &st, `
+				SELECT h.hardware_serial, hm.is_personal_enrollment, COALESCE(hma.lock_ref, '') AS lock_ref
+				FROM hosts h
+				JOIN host_mdm hm ON hm.host_id = h.id
+				LEFT JOIN host_mdm_actions hma ON hma.host_id = h.id
+				WHERE h.id = ?`, host.ID)
+		})
+		return st
+	}
+	before := readHostState()
+	require.NotEmpty(t, before.LockRef)
+
+	device.SerialNumber = mdmtest.RandSerialNumber()
+	device.EnrollInfo.MDMURL = s.server.URL + apple_mdm.MDMPath + "?" + apple_mdm.FleetPersonalEnrollmentKey + "=1"
+	require.ErrorContains(t, device.UserChannelAuthenticate(), "400")
+
+	require.Equal(t, before, readHostState())
+	var n int
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &n, `SELECT COUNT(*) FROM nano_devices WHERE id = ?`, device.UUID+":"+device.UserUUID)
+	})
+	require.Zero(t, n)
 }
 
 func (s *integrationMDMTestSuite) TestGetBootstrapToken() {
@@ -359,7 +444,7 @@ func (s *integrationMDMTestSuite) TestAppleGetAppleMDM() {
 	require.NotZero(t, mdmResp.RenewDate)
 
 	var countTokensResp countABMTokensResponse
-	s.DoJSON("GET", "/api/latest/fleet/abm_tokens/count", nil, http.StatusOK, &countTokensResp)
+	s.DoJSON("GET", "/api/latest/fleet/ab_tokens/count", nil, http.StatusOK, &countTokensResp)
 	assert.Equal(t, 0, countTokensResp.Count)
 
 	// set up multiple ABM tokens with different org names
@@ -369,7 +454,7 @@ func (s *integrationMDMTestSuite) TestAppleGetAppleMDM() {
 	s.enableABM(tmOrgName)
 
 	var tokensResp listABMTokensResponse
-	s.DoJSON("GET", "/api/latest/fleet/abm_tokens", nil, http.StatusOK, &tokensResp)
+	s.DoJSON("GET", "/api/latest/fleet/ab_tokens", nil, http.StatusOK, &tokensResp)
 
 	// for t.Name()
 	tok := s.getABMTokenByName(defaultOrgName, tokensResp.Tokens)
@@ -378,9 +463,9 @@ func (s *integrationMDMTestSuite) TestAppleGetAppleMDM() {
 	require.Equal(t, "abc", tok.AppleID)
 	require.Equal(t, defaultOrgName, tok.OrganizationName)
 	require.Equal(t, s.server.URL+"/mdm/apple/mdm", tok.MDMServerURL)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.MacOSTeam.Name)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IOSTeam.Name)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IPadOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.MacOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IPadOSTeam.Name)
 
 	// for tmOrgName
 	tok = s.getABMTokenByName(tmOrgName, tokensResp.Tokens)
@@ -389,11 +474,11 @@ func (s *integrationMDMTestSuite) TestAppleGetAppleMDM() {
 	require.Equal(t, "abc", tok.AppleID)
 	require.Equal(t, tmOrgName, tok.OrganizationName)
 	require.Equal(t, s.server.URL+"/mdm/apple/mdm", tok.MDMServerURL)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.MacOSTeam.Name)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IOSTeam.Name)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IPadOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.MacOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IPadOSTeam.Name)
 
-	s.DoJSON("GET", "/api/latest/fleet/abm_tokens/count", nil, http.StatusOK, &countTokensResp)
+	s.DoJSON("GET", "/api/latest/fleet/ab_tokens/count", nil, http.StatusOK, &countTokensResp)
 	assert.Equal(t, 2, countTokensResp.Count)
 
 	// create a new team
@@ -406,25 +491,25 @@ func (s *integrationMDMTestSuite) TestAppleGetAppleMDM() {
 	acResp := appConfigResponse{}
 	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(fmt.Sprintf(`{
 		"mdm": {
-			"apple_business_manager": [{
+			"apple_business": [{
 			  "organization_name": %q,
-			  "macos_team": %q,
-			  "ios_team": %q,
-			  "ipados_team": %q
+			  "macos_fleet": %q,
+			  "ios_fleet": %q,
+			  "ipados_fleet": %q
 			}]
 		}
 	}`, tmOrgName, tm.Name, tm.Name, tm.Name)), http.StatusOK, &acResp)
 	t.Cleanup(func() {
 		s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{
 			"mdm": {
-				"apple_business_manager": []
+				"apple_business": []
 			}
 		}`), http.StatusOK, &acResp)
 	})
 
 	// try again, this time we get team assignments in the response
 	tokensResp = listABMTokensResponse{}
-	s.DoJSON("GET", "/api/latest/fleet/abm_tokens", nil, http.StatusOK, &tokensResp)
+	s.DoJSON("GET", "/api/latest/fleet/ab_tokens", nil, http.StatusOK, &tokensResp)
 
 	tok = s.getABMTokenByName(tmOrgName, tokensResp.Tokens)
 	require.NotNil(t, tok)
@@ -440,21 +525,21 @@ func (s *integrationMDMTestSuite) TestAppleGetAppleMDM() {
 	acResp = appConfigResponse{}
 	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{
 			"mdm": {
-				"apple_business_manager": []
+				"apple_business": []
 			}
 		}`), http.StatusOK, &acResp)
 
 	tokensResp = listABMTokensResponse{}
-	s.DoJSON("GET", "/api/latest/fleet/abm_tokens", nil, http.StatusOK, &tokensResp)
+	s.DoJSON("GET", "/api/latest/fleet/ab_tokens", nil, http.StatusOK, &tokensResp)
 	tok = s.getABMTokenByName(tmOrgName, tokensResp.Tokens)
 	require.NotNil(t, tok)
 	require.False(t, tok.TermsExpired)
 	require.Equal(t, "abc", tok.AppleID)
 	require.Equal(t, tmOrgName, tok.OrganizationName)
 	require.Equal(t, s.server.URL+"/mdm/apple/mdm", tok.MDMServerURL)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.MacOSTeam.Name)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IOSTeam.Name)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IPadOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.MacOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IPadOSTeam.Name)
 }
 
 func (s *integrationMDMTestSuite) getABMTokenByName(orgName string, tokens []*fleet.ABMToken) *fleet.ABMToken {
@@ -480,19 +565,19 @@ func (s *integrationMDMTestSuite) TestABMTeamPersistsOnConfigChange() {
 	require.NoError(t, err)
 
 	tokensResp := listABMTokensResponse{}
-	s.DoJSON("GET", "/api/latest/fleet/abm_tokens", nil, http.StatusOK, &tokensResp)
+	s.DoJSON("GET", "/api/latest/fleet/ab_tokens", nil, http.StatusOK, &tokensResp)
 	tok := s.getABMTokenByName(t.Name(), tokensResp.Tokens)
 	require.NotNil(t, tok)
 
-	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/abm_tokens/%d/teams", tok.ID), json.RawMessage(fmt.Sprintf(`{
-    "ios_team_id": %d
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/ab_tokens/%d/fleets", tok.ID), json.RawMessage(fmt.Sprintf(`{
+    "ios_fleet_id": %d
 	}`, team.ID)), http.StatusOK, &updateABMTokenTeamsResponse{})
 
 	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{
     "org_info": {"org_name": "New name"}
 	}`), http.StatusOK, &appConfigResponse{})
 
-	s.DoJSON("GET", "/api/latest/fleet/abm_tokens", nil, http.StatusOK, &tokensResp)
+	s.DoJSON("GET", "/api/latest/fleet/ab_tokens", nil, http.StatusOK, &tokensResp)
 
 	require.Len(t, tokensResp.Tokens, 1)
 	assert.Equal(t, team.Name, tokensResp.Tokens[0].IOSTeam.Name)
@@ -596,9 +681,9 @@ func (s *integrationMDMTestSuite) TestABMUnlistedTokenAssignmentsReset() {
 	s.DoJSON("PATCH", "/api/latest/fleet/config",
 		json.RawMessage(fmt.Sprintf(`{
 			"mdm": {
-				"apple_business_manager": [
-					{"organization_name": "%s", "macos_team": %q, "ios_team": "", "ipados_team": "", "byod_team": ""},
-					{"organization_name": "%s", "macos_team": %q, "ios_team": "", "ipados_team": "", "byod_team": ""}
+				"apple_business": [
+					{"organization_name": "%s", "macos_fleet": %q, "ios_fleet": "", "ipados_fleet": "", "byod_fleet": ""},
+					{"organization_name": "%s", "macos_fleet": %q, "ios_fleet": "", "ipados_fleet": "", "byod_fleet": ""}
 				]
 			}
 		}`, orgA, teamA.Name, orgB, teamB.Name)),
@@ -620,8 +705,8 @@ func (s *integrationMDMTestSuite) TestABMUnlistedTokenAssignmentsReset() {
 	s.DoJSON("PATCH", "/api/latest/fleet/config",
 		json.RawMessage(fmt.Sprintf(`{
 			"mdm": {
-				"apple_business_manager": [
-					{"organization_name": "%s", "macos_team": %q, "ios_team": "", "ipados_team": "", "byod_team": ""}
+				"apple_business": [
+					{"organization_name": "%s", "macos_fleet": %q, "ios_fleet": "", "ipados_fleet": "", "byod_fleet": ""}
 				]
 			}
 		}`, orgA, teamA.Name)),
@@ -715,7 +800,7 @@ func (s *integrationMDMTestSuite) TestABMExpiredToken() {
 	err := fleetSyncer.RunAssigner(ctx)
 	require.ErrorContains(t, err, "T_C_NOT_SIGNED")
 	var tokensResp listABMTokensResponse
-	s.DoJSON("GET", "/api/latest/fleet/abm_tokens", nil, http.StatusOK, &tokensResp)
+	s.DoJSON("GET", "/api/latest/fleet/ab_tokens", nil, http.StatusOK, &tokensResp)
 	tok := s.getABMTokenByName(t.Name(), tokensResp.Tokens)
 	require.NotNil(t, tok)
 	require.True(t, tok.TermsExpired)
@@ -727,7 +812,7 @@ func (s *integrationMDMTestSuite) TestABMExpiredToken() {
 	err = fleetSyncer.RunAssigner(ctx)
 	require.NoError(t, err)
 	tokensResp = listABMTokensResponse{}
-	s.DoJSON("GET", "/api/latest/fleet/abm_tokens", nil, http.StatusOK, &tokensResp)
+	s.DoJSON("GET", "/api/latest/fleet/ab_tokens", nil, http.StatusOK, &tokensResp)
 	tok = s.getABMTokenByName(t.Name(), tokensResp.Tokens)
 	require.NotNil(t, tok)
 	require.False(t, tok.TermsExpired)
@@ -740,7 +825,7 @@ func (s *integrationMDMTestSuite) TestABMExpiredToken() {
 	err = fleetSyncer.RunAssigner(ctx)
 	require.ErrorContains(t, err, "DEP auth error")
 	tokensResp = listABMTokensResponse{}
-	s.DoJSON("GET", "/api/latest/fleet/abm_tokens", nil, http.StatusOK, &tokensResp)
+	s.DoJSON("GET", "/api/latest/fleet/ab_tokens", nil, http.StatusOK, &tokensResp)
 	tok = s.getABMTokenByName(t.Name(), tokensResp.Tokens)
 	require.NotNil(t, tok)
 	require.False(t, tok.TermsExpired)
@@ -923,49 +1008,6 @@ func (s *integrationMDMTestSuite) TestDeviceMultipleAuthMessages() {
 	s.Require().Len(listHostsRes.Hosts, 1)
 }
 
-func (s *integrationMDMTestSuite) TestAppleMDMCSRRequest() {
-	t := s.T()
-
-	var errResp validationErrResp
-	// missing arguments
-	s.DoJSON("POST", "/api/latest/fleet/mdm/apple/request_csr", requestMDMAppleCSRRequest{}, http.StatusUnprocessableEntity, &errResp)
-	require.Len(t, errResp.Errors, 1)
-	require.Equal(t, "email_address", errResp.Errors[0].Name)
-
-	// invalid email address
-	errResp = validationErrResp{}
-	s.DoJSON("POST", "/api/latest/fleet/mdm/apple/request_csr", requestMDMAppleCSRRequest{EmailAddress: "abc", Organization: "def"}, http.StatusUnprocessableEntity, &errResp)
-	require.Len(t, errResp.Errors, 1)
-	require.Equal(t, "email_address", errResp.Errors[0].Name)
-
-	// missing organization
-	errResp = validationErrResp{}
-	s.DoJSON("POST", "/api/latest/fleet/mdm/apple/request_csr", requestMDMAppleCSRRequest{EmailAddress: "a@b.c", Organization: ""}, http.StatusUnprocessableEntity, &errResp)
-	require.Len(t, errResp.Errors, 1)
-	require.Equal(t, "organization", errResp.Errors[0].Name)
-
-	// fleetdm CSR request failed
-	s.FailNextCSRRequestWith(http.StatusBadRequest)
-	errResp = validationErrResp{}
-	s.DoJSON("POST", "/api/latest/fleet/mdm/apple/request_csr", requestMDMAppleCSRRequest{EmailAddress: "a@gmail.com", Organization: "test"}, http.StatusUnprocessableEntity, &errResp)
-	require.Len(t, errResp.Errors, 1)
-	require.Contains(t, errResp.Errors[0].Reason, "CSR request failed. Email domain '@gmail.com' is not permitted for APNS certificate signing. Please use a corporate or organization email address.")
-
-	s.FailNextCSRRequestWith(http.StatusInternalServerError)
-	errResp = validationErrResp{}
-	s.DoJSON("POST", "/api/latest/fleet/mdm/apple/request_csr", requestMDMAppleCSRRequest{EmailAddress: "a@b.c", Organization: "test"}, http.StatusBadGateway, &errResp)
-	require.Len(t, errResp.Errors, 1)
-	require.Contains(t, errResp.Errors[0].Reason, "FleetDM CSR request failed")
-
-	var reqCSRResp requestMDMAppleCSRResponse
-	// fleetdm CSR request succeeds
-	s.SucceedNextCSRRequest()
-	s.DoJSON("POST", "/api/latest/fleet/mdm/apple/request_csr", requestMDMAppleCSRRequest{EmailAddress: "a@b.c", Organization: "test"}, http.StatusOK, &reqCSRResp)
-	require.Contains(t, string(reqCSRResp.APNsKey), "-----BEGIN RSA PRIVATE KEY-----\n")
-	require.Contains(t, string(reqCSRResp.SCEPCert), "-----BEGIN CERTIFICATE-----\n")
-	require.Contains(t, string(reqCSRResp.SCEPKey), "-----BEGIN RSA PRIVATE KEY-----\n")
-}
-
 func (s *integrationMDMTestSuite) TestGetMDMCSR() {
 	t := s.T()
 	ctx := context.Background()
@@ -1054,11 +1096,11 @@ func (s *integrationMDMTestSuite) TestMDMAppleUnenroll() {
 	h := listHostsRes.Hosts[0]
 
 	// assign profiles to the host
-	s.Do("POST", "/api/v1/fleet/mdm/apple/profiles/batch", batchSetMDMAppleProfilesRequest{Profiles: [][]byte{
+	s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", appleProfilesBatchRequest([][]byte{
 		mobileconfigForTest("N1", "I1"),
 		mobileconfigForTest("N2", "I2"),
 		mobileconfigForTest("N3", "I3"),
-	}}, http.StatusNoContent)
+	}), http.StatusNoContent)
 
 	// trigger a sync and verify that there are profiles assigned to the host
 	s.awaitTriggerProfileSchedule(t)
@@ -1232,18 +1274,18 @@ func (s *integrationMDMTestSuite) TestFleetdConfiguration() {
 	acResp := appConfigResponse{}
 	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(fmt.Sprintf(`{
 		"mdm": {
-			"apple_business_manager": [{
+			"apple_business": [{
 			  "organization_name": %q,
-			  "macos_team": %q,
-			  "ios_team": %q,
-			  "ipados_team": %q
+			  "macos_fleet": %q,
+			  "ios_fleet": %q,
+			  "ipados_fleet": %q
 			}]
 		}
 	}`, t.Name(), tm.Name, tm.Name, tm.Name)), http.StatusOK, &acResp)
 	t.Cleanup(func() {
 		s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{
 			"mdm": {
-				"apple_business_manager": []
+				"apple_business": []
 			}
 		}`), http.StatusOK, &acResp)
 	})
@@ -1380,19 +1422,15 @@ func (s *integrationMDMTestSuite) TestABMAssetManagement() {
 	require.NoError(t, abmResp.Err)
 	require.NotEmpty(t, abmResp.PublicKey)
 
-	// the deprecated abm_public_key path still resolves to the same endpoint
-	var deprecatedResp generateABMKeyPairResponse
-	s.DoJSON("GET", "/api/latest/fleet/mdm/apple/abm_public_key", nil, http.StatusOK, &deprecatedResp)
-	require.NoError(t, deprecatedResp.Err)
-	require.NotEmpty(t, deprecatedResp.PublicKey)
+	s.Do("GET", "/api/latest/fleet/mdm/apple/abm_public_key", nil, http.StatusGone)
 
 	var tokensResp listABMTokensResponse
-	s.DoJSON("GET", "/api/latest/fleet/abm_tokens", nil, http.StatusOK, &tokensResp)
+	s.DoJSON("GET", "/api/latest/fleet/ab_tokens", nil, http.StatusOK, &tokensResp)
 	tok := s.getABMTokenByName(t.Name(), tokensResp.Tokens)
 	require.NotNil(t, tok)
 
 	// disable ABM
-	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/abm_tokens/%d", tok.ID), nil, http.StatusNoContent)
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/ab_tokens/%d", tok.ID), nil, http.StatusNoContent)
 	tok, err := s.ds.GetABMTokenByOrgName(ctx, t.Name())
 	var nfe fleet.NotFoundError
 	require.ErrorAs(t, err, &nfe)
@@ -2239,7 +2277,8 @@ func (s *integrationMDMTestSuite) TestManualEnrollmentOfAppleBusinessAssignedMac
 
 	s.lastActivityOfTypeMatches(fleet.ActivityTypeMDMEnrolled{}.ActivityName(), fmt.Sprintf(
 		`{"host_id": %d, "host_serial": %q, "enrollment_id": null, "host_display_name": %q, "installed_from_dep": false, "mdm_platform": "apple", "platform": "darwin"}`,
-		host.ID, host.HardwareSerial, host.Hostname), 0)
+		host.ID, host.HardwareSerial, host.Hostname,
+	), 0)
 
 	var tasks []string
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {

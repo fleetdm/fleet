@@ -5,6 +5,7 @@ import { PlacesType } from "react-tooltip-5";
 
 import CustomLinkSizeContext from "components/CustomLink/CustomLinkSizeContext";
 import TooltipWrapper from "components/TooltipWrapper";
+import { formatFleet5RemovalMessage } from "utilities/helpers";
 
 // all form-field styles are defined in _global.scss, which apply here and elsewhere
 const baseClass = "form-field";
@@ -50,7 +51,7 @@ const FormField = ({
         htmlFor={name}
         data-has-tooltip={!!tooltip}
       >
-        {error ||
+        {(error && (formatFleet5RemovalMessage(error, "default") ?? error)) ||
           (tooltip ? (
             <TooltipWrapper
               tipContent={tooltip}
