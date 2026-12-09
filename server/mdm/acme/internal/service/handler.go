@@ -44,6 +44,10 @@ func attachFleetAPIRoutes(r *mux.Router, svc api.Service, authMiddleware endpoin
 	ae.GET("/api/mdm/acme/{identifier}/directory", getDirectoryEndpoint, api_http.GetDirectoryRequest{})
 	ae.POST("/api/mdm/acme/{identifier}/directory", getDirectoryEndpoint, api_http.GetDirectoryRequest{})
 
+	// check identifier before parsing requests
+	// will do a double lookup, but it's a cheap indexed read
+	ae = ae.WithHTTPPreAuth(acmeIdentifierPreAuth(svc)).WithRequestBodySizeLimit(MaxJWSRequestContainerSize)
+
 	ae.POST("/api/mdm/acme/{identifier}/new_account", createAccountEndpoint, api_http.JWSRequestContainer{})
 	ae.POST("/api/mdm/acme/{identifier}/new_order", createOrderEndpoint, api_http.JWSRequestContainer{})
 
