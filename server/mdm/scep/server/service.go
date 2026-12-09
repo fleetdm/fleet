@@ -8,6 +8,7 @@ import (
 	"log/slog"
 
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
+	"github.com/fleetdm/fleet/v4/server/mdm/scep/envelope"
 	"github.com/fleetdm/fleet/v4/server/mdm/scep/kitlogadapter"
 	"github.com/smallstep/scep"
 )
@@ -138,7 +139,7 @@ func (svc *service) PKIOperation(ctx context.Context, data []byte) ([]byte, erro
 			Message: "invalid request body",
 		}
 	}
-	if err := msg.DecryptPKIEnvelope(svc.crt, svc.key); err != nil {
+	if err := envelope.Decrypt(msg, svc.crt, svc.key); err != nil {
 		svc.debugLogger.ErrorContext(ctx, "failed to decrypt PKI envelope", "err", err)
 		certRep, err := msg.Fail(svc.crt, svc.key, scep.BadRequest)
 		if err != nil {
