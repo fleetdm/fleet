@@ -1521,7 +1521,8 @@ func orbitAction(c *cli.Context) error {
 			if err != nil {
 				return "", fmt.Errorf("read device token: %w", err)
 			}
-			return deviceClient.BrowserDeviceURL(token) + "?setup_only=1", nil
+			// sign_in_screen hides the page's links, which do nothing in the sign-in screen's view.
+			return deviceClient.BrowserDeviceURL(token) + "?setup_only=1&sign_in_screen=1", nil
 		}
 		if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
 			func(r *zerotouch.Runner) { orbitClient.RegisterConfigReceiver(r) }, setupPageURL, orbitClient.TriggerOrbitRestart,
