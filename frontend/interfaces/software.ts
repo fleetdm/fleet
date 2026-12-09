@@ -124,10 +124,10 @@ export interface IFleetMaintainedVersion {
 }
 
 export interface ISoftwarePackage {
-  /** Per-installer id — distinct from `title_id`. Used by per-package edit
-   * and delete endpoints so the request targets one specific package on a
-   * title that may have several. */
-  installer_id: number;
+  /** Per-package id, distinct from `title_id`. Used by per-package edit and
+   * delete endpoints so the request targets one specific package on a title
+   * that may have several. */
+  id: number;
   name: string;
   /** Not included in SoftwareTitle software.packages response, hoisted up one level
    * Custom name set per team by admin
@@ -159,8 +159,10 @@ export interface ISoftwarePackage {
    * ("^149") = major-version pin. */
   pinned_version?: string | null;
   hash_sha256?: string | null;
-  /** XML plist string for iOS/iPadOS in-house .ipa managed app configuration. */
+  /** XML plist string for an in-house .ipa managed app configuration. */
   configuration?: string;
+  /** The platform the package installs on. An .ipa is "ios", "ipados" or "tvos". */
+  platform?: string;
 }
 
 export interface IAppStoreApp {
@@ -282,7 +284,7 @@ export interface ISoftwareTitleDetails {
   display_name?: string;
   icon_url: string | null;
   /** All custom packages on this title, including in-house apps, in
-   * first-added order (smallest `installer_id` first). `null` when the title
+   * first-added order (smallest `id` first). `null` when the title
    * has no custom packages. */
   packages: ISoftwarePackage[] | null;
   /** All App Store app versions on this title, in `created_at` order
@@ -344,6 +346,7 @@ export type SoftwareTypePlatform =
   | "chrome"
   | "ios"
   | "ipados"
+  | "tvos"
   | "android";
 
 const DESKTOP = ["darwin", "windows", "linux"] as const;
@@ -660,6 +663,12 @@ const SOFTWARE_TYPE_VARIANTS = [
     platforms: DESKTOP,
   },
   {
+    key: "tvos_app",
+    displayName: "App (tvOS)",
+    source: "tvos_apps",
+    platforms: ["tvos"],
+  },
+  {
     key: "vs_code_extension",
     displayName: "IDE extension (VS Code)",
     source: "vscode_extensions",
@@ -787,6 +796,7 @@ const getSoftwareTypePlatform = (
     case "chrome":
     case "ios":
     case "ipados":
+    case "tvos":
     case "android":
       return platform;
     default:
@@ -861,6 +871,7 @@ export const INSTALLABLE_SOURCE_PLATFORM_CONVERSION = {
   apps: "darwin",
   ios_apps: "ios",
   ipados_apps: "ipados",
+  tvos_apps: "tvos",
   android_apps: "android", // 4.76 Currently hidden upstream as not installable
   chrome_extensions: null,
   firefox_addons: null,
@@ -1481,11 +1492,16 @@ export const hasHostSoftwareAppLastInstall = (
   return !!software.app_store_app?.last_install;
 };
 
-export const isIpadOrIphoneSoftwareSource = (source: string) =>
-  ["ios_apps", "ipados_apps"].includes(source);
+/**
+ * Software delivered to an Apple platform Fleet manages purely over MDM
+ * (iOS, iPadOS, tvOS). These apps install via MDM rather than a package, can't
+ * be uninstalled, and have no osquery-reported install path.
+ */
+export const isAppleMdmOnlySoftwareSource = (source: string) =>
+  ["ios_apps", "ipados_apps", "tvos_apps"].includes(source);
 
-export const isIpadOrIphoneSoftware = (platform: string) =>
-  ["ios", "ipados"].includes(platform);
+export const isAppleMdmOnlySoftware = (platform: string) =>
+  ["ios", "ipados", "tvos"].includes(platform);
 
 export const isAndroidSoftwareSource = (source: string) =>
   source === "android_apps";

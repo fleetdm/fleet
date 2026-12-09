@@ -166,6 +166,7 @@ const PolicyAutomationsFields = forwardRef<
 
     const initialAutomation = policy.automation_type ?? null;
     const initialContinuous = policy.continuous_automations_enabled ?? false;
+    const initialForcePatch = policy.force_patch ?? false;
     const initialPatchWhenClosed = policy.patch_when_closed ?? false;
     const initialNotifyBeforePatching = policy.notify_before_patching ?? false;
     const initialPatchDeadline = policy.patch_deadline ?? false;
@@ -189,6 +190,10 @@ const PolicyAutomationsFields = forwardRef<
         ? false
         : initialContinuous
     );
+    const forcePatch =
+      patchOption !== undefined
+        ? patchOption === "force" && endUserExperience === "immediate"
+        : initialForcePatch;
     const patchWhenClosed = patchOption
       ? patchOption === "closed"
       : initialPatchWhenClosed;
@@ -325,7 +330,7 @@ const PolicyAutomationsFields = forwardRef<
       () =>
         (selectedTitlePackages ?? []).map((pkg) => ({
           label: pkg.name,
-          value: String(pkg.installer_id),
+          value: String(pkg.id),
           helpText: generateSoftwarePackageOptionHelpText(pkg),
         })),
       [selectedTitlePackages]
@@ -346,10 +351,10 @@ const PolicyAutomationsFields = forwardRef<
       if (!selectedTitlePackages || selectedTitlePackages.length === 0) return;
       const stillValid =
         softwarePackageId !== null &&
-        selectedTitlePackages.some((p) => p.installer_id === softwarePackageId);
+        selectedTitlePackages.some((p) => p.id === softwarePackageId);
       if (stillValid) return;
       const first = findFirstAddedPackage(selectedTitlePackages);
-      if (first) setSoftwarePackageId(first.installer_id);
+      if (first) setSoftwarePackageId(first.id);
     }, [selectedTitlePackages, softwarePackageId]);
 
     const scriptOptions: CustomOptionType[] = useMemo(
@@ -444,7 +449,8 @@ const PolicyAutomationsFields = forwardRef<
         const isProfile = effectiveAutomation === "configuration_profile";
         const patchFlagsChanged =
           patchOption !== undefined &&
-          (patchWhenClosed !== initialPatchWhenClosed ||
+          (forcePatch !== initialForcePatch ||
+            patchWhenClosed !== initialPatchWhenClosed ||
             notifyBeforePatching !== initialNotifyBeforePatching ||
             patchDeadline !== initialPatchDeadline);
         const isDirty =
@@ -482,6 +488,10 @@ const PolicyAutomationsFields = forwardRef<
             ...(!isGlobalPolicy && {
               continuous_automations_enabled: effectiveContinuousEnabled,
             }),
+            ...(patchOption !== undefined &&
+              forcePatch !== initialForcePatch && {
+                force_patch: forcePatch,
+              }),
             ...(patchOption !== undefined &&
               patchWhenClosed !== initialPatchWhenClosed && {
                 patch_when_closed: patchWhenClosed,

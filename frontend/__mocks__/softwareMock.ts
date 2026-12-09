@@ -325,7 +325,7 @@ export const createMockSoftwareVersionResponse = (
 };
 
 const DEFAULT_SOFTWARE_PACKAGE_MOCK: ISoftwarePackage = {
-  installer_id: 1,
+  id: 1,
   name: "TestPackage-1.2.3.pkg",
   title_id: 2,
   version: "1.2.3",
@@ -361,7 +361,7 @@ export const createMockSoftwarePackage = (
 };
 
 const DEFAULT_SOFTWARE_PACKAGE_IOS_MOCK: ISoftwarePackage = {
-  installer_id: 2,
+  id: 2,
   name: "MyApp-2.0.0.ipa",
   title_id: 10,
   version: "2.0.0",

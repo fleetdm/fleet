@@ -119,6 +119,22 @@ describe("EditIconModal", () => {
     expect(screen.getByText("Version")).toBeInTheDocument();
   });
 
+  it("shows only the Fleet preview for tvOS apps", () => {
+    const render = createCustomRenderer({ withBackendMock: true });
+    const TVOS_PROPS = {
+      ...MOCK_PROPS,
+      previewInfo: {
+        ...MOCK_PROPS.previewInfo,
+        source: "tvos_apps",
+      },
+    };
+    render(<EditIconModal {...TVOS_PROPS} />);
+
+    expect(screen.getByText("Preview")).toBeInTheDocument();
+    expect(screen.queryByText("Self service")).not.toBeInTheDocument();
+    expect(screen.getByText("Version")).toBeInTheDocument();
+  });
+
   it("shows the correct software name and preview info in Fleet card", () => {
     const render = createCustomRenderer({ withBackendMock: true });
     render(<EditIconModal {...MOCK_PROPS} />);
@@ -192,9 +208,9 @@ describe("EditIconModal", () => {
 
       expect(editSoftwarePackageSpy).toHaveBeenCalledWith({
         data: { displayName: "New Name" }, // whitespace was trimmed
-        // Multi-package titles require installer_id on every PATCH; the modal
+        // Multi-package titles require a package id on every PATCH; the modal
         // targets `packages[0]`.
-        installerId: softwarePackage.installer_id,
+        installerId: softwarePackage.id,
         softwareId: 123,
         teamId: 456,
       });
@@ -228,15 +244,15 @@ describe("EditIconModal", () => {
 
       expect(editSoftwarePackageSpy).toHaveBeenCalledWith({
         data: { displayName: "" },
-        installerId: softwarePackage.installer_id,
+        installerId: softwarePackage.id,
         softwareId: 123,
         teamId: 456,
       });
     });
 
-    it("forwards the software package's installer_id on display-name save (#49239)", async () => {
+    it("forwards the software package's id on display-name save", async () => {
       // Regression guard for the multi-package Edit-appearance flow: the
-      // backend rejects display-name PATCHes without installer_id on titles
+      // backend rejects display-name PATCHes without a package id on titles
       // with multiple packages, so the modal must always send the id of the
       // package it's targeting (packages[0]).
       const editSoftwarePackageSpy = jest
@@ -245,7 +261,7 @@ describe("EditIconModal", () => {
 
       const MULTI_PACKAGE_PROPS = {
         ...MOCK_PROPS,
-        software: createMockSoftwarePackage({ installer_id: 42 }),
+        software: createMockSoftwarePackage({ id: 42 }),
       };
 
       const render = createCustomRenderer({ withBackendMock: true });
