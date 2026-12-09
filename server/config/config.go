@@ -193,13 +193,18 @@ func (s *ServerConfig) DefaultHTTPServer(ctx context.Context, handler http.Handl
 // `/segment[/segment...]` where each segment is one or more URL-safe characters.
 var allowedURLPrefixRegexp = regexp.MustCompile("^(?:/[a-zA-Z0-9_.~-]+)+$")
 
-// Validate checks server-side private key configuration: private_key and
-// private_key_arn cannot both be set. Called early so a misconfigured server
+// Validate checks server configuration: Called early so a misconfigured server
 // fails before paying for an external Secrets Manager lookup.
 func (s ServerConfig) Validate(initFatal func(err error, msg string)) {
+	// both can't be set
 	if s.PrivateKey != "" && s.PrivateKeySecretArn != "" {
 		initFatal(errors.New("cannot specify both private_key and private_key_arn"),
 			"validate private key configuration")
+	}
+
+	// required to configure at least one of the options
+	if s.PrivateKey == "" && s.PrivateKeySecretArn == "" {
+		initFatal(errors.New("one of private_key or private_key_arn is required"), "missing required private key configuration")
 	}
 }
 
@@ -207,7 +212,7 @@ func (s ServerConfig) Validate(initFatal func(err error, msg string)) {
 // Secrets-Manager-resolved) private key. Called after Secrets Manager
 // retrieval so an SM-provided short key is also caught.
 func (s ServerConfig) ValidatePrivateKeyLength(initFatal func(err error, msg string)) {
-	if len(s.PrivateKey) > 0 && len(s.PrivateKey) < 32 {
+	if len(s.PrivateKey) < 32 {
 		initFatal(errors.New("private key must be at least 32 bytes long"),
 			"validate private key")
 	}
