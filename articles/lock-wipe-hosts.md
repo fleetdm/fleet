@@ -98,7 +98,7 @@ Example URL:
 ## Wipe a host
 
 1. Navigate to the **Hosts** page by clicking the "Hosts" tab in the main navigation header. Find the device you want to wipe. You can search by name, hostname, UUID, serial number, or private IP address in the search box in the upper right corner.
-2. Click the host to open the **Host Overview** page.
+2. Click the host to open the **Host details** page.
 3. Click the **Actions** dropdown, then click **Wipe**.
 4. Confirm that you want to wipe the device in the dialog.
    - **macOS, Windows, iOS, iPadOS**: The host will be marked with a "Wipe pending" badge. Once the wipe command is acknowledged by the host, the badge will update to "Wiped".
@@ -171,7 +171,7 @@ Deleting the host before the reset runs may hide the "Reset pending" badge, but 
 ## Unlock a host
 
 1. Navigate to the **Hosts** page by clicking the "Hosts" tab in the main navigation header. Find the device you want to unlock. You can search by name, hostname, UUID, serial number, or private IP address in the search box in the upper right corner.
-2. Click the host to open the **Host Overview** page.
+2. Click the host to open the **Host details** page.
 3. Click the **Actions** menu, then click **Unlock**.
     - **macOS**: A dialog with the PIN will appear. Type the PIN into the device to unlock it.
     - **Windows, Linux, iOS and iPadOS**: The command to unlock the host will be queued and the host will unlock once it receives the command (no PIN needed).*
@@ -181,7 +181,7 @@ Deleting the host before the reset runs may hide the "Reset pending" badge, but 
 Unlock works differently on each platform:
 
 - **Linux**: The host reboots about 10 seconds after it unlocks, to restore the user interface. If the host loses connection to Fleet, the unlock may run again and reboot the host again.
-- **Android**: **View unlock PIN** isn't available until the host acknowledges the lock, or after the host re-enrolls. The PIN is 6 digits unless the host's password policy requires more, like letters or a longer code. Viewing the PIN is logged as an `unlocked_host` activity. You can also get the PIN with `fleetctl mdm unlock` or the [REST API](https://fleetdm.com/docs/rest-api/rest-api#unlock-host).
+- **Android**: **View unlock PIN** isn't available until the host acknowledges the lock, or after the host re-enrolls. The PIN is 6 digits unless the host's password policy requires more, like letters or a longer code. Viewing the PIN is logged as a `viewed_host_unlock_pin` activity. You can also get the PIN with `fleetctl mdm unlock` or the [REST API](https://fleetdm.com/docs/rest-api/rest-api#unlock-host).
 
 ### How to unlock offline iOS and iPadOS hosts
 
@@ -250,7 +250,7 @@ DELETE /api/v1/fleet/hosts/:id/commands/:command_uuid
 ```
 Returns 204 No Content on success. The command_uuid can be obtained from the [List MDM commands](https://fleetdm.com/docs/rest-api/rest-api#list-mdm-commands) endpoint.
 
-**Authorization**: Global admins, maintainers, and the GitOps role can cancel commands. Observers and technicians receive 403 Forbidden.
+**Authorization**: Global and fleet admins and maintainers can cancel commands. Observers, technicians, and the GitOps role receive 403 Forbidden.
 
 ### What happens when you cancel
 
