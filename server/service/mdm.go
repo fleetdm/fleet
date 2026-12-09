@@ -446,10 +446,17 @@ func runMDMCommandEndpoint(ctx context.Context, request interface{}, svc fleet.S
 	}, nil
 }
 
+// APNs pushes and per-host activity writes for larger Apple batches can outlive the load balancer timeout.
+const maxAppleMDMCommandHosts = 2_000
+
 func (svc *Service) RunMDMCommand(ctx context.Context, rawBase64Cmd string, hostUUIDs []string) (result *fleet.CommandEnqueueResult, err error) {
 	hosts, err := svc.authorizeAllHostsTeams(ctx, hostUUIDs, fleet.ActionWrite, &fleet.MDMCommandAuthz{})
 	if err != nil {
 		return nil, err
+	}
+	// An unlinked Windows enrollment has host_uuid = '', which a blank UUID matches (UUID columns ignore trailing spaces).
+	if slices.ContainsFunc(hostUUIDs, func(hostUUID string) bool { return strings.TrimSpace(hostUUID) == "" }) {
+		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("host_uuids", "Host UUIDs can't be empty."))
 	}
 	if len(hosts) == 0 {
 		err := fleet.NewInvalidArgumentError("host_uuids", "No hosts targeted. Make sure you provide a valid UUID.").WithStatus(http.StatusNotFound)
@@ -484,7 +491,7 @@ func (svc *Service) RunMDMCommand(ctx context.Context, rawBase64Cmd string, host
 		return nil, ctxerr.Wrap(ctx, err, "check host platform")
 	}
 
-	// check that the platform-specific MDM is enabled
+	// check that the platform-specific MDM is enabled and host limits
 	switch commandPlatform {
 	case "windows":
 		if err := svc.VerifyMDMWindowsConfigured(ctx); err != nil {
@@ -497,6 +504,10 @@ func (svc *Service) RunMDMCommand(ctx context.Context, rawBase64Cmd string, host
 			return nil, ctxerr.Wrap(ctx, err, "check android MDM enabled")
 		}
 	default:
+		if len(hosts) > maxAppleMDMCommandHosts {
+			err := fleet.NewInvalidArgumentError("host_uuids", fmt.Sprintf("Can't run an Apple MDM command on more than %d hosts at once.", maxAppleMDMCommandHosts))
+			return nil, ctxerr.Wrap(ctx, err, "check apple host count")
+		}
 		if err := svc.VerifyMDMAppleConfigured(ctx); err != nil {
 			err := fleet.NewInvalidArgumentError("host_uuids", fleet.AppleMDMNotConfiguredMessage).WithStatus(http.StatusBadRequest)
 			return nil, ctxerr.Wrap(ctx, err, "check macOS MDM enabled")
@@ -620,6 +631,13 @@ func (svc *Service) enqueueAndroidMDMCommand(ctx context.Context, rawJSON []byte
 		}
 		if err := fleet.ValidateAndroidWipeRequest(ctx, svc.ds, hostWithMDM); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "validate android wipe request")
+		}
+		lockWipe, err := svc.ds.GetHostLockWipeStatus(ctx, hostWithMDM)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "get host lock/wipe status")
+		}
+		if err := lockWipe.ValidateWipeRequest(); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "validate host lock/wipe status")
 		}
 	}
 
@@ -855,9 +873,13 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 	// now we can load the hosts (lite) corresponding to those command results,
 	// and do the final authorization check with the proper team(s). Include observers,
 	// as they are able to view command results for their teams' hosts.
-	hostUUIDs := make([]string, len(results))
-	for i, res := range results {
-		hostUUIDs[i] = res.HostUUID
+	// A result with no host UUID comes from an unlinked Windows enrollment; matching it on '' would attribute it to an unrelated
+	// host whose UUID is blank (UUID columns ignore trailing spaces).
+	hostUUIDs := make([]string, 0, len(results))
+	for _, res := range results {
+		if strings.TrimSpace(res.HostUUID) != "" {
+			hostUUIDs = append(hostUUIDs, res.HostUUID)
+		}
 	}
 
 	// build team filter for the user from context
@@ -1870,25 +1892,14 @@ func (newMDMConfigProfileRequest) DecodeRequest(ctx context.Context, r *http.Req
 	decoded.SelfService, decoded.Hidden = ptr.ValOrZero(selfService), ptr.ValOrZero(hidden)
 
 	// add labels
-	var existsInclAll, existsInclAny, existsDepr bool
-	var deprecatedLabels []string
+	var existsInclAll, existsInclAny bool
 	decoded.LabelsIncludeAll, existsInclAll = r.MultipartForm.Value[string(fleet.LabelsIncludeAll)]
 	decoded.LabelsIncludeAny, existsInclAny = r.MultipartForm.Value[string(fleet.LabelsIncludeAny)]
 	decoded.LabelsExcludeAny = r.MultipartForm.Value[string(fleet.LabelsExcludeAny)]
-	deprecatedLabels, existsDepr = r.MultipartForm.Value["labels"]
 
-	// validate that at most one include mode is provided; labels_exclude_any may be combined with any include mode
-	var includeCount int
-	for _, b := range []bool{existsInclAll, existsInclAny, existsDepr} {
-		if b {
-			includeCount++
-		}
-	}
-	if includeCount > 1 {
-		return nil, &fleet.BadRequestError{Message: `Only one of "labels_include_all", "labels_include_any", or "labels" can be included.`}
-	}
-	if existsDepr {
-		decoded.LabelsIncludeAll = deprecatedLabels
+	// labels_exclude_any may be combined with either include mode
+	if existsInclAll && existsInclAny {
+		return nil, &fleet.BadRequestError{Message: `Only one of "labels_include_all" or "labels_include_any" can be included.`}
 	}
 
 	includeLabels := append(decoded.LabelsIncludeAll, decoded.LabelsIncludeAny...) //nolint:gocritic
@@ -3396,7 +3407,7 @@ func getAppleProfiles(
 
 			if err := fleet.ValidateMDMProfileName(prof.Name); err != nil {
 				reason := err.Error()
-				name := fmt.Sprintf("apple_settings.configuration_profiles[%d]", i)
+				name := "apple_settings.configuration_profiles"
 				if iae, ok := errors.AsType[*fleet.InvalidArgumentError](err); ok && iae.HasErrors() {
 					reason = iae.Invalid()[0]["reason"] // nolint:nilaway // iae.HasErrors check length, so [0] is not a nil potential
 					name = fmt.Sprintf("%s.%s", name, iae.Invalid()[0]["name"])
@@ -4204,7 +4215,7 @@ func getProfileToResendDetails(ctx context.Context, profileUUID string, svc *Ser
 		if err := svc.VerifyMDMAppleConfigured(ctx); err != nil {
 			return nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("HostMDMProfile", fleet.AppleMDMNotConfiguredMessage).WithStatus(http.StatusBadRequest), "check apple mdm enabled")
 		}
-		if host.Platform != "darwin" && host.Platform != "ios" && host.Platform != "ipados" {
+		if !fleet.IsApplePlatform(host.Platform) {
 			return nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("HostMDMProfile", "Profile is not compatible with host platform."), "check host platform")
 		}
 		prof, err := svc.ds.GetMDMAppleConfigProfile(ctx, profileUUID)
@@ -4890,7 +4901,7 @@ func (svc *Service) UnenrollMDM(ctx context.Context, hostID uint) error {
 		return &fleet.BadRequestError{
 			Message: fleet.CantTurnOffMDMForWindowsHostsMessage,
 		}
-	case "ios", "ipados", "darwin":
+	case "ios", "ipados", "tvos", "darwin":
 		// Turning MDM off clears Fleet's enrolled flag right away, so check the flag here to avoid re-enqueuing another unenroll.
 		hostMDM, err := svc.ds.GetHostMDM(ctx, hostID)
 		switch {

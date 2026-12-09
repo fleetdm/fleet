@@ -3,11 +3,11 @@ package fleetctl
 import (
 	"errors"
 	"fmt"
-	"html/template"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"text/template"
 	"time"
 	"unicode/utf8"
 
@@ -39,7 +39,7 @@ func runScriptCommand() *cli.Command {
 			},
 			&cli.StringFlag{
 				Name:     "host",
-				Usage:    "The host, specified by hostname, UUID, or serial number.",
+				Usage:    "The host, specified by host ID, hostname, UUID, or serial number.",
 				Required: true,
 			},
 			&cli.StringFlag{

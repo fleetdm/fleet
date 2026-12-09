@@ -626,6 +626,17 @@ func (a ActivityTypeEditedIPadOSMinVersion) ActivityName() string {
 	return "edited_ipados_min_version"
 }
 
+type ActivityTypeEditedTvOSMinVersion struct {
+	TeamID         *uint   `json:"fleet_id"`
+	TeamName       *string `json:"fleet_name"`
+	MinimumVersion string  `json:"minimum_version"`
+	Deadline       string  `json:"deadline"`
+}
+
+func (a ActivityTypeEditedTvOSMinVersion) ActivityName() string {
+	return "edited_tvos_min_version"
+}
+
 type ActivityTypeReadHostDiskEncryptionKey struct {
 	HostID          uint   `json:"host_id"`
 	HostDisplayName string `json:"host_display_name"`
@@ -1145,6 +1156,20 @@ func (a ActivityTypeUnlockedHost) HostIDs() []uint {
 	return []uint{a.HostID}
 }
 
+type ActivityTypeViewedHostUnlockPIN struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+	HostPlatform    string `json:"host_platform"`
+}
+
+func (a ActivityTypeViewedHostUnlockPIN) ActivityName() string {
+	return "viewed_host_unlock_pin"
+}
+
+func (a ActivityTypeViewedHostUnlockPIN) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
 type ActivityTypeWipedHost struct {
 	HostID          uint   `json:"host_id"`
 	HostDisplayName string `json:"host_display_name"`
@@ -1157,6 +1182,38 @@ func (a ActivityTypeWipedHost) ActivityName() string {
 
 func (a ActivityTypeWipedHost) HostIDs() []uint {
 	return []uint{a.HostID}
+}
+
+type ActivityTypeResetHost struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+}
+
+func (a ActivityTypeResetHost) ActivityName() string {
+	return "reset_host"
+}
+
+func (a ActivityTypeResetHost) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
+// ActivityTypeFailedReset is logged when a Windows host reports that the reset command failed, or comes back from an
+// interrupted reset without having been reset.
+type ActivityTypeFailedReset struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+}
+
+func (a ActivityTypeFailedReset) ActivityName() string {
+	return "failed_reset"
+}
+
+func (a ActivityTypeFailedReset) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
+func (a ActivityTypeFailedReset) WasFromAutomation() bool {
+	return true
 }
 
 type ActivityTypeWipeFailedHost struct {
@@ -2701,6 +2758,36 @@ type ActivityTypeDeletedLabel struct {
 
 func (a ActivityTypeDeletedLabel) ActivityName() string {
 	return "deleted_label"
+}
+
+type ActivityTypeAddedLabelToHost struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+	LabelID         uint   `json:"label_id"`
+	LabelName       string `json:"label_name"`
+}
+
+func (a ActivityTypeAddedLabelToHost) ActivityName() string {
+	return "added_label_to_host"
+}
+
+func (a ActivityTypeAddedLabelToHost) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
+type ActivityTypeRemovedLabelFromHost struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+	LabelID         uint   `json:"label_id"`
+	LabelName       string `json:"label_name"`
+}
+
+func (a ActivityTypeRemovedLabelFromHost) ActivityName() string {
+	return "removed_label_from_host"
+}
+
+func (a ActivityTypeRemovedLabelFromHost) HostIDs() []uint {
+	return []uint{a.HostID}
 }
 
 type ActivityTypeAddedSelfServiceCategory struct {

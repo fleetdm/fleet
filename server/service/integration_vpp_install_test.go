@@ -813,8 +813,15 @@ func (s *integrationMDMTestSuite) TestVPPAppInstallVerification() {
 	// Mark installs as failed when MDM turned off globally
 	// ========================================================
 
-	// Re-enroll host in MDM
-	mdmDevice = enrollMacOSHostInMDMManually(t, mdmHost, s.ds, s.server.URL)
+	// Re-enroll host in MDM. Reenroll, unlike Enroll, doesn't report AwaitingConfiguration, which a
+	// manually enrolled Mac never does; with it, the server would treat this as an ADE re-enrollment
+	// after a wipe and hide the host's install history.
+	desktopToken := uuid.New().String()
+	require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(t.Context(), mdmHost.ID, desktopToken))
+	mdmDevice = mdmtest.NewTestMDMClientAppleDesktopManual(s.server.URL, desktopToken)
+	mdmDevice.UUID = mdmHost.UUID
+	mdmDevice.SerialNumber = mdmHost.HardwareSerial
+	require.NoError(t, mdmDevice.Reenroll())
 	s.awaitRunAppleMDMWorkerSchedule()
 	s.runWorker()
 	checkInstallFleetdCommandSent(t, mdmDevice, true)
@@ -3467,7 +3474,7 @@ func (s *integrationMDMTestSuite) TestVPPInstallUsesAppToken() {
 	})
 	before = snapshot()
 	body := installApp(newHost(fleet.IPadOSPlatform), adamY, http.StatusUnprocessableEntity)
-	require.Contains(t, string(body), "Couldn't install. VPP token expired.")
+	require.Contains(t, string(body), `Couldn't install. VPP token \"Location B\" is expired. Please renew it and try again.`)
 	require.Equal(t, before, snapshot(), "no Apple call may happen for an expired token")
 
 	before = snapshot()

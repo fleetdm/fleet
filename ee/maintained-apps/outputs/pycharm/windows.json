@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3",
+      "version": "2026.3.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'PyCharm %' AND name NOT LIKE 'PyCharm Community Edition%' AND publisher = 'JetBrains s.r.o.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'PyCharm %' AND name NOT LIKE 'PyCharm Community Edition%' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.7307.206') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'PyCharm %' AND name NOT LIKE 'PyCharm Community Edition%' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.8311.194') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('pycharm.exe','pycharm64.exe'));"
       },
-      "installer_url": "https://download.jetbrains.com/python/pycharm-2026.3.exe",
+      "installer_url": "https://download.jetbrains.com/python/pycharm-2026.3.1.exe",
       "install_script_ref": "fa12e56b",
       "uninstall_script_ref": "70e7b222",
-      "sha256": "60433d41f010b826f918d6869d3f67bbcffa1bbb9f10c942ba702d88e98fa4e1",
+      "sha256": "707310f987a8d6b48c7d6ad3967813c60da8fd93c621f21f87f9957f4db4684b",
       "default_categories": [
         "Developer tools"
       ]

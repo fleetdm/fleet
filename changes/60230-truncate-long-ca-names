@@ -1,0 +1,1 @@
+- Fixed long certificate authority names running past the edge of the card in **Settings > Integrations > Certificate authorities**. They now truncate with an ellipsis and show the full name in a tooltip on hover.

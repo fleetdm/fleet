@@ -1,0 +1,11 @@
+{
+  "name": "Intune Debug Toolkit",
+  "slug": "intune-debug-toolkit/windows",
+  "package_identifier": "MSEndpointMgr.IntuneDebugToolkit",
+  "unique_identifier": "Intune Debug Toolkit",
+  "open_process_names": ["intunedebugtoolkit.launcher.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Utilities"]
+}

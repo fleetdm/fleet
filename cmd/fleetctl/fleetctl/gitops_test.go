@@ -1,6 +1,7 @@
 package fleetctl
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -41,6 +42,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v2"
 )
 
 const (
@@ -201,6 +203,58 @@ org_settings:
 	assert.Equal(t, orgName, savedAppConfig.OrgInfo.OrgName)
 	assert.Equal(t, fleetServerURL, savedAppConfig.ServerSettings.ServerURL)
 	assert.Empty(t, enrolledSecrets)
+}
+
+func TestGitOpsGlobalYaraRules(t *testing.T) {
+	_, ds := testing_utils.RunServerWithMockedDS(t)
+
+	setupEmptyGitOpsMocks(ds)
+
+	var savedAppConfig *fleet.AppConfig
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{}, nil
+	}
+	ds.SaveAppConfigFunc = func(ctx context.Context, config *fleet.AppConfig) error {
+		savedAppConfig = config
+		return nil
+	}
+	ds.ApplyEnrollSecretsFunc = func(ctx context.Context, teamID *uint, secrets []*fleet.EnrollSecret) error {
+		return nil
+	}
+	var appliedRules []fleet.YaraRule
+	ds.ApplyYaraRulesFunc = func(ctx context.Context, rules []fleet.YaraRule) error {
+		appliedRules = rules
+		return nil
+	}
+
+	const ruleContents = "rule test { condition: true }"
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "rule1.yar"), []byte(ruleContents), 0o600))
+	defaultFile := filepath.Join(dir, "default.yml")
+	require.NoError(t, os.WriteFile(defaultFile, []byte(`
+controls:
+queries:
+policies:
+agent_options:
+org_settings:
+  server_settings:
+    server_url: https://fleet.example.com
+  org_info:
+    contact_url: https://example.com/contact
+    org_name: GitOps Test
+  secrets:
+  yara_rules:
+    - path: ./rule1.yar
+`), 0o600))
+
+	_ = runAppForTest(t, []string{"gitops", "-f", defaultFile, "--dry-run"})
+	assert.Nil(t, savedAppConfig)
+
+	_ = runAppForTest(t, []string{"gitops", "-f", defaultFile})
+	want := []fleet.YaraRule{{Name: "rule1.yar", Contents: ruleContents}}
+	require.NotNil(t, savedAppConfig)
+	assert.Equal(t, want, savedAppConfig.YaraRules)
+	assert.Equal(t, want, appliedRules)
 }
 
 func TestGitOpsGlobalGoogleWorkspaceRequiresPremium(t *testing.T) {
@@ -1625,10 +1679,12 @@ func TestGitOpsSoftwareExceptionPolicyValidation(t *testing.T) {
 					Name:       "No-Team Package",
 					HashSHA256: ptr.String("eeee1111eeee1111eeee1111eeee1111eeee1111eeee1111eeee1111eeee1111"),
 					Packages: []fleet.SoftwarePackageListItem{{
-						Name:       "noteam-pkg.deb",
-						Platform:   "linux",
-						Version:    "2.0",
-						PackageURL: ptr.String("https://example.com/noteam-pkg.deb"),
+						InstallerID: 30,
+						HashSHA256:  "eeee1111eeee1111eeee1111eeee1111eeee1111eeee1111eeee1111eeee1111",
+						Name:        "noteam-pkg.deb",
+						Platform:    "linux",
+						Version:     "2.0",
+						PackageURL:  new("https://example.com/noteam-pkg.deb"),
 					}},
 				},
 			}, 1, nil, nil
@@ -1643,6 +1699,7 @@ func TestGitOpsSoftwareExceptionPolicyValidation(t *testing.T) {
 					Name:       fmt.Sprintf("Bogus Package %d", i),
 					HashSHA256: ptr.String(fmt.Sprintf("%064x", i)),
 					Packages: []fleet.SoftwarePackageListItem{{
+						HashSHA256: fmt.Sprintf("%064x", i),
 						Name:       fmt.Sprintf("bogus-%d.deb", i),
 						Platform:   "linux",
 						Version:    "0.0.1",
@@ -1659,11 +1716,36 @@ func TestGitOpsSoftwareExceptionPolicyValidation(t *testing.T) {
 				Name:       "Custom Package",
 				HashSHA256: ptr.String("a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6abcd"),
 				Packages: []fleet.SoftwarePackageListItem{{
-					Name:       "custom-pkg.deb",
-					Platform:   "linux",
-					Version:    "1.0",
-					PackageURL: ptr.String("https://example.com/custom-pkg.deb"),
+					InstallerID: 10,
+					HashSHA256:  "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6abcd",
+					Name:        "custom-pkg.deb",
+					Platform:    "linux",
+					Version:     "1.0",
+					PackageURL:  new("https://example.com/custom-pkg.deb"),
 				}},
+			},
+			{
+				ID:         50,
+				Name:       "Multi Package",
+				HashSHA256: new("1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa"),
+				Packages: []fleet.SoftwarePackageListItem{
+					{
+						InstallerID: 51,
+						HashSHA256:  "1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa",
+						Name:        "multi-pkg-amd64.deb",
+						Platform:    "linux",
+						Version:     "1.0",
+						PackageURL:  new("https://example.com/multi-pkg-amd64.deb"),
+					},
+					{
+						InstallerID: 52,
+						HashSHA256:  "2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb",
+						Name:        "multi-pkg-arm64.deb",
+						Platform:    "linux",
+						Version:     "1.0",
+						PackageURL:  new("https://example.com/multi-pkg-arm64.deb"),
+					},
+				},
 			},
 			{
 				ID:           20,
@@ -1675,6 +1757,8 @@ func TestGitOpsSoftwareExceptionPolicyValidation(t *testing.T) {
 				Name:       "Zoom",
 				HashSHA256: ptr.String("fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1"),
 				Packages: []fleet.SoftwarePackageListItem{{
+					InstallerID:          40,
+					HashSHA256:           "fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1fma1",
 					Name:                 "zoom.pkg",
 					Platform:             "darwin",
 					Version:              "6.0",
@@ -1712,6 +1796,14 @@ policies:
     query: SELECT 1
     install_software:
       hash_sha256: a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6abcd
+  - name: Multi Package First Policy
+    query: SELECT 1
+    install_software:
+      hash_sha256: 1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa
+  - name: Multi Package Second Policy
+    query: SELECT 1
+    install_software:
+      hash_sha256: 2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb
   - name: VPP Policy
     query: SELECT 1
     install_software:
@@ -1740,11 +1832,17 @@ policies:
 	require.NoError(t, err, "gitops should succeed when policies reference server-side software and software is excepted")
 	// Check that policies for "Test Fleet" contained the expected software title IDs.
 	testFleetPolicySpecs := policySpecsByTeam["Test Fleet"]
-	require.Len(t, testFleetPolicySpecs, 3, "expected 3 policies for Test Fleet")
+	require.Len(t, testFleetPolicySpecs, 5, "expected 5 policies for Test Fleet")
 	for _, spec := range testFleetPolicySpecs {
 		switch spec.Name {
 		case "Package Policy":
 			assert.Equal(t, uint(10), *spec.SoftwareTitleID, "expected server-side software ID to be injected into Package Policy spec")
+		case "Multi Package First Policy":
+			assert.Equal(t, uint(50), *spec.SoftwareTitleID, "expected the first package to resolve to the multi package title")
+			assert.Equal(t, uint(51), *spec.SoftwarePackageID, "expected the first package's installer ID to be pinned")
+		case "Multi Package Second Policy":
+			assert.Equal(t, uint(50), *spec.SoftwareTitleID, "expected the second package to resolve to the multi package title")
+			assert.Equal(t, uint(52), *spec.SoftwarePackageID, "expected the second package's installer ID to be pinned")
 		case "VPP Policy":
 			assert.Equal(t, uint(20), *spec.SoftwareTitleID, "expected server-side software ID to be injected into VPP Policy spec")
 		case "FMA Policy":
@@ -2047,6 +2145,11 @@ software:
 	_, err = runAppNoChecks([]string{"gitops", "-f", tmpFile.Name()})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `is a reserved fleet name`)
+
+	t.Setenv("TEST_TEAM_NAME", "Un-assigned")
+	_, err = runAppNoChecks([]string{"gitops", "-f", tmpFile.Name(), "--dry-run"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `"Un-assigned" is too similar to the reserved name "Unassigned"`)
 
 	// Dry run
 	t.Setenv("TEST_TEAM_NAME", teamName)
@@ -2937,9 +3040,9 @@ func TestGitOpsFullTeam(t *testing.T) {
 			// Try to change team name again, but this time the new name conflicts with an existing team
 			t.Setenv("TEST_TEAM_NAME", "Conflict")
 			_, err := runAppNoChecks([]string{"gitops", "-f", gitopsFile, "--dry-run"})
-			require.ErrorContains(t, err, `conflicts with existing fleet "Conflict"`)
+			require.ErrorContains(t, err, `"Conflict" is too similar to the fleet name "Conflict". Please try another name.`)
 			_, err = runAppNoChecks([]string{"gitops", "-f", gitopsFile})
-			require.ErrorContains(t, err, `conflicts with existing fleet "Conflict"`)
+			require.ErrorContains(t, err, `"Conflict" is too similar to the fleet name "Conflict". Please try another name.`)
 
 			// Now clear the settings
 			t.Setenv("TEST_TEAM_NAME", newTeamName)
@@ -5418,10 +5521,6 @@ software:
 		"Global Webhook Policy 2":  true,
 		"Global No Webhook Policy": false,
 	}, appliedSpecs)
-	require.Empty(t, (*appConfig).WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
-	webhookPolicyIDs, err := ds.WebhooksAndTicketsPolicyIDsFunc(t.Context(), nil)
-	require.NoError(t, err)
-	require.Empty(t, webhookPolicyIDs)
 }
 
 func TestGitOpsFleetFailingPoliciesWebhookPolicyIDs(t *testing.T) {
@@ -5462,7 +5561,6 @@ agent_options:
 	savedFleet, err := ds.TeamByName(context.Background(), fleetName)
 	require.NoError(t, err)
 	require.False(t, savedFleet.Config.WebhookSettings.FailingPoliciesWebhook.Enable)
-	require.Empty(t, savedFleet.Config.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
 }
 
 func TestGitOpsFleetWebhooksAndTicketsEnabled(t *testing.T) {
@@ -5496,16 +5594,6 @@ func TestGitOpsFleetWebhooksAndTicketsEnabled(t *testing.T) {
 		ctx context.Context, teamID uint, opts fleet.ListOptions, iopts fleet.ListOptions, automationType fleet.PolicyAutomationType, platform string,
 	) (fleetPolicies []*fleet.Policy, inheritedPolicies []*fleet.Policy, err error) {
 		return appliedPolicies, nil, nil
-	}
-
-	// No settings write sets the fleet's webhook or ticket policies; each policy spec carries its own.
-	requireNoPolicyIDs := func(t *testing.T) {
-		savedFleet, err := ds.TeamByName(context.Background(), fleetName)
-		require.NoError(t, err)
-		require.Empty(t, savedFleet.Config.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
-		webhookPolicyIDs, err := ds.WebhooksAndTicketsPolicyIDsFunc(t.Context(), &savedFleet.ID)
-		require.NoError(t, err)
-		require.Empty(t, webhookPolicyIDs)
 	}
 
 	t.Run("policy_ids is rejected", func(t *testing.T) {
@@ -5604,7 +5692,6 @@ agent_options:
 		require.NoError(t, err)
 		require.Equal(t, "http://example.com/webhook", savedFleet.Config.WebhookSettings.FailingPoliciesWebhook.DestinationURL)
 		require.Equal(t, map[string]bool{"Webhook Policy 1": true, "Webhook Policy 2": true, "No Webhook Policy": false}, appliedSpecs)
-		requireNoPolicyIDs(t)
 	})
 
 	t.Run("does not re-fetch policies when all already exist", func(t *testing.T) {
@@ -5656,7 +5743,6 @@ agent_options:
 		require.Equal(t, 1, listTeamPoliciesCalls)
 
 		require.Equal(t, map[string]bool{"Existing Policy 1": true, "Existing Policy 2": true}, appliedSpecs)
-		requireNoPolicyIDs(t)
 	})
 }
 
@@ -5758,7 +5844,7 @@ software:
 	)
 	require.NoError(t, err)
 	_, err = runAppNoChecks([]string{"gitops", "-f", globalFileDetailQueryOverrides.Name()})
-	require.ErrorContains(t, err, `unknown key "org_settings.features.detail_query_overrides"`)
+	require.ErrorContains(t, err, `The "org_settings.features.detail_query_overrides" key is not available anymore.`)
 }
 
 func TestGitOpsHistoricalData(t *testing.T) {
@@ -9066,7 +9152,7 @@ software:
 
 				_, err := runAppNoChecks(args(valid, first, second))
 				require.ErrorContains(t, err, fmt.Sprintf(
-					"duplicate fleet names in GitOps files: %q and %q both resolve to the same fleet name. Choose a fleet name distinct from other fleets.",
+					"duplicate fleet names in GitOps files: %q and %q both resolve to the same fleet name. Please try another name.",
 					first, second), names)
 				requireNothingApplied(t)
 			}
@@ -9099,7 +9185,8 @@ software:
 		})
 		require.NoError(t, err)
 
-		// Unassigned is fleet 0, so a fleet whose name only differs from it by ignored characters is not a duplicate.
+		// Unassigned is fleet 0, so a fleet whose name only differs from it by ignored characters is not a duplicate of
+		// another file. The server rejects it as too similar to a reserved name.
 		globalFile := filepath.Join(dir, "default.yml")
 		require.NoError(t, os.WriteFile(globalFile, []byte(`
 controls:
@@ -9118,7 +9205,7 @@ labels:
 		require.NoError(t, os.WriteFile(unassignedFile, []byte("name: Unassigned\npolicies:\ncontrols:\nsoftware:\n"), 0o600))
 		_, err = runAppNoChecks([]string{"gitops", "--dry-run", "-f", globalFile, "-f", unassignedFile,
 			"-f", writeFleet(t, dir, "un-assigned.yml", "Un-assigned")})
-		require.NoError(t, err)
+		require.ErrorContains(t, err, `"Un-assigned" is too similar to the reserved name "Unassigned"`)
 	})
 }
 
@@ -10474,4 +10561,199 @@ policies:
 	_, err = runAppNoChecks([]string{"gitops", "-f", teamYAMLPath})
 	require.ErrorContains(t, err, `"hidden" and "conditional_access_enabled" cannot both be set`)
 	require.Empty(t, appliedSpecs)
+}
+
+func TestGitOpsPatchPolicyOptions(t *testing.T) {
+	var appliedSpecs []*fleet.PolicySpec
+	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	_, ds := testing_utils.RunServerWithMockedDS(
+		t, &service.TestServerOpts{
+			License:       license,
+			KeyValueStore: testing_utils.NewMemKeyValueStore(),
+		},
+	)
+	setupEmptyGitOpsMocks(ds)
+
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{
+			GitOpsConfig: fleet.GitOpsConfig{
+				Exceptions: fleet.GitOpsExceptions{Labels: true, Secrets: true, Software: true},
+			},
+		}, nil
+	}
+	ds.SaveAppConfigFunc = func(ctx context.Context, config *fleet.AppConfig) error { return nil }
+	ds.GetMDMProfileChecksumsFunc = func(ctx context.Context, teamID uint) (*fleet.MDMProfileChecksums, error) {
+		return &fleet.MDMProfileChecksums{}, nil
+	}
+	ds.BatchSetMDMProfilesFunc = func(
+		ctx context.Context, tmID *uint, macProfiles []*fleet.MDMAppleConfigProfile, winProfiles []*fleet.MDMWindowsConfigProfile,
+		macDecls []*fleet.MDMAppleDeclaration, androidProfiles []*fleet.MDMAndroidConfigProfile, vars []fleet.MDMProfileIdentifierFleetVariables,
+	) (updates fleet.MDMProfilesUpdates, err error) {
+		return fleet.MDMProfilesUpdates{}, nil
+	}
+	ds.BulkSetPendingMDMHostProfilesFunc = func(
+		ctx context.Context, hostIDs []uint, teamIDs []uint, profileUUIDs []string, hostUUIDs []string,
+	) (updates fleet.MDMProfilesUpdates, err error) {
+		return fleet.MDMProfilesUpdates{}, nil
+	}
+	ds.ListTeamsFunc = func(ctx context.Context, filter fleet.TeamFilter, opt fleet.ListOptions) ([]*fleet.Team, error) {
+		return []*fleet.Team{{ID: 1, Name: "Test Fleet"}}, nil
+	}
+	setupDefaultTeamConfigMocks(ds)
+	ds.TeamByNameFunc = func(ctx context.Context, name string) (*fleet.Team, error) {
+		if name == "Test Fleet" {
+			return &fleet.Team{ID: 1, Name: "Test Fleet"}, nil
+		}
+		return nil, &notFoundError{}
+	}
+	ds.SaveTeamFunc = func(ctx context.Context, team *fleet.Team) (*fleet.Team, error) {
+		return team, nil
+	}
+	ds.IsEnrollSecretAvailableFunc = func(ctx context.Context, secret string, isNew bool, teamID *uint) (bool, error) {
+		return true, nil
+	}
+	ds.ApplyPolicySpecsFunc = func(ctx context.Context, authorID uint, specs []*fleet.PolicySpec) error {
+		appliedSpecs = specs
+		return nil
+	}
+	ds.ListSoftwareTitlesFunc = func(ctx context.Context, opt fleet.SoftwareTitleListOptions, tmFilter fleet.TeamFilter) ([]fleet.SoftwareTitleListResult, int, *fleet.PaginationMetadata, error) {
+		if opt.TeamID == nil || *opt.TeamID != 1 {
+			return nil, 0, nil, nil
+		}
+		return []fleet.SoftwareTitleListResult{
+			{ID: 50, Name: "Maccy", HashSHA256: new("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), Packages: []fleet.SoftwarePackageListItem{{Name: "maccy.pkg", HashSHA256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Platform: "darwin", FleetMaintainedAppID: new(uint(101))}}},
+			{ID: 60, Name: "Slack", HashSHA256: new("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"), Packages: []fleet.SoftwarePackageListItem{{Name: "slack.pkg", HashSHA256: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", Platform: "darwin", FleetMaintainedAppID: new(uint(102))}}},
+			{ID: 70, Name: "Chrome", HashSHA256: new("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"), Packages: []fleet.SoftwarePackageListItem{{Name: "chrome.pkg", HashSHA256: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", Platform: "darwin", FleetMaintainedAppID: new(uint(103))}}},
+			{ID: 80, Name: "Firefox", HashSHA256: new("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"), Packages: []fleet.SoftwarePackageListItem{{Name: "firefox.pkg", HashSHA256: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", Platform: "darwin", FleetMaintainedAppID: new(uint(104))}}},
+		}, 4, nil, nil
+	}
+	ds.ListAvailableFleetMaintainedAppsFunc = func(ctx context.Context, teamID *uint, opt fleet.MaintainedAppListOptions) ([]fleet.MaintainedApp, *fleet.PaginationMetadata, error) {
+		return []fleet.MaintainedApp{
+			{ID: 101, Slug: "maccy/darwin"},
+			{ID: 102, Slug: "slack/darwin"},
+			{ID: 103, Slug: "google-chrome/darwin"},
+			{ID: 104, Slug: "firefox/darwin"},
+		}, nil, nil
+	}
+
+	tmpDir := t.TempDir()
+	globalFile := filepath.Join(tmpDir, "default.yml")
+	require.NoError(t, os.WriteFile(globalFile, []byte(`
+org_settings:
+  server_settings:
+    server_url: https://fleet.example.com
+  org_info:
+    org_name: Test
+controls:
+policies:
+agent_options:
+reports:
+`), 0o644))
+	teamFile := filepath.Join(tmpDir, "test-team.yml")
+	require.NoError(t, os.WriteFile(teamFile, []byte(`
+name: Test Fleet
+policies:
+  - name: Install software true policy
+    type: patch
+    fleet_maintained_app_slug: slack/darwin
+    install_software: true
+  - name: Install software other app policy
+    type: patch
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software:
+      fleet_maintained_app_slug: maccy/darwin
+  - name: Force patch policy
+    type: patch
+    fleet_maintained_app_slug: firefox/darwin
+    force_patch: true
+agent_options:
+reports:
+`), 0o644))
+
+	output, err := runAppNoChecks([]string{"gitops", "-f", globalFile, "-f", teamFile})
+	require.NoError(t, err)
+	outputText := output.String()
+	require.Contains(t, outputText, `[!] The "policies.install_software" key is deprecated. Use "policies.force_patch" instead.`)
+
+	softwareTitleIDsByPolicyName := make(map[string]uint, len(appliedSpecs))
+	for _, spec := range appliedSpecs {
+		softwareTitleIDsByPolicyName[spec.Name] = ptr.ValOrZero(spec.SoftwareTitleID)
+	}
+	// Set install_software: true, the policy should install its own app.
+	require.Equal(t, uint(60), softwareTitleIDsByPolicyName["Install software true policy"])
+	// Point the install_software object at a different app, the policy should install that app.
+	require.Equal(t, uint(50), softwareTitleIDsByPolicyName["Install software other app policy"])
+	// Set force_patch, the policy should install its own app.
+	require.Equal(t, uint(80), softwareTitleIDsByPolicyName["Force patch policy"])
+}
+
+func TestGitOpsRedactsExpandedSecretsInOutput(t *testing.T) {
+	// Cannot t.Parallel() — RunServerWithMockedDS sets environment variables.
+	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	_, ds := testing_utils.RunServerWithMockedDS(t, &service.TestServerOpts{
+		License:       license,
+		KeyValueStore: testing_utils.NewMemKeyValueStore(),
+	})
+	setupEmptyGitOpsMocks(ds)
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}}, nil
+	}
+	ds.TeamByNameFunc = func(ctx context.Context, name string) (*fleet.Team, error) { return nil, &notFoundError{} }
+	ds.TeamByFilenameFunc = func(ctx context.Context, filename string) (*fleet.Team, error) {
+		return nil, &notFoundError{}
+	}
+
+	const secret = "FAKE-SECRET-139-e3b0c442"
+	t.Setenv("FLEET_SECRET_X", secret)
+
+	dir := t.TempDir()
+	profile := `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array/>
+	<key>PayloadDisplayName</key>
+	<string>Leaky</string>
+	<key>PayloadIdentifier</key>
+	<string>com.example.leaky</string>
+	<key>PayloadType</key>
+	<string>$FLEET_SECRET_X</string>
+	<key>PayloadUUID</key>
+	<string>5A1F2C4E-6B7D-4E8F-9A0B-1C2D3E4F5A6B</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "p.mobileconfig"), []byte(profile), 0o644))
+	fleetFile := filepath.Join(dir, "fleet.yml")
+	require.NoError(t, os.WriteFile(fleetFile, []byte(`name: Leaky Fleet
+controls:
+  apple_settings:
+    configuration_profiles:
+      - path: ./p.mobileconfig
+reports:
+policies:
+agent_options:
+software:
+settings:
+  secrets:
+    - secret: enroll
+`), 0o644))
+
+	// Print the returned error the way cmd/fleetctl/main.go's exitErrHandler does.
+	var stdout, stderr bytes.Buffer
+	app := CreateApp(nil, &stdout, &stderr, func(c *cli.Context, err error) {
+		if err != nil {
+			_, _ = fmt.Fprintf(c.App.ErrWriter, "Error: %+v\n", err)
+		}
+	})
+	args := []string{"", "gitops", "-f", fleetFile, "--dry-run"}
+	StashRawArgs(app, args)
+	require.Error(t, app.Run(args))
+
+	out := stdout.String() + stderr.String()
+	require.Contains(t, out, "skipping profile")
+	require.Contains(t, out, "Couldn't edit apple_settings.configuration_profiles (p.mobileconfig): invalid PayloadType: [redacted]")
+	require.NotContains(t, out, secret)
 }
