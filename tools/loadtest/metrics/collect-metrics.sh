@@ -2543,7 +2543,7 @@ fi
 CDN_PRICE_PER_GB=0.085
 INSTALLER_PATH="/api/fleet/orbit/software_install/package"
 EGRESS="{}"
-egress_hours=$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { h = s / 3600; printf "%.4f", (h < 1 ? 1 : h) }')
+egress_hours=$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { printf "%.4f", s / 3600 }')
 egress_repeat_min=$(awk -v h="$egress_hours" 'BEGIN { m = 2 * h; m = (m == int(m) ? m : int(m) + 1); print (m < 6 ? 6 : m) }')
 egress_notes=()
 
@@ -2640,8 +2640,9 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
   fi
 fi
 
-# Fleet hands out CloudFront URLs instead of serving the bytes when this is set; then the
-# access logs only see the small requests for the URLs.
+# Fleet hands out CloudFront URLs instead of serving the bytes when this is set. Orbit then
+# downloads from CloudFront and comes to Fleet only when that fails, so the logs see only those
+# fallbacks, as full downloads. Whatever the setting during the window, they count what Fleet served.
 egress_cdn=false
 if [[ -n "$FLEET_SERVICE" && "$ECS_LIVE" == true ]]; then
   fleet_td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$FLEET_SERVICE" --region "$REGION" \
@@ -2650,12 +2651,12 @@ if [[ -n "$FLEET_SERVICE" && "$ECS_LIVE" == true ]]; then
       --region "$REGION" --output json 2>/dev/null \
       | jq -e '[.taskDefinition.containerDefinitions[].environment[]? | select(.name == "FLEET_S3_SOFTWARE_INSTALLERS_CLOUDFRONT_URL" and .value != "")] | length > 0' >/dev/null; then
     egress_cdn=true
-    egress_notes+=("installers are served from CloudFront: the access logs don't see their bytes, so repeats aren't estimated")
+    egress_notes+=("installers are served from CloudFront now: the logs see only what Fleet served, so CloudFront's repeats aren't counted")
   fi
 fi
 
 # Repeats are unknown, not $0, when Fleet's logs see none of the downloads the access logs
-# saw (no debug logging), or behind CloudFront, where the average download is a redirect.
+# saw (no debug logging).
 EGRESS=$(jq -n --argjson alb "$egress_alb" --argjson hosts "$egress_hosts" --argjson hours "$egress_hours" \
   --argjson price "$CDN_PRICE_PER_GB" --argjson cdn "$egress_cdn" \
   --argjson notes "$(printf '%s\n' ${egress_notes[@]+"${egress_notes[@]}"} | jq -R . | jq -s 'map(select(. != ""))')" '
@@ -2663,7 +2664,7 @@ EGRESS=$(jq -n --argjson alb "$egress_alb" --argjson hosts "$egress_hosts" --arg
   ($alb.bytes // null) as $bytes
   | (if $alb != null and ($alb.requests // 0) > 0 then $alb.bytes / $alb.requests else null end) as $avg
   | ($hosts != null and ($hosts.downloads // 0) == 0 and ($alb.requests // 0) > 0) as $no_host_logs
-  | (if $hosts != null and $avg != null and ($cdn or $no_host_logs | not)
+  | (if $hosts != null and $avg != null and ($no_host_logs | not)
      then $hosts.repeating_downloads * $avg else null end) as $rbytes
   | (if $no_host_logs
      then $notes + ["Fleet logs show no installer downloads but the access logs show \($alb.requests) (debug logging off?): repeats not estimated"]

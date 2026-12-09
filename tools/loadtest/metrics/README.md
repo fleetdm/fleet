@@ -263,11 +263,11 @@ The verdict fails when `repeats_usd_per_day` is $50 or more (provisional); #5108
 thousands a day. osquery-perf's policies return random results, so continuous automations keep
 reinstalling on some hosts every hour even after a successful install: expect repeating hosts on
 a load test, and look at their cost. If Fleet hands out CloudFront URLs
-(`FLEET_S3_SOFTWARE_INSTALLERS_CLOUDFRONT_URL`), the bytes never reach the load balancer;
-`cloudfront_serves_installers` is `true` and the byte counts only cover the requests for the
-URLs. Load tests don't use CloudFront by default. Then, and when Fleet's logs show no installer
-downloads while the access logs do (debug logging off), `repeats_usd_per_day` is null and the
-check is skipped, with a note.
+(`FLEET_S3_SOFTWARE_INSTALLERS_CLOUDFRONT_URL`; `cloudfront_serves_installers` is `true` when the
+live task definition sets it), orbit downloads from CloudFront and falls back to Fleet only when
+that fails, so the counts cover only what Fleet itself served. Load tests don't use CloudFront by
+default. When Fleet's logs show no installer downloads while the access logs do (debug logging
+off), `repeats_usd_per_day` is null and the check is skipped, with a note.
 
 ### MDM runs
 
