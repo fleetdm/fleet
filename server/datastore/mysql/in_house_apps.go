@@ -291,6 +291,8 @@ WHERE
 		dest.Configuration = cfg
 	}
 
+	dest.HydrateIDAlias()
+
 	return &dest, nil
 }
 
