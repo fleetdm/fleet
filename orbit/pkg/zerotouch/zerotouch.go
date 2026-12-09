@@ -320,6 +320,12 @@ func Decide(rootDir string, requested bool, sys System) (bool, error) {
 		}
 		log.Info().Str("phase", string(st.Phase)).Bool("requested", requested).Msg("windows zero-touch: first start")
 	}
+	if requested && st.Phase == PhaseInactive {
+		// The zero-touch package turns off Shift+F10 for Windows setup, and otherwise only a zero-touch run turns it back on.
+		if err := sys.AllowShiftF10(); err != nil {
+			return false, fmt.Errorf("allow shift+f10: %w", err)
+		}
+	}
 	// After setup, and with a state that can't be read, the host isn't to be held again: a runner may still have cleanup
 	// to do (see NewRunner), but fleetd enrolls as a regular install.
 	return st.Phase != PhaseInactive && st.Phase != PhaseDone && st.Phase != phaseUnreadable, nil

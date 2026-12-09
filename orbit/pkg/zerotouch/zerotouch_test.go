@@ -279,9 +279,11 @@ func (h *harness) toSignIn() {
 func TestDecide(t *testing.T) {
 	t.Run("not requested", func(t *testing.T) {
 		root := t.TempDir()
-		active, err := Decide(root, false, &fakeSystem{inSetup: true})
+		sys := &fakeSystem{inSetup: true}
+		active, err := Decide(root, false, sys)
 		require.NoError(t, err)
 		require.False(t, active)
+		require.False(t, sys.shiftF10Allowed, "only the zero-touch package turns Shift+F10 off")
 		r, err := NewRunner(Options{RootDir: root}, &fakeClient{}, &fakeSystem{})
 		require.NoError(t, err)
 		require.Nil(t, r)
@@ -289,13 +291,17 @@ func TestDecide(t *testing.T) {
 
 	t.Run("installed after windows setup", func(t *testing.T) {
 		root := t.TempDir()
-		active, err := Decide(root, true, &fakeSystem{inSetup: false})
+		sys := &fakeSystem{inSetup: false}
+		active, err := Decide(root, true, sys)
 		require.NoError(t, err)
 		require.False(t, active)
+		require.True(t, sys.shiftF10Allowed, "no zero-touch run will remove the package's Shift+F10 file")
 		// The decision sticks, even if a later start sees Windows setup (it can't, but the flag could change).
-		active, err = Decide(root, true, &fakeSystem{inSetup: true})
+		sys = &fakeSystem{inSetup: true}
+		active, err = Decide(root, true, sys)
 		require.NoError(t, err)
 		require.False(t, active)
+		require.True(t, sys.shiftF10Allowed, "removed at every start, in case it failed before")
 	})
 
 	t.Run("windows setup check fails", func(t *testing.T) {
@@ -305,9 +311,11 @@ func TestDecide(t *testing.T) {
 
 	t.Run("during windows setup", func(t *testing.T) {
 		root := t.TempDir()
-		active, err := Decide(root, true, &fakeSystem{inSetup: true})
+		sys := &fakeSystem{inSetup: true}
+		active, err := Decide(root, true, sys)
 		require.NoError(t, err)
 		require.True(t, active)
+		require.False(t, sys.shiftF10Allowed, "Shift+F10 stays off during windows setup")
 		active, err = Decide(root, false, &fakeSystem{})
 		require.NoError(t, err)
 		require.True(t, active, "a started setup continues")
