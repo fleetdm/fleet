@@ -297,6 +297,42 @@ describe("Device User Page", () => {
 
       expect(screen.queryByText(REGULAR_DUP_MATCHER)).toBeNull();
     });
+    it.each([
+      [{ setup_only: "1" }, true],
+      [{ setup_only: "1", sign_in_screen: "1" }, false],
+    ])(
+      "shows the info button on a Windows setup page with query %o: %s",
+      async (query, showsInfo) => {
+        const host = createMockHost() as IHostDevice;
+        host.platform = "windows";
+
+        await setupTest(
+          { host },
+          {
+            setup_experience_results: {
+              software: [
+                {
+                  name: "step 1.msi",
+                  status: "pending",
+                  type: "software_installer",
+                },
+              ],
+              scripts: [],
+            },
+          },
+          { query }
+        );
+        await waitFor(() => {
+          expect(
+            screen.getByText(SETTING_UP_YOUR_DEVICE_MATCHER)
+          ).toBeInTheDocument();
+        });
+
+        expect(!!screen.queryByRole("button", { name: /Info/ })).toBe(
+          showsInfo
+        );
+      }
+    );
     it("renders the regular setup experience page if some software failed and macos_require_all_software is not true", async () => {
       const host = createMockHost() as IHostDevice;
       host.platform = "darwin";
