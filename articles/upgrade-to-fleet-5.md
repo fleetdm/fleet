@@ -162,6 +162,31 @@ Fleet 4 already supports reports with an `interval`, so change them before you u
 
 GitHub issue: [#54461](https://github.com/fleetdm/fleet/issues/54461)
 
+### Queries endpoints renamed to reports
+
+| Fleet 4 | Fleet 5 |
+|:--|:--|
+| `GET` and `POST /queries` | [`GET /reports`](https://fleetdm.com/docs/rest-api/rest-api#list-reports) and [`POST /reports`](https://fleetdm.com/docs/rest-api/rest-api#create-report) |
+| `GET` and `PATCH /queries/:id` | [`GET /reports/:id`](https://fleetdm.com/docs/rest-api/rest-api#get-report) and [`PATCH /reports/:id`](https://fleetdm.com/docs/rest-api/rest-api#update-report) |
+| `DELETE /queries/:name` and `DELETE /queries/id/:id` | [`DELETE /reports/:id`](https://fleetdm.com/docs/rest-api/rest-api#delete-report-by-id) |
+| `POST /queries/delete` | [`POST /reports/delete`](https://fleetdm.com/docs/rest-api/rest-api#delete-reports) |
+| `GET /queries/:id/report` | [`GET /reports/:id/report`](https://fleetdm.com/docs/rest-api/rest-api#get-report-data) |
+| `POST /queries/:id/run` | [`POST /reports/:id/run`](https://fleetdm.com/docs/rest-api/rest-api#run-live-report) |
+| `GET` and `POST /queries/run` | `GET` and [`POST /reports/run`](https://fleetdm.com/docs/rest-api/rest-api#run-live-report-ad-hoc) |
+| `POST /queries/run_by_identifiers`, `POST /queries/run_by_names`, and `POST /reports/run_by_names` | [`POST /reports/run_by_identifiers`](https://fleetdm.com/docs/rest-api/rest-api#run-live-report-by-target-name-ad-hoc) |
+| `GET` and `POST /spec/queries`, and `GET /spec/queries/:name` | `GET` and `POST /spec/reports`, and `GET /spec/reports/:name` |
+| `GET /hosts/:id/queries` and `GET /hosts/:id/queries/:report_id` | `GET /hosts/:id/reports` and [`GET /hosts/:id/reports/:report_id`](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-report-data) |
+
+The old paths return a `410` error that links to this guide.
+
+#### What to do
+
+Fleet 4 already supports the `/reports` endpoints, so change them before you upgrade. To delete reports, follow [Delete report by name removed](#delete-report-by-name-removed) instead, because Fleet 4 doesn't support `DELETE /reports/:id`.
+
+1. Search for the old paths: `grep -rnE '/queries\b|run_by_names' .`
+2. Replace `queries` with `reports` in each path, and `run_by_names` with `run_by_identifiers`. The request and response bodies are the same.
+3. If an API-only user can call `GET /queries/run`, Fleet gives it `GET /reports/run` when you upgrade. For the other endpoints, give your API-only users permission for the new endpoints.
+
 ### Reports can't target built-in labels
 
 | Fleet 4 | Fleet 5 |
@@ -187,7 +212,7 @@ GitHub issue: [#53800](https://github.com/fleetdm/fleet/issues/53800)
 | `PATCH /mdm/hosts/:id/unenroll` | [`DELETE /hosts/:id/mdm`](https://fleetdm.com/docs/rest-api/rest-api#turn-off-hosts-mdm) |
 | `POST /mdm/hosts/:id/lock` | [`POST /hosts/:id/lock`](https://fleetdm.com/docs/rest-api/rest-api#lock-host). Returns a `200` with a JSON body instead of an empty `204`. |
 | `POST /mdm/hosts/:id/wipe` | [`POST /hosts/:id/wipe`](https://fleetdm.com/docs/rest-api/rest-api#wipe-host). Returns a `200` with a JSON body instead of an empty `204`. |
-| `GET /mdm/hosts/:id/profiles` | [`GET /hosts/:id/configuration_profiles`](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-os-settings-configuration-profile) |
+| `GET /mdm/hosts/:id/profiles` | [`GET /hosts/:id`](https://fleetdm.com/docs/rest-api/rest-api#get-host). The host's profiles are in `mdm.profiles`. `GET /hosts/:id/configuration_profiles` still works but is deprecated: it returns every profile on the host's fleet, not only the host's. |
 | `GET /mdm/hosts/:id/encryption_key` | [`GET /hosts/:id/encryption_key`](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-disk-encryption-key) |
 | `GET /mdm/disk_encryption/summary` (and `/mdm/apple/filevault/summary`) | [`GET /disk_encryption`](https://fleetdm.com/docs/rest-api/rest-api#get-disk-encryption-status). For `/mdm/apple/filevault/summary`, each status is an object with `macos`, `windows`, and `linux` counts instead of a number. |
 | `PATCH /mdm/apple/settings` | [`POST /disk_encryption`](https://fleetdm.com/docs/rest-api/rest-api#update-disk-encryption) |
@@ -298,7 +323,7 @@ GitHub issue: [#53272](https://github.com/fleetdm/fleet/issues/53272)
 | `enable_release_device_manually` under `mdm.setup_experience` in the same endpoints, and in [Update setup experience](https://fleetdm.com/docs/rest-api/rest-api#update-setup-experience) | `apple_enable_release_device_manually` |
 | `manual_agent_install` under `mdm.setup_experience` in the same endpoints, and in [Update setup experience](https://fleetdm.com/docs/rest-api/rest-api#update-setup-experience) | `macos_manual_agent_install` |
 | `script` under `mdm.setup_experience` in the same endpoints | `macos_script`. Deprecated, and removed in Fleet 6. See [Setup experience script deprecated](#setup-experience-script-deprecated). |
-| `mdm.macos_setup` (bootstrap package status) in [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host), [Get host by identifier](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-identifier), and [Get host by Fleet Desktop token](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-fleet-desktop-token) | Removed. Read `mdm.setup_experience`, which has the same keys. |
+| `mdm.macos_setup` (bootstrap package status) in [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host), [Get host by identifier](https://github.com/fleetdm/fleet/blob/v4.96.0/docs/API/rest-api.md#get-host-by-identifier), and [Get host by Fleet Desktop token](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-fleet-desktop-token) | Removed. Read `mdm.setup_experience`, which has the same keys. |
 
 #### What to do
 
@@ -401,7 +426,7 @@ GitHub issue: [#53872](https://github.com/fleetdm/fleet/issues/53872)
 | `queries` and `inherited_query_count` in [List reports](https://fleetdm.com/docs/rest-api/rest-api#list-reports) | `reports` and `inherited_report_count` |
 | `query` (the object that holds the report) in [Get report](https://fleetdm.com/docs/rest-api/rest-api#get-report), [Create report](https://fleetdm.com/docs/rest-api/rest-api#create-report), and [Update report](https://fleetdm.com/docs/rest-api/rest-api#update-report) | `report` |
 | `host_hostname` in each row of live report results | Removed. Read `host_display_name` from the row, or the result's `host` object. |
-| `query_stats`, `scheduled_query_name`, `scheduled_query_id`, and `query_name` under `pack_stats` in [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host), [Get host by identifier](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-identifier), and [Get host by Fleet Desktop token](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-fleet-desktop-token) | `report_stats`, `scheduled_report_name`, `scheduled_report_id`, and `report_name` |
+| `query_stats`, `scheduled_query_name`, `scheduled_query_id`, and `query_name` under `pack_stats` in [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host), [Get host by identifier](https://github.com/fleetdm/fleet/blob/v4.96.0/docs/API/rest-api.md#get-host-by-identifier), and [Get host by Fleet Desktop token](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-fleet-desktop-token) | `report_stats`, `scheduled_report_name`, `scheduled_report_id`, and `report_name` |
 
 #### What to do
 
@@ -450,7 +475,7 @@ GitHub issue: [#53926](https://github.com/fleetdm/fleet/issues/53926)
 | Fleet 4 | Fleet 5 |
 |:--|:--|
 | `mdm.macos_settings` in [Get configuration](https://fleetdm.com/docs/rest-api/rest-api#get-configuration), [Update configuration](https://fleetdm.com/docs/rest-api/rest-api#update-configuration), and [Update fleet](https://fleetdm.com/docs/rest-api/rest-api#update-fleet) | `mdm.apple_settings` |
-| `mdm.macos_settings` (disk encryption status) in [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host), [Get host by identifier](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-identifier), and [Get host by Fleet Desktop token](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-fleet-desktop-token) | `mdm.apple_settings` |
+| `mdm.macos_settings` (disk encryption status) in [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host), [Get host by identifier](https://github.com/fleetdm/fleet/blob/v4.96.0/docs/API/rest-api.md#get-host-by-identifier), and [Get host by Fleet Desktop token](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-fleet-desktop-token) | `mdm.apple_settings` |
 
 `macos_settings` in [Update disk encryption](https://fleetdm.com/docs/rest-api/rest-api#update-disk-encryption) doesn't change.
 
@@ -487,7 +512,7 @@ GitHub issue: [#53926](https://github.com/fleetdm/fleet/issues/53926)
 
 | Fleet 4 | Fleet 5 |
 |:--|:--|
-| `os_version` includes the OS name (for example `macOS 15.2`), and there's no `os_name` in host responses | Separate `os_name` and `os_version` keys in the hosts returned by [List hosts](https://fleetdm.com/docs/rest-api/rest-api#list-hosts), [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host), [Get host by identifier](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-identifier), [Get host by Fleet Desktop token](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-fleet-desktop-token), [Get host's device health report](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-device-health-report), [List label's hosts](https://fleetdm.com/docs/rest-api/rest-api#list-labels-hosts), and [Search targets](https://fleetdm.com/docs/rest-api/rest-api#search-targets), and as columns in [Get hosts report in CSV](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-report-in-csv). For example, `"os_name": "macOS"` and `"os_version": "15.2"`, or `"os_name": "Windows 11 Home Single Language 23H2"` and `"os_version": "10.0.22631.5335"`. |
+| `os_version` includes the OS name (for example `macOS 15.2`), and there's no `os_name` in host responses | Separate `os_name` and `os_version` keys in the hosts returned by [List hosts](https://fleetdm.com/docs/rest-api/rest-api#list-hosts), [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host), [Get host by identifier](https://github.com/fleetdm/fleet/blob/v4.96.0/docs/API/rest-api.md#get-host-by-identifier), [Get host by Fleet Desktop token](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-fleet-desktop-token), [Get host's device health report](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-device-health-report), [List label's hosts](https://fleetdm.com/docs/rest-api/rest-api#list-labels-hosts), and [Search targets](https://fleetdm.com/docs/rest-api/rest-api#search-targets), and as columns in [Get hosts report in CSV](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-report-in-csv). For example, `"os_name": "macOS"` and `"os_version": "15.2"`, or `"os_name": "Windows 11 Home Single Language 23H2"` and `"os_version": "10.0.22631.5335"`. |
 | Windows OS names start with "Microsoft" (for example `Microsoft Windows 11 Pro 23H2`) in the `os_name` filter, and in `name` and `name_only` in [List operating systems](https://fleetdm.com/docs/rest-api/rest-api#list-operating-systems) and [Get operating system version](https://fleetdm.com/docs/rest-api/rest-api#get-operating-system-version) | Windows OS names don't include "Microsoft" (for example `Windows 11 Pro 23H2`), including in the `os_name` filter and in `os_name` in List operating systems and Get operating system version |
 | `name` (name and version, for example `macOS 14.1.2`), `name_only` (name only), and `version` for each operating system in [List operating systems](https://fleetdm.com/docs/rest-api/rest-api#list-operating-systems), [Get operating system version](https://fleetdm.com/docs/rest-api/rest-api#get-operating-system-version), and the `os_versions` in [Get vulnerability](https://fleetdm.com/docs/rest-api/rest-api#get-vulnerability). `order_key=version` in List operating systems | `os_name` and `os_version`. For example, `"os_name": "macOS"` and `"os_version": "14.1.2"`. `name` and `name_only` are removed. `order_key=os_version` sorts in the same order |
 | CachyOS, Omarchy, and Arch Linux ARM hosts are all counted in the `Arch Linux` operating system in List operating systems and **Software > OS** | CachyOS and Omarchy each have their own operating system. Arch Linux ARM hosts are still counted in `Arch Linux` |
@@ -603,7 +628,9 @@ Make these changes before you upgrade.
 - Change `centos` and `ubuntu` label platforms to `linux`.
   - If you don't, Fleet 5 changes them to `linux` for you.
 - Identify hosts in manual labels by `hardware_serial` or `uuid`, or pass their IDs in `host_ids`.
-  - Fleet 5 ignores a `hostname`, `node_key`, or `osquery_host_id` in `hosts`.
+  - Fleet 5 doesn't match a `hostname`, `node_key`, or `osquery_host_id` in `hosts`, and doesn't return an error.
+  - [Update label](https://fleetdm.com/docs/rest-api/rest-api#update-label) replaces the label's hosts with the hosts that match. Hosts you list by these identifiers are removed from the label.
+  - If nothing in `hosts` matches, Update label removes every host from the label. In Fleet 4, it left the label's hosts unchanged.
 
 A label with the `linux` platform runs its query on every Linux host. Its current hosts stay, but it can add hosts running other Linux distributions if its query matches them.
 
@@ -1123,7 +1150,9 @@ Make these changes before you upgrade.
 
 - Change `centos` and `ubuntu` label platforms to `linux`.
   - Fleet 5 GitOps runs fail on `centos` or `ubuntu`.
-- Identify hosts in manual labels by something other than `hostname`.
+- Identify hosts in manual labels by hardware serial, UUID, or host ID instead of `hostname`.
+  - The first GitOps run after you upgrade removes hosts listed by `hostname` from the label. The run succeeds without an error or warning.
+  - Profiles, software, and policies scoped to the label no longer apply to those hosts.
 
 A label with the `linux` platform runs its query on every Linux host. Its current hosts stay, but it can add hosts running other Linux distributions if its query matches them.
 
@@ -1535,6 +1564,20 @@ GitHub issue: [#54190](https://github.com/fleetdm/fleet/issues/54190)
    - Data still waiting in Redis when you upgrade is dropped and corrected on the next check-in.
 
 GitHub issue: [#54009](https://github.com/fleetdm/fleet/issues/54009)
+
+### upgrades.allow_missing_migrations removed
+
+| Fleet 4 | Fleet 5 |
+|:--|:--|
+| `upgrades.allow_missing_migrations` (`FLEET_UPGRADES_ALLOW_MISSING_MIGRATIONS`) lets `fleet serve` start before `fleet prepare db` has run all database migrations | Removed. `fleet serve` doesn't start until all migrations have run. |
+
+#### What to do
+
+1. Remove the option from your server configuration before you upgrade.
+   - Fleet 5 doesn't start if it's still set as a config file key, environment variable, or command-line flag, even if the value is `false`.
+2. [Run `fleet prepare db`](https://fleetdm.com/docs/deploy/upgrading-fleet#prepare-the-database) before you start any Fleet 5 server.
+
+GitHub issue: [#60443](https://github.com/fleetdm/fleet/issues/60443)
 
 ### osquery_min_software_last_opened_at_diff removed
 

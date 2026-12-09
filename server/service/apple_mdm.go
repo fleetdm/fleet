@@ -2274,6 +2274,9 @@ func (mdmAppleAccountEnrollRequest) DecodeRequest(ctx context.Context, r *http.R
 			InternalErr: err,
 		}
 	}
+	if err := cryptoutil.ValidateCertPublicKeys(p7.Certificates); err != nil {
+		return nil, &fleet.BadRequestError{Message: "invalid request body", InternalErr: err}
+	}
 
 	deviceInfo := fleet.MDMAppleAccountDrivenUserEnrollDeviceInfo{}
 
@@ -8638,6 +8641,9 @@ func (mdmAppleOTARequest) DecodeRequest(ctx context.Context, r *http.Request) (i
 			Message:     "invalid request body",
 			InternalErr: err,
 		}
+	}
+	if err := cryptoutil.ValidateCertPublicKeys(p7.Certificates); err != nil {
+		return nil, &fleet.BadRequestError{Message: "invalid request body", InternalErr: err}
 	}
 
 	var request mdmAppleOTARequest

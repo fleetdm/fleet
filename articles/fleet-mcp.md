@@ -55,19 +55,16 @@ curl -X POST https://fleet.example.com/api/v1/fleet/users/api_only \
     "api_endpoints": [
       {"method": "POST", "path": "/api/v1/fleet/mcp"},
       {"method": "GET", "path": "/api/v1/fleet/fleets"},
-      {"method": "GET", "path": "/api/v1/fleet/fleets/:fleet_id/policies/:policy_id"},
-      {"method": "GET", "path": "/api/v1/fleet/fleets/:id/policies"},
-      {"method": "GET", "path": "/api/v1/fleet/global/policies"},
-      {"method": "GET", "path": "/api/v1/fleet/global/policies/:id"},
       {"method": "GET", "path": "/api/v1/fleet/host_summary"},
       {"method": "GET", "path": "/api/v1/fleet/hosts"},
       {"method": "GET", "path": "/api/v1/fleet/hosts/:id"},
       {"method": "POST", "path": "/api/v1/fleet/hosts/:id/query"},
       {"method": "GET", "path": "/api/v1/fleet/hosts/:id/software"},
       {"method": "GET", "path": "/api/v1/fleet/hosts/count"},
-      {"method": "GET", "path": "/api/v1/fleet/hosts/identifier/:identifier"},
       {"method": "GET", "path": "/api/v1/fleet/labels"},
       {"method": "GET", "path": "/api/v1/fleet/labels/:id/hosts"},
+      {"method": "GET", "path": "/api/v1/fleet/policies"},
+      {"method": "GET", "path": "/api/v1/fleet/policies/:id"},
       {"method": "GET", "path": "/api/v1/fleet/reports"},
       {"method": "POST", "path": "/api/v1/fleet/reports/run"},
       {"method": "GET", "path": "/api/v1/fleet/software/titles"},
@@ -93,22 +90,22 @@ Your AI tool only sees the tools whose endpoints the user is allowed to call. To
 | `get_aggregate_platforms` | Counts hosts by platform | Get hosts summary |
 | `get_endpoints` | Lists hosts, with filters | List fleets, List hosts, Count hosts, Get host, List labels, List label's hosts |
 | `get_fleets` | Lists fleets | List fleets |
-| `get_host` | Gets a host's details | List hosts, Get host, Get host by identifier |
-| `get_host_policies` | Gets a host's policy results | List hosts, Get host, Get host by identifier |
-| `get_host_users` | Lists a host's local user accounts | List hosts, Get host, Get host by identifier |
+| `get_host` | Gets a host's details | List hosts, Get host |
+| `get_host_policies` | Gets a host's policy results | List hosts, Get host |
+| `get_host_users` | Lists a host's local user accounts | List hosts, Get host |
 | `get_labels` | Lists labels | List labels |
 | `get_osquery_schema` | Gets osquery table schemas | None |
-| `get_policies` | Lists policies with pass and fail counts | List fleets, List fleet-level policies, List policies (`GET /api/v1/fleet/global/policies`) |
-| `get_policy_compliance` | Gets a policy's pass and fail counts | List fleets, Get fleet-level policy, Get policy |
+| `get_policies` | Lists policies with pass and fail counts | List fleets, List policies |
+| `get_policy_compliance` | Gets a policy's pass and fail counts | List fleets, Get policy |
 | `get_policy_hosts` | Lists the hosts that pass or fail a policy | List fleets, List hosts, List labels, List label's hosts |
 | `get_queries` | Lists reports | List fleets, List reports |
-| `get_software` | Lists software inventory | List fleets, List hosts, Get host, List host's software, Get host by identifier, List software titles |
+| `get_software` | Lists software inventory | List fleets, List hosts, Get host, List host's software, List software titles |
 | `get_total_system_count` | Counts hosts | Count hosts |
 | `get_vetted_queries` | Gets vetted CIS policy queries | None |
 | `get_vulnerability_hosts` | Lists the hosts affected by a CVE | List fleets, List hosts, List software titles, Get software title |
 | `get_vulnerability_impact` | Counts the hosts affected by a CVE | List hosts, Count hosts, List software titles, Get software title |
-| `prepare_live_query` | Checks targets and gets the schema before a live report | List fleets, List hosts, Get host, Get host by identifier, List labels, List label's hosts, List software titles, Get software title |
-| `run_live_query` | Runs a live report | List fleets, List hosts, Get host, Get host by identifier, List labels, List label's hosts, List software titles, Get software title, Run live query on host (ad hoc), Run live report (async) |
+| `prepare_live_query` | Checks targets and gets the schema before a live report | List fleets, List hosts, Get host, List labels, List label's hosts, List software titles, Get software title |
+| `run_live_query` | Runs a live report | List fleets, List hosts, Get host, List labels, List label's hosts, List software titles, Get software title, Run live query on host (ad hoc), Run live report (async) |
 
 Live report results stream over a WebSocket, which isn't subject to endpoint restrictions, so there's nothing else to allow.
 

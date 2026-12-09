@@ -360,6 +360,7 @@ import EclipseTemurinJre8 from "./png/EclipseTemurinJre8.png";
 import EclipseTemurinJre11 from "./png/EclipseTemurinJre11.png";
 import EclipseTemurinJre17 from "./png/EclipseTemurinJre17.png";
 import EclipseTemurinJre21 from "./png/EclipseTemurinJre21.png";
+import Edrawings from "./png/Edrawings.png";
 import Egnyte from "./png/Egnyte.png";
 import EgnyteWebedit from "./png/EgnyteWebedit.png";
 import Electronmail from "./png/Electronmail.png";
@@ -462,6 +463,7 @@ import Gitify from "./png/Gitify.png";
 import GitKraken from "./png/GitKraken.png";
 import GitupApp from "./png/GitupApp.png";
 import Glean from "./png/Glean.png";
+import GlpiAgent from "./png/GlpiAgent.png";
 import Glyphs from "./png/Glyphs.png";
 import Gnupg from "./png/Gnupg.png";
 import Go2Shell from "./png/Go2Shell.png";
@@ -542,6 +544,7 @@ import ImazingConverter from "./png/ImazingConverter.png";
 import ImazingHeicConverter from "./png/ImazingHeicConverter.png";
 import IMazingProfileEditor from "./png/IMazingProfileEditor.png";
 import Imhex from "./png/Imhex.png";
+import InfixPdfEditor from "./png/InfixPdfEditor.png";
 import Inkscape from "./png/Inkscape.png";
 import InputSourcePro from "./png/InputSourcePro.png";
 import Insomnia from "./png/Insomnia.png";
@@ -581,6 +584,7 @@ import KeeperPasswordManager from "./png/KeeperPasswordManager.png";
 import Keepingyouawake from "./png/Keepingyouawake.png";
 import Keeweb from "./png/Keeweb.png";
 import Keka from "./png/Keka.png";
+import KensingtonKonnect from "./png/KensingtonKonnect.png";
 import Keyboardcleantool from "./png/Keyboardcleantool.png";
 import KeyboardCowboy from "./png/KeyboardCowboy.png";
 import KeyboardMaestro from "./png/KeyboardMaestro.png";
@@ -599,6 +603,7 @@ import Kreya from "./png/Kreya.png";
 import Krisp from "./png/Krisp.png";
 import Krita from "./png/Krita.png";
 import Ksnip from "./png/Ksnip.png";
+import Langflow from "./png/Langflow.png";
 import Lapce from "./png/Lapce.png";
 import LassoApp from "./png/LassoApp.png";
 import LastPass from "./png/LastPass.png";
@@ -674,7 +679,9 @@ import MenubarStats from "./png/MenubarStats.png";
 import Menubarx from "./png/Menubarx.png";
 import MerlinProject from "./png/MerlinProject.png";
 import Microsoft365Copilot from "./png/Microsoft365Copilot.png";
+import MicrosoftAccessDatabaseEngine2016 from "./png/MicrosoftAccessDatabaseEngine2016.png";
 import MicrosoftAutoUpdate from "./png/MicrosoftAutoUpdate.png";
+import MicrosoftAzureCli from "./png/MicrosoftAzureCli.png";
 import MicrosoftAzureStorageExplorer from "./png/MicrosoftAzureStorageExplorer.png";
 import MicrosoftCopilot from "./png/MicrosoftCopilot.png";
 import MicrosoftDefender from "./png/MicrosoftDefender.png";
@@ -760,6 +767,7 @@ import NoTunes from "./png/noTunes.png";
 import NounProject from "./png/NounProject.png";
 import Nova from "./png/Nova.png";
 import Novabench from "./png/Novabench.png";
+import Nswagstudio from "./png/Nswagstudio.png";
 import Nucleo from "./png/Nucleo.png";
 import Nudge from "./png/Nudge.png";
 import Numi from "./png/Numi.png";
@@ -793,6 +801,7 @@ import Openinterminal from "./png/Openinterminal.png";
 import Openlens from "./png/Openlens.png";
 import Openmtp from "./png/Openmtp.png";
 import Openrefine from "./png/Openrefine.png";
+import OpensslLight from "./png/OpensslLight.png";
 import Openvpn from "./png/Openvpn.png";
 import OpenvpnConnect from "./png/OpenvpnConnect.png";
 import Opera from "./png/Opera.png";
@@ -815,6 +824,7 @@ import Pastebot from "./png/Pastebot.png";
 import Pcoipclient from "./png/Pcoipclient.png";
 import Pd from "./png/Pd.png";
 import Pdf24Creator from "./png/Pdf24Creator.png";
+import PdfArranger from "./png/PdfArranger.png";
 import PdfExpert from "./png/PdfExpert.png";
 import PdfPals from "./png/PdfPals.png";
 import PdfsamBasic from "./png/PdfsamBasic.png";
@@ -869,6 +879,7 @@ import Privileges from "./png/Privileges.png";
 import Prizmo from "./png/Prizmo.png";
 import Processing from "./png/Processing.png";
 import Processspy from "./png/Processspy.png";
+import Projectlibre from "./png/Projectlibre.png";
 import Pronotes from "./png/Pronotes.png";
 import ProtonDrive from "./png/ProtonDrive.png";
 import ProtonMail from "./png/ProtonMail.png";
@@ -879,6 +890,7 @@ import ProtonVpn from "./png/ProtonVpn.png";
 import Protopie from "./png/Protopie.png";
 import Proxifier from "./png/Proxifier.png";
 import Proxyman from "./png/Proxyman.png";
+import PrtgDesktop from "./png/PrtgDesktop.png";
 import Pulsar from "./png/Pulsar.png";
 import Purevpn from "./png/Purevpn.png";
 import Putty from "./png/Putty.png";
@@ -886,6 +898,7 @@ import PyCharm from "./png/PyCharm.png";
 import PyCharmCe from "./png/PyCharmCe.png";
 import Python313 from "./png/Python313.png";
 import Python314 from "./png/Python314.png";
+import PythonInstallManager from "./png/PythonInstallManager.png";
 import Qalculate from "./png/Qalculate.png";
 import Qemu from "./png/Qemu.png";
 import Qgis from "./png/Qgis.png";
@@ -917,6 +930,8 @@ import Reflector from "./png/Reflector.png";
 import RemindersMenubar from "./png/RemindersMenubar.png";
 import RemoteBuddy from "./png/RemoteBuddy.png";
 import RemoteDesktopManager from "./png/RemoteDesktopManager.png";
+import RemoteUtilitiesViewer from "./png/RemoteUtilitiesViewer.png";
+import Renderdoc from "./png/Renderdoc.png";
 import Reqable from "./png/Reqable.png";
 import Requestly from "./png/Requestly.png";
 import Resharper from "./png/Resharper.png";
@@ -942,9 +957,12 @@ import Rtools from "./png/Rtools.png";
 import RubyMine from "./png/RubyMine.png";
 import Runjs from "./png/Runjs.png";
 import RustDesk from "./png/RustDesk.png";
+import RustMsvc from "./png/RustMsvc.png";
 import RustRover from "./png/RustRover.png";
+import Rvtools from "./png/Rvtools.png";
 import Sabnzbd from "./png/Sabnzbd.png";
 import SafeExamBrowser from "./png/SafeExamBrowser.png";
+import Saml2aws from "./png/Saml2aws.png";
 import SandboxiePlus from "./png/SandboxiePlus.png";
 import Sanesidebuttons from "./png/Sanesidebuttons.png";
 import Santa from "./png/Santa.png";
@@ -991,8 +1009,11 @@ import Smoothscroll from "./png/Smoothscroll.png";
 import Smultron from "./png/Smultron.png";
 import Snagit from "./png/Snagit.png";
 import Snapmotion from "./png/Snapmotion.png";
+import Snoop from "./png/Snoop.png";
+import SnowflakeCli from "./png/SnowflakeCli.png";
 import SnowflakeSnowsql from "./png/SnowflakeSnowsql.png";
 import Sococo from "./png/Sococo.png";
+import SonicPi from "./png/SonicPi.png";
 import SonicVisualiser from "./png/SonicVisualiser.png";
 import SonicwallNetextender from "./png/SonicwallNetextender.png";
 import Sonobus from "./png/Sonobus.png";
@@ -1011,10 +1032,12 @@ import SpitfireAudio from "./png/SpitfireAudio.png";
 import SplashtopBusiness from "./png/SplashtopBusiness.png";
 import SplashtopStreamer from "./png/SplashtopStreamer.png";
 import Splice from "./png/Splice.png";
+import SplunkUniversalForwarder from "./png/SplunkUniversalForwarder.png";
 import Spokenly from "./png/Spokenly.png";
 import Spotify from "./png/Spotify.png";
 import SpringToolsForEclipse from "./png/SpringToolsForEclipse.png";
 import Spyder from "./png/Spyder.png";
+import Sqlcmd from "./png/Sqlcmd.png";
 import Sqlectron from "./png/Sqlectron.png";
 import SqlproForMssql from "./png/SqlproForMssql.png";
 import SqlproForMysql from "./png/SqlproForMysql.png";
@@ -1033,6 +1056,7 @@ import Stellarium from "./png/Stellarium.png";
 import Stillcolor from "./png/Stillcolor.png";
 import StirlingPdf from "./png/StirlingPdf.png";
 import Stretchly from "./png/Stretchly.png";
+import StylusLabsWrite from "./png/StylusLabsWrite.png";
 import SublimeMerge from "./png/SublimeMerge.png";
 import SublimeText from "./png/SublimeText.png";
 import Supercollider from "./png/Supercollider.png";
@@ -1040,6 +1064,7 @@ import Superhuman from "./png/Superhuman.png";
 import SuperhumanDocs from "./png/SuperhumanDocs.png";
 import Superkey from "./png/Superkey.png";
 import SuperProductivity from "./png/SuperProductivity.png";
+import Superputty from "./png/Superputty.png";
 import Superset from "./png/Superset.png";
 import Superwhisper from "./png/Superwhisper.png";
 import Supportcompanion from "./png/Supportcompanion.png";
@@ -1054,6 +1079,7 @@ import Sync from "./png/Sync.png";
 import Syncmate from "./png/Syncmate.png";
 import Syncovery from "./png/Syncovery.png";
 import SyncthingApp from "./png/SyncthingApp.png";
+import SynologyActiveBackupForBusinessAgent from "./png/SynologyActiveBackupForBusinessAgent.png";
 import SynologyDriveClient from "./png/SynologyDriveClient.png";
 import SyntaxHighlight from "./png/SyntaxHighlight.png";
 import T3Code from "./png/T3Code.png";
@@ -1064,6 +1090,7 @@ import TableauReader from "./png/TableauReader.png";
 import TablePlus from "./png/TablePlus.png";
 import Tabtab from "./png/Tabtab.png";
 import Tailscale from "./png/Tailscale.png";
+import Talkdesk from "./png/Talkdesk.png";
 import Taskade from "./png/Taskade.png";
 import Taskbar from "./png/Taskbar.png";
 import Teacode from "./png/Teacode.png";
@@ -1071,6 +1098,7 @@ import Telegram from "./png/Telegram.png";
 import TeleportConnect from "./png/TeleportConnect.png";
 import Terminal from "./png/Terminal.png";
 import Termius from "./png/Termius.png";
+import Testfully from "./png/Testfully.png";
 import TexLiveUtility from "./png/TexLiveUtility.png";
 import Texmaker from "./png/Texmaker.png";
 import Texshop from "./png/Texshop.png";
@@ -1121,12 +1149,15 @@ import UnityHub from "./png/UnityHub.png";
 import UnnaturalScrollWheels from "./png/UnnaturalScrollWheels.png";
 import Updf from "./png/Updf.png";
 import Upscayl from "./png/Upscayl.png";
+import UrbackupClient from "./png/UrbackupClient.png";
 import UsageApp from "./png/UsageApp.png";
 import Utm from "./png/Utm.png";
+import Uvtools from "./png/Uvtools.png";
 import Vagrant from "./png/Vagrant.png";
 import Vanilla from "./png/Vanilla.png";
 import VcRedistX64 from "./png/VcRedistX64.png";
 import Vellum from "./png/Vellum.png";
+import Veracrypt from "./png/Veracrypt.png";
 import VernierSpectralAnalysis from "./png/VernierSpectralAnalysis.png";
 import Versions from "./png/Versions.png";
 import Via from "./png/Via.png";
@@ -1169,6 +1200,7 @@ import WillowVoice from "./png/WillowVoice.png";
 import Windirstat from "./png/Windirstat.png";
 import Windowkeys from "./png/Windowkeys.png";
 import WindowsApp from "./png/WindowsApp.png";
+import WindowsExporter from "./png/WindowsExporter.png";
 import Windscribe from "./png/Windscribe.png";
 import Windsurf from "./png/Windsurf.png";
 import Winlogbeat from "./png/Winlogbeat.png";
@@ -1186,6 +1218,7 @@ import Workflowy from "./png/Workflowy.png";
 import WorksheetCrafter from "./png/WorksheetCrafter.png";
 import Workspaces from "./png/Workspaces.png";
 import WrikeForMac from "./png/WrikeForMac.png";
+import Wsl from "./png/Wsl.png";
 import Xca from "./png/Xca.png";
 import XCreds from "./png/XCreds.png";
 import Xld from "./png/Xld.png";
@@ -1194,6 +1227,7 @@ import Xmplify from "./png/Xmplify.png";
 import Xnapper from "./png/Xnapper.png";
 import Xnconvert from "./png/Xnconvert.png";
 import Xnviewmp from "./png/Xnviewmp.png";
+import Xpipe from "./png/Xpipe.png";
 import Xquartz from "./png/Xquartz.png";
 import Yaak from "./png/Yaak.png";
 import Yacreader from "./png/Yacreader.png";
@@ -1201,6 +1235,7 @@ import Yarn from "./png/Yarn.png";
 import Yattee from "./png/Yattee.png";
 import YtMusic from "./png/YtMusic.png";
 import YubicoAuthenticator from "./png/YubicoAuthenticator.png";
+import YubicoPivTool from "./png/YubicoPivTool.png";
 import YubikeyManager from "./png/YubikeyManager.png";
 import Zappy from "./png/Zappy.png";
 import Zeal from "./png/Zeal.png";
@@ -1440,6 +1475,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "citrix workspace": CitrixWorkspace,
   "citrix workspace ltsr": CitrixWorkspace,
   claude: Claude,
+  "claude devtools": ClaudeDevtools,
   "claude-devtools": ClaudeDevtools,
   cleanclip: Cleanclip,
   cleanmymac: CleanMyMac,
@@ -1597,6 +1633,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "eclipse temurin jre 21": EclipseTemurinJre21,
   "eclipse temurin jre 8": EclipseTemurinJre8,
   edge: MicrosoftEdge,
+  edrawings: Edrawings,
   edrawmax: WondershareEdrawmax,
   egnyte: Egnyte,
   "egnyte webedit": EgnyteWebedit,
@@ -1619,6 +1656,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "ente auth": EnteAuth,
   "epic games launcher": EpicGames,
   equinox: Equinox,
+  etcher: BalenaEtcher,
   etrecheck: Etrecheckpro,
   evernote: Evernote,
   exifrenamer: Exifrenamer,
@@ -1698,6 +1736,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   gitkraken: GitKraken,
   gitup: GitupApp,
   glean: Glean,
+  "glpi agent": GlpiAgent,
   glyphs: Glyphs,
   "gnu privacy guard": Gnupg,
   go: Go,
@@ -1785,6 +1824,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "imazing heic converter": ImazingHeicConverter,
   "imazing profile editor": IMazingProfileEditor,
   imhex: Imhex,
+  "infix pdf editor": InfixPdfEditor,
   inkscape: Inkscape,
   "input source pro": InputSourcePro,
   insomnia: Insomnia,
@@ -1824,6 +1864,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   keepingyouawake: Keepingyouawake,
   keeweb: Keeweb,
   keka: Keka,
+  "kensington konnect": KensingtonKonnect,
   "keyboard cowboy": KeyboardCowboy,
   "keyboard maestro": KeyboardMaestro,
   keyboardcleantool: Keyboardcleantool,
@@ -1842,6 +1883,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   krisp: Krisp,
   krita: Krita,
   ksnip: Ksnip,
+  langflow: Langflow,
   lapce: Lapce,
   lasso: LassoApp,
   "last window quits": LastWindowQuits,
@@ -1919,8 +1961,10 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "microsoft .net runtime": MicrosoftDotnetRuntime,
   "microsoft .net sdk": MicrosoftDotnetRuntime,
   "microsoft 365 copilot": Microsoft365Copilot,
+  "microsoft access database engine 2016": MicrosoftAccessDatabaseEngine2016,
   "microsoft auto update": MicrosoftAutoUpdate,
   "microsoft autoupdate": MicrosoftAutoUpdate,
+  "microsoft azure cli": MicrosoftAzureCli,
   "microsoft azure storage explorer": MicrosoftAzureStorageExplorer,
   "microsoft copilot": MicrosoftCopilot,
   "microsoft defender": MicrosoftDefender,
@@ -2020,6 +2064,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "noun project": NounProject,
   nova: Nova,
   novabench: Novabench,
+  nswagstudio: Nswagstudio,
   nucleo: Nucleo,
   nudge: Nudge,
   numi: Numi,
@@ -2054,6 +2099,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   openlens: Openlens,
   openmtp: Openmtp,
   openrefine: Openrefine,
+  "openssl light": OpensslLight,
   openvpn: Openvpn,
   "openvpn connect": OpenvpnConnect,
   opera: Opera,
@@ -2075,6 +2121,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "password safe": PasswordSafe,
   pastebot: Pastebot,
   pd: Pd,
+  "pdf arranger": PdfArranger,
   "pdf expert": PdfExpert,
   "pdf pals": PdfPals,
   "pdf-xchange editor": PdfXchangeEditor,
@@ -2100,6 +2147,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "plex media server": PlexMediaServer,
   "plistedit pro": PlisteditPro,
   plugdata: Plugdata,
+  "podman cli": PodmanDesktop,
   "podman desktop": PodmanDesktop,
   "poly studio": PolyStudio,
   "popchar x": Popchar,
@@ -2130,6 +2178,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   prizmo: Prizmo,
   processing: Processing,
   processspy: Processspy,
+  projectlibre: Projectlibre,
   pronotes: Pronotes,
   "proton drive": ProtonDrive,
   "proton mail": ProtonMail,
@@ -2140,14 +2189,17 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   protopie: Protopie,
   proxifier: Proxifier,
   proxyman: Proxyman,
+  "prtg desktop": PrtgDesktop,
   "ps remote play": SonyPsRemotePlay,
   pulsar: Pulsar,
   purevpn: Purevpn,
   putty: Putty,
+  "putty cac": Putty,
   pycharm: PyCharm,
   "pycharm ce": PyCharmCe,
   "python 3.13": Python313,
   "python 3.14": Python314,
+  "python install manager": PythonInstallManager,
   "qalculate!": Qalculate,
   qemu: Qemu,
   qgis: Qgis,
@@ -2182,6 +2234,9 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "reminders menubar": RemindersMenubar,
   "remote buddy": RemoteBuddy,
   "remote desktop manager": RemoteDesktopManager,
+  "remote utilities - viewer": RemoteUtilitiesViewer,
+  "remote utilities viewer": RemoteUtilitiesViewer,
+  renderdoc: Renderdoc,
   reqable: Reqable,
   requestly: Requestly,
   resharper: Resharper,
@@ -2206,11 +2261,15 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   rtools: Rtools,
   rubymine: RubyMine,
   runjs: Runjs,
+  rust: RustMsvc,
+  "rust (msvc)": RustMsvc,
   rustdesk: RustDesk,
   rustrover: RustRover,
+  rvtools: Rvtools,
   sabnzbd: Sabnzbd,
   safari: Safari,
   "safe exam browser": SafeExamBrowser,
+  saml2aws: Saml2aws,
   "sandboxie-plus": SandboxiePlus,
   sanesidebuttons: Sanesidebuttons,
   santa: Santa,
@@ -2258,8 +2317,12 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   smultron: Smultron,
   snagit: Snagit,
   snapmotion: Snapmotion,
+  snoop: Snoop,
+  "snowflake cli": SnowflakeCli,
+  "snowflake snowsql": SnowflakeSnowsql,
   snowsql: SnowflakeSnowsql,
   sococo: Sococo,
+  "sonic pi": SonicPi,
   "sonic visualiser": SonicVisualiser,
   "sonicwall global vpn client": SonicwallNetextender,
   "sonicwall netextender": SonicwallNetextender,
@@ -2278,6 +2341,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "splashtop business": SplashtopBusiness,
   "splashtop streamer": SplashtopStreamer,
   splice: Splice,
+  "splunk universal forwarder": SplunkUniversalForwarder,
   spokenly: Spokenly,
   spotify: Spotify,
   "spring tools for eclipse": SpringToolsForEclipse,
@@ -2286,6 +2350,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "sproutcube shortcat": Shortcat,
   spyder: Spyder,
   "sql server management studio": SqlServerManagementStudio,
+  "sqlcmd tools": Sqlcmd,
   sqlectron: Sqlectron,
   "sqlpro for mssql": SqlproForMssql,
   "sqlpro for mysql": SqlproForMysql,
@@ -2304,6 +2369,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "stirling pdf": StirlingPdf,
   "stream deck": ElgatoStreamDeck,
   stretchly: Stretchly,
+  "stylus labs write": StylusLabsWrite,
   "sublime merge": SublimeMerge,
   "sublime text": SublimeText,
   "super productivity": SuperProductivity,
@@ -2311,6 +2377,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   superhuman: Superhuman,
   "superhuman docs": SuperhumanDocs,
   superkey: Superkey,
+  superputty: Superputty,
   superset: Superset,
   superwhisper: Superwhisper,
   "support companion": Supportcompanion,
@@ -2325,6 +2392,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   syncmate: Syncmate,
   syncovery: Syncovery,
   syncthing: SyncthingApp,
+  "synology active backup for business agent": SynologyActiveBackupForBusinessAgent,
   "synology drive client": SynologyDriveClient,
   "syntax highlight": SyntaxHighlight,
   "t3 code": T3Code,
@@ -2335,6 +2403,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   tableplus: TablePlus,
   tabtab: Tabtab,
   tailscale: Tailscale,
+  talkdesk: Talkdesk,
   taskade: Taskade,
   taskbar: Taskbar,
   teacode: Teacode,
@@ -2346,6 +2415,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "teradici pcoip software client for macos": Pcoipclient,
   terminal: Terminal,
   termius: Termius,
+  testfully: Testfully,
   "tex live utility": TexLiveUtility,
   texmaker: Texmaker,
   texshop: Texshop,
@@ -2392,14 +2462,18 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   unclutter: Unclutter,
   unicodechecker: Unicodechecker,
   "unity hub": UnityHub,
+  universalforwarder: SplunkUniversalForwarder,
   unnaturalscrollwheels: UnnaturalScrollWheels,
   updf: Updf,
   upscayl: Upscayl,
+  "urbackup client": UrbackupClient,
   usage: UsageApp,
   utm: Utm,
+  uvtools: Uvtools,
   vagrant: Vagrant,
   vanilla: Vanilla,
   vellum: Vellum,
+  veracrypt: Veracrypt,
   "vernier spectral analysis": VernierSpectralAnalysis,
   versions: Versions,
   via: Via,
@@ -2451,6 +2525,9 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "windows app": WindowsApp,
   "windows app remote": WindowsAppRemote,
   "windows defender": WindowsDefender,
+  "windows exporter": WindowsExporter,
+  "windows subsystem for linux": Wsl,
+  windows_exporter: WindowsExporter,
   windscribe: Windscribe,
   windsurf: Windsurf,
   winlogbeat: Winlogbeat,
@@ -2476,6 +2553,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   xnapper: Xnapper,
   "xnsoft xnconvert": Xnconvert,
   xnviewmp: Xnviewmp,
+  xpipe: Xpipe,
   xquartz: Xquartz,
   yaak: Yaak,
   yacreader: Yacreader,
@@ -2483,6 +2561,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   yattee: Yattee,
   "youtube music": YtMusic,
   "yubico authenticator": YubicoAuthenticator,
+  "yubico piv tool": YubicoPivTool,
   "yubikey manager": YubikeyManager,
   zappy: Zappy,
   zeal: Zeal,
@@ -2496,6 +2575,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "zoom outlook plugin": ZoomOutlookPlugin,
   "zoom rooms": ZoomRooms,
   "zoom vdi universal plugin": Zoom,
+  "zoom vdi workplace": Zoom,
   zotero: Zotero,
   zulip: Zulip,
   zwift: Zwift,
@@ -2572,6 +2652,9 @@ const matchStrictNameSourceToIcon = ({
       return Zoom;
     case name === "microsoft.companyportal":
       return IntuneCompanyPortal;
+    // Stylus Labs Write registers as just "Write", too generic for a loose key.
+    case name === "write" && source === "programs":
+      return StylusLabsWrite;
     default:
       return null;
   }
