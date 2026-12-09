@@ -219,6 +219,11 @@ func AgentCandidates(h homes.Home, snap *proc.Snapshot, b *Bundle) []AgentCandid
 				if !p.MatchesBin(bin) {
 					continue
 				}
+				// A name this short ("pi", "cn") also names unrelated programs, so
+				// the process must run from the candidate's directory or binary.
+				if len(bin) < 3 && !runsFrom(p, a.c.Path) && !runsFrom(p, a.c.BinaryPath) {
+					continue
+				}
 				// Prefer binary path alignment when we have one.
 				if a.c.BinaryPath != "" {
 					baseWant := strings.ToLower(filepath.Base(a.c.BinaryPath))
@@ -278,4 +283,14 @@ func underHome(path, home string) bool {
 	}
 	sep := string(filepath.Separator)
 	return strings.HasPrefix(path, home+sep)
+}
+
+// runsFrom reports whether the process's executable or command line names
+// dir or a path under it.
+func runsFrom(p proc.Process, dir string) bool {
+	if dir == "" {
+		return false
+	}
+	dir = strings.ToLower(dir)
+	return strings.Contains(strings.ToLower(p.ExePath()), dir) || strings.Contains(strings.ToLower(p.Cmdline), dir)
 }
