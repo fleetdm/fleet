@@ -220,19 +220,24 @@ if [[ -z "$APP_ZIP" ]] || ! ditto -x -k "$APP_ZIP" "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.sibersystems.RoboFormMac' || exit 1
+rm -rf "$APPDIR/.RoboForm.app.fleet-new" || exit 1
+if ! cp -R "$TMPDIR/RoboForm.app" "$APPDIR/.RoboForm.app.fleet-new"; then
+	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
+	exit 1
+fi
+quit_and_track_application 'com.sibersystems.RoboFormMac' || { rm -rf "$APPDIR/.RoboForm.app.fleet-new"; exit 1; }
 # RoboForm 9 reports com.SiberSystems.RoboForm from the same path.
 if ! quit_and_track_application 'com.SiberSystems.RoboForm'; then
+	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
 	relaunch_application 'com.sibersystems.RoboFormMac'
 	exit 1
 fi
-if [ -d "$APPDIR/RoboForm.app" ]; then
-	mv "$APPDIR/RoboForm.app" "$TMPDIR/RoboForm.app.bkp" || exit $?
+if [ -d "$APPDIR/RoboForm.app" ] && ! mv "$APPDIR/RoboForm.app" "$TMPDIR/RoboForm.app.bkp"; then
+	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
+	exit 1
 fi
-if ! cp -R "$TMPDIR/RoboForm.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/RoboForm.app"
+if ! mv "$APPDIR/.RoboForm.app.fleet-new" "$APPDIR/RoboForm.app"; then
+	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
 	if [ -d "$TMPDIR/RoboForm.app.bkp" ]; then
 		mv "$TMPDIR/RoboForm.app.bkp" "$APPDIR/RoboForm.app"
 	fi

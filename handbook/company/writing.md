@@ -11,6 +11,7 @@ Writing using the principles on this page ensures that content on fleetdm.com, t
 - "Always list the most important thing first. (When you write something like a list of bullets, or sentences on a page.)" —[@sytses](https://gitlab.com/sytses) (paraphrased)
 - "Remove outdated content so your writing is trustworthy, and write simply so it is outsider friendly." —[Fleet values | Openness](https://fleetdm.com/handbook/company#openness)
 - "You can always go back and find it in the revision history if it really matters." —[@sytses](https://gitlab.com/sytses) (paraphrased)
+- Content production principles: 🍿 entertaining and brave, ⚡ zag (different), 👞 fair and helpful.
 
 
 ## Contributing to the handbook
@@ -33,7 +34,7 @@ All done!
 To contribute a new handbook page:
 1. Determine where the new page should live in the handbook.  That is, nested under either:
   a. [the "Company" handbook](https://fleetdm.com/handbook/company), or
-  b. the handbook for a particular division (Engineering, Product Design, Customer Support, Sales, Marketing, Finance, IT & Enablement)
+  b. the handbook for a particular division (Engineering, Product Design, Customer Support, Sales, Product Marketing, Finance, IT & Enablement)
 2. Locate the appropriate folder for the new page in [the GitHub repository under `handbook/`](https://github.com/fleetdm/fleet/tree/main/handbook).
 3. Create a new markdown file (like [one of these](https://github.com/fleetdm/fleet/tree/f90148abad96fccb6c5647a31877fa7e91b5ee57/handbook/digital-experience)).  A simple, easy way to do this is by clicking "Add file" on GitHub.com.
   a. Name your new file the kebab-cased, all lowercase version of your page title, with `.md` at the end.  (For example, a page titled "Why this way?" would have the file path: `handbook/company/why-this-way.md`.)
