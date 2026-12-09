@@ -2846,7 +2846,9 @@ fi
 # Known Fleet errors: errors whose message matches a known issue's regex are counted per
 # issue, and the errors threshold is judged on the rest ("judged_count").
 # ---------------------------------------------------------------------------
-known_err=$(echo "$KNOWN_ACTIVE" | jq -c '[.[] | select(.check == "fleet_errors" and .match != null)]')
+# An entry that requires row_locks counts only if the same issue's row-lock waits are in the window.
+known_err=$(echo "$KNOWN_ACTIVE" | jq -c --argjson locks "${rds_w_locks:-null}" '[.[] | select(.check == "fleet_errors" and .match != null)
+  | .issue as $i | select(.requires != "row_locks" or ([$locks.known[]? | select(.issue == $i) | .session_seconds] | add // 0) > 0)]')
 if [[ -n "$FLEET_LOG_GROUP" && "$(echo "$known_err" | jq length)" -gt 0 ]] \
     && [[ "$(echo "$LOGS_ERRORS" | jq '.error_count // 0 | . > 0')" == true ]]; then
   echo "  CloudWatch Logs: Counting known errors ($(echo "$known_err" | jq length) known issue(s))..."
@@ -3340,10 +3342,13 @@ check_threshold() {
   failed=$(fails "$value" "$op" "$threshold")
 
   if [[ "$failed" == "true" ]]; then
-    # A known issue that covers the whole check (no signature), while the value stays under its cap.
+    # A known issue that covers the whole check (no signature), while the value stays under its cap
+    # and, with requires, the same issue's errors are in the window.
     local known
-    known=$(echo "$KNOWN_ACTIVE" | jq -c --arg id "$id" --arg v "$value" \
-      '[.[] | select(.check == $id and .match == null and (.max == null or ($v | tonumber) < .max)) | {issue, state}]')
+    known=$(echo "$KNOWN_ACTIVE" | jq -c --arg id "$id" --arg v "$value" --slurpfile o "$OUTPUT" \
+      '[.[] | select(.check == $id and .match == null and (.max == null or ($v | tonumber) < .max))
+        | .issue as $i | select(.requires != "fleet_errors" or ([$o[0].fleet_server_errors.known[]? | select(.issue == $i) | .count // 0] | add // 0) > 0)
+        | {issue, state}]')
     if [[ "$known" != "[]" ]]; then
       known_failure "$label" "$id" "$value" "$known" "the whole check$(echo "$KNOWN_ACTIVE" | jq -r --arg id "$id" '[.[] | select(.check == $id and .max != null) | .max] | first // empty | " while under \(.)"')"
       return

@@ -15,7 +15,8 @@
         "lt2-longrunning-10k"
       ],
       "max": 200,
-      "note": "On lt2 every 5xx minute in 24 hours was one of those Redis pool minutes (checked 2026-12-02). Known only below 200 per hour.",
+      "note": "On lt2 every 5xx minute in 24 hours was one of those Redis pool minutes (checked 2026-12-02). Known only below 200 per hour, and only in a window that has the Redis pool errors.",
+      "requires": "fleet_errors",
       "added": "2026-12-03"
     },
     {
@@ -28,8 +29,16 @@
     {
       "issue": "fleetdm/fleet#59921",
       "check": "fleet_errors",
-      "match": "creating new Query: Error 1205|waiting for listener",
-      "note": "A transfer's cleanup locks `queries`: live query creation fails with Error 1205, or the query is created after its caller got an error and hosts' results are rejected (\"waiting for listener\").",
+      "match": "creating new Query: Error 1205",
+      "note": "A transfer's cleanup locks `queries`, so live query creation fails with Error 1205.",
+      "added": "2026-12-03"
+    },
+    {
+      "issue": "fleetdm/fleet#59921",
+      "check": "fleet_errors",
+      "match": "waiting for listener",
+      "requires": "row_locks",
+      "note": "The query is created after its caller got an error, and hosts' results are rejected. The server logs it for ordinary disconnects too, so only a window with #59921's row-lock waits counts it.",
       "added": "2026-12-03"
     },
     {

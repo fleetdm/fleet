@@ -220,7 +220,10 @@ failure and any other failure of the same check still counts:
 | `row_locks` | regex on the waiting statement | Performance Insights splits the row-lock wait load by statement (`db.sql_tokenized`). It's the statement that waits, not the one holding the lock. The stall and longest-wait checks use the rest (`row_lock_waits.judged`); `row_lock_waits.known` lists what was set apart. |
 | any other check id | none | The whole check, while its value stays below `max` (optional), so a much worse failure still fails. |
 
-Optional `workspaces` limits an entry to some instances. Check ids are `fleet_errors`,
+Optional `workspaces` limits an entry to some instances. Optional `requires` (`fleet_errors` or
+`row_locks`) applies an entry only in a window where the same issue's entry for that check set
+something apart, for a failure that has other causes too: the lt2 `alb_5xx` entry needs #56357's
+Redis pool errors, and "waiting for listener" needs #59921's row-lock waits. Check ids are `fleet_errors`,
 `row_lock_stall`, `row_lock_wait`, `alb_5xx`, `alb_rejected`, `replica_lag`, `deadlocks`,
 `writer_cpu_avg`, `writer_cpu_max`, `fleet_tasks_below_desired`, `osquery_perf_tasks_below_desired`,
 `fleet_hottest_memory`, `fleet_hottest_cpu`, `abnormal_stops`, `fleet_abnormal_stops`,
