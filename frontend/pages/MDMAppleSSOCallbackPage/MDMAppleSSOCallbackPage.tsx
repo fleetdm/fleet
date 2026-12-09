@@ -5,6 +5,8 @@ import AuthenticationFormWrapper from "components/AuthenticationFormWrapper";
 import Button from "components/buttons/Button";
 import SSOError from "components/MDM/SSOError";
 import Spinner from "components/Spinner/Spinner";
+import LogoOnlyNav from "components/top_nav/LogoOnlyNav";
+import SettingUpYourDevice from "pages/hosts/details/DeviceUserPage/components/SettingUpYourDevice";
 import { getSignInScreenStart } from "pages/MDMAppleSSOPage/helpers";
 import endpoints from "utilities/endpoints";
 
@@ -53,6 +55,21 @@ const SignInScreenRetry = ({
   );
 };
 
+/**
+ * The setup screen fleetd shows next, before its steps are known. fleetd replaces it with the full one once it learns
+ * that the sign-in finished, at its next config fetch.
+ */
+const SignInScreenSetupStarting = () => (
+  <div className={`${baseClass}__setup-starting app-wrap`}>
+    <nav className="site-nav-container">
+      <LogoOnlyNav />
+    </nav>
+    <div className="core-wrapper low-width-supported">
+      <SettingUpYourDevice />
+    </div>
+  </div>
+);
+
 interface IEnrollmentGateProps {
   profileToken?: string;
   eulaToken?: string;
@@ -87,14 +104,13 @@ const EnrollmentGate = ({
   }
 
   if (initiator === "setup_experience") {
+    if (signInScreenStart) {
+      return <SignInScreenSetupStarting />;
+    }
     return (
       <AuthenticationFormWrapper header="Authentication complete">
         <div className={`${baseClass} form`}>
-          <p>
-            {signInScreenStart
-              ? "Finishing setup..."
-              : "You’re done! You may now close this window."}
-          </p>
+          <p>You’re done! You may now close this window.</p>
         </div>
       </AuthenticationFormWrapper>
     );
