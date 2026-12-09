@@ -259,7 +259,8 @@ func (c *Client) ValidateBootstrapPackageFromURL(url string) (*fleet.MDMAppleBoo
 }
 
 func downloadRemoteMacosBootstrapPackage(pkgURL string) (*fleet.MDMAppleBootstrapPackage, error) {
-	resp, err := http.Get(pkgURL) // nolint:gosec // we want this URL to be provided by the user. It will run on their machine.
+	// No timeout: the package can be large and is downloaded in full.
+	resp, err := fleethttp.NewClient(fleethttp.WithNoTimeout(), fleethttp.WithMetadataBlocked()).Get(pkgURL)
 	if err != nil {
 		return nil, fmt.Errorf("downloading bootstrap package: %w", err)
 	}
