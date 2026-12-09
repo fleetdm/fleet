@@ -3376,16 +3376,27 @@ check_threshold() {
     known=$(echo "$KNOWN_ACTIVE" | jq -c --arg id "$id" --arg v "$value" --slurpfile o "$OUTPUT" \
       '[.[] | select(.check == $id and .match == null and (.max == null or ($v | tonumber) < .max))
         | .issue as $i | select(.requires != "fleet_errors" or ([$o[0].fleet_server_errors.known[]? | select(.issue == $i) | .count // 0] | add // 0) > 0)
-        | {issue, state}]')
+        | {issue, state, capped: (.max != null)}]')
+    # A lower bound under a known issue's cap doesn't show the total is under it.
+    if [[ -n "$CHECK_INCOMPLETE" && "$(echo "$known" | jq 'any(.capped)')" == true ]]; then
+      known=$(echo "$known" | jq -c 'map(select(.capped | not))')
+      if [[ "$known" == "[]" ]]; then
+        warn "$label is at least $value, under a known issue's cap, but $CHECK_INCOMPLETE, so it isn't judged"
+        return
+      fi
+    fi
+    known=$(echo "$known" | jq -c 'map(del(.capped))')
     if [[ "$known" != "[]" ]]; then
       known_failure "$label" "$id" "$value" "$known" "the whole check$(echo "$KNOWN_ACTIVE" | jq -r --arg id "$id" '[.[] | select(.check == $id and .max != null) | .max] | first // empty | " while under \(.)"')"
       return
     fi
+    local is="="
+    [[ -n "$CHECK_INCOMPLETE" ]] && is="≥"
     case "$op" in
-      lt) printf "  🔴 ALERT: %s = %s (expected < %s)\n" "$label" "$value" "$threshold" ;;
-      eq) printf "  🔴 ALERT: %s = %s (expected %s)\n" "$label" "$value" "$threshold" ;;
-      gt) printf "  🔴 ALERT: %s = %s (expected <= %s)\n" "$label" "$value" "$threshold" ;;
-      ge) printf "  🔴 ALERT: %s = %s (expected >= %s)\n" "$label" "$value" "$threshold" ;;
+      lt) printf "  🔴 ALERT: %s %s %s (expected < %s)\n" "$label" "$is" "$value" "$threshold" ;;
+      eq) printf "  🔴 ALERT: %s %s %s (expected %s)\n" "$label" "$is" "$value" "$threshold" ;;
+      gt) printf "  🔴 ALERT: %s %s %s (expected <= %s)\n" "$label" "$is" "$value" "$threshold" ;;
+      ge) printf "  🔴 ALERT: %s %s %s (expected >= %s)\n" "$label" "$is" "$value" "$threshold" ;;
     esac
     ALERT_COUNT=$((ALERT_COUNT + 1))
     jq -n --arg l "$label" --arg id "$id" --arg v "$value" --arg o "$op" --arg t "$threshold" \

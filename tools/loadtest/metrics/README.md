@@ -223,7 +223,7 @@ failure and any other failure of the same check still counts:
 |---|---|---|
 | `fleet_errors` | regex on the error message | Matching errors are counted per issue (`fleet_server_errors.known`); the threshold and the warning use the rest (`judged_count`, `judged_per_4h`). |
 | `row_locks` | regex on the waiting statement | Performance Insights splits the row-lock wait load by statement (`db.sql_tokenized`). It's the statement that waits, not the one holding the lock. The stall and longest-wait checks use the rest (`row_lock_waits.judged`); `row_lock_waits.known` lists what was set apart. |
-| any other check id | none | The whole check, while its value stays below `max` (optional), so a much worse failure still fails. |
+| any other check id | none | The whole check, while its value stays below `max` (optional), so a much worse failure still fails. A lower bound (a failed request) under `max` isn't covered: it's a warning. |
 
 Optional `workspaces` limits an entry to some instances. Optional `requires` (`fleet_errors` or
 `row_locks`) applies an entry only in a window where the same issue's entry for that check set

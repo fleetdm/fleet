@@ -565,12 +565,23 @@ compare_metric_set() {
           and (. == null or $r.aurora_replica_lag.Maximum > .aurora_replica_lag.Maximum) then $r else . end)).aurora_replica_lag.data_coverage' ;;
       *.Average|*.Maximum|*.Minimum|*.Sum) cov_path="${path%.*}.data_coverage" ;;
     esac
+    # A total with a failed request: what the other requests counted is a lower bound (≥).
+    local lb_path=""
+    case "$path" in
+      ".alb.http_5xx_per_hour_all "*) lb_path=".alb.http_5xx_per_hour_all_at_least" ;;
+      ".alb.rejected_connections_all") lb_path=".alb.rejected_connections_all_at_least" ;;
+    esac
 
     # Extract (and rate-normalize) the value from every file up front.
-    local vals=() covs=() i
+    local vals=() covs=() lbs=() i
     for (( i=0; i<${#ORDERED_FILES[@]}; i++ )); do
-      local val
+      local val lb=false
       val=$(get_val "${ORDERED_FILES[$i]}" "$path")
+      if [[ "$val" == "null" && -n "$lb_path" ]]; then
+        val=$(get_val "${ORDERED_FILES[$i]}" "$lb_path")
+        [[ "$val" != "null" ]] && lb=true
+      fi
+      lbs+=("$lb")
       if [[ "$rate" == "rate" && "$val" != "null" ]]; then
         val=$(awk -v v="$val" -v h="${FILE_HOURS[$i]}" 'BEGIN { printf "%.4f", v / h }')
       fi
@@ -610,6 +621,7 @@ compare_metric_set() {
       local val="${vals[$i]}" ws_name display
       ws_name=$(jq -r '.metadata.workspace' "${ORDERED_FILES[$i]}")
       display=$(fmt_val "$val" "$unit")
+      [[ "${lbs[$i]}" == true ]] && display="≥$display"
       # Mark values whose underlying datapoint coverage was < 75% of the window
       if [[ "${covs[$i]}" != "null" ]] && awk -v c="${covs[$i]}" 'BEGIN { exit !(c < 0.75) }'; then
         display+="*"
@@ -642,19 +654,19 @@ compare_metric_set() {
     done
 
     # Delta between last two
-    local change
+    local change delta
     change=$(pct_change "$prev_val" "$last_val")
     if [[ "$change" == "999" ]]; then
       # old value was 0 — percentage undefined
-      row+=$(printf "  %9s" "0→new")
+      delta="0→new"
     elif [[ "$change" != "null" ]]; then
       local sign=""
       local is_positive
       is_positive=$(awk -v c="$change" 'BEGIN { print (c > 0) ? "true" : "false" }')
       [[ "$is_positive" == "true" ]] && sign="+"
-      row+=$(printf "  %8s%%" "${sign}${change}")
+      delta="${sign}${change}%"
     else
-      row+=$(printf "  %9s" "—")
+      delta="—"
     fi
 
     # Status (relative change). Skip grading when the absolute change is below
@@ -668,6 +680,18 @@ compare_metric_set() {
     else
       icon=$(status_icon "$change" "$warn" "$alert" "$zero_alert" "$prev_val" "$last_val" "$direction")
     fi
+    # A newer lower bound floors the change ("≥": an "ok" is unproven), an older one caps it
+    # ("≤": a rise is unproven), and with both the change is unknown — as in the cron table.
+    local last_lb prev_lb
+    last_lb=$(arr_last "${lbs[@]}"); prev_lb=$(arr_prev "${lbs[@]}")
+    if [[ "$change" != "null" && "$last_lb" == true && "$prev_lb" == true ]]; then
+      delta="?"; icon="  —"
+    elif [[ "$change" != "null" && "$last_lb" == true ]]; then
+      delta="≥$delta"; [[ "$icon" == *ok* ]] && icon="  —"
+    elif [[ "$change" != "null" && "$prev_lb" == true ]]; then
+      delta="≤$delta"; [[ "$icon" == *ALERT* || "$icon" == *WARN* ]] && icon="  —"
+    fi
+    row+=$(printf "  %9s" "$delta")
     # Warning-only metrics never grade past WARN; a known failure in the newest run isn't graded.
     [[ "$abs_op" == "warn" && "$icon" == *ALERT* ]] && icon="  WARN"
     [[ -n "$last_known" && "$icon" == *ALERT* || -n "$last_known" && "$icon" == *WARN* ]] && icon="  KNOWN"

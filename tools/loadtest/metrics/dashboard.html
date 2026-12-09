@@ -191,7 +191,8 @@
  * dir: 'invert' (decrease is bad) | 'info' (context only, never graded)
  * zero: going 0 -> non-zero is always an alert
  * goalZero: any value above 0 (and below abs) is at least a warning, whatever the trend
- * lb: path of a lower bound (cron unfinished_s) used instead when it is larger
+ * lb: path of a lower bound (cron unfinished_s, an ALB total's *_at_least) used instead when it is larger
+ * lbNote: why the value is a lower bound, for the tooltip (default: a cron job still running)
  * ======================================================================= */
 const REGISTRY = [
   { group: 'Fleet Server', name: 'Fleet CPU', path: 'fleet_server.cpu_utilization.Average', unit: '%', warn: 10, alert: 30, abs: 80, floor: 5, check: 'fleet_server_cpu_avg' },
@@ -265,10 +266,10 @@ const REGISTRY = [
   { group: 'ALB', name: 'Target 5xx/h', path: 'alb.http_5xx_count.Sum', unit: '', zero: true, rate: true },
   { group: 'ALB', name: 'ELB 5xx/h', path: 'alb.http_elb_5xx_count.Sum', unit: '', zero: true, rate: true },
   { group: 'ALB', name: '5xx/h (total)', path: 'alb.http_5xx_per_hour', unit: '', warn: 50, alert: 100, abs: 60, zero: true },
-  { group: 'ALB', name: '5xx/h (all load balancers)', path: 'alb.http_5xx_per_hour_all', unit: '', warn: 50, alert: 100, abs: 60, zero: true, check: 'alb_5xx' },
+  { group: 'ALB', name: '5xx/h (all load balancers)', path: 'alb.http_5xx_per_hour_all', lb: 'alb.http_5xx_per_hour_all_at_least', lbNote: 'a CloudWatch request failed', unit: '', warn: 50, alert: 100, abs: 60, zero: true, check: 'alb_5xx' },
   { group: 'ALB', name: 'Requests/h', path: 'alb.request_count.Sum', unit: '', dir: 'info', rate: true },
   { group: 'ALB', name: 'Rejected Conns (busiest LB)', path: 'alb.rejected_connections.Sum', unit: '', zero: true },
-  { group: 'ALB', name: 'Rejected Conns (all load balancers)', path: 'alb.rejected_connections_all', unit: '', zero: true, check: 'alb_rejected' },
+  { group: 'ALB', name: 'Rejected Conns (all load balancers)', path: 'alb.rejected_connections_all', lb: 'alb.rejected_connections_all_at_least', lbNote: 'a CloudWatch request failed', unit: '', zero: true, check: 'alb_rejected' },
   { group: 'ALB', name: 'ELB 4xx/h (incl. 460)', path: 'alb.http_elb_4xx_count.Sum', unit: '', warn: 50, alert: 100, floor: 100, rate: true },
   { group: 'ALB', name: 'Active Conns (peak)', path: 'alb.active_connections.Maximum', unit: '', warn: 25, alert: 50, floor: 1000 },
   { group: 'ALB', name: 'New Conns/h', path: 'alb.new_connections.Sum', unit: '', warn: 50, alert: 100, floor: 1000, rate: true },
@@ -416,7 +417,7 @@ function buildSeries(metric) {
     .map((r) => {
       let value = getPath(r.data, metric.path) ?? (metric.fallbackPath ? getPath(r.data, metric.fallbackPath) : null);
       if (metric.knownBadZero && value === 0) value = null; // pre-4.90 rounding bug recorded 0
-      // A cron job still running at the window end has only a lower bound.
+      // A cron job still running at the window end, or a total with a failed request, has only a lower bound.
       let lowerBound = false;
       const lbVal = metric.lb ? getPath(r.data, metric.lb) : null;
       if (lbVal != null && (value == null || lbVal > value)) { value = lbVal; lowerBound = true; }
@@ -825,7 +826,7 @@ function renderDetail() {
       const val = document.createElement('b');
       val.textContent = (p.lowerBound ? '≥' : '') + fmtVal(p.value, m.unit);
       tip.appendChild(val);
-      if (p.lowerBound) tip.append(' (still running at the window end)');
+      if (p.lowerBound) tip.append(' (' + (m.lbNote || 'still running at the window end') + ')');
       if (p.partial) {
         tip.appendChild(document.createElement('br'));
         tip.append('⚠ cron collection was partial — growth not graded');
