@@ -12,7 +12,7 @@
     1. In System Settings, click Sign in at the top of the sidebar.
     2. Enter your @fleetdm.com email address. If you're asked to sign in with Google, use your Fleet Google account.
 
-    You can still use your personal Apple Account for the App Store. Open the App Store, choose Store > Sign In, and sign in with your personal Apple Account.
+    You can still use your personal Apple Account for the App Store. Open the App Store, choose Store > Sign In, and sign in with your personal Apple Account. To keep your personal iCloud mail, contacts, and calendars, add your personal Apple Account in System Settings > Internet Accounts.
 
     What changes on this Mac:
     - Apple Pay and Wallet cards, including Brex, aren't available, because a Managed Apple Account can't add payment cards. Apple Pay on your iPhone and Apple Watch isn't affected. To pay with Brex on this Mac, save your Brex card in 1Password and let 1Password fill it in at checkout.
