@@ -549,5 +549,5 @@ func (index windowsAreaIndex) windowsPrompts(instructions string, provided []str
 	}
 	allRules := slices.Concat(sharedRules, rules, fleetRules, windowsFleetRules, deliveryNotesRules)
 	system = systemPromptFor(windowsProfileDescription, references, schemaDescription, schema, allRules, renderPrompt("windows-response-shape.tmpl", nil))
-	return system, userPromptFor(windowsProfileDescription, instructions), admxTemplatesProvided
+	return system, userPromptFor(windowsProfileDescription, instructions, nil), admxTemplatesProvided
 }
