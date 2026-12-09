@@ -216,7 +216,6 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.novabench.client' || exit 1
 rm -rf "$APPDIR/.Novabench.app.fleet-new" || exit 1
 # The vendor DMG stores the app with owner-only permissions, so make it
 # readable by non-root users after copying it.
@@ -224,6 +223,7 @@ if ! cp -R "$TMPDIR/Novabench.app" "$APPDIR/.Novabench.app.fleet-new" || ! chmod
 	rm -rf "$APPDIR/.Novabench.app.fleet-new"
 	exit 1
 fi
+quit_and_track_application 'com.novabench.client' || { rm -rf "$APPDIR/.Novabench.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/Novabench.app" ] && ! mv "$APPDIR/Novabench.app" "$TMPDIR/Novabench.app.bkp"; then
 	rm -rf "$APPDIR/.Novabench.app.fleet-new"
 	exit 1

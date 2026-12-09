@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "15.82.6",
+      "version": "15.84.7",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.teamviewer.TeamViewer';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.teamviewer.TeamViewer' AND version_compare(bundle_short_version, '15.82.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.teamviewer.TeamViewer' AND version_compare(bundle_short_version, '15.84.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.teamviewer.TeamViewer' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dl.teamviewer.com/download/version_15x/update/15.82.6/TeamViewer.pkg",
+      "installer_url": "https://dl.teamviewer.com/download/version_15x/update/15.84.7/TeamViewer.pkg",
       "install_script_ref": "8eb5a625",
       "uninstall_script_ref": "cf14e5f8",
-      "sha256": "9acd5a6cefe859e81f85001b1b90279e02495f3829ced8df1a3b9d37f3d5bcf1",
+      "sha256": "b6b1472e019f32968a3bcb8694b7cee324655bcf84a6d9fde0150a2e0b73bf8b",
       "default_categories": [
         "Communication"
       ]

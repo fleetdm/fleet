@@ -524,9 +524,11 @@ func detectApplicationChange(installationSearchDirectory string, appListPre, app
 }
 
 func validateSqlInput(input string) error {
-	// Allow alphanumeric, spaces, dots, hyphens, underscores, forward/back slashes, colons, parentheses, pluses,
-	// commas, ampersands, and exclamation marks (e.g. "Qalculate!"). Quotes and semicolons stay disallowed.
-	if matched, _ := regexp.MatchString(`^[a-zA-Z0-9\s.\-_/\\:()+,&!]*$`, input); !matched {
+	// Allow letters and digits in any script (DisplayNames such as "Kensington Konnect™ (Keyboards)" or
+	// accented publishers), spaces, dots, hyphens, underscores, forward/back slashes, colons, parentheses,
+	// pluses, commas, ampersands, exclamation marks (e.g. "Qalculate!"), and ™ ® ©. Quotes and semicolons
+	// stay disallowed.
+	if matched, _ := regexp.MatchString(`^[\p{L}\p{M}\p{N}\s.\-_/\\:()+,&!™®©]*$`, input); !matched {
 		return fmt.Errorf("invalid characters in input: %s", input)
 	}
 

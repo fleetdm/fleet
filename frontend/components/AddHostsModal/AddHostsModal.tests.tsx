@@ -116,6 +116,37 @@ describe("AddHostsModal", () => {
     expect(screen.queryByText(/--enable-scripts/i)).toBeInTheDocument();
   });
 
+  it.each(["Windows", "Linux"])(
+    "switches the %s host type with the arrow keys",
+    async (platform) => {
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: {
+          app: {
+            isPreviewMode: false,
+            config: createMockConfig(),
+          },
+        },
+      });
+
+      const { user } = render(
+        <AddHostsModal
+          isAnyTeamSelected
+          enrollSecret={ENROLL_SECRET}
+          isLoading={false}
+          onCancel={noop}
+        />
+      );
+
+      await user.click(screen.getByRole("tab", { name: platform }));
+      await user.click(screen.getByLabelText("Workstation"));
+      await user.keyboard("{ArrowDown}");
+
+      expect(screen.getByLabelText("Server")).toBeChecked();
+      expect(screen.getByLabelText("Server")).toHaveFocus();
+    }
+  );
+
   it("renders enroll url input for macOS if mac mdm is enabled", async () => {
     const render = createCustomRenderer({
       withBackendMock: true,
