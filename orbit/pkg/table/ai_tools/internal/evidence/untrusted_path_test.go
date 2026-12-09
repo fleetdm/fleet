@@ -2,6 +2,7 @@ package evidence
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
 	"testing"
 
@@ -56,4 +57,12 @@ func TestAgentCandidateIgnoresOtherUsersProcess(t *testing.T) {
 	require.Zero(t, pid("S-1-5-21-1", `MACHINE\alice`), "same name, different account")
 	require.Equal(t, 99, pid("501", "nobody-knows"), "owner not resolved")
 	require.Equal(t, 99, pid("501", ""), "owner unknown")
+}
+
+func TestAccountIDResolvesCurrentUser(t *testing.T) {
+	cur, err := user.Current()
+	require.NoError(t, err)
+	require.Equal(t, cur.Uid, accountID(cur.Username))
+	require.Empty(t, accountID(""))
+	require.Empty(t, accountID("no-such-account-ai-tools-test"))
 }

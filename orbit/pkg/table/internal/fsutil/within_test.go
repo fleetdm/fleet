@@ -60,6 +60,8 @@ func TestOwnerChecks(t *testing.T) {
 	if os.Getuid() != 0 {
 		require.False(t, RootControlled(f), "a file in a user's directory")
 	}
+	require.True(t, RootControlled("/usr/bin/env"), "a system binary")
+	require.False(t, RootControlled(filepath.Join(dir, "missing")))
 	rootFI, err := os.Stat("/")
 	require.NoError(t, err)
 	if os.Getuid() != 0 {

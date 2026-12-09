@@ -37,3 +37,8 @@ func TestHashBinaryStaysInsideUserOwnedPrefix(t *testing.T) {
 	require.Empty(t, hashBinary(filepath.Join(outside, "link")))
 	require.NotEmpty(t, hashBinary(filepath.Join(outside, "secret")))
 }
+
+// A binary that root alone controls is hashed as before.
+func TestHashBinaryRootControlled(t *testing.T) {
+	require.NotEmpty(t, hashBinary("/usr/bin/env"))
+}
