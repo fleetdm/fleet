@@ -19,7 +19,11 @@ import RunQuery from "pages/queries/live/screens/RunQuery";
 import PATHS from "router/paths";
 import hostAPI from "services/entities/hosts";
 import queryAPI from "services/entities/queries";
-import { LIVE_QUERY_STEPS, DOCUMENT_TITLE_SUFFIX } from "utilities/constants";
+import {
+  LIVE_QUERY_STEPS,
+  DOCUMENT_TITLE_SUFFIX,
+  DEFAULT_USE_QUERY_OPTIONS,
+} from "utilities/constants";
 import { getPathWithQueryParams } from "utilities/url";
 
 interface IRunQueryPageProps {
@@ -105,6 +109,8 @@ const RunQueryPage = ({
   >(["query", queryId], () => queryAPI.load(queryId as number), {
     enabled: !!queryId && !editingExistingQuery,
     refetchOnWindowFocus: false,
+    // No retries on 4xx, so a missing report shows the 404 page right away.
+    retry: DEFAULT_USE_QUERY_OPTIONS.retry,
     select: (data) => data.report,
     onSuccess: (returnedQuery) => {
       setLastEditedQueryId(returnedQuery.id);
