@@ -4,7 +4,7 @@ import React, { useEffect } from "react";
 import { InstallIconWithTooltip } from "components/TableContainer/DataTable/SoftwareNameCell/SoftwareNameCell";
 import {
   formatSoftwareType,
-  isIpadOrIphoneSoftwareSource,
+  isAppleMdmOnlySoftwareSource,
   ISoftwareTitle,
 } from "interfaces/software";
 import {
@@ -35,17 +35,18 @@ type SoftwareScope = "inventory" | "library";
 // getSoftwareNameCellData in SoftwareLibraryTableConfig. Returns null when
 // the title has no installer attached (not in any library).
 const getInstallerProps = (title: ISoftwareTitle) => {
-  const installer = title.software_package || title.app_store_app;
+  const firstAppStoreApp = title.app_store_apps?.[0];
+  const installer = title.packages?.[0] || firstAppStoreApp;
   if (!installer) {
     return null;
   }
   return {
     isSelfService: installer.self_service,
     automaticInstallPoliciesCount: getAutomaticInstallPoliciesCount(title),
-    isIosOrIpadosApp: isIpadOrIphoneSoftwareSource(title.source),
+    isIosOrIpadosApp: isAppleMdmOnlySoftwareSource(title.source),
     isAndroidPlayStoreApp:
-      !!title.app_store_app && title.source === "android_apps",
-    isAppStoreApp: !!title.app_store_app,
+      !!firstAppStoreApp && title.source === "android_apps",
+    isAppStoreApp: !!firstAppStoreApp,
     autoUpdateEnabled: title.auto_update_enabled,
     autoUpdateWindowStart: title.auto_update_window_start,
     autoUpdateWindowEnd: title.auto_update_window_end,

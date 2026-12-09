@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.3.9",
+      "version": "3.3.18",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Reqable %' AND publisher = 'Reqable Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Reqable %' AND publisher = 'Reqable Inc.' AND version_compare(version, '3.3.9') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Reqable %' AND publisher = 'Reqable Inc.' AND version_compare(version, '3.3.18') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'reqable.exe');"
       },
-      "installer_url": "https://github.com/reqable/reqable-app/releases/download/3.3.9/reqable-app-windows-x86_64.exe",
+      "installer_url": "https://github.com/reqable/reqable-app/releases/download/3.3.18/reqable-app-windows-x86_64.exe",
       "install_script_ref": "28d89c12",
       "uninstall_script_ref": "b33fc442",
-      "sha256": "e4849efcd958ddc599a93be7cd19f7a556b09f75af072d40182c6c841a3a20be",
+      "sha256": "1498b00983a1c4eac4b2a286a016dd8721a93a1f8361bf9ca7eab8a3f0039da6",
       "default_categories": [
         "Developer tools"
       ]

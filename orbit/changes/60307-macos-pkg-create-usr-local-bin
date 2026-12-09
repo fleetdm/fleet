@@ -1,0 +1,1 @@
+* Fixed the fleetd macOS package so that it creates `/usr/local/bin` before symlinking `orbit` there, allowing installation on macOS hosts that do not have that directory.

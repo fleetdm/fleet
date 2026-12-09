@@ -26,6 +26,9 @@ const (
 	WindowsSCEPSubjectNameSuffix = "/Install/SubjectName"
 
 	WindowsMDMAuthNoncePrefix = "mwenonce:"
+	// WindowsMDMUnlinkedEnrollmentRefetchPrefix marks, per enrollment row ID, that an unlinked enrollment already requested its one host
+	// refetch.
+	WindowsMDMUnlinkedEnrollmentRefetchPrefix = "mwerefetch:"
 )
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -769,7 +772,6 @@ type WindowsMDMAccessTokenPayload struct {
 	Type    WindowsMDMEnrollmentType `json:"type"`
 	Payload struct {
 		OrbitNodeKey string `json:"orbit_node_key"`
-		AuthToken    string `json:"auth_token"`
 	} `json:"payload"`
 }
 
@@ -779,21 +781,16 @@ type WindowsMDMEnrollmentType int
 
 const (
 	WindowsMDMProgrammaticEnrollmentType WindowsMDMEnrollmentType = 1
-	WindowsMDMAutomaticEnrollmentType    WindowsMDMEnrollmentType = 2
 )
 
 func (t *WindowsMDMAccessTokenPayload) IsValidToken() error {
 	// Only BSProgrammaticEnrollment are supported for now
-	if t.Type != WindowsMDMProgrammaticEnrollmentType && t.Type != WindowsMDMAutomaticEnrollmentType {
+	if t.Type != WindowsMDMProgrammaticEnrollmentType {
 		return errors.New("invalid binary security payload type")
 	}
 
-	if t.Type == WindowsMDMProgrammaticEnrollmentType && len(t.Payload.OrbitNodeKey) == 0 {
+	if len(t.Payload.OrbitNodeKey) == 0 {
 		return errors.New("invalid binary security payload content")
-	}
-
-	if t.Type == WindowsMDMAutomaticEnrollmentType && len(t.Payload.AuthToken) == 0 {
-		return errors.New("invalid STS auth token payload content")
 	}
 
 	return nil
@@ -871,8 +868,7 @@ type WindowsMDMEnrollType int
 const (
 	// WindowsMDMEnrollTypeProgrammatic is enrollment via fleetd/orbit using an orbit node key.
 	WindowsMDMEnrollTypeProgrammatic WindowsMDMEnrollType = iota
-	// WindowsMDMEnrollTypeAutomatic is enrollment via Azure JWT or WSTEP STS auth token (Autopilot, Entra join,
-	// Settings app).
+	// WindowsMDMEnrollTypeAutomatic is enrollment via Azure JWT (Autopilot, Entra join, Settings app).
 	WindowsMDMEnrollTypeAutomatic
 )
 
@@ -901,6 +897,17 @@ type MDMWindowsESPReleaseAckStatus struct {
 	// LatestStatus is the status code of the most recently acked attempt ("405", "200", ...), empty when no
 	// attempt has a recorded result yet.
 	LatestStatus string
+}
+
+// MDMWindowsCommandAttempts summarizes the commands queued for a Windows MDM enrollment that target the same LocURI.
+type MDMWindowsCommandAttempts struct {
+	Count int `db:"attempts"`
+	// HasPending is true when one of them is still waiting for the device's response.
+	HasPending bool `db:"has_pending"`
+	// LastAttemptAt is when the latest one was queued or answered, whichever is later. It is nil when Count is 0.
+	LastAttemptAt *time.Time `db:"last_attempt_at"`
+	// LastStatus is the status code of the newest answered one, empty when none was answered.
+	LastStatus string `db:"last_status"`
 }
 
 // MDMWindowsHostConfigState is the per-host Windows MDM state read in a single query on each orbit config check-in for a connected Windows
@@ -966,7 +973,7 @@ type MDMWindowsEnrolledDevice struct {
 	// writer-side statements.
 	HasPendingCommands bool `db:"has_pending_commands"`
 	// HardwareSerial is the SMBIOS serial the device reported over OMA-DM (DevDetail), persisted while the enrollment
-	// is still unlinked so the orbit enrollment path can reverse-link it.
+	// is still unlinked so a one-time enroll secret minted for the enrollment captures it.
 	HardwareSerial *string `db:"hardware_serial"`
 	// EnrolledActivityAt is when the mdm_enrolled activity was recorded for this enrollment, and nil until it has been.
 	EnrolledActivityAt *time.Time `db:"enrolled_activity_at"`
@@ -977,8 +984,18 @@ type MDMWindowsEnrolledDevice struct {
 	CreatedAt       time.Time  `db:"created_at"`
 	UpdatedAt       time.Time  `db:"updated_at"`
 
-	// LinkedHostID is the host that has HostUUID
+	// LinkedHostID is the host that owns HostUUID's Windows MDM state. On insert, it is the enrolling host.
 	LinkedHostID *uint `db:"linked_host_id"`
+}
+
+// WindowsMDMUUIDOwnedByOtherHostError is returned when a host claims the Windows MDM state of a hardware UUID that another host owns.
+type WindowsMDMUUIDOwnedByOtherHostError struct {
+	HostUUID    string
+	OwnerHostID uint
+}
+
+func (e *WindowsMDMUUIDOwnedByOtherHostError) Error() string {
+	return fmt.Sprintf("the Windows MDM state of hardware UUID %s belongs to host %d", e.HostUUID, e.OwnerHostID)
 }
 
 // WindowsEnrollmentDefaultFleet is the cacheable shape of Datastore.GetWindowsEnrollmentDefaultFleet (see the cached_mysql
@@ -1018,6 +1035,8 @@ type MDMWindowsSaveResponseResult struct {
 
 type MDMWindowsWipeResult struct {
 	HostUUID string
+	// Reset is set when the command was a Reset (doWipePersistProvisionedData) rather than a Wipe.
+	Reset bool
 }
 
 ///////////////////////////////////////////////////////////////
@@ -1727,8 +1746,6 @@ func GetEncodedBinarySecurityToken(typeID WindowsMDMEnrollmentType, payload stri
 	switch typeID {
 	case WindowsMDMProgrammaticEnrollmentType:
 		pld.Payload.OrbitNodeKey = payload
-	case WindowsMDMAutomaticEnrollmentType:
-		pld.Payload.AuthToken = payload
 	default:
 		return "", fmt.Errorf("invalid enrollment type: %v", typeID)
 	}
@@ -1830,13 +1847,13 @@ func (p HostMDMWindowsProfile) ToHostMDMProfile() HostMDMProfile {
 //   - The detail of the resulting command should be an aggregate of all the
 //     status responses for that given command
 func BuildMDMWindowsProfilePayloadFromMDMResponse(
-	// IMPORTANT: The cmdWithSecret.RawCommand may contain a Fleet secret variable value, so it should never be exposed or saved.
-	cmdWithSecret MDMWindowsCommand,
+	// storedCmd is the command as stored, with its custom variables unexpanded: the detail quotes its LocURIs.
+	storedCmd MDMWindowsCommand,
 	statuses map[string]SyncMLCmd,
 	hostUUID string,
 	isRemoveOperation bool,
 ) (*MDMWindowsProfilePayload, error) {
-	cmds, err := UnmarshallMultiTopLevelXMLProfile(cmdWithSecret.RawCommand)
+	cmds, err := UnmarshallMultiTopLevelXMLProfile(storedCmd.RawCommand)
 	if err != nil {
 		return nil, err
 	}
@@ -1854,9 +1871,9 @@ func BuildMDMWindowsProfilePayloadFromMDMResponse(
 	if len(cmds) == 0 { // nolint: gocritic // Switch does not make sense for the else-if where we also check the Cmd name
 		commandStatus = MDMDeliveryPending
 	} else if len(cmds) == 1 && cmds[0].XMLName.Local == CmdAtomic {
-		status, ok := statuses[cmdWithSecret.CommandUUID]
+		status, ok := statuses[storedCmd.CommandUUID]
 		if !ok {
-			return nil, fmt.Errorf("missing status for root command %s", cmdWithSecret.CommandUUID)
+			return nil, fmt.Errorf("missing status for root command %s", storedCmd.CommandUUID)
 		}
 		commandStatus = statusMapper(*status.Data)
 	} else {
@@ -1920,7 +1937,7 @@ func BuildMDMWindowsProfilePayloadFromMDMResponse(
 		Status:              &commandStatus,
 		OperationType:       "",
 		Detail:              detail,
-		CommandUUID:         cmdWithSecret.CommandUUID,
+		CommandUUID:         storedCmd.CommandUUID,
 		UserChannelRejected: userChannelRejected,
 	}, nil
 }

@@ -5,7 +5,7 @@ import { RouteComponentProps } from "react-router";
 
 import DataError from "components/DataError";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
 import useGitOpsMode from "hooks/useGitOpsMode";
@@ -123,7 +123,7 @@ const EditLabelPage = ({ routeParams, router }: IEditLabelPageProps) => {
 
   const renderContent = () => {
     if (isLoadingLabel || isLoadingHosts) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (isErrorLabel || isErrorHosts) {
