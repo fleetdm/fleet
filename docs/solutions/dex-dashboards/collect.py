@@ -180,11 +180,12 @@ def report_rows(fleet, fleets, name, info=None, many=False):
     """Latest row per host, keyed by host ID as a string, from every copy of a report: global and per fleet.
     With many=True, each host gets {"last_fetched", "rows"} with every row from its latest results.
 
-    Pass a dict as info to learn whether the report exists and whether Fleet clipped it.
+    Pass a dict as info to learn whether the report exists, whether Fleet clipped it, and
+    the scopes it exists in: "global" or fleet IDs.
     """
     rows, seen, source = {}, set(), {}
     info = {} if info is None else info
-    info.update(found=False, clipped=False)
+    info.update(found=False, clipped=False, scopes=[])
     scopes = [{}] + [{"fleet_id": f["id"]} for f in fleets]
     for scope in scopes:
         d = fleet.get("/api/v1/fleet/reports", {**scope, "per_page": 500, "query": name}) or {}
@@ -193,6 +194,11 @@ def report_rows(fleet, fleets, name, info=None, many=False):
                 continue
             seen.add(r["id"])
             info["found"] = True
+            # Fleet 5 sends fleet_id; older servers team_id. Null is a global report.
+            r_fleet = r["fleet_id"] if "fleet_id" in r else r.get("team_id", scope.get("fleet_id"))
+            r_scope = "global" if r_fleet is None else r_fleet
+            if r_scope not in info["scopes"]:
+                info["scopes"].append(r_scope)
             results, clipped = report_results(fleet, r["id"])
             info["clipped"] = info["clipped"] or clipped
             for row in results:
@@ -335,17 +341,23 @@ def write_json(path, obj):
 
 
 def software_from_reports(fleet, fleets, keep):
-    """({host ID: software rows}, [platforms whose tracked apps report exists]) from the
-    "DEX - Software - Tracked apps" reports."""
-    software, found = {}, []
+    """({host ID: software rows}, {platform: scopes its tracked apps report exists in,
+    "global" or fleet IDs}) from the "DEX - Software - Tracked apps" reports."""
+    software, found = {}, {}
     for plat, name in SOFTWARE_REPORTS.items():
         info = {}
         for hid, row in report_rows(fleet, fleets, name, info).items():
             rows = report_software(row, plat)
             software[hid] = [r for r in rows if not keep or keep(r[2], r[0], r[5], r[3])]
         if info["found"]:
-            found.append(plat)
+            found[plat] = info["scopes"]
     return software, found
+
+
+def report_covers(found, h):
+    """Whether a tracked apps report runs on host h: a global one, or one in its fleet."""
+    scopes = found.get(report_platform(h["platform"])) or []
+    return "global" in scopes or h["team_id"] in scopes
 
 
 def report_platform(platform):
@@ -383,7 +395,7 @@ def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, dead
     fleets = fl.get("fleets") or fl.get("teams") or []
 
     mode = (os.environ.get("DEX_SOFTWARE") or "auto").lower()
-    report_software_rows, use_reports, found = {}, False, []
+    report_software_rows, use_reports, found = {}, False, {}
     sw_file = os.path.join(checkpoint, "software-reports.json") if checkpoint and mode != "fleet" else None
     if mode != "fleet":
         if sw_file and os.path.exists(sw_file):
@@ -476,15 +488,16 @@ def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, dead
                     last = n if last is None else min(last, n)
                 hosts = [h for h in hosts if not awaiting_enrollment(h)]
                 if use_reports:
-                    uncovered = {report_platform(h["platform"]) for h in hosts
-                                 if h["platform"] and h["platform"] not in NOT_COMPUTERS} - set(found)
+                    uncovered = sorted({(SOFTWARE_REPORTS[report_platform(h["platform"])], h["team_name"] or "Unassigned")
+                                        for h in hosts if h["platform"] and h["platform"] not in NOT_COMPUTERS
+                                        and not report_covers(found, h)})
                     if uncovered:
                         if sw_file and os.path.exists(sw_file):
                             os.remove(sw_file)
-                        names = ", ".join(f'"{SOFTWARE_REPORTS[p]}"' for p in sorted(uncovered))
-                        die(f"Software comes from the tracked apps reports on this fleet, but {names} doesn't "
-                            "exist in Fleet, so those computers would show no apps. Add it from dex-reports.yml, "
-                            "or set DEX_SOFTWARE=fleet.")
+                        names = ", ".join(f'"{name}" for {fleet_name}' for name, fleet_name in uncovered)
+                        die(f"Software comes from the tracked apps reports, but no global or fleet report runs "
+                            f"on some computers: {names}. They would show no apps. Add the report globally or to "
+                            "that fleet from dex-reports.yml, or set DEX_SOFTWARE=fleet.")
                 ids = {str(h["id"]) for h in hosts}
                 software = {k: v for k, v in software.items() if k in ids}
                 listed = {k: v for k, v in listed.items() if k in ids}

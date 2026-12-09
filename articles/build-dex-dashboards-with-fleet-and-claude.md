@@ -88,7 +88,7 @@ The dashboards read 18 reports, all in [`dex-reports.yml`](https://github.com/fl
 
 Experience score also uses Device health, OS health (for crash reports), Security posture, Wi-Fi signal quality, and the three Windows security reports.
 
-The three tracked apps reports matter on fleets of more than 5,000 computers. Each packs a computer's apps into one small row, so a run doesn't download every computer's whole software inventory, the biggest load the dashboards put on Fleet. On smaller fleets the scripts read the inventory instead and ignore these reports, so you can leave them out. They run once a day.
+The three tracked apps reports matter on fleets of more than 5,000 computers. Each packs a computer's apps into one small row, so a run doesn't download every computer's whole software inventory, the biggest load the dashboards put on Fleet. On smaller fleets the scripts read the inventory instead and ignore these reports, so you can leave them out. They run once a day. Add each one globally, or to every fleet with computers on its platform. If some computers have no report that runs on them, the run stops and names the report and fleet.
 
 Analytics also checks every report for missing or stale results. Where no report covers a platform, the dashboards use Fleet's built-in host data, such as check-in times, disk encryption, and policy results.
 
