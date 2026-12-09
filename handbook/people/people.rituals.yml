@@ -56,7 +56,7 @@
     labels: [":help-people"]
     repo: "confidential"
 - task: "Review and update company DRIs"
-  startedOn: "2026-01-01"
+  startedOn: "2026-12-15"
   frequency: "Quarterly"
   description: "Review and update company DRIs in the handbook"
   moreInfoUrl: "https://fleetdm.com/handbook/people#review-and-update-company-DRIs"
