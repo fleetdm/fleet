@@ -9256,24 +9256,6 @@ Returned once the [monthly generation limit](#autofill-configuration-profile-con
 }
 ```
 
-##### Private key required
-
-`Status: 422 Unprocessable entity`
-
-Returned on Fleet Free, or with an expired license, when the Fleet server has no [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key). Fleet needs it to store the credential it uses to request generations from fleetdm.com.
-
-```json
-{
-  "message": "Couldn't generate configuration profile name and description",
-  "errors": [
-    {
-      "name": "base",
-      "reason": "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key"
-    }
-  ]
-}
-```
-
 ---
 
 ### Autofill configuration profile content
@@ -9287,8 +9269,6 @@ For Apple, Fleet generates a declaration (DDM) profile when one declaration can 
 Returns `400` when AI features are disabled (`server_settings.ai_features_disabled`).
 
 Content requests are limited each month. On Fleet Free, each Fleet instance can make 15. On Fleet Premium, each license can make 300, and Fleet instances that use the same license key share that limit. Every request that reaches the AI service counts, including requests the AI declines. The limit resets on the 1st of each month (UTC). A Fleet Premium instance whose license has expired gets the Fleet Free limit.
-
-On Fleet Free, or with an expired license, the Fleet server needs a [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) to generate profiles.
 
 `POST /api/v1/fleet/autofill/configuration_profile/content`
 
@@ -9385,24 +9365,6 @@ Returned once the [monthly generation limit](#autofill-configuration-profile-con
     }
   ],
   "limit": 300
-}
-```
-
-##### Private key required
-
-`Status: 422 Unprocessable entity`
-
-Returned on Fleet Free, or with an expired license, when the Fleet server has no [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key).
-
-```json
-{
-  "message": "Couldn't generate configuration profile",
-  "errors": [
-    {
-      "name": "base",
-      "reason": "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key"
-    }
-  ]
 }
 ```
 

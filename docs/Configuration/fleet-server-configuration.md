@@ -844,13 +844,15 @@ cloud providers that have limitations on their API gateways, such as GCP Cloud R
 
 ### server_private_key
 
-This key is required for enabling Apple, Windows, and Android MDM features and features that require third-party secrets, passwords, or API keys (ex. [maintenance windows](https://fleetdm.com/guides/using-maintenance-windows)). If you are using the `FLEET_APPLE_APNS_*` and `FLEET_APPLE_SCEP_*` variables, Fleet will automatically encrypt the values of those variables using `FLEET_SERVER_PRIVATE_KEY` and save them in the database when you restart after updating.
+Required. Fleet won't start unless you set this or [`server_private_key_arn`](#server-private-key-arn).
 
-Fleet also encrypts the disk encryption keys it escrows from Windows and Linux hosts with this key, so escrowing them requires it.
+Fleet uses this key to encrypt sensitive data it stores in the database, such as MDM credentials, third-party secrets, passwords, and API keys. If you are using the `FLEET_APPLE_APNS_*` and `FLEET_APPLE_SCEP_*` variables, Fleet will automatically encrypt the values of those variables using `FLEET_SERVER_PRIVATE_KEY` and save them in the database when you restart after updating.
+
+Fleet also encrypts the disk encryption keys it escrows from Windows and Linux hosts with this key.
 
 The key must be at least 32 bytes long. Run `openssl rand -base64 32` in the Terminal app to generate one on macOS.
 
-- Default value: ""
+- Default value: none
 - Environment variable: FLEET_SERVER_PRIVATE_KEY
 - Config file format:
   ```yaml
@@ -3771,8 +3773,6 @@ You'll likely need to set this if using a non-AWS S3-compatible object store.
   ``` -->
 
 ## Mobile device management (MDM)
-
-> The [`server_private_key` configuration option](#server-private-key) is required for macOS MDM features.
 
 > The Apple Push Notification service (APNs), Simple Certificate Enrollment Protocol (SCEP), and Apple Business (AB) [certificate and key configuration](https://github.com/fleetdm/fleet/blob/fleet-v4.51.0/docs/Contributing/reference/configuration-for-contributors.md#mobile-device-management-mdm) are deprecated as of Fleet 4.51. They are maintained for backwards compatibility. Please [upload your APNs certificate and AB token](https://fleetdm.com/docs/using-fleet/mdm-setup).
 
