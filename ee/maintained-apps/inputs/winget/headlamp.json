@@ -1,0 +1,11 @@
+{
+  "name": "Headlamp",
+  "slug": "headlamp/windows",
+  "package_identifier": "Headlamp.Headlamp",
+  "unique_identifier": "Headlamp (Machine)",
+  "program_publisher": "Kinvolk",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}

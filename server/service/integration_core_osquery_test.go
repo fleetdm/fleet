@@ -59,8 +59,41 @@ func (s *integrationTestSuite) TestSlowOsqueryHost() {
 
 	resp, err := client.Do(req)
 	require.NoError(t, err)
+	defer resp.Body.Close()
 
 	assert.Equal(t, http.StatusRequestTimeout, resp.StatusCode)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "127.0.0.1")
+	assert.NotContains(t, string(body), "read tcp")
+}
+
+func (s *integrationTestSuite) TestSlowRequestBodyHidesServerAddress() {
+	t := s.T()
+	_, server := RunServerForTestsWithDS(
+		t,
+		s.ds,
+		&TestServerOpts{
+			SkipCreateTestUsers: true,
+			//nolint:gosec // G112: server is just run for testing this explicit config.
+			HTTPServerConfig: &http.Server{ReadTimeout: 2 * time.Second},
+		},
+	)
+	defer server.Close()
+
+	req, err := http.NewRequest("POST", server.URL+"/api/latest/fleet/login", &slowReader{})
+	require.NoError(t, err)
+
+	resp, err := fleethttp.NewClient().Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	require.Equal(t, http.StatusRequestTimeout, resp.StatusCode)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "127.0.0.1")
+	assert.NotContains(t, string(body), "read tcp")
+	assert.Contains(t, string(body), "The request timed out.")
 }
 
 func (s *integrationTestSuite) TestOsqueryConfig() {
@@ -614,15 +647,26 @@ func (s *integrationTestSuite) TestDirectIngestScheduledQueryStats() {
 		defer body.Close()
 		var resp struct {
 			Host struct {
-				PackStats []fleet.PackStats `json:"pack_stats"`
+				PackStats json.RawMessage `json:"pack_stats"`
 			} `json:"host"`
 		}
 		require.NoError(t, json.NewDecoder(body).Decode(&resp))
-		names := make([]string, 0, len(resp.Host.PackStats))
-		for _, ps := range resp.Host.PackStats {
+		var packStats []fleet.PackStats
+		require.NoError(t, json.Unmarshal(resp.Host.PackStats, &packStats))
+		names := make([]string, 0, len(packStats))
+		for _, ps := range packStats {
 			names = append(names, ps.PackName)
+			require.NotEmpty(t, ps.QueryStats)
 		}
 		require.ElementsMatch(t, []string{"Global", "Team: " + team1.Name}, names)
+
+		raw := string(resp.Host.PackStats)
+		for _, key := range []string{"report_stats", "scheduled_report_name", "scheduled_report_id", "report_name"} {
+			require.Contains(t, raw, `"`+key+`":`)
+		}
+		for _, key := range []string{"query_stats", "scheduled_query_name", "scheduled_query_id", "query_name"} {
+			require.NotContains(t, raw, `"`+key+`":`)
+		}
 	}
 
 	res := s.Do("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", team1Host.ID), nil, http.StatusOK)
