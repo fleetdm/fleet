@@ -38,6 +38,12 @@ func TestPiRunningNeedsItsOwnProcess(t *testing.T) {
 	require.Zero(t, got.Running)
 	require.Zero(t, got.PID)
 
+	// A sibling directory whose name starts the same is not Pi's home.
+	sibling := filepath.Join(home, ".pi", "agent-old", "bin", "pi")
+	got = pi(&proc.Snapshot{Procs: map[int]proc.Process{8: {PID: 8, Name: "pi", Exe: sibling, Cmdline: sibling}}})
+	require.NotNil(t, got)
+	require.Zero(t, got.Running)
+
 	// Pi's own launcher is credited.
 	got = pi(&proc.Snapshot{Procs: map[int]proc.Process{9: {PID: 9, Name: "pi", Cmdline: launcher + " chat"}}})
 	require.NotNil(t, got)

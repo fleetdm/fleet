@@ -286,11 +286,26 @@ func underHome(path, home string) bool {
 }
 
 // runsFrom reports whether the process's executable or command line names
-// dir or a path under it.
-func runsFrom(p proc.Process, dir string) bool {
-	if dir == "" {
+// path, or something under it. A longer name that only starts with path
+// ("agent-old" for "agent") is another path.
+func runsFrom(p proc.Process, path string) bool {
+	if path == "" {
 		return false
 	}
-	dir = strings.ToLower(dir)
-	return strings.Contains(strings.ToLower(p.ExePath()), dir) || strings.Contains(strings.ToLower(p.Cmdline), dir)
+	path = strings.ToLower(path)
+	for _, s := range []string{strings.ToLower(p.ExePath()), strings.ToLower(p.Cmdline)} {
+		for from := 0; ; {
+			i := strings.Index(s[from:], path)
+			if i < 0 {
+				break
+			}
+			rest := s[from+i+len(path):]
+			if rest == "" || strings.ContainsRune(`/\ "'`, rune(rest[0])) ||
+				strings.HasPrefix(rest, ".exe") || strings.HasPrefix(rest, ".cmd") || strings.HasPrefix(rest, ".bat") {
+				return true
+			}
+			from += i + 1
+		}
+	}
+	return false
 }
