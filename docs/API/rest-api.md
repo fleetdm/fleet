@@ -9600,8 +9600,9 @@ Add an Apple asset declaration to reference in a configuration profile.
 
 | Name                      | Type     | In   | Description                                                                                                   |
 | ------------------------- | -------- | ---- | ------------------------------------------------------------------------------------------------------------- |
-| asset                   | file     | body | **Required.** The JSON asset declaration. The "Type" must be a valid Apple asset declaration type (e.g., "com.apple.asset.data"), and an "Identifier" must be defined. See [Apple's documentation](https://developer.apple.com/documentation/devicemanagement) for type-specific payload requirements. |
-| fleet_id                   | string   | body | _Available in Fleet Premium_. The fleet ID for the asset. If specified, the asset is available to only the configuration profile(s) that are assigned to the specified fleet. If not specified, the profile is applied to only hosts that are "Unassigned". |
+| asset                     | file     | body | **Required.** The JSON asset declaration. The "Type" must be a valid Apple asset declaration type (e.g., "com.apple.asset.data"), and an "Identifier" must be defined. See [Apple's documentation](https://developer.apple.com/documentation/devicemanagement) for type-specific payload requirements. |
+| data                      | file     | body | The JSON data the asset references. Required if the asset's `Reference.DataURL` is `$FLEET_VAR_ASSET_DATA_URL`. Fleet hosts the data, and only enrolled hosts can download it, using MDM authentication. Supported for `com.apple.asset.data`, `com.apple.asset.credential.acme`, and `com.apple.asset.credential.scep` assets. |
+| fleet_id                  | string   | body | _Available in Fleet Premium_. The fleet ID for the asset. If specified, the asset is available to only the configuration profile(s) that are assigned to the specified fleet. If not specified, the profile is applied to only hosts that are "Unassigned". |
 
 #### Example
 
@@ -9624,9 +9625,6 @@ asset="my-asset.json"
         "Reference": {
             "DataURL": "https://example.com/asset-data/data/test.txt",
             "ContentType": "text/plain"
-        },
-        "Authentication": {
-            "Type": "MDM"
         }
     }
 }
@@ -9656,7 +9654,7 @@ For Fleet Premium, the list can optionally be filtered by fleet ID. If no fleet 
 
 | Name                      | Type   | In    | Description                                                               |
 | ------------------------- | ------ | ----- | ------------------------------------------------------------------------- |
-| fleet_id                  | string | query | _Available in Fleet Premium_. The fleet id to filter profiles.            |
+| fleet_id                  | string | query | _Available in Fleet Premium_. The fleet id to filter assets.              |
 
 #### Example
 
