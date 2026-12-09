@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/micromdm/plist"
 	"github.com/osquery/osquery-go/plugin/table"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sync/singleflight"
@@ -33,17 +35,18 @@ import (
 // signed-in Apple Account can still be read from.
 const accountsDB = "Library/Accounts/Accounts4.sqlite"
 
-// schemaCheckQuery returns 1 only if ZACCOUNT and ZACCOUNTTYPE are ordinary
-// tables without virtual generated columns. The database is user-controlled,
+// schemaCheckQuery returns 1 only if ZACCOUNT, ZACCOUNTTYPE, and
+// ZACCOUNTPROPERTY are ordinary tables without virtual generated columns. The database is user-controlled,
 // and a view, a virtual table, or a generated column would make
 // appleAccountQuery run a query of the user's choosing. This reads only schema
 // metadata, so it can't be subverted the same way. It runs as its own sqlite3
 // process because SQLite still scans a virtual table when a guard in the same
 // statement is false.
 const schemaCheckQuery = `SELECT (SELECT count(*) FROM sqlite_schema WHERE type = 'table'
-    AND name IN ('ZACCOUNT', 'ZACCOUNTTYPE') AND sql LIKE 'CREATE TABLE %') = 2
+    AND name IN ('ZACCOUNT', 'ZACCOUNTTYPE', 'ZACCOUNTPROPERTY') AND sql LIKE 'CREATE TABLE %') = 3
   AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo('ZACCOUNT') WHERE hidden <> 0)
-  AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo('ZACCOUNTTYPE') WHERE hidden <> 0) AS ordinary;`
+  AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo('ZACCOUNTTYPE') WHERE hidden <> 0)
+  AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo('ZACCOUNTPROPERTY') WHERE hidden <> 0) AS ordinary;`
 
 // appleAccountQuery selects the Apple Account rows. Other account types live
 // in the same table: Google, Exchange, and Apple's own helper accounts
@@ -52,10 +55,20 @@ const schemaCheckQuery = `SELECT (SELECT count(*) FROM sqlite_schema WHERE type 
 // no ORDER BY so that sqlite3 never sorts (or spills to temp files); the plan
 // is a scan of ZACCOUNT in rowid order with a primary key lookup. The LIMIT
 // lets Generate detect a crafted table with more rows than maxAccounts.
-var appleAccountQuery = fmt.Sprintf(`SELECT a.ZUSERNAME AS apple_account, a.ZACTIVE AS active, a.ZAUTHENTICATED AS authenticated
+//
+// A user can be signed in to more than one Apple Account: the one in System
+// Settings and others added in Internet Accounts. The primaryAccount and
+// isManagedAppleID properties tell them apart. Their values are archived
+// plists, returned as hex so binary data survives the CSV output, and skipped
+// if larger than maxPropertyBytes.
+var appleAccountQuery = fmt.Sprintf(`SELECT a.ZUSERNAME AS apple_account, a.ZACTIVE AS active, a.ZAUTHENTICATED AS authenticated,
+  (SELECT hex(p.ZVALUE) FROM ZACCOUNTPROPERTY p WHERE p.ZOWNER = a.Z_PK AND p.ZKEY = 'primaryAccount'
+    AND length(p.ZVALUE) <= %[2]d LIMIT 1) AS primary_account,
+  (SELECT hex(p.ZVALUE) FROM ZACCOUNTPROPERTY p WHERE p.ZOWNER = a.Z_PK AND p.ZKEY = 'isManagedAppleID'
+    AND length(p.ZVALUE) <= %[2]d LIMIT 1) AS managed
 FROM ZACCOUNT a JOIN ZACCOUNTTYPE t ON a.ZACCOUNTTYPE = t.Z_PK
 WHERE t.ZIDENTIFIER = 'com.apple.account.AppleAccount' AND a.ZUSERNAME IS NOT NULL
-LIMIT %d;`, maxAccounts+1)
+LIMIT %[1]d;`, maxAccounts+1, maxPropertyBytes)
 
 const (
 	queryTimeout     = 5 * time.Second
@@ -65,10 +78,11 @@ const (
 	// crafted database can make fleetd copy, buffer, and hand to osquery:
 	// near-empty rows are a few bytes each, so the output cap alone would still
 	// allow hundreds of thousands of them.
-	maxAccounts    = 100
-	maxFileBytes   = 64 << 20
-	maxStdoutBytes = 64 << 10
-	maxStderrBytes = 4 << 10
+	maxAccounts      = 100
+	maxPropertyBytes = 512
+	maxFileBytes     = 64 << 20
+	maxStdoutBytes   = 64 << 10
+	maxStderrBytes   = 4 << 10
 
 	// osquery calls Generate once per joined row, back to back, for a query
 	// that joins on this table. Reusing the user list that briefly lets those
@@ -119,6 +133,8 @@ type appleAccount struct {
 	AppleAccount  string
 	Active        string
 	Authenticated string
+	IsPrimary     string
+	IsManaged     string
 }
 
 // Columns is the schema of the table.
@@ -129,6 +145,8 @@ func Columns() []table.ColumnDefinition {
 		table.TextColumn("apple_account"),
 		table.IntegerColumn("active"),
 		table.IntegerColumn("authenticated"),
+		table.IntegerColumn("is_primary"),
+		table.IntegerColumn("is_managed"),
 		table.TextColumn("path"),
 	}
 }
@@ -168,6 +186,8 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 				"apple_account": a.AppleAccount,
 				"active":        a.Active,
 				"authenticated": a.Authenticated,
+				"is_primary":    a.IsPrimary,
+				"is_managed":    a.IsManaged,
 				"path":          path,
 			})
 		}
@@ -601,7 +621,41 @@ func parseAccounts(records [][]string) []appleAccount {
 			AppleAccount:  field(record, "apple_account"),
 			Active:        field(record, "active"),
 			Authenticated: field(record, "authenticated"),
+			IsPrimary:     boolProperty(field(record, "primary_account")),
+			IsManaged:     boolProperty(field(record, "managed")),
 		})
 	}
 	return accounts
+}
+
+// boolProperty decodes a hex-encoded account property holding a boolean,
+// either archived with NSKeyedArchiver (as accountsd stores it) or as a plain
+// plist. It returns "1" or "0", or "" if the property is missing or isn't a
+// boolean, so a policy checking for 1 fails rather than guessing.
+func boolProperty(hexValue string) string {
+	data, err := hex.DecodeString(hexValue)
+	if err != nil || len(data) == 0 {
+		return ""
+	}
+	var v any
+	if err := plist.Unmarshal(data, &v); err != nil {
+		return ""
+	}
+	if archive, ok := v.(map[string]any); ok {
+		top, _ := archive["$top"].(map[string]any)
+		root, ok := top["root"].(plist.UID)
+		objects, _ := archive["$objects"].([]any)
+		if !ok || uint64(root) >= uint64(len(objects)) {
+			return ""
+		}
+		v = objects[root]
+	}
+	switch b, ok := v.(bool); {
+	case !ok:
+		return ""
+	case b:
+		return "1"
+	default:
+		return "0"
+	}
 }

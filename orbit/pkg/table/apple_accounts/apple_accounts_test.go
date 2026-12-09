@@ -4,6 +4,7 @@ package apple_accounts
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -19,6 +20,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/micromdm/plist"
 	"github.com/osquery/osquery-go/plugin/table"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -33,11 +35,21 @@ CREATE TABLE ZACCOUNTTYPE (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGE
 CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER,
   ZACTIVE INTEGER, ZAUTHENTICATED INTEGER, ZACCOUNTTYPE INTEGER, ZPARENTACCOUNT INTEGER,
   ZACCOUNTDESCRIPTION VARCHAR, ZIDENTIFIER VARCHAR, ZUSERNAME VARCHAR);
+CREATE TABLE ZACCOUNTPROPERTY (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER,
+  ZOWNER INTEGER, ZKEY VARCHAR, ZVALUE BLOB);
 INSERT INTO ZACCOUNTTYPE (Z_PK, ZACCOUNTTYPEDESCRIPTION, ZIDENTIFIER) VALUES
   (1, 'iCloud', 'com.apple.account.AppleAccount'),
   (2, 'Apple ID Authentication', 'com.apple.account.AppleIDAuthentication'),
   (3, 'iMessage', 'com.apple.account.IdentityServices'),
   (4, 'Google', 'com.apple.account.Google');`
+
+// archivedTrue and archivedFalse are NSKeyedArchiver plists of a boolean, as
+// accountsd stores account properties such as primaryAccount, copied from a
+// macOS 27 Accounts4.sqlite.
+const (
+	archivedTrue  = "X'62706C6973743030D4010203040506070A582476657273696F6E592461726368697665725424746F7058246F626A6563747312000186A05F100F4E534B657965644172636869766572D1080954726F6F748001A20B0C55246E756C6C0908111A24293237494C5153565C0000000000000101000000000000000D0000000000000000000000000000005D'"
+	archivedFalse = "X'62706C6973743030D4010203040506070A582476657273696F6E592461726368697665725424746F7058246F626A6563747312000186A05F100F4E534B657965644172636869766572D1080954726F6F748001A20B0C55246E756C6C0808111A24293237494C5153565C0000000000000101000000000000000D0000000000000000000000000000005D'"
+)
 
 const oneAppleAccount = `
 INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VALUES
@@ -146,10 +158,16 @@ func TestGenerate(t *testing.T) {
 	alice := filepath.Join(root, "alice")
 	alicePath := writeAccountsDB(t, alice, `
 INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VALUES
-  (1, 1, 1, 1, 'alice@icloud.com'),
-  (2, 1, 1, 2, 'alice@icloud.com'),
-  (3, 1, 1, 3, 'alice@icloud.com'),
-  (4, 1, 1, 4, 'alice@gmail.com');`, "")
+  (1, 1, 1, 1, 'alice@example.com'),
+  (2, 1, 1, 2, 'alice@example.com'),
+  (3, 1, 1, 3, 'alice@example.com'),
+  (4, 1, 1, 4, 'alice@gmail.com'),
+  (5, 1, 1, 1, 'alice@icloud.com');
+INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE) VALUES
+  (1, 'primaryAccount', `+archivedTrue+`),
+  (1, 'isManagedAppleID', `+archivedTrue+`),
+  (5, 'primaryAccount', `+archivedFalse+`),
+  (5, 'isManagedAppleID', `+archivedFalse+`);`, "")
 
 	// bob signed in while accountsd had the database open, so the account
 	// exists only in the -wal file.
@@ -172,8 +190,9 @@ INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VA
 	rows, err := Generate(t.Context(), table.QueryContext{})
 	require.NoError(t, err)
 	assert.Equal(t, []map[string]string{
-		{"uid": me, "username": "alice", "apple_account": "alice@icloud.com", "active": "1", "authenticated": "1", "path": alicePath},
-		{"uid": me, "username": "bob", "apple_account": "bob@example.com", "active": "1", "authenticated": "0", "path": bobPath},
+		{"uid": me, "username": "alice", "apple_account": "alice@example.com", "active": "1", "authenticated": "1", "is_primary": "1", "is_managed": "1", "path": alicePath},
+		{"uid": me, "username": "alice", "apple_account": "alice@icloud.com", "active": "1", "authenticated": "1", "is_primary": "0", "is_managed": "0", "path": alicePath},
+		{"uid": me, "username": "bob", "apple_account": "bob@example.com", "active": "1", "authenticated": "0", "is_primary": "", "is_managed": "", "path": bobPath},
 	}, rows)
 
 	assert.Equal(t, bobBefore, dirContents(t, filepath.Dir(bobPath)), "querying changed the live database directory")
@@ -589,6 +608,9 @@ func TestReadAppleAccountsRejectsNonOrdinaryTables(t *testing.T) {
 	const accountType = `CREATE TABLE ZACCOUNTTYPE (Z_PK INTEGER PRIMARY KEY, ZIDENTIFIER VARCHAR);
 INSERT INTO ZACCOUNTTYPE VALUES (1, 'com.apple.account.AppleAccount');`
 	const endless = `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n)`
+	const account = `CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, ZACTIVE INTEGER, ZAUTHENTICATED INTEGER,
+  ZACCOUNTTYPE INTEGER, ZUSERNAME VARCHAR);
+INSERT INTO ZACCOUNT VALUES (1, 1, 1, 1, 'someone@icloud.com');`
 
 	for name, sql := range map[string]string{
 		"missing tables": `CREATE TABLE ZSOMETHINGELSE (Z_PK INTEGER);`,
@@ -602,6 +624,10 @@ CREATE VIRTUAL TABLE ZACCOUNT USING fts5(ZACCOUNTTYPE, ZUSERNAME, content='spin'
 		"virtual generated column": accountType + `CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, ZACTIVE INTEGER,
   ZAUTHENTICATED INTEGER, ZACCOUNTTYPE INTEGER, ZUSERNAME AS (hex(zeroblob(100000000))));
 INSERT INTO ZACCOUNT (Z_PK, ZACCOUNTTYPE) VALUES (1, 1);`,
+		"endless property view": accountType + account + `CREATE VIEW ZACCOUNTPROPERTY AS ` + endless + `
+  SELECT x AS Z_PK, 1 AS ZOWNER, 'primaryAccount' AS ZKEY, x'00' AS ZVALUE FROM n;`,
+		"property virtual generated column": accountType + account + `CREATE TABLE ZACCOUNTPROPERTY (Z_PK INTEGER PRIMARY KEY,
+  ZOWNER INTEGER, ZKEY VARCHAR, ZVALUE AS (zeroblob(100000000)));`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
@@ -630,6 +656,21 @@ INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VA
 
 	_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
 	require.ErrorContains(t, err, "output exceeded")
+}
+
+// A property value too large to be a boolean is skipped rather than buffered,
+// and the account is still reported.
+func TestReadAppleAccountsSkipsOversizedProperty(t *testing.T) {
+	requireSQLite(t)
+	home := t.TempDir()
+	writeAccountsDB(t, home, oneAppleAccount+`
+INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE) VALUES
+  (1, 'primaryAccount', zeroblob(`+strconv.Itoa(maxPropertyBytes+1)+`)),
+  (1, 'isManagedAppleID', `+archivedTrue+`);`, "")
+
+	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	require.NoError(t, err)
+	assert.Equal(t, []appleAccount{{AppleAccount: "someone@icloud.com", Active: "1", Authenticated: "1", IsPrimary: "", IsManaged: "1"}}, accounts)
 }
 
 // Near-empty rows are a few bytes each, so the output cap alone would let a
@@ -709,4 +750,41 @@ func TestParseAccounts(t *testing.T) {
 		{"", "odd,name@icloud.com", "1"},
 		{"1", "plain@icloud.com", "0"},
 	}))
+}
+
+func TestBoolProperty(t *testing.T) {
+	hexOf := func(sqlLiteral string) string {
+		return strings.TrimSuffix(strings.TrimPrefix(sqlLiteral, "X'"), "'")
+	}
+	plain := func(v any) string {
+		data, err := plist.Marshal(v)
+		require.NoError(t, err)
+		return hex.EncodeToString(data)
+	}
+	archived := func(objects []any, root uint64) string {
+		return plain(map[string]any{
+			"$archiver": "NSKeyedArchiver",
+			"$version":  100000,
+			"$top":      map[string]any{"root": plist.UID(root)},
+			"$objects":  objects,
+		})
+	}
+
+	for name, tc := range map[string]struct{ value, want string }{
+		"archived true":        {hexOf(archivedTrue), "1"},
+		"archived false":       {hexOf(archivedFalse), "0"},
+		"plain true":           {plain(true), "1"},
+		"plain false":          {plain(false), "0"},
+		"missing":              {"", ""},
+		"not hex":              {"zz", ""},
+		"not a plist":          {"00010203", ""},
+		"archived string":      {archived([]any{"$null", "yes"}, 1), ""},
+		"root out of range":    {archived([]any{"$null", true}, 5), ""},
+		"archive without root": {plain(map[string]any{"$objects": []any{"$null", true}}), ""},
+		"plain number":         {plain(1), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, boolProperty(tc.value))
+		})
+	}
 }
