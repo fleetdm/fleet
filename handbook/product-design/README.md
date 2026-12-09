@@ -196,13 +196,15 @@ Fleet has several brand fronts that need to be updated from time to time. Check 
 - The current pitch, found in the "Overall pitch" section of the [Why Fleet?](https://docs.google.com/document/d/1h8N9Icow6g-08EZPQMnbH-bDKDbXoPy-lwlUm9DiPJA/edit?tab=t.0) doc.
 - The current brand imagery, found in the [Imagery section of the brand guidelines](https://fleetdm.com/handbook/company/brand#imagery).
 
-### Notify Customer Success about new macOS features
+### Notify Customer Success about new macOS and Windows features
 
 Apple releases new major macOS versions every year (ex. [macOS Tahoe](https://fleetdm.com/announcements/fleet-supports-macos-26-tahoe-ios-26-and-ipados-26)).
 
 In the lead up to release, Apple will announce new MDM features that Fleet's customers may expect Fleet, their MDM solution, to support. 
 
 When a new major macOS version is announced, it's the Head of Product Design's responsibility to provide the VP of Customer Success with a list of the new features. This way, Customer Success Managers (CSMs) can bring this list of features to upcoming customer calls. It's up to the CSM to file new feature requests for the new features that customers would like Fleet to support. These requests will go through Fleet's [prioritization process](https://fleetdm.com/handbook/company/product-groups#how-feature-requests-are-prioritized).
+
+Microsoft releases a Windows feature update every year (ex. 25H2) and also ships new MDM features in its regular monthly updates. When a new Windows feature update is released, the Head of Product Design reviews the new MDM features since the last feature update, and provides the list to the VP of Customer Success. From there, CSMs follow the same process as for macOS.
 
 
 ## Rituals
