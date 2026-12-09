@@ -12,12 +12,12 @@
     1. In System Settings, click Sign in at the top of the sidebar.
     2. Enter your @fleetdm.com email address. If you're asked to sign in with Google, use your Fleet Google account.
 
-    You can still use your personal Apple Account for the App Store. Open the App Store, choose Store > Sign In, and sign in with your personal Apple Account. To keep your personal iCloud mail, contacts, and calendars, add your personal Apple Account in System Settings > Internet Accounts.
+    You can still use your personal Apple Account for the App Store. Open the App Store, choose Store > Sign In, and sign in with your personal Apple Account. To keep your personal iCloud mail, contacts, and calendars, add your personal Apple Account in System Settings > Internet Accounts. Messages and FaceTime can stay signed in with your personal Apple Account. If either one signs you out, open Messages > Settings > iMessage or FaceTime > Settings and sign in again.
 
     What changes on this Mac:
     - Apple Pay and Wallet cards, including Brex, aren't available, because a Managed Apple Account can't add payment cards. Apple Pay on your iPhone and Apple Watch isn't affected. To pay with Brex on this Mac, save your Brex card in 1Password and let 1Password fill it in at checkout.
     - Payment cards saved to your personal iCloud Keychain no longer autofill in Safari.
-    - Find My doesn't work on this Mac, and personal iCloud data like Photos, Messages history, and Family Sharing stops syncing to it. When you sign out, you can keep a local copy.
+    - Find My doesn't work on this Mac, and personal iCloud data like Photos and Family Sharing stops syncing to it. Older messages stored in iCloud might not sync to this Mac, but new messages still arrive. When you sign out, you can keep a local copy.
 
     If you need help, please reach out in #help-it.
   platform: darwin
