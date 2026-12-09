@@ -4005,6 +4005,19 @@ func testBatchScriptCancelQueuedRun(t *testing.T, ds *Datastore) {
 	require.Len(t, upcoming, 1)
 	host3ExecutionID := upcoming[0].ExecutionID
 
+	// insert a host_script_results row for the batch run on host1 but don't set activated_at on its
+	// upcoming activity, this is what the batch cancel reads if host1 starts the run mid-cancel
+	upcoming, err = ds.listUpcomingHostScriptExecutions(ctx, host1.ID, false)
+	require.NoError(t, err)
+	require.Len(t, upcoming, 2)
+	require.Equal(t, batchScript.ID, *upcoming[1].ScriptID)
+	host1ExecutionID := upcoming[1].ExecutionID
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO host_script_results (host_id, execution_id, script_content_id, output, script_id) VALUES (?, ?, ?, '', ?)`,
+			host1.ID, host1ExecutionID, batchScript.ScriptContentID, batchScript.ID)
+		return err
+	})
+
 	// cancel the batch run, the upcoming activities of the batch should be deleted
 	err = ds.CancelBatchScript(ctx, batchExecutionID)
 	require.NoError(t, err)
@@ -4029,9 +4042,14 @@ func testBatchScriptCancelQueuedRun(t *testing.T, ds *Datastore) {
 	require.Equal(t, uint(0), *summary[0].NumPending)
 	require.Equal(t, uint(3), *summary[0].NumCanceled)
 
-	// the activated run should be marked as canceled
+	// the activated runs should be marked as canceled
 	var host3Canceled bool
 	err = sqlx.GetContext(ctx, ds.writer(ctx), &host3Canceled, `SELECT canceled FROM host_script_results WHERE execution_id = ?`, host3ExecutionID)
 	require.NoError(t, err)
 	require.True(t, host3Canceled)
+
+	var host1Canceled bool
+	err = sqlx.GetContext(ctx, ds.writer(ctx), &host1Canceled, `SELECT canceled FROM host_script_results WHERE execution_id = ?`, host1ExecutionID)
+	require.NoError(t, err)
+	require.True(t, host1Canceled)
 }

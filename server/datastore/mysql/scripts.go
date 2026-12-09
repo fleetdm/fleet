@@ -3111,6 +3111,20 @@ SET
 WHERE
 	ba.execution_id = ?`
 
+	stmtCancelStartedRuns := `
+UPDATE
+	host_script_results hsr
+INNER JOIN
+	batch_activity_host_results bahr ON bahr.host_execution_id = hsr.execution_id
+SET
+	hsr.canceled = 1
+WHERE
+	bahr.batch_execution_id = ?
+AND
+	hsr.canceled = 0
+AND
+	hsr.exit_code IS NULL`
+
 	stmtCanceled := `
 UPDATE
 	batch_activities
@@ -3168,6 +3182,12 @@ WHERE
 				if _, err := ds.cancelHostUpcomingActivity(ctx, tx, host.HostID, host.HostExecutionID, true); err != nil {
 					return ctxerr.Wrap(ctx, err, "canceling upcoming activity")
 				}
+			}
+
+			// A host can start its batch script run while this loop runs, so set canceled on those too.
+			_, err = tx.ExecContext(ctx, stmtCancelStartedRuns, executionID)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "canceling started batch script runs")
 			}
 
 			if _, err := tx.ExecContext(ctx, stmtCanceled, executionID); err != nil {
