@@ -528,7 +528,7 @@ With the setting enabled:
 - If you delete a Windows host in Fleet, it enrolls again on its own. [Learn more](https://fleetdm.com/guides/enroll-hosts#delete-a-host).
 - fleetd packages built with a global or fleet-level enroll secret can't enroll a host that has MDM turned on or is registered in Windows Autopilot.
 
-Fleet isn't notified when MDM is turned off on a device, for example when it's re-imaged. To re-enroll these hosts, see [Delete a host](https://fleetdm.com/guides/enroll-hosts#delete-a-host).
+Fleet isn't notified when MDM is turned off on a device, for example when it's re-imaged. To tell Fleet that a host is no longer enrolled, [turn off MDM for the host](#turn-off-mdm-for-a-windows-host) before you re-image it. To re-enroll hosts that were already re-imaged, see [Delete a host](https://fleetdm.com/guides/enroll-hosts#delete-a-host).
 
 If you turn the setting off, hosts that enrolled with a one-time enroll secret can't enroll again until you turn it back on or reinstall fleetd with a package built with a global or fleet-level enroll secret.
 
@@ -561,6 +561,22 @@ To work around it:
 
 - Select **Try again**, or select **Skip for now** and set the PIN later in **Settings > Accounts > Sign-in options**.
 - Reset the VM's virtual TPM when you restore the VM. For example, in QEMU or UTM, recreate the software TPM state instead of keeping it in the snapshot.
+
+
+## Turn off MDM for a Windows host
+
+Turn off MDM for a host when you're troubleshooting or removing MDM controls and settings.
+
+1. On the host's **Host details** page, select **Actions > Turn off MDM**.
+
+2. Optionally, select **Delete host record** to also delete the host from Fleet.
+
+3. Select **Turn off**.
+
+Fleet removes the host's configuration profiles and then sends an MDM command to unenroll the host. Turning MDM off doesn't remove Fleet's agent (fleetd).
+
+By default, the host turns MDM on again by itself. To keep MDM off, [uninstall fleetd](https://fleetdm.com/guides/how-to-uninstall-fleetd#uninstall-fleetd-on-windows). If **Turn on MDM programmatically** is off in **Settings > Integrations > MDM** (Fleet Premium), Fleet doesn't turn MDM back on for the host.
+
 
 ## Turn off Windows MDM
 
