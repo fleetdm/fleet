@@ -89,7 +89,6 @@ MAX_TOOL_CALLS=100                               # safety cap on tool calls per 
 FLEET_MCP_URL=https://fleet.example.com/api/v1/fleet/mcp
 FLEET_MCP_AUTH_TOKEN=...                         # API token of the bot's API-only Fleet user
 FLEET_MCP_TOOL_TIMEOUT_MS=240000                 # optional, per-tool-call timeout (default: 4 minutes)
-FLEET_MAINTAINED_APPS_URL=                       # optional, Fleet-maintained app catalog (default: apps.json on fleetdm/fleet main)
 PORT=3000                                        # port for the GitHub webhook listener
 
 GITOPS_CI_CHECK_NAME=fleet-gitops               # name of the CI check to watch for auto-fix

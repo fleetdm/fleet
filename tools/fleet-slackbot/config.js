@@ -31,10 +31,6 @@ const config = {
     // The SDK's 60s default is too short for live queries.
     toolTimeoutMs: Number(process.env.FLEET_MCP_TOOL_TIMEOUT_MS || "240000"),
   },
-  maintainedApps: {
-    // Optional: point at a mirror if the bot can't reach GitHub.
-    catalogUrl: process.env.FLEET_MAINTAINED_APPS_URL || undefined,
-  },
 };
 
 if (!Number.isSafeInteger(config.mcp.toolTimeoutMs) || config.mcp.toolTimeoutMs <= 0) {

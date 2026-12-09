@@ -6,7 +6,6 @@ const McpClient = require("./mcp-client");
 const { SkillLoader, REFERENCES } = require("./skill");
 const { registerHandlers } = require("./slack-handlers");
 const { createWebhookHandler } = require("./webhook-handler");
-const { MaintainedAppsCatalog, maintainedAppTool } = require("./maintained-apps");
 
 const github = new GitHubClient({
   token: config.github.token,
@@ -75,13 +74,6 @@ mcpClient.addLocalTool(
   },
   async (args) => skillLoader.getReference(args.name)
 );
-
-// Register local tool: find_fleet_maintained_app
-// Lets Claude confirm an app slug exists before proposing a patch policy.
-const { definition: fmaToolDef, handler: fmaToolHandler } = maintainedAppTool(
-  new MaintainedAppsCatalog({ url: config.maintainedApps.catalogUrl })
-);
-mcpClient.addLocalTool(fmaToolDef, fmaToolHandler);
 
 const claude = new ClaudeClient({
   apiKey: config.anthropic.apiKey,
