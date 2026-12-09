@@ -12,10 +12,12 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	eeservice "github.com/fleetdm/fleet/v4/ee/server/service"
+	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/pkg/mdm/mdmtest"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
@@ -1495,6 +1497,135 @@ func (s *integrationMDMTestSuite) TestAppStoreAppVersions() {
 	require.Nil(t, macDetails.AutoUpdateEnabled)
 	require.Nil(t, macDetails.AutoUpdateStartTime)
 	require.Nil(t, macDetails.AutoUpdateEndTime)
+}
+
+func (s *integrationMDMTestSuite) TestAppStoreAppVersionsConcurrentAdds() {
+	t := s.T()
+	s.setSkipWorkerJobs(t)
+	ctx := t.Context()
+
+	orgName := "Concurrent Adds Org"
+	token := "appstoreappversionsconcurrenttoken" //nolint:gosec // G101: test value, not a real credential
+	expDate := time.Now().Add(200 * time.Hour).UTC().Round(time.Second).Format(fleet.VPPTimeFormat)
+	tokenJSON := fmt.Sprintf(`{"expDate":%q,"token":%q,"orgName":%q}`, expDate, token, orgName)
+	dev_mode.SetOverride("FLEET_DEV_VPP_URL", s.appleVPPConfigSrv.URL, t)
+
+	var validToken uploadVPPTokenResponse
+	s.uploadDataViaForm("/api/latest/fleet/vpp_tokens", "token", "token.vpptoken",
+		[]byte(base64.StdEncoding.EncodeToString([]byte(tokenJSON))), http.StatusAccepted, "", &validToken)
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/vpp_tokens/%d/fleets", validToken.Token.ID),
+		patchVPPTokensTeamsRequest{TeamIDs: []uint{}}, http.StatusOK, &patchVPPTokensTeamsResponse{})
+
+	// Adam ID "1" is macOS and "2" is iOS in the mock VPP server.
+	const macOSAdamID = "1"
+	const iosAdamID = "2"
+
+	type addResult struct {
+		status    int
+		errText   string
+		versionID uint
+	}
+	// addConcurrently sends one add per name at the same time and returns the results in the order of names.
+	addConcurrently := func(teamID uint, adamID string, platform fleet.InstallableDevicePlatform, names ...string) []addResult {
+		results := make([]addResult, len(names))
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i, name := range names {
+			body, err := json.Marshal(&addAppStoreAppRequest{TeamID: &teamID, AppStoreID: adamID, Platform: platform, Name: name})
+			require.NoError(t, err)
+			wg.Go(func() {
+				<-start
+				req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.server.URL+"/api/latest/fleet/software/app_store_apps", bytes.NewReader(body))
+				if err != nil {
+					results[i].errText = err.Error()
+					return
+				}
+				req.Header.Set("Authorization", "Bearer "+s.token)
+				resp, err := fleethttp.NewClient().Do(req)
+				if err != nil {
+					results[i].errText = err.Error()
+					return
+				}
+				defer resp.Body.Close()
+				respBody, err := io.ReadAll(resp.Body)
+				if err != nil {
+					results[i].errText = err.Error()
+					return
+				}
+				results[i].status = resp.StatusCode
+				if resp.StatusCode == http.StatusOK {
+					var addResp addAppStoreAppResponse
+					if err := json.Unmarshal(respBody, &addResp); err != nil {
+						results[i].errText = err.Error()
+						return
+					}
+					results[i].versionID = addResp.VersionID
+					return
+				}
+				results[i].errText = extractServerErrorText(bytes.NewReader(respBody))
+			})
+		}
+		close(start)
+		wg.Wait()
+		return results
+	}
+
+	// requireOneAdded checks that exactly one add succeeded and the other got wantStatus with wantErr in its message.
+	requireOneAdded := func(results []addResult, wantStatus int, wantErr string) {
+		require.Len(t, results, 2)
+		won, lost := results[0], results[1]
+		if lost.status == http.StatusOK {
+			won, lost = lost, won
+		}
+		require.Equal(t, http.StatusOK, won.status, "results: %+v", results)
+		require.NotZero(t, won.versionID)
+		require.Equal(t, wantStatus, lost.status, "results: %+v", results)
+		require.Contains(t, lost.errText, wantErr)
+	}
+
+	versionCount := func(teamID uint, adamID string, platform fleet.InstallableDevicePlatform) uint {
+		count, _, err := s.ds.GetAppStoreAppVersionCount(ctx, &teamID, fleet.VPPAppID{AdamID: adamID, Platform: platform}, "")
+		require.NoError(t, err)
+		return count
+	}
+
+	// The race doesn't lose every time, so repeat each case.
+	const rounds = 5
+	for round := range rounds {
+		team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: fmt.Sprintf("app-store-app-versions-concurrent-%d", round)})
+		require.NoError(t, err)
+
+		var firstAdded addAppStoreAppResponse
+		for i := range fleet.MaxAppStoreAppVersions - 1 {
+			var addResp addAppStoreAppResponse
+			s.DoJSON("POST", "/api/latest/fleet/software/app_store_apps", &addAppStoreAppRequest{
+				TeamID:     &team.ID,
+				AppStoreID: iosAdamID,
+				Platform:   fleet.IOSPlatform,
+				Name:       fmt.Sprintf("v%d", i),
+			}, http.StatusOK, &addResp)
+			if i == 0 {
+				firstAdded = addResp
+			}
+		}
+
+		// Two new names for the last free slot: one is added, the other hits the version limit.
+		requireOneAdded(addConcurrently(team.ID, iosAdamID, fleet.IOSPlatform, "x", "y"),
+			http.StatusBadRequest, fmt.Sprintf("An app can have at most %d versions per fleet.", fleet.MaxAppStoreAppVersions))
+		require.EqualValues(t, fleet.MaxAppStoreAppVersions, versionCount(team.ID, iosAdamID, fleet.IOSPlatform))
+
+		// Delete one version and add one name twice: one is added, the other conflicts on the name.
+		s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/software/titles/%d/app_store_apps/%d", firstAdded.TitleID, firstAdded.VersionID),
+			nil, http.StatusNoContent, "fleet_id", fmt.Sprint(team.ID))
+		requireOneAdded(addConcurrently(team.ID, iosAdamID, fleet.IOSPlatform, "dup", "dup"),
+			http.StatusConflict, `A version named "dup"`)
+		require.EqualValues(t, fleet.MaxAppStoreAppVersions, versionCount(team.ID, iosAdamID, fleet.IOSPlatform))
+
+		// Two first adds of a macOS app: one is added, the other conflicts on the one-version rule.
+		requireOneAdded(addConcurrently(team.ID, macOSAdamID, fleet.MacOSPlatform, "a", "b"),
+			http.StatusConflict, "macOS App Store apps can only have one version")
+		require.EqualValues(t, 1, versionCount(team.ID, macOSAdamID, fleet.MacOSPlatform))
+	}
 }
 
 func (s *integrationMDMTestSuite) TestBatchAppStoreAppVersions() {
