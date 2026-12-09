@@ -1434,11 +1434,27 @@ func (ds *Datastore) applyHostLabelFilters(ctx context.Context, filter fleet.Tea
 		query += ` JOIN host_display_names hdn ON h.id = hdn.host_id `
 	}
 
+	// Matches the gate in applyHostFilters: the installer probe below reads
+	// the target fleet's inventory and exposes the result as 200 vs 404, so a
+	// viewer who can't read that inventory must not run it. An absent
+	// TeamFilter probes the Unassigned (global_or_team_id = 0) inventory,
+	// which only a global role can read.
+	canAccessTeamFilter := filter.User != nil && (filter.User.HasAnyGlobalRole() ||
+		(opt.TeamFilter != nil && filter.User.HasAnyRoleInTeam(*opt.TeamFilter)))
+	skipSoftwareStatus := false
+
 	softwareStatusJoin := ""
 	// if opt.SoftwareVersionIDFilter != nil {
 	// 	// TODO: Do we currently support filtering by software version ID and label?
 	// }
-	if opt.SoftwareTitleIDFilter != nil && opt.SoftwareStatusFilter != nil {
+	if opt.SoftwareTitleIDFilter != nil && opt.SoftwareStatusFilter != nil && !canAccessTeamFilter {
+		// Skip the probe to avoid the 404 leak. The softwareStatusJoin isn't
+		// added, so force an empty result instead of silently dropping the
+		// status filter (which would otherwise return label+team hits that
+		// don't match the requested install state).
+		skipSoftwareStatus = true
+	}
+	if opt.SoftwareTitleIDFilter != nil && opt.SoftwareStatusFilter != nil && canAccessTeamFilter {
 		installerID, vppID, inHouseID, err := ds.installerAvailableForInstallForTeamAndTitleID(ctx, opt.TeamFilter, *opt.SoftwareTitleIDFilter)
 		switch {
 		case err != nil:
@@ -1507,6 +1523,10 @@ func (ds *Datastore) applyHostLabelFilters(ctx context.Context, filter fleet.Tea
 
 	query += fmt.Sprintf(` WHERE lm.label_id = ? AND %s `, ds.whereFilterHostsByTeams(filter, "h"))
 	whereParams = append(whereParams, lid)
+
+	if skipSoftwareStatus {
+		query += ` AND FALSE `
+	}
 
 	if opt.LowDiskSpaceFilter != nil {
 		query += ` AND hd.gigs_disk_space_available < ? `

@@ -362,6 +362,31 @@ func TestSetupExperienceScriptFleetVariables(t *testing.T) {
 	require.True(t, ds.SetSetupExperienceScriptFuncInvoked)
 }
 
+func TestSetupExperienceScriptFileExtension(t *testing.T) {
+	ctx := test.UserContext(t.Context(), test.UserAdmin)
+	ctx = license.NewContext(ctx, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+	ds := new(mock.Store)
+	svc, baseSvc := newTestServiceWithMock(t, ds)
+
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{}, nil
+	}
+	ds.ValidateEmbeddedSecretsFunc = func(ctx context.Context, documents []string) error { return nil }
+	ds.ValidateReferencedCustomHostVitalsFunc = func(ctx context.Context, documents []string) error { return nil }
+	ds.SetSetupExperienceScriptFunc = func(ctx context.Context, script *fleet.Script) (bool, error) { return true, nil }
+	baseSvc.NewActivityFunc = func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error { return nil }
+
+	for _, name := range []string{"setup.sh", "SETUP.SH", "Setup.Sh"} {
+		err := svc.SetSetupExperienceScript(ctx, nil, name, bytes.NewReader([]byte("echo hi")))
+		require.NoError(t, err, name)
+	}
+
+	for _, name := range []string{"setup.ps1", "setup.py", "SETUP.PS1", "setup"} {
+		err := svc.SetSetupExperienceScript(ctx, nil, name, bytes.NewReader([]byte("echo hi")))
+		require.ErrorContains(t, err, "Only .sh file type is allowed.", name)
+	}
+}
+
 func TestSetupExperienceScriptDeprecationWarning(t *testing.T) {
 	ctx := test.UserContext(t.Context(), test.UserAdmin)
 	ctx = license.NewContext(ctx, &fleet.LicenseInfo{Tier: fleet.TierPremium})
