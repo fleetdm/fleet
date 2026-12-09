@@ -1625,6 +1625,31 @@ CREATE TABLE `host_scd_data` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `host_scd_refs` (
+  `dataset` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `entity_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `valid_from` datetime NOT NULL,
+  `valid_to` datetime NOT NULL DEFAULT '9999-12-31 00:00:00',
+  `set_key` binary(32) NOT NULL,
+  PRIMARY KEY (`dataset`,`entity_id`,`valid_from`),
+  KEY `idx_valid_to_dataset` (`valid_to`,`dataset`,`entity_id`),
+  KEY `idx_dataset_set_key` (`dataset`,`set_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `host_scd_sets` (
+  `dataset` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `set_key` binary(32) NOT NULL,
+  `host_bitmap` mediumblob NOT NULL,
+  `encoding_type` tinyint NOT NULL DEFAULT '1',
+  `referenced_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`dataset`,`set_key`),
+  KEY `idx_referenced_at` (`referenced_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `host_scim_user` (
   `host_id` int unsigned NOT NULL,
   `scim_user_id` int unsigned NOT NULL,

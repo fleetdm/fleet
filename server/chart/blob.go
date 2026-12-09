@@ -5,9 +5,9 @@
 //
 // # Bitmap encoding
 //
-// Host-set bitmaps are stored in host_scd_data.host_bitmap. Two on-disk
-// formats are supported, discriminated by the host_scd_data.encoding_type
-// column:
+// Host-set bitmaps are stored in host_scd_data.host_bitmap and
+// host_scd_sets.host_bitmap. Two on-disk formats are supported, discriminated
+// by the encoding_type column next to it:
 //
 //   - EncodingDense (0): a raw bit-array sized to (max_id_in_set / 8) + 1.
 //     Bit n set iff host n is in the set. The original format; legacy rows
@@ -34,9 +34,9 @@
 //     in DecodeBitmap and BitmapToBlob only.
 //
 // All BitmapToBlob calls invoke RunOptimize before serializing, so the
-// same host set always produces byte-equal Blob.Bytes. This is not
-// load-bearing for correctness (change detection uses roaring.Equals on
-// op-form bitmaps) but is a desirable storage property.
+// same host set always produces byte-equal Blob.Bytes. Snapshot datasets
+// rely on that: they key each stored set by the hash of its bytes and
+// compare keys to detect change.
 package chart
 
 import (

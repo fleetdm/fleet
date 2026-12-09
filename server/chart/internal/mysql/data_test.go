@@ -11,6 +11,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/chart"
 	"github.com/fleetdm/fleet/v4/server/chart/api"
 	"github.com/fleetdm/fleet/v4/server/chart/internal/testutils"
+	"github.com/fleetdm/fleet/v4/server/chart/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -20,6 +21,26 @@ type scdSeedRow struct {
 	hostIDs   []uint
 	validFrom time.Time
 	validTo   time.Time
+}
+
+// snapshotAt reads one instant the way the service does: the plan, then the day.
+func snapshotAt(t *testing.T, ds *Datastore, dataset string, at time.Time, mask *roaring.Bitmap, entityIDs []string) int {
+	t.Helper()
+	reads, err := ds.PlanSCDSnapshots(t.Context(), dataset, []time.Time{at}, entityIDs)
+	require.NoError(t, err)
+	require.Len(t, reads, 1)
+	got, err := ds.GetSCDSnapshotAt(t.Context(), dataset, reads[0], mask, entityIDs)
+	require.NoError(t, err)
+	return got
+}
+
+func recordSnapshot(t *testing.T, ds *Datastore, dataset string, bucket time.Time, sets map[string][]uint) {
+	t.Helper()
+	bitmaps := make(map[string]*roaring.Bitmap, len(sets))
+	for id, hosts := range sets {
+		bitmaps[id] = chart.NewBitmap(hosts)
+	}
+	require.NoError(t, ds.RecordBucketData(t.Context(), dataset, bucket, 24*time.Hour, api.SampleStrategySnapshot, bitmaps))
 }
 
 func TestGetSCDData(t *testing.T) {
@@ -330,14 +351,14 @@ func TestGetSCDSnapshotAt(t *testing.T) {
 			// A row of another dataset live at every instant must never be counted.
 			tdb.InsertSCDRowWithHostIDs(t, "uptime", "", []uint{1, 2, 3, 4, 5, 6, 7, 8}, d0.Add(-day), open)
 
-			got, err := ds.GetSCDSnapshotAt(t.Context(), "cve", c.at, c.mask, c.entityIDs)
-			require.NoError(t, err)
-			require.Equal(t, c.want, got)
+			require.Equal(t, c.want, snapshotAt(t, ds, "cve", c.at, c.mask, c.entityIDs))
 		})
 	}
 }
 
-// A daily chart built one day at a time must match the range read.
+// A daily chart built one day at a time must match the range read, whichever
+// table holds the history: rows written before stored sets existed, reference
+// rows, or both, split where the first collection after an upgrade splits them.
 func TestGetSCDSnapshotAtMatchesGetSCDData(t *testing.T) {
 	tdb := testutils.SetupTestDB(t, "chart_mysql")
 	ds := NewDatastore(tdb.Conns(), tdb.Logger)
@@ -346,7 +367,7 @@ func TestGetSCDSnapshotAtMatchesGetSCDData(t *testing.T) {
 	// Buckets start at 18:30 UTC, as a UTC+5:30 client's midnight; rows change on UTC hours.
 	start := time.Date(2026, 4, 20, 18, 30, 0, 0, time.UTC)
 	hour := func(h int) time.Time { return time.Date(2026, 4, 21, h, 0, 0, 0, time.UTC) }
-	for _, r := range []scdSeedRow{
+	history := []scdSeedRow{
 		{"CVE-A", []uint{1, 2}, hour(-30), hour(5)},
 		{"CVE-A", []uint{1}, hour(5), hour(40)},
 		{"CVE-A", []uint{1, 9}, hour(40), scdOpenSentinel},
@@ -354,24 +375,96 @@ func TestGetSCDSnapshotAtMatchesGetSCDData(t *testing.T) {
 		{"CVE-B", []uint{3, 4}, hour(60), scdOpenSentinel},
 		{"CVE-C", []uint{5, 6, 7}, hour(-100), hour(70)},
 		{"CVE-D", []uint{8}, hour(90), scdOpenSentinel},
-	} {
-		tdb.InsertSCDRowWithHostIDs(t, "cve", r.entityID, r.hostIDs, r.validFrom, r.validTo)
+		// Shares its sets with CVE-A.
+		{"CVE-E", []uint{1}, hour(10), hour(50)},
+		{"CVE-E", []uint{1, 9}, hour(50), hour(100)},
 	}
 	mask := chart.NewBitmap([]uint{1, 2, 3, 4, 5, 6, 8, 9})
+	longList := padEntityIDs(scdEntityInListMax+1, "CVE-A", "CVE-B", "CVE-D")
 
-	for _, entityIDs := range [][]string{nil, {"CVE-A", "CVE-B", "CVE-D"}} {
-		pts, err := ds.GetSCDData(t.Context(), "cve", start.Add(-day), start.Add(5*day), day, api.SampleStrategySnapshot, mask, entityIDs)
-		require.NoError(t, err)
-		require.Len(t, pts, 6)
-		distinct := map[int]struct{}{}
-		for _, p := range pts {
-			got, err := ds.GetSCDSnapshotAt(t.Context(), "cve", p.Timestamp.Add(day), mask, entityIDs)
-			require.NoError(t, err)
-			require.Equal(t, p.Value, got, "day starting %s, entities %v", p.Timestamp, entityIDs)
-			distinct[got] = struct{}{}
-		}
-		require.Greater(t, len(distinct), 2, "the seeded history must change from day to day")
+	// The values read from the history held as old rows only, by entity list.
+	var want map[string][]int
+	for _, layout := range []struct {
+		name string
+		cut  time.Time
+	}{
+		{"old rows only", hour(1000)},
+		{"reference rows only", hour(-1000)},
+		{"old rows, then reference rows", hour(48)},
+	} {
+		t.Run(layout.name, func(t *testing.T) {
+			defer tdb.TruncateTables(t)
+			for _, r := range history {
+				if r.validFrom.Before(layout.cut) {
+					tdb.InsertSCDRowWithHostIDs(t, "cve", r.entityID, r.hostIDs, r.validFrom, minTime(r.validTo, layout.cut))
+				}
+				if r.validTo.After(layout.cut) {
+					tdb.InsertSCDRef(t, "cve", r.entityID, r.hostIDs, maxTime(r.validFrom, layout.cut), r.validTo, time.Now())
+				}
+			}
+			// Another dataset live at every instant must never be counted.
+			tdb.InsertSCDRowWithHostIDs(t, "other", "CVE-A", []uint{1, 2, 3, 4, 5, 6, 7, 8}, hour(-1000), scdOpenSentinel)
+			tdb.InsertSCDRef(t, "other", "CVE-A", []uint{1, 2, 3, 4, 5, 6, 7, 8}, hour(-1000), scdOpenSentinel, time.Now())
+
+			got := map[string][]int{}
+			for _, lists := range []struct {
+				name      string
+				entityIDs []string
+			}{
+				{"nil", nil},
+				{"empty", []string{}},
+				{"IN list", []string{"CVE-A", "CVE-B", "CVE-D"}},
+				{"above the IN list limit", longList},
+			} {
+				pts, err := ds.GetSCDData(t.Context(), "cve", start.Add(-day), start.Add(5*day), day, api.SampleStrategySnapshot, mask, lists.entityIDs)
+				require.NoError(t, err)
+				require.Len(t, pts, 6)
+
+				instants := make([]time.Time, len(pts))
+				for i, p := range pts {
+					instants[i] = p.Timestamp.Add(day)
+				}
+				reads, err := ds.PlanSCDSnapshots(t.Context(), "cve", instants, lists.entityIDs)
+				require.NoError(t, err)
+				require.Len(t, reads, len(instants))
+				for i, p := range pts {
+					if lists.entityIDs != nil && len(lists.entityIDs) == 0 {
+						require.Equal(t, types.SCDSnapshotRead{At: instants[i]}, reads[i], "an empty list plans nothing to read")
+					}
+					n, err := ds.GetSCDSnapshotAt(t.Context(), "cve", reads[i], mask, lists.entityIDs)
+					require.NoError(t, err)
+					require.Equal(t, p.Value, n, "day starting %s, entities %s", p.Timestamp, lists.name)
+					got[lists.name] = append(got[lists.name], n)
+				}
+			}
+
+			if want == nil {
+				want = got
+				distinct := map[int]struct{}{}
+				for _, v := range want["nil"] {
+					distinct[v] = struct{}{}
+				}
+				require.Greater(t, len(distinct), 2, "the seeded history must change from day to day")
+				require.Equal(t, []int{0, 0, 0, 0, 0, 0}, want["empty"])
+				return
+			}
+			require.Equal(t, want, got)
+		})
 	}
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }
 
 func TestGetSCDDataAccumulateSubHourOffsets(t *testing.T) {
@@ -431,6 +524,9 @@ func TestCleanupSCDData(t *testing.T) {
 		{"PreservesOpenAndRecent", testCleanupPreservesOpenAndRecent},
 		{"MultipleBatches", testCleanupMultipleBatches},
 		{"HonorsCtxCancellation", testCleanupHonorsCtxCancellation},
+		{"StoredSets", testCleanupStoredSets},
+		{"StoredSetsMultipleBatches", testCleanupStoredSetsMultipleBatches},
+		{"StoredSetsDeadlock", testCleanupStoredSetsDeadlock},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -506,41 +602,24 @@ func TestRecordSnapshot(t *testing.T) {
 
 	const day = 24 * time.Hour
 	d0 := time.Date(2026, 4, 21, 0, 0, 0, 0, time.UTC)
-	open := scdOpenSentinel
 
 	collect := func(t *testing.T, bucket time.Time, sets map[string][]uint) {
 		t.Helper()
-		bitmaps := make(map[string]*roaring.Bitmap, len(sets))
-		for id, hosts := range sets {
-			bitmaps[id] = chart.NewBitmap(hosts)
-		}
-		require.NoError(t, ds.RecordBucketData(t.Context(), "cve", bucket, day, api.SampleStrategySnapshot, bitmaps))
+		recordSnapshot(t, ds, "cve", bucket, sets)
 	}
 	hostsAt := func(t *testing.T, at time.Time, entityIDs ...string) int {
 		t.Helper()
-		got, err := ds.GetSCDSnapshotAt(t.Context(), "cve", at, nil, entityIDs)
-		require.NoError(t, err)
-		return got
+		return snapshotAt(t, ds, "cve", at, nil, entityIDs)
 	}
 	rowsOf := func(t *testing.T, entityID string) int {
 		t.Helper()
-		var n int
-		require.NoError(t, tdb.DB.GetContext(t.Context(), &n,
-			`SELECT COUNT(*) FROM host_scd_data WHERE dataset = 'cve' AND entity_id = ?`, entityID))
+		n := 0
+		for _, r := range tdb.SCDHistory(t, "cve") {
+			if r.EntityID == entityID {
+				n++
+			}
+		}
 		return n
-	}
-	// The reads rely on an entity's rows never overlapping.
-	requireSoundRows := func(t *testing.T) {
-		t.Helper()
-		var overlapping, backwards int
-		require.NoError(t, tdb.DB.GetContext(t.Context(), &overlapping, `
-			SELECT COUNT(*) FROM host_scd_data a
-			JOIN host_scd_data b ON b.dataset = a.dataset AND b.entity_id = a.entity_id AND b.id <> a.id
-			WHERE a.dataset = 'cve' AND a.valid_from < b.valid_to AND b.valid_from < a.valid_to`))
-		require.Zero(t, overlapping, "overlapping rows of one entity")
-		require.NoError(t, tdb.DB.GetContext(t.Context(), &backwards,
-			`SELECT COUNT(*) FROM host_scd_data WHERE valid_to < valid_from`))
-		require.Zero(t, backwards, "rows ending before they start")
 	}
 
 	cases := []struct {
@@ -556,7 +635,7 @@ func TestRecordSnapshot(t *testing.T) {
 			require.Equal(t, 2, rowsOf(t, "CVE-A"))
 			require.Equal(t, 2, hostsAt(t, d0.Add(day)))
 			require.Equal(t, 1, hostsAt(t, d0.Add(2*day)))
-			requireSoundRows(t)
+			requireSoundHistory(t, tdb, "cve")
 		}},
 		{"a set that does not change for days stays one row", func(t *testing.T) {
 			for i := range 3 {
@@ -574,7 +653,7 @@ func TestRecordSnapshot(t *testing.T) {
 			collect(t, d0, map[string][]uint{"CVE-A": {2, 3}})
 
 			require.Equal(t, 2, hostsAt(t, d0.Add(day)))
-			requireSoundRows(t)
+			requireSoundHistory(t, tdb, "cve")
 		}},
 		{"an entity that appears and loses its hosts the same day is not counted for it", func(t *testing.T) {
 			collect(t, d0, map[string][]uint{"CVE-A": {1}, "CVE-B": {9}})
@@ -582,7 +661,7 @@ func TestRecordSnapshot(t *testing.T) {
 
 			require.Zero(t, hostsAt(t, d0.Add(day), "CVE-A"))
 			require.Equal(t, 1, hostsAt(t, d0.Add(day)))
-			requireSoundRows(t)
+			requireSoundHistory(t, tdb, "cve")
 		}},
 		{"an entity open since an earlier day that loses its hosts and gets some back the same day", func(t *testing.T) {
 			collect(t, d0, map[string][]uint{"CVE-A": {1, 2}})
@@ -595,57 +674,7 @@ func TestRecordSnapshot(t *testing.T) {
 			require.Equal(t, 2, rowsOf(t, "CVE-A"))
 			require.Equal(t, 2, hostsAt(t, d0.Add(day)))
 			require.Equal(t, 1, hostsAt(t, d0.Add(2*day)))
-			requireSoundRows(t)
-		}},
-		{"the first day buckets after history written by the hour", func(t *testing.T) {
-			hour := func(h int) time.Time { return d0.Add(time.Duration(h) * time.Hour) }
-			for _, r := range []scdSeedRow{
-				// Changed during the day: its open row starts after the day's start.
-				{"CVE-A", []uint{1}, hour(-43), hour(3)},
-				{"CVE-A", []uint{1, 2}, hour(3), open},
-				// Open since an earlier day.
-				{"CVE-B", []uint{5}, hour(-17), open},
-				// Opened during the day, about to lose its hosts.
-				{"CVE-C", []uint{8}, hour(6), open},
-				// Lost its hosts during the day, about to get some back.
-				{"CVE-D", []uint{20}, hour(-30), hour(1)},
-				{"CVE-D", []uint{20, 21}, hour(1), hour(4)},
-				// Opened during the day and unchanged.
-				{"CVE-E", []uint{30}, hour(2), open},
-				// Its only row, from an earlier day, ended during the day; about to get hosts back.
-				{"CVE-F", []uint{50, 51}, hour(-40), hour(3)},
-			} {
-				tdb.InsertSCDRowWithHostIDs(t, "cve", r.entityID, r.hostIDs, r.validFrom, r.validTo)
-			}
-
-			collect(t, d0, map[string][]uint{"CVE-A": {1, 2, 3}, "CVE-B": {5, 6}, "CVE-D": {22, 23, 24}, "CVE-E": {30}, "CVE-F": {52}})
-			requireSoundRows(t)
-			for id, want := range map[string]int{"CVE-A": 3, "CVE-B": 2, "CVE-C": 0, "CVE-D": 3, "CVE-E": 1, "CVE-F": 1} {
-				require.Equal(t, want, hostsAt(t, d0.Add(day), id), id)
-			}
-			// The days before keep what the hourly rows said.
-			for id, want := range map[string]int{"CVE-A": 1, "CVE-B": 1, "CVE-C": 0, "CVE-D": 1, "CVE-E": 0, "CVE-F": 2} {
-				require.Equal(t, want, hostsAt(t, d0, id), id)
-			}
-			// So do the hours of the day the hourly rows already cover for entities that come back.
-			for id, want := range map[string]int{"CVE-D": 2, "CVE-F": 2} {
-				require.Equal(t, want, hostsAt(t, hour(2), id), id)
-			}
-
-			collect(t, d0, map[string][]uint{"CVE-A": {4}, "CVE-B": {5, 6}, "CVE-C": {8, 9}, "CVE-E": {30}, "CVE-F": {52}})
-			requireSoundRows(t)
-			for id, want := range map[string]int{"CVE-A": 1, "CVE-B": 2, "CVE-C": 2, "CVE-D": 0, "CVE-E": 1, "CVE-F": 1} {
-				require.Equal(t, want, hostsAt(t, d0.Add(day), id), id)
-			}
-
-			collect(t, d0.Add(day), map[string][]uint{"CVE-A": {4, 5}, "CVE-B": {5, 6}, "CVE-C": {8, 9}, "CVE-D": {40}, "CVE-E": {31, 32, 33}, "CVE-F": {52}})
-			requireSoundRows(t)
-			for id, want := range map[string]int{"CVE-A": 1, "CVE-B": 2, "CVE-C": 2, "CVE-D": 0, "CVE-E": 1, "CVE-F": 1} {
-				require.Equal(t, want, hostsAt(t, d0.Add(day), id), id)
-			}
-			for id, want := range map[string]int{"CVE-A": 2, "CVE-B": 2, "CVE-C": 2, "CVE-D": 1, "CVE-E": 3, "CVE-F": 1} {
-				require.Equal(t, want, hostsAt(t, d0.Add(2*day), id), id)
-			}
+			requireSoundHistory(t, tdb, "cve")
 		}},
 		{"a failed write leaves a changed entity's open row in place", func(t *testing.T) {
 			collect(t, d0, map[string][]uint{"CVE-A": {1}})
@@ -665,12 +694,36 @@ func TestRecordSnapshot(t *testing.T) {
 		{"open rows close across batches", func(t *testing.T) {
 			testRecordSnapshotClosesAcrossBatches(t, tdb, ds)
 		}},
+		{"each distinct set is stored once", func(t *testing.T) {
+			testRecordSnapshotStoresEachSetOnce(t, tdb, ds)
+		}},
+		{"the first collection after the upgrade closes the rows written before it", func(t *testing.T) {
+			testRecordSnapshotAfterUpgrade(t, tdb, ds)
+		}},
+		{"more entities and sets than one statement carries", func(t *testing.T) {
+			testRecordSnapshotManyEntities(t, tdb, ds)
+		}},
+		{"sets too large to share a statement", func(t *testing.T) {
+			testRecordSnapshotLargeSets(t, tdb, ds)
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			defer tdb.TruncateTables(t)
 			c.fn(t)
 		})
+	}
+}
+
+// requireSoundHistory fails the test if two reference rows of one entity overlap or a row ends before it starts.
+func requireSoundHistory(t *testing.T, tdb *testutils.TestDB, dataset string) {
+	t.Helper()
+	history := tdb.SCDHistory(t, dataset)
+	for i, r := range history {
+		require.False(t, r.ValidTo.Before(r.ValidFrom), "row of %s from %s ends before it starts", r.EntityID, r.ValidFrom)
+		if i > 0 && history[i-1].EntityID == r.EntityID {
+			require.False(t, r.ValidFrom.Before(history[i-1].ValidTo), "rows of %s overlap at %s", r.EntityID, r.ValidFrom)
+		}
 	}
 }
 
@@ -686,9 +739,11 @@ func testRecordSnapshotClosesAcrossBatches(t *testing.T, tdb *testutils.TestDB, 
 	// An empty snapshot closes every open row, one more than a batch holds.
 	require.NoError(t, ds.RecordBucketData(ctx, "cve", bucket.Add(time.Hour), time.Hour, api.SampleStrategySnapshot, nil))
 
-	var stillOpen int
-	require.NoError(t, tdb.DB.GetContext(ctx, &stillOpen, `SELECT COUNT(*) FROM host_scd_data WHERE valid_to = ?`, scdOpenSentinel))
-	assert.Zero(t, stillOpen)
+	history := tdb.SCDHistory(t, "cve")
+	require.Len(t, history, scdCloseBatch+1)
+	for _, r := range history {
+		require.Equal(t, bucket.Add(time.Hour), r.ValidTo, r.EntityID)
+	}
 }
 
 func TestApplyScrubMaskToDataset(t *testing.T) {
@@ -705,6 +760,8 @@ func TestApplyScrubMaskToDataset(t *testing.T) {
 		{"ChunkedAcrossWriteBatches", testScrubChunkedAcrossWriteBatches},
 		{"HonorsCtxCancellation", testScrubHonorsCtxCancellation},
 		{"OtherDatasetUnaffected", testScrubOtherDatasetUnaffected},
+		{"StoredSets", testScrubStoredSets},
+		{"OldRowsAndStoredSets", testScrubOldRowsAndStoredSets},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

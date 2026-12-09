@@ -33,8 +33,10 @@ A **dataset** answers one question over time ("uptime," "cve"). On a schedule, a
 collection cron asks each dataset to **collect** the current state: it produces a
 set of host IDs (optionally grouped by an *entity*, e.g. one host-set per CVE) and
 hands them to the datastore as a [roaring bitmap](https://roaringbitmap.org/). The
-datastore folds that observation into a slowly-changing-dimension (SCD) history in
-the `host_scd_data` table.
+datastore folds that observation into a slowly-changing-dimension (SCD) history:
+in the `host_scd_data` table for accumulate datasets, and for snapshot datasets as
+each distinct host set stored once (`host_scd_sets`) plus rows naming the set each
+entity had over a period (`host_scd_refs`).
 
 On read, a chart request resolves which hosts the caller may see (a "filter mask"
 bitmap), ORs the SCD history into one host-set per bucket, ANDs each bucket's
@@ -45,7 +47,7 @@ math on bitmaps; a "value" on the chart is always a distinct-host count.
 collection cron (cmd/fleet/cron.go)
   └─ Service.CollectDatasets(scope)
        └─ Dataset.Collect()  ──reads hosts──▶ DatasetStore (FindOnlineHostIDs, AffectedHostIDsByCVE, …)
-            └─ store.RecordBucketData(strategy, map[entity]*bitmap)  ──writes──▶ host_scd_data
+            └─ store.RecordBucketData(strategy, map[entity]*bitmap)  ──writes──▶ host_scd_data, or host_scd_sets + host_scd_refs
 
 HTTP GET /api/_version_/fleet/charts/{metric}
   └─ getChartDataEndpoint ─▶ Service.GetChartData()
@@ -53,6 +55,7 @@ HTTP GET /api/_version_/fleet/charts/{metric}
        ├─ authz.Authorize()                 → fail closed
        ├─ GetHostIDsForFilter() → mask      → cached per filter (hostFilterCache)
        └─ GetSCDData(...) ORs rows per bucket, AND mask, popcount ─▶ []DataPoint
+          (daily points of a snapshot dataset: PlanSCDSnapshots once, then GetSCDSnapshotAt per day)
 ```
 
 ## Package layout
@@ -91,7 +94,7 @@ implement it in `server/acl/chartacl`. Then wire it through `bootstrap.New`.
 
 ## Data model: SCD type-2 + bitmaps
 
-Everything lives in one table, `host_scd_data`:
+Accumulate datasets live in one table, `host_scd_data`:
 
 ```sql
 CREATE TABLE host_scd_data (
@@ -119,6 +122,49 @@ in place, so history is preserved.
 string. Multi-dimension datasets (cve) write one row per entity (per CVE) and the
 read path ORs across entities to get a distinct-host union.
 
+### Snapshot datasets: each distinct set once
+
+Most CVEs share their host set with others (every CVE fixed by the same release
+affects the same hosts), so snapshot datasets store each distinct set once and a
+small row per entity names it:
+
+```sql
+CREATE TABLE host_scd_sets (
+  dataset       varchar(50) NOT NULL,
+  set_key       binary(32)  NOT NULL,   -- SHA-256 of host_bitmap as stored
+  host_bitmap   mediumblob  NOT NULL,
+  encoding_type tinyint     NOT NULL DEFAULT 1,
+  referenced_at datetime(6) NOT NULL,   -- last time a writer named the set; set from Go, UTC
+  PRIMARY KEY (dataset, set_key),
+  KEY idx_referenced_at (referenced_at)
+);
+
+CREATE TABLE host_scd_refs (            -- "reference rows"
+  dataset    varchar(50)  NOT NULL,
+  entity_id  varchar(100) NOT NULL DEFAULT '',
+  valid_from datetime     NOT NULL,
+  valid_to   datetime     NOT NULL DEFAULT '9999-12-31 00:00:00',
+  set_key    binary(32)   NOT NULL,
+  PRIMARY KEY (dataset, entity_id, valid_from),
+  KEY idx_valid_to_dataset (valid_to, dataset, entity_id),
+  KEY idx_dataset_set_key (dataset, set_key)
+);
+```
+
+A reference row says the entity had the set `set_key` over `[valid_from,
+valid_to)`, with the same sentinel and the same meaning as a `host_scd_data` row.
+A set is always what its key says: a scrub moves a set to the key of its scrubbed
+content. There is no foreign key; writers store a set before, in the same
+transaction, the rows naming it.
+
+**Old rows** are the rows of a snapshot dataset written to `host_scd_data` before
+these tables existed. Nothing writes them any more and a read of a snapshot
+dataset includes them wherever one can be live. The first collection after the
+upgrade closes the open ones at its bucket start, where its reference rows start,
+so each instant is read from one table only. They leave with retention. (On the upgrade day, rows main's hourly
+collector closed a few hours into the day overlap the reference rows for those
+hours, which only a resolution under 24 hours reads.)
+
 ### Bitmap encoding (`blob.go`)
 
 `host_bitmap` stores a set of host IDs. Two on-disk formats, discriminated by
@@ -135,14 +181,14 @@ Two in-memory representations, and the distinction matters:
 - **`Blob{Bytes, Encoding}` — storage form.** Only at the DB I/O boundary. Built by
   `HostIDsToBlob` / `BitmapToBlob`; consumed by INSERT/UPDATE.
 - **`*roaring.Bitmap` — op form.** Everything else: all set math
-  (`BlobAND/OR/ANDNOT`, `BlobPopcount`) and change detection. Built by `NewBitmap`
-  or `DecodeBitmap`.
+  (`BlobAND/OR/ANDNOT`, `BlobPopcount`). Built by `NewBitmap` or `DecodeBitmap`.
 
 Encoding-awareness is confined to `DecodeBitmap` (storage→op) and `BitmapToBlob`
 (op→storage). The rest of the code works in op form and never thinks about bytes.
-Change detection compares op-form bitmaps with `roaring.Equals` — never bytes,
-because a dense row and a roaring row can represent the same set with different
-bytes.
+The one place bytes are compared is a snapshot dataset's change detection: a
+stored set's key is the SHA-256 of its `BitmapToBlob` bytes, and `BitmapToBlob`
+always run-optimizes first, so one set has one serialization. Dense rows are
+never compared, only read.
 
 ## Sample strategies
 
@@ -171,27 +217,23 @@ under its UTC day.
 *"the latest state written by the end of the bucket"*: a bucket smaller than the
 write-bucket shows that write-bucket's last state. Used by **cve**.
 
-- **Write:** rows align to the write-bucket's boundaries. The latest sample in a
-  write-bucket overwrites via ODKU (last-write-wins). Across buckets, **unchanged**
-  state keeps the row open (`valid_to` stays sentinel); a **changed** sample closes
-  the prior row at the new boundary and opens a new one, in one transaction per
-  batch, so a reader never finds the entity without an open row. An entity that
-  disappears from the input has its open row closed.
+- **Write:** reference rows align to the write-bucket's boundaries. The latest
+  sample in a write-bucket overwrites via ODKU (last-write-wins). Across buckets,
+  **unchanged** state keeps the row open (`valid_to` stays sentinel); a
+  **changed** sample closes the prior row at the new boundary and opens a new one.
+  An entity that disappears from the input has its open row closed. A collection
+  writes all of it in one transaction, so a reader never finds a changed entity
+  without an open row. Change detection compares set keys, so the writer reads
+  only the open reference rows, never a stored set, and stores only the sets of
+  the rows it inserts.
 - **cve keeps at most one row per CVE per UTC day.** The chart draws a point per
   day, so the collections of a day overwrite that day's row and a CVE keeps its
   last host set of the day, not one per hour it changed in; a day on which its set
   doesn't change writes nothing. Many collections sharing a bucket is why the
   overwrite also reopens the row (an entity that lost its hosts earlier in the
   bucket left it closed at its own start).
-- **Rows written with a smaller bucket.** History written by the hour before cve
-  moved to day buckets can start or end later than the current bucket's start.
-  `recordSnapshot` overwrites such an open row in place, never closes a row before
-  its own start, and starts an entity that comes back where its latest row ended,
-  so an entity's rows never overlap and the hours before its latest row starts
-  keep their values; from there on, the day reads its last set. Those rows age out
-  with retention; nothing converts them.
-- **Read:** OR every row active at `bucketEnd` (`valid_from < bucketEnd <=
-  valid_to`). The write path keeps at most one such row per entity.
+- **Read:** OR the set of every reference row, and every old row, active at
+  `bucketEnd` (`valid_from < bucketEnd <= valid_to`).
 
 > **Snapshot collectors must call `RecordBucketData` even with an empty map.** An
 > empty input is meaningful — it means "no entities are in the tracked state right
@@ -217,11 +259,19 @@ The read-side aggregation for both strategies lives in `GetSCDData`
    `map[entityID]*roaring.Bitmap`, and calls `store.RecordBucketData(...)` with its
    strategy.
 5. `RecordBucketData` dispatches to `recordAccumulate` or `recordSnapshot`, which
-   serialize via `BitmapToBlob` and upsert.
+   serialize via `BitmapToBlob` and upsert. `recordSnapshot` hashes each incoming
+   set, compares the keys with the open reference rows, and in one transaction
+   stores the new sets (moving `referenced_at` of those already stored), closes
+   the dataset's open old rows, closes reference rows and upserts new ones.
 
 Retention: a separate cleanup cron calls `CleanupData(days)` →
-`CleanupSCDData`, which deletes *closed* rows older than the cutoff in batches.
-Open rows (sentinel `valid_to`) are never deleted.
+`CleanupSCDData`, which deletes *closed* rows of `host_scd_data` and
+`host_scd_refs` older than the cutoff in batches, then the sets no reference row
+names and no writer has named for a day. Open rows (sentinel `valid_to`) are never
+deleted. The day of margin, and a collection moving `referenced_at` under the
+set's row lock before it inserts the row naming it, keep the cleanup from taking a
+set a collection is about to name. The cleanup locks sets in `referenced_at` order
+and a collection in key order, so they can deadlock; both retry.
 
 ## The read path (`GetChartData`)
 
@@ -270,18 +320,25 @@ CVEs outside the categories. Two things follow:
   every day, past ones included.
 
 **Daily points of a snapshot dataset** skip `GetSCDData`. A day's point needs
-only the rows live at the end of that day, so `dailySnapshotPoints` reads those
-alone with `GetSCDSnapshotAt`, one day per query. It reads today first, then the
-oldest day, then the middle of each remaining gap (`spreadDays`), so the points
-it has always span the whole range. Once it has spent `chartDailyPointsBudget`
-(10 seconds) reading days it starts no further day and responds with the days it
-has; `days` stays the range requested. The budget starts at the first day read,
-so resolving the filters does not use it up. Today is always read, and the
-30-second deadline still applies to the whole request: if it cuts off a later
-read the days already read are returned, and if it cuts off today the request is
-a 422. The dashboard's vulnerability exposure chart asks for this resolution, so
-a large instance shows a 30-day chart with fewer points instead of timing out,
-and the same instance shows more points once MySQL has the rows cached.
+only the rows live at the end of that day. `dailySnapshotPoints` first asks
+`PlanSCDSnapshots` which stored sets each day needs: one read of the window's
+reference rows, which are small, plus where the dataset's last old row ends.
+Then it reads one day at a time with `GetSCDSnapshotAt`, which fetches only that
+day's sets, and the old rows live at the day for the days up to that end. The
+first collection after the upgrade closes every old row, so the days after it
+never read `host_scd_data`. A set the
+plan named but a fleet scrub has since moved is skipped and logged; that
+response undercounts. It reads today first, then the oldest day, then the middle
+of each remaining gap (`spreadDays`), so the points it has always span the whole
+range. Once it has spent `chartDailyPointsBudget` (10 seconds) reading days it
+starts no further day and responds with the days it has; `days` stays the range
+requested. The budget starts before the plan, after resolving the filters, so
+resolving them does not use it up. Today is always read, and the 30-second
+deadline still applies to the whole request: if it cuts off a later read the
+days already read are returned, and if it cuts off today the request is a 422.
+The dashboard's vulnerability exposure chart asks for this resolution, so a
+large instance shows a 30-day chart with fewer points instead of timing out, and
+the same instance shows more points once MySQL has the rows cached.
 
 A past day is read at the dataset's write-bucket boundary nearest to its end in
 the viewer's time zone, not at that end itself. For cve the stored state changes
@@ -296,23 +353,26 @@ current state too.
 
 Three things in the reads are there for MySQL's planner, not for correctness:
 
-- `GetSCDSnapshotAt` writes the dataset and the entity list into the SQL as hex
-  literals. MySQL jumps to each entity's latest row in the index (`Using index
-  for group-by`) only when they are literals. As parameters of a prepared
-  statement it reads every index entry of the listed entities for every day.
+- `GetSCDSnapshotAt`'s read of old rows writes the dataset and the entity list
+  into the SQL as hex literals. MySQL jumps to each entity's latest row in the
+  index (`Using index for group-by`) only when they are literals. As parameters
+  of a prepared statement it reads every index entry of the listed entities for
+  every day.
 - `forEachSCDRow` forces `idx_valid_to_dataset` for snapshot reads with no entity
   `IN` list, or with a list of at least `scdValidToIndexMinEntities` over a
   window of at most `scdValidToIndexMaxWindow`. MySQL's own choice,
   `uniq_entity_bucket`, reads the rows since the start of retention however
   short the window is.
-- `ResolveCVEChartEntities` forces `idx_valid_to_dataset` on `host_scd_data`,
-  which holds `valid_to` with the CVE IDs, so it reads only the index entries of
-  the rows live in the window and never the history before it. For a filter on
-  CVSS alone it also starts from `cve_meta`'s score index (`STRAIGHT_JOIN`) and
-  looks each CVE up among those CVEs, which reads indexes only. MySQL's own
-  order reads a `cve_meta` row for every collected CVE: it is quicker while
-  those rows are cached and reads up to a hundred times the pages when they are
-  not. The forced order costs what `cve_meta` holds in the
+- `ResolveCVEChartEntities` forces `idx_valid_to_dataset` on `host_scd_refs`
+  and `host_scd_data`, which hold `valid_to` with the CVE IDs, so it reads only
+  the index entries of the rows live in the window and never the history before
+  it. Once the window starts after the first collection since the upgrade, the
+  `host_scd_data` range is empty. For a filter on CVSS alone it also starts from
+  `cve_meta`'s score index (`STRAIGHT_JOIN`) and looks each CVE up among those
+  CVEs, which reads indexes only. MySQL's own order reads a `cve_meta` row for
+  every collected CVE: it is quicker while those rows are cached and reads up to
+  a hundred times the pages when they are not. The forced order costs what
+  `cve_meta` holds in the
   score range, whatever the instance collects.
 
 Bucket boundaries are aligned to the client's local time via `tz_offset`
@@ -329,8 +389,9 @@ slice. **Do not "normalize" one to the other.**
 - `HostFilter.TeamIDs`: `nil` = no team filter (all hosts); `[]uint{}` = team user
   with zero teams → SQL emits `1=0` (see nothing); `[]uint{0}` = no-team hosts
   (`team_id IS NULL`).
-- `GetSCDData` and `GetSCDSnapshotAt` `entityIDs`: `nil` = match every entity;
-  `[]string{}` non-nil = match nothing (zero-valued buckets) without running a query.
+- `GetSCDData`, `PlanSCDSnapshots` and `GetSCDSnapshotAt` `entityIDs`: `nil` =
+  match every entity; `[]string{}` non-nil = match nothing (zero-valued buckets)
+  without running a query.
 - `TrackedCriticalCVEs` returns a non-nil empty slice when nothing matches so the
   caller can tell "filter resolved to empty" from "no filter."
 
@@ -345,17 +406,21 @@ flip is handled by `fleet.OnHistoricalDataChanged` (in `server/fleet/historical_
 which enqueues a worker job *after* the config commit:
 
 - **Global disable** → `chart_scrub_dataset_global` job →
-  `Service.ScrubDatasetGlobal` → `DeleteAllForDataset` (batched delete of all rows
-  for the dataset).
+  `Service.ScrubDatasetGlobal` → `DeleteAllForDataset` (batched delete of the
+  dataset's rows in `host_scd_data`, then its reference rows, then its sets).
 - **Per-fleet disable** → `chart_scrub_dataset_fleet` job →
   `Service.ScrubDatasetFleet` → resolve the fleets' host IDs into a mask, then
-  `ApplyScrubMaskToDataset` walks every row and `BlobANDNOT`s the mask out. Both are
-  idempotent.
+  `ApplyScrubMaskToDataset` walks every `host_scd_data` row and `BlobANDNOT`s the
+  mask out, then pages through the dataset's stored sets: each set that holds a
+  host of the mask moves to the key of its scrubbed content, with the reference
+  rows naming it, in one transaction per page. Left under its old key, a scrubbed
+  set would be named again, hosts missing, the day a collection produced the
+  original content. Both are idempotent.
 
 The worker jobs live in `server/worker/chart_scrub.go`. Note the dataset-name
 strings (`"uptime"`, `"cve"`) are mirrored in three places — the `Dataset.Name()`
 return, the scrub job payloads, and `OnHistoricalDataChanged`'s change list. They
-must stay in sync, since `host_scd_data.dataset` is the join key for all of it.
+must stay in sync, since the `dataset` column is the join key for all of it.
 
 ## How to add a new dataset
 
@@ -462,7 +527,7 @@ mocks elsewhere can crash if an interface method is missing.
 | `internal/service/service.go` | `GetChartData`, scope/authz, scrub, bucket range math |
 | `internal/service/host_cache.go` | Per-filter mask cache (TTL + singleflight) |
 | `internal/service/handler.go` | Route registration + endpoint decode |
-| `internal/mysql/data.go` | SCD read/write: `RecordBucketData`, `GetSCDData`, `GetSCDSnapshotAt`, cleanup, scrub |
+| `internal/mysql/data.go` | SCD read/write: `RecordBucketData`, `GetSCDData`, `PlanSCDSnapshots`, `GetSCDSnapshotAt`, cleanup, scrub |
 | `internal/mysql/charts.go` | Host-filter SQL, online-host query, CVE collection + tracked-CVE filter |
 | `bootstrap/bootstrap.go` | `New(...)` — wires the context together |
 | `arch_test.go` | Enforces the dependency rules above |
@@ -474,14 +539,17 @@ Related code outside this tree:
 - `cmd/fleet/cron.go` — collection schedule, scope resolver, cleanup.
 - `server/worker/chart_scrub.go` — scrub worker jobs.
 - `server/fleet/historical_data.go` — config-flip → scrub/activity orchestration.
-- `server/datastore/mysql/migrations/tables/20260423161823_AddHostSCDData.go` — the table migration.
+- `server/datastore/mysql/migrations/tables/20260423161823_AddHostSCDData.go` — the `host_scd_data` migration.
+- `server/datastore/mysql/migrations/tables/20261209224406_AddHostSCDSetsAndRefs.go` — the `host_scd_sets` and `host_scd_refs` migration.
 - `tools/charts-backfill/`, `tools/charts-collect/` — dev tools (see below).
 
 ## Dev tools: populating chart data
 
 In dev you usually don't have hours of real collection history to chart. Two
 standalone tools under `tools/` write directly to `host_scd_data` so you have
-something to render. Each has its own README with the full flag reference; this is
+something to render. For cve they write old rows (see above), which the chart
+reads as history; the server itself keeps cve in `host_scd_sets` and
+`host_scd_refs`. Each has its own README with the full flag reference; this is
 the orientation.
 
 ### `tools/charts-backfill` — synthetic history
@@ -501,8 +569,10 @@ Crucially, it backfills in the mode that **matches the dataset's
   segments. CVE cardinality follows a long-tail distribution (most CVEs touch a
   handful of hosts, a few are browser/kernel-wide) so unioning hundreds of entities
   doesn't saturate at fleet size. The final segment per entity stays open
-  (`valid_to` = sentinel) so the live collector compares against it on its next
-  tick rather than stacking a row on top.
+  (`valid_to` = sentinel). The live collector does not compare against it: its
+  next collection closes every open old row at its bucket start and continues in
+  its own tables, and once it has collected, the chart counts only the CVEs with
+  an open reference row.
 
 ```bash
 # 30 days of uptime for all hosts in the local DB:
@@ -548,4 +618,6 @@ the DSN falls back to the standard `FLEET_MYSQL_*` env vars. See
 > upsert batch size, roaring encoding) because they write `host_scd_data`
 > out-of-process and can't import the internal mysql package. If you change the
 > storage format or those constants in `internal/mysql/data.go`, update the tools to
-> match.
+> match. They do not write stored sets: `charts-collect` reconciles cve against
+> the open rows of `host_scd_data`, as the server did before stored sets, so use
+> its cve data on a database no Fleet server collects cve data into.

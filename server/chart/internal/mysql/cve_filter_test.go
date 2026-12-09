@@ -328,3 +328,42 @@ func TestResolveCVEChartEntitiesWindow(t *testing.T) {
 		require.Error(t, err, "a zero Since would read every row in retention")
 	})
 }
+
+// Rows written before the upgrade that added host_scd_refs stay in
+// host_scd_data, so a window that spans the upgrade resolves from both tables.
+func TestResolveCVEChartEntitiesAcrossUpgrade(t *testing.T) {
+	tdb := testutils.SetupTestDB(t, "chart_mysql")
+	defer tdb.TruncateTables(t)
+	ds := NewDatastore(tdb.Conns(), tdb.Logger)
+
+	for _, cve := range []string{"CVE-OLD", "CVE-ANCIENT", "CVE-NEW", "CVE-BOTH", "CVE-OTHER"} {
+		seedCVEMeta(t, tdb, cve, 9.5, 0.80, true)
+	}
+	upgrade := time.Date(2026, 4, 8, 0, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+	tdb.InsertSCDRowWithHostIDs(t, api.MetricCVE, "CVE-OLD", []uint{1}, upgrade.Add(-2*day), upgrade)
+	tdb.InsertSCDRowWithHostIDs(t, api.MetricCVE, "CVE-ANCIENT", []uint{1}, upgrade.Add(-10*day), upgrade.Add(-5*day))
+	tdb.InsertSCDRowWithHostIDs(t, api.MetricCVE, "CVE-BOTH", []uint{1}, upgrade.Add(-2*day), upgrade)
+	tdb.InsertSCDRef(t, api.MetricCVE, "CVE-BOTH", []uint{1}, upgrade, scdOpenSentinel, time.Now())
+	tdb.InsertSCDRef(t, api.MetricCVE, "CVE-NEW", []uint{1}, upgrade, scdOpenSentinel, time.Now())
+	tdb.InsertSCDRef(t, "other", "CVE-OTHER", []uint{1}, upgrade, scdOpenSentinel, time.Now())
+
+	filters := map[string]types.CVEChartFilter{
+		"no filter":      {},
+		"CVSS range":     {CVSSMin: new(9.0), CVSSMax: new(10.0)},
+		"known exploits": {KnownExploit: true},
+	}
+	for name, filter := range filters {
+		t.Run(name, func(t *testing.T) {
+			filter.Since = upgrade.Add(-3 * day)
+			got, err := ds.ResolveCVEChartEntities(t.Context(), filter)
+			require.NoError(t, err)
+			require.ElementsMatch(t, []string{"CVE-OLD", "CVE-NEW", "CVE-BOTH"}, got)
+
+			filter.Since = upgrade
+			got, err = ds.ResolveCVEChartEntities(t.Context(), filter)
+			require.NoError(t, err)
+			require.ElementsMatch(t, []string{"CVE-NEW", "CVE-BOTH"}, got)
+		})
+	}
+}

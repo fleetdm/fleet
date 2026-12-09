@@ -29,8 +29,8 @@ type ChartScrubFleetArgs struct {
 	FleetIDs []uint `json:"fleet_ids"`
 }
 
-// ChartScrubGlobal runs the global scrub job: deletes every host_scd_data row
-// for the configured dataset.
+// ChartScrubGlobal runs the global scrub job: deletes the stored history of
+// the configured dataset.
 type ChartScrubGlobal struct {
 	ChartService chart_api.Service
 	Log          *slog.Logger
@@ -59,8 +59,8 @@ func (c *ChartScrubGlobal) Run(ctx context.Context, argsJSON json.RawMessage) er
 }
 
 // ChartScrubFleet runs the per-fleet scrub job: clears bits for every host
-// currently in any of the listed fleets from existing host_scd_data rows for
-// the configured dataset.
+// currently in any of the listed fleets from the stored host sets of the
+// configured dataset.
 type ChartScrubFleet struct {
 	ChartService chart_api.Service
 	Log          *slog.Logger
