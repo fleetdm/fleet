@@ -16,7 +16,7 @@ func TestScanAppsFindsAppImages(t *testing.T) {
 	write := func(rel string) string {
 		p := filepath.Join(home, rel)
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
-		require.NoError(t, os.WriteFile(p, []byte("x"), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte("x"), 0o644))
 		return p
 	}
 	cursor := write("Applications/Cursor-1.7.52-x86_64.AppImage")
