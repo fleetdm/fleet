@@ -192,36 +192,33 @@ func testDeleteLUKSData(t *testing.T, ds *Datastore) {
 	randomBits := base64.StdEncoding.EncodeToString([]byte(uuid.New().String()))
 	var keySlot uint = 1
 
+	// hostTwo's key is stored first, so it too was last updated before the cutoff
+	_, err = ds.SaveLUKSData(ctx, hostTwo, randomBits, randomBits, &keySlot)
+	require.NoError(t, err)
 	_, err = ds.SaveLUKSData(ctx, hostOne, randomBits, randomBits, &keySlot)
 	require.NoError(t, err)
 	key, err := ds.GetHostDiskEncryptionKey(ctx, hostOne.ID)
 	require.NoError(t, err)
 	storedAt := key.UpdatedAt
-	afterStored := storedAt.Add(time.Second)
 
 	// Try to delete a non-existent LUKS key
-	deleted, err := ds.DeleteLUKSData(ctx, hostTwo.ID, keySlot, afterStored)
+	deleted, err := ds.DeleteLUKSData(ctx, hostTwo.ID+1, keySlot, storedAt)
 	require.NoError(t, err)
 	require.False(t, deleted)
 
 	// Try to delete the wrong key slot
-	deleted, err = ds.DeleteLUKSData(ctx, hostOne.ID, keySlot+1, afterStored)
+	deleted, err = ds.DeleteLUKSData(ctx, hostOne.ID, keySlot+1, storedAt)
 	require.NoError(t, err)
 	require.False(t, deleted)
 
-	// A key stored at or after the threshold is kept
-	for _, storedBefore := range []time.Time{storedAt, storedAt.Add(-time.Second)} {
-		deleted, err = ds.DeleteLUKSData(ctx, hostOne.ID, keySlot, storedBefore)
-		require.NoError(t, err)
-		require.False(t, deleted)
-		_, err = ds.GetHostDiskEncryptionKey(ctx, hostOne.ID)
-		require.NoError(t, err)
-	}
-
-	_, err = ds.SaveLUKSData(ctx, hostTwo, randomBits, randomBits, &keySlot)
+	// A key updated after the cutoff is kept
+	deleted, err = ds.DeleteLUKSData(ctx, hostOne.ID, keySlot, storedAt.Add(-time.Microsecond))
+	require.NoError(t, err)
+	require.False(t, deleted)
+	_, err = ds.GetHostDiskEncryptionKey(ctx, hostOne.ID)
 	require.NoError(t, err)
 
-	deleted, err = ds.DeleteLUKSData(ctx, hostOne.ID, keySlot, afterStored)
+	deleted, err = ds.DeleteLUKSData(ctx, hostOne.ID, keySlot, storedAt)
 	require.NoError(t, err)
 	require.True(t, deleted)
 

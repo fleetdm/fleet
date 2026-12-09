@@ -136,9 +136,10 @@ VALUES (?, ?, ?, ?, ?, ?)`
 	return false, nil
 }
 
-func (ds *Datastore) DeleteLUKSData(ctx context.Context, hostID, keySlot uint, storedBefore time.Time) (bool, error) {
+// The cutoff is checked in the DELETE itself, so a key saved after the caller read the stored key is kept.
+func (ds *Datastore) DeleteLUKSData(ctx context.Context, hostID, keySlot uint, notUpdatedAfter time.Time) (bool, error) {
 	res, err := ds.writer(ctx).ExecContext(ctx, `
-DELETE FROM host_disk_encryption_keys WHERE host_id = ? AND key_slot = ? AND updated_at < ?`, hostID, keySlot, storedBefore)
+DELETE FROM host_disk_encryption_keys WHERE host_id = ? AND key_slot = ? AND updated_at <= ?`, hostID, keySlot, notUpdatedAfter)
 	if err != nil {
 		return false, ctxerr.Wrap(ctx, err, "deleting LUKS key")
 	}

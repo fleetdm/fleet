@@ -966,7 +966,7 @@ type SetOrUpdateHostDiskEncryptionKeyFunc func(ctx context.Context, host *fleet.
 
 type SaveLUKSDataFunc func(ctx context.Context, host *fleet.Host, encryptedBase64Passphrase string, encryptedBase64Salt string, keySlot *uint) (bool, error)
 
-type DeleteLUKSDataFunc func(ctx context.Context, hostID uint, keySlot uint, storedBefore time.Time) (bool, error)
+type DeleteLUKSDataFunc func(ctx context.Context, hostID uint, keySlot uint, notUpdatedAfter time.Time) (bool, error)
 
 type SetOrUpdateHostBitLockerProtectionOutcomeFunc func(ctx context.Context, hostID uint, outcome fleet.DiskEncryptionProtectionOutcome, protectionError string) error
 
@@ -9970,11 +9970,11 @@ func (s *DataStore) SaveLUKSData(ctx context.Context, host *fleet.Host, encrypte
 	return s.SaveLUKSDataFunc(ctx, host, encryptedBase64Passphrase, encryptedBase64Salt, keySlot)
 }
 
-func (s *DataStore) DeleteLUKSData(ctx context.Context, hostID uint, keySlot uint, storedBefore time.Time) (bool, error) {
+func (s *DataStore) DeleteLUKSData(ctx context.Context, hostID uint, keySlot uint, notUpdatedAfter time.Time) (bool, error) {
 	s.mu.Lock()
 	s.DeleteLUKSDataFuncInvoked = true
 	s.mu.Unlock()
-	return s.DeleteLUKSDataFunc(ctx, hostID, keySlot, storedBefore)
+	return s.DeleteLUKSDataFunc(ctx, hostID, keySlot, notUpdatedAfter)
 }
 
 func (s *DataStore) SetOrUpdateHostBitLockerProtectionOutcome(ctx context.Context, hostID uint, outcome fleet.DiskEncryptionProtectionOutcome, protectionError string) error {

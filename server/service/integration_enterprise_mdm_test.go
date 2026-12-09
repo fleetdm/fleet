@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1002,6 +1003,12 @@ func (s *integrationEnterpriseTestSuite) TestLinuxDiskEncryptionVerifyDuringEscr
 
 		escrowDuringBatch()
 
+		// osquery returns the literal columns of the query on every row
+		if m := regexp.MustCompile(`(\d+) AS key_updated_at_us`).FindStringSubmatch(dqResp.Queries["fleet_detail_query_luks_verify"]); m != nil {
+			for _, slot := range slots {
+				slot["key_updated_at_us"] = m[1]
+			}
+		}
 		rows, err := json.Marshal(slots)
 		require.NoError(t, err)
 		results := make(map[string]json.RawMessage)
@@ -1033,12 +1040,6 @@ func (s *integrationEnterpriseTestSuite) TestLinuxDiskEncryptionVerifyDuringEscr
 			Salt:         fleetSlotSalt,
 			KeySlot:      new(uint(1)),
 		}, http.StatusNoContent)
-		// osquery takes a while to run the batch, and hosts.detail_updated_at keeps whole seconds,
-		// so place the escrow a couple of seconds before the results arrive instead of sleeping.
-		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `UPDATE host_disk_encryption_keys SET updated_at = DATE_SUB(updated_at, INTERVAL 2 SECOND) WHERE host_id = ?`, host.ID)
-			return err
-		})
 	}, preEscrowSlots)
 	requireKey(host, passphrase)
 	requireKey(other, "the mome raths outgrabe")
@@ -1047,10 +1048,9 @@ func (s *integrationEnterpriseTestSuite) TestLinuxDiskEncryptionVerifyDuringEscr
 	resend()
 	requireKey(host, passphrase)
 
-	// The previous batch was ingested after the key was stored, so a batch that still lacks its slot means the key
-	// is gone from the disk.
+	// A batch sent after the key was stored that still lacks its slot means the key is gone from the disk.
 	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/refetch", host.ID), nil, http.StatusOK)
-	runBatch(func() {}, preEscrowSlots)
+	runBatch(func() {}, []map[string]string{{"salt": userSlotSalt, "key_slot": "0"}})
 	s.Do("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/encryption_key", host.ID), nil, http.StatusNotFound)
 	requireKey(other, "the mome raths outgrabe")
 }

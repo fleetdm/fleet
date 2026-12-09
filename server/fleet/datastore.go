@@ -1533,8 +1533,8 @@ type Datastore interface {
 	// key slots.
 	SaveLUKSData(ctx context.Context, host *Host, encryptedBase64Passphrase string, encryptedBase64Salt string, keySlot *uint) (bool, error)
 	// DeleteLUKSData deletes the LUKS encryption key associated with the provided host ID and key slot, only if
-	// that key was last updated before storedBefore. It returns whether a key was deleted.
-	DeleteLUKSData(ctx context.Context, hostID, keySlot uint, storedBefore time.Time) (bool, error)
+	// that key was last updated at or before notUpdatedAfter. It returns whether a key was deleted.
+	DeleteLUKSData(ctx context.Context, hostID, keySlot uint, notUpdatedAfter time.Time) (bool, error)
 
 	// SetOrUpdateHostBitLockerProtectionOutcome records what the agent did about a volume that was encrypted but
 	// unprotected, and why.
