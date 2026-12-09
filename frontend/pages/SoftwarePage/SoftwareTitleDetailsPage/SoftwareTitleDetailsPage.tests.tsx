@@ -56,7 +56,7 @@ describe("SoftwareTitleDetailsPage", () => {
 
   it("deletes the in-house app of an iOS title without sending installer_id", async () => {
     const inHouseApp = createMockSoftwarePackage({
-      installer_id: 10,
+      id: 10,
       name: "HelloWorld.ipa",
     });
     jest.spyOn(softwareAPI, "getSoftwareTitle").mockResolvedValue({
@@ -84,7 +84,7 @@ describe("SoftwareTitleDetailsPage", () => {
 
   it("deletes a custom package of a macOS title with its installer_id", async () => {
     const customPackage = createMockSoftwarePackage({
-      installer_id: 20,
+      id: 20,
       name: "Package.pkg",
     });
     jest.spyOn(softwareAPI, "getSoftwareTitle").mockResolvedValue({

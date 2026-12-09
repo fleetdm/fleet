@@ -121,12 +121,14 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               windowsH.UUID,
+		LinkedHostID:           &windowsH.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 	require.NoError(t, err)
 	windowsEnrollment.ID = mdmWindowsEnrollmentIDByHardwareID(ctx, t, ds, windowsEnrollment.MDMHardwareID)
 	_, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(
 		ctx,
+		windowsH.ID,
 		windowsEnrollment.HostUUID,
 		windowsEnrollment.MDMDeviceID,
 	)
@@ -167,7 +169,7 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		RawCommand:   []byte("<Exec></Exec>"),
 		TargetLocURI: "./test/uri",
 	}
-	err = ds.MDMWindowsInsertCommandForHosts(ctx, []string{windowsEnrollment.MDMDeviceID}, winCmd)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, winCmd, windowsEnrollment)
 	require.NoError(t, err)
 
 	// we get one result
@@ -263,9 +265,9 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		RawCommand:   []byte("<Exec></Exec>"),
 		TargetLocURI: "./test/uri3",
 	}
-	err = ds.MDMWindowsInsertCommandForHosts(ctx, []string{windowsEnrollment.MDMDeviceID}, winCmd2)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, winCmd2, windowsEnrollment)
 	require.NoError(t, err)
-	err = ds.MDMWindowsInsertCommandForHosts(ctx, []string{windowsEnrollment.MDMDeviceID}, winCmd3)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, winCmd3, windowsEnrollment)
 	require.NoError(t, err)
 
 	// add more macos commands
@@ -4068,6 +4070,7 @@ func testMDMProfilesSummaryAndHostFilters(t *testing.T, ds *Datastore) {
 				MDMEnrollClientVersion: "10.0.19045.2965",
 				MDMNotInOOBE:           false,
 				HostUUID:               h.UUID,
+				LinkedHostID:           &h.ID,
 			}
 			err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 			require.NoError(t, err)
@@ -4330,6 +4333,7 @@ func testAreHostsConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               connectedWin.UUID,
+		LinkedHostID:           &connectedWin.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 	require.NoError(t, err)
@@ -4356,6 +4360,7 @@ func testAreHostsConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               disconnectedWithoutCheckoutWin.UUID,
+		LinkedHostID:           &disconnectedWithoutCheckoutWin.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollmentDisconnectedWithoutCheckout)
 	require.NoError(t, err)
@@ -4555,6 +4560,7 @@ func testIsHostConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               windowsH.UUID,
+		LinkedHostID:           &windowsH.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 	require.NoError(t, err)

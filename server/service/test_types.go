@@ -82,6 +82,7 @@ type TestServerOpts struct {
 	HTTPServerConfig                *http.Server
 	StartCronSchedules              []TestNewScheduleFunc
 	UseMailService                  bool
+	MailService                     fleet.MailService
 	APNSTopic                       string
 	EnableCachedDS                  bool
 	NoCacheDatastore                bool

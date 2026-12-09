@@ -1279,9 +1279,11 @@ func TestServerConfigValidate(t *testing.T) {
 func TestServerConfigValidatePrivateKeyLength(t *testing.T) {
 	t.Parallel()
 
-	t.Run("empty key passes (no key configured)", func(t *testing.T) {
+	t.Run("empty key fails (no key configured)", func(t *testing.T) {
 		cfg := ServerConfig{}
-		cfg.ValidatePrivateKeyLength(func(err error, msg string) { t.Fatalf("unexpected error: %v", err) })
+		called := false
+		cfg.ValidatePrivateKeyLength(func(err error, msg string) { called = true })
+		require.True(t, called)
 	})
 
 	t.Run("32-byte key passes", func(t *testing.T) {
@@ -1654,6 +1656,17 @@ func TestRemovedConfigKeys(t *testing.T) {
 				_, err := man.LoadConfig()
 				require.EqualError(t, err, want)
 			})
+
+			if removedKey.Bool {
+				t.Run("bare flag", func(t *testing.T) {
+					cmd, man := newManager(t, "")
+					require.NoError(t, cmd.ParseFlags([]string{"--" + flagNameFromConfigKey(removedKey.Old)}))
+
+					want := removedMessage(removedKey, func(s string) string { return "--" + flagNameFromConfigKey(s) })
+					_, err := man.LoadConfig()
+					require.EqualError(t, err, want)
+				})
+			}
 		})
 	}
 }

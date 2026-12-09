@@ -68,6 +68,7 @@ func TestMaintainedApps(t *testing.T) {
 		{"ReconcileSoftwareNamesIdentifierWinsOverInstallerLink", testReconcileSoftwareNamesIdentifierWinsOverInstallerLink},
 		{"ReconcileSoftwareNamesMultiTeamInstallers", testReconcileSoftwareNamesMultiTeamInstallers},
 		{"ReconcileSoftwareNamesLeavesMobileSiblings", testReconcileSoftwareNamesLeavesMobileSiblings},
+		{"ReconcileSoftwareNamesSupersededApp", testReconcileSoftwareNamesSupersededApp},
 		{"ListAvailableAppsSharedIdentifier", testListAvailableAppsSharedIdentifier},
 	}
 
@@ -1216,22 +1217,22 @@ func testReconcileSoftwareNamesSharedIdentifier(t *testing.T, ds *Datastore) {
 	})
 	require.NoError(t, err)
 
-	// A host reports Firefox via osquery (name "Firefox.app"), with no FMA added.
+	// A host reports Firefox, with no FMA added.
 	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
-		{Name: "Firefox.app", Version: "120.0", Source: "apps", BundleIdentifier: "org.mozilla.firefox"},
+		{Name: "Firefox", Version: "120.0", Source: "apps", BundleIdentifier: "org.mozilla.firefox"},
 	})
 	require.NoError(t, err)
 
 	// Ingestion must not guess a name for the shared identifier.
-	require.Equal(t, "Firefox.app", softwareTitleName(t, ds, "org.mozilla.firefox"))
+	require.Equal(t, "Firefox", softwareTitleName(t, ds, "org.mozilla.firefox"))
 
 	// No FMA link and an ambiguous identifier: reconcile must leave it alone.
 	// (Regression: the title used to flip to "Mozilla Firefox ESR" by sync order.)
 	require.NoError(t, ds.ReconcileMaintainedAppSoftwareNames(ctx))
-	require.Equal(t, "Firefox.app", softwareTitleName(t, ds, "org.mozilla.firefox"))
+	require.Equal(t, "Firefox", softwareTitleName(t, ds, "org.mozilla.firefox"))
 	// Reconcile updates the software table with a separate statement, so assert it
 	// too: with an ambiguous identifier and no FMA link, that row is left alone.
-	require.Equal(t, []string{"Firefox.app"}, softwareNames(t, ds, "org.mozilla.firefox"))
+	require.Equal(t, []string{"Firefox"}, softwareNames(t, ds, "org.mozilla.firefox"))
 
 	// Add the Firefox (non-ESR) FMA, linking the existing title to a specific FMA.
 	_, titleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
@@ -1249,7 +1250,7 @@ func testReconcileSoftwareNamesSharedIdentifier(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// The install reuses the existing title, so the name is unchanged until reconcile.
-	require.Equal(t, "Firefox.app", softwareTitleName(t, ds, "org.mozilla.firefox"))
+	require.Equal(t, "Firefox", softwareTitleName(t, ds, "org.mozilla.firefox"))
 
 	// Reconcile resolves the ambiguity via the installer link.
 	require.NoError(t, ds.ReconcileMaintainedAppSoftwareNames(ctx))
@@ -1508,6 +1509,46 @@ func testReconcileSoftwareNamesIdentifierWinsOverInstallerLink(t *testing.T, ds 
 		return sqlx.GetContext(ctx, q, &name, `SELECT name FROM software_titles WHERE id = ?`, titleID)
 	})
 	require.Equal(t, "Identifier Name", name, "the bundle-identifier pass runs last and wins")
+}
+
+// testReconcileSoftwareNamesSupersededApp: ChatGPT reports the bundle identifier of the
+// discontinued Codex app, which the catalog still lists for the fleets that added it. Codex
+// must not name that identifier's software, by identifier or through its installer.
+func testReconcileSoftwareNamesSupersededApp(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	user := test.NewUser(t, ds, "Zaphod", "zaphod@example.com", true)
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "Team Codex"})
+	require.NoError(t, err)
+	host := newTestHostWithPlatform(t, ds, "chatgpt-host", "darwin", nil)
+
+	codex := upsertDarwinFMA(t, ds, "Codex", "com.openai.codex", "codex-app/darwin")
+	upsertDarwinFMA(t, ds, "ChatGPT Desktop", "com.openai.codex", "chatgpt/darwin")
+
+	names, err := ds.GetFMANamesByIdentifier(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "ChatGPT Desktop", names["com.openai.codex"])
+
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+		{Name: "ChatGPT", Version: "26.1120.50957", Source: "apps", BundleIdentifier: "com.openai.codex"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "ChatGPT Desktop", softwareTitleName(t, ds, "com.openai.codex"))
+
+	// What a server that still named the identifier after Codex left behind, in a fleet that
+	// added Codex.
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		if _, err := q.ExecContext(ctx, `UPDATE software_titles SET name = 'Codex' WHERE bundle_identifier = 'com.openai.codex'`); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, `UPDATE software SET name = 'Codex' WHERE bundle_identifier = 'com.openai.codex'`)
+		return err
+	})
+	addDarwinFMAInstaller(t, ds, user.ID, &team.ID, codex, "com.openai.codex")
+
+	require.NoError(t, ds.ReconcileMaintainedAppSoftwareNames(ctx))
+	require.Equal(t, "ChatGPT Desktop", softwareTitleName(t, ds, "com.openai.codex"))
+	require.Equal(t, []string{"ChatGPT Desktop"}, softwareNames(t, ds, "com.openai.codex"))
 }
 
 // testReconcileSoftwareNamesMultiTeamInstallers: one app added to several teams has an

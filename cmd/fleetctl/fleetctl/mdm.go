@@ -260,7 +260,7 @@ func mdmUnlockCommand() *cli.Command {
 				return nil
 			}
 
-			if fleet.ClassicMDMPlatform(host.Platform) == "darwin" {
+			if fleet.IsMacOSPlatform(host.Platform) {
 				fmt.Fprintf(c.App.Writer, `
 Use this 6 digit PIN to unlock the host:
 

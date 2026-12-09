@@ -3140,6 +3140,30 @@ func BuildAppleMDMCertificateBindingExtension(extension AppleMDMCertificateBindi
 	}, nil
 }
 
+// CertIsFromNewEnrollment reports whether the device's MDM identity certificate was issued from a new-enrollment
+// profile rather than a renewal. A bound certificate is decided by its binding purpose. An unbound one falls back to
+// FleetEnrollmentSubjectOU in the Subject OU, which renewal profiles omit.
+func CertIsFromNewEnrollment(cert *x509.Certificate) bool {
+	if cert == nil {
+		return false
+	}
+	binding, err := ParseAppleMDMCertificateBindingExtension(cert)
+	if err != nil {
+		// unreachable for a new certificate, which the Authenticate wrapper rejects; an associated one was
+		// accepted earlier, so don't reset its host
+		return false
+	}
+	if binding == nil {
+		return slices.Contains(cert.Subject.OrganizationalUnit, FleetEnrollmentSubjectOU)
+	}
+	switch binding.Purpose {
+	case fleet.AppleMDMCertPurposeADE, fleet.AppleMDMCertPurposeOTAPhaseTwo, fleet.AppleMDMCertPurposeADUE, fleet.AppleMDMCertPurposeACME:
+		return true
+	default:
+		return false
+	}
+}
+
 // ParseAppleMDMCertificateBindingExtension returns the certificate's binding extension, or nil if it has none. It
 // errors on a malformed or duplicated extension, or an unsupported version.
 func ParseAppleMDMCertificateBindingExtension(cert *x509.Certificate) (*AppleMDMCertificateBindingExtension, error) {

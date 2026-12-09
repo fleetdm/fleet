@@ -273,7 +273,10 @@ WHERE ` + whereTeam
 		case fleet.ClassicMDMPlatform(h.Platform) == "darwin":
 			appleUUIDs = append(appleUUIDs, h.UUID)
 		case fleet.ClassicMDMPlatform(h.Platform) == "windows":
-			winUUIDs = append(winUUIDs, h.UUID)
+			// An unlinked Windows enrollment has host_uuid = '', which a blank UUID matches.
+			if !isBlankHostUUID(h.UUID) {
+				winUUIDs = append(winUUIDs, h.UUID)
+			}
 		case fleet.IsAndroidPlatform(h.Platform):
 			androidUUIDs = append(androidUUIDs, h.UUID)
 		}
@@ -445,7 +448,11 @@ WHERE c.host_uuid IN (?)`
 		params = append(params, androidParams...)
 	}
 	if len(branches) == 0 {
-		return []*fleet.MDMCommand{}, nil, nil, nil
+		var metaData *fleet.PaginationMetadata
+		if listOpts.IncludeMetadata {
+			metaData = &fleet.PaginationMetadata{HasPreviousResults: listOpts.Page > 0}
+		}
+		return []*fleet.MDMCommand{}, nil, metaData, nil
 	}
 
 	unionAll := strings.Join(branches, " UNION ALL ")
@@ -2543,8 +2550,10 @@ func (ds *Datastore) AreHostsConnectedToFleetMDM(ctx context.Context, hosts []*f
 	    JOIN hosts h ON h.uuid = mwe.host_uuid
 	    JOIN host_mdm hm ON hm.host_id = h.id
 	  WHERE mwe.host_uuid IN (?)
+	    AND mwe.host_uuid != ''
 	    AND mwe.device_state = '` + microsoft_mdm.MDMDeviceStateEnrolled + `'
 	    AND hm.enrolled = 1
+	    AND ` + hostIsWindowsMDMOwner + `
 	`
 	if err := setConnectedUUIDs(winStmt, winUUIDs, res); err != nil {
 		return nil, err
@@ -2889,7 +2898,7 @@ WHERE
 	mwe.device_state = :device_state_enrolled AND
 	h.platform = 'windows' AND
 	hmdm.is_server = 0 AND
-	hmdm.enrolled = 1 AND
+	hmdm.enrolled = 1 AND ` + hostIsWindowsMDMOwner + ` AND
 	hmwp.profile_uuid = :profile_uuid
 GROUP BY
 	final_status`
@@ -3346,6 +3355,18 @@ func reconcileHostEmailsFromMdmIdpAccountsDB(ctx context.Context, tx sqlx.ExtCon
 		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "delete host_emails")
 		}
+	}
+	// The rows above come from this transaction's snapshot. A device report committed since then left an Entra join row
+	// they don't include, so delete by source too, a current read, or that row and its link would survive next to the
+	// authenticated mapping, which stops the Entra ingest from ever cleaning them up.
+	entraDelRes, err := tx.ExecContext(ctx, `DELETE FROM host_emails WHERE host_id = ? AND source = ?`, hostID, fleet.DeviceMappingEntraJoin)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "delete entra join host_emails")
+	}
+	if n, err := entraDelRes.RowsAffected(); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "delete entra join host_emails rows affected")
+	} else if n > 0 {
+		removingEntraJoin = true
 	}
 	if removingEntraJoin {
 		// Drop the SCIM link that came with the device-reported mapping so the

@@ -73,9 +73,9 @@ func initDatastore(config config.FleetConfig, logger *slog.Logger, c clock.Clock
 // evalMigrationStatus prints any operator guidance for the current migration
 // status and reports whether runServeCmd should exit instead of starting. It
 // encodes the boot/refuse-to-boot decision: unknown migrations are only fatal
-// in dev mode; partial migrations are fatal unless missing migrations are
-// explicitly allowed; an uninitialized database is always fatal.
-func evalMigrationStatus(status *fleet.MigrationStatus, devMode, allowMissing bool) (shouldExit bool) {
+// in dev mode; partial migrations and an uninitialized database are always
+// fatal.
+func evalMigrationStatus(status *fleet.MigrationStatus, devMode bool) (shouldExit bool) {
 	switch status.StatusCode {
 	case fleet.AllMigrationsCompleted:
 		// OK
@@ -85,7 +85,7 @@ func evalMigrationStatus(status *fleet.MigrationStatus, devMode, allowMissing bo
 		return devMode
 	case fleet.SomeMigrationsCompleted:
 		printMissingMigrationsWarning(os.Stdout, status.MissingTable)
-		return !allowMissing
+		return true
 	case fleet.NoMigrationsCompleted:
 		printDatabaseNotInitializedError()
 		return true
