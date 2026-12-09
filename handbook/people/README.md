@@ -82,7 +82,7 @@ The day before the All hands, the Head of People and the CEO will review and pre
 
 ### Share recording of all hands meeting
 
-The Executive Assistant will post a link to the All hands Gong recording and slide deck in Slack.
+The Head of People will post a link to the All hands Gong recording and slide deck in Slack.
 Template to use:
 
 ```
