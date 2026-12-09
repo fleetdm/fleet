@@ -196,12 +196,11 @@ fi
 
 # copy to the applications folder
 rm -rf "$APPDIR/.Homebrew.app.fleet-new" || exit 1
-quit_and_track_application 'sh.brew.app' || exit 1
 if ! cp -R "$TMPDIR/Homebrew.app" "$APPDIR/.Homebrew.app.fleet-new"; then
 	rm -rf "$APPDIR/.Homebrew.app.fleet-new"
-	relaunch_application 'sh.brew.app'
 	exit 1
 fi
+quit_and_track_application 'sh.brew.app' || { rm -rf "$APPDIR/.Homebrew.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/Homebrew.app" ] && ! mv "$APPDIR/Homebrew.app" "$TMPDIR/Homebrew.app.bkp"; then
 	rm -rf "$APPDIR/.Homebrew.app.fleet-new"
 	relaunch_application 'sh.brew.app'

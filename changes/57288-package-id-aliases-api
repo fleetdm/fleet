@@ -1,0 +1,1 @@
+- Added `id` / `package_id` / `software_package_id` aliases alongside `installer_id` / `software_installer_id` in software API responses and query parameters. The old names continue to work and log a deprecation warning. Sending both the old and new name in the same request returns 400.

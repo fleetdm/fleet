@@ -124,10 +124,10 @@ export interface IFleetMaintainedVersion {
 }
 
 export interface ISoftwarePackage {
-  /** Per-installer id — distinct from `title_id`. Used by per-package edit
-   * and delete endpoints so the request targets one specific package on a
-   * title that may have several. */
-  installer_id: number;
+  /** Per-package id, distinct from `title_id`. Used by per-package edit and
+   * delete endpoints so the request targets one specific package on a title
+   * that may have several. */
+  id: number;
   name: string;
   /** Not included in SoftwareTitle software.packages response, hoisted up one level
    * Custom name set per team by admin
@@ -284,7 +284,7 @@ export interface ISoftwareTitleDetails {
   display_name?: string;
   icon_url: string | null;
   /** All custom packages on this title, including in-house apps, in
-   * first-added order (smallest `installer_id` first). `null` when the title
+   * first-added order (smallest `id` first). `null` when the title
    * has no custom packages. */
   packages: ISoftwarePackage[] | null;
   /** All App Store app versions on this title, in `created_at` order
