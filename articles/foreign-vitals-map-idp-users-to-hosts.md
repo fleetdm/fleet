@@ -219,7 +219,7 @@ Fleet collects every custom attribute your IdP sends, like cost center or manage
 - **Okta and Microsoft Entra ID:** map the attribute in the Fleet app's attribute mappings. Fleet uses the target attribute's name, without the schema URN (for example, `costCenter`).
 - **Google Workspace:** Fleet collects the fields in your users' custom schemas.
 
-Each custom attribute shows on the host's **User** card with "(IdP)" after its name, for example **costCenter (IdP)**. If you change a host's IdP username, Fleet shows that user's custom attributes.
+To see a host's custom attributes, go to the host, and on the **User** card, select **View all**. Custom attributes are listed under **Custom**, separate from the built-in IdP fields. If you change a host's IdP username, Fleet shows that user's custom attributes.
 
 Use a custom attribute as `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>` in scripts and configuration profiles, where `<NAME>` is the attribute's name in uppercase (for example, `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_COSTCENTER`). Learn more in the [variables guide](https://fleetdm.com/guides/fleet-variables). You can also use it as criteria for a [host vitals label](https://fleetdm.com/guides/managing-labels-in-fleet).
 
@@ -229,7 +229,7 @@ Use a custom attribute as `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>` in script
 
 After following the steps above, you should be able to see the latest requests from your IdP to Fleet if you navigate to **Settings > Integrations > Identity Provider (IdP)**. 
 
-To verify that user information is added to a host, go to the host that has an IdP username assigned and verify that **Full name (IdP)**, **Department (IdP)**, **Groups (IdP)**, and any custom attributes are populated correctly.
+To verify that user information is added to a host, go to the host that has an IdP username assigned and verify that **Full name (IdP)**, **Department (IdP)**, **Groups (IdP)** are populated correctly. If your IdP sends custom attributes, select **View all** on the **User** card to verify them.
 
 <meta name="authorGitHubUsername" value="marko-lisica">
 <meta name="authorFullName" value="Marko Lisica">
