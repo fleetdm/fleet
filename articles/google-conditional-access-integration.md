@@ -106,7 +106,7 @@ To change the customer ID or the admin email later, or to replace the key, selec
 
 > **Warning:** Fleet gives fleetdm.com your Fleet server URL when it connects, and iPhone and iPad sign-ins are sent back to that URL. If you change your Fleet server URL, delete the integration and connect again with the same settings. Hosts that are already registered stay managed, and Android hosts aren't affected.
 
-You can also connect with [GitOps](https://fleetdm.com/docs/configuration/yaml-files#google-conditional-access) or the [API](https://fleetdm.com/docs/rest-api/rest-api#connect-google). If fleetdm.com refuses the connection, a GitOps run with the same settings doesn't try again. Fix the cause, then select **Edit** and **Save** on the card, or send [Update Google](https://fleetdm.com/docs/rest-api/rest-api#update-google) with an empty body.
+You can also connect with [GitOps](https://fleetdm.com/docs/configuration/yaml-files#google-conditional-access) or the [API](https://fleetdm.com/docs/rest-api/rest-api#connect-google). Learn [what GitOps does if the connection fails](https://fleetdm.com/docs/configuration/yaml-files#google-conditional-access).
 
 ## Step 5: Set up iPhones and iPads
 
@@ -234,6 +234,8 @@ Deleting the integration in Fleet doesn't unmark devices. They stay marked as ma
 4. In the Google Admin console, remove the service account's client ID from **Domain-wide delegation**, and delete the key in the Google Cloud console. If you [register hosts with a Chrome bookmark](#register-hosts-with-a-chrome-bookmark), also remove the bookmark from Chrome's configuration and delete the Cloud Run service.
 
 ## Troubleshooting
+
+To connect again with the same settings, select **Edit** and **Save** on the **Google** card. A GitOps run doesn't connect again after fleetdm.com refuses the connection.
 
 - **"Couldn't connect to Google"** with `unauthorized_client`: Domain-wide delegation from Step 3 isn't active yet, or its client ID or scope is wrong. Wait a few minutes and try again.
 - **"Couldn't connect to Google"** with a 403 or "permission denied": The user from Step 1 is missing the **Mobile Device Management** privilege, the customer ID is wrong, or the Cloud Identity API from Step 2 isn't enabled.
