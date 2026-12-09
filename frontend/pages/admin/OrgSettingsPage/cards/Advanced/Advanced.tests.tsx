@@ -207,6 +207,26 @@ describe("Advanced settings — Features", () => {
   });
 });
 
+describe("Advanced settings — Server & authentication", () => {
+  it("disables the SMTP fields and Save in GitOps mode", () => {
+    renderAdvanced({ gitOpsModeEnabled: true });
+
+    expect(screen.getByLabelText("Domain")).toBeDisabled();
+    expect(screen.getByLabelText("Verify SSL certs")).toBeDisabled();
+    expect(screen.getByLabelText("Enable STARTTLS")).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^save$/i })).toBeDisabled();
+  });
+
+  it("enables the SMTP fields and Save outside GitOps mode", () => {
+    renderAdvanced();
+
+    expect(screen.getByLabelText("Domain")).toBeEnabled();
+    expect(screen.getByLabelText("Verify SSL certs")).toBeEnabled();
+    expect(screen.getByLabelText("Enable STARTTLS")).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^save$/i })).toBeEnabled();
+  });
+});
+
 describe("Advanced settings — MCP server", () => {
   it("shows the MCP server checkbox checked by default on Premium", () => {
     renderAdvanced();
