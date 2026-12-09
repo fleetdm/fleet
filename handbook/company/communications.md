@@ -268,17 +268,14 @@ When sharing access to a Google Doc outside of the company, first prefix the nam
 
 ### Collaborating on Keynote presentations
 
-Keynote collaboration works in real time, like Google Slides. Everyone in the presentation sees changes as they happen, and each person's selection shows in a different color. Every Fleetie has a Managed Apple Account (formerly called a managed Apple ID) for work, and you can keep using a personal Apple Account too.
+Keynote collaboration works in real time, like Google Slides. Everyone in the presentation sees changes as they happen, and each person's selection shows in a different color. Every Fleetie has a Managed Apple Account (formerly called a managed Apple ID) for work. Your Fleet-issued Mac should be signed in to iCloud with your Managed Apple Account, and a policy in Fleet Desktop tells you if it isn't.
 
 #### Sign in to your Managed Apple Account
 
-To use the Keynote app on your Fleet-issued Mac:
-
-1. Open **System Settings** and click **Sign in** at the top of the sidebar.
-2. Enter your Fleet email address. If you're asked to sign in with Google, use your Fleet Google account.
+1. Open **System Settings**. If you're signed in with a personal Apple Account, click your name at the top of the sidebar, then click **Sign Out**. If you're asked, enter your personal Apple Account password to turn off Find My, and choose whether to keep a copy of your iCloud data on this Mac.
+2. Click **Sign in** at the top of the sidebar and enter your Fleet email address. If you're asked to sign in with Google, use your Fleet Google account.
 3. Click your name, then **iCloud** > **Drive**, and make sure **Keynote** can sync to iCloud Drive.
-
-If your Mac is already signed in with a personal Apple Account, you don't need to sign out. Open [Keynote for iCloud](https://www.icloud.com/keynote) in your browser and sign in with your Managed Apple Account there.
+4. To keep using your personal Apple Account for apps, open the **App Store**, choose **Store** > **Sign In**, and sign in with your personal Apple Account.
 
 #### Collaborate from a Windows computer
 
