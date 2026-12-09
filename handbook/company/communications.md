@@ -279,7 +279,7 @@ Keynote collaboration works in real time, like Google Slides. Everyone in the pr
 
 After you switch, a few things change on your Mac:
 
-- Apple Pay and Wallet cards, including Brex, aren't available, because a Managed Apple Account can't add payment cards. Apple Pay on your iPhone and Apple Watch isn't affected. To pay with Brex on your Mac, enter the card number.
+- Apple Pay and Wallet cards, including Brex, aren't available, because a Managed Apple Account can't add payment cards. Apple Pay on your iPhone and Apple Watch isn't affected. To pay with Brex on your Mac, save your Brex card in 1Password and let 1Password fill it in at checkout.
 - Payment cards saved to your personal iCloud Keychain no longer autofill in Safari.
 - Find My doesn't work on your Mac, and personal iCloud data (Photos, Mail, Messages history, and Family Sharing) stops syncing to it. When you sign out, you can keep a local copy.
 
