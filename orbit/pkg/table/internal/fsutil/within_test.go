@@ -20,6 +20,7 @@ func TestWithinRefusesLinksOutOfDir(t *testing.T) {
 	require.NoError(t, os.Symlink(outside, filepath.Join(dir, "dirlink")))
 	require.NoError(t, os.Symlink(secret, filepath.Join(dir, "filelink")))
 	require.NoError(t, os.Symlink("real", filepath.Join(dir, "inlink")))
+	require.NoError(t, os.Symlink(inside, filepath.Join(dir, "infilelink")))
 	require.NoError(t, os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "abslink")))
 
 	b, err := ReadFileWithin(dir, inside, 1)
@@ -33,6 +34,7 @@ func TestWithinRefusesLinksOutOfDir(t *testing.T) {
 	for _, p := range []string{
 		filepath.Join(dir, "dirlink", "secret"), // a directory on the way is a link
 		filepath.Join(dir, "filelink"),          // the file is a link
+		filepath.Join(dir, "infilelink"),        // the file is a link, also when it stays inside
 		secret,                                  // not under dir at all
 		filepath.Join(dir, "real"),              // not a regular file
 	} {

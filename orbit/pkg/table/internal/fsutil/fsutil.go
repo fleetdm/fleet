@@ -79,6 +79,10 @@ func OpenRegular(path string) (*os.File, error) {
 // ~/dotfiles/.vscode). The resolved path is only a name: the open is still
 // confined, so a path swapped after the resolve cannot lead outside dir.
 func OpenRegularWithin(dir, path string) (*os.File, error) {
+	// As in OpenRegular, the file itself is never a link.
+	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+		return nil, os.ErrInvalid
+	}
 	dir, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return nil, err
