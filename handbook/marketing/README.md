@@ -360,7 +360,7 @@ Swag requests are received in the form of issues and will be fulfilled based on 
 
 ### Engage with the community
 
-Public conversations on social media create valuable opportunities for contributors to answer technical questions and collect feedback.Here are some links that filter relevant conversations on each platform:
+Public conversations on social media create valuable opportunities for contributors to answer technical questions and collect feedback. Here are some links that filter relevant conversations on each platform:
 
 - [LinkedIn](https://www.linkedin.com/search/results/content/?datePosted=%22past-week%22&keywords=osquery%20OR%20%22fleet%20device%20management%22%20OR%20%22fleetdm%22%20OR%20%22github.com%2Ffleetdm%2Ffleet%22%20OR%20%22fleetdm.com%22&origin=FACETED_SEARCH&sid=oxR)
 - [Twitter](https://twitter.com/search?q=%22osquery%22%20OR%20%22github.com%2Fosquery%2Fosquery%22%20OR%20%22github.com%2Ffleetdm%2Ffleet%22%20OR%20%22github.com%2Fkolide%2Ffleet%22%20OR%20%22fleetdm%22%20OR%20%22fleet%20device%20management%22%20OR%20%22nanomdm%22%20OR%20%22micromdm%22%20OR%20%22swiftDialog%22&src=typed_query&f=live)

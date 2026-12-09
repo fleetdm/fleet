@@ -11,6 +11,43 @@ $taskRunning = 267009  # SCHED_S_TASK_RUNNING
 $exitCode = 0
 $stageDir = $null
 
+function Invoke-AsUser {
+    param([string]$Account, [string]$ExePath, [string]$Arguments, [int]$TimeoutSeconds)
+
+    try {
+        $action = New-ScheduledTaskAction -Execute $ExePath -Argument $Arguments
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+        $principal = New-ScheduledTaskPrincipal -UserId $Account
+        $task = New-ScheduledTask -Action $action -Settings $settings -Principal $principal
+        Register-ScheduledTask -TaskName $taskName -InputObject $task -Force -ErrorAction Stop | Out-Null
+
+        $startDate = Get-Date
+        $lastRun = (Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction Stop).LastRunTime
+        Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+
+        # Wait for a result rather than for the "Running" state, which a fast task can
+        # enter and leave between polls. A task that's still queued hasn't updated
+        # LastRunTime yet.
+        Start-Sleep -Seconds 2
+        while ($true) {
+            $info = Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction Stop
+            $state = (Get-ScheduledTask -TaskName $taskName -ErrorAction Stop).State
+            if ($info.LastRunTime -ne $lastRun -and $state -ne "Running" -and $info.LastTaskResult -ne $taskRunning) {
+                return $info.LastTaskResult
+            }
+            if ((New-TimeSpan -Start $startDate).TotalSeconds -gt $TimeoutSeconds) {
+                Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+                Throw "Timed out waiting for $ExePath to finish."
+            }
+            Start-Sleep -Seconds 5
+        }
+    } finally {
+        if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
+            Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 try {
     $owner = Get-CimInstance Win32_Process -Filter 'name = "explorer.exe"' -ErrorAction SilentlyContinue |
         Invoke-CimMethod -MethodName GetOwner -ErrorAction SilentlyContinue |
@@ -38,47 +75,33 @@ try {
     $stagedInstaller = Join-Path $stageDir (Split-Path $exeFilePath -Leaf)
     Copy-Item -LiteralPath $exeFilePath -Destination $stagedInstaller -Force -ErrorAction Stop
 
-    $installArgs = "--silent"
-    if ($installArgs) {
-        $action = New-ScheduledTaskAction -Execute $stagedInstaller -Argument $installArgs
-    } else {
-        $action = New-ScheduledTaskAction -Execute $stagedInstaller
-    }
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    $principal = New-ScheduledTaskPrincipal -UserId $userAccount
-    $task = New-ScheduledTask -Action $action -Settings $settings -Principal $principal
-    Register-ScheduledTask -TaskName $taskName -InputObject $task -Force -ErrorAction Stop | Out-Null
-
-    $startDate = Get-Date
-    $lastRun = (Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction Stop).LastRunTime
-    Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
-
-    # Wait for a result rather than for the "Running" state, which a fast task can
-    # enter and leave between polls. A task that's still queued hasn't updated
-    # LastRunTime yet.
-    Start-Sleep -Seconds 2
-    while ($true) {
-        $info = Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction Stop
-        $state = (Get-ScheduledTask -TaskName $taskName -ErrorAction Stop).State
-        if ($info.LastRunTime -ne $lastRun -and $state -ne "Running" -and $info.LastTaskResult -ne $taskRunning) {
-            $exitCode = $info.LastTaskResult
-            break
-        }
-        if ((New-TimeSpan -Start $startDate).TotalSeconds -gt 900) {
-            Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-            Throw "Timed out waiting for the install task to finish."
-        }
-        Start-Sleep -Seconds 5
-    }
+    $exitCode = Invoke-AsUser -Account $userAccount -ExePath $stagedInstaller -Arguments "--silent" -TimeoutSeconds 900
     Write-Host "Install exit code: $exitCode"
+    # 3010 = success, reboot required; 1641 = success, reboot initiated.
+    if ($exitCode -eq 3010 -or $exitCode -eq 1641) { $exitCode = 0 }
+
+    # Version 2.1.12 renamed the app to Etcher and installs it next to an existing
+    # balenaEtcher instead of upgrading it, so remove that older copy. If that fails,
+    # Etcher stays installed and the install is reported as failed so a retry can
+    # finish removing it.
+    $profilePath = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -ErrorAction SilentlyContinue).ProfileImagePath
+    $legacyUpdater = if ($profilePath) { Join-Path $profilePath 'AppData\Local\balena_etcher\Update.exe' } else { "" }
+    if ($exitCode -eq 0 -and $legacyUpdater -and (Test-Path -LiteralPath $legacyUpdater)) {
+        Write-Host "Removing the older balenaEtcher installed before the rename to Etcher."
+        try {
+            $legacyResult = Invoke-AsUser -Account $userAccount -ExePath $legacyUpdater -Arguments "--uninstall -s" -TimeoutSeconds 300
+            Write-Host "Older balenaEtcher uninstall exit code: $legacyResult"
+            if ($legacyResult -ne 0) { $exitCode = 1 }
+        } catch {
+            Write-Host "Could not remove the older balenaEtcher: $_"
+            $exitCode = 1
+        }
+    }
 
 } catch {
     Write-Host "Error: $_"
     $exitCode = 1
 } finally {
-    if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
-        Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
-    }
     if ($stageDir -and (Test-Path -LiteralPath $stageDir)) {
         Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
     }

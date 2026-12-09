@@ -2201,6 +2201,21 @@ const (
 	TokenSourceDEPAssignment = "dep_assignment"
 )
 
+// MDMAppleIngestOption configures how an Apple MDM enrollment is ingested into a host.
+type MDMAppleIngestOption func(*MDMAppleIngestConfig)
+
+type MDMAppleIngestConfig struct {
+	// SerialAttested is whether Apple vouched for the enrolling device's serial and UDID. Only then may the enrollment
+	// take a host that an agent enrolled as with the device's serial.
+	SerialAttested bool
+}
+
+func WithMDMAppleSerialAttested(attested bool) MDMAppleIngestOption {
+	return func(c *MDMAppleIngestConfig) {
+		c.SerialAttested = attested
+	}
+}
+
 type AppleMDMCertPurpose string
 
 const (
