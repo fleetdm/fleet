@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.27",
+      "version": "2.30",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.prakashjoshipax.VoiceInk';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.prakashjoshipax.VoiceInk' AND version_compare(bundle_short_version, '2.27') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.prakashjoshipax.VoiceInk' AND version_compare(bundle_short_version, '2.30') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.prakashjoshipax.VoiceInk' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/Beingpax/VoiceInk/releases/download/v2.27/VoiceInk.dmg",
+      "installer_url": "https://github.com/Beingpax/VoiceInk/releases/download/v2.30/VoiceInk.dmg",
       "install_script_ref": "cb8d8f46",
       "uninstall_script_ref": "87723f48",
-      "sha256": "a832f6c3a1655f2e51df112efa45e24fa158601d5abe8689fe48fc6904c771c6",
+      "sha256": "c18ee000e3d1fd3c3fc2bef7d3cbd25a9553816f66baa439364063e3b00f5c4d",
       "default_categories": [
         "Productivity"
       ]

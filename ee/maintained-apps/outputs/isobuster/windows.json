@@ -10,7 +10,7 @@
       "installer_url": "https://www.isobuster.com/downloads/isobuster/isobuster_install_64bit.exe",
       "install_script_ref": "4c0412fd",
       "uninstall_script_ref": "01b9bb20",
-      "sha256": "9071a37773dc918158a4519530a5bf47df542683a5d25c6825ac660c127d8511",
+      "sha256": "b999ecc483305e3f58c970ef765ff5a165cd1546de3fbbadf8cad19b9c2220d3",
       "default_categories": [
         "Productivity"
       ]

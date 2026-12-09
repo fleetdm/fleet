@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "17.14.45",
+      "version": "17.14.46",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE (name = 'Visual Studio Enterprise 2022' OR name LIKE 'Visual Studio Enterprise 2022 (%') AND publisher = 'Microsoft Corporation';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name = 'Visual Studio Enterprise 2022' OR name LIKE 'Visual Studio Enterprise 2022 (%') AND publisher = 'Microsoft Corporation') AND version_compare(version, '17.14.45') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name = 'Visual Studio Enterprise 2022' OR name LIKE 'Visual Studio Enterprise 2022 (%') AND publisher = 'Microsoft Corporation') AND version_compare(version, '17.14.46') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'devenv.exe');"
       },
-      "installer_url": "https://download.visualstudio.microsoft.com/download/pr/95995f57-8355-4ff5-8d90-a7e1669fb3b3/3b1a99b0d047b04519e71a73b86204abbf5b4d3e8e22136f40130282191bcdbc/vs_Enterprise.exe",
+      "installer_url": "https://download.microsoft.com/download/f3f04bbe-7fdf-4462-9a07-dc3fb104a498/f54fc712-b796-46aa-b950-2209c4bcea96/vs_Enterprise.exe",
       "install_script_ref": "0b75150a",
       "uninstall_script_ref": "4e3130f5",
-      "sha256": "3b1a99b0d047b04519e71a73b86204abbf5b4d3e8e22136f40130282191bcdbc",
+      "sha256": "a40172b4a094e8f404d473c645038b9fb156a2bd2215b4cfcc5191df9e1bbc91",
       "default_categories": [
         "Developer tools"
       ]

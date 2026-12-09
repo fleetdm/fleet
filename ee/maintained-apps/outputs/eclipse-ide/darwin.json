@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.41",
+      "version": "4.42",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'epp.package.committers';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'epp.package.committers' AND version_compare(bundle_short_version, '4.41') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'epp.package.committers' AND version_compare(bundle_short_version, '4.42') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'epp.package.committers' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.eclipse.org/downloads/download.php?file=/technology/epp/downloads/release/2026-09/R/eclipse-committers-2026-09-R-macosx-cocoa-aarch64.dmg&r=1",
+      "installer_url": "https://www.eclipse.org/downloads/download.php?file=/technology/epp/downloads/release/2026-12/R/eclipse-committers-2026-12-R-macosx-cocoa-aarch64.dmg&r=1",
       "install_script_ref": "3615ce36",
       "uninstall_script_ref": "81e725a2",
-      "sha256": "940fa9fe7feee5d3cbb3aff3904944d81a5fadbefc48d069881f7e5073e5ebd1",
+      "sha256": "0b1d22be634606b57fa92841abff09ef5ad260b443d2664ba0ef6b6f55ff42f2",
       "default_categories": [
         "Developer tools"
       ]
