@@ -11,6 +11,7 @@ import AmazonDCV from "./AmazonDCV";
 import AndroidOS from "./AndroidOS";
 import AndroidPlayStore from "./AndroidPlayStore";
 import AppleAppStore from "./AppleAppStore";
+import authentikAgent from "./png/authentikAgent.png";
 import Box from "./Box";
 import Brave from "./Brave";
 import ChromeApp from "./ChromeApp";
@@ -1365,6 +1366,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   audacity: Audacity,
   "audio hijack": AudioHijack,
   audiveris: Audiveris,
+  "authentik agent": authentikAgent,
   autohotkey: AutoHotkey,
   autopsy: Autopsy,
   avast: AvastSecureBrowser,
