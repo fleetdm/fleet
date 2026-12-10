@@ -2,13 +2,11 @@
 
 _Available in Fleet Premium._
 
-> **Coming soon:** The ServiceNow integration is planned for [Fleet 5.2.0](https://github.com/fleetdm/fleet/issues/38864). Some fields in this guide depend on other features that are also coming soon. See [What's available and what's coming soon](#whats-available-and-whats-coming-soon).
-
 Fleet can sync host vitals (hardware, end user, and software inventory) to ServiceNow so your configuration management database (CMDB) and software asset management (SAM) records stay current without a custom integration.
 
 This guide covers:
 
-- [What's available and what's coming soon](#whats-available-and-whats-coming-soon)
+- [What's coming soon](#whats-coming-soon)
 - [How the integration works](#how-the-integration-works)
 - [Prepare ServiceNow](#prepare-servicenow)
 - [Run alongside an existing integration](#run-alongside-an-existing-integration)
@@ -18,24 +16,16 @@ This guide covers:
 - [Sync schedule and host lifecycle](#sync-schedule-and-host-lifecycle)
 - [Field mapping reference](#field-mapping-reference)
 
-## What's available and what's coming soon
+## What's coming soon
 
-| Feature | Status | Tracking issue |
-| --- | --- | --- |
-| ServiceNow integration for macOS, Windows, and Linux hosts (computers, end users, and software installations) | Coming soon in Fleet 5.2.0 | [#38864](https://github.com/fleetdm/fleet/issues/38864) |
-| iPhones, iPads, and Android hosts in the ServiceNow integration | Coming soon | [#61439](https://github.com/fleetdm/fleet/issues/61439) |
-| Software publisher on every platform, shown in Fleet's UI, API, and CSV export | Coming soon in Fleet 5.2.0 | [#54914](https://github.com/fleetdm/fleet/issues/54914) |
-| Software install date (or "first seen" date) for each software item on each host | Coming soon in Fleet 5.2.0 | [#54912](https://github.com/fleetdm/fleet/issues/54912) |
-| Collect the end user's IdP information when they sign in to Fleet Desktop | Coming soon in Fleet 5.3.0 | [#51472](https://github.com/fleetdm/fleet/issues/51472) |
-| IdP username used to match end users | Available now | |
-
-Until publisher and install date ship, the integration leaves those ServiceNow fields blank (or partially filled) instead of guessing. Learn more in [Software installations](#software-installations).
+- iPhones, iPads, and Android hosts: coming soon in Fleet 5.3.0 ([#61439](https://github.com/fleetdm/fleet/issues/61439)).
+- Collecting the end user's IdP username when they sign in to Fleet Desktop: coming soon in Fleet 5.3.0 ([#51472](https://github.com/fleetdm/fleet/issues/51472)).
 
 ## How the integration works
 
 In Fleet, head to **Settings > Integrations > Asset management**, select **Add tool**, choose **ServiceNow**, and enter your ServiceNow instance URL and API key, the same way you connect Fleet's other integrations. Fleet tests the connection when you save. To change the URL later, enter the API key again.
 
-Fleet syncs host vitals for macOS, Windows, and Linux hosts in every fleet. iPhones, iPads, and Android hosts are coming soon ([#61439](https://github.com/fleetdm/fleet/issues/61439)). Fleet syncs every hour. The first sync sends all hosts and software. After that, each sync sends only what changed. If a sync fails, Fleet records an activity. Learn more in [Sync schedule and host lifecycle](#sync-schedule-and-host-lifecycle).
+Fleet syncs host vitals for macOS, Windows, and Linux hosts in every fleet. iPhones, iPads, and Android hosts are [coming soon](https://github.com/fleetdm/fleet/issues/61439). Fleet syncs every hour. The first sync sends all hosts and software. After that, each sync sends only what changed. If a sync fails, Fleet records an activity. Learn more in [Sync schedule and host lifecycle](#sync-schedule-and-host-lifecycle).
 
 Fleet writes every record through ServiceNow's [Identification and Reconciliation Engine (IRE)](https://www.servicenow.com/docs/csh?topicname=identification-reconciliation.html) with **Fleet** as the discovery source. IRE matches Fleet's data to existing configuration items (CIs) instead of creating duplicates. A CI is ServiceNow's record for a computer, software install, or other asset. IRE also lets Fleet run alongside other discovery sources such as SCCM, Intune, or Jamf.
 
@@ -50,19 +40,20 @@ Before you connect Fleet, a ServiceNow admin should complete these steps. Fleet 
     2. Head to **All > System Web Services > API Access Policies > Inbound Authentication Profiles**, select **New**, then **Create API Key authentication profiles**. Name it and choose the **x-sn-apikey: Auth Header** auth parameter.
     3. Head to **All > System Web Services > API Access Policies > REST API Key**, select **New**, choose the user, and submit. Reopen the record and copy the **Token**. This is the API key you'll enter in Fleet.
     4. Head to **All > System Web Services > REST API Access Policies** and create two policies: one for the **Identification and Reconciliation** API and one for the **Table API**. In each, leave **Global** unselected, select the **Apply to all** options, and add the profile from the second step.
-    5. If other integrations already call the Table API, add their authentication profiles to the Table API policy so they keep working.
+    5. An [API access policy](https://www.servicenow.com/docs/r/platform-security/authentication/create-api-access-policy.html) restricts an API to the authentication profiles it lists. If other integrations already call the Table API or the Identification and Reconciliation API another way (for example, with basic auth or OAuth), add their authentication profiles to the same policy. Otherwise, ServiceNow rejects their requests and they stop working.
 
-> **Warning:** Hosts with no serial number are matched by your other identification rules the first time. With ServiceNow's default rules, a host can match an existing computer that has the same name.
+> **Warning:** Hosts with no serial number (common on virtual machines and some Linux hosts) are matched by your other identification rules the first time. With ServiceNow's default rules, a host can match an existing computer that has the same name. Before you connect Fleet, check whether any Fleet host with no serial number shares a name with a computer in ServiceNow. If two Fleet hosts have no serial number and the same name, Fleet syncs only one of them and logs a warning for the other in the Fleet server logs.
 
 > **Note:** Fleet checks for the `Fleet` discovery source when you save the connection. With the `itil` role alone, the integration user can't read choice lists, so Fleet skips the check. A missing discovery source then shows up as a failed first sync.
 
 ## Run alongside an existing integration
 
-If you already sync Fleet data to ServiceNow with your own integration, you can move to Fleet's integration without losing data.
+If you already sync Fleet data to ServiceNow with your own integration, you can move to Fleet's integration without creating duplicate records.
 
 - **Nothing changes until you turn it on.** Fleet doesn't write to ServiceNow until you add ServiceNow under **Settings > Integrations > Asset management**.
 - **Existing CIs are updated, not duplicated.** IRE matches Fleet's records to your existing computers by serial number, so the CIs your integration created are updated in place. Fleet only sends the fields in the [field mapping reference](#field-mapping-reference), and only when it has a value, so fields like the asset tag are left as they are. The CI's **Discovery source** changes to `Fleet`, because ServiceNow shows the source that wrote last.
 - **Existing software installation records are updated, not duplicated.** If your integration already created a record for the same computer, name, and version, Fleet updates that record, and its discovery source changes to `Fleet`.
+- **Fleet deletes taken-over records when software is uninstalled.** Once a record's discovery source is `Fleet`, Fleet deletes it when the software is no longer installed. If you need that history for audits, export these records before you turn on Fleet's integration.
 - **Both integrations can run at once.** Each writes with its own discovery source. Use IRE [reconciliation rules](https://www.servicenow.com/docs/csh?topicname=reconciliation-rules.html) to decide which source owns each field while you compare results.
 
 To switch over:
@@ -76,7 +67,7 @@ To switch over:
 
 ## Computers
 
-Fleet writes one computer record (`cmdb_ci_computer`) per macOS, Windows, and Linux host, using data from the [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) API endpoint. A host that matches an existing CI keeps that CI's class, so a Linux server stays a Linux server. New Linux and Windows Server hosts are created as computers. iPhones, iPads, and Android hosts are coming soon ([#61439](https://github.com/fleetdm/fleet/issues/61439)).
+Fleet writes one computer record (`cmdb_ci_computer`) per macOS, Windows, and Linux host, using data from the [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) API endpoint. A host that matches an existing CI keeps that CI's class, so a Linux server stays a Linux server. New Linux and Windows Server hosts are created as computers. iPhones, iPads, and Android hosts are [coming soon](https://github.com/fleetdm/fleet/issues/61439).
 
 The first time Fleet sends a host, ServiceNow matches it to an existing computer with your identification rules, by serial number in the default rules. After that, ServiceNow matches the host by its hardware UUID. Blank or placeholder serial numbers (common on virtual machines) aren't used for matching.
 
@@ -118,33 +109,33 @@ Learn which software Fleet collects on each platform in the [software inventory 
 
 ## Field mapping reference
 
-| Section | Fleet field (API) | ServiceNow field | Role or match | Notes | Availability |
-| --- | --- | --- | --- | --- | --- |
-| Computers | `hardware_serial` | `serial_number`, and `serial_number` with `serial_number_type` in the Serial Number table (`cmdb_serial_number`) | Identifier for the first match | Sent with its serial number type so IRE can match on serial number and type. Blank or placeholder serials (virtual machines, some Linux hosts) aren't used for matching. | Coming soon (5.2.0) |
-| Computers | `uuid` | Fleet's key for the record, stored in ServiceNow's source table (`sys_object_source`) | Identifier after the first sync | ServiceNow matches on this key before your identification rules. | Coming soon (5.2.0) |
-| Computers | `computer_name` | `name` | Attribute | | Coming soon (5.2.0) |
-| Computers | `hostname` | `fqdn`, and `host_name` on server classes | Attribute | `fqdn` is set when the hostname is a fully qualified name. The computer class has no `host_name` field. | Coming soon (5.2.0) |
-| Computers | `platform`, `os_version` | `os`, `os_version` | Attribute | Fleet sends its platform name (for example, `darwin`, `windows`, or `ubuntu`). It isn't one of ServiceNow's default choices for `os`, so ServiceNow shows it as is. | Coming soon (5.2.0) |
-| Computers | `primary_ip` | `ip_address` | Attribute | | Coming soon (5.2.0) |
-| Computers | `primary_mac` | `mac_address` | Attribute | | Coming soon (5.2.0) |
-| Computers | `cpu_brand` | `cpu_type` | Attribute | | Coming soon (5.2.0) |
-| Computers | `memory` | `ram` | Attribute | Fleet reports bytes. Converted to MB (divided by 1,048,576). | Coming soon (5.2.0) |
-| Computers | `gigs_total_disk_space` | `disk_space` | Attribute | GB. | Coming soon (5.2.0) |
-| Computers | `seen_time` | `last_discovered` | Attribute | Use to find stale CIs instead of deleting them. Updated when Fleet writes the host, at least once a day while it's online. | Coming soon (5.2.0) |
-| Computers | `end_users[0].idp_username` | `assigned_to` | Reference lookup | Matched as described in [End user (Assigned to)](#end-user-assigned-to). | Coming soon (5.2.0) |
-| Software installations | `name` | `display_name` | Attribute | If the name has no visible characters (a few macOS system apps), Fleet sends the bundle identifier instead. | Coming soon (5.2.0) |
-| Software installations | `installed_versions[].version` | `version` | Attribute | One record per installed version. | Coming soon (5.2.0) |
-| Software installations | The host's computer record | `installed_on` | Reference | | Coming soon (5.2.0) |
-| Software installations | `name`, `version`, and publisher | `discovery_model` | Reference lookup | Requires SAM Professional. Its normalization matches or creates the discovery model. | Coming soon (5.2.0) |
-| Software installations | `vendor` | `publisher` | Attribute | Left blank when Fleet doesn't know the publisher. | Coming soon (5.2.0) |
-| Software installations | `installed_versions[].installed_paths` | `install_location` | Attribute | The first path in alphanumeric order. ServiceNow keeps the first 100 characters. | Coming soon (5.2.0) |
-| Software installations | `installed_versions[].installed_at` | `install_date` | Attribute | When Fleet first saw this version on the host. Left blank when Fleet doesn't know. | Coming soon (5.2.0) |
-| Software installations | `installed_versions[].last_opened_at` | `last_used` | Attribute | Reliable on macOS. Approximate on Windows and Linux. Compared by day, so it's updated at most once a day. | Coming soon (5.2.0) |
-| Software installations | Present in Fleet's latest inventory | `active` | Attribute | Always `true`. When the software is no longer installed, Fleet deletes the record. | Coming soon (5.2.0) |
-| Software installations | `Fleet` | `discovery_source` | Attribute | | Coming soon (5.2.0) |
-| Software installations | `detail_updated_at` (host) | `last_scanned` | Attribute | The date Fleet last wrote the record. Not updated while the installation is unchanged. | Coming soon (5.2.0) |
-| End user | `end_users[0].idp_username` | `sys_user.email` | Match | Ignores capitalization. Also collected at Fleet Desktop sign-in in Fleet 5.3.0 ([#51472](https://github.com/fleetdm/fleet/issues/51472)). | Coming soon (5.2.0) |
-| End user | None | | No match | **Assigned to** is left unchanged. Fleet never clears it. | Coming soon (5.2.0) |
+| Section | Fleet field (API) | ServiceNow field | Role or match | Notes |
+| --- | --- | --- | --- | --- |
+| Computers | `hardware_serial` | `serial_number`, and `serial_number` with `serial_number_type` in the Serial Number table (`cmdb_serial_number`) | Identifier for the first match | Sent with its serial number type so IRE can match on serial number and type. Blank or placeholder serials (virtual machines, some Linux hosts) aren't used for matching. |
+| Computers | `uuid` | Fleet's key for the record, stored in ServiceNow's source table (`sys_object_source`) | Identifier after the first sync | ServiceNow matches on this key before your identification rules. |
+| Computers | `display_name` | `name` | Attribute | The computer name. If it's blank, Fleet sends the hostname, then the hardware model and serial number. |
+| Computers | `hostname` | `fqdn`, and `host_name` on server classes | Attribute | `fqdn` is set when the hostname is a fully qualified name. The computer class has no `host_name` field. |
+| Computers | `platform`, `os_version` | `os`, `os_version` | Attribute | Fleet sends its platform name (for example, `darwin`, `windows`, or `ubuntu`). It isn't one of ServiceNow's default choices for `os`, so ServiceNow shows it as is. |
+| Computers | `primary_ip` | `ip_address` | Attribute | |
+| Computers | `primary_mac` | `mac_address` | Attribute | |
+| Computers | `cpu_brand` | `cpu_type` | Attribute | |
+| Computers | `memory` | `ram` | Attribute | Fleet reports bytes. Converted to MB (divided by 1,048,576). |
+| Computers | `gigs_total_disk_space` | `disk_space` | Attribute | GB. |
+| Computers | `seen_time` | `last_discovered` | Attribute | Use to find stale CIs instead of deleting them. Updated when Fleet writes the host, at least once a day while it's online. |
+| Computers | `end_users[0].idp_username` | `assigned_to` | Reference lookup | Matched as described in [End user (Assigned to)](#end-user-assigned-to). |
+| Software installations | `name` | `display_name` | Attribute | If the name has no visible characters (a few macOS system apps), Fleet sends the bundle identifier instead. |
+| Software installations | `installed_versions[].version` | `version` | Attribute | One record per installed version. |
+| Software installations | The host's computer record | `installed_on` | Reference | |
+| Software installations | `name`, `version`, and publisher | `discovery_model` | Reference lookup | Requires SAM Professional. Its normalization matches or creates the discovery model. |
+| Software installations | `vendor` | `publisher` | Attribute | Left blank when Fleet doesn't know the publisher. |
+| Software installations | `installed_versions[].installed_paths` | `install_location` | Attribute | The first path in alphanumeric order. ServiceNow keeps the first 100 characters. |
+| Software installations | `installed_versions[].installed_at` | `install_date` | Attribute | When Fleet first saw this version on the host. Left blank when Fleet doesn't know. |
+| Software installations | `installed_versions[].last_opened_at` | `last_used` | Attribute | Reliable on macOS. Approximate on Windows and Linux. Compared by day, so it's updated at most once a day. |
+| Software installations | Present in Fleet's latest inventory | `active` | Attribute | Always `true`. When the software is no longer installed, Fleet deletes the record. |
+| Software installations | `Fleet` | `discovery_source` | Attribute | |
+| Software installations | `detail_updated_at` (host) | `last_scanned` | Attribute | The date Fleet last refreshed the host's vitals. Not updated while the installation is unchanged. |
+| End user | `end_users[0].idp_username` | `sys_user.email` | Match | Ignores capitalization. Also collected at Fleet Desktop sign-in in Fleet 5.3.0 ([#51472](https://github.com/fleetdm/fleet/issues/51472)). |
+| End user | None | | No match | **Assigned to** is left unchanged. Fleet never clears it. |
 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="noahtalerman">
