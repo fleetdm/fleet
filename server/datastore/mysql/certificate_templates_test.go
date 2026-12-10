@@ -1323,7 +1323,7 @@ func testGetHostCertificateTemplateRecord(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 
 		// Verify record exists
-		result, err := ds.GetHostCertificateTemplateRecord(ctx, h1.UUID, ct2.ID)
+		_, err = ds.GetHostCertificateTemplateRecord(ctx, h1.UUID, ct2.ID)
 		require.NoError(t, err)
 
 		// Delete the parent certificate_template
@@ -1331,7 +1331,7 @@ func testGetHostCertificateTemplateRecord(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 
 		// Record should still be accessible
-		result, err = ds.GetHostCertificateTemplateRecord(ctx, h1.UUID, ct2.ID)
+		result, err := ds.GetHostCertificateTemplateRecord(ctx, h1.UUID, ct2.ID)
 		require.NoError(t, err)
 		require.NotNil(t, result)
 		require.Equal(t, h1.UUID, result.HostUUID)

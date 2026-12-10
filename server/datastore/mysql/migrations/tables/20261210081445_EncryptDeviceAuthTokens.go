@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
+	"github.com/jmoiron/sqlx"
+	"github.com/jmoiron/sqlx/reflectx"
 )
 
 func init() {
@@ -68,48 +70,36 @@ func countUnhashedDeviceAuth20261210081445(tx *sql.Tx) (uint64, error) {
 
 func backfillDeviceAuth20261210081445(tx *sql.Tx, key string, increment incrementCountFn) error {
 	type row struct {
-		hostID        uint
-		token         string
-		previousToken sql.NullString
+		HostID        uint           `db:"host_id"`
+		Token         string         `db:"token"`
+		PreviousToken sql.NullString `db:"previous_token"`
 	}
+	txx := sqlx.Tx{Tx: tx, Mapper: reflectx.NewMapperFunc("db", sqlx.NameMapper)}
 	for {
-		// Read the whole batch before updating: the transaction can't run statements while rows are open.
-		rows, err := tx.Query(`SELECT host_id, token, previous_token FROM host_device_auth
-			WHERE token_hash IS NULL ORDER BY host_id LIMIT ?`, deviceAuthBackfillBatchSize20261210081445)
-		if err != nil {
-			return fmt.Errorf("selecting device auth tokens: %w", err)
-		}
+		// Select reads the whole batch before the updates run: the transaction can't run statements while rows are open.
 		var batch []row
-		for rows.Next() {
-			var r row
-			if err := rows.Scan(&r.hostID, &r.token, &r.previousToken); err != nil {
-				rows.Close()
-				return fmt.Errorf("scanning device auth token: %w", err)
-			}
-			batch = append(batch, r)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return fmt.Errorf("reading device auth tokens: %w", err)
+		if err := txx.Select(&batch, `SELECT host_id, token, previous_token FROM host_device_auth
+			WHERE token_hash IS NULL ORDER BY host_id LIMIT ?`, deviceAuthBackfillBatchSize20261210081445); err != nil {
+			return fmt.Errorf("selecting device auth tokens: %w", err)
 		}
 		if len(batch) == 0 {
 			return nil
 		}
 
 		for _, r := range batch {
-			encrypted, err := fleetcrypto.Encrypt([]byte(r.token), key)
+			encrypted, err := fleetcrypto.Encrypt([]byte(r.Token), key)
 			if err != nil {
-				return fmt.Errorf("encrypting device auth token for host %d: %w", r.hostID, err)
+				return fmt.Errorf("encrypting device auth token for host %d: %w", r.HostID, err)
 			}
 			var previousHash []byte
-			if r.previousToken.Valid {
-				previousHash = fleetcrypto.HashToken(r.previousToken.String)
+			if r.PreviousToken.Valid {
+				previousHash = fleetcrypto.HashToken(r.PreviousToken.String)
 			}
 			// Setting updated_at to itself stops ON UPDATE from refreshing it, which would extend the token's TTL.
 			if _, err := tx.Exec(`UPDATE host_device_auth
 				SET token_hash = ?, token_encrypted = ?, previous_token_hash = ?, updated_at = updated_at
-				WHERE host_id = ?`, fleetcrypto.HashToken(r.token), encrypted, previousHash, r.hostID); err != nil {
-				return fmt.Errorf("updating device auth token for host %d: %w", r.hostID, err)
+				WHERE host_id = ?`, fleetcrypto.HashToken(r.Token), encrypted, previousHash, r.HostID); err != nil {
+				return fmt.Errorf("updating device auth token for host %d: %w", r.HostID, err)
 			}
 			increment()
 		}

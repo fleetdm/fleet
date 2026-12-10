@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
+	"github.com/jmoiron/sqlx"
+	"github.com/jmoiron/sqlx/reflectx"
 )
 
 func init() {
@@ -53,42 +55,30 @@ func countUnencryptedFleetChallenges20261210084207(tx *sql.Tx) (uint64, error) {
 
 func backfillFleetChallenges20261210084207(tx *sql.Tx, key string, increment incrementCountFn) error {
 	type row struct {
-		id        uint
-		challenge string
+		ID        uint   `db:"id"`
+		Challenge string `db:"fleet_challenge"`
 	}
+	txx := sqlx.Tx{Tx: tx, Mapper: reflectx.NewMapperFunc("db", sqlx.NameMapper)}
 	for {
-		// Read the whole batch before updating: the transaction can't run statements while rows are open.
-		rows, err := tx.Query(`SELECT id, fleet_challenge FROM host_certificate_templates WHERE `+
-			unencryptedFleetChallengesWhere20261210084207+` ORDER BY id LIMIT ?`, fleetChallengeBackfillBatchSize20261210084207)
-		if err != nil {
-			return fmt.Errorf("selecting host certificate template challenges: %w", err)
-		}
+		// Select reads the whole batch before the updates run: the transaction can't run statements while rows are open.
 		var batch []row
-		for rows.Next() {
-			var r row
-			if err := rows.Scan(&r.id, &r.challenge); err != nil {
-				rows.Close()
-				return fmt.Errorf("scanning host certificate template challenge: %w", err)
-			}
-			batch = append(batch, r)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return fmt.Errorf("reading host certificate template challenges: %w", err)
+		if err := txx.Select(&batch, `SELECT id, fleet_challenge FROM host_certificate_templates WHERE `+
+			unencryptedFleetChallengesWhere20261210084207+` ORDER BY id LIMIT ?`, fleetChallengeBackfillBatchSize20261210084207); err != nil {
+			return fmt.Errorf("selecting host certificate template challenges: %w", err)
 		}
 		if len(batch) == 0 {
 			return nil
 		}
 
 		for _, r := range batch {
-			encrypted, err := fleetcrypto.Encrypt([]byte(r.challenge), key)
+			encrypted, err := fleetcrypto.Encrypt([]byte(r.Challenge), key)
 			if err != nil {
-				return fmt.Errorf("encrypting challenge for host certificate template %d: %w", r.id, err)
+				return fmt.Errorf("encrypting challenge for host certificate template %d: %w", r.ID, err)
 			}
 			// Setting updated_at to itself stops ON UPDATE from changing it; the row's state hasn't changed.
 			if _, err := tx.Exec(`UPDATE host_certificate_templates SET fleet_challenge_encrypted = ?, updated_at = updated_at WHERE id = ?`,
-				encrypted, r.id); err != nil {
-				return fmt.Errorf("updating challenge for host certificate template %d: %w", r.id, err)
+				encrypted, r.ID); err != nil {
+				return fmt.Errorf("updating challenge for host certificate template %d: %w", r.ID, err)
 			}
 			increment()
 		}
