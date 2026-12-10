@@ -79,9 +79,9 @@ module.exports = {
       });
 
       await sails.helpers.flow.simultaneouslyForEach(eventsToGetDetailsFor, async (event)=>{
-        // Determine if this event is a GitOps, Apple administrator, or Windows administrator workshop.
+        // Determine if this event is a GitOps, Apple administrator, Windows administrator, or Linux administrator workshop.
         let lowercaseEventName = event.name.text.toLowerCase();
-        let workshopTopic = _.contains(lowercaseEventName, 'gitops') ? 'GitOps' : _.contains(lowercaseEventName, 'apple administrator') ? 'Apple administrator' :  _.contains(lowercaseEventName, 'windows administrator') ? 'Windows administrator' : undefined;
+        let workshopTopic = _.contains(lowercaseEventName, 'gitops') ? 'GitOps' : _.contains(lowercaseEventName, 'apple administrator') ? 'Apple administrator' :  _.contains(lowercaseEventName, 'windows administrator') ? 'Windows administrator' : _.contains(lowercaseEventName, 'linux administrator') ? 'Linux administrator' : undefined;
         // If it is not one of those types of events, skip it.
         if(!workshopTopic) {
           return;
