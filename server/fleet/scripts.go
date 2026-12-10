@@ -688,7 +688,7 @@ type SoftwareInstallerPayload struct {
 	LabelsIncludeAll         []string  `json:"labels_include_all"`
 	// ValidatedLabels is a struct that contains the validated labels for the
 	// software installer. It is nil if the labels have not been validated.
-	ValidatedLabels *LabelIdentsWithScope
+	ValidatedLabels *LabelIdentsWithScope `json:"-"`
 	SHA256          string                `json:"sha256"`
 	Categories      optjson.Slice[string] `json:"categories,omitzero"`
 	DisplayName     string                `json:"display_name"`
@@ -1020,7 +1020,7 @@ const BatchActivityScriptsJobName = "batch_scripts"
 
 // ValidateScriptPlatform returns whether a script can run on a host based on its host.Platform
 func ValidateScriptPlatform(scriptName, platform string) bool {
-	switch filepath.Ext(scriptName) {
+	switch strings.ToLower(filepath.Ext(scriptName)) {
 	case ".sh":
 		return IsUnixLike(platform)
 	case ".py":

@@ -268,6 +268,14 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		out.Version = version
 	}
 
+	if input.Token == "cisco-jabber" {
+		version, err := external_refs.CiscoJabberPackageVersion(ctx, out.InstallerURL)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "reading Cisco Jabber version from installer")
+		}
+		out.Version = version
+	}
+
 	// create patch policy
 	out.Queries.Patched, err = patch_policy.GenerateQueryForManifest(patch_policy.PolicyData{
 		Platform:           "darwin",

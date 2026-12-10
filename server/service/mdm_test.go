@@ -600,6 +600,13 @@ func TestRunMDMCommandValidations(t *testing.T) {
 	linuxSingleHost := []*fleet.Host{{ID: 1, TeamID: ptr.Uint(1), UUID: "a", Platform: "linux"}}
 	windowsSingleHost := []*fleet.Host{{ID: 1, TeamID: ptr.Uint(1), UUID: "a", Platform: "windows"}}
 	macosSingleHost := []*fleet.Host{{ID: 1, TeamID: ptr.Uint(1), UUID: "a", Platform: "darwin"}}
+	macosHosts := func(n int) []*fleet.Host {
+		hosts := make([]*fleet.Host, n)
+		for i := range hosts {
+			hosts[i] = &fleet.Host{ID: uint(i + 1), TeamID: new(uint(1)), UUID: fmt.Sprintf("h%d", i), Platform: "darwin"}
+		}
+		return hosts
+	}
 
 	ds.GetHostMDMFunc = func(ctx context.Context, hostID uint) (*fleet.HostMDM, error) {
 		if hostID == 0xf1337 {
@@ -629,6 +636,11 @@ func TestRunMDMCommandValidations(t *testing.T) {
 		{"mdm not configured (windows)", windowsSingleHost, false, "Windows MDM isn't turned on."},
 		{"mdm not configured (macos)", macosSingleHost, false, "macOS MDM isn't turned on."},
 		{"invalid base64 encoding", macosSingleHost, true, "unable to decode base64 command"},
+		// Apple commands are capped at maxAppleMDMCommandHosts because larger batches can outlive
+		// the load balancer timeout and return 502 although the command ran:
+		// https://github.com/fleetdm/fleet/issues/57709
+		{"apple host limit reached", macosHosts(maxAppleMDMCommandHosts), true, "unable to decode base64 command"},
+		{"apple host limit exceeded", macosHosts(maxAppleMDMCommandHosts + 1), true, "Can't run an Apple MDM command on more than 2000 hosts at once."},
 	}
 
 	for _, c := range cases {
@@ -5041,12 +5053,12 @@ func TestProcessIncomingMDMCmdsWipeFailedActivity(t *testing.T) {
 	}
 
 	// Stub for the resending flow (no 418 commands in our test).
-	ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, deviceID string, cmdUUIDs []string) ([]*fleet.MDMWindowsCommand, error) {
+	ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, enrollmentID uint, cmdUUIDs []string) ([]*fleet.MDMWindowsCommand, error) {
 		return nil, nil
 	}
 
-	// HostByIdentifier returns a test host.
-	ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+	// HostByUUID returns a test host.
+	ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 		require.Equal(t, testHostUUID, identifier)
 		return &fleet.Host{
 			ID:           testHostID,
@@ -5121,7 +5133,7 @@ func TestProcessIncomingMDMCmdsWipeFailedActivity(t *testing.T) {
 				},
 			}, nil
 		}
-		ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+		ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 			return nil, errors.New("host not found")
 		}
 		opts.ActivityMock.NewActivityFuncInvoked = false
@@ -5343,7 +5355,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 		ds.MDMWindowsSaveResponseFunc = func(ctx context.Context, _ *fleet.MDMWindowsEnrolledDevice, _ fleet.EnrichedSyncML, _ []string) (*fleet.MDMWindowsSaveResponseResult, error) {
 			return nil, nil
 		}
-		ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, deviceID string, cmdUUIDs []string) ([]*fleet.MDMWindowsCommand, error) {
+		ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, enrollmentID uint, cmdUUIDs []string) ([]*fleet.MDMWindowsCommand, error) {
 			return nil, nil
 		}
 		// A linked enrollment whose mdm_enrolled activity has not been recorded yet resolves its host and claims the
@@ -5620,7 +5632,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 					assert.Empty(t, enrolledDevice.HostUUID, "in-memory HostUUID must not be set without a link")
 				}
 				assert.False(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerialFuncInvoked,
-					"a matched host's serial must not be persisted, or the orbit reverse-link path inherits a refused claim")
+					"a matched host's serial is not persisted, so a one-time enroll secret minted later doesn't capture it")
 				assert.Equal(t, !tc.wantLinked, hasGetForDevDetailSerial(cmds), "the Get is reinjected only while the enrollment is unlinked")
 
 				if !tc.wantLinked {
@@ -5652,7 +5664,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 		ds.WindowsHostLiteByHardwareSerialFunc = func(_ context.Context, _ string) (*fleet.HostLite, error) {
 			return nil, &notFoundError{}
 		}
-		// On this branch the serial is persisted on the unlinked enrollment row so the orbit enrollment path can reverse-link it.
+		// On this branch the serial is persisted on the unlinked enrollment row, for a one-time enroll secret minted later.
 		ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerialFunc = func(_ context.Context, mdmDeviceID string, hardwareSerial string) error {
 			assert.Equal(t, testDeviceID, mdmDeviceID)
 			assert.Equal(t, testSerial, hardwareSerial)
@@ -5662,7 +5674,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 		cmds, err := svc.processIncomingMDMCmds(ctx, enrolledDevice, buildReqMsg(t, serialResults(testSerial)), RequestAuthStateTrusted)
 		require.NoError(t, err)
 		assert.True(t, ds.WindowsHostLiteByHardwareSerialFuncInvoked)
-		assert.True(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerialFuncInvoked, "serial should be persisted for the reverse-link path")
+		assert.True(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerialFuncInvoked, "serial should be persisted on the unlinked enrollment")
 		assert.False(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
 		assert.Empty(t, enrolledDevice.HostUUID, "no link means HostUUID stays empty")
 		assert.True(t, hasGetForDevDetailSerial(cmds), "without a host match, the Get is reinjected for the next session")

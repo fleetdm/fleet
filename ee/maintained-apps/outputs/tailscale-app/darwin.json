@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.104.7",
+      "version": "1.106.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'io.tailscale.ipn.macsys';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.tailscale.ipn.macsys' AND version_compare(bundle_short_version, '1.104.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.tailscale.ipn.macsys' AND version_compare(bundle_short_version, '1.106.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'io.tailscale.ipn.macsys' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://pkgs.tailscale.com/stable/Tailscale-1.104.7-macos.pkg",
+      "installer_url": "https://pkgs.tailscale.com/stable/Tailscale-1.106.4-macos.pkg",
       "install_script_ref": "4b8e7675",
       "uninstall_script_ref": "afebfeef",
-      "sha256": "0ecab60e098d31f9cbd334867474293dc08978154665da75c3f3fe1f8215d6e7",
+      "sha256": "0e8ab6ee2a00ac3263e3b8fd4aa4e37fac2dda0ebf4989b69e3daf2e16518c12",
       "default_categories": [
         "Productivity"
       ]

@@ -75,7 +75,7 @@ Here's how:
 
 - **First "All hands" of the quarter**
   - Audit the "Strategy" slide.
-  - Audit the "Goals" slide
+  - Audit the "Goals" slide.
 
 The day before the All hands, the Head of People and the CEO will review and prepare slides that reflect the CEO's vision and focus. 
 
@@ -302,7 +302,7 @@ Once notified, People takes the following steps:
     - Term of consultancy (time period)
     - Hours/capacity expected (hours per week or month)
     - Confirm hourly rate
-2. Once details are confirmed, use the information given to create the consulting agreement for the Fleetie (either in docusign (US-based) or via Plane (international)), and send to their personal email for signature. Once signed, save in Fleetie's [employee file](https://drive.google.com/drive/folders/1UL7o3BzkTKnpvIS4hm_RtbOilSABo3oG?usp=drive_link).
+2. Once details are confirmed, use the information given to create the consulting agreement for the Fleetie (either in DocuSign (US-based) or via Plane (international)), and send to their personal email for signature. Once signed, save in Fleetie's [employee file](https://drive.google.com/drive/folders/1UL7o3BzkTKnpvIS4hm_RtbOilSABo3oG?usp=drive_link).
 3. Schedule the Fleetie's final day in HRIS (Gusto or Remote).
 4. Update final day in ["🧑‍🚀 Fleeties"](https://docs.google.com/spreadsheets/d/1OSLn-ZCbGSjPusHPiR5dwQhheH1K8-xqyZdsOe9y7qc/edit#gid=0) spreadsheet.
 5. Create an [offboarding issue](https://github.com/fleetdm/classified/blob/main/.github/ISSUE_TEMPLATE/%F0%9F%9A%AA-offboarding-____________.md) for the Fleetie converting to a consultant, and confirm with their manager if there is a need to retain any tools or access while they are a consultant (default to removing all access from Fleet email, and migrating to personal email for Slack and other tools unless there is a business case to retain the Fleet email and associated tool access).
