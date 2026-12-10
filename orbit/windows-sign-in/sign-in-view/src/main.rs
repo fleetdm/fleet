@@ -516,6 +516,37 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
             log("downloads can't be blocked: WebView2 runtime too old");
             return Err(webview2_com::Error::WindowsError(windows_core::Error::from(E_POINTER)));
         }
+        // A link to a scheme another app handles (ms-settings:, mailto:) would start that app on the sign-in desktop.
+        if let Ok(webview18) = webview.cast::<ICoreWebView2_18>() {
+            webview18.add_LaunchingExternalUriScheme(
+                &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
+                    if let Some(args) = args {
+                        log_once("external app launch blocked".to_string());
+                        args.SetCancel(true)?;
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        } else {
+            log("external app launches can't be blocked: WebView2 runtime too old");
+            return Err(webview2_com::Error::WindowsError(windows_core::Error::from(E_POINTER)));
+        }
+        // No native certificate picker: the request goes on without a client certificate.
+        if let Ok(webview5) = webview.cast::<ICoreWebView2_5>() {
+            webview5.add_ClientCertificateRequested(
+                &ClientCertificateRequestedEventHandler::create(Box::new(|_, args| {
+                    if let Some(args) = args {
+                        args.SetHandled(true)?;
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        } else {
+            log("certificate pickers can't be blocked: WebView2 runtime too old");
+            return Err(webview2_com::Error::WindowsError(windows_core::Error::from(E_POINTER)));
+        }
         webview.add_ProcessFailed(
             &ProcessFailedEventHandler::create(Box::new(|_, args| {
                 if let Some(args) = args {
@@ -566,9 +597,13 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                             .is_ok_and(|v| matches!(v.as_ref().map(|v| &v.mode), Some(Mode::Prewarm(_))))
                     })
                     .unwrap_or(false);
+                let canceled = status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
                 if prewarm {
                     // WebView2 started either way, which is what the prewarm is for; the exit code tells the broker how
-                    // the page did.
+                    // the page did. A page replacing its own navigation cancels the first one: wait for the second.
+                    if !success.as_bool() && canceled {
+                        return Ok(());
+                    }
                     if success.as_bool() {
                         log("prewarm done");
                         PostQuitMessage(0);
@@ -580,7 +615,7 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                 }
                 // A canceled navigation is one the view blocked, or a page replacing its own navigation: the page
                 // shown is still fine.
-                let failed = !success.as_bool() && status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
+                let failed = !success.as_bool() && !canceled;
                 if failed {
                     log(&format!("page failed to load: {}", status.0));
                 }
@@ -590,8 +625,9 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                     if let Ok(mut v) = v.try_borrow_mut()
                         && let Some(view) = v.as_mut()
                     {
-                        view.failed_at = failed.then(Instant::now);
-                        if !read || view.navigation == Some(navigation) {
+                        // An earlier navigation finishing late says nothing about the page now loading.
+                        if !read || view.navigation.is_none() || view.navigation == Some(navigation) {
+                            view.failed_at = failed.then(Instant::now);
                             view.navigation = None;
                         }
                     }
@@ -687,7 +723,7 @@ fn poll() {
                     Action::None
                 }
                 Some(config) => {
-                    view.allowed = config.allowed_origins.clone();
+                    view.allowed = config.allowed_origins.iter().map(|o| canonical_url(o)).collect();
                     let (url, latest_url) = (canonical_url(&config.url), canonical_url(&config.latest_url));
                     let next = next_page(&url, &latest_url, &view.current, &view.page, view.navigation.is_some());
                     if config.waiting || (config.url.is_empty() && view.current.is_empty()) {
@@ -726,6 +762,7 @@ fn poll() {
         return;
     };
     let Some(webview) = webview else { return };
+    let reload = matches!(action, Action::Reload);
     let result = unsafe {
         match action {
             Action::None => Ok(()),
@@ -735,7 +772,20 @@ fn poll() {
         }
     };
     if let Err(e) = result {
-        log(&format!("navigate: {e}"));
+        log_once(format!("navigate: {e}"));
+        // WebView2 refused to start it, so the next poll tries again: a reload after the retry delay, a page at once.
+        let _ = VIEW.try_with(|v| {
+            if let Ok(mut v) = v.try_borrow_mut()
+                && let Some(view) = v.as_mut()
+            {
+                if reload {
+                    view.failed_at = Some(Instant::now());
+                } else {
+                    view.current.clear();
+                    view.waiting = false;
+                }
+            }
+        });
     }
 }
 

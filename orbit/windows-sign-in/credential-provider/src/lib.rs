@@ -16,10 +16,12 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::HBITMAP;
 use windows::Win32::NetworkManagement::NetManagement::*;
 use windows::Win32::Security::Authentication::Identity::*;
+use windows::Win32::Security::{GetLengthSid, IsValidSid};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW,
@@ -170,6 +172,9 @@ fn valid_username(name: &str) -> bool {
 #[derive(Serialize, Deserialize, Default)]
 struct CreatedAccount {
     username: String,
+    /// The account's SID, in hex: another account given the same name later isn't this one.
+    #[serde(default)]
+    sid: String,
     /// Set once the end user signed in with it: from then on the password is theirs.
     #[serde(default)]
     signed_in: bool,
@@ -189,8 +194,45 @@ fn save_created_account(account: &CreatedAccount) -> bool {
 }
 
 /// The only existing account whose password this provider may set: the one it created, until the end user signed in with it.
-fn may_set_password(record: Option<&CreatedAccount>, username: &str) -> bool {
-    record.is_some_and(|a| a.username == username && !a.signed_in)
+/// `account` is the existing account's SID and whether anyone ever signed in to it, which Windows records even if saving
+/// signed_in failed.
+fn may_set_password(record: Option<&CreatedAccount>, username: &str, account: Option<(&str, bool)>) -> bool {
+    record.is_some_and(|a| {
+        a.username == username
+            && !a.signed_in
+            && !a.sid.is_empty()
+            && account.is_some_and(|(sid, signed_in_before)| sid == a.sid && !signed_in_before)
+    })
+}
+
+/// The account's SID in hex, and whether anyone ever signed in to it; None if it can't be read.
+fn existing_account(username: &str) -> Option<(String, bool)> {
+    let name = wide(username);
+    let read = |level: u32| -> Option<*mut u8> {
+        let mut buf: *mut u8 = std::ptr::null_mut();
+        let rc = unsafe { NetUserGetInfo(PCWSTR::null(), PCWSTR(name.as_ptr()), level, &mut buf) };
+        (rc == 0 && !buf.is_null()).then_some(buf)
+    };
+    let buf = read(23)?;
+    let sid = unsafe {
+        let psid = (*(buf as *const USER_INFO_23)).usri23_user_sid;
+        let sid = (!psid.is_invalid() && IsValidSid(psid).as_bool()).then(|| {
+            std::slice::from_raw_parts(psid.0 as *const u8, GetLengthSid(psid) as usize)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        });
+        NetApiBufferFree(Some(buf as *const c_void));
+        sid
+    }?;
+    let buf = read(2)?;
+    let signed_in_before = unsafe {
+        let info = &*(buf as *const USER_INFO_2);
+        let used = info.usri2_last_logon != 0 || info.usri2_num_logons != 0;
+        NetApiBufferFree(Some(buf as *const c_void));
+        used
+    };
+    Some((sid, signed_in_before))
 }
 
 fn record_sign_in(username: &str) {
@@ -320,9 +362,12 @@ fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), 
     match rc {
         0 => {
             // Without the record a retry would refuse this account as someone else's, so an unrecorded account goes.
-            let saved = save_created_account(&CreatedAccount {
-                username: username.to_string(),
-                signed_in: false,
+            let saved = existing_account(username).is_some_and(|(sid, _)| {
+                save_created_account(&CreatedAccount {
+                    username: username.to_string(),
+                    sid,
+                    signed_in: false,
+                })
             });
             if !saved {
                 match unsafe { NetUserDel(PCWSTR::null(), PCWSTR(name.as_ptr())) } {
@@ -333,7 +378,13 @@ fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), 
             }
             log(&format!("account created: {username}"));
         }
-        NERR_USER_EXISTS if may_set_password(created_account().as_ref(), username) => {
+        NERR_USER_EXISTS
+            if may_set_password(
+                created_account().as_ref(),
+                username,
+                existing_account(username).as_ref().map(|(sid, used)| (sid.as_str(), *used)),
+            ) =>
+        {
             let pw = USER_INFO_1003 {
                 usri1003_password: PWSTR(pass.0.as_ptr() as *mut u16),
             };
@@ -642,6 +693,9 @@ impl ICredentialProviderCredential_Impl for Credential_Impl {
             .unwrap_or_default();
         if ntsstatus.0 == 0 && !username.is_empty() {
             record_sign_in(&username);
+        } else if ntsstatus.0 != 0 {
+            // GetSerialization already cleared what it submitted, so boxes left filled would submit nothing.
+            self.clear_password_fields();
         }
         // No status of its own: LogonUI shows Windows' message for a failed sign-in.
         unsafe {
@@ -665,7 +719,8 @@ impl ICredentialProvider_Impl for Provider_Impl {
     fn SetUsageScenario(&self, cpus: CREDENTIAL_PROVIDER_USAGE_SCENARIO, _: u32) -> windows_core::Result<()> {
         // LogonUI reads field text before it advises the credential, so the first state is loaded here.
         let state = State::read();
-        let offered = cpus == CPUS_LOGON && !state.done();
+        // Offered whenever the filter just hid the other tiles, even if setup ended in between: the screen keeps one.
+        let offered = cpus == CPUS_LOGON && (!state.done() || FILTER_HID_OTHERS.load(Ordering::SeqCst));
         SHOWN.with(|s| *s.borrow_mut() = state);
         if offered { Ok(()) } else { Err(E_NOTIMPL.into()) }
     }
@@ -813,6 +868,9 @@ fn hide_others(providers: &[GUID], allow: &mut [BOOL]) -> usize {
     hidden
 }
 
+/// What the last Filter call decided, for SetUsageScenario, which LogonUI calls right after it in the same process.
+static FILTER_HID_OTHERS: AtomicBool = AtomicBool::new(false);
+
 #[implement(ICredentialProviderFilter)]
 struct Filter;
 
@@ -840,6 +898,7 @@ impl ICredentialProviderFilter_Impl for Filter_Impl {
         let safe_mode = unsafe { GetSystemMetrics(SM_CLEANBOOT) } != 0;
         let gate = cpus == CPUS_LOGON && !safe_mode && !setup_in_progress() && !State::read().done();
         let hidden = if gate { hide_others(providers, allow) } else { 0 };
+        FILTER_HID_OTHERS.store(hidden > 0, Ordering::SeqCst);
         log(&format!("filter: scenario {} providers {} hidden {}", cpus.0, cproviders, hidden));
         Ok(())
     }
@@ -1047,19 +1106,30 @@ mod tests {
     fn password_only_for_an_unused_created_account() {
         let created = CreatedAccount {
             username: "jane.doe".into(),
+            sid: "0105".into(),
             signed_in: false,
         };
-        assert!(may_set_password(Some(&created), "jane.doe"));
-        assert!(!may_set_password(Some(&created), "john.doe"));
-        assert!(!may_set_password(None, "jane.doe"));
+        let unused = Some(("0105", false));
+        assert!(may_set_password(Some(&created), "jane.doe", unused));
+        assert!(!may_set_password(Some(&created), "john.doe", unused));
+        assert!(!may_set_password(None, "jane.doe", unused));
+        assert!(
+            !may_set_password(Some(&created), "jane.doe", Some(("0106", false))),
+            "another account with the name"
+        );
+        assert!(
+            !may_set_password(Some(&created), "jane.doe", Some(("0105", true))),
+            "signed in to, though not recorded"
+        );
+        assert!(!may_set_password(Some(&created), "jane.doe", None), "the account can't be read");
         let used = CreatedAccount {
             signed_in: true,
             ..created
         };
-        assert!(!may_set_password(Some(&used), "jane.doe"));
+        assert!(!may_set_password(Some(&used), "jane.doe", unused));
 
-        let old: CreatedAccount = serde_json::from_str(r#"{"username":"jane.doe"}"#).unwrap();
-        assert!(may_set_password(Some(&old), "jane.doe"), "a record without signed_in");
+        let old: CreatedAccount = serde_json::from_str(r#"{"username":"jane.doe","signed_in":false}"#).unwrap();
+        assert!(!may_set_password(Some(&old), "jane.doe", unused), "a record without a SID");
     }
 
     #[test]
