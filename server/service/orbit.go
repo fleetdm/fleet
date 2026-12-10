@@ -475,14 +475,14 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 	switch {
 	case !hostInfo.WindowsZeroTouch:
 	case hostInfo.Platform != "windows":
-		zeroTouchRefusal = "not a windows host"
+		zeroTouchRefusal = fleet.WindowsZeroTouchRefusedNotWindows
 	// MySQL matches a whitespace-only UUID to an empty one, so it counts as missing.
 	case strings.TrimSpace(hostInfo.HardwareUUID) == "":
-		zeroTouchRefusal = "no hardware uuid"
+		zeroTouchRefusal = fleet.WindowsZeroTouchRefusedNoUUID
 	case !appConfig.MDM.WindowsEnabledAndConfigured:
-		zeroTouchRefusal = "windows mdm is off"
+		zeroTouchRefusal = fleet.WindowsZeroTouchRefusedMDMOff
 	case !license.IsPremium(ctx):
-		zeroTouchRefusal = "fleet premium is required"
+		zeroTouchRefusal = fleet.WindowsZeroTouchRefusedNotPremium
 	}
 	windowsZeroTouch := hostInfo.WindowsZeroTouch && zeroTouchRefusal == ""
 

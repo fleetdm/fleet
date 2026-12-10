@@ -3093,6 +3093,7 @@ func TestEnrollOrbitWindowsZeroTouchHold(t *testing.T) {
 		windowsMDM    bool
 		premium       bool
 		reset         bool
+		noUUID        bool
 		refusal       string
 		wantHold      fleet.WindowsZeroTouchEnrollHold
 		checksAllowed bool
@@ -3104,9 +3105,10 @@ func TestEnrollOrbitWindowsZeroTouchHold(t *testing.T) {
 			wantHold: fleet.WindowsZeroTouchEnrollHoldAfterReset, checksAllowed: true},
 		{name: "back from a reset, not allowed", platform: "windows", windowsMDM: true, premium: true, reset: true,
 			refusal: fleet.WindowsZeroTouchRefusedUUID, checksAllowed: true},
-		{name: "Windows MDM off", platform: "windows", premium: true, refusal: "windows mdm is off"},
-		{name: "Fleet Free", platform: "windows", windowsMDM: true, refusal: "fleet premium is required"},
-		{name: "not Windows", platform: "darwin", windowsMDM: true, premium: true, refusal: "not a windows host"},
+		{name: "Windows MDM off", platform: "windows", premium: true, refusal: fleet.WindowsZeroTouchRefusedMDMOff},
+		{name: "Fleet Free", platform: "windows", windowsMDM: true, refusal: fleet.WindowsZeroTouchRefusedNotPremium},
+		{name: "not Windows", platform: "darwin", windowsMDM: true, premium: true, refusal: fleet.WindowsZeroTouchRefusedNotWindows},
+		{name: "no hardware UUID", platform: "windows", windowsMDM: true, premium: true, noUUID: true, refusal: fleet.WindowsZeroTouchRefusedNoUUID},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -3139,6 +3141,9 @@ func TestEnrollOrbitWindowsZeroTouchHold(t *testing.T) {
 			info := f.orbitInfo()
 			info.Platform = c.platform
 			info.WindowsZeroTouch = true
+			if c.noUUID {
+				info.HardwareUUID = " "
+			}
 
 			_, err := f.svc.EnrollOrbit(ctx, info, "shared-secret", "")
 			require.NoError(t, err)
