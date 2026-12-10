@@ -26,7 +26,7 @@ forget_pkg() {
 
 forget_receipt() {
   local PKGID="$1"
-  sudo pkgutil --forget "$PKGID"
+  pkgutil --forget "$PKGID"
 }
 
 app_process_running() {
@@ -138,7 +138,7 @@ remove_launchctl_service() {
   local booleans=("true" "false")
   local plist_status
   local paths
-  local should_sudo
+  local system_pass
 
   echo "Removing launchctl service ${service}"
 
@@ -180,8 +180,8 @@ remove_launchctl_service() {
 
   local service_label
   for service_label in "${services[@]}"; do
-    for should_sudo in "${booleans[@]}"; do
-      if [[ $should_sudo == "false" && -n "$console_uid" ]]; then
+    for system_pass in "${booleans[@]}"; do
+      if [[ $system_pass == "false" && -n "$console_uid" ]]; then
         if launchctl print "gui/${console_uid}/${service_label}" &>/dev/null; then
           launchctl bootout "gui/${console_uid}/${service_label}"
           sleep 1
@@ -190,11 +190,7 @@ remove_launchctl_service() {
         plist_status=$(launchctl list "${service_label}" 2>/dev/null)
 
         if [[ $plist_status == \{* ]]; then
-          if [[ $should_sudo == "true" ]]; then
-            sudo launchctl remove "${service_label}"
-          else
-            launchctl remove "${service_label}"
-          fi
+          launchctl remove "${service_label}"
           sleep 1
         fi
       fi
@@ -204,8 +200,8 @@ remove_launchctl_service() {
         "/Library/LaunchDaemons/${service_label}.plist"
       )
 
-      # if not using sudo, prepend the home directory to the paths
-      if [[ $should_sudo == "false" ]]; then
+      # the user pass looks under the home directory
+      if [[ $system_pass == "false" ]]; then
         local user_home="${HOME}"
         if [[ -n "$console_uid" ]]; then
           user_home="/Users/${console_user}"
@@ -217,11 +213,7 @@ remove_launchctl_service() {
 
       for path in "${paths[@]}"; do
         if [[ -e "$path" ]]; then
-          if [[ $should_sudo == "true" ]]; then
-            sudo rm -f -- "$path"
-          else
-            rm -f -- "$path"
-          fi
+          rm -f -- "$path"
         fi
       done
     done
@@ -249,14 +241,14 @@ remove_receipt_files() {
     FULL_INSTALL_LOCATION=$(echo "$FULL_INSTALL_LOCATION" | sed 's|//|/|g')
   fi
 
-  echo "sudo pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-files --files "$PKGID" | sed "s|^|/${INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-files --files "$PKGID" | sed "s|^|/${INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
-  echo "sudo pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
   root_app_dir=$(
-    sudo pkgutil --only-dirs --files "$PKGID" \
+    pkgutil --only-dirs --files "$PKGID" \
       | sed "s|^|${FULL_INSTALL_LOCATION}/|" \
       | grep 'Applications' \
       | awk '{ print length, $0 }' \
@@ -265,8 +257,8 @@ remove_receipt_files() {
       | cut -d' ' -f2-
   )
   if [ -n "$root_app_dir" ]; then
-    echo "sudo rmdir -p \"$root_app_dir\" 2>/dev/null || :"
-    sudo rmdir -p "$root_app_dir" 2>/dev/null || :
+    echo "rmdir -p \"$root_app_dir\" 2>/dev/null || :"
+    rmdir -p "$root_app_dir" 2>/dev/null || :
   fi
 }
 
@@ -385,23 +377,23 @@ if [ -n "$UNINSTALLER_PATH" ] && [ -f "$UNINSTALLER_PATH" ]; then
 else
   echo "GPG Suite Uninstaller not found, performing manual removal"
   # Explicitly remove the app bundle to ensure it's gone
-  sudo rm -rf '/Applications/GPG Keychain.app'
-  sudo rm -rf '/Applications/GPG Mail.app' || true
+  rm -rf '/Applications/GPG Keychain.app'
+  rm -rf '/Applications/GPG Mail.app' || true
 fi
 
 remove_pkg_files 'org.gpgtools.*'
 forget_pkg 'org.gpgtools.*'
-sudo rm -rf '/Library/Application Support/GPGTools'
-sudo rm -rf '/Library/Frameworks/Libmacgpg.framework'
-sudo rm -rf '/Library/Mail/Bundles.gpgmail*'
-sudo rm -rf '/Library/Mail/Bundles/GPGMail.mailbundle'
-sudo rm -rf '/Library/PreferencePanes/GPGPreferences.prefPane'
-sudo rm -rf '/Library/Services/GPGServices.service'
-sudo rm -rf '/Network/Library/Mail/Bundles/GPGMail.mailbundle'
-sudo rm -rf '/private/etc/manpaths.d/MacGPG2'
-sudo rm -rf '/private/etc/paths.d/MacGPG2'
-sudo rm -rf '/private/tmp/gpg-agent'
-sudo rm -rf '/usr/local/MacGPG2'
+rm -rf '/Library/Application Support/GPGTools'
+rm -rf '/Library/Frameworks/Libmacgpg.framework'
+rm -rf '/Library/Mail/Bundles.gpgmail*'
+rm -rf '/Library/Mail/Bundles/GPGMail.mailbundle'
+rm -rf '/Library/PreferencePanes/GPGPreferences.prefPane'
+rm -rf '/Library/Services/GPGServices.service'
+rm -rf '/Network/Library/Mail/Bundles/GPGMail.mailbundle'
+rm -rf '/private/etc/manpaths.d/MacGPG2'
+rm -rf '/private/etc/paths.d/MacGPG2'
+rm -rf '/private/tmp/gpg-agent'
+rm -rf '/usr/local/MacGPG2'
 trash "$LOGGED_IN_USER" '~/Library/Application Support/GPGTools'
 trash "$LOGGED_IN_USER" '~/Library/Caches/org.gpgtools.gpg*'
 trash "$LOGGED_IN_USER" '~/Library/Containers/com.apple.mail/Data/Library/Frameworks/Libmacgpg.framework'

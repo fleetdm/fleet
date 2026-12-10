@@ -266,25 +266,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	config.Server.NormalizeURLPrefix()
 	config.Server.ValidateURLPrefix(initFatal)
 
-	// Handle server private key configuration - either direct or via AWS Secrets Manager.
-	config.Server.Validate(initFatal)
-
-	// Retrieve private key from AWS Secrets Manager if specified
-	if config.Server.PrivateKeySecretArn != "" {
-		privateKey, err := configpkg.RetrieveSecretsManagerSecret(
-			context.Background(),
-			config.Server.PrivateKeySecretArn,
-			config.Server.PrivateKeySecretRegion,
-			config.Server.PrivateKeySecretSTSAssumeRoleArn,
-			config.Server.PrivateKeySecretSTSExternalID,
-		)
-		if err != nil {
-			initFatal(err, "retrieve private key from secrets manager")
-		}
-		config.Server.PrivateKey = privateKey
-	}
-
-	config.Server.ValidatePrivateKeyLength(initFatal)
+	config.Server.ResolvePrivateKey(cmd.Context(), initFatal)
 
 	// The embedded schema is checked by the generator and tests, so a failure here means a broken
 	// build; refuse to start rather than validate profiles against nothing. Tests start serve more
@@ -297,12 +279,6 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	pvVersion := profilevalidation.Current().Version
 	logger.InfoContext(cmd.Context(), "profile validation schema loaded",
 		"apple_release", pvVersion.Apple.Release, "windows_release", pvVersion.Windows.Release)
-
-	if len(config.Server.PrivateKey) > 0 {
-		// Truncate to 32 bytes because AES-256 requires a 32 byte (256 bit) PK;
-		// some infra setups generate keys that are longer than 32 bytes.
-		config.Server.PrivateKey = config.Server.PrivateKey[:32]
-	}
 
 	if config.MDM.CertificateProfilesLimit < 0 {
 		config.MDM.CertificateProfilesLimit = 0
@@ -327,7 +303,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		initFatal(errors.New("migration status was nil"), "retrieving migration status")
 		return
 	}
-	if evalMigrationStatus(migrationStatus, dev_mode.IsEnabled, config.Upgrades.AllowMissingMigrations) {
+	if evalMigrationStatus(migrationStatus, dev_mode.IsEnabled) {
 		os.Exit(1)
 	}
 
@@ -1014,7 +990,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	rootMux.Handle("/healthz", service.PrometheusMetricsHandler("healthz", otelmw.WrapHandler(health.Handler(httpLogger, healthCheckers), "/healthz", config)))
 	// Without its own handler, /version would fall through to the frontend.
 	rootMux.Handle("/version", service.PrometheusMetricsHandler("version", otelmw.WrapHandler(service.RemovedRootPathHandler("/version", httpLogger), "/version", config)))
-	rootMux.Handle("/assets/", service.PrometheusMetricsHandler("static_assets", otelmw.WrapHandlerDynamic(service.ServeStaticAssets("/assets/", serveCSP), config)))
+	rootMux.Handle("/assets/", service.PrometheusMetricsHandler("static_assets", otelmw.WrapHandlerDynamic(service.ServeStaticAssets("/assets/", serveCSP, frontendHandler), config)))
 
 	if len(config.Server.PrivateKey) > 0 {
 		mdmStorage.SetNewActivityFunc(svc.NewActivity)
@@ -1540,11 +1516,6 @@ func printMissingMigrationsWarning(w io.Writer, tables []int64) {
 		"#   Missing migrations: %s.\n"+
 		"#\n"+
 		"#   Run `%s prepare db` to perform migrations.\n"+
-		"#\n"+
-		"#   To run the server without performing migrations:\n"+
-		"#     - Set environment variable FLEET_UPGRADES_ALLOW_MISSING_MIGRATIONS=1, or,\n"+
-		"#     - Set config updates.allow_missing_migrations to true, or,\n"+
-		"#     - Use command line argument --upgrades_allow_missing_migrations=true\n"+
 		"################################################################################\n",
 		migrationsToString(tables), os.Args[0])
 }

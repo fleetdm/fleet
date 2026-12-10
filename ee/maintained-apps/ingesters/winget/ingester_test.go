@@ -6,14 +6,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path"
 	"testing"
 
 	maintained_apps "github.com/fleetdm/fleet/v4/ee/maintained-apps"
 	"github.com/fleetdm/fleet/v4/server/ptr"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v2"
@@ -797,10 +796,8 @@ func TestIngestValidations(t *testing.T) {
 			srv := newTestServer(t, c.cfg)
 			t.Cleanup(srv.Close)
 
-			gc := github.NewClient(srv.Client())
-			url, err := url.Parse(srv.URL + "/")
+			gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 			require.NoError(t, err)
-			gc.BaseURL = url
 
 			i := wingetIngester{
 				logger:       slog.New(slog.DiscardHandler),
@@ -1053,10 +1050,8 @@ func TestIngestOneVersionWalk(t *testing.T) {
 	}
 
 	newIngester := func(srv *httptest.Server) *wingetIngester {
-		gc := github.NewClient(srv.Client())
-		u, err := url.Parse(srv.URL + "/")
+		gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 		require.NoError(t, err)
-		gc.BaseURL = u
 		return &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
 	}
 
@@ -1088,6 +1083,75 @@ func TestIngestOneVersionWalk(t *testing.T) {
 		require.ErrorContains(t, err, "504")
 		require.True(t, isTransientGitHubError(err), "the caller must recognize this error and skip the app")
 	})
+}
+
+func TestIngestLocaleFallback(t *testing.T) {
+	ctx := context.Background()
+	var requested []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeYAMLContent := func(v any) {
+			bytes, err := yaml.Marshal(v)
+			if err != nil {
+				t.Errorf("marshaling fixture: %v", err)
+				return
+			}
+			str := string(bytes)
+			content := &github.RepositoryContent{Name: new("Foo"), Content: &str}
+			if err := json.NewEncoder(w).Encode(content); err != nil {
+				t.Errorf("encoding fixture: %v", err)
+			}
+		}
+
+		requested = append(requested, r.URL.Path)
+		switch r.URL.Path {
+		case "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo":
+			content := []github.RepositoryContent{{Name: new("1.0"), Type: new("dir")}}
+			if err := json.NewEncoder(w).Encode(content); err != nil {
+				t.Errorf("encoding fixture: %v", err)
+			}
+
+		case "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo/1.0/Foo.installer.yaml":
+			writeYAMLContent(installerManifest{
+				ProductCode:    "{ABCDEF}",
+				InstallerType:  "msi",
+				Scope:          "machine",
+				PackageVersion: "1.0",
+				Installers: []installer{
+					{Architecture: "x64", InstallerType: "msi", ProductCode: "{ABCDEF}", Scope: "machine"},
+				},
+			})
+
+		case "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo/1.0/Foo.locale.en-US.yaml":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message": "Not Found"}`))
+
+		case "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo/1.0/Foo.locale.en.yaml":
+			writeYAMLContent(localeManifest{PackageName: "foo", Publisher: "Bar, Inc."})
+
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
+	require.NoError(t, err)
+	i := &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
+
+	out, err := i.ingestOne(ctx, inputApp{
+		Name:              "Foo",
+		UniqueIdentifier:  "Foo",
+		PackageIdentifier: "Foo",
+		Slug:              "foo/windows",
+		InstallerArch:     "x64",
+		InstallerType:     "msi",
+		InstallerScope:    "machine",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "1.0", out.Version)
+	require.Contains(t, out.Queries.Exists, "publisher = 'Bar, Inc.'")
+	require.Contains(t, requested, "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo/1.0/Foo.locale.en.yaml")
 }
 
 func TestIngestNestedInstallerType(t *testing.T) {
@@ -1139,10 +1203,8 @@ func TestIngestNestedInstallerType(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	gc := github.NewClient(srv.Client())
-	u, err := url.Parse(srv.URL + "/")
+	gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 	require.NoError(t, err)
-	gc.BaseURL = u
 	i := &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
 
 	input := inputApp{

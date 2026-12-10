@@ -124,16 +124,20 @@ if [ -z "$SRC" ]; then
 	echo "WezTerm.app not found in the installer."
 	exit 1
 fi
-quit_and_track_wezterm || exit 1
-if [ -d "$APPDIR/WezTerm.app" ]; then
-	sudo mv "$APPDIR/WezTerm.app" "$TMPDIR/WezTerm.app.bkp" || exit $?
+rm -rf "$APPDIR/.WezTerm.app.fleet-new" || exit 1
+if ! cp -R "$SRC" "$APPDIR/.WezTerm.app.fleet-new"; then
+	rm -rf "$APPDIR/.WezTerm.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$SRC" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/WezTerm.app"
+quit_and_track_wezterm || { rm -rf "$APPDIR/.WezTerm.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/WezTerm.app" ] && ! mv "$APPDIR/WezTerm.app" "$TMPDIR/WezTerm.app.bkp"; then
+	rm -rf "$APPDIR/.WezTerm.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.WezTerm.app.fleet-new" "$APPDIR/WezTerm.app"; then
+	rm -rf "$APPDIR/.WezTerm.app.fleet-new"
 	if [ -d "$TMPDIR/WezTerm.app.bkp" ]; then
-		sudo mv "$TMPDIR/WezTerm.app.bkp" "$APPDIR/WezTerm.app"
+		mv "$TMPDIR/WezTerm.app.bkp" "$APPDIR/WezTerm.app"
 	fi
 	exit 1
 fi

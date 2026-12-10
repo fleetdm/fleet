@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261123143955, Down_20261123143955)
+	MigrationClient.AddMigration("Add host Apple profile and declaration status tables", Up_20261123143955, Down_20261123143955)
 }
 
 // Up_20261123143955 creates host_mdm_apple_profiles_status and host_mdm_apple_declarations_status, per-host rollups of the

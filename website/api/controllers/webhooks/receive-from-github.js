@@ -86,7 +86,6 @@ module.exports = {
       'getvictor',
       'pintomi1989',
       'dantecatalfamo',
-      'SFriendLee',
       'ddribeiro',
       'allenhouchins',
       'harrisonravazzolo',

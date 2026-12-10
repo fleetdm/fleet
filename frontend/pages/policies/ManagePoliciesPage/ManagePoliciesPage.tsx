@@ -21,7 +21,7 @@ import { CustomOptionType } from "components/forms/fields/DropdownWrapper/Dropdo
 import LastUpdatedText from "components/LastUpdatedText";
 import MainContent from "components/MainContent";
 import PageDescription from "components/PageDescription";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { ITableQueryData } from "components/TableContainer/TableContainer";
 import TableCount from "components/TableContainer/TableCount";
 import { notify } from "components/ToastNotification";
@@ -832,7 +832,7 @@ const ManagePolicyPage = ({
 
   const renderMainTable = () => {
     if (!isRouteOk || (isPremiumTier && !userTeams)) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
     if (isAllTeamsSelected) {
       // Global policies
@@ -962,7 +962,7 @@ const ManagePolicyPage = ({
   }
 
   if (!isRouteOk) {
-    return <Spinner />;
+    return <PageLoadingSpinner />;
   }
 
   const renderHeader = () => {
@@ -1053,7 +1053,7 @@ const ManagePolicyPage = ({
                     : currentTeamSummary?.name ?? ""
                 }
                 isGlobalPolicy={isInheritedGlobal}
-                teamIdForApi={teamIdForApi}
+                teamIdForApi={isInheritedGlobal ? undefined : teamIdForApi}
                 automationsConfig={modalAutomationsConfig}
                 globalConfig={globalConfig}
                 refetchPolicies={() => refetchPolicies(teamIdForApi)}

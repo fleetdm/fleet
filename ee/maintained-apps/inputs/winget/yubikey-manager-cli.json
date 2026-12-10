@@ -1,0 +1,12 @@
+{
+  "name": "YubiKey Manager CLI",
+  "slug": "yubikey-manager-cli/windows",
+  "package_identifier": "Yubico.YubiKeyManagerCLI",
+  "unique_identifier": "YubiKey Manager CLI",
+  "program_publisher": "Yubico AB",
+  "open_process_names": ["ykman.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Security"]
+}

@@ -24,7 +24,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed/nvd/schema"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/providers/nvd"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/wfn"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 )
 
 const (
@@ -93,7 +93,10 @@ func GetGitHubCVEAssetPath(ctx context.Context) (string, error) {
 		vulnOwner = owner
 	}
 
-	ghClient := github.NewClient(fleethttp.NewGithubClient())
+	ghClient, err := github.NewClient(github.WithHTTPClient(fleethttp.NewGithubClient()))
+	if err != nil {
+		return "", err
+	}
 	found, err := findLatestCVEReleaseTag(ctx, ghClient, vulnOwner)
 	if err != nil {
 		return "", err
@@ -755,6 +758,17 @@ func expandCPEAliases(cpeItem *wfn.Attributes) []*wfn.Attributes {
 				newItem.TargetSW = "postgresql"
 				cpeItems = append(cpeItems, &newItem)
 			}
+		}
+	}
+
+	// NVD pins Claude Code CVEs to target_sw=node.js (the npm package), but the same releases
+	// also ship as native builds, e.g. the Homebrew cask. WFN attributes keep the "." escaped.
+	const nodeJSTargetSW = `node\.js`
+	for _, cpeItem := range cpeItems {
+		if cpeItem.Vendor == "anthropic" && cpeItem.Product == "claude_code" && cpeItem.TargetSW != nodeJSTargetSW {
+			newItem := *cpeItem
+			newItem.TargetSW = nodeJSTargetSW
+			cpeItems = append(cpeItems, &newItem)
 		}
 	}
 
