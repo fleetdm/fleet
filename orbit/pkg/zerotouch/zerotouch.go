@@ -242,6 +242,8 @@ type Runner struct {
 	started        bool
 	// released is set once zero-touch no longer holds the sign-in screen.
 	released atomic.Bool
+	// held is set once Fleet holds this host for zero-touch, before a restart too.
+	held atomic.Bool
 
 	// Only used by the loop goroutine.
 	state           State
@@ -265,6 +267,8 @@ type Runner struct {
 	providerInstalled bool
 	// waitingForFleetLogged is set once this run logged that Fleet's status doesn't let the sign-in step go on yet.
 	waitingForFleetLogged bool
+	// notHeld is set while Fleet doesn't hold this host before the IdP sign-in, so the change is logged once.
+	notHeld bool
 	// setupAccountPasswordChanged is set once this run changed the setup account's password. It isn't saved: Windows can
 	// apply unattend.xml again after a restart.
 	setupAccountPasswordChanged bool
@@ -374,6 +378,8 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 		return nil, nil
 	}
 	r.state = st
+	r.held.Store(st.FleetHeld)
+	r.released.Store(st.Phase == PhaseDone)
 	return r, nil
 }
 
@@ -385,6 +391,12 @@ func (r *Runner) ComponentsNeeded() bool {
 // SignInScreenReleased reports whether zero-touch no longer holds the sign-in screen: setup finished or ended early.
 func (r *Runner) SignInScreenReleased() bool {
 	return r.released.Load()
+}
+
+// OsqueryMayStart reports whether osquery may start: Fleet holds the host, or zero-touch released the sign-in screen. Fleet
+// doesn't hold a host that osquery enrolled first, so a host that isn't held yet keeps osquery off until IT deletes it in Fleet.
+func (r *Runner) OsqueryMayStart() bool {
+	return r.held.Load() || r.released.Load()
 }
 
 // Start runs setup in a goroutine, from fleetd's start: the sign-in screen's gate goes up even if Fleet can't be reached.
@@ -456,22 +468,35 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	r.retireSetupAccount()
 	if cfg != nil && !r.state.FleetHeld {
 		r.state.FleetHeld = true
+		r.held.Store(true)
 		if err := r.writeState(r.state); err != nil {
 			log.Error().Err(err).Msg("windows zero-touch: save state")
 		}
 	}
 
 	if r.state.Phase != PhaseDone {
+		canceled := cfg != nil && cfg.Status == fleet.WindowsZeroTouchCanceled
+		notHeld := (canceled || (received && cfg == nil)) && (r.state.Phase == PhasePreparing || r.state.Phase == PhaseSignIn)
+		if notHeld && !r.notHeld {
+			log.Info().Bool("canceled", canceled).
+				Msg("windows zero-touch: Fleet doesn't hold this host, waiting at the sign-in screen")
+		}
+		r.notHeld = notHeld
 		switch {
 		case r.breakOutRequested() && !r.endUserSignedIn():
 			log.Info().Msg("windows zero-touch: Ctrl+Shift+X pressed, taking the sign-in screen gate down")
 			return false, r.breakOut()
-		case cfg != nil && cfg.Status == fleet.WindowsZeroTouchCanceled:
+		case notHeld:
+			// Fleet doesn't hold the host (for example one it knows from an earlier install), or canceled the hold (Windows
+			// MDM turned off, or Premium ended). The setup account is already retired, so taking the gate down would leave
+			// no account to sign in with. The sign-in comes back once Fleet holds the host: after IT deletes it there, or
+			// turns MDM back on.
+			cfg = nil
+		case canceled:
 			log.Info().Msg("windows zero-touch: canceled in Fleet")
 			return false, r.endEarly()
 		case received && cfg == nil:
-			// Fleet doesn't hold the host (or is too old for zero-touch), so no sign-in will come. Keeping the gate would
-			// lock everyone out.
+			// After the IdP sign-in: the host was deleted in Fleet, so setup can't go on.
 			log.Info().Msg("windows zero-touch: Fleet doesn't set this host up at the sign-in screen")
 			return false, r.endEarly()
 		}

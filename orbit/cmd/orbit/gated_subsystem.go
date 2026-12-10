@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"os"
 	"sync"
 	"time"
 
@@ -62,14 +60,8 @@ func (g *gatedSubsystem) Interrupt(err error) {
 	}
 }
 
-// zeroTouchOsqueryReady reports whether osquery may start during zero-touch: orbit enrolled (now, or before a restart) or
-// zero-touch released the sign-in screen.
-func zeroTouchOsqueryReady(nodeKeyPath string, enrolled, released func() bool) func() bool {
-	return func() bool {
-		if enrolled() || released() {
-			return true
-		}
-		key, err := os.ReadFile(nodeKeyPath)
-		return err == nil && len(bytes.TrimSpace(key)) > 0
-	}
+// zeroTouchHoldsSignInScreen reports whether Windows zero-touch holds the sign-in screen. released is nil when zero-touch
+// didn't start, so there's no gate.
+func zeroTouchHoldsSignInScreen(active bool, released func() bool) bool {
+	return active && released != nil && !released()
 }
