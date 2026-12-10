@@ -133,7 +133,7 @@ Supported flags are:
 
 Use this when an APNs certificate with a different common name (CN) replaced the one hosts enrolled with, and Fleet rejects uploading the original. This happens when **Create a Certificate** is used instead of **Renew** in Apple Push Certificate Portal. Enrolled hosts stay bound to the original push topic, so MDM commands stay pending. Restoring the original certificate fixes this without re-enrolling hosts, which **Turn off MDM** would require.
 
-Fleet keeps replaced certificates in `mdm_config_assets` with `deleted_at` set, so the original is usually still there. Add the `-db-*` flags for your database to each command below.
+Fleet keeps replaced certificates in `mdm_config_assets` with `deleted_at` set, so the original is usually still there. Add the `-db-*` flags for your database to each command below. Replace the example `-key` in every command with your Fleet deployment's `server.private_key` (`FLEET_SERVER_PRIVATE_KEY`). Importing with a different key makes the certificate unreadable by Fleet.
 
 1. Find the push topic enrolled hosts use:
 
