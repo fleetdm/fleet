@@ -200,5 +200,10 @@ fi
 
 # install pkg files
 quit_and_track_application 'io.goauthentik.platform.agent' || exit 1
-installer -pkg "$TMPDIR/authentik.Agent.Installer.pkg" -target / || exit $?
+installer_status=0
+installer -pkg "$TMPDIR/authentik.Agent.Installer.pkg" -target / || installer_status=$?
+if [[ $installer_status -ne 0 ]]; then
+  relaunch_application 'io.goauthentik.platform.agent'
+  exit $installer_status
+fi
 relaunch_application 'io.goauthentik.platform.agent'
