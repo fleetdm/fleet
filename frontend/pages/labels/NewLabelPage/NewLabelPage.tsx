@@ -45,6 +45,7 @@ import {
   DEFAULT_USE_QUERY_OPTIONS,
   MAX_ENTITY_CHAR_LENGTH,
 } from "utilities/constants";
+import { findOsqueryTable } from "utilities/osquery_tables";
 
 import PlatformField from "../components/PlatformField";
 
@@ -109,7 +110,7 @@ const NewLabelPage = ({
   location,
 }: RouteComponentProps<never, never>) => {
   // page-level state
-  const { selectedOsqueryTable, setSelectedOsqueryTable } = useContext(
+  const { selectedOsqueryTableName, setSelectedOsqueryTable } = useContext(
     QueryContext
   );
   const { isPremiumTier } = useContext(AppContext);
@@ -725,7 +726,7 @@ const NewLabelPage = ({
             <QuerySidePanel
               key="query-side-panel"
               onOsqueryTableSelect={onOsqueryTableSelect}
-              selectedOsqueryTable={selectedOsqueryTable}
+              selectedOsqueryTable={findOsqueryTable(selectedOsqueryTableName)}
               onClose={onCloseSidebar}
             />
           </SidePanelContent>

@@ -33,14 +33,14 @@ interface IQueryTableColumnsProps {
 const baseClass = "query-table-columns";
 
 const QueryTableColumns = ({ columns }: IQueryTableColumnsProps) => {
-  const { selectedOsqueryTable } = useContext(QueryContext);
+  const { selectedOsqueryTableName } = useContext(QueryContext);
 
   const columnListItems = orderColumns(columns).map((column) => {
     return (
       <ColumnListItem
         key={column.name}
         column={column}
-        selectedTableName={selectedOsqueryTable.name}
+        selectedTableName={selectedOsqueryTableName}
       />
     );
   });
