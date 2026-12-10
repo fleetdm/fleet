@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "18.7-1",
+      "version": "18.7-3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE TRIM(name) = 'PostgreSQL 18' AND publisher = 'PostgreSQL Global Development Group';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE TRIM(name) = 'PostgreSQL 18' AND publisher = 'PostgreSQL Global Development Group' AND version_compare(version, '18.7-1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE TRIM(name) = 'PostgreSQL 18' AND publisher = 'PostgreSQL Global Development Group' AND version_compare(version, '18.7-3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'postgresql 18.exe');"
       },
-      "installer_url": "https://get.enterprisedb.com/postgresql/postgresql-18.7-1-windows-x64.exe",
+      "installer_url": "https://get.enterprisedb.com/postgresql/postgresql-18.7-3-windows-x64.exe",
       "install_script_ref": "decea884",
       "uninstall_script_ref": "ed076668",
-      "sha256": "90bf244854a6c7f6d204b26934a32bd571b9953963b6137bb46d2fcd3f1a313e",
+      "sha256": "9ee23b8c189ea41d04c7b65d71cdaead1ed09255ebf038cc6b36e0d1d40b5980",
       "default_categories": [
         "Developer tools"
       ]

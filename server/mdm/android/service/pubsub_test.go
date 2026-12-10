@@ -421,7 +421,7 @@ func TestPubSubEnrollment(t *testing.T) {
 		mockDS.ClearHostMDMActionsFunc = func(ctx context.Context, hostID uint) error {
 			return nil
 		}
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, common_mysql.NotFound("scim user")
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -675,7 +675,7 @@ func TestPubSubEnrollment(t *testing.T) {
 		mockDS.ClearHostMDMActionsFunc = func(ctx context.Context, hostID uint) error {
 			return nil
 		}
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, common_mysql.NotFound("scim user")
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -724,7 +724,7 @@ func TestStatusReportPolicyValidation(t *testing.T) {
 	mockDS.UpdateAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, fromEnroll, companyOwned bool) error {
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1238,7 +1238,7 @@ func TestUpdateHostEmptyUUIDGetsPopulated(t *testing.T) {
 		return nil, common_mysql.NotFound("android host")
 	}
 
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1326,7 +1326,7 @@ func TestStatusReportPopulatesOperatingSystem(t *testing.T) {
 		capturedOSVersion = host.Host.OSVersion
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1482,7 +1482,7 @@ func TestHostPayloadUUIDForFrontend(t *testing.T) {
 				return nil, common_mysql.NotFound("android host")
 			}
 
-			mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+			mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 				return nil, common_mysql.NotFound("scim user")
 			}
 			mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1576,7 +1576,7 @@ func TestUpdateHost(t *testing.T) {
 		return nil, common_mysql.NotFound("android host")
 	}
 
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1812,7 +1812,7 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 			}, nil
 		}
 
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, common_mysql.NotFound("scim user")
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1883,14 +1883,13 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 		}
 
 		// SCIM user linked — SCIM full name (given_name + family_name) takes priority over mdm_idp_accounts fullname.
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			givenName := "Alice"
 			familyName := "Smith"
-			return &fleet.ScimUser{
+			return &fleet.HostScimUser{
 				UserName:   "alice.smith",
 				GivenName:  &givenName,
-				FamilyName: &familyName,
-			}, nil
+				FamilyName: &familyName}, nil
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
 			return nil, nil
@@ -1959,8 +1958,8 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 
 		// SCIM user linked but no given_name/family_name — IdpFullName will be empty,
 		// so we fall back to mdm_idp_accounts.Fullname.
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-			return &fleet.ScimUser{UserName: "maria.garcia", GivenName: nil}, nil
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+			return &fleet.HostScimUser{UserName: "maria.garcia", GivenName: nil}, nil
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
 			return nil, nil
@@ -2028,7 +2027,7 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 			}, nil
 		}
 
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, common_mysql.NotFound("scim user")
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -2215,7 +2214,7 @@ func TestAndroidStorageExtraction(t *testing.T) {
 	}
 
 	// Mocks the re-enrollment (update) path needs on top of the create path.
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -2813,7 +2812,7 @@ func TestStatusReportAppInstallVerification(t *testing.T) {
 	mockDS.UpdateAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, fromEnroll, companyOwned bool) error {
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -3397,7 +3396,7 @@ func TestPubSubStatusReportHostDeletedFromFleet(t *testing.T) {
 	mockDS.UpdateAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, fromEnroll, companyOwned bool) error {
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -4084,7 +4083,7 @@ func TestPubSubEnrollment_ClearsHostMDMActionsOnReEnroll(t *testing.T) {
 		require.Nil(t, host.Device.LastPolicySyncTime, "re-enroll must reset stale last_policy_sync_time")
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -4137,6 +4136,7 @@ func TestClearReusedHostPolicyApps(t *testing.T) {
 	}{
 		{name: "no applied policy", wantCleared: true},
 		{name: "default policy", appliedPolicyID: &defaultPolicyID, wantCleared: true},
+		{name: "fleet default policy", appliedPolicyID: new(android.FleetDefaultPolicyID(3)), wantCleared: true},
 		{name: "already on host policy", appliedPolicyID: new(hostUUID)},
 		{name: "AMAPI error is only logged", appliedPolicyID: &defaultPolicyID, apiErr: errors.New("quota"), wantCleared: true},
 	}

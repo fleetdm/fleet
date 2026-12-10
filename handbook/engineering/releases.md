@@ -16,6 +16,16 @@ For each issue:
 5. Once QA passes, move the issue to `Ready for release`.
 
 
+## Validate support for major OS releases
+
+Fleet validates major macOS, iOS, iPadOS, and Windows releases for same-day support so IT admins can upgrade without waiting for Fleet.
+
+1. When the "Check for new hardware & OS releases" [ritual](https://fleetdm.com/handbook/engineering#rituals) finds a new major OS version in beta or preview, file an issue to validate it. Start from the test plan in the previous validation issue (for example, [macOS 27](https://github.com/fleetdm/fleet/issues/47359)) and update it for what's new in the OS.
+2. Each product group's QA engineer defines the tests that matter for their group, runs them on the new OS, records the results in the issue, and links any bugs they find. This is a smoke-level pass: enough coverage to be confident in the new OS, not an exhaustive test.
+3. Add unresolved bugs to the issue's known issues table.
+4. Before the OS is released, each QA engineer signs off on their group's tests.
+
+
 ## Run Fleet locally for QA purposes
 
 To try Fleet locally for QA purposes, run `fleetctl preview`, which defaults to running the latest stable release.
@@ -31,7 +41,7 @@ For unreleased bugs in an active release, a new bug is created with the `~unrele
 
 ## Create a release candidate
 
-All minor releases go through the release candidate process before they are published. A release candidate for the next minor release is created on the first Monday of the next release cycle at 8:00 AM Pacific (see [Fleet's release calendar](https://calendar.google.com/calendar/u/0?cid=Y192Nzk0M2RlcW4xdW5zNDg4YTY1djJkOTRic0Bncm91cC5jYWxlbmRhci5nb29nbGUuY29t)). A release candidate branch is created at `rc-minor-fleet-v4.x.x` and no additional feature work or released bug fixes are merged without EM and QA approval.
+All minor releases go through the release candidate process before they are published. A release candidate for the next minor release is created on the first Monday of the next release cycle at 8:00 AM Pacific (see [Fleet's release calendar](https://calendar.google.com/calendar/u/0?cid=Y192Nzk0M2RlcW4xdW5zNDg4YTY1djJkOTRic0Bncm91cC5jYWxlbmRhci5nb29nbGUuY29t)). A release candidate branch is created at `rc-minor-fleet-vX.Y.0` (or `rc-major-fleet-vX.0.0` for a major release) and no additional feature work or released bug fixes are merged without EM and QA approval.
 
 1. [Run the first step](https://github.com/fleetdm/fleet/tree/main/tools/release#minor-release) of the minor release section of the Fleet releases script to create the release candidate branch, the release QA issue, and announce the release candidate in Slack.
 

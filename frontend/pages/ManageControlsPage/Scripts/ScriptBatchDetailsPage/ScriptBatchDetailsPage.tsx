@@ -9,8 +9,8 @@ import ActionButtons from "components/buttons/ActionButtons/ActionButtons";
 import DataError from "components/DataError";
 import EmptyState from "components/EmptyState";
 import MainContent from "components/MainContent";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import SectionHeader from "components/SectionHeader";
-import Spinner from "components/Spinner";
 import TabNav from "components/TabNav";
 import TabText from "components/TabText";
 import { notify } from "components/ToastNotification";
@@ -229,7 +229,7 @@ const ScriptBatchDetailsPage = ({
       return <DataError description="Could not load script batch details." />;
     }
     if (isLoading || !batchDetails) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
     const {
       script_name,

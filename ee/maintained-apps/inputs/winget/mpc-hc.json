@@ -1,0 +1,14 @@
+{
+  "name": "MPC-HC",
+  "slug": "mpc-hc/windows",
+  "package_identifier": "clsid2.mpc-hc",
+  "unique_identifier": "MPC-HC",
+  "fuzzy_match_name": "MPC-HC % (64-bit)",
+  "open_process_names": ["mpc-hc64.exe"],
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/mpc-hc_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/mpc-hc_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

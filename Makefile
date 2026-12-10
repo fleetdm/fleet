@@ -222,7 +222,7 @@ serve:
 		./build/fleet serve $(FORWARDED_ARGS); \
 	else \
 		if ! [[ -f ~/.fleet/last-serve-invocation ]]; then \
-			echo "./build/fleet serve --server_address=localhost:8080 --dev --dev_license" > ~/.fleet/last-serve-invocation; \
+			echo "./build/fleet serve --server_address=localhost:8080 --dev --dev_license --server_private_key=insecure-serve-dev-private-key-00" > ~/.fleet/last-serve-invocation; \
 		fi; \
 		cat ~/.fleet/last-serve-invocation; \
 		$$(cat ~/.fleet/last-serve-invocation); \
@@ -522,9 +522,10 @@ update-go-cloner:
 	go run ./tools/cloner-check/main.go --update
 
 .help-short--migration:
-	@echo "Create a database migration file (supply name=TheNameOfYourMigration)"
+	@echo "Create a database migration file (supply name=TheNameOfYourMigration title=\"Sentence case title\")"
 migration:
-	go run ./server/goose/cmd/goose -dir server/datastore/mysql/migrations/tables create $(name)
+	@if [ -z "$(name)" ] || [ -z "$$title" ]; then echo 'Usage: make migration name=CamelCaseName title="Sentence case title"'; exit 1; fi
+	go run ./server/goose/cmd/goose -dir server/datastore/mysql/migrations/tables create $(name) "$$title"
 	gofmt -w server/datastore/mysql/migrations/tables/*_$(name)*.go
 
 .help-short--clean:
@@ -604,10 +605,15 @@ binary-arch: .pre-binary-arch .pre-binary-bundle .pre-fleet
 	cd build/binary-bundle/${GOARCH}-${GOOS} && tar -czf fleetctl-${GOARCH}-${GOOS}.tar.gz fleetctl fleet
 
 
+# e2e prepare and serve must use the same key, since migrations can encrypt with it.
+E2E_SERVER_PRIVATE_KEY ?= insecure-e2e-private-key-0000000
+# Exported so recipes pass it as one argument without the shell interpreting it.
+export E2E_SERVER_PRIVATE_KEY
+
 # Drop, create, and migrate the e2e test database
 e2e-reset-db:
 	docker compose exec -T mysql_test bash -c 'echo "drop database if exists e2e; create database e2e;" | MYSQL_PWD=toor mysql -uroot'
-	./build/fleet prepare db --mysql_address=localhost:$${FLEET_MYSQL_TEST_PORT:-3307}  --mysql_username=root --mysql_password=toor --mysql_database=e2e
+	./build/fleet prepare db --mysql_address=localhost:$${FLEET_MYSQL_TEST_PORT:-3307}  --mysql_username=root --mysql_password=toor --mysql_database=e2e --server_private_key="$$E2E_SERVER_PRIVATE_KEY"
 
 e2e-setup:
 	./build/fleetctl config set --context e2e --address https://localhost:8642 --tls-skip-verify true
@@ -627,10 +633,10 @@ e2e-setup-with-software:
 	./tools/backup_db/restore_e2e_software_test.sh
 
 e2e-serve-free: e2e-reset-db
-	./build/fleet serve --mysql_address=localhost:$${FLEET_MYSQL_TEST_PORT:-3307} --mysql_username=root --mysql_password=toor --mysql_database=e2e --server_address=0.0.0.0:8642
+	./build/fleet serve --mysql_address=localhost:$${FLEET_MYSQL_TEST_PORT:-3307} --mysql_username=root --mysql_password=toor --mysql_database=e2e --server_private_key="$$E2E_SERVER_PRIVATE_KEY" --server_address=0.0.0.0:8642
 
 e2e-serve-premium: e2e-reset-db
-	./build/fleet serve  --dev_license --mysql_address=localhost:$${FLEET_MYSQL_TEST_PORT:-3307} --mysql_username=root --mysql_password=toor --mysql_database=e2e --server_address=0.0.0.0:8642
+	./build/fleet serve  --dev_license --mysql_address=localhost:$${FLEET_MYSQL_TEST_PORT:-3307} --mysql_username=root --mysql_password=toor --mysql_database=e2e --server_private_key="$$E2E_SERVER_PRIVATE_KEY" --server_address=0.0.0.0:8642
 
 # Associate a host with a Fleet Desktop token.
 #
@@ -1148,7 +1154,8 @@ UPDATE_GO_MODS := \
 	./tools/hangar/go.mod \
 	./tools/dibble/go.mod \
 	./tools/gitops-auto-complete/go.mod \
-	./tools/upgrade/go.mod
+	./tools/upgrade/go.mod \
+	./tools/mdm/migration/micromdm/touchless/go.mod
 # The index digest is scraped from the default `imagetools inspect` output rather than requested with
 # `--format '{{.Manifest.Digest}}'`: buildx >= v0.32 silently ignores that template and prints the full
 # report, which then gets written into the Dockerfile as the digest.
@@ -1157,11 +1164,21 @@ update-go:
 	@for dockerfile in $(UPDATE_GO_DOCKERFILES) ; do \
 		go run ./tools/tuf/replace $$dockerfile "golang:.+-" "golang:$(version)-" ; \
 		tag=$$(grep -oE 'golang:[^@[:space:]]+' $$dockerfile | head -n1) ; \
-		echo "Resolving index digest for $$tag ..." ; \
-		digest=$$(docker buildx imagetools inspect $$tag | awk '/^Digest:/ { print $$2 }') ; \
-		echo "$$digest" | grep -qE '^sha256:[0-9a-f]{64}$$' || { echo "Failed to resolve digest for $$tag (got: $$digest)" ; exit 1 ; } ; \
-		go run ./tools/tuf/replace $$dockerfile "$$tag@sha256:[0-9a-f]+" "$$tag@$$digest" ; \
-		echo "* Updated $$dockerfile -> $$tag@$$digest" ; \
+		newtag=$$tag ; \
+		echo "Resolving index digest for $$newtag ..." ; \
+		digest=$$(docker buildx imagetools inspect $$newtag | awk '/^Digest:/ { print $$2 }') ; \
+		case "$$tag" in *-alpine*.*) \
+			prefix=$${tag%-alpine*} ; alpine=$${tag##*-alpine} ; major=$${alpine%%.*} ; minor=$${alpine#*.} ; \
+			for next in $$(seq $$((minor + 5)) -1 $$((minor + 1))) ; do \
+				echo "$$digest" | grep -qE '^sha256:[0-9a-f]{64}$$' && break ; \
+				newtag="$$prefix-alpine$$major.$$next" ; \
+				echo "Resolving index digest for $$newtag ..." ; \
+				digest=$$(docker buildx imagetools inspect $$newtag | awk '/^Digest:/ { print $$2 }') ; \
+			done ;; \
+		esac ; \
+		echo "$$digest" | grep -qE '^sha256:[0-9a-f]{64}$$' || { echo "Failed to resolve digest for $$newtag (got: $$digest)" ; exit 1 ; } ; \
+		go run ./tools/tuf/replace $$dockerfile "$$tag@sha256:[0-9a-f]+" "$$newtag@$$digest" ; \
+		echo "* Updated $$dockerfile -> $$newtag@$$digest" ; \
 	done
 	@for gomod in $(UPDATE_GO_MODS) ; do \
 		go run ./tools/tuf/replace $$gomod "(?m)^go .+$$" "go $(version)" ; \

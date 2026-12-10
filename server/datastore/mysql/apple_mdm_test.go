@@ -122,12 +122,20 @@ func TestMDMApple(t *testing.T) {
 		{"TestMDMConfigAsset", testMDMConfigAsset},
 		{"ListIOSAndIPadOSToRefetch", testListIOSAndIPadOSToRefetch},
 		{"ListIOSAndIPadOSToRefetchBatching", testListIOSAndIPadOSToRefetchBatching},
+		{"ListAppleMDMOnlyDevicesToRefetchIncludesTvOS", testListAppleMDMOnlyDevicesToRefetchIncludesTvOS},
+		{"MDMAppleUpsertHostTvOS", testMDMAppleUpsertHostTvOS},
+		{"HostDEPAssignmentsDeviceFamily", testHostDEPAssignmentsDeviceFamily},
+		{"MDMAppleSetupAssistantTvOSProfileUUID", testMDMAppleSetupAssistantTvOSProfileUUID},
+		{"MDMAppleUpsertHostMacToTvOS", testMDMAppleUpsertHostMacToTvOS},
+		{"IngestMDMAppleDevicesFromDEPSyncTvOSTeam", testIngestMDMAppleDevicesFromDEPSyncTvOSTeam},
+		{"ABMTokenTvOSDefaultTeam", testABMTokenTvOSDefaultTeam},
 		{"MDMAppleUpsertHostIOSiPadOS", testMDMAppleUpsertHostIOSIPadOS},
 		{"MDMAppleUpsertHostPersonalEnrollment", testMDMAppleUpsertHostPersonalEnrollment},
 		{"MDMAppleUpsertHostPersonalEnrollmentClearsStaleVitals", testMDMAppleUpsertHostPersonalEnrollmentClearsStaleVitals},
 		{"MDMAppleUpsertHostEnrolledSerial", testMDMAppleUpsertHostEnrolledSerial},
 		{"NewAppleSCEPChallengeEnrolledSerial", testNewAppleSCEPChallengeEnrolledSerial},
-		{"GetAppleSerialEnrolledUnderAnotherUUID", testGetAppleSerialEnrolledUnderAnotherUUID},
+		{"RejectAppleMDMCheckin", testRejectAppleMDMCheckin},
+		{"CheckinTakesHostFromAgent", testAppleMDMCheckinTakesHostFromAgent},
 		{"MDMAppleUpsertHostPersonalEnrollmentClearsStaleVitalsUUIDChange", testMDMAppleUpsertHostPersonalEnrollmentClearsStaleVitalsUUIDChange},
 		{"MDMAppleUpsertHostEnrollmentTypeOnReenrollment", testMDMAppleUpsertHostEnrollmentTypeOnReenrollment},
 		{"IngestMDMAppleDevicesFromDEPSyncIOSIPadOS", testIngestMDMAppleDevicesFromDEPSyncIOSIPadOS},
@@ -168,12 +176,15 @@ func TestMDMApple(t *testing.T) {
 		{"TestSetLockCommandForLostModeCheckin", testSetLockCommandForLostModeCheckin},
 		{"DeviceLocation", testDeviceLocation},
 		{"TestGetDEPAssignProfileExpiredCooldowns", testGetDEPAssignProfileExpiredCooldowns},
+		{"TestDEPAssignProfileThrottledRetryAfter", testDEPAssignProfileThrottledRetryAfter},
 		{"DeleteMDMAppleDeclarationByNameCancelsInstalls", testDeleteMDMAppleDeclarationByNameCancelsInstalls},
 		{"DeleteMDMAppleConfigProfileWithPolicyAutomation", testDeleteMDMAppleConfigProfileWithPolicyAutomation},
 		{"BatchSetMDMAppleDeclarationsCaseChange", testBatchSetMDMAppleDeclarationsCaseChange},
 		{"CleanupStaleNanoRefetchCommands", testCleanupStaleNanoRefetchCommands},
 		{"MDMTurnOffSoftDeletesMDMCertificates", testMDMTurnOffSoftDeletesMDMCertificates},
 		{"HostMDMProfileOptIns", testHostMDMProfileOptIns},
+		{"AppleMDMStatusRollups", testAppleMDMStatusRollups},
+		{"AppleStatusRollupReconcileBatching", testAppleStatusRollupReconcileBatching},
 	}
 
 	for _, c := range cases {
@@ -1516,7 +1527,7 @@ func TestIngestMDMAppleDevicesFromDEPSync(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, abmToken.ID)
 
-	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, nil, nil, nil)
+	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.EqualValues(t, 4, n) // 4 new hosts ("abc", "xyz", "ijk", "tuv")
 
@@ -1546,7 +1557,7 @@ func TestDEPSyncTeamAssignment(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, abmToken.ID)
 
-	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, nil, nil, nil)
+	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(2), n)
 
@@ -1570,7 +1581,7 @@ func TestDEPSyncTeamAssignment(t *testing.T) {
 		{SerialNumber: "xyz", Model: "MacBook Pro", OS: "OSX", OpType: "added"},
 	}
 
-	n, err = ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, team, team, team)
+	n, err = ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{MacOS: team, IOS: team, IPadOS: team, TvOS: team})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), n)
 
@@ -1588,7 +1599,7 @@ func TestDEPSyncTeamAssignment(t *testing.T) {
 		{SerialNumber: "jqk", Model: "MacBook Pro", OS: "OSX", OpType: "added"},
 	}
 
-	n, err = ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, nonExistentTeam, nonExistentTeam, nonExistentTeam)
+	n, err = ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{MacOS: nonExistentTeam, IOS: nonExistentTeam, IPadOS: nonExistentTeam, TvOS: nonExistentTeam})
 	require.NoError(t, err)
 	require.EqualValues(t, n, 1)
 
@@ -1784,7 +1795,7 @@ func testIngestMDMAppleIngestAfterDEPSync(t *testing.T, ds *Datastore) {
 	// simulate a host that is first ingested via DEP (e.g., the device was added via Apple Business)
 	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{
 		{SerialNumber: testSerial, Model: testModel, OS: "OSX", OpType: "added"},
-	}, abmToken.ID, nil, nil, nil)
+	}, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), n)
 
@@ -1835,7 +1846,7 @@ func testIngestMDMAppleCheckinBeforeDEPSync(t *testing.T, ds *Datastore) {
 	// no effect if same host appears in DEP sync
 	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{
 		{SerialNumber: testSerial, Model: testModel, OS: "OSX", OpType: "added"},
-	}, abmToken.ID, nil, nil, nil)
+	}, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(0), n)
 
@@ -1937,6 +1948,20 @@ func testUpdateHostTablesOnMDMUnenroll(t *testing.T, ds *Datastore) {
 	key, err = ds.GetHostDiskEncryptionKey(ctx, hostID)
 	require.NoError(t, err)
 	require.NotNil(t, key)
+
+	// A mobile host's Google names are queued for unmark.
+	iosUUID, googleName := "test-ios-uuid", "devices/d1/deviceUsers/a"
+	require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+		UUID:           iosUUID,
+		HardwareSerial: "test-ios-serial",
+		Platform:       "ios",
+	}, fleet.PersonalEnrollmentTypeNone))
+	require.NoError(t, ds.RecordGoogleConditionalAccessRegistration(ctx, iosUUID, "C02cajzvg", []string{googleName}))
+	_, _, err = ds.MDMTurnOff(ctx, iosUUID)
+	require.NoError(t, err)
+	require.Equal(t, map[string]fleet.GoogleConditionalAccessDeviceUserState{
+		googleName: fleet.GoogleConditionalAccessDeviceUserUnmanaging,
+	}, googleDeviceUserStates(t, ds, iosUUID))
 }
 
 func expectAppleProfiles(
@@ -2534,45 +2559,21 @@ func testGetMDMAppleProfilesContents(t *testing.T, ds *Datastore) {
 // extant for MDM flows
 func createBuiltinLabels(t *testing.T, ds *Datastore) {
 	// Labels are deleted when truncating tables in between tests.
-	// We need to delete the iOS/iPadOS labels because these two are created on a table migration,
+	// We need to delete the iOS/iPadOS/tvOS labels because these are created on a table migration,
 	// and also we want to keep their indexes higher than "All Hosts" and "macOS" (to not break existing tests).
-	_, err := ds.writer(t.Context()).Exec(
-		`
-		DELETE FROM labels WHERE name = 'iOS' OR name = 'iPadOS'`,
+	_, err := ds.writer(t.Context()).Exec(`
+		DELETE FROM labels WHERE name IN ('iOS', 'iPadOS', 'tvOS')`,
 	)
 	require.NoError(t, err)
 
-	_, err = ds.writer(t.Context()).Exec(
-		`
-		INSERT INTO labels (
-			name,
-			description,
-			query,
-			platform,
-			label_type
-		) VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?), (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)`,
-		"All Hosts",
-		"",
-		"",
-		"",
-		fleet.LabelTypeBuiltIn,
-		"macOS",
-		"",
-		"",
-		"",
-		fleet.LabelTypeBuiltIn,
-		"iOS",
-		"",
-		"",
-		"",
-		fleet.LabelTypeBuiltIn,
-		"iPadOS",
-		"",
-		"",
-		"",
-		fleet.LabelTypeBuiltIn,
-	)
-	require.NoError(t, err)
+	for _, name := range []string{"All Hosts", "macOS", fleet.BuiltinLabelIOS, fleet.BuiltinLabelIPadOS, fleet.BuiltinLabelTvOS} {
+		_, err = ds.writer(t.Context()).Exec(`
+			INSERT INTO labels (name, description, query, platform, label_type)
+			VALUES (?, '', '', '', ?)`,
+			name, fleet.LabelTypeBuiltIn,
+		)
+		require.NoError(t, err)
+	}
 }
 
 func nanoEnrollAndSetHostMDMData(t *testing.T, ds *Datastore, host *fleet.Host, withUser bool) {
@@ -4625,16 +4626,6 @@ func testMDMAppleEnrollmentProfile(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.NotZero(t, profMan.ID)
 
-	profs, err := ds.ListMDMAppleEnrollmentProfiles(ctx)
-	require.NoError(t, err)
-	require.Len(t, profs, 2)
-
-	tokens := make([]string, 2)
-	for i, p := range profs {
-		tokens[i] = p.Token
-	}
-	require.ElementsMatch(t, []string{"abcd", "efgh"}, tokens)
-
 	// get the automatic profile by type
 	getProf, err := ds.GetMDMAppleEnrollmentProfileByType(ctx, fleet.MDMAppleEnrollmentTypeAutomatic)
 	require.NoError(t, err)
@@ -5268,7 +5259,7 @@ func TestHostDEPAssignments(t *testing.T) {
 		depOrbitNodeKey := "dep-orbit-node-key"
 		depDeviceTok := "dep-device-token"
 
-		n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{{SerialNumber: depSerial}}, abmToken.ID, nil, nil, nil)
+		n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{{SerialNumber: depSerial}}, abmToken.ID, fleet.ABDefaultTeams{})
 		require.NoError(t, err)
 		require.Equal(t, int64(1), n)
 
@@ -5429,7 +5420,7 @@ func TestHostDEPAssignments(t *testing.T) {
 
 		migrationDeadline := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Millisecond)
 
-		n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{{SerialNumber: depSerial, MDMMigrationDeadline: &migrationDeadline}}, abmToken.ID, nil, nil, nil)
+		n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{{SerialNumber: depSerial, MDMMigrationDeadline: &migrationDeadline}}, abmToken.ID, fleet.ABDefaultTeams{})
 		require.NoError(t, err)
 		require.Equal(t, int64(1), n)
 
@@ -6154,6 +6145,63 @@ func testMDMAppleResetOnReenrollment(t *testing.T, ds *Datastore) {
 			activityCounts{pastActivity: 0, activeQueue: 0, inactiveQueue: 2, ackedCommand: 1},
 			countActivityRows(t, hostB))
 	})
+
+	t.Run("hides install and script results but keeps the rows", func(t *testing.T) {
+		_, err := ds.writer(ctx).ExecContext(ctx,
+			`INSERT INTO vpp_apps (adam_id, platform, name, latest_version) VALUES ('reset-adam', 'ios', 'App', '1.0')`)
+		require.NoError(t, err)
+		res, err := ds.writer(ctx).ExecContext(ctx,
+			`INSERT INTO in_house_apps (storage_id, platform) VALUES ('reset-storage', 'ios')`)
+		require.NoError(t, err)
+		inHouseAppID, err := res.LastInsertId()
+		require.NoError(t, err)
+		script, err := ds.NewScript(ctx, &fleet.Script{Name: "reset.sh", ScriptContents: "echo reset"})
+		require.NoError(t, err)
+
+		seedResults := func(t *testing.T, h *fleet.Host) {
+			for _, stmt := range []struct {
+				sql  string
+				args []any
+			}{
+				{`INSERT INTO host_software_installs (execution_id, host_id, install_script_exit_code) VALUES (?, ?, 0)`, []any{uuid.NewString(), h.ID}},
+				{`INSERT INTO host_vpp_software_installs (host_id, adam_id, platform, command_uuid) VALUES (?, 'reset-adam', 'ios', ?)`, []any{h.ID, uuid.NewString()}},
+				{`INSERT INTO host_in_house_software_installs (host_id, in_house_app_id, command_uuid, platform) VALUES (?, ?, ?, 'ios')`, []any{h.ID, inHouseAppID, uuid.NewString()}},
+				{`INSERT INTO host_script_results (host_id, execution_id, output, exit_code, script_id) VALUES (?, ?, 'ok', 0, ?)`, []any{h.ID, uuid.NewString(), script.ID}},
+			} {
+				_, err := ds.writer(ctx).ExecContext(ctx, stmt.sql, stmt.args...)
+				require.NoError(t, err)
+			}
+		}
+		removedFlags := func(t *testing.T, h *fleet.Host) []bool {
+			var flags []bool
+			for _, table := range []string{"host_software_installs", "host_vpp_software_installs", "host_in_house_software_installs", "host_script_results"} {
+				var removed bool
+				require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &removed,
+					fmt.Sprintf(`SELECT removed FROM %s WHERE host_id = ?`, table), h.ID))
+				flags = append(flags, removed)
+			}
+			return flags
+		}
+		lastScriptExecution := func(t *testing.T, h *fleet.Host) *fleet.HostScriptExecution {
+			details, _, err := ds.GetHostScriptDetails(ctx, h.ID, nil, fleet.ListOptions{}, h.Platform)
+			require.NoError(t, err)
+			require.Len(t, details, 1)
+			return details[0].LastExecution
+		}
+
+		hostA := newHost("results-A", "darwin")
+		hostB := newHost("results-B", "darwin")
+		seedResults(t, hostA)
+		seedResults(t, hostB)
+		require.NotNil(t, lastScriptExecution(t, hostA))
+
+		require.NoError(t, ds.MDMAppleResetOnReenrollment(ctx, hostA.UUID, true))
+
+		assert.Equal(t, []bool{true, true, true, true}, removedFlags(t, hostA))
+		assert.Nil(t, lastScriptExecution(t, hostA))
+		assert.Equal(t, []bool{false, false, false, false}, removedFlags(t, hostB))
+		assert.NotNil(t, lastScriptExecution(t, hostB))
+	})
 }
 
 func testMDMAppleDeleteHostDEPAssignments(t *testing.T, ds *Datastore) {
@@ -6183,7 +6231,7 @@ func testMDMAppleDeleteHostDEPAssignments(t *testing.T, ds *Datastore) {
 				{SerialNumber: "bar"},
 				{SerialNumber: "baz"},
 			}
-			_, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, devices, abmToken.ID, nil, nil, nil)
+			_, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, devices, abmToken.ID, fleet.ABDefaultTeams{})
 			require.NoError(t, err)
 
 			err = ds.DeleteHostDEPAssignments(ctx, abmToken.ID, tt.in)
@@ -7957,7 +8005,7 @@ func TestRestorePendingDEPHost(t *testing.T) {
 			depUUID := "dep-uuid"
 			depOrbitNodeKey := "dep-orbit-node-key"
 
-			n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{{SerialNumber: depSerial}}, abmToken.ID, nil, nil, nil)
+			n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{{SerialNumber: depSerial}}, abmToken.ID, fleet.ABDefaultTeams{})
 			require.NoError(t, err)
 			require.Equal(t, int64(1), n)
 
@@ -8464,7 +8512,7 @@ func testListIOSAndIPadOSToRefetch(t *testing.T, ds *Datastore) {
 		{SerialNumber: "iPadOS0_SERIAL", DeviceFamily: "iPad", OpType: "added"},
 		{SerialNumber: "iPod_SERIAL", DeviceFamily: "iPod", OpType: "added"},
 	}
-	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, nil, nil, nil)
+	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(3), n)
 
@@ -8667,6 +8715,192 @@ func testListIOSAndIPadOSToRefetchBatching(t *testing.T, ds *Datastore) {
 	require.Equal(t, []string{"requested-uuid", "stale5h-uuid"}, uuids(devices))
 	require.Equal(t, fleet.MDMCommandsAlreadySent{fleet.RefetchCertsCommandUUIDPrefix}, devices[1].CommandsAlreadySent)
 	require.Empty(t, devices[0].CommandsAlreadySent)
+}
+
+func testListAppleMDMOnlyDevicesToRefetchIncludesTvOS(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	createBuiltinLabels(t, ds)
+
+	// Apple TVs must be picked up by the same refetcher as iPhones/iPads: they
+	// have no osquery, so this cron is the only source of their inventory.
+	err := ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+		UUID:           "tvOS0_UUID",
+		HardwareSerial: "tvOS0_SERIAL",
+		HardwareModel:  "AppleTV14,1",
+		Platform:       "tvos",
+	}, fleet.PersonalEnrollmentTypeNone)
+	require.NoError(t, err)
+	tvOS0, err := ds.HostByIdentifier(ctx, "tvOS0_SERIAL")
+	require.NoError(t, err)
+	nanoEnroll(t, ds, tvOS0, false)
+
+	// Freshly enrolled: refetch_requested carries it into the very next tick
+	// rather than waiting out the staleness window.
+	require.True(t, tvOS0.RefetchRequested)
+
+	devices, err := ds.ListIOSAndIPadOSToRefetch(ctx, 1*time.Hour, 10)
+	require.NoError(t, err)
+	require.Len(t, devices, 1)
+	require.Equal(t, "tvOS0_UUID", devices[0].UUID)
+	// The refetcher buckets by platform to pick the right DeviceInformation
+	// query keys, so the platform has to come back with the row.
+	require.Equal(t, "tvos", devices[0].Platform)
+
+	// Once the DeviceInformation ack clears the flag, only staleness brings it back.
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx,
+			`UPDATE hosts SET refetch_requested = 0, detail_updated_at = DATE_SUB(NOW(), INTERVAL 30 MINUTE) WHERE id = ?`, tvOS0.ID)
+		return err
+	})
+	devices, err = ds.ListIOSAndIPadOSToRefetch(ctx, 1*time.Hour, 10)
+	require.NoError(t, err)
+	require.Empty(t, devices)
+
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx,
+			`UPDATE hosts SET detail_updated_at = DATE_SUB(NOW(), INTERVAL 2 HOUR) WHERE id = ?`, tvOS0.ID)
+		return err
+	})
+	devices, err = ds.ListIOSAndIPadOSToRefetch(ctx, 1*time.Hour, 10)
+	require.NoError(t, err)
+	require.Len(t, devices, 1)
+	require.Equal(t, "tvOS0_UUID", devices[0].UUID)
+
+	// The reviver re-creates Apple TVs that check in after being deleted from
+	// Fleet, same as iPhones/iPads.
+	ids, err := ds.ListMDMAppleEnrolledIPhoneIpadDeletedFromFleet(ctx, 10)
+	require.NoError(t, err)
+	require.Empty(t, ids)
+
+	require.NoError(t, ds.DeleteHost(ctx, tvOS0.ID))
+
+	ids, err = ds.ListMDMAppleEnrolledIPhoneIpadDeletedFromFleet(ctx, 10)
+	require.NoError(t, err)
+	require.Equal(t, []string{"tvOS0_UUID"}, ids)
+}
+
+func testMDMAppleUpsertHostTvOS(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	createBuiltinLabels(t, ds)
+
+	tvOSHost := &fleet.Host{
+		UUID:           "tvos-uuid",
+		HardwareSerial: "tvos-serial",
+		HardwareModel:  "AppleTV14,1",
+		Platform:       "tvos",
+	}
+
+	// Insert path.
+	require.NoError(t, ds.MDMAppleUpsertHost(ctx, tvOSHost, fleet.PersonalEnrollmentTypeNone))
+	host, err := ds.HostByIdentifier(ctx, "tvos-serial")
+	require.NoError(t, err)
+	require.Equal(t, "tvos", host.Platform)
+	require.Equal(t, "AppleTV14,1", host.HardwareModel)
+	require.True(t, host.RefetchRequested)
+	// MDM-only devices get last_enrolled_at from the MDM enroll, not osquery.
+	require.NotEqual(t, "2000-01-01 00:00:00 +0000 UTC", host.LastEnrolledAt.String())
+
+	// The host lands in the tvOS builtin label, not macOS.
+	labels, err := ds.ListLabelsForHost(ctx, host.ID)
+	require.NoError(t, err)
+	labelNames := make([]string, 0, len(labels))
+	for _, l := range labels {
+		labelNames = append(labelNames, l.Name)
+	}
+	require.ElementsMatch(t, []string{"All Hosts", fleet.BuiltinLabelTvOS}, labelNames)
+
+	// Update path.
+	require.NoError(t, ds.MDMAppleUpsertHost(ctx, tvOSHost, fleet.PersonalEnrollmentTypeNone))
+	host, err = ds.HostByIdentifier(ctx, "tvos-serial")
+	require.NoError(t, err)
+	require.Equal(t, "tvos", host.Platform)
+	require.True(t, host.RefetchRequested)
+}
+
+func testIngestMDMAppleDevicesFromDEPSyncTvOSTeam(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	tvOSTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "Apple TVs"})
+	require.NoError(t, err)
+	macOSTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "Workstations"})
+	require.NoError(t, err)
+
+	encTok := uuid.NewString()
+	abmToken, err := ds.InsertABMToken(ctx, &fleet.ABMToken{
+		OrganizationName: "unused", EncryptedToken: []byte(encTok), RenewAt: time.Now().Add(365 * 24 * time.Hour),
+	})
+	require.NoError(t, err)
+
+	depDevices := []godep.Device{
+		{SerialNumber: "tvOS0_SERIAL", DeviceFamily: "AppleTV", OpType: "added"},
+		{SerialNumber: "mac0_SERIAL", DeviceFamily: "Mac", OpType: "added"},
+	}
+	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{
+		MacOS: macOSTeam,
+		TvOS:  tvOSTeam,
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), n)
+
+	// Before tvOS had its own default team, Apple TVs fell through to the macOS
+	// team; they must now land in the tvOS team instead.
+	tvOSHost, err := ds.HostByIdentifier(ctx, "tvOS0_SERIAL")
+	require.NoError(t, err)
+	require.Equal(t, "tvos", tvOSHost.Platform)
+	require.NotNil(t, tvOSHost.TeamID)
+	require.Equal(t, tvOSTeam.ID, *tvOSHost.TeamID)
+
+	macHost, err := ds.HostByIdentifier(ctx, "mac0_SERIAL")
+	require.NoError(t, err)
+	require.NotNil(t, macHost.TeamID)
+	require.Equal(t, macOSTeam.ID, *macHost.TeamID)
+}
+
+func testABMTokenTvOSDefaultTeam(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "Apple TVs"})
+	require.NoError(t, err)
+
+	encTok := uuid.NewString()
+	tok, err := ds.InsertABMToken(ctx, &fleet.ABMToken{
+		OrganizationName:  "org",
+		EncryptedToken:    []byte(encTok),
+		RenewAt:           time.Now().Add(365 * 24 * time.Hour),
+		TvOSDefaultTeamID: &team.ID,
+	})
+	require.NoError(t, err)
+
+	// Round-trips through both read paths, including the composed team object
+	// the API returns.
+	byID, err := ds.GetABMTokenByID(ctx, tok.ID)
+	require.NoError(t, err)
+	require.NotNil(t, byID.TvOSDefaultTeamID)
+	require.Equal(t, team.ID, *byID.TvOSDefaultTeamID)
+	require.Equal(t, team.Name, byID.TvOSTeam.Name)
+	require.Equal(t, team.ID, byID.TvOSTeam.ID)
+
+	listed, err := ds.ListABMTokens(ctx)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.NotNil(t, listed[0].TvOSDefaultTeamID)
+	require.Equal(t, team.ID, *listed[0].TvOSDefaultTeamID)
+	require.Equal(t, team.Name, listed[0].TvOSTeam.Name)
+
+	// The token shows up when looking for tokens tied to the team.
+	orgNames, err := ds.GetABMTokenOrgNamesAssociatedWithTeam(ctx, &team.ID)
+	require.NoError(t, err)
+	require.Contains(t, orgNames, "org")
+
+	// Clearing it back to "Unassigned" persists and reads back as such.
+	byID.TvOSDefaultTeamID = nil
+	require.NoError(t, ds.SaveABMToken(ctx, byID))
+
+	cleared, err := ds.GetABMTokenByID(ctx, tok.ID)
+	require.NoError(t, err)
+	require.Nil(t, cleared.TvOSDefaultTeamID)
+	require.Equal(t, fleet.DisplayNameNoTeam, cleared.TvOSTeam.Name)
+	require.Zero(t, cleared.TvOSTeam.ID)
 }
 
 func testMDMAppleUpsertHostIOSIPadOS(t *testing.T, ds *Datastore) {
@@ -9000,7 +9234,7 @@ func testMDMAppleUpsertHostEnrollmentTypeOnReenrollment(t *testing.T, ds *Datast
 		t.Helper()
 		_, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx,
 			[]godep.Device{{SerialNumber: serial, DeviceFamily: "iPhone", OpType: "added"}},
-			abmToken.ID, nil, nil, nil)
+			abmToken.ID, fleet.ABDefaultTeams{})
 		require.NoError(t, err)
 		h, err := ds.HostByIdentifier(ctx, serial)
 		require.NoError(t, err)
@@ -9117,7 +9351,7 @@ func testMDMAppleUpsertHostEnrollmentTypeOnReenrollment(t *testing.T, ds *Datast
 		assignInABM(t, host.ID, serial)
 		_, err = ds.IngestMDMAppleDevicesFromDEPSync(ctx,
 			[]godep.Device{{SerialNumber: serial, DeviceFamily: "Mac", OpType: "added"}},
-			abmToken.ID, nil, nil, nil)
+			abmToken.ID, fleet.ABDefaultTeams{})
 		require.NoError(t, err)
 
 		hmdm, err := ds.GetHostMDM(ctx, host.ID)
@@ -9136,6 +9370,8 @@ func testIngestMDMAppleDevicesFromDEPSyncIOSIPadOS(t *testing.T, ds *Datastore) 
 		{SerialNumber: "iOS0_SERIAL", DeviceFamily: "iPhone", OpType: "added"},
 		{SerialNumber: "iPadOS0_SERIAL", DeviceFamily: "iPad", OpType: "added"},
 		{SerialNumber: "iPod_SERIAL", DeviceFamily: "iPod", OpType: "added"},
+		{SerialNumber: "tvOS0_SERIAL", DeviceFamily: "AppleTV", OpType: "added"},
+		{SerialNumber: "mac0_SERIAL", DeviceFamily: "Mac", OpType: "added"},
 	}
 
 	encTok := uuid.NewString()
@@ -9143,9 +9379,9 @@ func testIngestMDMAppleDevicesFromDEPSyncIOSIPadOS(t *testing.T, ds *Datastore) 
 	require.NoError(t, err)
 	require.NotEmpty(t, abmToken.ID)
 
-	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, nil, nil, nil)
+	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
-	require.Equal(t, int64(3), n)
+	require.Equal(t, int64(5), n)
 
 	hosts, err := ds.ListHosts(ctx, fleet.TeamFilter{
 		User: &fleet.User{
@@ -9153,13 +9389,23 @@ func testIngestMDMAppleDevicesFromDEPSyncIOSIPadOS(t *testing.T, ds *Datastore) 
 		},
 	}, fleet.HostListOptions{})
 	require.NoError(t, err)
-	require.Len(t, hosts, 3)
-	require.Equal(t, "ios", hosts[0].Platform)
-	require.Equal(t, false, hosts[0].RefetchRequested)
-	require.Equal(t, "ipados", hosts[1].Platform)
-	require.Equal(t, false, hosts[1].RefetchRequested)
-	require.Equal(t, "ios", hosts[2].Platform)
-	require.Equal(t, false, hosts[2].RefetchRequested)
+	require.Len(t, hosts, 5)
+
+	platformsBySerial := map[string]string{}
+	for _, h := range hosts {
+		platformsBySerial[h.HardwareSerial] = h.Platform
+		// Apple MDM devices are only flagged for refetch once they actually
+		// enroll, not while they are still DEP-pending. macOS refetches via
+		// osquery instead.
+		require.Equal(t, h.Platform == "darwin", h.RefetchRequested, h.HardwareSerial)
+	}
+	require.Equal(t, map[string]string{
+		"iOS0_SERIAL":    "ios",
+		"iPadOS0_SERIAL": "ipados",
+		"iPod_SERIAL":    "ios",
+		"tvOS0_SERIAL":   "tvos",
+		"mac0_SERIAL":    "darwin",
+	}, platformsBySerial)
 }
 
 func testMDMAppleProfilesOnIOSIPadOS(t *testing.T, ds *Datastore) {
@@ -9226,6 +9472,17 @@ func testMDMAppleProfilesOnIOSIPadOS(t *testing.T, ds *Datastore) {
 	iPod, err := ds.HostByIdentifier(ctx, "iPod_UUID")
 	require.NoError(t, err)
 	nanoEnroll(t, ds, iPod, false)
+	err = ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+		UUID:           "tvOS0_UUID",
+		HardwareSerial: "tvOS0_SERIAL",
+		HardwareModel:  "AppleTV14,1",
+		Platform:       "tvos",
+		OsqueryHostID:  new("tvOS0_OSQUERY_HOST_ID"),
+	}, fleet.PersonalEnrollmentTypeNone)
+	require.NoError(t, err)
+	tvOS0, err := ds.HostByIdentifier(ctx, "tvOS0_UUID")
+	require.NoError(t, err)
+	nanoEnroll(t, ds, tvOS0, false)
 
 	someProfile, err := ds.NewMDMAppleConfigProfile(ctx, *generateAppleCP("a", "a", 0), nil)
 	require.NoError(t, err)
@@ -9249,6 +9506,33 @@ func testMDMAppleProfilesOnIOSIPadOS(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, profiles, 1)
 	require.Equal(t, someProfile.Name, profiles[0].Name)
+
+	// Apple TVs reconcile like the other MDM-only platforms, and the macOS-only
+	// profiles (fleetd config, FileVault) are filtered out for them too.
+	profiles, err = ds.GetHostMDMAppleProfiles(ctx, "tvOS0_UUID")
+	require.NoError(t, err)
+	require.Len(t, profiles, 1)
+	require.Equal(t, someProfile.Name, profiles[0].Name)
+
+	// Without osquery there is nothing to verify with, so an install ack takes
+	// the profile straight to "verified" rather than parking it in "verifying".
+	var tvOSCommandUUID string
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &tvOSCommandUUID,
+			`SELECT command_uuid FROM host_mdm_apple_profiles WHERE host_uuid = ?`, "tvOS0_UUID")
+	})
+	require.NoError(t, ds.UpdateOrDeleteHostMDMAppleProfile(ctx, &fleet.HostMDMAppleProfile{
+		HostUUID:      "tvOS0_UUID",
+		CommandUUID:   tvOSCommandUUID,
+		ProfileUUID:   profiles[0].ProfileUUID,
+		OperationType: fleet.MDMOperationTypeInstall,
+		Status:        &fleet.MDMDeliveryVerifying,
+	}))
+	profiles, err = ds.GetHostMDMAppleProfiles(ctx, "tvOS0_UUID")
+	require.NoError(t, err)
+	require.Len(t, profiles, 1)
+	require.NotNil(t, profiles[0].Status)
+	require.Equal(t, fleet.MDMDeliveryVerified, *profiles[0].Status)
 }
 
 func testReconcileAppleProfilesDuplicateHostUUID(t *testing.T, ds *Datastore) {
@@ -9848,10 +10132,10 @@ func testMDMAppleGetAndUpdateABMToken(t *testing.T, ds *Datastore) {
 	require.Equal(t, encTok, string(tok.EncryptedToken))
 	require.Empty(t, tok.OrganizationName)
 	require.Empty(t, tok.AppleID)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.MacOSTeamName)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IOSTeamName)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IPadOSTeamName)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.BYODTeamName)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.MacOSTeamName)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IOSTeamName)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IPadOSTeamName)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.BYODTeamName)
 
 	// update the token with a name and teams
 	tok.OrganizationName = "org-name"
@@ -9875,8 +10159,8 @@ func testMDMAppleGetAndUpdateABMToken(t *testing.T, ds *Datastore) {
 	require.Equal(t, tm2.Name, tokReload.IOSTeamName)
 	require.Equal(t, tm2.Name, tokReload.IOSTeam.Name)
 	require.Equal(t, tm2.ID, tokReload.IOSTeam.ID)
-	require.Equal(t, fleet.TeamNameNoTeam, tokReload.IPadOSTeamName)
-	require.Equal(t, fleet.TeamNameNoTeam, tokReload.IPadOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tokReload.IPadOSTeamName)
+	require.Equal(t, fleet.DisplayNameNoTeam, tokReload.IPadOSTeam.Name)
 	require.Equal(t, uint(0), tokReload.IPadOSTeam.ID)
 	require.Equal(t, tm4.Name, tokReload.BYODTeamName)
 	require.Equal(t, tm4.Name, tokReload.BYODTeam.Name)
@@ -9899,8 +10183,8 @@ func testMDMAppleGetAndUpdateABMToken(t *testing.T, ds *Datastore) {
 	require.Equal(t, encTok, string(tokReload.EncryptedToken))
 	require.Equal(t, "org-name", tokReload.OrganizationName)
 	require.Equal(t, "name@example.com", tokReload.AppleID)
-	require.Equal(t, fleet.TeamNameNoTeam, tokReload.MacOSTeamName)
-	require.Equal(t, fleet.TeamNameNoTeam, tokReload.MacOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tokReload.MacOSTeamName)
+	require.Equal(t, fleet.DisplayNameNoTeam, tokReload.MacOSTeam.Name)
 	require.Equal(t, uint(0), tokReload.MacOSTeam.ID)
 	require.Equal(t, tm2.Name, tokReload.IOSTeamName)
 	require.Equal(t, tm3.Name, tokReload.IPadOSTeamName)
@@ -9918,8 +10202,8 @@ func testMDMAppleGetAndUpdateABMToken(t *testing.T, ds *Datastore) {
 	require.Equal(t, encTok2, string(tokReload.EncryptedToken))
 	require.Equal(t, "org-name", tokReload.OrganizationName)
 	require.Equal(t, "name@example.com", tokReload.AppleID)
-	require.Equal(t, fleet.TeamNameNoTeam, tokReload.MacOSTeamName)
-	require.Equal(t, fleet.TeamNameNoTeam, tokReload.MacOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tokReload.MacOSTeamName)
+	require.Equal(t, fleet.DisplayNameNoTeam, tokReload.MacOSTeam.Name)
 	require.Equal(t, uint(0), tokReload.MacOSTeam.ID)
 	require.Equal(t, tm2.Name, tokReload.IOSTeamName)
 	require.Equal(t, tm2.Name, tokReload.IOSTeam.Name)
@@ -9940,8 +10224,8 @@ func testMDMAppleGetAndUpdateABMToken(t *testing.T, ds *Datastore) {
 	expTok := toks[0]
 	require.Equal(t, "org-name", expTok.OrganizationName)
 	require.Equal(t, "name@example.com", expTok.AppleID)
-	require.Equal(t, fleet.TeamNameNoTeam, expTok.MacOSTeamName)
-	require.Equal(t, fleet.TeamNameNoTeam, expTok.MacOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, expTok.MacOSTeamName)
+	require.Equal(t, fleet.DisplayNameNoTeam, expTok.MacOSTeam.Name)
 	require.Equal(t, uint(0), expTok.MacOSTeam.ID)
 	require.Equal(t, tm2.Name, expTok.IOSTeamName)
 	require.Equal(t, tm3.Name, expTok.IPadOSTeamName)
@@ -10884,7 +11168,7 @@ func TestGetMDMAppleOSUpdatesSettingsByHostSerial(t *testing.T) {
 	require.NotEmpty(t, abmToken.ID)
 
 	// ingest some test devices
-	n, err := ds.IngestMDMAppleDevicesFromDEPSync(context.Background(), []godep.Device{devicesByKey["ios"], devicesByKey["ipados"], devicesByKey["macos"]}, abmToken.ID, nil, nil, nil)
+	n, err := ds.IngestMDMAppleDevicesFromDEPSync(context.Background(), []godep.Device{devicesByKey["ios"], devicesByKey["ipados"], devicesByKey["macos"]}, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(3), n)
 	hostIDsByKey := map[string]uint{}
@@ -12413,6 +12697,94 @@ func testGetDEPAssignProfileExpiredCooldowns(t *testing.T, ds *Datastore) {
 	require.LessOrEqual(t, len(allSerials), 1000, "never go above 1000 devices as per Apple's recommendations")
 }
 
+func testDEPAssignProfileThrottledRetryAfter(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	abmToken, err := ds.InsertABMToken(ctx, &fleet.ABMToken{OrganizationName: "org", EncryptedToken: []byte(uuid.NewString()), RenewAt: time.Now().Add(24 * time.Hour)})
+	require.NoError(t, err)
+	host, err := ds.NewHost(ctx, &fleet.Host{
+		Hostname: "throttled", OsqueryHostID: new("throttled"), NodeKey: new("throttled"),
+		UUID: "throttled-uuid", HardwareSerial: "throttled-serial", Platform: "darwin",
+	})
+	require.NoError(t, err)
+	require.NoError(t, ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*host}, abmToken.ID, make(map[uint]time.Time)))
+
+	respond := func(status fleet.DEPAssignProfileResponseStatus, retryAfterSeconds int) {
+		require.NoError(t, ds.UpdateHostDEPAssignProfileResponses(ctx, &godep.ProfileResponse{
+			ProfileUUID:       "profile",
+			Devices:           map[string]string{host.HardwareSerial: string(status)},
+			RetryAfterSeconds: retryAfterSeconds,
+		}, abmToken.ID))
+	}
+	retryAfter := func() *time.Time {
+		a, err := ds.GetHostDEPAssignment(ctx, host.ID)
+		require.NoError(t, err)
+		return a.ThrottledRetryAfter
+	}
+	// ageResponse moves the stored times back as if the response arrived d ago.
+	ageResponse := func(d time.Duration) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_dep_assignments SET
+				response_updated_at = DATE_SUB(response_updated_at, INTERVAL ? SECOND),
+				throttled_retry_after = DATE_SUB(throttled_retry_after, INTERVAL ? SECOND)
+				WHERE host_id = ?`, d.Seconds(), d.Seconds(), host.ID)
+			return err
+		})
+	}
+	requireCooldown := func(want bool) {
+		t.Helper()
+		skip, assign, err := ds.ScreenDEPAssignProfileSerialsForCooldown(ctx, []string{host.HardwareSerial})
+		require.NoError(t, err)
+		expired, err := ds.GetDEPAssignProfileExpiredCooldowns(ctx)
+		require.NoError(t, err)
+		if want {
+			require.Equal(t, []string{host.HardwareSerial}, skip["org"])
+			require.Empty(t, assign)
+			require.Empty(t, expired)
+		} else {
+			require.Empty(t, skip)
+			require.Equal(t, []string{host.HardwareSerial}, assign["org"])
+			require.Equal(t, map[uint][]string{0: {host.HardwareSerial}}, expired)
+		}
+	}
+
+	// Apple's wait shorter than the fixed cooldown is honored
+	respond(fleet.DEPAssignProfileResponseThrottled, 7200)
+	require.NotNil(t, retryAfter())
+	require.WithinDuration(t, time.Now().Add(2*time.Hour), *retryAfter(), time.Minute)
+	requireCooldown(true)
+	ageResponse(2*time.Hour + time.Minute)
+	requireCooldown(false)
+
+	// and so is a wait longer than the fixed cooldown
+	respond(fleet.DEPAssignProfileResponseThrottled, int((30 * time.Hour).Seconds()))
+	ageResponse(depThrottledCooldownPeriod + time.Hour)
+	requireCooldown(true)
+	ageResponse(6 * time.Hour)
+	requireCooldown(false)
+
+	// but it's capped
+	respond(fleet.DEPAssignProfileResponseThrottled, int((30 * 24 * time.Hour).Seconds()))
+	require.WithinDuration(t, time.Now().Add(depThrottledMaxRetryAfter), *retryAfter(), time.Minute)
+
+	// without Apple's wait, the fixed cooldown applies
+	for _, seconds := range []int{0, -1} {
+		respond(fleet.DEPAssignProfileResponseThrottled, seconds)
+		require.Nil(t, retryAfter())
+		requireCooldown(true)
+		ageResponse(depThrottledCooldownPeriod - time.Hour)
+		requireCooldown(true)
+		ageResponse(time.Hour + time.Minute)
+		requireCooldown(false)
+	}
+
+	// any other response clears it, even when Apple throttled other devices in the same request
+	respond(fleet.DEPAssignProfileResponseThrottled, 7200)
+	require.NotNil(t, retryAfter())
+	respond(fleet.DEPAssignProfileResponseSuccess, 7200)
+	require.Nil(t, retryAfter())
+}
+
 func testMDMAppleHostsDiskEncryption(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	enableMacOSDiskEncryptionForTest(t, ds, nil)
@@ -12499,7 +12871,7 @@ func testDeleteMDMAppleDeclarationByNameCancelsInstalls(t *testing.T, ds *Datast
 		_, err := ds.BatchSetMDMProfiles(ctx, teamID, nil, nil, appleDecls, nil, nil)
 		require.NoError(t, err)
 		declNameToDeclarations := make(map[string]*fleet.MDMConfigProfilePayload)
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, teamID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, teamID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		for _, prof := range profs {
 			declNameToDeclarations[prof.Name] = prof
@@ -12572,7 +12944,7 @@ func testBatchSetMDMAppleDeclarationsCaseChange(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 
 		// Read back and capture the declaration UUID.
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, teamID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, teamID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 1)
 		origUUID := profs[0].ProfileUUID
@@ -12606,7 +12978,7 @@ func testBatchSetMDMAppleDeclarationsCaseChange(t *testing.T, ds *Datastore) {
 
 		// Sub-test 1: case change preserves declaration UUID and updates name.
 		t.Run("preserves declaration UUID", func(t *testing.T) {
-			profs, _, err := ds.ListMDMConfigProfiles(ctx, teamID, fleet.ListOptions{})
+			profs, _, err := ds.ListMDMConfigProfiles(ctx, teamID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 			require.NoError(t, err)
 			require.Len(t, profs, 1, "expected exactly 1 declaration, got %d (duplicate created)", len(profs))
 			require.Equal(t, origUUID, profs[0].ProfileUUID, "declaration UUID should not change on name case change")
@@ -13122,7 +13494,7 @@ func testMDMAppleCustomActivations(t *testing.T, ds *Datastore) {
 	require.NotEmpty(t, stored.ActivationUUID)
 
 	// It comes back on the list endpoint, base64 is applied at the JSON layer.
-	profs, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.ListOptions{})
+	profs, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	var found bool
 	for _, p := range profs {
@@ -13678,6 +14050,16 @@ func testDeleteMDMAppleConfigProfileWithPolicyAutomation(t *testing.T, ds *Datas
 		Platform:    "darwin",
 		ProfileUUID: &profA.ProfileUUID,
 	})
+	require.NoError(t, err)
+	// a deleted policy lets go of its profile right away, before the cleanup that removes the policy runs
+	polB, err := ds.NewTeamPolicy(ctx, tm.ID, nil, fleet.PolicyPayload{
+		Name:        "resend B",
+		Query:       "SELECT 1;",
+		Platform:    "darwin",
+		ProfileUUID: &profB.ProfileUUID,
+	})
+	require.NoError(t, err)
+	_, err = ds.DeleteTeamPolicies(ctx, tm.ID, []uint{polB.ID})
 	require.NoError(t, err)
 
 	requireConflict := func(err error, wantMsg string) {
@@ -15033,6 +15415,22 @@ func testMDMAppleUpsertHostEnrolledSerial(t *testing.T, ds *Datastore) {
 	// and it finds its own host again on the next check-in
 	require.NoError(t, ds.MDMAppleUpsertHost(ctx, adue, fleet.PersonalEnrollmentTypeAccountDriven))
 	require.Equal(t, 1, countByUUID("enrollment-id"))
+
+	// nor matched by UUID to another device's host, e.g. a Windows host not enrolled in Apple MDM
+	windows, err := ds.NewHost(ctx, &fleet.Host{
+		Hostname: "windows", OsqueryHostID: new("windows-uuid"), NodeKey: new("windows"),
+		UUID: "windows-uuid", HardwareSerial: "windows-serial", HardwareModel: "Surface", Platform: "windows",
+	})
+	require.NoError(t, err)
+	err = ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+		UUID: windows.UUID, HardwareSerial: windows.UUID, HardwareModel: "iPhone14,5", Platform: "ios",
+	}, fleet.PersonalEnrollmentTypeAccountDriven)
+	require.ErrorAs(t, err, &conflictErr)
+	host, err = ds.HostLite(ctx, windows.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "windows", host.Platform)
+	assert.Equal(t, "windows-serial", host.HardwareSerial)
+	require.Equal(t, 1, countByUUID(windows.UUID))
 }
 
 func testNewAppleSCEPChallengeEnrolledSerial(t *testing.T, ds *Datastore) {
@@ -15095,44 +15493,840 @@ func testNewAppleSCEPChallengeEnrolledSerial(t *testing.T, ds *Datastore) {
 	require.NoError(t, newChallenge("other-uuid", enrolled.HardwareSerial))
 }
 
-func testGetAppleSerialEnrolledUnderAnotherUUID(t *testing.T, ds *Datastore) {
+func testRejectAppleMDMCheckin(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	requireConflict := func(err error) {
+		t.Helper()
+		_, ok := errors.AsType[*fleet.ConflictError](err)
+		require.True(t, ok, err)
+	}
+
+	t.Run("serial enrolled under another UUID", func(t *testing.T) {
+		enrolled, err := ds.NewHost(ctx, &fleet.Host{
+			Hostname: "enrolled", OsqueryHostID: new("enrolled-uuid"), NodeKey: new("enrolled"),
+			UUID: "enrolled-uuid", HardwareSerial: "enrolled-serial", Platform: "darwin",
+		})
+		require.NoError(t, err)
+		nanoEnroll(t, ds, enrolled, false)
+
+		requireConflict(ds.RejectAppleMDMCheckin(ctx, "other-uuid", "enrolled-serial", false, false))
+
+		// the enrolled device itself, a serial nobody has, and a check-in without a serial
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "enrolled-uuid", "enrolled-serial", false, false))
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "other-uuid", "unknown-serial", false, false))
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "other-uuid", "", false, false))
+
+		// a device with a host of its own is matched by its UUID
+		_, err = ds.NewHost(ctx, &fleet.Host{
+			Hostname: "own", OsqueryHostID: new("own-uuid"), NodeKey: new("own"),
+			UUID: "own-uuid", HardwareSerial: "enrolled-serial", Platform: "darwin",
+		})
+		require.NoError(t, err)
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "own-uuid", "enrolled-serial", false, false))
+
+		// once MDM is turned off, the serial is free
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE nano_enrollments SET enabled = 0 WHERE device_id = ?`, enrolled.UUID)
+			return err
+		})
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "other-uuid", "enrolled-serial", false, false))
+	})
+
+	t.Run("account-driven enrollment ID", func(t *testing.T) {
+		_, err := ds.NewHost(ctx, &fleet.Host{
+			Hostname: "windows", OsqueryHostID: new("windows-uuid"), NodeKey: new("windows"),
+			UUID: "windows-uuid", HardwareSerial: "windows-serial", Platform: "windows",
+		})
+		require.NoError(t, err)
+		require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+			UUID: "enrollment-id", HardwareSerial: "enrollment-id", HardwareModel: "iPhone14,5", Platform: "ios",
+		}, fleet.PersonalEnrollmentTypeAccountDriven))
+		// same UUID-equals-serial shape, but not an account-driven enrollment
+		require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+			UUID: "lookalike-id", HardwareSerial: "lookalike-id", HardwareModel: "iPhone14,5", Platform: "ios",
+		}, fleet.PersonalEnrollmentTypeManualProfile))
+
+		for id, taken := range map[string]bool{
+			"windows-uuid": true, "enrollment-id": false, "lookalike-id": true, "unknown-id": false,
+		} {
+			// the serial an account-driven enrollment claims is never matched
+			err := ds.RejectAppleMDMCheckin(ctx, id, "windows-serial", true, false)
+			if taken {
+				requireConflict(err)
+			} else {
+				require.NoError(t, err, id)
+			}
+		}
+	})
+}
+
+func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	createBuiltinLabels(t, ds)
+	agentFleet, err := ds.NewTeam(ctx, &fleet.Team{Name: "agent fleet"})
+	require.NoError(t, err)
+	abFleet, err := ds.NewTeam(ctx, &fleet.Team{Name: "apple business fleet"})
+	require.NoError(t, err)
+
+	agentEnroll := func(t *testing.T, hardwareUUID, osqueryIdentifier, serial string) *fleet.Host {
+		h, err := ds.EnrollOrbit(ctx,
+			fleet.WithEnrollOrbitMDMEnabled(true),
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{
+				HardwareUUID: hardwareUUID, OsqueryIdentifier: osqueryIdentifier, HardwareSerial: serial, Platform: "darwin",
+			}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+			fleet.WithEnrollOrbitTeamID(&agentFleet.ID),
+		)
+		require.NoError(t, err)
+		return h
+	}
+	// Taking a host from an agent needs the device's serial to be Apple-attested, as an ADE or OTA enrollment's is.
+	attested := fleet.WithMDMAppleSerialAttested(true)
+	mdmCheckin := func(t *testing.T, udid, serial string) {
+		require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+			UUID: udid, HardwareSerial: serial, HardwareModel: "MacBookPro18,3", Platform: "darwin",
+		}, fleet.PersonalEnrollmentTypeNone, attested))
+	}
+	type hostRow struct {
+		UUID          string  `db:"uuid"`
+		OsqueryHostID *string `db:"osquery_host_id"`
+		OrbitNodeKey  *string `db:"orbit_node_key"`
+		NodeKey       *string `db:"node_key"`
+		TeamID        *uint   `db:"team_id"`
+		DeviceTokens  int     `db:"device_tokens"`
+	}
+	load := func(t *testing.T, hostID uint) hostRow {
+		var row hostRow
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &row, `
+				SELECT uuid, osquery_host_id, orbit_node_key, node_key, team_id,
+					(SELECT COUNT(*) FROM host_device_auth WHERE host_id = h.id) AS device_tokens
+				FROM hosts h WHERE id = ?`, hostID)
+		})
+		return row
+	}
+	requireTaken := func(t *testing.T, row hostRow, udid string) {
+		t.Helper()
+		require.Equal(t, udid, row.UUID)
+		require.Equal(t, &udid, row.OsqueryHostID)
+		require.Nil(t, row.OrbitNodeKey)
+		require.Nil(t, row.NodeKey)
+		require.Zero(t, row.DeviceTokens)
+	}
+
+	t.Run("agent enrolled with the device's serial and another UUID", func(t *testing.T) {
+		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()
+		agent := agentEnroll(t, agentUUID, "", serial)
+		require.NoError(t, ds.SetOrUpdateDeviceAuthToken(ctx, agent.ID, uuid.NewString()))
+		// what an agent request in flight, or a cached host, holds when the device takes the host
+		stale, err := ds.Host(ctx, agent.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stale.OrbitNodeKey)
+
+		mdmCheckin(t, udid, serial)
+		row := load(t, agent.ID)
+		requireTaken(t, row, udid)
+		require.Equal(t, &agentFleet.ID, row.TeamID, "manual enrollment keeps the host's fleet")
+
+		// Saving it afterwards doesn't bring back the agent's UUID or node keys.
+		stale.Hostname = "stale-save"
+		require.NoError(t, ds.UpdateHost(ctx, stale))
+		requireTaken(t, load(t, agent.ID), udid)
+		saved, err := ds.Host(ctx, agent.ID)
+		require.NoError(t, err)
+		require.NotEqual(t, "stale-save", saved.Hostname)
+
+		// The agent enrolling again gets a host of its own and leaves the device's alone.
+		again := agentEnroll(t, agentUUID, "", serial)
+		require.NotEqual(t, agent.ID, again.ID)
+		requireTaken(t, load(t, agent.ID), udid)
+	})
+
+	t.Run("agent enrolled with the device's UUID as its osquery identifier", func(t *testing.T) {
+		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()
+		agent := agentEnroll(t, agentUUID, udid, "")
+		require.NoError(t, ds.SetOrUpdateDeviceAuthToken(ctx, agent.ID, uuid.NewString()))
+
+		mdmCheckin(t, udid, serial)
+		row := load(t, agent.ID)
+		requireTaken(t, row, udid)
+		require.Equal(t, &agentFleet.ID, row.TeamID, "manual enrollment keeps the host's fleet")
+
+		// Once the device enrolls in MDM, the agent can't get the host back with the same identifier.
+		host, err := ds.Host(ctx, agent.ID)
+		require.NoError(t, err)
+		nanoEnroll(t, ds, host, false)
+		_, err = ds.EnrollOrbit(ctx,
+			fleet.WithEnrollOrbitMDMEnabled(true),
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: agentUUID, OsqueryIdentifier: udid, Platform: "darwin"}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+		)
+		var rejected *fleet.EnrollmentRejectedError
+		require.ErrorAs(t, err, &rejected)
+		require.Equal(t, fleet.EnrollmentRejectedUUIDOfAnotherMDMHost, rejected.Reason)
+		require.Equal(t, &agent.ID, rejected.HostID)
+		_, err = ds.EnrollOsquery(ctx,
+			fleet.WithEnrollOsqueryMDMEnabled(true),
+			fleet.WithEnrollOsqueryHostID(udid),
+			fleet.WithEnrollOsqueryHardwareUUID(agentUUID),
+			fleet.WithEnrollOsqueryNodeKey(uuid.NewString()),
+		)
+		require.ErrorAs(t, err, &rejected)
+		requireTaken(t, load(t, agent.ID), udid)
+
+		// the device's own fleetd still enrolls
+		own := agentEnroll(t, udid, "", serial)
+		require.Equal(t, agent.ID, own.ID)
+	})
+
+	t.Run("what the agent reported is cleared", func(t *testing.T) {
+		serial, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString()
+		agent := agentEnroll(t, uuid.NewString(), "", serial)
+		dynamic, err := ds.NewLabel(ctx, &fleet.Label{Name: "dynamic-" + uuid.NewString()[:8], Query: "SELECT 1"})
+		require.NoError(t, err)
+		reported := time.Now().UTC().Truncate(time.Second)
+		agentHost, err := ds.Host(ctx, agent.ID)
+		require.NoError(t, err)
+		require.NoError(t, ds.RecordLabelQueryExecutions(ctx, agentHost, map[uint]*bool{dynamic.ID: new(true)}, reported, false))
+		_, err = ds.UpdateHostSoftware(ctx, agent.ID, []fleet.Software{{Name: "agent-app", Version: "1.0", Source: "apps"}})
+		require.NoError(t, err)
+		_, err = ds.SetOrUpdateHostDiskEncryptionKey(ctx, &fleet.Host{ID: agent.ID, Platform: "darwin"}, "agent-key", "", nil)
+		require.NoError(t, err)
+		report, err := ds.NewQuery(ctx, &fleet.Query{Name: "report-" + uuid.NewString()[:8], Query: "SELECT 1", Saved: true, Logging: fleet.LoggingSnapshot})
+		require.NoError(t, err)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO query_results (query_id, host_id, last_fetched) VALUES (?, ?, NOW())`, report.ID, agent.ID)
+			return err
+		})
+
+		// the device is an iPhone, whatever platform the agent reported
+		require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+			UUID: udid, HardwareSerial: serial, HardwareModel: "iPhone14,5", Platform: "ios",
+		}, fleet.PersonalEnrollmentTypeNone, attested))
+		requireTaken(t, load(t, agent.ID), udid)
+
+		count := func(stmt string) int {
+			var n int
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error { return sqlx.GetContext(ctx, q, &n, stmt, agent.ID) })
+			return n
+		}
+		require.Zero(t, count(`SELECT COUNT(*) FROM host_software WHERE host_id = ?`))
+		require.Zero(t, count(`SELECT COUNT(*) FROM host_disk_encryption_keys WHERE host_id = ?`))
+		require.Zero(t, count(`SELECT COUNT(*) FROM query_results WHERE host_id = ?`))
+		var labels []string
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &labels,
+				`SELECT l.name FROM label_membership lm JOIN labels l ON l.id = lm.label_id WHERE lm.host_id = ? ORDER BY l.name`, agent.ID)
+		})
+		require.Equal(t, []string{fleet.BuiltinLabelNameAllHosts, fleet.BuiltinLabelIOS}, labels)
+		host, err := ds.Host(ctx, agent.ID)
+		require.NoError(t, err)
+		require.True(t, host.LabelUpdatedAt.Before(reported))
+		require.True(t, host.PolicyUpdatedAt.Before(reported))
+	})
+
+	t.Run("agent with a host identity certificate", func(t *testing.T) {
+		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()
+		agent := agentEnroll(t, agentUUID, "", serial)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			res, err := q.ExecContext(ctx, `INSERT INTO host_identity_scep_serials () VALUES ()`)
+			if err != nil {
+				return err
+			}
+			certSerial, err := res.LastInsertId()
+			if err != nil {
+				return err
+			}
+			_, err = q.ExecContext(ctx, `
+				INSERT INTO host_identity_scep_certificates (serial, host_id, name, not_valid_before, not_valid_after, certificate_pem, public_key_raw)
+				VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				certSerial, agent.ID, agentUUID, time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour), "-----BEGIN CERTIFICATE-----", []byte{0x04})
+			return err
+		})
+
+		mdmCheckin(t, udid, serial)
+		requireTaken(t, load(t, agent.ID), udid)
+		var unrevoked int
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &unrevoked,
+				`SELECT COUNT(*) FROM host_identity_scep_certificates WHERE host_id = ? AND revoked = 0`, agent.ID)
+		})
+		require.Zero(t, unrevoked)
+
+		// the device's own fleetd enrolls without the agent's certificate
+		own := agentEnroll(t, udid, "", serial)
+		require.Equal(t, agent.ID, own.ID)
+	})
+
+	t.Run("device presenting another machine's osquery identifier", func(t *testing.T) {
+		// fleetd that uses an instance ID as its osquery identifier, on another machine
+		instanceID, victimSerial := uuid.NewString(), "SERIAL-"+uuid.NewString()[:8]
+		victim := agentEnroll(t, uuid.NewString(), instanceID, victimSerial)
+		before := load(t, victim.ID)
+		var conflict *fleet.ConflictError
+
+		// an attested device with its own serial presents the instance ID as its UDID
+		deviceSerial := "SERIAL-" + uuid.NewString()[:8]
+		require.ErrorAs(t, ds.RejectAppleMDMCheckin(ctx, instanceID, deviceSerial, false, true), &conflict)
+		err := ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+			UUID: instanceID, HardwareSerial: deviceSerial, HardwareModel: "MacBookPro18,3", Platform: "darwin",
+		}, fleet.PersonalEnrollmentTypeNone, attested)
+		require.ErrorAs(t, err, &conflict)
+		_, err = ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, &abFleet.ID, "",
+			fleet.MDMAppleMachineInfo{UDID: instanceID, Serial: deviceSerial, Product: "MacBookPro18,3"}, fleet.PersonalEnrollmentTypeNone, attested)
+		require.ErrorAs(t, err, &conflict)
+		require.Equal(t, before, load(t, victim.ID))
+	})
+
+	t.Run("device whose serial isn't attested", func(t *testing.T) {
+		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()
+		agent := agentEnroll(t, agentUUID, "", serial)
+		before := load(t, agent.ID)
+		var conflict *fleet.ConflictError
+
+		require.ErrorAs(t, ds.RejectAppleMDMCheckin(ctx, udid, serial, false, false), &conflict)
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, udid, serial, false, true))
+		err := ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+			UUID: udid, HardwareSerial: serial, HardwareModel: "MacBookPro18,3", Platform: "darwin",
+		}, fleet.PersonalEnrollmentTypeNone)
+		require.ErrorAs(t, err, &conflict)
+		_, err = ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, &abFleet.ID, "",
+			fleet.MDMAppleMachineInfo{UDID: udid, Serial: serial, Product: "MacBookPro18,3"}, fleet.PersonalEnrollmentTypeNone)
+		require.ErrorAs(t, err, &conflict)
+		require.Equal(t, before, load(t, agent.ID))
+	})
+
+	t.Run("assigned in Apple Business", func(t *testing.T) {
+		serial, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString()
+		agent := agentEnroll(t, uuid.NewString(), "", serial)
+		tok, err := ds.InsertABMToken(ctx, &fleet.ABMToken{
+			OrganizationName: uuid.NewString(), EncryptedToken: []byte(uuid.NewString()), RenewAt: time.Now().Add(24 * time.Hour),
+			MacOSDefaultTeamID: &abFleet.ID,
+		})
+		require.NoError(t, err)
+		require.NoError(t, ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*agent}, tok.ID, map[uint]time.Time{}))
+
+		mdmCheckin(t, udid, serial)
+		row := load(t, agent.ID)
+		requireTaken(t, row, udid)
+		require.Equal(t, &abFleet.ID, row.TeamID)
+	})
+
+	t.Run("agent enrolled without a UUID", func(t *testing.T) {
+		serial, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString()
+		agent, err := ds.EnrollOsquery(ctx,
+			fleet.WithEnrollOsqueryMDMEnabled(true),
+			fleet.WithEnrollOsqueryHostID(uuid.NewString()),
+			fleet.WithEnrollOsqueryHardwareSerial(serial),
+			fleet.WithEnrollOsqueryNodeKey(uuid.NewString()),
+		)
+		require.NoError(t, err)
+		require.Empty(t, agent.UUID)
+		// as osquery's first detail results report it
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE hosts SET platform = 'darwin' WHERE id = ?`, agent.ID)
+			return err
+		})
+
+		mdmCheckin(t, udid, serial)
+		requireTaken(t, load(t, agent.ID), udid)
+	})
+
+	otaEnroll := func(t *testing.T, udid, serial string, teamID *uint) {
+		_, err := ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, teamID, "",
+			fleet.MDMAppleMachineInfo{UDID: udid, Serial: serial, Product: "MacBookPro18,3"}, fleet.PersonalEnrollmentTypeNone, attested)
+		require.NoError(t, err)
+	}
+
+	t.Run("profile-based enrollment over an agent matched by identifier", func(t *testing.T) {
+		// the agent reported the device's UDID as its osquery identifier, and no serial
+		serial, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString()
+		agent := agentEnroll(t, uuid.NewString(), udid, "")
+
+		otaEnroll(t, udid, serial, &abFleet.ID)
+		mdmCheckin(t, udid, serial)
+		row := load(t, agent.ID)
+		requireTaken(t, row, udid)
+		require.Equal(t, &abFleet.ID, row.TeamID)
+		var hosts []uint
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &hosts, `SELECT id FROM hosts WHERE uuid = ? OR hardware_serial = ?`, udid, serial)
+		})
+		require.Equal(t, []uint{agent.ID}, hosts, "one host for the device")
+	})
+
+	t.Run("profile-based enrollment", func(t *testing.T) {
+		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()
+		agent := agentEnroll(t, agentUUID, "", serial)
+		require.NoError(t, ds.SetOrUpdateDeviceAuthToken(ctx, agent.ID, uuid.NewString()))
+
+		otaEnroll(t, udid, serial, &abFleet.ID)
+		row := load(t, agent.ID)
+		requireTaken(t, row, udid)
+		require.Equal(t, &abFleet.ID, row.TeamID, "the enroll secret's fleet")
+
+		// the device's first check-in after it lands on the same host
+		mdmCheckin(t, udid, serial)
+		requireTaken(t, load(t, agent.ID), udid)
+	})
+
+	t.Run("fleetd that enrolled first on the device keeps the host", func(t *testing.T) {
+		for name, osqueryIdentifier := range map[string]string{"hardware UUID": "", "instance ID": uuid.NewString()} {
+			t.Run(name, func(t *testing.T) {
+				serial, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString()
+				agent := agentEnroll(t, udid, osqueryIdentifier, serial)
+				before := load(t, agent.ID)
+
+				otaEnroll(t, udid, serial, &abFleet.ID)
+				mdmCheckin(t, udid, serial)
+				after := load(t, agent.ID)
+				require.Equal(t, before.OsqueryHostID, after.OsqueryHostID)
+				require.Equal(t, before.OrbitNodeKey, after.OrbitNodeKey)
+				require.Equal(t, before.NodeKey, after.NodeKey)
+				require.Equal(t, &agentFleet.ID, after.TeamID)
+			})
+		}
+
+		// matched by serial, since the instance ID isn't the UDID, and only the letter case of the UUID differs
+		t.Run("UUID in another letter case", func(t *testing.T) {
+			serial, udid := "SERIAL-"+uuid.NewString()[:8], strings.ToUpper(uuid.NewString())
+			agent := agentEnroll(t, strings.ToLower(udid), uuid.NewString(), serial)
+			before := load(t, agent.ID)
+
+			otaEnroll(t, udid, serial, &abFleet.ID)
+			mdmCheckin(t, udid, serial)
+			after := load(t, agent.ID)
+			require.Equal(t, before.OsqueryHostID, after.OsqueryHostID)
+			require.Equal(t, before.OrbitNodeKey, after.OrbitNodeKey)
+			require.Equal(t, before.NodeKey, after.NodeKey)
+			require.Equal(t, &agentFleet.ID, after.TeamID)
+		})
+	})
+}
+
+func testHostDEPAssignmentsDeviceFamily(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	tok, err := ds.InsertABMToken(ctx, &fleet.ABMToken{OrganizationName: "org1", EncryptedToken: []byte("token"), RenewAt: time.Now()})
+	require.NoError(t, err)
+	otherTok, err := ds.InsertABMToken(ctx, &fleet.ABMToken{OrganizationName: "org2", EncryptedToken: []byte("token"), RenewAt: time.Now()})
+	require.NoError(t, err)
+
+	newDEPHost := func(serial string, tokenID uint) *fleet.Host {
+		h, err := ds.NewHost(ctx, &fleet.Host{
+			Hostname:       serial,
+			HardwareSerial: serial,
+			UUID:           "uuid-" + serial,
+			OsqueryHostID:  new("osquery-" + serial),
+			NodeKey:        new("nodekey-" + serial),
+			Platform:       "darwin",
+		})
+		require.NoError(t, err)
+		require.NoError(t, ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*h}, tokenID, nil))
+		return h
+	}
+	tv := newDEPHost("tv1", tok.ID)
+	mac := newDEPHost("mac1", tok.ID)
+	otherTokenTV := newDEPHost("tv2", otherTok.ID)
+
+	family := func(h *fleet.Host) *string {
+		assignments, err := ds.GetHostDEPAssignmentsBySerial(ctx, h.HardwareSerial)
+		require.NoError(t, err)
+		require.Len(t, assignments, 1)
+		byID, err := ds.GetHostDEPAssignment(ctx, h.ID)
+		require.NoError(t, err)
+		require.Equal(t, assignments[0].DeviceFamily, byID.DeviceFamily)
+		require.Equal(t, assignments[0].DeviceFamily != nil && *assignments[0].DeviceFamily == fleet.DEPDeviceFamilyAppleTV, assignments[0].IsAppleTV())
+		return assignments[0].DeviceFamily
+	}
+	require.Nil(t, family(tv))
+
+	// only the token's own assignments are updated
+	require.NoError(t, ds.SetHostDEPAssignmentsDeviceFamily(ctx, tok.ID, fleet.DEPDeviceFamilyAppleTV, []string{"tv1", "tv2", "unknown"}))
+	require.NoError(t, ds.SetHostDEPAssignmentsDeviceFamily(ctx, tok.ID, "Mac", []string{"mac1"}))
+	require.NoError(t, ds.SetHostDEPAssignmentsDeviceFamily(ctx, tok.ID, "Mac", nil))
+	require.Equal(t, new(fleet.DEPDeviceFamilyAppleTV), family(tv))
+	require.Equal(t, new("Mac"), family(mac))
+	require.Nil(t, family(otherTokenTV))
+
+	serials, err := ds.ListDEPSerialsWithDeviceFamily(ctx, fleet.DEPDeviceFamilyAppleTV, []string{"tv1", "tv2", "mac1", "unknown"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"tv1"}, serials)
+	serials, err = ds.ListDEPSerialsWithDeviceFamily(ctx, fleet.DEPDeviceFamilyAppleTV, nil)
+	require.NoError(t, err)
+	require.Empty(t, serials)
+
+	// a later sync that re-creates the assignment keeps the device family
+	require.NoError(t, ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*tv}, tok.ID, nil))
+	require.Equal(t, new(fleet.DEPDeviceFamilyAppleTV), family(tv))
+
+	// a device removed from Apple Business is no longer listed
+	require.NoError(t, ds.DeleteHostDEPAssignments(ctx, tok.ID, []string{"tv1"}))
+	serials, err = ds.ListDEPSerialsWithDeviceFamily(ctx, fleet.DEPDeviceFamilyAppleTV, []string{"tv1"})
+	require.NoError(t, err)
+	require.Empty(t, serials)
+}
+
+func testMDMAppleSetupAssistantTvOSProfileUUID(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	const org = "org1"
+	_, err := ds.InsertABMToken(ctx, &fleet.ABMToken{OrganizationName: org, EncryptedToken: []byte("token"), RenewAt: time.Now()})
+	require.NoError(t, err)
+	tm, err := ds.NewTeam(ctx, &fleet.Team{Name: "tvos-profile-team"})
+	require.NoError(t, err)
+
+	for _, custom := range []bool{false, true} {
+		for _, teamID := range []*uint{nil, &tm.ID} {
+			t.Run(fmt.Sprintf("custom=%t team=%t", custom, teamID != nil), func(t *testing.T) {
+				setMain := func(profileUUID string) {
+					if custom {
+						require.NoError(t, ds.SetMDMAppleSetupAssistantProfileUUID(ctx, teamID, profileUUID, org))
+						return
+					}
+					require.NoError(t, ds.SetMDMAppleDefaultSetupAssistantProfileUUID(ctx, teamID, profileUUID, org))
+				}
+
+				// nothing registered for the token yet
+				_, err := ds.GetMDMAppleSetupAssistantTvOSProfileUUID(ctx, teamID, custom, org)
+				require.True(t, fleet.IsNotFound(err), err)
+
+				if custom {
+					_, err := ds.SetOrUpdateMDMAppleSetupAssistant(ctx, &fleet.MDMAppleSetupAssistant{
+						TeamID: teamID, Name: "asst", Profile: json.RawMessage(`{"profile_name": "asst"}`),
+					})
+					require.NoError(t, err)
+				}
+				setMain("main-1")
+
+				got, err := ds.GetMDMAppleSetupAssistantTvOSProfileUUID(ctx, teamID, custom, org)
+				require.NoError(t, err)
+				require.Nil(t, got)
+
+				require.NoError(t, ds.SetMDMAppleSetupAssistantTvOSProfileUUID(ctx, teamID, custom, "main-1", "tvos-1", org))
+				got, err = ds.GetMDMAppleSetupAssistantTvOSProfileUUID(ctx, teamID, custom, org)
+				require.NoError(t, err)
+				require.Equal(t, new("tvos-1"), got)
+
+				// "same profile as everyone else" is distinct from "not worked out yet"
+				require.NoError(t, ds.SetMDMAppleSetupAssistantTvOSProfileUUID(ctx, teamID, custom, "main-1", "", org))
+				got, err = ds.GetMDMAppleSetupAssistantTvOSProfileUUID(ctx, teamID, custom, org)
+				require.NoError(t, err)
+				require.Equal(t, new(""), got)
+
+				// re-registering the profile discards it
+				setMain("main-2")
+				got, err = ds.GetMDMAppleSetupAssistantTvOSProfileUUID(ctx, teamID, custom, org)
+				require.NoError(t, err)
+				require.Nil(t, got)
+
+				// a value worked out from the replaced profile isn't stored
+				for _, stale := range []string{"", "tvos-1"} {
+					require.NoError(t, ds.SetMDMAppleSetupAssistantTvOSProfileUUID(ctx, teamID, custom, "main-1", stale, org))
+					got, err = ds.GetMDMAppleSetupAssistantTvOSProfileUUID(ctx, teamID, custom, org)
+					require.NoError(t, err)
+					require.Nil(t, got)
+				}
+
+				require.NoError(t, ds.SetMDMAppleSetupAssistantTvOSProfileUUID(ctx, teamID, custom, "main-2", "tvos-2", org))
+				got, err = ds.GetMDMAppleSetupAssistantTvOSProfileUUID(ctx, teamID, custom, org)
+				require.NoError(t, err)
+				require.Equal(t, new("tvos-2"), got)
+			})
+		}
+	}
+}
+
+func testMDMAppleUpsertHostMacToTvOS(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	createBuiltinLabels(t, ds)
+
+	labelNames := func(hostID uint) []string {
+		labels, err := ds.ListLabelsForHost(ctx, hostID)
+		require.NoError(t, err)
+		names := make([]string, 0, len(labels))
+		for _, l := range labels {
+			names = append(names, l.Name)
+		}
+		return names
+	}
+
+	host := &fleet.Host{UUID: "tv-uuid", HardwareSerial: "tv-serial", HardwareModel: "AppleTV14,1", Platform: "darwin"}
+	require.NoError(t, ds.MDMAppleUpsertHost(ctx, host, fleet.PersonalEnrollmentTypeNone))
+	stored, err := ds.HostByIdentifier(ctx, "tv-serial")
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"All Hosts", "macOS"}, labelNames(stored.ID))
+
+	host.Platform = "tvos"
+	require.NoError(t, ds.MDMAppleUpsertHost(ctx, host, fleet.PersonalEnrollmentTypeNone))
+	stored, err = ds.HostByIdentifier(ctx, "tv-serial")
+	require.NoError(t, err)
+	require.Equal(t, "tvos", stored.Platform)
+	require.ElementsMatch(t, []string{"All Hosts", fleet.BuiltinLabelTvOS}, labelNames(stored.ID))
+}
+
+type appleStatusRollupRow struct {
+	Status    string `db:"status"`
+	FileVault string `db:"filevault_status"`
+}
+
+// readAppleStatusRollups returns the host_mdm_apple_profiles_status and host_mdm_apple_declarations_status rows keyed by host
+// UUID, read directly from the tables (no reconcile).
+func readAppleStatusRollups(t *testing.T, ds *Datastore) (profiles map[string]appleStatusRollupRow, decls map[string]string) {
+	profiles, decls = map[string]appleStatusRollupRow{}, map[string]string{}
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		var profRows []struct {
+			HostUUID string `db:"host_uuid"`
+			appleStatusRollupRow
+		}
+		if err := sqlx.SelectContext(t.Context(), q, &profRows,
+			`SELECT host_uuid, status, filevault_status FROM host_mdm_apple_profiles_status`); err != nil {
+			return err
+		}
+		for _, r := range profRows {
+			profiles[r.HostUUID] = r.appleStatusRollupRow
+		}
+		var declRows []struct {
+			HostUUID string `db:"host_uuid"`
+			Status   string `db:"status"`
+		}
+		if err := sqlx.SelectContext(t.Context(), q, &declRows,
+			`SELECT host_uuid, status FROM host_mdm_apple_declarations_status`); err != nil {
+			return err
+		}
+		for _, r := range declRows {
+			decls[r.HostUUID] = r.Status
+		}
+		return nil
+	})
+	return profiles, decls
+}
+
+// testAppleMDMStatusRollups verifies that the per-host Apple profile and declaration status rollups are maintained
+// INCREMENTALLY by the real write paths, with no reconcile.
+func testAppleMDMStatusRollups(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 
-	enrolled, err := ds.NewHost(ctx, &fleet.Host{
-		Hostname: "enrolled", OsqueryHostID: new("enrolled-uuid"), NodeKey: new("enrolled"),
-		UUID: "enrolled-uuid", HardwareSerial: "enrolled-serial", Platform: "darwin",
-	})
-	require.NoError(t, err)
-	nanoEnroll(t, ds, enrolled, false)
+	ds.testSynchronousAppleRollupDispatch = true
+	t.Cleanup(func() { ds.testSynchronousAppleRollupDispatch = false })
 
-	got, err := ds.GetAppleSerialEnrolledUnderAnotherUUID(ctx, "enrolled-serial", "other-uuid")
+	ac, err := ds.AppConfig(ctx)
 	require.NoError(t, err)
-	require.Equal(t, "enrolled-uuid", got)
+	setAppConfigDiskEncryptionForTest(ac, false)
+	require.NoError(t, ds.SaveAppConfig(ctx, ac))
 
-	// the enrolled device itself, and a serial nobody has
-	got, err = ds.GetAppleSerialEnrolledUnderAnotherUUID(ctx, "enrolled-serial", "enrolled-uuid")
-	require.NoError(t, err)
-	require.Empty(t, got)
-	got, err = ds.GetAppleSerialEnrolledUnderAnotherUUID(ctx, "unknown-serial", "other-uuid")
-	require.NoError(t, err)
-	require.Empty(t, got)
+	newEnrolledMacHost := func(t *testing.T, name string) *fleet.Host {
+		h := newTestHostWithPlatform(t, ds, name, "darwin", nil)
+		nanoEnrollAndSetHostMDMData(t, ds, h, false)
+		return h
+	}
+	profileStatus := func(t *testing.T, hostUUID string) (appleStatusRollupRow, bool) {
+		profs, _ := readAppleStatusRollups(t, ds)
+		r, ok := profs[hostUUID]
+		return r, ok
+	}
+	declStatus := func(t *testing.T, hostUUID string) (string, bool) {
+		_, decls := readAppleStatusRollups(t, ds)
+		s, ok := decls[hostUUID]
+		return s, ok
+	}
+	requireProfileStatus := func(t *testing.T, hostUUID string, status, filevault fleet.MDMDeliveryStatus) {
+		t.Helper()
+		got, ok := profileStatus(t, hostUUID)
+		require.True(t, ok, "missing profiles rollup row")
+		require.Equal(t, appleStatusRollupRow{Status: string(status), FileVault: string(filevault)}, got)
+	}
+	requireDeclStatus := func(t *testing.T, hostUUID string, status fleet.MDMDeliveryStatus) {
+		t.Helper()
+		got, ok := declStatus(t, hostUUID)
+		require.True(t, ok, "missing declarations rollup row")
+		require.Equal(t, string(status), got)
+	}
+	assertSummary := func(t *testing.T, expected fleet.MDMProfilesSummary) {
+		t.Helper()
+		ps, err := ds.GetMDMAppleProfilesSummary(ctx, nil)
+		require.NoError(t, err)
+		require.Equal(t, expected, *ps)
+	}
+	newProfile := func(t *testing.T, name string) *fleet.MDMAppleConfigProfile {
+		p, err := ds.NewMDMAppleConfigProfile(ctx, *configProfileForTest(t, name, "com.test."+name, uuid.NewString()), nil)
+		require.NoError(t, err)
+		return p
+	}
+	ack := func(t *testing.T, h *fleet.Host, p *fleet.MDMAppleConfigProfile, op fleet.MDMOperationType, status fleet.MDMDeliveryStatus) {
+		// upsertHostCPs stores an empty command_uuid, which is what the ack matches on.
+		require.NoError(t, ds.UpdateOrDeleteHostMDMAppleProfile(ctx, &fleet.HostMDMAppleProfile{
+			HostUUID: h.UUID, ProfileUUID: p.ProfileUUID, OperationType: op, Status: &status,
+		}))
+	}
 
-	// a device with a host of its own is matched by its UUID
-	_, err = ds.NewHost(ctx, &fleet.Host{
-		Hostname: "own", OsqueryHostID: new("own-uuid"), NodeKey: new("own"),
-		UUID: "own-uuid", HardwareSerial: "enrolled-serial", Platform: "darwin",
-	})
-	require.NoError(t, err)
-	got, err = ds.GetAppleSerialEnrolledUnderAnotherUUID(ctx, "enrolled-serial", "own-uuid")
-	require.NoError(t, err)
-	require.Empty(t, got)
+	hostA := newEnrolledMacHost(t, "rollup-a")
+	hostB := newEnrolledMacHost(t, "rollup-b")
+	p1 := newProfile(t, "p1")
+	p2 := newProfile(t, "p2")
+	const none = fleet.MDMDeliveryStatus("")
 
-	// once MDM is turned off, the serial is free
-	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(ctx, `UPDATE nano_enrollments SET enabled = 0 WHERE device_id = ?`, enrolled.UUID)
-		return err
-	})
-	got, err = ds.GetAppleSerialEnrolledUnderAnotherUUID(ctx, "enrolled-serial", "other-uuid")
+	// 1) BulkUpsertMDMAppleHostProfiles: hostA pending, hostB verified.
+	upsertHostCPs([]*fleet.Host{hostA}, []*fleet.MDMAppleConfigProfile{p1}, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryPending, ctx, ds, t)
+	upsertHostCPs([]*fleet.Host{hostB}, []*fleet.MDMAppleConfigProfile{p1}, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified, ctx, ds, t)
+	requireProfileStatus(t, hostA.UUID, fleet.MDMDeliveryPending, none)
+	requireProfileStatus(t, hostB.UUID, fleet.MDMDeliveryVerified, none)
+	assertSummary(t, fleet.MDMProfilesSummary{Pending: 1, Verified: 1})
+
+	// 2) Device ack (UpdateOrDeleteHostMDMAppleProfile) moves hostA to verifying.
+	ack(t, hostA, p1, fleet.MDMOperationTypeInstall, fleet.MDMDeliveryVerifying)
+	requireProfileStatus(t, hostA.UUID, fleet.MDMDeliveryVerifying, none)
+	assertSummary(t, fleet.MDMProfilesSummary{Verifying: 1, Verified: 1})
+
+	// 3) The FileVault profile lands in its own bucket and leaves the other-profiles bucket alone.
+	fv := &fleet.MDMAppleConfigProfile{ProfileUUID: "a" + uuid.NewString(), Identifier: mobileconfig.FleetFileVaultPayloadIdentifier, Name: "FileVault"}
+	upsertHostCPs([]*fleet.Host{hostB}, []*fleet.MDMAppleConfigProfile{fv}, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryFailed, ctx, ds, t)
+	requireProfileStatus(t, hostB.UUID, fleet.MDMDeliveryVerified, fleet.MDMDeliveryFailed)
+
+	// 4) Single resend (ResendHostMDMProfile) sets status NULL, which counts as pending.
+	require.NoError(t, ds.ResendHostMDMProfile(ctx, hostB.UUID, p1.ProfileUUID))
+	requireProfileStatus(t, hostB.UUID, fleet.MDMDeliveryPending, fleet.MDMDeliveryFailed)
+
+	// 5) Batch resend (BatchResendMDMProfileToHosts, async dispatch): both hosts' failed p2 goes back to pending.
+	upsertHostCPs([]*fleet.Host{hostA, hostB}, []*fleet.MDMAppleConfigProfile{p2}, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryFailed, ctx, ds, t)
+	requireProfileStatus(t, hostA.UUID, fleet.MDMDeliveryFailed, none)
+	resent, err := ds.BatchResendMDMProfileToHosts(ctx, p2.ProfileUUID, fleet.BatchResendMDMProfileFilters{ProfileStatus: fleet.MDMDeliveryFailed})
 	require.NoError(t, err)
-	require.Empty(t, got)
+	require.EqualValues(t, 2, resent)
+	requireProfileStatus(t, hostA.UUID, fleet.MDMDeliveryPending, none)
+	requireProfileStatus(t, hostB.UUID, fleet.MDMDeliveryPending, fleet.MDMDeliveryFailed)
+
+	// 6) Deleting p2 (DeleteMDMAppleConfigProfile, async dispatch) drops its unsent rows: hostA recomputes back to verifying.
+	require.NoError(t, ds.DeleteMDMAppleConfigProfile(ctx, p2.ProfileUUID))
+	requireProfileStatus(t, hostA.UUID, fleet.MDMDeliveryVerifying, none)
+
+	// 7) Queued removal (QueueHostMDMAppleProfileRemoval) is pending; acking it deletes hostA's last row and its rollup row.
+	require.NoError(t, ds.QueueHostMDMAppleProfileRemoval(ctx, hostA.UUID, p1.ProfileUUID))
+	requireProfileStatus(t, hostA.UUID, fleet.MDMDeliveryPending, none)
+	ack(t, hostA, p1, fleet.MDMOperationTypeRemove, fleet.MDMDeliveryVerified)
+	_, ok := profileStatus(t, hostA.UUID)
+	require.False(t, ok, "profiles rollup row should be removed with the host's last profile")
+
+	// 8) Declarations (BulkUpsertMDMAppleHostDeclarations); the reserved OS updates declaration is excluded.
+	decl, err := ds.NewMDMAppleDeclaration(ctx, declForTest("D1", "D1", "foo"), nil)
+	require.NoError(t, err)
+	declRow := func(h *fleet.Host, declUUID, name string, status fleet.MDMDeliveryStatus) *fleet.MDMAppleHostDeclaration {
+		sum := md5.Sum([]byte(declUUID)) // nolint:gosec // test token only
+		return &fleet.MDMAppleHostDeclaration{
+			HostUUID: h.UUID, DeclarationUUID: declUUID, Name: name, Identifier: "id-" + name,
+			Status: &status, OperationType: fleet.MDMOperationTypeInstall, Token: string(sum[:]),
+		}
+	}
+	require.NoError(t, ds.BulkUpsertMDMAppleHostDeclarations(ctx, []*fleet.MDMAppleHostDeclaration{
+		declRow(hostA, decl.DeclarationUUID, decl.Name, fleet.MDMDeliveryVerified),
+		declRow(hostB, decl.DeclarationUUID, decl.Name, fleet.MDMDeliveryPending),
+		declRow(hostB, "d"+uuid.NewString(), fleetmdm.FleetMacOSUpdatesProfileName, fleet.MDMDeliveryFailed),
+	}))
+	requireDeclStatus(t, hostA.UUID, fleet.MDMDeliveryVerified)
+	requireDeclStatus(t, hostB.UUID, fleet.MDMDeliveryPending)
+
+	// 9) SetHostMDMAppleDeclarationStatus and the declaration resend path.
+	require.NoError(t, ds.SetHostMDMAppleDeclarationStatus(ctx, hostB.UUID, decl.DeclarationUUID, &fleet.MDMDeliveryVerified, "", nil))
+	requireDeclStatus(t, hostB.UUID, fleet.MDMDeliveryVerified)
+	require.NoError(t, ds.ResendHostMDMProfile(ctx, hostB.UUID, decl.DeclarationUUID))
+	requireDeclStatus(t, hostB.UUID, fleet.MDMDeliveryPending)
+
+	// 10) Deleting the declaration (DeleteMDMAppleDeclaration, async dispatch): hostA's verified row flips to a pending remove;
+	// hostB's unsent (NULL) row is updated too, and the reserved declaration still doesn't count.
+	require.NoError(t, ds.DeleteMDMAppleDeclaration(ctx, decl.DeclarationUUID))
+	requireDeclStatus(t, hostA.UUID, fleet.MDMDeliveryPending)
+
+	// 11) MDMTurnOff and DeleteHost remove both rollup rows.
+	_, _, err = ds.MDMTurnOff(ctx, hostA.UUID)
+	require.NoError(t, err)
+	require.NoError(t, ds.DeleteHost(ctx, hostB.ID))
+	profs, decls := readAppleStatusRollups(t, ds)
+	for _, h := range []*fleet.Host{hostA, hostB} {
+		require.NotContains(t, profs, h.UUID)
+		require.NotContains(t, decls, h.UUID)
+	}
+
+	// 12) A reconcile over the incrementally maintained state changes nothing.
+	hostC := newEnrolledMacHost(t, "rollup-c")
+	upsertHostCPs([]*fleet.Host{hostC}, []*fleet.MDMAppleConfigProfile{p1}, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryFailed, ctx, ds, t)
+	profsBefore, declsBefore := readAppleStatusRollups(t, ds)
+	require.NoError(t, ds.ReconcileAppleMDMStatusRollups(ctx))
+	profsAfter, declsAfter := readAppleStatusRollups(t, ds)
+	require.Equal(t, profsBefore, profsAfter)
+	require.Equal(t, declsBefore, declsAfter)
+
+	// 13) The production async dispatch (goroutine, detached context) converges on its own.
+	ds.testSynchronousAppleRollupDispatch = false
+	resent, err = ds.BatchResendMDMProfileToHosts(ctx, p1.ProfileUUID, fleet.BatchResendMDMProfileFilters{ProfileStatus: fleet.MDMDeliveryFailed})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, resent)
+	require.Eventually(t, func() bool {
+		r, ok := profileStatus(t, hostC.UUID)
+		return ok && r.Status == string(fleet.MDMDeliveryPending)
+	}, 10*time.Second, 100*time.Millisecond, "async rollup dispatch should converge without a reconcile")
+}
+
+// testAppleStatusRollupReconcileBatching verifies that ReconcileAppleMDMStatusRollups pages correctly: with a page size smaller
+// than the host count, every host resolves to the right bucket and every orphan rollup row is removed.
+func testAppleStatusRollupReconcileBatching(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	ds.testAppleStatusRollupReconcileBatchSize = 2
+	t.Cleanup(func() { ds.testAppleStatusRollupReconcileBatchSize = 0 })
+
+	// Seed source rows directly, bypassing the write paths that maintain the rollups.
+	insertProfile := func(hostUUID, identifier string, status *fleet.MDMDeliveryStatus) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `
+				INSERT INTO host_mdm_apple_profiles
+					(host_uuid, profile_uuid, profile_identifier, command_uuid, checksum, operation_type, status)
+				VALUES (?, ?, ?, ?, UNHEX(MD5(?)), 'install', ?)`,
+				hostUUID, "a"+identifier, identifier, "cmd-"+hostUUID+identifier, identifier, status)
+			return err
+		})
+	}
+	insertDecl := func(hostUUID string, status *fleet.MDMDeliveryStatus) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `
+				INSERT INTO host_mdm_apple_declarations
+					(host_uuid, declaration_uuid, declaration_identifier, declaration_name, token, operation_type, status)
+				VALUES (?, 'd1', 'id-d1', 'D1', UNHEX(MD5(?)), 'install', ?)`,
+				hostUUID, hostUUID, status)
+			return err
+		})
+	}
+	fv := mobileconfig.FleetFileVaultPayloadIdentifier
+	insertProfile("batch-host-a", "com.a", new(fleet.MDMDeliveryFailed))
+	insertProfile("batch-host-b", "com.a", nil)
+	insertProfile("batch-host-c", "com.a", new(fleet.MDMDeliveryVerifying))
+	insertProfile("batch-host-c", fv, new(fleet.MDMDeliveryVerified))
+	insertProfile("batch-host-d", "com.a", new(fleet.MDMDeliveryVerified))
+	insertProfile("batch-host-e", fv, new(fleet.MDMDeliveryPending))
+	insertDecl("batch-host-a", new(fleet.MDMDeliveryVerified))
+	insertDecl("batch-host-b", new(fleet.MDMDeliveryFailed))
+	insertDecl("batch-host-c", nil)
+
+	// Seed orphan rollup rows: hosts with a rollup row but no source rows.
+	for _, orphan := range []string{"batch-orphan-a", "batch-orphan-b", "batch-orphan-c"} {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			if _, err := q.ExecContext(ctx, `INSERT INTO host_mdm_apple_profiles_status (host_uuid, status) VALUES (?, 'verified')`, orphan); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_apple_declarations_status (host_uuid, status) VALUES (?, 'verified')`, orphan)
+			return err
+		})
+	}
+
+	require.NoError(t, ds.ReconcileAppleMDMStatusRollups(ctx))
+	profs, decls := readAppleStatusRollups(t, ds)
+	require.Equal(t, map[string]appleStatusRollupRow{
+		"batch-host-a": {Status: "failed"},
+		"batch-host-b": {Status: "pending"},
+		"batch-host-c": {Status: "verifying", FileVault: "verified"},
+		"batch-host-d": {Status: "verified"},
+		"batch-host-e": {FileVault: "pending"},
+	}, profs)
+	require.Equal(t, map[string]string{
+		"batch-host-a": "verified",
+		"batch-host-b": "failed",
+		"batch-host-c": "pending",
+	}, decls)
 }

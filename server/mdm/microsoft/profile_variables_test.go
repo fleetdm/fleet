@@ -62,9 +62,9 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 			return []uint{42}, nil
 		}
 
-		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			if hostID == 42 {
-				return scimUser, nil
+				return &fleet.HostScimUser{ScimUser: *scimUser}, nil
 			}
 
 			return nil, fmt.Errorf("no scim user for host id %d", hostID)
@@ -76,6 +76,7 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 
 	// use the same uuid for all profile UUID actions
 	profileUUID := uuid.NewString()
+	commandUUID := uuid.NewString()
 
 	ndesConfig := &fleet.NDESSCEPProxyCA{
 		URL:      "https://ndes.example.com/certsrv/mscep/mscep.dll",
@@ -96,6 +97,7 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 	tests := []struct {
 		name                       string
 		hostUUID                   string
+		noCommandUUID              bool
 		profileContents            string
 		expectedContents           string
 		expectError                bool
@@ -227,7 +229,7 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 						},
 					}, nil
 				}
-				ds.NewChallengeFunc = func(ctx context.Context) (string, error) {
+				ds.NewChallengeFunc = func(ctx context.Context, scope fleet.ChallengeScope) (string, error) {
 					return "supersecret", nil
 				}
 			},
@@ -269,7 +271,7 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 						},
 					}, nil
 				}
-				ds.NewChallengeFunc = func(ctx context.Context) (string, error) {
+				ds.NewChallengeFunc = func(ctx context.Context, scope fleet.ChallengeScope) (string, error) {
 					return "supersecret", nil
 				}
 			},
@@ -327,8 +329,8 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 			processingError: "There are no IdP groups for this host. Fleet couldn't populate $FLEET_VAR_HOST_END_USER_IDP_GROUPS.",
 			setup: func() {
 				scimUser.Groups = []fleet.ScimUserGroup{}
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-					return scimUser, nil
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+					return &fleet.HostScimUser{ScimUser: *scimUser}, nil
 				}
 			},
 		},
@@ -340,8 +342,8 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 			processingError: "There is no IdP department for this host. Fleet couldn't populate $FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT.",
 			setup: func() {
 				scimUser.Department = nil
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-					return scimUser, nil
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+					return &fleet.HostScimUser{ScimUser: *scimUser}, nil
 				}
 			},
 		},
@@ -353,8 +355,8 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 			processingError: "There is no IdP external ID for this host. Fleet couldn't populate $FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID.",
 			setup: func() {
 				scimUser.ExternalID = nil
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-					return scimUser, nil
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+					return &fleet.HostScimUser{ScimUser: *scimUser}, nil
 				}
 			},
 		},
@@ -371,7 +373,7 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 			expectedContents: `<Add><Item><Target><LocURI>./Device/Vendor/MSFT/ClientCertificateInstall/SCEP/test/Install/Challenge</LocURI></Target>` +
 				`<Data>ndes-test-challenge</Data></Item></Add>` +
 				`<Add><Item><Target><LocURI>./Device/Vendor/MSFT/ClientCertificateInstall/SCEP/test/Install/ServerURL</LocURI></Target>` +
-				`<Data>https://test-fleet.com/mdm/scep/proxy/ndes-host-uuid%2C` + profileUUID + `%2CNDES</Data></Item></Add>`,
+				`<Data>https://test-fleet.com/mdm/scep/proxy/ndes-host-uuid%2C` + profileUUID + `%2CNDES%2C` + commandUUID + `</Data></Item></Add>`,
 			setup: func() {
 				ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 					return &fleet.AppConfig{
@@ -406,7 +408,7 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 				`<Add><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/ClientCertificateInstall/SCEP/test/Install/Challenge</LocURI></Target>` +
 				`<Data>ndes-test-challenge</Data></Item></Add>` +
 				`<Add><CmdID>2</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/ClientCertificateInstall/SCEP/test/Install/ServerURL</LocURI></Target>` +
-				`<Data>https://test-fleet.com/mdm/scep/proxy/ndes-atomic-host%2C` + profileUUID + `%2CNDES</Data></Item></Add>` +
+				`<Data>https://test-fleet.com/mdm/scep/proxy/ndes-atomic-host%2C` + profileUUID + `%2CNDES%2C` + commandUUID + `</Data></Item></Add>` +
 				`</Atomic>`,
 			setup: func() {
 				ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
@@ -423,6 +425,15 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 				require.Equal(t, fleet.CAConfigNDES, managedCerts[0].Type)
 				require.Equal(t, "ndes-atomic-host", managedCerts[0].HostUUID)
 			},
+		},
+		{
+			name:           "ndes proxy url without a command UUID",
+			hostUUID:       "ndes-no-command-host",
+			noCommandUUID:  true,
+			withNDESConfig: ndesConfig,
+			profileContents: `<Add><Item><Target><LocURI>./Device/Vendor/MSFT/ClientCertificateInstall/SCEP/test/Install/ServerURL</LocURI></Target>` +
+				`<Data>$FLEET_VAR_NDES_SCEP_PROXY_URL</Data></Item></Add>`,
+			expectError: true,
 		},
 		{
 			name:                       "ndes challenge fetch fails",
@@ -470,6 +481,23 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 				require.NotNil(t, managedCerts[0].ChallengeRetrievedAt)
 				require.Nil(t, managedCerts[0].Serial)
 				require.Nil(t, managedCerts[0].NotValidAfter)
+			},
+		},
+		{
+			// Only a placeholder is stored with the command; the challenge is created when the command is sent.
+			name:     "conditional access scep challenge becomes a host secret placeholder",
+			hostUUID: "condaccess-challenge-host",
+			profileContents: `<Add><Item><Target><LocURI>./User/Vendor/MSFT/ClientCertificateInstall/SCEP/$FLEET_VAR_SCEP_WINDOWS_CERTIFICATE_ID/Install/ServerURL</LocURI></Target>` +
+				`<Data>$FLEET_VAR_CONDITIONAL_ACCESS_SCEP_URL</Data></Item></Add>` +
+				`<Add><Item><Target><LocURI>./User/Vendor/MSFT/ClientCertificateInstall/SCEP/$FLEET_VAR_SCEP_WINDOWS_CERTIFICATE_ID/Install/Challenge</LocURI></Target>` +
+				`<Data>${FLEET_VAR_CONDITIONAL_ACCESS_SCEP_CHALLENGE}</Data></Item></Add>`,
+			expectedContents: `<Add><Item><Target><LocURI>./User/Vendor/MSFT/ClientCertificateInstall/SCEP/` + profileUUID + `/Install/ServerURL</LocURI></Target>` +
+				`<Data>https://test-fleet.com/api/fleet/conditional_access/scep</Data></Item></Add>` +
+				`<Add><Item><Target><LocURI>./User/Vendor/MSFT/ClientCertificateInstall/SCEP/` + profileUUID + `/Install/Challenge</LocURI></Target>` +
+				`<Data>$FLEET_HOST_SECRET_CONDITIONAL_ACCESS_SCEP_CHALLENGE</Data></Item></Add>`,
+			expect: func(t *testing.T, managedCerts []*fleet.MDMManagedCertificate) {
+				require.Len(t, managedCerts, 1)
+				require.Equal(t, fleet.CAConfigConditionalAccess, managedCerts[0].Type)
 			},
 		},
 		{
@@ -540,10 +568,11 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 				},
 			}
 
-			result, err := PreprocessWindowsProfileContentsForDeployment(deps, ProfilePreprocessParams{
-				HostUUID:    tt.hostUUID,
-				ProfileUUID: profileUUID,
-			}, tt.profileContents)
+			params := ProfilePreprocessParams{HostUUID: tt.hostUUID, ProfileUUID: profileUUID, CommandUUID: commandUUID}
+			if tt.noCommandUUID {
+				params.CommandUUID = ""
+			}
+			result, err := PreprocessWindowsProfileContentsForDeployment(deps, params, tt.profileContents)
 			if tt.expectError {
 				require.Error(t, err)
 				if tt.processingError != "" {

@@ -231,6 +231,26 @@ func GetKnownNVDBugRules() (CPEMatchingRules, error) {
 				return cpeMeta.TargetSW != "android"
 			},
 		},
+		// CVE-2026-88066 affects Claude Desktop below 1.8089.0, but the VulnCheck CPE data maps it
+		// to anthropic:claude_code, which flags every Claude Code 1.x.
+		CPEMatchingRule{
+			CVEs: map[string]struct{}{
+				"CVE-2026-88066": {},
+			},
+			IgnoreIf: func(cpeMeta *wfn.Attributes) bool {
+				return cpeMeta.Vendor == "anthropic" && cpeMeta.Product == "claude_code"
+			},
+		},
+		// CVE-2026-30313 affects DSAI-Cline, a third-party fork, but NVD maps it to cline:cline
+		// up to 1.1.2, which flags the official Cline CLI 1.0.x.
+		CPEMatchingRule{
+			CVEs: map[string]struct{}{
+				"CVE-2026-30313": {},
+			},
+			IgnoreIf: func(cpeMeta *wfn.Attributes) bool {
+				return cpeMeta.Vendor == "cline" && cpeMeta.Product == "cline"
+			},
+		},
 		// These vulnerabilities in the MongoDB client incorrectly match
 		// the VS Code extension.
 		CPEMatchingRule{
@@ -372,6 +392,26 @@ func GetKnownNVDBugRules() (CPEMatchingRules, error) {
 			},
 			IgnoreIf: func(cpeMeta *wfn.Attributes) bool {
 				return cpeMeta.TargetSW != "windows"
+			},
+		},
+		// CVE-2017-2744 (published January 2018) lists HP Support Assistant "before 12.7.26.1" as affected.
+		// HP Support Assistant releases are versioned 8.x and 9.x, and the 9.x line is years newer than
+		// this advisory, so a plain version comparison flags every current install. Ignore the CVE for
+		// versions 9.x through 11.x.
+		CPEMatchingRule{
+			CVEs: map[string]struct{}{
+				"CVE-2017-2744": {},
+			},
+			IgnoreIf: func(cpeMeta *wfn.Attributes) bool {
+				if cpeMeta.Vendor != "hp" || cpeMeta.Product != "support_assistant" {
+					return false
+				}
+				parts := strings.Split(wfn.StripSlashes(cpeMeta.Version), ".")
+				majorVer, err := strconv.Atoi(parts[0])
+				if err != nil {
+					return false
+				}
+				return majorVer >= 9 && majorVer < 12
 			},
 		},
 		// CVE-2023-28205 WebKit vulnerability
