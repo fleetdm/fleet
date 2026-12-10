@@ -64,13 +64,13 @@ func newZeroTouchTestIdPAccount(t *testing.T, ds *Datastore, email string) *flee
 func testWindowsZeroTouchHoldAtEnrollment(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	hardwareUUID := uuid.NewString()
-	enroll := func(hold fleet.WindowsZeroTouchEnrollHold) *fleet.Host {
+	enroll := func(hold fleet.WindowsZeroTouchEnrollHold, extra ...fleet.DatastoreEnrollOrbitOption) *fleet.Host {
 		opts := []fleet.DatastoreEnrollOrbitOption{
 			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: hardwareUUID, HardwareSerial: "zt-serial", Platform: "windows"}),
 			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
 			fleet.WithEnrollOrbitWindowsZeroTouchHold(hold),
 		}
-		h, err := ds.EnrollOrbit(ctx, opts...)
+		h, err := ds.EnrollOrbit(ctx, append(opts, extra...)...)
 		require.NoError(t, err)
 		return h
 	}
@@ -92,12 +92,9 @@ func testWindowsZeroTouchHoldAtEnrollment(t *testing.T, ds *Datastore) {
 	require.Len(t, token, 44)
 
 	t.Run("enrolling again during setup keeps the hold and the token", func(t *testing.T) {
-		// fleetd lost its node key, so nothing else enrolled as the host in between.
-		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `UPDATE hosts SET orbit_node_key = NULL WHERE id = ?`, host.ID)
-			return err
-		})
-		again := enroll(fleet.WindowsZeroTouchEnrollHoldNew)
+		// The shared secret is refused once fleetd enrolled, so the device comes back with a one-time secret.
+		secret := mintOneTimeSecret(t, ds, hardwareUUID)
+		again := enroll(fleet.WindowsZeroTouchEnrollHoldNew, fleet.WithEnrollOrbitOneTimeEnrollSecret(secret.ID))
 		require.Equal(t, host.ID, again.ID)
 		require.Equal(t, token, tokenOf(host.ID))
 	})
