@@ -8797,8 +8797,9 @@ hardware:
               15-inch sizes. Some models have a privacy screen.
             - Most models use a tall 3:2 screen, which shows more lines of text
               than a typical 16:9 laptop.
-            - Microsoft gives each Surface model at least six years of driver
-              and firmware updates from its release date.
+            - Microsoft gives Surface models released since 2021 at least six
+              years of driver and firmware updates from their release date.
+              Earlier models get at least four.
           price_usd:
             - 899
             - 2600
@@ -8822,10 +8823,11 @@ hardware:
               a: Surface Laptop is a regular laptop with a built-in keyboard. Surface Pro is a
                 tablet with a kickstand and a clip-on keyboard.
             - q: When does Microsoft stop supporting a Surface Laptop?
-              a: Microsoft lists the end-of-servicing date for each model on its website, at
-                least six years after release. After that, Windows updates
-                continue under the Windows lifecycle. The Surface Laptop 3 has
-                already passed its date.
+              a: Microsoft lists the end-of-servicing date for each model on its website. It
+                is at least six years after release for models released since
+                2021, and at least four for earlier ones. After that, Windows
+                updates continue under the Windows lifecycle. The Surface Laptop
+                3 has already passed its date.
           managed_with:
             maker_tools:
               - Surface Enterprise Management Mode
@@ -8898,10 +8900,11 @@ hardware:
               a: Surface Pro is a tablet with a kickstand and a clip-on keyboard. Surface
                 Laptop is a regular laptop with a built-in keyboard.
             - q: When does Microsoft stop supporting a Surface Pro?
-              a: Microsoft lists the end-of-servicing date for each model on its website, at
-                least six years after release. After that, Windows updates
-                continue under the Windows lifecycle. The Surface Pro 7 has
-                already passed its date.
+              a: Microsoft lists the end-of-servicing date for each model on its website. It
+                is at least six years after release for models released since
+                2021, and at least four for earlier ones. After that, Windows
+                updates continue under the Windows lifecycle. The Surface Pro 7
+                has already passed its date.
           managed_with:
             maker_tools:
               - Surface Enterprise Management Mode
@@ -8965,9 +8968,10 @@ hardware:
                 multitasking.
             - q: When does Microsoft stop supporting the Surface Go 4?
               a: Microsoft lists end-of-servicing dates for each Surface model on its website.
-                Each model gets at least six years of driver and firmware
-                updates from release. Windows updates continue after that under
-                the Windows lifecycle.
+                Models released since 2021 get at least six years of driver and
+                firmware updates from release, and earlier models get at least
+                four. Windows updates continue after that under the Windows
+                lifecycle.
           managed_with:
             maker_tools:
               - Surface Enterprise Management Mode
