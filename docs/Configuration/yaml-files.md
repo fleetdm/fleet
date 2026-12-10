@@ -86,6 +86,13 @@ labels:
       vital: custom_host_vital
       custom_host_vital_id: 2
       value: Point of sale
+  - name: Cost center 4410
+    description: Hosts whose end user's "costCenter" IdP attribute is set to "4410"
+    label_membership_type: host_vitals
+    criteria:
+      vital: end_user_idp_custom_attribute
+      idp_custom_attribute: costCenter
+      value: "4410"
 ```
 
 #### Separate file
