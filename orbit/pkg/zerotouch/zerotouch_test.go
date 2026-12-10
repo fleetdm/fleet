@@ -522,6 +522,8 @@ func TestRunnerCanceled(t *testing.T) {
 	const signInURL = "https://fleet.example.com/mdm/sso"
 	h := newHarness(t)
 	h.toSignIn()
+	h.step()
+	require.False(t, h.viewConfig().Waiting, "a view keeps its page until Fleet's first config, as after a fleetd restart")
 	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: signInURL})
 	h.step()
 
@@ -531,6 +533,7 @@ func TestRunnerCanceled(t *testing.T) {
 	h.step()
 	require.Equal(t, PhaseSignIn, h.phase())
 	require.Empty(t, h.viewConfig().URL, "the waiting page")
+	require.True(t, h.viewConfig().Waiting)
 	require.False(t, h.runner.SignInScreenReleased())
 	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: signInURL})
 	h.step()
@@ -590,6 +593,7 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 				h.step()
 				require.Equal(t, PhaseSignIn, h.phase())
 				require.Empty(t, h.viewConfig().URL, "the waiting page")
+				require.True(t, h.viewConfig().Waiting)
 				require.Equal(t, statusWaiting, h.signInState().Status)
 				require.False(t, h.runner.SignInScreenReleased())
 				require.False(t, h.runner.OsqueryMayStart(), "osquery enrolling first would keep Fleet from holding the host")
@@ -614,6 +618,7 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 				h.step()
 				require.Equal(t, PhaseSignIn, h.phase())
 				require.Empty(t, h.viewConfig().URL, "the waiting page")
+				require.True(t, h.viewConfig().Waiting)
 			})
 
 			t.Run("someone signed in during Windows setup", func(t *testing.T) {
@@ -652,6 +657,7 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 				require.Equal(t, PhaseSignIn, h.phase())
 				require.Equal(t, signInURL, h.viewConfig().URL)
 				require.Equal(t, statusSignIn, h.signInState().Status)
+				require.False(t, h.viewConfig().Waiting)
 				require.True(t, h.runner.OsqueryMayStart())
 				require.True(t, h.newRunner().OsqueryMayStart(), "after a restart too")
 			})
