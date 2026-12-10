@@ -69,6 +69,13 @@ module.exports = {
     } else {
       let fleetInstanceUrlToRedirectTo = informationAboutThisTenant.fleetInstanceUrl + '/settings/integrations/conditional-access';
 
+      // If another record for this tenant has already completed setup, don't provision this one.
+      let completedRecordsForThisTenant = await MicrosoftComplianceTenant.find({entraTenantId: tenant, setupCompleted: true, id: {'!=': informationAboutThisTenant.id}}).limit(1);
+      if(completedRecordsForThisTenant.length > 0) {
+        await MicrosoftComplianceTenant.updateOne({id: informationAboutThisTenant.id}).set({setupError: 'This Entra tenant is already connected to a Fleet instance.'});
+        throw {redirect: fleetInstanceUrlToRedirectTo };
+      }
+
       // Use the microsoftProcy.getAccessTokenAndApiUrls helper to get an access token and API urls for this tenant.
       let accessTokenAndApiUrls = await sails.helpers.microsoftProxy.getAccessTokenAndApiUrls.with({
         complianceTenantRecordId: informationAboutThisTenant.id
@@ -312,6 +319,9 @@ module.exports = {
         adminConsented: true,
         stateTokenForAdminConsent: undefined,
       });
+
+      // Now that this record has completed setup, remove this tenant's other records that have not.
+      await MicrosoftComplianceTenant.destroy({entraTenantId: tenant, setupCompleted: false, id: {'!=': informationAboutThisTenant.id}});
 
       // Redirect the user to their Fleet instance.
       return fleetInstanceUrlToRedirectTo;
