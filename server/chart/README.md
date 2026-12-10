@@ -168,24 +168,27 @@ under its UTC day.
 
 ### `SampleStrategySnapshot`
 
-*"state as of the end of the bucket."* Used by **cve**.
+*"the latest state written by the end of the bucket"*: a bucket smaller than the
+write-bucket shows that write-bucket's last state. Used by **cve**.
 
 - **Write:** rows align to the write-bucket's boundaries. The latest sample in a
   write-bucket overwrites via ODKU (last-write-wins). Across buckets, **unchanged**
   state keeps the row open (`valid_to` stays sentinel); a **changed** sample closes
   the prior row at the new boundary and opens a new one. An entity that disappears
   from the input has its open row closed.
-- **cve writes one row per CVE per UTC day.** The chart draws a point per day, so
-  the 24 collections of a day overwrite that day's row and a CVE keeps its last
-  host set of the day, not one per hour it changed in. Many collections sharing a
-  bucket is why the overwrite also reopens the row (an entity that lost its hosts
-  earlier in the bucket left it closed at its own start).
+- **cve keeps at most one row per CVE per UTC day.** The chart draws a point per
+  day, so the collections of a day overwrite that day's row and a CVE keeps its
+  last host set of the day, not one per hour it changed in; a day on which its set
+  doesn't change writes nothing. Many collections sharing a bucket is why the
+  overwrite also reopens the row (an entity that lost its hosts earlier in the
+  bucket left it closed at its own start).
 - **Rows written with a smaller bucket.** History written by the hour before cve
   moved to day buckets can start or end later than the current bucket's start.
   `recordSnapshot` overwrites such an open row in place, never closes a row before
   its own start, and starts an entity that comes back where its latest row ended,
-  so an entity's rows never overlap and the hours already written keep their
-  values. Those rows age out with retention; nothing converts them.
+  so an entity's rows never overlap and the hours before its latest row starts
+  keep their values; from there on, the day reads its last set. Those rows age out
+  with retention; nothing converts them.
 - **Read:** OR every row active at `bucketEnd` (`valid_from < bucketEnd <=
   valid_to`). The write path keeps at most one such row per entity.
 
