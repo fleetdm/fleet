@@ -180,6 +180,22 @@ function Set-GrantInfo {
     } finally { $k.Dispose() }
 }
 
+function Enter-SidLock {
+    # Per-user lock shared with temp-admin-demote.ps1 and the expiry task, so a
+    # removal and its cleanup can't interleave with this grant.
+    # Returns $null on timeout (a standard user could create the mutex first).
+    param([string]$Sid)
+    $m = [Threading.Mutex]::new($false, "Global\TempAdmin-$Sid")
+    try { if ($m.WaitOne([TimeSpan]::FromSeconds(60))) { return $m } }
+    catch [Threading.AbandonedMutexException] { return $m }   # previous holder died; we own it now
+    $m.Dispose(); return $null
+}
+
+function Exit-SidLock {
+    param($Lock)
+    if ($Lock) { try { $Lock.ReleaseMutex() } catch { }; $Lock.Dispose() }
+}
+
 function Get-DemotePayload {
     # Runs as SYSTEM at expiry. The SID is fixed in the payload, so it never
     # depends on registry state about who was granted.
@@ -189,13 +205,16 @@ $ErrorActionPreference = 'Continue'
 $Sid = '__SID__'
 $TaskName = '__TASK__'
 function Log($m) { Add-Content -LiteralPath 'C:\ProgramData\TempAdmin\temp-admin.log' -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') [TEMPADMIN-EXPIRE] $m" -Encoding UTF8 -ErrorAction SilentlyContinue }
+$lock = [Threading.Mutex]::new($false, "Global\TempAdmin-$Sid"); $locked = $false
+try { $locked = $lock.WaitOne([TimeSpan]::FromSeconds(60)) } catch [Threading.AbandonedMutexException] { $locked = $true }
 $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
 $key = $base.OpenSubKey('SOFTWARE\TempAdmin\Grants', $true)
+function Finish($code) { if ($key) { $key.Dispose() }; $base.Dispose(); if ($locked) { $lock.ReleaseMutex() }; $lock.Dispose(); exit $code }
 $expires = 0L
 if ($key) { [void][long]::TryParse([string]$key.GetValue($Sid), [ref]$expires) }
 if ($expires -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) {
     Log "Grant for $Sid was renewed until $expires. No changes."
-    if ($key) { $key.Dispose() }; $base.Dispose(); exit 0
+    Finish 0
 }
 $removed = $false
 try { Remove-LocalGroupMember -SID 'S-1-5-32-544' -Member $Sid -ErrorAction Stop; $removed = $true }
@@ -208,20 +227,21 @@ catch {
         } catch { Log "Failed to remove ${Sid}: $($_.Exception.Message)" }
     }
 }
-if (-not $removed) {
+if (-not $removed -or -not $locked) {
     # This task is the only removal for a signed-out user (the policy only sees
-    # signed-in ones), so keep it and retry rather than cleaning up.
+    # signed-in ones), so keep it and retry rather than cleaning up. Without the
+    # lock, a grant may be in progress, so its state is left alone too.
+    if (-not $locked) { Log "Timed out waiting for the lock for $Sid (removed: $removed)." }
     try {
         Set-ScheduledTask -TaskName $TaskName -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(15)) -ErrorAction Stop | Out-Null
         Log "Will retry removing $Sid in 15 minutes."
     } catch { Log "Could not reschedule ${TaskName}: $($_.Exception.Message)" }
-    if ($key) { $key.Dispose() }; $base.Dispose(); exit 1
+    Finish 1
 }
 Log "Removed $Sid from Administrators."
-if ($key) { $key.DeleteValue($Sid, $false); $key.Dispose() }
-$base.Dispose()
+if ($key) { $key.DeleteValue($Sid, $false) }
 Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-exit 0
+Finish 0
 '@
     return $payload.Replace('__SID__', $Sid).Replace('__TASK__', $TaskName)
 }
@@ -254,47 +274,52 @@ $user = $users[0]
 if ($user.Sid -notmatch '^S-1-[0-9-]+$') { Write-Log "Unexpected SID format '$($user.Sid)'. Aborting." 'ERROR'; exit 1 }
 Write-Log "Signed-in user: $($user.FullName) SID=$($user.Sid)"
 
-try { $wasAdmin = Test-IsLocalAdminBySid -Sid $user.Sid }
-catch { Write-Log "Could not read Administrators membership: $($_.Exception.Message). Aborting." 'ERROR'; exit 1 }
-
-$now           = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-$previousGrant = Get-GrantExpiry -Sid $user.Sid
-if ($wasAdmin -and $previousGrant -gt $now) {
-    Write-Log 'Active temporary session. Resetting the timer.'
-} elseif ($wasAdmin) {
-    Write-Log 'Already an admin without an active temporary grant. Admin will be removed when this grant expires.' 'WARN'
-}
-
-$expiresAt = $now + ($AdminMinutes * 60)
-$runAt     = (Get-Date).AddMinutes($AdminMinutes)
-$added     = $false
+$lock = Enter-SidLock -Sid $user.Sid
+if (-not $lock) { Write-Log 'Another temporary admin change is running for this user. Try again in a minute.' 'ERROR'; exit 1 }
 try {
-    # Record the grant first, so the policy and an old demote task already see
-    # the new expiry by the time the user is admin.
-    Set-GrantExpiry -Sid $user.Sid -ExpiresAt $expiresAt
-    if (-not $wasAdmin) {
-        if (-not (Add-LocalAdminBySid -Sid $user.Sid)) { throw 'Failed to add the user to Administrators.' }
-        $added = $true
-        Write-Log "Added $($user.FullName) to Administrators."
-    }
-    $taskName = Register-DemoteTask -Sid $user.Sid -RunAt $runAt
-    Write-Log "Demote task '$taskName' scheduled for $runAt."
-} catch {
-    # Fail closed: remove admin now. On a renewal the old one-time task may
-    # already have run and skipped (it saw the new expiry), so nothing else
-    # would remove it.
-    Write-Log "Setup failed: $($_.Exception.Message). Removing admin." 'ERROR'
-    $removed = -not ($added -or $wasAdmin) -or (Remove-LocalAdminBySid -Sid $user.Sid)
-    if (-not $removed) {
-        Write-Log "Rollback could not remove $($user.FullName) from Administrators. The policy will remove it." 'ERROR'
-    }
-    try { Set-GrantExpiry -Sid $user.Sid -ExpiresAt 0 }
-    catch { Write-Log "Could not clear the grant record: $($_.Exception.Message)" 'ERROR' }
-    # Keep any existing task if removal failed: it still retries the removal.
-    if ($removed) { Unregister-ScheduledTask -TaskName "$TaskPrefix $($user.Sid)" -Confirm:$false -ErrorAction SilentlyContinue }
-    exit 1
-}
+    try { $wasAdmin = Test-IsLocalAdminBySid -Sid $user.Sid }
+    catch { Write-Log "Could not read Administrators membership: $($_.Exception.Message). Aborting." 'ERROR'; exit 1 }
 
-try { Set-GrantInfo -User $user.FullName -Sid $user.Sid } catch { Write-Log "Could not write grant info: $($_.Exception.Message)" 'WARN' }
-Write-Log "===== done: $($user.FullName) is admin for $AdminMinutes minutes (ExpiresAt=$expiresAt) ====="
-exit 0
+    $now           = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $previousGrant = Get-GrantExpiry -Sid $user.Sid
+    if ($wasAdmin -and $previousGrant -gt $now) {
+        Write-Log 'Active temporary session. Resetting the timer.'
+    } elseif ($wasAdmin) {
+        Write-Log 'Already an admin without an active temporary grant. Admin will be removed when this grant expires.' 'WARN'
+    }
+
+    $expiresAt = $now + ($AdminMinutes * 60)
+    $runAt     = (Get-Date).AddMinutes($AdminMinutes)
+    $added     = $false
+    try {
+        # Record the grant first, so the policy and an old demote task already see
+        # the new expiry by the time the user is admin.
+        Set-GrantExpiry -Sid $user.Sid -ExpiresAt $expiresAt
+        if (-not $wasAdmin) {
+            if (-not (Add-LocalAdminBySid -Sid $user.Sid)) { throw 'Failed to add the user to Administrators.' }
+            $added = $true
+            Write-Log "Added $($user.FullName) to Administrators."
+        }
+        $taskName = Register-DemoteTask -Sid $user.Sid -RunAt $runAt
+        Write-Log "Demote task '$taskName' scheduled for $runAt."
+    } catch {
+        # Fail closed: remove admin now. On a renewal the old one-time task may
+        # already have run and skipped (it saw the new expiry), so nothing else
+        # would remove it.
+        Write-Log "Setup failed: $($_.Exception.Message). Removing admin." 'ERROR'
+        $removed = -not ($added -or $wasAdmin) -or (Remove-LocalAdminBySid -Sid $user.Sid)
+        if (-not $removed) {
+            Write-Log "Rollback could not remove $($user.FullName) from Administrators. The policy will remove it." 'ERROR'
+        }
+        try { Set-GrantExpiry -Sid $user.Sid -ExpiresAt 0 }
+        catch { Write-Log "Could not clear the grant record: $($_.Exception.Message)" 'ERROR' }
+        # Keep any existing task if removal failed: it still retries the removal.
+        if ($removed) { Unregister-ScheduledTask -TaskName "$TaskPrefix $($user.Sid)" -Confirm:$false -ErrorAction SilentlyContinue }
+        exit 1
+    }
+
+    try { Set-GrantInfo -User $user.FullName -Sid $user.Sid } catch { Write-Log "Could not write grant info: $($_.Exception.Message)" 'WARN' }
+    Write-Log "===== done: $($user.FullName) is admin for $AdminMinutes minutes (ExpiresAt=$expiresAt) ====="
+    exit 0
+} finally { Exit-SidLock $lock }
+

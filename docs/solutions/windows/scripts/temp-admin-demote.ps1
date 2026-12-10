@@ -72,7 +72,7 @@ public static class TempAdminWts {
     static extern void WTSFreeMemory(IntPtr memory);
     static string Query(int id, int infoClass) {
         IntPtr b; int n;
-        if (!WTSQuerySessionInformationW(IntPtr.Zero, id, infoClass, out b, out n)) return null;
+        if (!WTSQuerySessionInformationW(IntPtr.Zero, id, infoClass, out b, out n)) throw new System.ComponentModel.Win32Exception();
         try { return Marshal.PtrToStringUni(b); } finally { WTSFreeMemory(b); }
     }
     public static string[] ActiveUsers() {
@@ -85,7 +85,7 @@ public static class TempAdminWts {
                 var s = (WTS_SESSION_INFO)Marshal.PtrToStructure(new IntPtr(p.ToInt64() + i * size), typeof(WTS_SESSION_INFO));
                 if (s.State != 0) continue;                // WTSActive
                 string user = Query(s.SessionId, 5);       // WTSUserName
-                if (String.IsNullOrEmpty(user)) continue;
+                if (String.IsNullOrEmpty(user)) continue;  // active session with no user yet
                 users.Add(Query(s.SessionId, 7) + "\\" + user);   // WTSDomainName
             }
         } finally { WTSFreeMemory(p); }
@@ -128,6 +128,22 @@ function Remove-LocalAdminBySid {
     catch { Write-Log "ADSI remove failed: $($_.Exception.Message)" 'ERROR'; return $false }
 }
 
+function Enter-SidLock {
+    # Per-user lock shared with temp-admin-grant.ps1 and its expiry task, so a
+    # grant can't land between this script's removal and its cleanup.
+    # Returns $null on timeout (a standard user could create the mutex first).
+    param([string]$Sid)
+    $m = [Threading.Mutex]::new($false, "Global\TempAdmin-$Sid")
+    try { if ($m.WaitOne([TimeSpan]::FromSeconds(60))) { return $m } }
+    catch [Threading.AbandonedMutexException] { return $m }   # previous holder died; we own it now
+    $m.Dispose(); return $null
+}
+
+function Exit-SidLock {
+    param($Lock)
+    if ($Lock) { try { $Lock.ReleaseMutex() } catch { }; $Lock.Dispose() }
+}
+
 # ---------------- Main ----------------
 Write-Log '===== demote start ====='
 
@@ -144,24 +160,30 @@ $now    = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 $failed = $script:failed
 try {
     foreach ($u in $users) {
-        # Same rule as the policy query: only this user's own grant exempts them.
-        $expires = 0L
-        if ($grants) { [void][long]::TryParse([string]$grants.GetValue($u.Sid), [ref]$expires) }
-        if ($expires -gt $now -and $expires -le ($now + $MaxAhead)) {
-            Write-Log "$($u.FullName) has temporary admin until $([DateTimeOffset]::FromUnixTimeSeconds($expires).LocalDateTime). Skipping."
-            continue
-        }
+        $lock = Enter-SidLock -Sid $u.Sid
+        if (-not $lock) { Write-Log "Timed out waiting for the lock for $($u.FullName). Removing admin without cleanup." 'WARN'; $failed = $true }
         try {
-            if (-not (Test-IsLocalAdminBySid -Sid $u.Sid)) { Write-Log "$($u.FullName) is not an admin."; continue }
-        } catch {
-            Write-Log "Could not read Administrators for $($u.FullName): $($_.Exception.Message)" 'ERROR'; $failed = $true; continue
-        }
-        if (Remove-LocalAdminBySid -Sid $u.Sid) {
-            Write-Log "Removed $($u.FullName) from Administrators. Takes effect at next sign-in."
-            # Clean up this user's leftover temporary admin state.
-            Unregister-ScheduledTask -TaskName "$TaskPrefix $($u.Sid)" -Confirm:$false -ErrorAction SilentlyContinue
-            if ($grants) { try { $grants.DeleteValue($u.Sid, $false) } catch { } }
-        } else { $failed = $true }
+            # Same rule as the policy query: only this user's own grant exempts them.
+            $expires = 0L
+            if ($grants) { [void][long]::TryParse([string]$grants.GetValue($u.Sid), [ref]$expires) }
+            if ($expires -gt $now -and $expires -le ($now + $MaxAhead)) {
+                Write-Log "$($u.FullName) has temporary admin until $([DateTimeOffset]::FromUnixTimeSeconds($expires).LocalDateTime). Skipping."
+                continue
+            }
+            try {
+                if (-not (Test-IsLocalAdminBySid -Sid $u.Sid)) { Write-Log "$($u.FullName) is not an admin."; continue }
+            } catch {
+                Write-Log "Could not read Administrators for $($u.FullName): $($_.Exception.Message)" 'ERROR'; $failed = $true; continue
+            }
+            if (Remove-LocalAdminBySid -Sid $u.Sid) {
+                Write-Log "Removed $($u.FullName) from Administrators. Takes effect at next sign-in."
+                # Without the lock, a grant may be in progress, so leave its state alone.
+                if ($lock) {
+                    Unregister-ScheduledTask -TaskName "$TaskPrefix $($u.Sid)" -Confirm:$false -ErrorAction SilentlyContinue
+                    if ($grants) { try { $grants.DeleteValue($u.Sid, $false) } catch { } }
+                }
+            } else { $failed = $true }
+        } finally { Exit-SidLock $lock }
     }
 } finally { if ($grants) { $grants.Dispose() } }
 
