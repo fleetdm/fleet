@@ -4817,11 +4817,9 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 			},
 		},
 		{
-			name:        "Windows Defender reports the newest platform MsMpEng.exe, not the in-box copy",
+			name:        "Windows Defender row from the WinDefend service is appended",
 			mainResults: []map[string]string{},
 			fileScanResults: []map[string]string{
-				{"path": `C:\Program Files\Windows Defender\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.1909.6", "file_version": "4.18.1909.6"},
-				{"path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26090.3-0\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.26090.3", "file_version": "4.18.26090.3"},
 				{"path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.26100.4", "file_version": "4.18.26100.4"},
 				{"path": `C:\Program Files\SomeApp\app.exe`, "filename": "app.exe", "product_version": "1.0", "file_version": "1.0.0.0"},
 			},
@@ -4841,7 +4839,27 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 			},
 		},
 		{
-			name:        "Windows Defender keeps the in-box MsMpEng.exe when no platform folder exists",
+			name: "Windows Defender row is kept when programs entries are installed elsewhere",
+			mainResults: []map[string]string{
+				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
+				{"name": "Windows Tool", "source": "programs", "installed_path": `C:\ProgramData\Microsoft\Windows`},
+			},
+			fileScanResults: []map[string]string{
+				{"path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.26100.4", "file_version": "4.18.26100.4"},
+			},
+			expected: []map[string]string{
+				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
+				{"name": "Windows Tool", "source": "programs", "installed_path": `C:\ProgramData\Microsoft\Windows`},
+				{
+					"name": "MsMpEng.exe", "version": "4.18.26100.4", "source": "programs",
+					"vendor": "", "installed_path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name:        "Windows Defender in-box copy is reported when the service still runs it",
 			mainResults: []map[string]string{},
 			fileScanResults: []map[string]string{
 				{"path": `C:\Program Files\Windows Defender\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.1909.6", "file_version": "4.18.1909.6"},
@@ -4850,22 +4868,6 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 				{
 					"name": "MsMpEng.exe", "version": "4.18.1909.6", "source": "programs",
 					"vendor": "", "installed_path": `C:\Program Files\Windows Defender`,
-					"extension_id": "", "extension_for": "", "upgrade_code": "",
-					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
-				},
-			},
-		},
-		{
-			name:        "Windows Defender version comparison uses file_version when product_version is empty",
-			mainResults: []map[string]string{},
-			fileScanResults: []map[string]string{
-				{"path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0\msmpeng.exe`, "filename": "msmpeng.exe", "product_version": "", "file_version": "4.18.26100.4"},
-				{"path": `C:\Program Files\Windows Defender\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.1909.6", "file_version": "4.18.1909.6"},
-			},
-			expected: []map[string]string{
-				{
-					"name": "msmpeng.exe", "version": "4.18.26100.4", "source": "programs",
-					"vendor": "", "installed_path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0`,
 					"extension_id": "", "extension_for": "", "upgrade_code": "",
 					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
 				},

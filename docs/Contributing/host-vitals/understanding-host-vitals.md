@@ -1417,9 +1417,24 @@ FROM file
 WHERE (
     path LIKE 'C:\Program Files\%\%.exe'
     OR path LIKE 'C:\Program Files\%\%\%.exe'
-    OR path LIKE 'C:\ProgramData\Microsoft\Windows Defender\Platform\%\MsMpEng.exe'
   )
   AND path NOT LIKE 'C:\Program Files\WindowsApps\%'
+  AND path NOT LIKE 'C:\Program Files\Windows Defender\%'
+UNION ALL
+SELECT
+  f.path,
+  f.filename,
+  f.file_version,
+  f.product_version,
+  f.size
+FROM registry r
+CROSS JOIN file f
+WHERE r.key = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\WinDefend'
+  AND r.name = 'ImagePath'
+  AND f.path = CASE
+    WHEN substr(r.data, 1, 1) = '"' THEN substr(r.data, 2, instr(substr(r.data, 2), '"') - 1)
+    ELSE r.data
+  END
 ```
 
 ## system_info

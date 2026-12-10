@@ -4262,7 +4262,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 			// Add unique entries that won't be deduplicated
 			results = append(results,
 				map[string]string{
-					"path":            `C:\Program Files\Windows Defender\MsMpEng.exe`,
+					"path":            `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.25030.2-0\MsMpEng.exe`,
 					"filename":        "MsMpEng.exe",
 					"file_version":    "4.18.25030.2",
 					"product_version": "4.18.25030.2",
