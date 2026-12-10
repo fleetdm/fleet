@@ -220,8 +220,8 @@ Fleet reports a Mac's compliance only after fleetd sends the Mac's Entra device 
 Fleet reports a Windows host's compliance only after fleetd sends the host's Entra device ID. Check that:
 
 - The host has fleetd 1.66.0 or later. Fleet doesn't report compliance for hosts with earlier versions of fleetd.
-- The logged-in user has their work account on the host. They either sign in to Windows with it (Entra joined), or they added it in **Settings > Accounts > Access work or school** (Entra registered). fleetd uses that account's Entra sign-in to prove the device ID, so it can't report it while nobody is logged in, or while the logged-in user has no work account on the host.
-- Windows has a current Entra sign-in for that account. As the logged-in user, run `dsregcmd /status` in a Command Prompt. On an Entra joined host, `AzureAdJoined` and `AzureAdPrt` are both `YES`. On an Entra registered host, `WorkplaceJoined` is `YES` and `WorkplaceTenantId` is your Entra tenant ID. If they aren't, sign out of Windows and back in, or remove the work account and add it again.
+- The logged-in user has their work account on the host. They either sign in to Windows with it (Entra joined), or they added it in **Settings > Accounts > Access work or school** (Entra registered). fleetd uses that account's Entra sign-in to prove the device ID, so it can't report it while nobody is logged in, or while the logged-in user has no work account on the host. This includes a user who joined the host with **Join this device to Microsoft Entra ID** and still signs in with a local account: joining doesn't add the work account to that local account, so they need to sign in to Windows with their work account.
+- Windows has a current Entra sign-in for that account. As the logged-in user, run `dsregcmd /status` in a Command Prompt. On an Entra joined host, `AzureAdJoined` and `AzureAdPrt` are both `YES`. If `AzureAdJoined` is `YES` but `AzureAdPrt` is `NO` and the user signs in with a local account, see the previous item. On an Entra registered host, `WorkplaceJoined` is `YES` and `WorkplaceTenantId` is your Entra tenant ID. If they aren't, sign out of Windows and back in, or remove the work account and add it again.
 - No other host in Fleet has the same Entra device ID. See [Duplicate hosts](#duplicate-hosts).
 - The host can reach `https://login.microsoftonline.com` directly or through a proxy set in the `HTTPS_PROXY` environment variable. fleetd doesn't use proxy auto-configuration (PAC) files or the WinHTTP proxy setting.
 - If several users are logged in at once, the user at the console has their work account on the host. fleetd uses the console user, or the first other active session when nobody is at the console.
@@ -253,9 +253,11 @@ Fleet also updates Intune on its own once it has verified the host's Entra devic
 ### Windows
 
 Users enroll their hosts to Entra via the [Settings > Access work or school workflow](
-https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-your-work-or-school-network-ef4d6adb-5095-4e51-829e-5457430f3973).
+https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-your-work-or-school-network-ef4d6adb-5095-4e51-829e-5457430f3973). They select **Connect** and sign in with their work account.
 
 Fleet reports a Windows host's compliance to Intune while a user with their work account on the host is logged in. That's a user who signs in to Windows with their work account, or a user who signs in with a local account and added their work account in **Settings > Accounts > Access work or school**. Fleet reports the host within a few minutes of that user logging in.
+
+If a user selects **Join this device to Microsoft Entra ID** instead, Windows joins the host to Entra but doesn't add the work account to the Windows account they're signed in with. Fleet reports the host only after they sign in to Windows with their work account.
 
 ### Access blocked experience
 
