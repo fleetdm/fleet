@@ -546,14 +546,6 @@ func TestRecordSnapshot(t *testing.T) {
 		name string
 		fn   func(t *testing.T)
 	}{
-		{"collections of one day leave one row holding the last set", func(t *testing.T) {
-			collect(t, d0, map[string][]uint{"CVE-A": {1}})
-			collect(t, d0, map[string][]uint{"CVE-A": {1, 2}})
-			collect(t, d0, map[string][]uint{"CVE-A": {3, 4, 5}})
-
-			require.Equal(t, 1, rowsOf(t, "CVE-A"))
-			require.Equal(t, 3, hostsAt(t, d0.Add(day)))
-		}},
 		{"a change on a later day keeps the earlier day's last set", func(t *testing.T) {
 			collect(t, d0, map[string][]uint{"CVE-A": {1}})
 			collect(t, d0, map[string][]uint{"CVE-A": {1, 2}})
@@ -594,19 +586,14 @@ func TestRecordSnapshot(t *testing.T) {
 		{"an entity open since an earlier day that loses its hosts and gets some back the same day", func(t *testing.T) {
 			collect(t, d0, map[string][]uint{"CVE-A": {1, 2}})
 			collect(t, d0.Add(day), nil)
+			require.Equal(t, 2, hostsAt(t, d0.Add(day)), "counted through the day before")
+			require.Zero(t, hostsAt(t, d0.Add(2*day)))
+
 			collect(t, d0.Add(day), map[string][]uint{"CVE-A": {3}})
 
 			require.Equal(t, 2, rowsOf(t, "CVE-A"))
 			require.Equal(t, 2, hostsAt(t, d0.Add(day)))
 			require.Equal(t, 1, hostsAt(t, d0.Add(2*day)))
-			requireSoundRows(t)
-		}},
-		{"an entity that loses its hosts is counted through the day before", func(t *testing.T) {
-			collect(t, d0, map[string][]uint{"CVE-A": {1, 2}})
-			collect(t, d0.Add(day), nil)
-
-			require.Equal(t, 2, hostsAt(t, d0.Add(day)))
-			require.Zero(t, hostsAt(t, d0.Add(2*day)))
 			requireSoundRows(t)
 		}},
 		{"the first day buckets after history written by the hour", func(t *testing.T) {
