@@ -30,8 +30,6 @@
 
 * Fixed the macOS `app_icons` table failing for every app on macOS versions that render app icons with 16-bit floating-point samples.
 
-* Fixed the fleetd macOS package so that it creates `/usr/local/bin` before symlinking `orbit` there, allowing installation on macOS hosts that do not have that directory.
-
 * Updated Go to 1.27.4.
 
 * Updated Orbit CA certs.
