@@ -3378,17 +3378,16 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicies() {
 		titleID := getSoftwareTitleID(t, s.ds, "DummyApp", "apps")
 
 		// Self-contained FMA: earlier subtests may have cleaned theirs up.
-		var fmaID uint
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			res, err := q.ExecContext(ctx, `INSERT INTO fleet_maintained_apps (name, slug, platform, unique_identifier)
 			VALUES ('DummyApp', 'package-api-dummy/darwin', 'darwin', 'com.example.dummy.package-api')`)
 			require.NoError(t, err)
-			id, err := res.LastInsertId()
+			fmaID, err := res.LastInsertId()
 			require.NoError(t, err)
-			fmaID = uint(id)
+			_, err = q.ExecContext(ctx, `UPDATE software_installers SET fleet_maintained_app_id = ? WHERE global_or_team_id = ? AND title_id = ?`, fmaID, teamID, titleID)
+			require.NoError(t, err)
 			return nil
 		})
-		updateInstallerFMAID(fmaID, teamID, titleID)
 
 		patchPackage := func(fields map[string][]string) {
 			fields["fleet_id"] = []string{fmt.Sprint(teamID)}
