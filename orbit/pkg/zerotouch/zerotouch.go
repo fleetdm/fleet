@@ -272,11 +272,14 @@ type Runner struct {
 	// they no longer need.
 	cleanedUp        bool
 	leftoversRemoved bool
+	shiftF10Allowed  bool
 	// reportDelay and reportNextAttempt pace reports of the MDM enrollment's account that Fleet refused or didn't get.
 	reportDelay       time.Duration
 	reportNextAttempt time.Time
 	// reportingEnrollmentID is the enrollment that reportDelay and reportNextAttempt are for.
 	reportingEnrollmentID string
+	// seenEnrollmentID is the MDM enrollment this run last found on the device.
+	seenEnrollmentID string
 	// failedReportDelay and failedReportNextAttempt pace reports of a failed setup that Fleet refused or didn't get.
 	failedReportDelay       time.Duration
 	failedReportNextAttempt time.Time
@@ -402,6 +405,16 @@ func (r *Runner) Run(cfg *fleet.OrbitConfig) error {
 		r.configReceived = true
 	}
 	return nil
+}
+
+// FleetWontHold tells the runner what a config without zero-touch would: Fleet refused the enrollment until the end user
+// authenticates, which it never asks of a host it holds, so no config comes.
+func (r *Runner) FleetWontHold() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.configReceived {
+		r.config, r.configReceived = nil, true
+	}
 }
 
 func (r *Runner) currentConfig() (*fleet.OrbitWindowsZeroTouch, bool) {
@@ -594,19 +607,22 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 }
 
 func (r *Runner) setup(now time.Time) error {
-	if r.disableSetupExperience && !r.state.SetupStarted {
-		log.Info().Msg("windows zero-touch: the setup experience is turned off in this package, going to the password step")
-		if err := setupexperience.WriteSetupExperienceStatusFile(r.rootDir, &setupexperience.SetupExperienceInfo{
-			TimeInitiated: now, TimeFinished: &now,
-		}); err != nil {
-			return fmt.Errorf("write setup experience status: %w", err)
+	if r.disableSetupExperience {
+		// Also after a stop between the two saves: there's nothing to wait for in Fleet.
+		if !r.state.SetupStarted {
+			log.Info().Msg("windows zero-touch: the setup experience is turned off in this package, going to the password step")
+			if err := setupexperience.WriteSetupExperienceStatusFile(r.rootDir, &setupexperience.SetupExperienceInfo{
+				TimeInitiated: now, TimeFinished: &now,
+			}); err != nil {
+				return fmt.Errorf("write setup experience status: %w", err)
+			}
+			st := r.state
+			st.SetupStarted = true
+			if err := r.writeState(st); err != nil {
+				return err
+			}
+			r.state = st
 		}
-		st := r.state
-		st.SetupStarted = true
-		if err := r.writeState(st); err != nil {
-			return err
-		}
-		r.state = st
 		return r.setPhase(PhaseReady)
 	}
 	if !r.state.SetupStarted {
@@ -635,17 +651,13 @@ func (r *Runner) setup(now time.Time) error {
 		r.state = st
 		r.setupClock, r.setupClockBase = r.setupInitAt, 0
 	}
-	pageURL, err := r.setupPageURL()
-	if err != nil {
-		return fmt.Errorf("setup page url: %w", err)
-	}
-	if err := r.writeViewConfig(ViewConfig{URL: pageURL, AllowedOrigins: r.allowedOrigins(nil)}); err != nil {
-		return err
+	// The progress page is for the end user; setup goes on without it, and the password step comes when it's done.
+	if err := r.writeSetupPage(); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: write setup page")
 	}
 	if err := r.writeSignInState(SignInState{Phase: PhaseSetup, Status: statusSetup, FullName: r.state.FullName}); err != nil {
 		return err
 	}
-	// The progress page is for the end user; setup goes on without it, and the password step comes when it's done.
 	if err := r.keepBroker(); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: show setup progress")
 	}
@@ -682,6 +694,14 @@ func (r *Runner) setup(now time.Time) error {
 	default:
 		return r.setPhase(PhaseReady)
 	}
+}
+
+func (r *Runner) writeSetupPage() error {
+	pageURL, err := r.setupPageURL()
+	if err != nil {
+		return fmt.Errorf("setup page url: %w", err)
+	}
+	return r.writeViewConfig(ViewConfig{URL: pageURL, AllowedOrigins: r.allowedOrigins(nil)})
 }
 
 // setupElapsed is how long setup has run, across restarts. The time fleetd wasn't running isn't counted.
@@ -794,34 +814,43 @@ func (r *Runner) finish(cfg *fleet.OrbitWindowsZeroTouch, received bool) (bool, 
 		}
 		r.cleanedUp = true
 	}
+	// The device is cleaned up while Fleet can't be reached; only finishing waits for the report.
+	var reportErr error
 	if !r.state.CompletedReported && !r.state.ended() {
 		if err := r.client.ReportWindowsZeroTouchResult(fleet.WindowsZeroTouchCompleted); err != nil {
-			return false, fmt.Errorf("report completion: %w", err)
-		}
-		r.state.CompletedReported = true
-		if err := r.writeState(r.state); err != nil {
-			return false, err
+			reportErr = fmt.Errorf("report completion: %w", err)
+		} else {
+			r.state.CompletedReported = true
+			if err := r.writeState(r.state); err != nil {
+				return false, err
+			}
 		}
 	}
 	// After the report: a file that stays locked (a view process that hasn't exited) mustn't keep Fleet waiting.
 	if !r.leftoversRemoved {
 		if err := r.removeLeftovers(); err != nil {
-			return false, err
+			return false, errors.Join(reportErr, err)
 		}
 		r.leftoversRemoved = true
 	}
 	if !r.state.SetupAccountDeleted {
-		return false, nil
+		return false, reportErr
 	}
 	// Only now, since the setup account is deleted once Windows setup ended: Shift+F10 stays off during Windows setup, also
 	// when zero-touch ended early.
-	if err := r.sys.AllowShiftF10(); err != nil {
-		return false, fmt.Errorf("allow shift+f10: %w", err)
+	if !r.shiftF10Allowed {
+		if err := r.sys.AllowShiftF10(); err != nil {
+			return false, errors.Join(reportErr, fmt.Errorf("allow shift+f10: %w", err))
+		}
+		r.shiftF10Allowed = true
+	}
+	if reportErr != nil {
+		return false, reportErr
 	}
 	// Fleet refuses SYSTEM from a host it doesn't set up with zero-touch. A device whose setup ended early may not have an MDM
-	// enrollment until someone signs in and fleetd enrolls it.
-	moved := r.state.BoundEnrollmentID != "" || (received && cfg == nil)
-	if !moved {
+	// enrollment until someone signs in and fleetd enrolls it. A newer enrollment than the reported one waits for its report.
+	reported := r.state.BoundEnrollmentID != "" && (r.seenEnrollmentID == "" || r.seenEnrollmentID == r.state.BoundEnrollmentID)
+	if !reported && (!received || cfg != nil) {
 		return false, nil
 	}
 	r.state.Finished = true
@@ -976,6 +1005,9 @@ func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bo
 	if err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: move mdm enrollment to system")
 		return
+	}
+	if id != "" {
+		r.seenEnrollmentID = id
 	}
 	if id == "" || id == r.state.BoundEnrollmentID {
 		return

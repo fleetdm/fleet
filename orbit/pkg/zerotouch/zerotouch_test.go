@@ -150,6 +150,7 @@ func (s *fakeSystem) setupAccountPasswordChanges() int {
 type fakeClient struct {
 	initCalls int
 	status    *fleet.SetupExperienceStatusPayload
+	statusErr error
 	results   []fleet.WindowsZeroTouchStatus
 	// accountReports are the SIDs reported for the MDM enrollment, including the reports that failed with accountReportErr.
 	accountReports   []string
@@ -164,7 +165,7 @@ func (c *fakeClient) InitiateSetupExperience() (fleet.SetupExperienceInitResult,
 }
 
 func (c *fakeClient) GetSetupExperienceStatus(bool) (*fleet.SetupExperienceStatusPayload, error) {
-	return c.status, nil
+	return c.status, c.statusErr
 }
 func (c *fakeClient) ReportWindowsMDMEnrollmentAccount(sid string) error {
 	c.accountReports = append(c.accountReports, sid)
@@ -187,6 +188,7 @@ type harness struct {
 	// componentsRemoved counts the removals of the downloaded sign-in screen components, which fail with componentsRemoveErr.
 	componentsRemoved   int
 	componentsRemoveErr error
+	setupPageErr        error
 }
 
 func (s *fakeSystem) WebViewRuntimeInstalled() bool { return !s.noWebView }
@@ -218,8 +220,13 @@ func (h *harness) newRunner() *Runner {
 			}
 			return h.components, nil
 		},
-		SetupPageURL: func() (string, error) { return "https://fleet.example.com/device/token?setup_only=1", nil },
-		Restart:      func(string) { h.restarts++ },
+		SetupPageURL: func() (string, error) {
+			if h.setupPageErr != nil {
+				return "", h.setupPageErr
+			}
+			return "https://fleet.example.com/device/token?setup_only=1", nil
+		},
+		Restart: func(string) { h.restarts++ },
 		RemoveDownloadedComponents: func() error {
 			if h.componentsRemoveErr != nil {
 				return h.componentsRemoveErr
@@ -515,29 +522,40 @@ func TestRunnerCanceled(t *testing.T) {
 }
 
 func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
-	h := newHarness(t)
-	h.toSignIn()
-	h.step()
-	require.Equal(t, PhaseSignIn, h.phase(), "no answer from Fleet yet: the gate stays")
-	require.False(t, h.runner.SignInScreenReleased())
+	for _, tc := range []struct {
+		name string
+		tell func(h *harness)
+	}{
+		// The fleet doesn't have zero-touch on.
+		{name: "config without zero-touch", tell: func(h *harness) { require.NoError(h.t, h.runner.Run(&fleet.OrbitConfig{})) }},
+		// No config comes: Fleet only asks a host it doesn't hold for end user authentication.
+		{name: "enrollment needs end user authentication", tell: func(h *harness) { h.runner.FleetWontHold() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.toSignIn()
+			h.step()
+			require.Equal(t, PhaseSignIn, h.phase(), "no answer from Fleet yet: the gate stays")
+			require.False(t, h.runner.SignInScreenReleased())
 
-	// Fleet answered without zero-touch config: the fleet doesn't have it on, so the gate comes down.
-	require.NoError(t, h.runner.Run(&fleet.OrbitConfig{}))
-	h.sys.enrollmentID = "ENROLLMENT-1"
-	h.step()
-	require.Equal(t, PhaseDone, h.phase())
-	require.True(t, h.runner.SignInScreenReleased())
-	require.True(t, h.step(), "finished without moving the enrollment, which Fleet would refuse")
-	require.True(t, h.sys.removed)
-	require.Empty(t, h.client.results)
-	require.Zero(t, h.sys.bindCalls)
-	require.Empty(t, h.client.accountReports)
-	// Its regular setup experience runs after the restart, now that Decide says no.
-	require.Equal(t, 1, h.restarts)
-	require.Equal(t, 0, h.client.initCalls)
-	active, err := Decide(h.root, true, h.sys)
-	require.NoError(t, err)
-	require.False(t, active)
+			tc.tell(h)
+			h.sys.enrollmentID = "ENROLLMENT-1"
+			h.step()
+			require.Equal(t, PhaseDone, h.phase())
+			require.True(t, h.runner.SignInScreenReleased())
+			require.True(t, h.step(), "finished without moving the enrollment, which Fleet would refuse")
+			require.True(t, h.sys.removed)
+			require.Empty(t, h.client.results)
+			require.Zero(t, h.sys.bindCalls)
+			require.Empty(t, h.client.accountReports)
+			// Its regular setup experience runs after the restart, now that Decide says no.
+			require.Equal(t, 1, h.restarts)
+			require.Equal(t, 0, h.client.initCalls)
+			active, err := Decide(h.root, true, h.sys)
+			require.NoError(t, err)
+			require.False(t, active)
+		})
+	}
 }
 
 func TestRunnerUnknownPhase(t *testing.T) {
@@ -803,6 +821,50 @@ func TestRunnerSetupExperienceDisabled(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, info)
 	require.NotNil(t, info.TimeFinished, "fleetd's regular setup experience doesn't start later either")
+
+	// fleetd stopped after saving that setup started, before the password step: it doesn't wait for Fleet after the restart.
+	st := h.runner.state
+	st.Phase = PhaseSetup
+	require.NoError(t, h.runner.writeState(st))
+	h.runner = h.newRunner()
+	require.NotNil(t, h.runner)
+	h.runner.disableSetupExperience = true
+	h.client.statusErr = errors.New("fleet unreachable")
+	h.step()
+	require.Equal(t, PhaseReady, h.phase())
+}
+
+func TestRunnerSetupPageUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		breakPage func(h *harness)
+	}{
+		{name: "device token unreadable", breakPage: func(h *harness) { h.setupPageErr = errors.New("read device token: file in use") }},
+		{name: "view config unwritable", breakPage: func(h *harness) {
+			viewDir := filepath.Join(h.root, dirName, ViewDir)
+			require.NoError(h.t, os.RemoveAll(viewDir))
+			require.NoError(h.t, os.WriteFile(viewDir, nil, 0o600))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.toSignIn()
+			h.config(&fleet.OrbitWindowsZeroTouch{
+				Status:  fleet.WindowsZeroTouchSettingUp,
+				EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
+			})
+			h.step()
+			require.Equal(t, PhaseSetup, h.phase())
+
+			// The progress page can't be shown: setup still finishes.
+			tc.breakPage(h)
+			h.client.status = &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{
+				{Name: "7-Zip", Status: fleet.SetupExperienceStatusSuccess},
+			}}
+			h.step()
+			require.Equal(t, PhaseReady, h.phase())
+		})
+	}
 }
 
 func TestRunnerWaitsForDeviceProfiles(t *testing.T) {
@@ -960,6 +1022,27 @@ func TestRunnerReportsEnrollmentAccount(t *testing.T) {
 		h.sys.enrollmentID = "ENROLLMENT-2"
 		h.step()
 		require.Len(t, h.client.accountReports, reports+1)
+	})
+
+	t.Run("a newer enrollment is reported before finishing", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.config(awaiting)
+		h.sys.enrollmentID = "ENROLLMENT-1"
+		h.step()
+		h.breakOut()
+		h.step()
+		require.Equal(t, PhaseDone, h.phase())
+
+		// Windows replaced the reported enrollment, and its report fails.
+		h.sys.enrollmentID = "ENROLLMENT-2"
+		h.client.accountReportErr = errors.New("offline")
+		require.False(t, h.step())
+		require.Len(t, h.client.accountReports, 2)
+		h.client.accountReportErr = nil
+		h.now = h.now.Add(reportRetryMaxDelay)
+		require.True(t, h.step())
+		require.Len(t, h.client.accountReports, 3)
 	})
 
 	t.Run("Fleet held the host before a restart while offline", func(t *testing.T) {
@@ -1422,6 +1505,10 @@ func TestRunnerFleetUnreachableAfterSetup(t *testing.T) {
 	_, err := h.runner.step(h.now)
 	require.Error(t, err)
 	require.True(t, h.sys.removed)
+	// The device is cleaned up without Fleet.
+	require.Equal(t, 1, h.componentsRemoved)
+	require.NoDirExists(t, filepath.Join(h.root, dirName, ViewDir))
+	require.True(t, h.sys.shiftF10Allowed)
 
 	// The completion is reported once Fleet is back, also after a restart.
 	h.runner = h.newRunner()
