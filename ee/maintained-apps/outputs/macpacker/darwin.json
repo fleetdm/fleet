@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.3.1",
+      "version": "1.4.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.sarensx.MacPacker';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.sarensx.MacPacker' AND version_compare(bundle_short_version, '1.3.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.sarensx.MacPacker' AND version_compare(bundle_short_version, '1.4.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.sarensx.MacPacker' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/sarensw/MacPacker/releases/download/v1.3.1/MacPacker_v1.3.1.zip",
+      "installer_url": "https://github.com/sarensw/MacPacker/releases/download/v1.4.0/MacPacker_v1.4.0.zip",
       "install_script_ref": "c4398aea",
       "uninstall_script_ref": "b098eaf3",
-      "sha256": "fddaec2994ad913394c6f2490d5c02cfd133f9b3af0602d4adc5250904f7efca",
+      "sha256": "3427070585a3aa1d63d42a06f6b4be2da134c30a30c974d379c7cabc039c7014",
       "default_categories": [
         "Productivity"
       ]
