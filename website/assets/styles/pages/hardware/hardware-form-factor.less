@@ -238,6 +238,11 @@
         text-decoration-color: @core-fleet-black;
       }
     }
+    // .btn-reset() removes the outline, so keyboard users need one back.
+    &:focus-visible {
+      outline: 2px solid @core-fleet-black-75;
+      outline-offset: 4px;
+    }
     img {
       width: 16px;
       height: 16px;
