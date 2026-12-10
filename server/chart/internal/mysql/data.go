@@ -965,7 +965,7 @@ func (ds *Datastore) CleanupSCDData(ctx context.Context, days int) error {
 	// lock, before it inserts the row naming it. The delete re-reads
 	// referenced_at once it gets that lock, so it never takes a set a
 	// collection is about to name.
-	return ds.deleteInBatches(ctx, "cleanup SCD sets", scdCleanupBatch,
+	return ds.deleteInBatches(ctx, "cleanup SCD sets", min(scdCleanupBatch, scdSetBatch),
 		`DELETE FROM host_scd_sets
 		 WHERE referenced_at < ?
 		   AND NOT EXISTS (
@@ -1006,9 +1006,9 @@ func (ds *Datastore) deleteInBatches(ctx context.Context, what string, batch int
 }
 
 // DeleteAllForDataset removes every row of the given dataset from
-// host_scd_data, then its reference rows, then its stored sets, in batches.
-// Used by the global scrub worker. The order keeps every reference row naming
-// a stored set while it runs, and a retry picks up where a failure stopped.
+// host_scd_data, then its reference rows, then the stored sets no row names,
+// in batches. Used by the global scrub worker. A retry picks up where a
+// failure stopped.
 func (ds *Datastore) DeleteAllForDataset(ctx context.Context, dataset string, batchSize int) error {
 	if batchSize <= 0 {
 		batchSize = 5000
@@ -1021,8 +1021,18 @@ func (ds *Datastore) DeleteAllForDataset(ctx context.Context, dataset string, ba
 		`DELETE FROM host_scd_refs WHERE dataset = ? LIMIT ?`, dataset); err != nil {
 		return err
 	}
+	// A collection that passed its enabled check before the scrub started can
+	// commit after the reference rows are gone. Its rows keep their sets: a
+	// set that does not change is never written again, so a row left naming a
+	// deleted set would keep its hosts off the chart for good.
 	return ds.deleteInBatches(ctx, "delete SCD sets for dataset", min(batchSize, scdSetBatch),
-		`DELETE FROM host_scd_sets WHERE dataset = ? LIMIT ?`, dataset)
+		`DELETE FROM host_scd_sets
+		 WHERE dataset = ?
+		   AND NOT EXISTS (
+		     SELECT 1 FROM host_scd_refs r
+		     WHERE r.dataset = host_scd_sets.dataset AND r.set_key = host_scd_sets.set_key
+		   )
+		 LIMIT ?`, dataset)
 }
 
 // HostIDsInFleets returns host IDs whose team_id is one of the given fleet IDs.
@@ -1247,7 +1257,10 @@ func (ds *Datastore) scrubStoredSets(ctx context.Context, dataset string, mask *
 				if !rb.Intersects(mask) {
 					continue
 				}
-				blob := scdSetBlob(chart.BlobANDNOT(rb, mask))
+				// Built again from its hosts, as a collection builds a set: the
+				// parts of a stored set the mask leaves alone can serialize to
+				// other bytes, and a collection of the same hosts must get this key.
+				blob := scdSetBlob(chart.NewBitmap(chart.BitmapToHostIDs(chart.BlobANDNOT(rb, mask))))
 				key := types.SetKey(sha256.Sum256(blob.Bytes))
 				if _, ok := seen[key]; !ok {
 					seen[key] = struct{}{}

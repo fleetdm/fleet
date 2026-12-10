@@ -1,6 +1,7 @@
 package mysql
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"testing"
@@ -336,6 +337,25 @@ func testScrubStoredSets(t *testing.T, tdb *testutils.TestDB, ds *Datastore) {
 	requireSoundHistory(t, tdb, "cve")
 }
 
+// A scrub leaves the parts of a set it does not touch as they were stored. The
+// scrubbed set must still get the key a collection of the same hosts gives it,
+// or that collection starts a new period for a set that did not change.
+func testScrubStoredSetKeyedAsCollected(t *testing.T, tdb *testutils.TestDB, ds *Datastore) {
+	day := 24 * time.Hour
+	d0 := time.Date(2026, 4, 21, 0, 0, 0, 0, time.UTC)
+	// Three consecutive hosts serialize as a run when built from host IDs, and
+	// as an array when a stored run is serialized again.
+	recordSnapshot(t, ds, "cve", d0, map[string][]uint{"CVE-A": {1, 2, 3, 65537}})
+
+	require.NoError(t, ds.ApplyScrubMaskToDataset(t.Context(), "cve", chart.NewBitmap([]uint{65537}), 0))
+	recordSnapshot(t, ds, "cve", d0.Add(day), map[string][]uint{"CVE-A": {1, 2, 3}})
+
+	require.Equal(t, []testutils.SCDHistoryRow{
+		{EntityID: "CVE-A", ValidFrom: d0, ValidTo: scdOpenSentinel, HostIDs: []uint{1, 2, 3}},
+	}, tdb.SCDHistory(t, "cve"))
+	require.Equal(t, 1, tdb.CountSCDSets(t, "cve"))
+}
+
 // A dataset that was upgraded holds rows written before stored sets and stored
 // sets; a scrub clears both, also where it leaves a row or a set with no hosts.
 func testScrubOldRowsAndStoredSets(t *testing.T, tdb *testutils.TestDB, ds *Datastore) {
@@ -383,4 +403,52 @@ func TestDeleteAllForDataset(t *testing.T) {
 	require.Equal(t, otherHistory, tdb.SCDHistory(t, "other"))
 	require.Equal(t, 3, tdb.CountSCDSets(t, "other"))
 	require.Equal(t, 2, tdb.CountSCDRows(t))
+}
+
+// A collection that passed its enabled check before the dataset was disabled
+// can commit while the global scrub runs. What it leaves must stay readable: a
+// reference row naming a deleted set keeps its hosts off the chart once the
+// dataset is collected again, because an unchanged set is not written twice.
+func TestDeleteAllForDatasetDuringCollection(t *testing.T) {
+	tdb := testutils.SetupTestDB(t, "chart_mysql")
+	defer tdb.TruncateTables(t)
+	ds := NewDatastore(tdb.Conns(), tdb.Logger)
+	ctx := t.Context()
+
+	set := func(hosts []uint) scdSet {
+		blob := scdSetBlob(chart.NewBitmap(hosts))
+		return scdSet{key: sha256.Sum256(blob.Bytes), blob: blob}
+	}
+	// The scrub waits for the stored set with a lock that also covers the keys
+	// before it, so the set the collection adds has to sort after it.
+	stored, collected := []uint{1}, []uint{2}
+	if storedKey, collectedKey := set(stored).key, set(collected).key; bytes.Compare(storedKey[:], collectedKey[:]) > 0 {
+		stored, collected = collected, stored
+	}
+	d0 := time.Date(2026, 4, 21, 0, 0, 0, 0, time.UTC)
+	recordSnapshot(t, ds, "cve", d0, map[string][]uint{"CVE-A": stored})
+
+	// Holding the stored set stops the scrub once it has deleted the reference rows.
+	hold, err := tdb.DB.BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	defer hold.Rollback() //nolint:errcheck // a no-op once committed
+	require.NoError(t, upsertSCDSets(ctx, hold, "cve", []scdSet{set(stored)}, time.Now().UTC()))
+
+	scrub := make(chan error, 1)
+	go func() { scrub <- ds.DeleteAllForDataset(ctx, "cve", 1) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for waiting := 0; waiting == 0; {
+		require.True(t, time.Now().Before(deadline), "the scrub never waited for the held set")
+		time.Sleep(10 * time.Millisecond)
+		require.NoError(t, tdb.DB.GetContext(ctx, &waiting, `SELECT COUNT(*) FROM performance_schema.data_locks
+			WHERE OBJECT_SCHEMA = DATABASE() AND OBJECT_NAME = 'host_scd_sets' AND LOCK_STATUS = 'WAITING'`))
+	}
+
+	recordSnapshot(t, ds, "cve", d0, map[string][]uint{"CVE-B": collected})
+	require.NoError(t, hold.Commit())
+	require.NoError(t, <-scrub)
+
+	require.Equal(t, []testutils.SCDHistoryRow{
+		{EntityID: "CVE-B", ValidFrom: d0, ValidTo: scdOpenSentinel, HostIDs: collected},
+	}, tdb.SCDHistory(t, "cve"))
 }

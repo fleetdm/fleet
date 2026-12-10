@@ -407,7 +407,8 @@ which enqueues a worker job *after* the config commit:
 
 - **Global disable** → `chart_scrub_dataset_global` job →
   `Service.ScrubDatasetGlobal` → `DeleteAllForDataset` (batched delete of the
-  dataset's rows in `host_scd_data`, then its reference rows, then its sets).
+  dataset's rows in `host_scd_data`, then its reference rows, then the sets no
+  row names).
 - **Per-fleet disable** → `chart_scrub_dataset_fleet` job →
   `Service.ScrubDatasetFleet` → resolve the fleets' host IDs into a mask, then
   `ApplyScrubMaskToDataset` walks every `host_scd_data` row and `BlobANDNOT`s the

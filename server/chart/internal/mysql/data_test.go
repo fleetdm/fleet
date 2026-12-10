@@ -761,6 +761,7 @@ func TestApplyScrubMaskToDataset(t *testing.T) {
 		{"HonorsCtxCancellation", testScrubHonorsCtxCancellation},
 		{"OtherDatasetUnaffected", testScrubOtherDatasetUnaffected},
 		{"StoredSets", testScrubStoredSets},
+		{"StoredSetKeyedAsCollected", testScrubStoredSetKeyedAsCollected},
 		{"OldRowsAndStoredSets", testScrubOldRowsAndStoredSets},
 	}
 	for _, c := range cases {

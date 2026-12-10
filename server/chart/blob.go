@@ -33,10 +33,12 @@
 //     Constructed by NewBitmap or DecodeBitmap. Encoding-awareness lives
 //     in DecodeBitmap and BitmapToBlob only.
 //
-// All BitmapToBlob calls invoke RunOptimize before serializing, so the
-// same host set always produces byte-equal Blob.Bytes. Snapshot datasets
-// rely on that: they key each stored set by the hash of its bytes and
-// compare keys to detect change.
+// All BitmapToBlob calls invoke RunOptimize before serializing, so bitmaps
+// built the same way from the same host set produce byte-equal Blob.Bytes.
+// Equal sets with different histories may not: a second RunOptimize can undo
+// the first. Snapshot datasets key each stored set by the hash of its bytes
+// and compare keys to detect change, so a set they read from storage is built
+// again from its host IDs (NewBitmap) before it gets a key.
 package chart
 
 import (
