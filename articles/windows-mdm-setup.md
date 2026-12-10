@@ -496,6 +496,24 @@ Once the automatic migration is enabled, Fleet sends a notification to each host
 
 You can [track migration progress in Fleet](https://fleetdm.com/guides/mdm-migration#check-migration-progress).
 
+
+## Re-enrolling Windows hosts
+
+When a Windows host re-enrolls in Fleet MDM (for example, after a wipe or reset), Fleet automatically:
+
+- Cancels pending MDM commands, scripts, and software installs
+- Hides script and software install statuses from before the re-enrollment. Past activities still show them.
+- Clears the lock and wipe status
+- Clears labels, except manual ones. The host stays in the built-in labels.
+- Clears the host's vitals (disk space, operating system, battery, certificates, and issues) until the host reports them again
+
+This means you don't need to delete a Windows host from Fleet before re-enrolling it.
+
+Fleet also clears the host's past activities. To keep them, turn on **Preserve host activities on re-enrollment** in **Settings > Organization settings > Advanced options**.
+
+For a device enrolled with Autopilot, follow the steps in [Repurposing or re-enrolling a Windows device via Autopilot](#repurposing-or-re-enrolling-a-windows-device-via-autopilot).
+
+
 ## Repurposing or re-enrolling a Windows device via Autopilot
 
 When resetting a device that was previously enrolled in Fleet via Autopilot, follow these steps to avoid enrollment conflicts:
