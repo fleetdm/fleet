@@ -278,10 +278,13 @@ const LOG_KEEP = 500;
 const LOG_SHOWN = 30;
 const logNote = () => h("p", { class: "cell-sub" }, `Shows the newest ${LOG_SHOWN} changes. The change log keeps the newest ${fmt.n(LOG_KEEP)}.`);
 async function addLogEntry(db, name, entry) {
-  await db.collection(name).add(entry);
+  // Its own ID, so trimming by "at" never deletes the entry just saved, even when
+  // other editors' clocks ran ahead of this one.
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  await db.doc(`${name}/${id}`).set(entry);
   try {
     const snap = await db.collection(name).orderBy("at", "desc").limit(LOG_KEEP + 50).get();
-    for (const d of snap.docs.slice(LOG_KEEP)) await db.doc(`${name}/${d.id}`).delete();
+    for (const d of snap.docs.slice(LOG_KEEP)) if (d.id !== id) await db.doc(`${name}/${d.id}`).delete();
   } catch { /* trimming is best effort; the next save tries again */ }
 }
 

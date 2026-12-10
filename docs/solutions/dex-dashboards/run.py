@@ -104,7 +104,7 @@ def batches(main_page, groups, artifact=True):
     "old_count"}: what it replaces on the artifact, with old_bytes None when unknown
     (taken as unchanged). Pages that shrink go first, and every state between calls is
     checked against the version limit. Without an artifact (a site on your own host),
-    there's no version limit to check."""
+    nothing is published, so no limit applies and every file goes in one list."""
     def size(files):
         return sum(os.path.getsize(f["from"]) for f in files.values() if f)
 
@@ -114,10 +114,13 @@ def batches(main_page, groups, artifact=True):
     def name(g):
         return next(iter(g["files"])).split("/")[0]
 
+    if not artifact:
+        # A site on your own host is copied, not published, so no publish limits apply.
+        return [{k: v for g in groups for k, v in g["files"].items()}]
     main_size = os.path.getsize(main_page)
     total = main_size + sum(size(g["files"]) for g in groups)
     n_files = 1 + sum(count(g["files"]) for g in groups)
-    if artifact and (total > VERSION_LIMIT or n_files > VERSION_FILES):
+    if total > VERSION_LIMIT or n_files > VERSION_FILES:
         sys.exit(f"FATAL: the pages are {total} bytes in {n_files} files, over what one artifact version holds "
                  f"({mb(VERSION_LIMIT)}, {VERSION_FILES} files). Shorten the histories or move to a self-hosted site.")
     for g in groups:
@@ -143,16 +146,15 @@ def batches(main_page, groups, artifact=True):
         cur_count += g_count
     calls.append(cur)
 
-    if artifact:
-        state = main_size + sum(old_size(g) for g in groups)
-        state_files = 1 + sum(g["old_count"] for g in groups)
-        for i, call in enumerate(calls[:-1], 1):
-            state += sum(size(g["files"]) - old_size(g) for g in call)
-            state_files += sum(count(g["files"]) - g["old_count"] for g in call)
-            if state > VERSION_LIMIT or state_files > VERSION_FILES:
-                sys.exit(f"FATAL: after batch {i} of {len(calls)}, the artifact would hold {state} bytes in "
-                         f"{state_files} files, over what one version holds ({mb(VERSION_LIMIT)}, {VERSION_FILES} files). "
-                         "Shorten the histories or move to a self-hosted site.")
+    state = main_size + sum(old_size(g) for g in groups)
+    state_files = 1 + sum(g["old_count"] for g in groups)
+    for i, call in enumerate(calls[:-1], 1):
+        state += sum(size(g["files"]) - old_size(g) for g in call)
+        state_files += sum(count(g["files"]) - g["old_count"] for g in call)
+        if state > VERSION_LIMIT or state_files > VERSION_FILES:
+            sys.exit(f"FATAL: after batch {i} of {len(calls)}, the artifact would hold {state} bytes in "
+                     f"{state_files} files, over what one version holds ({mb(VERSION_LIMIT)}, {VERSION_FILES} files). "
+                     "Shorten the histories or move to a self-hosted site.")
     return [{k: v for g in call for k, v in g["files"].items()} for call in calls]
 
 

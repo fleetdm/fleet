@@ -312,6 +312,10 @@ def idp_fields(end_users):
     }
 
 
+def idp_fields_of(details):
+    return {k: (details or {}).get(k) for k in ("department", "idp_domains")}
+
+
 def listed_details(h):
     """The host details List hosts returns with populate_policies and populate_end_users:
     each policy's result, and the end user's department and email domains."""
@@ -345,7 +349,7 @@ def detail(fleet, h):
         "batteries": [{"health": b.get("health"), "cycle_count": b.get("cycle_count")} for b in g.get("batteries") or []],
         "country": (g.get("geolocation") or {}).get("country_iso") or "",
         "hardware_marketing_name": g.get("hardware_marketing_name") or "",
-        # List hosts sends end users from Fleet 4.93.0 on. Used for this run only, never cached.
+        # List hosts sends end users from Fleet 4.93.0 on. Cached only for computers it sends none for.
         "_idp": idp_fields(g.get("end_users")),
     }
 
@@ -601,11 +605,14 @@ def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, dead
                 if all(f.done() for f in futs.values()):
                     del pending_details[n]
                     stamp = started.strftime("%Y-%m-%dT%H:%M:%SZ")
-                    got = {hid: f.result() for hid, f in futs.items()}
-                    fresh = {hid: {"t": stamp, **{k: v for k, v in g.items() if k != "_idp"}} for hid, g in got.items()}
+                    fresh = {}
+                    for hid, f in futs.items():
+                        g = f.result()
+                        fresh[hid] = {"t": stamp, **{k: v for k, v in g.items() if k != "_idp"}}
+                        if any(g["_idp"].values()) and not any(idp_fields_of(listed.get(hid)).values()):
+                            fresh[hid]["idp"] = g["_idp"]
                     page = {"page": n, "per_page": per_page, "reports": use_reports, "last": len(hosts) < per_page,
-                            "hosts": hosts, "software": software, "listed": listed, "cache": fresh,
-                            "idp": {hid: g["_idp"] for hid, g in got.items()}}
+                            "hosts": hosts, "software": software, "listed": listed, "cache": fresh}
                     done[n] = page
                     if checkpoint:
                         write_json(os.path.join(checkpoint, "pages", f"{n:06d}.json"), page)
@@ -621,13 +628,12 @@ def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, dead
     if last is None or any(n not in done for n in range(last + 1)) or len(got_reports) < len(REPORT_KEYS):
         return None
     reports = assemble_reports(got_reports)
-    hosts, software, listed, policies, idp = [], {}, {}, {}, {}
+    hosts, software, listed, policies = [], {}, {}, {}
     for n in range(last + 1):
         hosts += done[n]["hosts"]
         software.update(done[n]["software"])
         listed.update(done[n]["listed"])
         cache.update(done[n]["cache"])
-        idp.update(done[n]["idp"])
     computers = {str(h["id"]) for h in hosts if h["platform"] and h["platform"] not in NOT_COMPUTERS}
     cache = {hid: e for hid, e in cache.items() if hid in computers}
     # A computer this run had no room for waits with no time, first in line next run.
@@ -636,11 +642,13 @@ def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, dead
     for hid in computers:
         d = dict(listed.get(hid) or {})
         policies.update(d.pop("_policy_info", {}))
-        # Before Fleet 4.93.0, List hosts leaves end users out; Get host has them.
-        for k, v in (idp.get(hid) or {}).items():
-            if v and not d.get(k):
-                d[k] = v
         e = cache.get(hid) or {}
+        # Before Fleet 4.93.0, List hosts leaves end users out; Get host has them, kept
+        # in the cache between refreshes. Once List hosts sends them, they win.
+        if any(idp_fields_of(d).values()):
+            e.pop("idp", None)
+        else:
+            d.update(e.get("idp") or {})
         details[hid] = {**d, **{k: e[k] for k in CACHED_DETAILS if k in e}}
     return {
         "schema": 1,
