@@ -642,13 +642,13 @@ function Force-Remove-Orbit {
     Remove-Item -LiteralPath "HKLM:\SOFTWARE\Classes\CLSID\` + constant.WindowsCredentialProviderCLSID + `" -Recurse -Force -ErrorAction "SilentlyContinue"
 
     #Remove the hidden account that shows the zero-touch sign-in page, if fleetd created it. Best effort: Get-LocalUser isn't
-    #on every supported Windows version, and the uninstall mustn't fail over it.
+    #on every supported Windows version, and the uninstall mustn't fail over it. An account that stays also stays hidden.
     if (Get-Command Get-LocalUser -ErrorAction "SilentlyContinue") {
       try {
         $viewAccount = Get-LocalUser -Name '` + constant.WindowsSignInViewAccountName + `' -ErrorAction "SilentlyContinue"
         if ($viewAccount -and $viewAccount.Description -ceq '` + constant.WindowsSignInViewAccountComment + `') {
           Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '$($viewAccount.SID.Value)'" -ErrorAction "SilentlyContinue" | Remove-CimInstance -ErrorAction "SilentlyContinue"
-          Remove-LocalUser -SID $viewAccount.SID -ErrorAction "SilentlyContinue"
+          Remove-LocalUser -SID $viewAccount.SID -ErrorAction "Stop"
           Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name '` + constant.WindowsSignInViewAccountName + `' -ErrorAction "SilentlyContinue"
         }
       }

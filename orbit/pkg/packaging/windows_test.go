@@ -122,6 +122,28 @@ func TestDownloadAndExtractZip(t *testing.T) {
 	assert.FileExists(t, filepath.Join(path, "light.exe"))
 }
 
+func TestCheckWindowsZeroTouchOrbitVersion(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		wantErr bool
+	}{
+		{version: "v1.55.0", wantErr: true},
+		{version: "v1.65.9", wantErr: true},
+		{version: "v1.66.0"},
+		{version: "v1.66.0-1"},
+		{version: "v1.70.1"},
+		{version: "v26.12.3"},
+		{version: "vlocal-build"},
+	} {
+		err := checkWindowsZeroTouchOrbitVersion(tc.version)
+		if tc.wantErr {
+			require.ErrorContains(t, err, "needs fleetd 1.66.0 or later", tc.version)
+		} else {
+			require.NoError(t, err, tc.version)
+		}
+	}
+}
+
 func TestWindowsUpdateTargets(t *testing.T) {
 	amd64, arm64 := maps.Clone(update.WindowsTargets), maps.Clone(update.WindowsArm64Targets)
 

@@ -95,6 +95,11 @@ func BuildMSI(opt Options) (string, error) {
 	if semver.Compare(orbitVersion, "v1.55.0") >= 0 {
 		opt.EnableEUATokenProperty = true
 	}
+	if opt.WindowsZeroTouch {
+		if err := checkWindowsZeroTouchOrbitVersion(orbitVersion); err != nil {
+			return "", err
+		}
+	}
 
 	// Write files
 
@@ -622,6 +627,21 @@ func extractZipFile(archiveReader *zip.File, destPath string) error {
 		if _, err = io.Copy(destinationFile, archiveFile); err != nil {
 			return fmt.Errorf("could not write file %s: %w", finalPath, err)
 		}
+	}
+	return nil
+}
+
+// windowsZeroTouchMinOrbitVersion is the first fleetd that runs Windows zero-touch setup. Semver orders a prerelease before its
+// release, and fleetd has shipped releases such as v1.46.0-1, so the minimum is the lowest prerelease of v1.66.0.
+const windowsZeroTouchMinOrbitVersion = "v1.66.0-0"
+
+// checkWindowsZeroTouchOrbitVersion refuses a zero-touch package for an older fleetd, which would block Shift+F10 in Windows setup
+// with no sign-in screen and nothing to take the block down. A version that doesn't parse, such as a local build's, is let through.
+func checkWindowsZeroTouchOrbitVersion(orbitVersion string) error {
+	if semver.IsValid(orbitVersion) && semver.Compare(orbitVersion, windowsZeroTouchMinOrbitVersion) < 0 {
+		minVersion := strings.TrimPrefix(strings.TrimSuffix(windowsZeroTouchMinOrbitVersion, "-0"), "v")
+		return fmt.Errorf("--zero-touch needs fleetd %s or later, and the orbit channel has %s",
+			minVersion, strings.TrimPrefix(orbitVersion, "v"))
 	}
 	return nil
 }
