@@ -13,10 +13,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
+	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/pkg/mdm/mdmtest"
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
@@ -749,6 +752,79 @@ func (s *integrationMDMTestSuite) TestBatchProfilesEndpointsRequireProfileList()
 			// An explicit empty list still clears the fleet.
 			s.DoRaw("POST", c.path, []byte(empty), http.StatusNoContent, "fleet_id", teamID)
 			assertProfileCount(0)
+		}
+	}
+}
+
+// The batch endpoints must answer callers without a profile write role while the body is still open.
+func (s *integrationMDMTestSuite) TestBatchProfilesEndpointsRejectBeforeBody() {
+	t := s.T()
+	ctx := t.Context()
+
+	tm, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	tokens := map[string]string{"no token": "", "bad token": "not-a-session"}
+	for _, u := range []*fleet.User{
+		{GlobalRole: new(fleet.RoleObserver)},
+		{Teams: []fleet.UserTeam{{Team: *tm, Role: fleet.RoleTechnician}}},
+	} {
+		u.Email = fmt.Sprintf("profiles_batch_preauth_%d@example.com", len(tokens))
+		u.Name = u.Email
+		require.NoError(t, u.SetPassword(test.GoodPassword, 10, 10))
+		_, err := s.ds.NewUser(ctx, u)
+		require.NoError(t, err)
+		tokens[u.Email] = s.getTestToken(u.Email, test.GoodPassword)
+	}
+
+	for _, path := range []string{"/api/latest/fleet/mdm/profiles/batch", "/api/latest/fleet/configuration_profiles/batch"} {
+		for name, token := range tokens {
+			t.Run(path+"/"+name, func(t *testing.T) {
+				reader, writer := io.Pipe()
+				reqCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				req, err := http.NewRequestWithContext(reqCtx, "POST", s.server.URL+path, reader)
+				require.NoError(t, err)
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Content-Encoding", "gzip")
+				if token != "" {
+					req.Header.Set("Authorization", "Bearer "+token)
+				}
+				releaseBody := make(chan struct{})
+				writerDone := make(chan struct{})
+				defer func() {
+					close(releaseBody)
+					_ = reader.Close()
+					_ = writer.Close()
+					<-writerDone
+				}()
+				go func() {
+					defer close(writerDone)
+					// More than net/http drains after a handler returns, so the server answers instead of waiting.
+					_, _ = writer.Write(make([]byte, 1<<20))
+					// Keep the rest of the body back until a response arrives.
+					<-releaseBody
+				}()
+				status := make(chan int, 1)
+				go func() {
+					res, err := fleethttp.NewClient().Do(req)
+					if err != nil {
+						status <- 0
+						return
+					}
+					res.Body.Close()
+					status <- res.StatusCode
+				}()
+				want := http.StatusForbidden
+				if strings.HasSuffix(name, "token") {
+					want = http.StatusUnauthorized
+				}
+				select {
+				case got := <-status:
+					require.Equal(t, want, got)
+				case <-time.After(3 * time.Second):
+					t.Fatalf("no %d while the body was open", want)
+				}
+			})
 		}
 	}
 }
