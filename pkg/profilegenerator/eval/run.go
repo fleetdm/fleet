@@ -23,9 +23,6 @@ const (
 	DefaultRepeats = 3
 	// MaxRepeats keeps a mistyped repeat count from costing hundreds of real model calls.
 	MaxRepeats = 10
-	// maxElapsed is how long Fleet waits.  A profile the admin waits half a minute for is a broken feature even when
-	// it's right, so latency is checked like content, declines included.
-	maxElapsed = 10 * time.Second
 	// passRate is the share of generations each profile type, and the router, must get right.  A run is judged on its
 	// success rate rather than on one generation out of hundreds coming back wrong.
 	passRate = 0.95
@@ -35,6 +32,9 @@ const (
 )
 
 var (
+	// maxElapsed is how long Fleet waits.  A profile the admin waits half a minute for is a broken feature even when
+	// it's right, so latency is checked like content, declines included.
+	maxElapsed = 10 * time.Second
 	// retryPause is how long a generation the API rate-limited or couldn't serve waits before its one retry, so the
 	// API's trouble doesn't count against a case.
 	retryPause = 3 * time.Second
