@@ -46,13 +46,15 @@ Okta Verify uses managed app configuration to pass the secret key that marks the
   <key>OktaVerify.UDID</key>
   <string>$FLEET_VAR_HOST_UUID</string>
   <key>managementHint</key>
-  <string>your-okta-secret-key</string>
+  <string>$FLEET_SECRET_OKTA_IOS_MANAGEMENT_HINT</string>
   <key>OktaVerify.OrgUrl</key>
   <string>your-okta-url</string>
 </dict>
 ```
 
-> **Note:** Managed app configurations don't support custom variables (`$FLEET_SECRET_*`) yet. Support is tracked for [iOS and iPadOS](https://github.com/fleetdm/fleet/issues/61515) and [Android](https://github.com/fleetdm/fleet/issues/55612). Until then, the secret key is stored in plain text. Don't commit it to a public GitOps repository, because anyone with the key can make a device appear managed to Okta.
+This example stores the secret key as a [custom variable](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) named `OKTA_IOS_MANAGEMENT_HINT`, so the key stays out of your GitOps repository. Anyone with the key can make a device appear managed to Okta.
+
+> **Note:** GitOps doesn't upload custom variables that are only used in app configurations yet ([coming soon](https://github.com/fleetdm/fleet/issues/61515)). Add the variable in **Controls > Variables**, or with `PUT /api/v1/fleet/spec/secret_variables` if GitOps mode is on, before you add the configuration. If the variable is missing, Okta Verify receives the literal `$FLEET_SECRET_` text and attestation fails.
 
 Other keys for configuring Okta Verify are available depending on your enrollment type. See Okta's [managed app configurations for iOS](https://help.okta.com/oie/en-us/content/topics/identity-engine/devices/managed-app-configs-ios.htm). If the app configuration changes, Fleet will automatically redeploy the application.
 
@@ -85,7 +87,7 @@ In Fleet, use the following configuration payload for Okta Verify:
 }
 ```
 
-As on iOS, the secret key is stored in plain text, so keep it out of public repositories.
+> **Note:** Android app configurations don't support custom variables yet ([coming soon](https://github.com/fleetdm/fleet/issues/55612)), so the secret key is stored in plain text. Keep it out of public repositories.
 
 Other keys are available for the Android payload. See Okta's [managed app configurations for Android](https://help.okta.com/oie/en-us/content/topics/identity-engine/devices/managed-app-configs-android.htm) and Fleet's [Variables](https://fleetdm.com/guides/fleet-variables) guide.
 
