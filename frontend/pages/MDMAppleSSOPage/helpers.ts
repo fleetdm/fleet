@@ -2,12 +2,30 @@
 // offer a fresh sign-in. sessionStorage lasts as long as the view and survives the round trip to the IdP.
 const SIGN_IN_SCREEN_START_KEY = "fleet_sign_in_screen_start";
 
+// Storage that's full or turned off throws. The sign-in goes on without it; the callback page then shows its usual error.
 export const rememberSignInScreenStart = (url: string) => {
-  sessionStorage.setItem(SIGN_IN_SCREEN_START_KEY, url);
+  try {
+    sessionStorage.setItem(SIGN_IN_SCREEN_START_KEY, url);
+  } catch {
+    // ignored, see above
+  }
 };
 
-export const getSignInScreenStart = (): string | null =>
-  sessionStorage.getItem(SIGN_IN_SCREEN_START_KEY);
+export const forgetSignInScreenStart = () => {
+  try {
+    sessionStorage.removeItem(SIGN_IN_SCREEN_START_KEY);
+  } catch {
+    // ignored, see above
+  }
+};
+
+export const getSignInScreenStart = (): string | null => {
+  try {
+    return sessionStorage.getItem(SIGN_IN_SCREEN_START_KEY);
+  } catch {
+    return null;
+  }
+};
 
 /** Why the server couldn't start the IdP sign-in: fleetd gets the same values in its config. */
 export type SignInStartError = "idp_not_configured" | "idp_unavailable";

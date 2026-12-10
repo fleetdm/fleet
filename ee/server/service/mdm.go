@@ -1195,7 +1195,7 @@ func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID, 
 	// A sign-in token comes only from the sign-in screen of a host held for Windows zero-touch setup, and only that host's
 	// current token starts its sign-in.
 	if signInToken != "" {
-		zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctx, hostUUID)
+		zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctxdb.RequirePrimary(ctx, true), hostUUID)
 		if err != nil && !fleet.IsNotFound(err) {
 			return false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 		}
