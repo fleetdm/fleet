@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "16.1",
+      "version": "16.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.goodsnooze.MacWhisper';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.goodsnooze.MacWhisper' AND version_compare(bundle_short_version, '16.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.goodsnooze.MacWhisper' AND version_compare(bundle_short_version, '16.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.goodsnooze.MacWhisper' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.macwhisper.com/macwhisper/MacWhisper-1611.zip",
+      "installer_url": "https://cdn.macwhisper.com/macwhisper/MacWhisper-1621.zip",
       "install_script_ref": "ead7b222",
       "uninstall_script_ref": "8d96f520",
-      "sha256": "6b996ae149cb3e5880c04bb98925713d4112ff79bd3e3486db5f9a779f6de682",
+      "sha256": "921a20a78e96f9689ff2abccc68c224518b59722f62636788de650f5e2d87774",
       "default_categories": [
         "Productivity"
       ]

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.11.1",
+      "version": "0.11.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'press.freedom.dangerzone';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'press.freedom.dangerzone' AND version_compare(bundle_short_version, '0.11.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'press.freedom.dangerzone' AND version_compare(bundle_short_version, '0.11.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'press.freedom.dangerzone' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/freedomofpress/dangerzone/releases/download/v0.11.1/Dangerzone-0.11.1-arm64.dmg",
+      "installer_url": "https://github.com/freedomofpress/dangerzone/releases/download/v0.11.2/Dangerzone-0.11.2-arm64.dmg",
       "install_script_ref": "ae42c061",
       "uninstall_script_ref": "e20e94fc",
-      "sha256": "21159870dfb3b84558a74fcf1f3b28964495b641617eb2a598582f63f8f8f0d4",
+      "sha256": "acc8336c119f6437040979af6ac4efafc6dd9592c138c7cdb84e317d2df69f1a",
       "default_categories": [
         "Productivity"
       ]

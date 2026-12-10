@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.12.0",
+      "version": "1.12.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.ToWatchList.SimpleComic';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.ToWatchList.SimpleComic' AND version_compare(bundle_short_version, '1.12.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.ToWatchList.SimpleComic' AND version_compare(bundle_short_version, '1.12.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.ToWatchList.SimpleComic' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/MaddTheSane/Simple-Comic/releases/download/App-Store-1.12.0/Simple.Comic.1.12.0.zip",
+      "installer_url": "https://github.com/MaddTheSane/Simple-Comic/releases/download/App-Store-1.12.1/Simple.Comic.1.12.1.zip",
       "install_script_ref": "612d833f",
       "uninstall_script_ref": "9b79c1ba",
-      "sha256": "589351a3e5381351841fcda1cc29d85e0ee743c1a1f6142e8d1eba902c001619",
+      "sha256": "03f84117c77efd6cb2c18dd646e382a8255f86860aa0c53b882eae1db09f99e2",
       "default_categories": [
         "Productivity"
       ]

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.4.0",
+      "version": "5.5.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.springframework.boot.ide.branding.springtools';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.springframework.boot.ide.branding.springtools' AND version_compare(bundle_short_version, '5.4.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.springframework.boot.ide.branding.springtools' AND version_compare(bundle_short_version, '5.5.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.springframework.boot.ide.branding.springtools' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.spring.io/spring-tools/release/dist/5.4.0.RELEASE/e4.41/spring-tools-for-eclipse-5.4.0.RELEASE-e4.41.0-macosx.cocoa.aarch64.dmg",
+      "installer_url": "https://cdn.spring.io/spring-tools/release/dist/5.5.0.RELEASE/e4.42/spring-tools-for-eclipse-5.5.0.RELEASE-e4.42.0-macosx.cocoa.aarch64.dmg",
       "install_script_ref": "8fe4978f",
       "uninstall_script_ref": "3b15466c",
-      "sha256": "4be8795b7ef568d05b817691290b6433730ba88be0faf7d426bc1e51a7ef5c00",
+      "sha256": "785a645a42cdc4f225879efa8eece3c0a2f3b709e43fbdda0ca30c0895e3f9e9",
       "default_categories": [
         "Developer tools"
       ]

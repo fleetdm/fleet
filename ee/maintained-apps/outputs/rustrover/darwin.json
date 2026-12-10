@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.1.1",
+      "version": "2026.3.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.rustrover';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.rustrover' AND version_compare(bundle_short_version, '2026.3.1.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.rustrover' AND version_compare(bundle_short_version, '2026.3.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.jetbrains.rustrover' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.jetbrains.com/rustrover/RustRover-2026.3.1.1-aarch64.dmg",
+      "installer_url": "https://download.jetbrains.com/rustrover/RustRover-2026.3.2-aarch64.dmg",
       "install_script_ref": "e21f3aaa",
       "uninstall_script_ref": "6ba22ba4",
-      "sha256": "be0dd18264f271e94f7f2c8d5ca262fb6f87c70db53eb4082852cb503fd2cea3",
+      "sha256": "00004e44eb6e18888c75a05698a1c91bf4b67505687aaa9475634b05d6228b1c",
       "default_categories": [
         "Developer tools"
       ]
