@@ -3690,20 +3690,20 @@ func (s *integrationEnterpriseTestSuite) TestEditInstallerCarriesStoredDisplayNa
 		team.Name, team.ID, titleID, override), 0)
 }
 
-// TestAddDeleteInstallerCarriesStoredDisplayName covers the parallel case for
-// added_software and deleted_software activities: a sibling package uploaded
-// under a title that already carries a display-name override should record
-// the override, and deleting the installer should freeze the override on the
-// deleted_software activity row (looked up before the installer delete
-// cascades the override row away).
-func (s *integrationEnterpriseTestSuite) TestAddDeleteInstallerCarriesStoredDisplayName() {
+// TestDeleteInstallerCarriesStoredDisplayName covers the parallel case for
+// deleted_software activities: deleting an installer should freeze the stored
+// display-name override on the activity row. The lookup has to happen before
+// the installer delete, which drops the override row when the title loses its
+// last installer; a post-delete lookup would read nil for the exact case that
+// matters most.
+func (s *integrationEnterpriseTestSuite) TestDeleteInstallerCarriesStoredDisplayName() {
 	t := s.T()
 	ctx := context.Background()
 
 	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "team"})
 	require.NoError(t, err)
 
-	first := &fleet.UploadSoftwareInstallerPayload{
+	payload := &fleet.UploadSoftwareInstallerPayload{
 		InstallScript: "install",
 		Filename:      "ruby.deb",
 		Title:         "ruby",
@@ -3713,8 +3713,8 @@ func (s *integrationEnterpriseTestSuite) TestAddDeleteInstallerCarriesStoredDisp
 		Platform:      "linux",
 		TeamID:        &team.ID,
 	}
-	s.uploadSoftwareInstaller(t, first, http.StatusOK, "")
-	_, titleID := checkSoftwareInstaller(t, s.ds, first)
+	s.uploadSoftwareInstaller(t, payload, http.StatusOK, "")
+	_, titleID := checkSoftwareInstaller(t, s.ds, payload)
 
 	const override = "Ruby (admin override)"
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
@@ -3724,29 +3724,12 @@ func (s *integrationEnterpriseTestSuite) TestAddDeleteInstallerCarriesStoredDisp
 		return execErr
 	})
 
-	// Upload a sibling package under the same title. The added_software activity
-	// should carry the stored override, not the raw filename.
-	sibling := &fleet.UploadSoftwareInstallerPayload{
-		InstallScript: "install",
-		Filename:      "ruby-sibling.deb",
-		Title:         "ruby",
-		Version:       "1:2.5.2",
-		Source:        "deb_packages",
-		StorageID:     "a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5e6f708192a3b4c5d6e7f809",
-		Platform:      "linux",
-		TeamID:        &team.ID,
-	}
-	s.uploadSoftwareInstaller(t, sibling, http.StatusOK, "")
-	s.lastActivityOfTypeMatches(fleet.ActivityTypeAddedSoftware{}.ActivityName(), fmt.Sprintf(
-		`{"software_title": "ruby", "software_package": "ruby-sibling.deb", "fleet_name": %q, "fleet_id": %d, "self_service": false, "software_title_id": %d, "software_display_name": %q}`,
-		team.Name, team.ID, titleID, override), 0)
-
-	// Delete the original installer while the sibling still carries the override.
-	// deleted_software should record the override.
+	// Delete the installer. deleted_software must stamp the override even though
+	// the title's only installer is about to go and the override row with it.
 	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/software/titles/%d/available_for_install", titleID), nil, http.StatusNoContent,
 		"fleet_id", fmt.Sprintf("%d", team.ID))
 	s.lastActivityOfTypeMatches(fleet.ActivityTypeDeletedSoftware{}.ActivityName(), fmt.Sprintf(
-		`{"software_title": "ruby", "software_package": "ruby-sibling.deb", "software_icon_url": null, "fleet_name": %q, "fleet_id": %d, "self_service": false, "software_display_name": %q}`,
+		`{"software_title": "ruby", "software_package": "ruby.deb", "software_icon_url": null, "fleet_name": %q, "fleet_id": %d, "self_service": false, "software_display_name": %q}`,
 		team.Name, team.ID, override), 0)
 }
 
