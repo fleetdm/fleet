@@ -2381,7 +2381,6 @@ CREATE TABLE `mdm_apple_psso_keys` (
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `mdm_apple_scep_challenges` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `challenge` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `purpose` varchar(31) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `host_uuid` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `hardware_serial` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -2391,13 +2390,15 @@ CREATE TABLE `mdm_apple_scep_challenges` (
   `issued_cert_serial` bigint DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  `challenge_hash` binary(32) NOT NULL,
+  `challenge_encrypted` varbinary(128) NOT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `idx_mdm_apple_scep_challenges_challenge` (`challenge`),
+  UNIQUE KEY `idx_mdm_apple_scep_challenges_challenge_hash` (`challenge_hash`),
   UNIQUE KEY `idx_mdm_apple_scep_challenges_cert_serial` (`issued_cert_serial`),
   KEY `idx_mdm_apple_scep_challenges_host_purpose` (`host_uuid`,`purpose`),
   KEY `idx_mdm_apple_scep_challenges_expires_at` (`expires_at`),
   KEY `idx_mdm_apple_scep_challenges_consumed_at` (`consumed_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
