@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -3092,19 +3093,20 @@ func TestEnrollOrbitWindowsZeroTouchHold(t *testing.T) {
 		windowsMDM    bool
 		premium       bool
 		reset         bool
-		notAllowed    bool
+		refusal       string
 		wantHold      fleet.WindowsZeroTouchEnrollHold
 		checksAllowed bool
 	}{
 		{name: "held", platform: "windows", windowsMDM: true, premium: true, wantHold: fleet.WindowsZeroTouchEnrollHoldNew, checksAllowed: true},
-		{name: "not in Windows setup", platform: "windows", windowsMDM: true, premium: true, notAllowed: true, checksAllowed: true},
+		{name: "not in Windows setup", platform: "windows", windowsMDM: true, premium: true,
+			refusal: fleet.WindowsZeroTouchRefusedEnrolledBefore, checksAllowed: true},
 		{name: "back from a reset", platform: "windows", windowsMDM: true, premium: true, reset: true,
 			wantHold: fleet.WindowsZeroTouchEnrollHoldAfterReset, checksAllowed: true},
-		{name: "back from a reset, not allowed", platform: "windows", windowsMDM: true, premium: true, reset: true, notAllowed: true,
-			checksAllowed: true},
-		{name: "Windows MDM off", platform: "windows", premium: true},
-		{name: "Fleet Free", platform: "windows", windowsMDM: true},
-		{name: "not Windows", platform: "darwin", windowsMDM: true, premium: true},
+		{name: "back from a reset, not allowed", platform: "windows", windowsMDM: true, premium: true, reset: true,
+			refusal: fleet.WindowsZeroTouchRefusedUUID, checksAllowed: true},
+		{name: "Windows MDM off", platform: "windows", premium: true, refusal: "windows mdm is off"},
+		{name: "Fleet Free", platform: "windows", windowsMDM: true, refusal: "fleet premium is required"},
+		{name: "not Windows", platform: "darwin", windowsMDM: true, premium: true, refusal: "not a windows host"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -3118,9 +3120,11 @@ func TestEnrollOrbitWindowsZeroTouchHold(t *testing.T) {
 			f.ds.ClearEndUserAfterWindowsResetFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (bool, error) {
 				return c.reset, nil
 			}
-			f.ds.WindowsZeroTouchHoldAllowedFunc = func(ctx context.Context, hostInfo fleet.OrbitHostInfo, mdmEnabled, afterReset bool) (bool, error) {
+			f.ds.WindowsZeroTouchHoldAllowedFunc = func(ctx context.Context, hostInfo fleet.OrbitHostInfo, mdmEnabled, afterReset bool) (bool,
+				string, error,
+			) {
 				assert.Equal(t, c.reset, afterReset)
-				return !c.notAllowed, nil
+				return c.refusal == "", c.refusal, nil
 			}
 			f.ds.MaybeAssociateHostWithScimUserFunc = func(ctx context.Context, hostID uint) error { return nil }
 			var gotHold fleet.WindowsZeroTouchEnrollHold
@@ -3140,6 +3144,11 @@ func TestEnrollOrbitWindowsZeroTouchHold(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, c.wantHold, gotHold)
 			assert.Equal(t, c.checksAllowed, f.ds.WindowsZeroTouchHoldAllowedFuncInvoked)
+			if c.refusal == "" {
+				assert.NotContains(t, f.logs.String(), "not holding windows zero-touch host")
+			} else {
+				assert.Contains(t, f.logs.String(), fmt.Sprintf("reason=%q", c.refusal))
+			}
 		})
 	}
 }

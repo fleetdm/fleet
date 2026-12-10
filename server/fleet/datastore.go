@@ -1700,8 +1700,10 @@ type Datastore interface {
 
 	// WindowsZeroTouchHoldAllowed reports whether an orbit enrollment that asks for Windows zero-touch setup may be held: the
 	// matching host is a Windows host that Autopilot didn't register, and is still in zero-touch setup, or no other host has its
-	// UUID and it's back from a reset (which the caller decides) or new or never reported osquery with no work started.
-	WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo OrbitHostInfo, isMDMEnabled, afterReset bool) (bool, error)
+	// UUID and it's back from a reset (which the caller decides) or new or never reported osquery with no work started. If not,
+	// refusal is one of the WindowsZeroTouchRefused reasons.
+	WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo OrbitHostInfo, isMDMEnabled, afterReset bool) (allowed bool, refusal string,
+		err error)
 
 	// HostAgentEnrolled reports whether orbit or osquery has enrolled as the host, which then holds a node key on either plane.
 	// Security checks must pass a ctxdb.RequirePrimary context, since a replica can lag an enrollment.
