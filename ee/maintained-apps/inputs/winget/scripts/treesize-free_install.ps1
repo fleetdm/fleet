@@ -31,6 +31,12 @@ try {
         Exit 1
     }
 
+    # TreeSize Free refuses Windows Server and waits on an error dialog no one can dismiss.
+    if ((Get-CimInstance -ClassName Win32_OperatingSystem).ProductType -ne 1) {
+        Write-Host "Error: TreeSize Free can't be installed on Windows Server."
+        Exit 1
+    }
+
     # Setup can't replace files a running copy holds, and can't close another
     # user's session from SYSTEM, so stop the app first.
     Get-Process -ErrorAction SilentlyContinue |
