@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.4.2",
+      "version": "4.5",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.devon-technologies.think';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.devon-technologies.think' AND version_compare(bundle_short_version, '4.4.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.devon-technologies.think' AND version_compare(bundle_short_version, '4.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.devon-technologies.think' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.devontechnologies.com/download/devonthink/4.4.2/DEVONthink.app.zip",
+      "installer_url": "https://download.devontechnologies.com/download/devonthink/4.5/DEVONthink.app.zip",
       "install_script_ref": "e7d8c75e",
       "uninstall_script_ref": "854e91a3",
-      "sha256": "986cf1b1caf2b1bd1052da18891e6b44eb91bceb5346f3d907e5560c11dca88d",
+      "sha256": "b7c6990ce7cad9e69071a8c7e0c2f9d6c18348cc11b839049163d73adcc3add7",
       "default_categories": [
         "Productivity"
       ]

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.221.0",
+      "version": "26.230.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.shapr3d.shapr';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.shapr3d.shapr' AND version_compare(bundle_short_version, '26.221.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.shapr3d.shapr' AND version_compare(bundle_short_version, '26.230.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.shapr3d.shapr' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.shapr3d.com/mac/Shapr3D-26.221.0.12592.dmg",
+      "installer_url": "https://download.shapr3d.com/mac/Shapr3D-26.230.0.12636.dmg",
       "install_script_ref": "e6222749",
       "uninstall_script_ref": "80c5c529",
-      "sha256": "75a5bd9b22bc207e9db8d90dcdb23231e932a5d48cb2f1ffb7622ec61fc667a8",
+      "sha256": "812dfab4877733afcd758d8897613c23932b1ad66dedd3b376b0362ca093c2dc",
       "default_categories": [
         "Productivity"
       ]
