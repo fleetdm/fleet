@@ -30,6 +30,14 @@ const linuxScript: IScript = {
   updated_at: "2023-01-01T00:00:00Z",
 };
 
+const upperCaseWindowsScript: IScript = {
+  id: 789,
+  fleet_id: 1,
+  name: "WINSCRIPT.PS1",
+  created_at: "2023-01-01T00:00:00Z",
+  updated_at: "2023-01-01T00:00:00Z",
+};
+
 jest.mock("../RunScriptBatchPaginatedList", () => {
   return {
     __esModule: true,
@@ -38,6 +46,9 @@ jest.mock("../RunScriptBatchPaginatedList", () => {
         <div>
           <div onClick={() => onRunScript(windowsScript)}>windows script</div>
           <div onClick={() => onRunScript(linuxScript)}>linux script</div>
+          <div onClick={() => onRunScript(upperCaseWindowsScript)}>
+            upper-case windows script
+          </div>
         </div>
       );
     },
@@ -181,6 +192,17 @@ describe("RunScriptBatchModal", () => {
         expect(screen.getByText("winscript.ps1")).toBeInTheDocument();
         expect(screen.getByText(/Windows/)).toBeInTheDocument();
       });
+    });
+
+    it("shows the correct heading for windows scripts with an upper-case extension", async () => {
+      const { user } = render(<RunScriptBatchModal {...defaultProps} />);
+      await selectScript(user, "upper-case windows");
+
+      await waitFor(() => {
+        expect(screen.getByText("WINSCRIPT.PS1")).toBeInTheDocument();
+        expect(screen.getByText(/Windows/)).toBeInTheDocument();
+      });
+      expect(screen.queryByText(/macOS and Linux/)).not.toBeInTheDocument();
     });
 
     it("does not show the scheduling UI if 'run now' is selected", async () => {

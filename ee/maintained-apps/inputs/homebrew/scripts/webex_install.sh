@@ -233,12 +233,12 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'Cisco-Systems.Spark' || exit 1
 rm -rf "$APPDIR/.Webex.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/Webex.app" "$APPDIR/.Webex.app.fleet-new"; then
 	rm -rf "$APPDIR/.Webex.app.fleet-new"
 	exit 1
 fi
+quit_and_track_application 'Cisco-Systems.Spark' || { rm -rf "$APPDIR/.Webex.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/Webex.app" ] && ! mv "$APPDIR/Webex.app" "$TMPDIR/Webex.app.bkp"; then
 	rm -rf "$APPDIR/.Webex.app.fleet-new"
 	exit 1
