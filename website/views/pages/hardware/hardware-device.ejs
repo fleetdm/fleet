@@ -15,7 +15,7 @@
           <p purpose="hero-intro"><%= productLine.usedFor %></p>
           <div purpose="stats">
             <div purpose="stat"><p purpose="stat-label">Usual cost</p><p purpose="stat-value"><%= productLine.priceUsd ? '$' + productLine.priceUsd[0].toLocaleString() + (productLine.priceUsd[1] && productLine.priceUsd[1] !== productLine.priceUsd[0] ? '–$' + productLine.priceUsd[1].toLocaleString() : '') : '—' %></p></div>
-            <div purpose="stat"><p purpose="stat-label">In use</p><p purpose="stat-value"><%= productLine.unitsMillions >= 1 ? '~' + (Math.round(productLine.unitsMillions * 10) / 10) + ' million' : '~' + (Math.round(productLine.unitsMillions * 1000) * 1000).toLocaleString() %></p></div>
+            <div purpose="stat"><p purpose="stat-label">In use</p><p purpose="stat-value"><%= productLine.unitsMillions >= 1 ? '~' + (Math.round(productLine.unitsMillions * 10) / 10) + ' million' : productLine.unitsMillions < 0.001 ? 'Fewer than 1,000' : '~' + (Math.round(productLine.unitsMillions * 1000) * 1000).toLocaleString() %></p></div>
             <div purpose="stat"><p purpose="stat-label">What it runs</p><p purpose="stat-value" class="wraps"><%= productLine.operatingSystems.join(', ') %></p></div>
           </div>
         </div>
