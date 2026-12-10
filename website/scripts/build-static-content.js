@@ -1970,7 +1970,7 @@ module.exports = {
             for(let productLineKey of _.keys(subSegment.hardware_units_millions || {})) {
               let makerId = productLineKey.split('/')[0];
               let seriesId = productLineKey.split('/')[1];
-              if(!manufacturers[makerId] || !manufacturers[makerId].series[seriesId]) {
+              if(productLineKey.split('/').length !== 2 || !manufacturers[makerId] || !manufacturers[makerId].series[seriesId]) {
                 throw new Error(`Could not build hardware configuration from YAML. A sub-segment (${segmentId}: ${subSegment.id}) has a "hardware_units_millions" value for a series (${productLineKey}) that is not in "hardware". To resolve, change it to "<manufacturer id>/<series id>" for an existing series, or remove it, and try running this script again.`);
               }
               if(!_.isNumber(subSegment.hardware_units_millions[productLineKey])) {
