@@ -44,9 +44,12 @@ Backfill mode matches the live collector's sample strategy for each dataset:
   The server keeps CVE history in `host_scd_sets` and `host_scd_refs`, and
   reads the rows this tool writes as history from before those tables. Its
   next collection closes every open backfilled row at the start of that day
-  and continues in its own tables. Backfilled CVEs that no host really has
-  therefore stop counting from that day on and keep their backfilled values
-  before it.
+  and continues in its own tables. After each of its collections it converts
+  the backfilled rows into those tables, keeping their state at each UTC
+  midnight up to where its own rows start, and deletes them: backfilling
+  after the server has collected leaves nothing to chart. Backfilled CVEs
+  that no host really has stop counting from the day of its first
+  collection and keep their backfilled values before it.
 
 Density (fraction of hosts marked active) for the initial sample varies by
 dataset — see `densityRange` in `main.go`. Snapshot churn parameters

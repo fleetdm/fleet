@@ -161,9 +161,12 @@ transaction, the rows naming it.
 these tables existed. Nothing writes them any more and a read of a snapshot
 dataset includes them wherever one can be live. The first collection after the
 upgrade closes the open ones at its bucket start, where its reference rows start,
-so each instant is read from one table only. They leave with retention. (On the upgrade day, rows main's hourly
-collector closed a few hours into the day overlap the reference rows for those
-hours, which only a resolution under 24 hours reads.)
+so each instant is read from one table only. Right after that collection,
+`ConvertOldSCDRows` turns them into reference rows and stored sets that hold
+their state at each UTC midnight a chart can still show, up to where the
+reference rows start, and deletes them (see the write path). The hours between
+midnights are not kept: past days read at a resolution under 24 hours show the
+state at the end of the day.
 
 ### Bitmap encoding (`blob.go`)
 
@@ -263,6 +266,18 @@ The read-side aggregation for both strategies lives in `GetSCDData`
    set, compares the keys with the open reference rows, and in one transaction
    stores the new sets (moving `referenced_at` of those already stored), closes
    the dataset's open old rows, closes reference rows and upserts new ones.
+6. After a snapshot dataset's collection succeeds, the service calls
+   `ConvertOldSCDRows` with the oldest day a chart can show (`chartMaxDays`).
+   While the dataset has old rows and reference rows exist, it reads the old
+   rows live at each UTC midnight from that day up to where the reference rows
+   start, stores their sets, and turns each entity's consecutive midnights with
+   the same set into one reference row, all of them in one transaction. Then it
+   deletes the dataset's old rows in batches. Running under the collection's
+   lock keeps it away from the writer. A run interrupted while deleting resumes
+   on the next collection: the reference rows then start at the oldest
+   converted row, before which no old row was live, so it converts nothing
+   again and finishes the delete. Once the old rows are gone it costs one index
+   probe per collection.
 
 Retention: a separate cleanup cron calls `CleanupData(days)` →
 `CleanupSCDData`, which deletes *closed* rows of `host_scd_data` and
@@ -529,6 +544,7 @@ mocks elsewhere can crash if an interface method is missing.
 | `internal/service/host_cache.go` | Per-filter mask cache (TTL + singleflight) |
 | `internal/service/handler.go` | Route registration + endpoint decode |
 | `internal/mysql/data.go` | SCD read/write: `RecordBucketData`, `GetSCDData`, `PlanSCDSnapshots`, `GetSCDSnapshotAt`, cleanup, scrub |
+| `internal/mysql/data_convert.go` | `ConvertOldSCDRows`: old rows of a snapshot dataset into reference rows and stored sets |
 | `internal/mysql/charts.go` | Host-filter SQL, online-host query, CVE collection + tracked-CVE filter |
 | `bootstrap/bootstrap.go` | `New(...)` — wires the context together |
 | `arch_test.go` | Enforces the dependency rules above |
@@ -550,7 +566,8 @@ In dev you usually don't have hours of real collection history to chart. Two
 standalone tools under `tools/` write directly to `host_scd_data` so you have
 something to render. For cve they write old rows (see above), which the chart
 reads as history; the server itself keeps cve in `host_scd_sets` and
-`host_scd_refs`. Each has its own README with the full flag reference; this is
+`host_scd_refs`, and once it has collected cve it converts and deletes old rows
+after each collection, keeping only the midnights before its own rows start. Each has its own README with the full flag reference; this is
 the orientation.
 
 ### `tools/charts-backfill` — synthetic history
