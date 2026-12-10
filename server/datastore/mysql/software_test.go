@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	crand "crypto/rand"
 	"crypto/sha256"
@@ -684,37 +685,9 @@ func TestSoftwareOrderKeysCoverListedColumns(t *testing.T) {
 	}
 }
 
-// TestSelectSoftwareSQLBreaksTies checks that the software list query, which pages
-// with LIMIT/OFFSET, always ends its ordering with the unique id. Without it, rows
-// that tie on the order key (two versions of "Slack" when ordering by name) can
-// come back in a different order for each page, repeating one row and skipping
-// another.
-func TestSelectSoftwareSQLBreaksTies(t *testing.T) {
-	cases := []struct {
-		orderKey string
-		want     string
-	}{
-		{"name", "ORDER BY `name` ASC, `id` ASC"},
-		{"name,version", "ORDER BY `name` ASC, `version` ASC, `id` ASC"},
-		{"id", "ORDER BY `id` ASC LIMIT"},
-	}
-	for _, c := range cases {
-		t.Run(c.orderKey, func(t *testing.T) {
-			opts := fleet.SoftwareListOptions{ListOptions: fleet.ListOptions{OrderKey: c.orderKey, PerPage: 2, Page: 1}}
-			require.False(t, canUseOptimizedListQuery(opts))
-			stmt, _, err := selectSoftwareSQL(opts)
-			require.NoError(t, err)
-			// Both the paginated sub-query and the outer query order the rows.
-			require.Equal(t, 2, strings.Count(stmt, "ORDER BY"), stmt)
-			require.Equal(t, 2, strings.Count(stmt, strings.TrimSuffix(c.want, " LIMIT")), stmt)
-			require.Contains(t, stmt, c.want, stmt)
-		})
-	}
-}
-
 // testListSoftwarePagingTies pages through vulnerable software versions sorted by
-// order keys that have only a few distinct values, and checks that every version
-// shows up exactly once (#54071).
+// order keys that have only a few distinct values, and checks that the pages
+// together return every version once, ordered by the key and then by id.
 func testListSoftwarePagingTies(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	host := test.NewHost(t, ds, "tie-host", "", "tiehostkey", "tiehostuuid", time.Now())
@@ -729,8 +702,8 @@ func testListSoftwarePagingTies(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
 	require.Len(t, host.Software, numSoftware)
 
-	// One CVE per version. Each order key below has only two distinct values,
-	// so most rows tie.
+	// One CVE per version. Each CVE order key has only two distinct values, and
+	// every version has the same version and source, so most rows tie.
 	published := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	cveMeta := make([]fleet.CVEMeta, 0, numSoftware)
 	for i, sw := range host.Software {
@@ -748,10 +721,47 @@ func testListSoftwarePagingTies(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.InsertCVEMeta(ctx, cveMeta))
 	require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
 
-	for _, key := range []string{"cisa_known_exploit", "cvss_score", "epss_probability", "cve_published"} {
+	// The rank of the i-th version under each order key, matching the values above.
+	alternating := func(i int) int { return i % 2 }
+	rankByKey := map[string]func(i int) int{
+		"cisa_known_exploit": func(i int) int {
+			if i%10 == 0 {
+				return 1
+			}
+			return 0
+		},
+		"cvss_score":       alternating,
+		"epss_probability": alternating,
+		"cve_published":    alternating,
+		"version":          func(int) int { return 0 },
+		"source":           func(int) int { return 0 },
+	}
+
+	for key, rank := range rankByKey {
 		for dirName, dir := range map[string]fleet.OrderDirection{"asc": fleet.OrderAscending, "desc": fleet.OrderDescending} {
 			t.Run(key+"_"+dirName, func(t *testing.T) {
-				seen := make(map[uint]int, numSoftware)
+				type ranked struct {
+					id   uint
+					rank int
+				}
+				want := make([]ranked, 0, numSoftware)
+				for i, sw := range host.Software {
+					want = append(want, ranked{sw.ID, rank(i)})
+				}
+				// Ties are broken by id ascending in either direction.
+				std_slices.SortFunc(want, func(a, b ranked) int {
+					byRank := cmp.Compare(a.rank, b.rank)
+					if dir == fleet.OrderDescending {
+						byRank = -byRank
+					}
+					return cmp.Or(byRank, cmp.Compare(a.id, b.id))
+				})
+				wantIDs := make([]uint, 0, numSoftware)
+				for _, w := range want {
+					wantIDs = append(wantIDs, w.id)
+				}
+
+				gotIDs := make([]uint, 0, numSoftware)
 				for page := uint(0); page*perPage < numSoftware; page++ {
 					got, _, err := ds.ListSoftware(ctx, fleet.SoftwareListOptions{
 						ListOptions: fleet.ListOptions{
@@ -765,17 +775,10 @@ func testListSoftwarePagingTies(t *testing.T, ds *Datastore) {
 					})
 					require.NoError(t, err)
 					for _, sw := range got {
-						seen[sw.ID]++
+						gotIDs = append(gotIDs, sw.ID)
 					}
 				}
-				var repeated int
-				for _, n := range seen {
-					if n > 1 {
-						repeated++
-					}
-				}
-				require.Zero(t, repeated, "versions returned on more than one page")
-				require.Len(t, seen, numSoftware, "versions never returned on any page")
+				require.Equal(t, wantIDs, gotIDs)
 			})
 		}
 	}
