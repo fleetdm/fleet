@@ -79,12 +79,16 @@ module.exports = {
       });
 
       await sails.helpers.flow.simultaneouslyForEach(eventsToGetDetailsFor, async (event)=>{
-        // Determine if this event is a GitOps workshop or an Apple administrator workshop.
-        let eventType = _.contains(event.name.text.toLowerCase(), 'gitops') ? 'GitOps workshop' : _.contains(event.name.text.toLowerCase(), 'apple administrator') ? 'Apple administrator workshop' :  _.contains(event.name.text.toLowerCase(), 'windows administrator') ? 'Windows administrator workshop' : undefined;
+        // Determine if this event is a GitOps, Apple administrator, or Windows administrator workshop.
+        let lowercaseEventName = event.name.text.toLowerCase();
+        let workshopTopic = _.contains(lowercaseEventName, 'gitops') ? 'GitOps' : _.contains(lowercaseEventName, 'apple administrator') ? 'Apple administrator' :  _.contains(lowercaseEventName, 'windows administrator') ? 'Windows administrator' : undefined;
         // If it is not one of those types of events, skip it.
-        if(!eventType) {
+        if(!workshopTopic) {
           return;
         }
+        // Include the workshop level (e.g., "GitOps level 2") so different levels of the same workshop can be told apart.
+        let workshopLevelMatch = lowercaseEventName.match(/\blevel\s*(\d+)\b/);
+        let eventType = workshopLevelMatch ? `${workshopTopic} level ${workshopLevelMatch[1]}` : workshopTopic;
 
         // Convert the ISO timestamps that represent the start and end time of the event into a formatted string.
         // Create new Date objects from the start and end times.
