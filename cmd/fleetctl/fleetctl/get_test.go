@@ -387,7 +387,7 @@ func TestGetTeamsSoftwareFromSourceOfTruth(t *testing.T) {
 		require.EqualValues(t, 1, *opt.TeamID)
 		return []fleet.SoftwareTitleListResult{
 			{ID: 10, Name: "VPPApp", AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "123", Platform: fleet.MacOSPlatform}}},
-			{ID: 20, Name: "Pkg", SoftwarePackage: &fleet.SoftwarePackageOrApp{Name: "pkg.pkg", PackageURL: new("https://example.com/pkg.pkg")}},
+			{ID: 20, Name: "Pkg", Packages: []fleet.SoftwarePackageListItem{{Name: "pkg.pkg", PackageURL: new("https://example.com/pkg.pkg")}}},
 			{ID: 30, Name: "VersionsApp", AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "456", Platform: fleet.IOSPlatform}}},
 		}, 3, &fleet.PaginationMetadata{}, nil
 	}
@@ -432,9 +432,9 @@ func TestGetTeamsSoftwareFromSourceOfTruth(t *testing.T) {
 			return &fleet.SoftwareTitle{
 				ID:   10,
 				Name: "VPPApp",
-				AppStoreApps: []fleet.AppStoreAppVersion{{
-					Name:        fleet.DefaultAppStoreAppVersionName,
-					AppStoreID:  "123",
+				AppStoreApps: []*fleet.VPPAppStoreApp{{
+					VersionName: fleet.DefaultAppStoreAppVersionName,
+					AdamID:      "123",
 					Platform:    fleet.MacOSPlatform,
 					SelfService: true,
 				}},
@@ -443,10 +443,10 @@ func TestGetTeamsSoftwareFromSourceOfTruth(t *testing.T) {
 			return &fleet.SoftwareTitle{
 				ID:   20,
 				Name: "Pkg",
-				SoftwarePackage: &fleet.SoftwareInstaller{
+				Packages: []fleet.SoftwareInstaller{{
 					URL:       "https://example.com/pkg.pkg",
 					StorageID: "abc123",
-				},
+				}},
 			}, nil
 		case 30:
 			return &fleet.SoftwareTitle{
@@ -539,9 +539,9 @@ func TestGetHosts(t *testing.T) {
 		ComputerName:    "test_host",
 		Hostname:        "test_host",
 	}
-	ds.HostLiteByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.HostLite, error) {
+	ds.HostIDByIdentifierFunc = func(ctx context.Context, identifier string, _ fleet.HostIDByIdentifierOptions) (uint, error) {
 		require.NotEmpty(t, identifier)
-		return &fleet.HostLite{ID: testHost.ID}, nil
+		return testHost.ID, nil
 	}
 	ds.HostFunc = func(ctx context.Context, hostID uint) (*fleet.Host, error) {
 		return testHost, nil
@@ -558,9 +558,6 @@ func TestGetHosts(t *testing.T) {
 	}
 	ds.ListLabelsForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Label, error) {
 		return make([]*fleet.Label, 0), nil
-	}
-	ds.ListPacksForHostFunc = func(ctx context.Context, hid uint) (packs []*fleet.Pack, err error) {
-		return make([]*fleet.Pack, 0), nil
 	}
 	ds.ListHostBatteriesFunc = func(ctx context.Context, hid uint) (batteries []*fleet.HostBattery, err error) {
 		return nil, nil
@@ -734,6 +731,14 @@ func TestGetHosts(t *testing.T) {
 			require.NotContains(t, spec, "team_name", "spec should not contain deprecated 'team_name' key with --remove-deprecated-keys")
 		}
 	})
+
+	t.Run("gitops user", func(t *testing.T) {
+		ds.UserByIDFunc = func(ctx context.Context, id uint) (*fleet.User, error) {
+			return &fleet.User{ID: id, GlobalRole: new(fleet.RoleGitOps)}, nil
+		}
+		_, err := runAppNoChecks([]string{"get", "hosts", "test_host"})
+		require.ErrorContains(t, err, fleet.GitOpsViewHostByIdentifierErrorMessage)
+	})
 }
 
 func TestGetHostsMDM(t *testing.T) {
@@ -787,9 +792,6 @@ func TestGetHostsMDM(t *testing.T) {
 	}
 	ds.ListLabelsForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Label, error) {
 		return make([]*fleet.Label, 0), nil
-	}
-	ds.ListPacksForHostFunc = func(ctx context.Context, hid uint) (packs []*fleet.Pack, err error) {
-		return make([]*fleet.Pack, 0), nil
 	}
 	ds.ListHostBatteriesFunc = func(ctx context.Context, hid uint) (batteries []*fleet.HostBattery, err error) {
 		return nil, nil
@@ -1059,18 +1061,15 @@ func TestGetSoftwareTitles(t *testing.T) {
 apiVersion: "1"
 kind: software_title
 spec:
-- app_store_app: null
-  app_store_apps: null
+- app_store_apps: null
   hosts_count: 2
   icon_url: null
   id: 0
   name: foo
-  software_package: null
   packages: null
   source: chrome_extensions
   extension_for: chrome
   display_name: ""
-  browser: chrome
   versions:
   - id: 0
     version: 0.0.1
@@ -1086,18 +1085,15 @@ spec:
     vulnerabilities:
     - cve-123-456-003
   versions_count: 3
-- app_store_app: null
-  app_store_apps: null
+- app_store_apps: null
   hosts_count: 0
   icon_url: null
   id: 0
   name: bar
-  software_package: null
   packages: null
   source: deb_packages
   extension_for: ""
   display_name: ""
-  browser: ""
   versions:
   - id: 0
     version: 0.0.3
@@ -1116,7 +1112,6 @@ spec:
       "source": "chrome_extensions",
       "extension_for": "chrome",
       "display_name": "",
-      "browser": "chrome",
       "hosts_count": 2,
       "icon_url": null,
       "versions_count": 3,
@@ -1144,9 +1139,7 @@ spec:
           ]
         }
       ],
-      "software_package": null,
       "packages": null,
-      "app_store_app": null,
       "app_store_apps": null
     },
     {
@@ -1155,7 +1148,6 @@ spec:
       "source": "deb_packages",
       "display_name": "",
       "extension_for": "",
-      "browser": "",
       "hosts_count": 0,
       "icon_url": null,
       "versions_count": 1,
@@ -1166,9 +1158,7 @@ spec:
       "vulnerabilities": null
         }
       ],
-      "software_package": null,
       "packages": null,
-      "app_store_app": null,
       "app_store_apps": null
     }
   ]
@@ -1234,7 +1224,6 @@ spec:
   id: 0
   name: foo
   source: chrome_extensions
-  browser: chrome
   extension_for: chrome
   display_name: ""
   version: 0.0.1
@@ -1251,7 +1240,6 @@ spec:
   source: chrome_extensions
   version: 0.0.2
   extension_id: xyz
-  browser: edge
   extension_for: edge
   display_name: ""
   vulnerabilities: null
@@ -1259,7 +1247,6 @@ spec:
   id: 0
   name: foo
   source: chrome_extensions
-  browser: chrome
   extension_for: chrome
   display_name: ""
   version: 0.0.3
@@ -1270,7 +1257,6 @@ spec:
   last_opened_at: "2022-01-01T00:00:00Z"
   name: bar
   source: deb_packages
-  browser: ""
   extension_for: ""
   display_name: ""
   version: 0.0.3
@@ -1287,7 +1273,6 @@ spec:
       "name": "foo",
       "version": "0.0.1",
       "source": "chrome_extensions",
-	  "browser": "chrome",
 	  "extension_for": "chrome",
 	  "display_name": "",
       "generated_cpe": "somecpe",
@@ -1310,7 +1295,6 @@ spec:
       "version": "0.0.2",
       "source": "chrome_extensions",
       "extension_id": "xyz",
-      "browser": "edge",
 	  "extension_for": "edge",
 	  "display_name": "",
       "generated_cpe": "",
@@ -1321,7 +1305,6 @@ spec:
       "name": "foo",
       "version": "0.0.3",
       "source": "chrome_extensions",
-	  "browser": "chrome",
 	  "extension_for": "chrome",
 	  "display_name": "",
       "generated_cpe": "someothercpewithoutvulns",
@@ -1334,7 +1317,6 @@ spec:
       "bundle_identifier": "bundle",
       "source": "deb_packages",
       "display_name": "",
-      "browser": "",
 	  "extension_for": "",
       "generated_cpe": "",
       "vulnerabilities": null,
@@ -1452,6 +1434,59 @@ spec:
 	assert.Equal(t, expectedYaml, runAppForTest(t, []string{"get", "label", "label1"}))           //nolint:testifylint // NDJSON / multi-document YAML output, not a single JSON/YAML value
 	assert.Equal(t, expectedYaml, runAppForTest(t, []string{"get", "label", "--yaml", "label1"})) //nolint:testifylint // NDJSON / multi-document YAML output, not a single JSON/YAML value
 	assert.Equal(t, expectedJson, runAppForTest(t, []string{"get", "label", "--json", "label1"})) //nolint:testifylint // NDJSON / multi-document YAML output, not a single JSON/YAML value
+
+	t.Run("names with path characters", func(t *testing.T) {
+		for _, name := range []string{"abc/def", "abc%2Fdef", "All Hosts"} {
+			t.Run(name, func(t *testing.T) {
+				ds.GetLabelSpecFunc = func(ctx context.Context, filter fleet.TeamFilter, gotName string) (*fleet.LabelSpec, error) {
+					require.Equal(t, name, gotName)
+					return &fleet.LabelSpec{ID: 32, Name: gotName, Query: "select 1;"}, nil
+				}
+				out := runAppForTest(t, []string{"get", "label", "--json", name})
+				var got struct {
+					Spec fleet.LabelSpec `json:"spec"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(out), &got))
+				require.Equal(t, name, got.Spec.Name)
+			})
+		}
+	})
+}
+
+func TestGetLabelWithFleet(t *testing.T) {
+	_, ds := testing_utils.RunServerWithMockedDS(t,
+		&service.TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}})
+
+	const sharedName = "Engineering"
+	labelIDsByFleetID := map[uint]uint{3: 32, 4: 33}
+	ds.GetLabelSpecFunc = func(ctx context.Context, filter fleet.TeamFilter, name string) (*fleet.LabelSpec, error) {
+		require.Equal(t, sharedName, name)
+		if filter.TeamID == nil {
+			return nil, fleet.NewAmbiguousLabelNameError(name)
+		}
+		labelID, ok := labelIDsByFleetID[*filter.TeamID]
+		require.True(t, ok, "unexpected fleet ID %d", *filter.TeamID)
+		return &fleet.LabelSpec{ID: labelID, Name: name, Query: "select 1;", TeamID: filter.TeamID}, nil
+	}
+
+	t.Run("name alone is ambiguous", func(t *testing.T) {
+		_, err := runAppNoChecks([]string{"get", "label", sharedName})
+		require.ErrorContains(t, err, `More than one fleet has a label named "Engineering".`)
+		require.ErrorContains(t, err, "fleetctl get label --fleet <fleet ID> \"Engineering\"")
+	})
+
+	for fleetID, labelID := range labelIDsByFleetID {
+		t.Run(fmt.Sprintf("fleet %d", fleetID), func(t *testing.T) {
+			out := runAppForTest(t, []string{"get", "label", "--json", "--fleet", fmt.Sprint(fleetID), sharedName})
+			var got struct {
+				Spec fleet.LabelSpec `json:"spec"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(out), &got))
+			require.Equal(t, labelID, got.Spec.ID)
+			require.NotNil(t, got.Spec.TeamID)
+			require.Equal(t, fleetID, *got.Spec.TeamID)
+		})
+	}
 }
 
 func TestGetEnrollmentSecrets(t *testing.T) {
@@ -1486,165 +1521,6 @@ spec:
 	assert.Equal(t, expectedYaml, runAppForTest(t, []string{"get", "enroll_secrets"}))           //nolint:testifylint // NDJSON / multi-document YAML output, not a single JSON/YAML value
 	assert.Equal(t, expectedYaml, runAppForTest(t, []string{"get", "enroll_secrets", "--yaml"})) //nolint:testifylint // NDJSON / multi-document YAML output, not a single JSON/YAML value
 	assert.Equal(t, expectedJson, runAppForTest(t, []string{"get", "enroll_secrets", "--json"})) //nolint:testifylint // NDJSON / multi-document YAML output, not a single JSON/YAML value
-}
-
-func TestGetPacks(t *testing.T) {
-	_, ds := testing_utils.RunServerWithMockedDS(t)
-
-	ds.GetPackSpecsFunc = func(ctx context.Context) ([]*fleet.PackSpec, error) {
-		return []*fleet.PackSpec{
-			{
-				ID:          7,
-				Name:        "pack1",
-				Description: "some desc",
-				Platform:    "darwin",
-				Disabled:    false,
-			},
-		}, nil
-	}
-
-	expected := `+-------+----------+-------------+----------+
-| NAME  | PLATFORM | DESCRIPTION | DISABLED |
-+-------+----------+-------------+----------+
-| pack1 | darwin   | some desc   | false    |
-+-------+----------+-------------+----------+
-Found 1 2017 "Packs".
-
-Querying in Fleet is becoming more powerful. To learn more, visit:
-https://fleetdm.com/handbook/company/why-this-way#why-does-fleet-support-query-packs
-
-To retrieve "Pack" data in a portable format for upgrading, run ` + "`fleetctl upgrade-packs`" + `.
-`
-	expectedYaml := `---
-apiVersion: v1
-kind: pack
-spec:
-  description: some desc
-  disabled: false
-  id: 7
-  name: pack1
-  platform: darwin
-  targets:
-    fleets: null
-    labels: null
-    teams: null
-`
-	expectedJson := `
-{
-  "kind": "pack",
-  "apiVersion": "v1",
-  "spec": {
-    "id": 7,
-    "name": "pack1",
-    "description": "some desc",
-    "platform": "darwin",
-    "disabled": false,
-    "targets": {
-      "labels": null,
-      "fleets": null,
-      "teams": null
-    }
-  }
-}
-`
-
-	assert.Equal(t, expected, runAppForTest(t, []string{"get", "packs"}))
-	assert.YAMLEq(t, expectedYaml, runAppForTest(t, []string{"get", "packs", "--yaml"}))
-	assert.JSONEq(t, expectedJson, runAppForTest(t, []string{"get", "packs", "--json"}))
-
-	// test output when there are no packs
-	ds.GetPackSpecsFunc = func(ctx context.Context) ([]*fleet.PackSpec, error) {
-		return nil, nil
-	}
-
-	expected = `No 2017 "Packs" found.
-`
-	assert.Equal(t, expected, runAppForTest(t, []string{"get", "packs"}))
-	assert.Empty(t, runAppForTest(t, []string{"get", "packs", "--yaml"}))
-	assert.Empty(t, runAppForTest(t, []string{"get", "packs", "--json"}))
-}
-
-func TestGetPack(t *testing.T) {
-	_, ds := testing_utils.RunServerWithMockedDS(t)
-
-	ds.PackByNameFunc = func(ctx context.Context, name string, opts ...fleet.OptionalArg) (*fleet.Pack, bool, error) {
-		if name != "pack1" {
-			return nil, false, nil
-		}
-		return &fleet.Pack{
-			ID:          7,
-			Name:        "pack1",
-			Description: "some desc",
-			Platform:    "darwin",
-			Disabled:    false,
-		}, true, nil
-	}
-	ds.GetPackSpecFunc = func(ctx context.Context, name string) (*fleet.PackSpec, error) {
-		if name != "pack1" {
-			return nil, nil
-		}
-		return &fleet.PackSpec{
-			ID:          7,
-			Name:        "pack1",
-			Description: "some desc",
-			Platform:    "darwin",
-			Disabled:    false,
-		}, nil
-	}
-
-	expectedYaml := `---
-apiVersion: v1
-kind: pack
-spec:
-  description: some desc
-  disabled: false
-  id: 7
-  name: pack1
-  platform: darwin
-  targets:
-    fleets: null
-    labels: null
-    teams: null
-`
-	expectedJson := `
-{
-  "kind": "pack",
-  "apiVersion": "v1",
-  "spec": {
-    "id": 7,
-    "name": "pack1",
-    "description": "some desc",
-    "platform": "darwin",
-    "disabled": false,
-    "targets": {
-      "labels": null,
-      "fleets": null,
-      "teams": null
-    }
-  }
-}
-`
-
-	assert.YAMLEq(t, expectedYaml, runAppForTest(t, []string{"get", "packs", "pack1"}))
-	assert.YAMLEq(t, expectedYaml, runAppForTest(t, []string{"get", "packs", "--yaml", "pack1"}))
-	assert.JSONEq(t, expectedJson, runAppForTest(t, []string{"get", "packs", "--json", "pack1"}))
-
-	expectedEmptyYaml := `---
-apiVersion: v1
-kind: pack
-spec: null
-`
-
-	expectedEmptyJson := `
-{
-  "kind": "pack",
-  "apiVersion": "v1",
-  "spec": null
-}`
-
-	assert.YAMLEq(t, expectedEmptyYaml, runAppForTest(t, []string{"get", "packs", "no-such-pack"}))
-	assert.YAMLEq(t, expectedEmptyYaml, runAppForTest(t, []string{"get", "packs", "--yaml", "no-such-pack"}))
-	assert.JSONEq(t, expectedEmptyJson, runAppForTest(t, []string{"get", "packs", "--json", "no-such-pack"}))
 }
 
 func TestGetQueries(t *testing.T) {
@@ -1733,52 +1609,52 @@ func TestGetQueries(t *testing.T) {
 		return nil, 0, 0, nil, errors.New("invalid team ID")
 	}
 
-	expectedGlobal := `+--------+-------------+-----------+-----------+--------------------------------+
-|  NAME  | DESCRIPTION |   QUERY   |   TEAM    |            SCHEDULE            |
-+--------+-------------+-----------+-----------+--------------------------------+
-| query1 | some desc   | select 1; | All teams | interval: 0                    |
-|        |             |           |           |                                |
-|        |             |           |           | platform: all                  |
-|        |             |           |           |                                |
-|        |             |           |           | min_osquery_version: all       |
-|        |             |           |           |                                |
-|        |             |           |           | automations_enabled: false     |
-|        |             |           |           |                                |
-|        |             |           |           | logging:                       |
-|        |             |           |           |                                |
-|        |             |           |           | discard_data: false            |
-+--------+-------------+-----------+-----------+--------------------------------+
-| query2 | some desc 2 | select 2; | All teams | interval: 0                    |
-|        |             |           |           |                                |
-|        |             |           |           | platform: all                  |
-|        |             |           |           |                                |
-|        |             |           |           | min_osquery_version: all       |
-|        |             |           |           |                                |
-|        |             |           |           | automations_enabled: false     |
-|        |             |           |           |                                |
-|        |             |           |           | logging:                       |
-|        |             |           |           |                                |
-|        |             |           |           | discard_data: true             |
-|        |             |           |           |                                |
-|        |             |           |           | labels_include_any:            |
-|        |             |           |           |                                |
-|        |             |           |           |   - label1                     |
-|        |             |           |           |                                |
-|        |             |           |           |   - label2                     |
-+--------+-------------+-----------+-----------+--------------------------------+
-| query4 | some desc 4 | select 4; | All teams | interval: 60                   |
-|        |             |           |           |                                |
-|        |             |           |           | platform: darwin,windows       |
-|        |             |           |           |                                |
-|        |             |           |           | min_osquery_version: 5.3.0     |
-|        |             |           |           |                                |
-|        |             |           |           | automations_enabled: true      |
-|        |             |           |           |                                |
-|        |             |           |           | logging:                       |
-|        |             |           |           | differential_ignore_removals   |
-|        |             |           |           |                                |
-|        |             |           |           | discard_data: false            |
-+--------+-------------+-----------+-----------+--------------------------------+
+	expectedGlobal := `+--------+-------------+-----------+------------+--------------------------------+
+|  NAME  | DESCRIPTION |   QUERY   |   FLEET    |            SCHEDULE            |
++--------+-------------+-----------+------------+--------------------------------+
+| query1 | some desc   | select 1; | All fleets | interval: 0                    |
+|        |             |           |            |                                |
+|        |             |           |            | platform: all                  |
+|        |             |           |            |                                |
+|        |             |           |            | min_osquery_version: all       |
+|        |             |           |            |                                |
+|        |             |           |            | automations_enabled: false     |
+|        |             |           |            |                                |
+|        |             |           |            | logging:                       |
+|        |             |           |            |                                |
+|        |             |           |            | discard_data: false            |
++--------+-------------+-----------+------------+--------------------------------+
+| query2 | some desc 2 | select 2; | All fleets | interval: 0                    |
+|        |             |           |            |                                |
+|        |             |           |            | platform: all                  |
+|        |             |           |            |                                |
+|        |             |           |            | min_osquery_version: all       |
+|        |             |           |            |                                |
+|        |             |           |            | automations_enabled: false     |
+|        |             |           |            |                                |
+|        |             |           |            | logging:                       |
+|        |             |           |            |                                |
+|        |             |           |            | discard_data: true             |
+|        |             |           |            |                                |
+|        |             |           |            | labels_include_any:            |
+|        |             |           |            |                                |
+|        |             |           |            |   - label1                     |
+|        |             |           |            |                                |
+|        |             |           |            |   - label2                     |
++--------+-------------+-----------+------------+--------------------------------+
+| query4 | some desc 4 | select 4; | All fleets | interval: 60                   |
+|        |             |           |            |                                |
+|        |             |           |            | platform: darwin,windows       |
+|        |             |           |            |                                |
+|        |             |           |            | min_osquery_version: 5.3.0     |
+|        |             |           |            |                                |
+|        |             |           |            | automations_enabled: true      |
+|        |             |           |            |                                |
+|        |             |           |            | logging:                       |
+|        |             |           |            | differential_ignore_removals   |
+|        |             |           |            |                                |
+|        |             |           |            | discard_data: false            |
++--------+-------------+-----------+------------+--------------------------------+
 `
 
 	expectedYAMLGlobal := `---
@@ -1836,7 +1712,7 @@ spec:
 `
 
 	expectedTeam := `+--------+-------------+-----------+--------+----------------------------+
-|  NAME  | DESCRIPTION |   QUERY   |  TEAM  |          SCHEDULE          |
+|  NAME  | DESCRIPTION |   QUERY   | FLEET  |          SCHEDULE          |
 +--------+-------------+-----------+--------+----------------------------+
 | query3 | some desc 3 | select 3; | Foobar | interval: 3600             |
 |        |             |           |        |                            |
@@ -1992,6 +1868,23 @@ spec:
 	assert.Equal(t, expectedYaml, runAppForTest(t, []string{"get", "report", "--fleet", "1", "teamQuery1"}))           //nolint:testifylint // NDJSON / multi-document YAML output, not a single JSON/YAML value
 	assert.Equal(t, expectedYaml, runAppForTest(t, []string{"get", "report", "--yaml", "--fleet", "1", "teamQuery1"})) //nolint:testifylint // NDJSON / multi-document YAML output, not a single JSON/YAML value
 	assert.Equal(t, expectedJson, runAppForTest(t, []string{"get", "report", "--json", "--fleet", "1", "teamQuery1"})) //nolint:testifylint // NDJSON / multi-document YAML output, not a single JSON/YAML value
+
+	t.Run("names with path characters", func(t *testing.T) {
+		for _, name := range []string{"abc/def", "abc%2Fdef", "All Hosts"} {
+			t.Run(name, func(t *testing.T) {
+				ds.QueryByNameFunc = func(ctx context.Context, teamID *uint, gotName string) (*fleet.Query, error) {
+					require.Equal(t, name, gotName)
+					return &fleet.Query{ID: 35, Name: gotName, Query: "select 1;", Saved: true}, nil
+				}
+				out := runAppForTest(t, []string{"get", "report", "--json", name})
+				var got struct {
+					Spec fleet.QuerySpec `json:"spec"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(out), &got))
+				require.Equal(t, name, got.Spec.Name)
+			})
+		}
+	})
 }
 
 func TestGetQueryLabelsIncludeAll(t *testing.T) {
@@ -2182,21 +2075,21 @@ func TestGetQueriesAsObserver(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			setCurrentUserSession(t, ds, tc.user)
 
-			expected := `+--------+-------------+-----------+-----------+----------------------------+
-|  NAME  | DESCRIPTION |   QUERY   |   TEAM    |          SCHEDULE          |
-+--------+-------------+-----------+-----------+----------------------------+
-| query2 | some desc 2 | select 2; | All teams | interval: 0                |
-|        |             |           |           |                            |
-|        |             |           |           | platform: all              |
-|        |             |           |           |                            |
-|        |             |           |           | min_osquery_version: all   |
-|        |             |           |           |                            |
-|        |             |           |           | automations_enabled: false |
-|        |             |           |           |                            |
-|        |             |           |           | logging:                   |
-|        |             |           |           |                            |
-|        |             |           |           | discard_data: false        |
-+--------+-------------+-----------+-----------+----------------------------+
+			expected := `+--------+-------------+-----------+------------+----------------------------+
+|  NAME  | DESCRIPTION |   QUERY   |   FLEET    |          SCHEDULE          |
++--------+-------------+-----------+------------+----------------------------+
+| query2 | some desc 2 | select 2; | All fleets | interval: 0                |
+|        |             |           |            |                            |
+|        |             |           |            | platform: all              |
+|        |             |           |            |                            |
+|        |             |           |            | min_osquery_version: all   |
+|        |             |           |            |                            |
+|        |             |           |            | automations_enabled: false |
+|        |             |           |            |                            |
+|        |             |           |            | logging:                   |
+|        |             |           |            |                            |
+|        |             |           |            | discard_data: false        |
++--------+-------------+-----------+------------+----------------------------+
 `
 			expectedYaml := `---
 apiVersion: v1
@@ -2242,45 +2135,45 @@ spec:
 		},
 	})
 
-	expected := `+--------+-------------+-----------+-----------+----------------------------+
-|  NAME  | DESCRIPTION |   QUERY   |   TEAM    |          SCHEDULE          |
-+--------+-------------+-----------+-----------+----------------------------+
-| query1 | some desc   | select 1; | All teams | interval: 0                |
-|        |             |           |           |                            |
-|        |             |           |           | platform: all              |
-|        |             |           |           |                            |
-|        |             |           |           | min_osquery_version: all   |
-|        |             |           |           |                            |
-|        |             |           |           | automations_enabled: false |
-|        |             |           |           |                            |
-|        |             |           |           | logging:                   |
-|        |             |           |           |                            |
-|        |             |           |           | discard_data: false        |
-+--------+-------------+-----------+-----------+----------------------------+
-| query2 | some desc 2 | select 2; | All teams | interval: 0                |
-|        |             |           |           |                            |
-|        |             |           |           | platform: all              |
-|        |             |           |           |                            |
-|        |             |           |           | min_osquery_version: all   |
-|        |             |           |           |                            |
-|        |             |           |           | automations_enabled: false |
-|        |             |           |           |                            |
-|        |             |           |           | logging:                   |
-|        |             |           |           |                            |
-|        |             |           |           | discard_data: false        |
-+--------+-------------+-----------+-----------+----------------------------+
-| query3 | some desc 3 | select 3; | All teams | interval: 0                |
-|        |             |           |           |                            |
-|        |             |           |           | platform: all              |
-|        |             |           |           |                            |
-|        |             |           |           | min_osquery_version: all   |
-|        |             |           |           |                            |
-|        |             |           |           | automations_enabled: false |
-|        |             |           |           |                            |
-|        |             |           |           | logging:                   |
-|        |             |           |           |                            |
-|        |             |           |           | discard_data: false        |
-+--------+-------------+-----------+-----------+----------------------------+
+	expected := `+--------+-------------+-----------+------------+----------------------------+
+|  NAME  | DESCRIPTION |   QUERY   |   FLEET    |          SCHEDULE          |
++--------+-------------+-----------+------------+----------------------------+
+| query1 | some desc   | select 1; | All fleets | interval: 0                |
+|        |             |           |            |                            |
+|        |             |           |            | platform: all              |
+|        |             |           |            |                            |
+|        |             |           |            | min_osquery_version: all   |
+|        |             |           |            |                            |
+|        |             |           |            | automations_enabled: false |
+|        |             |           |            |                            |
+|        |             |           |            | logging:                   |
+|        |             |           |            |                            |
+|        |             |           |            | discard_data: false        |
++--------+-------------+-----------+------------+----------------------------+
+| query2 | some desc 2 | select 2; | All fleets | interval: 0                |
+|        |             |           |            |                            |
+|        |             |           |            | platform: all              |
+|        |             |           |            |                            |
+|        |             |           |            | min_osquery_version: all   |
+|        |             |           |            |                            |
+|        |             |           |            | automations_enabled: false |
+|        |             |           |            |                            |
+|        |             |           |            | logging:                   |
+|        |             |           |            |                            |
+|        |             |           |            | discard_data: false        |
++--------+-------------+-----------+------------+----------------------------+
+| query3 | some desc 3 | select 3; | All fleets | interval: 0                |
+|        |             |           |            |                            |
+|        |             |           |            | platform: all              |
+|        |             |           |            |                            |
+|        |             |           |            | min_osquery_version: all   |
+|        |             |           |            |                            |
+|        |             |           |            | automations_enabled: false |
+|        |             |           |            |                            |
+|        |             |           |            | logging:                   |
+|        |             |           |            |                            |
+|        |             |           |            | discard_data: false        |
++--------+-------------+-----------+------------+----------------------------+
 `
 	expectedYaml := `---
 apiVersion: v1
@@ -2385,33 +2278,33 @@ spec:
 			},
 		}, 2, 0, nil, nil
 	}
-	expected = `+--------+-------------+-----------+-----------+----------------------------+
-|  NAME  | DESCRIPTION |   QUERY   |   TEAM    |          SCHEDULE          |
-+--------+-------------+-----------+-----------+----------------------------+
-| query1 | some desc   | select 1; | All teams | interval: 0                |
-|        |             |           |           |                            |
-|        |             |           |           | platform: all              |
-|        |             |           |           |                            |
-|        |             |           |           | min_osquery_version: all   |
-|        |             |           |           |                            |
-|        |             |           |           | automations_enabled: false |
-|        |             |           |           |                            |
-|        |             |           |           | logging:                   |
-|        |             |           |           |                            |
-|        |             |           |           | discard_data: false        |
-+--------+-------------+-----------+-----------+----------------------------+
-| query2 | some desc 2 | select 2; | All teams | interval: 0                |
-|        |             |           |           |                            |
-|        |             |           |           | platform: all              |
-|        |             |           |           |                            |
-|        |             |           |           | min_osquery_version: all   |
-|        |             |           |           |                            |
-|        |             |           |           | automations_enabled: false |
-|        |             |           |           |                            |
-|        |             |           |           | logging:                   |
-|        |             |           |           |                            |
-|        |             |           |           | discard_data: false        |
-+--------+-------------+-----------+-----------+----------------------------+
+	expected = `+--------+-------------+-----------+------------+----------------------------+
+|  NAME  | DESCRIPTION |   QUERY   |   FLEET    |          SCHEDULE          |
++--------+-------------+-----------+------------+----------------------------+
+| query1 | some desc   | select 1; | All fleets | interval: 0                |
+|        |             |           |            |                            |
+|        |             |           |            | platform: all              |
+|        |             |           |            |                            |
+|        |             |           |            | min_osquery_version: all   |
+|        |             |           |            |                            |
+|        |             |           |            | automations_enabled: false |
+|        |             |           |            |                            |
+|        |             |           |            | logging:                   |
+|        |             |           |            |                            |
+|        |             |           |            | discard_data: false        |
++--------+-------------+-----------+------------+----------------------------+
+| query2 | some desc 2 | select 2; | All fleets | interval: 0                |
+|        |             |           |            |                            |
+|        |             |           |            | platform: all              |
+|        |             |           |            |                            |
+|        |             |           |            | min_osquery_version: all   |
+|        |             |           |            |                            |
+|        |             |           |            | automations_enabled: false |
+|        |             |           |            |                            |
+|        |             |           |            | logging:                   |
+|        |             |           |            |                            |
+|        |             |           |            | discard_data: false        |
++--------+-------------+-----------+------------+----------------------------+
 `
 	assert.Equal(t, expected, runAppForTest(t, []string{"get", "reports"}))
 }
@@ -2422,11 +2315,11 @@ func TestEnrichedAppConfig(t *testing.T) {
       {
         "org_info": {
           "org_name": "Fleet for osquery",
-          "org_logo_url": ""
+          "org_logo_url_dark_mode": ""
         },
         "server_settings": {
           "server_url": "https://localhost:8412",
-          "live_query_disabled": false,
+          "live_reporting_disabled": false,
           "enable_analytics": false,
           "deferred_save_host": false
         },
@@ -2502,7 +2395,6 @@ func TestEnrichedAppConfig(t *testing.T) {
           "failing_policies_webhook": {
             "enable_failing_policies_webhook": false,
             "destination_url": "",
-            "policy_ids": null,
             "host_batch_size": 0
           },
           "vulnerabilities_webhook": {
@@ -2826,6 +2718,9 @@ func TestGetTeamsYAMLAndApply(t *testing.T) {
 	}
 	ds.ApplyEnrollSecretsFunc = func(ctx context.Context, teamID *uint, secrets []*fleet.EnrollSecret) error {
 		return nil
+	}
+	ds.TeamConflictsWithNameFunc = func(ctx context.Context, name string, excludeID uint) (*fleet.Team, error) {
+		return nil, nil
 	}
 	ds.TeamByNameFunc = func(ctx context.Context, name string) (*fleet.Team, error) {
 		if name == "team1" {
@@ -3668,12 +3563,12 @@ func TestGetMDMCommands(t *testing.T) {
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 		return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}}, nil
 	}
-	ds.HostLiteByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.HostLite, error) {
+	ds.HostIDByIdentifierFunc = func(ctx context.Context, identifier string, _ fleet.HostIDByIdentifierOptions) (uint, error) {
 		fmt.Println("Called", identifier)
 		if identifier == "foo" || identifier == "h1" {
-			return &fleet.HostLite{ID: 1, UUID: "h1", Hostname: "host1"}, nil
+			return 1, nil
 		}
-		return nil, errors.New(fleet.HostIdentiferNotFound)
+		return 0, errors.New(fleet.HostIdentiferNotFound)
 	}
 
 	var empty bool

@@ -9,7 +9,6 @@ import md5 from "js-md5";
 import {
   isEmpty,
   flatMap,
-  omit,
   pick,
   reduce,
   trim,
@@ -23,7 +22,6 @@ import CustomLink from "components/CustomLink";
 import { IDropdownOption } from "interfaces/dropdownOption";
 import { IHost } from "interfaces/host";
 import { ILabel } from "interfaces/label";
-import { IPack } from "interfaces/pack";
 import type { IRegistrationFormData } from "interfaces/registration_form_data";
 import type { PerformanceImpactIndicator } from "interfaces/schedulable_query";
 import {
@@ -31,13 +29,8 @@ import {
   ISchedulableQueryStats,
 } from "interfaces/schedulable_query";
 import {
-  IScheduledQuery,
-  IPackQueryFormData,
-} from "interfaces/scheduled_query";
-import {
   ISelectTargetsEntity,
   ISelectedTargetsForApi,
-  IPackTargets,
 } from "interfaces/target";
 import { ITeam } from "interfaces/team";
 import { UserRole } from "interfaces/user";
@@ -206,221 +199,11 @@ export const formatSelectedTargetsForApi = (
   };
 };
 
-export const formatPackTargetsForApi = (
-  targets: ISelectTargetsEntity[]
-): IPackTargets => {
-  const { hosts, labels, fleets } = formatSelectedTargetsForApi(targets);
-  return { host_ids: hosts, label_ids: labels, fleet_ids: fleets };
-};
-
-export const formatScheduledQueryForServer = (
-  scheduledQuery: IPackQueryFormData
-) => {
-  const {
-    interval,
-    logging_type: loggingType,
-    pack_id: packID,
-    platform,
-    query_id: queryID,
-    shard,
-  } = scheduledQuery;
-  const result = omit(scheduledQuery, ["logging_type", "query_id"]);
-
-  if (platform === "all") {
-    result.platform = "";
-  }
-
-  if (interval) {
-    result.interval = Number(interval);
-  }
-
-  if (loggingType) {
-    result.removed = loggingType === "differential";
-    result.snapshot = loggingType === "snapshot";
-  }
-
-  if (packID) {
-    result.pack_id = Number(packID);
-  }
-
-  if (queryID) {
-    (result as any).report_id = Number(queryID);
-  }
-
-  if (shard) {
-    result.shard = Number(shard);
-  }
-
-  return result;
-};
-
-export const formatScheduledQueryForClient = (
-  scheduledQuery: IScheduledQuery
-): IScheduledQuery => {
-  if (scheduledQuery.platform === "") {
-    scheduledQuery.platform = "all";
-  }
-
-  if (scheduledQuery.snapshot) {
-    scheduledQuery.logging_type = "snapshot";
-  } else {
-    scheduledQuery.snapshot = false;
-    if (scheduledQuery.removed === false) {
-      scheduledQuery.logging_type = "differential_ignore_removals";
-    } else {
-      // If both are unset, we should default to differential (like osquery does)
-      scheduledQuery.logging_type = "differential";
-    }
-  }
-
-  if (scheduledQuery.shard === null) {
-    scheduledQuery.shard = undefined;
-  }
-
-  return scheduledQuery;
-};
-
-export const formatGlobalScheduledQueryForServer = (
-  scheduledQuery: IScheduledQuery
-) => {
-  const {
-    interval,
-    logging_type: loggingType,
-    platform,
-    query_id: queryID,
-    shard,
-  } = scheduledQuery;
-  const result = omit(scheduledQuery, ["logging_type", "query_id"]);
-
-  if (platform === "all") {
-    result.platform = "";
-  }
-
-  if (interval) {
-    result.interval = Number(interval);
-  }
-
-  if (loggingType) {
-    result.removed = loggingType === "differential";
-    result.snapshot = loggingType === "snapshot";
-  }
-
-  if (queryID) {
-    (result as any).report_id = Number(queryID);
-  }
-
-  if (shard) {
-    result.shard = Number(shard);
-  }
-
-  return result;
-};
-
-export const formatGlobalScheduledQueryForClient = (
-  scheduledQuery: IScheduledQuery
-): IScheduledQuery => {
-  if (scheduledQuery.platform === "") {
-    scheduledQuery.platform = "all";
-  }
-
-  if (scheduledQuery.snapshot) {
-    scheduledQuery.logging_type = "snapshot";
-  } else {
-    scheduledQuery.snapshot = false;
-    if (scheduledQuery.removed === false) {
-      scheduledQuery.logging_type = "differential_ignore_removals";
-    } else {
-      // If both are unset, we should default to differential (like osquery does)
-      scheduledQuery.logging_type = "differential";
-    }
-  }
-
-  if (scheduledQuery.shard === null) {
-    scheduledQuery.shard = undefined;
-  }
-
-  return scheduledQuery;
-};
-
-export const formatTeamScheduledQueryForServer = (
-  scheduledQuery: IScheduledQuery
-) => {
-  const {
-    interval,
-    logging_type: loggingType,
-    platform,
-    query_id: queryID,
-    shard,
-    fleet_id: teamID,
-  } = scheduledQuery;
-  const result = omit(scheduledQuery, ["logging_type", "query_id", "fleet_id"]);
-
-  if (platform === "all") {
-    result.platform = "";
-  }
-
-  if (interval) {
-    result.interval = Number(interval);
-  }
-
-  if (loggingType) {
-    result.removed = loggingType === "differential";
-    result.snapshot = loggingType === "snapshot";
-  }
-
-  if (queryID) {
-    (result as any).report_id = Number(queryID);
-  }
-
-  if (shard) {
-    result.shard = Number(shard);
-  }
-
-  if (teamID) {
-    (result as any).fleet_id = Number(teamID);
-  }
-
-  return result;
-};
-
-export const formatTeamScheduledQueryForClient = (
-  scheduledQuery: IScheduledQuery
-): IScheduledQuery => {
-  if (scheduledQuery.platform === "") {
-    scheduledQuery.platform = "all";
-  }
-
-  if (scheduledQuery.snapshot) {
-    scheduledQuery.logging_type = "snapshot";
-  } else {
-    scheduledQuery.snapshot = false;
-    if (scheduledQuery.removed === false) {
-      scheduledQuery.logging_type = "differential_ignore_removals";
-    } else {
-      // If both are unset, we should default to differential (like osquery does)
-      scheduledQuery.logging_type = "differential";
-    }
-  }
-
-  if (scheduledQuery.shard === null) {
-    scheduledQuery.shard = undefined;
-  }
-
-  return scheduledQuery;
-};
-
 export const formatTeamForClient = (team: ITeam): ITeam => {
   if (team.display_text === undefined) {
     team.display_text = team.name;
   }
   return team;
-};
-
-export const formatPackForClient = (pack: IPack): IPack => {
-  pack.host_ids ||= [];
-  pack.label_ids ||= [];
-  pack.fleet_ids ||= [];
-  return pack;
 };
 
 export const formatSeverity = (float?: number | null): string => {
@@ -460,29 +243,18 @@ export const generateRole = (
   globalRole: UserRole | null
 ): UserRole => {
   if (globalRole === null) {
-    const listOfRoles = teams.map<UserRole | undefined>((team) => team.role);
-
     if (teams.length === 0) {
       // no global role and no teams
       return "Unassigned";
-    } else if (teams.length === 1) {
-      // no global role and only one team
-      return stringUtils.capitalizeRole(teams[0].role || "Unassigned");
-    } else if (listOfRoles.every((role): boolean => role === "maintainer")) {
-      // only team maintainers
-      return "Maintainer";
-    } else if (listOfRoles.every((role): boolean => role === "observer")) {
-      // only team observers
-      return "Observer";
-    } else if (listOfRoles.every((role): boolean => role === "observer_plus")) {
-      // only team observers plus
-      return "Observer+";
-    } else if (listOfRoles.every((role): boolean => role === "technician")) {
-      // only team technicians
-      return "Technician";
     }
 
-    return ROLE_VARIOUS; // no global role and multiple teams
+    const [{ role }] = teams;
+    if (teams.every((team) => team.role === role)) {
+      // same role on every fleet
+      return stringUtils.capitalizeRole(role || "Unassigned");
+    }
+
+    return ROLE_VARIOUS; // no global role and different roles across fleets
   }
 
   if (teams.length === 0) {
@@ -585,6 +357,9 @@ export const humanHostEnrolled = (enrolled: string): string => {
 };
 
 export const humanHostMemory = (bytes: number): string => {
+  if (bytes < 0) {
+    return DEFAULT_EMPTY_CELL_VALUE;
+  }
   return `${inGigaBytes(bytes)} GB`;
 };
 
@@ -1057,6 +832,31 @@ export const generateGenericLearnMoreErrMsg = (errMsg: string) => {
   return errMsg;
 };
 
+const FLEET_5_REMOVAL_MESSAGE = /^(.*?) What to use instead: (https:\/\/\S+)(.*)$/;
+
+/**
+ * Formats any Fleet 5 removal message from the API ("The ... is not available anymore. What to use
+ * instead: <guide URL>") with a "Learn more" link to the guide at the end. Returns null for any other
+ * message. Pass the "default" link variant outside toasts.
+ */
+export const formatFleet5RemovalMessage = (
+  message: string,
+  linkVariant: "flash-message-link" | "default" = "flash-message-link"
+) => {
+  const match = message.match(FLEET_5_REMOVAL_MESSAGE);
+  if (!match) {
+    return null;
+  }
+  const [, before, url, after] = match;
+  return (
+    <>
+      {before}
+      {after}{" "}
+      <CustomLink url={url} text="Learn more" variant={linkVariant} newTab />
+    </>
+  );
+};
+
 export default {
   addGravatarUrlToResource,
   getHostOSDisplayName,
@@ -1064,15 +864,8 @@ export default {
   formatLabelResponse,
   formatFloatAsPercentage,
   formatSeverity,
-  formatScheduledQueryForClient,
-  formatScheduledQueryForServer,
   formatScriptNameForActivityItem,
-  formatGlobalScheduledQueryForClient,
-  formatGlobalScheduledQueryForServer,
-  formatTeamScheduledQueryForClient,
-  formatTeamScheduledQueryForServer,
   formatSelectedTargetsForApi,
-  formatPackTargetsForApi,
   generateRole,
   generateRoleGroups,
   generateTeam,

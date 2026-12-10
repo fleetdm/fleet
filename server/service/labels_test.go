@@ -48,13 +48,10 @@ func TestWhenCreatingNewLabelsPlatformIsValidated(t *testing.T) {
 	ds.HostIDsByLabelIdentifierFunc = func(ctx context.Context, filter fleet.TeamFilter, hostIdentifiers []string) ([]uint, error) {
 		return nil, nil
 	}
-	ds.UpdateLabelMembershipByHostIDsFunc = func(ctx context.Context, label fleet.Label, hostIds []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
-		return nil, nil, nil
-	}
 	ds.LabelsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]*fleet.Label, error) {
 		return map[string]*fleet.Label{}, nil
 	}
-	ds.SetAsideLabelsFunc = func(ctx context.Context, notOnTeamID *uint, names []string, user fleet.User) error {
+	ds.SetAsideLabelsFunc = func(ctx context.Context, notOnTeamID *uint, labels []fleet.LabelToMove, user fleet.User) error {
 		return nil
 	}
 	ds.ApplyLabelSpecsWithAuthorFunc = func(ctx context.Context, specs []*fleet.LabelSpec, authorId *uint) error {
@@ -135,7 +132,7 @@ func TestLabelsAuth(t *testing.T) {
 	ds.SaveLabelFunc = func(ctx context.Context, lbl *fleet.Label, hostIDs []uint, filter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
 		return &fleet.LabelWithTeamName{Label: *lbl}, nil, nil
 	}
-	ds.DeleteLabelFunc = func(ctx context.Context, nm string, filter fleet.TeamFilter) error {
+	ds.DeleteLabelFunc = func(ctx context.Context, id uint) error {
 		return nil
 	}
 	ds.ApplyLabelSpecsFunc = func(ctx context.Context, specs []*fleet.LabelSpec) error {
@@ -166,16 +163,6 @@ func TestLabelsAuth(t *testing.T) {
 		return nil, nil, ctxerr.Wrap(ctx, &notFoundErr{Msg: "label"})
 	}
 
-	ds.LabelByNameFunc = func(ctx context.Context, name string, filter fleet.TeamFilter) (*fleet.Label, error) {
-		switch name {
-		case "team1-label":
-			return &team1Label, nil
-		case "team2-label":
-			return &team2Label, nil
-		default:
-			return &fleet.Label{ID: 2, Name: name}, nil
-		}
-	}
 	ds.ListLabelsFunc = func(ctx context.Context, filter fleet.TeamFilter, opts fleet.ListOptions, includeHostCounts bool) ([]*fleet.Label, error) {
 		return nil, nil
 	}
@@ -301,6 +288,9 @@ func TestLabelsAuth(t *testing.T) {
 							_, err = svc.GetLabelSpecs(ctx2, tc.label.TeamID)
 							require.ErrorIs(t, err, fleet.ErrMissingLicense)
 
+							_, err = svc.GetLabelSpec(ctx2, "abc", tc.label.TeamID)
+							require.ErrorIs(t, err, fleet.ErrMissingLicense)
+
 							_, err = svc.ListLabels(ctx2, fleet.ListOptions{}, tc.label.TeamID, true)
 							require.ErrorIs(t, err, fleet.ErrMissingLicense)
 
@@ -311,7 +301,6 @@ func TestLabelsAuth(t *testing.T) {
 							require.ErrorIs(t, svc.ApplyLabelSpecs(ctx2, []*fleet.LabelSpec{}, tc.label.TeamID, nil), fleet.ErrMissingLicense)
 
 							// We'll let global admins clean up team labels if they downgraded to Free
-							require.NoError(t, svc.DeleteLabel(ctx2, tc.label.Name))
 							require.NoError(t, svc.DeleteLabelByID(ctx2, tc.label.ID))
 						}
 
@@ -324,14 +313,14 @@ func TestLabelsAuth(t *testing.T) {
 					_, err = svc.GetLabelSpecs(ctx2, tc.label.TeamID)
 					checkAuthErr(t, tc.shouldFailRead, err)
 
+					_, err = svc.GetLabelSpec(ctx2, "abc", tc.label.TeamID)
+					checkAuthErr(t, tc.shouldFailRead, err)
+
 					_, err = svc.ListLabels(ctx2, fleet.ListOptions{}, tc.label.TeamID, true)
 					checkAuthErr(t, tc.shouldFailRead, err)
 
 					_, err = svc.LabelsSummary(ctx2, tc.label.TeamID)
 					checkAuthErr(t, tc.shouldFailRead, err)
-
-					err = svc.DeleteLabel(ctx2, tc.label.Name)
-					checkAuthErr(t, tc.shouldFailWrite, err)
 
 					err = svc.DeleteLabelByID(ctx2, tc.label.ID)
 					checkAuthErr(t, tc.shouldFailWrite, err)
@@ -339,7 +328,7 @@ func TestLabelsAuth(t *testing.T) {
 			}
 
 			// filtering is done in the data store for these; NOT enforcing premium license checks here
-			_, err = svc.GetLabelSpec(ctx, "abc")
+			_, err = svc.GetLabelSpec(ctx, "abc", nil)
 			checkAuthErr(t, tt.shouldFailGlobalRead, err)
 
 			_, err = svc.ListHostsInLabel(ctx, 1, fleet.HostListOptions{})
@@ -431,11 +420,11 @@ func testLabelsListLabels(t *testing.T, ds *mysql.Datastore) {
 
 	labels, err := svc.ListLabels(test.UserContext(ctx, test.UserAdmin), fleet.ListOptions{Page: 0, PerPage: 1000}, nil, true)
 	require.NoError(t, err)
-	require.Len(t, labels, 13)
+	require.Len(t, labels, 14)
 
 	labelsSummary, err := svc.LabelsSummary(test.UserContext(ctx, test.UserAdmin), nil)
 	require.NoError(t, err)
-	require.Len(t, labelsSummary, 13)
+	require.Len(t, labelsSummary, 14)
 }
 
 func TestApplyLabelSpecsWithBuiltInLabels(t *testing.T) {
@@ -560,7 +549,7 @@ func TestBuiltInLabelNameCaseVariants(t *testing.T) {
 			Label: fleet.Label{ID: lid, Name: "a regular label", Query: "select 1;", LabelType: fleet.LabelTypeRegular},
 		}, nil, nil
 	}
-	ds.DeleteLabelFunc = func(ctx context.Context, name string, filter fleet.TeamFilter) error {
+	ds.DeleteLabelFunc = func(ctx context.Context, id uint) error {
 		return nil
 	}
 	ds.SaveLabelFunc = func(ctx context.Context, label *fleet.Label, hostIDs []uint, teamFilter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
@@ -577,9 +566,6 @@ func TestBuiltInLabelNameCaseVariants(t *testing.T) {
 			require.ErrorContains(t, err, "cannot rename label to 'All Hosts' because it conflicts with the name of a built-in label")
 			require.False(t, ds.SaveLabelFuncInvoked)
 
-			err = svc.DeleteLabel(ctx, variant)
-			require.ErrorContains(t, err, "cannot delete built-in label 'All Hosts'")
-			require.False(t, ds.DeleteLabelFuncInvoked)
 		})
 	}
 }
@@ -692,6 +678,77 @@ func TestLabelsWithReplica(t *testing.T) {
 	require.ElementsMatch(t, []uint{h1.ID}, hostIDs)
 	require.Equal(t, 1, lblWithName.HostCount)
 	require.Equal(t, user.ID, *lblWithName.AuthorID)
+}
+
+func TestApplyLabelSpecsActivitiesWithReplica(t *testing.T) {
+	dsOpts := &testing_utils.DatastoreTestOptions{DummyReplica: true}
+	ds := mysqltest.CreateMySQLDSWithOptions(t, dsOpts)
+	defer ds.Close()
+
+	svcOpts := &TestServerOpts{}
+	svc, ctx := newTestService(t, ds, nil, nil, svcOpts)
+	var activities []activity_api.ActivityDetails
+	svcOpts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, a activity_api.ActivityDetails) error {
+		activities = append(activities, a)
+		return nil
+	}
+
+	user, err := ds.NewUser(ctx, &fleet.User{
+		Name:       "Admin",
+		Password:   []byte("p4ssw0rd.123"),
+		Email:      "admin@example.com",
+		GlobalRole: new(fleet.RoleAdmin),
+	})
+	require.NoError(t, err)
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: user})
+
+	h1, err := ds.NewHost(ctx, &fleet.Host{
+		Hostname:        "host1",
+		HardwareSerial:  uuid.NewString(),
+		UUID:            uuid.NewString(),
+		Platform:        "darwin",
+		LastEnrolledAt:  time.Now(),
+		DetailUpdatedAt: time.Now(),
+	})
+	require.NoError(t, err)
+	dsOpts.RunReplication()
+
+	// The new label isn't replicated before the activity is emitted.
+	err = svc.ApplyLabelSpecs(ctx, []*fleet.LabelSpec{
+		{Name: "new-label", LabelMembershipType: fleet.LabelMembershipTypeManual, Hosts: []string{}},
+	}, nil, nil)
+	require.NoError(t, err)
+	require.Len(t, activities, 1)
+	created, ok := activities[0].(fleet.ActivityTypeCreatedLabel)
+	require.True(t, ok, "expected ActivityTypeCreatedLabel, got %T", activities[0])
+	require.Equal(t, "new-label", created.Name)
+	require.NotZero(t, created.ID)
+
+	// Reapplying the same spec before replication must not log a second created_label.
+	activities = activities[:0]
+	err = svc.ApplyLabelSpecs(ctx, []*fleet.LabelSpec{
+		{Name: "new-label", LabelMembershipType: fleet.LabelMembershipTypeManual, Hosts: []string{}},
+	}, nil, nil)
+	require.NoError(t, err)
+	require.Empty(t, activities)
+
+	// A host-membership-only change must be detected even though the replica still has the old membership.
+	err = svc.ApplyLabelSpecs(ctx, []*fleet.LabelSpec{
+		{Name: "new-label", LabelMembershipType: fleet.LabelMembershipTypeManual, Hosts: []string{h1.HardwareSerial}},
+	}, nil, nil)
+	require.NoError(t, err)
+	require.Len(t, activities, 1)
+	edited, ok := activities[0].(fleet.ActivityTypeEditedLabel)
+	require.True(t, ok, "expected ActivityTypeEditedLabel, got %T", activities[0])
+	require.Equal(t, created.ID, edited.ID)
+
+	// Reapplying the same membership before replication must not log a spurious edited_label.
+	activities = activities[:0]
+	err = svc.ApplyLabelSpecs(ctx, []*fleet.LabelSpec{
+		{Name: "new-label", LabelMembershipType: fleet.LabelMembershipTypeManual, Hosts: []string{h1.HardwareSerial}},
+	}, nil, nil)
+	require.NoError(t, err)
+	require.Empty(t, activities)
 }
 
 func TestLabelCrossTeamHostMembership(t *testing.T) {
@@ -1039,6 +1096,93 @@ func TestBatchValidateLabels(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("name shared by several fleets resolves to the entity's fleet", func(t *testing.T) {
+		const teamID = uint(5)
+		ds.AllLabelIDsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string][]uint, error) {
+			require.NotNil(t, filter.TeamID)
+			require.Equal(t, teamID, *filter.TeamID)
+			return map[string][]uint{"shared": {20}}, nil
+		}
+		ds.LabelsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]*fleet.Label, error) {
+			require.NotNil(t, filter.TeamID)
+			require.Equal(t, teamID, *filter.TeamID)
+			return map[string]*fleet.Label{"shared": {ID: 20, Name: "shared", TeamID: new(teamID)}}, nil
+		}
+
+		got, err := svc.BatchValidateLabels(ctx, new(teamID), []string{"shared"})
+		require.NoError(t, err)
+		require.Equal(t, map[string]fleet.LabelIdent{"shared": mockLabelIdent("shared", 20)}, got)
+	})
+
+	t.Run("a name only on another fleet doesn't exist for the entity", func(t *testing.T) {
+		const teamID = uint(5)
+		ds.AllLabelIDsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string][]uint, error) {
+			require.NotNil(t, filter.TeamID)
+			require.Equal(t, teamID, *filter.TeamID)
+			return map[string][]uint{}, nil
+		}
+
+		_, err := svc.BatchValidateLabels(ctx, new(teamID), []string{"other-fleet-label"})
+		var missing *fleet.MissingLabelError
+		require.ErrorAs(t, err, &missing)
+		require.Equal(t, "other-fleet-label", missing.MissingLabelName)
+	})
+}
+
+func TestDeleteLabelWithSharedNames(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{ID: 1, GlobalRole: new(fleet.RoleAdmin)}})
+
+	const teamID = uint(3)
+	ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
+		return &fleet.TeamLite{ID: tid, Name: "team"}, nil
+	}
+	var deletedID uint
+	ds.DeleteLabelFunc = func(ctx context.Context, id uint) error {
+		deletedID = id
+		return nil
+	}
+
+	t.Run("by ID deletes the requested label, not a label found by its name", func(t *testing.T) {
+		ds.LabelFunc = func(ctx context.Context, lid uint, filter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
+			return &fleet.LabelWithTeamName{ID: lid, Name: "shared", TeamID: new(teamID)}, nil, nil
+		}
+		require.NoError(t, svc.DeleteLabelByID(ctx, 2))
+		require.Equal(t, uint(2), deletedID)
+	})
+}
+
+func TestTranslateSharedLabelName(t *testing.T) {
+	ds := new(mock.Store)
+	ctx := viewer.NewContext(t.Context(), viewer.Viewer{User: &fleet.User{ID: 1, GlobalRole: new(fleet.RoleAdmin)}})
+
+	ds.AllLabelIDsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string][]uint, error) {
+		switch names[0] {
+		case "shared":
+			return map[string][]uint{"shared": {1, 2}}, nil
+		case "unique":
+			return map[string][]uint{"unique": {3}}, nil
+		case "unique-case":
+			// The database matches names case-insensitively, so the stored spelling can differ.
+			return map[string][]uint{"Unique-Case": {4}}, nil
+		}
+		return map[string][]uint{}, nil
+	}
+
+	_, err := translateLabelToID(ctx, ds, "shared")
+	var conflictErr *fleet.ConflictError
+	require.ErrorAs(t, err, &conflictErr)
+	id, err := translateLabelToID(ctx, ds, "unique")
+	require.NoError(t, err)
+	require.Equal(t, uint(3), id)
+	id, err = translateLabelToID(ctx, ds, "unique-case")
+	require.NoError(t, err)
+	require.Equal(t, uint(4), id)
+	id, err = translateLabelToID(ctx, ds, "missing")
+	require.NoError(t, err)
+	require.Zero(t, id)
 }
 
 func TestApplyLabelSpecsManualLabelNilHosts(t *testing.T) {
@@ -1056,7 +1200,7 @@ func TestApplyLabelSpecsManualLabelNilHosts(t *testing.T) {
 	ds.LabelsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]*fleet.Label, error) {
 		return map[string]*fleet.Label{}, nil
 	}
-	ds.SetAsideLabelsFunc = func(ctx context.Context, teamID *uint, namesToMove []string, user fleet.User) error {
+	ds.SetAsideLabelsFunc = func(ctx context.Context, teamID *uint, labels []fleet.LabelToMove, user fleet.User) error {
 		return nil
 	}
 	ds.ApplyLabelSpecsWithAuthorFunc = func(ctx context.Context, specs []*fleet.LabelSpec, authorID *uint) error {
@@ -1215,21 +1359,15 @@ func TestNewManualLabel(t *testing.T) {
 	svc, ctx := newTestService(t, ds, nil, nil)
 	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
 
-	ds.NewLabelFunc = func(ctx context.Context, lbl *fleet.Label, opts ...fleet.OptionalArg) (*fleet.Label, error) {
-		lbl.ID = 1
-		lbl.LabelMembershipType = fleet.LabelMembershipTypeManual
-		return lbl, nil
-	}
 	ds.HostIDsByLabelIdentifierFunc = func(ctx context.Context, filter fleet.TeamFilter, hostIdentifiers []string) ([]uint, error) {
 		return []uint{99, 100}, nil
 	}
 	mockListHostsLiteByIDs(ds)
 
 	t.Run("using host identifiers", func(t *testing.T) {
-		ds.UpdateLabelMembershipByHostIDsFunc = func(ctx context.Context, label fleet.Label, hostIds []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
-			require.Equal(t, uint(1), label.ID)
-			require.Equal(t, []uint{99, 100}, hostIds)
-			return nil, nil, nil
+		ds.NewManualLabelFunc = func(ctx context.Context, label *fleet.Label, hostIDs []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
+			require.Equal(t, []uint{99, 100}, hostIDs)
+			return label, hostIDs, nil
 		}
 		_, _, err := svc.NewLabel(ctx, fleet.LabelPayload{
 			Name:  "foo",
@@ -1239,10 +1377,9 @@ func TestNewManualLabel(t *testing.T) {
 	})
 
 	t.Run("using IDs", func(t *testing.T) {
-		ds.UpdateLabelMembershipByHostIDsFunc = func(ctx context.Context, label fleet.Label, hostIds []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
-			require.Equal(t, uint(1), label.ID)
-			require.Equal(t, []uint{1, 2}, hostIds)
-			return nil, nil, nil
+		ds.NewManualLabelFunc = func(ctx context.Context, label *fleet.Label, hostIDs []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
+			require.Equal(t, []uint{1, 2}, hostIDs)
+			return label, hostIDs, nil
 		}
 		_, _, err := svc.NewLabel(ctx, fleet.LabelPayload{
 			Name:    "foo",
@@ -1558,6 +1695,17 @@ func TestLabelActivities(t *testing.T) {
 		require.Nil(t, got.FleetName)
 	})
 
+	t.Run("failed manual label creation emits no activity", func(t *testing.T) {
+		activities = activities[:0]
+		mockListHostsLiteByIDs(ds)
+		ds.NewManualLabelFunc = func(ctx context.Context, lbl *fleet.Label, hostIDs []uint, filter fleet.TeamFilter) (*fleet.Label, []uint, error) {
+			return nil, nil, assert.AnError
+		}
+		_, _, err := svc.NewLabel(ctx, fleet.LabelPayload{Name: "manual1", HostIDs: []uint{1, 2}})
+		require.ErrorIs(t, err, assert.AnError)
+		require.Empty(t, activities)
+	})
+
 	t.Run("modify label via UI emits edited_label with team info", func(t *testing.T) {
 		activities = activities[:0]
 		labelID := uint(101)
@@ -1589,66 +1737,6 @@ func TestLabelActivities(t *testing.T) {
 		require.Equal(t, teamName, *got.FleetName)
 	})
 
-	t.Run("delete label by name via UI emits deleted_label", func(t *testing.T) {
-		activities = activities[:0]
-		ds.LabelByNameFunc = func(ctx context.Context, name string, filter fleet.TeamFilter) (*fleet.Label, error) {
-			return &fleet.Label{ID: 200, Name: name}, nil
-		}
-		ds.DeleteLabelFunc = func(ctx context.Context, name string, filter fleet.TeamFilter) error {
-			return nil
-		}
-		err := svc.DeleteLabel(ctx, "to-remove")
-		require.NoError(t, err)
-		require.Len(t, activities, 1)
-		got, ok := activities[0].(fleet.ActivityTypeDeletedLabel)
-		require.True(t, ok, "expected ActivityTypeDeletedLabel, got %T", activities[0])
-		require.Equal(t, uint(200), got.ID)
-		require.Equal(t, "to-remove", got.Name)
-		require.Nil(t, got.FleetID)
-	})
-
-	t.Run("delete team label by name resolves team name", func(t *testing.T) {
-		activities = activities[:0]
-		ds.LabelByNameFunc = func(ctx context.Context, name string, filter fleet.TeamFilter) (*fleet.Label, error) {
-			return &fleet.Label{ID: 201, Name: name, TeamID: ptr.Uint(teamID)}, nil
-		}
-		ds.DeleteLabelFunc = func(ctx context.Context, name string, filter fleet.TeamFilter) error {
-			return nil
-		}
-		err := svc.DeleteLabel(ctx, "team-label")
-		require.NoError(t, err)
-		require.Len(t, activities, 1)
-		got, ok := activities[0].(fleet.ActivityTypeDeletedLabel)
-		require.True(t, ok)
-		require.NotNil(t, got.FleetID)
-		require.Equal(t, teamID, *got.FleetID)
-		require.NotNil(t, got.FleetName)
-		require.Equal(t, teamName, *got.FleetName)
-	})
-
-	t.Run("delete team label aborts before delete when team lookup fails", func(t *testing.T) {
-		activities = activities[:0]
-		ds.LabelByNameFunc = func(ctx context.Context, name string, filter fleet.TeamFilter) (*fleet.Label, error) {
-			return &fleet.Label{ID: 250, Name: name, TeamID: ptr.Uint(teamID)}, nil
-		}
-		var deleteCalled bool
-		ds.DeleteLabelFunc = func(ctx context.Context, name string, filter fleet.TeamFilter) error {
-			deleteCalled = true
-			return nil
-		}
-		// Override TeamLite for this subtest only.
-		prevTeamLite := ds.TeamLiteFunc
-		ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
-			return nil, assert.AnError
-		}
-		t.Cleanup(func() { ds.TeamLiteFunc = prevTeamLite })
-
-		err := svc.DeleteLabel(ctx, "team-label-fail")
-		require.Error(t, err)
-		require.False(t, deleteCalled, "label must not be deleted when team lookup fails")
-		require.Empty(t, activities, "no activity should be emitted when delete is skipped")
-	})
-
 	t.Run("delete label by ID via UI emits deleted_label", func(t *testing.T) {
 		activities = activities[:0]
 		ds.LabelFunc = func(ctx context.Context, lid uint, filter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
@@ -1657,7 +1745,7 @@ func TestLabelActivities(t *testing.T) {
 				TeamName: &teamName,
 			}, nil, nil
 		}
-		ds.DeleteLabelFunc = func(ctx context.Context, name string, filter fleet.TeamFilter) error {
+		ds.DeleteLabelFunc = func(ctx context.Context, id uint) error {
 			return nil
 		}
 		err := svc.DeleteLabelByID(ctx, 300)
@@ -1692,7 +1780,7 @@ func TestLabelActivities(t *testing.T) {
 			}
 			return result, nil
 		}
-		ds.SetAsideLabelsFunc = func(ctx context.Context, notOnTeamID *uint, names []string, user fleet.User) error {
+		ds.SetAsideLabelsFunc = func(ctx context.Context, notOnTeamID *uint, labels []fleet.LabelToMove, user fleet.User) error {
 			return nil
 		}
 		ds.ApplyLabelSpecsWithAuthorFunc = func(ctx context.Context, specs []*fleet.LabelSpec, authorID *uint) error {
@@ -1738,7 +1826,7 @@ func TestLabelActivities(t *testing.T) {
 				"platform-spec": {ID: 410, Name: "platform-spec", Platform: "darwin", LabelMembershipType: fleet.LabelMembershipTypeDynamic, Query: "SELECT 1"},
 			}, nil
 		}
-		ds.SetAsideLabelsFunc = func(ctx context.Context, notOnTeamID *uint, names []string, user fleet.User) error {
+		ds.SetAsideLabelsFunc = func(ctx context.Context, notOnTeamID *uint, labels []fleet.LabelToMove, user fleet.User) error {
 			return nil
 		}
 		ds.ApplyLabelSpecsWithAuthorFunc = func(ctx context.Context, specs []*fleet.LabelSpec, authorID *uint) error {
@@ -1774,7 +1862,7 @@ func TestLabelActivities(t *testing.T) {
 			}
 			return []uint{1, 3}, nil // after apply
 		}
-		ds.SetAsideLabelsFunc = func(ctx context.Context, notOnTeamID *uint, names []string, user fleet.User) error {
+		ds.SetAsideLabelsFunc = func(ctx context.Context, notOnTeamID *uint, labels []fleet.LabelToMove, user fleet.User) error {
 			return nil
 		}
 		ds.ApplyLabelSpecsWithAuthorFunc = func(ctx context.Context, specs []*fleet.LabelSpec, authorID *uint) error {
@@ -1802,7 +1890,7 @@ func TestLabelActivities(t *testing.T) {
 		ds.LabelMembershipHostIDsFunc = func(ctx context.Context, labelID uint) ([]uint, error) {
 			return []uint{1, 2}, nil
 		}
-		ds.SetAsideLabelsFunc = func(ctx context.Context, notOnTeamID *uint, names []string, user fleet.User) error {
+		ds.SetAsideLabelsFunc = func(ctx context.Context, notOnTeamID *uint, labels []fleet.LabelToMove, user fleet.User) error {
 			return nil
 		}
 		ds.ApplyLabelSpecsWithAuthorFunc = func(ctx context.Context, specs []*fleet.LabelSpec, authorID *uint) error {
@@ -1816,11 +1904,11 @@ func TestLabelActivities(t *testing.T) {
 		require.Empty(t, activities, "expected no activity for manual-label no-op")
 	})
 
-	t.Run("AddLabelsToHost emits edited_label per requested label", func(t *testing.T) {
+	t.Run("AddLabelsToHost emits edited_label and added_label_to_host per requested label", func(t *testing.T) {
 		activities = activities[:0]
 		const hostID = uint(7000)
 		const targetTeamID = uint(42)
-		host := &fleet.Host{ID: hostID, TeamID: ptr.Uint(targetTeamID), Platform: "darwin"}
+		host := &fleet.Host{ID: hostID, TeamID: new(targetTeamID), Platform: "darwin", ComputerName: "Anna's MacBook Pro"}
 		ds.HostLiteFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
 			require.Equal(t, hostID, id)
 			return host, nil
@@ -1834,6 +1922,9 @@ func TestLabelActivities(t *testing.T) {
 				lbl.TeamID = ptr.Uint(targetTeamID)
 			}
 			return &fleet.LabelWithTeamName{Label: lbl}, nil, nil
+		}
+		ds.ListLabelsForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Label, error) {
+			return nil, nil
 		}
 		ds.AddLabelsToHostFunc = func(ctx context.Context, h uint, ids []uint) error {
 			require.Equal(t, hostID, h)
@@ -1850,18 +1941,33 @@ func TestLabelActivities(t *testing.T) {
 		}
 
 		require.NoError(t, svc.AddLabelsToHost(ctx, hostID, []string{"global-manual", "team-manual"}))
-		require.Len(t, activities, 2)
-		byName := map[string]fleet.ActivityTypeEditedLabel{}
+		require.Len(t, activities, 4)
+		edited := map[string]fleet.ActivityTypeEditedLabel{}
+		added := map[string]fleet.ActivityTypeAddedLabelToHost{}
 		for _, a := range activities {
-			e, ok := a.(fleet.ActivityTypeEditedLabel)
-			require.True(t, ok, "expected edited_label, got %T", a)
-			byName[e.Name] = e
+			switch e := a.(type) {
+			case fleet.ActivityTypeEditedLabel:
+				edited[e.Name] = e
+			case fleet.ActivityTypeAddedLabelToHost:
+				added[e.LabelName] = e
+			default:
+				t.Fatalf("unexpected activity %T", a)
+			}
 		}
-		require.Nil(t, byName["global-manual"].FleetID)
-		require.NotNil(t, byName["team-manual"].FleetID)
-		require.Equal(t, targetTeamID, *byName["team-manual"].FleetID)
-		require.NotNil(t, byName["team-manual"].FleetName)
-		require.Equal(t, teamName, *byName["team-manual"].FleetName)
+		require.Len(t, edited, 2)
+		require.Nil(t, edited["global-manual"].FleetID)
+		require.NotNil(t, edited["team-manual"].FleetID)
+		require.Equal(t, targetTeamID, *edited["team-manual"].FleetID)
+		require.NotNil(t, edited["team-manual"].FleetName)
+		require.Equal(t, teamName, *edited["team-manual"].FleetName)
+
+		require.Len(t, added, 2)
+		require.Equal(t, fleet.ActivityTypeAddedLabelToHost{
+			HostID: hostID, HostDisplayName: "Anna's MacBook Pro", LabelID: 600, LabelName: "global-manual",
+		}, added["global-manual"])
+		require.Equal(t, fleet.ActivityTypeAddedLabelToHost{
+			HostID: hostID, HostDisplayName: "Anna's MacBook Pro", LabelID: 601, LabelName: "team-manual",
+		}, added["team-manual"])
 	})
 
 	t.Run("AddLabelsToHost dedupes label names in activities", func(t *testing.T) {
@@ -1879,6 +1985,9 @@ func TestLabelActivities(t *testing.T) {
 		ds.LabelFunc = func(ctx context.Context, lid uint, filter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
 			return &fleet.LabelWithTeamName{Label: fleet.Label{ID: lid, LabelMembershipType: fleet.LabelMembershipTypeManual}}, nil, nil
 		}
+		ds.ListLabelsForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Label, error) {
+			return nil, nil
+		}
 		ds.AddLabelsToHostFunc = func(ctx context.Context, h uint, ids []uint) error {
 			require.Equal(t, []uint{800}, ids)
 			return nil
@@ -1889,16 +1998,18 @@ func TestLabelActivities(t *testing.T) {
 		}
 
 		require.NoError(t, svc.AddLabelsToHost(ctx, hostID, []string{"dup-label", "dup-label", "dup-label"}))
-		require.Len(t, activities, 1, "duplicate label names must produce a single activity")
+		require.Len(t, activities, 2, "duplicate label names must produce a single activity of each type")
 		got, ok := activities[0].(fleet.ActivityTypeEditedLabel)
 		require.True(t, ok)
 		require.Equal(t, "dup-label", got.Name)
+		_, ok = activities[1].(fleet.ActivityTypeAddedLabelToHost)
+		require.True(t, ok)
 	})
 
-	t.Run("RemoveLabelsFromHost emits edited_label", func(t *testing.T) {
+	t.Run("RemoveLabelsFromHost emits edited_label and removed_label_from_host", func(t *testing.T) {
 		activities = activities[:0]
 		const hostID = uint(7001)
-		host := &fleet.Host{ID: hostID, Platform: "darwin"} // no team
+		host := &fleet.Host{ID: hostID, Platform: "darwin", ComputerName: "Anna's MacBook Pro"} // no team
 		ds.HostLiteFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
 			return host, nil
 		}
@@ -1907,6 +2018,9 @@ func TestLabelActivities(t *testing.T) {
 		}
 		ds.LabelFunc = func(ctx context.Context, lid uint, filter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
 			return &fleet.LabelWithTeamName{Label: fleet.Label{ID: lid, LabelMembershipType: fleet.LabelMembershipTypeManual}}, nil, nil
+		}
+		ds.ListLabelsForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Label, error) {
+			return []*fleet.Label{{ID: 700, Name: "global-manual"}}, nil
 		}
 		ds.RemoveLabelsFromHostFunc = func(ctx context.Context, h uint, ids []uint) error {
 			require.Equal(t, hostID, h)
@@ -1920,11 +2034,74 @@ func TestLabelActivities(t *testing.T) {
 		}
 
 		require.NoError(t, svc.RemoveLabelsFromHost(ctx, hostID, []string{"global-manual"}))
-		require.Len(t, activities, 1)
+		require.Len(t, activities, 2)
 		got, ok := activities[0].(fleet.ActivityTypeEditedLabel)
 		require.True(t, ok)
 		require.Equal(t, "global-manual", got.Name)
 		require.Nil(t, got.FleetID)
+		require.Equal(t, fleet.ActivityTypeRemovedLabelFromHost{
+			HostID: hostID, HostDisplayName: "Anna's MacBook Pro", LabelID: 700, LabelName: "global-manual",
+		}, activities[1])
+	})
+
+	t.Run("host label activities are skipped for labels whose membership does not change", func(t *testing.T) {
+		const hostID = uint(7200)
+		host := &fleet.Host{ID: hostID, Platform: "darwin", ComputerName: "Anna's MacBook Pro"}
+		ds.HostLiteFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
+			return host, nil
+		}
+		ds.LabelIDsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]uint, error) {
+			return map[string]uint{"already-on": 900, "not-on": 901}, nil
+		}
+		ds.LabelFunc = func(ctx context.Context, lid uint, filter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
+			lbl := &fleet.LabelWithTeamName{}
+			lbl.ID = lid
+			lbl.LabelMembershipType = fleet.LabelMembershipTypeManual
+			return lbl, nil, nil
+		}
+		ds.LabelsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]*fleet.Label, error) {
+			return map[string]*fleet.Label{
+				"already-on": {ID: 900, Name: "already-on"},
+				"not-on":     {ID: 901, Name: "not-on"},
+			}, nil
+		}
+		// The host is only in "already-on".
+		ds.ListLabelsForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Label, error) {
+			return []*fleet.Label{{ID: 900, Name: "already-on"}}, nil
+		}
+		ds.AddLabelsToHostFunc = func(ctx context.Context, h uint, ids []uint) error { return nil }
+		ds.RemoveLabelsFromHostFunc = func(ctx context.Context, h uint, ids []uint) error { return nil }
+
+		// Adding both: the host is only added to "not-on".
+		activities = activities[:0]
+		require.NoError(t, svc.AddLabelsToHost(ctx, hostID, []string{"already-on", "not-on"}))
+		require.Len(t, activities, 3)
+		var addedNames []string
+		var editedNames []string
+		for _, a := range activities {
+			switch e := a.(type) {
+			case fleet.ActivityTypeAddedLabelToHost:
+				addedNames = append(addedNames, e.LabelName)
+			case fleet.ActivityTypeEditedLabel:
+				editedNames = append(editedNames, e.Name)
+			default:
+				t.Fatalf("unexpected activity %T", a)
+			}
+		}
+		require.Equal(t, []string{"not-on"}, addedNames)
+		require.ElementsMatch(t, []string{"already-on", "not-on"}, editedNames)
+
+		// Removing both: the host is only removed from "already-on".
+		activities = activities[:0]
+		require.NoError(t, svc.RemoveLabelsFromHost(ctx, hostID, []string{"already-on", "not-on"}))
+		require.Len(t, activities, 3)
+		var removedNames []string
+		for _, a := range activities {
+			if e, ok := a.(fleet.ActivityTypeRemovedLabelFromHost); ok {
+				removedNames = append(removedNames, e.LabelName)
+			}
+		}
+		require.Equal(t, []string{"already-on"}, removedNames)
 	})
 }
 

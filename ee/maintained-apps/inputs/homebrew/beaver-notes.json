@@ -1,9 +1,13 @@
 {
   "name": "Beaver Notes",
-  "unique_identifier": "com.danielerolli.beaver-notes",
+  "unique_identifier": "com.beavernotes.beaver-notes",
   "token": "beaver-notes",
   "installer_format": "dmg",
   "slug": "beaver-notes/darwin",
+  "install_script_path": "ee/maintained-apps/inputs/homebrew/scripts/beaver-notes-install.sh",
+  "pre_uninstall_scripts": [
+    "quit_application 'com.danielerolli.beaver-notes' || exit 1"
+  ],
   "default_categories": [
     "Productivity"
   ]

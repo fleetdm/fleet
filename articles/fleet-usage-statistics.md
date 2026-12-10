@@ -36,6 +36,9 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   "numMDMWindowsProfiles": 999,
   "numMDMAppleDeclarations": 999,
   "numMDMAndroidProfiles": 999,
+  "numAppleAiGeneratedProfiles": 999,
+  "numWindowsAiGeneratedProfiles": 999,
+  "numAndroidAiGeneratedProfiles": 999,
   "liveQueryDisabled": false,
   "numWeeklyActiveUsers": 999,
   "numWeeklyPolicyViolationDaysActual": 999,
@@ -49,6 +52,7 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   "numHostsNotResponding": 9,
   "numHostsFleetDesktopEnabled": 999,
   "aiFeaturesDisabled": true,
+  "aiProviderName": "fleet",
   "maintenanceWindowsEnabled": true,
   "maintenanceWindowsConfigured": true,
   "resultLogDestination": "firehose",
@@ -67,6 +71,7 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   "globalActivityWebhookEnabled": true,
   "oktaConditionalAccessConfigured": true,
   "entraConditionalAccessConfigured": true,
+  "googleConditionalAccessConfigured": true,
   "conditionalAccessBypassDisabled": false,
   "conditionalAccessEnabled": true,
   "numFleetsManagedAdminAccountEnabled": 999,
@@ -193,6 +198,8 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   ]
 }
 ```
+
+<!-- Dev note: `aiProviderName` is `"fleet"` (default, Fleet's built-in AI), `"anthropic"`, or `"openai"`. It reports the configured provider regardless of `aiFeaturesDisabled`. When AI features are off, it still reports the saved provider. -->
 
 Statistics contain no personal information about any particular device or person.
 

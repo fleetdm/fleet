@@ -1,6 +1,42 @@
 [
   {
     "software": {
+      "bundle_identifier": ["com.linear"],
+      "source": ["apps"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["/^Linear \\d+(\\.\\d+)*$/"],
+      "source": ["programs"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["codex"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["ninja"],
+      "source": ["homebrew_packages", "python_packages", "pacman_packages", "chocolatey_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "bundle_identifier": ["us.zoom.xos"],
       "source": ["apps"]
     },
@@ -18,6 +54,16 @@
     "filter": {
       "product": ["vault"],
       "vendor": ["hashicorp"]
+    }
+  },
+  {
+    "software": {
+      "name": ["openvpn"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "product": ["openvpn"],
+      "vendor": ["openvpn"]
     }
   },
   {
@@ -368,6 +414,24 @@
   },
   {
     "software": {
+      "name": ["mako"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["omni"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["ms-python.python"],
       "source": ["vscode_extensions"]
     },
@@ -384,6 +448,16 @@
     "filter": {
       "product": ["visual_studio_live_share"],
       "vendor": ["microsoft"]
+    }
+  },
+  {
+    "software": {
+      "name": ["ritwickdey.liveserver"],
+      "source": ["vscode_extensions"]
+    },
+    "filter": {
+      "product": ["live_server"],
+      "vendor": ["ritwickdey"]
     }
   },
   {
@@ -645,6 +719,15 @@
   },
   {
     "software": {
+      "name": ["Photos"],
+      "source": ["programs"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["Steam.app"],
       "source": ["apps"]
     },
@@ -728,7 +811,7 @@
   },
   {
     "software": {
-      "name": ["Firefox ESR.app"],
+      "name": ["Firefox ESR", "Firefox ESR.app"],
       "source": ["apps"]
     },
     "filter": {

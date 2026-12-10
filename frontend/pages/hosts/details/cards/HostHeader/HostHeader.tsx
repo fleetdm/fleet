@@ -6,7 +6,7 @@ import { HumanTimeDiffWithFleetLaunchCutoff } from "components/HumanTimeDiffWith
 import TooltipWrapper from "components/TooltipWrapper";
 import { useCheckTruncatedElement } from "hooks/useCheckTruncatedElement";
 import { MdmEnrollmentStatus } from "interfaces/mdm";
-import { isAndroid, isIPadOrIPhone } from "interfaces/platform";
+import { isAndroid, isAppleMdmOnlyPlatform } from "interfaces/platform";
 import {
   DEFAULT_EMPTY_CELL_VALUE,
   INITIAL_FLEET_DATE,
@@ -43,15 +43,11 @@ const RefetchButton = ({
     "refetch-btn": !isFetching,
   });
 
-  const buttonText = isFetching
-    ? "Fetching fresh vitals...this may take a moment"
-    : "Refetch";
-
   return (
     <>
       <TooltipWrapper
         underline={false}
-        disableTooltip={!tooltip}
+        disableTooltip={!tooltip || isFetching}
         tipContent={tooltip}
         position="top"
         showArrow
@@ -64,7 +60,7 @@ const RefetchButton = ({
             variant="secondary"
             icon="refresh"
           >
-            {buttonText}
+            Refetch
           </Button>
         </div>
       </TooltipWrapper>
@@ -118,8 +114,8 @@ const HostHeader = ({
     let isDisabled = false;
     let tooltip;
 
-    // we don't have a concept of "online" for iPads and iPhones
-    if (!isIPadOrIPhone(platform)) {
+    // we don't have a concept of "online" for MDM-only Apple hosts
+    if (!isAppleMdmOnlyPlatform(platform)) {
       // deviceStatus can be `undefined` in the case of the MyDevice Page not sending
       // this prop. When this is the case or when it is `unlocked`, we only take
       // into account the host being online or offline for correctly render the
@@ -136,8 +132,8 @@ const HostHeader = ({
         tooltip = REFETCH_TOOLTIP_MESSAGES[hostMdmDeviceStatus];
       }
     } else {
-      // ios and ipad devices refresh buttons disable state is determined only by the
-      // host mdm device status.
+      // for MDM-only Apple hosts the refresh button's disable state is determined
+      // only by the host mdm device status.
       // eslint-disable-next-line
       if (
         hostMdmDeviceStatus === undefined ||
@@ -238,11 +234,7 @@ const HostHeader = ({
   }
 
   const renderDeviceStatusTag = () => {
-    if (
-      !hostMdmDeviceStatus ||
-      hostMdmDeviceStatus === "unlocked" ||
-      hostMdmDeviceStatus === "unenrolling"
-    ) {
+    if (!hostMdmDeviceStatus || hostMdmDeviceStatus === "unlocked") {
       return null;
     }
     const tag = DEVICE_STATUS_TAGS[hostMdmDeviceStatus];
@@ -295,15 +287,18 @@ const HostHeader = ({
           {renderDeviceStatusTag()}
 
           <div className={`${baseClass}__last-fetched`}>
-            {withTooltip(
-              showMdmCheckIn ? (
-                <>Last MDM check-in {humanLastSeen(lastMdmCheckIn)}</>
-              ) : (
-                <>
-                  {"Last fetched"} {lastFetched}
-                </>
-              )
-            )}
+            {showRefetchSpinner &&
+              "Refetching... This can take up to 1 minute."}
+            {!showRefetchSpinner &&
+              withTooltip(
+                showMdmCheckIn ? (
+                  <>Last MDM check-in {humanLastSeen(lastMdmCheckIn)}</>
+                ) : (
+                  <>
+                    {"Last fetched"} {lastFetched}
+                  </>
+                )
+              )}
           </div>
         </div>
       </div>
