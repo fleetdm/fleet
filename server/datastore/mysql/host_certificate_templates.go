@@ -221,11 +221,8 @@ func (ds *Datastore) GetCertificateTemplateStatusesByNameForHosts(ctx context.Co
 func (ds *Datastore) RetryHostCertificateTemplate(ctx context.Context, hostUUID string, certificateTemplateID uint, detail string) error {
 	return ds.withTx(ctx, func(tx sqlx.ExtContext) error {
 		// Delete associated challenges
-		_, err := tx.ExecContext(ctx, `
-			DELETE c FROM challenges c
-			INNER JOIN host_certificate_templates hct ON hct.fleet_challenge = c.challenge
-			WHERE hct.host_uuid = ? AND hct.certificate_template_id = ?
-		`, hostUUID, certificateTemplateID)
+		_, err := tx.ExecContext(ctx, `DELETE FROM challenges WHERE host_uuid = ? AND profile_uuid = ?`,
+			hostUUID, certificateTemplateChallengeProfileUUID(certificateTemplateID))
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "delete challenges for certificate retry")
 		}
@@ -339,10 +336,11 @@ func (ds *Datastore) DeleteAllHostCertificateTemplates(ctx context.Context, host
 		// Delete challenges linked to this host's certificate templates before the host rows go away.
 		const deleteChallenges = `
 			DELETE c FROM challenges c
-			INNER JOIN host_certificate_templates hct ON hct.fleet_challenge = c.challenge
+			INNER JOIN host_certificate_templates hct
+				ON c.host_uuid = hct.host_uuid AND c.profile_uuid = CONCAT(?, hct.certificate_template_id)
 			WHERE hct.host_uuid = ?
 		`
-		if _, err := tx.ExecContext(ctx, deleteChallenges, hostUUID); err != nil {
+		if _, err := tx.ExecContext(ctx, deleteChallenges, fleet.MDMAndroidProfileUUIDPrefix, hostUUID); err != nil {
 			return ctxerr.Wrap(ctx, err, "delete challenges for host certificate templates")
 		}
 
@@ -836,7 +834,7 @@ func (ds *Datastore) GetOrCreateFleetChallengeForCertificateTemplate(
 		// Create new challenge using the transaction
 		newChal, err := newChallenge(ctx, tx, fleet.ChallengeScope{
 			HostUUID:    hostUUID,
-			ProfileUUID: fmt.Sprintf("%s%d", fleet.MDMAndroidProfileUUIDPrefix, certificateTemplateID),
+			ProfileUUID: certificateTemplateChallengeProfileUUID(certificateTemplateID),
 		})
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "create challenge")
@@ -858,4 +856,10 @@ func (ds *Datastore) GetOrCreateFleetChallengeForCertificateTemplate(
 		return "", err
 	}
 	return challenge, nil
+}
+
+// certificateTemplateChallengeProfileUUID is the challenge scope's profile UUID for a certificate
+// template. Challenges are stored as hashes, so a template's challenges are found by scope.
+func certificateTemplateChallengeProfileUUID(certificateTemplateID uint) string {
+	return fmt.Sprintf("%s%d", fleet.MDMAndroidProfileUUIDPrefix, certificateTemplateID)
 }

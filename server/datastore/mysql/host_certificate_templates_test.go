@@ -10,6 +10,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/android"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
@@ -2168,7 +2169,7 @@ func testGetOrCreateFleetChallengeForCertificateTemplate(t *testing.T, ds *Datas
 		// Verify challenge was also inserted into challenges table
 		var createdAt time.Time
 		err = sqlx.GetContext(ctx, ds.reader(ctx), &createdAt,
-			`SELECT created_at FROM challenges WHERE challenge = ?`, challenge)
+			`SELECT created_at FROM challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(challenge))
 		require.NoError(t, err)
 		require.WithinDuration(t, time.Now(), createdAt, 5*time.Second)
 
@@ -2180,7 +2181,7 @@ func testGetOrCreateFleetChallengeForCertificateTemplate(t *testing.T, ds *Datas
 		// Verify only one challenge exists in challenges table
 		var count int
 		err = sqlx.GetContext(ctx, ds.reader(ctx), &count,
-			`SELECT COUNT(*) FROM challenges WHERE challenge = ?`, challenge)
+			`SELECT COUNT(*) FROM challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(challenge))
 		require.NoError(t, err)
 		require.Equal(t, 1, count)
 
@@ -2214,7 +2215,8 @@ func testRetryHostCertificateTemplate(t *testing.T, ds *Datastore) {
 
 	// Insert a challenge record to verify it gets deleted on retry
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(ctx, `INSERT INTO challenges (challenge) VALUES (?)`, challengeVal)
+		_, err := q.ExecContext(ctx, `INSERT INTO challenges (challenge_hash, host_uuid, profile_uuid) VALUES (?, ?, ?)`,
+			fleetcrypto.HashToken(challengeVal), host.UUID, certificateTemplateChallengeProfileUUID(setup.template.ID))
 		return err
 	})
 
@@ -2242,7 +2244,7 @@ func testRetryHostCertificateTemplate(t *testing.T, ds *Datastore) {
 	var challengeCount int
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		return sqlx.GetContext(ctx, q, &challengeCount,
-			`SELECT COUNT(*) FROM challenges WHERE challenge = ?`, challengeVal)
+			`SELECT COUNT(*) FROM challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(challengeVal))
 	})
 	require.Equal(t, 0, challengeCount)
 

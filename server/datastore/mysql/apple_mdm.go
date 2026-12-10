@@ -29,6 +29,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/ptr"
@@ -9061,8 +9062,8 @@ func (ds *Datastore) InsertADUEEnrollmentChallenge(ctx context.Context, abmToken
 	challenge = string(challengeBytes)
 
 	expireAt := time.Now().Add(expiration)
-	const stmt = `INSERT INTO mdm_adue_enrollment_challenges (challenge, abm_token_id, idp_account_uuid, expires_at) VALUES (?, ?, ?, ?)`
-	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, challenge, abmTokenID, idpAccountUUID, expireAt); err != nil {
+	const stmt = `INSERT INTO mdm_adue_enrollment_challenges (challenge_hash, abm_token_id, idp_account_uuid, expires_at) VALUES (?, ?, ?, ?)`
+	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, fleetcrypto.HashToken(challenge), abmTokenID, idpAccountUUID, expireAt); err != nil {
 		return "", ctxerr.Wrap(ctx, err, "inserting ADUE enrollment challenge")
 	}
 
@@ -9070,9 +9071,9 @@ func (ds *Datastore) InsertADUEEnrollmentChallenge(ctx context.Context, abmToken
 }
 
 func (ds *Datastore) GetADUEEnrollmentChallenge(ctx context.Context, challenge string) (*fleet.ADUEEnrollmentChallenge, error) {
-	const stmt = `SELECT id, abm_token_id, idp_account_uuid, expires_at, used_at FROM mdm_adue_enrollment_challenges WHERE challenge = ?`
+	const stmt = `SELECT id, abm_token_id, idp_account_uuid, expires_at, used_at FROM mdm_adue_enrollment_challenges WHERE challenge_hash = ?`
 	var adueChallenge fleet.ADUEEnrollmentChallenge
-	if err := sqlx.GetContext(ctx, ds.reader(ctx), &adueChallenge, stmt, challenge); err != nil {
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &adueChallenge, stmt, fleetcrypto.HashToken(challenge)); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ctxerr.Wrap(ctx, notFound("ADUEEnrollmentChallenge"))
 		}
@@ -9082,9 +9083,9 @@ func (ds *Datastore) GetADUEEnrollmentChallenge(ctx context.Context, challenge s
 }
 
 func (ds *Datastore) getADUEEnrollmentChallengeForWrite(ctx context.Context, tx sqlx.QueryerContext, challenge string) (*fleet.ADUEEnrollmentChallenge, error) {
-	const stmt = `SELECT id, abm_token_id, idp_account_uuid, expires_at, used_at FROM mdm_adue_enrollment_challenges WHERE challenge = ? FOR UPDATE`
+	const stmt = `SELECT id, abm_token_id, idp_account_uuid, expires_at, used_at FROM mdm_adue_enrollment_challenges WHERE challenge_hash = ? FOR UPDATE`
 	var adueChallenge fleet.ADUEEnrollmentChallenge
-	if err := sqlx.GetContext(ctx, tx, &adueChallenge, stmt, challenge); err != nil {
+	if err := sqlx.GetContext(ctx, tx, &adueChallenge, stmt, fleetcrypto.HashToken(challenge)); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ctxerr.Wrap(ctx, notFound("ADUEEnrollmentChallenge"))
 		}
@@ -9155,10 +9156,10 @@ func (ds *Datastore) InsertMDMAppleDEPEnrollmentChallenge(ctx context.Context, i
 
 	const stmt = `
 INSERT INTO mdm_apple_dep_enrollment_challenges
-	(challenge, idp_account_uuid, hardware_serial, host_uuid, expires_at)
+	(challenge_hash, idp_account_uuid, hardware_serial, host_uuid, expires_at)
 VALUES
 	(?, ?, ?, ?, NOW(6) + INTERVAL ? MICROSECOND)`
-	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, challenge, idpAccountUUID, hardwareSerial, hostUUID, expiration.Microseconds()); err != nil {
+	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, fleetcrypto.HashToken(challenge), idpAccountUUID, hardwareSerial, hostUUID, expiration.Microseconds()); err != nil {
 		return "", ctxerr.Wrap(ctx, err, "inserting automatic enrollment challenge")
 	}
 	return challenge, nil
@@ -9172,9 +9173,9 @@ func getMDMAppleDEPEnrollmentChallengeDB(ctx context.Context, q sqlx.QueryerCont
 	const stmt = `
 SELECT id, idp_account_uuid, hardware_serial, host_uuid, expires_at, used_at
 FROM mdm_apple_dep_enrollment_challenges
-WHERE challenge = ?`
+WHERE challenge_hash = ?`
 	var chal fleet.MDMAppleDEPEnrollmentChallenge
-	if err := sqlx.GetContext(ctx, q, &chal, stmt, challenge); err != nil {
+	if err := sqlx.GetContext(ctx, q, &chal, stmt, fleetcrypto.HashToken(challenge)); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ctxerr.Wrap(ctx, notFound("MDMAppleDEPEnrollmentChallenge"))
 		}
@@ -9189,8 +9190,8 @@ func (ds *Datastore) ConsumeMDMAppleDEPEnrollmentChallenge(ctx context.Context, 
 	const stmt = `
 UPDATE mdm_apple_dep_enrollment_challenges
 SET used_at = NOW(6)
-WHERE challenge = ? AND used_at IS NULL AND expires_at > NOW(6)`
-	res, err := ds.writer(ctx).ExecContext(ctx, stmt, challenge)
+WHERE challenge_hash = ? AND used_at IS NULL AND expires_at > NOW(6)`
+	res, err := ds.writer(ctx).ExecContext(ctx, stmt, fleetcrypto.HashToken(challenge))
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "consume automatic enrollment challenge")
 	}

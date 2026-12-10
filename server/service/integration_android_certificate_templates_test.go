@@ -22,6 +22,7 @@ import (
 	android_service "github.com/fleetdm/fleet/v4/server/mdm/android/service"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	scepserver "github.com/fleetdm/fleet/v4/server/mdm/scep/server"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	scep_server "github.com/fleetdm/fleet/v4/server/service/integrationtest/scep_server"
 	"github.com/fleetdm/fleet/v4/server/worker"
@@ -1709,8 +1710,8 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateResend() {
 	// Verify the new fleet_challenge exists in the challenges table (GetCACaps doesn't consume it)
 	checkChallengeExists := func(challenge string, expectFound bool) {
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-			var found string
-			err := sqlx.GetContext(ctx, q, &found, "SELECT challenge FROM challenges WHERE challenge = ?", challenge)
+			var found []byte
+			err := sqlx.GetContext(ctx, q, &found, "SELECT challenge_hash FROM challenges WHERE challenge_hash = ?", fleetcrypto.HashToken(challenge))
 			if errors.Is(err, sql.ErrNoRows) {
 				require.False(t, expectFound, "expected challenge to exist in DB but it was not found")
 				return nil

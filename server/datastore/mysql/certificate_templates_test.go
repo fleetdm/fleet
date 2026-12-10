@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/jmoiron/sqlx"
@@ -1466,7 +1467,7 @@ func testResendHostCertificateTemplate(t *testing.T, ds *Datastore) {
 		// Verify challenge exists in challenges table
 		var challengeCount int
 		err = sqlx.GetContext(ctx, ds.reader(ctx), &challengeCount,
-			`SELECT COUNT(*) FROM challenges WHERE challenge = ?`, challenge)
+			`SELECT COUNT(*) FROM challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(challenge))
 		require.NoError(t, err)
 		require.Equal(t, 1, challengeCount)
 
@@ -1487,7 +1488,7 @@ func testResendHostCertificateTemplate(t *testing.T, ds *Datastore) {
 
 		// Verify the challenge row was deleted from the challenges table
 		err = sqlx.GetContext(ctx, ds.reader(ctx), &challengeCount,
-			`SELECT COUNT(*) FROM challenges WHERE challenge = ?`, challenge)
+			`SELECT COUNT(*) FROM challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(challenge))
 		require.NoError(t, err)
 		require.Equal(t, 0, challengeCount, "challenge should be deleted from challenges table")
 

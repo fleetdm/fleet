@@ -426,13 +426,14 @@ CREATE TABLE `certificate_templates` (
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `challenges` (
-  `challenge` char(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `created_at` timestamp(6) NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` timestamp(6) NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   `host_uuid` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `profile_uuid` varchar(37) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `ca_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
-  PRIMARY KEY (`challenge`)
+  `challenge_hash` binary(32) NOT NULL,
+  PRIMARY KEY (`challenge_hash`),
+  KEY `idx_challenges_scope` (`host_uuid`,`profile_uuid`)
 ) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -2124,21 +2125,21 @@ CREATE TABLE `locks` (
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `mdm_adue_enrollment_challenges` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
-  `challenge` varbinary(64) NOT NULL,
   `idp_account_uuid` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `abm_token_id` int unsigned DEFAULT NULL,
   `expires_at` timestamp(6) NOT NULL,
   `used_at` timestamp(6) NULL DEFAULT NULL,
   `created_at` timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  `challenge_hash` binary(32) NOT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `idx_mdm_adue_challenge` (`challenge`),
+  UNIQUE KEY `idx_mdm_adue_challenge_hash` (`challenge_hash`),
   KEY `idx_mdm_adue_expires` (`expires_at`),
   KEY `mdm_adue_abm_token_fk` (`abm_token_id`),
   KEY `mdm_adue_idp_account_fk` (`idp_account_uuid`),
   CONSTRAINT `mdm_adue_abm_token_fk` FOREIGN KEY (`abm_token_id`) REFERENCES `abm_tokens` (`id`) ON DELETE CASCADE,
   CONSTRAINT `mdm_adue_idp_account_fk` FOREIGN KEY (`idp_account_uuid`) REFERENCES `mdm_idp_accounts` (`uuid`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -2321,7 +2322,6 @@ CREATE TABLE `mdm_apple_default_setup_assistants` (
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `mdm_apple_dep_enrollment_challenges` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `challenge` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `idp_account_uuid` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `hardware_serial` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `host_uuid` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -2329,12 +2329,13 @@ CREATE TABLE `mdm_apple_dep_enrollment_challenges` (
   `used_at` datetime(6) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  `challenge_hash` binary(32) NOT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `idx_mdm_apple_dep_enrollment_challenges_challenge` (`challenge`),
+  UNIQUE KEY `idx_mdm_apple_dep_enrollment_challenges_challenge_hash` (`challenge_hash`),
   KEY `idx_mdm_apple_dep_enrollment_challenges_expires_at` (`expires_at`),
   KEY `fk_mdm_apple_dep_enrollment_challenges_idp_account` (`idp_account_uuid`),
   CONSTRAINT `fk_mdm_apple_dep_enrollment_challenges_idp_account` FOREIGN KEY (`idp_account_uuid`) REFERENCES `mdm_idp_accounts` (`uuid`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -3907,13 +3908,13 @@ CREATE TABLE `users_deleted` (
 CREATE TABLE `verification_tokens` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `user_id` int unsigned NOT NULL,
-  `token` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `created_at` timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `token_hash` binary(32) NOT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `token` (`token`),
+  UNIQUE KEY `idx_verification_tokens_token_hash` (`token_hash`),
   KEY `verification_tokens_users` (`user_id`),
   CONSTRAINT `verification_tokens_users` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;

@@ -524,16 +524,14 @@ func (ds *Datastore) ResendHostCertificateTemplate(ctx context.Context, hostID u
 		DELETE c FROM
 			challenges c
 		INNER JOIN
-			host_certificate_templates hct ON hct.fleet_challenge = c.challenge
-		INNER JOIN
-			hosts h ON h.uuid = hct.host_uuid
+			hosts h ON h.uuid = c.host_uuid
 		WHERE
 			h.id = ? AND
-			hct.certificate_template_id = ?
+			c.profile_uuid = ?
 		`
 
 	if err := ds.withTx(ctx, func(tx sqlx.ExtContext) error {
-		_, err := tx.ExecContext(ctx, deleteChallenge, hostID, templateID)
+		_, err := tx.ExecContext(ctx, deleteChallenge, hostID, certificateTemplateChallengeProfileUUID(templateID))
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "deleting challenges associated with resent certificate template")
 		}
