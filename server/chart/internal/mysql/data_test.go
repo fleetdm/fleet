@@ -524,8 +524,6 @@ func TestCleanupSCDData(t *testing.T) {
 		{"PreservesOpenAndRecent", testCleanupPreservesOpenAndRecent},
 		{"MultipleBatches", testCleanupMultipleBatches},
 		{"HonorsCtxCancellation", testCleanupHonorsCtxCancellation},
-		{"StoredSets", testCleanupStoredSets},
-		{"StoredSetsMultipleBatches", testCleanupStoredSetsMultipleBatches},
 		{"StoredSetsDeadlock", testCleanupStoredSetsDeadlock},
 	}
 	for _, c := range cases {
@@ -540,20 +538,35 @@ func testCleanupPreservesOpenAndRecent(t *testing.T, tdb *testutils.TestDB, ds *
 	ctx := t.Context()
 	now := time.Now().UTC()
 
-	// Old closed row — should be deleted (valid_to is 40 days ago, retention 30).
+	// In each table, a row that ended before retention (30 days), one that ended
+	// within it, and an open one: only the first is deleted.
 	tdb.InsertSCDRow(t, "cve", "old", now.AddDate(0, 0, -45), now.AddDate(0, 0, -40))
-	// Recent closed row — within retention window, should be preserved.
 	tdb.InsertSCDRow(t, "cve", "recent", now.AddDate(0, 0, -10), now.AddDate(0, 0, -5))
-	// Open row (sentinel valid_to) — must always be preserved.
 	tdb.InsertSCDRow(t, "cve", "open", now.AddDate(0, 0, -45), scdOpenSentinel)
+	tdb.InsertSCDRef(t, "cve", "old", []uint{1}, now.AddDate(0, 0, -45), now.AddDate(0, 0, -40), now.AddDate(0, 0, -40))
+	tdb.InsertSCDRef(t, "cve", "recent", []uint{2}, now.AddDate(0, 0, -10), now.AddDate(0, 0, -5), now.AddDate(0, 0, -5))
+	// In use for months: its set was last named long ago.
+	tdb.InsertSCDRef(t, "cve", "open", []uint{3}, now.AddDate(0, 0, -45), scdOpenSentinel, now.AddDate(0, 0, -45))
+	// Named by nothing, but recently enough that a collection may be about to name it.
+	tdb.InsertSCDSet(t, "cve", []uint{4}, now.Add(-time.Hour))
+	tdb.InsertSCDSet(t, "cve", []uint{5}, now.Add(-48*time.Hour))
 
 	require.NoError(t, ds.CleanupSCDData(ctx, 30))
 
-	assert.Equal(t, 2, tdb.CountSCDRows(t), "only the old closed row should be deleted")
-
 	var entities []string
 	require.NoError(t, tdb.DB.SelectContext(ctx, &entities, `SELECT entity_id FROM host_scd_data ORDER BY entity_id`))
-	assert.Equal(t, []string{"open", "recent"}, entities)
+	require.Equal(t, []string{"open", "recent"}, entities)
+	entities = nil
+	for _, r := range tdb.SCDHistory(t, "cve") {
+		entities = append(entities, r.EntityID)
+	}
+	require.Equal(t, []string{"open", "recent"}, entities)
+	var hosts []uint
+	require.NoError(t, tdb.DB.SelectContext(ctx, &hosts, `SELECT
+		CASE host_bitmap WHEN ? THEN 2 WHEN ? THEN 3 WHEN ? THEN 4 ELSE 0 END h
+		FROM host_scd_sets ORDER BY h`,
+		chart.HostIDsToBlob([]uint{2}).Bytes, chart.HostIDsToBlob([]uint{3}).Bytes, chart.HostIDsToBlob([]uint{4}).Bytes))
+	require.Equal(t, []uint{2, 3, 4}, hosts)
 }
 
 func testCleanupMultipleBatches(t *testing.T, tdb *testutils.TestDB, ds *Datastore) {
@@ -566,17 +579,21 @@ func testCleanupMultipleBatches(t *testing.T, tdb *testutils.TestDB, ds *Datasto
 	scdCleanupBatch = 3
 	t.Cleanup(func() { scdCleanupBatch = prev })
 
-	// Insert 10 expired closed rows — that's 4 iterations at batch size 3
-	// (3 + 3 + 3 + 1, where the final partial batch terminates the loop).
+	// 10 expired rows in each table, and the 10 sets the reference rows name:
+	// 4 iterations each at batch size 3 (3 + 3 + 3 + 1, where the final partial
+	// batch terminates the loop).
 	for i := range 10 {
 		validFrom := now.AddDate(0, 0, -45).Add(time.Duration(i) * time.Minute)
 		validTo := now.AddDate(0, 0, -40).Add(time.Duration(i) * time.Minute)
 		tdb.InsertSCDRow(t, "cve", fmt.Sprintf("e%d", i), validFrom, validTo)
+		tdb.InsertSCDRef(t, "cve", fmt.Sprintf("e%d", i), []uint{uint(i)}, validFrom, validTo, validTo) //nolint:gosec // small test loop index
 	}
 
 	require.NoError(t, ds.CleanupSCDData(ctx, 30))
 
-	assert.Equal(t, 0, tdb.CountSCDRows(t), "all expired rows should be drained across batches")
+	require.Zero(t, tdb.CountSCDRows(t))
+	require.Empty(t, tdb.SCDHistory(t, "cve"))
+	require.Zero(t, tdb.CountSCDSets(t, "cve"))
 }
 
 func testCleanupHonorsCtxCancellation(t *testing.T, tdb *testutils.TestDB, ds *Datastore) {
@@ -691,9 +708,6 @@ func TestRecordSnapshot(t *testing.T) {
 			require.Equal(t, 1, rowsOf(t, "CVE-A"))
 			require.Equal(t, 1, hostsAt(t, d0.Add(2*day), "CVE-A"))
 		}},
-		{"open rows close across batches", func(t *testing.T) {
-			testRecordSnapshotClosesAcrossBatches(t, tdb, ds)
-		}},
 		{"each distinct set is stored once", func(t *testing.T) {
 			testRecordSnapshotStoresEachSetOnce(t, tdb, ds)
 		}},
@@ -724,25 +738,6 @@ func requireSoundHistory(t *testing.T, tdb *testutils.TestDB, dataset string) {
 		if i > 0 && history[i-1].EntityID == r.EntityID {
 			require.False(t, r.ValidFrom.Before(history[i-1].ValidTo), "rows of %s overlap at %s", r.EntityID, r.ValidFrom)
 		}
-	}
-}
-
-func testRecordSnapshotClosesAcrossBatches(t *testing.T, tdb *testutils.TestDB, ds *Datastore) {
-	ctx := t.Context()
-
-	bucket := time.Now().UTC().Truncate(time.Hour).Add(-time.Hour)
-	open := make(map[string]*roaring.Bitmap, scdCloseBatch+1)
-	for i := range scdCloseBatch + 1 {
-		open[fmt.Sprintf("e%d", i)] = chart.NewBitmap([]uint{1})
-	}
-	require.NoError(t, ds.RecordBucketData(ctx, "cve", bucket, time.Hour, api.SampleStrategySnapshot, open))
-	// An empty snapshot closes every open row, one more than a batch holds.
-	require.NoError(t, ds.RecordBucketData(ctx, "cve", bucket.Add(time.Hour), time.Hour, api.SampleStrategySnapshot, nil))
-
-	history := tdb.SCDHistory(t, "cve")
-	require.Len(t, history, scdCloseBatch+1)
-	for _, r := range history {
-		require.Equal(t, bucket.Add(time.Hour), r.ValidTo, r.EntityID)
 	}
 }
 

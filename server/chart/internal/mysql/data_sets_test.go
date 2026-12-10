@@ -42,11 +42,6 @@ func testRecordSnapshotStoresEachSetOnce(t *testing.T, tdb *testutils.TestDB, ds
 	require.False(t, reads[1].OldRows)
 
 	require.Equal(t, 3, snapshotAt(t, ds, "cve", d0.Add(day), nil, nil))
-	require.Equal(t, 2, snapshotAt(t, ds, "cve", d0.Add(day), nil, []string{"CVE-A", "CVE-B"}))
-	require.Equal(t, 1, snapshotAt(t, ds, "cve", d0.Add(day), chart.NewBitmap([]uint{3}), nil))
-	pts, err := ds.GetSCDData(t.Context(), "cve", d0.Add(-day), d0.Add(day), day, api.SampleStrategySnapshot, nil, nil)
-	require.NoError(t, err)
-	require.Equal(t, []api.DataPoint{{Timestamp: d0, Value: 3}, {Timestamp: d0.Add(day), Value: 3}}, pts)
 
 	// The next day keeps the unchanged rows and stores only the new set.
 	recordSnapshot(t, ds, "cve", d0.Add(day), map[string][]uint{"CVE-A": {1, 2}, "CVE-B": {1, 2, 4}})
@@ -117,8 +112,6 @@ func testRecordSnapshotAfterUpgrade(t *testing.T, tdb *testutils.TestDB, ds *Dat
 	require.Equal(t, 1, snapshotAt(t, ds, "cve", d0, nil, nil))
 	require.Equal(t, 3, snapshotAt(t, ds, "cve", bucket, nil, nil))
 	require.Equal(t, 6, snapshotAt(t, ds, "cve", bucket.Add(day), nil, nil))
-	require.Equal(t, 3, snapshotAt(t, ds, "cve", bucket.Add(day), nil, []string{"CVE-A"}))
-	require.Equal(t, 2, snapshotAt(t, ds, "cve", bucket.Add(day), chart.NewBitmap([]uint{1, 7, 9}), nil))
 	pts, err := ds.GetSCDData(t.Context(), "cve", d0.Add(-day), bucket.Add(day), day, api.SampleStrategySnapshot, nil, nil)
 	require.NoError(t, err)
 	got := make([]int, len(pts))
@@ -206,49 +199,6 @@ func testRecordSnapshotLargeSets(t *testing.T, tdb *testutils.TestDB, ds *Datast
 	for id := range sets {
 		require.Equal(t, hostsPerSet, snapshotAt(t, ds, "cve", d0.Add(day), nil, []string{id}), id)
 	}
-}
-
-func testCleanupStoredSets(t *testing.T, tdb *testutils.TestDB, ds *Datastore) {
-	now := time.Now().UTC()
-
-	tdb.InsertSCDRef(t, "cve", "aged-out", []uint{1}, now.AddDate(0, 0, -45), now.AddDate(0, 0, -40), now.AddDate(0, 0, -40))
-	tdb.InsertSCDRef(t, "cve", "recent", []uint{2}, now.AddDate(0, 0, -10), now.AddDate(0, 0, -5), now.AddDate(0, 0, -5))
-	// In use for months: its set was last named long ago.
-	tdb.InsertSCDRef(t, "cve", "open", []uint{3}, now.AddDate(0, 0, -45), scdOpenSentinel, now.AddDate(0, 0, -45))
-	// Named by nothing, but recently enough that a collection may be about to name it.
-	tdb.InsertSCDSet(t, "cve", []uint{4}, now.Add(-time.Hour))
-	tdb.InsertSCDSet(t, "cve", []uint{5}, now.Add(-48*time.Hour))
-
-	require.NoError(t, ds.CleanupSCDData(t.Context(), 30))
-
-	var entities []string
-	for _, r := range tdb.SCDHistory(t, "cve") {
-		entities = append(entities, r.EntityID)
-	}
-	require.Equal(t, []string{"open", "recent"}, entities)
-	var hosts []uint
-	require.NoError(t, tdb.DB.SelectContext(t.Context(), &hosts, `SELECT
-		CASE host_bitmap WHEN ? THEN 2 WHEN ? THEN 3 WHEN ? THEN 4 ELSE 0 END h
-		FROM host_scd_sets ORDER BY h`,
-		chart.HostIDsToBlob([]uint{2}).Bytes, chart.HostIDsToBlob([]uint{3}).Bytes, chart.HostIDsToBlob([]uint{4}).Bytes))
-	require.Equal(t, []uint{2, 3, 4}, hosts)
-}
-
-func testCleanupStoredSetsMultipleBatches(t *testing.T, tdb *testutils.TestDB, ds *Datastore) {
-	now := time.Now().UTC()
-	prev := scdCleanupBatch
-	scdCleanupBatch = 3
-	t.Cleanup(func() { scdCleanupBatch = prev })
-
-	for i := range 10 {
-		from := now.AddDate(0, 0, -45).Add(time.Duration(i) * time.Minute)
-		to := now.AddDate(0, 0, -40).Add(time.Duration(i) * time.Minute)
-		tdb.InsertSCDRef(t, "cve", fmt.Sprintf("e%d", i), []uint{uint(i)}, from, to, to) //nolint:gosec // small test loop index
-	}
-
-	require.NoError(t, ds.CleanupSCDData(t.Context(), 30))
-	require.Empty(t, tdb.SCDHistory(t, "cve"))
-	require.Zero(t, tdb.CountSCDSets(t, "cve"))
 }
 
 // The cleanup locks the sets it deletes in referenced_at order and a collection

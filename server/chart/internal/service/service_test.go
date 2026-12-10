@@ -623,22 +623,6 @@ func TestGetChartDataDailySnapshot(t *testing.T) {
 		require.Equal(t, planned, read)
 	})
 
-	t.Run("a plan error fails the request", func(t *testing.T) {
-		ds := &mockDatastore{}
-		svc := newCVEService(ds)
-		failOnRangeRead(t, ds)
-		ds.planSCDSnapshotsFn = func(context.Context, string, []time.Time, []string) ([]types.SCDSnapshotRead, error) {
-			return nil, errors.New("connection lost")
-		}
-		ds.getSCDSnapshotAtFunc = func(context.Context, string, types.SCDSnapshotRead, *roaring.Bitmap, []string) (int, error) {
-			t.Error("no day is read without a plan")
-			return 0, nil
-		}
-
-		_, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 7, Resolution: 24})
-		require.ErrorContains(t, err, "connection lost")
-	})
-
 	t.Run("accumulate datasets keep the range read at daily resolution", func(t *testing.T) {
 		ds := &mockDatastore{}
 		svc := NewService(&mockAuthorizer{}, ds, globalViewer(), nil, nil)

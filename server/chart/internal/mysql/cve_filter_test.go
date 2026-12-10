@@ -283,20 +283,26 @@ func TestResolveCVEChartEntities(t *testing.T) {
 
 // TestResolveCVEChartEntitiesWindow pins that a CVE no host has anymore still
 // resolves while one of its rows is live inside the window, under each shape of
-// the resolve query: no cve_meta predicate, CVSS alone, and any other predicate.
+// the resolve query: no cve_meta predicate, CVSS alone, and any other predicate,
+// whether the row is in host_scd_refs or, written before it, in host_scd_data.
 func TestResolveCVEChartEntitiesWindow(t *testing.T) {
 	tdb := testutils.SetupTestDB(t, "chart_mysql")
 	defer tdb.TruncateTables(t)
 	ds := NewDatastore(tdb.Conns(), tdb.Logger)
 	ctx := t.Context()
 
-	for _, cve := range []string{"CVE-OPEN", "CVE-PATCHED", "CVE-OLD"} {
+	for _, cve := range []string{"CVE-OPEN", "CVE-PATCHED", "CVE-OLD", "CVE-PRE", "CVE-ANCIENT"} {
 		seedSoftware(t, tdb, "Google Chrome", "apps", cve)
 		seedCVEMeta(t, tdb, cve, 9.5, 0.50, true)
 	}
 
 	day0 := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
 	day := func(n int) time.Time { return day0.Add(time.Duration(n) * 24 * time.Hour) }
+	// History from before host_scd_refs stays in host_scd_data; the first
+	// collection at day 0 closes its open rows there.
+	tdb.InsertSCDRowWithHostIDs(t, api.MetricCVE, "CVE-OPEN", []uint{1}, day(-3), scdOpenSentinel)
+	tdb.InsertSCDRowWithHostIDs(t, api.MetricCVE, "CVE-PRE", []uint{1}, day(-2), scdOpenSentinel)
+	tdb.InsertSCDRowWithHostIDs(t, api.MetricCVE, "CVE-ANCIENT", []uint{1}, day(-10), day(-5))
 	collectCVEs(t, ds, day(0), "CVE-OPEN", "CVE-PATCHED", "CVE-OLD")
 	collectCVEs(t, ds, day(1), "CVE-OPEN", "CVE-PATCHED") // CVE-OLD's row ends at day 1
 	collectCVEs(t, ds, day(3), "CVE-OPEN")                // CVE-PATCHED's row ends at day 3
@@ -320,6 +326,12 @@ func TestResolveCVEChartEntitiesWindow(t *testing.T) {
 			got, err = ds.ResolveCVEChartEntities(ctx, filter)
 			require.NoError(t, err)
 			require.ElementsMatch(t, []string{"CVE-OPEN"}, got)
+
+			// A window that spans the upgrade reads both tables.
+			filter.Since = day(-1)
+			got, err = ds.ResolveCVEChartEntities(ctx, filter)
+			require.NoError(t, err)
+			require.ElementsMatch(t, []string{"CVE-OPEN", "CVE-PATCHED", "CVE-OLD", "CVE-PRE"}, got)
 		})
 	}
 
@@ -327,43 +339,4 @@ func TestResolveCVEChartEntitiesWindow(t *testing.T) {
 		_, err := ds.ResolveCVEChartEntities(ctx, types.CVEChartFilter{})
 		require.Error(t, err, "a zero Since would read every row in retention")
 	})
-}
-
-// Rows written before the upgrade that added host_scd_refs stay in
-// host_scd_data, so a window that spans the upgrade resolves from both tables.
-func TestResolveCVEChartEntitiesAcrossUpgrade(t *testing.T) {
-	tdb := testutils.SetupTestDB(t, "chart_mysql")
-	defer tdb.TruncateTables(t)
-	ds := NewDatastore(tdb.Conns(), tdb.Logger)
-
-	for _, cve := range []string{"CVE-OLD", "CVE-ANCIENT", "CVE-NEW", "CVE-BOTH", "CVE-OTHER"} {
-		seedCVEMeta(t, tdb, cve, 9.5, 0.80, true)
-	}
-	upgrade := time.Date(2026, 4, 8, 0, 0, 0, 0, time.UTC)
-	day := 24 * time.Hour
-	tdb.InsertSCDRowWithHostIDs(t, api.MetricCVE, "CVE-OLD", []uint{1}, upgrade.Add(-2*day), upgrade)
-	tdb.InsertSCDRowWithHostIDs(t, api.MetricCVE, "CVE-ANCIENT", []uint{1}, upgrade.Add(-10*day), upgrade.Add(-5*day))
-	tdb.InsertSCDRowWithHostIDs(t, api.MetricCVE, "CVE-BOTH", []uint{1}, upgrade.Add(-2*day), upgrade)
-	tdb.InsertSCDRef(t, api.MetricCVE, "CVE-BOTH", []uint{1}, upgrade, scdOpenSentinel, time.Now())
-	tdb.InsertSCDRef(t, api.MetricCVE, "CVE-NEW", []uint{1}, upgrade, scdOpenSentinel, time.Now())
-	tdb.InsertSCDRef(t, "other", "CVE-OTHER", []uint{1}, upgrade, scdOpenSentinel, time.Now())
-
-	filters := map[string]types.CVEChartFilter{
-		"no filter":      {},
-		"CVSS range":     {CVSSMin: new(9.0), CVSSMax: new(10.0)},
-		"known exploits": {KnownExploit: true},
-	}
-	for name, filter := range filters {
-		t.Run(name, func(t *testing.T) {
-			filter.Since = upgrade.Add(-3 * day)
-			got, err := ds.ResolveCVEChartEntities(t.Context(), filter)
-			require.NoError(t, err)
-			require.ElementsMatch(t, []string{"CVE-OLD", "CVE-NEW", "CVE-BOTH"}, got)
-
-			filter.Since = upgrade
-			got, err = ds.ResolveCVEChartEntities(t.Context(), filter)
-			require.NoError(t, err)
-			require.ElementsMatch(t, []string{"CVE-NEW", "CVE-BOTH"}, got)
-		})
-	}
 }
