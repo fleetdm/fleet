@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.0.426",
+      "version": "0.0.427",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.hnc.Discord';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.hnc.Discord' AND version_compare(bundle_short_version, '0.0.426') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.hnc.Discord' AND version_compare(bundle_short_version, '0.0.427') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.hnc.Discord' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://stable.dl2.discordapp.net/distro/app/stable/osx/universal/0.0.426/Discord.dmg",
+      "installer_url": "https://stable.dl2.discordapp.net/distro/app/stable/osx/universal/0.0.427/Discord.dmg",
       "install_script_ref": "463e9b1f",
       "uninstall_script_ref": "d304f7fc",
-      "sha256": "0a35144e88882bf11af124679beb7a681d8b7b161880dad9613728e13509853f",
+      "sha256": "f1461087c93470f38c805d0c3c8af0398ab3f0320924d77b479ed3977239d706",
       "default_categories": [
         "Communication"
       ]
