@@ -1070,7 +1070,7 @@ type EnrollOrbitFunc func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbi
 
 type HostPreviouslyOrbitEnrolledFunc func(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled bool) (bool, error)
 
-type WindowsZeroTouchHoldAllowedFunc func(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled bool) (bool, error)
+type WindowsZeroTouchHoldAllowedFunc func(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled bool, afterReset bool) (bool, error)
 
 type HostAgentEnrolledFunc func(ctx context.Context, hostID uint) (bool, error)
 
@@ -10359,11 +10359,11 @@ func (s *DataStore) HostPreviouslyOrbitEnrolled(ctx context.Context, hostInfo fl
 	return s.HostPreviouslyOrbitEnrolledFunc(ctx, hostInfo, isMDMEnabled)
 }
 
-func (s *DataStore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled bool) (bool, error) {
+func (s *DataStore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled bool, afterReset bool) (bool, error) {
 	s.mu.Lock()
 	s.WindowsZeroTouchHoldAllowedFuncInvoked = true
 	s.mu.Unlock()
-	return s.WindowsZeroTouchHoldAllowedFunc(ctx, hostInfo, isMDMEnabled)
+	return s.WindowsZeroTouchHoldAllowedFunc(ctx, hostInfo, isMDMEnabled, afterReset)
 }
 
 func (s *DataStore) HostAgentEnrolled(ctx context.Context, hostID uint) (bool, error) {

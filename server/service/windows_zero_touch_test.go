@@ -365,6 +365,7 @@ func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
 			svc, _ := newTestService(t, ds, nil, nil)
 			impl := svc.(validationMiddleware).Service.(*Service)
 			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				require.True(t, ctxdb.IsPrimaryRequired(ctx), "the sign-in that started setup may not be on a replica yet")
 				zt := &fleet.WindowsZeroTouchHost{HostID: hostID, Status: tc.status}
 				if tc.signedInAgo > 0 {
 					zt.HoldEndedAt = new(impl.clock.Now().Add(-tc.signedInAgo))
@@ -385,6 +386,7 @@ func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
 				return appConfig, nil
 			}
 			ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) {
+				require.True(t, ctxdb.IsPrimaryRequired(ctx), "the owner decides whose profiles from the primary are shown")
 				if tc.otherOwner {
 					return host.ID + 1, nil
 				}

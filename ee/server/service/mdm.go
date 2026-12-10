@@ -1229,7 +1229,8 @@ func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID, 
 
 // notHeldForWindowsZeroTouch reports whether no host with hostUUID is held for Windows zero-touch setup.
 func (svc *Service) notHeldForWindowsZeroTouch(ctx context.Context, hostUUID string) (bool, error) {
-	zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctx, hostUUID)
+	// A hold that just started may not be on a replica yet.
+	zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctxdb.RequirePrimary(ctx, true), hostUUID)
 	if err != nil && !fleet.IsNotFound(err) {
 		return false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 	}
@@ -1263,15 +1264,19 @@ func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID, w
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "get pending end user auth prompt")
 		}
-		// A sign-in that started before the host was held must not record its end user.
-		notHeld, err := svc.notHeldForWindowsZeroTouch(ctx, hostUUID)
-		if err != nil {
-			return err
+		// A sign-in that started before the host was held must not record its end user. The primary has a hold that just started.
+		zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctxdb.RequirePrimary(ctx, true), hostUUID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 		}
-		if !notHeld {
+		if zt.Held() {
 			svc.logger.WarnContext(ctx, "refusing setup experience sso callback without a sign-in token for a held windows zero-touch host",
 				"host_uuid", hostUUID)
 			return fleet.NewAuthFailedError("end user authentication was not requested for this device")
+		}
+		// Only the sign-in token decides who a zero-touch host belongs to.
+		if zt != nil {
+			replaceExisting = false
 		}
 
 		previousAcctUUID, err = svc.ds.AssociateHostMDMIdPAccountFromSSO(ctx, hostUUID, acct.UUID, replaceExisting)
@@ -1329,6 +1334,9 @@ func (svc *Service) signInWindowsZeroTouchHost(ctx context.Context, hostUUID, si
 		return "", ctxerr.Wrap(ctx, fleet.NewAuthFailedError("the windows zero-touch sign-in token is no longer valid"))
 	}
 	svc.logger.InfoContext(ctx, "ended windows zero-touch hold after the end user's sign-in", "host_id", zt.HostID)
+	if err := shared_mdm.ClearEndUserAuthPrompt(ctx, svc.keyValueStore, hostUUID); err != nil {
+		svc.logger.ErrorContext(ctx, "clear end user auth prompt after windows zero-touch sign-in", "err", err, "host_id", zt.HostID)
+	}
 	if err := svc.ds.MaybeAssociateHostWithScimUser(ctx, zt.HostID); err != nil {
 		svc.logger.ErrorContext(ctx, "associate windows zero-touch host with scim user", "err", err, "host_id", zt.HostID)
 	}

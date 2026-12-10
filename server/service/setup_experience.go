@@ -319,7 +319,14 @@ func maybeCancelPendingSetupExperienceSteps(ctx context.Context, ds fleet.Datast
 		}
 		if awaiting != fleet.WindowsMDMAwaitingConfigurationPending &&
 			awaiting != fleet.WindowsMDMAwaitingConfigurationActive {
-			return nil
+			// Windows zero-touch setup follows a programmatic enrollment, which leaves awaiting_configuration at None.
+			zt, err := ds.GetWindowsZeroTouchHost(ctx, host.ID)
+			if err != nil && !fleet.IsNotFound(err) {
+				return ctxerr.Wrap(ctx, err, "get windows zero-touch host for setup-experience cancel gate")
+			}
+			if zt == nil || zt.Status != fleet.WindowsZeroTouchSettingUp {
+				return nil
+			}
 		}
 	}
 	hostUUID, err := fleet.HostUUIDForSetupExperience(host)

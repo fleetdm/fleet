@@ -261,7 +261,8 @@ func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fle
 	if host.Platform != "windows" {
 		return nil, nil
 	}
-	zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	// fleetd asks right after its config shows the sign-in, which a replica may not have yet. Without it, setup would wait for nothing.
+	zt, err := svc.ds.GetWindowsZeroTouchHost(ctxdb.RequirePrimary(ctx, true), host.ID)
 	if err != nil && !fleet.IsNotFound(err) {
 		return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 	}
@@ -277,8 +278,9 @@ func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fle
 	if !appConfig.MDM.WindowsEnabledAndConfigured {
 		return nil, nil
 	}
-	// Profiles are keyed by UUID, so a host that shares the UUID with the enrollment's owner must not see the owner's.
-	owner, err := svc.ds.GetWindowsMDMUUIDOwner(ctx, host.UUID)
+	// Profiles are keyed by UUID, so a host that shares the UUID with the enrollment's owner must not see the owner's. The profiles
+	// come from the primary, so the owner does too.
+	owner, err := svc.ds.GetWindowsMDMUUIDOwner(ctxdb.RequirePrimary(ctx, true), host.UUID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get owner of windows mdm uuid")
 	}

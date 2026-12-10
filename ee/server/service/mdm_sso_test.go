@@ -19,6 +19,7 @@ import (
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis/redistest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
@@ -524,8 +525,11 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 			if tc.prompted {
 				seedEndUserAuthPrompt(t, svc, hostUUID)
 			}
-			ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(_ context.Context, gotUUID string) (*fleet.WindowsZeroTouchHost, error) {
+			ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(ctx context.Context, gotUUID string) (*fleet.WindowsZeroTouchHost, error) {
 				require.Equal(t, hostUUID, gotUUID)
+				if tc.token == "" {
+					require.True(t, ctxdb.IsPrimaryRequired(ctx), "a hold that just started is only on the primary")
+				}
 				if tc.zeroTouchHost == nil {
 					return nil, &notFoundError{}
 				}
@@ -630,10 +634,35 @@ func TestBindHostToIdPAccountFromSSOWindowsZeroTouch(t *testing.T) {
 
 	t.Run("the sign-in ends the hold and records its end user", func(t *testing.T) {
 		svc, ds, activities := newZeroTouchBindTestService(t, true)
+		seedEndUserAuthPrompt(t, svc, hostUUID)
 		require.NoError(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, token, acct))
 		require.True(t, ds.SignInWindowsZeroTouchHostFuncInvoked)
 		require.True(t, ds.MaybeAssociateHostWithScimUserFuncInvoked)
 		require.Equal(t, []fleet.ActivityDetails{fleet.ActivityTypeBoundHostToIdPAccount{HostUUID: hostUUID, IdPEmail: acct.Email}}, *activities)
+		pending, err := shared_mdm.HasEndUserAuthPrompt(t.Context(), svc.keyValueStore, hostUUID, svc.clock.Now())
+		require.NoError(t, err)
+		require.False(t, pending, "no other sign-in can start for the device")
+	})
+
+	t.Run("a sign-in without the token keeps the end user of a host that's setting up", func(t *testing.T) {
+		svc, ds, activities := newZeroTouchBindTestService(t, true)
+		ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(ctx context.Context, _ string) (*fleet.WindowsZeroTouchHost, error) {
+			require.True(t, ctxdb.IsPrimaryRequired(ctx), "a hold that just started is only on the primary")
+			return &fleet.WindowsZeroTouchHost{HostID: 7, Status: fleet.WindowsZeroTouchSettingUp}, nil
+		}
+		ds.AssociateHostMDMIdPAccountFromSSOFunc = func(_ context.Context, _, _ string, replaceExisting bool) (string, error) {
+			require.False(t, replaceExisting)
+			return "signed-in-acct-uuid", nil
+		}
+		ds.GetMDMIdPAccountByUUIDFunc = func(_ context.Context, _ string) (*fleet.MDMIdPAccount, error) {
+			return &fleet.MDMIdPAccount{Email: "signed.in@example.com"}, nil
+		}
+		seedEndUserAuthPrompt(t, svc, hostUUID)
+		require.NoError(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, "", acct))
+		require.True(t, ds.AssociateHostMDMIdPAccountFromSSOFuncInvoked)
+		require.Equal(t, []fleet.ActivityDetails{fleet.ActivityTypeRefusedHostIdPAccountChange{
+			HostUUID: hostUUID, IdPEmail: acct.Email, ExistingIdPEmail: "signed.in@example.com",
+		}}, *activities)
 	})
 
 	t.Run("a token that was used meanwhile is refused", func(t *testing.T) {
