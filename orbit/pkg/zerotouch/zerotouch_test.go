@@ -587,6 +587,10 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 		{name: "failed earlier install", beforeHoldOnly: true, tell: func(h *harness) {
 			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchFailed})
 		}},
+		// Also a hold Fleet canceled before fleetd saw it.
+		{name: "canceled earlier install", beforeHoldOnly: true, tell: func(h *harness) {
+			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wait := func(t *testing.T) *harness {
