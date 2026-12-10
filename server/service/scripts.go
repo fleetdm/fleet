@@ -155,9 +155,10 @@ func (svc *Service) RunHostScript(ctx context.Context, request *fleet.HostScript
 		return nil, ctxerr.Wrap(ctx, err, "get host lite")
 	}
 
-	if host.OrbitNodeKey == nil || *host.OrbitNodeKey == "" {
+	if fleet.IsAndroidPlatform(host.Platform) || host.OrbitNodeKey == nil || *host.OrbitNodeKey == "" {
 		// fleetd is required to run scripts so if the host is enrolled via plain osquery we return
-		// an error
+		// an error. Android hosts can have an orbit node key (from the Fleet Android agent) but
+		// can't run scripts.
 		svc.authz.SkipAuthorization(ctx)
 		return nil, fleet.NewUserMessageError(errors.New(fleet.RunScriptDisabledErrMsg), http.StatusUnprocessableEntity)
 	}

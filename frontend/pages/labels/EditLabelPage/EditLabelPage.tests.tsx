@@ -104,8 +104,17 @@ describe("EditLabelPage", () => {
     expect(selectHostsLabel).toBeInTheDocument();
 
     // expect host info to be on the page
-    await screen.findByText("Test host #1");
-    await screen.findByText("Test host #2");
+    // Truncating cells repeat their text in a tooltip, so match the cell text only.
+    expect(
+      await screen.findByText("Test host #1", {
+        selector: ".data-table__tooltip-truncated-text",
+      })
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Test host #2", {
+        selector: ".data-table__tooltip-truncated-text",
+      })
+    ).toBeInTheDocument();
   });
 
   describe("saving a manual label", () => {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -380,6 +381,25 @@ func TestHostRunScript(t *testing.T) {
 				}
 			})
 		}
+	})
+	t.Run("android host with orbit node key", func(t *testing.T) {
+		ds.HostFunc = func(ctx context.Context, hostID uint) (*fleet.Host, error) {
+			return &fleet.Host{ID: hostID, Platform: "android", SeenTime: time.Now(), OrbitNodeKey: ptr.String("ghi")}, nil
+		}
+		ds.NewHostScriptExecutionRequestFuncInvoked = false
+
+		ctx = viewer.NewContext(ctx, viewer.Viewer{User: test.UserAdmin})
+		for _, payload := range []*fleet.HostScriptRequestPayload{
+			{HostID: 4, ScriptContents: "echo"},
+			{HostID: 4, ScriptID: ptr.Uint(1)},
+		} {
+			_, err := svc.RunHostScript(ctx, payload, 0)
+			var userErr *fleet.UserMessageError
+			require.ErrorAs(t, err, &userErr)
+			require.Equal(t, http.StatusUnprocessableEntity, userErr.StatusCode())
+			require.ErrorContains(t, err, fleet.RunScriptDisabledErrMsg)
+		}
+		require.False(t, ds.NewHostScriptExecutionRequestFuncInvoked)
 	})
 }
 

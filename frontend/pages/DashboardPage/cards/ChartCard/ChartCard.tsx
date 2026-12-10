@@ -1,4 +1,3 @@
-import { format, parseISO } from "date-fns";
 import { isEqual } from "lodash";
 import React, { useContext, useEffect, useState, useMemo } from "react";
 import { useQuery } from "react-query";
@@ -37,6 +36,9 @@ import CheckerboardViz from "./CheckerboardViz";
 import DataCollectionDisabledState from "./DataCollectionDisabledState";
 import {
   buildInitialChartFilters,
+  DAILY_RESOLUTION,
+  fillMissingDays,
+  formatChartPoints,
   hasActiveHostFilters,
   hasActiveSoftwareFilters,
   hostFilterLines,
@@ -51,6 +53,11 @@ const baseClass = "chart-card";
 // All charts are currently fixed at a 30-day window. When the server supports
 // configurable ranges we'll add UI and request-param plumbing for this.
 const CHART_DAYS = 30;
+
+// Vulnerability exposure is drawn with one point per day. At this resolution
+// the server returns the days it has time to compute, spread over the range,
+// so on a large instance the chart can have fewer than CHART_DAYS points.
+const CVE_RESOLUTION_HOURS = 24;
 
 // A single consolidated tooltip summarizing every active filter, grouped into
 // "Hosts" and "Software" sections. Each section is omitted when it has no
@@ -89,6 +96,8 @@ interface IChartCardProps {
   // GitOps-managed default filter state for the current scope (org or fleet).
   // Seeds the chart's filter controls on load; UI edits are not persisted.
   filterDefaults?: IVulnExposureFilterDefaults;
+  /** Pins the card to one dataset and hides the dataset dropdown. */
+  metric?: "cve" | "uptime";
 }
 
 const ChartCard = ({
@@ -96,8 +105,10 @@ const ChartCard = ({
   historicalDataEnabled,
   historicalDataGloballyEnabled,
   filterDefaults,
+  metric,
 }: IChartCardProps): JSX.Element => {
-  const [selectedMetric, setSelectedMetric] = useState("uptime");
+  // Falls back to "uptime" via getDataset when the CVE dataset isn't available (non-Premium).
+  const [selectedMetric, setSelectedMetric] = useState<string>(metric || "cve");
   const [showFilterModal, setShowFilterModal] = useState(false);
   const [initialTab, setInitialTab] = useState<ChartFilterTab>("hosts");
   const [showAdvancedOnOpen, setShowAdvancedOnOpen] = useState(false);
@@ -133,10 +144,10 @@ const ChartCard = ({
           given hour.
           <br />
           <br />
-          iOS/iPadOS hosts are online anytime they have power and an internet
-          connection (including locked). macOS, Windows, and Linux hosts can be
-          online when locked (lid closed), but less frequently than when the lid
-          is open. Android hosts are never online when locked.
+          iOS/iPadOS/tvOS hosts are online anytime they have power and an
+          internet connection (including locked). macOS, Windows, and Linux
+          hosts can be online when locked (lid closed), but less frequently than
+          when the lid is open. Android hosts are never online when locked.
         </>
       ),
       tooltipFormatter: ({ value }: { value: number }) =>
@@ -153,7 +164,7 @@ const ChartCard = ({
     DATASETS.push({
       name: "cve",
       label: "Vulnerability exposure",
-      defaultChartType: "checkerboard",
+      defaultChartType: "line",
       description: (
         <>
           The number of hosts with at least one vulnerability matching the
@@ -229,9 +240,10 @@ const ChartCard = ({
       : {};
 
     return {
-      // Add an extra day to ensure we get the full # of calendar days
-      // represented in the chart, regardless of timezone.
-      days: CHART_DAYS + 1,
+      // Sub-daily points get an extra day to ensure we get the full # of
+      // calendar days represented in the chart, regardless of timezone.
+      days: isCVE ? CHART_DAYS : CHART_DAYS + 1,
+      resolution: isCVE ? CVE_RESOLUTION_HOURS : undefined,
       tz_offset: new Date().getTimezoneOffset(),
       fleet_id: currentTeamId,
       label_ids: chartFilters.labelIDs.length
@@ -280,22 +292,10 @@ const ChartCard = ({
     }
   );
 
-  const formattedData: IFormattedDataPoint[] = useMemo(() => {
-    if (!chartData?.data) return [];
-    const totalHosts = chartData.total_hosts;
-    return chartData.data.map((point) => {
-      const date = parseISO(point.timestamp);
-      return {
-        timestamp: point.timestamp,
-        label: format(date, "MMM d, h:mm a"),
-        value: point.value,
-        percentage: totalHosts
-          ? Math.round((point.value / totalHosts) * 100)
-          : 0,
-        total: totalHosts,
-      };
-    });
-  }, [chartData]);
+  const formattedData: IFormattedDataPoint[] = useMemo(
+    () => formatChartPoints(chartData),
+    [chartData]
+  );
 
   const renderChart = () => {
     if (!datasetCollectionEnabled && datasetConfigKey !== undefined) {
@@ -336,15 +336,26 @@ const ChartCard = ({
         return <CheckerboardViz {...vizProps} />;
       case "line":
       default:
-        return <LineChartViz {...vizProps} />;
+        return (
+          <LineChartViz
+            {...vizProps}
+            data={
+              chartData?.resolution === DAILY_RESOLUTION
+                ? fillMissingDays(formattedData, chartData.days)
+                : formattedData
+            }
+          />
+        );
     }
   };
 
   return (
-    <div className={baseClass}>
+    <div
+      className={`${baseClass} ${baseClass}--${currentDataset.defaultChartType}`}
+    >
       <div className={`${baseClass}__header`}>
         <div className={`${baseClass}__header-left`}>
-          {DATASET_OPTIONS.length > 1 ? (
+          {!metric && DATASET_OPTIONS.length > 1 ? (
             <DropdownWrapper
               ariaLabel="Select dataset"
               name="dataset"
