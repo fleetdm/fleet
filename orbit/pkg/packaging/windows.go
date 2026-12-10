@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -56,11 +57,7 @@ func BuildMSI(opt Options) (string, error) {
 	updateOpt := update.DefaultOptions
 
 	updateOpt.RootDirectory = orbitRoot
-	if opt.Architecture == ArchAmd64 {
-		updateOpt.Targets = update.WindowsTargets
-	} else {
-		updateOpt.Targets = update.WindowsArm64Targets
-	}
+	updateOpt.Targets = windowsUpdateTargets(opt)
 	updateOpt.ServerCertificatePath = opt.UpdateTLSServerCertificate
 
 	if opt.UpdateTLSClientCertificate != "" {
@@ -70,20 +67,6 @@ func BuildMSI(opt Options) (string, error) {
 		}
 		updateOpt.ClientCertificate = &updateClientCrt
 	}
-
-	if opt.Desktop {
-		if opt.Architecture == ArchArm64 {
-			updateOpt.Targets[constant.DesktopTUFTargetName] = update.DesktopWindowsArm64Target
-		} else {
-			updateOpt.Targets[constant.DesktopTUFTargetName] = update.DesktopWindowsTarget
-		}
-		// Override default channel with the provided value.
-		updateOpt.Targets.SetTargetChannel(constant.DesktopTUFTargetName, opt.DesktopChannel)
-	}
-
-	// Override default channels with the provided values.
-	updateOpt.Targets.SetTargetChannel(constant.OrbitTUFTargetName, opt.OrbitChannel)
-	updateOpt.Targets.SetTargetChannel(constant.OsqueryTUFTargetName, opt.OsquerydChannel)
 
 	updateOpt.ServerURL = opt.UpdateURL
 	if opt.UpdateRoots != "" {
@@ -120,6 +103,17 @@ func BuildMSI(opt Options) (string, error) {
 	if opt.EnrollSecret != constant.UnusedFlagKeyword {
 		if err := writeSecret(opt, orbitRoot); err != nil {
 			return "", fmt.Errorf("write enroll secret: %w", err)
+		}
+	}
+
+	if opt.WindowsZeroTouch {
+		// Outside root, which is harvested into fleetd's directory: the template installs it in Windows' Setup\Scripts.
+		tagDir := filepath.Join(tmpDir, "zero-touch")
+		if err := secure.MkdirAll(tagDir, constant.DefaultDirMode); err != nil {
+			return "", fmt.Errorf("create zero-touch dir: %w", err)
+		}
+		if err := os.WriteFile(filepath.Join(tagDir, "DisableCMDRequest.TAG"), nil, constant.DefaultFileMode); err != nil {
+			return "", fmt.Errorf("write DisableCMDRequest.TAG: %w", err)
 		}
 	}
 
@@ -254,6 +248,35 @@ func BuildMSI(opt Options) (string, error) {
 	log.Info().Str("path", filename).Msg("wrote msi package")
 
 	return filename, nil
+}
+
+// windowsUpdateTargets returns the update targets a Windows package bundles, with the channels from opt. It returns a copy:
+// written into the package-level maps, targets and channels would carry over to the next package built by the same process.
+func windowsUpdateTargets(opt Options) update.Targets {
+	targets := update.WindowsArm64Targets
+	if opt.Architecture == ArchAmd64 {
+		targets = update.WindowsTargets
+	}
+	targets = maps.Clone(targets)
+	if opt.Desktop {
+		if opt.Architecture == ArchArm64 {
+			targets[constant.DesktopTUFTargetName] = update.DesktopWindowsArm64Target
+		} else {
+			targets[constant.DesktopTUFTargetName] = update.DesktopWindowsTarget
+		}
+		targets.SetTargetChannel(constant.DesktopTUFTargetName, opt.DesktopChannel)
+	}
+	if opt.WindowsZeroTouch {
+		// Same architecture as orbit, which looks for the components of its own.
+		if opt.Architecture == ArchAmd64 {
+			targets[update.WindowsSignInTargetName] = update.WindowsSignInTarget
+		} else {
+			targets[update.WindowsSignInTargetName] = update.WindowsSignInArm64Target
+		}
+	}
+	targets.SetTargetChannel(constant.OrbitTUFTargetName, opt.OrbitChannel)
+	targets.SetTargetChannel(constant.OsqueryTUFTargetName, opt.OsquerydChannel)
+	return targets
 }
 
 func msiFilename(opt Options) string {
