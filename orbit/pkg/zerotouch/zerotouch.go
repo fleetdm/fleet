@@ -146,6 +146,9 @@ type SignInState struct {
 type ViewConfig struct {
 	// URL is the page to show: Fleet's sign-in page, then the setup page.
 	URL string `json:"url,omitempty"`
+	// LatestURL is Fleet's sign-in link when URL kept the page the view has. A view that knows the end user is still on that
+	// page, not at the IdP, shows it instead of URL, so a sign-in error that changed shows at once.
+	LatestURL string `json:"latest_url,omitempty"`
 	// AllowedOrigins are the origins the view may navigate to.
 	AllowedOrigins []string `json:"allowed_origins,omitempty"`
 	// Close asks the view to close (setup is done).
@@ -600,7 +603,7 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 		view := ViewConfig{AllowedOrigins: r.allowedOrigins(cfg)}
 		status := statusWaiting
 		if cfg != nil {
-			view.URL, status = cfg.SignInURL, statusSignIn
+			view.URL, view.LatestURL, status = cfg.SignInURL, cfg.SignInURL, statusSignIn
 			// The view loads any new URL, and the end user may be signing in at the IdP: a link that differs only in its error
 			// keeps the page the view has. Sign in checks again.
 			if current, err := r.readViewConfig(); err == nil && sameSignInPage(current.URL, view.URL) {

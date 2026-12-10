@@ -498,7 +498,8 @@ func TestRunnerFullSetup(t *testing.T) {
 }
 
 // The view loads any new URL, so a link that changes only in its sign-in error mustn't send an end user who is signing in at the IdP
-// back to the start. A new link, with a new sign-in token, still replaces it.
+// back to the start. A new link, with a new sign-in token, still replaces it. The latest link is there for a view that can tell the end
+// user is still on Fleet's page.
 func TestRunnerSignInPageKeptWhenOnlyTheErrorChanges(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
@@ -513,6 +514,7 @@ func TestRunnerSignInPageKeptWhenOnlyTheErrorChanges(t *testing.T) {
 		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: tc.signInURL})
 		h.step()
 		require.Equal(t, tc.wantViewURL, h.viewConfig().URL, tc.signInURL)
+		require.Equal(t, tc.signInURL, h.viewConfig().LatestURL)
 	}
 }
 
