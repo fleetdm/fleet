@@ -313,6 +313,7 @@ func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
 				return appConfig, nil
 			}
 			ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) {
+				require.True(t, ctxdb.IsPrimaryRequired(ctx), "the owner decides whose profiles from the primary are shown")
 				if tc.otherOwner {
 					return host.ID + 1, nil
 				}
