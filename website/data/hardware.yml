@@ -7,6 +7,7 @@
 # hardware:  form_factor_classes, form_factors, and manufacturers.<maker-id>.series.<series-id> (the product lines)
 #            "drawing" is the filename of an image in website/assets/images/. A series uses its form factor's
 #            drawing unless it has its own.
+#            "maker_locked" says why only the maker can manage a series. Its page shows this and doesn't offer Fleet.
 # segments:  <segment-id>.sub_segments.<sub-segment-id>: name, plain, situation, and hardware_units_millions
 #            (millions of devices in use, keyed by "<maker-id>/<series-id>"). A segment without sub-segments
 #            carries those keys itself.
@@ -498,6 +499,8 @@ hardware:
         humanoids:
           name: AgiBot humanoid robots
           form_factor: mobile-robots
+          maker_locked: The robot runs AgiBot's own Linux-based software; there
+            is no customer management agent today.
           operating_systems:
             - Linux
           status: current
@@ -2677,6 +2680,8 @@ hardware:
         brainos-robots:
           name: BrainOS autonomous floor scrubbers and inventory robots
           form_factor: mobile-robots
+          maker_locked: The robot's screen shows BrainOS; it is managed from
+            Brain Corp's portal, not by the customer's IT tools.
           operating_systems:
             - Linux
           status: current
@@ -5745,6 +5750,8 @@ hardware:
         haipick:
           name: HaiPick autonomous case-handling robots
           form_factor: mobile-robots
+          maker_locked: The fleet is run from HaiQ; robots don't take customer
+            management agents.
           operating_systems:
             - Linux
           status: current
@@ -10140,6 +10147,7 @@ hardware:
         satellites:
           name: Planet Dove, SuperDove and Pelican satellites
           form_factor: other-embedded
+          maker_locked: Only Planet's mission control manages them.
           operating_systems:
             - Linux
           status: current
@@ -11829,6 +11837,8 @@ hardware:
         walker:
           name: UBTech Walker humanoid robots
           form_factor: mobile-robots
+          maker_locked: The robot is managed from UBTech's own software; no
+            customer management agent.
           operating_systems:
             - Linux
           status: current

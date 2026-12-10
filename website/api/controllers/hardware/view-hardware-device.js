@@ -43,7 +43,10 @@ module.exports = {
     let numberOfModelColumns = longestModelNameLength <= 16 ? 4 : longestModelNameLength <= 26 ? 3 : 2;
 
     // Tools are listed as text, not logos (legal, and we don't advertise competitors). Fleet first, then Microsoft.
-    let managementTools = [{ name: 'Fleet' }];
+    let managementTools = [];
+    if (!productLine.makerLocked) {
+      managementTools.push({ name: 'Fleet' });
+    }
     for (let mdmId of _.sortBy(productLine.mdmIds.filter((mdmId)=>mdmId !== 'fleet'), (mdmId)=>mdmId === 'microsoft' ? 0 : 1)) {
       managementTools.push({ name: hardwareConfig.mdmNames[mdmId] });
     }

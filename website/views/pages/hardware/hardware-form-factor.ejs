@@ -51,6 +51,7 @@
       </div>
       <% } %>
 
+      <% if (managementTools.length) { %>
       <div purpose="section">
         <div purpose="section-heading">
           <h2>How <%= formFactor.nameInSentence %> are managed</h2>
@@ -60,6 +61,7 @@
           <%- partial('../../partials/hardware-tools.partial.ejs', { managementTools, makerTools: [] }) %>
         </div>
       </div>
+      <% } %>
 
       <% if (otherFormFactorsInThisClass.length) { %>
       <div purpose="section">
@@ -72,6 +74,7 @@
       </div>
       <% } %>
 
+      <% if (fleetCanManageThisFormFactor) { %>
       <div purpose="bottom-cta">
         <div purpose="section-heading">
           <h2>Manage <%= formFactor.nameInSentence %> with Fleet</h2>
@@ -79,6 +82,7 @@
         </div>
         <a class="btn btn-primary" href="/contact?talkToUs">Get a demo</a>
       </div>
+      <% } %>
 
     </div>
   </div>

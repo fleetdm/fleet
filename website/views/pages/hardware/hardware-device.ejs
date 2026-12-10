@@ -105,6 +105,7 @@
       </div>
       <% } %>
 
+      <% if (!productLine.makerLocked) { %>
       <div purpose="bottom-cta">
         <div purpose="section-heading">
           <h2>Manage <%= productLine.displayName %> with Fleet</h2>
@@ -112,6 +113,7 @@
         </div>
         <a class="btn btn-primary" href="/contact?talkToUs">Get a demo</a>
       </div>
+      <% } %>
 
     </div>
   </div>

@@ -64,6 +64,13 @@ module.exports = {
     // Tools are listed as text, not logos (legal, and we don't advertise competitors). Fleet first, then Microsoft, then by how many lines list them.
     let mdmIdsOtherThanFleet = _.sortBy(_.keys(numberOfProductLinesByMdmId).filter((mdmId)=>mdmId !== 'fleet'), (mdmId)=>mdmId === 'microsoft' ? -Infinity : -numberOfProductLinesByMdmId[mdmId]);
 
+    // Fleet is only offered if it can manage at least one of these product lines.
+    let fleetCanManageThisFormFactor = _.any(productLinesWithThisFormFactor, (productLine)=>!productLine.makerLocked);
+    let managementTools = mdmIdsOtherThanFleet.map((mdmId)=>({ name: hardwareConfig.mdmNames[mdmId] }));
+    if (fleetCanManageThisFormFactor) {
+      managementTools.unshift({ name: 'Fleet' });
+    }
+
     let otherFormFactorsInThisClass = [];
     for (let otherFormFactor of _.values(hardwareConfig.formFactors)) {
       if (otherFormFactor.classId === formFactor.classId && otherFormFactor.id !== formFactorId && otherFormFactor.hasPage) {
@@ -78,7 +85,8 @@ module.exports = {
       productLinesHeading: 'Product lines for ' + formFactor.nameInSentence,
       productLineCards,
       subSegments,
-      managementTools: [{ name: 'Fleet' }].concat(mdmIdsOtherThanFleet.map((mdmId)=>({ name: hardwareConfig.mdmNames[mdmId] }))),
+      fleetCanManageThisFormFactor,
+      managementTools,
       otherFormFactorsInThisClass,
       pageTitleForMeta: `${formFactor.name}`,
       pageDescriptionForMeta: formFactor.description,

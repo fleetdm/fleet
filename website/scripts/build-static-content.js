@@ -1914,6 +1914,9 @@ module.exports = {
                 throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has a drawing (${series.drawing}) that doesn't exist in the website/assets/images/ folder. To resolve, add the image or change the drawing value.`);
               }
             }
+            if(series.maker_locked !== undefined && (!series.maker_locked || !_.isString(series.maker_locked))) {
+              throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has an invalid "maker_locked" value. To resolve, change maker_locked to be a string that says why only the maker can manage this series, or remove it, and try running this script again.`);
+            }
             if(series.price_usd !== undefined) {
               if(!_.isArray(series.price_usd) || ![1, 2].includes(series.price_usd.length) || !_.every(series.price_usd, _.isNumber)) {
                 throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has an invalid "price_usd" value. To resolve, change price_usd to be a list of one number (a price) or two numbers (a price range) and try running this script again.`);
@@ -2096,6 +2099,7 @@ module.exports = {
               priceUsd: series.price_usd || null,
               priceNote: series.price_note || '',
               licenseNote,
+              // Why only the maker can manage this series. Pages don't offer Fleet for a series that has this.
               makerLocked: series.maker_locked || '',
               mdmIds,
               makerTools: managedWith.maker_tools || [],
