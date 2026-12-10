@@ -1,11 +1,14 @@
 package fleet
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/stretchr/testify/require"
@@ -518,4 +521,144 @@ func TestHostSoftwareInstallOptionsIsFleetInitiated(t *testing.T) {
 			require.Equal(t, c.want, c.opts.IsFleetInitiated())
 		})
 	}
+}
+
+func TestSoftwarePackageListItemMarshalJSONEmitsIDAlias(t *testing.T) {
+	t.Parallel()
+
+	pkg := SoftwarePackageListItem{
+		ID:          42,
+		InstallerID: 42,
+		Name:        "example.pkg",
+	}
+
+	data, err := json.Marshal(pkg)
+	require.NoError(t, err)
+
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(data, &decoded))
+
+	require.InDelta(t, 42, decoded["id"], 0, "id alias should match installer_id")
+	require.InDelta(t, 42, decoded["installer_id"], 0, "installer_id should still be present")
+	require.Equal(t, "example.pkg", decoded["name"])
+}
+
+func TestSoftwareInstallerMarshalJSONEmitsIDAlias(t *testing.T) {
+	t.Parallel()
+
+	installer := SoftwareInstaller{
+		InstallerID: 7,
+		Name:        "example.pkg",
+	}
+	installer.HydrateIDAlias()
+
+	data, err := json.Marshal(installer)
+	require.NoError(t, err)
+
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(data, &decoded))
+
+	require.InDelta(t, 7, decoded["id"], 0, "id alias should match installer_id")
+	require.InDelta(t, 7, decoded["installer_id"], 0, "installer_id should still be present")
+	require.Equal(t, "example.pkg", decoded["name"])
+}
+
+func TestSoftwarePackageResponseMarshalJSONEmitsPackageIDAlias(t *testing.T) {
+	t.Parallel()
+
+	resp := SoftwarePackageResponse{
+		InstallerID: 99,
+		URL:         "https://example.com/pkg",
+	}
+	resp.HydrateIDAlias()
+
+	data, err := json.Marshal(resp)
+	require.NoError(t, err)
+
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(data, &decoded))
+
+	require.InDelta(t, 99, decoded["package_id"], 0, "package_id alias should match installer_id")
+	require.InDelta(t, 99, decoded["installer_id"], 0, "installer_id should still be present")
+}
+
+// legacyPackageListItem mirrors SoftwarePackageListItem field-for-field but
+// WITHOUT the new ID alias field. It approximates the pre-alias encode cost for
+// the benchmark below. TestLegacyPackageListItemFieldDriftCheck below fails if
+// this shadow struct drifts from the real one.
+type legacyPackageListItem struct {
+	InstallerID              uint                     `json:"installer_id"`
+	HashSHA256               string                   `json:"hash_sha256"`
+	Name                     string                   `json:"name"`
+	AutomaticInstallPolicies []AutomaticInstallPolicy `json:"automatic_install_policies"`
+	Version                  string                   `json:"version"`
+	Platform                 string                   `json:"platform"`
+	SelfService              *bool                    `json:"self_service,omitempty"`
+	PackageURL               *string                  `json:"package_url"`
+	UploadedAt               time.Time                `json:"uploaded_at"`
+	FleetMaintainedAppID     *uint                    `json:"fleet_maintained_app_id"`
+	FleetMaintainedVersions  []FleetMaintainedVersion `json:"fleet_maintained_versions,omitempty"`
+	InstallDuringSetup       *bool                    `json:"install_during_setup,omitempty"`
+}
+
+// TestLegacyPackageListItemFieldDriftCheck fails if a new field lands on
+// SoftwarePackageListItem without a matching entry on legacyPackageListItem.
+// The benchmark compares the two shapes to justify the "real field" design
+// choice in the PR; silent drift would weaken that comparison.
+func TestLegacyPackageListItemFieldDriftCheck(t *testing.T) {
+	t.Parallel()
+
+	realType := reflect.TypeFor[SoftwarePackageListItem]()
+	legacyType := reflect.TypeFor[legacyPackageListItem]()
+
+	// legacyPackageListItem intentionally omits the new ID field, so it has
+	// exactly one fewer field than SoftwarePackageListItem.
+	require.Equal(t, realType.NumField()-1, legacyType.NumField(),
+		"legacyPackageListItem drifted from SoftwarePackageListItem; update the benchmark shadow or the drift check")
+}
+
+func BenchmarkSoftwarePackageListItemMarshal(b *testing.B) {
+	const N = 2000 // ~1000 titles * 2 packages each, catalog-sized
+
+	pkgs := make([]SoftwarePackageListItem, N)
+	legacy := make([]legacyPackageListItem, N)
+	for i := range N {
+		pkgs[i] = SoftwarePackageListItem{
+			ID:          uint(i + 1),
+			InstallerID: uint(i + 1),
+			HashSHA256:  "abc123def456",
+			Name:        "example.pkg",
+			Version:     "1.2.3",
+			Platform:    "darwin",
+			UploadedAt:  time.Now(),
+		}
+		legacy[i] = legacyPackageListItem{
+			InstallerID: uint(i + 1),
+			HashSHA256:  "abc123def456",
+			Name:        "example.pkg",
+			Version:     "1.2.3",
+			Platform:    "darwin",
+			UploadedAt:  time.Now(),
+		}
+	}
+
+	b.Run("legacy_no_alias", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_, err := json.Marshal(legacy)
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+
+	b.Run("with_id_alias", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_, err := json.Marshal(pkgs)
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }
