@@ -218,6 +218,35 @@ func (s ServerConfig) ValidatePrivateKeyLength(initFatal func(err error, msg str
 	}
 }
 
+// ResolvePrivateKey validates the private key configuration, reads the key
+// from Secrets Manager when private_key_arn is set, and truncates it to the
+// 32 bytes AES-256 uses. fleet serve and fleet prepare db both call it, so
+// migrations encrypt with the same key the server decrypts with.
+func (s *ServerConfig) ResolvePrivateKey(ctx context.Context, initFatal func(err error, msg string)) {
+	s.Validate(initFatal)
+
+	if s.PrivateKeySecretArn != "" {
+		privateKey, err := RetrieveSecretsManagerSecret(
+			ctx,
+			s.PrivateKeySecretArn,
+			s.PrivateKeySecretRegion,
+			s.PrivateKeySecretSTSAssumeRoleArn,
+			s.PrivateKeySecretSTSExternalID,
+		)
+		if err != nil {
+			initFatal(err, "retrieve private key from secrets manager")
+		}
+		s.PrivateKey = privateKey
+	}
+
+	s.ValidatePrivateKeyLength(initFatal)
+
+	// Some infra setups generate keys longer than 32 bytes.
+	if len(s.PrivateKey) > 32 {
+		s.PrivateKey = s.PrivateKey[:32]
+	}
+}
+
 // NormalizeURLPrefix trims a trailing slash and ensures a leading slash on
 // the configured URL prefix. Mutates the receiver; safe to call when empty.
 // Call before ValidateURLPrefix.
