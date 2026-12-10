@@ -19,6 +19,13 @@ fn without_sign_in_error(url: &str) -> (String, Vec<&str>) {
     (canonical(base), params)
 }
 
+/// url with its scheme and host in lowercase and without a default port, as WebView2 reports a page's address. Fleet
+/// doesn't normalize its URL's case, and the view compares links and origins as text.
+pub fn canonical_url(url: &str) -> String {
+    let end = url.find(['?', '#']).unwrap_or(url.len());
+    format!("{}{}", canonical(&url[..end]), &url[end..])
+}
+
 /// The scheme and host in lowercase, without a default port, and "/" for an empty path, as WebView2 reports a page's address.
 fn canonical(base: &str) -> String {
     let Some((scheme, rest)) = base.split_once("://") else {
@@ -40,10 +47,11 @@ fn canonical(base: &str) -> String {
 
 /// The page to load, or None to keep the one shown. `url` is fleetd's page, which it keeps when only the sign-in error
 /// changes, since the end user may be signing in at the IdP. While the view is still on that sign-in page, with no
-/// navigation under way, it loads `latest_url` instead, so the error it shows is current.
+/// navigation under way, it loads `latest_url` instead, so the error it shows is current. It does the same for its first
+/// page, since nobody is at the IdP from a view that hasn't loaded one.
 pub fn next_page<'a>(url: &'a str, latest_url: &'a str, current: &str, page: &str, navigating: bool) -> Option<&'a str> {
     let on_sign_in_page = !navigating && same_sign_in_page(page, current);
-    let want = if on_sign_in_page && !latest_url.is_empty() {
+    let want = if (on_sign_in_page || current.is_empty()) && !latest_url.is_empty() {
         latest_url
     } else {
         url
@@ -96,11 +104,36 @@ mod tests {
     }
 
     #[test]
+    fn canonical_links() {
+        assert_eq!(
+            canonical_url("HTTPS://Fleet.Example.com:443/mdm/sso?Host_UUID=ABC#X"),
+            "https://fleet.example.com/mdm/sso?Host_UUID=ABC#X"
+        );
+        assert_eq!(canonical_url("https://fleet.example.com?x=1"), "https://fleet.example.com/?x=1");
+        assert_eq!(
+            canonical_url("https://fleet.example.com:8443/a"),
+            "https://fleet.example.com:8443/a"
+        );
+        assert_eq!(canonical_url("http://fleet.example.com:80/a"), "http://fleet.example.com/a");
+        assert_eq!(canonical_url(START), START);
+        assert_eq!(canonical_url(""), "");
+    }
+
+    #[test]
     fn next() {
         let a = with_error("idp_unavailable");
         let other_token = START.replace("sign_in_token=one", "sign_in_token=two");
         for (name, url, latest, current, page, navigating, want) in [
             ("first page", START, "", "", "", false, Some(START)),
+            (
+                "first page after a restart, with an older error kept",
+                a.as_str(),
+                START,
+                "",
+                "",
+                false,
+                Some(START),
+            ),
             ("shown already", START, START, START, START, false, None),
             (
                 "error cleared, on Fleet's page",

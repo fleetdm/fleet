@@ -11,7 +11,7 @@
 
 mod sign_in_page;
 
-use sign_in_page::next_page;
+use sign_in_page::{canonical_url, next_page};
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -688,13 +688,8 @@ fn poll() {
                 }
                 Some(config) => {
                     view.allowed = config.allowed_origins.clone();
-                    let next = next_page(
-                        &config.url,
-                        &config.latest_url,
-                        &view.current,
-                        &view.page,
-                        view.navigation.is_some(),
-                    );
+                    let (url, latest_url) = (canonical_url(&config.url), canonical_url(&config.latest_url));
+                    let next = next_page(&url, &latest_url, &view.current, &view.page, view.navigation.is_some());
                     if config.waiting || (config.url.is_empty() && view.current.is_empty()) {
                         if !view.waiting {
                             view.waiting = true;
