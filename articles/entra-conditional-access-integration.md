@@ -255,7 +255,7 @@ Fleet also updates Intune on its own once it has verified the host's Entra devic
 Users enroll their hosts to Entra via the [Settings > Access work or school workflow](
 https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-your-work-or-school-network-ef4d6adb-5095-4e51-829e-5457430f3973).
 
-Fleet reports a Windows host's compliance to Intune while a user with their work account on the host is logged in. That's a user who signs in to Windows with their work account, or a user who signs in with a local account and added their work account in **Settings > Accounts > Access work or school**. Fleet reports the host within a few minutes of that user logging in.
+Fleet reports a Windows host's compliance to Intune while a user with their work account on the host is logged in. That's a user who signs in to Windows with their work account, or a user who signs in with a local account and added their work account in **Settings > Accounts > Access work or school**. Fleet reports the host the next time it runs policies on the host, which can take up to two hours. To report it right away, the user can select the Fleet tray icon > **My device** > **Refetch**.
 
 ### Access blocked experience
 
