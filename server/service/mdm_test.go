@@ -600,6 +600,13 @@ func TestRunMDMCommandValidations(t *testing.T) {
 	linuxSingleHost := []*fleet.Host{{ID: 1, TeamID: ptr.Uint(1), UUID: "a", Platform: "linux"}}
 	windowsSingleHost := []*fleet.Host{{ID: 1, TeamID: ptr.Uint(1), UUID: "a", Platform: "windows"}}
 	macosSingleHost := []*fleet.Host{{ID: 1, TeamID: ptr.Uint(1), UUID: "a", Platform: "darwin"}}
+	macosHosts := func(n int) []*fleet.Host {
+		hosts := make([]*fleet.Host, n)
+		for i := range hosts {
+			hosts[i] = &fleet.Host{ID: uint(i + 1), TeamID: new(uint(1)), UUID: fmt.Sprintf("h%d", i), Platform: "darwin"}
+		}
+		return hosts
+	}
 
 	ds.GetHostMDMFunc = func(ctx context.Context, hostID uint) (*fleet.HostMDM, error) {
 		if hostID == 0xf1337 {
@@ -629,6 +636,11 @@ func TestRunMDMCommandValidations(t *testing.T) {
 		{"mdm not configured (windows)", windowsSingleHost, false, "Windows MDM isn't turned on."},
 		{"mdm not configured (macos)", macosSingleHost, false, "macOS MDM isn't turned on."},
 		{"invalid base64 encoding", macosSingleHost, true, "unable to decode base64 command"},
+		// Apple commands are capped at maxAppleMDMCommandHosts because larger batches can outlive
+		// the load balancer timeout and return 502 although the command ran:
+		// https://github.com/fleetdm/fleet/issues/57709
+		{"apple host limit reached", macosHosts(maxAppleMDMCommandHosts), true, "unable to decode base64 command"},
+		{"apple host limit exceeded", macosHosts(maxAppleMDMCommandHosts + 1), true, "Can't run an Apple MDM command on more than 2000 hosts at once."},
 	}
 
 	for _, c := range cases {
@@ -1519,7 +1531,7 @@ func TestMDMWindowsConfigProfileAuthz(t *testing.T) {
 	ds.NewMDMWindowsConfigProfileFunc = func(ctx context.Context, cp fleet.MDMWindowsConfigProfile, usesFleetVars []fleet.FleetVarName) (*fleet.MDMWindowsConfigProfile, error) {
 		return &cp, nil
 	}
-	ds.ListMDMConfigProfilesFunc = func(ctx context.Context, teamID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
+	ds.ListMDMConfigProfilesFunc = func(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 		return nil, nil, nil
 	}
 	ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hostIDs []uint, teamIDs []uint, profileUUIDs []string,
@@ -1557,11 +1569,11 @@ func TestMDMWindowsConfigProfileAuthz(t *testing.T) {
 			checkShouldFail(t, err, tt.shouldFailTeamRead)
 
 			// test authz list config profiles (no team)
-			_, _, err = svc.ListMDMConfigProfiles(ctx, nil, fleet.ListOptions{})
+			_, _, err = svc.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 			checkShouldFail(t, err, tt.shouldFailGlobalRead)
 
 			// test authz list config profiles (team 1)
-			_, _, err = svc.ListMDMConfigProfiles(ctx, ptr.Uint(1), fleet.ListOptions{})
+			_, _, err = svc.ListMDMConfigProfiles(ctx, new(uint(1)), fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 			checkShouldFail(t, err, tt.shouldFailTeamRead)
 
 			// test authz create new profile (no team)

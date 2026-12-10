@@ -193,13 +193,18 @@ func (s *ServerConfig) DefaultHTTPServer(ctx context.Context, handler http.Handl
 // `/segment[/segment...]` where each segment is one or more URL-safe characters.
 var allowedURLPrefixRegexp = regexp.MustCompile("^(?:/[a-zA-Z0-9_.~-]+)+$")
 
-// Validate checks server-side private key configuration: private_key and
-// private_key_arn cannot both be set. Called early so a misconfigured server
+// Validate checks server configuration: Called early so a misconfigured server
 // fails before paying for an external Secrets Manager lookup.
 func (s ServerConfig) Validate(initFatal func(err error, msg string)) {
+	// both can't be set
 	if s.PrivateKey != "" && s.PrivateKeySecretArn != "" {
 		initFatal(errors.New("cannot specify both private_key and private_key_arn"),
 			"validate private key configuration")
+	}
+
+	// required to configure at least one of the options
+	if s.PrivateKey == "" && s.PrivateKeySecretArn == "" {
+		initFatal(errors.New("one of private_key or private_key_arn is required"), "missing required private key configuration")
 	}
 }
 
@@ -207,9 +212,38 @@ func (s ServerConfig) Validate(initFatal func(err error, msg string)) {
 // Secrets-Manager-resolved) private key. Called after Secrets Manager
 // retrieval so an SM-provided short key is also caught.
 func (s ServerConfig) ValidatePrivateKeyLength(initFatal func(err error, msg string)) {
-	if len(s.PrivateKey) > 0 && len(s.PrivateKey) < 32 {
+	if len(s.PrivateKey) < 32 {
 		initFatal(errors.New("private key must be at least 32 bytes long"),
 			"validate private key")
+	}
+}
+
+// ResolvePrivateKey validates the private key configuration, reads the key
+// from Secrets Manager when private_key_arn is set, and truncates it to the
+// 32 bytes AES-256 uses. fleet serve and fleet prepare db both call it, so
+// migrations encrypt with the same key the server decrypts with.
+func (s *ServerConfig) ResolvePrivateKey(ctx context.Context, initFatal func(err error, msg string)) {
+	s.Validate(initFatal)
+
+	if s.PrivateKeySecretArn != "" {
+		privateKey, err := RetrieveSecretsManagerSecret(
+			ctx,
+			s.PrivateKeySecretArn,
+			s.PrivateKeySecretRegion,
+			s.PrivateKeySecretSTSAssumeRoleArn,
+			s.PrivateKeySecretSTSExternalID,
+		)
+		if err != nil {
+			initFatal(err, "retrieve private key from secrets manager")
+		}
+		s.PrivateKey = privateKey
+	}
+
+	s.ValidatePrivateKeyLength(initFatal)
+
+	// Some infra setups generate keys longer than 32 bytes.
+	if len(s.PrivateKey) > 32 {
+		s.PrivateKey = s.PrivateKey[:32]
 	}
 }
 
@@ -1145,7 +1179,7 @@ type MicrosoftCompliancePartnerConfig struct {
 	// ProxyURI is the URI of the Microsoft Compliance Partner proxy (for development/testing).
 	ProxyURI string `yaml:"proxy_uri"`
 	// ClientID is the client ID of Fleet's multi-tenant Entra app, the audience of the
-	// device ID tokens reported by macOS hosts.
+	// device ID tokens reported by macOS and Windows hosts.
 	ClientID string `yaml:"client_id"`
 }
 

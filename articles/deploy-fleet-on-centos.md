@@ -1,6 +1,6 @@
 # Deploy Fleet on CentOS
 
-> **Archived.** While still usable, this guide has not been updated recently. See the [Deploy Fleet](https://fleetdm.com/docs/deploy/deploy-fleet) docs for supported deployment methods.
+> **Archived.** This guide hasn't been updated recently, and some steps may not work with current versions of Fleet. See the [Deploy Fleet](https://fleetdm.com/docs/deploy/deploy-fleet) docs for supported deployment methods.
 
 ![Deploy Fleet on CentOS](../website/assets/images/articles/deploy-fleet-on-centos-800x450@2x.png)
 
@@ -41,13 +41,10 @@ fleet version <version>
 
 ### MySQL
 
-To install the MySQL server files, run the following:
+Fleet requires MySQL 8.0.44 or later. Add the MySQL Yum repository by following MySQL's [Yum repository guide](https://dev.mysql.com/doc/mysql-yum-repo-quick-guide/en/), then install the MySQL server:
 
 ```sh
-wget https://repo.mysql.com/mysql57-community-release-el7.rpm
-sudo rpm -i mysql57-community-release-el7.rpm
-sudo yum update
-sudo yum install mysql-server
+sudo yum install mysql-community-server
 ```
 
 To start the MySQL service:
@@ -69,16 +66,8 @@ When prompted enter in the temporary password from `/var/log/mysqld.log`
 
 Change root password, in this case we will use `toor?Fl33t` as default password validation requires a more complex password.
 
-For MySQL 5.7.6 and newer, use the following command:
-
 ```sh
 mysql> ALTER USER "root"@"localhost" IDENTIFIED BY "toor?Fl33t";
-```
-
-For MySQL 5.7.5 and older, use:
-
-```sh
-mysql> SET PASSWORD FOR "root"@"localhost" = PASSWORD("toor?Fl33t");
 ```
 
 Now issue the command
@@ -96,8 +85,7 @@ mysql> exit
 Stop MySQL and start again
 
 ```sh
-sudo mysqld stop
-sudo systemctl start mysqld
+sudo systemctl restart mysqld
 ```
 
 It's also worth creating a MySQL database for us to use at this point. Run the following to create the `fleet` database in MySQL. Note that you will be prompted for the password you created above.
@@ -143,8 +131,8 @@ Before we can run the server, we need to generate some TLS keying material. If y
 
 ```sh
 openssl req -x509 -newkey rsa:4096 -sha256 -days 3650 -nodes \
-  -keyout /tmp/server.key -out /tmp/server.cert -subj "/CN=SERVER_NAME” \
-  -addext "subjectAltName=DNS:SERVER_NAME”
+  -keyout /tmp/server.key -out /tmp/server.cert -subj "/CN=SERVER_NAME" \
+  -addext "subjectAltName=DNS:SERVER_NAME"
 ```
 
 You should now have two new files in `/tmp`:
@@ -165,7 +153,7 @@ Now we are ready to run the server! We do this via `fleet serve`:
   --mysql_address=127.0.0.1:3306 \
   --mysql_database=fleet \
   --mysql_username=root \
-  --mysql_password=toor \
+  --mysql_password=toor?Fl33t \
   --redis_address=127.0.0.1:6379 \
   --server_cert=/tmp/server.cert \
   --server_key=/tmp/server.key \
@@ -190,13 +178,11 @@ sudo rpm -ivh https://osquery-packages.s3.amazonaws.com/centos7/noarch/osquery-s
 sudo yum install osquery
 ```
 
-You will need to set the osquery enroll secret and osquery server certificate. If you head over to the manage hosts page on your Fleet instance (which should be [https://localhost:8080/hosts/manage](https://localhost:8080/hosts/manage)), you should be able to click "Add New Hosts" and see a modal like the following:
+You will need to set the osquery enroll secret and osquery server certificate. In Fleet, go to **Hosts** > **Add hosts** and open the **Advanced** tab. Learn more in the [enroll hosts guide](https://fleetdm.com/guides/enroll-hosts).
 
-![Add New Host](https://raw.githubusercontent.com/fleetdm/fleet/main/docs/images/add-new-host-modal.png)
+Download your Fleet certificate (`fleet.pem`) and copy it to your CentOS host at `/var/osquery/server.pem`.
 
-If you select "Fetch Fleet Certificate", your browser will download the appropriate file to your downloads directory (to a file probably called `localhost-8080.pem`). Copy this file to your CentOS host at `/var/osquery/server.pem`.
-
-You can also select "Reveal Secret" on that modal and the enrollment secret for your Fleet instance will be revealed. Copy that text and create a file with its contents:
+Then download your enroll secret (`secret.txt`), and create a file on the host with its contents:
 
 ```sh
 echo 'LQWzGg9+/yaxxcBUMY7VruDGsJRYULw8' | sudo tee /var/osquery/enroll_secret
