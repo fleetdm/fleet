@@ -116,22 +116,41 @@ func testWindowsZeroTouchHoldAtEnrollment(t *testing.T, ds *Datastore) {
 
 	t.Run("a second host with the UUID isn't held", func(t *testing.T) {
 		sharedUUID := uuid.NewString()
-		enrollAs := func(osqueryID string) (*fleet.Host, error) {
-			return ds.EnrollOrbit(ctx,
+		enrollAs := func(osqueryID string, hold fleet.WindowsZeroTouchEnrollHold, extra ...fleet.DatastoreEnrollOrbitOption) (*fleet.Host,
+			error,
+		) {
+			return ds.EnrollOrbit(ctx, append([]fleet.DatastoreEnrollOrbitOption{
 				fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: sharedUUID, OsqueryIdentifier: osqueryID, Platform: "windows"}),
 				fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
-				fleet.WithEnrollOrbitWindowsZeroTouchHold(fleet.WindowsZeroTouchEnrollHoldNew),
-			)
+				fleet.WithEnrollOrbitWindowsZeroTouchHold(hold),
+			}, extra...)...)
 		}
-		first, err := enrollAs("zt-first")
+		first, err := enrollAs("zt-first", fleet.WindowsZeroTouchEnrollHoldNew)
 		require.NoError(t, err)
 		// As if its hold check ran before the first host was added. fleetd enrolls again, and that check refuses the hold.
-		_, err = enrollAs("zt-second")
+		_, err = enrollAs("zt-second", fleet.WindowsZeroTouchEnrollHoldNew)
 		require.Error(t, err)
-		tokenOf(first.ID)
+		firstToken := tokenOf(first.ID)
 		var hosts int
 		require.NoError(t, ds.writer(ctx).GetContext(ctx, &hosts, `SELECT COUNT(*) FROM hosts WHERE uuid = ?`, sharedUUID))
 		require.Equal(t, 1, hosts)
+
+		// A host that has the UUID by now doesn't end the first host's hold, but the first host isn't held again.
+		test.NewHost(t, ds, "zt-uuid-later", "", "zt-uuid-later-key", sharedUUID, time.Now(), test.WithPlatform("windows"))
+		enrollAgain := func(hold fleet.WindowsZeroTouchEnrollHold) error {
+			_, err := enrollAs("zt-first", hold, fleet.WithEnrollOrbitOneTimeEnrollSecret(mintOneTimeSecret(t, ds, sharedUUID).ID))
+			return err
+		}
+		require.NoError(t, enrollAgain(fleet.WindowsZeroTouchEnrollHoldNew))
+		require.Equal(t, firstToken, tokenOf(first.ID))
+		acct := newZeroTouchTestIdPAccount(t, ds, "zt-uuid-later@example.com")
+		signedIn, _, err := ds.SignInWindowsZeroTouchHost(ctx, first.ID, firstToken, acct.UUID)
+		require.NoError(t, err)
+		require.True(t, signedIn)
+		require.Error(t, enrollAgain(fleet.WindowsZeroTouchEnrollHoldAfterReset))
+		zt, err := ds.GetWindowsZeroTouchHost(ctx, first.ID)
+		require.NoError(t, err)
+		require.Equal(t, fleet.WindowsZeroTouchSettingUp, zt.Status)
 	})
 
 	t.Run("a host whose setup ended is held again", func(t *testing.T) {
