@@ -149,6 +149,9 @@ type ViewConfig struct {
 	AllowedOrigins []string `json:"allowed_origins,omitempty"`
 	// Close asks the view to close (setup is done).
 	Close bool `json:"close,omitempty"`
+	// Waiting asks the view for its waiting page, also after it showed another: Fleet doesn't hold the host, so no sign-in
+	// page can work. Without it, a view keeps its page while URL is empty, as when fleetd restarts during the sign-in.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 // Client is what zero-touch needs from Fleet.
@@ -596,7 +599,7 @@ func (r *Runner) prepare() error {
 func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 	switch {
 	case cfg == nil || cfg.Status == fleet.WindowsZeroTouchAwaitingSignIn:
-		view := ViewConfig{AllowedOrigins: r.allowedOrigins(cfg)}
+		view := ViewConfig{AllowedOrigins: r.allowedOrigins(cfg), Waiting: cfg == nil && r.notHeld}
 		status := statusWaiting
 		if cfg != nil {
 			view.URL, status = cfg.SignInURL, statusSignIn
