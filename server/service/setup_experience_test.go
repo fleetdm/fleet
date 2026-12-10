@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -944,6 +945,7 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 				}
 				ds.GetMDMWindowsHostConfigStateFunc = tc.primary
 				ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+					require.True(t, ctxdb.IsPrimaryRequired(ctx), "the sign-in may not be on a replica yet")
 					if tc.zeroTouch == "" {
 						return nil, &notFoundError{}
 					}
