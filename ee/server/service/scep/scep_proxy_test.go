@@ -1022,7 +1022,6 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        ptr.String("test-challenge"),
 				Status:                &deliveredStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca",
@@ -1082,7 +1081,6 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        ptr.String("test-challenge"),
 				Status:                &verifiedStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca",
@@ -1108,7 +1106,6 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        ptr.String("test-challenge"),
 				Status:                &deliveredStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca",
@@ -1136,7 +1133,6 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        ptr.String("test-challenge"),
 				Status:                &deliveredStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca", // This CA is not configured
@@ -1164,7 +1160,6 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        ptr.String("valid-challenge"),
 				Status:                &deliveredStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca",
@@ -1198,7 +1193,6 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        ptr.String("valid-challenge"),
 				Status:                &deliveredStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca",
@@ -1254,7 +1248,6 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        new("template-challenge"),
 				Status:                &deliveredStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca",

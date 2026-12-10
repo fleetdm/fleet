@@ -58,7 +58,6 @@ func (ds *Datastore) ListCertificateTemplatesForHosts(ctx context.Context, hostU
 		SELECT
 			hosts.uuid AS host_uuid,
 			certificate_templates.id AS certificate_template_id,
-			host_certificate_templates.fleet_challenge AS fleet_challenge,
 			host_certificate_templates.status AS status,
 			host_certificate_templates.operation_type AS operation_type,
 			COALESCE(BIN_TO_UUID(host_certificate_templates.uuid, true), '') AS uuid,
@@ -78,7 +77,6 @@ func (ds *Datastore) ListCertificateTemplatesForHosts(ctx context.Context, hostU
 		SELECT
 			hct.host_uuid AS host_uuid,
 			hct.certificate_template_id AS certificate_template_id,
-			hct.fleet_challenge AS fleet_challenge,
 			hct.status AS status,
 			hct.operation_type AS operation_type,
 			COALESCE(BIN_TO_UUID(hct.uuid, true), '') AS uuid,
@@ -111,7 +109,6 @@ func (ds *Datastore) GetCertificateTemplateForHost(ctx context.Context, hostUUID
 		SELECT
 			hosts.uuid AS host_uuid,
 			certificate_templates.id AS certificate_template_id,
-			host_certificate_templates.fleet_challenge AS fleet_challenge,
 			host_certificate_templates.status AS status,
 			host_certificate_templates.operation_type AS operation_type,
 			COALESCE(BIN_TO_UUID(host_certificate_templates.uuid, true), '') AS uuid,
@@ -147,7 +144,6 @@ func (ds *Datastore) GetHostCertificateTemplateRecord(ctx context.Context, hostU
 			name,
 			host_uuid,
 			certificate_template_id,
-			fleet_challenge,
 			status,
 			operation_type,
 			detail,
@@ -253,13 +249,12 @@ func (ds *Datastore) BulkInsertHostCertificateTemplates(ctx context.Context, hos
 		return nil
 	}
 
-	const argsCount = 6
+	const argsCount = 5
 
 	const sqlInsert = `
 		INSERT INTO host_certificate_templates (
 			host_uuid,
 			certificate_template_id,
-			fleet_challenge,
 			status,
 			operation_type,
 			name,
@@ -271,8 +266,8 @@ func (ds *Datastore) BulkInsertHostCertificateTemplates(ctx context.Context, hos
 	args := make([]interface{}, 0, len(hostCertTemplates)*argsCount)
 
 	for _, hct := range hostCertTemplates {
-		args = append(args, hct.HostUUID, hct.CertificateTemplateID, hct.FleetChallenge, hct.Status, hct.OperationType, hct.Name)
-		placeholders.WriteString("(?,?,?,?,?,?,UUID_TO_BIN(UUID(), true)),")
+		args = append(args, hct.HostUUID, hct.CertificateTemplateID, hct.Status, hct.OperationType, hct.Name)
+		placeholders.WriteString("(?,?,?,?,?,UUID_TO_BIN(UUID(), true)),")
 	}
 
 	stmt := fmt.Sprintf(sqlInsert, strings.TrimSuffix(placeholders.String(), ","))

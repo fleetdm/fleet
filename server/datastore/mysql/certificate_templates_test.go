@@ -1163,7 +1163,6 @@ func testGetCertificateTemplateForHost(t *testing.T, ds *Datastore) {
 		{
 			HostUUID:              h1.UUID,
 			CertificateTemplateID: ct1.ID,
-			FleetChallenge:        ptr.String("challenge-123"),
 			Status:                fleet.CertificateTemplateDelivered,
 			OperationType:         fleet.MDMOperationTypeInstall,
 		},
@@ -1183,8 +1182,6 @@ func testGetCertificateTemplateForHost(t *testing.T, ds *Datastore) {
 
 				require.Equal(t, h1.UUID, result.HostUUID)
 				require.Equal(t, ct1.ID, result.CertificateTemplateID)
-				require.NotNil(t, result.FleetChallenge)
-				require.Equal(t, "challenge-123", *result.FleetChallenge)
 				require.NotNil(t, result.Status)
 				require.Equal(t, fleet.CertificateTemplateDelivered, *result.Status)
 				require.Equal(t, fleet.CAConfigAssetType(fleet.CATypeCustomSCEPProxy), result.CAType)
@@ -1201,7 +1198,6 @@ func testGetCertificateTemplateForHost(t *testing.T, ds *Datastore) {
 
 				require.Equal(t, h2.UUID, result.HostUUID)
 				require.Equal(t, ct2.ID, result.CertificateTemplateID)
-				require.Nil(t, result.FleetChallenge)
 				require.Nil(t, result.Status)
 				require.Equal(t, fleet.CAConfigAssetType(fleet.CATypeCustomSCEPProxy), result.CAType)
 				require.Equal(t, "Test SCEP CA", result.CAName)
@@ -1275,7 +1271,6 @@ func testGetHostCertificateTemplateRecord(t *testing.T, ds *Datastore) {
 		{
 			HostUUID:              h1.UUID,
 			CertificateTemplateID: ct1.ID,
-			FleetChallenge:        ptr.String("challenge-123"),
 			Status:                fleet.CertificateTemplateDelivered,
 			OperationType:         fleet.MDMOperationTypeInstall,
 			Name:                  "Template1",
@@ -1290,8 +1285,6 @@ func testGetHostCertificateTemplateRecord(t *testing.T, ds *Datastore) {
 
 		require.Equal(t, h1.UUID, result.HostUUID)
 		require.Equal(t, ct1.ID, result.CertificateTemplateID)
-		require.NotNil(t, result.FleetChallenge)
-		require.Equal(t, "challenge-123", *result.FleetChallenge)
 		require.Equal(t, fleet.CertificateTemplateDelivered, result.Status)
 		require.Equal(t, fleet.MDMOperationTypeInstall, result.OperationType)
 	})
@@ -1322,7 +1315,6 @@ func testGetHostCertificateTemplateRecord(t *testing.T, ds *Datastore) {
 			{
 				HostUUID:              h1.UUID,
 				CertificateTemplateID: ct2.ID,
-				FleetChallenge:        ptr.String("challenge-456"),
 				Status:                fleet.CertificateTemplateDelivered,
 				OperationType:         fleet.MDMOperationTypeInstall,
 				Name:                  "Template2",
@@ -1333,7 +1325,6 @@ func testGetHostCertificateTemplateRecord(t *testing.T, ds *Datastore) {
 		// Verify record exists
 		result, err := ds.GetHostCertificateTemplateRecord(ctx, h1.UUID, ct2.ID)
 		require.NoError(t, err)
-		require.Equal(t, "challenge-456", *result.FleetChallenge)
 
 		// Delete the parent certificate_template
 		err = ds.DeleteCertificateTemplate(ctx, ct2.ID)
@@ -1345,7 +1336,6 @@ func testGetHostCertificateTemplateRecord(t *testing.T, ds *Datastore) {
 		require.NotNil(t, result)
 		require.Equal(t, h1.UUID, result.HostUUID)
 		require.Equal(t, ct2.ID, result.CertificateTemplateID)
-		require.Equal(t, "challenge-456", *result.FleetChallenge)
 		require.Equal(t, fleet.CertificateTemplateDelivered, result.Status)
 	})
 }
@@ -1457,7 +1447,7 @@ func testResendHostCertificateTemplate(t *testing.T, ds *Datastore) {
 		// Verify fields are populated before resend
 		record, err := ds.GetHostCertificateTemplateRecord(ctx, h1.UUID, ct1.ID)
 		require.NoError(t, err)
-		require.NotNil(t, record.FleetChallenge)
+		require.NotNil(t, hostCertificateTemplateFleetChallenge(t, ds, h1.UUID, ct1.ID))
 		require.NotNil(t, record.NotValidBefore)
 		require.NotNil(t, record.NotValidAfter)
 		require.NotNil(t, record.Serial)
@@ -1480,7 +1470,7 @@ func testResendHostCertificateTemplate(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		require.Equal(t, fleet.CertificateTemplatePending, updated.Status)
 		require.NotEqual(t, originalUUID, updated.UUID, "UUID should change after resend")
-		require.Nil(t, updated.FleetChallenge, "fleet_challenge should be cleared")
+		require.Nil(t, hostCertificateTemplateFleetChallenge(t, ds, h1.UUID, ct1.ID), "fleet_challenge should be cleared")
 		require.Nil(t, updated.NotValidBefore, "not_valid_before should be cleared")
 		require.Nil(t, updated.NotValidAfter, "not_valid_after should be cleared")
 		require.Nil(t, updated.Serial, "serial should be cleared")

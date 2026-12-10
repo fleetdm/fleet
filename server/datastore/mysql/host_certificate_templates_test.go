@@ -274,7 +274,6 @@ func testListCertificateTemplatesForHosts(t *testing.T, ds *Datastore) {
 		for _, res := range results {
 			require.Equal(t, "test-host-uuid", res.HostUUID)
 			require.NotEmpty(t, res.CertificateTemplateID)
-			require.Nil(t, res.FleetChallenge)
 			require.Nil(t, res.Status)
 		}
 	})
@@ -314,11 +313,9 @@ func testListCertificateTemplatesForHosts(t *testing.T, ds *Datastore) {
 			require.Equal(t, "test-host-uuid", res.HostUUID)
 			require.NotEmpty(t, res.CertificateTemplateID)
 			if res.CertificateTemplateID == setup.template.ID {
-				require.Equal(t, ptr.String("challenge"), res.FleetChallenge)
 				require.Equal(t, &fleet.CertificateTemplateDelivered, res.Status)
 			} else {
 				require.Equal(t, templateTwo.ID, res.CertificateTemplateID)
-				require.Nil(t, res.FleetChallenge)
 				require.Nil(t, res.Status)
 			}
 		}
@@ -412,9 +409,9 @@ func testBulkInsertAndDeleteHostCertificateTemplates(t *testing.T, ds *Datastore
 
 		// Insert host certificate templates
 		hostCerts := []fleet.HostCertificateTemplate{
-			{HostUUID: "host-1", CertificateTemplateID: setup.template.ID, FleetChallenge: ptr.String("challenge-1"), Status: fleet.CertificateTemplateDelivered, OperationType: fleet.MDMOperationTypeInstall},
-			{HostUUID: "host-1", CertificateTemplateID: templateTwo.ID, FleetChallenge: ptr.String("challenge-2"), Status: fleet.CertificateTemplateDelivered, OperationType: fleet.MDMOperationTypeInstall},
-			{HostUUID: "host-2", CertificateTemplateID: setup.template.ID, FleetChallenge: ptr.String("challenge-3"), Status: fleet.CertificateTemplateVerified, OperationType: fleet.MDMOperationTypeInstall},
+			{HostUUID: "host-1", CertificateTemplateID: setup.template.ID, Status: fleet.CertificateTemplateDelivered, OperationType: fleet.MDMOperationTypeInstall},
+			{HostUUID: "host-1", CertificateTemplateID: templateTwo.ID, Status: fleet.CertificateTemplateDelivered, OperationType: fleet.MDMOperationTypeInstall},
+			{HostUUID: "host-2", CertificateTemplateID: setup.template.ID, Status: fleet.CertificateTemplateVerified, OperationType: fleet.MDMOperationTypeInstall},
 		}
 		err = ds.BulkInsertHostCertificateTemplates(ctx, hostCerts)
 		require.NoError(t, err)
@@ -465,8 +462,8 @@ func testBulkInsertAndDeleteHostCertificateTemplates(t *testing.T, ds *Datastore
 
 		// Insert host certificate templates
 		hostCerts := []fleet.HostCertificateTemplate{
-			{HostUUID: "host-1", CertificateTemplateID: setup.template.ID, FleetChallenge: ptr.String("challenge-1"), Status: fleet.CertificateTemplateDelivered, OperationType: fleet.MDMOperationTypeInstall},
-			{HostUUID: "host-1", CertificateTemplateID: templateTwo.ID, FleetChallenge: ptr.String("challenge-2"), Status: fleet.CertificateTemplateDelivered, OperationType: fleet.MDMOperationTypeInstall},
+			{HostUUID: "host-1", CertificateTemplateID: setup.template.ID, Status: fleet.CertificateTemplateDelivered, OperationType: fleet.MDMOperationTypeInstall},
+			{HostUUID: "host-1", CertificateTemplateID: templateTwo.ID, Status: fleet.CertificateTemplateDelivered, OperationType: fleet.MDMOperationTypeInstall},
 		}
 		err = ds.BulkInsertHostCertificateTemplates(ctx, hostCerts)
 		require.NoError(t, err)
@@ -528,9 +525,9 @@ func testDeleteHostCertificateTemplate(t *testing.T, ds *Datastore) {
 
 		// Insert multiple host certificate template records
 		hostCerts := []fleet.HostCertificateTemplate{
-			{HostUUID: "host-1", CertificateTemplateID: setup.template.ID, FleetChallenge: ptr.String("challenge-1"), Status: fleet.CertificateTemplateVerified, OperationType: fleet.MDMOperationTypeRemove, Name: setup.template.Name},
-			{HostUUID: "host-1", CertificateTemplateID: templateTwo.ID, FleetChallenge: ptr.String("challenge-2"), Status: fleet.CertificateTemplateVerified, OperationType: fleet.MDMOperationTypeInstall, Name: templateTwo.Name},
-			{HostUUID: "host-2", CertificateTemplateID: setup.template.ID, FleetChallenge: ptr.String("challenge-3"), Status: fleet.CertificateTemplateVerified, OperationType: fleet.MDMOperationTypeRemove, Name: setup.template.Name},
+			{HostUUID: "host-1", CertificateTemplateID: setup.template.ID, Status: fleet.CertificateTemplateVerified, OperationType: fleet.MDMOperationTypeRemove, Name: setup.template.Name},
+			{HostUUID: "host-1", CertificateTemplateID: templateTwo.ID, Status: fleet.CertificateTemplateVerified, OperationType: fleet.MDMOperationTypeInstall, Name: templateTwo.Name},
+			{HostUUID: "host-2", CertificateTemplateID: setup.template.ID, Status: fleet.CertificateTemplateVerified, OperationType: fleet.MDMOperationTypeRemove, Name: setup.template.Name},
 		}
 		err = ds.BulkInsertHostCertificateTemplates(ctx, hostCerts)
 		require.NoError(t, err)
@@ -710,7 +707,6 @@ func testCreatePendingCertificateTemplatesForExistingHosts(t *testing.T, ds *Dat
 		for _, r := range records {
 			require.NotNil(t, r.Status)
 			require.EqualValues(t, fleet.CertificateTemplatePending, *r.Status)
-			require.Nil(t, r.FleetChallenge)
 		}
 	})
 
@@ -933,7 +929,7 @@ func testCertificateTemplateFullStateMachine(t *testing.T, ds *Datastore) {
 	for _, r := range records {
 		require.NotNil(t, r.Status)
 		require.EqualValues(t, fleet.CertificateTemplateDelivered, *r.Status)
-		require.Nil(t, r.FleetChallenge) // Challenge not created yet
+		require.Nil(t, hostCertificateTemplateFleetChallenge(t, ds, "android-host", r.CertificateTemplateID)) // Challenge not created yet
 	}
 
 	// GetCertificateTemplateStatusesByNameForHosts should return delivered for both (still non-terminal)
@@ -960,12 +956,11 @@ func testCertificateTemplateFullStateMachine(t *testing.T, ds *Datastore) {
 	for _, r := range records {
 		require.NotNil(t, r.Status)
 		require.EqualValues(t, fleet.CertificateTemplateDelivered, *r.Status)
-		require.NotNil(t, r.FleetChallenge)
+		want := challenge2
 		if r.CertificateTemplateID == setup.template.ID {
-			require.Equal(t, challenge1, *r.FleetChallenge)
-		} else {
-			require.Equal(t, challenge2, *r.FleetChallenge)
+			want = challenge1
 		}
+		require.Equal(t, &want, hostCertificateTemplateFleetChallenge(t, ds, "android-host", r.CertificateTemplateID))
 	}
 
 	// Step 6: Transition first cert to verified, leave second as delivered.
@@ -1122,7 +1117,7 @@ func testCreatePendingCertificateTemplatesForNewHost(t *testing.T, ds *Datastore
 		require.Equal(t, fleet.CertificateTemplatePending, *records[0].Status)
 		require.NotNil(t, records[0].OperationType)
 		require.Equal(t, fleet.MDMOperationTypeInstall, *records[0].OperationType)
-		require.Nil(t, records[0].FleetChallenge)
+		require.Nil(t, hostCertificateTemplateFleetChallenge(t, ds, hostUUID, records[0].CertificateTemplateID))
 
 		// Verify stale certificate metadata was cleared
 		var staleFields struct {
@@ -1466,13 +1461,11 @@ func testListCertificateTemplatesForHostsIncludesRemovalAfterTeamTransfer(t *tes
 	host := createEnrolledAndroidHost(t, ctx, ds, uuid.New().String(), &setupA.team.ID)
 
 	// Insert verified certificate from Team A using BulkInsertHostCertificateTemplates
-	challenge := "challenge-a"
 	err := ds.BulkInsertHostCertificateTemplates(ctx, []fleet.HostCertificateTemplate{{
 		HostUUID:              host.UUID,
 		CertificateTemplateID: setupA.template.ID,
 		Status:                fleet.CertificateTemplateVerified,
 		OperationType:         fleet.MDMOperationTypeInstall,
-		FleetChallenge:        &challenge,
 		Name:                  setupA.template.Name,
 	}})
 	require.NoError(t, err)
@@ -1633,13 +1626,11 @@ func testCertificateTemplateReinstalledAfterTransferBackToOriginalTeam(t *testin
 	host := createEnrolledAndroidHost(t, ctx, ds, uuid.New().String(), &setupA.team.ID)
 
 	// Host starts with verified cert in Team A
-	challenge := "challenge-a"
 	err := ds.BulkInsertHostCertificateTemplates(ctx, []fleet.HostCertificateTemplate{{
 		HostUUID:              host.UUID,
 		CertificateTemplateID: setupA.template.ID,
 		Status:                fleet.CertificateTemplateVerified,
 		OperationType:         fleet.MDMOperationTypeInstall,
-		FleetChallenge:        &challenge,
 		Name:                  setupA.template.Name,
 	}})
 	require.NoError(t, err)
@@ -2207,7 +2198,6 @@ func testRetryHostCertificateTemplate(t *testing.T, ds *Datastore) {
 		HostUUID:              host.UUID,
 		CertificateTemplateID: setup.template.ID,
 		Status:                fleet.CertificateTemplateDelivered,
-		FleetChallenge:        &challengeVal,
 		OperationType:         fleet.MDMOperationTypeInstall,
 		Name:                  setup.template.Name,
 	}})
@@ -2260,4 +2250,17 @@ func testRetryHostCertificateTemplate(t *testing.T, ds *Datastore) {
 		require.Equal(t, uint(i+2), record.RetryCount)
 		require.Equal(t, detail, *record.Detail)
 	}
+}
+
+// hostCertificateTemplateFleetChallenge returns the challenge stored for a host's certificate
+// template, or nil if it has none.
+func hostCertificateTemplateFleetChallenge(t *testing.T, ds *Datastore, hostUUID string, certificateTemplateID uint) *string {
+	t.Helper()
+	var challenge *string
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(t.Context(), q, &challenge,
+			`SELECT fleet_challenge FROM host_certificate_templates WHERE host_uuid = ? AND certificate_template_id = ?`,
+			hostUUID, certificateTemplateID)
+	})
+	return challenge
 }

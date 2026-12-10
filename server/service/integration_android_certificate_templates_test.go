@@ -1668,7 +1668,12 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateResend() {
 	require.NoError(t, err)
 	require.Equal(t, fleet.CertificateTemplatePending, updatedRecord.Status)
 	require.NotEqual(t, originalUUID, updatedRecord.UUID, "UUID should change after resend")
-	require.Nil(t, updatedRecord.FleetChallenge, "fleet_challenge should be cleared after resend")
+	var clearedChallenge *string
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &clearedChallenge,
+			`SELECT fleet_challenge FROM host_certificate_templates WHERE host_uuid = ? AND certificate_template_id = ?`, host.UUID, certTemplateID)
+	})
+	require.Nil(t, clearedChallenge, "fleet_challenge should be cleared after resend")
 	require.Nil(t, updatedRecord.NotValidBefore, "not_valid_before should be cleared after resend")
 	require.Nil(t, updatedRecord.NotValidAfter, "not_valid_after should be cleared after resend")
 	require.Nil(t, updatedRecord.Serial, "serial should be cleared after resend")
