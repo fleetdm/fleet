@@ -2,8 +2,6 @@ package main
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -83,17 +81,12 @@ func TestGatedSubsystem(t *testing.T) {
 	})
 }
 
-func TestZeroTouchOsqueryReady(t *testing.T) {
+func TestZeroTouchHoldsSignInScreen(t *testing.T) {
 	no := func() bool { return false }
 	yes := func() bool { return true }
-	nodeKey := filepath.Join(t.TempDir(), "secret-orbit-node-key.txt")
 
-	require.False(t, zeroTouchOsqueryReady(nodeKey, no, no)(), "no node key yet")
-	require.True(t, zeroTouchOsqueryReady(nodeKey, yes, no)())
-	require.True(t, zeroTouchOsqueryReady(nodeKey, no, yes)(), "zero-touch ended without enrolling")
-
-	require.NoError(t, os.WriteFile(nodeKey, []byte(" \n"), 0o600))
-	require.False(t, zeroTouchOsqueryReady(nodeKey, no, no)(), "orbit enrolls again over a blank key")
-	require.NoError(t, os.WriteFile(nodeKey, []byte("key\n"), 0o600))
-	require.True(t, zeroTouchOsqueryReady(nodeKey, no, no)(), "enrolled before a restart")
+	require.False(t, zeroTouchHoldsSignInScreen(false, no), "not a zero-touch device")
+	require.False(t, zeroTouchHoldsSignInScreen(true, nil), "zero-touch didn't start")
+	require.True(t, zeroTouchHoldsSignInScreen(true, no))
+	require.False(t, zeroTouchHoldsSignInScreen(true, yes), "zero-touch released the sign-in screen")
 }

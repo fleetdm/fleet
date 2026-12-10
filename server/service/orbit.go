@@ -471,9 +471,20 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 		isEndUserAuthRequired = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
 	}
+	var zeroTouchRefusal string
+	switch {
+	case !hostInfo.WindowsZeroTouch:
+	case hostInfo.Platform != "windows":
+		zeroTouchRefusal = "not a windows host"
 	// MySQL matches a whitespace-only UUID to an empty one, so it counts as missing.
-	windowsZeroTouch := hostInfo.WindowsZeroTouch && hostInfo.Platform == "windows" && strings.TrimSpace(hostInfo.HardwareUUID) != "" &&
-		appConfig.MDM.WindowsEnabledAndConfigured && license.IsPremium(ctx)
+	case strings.TrimSpace(hostInfo.HardwareUUID) == "":
+		zeroTouchRefusal = "no hardware uuid"
+	case !appConfig.MDM.WindowsEnabledAndConfigured:
+		zeroTouchRefusal = "windows mdm is off"
+	case !license.IsPremium(ctx):
+		zeroTouchRefusal = "fleet premium is required"
+	}
+	windowsZeroTouch := hostInfo.WindowsZeroTouch && zeroTouchRefusal == ""
 
 	var hostCreated, agentEnrolledBefore bool
 	enrollOpts := append([]fleet.DatastoreEnrollOrbitOption{
@@ -504,15 +515,17 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 	// is held, which is a new host, one that never reported osquery, or one back from a reset. Otherwise anyone with an enroll
 	// secret and a host's UUID could hold a managed host.
 	if windowsZeroTouch {
-		windowsZeroTouch, err = svc.ds.WindowsZeroTouchHoldAllowed(ctx, hostInfo, appConfig.MDM.EnabledAndConfigured, windowsResetDone)
+		windowsZeroTouch, zeroTouchRefusal, err = svc.ds.WindowsZeroTouchHoldAllowed(ctx, hostInfo, appConfig.MDM.EnabledAndConfigured,
+			windowsResetDone)
 		if err != nil {
 			recordErrorDetail(ctx, err)
 			return "", fleet.OrbitError{Message: "failed to check windows zero-touch hold"}
 		}
-		if !windowsZeroTouch {
-			svc.logger.WarnContext(ctx, "ignoring windows zero-touch request from a host that isn't in windows setup",
-				"host_uuid", hostInfo.HardwareUUID)
-		}
+	}
+	// fleetd then waits at the Windows sign-in screen, and the reason says how IT gets the device going again.
+	if hostInfo.WindowsZeroTouch && !windowsZeroTouch {
+		svc.logger.WarnContext(ctx, "not holding windows zero-touch host for the sign-in screen", "host_uuid", hostInfo.HardwareUUID,
+			"reason", zeroTouchRefusal)
 	}
 
 	if windowsZeroTouch {

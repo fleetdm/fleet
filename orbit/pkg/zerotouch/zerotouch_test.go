@@ -517,11 +517,30 @@ func TestRunnerSignInPageKeptWhenOnlyTheErrorChanges(t *testing.T) {
 }
 
 func TestRunnerCanceled(t *testing.T) {
+	const signInURL = "https://fleet.example.com/mdm/sso"
 	h := newHarness(t)
 	h.toSignIn()
-	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"})
+	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: signInURL})
 	h.step()
 
+	// Before the IdP sign-in, nobody could sign in without the gate, so it waits until the hold resumes: Windows MDM turned
+	// back on, or Premium again, in a fleet that requires end user authentication.
+	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
+	h.step()
+	require.Equal(t, PhaseSignIn, h.phase())
+	require.Empty(t, h.viewConfig().URL, "the waiting page")
+	require.False(t, h.runner.SignInScreenReleased())
+	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: signInURL})
+	h.step()
+	require.Equal(t, signInURL, h.viewConfig().URL)
+
+	// After it, setup ends.
+	h.config(&fleet.OrbitWindowsZeroTouch{
+		Status:  fleet.WindowsZeroTouchSettingUp,
+		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
+	})
+	h.step()
+	require.Equal(t, PhaseSetup, h.phase())
 	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
 	h.step()
 	require.Equal(t, PhaseDone, h.phase())
@@ -545,38 +564,112 @@ func TestRunnerCanceled(t *testing.T) {
 }
 
 func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
+	const signInURL = "https://fleet.example.com/mdm/sso"
 	for _, tc := range []struct {
 		name string
 		tell func(h *harness)
 	}{
-		// The fleet doesn't have zero-touch on.
+		// The fleet doesn't have zero-touch on, or Fleet won't hold a host it already knows.
 		{name: "config without zero-touch", tell: func(h *harness) { require.NoError(h.t, h.runner.Run(&fleet.OrbitConfig{})) }},
 		// No config comes: Fleet only asks a host it doesn't hold for end user authentication.
 		{name: "enrollment needs end user authentication", tell: func(h *harness) { h.runner.FleetWontHold() }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newHarness(t)
-			h.toSignIn()
-			h.step()
-			require.Equal(t, PhaseSignIn, h.phase(), "no answer from Fleet yet: the gate stays")
-			require.False(t, h.runner.SignInScreenReleased())
+			wait := func(t *testing.T) *harness {
+				h := newHarness(t)
+				h.toSignIn()
+				h.step()
+				require.False(t, h.runner.OsqueryMayStart(), "no answer from Fleet yet")
 
-			tc.tell(h)
-			h.sys.enrollmentID = "ENROLLMENT-1"
-			h.step()
-			require.Equal(t, PhaseDone, h.phase())
-			require.True(t, h.runner.SignInScreenReleased())
-			require.True(t, h.step(), "finished without moving the enrollment, which Fleet would refuse")
-			require.True(t, h.sys.removed)
-			require.Empty(t, h.client.results)
-			require.Zero(t, h.sys.bindCalls)
-			require.Empty(t, h.client.accountReports)
-			// Its regular setup experience runs after the restart, now that Decide says no.
-			require.Equal(t, 1, h.restarts)
-			require.Equal(t, 0, h.client.initCalls)
-			active, err := Decide(h.root, true, h.sys)
-			require.NoError(t, err)
-			require.False(t, active)
+				// The setup account is retired, so taking the gate down would leave nobody able to sign in.
+				tc.tell(h)
+				h.sys.enrollmentID = "ENROLLMENT-1"
+				h.step()
+				h.step()
+				require.Equal(t, PhaseSignIn, h.phase())
+				require.Empty(t, h.viewConfig().URL, "the waiting page")
+				require.Equal(t, statusWaiting, h.signInState().Status)
+				require.False(t, h.runner.SignInScreenReleased())
+				require.False(t, h.runner.OsqueryMayStart(), "osquery enrolling first would keep Fleet from holding the host")
+				require.False(t, h.sys.removed)
+				require.Zero(t, h.sys.bindCalls, "Fleet would refuse the enrollment")
+				require.Zero(t, h.restarts)
+				return h
+			}
+
+			t.Run("during Windows setup", func(t *testing.T) {
+				h := newHarness(t)
+				require.NoError(t, os.MkdirAll(h.components, 0o700))
+				h.sys.consoleUser = `DESKTOP-1\defaultuser0`
+				h.step()
+				tc.tell(h)
+				h.step()
+				require.Equal(t, PhasePreparing, h.phase())
+				require.False(t, h.runner.SignInScreenReleased())
+				require.False(t, h.sys.removed)
+				h.sys.inSetup, h.sys.signInScreenUp, h.sys.consoleUser = false, true, ""
+				h.step()
+				h.step()
+				require.Equal(t, PhaseSignIn, h.phase())
+				require.Empty(t, h.viewConfig().URL, "the waiting page")
+			})
+
+			t.Run("someone signed in during Windows setup", func(t *testing.T) {
+				h := newHarness(t)
+				require.NoError(t, os.MkdirAll(h.components, 0o700))
+				h.step()
+				// For example an Entra user after Autopilot: the device has an account without zero-touch.
+				h.sys.inSetup, h.sys.consoleUser = false, `AzureAD\JaneDoe`
+				tc.tell(h)
+				h.step()
+				require.Equal(t, PhaseDone, h.phase())
+				require.True(t, h.runner.SignInScreenReleased())
+				require.True(t, h.runner.OsqueryMayStart())
+				require.True(t, h.step())
+				require.True(t, h.sys.removed)
+			})
+
+			t.Run("held, then deleted in Fleet", func(t *testing.T) {
+				h := newHarness(t)
+				h.toSignIn()
+				h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: signInURL})
+				h.step()
+				require.Equal(t, signInURL, h.viewConfig().URL)
+				tc.tell(h)
+				h.step()
+				require.Equal(t, PhaseSignIn, h.phase())
+				require.Empty(t, h.viewConfig().URL, "a sign-in would fail for a host Fleet no longer holds")
+				require.False(t, h.runner.SignInScreenReleased())
+			})
+
+			t.Run("IT deletes the host", func(t *testing.T) {
+				h := wait(t)
+				// fleetd enrolls again and Fleet holds it.
+				h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: signInURL})
+				h.step()
+				require.Equal(t, PhaseSignIn, h.phase())
+				require.Equal(t, signInURL, h.viewConfig().URL)
+				require.Equal(t, statusSignIn, h.signInState().Status)
+				require.True(t, h.runner.OsqueryMayStart())
+				require.True(t, h.newRunner().OsqueryMayStart(), "after a restart too")
+			})
+
+			t.Run("Ctrl+Shift+X", func(t *testing.T) {
+				h := wait(t)
+				h.breakOut()
+				h.step()
+				require.Equal(t, PhaseDone, h.phase())
+				require.True(t, h.runner.SignInScreenReleased())
+				require.True(t, h.runner.OsqueryMayStart())
+				require.True(t, h.step(), "finished without moving the enrollment, which Fleet would refuse")
+				require.True(t, h.sys.removed)
+				require.Empty(t, h.client.results)
+				require.Zero(t, h.sys.bindCalls)
+				require.Empty(t, h.client.accountReports)
+				active, err := Decide(h.root, true, h.sys)
+				require.NoError(t, err)
+				require.False(t, active)
+			})
 		})
 	}
 }
@@ -1377,7 +1470,8 @@ func TestRunnerEndEarlyRestartsFleetd(t *testing.T) {
 			h.toSignIn()
 			h.sys.enrollmentID = "ENROLLMENT-1"
 			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn})
-			if tc.setupStarted {
+			switch {
+			case tc.setupStarted:
 				h.config(&fleet.OrbitWindowsZeroTouch{
 					Status:  fleet.WindowsZeroTouchSettingUp,
 					EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -1388,7 +1482,15 @@ func TestRunnerEndEarlyRestartsFleetd(t *testing.T) {
 				h.step()
 				h.step()
 				require.Equal(t, PhaseSetup, h.phase())
-			} else {
+			case !tc.breakOut:
+				// Canceled before the IdP sign-in waits (TestRunnerCanceled), so this is right after it.
+				h.config(&fleet.OrbitWindowsZeroTouch{
+					Status:  fleet.WindowsZeroTouchSettingUp,
+					EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
+				})
+				h.step()
+				require.Equal(t, PhaseSetup, h.phase())
+			default:
 				h.step()
 			}
 			if tc.breakOut {
@@ -1403,6 +1505,7 @@ func TestRunnerEndEarlyRestartsFleetd(t *testing.T) {
 			// A restart before the cleanup keeps the reason, and Fleet still isn't told setup completed.
 			h.runner = h.newRunner()
 			require.NotNil(t, h.runner)
+			require.True(t, h.runner.SignInScreenReleased(), "before its first step")
 			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn})
 			require.True(t, h.step())
 			require.Equal(t, tc.wantSignIn, h.signInState())
@@ -1450,7 +1553,7 @@ func TestRunnerStateCantBeAccessed(t *testing.T) {
 		dir := filepath.Join(h.root, dirName)
 		require.NoError(t, os.Chmod(dir, 0o500))       //nolint:gosec // a directory needs its execute bit
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // a directory needs its execute bit
-		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
+		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCompleted})
 		_, err := h.runner.step(h.now)
 		require.Error(t, err)
 		require.True(t, h.sys.removed, "the credential provider goes anyway")

@@ -146,12 +146,38 @@ type NotificationQuieter interface {
 // the window will be re-opened after this interval.
 const ssoWindowReopenInterval = 5 * time.Minute
 
+// ErrSSOWindowNotOpened is what the function set with SetOpenSSOWindowFunc returns when the end user authenticates somewhere
+// else for now. It isn't a failure, and the client asks again at the next retry.
+var ErrSSOWindowNotOpened = errors.New("sso window not opened")
+
 // unauthenticatedReenrollGracePeriod is how long authenticated requests must keep failing with a 401 before orbit re-enrolls.
 // It is a var (not a const) so tests can shorten it.
 var unauthenticatedReenrollGracePeriod = 45 * time.Second
 
 func (oc *OrbitClient) SetOpenSSOWindowFunc(f func() error) {
 	oc.openSSOWindow = f
+}
+
+// openSSOWindowIfDue opens the SSO window unless it was opened less than ssoWindowReopenInterval ago. It returns false if that
+// failed.
+func (oc *OrbitClient) openSSOWindowIfDue() bool {
+	if !oc.lastSSOWindowOpen.IsZero() && time.Since(oc.lastSSOWindowOpen) < ssoWindowReopenInterval {
+		return true
+	}
+	if oc.openSSOWindow == nil {
+		log.Error().Msg("SSO window open function not set")
+		return false
+	}
+	log.Debug().Msg("opening SSO window")
+	switch err := oc.openSSOWindow(); {
+	case errors.Is(err, ErrSSOWindowNotOpened):
+	case err != nil:
+		log.Error().Err(err).Msg("opening SSO window")
+		return false
+	default:
+		oc.lastSSOWindowOpen = time.Now()
+	}
+	return true
 }
 
 // SetEnrollSecretRefresher sets a function consulted before every enroll attempt for a newer enroll secret.
@@ -884,18 +910,8 @@ func (oc *OrbitClient) getNodeKeyOrEnroll() (string, error) {
 				if oc.onEndUserAuthRequired != nil {
 					oc.onEndUserAuthRequired()
 				}
-				if oc.lastSSOWindowOpen.IsZero() || time.Since(oc.lastSSOWindowOpen) >= ssoWindowReopenInterval {
-					if oc.openSSOWindow == nil {
-						log.Error().Msg("SSO window open function not set")
-						return retry.ErrorOutcomeNormalRetry
-					}
-					log.Debug().Msg("opening SSO window")
-					openWindowErr := oc.openSSOWindow()
-					if openWindowErr != nil {
-						log.Error().Err(openWindowErr).Msg("opening SSO window")
-						return retry.ErrorOutcomeNormalRetry
-					}
-					oc.lastSSOWindowOpen = time.Now()
+				if !oc.openSSOWindowIfDue() {
+					return retry.ErrorOutcomeNormalRetry
 				}
 				// Sleep for 20 seconds, making the total retry interval 30 seconds
 				time.Sleep(20 * time.Second)

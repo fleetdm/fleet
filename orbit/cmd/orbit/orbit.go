@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	fleetclient "github.com/fleetdm/fleet/v4/client"
@@ -1459,11 +1460,23 @@ func orbitAction(c *cli.Context) error {
 		return fmt.Errorf("error new orbit client: %w", err)
 	}
 
+	// Registered further down, before anything enrolls the client.
+	var zeroTouchRunner atomic.Pointer[zerotouch.Runner]
+
 	// Set the function that will be called to open the SSO window if an enroll
 	// request returns an "end user authentication required" error.
 	orbitClient.SetOpenSSOWindowFunc(func() error {
-		err = openBrowserWindow(fleetURL + "/mdm/sso?initiator=" + fleet.SSOInitiatorOrbitSetupExperience + "&host_uuid=" + orbitHostInfo.HardwareUUID)
-		if err != nil {
+		var released func() bool
+		if r := zeroTouchRunner.Load(); r != nil {
+			released = r.SignInScreenReleased
+		}
+		// The end user signs in on the sign-in screen instead, and a browser would open over Windows setup.
+		if zeroTouchHoldsSignInScreen(windowsZeroTouch, released) {
+			log.Debug().Msg("windows zero-touch holds the sign-in screen, not opening a browser for end user authentication")
+			return fleetclient.ErrSSOWindowNotOpened
+		}
+		if err := openBrowserWindow(fleetURL + "/mdm/sso?initiator=" + fleet.SSOInitiatorOrbitSetupExperience + "&host_uuid=" +
+			orbitHostInfo.HardwareUUID); err != nil {
 			return fmt.Errorf("opening browser: %w", err)
 		}
 		return nil
@@ -1515,7 +1528,6 @@ func orbitAction(c *cli.Context) error {
 	// sign-in screen's gate goes up and the setup account's password stops working also while Fleet is slow or unreachable.
 	// On every Windows device: the runner also resumes cleanup that a restart interrupted, even if fleetd was reinstalled
 	// without the zero-touch flag since. It does nothing on a device that never ran zero-touch.
-	var zeroTouchRunner *zerotouch.Runner
 	if runtime.GOOS == "windows" {
 		setupPageURL := func() (string, error) {
 			token, err := trw.Read()
@@ -1527,7 +1539,7 @@ func orbitAction(c *cli.Context) error {
 		}
 		if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
 			func(r *zerotouch.Runner) {
-				zeroTouchRunner = r
+				zeroTouchRunner.Store(r)
 				orbitClient.RegisterConfigReceiver(r)
 				orbitClient.SetOnEndUserAuthRequired(r.FleetWontHold)
 			}, setupPageURL, orbitClient.TriggerOrbitRestart,
@@ -1788,14 +1800,14 @@ func orbitAction(c *cli.Context) error {
 	if err != nil {
 		return fmt.Errorf("create osquery runner: %w", err)
 	}
-	// During Windows zero-touch, osquery and its extension wait for orbit to enroll: Fleet holds a host only if orbit enrolls it
-	// first, and osquery enrolling first marks the host as already set up. A network that comes up during Windows setup lets
-	// both race.
+	// During Windows zero-touch, osquery and its extension wait until Fleet holds the host: osquery enrolling first marks the host
+	// as already set up, so Fleet wouldn't hold it. A network that comes up during Windows setup lets both race, and a host Fleet
+	// doesn't hold yet enrolls again once IT deletes it there.
 	gateOsquery := func(_ string, s subSystem) subSystem { return s }
-	if windowsZeroTouch && zeroTouchRunner != nil {
-		ready := zeroTouchOsqueryReady(filepath.Join(c.String("root-dir"), constant.OrbitNodeKeyFileName),
-			orbitClient.Enrolled, zeroTouchRunner.SignInScreenReleased)
-		gateOsquery = func(name string, s subSystem) subSystem { return newGatedSubsystem(name, s, ready, time.Second) }
+	if zr := zeroTouchRunner.Load(); windowsZeroTouch && zr != nil {
+		gateOsquery = func(name string, s subSystem) subSystem {
+			return newGatedSubsystem(name, s, zr.OsqueryMayStart, time.Second)
+		}
 	}
 	addSubsystem(&g, "osqueryd runner", gateOsquery("osqueryd runner", r))
 

@@ -96,6 +96,12 @@ func truncate(s string, n int) string {
 }
 
 // sameAccount compares a signed-in user name, which may be DOMAIN\name, with a local account name.
+// setupOrFleetAccount reports whether a signed-in account is Windows setup's or one of fleetd's, none of which the device's user
+// can sign in with.
+func setupOrFleetAccount(signedIn string) bool {
+	return sameAccount(signedIn, "defaultuser0") || sameAccount(signedIn, SetupAccountName) || sameAccount(signedIn, ViewAccountName)
+}
+
 func sameAccount(signedIn, username string) bool {
 	if i := strings.LastIndex(signedIn, `\`); i >= 0 {
 		signedIn = signedIn[i+1:]
