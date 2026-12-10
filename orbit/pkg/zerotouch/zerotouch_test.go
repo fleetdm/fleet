@@ -35,12 +35,15 @@ type fakeSystem struct {
 	viewAccount      bool
 	viewAccountGone  bool
 	shiftF10Allowed  bool
+	shiftF10Err      error
 	brokers          []*fakeProcess
 	prewarms         int
 	bindCalls        int
 	installErr       error
 	removeErr        error
 	setupInProgressE error
+	emulated         bool
+	emulatedErr      error
 	prepareViewErr   error
 	// prewarmRunning keeps the prewarm running until the test sets it to exited.
 	prewarmRunning bool
@@ -55,6 +58,7 @@ type fakeSystem struct {
 }
 
 func (s *fakeSystem) SetupInProgress() (bool, error) { return s.inSetup, s.setupInProgressE }
+func (s *fakeSystem) RunsEmulated() (bool, error)    { return s.emulated, s.emulatedErr }
 func (s *fakeSystem) SignInScreenUp() bool           { return s.signInScreenUp }
 func (s *fakeSystem) ConsoleUser() string            { return s.consoleUser }
 func (s *fakeSystem) InstallCredentialProvider(componentsDir, dir string) error {
@@ -100,7 +104,13 @@ func (s *fakeSystem) BindMDMEnrollmentToSystem() (string, error) {
 	s.bindCalls++
 	return s.enrollmentID, nil
 }
-func (s *fakeSystem) AllowShiftF10() error { s.shiftF10Allowed = true; return nil }
+func (s *fakeSystem) AllowShiftF10() error {
+	if s.shiftF10Err != nil {
+		return s.shiftF10Err
+	}
+	s.shiftF10Allowed = true
+	return nil
+}
 
 func (s *fakeSystem) ChangeSetupAccountPassword() (bool, error) {
 	if s.setupAccountPasswordErr != nil {
@@ -279,9 +289,11 @@ func (h *harness) toSignIn() {
 func TestDecide(t *testing.T) {
 	t.Run("not requested", func(t *testing.T) {
 		root := t.TempDir()
-		active, err := Decide(root, false, &fakeSystem{inSetup: true})
+		sys := &fakeSystem{inSetup: true}
+		active, err := Decide(root, false, sys)
 		require.NoError(t, err)
 		require.False(t, active)
+		require.False(t, sys.shiftF10Allowed, "only the zero-touch package turns Shift+F10 off")
 		r, err := NewRunner(Options{RootDir: root}, &fakeClient{}, &fakeSystem{})
 		require.NoError(t, err)
 		require.Nil(t, r)
@@ -289,13 +301,52 @@ func TestDecide(t *testing.T) {
 
 	t.Run("installed after windows setup", func(t *testing.T) {
 		root := t.TempDir()
-		active, err := Decide(root, true, &fakeSystem{inSetup: false})
+		sys := &fakeSystem{inSetup: false}
+		active, err := Decide(root, true, sys)
 		require.NoError(t, err)
 		require.False(t, active)
+		require.True(t, sys.shiftF10Allowed, "no zero-touch run will remove the package's Shift+F10 file")
 		// The decision sticks, even if a later start sees Windows setup (it can't, but the flag could change).
-		active, err = Decide(root, true, &fakeSystem{inSetup: true})
+		sys = &fakeSystem{inSetup: true}
+		active, err = Decide(root, true, sys)
 		require.NoError(t, err)
 		require.False(t, active)
+		require.True(t, sys.shiftF10Allowed, "removed at every start, in case it failed before")
+	})
+
+	t.Run("x64 package on an Arm device", func(t *testing.T) {
+		root := t.TempDir()
+		sys := &fakeSystem{inSetup: true, emulated: true}
+		active, err := Decide(root, true, sys)
+		require.NoError(t, err)
+		require.False(t, active, "the sign-in screen can't load the x64 components")
+		require.True(t, sys.shiftF10Allowed, "no zero-touch run will remove the package's Shift+F10 file")
+	})
+
+	t.Run("processor check fails", func(t *testing.T) {
+		active, err := Decide(t.TempDir(), true, &fakeSystem{inSetup: true, emulatedErr: errors.New("not found")})
+		require.NoError(t, err)
+		require.True(t, active)
+	})
+
+	t.Run("shift+f10 can't be allowed", func(t *testing.T) {
+		root := t.TempDir()
+		_, err := Decide(root, true, &fakeSystem{shiftF10Err: errors.New("access denied")})
+		require.ErrorContains(t, err, "access denied")
+		st, err := readState(filepath.Join(root, dirName))
+		require.NoError(t, err)
+		require.Equal(t, PhaseInactive, st.Phase, "the decision is kept, and the next start tries again")
+	})
+
+	t.Run("package reinstalled after a finished setup", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, writeJSON(filepath.Join(root, dirName, stateFile),
+			State{Phase: PhaseDone, SetupAccountDeleted: true, Finished: true}))
+		sys := &fakeSystem{}
+		active, err := Decide(root, true, sys)
+		require.NoError(t, err)
+		require.False(t, active)
+		require.True(t, sys.shiftF10Allowed, "the reinstalled package's Shift+F10 file goes")
 	})
 
 	t.Run("windows setup check fails", func(t *testing.T) {
@@ -305,9 +356,11 @@ func TestDecide(t *testing.T) {
 
 	t.Run("during windows setup", func(t *testing.T) {
 		root := t.TempDir()
-		active, err := Decide(root, true, &fakeSystem{inSetup: true})
+		sys := &fakeSystem{inSetup: true}
+		active, err := Decide(root, true, sys)
 		require.NoError(t, err)
 		require.True(t, active)
+		require.False(t, sys.shiftF10Allowed, "Shift+F10 stays off during windows setup")
 		active, err = Decide(root, false, &fakeSystem{})
 		require.NoError(t, err)
 		require.True(t, active, "a started setup continues")
@@ -466,12 +519,14 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 	h.toSignIn()
 	h.step()
 	require.Equal(t, PhaseSignIn, h.phase(), "no answer from Fleet yet: the gate stays")
+	require.False(t, h.runner.SignInScreenReleased())
 
 	// Fleet answered without zero-touch config: the fleet doesn't have it on, so the gate comes down.
 	require.NoError(t, h.runner.Run(&fleet.OrbitConfig{}))
 	h.sys.enrollmentID = "ENROLLMENT-1"
 	h.step()
 	require.Equal(t, PhaseDone, h.phase())
+	require.True(t, h.runner.SignInScreenReleased())
 	require.True(t, h.step(), "finished without moving the enrollment, which Fleet would refuse")
 	require.True(t, h.sys.removed)
 	require.Empty(t, h.client.results)
@@ -528,6 +583,7 @@ func TestRunnerNoWebViewRuntime(t *testing.T) {
 	h.step()
 	require.Equal(t, PhaseDone, h.phase(), "no gate without a sign-in page")
 	require.Empty(t, h.sys.brokers)
+	require.True(t, h.runner.SignInScreenReleased())
 }
 
 func TestRunnerRequiredInstallFailed(t *testing.T) {
@@ -1107,12 +1163,14 @@ func TestRunnerBreakOutWhilePreparing(t *testing.T) {
 		_, err := h.runner.step(h.now)
 		require.Error(t, err)
 		require.Len(t, h.sys.brokers, 1, "Ctrl+Shift+X works in case part of the gate is up")
+		require.False(t, h.runner.SignInScreenReleased())
 
 		h.breakOut()
 		h.sys.brokers[0].exited = true
 		h.step()
 		require.Equal(t, PhaseDone, h.phase())
 		require.Equal(t, SignInState{Phase: PhaseDone, Status: statusBrokeOut}, h.signInState())
+		require.True(t, h.runner.SignInScreenReleased(), "osquery no longer waits for orbit to enroll")
 	})
 
 	t.Run("not while the prewarm runs", func(t *testing.T) {
@@ -1202,6 +1260,7 @@ func TestRunnerEndEarlyRestartsFleetd(t *testing.T) {
 			}
 			h.step()
 			require.Equal(t, PhaseDone, h.phase())
+			require.True(t, h.runner.SignInScreenReleased())
 
 			// A restart before the cleanup keeps the reason, and Fleet still isn't told setup completed.
 			h.runner = h.newRunner()
