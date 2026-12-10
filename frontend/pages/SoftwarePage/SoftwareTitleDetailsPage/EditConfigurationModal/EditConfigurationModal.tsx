@@ -132,6 +132,7 @@ const EditConfigurationModal = ({
         await softwareAPI.editSoftwarePackage({
           data: buildSubmitPayload(),
           softwareId,
+          packageId: softwareInstaller.id,
           teamId,
         });
       } else {
@@ -139,6 +140,7 @@ const EditConfigurationModal = ({
         await softwareAPI.editAppStoreApp(
           softwareId,
           teamId,
+          softwareInstaller.id,
           buildSubmitPayload()
         );
       }
@@ -193,14 +195,15 @@ const EditConfigurationModal = ({
           <CustomLink
             newTab
             text="Learn more"
-            url={`${LEARN_MORE_ABOUT_BASE_LINK}/ios-software-managed-configuration`}
+            url={`${LEARN_MORE_ABOUT_BASE_LINK}/app-managed-configuration`}
           />
         </div>
       );
     }
     return (
       <div className={`${baseClass}__help-text`}>
-        The Android app&apos;s configuration in JSON format.{" "}
+        Customize end user experience, grant permissions, or enable auto
+        updates. Changes update the app on all hosts in scope.{" "}
         <CustomLink
           newTab
           text="Learn more"

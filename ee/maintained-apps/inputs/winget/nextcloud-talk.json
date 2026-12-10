@@ -1,0 +1,11 @@
+{
+  "name": "Nextcloud Talk Desktop",
+  "slug": "nextcloud-talk/windows",
+  "package_identifier": "Nextcloud.Talk",
+  "unique_identifier": "Nextcloud Talk (Machine - MSI)",
+  "open_process_names": ["nextcloud talk.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Communication"]
+}

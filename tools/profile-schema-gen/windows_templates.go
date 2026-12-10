@@ -15,7 +15,7 @@ import (
 
 // windowsTemplatesPath is the profile generator's third-party ADMX template data. It's in this repo,
 // so it's read locally and pinned by sha256; no network.
-const windowsTemplatesPath = "website/profile-generator/schema/windows-admx-templates.json"
+const windowsTemplatesPath = "pkg/profilegenerator/schema/windows-admx-templates.json"
 
 const admxPolicyRoot = "./Device/Vendor/MSFT/Policy/Config/"
 
