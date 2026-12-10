@@ -611,6 +611,9 @@ func TestExtractMaintainedAppVersionWhenLatest(t *testing.T) {
 	dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_BASE_URL", manifestServer.URL, t)
 
 	svc := newTestService(t, ds)
+	svc.softwareInstallStore = &mocksoftware.SoftwareInstallerStore{
+		ExistsFunc: func(context.Context, string) (bool, error) { return true, nil },
+	}
 
 	authCtx := authz_ctx.AuthorizationContext{}
 	ctx := authz_ctx.NewContext(context.Background(), &authCtx)
