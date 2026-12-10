@@ -739,7 +739,7 @@ def patch_policy_matcher(platform, query):
         return None
     # One test per name condition: name = '…', name IN ('…', …), or name LIKE '…'.
     tests = [lambda n, e=unquote(e): n == e for e in re.findall(r"\bname\s*=\s*" + SQL_STRING, query, re.I)]
-    for group in re.findall(r"\bname\s+IN\s*\(((?:\s*'(?:[^']|'')*'\s*,?)+)\s*\)", query, re.I):
+    for group in re.findall(r"\bname\s+IN\s*\(\s*('(?:[^']|'')*'(?:\s*,\s*'(?:[^']|'')*')*)\s*\)", query, re.I):
         tests.append(lambda n, names={unquote(x) for x in re.findall(SQL_STRING, group)}: n in names)
     unlike = []
     for negated, s in re.findall(r"\bname\s+(NOT\s+)?LIKE\s+" + SQL_STRING, query, re.I):

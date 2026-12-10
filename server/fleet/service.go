@@ -1192,7 +1192,7 @@ type Service interface {
 	// TriggerCronSchedule attempts to trigger an ad-hoc run of the named cron schedule.
 	TriggerCronSchedule(ctx context.Context, name string) error
 
-	// TriggerPolicyMembershipCleanup starts the cleanup of the policy results that a policy change invalidated. It
+	// TriggerPolicyMembershipCleanup starts the cleanup of the policy results that a policy change or delete invalidated. It
 	// is for internal use after such a change, so it does no authorization, and only logs a failure.
 	TriggerPolicyMembershipCleanup(ctx context.Context)
 
@@ -1303,7 +1303,7 @@ type Service interface {
 	UpdateMDMConfigProfile(ctx context.Context, profileUUID string, profileName string, profile []byte, labelsInclude []string, labelsMembershipMode MDMLabelsMode, labelsExcludeAny []string, activation optjson.Slice[byte], description *string, selfService, hidden *bool) error
 
 	// ListMDMConfigProfiles returns a list of paginated configuration profiles.
-	ListMDMConfigProfiles(ctx context.Context, teamID *uint, opt ListOptions) ([]*MDMConfigProfilePayload, *PaginationMetadata, error)
+	ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter MDMConfigProfileLabelFilter, opt ListOptions) ([]*MDMConfigProfilePayload, *PaginationMetadata, error)
 
 	// BatchSetMDMProfiles replaces the custom Windows/macOS/Android profiles for a specified
 	// team or for hosts with no team.

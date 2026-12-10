@@ -53,12 +53,8 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 		switch {
 		case len(artifact.App) > 0:
 			sb.Write("# copy to the applications folder")
-			// Quit the app before installing if it's running, and track state for relaunch.
-			// Stop if it won't quit: fleetd deletes $TMPDIR after the install, which
-			// would take the moved-aside bundle the app is still running from.
-			sb.Writef("quit_and_track_application '%s' || exit 1", app.UniqueIdentifier)
-			// 'cp -R "$TMPDIR/<path>" "$APPDIR"' installs the bundle's basename, so
-			// a nested artifact path is not where the app ends up.
+			// The app is installed under the bundle's basename, so a nested
+			// artifact path is not where the app ends up.
 			var appBases []string
 			for _, appItem := range artifact.App {
 				// Only process string values (skip objects with target, those are handled by custom scripts)
@@ -69,19 +65,47 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 				// strings alongside "$APPDIR"/"$TMPDIR"; escape it so a payload like
 				// $(...) can't reach the root-privileged mv/cp/rm below.
 				appPath := shellDoubleQuoteEscape(appItem.String)
-				appBases = append(appBases, shellDoubleQuoteEscape(path.Base(appItem.String)))
-				sb.Writef(`if [ -d "$APPDIR/%[1]s" ]; then
-	mv "$APPDIR/%[1]s" "$TMPDIR/%[1]s.bkp" || exit $?
-fi`, appPath)
-				sb.Writef(`if ! cp -R "$TMPDIR/%[1]s" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/%[1]s"
+				appBase := shellDoubleQuoteEscape(path.Base(appItem.String))
+				appBases = append(appBases, appBase)
+				// Copy beside the installed app, then swap the two with renames. The
+				// Dock unpins an app that's missing for more than a few seconds, and
+				// large bundles take longer than that to copy. Copying rather than
+				// renaming the extracted bundle into place keeps root's cp -R
+				// ownership and umask instead of whatever the extraction left.
+				// A leftover staging dir that can't be removed would make cp -R
+				// nest the new bundle inside it, so stop there.
+				sb.Writef(`rm -rf "$APPDIR/.%[2]s.fleet-new" || exit 1
+if ! cp -R "$TMPDIR/%[1]s" "$APPDIR/.%[2]s.fleet-new"; then
+	rm -rf "$APPDIR/.%[2]s.fleet-new"
+	exit 1
+fi`, appPath, appBase)
+			}
+			staged := make([]string, 0, len(appBases))
+			for _, appBase := range appBases {
+				staged = append(staged, `"$APPDIR/.`+appBase+`.fleet-new"`)
+			}
+			removeStaged := "rm -rf " + strings.Join(staged, " ")
+			// Quit only once the copy is done, so the old app can't be reopened
+			// during a long copy, and track state for relaunch. Stop if it won't
+			// quit: fleetd deletes $TMPDIR after the install, which would take the
+			// moved-aside bundle the app is still running from.
+			if len(appBases) > 0 {
+				sb.Writef("quit_and_track_application '%s' || { %s; exit 1; }", app.UniqueIdentifier, removeStaged)
+			} else {
+				sb.Writef("quit_and_track_application '%s' || exit 1", app.UniqueIdentifier)
+			}
+			for _, appBase := range appBases {
+				sb.Writef(`if [ -d "$APPDIR/%[1]s" ] && ! mv "$APPDIR/%[1]s" "$TMPDIR/%[1]s.bkp"; then
+	%[2]s
+	exit 1
+fi
+if ! mv "$APPDIR/.%[1]s.fleet-new" "$APPDIR/%[1]s"; then
+	%[2]s
 	if [ -d "$TMPDIR/%[1]s.bkp" ]; then
 		mv "$TMPDIR/%[1]s.bkp" "$APPDIR/%[1]s"
 	fi
 	exit 1
-fi`, appPath)
+fi`, appBase, removeStaged)
 			}
 			// Relaunch the app if it was running before installation. Open it by
 			// path when the cask installs a single app; with several, which one has

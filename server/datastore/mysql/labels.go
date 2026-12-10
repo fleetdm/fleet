@@ -1434,11 +1434,27 @@ func (ds *Datastore) applyHostLabelFilters(ctx context.Context, filter fleet.Tea
 		query += ` JOIN host_display_names hdn ON h.id = hdn.host_id `
 	}
 
+	// Matches the gate in applyHostFilters: the installer probe below reads
+	// the target fleet's inventory and exposes the result as 200 vs 404, so a
+	// viewer who can't read that inventory must not run it. An absent
+	// TeamFilter probes the Unassigned (global_or_team_id = 0) inventory,
+	// which only a global role can read.
+	canAccessTeamFilter := filter.User != nil && (filter.User.HasAnyGlobalRole() ||
+		(opt.TeamFilter != nil && filter.User.HasAnyRoleInTeam(*opt.TeamFilter)))
+	skipSoftwareStatus := false
+
 	softwareStatusJoin := ""
 	// if opt.SoftwareVersionIDFilter != nil {
 	// 	// TODO: Do we currently support filtering by software version ID and label?
 	// }
-	if opt.SoftwareTitleIDFilter != nil && opt.SoftwareStatusFilter != nil {
+	if opt.SoftwareTitleIDFilter != nil && opt.SoftwareStatusFilter != nil && !canAccessTeamFilter {
+		// Skip the probe to avoid the 404 leak. The softwareStatusJoin isn't
+		// added, so force an empty result instead of silently dropping the
+		// status filter (which would otherwise return label+team hits that
+		// don't match the requested install state).
+		skipSoftwareStatus = true
+	}
+	if opt.SoftwareTitleIDFilter != nil && opt.SoftwareStatusFilter != nil && canAccessTeamFilter {
 		installerID, vppID, inHouseID, err := ds.installerAvailableForInstallForTeamAndTitleID(ctx, opt.TeamFilter, *opt.SoftwareTitleIDFilter)
 		switch {
 		case err != nil:
@@ -1508,6 +1524,10 @@ func (ds *Datastore) applyHostLabelFilters(ctx context.Context, filter fleet.Tea
 	query += fmt.Sprintf(` WHERE lm.label_id = ? AND %s `, ds.whereFilterHostsByTeams(filter, "h"))
 	whereParams = append(whereParams, lid)
 
+	if skipSoftwareStatus {
+		query += ` AND FALSE `
+	}
+
 	if opt.LowDiskSpaceFilter != nil {
 		query += ` AND hd.gigs_disk_space_available < ? `
 		whereParams = append(whereParams, *opt.LowDiskSpaceFilter)
@@ -1538,7 +1558,8 @@ func (ds *Datastore) applyHostLabelFilters(ctx context.Context, filter fleet.Tea
 	// TODO: should search columns include display_name (requires join to host_display_names)?
 	query, whereParams = hostSearchLike(query, whereParams, opt.MatchQuery, hostSearchColumns...)
 
-	query, whereParams, err = appendListOptionsWithCursorToSQLSecure(query, whereParams, &opt.ListOptions, hostsInLabelAllowedOrderKeys)
+	orderKeys := hostListOrderKeys(&opt.ListOptions, hostsInLabelAllowedOrderKeys, true)
+	query, whereParams, err = appendListOptionsWithCursorToSQLSecure(query, whereParams, &opt.ListOptions, orderKeys)
 	if err != nil {
 		return "", nil, ctxerr.Wrap(ctx, err, "apply host list options")
 	}
@@ -1554,6 +1575,19 @@ func (ds *Datastore) CountHostsInLabel(ctx context.Context, filter fleet.TeamFil
  	`
 
 	query += hostMDMJoin
+
+	// Ignore pagination in count.
+	opt.Page = 0
+	opt.PerPage = 0
+
+	// The count skips the list's other joins. It adds back the one the sort key and its cursor read, when that
+	// join is one row per host.
+	switch sortColumn := hostsInLabelAllowedOrderKeys[opt.ListOptions.OrderKey]; {
+	case strings.Contains(sortColumn, "host_issues."):
+		query += ` LEFT JOIN host_issues ON h.id = host_issues.host_id `
+	case strings.Contains(sortColumn, "hu."):
+		query += ` LEFT JOIN host_updates hu ON (h.id = hu.host_id) `
+	}
 
 	query, params, err := ds.applyHostLabelFilters(ctx, filter, lid, query, opt)
 	if err != nil {

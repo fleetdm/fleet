@@ -1,0 +1,13 @@
+{
+  "name": "Git Extensions (ARM64)",
+  "slug": "git-extensions-arm64/windows",
+  "package_identifier": "GitExtensionsTeam.GitExtensions",
+  "unique_identifier": "Git Extensions",
+  "open_process_names": ["GitExtensions.exe"],
+  "fuzzy_match_name": true,
+  "program_publisher": "Git Extensions Team",
+  "installer_arch": "arm64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}

@@ -139,6 +139,7 @@ func TestHosts(t *testing.T) {
 		{"LoadHostByNodeKeyUsesStmt", testLoadHostByNodeKeyUsesStmt},
 		{"HostsListBySoftware", testHostsListBySoftware},
 		{"HostsListByInstallerAndVPPVersion", testHostsListByInstallerAndVPPVersion},
+		{"HostsListSoftwareFiltersInaccessibleFleet", testHostsListSoftwareFiltersInaccessibleFleet},
 		{"HostsListBySoftwareChangedAt", testHostsListBySoftwareChangedAt},
 		{"HostsListByOperatingSystemID", testHostsListByOperatingSystemID},
 		{"HostsListByOSNameAndVersion", testHostsListByOSNameAndVersion},
@@ -213,6 +214,8 @@ func TestHosts(t *testing.T) {
 		{"ListHostsLiteByIDs", testHostsListHostsLiteByIDs},
 		{"ListHostsWithPagination", testListHostsWithPagination},
 		{"ListHostsSortedPagesMatchFullList", testListHostsSortedPagesMatchFullList},
+		{"ListHostsConnectedToFleetWithFilters", testListHostsConnectedToFleetWithFilters},
+		{"CountHostsOrderKeys", testCountHostsOrderKeys},
 		{"ListHostsReportColumns", testListHostsReportColumns},
 		{"HostHealth", testHostHealth},
 		{"GetHostOrbitInfo", testGetHostOrbitInfo},
@@ -2870,10 +2873,12 @@ func testSearchHostsWildCards(t *testing.T, ds *Datastore) {
 }
 
 func testHostsSearchLimit(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
 	filter := fleet.TeamFilter{User: test.UserAdmin}
 
+	ids := make([]uint, 0, 15)
 	for i := 0; i < 15; i++ {
-		_, err := ds.NewHost(context.Background(), &fleet.Host{
+		h, err := ds.NewHost(ctx, &fleet.Host{
 			DetailUpdatedAt: time.Now(),
 			LabelUpdatedAt:  time.Now(),
 			PolicyUpdatedAt: time.Now(),
@@ -2884,11 +2889,30 @@ func testHostsSearchLimit(t *testing.T, ds *Datastore) {
 			Hostname:        fmt.Sprintf("foo.%d.local", i),
 		})
 		require.NoError(t, err)
+		ids = append(ids, h.ID)
 	}
 
-	hosts, err := ds.SearchHosts(context.Background(), filter, "foo", false)
+	hosts, err := ds.SearchHosts(ctx, filter, "foo", false)
 	require.NoError(t, err)
 	assert.Len(t, hosts, 10)
+
+	// Omitted hosts don't use up the limit: omitting the 10 newest returns the
+	// other 5. "foö" also takes the non-ASCII wildcard match, which must omit
+	// them too. Ids of no host make the list longer than half of MySQL's 65,535
+	// placeholders, so it must be bound once.
+	omit := slices.Clone(ids[5:])
+	for id := uint(1_000_000); len(omit) < 40_000; id++ {
+		omit = append(omit, id)
+	}
+	for _, query := range []string{"foo", "foö"} {
+		hosts, err = ds.SearchHosts(ctx, filter, query, false, omit...)
+		require.NoError(t, err)
+		got := make([]uint, 0, len(hosts))
+		for _, h := range hosts {
+			got = append(got, h.ID)
+		}
+		assert.ElementsMatch(t, ids[:5], got, query)
+	}
 }
 
 func testHostsGenerateStatusStatistics(t *testing.T, ds *Datastore) {
@@ -5362,6 +5386,17 @@ func testHostsListByInstallerAndVPPVersion(t *testing.T, ds *Datastore) {
 	}, 1)
 	require.Equal(t, host4.ID, hosts[0].ID)
 
+	// With connected_to_fleet, the MDM join binds its parameter after the
+	// status join's: both filters must still match host4.
+	nanoEnroll(t, ds, host4, false)
+	hosts = listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		SoftwareTitleIDFilter:     &titleID,
+		SoftwareInstallerIDFilter: &installer2,
+		SoftwareStatusFilter:      &installed,
+		ConnectedToFleetFilter:    new(true),
+	}, 1)
+	require.Equal(t, host4.ID, hosts[0].ID)
+
 	// Multi-version App Store app title: one vpp_apps row, two vpp_apps_teams
 	// (versions), one host install per version.
 	var vppTitleID uint
@@ -5471,6 +5506,202 @@ func testHostsListByInstallerAndVPPVersion(t *testing.T, ds *Datastore) {
 	require.ErrorAs(t, err, &badRequestErr)
 	_, err = ds.ListHosts(ctx, filter, fleet.HostListOptions{SoftwareTitleIDFilter: &titleID, SoftwareInstallerIDFilter: &otherTitleInstaller, SoftwareStatusFilter: &installed})
 	require.ErrorAs(t, err, &badRequestErr)
+}
+
+// Regression guard: pre-fix, a viewer without access to opt.TeamFilter could
+// learn whether a given package / VPP version belonged to a title in that
+// fleet because the title cross-checks in applyHostFilters returned 400 vs
+// 200 based on it. The team filter already excludes all hosts for them, so
+// post-fix the probes are skipped and every call returns count=0 with no
+// error, matching how policy_id and software_title_id already behave.
+func testHostsListSoftwareFiltersInaccessibleFleet(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	accessibleTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "fs-56929-accessible"})
+	require.NoError(t, err)
+	inaccessibleTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "fs-56929-inaccessible"})
+	require.NoError(t, err)
+
+	// Title + team-scoped installer package in the inaccessible fleet, so the
+	// cross-checks would (pre-fix) classify the title as a package title and
+	// reject a VPP-shaped child id with a 400.
+	var titleID, installerID uint
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		res, err := q.ExecContext(ctx,
+			`INSERT INTO software_titles (name, source, extension_for) VALUES (?, 'apps', '')`, "fs-56929-title")
+		if err != nil {
+			return err
+		}
+		id, _ := res.LastInsertId()
+		titleID = uint(id) //nolint:gosec // bounded by test fixture
+
+		res, err = q.ExecContext(ctx,
+			`INSERT INTO script_contents (md5_checksum, contents) VALUES (UNHEX(MD5('fs-56929')), 'echo')`)
+		if err != nil {
+			return err
+		}
+		scriptID, _ := res.LastInsertId()
+
+		res, err = q.ExecContext(ctx,
+			`INSERT INTO software_installers
+				(team_id, global_or_team_id, title_id, filename, version, platform, storage_id, install_script_content_id, uninstall_script_content_id, package_ids, patch_query, pre_install_query, is_active)
+			VALUES (?, ?, ?, 'fs-56929.pkg', '1.0', 'darwin', 'fs-56929-storage', ?, ?, '', '', '', 1)`,
+			inaccessibleTeam.ID, inaccessibleTeam.ID, titleID, scriptID, scriptID)
+		if err != nil {
+			return err
+		}
+		lid, _ := res.LastInsertId()
+		installerID = uint(lid) //nolint:gosec // bounded by test fixture
+		return nil
+	})
+
+	observerOnAccessible := &fleet.User{Teams: []fleet.UserTeam{{Team: *accessibleTeam, Role: fleet.RoleObserver}}}
+	filter := fleet.TeamFilter{User: observerOnAccessible, IncludeObserver: true}
+
+	installed := fleet.SoftwareInstalled
+	madeUpID := uint(99999)
+
+	// Real installer id in the inaccessible fleet: pre-fix this returned 200
+	// (match) and a made-up id returned 400 — the two outcomes together let
+	// the viewer discover installerID by enumeration. Post-fix both return
+	// count=0 with no error.
+	for _, instID := range []uint{installerID, madeUpID} {
+		listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+			TeamFilter:                &inaccessibleTeam.ID,
+			SoftwareTitleIDFilter:     &titleID,
+			SoftwareInstallerIDFilter: &instID,
+		}, 0)
+	}
+
+	// Same shape for app_store_app_version_id.
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		TeamFilter:                 &inaccessibleTeam.ID,
+		SoftwareTitleIDFilter:      &titleID,
+		AppStoreAppVersionIDFilter: &madeUpID,
+	}, 0)
+
+	// software_status composed with a VPP-shaped child id used to return 400
+	// ("app_store_app_version_id does not apply to this software_title_id")
+	// because the probe found the package installer in the inaccessible fleet
+	// and classified the title. Post-fix the probe is skipped.
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		TeamFilter:                 &inaccessibleTeam.ID,
+		SoftwareTitleIDFilter:      &titleID,
+		AppStoreAppVersionIDFilter: &madeUpID,
+		SoftwareStatusFilter:       &installed,
+	}, 0)
+
+	// software_status alone used to leak through the "installer found" vs
+	// "no installer" branches (count=0 either way, but on 4.94 the mismatched
+	// child-id variant above returned 400). Keep a plain-status case too so
+	// the SQL path with softwareStatusJoin skipped still returns 0.
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		TeamFilter:            &inaccessibleTeam.ID,
+		SoftwareTitleIDFilter: &titleID,
+		SoftwareStatusFilter:  &installed,
+	}, 0)
+
+	// Same leak with TeamFilter omitted: the probes then target the Unassigned
+	// inventory (global_or_team_id = 0, team_id NULL), which only a global
+	// role can read. A team-scoped observer must not learn its contents by
+	// enumerating installer ids. Plant a title + installer in Unassigned and
+	// repeat the four probes with no TeamFilter.
+	var unassignedTitleID, unassignedInstallerID uint
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		res, err := q.ExecContext(ctx,
+			`INSERT INTO software_titles (name, source, extension_for) VALUES (?, 'apps', '')`, "fs-56929-unassigned-title")
+		if err != nil {
+			return err
+		}
+		id, _ := res.LastInsertId()
+		unassignedTitleID = uint(id) //nolint:gosec // bounded by test fixture
+
+		res, err = q.ExecContext(ctx,
+			`INSERT INTO script_contents (md5_checksum, contents) VALUES (UNHEX(MD5('fs-56929-unassigned')), 'echo')`)
+		if err != nil {
+			return err
+		}
+		scriptID, _ := res.LastInsertId()
+
+		res, err = q.ExecContext(ctx,
+			`INSERT INTO software_installers
+				(team_id, global_or_team_id, title_id, filename, version, platform, storage_id, install_script_content_id, uninstall_script_content_id, package_ids, patch_query, pre_install_query, is_active)
+			VALUES (NULL, 0, ?, 'fs-56929-unassigned.pkg', '1.0', 'darwin', 'fs-56929-unassigned-storage', ?, ?, '', '', '', 1)`,
+			unassignedTitleID, scriptID, scriptID)
+		if err != nil {
+			return err
+		}
+		lid, _ := res.LastInsertId()
+		unassignedInstallerID = uint(lid) //nolint:gosec // bounded by test fixture
+		return nil
+	})
+
+	for _, instID := range []uint{unassignedInstallerID, madeUpID} {
+		listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+			SoftwareTitleIDFilter:     &unassignedTitleID,
+			SoftwareInstallerIDFilter: &instID,
+		}, 0)
+	}
+
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		SoftwareTitleIDFilter:      &unassignedTitleID,
+		AppStoreAppVersionIDFilter: &madeUpID,
+	}, 0)
+
+	// Plant a host in the accessible fleet with the Unassigned title's
+	// software installed. The caller can see this host (team clamp allows it)
+	// and the title-only EXISTS would match. The status / child+status filter
+	// paths must not silently drop to the title-only fallback and return it.
+	host, err := ds.NewHost(ctx, &fleet.Host{
+		DetailUpdatedAt: time.Now(),
+		LabelUpdatedAt:  time.Now(),
+		PolicyUpdatedAt: time.Now(),
+		SeenTime:        time.Now(),
+		OsqueryHostID:   new("fs-56929-host"),
+		NodeKey:         new("fs-56929-host"),
+		UUID:            "fs-56929-host",
+		Hostname:        "fs-56929-host.local",
+		Platform:        "darwin",
+	})
+	require.NoError(t, err)
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&accessibleTeam.ID, []uint{host.ID})))
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+		{Name: "fs-56929-unassigned-title", Version: "1.0", Source: "apps"},
+	})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx,
+			`UPDATE software SET title_id = ? WHERE name = 'fs-56929-unassigned-title' AND source = 'apps'`,
+			unassignedTitleID)
+		return err
+	})
+
+	// Sanity: title-only match returns the host (so the three status cases
+	// below really do prove the status filter is enforced, not accidentally
+	// zeroed by an unrelated join).
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		SoftwareTitleIDFilter: &unassignedTitleID,
+	}, 1)
+
+	// The three status composings a team-only caller with no fleet_id could
+	// use to probe the Unassigned inventory. All must return 0: a title-only
+	// fallback that ignores status would (wrongly) return the planted host.
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		SoftwareTitleIDFilter: &unassignedTitleID,
+		SoftwareStatusFilter:  &installed,
+	}, 0)
+
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		SoftwareTitleIDFilter:     &unassignedTitleID,
+		SoftwareInstallerIDFilter: &unassignedInstallerID,
+		SoftwareStatusFilter:      &installed,
+	}, 0)
+
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		SoftwareTitleIDFilter:      &unassignedTitleID,
+		AppStoreAppVersionIDFilter: &madeUpID,
+		SoftwareStatusFilter:       &installed,
+	}, 0)
 }
 
 func testHostsListBySoftwareChangedAt(t *testing.T, ds *Datastore) {
@@ -14073,48 +14304,182 @@ func newHostListFilterCases(t *testing.T, ds *Datastore) []hostListFilterCase {
 	}
 }
 
-// A sorted page is built from a page of host IDs; it must match the same slice of the
-// full sorted list, which PerPage 0 still loads with a single query.
+// A sorted page must match the same slice of the full sorted list, which PerPage 0 still loads with a single query (a
+// ListHosts page is built from a page of host IDs). Most sort keys repeat across hosts, so this also covers their ties.
 func testListHostsSortedPagesMatchFullList(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	cases := newHostListFilterCases(t, ds)
+	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "pages", Query: "select 1"})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO label_membership (label_id, host_id) SELECT ?, id FROM hosts`, label.ID)
+		return err
+	})
+
+	// The label list builds the same query for most filters; these change its joins or scope.
+	labelCaseNames := []string{"none", "fleet observer", "online", "search", "device mapping", "disable issues", "connected to fleet"}
+	labelCases := slices.DeleteFunc(slices.Clone(cases), func(c hostListFilterCase) bool {
+		return !slices.Contains(labelCaseNames, c.name)
+	})
+	require.Len(t, labelCases, len(labelCaseNames))
+
+	listers := []struct {
+		name      string
+		orderKeys common_mysql.OrderKeyAllowlist
+		cases     []hostListFilterCase
+		list      func(fleet.TeamFilter, fleet.HostListOptions) ([]*fleet.Host, error)
+	}{
+		{"hosts", hostAllowedOrderKeys, cases, func(f fleet.TeamFilter, opt fleet.HostListOptions) ([]*fleet.Host, error) {
+			return ds.ListHosts(ctx, f, opt)
+		}},
+		{"label", hostsInLabelAllowedOrderKeys, labelCases, func(f fleet.TeamFilter, opt fleet.HostListOptions) ([]*fleet.Host, error) {
+			return ds.ListHostsInLabel(ctx, f, label.ID, opt)
+		}},
+	}
 	cursors := map[string]string{"hostname": "host-10", "display_name": "Mac 2", "computer_name": "Mac 2"}
 	const perPage = 5
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			var nonEmpty bool
-			for _, key := range slices.Sorted(maps.Keys(hostAllowedOrderKeys)) {
-				for _, dir := range []fleet.OrderDirection{fleet.OrderAscending, fleet.OrderDescending} {
-					opt := c.opt
-					opt.ListOptions = fleet.ListOptions{OrderKey: key, OrderDirection: dir, TestSecondaryOrderKey: "id"}
-					all, err := ds.ListHosts(ctx, c.filter, opt)
-					if err != nil {
-						opt.PerPage = perPage
-						_, pageErr := ds.ListHosts(ctx, c.filter, opt)
-						require.Error(t, pageErr, key)
-						continue
+	for _, lister := range listers {
+		for _, c := range lister.cases {
+			list := lister.list
+			t.Run(lister.name+" "+c.name, func(t *testing.T) {
+				var nonEmpty bool
+				for _, key := range slices.Sorted(maps.Keys(lister.orderKeys)) {
+					if c.opt.DisableIssues && strings.Contains(lister.orderKeys[key], "host_issues.") {
+						continue // sorting by issues needs the issues join
 					}
-					nonEmpty = nonEmpty || len(all) > 0
-					for page := range uint(len(all)/perPage + 2) {
-						opt.ListOptions.Page, opt.PerPage, opt.IncludeMetadata = page, perPage, page%2 == 1
-						got, err := ds.ListHosts(ctx, c.filter, opt)
-						require.NoError(t, err)
-						start := min(int(page)*perPage, len(all))
-						end := min(start+perPage+int(page%2), len(all))
-						require.Equal(t, all[start:end], got, "%s %s page %d", key, dir, page)
+					if !c.opt.DeviceMapping && strings.Contains(lister.orderKeys[key], "dm.") {
+						continue // the label list only joins dm when loading device mapping
 					}
-					if after, ok := cursors[key]; ok {
-						opt.ListOptions = fleet.ListOptions{OrderKey: key, OrderDirection: dir, TestSecondaryOrderKey: "id", After: after}
-						all, err := ds.ListHosts(ctx, c.filter, opt)
-						require.NoError(t, err)
-						opt.PerPage = perPage
-						got, err := ds.ListHosts(ctx, c.filter, opt)
-						require.NoError(t, err)
-						require.Equal(t, all[:min(perPage, len(all))], got, "%s %s after %s", key, dir, after)
+					for _, dir := range []fleet.OrderDirection{fleet.OrderAscending, fleet.OrderDescending} {
+						opt := c.opt
+						opt.ListOptions = fleet.ListOptions{OrderKey: key, OrderDirection: dir, MatchQuery: c.opt.MatchQuery}
+						all, err := list(c.filter, opt)
+						require.NoError(t, err, "%s %v", key, dir)
+						nonEmpty = nonEmpty || len(all) > 0
+						for page := range uint(len(all)/perPage + 2) {
+							opt.ListOptions.Page, opt.PerPage, opt.IncludeMetadata = page, perPage, page%2 == 1
+							got, err := list(c.filter, opt)
+							require.NoError(t, err)
+							start := min(int(page)*perPage, len(all))
+							end := min(start+perPage+int(page%2), len(all))
+							require.Equal(t, all[start:end], got, "%s %s page %d", key, dir, page)
+						}
+						if after, ok := cursors[key]; ok {
+							opt.ListOptions = fleet.ListOptions{OrderKey: key, OrderDirection: dir, After: after, MatchQuery: c.opt.MatchQuery}
+							all, err := list(c.filter, opt)
+							require.NoError(t, err)
+							opt.PerPage = perPage
+							got, err := list(c.filter, opt)
+							require.NoError(t, err)
+							require.Equal(t, all[:min(perPage, len(all))], got, "%s %s after %s", key, dir, after)
+						}
 					}
 				}
+				require.True(t, nonEmpty, "the filter should match some hosts")
+			})
+		}
+	}
+}
+
+// Each filter appends its own clause and parameters to the query, so the connected to Fleet filter
+// must still return the hosts both filters match when it is combined with any other one.
+func testListHostsConnectedToFleetWithFilters(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	cases := newHostListFilterCases(t, ds)
+	admin := fleet.TeamFilter{User: test.UserAdmin}
+	all, err := ds.ListHosts(ctx, admin, fleet.HostListOptions{OrderKey: "id"})
+	require.NoError(t, err)
+	for i, h := range all {
+		if h.Platform == "windows" && i%8 < 4 { // one in each fleet and one in none
+			windowsEnroll(t, ds, h)
+		}
+	}
+	connected, err := ds.ListHosts(ctx, admin, fleet.HostListOptions{ConnectedToFleetFilter: new(true)})
+	require.NoError(t, err)
+	connectedIDs := hostIDs(connected)
+	require.Len(t, connectedIDs, 9) // 6 Apple and 3 Windows hosts
+
+	var nonEmpty int
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			matching, err := ds.ListHosts(ctx, c.filter, c.opt)
+			require.NoError(t, err)
+			var want []uint
+			for _, h := range matching {
+				if slices.Contains(connectedIDs, h.ID) {
+					want = append(want, h.ID)
+				}
 			}
-			require.True(t, nonEmpty, "the filter should match some hosts")
+			if len(want) > 0 {
+				nonEmpty++
+			}
+
+			opt := c.opt
+			opt.ConnectedToFleetFilter = new(true)
+			got := listHostsCheckCount(t, ds, c.filter, opt, len(want))
+			require.ElementsMatch(t, want, hostIDs(got))
+		})
+	}
+	require.Greater(t, nonEmpty, len(cases)/2, "most filters should match a connected host")
+}
+
+// The count takes the list's options: it has to join the table the sort key and cursor read, and
+// ignore the page.
+func testCountHostsOrderKeys(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	newHostListFilterCases(t, ds) // only for its hosts
+	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "count", Query: "select 1"})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO label_membership (label_id, host_id) SELECT ?, id FROM hosts WHERE id % 3 != 1`, label.ID)
+		return err
+	})
+	admin := fleet.TeamFilter{User: test.UserAdmin}
+
+	counters := []struct {
+		name      string
+		orderKeys common_mysql.OrderKeyAllowlist
+		list      func(fleet.HostListOptions) ([]*fleet.Host, error)
+		count     func(fleet.HostListOptions) (int, error)
+	}{
+		{"hosts", hostAllowedOrderKeys, func(opt fleet.HostListOptions) ([]*fleet.Host, error) {
+			return ds.ListHosts(ctx, admin, opt)
+		}, func(opt fleet.HostListOptions) (int, error) {
+			return ds.CountHosts(ctx, admin, opt)
+		}},
+		{"label", hostsInLabelAllowedOrderKeys, func(opt fleet.HostListOptions) ([]*fleet.Host, error) {
+			return ds.ListHostsInLabel(ctx, admin, label.ID, opt)
+		}, func(opt fleet.HostListOptions) (int, error) {
+			return ds.CountHostsInLabel(ctx, admin, label.ID, opt)
+		}},
+	}
+	for _, c := range counters {
+		t.Run(c.name, func(t *testing.T) {
+			total, err := c.count(fleet.HostListOptions{})
+			require.NoError(t, err)
+			paged, err := c.count(fleet.HostListOptions{Page: 1, PerPage: 5})
+			require.NoError(t, err)
+			require.Equal(t, total, paged, "the count ignores the list's page")
+
+			for _, key := range slices.Sorted(maps.Keys(c.orderKeys)) {
+				if strings.Contains(c.orderKeys[key], "dm.") {
+					continue // the counts never join dm; the label list does, when it loads device mapping
+				}
+				count, err := c.count(fleet.HostListOptions{OrderKey: key})
+				require.NoError(t, err, key)
+				require.Equal(t, total, count, key)
+			}
+
+			for key, after := range map[string]string{"hostname": "host-10", "issues": "0"} {
+				opt := fleet.HostListOptions{OrderKey: key, After: after}
+				hosts, err := c.list(opt)
+				require.NoError(t, err, key)
+				require.NotEmpty(t, hosts, key)
+				require.Less(t, len(hosts), total, key)
+				count, err := c.count(opt)
+				require.NoError(t, err, key)
+				require.Equal(t, len(hosts), count, key)
+			}
 		})
 	}
 }

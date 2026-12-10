@@ -445,6 +445,9 @@ type GitOpsOrgSettings struct {
 	// rather than under controls to match every other credential in GitOps: it is applied through its own endpoint,
 	// exactly like certificate_authorities above.
 	MicrosoftGraphCredentials any `json:"microsoft_graph_credentials"`
+	// YaraRules lists each YARA rule file by path. It shadows fleet.AppConfig.YaraRules,
+	// whose name and contents are filled in from that file.
+	YaraRules []fleet.YaraRuleSpec `json:"yara_rules"`
 }
 
 // GitOpsOrgInfo extends fleet.OrgInfo with gitops-only path keys for uploading
@@ -3136,6 +3139,13 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 			}
 			result.Software.FleetMaintainedApps = append(result.Software.FleetMaintainedApps, &resolved)
 		}
+	}
+	if duplicates := getDuplicateNames(
+		result.Software.FleetMaintainedApps, func(a *fleet.MaintainedAppSpec) string {
+			return a.Slug
+		},
+	); len(duplicates) > 0 {
+		multiError = multierror.Append(multiError, fmt.Errorf("duplicate fleet_maintained_apps slugs: %v", duplicates))
 	}
 	for _, teamLevelPackage := range software.Packages {
 		// A single item in Packages can result in multiple SoftwarePackageSpecs being generated
