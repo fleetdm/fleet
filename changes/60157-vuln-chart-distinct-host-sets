@@ -1,1 +1,0 @@
-- Made the vulnerability exposure chart on the dashboard load faster and use less database space on large instances.
