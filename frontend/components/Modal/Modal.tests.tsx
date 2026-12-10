@@ -889,6 +889,37 @@ describe("Modal", () => {
       expect(screen.getByRole("dialog", { name: "Disabled" })).toHaveFocus();
     });
 
+    it("restores focus to a trigger inside a lower dialog when a stacked preview closes", () => {
+      // Mirrors AutomationsModal's "Preview calendar event" flow: the preview
+      // opens stacked on top (not isHidden), so closing it must restore focus
+      // to the Preview button inside the lower dialog.
+      const Stacked = ({ showPreview }: { showPreview: boolean }) => (
+        <>
+          <Modal title="Lower" onExit={noop}>
+            <button type="button" aria-label="preview-trigger">
+              open preview
+            </button>
+          </Modal>
+          {showPreview && (
+            <Modal title="Preview" onExit={noop}>
+              <input type="text" aria-label="preview-input" />
+            </Modal>
+          )}
+        </>
+      );
+
+      const { rerender } = render(<Stacked showPreview={false} />);
+      const trigger = screen.getByLabelText("preview-trigger");
+      trigger.focus();
+
+      rerender(<Stacked showPreview />);
+
+      rerender(<Stacked showPreview={false} />);
+      // Preview was visible (not hidden), so its unmount restores focus to
+      // the trigger it captured: the Preview button inside the lower dialog.
+      expect(trigger).toHaveFocus();
+    });
+
     it("does not restore focus to the opener when an inactive hidden sibling unmounts", () => {
       const trigger = document.createElement("button");
       trigger.textContent = "open";

@@ -98,6 +98,9 @@ const Modal = ({
   const isDownOnBackgroundRef = useRef(false);
   const isFormDirtyRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  // Tracks whether this modal was ever un-hidden. Hidden-only siblings
+  // (ScriptModalGroup) must not restore focus on unmount.
+  const wasVisibleRef = useRef(false);
   // Captured during render so we grab the opener BEFORE any descendant
   // autofocus (child mount effects) steals the active element.
   const triggerRef = useRef<HTMLElement | null>(
@@ -207,12 +210,13 @@ const Modal = ({
   // but exhaustive-deps can't prove that for a ref read in cleanup.
   useEffect(() => {
     const trigger = triggerRef.current;
-    const container = containerRef.current;
     return () => {
-      // Another visible dialog is still mounted (filter out our own entry in
-      // case the Tab-trap cleanup runs after this one). Skip restore so a
-      // hidden sibling unmount (ScriptModalGroup) doesn't yank focus off it.
-      if (focusTrapStack.some((c) => c !== container)) return;
+      // A hidden-only modal (ScriptModalGroup siblings) never owned focus,
+      // so restoring would yank focus off the still-mounted visible dialog.
+      // A visible modal (even one stacked above another) owned focus and
+      // must restore to its own trigger (e.g. AutomationsModal "Preview
+      // calendar event" returns to the Preview button inside Automations).
+      if (!wasVisibleRef.current) return;
       if (trigger && document.body.contains(trigger)) {
         trigger.focus();
       }
@@ -239,6 +243,7 @@ const Modal = ({
     const container = containerRef.current;
     if (!container) return undefined;
 
+    wasVisibleRef.current = true;
     focusTrapStack.push(container);
 
     const trapFocus = (e: KeyboardEvent) => {
