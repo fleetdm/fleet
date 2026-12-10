@@ -1,0 +1,1 @@
+- `/api/osquery/log` and `/api/osquery/distributed/write` now enforce their request body size limits (`osquery_max_log_write_body_size` and `osquery_max_distributed_write_body_size`) when `osquery_allow_body_auth_fallback` is `false`, including on gzip-decompressed bodies. Previously these routes had no body size limit in header-auth mode.
