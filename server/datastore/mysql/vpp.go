@@ -833,8 +833,9 @@ ORDER BY vat.id
 		return setupExperienceChanged, err
 	}
 
+	// The removal is committed, so log activation failures; the unblock cron retries those hosts.
 	if _, err := ds.activateNextUpcomingActivityForBatchOfHosts(ctx, affectedHostIDs); err != nil {
-		return setupExperienceChanged, ctxerr.Wrap(ctx, err, "activate next activities after removing Microsoft Store apps")
+		ds.logger.ErrorContext(ctx, "SetTeamVPPApps activate next activities", "err", err)
 	}
 	return setupExperienceChanged, nil
 }
@@ -1371,8 +1372,9 @@ func (ds *Datastore) DeleteVPPAppFromTeam(ctx context.Context, teamID *uint, app
 		return err
 	}
 
+	// The delete is committed, so log activation failures; the unblock cron retries those hosts.
 	if _, err := ds.activateNextUpcomingActivityForBatchOfHosts(ctx, affectedHostIDs); err != nil {
-		return ctxerr.Wrap(ctx, err, "activate next activities after Microsoft Store app delete")
+		ds.logger.ErrorContext(ctx, "DeleteVPPAppFromTeam activate next activities", "err", err)
 	}
 	return nil
 }

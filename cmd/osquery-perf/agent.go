@@ -337,13 +337,14 @@ func loadWindowsMSIXSoftware() []windowsMSIXApp {
 }
 
 // windowsMSIXRows returns the MSIX rows for one host: all core apps plus a
-// stable ~95% subset of the rest, keyed on the host UUID so hosts differ a little.
-func windowsMSIXRows(hostUUID string, withPackageFamilyName bool) []map[string]string {
+// stable ~95% subset of the rest, keyed on the node key so hosts differ a little.
+// The node key survives restarts with -node_key_file; the host UUID doesn't.
+func windowsMSIXRows(nodeKey string, withPackageFamilyName bool) []map[string]string {
 	rows := make([]map[string]string, 0, len(windowsMSIXSoftware))
 	for _, app := range windowsMSIXSoftware {
 		if !app.Core {
 			h := fnv.New32a()
-			_, _ = h.Write([]byte(hostUUID + "|" + app.PackageFamilyName))
+			_, _ = h.Write([]byte(nodeKey + "|" + app.PackageFamilyName))
 			if h.Sum32()%100 < 5 {
 				continue
 			}
@@ -4282,7 +4283,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 					results = append(results, m)
 				}
 			}
-			results = append(results, windowsMSIXRows(a.UUID, reportWindowsPackageFamilyNames)...)
+			results = append(results, windowsMSIXRows(a.nodeKey, reportWindowsPackageFamilyNames)...)
 			a.installedSoftware.Range(func(key, value interface{}) bool {
 				results = append(results, value.(map[string]string))
 				return true

@@ -1913,7 +1913,7 @@ const TAGGED_TEMPLATES = {
       <>
         {" "}
         added <b>{swTitle}</b>
-        {makeVersionSuffix(swPlatform, versionName)}{" "}
+        {makeVersionSuffix(swPlatform, versionName, true)}{" "}
         {swPlatform ? `(${PLATFORM_DISPLAY_NAMES[swPlatform]}) ` : ""}
         to{" "}
         {activity.details?.fleet_name ? (
@@ -1942,7 +1942,7 @@ const TAGGED_TEMPLATES = {
       <>
         {" "}
         edited <b>{title}</b>
-        {makeVersionSuffix(platform, versionName)}{" "}
+        {makeVersionSuffix(platform, versionName, true)}{" "}
         {platform ? `(${PLATFORM_DISPLAY_NAMES[platform]}) ` : ""}
         on{" "}
         {activity.details?.fleet_name ? (
@@ -1971,7 +1971,7 @@ const TAGGED_TEMPLATES = {
       <>
         {" "}
         deleted <b>{title}</b>
-        {makeVersionSuffix(platform, versionName)}{" "}
+        {makeVersionSuffix(platform, versionName, true)}{" "}
         {platform ? `(${PLATFORM_DISPLAY_NAMES[platform]}) ` : ""}
         from{" "}
         {activity.details?.fleet_name ? (

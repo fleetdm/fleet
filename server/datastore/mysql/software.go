@@ -1625,11 +1625,30 @@ func (ds *Datastore) preInsertSoftwareInventory(
 			// own title whichever batch holds it. Repeats are no-ops. IGNORE leaves the row on the
 			// name-keyed title if another host already created the family's keyed title.
 			for titleID, family := range rekeyFamilies {
-				if _, err := tx.ExecContext(ctx, `UPDATE IGNORE software_titles st SET st.application_id = ?
+				res, err := tx.ExecContext(ctx, `UPDATE IGNORE software_titles st SET st.application_id = ?
 					WHERE st.id = ? AND st.application_id IS NULL AND st.bundle_identifier IS NULL AND COALESCE(st.upgrade_code, '') = ''
 						AND NOT (`+ownedSoftwareTitleCond+`)`,
-					family, titleID); err != nil {
+					family, titleID)
+				if err != nil {
 					return ctxerr.Wrap(ctx, err, "re-key software title by package family name")
+				}
+				if n, _ := res.RowsAffected(); n == 0 {
+					continue
+				}
+				// Rows without a package family name may be another program with the same name, and an unchanged
+				// re-ingest never revisits them, so they move to a name-keyed title now.
+				if _, err := tx.ExecContext(ctx, `INSERT IGNORE INTO software_titles (name, source, extension_for, is_kernel, upgrade_code)
+					SELECT st.name, st.source, st.extension_for, st.is_kernel, st.upgrade_code FROM software_titles st
+					WHERE st.id = ? AND EXISTS (SELECT 1 FROM software s WHERE s.title_id = st.id AND COALESCE(s.application_id, '') = '')`,
+					titleID); err != nil {
+					return ctxerr.Wrap(ctx, err, "insert name-keyed software title for re-keyed title")
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE software s
+					JOIN software_titles st ON st.id = ?
+					JOIN software_titles nt ON nt.unique_identifier = st.name AND nt.source = st.source AND nt.extension_for = st.extension_for
+					SET s.title_id = nt.id
+					WHERE s.title_id = st.id AND COALESCE(s.application_id, '') = ''`, titleID); err != nil {
+					return ctxerr.Wrap(ctx, err, "move software without package family name off re-keyed title")
 				}
 			}
 

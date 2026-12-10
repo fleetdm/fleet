@@ -2689,6 +2689,25 @@ describe("Activity Feed", () => {
     expect(screen.queryByText(/\(Default version\)/)).toBeNull();
   });
 
+  it.each([
+    ActivityType.AddedAppStoreApp,
+    ActivityType.EditedAppStoreApp,
+    ActivityType.DeletedAppStoreApp,
+  ])("appends the version name on a Windows %s activity", (activityType) => {
+    const activity = createMockActivity({
+      type: activityType,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "ChatGPT",
+        platform: "windows",
+        version_name: "Pilot",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText(/\(Pilot\)/)).toBeInTheDocument();
+  });
+
   it("shows software_display_name over software_title for installed_software", () => {
     const activity = createMockActivity({
       type: ActivityType.InstalledSoftware,

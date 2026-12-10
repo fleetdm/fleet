@@ -10805,14 +10805,14 @@ software:
       post_install_script:
         path: ./scripts/missing.ps1
 `,
-			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). Unable to read post_install_script file {dir}/scripts/missing.ps1.`,
+			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). Unable to read post_install_script file {missing}.`,
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			path, dir := writeFleet(t, c.apps)
 			_, err := runAppNoChecks([]string{"gitops", "-f", path, "--dry-run"})
-			require.ErrorContains(t, err, strings.ReplaceAll(c.expected, "{dir}", dir))
+			require.ErrorContains(t, err, strings.ReplaceAll(c.expected, "{missing}", filepath.Join(dir, "scripts", "missing.ps1")))
 		})
 	}
 }

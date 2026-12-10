@@ -42,6 +42,7 @@ func TestSoftwareMicrosoftStoreInventory(t *testing.T) {
 		{"MSIAndEXEKeepTitles", testMSStoreInvMSIAndEXEKeepTitles},
 		{"PackagesNextToStoreTitle", testMSStoreInvPackagesNextToStoreTitle},
 		{"UninstallRemovesLink", testMSStoreInvUninstallRemovesLink},
+		{"RekeyMovesRowsWithoutPackageFamilyName", testMSStoreInvRekeyMovesRowsWithoutPFN},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -574,4 +575,58 @@ func testMSStoreInvPackagesNextToStoreTitle(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, storeTitle, storeAfterMSI)
 	require.NotEqual(t, msiFirstTitle, storeAfterMSI)
+}
+
+func testMSStoreInvRekeyMovesRowsWithoutPFN(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	const pfn = "Contoso.Widget_8wekyb3d8bbwe"
+	// A different program with the same name, reported without a package family name.
+	classic := msStoreInvProgram("Widget", "", "")
+	classic.Version = "3.1"
+	msix := msStoreInvProgram("Widget", pfn, "")
+
+	hostA := msStoreInvNewHost(t, ds, "hostA")
+	hostB := msStoreInvNewHost(t, ds, "hostB")
+	hostC := msStoreInvNewHost(t, ds, "hostC")
+
+	msStoreInvIngest(t, ds, hostA.ID, classic)
+	keyedTitle := msStoreInvHostTitleIDs(t, ds, hostA.ID)["Widget|"]
+
+	// Host B's package re-keys the title in place and keeps its id. Host A's row moves to a name-keyed title.
+	msStoreInvIngest(t, ds, hostB.ID, msix)
+	require.Equal(t, map[string]uint{"Widget|" + pfn: keyedTitle}, msStoreInvHostTitleIDs(t, ds, hostB.ID))
+	nameTitle := msStoreInvHostTitleIDs(t, ds, hostA.ID)["Widget|"]
+	require.NotEqual(t, keyedTitle, nameTitle)
+	require.Equal(t, []msStoreInvTitle{
+		{ID: keyedTitle, Name: "Widget", ApplicationID: new(pfn), UpgradeCode: new(""), UniqueIdentifier: pfn},
+		{ID: nameTitle, Name: "Widget", UpgradeCode: new(""), UniqueIdentifier: "Widget"},
+	}, msStoreInvTitlesByName(t, ds, "Widget"))
+
+	// A host first seen after the re-key matches host A's software row and follows it.
+	msStoreInvIngest(t, ds, hostC.ID, classic)
+	require.Equal(t, map[string]uint{"Widget|": nameTitle}, msStoreInvHostTitleIDs(t, ds, hostC.ID))
+
+	hostnames := func(titleID uint) []string {
+		hosts, err := ds.ListHosts(ctx, fleet.TeamFilter{User: test.UserAdmin}, fleet.HostListOptions{SoftwareTitleIDFilter: &titleID})
+		require.NoError(t, err)
+		names := make([]string, 0, len(hosts))
+		for _, h := range hosts {
+			names = append(names, h.Hostname)
+		}
+		return names
+	}
+	msStoreInvSyncCounts(t, ds)
+	require.EqualValues(t, 1, msStoreInvTitleHostsCount(t, ds, keyedTitle))
+	require.EqualValues(t, 2, msStoreInvTitleHostsCount(t, ds, nameTitle))
+	require.ElementsMatch(t, []string{"hostB"}, hostnames(keyedTitle))
+	require.ElementsMatch(t, []string{"hostA", "hostC"}, hostnames(nameTitle))
+
+	// Host A's agent starts reporting the package family name.
+	msStoreInvIngest(t, ds, hostA.ID, msix)
+	require.Equal(t, map[string]uint{"Widget|" + pfn: keyedTitle}, msStoreInvHostTitleIDs(t, ds, hostA.ID))
+	msStoreInvSyncCounts(t, ds)
+	require.EqualValues(t, 2, msStoreInvTitleHostsCount(t, ds, keyedTitle))
+	require.EqualValues(t, 1, msStoreInvTitleHostsCount(t, ds, nameTitle))
+	require.ElementsMatch(t, []string{"hostA", "hostB"}, hostnames(keyedTitle))
+	require.ElementsMatch(t, []string{"hostC"}, hostnames(nameTitle))
 }

@@ -6,14 +6,21 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"text/template"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/cmd/osquery-perf/osquery_perf"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/msstore"
@@ -359,4 +366,70 @@ func TestWindowsMSIXRows(t *testing.T) {
 	require.True(t, spotify)
 	require.Equal(t, on, windowsMSIXRows("host-a", true))
 	require.NotEqual(t, on, windowsMSIXRows("host-b", true))
+}
+
+// The MSIX omission set must not change when osquery-perf restarts with the
+// same -node_key_file, even though newAgent picks a new host UUID.
+func TestWindowsMSIXOmissionsSurviveRestart(t *testing.T) {
+	var enrolls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/osquery/enroll" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"node_key": fmt.Sprintf("nk-%d", enrolls.Add(1)-1)})
+	}))
+	defer srv.Close()
+
+	tmpl, err := template.ParseFS(templatesFS, "windows_11.tmpl")
+	require.NoError(t, err)
+	keyFile := filepath.Join(t.TempDir(), "nodekeys")
+	t.Cleanup(func() { reportWindowsPackageFamilyNames = true })
+
+	// start models one process start: load the key file, build agent i, enroll.
+	start := func(i int) *agent {
+		nkm := &nodeKeyManager{filepath: keyFile}
+		nkm.LoadKeys()
+		a := newAgent(i+1, 1, 1, 0, srv.URL, "secret", tmpl,
+			time.Minute, time.Minute, time.Minute, time.Minute,
+			0, 0, 0, 0, 0,
+			softwareInstaller{},
+			softwareEntityCount{}, softwareExtraEntityCount{}, softwareExtraEntityCount{}, entityCount{}, softwareAIToolsCount{},
+			aiSessionsConfig{}, entityCount{},
+			0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", 0, 0, true, true, 0, false, false, "", 0, 0, 0, 0, false, pssoParams{}, "", 0)
+		a.stats = &osquery_perf.Stats{StartTime: time.Now()}
+		a.nodeKeyManager = nkm
+		require.NoError(t, a.enroll(i, false))
+		return a
+	}
+	omitted := func(a *agent) []string {
+		_, rows, _, _, _ := a.processQuery("fleet_detail_query_software_windows", "", &cachedResults{})
+		present := map[string]struct{}{}
+		for _, r := range rows {
+			if _, ok := r["application_id"]; ok {
+				present[r["name"]] = struct{}{}
+			}
+		}
+		var out []string
+		for _, app := range windowsMSIXSoftware {
+			if _, ok := present[app.Name]; !app.Core && !ok {
+				out = append(out, app.Name)
+			}
+		}
+		return out
+	}
+
+	reportWindowsPackageFamilyNames = false
+	first := start(0)
+	other := start(1)
+	firstOmitted := omitted(first)
+	require.NotEmpty(t, firstOmitted)
+
+	reportWindowsPackageFamilyNames = true
+	restarted := start(0)
+	require.Equal(t, int32(2), enrolls.Load(), "restart must reuse the saved node key")
+	require.Equal(t, first.nodeKey, restarted.nodeKey)
+	require.NotEqual(t, first.UUID, restarted.UUID)
+	require.Equal(t, firstOmitted, omitted(restarted))
+	require.NotEqual(t, firstOmitted, omitted(other))
 }
