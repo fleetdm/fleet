@@ -849,6 +849,13 @@
       "description": "Audiveris is an open-source optical music recognition application that converts sheet music images into digital MusicXML scores."
     },
     {
+      "name": "authentik Agent",
+      "slug": "authentik-agent/darwin",
+      "platform": "darwin",
+      "unique_identifier": "io.goauthentik.platform.agent",
+      "description": "Authentik endpoint agent"
+    },
+    {
       "name": "AutoHotkey",
       "slug": "autohotkey/windows",
       "platform": "windows",

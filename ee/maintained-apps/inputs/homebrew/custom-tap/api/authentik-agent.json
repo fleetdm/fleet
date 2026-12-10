@@ -1,0 +1,84 @@
+{
+  "token": "authentik-agent",
+  "old_tokens": [],
+  "name": [
+    "authentik Agent"
+  ],
+  "desc": "Authentik endpoint agent",
+  "homepage": "https://github.com/goauthentik/platform",
+  "url": "https://github.com/goauthentik/platform/releases/download/v0.75.0/authentik.Agent.Installer.pkg",
+  "url_specs": {},
+  "version": "0.75.0",
+  "autobump": false,
+  "no_autobump_message": null,
+  "skip_livecheck": false,
+  "bundle_version": null,
+  "bundle_short_version": null,
+  "pinned": false,
+  "pinned_version": null,
+  "sha256": "eb02894435a6f78d607ece5457753cfd1fb9782d798cd045bde68fd88e3fb9c5",
+  "artifacts": [
+    {
+      "uninstall": [
+        {
+          "launchctl": [
+            "io.goauthentik.platform.sysd"
+          ],
+          "quit": "io.goauthentik.platform.agent",
+          "pkgutil": "io.goauthentik.agent",
+          "delete": [
+            "/Library/Application Support/Chromium/NativeMessagingHosts/io.goauthentik.platform.json",
+            "/Library/Application Support/Mozilla/NativeMessagingHosts/io.goauthentik.platform.json",
+            "/Library/Google/Chrome/NativeMessagingHosts/io.goauthentik.platform.json",
+            "/Library/LaunchDaemons/io.goauthentik.platform.sysd.plist",
+            "/Library/Microsoft/Edge/NativeMessagingHosts/io.goauthentik.platform.json",
+            "/usr/local/bin/ak",
+            "/usr/local/bin/ak-vault"
+          ]
+        }
+      ]
+    },
+    {
+      "pkg": [
+        "authentik.Agent.Installer.pkg"
+      ]
+    },
+    {
+      "zap": [
+        {
+          "trash": [
+            "/Library/Logs/io.goauthentik",
+            "/opt/authentik"
+          ]
+        }
+      ]
+    }
+  ],
+  "caveats": null,
+  "caveats_rosetta": null,
+  "depends_on": {
+    "macos": {
+      ">=": [
+        "12"
+      ]
+    }
+  },
+  "conflicts_with": null,
+  "container": null,
+  "rename": [],
+  "auto_updates": null,
+  "deprecated": false,
+  "deprecation_date": null,
+  "deprecation_reason": null,
+  "deprecation_replacement_formula": null,
+  "deprecation_replacement_cask": null,
+  "deprecate_args": null,
+  "disabled": false,
+  "disable_date": null,
+  "disable_reason": null,
+  "disable_replacement_formula": null,
+  "disable_replacement_cask": null,
+  "disable_args": null,
+  "languages": [],
+  "ruby_source_path": "Casks/authentik-agent.rb"
+}

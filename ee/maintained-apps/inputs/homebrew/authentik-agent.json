@@ -1,0 +1,9 @@
+{
+  "name": "authentik Agent",
+  "slug": "authentik-agent/darwin",
+  "unique_identifier": "io.goauthentik.platform.agent",
+  "token": "authentik-agent",
+  "installer_format": "pkg",
+  "default_categories": ["Productivity"],
+  "cask_path": "ee/maintained-apps/inputs/homebrew/custom-tap/api/authentik-agent.json"
+}
