@@ -2,6 +2,7 @@ package eval
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -55,6 +56,8 @@ func (c *fakeClient) CheckSettings(context.Context, ...string) (map[string]llm.C
 
 func runCases(t *testing.T, client llm.Client, cases []Case, opts Options) (Summary, string) {
 	t.Helper()
+	// The generator's one-time parse of its references takes seconds under the race detector.
+	opts.LatencyBudget = cmp.Or(opts.LatencyBudget, attemptTimeout)
 	var output bytes.Buffer
 	opts.Output = &output
 	if opts.Repeats == 0 {
@@ -220,7 +223,7 @@ func TestRunReportsLatencyAndTokens(t *testing.T) {
 	summary, output := runCases(t, client, []Case{cameraCase}, Options{Repeats: 2, Usage: client, Label: "openai: low small, high big"})
 	assert.Len(t, summary.Latencies["mobileconfig"], 2)
 	assert.Zero(t, summary.OverBudget)
-	for _, want := range []string{"  openai: low small, high big\n", "p50", "p95", "Latency of all 2 runs", "0 over the 10s budget", "claude-sonnet-5-5: requests 4"} {
+	for _, want := range []string{"  openai: low small, high big\n", "p50", "p95", "Latency of all 2 runs", "0 over the 1m0s budget", "claude-sonnet-5-5: requests 4"} {
 		assert.Contains(t, output, want)
 	}
 

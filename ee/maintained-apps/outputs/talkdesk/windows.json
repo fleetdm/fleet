@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.3.0",
+      "version": "3.3.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Talkdesk' AND publisher = 'Talkdesk';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Talkdesk' AND publisher = 'Talkdesk' AND version_compare(version, '3.3.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Talkdesk' AND publisher = 'Talkdesk' AND version_compare(version, '3.3.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'talkdesk.exe');"
       },
-      "installer_url": "https://td-infra-prd-us-east-1-s3-atlaselectron.s3.amazonaws.com/talkdesk-3.3.0.msi",
+      "installer_url": "https://td-infra-prd-us-east-1-s3-atlaselectron.s3.amazonaws.com/talkdesk-3.3.1.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "d4096573",
-      "sha256": "2afdd6969e5969a994d5464888a2099a32fed5912590b537ba5ece24f68bec9e",
+      "sha256": "8e5793effa99c205fdc1de8b5d8a9e02808f812a7fa21dabeeed0907a39e8841",
       "default_categories": [
         "Communication"
       ],

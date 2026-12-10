@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.35.4",
+      "version": "1.36.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'io.bdash';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.bdash' AND version_compare(bundle_short_version, '1.35.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.bdash' AND version_compare(bundle_short_version, '1.36.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'io.bdash' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/bdash-app/bdash/releases/download/v1.35.4/Bdash-1.35.4-universal-mac.zip",
+      "installer_url": "https://github.com/bdash-app/bdash/releases/download/v1.36.0/Bdash-1.36.0-universal-mac.zip",
       "install_script_ref": "8e1d4881",
       "uninstall_script_ref": "4cc26230",
-      "sha256": "45db49d7029c8919ff150335823a60a2dca84699904029a5c6071a564109c614",
+      "sha256": "e93e926dcbef09c50df8a99eb3b19b739ab003b8f6586836641e7ce6cd1a6f80",
       "default_categories": [
         "Productivity"
       ]

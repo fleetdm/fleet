@@ -1670,3 +1670,20 @@ func TestRemovedConfigKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestServerConfigResolvePrivateKey(t *testing.T) {
+	t.Parallel()
+
+	t.Run("long key is truncated to 32 bytes", func(t *testing.T) {
+		cfg := ServerConfig{PrivateKey: strings.Repeat("a", 32) + strings.Repeat("b", 12)}
+		cfg.ResolvePrivateKey(t.Context(), func(err error, msg string) { t.Fatalf("unexpected error: %v", err) })
+		require.Equal(t, strings.Repeat("a", 32), cfg.PrivateKey)
+	})
+
+	t.Run("missing key is rejected", func(t *testing.T) {
+		cfg := ServerConfig{}
+		called := false
+		cfg.ResolvePrivateKey(t.Context(), func(err error, msg string) { called = true })
+		require.True(t, called)
+	})
+}
