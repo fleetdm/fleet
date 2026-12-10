@@ -1,2 +1,3 @@
 - Dashboard activity feed now shows the admin-set display name instead of the raw title or installer filename on `added_software`, `edited_software`, `deleted_software` (custom packages, Fleet-maintained apps, in-house apps, script-only packages) and `added_app_store_app` (VPP) activities, matching install/uninstall and VPP edit/delete rows.
+- Policy detail page's automation activities table now shows the display name on software install success, failure, and patch-skipped rows.
 - `added_software`, `deleted_software`, and `added_app_store_app` activity payloads now include `software_display_name` (empty string when no override is set).
