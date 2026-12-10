@@ -1,0 +1,1 @@
+- Fixed policy automations running twice on hosts that still failed the policy. This happened when someone renamed a policy or changed its labels or platforms during the cleanup that follows a query or automation change.

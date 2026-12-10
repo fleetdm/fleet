@@ -399,9 +399,10 @@ func (ds *Datastore) ResetPolicy(ctx context.Context, policyID uint) error {
 // policy_stats makes the policy's counts read as not yet run.
 func requestPolicyMembershipCleanup(ctx context.Context, tx sqlx.ExecerContext, policyID uint, removeAll, removeStats bool) error {
 	// Always bumping updated_at lets the hourly policy_membership reconcile see a label-only
-	// change, which doesn't otherwise update the policies row.
+	// change, which doesn't otherwise update the policies row. Only a partial request bumps the partial generation, so
+	// one made during a full cleanup doesn't restart it.
 	stmt := `UPDATE policies SET needs_partial_membership_cleanup = 1, membership_cleanup_generation = membership_cleanup_generation + 1,
-		updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+		partial_membership_cleanup_generation = partial_membership_cleanup_generation + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
 	if removeAll {
 		stmt = `UPDATE policies SET needs_full_membership_cleanup = 1, membership_cleanup_generation = membership_cleanup_generation + 1,
 			updated_at = CURRENT_TIMESTAMP WHERE id = ?`
@@ -2805,6 +2806,7 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 	db := ds.writer(ctx)
 	failed := make(map[uint]struct{})
 	failedDeletions := make(map[uint]struct{})
+	fullyCleaned := make(map[uint]struct{})
 	var errs []error
 	for {
 		if err := ctx.Err(); err != nil {
@@ -2837,13 +2839,14 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 
 			// Read right before the cleanup, so it uses the policy's current scope even if it changed earlier in this pass.
 			var p struct {
-				ID         uint   `db:"id"`
-				Platforms  string `db:"platforms"`
-				RemoveAll  bool   `db:"needs_full_membership_cleanup"`
-				Generation uint   `db:"membership_cleanup_generation"`
+				ID                uint   `db:"id"`
+				Platforms         string `db:"platforms"`
+				RemoveAll         bool   `db:"needs_full_membership_cleanup"`
+				Generation        uint   `db:"membership_cleanup_generation"`
+				PartialGeneration uint   `db:"partial_membership_cleanup_generation"`
 			}
 			err := sqlx.GetContext(ctx, db, &p, `
-				SELECT id, platforms, needs_full_membership_cleanup, membership_cleanup_generation
+				SELECT id, platforms, needs_full_membership_cleanup, membership_cleanup_generation, partial_membership_cleanup_generation
 				FROM policies
 				WHERE id = ? AND (needs_full_membership_cleanup = 1 OR needs_partial_membership_cleanup = 1) AND pending_deletion = 0`, id)
 			if errors.Is(err, sql.ErrNoRows) {
@@ -2860,11 +2863,15 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 			if err == nil {
 				// A full cleanup also covers a pending partial one. A request made during this cleanup changed the
 				// generation, so its flags stay set and the next pass runs it, since this cleanup may have already
-				// passed hosts that reported results afterwards.
+				// passed hosts that reported results afterwards. The full flag clears if every request since the read
+				// was partial. Requests from older servers count as full.
 				_, err = db.ExecContext(ctx, `
 					UPDATE policies
-					SET needs_full_membership_cleanup = 0, needs_partial_membership_cleanup = 0, updated_at = updated_at
-					WHERE id = ? AND membership_cleanup_generation = ?`, p.ID, p.Generation)
+					SET needs_full_membership_cleanup = IF(
+							membership_cleanup_generation - ? = partial_membership_cleanup_generation - ?, 0, needs_full_membership_cleanup),
+						needs_partial_membership_cleanup = IF(membership_cleanup_generation = ?, 0, needs_partial_membership_cleanup),
+						updated_at = updated_at
+					WHERE id = ?`, p.Generation, p.PartialGeneration, p.Generation, p.ID)
 			}
 			if err != nil {
 				// Skip a failed policy for the rest of this run, so it doesn't stop the others or repeat every pass, but
@@ -2876,8 +2883,10 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 			// The results left by a partial cleanup are still valid, so their counts come back now instead of at the next
 			// hourly aggregation. A full cleanup leaves none, and counts of zero would read as "0 hosts" instead of not yet
 			// run. It writes nothing while a newer request keeps the flags set, and a failure only leaves the counts to the
-			// aggregation.
-			if !p.RemoveAll {
+			// aggregation. A partial cleanup that follows a full one in this run skips the refresh too.
+			if p.RemoveAll {
+				fullyCleaned[p.ID] = struct{}{}
+			} else if _, ok := fullyCleaned[p.ID]; !ok {
 				if err := ds.refreshPolicyCounts(ctx, p.ID); err != nil {
 					ds.logger.ErrorContext(ctx, "refresh policy counts after membership cleanup", "policy_id", p.ID, "err", err)
 				}
