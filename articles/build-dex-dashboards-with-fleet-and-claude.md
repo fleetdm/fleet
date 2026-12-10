@@ -105,7 +105,7 @@ Keep the report names exactly as written. The scripts find each report by name, 
 
 The scripts only read data. Create an API-only user that can read only what they need:
 
-1. Go to **Settings > Users**, click **Create user**, and select **API-only**.
+1. Go to **Settings > Users**, click **Add user**, and select **API-only user**.
 2. Assign the global **Observer** role.
 3. Under API access, select **Specific API endpoints**, then select only these five:
 

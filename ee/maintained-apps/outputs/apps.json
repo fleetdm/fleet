@@ -233,6 +233,13 @@
       "description": "Advanced Installer is a Windows Installer packaging tool for building MSI, MSIX, and App-V packages."
     },
     {
+      "name": "Advanced IP Scanner",
+      "slug": "advanced-ip-scanner/windows",
+      "platform": "windows",
+      "unique_identifier": "Advanced IP Scanner",
+      "description": "Advanced IP Scanner is a network scanner that finds devices on a local network."
+    },
+    {
       "name": "Advanced Renamer",
       "slug": "advanced-renamer/darwin",
       "platform": "darwin",
@@ -616,6 +623,13 @@
       "platform": "windows",
       "unique_identifier": "Android Studio",
       "description": "Android Studio is the official integrated development environment for Android app development, based on IntelliJ IDEA."
+    },
+    {
+      "name": "Angry IP Scanner",
+      "slug": "angry-ip-scanner/windows",
+      "platform": "windows",
+      "unique_identifier": "Angry IP Scanner",
+      "description": "Angry IP Scanner is an open-source scanner for IP addresses and ports."
     },
     {
       "name": "Anka",
@@ -2116,6 +2130,13 @@
       "description": "Copilot is a tool to track and budget money."
     },
     {
+      "name": "CopyQ",
+      "slug": "copyq/windows",
+      "platform": "windows",
+      "unique_identifier": "CopyQ",
+      "description": "CopyQ is a clipboard manager with searchable and editable history."
+    },
+    {
       "name": "Cork",
       "slug": "cork/darwin",
       "platform": "darwin",
@@ -2212,6 +2233,13 @@
       "platform": "windows",
       "unique_identifier": "Cryptomator",
       "description": "Cryptomator is a multi-platform client-side cloud file encryption tool."
+    },
+    {
+      "name": "CrystalDiskInfo",
+      "slug": "crystaldiskinfo/windows",
+      "platform": "windows",
+      "unique_identifier": "CrystalDiskInfo",
+      "description": "CrystalDiskInfo is a disk health utility that monitors S.M.A.R.T. status and drive temperature."
     },
     {
       "name": "CrystalDiskMark",
@@ -2732,6 +2760,13 @@
       "description": "Diffusion Bee is a tool to run Stable Diffusion locally."
     },
     {
+      "name": "digiKam",
+      "slug": "digikam/windows",
+      "platform": "windows",
+      "unique_identifier": "digiKam",
+      "description": "digiKam is an open-source app for organizing, editing, and sharing photos."
+    },
+    {
       "name": "digiSeal Reader",
       "slug": "digiseal-reader/windows",
       "platform": "windows",
@@ -2889,7 +2924,7 @@
       "name": "Draftable Desktop",
       "slug": "draftable-desktop/windows",
       "platform": "windows",
-      "unique_identifier": "Draftable Desktop",
+      "unique_identifier": "Draftable Compare",
       "description": "Draftable Desktop compares documents (PDF, Word, PowerPoint) and highlights changes, offline."
     },
     {
@@ -3362,6 +3397,13 @@
       "description": "Evernote is a note-taking app for capturing notes, tasks, and schedules in one place."
     },
     {
+      "name": "Everything",
+      "slug": "everything/windows",
+      "platform": "windows",
+      "unique_identifier": "Everything",
+      "description": "Everything is a search engine that finds files and folders by name instantly."
+    },
+    {
       "name": "ExifRenamer",
       "slug": "exifrenamer/darwin",
       "platform": "darwin",
@@ -3691,6 +3733,13 @@
       "description": "Fontlab is a professional font editor."
     },
     {
+      "name": "foobar2000",
+      "slug": "foobar2000/windows",
+      "platform": "windows",
+      "unique_identifier": "foobar2000",
+      "description": "foobar2000 is a lightweight, customizable audio player."
+    },
+    {
       "name": "Forecast",
       "slug": "forecast/darwin",
       "platform": "darwin",
@@ -3780,6 +3829,13 @@
       "platform": "darwin",
       "unique_identifier": "org.freefilesync.FreeFileSync",
       "description": "FreeFileSync is a folder comparison and synchronization software."
+    },
+    {
+      "name": "Freelens",
+      "slug": "freelens/windows",
+      "platform": "windows",
+      "unique_identifier": "Freelens",
+      "description": "Freelens is an open-source desktop app for managing Kubernetes clusters."
     },
     {
       "name": "Front",
@@ -5819,6 +5875,13 @@
       "description": "Mattermost is an open-source, self-hosted Slack-alternative."
     },
     {
+      "name": "MediaInfo",
+      "slug": "mediainfo/windows",
+      "platform": "windows",
+      "unique_identifier": "MediaInfo",
+      "description": "MediaInfo is a tool that shows technical and tag information about video and audio files."
+    },
+    {
       "name": "MeetingBar",
       "slug": "meetingbar/darwin",
       "platform": "darwin",
@@ -5838,6 +5901,13 @@
       "platform": "windows",
       "unique_identifier": "MEGAsync",
       "description": "MEGAsync is a syncs files between computers and MEGA Cloud drives."
+    },
+    {
+      "name": "Meld",
+      "slug": "meld/windows",
+      "platform": "windows",
+      "unique_identifier": "Meld",
+      "description": "Meld is a visual diff and merge tool for files, folders, and version-controlled projects."
     },
     {
       "name": "Mellel",
@@ -6183,6 +6253,13 @@
       "description": "MindManager is a mind mapping and visual work-management tool for organizing ideas, planning projects, and presenting information in diagrams."
     },
     {
+      "name": "Minikube",
+      "slug": "minikube/windows",
+      "platform": "windows",
+      "unique_identifier": "Kubernetes - Minikube - A Local Kubernetes Development Environment",
+      "description": "Minikube is a tool that runs a local Kubernetes cluster for development."
+    },
+    {
       "name": "MiniSim",
       "slug": "minisim/darwin",
       "platform": "darwin",
@@ -6351,6 +6428,13 @@
       "description": "Mozilla VPN is a virtual private network service from the makers of Firefox that encrypts your device's internet connection and hides your location."
     },
     {
+      "name": "MPC-HC",
+      "slug": "mpc-hc/windows",
+      "platform": "windows",
+      "unique_identifier": "MPC-HC",
+      "description": "MPC-HC is a lightweight, open-source media player."
+    },
+    {
       "name": "MQTTX",
       "slug": "mqttx/darwin",
       "platform": "darwin",
@@ -6426,6 +6510,13 @@
       "platform": "darwin",
       "unique_identifier": "org.musescore.MuseScore",
       "description": "MuseScore is an open-source music notation software."
+    },
+    {
+      "name": "MusicBrainz Picard",
+      "slug": "musicbrainz-picard/windows",
+      "platform": "windows",
+      "unique_identifier": "MusicBrainz Picard",
+      "description": "MusicBrainz Picard is an open-source music tagger that identifies and organizes audio files."
     },
     {
       "name": "Mx Power Gadget",
@@ -6727,6 +6818,13 @@
       "platform": "windows",
       "unique_identifier": "Notepad++",
       "description": "Notepad++ is a text editor for Windows."
+    },
+    {
+      "name": "Notepad3",
+      "slug": "notepad3/windows",
+      "platform": "windows",
+      "unique_identifier": "Notepad3",
+      "description": "Notepad3 is a lightweight text editor with syntax highlighting."
     },
     {
       "name": "Notepad.exe",
@@ -7114,6 +7212,13 @@
       "description": "OpenRefine is a tool for working with messy data (previously Google Refine)."
     },
     {
+      "name": "OpenShot Video Editor",
+      "slug": "openshot/windows",
+      "platform": "windows",
+      "unique_identifier": "OpenShot Video Editor",
+      "description": "OpenShot Video Editor is an open-source video editor."
+    },
+    {
       "name": "OpenSSL Light",
       "slug": "openssl-light/windows",
       "platform": "windows",
@@ -7350,6 +7455,13 @@
       "platform": "darwin",
       "unique_identifier": "com.alienator88.Pearcleaner",
       "description": "Pearcleaner is a utility to uninstall apps and remove leftover files from old/uninstalled apps."
+    },
+    {
+      "name": "PeaZip",
+      "slug": "peazip/windows",
+      "platform": "windows",
+      "unique_identifier": "PeaZip",
+      "description": "PeaZip is an open-source file archiver that supports 7Z, RAR, ZIP, and many other formats."
     },
     {
       "name": "pgAdmin 4",
@@ -8808,6 +8920,13 @@
       "description": "ShareFile is a client for the Progress ShareFile storage service."
     },
     {
+      "name": "ShareX",
+      "slug": "sharex/windows",
+      "platform": "windows",
+      "unique_identifier": "ShareX",
+      "description": "ShareX is an open-source tool for screen capture, screen recording, and file sharing."
+    },
+    {
       "name": "Shift",
       "slug": "shift/darwin",
       "platform": "darwin",
@@ -9452,6 +9571,13 @@
       "description": "Sublime Text is a text editor for code, markup, and prose."
     },
     {
+      "name": "Subtitle Edit",
+      "slug": "subtitle-edit/windows",
+      "platform": "windows",
+      "unique_identifier": "Subtitle Edit",
+      "description": "Subtitle Edit is an open-source editor for creating, syncing, and translating subtitles."
+    },
+    {
       "name": "Super Productivity",
       "slug": "super-productivity/darwin",
       "platform": "darwin",
@@ -9802,6 +9928,13 @@
       "description": "Teleport Suite is a modern SSH server for teams managing distributed infrastructure."
     },
     {
+      "name": "Tera Term",
+      "slug": "tera-term/windows",
+      "platform": "windows",
+      "unique_identifier": "Tera Term",
+      "description": "Tera Term is an open-source terminal emulator with SSH, Telnet, and serial port support."
+    },
+    {
       "name": "Termius",
       "slug": "termius/darwin",
       "platform": "darwin",
@@ -10108,6 +10241,13 @@
       "platform": "darwin",
       "unique_identifier": "com.panic.Transmit",
       "description": "Transmit is a file transfer application."
+    },
+    {
+      "name": "TreeSize Free",
+      "slug": "treesize-free/windows",
+      "platform": "windows",
+      "unique_identifier": "TreeSize Free",
+      "description": "TreeSize Free is a disk space analyzer that shows which folders and files use the most space."
     },
     {
       "name": "TRex",
@@ -10845,6 +10985,13 @@
       "description": "Winlogbeat is a lightweight shipper from Elastic for forwarding and centralizing Windows event logs."
     },
     {
+      "name": "WinMerge",
+      "slug": "winmerge/windows",
+      "platform": "windows",
+      "unique_identifier": "WinMerge x64",
+      "description": "WinMerge is an open-source tool for comparing and merging files and folders."
+    },
+    {
       "name": "WinRAR",
       "slug": "winrar/windows",
       "platform": "windows",
@@ -10913,6 +11060,13 @@
       "platform": "windows",
       "unique_identifier": "Wispr Flow",
       "description": "Wispr Flow is a voice-to-text dictation app with AI-powered auto-editing."
+    },
+    {
+      "name": "WizTree",
+      "slug": "wiztree/windows",
+      "platform": "windows",
+      "unique_identifier": "WizTree",
+      "description": "WizTree is a fast disk space analyzer that finds the files and folders using the most space."
     },
     {
       "name": "EdrawMax",
