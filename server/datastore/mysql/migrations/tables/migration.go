@@ -3,6 +3,7 @@ package tables
 import (
 	"database/sql"
 	"encoding/json"
+	std_errors "errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,7 +24,9 @@ var MigrationClient = newMigrationClient()
 var _ = []any{
 	logger, basicMigrationStep, basicMigrationStepWithArgs, incrementalMigrationStep, withSteps,
 	fkExists, constraintExists, columnExists, columnsExists, tableExists, indexExists,
-	indexExistsTx, addIndexesTx, indexDef{}, updateAppConfigJSON, migrationServerPrivateKey,
+	indexExistsTx, addIndexesTx,
+	indexDef{},
+	updateAppConfigJSON, migrationServerPrivateKey,
 }
 
 // ponytail: package-level so migrations keep the goose func(*sql.Tx) signature;
@@ -38,7 +41,7 @@ func SetServerPrivateKey(key string) { serverPrivateKey = key }
 // it isn't set, so a migration never encrypts with an empty key.
 func migrationServerPrivateKey() (string, error) {
 	if serverPrivateKey == "" {
-		return "", errors.New("server private key is required to run this migration")
+		return "", std_errors.New("server private key is required to run this migration")
 	}
 	return serverPrivateKey, nil
 }
