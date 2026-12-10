@@ -154,10 +154,13 @@ func (s *WindowsSystem) InstallCredentialProvider(componentsDir, dir string) err
 		return err
 	}
 	dll := filepath.Join(dir, strings.TrimSuffix(CredentialProviderDLL, ".dll")+"-"+sum[:12]+".dll")
-	if _, err := os.Stat(dll); errors.Is(err, os.ErrNotExist) {
+	switch _, err := os.Stat(dll); {
+	case errors.Is(err, os.ErrNotExist):
 		if err := copyFile(src, dll); err != nil {
 			return fmt.Errorf("copy credential provider: %w", err)
 		}
+	case err != nil:
+		return fmt.Errorf("check credential provider copy: %w", err)
 	}
 
 	if err := setDefaultValue(clsidKey+CredentialProviderCLSID, credentialProviderName); err != nil {

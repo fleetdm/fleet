@@ -107,6 +107,8 @@ type OrbitClient struct {
 
 	// onEnrollRejected, when set, runs each time the server rejects the secret an enroll attempt presented.
 	onEnrollRejected func()
+	// onEndUserAuthRequired, when set, runs each time the server refuses to enroll until the end user authenticates.
+	onEndUserAuthRequired func()
 
 	// refreshCh (size 1) holds a request to fetch the config now instead of at the next tick, see TriggerConfigRefresh.
 	refreshCh chan struct{}
@@ -160,6 +162,11 @@ func (oc *OrbitClient) SetEnrollSecretRefresher(f func() string) {
 // SetOnEnrollRejected sets a function called each time the server rejects an enroll attempt's secret.
 func (oc *OrbitClient) SetOnEnrollRejected(f func()) {
 	oc.onEnrollRejected = f
+}
+
+// SetOnEndUserAuthRequired sets a function called each time the server refuses to enroll until the end user authenticates.
+func (oc *OrbitClient) SetOnEndUserAuthRequired(f func()) {
+	oc.onEndUserAuthRequired = f
 }
 
 func (oc *OrbitClient) request(verb string, path string, params any, resp any) error {
@@ -874,6 +881,9 @@ func (oc *OrbitClient) getNodeKeyOrEnroll() (string, error) {
 				// Open a browser window to the sign-on page and
 				// then keep retrying until they authenticate.
 				log.Debug().Msg("enroll unauthenticated, waiting for end-user to authenticate via SSO")
+				if oc.onEndUserAuthRequired != nil {
+					oc.onEndUserAuthRequired()
+				}
 				if oc.lastSSOWindowOpen.IsZero() || time.Since(oc.lastSSOWindowOpen) >= ssoWindowReopenInterval {
 					if oc.openSSOWindow == nil {
 						log.Error().Msg("SSO window open function not set")
