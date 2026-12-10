@@ -469,10 +469,10 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	cfg, received := r.currentConfig()
 	// Before anything that can fail in this step: the password in unattend.xml must stop working as soon as possible.
 	r.retireSetupAccount()
-	// Only fleetd reports these, from later phases, so before this install was held they're an earlier install's, which Fleet
-	// keeps and sends although it didn't hold this one. They don't apply to it.
-	if cfg != nil && !r.state.FleetHeld &&
-		(cfg.Status == fleet.WindowsZeroTouchCompleted || cfg.Status == fleet.WindowsZeroTouchFailed) {
+	// Before this install was held, these don't mean Fleet holds it: fleetd reports completed and failed from later phases, and
+	// canceled ends a hold. Fleet keeps an earlier install's status and sends it although it didn't hold this one.
+	if cfg != nil && !r.state.FleetHeld && (cfg.Status == fleet.WindowsZeroTouchCompleted ||
+		cfg.Status == fleet.WindowsZeroTouchFailed || cfg.Status == fleet.WindowsZeroTouchCanceled) {
 		cfg = nil
 	}
 	if cfg != nil && !r.state.FleetHeld {
