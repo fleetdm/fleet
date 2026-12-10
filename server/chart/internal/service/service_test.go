@@ -318,7 +318,7 @@ func TestGetChartDataUptimeResolution(t *testing.T) {
 
 func TestGetChartDataCVEResolution(t *testing.T) {
 	// Resolution applies uniformly regardless of the dataset's default:
-	// omitted → dataset default (24h for CVE), specified → that value in hours.
+	// omitted → dataset default (3h for CVE), specified → that value in hours.
 	for _, tc := range []struct {
 		name          string
 		resolution    int
