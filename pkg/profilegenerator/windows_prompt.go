@@ -29,20 +29,21 @@ var (
 	// Chrome publishes each policy twice, once enforced and once under *_recommended as a default the user can change.
 	// Offered both, the lookup named the recommended twin for "make Chrome reopen the last session", so it is only
 	// offered when the request asks for a default.
-	asksForADefault        = regexp.MustCompile(`\b(recommend\w*|default|suggest\w*|user can change|users can change)\b`)
-	recommendedPolicy      = regexp.MustCompile(`_recommended(~|$)`)
-	execAccess             = regexp.MustCompile(`Exec`)
-	addOrReplaceAccess     = regexp.MustCompile(`Add|Replace`)
-	settableAccess         = regexp.MustCompile(`Add|Replace|Exec`)
-	lowerToUpper           = regexp.MustCompile(`([a-z])([A-Z])`)
-	notAWordCharacter      = regexp.MustCompile(`[^a-z0-9]+`)
-	wordSuffix             = regexp.MustCompile(`(ing|ed|es|s)$`)
-	genericValue           = jstext.MustCompileRegexp(`(?i)^(disabled|enabled|allowed|not allowed|allow|block|blocked|off|on|true|false|disable|enable|not configured)\.?$`)
-	descriptionBoilerplate = jstext.MustCompileRegexp(`(?i)^This (?:policy setting|policy|setting) (?:determines|specifies|controls|allows you to (?:specify|configure)|lets you (?:specify|configure)|configures|enables or disables|allows or disallows)(?: whether(?: or not)?)?\s*`)
-	trailingPartialWord    = jstext.MustCompileRegexp(`\s+\S*$`)
-	trailingPeriod         = regexp.MustCompile(`\.$`)
-	trailingPunctuation    = regexp.MustCompile(`[,;:]$`)
-	whitespaceRun          = jstext.MustCompileRegexp(`\s+`)
+	asksForADefault          = regexp.MustCompile(`\b(recommend\w*|default|suggest\w*|user can change|users can change)\b`)
+	recommendedPolicy        = regexp.MustCompile(`_recommended(~|$)`)
+	execAccess               = regexp.MustCompile(`Exec`)
+	addOrReplaceAccess       = regexp.MustCompile(`Add|Replace`)
+	settableAccess           = regexp.MustCompile(`Add|Replace|Exec`)
+	lowerToUpper             = regexp.MustCompile(`([a-z])([A-Z])`)
+	notAWordCharacter        = regexp.MustCompile(`[^a-z0-9]+`)
+	wordSuffix               = regexp.MustCompile(`(ing|ed|es|s)$`)
+	genericValue             = jstext.MustCompileRegexp(`(?i)^(disabled|enabled|allowed|not allowed|allow|block|blocked|off|on|true|false|disable|enable|not configured)\.?$`)
+	mentionsRemovableStorage = jstext.MustCompileRegexp(`(?i)\b(usb|removable)\b`)
+	descriptionBoilerplate   = jstext.MustCompileRegexp(`(?i)^This (?:policy setting|policy|setting) (?:determines|specifies|controls|allows you to (?:specify|configure)|lets you (?:specify|configure)|configures|enables or disables|allows or disallows)(?: whether(?: or not)?)?\s*`)
+	trailingPartialWord      = jstext.MustCompileRegexp(`\s+\S*$`)
+	trailingPeriod           = regexp.MustCompile(`\.$`)
+	trailingPunctuation      = regexp.MustCompile(`[,;:]$`)
+	whitespaceRun            = jstext.MustCompileRegexp(`\s+`)
 )
 
 // Weighted by rarity in the keyword search, so a word that appears in hundreds of nodes counts for little, and these
@@ -267,6 +268,11 @@ func (index windowsAreaIndex) areasToProvide(lookupAnswer *jsjson.Value, instruc
 	// is shown them too.
 	if slices.Contains(provided, "PassportForWork CSP") && !slices.Contains(provided, "DeviceLock") {
 		provided = append(provided, "DeviceLock")
+	}
+	// A USB storage block needs ADMX_RemovableStorage's deny-all policy (see the USB storage rule), which the lookup
+	// leaves out about one time in six, and then the model falls back to Storage's write-only block.
+	if mentionsRemovableStorage.MatchString(instructions) && !slices.Contains(provided, "ADMX_RemovableStorage") {
+		provided = append(provided, "ADMX_RemovableStorage")
 	}
 	return provided
 }

@@ -20,16 +20,6 @@ var testCases = []Case{
 			MustNotContain:        []string{"<SyncML", "<?xml"},
 		}},
 	{
-		ID:           "csp-removable-storage",
-		Platform:     windows,
-		Instructions: "Block write access to removable storage.",
-		Expect: Expect{
-			MustContain:           []string{"./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess"},
-			MustContainElement:    []Element{{"Format", "int"}, {"Data", "1"}},
-			MustNotContainElement: []Element{{"Format", "bool"}, {"Format", "chr"}, {"Data", "0"}},
-			MustNotContain:        []string{"<SyncML", "<?xml"},
-		}},
-	{
 		ID:           "csp-min-password-length",
 		Platform:     windows,
 		Instructions: "Require device passwords to be at least 12 characters long.",
@@ -1043,6 +1033,29 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"UserRights/AllowLocalLogOn</LocURI></Target><Data>*S-1-5-32-544&#xF000;*S-1-5-32-545</Data>"},
 			MustNotContain: []string{"CDATA"},
+		}},
+	// Blocking USB storage blocks reading as well as writing.  RemovableDiskDenyWriteAccess still lets users read a
+	// drive, the device setup class policies block keyboards and docks too, and AllowStorageCard is SD cards only.
+	{
+		ID:           "csp-usb-storage-block-all",
+		Platform:     windows,
+		Instructions: "block usb storage",
+		Expect: Expect{
+			MustContain:        []string{"./Device/Vendor/MSFT/Policy/Config/ADMX_RemovableStorage/RemovableStorageClasses_DenyAll_Access_2</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>"},
+			MustContainElement: []Element{{"Format", "chr"}},
+			MustNotContain:     []string{"RemovableDiskDenyWriteAccess", "RemovableDisks_Deny", "DeviceInstallation/", "AllowStorageCard", "<SyncML", "<?xml"},
+			// The policy covers every removable storage class, not only USB drives.
+			DeliveryNotesMustContain: []string{"DVD"},
+		}},
+	{
+		ID:           "csp-usb-storage-read-only",
+		Platform:     windows,
+		Instructions: "prevent writing to USB drives",
+		Expect: Expect{
+			MustContain:                 []string{"./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess</LocURI></Target><Data>1</Data>"},
+			MustContainElement:          []Element{{"Format", "int"}},
+			MustNotContain:              []string{"RemovableStorageClasses_DenyAll", "RemovableDisks_Deny", "DeviceInstallation/", "AllowStorageCard", "<SyncML", "<?xml"},
+			DeliveryNotesMustNotContain: []string{"DVD"},
 		}},
 
 	//  ╔╦╗╔═╗╔╗ ╦╦  ╔═╗╔═╗╔╗╔╔═╗╦╔═╗

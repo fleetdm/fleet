@@ -33,6 +33,7 @@ var (
 	deviceLockLocURIEnd     = jstext.MustCompileRegexp(`(?i)/Policy/Config/DeviceLock/([^/<\s]+)\s*</LocURI>`)
 	namesAPIN               = jstext.MustCompileRegexp(`(?i)\bPINs?\b`)
 	passportForWorkTenantID = jstext.MustCompileRegexp(`(?i)/Vendor/MSFT/PassportForWork/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/`)
+	removableStorageDenyAll = jstext.MustCompileRegexp(`(?i)/Policy/Config/ADMX_RemovableStorage/RemovableStorageClasses_DenyAll_Access_[12]$`)
 	wallpaperLock           = jstext.MustCompileRegexp(`(?i)/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI$`)
 	wallpaperImage          = jstext.MustCompileRegexp(`(?i)/Policy/Config/ADMX_Desktop/Wallpaper$`)
 	desktopImageURL         = jstext.MustCompileRegexp(`(?i)/Personalization/DesktopImageUrl$`)
@@ -453,6 +454,15 @@ func windowsHelloTenantNote(profile string) string {
 		return ""
 	}
 	return fmt.Sprintf("These Windows Hello for Business settings apply only to devices joined to the Microsoft Entra tenant %s, so scope this profile to those devices.", strings.Join(tenantIDs, " or "))
+}
+
+// removableStorageNote says a block on all removable storage blocks more than USB drives, or is empty.  Asked to block
+// USB storage, an admin doesn't expect CD/DVD drives and phones to go too.
+func removableStorageNote(profile string) string {
+	if slices.ContainsFunc(dataSetAt(profile, removableStorageDenyAll), enabledFragment.MatchString) {
+		return "This blocks all removable storage, not only USB drives: CD/DVD drives, floppy and tape drives, and phones and cameras connected as storage are blocked too."
+	}
+	return ""
 }
 
 // wallpaperNote says the wallpaper lock needs an image too, or is empty.
