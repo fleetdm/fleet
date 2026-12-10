@@ -9,6 +9,10 @@
 //!   fleet-sign-in-view --prewarm <url>        start WebView2 once and load url, then exit (during Windows setup)
 #![windows_subsystem = "windows"]
 
+mod sign_in_page;
+
+use sign_in_page::next_page;
+
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -86,8 +90,12 @@ a few minutes, contact your IT team.</p></div></body></html>"#;
 #[serde(default)]
 struct ViewConfig {
     url: String,
+    /// Fleet's latest sign-in link, when `url` kept the page because only the sign-in error changed.
+    latest_url: String,
     allowed_origins: Vec<String>,
     close: bool,
+    /// Show the waiting page, also after another page: Fleet doesn't hold the host, so no sign-in page can work.
+    waiting: bool,
 }
 
 enum Mode {
@@ -103,7 +111,12 @@ struct View {
     /// Origins the view was sent to by a redirect or a page's own script from an allowed origin: a federated IdP, or the
     /// IdP's MFA provider. They stay allowed while the view runs.
     learned: Vec<String>,
+    /// The page the view last loaded from the configuration.
     current: String,
+    /// The page the view shows now, wherever the end user went from current.
+    page: String,
+    /// The top-level navigation under way, if any.
+    navigation: Option<u64>,
     waiting: bool,
     started: Instant,
     failed_at: Option<Instant>,
@@ -306,6 +319,8 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
             allowed,
             learned: Vec::new(),
             current: String::new(),
+            page: String::new(),
+            navigation: None,
             waiting: false,
             started: Instant::now(),
             failed_at: None,
@@ -406,7 +421,10 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                     let read = args.Uri(&mut uri);
                     let uri = take_pwstr(uri);
                     let (mut user_initiated, mut redirected) = (windows_core::BOOL(1), windows_core::BOOL(0));
-                    let read = read.and_then(|()| args.IsUserInitiated(&mut user_initiated));
+                    let mut navigation = 0u64;
+                    let read = read
+                        .and_then(|()| args.IsUserInitiated(&mut user_initiated))
+                        .and_then(|()| args.NavigationId(&mut navigation));
                     if let Ok(args2) = args.cast::<ICoreWebView2NavigationStartingEventArgs2>() {
                         let _ = args2.IsRedirected(&mut redirected);
                     }
@@ -416,6 +434,7 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                                 let Ok(mut v) = v.try_borrow_mut() else { return false };
                                 let Some(view) = v.as_mut() else { return false };
                                 if view.waiting && uri.starts_with("data:") {
+                                    view.navigation = Some(navigation);
                                     return true;
                                 }
                                 let ok = may_navigate(&view.allowed, &view.learned, &uri, user_initiated.as_bool(), redirected.as_bool());
@@ -423,6 +442,9 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                                 if ok && !is_allowed(&view.allowed, &uri) && !view.learned.contains(&origin) {
                                     log(&format!("navigation to a new origin allowed: {origin}"));
                                     view.learned.push(origin);
+                                }
+                                if ok {
+                                    view.navigation = Some(navigation);
                                 }
                                 ok
                             })
@@ -513,6 +535,24 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
             })),
             &mut token,
         )?;
+        // The page shown, also after a page changes its own address.
+        webview.add_SourceChanged(
+            &SourceChangedEventHandler::create(Box::new(|sender, _| {
+                let Some(sender) = sender else { return Ok(()) };
+                let mut uri = windows_core::PWSTR::null();
+                let read = sender.Source(&mut uri);
+                let uri = take_pwstr(uri);
+                let _ = VIEW.try_with(|v| {
+                    if let Ok(mut v) = v.try_borrow_mut()
+                        && let Some(view) = v.as_mut()
+                    {
+                        view.page = if read.is_ok() { uri } else { String::new() };
+                    }
+                });
+                Ok(())
+            })),
+            &mut token,
+        )?;
         webview.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(|_, args| {
                 let Some(args) = args else { return Ok(()) };
@@ -544,11 +584,16 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                 if failed {
                     log(&format!("page failed to load: {}", status.0));
                 }
+                let mut navigation = 0u64;
+                let read = args.NavigationId(&mut navigation).is_ok();
                 let _ = VIEW.try_with(|v| {
                     if let Ok(mut v) = v.try_borrow_mut()
                         && let Some(view) = v.as_mut()
                     {
                         view.failed_at = failed.then(Instant::now);
+                        if !read || view.navigation == Some(navigation) {
+                            view.navigation = None;
+                        }
                     }
                 });
                 Ok(())
@@ -643,27 +688,40 @@ fn poll() {
                 }
                 Some(config) => {
                     view.allowed = config.allowed_origins.clone();
-                    if config.url.is_empty() && view.current.is_empty() && !view.waiting {
-                        view.waiting = true;
-                        Action::ShowWaiting
-                    } else if config.url.is_empty() || config.url == view.current {
-                        // Reload, rather than navigate to the configured page again, so a failure partway through the
-                        // IdP's sign-in doesn't send the end user back to its start.
-                        if view.failed_at.is_some_and(|t| t.elapsed() >= RETRY_DELAY) {
+                    let next = next_page(
+                        &config.url,
+                        &config.latest_url,
+                        &view.current,
+                        &view.page,
+                        view.navigation.is_some(),
+                    );
+                    if config.waiting || (config.url.is_empty() && view.current.is_empty()) {
+                        if !view.waiting {
+                            view.waiting = true;
+                            view.current.clear();
                             view.failed_at = None;
-                            log("loading the page again");
-                            Action::Reload
+                            Action::ShowWaiting
                         } else {
                             Action::None
                         }
-                    } else if !is_allowed(&view.allowed, &config.url) {
-                        log_once(format!("configured page isn't on an allowed origin: {}", origin_of(&config.url)));
-                        Action::None
-                    } else {
-                        view.current = config.url.clone();
-                        view.waiting = false;
+                    } else if let Some(url) = next {
+                        if !is_allowed(&view.allowed, url) {
+                            log_once(format!("configured page isn't on an allowed origin: {}", origin_of(url)));
+                            Action::None
+                        } else {
+                            view.current = url.to_string();
+                            view.waiting = false;
+                            view.failed_at = None;
+                            Action::Navigate(url.to_string())
+                        }
+                    } else if view.failed_at.is_some_and(|t| t.elapsed() >= RETRY_DELAY) {
+                        // Reload, rather than navigate to the configured page again, so a failure partway through the
+                        // IdP's sign-in doesn't send the end user back to its start.
                         view.failed_at = None;
-                        Action::Navigate(config.url)
+                        log("loading the page again");
+                        Action::Reload
+                    } else {
+                        Action::None
                     }
                 }
             },
