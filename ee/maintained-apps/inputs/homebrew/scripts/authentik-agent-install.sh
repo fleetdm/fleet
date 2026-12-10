@@ -183,8 +183,14 @@ relaunch_application() {
   echo "Failed to relaunch application '$bundle_id'."
 }
 
-# Reject macOS versions below 15 (Sequoia) before any installation logic runs.
-# The authentik Agent is arm64-only and requires macOS 15.0+.
+# Reject Intel Macs and macOS versions below 15 (Sequoia) before any
+# installation logic runs. The authentik Agent is arm64-only and requires
+# macOS 15.0+.
+arch=$(uname -m)
+if [[ "$arch" != "arm64" ]]; then
+  echo "authentik Agent requires Apple Silicon (arm64) (this host is $arch)."
+  exit 1
+fi
 os_version=$(sw_vers -productVersion)
 os_major=$(echo "$os_version" | cut -d. -f1)
 if [[ "$os_major" -lt 15 ]]; then
