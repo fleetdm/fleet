@@ -1515,6 +1515,7 @@ func orbitAction(c *cli.Context) error {
 	// sign-in screen's gate goes up and the setup account's password stops working also while Fleet is slow or unreachable.
 	// On every Windows device: the runner also resumes cleanup that a restart interrupted, even if fleetd was reinstalled
 	// without the zero-touch flag since. It does nothing on a device that never ran zero-touch.
+	var zeroTouchRunner *zerotouch.Runner
 	if runtime.GOOS == "windows" {
 		setupPageURL := func() (string, error) {
 			token, err := trw.Read()
@@ -1525,7 +1526,10 @@ func orbitAction(c *cli.Context) error {
 			return deviceClient.BrowserDeviceURL(token) + "?setup_only=1&sign_in_screen=1", nil
 		}
 		if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
-			func(r *zerotouch.Runner) { orbitClient.RegisterConfigReceiver(r) }, setupPageURL, orbitClient.TriggerOrbitRestart,
+			func(r *zerotouch.Runner) {
+				zeroTouchRunner = r
+				orbitClient.RegisterConfigReceiver(r)
+			}, setupPageURL, orbitClient.TriggerOrbitRestart,
 			c.Bool("disable-setup-experience")); err != nil {
 			log.Error().Err(err).Msg("start windows zero-touch")
 		}
@@ -1783,7 +1787,23 @@ func orbitAction(c *cli.Context) error {
 	if err != nil {
 		return fmt.Errorf("create osquery runner: %w", err)
 	}
-	addSubsystem(&g, "osqueryd runner", r)
+	// During Windows zero-touch, osquery and its extension wait for orbit to enroll: Fleet holds a host only if orbit enrolls it
+	// first, and osquery enrolling first marks the host as already set up. A network that comes up during Windows setup lets
+	// both race.
+	gateOsquery := func(_ string, s subSystem) subSystem { return s }
+	if windowsZeroTouch && zeroTouchRunner != nil {
+		nodeKeyPath := filepath.Join(c.String("root-dir"), constant.OrbitNodeKeyFileName)
+		ready := func() bool {
+			if orbitClient.Enrolled() || zeroTouchRunner.SignInScreenReleased() {
+				return true
+			}
+			// Enrolled before a restart.
+			info, err := os.Stat(nodeKeyPath)
+			return err == nil && info.Size() > 0
+		}
+		gateOsquery = func(name string, s subSystem) subSystem { return newGatedSubsystem(name, s, ready, time.Second) }
+	}
+	addSubsystem(&g, "osqueryd runner", gateOsquery("osqueryd runner", r))
 
 	checkerClient, err := fleetclient.NewOrbitClient(
 		c.String("root-dir"),
@@ -1881,11 +1901,8 @@ func orbitAction(c *cli.Context) error {
 		extensionOpts = append(extensionOpts, table.WithPlugin(wstransport.NewDistributedPlugin(wsManager, orbitClient)))
 	}
 
-	registerExtensionRunner(
-		&g,
-		r.ExtensionSocketPath(),
-		extensionOpts...,
-	)
+	addSubsystem(&g, "osqueryd extension runner",
+		gateOsquery("osqueryd extension runner", table.NewRunner(r.ExtensionSocketPath(), extensionOpts...)))
 
 	if c.Bool("fleet-desktop") {
 		desktopRunner := newDesktopRunner(

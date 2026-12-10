@@ -581,6 +581,7 @@ func TestRunnerNoWebViewRuntime(t *testing.T) {
 	h.step()
 	require.Equal(t, PhaseDone, h.phase(), "no gate without a sign-in page")
 	require.Empty(t, h.sys.brokers)
+	require.True(t, h.runner.SignInScreenReleased())
 }
 
 func TestRunnerRequiredInstallFailed(t *testing.T) {
@@ -1160,12 +1161,14 @@ func TestRunnerBreakOutWhilePreparing(t *testing.T) {
 		_, err := h.runner.step(h.now)
 		require.Error(t, err)
 		require.Len(t, h.sys.brokers, 1, "Ctrl+Shift+X works in case part of the gate is up")
+		require.False(t, h.runner.SignInScreenReleased())
 
 		h.breakOut()
 		h.sys.brokers[0].exited = true
 		h.step()
 		require.Equal(t, PhaseDone, h.phase())
 		require.Equal(t, SignInState{Phase: PhaseDone, Status: statusBrokeOut}, h.signInState())
+		require.True(t, h.runner.SignInScreenReleased(), "osquery no longer waits for orbit to enroll")
 	})
 
 	t.Run("not while the prewarm runs", func(t *testing.T) {

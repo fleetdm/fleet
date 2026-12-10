@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	setupexperience "github.com/fleetdm/fleet/v4/orbit/pkg/setup_experience"
@@ -239,6 +240,8 @@ type Runner struct {
 	// configReceived is set once Fleet answered: from then on, no zero-touch config means Fleet doesn't hold this host.
 	configReceived bool
 	started        bool
+	// released is set once zero-touch no longer holds the sign-in screen.
+	released atomic.Bool
 
 	// Only used by the loop goroutine.
 	state           State
@@ -375,6 +378,11 @@ func (r *Runner) ComponentsNeeded() bool {
 	return r.state.Phase != PhaseDone
 }
 
+// SignInScreenReleased reports whether zero-touch no longer holds the sign-in screen: setup finished or ended early.
+func (r *Runner) SignInScreenReleased() bool {
+	return r.released.Load()
+}
+
 // Start runs setup in a goroutine, from fleetd's start: the sign-in screen's gate goes up even if Fleet can't be reached.
 func (r *Runner) Start() {
 	r.mu.Lock()
@@ -424,6 +432,11 @@ func (r *Runner) loop() {
 
 // step advances setup by one phase at most. It returns true once there's nothing left to do.
 func (r *Runner) step(now time.Time) (bool, error) {
+	defer func() {
+		if r.state.Phase == PhaseDone || r.state.Phase == PhaseInactive {
+			r.released.Store(true)
+		}
+	}()
 	cfg, received := r.currentConfig()
 	// Before anything that can fail in this step: the password in unattend.xml must stop working as soon as possible.
 	r.retireSetupAccount()
