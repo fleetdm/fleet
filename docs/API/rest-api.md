@@ -7309,13 +7309,18 @@ Fleet rejects the request with a `422` while a Clear passcode request is pending
 
 _Available in Fleet Premium_
 
-Sends a command to unlock the specified iOS, iPadOS, Windows, or Linux host, or retrieves the unlock PIN for a macOS or Android host.
+Unlocks the specified host. How the host is unlocked, and whether Fleet can tell when it's unlocked, depends on the platform:
 
-For iOS and iPadOS, this disables Lost Mode.
+| Platform | What this endpoint does | How the host is unlocked | Can Fleet tell when it's unlocked? | Activity |
+| -------- | ----------------------- | ------------------------ | ---------------------------------- | -------- |
+| iOS, iPadOS | Sends an MDM command that disables Lost Mode. | Automatically, when the host comes online. | Yes | [`unlocked_host`](https://fleetdm.com/docs/api/global-audit-logs#unlocked-host) |
+| Windows, Linux | Queues an unlock script. | Automatically, when the host comes online. | Yes | [`unlocked_host`](https://fleetdm.com/docs/api/global-audit-logs#unlocked-host) |
+| macOS | Returns the unlock PIN. No command is sent. | The end user enters `unlock_pin` on the host. | Yes. The host stays `locked` with a pending `unlock` until it checks in after the PIN is entered. | [`unlocked_host`](https://fleetdm.com/docs/api/global-audit-logs#unlocked-host) |
+| Android | Returns the unlock PIN Fleet set when the host was locked. No command is sent. | The end user enters `unlock_pin` on the host. | No. Android doesn't report when the PIN is entered, so Fleet always reports Android hosts as `unlocked`. | [`viewed_host_unlock_pin`](https://fleetdm.com/docs/api/global-audit-logs#viewed-host-unlock-pin) |
 
-For Android, no command is sent to the host. Fleet returns the unlock PIN set when the host was locked, and the end user enters it on the host to unlock. Fleet records a [`viewed_host_unlock_pin`](https://fleetdm.com/docs/api/global-audit-logs#viewed-host-unlock-pin) activity.
+For macOS and Android hosts, you can call this endpoint again to get the PIN again. Each call records a new activity.
 
-The response returns a `422` error while the lock is pending, and a `409` error when the Android host has no unlock PIN to return. For example, the host was never locked by Fleet, or it re-enrolled since it was locked.
+The response returns a `422` error while a lock or wipe is pending, or, for iOS, iPadOS, Windows, and Linux hosts, while an unlock is pending. It returns a `409` error when the host is already unlocked. For Android hosts, that means there's no unlock PIN to return. For example, the host was never locked by Fleet, or it re-enrolled since it was locked.
 
 `POST /api/v1/fleet/hosts/:id/unlock`
 
@@ -7325,9 +7330,9 @@ The response returns a `422` error while the lock is pending, and a `409` error 
 | ---------- | ----------------- | ---- | ----------------------------------------------------------------------------- |
 | id | integer | path | **Required**. ID of the host to be unlocked. |
 
-#### Example
+#### Example (iOS, iPadOS, Windows, or Linux)
 
-`POST /api/v1/fleet/hosts/:id/unlock`
+`POST /api/v1/fleet/hosts/8/unlock`
 
 ##### Default response
 
@@ -7336,6 +7341,23 @@ The response returns a `422` error while the lock is pending, and a `409` error 
 ```json
 {
   "host_id": 8,
+  "device_status": "locked",
+  "pending_action": "unlock"
+}
+```
+
+#### Example (macOS)
+
+`POST /api/v1/fleet/hosts/123/unlock`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "host_id": 123,
+  "unlock_pin": "123456",
   "device_status": "locked",
   "pending_action": "unlock"
 }
@@ -7360,7 +7382,7 @@ The response returns a `422` error while the lock is pending, and a `409` error 
 
 `locked_at` is the time the host acknowledged the lock. It's only returned for Android hosts.
 
-> To verify the host successfully unlocked, you can use the [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) endpoint to retrieve the host's `mdm.device_status`. macOS and Android hosts require entering `unlock_pin` to unlock.
+> To verify that an iOS, iPadOS, Windows, Linux, or macOS host unlocked, use the [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) endpoint to check the host's `mdm.device_status`. This doesn't work for Android hosts, which are always reported as `unlocked`.
 
 ### Wipe host
 
