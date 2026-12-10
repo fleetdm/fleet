@@ -98,7 +98,7 @@ func TestMobileconfigKeepsAFleetVariableForData(t *testing.T) {
 }
 
 func TestSecretDataNote(t *testing.T) {
-	profile := "<data>$FLEET_SECRET_A</data><data>${FLEET_SECRET_B}</data><data>$FLEET_SECRET_A</data><string>$FLEET_SECRET_C</string>"
+	profile := "<data>$FLEET_SECRET_A</data><data>\n\t${FLEET_SECRET_B}\n</data><data>$FLEET_SECRET_A</data><string>$FLEET_SECRET_C</string>"
 	assert.Equal(t, "Store $FLEET_SECRET_A and $FLEET_SECRET_B as base64 -- for a certificate, its PEM text without the BEGIN and END lines -- since Fleet puts the value into the profile's data as it is.", secretDataNote(ProfileTypeMobileconfig, profile))
 	assert.Empty(t, secretDataNote(ProfileTypeMobileconfig, "<string>$FLEET_SECRET_C</string><data>$FLEET_VAR_DIGICERT_DATA_X</data>"))
 	assert.Empty(t, secretDataNote(ProfileTypeDDM, profile))

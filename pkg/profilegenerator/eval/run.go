@@ -16,6 +16,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator"
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 )
 
 const (
@@ -249,7 +250,7 @@ func runOnce(ctx context.Context, generator *profilegenerator.Generator, c Case,
 		}
 		out.elapsed = time.Since(startedAt)
 		if out.err != nil && errors.Is(attemptCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-			out.err = fmt.Errorf("gave up after %s: %w", timeout, out.err)
+			out.err = ctxerr.Wrapf(ctx, out.err, "gave up after %s", timeout)
 		}
 		cancel()
 		if attempt == 1 && isWorthRetryingAfterAPause(out.err) {

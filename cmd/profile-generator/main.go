@@ -152,7 +152,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintln(stderr, "--low-service-tier and --high-service-tier are OpenAI's")
 		return 2
 	}
-	if *low == *high && *lowServiceTier != *highServiceTier {
+	if *low == *high && cmp.Or(*lowServiceTier, llm.DefaultOpenAIServiceTier) != cmp.Or(*highServiceTier, llm.DefaultOpenAIServiceTier) {
 		fmt.Fprintln(stderr, "--low and --high are the same model, so they can't have different service tiers")
 		return 2
 	}

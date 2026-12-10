@@ -43,7 +43,7 @@ var (
 	// DigiCert or EJBCA certificate's data, which the read skips.  A host secret counts too, though Fleet rejects it in a
 	// custom profile: kept out of base64, it stays where Fleet's upload check names it.
 	dataVariable = regexp.MustCompile(`^\$\{?FLEET_(?:SECRET|HOST_SECRET|VAR_(?:DIGICERT|EJBCA)_DATA)_\w+\}?$`)
-	secretInData = regexp.MustCompile(`<data>\$\{?(FLEET_SECRET_\w+)\}?</data>`)
+	secretInData = regexp.MustCompile(`<data>\s*\$\{?(FLEET_SECRET_\w+)\}?\s*</data>`)
 )
 
 // builtMobileconfig is a .mobileconfig written from the payloads and settings the model chose.

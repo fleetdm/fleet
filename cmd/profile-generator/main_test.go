@@ -243,24 +243,29 @@ func TestUsageErrors(t *testing.T) {
 		"a negative latency budget":          {[]string{"eval", "--latency-budget", "-1s"}, "--latency-budget can't be negative"},
 		"a service tier that isn't one":      {[]string{"--provider", "openai", "--low", "s", "--high", "b", "--high-service-tier", "flex"}, "a service tier must be one of default, fast, ultrafast"},
 		"a service tier on Anthropic":        {[]string{"--low", "s", "--high", "b", "--low-service-tier", "fast"}, "are OpenAI's"},
-		"two service tiers for one model":    {[]string{"--provider", "openai", "--low", "m", "--high", "m", "--high-service-tier", "fast"}, "can't have different service tiers"},
+		"two service tiers for one model":    {[]string{"--provider", "openai", "--low", "m", "--high", "m", "--high-service-tier", "default"}, "can't have different service tiers"},
 	} {
 		var stdout, stderr bytes.Buffer
 		assert.Equal(t, 2, run(t.Context(), c.args, strings.NewReader(`{}`), &stdout, &stderr, getenv, newClient), name)
 		assert.Contains(t, stderr.String(), c.stderr, name)
 		assert.Empty(t, stdout.String(), name)
 	}
-	// With models, another provider is fine.
-	var stdout, stderr bytes.Buffer
-	code := run(t.Context(), []string{"--provider", "openai", "--low", "small", "--high", "big"}, strings.NewReader(`{"kind": "nameAndDescription", "platform": "apple", "instructions": "x"}`), &stdout, &stderr, func(name string) string {
-		if name == "OPENAI_API_KEY" {
-			return "test-key"
-		}
-		return ""
-	}, func(llm.Provider, string) (llm.Client, error) {
-		return &fakeClient{naming: map[string]string{"name": "n", "description": "d"}}, nil
-	})
-	assert.Equal(t, 0, code, stderr.String())
+	// With models, another provider is fine, and one model can name the tier it gets anyway.
+	for _, args := range [][]string{
+		{"--provider", "openai", "--low", "small", "--high", "big"},
+		{"--provider", "openai", "--low", "m", "--high", "m", "--high-service-tier", "fast"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := run(t.Context(), args, strings.NewReader(`{"kind": "nameAndDescription", "platform": "apple", "instructions": "x"}`), &stdout, &stderr, func(name string) string {
+			if name == "OPENAI_API_KEY" {
+				return "test-key"
+			}
+			return ""
+		}, func(llm.Provider, string) (llm.Client, error) {
+			return &fakeClient{naming: map[string]string{"name": "n", "description": "d"}}, nil
+		})
+		assert.Equal(t, 0, code, stderr.String())
+	}
 }
 
 func TestEval(t *testing.T) {
