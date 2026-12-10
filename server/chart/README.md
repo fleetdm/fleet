@@ -174,8 +174,9 @@ write-bucket shows that write-bucket's last state. Used by **cve**.
 - **Write:** rows align to the write-bucket's boundaries. The latest sample in a
   write-bucket overwrites via ODKU (last-write-wins). Across buckets, **unchanged**
   state keeps the row open (`valid_to` stays sentinel); a **changed** sample closes
-  the prior row at the new boundary and opens a new one. An entity that disappears
-  from the input has its open row closed.
+  the prior row at the new boundary and opens a new one, in one transaction per
+  batch, so a reader never finds the entity without an open row. An entity that
+  disappears from the input has its open row closed.
 - **cve keeps at most one row per CVE per UTC day.** The chart draws a point per
   day, so the collections of a day overwrite that day's row and a CVE keeps its
   last host set of the day, not one per hour it changed in; a day on which its set
