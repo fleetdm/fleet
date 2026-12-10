@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	setupexperience "github.com/fleetdm/fleet/v4/orbit/pkg/setup_experience"
@@ -161,6 +162,9 @@ type Client interface {
 type System interface {
 	// SetupInProgress reports whether Windows setup (OOBE) is still running.
 	SetupInProgress() (bool, error)
+	// RunsEmulated reports whether fleetd is an x64 build running on an Arm device, where the sign-in screen can't load the x64
+	// credential provider the package bundles.
+	RunsEmulated() (bool, error)
 	// WebViewRuntimeInstalled reports whether the WebView2 runtime the view needs is installed.
 	WebViewRuntimeInstalled() bool
 	// SignInScreenUp reports whether Windows setup finished and the sign-in screen is up with nobody signed in.
@@ -236,6 +240,8 @@ type Runner struct {
 	// configReceived is set once Fleet answered: from then on, no zero-touch config means Fleet doesn't hold this host.
 	configReceived bool
 	started        bool
+	// released is set once zero-touch no longer holds the sign-in screen.
+	released atomic.Bool
 
 	// Only used by the loop goroutine.
 	state           State
@@ -314,11 +320,26 @@ func Decide(rootDir string, requested bool, sys System) (bool, error) {
 		st.Phase = PhaseInactive
 		if requested && inSetup {
 			st.Phase = PhasePreparing
+			// Only Windows on Arm emulates x64, and it always has the API behind this check, so a failed check goes on.
+			if emulated, err := sys.RunsEmulated(); err != nil {
+				log.Warn().Err(err).Msg("windows zero-touch: check the device's processor")
+			} else if emulated {
+				log.Error().Msg("windows zero-touch: an x64 package can't set up an Arm device at the sign-in screen, build it with " +
+					"--arch=arm64; continuing as a regular install")
+				st.Phase = PhaseInactive
+			}
 		}
 		if err := writeJSON(filepath.Join(dir, stateFile), st); err != nil {
 			return false, err
 		}
 		log.Info().Str("phase", string(st.Phase)).Bool("requested", requested).Msg("windows zero-touch: first start")
+	}
+	if requested && (st.Phase == PhaseInactive || st.Finished) {
+		// The zero-touch package turns off Shift+F10 for Windows setup, and only a running zero-touch setup turns it back on. A
+		// finished one doesn't run again when the package is reinstalled.
+		if err := sys.AllowShiftF10(); err != nil {
+			return false, fmt.Errorf("allow shift+f10: %w", err)
+		}
 	}
 	// After setup, and with a state that can't be read, the host isn't to be held again: a runner may still have cleanup
 	// to do (see NewRunner), but fleetd enrolls as a regular install.
@@ -355,6 +376,11 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 // ComponentsNeeded reports whether setup still needs the sign-in screen components, so fleetd keeps them updated.
 func (r *Runner) ComponentsNeeded() bool {
 	return r.state.Phase != PhaseDone
+}
+
+// SignInScreenReleased reports whether zero-touch no longer holds the sign-in screen: setup finished or ended early.
+func (r *Runner) SignInScreenReleased() bool {
+	return r.released.Load()
 }
 
 // Start runs setup in a goroutine, from fleetd's start: the sign-in screen's gate goes up even if Fleet can't be reached.
@@ -406,6 +432,11 @@ func (r *Runner) loop() {
 
 // step advances setup by one phase at most. It returns true once there's nothing left to do.
 func (r *Runner) step(now time.Time) (bool, error) {
+	defer func() {
+		if r.state.Phase == PhaseDone || r.state.Phase == PhaseInactive {
+			r.released.Store(true)
+		}
+	}()
 	cfg, received := r.currentConfig()
 	// Before anything that can fail in this step: the password in unattend.xml must stop working as soon as possible.
 	r.retireSetupAccount()
