@@ -1,0 +1,7 @@
+- name: Macs with Sublime Text removal requested
+  description: |
+    Hosts in this label have Sublime Text removed by the "Sublime Text removed" policy.
+    Add a host's hardware_serial below to remove Sublime Text from it (Fleet host ID or uuid also work).
+  label_membership_type: manual
+  hosts:
+    - "JGKNQC46Q6" # Patricia's MacBook Pro

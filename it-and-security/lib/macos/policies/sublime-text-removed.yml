@@ -1,0 +1,11 @@
+- name: Sublime Text removed
+  query: SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier LIKE 'com.sublimetext.%');
+  critical: false
+  description: IT asked for Sublime Text to be removed from these Macs because it's no longer needed on them.
+  resolution: "No action needed from you. Fleet runs a script that removes Sublime Text when this policy fails. If it still fails after a refetch, drop a note in #help-it."
+  platform: darwin
+  calendar_events_enabled: false
+  run_script:
+    path: ../scripts/uninstall-sublime-text.sh
+  labels_include_any:
+    - "Macs with Sublime Text removal requested"
