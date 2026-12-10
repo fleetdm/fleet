@@ -273,7 +273,10 @@ WHERE ` + whereTeam
 		case fleet.ClassicMDMPlatform(h.Platform) == "darwin":
 			appleUUIDs = append(appleUUIDs, h.UUID)
 		case fleet.ClassicMDMPlatform(h.Platform) == "windows":
-			winUUIDs = append(winUUIDs, h.UUID)
+			// An unlinked Windows enrollment has host_uuid = '', which a blank UUID matches.
+			if !isBlankHostUUID(h.UUID) {
+				winUUIDs = append(winUUIDs, h.UUID)
+			}
 		case fleet.IsAndroidPlatform(h.Platform):
 			androidUUIDs = append(androidUUIDs, h.UUID)
 		}
@@ -445,7 +448,11 @@ WHERE c.host_uuid IN (?)`
 		params = append(params, androidParams...)
 	}
 	if len(branches) == 0 {
-		return []*fleet.MDMCommand{}, nil, nil, nil
+		var metaData *fleet.PaginationMetadata
+		if listOpts.IncludeMetadata {
+			metaData = &fleet.PaginationMetadata{HasPreviousResults: listOpts.Page > 0}
+		}
+		return []*fleet.MDMCommand{}, nil, metaData, nil
 	}
 
 	unionAll := strings.Join(branches, " UNION ALL ")
@@ -698,7 +705,7 @@ func batchTrackUpdateConfigProfilesDB(ctx context.Context, tx sqlx.ExtContext, t
 	return nil
 }
 
-func (ds *Datastore) ListMDMConfigProfiles(ctx context.Context, teamID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
+func (ds *Datastore) ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 	// this lists custom profiles, it explicitly filters out the fleet-reserved
 	// ones (reserved identifiers for Apple profiles, reserved names for Windows).
 
@@ -816,7 +823,32 @@ FROM (
 	}
 
 	args := []any{globalOrTeamID, fleetIdentifiers, globalOrTeamID, fleetNames, globalOrTeamID, fleetNames, globalOrTeamID, fleetNames}
-	stmt, args, err := appendListOptionsWithCursorToSQLSecure(selectStmt, args, &opt, mdmConfigProfilesAllowedOrderKeys)
+	stmt := selectStmt + " WHERE TRUE"
+	stmt, args = searchLike(stmt, args, opt.MatchQuery, "name")
+	// Profile UUIDs are unique across platforms, so matching profile_uuid
+	// covers every profile table.
+	const labelTargetFilter = `
+	AND (
+		profile_uuid IN (
+			SELECT COALESCE(apple_profile_uuid, windows_profile_uuid, android_profile_uuid)
+			FROM mdm_configuration_profile_labels
+			WHERE label_id IN (?) AND exclude = ?
+		)
+		OR profile_uuid IN (
+			SELECT apple_declaration_uuid
+			FROM mdm_declaration_labels
+			WHERE label_id IN (?) AND exclude = ?
+		)
+	)`
+	if len(labelFilter.LabelIDs) > 0 {
+		stmt += labelTargetFilter
+		args = append(args, labelFilter.LabelIDs, false, labelFilter.LabelIDs, false)
+	}
+	if len(labelFilter.ExcludeLabelIDs) > 0 {
+		stmt += labelTargetFilter
+		args = append(args, labelFilter.ExcludeLabelIDs, true, labelFilter.ExcludeLabelIDs, true)
+	}
+	stmt, args, err := appendListOptionsWithCursorToSQLSecure(stmt, args, &opt, mdmConfigProfilesAllowedOrderKeys)
 	if err != nil {
 		return nil, nil, ctxerr.Wrap(ctx, err, "list MDM config profiles")
 	}
@@ -2543,6 +2575,7 @@ func (ds *Datastore) AreHostsConnectedToFleetMDM(ctx context.Context, hosts []*f
 	    JOIN hosts h ON h.uuid = mwe.host_uuid
 	    JOIN host_mdm hm ON hm.host_id = h.id
 	  WHERE mwe.host_uuid IN (?)
+	    AND mwe.host_uuid != ''
 	    AND mwe.device_state = '` + microsoft_mdm.MDMDeviceStateEnrolled + `'
 	    AND hm.enrolled = 1
 	    AND ` + hostIsWindowsMDMOwner + `
@@ -3347,6 +3380,18 @@ func reconcileHostEmailsFromMdmIdpAccountsDB(ctx context.Context, tx sqlx.ExtCon
 		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "delete host_emails")
 		}
+	}
+	// The rows above come from this transaction's snapshot. A device report committed since then left an Entra join row
+	// they don't include, so delete by source too, a current read, or that row and its link would survive next to the
+	// authenticated mapping, which stops the Entra ingest from ever cleaning them up.
+	entraDelRes, err := tx.ExecContext(ctx, `DELETE FROM host_emails WHERE host_id = ? AND source = ?`, hostID, fleet.DeviceMappingEntraJoin)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "delete entra join host_emails")
+	}
+	if n, err := entraDelRes.RowsAffected(); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "delete entra join host_emails rows affected")
+	} else if n > 0 {
+		removingEntraJoin = true
 	}
 	if removingEntraJoin {
 		// Drop the SCIM link that came with the device-reported mapping so the

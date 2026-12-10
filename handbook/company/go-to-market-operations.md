@@ -9,7 +9,7 @@ When communicating with future or current customers, hand-offs [between departme
 
 
 > Use this "🚂 Go-To-Market operations" page to write down philosophies and show how the different pieces of the GTM process fit together.
-> Use the dedicated departmental handbook pages for [🫧 Marketing](https://fleetdm.com/handbook/marketing), 💻 [IT](https://fleetdm.com/handbook/it), [🐋 Sales](https://fleetdm.com/handbook/sales), [🌦️ Customer Success](https://fleetdm.com/handbook/customer-success), and [💸 Finance](https://fleetdm.com/handbook/finance) to keep track of specific responsibilities and recurring rituals designed to be read and used within those departments.
+> Use the dedicated departmental handbook pages for [🫧 Product Marketing](https://fleetdm.com/handbook/marketing), 💻 [IT](https://fleetdm.com/handbook/it), [🐋 Sales](https://fleetdm.com/handbook/sales), [🌦️ Customer Success](https://fleetdm.com/handbook/customer-success), and [💸 Finance](https://fleetdm.com/handbook/finance) to keep track of specific responsibilities and recurring rituals designed to be read and used within those departments.
 
 
 ## Current GTM motions
@@ -38,32 +38,6 @@ The goal of the 🌐 Buy online group is to provide the best possible customer e
 | DRI                               | [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions)
 
 
-## Customer support service level objectives (SLAs)
-
-**Fleet Free:**
-
-| Impact level | Definition | Preferred contact | Response time |
-|:---|:---|:---|:---|
-| All inquiries | Any request regardless of impact level or severity | Osquery #fleet Slack channel | No guaranteed resolution |
-
-> **Note:** If you're using Fleet Free, you can also access community support by [opening a bug](https://github.com/fleetdm/fleet/issues/new?assignees=&labels=bug%2C%3Areproduce&projects=&template=bug-report.md&title=) in the [Fleet GitHub](https://github.com/fleetdm/fleet/) repository.
-
-**Fleet Premium:**
-
-| Impact level | Definition | Preferred contact | Response time |
-|:-----|:----|:----|:-----|
-| Emergency (P0) | Your production instance of Fleet is unavailable or completely unusable. For example, if Fleet is showing 502 errors for all users. | Expedited phone/chat/email support during business hours. </br></br>Email the contact address provided in your Fleet contract or chat with us via your dedicated private Slack channel | **≤4 hours** |
-| High (P1) | Fleet is highly degraded with significant business impact. | Expedited phone/chat/email support during business hours. </br></br>Email the contact address provided in your Fleet contract or chat with us via your dedicated private Slack channel | **≤4 business hours** |
-| Medium (P2) | Something is preventing normal Fleet operation, and there may or may not be minor business impact. | Standard email/chat support | ≤1 business day | 
-| Low (P3) | Questions or clarifications around features, documentation, deployments, or "how to's". | Standard email/chat support | 1-2 business days | 
-
-> **Note:** Fleet business hours for support are Monday-Friday, 6AM-4PM Pacific Time, excluding current U.S. federal holidays during which responses may be delayed for Medium and Low impact issues. Refer to your welcome email for contact and support info. 
-
-**Emergency (P0) request communications:**
-
-![Screen Shot 2022-12-05 at 10 22 43 AM](https://user-images.githubusercontent.com/114112018/205676145-38491aa2-288d-4a6c-a611-a96b5a87a0f0.png)
-
-
 ## GTM territory assignments
 
 For current territory assignments, see the ["GTM territory assignments" spreadsheet (confidential)](https://docs.google.com/spreadsheets/d/1QuxmpSDeAaobE9IFBM7BLASoQwU-YeFs7DUsey59bNM/edit?gid=1371329015#gid=1371329015).
@@ -73,7 +47,7 @@ For current territory assignments, see the ["GTM territory assignments" spreadsh
 
 Go-To-Market tools at Fleet will be vetted by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions), onboarded by IT, and made available to all necessary stakeholders.
 
-Any GTM tool, automation, or functionality that someone wants to explore using in Sales, Marketing, or Customer Success, including any tool we want to integrate with Salesforce or use its data in Salesforce, must first be evaluated and approved by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) before being used by anyone at the company. This includes demos of GTM tools — any demo of a tool used in Sales, Marketing, Customer Success, or that integrates with/uses data from Salesforce must be kicked off by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions).
+Any GTM tool, automation, or functionality that someone wants to explore using in Sales, Product Marketing, or Customer Success, including any tool we want to integrate with Salesforce or use its data in Salesforce, must first be evaluated and approved by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) before being used by anyone at the company. This includes demos of GTM tools — any demo of a tool used in Sales, Product Marketing, Customer Success, or that integrates with/uses data from Salesforce must be kicked off by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions).
 
 To request approval for a new GTM tool/functionality, [create a GitHub issue](https://github.com/fleetdm/confidential/issues/new?assignees=&template=1-custom-request.md&labels=%23g-first-impressions) and include a user story describing the goal of the added tool/automation.
 
@@ -139,7 +113,7 @@ Here are some topics for social media posts:
 
 > **Is there a post that you would like to see on the company page?**
 >
-> Original posts on LinkedIn by Fleet employees [can be promoted using the Fleet company page](https://fleetdm.com/handbook/marketing#promote-a-workshop-on-linkedin). If you think your post would make sense in front of a bigger audience, reach out in the [#help-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) linking the team to your personal LinkedIn post (only original posts please, re-posts and quotes of other posts can not be promoted). Include any context in the Slack message and keep an eye on your inbox. The Marketing team will request permission to use the post in a promoted post.   
+> Original posts on LinkedIn by Fleet employees [can be promoted using the Fleet company page](https://fleetdm.com/handbook/marketing#promote-a-workshop-on-linkedin). If you think your post would make sense in front of a bigger audience, reach out in the [#help-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) linking the team to your personal LinkedIn post (only original posts please, re-posts and quotes of other posts can not be promoted). Include any context in the Slack message and keep an eye on your inbox. The Product Marketing team will request permission to use the post in a promoted post.   
 
 
 ##### Fleet on LinkedIn
@@ -495,6 +469,15 @@ The goal of a slide deck is not necessarily to walk every customer through it.  
 - [Fleet for partners (PDF)](https://docs.google.com/presentation/d/1iNvn5EYnkklKxguYzrOh6ZNvZee53OqAlF3rc_Da_Us/edit?slide=id.g3871afd58d8_0_0#slide=id.g3871afd58d8_0_0)
 - [Zero touch, $0 (PDF)](https://drive.google.com/file/d/1Vm2e1JXxe1MNrxm08YSeikFuYgq2mnTC/view)
 
+### Update a PDF
+
+Each PDF above is exported from a Keynote file, so you can make changes yourself without waiting for the design team.
+
+1. Download the Keynote file from the [Keynote source folder](https://drive.google.com/drive/folders/1fs8Da68Zirgr6gGcZ6zDOQOlMKgocq8a) (internal), make your changes, and upload the updated Keynote file back to the same folder.
+2. In Keynote, select **File** > **Export To** > **PDF**. Set **Image Quality** to **Best** and leave **Include skipped slides** unchecked.
+3. Rename the exported PDF to match the current filename exactly (for example, `fleet-fast-track.pdf`). Links on fleetdm.com and in past emails point to that filename, so a new name breaks them.
+4. Upload the PDF to [`website/assets/pdfs/`](https://github.com/fleetdm/fleet/tree/main/website/assets/pdfs) on GitHub (**Add file** > **Upload files**). Uploading a file with the same name replaces the old one. Open a pull request and request a review from Mike T or Eric Shaw (see [Making a pull request](https://fleetdm.com/handbook/company/writing#making-a-pull-request)).
+5. After the pull request merges, open the PDF's fleetdm.com URL in a private browser window to confirm the new version is live. A regular window may show the old, cached version.
 
 ## Go-To-Market runbook
 

@@ -26,6 +26,15 @@ func TestLinuxLockAndWipeDenyLoginsViaPAM(t *testing.T) {
 	}
 }
 
+// Without the lock's record, an account that never had a password looks like one with an empty password, so deleting
+// passwords there gives every such account an empty password.
+func TestLinuxUnlockWithoutRecordKeepsPasswords(t *testing.T) {
+	t.Parallel()
+	_, fallback, ok := strings.Cut(string(linuxUnlockScript), "\nelse\n")
+	require.True(t, ok, "linux_unlock.sh must have a branch for hosts locked without a record")
+	require.NotRegexp(t, `passwd\s+-\w*d`, fallback, "linux_unlock.sh must not delete passwords without a record")
+}
+
 // Logins must be denied before sessions are torn down, or the user can race
 // back in through the gap. Staging has to come first in turn: locking logins on
 // a host the wipe can't start on leaves it unreachable and intact.

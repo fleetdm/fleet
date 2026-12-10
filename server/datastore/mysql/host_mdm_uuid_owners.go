@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -12,6 +13,12 @@ import (
 
 // Hosts can share a hardware UUID, but MDM state is keyed by UUID, so host_mdm_uuid_owners names the one host per MDM platform
 // that owns it.
+
+// isBlankHostUUID reports whether MySQL sees hostUUID as empty: host UUID columns use PAD SPACE collations, which ignore trailing
+// spaces, so a whitespace-only UUID matches an empty one.
+func isBlankHostUUID(hostUUID string) bool {
+	return strings.TrimSpace(hostUUID) == ""
+}
 
 const (
 	windowsMDMOwnerClaimedByEnrollment = "windows_enrollment"
@@ -35,7 +42,7 @@ const windowsMDMOwnerIsLive = `EXISTS (SELECT 1 FROM hosts ho WHERE ho.id = hmuo
 // *fleet.WindowsMDMUUIDOwnedByOtherHostError if another host is its live owner: what a host reports about its device can be faked,
 // so ownership never moves on its own.
 func claimWindowsMDMUUIDOwnerDB(ctx context.Context, tx sqlx.ExtContext, hostUUID string, hostID uint, claimedBy string) error {
-	if hostUUID == "" || hostID == 0 {
+	if isBlankHostUUID(hostUUID) || hostID == 0 {
 		return nil
 	}
 
@@ -69,7 +76,7 @@ func claimWindowsMDMUUIDOwnerDB(ctx context.Context, tx sqlx.ExtContext, hostUUI
 }
 
 func (ds *Datastore) GetWindowsMDMUUIDOwner(ctx context.Context, hostUUID string) (uint, error) {
-	if hostUUID == "" {
+	if isBlankHostUUID(hostUUID) {
 		return 0, nil
 	}
 	var ownerID uint

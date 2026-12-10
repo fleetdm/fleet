@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"net"
 	"net/url"
 	"path"
 	"regexp"
@@ -573,18 +572,13 @@ func ingestNetworkInterface(ctx context.Context, logger *slog.Logger, host *flee
 	// Attempt to extract public IP from the HTTP request.
 	// NOTE: We are executing the IP extraction first to not depend on the network
 	// interface query succeeding and returning results.
-	ipStr := publicip.FromContext(ctx)
-	// First set host.PublicIP to empty to not hide an infrastructure change that
-	// misses to set or sets an invalid value in the expected HTTP headers.
-	host.PublicIP = ""
-	if ipStr != "" {
-		ip := net.ParseIP(ipStr)
-		if ip != nil {
-			host.PublicIP = ipStr
-		} else {
-			logger.ErrorContext(ctx, fmt.Sprintf("expected an IP address, got %s", ipStr))
-		}
+	// A missing or invalid IP clears host.PublicIP so an infrastructure change that
+	// stops setting the expected HTTP headers is not hidden by a stale value.
+	ip, err := publicip.ValidFromContext(ctx)
+	if err != nil {
+		logger.ErrorContext(ctx, err.Error())
 	}
+	host.PublicIP = ip
 
 	switch {
 	case len(rows) == 0:
@@ -1079,14 +1073,6 @@ func withCachedUsers(query string) string {
 // entraDeviceCertIssuerLike matches the issuer of the certificate Windows stores for
 // an Entra-joined or Entra-registered device; its subject is the Entra device ID.
 const entraDeviceCertIssuerLike = "net + windows + MS-Organization-Access%"
-
-// windowsEntraIDDetails holds the query and ingestion function for Windows for Microsoft "Conditional access" feature.
-var windowsEntraIDDetails = DetailQuery{
-	// The query ingests Entra's Device ID of Windows devices that logged in to Entra via "Access work or school".
-	Query:            "SELECT subject AS device_id FROM certificates WHERE issuer LIKE '" + entraDeviceCertIssuerLike + "' LIMIT 1;",
-	Platforms:        []string{"windows"},
-	DirectIngestFunc: directIngestEntraIDDetails,
-}
 
 // windowsEntraJoinUser reads the UPN of the user who joined the device to Entra, so
 // agent-only Windows hosts get IdP vitals without an end user authentication prompt.
@@ -1717,7 +1703,7 @@ var SoftwareOverrideQueries = map[string]DetailQuery{
 		},
 	},
 	// macos_firefox differentiates between Firefox and Firefox ESR by checking the RemotingName value in the
-	// application.ini file. If the RemotingName is 'firefox-esr', the name is set to 'Firefox ESR.app'.
+	// application.ini file. If the RemotingName is 'firefox-esr', the name is set to 'Firefox ESR'.
 	//
 	// NOTE(lucas): This could be re-written to use SoftwareProcessResults so that this query doesn't need to match
 	// the columns of the main softwareMacOS query.
@@ -1737,8 +1723,8 @@ var SoftwareOverrideQueries = map[string]DetailQuery{
 			)
 			SELECT
 				CASE
-					WHEN remoting_name.value = 'firefox-esr' THEN 'Firefox ESR.app'
-					ELSE 'Firefox.app'
+					WHEN remoting_name.value = 'firefox-esr' THEN 'Firefox ESR'
+					ELSE 'Firefox'
 				END AS name,
 				COALESCE(NULLIF(apps.bundle_short_version, ''), apps.bundle_version) AS version,
 				apps.bundle_identifier AS bundle_identifier,
@@ -2561,36 +2547,6 @@ func generateBatteryHealth(ctx context.Context, row map[string]string, logger *s
 	}
 
 	return batteryStatusGood, count, nil
-}
-
-func directIngestEntraIDDetails(
-	ctx context.Context,
-	logger *slog.Logger,
-	host *fleet.Host,
-	ds fleet.Datastore,
-	rows []map[string]string,
-) error {
-	if len(rows) == 0 {
-		// Device maybe hasn't logged in to Entra ID yet.
-		return nil
-	}
-	// Results are matched to detail queries by name only, and macOS hosts must prove their device ID
-	// with an Entra-signed token instead.
-	if host.Platform != "windows" {
-		return ctxerr.New(ctx, "Entra ID device_id is only accepted from Windows hosts")
-	}
-	row := rows[0]
-
-	deviceID := row["device_id"]
-	if deviceID == "" {
-		return ctxerr.New(ctx, "empty Entra ID device_id")
-	}
-
-	// The user principal name isn't reported on Windows.
-	if _, err := ds.CreateHostConditionalAccessStatus(ctx, host.ID, deviceID, "", false); err != nil {
-		return ctxerr.Wrap(ctx, err, "failed to create host conditional access status")
-	}
-	return nil
 }
 
 func directIngestEntraJoinUser(
@@ -4490,16 +4446,11 @@ var tpmPINQueries = map[string]DetailQuery{
 
 //go:generate go run gen_queries_doc.go "../../../docs/Contributing/host-vitals/understanding-host-vitals.md"
 
-type Integrations struct {
-	ConditionalAccessMicrosoft bool
-}
-
 func GetDetailQueries(
 	ctx context.Context,
 	fleetConfig config.FleetConfig,
 	appConfig *fleet.AppConfig,
 	features *fleet.Features,
-	integrations Integrations,
 	teamMDMConfig *fleet.TeamMDM,
 ) map[string]DetailQuery {
 	generatedMap := make(map[string]DetailQuery)
@@ -4571,10 +4522,6 @@ func GetDetailQueries(
 				}
 			}
 		}
-	}
-
-	if integrations.ConditionalAccessMicrosoft {
-		generatedMap["conditional_access_microsoft_device_id_windows"] = windowsEntraIDDetails
 	}
 
 	// IdP host vitals and AI agent sessions are premium features.

@@ -496,7 +496,7 @@ func getAvailablePolicyName(ctx context.Context, db sqlx.QueryerContext, teamID 
 	availableName := tentativePolicyName
 	for i := 2; ; i++ {
 		var count int
-		if err := sqlx.GetContext(ctx, db, &count, `SELECT COUNT(*) FROM policies WHERE team_id = ? AND name = ?`, teamID, availableName); err != nil {
+		if err := sqlx.GetContext(ctx, db, &count, `SELECT COUNT(*) FROM policies WHERE team_id = ? AND name = ? AND pending_deletion = 0`, teamID, availableName); err != nil {
 			return "", ctxerr.Wrapf(ctx, err, "get policy by team and name")
 		}
 		if count == 0 {
@@ -511,7 +511,15 @@ func softwareInstallerTitleSelect(payload *fleet.UploadSoftwareInstallerPayload)
 	switch {
 	case payload.BundleIdentifier != "":
 		// match by bundle identifier and source first, or standard matching if we don't have a bundle identifier match
-		return `SELECT id FROM software_titles WHERE (bundle_identifier = ? AND source = ?) OR (name = ? AND source = ? AND extension_for = '') ORDER BY bundle_identifier = ? DESC LIMIT 1`,
+		nameMatch := `name = ? AND source = ? AND extension_for = ''`
+		if payload.FromMaintainedApp() {
+			// A package's bundle identifier is read from its metadata and can differ from what hosts report,
+			// which the name match makes up for. A Fleet-maintained app's comes from the catalog, so a
+			// same-named title with another bundle identifier is a different app (ChatGPT's former
+			// com.openai.chat title), and hosts would never report the installer's software under it.
+			nameMatch += ` AND bundle_identifier IS NULL`
+		}
+		return `SELECT id FROM software_titles WHERE (bundle_identifier = ? AND source = ?) OR (` + nameMatch + `) ORDER BY bundle_identifier = ? DESC LIMIT 1`,
 			[]any{payload.BundleIdentifier, payload.Source, payload.Title, payload.Source, payload.BundleIdentifier}
 	case payload.Source == "programs" && payload.UpgradeCode != "":
 		// select by either name or upgrade code, preferring upgrade code
@@ -1459,6 +1467,7 @@ WHERE
 	}
 
 	dest.DisplayName = displayName
+	dest.HydrateIDAlias()
 
 	return &dest, nil
 }
@@ -1664,6 +1673,8 @@ WHERE
 		}
 	}
 
+	dest.HydrateIDAlias()
+
 	return &dest, nil
 }
 
@@ -1720,6 +1731,7 @@ ORDER BY si.id ASC`
 		if err != nil {
 			return nil, err
 		}
+		pkg.HydrateIDAlias()
 	}
 
 	return packages, nil
@@ -2472,9 +2484,11 @@ upcoming AS (
 			upcoming_activities ua
 			JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
 			JOIN hosts h ON ua.host_id = h.id
+			JOIN software_installers si ON si.id = siua.software_installer_id
 		WHERE
 			ua.activity_type IN('software_install', 'software_uninstall')
 			AND siua.software_installer_id = :installer_id
+			AND COALESCE(h.team_id, 0) = si.global_or_team_id
 	) ranked
 	WHERE rn = 1
 ),
@@ -2501,8 +2515,10 @@ past AS (
 			AND hsi.canceled = 0
 	) ranked
 	JOIN hosts h ON h.id = ranked.host_id
+	JOIN software_installers si ON si.id = :installer_id
 	WHERE
 		ranked.rn = 1
+		AND COALESCE(h.team_id, 0) = si.global_or_team_id
 		AND ranked.host_id NOT IN(SELECT host_id FROM upcoming) -- antijoin to exclude hosts with upcoming activities
 )
 
@@ -2549,7 +2565,7 @@ FROM upcoming
 
 // vppAppJoin builds the status-join for a VPP app title. When vppAppTeamID is
 // non-nil, it matches the hosts counted in that version's status summary.
-func (ds *Datastore) vppAppJoin(ctx context.Context, appID fleet.VPPAppID, vppAppTeamID *uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
+func (ds *Datastore) vppAppJoin(ctx context.Context, appID fleet.VPPAppID, vppAppTeamID *uint, globalOrTeamID uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
 	if vppAppTeamID != nil {
 		// TODO: Update this when VPP supports uninstall, for now we map the generic and uninstall statuses to the install statuses
 		switch status {
@@ -2595,6 +2611,7 @@ FROM (
 	SELECT host_id
 	FROM upcoming_activities ua
 		JOIN vpp_app_upcoming_activities vppua ON ua.id = vppua.upcoming_activity_id
+		JOIN vpp_apps_teams vat ON vat.id = vppua.vpp_app_team_id
 	WHERE
 		%s
 
@@ -2602,16 +2619,18 @@ FROM (
 
 	SELECT host_id
 	FROM host_vpp_software_installs hvsi
+		JOIN vpp_apps_teams vat ON vat.id = hvsi.vpp_app_team_id
 	WHERE
 		hvsi.adam_id = ? AND
 		hvsi.platform = ? AND
+		vat.global_or_team_id = ? AND
 		hvsi.platform = 'android' AND
 		hvsi.verification_at IS NULL AND
 		hvsi.verification_failed_at IS NULL
 	) combined_pending
 ) hss ON hss.host_id = h.id`
 
-		filter := "vppua.adam_id = ? AND vppua.platform = ?"
+		filter := "vppua.adam_id = ? AND vppua.platform = ? AND vat.global_or_team_id = ?"
 		switch status {
 		case fleet.SoftwareInstallPending:
 			filter += " AND ua.activity_type = 'vpp_app_install'"
@@ -2623,7 +2642,7 @@ FROM (
 			// activity type that is associated with the app (i.e. both install and uninstall)
 		}
 
-		return fmt.Sprintf(stmt, filter), []any{appID.AdamID, appID.Platform, appID.AdamID, appID.Platform}, nil
+		return fmt.Sprintf(stmt, filter), []any{appID.AdamID, appID.Platform, globalOrTeamID, appID.AdamID, appID.Platform, globalOrTeamID}, nil
 	}
 
 	// TODO: Update this when VPP supports uninstall so that we map for now we map the generic failed status to the install statuses
@@ -2652,9 +2671,11 @@ FROM (
 		) AS rn
 	FROM
 		host_vpp_software_installs hvsi
+		JOIN vpp_apps_teams vat ON vat.id = hvsi.vpp_app_team_id
 	WHERE
 		hvsi.adam_id = :adam_id
 		AND hvsi.platform = :platform
+		AND vat.global_or_team_id = :global_or_team_id
 		AND hvsi.canceled = 0
 ) ranked
 LEFT JOIN
@@ -2674,9 +2695,11 @@ WHERE
 		FROM
 			upcoming_activities ua
 			JOIN vpp_app_upcoming_activities vaua ON ua.id = vaua.upcoming_activity_id
+			JOIN vpp_apps_teams vat ON vat.id = vaua.vpp_app_team_id
 		WHERE
 			vaua.adam_id = :adam_id
 			AND vaua.platform = :platform
+			AND vat.global_or_team_id = :global_or_team_id
 			AND ua.activity_type = 'vpp_app_install'
 	)
 ) hss ON hss.host_id = h.id
@@ -2686,6 +2709,7 @@ WHERE
 		"status":                    status,
 		"adam_id":                   appID.AdamID,
 		"platform":                  appID.Platform,
+		"global_or_team_id":         globalOrTeamID,
 		"software_status_installed": fleet.SoftwareInstalled,
 		"software_status_failed":    fleet.SoftwareInstallFailed,
 		"software_status_pending":   fleet.SoftwareInstallPending,
@@ -2700,7 +2724,7 @@ WHERE
 // scoped to that specific installer so composition with the status filter picks
 // the host's latest row FOR THAT INSTALLER (not the title as a whole) and the
 // pending-install path only matches queued installs of that installer.
-func (ds *Datastore) softwareInstallerJoin(titleID uint, installerID *uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
+func (ds *Datastore) softwareInstallerJoin(titleID uint, installerID *uint, globalOrTeamID uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
 	// for pending status, we'll join through upcoming_activities
 	if status == fleet.SoftwarePending || status == fleet.SoftwareInstallPending || status == fleet.SoftwareUninstallPending {
 		stmt := `JOIN (
@@ -2709,11 +2733,12 @@ SELECT DISTINCT
 FROM
 	upcoming_activities ua
 	JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
+	JOIN software_installers si ON si.id = siua.software_installer_id
 WHERE
 	%s) hss ON hss.host_id = h.id`
 
-		filter := "siua.software_title_id = ?"
-		args := []any{titleID}
+		filter := "siua.software_title_id = ? AND si.global_or_team_id = ?"
+		args := []any{titleID, globalOrTeamID}
 		if installerID != nil {
 			filter += " AND siua.software_installer_id = ?"
 			args = append(args, *installerID)
@@ -2763,8 +2788,10 @@ FROM (
 		) AS rn
 	FROM
 		host_software_installs hsi
+		JOIN software_installers si ON si.id = hsi.software_installer_id
 	WHERE
 		hsi.software_title_id = :title_id
+		AND si.global_or_team_id = :global_or_team_id
 		%s
 		AND hsi.removed = 0
 		AND hsi.canceled = 0
@@ -2780,8 +2807,10 @@ WHERE
 		FROM
 			upcoming_activities ua
 			JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
+			JOIN software_installers si ON si.id = siua.software_installer_id
 		WHERE
 			siua.software_title_id = :title_id
+			AND si.global_or_team_id = :global_or_team_id
 			%s
 			AND ua.activity_type = 'software_install'
 	)
@@ -2789,10 +2818,11 @@ WHERE
 `, installerScope, statusFilter, pendingInstallerScope)
 
 	named := map[string]any{
-		"status":          status,
-		"installFailed":   fleet.SoftwareInstallFailed,
-		"uninstallFailed": fleet.SoftwareUninstallFailed,
-		"title_id":        titleID,
+		"status":            status,
+		"installFailed":     fleet.SoftwareInstallFailed,
+		"uninstallFailed":   fleet.SoftwareUninstallFailed,
+		"title_id":          titleID,
+		"global_or_team_id": globalOrTeamID,
 	}
 	if installerID != nil {
 		named["installer_id"] = *installerID
@@ -4657,6 +4687,9 @@ WHERE
 	if err := sqlx.SelectContext(ctx, ds.writer(ctx), &softwarePackages,
 		loadInsertedSoftwareInstallers, teamID, teamID); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get software installers")
+	}
+	for i := range softwarePackages {
+		softwarePackages[i].HydrateIDAlias()
 	}
 	return softwarePackages, nil
 }

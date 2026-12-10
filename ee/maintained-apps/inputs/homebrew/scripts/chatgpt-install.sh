@@ -193,15 +193,7 @@ is_app_owner() {
 # extract contents
 ditto -x -k "$INSTALLER_PATH" "$TMPDIR" || exit 1
 # copy to the applications folder
-# ChatGPT reports com.openai.codex since OpenAI rebuilt it on the Codex app;
-# older installs report com.openai.chat. Quit only the app being replaced, so a
-# running ChatGPT Classic or Codex.app with the other ID stays open.
-CURRENT_BUNDLE_ID=$(defaults read "${APPDIR}ChatGPT.app/Contents/Info" CFBundleIdentifier 2>/dev/null)
-if [[ "$CURRENT_BUNDLE_ID" == "com.openai.codex" ]]; then
-	quit_and_track_application 'com.openai.codex' || exit 1
-elif [[ "$CURRENT_BUNDLE_ID" == "com.openai.chat" ]]; then
-	quit_and_track_application 'com.openai.chat' || exit 1
-fi
+rm -rf "$APPDIR/.ChatGPT.app.fleet-new" || exit 1
 # Preserve the existing user owner when updating a shared Mac.
 target_user=$(stat -f "%Su" "$APPDIR/ChatGPT.app" 2>/dev/null)
 if ! is_app_owner "$target_user"; then
@@ -210,21 +202,33 @@ fi
 if ! is_app_owner "$target_user"; then
 	target_user=$(defaults read /Library/Preferences/com.apple.loginwindow lastUserName 2>/dev/null)
 fi
-if [ -d "$APPDIR/ChatGPT.app" ]; then
-	sudo mv "$APPDIR/ChatGPT.app" "$TMPDIR/ChatGPT.app.bkp" || exit $?
+if ! cp -R "$TMPDIR/ChatGPT.app" "$APPDIR/.ChatGPT.app.fleet-new"; then
+	rm -rf "$APPDIR/.ChatGPT.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/ChatGPT.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/ChatGPT.app"
+# ChatGPT reports com.openai.codex since OpenAI rebuilt it on the Codex app;
+# older installs report com.openai.chat. Quit only the app being replaced, so a
+# running ChatGPT Classic or Codex.app with the other ID stays open.
+CURRENT_BUNDLE_ID=$(defaults read "${APPDIR}ChatGPT.app/Contents/Info" CFBundleIdentifier 2>/dev/null)
+if [[ "$CURRENT_BUNDLE_ID" == "com.openai.codex" ]]; then
+	quit_and_track_application 'com.openai.codex' || { rm -rf "$APPDIR/.ChatGPT.app.fleet-new"; exit 1; }
+elif [[ "$CURRENT_BUNDLE_ID" == "com.openai.chat" ]]; then
+	quit_and_track_application 'com.openai.chat' || { rm -rf "$APPDIR/.ChatGPT.app.fleet-new"; exit 1; }
+fi
+if [ -d "$APPDIR/ChatGPT.app" ] && ! mv "$APPDIR/ChatGPT.app" "$TMPDIR/ChatGPT.app.bkp"; then
+	rm -rf "$APPDIR/.ChatGPT.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.ChatGPT.app.fleet-new" "$APPDIR/ChatGPT.app"; then
+	rm -rf "$APPDIR/.ChatGPT.app.fleet-new"
 	if [ -d "$TMPDIR/ChatGPT.app.bkp" ]; then
-		sudo mv "$TMPDIR/ChatGPT.app.bkp" "$APPDIR/ChatGPT.app"
+		mv "$TMPDIR/ChatGPT.app.bkp" "$APPDIR/ChatGPT.app"
 	fi
 	exit 1
 fi
 # Sparkle must be able to preserve bundle ownership, not just write its files.
 if is_app_owner "$target_user"; then
-	if ! sudo chown -R "$target_user":staff "$APPDIR/ChatGPT.app"; then
+	if ! chown -R "$target_user":staff "$APPDIR/ChatGPT.app"; then
 		echo "Failed to assign ownership of ChatGPT.app to '$target_user'; its updater may request administrator authentication."
 	fi
 else

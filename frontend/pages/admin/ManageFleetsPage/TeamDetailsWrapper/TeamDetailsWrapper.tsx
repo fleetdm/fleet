@@ -8,7 +8,7 @@ import BackButton from "components/BackButton";
 import ActionButtons from "components/buttons/ActionButtons/ActionButtons";
 import FleetsDropdown from "components/FleetsDropdown";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TabNav from "components/TabNav";
 import TabText from "components/TabText";
 import { notify } from "components/ToastNotification";
@@ -370,11 +370,7 @@ const TeamDetailsWrapper = ({
     !userTeams?.length ||
     currentTeamDetails === undefined
   ) {
-    return (
-      <div className={`${baseClass}__loading-spinner`}>
-        <Spinner />
-      </div>
-    );
+    return <PageLoadingSpinner />;
   }
 
   const hostCount = currentTeamDetails.host_count;

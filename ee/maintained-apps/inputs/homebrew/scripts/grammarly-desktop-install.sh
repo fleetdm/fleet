@@ -213,7 +213,7 @@ if ! attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT"; then
 	echo "Failed to mount DMG '$INSTALLER_PATH'." >&2
 	exit 1
 fi
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
@@ -226,14 +226,14 @@ quit_and_track_application 'com.grammarly.ProjectLlama' || exit 1
 
 # Remove existing app if present
 if [ -d "$APPDIR/Grammarly Desktop.app" ]; then
-	sudo rm -rf "$APPDIR/Grammarly Desktop.app"
+	rm -rf "$APPDIR/Grammarly Desktop.app"
 fi
 
 # Copy Grammarly Installer.app from temp directory to Applications as Grammarly Desktop.app
 if [ -d "$TMPDIR/Grammarly Installer.app" ]; then
-	if ! sudo cp -R "$TMPDIR/Grammarly Installer.app" "$APPDIR/Grammarly Desktop.app"; then
+	if ! cp -R "$TMPDIR/Grammarly Installer.app" "$APPDIR/Grammarly Desktop.app"; then
 		# remove the partial copy so a failed install isn't inventoried as the new version
-		sudo rm -rf "$APPDIR/Grammarly Desktop.app"
+		rm -rf "$APPDIR/Grammarly Desktop.app"
 		echo "Installation failed"
 		exit 1
 	fi

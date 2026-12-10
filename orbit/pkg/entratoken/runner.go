@@ -29,7 +29,7 @@ type Runner struct {
 	hardwareUUID string
 	getToken     func(ctx context.Context, r Request) (string, error)
 	// Failed reports are retried on a timer with exponential backoff instead of waiting for the next
-	// orbit config, so a host is verified soon after its user registers with Platform SSO.
+	// orbit config, so a host is verified soon after its user signs in to Entra.
 	minRetry time.Duration
 	maxRetry time.Duration
 

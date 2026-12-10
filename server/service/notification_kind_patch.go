@@ -836,6 +836,21 @@ func (k *patchNotificationKind) queuePatchNotificationInstalls(
 }
 
 func (k *patchNotificationKind) OnOutcome(ctx context.Context, notification *notifications_api.EndUserNotification, outcome notifications_api.NotificationOutcome) error {
+	reminder, err := patchNotificationIsReminder(notification.Payload)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "read patch notification payload")
+	}
+
+	// bump the deadline by 5 minutes if another notification is already displayed so
+	// the next attempt won't think it's past the deadline and show a 1 hour reminder
+	if reminder && outcome.ExitCode == fleet.FleetDesktopExitCodeAnotherToastDisplayed &&
+		notification.Status == notifications_api.EndUserNotificationDispatched {
+		_, err = k.ds.SetPatchNotificationInstallAt(ctx, notification.UUID, time.Now().UTC().Add(patchNotificationReminderBefore))
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "move patch notification install at after another toast was displayed")
+		}
+	}
+
 	// A failing notification is retried every minute until it expires. Only the
 	// first of a run of identical failures gets an activity, so a host with Fleet
 	// Desktop closed does not fill the feed with the same failure.
@@ -878,10 +893,6 @@ func (k *patchNotificationKind) OnOutcome(ctx context.Context, notification *not
 		}
 	}
 
-	reminder, err := patchNotificationIsReminder(notification.Payload)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "read patch notification payload")
-	}
 	timeBefore := patchNotificationFirstNoticeBefore
 	if reminder {
 		timeBefore = patchNotificationReminderBefore

@@ -211,27 +211,32 @@ relaunch_application() {
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.beavernotes.beaver-notes' || exit 1
+rm -rf "$APPDIR/.Beaver Notes.app.fleet-new" || exit 1
+if ! cp -R "$TMPDIR/Beaver Notes.app" "$APPDIR/.Beaver Notes.app.fleet-new"; then
+	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
+	exit 1
+fi
+quit_and_track_application 'com.beavernotes.beaver-notes' || { rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"; exit 1; }
 # Beaver Notes 4.x reports com.danielerolli.beaver-notes from the same path.
 if ! quit_and_track_application 'com.danielerolli.beaver-notes'; then
+	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
 	relaunch_application 'com.beavernotes.beaver-notes' "$APPDIR/Beaver Notes.app"
 	exit 1
 fi
-if [ -d "$APPDIR/Beaver Notes.app" ]; then
-	sudo mv "$APPDIR/Beaver Notes.app" "$TMPDIR/Beaver Notes.app.bkp" || exit $?
+if [ -d "$APPDIR/Beaver Notes.app" ] && ! mv "$APPDIR/Beaver Notes.app" "$TMPDIR/Beaver Notes.app.bkp"; then
+	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/Beaver Notes.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Beaver Notes.app"
+if ! mv "$APPDIR/.Beaver Notes.app.fleet-new" "$APPDIR/Beaver Notes.app"; then
+	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
 	if [ -d "$TMPDIR/Beaver Notes.app.bkp" ]; then
-		sudo mv "$TMPDIR/Beaver Notes.app.bkp" "$APPDIR/Beaver Notes.app"
+		mv "$TMPDIR/Beaver Notes.app.bkp" "$APPDIR/Beaver Notes.app"
 	fi
 	exit 1
 fi

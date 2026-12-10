@@ -173,7 +173,7 @@ export enum ActivityType {
   CanceledSetupExperience = "canceled_setup_experience",
   EnabledAndroidMdm = "enabled_android_mdm",
   DisabledAndroidMdm = "disabled_android_mdm",
-  EditedAppleAccountProvisioning = "edited_apple_account_provisioning",
+  EditedAccountProvisioning = "edited_account_provisioning",
   ConfiguredMSEntraConditionalAccess = "added_conditional_access_integration_microsoft",
   DeletedMSEntraConditionalAccess = "deleted_conditional_access_integration_microsoft",
   AddedConditionalAccessGoogle = "added_conditional_access_integration_google",
@@ -225,6 +225,8 @@ export enum ActivityType {
   CreatedLabel = "created_label",
   EditedLabel = "edited_label",
   DeletedLabel = "deleted_label",
+  AddedLabelToHost = "added_label_to_host",
+  RemovedLabelFromHost = "removed_label_from_host",
   ChangedOrgLogo = "changed_org_logo",
   DeletedOrgLogo = "deleted_org_logo",
   EnabledHistoricalDataset = "enabled_historical_dataset",
@@ -313,7 +315,9 @@ export type IHostPastActivityType =
   | ActivityType.InstalledOptInConfigurationProfile
   | ActivityType.UninstalledOptInConfigurationProfile
   | ActivityType.ResetPolicy
-  | ActivityType.HostEnrollmentRejected;
+  | ActivityType.HostEnrollmentRejected
+  | ActivityType.AddedLabelToHost
+  | ActivityType.RemovedLabelFromHost;
 
 /** This is a subset of ActivityType that are shown only for the host upcoming activities */
 export type IHostUpcomingActivityType =
@@ -685,7 +689,7 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   reset_host: "Reset host",
   failed_wipe: "Failed wipe",
   failed_reset: "Failed reset",
-  edited_apple_account_provisioning: "Edited Apple account provisioning",
+  edited_account_provisioning: "Edited account provisioning",
   added_conditional_access_integration_microsoft:
     "Added conditional access integration: Microsoft",
   deleted_conditional_access_integration_microsoft:
@@ -776,6 +780,8 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   [ActivityType.CreatedLabel]: "Created label",
   [ActivityType.EditedLabel]: "Edited label",
   [ActivityType.DeletedLabel]: "Deleted label",
+  [ActivityType.AddedLabelToHost]: "Added label to host",
+  [ActivityType.RemovedLabelFromHost]: "Removed label from host",
   [ActivityType.EnabledHistoricalDataset]: "Enabled chart data collection",
   [ActivityType.DisabledHistoricalDataset]: "Disabled chart data collection",
   [ActivityType.FailedAutomationWebhook]: "Failed policy automation: webhook",

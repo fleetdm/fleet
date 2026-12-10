@@ -209,19 +209,25 @@ relaunch_application() {
 
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
 detach_dmg "$MOUNT_POINT"
-quit_and_track_application 'com.electron.wispr-flow' || exit 1
-if [ -d "$APPDIR/Wispr Flow.app" ]; then
-	sudo mv "$APPDIR/Wispr Flow.app" "$TMPDIR/Wispr Flow.app.bkp" || exit $?
+rm -rf "$APPDIR/.Wispr Flow.app.fleet-new" || exit 1
+if ! cp -R "$TMPDIR/Wispr Flow.app" "$APPDIR/.Wispr Flow.app.fleet-new"; then
+	rm -rf "$APPDIR/.Wispr Flow.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/Wispr Flow.app" "$APPDIR"; then
-	sudo rm -rf "$APPDIR/Wispr Flow.app"
+quit_and_track_application 'com.electron.wispr-flow' || { rm -rf "$APPDIR/.Wispr Flow.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/Wispr Flow.app" ] && ! mv "$APPDIR/Wispr Flow.app" "$TMPDIR/Wispr Flow.app.bkp"; then
+	rm -rf "$APPDIR/.Wispr Flow.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Wispr Flow.app.fleet-new" "$APPDIR/Wispr Flow.app"; then
+	rm -rf "$APPDIR/.Wispr Flow.app.fleet-new"
 	if [ -d "$TMPDIR/Wispr Flow.app.bkp" ]; then
-		sudo mv "$TMPDIR/Wispr Flow.app.bkp" "$APPDIR/Wispr Flow.app"
+		mv "$TMPDIR/Wispr Flow.app.bkp" "$APPDIR/Wispr Flow.app"
 	fi
 	exit 1
 fi
@@ -231,7 +237,7 @@ if [[ -z "$target_user" || "$target_user" == "root" || "$target_user" == "loginw
   target_user=$(defaults read /Library/Preferences/com.apple.loginwindow lastUserName 2>/dev/null)
 fi
 if [[ -n "$target_user" && "$target_user" != "root" && "$target_user" != "_mbsetupuser" ]] && id -u "$target_user" >/dev/null 2>&1; then
-  if sudo chown -R "$target_user":staff "$APPDIR/Wispr Flow.app" && sudo chmod -R u+w "$APPDIR/Wispr Flow.app"; then
+  if chown -R "$target_user":staff "$APPDIR/Wispr Flow.app" && chmod -R u+w "$APPDIR/Wispr Flow.app"; then
     echo "Assigned ownership of Wispr Flow.app to '$target_user' so Wispr Flow can auto-update."
   else
     echo "Failed to assign ownership of Wispr Flow.app to '$target_user'; Wispr Flow will prompt the user to fix ownership before it can auto-update."

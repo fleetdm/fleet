@@ -11,6 +11,7 @@ Writing using the principles on this page ensures that content on fleetdm.com, t
 - "Always list the most important thing first. (When you write something like a list of bullets, or sentences on a page.)" —[@sytses](https://gitlab.com/sytses) (paraphrased)
 - "Remove outdated content so your writing is trustworthy, and write simply so it is outsider friendly." —[Fleet values | Openness](https://fleetdm.com/handbook/company#openness)
 - "You can always go back and find it in the revision history if it really matters." —[@sytses](https://gitlab.com/sytses) (paraphrased)
+- Content production principles: 🍿 entertaining and brave, ⚡ zag (different), 👞 fair and helpful.
 
 
 ## Contributing to the handbook
@@ -33,7 +34,7 @@ All done!
 To contribute a new handbook page:
 1. Determine where the new page should live in the handbook.  That is, nested under either:
   a. [the "Company" handbook](https://fleetdm.com/handbook/company), or
-  b. the handbook for a particular division (Engineering, Product Design, Customer Support, Sales, Marketing, Finance, IT & Enablement)
+  b. the handbook for a particular division (Engineering, Product Design, Customer Support, Sales, Product Marketing, Finance, IT & Enablement)
 2. Locate the appropriate folder for the new page in [the GitHub repository under `handbook/`](https://github.com/fleetdm/fleet/tree/main/handbook).
 3. Create a new markdown file (like [one of these](https://github.com/fleetdm/fleet/tree/f90148abad96fccb6c5647a31877fa7e91b5ee57/handbook/digital-experience)).  A simple, easy way to do this is by clicking "Add file" on GitHub.com.
   a. Name your new file the kebab-cased, all lowercase version of your page title, with `.md` at the end.  (For example, a page titled "Why this way?" would have the file path: `handbook/company/why-this-way.md`.)
@@ -61,7 +62,7 @@ We use `<meta>` tags in Markdown articles to set metadata information about the 
             - `security` - For security-related articles. Articles in this category are available at [fleetdm.com/securing](/securing)
             - `engineering` - For engineering-related articles. Articles in this category are available at [fleetdm.com/engineering](/engineering)
             - `case study` - Articles about how/why Fleet is being used by our customers. Articles in this category are available at [fleetdm.com/customers](/customers)
-            - `announcements` - News and announcements about new features and changes to Fleet. Articles in this category are available at [fleeetdm.com/announcements](/announcements)
+            - `announcements` - News and announcements about new features and changes to Fleet. Articles in this category are available at [fleetdm.com/announcements](/announcements)
             - `guides` - Non-reference documentation and how-to guides. Articles in this category are available at [fleetdm.com/guides](/guides)
             - `podcasts` - Episodes of Fleet's podcast. Articles in this category are available at [fleetdm.com/podcasts](/podcasts)
             - `comparison` - Articles that present a comparison between Fleet and a competing product. Articles in this category are only visible in the list of all articles at [fleetdm.com/blog](/blog)
@@ -97,7 +98,7 @@ Case study articles use a separate article template that requires additional `<m
   - `useBasicArticleTemplate` - Whether or not the case study should use the standard article template or the non-anonymous case study template. **Note:** if this meta tag is set, the case study specific meta tags below are not required.
   - `summaryChallenge` - The challenge this case study subject faced before they started using Fleet. Used in the case study summary on the non-anonymous case study template page.
   - `summarySolution` - How Fleet helped the case study subject accomplish their goals. Used in the case study summary on the non-anonymous case study template page.
-  - `summaryKeyResults` - A semicolon-separated list of results that the case study subject saw after using Fleet. Each item in the list is added a bullet point to the case study summary on the non-anonymous case study template page.
+  - `summaryKeyResults` - A semicolon-separated list of results that the case study subject saw after using Fleet. Each item in the list is added as a bullet point to the case study summary on the non-anonymous case study template page.
 - Optional `<meta>` tags:
   - `companyLogoFilename` - The filename of the case study subject's logo in the `website/assets/images/` folder. **Note:** images for this value are not stored in the articles folder, because they may be used outside of articles (e.g., Testimonial cards on landing pages)
   - `quoteContent` - A quote from the case study subject. Used in the quote below the article title on the non-anonymous case study template.
@@ -586,7 +587,7 @@ It's a classic.
 #### Link with a tooltip
 
 Adding a tooltip to your link is a great way to provide additional information.
-- **Markdown:** `[This is link with a tooltip](https://domain.com/example.md "You're awesome!")`
+- **Markdown:** `[This is a link with a tooltip](https://domain.com/example.md "You're awesome!")`
 - **Rendered output:** [This is link with a tooltip](https://domain.com/example.md "You're awesome!")
 
 

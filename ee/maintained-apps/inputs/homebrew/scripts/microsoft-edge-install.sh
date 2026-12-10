@@ -213,7 +213,7 @@ if ! attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT"; then
 	echo "Failed to mount DMG '$INSTALLER_PATH'." >&2
 	exit 1
 fi
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
@@ -225,14 +225,14 @@ cleanup_backup_files() {
   # Clean up backup in the installer's temp directory
   if [ -d "$TMPDIR/Microsoft Edge.app.bkp" ]; then
     echo "Removing existing backup file: $TMPDIR/Microsoft Edge.app.bkp"
-    sudo rm -rf "$TMPDIR/Microsoft Edge.app.bkp" 2>/dev/null || true
+    rm -rf "$TMPDIR/Microsoft Edge.app.bkp" 2>/dev/null || true
   fi
 
   # Search for backup files in all common temp locations
   # Use -exec to avoid pipe subshell issues
   for search_base in /tmp /var/folders /private/var/folders; do
     if [ -d "$search_base" ]; then
-      find "$search_base" -type d -name "Microsoft Edge.app.bkp" -exec sudo rm -rf {} + 2>/dev/null || true
+      find "$search_base" -type d -name "Microsoft Edge.app.bkp" -exec rm -rf {} + 2>/dev/null || true
     fi
   done
 }
@@ -242,25 +242,38 @@ remove_stale_updater_bundles() {
   for root in / /Users/*; do
     local updater_dir="${root%/}/Library/Application Support/Microsoft/EdgeUpdater"
     [ -d "$updater_dir" ] || continue
-    find "$updater_dir" -type d -name "Microsoft Edge.app" -prune -exec sudo rm -rf {} + 2>/dev/null || true
+    find "$updater_dir" -type d -name "Microsoft Edge.app" -prune -exec rm -rf {} + 2>/dev/null || true
   done
 }
 
 # copy to the applications folder
-quit_and_track_application 'com.microsoft.edgemac' || exit 1
+if ! rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"; then
+	echo "Installation failed"
+	exit 1
+fi
 
 # Clean up any existing backup files before creating a new one
 cleanup_backup_files
 
-# Remove existing app if present (like Homebrew does)
-if [ -d "$APPDIR/Microsoft Edge.app" ]; then
-	sudo rm -rf "$APPDIR/Microsoft Edge.app"
+# Copy beside the installed app, then swap the two with renames, so Edge isn't
+# missing from /Applications long enough for the Dock to unpin it. Quit Edge
+# only once the copy is done, so it can't be reopened during it.
+if ! cp -R "$TMPDIR/Microsoft Edge.app" "$APPDIR/.Microsoft Edge.app.fleet-new"; then
+	rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"
+	echo "Installation failed"
+	exit 1
 fi
-
-# Install the new app
-if ! sudo cp -R "$TMPDIR/Microsoft Edge.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new version
-	sudo rm -rf "$APPDIR/Microsoft Edge.app"
+quit_and_track_application 'com.microsoft.edgemac' || { rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/Microsoft Edge.app" ] && ! mv "$APPDIR/Microsoft Edge.app" "$TMPDIR/Microsoft Edge.app.bkp"; then
+	rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"
+	echo "Installation failed"
+	exit 1
+fi
+if ! mv "$APPDIR/.Microsoft Edge.app.fleet-new" "$APPDIR/Microsoft Edge.app"; then
+	rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"
+	if [ -d "$TMPDIR/Microsoft Edge.app.bkp" ]; then
+		mv "$TMPDIR/Microsoft Edge.app.bkp" "$APPDIR/Microsoft Edge.app"
+	fi
 	echo "Installation failed"
 	exit 1
 fi

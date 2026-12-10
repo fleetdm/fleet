@@ -1,4 +1,9 @@
 .hosts-enrolled-card {
+  // Fill the card so the bar plot stretches to its grid height.
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+
   &__title {
     font-weight: $bold;
     margin: 0 0 $pad-medium !important;
@@ -8,13 +13,16 @@
     align-items: center;
   }
 
-  // The bar chart's plot height (chartHeight in HostsEnrolledCard.tsx) is set
-  // inline from a container-width observer so it tracks the sibling
-  // checkerboard's cell-grid height as the card resizes.
+  &__axis-title {
+    font-size: $xx-small;
+    line-height: 15px;
+    color: $ui-fleet-black-75;
+    margin-bottom: $pad-small;
+  }
+
   &__chart-container {
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    flex: 1;
+    min-height: 0;
   }
 
   // Theme-aware axis tick text. CSS fill overrides the inline fill attribute

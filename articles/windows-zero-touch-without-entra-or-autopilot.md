@@ -4,6 +4,10 @@ The best way to do [Autopilot without Autopilot](https://fleetdm.com/articles/au
 
 You can do zero touch today with a [provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package): a partner preinstalls Fleet's agent (fleetd), and new computers enroll in Fleet the first time they're online.
 
+<div purpose="embedded-content">
+   <iframe src="https://www.youtube.com/embed/QJNpKB2yNmE" allowfullscreen></iframe>
+</div>
+
 ## What's new
 
 With a [provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package), the end user creates their own Windows account during setup, and software installs after they sign in. With a Fleet factory image, all of that happens first:

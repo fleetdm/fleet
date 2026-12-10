@@ -1,4 +1,4 @@
-# Marketing
+# Product Marketing
 
 This handbook page details processes specific to working [with](#contact-us) and [within](#responsibilities) this department.
 
@@ -15,7 +15,7 @@ This handbook page details processes specific to working [with](#contact-us) and
 
 ## Contact us
 
-- To **make a request** of the Marketing department, [create an issue](https://github.com/fleetdm/confidential/issues/new?assignees=&labels=%3Ahelp-marketing&projects=&template=1-custom-request.md&title=Request%3A+_______________________) and a team member will get back to you within one business day. (If urgent, at-mention a [team member](#team) in the [:help-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) Slack channel.)
+- To **make a request** of the Product Marketing department, [create an issue](https://github.com/fleetdm/confidential/issues/new?assignees=&labels=%3Ahelp-marketing&projects=&template=1-custom-request.md&title=Request%3A+_______________________) and a team member will get back to you within one business day. (If urgent, at-mention a [team member](#team) in the [:help-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) Slack channel.)
   - Please use **issue comments and GitHub mentions** to communicate follow-ups or answer questions related to your request.
   - Any Fleet team member can [view the kanban board](https://github.com/orgs/fleetdm/projects/94) for this department, including pending tasks and the status of new requests.
 - To **request content**, like a guide, article, blog post, or sales collateral, [create an issue with the `:mktg-content` label](https://github.com/fleetdm/confidential/issues/new?labels=%3Amktg-content&title=Content%20request%3A+) in the fleetdm/confidential repository. In the issue, include:
@@ -96,7 +96,7 @@ This view displays the website's efficiency by tracking the rate at which users 
 
 ## Responsibilities
 
-The Marketing department is directly responsible for achieving revenue pipeline targets, increasing market awareness about Fleet, customer training curriculums, prospect enablement, and nurturing the Fleet community through participation in video, sponsored events, and other [programs](https://fleetdm.com/handbook/company/communications#programs).
+The Product Marketing department is directly responsible for achieving revenue pipeline targets, increasing market awareness about Fleet, customer training curriculums, prospect enablement, and nurturing the Fleet community through participation in video, sponsored events, and other [programs](https://fleetdm.com/handbook/company/communications#programs).
 
 
 ### Prepare "Let's get you set up!" meeting notes
@@ -159,7 +159,7 @@ When a new competitor or category of competitors is identified (for example, thr
 ### Promote a workshop on LinkedIn
 
 1. Create an ad set under ["Drives"](https://www.linkedin.com/campaignmanager/accounts/509911695/campaigns?campaignGroupIds=%5B678398233%5D). Name it with an ISO date prefix, the type of workshop, and the city (e.g., "2026-10-03 - Apple certified (Denver)").
-2. Set the goal to "Engagement" and don't set an end date. Marketing turns off the ad set manually when it's no longer needed.
+2. Set the goal to "Engagement" and don't set an end date. Product Marketing turns off the ad set manually when it's no longer needed.
 3. Click "Next."
 4. Under "What you're marketing," clear all selections so it shows "No specified offering."
 5. Under "Saved audiences," select "See all audiences" and load "anyone.local." This audience includes customers, because customers should see workshop ads too.
@@ -209,13 +209,49 @@ Once events have been settled for the upcoming quarter, Fleet does not make chan
 
 #### Track program spend
 
-Marketing program spend (events, sponsorships, digital ads, PR, and miscellaneous costs like website swag fulfillment) is budgeted each quarter. The single source of truth for the current budget is the "Budgets" tab in the [OKR spreadsheet](https://docs.google.com/spreadsheets/d/1Hso0LxqwrRVINCyW_n436bNHmoqhoLhC8bcbvLPOs9A/edit?pli=1&gid=1137119307#gid=1137119307). Event budgets include all related costs: travel, swag, sponsorship, and venue.
+Product Marketing program spend (events, sponsorships, digital ads, PR, and miscellaneous costs like website swag fulfillment) is budgeted each quarter. The single source of truth for the current budget is the "Budgets" tab in the [OKR spreadsheet](https://docs.google.com/spreadsheets/d/1Hso0LxqwrRVINCyW_n436bNHmoqhoLhC8bcbvLPOs9A/edit?pli=1&gid=1137119307#gid=1137119307). Event budgets include all related costs: travel, swag, sponsorship, and venue.
 
 To keep finance's projections accurate:
 
 1. When an event is confirmed or its costs change, the Marketing Coordinator updates column W in the [event spreadsheet](https://docs.google.com/spreadsheets/d/1YQXAX2Q_WnGkAwMYjMbQpV3nbCj7gOBbv7Y0u4twxzQ/edit?pli=1&gid=692710204#gid=692710204).
 2. Finance updates actual spend in the Budgets tab every month, after the books close.
 3. If a change in plans affects the quarterly budget, ping the CFO in the [#help-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) channel so the Budgets tab can be updated.
+
+
+### Offer NFR license keys at an event
+
+At some events, Fleet offers attendees a free not-for-resale (NFR) Fleet Premium license key. Attendees sign up with a Google Form, and Fleeties send each person a key after the event. This is different from [NFR instances](https://fleetdm.com/handbook/company/go-to-market-operations#nfr-instances) for partners.
+
+All event NFR license keys are valid for 2 years and cover 10 devices.
+
+#### Create the signup form
+
+1. In the event's Google Drive folder, click **New** > **Google Forms** > **Blank form**, and name it "[Event name] NFR signup." For more help, see Google's guide to [creating a form](https://support.google.com/docs/answer/6281888).
+2. Add these questions. Make first name, last name, and email required, so every key has someone to go to. For help, see Google's guide to [question types](https://support.google.com/docs/answer/7322334).
+
+   | Question | Type |
+   |----------|------|
+   | First name | Short answer |
+   | Last name | Short answer |
+   | Slack handle in the event's community Slack (for example, MacAdmins Slack) | Short answer |
+   | Email | Short answer, with **Response validation** set to **Email address** (in the question's ⋮ menu) |
+   | LinkedIn | Short answer |
+   | I would like to schedule a demo | Multiple choice: "Yes" and "No" |
+   | Comments (optional) | Paragraph |
+   | T-shirt size (only if Fleet is sending shirts) | Dropdown, with the sizes you have |
+   | Mailing address for T-shirt (only if Fleet is sending shirts) | Paragraph |
+
+3. Link the responses to a spreadsheet: click **Responses** > **Summary** > **⋮** > **Select destination for responses** > **Create a new spreadsheet** > **Create**. Then move the sheet into the event's folder. For more help, see Google's guide to [choosing where to save responses](https://support.google.com/docs/answer/2917686).
+4. In the sheet, add three columns after the form's columns: "Fleetie notes," "License key," and "Key sent?" Keep the sheet shared only with Fleeties, since it holds license keys and personal details.
+5. Make sure people outside Fleet can respond. Fleet's Google Workspace may limit forms to Fleet accounts by default. Check the form's publish settings (see Google's guide to [publishing and sharing a form](https://support.google.com/docs/answer/2839588)), then open the form's link in a private browser window to confirm that it loads without a Fleet sign-in.
+6. Make a QR code from the form's link. Share it at the booth, on a slide in any Fleet talk, and in the event's Slack channel.
+
+#### Send license keys
+
+1. During the event, add context from your conversations (current MDM, renewal dates, demo interest) to the "Fleetie notes" column.
+2. After the event, a [Solutions Consultant (SC)](https://fleetdm.com/handbook/sales#team) generates a key for each signup (2 years, 10 devices) at [fleetdm.com/admin/generate-license](https://fleetdm.com/admin/generate-license), using the person's first and last name as the organization, and pastes it in the "License key" column.
+3. The SC sends each person their key in a Slack DM, or by email if they don't have a Slack account. Then the SC fills in "Key sent?" with "yes" and their name.
+4. Route demo requests and anyone with useful "Fleetie notes" through the [field event follow-up](https://fleetdm.com/handbook/company/go-to-market-operations#field-event-follow-up) process.
 
 
 ### Settle content strategy
@@ -324,7 +360,7 @@ Swag requests are received in the form of issues and will be fulfilled based on 
 
 ### Engage with the community
 
-Public conversations on social media create valuable opportunities for contributors to answer technical questions and collect feedback.Here are some links that filter relevant conversations on each platform:
+Public conversations on social media create valuable opportunities for contributors to answer technical questions and collect feedback. Here are some links that filter relevant conversations on each platform:
 
 - [LinkedIn](https://www.linkedin.com/search/results/content/?datePosted=%22past-week%22&keywords=osquery%20OR%20%22fleet%20device%20management%22%20OR%20%22fleetdm%22%20OR%20%22github.com%2Ffleetdm%2Ffleet%22%20OR%20%22fleetdm.com%22&origin=FACETED_SEARCH&sid=oxR)
 - [Twitter](https://twitter.com/search?q=%22osquery%22%20OR%20%22github.com%2Fosquery%2Fosquery%22%20OR%20%22github.com%2Ffleetdm%2Ffleet%22%20OR%20%22github.com%2Fkolide%2Ffleet%22%20OR%20%22fleetdm%22%20OR%20%22fleet%20device%20management%22%20OR%20%22nanomdm%22%20OR%20%22micromdm%22%20OR%20%22swiftDialog%22&src=typed_query&f=live)
@@ -514,5 +550,5 @@ Please see [handbook/company/communications#events](https://fleetdm.com/handbook
 ##### Video
 Please see [handbook/company/communications#video](https://fleetdm.com/handbook/company/communications#video)
 
-<meta name="maintainedBy" value="ireedy">
-<meta name="title" value="🫧 Marketing">
+<meta name="maintainedBy" value="allenhouchins">
+<meta name="title" value="🫧 Product Marketing">

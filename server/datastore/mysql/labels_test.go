@@ -46,27 +46,6 @@ func TestBatchHostnamesLarge(t *testing.T) {
 	assert.Equal(t, large[105_000:110_000], batched[7])
 }
 
-func TestBatchHostIdsSmall(t *testing.T) {
-	small := []uint{1, 2, 3}
-	batched := batchHostIds(small)
-	require.Equal(t, 1, len(batched))
-	assert.Equal(t, small, batched[0])
-}
-
-func TestBatchHostIdsLarge(t *testing.T) {
-	large := []uint{}
-	for i := 0; i < 230000; i++ {
-		large = append(large, uint(i)) //nolint:gosec // dismiss G115
-	}
-	batched := batchHostIds(large)
-	require.Equal(t, 5, len(batched))
-	assert.Equal(t, large[:50000], batched[0])
-	assert.Equal(t, large[50000:100000], batched[1])
-	assert.Equal(t, large[100000:150000], batched[2])
-	assert.Equal(t, large[150000:200000], batched[3])
-	assert.Equal(t, large[200000:230000], batched[4])
-}
-
 func TestLabels(t *testing.T) {
 	ds := CreateMySQLDS(t)
 
@@ -79,13 +58,15 @@ func TestLabels(t *testing.T) {
 		{"Search", testLabelsSearch},
 		{"ListHostsInLabel", testLabelsListHostsInLabel},
 		{"ListHostsInLabelAndStatus", testLabelsListHostsInLabelAndStatus},
+		{"ListHostsInLabelInaccessibleFleetSoftwareStatus", testLabelsListHostsInLabelInaccessibleFleetSoftwareStatus},
 		{"ListHostsInLabelAndTeamFilterDeferred", func(t *testing.T, ds *Datastore) { testLabelsListHostsInLabelAndTeamFilter(true, t, ds) }},
 		{"ListHostsInLabelAndTeamFilterNotDeferred", func(t *testing.T, ds *Datastore) { testLabelsListHostsInLabelAndTeamFilter(false, t, ds) }},
 		{"BuiltIn", testLabelsBuiltIn},
 		{"ChangeDetails", testLabelsChangeDetails},
 		{"GetSpec", testLabelsGetSpec},
 		{"ApplySpecsRoundtrip", testLabelsApplySpecsRoundtrip},
-		{"UpdateLabelMembershipByHostIDs", testUpdateLabelMembershipByHostIDs},
+		{"SaveLabelMembership", testSaveLabelMembership},
+		{"NewManualLabel", testNewManualLabel},
 		{"IDsByName", testLabelsIDsByName},
 		{"ByName", testLabelsByName},
 		{"Save", testLabelsSave},
@@ -638,6 +619,120 @@ func testLabelsListHostsInLabelAndStatus(t *testing.T, db *Datastore) {
 		assert.Equal(t, "bar.local", hosts[0].Hostname)
 		assert.Equal(t, "baz.local", hosts[1].Hostname)
 	}
+}
+
+// Regression guard: pre-fix, a viewer without access to opt.TeamFilter could
+// learn whether a given title had an installer in that fleet because the
+// title + status cross-check in applyHostLabelFilters returned 404 when it
+// didn't and 200 when it did. The team filter already clamps their result
+// to 0 hosts, so post-fix the probe is skipped (no leak) and an AND FALSE
+// guards the status filter from being silently dropped.
+func testLabelsListHostsInLabelInaccessibleFleetSoftwareStatus(t *testing.T, db *Datastore) {
+	ctx := t.Context()
+
+	accessibleTeam, err := db.NewTeam(ctx, &fleet.Team{Name: "fs-56929-l-accessible"})
+	require.NoError(t, err)
+	inaccessibleTeam, err := db.NewTeam(ctx, &fleet.Team{Name: "fs-56929-l-inaccessible"})
+	require.NoError(t, err)
+
+	// Title + installer in the inaccessible fleet. Pre-fix, probing this
+	// fleet from the outside returned 200; probing with an inaccessible-fleet
+	// title that lacked an installer returned 404.
+	var titleWithInstaller, titleWithoutInstaller uint
+	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
+		res, err := q.ExecContext(ctx,
+			`INSERT INTO software_titles (name, source, extension_for) VALUES (?, 'apps', '')`, "fs-56929-l-title-installed")
+		if err != nil {
+			return err
+		}
+		id, _ := res.LastInsertId()
+		titleWithInstaller = uint(id) //nolint:gosec // bounded by test fixture
+
+		res, err = q.ExecContext(ctx,
+			`INSERT INTO software_titles (name, source, extension_for) VALUES (?, 'apps', '')`, "fs-56929-l-title-bare")
+		if err != nil {
+			return err
+		}
+		id, _ = res.LastInsertId()
+		titleWithoutInstaller = uint(id) //nolint:gosec // bounded by test fixture
+
+		res, err = q.ExecContext(ctx,
+			`INSERT INTO script_contents (md5_checksum, contents) VALUES (UNHEX(MD5('fs-56929-l')), 'echo')`)
+		if err != nil {
+			return err
+		}
+		scriptID, _ := res.LastInsertId()
+
+		_, err = q.ExecContext(ctx,
+			`INSERT INTO software_installers
+				(team_id, global_or_team_id, title_id, filename, version, platform, storage_id, install_script_content_id, uninstall_script_content_id, package_ids, patch_query, pre_install_query, is_active)
+			VALUES (?, ?, ?, 'fs-56929-l.pkg', '1.0', 'darwin', 'fs-56929-l-storage', ?, ?, '', '', '', 1)`,
+			inaccessibleTeam.ID, inaccessibleTeam.ID, titleWithInstaller, scriptID, scriptID)
+		return err
+	})
+
+	// A label the observer can see, with a host in the observer's own fleet
+	// as a member. Pre-fix without the AND FALSE guard, querying by title
+	// alone would return this host even when a status filter was dropped.
+	label := &fleet.LabelSpec{ID: 1, Name: "fs-56929-l-label", Query: "query1"}
+	require.NoError(t, db.ApplyLabelSpecs(ctx, []*fleet.LabelSpec{label}))
+
+	host, err := db.NewHost(ctx, &fleet.Host{
+		DetailUpdatedAt: time.Now(),
+		LabelUpdatedAt:  time.Now(),
+		PolicyUpdatedAt: time.Now(),
+		SeenTime:        time.Now(),
+		OsqueryHostID:   new("fs-56929-l-host"),
+		NodeKey:         new("fs-56929-l-host"),
+		UUID:            "fs-56929-l-host",
+		Hostname:        "fs-56929-l-host.local",
+		Platform:        "darwin",
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&accessibleTeam.ID, []uint{host.ID})))
+	require.NoError(t, db.RecordLabelQueryExecutions(ctx, host, map[uint]*bool{label.ID: new(true)}, time.Now(), false))
+
+	observer := &fleet.User{Teams: []fleet.UserTeam{{Team: *accessibleTeam, Role: fleet.RoleObserver}}}
+	filter := fleet.TeamFilter{User: observer, IncludeObserver: true}
+	installed := fleet.SoftwareInstalled
+
+	// Title that has a package in the inaccessible fleet: pre-fix this probe
+	// returned 200 (and the team clamp made count 0). Post-fix the probe is
+	// skipped entirely.
+	listHostsInLabelCheckCount(t, db, filter, label.ID, fleet.HostListOptions{
+		TeamFilter:            &inaccessibleTeam.ID,
+		SoftwareTitleIDFilter: &titleWithInstaller,
+		SoftwareStatusFilter:  &installed,
+	}, 0)
+
+	// Title with no package in the inaccessible fleet: pre-fix this returned
+	// a 404 error, letting the viewer tell the two titles apart. Post-fix:
+	// 200 with count 0.
+	listHostsInLabelCheckCount(t, db, filter, label.ID, fleet.HostListOptions{
+		TeamFilter:            &inaccessibleTeam.ID,
+		SoftwareTitleIDFilter: &titleWithoutInstaller,
+		SoftwareStatusFilter:  &installed,
+	}, 0)
+
+	// No fleet_id: probes the Unassigned inventory, which only a global role
+	// can read. The host in the observer's own fleet is in the label and
+	// matches the title source/name, but the status filter must still apply.
+	// Without the AND FALSE guard, dropping the status join would return the
+	// host; with it the result is 0.
+	_, err = db.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+		{Name: "fs-56929-l-title-bare", Version: "1.0", Source: "apps"},
+	})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx,
+			`UPDATE software SET title_id = ? WHERE name = 'fs-56929-l-title-bare' AND source = 'apps'`,
+			titleWithoutInstaller)
+		return err
+	})
+	listHostsInLabelCheckCount(t, db, filter, label.ID, fleet.HostListOptions{
+		SoftwareTitleIDFilter: &titleWithoutInstaller,
+		SoftwareStatusFilter:  &installed,
+	}, 0)
 }
 
 func testLabelsListHostsInLabelAndTeamFilter(deferred bool, t *testing.T, db *Datastore) {
@@ -2673,7 +2768,7 @@ func labelIDFromName(t *testing.T, ds fleet.Datastore, name string) uint {
 	return 0
 }
 
-func testUpdateLabelMembershipByHostIDs(t *testing.T, ds *Datastore) {
+func testSaveLabelMembership(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 	filter := fleet.TeamFilter{User: test.UserAdmin}
 
@@ -2712,7 +2807,7 @@ func testUpdateLabelMembershipByHostIDs(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// add hosts 1 and 2 to the label
-	label, hostIDs, err := ds.UpdateLabelMembershipByHostIDs(ctx, *label1, []uint{host1.ID, host2.ID}, filter)
+	label, hostIDs, err := ds.SaveLabel(ctx, label1, []uint{host1.ID, host2.ID}, filter)
 	require.NoError(t, err)
 
 	require.Equal(t, label.HostCount, 2)
@@ -2746,7 +2841,7 @@ func testUpdateLabelMembershipByHostIDs(t *testing.T, ds *Datastore) {
 	require.Len(t, labels, 0)
 
 	// modify the label to contain hosts 1 and 3, confirm
-	label, _, err = ds.UpdateLabelMembershipByHostIDs(ctx, *label1, []uint{host1.ID, host3.ID}, filter)
+	label, _, err = ds.SaveLabel(ctx, label1, []uint{host1.ID, host3.ID}, filter)
 	require.NoError(t, err)
 
 	require.Equal(t, label.HostCount, 2)
@@ -2766,7 +2861,7 @@ func testUpdateLabelMembershipByHostIDs(t *testing.T, ds *Datastore) {
 	require.Equal(t, "label1", labels[0].Name)
 
 	// modify the label to contain hosts 2 and 3, confirm
-	label, _, err = ds.UpdateLabelMembershipByHostIDs(ctx, *label1, []uint{host2.ID, host3.ID}, filter)
+	label, _, err = ds.SaveLabel(ctx, label1, []uint{host2.ID, host3.ID}, filter)
 	require.NoError(t, err)
 
 	require.Equal(t, label.HostCount, 2)
@@ -2786,7 +2881,7 @@ func testUpdateLabelMembershipByHostIDs(t *testing.T, ds *Datastore) {
 	require.Equal(t, "label1", labels[0].Name)
 
 	// modify the label to contain no hosts, confirm
-	label, _, err = ds.UpdateLabelMembershipByHostIDs(ctx, *label1, []uint{}, filter)
+	label, _, err = ds.SaveLabel(ctx, label1, []uint{}, filter)
 	require.NoError(t, err)
 	require.Equal(t, label.HostCount, 0)
 
@@ -2803,7 +2898,7 @@ func testUpdateLabelMembershipByHostIDs(t *testing.T, ds *Datastore) {
 	require.Len(t, labels, 0)
 
 	// modify the label to contain all 3 hosts, confirm
-	label, hostIDs, err = ds.UpdateLabelMembershipByHostIDs(ctx, *label1, []uint{host1.ID, host2.ID, host3.ID}, filter)
+	label, hostIDs, err = ds.SaveLabel(ctx, label1, []uint{host1.ID, host2.ID, host3.ID}, filter)
 	require.NoError(t, err)
 
 	require.Equal(t, label.HostCount, 3)
@@ -2884,24 +2979,24 @@ func testUpdateLabelMembershipByHostIDs(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Adding a team1 host to a team1 label should succeed
-	teamLabelResult, teamHostIDs, err := ds.UpdateLabelMembershipByHostIDs(ctx, *teamLabel, []uint{hostTeam1.ID}, filter)
+	teamLabelResult, teamHostIDs, err := ds.SaveLabel(ctx, teamLabel, []uint{hostTeam1.ID}, filter)
 	require.NoError(t, err)
 	require.Equal(t, 1, teamLabelResult.HostCount)
 	require.Len(t, teamHostIDs, 1)
 	require.Equal(t, hostTeam1.ID, teamHostIDs[0])
 
 	// Adding a team2 host to a team1 label should fail
-	_, _, err = ds.UpdateLabelMembershipByHostIDs(ctx, *teamLabel, []uint{hostTeam2.ID}, filter)
+	_, _, err = ds.SaveLabel(ctx, teamLabel, []uint{hostTeam2.ID}, filter)
 	require.Error(t, err)
 	require.ErrorIs(t, err, errLabelMismatchHostTeam)
 
 	// Adding a no-team host to a team1 label should fail
-	_, _, err = ds.UpdateLabelMembershipByHostIDs(ctx, *teamLabel, []uint{hostNoTeam.ID}, filter)
+	_, _, err = ds.SaveLabel(ctx, teamLabel, []uint{hostNoTeam.ID}, filter)
 	require.Error(t, err)
 	require.ErrorIs(t, err, errLabelMismatchHostTeam)
 
 	// Adding mixed hosts (team1 + team2) to a team1 label should fail
-	_, _, err = ds.UpdateLabelMembershipByHostIDs(ctx, *teamLabel, []uint{hostTeam1.ID, hostTeam2.ID}, filter)
+	_, _, err = ds.SaveLabel(ctx, teamLabel, []uint{hostTeam1.ID, hostTeam2.ID}, filter)
 	require.Error(t, err)
 	require.ErrorIs(t, err, errLabelMismatchHostTeam)
 
@@ -2914,10 +3009,48 @@ func testUpdateLabelMembershipByHostIDs(t *testing.T, ds *Datastore) {
 	})
 	require.NoError(t, err)
 
-	globalLabelResult, globalHostIDs, err := ds.UpdateLabelMembershipByHostIDs(ctx, *globalMembershipLabel, []uint{hostTeam1.ID, hostTeam2.ID, hostNoTeam.ID}, filter)
+	globalLabelResult, globalHostIDs, err := ds.SaveLabel(ctx, globalMembershipLabel, []uint{hostTeam1.ID, hostTeam2.ID, hostNoTeam.ID}, filter)
 	require.NoError(t, err)
 	require.Equal(t, 3, globalLabelResult.HostCount)
 	require.Len(t, globalHostIDs, 3)
+}
+
+func testNewManualLabel(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	filter := fleet.TeamFilter{User: test.UserAdmin}
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	teamHost := test.NewHost(t, ds, "team-host", "", "team-host-key", "team-host-uuid", time.Now(), test.WithTeamID(team.ID))
+	otherHost := test.NewHost(t, ds, "other-host", "", "other-host-key", "other-host-uuid", time.Now())
+
+	t.Run("more hosts than fit in one statement", func(t *testing.T) {
+		// label_membership has no foreign key to hosts, so only the first ID needs to be a real host.
+		const hostCount = 40_000
+		var manyHostIDs []uint
+		for i := range uint(hostCount) {
+			manyHostIDs = append(manyHostIDs, otherHost.ID+i)
+		}
+		manyHostIDs = append(manyHostIDs, otherHost.ID) // duplicate in a different batch
+
+		label, hostIDs, err := ds.NewManualLabel(ctx, &fleet.Label{Name: "many", LabelMembershipType: fleet.LabelMembershipTypeManual}, manyHostIDs, filter)
+		require.NoError(t, err)
+		require.Len(t, hostIDs, hostCount)
+
+		_, hostIDs, err = ds.SaveLabel(ctx, label, manyHostIDs, filter)
+		require.NoError(t, err)
+		require.Len(t, hostIDs, hostCount)
+	})
+
+	t.Run("label is not created when adding hosts fails", func(t *testing.T) {
+		label := &fleet.Label{Name: "wrong fleet", LabelMembershipType: fleet.LabelMembershipTypeManual, TeamID: &team.ID}
+		_, _, err := ds.NewManualLabel(ctx, label, []uint{teamHost.ID, otherHost.ID}, filter)
+		require.ErrorIs(t, err, errLabelMismatchHostTeam)
+
+		// The name would be taken if the failed call had left the label behind.
+		_, hostIDs, err := ds.NewManualLabel(ctx, label, []uint{teamHost.ID}, filter)
+		require.NoError(t, err)
+		require.Equal(t, []uint{teamHost.ID}, hostIDs)
+	})
 }
 
 func testApplyLabelSpecsForSerialUUID(t *testing.T, ds *Datastore) {

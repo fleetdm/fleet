@@ -228,19 +228,29 @@ if [ -z "$APP_BUNDLE" ]; then
 fi
 APP_NAME=$(basename "$APP_BUNDLE")
 # copy to the applications folder
-if ! quit_and_track_application 'info.puredata.pd.pd-gui'; then
+if ! rm -rf "$APPDIR/.$APP_NAME.fleet-new"; then
   detach_dmg "$MOUNT_POINT"
   exit 1
 fi
-if [ -d "$APPDIR/$APP_NAME" ]; then
-	sudo mv "$APPDIR/$APP_NAME" "$TMPDIR/$APP_NAME.bkp" || exit $?
+if ! cp -R "$APP_BUNDLE" "$APPDIR/.$APP_NAME.fleet-new"; then
+  rm -rf "$APPDIR/.$APP_NAME.fleet-new"
+  detach_dmg "$MOUNT_POINT"
+  exit 1
 fi
-if ! sudo cp -R "$APP_BUNDLE" "$APPDIR"; then
-  # remove the partial copy so a failed install isn't inventoried as the new
-  # version, then restore the previous version if there was one
-  sudo rm -rf "$APPDIR/$APP_NAME"
+if ! quit_and_track_application 'info.puredata.pd.pd-gui'; then
+  rm -rf "$APPDIR/.$APP_NAME.fleet-new"
+  detach_dmg "$MOUNT_POINT"
+  exit 1
+fi
+if [ -d "$APPDIR/$APP_NAME" ] && ! mv "$APPDIR/$APP_NAME" "$TMPDIR/$APP_NAME.bkp"; then
+  rm -rf "$APPDIR/.$APP_NAME.fleet-new"
+  detach_dmg "$MOUNT_POINT"
+  exit 1
+fi
+if ! mv "$APPDIR/.$APP_NAME.fleet-new" "$APPDIR/$APP_NAME"; then
+  rm -rf "$APPDIR/.$APP_NAME.fleet-new"
   if [ -d "$TMPDIR/$APP_NAME.bkp" ]; then
-    sudo mv "$TMPDIR/$APP_NAME.bkp" "$APPDIR/$APP_NAME"
+    mv "$TMPDIR/$APP_NAME.bkp" "$APPDIR/$APP_NAME"
   fi
   detach_dmg "$MOUNT_POINT"
   exit 1

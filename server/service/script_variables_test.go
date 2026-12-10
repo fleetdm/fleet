@@ -44,11 +44,11 @@ func TestExpandScriptHostValues(t *testing.T) {
 		Groups:     []fleet.ScimUserGroup{{DisplayName: "g1"}, {DisplayName: "g2"}},
 	}
 	mockScimUser := func(ds *mock.Store, user *fleet.ScimUser) {
-		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			if user == nil {
 				return nil, newNotFoundError()
 			}
-			return user, nil
+			return &fleet.HostScimUser{ScimUser: *user}, nil
 		}
 		ds.ListHostDeviceMappingFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostDeviceMapping, error) {
 			return nil, nil
@@ -735,7 +735,7 @@ func TestGetHostScriptFleetVariables(t *testing.T) {
 			"missing IdP user": {
 				contents: "echo $FLEET_VAR_HOST_END_USER_IDP_USERNAME",
 				setup: func(ds *mock.Store) {
-					ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+					ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 						return nil, newNotFoundError()
 					}
 					ds.ListHostDeviceMappingFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostDeviceMapping, error) {
@@ -896,7 +896,7 @@ func TestGetSoftwareInstallDetailsFleetVariables(t *testing.T) {
 			InstallScript:   "install $FLEET_VAR_HOST_END_USER_IDP_USERNAME",
 			UninstallScript: "uninstall $FLEET_VAR_HOST_END_USER_IDP_USERNAME",
 		}, nil)
-		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, newNotFoundError()
 		}
 		ds.ListHostDeviceMappingFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostDeviceMapping, error) {
@@ -983,7 +983,7 @@ func TestGetSoftwareInstallDetailsFleetVariables(t *testing.T) {
 			ExecutionID:   "install-1",
 			InstallScript: "install $FLEET_VAR_HOST_END_USER_IDP_USERNAME",
 		}, nil)
-		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, newNotFoundError()
 		}
 		ds.ListHostDeviceMappingFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostDeviceMapping, error) {
