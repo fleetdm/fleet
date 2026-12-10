@@ -347,6 +347,10 @@ func (ds *Datastore) trackedCVEs(ctx context.Context, categories map[string]stru
 // never pass nil to GetSCDData, which would mean "no entity filter" and widen
 // the chart to everything the collector recorded.
 func (ds *Datastore) ResolveCVEChartEntities(ctx context.Context, filter types.CVEChartFilter) ([]string, error) {
+	if filter.Since.IsZero() {
+		// Every row ends after the zero time, so this would read all of retention.
+		return nil, ctxerr.New(ctx, "resolve CVE chart entities: window start is not set")
+	}
 	set, err := ds.collectedCVEs(ctx, filter)
 	if err != nil {
 		return nil, err

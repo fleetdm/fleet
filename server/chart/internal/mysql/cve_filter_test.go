@@ -322,4 +322,9 @@ func TestResolveCVEChartEntitiesWindow(t *testing.T) {
 			require.ElementsMatch(t, []string{"CVE-OPEN"}, got)
 		})
 	}
+
+	t.Run("no window start", func(t *testing.T) {
+		_, err := ds.ResolveCVEChartEntities(ctx, types.CVEChartFilter{})
+		require.Error(t, err, "a zero Since would read every row in retention")
+	})
 }

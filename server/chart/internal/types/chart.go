@@ -47,9 +47,9 @@ type CVEChartFilter struct {
 	EPSSMax      *float64
 	KnownExploit bool
 	ExcludeCVEs  []string
-	// Since is the start of the chart's window. A CVE counts if one of its rows
-	// is live after it, so a CVE no host has anymore still counts on the days
-	// it had hosts.
+	// Since is the start of the chart's window, and is required. A CVE counts
+	// if one of its rows is live after it, so a CVE no host has anymore still
+	// counts on the days it had hosts.
 	Since time.Time
 }
 
