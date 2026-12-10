@@ -522,29 +522,40 @@ func TestRunnerCanceled(t *testing.T) {
 }
 
 func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
-	h := newHarness(t)
-	h.toSignIn()
-	h.step()
-	require.Equal(t, PhaseSignIn, h.phase(), "no answer from Fleet yet: the gate stays")
-	require.False(t, h.runner.SignInScreenReleased())
+	for _, tc := range []struct {
+		name string
+		tell func(h *harness)
+	}{
+		// The fleet doesn't have zero-touch on.
+		{name: "config without zero-touch", tell: func(h *harness) { require.NoError(h.t, h.runner.Run(&fleet.OrbitConfig{})) }},
+		// No config comes: Fleet only asks a host it doesn't hold for end user authentication.
+		{name: "enrollment needs end user authentication", tell: func(h *harness) { h.runner.FleetWontHold() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.toSignIn()
+			h.step()
+			require.Equal(t, PhaseSignIn, h.phase(), "no answer from Fleet yet: the gate stays")
+			require.False(t, h.runner.SignInScreenReleased())
 
-	// Fleet answered without zero-touch config: the fleet doesn't have it on, so the gate comes down.
-	require.NoError(t, h.runner.Run(&fleet.OrbitConfig{}))
-	h.sys.enrollmentID = "ENROLLMENT-1"
-	h.step()
-	require.Equal(t, PhaseDone, h.phase())
-	require.True(t, h.runner.SignInScreenReleased())
-	require.True(t, h.step(), "finished without moving the enrollment, which Fleet would refuse")
-	require.True(t, h.sys.removed)
-	require.Empty(t, h.client.results)
-	require.Zero(t, h.sys.bindCalls)
-	require.Empty(t, h.client.accountReports)
-	// Its regular setup experience runs after the restart, now that Decide says no.
-	require.Equal(t, 1, h.restarts)
-	require.Equal(t, 0, h.client.initCalls)
-	active, err := Decide(h.root, true, h.sys)
-	require.NoError(t, err)
-	require.False(t, active)
+			tc.tell(h)
+			h.sys.enrollmentID = "ENROLLMENT-1"
+			h.step()
+			require.Equal(t, PhaseDone, h.phase())
+			require.True(t, h.runner.SignInScreenReleased())
+			require.True(t, h.step(), "finished without moving the enrollment, which Fleet would refuse")
+			require.True(t, h.sys.removed)
+			require.Empty(t, h.client.results)
+			require.Zero(t, h.sys.bindCalls)
+			require.Empty(t, h.client.accountReports)
+			// Its regular setup experience runs after the restart, now that Decide says no.
+			require.Equal(t, 1, h.restarts)
+			require.Equal(t, 0, h.client.initCalls)
+			active, err := Decide(h.root, true, h.sys)
+			require.NoError(t, err)
+			require.False(t, active)
+		})
+	}
 }
 
 func TestRunnerUnknownPhase(t *testing.T) {
