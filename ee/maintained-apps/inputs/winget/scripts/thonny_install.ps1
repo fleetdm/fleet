@@ -26,6 +26,10 @@ function Get-AppEntries {
 
 function Get-AppEntry { Get-AppEntries | Select-Object -First 1 }
 
+function Get-NewEntries {
+    Get-AppEntries | Where-Object { $_.DisplayVersion -and $previousVersions -notcontains $_.DisplayVersion }
+}
+
 try {
     if (-not (Test-Path $exeFilePath)) {
         Write-Host "Error: Installer file not found at: $exeFilePath"
@@ -37,6 +41,34 @@ try {
     Get-Process -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path -like "$installDir*" } |
         Stop-Process -Force -ErrorAction SilentlyContinue
+
+    # A copy from a pre-5.0 installer makes setup ask with a MsgBox that
+    # /SUPPRESSMSGBOXES doesn't cover, which hangs under SYSTEM. Remove it first.
+    $installMode = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Thonny' -Name InstallMode -ErrorAction SilentlyContinue).InstallMode
+    if ((Test-Path 'HKLM:\SOFTWARE\Classes\Applications\thonny.exe') -and $installMode -ne '64-bit') {
+        foreach ($legacy in @(Get-AppEntries)) {
+            if ($legacy.UninstallString -notmatch '^\s*"([^"]+)"') {
+                Write-Host "Can't parse the uninstall command for '$($legacy.DisplayName)'."
+                Exit 1
+            }
+            $uninstaller = $Matches[1]
+            Write-Host "Removing '$($legacy.DisplayName)', installed by an older installer."
+            $legacyProcess = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -NoNewWindow
+            $null = $legacyProcess.Handle
+            if (-not $legacyProcess.WaitForExit(300 * 1000)) {
+                Stop-Process -Id $legacyProcess.Id -Force -ErrorAction SilentlyContinue
+            }
+            $elapsed = 0
+            while ((Test-Path $legacy.PSPath) -and ($elapsed -lt 120)) {
+                Start-Sleep -Seconds 5
+                $elapsed += 5
+            }
+            if (Test-Path $legacy.PSPath) {
+                Write-Host "Couldn't remove '$($legacy.DisplayName)'."
+                Exit 1
+            }
+        }
+    }
 
     # A stopped installer must not pass on a version that was already installed.
     $previousVersions = @(Get-AppEntries | ForEach-Object { $_.DisplayVersion })
@@ -74,8 +106,13 @@ try {
     Write-Host "Registered '$($entry.DisplayName)', version $($entry.DisplayVersion)."
 
     if ($killed -or $null -eq $exitCode) {
-        $newVersions = @(Get-AppEntries | Where-Object { $previousVersions -notcontains $_.DisplayVersion })
-        if ($newVersions.Count -eq 0) {
+        # On an upgrade the old entry already exists, so the wait above ends at once.
+        $elapsed = 0
+        while (-not (Get-NewEntries) -and ($elapsed -lt $registrationTimeoutSeconds)) {
+            Start-Sleep -Seconds 5
+            $elapsed += 5
+        }
+        if (-not (Get-NewEntries)) {
             Write-Host "Installer was stopped before it registered a new version."
             Exit 1
         }

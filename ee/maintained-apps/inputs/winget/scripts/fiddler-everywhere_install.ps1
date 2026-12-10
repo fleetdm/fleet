@@ -27,6 +27,10 @@ function Get-AppEntries {
 
 function Get-AppEntry { Get-AppEntries | Select-Object -First 1 }
 
+function Get-NewEntries {
+    Get-AppEntries | Where-Object { $_.DisplayVersion -and $previousVersions -notcontains $_.DisplayVersion }
+}
+
 try {
     if (-not (Test-Path $exeFilePath)) {
         Write-Host "Error: Installer file not found at: $exeFilePath"
@@ -75,8 +79,13 @@ try {
     Write-Host "Registered '$($entry.DisplayName)', version $($entry.DisplayVersion)."
 
     if ($killed -or $null -eq $exitCode) {
-        $newVersions = @(Get-AppEntries | Where-Object { $previousVersions -notcontains $_.DisplayVersion })
-        if ($newVersions.Count -eq 0) {
+        # On an upgrade the old entry already exists, so the wait above ends at once.
+        $elapsed = 0
+        while (-not (Get-NewEntries) -and ($elapsed -lt $registrationTimeoutSeconds)) {
+            Start-Sleep -Seconds 5
+            $elapsed += 5
+        }
+        if (-not (Get-NewEntries)) {
             Write-Host "Installer was stopped before it registered a new version."
             Exit 1
         }
