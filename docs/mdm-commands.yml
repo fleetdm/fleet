@@ -6208,7 +6208,7 @@
         Windows records the last scan error in `./User/Vendor/MSFT/EnterpriseModernAppManagement/AppManagement/LastScanError`. Fleet custom commands can't read it, so check app versions with `Get-AppxPackage` instead, for example in a Fleet script.
     - question: How do I keep Microsoft Store apps updated with Fleet?
       answer: |
-        If you added the app as a [Microsoft Store app](https://fleetdm.com/guides/install-app-store-apps#microsoft-store-windows), the Microsoft Store updates it automatically. To update it right away, select **Reinstall** in Fleet, and the Store installs the latest version.
+        If you added the app as a [Microsoft Store app](https://fleetdm.com/guides/install-app-store-apps#microsoft-store-windows), the Microsoft Store [updates it automatically](https://fleetdm.com/guides/install-app-store-apps#update-apps). To update it right away, select **Reinstall** in Fleet, and the Store installs the latest version.
 
         For Windows OS updates, use Fleet's OS update settings or the Update CSP. See [Manage Windows updates](https://fleetdm.com/guides/custom-windows-updates).
     - question: Can I stop a Store app from updating automatically?
