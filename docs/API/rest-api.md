@@ -7309,16 +7309,12 @@ Fleet rejects the request with a `422` while a Clear passcode request is pending
 
 _Available in Fleet Premium_
 
-Unlocks the specified host. How the host is unlocked, and whether Fleet can tell when it's unlocked, depends on the platform:
+Sends a command to unlock the specified iOS, iPadOS, Windows, or Linux host, or returns the unlock PIN for a macOS or Android host. For iOS and iPadOS, this disables Lost Mode.
 
-| Platform | What this endpoint does | How the host is unlocked | Can Fleet tell when it's unlocked? | Activity |
-| -------- | ----------------------- | ------------------------ | ---------------------------------- | -------- |
-| iOS, iPadOS | Sends an MDM command that disables Lost Mode. | Automatically, when the host comes online. | Yes | [`unlocked_host`](https://fleetdm.com/docs/api/global-audit-logs#unlocked-host) |
-| Windows, Linux | Queues an unlock script. | Automatically, when the host comes online. | Yes | [`unlocked_host`](https://fleetdm.com/docs/api/global-audit-logs#unlocked-host) |
-| macOS | Returns the unlock PIN. No command is sent. | The end user enters `unlock_pin` on the host. | Yes. The host stays `locked` with a pending `unlock` until it checks in after the PIN is entered. | [`unlocked_host`](https://fleetdm.com/docs/api/global-audit-logs#unlocked-host) |
-| Android | Returns the unlock PIN Fleet set when the host was locked. No command is sent. | The end user enters `unlock_pin` on the host. | No. Android doesn't report when the PIN is entered, so Fleet always reports Android hosts as `unlocked`. | [`viewed_host_unlock_pin`](https://fleetdm.com/docs/api/global-audit-logs#viewed-host-unlock-pin) |
+For macOS and Android hosts, no command is sent. The end user enters `unlock_pin` on the host to unlock it. You can call this endpoint again to get the PIN again. The difference is whether Fleet can tell when the host is unlocked:
 
-For macOS and Android hosts, you can call this endpoint again to get the PIN again. Each call records a new activity.
+- **macOS:** The host stays `locked` with a pending `unlock` until it checks in after the PIN is entered. Fleet records an [`unlocked_host`](https://fleetdm.com/docs/api/global-audit-logs#unlocked-host) activity.
+- **Android:** Android doesn't report when the PIN is entered, so Fleet always reports the host as `unlocked`. Fleet records a [`viewed_host_unlock_pin`](https://fleetdm.com/docs/api/global-audit-logs#viewed-host-unlock-pin) activity each time the PIN is returned.
 
 The response returns a `422` error while a lock or wipe is pending, or, for iOS, iPadOS, Windows, and Linux hosts, while an unlock is pending. It returns a `409` error when the host is already unlocked. For Android hosts, that means there's no unlock PIN to return. For example, the host was never locked by Fleet, or it re-enrolled since it was locked.
 
