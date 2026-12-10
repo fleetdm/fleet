@@ -93,6 +93,22 @@ func TestUpdatesInit(t *testing.T) {
 	require.Error(t, runUpdatesCommand("init", "--path", tmpDir))
 }
 
+func TestUpdatesAddKeepsTarGzExtension(t *testing.T) {
+	// Not t.Parallel() due to modifications to environment.
+	tmpDir := t.TempDir()
+	setPassphrases(t)
+	require.NoError(t, runUpdatesCommand("init", "--path", tmpDir))
+
+	// e.g. windows-sign-in.tar.gz, the Windows zero-touch sign-in screen components.
+	testPath, err := os.Executable()
+	require.NoError(t, err)
+	bundlePath := filepath.Join(t.TempDir(), "bundle.tar.gz")
+	compressSingleFile(t, testPath, bundlePath)
+	require.NoError(t, runUpdatesCommand("add", "--path", tmpDir, "--target", bundlePath, "--platform", "windows", "--name", "bundle",
+		"--version", "1.0.0"))
+	assertFileExists(t, filepath.Join(tmpDir, "repository", "targets", "bundle", "windows", "1.0.0", "bundle.tar.gz"))
+}
+
 func TestUpdatesErrorInvalidPassphrase(t *testing.T) {
 	// Not t.Parallel() due to modifications to environment.
 	tmpDir := t.TempDir()

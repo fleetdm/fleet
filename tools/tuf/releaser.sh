@@ -53,7 +53,7 @@ setup () {
     # Passphrases need to be exported for use by `fleetctl updates` commands.
     #
 
-    if [[ $ACTION == "release-to-edge" ]] || [[ $ACTION == "promote-edge-to-stable" ]] || [[ $ACTION == "release-swiftDialog-to-stable" ]]; then
+    if [[ $ACTION == "release-to-edge" ]] || [[ $ACTION == "promote-edge-to-stable" ]] || [[ $ACTION == "release-swiftDialog-to-stable" ]] || [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
         FLEET_TARGETS_PASSPHRASE=$(op read "op://$TARGETS_PASSPHRASE_1PASSWORD_PATH")
         export FLEET_TARGETS_PASSPHRASE
         FLEET_SNAPSHOT_PASSPHRASE=$(op read "op://$SNAPSHOT_PASSPHRASE_1PASSWORD_PATH")
@@ -408,6 +408,8 @@ print_reminder () {
         :
     elif [[ $ACTION == "release-swiftDialog-to-stable" ]]; then
         prompt "We don't have/use edge channel for swiftDialog, so (currently) we can only release to stable."
+    elif [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
+        prompt "We don't have/use edge channel for windows-sign-in, so (currently) we can only release to stable."
     else
         echo "Unsupported action: $ACTION"
         exit 1
@@ -423,6 +425,17 @@ fleetctl_version_check () {
 release_swiftDialog_to_stable () {
     pushd "$TUF_DIRECTORY"
     "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$SWIFT_DIALOG_PATH" --platform macos --name swiftDialog --version "$VERSION" -t stable
+    popd
+}
+
+release_windows_sign_in_to_stable () {
+    # Absolute, because fleetctl runs from the TUF directory.
+    local amd64_path arm64_path
+    amd64_path="$(cd "$(dirname "$WINDOWS_SIGN_IN_PATH")" && pwd)/$(basename "$WINDOWS_SIGN_IN_PATH")"
+    arm64_path="$(cd "$(dirname "$WINDOWS_SIGN_IN_ARM64_PATH")" && pwd)/$(basename "$WINDOWS_SIGN_IN_ARM64_PATH")"
+    pushd "$TUF_DIRECTORY"
+    "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$amd64_path" --platform windows --name windows-sign-in --version "$VERSION" -t stable
+    "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$arm64_path" --platform windows-arm64 --name windows-sign-in --version "$VERSION" -t stable
     popd
 }
 
@@ -458,6 +471,29 @@ elif [[ $ACTION == "release-swiftDialog-to-stable" ]]; then
     fleetctl_version_check
     pull_from_staging
     release_swiftDialog_to_stable
+    push_to_staging
+elif [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
+    if [[ -z $VERSION ]]; then
+        echo "Missing VERSION"
+        exit 1
+    fi
+    for path_var in WINDOWS_SIGN_IN_PATH WINDOWS_SIGN_IN_ARM64_PATH; do
+        if [[ -z ${!path_var} ]]; then
+            echo "Missing $path_var"
+            exit 1
+        fi
+        if [[ ! -f ${!path_var} ]]; then
+            echo "Path $path_var='${!path_var}' does not exist or is not accessible."
+            exit 1
+        fi
+    done
+    prompt "Using $WINDOWS_SIGN_IN_PATH and $WINDOWS_SIGN_IN_ARM64_PATH"
+
+    trap clean_up EXIT
+    setup
+    fleetctl_version_check
+    pull_from_staging
+    release_windows_sign_in_to_stable
     push_to_staging
 elif [[ $ACTION == "update-timestamp" ]]; then
     trap clean_up EXIT
