@@ -64,10 +64,10 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 			"host_uuid":     {host.UUID},
 			"sign_in_token": {ptr.ValOrZero(zt.SignInToken)},
 		}
-		// The page shows the error before the end user tries. The view loads the page again whenever its URL changes, so it
-		// clears once the IdP is fixed.
+		// The page shows the error before the end user tries, and Sign in checks again. fleetd doesn't reload the page for a
+		// change in this alone, since the end user may be signing in at the IdP.
 		if signInErr != "" {
-			query.Set("sign_in_error", string(signInErr))
+			query.Set(fleet.WindowsZeroTouchSignInErrorParam, string(signInErr))
 		}
 		signIn.RawQuery = query.Encode()
 		cfg.SignInURL = signIn.String()
@@ -173,7 +173,11 @@ func (svc *Service) idpOrigins(ctx context.Context, settings *fleet.SSOProviderS
 	if err != nil {
 		svc.logger.ErrorContext(ctx, "get idp metadata for windows zero-touch", "err", err)
 		if idpOriginsCache.settings == *settings && idpOriginsCache.signInErr == "" && time.Now().Before(idpOriginsCache.goodUntil) {
+			// Tried again after the failure TTL, and never kept past the grace.
 			idpOriginsCache.expires = time.Now().Add(idpOriginsFailureTTL)
+			if idpOriginsCache.expires.After(idpOriginsCache.goodUntil) {
+				idpOriginsCache.expires = idpOriginsCache.goodUntil
+			}
 			return idpOriginsCache.origins, ""
 		}
 		cache(nil, fleet.WindowsZeroTouchIdPUnavailable, idpOriginsFailureTTL)

@@ -497,6 +497,25 @@ func TestRunnerFullSetup(t *testing.T) {
 	require.Zero(t, h.restarts, "zero-touch ran the setup experience itself")
 }
 
+// The view loads any new URL, so a link that changes only in its sign-in error mustn't send an end user who is signing in at the IdP
+// back to the start. A new link, with a new sign-in token, still replaces it.
+func TestRunnerSignInPageKeptWhenOnlyTheErrorChanges(t *testing.T) {
+	h := newHarness(t)
+	h.toSignIn()
+	const first = "https://fleet.example.com/mdm/sso?host_uuid=abc&initiator=setup_experience&sign_in_token=one"
+	const second = "https://fleet.example.com/mdm/sso?host_uuid=abc&initiator=setup_experience&sign_in_token=two"
+	for _, tc := range []struct{ signInURL, wantViewURL string }{
+		{signInURL: first + "&sign_in_error=idp_unavailable", wantViewURL: first + "&sign_in_error=idp_unavailable"},
+		{signInURL: first, wantViewURL: first + "&sign_in_error=idp_unavailable"},
+		{signInURL: first + "&sign_in_error=idp_not_configured", wantViewURL: first + "&sign_in_error=idp_unavailable"},
+		{signInURL: second, wantViewURL: second},
+	} {
+		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: tc.signInURL})
+		h.step()
+		require.Equal(t, tc.wantViewURL, h.viewConfig().URL, tc.signInURL)
+	}
+}
+
 func TestRunnerCanceled(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()

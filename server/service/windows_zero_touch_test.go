@@ -279,14 +279,15 @@ func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
 
 		requireConfig("", good)
 		failing.Store(true)
-		age(idpOriginsCacheTTL + time.Second)
+		// The download fails with less of the grace left than the failure TTL.
+		age(idpOriginsCacheTTL + idpOriginsGoodGrace - idpOriginsFailureTTL/2)
 		requireConfig("", good)
 		require.EqualValues(t, 2, downloads.Load(), "the failed download was tried")
 		requireConfig("", good)
-		require.EqualValues(t, 2, downloads.Load(), "the next download waits for the failure TTL")
-		age(idpOriginsGoodGrace)
+		require.EqualValues(t, 2, downloads.Load(), "the next download waits")
+		age(idpOriginsFailureTTL / 2)
 		requireConfig(fleet.WindowsZeroTouchIdPUnavailable, []string{"https://fleet.example.com"})
-		require.EqualValues(t, 3, downloads.Load())
+		require.EqualValues(t, 3, downloads.Load(), "the grace ended before the failure TTL")
 	})
 
 	t.Run("the sign-in page is on the MDM URL, where the IdP posts its response", func(t *testing.T) {

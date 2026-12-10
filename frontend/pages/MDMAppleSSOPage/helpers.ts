@@ -3,9 +3,12 @@
 const SIGN_IN_SCREEN_START_KEY = "fleet_sign_in_screen_start";
 
 // Storage that's full or turned off throws. The sign-in goes on without it; the callback page then shows its usual error.
+// The error the screen opened with is dropped: a retry checks the IdP again.
 export const rememberSignInScreenStart = (url: string) => {
   try {
-    sessionStorage.setItem(SIGN_IN_SCREEN_START_KEY, url);
+    const start = new URL(url);
+    start.searchParams.delete("sign_in_error");
+    sessionStorage.setItem(SIGN_IN_SCREEN_START_KEY, start.toString());
   } catch {
     // ignored, see above
   }
