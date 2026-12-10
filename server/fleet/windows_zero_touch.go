@@ -18,12 +18,22 @@ const (
 	// WindowsZeroTouchCompleted means setup finished and the end user signed in to Windows.
 	WindowsZeroTouchCompleted WindowsZeroTouchStatus = "completed"
 	// WindowsZeroTouchCanceled means Fleet ended setup early because zero-touch can't work anymore, for example because Windows MDM
-	// was turned off. fleetd brings back the normal sign-in screen.
+	// was turned off. Nobody signed in yet, so fleetd keeps the sign-in screen waiting.
 	WindowsZeroTouchCanceled WindowsZeroTouchStatus = "canceled"
 	// WindowsZeroTouchFailed means setup didn't finish after the sign-in: a required software install failed, or setup ran past
 	// WindowsZeroTouchSetupTimeLimit while the fleet requires all software. The end user can't sign in, and Fleet canceled the steps
 	// that were still pending.
 	WindowsZeroTouchFailed WindowsZeroTouchStatus = "failed"
+)
+
+// Why Fleet doesn't hold a Windows host that asks for zero-touch setup. The enrollment logs it, because the device then waits at the
+// sign-in screen and the way to recover it depends on the reason.
+const (
+	WindowsZeroTouchRefusedAutopilot      = "autopilot registered the host"
+	WindowsZeroTouchRefusedOtherPlatform  = "the host is stored as another platform"
+	WindowsZeroTouchRefusedEnrolledBefore = "osquery enrolled the host before"
+	WindowsZeroTouchRefusedWorkStarted    = "work for the host already started"
+	WindowsZeroTouchRefusedUUID           = "the host's uuid is empty or another host has it"
 )
 
 // WindowsZeroTouchTransitionFrom returns the statuses a host can move to status from, or nil if none can. Only a held host can be

@@ -40,7 +40,7 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 		if err != nil {
 			return nil, false, err
 		}
-		// fleetd takes the gate down either way, since nobody can sign in anymore.
+		// fleetd waits at the sign-in screen either way, and the sign-in comes back if the hold does.
 		return &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled}, stillHeld, nil
 	}
 
