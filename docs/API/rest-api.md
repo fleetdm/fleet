@@ -7313,7 +7313,7 @@ Sends a command to unlock the specified iOS, iPadOS, Windows, or Linux host, or 
 
 For iOS and iPadOS, this disables Lost Mode.
 
-For Android, Fleet doesn't send a command to the host. The response returns the PIN that Fleet set when it locked the host, and the end user enters it on the device. Fleet logs an [`unlocked_host`](https://fleetdm.com/docs/api/global-audit-logs#unlocked-host) activity each time the PIN is returned.
+For Android, no command is sent to the host. Fleet returns the unlock PIN set when the host was locked, and the end user enters it on the host to unlock. Fleet records a [`viewed_host_unlock_pin`](https://fleetdm.com/docs/api/global-audit-logs#viewed-host-unlock-pin) activity instead of an `unlocked_host` activity.
 
 The response returns a `422` error while the lock is pending, and a `409` error when the Android host has no unlock PIN to return. For example, the host was never locked by Fleet, or it re-enrolled since it was locked.
 

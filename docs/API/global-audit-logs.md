@@ -1034,6 +1034,7 @@ This activity contains the following field:
 - [retrieved_host_my_device_url](#retrieved-host-my-device-url)
 - [locked_host](#locked-host)
 - [unlocked_host](#unlocked-host)
+- [viewed_host_unlock_pin](#viewed-host-unlock-pin)
 - [wiped_host](#wiped-host)
 - [failed_wipe](#failed-wipe)
 - [reset_host](#reset-host)
@@ -1287,7 +1288,7 @@ This activity contains the following fields:
 
 ### unlocked_host
 
-Generated when a user sends a request to unlock a host. For macOS and Android hosts, Fleet doesn't send an unlock command, so this activity is generated when a user views the host's unlock PIN.
+Generated when a user sends a request to unlock a host. For macOS hosts, Fleet doesn't send an unlock command, so this activity is generated when a user views the host's unlock PIN. Not generated for Android hosts. Unlocking an Android host generates a [viewed_host_unlock_pin](#viewed-host-unlock-pin) activity instead.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -1301,6 +1302,25 @@ This activity contains the following fields:
   "host_id": 1,
   "host_display_name": "Anna's MacBook Pro",
   "host_platform": "darwin"
+}
+```
+
+### viewed_host_unlock_pin
+
+Generated when a user views the unlock PIN for a locked Android host. Unlocking an Android host doesn't send a command to the host. Instead, Fleet returns the PIN set when the host was locked, and the end user enters it on the host to unlock.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+- "host_platform": Platform of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 1,
+  "host_display_name": "Anna's Pixel 9",
+  "host_platform": "android"
 }
 ```
 
