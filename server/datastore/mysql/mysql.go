@@ -555,6 +555,7 @@ func setupIAMAuthIfNeeded(conf *config.MysqlConfig, opts *common_mysql.DBOptions
 }
 
 func (ds *Datastore) MigrateTables(ctx context.Context) error {
+	tables.SetServerPrivateKey(ds.serverPrivateKey)
 	return tables.MigrationClient.Up(ds.writer(ctx).DB, "")
 }
 

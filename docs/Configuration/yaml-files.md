@@ -1122,6 +1122,32 @@ A `path:`/`paths:` file can define more than one app, so related apps can be gro
 
 Currently, managing users is only supported using Fleet's UI or [API](https://fleetdm.com/docs/rest-api/rest-api). Ticket destinations (Jira and Zendesk) for "All fleets" are managed in [`integrations`](#integrations). For specific fleets or "Unassigned" hosts, use the API.
 
+### ai_provider
+
+The `ai_provider` section lets you [use your own AI provider](https://fleetdm.com/guides/byo-ai) for Fleet's generative AI features: the AI profile builder and policy autofill. When no provider is configured, Fleet uses its [built-in AI](https://fleetdm.com/guides/ai-in-fleet). When a provider is configured, Fleet only uses that provider.
+
+- `provider` is the AI provider. Valid values: `anthropic` and `openai` (default: `""`).
+- `api_key` is the provider's API key. Required for `anthropic` and `openai`.
+- `low_model` is the model ID used for configuration profile names and descriptions, lookups during configuration profile generation, and policy autofill. Required for `anthropic` and `openai` (default: `""`).
+- `high_model` is the model ID used for configuration profile generation. Required for `anthropic` and `openai` (default: `""`).
+
+Fleet sends `low` effort with both models. Models that don't support effort are used without it.
+
+Can only be configured for "All fleets" (`org_settings`).
+
+When `provider`, `api_key`, or a model changes, `fleetctl gitops` checks the settings with the provider, including with `--dry-run`. Unchanged settings aren't checked. Omitting `ai_provider` from your YAML clears it, so Fleet uses its built-in AI.
+
+#### Example
+
+```yaml
+org_settings:
+  ai_provider:
+    provider: anthropic
+    api_key: $AI_PROVIDER_API_KEY
+    low_model: claude-haiku-5-5
+    high_model: claude-sonnet-5-5
+```
+
 ### features
 
 The `features` section of the configuration YAML lets you turn on/off Fleet features.
