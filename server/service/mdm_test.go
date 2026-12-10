@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -600,6 +601,13 @@ func TestRunMDMCommandValidations(t *testing.T) {
 	linuxSingleHost := []*fleet.Host{{ID: 1, TeamID: ptr.Uint(1), UUID: "a", Platform: "linux"}}
 	windowsSingleHost := []*fleet.Host{{ID: 1, TeamID: ptr.Uint(1), UUID: "a", Platform: "windows"}}
 	macosSingleHost := []*fleet.Host{{ID: 1, TeamID: ptr.Uint(1), UUID: "a", Platform: "darwin"}}
+	macosHosts := func(n int) []*fleet.Host {
+		hosts := make([]*fleet.Host, n)
+		for i := range hosts {
+			hosts[i] = &fleet.Host{ID: uint(i + 1), TeamID: new(uint(1)), UUID: fmt.Sprintf("h%d", i), Platform: "darwin"}
+		}
+		return hosts
+	}
 
 	ds.GetHostMDMFunc = func(ctx context.Context, hostID uint) (*fleet.HostMDM, error) {
 		if hostID == 0xf1337 {
@@ -629,6 +637,11 @@ func TestRunMDMCommandValidations(t *testing.T) {
 		{"mdm not configured (windows)", windowsSingleHost, false, "Windows MDM isn't turned on."},
 		{"mdm not configured (macos)", macosSingleHost, false, "macOS MDM isn't turned on."},
 		{"invalid base64 encoding", macosSingleHost, true, "unable to decode base64 command"},
+		// Apple commands are capped at maxAppleMDMCommandHosts because larger batches can outlive
+		// the load balancer timeout and return 502 although the command ran:
+		// https://github.com/fleetdm/fleet/issues/57709
+		{"apple host limit reached", macosHosts(maxAppleMDMCommandHosts), true, "unable to decode base64 command"},
+		{"apple host limit exceeded", macosHosts(maxAppleMDMCommandHosts + 1), true, "Can't run an Apple MDM command on more than 2000 hosts at once."},
 	}
 
 	for _, c := range cases {
@@ -1519,7 +1532,7 @@ func TestMDMWindowsConfigProfileAuthz(t *testing.T) {
 	ds.NewMDMWindowsConfigProfileFunc = func(ctx context.Context, cp fleet.MDMWindowsConfigProfile, usesFleetVars []fleet.FleetVarName) (*fleet.MDMWindowsConfigProfile, error) {
 		return &cp, nil
 	}
-	ds.ListMDMConfigProfilesFunc = func(ctx context.Context, teamID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
+	ds.ListMDMConfigProfilesFunc = func(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 		return nil, nil, nil
 	}
 	ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hostIDs []uint, teamIDs []uint, profileUUIDs []string,
@@ -1557,11 +1570,11 @@ func TestMDMWindowsConfigProfileAuthz(t *testing.T) {
 			checkShouldFail(t, err, tt.shouldFailTeamRead)
 
 			// test authz list config profiles (no team)
-			_, _, err = svc.ListMDMConfigProfiles(ctx, nil, fleet.ListOptions{})
+			_, _, err = svc.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 			checkShouldFail(t, err, tt.shouldFailGlobalRead)
 
 			// test authz list config profiles (team 1)
-			_, _, err = svc.ListMDMConfigProfiles(ctx, ptr.Uint(1), fleet.ListOptions{})
+			_, _, err = svc.ListMDMConfigProfiles(ctx, new(uint(1)), fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 			checkShouldFail(t, err, tt.shouldFailTeamRead)
 
 			// test authz create new profile (no team)
@@ -4339,6 +4352,73 @@ func TestUploadMDMAppleAPNSCertReplacesFileVaultProfile(t *testing.T) {
 	require.Equal(t, 0, newActivityCalls)
 }
 
+func TestUploadMDMAppleAPNSCertTopicCheck(t *testing.T) {
+	newCert, apnsKey, err := mysqltest.GenerateTestCertBytes(mdmtesting.NewTestMDMAppleCertTemplate())
+	require.NoError(t, err)
+
+	sameTopicCert, _, err := mysqltest.GenerateTestCertBytes(mdmtesting.NewTestMDMAppleCertTemplate())
+	require.NoError(t, err)
+
+	otherTemplate := mdmtesting.NewTestMDMAppleCertTemplate()
+	otherTemplate.Subject.ExtraNames[0].Value = "com.apple.mgmt.Other"
+	otherTopicCert, _, err := mysqltest.GenerateTestCertBytes(otherTemplate)
+	require.NoError(t, err)
+
+	cases := []struct {
+		name        string
+		currentCert []byte
+		currentErr  error
+		wantErr     string
+	}{
+		{name: "different topic", currentCert: otherTopicCert, wantErr: "This certificate's common name (CN) doesn't match the current one."},
+		{name: "same topic", currentCert: sameTopicCert},
+		{name: "no current certificate", currentErr: newNotFoundError()},
+		{name: "unreadable current certificate", currentCert: []byte("not a certificate")},
+		{name: "error loading current certificate", currentErr: errors.New("connection refused"), wantErr: "connection refused"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{SkipCreateTestUsers: true})
+			ctx = test.UserContext(ctx, test.UserAdmin)
+
+			ds.GetAllMDMConfigAssetsByNameFunc = func(ctx context.Context, assetNames []fleet.MDMAssetName,
+				_ sqlx.QueryerContext,
+			) (map[fleet.MDMAssetName]fleet.MDMConfigAsset, error) {
+				if slices.Contains(assetNames, fleet.MDMAssetAPNSKey) {
+					return map[fleet.MDMAssetName]fleet.MDMConfigAsset{fleet.MDMAssetAPNSKey: {Value: apnsKey}}, nil
+				}
+				if c.currentErr != nil {
+					return nil, c.currentErr
+				}
+				return map[fleet.MDMAssetName]fleet.MDMConfigAsset{fleet.MDMAssetAPNSCert: {Value: c.currentCert}}, nil
+			}
+			ds.DeleteMDMConfigAssetsByNameFunc = func(ctx context.Context, assetNames []fleet.MDMAssetName) error {
+				return nil
+			}
+			ds.InsertMDMConfigAssetsFunc = func(ctx context.Context, assets []fleet.MDMConfigAsset, tx sqlx.ExtContext) error {
+				return nil
+			}
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}}, nil
+			}
+			ds.SaveAppConfigFunc = func(ctx context.Context, info *fleet.AppConfig) error {
+				return nil
+			}
+
+			err := svc.UploadMDMAppleAPNSCert(ctx, bytes.NewReader(newCert))
+			if c.wantErr != "" {
+				require.ErrorContains(t, err, c.wantErr)
+				require.False(t, ds.DeleteMDMConfigAssetsByNameFuncInvoked)
+				require.False(t, ds.InsertMDMConfigAssetsFuncInvoked)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, ds.InsertMDMConfigAssetsFuncInvoked)
+		})
+	}
+}
+
 func TestNewMDMProfilePremiumOnlyAndroid(t *testing.T) {
 	require.Len(t, fleet.AndroidPremiumOnlyJSONKeys, 1, "update this test with any new premium-only key for android profiles")
 	require.Contains(t, fleet.AndroidPremiumOnlyJSONKeys, "systemUpdate", "update this test with any new premium-only key for android profiles")
@@ -5041,12 +5121,12 @@ func TestProcessIncomingMDMCmdsWipeFailedActivity(t *testing.T) {
 	}
 
 	// Stub for the resending flow (no 418 commands in our test).
-	ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, deviceID string, cmdUUIDs []string) ([]*fleet.MDMWindowsCommand, error) {
+	ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, enrollmentID uint, cmdUUIDs []string) ([]*fleet.MDMWindowsCommand, error) {
 		return nil, nil
 	}
 
-	// HostByIdentifier returns a test host.
-	ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+	// HostByUUID returns a test host.
+	ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 		require.Equal(t, testHostUUID, identifier)
 		return &fleet.Host{
 			ID:           testHostID,
@@ -5121,7 +5201,7 @@ func TestProcessIncomingMDMCmdsWipeFailedActivity(t *testing.T) {
 				},
 			}, nil
 		}
-		ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+		ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 			return nil, errors.New("host not found")
 		}
 		opts.ActivityMock.NewActivityFuncInvoked = false
@@ -5343,7 +5423,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 		ds.MDMWindowsSaveResponseFunc = func(ctx context.Context, _ *fleet.MDMWindowsEnrolledDevice, _ fleet.EnrichedSyncML, _ []string) (*fleet.MDMWindowsSaveResponseResult, error) {
 			return nil, nil
 		}
-		ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, deviceID string, cmdUUIDs []string) ([]*fleet.MDMWindowsCommand, error) {
+		ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, enrollmentID uint, cmdUUIDs []string) ([]*fleet.MDMWindowsCommand, error) {
 			return nil, nil
 		}
 		// A linked enrollment whose mdm_enrolled activity has not been recorded yet resolves its host and claims the
@@ -5400,7 +5480,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 			return &fleet.HostLite{ID: testHostID, UUID: testHostUUID}, nil
 		}
 		ds.MDMWindowsClearDeletedHostTeamFunc = func(ctx context.Context, mdmDeviceID string) error { return nil }
-		ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(_ context.Context, hostUUID, mdmDeviceID string) (bool, error) {
+		ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(_ context.Context, _ uint, hostUUID, mdmDeviceID string) (bool, error) {
 			assert.Equal(t, testHostUUID, hostUUID)
 			assert.Equal(t, testDeviceID, mdmDeviceID)
 			return updated, nil
@@ -5620,7 +5700,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 					assert.Empty(t, enrolledDevice.HostUUID, "in-memory HostUUID must not be set without a link")
 				}
 				assert.False(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerialFuncInvoked,
-					"a matched host's serial must not be persisted, or the orbit reverse-link path inherits a refused claim")
+					"a matched host's serial is not persisted, so a one-time enroll secret minted later doesn't capture it")
 				assert.Equal(t, !tc.wantLinked, hasGetForDevDetailSerial(cmds), "the Get is reinjected only while the enrollment is unlinked")
 
 				if !tc.wantLinked {
@@ -5652,7 +5732,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 		ds.WindowsHostLiteByHardwareSerialFunc = func(_ context.Context, _ string) (*fleet.HostLite, error) {
 			return nil, &notFoundError{}
 		}
-		// On this branch the serial is persisted on the unlinked enrollment row so the orbit enrollment path can reverse-link it.
+		// On this branch the serial is persisted on the unlinked enrollment row, for a one-time enroll secret minted later.
 		ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerialFunc = func(_ context.Context, mdmDeviceID string, hardwareSerial string) error {
 			assert.Equal(t, testDeviceID, mdmDeviceID)
 			assert.Equal(t, testSerial, hardwareSerial)
@@ -5662,7 +5742,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 		cmds, err := svc.processIncomingMDMCmds(ctx, enrolledDevice, buildReqMsg(t, serialResults(testSerial)), RequestAuthStateTrusted)
 		require.NoError(t, err)
 		assert.True(t, ds.WindowsHostLiteByHardwareSerialFuncInvoked)
-		assert.True(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerialFuncInvoked, "serial should be persisted for the reverse-link path")
+		assert.True(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerialFuncInvoked, "serial should be persisted on the unlinked enrollment")
 		assert.False(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
 		assert.Empty(t, enrolledDevice.HostUUID, "no link means HostUUID stays empty")
 		assert.True(t, hasGetForDevDetailSerial(cmds), "without a host match, the Get is reinjected for the next session")

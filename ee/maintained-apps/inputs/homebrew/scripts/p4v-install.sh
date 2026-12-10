@@ -8,6 +8,28 @@ app_process_running() {
   return 1
 }
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -185,8 +207,8 @@ quit_and_track_application "com.perforce.p4v" || exit 1
 quit_and_track_application "com.perforce.p4merge" || exit 1
 quit_and_track_application "com.perforce.p4admin" || exit 1
 
-MOUNT_POINT="$(hdiutil attach -nobrowse -readonly "$INSTALLER_PATH" | awk '/\/Volumes\//{print $3; exit}')"
-[[ -n "$MOUNT_POINT" ]] || { echo "failed to mount dmg"; exit 1; }
+MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" >/dev/null || { echo "failed to mount dmg"; exit 1; }
 
 for app in p4v.app p4merge.app p4admin.app; do
   if [[ -d "$MOUNT_POINT/$app" ]]; then
@@ -194,7 +216,7 @@ for app in p4v.app p4merge.app p4admin.app; do
     if ! ditto "$MOUNT_POINT/$app" "$APPDIR/$app"; then
       # remove the partial copy so a failed install isn't inventoried as installed
       rm -rf "$APPDIR/$app" >/dev/null 2>&1 || true
-      hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || { sleep 2; hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1; } || hdiutil detach -force "$MOUNT_POINT" >/dev/null 2>&1 || true
+      detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
       echo "failed to install $app"
       exit 1
     fi
@@ -205,7 +227,7 @@ done
 if [[ -f "$MOUNT_POINT/p4vc" ]]; then
   mkdir -p /usr/local/bin
   if ! cp "$MOUNT_POINT/p4vc" /usr/local/bin/p4vc; then
-    hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || { sleep 2; hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1; } || hdiutil detach -force "$MOUNT_POINT" >/dev/null 2>&1 || true
+    detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
     echo "failed to install p4vc"
     exit 1
   fi
@@ -213,7 +235,7 @@ if [[ -f "$MOUNT_POINT/p4vc" ]]; then
   chown root:wheel /usr/local/bin/p4vc
 fi
 
-hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || { sleep 2; hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1; } || hdiutil detach -force "$MOUNT_POINT" >/dev/null 2>&1 || true
+detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
 
 relaunch_application "com.perforce.p4v"
 relaunch_application "com.perforce.p4merge"

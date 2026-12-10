@@ -20,7 +20,7 @@
 
 I've spent the last few months talking with IT and security teams about AI tooling on their endpoints, and the pattern is consistent: adoption is running well ahead of anyone's ability to see it, let alone govern it. It feels like the early days of SaaS and shadow IT, only faster and with far fewer guardrails. A developer can install an AI coding assistant, wire it up to a handful of MCP servers, and hand an agent real access to code, credentials, and internal systems, all before lunch, no help ticket required.
 
-Standardizing inside a single vendor's AI ecosystem feels safe, but most of the genuinely transformative work (agentic development, autonomous coding) is happening outside that boundary, in native desktop apps, in IDE forks like Cursor, and on the command line. So teams are stuck on two questions: what's already running in our environment, and how do we adopt agentic development without taking on uncontrolled risk? You can't answer either from a dashboard that only knows about sanctioned apps. You answer it from the endpoint, where the tools actually live.
+Standardizing inside a single vendor's AI ecosystem feels safe, but most of the genuinely transformative work (agentic development, autonomous coding) is happening outside that boundary, in native desktop apps, in IDE forks like Grok Build, and on the command line. So teams are stuck on two questions: what's already running in our environment, and how do we adopt agentic development without taking on uncontrolled risk? You can't answer either from a dashboard that only knows about sanctioned apps. You answer it from the endpoint, where the tools actually live.
 
 ## Why this is an endpoint problem
 
@@ -44,14 +44,14 @@ SELECT * FROM mcp_listening_servers;
 
 This catches HTTP-transport servers. Many MCP servers run over stdio and won't bind a port, which is exactly why the next one matters.
 
-### 2. Read MCP client configurations (Claude Desktop, Claude Code, Cursor, and more)
+### 2. Read MCP client configurations (Claude Desktop, Claude Code, Grok Build, and more)
 
-Instead of looking for running processes, this reads the config files where AI clients declare which MCP servers they're wired up to across Claude Desktop, Claude Code, Cursor, VS Code (including RooCode and Augment), Windsurf, Gemini CLI, and LM Studio. It tells you not just that a tool is installed, but what you've effectively granted an agent access to.
+Instead of looking for running processes, this reads the config files where AI clients declare which MCP servers they're wired up to across Claude Desktop, Claude Code, Grok Build, VS Code (including RooCode and Augment), Windsurf, Gemini CLI, and LM Studio. It tells you not just that a tool is installed, but what you've effectively granted an agent access to.
 
 ```sql
 WITH path_suffixes(path) AS (
   VALUES
-    ('/.cursor/mcp.json'),                                                   -- Cursor
+    ('/.cursor/mcp.json'),                                                   -- Grok Build (formerly Cursor)
     ('/Library/Application Support/Claude/claude_desktop_config.json'),      -- Claude Desktop (macOS)
     ('/.claude.json'),                                                       -- Claude Code
     ('/Library/Application Support/Code/User/mcp.json'),                     -- VS Code (macOS)
@@ -89,7 +89,7 @@ The full version of this report, including Windows paths and the newer VS Code e
 
 ### 3. Inventory IDE extensions
 
-IDE extensions are a fast-growing attack surface and a primary vector for AI tooling. The `vscode_extensions` table enumerates installed extensions, and its `vscode_edition` column distinguishes stock VS Code from forks like Cursor, so you can see AI-first editors specifically.
+IDE extensions are a fast-growing attack surface and a primary vector for AI tooling. The `vscode_extensions` table enumerates installed extensions, and its `vscode_edition` column distinguishes stock VS Code from forks like Grok Build, so you can see AI-first editors specifically.
 
 ```sql
 SELECT u.username,
@@ -158,6 +158,7 @@ SELECT name, bundle_identifier, bundle_short_version, path
 FROM apps
 WHERE name LIKE '%Claude%'
    OR name LIKE '%Cursor%'
+   OR name LIKE '%Grok Build%'
    OR name LIKE '%Windsurf%'
    OR name LIKE '%Ollama%'
    OR name LIKE '%LM Studio%';

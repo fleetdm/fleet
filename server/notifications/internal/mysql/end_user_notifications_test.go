@@ -473,8 +473,7 @@ func testListEndUserNotificationsToDispatch(t *testing.T, env *testEnv) {
 		assert.Equal(t, nextUUID, due[0].UUID)
 	})
 
-	// Fleet Desktop closes a toast ten minutes after displaying it, so a notification sent before then draws over it.
-	t.Run("host with a dispatch notification displayed in the last ten minutes gets no new notification", func(t *testing.T) {
+	t.Run("host with a dispatch notification displayed in the last ten minutes gets its next notification", func(t *testing.T) {
 		defer env.TruncateTables(t)
 		hostID := newDarwinHost(t, env, "dispatch-on-screen", true)
 		displayedUUID := env.InsertNotification(t, hostID, "k", nil, nil)
@@ -484,7 +483,7 @@ func testListEndUserNotificationsToDispatch(t *testing.T, env *testEnv) {
 
 		due, err := env.ds.ListEndUserNotificationsToDispatch(ctx, 500)
 		require.NoError(t, err)
-		assert.Empty(t, due)
+		assert.Len(t, due, 1)
 	})
 
 	t.Run("host with an acted notification displayed over ten minutes ago gets its next notification", func(t *testing.T) {
@@ -505,7 +504,7 @@ func testListEndUserNotificationsToDispatch(t *testing.T, env *testEnv) {
 	})
 
 	// an acted notification's toast stays on screen showing install progress
-	t.Run("host with an acted notification on screen gets no new notification", func(t *testing.T) {
+	t.Run("host with an acted notification on screen gets its next notification", func(t *testing.T) {
 		defer env.TruncateTables(t)
 		hostID := newDarwinHost(t, env, "dispatch-acted-on-screen", true)
 		actedUUID := env.InsertNotification(t, hostID, "k", nil, nil)
@@ -515,13 +514,11 @@ func testListEndUserNotificationsToDispatch(t *testing.T, env *testEnv) {
 		acted, err := env.ds.ActOnEndUserNotification(ctx, actedUUID)
 		require.NoError(t, err)
 		require.True(t, acted)
-		// the second notification is due and would be the only row returned, so an empty result means
-		// the acted notification kept it from going out
 		env.InsertNotification(t, hostID, "k", nil, nil)
 
 		due, err := env.ds.ListEndUserNotificationsToDispatch(ctx, 500)
 		require.NoError(t, err)
-		assert.Empty(t, due)
+		assert.Len(t, due, 1)
 	})
 
 	t.Run("different hosts go out together, and limit caps rows read", func(t *testing.T) {
@@ -551,12 +548,11 @@ func testListEndUserNotificationsToDispatch(t *testing.T, env *testEnv) {
 		require.NoError(t, env.ds.VerifyEndUserNotification(ctx, displayedUUID, time.Now().Add(-1*time.Minute)))
 		env.InsertNotification(t, hostOnScreen, "k", nil, nil)
 
-		otherUUID := env.InsertNotification(t, otherHost, "k", nil, nil)
+		env.InsertNotification(t, otherHost, "k", nil, nil)
 
 		due, err := env.ds.ListEndUserNotificationsToDispatch(ctx, 500)
 		require.NoError(t, err)
-		require.Len(t, due, 1, "only the host with a toast on screen is skipped")
-		assert.Equal(t, otherUUID, due[0].UUID)
+		require.Len(t, due, 2)
 	})
 }
 

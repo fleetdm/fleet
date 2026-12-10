@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { notify } from "components/ToastNotification";
+import { formatFleet5RemovalMessage } from "utilities/helpers";
 
 /**
  * `fieldName` -> error message. Only invalid fields appear.
@@ -15,6 +16,9 @@ export type IFormErrors = Record<string, string>;
  * Pure function: current form data in, `fieldName` -> message out. Must not
  * read component state other than what it closes over, and must not fire side
  * effects (no toasts) — the hook calls it on every blur and submit.
+ *
+ * Receives trimmed data (except `skipTrim` fields), so a whitespace-only value
+ * arrives as "" and needs no `.trim()` here.
  *
  * Does not need to be memoized; the hook always calls the latest one.
  */
@@ -51,7 +55,8 @@ interface IUseFormValidationOptions<TFormData> {
   isSubmitting?: boolean;
   /**
    * String fields that must reach the API verbatim. Everything else is trimmed
-   * on submit. Passwords belong here — trimming changes the credential.
+   * before `validate` runs (blur, `commitFields`, submit) and in the data
+   * submit sends. Passwords belong here — trimming changes the credential.
    */
   skipTrim?: readonly (keyof TFormData & string)[];
 }
@@ -89,7 +94,13 @@ interface IUseFormValidationReturn<TFormData> {
   getTextFieldProps: (name: TextFieldName<TFormData>) => ITextFieldProps;
   /** Wire to a field's `onFocus`. Clears that field's error, client or server. */
   clearFieldError: (name: string) => void;
-  setFieldError: (name: string, message: string) => void;
+  /** `fromServer` keeps the error through other fields' changes, like a
+   * `serverErrors` entry, without its toast. */
+  setFieldError: (
+    name: string,
+    message: string,
+    options?: { fromServer?: boolean }
+  ) => void;
   /**
    * Wire to a field's `onBlur`. Validates that one field, and only once it is
    * dirty, so a pristine required field stays silent until submit. Also drops
@@ -255,7 +266,11 @@ const useFormValidation = <TFormData extends object>({
       });
       return next;
     });
-    fresh.forEach((field) => notify.error(incoming[field]));
+    fresh.forEach((field) =>
+      notify.error(
+        formatFleet5RemovalMessage(incoming[field]) ?? incoming[field]
+      )
+    );
   }, [serverErrors]);
 
   const setField = useCallback(
@@ -279,7 +294,9 @@ const useFormValidation = <TFormData extends object>({
     Object.keys(changes).forEach((key) => dirtyFieldsRef.current.add(key));
     setIsDirty(true);
 
-    const currentErrors = validateRef.current(next);
+    const currentErrors = validateRef.current(
+      trimFormData(next, skipTrimRef.current)
+    );
     setErrors((prev) =>
       pruneErrors(prev, currentErrors, serverErrorFieldsRef.current)
     );
@@ -308,9 +325,15 @@ const useFormValidation = <TFormData extends object>({
     });
   }, []);
 
-  const setFieldError = useCallback((name: string, message: string) => {
-    setErrors((prev) => ({ ...prev, [name]: message }));
-  }, []);
+  const setFieldError = useCallback(
+    (name: string, message: string, options?: { fromServer?: boolean }) => {
+      if (options?.fromServer) {
+        serverErrorFieldsRef.current.add(name);
+      }
+      setErrors((prev) => ({ ...prev, [name]: message }));
+    },
+    []
+  );
 
   const validateField = useCallback((name: string) => {
     if (!dirtyFieldsRef.current.has(name)) {
@@ -319,7 +342,11 @@ const useFormValidation = <TFormData extends object>({
     // Blur hands the field back to client validation, so a server verdict on it
     // no longer applies.
     serverErrorFieldsRef.current.delete(name);
-    const currentErrors = validateRef.current(formDataRef.current);
+    // Validate what submit would send (trimmed, see `skipTrim`), so blur and
+    // submit never disagree about a whitespace-only or padded value.
+    const currentErrors = validateRef.current(
+      trimFormData(formDataRef.current, skipTrimRef.current)
+    );
     const message = currentErrors[name];
     setErrors((prev) => {
       const pruned = pruneErrors(

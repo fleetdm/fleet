@@ -2,11 +2,13 @@ package service
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/logging"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -759,4 +761,93 @@ func TestUserListOptionsFromRequest(t *testing.T) {
 			},
 		)
 	}
+}
+
+func TestHostListOptionsSoftwarePackageIDAlias(t *testing.T) {
+	cases := []struct {
+		name    string
+		query   string
+		wantID  *uint
+		wantErr string
+	}{
+		{
+			name:   "software_package_id alone",
+			query:  "software_title_id=5&software_package_id=7",
+			wantID: new(uint(7)),
+		},
+		{
+			name:   "software_installer_id alone still works",
+			query:  "software_title_id=5&software_installer_id=7",
+			wantID: new(uint(7)),
+		},
+		{
+			name:    "both names in one request",
+			query:   "software_title_id=5&software_package_id=7&software_installer_id=7",
+			wantErr: "Conflicting parameters: cannot specify both `software_installer_id` (deprecated) and `software_package_id`",
+		},
+		{
+			name:    "both keys present with empty new value",
+			query:   "software_title_id=5&software_installer_id=7&software_package_id=",
+			wantErr: "Conflicting parameters: cannot specify both `software_installer_id` (deprecated) and `software_package_id`",
+		},
+		{
+			name:    "both keys present with empty old value",
+			query:   "software_title_id=5&software_installer_id=&software_package_id=7",
+			wantErr: "Conflicting parameters: cannot specify both `software_installer_id` (deprecated) and `software_package_id`",
+		},
+		{
+			name:    "software_package_id without software_title_id",
+			query:   "software_package_id=7",
+			wantErr: "Missing software_title_id (it must be present when software_package_id is specified)",
+		},
+		{
+			name:    "software_installer_id without software_title_id keeps its own error",
+			query:   "software_installer_id=7",
+			wantErr: "Missing software_title_id (it must be present when software_installer_id is specified)",
+		},
+		{
+			name:    "invalid software_package_id",
+			query:   "software_title_id=5&software_package_id=abc",
+			wantErr: "Invalid software_package_id: abc",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			u, err := url.Parse("/foo?" + c.query)
+			require.NoError(t, err)
+			opt, err := hostListOptionsFromRequest(&http.Request{URL: u})
+			if c.wantErr != "" {
+				require.Error(t, err)
+				require.Contains(t, err.Error(), c.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, c.wantID, opt.SoftwareInstallerIDFilter)
+		})
+	}
+}
+
+func TestHostListOptionsDeprecationWarningFires(t *testing.T) {
+	// The decoder helpers only receive *http.Request, so the deprecation
+	// warning goes out through r.Context(). This test asserts that MakeDecoder
+	// aligning r.Context() with the enriched ctx is actually load-bearing:
+	// without it, logging.WithExtras silently drops the attach and nothing
+	// logs for the hosts-filter deprecated name.
+	u, err := url.Parse("/foo?software_title_id=5&software_installer_id=7")
+	require.NoError(t, err)
+
+	lc := &logging.LoggingContext{}
+	ctx := logging.NewContext(t.Context(), lc)
+	r := (&http.Request{URL: u}).WithContext(ctx)
+
+	_, err = hostListOptionsFromRequest(r)
+	require.NoError(t, err)
+
+	require.Equal(t, []any{
+		"deprecated_parameter", "software_installer_id",
+		"deprecation_warning", `The "software_installer_id" parameter is deprecated. Use "software_package_id" instead.`,
+	}, lc.Extras)
+	require.NotNil(t, lc.ForceLevel)
+	require.Equal(t, slog.LevelWarn, *lc.ForceLevel)
 }

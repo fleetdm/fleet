@@ -7,13 +7,14 @@
  * 5. Create software/components for components shared across software pages such as SoftwareVppForm and FleetAppDetailsForm
  */
 
+import { Ace } from "ace-builds";
 import React from "react";
 
 import CustomLink from "components/CustomLink";
 import { notify } from "components/ToastNotification";
 import { IFormErrors } from "hooks/useFormValidation";
 import { IDropdownOption } from "interfaces/dropdownOption";
-import { getErrorReason } from "interfaces/errors";
+import { getErrorReason, hasStatusKey } from "interfaces/errors";
 import {
   IHostSoftware,
   ISoftwarePackage,
@@ -24,6 +25,7 @@ import {
   SCRIPT_PACKAGE_SOURCES,
   SoftwareInstallPolicyTypeSet,
 } from "interfaces/software";
+import { ensurePeriod } from "pages/SoftwarePage/SoftwareAddPage/helpers";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
 import {
   formatFleet5RemovalMessage,
@@ -490,17 +492,23 @@ const PROFILE_ONLY_VARIABLE_PATTERNS = [
 const isProfileOnlyVariable = (varNameWithoutPrefix: string): boolean =>
   PROFILE_ONLY_VARIABLE_PATTERNS.some((p) => p.test(varNameWithoutPrefix));
 
-const rewriteUnsupportedFleetVarReason = (reason: string): string | null => {
+const rewriteUnsupportedFleetVarReason = (
+  reason: string,
+  prefix: string
+): string | null => {
   const match = reason.match(/\$FLEET_VAR_(\w+)/);
   if (!match) return null;
   const [fullVarName, varNameWithoutPrefix] = match;
   if (isProfileOnlyVariable(varNameWithoutPrefix)) {
-    return `Couldn't edit. Variable "${fullVarName}" isn't supported in managed configuration. It can only be used in configuration profiles.`;
+    return `${prefix} Variable "${fullVarName}" isn't supported in managed configuration. It can only be used in configuration profiles.`;
   }
-  return `Couldn't edit. Variable "${fullVarName}" doesn't exist.`;
+  return `${prefix} Variable "${fullVarName}" doesn't exist.`;
 };
 
-const rewriteMissingFleetSecretReason = (reason: string): string | null => {
+const rewriteMissingFleetSecretReason = (
+  reason: string,
+  prefix: string
+): string | null => {
   const regex = /"\$FLEET_SECRET_\w+"/g;
   const varNames: string[] = [];
   let m = regex.exec(reason);
@@ -512,7 +520,7 @@ const rewriteMissingFleetSecretReason = (reason: string): string | null => {
   const plural = varNames.length > 1 ? "s" : "";
   const verb = varNames.length > 1 ? "don't" : "doesn't";
   const quoted = varNames.map((v) => `"${v}"`).join(", ");
-  return `Couldn't edit. Variable${plural} ${quoted} ${verb} exist.`;
+  return `${prefix} Variable${plural} ${quoted} ${verb} exist.`;
 };
 
 /** Rewrites the backend's raw `$FLEET_VAR_` / `$FLEET_SECRET_` error reasons
@@ -520,32 +528,128 @@ const rewriteMissingFleetSecretReason = (reason: string): string | null => {
  * error, so callers can fall back to the raw reason or their own default. The
  * BE validates FLEET_VAR variables one at a time and returns on the first
  * unsupported one; FLEET_SECRET errors can carry multiple names. */
-export const rewriteVariableErrorReason = (reason: string): React.ReactNode => {
+export const rewriteVariableErrorReason = (
+  reason: string,
+  prefix: string
+): React.ReactNode => {
   const fleet5Removal = formatFleet5RemovalMessage(reason);
   if (fleet5Removal) {
-    return <>Couldn&apos;t edit. {fleet5Removal}</>;
+    return (
+      <>
+        {prefix} {fleet5Removal}
+      </>
+    );
   }
   if (
     reason.includes("unsupported variable") &&
     reason.includes("$FLEET_VAR_")
   ) {
-    return rewriteUnsupportedFleetVarReason(reason);
+    return rewriteUnsupportedFleetVarReason(reason, prefix);
   }
   if (
     reason.includes("missing from database") &&
     reason.includes("$FLEET_SECRET_")
   ) {
-    return rewriteMissingFleetSecretReason(reason);
+    return rewriteMissingFleetSecretReason(reason, prefix);
   }
   return null;
 };
 
-/** Routes a submit error from the Add/Edit version modals: the backend's
- * duplicate-version-name conflict goes to the Name field; `$FLEET_VAR_` /
- * `$FLEET_SECRET_` errors are rewritten the same way Edit configuration does;
- * anything else surfaces the server's reason in the toast (e.g. an unknown
- * managed-config key), falling back to the generic message only when the
- * server returned no reason. */
+/** True for a 5xx. Its reason is internal, so callers show their generic
+ * "Please try again." message instead. */
+export const isServerFailure = (e: unknown): boolean =>
+  hasStatusKey(e) && e.status >= 500;
+
+export const IOS_CONFIG_LEARN_MORE_URL = `${LEARN_MORE_ABOUT_BASE_LINK}/ios-software-managed-configuration`;
+
+/** Empty iOS/iPadOS configuration. Saving it unchanged means no
+ * configuration. */
+export const IOS_CONFIG_SCAFFOLD =
+  "<dict>\n  <key>Command</key>\n  <dict>\n    \n  </dict>\n</dict>";
+
+/** Editor `onLoad`: when the editor opens on `IOS_CONFIG_SCAFFOLD`, puts the
+ * cursor on the blank line inside the inner `<dict>`. */
+export const placeCursorInIosConfigScaffold = (editor: Ace.Editor) => {
+  if (editor.getValue() === IOS_CONFIG_SCAFFOLD) {
+    editor.moveCursorTo(3, 4);
+    editor.clearSelection();
+  }
+};
+
+/** Validates an iOS/iPadOS configuration in the browser. Returns an error
+ * message, or null if valid. A `<plist>` wrapping a `<dict>` is valid. */
+export const validateXml = (value: string): string | null => {
+  if (!value) {
+    return null;
+  }
+
+  const doc = new DOMParser().parseFromString(value, "application/xml");
+  if (doc.querySelector("parsererror")) {
+    return "Enter valid XML";
+  }
+
+  const root = doc.documentElement;
+  if (
+    root.tagName === "dict" ||
+    (root.tagName === "plist" && root.firstElementChild?.tagName === "dict")
+  ) {
+    return null;
+  }
+  return "Enter a configuration with a <dict> root";
+};
+
+/** Handles a configuration error from saving a version or an in-house app's
+ * configuration, and returns true if it did. Shows exactly one toast that
+ * starts with `prefix` ("Couldn't update configuration." or "Couldn't add.").
+ * - Fleet variable errors, any platform: toast without Learn more.
+ * - iOS/iPadOS 422 named "configuration": `setConfigError` gets "Enter a valid
+ *   configuration" and the toast gives the server's reason with Learn more.
+ *   Android shares the error name, but its other errors keep their own
+ *   handling. */
+export const routeConfigurationError = (
+  e: unknown,
+  prefix: string,
+  isIosOrIpados: boolean,
+  setConfigError: (msg: string) => void
+): boolean => {
+  const configReason =
+    isIosOrIpados && hasStatusKey(e) && e.status === 422
+      ? getErrorReason(e, { nameEquals: "configuration" })
+      : "";
+  const reason = getErrorReason(e);
+  const variableMsg = reason
+    ? rewriteVariableErrorReason(reason, prefix)
+    : null;
+  if (!configReason && !variableMsg) {
+    return false;
+  }
+
+  if (configReason) {
+    setConfigError("Enter a valid configuration");
+  }
+  notify.error(
+    variableMsg || (
+      <>
+        {prefix} {ensurePeriod(configReason)}{" "}
+        <CustomLink
+          url={IOS_CONFIG_LEARN_MORE_URL}
+          text="Learn more"
+          variant="flash-message-link"
+          newTab
+        />
+      </>
+    ),
+    { response: e }
+  );
+  return true;
+};
+
+/** Routes a submit error from the Add/Edit version modals that
+ * `routeConfigurationError` didn't handle: the backend's
+ * duplicate-version-name conflict goes to the Name field; anything else
+ * surfaces the server's reason in the toast (e.g. an unknown Android
+ * managed-config key), falling back to the generic message when the server
+ * returned no reason or failed. */
 export const routeVersionNameError = (
   e: unknown,
   setServerErrors: (errs: IFormErrors | null) => void,
@@ -556,8 +660,9 @@ export const routeVersionNameError = (
     setServerErrors({ name: reason });
     return;
   }
-  const rewritten = reason ? rewriteVariableErrorReason(reason) : null;
-  notify.error(rewritten || reason || fallbackMsg, { response: e });
+  notify.error((!isServerFailure(e) && reason) || fallbackMsg, {
+    response: e,
+  });
 };
 
 /** Fans a `labelTargets` map into the three `labels_*` API fields. `onInactive`

@@ -1163,6 +1163,11 @@ func (s *integrationEnterpriseTestSuite) TestEntraJoinUserDetailQueryPopulatesId
 	require.Equal(t, "join.user@example.com", endUsers[0].IdpUserName)
 	require.Equal(t, "Join User", endUsers[0].IdpFullName)
 	require.Equal(t, "Engineering", endUsers[0].Department)
+	// but the host can report any user, so certificates and IdP variables don't take it as the host's identity
+	identityUsers, deviceReported, err := fleet.GetEndUsersForIdentity(ctx, s.ds, host.ID)
+	require.NoError(t, err)
+	require.Empty(t, identityUsers)
+	require.True(t, deviceReported)
 
 	// the mapping is reported under the mdm_idp_accounts source, like the manual one,
 	// on the single-host endpoint and on the hosts list
@@ -1207,4 +1212,10 @@ func (s *integrationEnterpriseTestSuite) TestEntraJoinUserDetailQueryPopulatesId
 	require.Equal(t, "manual.user@example.com", endUsers[0].IdpUserName)
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/device_mapping", host.ID), nil, http.StatusOK, &mappingResp)
 	require.Len(t, mappingResp.DeviceMapping, 1)
+	// an admin-set username is one
+	identityUsers, deviceReported, err = fleet.GetEndUsersForIdentity(ctx, s.ds, host.ID)
+	require.NoError(t, err)
+	require.False(t, deviceReported)
+	require.Len(t, identityUsers, 1)
+	require.Equal(t, "manual.user@example.com", identityUsers[0].IdpUserName)
 }

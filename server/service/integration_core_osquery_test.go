@@ -59,8 +59,41 @@ func (s *integrationTestSuite) TestSlowOsqueryHost() {
 
 	resp, err := client.Do(req)
 	require.NoError(t, err)
+	defer resp.Body.Close()
 
 	assert.Equal(t, http.StatusRequestTimeout, resp.StatusCode)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "127.0.0.1")
+	assert.NotContains(t, string(body), "read tcp")
+}
+
+func (s *integrationTestSuite) TestSlowRequestBodyHidesServerAddress() {
+	t := s.T()
+	_, server := RunServerForTestsWithDS(
+		t,
+		s.ds,
+		&TestServerOpts{
+			SkipCreateTestUsers: true,
+			//nolint:gosec // G112: server is just run for testing this explicit config.
+			HTTPServerConfig: &http.Server{ReadTimeout: 2 * time.Second},
+		},
+	)
+	defer server.Close()
+
+	req, err := http.NewRequest("POST", server.URL+"/api/latest/fleet/login", &slowReader{})
+	require.NoError(t, err)
+
+	resp, err := fleethttp.NewClient().Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	require.Equal(t, http.StatusRequestTimeout, resp.StatusCode)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "127.0.0.1")
+	assert.NotContains(t, string(body), "read tcp")
+	assert.Contains(t, string(body), "The request timed out.")
 }
 
 func (s *integrationTestSuite) TestOsqueryConfig() {
@@ -494,11 +527,11 @@ func (s *integrationTestSuite) TestDirectIngestScheduledQueryStats() {
 
 	appConfig, err := s.ds.AppConfig(context.Background())
 	require.NoError(t, err)
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{
 		App: config.AppConfig{
 			EnableScheduledQueryStats: true,
 		},
-	}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	}, appConfig, &appConfig.Features, nil)
 	err = detailQueries["scheduled_query_stats"].DirectIngestFunc(
 		context.Background(),
 		slog.New(slog.DiscardHandler),

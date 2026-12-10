@@ -19,6 +19,7 @@ import { formatWeekdayList } from "interfaces/patch_deadline_settings";
 import {
   AppleDisplayPlatform,
   isAndroid,
+  isAppleTV,
   isIPadOrIPhone,
   isMobilePlatform,
   PLATFORM_DISPLAY_NAMES,
@@ -69,7 +70,7 @@ const getProfilesPlatformDisplayName = (
 ) => {
   switch (platform) {
     case "apple":
-      return "macOS, iOS, and iPadOS";
+      return "macOS, iOS, iPadOS, and tvOS";
     case "android":
       return "Android";
     case "windows":
@@ -188,7 +189,9 @@ const makeVersionSuffix = (
   platform: string | undefined,
   versionName: string | undefined
 ): string =>
-  versionName && isMobilePlatform(platform || "") ? ` (${versionName})` : "";
+  versionName && (isMobilePlatform(platform || "") || isAppleTV(platform || ""))
+    ? ` (${versionName})`
+    : "";
 
 const TAGGED_TEMPLATES = {
   liveQueryActivityTemplate: (activity: IActivity) => {
@@ -1981,9 +1984,7 @@ const TAGGED_TEMPLATES = {
   disabledAndroidMdm: () => {
     return <> turned off Android MDM.</>;
   },
-  editedAppleAccountProvisioning: () => (
-    <> edited account provisioning settings.</>
-  ),
+  editedAccountProvisioning: () => <> edited account provisioning settings.</>,
   configuredMSEntraConditionalAccess: () => (
     <> configured Microsoft Entra conditional access.</>
   ),
@@ -2442,6 +2443,20 @@ const TAGGED_TEMPLATES = {
       </>
     );
   },
+  addedLabelToHost: (activity: IActivity) => (
+    <>
+      {" "}
+      added the label <b>{activity.details?.label_name}</b> to{" "}
+      <b>{activity.details?.host_display_name}</b>.
+    </>
+  ),
+  removedLabelFromHost: (activity: IActivity) => (
+    <>
+      {" "}
+      removed the label <b>{activity.details?.label_name}</b> from{" "}
+      <b>{activity.details?.host_display_name}</b>.
+    </>
+  ),
 
   createdCustomVariable: (activity: IActivity) => {
     const { custom_variable_name } = activity.details || {};
@@ -2506,6 +2521,9 @@ const TAGGED_TEMPLATES = {
         break;
       case "ipados":
         platformText = "iPadOS";
+        break;
+      case "tvos":
+        platformText = "tvOS";
         break;
       default:
         platformText = capitalize(platform); // e.g. Windows, Android
@@ -2669,7 +2687,7 @@ const TAGGED_TEMPLATES = {
   failedEnrollmentRenewalProfile: (activity: IActivity) => {
     return (
       <>
-        enrollment profile renewal failed for{" "}
+        Fleet&apos;s enrollment profile renewal failed for{" "}
         <b>{activity.details?.host_display_name}</b>.
       </>
     );
@@ -2817,6 +2835,9 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.EditedIpadosMinVersion: {
       return TAGGED_TEMPLATES.editedAppleosMinVersion("iPadOS", activity);
+    }
+    case ActivityType.EditedTvosMinVersion: {
+      return TAGGED_TEMPLATES.editedAppleosMinVersion("tvOS", activity);
     }
     case ActivityType.EnabledMacosUpdateNewHosts: {
       return TAGGED_TEMPLATES.enabledAppleosUpdateNewHosts("macOS", activity);
@@ -3164,8 +3185,8 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     case ActivityType.DisabledAndroidMdm: {
       return TAGGED_TEMPLATES.disabledAndroidMdm();
     }
-    case ActivityType.EditedAppleAccountProvisioning: {
-      return TAGGED_TEMPLATES.editedAppleAccountProvisioning();
+    case ActivityType.EditedAccountProvisioning: {
+      return TAGGED_TEMPLATES.editedAccountProvisioning();
     }
     case ActivityType.ConfiguredMSEntraConditionalAccess: {
       return TAGGED_TEMPLATES.configuredMSEntraConditionalAccess();
@@ -3254,6 +3275,12 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.DeletedLabel: {
       return TAGGED_TEMPLATES.deletedLabel(activity);
+    }
+    case ActivityType.AddedLabelToHost: {
+      return TAGGED_TEMPLATES.addedLabelToHost(activity);
+    }
+    case ActivityType.RemovedLabelFromHost: {
+      return TAGGED_TEMPLATES.removedLabelFromHost(activity);
     }
     case ActivityType.EscrowedDiskEncryptionKey: {
       return TAGGED_TEMPLATES.escrowedDiskEncryptionKey(activity);
@@ -3424,6 +3451,7 @@ const GlobalActivityItem = ({
         return null;
       case ActivityType.FailedWipe:
       case ActivityType.FailedReset:
+      case ActivityType.FailedEnrollmentProfileRenewal:
         // The template is a full sentence reported by the host.
         return null;
       // these activities have more complicated logic to

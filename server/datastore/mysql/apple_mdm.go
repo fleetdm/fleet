@@ -1534,13 +1534,19 @@ WHERE
 	return results, nil
 }
 
-func (ds *Datastore) MDMAppleUpsertHost(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+func (ds *Datastore) MDMAppleUpsertHost(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType,
+	opts ...fleet.MDMAppleIngestOption,
+) error {
+	var cfg fleet.MDMAppleIngestConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 	appCfg, err := ds.AppConfig(ctx)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "mdm apple upsert host get app config")
 	}
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		return ingestMDMAppleDeviceFromCheckinDB(ctx, tx, mdmHost, ds.logger, appCfg, personalType)
+		return ingestMDMAppleDeviceFromCheckinDB(ctx, tx, mdmHost, ds.logger, appCfg, personalType, cfg.SerialAttested)
 	})
 }
 
@@ -1551,6 +1557,7 @@ func ingestMDMAppleDeviceFromCheckinDB(
 	logger *slog.Logger,
 	appCfg *fleet.AppConfig,
 	personalType fleet.PersonalEnrollmentType,
+	serialAttested bool,
 ) error {
 	if mdmHost.HardwareSerial == "" {
 		return ctxerr.New(ctx, "ingest mdm apple host from checkin expected device serial number but got empty string")
@@ -1559,16 +1566,8 @@ func ingestMDMAppleDeviceFromCheckinDB(
 		return ctxerr.New(ctx, "ingest mdm apple host from checkin expected unique device id but got empty string")
 	}
 
-	// An account-driven user enrollment's serial is its enrollment ID, chosen by the device, so it's never matched
-	// against other hosts' serials.
-	matchSerial := mdmHost.HardwareSerial
-	if personalType == fleet.PersonalEnrollmentTypeAccountDriven {
-		matchSerial = ""
-	}
-
-	// MDM is necessarily enabled if this gets called, always pass true for that
-	// parameter.
-	enrolledHostInfo, err := matchHostDuringEnrollment(ctx, tx, mdmEnroll, true, "", mdmHost.UUID, matchSerial, "", "")
+	accountDriven := personalType == fleet.PersonalEnrollmentTypeAccountDriven
+	enrolledHostInfo, err := matchAppleMDMCheckinHost(ctx, tx, mdmHost.UUID, mdmHost.HardwareSerial, accountDriven)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return insertMDMAppleHostDB(ctx, tx, mdmHost, logger, appCfg, personalType)
@@ -1577,36 +1576,224 @@ func ingestMDMAppleDeviceFromCheckinDB(
 		return ctxerr.Wrap(ctx, err, "get mdm apple host by serial number or udid")
 
 	default:
-		if personalType == fleet.PersonalEnrollmentTypeAccountDriven {
-			taken, err := accountDrivenEnrollmentIDTaken(ctx, tx, mdmHost.UUID)
-			if err != nil {
+		if err := rejectAppleMDMCheckinDB(ctx, tx, logger, mdmHost.UUID, mdmHost.HardwareSerial, accountDriven, serialAttested,
+			enrolledHostInfo); err != nil {
+			return err
+		}
+		takenFromAgent := agentClaimedAppleHost(enrolledHostInfo, mdmHost.UUID)
+		if takenFromAgent {
+			if err := takeAppleHostFromAgentDB(ctx, tx, logger, enrolledHostInfo, mdmHost.UUID, mdmHost.HardwareSerial); err != nil {
 				return err
 			}
-			if taken {
-				logger.InfoContext(ctx, "refusing MDM check-in: enrollment ID matches another host", "enrollment_id", mdmHost.UUID)
-				return ctxerr.Wrap(ctx, errAccountDrivenEnrollmentIDTaken())
+			// The host's fleet is the agent's choice. Apple Business's is the one its device would otherwise be in.
+			if enrolledHostInfo.AppleBusinessAssigned {
+				if err := moveHostToAppleBusinessDefaultFleetDB(ctx, tx, enrolledHostInfo.ID, mdmHost.Platform); err != nil {
+					return err
+				}
 			}
 		}
+		if err := updateMDMAppleHostDB(ctx, tx, enrolledHostInfo.ID, mdmHost, appCfg, personalType); err != nil {
+			return err
+		}
+		// An Apple TV synced before tvOS was a platform was created as a macOS host, with its label.
+		if takenFromAgent || (enrolledHostInfo.Platform != mdmHost.Platform && fleet.IsAppleTVPlatform(mdmHost.Platform)) {
+			return upsertMDMAppleHostLabelMembershipDB(ctx, tx, logger, fleet.Host{ID: enrolledHostInfo.ID, Platform: mdmHost.Platform})
+		}
+		return nil
+	}
+}
 
-		// A host matched by the self-reported serial gets its UUID rewritten by updateMDMAppleHostDB, so the serial
-		// mustn't be enrolled under another UUID. Hosts can share a serial, and the match picks the lowest ID, so
-		// every host with the serial is checked, not just the matched one.
-		var matchedUUID string
-		if err := sqlx.GetContext(ctx, tx, &matchedUUID, `SELECT uuid FROM hosts WHERE id = ?`, enrolledHostInfo.ID); err != nil {
-			return ctxerr.Wrap(ctx, err, "get matched host uuid")
+// matchAppleMDMCheckinHost returns the host an Apple MDM check-in with the device's UUID (its enrollment ID when
+// accountDriven) and serial lands on.
+func matchAppleMDMCheckinHost(ctx context.Context, q sqlx.QueryerContext, uuid, serial string, accountDriven bool) (*enrolledHostInfo, error) {
+	// An account-driven user enrollment's serial is its enrollment ID, chosen by the device, so it's never matched
+	// against other hosts' serials.
+	if accountDriven {
+		serial = ""
+	}
+	// MDM is necessarily enabled if this gets called, always pass true for that parameter.
+	return matchHostDuringEnrollment(ctx, q, mdmEnroll, true, "", uuid, serial, "", "")
+}
+
+// rejectAppleMDMCheckinDB returns a ConflictError when an Apple MDM check-in may not land on matched, the host it
+// matched. The check-in wrapper runs it to answer the device, since errors from Fleet's check-in service never reach the
+// device, and the check-in upsert runs it again in its transaction.
+func rejectAppleMDMCheckinDB(ctx context.Context, q sqlx.QueryerContext, logger *slog.Logger, uuid, serial string,
+	accountDriven, serialAttested bool, matched *enrolledHostInfo,
+) error {
+	if accountDriven {
+		taken, err := accountDrivenEnrollmentIDTaken(ctx, q, uuid)
+		if err != nil {
+			return err
 		}
-		if matchedUUID != mdmHost.UUID {
-			enrolledUUID, err := enrolledUUIDForSerial(ctx, tx, mdmHost.HardwareSerial, mdmHost.UUID)
-			if err != nil {
-				return err
-			}
-			if enrolledUUID != "" {
-				logger.InfoContext(ctx, "refusing MDM check-in: serial is enrolled under another UUID",
-					"serial", mdmHost.HardwareSerial, "claimed_uuid", mdmHost.UUID, "enrolled_uuid", enrolledUUID)
-				return ctxerr.Wrap(ctx, errSerialEnrolledUnderAnotherUUID())
-			}
+		if taken {
+			logger.InfoContext(ctx, "refusing MDM check-in: enrollment ID matches another host", "enrollment_id", uuid)
+			return ctxerr.Wrap(ctx, errAccountDrivenEnrollmentIDTaken())
 		}
-		return updateMDMAppleHostDB(ctx, tx, enrolledHostInfo.ID, mdmHost, appCfg, personalType)
+	}
+
+	if agentClaimedAppleHost(matched, uuid) {
+		if err := refuseAppleHostTakeover(ctx, logger, matched, uuid, serial, serialAttested); err != nil {
+			return err
+		}
+	}
+
+	// A host matched by the self-reported serial gets its UUID rewritten by updateMDMAppleHostDB, so the serial
+	// mustn't be enrolled under another UUID. Hosts can share a serial, and the match picks the lowest ID, so
+	// every host with the serial is checked, not just the matched one.
+	// hosts.uuid compares case-insensitively, like the match that found this host.
+	if strings.EqualFold(matched.UUID, uuid) || serial == "" {
+		return nil
+	}
+	enrolledUUID, err := enrolledUUIDForSerial(ctx, q, serial, uuid)
+	if err != nil {
+		return err
+	}
+	if enrolledUUID != "" {
+		logger.InfoContext(ctx, "refusing MDM check-in: serial is enrolled under another UUID",
+			"serial", serial, "claimed_uuid", uuid, "enrolled_uuid", enrolledUUID)
+		return ctxerr.Wrap(ctx, errSerialEnrolledUnderAnotherUUID())
+	}
+	return nil
+}
+
+// agentClaimedAppleHost reports whether an Apple MDM device with uuid matched a host only an agent has enrolled as, under
+// a UUID that isn't the device's. The host's identifiers are then the agent's own report, and not this device's. That
+// covers a match by the device's serial, and by the device's UUID used as the agent's osquery identifier. A host matched
+// by the identifier without a UUID of its own can't be told apart from the device's own osquery, so it isn't covered.
+func agentClaimedAppleHost(matched *enrolledHostInfo, uuid string) bool {
+	if matched.State() != hostEnrollmentStateAgentOnly || strings.EqualFold(matched.UUID, uuid) {
+		return false
+	}
+	return matched.MatchedBy == hostMatchedByAppleSerial || matched.HasUUID
+}
+
+// refuseAppleHostTakeover returns a ConflictError when an Apple MDM device may not take matched, a host an agent enrolled
+// as (agentClaimedAppleHost). Taking it rests on Apple vouching for the device's serial; without that, the device's claim
+// is as unproven as the agent's. Matched by the agent's osquery identifier, the host must also have no serial or the
+// device's: Apple doesn't vouch for every device's UDID (ACME binds the serial only), so a device could present another
+// machine's identifier.
+func refuseAppleHostTakeover(ctx context.Context, logger *slog.Logger, matched *enrolledHostInfo, uuid, serial string,
+	serialAttested bool,
+) error {
+	if !serialAttested {
+		logger.InfoContext(ctx, "refusing Apple MDM enrollment: host an agent enrolled as, and the device's serial isn't attested",
+			"host_id", matched.ID, "serial", serial, "claimed_uuid", uuid, "agent_uuid", matched.UUID)
+		return ctxerr.Wrap(ctx, errAppleHostClaimedByAgent())
+	}
+	if matched.MatchedBy == hostMatchedByOsqueryIdentifier && matched.HardwareSerial != "" &&
+		!strings.EqualFold(matched.HardwareSerial, serial) {
+		logger.InfoContext(ctx, "refusing Apple MDM enrollment: identifier of a host an agent enrolled as with another serial",
+			"host_id", matched.ID, "serial", serial, "host_serial", matched.HardwareSerial, "claimed_uuid", uuid)
+		return ctxerr.Wrap(ctx, errAppleIdentifierOfAnotherHost())
+	}
+	return nil
+}
+
+// takeAppleHostFromAgentDB gives an Apple MDM device the host an agent claimed with the device's serial
+// (agentClaimedAppleHost). The agent loses its identifier and credentials, so it enrolls again as a host of its own
+// instead of matching this one. The caller decides the host's fleet.
+func takeAppleHostFromAgentDB(ctx context.Context, tx sqlx.ExtContext, logger *slog.Logger, matched *enrolledHostInfo, uuid, serial string) error {
+	if _, err := tx.ExecContext(ctx,
+		// The device's UUID and serial too, so that an OTA enrollment's host creation, which finds hosts by serial, finds
+		// this one instead of adding another.
+		`UPDATE hosts SET osquery_host_id = ?, uuid = ?, hardware_serial = ?, orbit_node_key = NULL, node_key = NULL WHERE id = ?`,
+		uuid, uuid, serial, matched.ID); err != nil {
+		return ctxerr.Wrap(ctx, err, "clear agent identity of apple host")
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM host_device_auth WHERE host_id = ?`, matched.ID); err != nil {
+		return ctxerr.Wrap(ctx, err, "clear agent device token of apple host")
+	}
+	// The agent reported these, for its fleet's policies.
+	if err := deleteAllPolicyMemberships(ctx, tx, matched.ID); err != nil {
+		return ctxerr.Wrap(ctx, err, "clear agent policy results of apple host")
+	}
+	// What the agent reported about its own machine, which isn't this device. The built-in labels come back with the
+	// device's platform once the host is updated.
+	for _, table := range appleHostRefsTakenFromAgent {
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE host_id = ?", table), matched.ID); err != nil {
+			return ctxerr.Wrapf(ctx, err, "clear agent %s of apple host", table)
+		}
+	}
+	// Through queries, since query_results is only indexed by query first: a delete by host_id alone scans every
+	// host's results.
+	if _, err := tx.ExecContext(ctx,
+		`DELETE qr FROM queries q JOIN query_results qr ON qr.query_id = q.id AND qr.host_id = ?`, matched.ID); err != nil {
+		return ctxerr.Wrap(ctx, err, "clear agent query_results of apple host")
+	}
+	// The agent's host identity certificate would otherwise make every enrollment over the host prove it holds that
+	// certificate, which the device's own fleetd can't.
+	if _, err := tx.ExecContext(ctx, `UPDATE host_identity_scep_certificates SET revoked = 1 WHERE host_id = ? AND revoked = 0`,
+		matched.ID); err != nil {
+		return ctxerr.Wrap(ctx, err, "revoke agent host identity certificates of apple host")
+	}
+	never := common_mysql.GetDefaultNonZeroTime()
+	if _, err := tx.ExecContext(ctx, `UPDATE hosts SET label_updated_at = ?, policy_updated_at = ?, detail_updated_at = ? WHERE id = ?`,
+		never, never, never, matched.ID); err != nil {
+		return ctxerr.Wrap(ctx, err, "reset agent report times of apple host")
+	}
+	logger.WarnContext(ctx, "Apple MDM enrollment took a host an agent had enrolled as with the device's serial",
+		"host_id", matched.ID, "serial", serial, "agent_uuid", matched.UUID, "device_uuid", uuid,
+		"apple_business_assigned", matched.AppleBusinessAssigned)
+	return nil
+}
+
+// appleHostRefsTakenFromAgent are the tables cleared when an Apple MDM device takes a host from an agent: what an MDM
+// re-enrollment clears, and what it keeps because the re-enrolling device is the same machine.
+var appleHostRefsTakenFromAgent = append(slices.Clone(appleHostRefsForMDMReset),
+	"host_software",
+	"host_software_installed_paths",
+	"host_users",
+	"host_orbit_info",
+	"host_additional",
+	"scheduled_query_stats",
+	"host_disk_encryption_keys",
+)
+
+// moveHostToAppleBusinessDefaultFleetDB moves a host to the default fleet for its platform of the Apple Business token
+// it's assigned through, or to no fleet when the token has none.
+func moveHostToAppleBusinessDefaultFleetDB(ctx context.Context, tx sqlx.ExtContext, hostID uint, platform string) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE hosts h SET h.team_id = (
+			SELECT CASE ?
+				WHEN 'ios' THEN abt.ios_default_team_id
+				WHEN 'ipados' THEN abt.ipados_default_team_id
+				WHEN 'tvos' THEN abt.tvos_default_team_id
+				ELSE abt.macos_default_team_id
+			END
+			FROM host_dep_assignments hda JOIN abm_tokens abt ON abt.id = hda.abm_token_id
+			WHERE hda.host_id = h.id AND hda.deleted_at IS NULL
+		) WHERE h.id = ?`, platform, hostID); err != nil {
+		return ctxerr.Wrap(ctx, err, "move host to apple business default fleet")
+	}
+	return nil
+}
+
+func (ds *Datastore) RejectAppleMDMCheckin(ctx context.Context, uuid, serial string, accountDriven, serialAttested bool) error {
+	if uuid == "" {
+		return nil
+	}
+	// The primary, like the check-in upsert this runs ahead of.
+	q := ds.writer(ctx)
+	matched, err := matchAppleMDMCheckinHost(ctx, q, uuid, serial, accountDriven)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return ctxerr.Wrap(ctx, err, "match host for apple mdm check-in")
+	}
+	return rejectAppleMDMCheckinDB(ctx, q, ds.logger, uuid, serial, accountDriven, serialAttested, matched)
+}
+
+func errAppleHostClaimedByAgent() error {
+	return &fleet.ConflictError{
+		Message: "This device's serial number belongs to another host. Delete that host, then try again.",
+	}
+}
+
+func errAppleIdentifierOfAnotherHost() error {
+	return &fleet.ConflictError{
+		Message: "This device's identifier belongs to another host. Delete that host, then try again.",
 	}
 }
 
@@ -1618,10 +1805,6 @@ func errSerialEnrolledUnderAnotherUUID() error {
 
 func errAccountDrivenEnrollmentIDTaken() error {
 	return &fleet.ConflictError{Message: "This enrollment ID belongs to another host."}
-}
-
-func (ds *Datastore) GetAppleAccountDrivenEnrollmentIDTaken(ctx context.Context, enrollmentID string) (bool, error) {
-	return accountDrivenEnrollmentIDTaken(ctx, ds.writer(ctx), enrollmentID)
 }
 
 // accountDrivenEnrollmentIDTaken reports whether the device-chosen enrollment ID matches (by osquery_host_id, like
@@ -1638,20 +1821,6 @@ func accountDrivenEnrollmentIDTaken(ctx context.Context, q sqlx.QueryerContext, 
 		return false, ctxerr.Wrap(ctx, err, "checking for another host with the enrollment ID")
 	}
 	return taken, nil
-}
-
-func (ds *Datastore) GetAppleSerialEnrolledUnderAnotherUUID(ctx context.Context, serial, uuid string) (string, error) {
-	// A device with a host of its own is matched by its UUID, like ingestMDMAppleDeviceFromCheckinDB does, never by
-	// its serial.
-	var ownHost bool
-	if err := sqlx.GetContext(ctx, ds.writer(ctx), &ownHost,
-		`SELECT EXISTS(SELECT 1 FROM hosts WHERE osquery_host_id = ?)`, uuid); err != nil {
-		return "", ctxerr.Wrap(ctx, err, "checking for the device's own host")
-	}
-	if ownHost {
-		return "", nil
-	}
-	return enrolledUUIDForSerial(ctx, ds.writer(ctx), serial, uuid)
 }
 
 // enrolledUUIDForSerial returns the UUID of a host with the serial that's enrolled under a UUID other than uuid, or ""
@@ -1682,12 +1851,12 @@ func mdmHostEnrollFields(mdmHost *fleet.Host) (refetchRequested bool, lastEnroll
 		// Given the device does not have osquery, we set the last_enrolled_at as the MDM enroll time.
 		lastEnrolledAt = time.Now()
 	}
-	// iOS/iPadOS have no osquery, so their inventory only comes from MDM
-	// refetch commands. Flag freshly-enrolled iPhones/iPads so the
+	// iOS/iPadOS/tvOS have no osquery, so their inventory only comes from MDM
+	// refetch commands. Flag freshly-enrolled iPhones/iPads/Apple TVs so the
 	// iphone_ipad_refetcher cron picks them up on its next tick instead of
 	// waiting for the 1-hour staleness window — without this the host page
 	// shows no installable software until the user manually clicks Refetch.
-	refetchRequested = supportsOsquery || mdmHost.Platform == "ios" || mdmHost.Platform == "ipados"
+	refetchRequested = supportsOsquery || fleet.IsAppleMDMOnlyPlatform(mdmHost.Platform)
 	return refetchRequested, lastEnrolledAt
 }
 
@@ -1734,10 +1903,10 @@ func updateMDMAppleHostDB(
 		hostID,
 	}
 
-	// Only update last_enrolled_at if this is a iOS/iPadOS device.
+	// Only update last_enrolled_at if this is an iOS/iPadOS/tvOS device.
 	// macOS should not update last_enrolled_at as it is set when osquery enrolls.
 	lastEnrolledAtColumn := ""
-	if mdmHost.Platform == "ios" || mdmHost.Platform == "ipados" {
+	if fleet.IsAppleMDMOnlyPlatform(mdmHost.Platform) {
 		lastEnrolledAtColumn = "last_enrolled_at = ?,"
 		args = append([]interface{}{lastEnrolledAt}, args...)
 	}
@@ -1876,10 +2045,20 @@ type hostToCreateFromMDM struct {
 	// - contains "iphone" the platform is "ios"
 	// - contains "ipod" the platform is "ios"
 	// - contains "ipad" the platform is "ipados"
+	// - contains "appletv" the platform is "tvos"
 	// - otherwise the platform is "darwin"
 	PlatformHint string
 	// Optional UUID to be set before authenticate mdm
 	UUID *string
+}
+
+// appleMDMDefaultTeamIDs are the resolved per-platform default team ids from an
+// Apple Business token, used to pick each new host's team as it is created.
+type appleMDMDefaultTeamIDs struct {
+	macOS  *uint
+	iOS    *uint
+	iPadOS *uint
+	tvOS   *uint
 }
 
 func createHostFromMDMDB(
@@ -1889,10 +2068,10 @@ func createHostFromMDMDB(
 	devices []hostToCreateFromMDM,
 	source appleMDMInfoSource,
 	personalType fleet.PersonalEnrollmentType,
-	macOSTeam, iosTeam, ipadTeam *uint,
+	teamIDs appleMDMDefaultTeamIDs,
 ) (int64, []fleet.Host, error) {
-	// NOTE: order of arguments for teams is important, see statement.
-	args := []any{iosTeam, ipadTeam, macOSTeam}
+	// NOTE: order of arguments for teams is important, see the CASE in the statement.
+	args := []any{teamIDs.iOS, teamIDs.iPadOS, teamIDs.tvOS, teamIDs.macOS}
 	us, unionArgs := unionSelectDevices(devices)
 	args = append(args, unionArgs...)
 
@@ -1915,10 +2094,11 @@ func createHostFromMDMDB(
 				'`+server.NeverTimestamp+`' AS last_enrolled_at,
 				'`+server.NeverTimestamp+`' AS detail_updated_at,
 				NULL AS osquery_host_id,
-				IF(us.platform = 'ios' OR us.platform = 'ipados', 0, 1) AS refetch_requested,
+				IF(us.platform IN ('ios', 'ipados', 'tvos'), 0, 1) AS refetch_requested,
 				CASE
 					WHEN us.platform = 'ios' THEN ?
 					WHEN us.platform = 'ipados' THEN ?
+					WHEN us.platform = 'tvos' THEN ?
 					ELSE ?
 				END AS team_id
 			FROM (%s) us
@@ -2045,7 +2225,12 @@ func (ds *Datastore) IngestMDMAppleDeviceFromOTAEnrollment(
 	idpUUID string,
 	deviceInfo fleet.MDMAppleMachineInfo,
 	personalType fleet.PersonalEnrollmentType,
+	opts ...fleet.MDMAppleIngestOption,
 ) (string, error) {
+	var cfg fleet.MDMAppleIngestConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 	var previousAcctUUID string
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		previousAcctUUID = ""
@@ -2062,6 +2247,26 @@ func (ds *Datastore) IngestMDMAppleDeviceFromOTAEnrollment(
 			return ctxerr.Wrap(ctx, errSerialEnrolledUnderAnotherUUID())
 		}
 
+		// createHostFromMDMDB rewrites the UUID of a host an agent claimed with the device's serial, so take it from the
+		// agent first, as a check-in does. The device's fleet is the one the enroll secret names.
+		matched, err := matchAppleMDMCheckinHost(ctx, tx, deviceInfo.UDID, deviceInfo.Serial,
+			personalType == fleet.PersonalEnrollmentTypeAccountDriven)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil:
+			return ctxerr.Wrap(ctx, err, "match host for OTA enrollment")
+		case agentClaimedAppleHost(matched, deviceInfo.UDID):
+			if err := refuseAppleHostTakeover(ctx, ds.logger, matched, deviceInfo.UDID, deviceInfo.Serial, cfg.SerialAttested); err != nil {
+				return err
+			}
+			if err := takeAppleHostFromAgentDB(ctx, tx, ds.logger, matched, deviceInfo.UDID, deviceInfo.Serial); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE hosts SET team_id = ? WHERE id = ?`, teamID, matched.ID); err != nil {
+				return ctxerr.Wrap(ctx, err, "move host to the OTA enroll secret's fleet")
+			}
+		}
+
 		toInsert := []hostToCreateFromMDM{
 			{
 				HardwareSerial: deviceInfo.Serial,
@@ -2070,7 +2275,9 @@ func (ds *Datastore) IngestMDMAppleDeviceFromOTAEnrollment(
 				UUID:           &deviceInfo.UDID,
 			},
 		}
-		_, hosts, err := createHostFromMDMDB(ctx, tx, ds.logger, toInsert, appleMDMInfoFromOTAEnrollment, personalType, teamID, teamID, teamID)
+		_, hosts, err := createHostFromMDMDB(ctx, tx, ds.logger, toInsert, appleMDMInfoFromOTAEnrollment, personalType,
+			// OTA enrollment gets its fleet from the enroll secret, so every platform resolves to the same one.
+			appleMDMDefaultTeamIDs{macOS: teamID, iOS: teamID, iPadOS: teamID, tvOS: teamID})
 		if idpUUID != "" && len(hosts) > 0 {
 			host := hosts[0]
 			ds.logger.InfoContext(ctx, fmt.Sprintf("associating host %s with idp account %s", host.UUID, idpUUID))
@@ -2127,7 +2334,7 @@ func (ds *Datastore) IngestMDMAppleDevicesFromDEPSync(
 	ctx context.Context,
 	devices []godep.Device,
 	abmTokenID uint,
-	macOSTeam, iosTeam, ipadTeam *fleet.Team,
+	defaultTeams fleet.ABDefaultTeams,
 ) (createdCount int64, err error) {
 	if len(devices) < 1 {
 		ds.logger.DebugContext(ctx, "ingesting devices from DEP received < 1 device, skipping", "len(devices)", len(devices))
@@ -2140,27 +2347,42 @@ func (ds *Datastore) IngestMDMAppleDevicesFromDEPSync(
 		}
 	}
 
-	var teamIDs []*uint
-	for _, team := range []*fleet.Team{macOSTeam, iosTeam, ipadTeam} {
+	// A default team configured on the token may have been deleted since; in that
+	// case we still ingest the device, it just lands in "Unassigned".
+	resolveTeamID := func(team *fleet.Team) (*uint, error) {
 		if team == nil {
-			teamIDs = append(teamIDs, nil)
-			continue
+			return nil, nil
 		}
 
 		exists, err := ds.TeamExists(ctx, team.ID)
 		if err != nil {
-			return 0, ctxerr.Wrap(ctx, err, "ingest mdm apple host get team by name")
+			return nil, ctxerr.Wrap(ctx, err, "ingest mdm apple host get team by name")
 		}
-
 		if exists {
-			teamIDs = append(teamIDs, &team.ID)
-			continue
+			return &team.ID, nil
 		}
 
 		// If the team doesn't exist, we still ingest the device, but it won't
 		// belong to any team.
 		ds.logger.DebugContext(ctx, "ingesting devices from ABM: unable to find default fleet assigned in config, the devices won't be assigned to a fleet", "fleet_id", team)
-		teamIDs = append(teamIDs, nil)
+		return nil, nil
+	}
+
+	var teamIDs appleMDMDefaultTeamIDs
+	for _, resolve := range []struct {
+		team *fleet.Team
+		dest **uint
+	}{
+		{defaultTeams.MacOS, &teamIDs.macOS},
+		{defaultTeams.IOS, &teamIDs.iOS},
+		{defaultTeams.IPadOS, &teamIDs.iPadOS},
+		{defaultTeams.TvOS, &teamIDs.tvOS},
+	} {
+		id, err := resolveTeamID(resolve.team)
+		if err != nil {
+			return 0, err
+		}
+		*resolve.dest = id
 	}
 
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
@@ -2180,7 +2402,7 @@ func (ds *Datastore) IngestMDMAppleDevicesFromDEPSync(
 			htc,
 			appleMDMInfoFromDEPSync,
 			fleet.PersonalEnrollmentTypeNone,
-			teamIDs[0], teamIDs[1], teamIDs[2],
+			teamIDs,
 		)
 		if err != nil {
 			return err
@@ -2410,64 +2632,77 @@ func upsertMDMAppleHostLabelMembershipDB(ctx context.Context, tx sqlx.ExtContext
 	// query results are received; however, we want to insert pending MDM hosts
 	// now because it may still be some time before osquery is running on these
 	// devices. Because these are Apple devices, we're adding them to the "All
-	// Hosts" and one of "macOS", "iOS", "iPadOS" labels.
+	// Hosts" and one of "macOS", "iOS", "iPadOS", "tvOS" labels.
+	platformLabelNames := map[string]string{
+		"ios":    fleet.BuiltinLabelIOS,
+		"ipados": fleet.BuiltinLabelIPadOS,
+		"tvos":   fleet.BuiltinLabelTvOS,
+		// at this point, any other platform is assumed to be "darwin"
+		"darwin": fleet.BuiltinLabelNameMacOS,
+	}
+	wantedLabelNames := append(slices.Collect(maps.Values(platformLabelNames)), fleet.BuiltinLabelNameAllHosts)
+	slices.Sort(wantedLabelNames) // keep the generated statement stable across calls
+
 	labels := []struct {
 		ID   uint   `db:"id"`
 		Name string `db:"name"`
 	}{}
-	err := sqlx.SelectContext(ctx, tx, &labels, `SELECT id, name FROM labels WHERE label_type = 1 AND (name = 'All Hosts' OR name = 'macOS' OR name = 'iOS' OR name = 'iPadOS')`)
+	stmt, selectArgs, err := sqlx.In(`SELECT id, name FROM labels WHERE label_type = 1 AND name IN (?)`, wantedLabelNames)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "build builtin labels query")
+	}
+	err = sqlx.SelectContext(ctx, tx, &labels, stmt, selectArgs...)
 	switch {
 	case err != nil:
 		return ctxerr.Wrap(ctx, err, "get builtin labels")
-	case len(labels) != 4:
+	case len(labels) != len(wantedLabelNames):
 		// Builtin labels can get deleted so it is important that we check that
 		// they still exist before we continue.
-		logger.ErrorContext(ctx, fmt.Sprintf("expected 4 builtin labels but got %d", len(labels)))
+		logger.ErrorContext(ctx, fmt.Sprintf("expected %d builtin labels but got %d", len(wantedLabelNames), len(labels)))
 		return nil
 	default:
 		// continue
 	}
 
 	// We cannot assume IDs on labels, thus we look by name.
-	var (
-		allHostsLabelID uint
-		macOSLabelID    uint
-		iOSLabelID      uint
-		iPadOSLabelID   uint
-	)
+	labelIDsByName := make(map[string]uint, len(labels))
 	for _, label := range labels {
-		switch label.Name {
-		case "All Hosts":
-			allHostsLabelID = label.ID
-		case "macOS":
-			macOSLabelID = label.ID
-		case "iOS":
-			iOSLabelID = label.ID
-		case "iPadOS":
-			iPadOSLabelID = label.ID
-		}
+		labelIDsByName[label.Name] = label.ID
 	}
+	allHostsLabelID := labelIDsByName[fleet.BuiltinLabelNameAllHosts]
 
 	parts := []string{}
 	args := []interface{}{}
 	for _, h := range hosts {
-		var osLabelID uint
-		switch h.Platform {
-		case "ios":
-			osLabelID = iOSLabelID
-		case "ipados":
-			osLabelID = iPadOSLabelID
-		default: // at this point, assume "darwin"
-			osLabelID = macOSLabelID
+		labelName, ok := platformLabelNames[h.Platform]
+		if !ok {
+			labelName = fleet.BuiltinLabelNameMacOS
 		}
 		parts = append(parts, "(?,?),(?,?)")
-		args = append(args, h.ID, allHostsLabelID, h.ID, osLabelID)
+		args = append(args, h.ID, allHostsLabelID, h.ID, labelIDsByName[labelName])
 	}
 	_, err = tx.ExecContext(ctx, fmt.Sprintf(`
 			INSERT INTO label_membership (host_id, label_id) VALUES %s
 			ON DUPLICATE KEY UPDATE host_id = host_id`, strings.Join(parts, ",")), args...)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "upsert label membership")
+	}
+
+	var tvOSHostIDs []uint
+	for _, h := range hosts {
+		if h.Platform == "tvos" {
+			tvOSHostIDs = append(tvOSHostIDs, h.ID)
+		}
+	}
+	if len(tvOSHostIDs) > 0 {
+		stmt, args, err := sqlx.In(`DELETE FROM label_membership WHERE label_id = ? AND host_id IN (?)`,
+			labelIDsByName[fleet.BuiltinLabelNameMacOS], tvOSHostIDs)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build stale macOS label membership query")
+		}
+		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "delete stale macOS label membership")
+		}
 	}
 
 	return nil
@@ -2484,6 +2719,7 @@ func (ds *Datastore) deleteMDMOSCustomSettingsForHost(ctx context.Context, tx sq
 		"darwin":  appleTables,
 		"ios":     appleTables,
 		"ipados":  appleTables,
+		"tvos":    appleTables,
 		"windows": {"host_mdm_windows_profiles"},
 		"android": {"host_mdm_android_profiles"},
 	}
@@ -2599,8 +2835,8 @@ func (ds *Datastore) MDMTurnOff(ctx context.Context, uuid string) (users []*flee
 		// NOTE: intentionally keeping disk encryption keys and bootstrap
 		// package information.
 
-		// iPhones and iPads have no osquery thus we don't need to refetch.
-		if host.Platform == "ios" || host.Platform == "ipados" {
+		// iPhones, iPads and Apple TVs have no osquery thus we don't need to refetch.
+		if fleet.IsAppleMDMOnlyPlatform(host.Platform) {
 			return nil
 		}
 
@@ -2627,6 +2863,10 @@ func unionSelectDevices(devices []hostToCreateFromMDM) (stmt string, args []inte
 			platform = string(fleet.IOSPlatform)
 		case strings.Contains(normalizedHint, "ipad"):
 			platform = string(fleet.IPadOSPlatform)
+		// Matches both the DEP sync device_family ("AppleTV") and OTA-style product
+		// strings ("AppleTV14,1").
+		case strings.Contains(normalizedHint, "appletv"):
+			platform = string(fleet.TVOSPlatform)
 		}
 		args = append(args, d.HardwareSerial, d.HardwareModel, platform)
 	}
@@ -2638,7 +2878,7 @@ func (ds *Datastore) GetHostDEPAssignment(ctx context.Context, hostID uint) (*fl
 	var res fleet.HostDEPAssignment
 	err := sqlx.GetContext(ctx, ds.reader(ctx), &res, `
 		SELECT host_id, added_at, deleted_at, abm_token_id, mdm_migration_deadline, mdm_migration_completed,
-		       profile_uuid, assign_profile_response, response_updated_at, throttled_retry_after, hardware_serial
+		       profile_uuid, assign_profile_response, response_updated_at, throttled_retry_after, hardware_serial, device_family
 		FROM host_dep_assignments hdep WHERE hdep.host_id = ?`, hostID)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -2652,11 +2892,47 @@ func (ds *Datastore) GetHostDEPAssignment(ctx context.Context, hostID uint) (*fl
 func (ds *Datastore) GetHostDEPAssignmentsBySerial(ctx context.Context, serial string) ([]*fleet.HostDEPAssignment, error) {
 	var res []*fleet.HostDEPAssignment
 	err := sqlx.SelectContext(ctx, ds.reader(ctx), &res, `
-		SELECT host_id, added_at, deleted_at, abm_token_id, mdm_migration_deadline, mdm_migration_completed
+		SELECT host_id, added_at, deleted_at, abm_token_id, mdm_migration_deadline, mdm_migration_completed, device_family
 		FROM host_dep_assignments hdep
 		WHERE hdep.hardware_serial = ? AND hdep.deleted_at IS NULL`, serial)
 	if err != nil {
 		return nil, ctxerr.Wrapf(ctx, err, "getting host dep assignments by serial")
+	}
+	return res, nil
+}
+
+func (ds *Datastore) SetHostDEPAssignmentsDeviceFamily(ctx context.Context, abmTokenID uint, deviceFamily string, serials []string) error {
+	if len(serials) == 0 {
+		return nil
+	}
+	stmt, args, err := sqlx.In(`
+		UPDATE host_dep_assignments
+		SET device_family = ?
+		WHERE abm_token_id = ? AND hardware_serial IN (?)`, deviceFamily, abmTokenID, serials)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "building query to set host dep assignments device family")
+	}
+	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, args...); err != nil {
+		return ctxerr.Wrap(ctx, err, "set host dep assignments device family")
+	}
+	return nil
+}
+
+func (ds *Datastore) ListDEPSerialsWithDeviceFamily(ctx context.Context, deviceFamily string, serials []string) ([]string, error) {
+	if len(serials) == 0 {
+		return nil, nil
+	}
+	stmt, args, err := sqlx.In(`
+		SELECT DISTINCT hardware_serial
+		FROM host_dep_assignments
+		WHERE device_family = ? AND deleted_at IS NULL AND hardware_serial IN (?)`, deviceFamily, serials)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "building query to list dep serials with device family")
+	}
+	var res []string
+	// read from the primary: this decides which enrollment profile a just-synced device is assigned
+	if err := sqlx.SelectContext(ctx, ds.writer(ctx), &res, stmt, args...); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "list dep serials with device family")
 	}
 	return res, nil
 }
@@ -3579,12 +3855,13 @@ func (ds *Datastore) UpdateOrDeleteHostMDMAppleProfile(ctx context.Context, prof
 		detail = fmt.Sprintf("Failed to remove: %s", detail)
 	}
 
-	// Check whether we want to set a install operation as 'verifying' for an iOS/iPadOS device.
-	var isIOSIPadOSInstallVerifiying bool
+	// Check whether we want to set an install operation as 'verifying' for a
+	// device Fleet manages over MDM only.
+	var isMDMOnlyInstallVerifying bool
 	if profile.OperationType == fleet.MDMOperationTypeInstall && profile.Status != nil && *profile.Status == fleet.MDMDeliveryVerifying {
 		if err := ds.writer(ctx).GetContext(
-			ctx, &isIOSIPadOSInstallVerifiying, `
-          SELECT platform = 'ios' OR platform = 'ipados' FROM hosts WHERE uuid = ?`,
+			ctx, &isMDMOnlyInstallVerifying, `
+          SELECT platform IN ('ios', 'ipados', 'tvos') FROM hosts WHERE uuid = ?`,
 			profile.HostUUID,
 		); err != nil {
 			return err
@@ -3592,8 +3869,8 @@ func (ds *Datastore) UpdateOrDeleteHostMDMAppleProfile(ctx context.Context, prof
 	}
 
 	status := profile.Status
-	if isIOSIPadOSInstallVerifiying {
-		// iOS/iPadOS devices do not have osquery,
+	if isMDMOnlyInstallVerifying {
+		// iOS/iPadOS/tvOS devices do not have osquery,
 		// thus they go from 'pending' straight to 'verified'
 		status = &fleet.MDMDeliveryVerified
 	}
@@ -3795,6 +4072,18 @@ func sqlJoinDeviceNameStatus() string {
 `
 }
 
+// quotedSQLStringList renders values as a comma-separated list of single-quoted
+// SQL literals, for the snippets that can't use placeholders because they are
+// composed into larger queries. Only ever called with Fleet's own compile-time
+// constants, never with user input.
+func quotedSQLStringList(values []string) string {
+	quoted := make([]string, len(values))
+	for i, v := range values {
+		quoted[i] = fmt.Sprintf("'%s'", v)
+	}
+	return strings.Join(quoted, ", ")
+}
+
 // sqlJoinMDMAppleDeclarationsStatus returns a SQL snippet that joins the maintained host_mdm_apple_declarations_status
 // rollup to the hosts table. For each host it exposes a boolean for each status category of its declarations (decl_*),
 // see sqlJoinMDMAppleProfilesStatus. The snippet assumes the hosts table to be aliased as 'h'.
@@ -3876,7 +4165,7 @@ ON DUPLICATE KEY UPDATE status = VALUES(status), filevault_status = VALUES(filev
 	}()
 
 	appleDeclarationsStatusRollup = func() appleStatusRollup {
-		reservedDeclNames := fmt.Sprintf("'%s', '%s', '%s'", fleetmdm.FleetMacOSUpdatesProfileName, fleetmdm.FleetIOSUpdatesProfileName, fleetmdm.FleetIPadOSUpdatesProfileName)
+		reservedDeclNames := quotedSQLStringList(fleetmdm.ListFleetReservedMacOSDeclarationNames())
 		return appleStatusRollup{
 			table:       "host_mdm_apple_declarations_status",
 			sourceTable: "host_mdm_apple_declarations",
@@ -4074,7 +4363,7 @@ FROM
 	LEFT JOIN host_disk_encryption_keys hdek ON h.id = hdek.host_id
 	LEFT JOIN host_disks hd ON h.id = hd.host_id
 WHERE
-	platform IN('darwin', 'ios', 'ipados') AND %s
+	platform IN('darwin', 'ios', 'ipados', 'tvos') AND %s
 GROUP BY
 	status HAVING status IS NOT NULL`
 
@@ -4705,7 +4994,8 @@ func (ds *Datastore) SetMDMAppleSetupAssistantProfileUUID(ctx context.Context, t
 			abt.id IS NOT NULL
 	)
 	ON DUPLICATE KEY UPDATE
-		profile_uuid = VALUES(profile_uuid)
+		profile_uuid = VALUES(profile_uuid),
+		tvos_profile_uuid = NULL
 	`
 
 	var globalOrTmID uint
@@ -4891,7 +5181,8 @@ func (ds *Datastore) SetMDMAppleDefaultSetupAssistantProfileUUID(ctx context.Con
 		WHERE
 			abt.organization_name = ?
 		ON DUPLICATE KEY UPDATE
-			profile_uuid = VALUES(profile_uuid)
+			profile_uuid = VALUES(profile_uuid),
+			tvos_profile_uuid = NULL
 `
 	var globalOrTmID uint
 	if teamID != nil {
@@ -4911,6 +5202,53 @@ func (ds *Datastore) SetMDMAppleDefaultSetupAssistantProfileUUID(ctx context.Con
 	_, err := ds.writer(ctx).ExecContext(ctx, upsertStmt, teamID, globalOrTmID, profileUUID, abmTokenOrgName)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "upsert mdm apple default setup assistant")
+	}
+	return nil
+}
+
+const (
+	tvOSProfileDefaultRowSubquery = `
+		SELECT mad.id
+		FROM mdm_apple_default_setup_assistants mad
+		INNER JOIN abm_tokens abt ON mad.abm_token_id = abt.id
+		WHERE mad.global_or_team_id = ? AND abt.organization_name = ?`
+	tvOSProfileCustomRowSubquery = `
+		SELECT msap.id
+		FROM mdm_apple_setup_assistant_profiles msap
+		INNER JOIN mdm_apple_setup_assistants mas ON mas.id = msap.setup_assistant_id
+		INNER JOIN abm_tokens abt ON abt.id = msap.abm_token_id
+		WHERE mas.global_or_team_id = ? AND abt.organization_name = ?`
+)
+
+func tvOSProfileUUIDTableAndSubquery(custom bool) (table, subquery string) {
+	if custom {
+		return "mdm_apple_setup_assistant_profiles", tvOSProfileCustomRowSubquery
+	}
+	return "mdm_apple_default_setup_assistants", tvOSProfileDefaultRowSubquery
+}
+
+func (ds *Datastore) GetMDMAppleSetupAssistantTvOSProfileUUID(ctx context.Context, teamID *uint, custom bool, abmTokenOrgName string) (*string, error) {
+	table, subquery := tvOSProfileUUIDTableAndSubquery(custom)
+	stmt := fmt.Sprintf(`SELECT tvos_profile_uuid FROM %s WHERE id = (%s)`, table, subquery)
+
+	var profileUUID *string
+	err := sqlx.GetContext(ctx, ds.writer(ctx) /* needs to read recent writes */, &profileUUID, stmt, ptr.ValOrZero(teamID), abmTokenOrgName)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ctxerr.Wrap(ctx, notFound("MDMAppleSetupAssistantProfile").WithID(ptr.ValOrZero(teamID)))
+		}
+		return nil, ctxerr.Wrap(ctx, err, "get mdm apple setup assistant tvos profile uuid")
+	}
+	return profileUUID, nil
+}
+
+func (ds *Datastore) SetMDMAppleSetupAssistantTvOSProfileUUID(ctx context.Context, teamID *uint, custom bool, mainProfileUUID, tvOSProfileUUID, abmTokenOrgName string) error {
+	table, subquery := tvOSProfileUUIDTableAndSubquery(custom)
+	// MySQL can't update a table it selects from in a subquery, hence the derived table.
+	stmt := fmt.Sprintf(`UPDATE %s SET tvos_profile_uuid = ? WHERE id = (SELECT id FROM (%s) t) AND profile_uuid = ?`, table, subquery)
+
+	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, tvOSProfileUUID, ptr.ValOrZero(teamID), abmTokenOrgName, mainProfileUUID); err != nil {
+		return ctxerr.Wrap(ctx, err, "set mdm apple setup assistant tvos profile uuid")
 	}
 	return nil
 }
@@ -5251,7 +5589,7 @@ func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, sc
 		// Note that we aren't deleting the mdm_idp_accounts themselves, just prior associations
 		// for the host. This ensures that hosts that reenroll their emails up-to-date.
 		switch host.Platform {
-		case "darwin", "ios", "ipados":
+		case "darwin", "ios", "ipados", "tvos":
 			idp, err := reconcileHostEmailsFromMdmIdpAccountsDB(ctx, tx, ds.logger, host.ID)
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "resetting host_emails sourced from mdm_idp_accounts")
@@ -5320,8 +5658,8 @@ func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, sc
 
 		// Do platform-specific cleanup.
 		switch host.Platform {
-		case "ios", "ipados":
-			// Clear refetch commands for iOS and iPadOS hosts.
+		case "ios", "ipados", "tvos":
+			// Clear refetch commands for iOS, iPadOS and tvOS hosts.
 			// FIXME: Do we care about wipe/lock commands? How can we consolidate this with host deletion? See https://github.com/fleetdm/fleet/pull/29283/files#r2098735905
 			_, err = tx.ExecContext(ctx, `
 					DELETE FROM host_mdm_commands
@@ -5341,7 +5679,7 @@ func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, sc
 
 			_, err = tx.ExecContext(
 				ctx,
-				"UPDATE nano_enrollments SET hardware_attested = false WHERE id = ? AND enabled = 1",
+				"UPDATE nano_enrollments SET hardware_attested = false WHERE id = ?",
 				hostUUID,
 			)
 			if err != nil {
@@ -5365,10 +5703,11 @@ func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, sc
 
 		// reset the enrolled_from_migration value. We only get to this
 		// stage if the host is enrolling with Fleet, SCEP renewals are
-		// short-circuited before this.
+		// short-circuited before this. Not filtered on enabled: nanomdm
+		// disables the enrollment on Authenticate until its TokenUpdate.
 		_, err = tx.ExecContext(
 			ctx,
-			"UPDATE nano_enrollments SET enrolled_from_migration = 0 WHERE id = ? AND enabled = 1",
+			"UPDATE nano_enrollments SET enrolled_from_migration = 0 WHERE id = ?",
 			hostUUID,
 		)
 		if err != nil {
@@ -7090,7 +7429,7 @@ func (ds *Datastore) ListIOSAndIPadOSToRefetch(ctx context.Context, interval tim
 	// of idx_hosts_platform_refetch_detail read in detail_updated_at order, so
 	// it stops at the limit instead of scanning every mobile host.
 	const branchSelect = `
-	(SELECT h.id, h.uuid, h.refetch_requested, h.detail_updated_at
+	(SELECT h.id, h.uuid, h.platform, h.refetch_requested, h.detail_updated_at
 	FROM hosts h FORCE INDEX (idx_hosts_platform_refetch_detail)
 		INNER JOIN nano_enrollments ne ON ne.id = h.uuid AND ne.enabled = 1
 	WHERE TRIM(h.uuid) != ''
@@ -7109,11 +7448,12 @@ func (ds *Datastore) ListIOSAndIPadOSToRefetch(ctx context.Context, interval tim
 SELECT
 	c.id as host_id,
 	c.uuid as uuid,
+	c.platform,
 	hmdm.installed_from_dep,
 	hmdm.is_personal_enrollment,
 	(SELECT JSON_ARRAYAGG(hmc.command_type) FROM host_mdm_commands hmc
 		WHERE hmc.host_id = c.id AND hmc.command_type IN (?)) as commands_already_sent
-FROM (` + requestedBranch + ` UNION ALL ` + staleBranch + ` UNION ALL ` + requestedBranch + ` UNION ALL ` + staleBranch + `
+FROM (%s
 ) c
 	INNER JOIN host_mdm hmdm ON hmdm.host_id = c.id
 ORDER BY c.refetch_requested DESC, c.detail_updated_at, c.id
@@ -7125,7 +7465,9 @@ LIMIT ?`
 		fleet.RefetchDeviceCommandUUIDPrefix,
 	}
 	args := []any{refetchTypes}
-	for _, platform := range []string{"ios", "ipados"} {
+	var branches []string
+	for _, platform := range []string{"ios", "ipados", "tvos"} {
+		branches = append(branches, requestedBranch, staleBranch)
 		args = append(
 			args,
 			refetchTypes, len(refetchTypes), platform, limit,
@@ -7133,7 +7475,7 @@ LIMIT ?`
 		)
 	}
 	args = append(args, limit)
-	stmt, args, err := sqlx.In(hostsStmt, args...)
+	stmt, args, err := sqlx.In(fmt.Sprintf(hostsStmt, strings.Join(branches, " UNION ALL ")), args...)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "sqlx.In for list iOS and iPadOS to refetch")
 	}
@@ -7202,6 +7544,7 @@ SET
 	macos_default_team_id = ?,
 	ios_default_team_id = ?,
 	ipados_default_team_id = ?,
+	tvos_default_team_id = ?,
 	byod_default_team_id = ?
 WHERE
 	id = ?`
@@ -7223,6 +7566,7 @@ WHERE
 		tok.MacOSDefaultTeamID,
 		tok.IOSDefaultTeamID,
 		tok.IPadOSDefaultTeamID,
+		tok.TvOSDefaultTeamID,
 		tok.BYODDefaultTeamID,
 		tok.ID,
 	)
@@ -7238,8 +7582,8 @@ func (ds *Datastore) InsertABMToken(ctx context.Context, tok *fleet.ABMToken) (*
 	const stmt = `
 INSERT INTO
 	abm_tokens
-	(organization_name, apple_id, terms_expired, renew_at, token, server_uuid, is_default, enrollment_url_token, macos_default_team_id, ios_default_team_id, ipados_default_team_id, byod_default_team_id)
-VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?)
+	(organization_name, apple_id, terms_expired, renew_at, token, server_uuid, is_default, enrollment_url_token, macos_default_team_id, ios_default_team_id, ipados_default_team_id, tvos_default_team_id, byod_default_team_id)
+VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?)
 `
 	doubleEncTok, err := encrypt(tok.EncryptedToken, ds.serverPrivateKey)
 	if err != nil {
@@ -7273,6 +7617,7 @@ VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?)
 			tok.MacOSDefaultTeamID,
 			tok.IOSDefaultTeamID,
 			tok.IPadOSDefaultTeamID,
+			tok.TvOSDefaultTeamID,
 			tok.BYODDefaultTeamID,
 		)
 		if err != nil {
@@ -7322,10 +7667,12 @@ SELECT
 	abt.macos_default_team_id,
 	abt.ios_default_team_id,
 	abt.ipados_default_team_id,
+	abt.tvos_default_team_id,
 	abt.byod_default_team_id,
 	COALESCE(t1.name, :no_team) as macos_team,
 	COALESCE(t2.name, :no_team) as ios_team,
 	COALESCE(t3.name, :no_team) as ipados_team,
+	COALESCE(t5.name, :no_team) as tvos_team,
 	COALESCE(t4.name, :no_team) as byod_team
 FROM
 	abm_tokens abt
@@ -7337,6 +7684,8 @@ LEFT OUTER JOIN
 	teams t3 ON t3.id = abt.ipados_default_team_id
 LEFT OUTER JOIN
 	teams t4 ON t4.id = abt.byod_default_team_id
+LEFT OUTER JOIN
+	teams t5 ON t5.id = abt.tvos_default_team_id
 
 	`
 
@@ -7363,25 +7712,7 @@ LEFT OUTER JOIN
 	for _, tok := range tokens {
 		tok.MDMServerURL = url
 
-		// Promote DB fields into respective objects
-		var macOSTeamID, iOSTeamID, iPadIOSTeamID, byodTeamID uint
-		if tok.MacOSDefaultTeamID != nil {
-			macOSTeamID = *tok.MacOSDefaultTeamID
-		}
-		if tok.IOSDefaultTeamID != nil {
-			iOSTeamID = *tok.IOSDefaultTeamID
-		}
-		if tok.IPadOSDefaultTeamID != nil {
-			iPadIOSTeamID = *tok.IPadOSDefaultTeamID
-		}
-		if tok.BYODDefaultTeamID != nil {
-			byodTeamID = *tok.BYODDefaultTeamID
-		}
-
-		tok.MacOSTeam = fleet.ABMTokenTeam{Name: tok.MacOSTeamName, ID: macOSTeamID}
-		tok.IOSTeam = fleet.ABMTokenTeam{Name: tok.IOSTeamName, ID: iOSTeamID}
-		tok.IPadOSTeam = fleet.ABMTokenTeam{Name: tok.IPadOSTeamName, ID: iPadIOSTeamID}
-		tok.BYODTeam = fleet.ABMTokenTeam{Name: tok.BYODTeamName, ID: byodTeamID}
+		tok.PopulateTeams()
 
 		// decrypt the token with the serverPrivateKey, the resulting value will be
 		// the token still encrypted, but just with the ABM cert and key (it is that
@@ -7448,10 +7779,12 @@ SELECT
 	abt.macos_default_team_id,
 	abt.ios_default_team_id,
 	abt.ipados_default_team_id,
+	abt.tvos_default_team_id,
 	abt.byod_default_team_id,
 	COALESCE(t1.name, :no_team) as macos_team,
 	COALESCE(t2.name, :no_team) as ios_team,
 	COALESCE(t3.name, :no_team) as ipados_team,
+	COALESCE(t5.name, :no_team) as tvos_team,
 	COALESCE(t4.name, :no_team) as byod_team
 FROM
 	abm_tokens abt
@@ -7463,6 +7796,8 @@ LEFT OUTER JOIN
 	teams t3 ON t3.id = abt.ipados_default_team_id
 LEFT OUTER JOIN
 	teams t4 ON t4.id = abt.byod_default_team_id
+LEFT OUTER JOIN
+	teams t5 ON t5.id = abt.tvos_default_team_id
 %s
 	`
 
@@ -7516,25 +7851,7 @@ LEFT OUTER JOIN
 
 	tok.MDMServerURL = url
 
-	// Promote DB fields into respective objects
-	var macOSTeamID, iOSTeamID, iPadIOSTeamID, byodTeamID uint
-	if tok.MacOSDefaultTeamID != nil {
-		macOSTeamID = *tok.MacOSDefaultTeamID
-	}
-	if tok.IOSDefaultTeamID != nil {
-		iOSTeamID = *tok.IOSDefaultTeamID
-	}
-	if tok.IPadOSDefaultTeamID != nil {
-		iPadIOSTeamID = *tok.IPadOSDefaultTeamID
-	}
-	if tok.BYODDefaultTeamID != nil {
-		byodTeamID = *tok.BYODDefaultTeamID
-	}
-
-	tok.MacOSTeam = fleet.ABMTokenTeam{Name: tok.MacOSTeamName, ID: macOSTeamID}
-	tok.IOSTeam = fleet.ABMTokenTeam{Name: tok.IOSTeamName, ID: iOSTeamID}
-	tok.IPadOSTeam = fleet.ABMTokenTeam{Name: tok.IPadOSTeamName, ID: iPadIOSTeamID}
-	tok.BYODTeam = fleet.ABMTokenTeam{Name: tok.BYODTeamName, ID: byodTeamID}
+	tok.PopulateTeams()
 
 	return &tok, nil
 }
@@ -7634,11 +7951,11 @@ WHERE
 `
 	var args []any
 	teamFilter := `h.team_id IS NULL`
-	abmtFilter := `abmt.macos_default_team_id IS NULL OR abmt.ios_default_team_id IS NULL OR abmt.ipados_default_team_id IS NULL OR abmt.byod_default_team_id IS NULL`
+	abmtFilter := `abmt.macos_default_team_id IS NULL OR abmt.ios_default_team_id IS NULL OR abmt.ipados_default_team_id IS NULL OR abmt.tvos_default_team_id IS NULL OR abmt.byod_default_team_id IS NULL`
 	if teamID != nil {
 		teamFilter = `h.team_id = ?`
-		abmtFilter = `abmt.macos_default_team_id = ? OR abmt.ios_default_team_id = ? OR abmt.ipados_default_team_id = ? OR abmt.byod_default_team_id = ?`
-		args = append(args, *teamID, *teamID, *teamID, *teamID, *teamID)
+		abmtFilter = `abmt.macos_default_team_id = ? OR abmt.ios_default_team_id = ? OR abmt.ipados_default_team_id = ? OR abmt.tvos_default_team_id = ? OR abmt.byod_default_team_id = ?`
+		args = append(args, *teamID, *teamID, *teamID, *teamID, *teamID, *teamID)
 	}
 
 	stmt = fmt.Sprintf(stmt, teamFilter, abmtFilter)
@@ -7956,7 +8273,7 @@ FROM
 JOIN
 	host_dep_assignments hdep ON h.id = host_id
 WHERE
-	h.hardware_serial = ? AND deleted_at IS NULL AND h.platform IN ('darwin', 'ios', 'ipados')
+	h.hardware_serial = ? AND deleted_at IS NULL AND h.platform IN ('darwin', 'ios', 'ipados', 'tvos')
 LIMIT 1`
 
 	var dest struct {
@@ -7989,6 +8306,8 @@ LIMIT 1`
 			settings = ac.MDM.IPadOSUpdates
 		case "darwin":
 			settings = ac.MDM.MacOSUpdates
+		case "tvos":
+			settings = ac.MDM.TvOSUpdates
 		default:
 			return "", nil, ctxerr.New(ctx, fmt.Sprintf("unsupported platform %s", dest.Platform))
 		}
@@ -8005,6 +8324,8 @@ LIMIT 1`
 			settings = tm.Config.MDM.IPadOSUpdates
 		case "darwin":
 			settings = tm.Config.MDM.MacOSUpdates
+		case "tvos":
+			settings = tm.Config.MDM.TvOSUpdates
 		default:
 			return "", nil, ctxerr.New(ctx, fmt.Sprintf("unsupported platform %s", dest.Platform))
 		}
@@ -8252,7 +8573,7 @@ FROM
 WHERE
 	e.type IN ('Device', 'User Enrollment (Device)') AND
 	e.enabled = 1 AND
-	d.platform IN ('ios', 'ipados') AND
+	d.platform IN ('ios', 'ipados', 'tvos') AND
 	h.id IS NULL
 LIMIT ?
 `
@@ -8648,6 +8969,19 @@ func (ds *Datastore) MDMAppleResetOnReenrollment(ctx context.Context, hostUUID s
 			return ctxerr.Wrap(ctx, err, "reset label_updated_at for mdm reset", "host_uuid", hostUUID)
 		}
 
+		// Hide results from before the wipe from the host's current install and script statuses; the rows
+		// stay so past activities can still show their details.
+		for _, table := range []string{
+			"host_software_installs",
+			"host_vpp_software_installs",
+			"host_in_house_software_installs",
+			"host_script_results",
+		} {
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET removed = 1 WHERE host_id = ? AND removed = 0", table), host.ID); err != nil {
+				return ctxerr.Wrap(ctx, err, fmt.Sprintf("hide %s for mdm reset", table), "host_uuid", hostUUID)
+			}
+		}
+
 		// Clear the PSSO registration (keys cascade) so an ADE re-enrollment
 		// starts from fresh device keys.
 		if _, err := tx.ExecContext(ctx, "DELETE FROM mdm_apple_psso_devices WHERE host_uuid = ?", hostUUID); err != nil {
@@ -8897,9 +9231,9 @@ func (ds *Datastore) GetABMTokenOrgNamesAssociatedByDefaultTeams(ctx context.Con
 	const stmt = `
 	SELECT organization_name
 		FROM abm_tokens
-	WHERE macos_default_team_id = ? OR ios_default_team_id = ? OR ipados_default_team_id = ? OR byod_default_team_id = ?
+	WHERE macos_default_team_id = ? OR ios_default_team_id = ? OR ipados_default_team_id = ? OR tvos_default_team_id = ? OR byod_default_team_id = ?
 	`
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &orgNames, stmt, *teamID, *teamID, *teamID, *teamID); err != nil {
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &orgNames, stmt, *teamID, *teamID, *teamID, *teamID, *teamID); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "getting ABM token org names associated by default teams")
 	}
 
@@ -9420,34 +9754,16 @@ func (ds *Datastore) ListAppleOSUpdateHostsForReconcile(ctx context.Context, cur
 				(hmaou.target_os_version != '' OR hmaou.resolved_at IS NOT NULL) -- include hosts not part of a team that already has a target update configured`
 	var args []any
 	args = append(args, cursor)
-	if len(teamsWithLatest["darwin"]) > 0 {
-		teamIds := slices.Collect(maps.Keys(teamsWithLatest["darwin"]))
-		query, inArgs, err := sqlx.In(`
-			OR (h.platform = 'darwin' AND IFNULL(h.team_id, 0) IN (?))`, teamIds)
-		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "building team filter for darwin updates")
+	// Iterated in a fixed order so the generated statement is stable.
+	for _, platform := range []string{"darwin", "ios", "ipados", "tvos"} {
+		if len(teamsWithLatest[platform]) == 0 {
+			continue
 		}
-
-		stmt += query
-		args = append(args, inArgs...)
-	}
-	if len(teamsWithLatest["ios"]) > 0 {
-		teamIds := slices.Collect(maps.Keys(teamsWithLatest["ios"]))
+		teamIDs := slices.Collect(maps.Keys(teamsWithLatest[platform]))
 		query, inArgs, err := sqlx.In(`
-			OR (h.platform = 'ios' AND IFNULL(h.team_id, 0) IN (?))`, teamIds)
+			OR (h.platform = ? AND IFNULL(h.team_id, 0) IN (?))`, platform, teamIDs)
 		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "building team filter for ios updates")
-		}
-
-		stmt += query
-		args = append(args, inArgs...)
-	}
-	if len(teamsWithLatest["ipados"]) > 0 {
-		teamIds := slices.Collect(maps.Keys(teamsWithLatest["ipados"]))
-		query, inArgs, err := sqlx.In(`
-			OR (h.platform = 'ipados' AND IFNULL(h.team_id, 0) IN (?))`, teamIds)
-		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "building team filter for ipados updates")
+			return nil, ctxerr.Wrapf(ctx, err, "building team filter for %s updates", platform)
 		}
 
 		stmt += query
@@ -9530,8 +9846,13 @@ func (ds *Datastore) SetAppleOSUpdateTargetsAndResend(ctx context.Context, targe
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "building sql for updating apple os update hosts to resend")
 		}
-		stmt += ` AND declaration_name IN (?, ?, ?)`
-		args = append(args, common_mdm.FleetMacOSUpdatesProfileName, common_mdm.FleetIOSUpdatesProfileName, common_mdm.FleetIPadOSUpdatesProfileName)
+		declNames := common_mdm.ListFleetReservedMacOSDeclarationNames()
+		declStmt, declArgs, err := sqlx.In(` AND declaration_name IN (?)`, declNames)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "building declaration name filter")
+		}
+		stmt += declStmt
+		args = append(args, declArgs...)
 		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 			return ctxerr.Wrap(ctx, err, "updating apple os update hosts to resend")
 		}
