@@ -7,6 +7,7 @@ It covers Gemini CLI on macOS, Windows, and Linux. It doesn't cover [Enterprise 
 ## Prerequisites
 
 - Gemini CLI on your hosts. This guide is based on Gemini CLI 0.70.0, and settings change between releases, so test on the version your users run.
+- A sign-in method that still works with Gemini CLI: Sign in with Google using a Google Cloud project with Gemini Code Assist, a Gemini API key, or Vertex AI. On June 18, 2026, Google replaced Gemini CLI with [Antigravity CLI](https://antigravity.google) for unpaid and Google One users.
 - fleetd 1.59.0 or later, which adds the `ai_tools` table, and fleetd 1.64.0 or later for the `ai_agent_sessions` table
 - Scripts enabled on your hosts (on by default for macOS hosts enrolled in Fleet MDM, and [set up separately](https://fleetdm.com/guides/scripts#enable-scripts) for other platforms)
 - Optional, for GitOps: a repository created with `fleetctl new` ([install fleetctl](https://fleetdm.com/guides/fleetctl#installing-fleetctl) first)
