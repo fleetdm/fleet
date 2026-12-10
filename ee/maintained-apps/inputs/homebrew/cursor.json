@@ -6,7 +6,7 @@
   "slug": "cursor/darwin",
   "install_script_path": "ee/maintained-apps/inputs/homebrew/scripts/cursor-install.sh",
   "post_uninstall_scripts": [
-    "sudo rm -rf '/Applications/Cursor.app'"
+    "rm -rf '/Applications/Cursor.app'"
   ],
   "default_categories": ["Developer tools"]
 }

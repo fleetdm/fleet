@@ -7,10 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
-	"net"
 	"net/url"
 	"path"
 	"regexp"
@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/fleetdm/fleet/v4/pkg/str"
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -571,18 +572,13 @@ func ingestNetworkInterface(ctx context.Context, logger *slog.Logger, host *flee
 	// Attempt to extract public IP from the HTTP request.
 	// NOTE: We are executing the IP extraction first to not depend on the network
 	// interface query succeeding and returning results.
-	ipStr := publicip.FromContext(ctx)
-	// First set host.PublicIP to empty to not hide an infrastructure change that
-	// misses to set or sets an invalid value in the expected HTTP headers.
-	host.PublicIP = ""
-	if ipStr != "" {
-		ip := net.ParseIP(ipStr)
-		if ip != nil {
-			host.PublicIP = ipStr
-		} else {
-			logger.ErrorContext(ctx, fmt.Sprintf("expected an IP address, got %s", ipStr))
-		}
+	// A missing or invalid IP clears host.PublicIP so an infrastructure change that
+	// stops setting the expected HTTP headers is not hidden by a stale value.
+	ip, err := publicip.ValidFromContext(ctx)
+	if err != nil {
+		logger.ErrorContext(ctx, err.Error())
 	}
+	host.PublicIP = ip
 
 	switch {
 	case len(rows) == 0:
@@ -1077,14 +1073,6 @@ func withCachedUsers(query string) string {
 // entraDeviceCertIssuerLike matches the issuer of the certificate Windows stores for
 // an Entra-joined or Entra-registered device; its subject is the Entra device ID.
 const entraDeviceCertIssuerLike = "net + windows + MS-Organization-Access%"
-
-// windowsEntraIDDetails holds the query and ingestion function for Windows for Microsoft "Conditional access" feature.
-var windowsEntraIDDetails = DetailQuery{
-	// The query ingests Entra's Device ID of Windows devices that logged in to Entra via "Access work or school".
-	Query:            "SELECT subject AS device_id FROM certificates WHERE issuer LIKE '" + entraDeviceCertIssuerLike + "' LIMIT 1;",
-	Platforms:        []string{"windows"},
-	DirectIngestFunc: directIngestEntraIDDetails,
-}
 
 // windowsEntraJoinUser reads the UPN of the user who joined the device to Entra, so
 // agent-only Windows hosts get IdP vitals without an end user authentication prompt.
@@ -1715,7 +1703,7 @@ var SoftwareOverrideQueries = map[string]DetailQuery{
 		},
 	},
 	// macos_firefox differentiates between Firefox and Firefox ESR by checking the RemotingName value in the
-	// application.ini file. If the RemotingName is 'firefox-esr', the name is set to 'Firefox ESR.app'.
+	// application.ini file. If the RemotingName is 'firefox-esr', the name is set to 'Firefox ESR'.
 	//
 	// NOTE(lucas): This could be re-written to use SoftwareProcessResults so that this query doesn't need to match
 	// the columns of the main softwareMacOS query.
@@ -1735,8 +1723,8 @@ var SoftwareOverrideQueries = map[string]DetailQuery{
 			)
 			SELECT
 				CASE
-					WHEN remoting_name.value = 'firefox-esr' THEN 'Firefox ESR.app'
-					ELSE 'Firefox.app'
+					WHEN remoting_name.value = 'firefox-esr' THEN 'Firefox ESR'
+					ELSE 'Firefox'
 				END AS name,
 				COALESCE(NULLIF(apps.bundle_short_version, ''), apps.bundle_version) AS version,
 				apps.bundle_identifier AS bundle_identifier,
@@ -2086,6 +2074,11 @@ func mergeHomebrewExecutableHashes(mainSoftwareResults, results []map[string]str
 // By normalizing both sides (lowercase, trailing backslash) and checking whether the
 // exe's parent directory starts with a known install_location, we correctly match
 // executables at any depth beneath a program's install root.
+//
+// Many programs entries have no install_location, so an exe is also a duplicate when a folder
+// between Program Files and the exe has the name of a programs entry:
+// "C:\Program Files\7-Zip\7z.exe" belongs to "7-Zip 26.06 (x64 edition)". Uninstallers and
+// Windows component folders are never reported (see skipProgramFilesScanExe).
 func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]string) []map[string]string {
 	if len(fileScanResults) == 0 {
 		return mainSoftwareResults
@@ -2106,9 +2099,13 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 		`\program files (x86)\`: {},
 	}
 	knownPaths := make(map[string]struct{})
+	knownNames := make(map[string]struct{})
 	for _, row := range mainSoftwareResults {
 		if row["source"] != "programs" {
 			continue
+		}
+		if name := programNameMatchKey(row["name"]); name != "" {
+			knownNames[name] = struct{}{}
 		}
 		p := normalizeWindowsDir(row["installed_path"])
 		if p == "" {
@@ -2129,6 +2126,11 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 			continue
 		}
 
+		dirs := programFilesScanDirs(exePath)
+		if skipProgramFilesScanExe(row["filename"], dirs) {
+			continue
+		}
+
 		// Extract and normalize the directory containing the exe.
 		exeDir := normalizeWindowsDir(windowsDirname(exePath))
 
@@ -2140,6 +2142,14 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 			if strings.HasPrefix(exeDir, knownPath) {
 				duplicate = true
 				break
+			}
+		}
+		if !duplicate {
+			for _, dir := range dirs {
+				if _, ok := knownNames[programNameMatchKey(dir)]; ok {
+					duplicate = true
+					break
+				}
 			}
 		}
 		if duplicate {
@@ -2169,6 +2179,100 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 
 	return mainSoftwareResults
 }
+
+// programFilesScanExclusion matches scanned executables that are never applications of their own.
+// An empty dir or filePrefix matches anything.
+type programFilesScanExclusion struct {
+	dir        string // folder under Program Files, lowercase
+	filePrefix string // file name prefix, lowercase
+	except     string // file name that is still reported, lowercase
+}
+
+var programFilesScanExclusions = []programFilesScanExclusion{
+	{filePrefix: "unins"}, // uninstallers
+
+	// Folders Windows itself installs under Program Files. Their executables are parts of the OS.
+	{dir: `internet explorer`},
+	// MsMpEng.exe stands for Windows Defender, which has no uninstall entry.
+	{dir: `windows defender`, except: "msmpeng.exe"},
+	{dir: `windows defender advanced threat protection`},
+	{dir: `windows mail`},
+	{dir: `windows media player`},
+	{dir: `windows multimedia platform`},
+	{dir: `windows nt`},
+	{dir: `windows photo viewer`},
+	{dir: `windows portable devices`},
+	{dir: `windows security`},
+	{dir: `windows sidebar`},
+	{dir: `windowspowershell`},
+
+	// The Windows folders under Common Files. The rest of it holds third-party components, which
+	// are still reported.
+	{dir: `common files\microsoft shared`},
+	{dir: `common files\services`},
+	{dir: `common files\speechengines`},
+	{dir: `common files\system`},
+}
+
+// skipProgramFilesScanExe reports whether a scanned executable matches a programFilesScanExclusions
+// rule. dirs are the executable's folders as programFilesScanDirs returns them.
+func skipProgramFilesScanExe(filename string, dirs []string) bool {
+	filename = strings.ToLower(filename)
+	// The trailing backslash keeps a rule for "windows mail" from matching "windows mail sync".
+	relDir := strings.Join(dirs, `\`) + `\`
+	for _, rule := range programFilesScanExclusions {
+		if rule.dir != "" && !strings.HasPrefix(relDir, rule.dir+`\`) {
+			continue
+		}
+		if !strings.HasPrefix(filename, rule.filePrefix) {
+			continue
+		}
+		if rule.except != "" && filename == rule.except {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// programFilesScanDirs returns the folders between Program Files and the executable, lowercased and
+// outermost first.
+func programFilesScanDirs(exePath string) []string {
+	_, rel, ok := strings.Cut(strings.ToLower(exePath), `\program files\`)
+	if !ok {
+		return nil
+	}
+	parts := strings.Split(rel, `\`)
+	return parts[:len(parts)-1]
+}
+
+// programNameMatchKey reduces a program or folder name to the form both share: lowercase letters and
+// digits, without trailing parenthesized parts or versions ("7-Zip 26.06 (x64 edition)" and "7-Zip"
+// give "7zip"). Only dotted versions and years count as versions, so "Autodesk 3ds Max 2026" keeps
+// "3ds" and "Microsoft 365 Apps" keeps "365".
+func programNameMatchKey(name string) string {
+	name = strings.TrimSpace(name)
+	for {
+		trimmed := strings.TrimSpace(programNameTrailingParenthesized.ReplaceAllString(name, ""))
+		trimmed = strings.TrimSpace(programNameTrailingVersion.ReplaceAllString(trimmed, ""))
+		if trimmed == name {
+			break
+		}
+		name = trimmed
+	}
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+var (
+	programNameTrailingParenthesized = regexp.MustCompile(`\s*\([^()]*\)$`)
+	programNameTrailingVersion       = regexp.MustCompile(`(?i)[\s._-]+v?(\d+(\.\d+)+|(19|20)\d{2})$`)
+)
 
 // windowsDirname returns the directory portion of a Windows path (everything before the last backslash).
 func windowsDirname(path string) string {
@@ -2443,36 +2547,6 @@ func generateBatteryHealth(ctx context.Context, row map[string]string, logger *s
 	}
 
 	return batteryStatusGood, count, nil
-}
-
-func directIngestEntraIDDetails(
-	ctx context.Context,
-	logger *slog.Logger,
-	host *fleet.Host,
-	ds fleet.Datastore,
-	rows []map[string]string,
-) error {
-	if len(rows) == 0 {
-		// Device maybe hasn't logged in to Entra ID yet.
-		return nil
-	}
-	// Results are matched to detail queries by name only, and macOS hosts must prove their device ID
-	// with an Entra-signed token instead.
-	if host.Platform != "windows" {
-		return ctxerr.New(ctx, "Entra ID device_id is only accepted from Windows hosts")
-	}
-	row := rows[0]
-
-	deviceID := row["device_id"]
-	if deviceID == "" {
-		return ctxerr.New(ctx, "empty Entra ID device_id")
-	}
-
-	// The user principal name isn't reported on Windows.
-	if _, err := ds.CreateHostConditionalAccessStatus(ctx, host.ID, deviceID, "", false); err != nil {
-		return ctxerr.Wrap(ctx, err, "failed to create host conditional access status")
-	}
-	return nil
 }
 
 func directIngestEntraJoinUser(
@@ -3835,7 +3909,17 @@ func directIngestMDMDeviceIDWindows(ctx context.Context, logger *slog.Logger, ho
 	// Covers edge case where plain osquery is enrolled in Fleet when end user enrolls in MDM.
 	fleetdOnDevice := host.OrbitNodeKey != nil && *host.OrbitNodeKey != ""
 	_, err := LinkWindowsHostMDMEnrollment(ctx, logger, ds, host.ID, host.UUID, rows[0]["data"], fleetdOnDevice)
+	if IsWindowsMDMLinkRefused(err) {
+		return nil
+	}
 	return err
+}
+
+// IsWindowsMDMLinkRefused reports whether LinkWindowsHostMDMEnrollment refused the link because another host sharing the UUID owns
+// its Windows MDM state. The refusal is already logged.
+func IsWindowsMDMLinkRefused(err error) bool {
+	_, ok := errors.AsType[*fleet.WindowsMDMUUIDOwnedByOtherHostError](err)
+	return ok
 }
 
 // LinkWindowsHostMDMEnrollment associates the Windows MDM enrollment for mdmDeviceID with the host identified by
@@ -3846,12 +3930,19 @@ func directIngestMDMDeviceIDWindows(ctx context.Context, logger *slog.Logger, ho
 // Returns true when UpdateMDMWindowsEnrollmentsHostUUID reported a new link, false when it did not. The "no change"
 // case covers two scenarios callers must not conflate with an error: (a) the enrollment was already linked to this
 // same hostUUID and its host was not deleted since; (b) no row matched mdmDeviceID at all (e.g. the enrollment was
-// deleted concurrently). Callers that depend on linkage being applied should re-read the enrollment
-// rather than infer it from the boolean alone.
+// deleted concurrently). Callers that depend on linkage being applied should re-read the enrollment rather than infer it from the
+// boolean alone. When another host sharing the UUID owns its Windows MDM state, nothing is linked and the error satisfies
+// IsWindowsMDMLinkRefused.
 func LinkWindowsHostMDMEnrollment(
 	ctx context.Context, logger *slog.Logger, ds fleet.Datastore, hostID uint, hostUUID, mdmDeviceID string, fleetdOnDevice bool,
 ) (bool, error) {
-	updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, hostUUID, mdmDeviceID)
+	updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, hostID, hostUUID, mdmDeviceID)
+	if ownedErr, ok := errors.AsType[*fleet.WindowsMDMUUIDOwnedByOtherHostError](err); ok {
+		logger.WarnContext(ctx, "not linking windows mdm enrollment: another host with the same hardware UUID owns its MDM; "+
+			"delete the stale host", "host_id", hostID, "host_uuid", hostUUID, "owner_host_id", ownedErr.OwnerHostID,
+			"device_id", mdmDeviceID)
+		return false, err
+	}
 	if err != nil {
 		return false, ctxerr.Wrap(ctx, err, "updating windows mdm device id")
 	}
@@ -4355,16 +4446,11 @@ var tpmPINQueries = map[string]DetailQuery{
 
 //go:generate go run gen_queries_doc.go "../../../docs/Contributing/host-vitals/understanding-host-vitals.md"
 
-type Integrations struct {
-	ConditionalAccessMicrosoft bool
-}
-
 func GetDetailQueries(
 	ctx context.Context,
 	fleetConfig config.FleetConfig,
 	appConfig *fleet.AppConfig,
 	features *fleet.Features,
-	integrations Integrations,
 	teamMDMConfig *fleet.TeamMDM,
 ) map[string]DetailQuery {
 	generatedMap := make(map[string]DetailQuery)
@@ -4436,10 +4522,6 @@ func GetDetailQueries(
 				}
 			}
 		}
-	}
-
-	if integrations.ConditionalAccessMicrosoft {
-		generatedMap["conditional_access_microsoft_device_id_windows"] = windowsEntraIDDetails
 	}
 
 	// IdP host vitals and AI agent sessions are premium features.

@@ -14,6 +14,28 @@ app_process_running() {
 }
 
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -188,21 +210,25 @@ relaunch_application() {
 
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" || exit 1
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
 if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
-	hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
-hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.superset.desktop' || exit 1
-if [ -d "$APPDIR/Paradev.app" ]; then
-	sudo mv "$APPDIR/Paradev.app" "$TMPDIR/Paradev.app.bkp" || exit $?
+sudo rm -rf "$APPDIR/.Paradev.app.fleet-new" || exit 1
+if ! sudo cp -R "$TMPDIR/Paradev.app" "$APPDIR/.Paradev.app.fleet-new"; then
+	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/Paradev.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Paradev.app"
+quit_and_track_application 'com.superset.desktop' || { sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/Paradev.app" ] && ! sudo mv "$APPDIR/Paradev.app" "$TMPDIR/Paradev.app.bkp"; then
+	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
+	exit 1
+fi
+if ! sudo mv "$APPDIR/.Paradev.app.fleet-new" "$APPDIR/Paradev.app"; then
+	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
 	if [ -d "$TMPDIR/Paradev.app.bkp" ]; then
 		sudo mv "$TMPDIR/Paradev.app.bkp" "$APPDIR/Paradev.app"
 	fi

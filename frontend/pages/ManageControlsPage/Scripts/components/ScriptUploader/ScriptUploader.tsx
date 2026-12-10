@@ -28,7 +28,9 @@ const ScriptPackageUploader = ({
 
   const buttonType = forModal ? "secondary" : undefined;
   const buttonMessage = forModal ? "Choose file" : "Add script";
-  const extension = selectedFile?.name.match(/(sh|py|ps1)$/i)?.[1];
+  const extension = selectedFile?.name
+    .match(/(sh|py|ps1)$/i)?.[1]
+    .toLowerCase();
   let graphicName: ISupportedGraphicNames[];
   switch (extension) {
     case "ps1":

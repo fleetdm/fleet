@@ -29,7 +29,7 @@ Store the blocked packages in a [custom variable](https://fleetdm.com/guides/sec
 1. In Fleet, go to **Controls > Variables** and select **Add variable**.
 2. Add `APT_BLOCKED_PACKAGES` with the packages to block, like `sshpass telnet inetutils-telnet`.
 
-Separate names with spaces. To look up a package's exact name, run `apt-cache search <keyword>`. To see what's already installed on your hosts, run the report in [Verify](#verify).
+Separate names with spaces. To look up a package's exact name, run `apt-cache search <keyword>`. To see what's already installed on your hosts, run the report in [Verify](https://fleetdm.com/guides/block-apt-packages-on-ubuntu#verify).
 
 > **Note:** A `-1` pin only blocks the exact package name. Transitional packages only install another package, so block both. For example, on Ubuntu, `telnet` installs `inetutils-telnet`. To check a package, run `apt-cache show <name>` and look at its `Depends` line.
 
@@ -64,11 +64,11 @@ chmod 644 "$PIN_FILE" "$LIST_FILE"
 > **Note:** Fleet replaces `$FLEET_SECRET_APT_BLOCKED_PACKAGES` before the script reaches the host. To test the script outside Fleet, replace the variable with package names first.
 
 2. In Fleet, go to **Controls > Scripts** and upload the script.
-3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](#run-automatically-with-policies).
+3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](https://fleetdm.com/guides/block-apt-packages-on-ubuntu#run-automatically-with-policies).
 
-The script writes a pin for each package to `/etc/apt/preferences.d/fleet-blocked-packages`. It also writes the package names to `/etc/apt/blocked-packages.txt`, one per line, for the [policy](#run-automatically-with-policies) that checks for blocked packages. Both files are owned by root, so only users with `sudo` rights can change them. Each time the script runs, it rewrites both files, so packages you remove from the variable are unblocked.
+The script writes a pin for each package to `/etc/apt/preferences.d/fleet-blocked-packages`. It also writes the package names to `/etc/apt/blocked-packages.txt`, one per line, for the [policy](https://fleetdm.com/guides/block-apt-packages-on-ubuntu#run-automatically-with-policies) that checks for blocked packages. Both files are owned by root, so only users with `sudo` rights can change them. Each time the script runs, it rewrites both files, so packages you remove from the variable are unblocked.
 
-Blocking a package doesn't remove copies that are already installed. To remove them, see [Remove installed packages](#remove-installed-packages).
+Blocking a package doesn't remove copies that are already installed. To remove them, see [Remove installed packages](https://fleetdm.com/guides/block-apt-packages-on-ubuntu#remove-installed-packages).
 
 ## Remove installed packages
 
@@ -109,17 +109,17 @@ exit $STATUS
 ```
 
 2. In Fleet, go to **Controls > Scripts** and upload the script.
-3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](#run-automatically-with-policies).
+3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](https://fleetdm.com/guides/block-apt-packages-on-ubuntu#run-automatically-with-policies).
 
 If removing a blocked package would also remove other packages, the script skips it and lists them, like `Skipped: removing libonig5 would also remove: jq libjq1`. The script run then shows as failed in Fleet.
 
-> **Note:** When the script skips a package, it exits with an error, so the policy automation retries it, up to 3 attempts in total. If the package is still needed after that, the host keeps failing the policy until you remove or block the packages that depend on it.
+> **Note:** When the script skips a package, the policy automation retries it up to 3 times. After that, Fleet stops running the script on that host, so blocked packages installed later aren't removed. See [The removal script skips a package](https://fleetdm.com/guides/block-apt-packages-on-ubuntu#the-removal-script-skips-a-package).
 
 apt leaves behind dependencies that were installed only for the removed package. The script doesn't run `apt-get autoremove`, because that removes every package apt no longer needs, not only the ones left by the script.
 
 ## Run automatically with policies
 
-> **Note:** If your fleet has Linux hosts that don't use apt, create the `Hosts with apt` label first. See [Fleets with other Linux distributions](#fleets-with-other-linux-distributions).
+> **Note:** If your fleet has Linux hosts that don't use apt, create the `Hosts with apt` label first. See [Fleets with other Linux distributions](https://fleetdm.com/guides/block-apt-packages-on-ubuntu#fleets-with-other-linux-distributions).
 
 Add two policies that run the scripts when a host fails them. The first puts the blocking files back if either is missing. The second removes blocked packages, including ones installed before you added the block. It reads the names from `/etc/apt/blocked-packages.txt`, so you don't need to edit it when the list changes.
 
@@ -256,7 +256,7 @@ Check these in order:
 1. Confirm the package name matches exactly. A `-1` pin doesn't block transitional or alternative packages that provide the same tool, like `inetutils-telnet` for `telnet`.
 2. Confirm `/etc/apt/preferences.d/fleet-blocked-packages` has a separate block for each package. A single `Package:` line with several names doesn't block them.
 3. Check whether another script or policy automation also writes to the pin file, which would overwrite your settings.
-4. Users with `sudo` rights can edit or delete the blocking files. The [blocklist policy](#run-automatically-with-policies) puts deleted files back the next time the host checks in. To restore edited files, run `apt-blocked-packages.sh` again.
+4. Users with `sudo` rights can edit or delete the blocking files. The [blocklist policy](https://fleetdm.com/guides/block-apt-packages-on-ubuntu#run-automatically-with-policies) puts deleted files back the next time the policy runs. To restore edited files, run `apt-blocked-packages.sh` again.
 
 **A host doesn't block a package you added**
 
@@ -268,7 +268,7 @@ Removing it would also remove packages that depend on it. Fleet retries the scri
 
 **A blocked package is still installed**
 
-Blocking doesn't remove packages that were already installed. Run `apt-package-removal.sh`, or set it to [run automatically](#run-automatically-with-policies).
+Blocking doesn't remove packages that were already installed. Run `apt-package-removal.sh`, or set it to [run automatically](https://fleetdm.com/guides/block-apt-packages-on-ubuntu#run-automatically-with-policies).
 
 **The script output shows `perl: warning: Setting locale failed`**
 
@@ -276,7 +276,7 @@ Some package tools print locale warnings when they run from a Fleet script. They
 
 **The apt policies run on hosts that don't use apt**
 
-Limit both policies to the `Hosts with apt` label. See [Fleets with other Linux distributions](#fleets-with-other-linux-distributions).
+Limit both policies to the `Hosts with apt` label. See [Fleets with other Linux distributions](https://fleetdm.com/guides/block-apt-packages-on-ubuntu#fleets-with-other-linux-distributions).
 
 **`fleetctl gitops` fails with `script file does not exist`**
 

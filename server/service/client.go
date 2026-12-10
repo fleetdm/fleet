@@ -688,15 +688,16 @@ func (c *Client) ApplyGroup(
 
 	if specs.CertificateAuthorities != nil {
 		// In GitOps, skip deletes here. CA deletions are deferred to a post-op so that team configs
-		// can clean up certificate templates (which have FK references to CAs) first.
-		if err := c.ApplyCertificateAuthoritiesSpec(*specs.CertificateAuthorities, opts.ApplySpecOptions, fleet.BatchApplyCertificateAuthoritiesOpts{SkipDeletes: viaGitOps}); err != nil {
+		// can clean up certificate templates (which have FK references to CAs) first. A dry run
+		// applies nothing and has no post-op, so it asks for every delete, to list them.
+		skipDeletes := viaGitOps && !opts.DryRun
+		if err := c.ApplyCertificateAuthoritiesSpec(*specs.CertificateAuthorities, opts.ApplySpecOptions, fleet.BatchApplyCertificateAuthoritiesOpts{SkipDeletes: skipDeletes}, logfn); err != nil {
 			// only do this custom message for gitops as we reference the applying filename which only makes sense in gitops
 			if err.Error() == "missing or invalid license" && viaGitOps && filename != nil {
 				return nil, nil, nil, nil, fmt.Errorf("Couldn't edit \"%s\" at \"certificate_authorities\": Missing or invalid license. Certificate authorities are available in Fleet Premium only.", *filename)
 			}
 			return nil, nil, nil, nil, fmt.Errorf("applying certificate authorities: %w", err)
 		}
-		// TODO(hca): is more detailed logging a hard requirement or can it be a follow up improvement?
 		if opts.DryRun {
 			logfn("[+] would've applied certificate authorities\n")
 		} else {

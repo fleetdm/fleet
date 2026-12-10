@@ -1,15 +1,22 @@
 package service
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/MicahParks/jwkset"
+	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
+	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -163,4 +170,25 @@ func TestVerifyEntraDeviceToken(t *testing.T) {
 			require.ErrorContains(t, err, tc.errPart)
 		})
 	}
+}
+
+func TestEntraDeviceTokenRequestLookupError(t *testing.T) {
+	ds := new(mock.Store)
+	ds.ConditionalAccessMicrosoftGetFunc = func(ctx context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+		return nil, errors.New("decrypt proxy server secret")
+	}
+	svc := &Service{
+		ds:     ds,
+		logger: slog.New(slog.DiscardHandler),
+		config: config.FleetConfig{MicrosoftCompliancePartner: config.MicrosoftCompliancePartnerConfig{ClientID: "client-id"}},
+	}
+	ctx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
+	host := &fleet.Host{ID: 1, Platform: "windows", UUID: "9C5D5C2E-6F5A-4B8E-9B6B-3F1E2D4C5B6A"}
+
+	// A failed lookup only leaves the token request out, so the host still gets the rest of its
+	// orbit config.
+	req, err := svc.entraDeviceTokenRequest(ctx, host)
+	require.NoError(t, err)
+	require.Nil(t, req)
+	require.True(t, ds.ConditionalAccessMicrosoftGetFuncInvoked)
 }
