@@ -3092,12 +3092,16 @@ func TestEnrollOrbitWindowsZeroTouchHold(t *testing.T) {
 		windowsMDM    bool
 		premium       bool
 		reset         bool
+		notAllowed    bool
 		wantHold      fleet.WindowsZeroTouchEnrollHold
 		checksAllowed bool
 	}{
 		{name: "held", platform: "windows", windowsMDM: true, premium: true, wantHold: fleet.WindowsZeroTouchEnrollHoldNew, checksAllowed: true},
+		{name: "not in Windows setup", platform: "windows", windowsMDM: true, premium: true, notAllowed: true, checksAllowed: true},
 		{name: "back from a reset", platform: "windows", windowsMDM: true, premium: true, reset: true,
-			wantHold: fleet.WindowsZeroTouchEnrollHoldAfterReset},
+			wantHold: fleet.WindowsZeroTouchEnrollHoldAfterReset, checksAllowed: true},
+		{name: "back from a reset, not allowed", platform: "windows", windowsMDM: true, premium: true, reset: true, notAllowed: true,
+			checksAllowed: true},
 		{name: "Windows MDM off", platform: "windows", premium: true},
 		{name: "Fleet Free", platform: "windows", windowsMDM: true},
 		{name: "not Windows", platform: "darwin", windowsMDM: true, premium: true},
@@ -3114,8 +3118,9 @@ func TestEnrollOrbitWindowsZeroTouchHold(t *testing.T) {
 			f.ds.ClearEndUserAfterWindowsResetFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (bool, error) {
 				return c.reset, nil
 			}
-			f.ds.WindowsZeroTouchHoldAllowedFunc = func(ctx context.Context, hostInfo fleet.OrbitHostInfo, mdmEnabled bool) (bool, error) {
-				return true, nil
+			f.ds.WindowsZeroTouchHoldAllowedFunc = func(ctx context.Context, hostInfo fleet.OrbitHostInfo, mdmEnabled, afterReset bool) (bool, error) {
+				assert.Equal(t, c.reset, afterReset)
+				return !c.notAllowed, nil
 			}
 			f.ds.MaybeAssociateHostWithScimUserFunc = func(ctx context.Context, hostID uint) error { return nil }
 			var gotHold fleet.WindowsZeroTouchEnrollHold

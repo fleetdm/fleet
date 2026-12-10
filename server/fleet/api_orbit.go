@@ -86,6 +86,17 @@ type OrbitGetConfigResponse struct {
 
 func (r OrbitGetConfigResponse) Error() error { return r.Err }
 
+// DebugLogValue is what debug logging records for the response: the sign-in URL carries the host's sign-in token.
+func (r OrbitGetConfigResponse) DebugLogValue() any {
+	if r.WindowsZeroTouch == nil || r.WindowsZeroTouch.SignInURL == "" {
+		return r
+	}
+	zt := *r.WindowsZeroTouch
+	zt.SignInURL = "<redacted>"
+	r.WindowsZeroTouch = &zt
+	return r
+}
+
 /////////////////////////////////////////////////////////////////////////////////
 // Enroll Orbit
 /////////////////////////////////////////////////////////////////////////////////
