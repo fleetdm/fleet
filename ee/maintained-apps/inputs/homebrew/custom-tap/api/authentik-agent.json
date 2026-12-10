@@ -59,9 +59,10 @@
   "depends_on": {
     "macos": {
       ">=": [
-        "12"
+        "15"
       ]
-    }
+    },
+    "arch": "arm64"
   },
   "conflicts_with": null,
   "container": null,
