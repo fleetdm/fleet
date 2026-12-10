@@ -174,8 +174,9 @@ write-bucket shows that write-bucket's last state. Used by **cve**.
 - **Write:** rows align to the write-bucket's boundaries. The latest sample in a
   write-bucket overwrites via ODKU (last-write-wins). Across buckets, **unchanged**
   state keeps the row open (`valid_to` stays sentinel); a **changed** sample closes
-  the prior row at the new boundary and opens a new one. An entity that disappears
-  from the input has its open row closed.
+  the prior row at the new boundary and opens a new one, in one transaction per
+  batch, so a reader never finds the entity without an open row. An entity that
+  disappears from the input has its open row closed.
 - **cve keeps at most one row per CVE per UTC day.** The chart draws a point per
   day, so the collections of a day overwrite that day's row and a CVE keeps its
   last host set of the day, not one per hour it changed in; a day on which its set
@@ -255,6 +256,19 @@ The storage work of steps 4 and 5, including resolving the CVE filters to entity
 IDs, runs under a 30-second deadline (`chartRequestTimeout`). When it fires the
 request returns a 422 asking the user to narrow the filters.
 
+**Which CVEs a cve chart counts.** `ResolveCVEChartEntities` starts from the CVEs
+with a row live after the start of the chart's window (`valid_to` past it), the
+ones a collection found on a host during the window, and narrows them with
+`cve_meta` (CVSS, EPSS, known exploit). It does not read the software or OS
+vulnerability tables unless a category is selected, and then only to drop the
+CVEs outside the categories. Two things follow:
+
+- A CVE that no host has anymore keeps counting on the days it had hosts, until
+  its last row ends before the window starts.
+- A category filter reads the categories from Fleet's current vulnerability
+  data, so it drops a CVE that data no longer links to tracked software, on
+  every day, past ones included.
+
 **Daily points of a snapshot dataset** skip `GetSCDData`. A day's point needs
 only the rows live at the end of that day, so `dailySnapshotPoints` reads those
 alone with `GetSCDSnapshotAt`, one day per query. It reads today first, then the
@@ -280,7 +294,7 @@ to 12 hours east of UTC, yesterday's midnight is still ahead during as many hour
 of their day as their offset: until it passes, yesterday's point shows the
 current state too.
 
-Two things in the reads are there for MySQL's planner, not for correctness:
+Three things in the reads are there for MySQL's planner, not for correctness:
 
 - `GetSCDSnapshotAt` writes the dataset and the entity list into the SQL as hex
   literals. MySQL jumps to each entity's latest row in the index (`Using index
@@ -291,6 +305,15 @@ Two things in the reads are there for MySQL's planner, not for correctness:
   window of at most `scdValidToIndexMaxWindow`. MySQL's own choice,
   `uniq_entity_bucket`, reads the rows since the start of retention however
   short the window is.
+- `ResolveCVEChartEntities` forces `idx_valid_to_dataset` on `host_scd_data`,
+  which holds `valid_to` with the CVE IDs, so it reads only the index entries of
+  the rows live in the window and never the history before it. For a filter on
+  CVSS alone it also starts from `cve_meta`'s score index (`STRAIGHT_JOIN`) and
+  looks each CVE up among those CVEs, which reads indexes only. MySQL's own
+  order reads a `cve_meta` row for every collected CVE: it is quicker while
+  those rows are cached and reads up to a hundred times the pages when they are
+  not. The forced order costs what `cve_meta` holds in the
+  score range, whatever the instance collects.
 
 Bucket boundaries are aligned to the client's local time via `tz_offset`
 (`computeBucketRange`), so an "hourly" or "daily" chart lines up with the user's

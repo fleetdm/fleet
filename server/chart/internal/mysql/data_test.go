@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -645,6 +646,21 @@ func TestRecordSnapshot(t *testing.T) {
 			for id, want := range map[string]int{"CVE-A": 2, "CVE-B": 2, "CVE-C": 2, "CVE-D": 1, "CVE-E": 3, "CVE-F": 1} {
 				require.Equal(t, want, hostsAt(t, d0.Add(2*day), id), id)
 			}
+		}},
+		{"a failed write leaves a changed entity's open row in place", func(t *testing.T) {
+			collect(t, d0, map[string][]uint{"CVE-A": {1}})
+
+			// An entity ID longer than the column fails the insert of the batch
+			// that also replaces CVE-A's row.
+			tooLong := "CVE-" + strings.Repeat("9", 100)
+			err := ds.RecordBucketData(t.Context(), "cve", d0.Add(day), day, api.SampleStrategySnapshot, map[string]*roaring.Bitmap{
+				"CVE-A": chart.NewBitmap([]uint{1, 2}),
+				tooLong: chart.NewBitmap([]uint{3}),
+			})
+			require.Error(t, err)
+
+			require.Equal(t, 1, rowsOf(t, "CVE-A"))
+			require.Equal(t, 1, hostsAt(t, d0.Add(2*day), "CVE-A"))
 		}},
 		{"open rows close across batches", func(t *testing.T) {
 			testRecordSnapshotClosesAcrossBatches(t, tdb, ds)

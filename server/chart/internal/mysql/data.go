@@ -11,6 +11,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/chart/api"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	platform_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -244,11 +245,12 @@ func (ds *Datastore) recordSnapshot(
 		closedAt[r.EntityID] = r.ValidTo
 	}
 
-	var toClose []string
+	var gone []string
 	type upsertRow struct {
 		entityID  string
 		blob      chart.Blob
 		validFrom time.Time
+		replaces  bool // closes the entity's open row first
 	}
 	var toUpsert []upsertRow
 
@@ -258,9 +260,10 @@ func (ds *Datastore) recordSnapshot(
 			continue // unchanged state — leave the row alone
 		}
 		validFrom := bucketStart
+		replaces := false
 		switch {
 		case hasOpen && existing.row.ValidFrom.Before(bucketStart):
-			toClose = append(toClose, entityID)
+			replaces = true
 		case hasOpen:
 			validFrom = existing.row.ValidFrom
 		default:
@@ -272,6 +275,7 @@ func (ds *Datastore) recordSnapshot(
 			entityID:  entityID,
 			blob:      chart.BitmapToBlob(incoming),
 			validFrom: validFrom,
+			replaces:  replaces,
 		})
 	}
 
@@ -280,37 +284,29 @@ func (ds *Datastore) recordSnapshot(
 	// fine and callers can filter valid_from < valid_to if they care.
 	for entityID := range openByEntity {
 		if _, ok := entityBitmaps[entityID]; !ok {
-			toClose = append(toClose, entityID)
+			gone = append(gone, entityID)
 		}
 	}
-
-	// GREATEST keeps a row that started after bucketStart from ending before it starts.
-	for i := 0; i < len(toClose); i += scdCloseBatch {
-		batch := toClose[i:min(i+scdCloseBatch, len(toClose))]
-		closeQuery, closeArgs, err := sqlx.In(
-			`UPDATE host_scd_data SET valid_to = GREATEST(valid_from, ?)
-			 WHERE dataset = ? AND valid_to = ? AND entity_id IN (?)`,
-			bucketStart, dataset, scdOpenSentinel, batch)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "expand close SCD query args")
-		}
-		closeQuery = ds.rebind(closeQuery)
-		if _, err := ds.writer(ctx).ExecContext(ctx, closeQuery, closeArgs...); err != nil {
-			return ctxerr.Wrap(ctx, err, "close stale SCD rows")
-		}
+	if err := ds.closeOpenSCDRows(ctx, ds.writer(ctx), dataset, bucketStart, gone); err != nil {
+		return err
 	}
 
 	// ODKU on uniq_entity_bucket means same-bucket overwrites collapse onto this
-	// bucket's row; new-bucket writes create a fresh row whose predecessor (if
-	// any) was just closed above. The overwrite also reopens the row: an entity
-	// that lost its hosts earlier in the bucket left it closed at its own start.
+	// bucket's row; new-bucket writes create a fresh row whose predecessor is
+	// closed in the same transaction, so no reader sees the entity without an
+	// open row. The overwrite also reopens the row: an entity that lost its
+	// hosts earlier in the bucket left it closed at its own start.
 	for i := 0; i < len(toUpsert); i += scdUpsertBatch {
 		end := min(i+scdUpsertBatch, len(toUpsert))
 		batch := toUpsert[i:end]
 
+		var replaced []string
 		placeholders := make([]string, 0, len(batch))
 		args := make([]any, 0, len(batch)*6)
 		for _, r := range batch {
+			if r.replaces {
+				replaced = append(replaced, r.entityID)
+			}
 			placeholders = append(placeholders, "(?, ?, ?, ?, ?, ?)")
 			args = append(args, dataset, r.entityID, r.blob.Bytes, r.blob.Encoding, r.validFrom, scdOpenSentinel)
 		}
@@ -318,11 +314,40 @@ func (ds *Datastore) recordSnapshot(
 		stmt := `INSERT INTO host_scd_data (dataset, entity_id, host_bitmap, encoding_type, valid_from, valid_to) VALUES ` + //nolint:gosec // G202
 			strings.Join(placeholders, ", ") +
 			` ON DUPLICATE KEY UPDATE host_bitmap = VALUES(host_bitmap), encoding_type = VALUES(encoding_type), valid_to = VALUES(valid_to)`
-		if _, err := ds.writer(ctx).ExecContext(ctx, stmt, args...); err != nil {
-			return ctxerr.Wrap(ctx, err, "upsert snapshot rows")
+		err := platform_mysql.WithRetryTxx(ctx, ds.writer(ctx), func(tx sqlx.ExtContext) error {
+			if err := ds.closeOpenSCDRows(ctx, tx, dataset, bucketStart, replaced); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+				return ctxerr.Wrap(ctx, err, "upsert snapshot rows")
+			}
+			return nil
+		}, ds.logger)
+		if err != nil {
+			return err
 		}
 	}
 
+	return nil
+}
+
+// closeOpenSCDRows closes the open rows of the given entities at bucketStart,
+// in batches. GREATEST keeps a row that started after bucketStart from ending
+// before it starts.
+func (ds *Datastore) closeOpenSCDRows(ctx context.Context, exec sqlx.ExecerContext, dataset string, bucketStart time.Time, entityIDs []string) error {
+	for i := 0; i < len(entityIDs); i += scdCloseBatch {
+		batch := entityIDs[i:min(i+scdCloseBatch, len(entityIDs))]
+		closeQuery, closeArgs, err := sqlx.In(
+			`UPDATE host_scd_data SET valid_to = GREATEST(valid_from, ?)
+			 WHERE dataset = ? AND valid_to = ? AND entity_id IN (?)`,
+			bucketStart, dataset, scdOpenSentinel, batch)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "expand close SCD query args")
+		}
+		if _, err := exec.ExecContext(ctx, ds.rebind(closeQuery), closeArgs...); err != nil {
+			return ctxerr.Wrap(ctx, err, "close stale SCD rows")
+		}
+	}
 	return nil
 }
 

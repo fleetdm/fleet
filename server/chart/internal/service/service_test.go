@@ -673,6 +673,8 @@ func TestGetChartDataCVESeverityPassthrough(t *testing.T) {
 			})
 			require.NoError(t, err)
 
+			require.WithinDuration(t, time.Now().Add(-7*24*time.Hour), got.Since, 24*time.Hour,
+				"the resolver must get the start of the window")
 			require.Equal(t, tc.min, got.CVSSMin, "severity_min must reach the resolver unchanged")
 			require.Equal(t, tc.max, got.CVSSMax, "severity_max must reach the resolver unchanged")
 
