@@ -1,20 +1,20 @@
 # How many days does an update take to reach every computer?
 
-*Most patch reports show who's behind today. This one times how long each release took to land.*
+*Most patch reports show who's behind today. This one also times how long each release took to land.*
 
 ## Key takeaways
 
 - **Know your real patch speed.** The Patch velocity dashboard starts the clock when Apple or Microsoft ships an update and stops it when each computer reports the new version.
 - **The target comes from outside your fleet.** The newest macOS comes from SOFA, Windows builds from Microsoft's Security Update Guide, and apps from your patch policies, so "up to date" means up to date with the world.
 - **See where coverage stands right now.** On Fleet's own work computers, 77% of app installs run the newest version and 84% of OS installs are on the latest update for their release.
-- **Find the computers dragging the tail.** A short list shows the few computers behind on the most apps or slowest to apply updates, usually from offline stretches or restarts put off.
+- **Find the computers dragging the tail.** A short list shows the few computers behind on the most apps or slowest to apply updates, usually from offline stretches or delayed restarts.
 - **It errs slow, never fast.** Only computers seen completing an update are timed, so the real picture is never better than the one you're shown.
 
 <a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">Time your next rollout</a>
 
 Ask how patching is going and most teams can tell you who's behind right now. Far fewer can tell you how long the last macOS update took to reach 90% of their computers, or which apps always lag.
 
-That second number is the one that matters when a serious vulnerability lands. Fleet already collects every version on every computer. The Patch velocity dashboard adds the clock.
+That second number is the one that matters when a serious vulnerability lands. Fleet already collects every version on every computer. The Patch velocity dashboard turns it into a clock.
 
 ## "Who's behind" isn't enough
 
