@@ -3488,6 +3488,13 @@
       "description": "Fetch is a file transfer client."
     },
     {
+      "name": "Fiddler Everywhere",
+      "slug": "fiddler-everywhere/windows",
+      "platform": "windows",
+      "unique_identifier": "Fiddler Everywhere",
+      "description": "Fiddler Everywhere is a web debugging proxy for inspecting and modifying HTTP traffic."
+    },
+    {
       "name": "Figma",
       "slug": "figma/darwin",
       "platform": "darwin",
@@ -5462,6 +5469,13 @@
       "description": "LibreOffice is a free cross-platform office suite."
     },
     {
+      "name": "LibreWolf",
+      "slug": "librewolf/windows",
+      "platform": "windows",
+      "unique_identifier": "LibreWolf",
+      "description": "LibreWolf is a Firefox-based web browser focused on privacy and security."
+    },
+    {
       "name": "LightBurn",
       "slug": "lightburn/darwin",
       "platform": "darwin",
@@ -6533,6 +6547,13 @@
       "description": "NDI Tools is a set of tools and plugins for NDI."
     },
     {
+      "name": "Neo4j Desktop",
+      "slug": "neo4j-desktop/windows",
+      "platform": "windows",
+      "unique_identifier": "Neo4j Desktop 2",
+      "description": "Neo4j Desktop is an app for creating and managing local Neo4j graph databases."
+    },
+    {
       "name": "NeoFinder",
       "slug": "neofinder/darwin",
       "platform": "darwin",
@@ -7226,6 +7247,13 @@
       "description": "OrbStack is a replacement for Docker Desktop."
     },
     {
+      "name": "OrcaSlicer",
+      "slug": "orcaslicer/windows",
+      "platform": "windows",
+      "unique_identifier": "OrcaSlicer",
+      "description": "OrcaSlicer is an open-source slicer that prepares 3D models for printing."
+    },
+    {
       "name": "Origami Studio",
       "slug": "origami-studio/darwin",
       "platform": "darwin",
@@ -7588,6 +7616,13 @@
       "platform": "windows",
       "unique_identifier": "Podman Desktop",
       "description": "Podman Desktop is an open source tool for developers to work with containers and Kubernetes."
+    },
+    {
+      "name": "Poedit",
+      "slug": "poedit/windows",
+      "platform": "windows",
+      "unique_identifier": "Poedit",
+      "description": "Poedit is an editor for translating apps and websites with gettext PO files."
     },
     {
       "name": "Poly Studio",
@@ -7994,6 +8029,13 @@
       "platform": "windows",
       "unique_identifier": "PRTG Desktop",
       "description": "PRTG Desktop is a desktop client for monitoring and managing PRTG Network Monitor servers."
+    },
+    {
+      "name": "PrusaSlicer",
+      "slug": "prusaslicer/windows",
+      "platform": "windows",
+      "unique_identifier": "PrusaSlicer",
+      "description": "PrusaSlicer is an open-source slicer that prepares 3D models for printing."
     },
     {
       "name": "Pulsar",
@@ -8925,6 +8967,13 @@
       "platform": "darwin",
       "unique_identifier": "com.apptorium.SideNotes-paddle",
       "description": "SideNotes is an app for note-taking application."
+    },
+    {
+      "name": "Sigil",
+      "slug": "sigil/windows",
+      "platform": "windows",
+      "unique_identifier": "Sigil",
+      "description": "Sigil is an open-source editor for EPUB ebooks."
     },
     {
       "name": "SigmaOS",
@@ -9907,6 +9956,13 @@
       "description": "TeXShop is a LaTeX and TeX editor and previewer."
     },
     {
+      "name": "TeXstudio",
+      "slug": "texstudio/windows",
+      "platform": "windows",
+      "unique_identifier": "TeXstudio - TeXstudio is a fully featured LaTeX editor.",
+      "description": "TeXstudio is an integrated editor for writing LaTeX documents."
+    },
+    {
       "name": "TextExpander",
       "slug": "textexpander/darwin",
       "platform": "darwin",
@@ -9933,6 +9989,13 @@
       "platform": "darwin",
       "unique_identifier": "com.macpaw.site.theunarchiver",
       "description": "The Unarchiver is an archive extraction utility that supports many formats including ZIP, RAR, and 7z."
+    },
+    {
+      "name": "Thonny",
+      "slug": "thonny/windows",
+      "platform": "windows",
+      "unique_identifier": "Thonny",
+      "description": "Thonny is a Python IDE for beginners."
     },
     {
       "name": "Thorium Reader",
@@ -9989,6 +10052,13 @@
       "platform": "darwin",
       "unique_identifier": "com.tidal.desktop",
       "description": "TIDAL is a music streaming service with high fidelity sound and hi-def video quality."
+    },
+    {
+      "name": "TigerVNC",
+      "slug": "tigervnc/windows",
+      "platform": "windows",
+      "unique_identifier": "TigerVNC",
+      "description": "TigerVNC is an open-source VNC viewer for connecting to remote desktops."
     },
     {
       "name": "TightVNC",
@@ -10297,6 +10367,13 @@
       "platform": "windows",
       "unique_identifier": "UltiMaker Cura",
       "description": "UltiMaker Cura is a 3D printer and slicing GUI."
+    },
+    {
+      "name": "UltraVNC",
+      "slug": "ultravnc/windows",
+      "platform": "windows",
+      "unique_identifier": "UltraVNC",
+      "description": "UltraVNC is an open-source remote desktop tool that uses the VNC protocol."
     },
     {
       "name": "Unclutter",
