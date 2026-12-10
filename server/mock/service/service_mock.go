@@ -23,6 +23,8 @@ var _ fleet.Service = (*Service)(nil)
 
 type EnrollOsqueryFunc func(ctx context.Context, enrollSecret string, hostIdentifier string, hostDetails map[string](map[string]string)) (nodeKey string, err error)
 
+type PreAuthOsqueryEnrollFunc func(ctx context.Context, enrollSecret string) (context.Context, error)
+
 type AuthenticateHostFunc func(ctx context.Context, nodeKey string) (host *fleet.Host, debug bool, err error)
 
 type GetClientConfigFunc func(ctx context.Context) (config map[string]interface{}, err error)
@@ -1004,6 +1006,9 @@ type DeviceUninstallSelfServiceConfigurationProfileFunc func(ctx context.Context
 type Service struct {
 	EnrollOsqueryFunc        EnrollOsqueryFunc
 	EnrollOsqueryFuncInvoked bool
+
+	PreAuthOsqueryEnrollFunc        PreAuthOsqueryEnrollFunc
+	PreAuthOsqueryEnrollFuncInvoked bool
 
 	AuthenticateHostFunc        AuthenticateHostFunc
 	AuthenticateHostFuncInvoked bool
@@ -2480,6 +2485,13 @@ func (s *Service) EnrollOsquery(ctx context.Context, enrollSecret string, hostId
 	s.EnrollOsqueryFuncInvoked = true
 	s.mu.Unlock()
 	return s.EnrollOsqueryFunc(ctx, enrollSecret, hostIdentifier, hostDetails)
+}
+
+func (s *Service) PreAuthOsqueryEnroll(ctx context.Context, enrollSecret string) (context.Context, error) {
+	s.mu.Lock()
+	s.PreAuthOsqueryEnrollFuncInvoked = true
+	s.mu.Unlock()
+	return s.PreAuthOsqueryEnrollFunc(ctx, enrollSecret)
 }
 
 func (s *Service) AuthenticateHost(ctx context.Context, nodeKey string) (host *fleet.Host, debug bool, err error) {

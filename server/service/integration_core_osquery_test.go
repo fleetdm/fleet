@@ -278,6 +278,20 @@ func (s *integrationTestSuite) TestEnrollOsquery() {
 	require.NoError(t, json.NewDecoder(hres.Body).Decode(&resp))
 	require.NotEmpty(t, resp.NodeKey)
 
+	// A body over the enroll size limit is rejected even with a valid secret.
+	tooBig := map[string]map[string]string{"system_info": {"uuid": "u", "padding": strings.Repeat("a", int(fleet.MaxOsqueryEnrollSize))}}
+	j, err = json.Marshal(&contract.EnrollOsqueryAgentRequest{
+		EnrollSecret:   t.Name(),
+		HostIdentifier: t.Name() + "too-big",
+		HostDetails:    tooBig,
+	})
+	require.NoError(t, err)
+	s.DoRawNoAuth("POST", "/api/osquery/enroll", j, http.StatusRequestEntityTooLarge)
+
+	// The enroll secret must be the first JSON member.
+	s.DoRawNoAuth("POST", "/api/osquery/enroll",
+		[]byte(`{"host_identifier":"`+t.Name()+`-reordered","enroll_secret":"`+t.Name()+`"}`), http.StatusUnauthorized)
+
 	// A team may retain an empty enroll secret created before the create/update
 	// validation existed. Simulate that by writing an empty secret directly via
 	// the datastore, bypassing the service-layer validation.
