@@ -2,7 +2,6 @@ package mysql
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"fmt"
 	"testing"
 	"time"
@@ -206,10 +205,7 @@ func testRecordSnapshotLargeSets(t *testing.T, tdb *testutils.TestDB, ds *Datast
 func testCleanupStoredSetsDeadlock(t *testing.T, tdb *testutils.TestDB, ds *Datastore) {
 	ctx := t.Context()
 	now := time.Now().UTC()
-	set := func(hosts ...uint) scdSet {
-		blob := scdSetBlob(chart.NewBitmap(hosts))
-		return scdSet{key: sha256.Sum256(blob.Bytes), blob: blob}
-	}
+	set := func(hosts ...uint) scdSet { return newSCDSet(chart.NewBitmap(hosts)) }
 	// Named by nothing and old enough to delete; the cleanup takes the older one first.
 	older, newer := set(1), set(2)
 	tdb.InsertSCDSet(t, "cve", []uint{1}, now.Add(-49*time.Hour))
@@ -365,10 +361,7 @@ func TestDeleteAllForDatasetDuringCollection(t *testing.T) {
 	ds := NewDatastore(tdb.Conns(), tdb.Logger)
 	ctx := t.Context()
 
-	set := func(hosts []uint) scdSet {
-		blob := scdSetBlob(chart.NewBitmap(hosts))
-		return scdSet{key: sha256.Sum256(blob.Bytes), blob: blob}
-	}
+	set := func(hosts []uint) scdSet { return newSCDSet(chart.NewBitmap(hosts)) }
 	// The scrub waits for the stored set with a lock that also covers the keys
 	// before it, so the set the collection adds has to sort after it.
 	stored, collected := []uint{1}, []uint{2}

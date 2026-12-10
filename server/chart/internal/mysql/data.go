@@ -26,15 +26,12 @@ import (
 // snapshot rows. Also used as a filter to distinguish open rows from closed ones.
 var scdOpenSentinel = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
 
-// scdUpsertBatch caps how many entity rows are written per INSERT statement.
+// scdUpsertBatch caps how many entity rows, of host_scd_data or host_scd_refs, are written per INSERT statement.
 const scdUpsertBatch = 200
 
 // scdCloseBatch caps how many entity IDs go into one snapshot close UPDATE. A few thousand IDs exceed
 // range_optimizer_max_mem_size, so MySQL falls back to a full table scan.
 const scdCloseBatch = 500
-
-// scdRefUpsertBatch caps how many reference rows are written per INSERT statement.
-const scdRefUpsertBatch = 1000
 
 // scdSetFetchChunk caps how many set keys go into one IN list.
 const scdSetFetchChunk = 1000
@@ -69,7 +66,7 @@ var scdScrubWriteBatchCap = 1000
 // list for an index range and reads every row of the dataset, so longer lists are filtered in Go instead.
 const scdEntityInListMax = 2000
 
-// scdRow is a single row of host_scd_data as streamed by forEachSCDRow.
+// scdRow is a single row of host_scd_data as streamed by streamSCDRows.
 type scdRow struct {
 	EntityID     string    `db:"entity_id"`
 	HostBitmap   []byte    `db:"host_bitmap"`
@@ -213,12 +210,9 @@ func (ds *Datastore) recordSnapshot(
 	incoming := make(map[string]types.SetKey, len(entityBitmaps))
 	blobs := make(map[types.SetKey]chart.Blob)
 	for entityID, bitmap := range entityBitmaps {
-		blob := scdSetBlob(bitmap)
-		key := types.SetKey(sha256.Sum256(blob.Bytes))
-		incoming[entityID] = key
-		if _, ok := blobs[key]; !ok {
-			blobs[key] = blob
-		}
+		set := newSCDSet(bitmap)
+		incoming[entityID] = set.key
+		blobs[set.key] = set.blob
 	}
 
 	var openRows []struct {
@@ -274,7 +268,7 @@ func (ds *Datastore) recordSnapshot(
 
 	referencedAt := time.Now().UTC()
 	// One transaction, so that a reader never finds a changed entity without an
-	// open row: the chart's filter is resolved from the open rows.
+	// open row and leaves its hosts out of today's point.
 	return platform_mysql.WithRetryTxx(ctx, ds.primary, func(tx sqlx.ExtContext) error {
 		// The sets go first: a reference row must never name a set that is not
 		// stored, and the upsert locks a set the cleanup could otherwise delete.
@@ -293,8 +287,8 @@ func (ds *Datastore) recordSnapshot(
 			return err
 		}
 
-		for i := 0; i < len(toUpsert); i += scdRefUpsertBatch {
-			batch := toUpsert[i:min(i+scdRefUpsertBatch, len(toUpsert))]
+		for i := 0; i < len(toUpsert); i += scdUpsertBatch {
+			batch := toUpsert[i:min(i+scdUpsertBatch, len(toUpsert))]
 			args := make([]any, 0, len(batch)*5)
 			for _, r := range batch {
 				args = append(args, dataset, r.entityID, r.validFrom, scdOpenSentinel, r.key[:])
@@ -337,6 +331,12 @@ type scdSet struct {
 	blob chart.Blob
 }
 
+// newSCDSet serializes bitmap as a stored set and keys it by the hash of its bytes.
+func newSCDSet(bitmap *roaring.Bitmap) scdSet {
+	blob := scdSetBlob(bitmap)
+	return scdSet{key: sha256.Sum256(blob.Bytes), blob: blob}
+}
+
 // scdSetBlob serializes a host set for a host_bitmap column, which cannot be
 // NULL: a set with no hosts is stored as zero bytes.
 func scdSetBlob(bitmap *roaring.Bitmap) chart.Blob {
@@ -351,7 +351,7 @@ func scdSetBlob(bitmap *roaring.Bitmap) chart.Blob {
 // them referenced at referencedAt, which keeps the cleanup away from a set a
 // reference row is about to name. Sets are written in key order so that
 // concurrent writers lock them in the same order.
-func upsertSCDSets(ctx context.Context, tx sqlx.ExtContext, dataset string, sets []scdSet, referencedAt time.Time) error {
+func upsertSCDSets(ctx context.Context, tx sqlx.ExecerContext, dataset string, sets []scdSet, referencedAt time.Time) error {
 	slices.SortFunc(sets, func(a, b scdSet) int { return bytes.Compare(a.key[:], b.key[:]) })
 	for i := 0; i < len(sets); {
 		j, size := i, 0
@@ -1037,7 +1037,7 @@ func (ds *Datastore) DeleteAllForDataset(ctx context.Context, dataset string, ba
 
 // HostIDsInFleets returns host IDs whose team_id is one of the given fleet IDs.
 // Used by the per-fleet scrub worker to build a bitmap of hosts to clear from
-// existing host_scd_data rows.
+// the stored host sets.
 //
 // Reads from the primary: the result drives an immediately-following UPDATE
 // (ApplyScrubMaskToDataset). Replica lag could yield a stale membership set
@@ -1260,13 +1260,12 @@ func (ds *Datastore) scrubStoredSets(ctx context.Context, dataset string, mask *
 				// Built again from its hosts, as a collection builds a set: the
 				// parts of a stored set the mask leaves alone can serialize to
 				// other bytes, and a collection of the same hosts must get this key.
-				blob := scdSetBlob(chart.NewBitmap(chart.BitmapToHostIDs(chart.BlobANDNOT(rb, mask))))
-				key := types.SetKey(sha256.Sum256(blob.Bytes))
-				if _, ok := seen[key]; !ok {
-					seen[key] = struct{}{}
-					scrubbed = append(scrubbed, scdSet{key: key, blob: blob})
+				set := newSCDSet(chart.NewBitmap(chart.BitmapToHostIDs(chart.BlobANDNOT(rb, mask))))
+				if _, ok := seen[set.key]; !ok {
+					seen[set.key] = struct{}{}
+					scrubbed = append(scrubbed, set)
 				}
-				moves = append(moves, move{from: p.SetKey, to: key})
+				moves = append(moves, move{from: p.SetKey, to: set.key})
 			}
 			if len(moves) == 0 {
 				return nil
@@ -1277,27 +1276,27 @@ func (ds *Datastore) scrubStoredSets(ctx context.Context, dataset string, mask *
 				return err
 			}
 			fromKeys := make([][]byte, len(moves))
-			moveArgs := make([]any, 0, 3*len(moves)+1)
+			moveArgs := make([]any, 0, 2*len(moves)+2)
 			for i, m := range moves {
 				fromKeys[i] = m.from
 				moveArgs = append(moveArgs, m.from, m.to[:])
 			}
-			moveArgs = append(moveArgs, dataset)
-			for _, from := range fromKeys {
-				moveArgs = append(moveArgs, from)
+			moveArgs = append(moveArgs, dataset, fromKeys)
+			// Concatenating hardcoded "WHEN ? THEN ?" placeholders, not user input.
+			moveStmt, moveArgs, err := sqlx.In(`UPDATE host_scd_refs SET set_key = CASE set_key `+ //nolint:gosec // G202
+				strings.Repeat("WHEN ? THEN ? ", len(moves))+
+				`END WHERE dataset = ? AND set_key IN (?)`, moveArgs...)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "expand move SCD reference rows args")
 			}
-			// Concatenating hardcoded "WHEN ? THEN ?" / "?" placeholders, not user input.
-			moveStmt := `UPDATE host_scd_refs SET set_key = CASE set_key ` + //nolint:gosec // G202
-				strings.TrimSuffix(strings.Repeat("WHEN ? THEN ? ", len(moves)), " ") +
-				` END WHERE dataset = ? AND set_key IN (` + scdPlaceholders("?", len(moves)) + `)`
-			if _, err := tx.ExecContext(ctx, moveStmt, moveArgs...); err != nil {
+			if _, err := tx.ExecContext(ctx, tx.Rebind(moveStmt), moveArgs...); err != nil {
 				return ctxerr.Wrap(ctx, err, "move SCD reference rows to the scrubbed sets")
 			}
-			query, args, err := sqlx.In(`DELETE FROM host_scd_sets WHERE dataset = ? AND set_key IN (?)`, dataset, fromKeys)
+			deleteStmt, deleteArgs, err := sqlx.In(`DELETE FROM host_scd_sets WHERE dataset = ? AND set_key IN (?)`, dataset, fromKeys)
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "expand delete scrubbed SCD sets args")
 			}
-			if _, err := tx.ExecContext(ctx, tx.Rebind(query), args...); err != nil {
+			if _, err := tx.ExecContext(ctx, tx.Rebind(deleteStmt), deleteArgs...); err != nil {
 				return ctxerr.Wrap(ctx, err, "delete scrubbed SCD sets")
 			}
 			movedInPage = len(fromKeys)
