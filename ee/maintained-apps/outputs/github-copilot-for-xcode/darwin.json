@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.51.0",
+      "version": "0.52.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.github.CopilotForXcode';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.github.CopilotForXcode' AND version_compare(bundle_short_version, '0.51.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.github.CopilotForXcode' AND version_compare(bundle_short_version, '0.52.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.github.CopilotForXcode' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://githubcopilotide.z13.web.core.windows.net/0.51.0/GitHubCopilotForXcode.dmg",
+      "installer_url": "https://githubcopilotide.z13.web.core.windows.net/0.52.0/GitHubCopilotForXcode.dmg",
       "install_script_ref": "2de646df",
       "uninstall_script_ref": "70987069",
-      "sha256": "4bdf74338a366f166bbe85fa2e06616036de7bde41fa154becc95e6ec34adbf0",
+      "sha256": "df0210a4fede845f0ad8f53be610675eeb81155b3667f3e365a1c068f3122939",
       "default_categories": [
         "Productivity"
       ]
