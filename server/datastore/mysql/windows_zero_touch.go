@@ -44,6 +44,18 @@ func rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx context.Context, tx sqlx.E
 // WindowsZeroTouchHoldAllowed), so a host whose last setup ended was set up again from the start, and is held again with a new token.
 // A Windows reset forgets the end user, so with WindowsZeroTouchEnrollHoldAfterReset a host that's setting up is held again too.
 func holdWindowsZeroTouchHostDB(ctx context.Context, tx sqlx.ExtContext, hostID uint, hold fleet.WindowsZeroTouchEnrollHold) error {
+	// The sign-in finds its host by UUID. The caller checked the UUID is free, and the locking read also waits for another enrollment
+	// that's adding a host with the UUID, so concurrent enrollments can't hold two hosts with one UUID.
+	var uuidTaken bool
+	if err := sqlx.GetContext(ctx, tx, &uuidTaken, `
+SELECT EXISTS (
+	SELECT 1 FROM hosts h JOIN hosts held ON held.id = ? WHERE h.uuid = held.uuid AND h.id <> held.id FOR SHARE
+)`, hostID); err != nil {
+		return ctxerr.Wrap(ctx, err, "check windows zero-touch host uuid in enrollment")
+	}
+	if uuidTaken {
+		return nil
+	}
 	token, err := server.GenerateRandomURLSafeText(32)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "generate windows zero-touch sign-in token")
