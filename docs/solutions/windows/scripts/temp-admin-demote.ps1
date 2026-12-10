@@ -53,17 +53,58 @@ function Open-GrantKey {
 }
 
 function Get-InteractiveUsers {
-    $result = @()
-    foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -ErrorAction SilentlyContinue)) {
-        try { $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner -ErrorAction Stop } catch { continue }
-        if (-not $o.User -or $Excluded -contains $o.User) { continue }
+    # Same source as the policy (osquery logged_in_users type 'active' = WTSActive
+    # sessions), so a session without explorer.exe isn't missed. Throws if
+    # sessions can't be listed.
+    if (-not ('TempAdminWts' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class TempAdminWts {
+    [StructLayout(LayoutKind.Sequential)]
+    struct WTS_SESSION_INFO { public int SessionId; [MarshalAs(UnmanagedType.LPWStr)] public string WinStationName; public int State; }
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    static extern bool WTSEnumerateSessionsW(IntPtr server, int reserved, int version, out IntPtr info, out int count);
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    static extern bool WTSQuerySessionInformationW(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out int bytes);
+    [DllImport("wtsapi32.dll")]
+    static extern void WTSFreeMemory(IntPtr memory);
+    static string Query(int id, int infoClass) {
+        IntPtr b; int n;
+        if (!WTSQuerySessionInformationW(IntPtr.Zero, id, infoClass, out b, out n)) return null;
+        try { return Marshal.PtrToStringUni(b); } finally { WTSFreeMemory(b); }
+    }
+    public static string[] ActiveUsers() {
+        IntPtr p; int c;
+        if (!WTSEnumerateSessionsW(IntPtr.Zero, 0, 1, out p, out c)) throw new System.ComponentModel.Win32Exception();
+        var users = new List<string>();
         try {
-            $sid = ([Security.Principal.NTAccount]::new($o.Domain, $o.User)).Translate(
+            int size = Marshal.SizeOf(typeof(WTS_SESSION_INFO));
+            for (int i = 0; i < c; i++) {
+                var s = (WTS_SESSION_INFO)Marshal.PtrToStructure(new IntPtr(p.ToInt64() + i * size), typeof(WTS_SESSION_INFO));
+                if (s.State != 0) continue;                // WTSActive
+                string user = Query(s.SessionId, 5);       // WTSUserName
+                if (String.IsNullOrEmpty(user)) continue;
+                users.Add(Query(s.SessionId, 7) + "\\" + user);   // WTSDomainName
+            }
+        } finally { WTSFreeMemory(p); }
+        return users.ToArray();
+    }
+}
+'@
+    }
+    $result = @()
+    foreach ($name in [TempAdminWts]::ActiveUsers()) {
+        $domain, $user = $name.Split('\', 2)
+        if ($Excluded -contains $user) { continue }
+        try {
+            $sid = ([Security.Principal.NTAccount]::new($domain, $user)).Translate(
                 [Security.Principal.SecurityIdentifier]).Value
-        } catch { continue }
+        } catch { Write-Log "Could not resolve SID for ${name}: $($_.Exception.Message)" 'ERROR'; $script:failed = $true; continue }
         if ($sid -like '*-500') { continue }
         if (@($result | Where-Object Sid -eq $sid).Count -eq 0) {
-            $result += [pscustomobject]@{ FullName = "$($o.Domain)\$($o.User)"; Sid = $sid }
+            $result += [pscustomobject]@{ FullName = $name; Sid = $sid }
         }
     }
     return $result
@@ -90,12 +131,17 @@ function Remove-LocalAdminBySid {
 # ---------------- Main ----------------
 Write-Log '===== demote start ====='
 
-$users = @(Get-InteractiveUsers)
-if ($users.Count -eq 0) { Write-Log 'No signed-in user. Nothing to do.'; exit 0 }
+$script:failed = $false
+try { $users = @(Get-InteractiveUsers) }
+catch { Write-Log "Could not list signed-in sessions: $($_.Exception.Message)" 'ERROR'; exit 1 }
+if ($users.Count -eq 0) {
+    Write-Log 'No signed-in user to check.'
+    if ($script:failed) { exit 1 } else { exit 0 }
+}
 
 $grants = Open-GrantKey
 $now    = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-$failed = $false
+$failed = $script:failed
 try {
     foreach ($u in $users) {
         # Same rule as the policy query: only this user's own grant exempts them.

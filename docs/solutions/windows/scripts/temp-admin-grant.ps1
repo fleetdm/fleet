@@ -208,11 +208,20 @@ catch {
         } catch { Log "Failed to remove ${Sid}: $($_.Exception.Message)" }
     }
 }
-if ($removed) { Log "Removed $Sid from Administrators." }
+if (-not $removed) {
+    # This task is the only removal for a signed-out user (the policy only sees
+    # signed-in ones), so keep it and retry rather than cleaning up.
+    try {
+        Set-ScheduledTask -TaskName $TaskName -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(15)) -ErrorAction Stop | Out-Null
+        Log "Will retry removing $Sid in 15 minutes."
+    } catch { Log "Could not reschedule ${TaskName}: $($_.Exception.Message)" }
+    if ($key) { $key.Dispose() }; $base.Dispose(); exit 1
+}
+Log "Removed $Sid from Administrators."
 if ($key) { $key.DeleteValue($Sid, $false); $key.Dispose() }
 $base.Dispose()
 Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-if ($removed) { exit 0 } else { exit 1 }
+exit 0
 '@
     return $payload.Replace('__SID__', $Sid).Replace('__TASK__', $TaskName)
 }
@@ -271,13 +280,18 @@ try {
     $taskName = Register-DemoteTask -Sid $user.Sid -RunAt $runAt
     Write-Log "Demote task '$taskName' scheduled for $runAt."
 } catch {
-    # Never leave someone admin without a removal scheduled.
-    Write-Log "Setup failed: $($_.Exception.Message). Rolling back." 'ERROR'
-    if ($added -and -not (Remove-LocalAdminBySid -Sid $user.Sid)) {
+    # Fail closed: remove admin now. On a renewal the old one-time task may
+    # already have run and skipped (it saw the new expiry), so nothing else
+    # would remove it.
+    Write-Log "Setup failed: $($_.Exception.Message). Removing admin." 'ERROR'
+    $removed = -not ($added -or $wasAdmin) -or (Remove-LocalAdminBySid -Sid $user.Sid)
+    if (-not $removed) {
         Write-Log "Rollback could not remove $($user.FullName) from Administrators. The policy will remove it." 'ERROR'
     }
-    try { Set-GrantExpiry -Sid $user.Sid -ExpiresAt $(if ($previousGrant -gt $now) { $previousGrant } else { 0 }) }
-    catch { Write-Log "Could not restore the grant record: $($_.Exception.Message)" 'ERROR' }
+    try { Set-GrantExpiry -Sid $user.Sid -ExpiresAt 0 }
+    catch { Write-Log "Could not clear the grant record: $($_.Exception.Message)" 'ERROR' }
+    # Keep any existing task if removal failed: it still retries the removal.
+    if ($removed) { Unregister-ScheduledTask -TaskName "$TaskPrefix $($user.Sid)" -Confirm:$false -ErrorAction SilentlyContinue }
     exit 1
 }
 
