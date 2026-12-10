@@ -3805,6 +3805,7 @@ This activity contains the following fields:
 - "fleet_id": The ID of the fleet to which this software was added. `null` if it was added to no fleet.
 - "self_service": Whether the software is available for installation by the end user.
 - "software_title_id": ID of the added software title.
+- "software_display_name": Custom name that's displayed in the UI. Empty ("") when not set.
 - "labels_include_any": Target hosts that have any label in the array.
 - "labels_exclude_any": Target hosts that don't have any label in the array.
 
@@ -3818,6 +3819,7 @@ This activity contains the following fields:
   "fleet_id": 123,
   "self_service": true,
   "software_title_id": 2234,
+  "software_display_name": "Crowdstrike Falcon",
   "labels_include_any": [
     {
       "name": "Engineering",
@@ -3883,6 +3885,7 @@ This activity contains the following fields:
 - "fleet_name": Name of the fleet to which this software was added. `null` if it was added to no fleet.
 - "fleet_id": The ID of the fleet to which this software was added. `null` if it was added to no fleet.
 - "self_service": Whether the software was available for installation by the end user.
+- "software_display_name": Custom name that's displayed in the UI as of the time of delete. Empty ("") when not set.
 - "labels_include_any": Target hosts that have any label in the array.
 - "labels_exclude_any": Target hosts that don't have any label in the array.
 
@@ -3896,6 +3899,7 @@ This activity contains the following fields:
   "fleet_id": 123,
   "self_service": true,
   "software_icon_url": "",
+  "software_display_name": "Crowdstrike Falcon",
   "labels_include_any": [
     {
       "name": "Engineering",
@@ -3916,6 +3920,7 @@ Generated when an App Store app is added to Fleet.
 This activity contains the following fields:
 - "software_title": Name of the App Store app.
 - "software_title_id": ID of the added software title.
+- "software_display_name": Custom name that's displayed in the UI. Empty ("") when not set.
 - "app_store_id": ID of the app on the Apple App Store or Google Play.
 - "platform": Platform of the app (`android`, `darwin`, `ios`, or `ipados`).
 - "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play apps.
@@ -3939,6 +3944,7 @@ This activity contains the following fields:
 {
   "software_title": "Slack",
   "software_title_id": 123,
+  "software_display_name": "Slack (work)",
   "app_store_id": "618783545",
   "platform": "ios",
   "vpp_token": {
