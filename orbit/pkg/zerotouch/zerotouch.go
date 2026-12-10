@@ -421,13 +421,12 @@ func (r *Runner) Run(cfg *fleet.OrbitConfig) error {
 }
 
 // FleetWontHold tells the runner what a config without zero-touch would: Fleet refused the enrollment until the end user
-// authenticates, which it never asks of a host it holds, so no config comes.
+// authenticates, which it never asks of a host it holds, so no config comes. A config from before, when Fleet held the host,
+// no longer applies: the host was deleted in Fleet.
 func (r *Runner) FleetWontHold() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.configReceived {
-		r.config, r.configReceived = nil, true
-	}
+	r.config, r.configReceived = nil, true
 }
 
 func (r *Runner) currentConfig() (*fleet.OrbitWindowsZeroTouch, bool) {

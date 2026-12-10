@@ -1473,10 +1473,10 @@ func orbitAction(c *cli.Context) error {
 		// The end user signs in on the sign-in screen instead, and a browser would open over Windows setup.
 		if zeroTouchHoldsSignInScreen(windowsZeroTouch, released) {
 			log.Debug().Msg("windows zero-touch holds the sign-in screen, not opening a browser for end user authentication")
-			return nil
+			return fleetclient.ErrSSOWindowNotOpened
 		}
-		err = openBrowserWindow(fleetURL + "/mdm/sso?initiator=" + fleet.SSOInitiatorOrbitSetupExperience + "&host_uuid=" + orbitHostInfo.HardwareUUID)
-		if err != nil {
+		if err := openBrowserWindow(fleetURL + "/mdm/sso?initiator=" + fleet.SSOInitiatorOrbitSetupExperience + "&host_uuid=" +
+			orbitHostInfo.HardwareUUID); err != nil {
 			return fmt.Errorf("opening browser: %w", err)
 		}
 		return nil

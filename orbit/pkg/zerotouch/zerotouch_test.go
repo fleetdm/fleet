@@ -577,6 +577,35 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 				return h
 			}
 
+			t.Run("during Windows setup", func(t *testing.T) {
+				h := newHarness(t)
+				require.NoError(t, os.MkdirAll(h.components, 0o700))
+				h.step()
+				tc.tell(h)
+				h.step()
+				require.Equal(t, PhasePreparing, h.phase())
+				require.False(t, h.runner.SignInScreenReleased())
+				require.False(t, h.sys.removed)
+				h.sys.inSetup, h.sys.signInScreenUp = false, true
+				h.step()
+				h.step()
+				require.Equal(t, PhaseSignIn, h.phase())
+				require.Empty(t, h.viewConfig().URL, "the waiting page")
+			})
+
+			t.Run("held, then deleted in Fleet", func(t *testing.T) {
+				h := newHarness(t)
+				h.toSignIn()
+				h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: signInURL})
+				h.step()
+				require.Equal(t, signInURL, h.viewConfig().URL)
+				tc.tell(h)
+				h.step()
+				require.Equal(t, PhaseSignIn, h.phase())
+				require.Empty(t, h.viewConfig().URL, "a sign-in would fail for a host Fleet no longer holds")
+				require.False(t, h.runner.SignInScreenReleased())
+			})
+
 			t.Run("IT deletes the host", func(t *testing.T) {
 				h := wait(t)
 				// fleetd enrolls again and Fleet holds it.
