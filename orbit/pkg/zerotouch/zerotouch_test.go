@@ -504,8 +504,8 @@ func TestRunnerCanceled(t *testing.T) {
 	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: signInURL})
 	h.step()
 
-	// Before the IdP sign-in, nobody could sign in without the gate, so it waits until the hold resumes (Windows MDM turned
-	// back on, or Premium again).
+	// Before the IdP sign-in, nobody could sign in without the gate, so it waits until the hold resumes: Windows MDM turned
+	// back on, or Premium again, in a fleet that requires end user authentication.
 	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
 	h.step()
 	require.Equal(t, PhaseSignIn, h.phase())
@@ -569,6 +569,7 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 				h.step()
 				require.Equal(t, PhaseSignIn, h.phase())
 				require.Empty(t, h.viewConfig().URL, "the waiting page")
+				require.Equal(t, statusWaiting, h.signInState().Status)
 				require.False(t, h.runner.SignInScreenReleased())
 				require.False(t, h.runner.OsqueryMayStart(), "osquery enrolling first would keep Fleet from holding the host")
 				require.False(t, h.sys.removed)
@@ -580,17 +581,33 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 			t.Run("during Windows setup", func(t *testing.T) {
 				h := newHarness(t)
 				require.NoError(t, os.MkdirAll(h.components, 0o700))
+				h.sys.consoleUser = `DESKTOP-1\defaultuser0`
 				h.step()
 				tc.tell(h)
 				h.step()
 				require.Equal(t, PhasePreparing, h.phase())
 				require.False(t, h.runner.SignInScreenReleased())
 				require.False(t, h.sys.removed)
-				h.sys.inSetup, h.sys.signInScreenUp = false, true
+				h.sys.inSetup, h.sys.signInScreenUp, h.sys.consoleUser = false, true, ""
 				h.step()
 				h.step()
 				require.Equal(t, PhaseSignIn, h.phase())
 				require.Empty(t, h.viewConfig().URL, "the waiting page")
+			})
+
+			t.Run("someone signed in during Windows setup", func(t *testing.T) {
+				h := newHarness(t)
+				require.NoError(t, os.MkdirAll(h.components, 0o700))
+				h.step()
+				// For example an Entra user after Autopilot: the device has an account without zero-touch.
+				h.sys.inSetup, h.sys.consoleUser = false, `AzureAD\JaneDoe`
+				tc.tell(h)
+				h.step()
+				require.Equal(t, PhaseDone, h.phase())
+				require.True(t, h.runner.SignInScreenReleased())
+				require.True(t, h.runner.OsqueryMayStart())
+				require.True(t, h.step())
+				require.True(t, h.sys.removed)
 			})
 
 			t.Run("held, then deleted in Fleet", func(t *testing.T) {
@@ -613,6 +630,7 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 				h.step()
 				require.Equal(t, PhaseSignIn, h.phase())
 				require.Equal(t, signInURL, h.viewConfig().URL)
+				require.Equal(t, statusSignIn, h.signInState().Status)
 				require.True(t, h.runner.OsqueryMayStart())
 				require.True(t, h.newRunner().OsqueryMayStart(), "after a restart too")
 			})

@@ -106,8 +106,9 @@ type State struct {
 	// SetupElapsed is how long setup had run when last saved. Each run counts on its monotonic clock, not the wall clock,
 	// which can jump on a new device, for example at its first time sync after a restart.
 	SetupElapsed time.Duration `json:"setup_elapsed,omitempty"`
-	// EndedEarly is set when setup ended before the end user's first sign-in, without Ctrl+Shift+X: Fleet canceled it, Fleet
-	// doesn't hold the host, or the sign-in screen can't work on this device.
+	// EndedEarly is set when setup ended before the end user's first sign-in, without Ctrl+Shift+X: the host was deleted in Fleet
+	// after the IdP sign-in, Fleet doesn't hold a host someone already signed in to, or the sign-in screen can't work on this
+	// device.
 	EndedEarly bool `json:"ended_early,omitempty"`
 	// BrokeOut is set when someone pressed Ctrl+Shift+X at the sign-in screen. Fleet isn't told: anyone holding the device can
 	// press it.
@@ -121,7 +122,7 @@ type State struct {
 	// SetupAccountDeleted is set once the account from unattend.xml is gone, after Windows setup.
 	SetupAccountDeleted bool `json:"setup_account_deleted,omitempty"`
 	// FleetHeld is set once Fleet's config showed this host's zero-touch setup, so the MDM enrollment is moved to SYSTEM
-	// also while Fleet can't be reached.
+	// also while Fleet can't be reached, and osquery starts.
 	FleetHeld bool `json:"fleet_held,omitempty"`
 	// Finished is set once nothing is left to do.
 	Finished bool `json:"finished,omitempty"`
@@ -475,7 +476,10 @@ func (r *Runner) step(now time.Time) (bool, error) {
 
 	if r.state.Phase != PhaseDone {
 		canceled := cfg != nil && cfg.Status == fleet.WindowsZeroTouchCanceled
-		notHeld := (canceled || (received && cfg == nil)) && (r.state.Phase == PhasePreparing || r.state.Phase == PhaseSignIn)
+		// Someone signed in during Windows setup, for example an Entra user after Autopilot, has an account without zero-touch.
+		user := r.sys.ConsoleUser()
+		notHeld := (canceled || (received && cfg == nil)) && (r.state.Phase == PhasePreparing || r.state.Phase == PhaseSignIn) &&
+			(user == "" || setupOrFleetAccount(user))
 		if notHeld && !r.notHeld {
 			log.Info().Bool("canceled", canceled).
 				Msg("windows zero-touch: Fleet doesn't hold this host, waiting at the sign-in screen")
@@ -488,8 +492,8 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		case notHeld:
 			// Fleet doesn't hold the host (for example one it knows from an earlier install), or canceled the hold (Windows
 			// MDM turned off, or Premium ended). The setup account is already retired, so taking the gate down would leave
-			// no account to sign in with. The sign-in comes back once Fleet holds the host: after IT deletes it there, or
-			// turns MDM back on.
+			// no account to sign in with. The sign-in comes back once Fleet holds the host: after IT deletes a host it never
+			// held, or turns MDM back on in a fleet that requires end user authentication.
 			cfg = nil
 		case canceled:
 			log.Info().Msg("windows zero-touch: canceled in Fleet")
@@ -593,13 +597,14 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 	switch {
 	case cfg == nil || cfg.Status == fleet.WindowsZeroTouchAwaitingSignIn:
 		view := ViewConfig{AllowedOrigins: r.allowedOrigins(cfg)}
+		status := statusWaiting
 		if cfg != nil {
-			view.URL = cfg.SignInURL
+			view.URL, status = cfg.SignInURL, statusSignIn
 		}
 		if err := r.writeViewConfig(view); err != nil {
 			return err
 		}
-		if err := r.writeSignInState(SignInState{Phase: PhaseSignIn, Status: statusSignIn}); err != nil {
+		if err := r.writeSignInState(SignInState{Phase: PhaseSignIn, Status: status}); err != nil {
 			return err
 		}
 		return r.keepBroker()
@@ -1192,6 +1197,8 @@ var brokerExitWait = 15 * time.Second
 
 // Status texts the credential provider shows under Fleet's tile while the password fields are hidden.
 const (
+	// The view's waiting page says the same.
+	statusWaiting     = "Getting this computer ready. If this takes more than a few minutes, contact your IT team."
 	statusSignIn      = "Sign in with your company account to set up this computer."
 	statusSetup       = "Setting up this computer. This can take a few minutes."
 	statusSetupFailed = "Setup couldn't finish. Contact your IT team."

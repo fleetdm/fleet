@@ -26,7 +26,7 @@ func newGatedSubsystem(name string, s subSystem, ready func() bool, interval tim
 
 func (g *gatedSubsystem) Execute() error {
 	if !g.ready() {
-		log.Info().Msgf("%s waits for orbit to enroll or zero-touch to end", g.name)
+		log.Info().Msgf("%s waits for Fleet to hold the host or zero-touch to end", g.name)
 		ticker := time.NewTicker(g.interval)
 		defer ticker.Stop()
 		for !g.ready() {
