@@ -1,0 +1,14 @@
+{
+  "name": "Notepad3",
+  "slug": "notepad3/windows",
+  "package_identifier": "Rizonesoft.Notepad3",
+  "unique_identifier": "Notepad3",
+  "program_publisher": "Rizonesoft.com",
+  "fuzzy_match_name": "Notepad3 (x64) %",
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/notepad3_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/notepad3_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

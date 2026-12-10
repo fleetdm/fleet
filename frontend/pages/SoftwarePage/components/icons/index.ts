@@ -47,6 +47,7 @@ import CreativeCloud from "./png/AdobeCreativeCloud.png";
 import AdobeDigitalEditions45 from "./png/AdobeDigitalEditions45.png";
 import AdobeDngConverter from "./png/AdobeDngConverter.png";
 import AdvancedInstaller from "./png/AdvancedInstaller.png";
+import AdvancedIpScanner from "./png/AdvancedIpScanner.png";
 import AdvancedRenamer from "./png/AdvancedRenamer.png";
 import Affinity from "./png/Affinity.png";
 import AffinityDesigner1 from "./png/AffinityDesigner1.png";
@@ -85,6 +86,7 @@ import AmazonWorkspaces from "./png/AmazonWorkspaces.png";
 import Amethyst from "./png/Amethyst.png";
 import Amie from "./png/Amie.png";
 import AndroidStudio from "./png/AndroidStudio.png";
+import AngryIpScanner from "./png/AngryIpScanner.png";
 import Anka from "./png/Anka.png";
 import AnotherRedisDesktopManager from "./png/AnotherRedisDesktopManager.png";
 import Antigravity from "./png/Antigravity.png";
@@ -261,6 +263,7 @@ import CriblEdge from "./png/CriblEdge.png";
 import Crisisgo from "./png/Crisisgo.png";
 import Crossover from "./png/Crossover.png";
 import Cryptomator from "./png/Cryptomator.png";
+import Crystaldiskinfo from "./png/Crystaldiskinfo.png";
 import Crystaldiskmark from "./png/Crystaldiskmark.png";
 import Crystalfetch from "./png/Crystalfetch.png";
 import CubeBrowser from "./png/CubeBrowser.png";
@@ -385,6 +388,7 @@ import EpicGames from "./png/EpicGames.png";
 import Equinox from "./png/Equinox.png";
 import Etrecheckpro from "./png/Etrecheckpro.png";
 import Evernote from "./png/Evernote.png";
+import Everything from "./png/Everything.png";
 import Exifrenamer from "./png/Exifrenamer.png";
 import ExpressVpn from "./png/ExpressVpn.png";
 import Extradock from "./png/Extradock.png";
@@ -439,6 +443,7 @@ import Franz from "./png/Franz.png";
 import Freecad from "./png/Freecad.png";
 import FreeDownloadManager from "./png/FreeDownloadManager.png";
 import Freefilesync from "./png/Freefilesync.png";
+import Freelens from "./png/Freelens.png";
 import Front from "./png/Front.png";
 import Fsmonitor from "./png/Fsmonitor.png";
 import Funter from "./png/Funter.png";
@@ -675,6 +680,7 @@ import Max from "./png/Max.png";
 import Mediainfo from "./png/Mediainfo.png";
 import Meetingbar from "./png/Meetingbar.png";
 import Megasync from "./png/Megasync.png";
+import Meld from "./png/Meld.png";
 import Mellel from "./png/Mellel.png";
 import Melodics from "./png/Melodics.png";
 import Memory from "./png/Memory.png";
@@ -709,6 +715,7 @@ import Mimecast from "./png/Mimecast.png";
 import Mimestream from "./png/Mimestream.png";
 import Mindmac from "./png/Mindmac.png";
 import MindManager from "./png/MindManager.png";
+import Minikube from "./png/Minikube.png";
 import Minisim from "./png/Minisim.png";
 import Minstaller from "./png/Minstaller.png";
 import Miro from "./png/Miro.png";
@@ -766,6 +773,7 @@ import Nordlayer from "./png/Nordlayer.png";
 import Nordpass from "./png/Nordpass.png";
 import NordVpn from "./png/NordVpn.png";
 import NosqlWorkbench from "./png/NosqlWorkbench.png";
+import Notepad3 from "./png/Notepad3.png";
 import Notepadexe from "./png/Notepadexe.png";
 import Notepad from "./png/NotepadPlusPlus.png";
 import Notesnook from "./png/Notesnook.png";
@@ -1113,6 +1121,7 @@ import Taskbar from "./png/Taskbar.png";
 import Teacode from "./png/Teacode.png";
 import Telegram from "./png/Telegram.png";
 import TeleportConnect from "./png/TeleportConnect.png";
+import TeraTerm from "./png/TeraTerm.png";
 import Terminal from "./png/Terminal.png";
 import Termius from "./png/Termius.png";
 import Testfully from "./png/Testfully.png";
@@ -1149,6 +1158,7 @@ import Tradingview from "./png/Tradingview.png";
 import Transfer from "./png/Transfer.png";
 import Transmission from "./png/Transmission.png";
 import Transmit from "./png/Transmit.png";
+import TreesizeFree from "./png/TreesizeFree.png";
 import Trex from "./png/Trex.png";
 import TrezorSuite from "./png/TrezorSuite.png";
 import Tripmode from "./png/Tripmode.png";
@@ -1225,6 +1235,7 @@ import WindowsExporter from "./png/WindowsExporter.png";
 import Windscribe from "./png/Windscribe.png";
 import Windsurf from "./png/Windsurf.png";
 import Winlogbeat from "./png/Winlogbeat.png";
+import Winmerge from "./png/Winmerge.png";
 import Winrar from "./png/Winrar.png";
 import Wins from "./png/Wins.png";
 import Winscp from "./png/Winscp.png";
@@ -1232,6 +1243,7 @@ import Winzip from "./png/Winzip.png";
 import Wireguard from "./png/Wireguard.png";
 import Wireshark from "./png/Wireshark.png";
 import WisprFlow from "./png/WisprFlow.png";
+import Wiztree from "./png/Wiztree.png";
 import WondershareEdrawmax from "./png/WondershareEdrawmax.png";
 import WondershareFilmora from "./png/WondershareFilmora.png";
 import Wordservice from "./png/Wordservice.png";
@@ -1315,6 +1327,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "adobe digital editions": AdobeDigitalEditions45,
   "adobe dng converter": AdobeDngConverter,
   "advanced installer": AdvancedInstaller,
+  "advanced ip scanner": AdvancedIpScanner,
   "advanced renamer": AdvancedRenamer,
   affinity: Affinity,
   "affinity designer": AffinityDesigner1,
@@ -1360,6 +1373,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   amie: Amie,
   "android studio": AndroidStudio,
   androidPlayStore: AndroidPlayStore,
+  "angry ip scanner": AngryIpScanner,
   anka: Anka,
   "another redis desktop manager": AnotherRedisDesktopManager,
   antigravity: Antigravity,
@@ -1547,6 +1561,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   crisisgo: Crisisgo,
   crossover: Crossover,
   cryptomator: Cryptomator,
+  crystaldiskinfo: Crystaldiskinfo,
   crystaldiskmark: Crystaldiskmark,
   crystalfetch: Crystalfetch,
   "cube browser": CubeBrowser,
@@ -1682,6 +1697,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   etcher: BalenaEtcher,
   etrecheck: Etrecheckpro,
   evernote: Evernote,
+  everything: Everything,
   exifrenamer: Exifrenamer,
   expressvpn: ExpressVpn,
   extradock: Extradock,
@@ -1732,6 +1748,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "free download manager": FreeDownloadManager,
   freecad: Freecad,
   freefilesync: Freefilesync,
+  freelens: Freelens,
   front: Front,
   fsmonitor: Fsmonitor,
   funter: Funter,
@@ -1976,6 +1993,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   mediainfo: Mediainfo,
   meetingbar: Meetingbar,
   megasync: Megasync,
+  meld: Meld,
   mellel: Mellel,
   melodics: Melodics,
   "memory cleaner": MemoryCleaner,
@@ -2019,6 +2037,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   mimestream: Mimestream,
   mindmac: Mindmac,
   mindmanager: MindManager,
+  minikube: Minikube,
   minisim: Minisim,
   minstaller: Minstaller,
   miro: Miro,
@@ -2086,6 +2105,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "nota gyazo gif": Gyazo,
   "notepad++": Notepad,
   "notepad.exe": Notepadexe,
+  notepad3: Notepad3,
   notesnook: Notesnook,
   notesollama: Notesollama,
   notion: Notion,
@@ -2450,6 +2470,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   teleport: TeleportConnect,
   "teleport connect": TeleportConnect,
   "teleport suite": TeleportConnect,
+  "tera term": TeraTerm,
   "teradici pcoip software client for macos": Pcoipclient,
   terminal: Terminal,
   termius: Termius,
@@ -2486,6 +2507,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   transfer: Transfer,
   transmission: Transmission,
   transmit: Transmit,
+  "treesize free": TreesizeFree,
   trex: Trex,
   "trezor suite": TrezorSuite,
   tripmode: Tripmode,
@@ -2573,6 +2595,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   windscribe: Windscribe,
   windsurf: Windsurf,
   winlogbeat: Winlogbeat,
+  winmerge: Winmerge,
   winrar: Winrar,
   wins: Wins,
   winscp: Winscp,
@@ -2580,6 +2603,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   wireguard: Wireguard,
   wireshark: Wireshark,
   "wispr flow": WisprFlow,
+  wiztree: Wiztree,
   "wondershare filmora": WondershareFilmora,
   wordservice: Wordservice,
   workflowy: Workflowy,
