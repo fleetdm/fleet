@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"github.com/crewjam/saml"
 	"github.com/fleetdm/fleet/v4/server"
@@ -25,6 +26,19 @@ func DestinationURL(idpMetadata *saml.EntityDescriptor) (string, error) {
 		}
 	}
 	return "", errors.New("IDP does not support redirect binding")
+}
+
+// SignInDestinationURL is DestinationURL for a sign-in that must reach the IdP: the metadata parser checks only the endpoint's
+// scheme, so it also requires a host.
+func SignInDestinationURL(idpMetadata *saml.EntityDescriptor) (string, error) {
+	signIn, err := DestinationURL(idpMetadata)
+	if err != nil {
+		return "", err
+	}
+	if u, err := url.Parse(signIn); err != nil || u.Host == "" {
+		return "", fmt.Errorf("sign-in endpoint %q has no host", signIn)
+	}
+	return signIn, nil
 }
 
 // CreateAuthorizationRequest creates a new SAML AuthnRequest and creates a new session in sessionStore.

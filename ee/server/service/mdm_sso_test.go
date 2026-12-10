@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/WatchBeam/clock"
@@ -454,7 +455,8 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 		zeroTouchHost *fleet.WindowsZeroTouchHost
 		token         string
 		idpConfigured bool
-		badMetadata   bool
+		// metadata replaces the IdP's metadata when set.
+		metadata string
 		// prompted is whether Fleet asked the host's end user to sign in at orbit enrollment.
 		prompted bool
 		// longSession is whether the sign-in gets the zero-touch session length instead of the configured one.
@@ -486,30 +488,26 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 		{name: "a prompt still starts the sign-in once the hold ended", zeroTouchHost: settingUp, idpConfigured: true, prompted: true},
 		{
 			name: "no IdP gets its own error once the token checks out", zeroTouchHost: held, token: token,
-			wantErr: func(t *testing.T, err error) {
-				var noIdP *fleet.WindowsZeroTouchNoIdPError
-				require.ErrorAs(t, err, &noIdP)
-				require.Equal(t, http.StatusConflict, noIdP.StatusCode())
-			},
+			wantErr: requireSignInStartError(fleet.WindowsZeroTouchIdPNotConfigured, http.StatusConflict),
 		},
 		{
-			name: "an IdP that can't start the sign-in isn't reported as missing", zeroTouchHost: held, token: token, idpConfigured: true,
-			badMetadata: true,
-			wantErr: func(t *testing.T, err error) {
-				var noIdP *fleet.WindowsZeroTouchNoIdPError
-				require.NotErrorAs(t, err, &noIdP)
-				var authFailed *fleet.AuthFailedError
-				require.NotErrorAs(t, err, &authFailed)
-			},
+			name: "metadata that doesn't parse makes the IdP unavailable", zeroTouchHost: held, token: token, idpConfigured: true,
+			metadata: "not metadata",
+			wantErr:  requireSignInStartError(fleet.WindowsZeroTouchIdPUnavailable, http.StatusBadRequest),
 		},
 		{
-			name: "no IdP without a token stays a bad request", prompted: true,
-			wantErr: func(t *testing.T, err error) {
-				var noIdP *fleet.WindowsZeroTouchNoIdPError
-				require.NotErrorAs(t, err, &noIdP)
-				var badRequest *fleet.BadRequestError
-				require.ErrorAs(t, err, &badRequest)
-			},
+			name: "metadata with no HTTP-Redirect endpoint makes the IdP unavailable", zeroTouchHost: held, token: token, idpConfigured: true,
+			metadata: strings.ReplaceAll(mdmSSOTestMetadata, "HTTP-Redirect", "HTTP-POST"),
+			wantErr:  requireSignInStartError(fleet.WindowsZeroTouchIdPUnavailable, http.StatusBadRequest),
+		},
+		{
+			name: "an HTTP-Redirect endpoint with no host makes the IdP unavailable", zeroTouchHost: held, token: token, idpConfigured: true,
+			metadata: strings.ReplaceAll(mdmSSOTestMetadata, "https://idp.example.com/sso", "https:///sso"),
+			wantErr:  requireSignInStartError(fleet.WindowsZeroTouchIdPUnavailable, http.StatusBadRequest),
+		},
+		{
+			name: "no IdP without a token stays a bad request with the reason", prompted: true,
+			wantErr: requireSignInStartError(fleet.WindowsZeroTouchIdPNotConfigured, http.StatusBadRequest),
 		},
 		{
 			name: "a wrong token with no IdP doesn't say whether the host waits", zeroTouchHost: held, token: "wrong",
@@ -519,8 +517,8 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			appConfig := mdmSSOTestAppConfig("https://fleet.example.com", tc.idpConfigured)
-			if tc.badMetadata {
-				appConfig.MDM.EndUserAuthentication.Metadata = "not metadata"
+			if tc.metadata != "" {
+				appConfig.MDM.EndUserAuthentication.Metadata = tc.metadata
 			}
 			svc, ds := newMDMSSOTestService(t, appConfig, config.TestConfig())
 			if tc.prompted {
@@ -549,6 +547,49 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 			}
 			require.Equal(t, int(wantSession.Seconds()), sessionSeconds)
 		})
+	}
+}
+
+// The IdP checks apply to every end user sign-in, not only the zero-touch one.
+func TestInitiateMDMSSOStartErrorsForOtherInitiators(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		idpConfigured bool
+		metadata      string
+		wantReason    fleet.WindowsZeroTouchSignInError
+	}{
+		{name: "no IdP", wantReason: fleet.WindowsZeroTouchIdPNotConfigured},
+		{name: "metadata that doesn't parse", idpConfigured: true, metadata: "not metadata", wantReason: fleet.WindowsZeroTouchIdPUnavailable},
+		{
+			name: "an HTTP-Redirect endpoint with no host", idpConfigured: true,
+			metadata:   strings.ReplaceAll(mdmSSOTestMetadata, "https://idp.example.com/sso", "https:///sso"),
+			wantReason: fleet.WindowsZeroTouchIdPUnavailable,
+		},
+	} {
+		for _, initiator := range []string{fleet.SSOInitiatorAppleMDMSSO, fleet.SSOInitiatorAccountDrivenEnroll} {
+			t.Run(tc.name+" "+initiator, func(t *testing.T) {
+				appConfig := mdmSSOTestAppConfig("https://fleet.example.com", tc.idpConfigured)
+				if tc.metadata != "" {
+					appConfig.MDM.EndUserAuthentication.Metadata = tc.metadata
+				}
+				svc, _ := newMDMSSOTestService(t, appConfig, config.TestConfig())
+				deviceInfo := &fleet.MDMAppleMachineInfo{Serial: "SERIAL1", UDID: "udid-1"}
+
+				_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), initiator, "", "", "", deviceInfo)
+				require.Empty(t, idpURL)
+				requireSignInStartError(tc.wantReason, http.StatusBadRequest)(t, err)
+			})
+		}
+	}
+}
+
+func requireSignInStartError(reason fleet.WindowsZeroTouchSignInError, status int) func(t *testing.T, err error) {
+	return func(t *testing.T, err error) {
+		t.Helper()
+		var startErr *fleet.SSOSignInStartError
+		require.ErrorAs(t, err, &startErr)
+		require.Equal(t, reason, startErr.Reason)
+		require.Equal(t, status, startErr.StatusCode())
 	}
 }
 
