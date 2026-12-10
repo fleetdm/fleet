@@ -76,14 +76,38 @@ const WindowsZeroTouchSetupWindow = 24 * time.Hour
 const WindowsZeroTouchNoIdPMessage = "Your IT team needs to connect an identity provider (IdP) in Fleet before you can sign in. Once they do, " +
 	"select Sign in again."
 
-// WindowsZeroTouchNoIdPError is returned when a held host's end user starts the sign-in and no IdP is connected. Its own status
-// lets the sign-in page tell it from other failures. It's returned only after the host's sign-in token checked out, so it doesn't
-// reveal anything about other hosts.
-type WindowsZeroTouchNoIdPError struct{}
+// SSOSignInStartError is returned when an end user's IdP sign-in can't start for a reason the sign-in page has its own text for.
+// The response carries Reason as sign_in_error, the value fleetd gets in its config, beside the usual message. Returned only once
+// the request's host checks passed, so it says nothing about other hosts.
+type SSOSignInStartError struct {
+	Reason  WindowsZeroTouchSignInError
+	Message string
+	// Status defaults to 400.
+	Status      int
+	InternalErr error
+}
 
-func (e *WindowsZeroTouchNoIdPError) Error() string { return WindowsZeroTouchNoIdPMessage }
+func (e *SSOSignInStartError) Error() string { return e.Message }
 
-func (e *WindowsZeroTouchNoIdPError) StatusCode() int { return http.StatusConflict }
+func (e *SSOSignInStartError) StatusCode() int {
+	if e.Status != 0 {
+		return e.Status
+	}
+	return http.StatusBadRequest
+}
+
+// Internal keeps the cause, which can describe the IdP's metadata, out of the response.
+func (e *SSOSignInStartError) Internal() string {
+	if e.InternalErr != nil {
+		return e.InternalErr.Error()
+	}
+	return ""
+}
+
+// Unwrap returns a slice, like BadRequestError, so this stays the root cause the error encoder matches on.
+func (e *SSOSignInStartError) Unwrap() []error { return []error{e.InternalErr} }
+
+func (e *SSOSignInStartError) IsClientError() bool { return true }
 
 // OrbitWindowsZeroTouch is what fleetd gets in its config for a zero-touch host.
 type OrbitWindowsZeroTouch struct {
