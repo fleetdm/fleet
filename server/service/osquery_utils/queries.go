@@ -1075,14 +1075,6 @@ func withCachedUsers(query string) string {
 // an Entra-joined or Entra-registered device; its subject is the Entra device ID.
 const entraDeviceCertIssuerLike = "net + windows + MS-Organization-Access%"
 
-// windowsEntraIDDetails holds the query and ingestion function for Windows for Microsoft "Conditional access" feature.
-var windowsEntraIDDetails = DetailQuery{
-	// The query ingests Entra's Device ID of Windows devices that logged in to Entra via "Access work or school".
-	Query:            "SELECT subject AS device_id FROM certificates WHERE issuer LIKE '" + entraDeviceCertIssuerLike + "' LIMIT 1;",
-	Platforms:        []string{"windows"},
-	DirectIngestFunc: directIngestEntraIDDetails,
-}
-
 // windowsEntraJoinUser reads the UPN of the user who joined the device to Entra, so
 // agent-only Windows hosts get IdP vitals without an end user authentication prompt.
 // The datastore ignores it for hosts enrolled in Fleet MDM, which receive profiles and
@@ -1995,8 +1987,14 @@ var SoftwareOverrideQueries = map[string]DetailQuery{
 	// registry Uninstall entries (invisible to the osquery programs table). Scans at depth 0
 	// (Vendor\app.exe) and depth 1 (Vendor\Subfolder\app.exe), excluding WindowsApps (already
 	// covered by the programs table). Deduplication against programs entries is handled server-side
-	// via SoftwareProcessResults. Also enables detection of Windows Defender (MsMpEng.exe) which
-	// does not create registry entries (#42878).
+	// via SoftwareProcessResults.
+	//
+	// Windows Defender (MsMpEng.exe) has no registry entries either. Its copy in Program Files is the
+	// in-box one, which platform updates don't replace: they install each version under
+	// C:\ProgramData\Microsoft\Windows Defender\Platform\<version> and leave older folders behind
+	// for rollback. So the Windows Defender folder is skipped, and the second SELECT reports the
+	// MsMpEng.exe that the WinDefend service's image path points to. The path is read from the
+	// registry because the services table lists every service to find one.
 	"windows_program_files_scan": {
 		Description: "A software override query[^1] to detect Windows software installed to Program Files without registry entries.",
 		Platforms:   []string{"windows"},
@@ -2011,7 +2009,23 @@ WHERE (
     path LIKE 'C:\Program Files\%\%.exe'
     OR path LIKE 'C:\Program Files\%\%\%.exe'
   )
-  AND path NOT LIKE 'C:\Program Files\WindowsApps\%'`,
+  AND path NOT LIKE 'C:\Program Files\WindowsApps\%'
+  AND path NOT LIKE 'C:\Program Files\Windows Defender\%'
+UNION ALL
+SELECT
+  f.path,
+  f.filename,
+  f.file_version,
+  f.product_version,
+  f.size
+FROM registry r
+CROSS JOIN file f
+WHERE r.key = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\WinDefend'
+  AND r.name = 'ImagePath'
+  AND f.path = CASE
+    WHEN substr(r.data, 1, 1) = '"' THEN substr(r.data, 2, instr(substr(r.data, 2), '"') - 1)
+    ELSE r.data
+  END`,
 		SoftwareProcessResults: processProgramFilesScan,
 	},
 }
@@ -2199,7 +2213,6 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 type programFilesScanExclusion struct {
 	dir        string // folder under Program Files, lowercase
 	filePrefix string // file name prefix, lowercase
-	except     string // file name that is still reported, lowercase
 }
 
 var programFilesScanExclusions = []programFilesScanExclusion{
@@ -2207,8 +2220,6 @@ var programFilesScanExclusions = []programFilesScanExclusion{
 
 	// Folders Windows itself installs under Program Files. Their executables are parts of the OS.
 	{dir: `internet explorer`},
-	// MsMpEng.exe stands for Windows Defender, which has no uninstall entry.
-	{dir: `windows defender`, except: "msmpeng.exe"},
 	{dir: `windows defender advanced threat protection`},
 	{dir: `windows mail`},
 	{dir: `windows media player`},
@@ -2239,9 +2250,6 @@ func skipProgramFilesScanExe(filename string, dirs []string) bool {
 			continue
 		}
 		if !strings.HasPrefix(filename, rule.filePrefix) {
-			continue
-		}
-		if rule.except != "" && filename == rule.except {
 			continue
 		}
 		return true
@@ -2561,36 +2569,6 @@ func generateBatteryHealth(ctx context.Context, row map[string]string, logger *s
 	}
 
 	return batteryStatusGood, count, nil
-}
-
-func directIngestEntraIDDetails(
-	ctx context.Context,
-	logger *slog.Logger,
-	host *fleet.Host,
-	ds fleet.Datastore,
-	rows []map[string]string,
-) error {
-	if len(rows) == 0 {
-		// Device maybe hasn't logged in to Entra ID yet.
-		return nil
-	}
-	// Results are matched to detail queries by name only, and macOS hosts must prove their device ID
-	// with an Entra-signed token instead.
-	if host.Platform != "windows" {
-		return ctxerr.New(ctx, "Entra ID device_id is only accepted from Windows hosts")
-	}
-	row := rows[0]
-
-	deviceID := row["device_id"]
-	if deviceID == "" {
-		return ctxerr.New(ctx, "empty Entra ID device_id")
-	}
-
-	// The user principal name isn't reported on Windows.
-	if _, err := ds.CreateHostConditionalAccessStatus(ctx, host.ID, deviceID, "", false); err != nil {
-		return ctxerr.Wrap(ctx, err, "failed to create host conditional access status")
-	}
-	return nil
 }
 
 func directIngestEntraJoinUser(
@@ -3118,9 +3096,9 @@ var (
 			},
 		},
 		{
-			// Windows Defender's service executable (MsMpEng.exe) is installed under
-			// C:\Program Files\Windows Defender without registry Uninstall entries.
-			// Map it to a user-friendly name for software inventory. (#42878)
+			// Windows Defender's service executable (MsMpEng.exe), reported by
+			// windows_program_files_scan because Defender has no registry Uninstall entries.
+			// Map it to a user-friendly name for software inventory.
 			matches: func(s *fleet.Software) bool {
 				return s.Source == "programs" &&
 					strings.EqualFold(s.Name, "MsMpEng.exe")
@@ -4494,16 +4472,11 @@ var tpmPINQueries = map[string]DetailQuery{
 
 //go:generate go run gen_queries_doc.go "../../../docs/Contributing/host-vitals/understanding-host-vitals.md"
 
-type Integrations struct {
-	ConditionalAccessMicrosoft bool
-}
-
 func GetDetailQueries(
 	ctx context.Context,
 	fleetConfig config.FleetConfig,
 	appConfig *fleet.AppConfig,
 	features *fleet.Features,
-	integrations Integrations,
 	teamMDMConfig *fleet.TeamMDM,
 ) map[string]DetailQuery {
 	generatedMap := make(map[string]DetailQuery)
@@ -4575,10 +4548,6 @@ func GetDetailQueries(
 				}
 			}
 		}
-	}
-
-	if integrations.ConditionalAccessMicrosoft {
-		generatedMap["conditional_access_microsoft_device_id_windows"] = windowsEntraIDDetails
 	}
 
 	// IdP host vitals and AI agent sessions are premium features.

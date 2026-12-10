@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.56",
+      "version": "1.58",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.knollsoft.Hyperkey';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.knollsoft.Hyperkey' AND version_compare(bundle_short_version, '1.56') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.knollsoft.Hyperkey' AND version_compare(bundle_short_version, '1.58') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.knollsoft.Hyperkey' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://hyperkey.app/downloads/Hyperkey1.56.dmg",
+      "installer_url": "https://hyperkey.app/downloads/Hyperkey1.58.dmg",
       "install_script_ref": "7f4abcdc",
       "uninstall_script_ref": "e9ed5666",
-      "sha256": "5be4f3abb629688795aa87ac6490c1a693b140847bbf36d38362fac97dfb7f1e",
+      "sha256": "b90d7fa8b7f3aeab44ae4b57f26e501dda5e64b7ec12a3abc23bf7cfb92c538e",
       "default_categories": [
         "Productivity"
       ]

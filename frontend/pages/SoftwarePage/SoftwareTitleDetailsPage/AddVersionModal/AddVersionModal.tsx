@@ -14,6 +14,7 @@ import { IAppStoreAppVersion, isMsStoreApp } from "interfaces/software";
 import CategoriesEndUserExperienceModal from "pages/SoftwarePage/components/modals/CategoriesEndUserExperienceModal";
 import {
   buildLabelsForPayload,
+  routeConfigurationError,
   routeVersionNameError,
 } from "pages/SoftwarePage/helpers";
 import labelsAPI, { getCustomLabels } from "services/entities/labels";
@@ -95,6 +96,7 @@ const AddVersionModal = ({
     getTextFieldProps,
     commitFields,
     getError,
+    setFieldError,
     handleSubmit,
     isSubmitting,
   } = useFormValidation<IVersionFormData>({
@@ -173,11 +175,20 @@ const AddVersionModal = ({
       });
       onSuccess();
     } catch (e) {
-      routeVersionNameError(
-        e,
-        setServerErrors,
-        "Couldn't add. Please try again."
-      );
+      if (
+        !routeConfigurationError(
+          e,
+          "Couldn't add.",
+          isIPadOrIPhone(appStore.platform),
+          (msg) => setFieldError("configuration", msg, { fromServer: true })
+        )
+      ) {
+        routeVersionNameError(
+          e,
+          setServerErrors,
+          "Couldn't add. Please try again."
+        );
+      }
     }
   };
 

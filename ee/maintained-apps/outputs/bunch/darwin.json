@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.4.19",
+      "version": "1.4.34",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.brettterpstra.Bunch';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.brettterpstra.Bunch' AND version_compare(bundle_short_version, '1.4.19') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.brettterpstra.Bunch' AND version_compare(bundle_short_version, '1.4.34') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.brettterpstra.Bunch' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://brettterpstra.com/updates/bunch/Bunch1.4.19188.dmg",
+      "installer_url": "https://cdn3.brettterpstra.com/updates/bunch/Bunch1.4.34205.dmg",
       "install_script_ref": "a9eaf1d1",
       "uninstall_script_ref": "1c80927a",
-      "sha256": "8755ef0fe80d3aca8d39c8a0b300a23ba90682c7fa2eb5ade40f11ed5722063c",
+      "sha256": "84bb7163e4ebcfb64828b870e2be20ad743999f3993520f78358af6104679abd",
       "default_categories": [
         "Productivity"
       ]

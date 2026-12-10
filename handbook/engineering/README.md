@@ -476,9 +476,9 @@ Step-by-step guides for handling specific situations engineers encounter. Add ne
 
 The following stubs are included only to make links backward compatible.
 
-##### Provide same-day support for major version macOS releases
+##### Provide same-day support for major OS releases
 
-Please see [Fleet supports Apple’s latest operating systems: macOS Tahoe 26, iOS 26, and iPadOS 26](https://fleetdm.com/announcements/fleet-supports-macos-26-tahoe-ios-26-and-ipados-26)
+Please see [Validate support for major OS releases](https://fleetdm.com/handbook/engineering/releases#validate-support-for-major-os-releases).
 
 ##### Draft an engineering-initiated story
 

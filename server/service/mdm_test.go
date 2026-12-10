@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1531,7 +1532,7 @@ func TestMDMWindowsConfigProfileAuthz(t *testing.T) {
 	ds.NewMDMWindowsConfigProfileFunc = func(ctx context.Context, cp fleet.MDMWindowsConfigProfile, usesFleetVars []fleet.FleetVarName) (*fleet.MDMWindowsConfigProfile, error) {
 		return &cp, nil
 	}
-	ds.ListMDMConfigProfilesFunc = func(ctx context.Context, teamID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
+	ds.ListMDMConfigProfilesFunc = func(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 		return nil, nil, nil
 	}
 	ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hostIDs []uint, teamIDs []uint, profileUUIDs []string,
@@ -1569,11 +1570,11 @@ func TestMDMWindowsConfigProfileAuthz(t *testing.T) {
 			checkShouldFail(t, err, tt.shouldFailTeamRead)
 
 			// test authz list config profiles (no team)
-			_, _, err = svc.ListMDMConfigProfiles(ctx, nil, fleet.ListOptions{})
+			_, _, err = svc.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 			checkShouldFail(t, err, tt.shouldFailGlobalRead)
 
 			// test authz list config profiles (team 1)
-			_, _, err = svc.ListMDMConfigProfiles(ctx, ptr.Uint(1), fleet.ListOptions{})
+			_, _, err = svc.ListMDMConfigProfiles(ctx, new(uint(1)), fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 			checkShouldFail(t, err, tt.shouldFailTeamRead)
 
 			// test authz create new profile (no team)
@@ -4349,6 +4350,73 @@ func TestUploadMDMAppleAPNSCertReplacesFileVaultProfile(t *testing.T) {
 	// no activities: the settings didn't change, the FileVault profile is
 	// (re)created as a side effect of turning on Apple MDM
 	require.Equal(t, 0, newActivityCalls)
+}
+
+func TestUploadMDMAppleAPNSCertTopicCheck(t *testing.T) {
+	newCert, apnsKey, err := mysqltest.GenerateTestCertBytes(mdmtesting.NewTestMDMAppleCertTemplate())
+	require.NoError(t, err)
+
+	sameTopicCert, _, err := mysqltest.GenerateTestCertBytes(mdmtesting.NewTestMDMAppleCertTemplate())
+	require.NoError(t, err)
+
+	otherTemplate := mdmtesting.NewTestMDMAppleCertTemplate()
+	otherTemplate.Subject.ExtraNames[0].Value = "com.apple.mgmt.Other"
+	otherTopicCert, _, err := mysqltest.GenerateTestCertBytes(otherTemplate)
+	require.NoError(t, err)
+
+	cases := []struct {
+		name        string
+		currentCert []byte
+		currentErr  error
+		wantErr     string
+	}{
+		{name: "different topic", currentCert: otherTopicCert, wantErr: "This certificate's common name (CN) doesn't match the current one."},
+		{name: "same topic", currentCert: sameTopicCert},
+		{name: "no current certificate", currentErr: newNotFoundError()},
+		{name: "unreadable current certificate", currentCert: []byte("not a certificate")},
+		{name: "error loading current certificate", currentErr: errors.New("connection refused"), wantErr: "connection refused"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{SkipCreateTestUsers: true})
+			ctx = test.UserContext(ctx, test.UserAdmin)
+
+			ds.GetAllMDMConfigAssetsByNameFunc = func(ctx context.Context, assetNames []fleet.MDMAssetName,
+				_ sqlx.QueryerContext,
+			) (map[fleet.MDMAssetName]fleet.MDMConfigAsset, error) {
+				if slices.Contains(assetNames, fleet.MDMAssetAPNSKey) {
+					return map[fleet.MDMAssetName]fleet.MDMConfigAsset{fleet.MDMAssetAPNSKey: {Value: apnsKey}}, nil
+				}
+				if c.currentErr != nil {
+					return nil, c.currentErr
+				}
+				return map[fleet.MDMAssetName]fleet.MDMConfigAsset{fleet.MDMAssetAPNSCert: {Value: c.currentCert}}, nil
+			}
+			ds.DeleteMDMConfigAssetsByNameFunc = func(ctx context.Context, assetNames []fleet.MDMAssetName) error {
+				return nil
+			}
+			ds.InsertMDMConfigAssetsFunc = func(ctx context.Context, assets []fleet.MDMConfigAsset, tx sqlx.ExtContext) error {
+				return nil
+			}
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}}, nil
+			}
+			ds.SaveAppConfigFunc = func(ctx context.Context, info *fleet.AppConfig) error {
+				return nil
+			}
+
+			err := svc.UploadMDMAppleAPNSCert(ctx, bytes.NewReader(newCert))
+			if c.wantErr != "" {
+				require.ErrorContains(t, err, c.wantErr)
+				require.False(t, ds.DeleteMDMConfigAssetsByNameFuncInvoked)
+				require.False(t, ds.InsertMDMConfigAssetsFuncInvoked)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, ds.InsertMDMConfigAssetsFuncInvoked)
+		})
+	}
 }
 
 func TestNewMDMProfilePremiumOnlyAndroid(t *testing.T) {

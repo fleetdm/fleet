@@ -175,7 +175,7 @@ export enum ActivityType {
   CanceledSetupExperience = "canceled_setup_experience",
   EnabledAndroidMdm = "enabled_android_mdm",
   DisabledAndroidMdm = "disabled_android_mdm",
-  EditedAppleAccountProvisioning = "edited_apple_account_provisioning",
+  EditedAccountProvisioning = "edited_account_provisioning",
   ConfiguredMSEntraConditionalAccess = "added_conditional_access_integration_microsoft",
   DeletedMSEntraConditionalAccess = "deleted_conditional_access_integration_microsoft",
   AddedConditionalAccessGoogle = "added_conditional_access_integration_google",
@@ -697,7 +697,7 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   reset_host: "Reset host",
   failed_wipe: "Failed wipe",
   failed_reset: "Failed reset",
-  edited_apple_account_provisioning: "Edited Apple account provisioning",
+  edited_account_provisioning: "Edited account provisioning",
   added_conditional_access_integration_microsoft:
     "Added conditional access integration: Microsoft",
   deleted_conditional_access_integration_microsoft:

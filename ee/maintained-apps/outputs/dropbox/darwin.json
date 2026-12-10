@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "281.4.5455",
+      "version": "282.4.9012",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.getdropbox.dropbox';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.getdropbox.dropbox' AND version_compare(bundle_short_version, '281.4.5455') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.getdropbox.dropbox' AND version_compare(bundle_short_version, '282.4.9012') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.getdropbox.dropbox' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://edge.dropboxstatic.com/dbx-releng/client/Dropbox%20281.4.5455.arm64.dmg",
+      "installer_url": "https://edge.dropboxstatic.com/dbx-releng/client/Dropbox%20282.4.9012.arm64.dmg",
       "install_script_ref": "50db4658",
       "uninstall_script_ref": "dbfd6ff9",
-      "sha256": "b7e6bbf26578f0cd16273252e6df54746a45b28c51df3dc5bca9094d5cb6f750",
+      "sha256": "7451c8b0fdac728c7c6a4399003abdc061c5560dd0d9d2a127ca102fd45631d0",
       "default_categories": [
         "Productivity"
       ]

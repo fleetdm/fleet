@@ -3103,14 +3103,10 @@ SELECT
 	bahr.host_id
 FROM
 	batch_activity_host_results bahr
-LEFT JOIN
-	host_script_results hsr ON bahr.host_execution_id = hsr.execution_id -- I think?
+INNER JOIN
+	upcoming_activities ua ON bahr.host_execution_id = ua.execution_id
 WHERE
 	bahr.batch_execution_id = ?
-AND
-	hsr.canceled = 0
-AND
-	hsr.exit_code IS NULL
 AND
 	bahr.error IS NULL`
 
@@ -3124,6 +3120,20 @@ SET
 	num_canceled = (SELECT COUNT(*) FROM batch_activity_host_results WHERE batch_execution_id = ba.execution_id)
 WHERE
 	ba.execution_id = ?`
+
+	stmtCancelStartedRuns := `
+UPDATE
+	host_script_results hsr
+INNER JOIN
+	batch_activity_host_results bahr ON bahr.host_execution_id = hsr.execution_id
+SET
+	hsr.canceled = 1
+WHERE
+	bahr.batch_execution_id = ?
+AND
+	hsr.canceled = 0
+AND
+	hsr.exit_code IS NULL`
 
 	stmtCanceled := `
 UPDATE
@@ -3182,6 +3192,12 @@ WHERE
 				if _, err := ds.cancelHostUpcomingActivity(ctx, tx, host.HostID, host.HostExecutionID, true); err != nil {
 					return ctxerr.Wrap(ctx, err, "canceling upcoming activity")
 				}
+			}
+
+			// A host can start its batch script run while this loop runs, so set canceled on those too.
+			_, err = tx.ExecContext(ctx, stmtCancelStartedRuns, executionID)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "canceling started batch script runs")
 			}
 
 			if _, err := tx.ExecContext(ctx, stmtCanceled, executionID); err != nil {
@@ -3343,13 +3359,21 @@ FROM (
     COUNT(bahr.error)                       AS num_incompatible,
     COUNT(IF(hsr.exit_code = 0 AND hsr.canceled = 0, 1, NULL))   AS num_ran,
     COUNT(IF(hsr.exit_code <> 0 AND hsr.canceled = 0, 1, NULL))   AS num_errored,
-    COUNT(IF(hsr.canceled = 1 OR (hsr.host_id IS NULL AND bahr.error is NULL AND ba.canceled = 1), 1, NULL)) AS num_cancelled,
+    COUNT(CASE
+      WHEN hsr.canceled = 1 THEN 1
+      WHEN hsr.host_id IS NULL AND bahr.error IS NULL AND ba.canceled = 1 THEN 1
+      WHEN hsr.host_id IS NULL AND bahr.error IS NULL AND bahr.host_execution_id IS NOT NULL AND ua.id IS NULL THEN 1
+    END) AS num_cancelled,
     (
       COUNT(bahr.host_id)
       - COUNT(bahr.error)
       - COUNT(IF(hsr.exit_code = 0 AND hsr.canceled = 0, 1, NULL))
       - COUNT(IF(hsr.exit_code <> 0 AND hsr.canceled = 0, 1, NULL))
-      - COUNT(IF(hsr.canceled = 1 OR (hsr.host_id IS NULL AND bahr.error is NULL AND ba.canceled = 1), 1, NULL))
+      - COUNT(CASE
+          WHEN hsr.canceled = 1 THEN 1
+          WHEN hsr.host_id IS NULL AND bahr.error IS NULL AND ba.canceled = 1 THEN 1
+          WHEN hsr.host_id IS NULL AND bahr.error IS NULL AND bahr.host_execution_id IS NOT NULL AND ua.id IS NULL THEN 1
+        END)
     ) AS num_pending,
     ba.execution_id,
     ba.script_id,
@@ -3367,6 +3391,11 @@ FROM (
          ON ba.execution_id = bahr.batch_execution_id
   LEFT JOIN host_script_results hsr
          ON bahr.host_execution_id = hsr.execution_id
+  -- If a script run was canceled while queued, such as by a script edit, it has no
+  -- host_script_results row and no upcoming_activities row. The missing upcoming_activities
+  -- row only matters if the host_script_results row doesn't exist.
+  LEFT JOIN upcoming_activities ua
+         ON ua.execution_id = bahr.host_execution_id
   JOIN scripts s
          ON ba.script_id = s.id
   LEFT JOIN jobs j
@@ -3480,12 +3509,21 @@ JOIN (
     COUNT(bahr.error)                                          AS num_incompatible,
     COUNT(IF(hsr.exit_code = 0 AND hsr.canceled = 0, 1, NULL))  AS num_ran,
     COUNT(IF(hsr.exit_code <> 0 AND hsr.canceled = 0, 1, NULL)) AS num_errored,
-	COUNT(IF(hsr.canceled = 1 OR (hsr.host_id IS NULL AND bahr.error is NULL AND ba2.canceled = 1), 1, NULL)) AS num_canceled
+    COUNT(CASE
+      WHEN hsr.canceled = 1 THEN 1
+      WHEN hsr.host_id IS NULL AND bahr.error IS NULL AND ba2.canceled = 1 THEN 1
+      WHEN hsr.host_id IS NULL AND bahr.error IS NULL AND bahr.host_execution_id IS NOT NULL AND ua.id IS NULL THEN 1
+    END) AS num_canceled
   FROM batch_activities AS ba2
   LEFT JOIN batch_activity_host_results AS bahr
 	  ON ba2.execution_id = bahr.batch_execution_id
   LEFT JOIN host_script_results AS hsr
 	  ON bahr.host_execution_id = hsr.execution_id
+  -- If a script run was canceled while queued, such as by a script edit, it has no
+  -- host_script_results row and no upcoming_activities row. The missing upcoming_activities
+  -- row only matters if the host_script_results row doesn't exist.
+  LEFT JOIN upcoming_activities AS ua
+	  ON ua.execution_id = bahr.host_execution_id
   WHERE ba2.status = 'started'
   GROUP BY ba2.id
   HAVING (num_incompatible + num_ran + num_errored + num_canceled) >= num_targeted

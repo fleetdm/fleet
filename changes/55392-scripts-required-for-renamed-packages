@@ -1,0 +1,1 @@
+- Fixed upload of `.exe` or `.tar.gz` packages without scripts being allowed when the file extension was renamed to `.ipa`.

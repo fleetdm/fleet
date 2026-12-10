@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "17.0.2",
+      "version": "17.0.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.SweetScape.010Editor';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.SweetScape.010Editor' AND version_compare(bundle_short_version, '17.0.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.SweetScape.010Editor' AND version_compare(bundle_short_version, '17.0.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.SweetScape.010Editor' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.sweetscape.com/010EditorMacARM64Installer17.0.2.dmg",
+      "installer_url": "https://download.sweetscape.com/010EditorMacARM64Installer17.0.3.dmg",
       "install_script_ref": "1a5254c2",
       "uninstall_script_ref": "29465ad9",
-      "sha256": "116e188dfd6308907220e1812efe3527569a40235a03708069b7f708fbd106cb",
+      "sha256": "2e245da9818d523b74055cf954cbd291e7c54fcd3a504d476f85cbf80f163a7a",
       "default_categories": [
         "Developer tools"
       ]

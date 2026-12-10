@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.5.0",
+      "version": "2027.1.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Devolutions Password Manager' AND publisher = 'Devolutions Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Devolutions Password Manager' AND publisher = 'Devolutions Inc.' AND version_compare(version, '2026.3.5.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Devolutions Password Manager' AND publisher = 'Devolutions Inc.' AND version_compare(version, '2027.1.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'devolutions workspace.exe');"
       },
-      "installer_url": "https://cdn.devolutions.net/download/Devolutions.PasswordManager.2026.3.5.0-x64.msi",
+      "installer_url": "https://cdn.devolutions.net/download/Devolutions.PasswordManager.2027.1.0.0-x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "085244b9",
-      "sha256": "7dc32a88a79aaee65e65a80c5e73e0e6b43d5a7bb86d02318d28432ac176a732",
+      "sha256": "5cf7d7794daca8646ee24972e5eab3cfba5989afe3ef03a37026224ae20473f1",
       "default_categories": [
         "Productivity"
       ],
