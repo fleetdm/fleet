@@ -216,7 +216,7 @@ func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
 		}
 	})
 
-	t.Run("the sign-in screen allows the MDM URL, where the IdP posts its response", func(t *testing.T) {
+	t.Run("the sign-in page is on the MDM URL, where the IdP posts its response", func(t *testing.T) {
 		ds := new(mock.Store)
 		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
 			return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInToken: new("the-token")}, nil
@@ -229,6 +229,10 @@ func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
 		cfg, _, err := svc.(validationMiddleware).Service.(*Service).windowsZeroTouchOrbitConfig(ctx, host, appConfig)
 		require.NoError(t, err)
 		require.Equal(t, []string{"https://fleet.example.com", "https://mdm.example.com"}, cfg.AllowedOrigins)
+		signIn, err := url.Parse(cfg.SignInURL)
+		require.NoError(t, err)
+		require.Equal(t, "mdm.example.com", signIn.Host)
+		require.Equal(t, "/path/mdm/sso", signIn.Path)
 	})
 
 	t.Run("the sign-in URL has the URL prefix", func(t *testing.T) {

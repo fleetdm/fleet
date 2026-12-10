@@ -51,7 +51,13 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 		if err != nil {
 			return nil, false, ctxerr.Wrap(ctx, err, "parse server url")
 		}
-		signIn := sso.URLWithPrefix(serverURL, svc.config.Server.URLPrefix, "/mdm/sso")
+		// On the MDM URL, like macOS's: the IdP posts its response to the callback there, and the callback page reads what the
+		// start page saved in sessionStorage, which is per origin.
+		mdmURL, err := url.Parse(appConfig.MDMUrl())
+		if err != nil {
+			return nil, false, ctxerr.Wrap(ctx, err, "parse mdm url")
+		}
+		signIn := sso.URLWithPrefix(mdmURL, svc.config.Server.URLPrefix, "/mdm/sso")
 		signIn.RawQuery = url.Values{
 			"initiator":     {fleet.SSOInitiatorOrbitSetupExperience},
 			"host_uuid":     {host.UUID},
@@ -59,8 +65,7 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 		}.Encode()
 		cfg.SignInURL = signIn.String()
 		cfg.AllowedOrigins = []string{originOf(serverURL)}
-		// The IdP posts its response to the callback on the MDM URL, which can differ from the server URL.
-		if mdmURL, err := url.Parse(appConfig.MDMUrl()); err == nil && mdmURL.Host != "" && !slices.Contains(cfg.AllowedOrigins, originOf(mdmURL)) {
+		if mdmURL.Host != "" && !slices.Contains(cfg.AllowedOrigins, originOf(mdmURL)) {
 			cfg.AllowedOrigins = append(cfg.AllowedOrigins, originOf(mdmURL))
 		}
 		idpOrigins, signInErr := svc.idpOrigins(ctx, &appConfig.MDM.EndUserAuthentication.SSOProviderSettings)
