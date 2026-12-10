@@ -109,6 +109,19 @@ func TestUpdatesAddKeepsTarGzExtension(t *testing.T) {
 	assertFileExists(t, filepath.Join(tmpDir, "repository", "targets", "bundle", "windows", "1.0.0", "bundle.tar.gz"))
 }
 
+func TestCopyTargetReplacesStagedFile(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "src"), filepath.Join(dir, "staged", "dst")
+	// A longer file left by an interrupted run.
+	require.NoError(t, os.MkdirAll(filepath.Dir(dst), 0o700))
+	require.NoError(t, os.WriteFile(dst, []byte("an older and longer target"), 0o600))
+	require.NoError(t, os.WriteFile(src, []byte("new target"), 0o600))
+	require.NoError(t, copyTarget(src, dst))
+	b, err := os.ReadFile(dst)
+	require.NoError(t, err)
+	require.Equal(t, "new target", string(b))
+}
+
 func TestUpdatesErrorInvalidPassphrase(t *testing.T) {
 	// Not t.Parallel() due to modifications to environment.
 	tmpDir := t.TempDir()

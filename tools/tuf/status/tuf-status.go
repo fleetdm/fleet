@@ -55,6 +55,10 @@ var componentFileMap = map[string]map[string]string{
 	"escrowBuddy": {
 		"macos": "escrowBuddy.pkg",
 	},
+	"windows-sign-in": {
+		"windows":       "windows-sign-in.tar.gz",
+		"windows-arm64": "windows-sign-in.tar.gz",
+	},
 }
 
 func channelVersionCommand() *cli.Command {

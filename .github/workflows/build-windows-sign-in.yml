@@ -155,7 +155,7 @@ jobs:
 
   package:
     needs: [sign-dll-amd64, sign-exe-amd64, sign-dll-arm64, sign-exe-arm64]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     strategy:

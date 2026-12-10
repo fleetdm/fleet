@@ -7,14 +7,15 @@
 set -e
 
 clean_up () {
+    # The release's status, so cleanup can't turn a failed release into a success.
+    local status=$?
     echo "Cleaning up directories..."
 
     # Make sure (best effort) to remove the keys after we are done.
     rm -rf "$KEYS_DIRECTORY"
     rm -rf "$ARTIFACTS_DOWNLOAD_DIRECTORY"
     rm -rf "$GO_TOOLS_DIRECTORY"
-    ARG=$?
-    exit $ARG
+    exit $status
 }
 
 setup () {
