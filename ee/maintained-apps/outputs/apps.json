@@ -2116,6 +2116,13 @@
       "description": "Copilot is a tool to track and budget money."
     },
     {
+      "name": "CopyQ",
+      "slug": "copyq/windows",
+      "platform": "windows",
+      "unique_identifier": "CopyQ",
+      "description": "CopyQ is a clipboard manager with searchable and editable history."
+    },
+    {
       "name": "Cork",
       "slug": "cork/darwin",
       "platform": "darwin",
@@ -2730,6 +2737,13 @@
       "platform": "darwin",
       "unique_identifier": "com.diffusionbee.diffusionbee",
       "description": "Diffusion Bee is a tool to run Stable Diffusion locally."
+    },
+    {
+      "name": "digiKam",
+      "slug": "digikam/windows",
+      "platform": "windows",
+      "unique_identifier": "digiKam",
+      "description": "digiKam is an open-source app for organizing, editing, and sharing photos."
     },
     {
       "name": "digiSeal Reader",
@@ -3689,6 +3703,13 @@
       "platform": "darwin",
       "unique_identifier": "com.fontlab.fontlab8",
       "description": "Fontlab is a professional font editor."
+    },
+    {
+      "name": "foobar2000",
+      "slug": "foobar2000/windows",
+      "platform": "windows",
+      "unique_identifier": "foobar2000",
+      "description": "foobar2000 is a lightweight, customizable audio player."
     },
     {
       "name": "Forecast",
@@ -5784,6 +5805,13 @@
       "description": "Mattermost is an open-source, self-hosted Slack-alternative."
     },
     {
+      "name": "MediaInfo",
+      "slug": "mediainfo/windows",
+      "platform": "windows",
+      "unique_identifier": "MediaInfo",
+      "description": "MediaInfo is a tool that shows technical and tag information about video and audio files."
+    },
+    {
       "name": "MeetingBar",
       "slug": "meetingbar/darwin",
       "platform": "darwin",
@@ -6309,6 +6337,13 @@
       "description": "Mozilla VPN is a virtual private network service from the makers of Firefox that encrypts your device's internet connection and hides your location."
     },
     {
+      "name": "MPC-HC",
+      "slug": "mpc-hc/windows",
+      "platform": "windows",
+      "unique_identifier": "MPC-HC",
+      "description": "MPC-HC is a lightweight, open-source media player."
+    },
+    {
       "name": "MQTTX",
       "slug": "mqttx/darwin",
       "platform": "darwin",
@@ -6384,6 +6419,13 @@
       "platform": "darwin",
       "unique_identifier": "org.musescore.MuseScore",
       "description": "MuseScore is an open-source music notation software."
+    },
+    {
+      "name": "MusicBrainz Picard",
+      "slug": "musicbrainz-picard/windows",
+      "platform": "windows",
+      "unique_identifier": "MusicBrainz Picard",
+      "description": "MusicBrainz Picard is an open-source music tagger that identifies and organizes audio files."
     },
     {
       "name": "Mx Power Gadget",
@@ -7072,6 +7114,13 @@
       "description": "OpenRefine is a tool for working with messy data (previously Google Refine)."
     },
     {
+      "name": "OpenShot Video Editor",
+      "slug": "openshot/windows",
+      "platform": "windows",
+      "unique_identifier": "OpenShot Video Editor",
+      "description": "OpenShot Video Editor is an open-source video editor."
+    },
+    {
       "name": "OpenSSL Light",
       "slug": "openssl-light/windows",
       "platform": "windows",
@@ -7308,6 +7357,13 @@
       "platform": "darwin",
       "unique_identifier": "com.alienator88.Pearcleaner",
       "description": "Pearcleaner is a utility to uninstall apps and remove leftover files from old/uninstalled apps."
+    },
+    {
+      "name": "PeaZip",
+      "slug": "peazip/windows",
+      "platform": "windows",
+      "unique_identifier": "PeaZip",
+      "description": "PeaZip is an open-source file archiver that supports 7Z, RAR, ZIP, and many other formats."
     },
     {
       "name": "pgAdmin 4",
@@ -8752,6 +8808,13 @@
       "description": "ShareFile is a client for the Progress ShareFile storage service."
     },
     {
+      "name": "ShareX",
+      "slug": "sharex/windows",
+      "platform": "windows",
+      "unique_identifier": "ShareX",
+      "description": "ShareX is an open-source tool for screen capture, screen recording, and file sharing."
+    },
+    {
       "name": "Shift",
       "slug": "shift/darwin",
       "platform": "darwin",
@@ -9387,6 +9450,13 @@
       "platform": "windows",
       "unique_identifier": "Sublime Text",
       "description": "Sublime Text is a text editor for code, markup, and prose."
+    },
+    {
+      "name": "Subtitle Edit",
+      "slug": "subtitle-edit/windows",
+      "platform": "windows",
+      "unique_identifier": "Subtitle Edit",
+      "description": "Subtitle Edit is an open-source editor for creating, syncing, and translating subtitles."
     },
     {
       "name": "Super Productivity",
