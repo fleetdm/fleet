@@ -10,7 +10,7 @@
       "installer_url": "https://prod-rel-ffc-ccm.oobesaas.adobe.com/adobe-ffc-external/core/v1/wam/download?sapCode=KCCC&wamFeature=nuj-live",
       "install_script_ref": "a4660692",
       "uninstall_script_ref": "22f0424e",
-      "sha256": "bf7e929294f116077806470c0b0cfb2be0c689db653d56b3d19c14ef878b485c",
+      "sha256": "b42469fa137cdb033385b48a1be303581b5d3b9fce195d88c65e8301a340cfb5",
       "default_categories": [
         "Productivity"
       ]
