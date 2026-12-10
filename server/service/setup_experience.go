@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/ptr"
@@ -319,8 +320,9 @@ func maybeCancelPendingSetupExperienceSteps(ctx context.Context, ds fleet.Datast
 		}
 		if awaiting != fleet.WindowsMDMAwaitingConfigurationPending &&
 			awaiting != fleet.WindowsMDMAwaitingConfigurationActive {
-			// Windows zero-touch setup follows a programmatic enrollment, which leaves awaiting_configuration at None.
-			zt, err := ds.GetWindowsZeroTouchHost(ctx, host.ID)
+			// Windows zero-touch setup follows a programmatic enrollment, which leaves awaiting_configuration at None. A
+			// sign-in that just ended the hold may not be on a replica yet.
+			zt, err := ds.GetWindowsZeroTouchHost(ctxdb.RequirePrimary(ctx, true), host.ID)
 			if err != nil && !fleet.IsNotFound(err) {
 				return ctxerr.Wrap(ctx, err, "get windows zero-touch host for setup-experience cancel gate")
 			}
