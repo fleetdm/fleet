@@ -90,7 +90,7 @@ a few minutes, contact your IT team.</p></div></body></html>"#;
 #[serde(default)]
 struct ViewConfig {
     url: String,
-    /// Fleet's latest sign-in link, when `url` kept the page because only the sign-in error changed.
+    /// Fleet's current sign-in link. `url` keeps an older one that differs only in its sign-in error.
     latest_url: String,
     allowed_origins: Vec<String>,
     close: bool,

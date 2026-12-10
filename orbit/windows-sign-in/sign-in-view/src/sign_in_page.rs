@@ -8,7 +8,7 @@ pub fn same_sign_in_page(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && without_sign_in_error(a) == without_sign_in_error(b)
 }
 
-fn without_sign_in_error(url: &str) -> (&str, Vec<&str>) {
+fn without_sign_in_error(url: &str) -> (String, Vec<&str>) {
     let url = url.split_once('#').map_or(url, |(u, _)| u);
     let (base, query) = url.split_once('?').unwrap_or((url, ""));
     let mut params: Vec<&str> = query
@@ -16,7 +16,26 @@ fn without_sign_in_error(url: &str) -> (&str, Vec<&str>) {
         .filter(|p| !p.is_empty() && p.split_once('=').map_or(*p, |(k, _)| k) != SIGN_IN_ERROR_PARAM)
         .collect();
     params.sort_unstable();
-    (base, params)
+    (canonical(base), params)
+}
+
+/// The scheme and host in lowercase, without a default port, and "/" for an empty path, as WebView2 reports a page's address.
+fn canonical(base: &str) -> String {
+    let Some((scheme, rest)) = base.split_once("://") else {
+        return base.to_string();
+    };
+    let scheme = scheme.to_ascii_lowercase();
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let mut authority = authority.to_ascii_lowercase();
+    let default_port = match scheme.as_str() {
+        "https" => ":443",
+        "http" => ":80",
+        _ => "",
+    };
+    if !default_port.is_empty() && authority.ends_with(default_port) {
+        authority.truncate(authority.len() - default_port.len());
+    }
+    format!("{scheme}://{authority}{}", if path.is_empty() { "/" } else { path })
 }
 
 /// The page to load, or None to keep the one shown. `url` is fleetd's page, which it keeps when only the sign-in error
@@ -59,6 +78,19 @@ mod tests {
         assert!(!same_sign_in_page(START, &START.replace("/mdm/sso", "/mdm/sso/callback")));
         assert!(!same_sign_in_page(START, &START.replace("fleet.example.com", "evil.example")));
         assert!(!same_sign_in_page(START, IDP));
+        assert!(same_sign_in_page(
+            "HTTPS://Fleet.Example.com:443/mdm/sso?host_uuid=abc&initiator=setup_experience&sign_in_token=one",
+            START
+        ));
+        assert!(same_sign_in_page("https://fleet.example.com?x=1", "https://fleet.example.com/?x=1"));
+        assert!(!same_sign_in_page(
+            START,
+            &START.replace("fleet.example.com", "fleet.example.com:8443")
+        ));
+        assert!(
+            !same_sign_in_page(START, &START.replace("/mdm/sso", "/MDM/sso")),
+            "paths are case-sensitive"
+        );
         assert!(!same_sign_in_page("", ""));
         assert!(!same_sign_in_page(START, ""));
     }
