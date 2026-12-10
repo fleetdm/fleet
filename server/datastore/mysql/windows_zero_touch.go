@@ -78,7 +78,9 @@ UPDATE windows_zero_touch_hosts SET status = ?, sign_in_token = ?, hold_ended_at
 	return nil
 }
 
-func (ds *Datastore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled bool) (bool, error) {
+func (ds *Datastore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled, afterReset bool) (bool,
+	error,
+) {
 	matched, err := matchHostDuringEnrollment(ctx, ds.reader(ctx), orbitEnroll, isMDMEnabled, hostInfo.OsqueryIdentifier,
 		hostInfo.HardwareUUID, hostInfo.HardwareSerial, hostInfo.AutopilotDeviceID, hostInfo.Platform)
 	switch {
@@ -87,9 +89,18 @@ func (ds *Datastore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo f
 	case err != nil:
 		return false, ctxerr.Wrap(ctx, err, "match host for windows zero-touch hold")
 	}
-	// Autopilot sets up its own devices: a host it registered is never a zero-touch device.
-	if matched.PendingAutopilot {
+	// Autopilot sets up its own devices: a host it registered is never a zero-touch device, however this enrollment matched it.
+	var autopilot bool
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &autopilot,
+		`SELECT EXISTS (SELECT 1 FROM host_autopilot_devices WHERE host_id = ? AND deleted_at IS NULL)`, matched.ID); err != nil {
+		return false, ctxerr.Wrap(ctx, err, "check autopilot registration for windows zero-touch hold")
+	}
+	// Zero-touch status and setup are given only to a host stored as Windows, and enrollment doesn't change the stored platform.
+	if autopilot || matched.Platform != "windows" {
 		return false, nil
+	}
+	if afterReset {
+		return true, nil
 	}
 	// fleetd enrolls again during setup, for example after a restart, and keeps its status.
 	var status fleet.WindowsZeroTouchStatus
@@ -104,6 +115,15 @@ func (ds *Datastore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo f
 	// Orbit and MDM enrollment create a host with the "never enrolled" sentinel. Only osquery enrollment moves it, so a host that
 	// moved it has been running outside of Windows setup.
 	if matched.LastEnrolledAt.After(common_mysql.GetDefaultNonZeroTime()) {
+		return false, nil
+	}
+	// Work that already started isn't held back, so it would reach the host before its end user signs in.
+	var started bool
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &started,
+		`SELECT EXISTS (SELECT 1 FROM upcoming_activities WHERE host_id = ? AND activated_at IS NOT NULL)`, matched.ID); err != nil {
+		return false, ctxerr.Wrap(ctx, err, "check started work for windows zero-touch hold")
+	}
+	if started {
 		return false, nil
 	}
 	return ds.windowsZeroTouchHostUUIDFree(ctx, hostInfo.HardwareUUID, matched.ID)

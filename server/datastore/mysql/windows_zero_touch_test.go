@@ -481,12 +481,14 @@ func testWindowsZeroTouchSetupStartsWhenTheHoldEnds(t *testing.T, ds *Datastore)
 func testWindowsZeroTouchHoldAllowed(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	host := newZeroTouchTestHost(t, ds, "zt-allowed")
-	allowedWithUUID := func(osqueryID, hostUUID string) bool {
-		ok, err := ds.WindowsZeroTouchHoldAllowed(ctx, fleet.OrbitHostInfo{
-			HardwareUUID: hostUUID, OsqueryIdentifier: osqueryID, Platform: "windows",
-		}, false)
+	allowedInfo := func(info fleet.OrbitHostInfo, afterReset bool) bool {
+		info.Platform = "windows"
+		ok, err := ds.WindowsZeroTouchHoldAllowed(ctx, info, false, afterReset)
 		require.NoError(t, err)
 		return ok
+	}
+	allowedWithUUID := func(osqueryID, hostUUID string) bool {
+		return allowedInfo(fleet.OrbitHostInfo{HardwareUUID: hostUUID, OsqueryIdentifier: osqueryID}, false)
 	}
 	allowed := func(osqueryID string) bool { return allowedWithUUID(osqueryID, host.UUID) }
 	require.True(t, allowedWithUUID(uuid.NewString(), uuid.NewString()), "a new host")
@@ -495,11 +497,32 @@ func testWindowsZeroTouchHoldAllowed(t *testing.T, ds *Datastore) {
 
 	seedWindowsBuiltinLabels(t, ds)
 	require.NoError(t, ds.IngestWindowsAutopilotDevices(ctx, []*fleet.HostAutopilotDevice{autopilotDevice("ZT-AUTOPILOT", "")}))
-	ok, err := ds.WindowsZeroTouchHoldAllowed(ctx, fleet.OrbitHostInfo{
-		HardwareSerial: "ZT-AUTOPILOT", HardwareUUID: uuid.NewString(), Platform: "windows",
-	}, false)
+	require.False(t, allowedInfo(fleet.OrbitHostInfo{HardwareSerial: "ZT-AUTOPILOT", HardwareUUID: uuid.NewString()}, false),
+		"a host that Autopilot registered")
+	// Its first enrollment isn't held, and later ones match the host by its UUID rather than as Autopilot's.
+	autopilotInfo := fleet.OrbitHostInfo{HardwareSerial: "ZT-AUTOPILOT", HardwareUUID: uuid.NewString(), Platform: "windows"}
+	_, err := ds.EnrollOrbit(ctx, fleet.WithEnrollOrbitHostInfo(autopilotInfo), fleet.WithEnrollOrbitNodeKey(uuid.NewString()))
 	require.NoError(t, err)
-	require.False(t, ok, "a host that Autopilot registered")
+	require.False(t, allowedInfo(autopilotInfo, false), "a host that Autopilot registered, enrolling again")
+	require.False(t, allowedInfo(autopilotInfo, true), "a host that Autopilot registered, back from a reset")
+
+	startedInfo := fleet.OrbitHostInfo{HardwareSerial: uuid.NewString(), HardwareUUID: uuid.NewString(), Platform: "windows"}
+	started, err := ds.EnrollOrbit(ctx, fleet.WithEnrollOrbitHostInfo(startedInfo), fleet.WithEnrollOrbitNodeKey(uuid.NewString()))
+	require.NoError(t, err)
+	require.True(t, allowedInfo(startedInfo, false), "a host that never reported osquery")
+	_, err = ds.NewHostScriptExecutionRequest(ctx, &fleet.HostScriptRequestPayload{HostID: started.ID, ScriptContents: "echo started"})
+	require.NoError(t, err)
+	require.False(t, allowedInfo(startedInfo, false), "a host whose work already started")
+
+	linux := test.NewHost(t, ds, "zt-allowed-linux", "", "zt-allowed-linux-key", uuid.NewString(), time.Now(), test.WithPlatform("ubuntu"))
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE hosts SET last_enrolled_at = ? WHERE id = ?`, common_mysql.GetDefaultNonZeroTime(), linux.ID)
+		return err
+	})
+	require.False(t, allowedInfo(fleet.OrbitHostInfo{HardwareUUID: linux.UUID, OsqueryIdentifier: *linux.OsqueryHostID}, false),
+		"a host stored as another platform")
+	require.False(t, allowedInfo(fleet.OrbitHostInfo{HardwareUUID: linux.UUID, OsqueryIdentifier: *linux.OsqueryHostID}, true),
+		"a host stored as another platform, back from a reset")
 
 	setLastEnrolledAt := func(at time.Time) {
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
@@ -526,6 +549,8 @@ func testWindowsZeroTouchHoldAllowed(t *testing.T, ds *Datastore) {
 	_, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted)
 	require.NoError(t, err)
 	require.False(t, allowed(*host.OsqueryHostID), "a host whose setup finished")
+	require.True(t, allowedInfo(fleet.OrbitHostInfo{HardwareUUID: host.UUID, OsqueryIdentifier: *host.OsqueryHostID}, true),
+		"a host whose setup finished, back from a reset")
 }
 
 func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datastore) {
