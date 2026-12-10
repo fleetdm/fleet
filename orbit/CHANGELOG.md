@@ -2,17 +2,17 @@
 
 * **Breaking change:** Renamed fleetd's `sshd_config` table (added in fleetd 1.64.0) to `fleetd_sshd_config` on macOS and Linux. This breaking change ships outside a major version because osquery 5.25.0 adds its own built-in `sshd_config` table, which replaces fleetd's table on hosts running osquery 5.25.0 or later, whether or not fleetd renames its table. osquery's `sshd_config` has different columns (`keyword`, `argument`, `match`, `path`), requires a `path` constraint, and doesn't report settings left at their defaults. Reports, policies, and automations that query `sshd_config` for fleetd's columns (`value` or `connection_spec`) will fail. Reports and policies that only use `keyword` can return different results. Update them to query `fleetd_sshd_config` instead.
 
-* **Breaking change:** Once the Fleet server is on Fleet 5, fleetd renames its Windows Installed apps entry from "Fleet osquery" to "Fleet", and its Linux process from `orbit` to `fleet`. Service names, the launchd label, the systemd unit, package names, install paths and the installer name don't change. Update policies, scripts and monitoring that look for the name "Fleet osquery" on Windows or the process name `orbit` on Linux.
+* **Breaking change:** Changed fleetd to rename its Windows Installed apps entry from "Fleet osquery" to "Fleet", and its Linux process from `orbit` to `fleet`, once the Fleet server is on Fleet 5. Service names, the launchd label, the systemd unit, package names, install paths and the installer name don't change. Update policies, scripts and monitoring that look for the name "Fleet osquery" on Windows or the process name `orbit` on Linux.
 
-* Windows Task Manager now shows fleetd as "Fleet" instead of "Orbit osquery runtime and autoupdater", with any Fleet server version. App Control for Business (WDAC) rules that match orbit.exe by file description need the new name; the product name stays "Fleet osquery".
+* Changed the name Windows Task Manager shows for fleetd from "Orbit osquery runtime and autoupdater" to "Fleet", with any Fleet server version. App Control for Business (WDAC) rules that match orbit.exe by file description need the new name; the product name stays "Fleet osquery".
 
 * Added the `apple_accounts` table on macOS, which reports the Apple Account each local user is signed in to by reading `~/Library/Accounts/Accounts4.sqlite`. On macOS 27, `~/Library/Preferences/MobileMeAccounts.plist` no longer lists the account. Requires Full Disk Access for fleetd. Its `is_primary` and `is_managed` columns show which Apple Account is signed in to System Settings and whether it is a Managed Apple Account, so a policy can allow personal Apple Accounts added in Internet Accounts while requiring a Managed Apple Account as the primary one.
 
 * Added Granola and Grok Bot to the fleetd `ai_tools` table. Grok Bot is reported separately from the Grok CLI.
 
-* fleetd now restarts when osquery drops its extension, which brings back fleetd-provided tables (e.g. `go_binaries`, `file_lines`, `ai_tools`). Before, those tables could stay unavailable for hours until fleetd restarted.
+* Updated fleetd to restart when osquery drops its extension, which brings back fleetd-provided tables (e.g. `go_binaries`, `file_lines`, `ai_tools`). Before, those tables could stay unavailable for hours until fleetd restarted.
 
-* Host identity certificate renewals are now signed over the new key.
+* Changed host identity certificate renewals to be signed over the new key.
 
 * Improved credential handling in Fleet Desktop launch.
 
