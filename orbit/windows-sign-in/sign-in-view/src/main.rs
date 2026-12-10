@@ -41,6 +41,7 @@ const RETRY_DELAY: Duration = Duration::from_secs(10);
 
 /// Runs before any page script in every frame: no print dialog and no file pickers, either of which opens a file dialog,
 /// a way out of the sign-in screen. Same-origin frames that never navigate (about:blank) get it through contentWindow.
+/// Shadow roots are made open, so the click listener sees a file input inside one that a page asked to be closed.
 /// Printing is also silent (--kiosk-printing), so there's no print dialog even if a page gets past this.
 const GUARD_SCRIPT: &str = r#"(() => {
   const nothing = () => undefined;
@@ -53,6 +54,10 @@ const GUARD_SCRIPT: &str = r#"(() => {
         try { Object.defineProperty(w, f, { value: undefined }); } catch (e) {}
       }
       w.HTMLInputElement.prototype.showPicker = nothing;
+      const attachShadow = w.Element.prototype.attachShadow;
+      w.Element.prototype.attachShadow = function (init) {
+        return attachShadow.call(this, init && typeof init === 'object' ? { ...init, mode: 'open' } : init);
+      };
       const element = w.HTMLElement.prototype;
       const click = element.click;
       element.click = function () {
