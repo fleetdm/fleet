@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.33.0.0",
+      "version": "3.35.0.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Snowflake CLI' AND publisher = 'Snowflake, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Snowflake CLI' AND publisher = 'Snowflake, Inc.' AND version_compare(version, '3.33.0.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Snowflake CLI' AND publisher = 'Snowflake, Inc.' AND version_compare(version, '3.35.0.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'snow.exe');"
       },
-      "installer_url": "https://sfc-repo.snowflakecomputing.com/snowflake-cli/windows_x86_64/3.33.0/snowflake-cli-3.33.0.0-x86_64.msi",
+      "installer_url": "https://sfc-repo.snowflakecomputing.com/snowflake-cli/windows_x86_64/3.35.0/snowflake-cli-3.35.0.0-x86_64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "b831c084",
-      "sha256": "08ff72d3b21027ffc7411907148486d7dc0482a223a69ae9646385b9ee088540",
+      "sha256": "c51783618d04e0e39b2ee92079bcc26a89fc6164a53d95c2cd009ea16bf835d1",
       "default_categories": [
         "Developer tools"
       ],

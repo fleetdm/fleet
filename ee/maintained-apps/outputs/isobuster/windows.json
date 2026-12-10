@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.9",
+      "version": "5.9.1.00",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'IsoBuster%' AND publisher = 'Smart Projects';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'IsoBuster%' AND publisher = 'Smart Projects' AND version_compare(version, '5.9') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'IsoBuster%' AND publisher = 'Smart Projects' AND version_compare(version, '5.9.1.00') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'isobuster.exe');"
       },
       "installer_url": "https://www.isobuster.com/downloads/isobuster/isobuster_install_64bit.exe",
       "install_script_ref": "4c0412fd",
       "uninstall_script_ref": "01b9bb20",
-      "sha256": "b999ecc483305e3f58c970ef765ff5a165cd1546de3fbbadf8cad19b9c2220d3",
+      "sha256": "dddd5ad4a3a184b50f2c1883fe5c638c29f590022f5e375b86d745614700f2e3",
       "default_categories": [
         "Productivity"
       ]
