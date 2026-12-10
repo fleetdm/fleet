@@ -2,9 +2,9 @@
 
 _Available in Fleet Premium_
 
-In Fleet, you can enforce OS updates on your macOS, Windows, iOS, iPadOS, Android, and Linux hosts remotely using the Fleet UI, Fleet API, or Fleet's GitOps workflow.
+In Fleet, you can enforce OS updates on your macOS, Windows, iOS, iPadOS, tvOS, Android, and Linux hosts remotely using the Fleet UI, Fleet API, or Fleet's GitOps workflow.
 
-For Apple (macOS, iOS, and iPadOS) hosts, Apple requires that the OS version is one from the [list of available OS versions](https://sofa.macadmins.io/). The update will only be enforced if you use a version in that list.
+For Apple (macOS, iOS, iPadOS, and tvOS) hosts, Apple requires that the OS version is one from the [list of available OS versions](https://sofa.macadmins.io/). The update will only be enforced if you use a version in that list.
 
 For Android hosts, you can enforce OS updates using a configuration profile. See [Android](#android) below for which management types support this.
 
@@ -28,12 +28,14 @@ You can enforce OS settings using the Fleet UI, Fleet API, or [GitOps](https://f
 
 1. Head to the **Controls** > **OS updates** tab.
 
-2. To enforce OS updates for enrolled Apple hosts, select the **macOS**, **iOS**, or **iPadOS** tab and choose an enforcement policy:
+2. To enforce OS updates for enrolled Apple hosts, select the **macOS**, **iOS**, **iPadOS**, or **tvOS** tab and choose an enforcement policy:
+
+   > Enforcing OS updates on Apple TVs requires tvOS 18.4 or later.
 
    - **Custom version** — Set a specific **Minimum version** (e.g., `15.4.1`) and an absolute **Deadline** (date). Hosts below this version will be prompted to update by the deadline.
    - **Latest version (based on host hardware)** — Fleet automatically enforces the latest macOS version available for each host's hardware. Set **Days after release** to control how long hosts have to update after Apple publishes a new version.
 
-3. For Windows, select **Windows** and set a **Deadline** and **Grace period**.
+3. For Windows, select **Windows** and set a **Deadline** and **Grace period** (in days). Fleet also applies other [default settings](#windows-default-settings) that you can't change here.
 
 4. *macOS only*: check "Update new hosts to latest" if you would like hosts to automatically update to the latest OS version during automatic (ADE) enrollment, regardless of the minimum version and deadline settings. This is implicitly enabled when using the automatic enforcement option (latest version).
 
@@ -41,6 +43,7 @@ Use the [modify fleet endpoint](https://fleetdm.com/docs/rest-api/rest-api#modif
 + `macos_updates`
 + `ios_updates`
 + `ipados_updates`
++ `tvos_updates`
 + `windows_updates`
 
 ## GitOps
@@ -49,10 +52,11 @@ OS version enforcement options are declared within the [controls](https://fleetd
 + [macos_updates](https://fleetdm.com/docs/configuration/yaml-files#macos-updates)
 + [ios_updates](https://fleetdm.com/docs/configuration/yaml-files#ios-updates)
 + [ipados_updates](https://fleetdm.com/docs/configuration/yaml-files#ipados-updates)
++ [tvos_updates](https://fleetdm.com/docs/configuration/yaml-files#tvos-updates)
 + [windows_updates](https://fleetdm.com/docs/configuration/yaml-files#windows-updates)
 
-### Apple (macOS, iOS, and iPadOS) examples
-_Examples also work with ios_updates and ipados_updates._
+### Apple (macOS, iOS, iPadOS, and tvOS) examples
+_Examples also work with ios_updates, ipados_updates, and tvos_updates._
 
 Custom version with an absolute deadline:
 ```yaml
@@ -256,9 +260,24 @@ If an end user was on vacation when the deadline passed, the end user is given a
 Fleet enforces OS updates for [quality and feature updates](https://github.com/fleetdm/fleet/blob/ca865af01312728997ea6526c548246ab98955fb/ee/server/service/mdm_profiles.go#L106). Microsoft provides documentation on [types of Windows updates](https://learn.microsoft.com/en-us/windows/deployment/update/get-started-updates-channels-tools#types-of-updates).
 
 
+### Windows default settings
+
+When you enforce Windows updates with Fleet-managed settings, Fleet deploys a profile with these [Windows Update policies](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-update):
+
+| Setting | Value | What it does |
+| ------- | ----- | ------------ |
+| `ConfigureDeadlineForQualityUpdates` and `ConfigureDeadlineForFeatureUpdates` | The **Deadline** you set | Number of days before quality and feature updates install automatically, regardless of active hours. |
+| `ConfigureDeadlineGracePeriod` | The **Grace period** you set | Minimum number of days from when an update installs until the host restarts automatically. |
+| `AllowAutoUpdate` | `1` | Installs updates automatically, then prompts the end user to restart. |
+| `SetDisablePauseUXAccess` | `1` | Removes the **Pause updates** option from Windows Settings. |
+| `ConfigureDeadlineNoAutoReboot` | `1` | Doesn't restart the host automatically until both the deadline and the grace period have passed. |
+
+Fleet sets all of these on every Windows host that gets the profile. To change any setting other than the deadline and grace period, use a [custom Windows profile](#custom-os-update-profiles) instead of Fleet-managed settings.
+
+
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="noahtalerman">
 <meta name="authorFullName" value="Noah Talerman">
 <meta name="publishedOn" value="2024-08-10">
 <meta name="articleTitle" value="Enforce OS updates">
-<meta name="description" value="Learn how to manage OS updates on macOS, Windows, iOS, iPadOS, Android, and Linux hosts.">
+<meta name="description" value="Learn how to manage OS updates on macOS, Windows, iOS, iPadOS, tvOS, Android, and Linux hosts.">

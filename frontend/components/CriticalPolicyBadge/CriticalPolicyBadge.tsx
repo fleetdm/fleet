@@ -19,8 +19,7 @@ const CriticalPolicyBadge = () => {
         <Icon
           className="critical-policy-icon"
           name="policy"
-          size="small"
-          color="ui-fleet-black-75"
+          color="ui-fleet-black-50"
         />
       </TooltipWrapper>
     </div>

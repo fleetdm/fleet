@@ -196,7 +196,7 @@ const LabelFilterSelect = ({
     return (
       components.ValueContainer && (
         <components.ValueContainer {...props}>
-          {!!children && <Icon name="filter-alt" className="filter-icon" />}
+          {!!children && <Icon name="tag" className="filter-icon" />}
           {children}
         </components.ValueContainer>
       )
@@ -211,6 +211,7 @@ const LabelFilterSelect = ({
         classNamePrefix={baseClass}
         defaultMenuIsOpen={false}
         placeholder="Filter by platform or label"
+        aria-label="Filter by platform or label"
         value={selectedLabel}
         isSearchable={false}
         isDisabled={isDisabled}

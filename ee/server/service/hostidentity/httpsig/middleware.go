@@ -11,6 +11,7 @@ import (
 	"github.com/fleetdm/fleet/v4/ee/pkg/hostidentity/types"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 )
 
 type key int
@@ -105,7 +106,7 @@ func Middleware(ds fleet.Datastore, requireSignature bool, logger *slog.Logger) 
 				return
 			}
 
-			logger.DebugContext(req.Context(), "httpsig verified", "host_id", keySpecer.hostIdentityCert.HostID)
+			logger.DebugContext(req.Context(), "httpsig verified", "host_id", ptr.ValOrZero(keySpecer.hostIdentityCert.HostID))
 
 			// Signature is valid, we set the identity data in the context and proceed with processing the request.
 			req = req.WithContext(NewContext(req.Context(), keySpecer.hostIdentityCert))

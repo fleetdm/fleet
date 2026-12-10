@@ -2,7 +2,9 @@
 
 _Available in Fleet Premium_
 
-In Fleet, you can install Apple App Store apps on your macOS, iOS, and iPadOS hosts, including custom apps.
+In Fleet, you can install Apple App Store apps on your macOS, iOS, iPadOS, and tvOS hosts, including custom apps.
+
+> Self-service isn't available for tvOS apps. Apple TVs have no browser and no **My device** page.
 
 You can also manage which Google Play Store apps are available for self-service in your end user's Android work profiles. Google only allows free Google Play Store apps. [Paid apps aren't supported](https://www.androidenterprise.community/discussions/conversations/distributing-paid-apps/653).
 
@@ -40,9 +42,13 @@ On Windows hosts, you can install Microsoft Store apps.
 
 3. Select **Add software > App store**, choose the Android platform, then enter the application ID.
 
+4. Optionally, use the **Target** option to limit which hosts can install the app. Choose **Custom**, then include or exclude hosts with specific labels.
+
+> Dynamic (query) labels don't apply to Android hosts: including one targets no Android hosts, and excluding one has no effect. Use manual or host vitals labels to target Android apps.
+
 #### Install Android web app (web clip)
 
-> Before deploying web apps, make sure to [add Google Chrome](#google-play-android) first. This applies to both work profile (BYO) and fully-managed Android devices. If Chrome isn’t installed, the end user will be prompted to install it and redirected to the managed Play Store.
+> Before deploying web apps, make sure to [add Google Chrome](#google-play-android) first. This applies to both work profile (BYO) and fully-managed Android devices. If Chrome isn’t installed, the end user will be prompted to install it and redirected to the Google Play Store.
 
 To add an Android web app, first create the web app using the Fleet API. Send a request to the [`Create Android web app`](https://fleetdm.com/docs/rest-api/rest-api#create-android-web-app).
 
@@ -100,7 +106,7 @@ To check an app before you add it, look at the ID at the end of its Microsoft St
 
 ### Apple (VPP)
 
-You can configure automatic updates for iOS and iPadOS apps:
+You can configure automatic updates for iOS, iPadOS, and tvOS apps:
 
 1. In Fleet, head to the **Software** page and select a fleet in the fleets dropdown.
 
@@ -112,7 +118,48 @@ You can configure automatic updates for iOS and iPadOS apps:
 
 ### Google Play (Android)
 
-Currently, Fleet doesn't patch Android apps. Google Play updates them automatically, or the end user can update them from the Play Store in their work profile.
+Google Play updates Android apps automatically, or the end user can update them from the Play Store. By default, Google Play only updates an app when the host is charging, connected to an unmetered network, and not in use. Hosts that don't meet all three conditions can stay on an old version for days.
+
+To update an app as soon as a new version is available, add this to the app's [configuration](#managed-configuration):
+
+```json
+{
+  "autoUpdateMode": "AUTO_UPDATE_HIGH_PRIORITY"
+}
+```
+
+Google Play then updates the app without waiting for the host to charge, connect to an unmetered network, or go idle.
+
+High-priority updates can use cellular data and battery during the day. Use them for apps that need to stay current, like browsers and security apps.
+
+`autoUpdateMode` also accepts:
+
+- `AUTO_UPDATE_DEFAULT`: Google Play updates the app when the host is charging, on an unmetered network (like Wi-Fi), and not in use.
+- `AUTO_UPDATE_POSTPONED`: Google Play doesn't update the app for up to 90 days after a new version is released.
+
+#### Update built-in apps after setup
+
+Company-owned Android hosts come with Google apps, like Chrome, already installed at the version that shipped with the device. To update them as soon as the host finishes setup:
+
+1. Add each app to the fleet as a [Google Play app](#google-play-android), using its application ID from the table below.
+2. On the app's **Software details** page, expand the version, click the pencil (edit) icon, and add the high-priority configuration above.
+3. Go to **Controls > Setup experience > 4. Install software**, select the **Android** tab, and add the apps.
+
+| App | Application ID |
+|---|---|
+| Google Chrome | `com.android.chrome` |
+| Android System WebView | `com.google.android.webview` |
+| Google | `com.google.android.googlequicksearchbox` |
+| Gmail | `com.google.android.gm` |
+| Google Calendar | `com.google.android.calendar` |
+| Google Drive | `com.google.android.apps.docs` |
+| Google Meet | `com.google.android.apps.tachyon` |
+| Google Maps | `com.google.android.apps.maps` |
+| Google Photos | `com.google.android.apps.photos` |
+| YouTube | `com.google.android.youtube` |
+| YouTube Music | `com.google.android.apps.youtube.music` |
+| Google Messages | `com.google.android.apps.messaging` |
+| Gemini | `com.google.android.apps.bard` |
 
 ### Microsoft Store (Windows)
 
@@ -246,25 +293,28 @@ On personal (BYOD) hosts, Fleet leaves out `ChangeManagementState`, because Appl
 
 All options from [ApplicationPolicy - Android Management API](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#ApplicationPolicy) are supported except `packageName` and `installType`, which Fleet sets for you.
 
+Each option is a top-level key in the configuration JSON. You can combine options in one configuration. The examples below cover the most common ones.
+
+#### Customize end user experience
+
 `managedConfiguration` supports any option provided by the app's developer. Each app supports different options. To find the supported options, check the app documentation.
 
-#### Example (GlobalProtect)
+**Example (GlobalProtect)**
 
-This configuration makes it so the end user won't have to type the portal hostname the first time they open GlobalProtect. It also disables "always on VPN," meaning GlobalProtect won’t automatically connect when the host is online. The end user has to tap **Connect**.
+This configuration makes it so the end user won't have to type the portal hostname the first time they open GlobalProtect. It also disables "always on VPN," meaning GlobalProtect won't automatically connect when the host is online. The end user has to tap **Connect**.
 
 ```json
 {
   "managedConfiguration": {
     "portal": "example.portal.com",
     "connect_method": "on-demand"
-  }  
+  }
 }
-
 ```
 
 Options for GlobalProtect can be found in their [documentation](https://docs.paloaltonetworks.com/globalprotect/administration/globalprotect-apps/deploy-the-globalprotect-app-on-mobiles/manage-the-globalprotect-app-using-other-third-party-mdms/configure-the-globalprotect-app-for-android).
 
-#### Example (Google Calendar)
+**Example (Google Calendar)**
 
 This configuration allows end users to add widgets from the Google Calendar in their work profile to their home screen.
 
@@ -274,7 +324,7 @@ This configuration allows end users to add widgets from the Google Calendar in t
 }
 ```
 
-#### Example (1Password)
+**Example (1Password)**
 
 On Android 14 and above, third-party credential providers are blocked in the work profile unless the app is explicitly allowed. This configuration allows end users to select 1Password as their autofill and passkey (credential) provider in the work profile.
 
@@ -284,11 +334,51 @@ On Android 14 and above, third-party credential providers are blocked in the wor
 }
 ```
 
+#### Grant permissions
+
+Use `permissionGrants` to grant or deny specific runtime permissions, so the end user isn't prompted. Use `defaultPermissionPolicy` to set what happens for every other permission the app requests: `PROMPT`, `GRANT`, or `DENY`.
+
+This configuration turns on notifications for the app without prompting the end user, and denies all other runtime permissions.
+
+```json
+{
+  "permissionGrants": [
+    {
+      "permission": "android.permission.POST_NOTIFICATIONS",
+      "policy": "GRANT"
+    }
+  ],
+  "defaultPermissionPolicy": "DENY"
+}
+```
+
+> On Android 12 and above, location, camera, microphone, and other sensor-related permissions can only be granted automatically on fully managed (company-owned) hosts. On personally-owned hosts, the end user is prompted. Learn more in [Google's docs](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#PermissionPolicy).
+
+#### Enable auto updates
+
+To control when Google Play updates the app with `autoUpdateMode`, see [Update apps](#update-apps).
+
+### Variables
+
+You can use [built-in variables](https://fleetdm.com/guides/fleet-variables) (`$FLEET_VAR_HOST_*`) in managed configurations. On Android, you can also use [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_*`). Fleet fills them in for each host when it sends the app. [Custom variables](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) (`$FLEET_SECRET_*`) aren't supported in managed configurations.
+
+If Fleet can't fill in a variable for a host, what happens depends on the platform. For example, `$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT` can't be filled in when the host's IdP user has no department.
+
+- **iOS and iPadOS:** Fleet doesn't send the install and marks it as failed. The reason appears in **Host details > Activity** and in the install details.
+- **Android:** Fleet doesn't send the app or its updated configuration to that host. If the app was already available on the host, it stays available with its previous configuration. Showing an error for this in Fleet is [coming soon](https://github.com/fleetdm/fleet/issues/52825).
+
 ## Multiple app instances
 
-Fleet supports adding multiple instances of each app, so that each can have its own configuration, automatic update schedule, label scoping, categories and self-service flag. 
+You can add more than one instance (version) of the same app to a fleet. Each version has its own settings and targets, so different groups of hosts can get different settings without a separate fleet. Fleet always installs the latest version available in the store, so versions don't differ by the app version that's installed.
 
-Hosts that install the app or already have it installed will get the configuration of the version they're scoped to by labels. If a host is scoped to multiple versions, Fleet installs the version that was added first.
+Use multiple versions to:
+
+- Give each group a different managed configuration on iOS, iPadOS, and Android. For example, a VPN app with a different VPN configuration for each department.
+- Run a different install or post-install script for each group on Windows. For example, a post-install script that applies department-specific settings.
+- Make the app available in self service for some hosts and install it automatically on others.
+- [Test a change on a few hosts](#test-a-change-on-a-few-hosts-first) before you apply it to all of them.
+
+Each host gets the settings of the version it's targeted by. If a host is targeted by more than one version, Fleet installs the version that was added first.
 
 ### Add a version
 
@@ -296,7 +386,7 @@ Hosts that install the app or already have it installed will get the configurati
 
 2. Click **Add version** and enter a **Name**. The name must be unique for the app in the fleet.
 
-3. Add a **Configuration**, set the version's other options, select which hosts the version targets, and click **Add**.
+3. Set the version's options, like **Configuration** on iOS, iPadOS, and Android, or the scripts in **Advanced options** on Windows. Then select which hosts the version targets and click **Add**.
 
 ### Edit or delete a version
 
@@ -305,6 +395,20 @@ Hosts that install the app or already have it installed will get the configurati
 2. To edit the version, click on the pencil (edit) icon to the right. Alternatively, click on the self-service or the label icon.
 
 3. To delete the version, click on the trash (delete) icon to the right.
+
+### Test a change on a few hosts first
+
+To try a new configuration or script on a few hosts before all of them get it:
+
+1. [Create a label](https://fleetdm.com/guides/managing-labels-in-fleet) for the test hosts (e.g. your IT team's hosts).
+
+2. Edit the existing version and change its target to exclude the test label. Otherwise the existing version, which was added first, wins on the test hosts.
+
+3. Add a version with the new configuration or script that targets only the test label.
+
+4. When the change works as expected, apply it to the existing version, remove the label exclusion, and delete the test version.
+
+On iOS, iPadOS, and Android, Fleet sends the new configuration to hosts that already have the app. On Windows, new scripts run the next time the app is installed on a host. To run them right away, select **Reinstall** on the host's **Host details** page.
 
 ## Install an app
 
@@ -394,4 +498,4 @@ To manage App Store apps using Fleet's best practice GitOps, check out the `app_
 <meta name="authorGitHubUsername" value="jahzielv">
 <meta name="category" value="guides">
 <meta name="publishedOn" value="2026-01-08">
-<meta name="description" value="Install Apple App Store, Google Play Store, and Microsoft Store apps on macOS, iOS, iPadOS, Android, and Windows hosts.">
+<meta name="description" value="Install Apple App Store, Google Play Store, and Microsoft Store apps on macOS, iOS, iPadOS, tvOS, Android, and Windows hosts.">
