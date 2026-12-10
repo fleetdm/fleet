@@ -131,6 +131,7 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
                   {{ if .OsqueryDB }}<MultiStringValue>ORBIT_OSQUERY_DB={{ .OsqueryDB }}</MultiStringValue>{{ end }}
                   {{ if .DisableSetupExperience }}<MultiStringValue>ORBIT_DISABLE_SETUP_EXPERIENCE=true</MultiStringValue>{{ end }}
                   <MultiStringValue>ORBIT_BYPASS_END_USER_AUTH=[BYPASS_END_USER_AUTH]</MultiStringValue>
+                  {{ if .WindowsZeroTouch }}<MultiStringValue>ORBIT_WINDOWS_ZERO_TOUCH=true</MultiStringValue>{{ end }}
                 </RegistryValue>
                 <!--
                   ##############################################################################################
@@ -165,6 +166,21 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
           </Directory>
         </Directory>
       </Directory>
+      {{ if .WindowsZeroTouch }}
+      <!--
+        Windows zero-touch: while this file exists, Windows setup doesn't open a command prompt for Shift+F10, which
+        would get around the sign-in screen. fleetd deletes it once setup is done; uninstalling removes it too.
+        -->
+      <Directory Id="WindowsFolder">
+        <Directory Id="WINDOWSSETUP" Name="Setup">
+          <Directory Id="WINDOWSSETUPSCRIPTS" Name="Scripts">
+            <Component Id="C_DISABLE_CMD_REQUEST" Guid="18468C1A-72BE-4123-8D09-600F7B64AFB7">
+              <File Id="DisableCMDRequestTag" Name="DisableCMDRequest.TAG" Source="zero-touch\DisableCMDRequest.TAG" KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      {{ end }}
     </Directory>
 
     <SetProperty Id="CA_UninstallOsquery"
@@ -240,6 +256,7 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
       <ComponentGroupRef Id="OrbitFiles" />
       <ComponentRef Id="C_ORBITBIN" />
       <ComponentRef Id="C_ORBITROOT" />
+      {{ if .WindowsZeroTouch }}<ComponentRef Id="C_DISABLE_CMD_REQUEST" />{{ end }}
     </Feature>
 
   </Product>
@@ -575,6 +592,7 @@ function Stop-Orbit {
   Get-Process -Name "orbit" -ErrorAction "SilentlyContinue" | Stop-Process -Force
   Get-Process -Name "osqueryd" -ErrorAction "SilentlyContinue" | Stop-Process -Force
   Get-Process -Name "fleet-desktop" -ErrorAction "SilentlyContinue" | Stop-Process -Force
+  Get-Process -Name "fleet-sign-in-view" -ErrorAction "SilentlyContinue" | Stop-Process -Force
   Start-Sleep -Milliseconds 1000
 }
 
@@ -622,6 +640,22 @@ function Force-Remove-Orbit {
       Remove-Item -LiteralPath ("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\" + $key + "\` + constant.WindowsCredentialProviderCLSID + `") -Recurse -Force -ErrorAction "SilentlyContinue"
     }
     Remove-Item -LiteralPath "HKLM:\SOFTWARE\Classes\CLSID\` + constant.WindowsCredentialProviderCLSID + `" -Recurse -Force -ErrorAction "SilentlyContinue"
+
+    #Remove the hidden account that shows the zero-touch sign-in page, if fleetd created it. Best effort: Get-LocalUser isn't
+    #on every supported Windows version, and the uninstall mustn't fail over it.
+    if (Get-Command Get-LocalUser -ErrorAction "SilentlyContinue") {
+      try {
+        $viewAccount = Get-LocalUser -Name '` + constant.WindowsSignInViewAccountName + `' -ErrorAction "SilentlyContinue"
+        if ($viewAccount -and $viewAccount.Description -ceq '` + constant.WindowsSignInViewAccountComment + `') {
+          Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '$($viewAccount.SID.Value)'" -ErrorAction "SilentlyContinue" | Remove-CimInstance -ErrorAction "SilentlyContinue"
+          Remove-LocalUser -SID $viewAccount.SID -ErrorAction "SilentlyContinue"
+          Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name '` + constant.WindowsSignInViewAccountName + `' -ErrorAction "SilentlyContinue"
+        }
+      }
+      catch {
+        Write-Host "Couldn't remove the zero-touch sign-in account: $_"
+      }
+    }
 
     #Remove Service
     $service = Get-WmiObject -Class Win32_Service -Filter "Name='Fleet osquery'"

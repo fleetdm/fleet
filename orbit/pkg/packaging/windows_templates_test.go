@@ -111,6 +111,7 @@ func TestWindowsWixTemplateServiceEnvironment(t *testing.T) {
 		opt.OsqueryDB = `C:\osquery.db`
 		opt.DisableSetupExperience = true
 		opt.BypassEndUserAuth = true
+		opt.WindowsZeroTouch = true
 
 		entries := windowsServiceEnvironment(t, opt)
 		for _, want := range []string{
@@ -128,6 +129,7 @@ func TestWindowsWixTemplateServiceEnvironment(t *testing.T) {
 			`ORBIT_OSQUERY_DB=C:\osquery.db`,
 			"ORBIT_DISABLE_SETUP_EXPERIENCE=true",
 			"ORBIT_BYPASS_END_USER_AUTH=[BYPASS_END_USER_AUTH]",
+			"ORBIT_WINDOWS_ZERO_TOUCH=true",
 		} {
 			assert.Contains(t, entries, want)
 		}
@@ -149,6 +151,36 @@ func TestWindowsWixTemplateServiceEnvironment(t *testing.T) {
 		opt.EndUserEmail = "user@example.com"
 		assert.Contains(t, windowsServiceEnvironment(t, opt), "ORBIT_END_USER_EMAIL=user@example.com")
 	})
+}
+
+func TestWindowsWixTemplateZeroTouchShiftF10File(t *testing.T) {
+	render := func(opt Options) (string, wixNode) {
+		var buf bytes.Buffer
+		require.NoError(t, windowsWixTemplate.Execute(&buf, opt))
+		var root wixNode
+		require.NoError(t, xml.Unmarshal(buf.Bytes(), &root), "rendered .wxs is not well-formed XML")
+		return buf.String(), root
+	}
+	opt := Options{OrbitUpdateInterval: 900000000000, Architecture: ArchAmd64}
+
+	output, _ := render(opt)
+	assert.NotContains(t, output, "DisableCMDRequest", "a regular MSI leaves Shift+F10 alone")
+	assert.NotContains(t, output, "C_DISABLE_CMD_REQUEST")
+
+	opt.WindowsZeroTouch = true
+	_, root := render(opt)
+	byID := func(id string) func(wixNode) bool { return func(n wixNode) bool { return n.attr("Id") == id } }
+	byName := func(name string) func(wixNode) bool { return func(n wixNode) bool { return n.attr("Name") == name } }
+	windowsDir := root.find("Directory", byID("WindowsFolder"))
+	require.NotNil(t, windowsDir)
+	setupDir := windowsDir.find("Directory", byName("Setup"))
+	require.NotNil(t, setupDir)
+	scriptsDir := setupDir.find("Directory", byName("Scripts"))
+	require.NotNil(t, scriptsDir, `installed in Setup\Scripts under the Windows folder, where Windows setup looks for it`)
+	file := scriptsDir.find("File", byName("DisableCMDRequest.TAG"))
+	require.NotNil(t, file)
+	assert.Equal(t, `zero-touch\DisableCMDRequest.TAG`, file.attr("Source"))
+	assert.NotNil(t, root.find("ComponentRef", byID("C_DISABLE_CMD_REQUEST")), "the component is in the feature")
 }
 
 func TestWindowsInstallerUtilsSecretFileACL(t *testing.T) {
@@ -199,4 +231,51 @@ func TestWindowsInstallerUtilsUninstallUnregistersSignInComponents(t *testing.T)
 		assert.Less(t, i, removeFiles, "unregistered before anything else can fail")
 	}
 	assert.Contains(t, fn, `foreach ($key in @("Credential Providers", "Credential Provider Filters"))`)
+
+	stopStart := strings.Index(script, "function Stop-Orbit {")
+	require.NotEqual(t, -1, stopStart)
+	stopEnd := strings.Index(script[stopStart:], "\n}\n")
+	require.NotEqual(t, -1, stopEnd)
+	stopOrbit := script[stopStart : stopStart+stopEnd]
+	assert.Contains(t, stopOrbit, `Get-Process -Name "fleet-sign-in-view"`, "the view runs as its own account")
+
+	unregister := strings.Index(fn, `"HKLM:\SOFTWARE\Classes\CLSID\`+constant.WindowsCredentialProviderCLSID+`"`)
+	guard := strings.Index(fn, `if (Get-Command Get-LocalUser -ErrorAction "SilentlyContinue") {`)
+	require.NotEqual(t, -1, guard, "Get-LocalUser isn't on every supported Windows version")
+	assert.Less(t, unregister, guard, "the sign-in screen is unlocked first")
+	assert.Less(t, guard, removeFiles)
+	block := fn[guard:removeFiles]
+	assert.Contains(t, block, "try {")
+	assert.Contains(t, block, "catch {")
+	assert.NotContains(t, block, "return", "a failure here mustn't fail the uninstall")
+	name, comment := constant.WindowsSignInViewAccountName, constant.WindowsSignInViewAccountComment
+	assert.NotContains(t, name+comment, "'", "single-quoted in the script")
+	assert.Contains(t, block, `Get-LocalUser -Name '`+name+`'`)
+
+	// Everything it removes is inside the branch for fleetd's own account.
+	ownAccount := `if ($viewAccount -and $viewAccount.Description -ceq '` + comment + `') {`
+	i := strings.Index(block, ownAccount)
+	require.NotEqual(t, -1, i, "only fleetd's own account")
+	branch, depth := "", 0
+	for j := i + len(ownAccount) - 1; j < len(block); j++ {
+		switch block[j] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+		}
+		if depth == 0 {
+			branch = block[i : j+1]
+			break
+		}
+	}
+	require.NotEmpty(t, branch, "the branch is closed")
+	for _, removal := range []string{
+		"Remove-LocalUser -SID $viewAccount.SID",
+		"Remove-CimInstance",
+		`Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name '` + name + `'`,
+	} {
+		assert.Contains(t, branch, removal)
+		assert.Equal(t, 1, strings.Count(fn, removal), removal)
+	}
 }
