@@ -276,7 +276,7 @@
       moreInfoUrl: https://github.com/fleetdm/fleet/issues/51528
     - description: Allow only Apple hosts assigned to Fleet in Apple Business (AB) to turn on MDM, blocking manual and BYOD enrollment (4.93.0).
       moreInfoUrl: https://github.com/fleetdm/fleet/issues/51484
-    - description: Allow only company-owned Android hosts to turn on MDM through zero-touch enrollment, blocking QR code and work profile (BYOD) enrollment (5.2.0).
+    - description: Allow only company-owned Android hosts to turn on MDM through zero-touch enrollment, blocking QR code and work profile (BYOD) enrollment (5.1.0).
       moreInfoUrl: https://github.com/fleetdm/fleet/issues/56446
     - description: Create a local break-glass admin account during macOS DEP setup so IT teams have a fallback account for troubleshooting (4.85.0).
       moreInfoUrl: https://github.com/fleetdm/fleet/issues/37141
