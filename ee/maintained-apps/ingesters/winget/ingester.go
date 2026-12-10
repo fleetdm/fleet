@@ -23,7 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/patch_policy"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	feednvd "github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed/nvd"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"gopkg.in/yaml.v2"
 )
 
@@ -39,7 +39,10 @@ func IngestApps(ctx context.Context, logger *slog.Logger, inputsPath string, slu
 	var skippedApps int
 
 	githubHTTPClient := fleethttp.NewGithubClient()
-	githubClient := github.NewClient(githubHTTPClient)
+	githubClient, err := github.NewClient(github.WithHTTPClient(githubHTTPClient))
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "creating github client")
+	}
 	opts := &github.RepositoryContentGetOptions{
 		Ref: "master",
 	}

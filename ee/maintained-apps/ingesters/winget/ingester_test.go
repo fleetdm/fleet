@@ -6,14 +6,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path"
 	"testing"
 
 	maintained_apps "github.com/fleetdm/fleet/v4/ee/maintained-apps"
 	"github.com/fleetdm/fleet/v4/server/ptr"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v2"
@@ -797,10 +796,8 @@ func TestIngestValidations(t *testing.T) {
 			srv := newTestServer(t, c.cfg)
 			t.Cleanup(srv.Close)
 
-			gc := github.NewClient(srv.Client())
-			url, err := url.Parse(srv.URL + "/")
+			gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 			require.NoError(t, err)
-			gc.BaseURL = url
 
 			i := wingetIngester{
 				logger:       slog.New(slog.DiscardHandler),
@@ -852,10 +849,8 @@ func TestIngestExactNameMatch(t *testing.T) {
 		upgradeCode:       "{ABCDEF}",
 	})
 	t.Cleanup(srv.Close)
-	gc := github.NewClient(srv.Client())
-	u, err := url.Parse(srv.URL + "/")
+	gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 	require.NoError(t, err)
-	gc.BaseURL = u
 	i := wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
 
 	cases := []struct {
@@ -1106,10 +1101,8 @@ func TestIngestOneVersionWalk(t *testing.T) {
 	}
 
 	newIngester := func(srv *httptest.Server) *wingetIngester {
-		gc := github.NewClient(srv.Client())
-		u, err := url.Parse(srv.URL + "/")
+		gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 		require.NoError(t, err)
-		gc.BaseURL = u
 		return &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
 	}
 
@@ -1193,10 +1186,8 @@ func TestIngestLocaleFallback(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	gc := github.NewClient(srv.Client())
-	u, err := url.Parse(srv.URL + "/")
+	gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 	require.NoError(t, err)
-	gc.BaseURL = u
 	i := &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
 
 	out, err := i.ingestOne(ctx, inputApp{
@@ -1263,10 +1254,8 @@ func TestIngestNestedInstallerType(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	gc := github.NewClient(srv.Client())
-	u, err := url.Parse(srv.URL + "/")
+	gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 	require.NoError(t, err)
-	gc.BaseURL = u
 	i := &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
 
 	input := inputApp{

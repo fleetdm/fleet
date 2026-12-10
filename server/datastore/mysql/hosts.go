@@ -1683,18 +1683,23 @@ func (*Datastore) getBatchExecutionFilters(whereParams []interface{}, opt fleet.
 	batchScriptExecutionFilter = `ba.execution_id = ?`
 	whereParams = append(whereParams, *opt.BatchScriptExecutionIDFilter)
 	if opt.BatchScriptExecutionStatusFilter.IsValid() {
-		batchScriptExecutionJoin += ` LEFT JOIN host_script_results hsr ON bsehr.host_execution_id = hsr.execution_id`
+		batchScriptExecutionJoin += ` LEFT JOIN host_script_results hsr ON bsehr.host_execution_id = hsr.execution_id LEFT JOIN upcoming_activities ua ON ua.execution_id = bsehr.host_execution_id`
 		switch opt.BatchScriptExecutionStatusFilter {
 		case fleet.BatchScriptExecutionRan:
 			batchScriptExecutionFilter += ` AND hsr.exit_code = 0 AND hsr.canceled = 0`
 		case fleet.BatchScriptExecutionPending:
 			// Pending can mean "waiting for execution" or "waiting for results".
 			// hsr.exit_code IS NULL <- this means the script has not reported back
-			// (hsr.canceled IS NULL OR hsr.canceled = 0) <- this can mean the script is running, or that it hasn't been activated yet,
-			//                      but either way we haven't canceled it.
+			// hsr.canceled = 0 <- this means the script is running and we haven't canceled it.
 			// bsehr.error IS NULL <- this means the batch script framework didn't mark this host as incompatible
 			//                        with this script run.
-			batchScriptExecutionFilter += ` AND ((hsr.host_id AND (hsr.exit_code IS NULL AND (hsr.canceled IS NULL OR hsr.canceled = 0) AND bsehr.error IS NULL)) OR (hsr.host_id is NULL AND ba.canceled = 0 AND bsehr.error IS NULL))`
+			// bsehr.host_execution_id IS NULL <- this means the batch hasn't queued a run for this host yet.
+			// ua.id IS NOT NULL <- this means the queued run still has an upcoming_activities row, so it was not removed.
+			batchScriptExecutionFilter += ` AND (
+				(hsr.host_id IS NOT NULL AND hsr.exit_code IS NULL AND hsr.canceled = 0 AND bsehr.error IS NULL)
+				OR (hsr.host_id IS NULL AND bsehr.error IS NULL AND ba.canceled = 0 AND bsehr.host_execution_id IS NULL)
+				OR (hsr.host_id IS NULL AND bsehr.error IS NULL AND ba.canceled = 0 AND ua.id IS NOT NULL)
+			)`
 		case fleet.BatchScriptExecutionErrored:
 			batchScriptExecutionFilter += ` AND hsr.exit_code <> 0 AND hsr.canceled = 0`
 		case fleet.BatchScriptExecutionIncompatible:
@@ -1703,7 +1708,13 @@ func (*Datastore) getBatchExecutionFilters(whereParams []interface{}, opt fleet.
 			// A host may have a host_script_results record if the batch started, in which case canceling will set that record's `canceled` field.
 			// Or it may not have one, if it's a scheduled batch, in which case if the batch is marked as canceled then we'll count
 			// the host as canceled as well.
-			batchScriptExecutionFilter += ` AND (hsr.canceled = 1 OR (hsr.host_id IS NULL AND bsehr.error IS NULL AND ba.canceled = 1))`
+			// If a script run is canceled while queued and not activated, Fleet deletes its upcoming_activities row
+			// without writing a host_script_results row.
+			batchScriptExecutionFilter += ` AND (
+				hsr.canceled = 1
+				OR (hsr.host_id IS NULL AND bsehr.error IS NULL AND ba.canceled = 1)
+				OR (hsr.host_id IS NULL AND bsehr.error IS NULL AND bsehr.host_execution_id IS NOT NULL AND ua.id IS NULL)
+			)`
 		}
 	}
 	return batchScriptExecutionJoin, batchScriptExecutionFilter, whereParams

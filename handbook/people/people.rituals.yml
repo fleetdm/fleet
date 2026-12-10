@@ -30,7 +30,7 @@
   frequency: "Monthly"
   description: "Share the all-hands recording."
   moreInfoUrl: "https://fleetdm.com/handbook/people#share-recording-of-all-hands-meeting"
-  dri: "SFriendLee"
+  dri: "ireedy"
 # - task: "Downgrade unused license seats"
 #   startedOn: "2024-03-31"
 #   frequency: "Quarterly"

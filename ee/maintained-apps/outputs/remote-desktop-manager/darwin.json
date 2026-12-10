@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.3.1",
+      "version": "2027.1.0.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.devolutions.remotedesktopmanager';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.devolutions.remotedesktopmanager' AND version_compare(bundle_short_version, '2026.3.3.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.devolutions.remotedesktopmanager' AND version_compare(bundle_short_version, '2027.1.0.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.devolutions.remotedesktopmanager' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.devolutions.net/download/Mac/Devolutions.RemoteDesktopManager.Mac.2026.3.3.1.dmg",
+      "installer_url": "https://cdn.devolutions.net/download/Mac/Devolutions.RemoteDesktopManager.Mac.2027.1.0.3.dmg",
       "install_script_ref": "5b46029d",
       "uninstall_script_ref": "b21533ed",
-      "sha256": "2787c0783f5aedaf55997ff20826e9277b68f08bb7e216a9b14cd58114068d86",
+      "sha256": "38dc329f7c265c302dd77aed35d55ebb4a134e3a4525ed7e3e0c64652427aab6",
       "default_categories": [
         "Productivity"
       ]

@@ -193,6 +193,8 @@ export async function startAll(args: StartAllArgs): Promise<void> {
       cwd,
       program: "./build/fleet",
       args: prepareDbArgsFor(server),
+      // Same env as serve, so migrations use the same server private key.
+      env: serveEnvFor(server).length > 0 ? serveEnvFor(server) : null,
     });
     const ok = await waitForExit(procId(server.id, "fleet-prepare-db"));
     if (!ok) return;

@@ -54,6 +54,10 @@ func (c *fakeClient) CheckSettings(context.Context, ...string) (map[string]llm.C
 
 func runCases(t *testing.T, client llm.Client, cases []Case, opts Options) (Summary, string) {
 	t.Helper()
+	// The generator's one-time parse of its references takes seconds under the race detector.
+	budget := maxElapsed
+	maxElapsed = attemptTimeout
+	t.Cleanup(func() { maxElapsed = budget })
 	var output bytes.Buffer
 	opts.Output = &output
 	if opts.Repeats == 0 {
