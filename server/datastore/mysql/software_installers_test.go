@@ -1017,6 +1017,15 @@ func testSoftwareInstallRequests(t *testing.T, ds *Datastore) {
 					require.NoError(t, err)
 					require.Len(t, hosts, len(c.wantHostIDs), getHostNames(hosts))
 					require.ElementsMatch(t, c.wantHostIDs, pluckHostIDs(hosts))
+
+					// the count by label takes the same filters, with the sort keys it adds a join for
+					for _, key := range []string{"issues", "software_updated_at"} {
+						opts := c.opts
+						opts.OrderKey = key
+						count, err := ds.CountHostsInLabel(ctx, userTeamFilter, labelsByName[fleet.BuiltinLabelNameAllHosts], opts)
+						require.NoError(t, err, key)
+						require.Equal(t, len(c.wantHostIDs), count, key)
+					}
 				})
 			}
 
@@ -1358,6 +1367,10 @@ func testBatchSetSoftwareInstallers(t *testing.T, ds *Datastore) {
 	require.NotNil(t, softwareInstallers[0].TitleID)
 	require.Equal(t, "https://example.com", softwareInstallers[0].URL)
 	require.Equal(t, maintainedApp.ID, *softwareInstallers[0].FleetMaintainedAppID)
+	// package_id alias is hydrated on the batch result. Removing the loop in
+	// GetSoftwareInstallers would leave PackageID at 0 while InstallerID is set.
+	require.NotZero(t, softwareInstallers[0].InstallerID)
+	require.Equal(t, softwareInstallers[0].InstallerID, softwareInstallers[0].PackageID, "PackageID alias should mirror InstallerID")
 	assertSoftware([]fleet.SoftwareTitle{
 		{Name: ins0, Source: "apps", ExtensionFor: ""},
 	})
@@ -3714,6 +3727,31 @@ func testGetOrGenerateSoftwareInstallerTitleID(t *testing.T, ds *Datastore) {
 			require.Equal(t, tt.expectedUpgradeCode, actual.UpgradeCode)
 		})
 	}
+
+	// A package's bundle identifier is read from its metadata and can differ from what hosts report, so it
+	// falls back to a title with the same name (covered above). A Fleet-maintained app's comes from the
+	// catalog, so it only falls back to a title that has no bundle identifier.
+	resolveBundleID := func(payload *fleet.UploadSoftwareInstallerPayload) *string {
+		id, err := ds.getOrGenerateSoftwareInstallerTitleID(ctx, ds.writer(ctx), payload)
+		require.NoError(t, err)
+		var bundleID *string
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &bundleID, `SELECT bundle_identifier FROM software_titles WHERE id = ?`, id)
+		})
+		return bundleID
+	}
+	for _, payload := range []*fleet.UploadSoftwareInstallerPayload{
+		{Title: "Existing Title", Source: "apps", BundleIdentifier: "com.fma.moved", FleetMaintainedAppID: new(uint(3))},
+		// Adding the app with edited scripts drops its ID, but not its catalog name.
+		{Title: "Existing Title", Source: "apps", BundleIdentifier: "com.fma.edited", FMAName: "Existing Title"},
+	} {
+		bundleID := resolveBundleID(payload)
+		require.NotNil(t, bundleID)
+		require.Equal(t, payload.BundleIdentifier, *bundleID)
+	}
+	require.Nil(t, resolveBundleID(&fleet.UploadSoftwareInstallerPayload{
+		Title: "Existing Title Without Bundle", Source: "apps", BundleIdentifier: "com.fma.unbundled", FleetMaintainedAppID: new(uint(3)),
+	}))
 }
 
 func testBatchSetSoftwareInstallersScopedViaLabels(t *testing.T, ds *Datastore) {
@@ -4247,6 +4285,34 @@ Software won't be installed on Linux hosts with Debian-based distributions becau
 	require.NoError(t, err)
 	require.Len(t, team3Policies, 3)
 	require.Equal(t, "[Install software] Something2 (msi) 3", team3Policies[2].Name)
+
+	// A deleted policy's name is free right away, before the cleanup removes its row.
+	deleted, err := ds.NewTeamPolicy(ctx, team3.ID, &user1.ID, fleet.PolicyPayload{
+		Name:  "[Install software] Something3 (msi)",
+		Query: "SELECT 1;",
+	})
+	require.NoError(t, err)
+	_, err = ds.DeleteTeamPolicies(ctx, team3.ID, []uint{deleted.ID})
+	require.NoError(t, err)
+	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		InstallerFile:    tfr1,
+		Extension:        "msi",
+		StorageID:        "storage7",
+		Filename:         "foobar7",
+		Title:            "Something3",
+		PackageIDs:       []string{"id3"},
+		Version:          "1.0",
+		Source:           "programs",
+		UserID:           user1.ID,
+		TeamID:           &team3.ID,
+		AutomaticInstall: true,
+		ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+	team3Policies, _, err = ds.ListTeamPolicies(ctx, team3.ID, fleet.ListOptions{}, fleet.ListOptions{}, "", "")
+	require.NoError(t, err)
+	require.Len(t, team3Policies, 4)
+	require.Equal(t, "[Install software] Something3 (msi)", team3Policies[3].Name)
 }
 
 func testGetDetailsForUninstallFromExecutionID(t *testing.T, ds *Datastore) {

@@ -1117,6 +1117,24 @@ func amountEnrolledHostsByOSDB(ctx context.Context, db sqlx.QueryerContext) (byO
 	return byOS, totalCount, nil
 }
 
+// hostListOrderKeys sets opt to sort hosts that tie on the order key by ID, and returns the allowlist to sort with. MySQL may
+// return tied rows in a different order for each LIMIT and OFFSET, so pages would repeat some hosts and skip others. The ID
+// sorts in the order's direction so that an index on the order key still serves the sort. displayNamesInnerJoined says whether
+// the query inner joins host_display_names hdn when it sorts by display_name.
+func hostListOrderKeys(opt *fleet.ListOptions, allowlist common_mysql.OrderKeyAllowlist, displayNamesInnerJoined bool) common_mysql.OrderKeyAllowlist {
+	if opt.OrderKey == "" || opt.OrderKey == "id" || opt.TestSecondaryOrderKey != "" {
+		return allowlist
+	}
+	opt.TestSecondaryOrderKey, opt.TestSecondaryOrderDirection = "id", opt.OrderDirection
+	if opt.OrderKey == "display_name" && displayNamesInnerJoined {
+		// The display_name index of host_display_names ends with host_id. Breaking ties on h.id instead makes MySQL sort
+		// every host rather than read the first page from that index.
+		allowlist = maps.Clone(allowlist)
+		allowlist["id"] = "hdn.host_id"
+	}
+	return allowlist
+}
+
 func (ds *Datastore) ListHosts(ctx context.Context, filter fleet.TeamFilter, opt fleet.HostListOptions) ([]*fleet.Host, error) {
 	fields := newHostFields(opt.SelectFields)
 	sql := hostListSelectSQL(fields, !opt.DisableIssues)
@@ -1314,8 +1332,22 @@ func (ds *Datastore) applyHostFilters(
 	if opt.PolicyIDFilter == nil {
 		policyMembershipJoin = ""
 	} else if opt.PolicyResponseFilter == nil {
-		policyMembershipJoin = "LEFT " + policyMembershipJoin
+		// A deleted policy's results outlive it until the policy_membership_cleanup schedule removes them. Skipping them
+		// here, not in the WHERE clause, keeps the NULL row that a host whose only results they are matches on. NOT IN
+		// is evaluated once, while a correlated EXISTS runs for every result row and made this query ~2.5x slower.
+		policyMembershipJoin = `LEFT JOIN policy_membership pm ON (h.id = pm.host_id
+			AND pm.policy_id NOT IN (SELECT pol.id FROM policies pol WHERE pol.pending_deletion = 1))`
 	}
+
+	// The title/installer/vpp/status cross-checks below probe the target fleet's
+	// inventory and expose the result as 400 vs 200, so a viewer who can't read
+	// that inventory must not run them. whereFilterHostsByTeams already clamps
+	// their host result to 0, so we skip the probes and let the query return
+	// the same empty result as policy_id or software_title_id would. An absent
+	// TeamFilter probes the Unassigned (global_or_team_id = 0) inventory, which
+	// only a global role can read.
+	canAccessTeamFilter := filter.User != nil && (filter.User.HasAnyGlobalRole() ||
+		(opt.TeamFilter != nil && filter.User.HasAnyRoleInTeam(*opt.TeamFilter)))
 
 	softwareStatusJoin := ""
 	softwareFilter := "TRUE"
@@ -1324,7 +1356,7 @@ func (ds *Datastore) applyHostFilters(
 		whereParams = append(whereParams, *opt.SoftwareVersionIDFilter)
 	} else if opt.SoftwareTitleIDFilter != nil {
 		// Reject a version or package filter that isn't one of the title's in the fleet
-		if opt.AppStoreAppVersionIDFilter != nil {
+		if opt.AppStoreAppVersionIDFilter != nil && canAccessTeamFilter {
 			_, err := ds.GetVPPAppByTeamAndTitleID(ctx, opt.TeamFilter, *opt.SoftwareTitleIDFilter, *opt.AppStoreAppVersionIDFilter)
 			if err != nil {
 				if fleet.IsNotFound(err) {
@@ -1335,7 +1367,7 @@ func (ds *Datastore) applyHostFilters(
 				return "", nil, ctxerr.Wrap(ctx, err, "get app store app version for title")
 			}
 		}
-		if opt.SoftwareInstallerIDFilter != nil {
+		if opt.SoftwareInstallerIDFilter != nil && canAccessTeamFilter {
 			_, err := ds.GetSoftwareInstallerMetadataByTeamTitleAndInstallerID(ctx, opt.TeamFilter, *opt.SoftwareTitleIDFilter, *opt.SoftwareInstallerIDFilter, false)
 			if err != nil {
 				if fleet.IsNotFound(err) {
@@ -1349,7 +1381,8 @@ func (ds *Datastore) applyHostFilters(
 
 		// software (version) ID filter is mutually exclusive with software title ID
 		// so we're reusing the same filter to avoid adding unnecessary conditions.
-		if opt.SoftwareStatusFilter != nil {
+		switch {
+		case opt.SoftwareStatusFilter != nil && canAccessTeamFilter:
 			installerID, vppID, inHouseID, err := ds.installerAvailableForInstallForTeamAndTitleID(ctx, opt.TeamFilter, *opt.SoftwareTitleIDFilter)
 			switch {
 			case err != nil:
@@ -1405,7 +1438,16 @@ func (ds *Datastore) applyHostFilters(
 				// no installer found, return as was done before
 				softwareFilter = "FALSE"
 			}
-		} else {
+
+		case opt.SoftwareStatusFilter != nil:
+			// status (or child id composed with status) can only be checked by
+			// probing the target fleet's inventory, which this viewer can't
+			// read. The post-block installer/vpp EXISTS checks skip when
+			// status is set, so a title-only fallback would silently drop the
+			// status filter and return hosts regardless of install state.
+			softwareFilter = "FALSE"
+
+		default:
 			softwareFilter = "EXISTS (SELECT 1 FROM host_software hs INNER JOIN software sw ON hs.software_id = sw.id WHERE hs.host_id = h.id AND sw.title_id = ?)"
 			whereParams = append(whereParams, *opt.SoftwareTitleIDFilter)
 		}
@@ -1483,7 +1525,7 @@ func (ds *Datastore) applyHostFilters(
 				LEFT JOIN nano_enrollments ne ON ne.id = h.uuid AND ne.enabled = 1 AND ne.type IN ('Device', 'User Enrollment (Device)')
 				LEFT JOIN mdm_windows_enrollments mwe ON mwe.host_uuid = h.uuid AND mwe.device_state = ? AND ` + hostIsWindowsMDMOwner + `
 				LEFT JOIN android_devices ad ON ad.host_id = h.id`
-		whereParams = append(whereParams, microsoft_mdm.MDMDeviceStateEnrolled)
+		joinParams = append(joinParams, microsoft_mdm.MDMDeviceStateEnrolled)
 	}
 
 	mdmAppleProfilesStatusJoin := ""
@@ -1611,7 +1653,9 @@ func (ds *Datastore) applyHostFilters(
 	sqlStmt, whereParams = filterHostsByProfileStatus(sqlStmt, opt, whereParams)
 	sqlStmt, whereParams = hostSearchLike(sqlStmt, whereParams, opt.MatchQuery, append(hostSearchColumns, "display_name")...)
 
-	sqlStmt, whereParams, err = appendListOptionsWithCursorToSQLSecure(sqlStmt, whereParams, &opt.ListOptions, hostAllowedOrderKeys)
+	// A search LEFT joins host_display_names (see displayNameJoin).
+	orderKeys := hostListOrderKeys(&opt.ListOptions, hostAllowedOrderKeys, opt.MatchQuery == "")
+	sqlStmt, whereParams, err = appendListOptionsWithCursorToSQLSecure(sqlStmt, whereParams, &opt.ListOptions, orderKeys)
 	if err != nil {
 		return "", nil, ctxerr.Wrap(ctx, err, "apply list options")
 	}
@@ -1622,7 +1666,7 @@ func (ds *Datastore) applyHostFilters(
 			hostListJoins + hostMDMJoin + failingPoliciesJoin + hostOSJoin + displayNameJoin + hostMobileMDMSeenTimeJoin
 		outerOpts := opt.ListOptions
 		outerOpts.Page, outerOpts.After = 0, ""
-		sqlStmt, _, err = appendListOptionsWithCursorToSQLSecure(sqlStmt, nil, &outerOpts, hostAllowedOrderKeys)
+		sqlStmt, _, err = appendListOptionsWithCursorToSQLSecure(sqlStmt, nil, &outerOpts, orderKeys)
 		if err != nil {
 			return "", nil, ctxerr.Wrap(ctx, err, "apply list options to page")
 		}
@@ -1639,18 +1683,23 @@ func (*Datastore) getBatchExecutionFilters(whereParams []interface{}, opt fleet.
 	batchScriptExecutionFilter = `ba.execution_id = ?`
 	whereParams = append(whereParams, *opt.BatchScriptExecutionIDFilter)
 	if opt.BatchScriptExecutionStatusFilter.IsValid() {
-		batchScriptExecutionJoin += ` LEFT JOIN host_script_results hsr ON bsehr.host_execution_id = hsr.execution_id`
+		batchScriptExecutionJoin += ` LEFT JOIN host_script_results hsr ON bsehr.host_execution_id = hsr.execution_id LEFT JOIN upcoming_activities ua ON ua.execution_id = bsehr.host_execution_id`
 		switch opt.BatchScriptExecutionStatusFilter {
 		case fleet.BatchScriptExecutionRan:
 			batchScriptExecutionFilter += ` AND hsr.exit_code = 0 AND hsr.canceled = 0`
 		case fleet.BatchScriptExecutionPending:
 			// Pending can mean "waiting for execution" or "waiting for results".
 			// hsr.exit_code IS NULL <- this means the script has not reported back
-			// (hsr.canceled IS NULL OR hsr.canceled = 0) <- this can mean the script is running, or that it hasn't been activated yet,
-			//                      but either way we haven't canceled it.
+			// hsr.canceled = 0 <- this means the script is running and we haven't canceled it.
 			// bsehr.error IS NULL <- this means the batch script framework didn't mark this host as incompatible
 			//                        with this script run.
-			batchScriptExecutionFilter += ` AND ((hsr.host_id AND (hsr.exit_code IS NULL AND (hsr.canceled IS NULL OR hsr.canceled = 0) AND bsehr.error IS NULL)) OR (hsr.host_id is NULL AND ba.canceled = 0 AND bsehr.error IS NULL))`
+			// bsehr.host_execution_id IS NULL <- this means the batch hasn't queued a run for this host yet.
+			// ua.id IS NOT NULL <- this means the queued run still has an upcoming_activities row, so it was not removed.
+			batchScriptExecutionFilter += ` AND (
+				(hsr.host_id IS NOT NULL AND hsr.exit_code IS NULL AND hsr.canceled = 0 AND bsehr.error IS NULL)
+				OR (hsr.host_id IS NULL AND bsehr.error IS NULL AND ba.canceled = 0 AND bsehr.host_execution_id IS NULL)
+				OR (hsr.host_id IS NULL AND bsehr.error IS NULL AND ba.canceled = 0 AND ua.id IS NOT NULL)
+			)`
 		case fleet.BatchScriptExecutionErrored:
 			batchScriptExecutionFilter += ` AND hsr.exit_code <> 0 AND hsr.canceled = 0`
 		case fleet.BatchScriptExecutionIncompatible:
@@ -1659,7 +1708,13 @@ func (*Datastore) getBatchExecutionFilters(whereParams []interface{}, opt fleet.
 			// A host may have a host_script_results record if the batch started, in which case canceling will set that record's `canceled` field.
 			// Or it may not have one, if it's a scheduled batch, in which case if the batch is marked as canceled then we'll count
 			// the host as canceled as well.
-			batchScriptExecutionFilter += ` AND (hsr.canceled = 1 OR (hsr.host_id IS NULL AND bsehr.error IS NULL AND ba.canceled = 1))`
+			// If a script run is canceled while queued and not activated, Fleet deletes its upcoming_activities row
+			// without writing a host_script_results row.
+			batchScriptExecutionFilter += ` AND (
+				hsr.canceled = 1
+				OR (hsr.host_id IS NULL AND bsehr.error IS NULL AND ba.canceled = 1)
+				OR (hsr.host_id IS NULL AND bsehr.error IS NULL AND bsehr.host_execution_id IS NOT NULL AND ua.id IS NULL)
+			)`
 		}
 	}
 	return batchScriptExecutionJoin, batchScriptExecutionFilter, whereParams
@@ -1734,7 +1789,7 @@ func filterHostsByMDM(sql string, opt fleet.HostListOptions, params []interface{
 
 func filterHostsByConnectedToFleet(sql string, opt fleet.HostListOptions, params []any) (string, []any) {
 	if opt.ConnectedToFleetFilter != nil && *opt.ConnectedToFleetFilter {
-		sql += "AND (ne.id IS NOT NULL OR mwe.host_uuid IS NOT NULL)"
+		sql += " AND (ne.id IS NOT NULL OR mwe.host_uuid IS NOT NULL)"
 	}
 	return sql, params
 }
@@ -1764,7 +1819,9 @@ func filterHostsByOS(sql string, opt fleet.HostListOptions, params []interface{}
 
 func filterHostsByPolicy(sql string, opt fleet.HostListOptions, params []interface{}) (string, []interface{}) {
 	if opt.PolicyIDFilter != nil && opt.PolicyResponseFilter != nil {
-		sql += ` AND pm.policy_id = ? AND pm.passes = ?`
+		// A deleted policy's results outlive it until the policy_membership_cleanup schedule removes them.
+		sql += ` AND pm.policy_id = ? AND pm.passes = ?
+			AND EXISTS (SELECT 1 FROM policies pol WHERE pol.id = pm.policy_id AND pol.pending_deletion = 0)`
 		params = append(params, *opt.PolicyIDFilter, *opt.PolicyResponseFilter)
 	} else if opt.PolicyIDFilter != nil && opt.PolicyResponseFilter == nil {
 		sql += ` AND (pm.policy_id = ? OR pm.policy_id IS NULL) AND pm.passes IS NULL`
@@ -2248,8 +2305,8 @@ func (ds *Datastore) CountHosts(ctx context.Context, filter fleet.TeamFilter, op
 	// Ignore pagination in count.
 	opt.Page = 0
 	opt.PerPage = 0
-	// We don't need the issue counts of each host for counting hosts.
-	opt.DisableIssues = true
+	// Counting hosts needs their issue counts only when the sort key and its cursor read them.
+	opt.DisableIssues = opt.ListOptions.OrderKey != "issues"
 	// device_mapping is never selected when counting, so skip its (expensive) subquery.
 	opt.DeviceMapping = false
 
@@ -2523,18 +2580,23 @@ type enrolledHostInfo struct {
 	ID uint
 	// LastEnrolledAt is the time the host last enrolled to Fleet.
 	LastEnrolledAt time.Time
-	// NodeKeySet indicates whether `node_key` is set (NOT NULL) for a osquery host
-	// or if `orbit_node_key` is set (NOT NULL) for a orbit host.
-	NodeKeySet bool
-	// AgentEnrolled indicates orbit or osquery has enrolled as the host: a node key is set on either plane.
-	AgentEnrolled bool
-	// Platform is the OS of the host.
-	Platform string
-	// HasUUID indicates the host has a UUID. MySQL computes it so it agrees with the COALESCE(NULLIF(uuid, ''), ?) updates.
-	HasUUID bool
+	hostEnrollmentFacts
 	// PendingAutopilot indicates the host is a pending Windows Autopilot host that no orbit has enrolled into yet.
 	PendingAutopilot bool
+	// MatchedBy is which of the enrollment's identifiers found the host.
+	MatchedBy hostMatchedBy
 }
+
+// hostMatchedBy names the identifier an enrollment matched a host on. Only the osquery identifier is unique in the schema.
+type hostMatchedBy string
+
+const (
+	hostMatchedByOsqueryIdentifier hostMatchedBy = "osquery_identifier"
+	hostMatchedByAppleSerial       hostMatchedBy = "apple_serial"
+	hostMatchedByAutopilotDeviceID hostMatchedBy = "autopilot_device_id"
+	hostMatchedByAutopilotSerial   hostMatchedBy = "autopilot_serial"
+	hostMatchedByAndroidUUID       hostMatchedBy = "android_uuid"
+)
 
 // Attempts to find the matching host ID by osqueryID, host UUID or serial
 // number. Any of those fields can be left empty if not available, and it will
@@ -2561,32 +2623,52 @@ func matchHostDuringEnrollment(
 	isAppleMDMEnabled bool,
 	osqueryID, uuid, serial, autopilotDeviceID, platform string,
 ) (*enrolledHostInfo, error) {
+	candidates, err := findHostsDuringEnrollment(ctx, q, enrollType, isAppleMDMEnabled, osqueryID, uuid, serial, autopilotDeviceID, platform)
+	if err != nil {
+		return nil, err
+	}
+	if len(candidates) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return candidates[0], nil
+}
+
+// Rules for which host findHostsDuringEnrollment finds by a serial or an Autopilot device ID. They are conditions of the
+// query, ahead of its LIMIT, because they also decide which of several hosts sharing the identifier is found.
+const (
+	// The serial stands in for a UUID the host doesn't have yet, so fleetd only matches a host that has a UUID when it
+	// enrolls with that UUID. MDM check-ins handle a serial that's enrolled under another UUID themselves.
+	appleSerialMatchForAgentWhere = `(uuid = '' OR uuid = ?)`
+	// Only a host that has never checked in, so a device presenting another device's identifiers can claim a pending
+	// host but never take over an enrolled one.
+	autopilotHostNeverEnrolledWhere = `h.osquery_host_id IS NULL AND h.orbit_node_key IS NULL`
+)
+
+// findHostsDuringEnrollment returns every host the enrollment's identifiers match, best match first (see
+// matchHostDuringEnrollment), with at most one host per identifier.
+func findHostsDuringEnrollment(
+	ctx context.Context,
+	q sqlx.QueryerContext,
+	enrollType enroll,
+	isAppleMDMEnabled bool,
+	osqueryID, uuid, serial, autopilotDeviceID, platform string,
+) ([]*enrolledHostInfo, error) {
 	type hostMatch struct {
 		ID             uint
 		LastEnrolledAt time.Time `db:"last_enrolled_at"`
-		NodeKeySet     bool      `db:"node_key_set"`
-		AgentEnrolled  bool      `db:"agent_enrolled"`
 		Priority       int
-		Platform       string `db:"platform"`
-		HasUUID        bool   `db:"has_uuid"`
+		MatchedBy      hostMatchedBy `db:"matched_by"`
+		hostEnrollmentFacts
 	}
 
 	var (
 		query strings.Builder // note that writes to this cannot fail
-		args  []interface{}
+		args  []any
 		rows  []hostMatch
 	)
 
-	// For enrollType == mdmEnroll, nodeKeyColumn doesn't matter.
-	nodeKeyColumn := "node_key"
-	if enrollType == orbitEnroll {
-		nodeKeyColumn = "orbit_node_key"
-	}
-	// Unqualified in the joined subqueries too, since only hosts has these columns.
-	const agentEnrolledColumn = `(orbit_node_key IS NOT NULL OR node_key IS NOT NULL) AS agent_enrolled`
-
 	if osqueryID != "" || uuid != "" {
-		_, _ = query.WriteString(fmt.Sprintf(`(SELECT id, last_enrolled_at, %s IS NOT NULL AS node_key_set, `+agentEnrolledColumn+`, 1 priority, platform, uuid <> '' AS has_uuid FROM hosts WHERE osquery_host_id = ?)`, nodeKeyColumn))
+		_, _ = query.WriteString(`(SELECT id, last_enrolled_at, '` + string(hostMatchedByOsqueryIdentifier) + `' AS matched_by, 1 priority, ` + hostEnrollmentFactsColumns + ` FROM hosts h WHERE osquery_host_id = ?)`)
 		osqueryHostID := osqueryID
 		if osqueryID == "" {
 			// special-case, if there's no osquery identifier, use the uuid
@@ -2604,30 +2686,27 @@ func matchHostDuringEnrollment(
 		if query.Len() > 0 {
 			_, _ = query.WriteString(" UNION ")
 		}
-		// The serial stands in for a UUID the host doesn't have yet, so fleetd only matches a host that has a UUID when it
-		// enrolls with that UUID. MDM check-ins handle a serial that's enrolled under another UUID themselves.
 		uuidCond := ""
 		args = append(args, serial)
 		if enrollType != mdmEnroll {
-			uuidCond = ` AND (uuid = '' OR uuid = ?)`
+			uuidCond = " AND " + appleSerialMatchForAgentWhere
 			args = append(args, uuid)
 		}
-		_, _ = query.WriteString(fmt.Sprintf(`(SELECT id, last_enrolled_at, %s IS NOT NULL AS node_key_set, `+agentEnrolledColumn+`, 2 priority, platform, uuid <> '' AS has_uuid FROM hosts WHERE hardware_serial = ? AND platform IN ('darwin', 'ios', 'ipados', 'tvos')%s ORDER BY id LIMIT 1)`, nodeKeyColumn, uuidCond))
+		_, _ = query.WriteString(fmt.Sprintf(`(SELECT id, last_enrolled_at, '`+string(hostMatchedByAppleSerial)+`' AS matched_by, 2 priority, `+hostEnrollmentFactsColumns+` FROM hosts h WHERE hardware_serial = ? AND platform IN ('darwin', 'ios', 'ipados', 'tvos')%s ORDER BY id LIMIT 1)`, uuidCond))
 	}
 
 	// Windows Autopilot pre-creates a pending host from the Autopilot registry, so orbit-enroll has to be able to find it.
-	// Both branches below only match a host that has never checked in, so a device presenting another device's
-	// identifiers can claim a pending host but never take over an enrolled one. Once claimed, the host is matched by UUID.
+	// Once claimed, the host is matched by UUID.
 	// The Autopilot device ID (ZTDID), reported by fleetd, identifies the pending host exactly.
 	if autopilotDeviceID != "" && platform == "windows" && !orbitEnrollingWithOsqueryIdentifier {
 		if query.Len() > 0 {
 			_, _ = query.WriteString(" UNION ")
 		}
-		_, _ = query.WriteString(fmt.Sprintf(`(SELECT h.id, h.last_enrolled_at, h.%s IS NOT NULL AS node_key_set, `+agentEnrolledColumn+`, 2 priority, h.platform, h.uuid <> '' AS has_uuid
+		_, _ = query.WriteString(`(SELECT h.id, h.last_enrolled_at, '` + string(hostMatchedByAutopilotDeviceID) + `' AS matched_by, 2 priority, ` + hostEnrollmentFactsColumns + `
 			FROM hosts h
 			JOIN host_autopilot_devices had ON had.host_id = h.id AND had.deleted_at IS NULL
-			WHERE had.autopilot_device_id = ? AND h.platform = 'windows' AND h.osquery_host_id IS NULL AND h.orbit_node_key IS NULL
-			ORDER BY h.id LIMIT 1)`, nodeKeyColumn))
+			WHERE had.autopilot_device_id = ? AND h.platform = 'windows' AND ` + autopilotHostNeverEnrolledWhere + `
+			ORDER BY h.id LIMIT 1)`)
 		args = append(args, autopilotDeviceID)
 	}
 	// The serial is the fallback for fleetd that does not report the ZTDID. A device that does report one is never matched by
@@ -2639,13 +2718,13 @@ func matchHostDuringEnrollment(
 		if query.Len() > 0 {
 			_, _ = query.WriteString(" UNION ")
 		}
-		_, _ = query.WriteString(fmt.Sprintf(`(SELECT h.id, h.last_enrolled_at, h.%s IS NOT NULL AS node_key_set, `+agentEnrolledColumn+`, 3 priority, h.platform, h.uuid <> '' AS has_uuid
+		_, _ = query.WriteString(`(SELECT h.id, h.last_enrolled_at, '` + string(hostMatchedByAutopilotSerial) + `' AS matched_by, 3 priority, ` + hostEnrollmentFactsColumns + `
 			FROM hosts h
 			JOIN host_mdm hm ON hm.host_id = h.id
 			JOIN host_autopilot_devices had ON had.host_id = h.id AND had.deleted_at IS NULL
 			WHERE h.hardware_serial = ? AND h.platform = 'windows' AND hm.enrolled = 0 AND hm.installed_from_dep = 1
-				AND h.osquery_host_id IS NULL AND h.orbit_node_key IS NULL
-			ORDER BY h.id LIMIT 1)`, nodeKeyColumn))
+				AND ` + autopilotHostNeverEnrolledWhere + `
+			ORDER BY h.id LIMIT 1)`)
 		args = append(args, serial)
 	}
 
@@ -2654,30 +2733,28 @@ func matchHostDuringEnrollment(
 		if query.Len() > 0 {
 			_, _ = query.WriteString(" UNION ")
 		}
-		_, _ = query.WriteString(fmt.Sprintf(`(SELECT id, last_enrolled_at, %s IS NOT NULL AS node_key_set, `+agentEnrolledColumn+`, 3 priority, platform, uuid <> '' AS has_uuid FROM hosts WHERE uuid = ? AND (platform = 'android') ORDER BY id LIMIT 1)`, nodeKeyColumn))
+		_, _ = query.WriteString(`(SELECT id, last_enrolled_at, '` + string(hostMatchedByAndroidUUID) + `' AS matched_by, 3 priority, ` + hostEnrollmentFactsColumns + ` FROM hosts h WHERE uuid = ? AND (platform = 'android') ORDER BY id LIMIT 1)`)
 		args = append(args, uuid)
 	}
 
 	if err := sqlx.SelectContext(ctx, q, &rows, query.String(), args...); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "match host during enrollment")
 	}
-	if len(rows) == 0 {
-		return nil, sql.ErrNoRows
-	}
-	sort.Slice(rows, func(i, j int) bool {
-		l, r := rows[i], rows[j]
-		return l.Priority < r.Priority
+	slices.SortStableFunc(rows, func(a, b hostMatch) int {
+		return cmp.Compare(a.Priority, b.Priority)
 	})
-	return &enrolledHostInfo{
-		ID:             rows[0].ID,
-		LastEnrolledAt: rows[0].LastEnrolledAt,
-		NodeKeySet:     rows[0].NodeKeySet,
-		AgentEnrolled:  rows[0].AgentEnrolled,
-		Platform:       rows[0].Platform,
-		HasUUID:        rows[0].HasUUID,
-		// Priority 2 and 3 on a Windows row are the Autopilot ZTDID and serial matches.
-		PendingAutopilot: (rows[0].Priority == 2 || rows[0].Priority == 3) && rows[0].Platform == "windows" && !rows[0].NodeKeySet,
-	}, nil
+	candidates := make([]*enrolledHostInfo, 0, len(rows))
+	for _, row := range rows {
+		autopilot := row.MatchedBy == hostMatchedByAutopilotDeviceID || row.MatchedBy == hostMatchedByAutopilotSerial
+		candidates = append(candidates, &enrolledHostInfo{
+			ID:                  row.ID,
+			LastEnrolledAt:      row.LastEnrolledAt,
+			PendingAutopilot:    autopilot,
+			MatchedBy:           row.MatchedBy,
+			hostEnrollmentFacts: row.hostEnrollmentFacts,
+		})
+	}
+	return candidates, nil
 }
 
 func (ds *Datastore) OtherMDMHostIDWithUUID(ctx context.Context, uuid string, excludeHostID uint) (uint, error) {
@@ -2715,49 +2792,6 @@ func rejectUUIDOfAnotherMDMHost(ctx context.Context, tx sqlx.QueryerContext, uui
 	if mdmHostID != 0 {
 		return ctxerr.Wrap(ctx, &fleet.EnrollmentRejectedError{Reason: fleet.EnrollmentRejectedUUIDOfAnotherMDMHost, HostID: &mdmHostID},
 			"enrolling uuid belongs to another mdm host")
-	}
-	return nil
-}
-
-// rejectOrbitEnrollmentOverHostDB returns an EnrollmentRejectedError when orbit may not enroll over the matched host.
-// androidSecret is whether the enrollment presented an Android one-time secret, which skips the Android device ID check.
-// One-time secrets of any platform are checked by the callers.
-func rejectOrbitEnrollmentOverHostDB(ctx context.Context, tx sqlx.ExtContext, enrollConfig *fleet.DatastoreEnrollOrbitConfig,
-	matched *enrolledHostInfo, androidSecret bool,
-) error {
-	if err := checkEnrollmentHoldsHostIdentityCert(ctx, tx, matched.ID, enrollConfig.IdentityCert); err != nil {
-		return err
-	}
-	if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForAppleMDMHosts {
-		if err := rejectSharedSecretForMDMManagedAppleHost(ctx, tx, matched.ID, matched.Platform); err != nil {
-			return err
-		}
-	}
-	if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForWindowsMDMHosts {
-		if err := rejectSharedSecretForMDMManagedWindowsHost(ctx, tx, matched.ID, matched.Platform, fleet.EnrollmentPlaneOrbit); err != nil {
-			return err
-		}
-	}
-	if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
-		if err := rejectSharedSecretForMDMManagedAndroidHost(ctx, matched.ID, matched.Platform); err != nil {
-			return err
-		}
-	}
-	if !androidSecret && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
-		reason := fleet.EnrollmentRejectedSharedSecretForMDMManagedHost
-		if enrollConfig.OneTimeEnrollSecretID != nil {
-			reason = fleet.EnrollmentRejectedUUIDOfAnotherMDMHost
-		}
-		osqueryIdentifier := enrollConfig.HostInfo.OsqueryIdentifier
-		if osqueryIdentifier == "" {
-			osqueryIdentifier = enrollConfig.HostInfo.HardwareUUID
-		}
-		if err := rejectAndroidDeviceIdentifiers(ctx, tx, reason, enrollConfig.HostInfo.HardwareUUID, osqueryIdentifier); err != nil {
-			return err
-		}
-	}
-	if !matched.HasUUID {
-		return rejectUUIDOfAnotherMDMHost(ctx, tx, enrollConfig.HostInfo.HardwareUUID, matched.ID)
 	}
 	return nil
 }
@@ -2818,14 +2852,9 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			enrolledHostInfo, err = matchHostDuringEnrollment(ctx, tx, orbitEnroll, isAppleMDMEnabled, hostInfo.OsqueryIdentifier,
 				hostInfo.HardwareUUID, serialToMatch, hostInfo.AutopilotDeviceID, hostInfo.Platform)
 		}
-		androidDeviceIDReason := fleet.EnrollmentRejectedSharedSecretForMDMManagedHost
-		if enrollConfig.OneTimeEnrollSecretID != nil {
-			androidDeviceIDReason = fleet.EnrollmentRejectedUUIDOfAnotherMDMHost
-		}
-
 		switch {
 		case err == nil:
-			if enrolledHostInfo.NodeKeySet {
+			if enrolledHostInfo.OrbitEnrolled {
 				// This means a orbit host already enrolled at this hosts entry.
 				// This can happen if two devices have duplicate hardware identifiers or
 				// if orbit's node key file was deleted from the device (e.g. uninstall+install).
@@ -2836,7 +2865,7 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				return ctxerr.New(ctx, "orbit host identity cert host id does not match enrolled host id. "+
 					fmt.Sprintf("This is likely due to a duplicate UUID/identity identifier used by multiple hosts: %s", hostInfo.OsqueryIdentifier))
 			}
-			if err := rejectOrbitEnrollmentOverHostDB(ctx, tx, enrollConfig, enrolledHostInfo, androidSecret); err != nil {
+			if err := rejectAgentEnrollmentOverHostDB(ctx, tx, orbitAgentEnrollment(enrollConfig, androidSecret), enrolledHostInfo); err != nil {
 				return err
 			}
 
@@ -2898,22 +2927,7 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				return ctxerr.New(ctx, fmt.Sprintf("orbit host identity cert with identifier %s already belongs to another host with host id: %d",
 					hostInfo.OsqueryIdentifier, *enrollConfig.IdentityCert.HostID))
 			}
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForAppleMDMHosts {
-				if err := rejectSharedSecretForMDMManagedAppleSerial(ctx, tx, hostInfo.HardwareSerial, hostInfo.HardwareUUID); err != nil {
-					return err
-				}
-			}
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForWindowsMDMHosts {
-				if err := rejectSharedSecretForMDMLinkedWindowsUUID(ctx, tx, hostInfo.HardwareUUID); err != nil {
-					return err
-				}
-			}
-			if !androidSecret && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
-				if err := rejectAndroidDeviceIdentifiers(ctx, tx, androidDeviceIDReason, hostInfo.HardwareUUID, osqueryIdentifier); err != nil {
-					return err
-				}
-			}
-			if err := rejectUUIDOfAnotherMDMHost(ctx, tx, hostInfo.HardwareUUID, 0); err != nil {
+			if err := rejectAgentEnrollmentAsNewHostDB(ctx, tx, orbitAgentEnrollment(enrollConfig, androidSecret)); err != nil {
 				return err
 			}
 
@@ -2983,7 +2997,7 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 		}
 
 		// enrolledHostInfo is nil when the enrollment inserted a new row, and it holds the row's state from before the update.
-		agentEnrolled := enrolledHostInfo != nil && enrolledHostInfo.AgentEnrolled
+		agentEnrolled := enrolledHostInfo != nil && enrolledHostInfo.AgentEnrolled()
 		if enrollConfig.AgentEnrolledBefore != nil {
 			*enrollConfig.AgentEnrolledBefore = agentEnrolled
 		}
@@ -3050,7 +3064,7 @@ func (ds *Datastore) HostPreviouslyOrbitEnrolled(ctx context.Context, hostInfo f
 	default:
 		// Require a previously-set orbit node key so a never-orbit-enrolled row (e.g. a DEP-pre-created host) does not exempt
 		// enrollment from end user authentication.
-		return matched.NodeKeySet, nil
+		return matched.OrbitEnrolled, nil
 	}
 }
 
@@ -3095,13 +3109,23 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 
 		var hostID uint
 		var androidSecret bool
-		androidDeviceIDReason := fleet.EnrollmentRejectedSharedSecretForMDMManagedHost
 		if enrollConfig.OneTimeEnrollSecretID != nil {
-			androidDeviceIDReason = fleet.EnrollmentRejectedUUIDOfAnotherMDMHost
 			var err error
 			if androidSecret, err = isAndroidOneTimeEnrollSecret(ctx, tx, *enrollConfig.OneTimeEnrollSecretID); err != nil {
 				return err
 			}
+		}
+		enrollment := agentEnrollment{
+			Plane:                                fleet.EnrollmentPlaneOsquery,
+			HardwareUUID:                         hardwareUUID,
+			HardwareSerial:                       hardwareSerial,
+			OsqueryIdentifier:                    osqueryHostID,
+			OneTimeEnrollSecretID:                enrollConfig.OneTimeEnrollSecretID,
+			AndroidSecret:                        androidSecret,
+			IdentityCert:                         enrollConfig.IdentityCert,
+			RejectSharedSecretForAppleMDMHosts:   enrollConfig.RejectSharedSecretForAppleMDMHosts,
+			RejectSharedSecretForWindowsMDMHosts: enrollConfig.RejectSharedSecretForWindowsMDMHosts,
+			RejectSharedSecretForAndroidMDMHosts: enrollConfig.RejectSharedSecretForAndroidMDMHosts,
 		}
 		enrolledHostInfo, err := matchHostDuringEnrollment(ctx, tx, osqueryEnroll, isAppleMDMEnabled, osqueryHostID, hardwareUUID, hardwareSerial, "", "")
 		switch {
@@ -3113,22 +3137,7 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 				return ctxerr.New(ctx, fmt.Sprintf("host identity cert with identifier %s already belongs to another host with host id: %d",
 					osqueryHostID, *enrollConfig.IdentityCert.HostID))
 			}
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForAppleMDMHosts {
-				if err := rejectSharedSecretForMDMManagedAppleSerial(ctx, tx, hardwareSerial, hardwareUUID); err != nil {
-					return err
-				}
-			}
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForWindowsMDMHosts {
-				if err := rejectSharedSecretForMDMLinkedWindowsUUID(ctx, tx, hardwareUUID); err != nil {
-					return err
-				}
-			}
-			if !androidSecret && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
-				if err := rejectAndroidDeviceIdentifiers(ctx, tx, androidDeviceIDReason, hardwareUUID, osqueryHostID); err != nil {
-					return err
-				}
-			}
-			if err := rejectUUIDOfAnotherMDMHost(ctx, tx, hardwareUUID, 0); err != nil {
+			if err := rejectAgentEnrollmentAsNewHostDB(ctx, tx, enrollment); err != nil {
 				return err
 			}
 
@@ -3175,7 +3184,7 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 				return backoff.Permanent(ctxerr.Errorf(ctx, "host identified by %s enrolling too often", osqueryHostID))
 			}
 
-			if enrolledHostInfo.NodeKeySet {
+			if enrolledHostInfo.OsqueryEnrolled {
 				// This means a osquery host already enrolled at this hosts entry.
 				// This can happen if two devices have duplicate hardware identifiers or
 				// if osquery.db was deleted from the device (e.g. uninstall+install).
@@ -3188,34 +3197,8 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 				return ctxerr.New(ctx, "host identity cert host id does not match enrolled host id. "+
 					fmt.Sprintf("This is likely due to a duplicate UUID/identity identifier used by multiple hosts: %s", osqueryHostID))
 			}
-			if err := checkEnrollmentHoldsHostIdentityCert(ctx, tx, hostID, enrollConfig.IdentityCert); err != nil {
+			if err := rejectAgentEnrollmentOverHostDB(ctx, tx, enrollment, enrolledHostInfo); err != nil {
 				return err
-			}
-
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForAppleMDMHosts {
-				if err := rejectSharedSecretForMDMManagedAppleHost(ctx, tx, enrolledHostInfo.ID, enrolledHostInfo.Platform); err != nil {
-					return err
-				}
-			}
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForWindowsMDMHosts {
-				if err := rejectSharedSecretForMDMManagedWindowsHost(ctx, tx, enrolledHostInfo.ID, enrolledHostInfo.Platform, fleet.EnrollmentPlaneOsquery); err != nil {
-					return err
-				}
-			}
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
-				if err := rejectSharedSecretForMDMManagedAndroidHost(ctx, enrolledHostInfo.ID, enrolledHostInfo.Platform); err != nil {
-					return err
-				}
-			}
-			if !androidSecret && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
-				if err := rejectAndroidDeviceIdentifiers(ctx, tx, androidDeviceIDReason, hardwareUUID, osqueryHostID); err != nil {
-					return err
-				}
-			}
-			if !enrolledHostInfo.HasUUID {
-				if err := rejectUUIDOfAnotherMDMHost(ctx, tx, hardwareUUID, enrolledHostInfo.ID); err != nil {
-					return err
-				}
 			}
 
 			if err := deleteAllPolicyMemberships(ctx, tx, enrolledHostInfo.ID); err != nil {
@@ -3258,7 +3241,7 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 
 		if enrollConfig.OneTimeEnrollSecretID != nil {
 			// enrolledHostInfo is nil when the enrollment inserted a new row, and it holds the row's state from before the update.
-			agentEnrolled := enrolledHostInfo != nil && enrolledHostInfo.AgentEnrolled
+			agentEnrolled := enrolledHostInfo != nil && enrolledHostInfo.AgentEnrolled()
 			if err := consumeHostOneTimeEnrollSecret(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOsquery, hostID,
 				agentEnrolled); err != nil {
 				return err
@@ -3835,17 +3818,27 @@ func (ds *Datastore) SearchHosts(ctx context.Context, filter fleet.TeamFilter, m
 		// Apply the team filter so that LIMIT 10 below only counts hosts the caller can access —
 		// without it, 10 high-ID hosts on inaccessible teams could crowd out all accessible results.
 		matchingHosts := "SELECT h.id FROM hosts h WHERE " + platformFilter + " AND " + ds.whereFilterHostsByTeams(filter, "h")
-		var args []interface{}
 		// TODO: should search columns include display_name (requires join to host_display_names)?
-		searchHostsQuery, args := hostSearchLike(matchingHosts, args, matchQuery, hostSearchColumns...)
+		searchHostsQuery, args := hostSearchLike(matchingHosts, nil, matchQuery, hostSearchColumns...)
 		if len(matchQuery) > 2 && hasNonASCIIRegex(matchQuery) {
-			union, wildCardArgs := hostSearchLikeAny(matchingHosts, args, matchQuery, wildCardableHostSearchColumns...)
-			searchHostsQuery += " UNION " + union
+			// ORed into hostSearchLike's condition rather than a UNION, which would bind the omitted ids twice.
+			wildCard, wildCardArgs := hostSearchLikeAny("", args, matchQuery, wildCardableHostSearchColumns...)
+			searchHostsQuery = strings.TrimSuffix(searchHostsQuery, ")") + " OR " + strings.TrimPrefix(wildCard, " AND ") + ")"
 			args = wildCardArgs
 		}
+		// Omitted hosts, usually the ones the caller already selected, must not use up the 10 results either.
+		// Bound once: MySQL takes at most 65,535 placeholders.
+		if len(omit) > 0 {
+			searchHostsQuery += " AND h.id NOT IN (?)"
+			args = append(args, omit)
+		}
 		searchHostsQuery += " ORDER BY id DESC LIMIT 10"
+		searchHostsQuery, args, err := sqlx.In(searchHostsQuery, args...)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "building host search query")
+		}
 		searchHostsQuery = ds.reader(ctx).Rebind(searchHostsQuery)
-		err := sqlx.SelectContext(ctx, ds.reader(ctx), &matchingHostIDs, searchHostsQuery, args...)
+		err = sqlx.SelectContext(ctx, ds.reader(ctx), &matchingHostIDs, searchHostsQuery, args...)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "searching hosts")
 		}
@@ -3860,7 +3853,8 @@ func (ds *Datastore) SearchHosts(ctx context.Context, filter fleet.TeamFilter, m
 		args = append(args, matchingHostIDs)
 		query += " h.id IN (?) AND "
 	}
-	if len(omit) > 0 {
+	// A search already left the omitted hosts out of matchingHostIDs.
+	if len(omit) > 0 && len(matchQuery) == 0 {
 		args = append(args, omit)
 		query += " h.id NOT IN (?) AND "
 	}
@@ -4421,8 +4415,7 @@ func (ds *Datastore) FailingPoliciesCount(ctx context.Context, host *fleet.Host)
 			COALESCE(SUM((1 - pm.passes) * (1 - p.hidden)), 0) AS unhidden
 		FROM policy_membership pm
 		JOIN policies p ON p.id = pm.policy_id
-		WHERE pm.host_id = ? AND pm.passes IS NOT NULL
-	`
+		WHERE pm.host_id = ? AND pm.passes IS NOT NULL AND p.pending_deletion = 0`
 
 	var r struct {
 		Total    uint `db:"total"`
@@ -4455,6 +4448,7 @@ func (ds *Datastore) ListPoliciesForHost(ctx context.Context, host *fleet.Host) 
 	) pl_agg ON pl_agg.policy_id = p.id
 	WHERE (p.team_id IS NULL OR p.team_id = COALESCE((SELECT team_id FROM hosts WHERE id = ?), 0))
 	AND (p.platforms IS NULL OR p.platforms = '' OR FIND_IN_SET(?, p.platforms) != 0)
+	AND p.pending_deletion = 0
 	AND` + policyLabelScopeWhere + `
 	ORDER BY FIELD(response, 'fail', '', 'pass'), p.name`
 
@@ -4996,10 +4990,10 @@ func (ds *Datastore) ClearEndUserAfterWindowsReset(ctx context.Context, opts ...
 		if identityCertOfAnotherHost(enrollConfig.IdentityCert, matched.ID) {
 			return nil
 		}
-		err = rejectOrbitEnrollmentOverHostDB(ctx, tx, enrollConfig, matched, false)
+		err = rejectAgentEnrollmentOverHostDB(ctx, tx, orbitAgentEnrollment(enrollConfig, false), matched)
 		if err == nil && enrollConfig.OneTimeEnrollSecretID != nil {
 			err = checkHostOneTimeEnrollSecretDB(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOrbit, matched.ID,
-				matched.AgentEnrolled, false)
+				matched.AgentEnrolled(), false)
 		}
 		if _, rejected := errors.AsType[*fleet.EnrollmentRejectedError](err); rejected {
 			return nil
@@ -7033,7 +7027,7 @@ func (ds *Datastore) UpdateHost(ctx context.Context, host *fleet.Host) error {
 			refetch_critical_queries_until = ?,
 			last_restarted_at = COALESCE(?, last_restarted_at),
 			timezone = ?
-		WHERE id = ?
+		WHERE id = ? AND (uuid = ? OR uuid = '')
 	`
 
 	lastRestartedAt := &host.LastRestartedAt
@@ -7081,17 +7075,21 @@ func (ds *Datastore) UpdateHost(ctx context.Context, host *fleet.Host) error {
 				lastRestartedAt,
 				host.TimeZone,
 				host.ID,
+				// A host that got another UUID since it was loaded, as when an Apple MDM device takes it from an agent,
+				// isn't saved, or a stale copy would bring back the agent's UUID and node keys.
+				host.UUID,
 			)
 			if err != nil {
 				return ctxerr.Wrapf(ctx, err, "save host with id %d", host.ID)
 			}
 			_, err = tx.ExecContext(
 				ctx, `
-			UPDATE host_display_names
-			SET display_name=?
-			WHERE host_id=?`,
+			UPDATE host_display_names hdn JOIN hosts h ON h.id = hdn.host_id
+			SET hdn.display_name = ?
+			WHERE hdn.host_id = ? AND h.uuid = ?`,
 				host.DisplayName(),
 				host.ID,
+				host.UUID,
 			)
 			if err != nil {
 				return ctxerr.Wrapf(ctx, err, "update host_display_names for host id %d", host.ID)

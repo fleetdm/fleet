@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "11.0.1725",
+      "version": "11.0.1841",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.emclient.mail.client';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.emclient.mail.client' AND version_compare(bundle_short_version, '11.0.1725') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.emclient.mail.client' AND version_compare(bundle_short_version, '11.0.1841') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.emclient.mail.client' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn-dist.emclient.com/dist/v11.0.1725_Mac/setup.pkg",
+      "installer_url": "https://cdn-dist.emclient.com/dist/v11.0.1841_Mac/setup.pkg",
       "install_script_ref": "27d27f12",
       "uninstall_script_ref": "31450af6",
-      "sha256": "822b29bdae34717a313ffda46aa7cecd0462b17327a7fb60e90397016b467e63",
+      "sha256": "d776005b9ffa3212bac84ba7f974dbf00601d259dc4dbca2c8470580ab946a9d",
       "default_categories": [
         "Communication"
       ]

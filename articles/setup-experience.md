@@ -86,20 +86,21 @@ Each operating system assigns a default account type when a user account is crea
 
 #### Controlling account type with Fleet
 
-Fleet's `end_user_local_account_type` setting lets you enforce either `admin`, `standard`, or `none` as the account type for the end user's local account on macOS hosts that automatically enroll via Apple Business (AB). Learn how to enforce standard accounts on Windows hosts in the [Windows MDM guide](https://fleetdm.com/guides/windows-mdm-setup#force-a-standard-user-account).
+Fleet's `macos_end_user_local_account_type` setting lets you enforce either `admin`, `standard`, or `none` as the account type for the end user's local account on macOS hosts that automatically enroll via Apple Business (AB). Learn how to enforce standard accounts on Windows hosts in the [Windows MDM guide](https://fleetdm.com/guides/windows-mdm-setup#force-a-standard-user-account).
 
 How to enforce account types on macOS hosts:
 
-1. Head to **Controls > Setup experience > Users**.
+1. Head to **Controls > Setup experience > Users** under the **macOS** tab.
 
-2. Under **End user account**, choose **Admin**, **Standard**, or **Skip (no account)**.
+2. Under the **End user account**, choose **Admin**, **Standard**, or **Skip (no account)** for the end user account type.
 
-To configure via GitOps, set the `end_user_local_account_type` field under `mdm.macos_setup` in your YAML configuration:
+To configure via GitOps, set `macos_end_user_local_account_type` under `controls.setup_experience`. It requires `macos_managed_local_account_enabled` to be `true`:
 
 ```yaml
-mdm:
-  macos_setup:
-    end_user_local_account_type: "standard"
+controls:
+  setup_experience:
+    macos_managed_local_account_enabled: true
+    macos_end_user_local_account_type: "standard"
 ```
 
 Valid values are `"admin"`, `"standard"`, and `"none"`. When set to `"standard"`, Fleet creates the end user's local account as a standard (non-admin) account during macOS setup, regardless of the OS default. When set to `"none"`, Fleet skips creating the end user's local account during macOS setup, leaving the device with only the managed local admin account provisioned by Fleet.
@@ -114,13 +115,13 @@ Fleet can create a hidden admin account (`_fleetadmin`) with a unique password o
 
 > The managed local account is only created during automatic enrollment (ADE). It is not created during [MDM migration](https://fleetdm.com/guides/mdm-migration). Wipe and re-enroll the Mac to get the account.
 
-This feature is available for macOS hosts that automatically enroll via Apple Business (AB) and Windows hosts that automatically enroll via Azure AD. Manually enrolled hosts are not supported.
+This feature is available for macOS hosts that automatically enroll via Apple Business (AB). Manually enrolled Macs are not supported. For Windows, see the [Windows and Linux setup experience guide](https://fleetdm.com/guides/windows-linux-setup-experience#managed-local-account-windows).
 
 To enable managed local accounts:
 
-1. In Fleet, head to **Controls > Setup experience > Users** and select the platform (macOS or Windows), then choose **Managed > Create hidden admin**. Alternatively, you can enable this using [Fleet's REST API](https://fleetdm.com/docs/rest-api/rest-api#update-setup-experience) or [GitOps workflow](https://fleetdm.com/docs/configuration/yaml-files).
+1. In Fleet, head to **Controls > Setup experience > Users**, select the **macOS** tab, then choose **Create hidden admin**. Alternatively, use `macos_managed_local_account_enabled` in [Fleet's REST API](https://fleetdm.com/docs/rest-api/rest-api#update-setup-experience) or [GitOps](https://fleetdm.com/docs/configuration/yaml-files#setup-experience).
 
-2. Wipe and re-enroll any existing hosts that should receive the account. Hosts enrolled before the feature is turned on won't receive a managed account until they go through the setup experience again.
+2. Wipe and re-enroll any existing Macs that should receive the account. Macs enrolled before the feature is turned on won't receive a managed account until they go through the setup experience again.
 
 To view the password for a host's managed account, head to **Host details > Actions > Show managed account**. The password is unique per host and stored securely in Fleet.
 
@@ -254,7 +255,7 @@ On Windows and Linux hosts, Fleet checks policies before installing setup experi
 
 Add setup experience software:
 
-1. Click on the **Controls** tab in the main navigation bar,  then **Setup experience** > **3. Install software**.
+1. Click on the **Controls** tab in the main navigation bar,  then **Setup experience** > **Install software**.
 
 2. Click **Add software**, then select or search for the software you want installed during the setup experience.
 
@@ -284,15 +285,19 @@ End users won't continue through setup experience unless they press Command (⌘
 
 ## Run script
 
-> For macOS, Fleet only runs the setup experience script on newly enrolling, or re-enrolling, Macs (not during migration).
+To run a script during setup experience, add a script-only package (a .sh file uploaded as custom software) to the setup experience software list:
 
-To configure a script to run during setup experience:
+1. Upload your script (.sh file) as a custom package. Fleet uses the file contents as the install script.
 
-1. Click on the **Controls** tab in the main navigation bar, then **Setup experience** > **4. Run script**.
+2. Click on the **Controls** tab in the main navigation bar, then **Setup experience > Install software**.
 
-2. Click **Upload** and select a script (.sh file) from the file picker modal. 
+3. Click **Add software**, then select or search for your script-only package.
 
-> Setup experience software installs alphabetically (by name unless custom display name is added), one at a time. The setup script runs after all software installs are complete. Software won't appear in the upcoming activity until the previous install is complete (success or fail).
+4. Press **Save**.
+
+> The **Run script** tab is hidden from **Controls > Setup experience**. You can still open the page directly at `https://<fleet-server-url>/controls/setup-experience/run-script`.
+
+> Setup experience software installs alphabetically (by name unless custom display name is added), one at a time. Software won't appear in the upcoming activity until the previous install is complete (success or fail).
 
 To learn when the setup experience ends, see [Exiting the setup experience](#exiting-the-setup-experience). For software and scripts that run automatically during setup, see [Automatic installs and scripts during setup](#automatic-installs-and-scripts-during-setup).
 
@@ -452,9 +457,9 @@ How to deploy a custom fleetd:
 
 3. In Fleet, head to **Controls > Setup Experience > Bootstrap package** and add your bootstrap package. Select **Advanced options**, check **Deploy custom agent**, and then select **Save**.
 
-4. Once **Deploy custom agent** is checked, instead of using **Install software** and **Run script** options, include your software in the bootstrap package.
+4. Once **Deploy custom agent** is checked, instead of using the **Install software** option, include your software in the bootstrap package.
 
-If you deploy a custom fleetd, also add the software and scripts you want to install/run during out-of-the-box macOS setup to your bootstrap package. Fleet won't install the software and run the script configured in [Install software](#install-software) and [Run script](#run-script).
+If you deploy a custom fleetd, also add the software and scripts you want to install/run during out-of-the-box macOS setup to your bootstrap package. Fleet won't install the software configured in [Install software](#install-software).
 
 ### Software install retries
 
@@ -552,7 +557,7 @@ You can then send this command using [`fleetctl`](https://fleetdm.com/guides/fle
 The Fleet setup experience for macOS will exit if any of the following occurs:
 
 * All setup steps complete successfully.
-* All setup steps complete, including failed installs or script runs, with the "Cancel setup if software install fails" option _not_ enabled (see [Stop setup on failed software installs](#stop-setup-on-failed-software-installs)).
+* All setup steps complete, including failed installs, with the "Cancel setup if software install fails" option _not_ enabled (see [Stop setup on failed software installs](#stop-setup-on-failed-software-installs)).
 * The user presses Command (⌘) + Shift + X at any time during the setup process.
 
 > If the end user is stuck, you can send the [DeviceConfigured](https://developer.apple.com/documentation/devicemanagement/device-configured-command) using Fleet's [Run MDM command](https://fleetdm.com/docs/rest-api/rest-api#run-mdm-command) API to let the user through.
@@ -563,7 +568,7 @@ Currently, software that [automatically installs](https://fleetdm.com/guides/aut
 
 ### swiftDialog
 
-Fleet only deploys [swiftDialog](https://github.com/swiftDialog/swiftDialog) during setup experience if there is setup experience [software](#install-software) or [scripts](#run-script), and the [end user migration workflow](https://fleetdm.com/guides/mdm-migration#end-user-workflow). After setup experience and migration, swiftDialog stays installed.
+Fleet only deploys [swiftDialog](https://github.com/swiftDialog/swiftDialog) during setup experience if there is setup experience [software](#install-software), and the [end user migration workflow](https://fleetdm.com/guides/mdm-migration#end-user-workflow). After setup experience and migration, swiftDialog stays installed.
 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="noahtalerman">

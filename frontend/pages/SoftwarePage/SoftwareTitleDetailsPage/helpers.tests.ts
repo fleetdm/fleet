@@ -102,7 +102,7 @@ describe("SoftwareTitleDetailsPage helpers", () => {
         versions: [{ id: 1, version: "1.0.0", vulnerabilities: [] }],
         packages: [
           {
-            installer_id: 1,
+            id: 1,
             labels_include_any: null,
             labels_exclude_any: null,
             labels_include_all: null,
@@ -161,7 +161,7 @@ describe("SoftwareTitleDetailsPage helpers", () => {
             labels_exclude_any: null,
             labels_include_all: null,
             name: "install.py",
-            installer_id: 1,
+            id: 1,
             title_id: 2,
             version: "",
             self_service: false,
@@ -266,11 +266,11 @@ describe("SoftwareTitleDetailsPage helpers", () => {
     // Guards the multi-package download flow: clicking a specific row must
     // pin the download to that row's package, not the title's first-added.
     const first = createMockSoftwarePackage({
-      installer_id: 1,
+      id: 1,
       name: "acme-1.pkg",
     });
     const second = createMockSoftwarePackage({
-      installer_id: 2,
+      id: 2,
       name: "acme-2.pkg",
     });
 
