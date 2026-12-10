@@ -526,16 +526,6 @@ module.exports.routes = {
     }
   },
 
-  'GET /software-inventory': {
-    skipAssets: false,
-    action: 'articles/view-basic-article',// Meta title and description set in view action
-    locals: {
-      currentSection: 'more',
-      markdownPageUrl: '/guides/software-inventory-reference',
-      docsNavSection: 'software-inventory',
-    }
-  },
-
   'GET /software-catalog/:appIdentifier': {
     action: 'docs/view-app-details',// Meta title and description set in view action
   },
@@ -946,8 +936,9 @@ module.exports.routes = {
   'GET /use-cases/import-and-export-queries-and-packs-in-fleet': '/guides/import-and-export-queries-and-packs-in-fleet',
   'GET /guides/import-and-export-queries-and-packs-in-fleet': '/guides/import-and-export-queries-in-fleet',
   'GET /guides/deploy-security-agents': '/guides/deploy-software-packages',
-  'GET /guides/software-inventory-reference': '/software-inventory',
+  'GET /software-inventory': '/guides/software-inventory-reference',
   'GET /guides/manage-boostrap-package-with-gitops': '/guides/manage-bootstrap-package-with-gitops',
+  'GET /guides/configuring-default-teams-for-devices-in-fleet': '/guides/configuring-default-fleets-for-devices-in-fleet',
   'GET /use-cases/locate-assets-with-osquery': '/guides/locate-assets-with-osquery',
   'GET /use-cases/osquery-a-tool-to-easily-ask-questions-about-operating-systems': '/guides/osquery-a-tool-to-easily-ask-questions-about-operating-systems',
   'GET /use-cases/osquery-consider-joining-against-the-users-table': '/guides/osquery-consider-joining-against-the-users-table',
@@ -1356,6 +1347,7 @@ module.exports.routes = {
   'GET /guides/seamless-mdm-migration': '/support',
   'GET /visibility-and-reporting': '/endpoint-governance',
   'GET /guides/software-inventory': '/guides/software-inventory-reference',
+  'GET /guides/sysadmin-diaries-restoring-fleetd': '/guides/reinstall-fleetd-on-hosts-that-stop-reporting',
   //  ╔╦╗╦╔═╗╔═╗  ╦═╗╔═╗╔╦╗╦╦═╗╔═╗╔═╗╔╦╗╔═╗   ┬   ╔╦╗╔═╗╦ ╦╔╗╔╦  ╔═╗╔═╗╔╦╗╔═╗
   //  ║║║║╚═╗║    ╠╦╝║╣  ║║║╠╦╝║╣ ║   ║ ╚═╗  ┌┼─   ║║║ ║║║║║║║║  ║ ║╠═╣ ║║╚═╗
   //  ╩ ╩╩╚═╝╚═╝  ╩╚═╚═╝═╩╝╩╩╚═╚═╝╚═╝ ╩ ╚═╝  └┘   ═╩╝╚═╝╚╩╝╝╚╝╩═╝╚═╝╩ ╩═╩╝╚═╝
@@ -1648,6 +1640,7 @@ module.exports.routes = {
   'GET /learn-more-about/build-configuration-profiles-with-ai': '/guides/build-configuration-profiles-with-ai',
   'GET /learn-more-about/microsoft-store-msix-apps': '/guides/install-app-store-apps#supported-microsoft-store-apps',
   'GET /learn-more-about/fleetctl-trigger': '/guides/trigger-fleet-schedules-on-demand',
+  'GET /learn-more-about/os-settings': '/os-settings',
 
 
   // Sitemap

@@ -210,25 +210,29 @@ relaunch_application() {
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.elgato.WaveLink3' || exit 1
+rm -rf "$APPDIR/.Elgato Wave Link.app.fleet-new" || exit 1
+if ! cp -R "$TMPDIR/Elgato Wave Link.app" "$APPDIR/.Elgato Wave Link.app.fleet-new"; then
+	rm -rf "$APPDIR/.Elgato Wave Link.app.fleet-new"
+	exit 1
+fi
+quit_and_track_application 'com.elgato.WaveLink3' || { rm -rf "$APPDIR/.Elgato Wave Link.app.fleet-new"; exit 1; }
 # Wave Link 2 (com.elgato.WaveLink) installs to the same path, so quit it
 # before it's replaced.
-quit_and_track_application 'com.elgato.WaveLink' || exit 1
-if [ -d "$APPDIR/Elgato Wave Link.app" ]; then
-	sudo mv "$APPDIR/Elgato Wave Link.app" "$TMPDIR/Elgato Wave Link.app.bkp" || exit $?
+quit_and_track_application 'com.elgato.WaveLink' || { rm -rf "$APPDIR/.Elgato Wave Link.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/Elgato Wave Link.app" ] && ! mv "$APPDIR/Elgato Wave Link.app" "$TMPDIR/Elgato Wave Link.app.bkp"; then
+	rm -rf "$APPDIR/.Elgato Wave Link.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/Elgato Wave Link.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Elgato Wave Link.app"
+if ! mv "$APPDIR/.Elgato Wave Link.app.fleet-new" "$APPDIR/Elgato Wave Link.app"; then
+	rm -rf "$APPDIR/.Elgato Wave Link.app.fleet-new"
 	if [ -d "$TMPDIR/Elgato Wave Link.app.bkp" ]; then
-		sudo mv "$TMPDIR/Elgato Wave Link.app.bkp" "$APPDIR/Elgato Wave Link.app"
+		mv "$TMPDIR/Elgato Wave Link.app.bkp" "$APPDIR/Elgato Wave Link.app"
 	fi
 	exit 1
 fi

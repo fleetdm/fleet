@@ -210,24 +210,28 @@ relaunch_application() {
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.novabench.client' || exit 1
-if [ -d "$APPDIR/Novabench.app" ]; then
-	sudo mv "$APPDIR/Novabench.app" "$TMPDIR/Novabench.app.bkp" || exit $?
-fi
+rm -rf "$APPDIR/.Novabench.app.fleet-new" || exit 1
 # The vendor DMG stores the app with owner-only permissions, so make it
 # readable by non-root users after copying it.
-if ! sudo cp -R "$TMPDIR/Novabench.app" "$APPDIR" || ! sudo chmod -R go+rX "$APPDIR/Novabench.app"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Novabench.app"
+if ! cp -R "$TMPDIR/Novabench.app" "$APPDIR/.Novabench.app.fleet-new" || ! chmod -R go+rX "$APPDIR/.Novabench.app.fleet-new"; then
+	rm -rf "$APPDIR/.Novabench.app.fleet-new"
+	exit 1
+fi
+quit_and_track_application 'com.novabench.client' || { rm -rf "$APPDIR/.Novabench.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/Novabench.app" ] && ! mv "$APPDIR/Novabench.app" "$TMPDIR/Novabench.app.bkp"; then
+	rm -rf "$APPDIR/.Novabench.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Novabench.app.fleet-new" "$APPDIR/Novabench.app"; then
+	rm -rf "$APPDIR/.Novabench.app.fleet-new"
 	if [ -d "$TMPDIR/Novabench.app.bkp" ]; then
-		sudo mv "$TMPDIR/Novabench.app.bkp" "$APPDIR/Novabench.app"
+		mv "$TMPDIR/Novabench.app.bkp" "$APPDIR/Novabench.app"
 	fi
 	exit 1
 fi

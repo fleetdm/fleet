@@ -37,6 +37,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/logging"
+	"github.com/fleetdm/fleet/v4/server/contexts/publicip"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	mdm_types "github.com/fleetdm/fleet/v4/server/mdm"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
@@ -1269,7 +1270,8 @@ func (svc *Service) handleDeclarationAssetReferences(ctx context.Context, decl *
 		assetUUID, ok := assetsByIdentifier[ref]
 		if !ok {
 			return nil, &fleet.BadRequestError{
-				Message: fmt.Sprintf("Couldn't add. Asset (%q) doesn't exist. Make sure the asset is uploaded in OS Settings > Configuration profiles > Assets before referencing it in a profile.", ref),
+				Message:     fmt.Sprintf("Couldn't add. Asset (%q) doesn't exist. Make sure the asset is uploaded in OS Settings > Configuration profiles > Assets before referencing it in a profile.", ref),
+				InternalErr: fleet.ErrDDMAssetNotFound,
 			}
 		}
 		assetReferenceUUIDs = append(assetReferenceUUIDs, assetUUID)
@@ -1488,7 +1490,7 @@ func (svc *MDMAppleDDMService) replaceDeclarationFleetVariables(
 		if err := hydrateHost(); err != nil {
 			return nil, err
 		}
-		users, err := fleet.GetEndUsers(ctx, svc.ds, hostLite.ID)
+		users, _, err := fleet.GetEndUsersForIdentity(ctx, svc.ds, hostLite.ID)
 		if err != nil {
 			return nil, fmt.Errorf("get end users for host: %w", err)
 		}
@@ -2271,6 +2273,9 @@ func (mdmAppleAccountEnrollRequest) DecodeRequest(ctx context.Context, r *http.R
 			Message:     "invalid request body",
 			InternalErr: err,
 		}
+	}
+	if err := cryptoutil.ValidateCertPublicKeys(p7.Certificates); err != nil {
+		return nil, &fleet.BadRequestError{Message: "invalid request body", InternalErr: err}
 	}
 
 	deviceInfo := fleet.MDMAppleAccountDrivenUserEnrollDeviceInfo{}
@@ -4380,35 +4385,10 @@ func (svc *MDMAppleCheckinAndCommandService) RegisterResultsHandler(commandType 
 	svc.commandHandlers[commandType] = append(svc.commandHandlers[commandType], handler)
 }
 
-// certIsFromNewEnrollment reports whether the device's MDM identity certificate was issued from a
-// new-enrollment profile rather than a renewal. A bound certificate is decided by its binding purpose.
-// An unbound one falls back to apple_mdm.FleetEnrollmentSubjectOU in the Subject OU, which renewal
-// profiles omit.
-func certIsFromNewEnrollment(cert *x509.Certificate) bool {
-	if cert == nil {
-		return false
-	}
-	binding, err := apple_mdm.ParseAppleMDMCertificateBindingExtension(cert)
-	if err != nil {
-		// unreachable for a new certificate, which the Authenticate wrapper rejects; an associated one was
-		// accepted earlier, so don't reset its host
-		return false
-	}
-	if binding == nil {
-		return slices.Contains(cert.Subject.OrganizationalUnit, apple_mdm.FleetEnrollmentSubjectOU)
-	}
-	switch binding.Purpose {
-	case fleet.AppleMDMCertPurposeADE, fleet.AppleMDMCertPurposeOTAPhaseTwo, fleet.AppleMDMCertPurposeADUE, fleet.AppleMDMCertPurposeACME:
-		return true
-	default:
-		return false
-	}
-}
-
 // personalEnrollmentRefusal returns why a host can't enroll as personal, or "" when it can. A Mac assigned to
 // Fleet in Apple Business is company-owned, and a host already enrolled in Fleet as company-owned has to
 // unenroll first: personal enrollment removes lock and wipe.
-func (svc *MDMAppleCheckinAndCommandService) personalEnrollmentRefusal(ctx context.Context, info *fleet.HostMDMCheckinInfo, serial string) (string, error) {
+func personalEnrollmentRefusal(ctx context.Context, ds fleet.Datastore, info *fleet.HostMDMCheckinInfo, serial string) (string, error) {
 	if info != nil {
 		if info.DEPAssignedToFleet {
 			return "host is assigned to Fleet in Apple Business", nil
@@ -4420,7 +4400,7 @@ func (svc *MDMAppleCheckinAndCommandService) personalEnrollmentRefusal(ctx conte
 	if serial == "" {
 		return "", nil
 	}
-	assignments, err := svc.ds.GetHostDEPAssignmentsBySerial(ctx, serial)
+	assignments, err := ds.GetHostDEPAssignmentsBySerial(ctx, serial)
 	if err != nil {
 		return "", ctxerr.Wrap(ctx, err, "getting DEP assignments for personal enrollment")
 	}
@@ -4466,7 +4446,7 @@ func (svc *MDMAppleCheckinAndCommandService) Authenticate(r *mdm.Request, m *mdm
 	// GetHostMDMCheckinInfo reports SCEPRenewalInProgress=false for every downstream consumer
 	// (TokenUpdate, the profile verifier, the nano_devices bootstrap logic) and the normal enrollment
 	// side effects (activity, host reset, post-enroll worker) run.
-	if scepRenewalInProgress && certIsFromNewEnrollment(r.Certificate) {
+	if scepRenewalInProgress && apple_mdm.CertIsFromNewEnrollment(r.Certificate) {
 		svc.logger.InfoContext(r.Context, "identity cert is from a new enrollment, treating as fresh enrollment despite pending SCEP renewal", "host_uuid", r.ID)
 		if err := svc.ds.CleanSCEPRenewRefs(r.Context, r.ID); err != nil {
 			return ctxerr.Wrap(r.Context, err, "cleaning SCEP refs for fresh enrollment")
@@ -4520,9 +4500,9 @@ func (svc *MDMAppleCheckinAndCommandService) Authenticate(r *mdm.Request, m *mdm
 	// the end user chose "Personal (BYOD)" on the /enroll page; nanomdm surfaces it here.
 	isPersonal := r.Params != nil && r.Params[apple_mdm.FleetPersonalEnrollmentKey] == "1"
 	if isPersonal && !scepRenewalInProgress {
-		// The query params come from the URL the device sends, so byod=1 is only the device's claim. A renewal
-		// doesn't write the host's personal state.
-		reason, err := svc.personalEnrollmentRefusal(r.Context, existingDeviceInfo, m.SerialNumber)
+		// personalEnrollmentCheckinService refuses this before it gets here; this keeps a company-owned host
+		// from being recorded as personal if it doesn't.
+		reason, err := personalEnrollmentRefusal(r.Context, svc.ds, existingDeviceInfo, m.SerialNumber)
 		if err != nil {
 			return err
 		}
@@ -4546,6 +4526,7 @@ func (svc *MDMAppleCheckinAndCommandService) Authenticate(r *mdm.Request, m *mdm
 		UserEnrollmentID:       m.EnrollmentID,
 		TeamID:                 byodTeamID,
 		PersonalEnrollmentType: personalType,
+		SerialAttested:         appleSerialAttestedByCert(r.Certificate, m),
 	}); err != nil {
 		svc.logger.WarnContext(r.Context, "could not reset Apple mdm information", "UDID", m.UDID, "EnrollmentID", m.EnrollmentID, "err", err)
 		return err
@@ -5097,9 +5078,9 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 			}
 			// If succesful or only if failed on non user-enrollment, as those always fail but never wipe.
 			if requestType == "EraseDevice" && (succeeded || (failed && r.Type == mdm.Device)) {
-				host, err := svc.ds.HostByIdentifier(r.Context, cmdResult.Identifier())
+				host, err := svc.ds.HostByUUID(r.Context, cmdResult.Identifier())
 				if err != nil {
-					return nil, ctxerr.Wrap(r.Context, err, "EraseDevice: get host by identifier")
+					return nil, ctxerr.Wrap(r.Context, err, "EraseDevice: get host by uuid")
 				}
 				err = cancelActivitiesAndNotificationsForHost(r.Context, svc.ds, svc.notificationsSvc, svc.logger, host.ID)
 				if err != nil {
@@ -5114,9 +5095,9 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 			cmdResult.Status == fleet.MDMAppleStatusError ||
 			cmdResult.Status == fleet.MDMAppleStatusCommandFormatError {
 
-			host, err := svc.ds.HostByIdentifier(r.Context, cmdResult.Identifier())
+			host, err := svc.ds.HostByUUID(r.Context, cmdResult.Identifier())
 			if err != nil {
-				return nil, ctxerr.Wrap(r.Context, err, "DisableLostMode: get host by identifier")
+				return nil, ctxerr.Wrap(r.Context, err, "DisableLostMode: get host by uuid")
 			}
 
 			if err := svc.ds.DeleteHostLocationData(r.Context, host.ID); err != nil {
@@ -5319,9 +5300,9 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 		}
 	case "InstalledApplicationList":
 		svc.logger.DebugContext(r.Context, "calling handlers for InstalledApplicationList")
-		host, err := svc.ds.HostByIdentifier(r.Context, cmdResult.Identifier())
+		host, err := svc.ds.HostByUUID(r.Context, cmdResult.Identifier())
 		if err != nil {
-			return nil, ctxerr.Wrap(r.Context, err, "get host by identifier")
+			return nil, ctxerr.Wrap(r.Context, err, "get host by uuid")
 		}
 		res, err := NewInstalledApplicationListResult(r.Context, cmdResult.Raw, cmdResult.CommandUUID, cmdResult.Identifier(), host.Platform)
 		if err != nil {
@@ -5336,9 +5317,9 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 
 	case fleet.DeviceLocationCmdName:
 		if cmdResult.Status == fleet.MDMAppleStatusAcknowledged {
-			host, err := svc.ds.HostByIdentifier(r.Context, cmdResult.Identifier())
+			host, err := svc.ds.HostByUUID(r.Context, cmdResult.Identifier())
 			if err != nil {
-				return nil, ctxerr.Wrap(r.Context, err, "device location command result: get host by identifier")
+				return nil, ctxerr.Wrap(r.Context, err, "device location command result: get host by uuid")
 			}
 
 			res, err := NewDeviceLocationResult(cmdResult, host.ID)
@@ -5575,9 +5556,9 @@ func (svc *MDMAppleCheckinAndCommandService) maybeRefetchForManagedLocalAccountU
 
 func (svc *MDMAppleCheckinAndCommandService) handleRefetch(r *mdm.Request, cmdResult *mdm.CommandResults) (*mdm.Command, error) {
 	ctx := r.Context
-	host, err := svc.ds.HostByIdentifier(ctx, cmdResult.Identifier())
+	host, err := svc.ds.HostByUUID(ctx, cmdResult.Identifier())
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "failed to get host by identifier")
+		return nil, ctxerr.Wrap(ctx, err, "failed to get host by uuid")
 	}
 
 	switch {
@@ -6639,6 +6620,11 @@ func (svc *MDMAppleCheckinAndCommandService) handleRefetchDeviceResults(ctx cont
 	if productNameOK {
 		host.HardwareModel = productName
 	}
+	ip, err := publicip.ValidFromContext(ctx)
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "invalid public IP on device information refetch", "host_uuid", host.UUID, "err", err)
+	}
+	host.PublicIP = ip
 	host.DetailUpdatedAt = time.Now()
 	// iOS/iPadOS devices do not support dynamic labels at this time so we should update their LabelUpdatedAt timestamp
 	// on refetch similar to other platforms to simplify exclusion logic with dynamic labels
@@ -8656,6 +8642,9 @@ func (mdmAppleOTARequest) DecodeRequest(ctx context.Context, r *http.Request) (i
 			InternalErr: err,
 		}
 	}
+	if err := cryptoutil.ValidateCertPublicKeys(p7.Certificates); err != nil {
+		return nil, &fleet.BadRequestError{Message: "invalid request body", InternalErr: err}
+	}
 
 	var request mdmAppleOTARequest
 	err = plist.Unmarshal(p7.Content, &request.DeviceInfo)
@@ -8773,6 +8762,14 @@ func (svc *Service) MDMAppleProcessOTAEnrollment(
 	// if the root signer was issued by Apple's CA, it means we're in the
 	// first phase and we should return a SCEP payload.
 	if err := apple_mdm.VerifyFromAppleIphoneDeviceCA(rootSigner); err == nil {
+		// Refuse here, while the serial is Apple-signed and before the device installs a profile without lock
+		// and erase.
+		if personal {
+			if err := refusePersonalEnrollment(ctx, svc.ds, deviceInfo.UDID, deviceInfo.Serial); err != nil {
+				return nil, err
+			}
+		}
+
 		scepURL, err := apple_mdm.ResolveAppleSCEPURL(mdmURL)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "resolve Apple SCEP url")
@@ -8877,7 +8874,9 @@ func (svc *Service) MDMAppleProcessOTAEnrollment(
 	if personal {
 		otaPersonalType = fleet.PersonalEnrollmentTypeManualProfile
 	}
-	previousAcctUUID, err := svc.ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, enrollSecretInfo.TeamID, idpUUID, deviceInfo, otaPersonalType)
+	// The device info matched the phase 1 binding, which was minted from Apple-signed MachineInfo.
+	previousAcctUUID, err := svc.ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, enrollSecretInfo.TeamID, idpUUID, deviceInfo, otaPersonalType,
+		fleet.WithMDMAppleSerialAttested(apple_mdm.MachineInfoVerificationEnabled()))
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating new host record")
 	}

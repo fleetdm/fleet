@@ -174,7 +174,7 @@ func (svc *Service) replaceCertificateVariables(ctx context.Context, input strin
 		if endUsersMemo != nil && *endUsersMemo != nil {
 			return *endUsersMemo, nil
 		}
-		fetched, err := fleet.GetEndUsers(ctx, svc.ds, host.ID)
+		fetched, _, err := fleet.GetEndUsersForIdentity(ctx, svc.ds, host.ID)
 		if err != nil {
 			return nil, ctxerr.Wrapf(ctx, err, "getting host end users for variable %s", fleetVar)
 		}

@@ -220,18 +220,20 @@ func useRouteMiddleware(r *endpointer.Router, cfg config.FleetConfig, ipStrategy
 	if cfg.Server.GzipResponses {
 		r.Use(func(_ endpointer.Route, next http.Handler) http.Handler { return gzhttp.GzipHandler(next) })
 	}
-	r.Use(func(_ endpointer.Route, next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			ip := ipStrategy.ClientIP(req.Header, req.RemoteAddr)
-			if ip != "" {
-				req.RemoteAddr = ip
-			}
-			next.ServeHTTP(w, req.WithContext(publicip.NewContext(req.Context(), ip)))
-		})
-	})
+	r.Use(func(_ endpointer.Route, next http.Handler) http.Handler { return publicIPMiddleware(ipStrategy, next) })
 	if httpSigVerifier != nil {
 		r.Use(func(_ endpointer.Route, next http.Handler) http.Handler { return httpSigVerifier(next) })
 	}
+}
+
+func publicIPMiddleware(ipStrategy realclientip.Strategy, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		ip := ipStrategy.ClientIP(req.Header, req.RemoteAddr)
+		if ip != "" {
+			req.RemoteAddr = ip
+		}
+		next.ServeHTTP(w, req.WithContext(publicip.NewContext(req.Context(), ip)))
+	})
 }
 
 // PrometheusMetricsHandler wraps the provided handler with prometheus metrics
@@ -1435,7 +1437,8 @@ func registerMDM(
 	// the HTTP handler actually returns to the device. See abOnlyEnrollmentCheckinService's
 	// doc comment for why this can't live inside checkinAndCommandService itself.
 	mdmService = newABOnlyEnrollmentCheckinService(mdmService, ds, logger.With("component", "http-mdm-apple-mdm", "handler", "ab-only-enrollment"))
-	mdmService = newEnrolledSerialCheckinService(mdmService, ds, logger.With("component", "http-mdm-apple-mdm", "handler", "enrolled-serial"))
+	mdmService = newEnrolledSerialCheckinService(mdmService, ds)
+	mdmService = newPersonalEnrollmentCheckinService(mdmService, ds, logger.With("component", "http-mdm-apple-mdm", "handler", "personal-enrollment"))
 	mdmService = newCertVerifierEnrollmentCheckinService(mdmService, ds, mdmStorage, fleetConfig.MDM, logger.With("component", "http-mdm-apple-mdm", "handler", "cert-verifier"))
 	var mdmHandler http.Handler = httpmdm.CheckinAndCommandHandler(mdmService, mdmLogger.With("handler", "checkin-command"))
 	verifyDisable, exists := os.LookupEnv("FLEET_MDM_APPLE_SCEP_VERIFY_DISABLE")
@@ -1449,6 +1452,12 @@ func registerMDM(
 		httpmdm.SigLogWithLogger(mdmLogger.With("handler", "cert-extract")))
 	// Bound the request body before any middleware reads it.
 	mdmHandler = http.MaxBytesHandler(mdmHandler, fleet.MaxAppleMDMRequestBodySize)
+	ipStrategy, err := endpointer.NewClientIPStrategy(fleetConfig.Server.TrustedProxies)
+	if err != nil {
+		return fmt.Errorf("invalid server.trusted_proxies configuration: %w", err)
+	}
+	// The MDM route is mounted on the root mux, outside the API router's middleware.
+	mdmHandler = publicIPMiddleware(ipStrategy, mdmHandler)
 	mux.Handle(apple_mdm.MDMPath, otel.WrapHandler(mdmHandler, apple_mdm.MDMPath, fleetConfig))
 	return nil
 }

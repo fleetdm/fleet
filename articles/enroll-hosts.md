@@ -67,6 +67,8 @@ A `--fleet-url` (Fleet instance URL) and `--enroll-secret` (Fleet enroll secret)
 
 To generate fleetd for an Arm Linux or Windows host, use the `--arch=arm64` flag.
 
+`fleetctl` names the package after the platform and architecture, like `fleet-macos.pkg`, `fleet-windows-amd64.msi`, or `fleet-linux-arm64.deb`. If you're logged in to `fleetctl` and the enroll secret belongs to a fleet, `fleetctl` adds the fleet's name, like `fleet-macos-workstations.pkg`. To choose the file name yourself, use the `--outfile` flag.
+
 #### Example
 
 Generate fleetd on macOS (.pkg)
@@ -167,14 +169,9 @@ In the Google Admin console:
 
 ## Unenroll
 
-Unenroll a host when Fleet should stop managing it, for example when you give it to an employee through a buyback program.
+To repurpose a company-owned host, go to the **Host details** page and select **Actions > Wipe**.
 
-To unenroll a company-owned host, wipe it to remove all company data and disconnect it from Fleet:
-
-1. If the host automatically enrolls, remove it from Apple Business (AB) or Windows Autopilot:
-  - For AB hosts, [release](https://fleetdm.com/guides/apple-mdm-setup#release-a-host-from-apple-business) or reassign the device in AB.
-  - For Autopilot hosts, de-register the device from Windows Autopilot.
-2. On the **Host details** page, select **Actions > Wipe**.
+To retire or gift it (for example, through a buyback program), wipe it, then [release](https://fleetdm.com/guides/apple-mdm-setup#release-a-host-from-apple-business) it from Apple Business or deregister it from Windows Autopilot so it doesn't re-enroll.
 
 To unenroll a personal (BYOD) iOS, iPadOS, or Android host, go to the **Host details** page and select **Actions > Unenroll** instead of wiping it.
 
@@ -201,7 +198,7 @@ Deleting a host doesn't unenroll it, so most hosts come back:
 
 If [Windows one-time enroll secrets](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-windows-one-time-enroll-secrets) are enabled, a deleted Windows host that has MDM turned on re-enrolls at its next MDM check-in, in the fleet it was in. If that fleet was deleted, it goes to the [default fleet](https://fleetdm.com/guides/windows-mdm-setup#set-a-default-fleet-for-new-hosts), or "Unassigned" if none is set.
 
-With one-time enroll secrets enabled, a re-imaged Windows device, or one disconnected from MDM, can't enroll with a fleetd package built with a global or fleet-level enroll secret, even after you delete its host. To re-enroll it, turn on MDM again with Windows Autopilot, Microsoft Entra, or **Settings > Accounts > Access work or school**. Or delete its host, wait for `mdm.windows_enrollment_retention` (30 days by default), and then install the package.
+With one-time enroll secrets enabled, a re-imaged Windows device, or one disconnected from MDM, can't enroll with a fleetd package built with a global or fleet-level enroll secret, even after you delete its host. To re-enroll it, turn on MDM again with Windows Autopilot, Microsoft Entra, or **Settings > Accounts > Access work or school**. Or delete its host, wait for `mdm.windows_enrollment_retention` (30 days by default), and then install the package. This includes a Windows host that was [reset](https://fleetdm.com/guides/lock-wipe-hosts#reset-a-host) and comes back only through its provisioning package.
 
 If [macOS one-time enroll secrets](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-apple-one-time-enroll-secrets) are enabled, deleting a macOS host that has MDM turned on also deletes its one-time enroll secret. What happens next depends on how the host was enrolled:
 
@@ -248,8 +245,6 @@ For a DEP host with a spent secret, wipe the host and re-run the DEP install.
 - [macOS Migration Assistant](#macos-migration-assistant)
 
 ### One-time enroll secrets
-
-> Applies only to Fleet Premium
 
 When the [`mdm.apple_one_time_enroll_secrets`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-apple-one-time-enroll-secrets) server configuration is enabled, Fleet delivers a one-time, device-scoped enroll secret to each Apple host with MDM turned on instead of a global or fleet-level enroll secret. The secret is embedded in the "Fleetd configuration" profile and is bound to the host's hardware UUID and serial number, so it can't be used to enroll any other device. Orbit and osquery can each use it once.
 

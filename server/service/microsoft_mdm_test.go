@@ -12,12 +12,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/WatchBeam/clock"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
@@ -1451,6 +1453,42 @@ func TestReconcileWindowsProfilesWithFleetVariableError(t *testing.T) {
 	require.True(t, foundError, "Should have found a failed status update")
 }
 
+// The SCEP proxy only accepts a Windows NDES request whose URL carries the command UUID of the host's current delivery.
+func TestReconcileWindowsProfilesNDESProxyURLCarriesCommandUUID(t *testing.T) {
+	ds := new(mock.Store)
+	const hostUUID, profileUUID = "ndes-host", "w-ndes-profile"
+	setupReconcilerTest(ds, map[string]*fleet.MDMWindowsConfigProfile{hostUUID: {
+		ProfileUUID: profileUUID,
+		Name:        "NDES",
+		SyncML: []byte(`<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/ClientCertificateInstall/SCEP/test/Install/ServerURL</LocURI></Target>` +
+			`<Data>$FLEET_VAR_NDES_SCEP_PROXY_URL</Data></Item></Replace>`),
+	}})
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{
+			ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"},
+			MDM:            fleet.MDM{WindowsEnabledAndConfigured: true},
+		}, nil
+	}
+	ds.RefreshMDMWindowsProfilesStatusRollupFunc = func(ctx context.Context, hostUUIDs []string) error { return nil }
+	var gotCmd *fleet.MDMWindowsCommand
+	var gotRows []*fleet.MDMWindowsBulkUpsertHostProfilePayload
+	ds.MDMWindowsInsertCommandAndUpsertHostProfilesForHostsFunc = func(ctx context.Context, hostUUIDs []string, cmd *fleet.MDMWindowsCommand,
+		updates []*fleet.MDMWindowsBulkUpsertHostProfilePayload,
+	) error {
+		gotCmd, gotRows = cmd, updates
+		return nil
+	}
+
+	require.NoError(t, ReconcileWindowsProfiles(t.Context(), ds, slog.New(slog.DiscardHandler), false))
+
+	require.NotNil(t, gotCmd)
+	require.Len(t, gotRows, 1)
+	require.NotEmpty(t, gotRows[0].CommandUUID)
+	require.Equal(t, gotCmd.CommandUUID, gotRows[0].CommandUUID)
+	wantURL := "https://fleet.example.com/mdm/scep/proxy/" + url.PathEscape(hostUUID+","+profileUUID+",NDES,"+gotRows[0].CommandUUID)
+	require.Contains(t, string(gotCmd.RawCommand), "<Data>"+wantURL+"</Data>")
+}
+
 func TestReconcileWindowsProfilesRefreshesRollupWhenBatchFails(t *testing.T) {
 	ds := new(mock.Store)
 	testProfile := &fleet.MDMWindowsConfigProfile{
@@ -1593,11 +1631,10 @@ func TestReconcileWindowsProfilesWithOneHostFailingStillAddsManagedCertificate(t
 		return []uint{2}, nil
 	}
 
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		if hostID == 1 {
-			return &fleet.ScimUser{
-				UserName: "test@example.com",
-			}, nil
+			return &fleet.HostScimUser{
+				UserName: "test@example.com"}, nil
 		}
 		return nil, nil
 	}
@@ -2797,7 +2834,7 @@ func TestRekeyWindowsDevice(t *testing.T) {
 		require.Equal(t, testEnrollmentID, enrollmentID)
 		return nil
 	}
-	ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, deviceID string, failedCommandIds []string) ([]*fleet.MDMWindowsCommand, error) {
+	ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, enrollmentID uint, failedCommandIds []string) ([]*fleet.MDMWindowsCommand, error) {
 		return []*fleet.MDMWindowsCommand{}, nil
 	}
 
@@ -2920,6 +2957,7 @@ func TestGetESPCommands(t *testing.T) {
 	t.Parallel()
 	const deviceID = "test-device-id"
 	const hostUUID = "test-host-uuid"
+	const enrollmentID = uint(42)
 
 	// newSvc returns a mock-backed Service with every datastore method handleESPRelease can call defaulted to a
 	// no-op success return. Tests override ONLY the methods whose specific behavior they care about, which
@@ -2962,7 +3000,8 @@ func TestGetESPCommands(t *testing.T) {
 		}
 		// Finalize side-effects: default no-op success. Tests that need to capture, fail, or assert ordering
 		// install their own override.
-		ds.MDMWindowsInsertCommandsForHostFunc = func(ctx context.Context, hostUUIDOrDeviceID string, cmds []*fleet.MDMWindowsCommand) error {
+		ds.MDMWindowsInsertCommandsForEnrollmentFunc = func(ctx context.Context, id uint, cmds []*fleet.MDMWindowsCommand) error {
+			assert.Equal(t, enrollmentID, id)
 			return nil
 		}
 		ds.SetMDMWindowsAwaitingConfigurationFunc = func(ctx context.Context, mdmDeviceID string, from, to fleet.WindowsMDMAwaitingConfiguration) (bool, error) {
@@ -2984,6 +3023,7 @@ func TestGetESPCommands(t *testing.T) {
 	// timestamp construct their own struct literal.
 	newActiveDevice := func() *fleet.MDMWindowsEnrolledDevice {
 		return &fleet.MDMWindowsEnrolledDevice{
+			ID:                    enrollmentID,
 			MDMDeviceID:           deviceID,
 			HostUUID:              hostUUID,
 			AwaitingConfiguration: fleet.WindowsMDMAwaitingConfigurationActive,
@@ -3176,7 +3216,7 @@ func TestGetESPCommands(t *testing.T) {
 		cmds, err := svc.getESPCommands(t.Context(), newActiveDevice(), nil)
 		require.NoError(t, err)
 		require.NotEmpty(t, cmds, "should return release commands")
-		assert.True(t, ds.MDMWindowsInsertCommandsForHostFuncInvoked,
+		assert.True(t, ds.MDMWindowsInsertCommandsForEnrollmentFuncInvoked,
 			"release path must persist final commands as the dropped-response retry backup")
 		assert.False(t, ds.SetMDMWindowsAwaitingConfigurationFuncInvoked,
 			"release path must stay Active until the user-scope ServerHasFinishedProvisioning Replace acks 200")
@@ -3243,13 +3283,14 @@ func TestGetESPCommands(t *testing.T) {
 			require.NoError(t, err)
 			assert.Empty(t, cmds, "must not stack another attempt while one is in flight")
 			assert.False(t, ds.SetMDMWindowsAwaitingConfigurationFuncInvoked)
-			assert.False(t, ds.MDMWindowsInsertCommandsForHostFuncInvoked)
+			assert.False(t, ds.MDMWindowsInsertCommandsForEnrollmentFuncInvoked)
 		})
 
 		t.Run("acked 405 re-sends the user-scope Replace at session start", func(t *testing.T) {
 			ds, svc := newRetrySvc(t, fleet.MDMWindowsESPReleaseAckStatus{Attempted: true, LatestStatus: "405"})
 			var persistedUUIDs []string
-			ds.MDMWindowsInsertCommandsForHostFunc = func(ctx context.Context, hostUUIDOrDeviceID string, persistCmds []*fleet.MDMWindowsCommand) error {
+			ds.MDMWindowsInsertCommandsForEnrollmentFunc = func(ctx context.Context, id uint, persistCmds []*fleet.MDMWindowsCommand) error {
+				assert.Equal(t, enrollmentID, id)
 				for _, c := range persistCmds {
 					persistedUUIDs = append(persistedUUIDs, c.CommandUUID)
 				}
@@ -3276,7 +3317,7 @@ func TestGetESPCommands(t *testing.T) {
 			cmds, err := svc.getESPCommands(t.Context(), newActiveDevice(), sessionMsg("5"))
 			require.NoError(t, err)
 			assert.Empty(t, cmds, "a mid-session retry would ping-pong the failing Replace")
-			assert.False(t, ds.MDMWindowsInsertCommandsForHostFuncInvoked)
+			assert.False(t, ds.MDMWindowsInsertCommandsForEnrollmentFuncInvoked)
 		})
 
 		t.Run("nil request message still retries", func(t *testing.T) {
@@ -3286,7 +3327,7 @@ func TestGetESPCommands(t *testing.T) {
 			cmds, err := svc.getESPCommands(t.Context(), newActiveDevice(), nil)
 			require.NoError(t, err)
 			require.Len(t, cmds, 1)
-			assert.True(t, ds.MDMWindowsInsertCommandsForHostFuncInvoked)
+			assert.True(t, ds.MDMWindowsInsertCommandsForEnrollmentFuncInvoked)
 		})
 
 		t.Run("timeout gives up and transitions to None", func(t *testing.T) {
@@ -3300,7 +3341,7 @@ func TestGetESPCommands(t *testing.T) {
 			assert.Empty(t, cmds, "timeout stops the retry loop")
 			assert.True(t, ds.SetMDMWindowsAwaitingConfigurationFuncInvoked,
 				"the timeout must bound the retry loop for devices whose user context never initializes")
-			assert.False(t, ds.MDMWindowsInsertCommandsForHostFuncInvoked)
+			assert.False(t, ds.MDMWindowsInsertCommandsForEnrollmentFuncInvoked)
 		})
 	})
 
@@ -3545,7 +3586,7 @@ func TestGetESPCommands(t *testing.T) {
 			}, nil
 		}
 		setRequireAll(ds, true)
-		ds.MDMWindowsInsertCommandsForHostFunc = func(ctx context.Context, hostUUIDOrDeviceID string, cmds []*fleet.MDMWindowsCommand) error {
+		ds.MDMWindowsInsertCommandsForEnrollmentFunc = func(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error {
 			return errors.New("transient db error")
 		}
 		ds.SetMDMWindowsAwaitingConfigurationFunc = func(ctx context.Context, mdmDeviceID string, from, to fleet.WindowsMDMAwaitingConfiguration) (bool, error) {
@@ -3575,7 +3616,7 @@ func TestGetESPCommands(t *testing.T) {
 		ds.CancelPendingSetupExperienceStepsFunc = func(ctx context.Context, hUUID string) error {
 			return errors.New("transient db error")
 		}
-		ds.MDMWindowsInsertCommandsForHostFunc = func(ctx context.Context, hostUUIDOrDeviceID string, cmds []*fleet.MDMWindowsCommand) error {
+		ds.MDMWindowsInsertCommandsForEnrollmentFunc = func(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error {
 			t.Fatal("persist must NOT run when cancel fails")
 			return nil
 		}
@@ -3587,7 +3628,7 @@ func TestGetESPCommands(t *testing.T) {
 		cmds, err := svc.getESPCommands(t.Context(), newActiveDevice(), nil)
 		require.Error(t, err, "must return error so device retries on next session")
 		assert.Nil(t, cmds)
-		assert.False(t, ds.MDMWindowsInsertCommandsForHostFuncInvoked,
+		assert.False(t, ds.MDMWindowsInsertCommandsForEnrollmentFuncInvoked,
 			"persist must NOT have been invoked when cancel fails")
 		assert.False(t, ds.SetMDMWindowsAwaitingConfigurationFuncInvoked,
 			"CAS must NOT have been invoked when cancel fails")
@@ -3667,9 +3708,8 @@ func TestReconcileWindowsMDMPollSchedule(t *testing.T) {
 			var intendedRelaxed *bool
 			ds := new(mock.Store)
 			ds.MDMWindowsEnqueuePollScheduleCommandFunc = func(
-				ctx context.Context, mdmDeviceID string, id uint, cmd *fleet.MDMWindowsCommand, relaxed bool,
+				ctx context.Context, id uint, cmd *fleet.MDMWindowsCommand, relaxed bool,
 			) error {
-				assert.Equal(t, deviceID, mdmDeviceID, "poll command must target the enrollment's device id")
 				assert.Equal(t, enrollmentID, id)
 				enqueued, intendedRelaxed = cmd, &relaxed
 				return nil
@@ -3859,8 +3899,10 @@ func TestIsFleetdPresentOnDevice(t *testing.T) {
 				}
 				return tc.policySent, nil
 			}
-			ds.MDMWindowsInsertCommandForHostsFunc = func(ctx context.Context, deviceIDs []string, cmd *fleet.MDMWindowsCommand) error {
-				assert.Equal(t, []string{"device-17"}, deviceIDs)
+			ds.MDMWindowsInsertCommandsForEnrollmentFunc = func(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error {
+				assert.Equal(t, uint(17), enrollmentID)
+				require.Len(t, cmds, 1)
+				cmd := cmds[0]
 				assert.Equal(t, windowsEnrollSecretPolicyURI, cmd.TargetLocURI)
 				assert.Contains(t, string(cmd.RawCommand), "<Delete><CmdID>"+cmd.CommandUUID+"</CmdID>")
 				if tc.deleteFails {
@@ -3887,7 +3929,7 @@ func TestIsFleetdPresentOnDevice(t *testing.T) {
 			assert.Equal(t, tc.wantPresent, present)
 			assert.Equal(t, !tc.recorded && !tc.nonUPN && !tc.unlinked, ds.WindowsHostLiteByUUIDFuncInvoked)
 			assert.Equal(t, tc.wantPresent && !tc.recorded && !tc.nonUPN && !tc.deleteFails && !tc.sentErr, ds.MDMWindowsSetEnrollmentFleetdPresentFuncInvoked)
-			assert.Equal(t, tc.wantPolicyDelete, ds.MDMWindowsInsertCommandForHostsFuncInvoked)
+			assert.Equal(t, tc.wantPolicyDelete, ds.MDMWindowsInsertCommandsForEnrollmentFuncInvoked)
 		})
 	}
 }
@@ -4210,13 +4252,20 @@ func TestEnqueueInstallFleetdMintsOnlyWhenInstalling(t *testing.T) {
 			events = append(events, "mint")
 			return nil
 		}
-		ds.MDMWindowsInsertCommandForHostsFunc = func(ctx context.Context, deviceIDs []string, cmd *fleet.MDMWindowsCommand) error {
-			require.Equal(t, []string{device.MDMDeviceID}, deviceIDs)
-			events = append(events, "insert:"+string(cmd.RawCommand))
+		ds.MDMWindowsInsertCommandsForEnrollmentFunc = func(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error {
+			require.Equal(t, device.ID, enrollmentID)
+			require.Len(t, cmds, 1)
+			events = append(events, "insert:"+string(cmds[0].RawCommand))
 			return nil
+		}
+		// A user-driven enrollment, which gets an EUA token unless one-time enroll secrets are on.
+		ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFunc = func(ctx context.Context, mdmDeviceID string) (*fleet.MDMWindowsEnrolledDevice, error) {
+			return &fleet.MDMWindowsEnrolledDevice{ID: device.ID, MDMDeviceID: mdmDeviceID, MDMEnrollUserID: "user@example.com"}, nil
 		}
 		cfg := config.TestConfig()
 		cfg.MDM.WindowsOneTimeEnrollSecrets = windowsOneTimeEnrollSecrets
+		cfg.MDM.WindowsWSTEPIdentityCert = "testdata/server.pem"
+		cfg.MDM.WindowsWSTEPIdentityKey = "testdata/server.key"
 		svc, _ := newTestServiceWithConfig(t, ds, cfg, nil, nil)
 		return svc.(validationMiddleware).Service.(*Service), ds, &events
 	}
@@ -4232,6 +4281,8 @@ func TestEnqueueInstallFleetdMintsOnlyWhenInstalling(t *testing.T) {
 		require.Contains(t, (*events)[1], fleet.HostSecretPlaceholder(fleet.HostSecretEnrollSecret))
 		require.NotContains(t, (*events)[1], globalSecret)
 		require.False(t, ds.GetEnrollSecretsFuncInvoked)
+		// The one-time secret confirms the end user, so no token is sent.
+		require.NotContains(t, (*events)[1], "EUA_TOKEN=")
 	})
 
 	t.Run("disabled: queues the global secret without minting", func(t *testing.T) {
@@ -4241,6 +4292,7 @@ func TestEnqueueInstallFleetdMintsOnlyWhenInstalling(t *testing.T) {
 
 		require.Len(t, *events, 1)
 		require.Contains(t, (*events)[0], `FLEET_SECRET="`+globalSecret+`"`)
+		require.Contains(t, (*events)[0], `EUA_TOKEN="`)
 		require.NotContains(t, (*events)[0], windowsEnrollSecretPolicyURI)
 	})
 
@@ -4311,19 +4363,59 @@ func TestEnqueueInstallFleetdMintsOnlyWhenInstalling(t *testing.T) {
 	})
 }
 
+func TestShouldSendFleetdInstall(t *testing.T) {
+	now := time.Date(2026, 6, 10, 9, 36, 32, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name      string
+		attempts  int
+		pending   bool
+		sinceLast time.Duration
+		want      bool
+	}{
+		{name: "never sent", want: true},
+		{name: "pending", attempts: 1, pending: true, sinceLast: 10 * fleetdInstallRetryMaxDelay},
+		{name: "first retry too early", attempts: 1, sinceLast: 5*time.Minute - time.Second},
+		{name: "first retry due", attempts: 1, sinceLast: 5 * time.Minute, want: true},
+		{name: "second retry too early", attempts: 2, sinceLast: 10*time.Minute - time.Second},
+		{name: "second retry due", attempts: 2, sinceLast: 10 * time.Minute, want: true},
+		{name: "capped retry too early", attempts: 5000, sinceLast: 24*time.Hour - time.Second},
+		{name: "capped retry due", attempts: 5000, sinceLast: 24 * time.Hour, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.MDMWindowsGetCommandAttemptsFunc = func(_ context.Context, enrollmentID uint, targetLocURI string) (*fleet.MDMWindowsCommandAttempts, error) {
+				require.EqualValues(t, 17, enrollmentID)
+				require.Equal(t, syncml.FleetdWindowsInstallerGUID, targetLocURI)
+				attempts := &fleet.MDMWindowsCommandAttempts{Count: tc.attempts, HasPending: tc.pending}
+				if tc.attempts > 0 {
+					attempts.LastAttemptAt = new(now.Add(-tc.sinceLast))
+				}
+				return attempts, nil
+			}
+			svc := &Service{ds: ds, logger: slog.New(slog.DiscardHandler), clock: clock.NewMockClock(now)}
+
+			got, err := svc.shouldSendFleetdInstall(t.Context(), &fleet.MDMWindowsEnrolledDevice{ID: 17})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestProcessIncomingMDMCmdsEnrollSecretStatuses(t *testing.T) {
 	ds := new(mock.Store)
 	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{})
 	svcImpl := svc.(validationMiddleware).Service.(*Service)
 	var logs bytes.Buffer
 	svcImpl.logger = slog.New(slog.NewTextHandler(&logs, nil))
-	enrolledDevice := &fleet.MDMWindowsEnrolledDevice{MDMDeviceID: "device-1", HostUUID: "host-1", EnrolledActivityAt: new(time.Now())}
+	enrolledDevice := &fleet.MDMWindowsEnrolledDevice{ID: 42, MDMDeviceID: "device-1", HostUUID: "host-1", EnrolledActivityAt: new(time.Now())}
 
 	ds.MDMWindowsSaveResponseFunc = func(ctx context.Context, _ *fleet.MDMWindowsEnrolledDevice, _ fleet.EnrichedSyncML, _ []string) (*fleet.MDMWindowsSaveResponseResult, error) {
 		return nil, nil
 	}
 	var resendLookup []string
-	ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, deviceID string, cmdUUIDs []string) ([]*fleet.MDMWindowsCommand, error) {
+	ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, enrollmentID uint, cmdUUIDs []string) ([]*fleet.MDMWindowsCommand, error) {
+		assert.Equal(t, enrolledDevice.ID, enrollmentID)
 		resendLookup = cmdUUIDs
 		return nil, nil
 	}

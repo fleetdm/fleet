@@ -35,9 +35,10 @@ type windowsUpdatesSearcher interface {
 type queryFuncType func(searcher windowsUpdatesSearcher) (interface{}, error)
 
 type Table struct {
-	logger    zerolog.Logger
-	queryFunc queryFuncType
-	name      string
+	logger       zerolog.Logger
+	queryFunc    queryFuncType
+	searcherFunc func(locale string) (windowsUpdatesSearcher, string, int, error)
+	name         string
 }
 
 func TablePlugin(mode tableMode, logger zerolog.Logger) *table.Plugin {
@@ -46,7 +47,7 @@ func TablePlugin(mode tableMode, logger zerolog.Logger) *table.Plugin {
 		table.IntegerColumn("is_default"),
 	)
 
-	t := &Table{}
+	t := &Table{searcherFunc: getSearcher}
 
 	switch mode {
 	case UpdatesTable:
@@ -101,7 +102,7 @@ func (t *Table) searchLocale(locale string, queryContext table.QueryContext) ([]
 
 	var results []map[string]string
 
-	searcher, setLocale, isDefaultLocale, err := getSearcher(locale)
+	searcher, setLocale, isDefaultLocale, err := t.searcherFunc(locale)
 	if err != nil {
 		return nil, fmt.Errorf("new searcher: %w", err)
 	}
@@ -145,7 +146,7 @@ func (t *Table) flattenOutput(dataQuery string, searchResults interface{}) ([]da
 	return dataflatten.Json(jsonBytes, flattenOpts...)
 }
 
-func getSearcher(locale string) (*windowsupdate.IUpdateSearcher, string, int, error) {
+func getSearcher(locale string) (windowsUpdatesSearcher, string, int, error) {
 	isDefaultLocale := 0
 
 	session, err := windowsupdate.NewUpdateSession()

@@ -103,6 +103,8 @@ const appleOnly = {
   windows_mdm_enabled: false,
 };
 
+const APPLE_OPTION = "Apple (macOS, iOS, iPadOS, tvOS)";
+
 const MANUAL_LOCATION = {
   pathname: "/controls/os-settings/configuration-profiles/new/manual",
   query: { fleet_id: 2 },
@@ -199,7 +201,7 @@ describe("AIProfileGenerator", () => {
 
   it("offers only the platforms whose MDM is on", async () => {
     const { user } = renderGenerator();
-    expect(screen.getByText("Apple (macOS, iOS, iPadOS)")).toBeInTheDocument();
+    expect(screen.getByText(APPLE_OPTION)).toBeInTheDocument();
     await user.click(screen.getByRole("combobox"));
     expect(screen.queryByText("Windows")).not.toBeInTheDocument();
   });
@@ -218,14 +220,12 @@ describe("AIProfileGenerator", () => {
       defaultPlatform: "windows",
     });
     expect(screen.getByText("Windows")).toBeInTheDocument();
-    expect(
-      screen.queryByText("Apple (macOS, iOS, iPadOS)")
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(APPLE_OPTION)).not.toBeInTheDocument();
   });
 
   it("falls back to the first platform when the default's MDM is off", () => {
     renderGenerator({ defaultPlatform: "windows" });
-    expect(screen.getByText("Apple (macOS, iOS, iPadOS)")).toBeInTheDocument();
+    expect(screen.getByText(APPLE_OPTION)).toBeInTheDocument();
   });
 
   it("names the fleet the profile is added to", () => {
@@ -475,6 +475,61 @@ describe("AIProfileGenerator", () => {
     await act(async () => nameDescription.reject(apiError("base", "x")));
     expect(screen.getByRole("button", { name: "Add profile" })).toBeEnabled();
   });
+
+  it("shows the profile's delivery notes in a banner above the profile", async () => {
+    const notes =
+      "Replace CodeRequirement with the output of codesign -dr - /opt/homebrew/bin/restic.";
+    renderGenerator();
+    typeInstructions("Give restic Full Disk Access");
+    clickGenerate();
+    await act(async () => nameDescription.resolve(NAME_DESCRIPTION));
+    await act(async () =>
+      content.resolve({ ...MOBILECONFIG_RESPONSE, delivery_notes: notes })
+    );
+
+    const banner = screen.getByRole("note");
+    expect(banner).toHaveTextContent(notes);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      banner.compareDocumentPosition(screen.getByLabelText("Profile contents"))
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("shows no delivery notes banner when the notes are blank", async () => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () => nameDescription.resolve(NAME_DESCRIPTION));
+    await act(async () =>
+      content.resolve({ ...MOBILECONFIG_RESPONSE, delivery_notes: " \n" })
+    );
+    expect(screen.getByLabelText("Profile contents")).toHaveValue(MOBILECONFIG);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it.each(["BitLocker", "FileVault"])(
+    "points a decline for %s settings to Disk encryption",
+    async (setting) => {
+      renderGenerator();
+      typeInstructions(`Require ${setting}`);
+      clickGenerate();
+      await act(async () =>
+        content.reject(
+          apiError(
+            "natural_language_instructions",
+            `The configuration profile can't include ${setting} settings. To control these settings use disk encryption endpoint.`
+          )
+        )
+      );
+      const banner = screen.getByRole("alert");
+      expect(banner).toHaveTextContent(
+        `Your request could not be processed. The configuration profile can't include ${setting} settings. To control these settings, go to Disk encryption. Learn more about OS settings`
+      );
+      expect(banner).not.toHaveTextContent("endpoint");
+      expect(banner).not.toHaveTextContent("Couldn't add");
+      expect(screen.getByText("Disk encryption").tagName).toBe("B");
+    }
+  );
 
   it("shows a decline with its reason and a link, and keeps the instructions", async () => {
     renderGenerator();

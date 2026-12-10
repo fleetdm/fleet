@@ -40,6 +40,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/live_query/live_query_mock"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	mockresult "github.com/fleetdm/fleet/v4/server/mock/mockresult"
+	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/pubsub"
 	"github.com/fleetdm/fleet/v4/server/service/async"
@@ -480,7 +481,7 @@ func TestAgentOptionsForHost(t *testing.T) {
 var allDetailQueries = osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{Vulnerabilities: config.VulnerabilitiesConfig{DisableWinOSVulnerabilities: true}}, nil, &fleet.Features{
 	EnableHostUsers:         true,
 	EnableSoftwareInventory: true,
-}, osquery_utils.Integrations{}, nil)
+}, nil)
 
 func expectedDetailQueriesForPlatform(platform string) map[string]osquery_utils.DetailQuery {
 	queries := make(map[string]osquery_utils.DetailQuery)
@@ -1045,6 +1046,24 @@ func TestSubmitDistributedQueryResultsDecodeBodyDeadlineExceeded(t *testing.T) {
 	require.True(t, errors.As(err, &osqueryErr), "expected OsqueryError wrapping deadline exceeded")
 	require.True(t, osqueryErr.IsClientError(), "deadline exceeded during body read should be a client error")
 	require.Equal(t, http.StatusRequestTimeout, osqueryErr.StatusCode)
+	require.NotContains(t, osqueryErr.Error(), "i/o timeout")
+
+	var logs bytes.Buffer
+	handler := &endpointer.ErrorHandler{Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	handler.Handle(t.Context(), err)
+	require.Contains(t, logs.String(), `internal="request body read error: `+deadlineErr.Error()+`"`)
+	require.Contains(t, logs.String(), `err="request body read timed out"`)
+}
+
+func TestOsqueryErrorRequestLogKeepsMessage(t *testing.T) {
+	logCtx := &fleetLogging.LoggingContext{}
+	ctx := fleetLogging.NewContext(t.Context(), logCtx)
+	fleetLogging.WithErr(ctx, NewOsqueryError("invalid node key: abc", true))
+
+	var logs bytes.Buffer
+	logCtx.Log(ctx, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	require.Contains(t, logs.String(), `err="invalid node key: abc"`)
+	require.NotContains(t, logs.String(), "internal=")
 }
 
 // errorReader is an io.Reader that returns the given error on Read.
@@ -8101,4 +8120,58 @@ func TestWebhookAndTicketPolicyResults(t *testing.T) {
 	got = svc.webhookAndTicketPolicyResults(ctx, globalOn, results, []uint{1}, nil)
 	require.Equal(t, map[uint]*bool{1: new(false)}, got)
 	require.Zero(t, teamLoads)
+}
+
+func TestProcessScriptsForNewlyFailingPoliciesScriptPlatform(t *testing.T) {
+	const (
+		policyID = uint(1)
+		scriptID = uint(7)
+		hostID   = uint(42)
+	)
+
+	tests := []struct {
+		name       string
+		scriptName string
+		platform   string
+		wantRun    bool
+	}{
+		{"lowercase sh skipped on windows", "run.sh", "windows", false},
+		{"uppercase sh skipped on windows", "RUN.SH", "windows", false},
+		{"lowercase ps1 skipped on darwin", "win.ps1", "darwin", false},
+		{"uppercase ps1 skipped on darwin", "WIN.PS1", "darwin", false},
+		{"uppercase ps1 runs on windows", "WIN.PS1", "windows", true},
+		{"lowercase sh runs on darwin", "run.sh", "darwin", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{SkipCreateTestUsers: true})
+			svcImpl := svc.(validationMiddleware).Service.(*Service)
+
+			ds.GetPoliciesWithAssociatedScriptFunc = func(ctx context.Context, teamID uint, policyIDs []uint) ([]fleet.PolicyScriptData, error) {
+				return []fleet.PolicyScriptData{{ID: policyID, ScriptID: scriptID}}, nil
+			}
+			ds.ScriptFunc = func(ctx context.Context, id uint) (*fleet.Script, error) {
+				return &fleet.Script{ID: scriptID, Name: tt.scriptName}, nil
+			}
+			ds.ListPendingHostScriptExecutionsFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostScriptResult, error) {
+				return nil, nil
+			}
+			ds.IsExecutionPendingForHostFunc = func(ctx context.Context, hostID, scriptID uint) (bool, error) {
+				return false, nil
+			}
+			ds.GetScriptContentsFunc = func(ctx context.Context, id uint) ([]byte, error) {
+				return []byte("echo hi"), nil
+			}
+			ds.NewHostScriptExecutionRequestFunc = func(ctx context.Context, request *fleet.HostScriptRequestPayload) (*fleet.HostScriptResult, error) {
+				return &fleet.HostScriptResult{HostID: request.HostID, ExecutionID: "exec-id"}, nil
+			}
+
+			failing := map[uint]*bool{policyID: new(false)}
+			newlyFailing := map[uint]struct{}{policyID: {}}
+			require.NoError(t, svcImpl.processScriptsForNewlyFailingPolicies(ctx, hostID, nil, tt.platform, new("orbit-key"), nil, failing, newlyFailing))
+			require.Equal(t, tt.wantRun, ds.NewHostScriptExecutionRequestFuncInvoked)
+		})
+	}
 }

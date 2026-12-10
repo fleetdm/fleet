@@ -1560,6 +1560,22 @@ secrets:
 		assert.Equal(t, filepath.Join(tmpDir, "docs/terms.md"), mdm["windows_eula"])
 	})
 
+	t.Run("yara_rules paths resolve relative to nested file", func(t *testing.T) {
+		gitops, tmpDir := setup(t, `
+server_settings:
+  server_url: https://fleet.example.com
+org_info:
+  contact_url: https://example.com/contact
+  org_name: Test Org
+yara_rules:
+  - path: ../lib/rule1.yar
+secrets:
+`)
+		rules := gitops.OrgSettings["yara_rules"].([]any)
+		require.Len(t, rules, 1)
+		assert.Equal(t, filepath.Join(tmpDir, "lib/rule1.yar"), rules[0].(map[string]any)["path"])
+	})
+
 	t.Run("absolute paths in nested file are untouched", func(t *testing.T) {
 		abs := "/etc/fleet/logo.png"
 		gitops, _ := setup(t, fmt.Sprintf(`
@@ -2830,6 +2846,21 @@ software:
 		path, basePath := createTempFile(t, "", config)
 		_, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
 		assert.ErrorContains(t, err, "display_name is too long (max 255 characters)")
+	})
+
+	t.Run("fleet_maintained_app_duplicate_slug", func(t *testing.T) {
+		config := getTeamConfig([]string{"name", "software"})
+		config += `name: Test Team
+software:
+  fleet_maintained_apps:
+    - slug: maccy/darwin
+      self_service: true
+    - slug: maccy/darwin
+      self_service: false
+`
+		path, basePath := createTempFile(t, "", config)
+		_, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		assert.ErrorContains(t, err, `duplicate fleet_maintained_apps slugs: [maccy/darwin]`)
 	})
 
 	t.Run("multibyte_display_name_at_rune_limit", func(t *testing.T) {
@@ -4715,6 +4746,18 @@ software:
 				name: "org_settings scripts_disabled in another letter case", file: "default.yml",
 				config: scriptsDisabledFile("    Scripts_Disabled: true\n"),
 				want:   []string{`The "org_settings.server_settings.scripts_disabled" key is not available anymore.`},
+			},
+			{
+				name: "org_settings features detail_query_overrides", file: "default.yml",
+				config: orgInfoFile("  features:\n    detail_query_overrides:\n      users: null\n"),
+				want: []string{
+					`The "org_settings.features.detail_query_overrides" key is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`,
+				},
+			},
+			{
+				name: "fleet settings features detail_query_overrides", file: "workstations.yml",
+				config: fleetFile("", "  features:\n    Detail_Query_Overrides:\n      users: null\n"),
+				want:   []string{`The "settings.features.detail_query_overrides" key is not available anymore.`},
 			},
 			{
 				name: "org_settings report server settings", file: "default.yml",

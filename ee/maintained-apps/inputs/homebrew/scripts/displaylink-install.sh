@@ -195,26 +195,26 @@ quit_and_track_application 'com.displaylink.DisplayLinkUserAgent' || exit 1
 # back if the install fails. The package reinstalls the app and its agents.
 INSTALLED_APP="$APPDIR/DisplayLink Manager.app"
 BACKUP_APP="$TMPDIR/DisplayLink Manager.app.bkp"
-sudo rm -rf "$BACKUP_APP"
+rm -rf "$BACKUP_APP"
 if [ -d "$INSTALLED_APP" ]; then
-	sudo mv "$INSTALLED_APP" "$BACKUP_APP" || exit $?
+	mv "$INSTALLED_APP" "$BACKUP_APP" || exit $?
 fi
 
-sudo installer -pkg "$INSTALLER_PATH" -target /
+installer -pkg "$INSTALLER_PATH" -target /
 install_status=$?
 if [ $install_status -ne 0 ]; then
 	if [ -d "$BACKUP_APP" ]; then
 		# A failed install can leave a partial app behind; it has to go before the
 		# previous one can be put back.
-		sudo rm -rf "$INSTALLED_APP"
-		if ! sudo mv "$BACKUP_APP" "$INSTALLED_APP"; then
+		rm -rf "$INSTALLED_APP"
+		if ! mv "$BACKUP_APP" "$INSTALLED_APP"; then
 			echo "Could not restore the previous DisplayLink Manager. It is kept at $BACKUP_APP."
 			exit $install_status
 		fi
 	fi
-	sudo rm -rf "$BACKUP_APP"
+	rm -rf "$BACKUP_APP"
 	exit $install_status
 fi
-sudo rm -rf "$BACKUP_APP"
+rm -rf "$BACKUP_APP"
 
 relaunch_application 'com.displaylink.DisplayLinkUserAgent'

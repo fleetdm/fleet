@@ -10,6 +10,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/assets"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
+	"github.com/fleetdm/fleet/v4/server/mdm/scep/envelope"
 	"github.com/fleetdm/fleet/v4/server/mdm/scep/kitlogadapter"
 	scepserver "github.com/fleetdm/fleet/v4/server/mdm/scep/server"
 	"github.com/smallstep/scep"
@@ -54,6 +55,10 @@ func (svc *service) PKIOperation(ctx context.Context, data []byte) ([]byte, erro
 		}
 	}
 
+	if err := cryptoutil.ValidatePKCS7CertPublicKeys(data); err != nil {
+		return nil, &fleet.BadRequestError{Message: "invalid request body", InternalErr: err}
+	}
+
 	msg, err := scep.ParsePKIMessage(data, scep.WithLogger(kitlogadapter.NewLogger(svc.debugLogger)))
 	if err != nil {
 		// The body is not a valid SCEP pkiMessage, which is a client error.
@@ -73,7 +78,7 @@ func (svc *service) PKIOperation(ctx context.Context, data []byte) ([]byte, erro
 		return nil, errors.New("private key not in RSA format")
 	}
 
-	if err := msg.DecryptPKIEnvelope(cert.Leaf, pk); err != nil {
+	if err := envelope.Decrypt(msg, cert.Leaf, pk); err != nil {
 		svc.debugLogger.ErrorContext(ctx, "failed to decrypt PKI envelope", "err", err)
 		certRep, err := msg.Fail(cert.Leaf, pk, scep.BadRequest)
 		if err != nil {

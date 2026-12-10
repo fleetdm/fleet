@@ -32,6 +32,7 @@ cask "druva-insync" do
 
   zap trash: [
     "~/Library/Application Support/Druva",
+    "~/Library/Application Support/inSync",
     "~/Library/Caches/com.druva.inSyncClient",
     "~/Library/Logs/Druva",
     "~/Library/Preferences/com.druva.inSyncClient.plist",

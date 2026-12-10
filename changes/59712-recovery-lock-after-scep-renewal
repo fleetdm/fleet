@@ -1,0 +1,1 @@
+- Fixed queued MDM commands, such as a Recovery Lock password rotation, being dropped when a Mac renewed its MDM identity certificate.

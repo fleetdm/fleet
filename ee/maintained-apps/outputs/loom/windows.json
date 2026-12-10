@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.388.0",
+      "version": "0.391.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Loom %' AND publisher = 'Loom, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Loom %' AND publisher = 'Loom, Inc.' AND version_compare(version, '0.388.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Loom %' AND publisher = 'Loom, Inc.' AND version_compare(version, '0.391.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'loom.exe');"
       },
-      "installer_url": "https://cdn.loom.com/desktop-packages/Loom%20Setup%200.388.0.exe",
+      "installer_url": "https://cdn.loom.com/desktop-packages/Loom%20Setup%200.391.0.exe",
       "install_script_ref": "2049e41b",
       "uninstall_script_ref": "6a6bc024",
-      "sha256": "3dcbbb9f399f80db542efe43a21bd148dcb0085f2928611830af3bf51e801c37",
+      "sha256": "ff72e0e84e24b44087b4bf0111f517f11bae2990aa32f1d74ef66894c9e32e03",
       "default_categories": [
         "Productivity"
       ]
