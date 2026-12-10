@@ -32,8 +32,10 @@ const (
 	// changed sample closes the prior row at the new bucket boundary and opens
 	// a new one.
 	// Reads: bucket value = OR across entities of each entity's row active at
-	// bucketEnd ("state as of the end of the bucket"). An entity whose row was
-	// closed mid-bucket with no replacement is absent at bucketEnd.
+	// bucketEnd: the last state written in the first write-bucket ending at or
+	// after bucketEnd, so buckets smaller than the write-bucket repeat its
+	// value. An entity whose row was closed mid-bucket with no replacement is
+	// absent at bucketEnd.
 	// Used for datasets like CVE and software inventory.
 	SampleStrategySnapshot SampleStrategy = "snapshot"
 )
@@ -44,14 +46,15 @@ type Dataset interface {
 	Name() string
 
 	// DefaultResolutionHours returns the default display granularity in hours.
-	// Used when the caller doesn't specify RequestOpts.Resolution. Unrelated
-	// to write-side granularity; see WriteBucketSize.
+	// Used when the caller doesn't specify RequestOpts.Resolution. Finer than
+	// WriteBucketSize, past buckets repeat the value of the write-bucket they
+	// end in.
 	DefaultResolutionHours() int
 
 	// WriteBucketSize returns the bucket Collect files its rows under: every
 	// collection runs hourly, and those falling in one bucket share its rows.
-	// A snapshot dataset's stored state changes only at these boundaries, so
-	// reads of past instants are taken at the nearest one.
+	// A snapshot dataset's stored state changes only at these boundaries, so a
+	// past day's daily point is read at the boundary nearest to the day's end.
 	WriteBucketSize() time.Duration
 
 	// SampleStrategy returns how samples combine within and across buckets.
