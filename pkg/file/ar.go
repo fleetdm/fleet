@@ -2,7 +2,6 @@ package file
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -39,17 +38,17 @@ func (a *arReader) Next() (*arHeader, error) {
 	if !a.started {
 		magic := make([]byte, len(arMagic))
 		if _, err := io.ReadFull(a.r, magic); err != nil {
-			return nil, fmt.Errorf("read ar magic: %w", err)
+			return nil, fmt.Errorf("read ar magic: %w", truncated(err))
 		}
 		if string(magic) != arMagic {
-			return nil, errors.New("not an ar archive")
+			return nil, fmt.Errorf("%w: not an ar archive", ErrInvalidInstaller)
 		}
 		a.started = true
 	}
 
 	if a.remaining > 0 {
 		if _, err := io.CopyN(io.Discard, a.r, a.remaining); err != nil {
-			return nil, unexpectedEOF(err)
+			return nil, truncated(err)
 		}
 		a.remaining = 0
 	}
@@ -66,14 +65,14 @@ func (a *arReader) Next() (*arHeader, error) {
 		if err == io.EOF {
 			return nil, io.EOF
 		}
-		return nil, fmt.Errorf("read ar header: %w", err)
+		return nil, fmt.Errorf("read ar header: %w", truncated(err))
 	}
 	if !bytes.Equal(buf[58:60], []byte("`\n")) {
-		return nil, errors.New("invalid ar header")
+		return nil, fmt.Errorf("%w: invalid ar header", ErrInvalidInstaller)
 	}
 	size, err := strconv.ParseInt(strings.TrimSpace(string(buf[48:58])), 10, 64)
 	if err != nil || size < 0 {
-		return nil, fmt.Errorf("invalid ar member size %q", buf[48:58])
+		return nil, fmt.Errorf("%w: invalid ar member size %q", ErrInvalidInstaller, buf[48:58])
 	}
 
 	a.remaining = size
@@ -95,14 +94,16 @@ func (a *arReader) Read(p []byte) (int, error) {
 	n, err := a.r.Read(p)
 	a.remaining -= int64(n)
 	if err == io.EOF && a.remaining > 0 {
-		err = io.ErrUnexpectedEOF
+		err = truncated(err)
 	}
 	return n, err
 }
 
-func unexpectedEOF(err error) error {
-	if err == io.EOF {
-		return io.ErrUnexpectedEOF
+// truncated marks an archive that ends early as an invalid installer, leaving
+// other read errors as they are.
+func truncated(err error) error {
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		return fmt.Errorf("%w: truncated archive: %w", ErrInvalidInstaller, io.ErrUnexpectedEOF)
 	}
 	return err
 }

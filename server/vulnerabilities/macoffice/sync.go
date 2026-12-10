@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/io"
 	"github.com/google/go-github/v93/github"
 )
@@ -15,7 +16,7 @@ func SyncFromGithub(ctx context.Context, dstDir string) error {
 	client := fleethttp.NewGithubClient()
 	ghClient, err := github.NewClient(github.WithHTTPClient(client))
 	if err != nil {
-		return fmt.Errorf("macoffice: creating github client: %w", err)
+		return ctxerr.Wrap(ctx, err, "macoffice: creating github client")
 	}
 	rep := ghClient.Repositories
 

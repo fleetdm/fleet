@@ -131,7 +131,7 @@ func TestExtractRPMMetadataInvalid(t *testing.T) {
 	for name, b := range cases {
 		t.Run(name, func(t *testing.T) {
 			_, err := ExtractRPMMetadata(bytes.NewReader(b))
-			require.Error(t, err)
+			require.ErrorIs(t, err, ErrInvalidInstaller)
 		})
 	}
 

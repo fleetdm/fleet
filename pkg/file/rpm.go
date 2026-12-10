@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 )
@@ -53,13 +52,13 @@ func ExtractRPMMetadata(r io.Reader) (*InstallerMetadata, error) {
 func readRPMNameVersion(r io.Reader) (name, version string, err error) {
 	lead := make([]byte, rpmLeadSize)
 	if _, err := io.ReadFull(r, lead); err != nil {
-		return "", "", fmt.Errorf("read lead: %w", err)
+		return "", "", fmt.Errorf("read lead: %w", truncated(err))
 	}
 	if !bytes.Equal(lead[:4], rpmLeadMagic) {
-		return "", "", errors.New("not an rpm file")
+		return "", "", fmt.Errorf("%w: not an rpm file", ErrInvalidInstaller)
 	}
 	if major := lead[4]; major < 3 || major > 4 {
-		return "", "", fmt.Errorf("unsupported rpm version: %d", major)
+		return "", "", fmt.Errorf("%w: unsupported rpm version: %d", ErrInvalidInstaller, major)
 	}
 
 	// The signature header is padded to an 8-byte boundary.
@@ -69,7 +68,7 @@ func readRPMNameVersion(r io.Reader) (name, version string, err error) {
 	}
 	skip := nindex*rpmIndexEntrySize + size + (8-size%8)%8
 	if _, err := io.CopyN(io.Discard, r, skip); err != nil {
-		return "", "", fmt.Errorf("skip signature header: %w", err)
+		return "", "", fmt.Errorf("skip signature header: %w", truncated(err))
 	}
 
 	nindex, size, err = readRPMHeaderIntro(r)
@@ -78,11 +77,11 @@ func readRPMNameVersion(r io.Reader) (name, version string, err error) {
 	}
 	index := make([]byte, nindex*rpmIndexEntrySize)
 	if _, err := io.ReadFull(r, index); err != nil {
-		return "", "", fmt.Errorf("read main header index: %w", err)
+		return "", "", fmt.Errorf("read main header index: %w", truncated(err))
 	}
 	store := make([]byte, size)
 	if _, err := io.ReadFull(r, store); err != nil {
-		return "", "", fmt.Errorf("read main header store: %w", err)
+		return "", "", fmt.Errorf("read main header store: %w", truncated(err))
 	}
 
 	for i := 0; i < len(index); i += rpmIndexEntrySize {
@@ -92,15 +91,15 @@ func readRPMNameVersion(r io.Reader) (name, version string, err error) {
 			continue
 		}
 		if typ := binary.BigEndian.Uint32(e[4:8]); typ != rpmTagTypeString {
-			return "", "", fmt.Errorf("tag %d has unexpected type %d", tag, typ)
+			return "", "", fmt.Errorf("%w: tag %d has unexpected type %d", ErrInvalidInstaller, tag, typ)
 		}
 		off := int64(binary.BigEndian.Uint32(e[8:12]))
 		if off >= size {
-			return "", "", fmt.Errorf("tag %d offset out of range", tag)
+			return "", "", fmt.Errorf("%w: tag %d offset out of range", ErrInvalidInstaller, tag)
 		}
 		end := bytes.IndexByte(store[off:], 0)
 		if end < 0 {
-			return "", "", fmt.Errorf("tag %d value is not terminated", tag)
+			return "", "", fmt.Errorf("%w: tag %d value is not terminated", ErrInvalidInstaller, tag)
 		}
 		if tag == rpmTagName {
 			name = string(store[off : off+int64(end)])
@@ -114,15 +113,15 @@ func readRPMNameVersion(r io.Reader) (name, version string, err error) {
 func readRPMHeaderIntro(r io.Reader) (nindex, size int64, err error) {
 	intro := make([]byte, rpmHeaderIntroSize)
 	if _, err := io.ReadFull(r, intro); err != nil {
-		return 0, 0, err
+		return 0, 0, truncated(err)
 	}
 	if !bytes.Equal(intro[:3], rpmHeaderMagic) {
-		return 0, 0, errors.New("bad header magic")
+		return 0, 0, fmt.Errorf("%w: bad header magic", ErrInvalidInstaller)
 	}
 	nindex = int64(binary.BigEndian.Uint32(intro[8:12]))
 	size = int64(binary.BigEndian.Uint32(intro[12:16]))
 	if size > rpmMaxHeaderSize || nindex*rpmIndexEntrySize > rpmMaxHeaderSize {
-		return 0, 0, fmt.Errorf("header exceeds the maximum size of %d bytes", rpmMaxHeaderSize)
+		return 0, 0, fmt.Errorf("%w: header exceeds the maximum size of %d bytes", ErrInvalidInstaller, rpmMaxHeaderSize)
 	}
 	return nindex, size, nil
 }

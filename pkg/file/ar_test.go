@@ -72,8 +72,7 @@ func TestARReaderInvalid(t *testing.T) {
 	for name, archive := range cases {
 		t.Run(name, func(t *testing.T) {
 			_, err := newARReader(bytes.NewReader(archive)).Next()
-			require.Error(t, err)
-			require.NotErrorIs(t, err, io.EOF)
+			require.ErrorIs(t, err, ErrInvalidInstaller)
 		})
 	}
 
@@ -82,12 +81,19 @@ func TestARReaderInvalid(t *testing.T) {
 		_, err := rr.Next()
 		require.NoError(t, err)
 		_, err = io.ReadAll(rr)
+		require.ErrorIs(t, err, ErrInvalidInstaller)
 		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	})
+
+	t.Run("truncated deb member", func(t *testing.T) {
+		deb := arArchive(t, []arTestMember{{"debian-binary", []byte("2.0\n")}})
+		_, err := ExtractDebMetadata(bytes.NewReader(deb[:len(deb)-2]))
+		require.ErrorIs(t, err, ErrInvalidInstaller)
 	})
 
 	t.Run("negative size deb does not panic", func(t *testing.T) {
 		deb := bytes.Replace(valid, []byte("4         `\n"), []byte("-4        `\n"), 1)
 		_, err := ExtractDebMetadata(bytes.NewReader(deb))
-		require.Error(t, err)
+		require.ErrorIs(t, err, ErrInvalidInstaller)
 	})
 }

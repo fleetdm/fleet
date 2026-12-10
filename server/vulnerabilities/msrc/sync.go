@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/io"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/msrc/parsed"
@@ -76,7 +77,7 @@ func SyncFromGithub(ctx context.Context, dstDir string, os []fleet.OperatingSyst
 	client := fleethttp.NewGithubClient()
 	ghClient, err := github.NewClient(github.WithHTTPClient(client))
 	if err != nil {
-		return fmt.Errorf("msrc: creating github client: %w", err)
+		return ctxerr.Wrap(ctx, err, "msrc: creating github client")
 	}
 	rep := ghClient.Repositories
 	gh := io.NewGitHubClient(client, rep, dstDir)
