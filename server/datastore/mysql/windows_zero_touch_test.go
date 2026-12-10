@@ -562,6 +562,26 @@ func testWindowsZeroTouchHoldAllowed(t *testing.T, ds *Datastore) {
 		"a host stored as another platform")
 	require.False(t, allowedInfo(fleet.OrbitHostInfo{HardwareUUID: linux.UUID, OsqueryIdentifier: *linux.OsqueryHostID}, true),
 		"a host stored as another platform, back from a reset")
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE hosts SET platform = '' WHERE id = ?`, linux.ID)
+		return err
+	})
+	require.False(t, allowedInfo(fleet.OrbitHostInfo{HardwareUUID: linux.UUID, OsqueryIdentifier: *linux.OsqueryHostID}, false),
+		"a host whose platform isn't known yet")
+
+	// Enrollment keeps the UUID a host has, so the hold is decided by that one, not the one the device reports.
+	storedUUID := uuid.NewString()
+	stored := test.NewHost(t, ds, "zt-allowed-stored-uuid", "", "zt-allowed-stored-uuid-key", storedUUID, time.Now(),
+		test.WithPlatform("windows"))
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE hosts SET last_enrolled_at = ? WHERE id = ?`, common_mysql.GetDefaultNonZeroTime(), stored.ID)
+		return err
+	})
+	reportedInfo := fleet.OrbitHostInfo{HardwareUUID: uuid.NewString(), OsqueryIdentifier: *stored.OsqueryHostID}
+	require.True(t, allowedInfo(reportedInfo, false), "a host that never reported osquery, reporting another UUID")
+	test.NewHost(t, ds, "zt-allowed-stored-uuid-clone", "", "zt-allowed-stored-uuid-clone-key", storedUUID, time.Now(),
+		test.WithPlatform("windows"))
+	require.False(t, allowedInfo(reportedInfo, false), "a host whose stored UUID another host has, reporting another UUID")
 
 	setLastEnrolledAt := func(at time.Time) {
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {

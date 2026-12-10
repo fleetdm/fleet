@@ -151,11 +151,13 @@ func (ds *Datastore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo f
 }
 
 // windowsZeroTouchHostUUIDFree reports whether no host other than hostID has the UUID: the sign-in finds its held host by UUID. A
-// UUID that MySQL compares equal to an empty one doesn't name a host.
+// UUID that MySQL compares equal to an empty one doesn't name a host. Enrollment keeps a stored UUID, so that's the one hostID gets.
 func (ds *Datastore) windowsZeroTouchHostUUIDFree(ctx context.Context, hostUUID string, hostID uint) (bool, error) {
 	var taken bool
-	if err := sqlx.GetContext(ctx, ds.reader(ctx), &taken, `SELECT ? = '' OR EXISTS (SELECT 1 FROM hosts WHERE uuid = ? AND id <> ?)`,
-		hostUUID, hostUUID, hostID); err != nil {
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &taken, `
+SELECT ? = '' OR EXISTS (
+	SELECT 1 FROM hosts WHERE uuid = COALESCE((SELECT NULLIF(uuid, '') FROM hosts WHERE id = ?), ?) AND id <> ?
+)`, hostUUID, hostID, hostUUID, hostID); err != nil {
 		return false, ctxerr.Wrap(ctx, err, "check windows zero-touch host uuid")
 	}
 	return !taken, nil

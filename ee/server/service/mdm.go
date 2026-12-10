@@ -1204,7 +1204,7 @@ func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID, 
 
 // notHeldForWindowsZeroTouch reports whether no host with hostUUID is held for Windows zero-touch setup.
 func (svc *Service) notHeldForWindowsZeroTouch(ctx context.Context, hostUUID string) (bool, error) {
-	// A replica that hasn't seen a new hold yet would let a sign-in without the token through.
+	// A hold that just started may not be on a replica yet.
 	zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctxdb.RequirePrimary(ctx, true), hostUUID)
 	if err != nil && !fleet.IsNotFound(err) {
 		return false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
