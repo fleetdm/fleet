@@ -214,12 +214,12 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	exit 1
 fi
 detach_dmg "$MOUNT_POINT"
-quit_and_track_application 'org.mozilla.thunderbird' || exit 1
 rm -rf "$APPDIR/.Thunderbird.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/Thunderbird.app" "$APPDIR/.Thunderbird.app.fleet-new"; then
 	rm -rf "$APPDIR/.Thunderbird.app.fleet-new"
 	exit 1
 fi
+quit_and_track_application 'org.mozilla.thunderbird' || { rm -rf "$APPDIR/.Thunderbird.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/Thunderbird.app" ] && ! mv "$APPDIR/Thunderbird.app" "$TMPDIR/Thunderbird.app.bkp"; then
 	rm -rf "$APPDIR/.Thunderbird.app.fleet-new"
 	exit 1

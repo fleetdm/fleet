@@ -1,6 +1,6 @@
 module github.com/fleetdm/fleet/v4/tools/mdm/migration/micromdm/touchless
 
-go 1.27.4
+go 1.27.5
 
 // Kept as its own module so the MicroMDM platform packages it reads (and their gorilla/mux, buford and boltdb
 // dependencies) stay out of the main fleet module. The parent module is pinned to the local checkout for the SCEP depot.

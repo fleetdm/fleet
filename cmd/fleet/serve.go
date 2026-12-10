@@ -266,25 +266,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	config.Server.NormalizeURLPrefix()
 	config.Server.ValidateURLPrefix(initFatal)
 
-	// Handle server private key configuration - either direct or via AWS Secrets Manager.
-	config.Server.Validate(initFatal)
-
-	// Retrieve private key from AWS Secrets Manager if specified
-	if config.Server.PrivateKeySecretArn != "" {
-		privateKey, err := configpkg.RetrieveSecretsManagerSecret(
-			context.Background(),
-			config.Server.PrivateKeySecretArn,
-			config.Server.PrivateKeySecretRegion,
-			config.Server.PrivateKeySecretSTSAssumeRoleArn,
-			config.Server.PrivateKeySecretSTSExternalID,
-		)
-		if err != nil {
-			initFatal(err, "retrieve private key from secrets manager")
-		}
-		config.Server.PrivateKey = privateKey
-	}
-
-	config.Server.ValidatePrivateKeyLength(initFatal)
+	config.Server.ResolvePrivateKey(cmd.Context(), initFatal)
 
 	// The embedded schema is checked by the generator and tests, so a failure here means a broken
 	// build; refuse to start rather than validate profiles against nothing. Tests start serve more
@@ -297,12 +279,6 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	pvVersion := profilevalidation.Current().Version
 	logger.InfoContext(cmd.Context(), "profile validation schema loaded",
 		"apple_release", pvVersion.Apple.Release, "windows_release", pvVersion.Windows.Release)
-
-	if len(config.Server.PrivateKey) > 0 {
-		// Truncate to 32 bytes because AES-256 requires a 32 byte (256 bit) PK;
-		// some infra setups generate keys that are longer than 32 bytes.
-		config.Server.PrivateKey = config.Server.PrivateKey[:32]
-	}
 
 	if config.MDM.CertificateProfilesLimit < 0 {
 		config.MDM.CertificateProfilesLimit = 0

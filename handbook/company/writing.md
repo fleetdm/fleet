@@ -11,6 +11,7 @@ Writing using the principles on this page ensures that content on fleetdm.com, t
 - "Always list the most important thing first. (When you write something like a list of bullets, or sentences on a page.)" —[@sytses](https://gitlab.com/sytses) (paraphrased)
 - "Remove outdated content so your writing is trustworthy, and write simply so it is outsider friendly." —[Fleet values | Openness](https://fleetdm.com/handbook/company#openness)
 - "You can always go back and find it in the revision history if it really matters." —[@sytses](https://gitlab.com/sytses) (paraphrased)
+- Content production principles: 🍿 entertaining and brave, ⚡ zag (different), 👞 fair and helpful.
 
 
 ## Contributing to the handbook
