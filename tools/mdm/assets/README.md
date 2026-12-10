@@ -147,7 +147,9 @@ Fleet keeps replaced certificates in `mdm_config_assets` with `deleted_at` set, 
    SELECT id, created_at, deleted_at, HEX(value) FROM mdm_config_assets WHERE name = 'apns_cert' ORDER BY id DESC;
    ```
 
-3. Decrypt each candidate until the `UID` in its subject matches the topic from step 1, and check that it hasn't expired:
+3. Decrypt each candidate until the `UID` in its subject matches the original enrollment topic from step 1, and check that it hasn't expired:
+
+   If step 1 returns multiple topics, identify the original topic before proceeding. Restoring its certificate recovers hosts enrolled with that topic, but hosts enrolled with the replacement certificate will lose push delivery and must re-enroll to use the restored topic.
 
    ```
    go run tools/mdm/assets/main.go decrypt -key=E6Ow1t2dbKARxEF6O9GFI3DDQRMROhI8 -value=<HEX(value) from step 2> | sed 's/^Decrypted value: //' > apns_cert.pem
