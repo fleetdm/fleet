@@ -51,7 +51,7 @@ If certificate authority (CA) variables (ex. `$FLEET_VAR_DIGICERT_DATA_<CA_NAME>
 
 > Profiles that use IdP variables will trigger a resend when the IdP user is removed from the host, but will fail sending a new profile due to missing variables, leaving the old one on the device. Once the host has a new IdP user it will be resent again with fresh values.
 
-> Apple TVs (tvOS) enroll without end user authentication, so no IdP user is linked to them at enrollment. Profiles that use IdP variables fail on an Apple TV unless an admin links an IdP user to the host with the [Update human-device mapping](https://fleetdm.com/docs/rest-api/rest-api#update-human-device-mapping) API endpoint.
+> Apple TVs (tvOS) enroll without end user authentication, so no IdP user is linked to them at enrollment. Profiles that use IdP variables fail on an Apple TV unless an admin links an IdP user to the host, either on **Host details > User card > Add user** or with the [Update human-device mapping](https://fleetdm.com/docs/rest-api/rest-api#update-human-device-mapping) API endpoint.
 
 > The host vital and IdP variables listed above are also accepted in the DigiCert CA fields `certificate_common_name`, `certificate_seat_id`, and `certificate_user_principal_names` in `org_settings.certificate_authorities.digicert[]`, and in the EJBCA CA fields `certificate_common_name`, `username_template`, and `certificate_user_principal_names` in `org_settings.certificate_authorities.ejbca[]` (Apple hosts only). When these values change, or when the CA fields are edited, Fleet reissues the certificate.
 
@@ -74,7 +74,7 @@ If certificate authority (CA) variables (ex. `$FLEET_VAR_DIGICERT_DATA_<CA_NAME>
 
 Fleet shows an error when you save a script, profile, or configuration that uses a variable where it isn't supported, with one exception. Fleet doesn't block custom variables in Android configuration profiles and managed app configurations. In these places, Fleet sends the variable to the host as written, without its value.
 
-If you use a custom variable that doesn't exist in an iOS or iPadOS managed app configuration, Fleet doesn't show an error when you save it. Instead, Fleet sends the variable to the host as written, without a value. Validation is [coming soon](https://github.com/fleetdm/fleet/issues/56700).
+If you use a custom variable that doesn't exist in an iOS, iPadOS, or tvOS managed app configuration, Fleet doesn't show an error when you save it. Instead, Fleet sends the variable to the host as written, without a value. Validation is [coming soon](https://github.com/fleetdm/fleet/issues/56700).
 
 
 <meta name="category" value="guides">

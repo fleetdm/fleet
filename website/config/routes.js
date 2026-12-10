@@ -1348,6 +1348,7 @@ module.exports.routes = {
   'GET /visibility-and-reporting': '/endpoint-governance',
   'GET /guides/software-inventory': '/guides/software-inventory-reference',
   'GET /guides/build-your-own-windows-self-service-with-winget-and-script-only-packages-guide': '/guides/install-app-store-apps#microsoft-store-windows',
+  'GET /articles/build-your-own-windows-self-service-with-winget-and-script-only-packages': '/guides/install-app-store-apps#microsoft-store-windows',
   'GET /guides/sysadmin-diaries-restoring-fleetd': '/guides/reinstall-fleetd-on-hosts-that-stop-reporting',
   //  ╔╦╗╦╔═╗╔═╗  ╦═╗╔═╗╔╦╗╦╦═╗╔═╗╔═╗╔╦╗╔═╗   ┬   ╔╦╗╔═╗╦ ╦╔╗╔╦  ╔═╗╔═╗╔╦╗╔═╗
   //  ║║║║╚═╗║    ╠╦╝║╣  ║║║╠╦╝║╣ ║   ║ ╚═╗  ┌┼─   ║║║ ║║║║║║║║  ║ ║╠═╣ ║║╚═╗
