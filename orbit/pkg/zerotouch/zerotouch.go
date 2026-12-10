@@ -146,8 +146,8 @@ type SignInState struct {
 type ViewConfig struct {
 	// URL is the page to show: Fleet's sign-in page, then the setup page.
 	URL string `json:"url,omitempty"`
-	// LatestURL is Fleet's sign-in link when URL kept the page the view has. A view that knows the end user is still on that
-	// page, not at the IdP, shows it instead of URL, so a sign-in error that changed shows at once.
+	// LatestURL is Fleet's current sign-in link. URL keeps the view's page when only the sign-in error changed; a view that
+	// knows the end user is still on that page, not at the IdP, shows LatestURL instead, so the new error shows at once.
 	LatestURL string `json:"latest_url,omitempty"`
 	// AllowedOrigins are the origins the view may navigate to.
 	AllowedOrigins []string `json:"allowed_origins,omitempty"`
