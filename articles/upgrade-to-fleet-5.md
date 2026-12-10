@@ -861,7 +861,7 @@ Change these before you upgrade.
 
 1. If a script, monitoring tool, or load balancer calls `/version`, switch it to `GET /api/v1/fleet/version` with the token of an [API-only user](https://fleetdm.com/guides/fleetctl#create-api-only-user).
    - For health checks, use `/healthz`. It doesn't return the version.
-2. If you are using GitOps, update your [action.yml](https://github.com/fleetdm/fleet/blob/0b3f933e26a859581062f0e8f176ea5438d2e3e6/cmd/fleetctl/fleetctl/templates/new/.github/fleet-gitops/action.template.yml#L25).
+2. If you are using GitOps, update `Install fleetctl` in your `action.yml` to use the new endpoint when checking the server version. [Example](https://github.com/fleetdm/fleet/blob/0b3f933e26a859581062f0e8f176ea5438d2e3e6/cmd/fleetctl/fleetctl/templates/new/.github/fleet-gitops/action.template.yml#L25).
 
 GitHub issue: [#59246](https://github.com/fleetdm/fleet/issues/59246)
 
