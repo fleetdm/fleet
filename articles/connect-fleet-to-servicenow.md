@@ -100,10 +100,10 @@ Fleet writes one software installation record per software version installed on 
 
 ServiceNow identifies an installation by its name and version on a computer. If two inventory items on a host have the same name and version, they become one record.
 
-Two fields are limited until other features ship:
+Fleet sends the publisher and install date when it knows them:
 
-- **Publisher:** Today, Fleet collects the publisher for Windows apps, RPM packages, and VS Code extensions. On macOS, Fleet collects the Apple Developer Team ID, not the publisher name, and doesn't send it to ServiceNow. Publisher isn't available for DEB packages or ChromeOS. Publisher on more platforms is coming soon in Fleet 5.2.0 ([#54914](https://github.com/fleetdm/fleet/issues/54914)).
-- **Install date:** Today, Fleet doesn't collect install dates for software inventory, so `install_date` is left blank instead of guessed. Install date (or the date Fleet first saw the software) is coming soon in Fleet 5.2.0 ([#54912](https://github.com/fleetdm/fleet/issues/54912)).
+- **Publisher:** Fleet sends the software's publisher (`vendor`). When Fleet doesn't know it (for example, Homebrew formulae and Go binaries), `publisher` is left blank. For DEB packages, it's the package maintainer, which is often the distribution's team.
+- **Install date:** Fleet sends when it first saw this version of the software on the host (`installed_at`), which isn't necessarily when it was installed. When Fleet doesn't know, `install_date` is left blank instead of guessed.
 
 Learn which software Fleet collects on each platform in the [software inventory reference](https://fleetdm.com/guides/software-inventory-reference).
 
@@ -136,9 +136,9 @@ Learn which software Fleet collects on each platform in the [software inventory 
 | Software installations | `installed_versions[].version` | `version` | Attribute | One record per installed version. | Coming soon (5.2.0) |
 | Software installations | The host's computer record | `installed_on` | Reference | | Coming soon (5.2.0) |
 | Software installations | `name`, `version`, and publisher | `discovery_model` | Reference lookup | Requires SAM Professional. Its normalization matches or creates the discovery model. | Coming soon (5.2.0) |
-| Software installations | `vendor` | `publisher` | Attribute | Windows apps, RPM packages, and VS Code extensions only. More platforms in [#54914](https://github.com/fleetdm/fleet/issues/54914). | Coming soon (5.2.0). Partial until #54914 ships. |
+| Software installations | `vendor` | `publisher` | Attribute | Left blank when Fleet doesn't know the publisher. | Coming soon (5.2.0) |
 | Software installations | `installed_versions[].installed_paths` | `install_location` | Attribute | The first path in alphanumeric order. ServiceNow keeps the first 100 characters. | Coming soon (5.2.0) |
-| Software installations | Not collected yet | `install_date` | Attribute | Left blank until [#54912](https://github.com/fleetdm/fleet/issues/54912) ships. Fleet doesn't guess a date. | Coming soon (5.2.0) |
+| Software installations | `installed_versions[].installed_at` | `install_date` | Attribute | When Fleet first saw this version on the host. Left blank when Fleet doesn't know. | Coming soon (5.2.0) |
 | Software installations | `installed_versions[].last_opened_at` | `last_used` | Attribute | Reliable on macOS. Approximate on Windows and Linux. Compared by day, so it's updated at most once a day. | Coming soon (5.2.0) |
 | Software installations | Present in Fleet's latest inventory | `active` | Attribute | Always `true`. When the software is no longer installed, Fleet deletes the record. | Coming soon (5.2.0) |
 | Software installations | `Fleet` | `discovery_source` | Attribute | | Coming soon (5.2.0) |
