@@ -2737,6 +2737,25 @@ func (svc *Service) saveMicrosoftStoreAppInstallActivity(ctx context.Context, ho
 	return nil
 }
 
+// storeInstallAttemptLimitReached is installAttemptLimitReached for Microsoft Store apps, which have no installer to key
+// the attempt counter on, so it counts their install rows instead.
+func (svc *Service) storeInstallAttemptLimitReached(ctx context.Context, hostID, vppAppTeamID, policyID uint) bool {
+	attempts, err := svc.ds.CountRecentPolicyStoreAppInstallAttempts(ctx, hostID, vppAppTeamID, fleet.PolicyAutomationInstallAttemptExpiry)
+	if err != nil {
+		// As with the counter, an error lets the install go ahead.
+		svc.logger.ErrorContext(ctx, "failed to count automatic Microsoft Store app install attempts",
+			"host_id", hostID, "vpp_app_team_id", vppAppTeamID, "err", err)
+		return false
+	}
+	if attempts < fleet.MaxPolicyAutomationInstallAttempts {
+		return false
+	}
+	svc.logger.WarnContext(ctx, "automatic Microsoft Store app install was attempted too many times for this host",
+		"host_id", hostID, "policy_id", policyID, "vpp_app_team_id", vppAppTeamID,
+		"attempts", attempts, "max_attempts", fleet.MaxPolicyAutomationInstallAttempts)
+	return true
+}
+
 func (svc *Service) installAttemptLimitReached(ctx context.Context, hostID uint, softwareInstallerID uint, policyID uint) bool {
 	if svc.installAttemptCounter == nil {
 		return false
@@ -2787,8 +2806,10 @@ func (svc *Service) shouldRetryPolicyAutomationSoftwareInstall(ctx context.Conte
 		return false, nil
 	}
 
-	// Microsoft Store installs have no installer to count attempts against, so the retry cap above bounds them.
 	if hsi.SoftwareInstallerID != nil && svc.installAttemptLimitReached(ctx, host.ID, *hsi.SoftwareInstallerID, *hsi.PolicyID) {
+		return false, nil
+	}
+	if hsi.VPPAppTeamID != nil && svc.storeInstallAttemptLimitReached(ctx, host.ID, *hsi.VPPAppTeamID, *hsi.PolicyID) {
 		return false, nil
 	}
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
@@ -283,6 +284,21 @@ WHERE vpp_app_team_id = ?
 	AND host_deleted_at IS NULL
 	AND (attempt_number > 0 OR attempt_number IS NULL)`, vppAppTeamID, hostID, policyID); err != nil {
 		return 0, ctxerr.Wrap(ctx, err, "count host Microsoft Store app install attempts")
+	}
+	return count, nil
+}
+
+func (ds *Datastore) CountRecentPolicyStoreAppInstallAttempts(ctx context.Context, hostID, vppAppTeamID uint, window time.Duration) (int, error) {
+	var count int
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &count, `
+SELECT COUNT(*)
+FROM host_software_installs
+WHERE vpp_app_team_id = ?
+	AND host_id = ?
+	AND policy_id IS NOT NULL
+	AND status IN ('installed', 'failed_install')
+	AND created_at >= NOW(6) - INTERVAL ? SECOND`, vppAppTeamID, hostID, int(window.Seconds())); err != nil {
+		return 0, ctxerr.Wrap(ctx, err, "count recent policy Microsoft Store app install attempts")
 	}
 	return count, nil
 }

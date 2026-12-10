@@ -5259,6 +5259,7 @@ WITH store_rows AS (
 	FROM (
 		SELECT
 			siua.vpp_app_team_id,
+			siua.software_title_id,
 			ua.execution_id,
 			ua.activity_type = 'software_uninstall' AS uninstall,
 			IF(ua.activity_type = 'software_install', 'pending_install', 'pending_uninstall') AS status,
@@ -5274,15 +5275,15 @@ WITH store_rows AS (
 
 		UNION ALL
 
-		SELECT hsi.vpp_app_team_id, hsi.execution_id, hsi.uninstall, hsi.status, 0, hsi.created_at, hsi.updated_at, hsi.id
+		SELECT hsi.vpp_app_team_id, hsi.software_title_id, hsi.execution_id, hsi.uninstall, hsi.status, 0, hsi.created_at, hsi.updated_at, hsi.id
 		FROM host_software_installs hsi
 		WHERE hsi.host_id = :host_id
 			AND hsi.software_installer_id IS NULL
 			AND hsi.vpp_app_team_id IS NOT NULL
 			AND hsi.removed = 0 AND hsi.canceled = 0 AND hsi.host_deleted_at IS NULL
 	) r
-		JOIN vpp_apps_teams vat ON vat.id = r.vpp_app_team_id
-		JOIN vpp_apps va ON va.adam_id = vat.adam_id AND va.platform = vat.platform
+		-- by title, so installs of a deleted version still count
+		JOIN vpp_apps va ON va.title_id = r.software_title_id AND va.platform = 'windows'
 ),
 ranked AS (
 	SELECT
@@ -5479,19 +5480,19 @@ func hostInstalledVpps(ds *Datastore, ctx context.Context, hostID uint, globalOr
 		FROM
 			host_software_installs hsi
 		INNER JOIN
-			vpp_apps_teams vat_install ON vat_install.id = hsi.vpp_app_team_id
-		INNER JOIN
-			vpp_apps ON vpp_apps.adam_id = vat_install.adam_id AND vpp_apps.platform = vat_install.platform
+			-- by title, so installs of a deleted version still count
+			vpp_apps ON vpp_apps.title_id = hsi.software_title_id AND vpp_apps.platform = 'windows'
 		INNER JOIN
 			vpp_apps_teams ON vpp_apps_teams.id = (
 				SELECT vat_fleet.id FROM vpp_apps_teams vat_fleet
-				WHERE vat_fleet.adam_id = vat_install.adam_id AND vat_fleet.platform = vat_install.platform AND vat_fleet.global_or_team_id = ?
+				WHERE vat_fleet.adam_id = vpp_apps.adam_id AND vat_fleet.platform = vpp_apps.platform AND vat_fleet.global_or_team_id = ?
 				ORDER BY vat_fleet.id <=> hsi.vpp_app_team_id DESC, vat_fleet.id
 				LIMIT 1
 			)
 		WHERE
 			hsi.host_id = ? AND
 			hsi.software_installer_id IS NULL AND
+			hsi.vpp_app_team_id IS NOT NULL AND
 			hsi.uninstall = 0 AND
 			hsi.status = 'installed' AND
 			hsi.removed = 0 AND hsi.canceled = 0 AND hsi.host_deleted_at IS NULL

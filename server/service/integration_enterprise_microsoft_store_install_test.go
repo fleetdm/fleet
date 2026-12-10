@@ -1013,6 +1013,52 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreInstallFailedRetries(
 	assert.Equal(t, fleet.SoftwareInstallFailed, s.msiResults(uuid).Status)
 }
 
+func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreInstallPolicyAttemptLimit() {
+	t := s.T()
+	ctx := t.Context()
+	env := s.msiSetup(t)
+	h := env.host
+
+	p, err := s.ds.NewTeamPolicy(ctx, env.fleetA.ID, nil, fleet.PolicyPayload{Name: t.Name(), Query: "SELECT 1 WHERE 0;", Platform: "windows"})
+	require.NoError(t, err)
+	var mod fleet.ModifyPolicyResponse
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/policies/%d", p.ID), fleet.ModifyPolicyRequest{
+		AutomationType:               optjson.Any[fleet.PolicyAutomation]{Set: true, Valid: true, Value: fleet.PolicyAutomationSoftware},
+		SoftwareTitleID:              optjson.Any[uint]{Set: true, Valid: true, Value: env.added.TitleID},
+		ContinuousAutomationsEnabled: new(true),
+	}, http.StatusOK, &mod)
+
+	queued := func() string {
+		acts := s.msiUpcomingByType(h.ID, fleet.ActivityInstalledAppStoreApp{}.ActivityName())
+		if len(acts) == 0 {
+			return ""
+		}
+		return acts[0].UUID
+	}
+
+	// A continuously failing policy whose install always fails stops queuing installs once the host reaches the
+	// automatic install limit, as packages do.
+	var attempts, reports int
+	for ; reports < 2*fleet.MaxPolicyAutomationInstallAttempts; reports++ {
+		var out submitDistributedQueryResultsResponse
+		s.DoJSONWithoutAuth("POST", "/api/osquery/distributed/write", genDistributedReqWithPolicyResults(h, map[uint]*bool{p.ID: new(false)}), http.StatusOK, &out)
+		time.Sleep(200 * time.Millisecond)
+		uuid := queued()
+		if uuid == "" {
+			break
+		}
+		for uuid != "" {
+			s.msiDetails(h, uuid, http.StatusOK)
+			s.msiFail(h, uuid)
+			attempts++
+			time.Sleep(200 * time.Millisecond)
+			uuid = queued()
+		}
+	}
+	require.Less(t, reports, 2*fleet.MaxPolicyAutomationInstallAttempts, "installs kept queuing after %d attempts", attempts)
+	require.LessOrEqual(t, attempts, fleet.MaxPolicyAutomationInstallAttempts)
+}
+
 // B25
 func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreInstallDownloadGate() {
 	t := s.T()

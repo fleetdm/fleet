@@ -3437,6 +3437,9 @@ func (svc *Service) processVPPForNewlyFailingPolicies(
 		}
 
 		if isWindows {
+			if svc.storeInstallAttemptLimitReached(ctx, host.ID, vppApp.AppTeamID, policyID) {
+				continue
+			}
 			// Restart the retry sequence on a continuous re-fire, as the package path does.
 			if failingPolicyWithVPP.ContinuousAutomationsEnabled {
 				if err := svc.ds.ResetPolicyAutomationRetryAttemptsForHost(ctx, host.ID, []uint{policyID}); err != nil {

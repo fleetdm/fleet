@@ -568,6 +568,8 @@ type MapStoreAppTitlesRecentlyInstalledFunc func(ctx context.Context, hostID uin
 
 type CountHostStoreAppInstallAttemptsFunc func(ctx context.Context, hostID uint, vppAppTeamID uint, policyID uint) (int, error)
 
+type CountRecentPolicyStoreAppInstallAttemptsFunc func(ctx context.Context, hostID uint, vppAppTeamID uint, window time.Duration) (int, error)
+
 type ResetNonPolicyStoreAppInstallAttemptsFunc func(ctx context.Context, hostID uint, vppAppTeamID uint) error
 
 type GetDetailsForUninstallFromExecutionIDFunc func(ctx context.Context, executionID string) (string, *string, bool, *string, string, error)
@@ -3512,6 +3514,9 @@ type DataStore struct {
 
 	CountHostStoreAppInstallAttemptsFunc        CountHostStoreAppInstallAttemptsFunc
 	CountHostStoreAppInstallAttemptsFuncInvoked bool
+
+	CountRecentPolicyStoreAppInstallAttemptsFunc        CountRecentPolicyStoreAppInstallAttemptsFunc
+	CountRecentPolicyStoreAppInstallAttemptsFuncInvoked bool
 
 	ResetNonPolicyStoreAppInstallAttemptsFunc        ResetNonPolicyStoreAppInstallAttemptsFunc
 	ResetNonPolicyStoreAppInstallAttemptsFuncInvoked bool
@@ -8610,6 +8615,13 @@ func (s *DataStore) CountHostStoreAppInstallAttempts(ctx context.Context, hostID
 	s.CountHostStoreAppInstallAttemptsFuncInvoked = true
 	s.mu.Unlock()
 	return s.CountHostStoreAppInstallAttemptsFunc(ctx, hostID, vppAppTeamID, policyID)
+}
+
+func (s *DataStore) CountRecentPolicyStoreAppInstallAttempts(ctx context.Context, hostID uint, vppAppTeamID uint, window time.Duration) (int, error) {
+	s.mu.Lock()
+	s.CountRecentPolicyStoreAppInstallAttemptsFuncInvoked = true
+	s.mu.Unlock()
+	return s.CountRecentPolicyStoreAppInstallAttemptsFunc(ctx, hostID, vppAppTeamID, window)
 }
 
 func (s *DataStore) ResetNonPolicyStoreAppInstallAttempts(ctx context.Context, hostID uint, vppAppTeamID uint) error {

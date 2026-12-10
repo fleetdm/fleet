@@ -862,6 +862,9 @@ type Datastore interface {
 	// MapStoreAppTitlesRecentlyInstalled returns title IDs whose Microsoft Store install succeeded in the last seconds.
 	MapStoreAppTitlesRecentlyInstalled(ctx context.Context, hostID uint, seconds int) (map[uint]struct{}, error)
 	CountHostStoreAppInstallAttempts(ctx context.Context, hostID, vppAppTeamID, policyID uint) (int, error)
+	// CountRecentPolicyStoreAppInstallAttempts returns how many policy-triggered installs of a Microsoft Store app version
+	// ran on the host in the last window, across retry sequences.
+	CountRecentPolicyStoreAppInstallAttempts(ctx context.Context, hostID, vppAppTeamID uint, window time.Duration) (int, error)
 	ResetNonPolicyStoreAppInstallAttempts(ctx context.Context, hostID, vppAppTeamID uint) error
 	// GetDetailsForUninstallFromExecutionID returns details from a software uninstall execution needed to create the corresponding activity.
 	// Non-error returns are: software title name, per-team display name override (nil when none is set), whether the uninstall was self-service,
