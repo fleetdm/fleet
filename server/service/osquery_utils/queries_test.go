@@ -7055,7 +7055,7 @@ func TestSoftwareWindowsApplicationID(t *testing.T) {
 	})
 
 	t.Run("Fleet Free includes the query", func(t *testing.T) {
-		queries := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, &fleet.Features{EnableSoftwareInventory: true}, Integrations{}, nil)
+		queries := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, &fleet.Features{EnableSoftwareInventory: true}, nil)
 		require.Contains(t, queries, "software_windows")
 		require.Equal(t, softwareWindows.Query, queries["software_windows"].Query)
 		require.Contains(t, queries["software_windows"].Query, "package_family_name AS application_id")

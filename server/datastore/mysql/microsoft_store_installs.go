@@ -290,7 +290,8 @@ WHERE vpp_app_team_id = ?
 
 func (ds *Datastore) CountRecentPolicyStoreAppInstallAttempts(ctx context.Context, hostID, vppAppTeamID uint, window time.Duration) (int, error) {
 	var count int
-	if err := sqlx.GetContext(ctx, ds.reader(ctx), &count, `
+	// Read from primary: replica lag could let one install past the attempt budget.
+	if err := sqlx.GetContext(ctx, ds.writer(ctx), &count, `
 SELECT COUNT(*)
 FROM host_software_installs
 WHERE vpp_app_team_id = ?
