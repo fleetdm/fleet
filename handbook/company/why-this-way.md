@@ -513,7 +513,7 @@ When choosing a title for Google docs at Fleet, include enough context that some
 
 ## Why do official contract templates live in git?
 
-Because history matters.  Fleet's official contract templates, like the master services agreement (MSA), live in git so that anyone can look back at exactly what the terms said at any point in time, and why they changed.  Every change goes through a pull request, which means the reasons for a change are written down in the pull request discussion and commit history, where they can be referenced later.
+Fleet's official contract templates, like the master services agreement (MSA), live in git so that anyone can look back at exactly what the terms said at any point in time, and why they changed.  Every change goes through a pull request, which means the reasons for a change are written down in the pull request discussion and commit history, where they can be referenced later.
 
 Changes to the terms can have a big impact on the company.  The CEO needs to know when terms are changed, and to weigh in _before_ they change, taking the history of those terms into account.  Keeping templates in git makes that the default: no change lands without the CEO seeing it first.
 
