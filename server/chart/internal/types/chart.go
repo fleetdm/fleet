@@ -47,6 +47,10 @@ type CVEChartFilter struct {
 	EPSSMax      *float64
 	KnownExploit bool
 	ExcludeCVEs  []string
+	// Since is the start of the chart's window. A CVE counts if one of its rows
+	// is live after it, so a CVE no host has anymore still counts on the days
+	// it had hosts.
+	Since time.Time
 }
 
 // Datastore is the internal datastore interface for the chart bounded context.
@@ -78,7 +82,7 @@ type Datastore interface {
 	CollectibleCVEs(ctx context.Context) ([]string, error)
 
 	// ResolveCVEChartEntities resolves the read-time CVE allow-set for the chart:
-	// the CVEs the last collection found on a host, narrowed by the filter's
+	// the CVEs with a row live after filter.Since, narrowed by the filter's
 	// predicates (category, CVSS range, EPSS range, known-exploit), minus any
 	// excluded CVEs. Returns a non-nil empty slice when the filter resolves to
 	// nothing — callers pass this to GetSCDData's entityIDs parameter, never

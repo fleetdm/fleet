@@ -192,7 +192,7 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 	// entityIDs semantics at the storage layer: nil = no filter (all entities);
 	// non-nil empty = match nothing (zero-valued buckets). For the CVE metric we
 	// always resolve a concrete allow-set — never nil — so the chart is always
-	// scoped to the CVEs the collector found on a host at its last run rather
+	// scoped to the CVEs the collector found on a host during the window rather
 	// than to everything in its history.
 	var entityIDs []string
 	if metric == api.MetricCVE {
@@ -208,6 +208,7 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 			EPSSMax:      opts.EPSSMax,
 			KnownExploit: opts.KnownExploit,
 			ExcludeCVEs:  opts.ExcludeCVEs,
+			Since:        startDate,
 		}
 		entityIDs, err = s.store.ResolveCVEChartEntities(storageCtx, cveFilter)
 		if err != nil {

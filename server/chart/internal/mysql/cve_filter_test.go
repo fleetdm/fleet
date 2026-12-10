@@ -125,7 +125,7 @@ func TestCollectibleCVEs(t *testing.T) {
 // enough. The rest of the fixture pins that under every filter:
 //
 //	CVE-J  Chrome (browsers)   cvss 9.6  epss 0.95  kev=true   (on no host, never collected)
-//	CVE-K  Chrome (browsers)   cvss 9.6  epss 0.95  kev=true   (lost its last host today)
+//	CVE-K  Chrome (browsers)   cvss 9.6  epss 0.95  kev=true   (lost its last host as the window starts)
 //	CVE-L  no software link    cvss 5.0  epss 0.35  kev=false  (collected, unlinked since)
 //	CVE-M  Chrome (browsers)   cvss 9.6  epss 0.95  kev=true   (a row of another dataset only)
 //
@@ -271,11 +271,55 @@ func TestResolveCVEChartEntities(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			tc.filter.Since = today
 			got, err := ds.ResolveCVEChartEntities(ctx, tc.filter)
 			require.NoError(t, err)
 			require.NotNil(t, got, "resolver must return a non-nil slice")
 			assert.ElementsMatch(t, tc.want, got)
 			require.NotContains(t, got, "CVE-F", "a CVE the collector never records must never resolve")
+		})
+	}
+}
+
+// TestResolveCVEChartEntitiesWindow pins that a CVE no host has anymore still
+// resolves while one of its rows is live inside the window, under each shape of
+// the resolve query: no cve_meta predicate, CVSS alone, and any other predicate.
+func TestResolveCVEChartEntitiesWindow(t *testing.T) {
+	tdb := testutils.SetupTestDB(t, "chart_mysql")
+	defer tdb.TruncateTables(t)
+	ds := NewDatastore(tdb.Conns(), tdb.Logger)
+	ctx := t.Context()
+
+	for _, cve := range []string{"CVE-OPEN", "CVE-PATCHED", "CVE-OLD"} {
+		seedSoftware(t, tdb, "Google Chrome", "apps", cve)
+		seedCVEMeta(t, tdb, cve, 9.5, 0.50, true)
+	}
+
+	day0 := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	day := func(n int) time.Time { return day0.Add(time.Duration(n) * 24 * time.Hour) }
+	collectCVEs(t, ds, day(0), "CVE-OPEN", "CVE-PATCHED", "CVE-OLD")
+	collectCVEs(t, ds, day(1), "CVE-OPEN", "CVE-PATCHED") // CVE-OLD's row ends at day 1
+	collectCVEs(t, ds, day(3), "CVE-OPEN")                // CVE-PATCHED's row ends at day 3
+
+	filters := map[string]types.CVEChartFilter{
+		"no cve_meta predicate": {},
+		"CVSS alone":            {CVSSMin: new(9.0), CVSSMax: new(10.0)},
+		"EPSS":                  {EPSSMin: new(0.30)},
+		"known exploit":         {KnownExploit: true},
+	}
+	for name, filter := range filters {
+		t.Run(name, func(t *testing.T) {
+			filter.Since = day(2)
+			got, err := ds.ResolveCVEChartEntities(ctx, filter)
+			require.NoError(t, err)
+			require.ElementsMatch(t, []string{"CVE-OPEN", "CVE-PATCHED"}, got,
+				"a row that ends inside the window keeps its CVE; one that ended before it does not")
+
+			// A row is live up to, not at, its valid_to.
+			filter.Since = day(3)
+			got, err = ds.ResolveCVEChartEntities(ctx, filter)
+			require.NoError(t, err)
+			require.ElementsMatch(t, []string{"CVE-OPEN"}, got)
 		})
 	}
 }

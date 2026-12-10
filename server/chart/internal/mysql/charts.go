@@ -326,14 +326,14 @@ func (ds *Datastore) trackedCVEs(ctx context.Context, categories map[string]stru
 	return set, nil
 }
 
-// ResolveCVEChartEntities resolves the read-time CVE allow-set: the CVEs the
-// last collection found on a host, narrowed by the filter's predicates (software
+// ResolveCVEChartEntities resolves the read-time CVE allow-set: the CVEs with a
+// row live after filter.Since, narrowed by the filter's predicates (software
 // category, CVSS range, EPSS range, known-exploit), minus any excluded CVEs.
 //
-// Only a CVE with history can add hosts to the chart, and the collector closes
-// the row of every CVE it no longer finds on a host, so the open rows are the
-// curated universe as of the last collection. Reading them spares every request
-// a pass over the software and OS vulnerability tables. The rows do not carry a
+// Only a CVE with a row live in the window can add hosts to the chart, so
+// those rows are the curated universe for it, including CVEs no host has
+// anymore on the days they had hosts. Reading them spares every request a pass
+// over the software and OS vulnerability tables. The rows do not carry a
 // category, so a category filter still makes that pass, only to drop the CVEs
 // outside its categories.
 //
@@ -372,28 +372,34 @@ func (ds *Datastore) ResolveCVEChartEntities(ctx context.Context, filter types.C
 	return setToSlice(set), nil
 }
 
-// collectedCVEs returns the CVEs with an open row that pass the filter's
-// cve_meta predicate. It ignores the filter's categories and exclusions.
+// collectedCVEs returns the CVEs with a row live after filter.Since that pass
+// the filter's cve_meta predicate. It ignores the filter's categories and
+// exclusions.
 func (ds *Datastore) collectedCVEs(ctx context.Context, filter types.CVEChartFilter) (map[string]struct{}, error) {
 	metaClause, metaArgs := cveMetaPredicate(filter)
 
-	// A dataset's open rows sit together in idx_valid_to_dataset, which also
-	// holds the CVE, so the hint keeps this read off the history.
-	from := `host_scd_data d FORCE INDEX (idx_valid_to_dataset)`
+	// idx_valid_to_dataset holds the CVE with valid_to, so the rows live in the
+	// window are an index range and the read stays off the older history.
+	collected := `SELECT DISTINCT entity_id FROM host_scd_data FORCE INDEX (idx_valid_to_dataset)
+		WHERE dataset = ? AND valid_to > ?`
 	cvssOnly := metaClause != "" && filter.EPSSMin == nil && filter.EPSSMax == nil && !filter.KnownExploit
+	var query string
 	switch {
+	case metaClause == "":
+		query = collected
 	case cvssOnly:
 		// cve_meta's score index answers a CVSS range by itself. MySQL prefers
-		// to start from the open rows and read a cve_meta row for each, which
-		// is a hundred times the page reads when cve_meta is not in memory.
-		from = `cve_meta cm FORCE INDEX (idx_cve_meta_cvss_score) STRAIGHT_JOIN ` + from + ` ON d.entity_id = cm.cve`
-	case metaClause != "":
-		from += ` JOIN cve_meta cm ON cm.cve = d.entity_id`
+		// to start from the collected CVEs and read a cve_meta row for each,
+		// which is a hundred times the page reads when cve_meta is not in memory.
+		query = `SELECT cm.cve FROM cve_meta cm FORCE INDEX (idx_cve_meta_cvss_score)
+			STRAIGHT_JOIN (` + collected + `) d ON d.entity_id = cm.cve WHERE 1=1` + metaClause
+	default:
+		query = `SELECT d.entity_id FROM (` + collected + `) d
+			JOIN cve_meta cm ON cm.cve = d.entity_id WHERE 1=1` + metaClause
 	}
-	query := `SELECT d.entity_id FROM ` + from + ` WHERE d.dataset = ? AND d.valid_to = ?` + metaClause
 
 	set := make(map[string]struct{})
-	args := slices.Concat([]any{api.MetricCVE, scdOpenSentinel}, metaArgs)
+	args := slices.Concat([]any{api.MetricCVE, filter.Since.UTC()}, metaArgs)
 	if err := streamCVEStrings(ctx, ds.reader(ctx), query, args, set); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "stream collected CVEs")
 	}

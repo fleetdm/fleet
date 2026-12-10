@@ -43,10 +43,9 @@ Backfill mode matches the live collector's sample strategy for each dataset:
   over the top. Pair with `--use-tracked-cves` to mirror production CVE
   selection.
 
-  The chart counts only the CVEs with an open row, and the server's collector
-  closes the row of every CVE it finds on no host. On a server that collects
-  CVE data, backfilled CVEs that no host really has therefore leave the chart,
-  past days included, at the first collection after the backfill.
+  On a server that collects CVE data, the first collection after the backfill
+  closes the row of every backfilled CVE that no host really has. Those CVEs
+  stop counting from that day on and keep their backfilled values before it.
 
 Density (fraction of hosts marked active) for the initial sample varies by
 dataset — see `densityRange` in `main.go`. Snapshot churn parameters
