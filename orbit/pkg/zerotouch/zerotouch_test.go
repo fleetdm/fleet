@@ -625,6 +625,7 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 				h.step()
 				require.Equal(t, PhaseSignIn, h.phase())
 				require.Empty(t, h.viewConfig().URL, "a sign-in would fail for a host Fleet no longer holds")
+				require.True(t, h.viewConfig().Waiting, "the view replaces the sign-in page it shows")
 				require.False(t, h.runner.SignInScreenReleased())
 			})
 
