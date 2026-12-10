@@ -852,8 +852,8 @@ func getMatchingVersionEndExcluding(ctx context.Context, cve string, hostSoftwar
 	hostSoftwareVersion := wfn.StripSlashes(hostSoftwareMeta.Version)
 
 	// CVE matching accepts ranges of any edition for a host CPE without an edition. Fall back to
-	// one of those only when no range for the host's own edition contains its version: Citrix
-	// Workspace lists its LTSR channel before the current release channel.
+	// one of those only when no range for the host's own edition gives a fixed version for it:
+	// Citrix Workspace lists its LTSR channel before the current release channel.
 	var otherEditionVersionEnd string
 	for _, rule := range allCPEMatches(nodes) {
 		if !rule.Vulnerable || rule.VersionEndExcluding == "" {
@@ -866,8 +866,9 @@ func getMatchingVersionEndExcluding(ctx context.Context, cve string, hostSoftwar
 			return "", ctxerr.Wrap(ctx, err, "parsing cpe23Uri")
 		}
 
-		// ensure the product and vendor match
-		if attr.Product != hostSoftwareMeta.Product || attr.Vendor != hostSoftwareMeta.Vendor {
+		// Same check as CVE matching: NVD often lists a range per platform (target_sw) for one product.
+		if attr.Product != hostSoftwareMeta.Product || attr.Vendor != hostSoftwareMeta.Vendor ||
+			!attr.MatchWithoutVersion(hostSoftwareMeta) {
 			continue
 		}
 		sameEdition := attr.SWEdition == wfn.Any || attr.SWEdition == hostSoftwareMeta.SWEdition ||

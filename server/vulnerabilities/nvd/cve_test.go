@@ -1210,6 +1210,50 @@ func TestGetMatchingVersionEndExcluding(t *testing.T) {
 			want: "15.1.4",
 		},
 		{
+			name: "Range for another platform listed first",
+			cve:  "CVE-2022-20770",
+			meta: &wfn.Attributes{
+				Vendor:   "cisco",
+				Product:  "secure_endpoint",
+				TargetSW: "macos",
+				Version:  "1.16.2",
+			},
+			want: "1.16.3",
+		},
+		{
+			name: "Range for another platform listed first, host in a later range",
+			cve:  "CVE-2022-20770",
+			meta: &wfn.Attributes{
+				Vendor:   "cisco",
+				Product:  "secure_endpoint",
+				TargetSW: "linux",
+				Version:  "1.17.1",
+			},
+			want: "1.17.2",
+		},
+		{
+			name: "Range for the host platform listed first",
+			cve:  "CVE-2022-20770",
+			meta: &wfn.Attributes{
+				Vendor:   "cisco",
+				Product:  "secure_endpoint",
+				TargetSW: "windows",
+				Version:  "7.4.0",
+			},
+			want: "7.5.5",
+		},
+		{
+			name: "Linux range listed before the Windows range",
+			cve:  "CVE-2022-21123",
+			meta: &wfn.Attributes{
+				Vendor:   "intel",
+				Product:  "sgx_psw",
+				TargetSW: "windows",
+				Version:  "2.15.0",
+			},
+			want: "2.16.100.3",
+		},
+		{
 			name: "Can compare 4th version part",
 			cve:  "CVE-2022-45889",
 			meta: &wfn.Attributes{
@@ -1236,7 +1280,7 @@ func TestGetMatchingVersionEndExcluding(t *testing.T) {
 	}
 }
 
-func TestGetMatchingVersionEndExcludingEditions(t *testing.T) {
+func TestGetMatchingVersionEndExcludingRangeSelection(t *testing.T) {
 	const cve = "CVE-0000-0001"
 	rule := func(cpe, startIncluding, endExcluding string) *schema.NVDCVEFeedJSON10DefCPEMatch {
 		return &schema.NVDCVEFeedJSON10DefCPEMatch{
@@ -1268,6 +1312,15 @@ func TestGetMatchingVersionEndExcludingEditions(t *testing.T) {
 		require.NoError(t, err)
 		return attr
 	}
+	// Shaped like CVE-2020-2498: the same product is listed as an application and as an OS.
+	partMismatch := dictWith(
+		&schema.NVDCVEFeedJSON10DefNode{Operator: "OR", CPEMatch: []*schema.NVDCVEFeedJSON10DefCPEMatch{
+			rule("cpe:2.3:a:qnap:qts:*:*:*:*:*:*:*:*", "", "4.5.1.1456"),
+		}},
+		&schema.NVDCVEFeedJSON10DefNode{Operator: "OR", CPEMatch: []*schema.NVDCVEFeedJSON10DefCPEMatch{
+			rule("cpe:2.3:o:qnap:qts:*:*:*:*:*:*:*:*", "", "4.4.3.1354"),
+		}},
+	)
 	notVulnerable := rule("cpe:2.3:a:acme:widget:*:*:*:*:*:*:*:*", "", "2.0")
 	notVulnerable.Vulnerable = false
 	nonVulnerableEntry := dictWith(
@@ -1324,6 +1377,12 @@ func TestGetMatchingVersionEndExcludingEditions(t *testing.T) {
 			dict: nonVulnerableEntry,
 			meta: &wfn.Attributes{Vendor: "acme", Product: "widget", Version: "1.2"},
 			want: "1.5",
+		},
+		{
+			name: "range for another CPE part is ignored",
+			dict: partMismatch,
+			meta: hostCPE("cpe:2.3:o:qnap:qts:4.3.4:*:*:*:*:*:*:*"),
+			want: "4.4.3.1354",
 		},
 	}
 
