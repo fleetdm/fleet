@@ -34,6 +34,10 @@ const (
 	WindowsZeroTouchRefusedEnrolledBefore = "osquery enrolled the host before"
 	WindowsZeroTouchRefusedWorkStarted    = "work for the host already started"
 	WindowsZeroTouchRefusedUUID           = "the host's uuid is empty or another host has it"
+	WindowsZeroTouchRefusedNotWindows     = "not a windows host"
+	WindowsZeroTouchRefusedNoUUID         = "no hardware uuid"
+	WindowsZeroTouchRefusedMDMOff         = "windows mdm is off"
+	WindowsZeroTouchRefusedNotPremium     = "fleet premium is required"
 )
 
 // WindowsZeroTouchTransitionFrom returns the statuses a host can move to status from, or nil if none can. Only a held host can be
