@@ -32,6 +32,9 @@ func extractDeviceSSOSessionFromCookie(ctx context.Context, r *http.Request) con
 }
 
 func logJSON(ctx context.Context, logger *slog.Logger, v any, key string) {
+	if r, ok := v.(interface{ DebugLogValue() any }); ok {
+		v = r.DebugLogValue()
+	}
 	jsonV, err := json.Marshal(v)
 	if err != nil {
 		logger.DebugContext(ctx, "error marshaling for debug", "key", key, "err", err)
