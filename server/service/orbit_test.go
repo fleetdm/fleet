@@ -3107,8 +3107,10 @@ func TestEnrollOrbitWindowsZeroTouchHold(t *testing.T) {
 			refusal: fleet.WindowsZeroTouchRefusedUUID, checksAllowed: true},
 		{name: "Windows MDM off", platform: "windows", premium: true, refusal: fleet.WindowsZeroTouchRefusedMDMOff},
 		{name: "Fleet Free", platform: "windows", windowsMDM: true, refusal: fleet.WindowsZeroTouchRefusedNotPremium},
-		{name: "not Windows", platform: "darwin", windowsMDM: true, premium: true, refusal: fleet.WindowsZeroTouchRefusedNotWindows},
-		{name: "no hardware UUID", platform: "windows", windowsMDM: true, premium: true, noUUID: true, refusal: fleet.WindowsZeroTouchRefusedNoUUID},
+		{name: "not Windows", platform: "darwin", windowsMDM: true, premium: true,
+			refusal: fleet.WindowsZeroTouchRefusedNotWindows},
+		{name: "no hardware UUID", platform: "windows", windowsMDM: true, premium: true, noUUID: true,
+			refusal: fleet.WindowsZeroTouchRefusedNoUUID},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
