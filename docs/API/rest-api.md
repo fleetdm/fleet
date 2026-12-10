@@ -4150,10 +4150,12 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
         "total_issues_count": 3
       },
       "geolocation": {
+        "source": "public_ip",
         "country_iso": "US",
+        "region_iso": "NY",
         "city_name": "New York",
         "geometry": {
-          "type": "point",
+          "type": "Point",
           "coordinates": [40.6799, -74.0028]
         }
       },
@@ -4279,7 +4281,7 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
 }
 ```
 
-> Note: the response above assumes a [GeoIP database is configured](https://fleetdm.com/docs/deploying/configuration#geoip), otherwise the `geolocation` object won't be included.
+> Note: `geolocation` requires a [GeoIP database](https://fleetdm.com/docs/configuration/fleet-server-configuration#geoip). `region_iso` is the host's state or region code (for example, `NY`). It's omitted when it isn't available. This endpoint always returns the location based on the host's public IP (`"source": "public_ip"`). To see the exact location of a locked iOS/iPadOS host, use [Get host](#get-host).
 
 > Note: `disk_encryption_enabled` is omitted when Fleet doesn't know the host's disk encryption status, such as when the host hasn't reported it yet. It's also omitted for Linux hosts that report their root volume as unencrypted, because Fleet can't confirm that a Linux host's disk is unencrypted.
 
@@ -4665,10 +4667,12 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
       }
     ],
     "geolocation": {
+      "source": "public_ip",
       "country_iso": "US",
+      "region_iso": "NY",
       "city_name": "New York",
       "geometry": {
-        "type": "point",
+        "type": "Point",
         "coordinates": [40.6799, -74.0028]
       }
     },
@@ -5044,10 +5048,11 @@ A profile with `"status": null` is a self-service profile the host can install b
       }
     ],
     "geolocation": {
-      "country_iso": "US",
-      "city_name": "New York",
+      "source": "device",
+      "country_iso": "",
+      "city_name": "",
       "geometry": {
-        "type": "point",
+        "type": "Point",
         "coordinates": [40.6799, -74.0028]
       }
     },
@@ -5186,7 +5191,7 @@ A profile with `"status": null` is a self-service profile the host can install b
       "name": "Fleet",
       "connected_to_fleet": true,
       "server_url": "https://acme.com/mdm/apple/mdm",
-      "device_status": "unlocked",
+      "device_status": "locked",
       "pending_action": "",
       "apple_settings": {
         "disk_encryption": null,
@@ -5431,7 +5436,7 @@ The `extension_for` field is included when set and when empty. It shows the brow
 
 `release` is included when set. For `rpm_packages`, it's the package release (for example, `1.212.el6`). For `go_binaries`, it's the version of the Go toolchain the binary was built with (for example, `go1.26.1`). Fleet uses it to detect Go standard library vulnerabilities, so the same binary version built with two toolchains is listed as two versions. `generated_cpe` is empty for Go binaries. Their vulnerabilities come from the [Go vulnerability database](https://vuln.go.dev) instead of NVD.
 
-> Note: the response above assumes a [GeoIP database is configured](https://fleetdm.com/docs/deploying/configuration#geoip), otherwise the `geolocation` object won't be included.
+> Note: `geolocation` with `"source": "public_ip"` requires a [GeoIP database](https://fleetdm.com/docs/configuration/fleet-server-configuration#geoip). If none is configured, `geolocation` is only included for hosts that report their exact location (`"source": "device"`). `region_iso` is the host's state or region code (for example, `NY`). It's omitted when it isn't available.
 
 > Note: `disk_encryption_enabled` is omitted when Fleet doesn't know the host's disk encryption status, such as when the host hasn't reported it yet. It's also omitted for Linux hosts that report their root volume as unencrypted, because Fleet can't confirm that a Linux host's disk is unencrypted.
 
@@ -5442,6 +5447,7 @@ The `extension_for` field is included when set and when empty. It shows the brow
 > Note: 
 > - `signature_information` is set for macOS apps (`source: apps`) and Homebrew formulae (`source: homebrew_packages`). Apps get one entry per bundle. Homebrew formulae get one entry per Mach-O executable in the formula's `bin` and `sbin` directories, with `executable_path` and `executable_sha256`. For those entries, `team_identifier` is empty and `hash_sha256` is `null`. Homebrew hashes require fleetd 1.63.0.
 > - Currently, the following are supported only for iOS/iPadOS: `accessibility_settings`, `app_analytics_enabled`, `awaiting_configuration`, `battery_level`, `bluetooth_mac`, `cellular_technology`, `data_roaming_enabled`, `device_properties_attestation`, `diagnostic_submission_enabled`, `eas_device_identifier`, `is_cloud_backup_enabled`, `is_device_locator_service_enabled`, `is_do_not_disturb_in_effect`, `is_mdm_lost_mode_enabled`, `is_network_tethered`, `itunes_store_account_hash`, `itunes_store_account_is_active`, `last_cloud_backup_date`, `mdm_options`, `model_number`, `modem_firmware_version`, `organization_info`, `personal_hotspot_enabled`, `push_token`, `service_subscriptions`, `supplemental_build_version`, `supplemental_os_version_extra`, `udid`, and `wifi_mac`.
+> - For iOS, iPadOS, and tvOS hosts, `public_ip` is the IP address the host connected from the last time Fleet refetched its vitals. Fleet refetches hourly and when you refetch the host. `geolocation.source` is `"public_ip"` when location is based on the host's public IP, and `"device"` when it's the host's exact location (automatically enrolled iOS/iPadOS hosts in Lost Mode). The exact location takes precedence while the host is locked. When `source` is `"device"`, `geolocation` only has `geometry`: `city_name` and `country_iso` are empty strings, and `region_iso` is omitted.
 > - tvOS hosts report the subset of these that tvOS supports: `awaiting_configuration`, `bluetooth_mac`, `device_properties_attestation`, `itunes_store_account_hash`, `itunes_store_account_is_active`, `mdm_options`, `model_number`, `organization_info`, `supplemental_build_version`, `supplemental_os_version_extra`, `udid`, and `wifi_mac`.
 > - These iOS/iPadOS vitals are collected via Apple's [`DeviceInformation`](https://developer.apple.com/documentation/devicemanagement/deviceinformationcommand/command-data.dictionary/queries-data.dictionary) MDM command. A property the device doesn't report is omitted from the response rather than returned as `null`. The exception is `mdm_options`, which is returned as an empty object when the device reports it with nothing set.
 > - `cellular_technology` is one of `None`, `GSM`, `CDMA`, or `GSM and CDMA`. This will be `unknown` if Apple adds a value in the future that Fleet doesn't recognize.
@@ -7306,7 +7312,7 @@ Sends a command to lock the specified macOS, iOS, iPadOS, Linux, Windows, or And
 
 To lock a macOS, iOS, or iPadOS host, the host must have MDM turned on. To lock a Windows or Linux host, the host must have [scripts enabled](https://fleetdm.com/docs/using-fleet/scripts).
 
-For iOS and iPadOS, this enables [Lost Mode](https://developer.apple.com/documentation/devicemanagement/enable-lost-mode-command) and sends a [Device Location](https://developer.apple.com/documentation/devicemanagement/device-location-command) MDM command. To see location, use the [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) endpoint.
+For iOS and iPadOS, this enables [Lost Mode](https://developer.apple.com/documentation/devicemanagement/enable-lost-mode-command) and sends a [Device Location](https://developer.apple.com/documentation/devicemanagement/device-location-command) MDM command. To see the host's exact location, use [Get host](#get-host). While an automatically enrolled host is locked, `geolocation.source` is `"device"`.
 
 For Android, Fleet sends a [`RESET_PASSWORD`](https://developers.google.com/android/management/reference/rest/v1/enterprises.devices/issueCommand#resetpasswordflag) command with a Fleet-generated password and the `LOCK_NOW` flag. The password is a 6-digit PIN unless the host's password policy requires more, in which case Fleet generates a longer or alphanumeric password. To get the password, set `view_pin` to `true`, or use [Unlock host](#unlock-host) after the host acknowledges the lock.
 
