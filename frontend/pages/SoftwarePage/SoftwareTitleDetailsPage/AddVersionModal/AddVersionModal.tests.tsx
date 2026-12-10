@@ -1,13 +1,23 @@
-import { screen, waitFor } from "@testing-library/react";
+import { render as renderToast, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import React from "react";
 
 import { createMockAppStoreAppVersionIos } from "__mocks__/softwareMock";
+import { notify } from "components/ToastNotification";
 import softwareAPI from "services/entities/software";
 import mockServer from "test/mock-server";
 import { createCustomRenderer } from "test/test-utils";
 
 import AddVersionModal from "./AddVersionModal";
+
+jest.mock("components/ToastNotification", () => ({
+  notify: {
+    success: jest.fn(),
+    error: jest.fn(),
+    batch: jest.fn(),
+    dismiss: jest.fn(),
+  },
+}));
 
 const BASE_PROPS = {
   softwareTitleId: 42,
@@ -217,6 +227,125 @@ describe("AddVersionModal", () => {
         appStore: createMockAppStoreAppVersionIos({ vpp_token: null }),
       });
       expect(body).not.toHaveProperty("vpp_token_id");
+    });
+  });
+
+  describe("iOS configuration", () => {
+    const notifyError = notify.error as jest.Mock;
+
+    const rejectAdd = (status: number, name: string, reason: string) =>
+      jest.spyOn(softwareAPI, "addAppStoreAppVersion").mockRejectedValue({
+        status,
+        data: { message: "Validation Failed", errors: [{ name, reason }] },
+      });
+
+    const getConfigInput = () =>
+      screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: /Cursor at row/,
+      });
+
+    beforeEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it("opens with the Command scaffold, the cursor inside the inner <dict>, and the help text", () => {
+      renderModal();
+      // Row 4 is the blank line inside the scaffold's inner <dict>.
+      expect(getConfigInput()).toHaveAccessibleName(/Cursor at row 4/);
+      expect(
+        screen.getByText(
+          /Customize end user experience, enable VPN, or keep the app after unenrollment\. Changes update the app on all hosts in scope\./
+        )
+      ).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /Learn more/ })).toHaveAttribute(
+        "href",
+        expect.stringContaining("ios-software-managed-configuration")
+      );
+    });
+
+    it("sends no configuration for the untouched scaffold", async () => {
+      const addSpy = jest
+        .spyOn(softwareAPI, "addAppStoreAppVersion")
+        .mockResolvedValue({} as never);
+      const { user } = renderModal();
+
+      await user.type(screen.getByLabelText(/Name/i), "Production");
+      await user.click(screen.getByRole("button", { name: /^Add$/i }));
+
+      await waitFor(() => expect(addSpy).toHaveBeenCalled());
+      expect(addSpy.mock.calls[0][1].configuration).toBeUndefined();
+    });
+
+    it("shows a browser XML error inline, with no toast, and keeps Add enabled", async () => {
+      const addSpy = jest.spyOn(softwareAPI, "addAppStoreAppVersion");
+      const { user } = renderModal();
+
+      await user.type(screen.getByLabelText(/Name/i), "Production");
+      // Ace ignores user.clear, so this adds an unclosed tag to the scaffold.
+      await user.clear(getConfigInput());
+      await user.type(getConfigInput(), "<dict");
+      await user.click(screen.getByRole("button", { name: /^Add$/i }));
+
+      expect(await screen.findByText("Enter valid XML")).toBeInTheDocument();
+      expect(notifyError).not.toHaveBeenCalled();
+      expect(addSpy).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: /^Add$/i })).toBeEnabled();
+    });
+
+    it("shows a server configuration error inline and in one toast with Learn more", async () => {
+      rejectAdd(422, "configuration", '"Command" doesn\'t support "example1"');
+      const { user } = renderModal();
+
+      await user.type(screen.getByLabelText(/Name/i), "Production");
+      await user.click(screen.getByRole("button", { name: /^Add$/i }));
+
+      expect(
+        await screen.findByText("Enter a valid configuration")
+      ).toBeInTheDocument();
+      expect(notifyError).toHaveBeenCalledTimes(1);
+      renderToast(<div>{notifyError.mock.calls[0][0]}</div>);
+      expect(
+        screen.getByText(
+          `Couldn't add. "Command" doesn't support "example1".`,
+          { exact: false }
+        )
+      ).toBeInTheDocument();
+      expect(
+        screen.getAllByRole("link", { name: "Learn more" }).pop()
+      ).toHaveAttribute(
+        "href",
+        expect.stringContaining("ios-software-managed-configuration")
+      );
+      expect(screen.getByRole("button", { name: /^Add$/i })).toBeEnabled();
+    });
+
+    it("shows a variable error in one toast without Learn more", async () => {
+      rejectAdd(422, "configuration", "unsupported variable $FLEET_VAR_BLA");
+      const { user } = renderModal();
+
+      await user.type(screen.getByLabelText(/Name/i), "Production");
+      await user.click(screen.getByRole("button", { name: /^Add$/i }));
+
+      await waitFor(() => expect(notifyError).toHaveBeenCalledTimes(1));
+      expect(notifyError.mock.calls[0][0]).toBe(
+        `Couldn't add. Variable "$FLEET_VAR_BLA" doesn't exist.`
+      );
+    });
+
+    it("shows only the fallback toast on a server failure", async () => {
+      rejectAdd(500, "base", "internal error");
+      const { user } = renderModal();
+
+      await user.type(screen.getByLabelText(/Name/i), "Production");
+      await user.click(screen.getByRole("button", { name: /^Add$/i }));
+
+      await waitFor(() => expect(notifyError).toHaveBeenCalledTimes(1));
+      expect(notifyError.mock.calls[0][0]).toBe(
+        "Couldn't add. Please try again."
+      );
+      expect(
+        screen.queryByText("Enter a valid configuration")
+      ).not.toBeInTheDocument();
     });
   });
 

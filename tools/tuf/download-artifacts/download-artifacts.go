@@ -13,7 +13,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/urfave/cli/v2"
 )
 
@@ -261,7 +261,10 @@ func downloadComponents(workflowName string, headBranch string, artifactNames ma
 	}
 	ctx := context.Background()
 	var workflowRun *github.WorkflowRun
-	gc := github.NewClient(fleethttp.NewClient())
+	gc, err := github.NewClient(github.WithHTTPClient(fleethttp.NewClient()))
+	if err != nil {
+		return err
+	}
 	for {
 		workflow, _, err := gc.Actions.GetWorkflowByFileName(ctx, "fleetdm", "fleet", workflowName)
 		if err != nil {

@@ -5,13 +5,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path"
 	"strings"
 	"testing"
 
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v2"
 )
@@ -174,10 +173,8 @@ func TestIngestDependencies(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	newIngester := func() *wingetIngester {
-		gc := github.NewClient(srv.Client())
-		u, err := url.Parse(srv.URL + "/")
+		gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 		require.NoError(t, err)
-		gc.BaseURL = u
 		return &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
 	}
 
