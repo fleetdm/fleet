@@ -18,7 +18,7 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 
 - Fleet Premium 5.1.0 or later, with [Windows MDM turned on](https://fleetdm.com/guides/windows-mdm-setup).
 - Your IdP connected in **Settings > Integrations > Identity provider (IdP)**. If you haven't connected an IdP, end users see an error during setup.
-- Windows 11 Pro, Enterprise, or Education computers. Windows Home can't turn on MDM.
+- Windows 11 Pro or Enterprise.
 - Everything in the provisioning package guide's [prerequisites](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#prerequisites).
 
 ## Step 1: Set up the fleet for new computers
