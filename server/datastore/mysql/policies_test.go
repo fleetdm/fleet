@@ -9308,6 +9308,17 @@ func stallPolicyCleanup(t *testing.T, ds *Datastore, policyID uint, stallAt *fle
 
 	cleanupErr := make(chan error, 1)
 	go func() { cleanupErr <- ds.CleanupPendingPolicyMembership(ctx) }()
+	var once sync.Once
+	var workerErr error
+	release = func() error {
+		once.Do(func() {
+			_ = lockTx.Rollback()
+			workerErr = <-cleanupErr
+		})
+		return workerErr
+	}
+	// Runs before the batch size is restored, so a failed test doesn't leave the worker running.
+	t.Cleanup(func() { _ = release() })
 	stmt, args, err := sqlx.In(`SELECT COUNT(*) FROM policy_membership WHERE policy_id = ? AND host_id IN (?)`, policyID, hostIDs(behind))
 	require.NoError(t, err)
 	// Not countRowsForTest: Eventually runs this off the test goroutine, where require can't stop the test.
@@ -9317,10 +9328,7 @@ func stallPolicyCleanup(t *testing.T, ds *Datastore, policyID uint, stallAt *fle
 		return err == nil && count == 0
 	}, 10*time.Second, 50*time.Millisecond)
 
-	return func() error {
-		require.NoError(t, lockTx.Rollback())
-		return <-cleanupErr
-	}
+	return release
 }
 
 // reportFailing records a failing result for each host the way ingestion does, and counts the hosts it made newly
@@ -9348,7 +9356,7 @@ func testEditDuringFullCleanup(t *testing.T, ds *Datastore) {
 	noMembers, err := ds.NewLabel(ctx, &fleet.Label{Name: "no members", Query: "select 1;"})
 	require.NoError(t, err)
 
-	savePolicy := func(name string) *fleet.Policy { return newTestPolicy(t, ds, user, name, "", nil) }
+	savePolicy := func(t *testing.T, name string) *fleet.Policy { return newTestPolicy(t, ds, user, name, "", nil) }
 	saveQueryChange := func(pol *fleet.Policy) error {
 		pol.Query = "SELECT 2;"
 		return ds.SavePolicy(ctx, pol, true, true)
@@ -9369,7 +9377,7 @@ func testEditDuringFullCleanup(t *testing.T, ds *Datastore) {
 
 	cases := []struct {
 		name        string
-		newPolicy   func(name string) *fleet.Policy
+		newPolicy   func(t *testing.T, name string) *fleet.Policy
 		requestFull func(pol *fleet.Policy) error
 		edit        func(pol *fleet.Policy) error
 		// outOfScope is the platform of a host behind the cleanup that the edit takes out of scope.
@@ -9400,7 +9408,7 @@ func testEditDuringFullCleanup(t *testing.T, ds *Datastore) {
 		},
 		{
 			name: "ApplyPolicySpecs labels",
-			newPolicy: func(name string) *fleet.Policy {
+			newPolicy: func(t *testing.T, name string) *fleet.Policy {
 				pol := &fleet.Policy{Name: name, Query: "SELECT 1;"}
 				require.NoError(t, applySpec(pol))
 				require.NoError(t, ds.writer(ctx).GetContext(ctx, &pol.ID, `SELECT id FROM policies WHERE name = ?`, name))
@@ -9427,7 +9435,7 @@ func testEditDuringFullCleanup(t *testing.T, ds *Datastore) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			prefix := "edit-during-full-" + strings.ReplaceAll(c.name, " ", "-")
-			pol := c.newPolicy(prefix)
+			pol := c.newPolicy(t, prefix)
 			var outOfScope []*fleet.Host
 			if c.outOfScope != "" {
 				outOfScope = append(outOfScope, newTestHostWithPlatform(t, ds, prefix+"-out", c.outOfScope, nil))
