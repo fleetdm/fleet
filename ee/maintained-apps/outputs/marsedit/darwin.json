@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.4.7",
+      "version": "5.4.8",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.red-sweater.marsedit5';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.red-sweater.marsedit5' AND version_compare(bundle_short_version, '5.4.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.red-sweater.marsedit5' AND version_compare(bundle_short_version, '5.4.8') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.red-sweater.marsedit5' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://redsweater.com/marsedit/MarsEdit5.4.7.zip",
+      "installer_url": "https://redsweater.com/marsedit/MarsEdit5.4.8.zip",
       "install_script_ref": "542042c4",
       "uninstall_script_ref": "0fc5f966",
-      "sha256": "8e193431d05cb0486d91adbcacc2ecec27f5fc07573bbe1039ffb4dede941450",
+      "sha256": "09199df13770af0e0d205fd9798985fa40046c93a366fb712f8b11edf78817e0",
       "default_categories": [
         "Productivity"
       ]

@@ -31,3 +31,16 @@ func hostUUID() (string, error) {
 	}
 	return C.GoString((*C.char)(unsafe.Pointer(&buf[0]))), nil
 }
+
+// checkNonceHost refuses other hosts' nonces, so this command can't be used on this device to mint
+// a token that another host then reports as its own.
+func checkNonceHost(nonce string) error {
+	hostID, err := hostUUID()
+	if err != nil {
+		return err
+	}
+	if !nonceIsForHost(nonce, hostID) {
+		return errNonceForAnotherHost
+	}
+	return nil
+}

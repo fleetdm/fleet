@@ -24,7 +24,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed/nvd/schema"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/wfn"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1753,10 +1753,8 @@ func newTestGitHubClient(t *testing.T, handler http.HandlerFunc) *github.Client 
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	gh := github.NewClient(srv.Client())
-	baseURL, err := url.Parse(srv.URL + "/")
+	gh, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 	require.NoError(t, err)
-	gh.BaseURL = baseURL
 	return gh
 }
 

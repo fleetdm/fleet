@@ -81,13 +81,14 @@ locals {
     FLEET_SERVER_VPP_VERIFY_TIMEOUT = "20m"
     FLEET_SERVER_GZIP_RESPONSES     = "true"
     # https://github.com/fleetdm/fleet/issues/38366
-    FLEET_MDM_ALLOW_ALL_DECLARATIONS     = "true"
-    FLEET_MDM_ALLOW_CUSTOM_ACTIVATIONS   = "true"
-    FLEET_WEBSOCKET_TRANSPORT_ENABLED    = "true"
-    FLEET_WEBSOCKET_ORBIT_CONFIG_ENABLED = "true"
-    FLEET_OSQUERY_CONFIG_ETAGS           = "true"
-    FLEET_OSQUERY_REDIS_CONFIG_ETAGS     = "true"
-    FLEET_OSQUERY_CONFIG_IN_MEMORY_CACHE = "true"
+    FLEET_MDM_ALLOW_ALL_DECLARATIONS          = "true"
+    FLEET_MDM_ALLOW_CUSTOM_ACTIVATIONS        = "true"
+    FLEET_MDM_WINDOWS_ONE_TIME_ENROLL_SECRETS = "true"
+    FLEET_WEBSOCKET_TRANSPORT_ENABLED         = "true"
+    FLEET_WEBSOCKET_ORBIT_CONFIG_ENABLED      = "true"
+    FLEET_OSQUERY_CONFIG_ETAGS                = "true"
+    FLEET_OSQUERY_REDIS_CONFIG_ETAGS          = "true"
+    FLEET_OSQUERY_CONFIG_IN_MEMORY_CACHE      = "true"
     # FLEET_SERVER_ENABLE_CSP              = "true"
 
     # Load TLS Certificate for RDS Authentication

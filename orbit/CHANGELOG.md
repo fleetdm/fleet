@@ -1,3 +1,39 @@
+## 1.65.0 (Dec 10, 2026)
+
+* **Breaking change:** Renamed fleetd's `sshd_config` table (added in fleetd 1.64.0) to `fleetd_sshd_config` on macOS and Linux. This breaking change ships outside a major version because osquery 5.25.0 adds its own built-in `sshd_config` table, which replaces fleetd's table on hosts running osquery 5.25.0 or later, whether or not fleetd renames its table. osquery's `sshd_config` has different columns (`keyword`, `argument`, `match`, `path`), requires a `path` constraint, and doesn't report settings left at their defaults. Reports, policies, and automations that query `sshd_config` for fleetd's columns (`value` or `connection_spec`) will fail. Reports and policies that only use `keyword` can return different results. Update them to query `fleetd_sshd_config` instead.
+
+* **Breaking change:** Changed fleetd to rename its Windows Installed apps entry from "Fleet osquery" to "Fleet", and its Linux process from `orbit` to `fleet`, once the Fleet server is on Fleet 5. Service names, the launchd label, the systemd unit, package names, install paths and the installer name don't change. Update policies, scripts and monitoring that look for the name "Fleet osquery" on Windows or the process name `orbit` on Linux.
+
+* Changed the name Windows Task Manager shows for fleetd from "Orbit osquery runtime and autoupdater" to "Fleet", with any Fleet server version. App Control for Business (WDAC) rules that match orbit.exe by file description need the new name; the product name stays "Fleet osquery".
+
+* Added the `apple_accounts` table on macOS, which reports the Apple Account each local user is signed in to by reading `~/Library/Accounts/Accounts4.sqlite`. On macOS 27, `~/Library/Preferences/MobileMeAccounts.plist` no longer lists the account. Requires Full Disk Access for fleetd. Its `is_primary` and `is_managed` columns show which Apple Account is signed in to System Settings and whether it is a Managed Apple Account, so a policy can allow personal Apple Accounts added in Internet Accounts while requiring a Managed Apple Account as the primary one.
+
+* Added Granola and Grok Bot to the fleetd `ai_tools` table. Grok Bot is reported separately from the Grok CLI.
+
+* Updated fleetd to restart when osquery drops its extension, which brings back fleetd-provided tables (e.g. `go_binaries`, `file_lines`, `ai_tools`). Before, those tables could stay unavailable for hours until fleetd restarted.
+
+* Changed host identity certificate renewals to be signed over the new key.
+
+* Improved credential handling in Fleet Desktop launch.
+
+* Removed the "Fleet Desktop" tooltip from the Fleet Desktop menu bar icon on macOS to avoid a macOS 27.2+ bug that leaves the tooltip stuck on screen.
+
+* Fixed fleetd re-enrolling over and over when it couldn't save its node key (for example, after its install directory was removed while it was running). Each re-enroll created a new `fleet_enrolled` activity and webhook delivery. fleetd now exits instead of enrolling when its install directory is gone, and retries only the save when the save fails after enrolling.
+
+* Fixed fleetd on Linux and Windows calling the setup experience status endpoint after enrolling when setup experience isn't enabled. On Fleet Free, each call failed with a `missing or invalid license` error, on every config poll until fleetd restarted.
+
+* Fixed fleetd failing to open the end user authentication page on Linux X11 sessions whose display manager stores the X authority file at a per-login path (e.g. SDDM on openSUSE), by passing the user's `XAUTHORITY` to the browser.
+
+* Fixed the `mdm_bridge` table failing with `0x80070032` on some Windows hosts, such as Dell Pro Micro Plus models, so policies that use it had no result. fleetd now writes the EmbeddedMode `Flags` value that Windows expects on hosts whose SMBIOS table layout makes Windows miss the system UUID.
+
+* Fixed the `mdm_bridge` table failing with `0x8007139F` on Windows hosts where local MDM management wasn't registered yet.
+
+* Fixed the macOS `app_icons` table failing for every app on macOS versions that render app icons with 16-bit floating-point samples.
+
+* Updated Go to 1.27.4.
+
+* Updated Orbit CA certs.
+
 ## 1.64.0 (Nov 18, 2026)
 
 * Added the `ai_agent_sessions` and `ai_agent_session_messages` tables to fleetd. They report the sessions of AI coding agents (Claude Code, Copilot CLI, Cursor CLI, Codex CLI, and Gemini CLI) in every user's home directory, including the account or authentication method each agent uses and each tool call's action, target, and outcome. Each tool call has a `tool_call_index` within its session, so a long session's tool calls can be read in pages.

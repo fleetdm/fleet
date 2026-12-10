@@ -20,7 +20,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd"
 	nvdsync "github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/sync"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 )
 
 const emptyData = `{

@@ -50,6 +50,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/cryptoutil"
 	mdmlifecycle "github.com/fleetdm/fleet/v4/server/mdm/lifecycle"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
+	nanomdm_cryptoutil "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	nanomdm "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/ptr"
@@ -4523,6 +4524,30 @@ func (svc *Service) UploadMDMAppleAPNSCert(ctx context.Context, cert io.ReadSeek
 	_, err = tls.X509KeyPair(certBytes, assets[fleet.MDMAssetAPNSKey].Value)
 	if err != nil {
 		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("certificate", "Invalid certificate. Please provide a valid certificate from Apple Push Certificate Portal."))
+	}
+
+	// Enrolled hosts are bound to the current push topic, so a certificate with
+	// another topic silently strands them. An unreadable current certificate
+	// skips the check so it can always be replaced.
+	currentCert, err := svc.ds.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{fleet.MDMAssetAPNSCert}, nil)
+	if err != nil && !fleet.IsNotFound(err) {
+		return ctxerr.Wrap(ctx, err, "retrieving current APNs certificate")
+	}
+	var currentTopic string
+	if err == nil {
+		currentTopic, _ = nanomdm_cryptoutil.TopicFromPEMCert(currentCert[fleet.MDMAssetAPNSCert].Value)
+	}
+	if currentTopic != "" {
+		newTopic, err := nanomdm_cryptoutil.TopicFromPEMCert(certBytes)
+		if err != nil {
+			return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("certificate", "Invalid certificate. Please provide a valid certificate from Apple Push Certificate Portal."))
+		}
+		if newTopic != currentTopic {
+			return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("certificate",
+				"Couldn't renew. This certificate's common name (CN) doesn't match the current one. "+
+					"In Apple Push Certificate Portal, select Renew on the certificate with the same CN. "+
+					"To use a new certificate, turn off MDM first, then download a new CSR and use it to create or renew the certificate."))
+		}
 	}
 
 	// delete the old certificate and insert the new one

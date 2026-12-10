@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "19.0.2",
+      "version": "19.0.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.gravitational.teleport.tsh';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.gravitational.teleport.tsh' AND path NOT LIKE '%/.tsh/bin/%' AND version_compare(bundle_short_version, '19.0.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.gravitational.teleport.tsh' AND path NOT LIKE '%/.tsh/bin/%' AND version_compare(bundle_short_version, '19.0.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.gravitational.teleport.tsh' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.teleport.dev/teleport-19.0.2.pkg",
+      "installer_url": "https://cdn.teleport.dev/teleport-19.0.3.pkg",
       "install_script_ref": "b54f84d0",
       "uninstall_script_ref": "5449471f",
-      "sha256": "70650b9c9abda30c4980b5cc1ccc8b3ecdee03770df5832a30b5f8d0a1ed7cb2",
+      "sha256": "2dc9724ffca5172d33b4067cc7f090c67d82d35134c854c5046a9ba65cad8f46",
       "default_categories": [
         "Developer tools"
       ]

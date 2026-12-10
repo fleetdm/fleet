@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.3.18",
+      "version": "3.3.19",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.reqable.macosx';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.reqable.macosx' AND version_compare(bundle_short_version, '3.3.18') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.reqable.macosx' AND version_compare(bundle_short_version, '3.3.19') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.reqable.macosx' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/reqable/reqable-app/releases/download/3.3.18/reqable-app-macos-arm64.dmg",
+      "installer_url": "https://github.com/reqable/reqable-app/releases/download/3.3.19/reqable-app-macos-arm64.dmg",
       "install_script_ref": "1d3553ba",
       "uninstall_script_ref": "ca888cc9",
-      "sha256": "aa7dc80dbb314bc120064ce7387141fdf48fd5f414ab05c0097d3c7a8396a23a",
+      "sha256": "5c601e49a68f31f464c78b26dad55bdfe9f7640c72709d67ce8b31bad97d91c4",
       "default_categories": [
         "Developer tools"
       ]

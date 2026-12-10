@@ -572,6 +572,12 @@ type agent struct {
 	// poll interval while orbit serves osquery its config (0 when it doesn't,
 	// see syncWSTransport).
 	osqueryConfigPollInterval atomic.Int64
+	// desktopPollInterval is the server-directed fallback Fleet Desktop
+	// summary poll interval while orbit relays desktop nudges (0 when it
+	// doesn't, see syncWSTransport). desktopGeneration changes on every
+	// desktop nudge, like orbit's desktop state file.
+	desktopPollInterval atomic.Int64
+	desktopGeneration   atomic.Int64
 	// osqueryConfigFallbackChange is set when a fallback poll found the
 	// config changed, reported on the next fetch as orbit does.
 	osqueryConfigFallbackChange bool
@@ -633,6 +639,10 @@ type agent struct {
 
 	disableScriptExec   bool
 	disableFleetDesktop bool
+	// desktopPingInterval is Fleet Desktop's ping interval while it doesn't
+	// rely on orbit (1m; 10s simulates fleetd before Fleet Desktop relied on
+	// orbit).
+	desktopPingInterval time.Duration
 	loggerTLSMaxLines   int
 
 	// atomic boolean is set to true when executing scripts, so that only a
@@ -979,6 +989,7 @@ func newAgent(
 	liveQueryNoResultsProb float64,
 	disableScriptExec bool,
 	disableFleetDesktop bool,
+	desktopPingInterval time.Duration,
 	loggerTLSMaxLines int,
 	linuxUniqueSoftwareVersion bool,
 	linuxUniqueSoftwareTitle bool,
@@ -1128,6 +1139,7 @@ func newAgent(
 
 		disableScriptExec:        disableScriptExec,
 		disableFleetDesktop:      disableFleetDesktop,
+		desktopPingInterval:      desktopPingInterval,
 		loggerTLSMaxLines:        loggerTLSMaxLines,
 		bufferedResults:          make(map[resultLog]int),
 		scheduledQueryData:       new(sync.Map),
@@ -1624,10 +1636,12 @@ func (a *agent) runOrbitLoop() {
 	// orbit polls the /orbit/ping endpoint every 5 minutes to check if the
 	// server capabilities have changed
 	capabilitiesCheckerTicker := time.Tick(5 * time.Minute)
-	// fleet desktop polls for policy compliance every 5 minutes
-	fleetDesktopPolicyTicker := time.Tick(5 * time.Minute)
-	// fleet desktop pings every 10s for connectivity check.
-	fleetDesktopConnectivityCheck := time.Tick(10 * time.Second)
+	// fleet desktop checks every 10s whether to ping the server or fetch its
+	// summary (see desktopTick)
+	fleetDesktopTicker := time.Tick(10 * time.Second)
+	// The summary fetched by Fleet Desktop's token check at startup counts as
+	// the first one.
+	desktop := desktopSim{lastSummary: time.Now(), jitter: 0.5 + rand.Float64()} //nolint:gosec // ignore weak randomizer
 
 	var lastEnrollAttempt time.Time
 
@@ -1723,27 +1737,12 @@ func (a *agent) runOrbitLoop() {
 				a.stats.IncrementOrbitErrors()
 				continue
 			}
-		case <-fleetDesktopPolicyTicker:
+		case <-fleetDesktopTicker:
 			if !a.online(time.Now()) {
 				continue
 			}
 			if !a.disableFleetDesktop {
-				if _, err := deviceClient.DesktopSummary(*a.deviceAuthToken); err != nil {
-					a.stats.IncrementDesktopErrors()
-					log.Println("deviceClient.NumberOfFailingPolicies: ", err)
-					continue
-				}
-			}
-		case <-fleetDesktopConnectivityCheck:
-			if !a.online(time.Now()) {
-				continue
-			}
-			if !a.disableFleetDesktop {
-				if err := deviceClient.Ping(); err != nil {
-					a.stats.IncrementDesktopErrors()
-					log.Println("deviceClient.Ping: ", err)
-					continue
-				}
+				a.desktopTick(&desktop, deviceClient)
 			}
 		}
 	}
@@ -4802,7 +4801,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 			// Add unique entries that won't be deduplicated
 			results = append(results,
 				map[string]string{
-					"path":            `C:\Program Files\Windows Defender\MsMpEng.exe`,
+					"path":            `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.25030.2-0\MsMpEng.exe`,
 					"filename":        "MsMpEng.exe",
 					"file_version":    "4.18.25030.2",
 					"product_version": "4.18.25030.2",
@@ -5452,6 +5451,7 @@ func main() {
 			"Share of each host's software inventory replaced per day, as updates, installs and uninstalls would [0, 1]. Any value from 0 also keeps the inventory stable between reports and across restarts with the same --seed. Negative keeps the legacy inventory, part of which is redrawn on every report")
 
 		disableFleetDesktop = flag.Bool("disable_fleet_desktop", false, "Disable Fleet Desktop")
+		desktopPingInterval = flag.Duration("desktop_ping_interval", time.Minute, "Fleet Desktop ping interval while it doesn't rely on orbit's WebSocket (10s simulates older fleetd)")
 		// logger_tls_max_lines is simulating the osquery setting with the same name.
 		loggerTLSMaxLines = flag.Int("logger_tls_max_lines", 1024,
 			"Maximum number of buffered result log lines to send on every log request")
@@ -5853,6 +5853,7 @@ func main() {
 			*liveQueryNoResultsProb,
 			*disableScriptExec,
 			*disableFleetDesktop,
+			*desktopPingInterval,
 			*loggerTLSMaxLines,
 			*linuxUniqueSoftwareVersion,
 			*linuxUniqueSoftwareTitle,
