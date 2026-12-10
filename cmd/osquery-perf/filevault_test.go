@@ -74,7 +74,7 @@ func testEscrowCert(t *testing.T) (*x509.Certificate, *rsa.PrivateKey) {
 func TestEscrowFileVaultKey(t *testing.T) {
 	cert, key := testEscrowCert(t)
 
-	a := &agent{id: hostSeed{seed: 1, index: 1}}
+	a := &agent{id: hostSeed{seed: 1, index: 1}, deviceAuthToken: new("token")}
 	a.escrowFileVaultKey(installProfileCommandWithPayload(fileVaultProfile(cert.Raw)))
 	escrowed := a.fileVaultKey.Load()
 	require.NotNil(t, escrowed)
@@ -90,6 +90,13 @@ func TestEscrowFileVaultKey(t *testing.T) {
 	require.Equal(t, []map[string]string{{"encrypted": "1", "filevault_key": *escrowed}}, rows)
 	assert.Equal(t, []map[string]string{{"1": "1"}}, a.diskEncryption())
 
+	// Plain osquery has no filevault_prk table, so the query's discovery fails.
+	a.deviceAuthToken = nil
+	handled, rows, status, _, _ := a.processQuery("fleet_detail_query_mdm_disk_encryption_key_file_darwin", "", nil)
+	assert.True(t, handled)
+	assert.Nil(t, rows)
+	assert.Nil(t, status)
+
 	// Same host after a restart: same recovery key.
 	b := &agent{id: hostSeed{seed: 1, index: 1}}
 	b.escrowFileVaultKey(installProfileCommandWithPayload(fileVaultProfile(cert.Raw)))
@@ -99,7 +106,7 @@ func TestEscrowFileVaultKey(t *testing.T) {
 }
 
 func TestEscrowFileVaultKeyIgnoresOtherProfiles(t *testing.T) {
-	a := &agent{}
+	a := &agent{deviceAuthToken: new("token")}
 	a.escrowFileVaultKey(installProfileCommand(t, "com.example.test", "Test Profile"))
 	assert.Nil(t, a.fileVaultKey.Load())
 

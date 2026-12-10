@@ -222,9 +222,11 @@ func TestStableSoftwareInventory(t *testing.T) {
 		softwareDB.Ubuntu[i] = softwaredb.UbuntuSoftware{Name: name, Version: "1.0", Source: "deb_packages"}
 	}
 
+	// Churn follows the clock, so reports compared with each other are taken at the same time.
+	now := time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC)
 	newHost := func(os string, index int) *agent {
 		return &agent{
-			os: os, id: hostSeed{seed: 5, index: index}, softwareChurnPerDay: 0.03,
+			os: os, id: hostSeed{seed: 5, index: index}, softwareChurnPerDay: 0.03, clock: func() time.Time { return now },
 			strings: map[string]string{}, softwareVersionMap: map[rune]int{}, cachedLastOpenedAt: map[string]*time.Time{},
 			softwareCount: softwareEntityCount{entityCount: entityCount{common: 10, unique: 1}, vulnerable: 10},
 		}
@@ -445,9 +447,11 @@ func TestLargeInventoryReports(t *testing.T) {
 		softwareDB.DarwinNPM[i] = softwaredb.DarwinSoftware{Name: fmt.Sprintf("pkg-%d", i), Version: "1.0", Source: "npm_packages"}
 	}
 
+	now := time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC)
 	newHost := func(os string, index int) *agent {
 		return &agent{
 			os: os, id: hostSeed{seed: 5, index: index}, softwareChurnPerDay: 0.05, largeInventory: true,
+			clock:   func() time.Time { return now },
 			strings: map[string]string{}, softwareVersionMap: map[rune]int{}, cachedLastOpenedAt: map[string]*time.Time{},
 			softwareCount: softwareEntityCount{entityCount: entityCount{common: 10, unique: 1}, vulnerable: 10},
 		}
@@ -545,47 +549,61 @@ func TestWindowsLastOpened(t *testing.T) {
 	for i := range softwareDB.Windows {
 		softwareDB.Windows[i] = softwaredb.WindowsSoftware{Name: fmt.Sprintf("App: %d", i), Version: "1.0", Source: "programs"}
 	}
+	now := time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC)
 	a := &agent{
-		os: "windows", id: hostSeed{seed: 21, index: 1}, softwareChurnPerDay: 0.05,
+		os: "windows", id: hostSeed{seed: 21, index: 1}, softwareChurnPerDay: 0.05, clock: func() time.Time { return now },
 		strings: map[string]string{}, softwareVersionMap: map[rune]int{}, cachedLastOpenedAt: map[string]*time.Time{},
-		softwareCount: softwareEntityCount{withLastOpened: 50, lastOpenedProb: 0.025},
+		softwareCount: softwareEntityCount{withLastOpened: 50},
 	}
 	process := osquery_utils.SoftwareOverrideQueries["windows_last_opened_at"].SoftwareProcessResults
-	report := func() map[string]string {
+	report := func() (installed map[string]struct{}, opened map[string]string) {
 		cached := &cachedResults{}
 		_, software, _, _, _ := a.processQuery("fleet_detail_query_software_windows", "", cached)
 		_, prefetch, _, _, _ := a.processQuery("fleet_detail_query_software_windows_last_opened_at", "", cached)
-		opened := map[string]string{}
+		installed, opened = map[string]struct{}{}, map[string]string{}
 		for _, r := range process(software, prefetch) {
 			require.NotEmpty(t, r["installed_path"])
+			installed[r["name"]] = struct{}{}
 			if r["last_opened_at"] != "" {
 				opened[r["name"]] = r["last_opened_at"]
 			}
 		}
-		return opened
+		return installed, opened
+	}
+	launched := fmt.Sprint(now.Unix())
+	_, first := report()
+	require.Len(t, first, 50)
+	for _, at := range first {
+		require.Equal(t, launched, at)
 	}
 
-	require.Len(t, report(), 50)
-	// Age the launches by a day, then a day of hourly software reports reopens a share of the apps.
-	for name, at := range a.cachedLastOpenedAt {
-		if at != nil {
-			a.cachedLastOpenedAt[name] = new(at.Add(-24 * time.Hour))
+	// An hour later, apps that weren't reopened keep their launch time and reopened ones get the new one.
+	now = now.Add(time.Hour)
+	_, opened := report()
+	assert.Equal(t, first, opened)
+	a.softwareCount.lastOpenedProb = 1
+	_, opened = report()
+	require.Len(t, opened, 50)
+	for _, at := range opened {
+		require.Equal(t, fmt.Sprint(now.Unix()), at)
+	}
+
+	// After two months of churn most of those apps are gone, and the apps that replaced them
+	// take their place.
+	a.softwareCount.lastOpenedProb = 0
+	now = now.Add(60 * 24 * time.Hour)
+	installed, opened := report()
+	assert.Len(t, opened, 50)
+	gone := 0
+	for name := range first {
+		if _, ok := installed[name]; !ok {
+			gone++
 		}
 	}
-	first := report()
-	var last map[string]string
-	for range 24 {
-		last = report()
+	assert.Greater(t, gone, 25)
+	for name := range opened {
+		assert.Contains(t, installed, name)
 	}
-	reopened := 0
-	for name, at := range last {
-		if at != first[name] {
-			reopened++
-		}
-	}
-	assert.Len(t, last, 50)
-	assert.Greater(t, reopened, 10)
-	assert.Less(t, reopened, 36)
 }
 
 func TestSoftwareReleases(t *testing.T) {
@@ -681,7 +699,16 @@ func TestApplyHostBehavior(t *testing.T) {
 	assert.Equal(t, "default", fs.Lookup("software_inventory").Value.String())
 	require.Error(t, applyHostBehavior(fs, "nope", nil))
 
-	assert.Equal(t, map[string]struct{}{"b": {}, "1": {}}, flagsAfter([]string{"-a", "1", "--host_behavior", "x", "--b=2", "-1", "--", "-c"}, "host_behavior"))
+	// A flag's separate value is skipped even when it looks like a flag or the terminator.
+	fs = flag.NewFlagSet("osquery-perf", flag.ContinueOnError)
+	for _, n := range []string{"a", "b", "host_behavior", "suffix", "label"} {
+		fs.String(n, "", "")
+	}
+	fs.Bool("v", false, "")
+	args = []string{"-a", "1", "--host_behavior", "x", "--b=2", "-v", "--suffix", "--", "--a", "-1", "--label", "0.2", "--", "-c"}
+	require.NoError(t, fs.Parse(args))
+	assert.Equal(t, "0.2", fs.Lookup("label").Value.String())
+	assert.Equal(t, map[string]struct{}{"a": {}, "b": {}, "v": {}, "suffix": {}, "label": {}}, flagsAfter(fs, args, "host_behavior"))
 
 	// Every preset flag is one osquery-perf defines.
 	src, err := os.ReadFile("agent.go")

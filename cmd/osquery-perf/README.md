@@ -45,10 +45,11 @@ It can be useful to start the "same" hosts. This can be achieved with the
 go run agent.go --enroll_secret hgh4hk3434l2jjf --seed 0
 ```
 
-With the same seed and `--host_count`, a restarted agent comes back as the same hosts: each
-host's UUID, serial, hostname, OS template, MDM device IDs and once-per-host choices (orbit,
-MDM, software versions) come from the seed and the host's index. Fleet sees them check in
-again instead of enrolling new hosts. Two things don't survive a restart:
+With the same seed, `--host_count` and `--host_index_offset`, a restarted agent comes back as
+the same hosts: each host's UUID, serial, hostname, OS template, MDM device IDs and
+once-per-host choices (orbit, MDM, software versions) come from the seed and the host's index
+(counted from `--host_index_offset`). Fleet sees them check in again instead of enrolling new
+hosts. A few things don't survive a restart:
 
 - Apple and Windows MDM hosts re-enroll, so Fleet resends their profiles.
 - Hosts using HTTP message signatures can't re-enroll, because Fleet won't issue a second
@@ -56,7 +57,8 @@ again instead of enrolling new hosts. Two things don't survive a restart:
   hosts you plan to restart.
 - Android hosts aren't covered: they get new device IDs and enroll as new hosts.
 
-Every container needs its own seed, or two containers simulate the same hosts. In the load
+Every container needs its own seed or its own `--host_index_offset` range, or two containers
+simulate the same hosts. In the load
 test infrastructure, the `stable_host_identities` input of the osquery-perf workflow runs each
 container as its own service with its own seed.
 
@@ -331,7 +333,8 @@ The agent can install software for "macos", "ubuntu", and "windows" OSs when run
 - `--software_installer_post_install_fail_prob`: default 0.05, `exit 0` always passes and `exit 1` always fails
 - `--software_installer_permafail_prob`: default 0, the share of hosts whose installs always fail
   (decided once per host from its UUID). The per-attempt probabilities above let a retry succeed;
-  this group never does, so it exercises Fleet's install retry limits.
+  this group never does, so it exercises Fleet's install retry limits. An `exit 0` install script
+  still passes on these hosts.
 
 Script executions exit with code 1 with probability `--script_exec_fail_prob` (default 0.5).
 

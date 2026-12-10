@@ -672,10 +672,12 @@ type agent struct {
 	// Cached last_opened_at timestamps per software (keyed by software name).
 	// Note that this requires a mutex because both the runLoop and the live
 	// query goroutines may call DistributedWrite (which calls processQuery
-	// which calls genLastOpenedAt).
+	// which calls lastOpenedAt).
 	cachedLastOpenedAtMutex sync.RWMutex
 	cachedLastOpenedAt      map[string]*time.Time
-	lastOpenedAtCount       int // entries of cachedLastOpenedAt that have a timestamp
+
+	// clock is the time software reports are taken at: time.Now unless a test pins it.
+	clock func() time.Time
 
 	// Host identity client for HTTP message signatures
 	hostIdentityClient *hostidentity.Client
@@ -3204,6 +3206,13 @@ func (a *agent) hostUsers() []map[string]string {
 	return users
 }
 
+func (a *agent) now() time.Time {
+	if a.clock != nil {
+		return a.clock()
+	}
+	return time.Now()
+}
+
 // stableSoftware reports whether the host keeps a stable software inventory that changes only
 // by softwareChurnPerDay, instead of the legacy one redrawn in part on every report.
 func (a *agent) stableSoftware() bool {
@@ -3282,7 +3291,7 @@ func applyHostBehavior(fs *flag.FlagSet, preset string, args []string) error {
 	if !ok {
 		return fmt.Errorf("unknown --host_behavior %q", preset)
 	}
-	after := flagsAfter(args, "host_behavior")
+	after := flagsAfter(fs, args, "host_behavior")
 	for _, v := range values {
 		if _, ok := after[v[0]]; ok {
 			continue
@@ -3294,18 +3303,20 @@ func applyHostBehavior(fs *flag.FlagSet, preset string, args []string) error {
 	return nil
 }
 
-// flagsAfter returns the names of the flags in args after the last --name.
-func flagsAfter(args []string, name string) map[string]struct{} {
+// flagsAfter returns the names of the flags in args after the last --name. It walks args the way
+// fs.Parse does, so a flag's separate value, even "--" or "-1", isn't read as a flag or the end
+// of the flags.
+func flagsAfter(fs *flag.FlagSet, args []string, name string) map[string]struct{} {
 	after := map[string]struct{}{}
-	for _, arg := range args {
-		if arg == "--" {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if len(arg) < 2 || arg[0] != '-' || arg == "--" {
 			break
 		}
-		if !strings.HasPrefix(arg, "-") {
-			continue
+		n, _, hasValue := strings.Cut(strings.TrimPrefix(arg[1:], "-"), "=")
+		if f := fs.Lookup(n); f != nil && !hasValue && !isBoolFlag(f) {
+			i++
 		}
-		// Values that start with "-" (like -1) land here too; no flag has such a name.
-		n, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
 		if n == name {
 			clear(after)
 			continue
@@ -3313,6 +3324,11 @@ func flagsAfter(args []string, name string) map[string]struct{} {
 		after[n] = struct{}{}
 	}
 	return after
+}
+
+func isBoolFlag(f *flag.Flag) bool {
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && b.IsBoolFlag()
 }
 
 // windowsDirName strips the characters a Windows directory name can't hold.
@@ -3350,7 +3366,7 @@ func (a *agent) dbSoftwareIndices(platform string, poolSize int) []uint32 {
 			lo, hi := softwaredb.CountRange(platform)
 			count = lo + a.id.rng("software-count").IntN(hi-lo+1)
 		}
-		return stableSoftwareIndices(a.id, "software-slots", count, poolSize, a.softwareChurnPerDay, time.Now())
+		return stableSoftwareIndices(a.id, "software-slots", count, poolSize, a.softwareChurnPerDay, a.now())
 	}
 	if a.cachedSoftwareIndices == nil {
 		count := min(softwaredb.RandomSoftwareCount(platform), poolSize)
@@ -3403,17 +3419,13 @@ func (a *agent) softwareMacOS() []map[string]string {
 	// Mac fleet does. Unlike the "common" pool, it is never sliced per-host.
 	templateSoftware := make([]map[string]string, 0, len(macOSSoftware))
 	for _, s := range macOSSoftware {
-		var lastOpenedAt string
-		if l := a.genLastOpenedAt(s["name"]); l != nil {
-			lastOpenedAt = fmt.Sprint(l.Unix())
-		}
 		baseVersion := s["version"]
 		templateSoftware = append(templateSoftware, map[string]string{
 			"name":              s["name"],
 			"version":           a.selectSoftwareVersion(s["name"], baseVersion, baseVersion+".1"),
 			"bundle_identifier": s["bundle_identifier"],
 			"source":            s["source"],
-			"last_opened_at":    lastOpenedAt,
+			"last_opened_at":    "",
 			"installed_path":    s["installed_path"],
 		})
 	}
@@ -3425,16 +3437,12 @@ func (a *agent) softwareMacOS() []map[string]string {
 	for i := startIdx; i < endIdx; i++ {
 		if i < totalCommon {
 			name := fmt.Sprintf("Common_%d%s", i, a.commonSoftwareNameSuffix)
-			var lastOpenedAt string
-			if l := a.genLastOpenedAt(name); l != nil {
-				lastOpenedAt = fmt.Sprint(l.Unix())
-			}
 			commonSoftware = append(commonSoftware, map[string]string{
 				"name":              name,
 				"version":           a.selectSoftwareVersion(name, "0.0.1", "0.0.2"),
 				"bundle_identifier": fmt.Sprintf("com.fleetdm.osquery-perf.common_%d", i),
 				"source":            "apps",
-				"last_opened_at":    lastOpenedAt,
+				"last_opened_at":    "",
 				"installed_path":    fmt.Sprintf("/some/path/Common_%d.app", i),
 			})
 		} else {
@@ -3471,16 +3479,12 @@ func (a *agent) softwareMacOS() []map[string]string {
 	uniqueSoftware := make([]map[string]string, a.softwareCount.unique)
 	for i := 0; i < len(uniqueSoftware); i++ {
 		name := fmt.Sprintf("Unique_%s_%d", a.CachedString("hostname"), i)
-		var lastOpenedAt string
-		if l := a.genLastOpenedAt(name); l != nil {
-			lastOpenedAt = fmt.Sprint(l.Unix())
-		}
 		uniqueSoftware[i] = map[string]string{
 			"name":              name,
 			"version":           a.selectSoftwareVersion(name, "1.1.1", "1.1.2"),
 			"bundle_identifier": fmt.Sprintf("com.fleetdm.osquery-perf.unique_%s_%d", a.CachedString("hostname"), i),
 			"source":            "apps",
-			"last_opened_at":    lastOpenedAt,
+			"last_opened_at":    "",
 			"installed_path":    fmt.Sprintf("/some/path/Unique_%s_%d.app", a.CachedString("hostname"), i),
 		}
 	}
@@ -3497,12 +3501,13 @@ func (a *agent) softwareMacOS() []map[string]string {
 		realSoftware = softwareDB.DarwinToMaps(a.dbSoftwareIndices("darwin", len(softwareDB.Darwin)))
 		if a.largeInventory {
 			realSoftware = append(realSoftware, softwareDB.DarwinNPMToMaps(stableSoftwareIndices(
-				a.id, "npm-slots", a.npmCount(), len(softwareDB.DarwinNPM), a.softwareChurnPerDay, time.Now()))...)
+				a.id, "npm-slots", a.npmCount(), len(softwareDB.DarwinNPM), a.softwareChurnPerDay, a.now()))...)
 		}
-		realSoftware = a.withReleases(realSoftware, time.Now())
+		realSoftware = a.withReleases(realSoftware, a.now())
 	}
 	// With --software_inventory=large every Mac reports software DB items; the hosts that
 	// otherwise wouldn't still report the known-vulnerable fixtures.
+	vulnerableStart := len(realSoftware)
 	if realSoftware == nil || (a.largeInventory && a.id.fraction("software-db") >= 0.8) {
 		// Vulnerable Software
 		var vCount int
@@ -3538,21 +3543,18 @@ func (a *agent) softwareMacOS() []map[string]string {
 				sw = macosVulnerableSoftware[randomIndices[i]]
 			}
 
-			var lastOpenedAt string
-			if l := a.genLastOpenedAt(sw.Name); l != nil {
-				lastOpenedAt = fmt.Sprint(l.Unix())
-			}
-
 			realSoftware = append(realSoftware, map[string]string{
 				"name":              sw.Name,
 				"version":           sw.Version,
 				"bundle_identifier": sw.BundleIdentifier,
 				"source":            sw.Source,
-				"last_opened_at":    lastOpenedAt,
+				"last_opened_at":    "",
 				"installed_path":    fmt.Sprintf("/some/path/%s", sw.Name),
 			})
 		}
 	}
+
+	a.setLastOpenedAt(slices.Concat(templateSoftware, commonSoftware, uniqueSoftware, realSoftware[vulnerableStart:]))
 
 	// Combine all software
 	software := templateSoftware
@@ -4017,43 +4019,57 @@ var defaultQueryResult = []map[string]string{
 	{"foo": "bar"},
 }
 
-// genLastOpenedAt returns a cached last_opened_at timestamp for the given software.
-// On first call for a piece of software, it decides whether to assign a timestamp
-// (up to withLastOpened items total). On subsequent calls, it returns the cached
-// value, occasionally updating it based on lastOpenedProb to simulate the app
-// being reopened.
-func (a *agent) genLastOpenedAt(softwareName string) *time.Time {
+// lastOpenedAt returns the last_opened_at timestamps, by name, of a software report's rows that
+// can have one. Up to withLastOpened of them get one, and each report reopens a share of those.
+// Software gone from the report gives up its timestamp, so software that replaced it can get one.
+func (a *agent) lastOpenedAt(rows []map[string]string) map[string]*time.Time {
 	a.cachedLastOpenedAtMutex.Lock()
 	defer a.cachedLastOpenedAtMutex.Unlock()
 
-	// Check if we already have a cached value for this software
-	if cached, exists := a.cachedLastOpenedAt[softwareName]; exists {
-		if cached == nil {
-			// This software was decided to not have last_opened_at
-			return nil
-		}
-		// Maybe update the timestamp (simulating the app being reopened)
-		if rand.Float64() <= a.softwareCount.lastOpenedProb {
-			now := time.Now()
-			a.cachedLastOpenedAt[softwareName] = &now
-			return &now
-		}
-		// Return the existing cached timestamp
-		return cached
+	opened := make(map[string]*time.Time, len(rows))
+	if len(rows) == 0 {
+		// The software query failed: keep the timestamps for the next report.
+		return opened
 	}
-
-	// First time seeing this software - decide if it should have a last_opened_at
-	if a.lastOpenedAtCount >= a.softwareCount.withLastOpened {
-		// We've reached the limit, this software won't have last_opened_at
-		a.cachedLastOpenedAt[softwareName] = nil
-		return nil
+	listed := make(map[string]struct{}, len(rows))
+	for _, r := range rows {
+		listed[r["name"]] = struct{}{}
 	}
+	for name := range a.cachedLastOpenedAt {
+		if _, ok := listed[name]; !ok {
+			delete(a.cachedLastOpenedAt, name)
+		}
+	}
+	now := a.now()
+	for _, r := range rows {
+		name := r["name"]
+		if _, ok := opened[name]; ok {
+			continue
+		}
+		at, ok := a.cachedLastOpenedAt[name]
+		switch {
+		case ok && rand.Float64() < a.softwareCount.lastOpenedProb: //nolint:gosec // ignore weak randomizer
+			// Reopened since the last report.
+			at = &now
+		case !ok && len(a.cachedLastOpenedAt) < a.softwareCount.withLastOpened:
+			at = &now
+		}
+		if at != nil {
+			a.cachedLastOpenedAt[name] = at
+		}
+		opened[name] = at
+	}
+	return opened
+}
 
-	// Assign a timestamp to this software
-	now := time.Now()
-	a.cachedLastOpenedAt[softwareName] = &now
-	a.lastOpenedAtCount++
-	return &now
+// setLastOpenedAt fills in last_opened_at on a software report's rows that can have one.
+func (a *agent) setLastOpenedAt(rows []map[string]string) {
+	opened := a.lastOpenedAt(rows)
+	for _, r := range rows {
+		if at := opened[r["name"]]; at != nil {
+			r["last_opened_at"] = fmt.Sprint(at.Unix())
+		}
+	}
 }
 
 func (a *agent) runPolicy(name, query string) []map[string]string {
@@ -4561,6 +4577,10 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 		}
 		return true, results, &ss, nil, nil
 	case name == hostDetailQueryPrefix+"mdm_disk_encryption_key_file_darwin":
+		if !a.isOrbit() {
+			// Plain osquery has no filevault_prk table, so the query's discovery fails.
+			return true, nil, nil, nil, nil
+		}
 		// Same encryption state as disk_encryption_darwin: an encrypted Mac that hasn't escrowed a
 		// key reports encrypted=1 with no key, as a real one does.
 		if key := a.fileVaultKey.Load(); key != nil {
@@ -4571,8 +4591,8 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 		}
 		return true, []map[string]string{{"encrypted": "0", "filevault_key": ""}}, &statusOK, nil, nil
 	case name == hostDetailQueryPrefix+"mdm_disk_encryption_key_file_lines_darwin":
-		// Simulated fleetd has the filevault_prk table, so this query's discovery fails
-		// (it requires the table to NOT exist): no results and no status, as in osquery.
+		// Its discovery needs file_lines and no filevault_prk. Simulated fleetd has both tables and
+		// plain osquery has neither, so it fails either way: no results and no status, as in osquery.
 		return true, nil, nil, nil, nil
 	case name == hostDetailQueryPrefix+"mdm_config_profiles_darwin":
 		// Simulated fleetd has the macos_user_profiles table, so this legacy
@@ -4715,7 +4735,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 		if ss == fleet.StatusOK {
 			// Use database software 80% of the time if available, otherwise use embedded data
 			if softwareDB != nil && len(softwareDB.Windows) > 0 && a.useSoftwareDB() {
-				results = a.withReleases(softwareDB.WindowsToMaps(a.dbSoftwareIndices("windows", len(softwareDB.Windows))), time.Now())
+				results = a.withReleases(softwareDB.WindowsToMaps(a.dbSoftwareIndices("windows", len(softwareDB.Windows))), a.now())
 			} else {
 				results = make([]map[string]string, 0, len(windowsSoftware))
 				for _, s := range windowsSoftware {
@@ -4750,16 +4770,20 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 		// Prefetch rows for the programs software_windows just reported: queries run in
 		// lexicographic order, so cachedResults.software holds them.
 		ss := fleet.StatusOK
-		results = []map[string]string{}
+		var programs []map[string]string
 		for _, r := range cachedResults.software {
-			_, dir, ok := strings.Cut(r["installed_path"], ":")
-			if r["source"] != "programs" || !ok {
-				continue
+			if _, _, ok := strings.Cut(r["installed_path"], ":"); ok && r["source"] == "programs" {
+				programs = append(programs, r)
 			}
-			if l := a.genLastOpenedAt(r["name"]); l != nil {
+		}
+		opened := a.lastOpenedAt(programs)
+		results = []map[string]string{}
+		for _, r := range programs {
+			if at := opened[r["name"]]; at != nil {
+				_, dir, _ := strings.Cut(r["installed_path"], ":")
 				results = append(results, map[string]string{
 					"executable_path": dir + windowsDirName.Replace(r["name"]) + ".exe",
-					"last_opened_at":  fmt.Sprint(l.Unix()),
+					"last_opened_at":  fmt.Sprint(at.Unix()),
 				})
 			}
 		}
@@ -4834,7 +4858,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 			case "ubuntu":
 				// Use database software 80% of the time if available, otherwise use embedded data
 				if softwareDB != nil && len(softwareDB.Ubuntu) > 0 && a.useSoftwareDB() {
-					results = a.withReleases(softwareDB.UbuntuToMaps(a.dbSoftwareIndices("ubuntu", len(softwareDB.Ubuntu))), time.Now())
+					results = a.withReleases(softwareDB.UbuntuToMaps(a.dbSoftwareIndices("ubuntu", len(softwareDB.Ubuntu))), a.now())
 				} else {
 					results = make([]map[string]string, 0, len(ubuntuSoftware))
 					for _, s := range ubuntuSoftware {
@@ -4875,7 +4899,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 				// sufficient for kernel-CVE load testing.
 				rpmPool := loadSoftwareDBRPM()
 				if len(rpmPool) > 0 {
-					results = a.withReleases(rpmSliceToMaps(rpmPool, a.dbSoftwareIndices("ubuntu", len(rpmPool)), a.softwareCount.rpmEpochPercent), time.Now())
+					results = a.withReleases(rpmSliceToMaps(rpmPool, a.dbSoftwareIndices("ubuntu", len(rpmPool)), a.softwareCount.rpmEpochPercent), a.now())
 				}
 
 				// Add pre-selected kernels for this agent
@@ -5331,7 +5355,7 @@ func main() {
 		softwareInstallerPostInstallFailureProb = flag.Float64("software_installer_post_install_fail_prob", 0.05,
 			"Probability of the post-install script failing")
 		softwareInstallerPermafailProb = flag.Float64("software_installer_permafail_prob", 0.0,
-			"Share of hosts whose installs always fail, decided once per host from its UUID [0, 1]")
+			"Share of hosts whose installs always fail, decided once per host from its UUID [0, 1]; an \"exit 0\" install script still passes")
 
 		commonSoftwareCount                          = flag.Int("common_software_count", 10, "Number of common installed applications reported to fleet")
 		commonVSCodeExtensionsSoftwareCount          = flag.Int("common_vscode_extensions_software_count", 5, "Number of common vscode_extensions installed applications reported to fleet")
@@ -5508,7 +5532,10 @@ func main() {
 		}
 		var conflicting []string
 		flag.Visit(func(f *flag.Flag) {
-			if strings.HasSuffix(f.Name, "_uninstall_prob") && f.Value.String() != "0" {
+			if !strings.HasSuffix(f.Name, "_uninstall_prob") {
+				return
+			}
+			if p, _ := f.Value.(flag.Getter).Get().(float64); p != 0 {
 				conflicting = append(conflicting, "--"+f.Name)
 			}
 		})
@@ -5714,8 +5741,8 @@ func main() {
 				serverAddress:              *serverURL,
 				osVersion:                  osVersion,
 				supplementalOSVersionExtra: supplementalOSVersionExtra,
-				isPersonalEnrollment:       hostSeed{seed: *randSeed, index: i + 1}.fraction("ios-byod") < *mdmIOSBYODProb,
-				id:                         hostSeed{seed: *randSeed, index: i + 1},
+				isPersonalEnrollment:       hostSeed{seed: *randSeed, index: *hostIndexOffset + i + 1}.fraction("ios-byod") < *mdmIOSBYODProb,
+				id:                         hostSeed{seed: *randSeed, index: *hostIndexOffset + i + 1},
 				softwareCount: softwareEntityCount{
 					entityCount: entityCount{
 						common: *commonSoftwareCount,
@@ -5886,7 +5913,8 @@ func main() {
 			*certChurnPerDay,
 			*softwareReleaseDays,
 			*softwareRolloutDays,
-			hostSeed{seed: *randSeed, index: i + 1},
+			// The offset keeps containers that share a --seed from simulating the same hosts.
+			hostSeed{seed: *randSeed, index: *hostIndexOffset + i + 1},
 		)
 		a.stats = stats
 		a.nodeKeyManager = nodeKeyManager

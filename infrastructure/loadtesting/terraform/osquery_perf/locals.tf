@@ -12,8 +12,12 @@ locals {
   # rebuild under the same tag still rolls them.
   osquery_perf_image = "${aws_ecr_repository.loadtest.repository_url}@${docker_registry_image.loadtest.sha256_digest}"
 
-  # Container index => its osquery-perf --seed (index + 1).
+  # Container index => its osquery-perf --seed (index + 1). range() returns at most 1,024 values,
+  # so the indices are built in chunks.
   stable_containers = var.stable_host_identities ? {
-    for i in range(local.loadtest_containers) : tostring(i) => tostring(i + 1)
+    for i in flatten([
+      for c in range(ceil(local.loadtest_containers / 1000)) :
+      range(c * 1000, min(local.loadtest_containers, (c + 1) * 1000))
+    ]) : tostring(i) => tostring(i + 1)
   } : {}
 }
