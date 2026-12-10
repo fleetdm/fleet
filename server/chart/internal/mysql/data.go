@@ -285,12 +285,8 @@ func (ds *Datastore) recordSnapshot(
 	}
 
 	// GREATEST keeps a row that started after bucketStart from ending before it starts.
-	closeBatch := scdCloseBatch
-	if ds.closeBatch > 0 {
-		closeBatch = ds.closeBatch
-	}
-	for i := 0; i < len(toClose); i += closeBatch {
-		batch := toClose[i:min(i+closeBatch, len(toClose))]
+	for i := 0; i < len(toClose); i += scdCloseBatch {
+		batch := toClose[i:min(i+scdCloseBatch, len(toClose))]
 		closeQuery, closeArgs, err := sqlx.In(
 			`UPDATE host_scd_data SET valid_to = GREATEST(valid_from, ?)
 			 WHERE dataset = ? AND valid_to = ? AND entity_id IN (?)`,
@@ -448,7 +444,7 @@ func (ds *Datastore) GetSCDSnapshotAt(
 		return 0, nil
 	}
 	at = at.UTC()
-	allow := ds.allowSet(entityIDs)
+	allow := scdAllowSet(entityIDs)
 
 	// An entity's rows don't overlap, so only its latest row starting before
 	// the instant can be live at it. Grouping by the unique key's prefix lets
@@ -541,7 +537,7 @@ func (ds *Datastore) forEachSCDRow(
 	if entityIDs != nil && len(entityIDs) == 0 {
 		return nil
 	}
-	allow := ds.allowSet(entityIDs)
+	allow := scdAllowSet(entityIDs)
 	inList := entityIDs != nil && allow == nil
 
 	// Left alone, MySQL enters through (dataset, entity_id, valid_from), which
@@ -570,14 +566,10 @@ func (ds *Datastore) forEachSCDRow(
 	return ds.streamSCDRows(ctx, query, args, allow, fn)
 }
 
-// allowSet returns the set a read checks each row's entity against in Go
+// scdAllowSet returns the set a read checks each row's entity against in Go
 // when entityIDs is too long to send as an IN list, and nil otherwise.
-func (ds *Datastore) allowSet(entityIDs []string) map[string]struct{} {
-	maxInList := scdEntityInListMax
-	if ds.entityInListMax > 0 {
-		maxInList = ds.entityInListMax
-	}
-	if len(entityIDs) <= maxInList {
+func scdAllowSet(entityIDs []string) map[string]struct{} {
+	if len(entityIDs) <= scdEntityInListMax {
 		return nil
 	}
 	allow := make(map[string]struct{}, len(entityIDs))

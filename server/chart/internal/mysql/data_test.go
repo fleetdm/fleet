@@ -51,7 +51,6 @@ func TestGetSCDData(t *testing.T) {
 		bucketSize time.Duration
 		mask       *roaring.Bitmap
 		entityIDs  []string
-		inListMax  int
 		want       []int
 	}{
 		{
@@ -149,16 +148,14 @@ func TestGetSCDData(t *testing.T) {
 			name:     "entityIDs exactly at the IN list limit",
 			rows:     fourEntities,
 			strategy: api.SampleStrategySnapshot, start: b.Add(-day), end: b, bucketSize: day,
-			entityIDs: []string{"CVE-A", "CVE-B", "CVE-C", "CVE-missing"},
-			inListMax: 4,
+			entityIDs: padEntityIDs(scdEntityInListMax, "CVE-A", "CVE-B", "CVE-C"),
 			want:      []int{3},
 		},
 		{
 			name:     "entityIDs above the IN list limit",
 			rows:     fourEntities,
 			strategy: api.SampleStrategySnapshot, start: b.Add(-day), end: b, bucketSize: day,
-			entityIDs: []string{"CVE-A", "CVE-B", "CVE-C", "CVE-missing"},
-			inListMax: 2,
+			entityIDs: padEntityIDs(scdEntityInListMax+1, "CVE-A", "CVE-B", "CVE-C"),
 			want:      []int{3},
 		},
 		{
@@ -186,10 +183,6 @@ func TestGetSCDData(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			defer tdb.TruncateTables(t)
-			if c.inListMax > 0 {
-				ds.entityInListMax = c.inListMax
-				t.Cleanup(func() { ds.entityInListMax = 0 })
-			}
 			for _, r := range c.rows {
 				tdb.InsertSCDRowWithHostIDs(t, "cve", r.entityID, r.hostIDs, r.validFrom, r.validTo)
 			}
@@ -205,6 +198,15 @@ func TestGetSCDData(t *testing.T) {
 			require.Equal(t, c.want, got)
 		})
 	}
+}
+
+// padEntityIDs returns ids followed by entities that have no rows, n in all.
+func padEntityIDs(n int, ids ...string) []string {
+	out := append(make([]string, 0, n), ids...)
+	for i := len(ids); i < n; i++ {
+		out = append(out, fmt.Sprintf("CVE-pad-%d", i))
+	}
+	return out
 }
 
 func TestGetSCDSnapshotAt(t *testing.T) {
@@ -227,7 +229,6 @@ func TestGetSCDSnapshotAt(t *testing.T) {
 		at        time.Time
 		mask      *roaring.Bitmap
 		entityIDs []string
-		inListMax int
 		want      int
 	}{
 		{
@@ -297,8 +298,7 @@ func TestGetSCDSnapshotAt(t *testing.T) {
 			name:      "entityIDs above the IN list limit",
 			rows:      fourEntities,
 			at:        d0.Add(day),
-			entityIDs: []string{"CVE-A", "CVE-B", "CVE-C", "CVE-missing"},
-			inListMax: 2,
+			entityIDs: padEntityIDs(scdEntityInListMax+1, "CVE-A", "CVE-B", "CVE-C"),
 			want:      3,
 		},
 		{
@@ -323,10 +323,6 @@ func TestGetSCDSnapshotAt(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			defer tdb.TruncateTables(t)
-			if c.inListMax > 0 {
-				ds.entityInListMax = c.inListMax
-				t.Cleanup(func() { ds.entityInListMax = 0 })
-			}
 			for _, r := range c.rows {
 				tdb.InsertSCDRowWithHostIDs(t, "cve", r.entityID, r.hostIDs, r.validFrom, r.validTo)
 			}
@@ -678,13 +674,13 @@ func TestRecordSnapshot(t *testing.T) {
 func testRecordSnapshotClosesAcrossBatches(t *testing.T, tdb *testutils.TestDB, ds *Datastore) {
 	ctx := t.Context()
 
-	ds.closeBatch = 2
-	t.Cleanup(func() { ds.closeBatch = 0 })
-
 	bucket := time.Now().UTC().Truncate(time.Hour).Add(-time.Hour)
-	open := map[string]*roaring.Bitmap{"e0": chart.NewBitmap([]uint{1}), "e1": chart.NewBitmap([]uint{1}), "e2": chart.NewBitmap([]uint{1})}
+	open := make(map[string]*roaring.Bitmap, scdCloseBatch+1)
+	for i := range scdCloseBatch + 1 {
+		open[fmt.Sprintf("e%d", i)] = chart.NewBitmap([]uint{1})
+	}
 	require.NoError(t, ds.RecordBucketData(ctx, "cve", bucket, time.Hour, api.SampleStrategySnapshot, open))
-	// An empty snapshot closes every open row: three closes span two batches.
+	// An empty snapshot closes every open row, one more than a batch holds.
 	require.NoError(t, ds.RecordBucketData(ctx, "cve", bucket.Add(time.Hour), time.Hour, api.SampleStrategySnapshot, nil))
 
 	var stillOpen int

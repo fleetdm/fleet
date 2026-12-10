@@ -48,12 +48,6 @@ type Datastore struct {
 	primary *sqlx.DB
 	replica *sqlx.DB
 	logger  *slog.Logger
-
-	// entityInListMax and closeBatch override scdEntityInListMax and
-	// scdCloseBatch when positive, so tests can shrink them without racing the
-	// tests running in parallel.
-	entityInListMax int
-	closeBatch      int
 }
 
 // NewDatastore creates a new MySQL datastore for the chart bounded context.
