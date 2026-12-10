@@ -10993,6 +10993,8 @@ The possible `status` values for Android hosts are the following:
 }
 ```
 
+`payload` is only returned for admins and maintainers, globally or of the host's fleet. For other roles, it's `null`.
+
 `results_metadata` contains command-specific metadata.
 
 For VPP `InstallApplication` command results, `results_metadata` may include:
