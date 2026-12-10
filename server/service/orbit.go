@@ -503,8 +503,8 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 	// scripts or software until its end user signs in with the IdP at the Windows sign-in screen. So only a device in Windows setup
 	// is held, which is a new host, one that never reported osquery, or one back from a reset. Otherwise anyone with an enroll
 	// secret and a host's UUID could hold a managed host.
-	if windowsZeroTouch && !windowsResetDone {
-		windowsZeroTouch, err = svc.ds.WindowsZeroTouchHoldAllowed(ctx, hostInfo, appConfig.MDM.EnabledAndConfigured)
+	if windowsZeroTouch {
+		windowsZeroTouch, err = svc.ds.WindowsZeroTouchHoldAllowed(ctx, hostInfo, appConfig.MDM.EnabledAndConfigured, windowsResetDone)
 		if err != nil {
 			recordErrorDetail(ctx, err)
 			return "", fleet.OrbitError{Message: "failed to check windows zero-touch hold"}

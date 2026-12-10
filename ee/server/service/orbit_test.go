@@ -436,23 +436,34 @@ func TestCanceledActivityWasFromAutomation(t *testing.T) {
 }
 
 func TestSetupExperienceInitWindowsReadsPrimary(t *testing.T) {
-	ds := new(mock.Store)
-	svc := &Service{ds: ds, logger: slog.Default()}
-	host := &fleet.Host{ID: 1, UUID: "zt-uuid", OsqueryHostID: new("zt-osquery-id"), Platform: "windows"}
+	for _, tc := range []struct {
+		name        string
+		status      fleet.WindowsZeroTouchStatus
+		wantEnqueue bool
+	}{
+		// The end user's sign-in, which ends the hold, happened just before fleetd asks.
+		{name: "signed in", status: fleet.WindowsZeroTouchSettingUp, wantEnqueue: true},
+		{name: "held", status: fleet.WindowsZeroTouchAwaitingSignIn},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc := &Service{ds: ds, logger: slog.Default()}
+			host := &fleet.Host{ID: 1, UUID: "zt-uuid", OsqueryHostID: new("zt-osquery-id"), Platform: "windows"}
 
-	// The end user's sign-in, which ends the hold, happened just before fleetd asks.
-	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
-		assert.True(t, ctxdb.IsPrimaryRequired(ctx), "zero-touch status must be read from the primary")
-		return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchSettingUp}, nil
-	}
-	ds.EnqueueSetupExperienceItemsFunc = func(ctx context.Context, hostPlatform, hostPlatformLike, hostUUID string, teamID uint) (bool, error) {
-		assert.True(t, ctxdb.IsPrimaryRequired(ctx), "the age guard must read the end of the hold from the primary")
-		return false, nil
-	}
+			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				assert.True(t, ctxdb.IsPrimaryRequired(ctx), "zero-touch status must be read from the primary")
+				return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: tc.status}, nil
+			}
+			ds.EnqueueSetupExperienceItemsFunc = func(ctx context.Context, hostPlatform, hostPlatformLike, hostUUID string, teamID uint) (bool, error) {
+				assert.True(t, ctxdb.IsPrimaryRequired(ctx), "the age guard must read the end of the hold from the primary")
+				return false, nil
+			}
 
-	res, err := svc.SetupExperienceInit(hostctx.NewContext(t.Context(), host))
-	require.NoError(t, err)
-	assert.False(t, res.Enabled)
-	assert.True(t, ds.GetWindowsZeroTouchHostFuncInvoked)
-	assert.True(t, ds.EnqueueSetupExperienceItemsFuncInvoked)
+			res, err := svc.SetupExperienceInit(hostctx.NewContext(t.Context(), host))
+			require.NoError(t, err)
+			assert.False(t, res.Enabled)
+			assert.True(t, ds.GetWindowsZeroTouchHostFuncInvoked)
+			assert.Equal(t, tc.wantEnqueue, ds.EnqueueSetupExperienceItemsFuncInvoked)
+		})
+	}
 }
