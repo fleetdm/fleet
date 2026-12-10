@@ -1648,6 +1648,13 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateResend() {
 	// Record UUID before resend
 	originalUUID := verifiedRecord.UUID
 
+	// A stored challenge that won't decrypt must not block the resend that replaces it.
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE host_certificate_templates SET fleet_challenge_encrypted = 'not-ciphertext'
+			WHERE host_uuid = ? AND certificate_template_id = ?`, host.UUID, certTemplateID)
+		return err
+	})
+
 	// Call the resend endpoint
 	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/certificates/%d/resend", host.ID, certTemplateID),
 		nil, http.StatusOK, &struct{}{})
