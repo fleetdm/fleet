@@ -3,9 +3,9 @@
     {
       "version": "26.12.0",
       "queries": {
-        "exists": "SELECT 1 FROM programs WHERE name = 'Draftable Desktop' AND publisher = 'Draftable';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Draftable Desktop' AND publisher = 'Draftable' AND version_compare(version, '26.12.0') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'draftable desktop.exe');"
+        "exists": "SELECT 1 FROM programs WHERE name IN ('Draftable Compare', 'Draftable Desktop') AND publisher = 'Draftable';",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name IN ('Draftable Compare', 'Draftable Desktop') AND publisher = 'Draftable' AND version_compare(version, '26.12.0') < 0);",
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'draftabledesktop.exe');"
       },
       "installer_url": "https://dl.draftable.com/desktop/DraftableDesktopSystem-26.12.0.msi",
       "install_script_ref": "22e48c46",

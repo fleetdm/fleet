@@ -2889,7 +2889,7 @@
       "name": "Draftable Desktop",
       "slug": "draftable-desktop/windows",
       "platform": "windows",
-      "unique_identifier": "Draftable Desktop",
+      "unique_identifier": "Draftable Compare",
       "description": "Draftable Desktop compares documents (PDF, Word, PowerPoint) and highlights changes, offline."
     },
     {
