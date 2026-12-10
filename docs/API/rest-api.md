@@ -16427,6 +16427,8 @@ If a host is in scope for more than one version, Fleet installs the one that was
 
 ### Batch-apply App Store apps
 
+((Admin)) ((Maintainer)) ((GitOps))
+
 _Available in Fleet Premium._
 
 `POST /api/latest/fleet/software/app_store_apps/batch`
@@ -16438,7 +16440,6 @@ _Available in Fleet Premium._
 | fleet_name | string | query | The name of the fleet to add the software package to. Omitting this parameter will add software to "Unassigned". |
 | dry_run   | bool   | query | If `true`, will validate the provided VPP apps and return any validation errors, but will not apply the changes.                                                                         |
 | app_store_apps | list   | body  | An array of objects. Each object contains `app_store_id` and `self_service`. |
-| app_store_apps | list   | body  | An array of objects with . Each object contains `app_store_id` and `self_service`. |
 | app_store_apps.categories | string[] | body | An array of categories, as they are displayed in the UI, to assign to the app. |
 | app_store_apps.app_store_id | string   | body  | ID of the App Store app. |
 | app_store_apps.self_service | boolean   | body  | Whether the VPP app is available for install via the My device UI on macOS hosts. Not available for tvOS: the request fails with a `422` status if `platform` is `tvos`. If `platform` isn't specified, the tvOS app isn't added when this is `true`. |
