@@ -4,5 +4,6 @@
   "unique_identifier": "com.microsoft.Excel",
   "token": "microsoft-excel",
   "installer_format": "pkg",
-  "default_categories": ["Productivity"]
+  "default_categories": ["Productivity"],
+  "post_uninstall_scripts": ["rm -f '/Library/PrivilegedHelperTools/com.microsoft.office.licensingV3.helper'"]
 }
