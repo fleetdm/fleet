@@ -271,7 +271,7 @@ func TestWindowsInstallerUtilsUninstallUnregistersSignInComponents(t *testing.T)
 	}
 	require.NotEmpty(t, branch, "the branch is closed")
 	for _, removal := range []string{
-		"Remove-LocalUser -SID $viewAccount.SID",
+		`Remove-LocalUser -SID $viewAccount.SID -ErrorAction "Stop"`,
 		"Remove-CimInstance",
 		`Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name '` + name + `'`,
 	} {
