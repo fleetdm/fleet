@@ -256,10 +256,10 @@ func testGetCertificateTemplateByID(t *testing.T, ds *Datastore) {
 				certificateTemplateID = uint(lastID) //nolint:gosec
 
 				_, err = ds.writer(ctx).ExecContext(ctx,
-					"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, name) VALUES (?, ?, ?, ?, ?)",
+					"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, name) VALUES (?, ?, ?, ?, ?)",
 					host.UUID,
 					certificateTemplateID,
-					"fleet-challenge",
+					encryptedFleetChallenge(t, ds, "fleet-challenge"),
 					fleet.CertificateTemplateDelivered,
 					certificateTemplate.Name,
 				)
@@ -333,10 +333,10 @@ func testGetCertificateTemplateByID(t *testing.T, ds *Datastore) {
 				certificateTemplateID = uint(lastID) //nolint:gosec
 
 				_, err = ds.writer(ctx).ExecContext(ctx,
-					"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, name) VALUES (?, ?, ?, ?, ?)",
+					"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, name) VALUES (?, ?, ?, ?, ?)",
 					host.UUID,
 					certificateTemplateID,
-					"challenge",
+					encryptedFleetChallenge(t, ds, "challenge"),
 					fleet.CertificateTemplateVerified,
 					certificateTemplate.Name,
 				)
@@ -1035,14 +1035,14 @@ func testGetHostCertificateTemplates(t *testing.T, ds *Datastore) {
 
 	// Set the installation status on the certificate templates
 	_, err = ds.writer(ctx).ExecContext(ctx,
-		"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-		h2.UUID, ct1.ID, "test-challenge", fleet.OSSettingsVerified, fleet.MDMOperationTypeInstall, ct1.Name,
+		"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+		h2.UUID, ct1.ID, encryptedFleetChallenge(t, ds, "test-challenge"), fleet.OSSettingsVerified, fleet.MDMOperationTypeInstall, ct1.Name,
 	)
 
 	require.NoError(t, err)
 	_, err = ds.writer(ctx).ExecContext(ctx,
-		"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, detail, operation_type, name) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		h2.UUID, ct2.ID, "test-challenge", fleet.OSSettingsFailed, "some error yooo", fleet.MDMOperationTypeInstall, ct2.Name,
+		"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, detail, operation_type, name) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		h2.UUID, ct2.ID, encryptedFleetChallenge(t, ds, "test-challenge"), fleet.OSSettingsFailed, "some error yooo", fleet.MDMOperationTypeInstall, ct2.Name,
 	)
 	require.NoError(t, err)
 
@@ -1050,8 +1050,8 @@ func testGetHostCertificateTemplates(t *testing.T, ds *Datastore) {
 	// rather than writing the row directly keeps this honest about what a retry actually leaves
 	// behind: an in-progress status carrying the failure detail and an incremented retry count.
 	_, err = ds.writer(ctx).ExecContext(ctx,
-		"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-		h2.UUID, ct3.ID, "test-challenge", fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, ct3.Name,
+		"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+		h2.UUID, ct3.ID, encryptedFleetChallenge(t, ds, "test-challenge"), fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, ct3.Name,
 	)
 	require.NoError(t, err)
 	require.NoError(t, ds.RetryHostCertificateTemplate(ctx, h2.UUID, ct3.ID, "Network error during SCEP enrollment"))

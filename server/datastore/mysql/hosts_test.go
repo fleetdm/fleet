@@ -10647,8 +10647,8 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	_, err = ds.writer(context.Background()).Exec(`
-		INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name)
-		VALUES (?, 1, 'foo', 'pending', 'install', 'test-cert')
+		INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, name)
+		VALUES (?, 1, 'pending', 'install', 'test-cert')
 	`, host.UUID)
 	require.NoError(t, err)
 

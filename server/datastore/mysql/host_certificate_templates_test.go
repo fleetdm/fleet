@@ -176,8 +176,8 @@ func testListAndroidHostUUIDsWithDeliverableCertificateTemplates(t *testing.T, d
 
 		// Insert host certificate template record (host already has this template)
 		_, err := ds.writer(ctx).ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, name) VALUES (?, ?, ?, ?, ?)",
-			"test-host-uuid", setup.template.ID, "challenge", fleet.MDMDeliveryPending, setup.template.Name,
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, name) VALUES (?, ?, ?, ?, ?)",
+			"test-host-uuid", setup.template.ID, encryptedFleetChallenge(t, ds, "challenge"), fleet.MDMDeliveryPending, setup.template.Name,
 		)
 		require.NoError(t, err)
 
@@ -300,8 +300,8 @@ func testListCertificateTemplatesForHosts(t *testing.T, ds *Datastore) {
 
 		// Insert host certificate template record for first template only
 		_, err = ds.writer(ctx).ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, name) VALUES (?, ?, ?, ?, ?)",
-			"test-host-uuid", setup.template.ID, "challenge", fleet.CertificateTemplateDelivered, setup.template.Name,
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, name) VALUES (?, ?, ?, ?, ?)",
+			"test-host-uuid", setup.template.ID, encryptedFleetChallenge(t, ds, "challenge"), fleet.CertificateTemplateDelivered, setup.template.Name,
 		)
 		require.NoError(t, err)
 
@@ -592,8 +592,8 @@ func testUpsertHostCertificateTemplateStatus(t *testing.T, ds *Datastore) {
 	// Create an initial record for the first template
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		_, err = q.ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, fleet_challenge, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-			hostUUID, setup.template.ID, fleet.MDMDeliveryPending, "some_challenge_value", fleet.MDMOperationTypeInstall, setup.template.Name)
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, fleet_challenge_encrypted, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+			hostUUID, setup.template.ID, fleet.MDMDeliveryPending, encryptedFleetChallenge(t, ds, "some_challenge_value"), fleet.MDMOperationTypeInstall, setup.template.Name)
 		return err
 	})
 
@@ -796,10 +796,10 @@ func testListAndroidHostUUIDsWithPendingCertificateTemplates(t *testing.T, ds *D
 
 		// Insert records with various non-pending statuses
 		_, err := ds.writer(ctx).ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge, name) VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)",
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge_encrypted, name) VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)",
 			"host-delivering", setup.template.ID, "delivering", "install", nil, setup.template.Name,
-			"host-delivered", setup.template.ID, "delivered", "install", "challenge1", setup.template.Name,
-			"host-verified", setup.template.ID, "verified", "install", "challenge2", setup.template.Name,
+			"host-delivered", setup.template.ID, "delivered", "install", encryptedFleetChallenge(t, ds, "challenge1"), setup.template.Name,
+			"host-verified", setup.template.ID, "verified", "install", encryptedFleetChallenge(t, ds, "challenge2"), setup.template.Name,
 		)
 		require.NoError(t, err)
 
@@ -1076,11 +1076,11 @@ func testCreatePendingCertificateTemplatesForNewHost(t *testing.T, ds *Datastore
 		// Simulate certs being delivered and verified with stale metadata from the previous lifecycle
 		_, err = ds.writer(ctx).ExecContext(ctx,
 			`UPDATE host_certificate_templates
-			SET status = ?, operation_type = ?, fleet_challenge = 'old-challenge',
+			SET status = ?, operation_type = ?, fleet_challenge_encrypted = ?,
 				detail = 'old detail', not_valid_before = '2025-01-01', not_valid_after = '2026-01-01',
 				serial = 'ABC123', retry_count = 2
 			WHERE host_uuid = ? AND certificate_template_id = ?`,
-			fleet.CertificateTemplateVerified, fleet.MDMOperationTypeInstall, hostUUID, setup.template.ID,
+			fleet.CertificateTemplateVerified, fleet.MDMOperationTypeInstall, encryptedFleetChallenge(t, ds, "old-challenge"), hostUUID, setup.template.ID,
 		)
 		require.NoError(t, err)
 
@@ -1226,16 +1226,16 @@ func testSetHostCertificateTemplatesToPendingRemove(t *testing.T, ds *Datastore)
 
 		// Insert records with various statuses for the same template
 		_, err := ds.writer(ctx).ExecContext(ctx, `
-			INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge, name, uuid) VALUES
+			INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge_encrypted, name, uuid) VALUES
 			(?, ?, ?, ?, ?, ?, UUID_TO_BIN(UUID(), true)),
 			(?, ?, ?, ?, ?, ?, UUID_TO_BIN(UUID(), true)),
 			(?, ?, ?, ?, ?, ?, UUID_TO_BIN(UUID(), true)),
 			(?, ?, ?, ?, ?, ?, UUID_TO_BIN(UUID(), true))
 		`,
 			"host-pending", setup.template.ID, fleet.CertificateTemplatePending, fleet.MDMOperationTypeInstall, nil, setup.template.Name,
-			"host-delivered", setup.template.ID, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, "challenge1", setup.template.Name,
-			"host-verified", setup.template.ID, fleet.CertificateTemplateVerified, fleet.MDMOperationTypeInstall, "challenge2", setup.template.Name,
-			"host-failed", setup.template.ID, fleet.CertificateTemplateFailed, fleet.MDMOperationTypeInstall, "challenge3", setup.template.Name,
+			"host-delivered", setup.template.ID, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, encryptedFleetChallenge(t, ds, "challenge1"), setup.template.Name,
+			"host-verified", setup.template.ID, fleet.CertificateTemplateVerified, fleet.MDMOperationTypeInstall, encryptedFleetChallenge(t, ds, "challenge2"), setup.template.Name,
+			"host-failed", setup.template.ID, fleet.CertificateTemplateFailed, fleet.MDMOperationTypeInstall, encryptedFleetChallenge(t, ds, "challenge3"), setup.template.Name,
 		)
 		require.NoError(t, err)
 
@@ -1308,12 +1308,12 @@ func testSetHostCertificateTemplatesToPendingRemove(t *testing.T, ds *Datastore)
 
 		// Insert records for both templates
 		_, err = ds.writer(ctx).ExecContext(ctx, `
-			INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge, name) VALUES
+			INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge_encrypted, name) VALUES
 			(?, ?, ?, ?, ?, ?),
 			(?, ?, ?, ?, ?, ?)
 		`,
-			"host-1", setup.template.ID, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, "challenge1", setup.template.Name,
-			"host-1", templateTwo.ID, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, "challenge2", templateTwo.Name,
+			"host-1", setup.template.ID, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, encryptedFleetChallenge(t, ds, "challenge1"), setup.template.Name,
+			"host-1", templateTwo.ID, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, encryptedFleetChallenge(t, ds, "challenge2"), templateTwo.Name,
 		)
 		require.NoError(t, err)
 
@@ -1384,7 +1384,7 @@ func testSetHostCertificateTemplatesToPendingRemoveForHost(t *testing.T, ds *Dat
 
 		// Insert records for host-1 (the target host) and host-2 (should not be affected)
 		_, err = ds.writer(ctx).ExecContext(ctx, `
-			INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge, name) VALUES
+			INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge_encrypted, name) VALUES
 			(?, ?, ?, ?, ?, ?),
 			(?, ?, ?, ?, ?, ?),
 			(?, ?, ?, ?, ?, ?),
@@ -1392,10 +1392,10 @@ func testSetHostCertificateTemplatesToPendingRemoveForHost(t *testing.T, ds *Dat
 			(?, ?, ?, ?, ?, ?)
 		`,
 			"host-1", setup.template.ID, fleet.CertificateTemplatePending, fleet.MDMOperationTypeInstall, nil, setup.template.Name,
-			"host-1", templateTwo.ID, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, "challenge1", templateTwo.Name,
+			"host-1", templateTwo.ID, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, encryptedFleetChallenge(t, ds, "challenge1"), templateTwo.Name,
 			"host-1", templateThree.ID, fleet.CertificateTemplateFailed, fleet.MDMOperationTypeInstall, nil, templateThree.Name,
 			"host-1", templateFour.ID, fleet.CertificateTemplateDelivering, fleet.MDMOperationTypeRemove, nil, templateFour.Name,
-			"host-2", setup.template.ID, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, "challenge2", setup.template.Name,
+			"host-2", setup.template.ID, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, encryptedFleetChallenge(t, ds, "challenge2"), setup.template.Name,
 		)
 		require.NoError(t, err)
 
@@ -2000,7 +2000,7 @@ func testSetAndroidCertificateTemplatesForRenewal(t *testing.T, ds *Datastore) {
 
 	// Set a fleet_challenge on host1 to verify it gets cleared during renewal
 	_, err = ds.writer(ctx).ExecContext(ctx,
-		`UPDATE host_certificate_templates SET fleet_challenge = 'old-challenge' WHERE host_uuid = ?`,
+		`UPDATE host_certificate_templates SET fleet_challenge_encrypted = ? WHERE host_uuid = ?`, encryptedFleetChallenge(t, ds, "old-challenge"),
 		host1.UUID)
 	require.NoError(t, err)
 
@@ -2041,12 +2041,12 @@ func testSetAndroidCertificateTemplatesForRenewal(t *testing.T, ds *Datastore) {
 		NotValidBefore *string `db:"not_valid_before"`
 		NotValidAfter  *string `db:"not_valid_after"`
 		Serial         *string `db:"serial"`
-		FleetChallenge *string `db:"fleet_challenge"`
+		FleetChallenge []byte  `db:"fleet_challenge_encrypted"`
 		Detail         *string `db:"detail"`
 		RetryCount     uint    `db:"retry_count"`
 	}
 	err = sqlx.SelectContext(ctx, ds.reader(ctx), &updatedRecords,
-		`SELECT host_uuid, status, COALESCE(BIN_TO_UUID(uuid, true), '') AS uuid, not_valid_before, not_valid_after, serial, fleet_challenge, detail, retry_count
+		`SELECT host_uuid, status, COALESCE(BIN_TO_UUID(uuid, true), '') AS uuid, not_valid_before, not_valid_after, serial, fleet_challenge_encrypted, detail, retry_count
 		 FROM host_certificate_templates WHERE host_uuid IN (?, ?) ORDER BY host_uuid`,
 		host1.UUID, host2.UUID)
 	require.NoError(t, err)
@@ -2126,6 +2126,36 @@ func testGetOrCreateFleetChallengeForCertificateTemplate(t *testing.T, ds *Datas
 		require.True(t, fleet.IsNotFound(err))
 	})
 
+	t.Run("a stored challenge that won't decrypt is an error and mints nothing", func(t *testing.T) {
+		template, err := ds.CreateCertificateTemplate(ctx, &fleet.CertificateTemplate{
+			TeamID:                 team.ID,
+			Name:                   "test template corrupt",
+			CertificateAuthorityID: ca.ID,
+			SubjectName:            "CN=test-corrupt",
+		})
+		require.NoError(t, err)
+		_, err = ds.writer(ctx).ExecContext(ctx,
+			`INSERT INTO host_certificate_templates
+				(host_uuid, certificate_template_id, status, operation_type, name, uuid, fleet_challenge_encrypted)
+			VALUES (?, ?, ?, ?, 'test', UUID_TO_BIN(UUID(), true), 'not-ciphertext')`,
+			host.UUID, template.ID, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall)
+		require.NoError(t, err)
+
+		_, err = ds.GetOrCreateFleetChallengeForCertificateTemplate(ctx, host.UUID, template.ID)
+		require.Error(t, err)
+		require.False(t, fleet.IsNotFound(err))
+
+		_, err = ds.GetCertificateTemplateByIdForHost(ctx, template.ID, host.UUID)
+		require.Error(t, err)
+		require.False(t, fleet.IsNotFound(err))
+
+		var challenges int
+		require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &challenges,
+			`SELECT COUNT(*) FROM challenges WHERE host_uuid = ? AND profile_uuid = ?`,
+			host.UUID, certificateTemplateChallengeProfileUUID(template.ID)))
+		require.Zero(t, challenges)
+	})
+
 	t.Run("creates challenge on first call and returns same on subsequent calls", func(t *testing.T) {
 		template, err := ds.CreateCertificateTemplate(ctx, &fleet.CertificateTemplate{
 			TeamID:                 team.ID,
@@ -2138,7 +2168,7 @@ func testGetOrCreateFleetChallengeForCertificateTemplate(t *testing.T, ds *Datas
 		// Insert a delivered certificate template WITHOUT a challenge
 		_, err = ds.writer(ctx).ExecContext(ctx,
 			`INSERT INTO host_certificate_templates
-				(host_uuid, certificate_template_id, status, operation_type, name, uuid, fleet_challenge)
+				(host_uuid, certificate_template_id, status, operation_type, name, uuid, fleet_challenge_encrypted)
 			VALUES (?, ?, ?, ?, 'test', UUID_TO_BIN(UUID(), true), NULL)`,
 			host.UUID, template.ID, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall)
 		require.NoError(t, err)
@@ -2150,12 +2180,7 @@ func testGetOrCreateFleetChallengeForCertificateTemplate(t *testing.T, ds *Datas
 		require.Len(t, challenge, 32) // Base64 encoded 24 bytes
 
 		// Verify challenge was stored in host_certificate_templates
-		var storedChallenge string
-		err = sqlx.GetContext(ctx, ds.reader(ctx), &storedChallenge,
-			`SELECT fleet_challenge FROM host_certificate_templates WHERE host_uuid = ? AND certificate_template_id = ?`,
-			host.UUID, template.ID)
-		require.NoError(t, err)
-		require.Equal(t, challenge, storedChallenge)
+		require.Equal(t, &challenge, hostCertificateTemplateFleetChallenge(t, ds, host.UUID, template.ID))
 
 		// Verify challenge was also inserted into challenges table
 		var createdAt time.Time
@@ -2256,11 +2281,23 @@ func testRetryHostCertificateTemplate(t *testing.T, ds *Datastore) {
 // template, or nil if it has none.
 func hostCertificateTemplateFleetChallenge(t *testing.T, ds *Datastore, hostUUID string, certificateTemplateID uint) *string {
 	t.Helper()
-	var challenge *string
+	var encrypted []byte
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(t.Context(), q, &challenge,
-			`SELECT fleet_challenge FROM host_certificate_templates WHERE host_uuid = ? AND certificate_template_id = ?`,
+		return sqlx.GetContext(t.Context(), q, &encrypted,
+			`SELECT fleet_challenge_encrypted FROM host_certificate_templates WHERE host_uuid = ? AND certificate_template_id = ?`,
 			hostUUID, certificateTemplateID)
 	})
-	return challenge
+	if encrypted == nil {
+		return nil
+	}
+	challenge, err := fleetcrypto.Decrypt(encrypted, ds.serverPrivateKey)
+	require.NoError(t, err)
+	return new(string(challenge))
+}
+
+func encryptedFleetChallenge(t *testing.T, ds *Datastore, challenge string) []byte {
+	t.Helper()
+	encrypted, err := fleetcrypto.Encrypt([]byte(challenge), ds.serverPrivateKey)
+	require.NoError(t, err)
+	return encrypted
 }

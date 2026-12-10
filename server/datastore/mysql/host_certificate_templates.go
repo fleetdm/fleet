@@ -10,6 +10,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	platform_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/jmoiron/sqlx"
 )
@@ -229,7 +230,7 @@ func (ds *Datastore) RetryHostCertificateTemplate(ctx context.Context, hostUUID 
 			SET status = '%s',
 				retry_count = retry_count + 1,
 				detail = ?,
-				fleet_challenge = NULL,
+				fleet_challenge_encrypted = NULL,
 				uuid = UUID_TO_BIN(UUID(), true),
 				not_valid_before = NULL,
 				not_valid_after = NULL,
@@ -397,7 +398,7 @@ func (ds *Datastore) UpsertCertificateStatus(ctx context.Context, update *fleet.
 				certificate_template_id, 
 				status, 
 				detail, 
-				fleet_challenge, 
+				fleet_challenge_encrypted, 
 				operation_type, 
 				name, 
 				uuid, 
@@ -410,7 +411,7 @@ func (ds *Datastore) UpsertCertificateStatus(ctx context.Context, update *fleet.
 				:certificate_template_id, 
 				:status, 
 				:detail, 
-				'', 
+				NULL, 
 				:operation_type, 
 				:name, 
 				UUID_TO_BIN(UUID(), true), 
@@ -559,7 +560,7 @@ func (ds *Datastore) TransitionCertificateTemplatesToDelivered(ctx context.Conte
 		UPDATE host_certificate_templates
 		SET
 			status = '%s',
-			fleet_challenge = NULL,
+			fleet_challenge_encrypted = NULL,
 			updated_at = NOW()
 		WHERE
 			host_uuid = ? AND
@@ -781,7 +782,7 @@ func (ds *Datastore) SetAndroidCertificateTemplatesForRenewal(
 			not_valid_before = NULL,
 			not_valid_after = NULL,
 			serial = NULL,
-			fleet_challenge = NULL,
+			fleet_challenge_encrypted = NULL,
 			updated_at = NOW()
 		WHERE (host_uuid, certificate_template_id) IN (%s)
 	`, fleet.CertificateTemplatePending, placeholders.String())
@@ -806,9 +807,9 @@ func (ds *Datastore) GetOrCreateFleetChallengeForCertificateTemplate(
 	var challenge string
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		// Check if challenge already exists using FOR UPDATE to prevent race conditions
-		var existingChallenge sql.NullString
-		err := sqlx.GetContext(ctx, tx, &existingChallenge, fmt.Sprintf(`
-			SELECT fleet_challenge
+		var existingEncrypted []byte
+		err := sqlx.GetContext(ctx, tx, &existingEncrypted, fmt.Sprintf(`
+			SELECT fleet_challenge_encrypted
 			FROM host_certificate_templates
 			WHERE host_uuid = ? AND certificate_template_id = ? AND status = '%s' AND operation_type = '%s'
 			FOR UPDATE
@@ -820,9 +821,13 @@ func (ds *Datastore) GetOrCreateFleetChallengeForCertificateTemplate(
 			return ctxerr.Wrap(ctx, err, "check existing challenge")
 		}
 
-		// If challenge exists and is non-empty, return it
-		if existingChallenge.Valid && existingChallenge.String != "" {
-			challenge = existingChallenge.String
+		if existingEncrypted != nil {
+			// A copy that won't decrypt is an error, not a missing challenge, so a second live one isn't minted.
+			existing, err := fleetcrypto.Decrypt(existingEncrypted, ds.serverPrivateKey)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "decrypt fleet challenge")
+			}
+			challenge = string(existing)
 			return nil
 		}
 
@@ -835,12 +840,15 @@ func (ds *Datastore) GetOrCreateFleetChallengeForCertificateTemplate(
 			return ctxerr.Wrap(ctx, err, "create challenge")
 		}
 
-		// Update host_certificate_templates with the challenge
+		encrypted, err := fleetcrypto.Encrypt([]byte(newChal), ds.serverPrivateKey)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "encrypt fleet challenge")
+		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`
 			UPDATE host_certificate_templates
-			SET fleet_challenge = ?, updated_at = NOW()
+			SET fleet_challenge_encrypted = ?, updated_at = NOW()
 			WHERE host_uuid = ? AND certificate_template_id = ? AND status = '%s' AND operation_type = '%s'
-		`, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall), newChal, hostUUID, certificateTemplateID); err != nil {
+		`, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall), encrypted, hostUUID, certificateTemplateID); err != nil {
 			return ctxerr.Wrap(ctx, err, "update fleet_challenge in host_certificate_templates")
 		}
 
