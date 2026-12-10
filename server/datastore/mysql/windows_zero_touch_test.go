@@ -226,7 +226,12 @@ func testWindowsZeroTouchHoldsUpcomingActivities(t *testing.T, ds *Datastore) {
 	host := newZeroTouchTestHost(t, ds, "zt-activities")
 	token := holdZeroTouchTestHost(t, ds, host.ID)
 
-	script, err := ds.NewHostScriptExecutionRequest(ctx, &fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: "echo held"})
+	// Run by a policy, so it's fleet-initiated work that the release cron would otherwise start.
+	policy, err := ds.NewGlobalPolicy(ctx, nil, fleet.PolicyPayload{Name: "zt-activities", Query: "SELECT 1"})
+	require.NoError(t, err)
+	script, err := ds.NewHostScriptExecutionRequest(ctx, &fleet.HostScriptRequestPayload{
+		HostID: host.ID, ScriptContents: "echo held", PolicyID: &policy.ID,
+	})
 	require.NoError(t, err)
 
 	ready, err := ds.ListReadyToExecuteScriptsForHost(ctx, host.ID)
