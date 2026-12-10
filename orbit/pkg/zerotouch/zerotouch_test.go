@@ -835,22 +835,36 @@ func TestRunnerSetupExperienceDisabled(t *testing.T) {
 }
 
 func TestRunnerSetupPageUnavailable(t *testing.T) {
-	h := newHarness(t)
-	h.toSignIn()
-	h.config(&fleet.OrbitWindowsZeroTouch{
-		Status:  fleet.WindowsZeroTouchSettingUp,
-		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
-	})
-	h.step()
-	require.Equal(t, PhaseSetup, h.phase())
+	for _, tc := range []struct {
+		name      string
+		breakPage func(h *harness)
+	}{
+		{name: "device token unreadable", breakPage: func(h *harness) { h.setupPageErr = errors.New("read device token: file in use") }},
+		{name: "view config unwritable", breakPage: func(h *harness) {
+			viewDir := filepath.Join(h.root, dirName, ViewDir)
+			require.NoError(h.t, os.RemoveAll(viewDir))
+			require.NoError(h.t, os.WriteFile(viewDir, nil, 0o600))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.toSignIn()
+			h.config(&fleet.OrbitWindowsZeroTouch{
+				Status:  fleet.WindowsZeroTouchSettingUp,
+				EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
+			})
+			h.step()
+			require.Equal(t, PhaseSetup, h.phase())
 
-	// The device token can't be read for the progress page: setup still finishes.
-	h.setupPageErr = errors.New("read device token: file in use")
-	h.client.status = &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{
-		{Name: "7-Zip", Status: fleet.SetupExperienceStatusSuccess},
-	}}
-	h.step()
-	require.Equal(t, PhaseReady, h.phase())
+			// The progress page can't be shown: setup still finishes.
+			tc.breakPage(h)
+			h.client.status = &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{
+				{Name: "7-Zip", Status: fleet.SetupExperienceStatusSuccess},
+			}}
+			h.step()
+			require.Equal(t, PhaseReady, h.phase())
+		})
+	}
 }
 
 func TestRunnerWaitsForDeviceProfiles(t *testing.T) {

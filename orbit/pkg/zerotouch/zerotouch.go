@@ -653,7 +653,7 @@ func (r *Runner) setup(now time.Time) error {
 	}
 	// The progress page is for the end user; setup goes on without it, and the password step comes when it's done.
 	if err := r.writeSetupPage(); err != nil {
-		log.Error().Err(err).Msg("windows zero-touch: show setup progress")
+		log.Error().Err(err).Msg("windows zero-touch: write setup page")
 	}
 	if err := r.writeSignInState(SignInState{Phase: PhaseSetup, Status: statusSetup, FullName: r.state.FullName}); err != nil {
 		return err
