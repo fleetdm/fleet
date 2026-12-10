@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -278,8 +279,9 @@ type Runner struct {
 	reportNextAttempt time.Time
 	// reportingEnrollmentID is the enrollment that reportDelay and reportNextAttempt are for.
 	reportingEnrollmentID string
-	// seenEnrollmentID is the MDM enrollment this run last found on the device.
-	seenEnrollmentID string
+	// seenEnrollmentID is the MDM enrollment this run last found on the device; enrollmentChecked is whether this run has looked.
+	seenEnrollmentID  string
+	enrollmentChecked bool
 	// failedReportDelay and failedReportNextAttempt pace reports of a failed setup that Fleet refused or didn't get.
 	failedReportDelay       time.Duration
 	failedReportNextAttempt time.Time
@@ -570,6 +572,11 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 		view := ViewConfig{AllowedOrigins: r.allowedOrigins(cfg)}
 		if cfg != nil {
 			view.URL = cfg.SignInURL
+			// The view loads any new URL, and the end user may be signing in at the IdP: a link that differs only in its error
+			// keeps the page the view has. Sign in checks again.
+			if current, err := r.readViewConfig(); err == nil && sameSignInPage(current.URL, view.URL) {
+				view.URL = current.URL
+			}
 		}
 		if err := r.writeViewConfig(view); err != nil {
 			return err
@@ -848,8 +855,10 @@ func (r *Runner) finish(cfg *fleet.OrbitWindowsZeroTouch, received bool) (bool, 
 		return false, reportErr
 	}
 	// Fleet refuses SYSTEM from a host it doesn't set up with zero-touch. A device whose setup ended early may not have an MDM
-	// enrollment until someone signs in and fleetd enrolls it. A newer enrollment than the reported one waits for its report.
-	reported := r.state.BoundEnrollmentID != "" && (r.seenEnrollmentID == "" || r.seenEnrollmentID == r.state.BoundEnrollmentID)
+	// enrollment until someone signs in and fleetd enrolls it. A newer enrollment than the reported one waits for its report, so
+	// after a restart this run must have looked first.
+	reported := r.state.BoundEnrollmentID != "" && r.enrollmentChecked &&
+		(r.seenEnrollmentID == "" || r.seenEnrollmentID == r.state.BoundEnrollmentID)
 	if !reported && (!received || cfg != nil) {
 		return false, nil
 	}
@@ -1006,6 +1015,7 @@ func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bo
 		log.Error().Err(err).Msg("windows zero-touch: move mdm enrollment to system")
 		return
 	}
+	r.enrollmentChecked = true
 	if id != "" {
 		r.seenEnrollmentID = id
 	}
@@ -1123,6 +1133,32 @@ func (r *Runner) writeSignInState(st SignInState) error {
 
 func (r *Runner) writeViewConfig(c ViewConfig) error {
 	return writeJSON(filepath.Join(r.dir, ViewDir, ViewConfigFile), c)
+}
+
+func (r *Runner) readViewConfig() (ViewConfig, error) {
+	var c ViewConfig
+	b, err := os.ReadFile(filepath.Join(r.dir, ViewDir, ViewConfigFile))
+	if err != nil {
+		return c, err
+	}
+	return c, json.Unmarshal(b, &c)
+}
+
+// sameSignInPage reports whether two sign-in links differ at most in their sign-in error.
+func sameSignInPage(a, b string) bool {
+	withoutError := func(raw string) (string, bool) {
+		u, err := url.Parse(raw)
+		if err != nil || raw == "" {
+			return "", false
+		}
+		q := u.Query()
+		q.Del(fleet.WindowsZeroTouchSignInErrorParam)
+		u.RawQuery = q.Encode()
+		return u.String(), true
+	}
+	ua, okA := withoutError(a)
+	ub, okB := withoutError(b)
+	return okA && okB && ua == ub
 }
 
 // writeJSON replaces the file atomically, and only when its content changes, so readers polling it see whole files.

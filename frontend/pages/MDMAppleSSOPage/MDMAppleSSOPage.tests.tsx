@@ -10,7 +10,7 @@ import {
   createMockRouter,
 } from "test/test-utils";
 
-import { getSignInScreenStart } from "./helpers";
+import { getSignInScreenStart, rememberSignInScreenStart } from "./helpers";
 import DEPSSOLoginPage, { IMDMSSOPageQuery } from "./MDMAppleSSOPage";
 
 const mdmSSOUrl = baseUrl("/mdm/sso");
@@ -36,6 +36,10 @@ describe("MDMAppleSSOPage", () => {
   };
 
   it("calls the SSO API with initiator from the query string when auto-triggered", async () => {
+    // An earlier Windows sign-in screen in this tab.
+    rememberSignInScreenStart(
+      "https://fleet.example.com/mdm/sso?sign_in_token=old"
+    );
     let requestBody: Record<string, unknown> = {};
 
     mockServer.use(
@@ -61,6 +65,7 @@ describe("MDMAppleSSOPage", () => {
       expect(requestBody.initiator).toBe("mdm_sso");
     });
     expect(requestBody.deviceinfo).toBe("testdeviceinfo");
+    expect(getSignInScreenStart()).toBeNull();
   });
 
   it("does not call the SSO API automatically for the setup_experience initiator", async () => {

@@ -51,23 +51,28 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 		if err != nil {
 			return nil, false, ctxerr.Wrap(ctx, err, "parse server url")
 		}
+		// On the MDM URL, like macOS's: the IdP posts its response to the callback there, and the callback page reads what the
+		// start page saved in sessionStorage, which is per origin.
+		mdmURL, err := url.Parse(appConfig.MDMUrl())
+		if err != nil {
+			return nil, false, ctxerr.Wrap(ctx, err, "parse mdm url")
+		}
 		idpOrigins, signInErr := svc.idpOrigins(ctx, &appConfig.MDM.EndUserAuthentication.SSOProviderSettings)
-		signIn := sso.URLWithPrefix(serverURL, svc.config.Server.URLPrefix, "/mdm/sso")
+		signIn := sso.URLWithPrefix(mdmURL, svc.config.Server.URLPrefix, "/mdm/sso")
 		query := url.Values{
 			"initiator":     {fleet.SSOInitiatorOrbitSetupExperience},
 			"host_uuid":     {host.UUID},
 			"sign_in_token": {ptr.ValOrZero(zt.SignInToken)},
 		}
-		// The page shows the error before the end user tries. The view loads the page again whenever its URL changes, so it
-		// clears once the IdP is fixed.
+		// The page shows the error before the end user tries, and Sign in checks again. fleetd doesn't reload the page for a
+		// change in this alone, since the end user may be signing in at the IdP.
 		if signInErr != "" {
-			query.Set("sign_in_error", string(signInErr))
+			query.Set(fleet.WindowsZeroTouchSignInErrorParam, string(signInErr))
 		}
 		signIn.RawQuery = query.Encode()
 		cfg.SignInURL = signIn.String()
 		cfg.AllowedOrigins = []string{originOf(serverURL)}
-		// The IdP posts its response to the callback on the MDM URL, which can differ from the server URL.
-		if mdmURL, err := url.Parse(appConfig.MDMUrl()); err == nil && mdmURL.Host != "" && !slices.Contains(cfg.AllowedOrigins, originOf(mdmURL)) {
+		if mdmURL.Host != "" && !slices.Contains(cfg.AllowedOrigins, originOf(mdmURL)) {
 			cfg.AllowedOrigins = append(cfg.AllowedOrigins, originOf(mdmURL))
 		}
 		cfg.AllowedOrigins = append(cfg.AllowedOrigins, idpOrigins...)
@@ -168,7 +173,11 @@ func (svc *Service) idpOrigins(ctx context.Context, settings *fleet.SSOProviderS
 	if err != nil {
 		svc.logger.ErrorContext(ctx, "get idp metadata for windows zero-touch", "err", err)
 		if idpOriginsCache.settings == *settings && idpOriginsCache.signInErr == "" && time.Now().Before(idpOriginsCache.goodUntil) {
+			// Tried again after the failure TTL, and never kept past the grace.
 			idpOriginsCache.expires = time.Now().Add(idpOriginsFailureTTL)
+			if idpOriginsCache.expires.After(idpOriginsCache.goodUntil) {
+				idpOriginsCache.expires = idpOriginsCache.goodUntil
+			}
 			return idpOriginsCache.origins, ""
 		}
 		cache(nil, fleet.WindowsZeroTouchIdPUnavailable, idpOriginsFailureTTL)

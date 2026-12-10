@@ -527,9 +527,7 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 			}
 			ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(ctx context.Context, gotUUID string) (*fleet.WindowsZeroTouchHost, error) {
 				require.Equal(t, hostUUID, gotUUID)
-				if tc.token == "" {
-					require.True(t, ctxdb.IsPrimaryRequired(ctx), "a hold that just started is only on the primary")
-				}
+				require.True(t, ctxdb.IsPrimaryRequired(ctx), "a hold that just started is only on the primary")
 				if tc.zeroTouchHost == nil {
 					return nil, &notFoundError{}
 				}

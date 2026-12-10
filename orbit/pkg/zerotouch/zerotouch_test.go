@@ -39,6 +39,7 @@ type fakeSystem struct {
 	brokers          []*fakeProcess
 	prewarms         int
 	bindCalls        int
+	bindErr          error
 	installErr       error
 	removeErr        error
 	setupInProgressE error
@@ -102,6 +103,9 @@ func (s *fakeSystem) StartBroker(prewarm bool) (Process, error) {
 func (s *fakeSystem) NameTaken(name string) (bool, error) { return s.accounts[name], nil }
 func (s *fakeSystem) BindMDMEnrollmentToSystem() (string, error) {
 	s.bindCalls++
+	if s.bindErr != nil {
+		return "", s.bindErr
+	}
 	return s.enrollmentID, nil
 }
 func (s *fakeSystem) AllowShiftF10() error {
@@ -491,6 +495,25 @@ func TestRunnerFullSetup(t *testing.T) {
 	require.False(t, active)
 	require.Nil(t, h.newRunner())
 	require.Zero(t, h.restarts, "zero-touch ran the setup experience itself")
+}
+
+// The view loads any new URL, so a link that changes only in its sign-in error mustn't send an end user who is signing in at the IdP
+// back to the start. A new link, with a new sign-in token, still replaces it.
+func TestRunnerSignInPageKeptWhenOnlyTheErrorChanges(t *testing.T) {
+	h := newHarness(t)
+	h.toSignIn()
+	const first = "https://fleet.example.com/mdm/sso?host_uuid=abc&initiator=setup_experience&sign_in_token=one"
+	const second = "https://fleet.example.com/mdm/sso?host_uuid=abc&initiator=setup_experience&sign_in_token=two"
+	for _, tc := range []struct{ signInURL, wantViewURL string }{
+		{signInURL: first + "&sign_in_error=idp_unavailable", wantViewURL: first + "&sign_in_error=idp_unavailable"},
+		{signInURL: first, wantViewURL: first + "&sign_in_error=idp_unavailable"},
+		{signInURL: first + "&sign_in_error=idp_not_configured", wantViewURL: first + "&sign_in_error=idp_unavailable"},
+		{signInURL: second, wantViewURL: second},
+	} {
+		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: tc.signInURL})
+		h.step()
+		require.Equal(t, tc.wantViewURL, h.viewConfig().URL, tc.signInURL)
+	}
 }
 
 func TestRunnerCanceled(t *testing.T) {
@@ -1044,6 +1067,38 @@ func TestRunnerReportsEnrollmentAccount(t *testing.T) {
 		require.True(t, h.step())
 		require.Len(t, h.client.accountReports, 3)
 	})
+
+	// After a restart, the enrollment is checked before finishing: the one reported may not be the current one.
+	for _, tc := range []struct {
+		name        string
+		enrollment  string
+		wantReports int
+	}{
+		{name: "a newer enrollment found after a restart is reported", enrollment: "ENROLLMENT-2", wantReports: 3},
+		{name: "a device whose enrollment is gone after a restart finishes", enrollment: "", wantReports: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.toSignIn()
+			h.config(awaiting)
+			h.sys.enrollmentID = "ENROLLMENT-1"
+			h.step()
+			h.breakOut()
+			h.step()
+			h.sys.enrollmentID = "ENROLLMENT-2"
+			h.client.accountReportErr = errors.New("offline")
+			require.False(t, h.step())
+
+			h.runner = h.newRunner()
+			h.client.accountReportErr = nil
+			h.sys.bindErr = errors.New("registry unreadable")
+			require.False(t, h.step())
+			h.sys.bindErr = nil
+			h.sys.enrollmentID = tc.enrollment
+			require.True(t, h.step())
+			require.Len(t, h.client.accountReports, tc.wantReports)
+		})
+	}
 
 	t.Run("Fleet held the host before a restart while offline", func(t *testing.T) {
 		h := newHarness(t)

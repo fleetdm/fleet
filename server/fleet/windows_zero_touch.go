@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"crypto/subtle"
+	"errors"
 	"net/http"
 	"time"
 )
@@ -96,12 +97,16 @@ func (e *SSOSignInStartError) StatusCode() int {
 	return http.StatusBadRequest
 }
 
-// Internal keeps the cause, which can describe the IdP's metadata, out of the response.
+// Internal keeps the cause, which can describe the IdP's metadata, out of the response. A BadRequestError's Error is its public
+// message, so its own cause is added.
 func (e *SSOSignInStartError) Internal() string {
-	if e.InternalErr != nil {
-		return e.InternalErr.Error()
+	if e.InternalErr == nil {
+		return ""
 	}
-	return ""
+	if bre, ok := errors.AsType[*BadRequestError](e.InternalErr); ok && bre.Internal() != "" {
+		return e.InternalErr.Error() + ": " + bre.Internal()
+	}
+	return e.InternalErr.Error()
 }
 
 // Unwrap returns a slice, like BadRequestError, so this stays the root cause the error encoder matches on.
@@ -134,6 +139,9 @@ const (
 	// metadata doesn't parse, or it lists no HTTP-Redirect endpoint, the only kind the sign-in uses.
 	WindowsZeroTouchIdPUnavailable WindowsZeroTouchSignInError = "idp_unavailable"
 )
+
+// WindowsZeroTouchSignInErrorParam is the sign-in page's query parameter that carries a WindowsZeroTouchSignInError.
+const WindowsZeroTouchSignInErrorParam = "sign_in_error"
 
 type OrbitWindowsZeroTouchEndUser struct {
 	IdPUsername string `json:"idp_username"`
