@@ -75,7 +75,7 @@ module.exports = {
       formFactor: { id: formFactorId, name: formFactor.name, nameInSentence: formFactor.nameInSentence, description: formFactor.description },
       formFactorClassName: formFactorClass.name,
       drawingUrl: formFactor.drawingUrl,
-      productLinesHeading: (formFactor.name.replace(/s$/, '')) + ' product lines',
+      productLinesHeading: 'Product lines for ' + formFactor.nameInSentence,
       productLineCards,
       subSegments,
       managementTools: [{ name: 'Fleet' }].concat(mdmIdsOtherThanFleet.map((mdmId)=>({ name: hardwareConfig.mdmNames[mdmId] }))),
