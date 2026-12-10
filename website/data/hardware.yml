@@ -2401,6 +2401,7 @@ hardware:
           models:
             - CK62
             - CK65
+            - CK67
           looks_like: Tall, brick-shaped handhelds with a full physical keypad, a small
             touchscreen, and a long-range scanner on top.
           imagine: Imagine a giant TV remote with a screen, made to survive a freezer and
