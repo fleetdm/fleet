@@ -18,6 +18,7 @@ import (
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis/redistest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
@@ -524,8 +525,11 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 			if tc.prompted {
 				seedEndUserAuthPrompt(t, svc, hostUUID)
 			}
-			ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(_ context.Context, gotUUID string) (*fleet.WindowsZeroTouchHost, error) {
+			ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(ctx context.Context, gotUUID string) (*fleet.WindowsZeroTouchHost, error) {
 				require.Equal(t, hostUUID, gotUUID)
+				if tc.token == "" {
+					require.True(t, ctxdb.IsPrimaryRequired(ctx), "a hold that just started is only on the primary")
+				}
 				if tc.zeroTouchHost == nil {
 					return nil, &notFoundError{}
 				}
@@ -594,7 +598,8 @@ func TestBindHostToIdPAccountFromSSOWindowsZeroTouch(t *testing.T) {
 
 	t.Run("a sign-in without the token keeps the end user of a host that's setting up", func(t *testing.T) {
 		svc, ds, activities := newZeroTouchBindTestService(t, true)
-		ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(_ context.Context, _ string) (*fleet.WindowsZeroTouchHost, error) {
+		ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(ctx context.Context, _ string) (*fleet.WindowsZeroTouchHost, error) {
+			require.True(t, ctxdb.IsPrimaryRequired(ctx), "a hold that just started is only on the primary")
 			return &fleet.WindowsZeroTouchHost{HostID: 7, Status: fleet.WindowsZeroTouchSettingUp}, nil
 		}
 		ds.AssociateHostMDMIdPAccountFromSSOFunc = func(_ context.Context, _, _ string, replaceExisting bool) (string, error) {
