@@ -1487,6 +1487,9 @@ func (a *agent) removeBuffered(batchSize int) {
 	}
 }
 
+// deviceTokenTTL is how long the server accepts a device token; orbit rotates it at this age.
+const deviceTokenTTL = time.Hour
+
 func (a *agent) runOrbitLoop() {
 	// Create signerWrapper if HTTP signatures are enabled
 	var signerWrapper func(*http.Client) *http.Client
@@ -1543,6 +1546,7 @@ func (a *agent) runOrbitLoop() {
 	}
 
 	tokenRotationEnabled := false
+	var tokenSetAt time.Time
 	if !a.disableFleetDesktop {
 		tokenRotationEnabled = orbitClient.GetServerCapabilities().Has(fleet.CapabilityOrbitEndpoints) &&
 			orbitClient.GetServerCapabilities().Has(fleet.CapabilityTokenRotation)
@@ -1552,6 +1556,8 @@ func (a *agent) runOrbitLoop() {
 			if err := orbitClient.SetOrUpdateDeviceToken(*a.deviceAuthToken); err != nil {
 				a.stats.IncrementOrbitErrors()
 				log.Println("orbitClient.SetOrUpdateDeviceToken: ", err)
+			} else {
+				tokenSetAt = time.Now()
 			}
 
 			if err := deviceClient.CheckToken(*a.deviceAuthToken); err != nil {
@@ -1589,6 +1595,19 @@ func (a *agent) runOrbitLoop() {
 		checkToken()
 	}
 
+	rotateToken := func() {
+		newToken := new(uuid.NewString())
+		if err := orbitClient.SetOrUpdateDeviceToken(*newToken); err != nil {
+			a.stats.IncrementOrbitErrors()
+			log.Println("orbitClient.SetOrUpdateDeviceToken: ", err)
+			return
+		}
+		a.deviceAuthToken = newToken
+		tokenSetAt = time.Now()
+		// fleet desktop performs a burst of check token requests after a token is rotated
+		checkToken()
+	}
+
 	// orbit makes a call to check the config and update the CLI flags every 30
 	// seconds, or at the server's slower fallback interval while it is
 	// nudged on changes over the WebSocket (see nextOrbitConfigInterval)
@@ -1597,10 +1616,11 @@ func (a *agent) runOrbitLoop() {
 	defer orbitConfigTimer.Stop()
 	var lastOrbitConfigFetch time.Time
 	// orbit makes a call every 5 minutes to check the validity of the device
-	// token on the server
+	// token on the server, and rotates it if the server rejects it
 	orbitTokenRemoteCheckTicker := time.Tick(5 * time.Minute)
-	// orbit pings the server every 1 hour to rotate the device token
-	orbitTokenRotationTicker := time.Tick(1 * time.Hour)
+	// orbit checks the token's age every 30 seconds and rotates it at the
+	// server's 1-hour TTL, so a host back from offline doesn't keep an expired token
+	orbitTokenLocalCheckTicker := time.Tick(30 * time.Second)
 	// orbit polls the /orbit/ping endpoint every 5 minutes to check if the
 	// server capabilities have changed
 	capabilitiesCheckerTicker := time.Tick(5 * time.Minute)
@@ -1685,23 +1705,15 @@ func (a *agent) runOrbitLoop() {
 				if err := deviceClient.CheckToken(*a.deviceAuthToken); err != nil {
 					a.stats.IncrementOrbitErrors()
 					log.Println("deviceClient.CheckToken: ", err)
-					continue
+					rotateToken()
 				}
 			}
-		case <-orbitTokenRotationTicker:
+		case <-orbitTokenLocalCheckTicker:
 			if !a.online(time.Now()) {
 				continue
 			}
-			if !a.disableFleetDesktop && tokenRotationEnabled {
-				newToken := ptr.String(uuid.NewString())
-				if err := orbitClient.SetOrUpdateDeviceToken(*newToken); err != nil {
-					a.stats.IncrementOrbitErrors()
-					log.Println("orbitClient.SetOrUpdateDeviceToken: ", err)
-					continue
-				}
-				a.deviceAuthToken = newToken
-				// fleet desktop performs a burst of check token requests after a token is rotated
-				checkToken()
+			if !a.disableFleetDesktop && tokenRotationEnabled && time.Since(tokenSetAt) >= deviceTokenTTL {
+				rotateToken()
 			}
 		case <-capabilitiesCheckerTicker:
 			if !a.online(time.Now()) {
