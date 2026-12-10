@@ -4150,7 +4150,7 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
         "total_issues_count": 3
       },
       "geolocation": {
-        "source": "device",
+        "source": "public_ip",
         "country_iso": "US",
         "region_iso": "NY",
         "city_name": "New York",
@@ -4667,7 +4667,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
       }
     ],
     "geolocation": {
-      "source": "device",
+      "source": "public_ip",
       "country_iso": "US",
       "region_iso": "NY",
       "city_name": "New York",
@@ -5049,9 +5049,8 @@ A profile with `"status": null` is a self-service profile the host can install b
     ],
     "geolocation": {
       "source": "device",
-      "country_iso": "US",
-      "region_iso": "NY",
-      "city_name": "New York",
+      "country_iso": "",
+      "city_name": "",
       "geometry": {
         "type": "Point",
         "coordinates": [40.6799, -74.0028]
@@ -5192,7 +5191,7 @@ A profile with `"status": null` is a self-service profile the host can install b
       "name": "Fleet",
       "connected_to_fleet": true,
       "server_url": "https://acme.com/mdm/apple/mdm",
-      "device_status": "unlocked",
+      "device_status": "locked",
       "pending_action": "",
       "apple_settings": {
         "disk_encryption": null,
