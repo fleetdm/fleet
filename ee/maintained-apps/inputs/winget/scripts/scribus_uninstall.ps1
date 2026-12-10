@@ -4,7 +4,9 @@ $displayNameLike = "Scribus * (64bit)"
 $publisher = "The Scribus Team"
 $installDir = "${env:ProgramFiles}\Scribus "
 $uninstallArgs = '/S'
-$removalTimeoutSeconds = 300
+# Shared by every wait below, and under Fleet's 5-minute script timeout so a hung
+# uninstaller is still stopped and reported.
+$removalTimeoutSeconds = 240
 
 $uninstallKeys = @(
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -18,6 +20,11 @@ function Get-AppEntry {
         Select-Object -First 1
 }
 
+function Get-RemainingMs {
+    [int][Math]::Max(0, ($removalTimeoutSeconds - $stopwatch.Elapsed.TotalSeconds) * 1000)
+}
+
+$stopwatch = [Diagnostics.Stopwatch]::StartNew()
 $exitCode = 0
 try {
     if (-not (Get-AppEntry)) {
@@ -31,9 +38,8 @@ try {
         Stop-Process -Force -ErrorAction SilentlyContinue
 
     # Remove every registered copy, in case older releases sit side by side.
-    for ($attempt = 0; $attempt -lt 5; $attempt++) {
-        $entry = Get-AppEntry
-        if (-not $entry) { break }
+    # Each pass removes one entry or exits, so this loop ends.
+    while ($entry = Get-AppEntry) {
 
         $command = $entry.UninstallString
         if ($command -match '(?i)msiexec') {
@@ -57,7 +63,7 @@ try {
         Write-Host "Removing '$($entry.DisplayName)': $exe $argList"
         $process = Start-Process -FilePath $exe -ArgumentList $argList -PassThru -NoNewWindow
         $null = $process.Handle
-        if (-not $process.WaitForExit($removalTimeoutSeconds * 1000)) {
+        if (-not $process.WaitForExit((Get-RemainingMs))) {
             Write-Host "Uninstaller did not exit within ${removalTimeoutSeconds}s, stopping it."
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
         }
@@ -68,10 +74,8 @@ try {
 
         # The uninstaller can copy itself to a temp folder and return early, so
         # the entry disappearing is the real completion signal.
-        $elapsed = 0
-        while ((Test-Path $entry.PSPath) -and ($elapsed -lt $removalTimeoutSeconds)) {
+        while ((Test-Path $entry.PSPath) -and ((Get-RemainingMs) -gt 0)) {
             Start-Sleep -Seconds 5
-            $elapsed += 5
         }
         if (Test-Path $entry.PSPath) {
             Write-Host "'$($entry.DisplayName)' is still registered after ${removalTimeoutSeconds}s."
