@@ -473,6 +473,12 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	cfg, received := r.currentConfig()
 	// Before anything that can fail in this step: the password in unattend.xml must stop working as soon as possible.
 	r.retireSetupAccount()
+	// Only fleetd reports these, from later phases, so before this install was held they're an earlier install's, which Fleet
+	// keeps and sends although it didn't hold this one. They don't apply to it.
+	if cfg != nil && !r.state.FleetHeld &&
+		(cfg.Status == fleet.WindowsZeroTouchCompleted || cfg.Status == fleet.WindowsZeroTouchFailed) {
+		cfg = nil
+	}
 	if cfg != nil && !r.state.FleetHeld {
 		r.state.FleetHeld = true
 		r.held.Store(true)
@@ -497,10 +503,10 @@ func (r *Runner) step(now time.Time) (bool, error) {
 			log.Info().Msg("windows zero-touch: Ctrl+Shift+X pressed, taking the sign-in screen gate down")
 			return false, r.breakOut()
 		case notHeld:
-			// Fleet doesn't hold the host (for example one it knows from an earlier install), or canceled the hold (Windows
-			// MDM turned off, or Premium ended). The setup account is already retired, so taking the gate down would leave
-			// no account to sign in with. The sign-in comes back once Fleet holds the host: after IT deletes a host it never
-			// held, or turns MDM back on in a fleet that requires end user authentication.
+			// Fleet doesn't hold the host (for example one it knows from an earlier install, maybe with that install's status),
+			// or canceled the hold (Windows MDM turned off, or Premium ended). The setup account is already retired, so taking
+			// the gate down would leave no account to sign in with. The sign-in comes back once Fleet holds the host: after
+			// IT deletes a host it never held, or turns MDM back on in a fleet that requires end user authentication.
 			cfg = nil
 		case canceled:
 			log.Info().Msg("windows zero-touch: canceled in Fleet")

@@ -573,11 +573,20 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		tell func(h *harness)
+		// After a hold, these statuses mean fleetd's saved state is behind Fleet's.
+		beforeHoldOnly bool
 	}{
 		// The fleet doesn't have zero-touch on, or Fleet won't hold a host it already knows.
 		{name: "config without zero-touch", tell: func(h *harness) { require.NoError(h.t, h.runner.Run(&fleet.OrbitConfig{})) }},
 		// No config comes: Fleet only asks a host it doesn't hold for end user authentication.
 		{name: "enrollment needs end user authentication", tell: func(h *harness) { h.runner.FleetWontHold() }},
+		// A reimaged computer: Fleet keeps the earlier install's status, and sends it although it didn't hold this one.
+		{name: "completed earlier install", beforeHoldOnly: true, tell: func(h *harness) {
+			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCompleted})
+		}},
+		{name: "failed earlier install", beforeHoldOnly: true, tell: func(h *harness) {
+			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchFailed})
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wait := func(t *testing.T) *harness {
@@ -637,6 +646,9 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 			})
 
 			t.Run("held, then deleted in Fleet", func(t *testing.T) {
+				if tc.beforeHoldOnly {
+					t.Skip("covered by TestRunnerSignInStatuses")
+				}
 				h := newHarness(t)
 				h.toSignIn()
 				h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: signInURL})
@@ -1559,6 +1571,10 @@ func TestRunnerStateCantBeAccessed(t *testing.T) {
 		}
 		h := newHarness(t)
 		h.toSignIn()
+		h.config(&fleet.OrbitWindowsZeroTouch{
+			Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso",
+		})
+		h.step()
 		dir := filepath.Join(h.root, dirName)
 		require.NoError(t, os.Chmod(dir, 0o500))       //nolint:gosec // a directory needs its execute bit
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // a directory needs its execute bit
@@ -1597,11 +1613,15 @@ func TestRunnerSignInStatuses(t *testing.T) {
 		require.Equal(t, PhaseSetup, h.phase())
 	})
 
-	// Only fleetd reports these, from later phases: the saved state is behind Fleet's.
+	// Only fleetd reports these, from later phases: once Fleet held this install, the saved state is behind Fleet's.
 	for _, status := range []fleet.WindowsZeroTouchStatus{fleet.WindowsZeroTouchCompleted, fleet.WindowsZeroTouchFailed} {
 		t.Run(string(status), func(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
+			h.config(&fleet.OrbitWindowsZeroTouch{
+				Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso",
+			})
+			h.step()
 			h.config(&fleet.OrbitWindowsZeroTouch{Status: status})
 			h.step()
 			require.Equal(t, PhaseDone, h.phase())
