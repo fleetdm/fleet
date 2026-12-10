@@ -385,13 +385,6 @@ module.exports = {
       let setsNode = (locUriPattern, dataPattern)=>{
         return _.any(dataSetAt(locUriPattern), (data)=>{ return dataPattern.test(data); });
       };
-      // Asked to block USB storage, an admin doesn't expect CD/DVD drives and phones to go too.
-      if(setsNode(/\/Policy\/Config\/ADMX_RemovableStorage\/RemovableStorageClasses_DenyAll_Access_[12]$/i, /<enabled\s*\/>/i)) {
-        result.generatedProfile.deliveryNotes = _.compact([
-          result.generatedProfile.deliveryNotes,
-          'This blocks all removable storage, not only USB drives: CD/DVD drives, floppy and tape drives, and phones and cameras connected as storage are blocked too.',
-        ]).join(' ');
-      }
       // Microsoft documents that the wallpaper lock only holds once an image is set too, and a request to lock
       // the wallpaper rarely names one, so the lock is generated alone and the admin is told what it still needs.
       let locksWallpaperWithoutAnImage = setsNode(/\/Policy\/Config\/ADMX_ControlPanelDisplay\/CPL_Personalization_NoDesktopBackgroundUI$/i, /<enabled\s*\/>/i) &&
