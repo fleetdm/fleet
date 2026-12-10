@@ -1803,7 +1803,6 @@ module.exports = {
           formFactorClasses[classId] = {
             id: classId,
             name: formFactorClass.name,
-            plain: formFactorClass.plain || '',
           };
         }
 
@@ -1839,7 +1838,6 @@ module.exports = {
             id: formFactorId,
             name: formFactor.name,
             classId: formFactor.class,
-            plain: formFactor.plain || '',
             // The name as it reads mid-sentence: "Laptops" becomes "laptops", but "POS terminals" and "Wi-Fi access points" keep their capitals.
             nameInSentence: formFactor.name.replace(/^[A-Z][^A-Z\s]*(?=\s|$)/, (firstWord)=>{
               return firstWord.toLowerCase();
