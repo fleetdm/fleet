@@ -1098,9 +1098,12 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 	// this means some teams may not use SSO even if it is configured.
 	if mdmSSOSettings.IsEmpty() {
 		if windowsZeroTouch {
-			return "", 0, "", ctxerr.Wrap(ctx, &fleet.WindowsZeroTouchNoIdPError{}, "initiate mdm sso")
+			err := &fleet.SSOSignInStartError{
+				Reason: fleet.WindowsZeroTouchIdPNotConfigured, Message: fleet.WindowsZeroTouchNoIdPMessage, Status: http.StatusConflict,
+			}
+			return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
 		}
-		err := &fleet.BadRequestError{Message: "organization not configured to use sso"}
+		err := &fleet.SSOSignInStartError{Reason: fleet.WindowsZeroTouchIdPNotConfigured, Message: "organization not configured to use sso"}
 		return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
 	}
 
@@ -1121,7 +1124,20 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 		&mdmSSOSettings,
 	)
 	if err != nil {
+		// A BadRequestError is the metadata failing to download or parse; anything else is the ACS URL, which is Fleet's.
+		if _, ok := errors.AsType[*fleet.BadRequestError](err); ok {
+			err = &fleet.SSOSignInStartError{
+				Reason: fleet.WindowsZeroTouchIdPUnavailable, Message: "failed to get and parse IdP metadata", InternalErr: err,
+			}
+		}
 		return "", 0, "", ctxerr.Wrap(ctx, err, "failed to create provider from metadata")
+	}
+	// Checked like the sign-in screen's config, so the two agree on whether the IdP can be used.
+	if _, err := sso.SignInDestinationURL(samlProvider.IDPMetadata); err != nil {
+		err = &fleet.SSOSignInStartError{
+			Reason: fleet.WindowsZeroTouchIdPUnavailable, Message: "IdP metadata has no usable sign-in endpoint", InternalErr: err,
+		}
+		return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
 	}
 
 	originalURL := "/"

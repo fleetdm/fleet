@@ -12,8 +12,8 @@ import (
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 )
 
-// FleetErrorEncoder handles fleet-specific error encoding for
-// DeviceSSORequiredError, AutofillConfigProfileError, MailError and OsqueryError.
+// FleetErrorEncoder handles fleet-specific error encoding for DeviceSSORequiredError,
+// SSOSignInStartError, AutofillConfigProfileError, MailError and OsqueryError.
 func FleetErrorEncoder(ctx context.Context, err error, w http.ResponseWriter, enc *json.Encoder, jsonErr *endpointer.JsonError) bool {
 	switch e := err.(type) {
 	case *fleet.DeviceSSORequiredError:
@@ -30,6 +30,21 @@ func FleetErrorEncoder(ctx context.Context, err error, w http.ResponseWriter, en
 		enc.Encode(deviceSSORequiredJSONError{ //nolint:errcheck
 			JsonError:   *jsonErr,
 			SSORequired: true,
+		})
+		return true
+
+	case *fleet.SSOSignInStartError:
+		w.WriteHeader(e.StatusCode())
+		jsonErr.Message = e.Error()
+		jsonErr.Errors = []map[string]string{
+			{
+				"name":   "base",
+				"reason": e.Error(),
+			},
+		}
+		enc.Encode(ssoSignInStartJSONError{ //nolint:errcheck
+			JsonError:   *jsonErr,
+			SignInError: e.Reason,
 		})
 		return true
 
@@ -103,6 +118,13 @@ func FleetErrorEncoder(ctx context.Context, err error, w http.ResponseWriter, en
 type deviceSSORequiredJSONError struct {
 	endpointer.JsonError
 	SSORequired bool `json:"sso_required"`
+}
+
+// ssoSignInStartJSONError is the standard error envelope plus the reason the end
+// user authentication page shows its own text for.
+type ssoSignInStartJSONError struct {
+	endpointer.JsonError
+	SignInError fleet.WindowsZeroTouchSignInError `json:"sign_in_error"`
 }
 
 // autofillLimitJSONError is the standard error envelope plus the monthly limit
