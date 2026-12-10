@@ -13,6 +13,7 @@ import {
   dbRestoreCommand,
   prepareDbArgsFor,
   procId,
+  serveEnvFor,
 } from "../../lib/servers";
 import type { DockerHealth, ServeStatus } from "../../lib/useSystemHealth";
 
@@ -1422,6 +1423,7 @@ async function runReset(ctx: {
       cwd: repoPath,
       program: "./build/fleet",
       args: prepareDbArgsFor(server),
+      env: serveEnvFor(server).length > 0 ? serveEnvFor(server) : null,
     });
     const prepOk = await waitForExit(prepareId);
     if (!prepOk) {

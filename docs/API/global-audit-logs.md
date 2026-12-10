@@ -2973,6 +2973,41 @@ This activity contains the following fields:
 }
 ```
 
+## AI and MCP
+
+- [changed_ai_provider](#changed-ai-provider)
+- [edited_custom_ai_provider](#edited-custom-ai-provider)
+
+### changed_ai_provider
+
+Generated when the AI provider used for Fleet's AI features is changed, including switching between Fleet's built-in AI and a custom AI provider.
+
+This activity contains the following fields:
+- "provider": The new AI provider. Either `"fleet"`, `"anthropic"`, or `"openai"`.
+
+#### Example
+
+```json
+{
+  "provider": "anthropic"
+}
+```
+
+### edited_custom_ai_provider
+
+Generated when custom AI provider settings, such as the API key or models, are edited.
+
+This activity contains the following fields:
+- "provider": The custom AI provider. Either `"anthropic"` or `"openai"`.
+
+#### Example
+
+```json
+{
+  "provider": "openai"
+}
+```
+
 ## SCIM
 
 - [scim_user_deprovision_skipped](#scim-user-deprovision-skipped)
@@ -3719,7 +3754,7 @@ This activity contains the following fields:
 - "status": Whether notification is displayed or failed.
 - "software": Software titles included in the notification. Each entry has `title` (raw name), `title_id`, and `display_name` (set only when an admin picked a per-fleet override).
 - "policy_ids": IDs of the patch policies included in the notification.
-- "time_before": Either 1 hour or 5 minutes before patch is forced.
+- "time_before": The time remaining before the patch is forced, in seconds (e.g. `3600` for 1 hour, `300` for 5 minutes). `null` for the notification Fleet shows as soon as the apps are outdated, for patch policies with `patch_deadline` set to `true`.
 - "install_at": Timestamp at which the apps will be installed if the end user doesn't update them first.
 - "script_execution_id": Execution ID of the script run that displayed the notification to the end user.
 - "exit_code": Exit code of the notification script. `0` on success; non-zero encodes the failure reason (e.g. `41` for a locked screen).

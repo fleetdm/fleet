@@ -199,7 +199,6 @@ const ScriptLibrary = ({ router, teamId, location }: IScriptLibraryProps) => {
             renderChildren={(disableChildren) => (
               <Button
                 variant="secondary"
-                size="small"
                 onClick={() => setShowAddScriptModal(true)}
                 disabled={disableChildren}
                 icon="plus"
