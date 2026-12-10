@@ -1,1 +1,1 @@
-- Fixed NVD vulnerability matching reporting the fixed version from a higher branch when a host runs an affected lower-branch version.
+- Fixed the "Resolved in" version reported for NVD vulnerabilities when a host runs an older affected version branch, and filled it in when NVD lists the host's version range in a separate configuration or under an edition such as LTS or ESR.
