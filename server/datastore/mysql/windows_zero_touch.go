@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/fleetdm/fleet/v4/server"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
@@ -44,18 +45,6 @@ func rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx context.Context, tx sqlx.E
 // WindowsZeroTouchHoldAllowed), so a host whose last setup ended was set up again from the start, and is held again with a new token.
 // A Windows reset forgets the end user, so with WindowsZeroTouchEnrollHoldAfterReset a host that's setting up is held again too.
 func holdWindowsZeroTouchHostDB(ctx context.Context, tx sqlx.ExtContext, hostID uint, hold fleet.WindowsZeroTouchEnrollHold) error {
-	// The sign-in finds its host by UUID. The caller checked the UUID is free, and the locking read also waits for another enrollment
-	// that's adding a host with the UUID, so concurrent enrollments can't hold two hosts with one UUID.
-	var uuidTaken bool
-	if err := sqlx.GetContext(ctx, tx, &uuidTaken, `
-SELECT EXISTS (
-	SELECT 1 FROM hosts h JOIN hosts held ON held.id = ? WHERE h.uuid = held.uuid AND h.id <> held.id FOR SHARE
-)`, hostID); err != nil {
-		return ctxerr.Wrap(ctx, err, "check windows zero-touch host uuid in enrollment")
-	}
-	if uuidTaken {
-		return nil
-	}
 	token, err := server.GenerateRandomURLSafeText(32)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "generate windows zero-touch sign-in token")
@@ -71,7 +60,7 @@ SELECT EXISTS (
 		return ctxerr.Wrap(ctx, err, "rows affected by windows zero-touch hold")
 	}
 	if inserted > 0 {
-		return nil
+		return checkWindowsZeroTouchHostUUIDFreeDB(ctx, tx, hostID)
 	}
 
 	var status fleet.WindowsZeroTouchStatus
@@ -87,12 +76,31 @@ UPDATE windows_zero_touch_hosts SET status = ?, sign_in_token = ?, hold_ended_at
 		fleet.WindowsZeroTouchAwaitingSignIn, token, hostID); err != nil {
 		return ctxerr.Wrap(ctx, err, "hold windows zero-touch host again")
 	}
+	return checkWindowsZeroTouchHostUUIDFreeDB(ctx, tx, hostID)
+}
+
+// checkWindowsZeroTouchHostUUIDFreeDB fails the enrollment of a host it's about to hold if another host has its UUID, since the sign-in
+// finds its host by UUID. WindowsZeroTouchHoldAllowed checked this before; the locking read also waits for a concurrent enrollment that
+// adds a host with the UUID. fleetd enrolls again, and that check then sees the other host, so the enrollment goes ahead without a hold.
+func checkWindowsZeroTouchHostUUIDFreeDB(ctx context.Context, tx sqlx.ExtContext, hostID uint) error {
+	var taken bool
+	if err := sqlx.GetContext(ctx, tx, &taken, `
+SELECT EXISTS (
+	SELECT 1 FROM hosts h JOIN hosts held ON held.id = ? WHERE h.uuid = held.uuid AND h.id <> held.id FOR SHARE
+)`, hostID); err != nil {
+		return ctxerr.Wrap(ctx, err, "check windows zero-touch host uuid in enrollment")
+	}
+	if taken {
+		return ctxerr.New(ctx, "another host has the uuid of the windows zero-touch host")
+	}
 	return nil
 }
 
 func (ds *Datastore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled, afterReset bool) (bool,
 	error,
 ) {
+	// It decides whether the host gets end user authentication at enrollment or at the sign-in screen, so it reads what was just written.
+	ctx = ctxdb.RequirePrimary(ctx, true)
 	matched, err := matchHostDuringEnrollment(ctx, ds.reader(ctx), orbitEnroll, isMDMEnabled, hostInfo.OsqueryIdentifier,
 		hostInfo.HardwareUUID, hostInfo.HardwareSerial, hostInfo.AutopilotDeviceID, hostInfo.Platform)
 	switch {
@@ -111,9 +119,6 @@ func (ds *Datastore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo f
 	if autopilot || matched.Platform != "windows" {
 		return false, nil
 	}
-	if afterReset {
-		return true, nil
-	}
 	// fleetd enrolls again during setup, for example after a restart, and keeps its status.
 	var status fleet.WindowsZeroTouchStatus
 	err = sqlx.GetContext(ctx, ds.reader(ctx), &status, `SELECT status FROM windows_zero_touch_hosts WHERE host_id = ?`, matched.ID)
@@ -121,8 +126,12 @@ func (ds *Datastore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo f
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
 		return false, ctxerr.Wrap(ctx, err, "get windows zero-touch status for hold")
-	case status == fleet.WindowsZeroTouchAwaitingSignIn || status == fleet.WindowsZeroTouchSettingUp:
+	case status == fleet.WindowsZeroTouchAwaitingSignIn || (status == fleet.WindowsZeroTouchSettingUp && !afterReset):
 		return true, nil
+	}
+	// A reset host is in Windows setup again, and gets a new hold.
+	if afterReset {
+		return ds.windowsZeroTouchHostUUIDFree(ctx, hostInfo.HardwareUUID, matched.ID)
 	}
 	// Orbit and MDM enrollment create a host with the "never enrolled" sentinel. Only osquery enrollment moves it, so a host that
 	// moved it has been running outside of Windows setup.

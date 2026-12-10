@@ -116,22 +116,22 @@ func testWindowsZeroTouchHoldAtEnrollment(t *testing.T, ds *Datastore) {
 
 	t.Run("a second host with the UUID isn't held", func(t *testing.T) {
 		sharedUUID := uuid.NewString()
-		enrollAs := func(osqueryID string) *fleet.Host {
-			h, err := ds.EnrollOrbit(ctx,
+		enrollAs := func(osqueryID string) (*fleet.Host, error) {
+			return ds.EnrollOrbit(ctx,
 				fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: sharedUUID, OsqueryIdentifier: osqueryID, Platform: "windows"}),
 				fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
 				fleet.WithEnrollOrbitWindowsZeroTouchHold(fleet.WindowsZeroTouchEnrollHoldNew),
 			)
-			require.NoError(t, err)
-			return h
 		}
-		first := enrollAs("zt-first")
-		// As if its hold check ran before the first host was added.
-		second := enrollAs("zt-second")
-		require.NotEqual(t, first.ID, second.ID)
+		first, err := enrollAs("zt-first")
+		require.NoError(t, err)
+		// As if its hold check ran before the first host was added. fleetd enrolls again, and that check refuses the hold.
+		_, err = enrollAs("zt-second")
+		require.Error(t, err)
 		tokenOf(first.ID)
-		_, err := ds.GetWindowsZeroTouchHost(ctx, second.ID)
-		require.True(t, fleet.IsNotFound(err))
+		var hosts int
+		require.NoError(t, ds.writer(ctx).GetContext(ctx, &hosts, `SELECT COUNT(*) FROM hosts WHERE uuid = ?`, sharedUUID))
+		require.Equal(t, 1, hosts)
 	})
 
 	t.Run("a host whose setup ended is held again", func(t *testing.T) {
@@ -562,17 +562,27 @@ func testWindowsZeroTouchHoldAllowed(t *testing.T, ds *Datastore) {
 	token := holdZeroTouchTestHost(t, ds, host.ID)
 	clone = test.NewHost(t, ds, "zt-allowed-clone-later", "", "zt-allowed-clone-later-key", host.UUID, time.Now(), test.WithPlatform("windows"))
 	require.True(t, allowed(*host.OsqueryHostID), "a held host enrolls again during setup, even when another host has its UUID")
+	require.True(t, allowedInfo(fleet.OrbitHostInfo{HardwareUUID: host.UUID, OsqueryIdentifier: *host.OsqueryHostID}, true),
+		"a held host back from a reset, even when another host has its UUID")
 	require.NoError(t, ds.DeleteHost(ctx, clone.ID))
 	acct := newZeroTouchTestIdPAccount(t, ds, "zt-allowed@example.com")
 	signedIn, _, err := ds.SignInWindowsZeroTouchHost(ctx, host.ID, token, acct.UUID)
 	require.NoError(t, err)
 	require.True(t, signedIn)
 	require.True(t, allowed(*host.OsqueryHostID), "a host that's setting up enrolls again during setup")
+	setupClone := test.NewHost(t, ds, "zt-allowed-clone-setup", "", "zt-allowed-clone-setup-key", host.UUID, time.Now(),
+		test.WithPlatform("windows"))
+	require.False(t, allowedInfo(fleet.OrbitHostInfo{HardwareUUID: host.UUID, OsqueryIdentifier: *host.OsqueryHostID}, true),
+		"a host that's setting up, back from a reset, with another host's UUID")
+	require.NoError(t, ds.DeleteHost(ctx, setupClone.ID))
 	_, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted)
 	require.NoError(t, err)
 	require.False(t, allowed(*host.OsqueryHostID), "a host whose setup finished")
 	require.True(t, allowedInfo(fleet.OrbitHostInfo{HardwareUUID: host.UUID, OsqueryIdentifier: *host.OsqueryHostID}, true),
 		"a host whose setup finished, back from a reset")
+	test.NewHost(t, ds, "zt-allowed-clone-reset", "", "zt-allowed-clone-reset-key", host.UUID, time.Now(), test.WithPlatform("windows"))
+	require.False(t, allowedInfo(fleet.OrbitHostInfo{HardwareUUID: host.UUID, OsqueryIdentifier: *host.OsqueryHostID}, true),
+		"a host whose setup finished, back from a reset, with another host's UUID")
 }
 
 func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datastore) {
