@@ -292,6 +292,7 @@ func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
 			svc, _ := newTestService(t, ds, nil, nil)
 			impl := svc.(validationMiddleware).Service.(*Service)
 			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				require.True(t, ctxdb.IsPrimaryRequired(ctx), "the sign-in that started setup may not be on a replica yet")
 				zt := &fleet.WindowsZeroTouchHost{HostID: hostID, Status: tc.status}
 				if tc.signedInAgo > 0 {
 					zt.HoldEndedAt = new(impl.clock.Now().Add(-tc.signedInAgo))

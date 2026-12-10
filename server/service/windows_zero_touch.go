@@ -247,7 +247,8 @@ func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fle
 	if host.Platform != "windows" {
 		return nil, nil
 	}
-	zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	// fleetd asks right after its config shows the sign-in, which a replica may not have yet. Without it, setup would wait for nothing.
+	zt, err := svc.ds.GetWindowsZeroTouchHost(ctxdb.RequirePrimary(ctx, true), host.ID)
 	if err != nil && !fleet.IsNotFound(err) {
 		return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 	}
