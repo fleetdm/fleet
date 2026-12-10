@@ -77,7 +77,7 @@ To check for pending connect requests, perform the following steps:
 
 ### Add LinkedIn connections to CRM
 
-To add the most recent connections from Linkedin to our CRM, follow these steps:
+To add the most recent connections from LinkedIn to our CRM, follow these steps:
   1. Log into the CEO's LinkedIn (if you're not already).
   2. Click "My Network".
   3. Click "Connections".
