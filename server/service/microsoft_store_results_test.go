@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"testing"
+	"time"
 
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
@@ -57,6 +58,9 @@ func newStoreResultEnv(t *testing.T, result *fleet.HostSoftwareInstallerResult) 
 	ds.CountHostStoreAppInstallAttemptsFunc = func(ctx context.Context, hostID, vppAppTeamID, policyID uint) (int, error) {
 		require.Equal(t, storeResultVPPAppTeamID, vppAppTeamID)
 		return 1, nil
+	}
+	ds.CountRecentPolicyStoreAppInstallAttemptsFunc = func(ctx context.Context, hostID, vppAppTeamID uint, window time.Duration) (int, error) {
+		return 0, nil
 	}
 	ds.GetSoftwareTitleDisplayNameFunc = func(ctx context.Context, teamID *uint, titleID uint) (*string, error) {
 		return nil, nil
@@ -185,6 +189,17 @@ func TestMicrosoftStoreInstallResult(t *testing.T) {
 		env := newStoreResultEnv(t, storeInstallResult(new(storeResultPolicyID), nil))
 		env.ds.CountHostStoreAppInstallAttemptsFunc = func(ctx context.Context, hostID, vppAppTeamID, policyID uint) (int, error) {
 			return fleet.MaxPolicyAutomationRetries, nil
+		}
+		env.save(t, 1)
+
+		env.requireOneAppStoreActivity(t, fleet.SoftwareInstallFailed)
+		require.Empty(t, env.requeued)
+	})
+
+	t.Run("policy retries stop at the attempt limit", func(t *testing.T) {
+		env := newStoreResultEnv(t, storeInstallResult(new(storeResultPolicyID), nil))
+		env.ds.CountRecentPolicyStoreAppInstallAttemptsFunc = func(ctx context.Context, hostID, vppAppTeamID uint, window time.Duration) (int, error) {
+			return fleet.MaxPolicyAutomationInstallAttempts, nil
 		}
 		env.save(t, 1)
 
@@ -324,6 +339,9 @@ func TestMicrosoftStorePolicyAutomation(t *testing.T) {
 		ds.GetVPPAppByTeamAndTitleIDFunc = func(ctx context.Context, teamID *uint, titleID, vppAppTeamID uint) (*fleet.VPPApp, error) {
 			return &fleet.VPPApp{TitleID: titleID,
 				AdamID: "9NT1R1C2HH7J", Platform: fleet.WindowsPlatform, AppTeamID: vppAppTeamID}, nil
+		}
+		ds.CountRecentPolicyStoreAppInstallAttemptsFunc = func(ctx context.Context, hostID, vppAppTeamID uint, window time.Duration) (int, error) {
+			return 0, nil
 		}
 		var resets [][]uint
 		ds.ResetPolicyAutomationRetryAttemptsForHostFunc = func(ctx context.Context, hostID uint, policyIDs []uint) error {
