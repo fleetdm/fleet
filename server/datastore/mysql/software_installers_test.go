@@ -10582,4 +10582,13 @@ func testHasSelfServiceIncludesMicrosoftStoreApps(t *testing.T, ds *Datastore) {
 	hasSelfService, err := ds.HasSelfServiceSoftwareInstallers(ctx, "windows", &team.ID)
 	require.NoError(t, err)
 	require.True(t, hasSelfService)
+
+	// another fleet and Unassigned don't see it
+	otherTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "other team"})
+	require.NoError(t, err)
+	for _, teamID := range []*uint{&otherTeam.ID, nil} {
+		hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "windows", teamID)
+		require.NoError(t, err)
+		require.False(t, hasSelfService)
+	}
 }
