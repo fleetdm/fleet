@@ -411,10 +411,11 @@ func TestAuthenticatedUserDatastoreErrors(t *testing.T) {
 func TestLogJSONLeavesOutTheSignInToken(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	resp := fleet.OrbitGetConfigResponse{OrbitConfig: fleet.OrbitConfig{WindowsZeroTouch: &fleet.OrbitWindowsZeroTouch{
+	var resp fleet.OrbitGetConfigResponse
+	resp.WindowsZeroTouch = &fleet.OrbitWindowsZeroTouch{
 		Status:    fleet.WindowsZeroTouchAwaitingSignIn,
 		SignInURL: "https://fleet.example.com/mdm/sso?sign_in_token=the-secret-token",
-	}}}
+	}
 	logJSON(t.Context(), logger, resp, "response")
 	require.Contains(t, logs.String(), "awaiting_sign_in")
 	require.NotContains(t, logs.String(), "the-secret-token")
