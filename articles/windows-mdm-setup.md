@@ -404,7 +404,7 @@ A host is assigned to the default fleet only when it enrolls in MDM before Fleet
 
 _Available in Fleet Premium_
 
-Fleet can read your tenant's Windows Autopilot registry and show every registered device as a **Pending** host before anyone unboxes it. Fleet also records each device's Autopilot group tag and returns it on the hosts API. When a device enrolls, Fleet reuses the pending host instead of creating a second one, and the host keeps the fleet you put it in.
+Fleet can read your tenant's Windows Autopilot devices and show each one as a **Pending** host before anyone unboxes it. This includes devices you set up with Autopilot device preparation (v2). Fleet also records the Autopilot group tag of devices that have one and returns it on the hosts API. When a device enrolls, Fleet reuses the pending host instead of creating a second one, and the host keeps the fleet you put it in.
 
 Fleet reads the registry through the Microsoft Graph API, which needs its own Entra app registration. This is not the same as the tenant IDs and client IDs from [automatic enrollment](#step-2-connect-fleet-to-microsoft-entra-id). Those authorize your Windows hosts to enroll into Fleet. This credential is what Fleet authenticates as when it calls Microsoft.
 
