@@ -1779,6 +1779,30 @@ func TestDirectIngestChromeProfiles(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, ds.ReplaceHostDeviceMappingFuncInvoked)
+
+	t.Run("over the per-host limit", func(t *testing.T) {
+		var got []*fleet.HostDeviceMapping
+		ds.ReplaceHostDeviceMappingFunc = func(ctx context.Context, hostID uint, mapping []*fleet.HostDeviceMapping, source string) error {
+			got = mapping
+			return nil
+		}
+
+		// Reported in reverse order with every email duplicated, so the kept set
+		// must come from sorting and deduplicating, not from the reported order.
+		var rows []map[string]string
+		for i := maxChromeProfileEmailsPerHost + 50; i > 0; i-- {
+			email := fmt.Sprintf("user%04d@example.com", i)
+			rows = append(rows, map[string]string{"email": email}, map[string]string{"email": email})
+		}
+		require.NoError(t, directIngestChromeProfiles(t.Context(), slog.New(slog.DiscardHandler), &host, ds, rows))
+
+		require.Len(t, got, maxChromeProfileEmailsPerHost)
+		for i, m := range got {
+			assert.Equal(t, fmt.Sprintf("user%04d@example.com", i+1), m.Email)
+			assert.Equal(t, host.ID, m.HostID)
+			assert.Equal(t, fleet.DeviceMappingGoogleChromeProfiles, m.Source)
+		}
+	})
 }
 
 func TestDirectIngestBattery(t *testing.T) {

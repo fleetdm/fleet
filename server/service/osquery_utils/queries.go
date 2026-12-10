@@ -2462,12 +2462,32 @@ func parseOSVersion(name string, version string, major string, minor string, pat
 	return osVersion
 }
 
+// Host lists build device_mapping with GROUP_CONCAT, which MySQL truncates at
+// group_concat_max_len (4 MiB) into invalid JSON, so a host must not be able to
+// store an unbounded number of emails.
+const maxChromeProfileEmailsPerHost = 100
+
 func directIngestChromeProfiles(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
-	mapping := make([]*fleet.HostDeviceMapping, 0, len(rows))
+	emails := make([]string, 0, len(rows))
 	for _, row := range rows {
+		emails = append(emails, row["email"])
+	}
+	if len(emails) > maxChromeProfileEmailsPerHost {
+		// Sorted so the kept subset is stable across check-ins instead of churning host_emails.
+		slices.Sort(emails)
+		emails = slices.Compact(emails)
+		if len(emails) > maxChromeProfileEmailsPerHost {
+			logger.WarnContext(ctx, "ignoring Chrome profile emails over the per-host limit",
+				"host.id", host.ID, "reported", len(emails), "limit", maxChromeProfileEmailsPerHost)
+			emails = emails[:maxChromeProfileEmailsPerHost]
+		}
+	}
+
+	mapping := make([]*fleet.HostDeviceMapping, 0, len(emails))
+	for _, email := range emails {
 		mapping = append(mapping, &fleet.HostDeviceMapping{
 			HostID: host.ID,
-			Email:  row["email"],
+			Email:  email,
 			Source: fleet.DeviceMappingGoogleChromeProfiles,
 		})
 	}

@@ -1,0 +1,1 @@
+- Limited the number of Chrome profile emails Fleet stores per host to 100, so listing hosts with device mapping no longer fails or returns a partial list when a host reports more.
