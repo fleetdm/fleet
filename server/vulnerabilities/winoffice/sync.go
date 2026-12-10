@@ -7,13 +7,17 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/io"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 )
 
 // SyncFromGithub keeps the local Windows Office bulletin in sync with the one published in Github.
 func SyncFromGithub(ctx context.Context, dstDir string) error {
 	client := fleethttp.NewGithubClient()
-	rep := github.NewClient(client).Repositories
+	ghClient, err := github.NewClient(github.WithHTTPClient(client))
+	if err != nil {
+		return fmt.Errorf("winoffice: creating github client: %w", err)
+	}
+	rep := ghClient.Repositories
 
 	gh := io.NewGitHubClient(client, rep, dstDir)
 	fs := io.NewFSClient(dstDir)
