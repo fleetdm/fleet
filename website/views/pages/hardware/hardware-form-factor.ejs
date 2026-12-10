@@ -22,7 +22,7 @@
         <div purpose="section-body">
           <div purpose="cards">
             <% productLineCards.forEach((productLineCard, cardIndex)=>{ %>
-            <a purpose="card" href="<%= productLineCard.url %>" <% if (cardIndex >= 12) { %>v-if="showAllProductLines"<% } %>>
+            <a purpose="card" href="<%= productLineCard.url %>" v-if="showAllProductLines || <%= cardIndex %> < 12">
               <div purpose="card-frame"><% if (productLineCard.drawingUrl) { %><img purpose="card-drawing" src="<%= productLineCard.drawingUrl %>" alt=""><% } %></div>
               <span purpose="card-text">
                 <span purpose="card-name"><%= productLineCard.name %></span>
