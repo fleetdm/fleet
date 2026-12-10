@@ -14,13 +14,13 @@
 
 Ask how patching is going and most teams can tell you who's behind right now. Far fewer can tell you how long the last macOS update took to reach 90% of their computers, or which apps always lag.
 
-That second number is the one that matters when a serious vulnerability lands. Fleet already sees every version on every computer. The Patch velocity dashboard adds the clock.
+That second number is the one that matters when a serious vulnerability lands. Fleet already collects every version on every computer. The Patch velocity dashboard adds the clock.
 
 ## "Who's behind" isn't enough
 
 A snapshot of who's behind hides the pattern underneath it. A fleet that's 95% current on a Tuesday might have taken three weeks to get there, and the next urgent fix will take three weeks too.
 
-Akira Okamoto, director of IT infrastructure at Veeva, described the gap at Fleet's Virtual Summit:
+Akira Okamoto, director of IT infrastructure at Veeva Systems, described the gap at Fleet's Virtual Summit:
 
 <div purpose="attribution-quote">
 
@@ -28,7 +28,7 @@ Akira Okamoto, director of IT infrastructure at Veeva, described the gap at Flee
 
 **Akira Okamoto**
 
-Director of IT Infrastructure, Veeva
+Director of IT Infrastructure, Veeva Systems
 </div>
 
 ## Where the clock starts and stops
@@ -62,7 +62,7 @@ Below the curve, an app-by-app table shows the share of installs on the newest v
 
 Every rollout has a tail, and it's usually the same few computers. The dashboard lists the ones behind on the most apps and the ones slowest to apply updates over the last 30 days.
 
-It's a pattern to chase, not a verdict. Most of the time the cause is a laptop that spent a week offline or a restart someone kept putting off. Dustin Davis, who leads client platform engineering at Pinterest, described how fast the expectations have moved:
+It's a pattern to chase, not a verdict. Most of the time the cause is a laptop that spent a week offline or a restart someone kept putting off. Dustin Davis, senior manager of IT platform engineering at Pinterest, described how fast the expectations have moved for Chrome's relaunch policy:
 
 <div purpose="attribution-quote">
 
@@ -70,10 +70,12 @@ It's a pattern to chase, not a verdict. Most of the time the cause is a laptop t
 
 **Dustin Davis**
 
-Pinterest, on Chrome's relaunch policy
+Senior Manager, IT Platform Engineering, Pinterest
 </div>
 
-John Marcante, CIO in residence at Deloitte, put the target plainly: "The ability to patch and remediate in minutes rather than days, because honestly, days are too long today."
+John Marcante, US CIO at Deloitte, put the target plainly: "The ability to patch and remediate in minutes rather than days, because honestly, days are too long today."
+
+The dashboard shows the pattern across every rollout. When an urgent fix ships and you need to know who has it right now, ask Fleet in Teams or Slack through [Fleet's MCP server](/guides/claude-in-slack-and-teams), for example "Which Macs aren't on the latest macOS yet?", or check the software and OS pages in Fleet.
 
 ## Honest numbers by design
 
@@ -87,7 +89,7 @@ The next urgent patch is coming. Knowing how long the last ten took, and which c
 
 ## See it live
 
-- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Patch velocity and the other eight dashboards.
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Patch velocity and the other eight dashboards. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow instead.
 - **Get a demo:** [Talk to us](/contact) about patching macOS, Windows, and Linux with Fleet.
 
 *This is day 4 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: every AI tool, MCP server, and risky setting on your computers.*
