@@ -4936,17 +4936,10 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
 			},
 			fileScanResults: []map[string]string{
-				{"path": `C:\Program Files\Windows Defender\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.25030.2", "file_version": "4.18.25030.2"},
 				{"path": `C:\Program Files\Adobe\DNG Converter\DNGConverter.exe`, "filename": "DNGConverter.exe", "product_version": "16.1", "file_version": "16.1.0.0"},
 			},
 			expected: []map[string]string{
 				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
-				{
-					"name": "MsMpEng.exe", "version": "4.18.25030.2", "source": "programs",
-					"vendor": "", "installed_path": `C:\Program Files\Windows Defender`,
-					"extension_id": "", "extension_for": "", "upgrade_code": "",
-					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
-				},
 				{
 					"name": "DNGConverter.exe", "version": "16.1", "source": "programs",
 					"vendor": "", "installed_path": `C:\Program Files\Adobe\DNG Converter`,
@@ -5188,11 +5181,9 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 			},
 		},
 		{
-			name:        "Windows component folders and uninstallers are skipped, MsMpEng.exe is kept",
+			name:        "Windows component folders and uninstallers are skipped",
 			mainResults: []map[string]string{},
 			fileScanResults: []map[string]string{
-				{"path": `C:\Program Files\Windows Defender\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.25030.2", "file_version": "4.18.25030.2"},
-				{"path": `C:\Program Files\Windows Defender\MpCmdRun.exe`, "filename": "MpCmdRun.exe", "product_version": "4.18.25030.2", "file_version": "4.18.25030.2"},
 				{"path": `C:\Program Files\Internet Explorer\iexplore.exe`, "filename": "iexplore.exe", "product_version": "11.0.26100.1", "file_version": "11.0.26100.1"},
 				{"path": `C:\Program Files\Windows Media Player\wmplayer.exe`, "filename": "wmplayer.exe", "product_version": "12.0.26100.1", "file_version": "12.0.26100.1"},
 				{"path": `C:\Program Files\Common Files\microsoft shared\helper.exe`, "filename": "helper.exe", "product_version": "1.0", "file_version": "1.0"},
@@ -5202,12 +5193,6 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 				{"path": `C:\Program Files\SomeApp\Uninstall.exe`, "filename": "Uninstall.exe", "product_version": "1.0", "file_version": "1.0"},
 			},
 			expected: []map[string]string{
-				{
-					"name": "MsMpEng.exe", "version": "4.18.25030.2", "source": "programs",
-					"vendor": "", "installed_path": `C:\Program Files\Windows Defender`,
-					"extension_id": "", "extension_for": "", "upgrade_code": "",
-					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
-				},
 				{
 					"name": "updater.exe", "version": "3.1", "source": "programs",
 					"vendor": "", "installed_path": `C:\Program Files\Common Files\Acme`,

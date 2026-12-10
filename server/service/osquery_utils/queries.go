@@ -2207,7 +2207,6 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 type programFilesScanExclusion struct {
 	dir        string // folder under Program Files, lowercase
 	filePrefix string // file name prefix, lowercase
-	except     string // file name that is still reported, lowercase
 }
 
 var programFilesScanExclusions = []programFilesScanExclusion{
@@ -2215,8 +2214,6 @@ var programFilesScanExclusions = []programFilesScanExclusion{
 
 	// Folders Windows itself installs under Program Files. Their executables are parts of the OS.
 	{dir: `internet explorer`},
-	// MsMpEng.exe stands for Windows Defender, which has no uninstall entry.
-	{dir: `windows defender`, except: "msmpeng.exe"},
 	{dir: `windows defender advanced threat protection`},
 	{dir: `windows mail`},
 	{dir: `windows media player`},
@@ -2247,9 +2244,6 @@ func skipProgramFilesScanExe(filename string, dirs []string) bool {
 			continue
 		}
 		if !strings.HasPrefix(filename, rule.filePrefix) {
-			continue
-		}
-		if rule.except != "" && filename == rule.except {
 			continue
 		}
 		return true
