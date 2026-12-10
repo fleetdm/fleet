@@ -144,13 +144,15 @@ func NewPKCSReqUndecryptableBy(caCert *x509.Certificate) (*smallstepscep.PKIMess
 
 // certWithSameIssuerAndSerialAs returns a certificate that PKCS#7 recipient
 // matching cannot tell apart from caCert, but whose RSA public key belongs to a
-// throwaway private key that is discarded.
+// throwaway private key that is discarded. The key is one bit shorter than
+// caCert's, so anything encrypted to it is below caCert's modulus and reaches
+// the RSA decryption itself instead of failing its range check.
 func certWithSameIssuerAndSerialAs(caCert *x509.Certificate) (*x509.Certificate, error) {
 	keyBits := 2048
 	if pub, ok := caCert.PublicKey.(*rsa.PublicKey); ok {
 		keyBits = pub.N.BitLen()
 	}
-	key, err := rsa.GenerateKey(cryptorand.Reader, keyBits)
+	key, err := rsa.GenerateKey(cryptorand.Reader, keyBits-1)
 	if err != nil {
 		return nil, err
 	}
