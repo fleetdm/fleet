@@ -33,6 +33,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
 	"github.com/fleetdm/fleet/v4/server/ptr"
@@ -9864,8 +9865,11 @@ func testHostsLoadHostByDeviceAuthTokenFastFail(t *testing.T, ds *Datastore) {
 	// Re-issue a non-expired token so the next case can target the race
 	// window between the pre-check and the host-details query.
 	const liveToken = "ff-live-token" //nolint:gosec // G101 false positive, test fixture
+	liveTokenEncrypted, err := fleetcrypto.Encrypt([]byte(liveToken), ds.serverPrivateKey)
+	require.NoError(t, err)
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(ctx, `UPDATE host_device_auth SET token = ?, previous_token = NULL, updated_at = NOW() WHERE host_id = ?`, liveToken, host.ID)
+		_, err := q.ExecContext(ctx, `UPDATE host_device_auth SET token_hash = ?, token_encrypted = ?, previous_token_hash = NULL, updated_at = NOW() WHERE host_id = ?`,
+			fleetcrypto.HashToken(liveToken), liveTokenEncrypted, host.ID)
 		return err
 	})
 
@@ -10004,11 +10008,11 @@ func testHostsSetOrUpdateDeviceAuthToken(t *testing.T, ds *Datastore) {
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 
 	// verify previous_token is NULL in the database
-	var previousToken *string
+	var previousTokenHash []byte
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(t.Context(), q, &previousToken, `SELECT previous_token FROM host_device_auth WHERE host_id = ?`, host.ID)
+		return sqlx.GetContext(t.Context(), q, &previousTokenHash, `SELECT previous_token_hash FROM host_device_auth WHERE host_id = ?`, host.ID)
 	})
-	require.Nil(t, previousToken)
+	require.Nil(t, previousTokenHash)
 }
 
 func testHostsGetDeviceAuthToken(t *testing.T, ds *Datastore) {
@@ -10070,6 +10074,18 @@ func testHostsGetDeviceAuthToken(t *testing.T, ds *Datastore) {
 	_, err = ds.GetDeviceAuthToken(context.Background(), 99)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
+
+	// A copy that won't decrypt is an error, not a missing token, so callers don't mint a replacement.
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(t.Context(), `UPDATE host_device_auth SET token_encrypted = 'corrupt' WHERE host_id = ?`, host.ID)
+		return err
+	})
+	_, err = ds.GetDeviceAuthToken(t.Context(), host.ID)
+	require.Error(t, err)
+	require.False(t, fleet.IsNotFound(err))
+	_, err = ds.GetDeviceAuthTokenIfFresh(t.Context(), host.ID, time.Hour)
+	require.Error(t, err)
+	require.False(t, fleet.IsNotFound(err))
 }
 
 func testOSVersions(t *testing.T, ds *Datastore) {

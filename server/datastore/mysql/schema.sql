@@ -917,14 +917,15 @@ CREATE TABLE `host_dep_assignments` (
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `host_device_auth` (
   `host_id` int unsigned NOT NULL,
-  `token` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  `previous_token` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL,
+  `token_hash` binary(32) NOT NULL,
+  `token_encrypted` varbinary(512) NOT NULL,
+  `previous_token_hash` binary(32) DEFAULT NULL,
   PRIMARY KEY (`host_id`),
-  UNIQUE KEY `idx_host_device_auth_token` (`token`),
-  KEY `idx_host_device_auth_previous_token` (`previous_token`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  UNIQUE KEY `idx_host_device_auth_token_hash` (`token_hash`),
+  KEY `idx_host_device_auth_previous_token_hash` (`previous_token_hash`)
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;

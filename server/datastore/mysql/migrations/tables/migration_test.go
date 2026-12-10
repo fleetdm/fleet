@@ -55,6 +55,9 @@ func getTestAddress() string {
 }
 
 func newDBConnForTests(t *testing.T) *sqlx.DB {
+	// Fleet requires a private key to run migrations; some of them encrypt with it.
+	SetServerPrivateKey(testMigrationServerPrivateKey)
+
 	db, err := sqlx.Open(
 		"mysql",
 		fmt.Sprintf("%s:%s@tcp(%s)/?charset=utf8mb4&parseTime=true&loc=UTC&multiStatements=true", testUsername, testPassword, testAddress),
@@ -93,6 +96,8 @@ func getMigrationVersion(t *testing.T) int64 {
 	require.NoError(t, err)
 	return int64(v)
 }
+
+const testMigrationServerPrivateKey = "0123456789abcdef0123456789abcdef"
 
 // applyUpToPrev will allocate a testing DB connection and apply
 // migrations up to, not including, the migration specified in the test name.

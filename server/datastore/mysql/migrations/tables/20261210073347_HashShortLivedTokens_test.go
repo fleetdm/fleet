@@ -33,7 +33,7 @@ func TestUp_20261210073347(t *testing.T) {
 		{"mdm_apple_dep_enrollment_challenges", "challenge", "dep-challenge"},
 	} {
 		var hashes [][]byte
-		require.NoError(t, db.Select(&hashes, `SELECT `+tc.column+`_hash FROM `+tc.table)) //nolint:gosec // constants
+		require.NoError(t, db.Select(&hashes, `SELECT `+tc.column+`_hash FROM `+tc.table))
 		require.Equal(t, [][]byte{fleetcrypto.HashToken(tc.token)}, hashes, tc.table)
 
 		var cleartextColumns int
