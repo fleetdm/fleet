@@ -75,7 +75,7 @@ This activity contains the following fields:
 - [mdm_enrolled](#mdm-enrolled)
 - [mdm_unenrolled](#mdm-unenrolled)
 - [read_host_disk_encryption_key](#read-host-disk-encryption-key)
-- [viewed_host_recovery_lock_password](#viewed-host-recovery-lock-password)
+- [read_host_recovery_lock_password](#read-host-recovery-lock-password)
 - [retrieved_host_my_device_url](#retrieved-host-my-device-url)
 - [set_host_recovery_lock_password](#set-host-recovery-lock-password)
 - [created_managed_local_account](#created-managed-local-account)
@@ -190,7 +190,7 @@ This activity contains the following fields:
 }
 ```
 
-### viewed_host_recovery_lock_password
+### read_host_recovery_lock_password
 
 Generated when a user views the Recovery Lock password for a host.
 
@@ -299,7 +299,7 @@ Generated when a user sends a request to lock a host.
 This activity contains the following fields:
 - "host_id": ID of the host.
 - "host_display_name": Display name of the host.
-- "view_pin": Whether lock PIN was viewed (for Apple devices).
+- "view_pin": Whether lock PIN was viewed (for Apple and Android devices).
 
 #### Example
 
@@ -313,7 +313,7 @@ This activity contains the following fields:
 
 ### unlocked_host
 
-Generated when a user sends a request to unlock a host.
+Generated when a user sends a request to unlock a host. For macOS and Android hosts, Fleet doesn't send an unlock command, so this activity is generated when a user views the host's unlock PIN.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -985,7 +985,7 @@ This activity contains the following fields:
 - "host_id": ID of the host.
 - "host_display_name": Display name of the host.
 - "patch_notification_uuid": ID of the patch notification.
-- "software_titles": Names of the software that will be patched.
+- "software": Software titles included in the notification. Each entry has `title` (raw name), `title_id`, and `display_name` (set only when an admin picked a per-team override).
 - "policy_ids": IDs of the patch policies that triggered the notification.
 - "time_before": Seconds between the notification and the scheduled install.
 - "install_at": When the install is scheduled to start. `null` if the notification wasn't displayed.
@@ -1000,7 +1000,10 @@ This activity contains the following fields:
   "host_id": 1,
   "host_display_name": "Anna's MacBook Pro",
   "patch_notification_uuid": "ece8d99d-4313-446a-9af2-e152cd1bad1e",
-  "software_titles": ["Firefox.app"],
+  "software": [
+    { "title": "1Password", "title_id": 42, "display_name": "1Password 8" },
+    { "title": "Slack", "title_id": 57 }
+  ],
   "policy_ids": [1337],
   "time_before": 3600,
   "install_at": "2026-10-02T09:00:00Z",
@@ -1040,7 +1043,7 @@ This activity contains the following fields:
 
 ### installed_all_self_service_software
 
-Generated when an end user clicks **Install all** on the **My device > Self-service** page. A separate [`installed_software`](#installed_software) activity is also generated for each queued title.
+Generated when an end user clicks **Install all** on the **My device > Self-service** page. A separate [`installed_software`](#installed-software) activity is also generated for each queued title.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -1077,7 +1080,7 @@ This activity contains the following fields:
 - "install_uuid": ID of the Microsoft Store app installation. Only present for Microsoft Store apps.
 - "policy_id": ID of the policy whose failure triggered the install. Null if no associated policy.
 - "policy_name": Name of the policy whose failure triggered the install. Null if no associated policy.
-- "host_platform": Platform of the host (e.g., "darwin", "ios", "ipados", "android", "windows").
+- "host_platform": Platform of the host (e.g., "darwin", "ios", "ipados", "tvos", "android", "windows").
 - "from_setup_experience": Whether the app was installed as part of the setup experience.
 - "from_auto_update": Whether the app was installed by an automatic update.
 - "failure_reason": Reason the installation failed before reaching the device (e.g. an unresolvable Fleet variable in the managed app configuration). Only present when "status" is "failed_install" and Fleet failed the install pre-flight; omitted otherwise.
@@ -1189,7 +1192,7 @@ This activity contains the following fields:
 - "software_display_name": Custom display name of the software, if one is set. Omitted otherwise.
 - "software_title_id": ID of the software title.
 - "from_setup_experience": Whether the install was part of the setup experience.
-- "host_platform": Platform of the host (e.g., "darwin", "ios", "ipados", "android", "windows").
+- "host_platform": Platform of the host (e.g., "darwin", "ios", "ipados", "tvos", "android", "windows").
 - "version_name": Name of the app version whose install was canceled. Omitted when the version was deleted.
 
 #### Example

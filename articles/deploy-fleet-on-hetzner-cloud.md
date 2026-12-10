@@ -174,6 +174,7 @@ echo 'FLEET_SERVER_ADDRESS=127.0.0.1:8080' >> /etc/fleet/fleet.env
 echo 'FLEET_MYSQL_ADDRESS=localhost:3306' >> /etc/fleet/fleet.env
 echo 'FLEET_REDIS_ADDRESS=localhost:6379' >> /etc/fleet/fleet.env
 echo 'FLEET_SERVER_TLS=false' >> /etc/fleet/fleet.env
+echo "FLEET_SERVER_PRIVATE_KEY=$(openssl rand -base64 32)" >> /etc/fleet/fleet.env
 
 cat <<EOF > /etc/systemd/system/fleet.service
 [Unit]
@@ -323,7 +324,7 @@ mv fleetctl_v4.15.0_linux/fleetctl /usr/bin/fleetctl
 ### (after the Fleet instance is running, you'll get a command like the one below to run on hosts)
 ### $ fleetctl package --type=deb --fleet-url=https://fleet.vadosware.io --enroll-secret=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 ### (Running the command above produces a .DEB package you can install like the example below)
-### $ apt install /root/fleet-osquery_0.0.13_amd64.deb
+### $ apt install /root/fleet-linux-amd64.deb
 ### (After this, you should be able to see your new machine on the fleet instance! 🎉)
 ```
 
@@ -577,6 +578,7 @@ echo 'FLEET_SERVER_ADDRESS=127.0.0.1:8080' >> /etc/fleet/fleet.env
 echo 'FLEET_MYSQL_ADDRESS=localhost:3306' >> /etc/fleet/fleet.env
 echo 'FLEET_REDIS_ADDRESS=localhost:6379' >> /etc/fleet/fleet.env
 echo 'FLEET_SERVER_TLS=false' >> /etc/fleet/fleet.env
+echo "FLEET_SERVER_PRIVATE_KEY=$(openssl rand -base64 32)" >> /etc/fleet/fleet.env
 ```
 
 We can set up Fleet to run like so:
