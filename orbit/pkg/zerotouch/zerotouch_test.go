@@ -519,12 +519,14 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 	h.toSignIn()
 	h.step()
 	require.Equal(t, PhaseSignIn, h.phase(), "no answer from Fleet yet: the gate stays")
+	require.False(t, h.runner.SignInScreenReleased())
 
 	// Fleet answered without zero-touch config: the fleet doesn't have it on, so the gate comes down.
 	require.NoError(t, h.runner.Run(&fleet.OrbitConfig{}))
 	h.sys.enrollmentID = "ENROLLMENT-1"
 	h.step()
 	require.Equal(t, PhaseDone, h.phase())
+	require.True(t, h.runner.SignInScreenReleased())
 	require.True(t, h.step(), "finished without moving the enrollment, which Fleet would refuse")
 	require.True(t, h.sys.removed)
 	require.Empty(t, h.client.results)
@@ -1258,6 +1260,7 @@ func TestRunnerEndEarlyRestartsFleetd(t *testing.T) {
 			}
 			h.step()
 			require.Equal(t, PhaseDone, h.phase())
+			require.True(t, h.runner.SignInScreenReleased())
 
 			// A restart before the cleanup keeps the reason, and Fleet still isn't told setup completed.
 			h.runner = h.newRunner()

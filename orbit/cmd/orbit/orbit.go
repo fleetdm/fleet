@@ -1792,15 +1792,8 @@ func orbitAction(c *cli.Context) error {
 	// both race.
 	gateOsquery := func(_ string, s subSystem) subSystem { return s }
 	if windowsZeroTouch && zeroTouchRunner != nil {
-		nodeKeyPath := filepath.Join(c.String("root-dir"), constant.OrbitNodeKeyFileName)
-		ready := func() bool {
-			if orbitClient.Enrolled() || zeroTouchRunner.SignInScreenReleased() {
-				return true
-			}
-			// Enrolled before a restart.
-			info, err := os.Stat(nodeKeyPath)
-			return err == nil && info.Size() > 0
-		}
+		ready := zeroTouchOsqueryReady(filepath.Join(c.String("root-dir"), constant.OrbitNodeKeyFileName),
+			orbitClient.Enrolled, zeroTouchRunner.SignInScreenReleased)
 		gateOsquery = func(name string, s subSystem) subSystem { return newGatedSubsystem(name, s, ready, time.Second) }
 	}
 	addSubsystem(&g, "osqueryd runner", gateOsquery("osqueryd runner", r))
