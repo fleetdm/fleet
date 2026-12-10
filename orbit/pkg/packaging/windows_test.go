@@ -2,10 +2,13 @@ package packaging
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -117,4 +120,32 @@ func TestDownloadAndExtractZip(t *testing.T) {
 	assert.FileExists(t, filepath.Join(path, "heat.exe"))
 	assert.FileExists(t, filepath.Join(path, "candle.exe"))
 	assert.FileExists(t, filepath.Join(path, "light.exe"))
+}
+
+func TestWindowsUpdateTargets(t *testing.T) {
+	amd64, arm64 := maps.Clone(update.WindowsTargets), maps.Clone(update.WindowsArm64Targets)
+
+	regular := windowsUpdateTargets(Options{Architecture: ArchAmd64, OrbitChannel: "stable", OsquerydChannel: "stable"})
+	assert.NotContains(t, regular, update.WindowsSignInTargetName)
+	assert.NotContains(t, regular, constant.DesktopTUFTargetName)
+
+	zeroTouch := windowsUpdateTargets(Options{
+		Architecture: ArchAmd64, WindowsZeroTouch: true, Desktop: true,
+		OrbitChannel: "edge", OsquerydChannel: "1.2.3", DesktopChannel: "edge",
+	})
+	assert.Equal(t, update.WindowsSignInTarget, zeroTouch[update.WindowsSignInTargetName])
+	assert.Equal(t, "edge", zeroTouch[constant.OrbitTUFTargetName].Channel)
+	assert.Equal(t, "1.2.3", zeroTouch[constant.OsqueryTUFTargetName].Channel)
+	assert.Equal(t, "edge", zeroTouch[constant.DesktopTUFTargetName].Channel)
+
+	arm := windowsUpdateTargets(Options{
+		Architecture: ArchArm64, WindowsZeroTouch: true, OrbitChannel: "stable", OsquerydChannel: "stable",
+	})
+	assert.Equal(t, update.WindowsSignInArm64Target, arm[update.WindowsSignInTargetName])
+	assert.Equal(t, update.WindowsArm64Targets[constant.OrbitTUFTargetName].Platform, arm[constant.OrbitTUFTargetName].Platform)
+
+	// A second package built by the same process starts from the defaults.
+	assert.Equal(t, amd64, update.WindowsTargets)
+	assert.Equal(t, arm64, update.WindowsArm64Targets)
+	assert.NotContains(t, windowsUpdateTargets(Options{Architecture: ArchAmd64}), update.WindowsSignInTargetName)
 }

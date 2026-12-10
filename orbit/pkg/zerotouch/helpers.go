@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 )
 
@@ -30,7 +31,7 @@ var reservedUsernames = map[string]struct{}{
 }
 
 // ViewAccountName is the hidden low-privilege account that runs the sign-in screen's web view.
-const ViewAccountName = "_fleetsignin"
+const ViewAccountName = constant.WindowsSignInViewAccountName
 
 // SetupAccountName and SetupAccountDescription identify the local account that the zero-touch unattend.xml creates, because
 // Windows setup skips its account page only when the answer file creates one. fleetd retires it: it changes its password
