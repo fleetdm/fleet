@@ -9816,9 +9816,9 @@ Installs a self-service (opt-in) configuration profile on the host. Fleet queues
 
 #### Parameters
 
-| Name | Type | In | Description |
-| ---- | ---- | -- | ----------- |
-| token   | string | path | **Required.** The host's [Fleet Desktop token](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop). |
+| Name           | Type.  | In     | Description |
+| ----           | ----   | --     | ----------- |
+| token          | string | path   | **Required.** The host's [Fleet Desktop token](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop). For macOS, this is a random UUID that rotates hourly. For iOS and iPadOS, this is the host's hardware UUID. |
 | profile_uuid   | string | path | **Required.** The UUID of the self-service configuration profile to install. |
 
 #### Example
@@ -9843,9 +9843,9 @@ Removes a self-service (opt-in) configuration profile from the host. Fleet queue
 
 #### Parameters
 
-| Name | Type | In | Description |
-| ---- | ---- | -- | ----------- |
-| token   | string | path | **Required.** The host's [Fleet Desktop token](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop). |
+| Name           | Type.  | In     | Description |
+| ----           | ----   | --     | ----------- |
+| token          | string | path   | **Required.** The host's [Fleet Desktop token](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop). For macOS, this is a random UUID that rotates hourly. For iOS and iPadOS, this is the host's hardware UUID. |
 | profile_uuid   | string | path | **Required.** The UUID of the self-service configuration profile to uninstall. |
 
 #### Example
