@@ -118,15 +118,16 @@ func TestJiraRun(t *testing.T) {
 		{
 			"vuln free",
 			fleet.TierFree,
-			`{"vulnerability":{"cve":"CVE-1234-5678"}}`,
+			`{"vulnerability":{"cve":"CVE-1234-5678","cve_published":"2012-04-23T18:25:43.511Z"}}`,
 			`"summary":"Vulnerability CVE-1234-5678 detected on 1 host(s)"`,
 			[]string{
+				"https://nvd.nist.gov/vuln/detail/CVE-1234-5678",
 				"Affected hosts:",
 				"https://fleetdm.com/hosts/1",
 				"** /some/path/1",
 				"** /some/path/2",
 			},
-			"Probability of exploit",
+			"Published (reported by",
 		},
 		{
 			"vuln with scores free",
@@ -194,8 +195,25 @@ func TestJiraRun(t *testing.T) {
 				"** /some/path/1",
 				"** /some/path/2",
 				"Published (reported by [NVD|https://nvd.nist.gov/]): 2012-04-23",
+				"https://nvd.nist.gov/vuln/detail/CVE-1234-5678",
 			},
 			"",
+		},
+		{
+			"vuln premium without NVD record",
+			fleet.TierPremium,
+			`{"vulnerability":{"cve":"CVE-1234-5678","epss_probability":3.4}}`,
+			`"summary":"Vulnerability CVE-1234-5678 detected on 1 host(s)"`,
+			[]string{"Affected hosts:"},
+			"nvd.nist.gov/vuln/detail",
+		},
+		{
+			"vuln free without NVD record",
+			fleet.TierFree,
+			`{"vulnerability":{"cve":"CVE-1234-5678"}}`,
+			`"summary":"Vulnerability CVE-1234-5678 detected on 1 host(s)"`,
+			[]string{"Affected hosts:"},
+			"nvd.nist.gov/vuln/detail",
 		},
 	}
 

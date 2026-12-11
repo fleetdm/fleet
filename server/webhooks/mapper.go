@@ -76,7 +76,7 @@ func (m *Mapper) GetPayload(
 ) WebhookPayload {
 	return WebhookPayload{
 		CVE:   cve,
-		Link:  fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", cve),
+		Link:  fleet.NVDDetailsLink(cve, meta.Published),
 		Hosts: m.getHostPayloadPart(hostBaseURL, hosts),
 	}
 }

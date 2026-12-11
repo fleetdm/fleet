@@ -21,6 +21,16 @@ type CVE struct {
 	ResolvedInVersion **string    `json:"resolved_in_version,omitempty" db:"resolved_in_version"`
 }
 
+// NVDDetailsLink returns the NVD page for cve, or "" when NVD hasn't published
+// it: other sources match CVEs NVD has no record of, and their NVD page is
+// "CVE ID Not Found".
+func NVDDetailsLink(cve string, published *time.Time) string {
+	if published == nil {
+		return ""
+	}
+	return "https://nvd.nist.gov/vuln/detail/" + cve
+}
+
 type CVEMeta struct {
 	CVE string `db:"cve" json:"cve"`
 	// CVSSScore is the Common Vulnerability Scoring System (CVSS) base score v3. The base score ranges from 0 - 10 and
@@ -142,6 +152,9 @@ type VulnerabilityWithMetadata struct {
 	HostsCountUpdatedAt time.Time           `db:"hosts_count_updated_at" json:"hosts_count_updated_at"`
 	CreatedAt           time.Time           `db:"created_at" json:"created_at"`
 	Source              VulnerabilitySource `db:"source" json:"-"`
+	// NVDPublished is read on every tier to build DetailsLink; CVEPublished is
+	// the Premium-only field returned to clients.
+	NVDPublished *time.Time `db:"nvd_published" json:"-"`
 }
 
 // OSVulnerabilitiesWithCount holds vulnerabilities and their total count for an OS version.

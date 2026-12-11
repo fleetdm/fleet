@@ -972,6 +972,8 @@ type Datastore interface {
 	HostsByCVE(ctx context.Context, cve string) ([]HostVulnerabilitySummary, error)
 	InsertCVEMeta(ctx context.Context, cveMeta []CVEMeta) error
 	ListCVEs(ctx context.Context, maxAge time.Duration) ([]CVEMeta, error)
+	// ListPublishedCVEs returns the CVE and published date of each of cves that NVD has published.
+	ListPublishedCVEs(ctx context.Context, cves []string) ([]CVEMeta, error)
 
 	ListHostSoftware(ctx context.Context, host *Host, opts HostSoftwareTitleListOptions) ([]*HostSoftwareWithInstaller, *PaginationMetadata, error)
 

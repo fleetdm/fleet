@@ -137,6 +137,7 @@ func testListVulnerabilities(t *testing.T, ds *Datastore) {
 		"CVE-2020-1234": {
 			CVE: fleet.CVE{
 				CVE:              "CVE-2020-1234",
+				DetailsLink:      "https://nvd.nist.gov/vuln/detail/CVE-2020-1234",
 				CVSSScore:        ptr.Float64Ptr(7.5),
 				EPSSProbability:  ptr.Float64Ptr(0.5),
 				CISAKnownExploit: ptr.BoolPtr(true),
@@ -167,10 +168,10 @@ func testListVulnerabilities(t *testing.T, ds *Datastore) {
 		require.Equal(t, expectedVuln.HostsCount, vuln.HostsCount)
 	}
 
-	// Test Fleet Free
+	// Test Fleet Free: the NVD link still depends on the published date.
 	expected = map[string]fleet.VulnerabilityWithMetadata{
 		"CVE-2020-1234": {
-			CVE:        fleet.CVE{CVE: "CVE-2020-1234"},
+			CVE:        fleet.CVE{CVE: "CVE-2020-1234", DetailsLink: "https://nvd.nist.gov/vuln/detail/CVE-2020-1234"},
 			HostsCount: 10,
 			Source:     fleet.MSRCSource,
 		},
@@ -261,7 +262,8 @@ func testVulnerabilityWithOS(t *testing.T, ds *Datastore) {
 
 	expected := fleet.VulnerabilityWithMetadata{
 		CVE: fleet.CVE{
-			CVE: "CVE-2020-1234",
+			CVE:         "CVE-2020-1234",
+			DetailsLink: "https://nvd.nist.gov/vuln/detail/CVE-2020-1234",
 		},
 		HostsCount: 10,
 		Source:     fleet.MSRCSource,
@@ -303,6 +305,7 @@ func testVulnerabilityWithOS(t *testing.T, ds *Datastore) {
 	expected = fleet.VulnerabilityWithMetadata{
 		CVE: fleet.CVE{
 			CVE:              "CVE-2020-1234",
+			DetailsLink:      "https://nvd.nist.gov/vuln/detail/CVE-2020-1234",
 			CVSSScore:        ptr.Float64Ptr(7.5),
 			EPSSProbability:  ptr.Float64Ptr(0.5),
 			CISAKnownExploit: ptr.BoolPtr(true),
@@ -399,7 +402,8 @@ func testVulnerabilityWithSoftware(t *testing.T, ds *Datastore) {
 	// No CVSSScores
 	expected := fleet.VulnerabilityWithMetadata{
 		CVE: fleet.CVE{
-			CVE: "CVE-2020-1234",
+			CVE:         "CVE-2020-1234",
+			DetailsLink: "https://nvd.nist.gov/vuln/detail/CVE-2020-1234",
 		},
 		HostsCount: 10,
 		Source:     fleet.NVDSource,
@@ -442,6 +446,7 @@ func testVulnerabilityWithSoftware(t *testing.T, ds *Datastore) {
 	expected = fleet.VulnerabilityWithMetadata{
 		CVE: fleet.CVE{
 			CVE:              "CVE-2020-1234",
+			DetailsLink:      "https://nvd.nist.gov/vuln/detail/CVE-2020-1234",
 			CVSSScore:        ptr.Float64Ptr(7.5),
 			EPSSProbability:  ptr.Float64Ptr(0.5),
 			CISAKnownExploit: ptr.BoolPtr(true),
