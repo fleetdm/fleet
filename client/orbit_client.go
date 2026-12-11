@@ -109,6 +109,8 @@ type OrbitClient struct {
 	onEnrollRejected func()
 	// onEndUserAuthRequired, when set, runs each time the server refuses to enroll until the end user authenticates.
 	onEndUserAuthRequired func()
+	// asksForWindowsZeroTouchHold, when set, reports whether enrollments still ask for a Windows zero-touch hold.
+	asksForWindowsZeroTouchHold func() bool
 
 	// refreshCh (size 1) holds a request to fetch the config now instead of at the next tick, see TriggerConfigRefresh.
 	refreshCh chan struct{}
@@ -193,6 +195,11 @@ func (oc *OrbitClient) SetOnEnrollRejected(f func()) {
 // SetOnEndUserAuthRequired sets a function called each time the server refuses to enroll until the end user authenticates.
 func (oc *OrbitClient) SetOnEndUserAuthRequired(f func()) {
 	oc.onEndUserAuthRequired = f
+}
+
+// SetAsksForWindowsZeroTouchHold sets a function that reports whether a zero-touch host's enrollments still ask Fleet to hold it.
+func (oc *OrbitClient) SetAsksForWindowsZeroTouchHold(f func() bool) {
+	oc.asksForWindowsZeroTouchHold = f
 }
 
 func (oc *OrbitClient) request(verb string, path string, params any, resp any) error {
@@ -830,6 +837,9 @@ func (oc *OrbitClient) enroll() (string, error) {
 		EUAToken:          oc.euaToken,
 		AutopilotDeviceID: oc.hostInfo.AutopilotDeviceID,
 		WindowsZeroTouch:  oc.hostInfo.WindowsZeroTouch,
+	}
+	if oc.asksForWindowsZeroTouchHold != nil && !oc.asksForWindowsZeroTouchHold() {
+		params.WindowsZeroTouch = false
 	}
 	var resp fleet.EnrollOrbitResponse
 	err := oc.request(verb, path, params, &resp)
