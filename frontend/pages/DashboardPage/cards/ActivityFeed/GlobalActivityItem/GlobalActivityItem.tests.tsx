@@ -2738,6 +2738,23 @@ describe("Activity Feed", () => {
     expect(screen.queryByText("Logic Pro")).toBeNull();
   });
 
+  it("shows software_display_name over software_title for added_app_store_app", () => {
+    const activity = createMockActivity({
+      type: ActivityType.AddedAppStoreApp,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "Logic Pro",
+        software_display_name: "Logic Pro (approved)",
+        platform: "darwin",
+        fleet_name: "Workstations",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText("Logic Pro (approved)")).toBeInTheDocument();
+    expect(screen.queryByText("Logic Pro")).toBeNull();
+  });
+
   it("shows software_display_name over software_title for canceled_install_software", () => {
     const activity = createMockActivity({
       type: ActivityType.CanceledInstallSoftware,
