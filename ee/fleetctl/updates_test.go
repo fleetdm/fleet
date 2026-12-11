@@ -110,16 +110,37 @@ func TestUpdatesAddKeepsTarGzExtension(t *testing.T) {
 }
 
 func TestCopyTargetReplacesStagedFile(t *testing.T) {
-	dir := t.TempDir()
-	src, dst := filepath.Join(dir, "src"), filepath.Join(dir, "staged", "dst")
-	// A longer file left by an interrupted run.
-	require.NoError(t, os.MkdirAll(filepath.Dir(dst), 0o700))
-	require.NoError(t, os.WriteFile(dst, []byte("an older and longer target"), 0o600))
-	require.NoError(t, os.WriteFile(src, []byte("new target"), 0o600))
-	require.NoError(t, copyTarget(src, dst))
-	b, err := os.ReadFile(dst)
-	require.NoError(t, err)
-	require.Equal(t, "new target", string(b))
+	for _, tc := range []struct {
+		name string
+		// staged prepares the destination and returns its path.
+		staged func(t *testing.T, src string) string
+	}{
+		// A longer file left by an interrupted run.
+		{"longer staged file", func(t *testing.T, src string) string {
+			dst := filepath.Join(filepath.Dir(src), "staged", "dst")
+			require.NoError(t, os.MkdirAll(filepath.Dir(dst), 0o700))
+			require.NoError(t, os.WriteFile(dst, []byte("an older and longer target"), 0o600))
+			return dst
+		}},
+		// The target is already the staged file.
+		{"hard link to the source", func(t *testing.T, src string) string {
+			dst := filepath.Join(filepath.Dir(src), "staged", "dst")
+			require.NoError(t, os.MkdirAll(filepath.Dir(dst), 0o700))
+			require.NoError(t, os.Link(src, dst))
+			return dst
+		}},
+		{"same path", func(t *testing.T, src string) string { return src }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := filepath.Join(t.TempDir(), "src")
+			require.NoError(t, os.WriteFile(src, []byte("new target"), 0o600))
+			dst := tc.staged(t, src)
+			require.NoError(t, copyTarget(src, dst))
+			b, err := os.ReadFile(dst)
+			require.NoError(t, err)
+			require.Equal(t, "new target", string(b))
+		})
+	}
 }
 
 func TestUpdatesErrorInvalidPassphrase(t *testing.T) {

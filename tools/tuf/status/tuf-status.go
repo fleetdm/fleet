@@ -158,7 +158,7 @@ func channelVersionCommand() *cli.Command {
 					Right:  true,
 				})
 				var rows [][]string
-				componentsInOrder := []string{"orbit", "desktop", "osqueryd", "swiftDialog", "escrowBuddy"}
+				componentsInOrder := []string{"orbit", "desktop", "osqueryd", "swiftDialog", "escrowBuddy", "windows-sign-in"}
 				setIfEmpty := func(m map[string]string, k string) string {
 					v := m[k]
 					if v == "" {

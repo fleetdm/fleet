@@ -21,7 +21,9 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::HBITMAP;
 use windows::Win32::NetworkManagement::NetManagement::*;
 use windows::Win32::Security::Authentication::Identity::*;
-use windows::Win32::Security::{GetLengthSid, IsValidSid};
+use windows::Win32::Security::{
+    CreateWellKnownSid, GetLengthSid, IsValidSid, LookupAccountSidW, PSID, SECURITY_MAX_SID_SIZE, SID_NAME_USE, WinBuiltinUsersSid,
+};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW,
@@ -53,6 +55,7 @@ const MAX_USERNAME_LEN: usize = 20;
 const NERR_USER_EXISTS: u32 = 2224;
 const NERR_PASSWORD_TOO_SHORT: u32 = 2245;
 const ERROR_PASSWORD_RESTRICTION: u32 = 1325;
+const ERROR_MEMBER_IN_ALIAS: u32 = 1378;
 
 /// The directory this DLL was loaded from, where fleetd keeps the files it shares with it.
 fn own_dir() -> Option<PathBuf> {
@@ -400,6 +403,7 @@ fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), 
         }
         rc => return Err(password_error(rc)),
     }
+    add_to_users_group(username);
     if !fullname.is_empty() {
         let full = wide(fullname);
         let fi = USER_INFO_1011 {
@@ -408,6 +412,46 @@ fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), 
         unsafe { NetUserSetInfo(PCWSTR::null(), PCWSTR(name.as_ptr()), 1011, &fi as *const _ as *const u8, None) };
     }
     Ok(())
+}
+
+/// NetUserAdd doesn't add the account to Users, so signing in would depend on Users holding Authenticated Users and
+/// INTERACTIVE, which some hardened images remove. A failure only gets logged: that default may still let the account in.
+fn add_to_users_group(username: &str) {
+    let mut sid = [0u8; SECURITY_MAX_SID_SIZE as usize];
+    let mut sid_len = sid.len() as u32;
+    let psid = PSID(sid.as_mut_ptr() as *mut c_void);
+    let mut group = [0u16; 257];
+    let mut group_len = group.len() as u32;
+    let mut domain = [0u16; 257];
+    let mut domain_len = domain.len() as u32;
+    let mut kind = SID_NAME_USE::default();
+    // The group's name is localized, so it's looked up by SID.
+    let named = unsafe {
+        CreateWellKnownSid(WinBuiltinUsersSid, None, Some(psid), &mut sid_len).and_then(|()| {
+            LookupAccountSidW(
+                PCWSTR::null(),
+                psid,
+                Some(PWSTR(group.as_mut_ptr())),
+                &mut group_len,
+                Some(PWSTR(domain.as_mut_ptr())),
+                &mut domain_len,
+                &mut kind,
+            )
+        })
+    };
+    if let Err(e) = named {
+        log(&format!("couldn't find the Users group: {e}"));
+        return;
+    }
+    let mut member = computer_name();
+    member.extend(format!("\\{username}\0").encode_utf16());
+    let info = LOCALGROUP_MEMBERS_INFO_3 {
+        lgrmi3_domainandname: PWSTR(member.as_mut_ptr()),
+    };
+    match unsafe { NetLocalGroupAddMembers(PCWSTR::null(), PCWSTR(group.as_ptr()), 3, &info as *const _ as *const u8, 1) } {
+        0 | ERROR_MEMBER_IN_ALIAS => {}
+        rc => log(&format!("couldn't add account {username} to the Users group (error {rc})")),
+    }
 }
 
 /// A UTF-16 password buffer that's overwritten when dropped.
