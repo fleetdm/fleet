@@ -2,8 +2,10 @@ package main
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/rs/zerolog/log"
 )
 
@@ -58,6 +60,25 @@ func (g *gatedSubsystem) Interrupt(err error) {
 	if started {
 		g.s.Interrupt(err)
 	}
+}
+
+// gatedReceiver passes the orbit config on once ready returns true. A skipped config isn't replayed: the next one carries the
+// same notifications.
+type gatedReceiver struct {
+	name   string
+	r      fleet.OrbitConfigReceiver
+	ready  func() bool
+	logged atomic.Bool
+}
+
+func (g *gatedReceiver) Run(cfg *fleet.OrbitConfig) error {
+	if !g.ready() {
+		if !g.logged.Swap(true) {
+			log.Info().Msgf("%s waits for Fleet to hold the host or zero-touch to end", g.name)
+		}
+		return nil
+	}
+	return g.r.Run(cfg)
 }
 
 // zeroTouchHoldsSignInScreen reports whether Windows zero-touch holds the sign-in screen. released is nil when zero-touch

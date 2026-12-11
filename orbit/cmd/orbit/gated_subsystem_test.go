@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/stretchr/testify/require"
 )
 
@@ -79,6 +80,25 @@ func TestGatedSubsystem(t *testing.T) {
 		}
 		require.False(t, s.executed.Load(), "a subsystem started now would never get the Interrupt")
 	})
+}
+
+func TestGatedReceiver(t *testing.T) {
+	var ready atomic.Bool
+	var got []*fleet.OrbitConfig
+	inner := fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
+		got = append(got, cfg)
+		return errors.New("inner failed")
+	})
+	g := &gatedReceiver{name: "scripts receiver", r: inner, ready: ready.Load}
+
+	cfg := &fleet.OrbitConfig{}
+	require.NoError(t, g.Run(cfg))
+	require.NoError(t, g.Run(cfg))
+	require.Empty(t, got, "nothing runs while Fleet doesn't hold the host")
+
+	ready.Store(true)
+	require.EqualError(t, g.Run(cfg), "inner failed")
+	require.Equal(t, []*fleet.OrbitConfig{cfg}, got)
 }
 
 func TestZeroTouchHoldsSignInScreen(t *testing.T) {

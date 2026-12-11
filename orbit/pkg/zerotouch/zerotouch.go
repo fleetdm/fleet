@@ -397,9 +397,10 @@ func (r *Runner) SignInScreenReleased() bool {
 	return r.released.Load()
 }
 
-// OsqueryMayStart reports whether osquery may start: Fleet holds the host, or zero-touch released the sign-in screen. Fleet
-// doesn't hold a host that osquery enrolled first, so a host that isn't held yet keeps osquery off until IT deletes it in Fleet.
-func (r *Runner) OsqueryMayStart() bool {
+// FleetWorkMayRun reports whether osquery and the work Fleet sends may run: Fleet holds the host, or zero-touch released the
+// sign-in screen. Fleet doesn't hold a host that osquery enrolled first, so a host that isn't held yet keeps osquery off until IT
+// deletes it in Fleet.
+func (r *Runner) FleetWorkMayRun() bool {
 	return r.held.Load() || r.released.Load()
 }
 
