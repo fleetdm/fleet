@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"syscall"
 
 	"github.com/docker/go-units"
 )
@@ -12,14 +13,24 @@ import (
 // writable by unprivileged users, and parsing happens in root orbit.
 const MaxFileSize = 10 * units.MiB
 
-// ReadFileLimited reads path, failing if it holds more than max bytes. The
-// read itself is the check: a stat first would race with the file's writer.
+// ReadFileLimited reads path, failing if it isn't a regular file or holds more
+// than max bytes. Both checks use the opened file, not the path, which an
+// attacker could swap between a check and the read. O_NONBLOCK keeps a FIFO
+// from blocking the open until a writer appears.
 func ReadFileLimited(path string, max int64) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("file %s is not a regular file (%s)", path, info.Mode().Type())
+	}
 
 	data, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {

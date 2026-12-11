@@ -22,6 +22,9 @@ func TestReadFileLimited(t *testing.T) {
 
 	_, err = ReadFileLimited(path, 4)
 	require.ErrorContains(t, err, "exceeds maximum size of 4 bytes")
+
+	_, err = ReadFileLimited(t.TempDir(), 5)
+	require.ErrorContains(t, err, "is not a regular file")
 }
 
 func TestFileEntryPointsRejectOversizedFiles(t *testing.T) {
