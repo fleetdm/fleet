@@ -3,13 +3,12 @@ package dataflatten
 
 import (
 	"fmt"
-	"os"
 
 	"howett.net/plist"
 )
 
 func PlistFile(file string, opts ...FlattenOpts) ([]Row, error) {
-	rawdata, err := os.ReadFile(file)
+	rawdata, err := ReadFileLimited(file, MaxFileSize)
 	if err != nil {
 		return nil, err
 	}

@@ -10,7 +10,11 @@ import (
 )
 
 func IniFile(file string, opts ...FlattenOpts) ([]Row, error) {
-	return flattenIni(file, opts...)
+	rawdata, err := ReadFileLimited(file, MaxFileSize)
+	if err != nil {
+		return nil, err
+	}
+	return flattenIni(rawdata, opts...)
 }
 
 func Ini(rawdata []byte, opts ...FlattenOpts) ([]Row, error) {

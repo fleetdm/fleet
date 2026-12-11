@@ -4,11 +4,10 @@ package dataflatten
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 )
 
 func JsonFile(file string, opts ...FlattenOpts) ([]Row, error) {
-	rawdata, err := os.ReadFile(file)
+	rawdata, err := ReadFileLimited(file, MaxFileSize)
 	if err != nil {
 		return nil, err
 	}

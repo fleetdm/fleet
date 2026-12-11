@@ -2,19 +2,18 @@
 package dataflatten
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 )
 
 func JsonlFile(file string, opts ...FlattenOpts) ([]Row, error) {
-	f, err := os.Open(file)
+	rawdata, err := ReadFileLimited(file, MaxFileSize)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	return Jsonl(f, opts...)
+	return Jsonl(bytes.NewReader(rawdata), opts...)
 }
 
 func Jsonl(r io.Reader, opts ...FlattenOpts) ([]Row, error) {

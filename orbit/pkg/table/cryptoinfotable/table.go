@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -83,7 +82,7 @@ func (t *Table) generate(ctx context.Context, queryContext table.QueryContext) (
 
 // flattenCryptoInfo is a small wrapper over pkg/cryptoinfo that passes it off to dataflatten for table generation
 func flattenCryptoInfo(filename, passphrase string, opts ...dataflatten.FlattenOpts) ([]dataflatten.Row, error) {
-	filebytes, err := os.ReadFile(filename)
+	filebytes, err := dataflatten.ReadFileLimited(filename, dataflatten.MaxFileSize)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", filename, err)
 	}

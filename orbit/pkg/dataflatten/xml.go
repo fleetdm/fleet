@@ -3,23 +3,17 @@ package dataflatten
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/clbanning/mxj"
 )
 
 func XmlFile(file string, opts ...FlattenOpts) ([]Row, error) {
-	rdr, err := os.Open(file)
+	rawdata, err := ReadFileLimited(file, MaxFileSize)
 	if err != nil {
 		return nil, err
 	}
 
-	mv, err := mxj.NewMapXmlReader(rdr)
-	if err != nil {
-		return nil, err
-	}
-
-	return Flatten(mv.Old(), opts...)
+	return Xml(rawdata, opts...)
 }
 
 func Xml(rawdata []byte, opts ...FlattenOpts) ([]Row, error) {
