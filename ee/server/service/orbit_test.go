@@ -33,6 +33,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 	hostID := uint(42)
 	hostUUID := "host-uuid-1"
 	hostDisplayName := "Test Host"
+	hostPlatform := "darwin"
 
 	t.Run("skips non-cancelled results", func(t *testing.T) {
 		var activityCreated bool
@@ -67,7 +68,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 			},
 		}
 
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, nil, results)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, results)
 		require.NoError(t, err)
 		assert.False(t, activityCreated, "no activity should be created for non-cancelled results")
 		assert.False(t, ds.UpdateSetupExperienceStatusResultFuncInvoked, "no update should be called for non-cancelled results")
@@ -111,7 +112,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 			},
 		}
 
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, nil, results)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, results)
 		require.NoError(t, err)
 
 		// Status should have been changed to failure
@@ -173,7 +174,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 			},
 		}
 
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, nil, results)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, results)
 		require.NoError(t, err)
 
 		// Status should have been changed to failure
@@ -188,6 +189,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 		assert.Equal(t, hostID, canceledAct.HostID)
 		assert.Equal(t, hostDisplayName, canceledAct.HostDisplayName)
 		assert.Equal(t, "VPPApp", canceledAct.SoftwareTitle)
+		assert.Equal(t, hostPlatform, canceledAct.HostPlatform)
 		assert.Equal(t, softwareTitleID, canceledAct.SoftwareTitleID)
 		assert.True(t, canceledAct.FromSetupExperience)
 		assert.True(t, canceledAct.WasFromAutomation())
@@ -251,7 +253,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 			},
 		}
 
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, nil, results)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, results)
 		require.NoError(t, err)
 
 		// Only the two cancelled results should have their status changed
@@ -298,7 +300,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 			},
 		}
 
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, nil, results)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, results)
 		require.NoError(t, err)
 
 		// Status should still be changed to failure
@@ -308,10 +310,10 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 	})
 
 	t.Run("empty results returns nil", func(t *testing.T) {
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, nil, nil)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, nil)
 		require.NoError(t, err)
 
-		err = svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, nil, []*fleet.SetupExperienceStatusResult{})
+		err = svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, []*fleet.SetupExperienceStatusResult{})
 		require.NoError(t, err)
 	})
 
@@ -343,7 +345,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 			},
 		}
 
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, nil, results)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, results)
 		require.NoError(t, err)
 
 		// Should only have the canceled install activity
@@ -391,7 +393,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 			},
 		}
 
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, teamID, results)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, teamID, results)
 		require.NoError(t, err)
 
 		require.Equal(t, teamID, lookedUpTeamID, "should look up display name using the passed team id")

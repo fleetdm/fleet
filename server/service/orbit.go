@@ -25,6 +25,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
+	"github.com/fleetdm/fleet/v4/server/mdm/msstore"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service/osquery_utils"
@@ -1543,9 +1544,28 @@ func (svc *Service) GetHostScript(ctx context.Context, execID string) (*fleet.Ho
 				expanded, failureMessage = svc.expandNotificationURL(ctx, host, script, notificationUUID)
 			}
 		} else {
-			expanded, failureMessage, err = svc.expandScriptHostValues(ctx, host, script.ScriptContents)
-			if err != nil {
-				return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand variables for host %d and script %s", host.ID, execID))
+			// a Microsoft Store uninstall script carries the app's Store ID and package family name as variables
+			if strings.Contains(script.ScriptContents, "MICROSOFT_STORE_ID") || strings.Contains(script.ScriptContents, "PACKAGE_ID") {
+				// primary: activation wrote the row moments ago, and a stale miss would run the script unsubstituted
+				storeID, packageFamilyName, err := svc.ds.GetMicrosoftStoreAppForExecution(ctxdb.RequirePrimary(ctx, true), script.ExecutionID)
+				switch {
+				case fleet.IsNotFound(err):
+				case err != nil:
+					return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("get Microsoft Store app for host %d and script %s", host.ID, execID))
+				default:
+					substituted, err := msstore.SubstituteStoreVariables(script.ScriptContents, storeID, packageFamilyName)
+					if err != nil {
+						failureMessage = err.Error()
+					} else {
+						script.ScriptContents = substituted
+					}
+				}
+			}
+			if failureMessage == "" {
+				expanded, failureMessage, err = svc.expandScriptHostValues(ctx, host, script.ScriptContents)
+				if err != nil {
+					return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand variables for host %d and script %s", host.ID, execID))
+				}
 			}
 		}
 		if failureMessage != "" {
@@ -1668,7 +1688,7 @@ func (svc *Service) SaveHostScriptResult(ctx context.Context, result *fleet.Host
 
 		switch action {
 		case "uninstall":
-			softwareTitleName, softwareDisplayName, selfService, err := svc.ds.GetDetailsForUninstallFromExecutionID(ctx, hsr.ExecutionID)
+			softwareTitleName, softwareDisplayName, selfService, appStoreID, versionName, err := svc.ds.GetDetailsForUninstallFromExecutionID(ctx, hsr.ExecutionID)
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "get software title from execution ID")
 			}
@@ -1676,19 +1696,30 @@ func (svc *Service) SaveHostScriptResult(ctx context.Context, result *fleet.Host
 			if hsr.ExitCode != nil && *hsr.ExitCode == 0 {
 				activityStatus = "uninstalled"
 			}
-			if err := svc.NewActivity(
-				ctx,
-				user,
-				fleet.ActivityTypeUninstalledSoftware{
+			var act fleet.ActivityDetails = fleet.ActivityTypeUninstalledSoftware{
+				HostID:              host.ID,
+				HostDisplayName:     host.DisplayName(),
+				SoftwareTitle:       softwareTitleName,
+				SoftwareDisplayName: ptr.ValOrZero(softwareDisplayName),
+				ExecutionID:         hsr.ExecutionID,
+				Status:              activityStatus,
+				SelfService:         selfService,
+			}
+			if appStoreID != nil {
+				act = fleet.ActivityUninstalledAppStoreApp{
 					HostID:              host.ID,
 					HostDisplayName:     host.DisplayName(),
 					SoftwareTitle:       softwareTitleName,
 					SoftwareDisplayName: ptr.ValOrZero(softwareDisplayName),
+					AppStoreID:          *appStoreID,
 					ExecutionID:         hsr.ExecutionID,
 					Status:              activityStatus,
 					SelfService:         selfService,
-				},
-			); err != nil {
+					HostPlatform:        host.Platform,
+					VersionName:         versionName,
+				}
+			}
+			if err := svc.NewActivity(ctx, user, act); err != nil {
 				return ctxerr.Wrap(ctx, err, "create activity for script execution request")
 			}
 
@@ -2244,7 +2275,21 @@ func (svc *Service) GetSoftwareInstallDetails(ctx context.Context, installUUID s
 	}
 
 	var failures []string
-	for _, script := range []*string{&details.InstallScript, &details.PostInstallScript, &details.UninstallScript} {
+	scripts := []*string{&details.InstallScript, &details.PostInstallScript, &details.UninstallScript}
+	if details.VPPAppTeamID != nil {
+		for _, script := range scripts {
+			substituted, err := msstore.SubstituteStoreVariables(*script, details.AppStoreID, details.PackageFamilyName)
+			if err != nil {
+				failures = append(failures, err.Error())
+				break
+			}
+			*script = substituted
+		}
+	}
+
+	// resolve Fleet variables in the installer's scripts for this host, after
+	// the secrets and custom host vitals expansions done by the datastore
+	for _, script := range scripts {
 		expanded, failureMessage, err := svc.expandScriptHostValues(ctx, host, *script)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand variables for host %d and install %s", host.ID, installUUID))
@@ -2596,6 +2641,11 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 			}
 			softwareDisplayName = dn
 		}
+
+		if hsi.VPPAppTeamID != nil {
+			return svc.saveMicrosoftStoreAppInstallActivity(ctx, host, user, hsi, status, policyName, softwareDisplayName, fromSetupExperience)
+		}
+
 		if err := svc.NewActivity(
 			ctx,
 			user,
@@ -2655,6 +2705,63 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 	return nil
 }
 
+// saveMicrosoftStoreAppInstallActivity records a Microsoft Store app install result as an App Store app activity.
+func (svc *Service) saveMicrosoftStoreAppInstallActivity(ctx context.Context, host *fleet.Host, user *fleet.User,
+	hsi *fleet.HostSoftwareInstallerResult, status fleet.SoftwareInstallerStatus, policyName, softwareDisplayName *string,
+	fromSetupExperience bool,
+) error {
+	if err := svc.NewActivity(ctx, user, fleet.ActivityInstalledAppStoreApp{
+		HostID:              host.ID,
+		HostDisplayName:     host.DisplayName(),
+		SoftwareTitle:       hsi.SoftwareTitle,
+		SoftwareDisplayName: ptr.ValOrZero(softwareDisplayName),
+		AppStoreID:          ptr.ValOrZero(hsi.AppStoreID),
+		InstallUUID:         hsi.InstallUUID,
+		Status:              string(status),
+		SelfService:         hsi.SelfService,
+		PolicyID:            hsi.PolicyID,
+		PolicyName:          policyName,
+		HostPlatform:        string(fleet.WindowsPlatform),
+		FromSetupExperience: fromSetupExperience,
+		VersionName:         ptr.ValOrZero(hsi.VersionName),
+	}); err != nil {
+		return ctxerr.Wrap(ctx, err, "create activity for Microsoft Store app installation")
+	}
+
+	if hsi.PolicyID != nil {
+		err := svc.ds.IncrementHostPolicyAutomationRunCount(ctx, *hsi.PolicyID, host.ID, fleet.ActivityInstalledAppStoreApp{}, status == fleet.SoftwareInstalled)
+		if err != nil {
+			svc.logger.ErrorContext(ctx, "increment host policy automation run count for Microsoft Store app install", "host_id", host.ID, "install_uuid", hsi.InstallUUID, "err", err)
+		}
+	}
+
+	if status == fleet.SoftwareInstalled {
+		if err := svc.ds.UpdateHostRefetchRequested(ctx, host.ID, true); err != nil {
+			return ctxerr.Wrap(ctx, err, "queue host vitals refetch")
+		}
+	}
+	return nil
+}
+
+// storeInstallAttemptLimitReached is installAttemptLimitReached for Microsoft Store apps, which have no installer to key
+// the attempt counter on, so it counts their install rows instead.
+func (svc *Service) storeInstallAttemptLimitReached(ctx context.Context, hostID, vppAppTeamID, policyID uint) bool {
+	attempts, err := svc.ds.CountRecentPolicyStoreAppInstallAttempts(ctx, hostID, vppAppTeamID, fleet.PolicyAutomationInstallAttemptExpiry)
+	if err != nil {
+		// As with the counter, an error lets the install go ahead.
+		svc.logger.ErrorContext(ctx, "failed to count automatic Microsoft Store app install attempts",
+			"host_id", hostID, "vpp_app_team_id", vppAppTeamID, "err", err)
+		return false
+	}
+	if attempts < fleet.MaxPolicyAutomationInstallAttempts {
+		return false
+	}
+	svc.logger.WarnContext(ctx, "automatic Microsoft Store app install was attempted too many times for this host",
+		"host_id", hostID, "policy_id", policyID, "vpp_app_team_id", vppAppTeamID,
+		"attempts", attempts, "max_attempts", fleet.MaxPolicyAutomationInstallAttempts)
+	return true
+}
+
 func (svc *Service) installAttemptLimitReached(ctx context.Context, hostID uint, softwareInstallerID uint, policyID uint) bool {
 	if svc.installAttemptCounter == nil {
 		return false
@@ -2701,11 +2808,14 @@ func (svc *Service) shouldRetryPolicyAutomationSoftwareInstall(ctx context.Conte
 		return false, nil
 	}
 
-	if hsi.SoftwareInstallerID == nil {
+	if hsi.SoftwareInstallerID == nil && hsi.VPPAppTeamID == nil {
 		return false, nil
 	}
 
-	if svc.installAttemptLimitReached(ctx, host.ID, *hsi.SoftwareInstallerID, *hsi.PolicyID) {
+	if hsi.SoftwareInstallerID != nil && svc.installAttemptLimitReached(ctx, host.ID, *hsi.SoftwareInstallerID, *hsi.PolicyID) {
+		return false, nil
+	}
+	if hsi.VPPAppTeamID != nil && svc.storeInstallAttemptLimitReached(ctx, host.ID, *hsi.VPPAppTeamID, *hsi.PolicyID) {
 		return false, nil
 	}
 
@@ -2737,6 +2847,31 @@ func (svc *Service) shouldRetrySoftwareInstall(ctx context.Context, hsi *fleet.H
 
 // retrySoftwareInstall queues a retry for a policy automation or non-policy software install.
 func (svc *Service) retrySoftwareInstall(ctx context.Context, host *fleet.Host, hsi *fleet.HostSoftwareInstallerResult, fromSetupExperience bool) error {
+	installOptions := fleet.HostSoftwareInstallOptions{
+		SelfService:        hsi.SelfService,
+		UserID:             hsi.UserID,
+		PolicyID:           hsi.PolicyID,
+		ForSetupExperience: fromSetupExperience,
+	}
+	// Delay policy automation retries like other Fleet-initiated installs and copy the app open
+	// decision. Their attempt number comes from counting rows, so with_retries is not set.
+	if hsi.PolicyID != nil {
+		installOptions.DeferActivation = svc.deferFleetInitiatedActivation()
+		installOptions.OverridePreInstallQuery = hsi.OverridePreInstallQuery
+	} else {
+		installOptions.WithRetries = true
+	}
+
+	if hsi.SoftwareInstallerID == nil {
+		if hsi.VPPAppTeamID == nil {
+			return ctxerr.New(ctx, "install retry without a software installer or App Store app version")
+		}
+		svc.logger.InfoContext(ctx, "queuing Microsoft Store app install retry",
+			"host_id", host.ID, "policy_id", ptr.ValOrZero(hsi.PolicyID), "vpp_app_team_id", *hsi.VPPAppTeamID,
+			"self_service", hsi.SelfService, "current_attempt", *hsi.AttemptNumber)
+		_, err := svc.ds.InsertMicrosoftStoreAppInstallRequest(ctx, host.ID, *hsi.VPPAppTeamID, installOptions)
+		return err
+	}
 	// Retry the version currently targeted by the title, not the (possibly
 	// superseded) installer this attempt was frozen on, so a retry after an
 	// auto-update installs the active version rather than looping on the old one.
@@ -2753,20 +2888,6 @@ func (svc *Service) retrySoftwareInstall(ctx context.Context, host *fleet.Host, 
 		"self_service", hsi.SelfService,
 		"current_attempt", *hsi.AttemptNumber,
 	)
-	installOptions := fleet.HostSoftwareInstallOptions{
-		SelfService:        hsi.SelfService,
-		UserID:             hsi.UserID,
-		PolicyID:           hsi.PolicyID,
-		ForSetupExperience: fromSetupExperience,
-	}
-	// Delay policy automation retries like other Fleet-initiated installs and copy the app open
-	// decision. Their attempt number comes from counting rows, so with_retries is not set.
-	if hsi.PolicyID != nil {
-		installOptions.DeferActivation = svc.deferFleetInitiatedActivation()
-		installOptions.OverridePreInstallQuery = hsi.OverridePreInstallQuery
-	} else {
-		installOptions.WithRetries = true
-	}
 	_, err = svc.ds.InsertSoftwareInstallRequest(ctx, host.ID, installerID, installOptions)
 	return err
 }
@@ -2847,15 +2968,21 @@ func (svc *Service) getPolicyAutomationScriptAttemptNumber(ctx context.Context, 
 }
 
 // getSoftwareInstallerAttemptNumber calculates the attempt number for a software install.
-// Returns nil for installs that don't have a software_installer_id.
+// Returns nil for installs that have neither a software_installer_id nor a vpp_app_team_id.
 func (svc *Service) getSoftwareInstallerAttemptNumber(ctx context.Context, host *fleet.Host, currentInstall *fleet.HostSoftwareInstallerResult) (*int, error) {
-	if currentInstall == nil || currentInstall.SoftwareInstallerID == nil {
+	if currentInstall == nil || (currentInstall.SoftwareInstallerID == nil && currentInstall.VPPAppTeamID == nil) {
 		return nil, nil
 	}
 
 	// Policy automation installs
 	if currentInstall.PolicyID != nil {
-		count, err := svc.ds.CountHostSoftwareInstallAttempts(ctx, host.ID, *currentInstall.SoftwareInstallerID, *currentInstall.PolicyID)
+		var count int
+		var err error
+		if currentInstall.SoftwareInstallerID != nil {
+			count, err = svc.ds.CountHostSoftwareInstallAttempts(ctx, host.ID, *currentInstall.SoftwareInstallerID, *currentInstall.PolicyID)
+		} else {
+			count, err = svc.ds.CountHostStoreAppInstallAttempts(ctx, host.ID, *currentInstall.VPPAppTeamID, *currentInstall.PolicyID)
+		}
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "count previous policy install attempts")
 		}

@@ -754,6 +754,7 @@ SELECT
     s.arch,
     s.extension_id,
     s.upgrade_code,
+    s.application_id,
     s.ai_tool,
     s.checksum,
     hs.last_opened_at,
@@ -1067,9 +1068,11 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 		// A Windows program's title identity is its upgrade_code, not its name (names drift
 		// between versions). Look programs up by unique_identifier (= upgrade_code) as well, so
 		// a report whose name has drifted from the stored title still resolves to it instead of
-		// being treated as new and issuing an INSERT IGNORE that can never win.
-		argsProgramUpgradeCode []any
+		// being treated as new and issuing an INSERT IGNORE that can never win. A Microsoft Store
+		// app's package family name comes first in unique_identifier, so it's looked up the same way.
+		argsProgramKeys        []any
 		upgradeCodeToChecksums = make(map[string][]string)
+		appKeyToChecksums      = make(map[string][]string)
 	)
 	bundleIDsToIncomingNames := make(map[string]string)
 	for checksum := range newSoftwareChecksums {
@@ -1081,9 +1084,16 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 			argsWithoutBundleIdentifier = append(argsWithoutBundleIdentifier, sw.Name, sw.Source, sw.ExtensionFor)
 			// Windows programs also match by upgrade_code (their true identity). unique_identifier
 			// resolves to upgrade_code for a program, so this lookup reuses idx_unique_sw_titles.
-			if sw.Source == "programs" && sw.UpgradeCode != nil && *sw.UpgradeCode != "" {
-				argsProgramUpgradeCode = append(argsProgramUpgradeCode, *sw.UpgradeCode, sw.Source, sw.ExtensionFor)
+			// A package family name outranks the upgrade code, so such a row never maps through the
+			// upgrade code, whatever order the lookup returns its titles in.
+			appKey := programsAppKey(sw.Source, sw.ApplicationID)
+			if appKey == "" && sw.Source == "programs" && sw.UpgradeCode != nil && *sw.UpgradeCode != "" {
+				argsProgramKeys = append(argsProgramKeys, *sw.UpgradeCode, sw.Source, sw.ExtensionFor)
 				upgradeCodeToChecksums[*sw.UpgradeCode] = append(upgradeCodeToChecksums[*sw.UpgradeCode], checksum)
+			}
+			if appKey != "" {
+				argsProgramKeys = append(argsProgramKeys, *sw.ApplicationID, sw.Source, sw.ExtensionFor)
+				appKeyToChecksums[appKey] = append(appKeyToChecksums[appKey], checksum)
 			}
 		}
 		// Map software title identifier to software checksums so that we can map checksums to actual titles later.
@@ -1121,7 +1131,7 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 		}
 
 		stmt := fmt.Sprintf(
-			"SELECT id, name, source, extension_for, upgrade_code FROM software_titles WHERE (name, source, extension_for) IN (%s)",
+			"SELECT id, name, source, extension_for, upgrade_code, application_id FROM software_titles WHERE (name, source, extension_for) IN (%s)",
 			strings.Join(valuePlaceholders, ", "),
 		)
 		var existingTitleSummariesForNewSoftwareWithoutBundleIdentifier []fleet.SoftwareTitleSummary
@@ -1138,7 +1148,15 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 			checksums, ok := uniqueTitleStrToChecksums[UniqueSoftwareTitleStr(titleSummary.Name, titleSummary.Source, titleSummary.ExtensionFor)]
 			if ok {
 				// Map all checksums that correspond to this title
+				titleAppKey := programsAppKey(titleSummary.Source, titleSummary.ApplicationID)
 				for _, checksum := range checksums {
+					sw := incomingChecksumToSoftware[checksum]
+					// A title keyed by a package family name takes only rows with the same one. A row with
+					// one takes a name-keyed title, but not one keyed by an upgrade code.
+					if appKey := programsAppKey(sw.Source, sw.ApplicationID); appKey != titleAppKey &&
+						(titleAppKey != "" || ptr.ValOrZero(titleSummary.UpgradeCode) != "") {
+						continue
+					}
 					incomingChecksumsToTitleSummaries[checksum] = titleSummary
 				}
 			}
@@ -1150,24 +1168,31 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 	// otherwise they miss the name lookup above, are treated as new, and their INSERT IGNORE
 	// collides on idx_unique_sw_titles forever (see #48875). Matching on unique_identifier reuses
 	// idx_unique_sw_titles (there is no standalone index on the upgrade_code column).
-	if len(argsProgramUpgradeCode) > 0 {
-		numItems := len(argsProgramUpgradeCode) / 3
+	if len(argsProgramKeys) > 0 {
+		numItems := len(argsProgramKeys) / 3
 		valuePlaceholders := make([]string, 0, numItems)
 		for range numItems {
 			valuePlaceholders = append(valuePlaceholders, "(?, ?, ?)")
 		}
 		stmt := fmt.Sprintf(
-			"SELECT id, name, source, extension_for, upgrade_code FROM software_titles WHERE (unique_identifier, source, extension_for) IN (%s)",
+			"SELECT id, name, source, extension_for, upgrade_code, application_id FROM software_titles WHERE (unique_identifier, source, extension_for) IN (%s)",
 			strings.Join(valuePlaceholders, ", "),
 		)
-		var existingProgramTitlesByUpgradeCode []fleet.SoftwareTitleSummary
-		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &existingProgramTitlesByUpgradeCode, stmt, argsProgramUpgradeCode...); err != nil {
-			return nil, nil, ctxerr.Wrap(ctx, err, "get existing program titles by upgrade_code")
+		var existingProgramTitlesByKey []fleet.SoftwareTitleSummary
+		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &existingProgramTitlesByKey, stmt, argsProgramKeys...); err != nil {
+			return nil, nil, ctxerr.Wrap(ctx, err, "get existing program titles by upgrade_code or package family name")
 		}
 		// (unique_identifier, source, extension_for) is unique (idx_unique_sw_titles), so this maps unambiguously.
 		// It runs after the name mapping above and overwrites it, so an upgrade_code/unique_identifier match wins
 		// on a tie (matching the post-insert recovery precedence).
-		for _, titleSummary := range existingProgramTitlesByUpgradeCode {
+		for _, titleSummary := range existingProgramTitlesByKey {
+			// application_id comes before upgrade_code in unique_identifier, so a title with one was found by it.
+			if appKey := programsAppKey(titleSummary.Source, titleSummary.ApplicationID); appKey != "" {
+				for _, checksum := range appKeyToChecksums[appKey] {
+					incomingChecksumsToTitleSummaries[checksum] = titleSummary
+				}
+				continue
+			}
 			if titleSummary.UpgradeCode == nil || *titleSummary.UpgradeCode == "" {
 				continue
 			}
@@ -1241,6 +1266,21 @@ func UniqueSoftwareTitleStr(values ...string) string {
 		normalized[i] = strings.ToLower(normalizeForCollation(v))
 	}
 	return strings.Join(normalized, fleet.SoftwareFieldSeparator)
+}
+
+// ownedSoftwareTitleCond is true for a software_titles row (aliased st) that an installer, App Store app, or in-house app
+// references.
+const ownedSoftwareTitleCond = `(EXISTS (SELECT 1 FROM software_installers si WHERE si.title_id = st.id)
+	OR EXISTS (SELECT 1 FROM vpp_apps va WHERE va.title_id = st.id)
+	OR EXISTS (SELECT 1 FROM in_house_apps iha WHERE iha.title_id = st.id))`
+
+// programsAppKey returns the package family name that keys a Windows program's title, lowercased
+// because MySQL's collation compares it case-insensitively. It's empty for other sources.
+func programsAppKey(source string, applicationID *string) string {
+	if source != "programs" {
+		return ""
+	}
+	return strings.ToLower(ptr.ValOrZero(applicationID))
 }
 
 // delete host_software that is in current map, but not in incoming map.
@@ -1396,6 +1436,7 @@ func (ds *Datastore) preInsertSoftwareInventory(
 		extensionFor string
 		bundleID     string
 		isKernel     bool
+		appKey       string
 	}
 
 	// Collect all software that needs to be inserted
@@ -1426,6 +1467,40 @@ func (ds *Datastore) preInsertSoftwareInventory(
 
 	if len(needsInsert) == 0 {
 		return nil
+	}
+
+	// A row with a package family name that matched a name-keyed title re-keys it, so a Store
+	// add under another name finds it. A title takes one family, so other rows that matched it
+	// by name get their own titles. Titles an installer, Store app, or in-house app owns keep
+	// matching by name, so their other rows stay on them.
+	rekeyFamilies := make(map[uint]string)
+	for _, checksum := range keys {
+		sw, title := needsInsert[checksum], incomingChecksumsToExistingTitleSummaries[checksum]
+		if _, ok := rekeyFamilies[title.ID]; !ok && title.ID != 0 && title.ApplicationID == nil &&
+			ptr.ValOrZero(title.UpgradeCode) == "" && programsAppKey(sw.Source, sw.ApplicationID) != "" {
+			rekeyFamilies[title.ID] = *sw.ApplicationID
+		}
+	}
+	if len(rekeyFamilies) > 0 {
+		stmt, args, err := sqlx.In(`SELECT st.id FROM software_titles st WHERE st.id IN (?) AND `+ownedSoftwareTitleCond,
+			slices.Collect(maps.Keys(rekeyFamilies)))
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build owned software titles query")
+		}
+		var owned []uint
+		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &owned, stmt, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "select owned software titles")
+		}
+		for _, id := range owned {
+			delete(rekeyFamilies, id)
+		}
+	}
+	for _, checksum := range keys {
+		sw := needsInsert[checksum]
+		if family, ok := rekeyFamilies[incomingChecksumsToExistingTitleSummaries[checksum].ID]; ok &&
+			strings.ToLower(family) != programsAppKey(sw.Source, sw.ApplicationID) {
+			delete(incomingChecksumsToExistingTitleSummaries, checksum)
+		}
 	}
 
 	bestTitleNames := make(map[titleKey]string)
@@ -1546,6 +1621,37 @@ func (ds *Datastore) preInsertSoftwareInventory(
 
 		// Each batch in its own transaction
 		return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+			// Every batch runs every re-key before inserting titles, so a row split off a title gets its
+			// own title whichever batch holds it. Repeats are no-ops. IGNORE leaves the row on the
+			// name-keyed title if another host already created the family's keyed title.
+			for titleID, family := range rekeyFamilies {
+				res, err := tx.ExecContext(ctx, `UPDATE IGNORE software_titles st SET st.application_id = ?
+					WHERE st.id = ? AND st.application_id IS NULL AND st.bundle_identifier IS NULL AND COALESCE(st.upgrade_code, '') = ''
+						AND NOT (`+ownedSoftwareTitleCond+`)`,
+					family, titleID)
+				if err != nil {
+					return ctxerr.Wrap(ctx, err, "re-key software title by package family name")
+				}
+				if n, _ := res.RowsAffected(); n == 0 {
+					continue
+				}
+				// Rows without a package family name may be another program with the same name, and an unchanged
+				// re-ingest never revisits them, so they move to a name-keyed title now.
+				if _, err := tx.ExecContext(ctx, `INSERT IGNORE INTO software_titles (name, source, extension_for, is_kernel, upgrade_code)
+					SELECT st.name, st.source, st.extension_for, st.is_kernel, st.upgrade_code FROM software_titles st
+					WHERE st.id = ? AND EXISTS (SELECT 1 FROM software s WHERE s.title_id = st.id AND COALESCE(s.application_id, '') = '')`,
+					titleID); err != nil {
+					return ctxerr.Wrap(ctx, err, "insert name-keyed software title for re-keyed title")
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE software s
+					JOIN software_titles st ON st.id = ?
+					JOIN software_titles nt ON nt.unique_identifier = st.name AND nt.source = st.source AND nt.extension_for = st.extension_for
+					SET s.title_id = nt.id
+					WHERE s.title_id = st.id AND COALESCE(s.application_id, '') = ''`, titleID); err != nil {
+					return ctxerr.Wrap(ctx, err, "move software without package family name off re-keyed title")
+				}
+			}
+
 			// Map to store title IDs for all titles (both existing and new)
 			titleIDsByChecksum := make(map[string]uint, len(incomingChecksumsToExistingTitleSummaries))
 
@@ -1567,6 +1673,7 @@ func (ds *Datastore) preInsertSoftwareInventory(
 						extensionFor: title.ExtensionFor,
 						bundleID:     bundleID,
 						isKernel:     title.IsKernel,
+						appKey:       programsAppKey(title.Source, title.ApplicationID),
 					}
 					if _, exists := uniqueTitles[key]; !exists {
 						uniqueTitles[key] = title
@@ -1589,9 +1696,9 @@ func (ds *Datastore) preInsertSoftwareInventory(
 				// Retrieve the IDs for the titles we just inserted (or that already existed).
 				// The branches are UNIONed, not ORed: a single OR across these columns causes a regression to a full table scan.
 				var (
-					bundleArgs  []any // (bundle_identifier, source, extension_for)
-					nameArgs    []any // (name, source, extension_for)
-					upgradeArgs []any // unique_identifier, which resolves to upgrade_code for Windows programs
+					bundleArgs     []any // (bundle_identifier, source, extension_for)
+					nameArgs       []any // (name, source, extension_for)
+					programKeyArgs []any // unique_identifier, which resolves to the package family name or upgrade_code for Windows programs
 				)
 				for tk := range uniqueTitles {
 					title := uniqueTitles[tk]
@@ -1606,16 +1713,19 @@ func (ds *Datastore) preInsertSoftwareInventory(
 						nameArgs = append(nameArgs, title.Name, title.Source, title.ExtensionFor)
 					}
 
-					// Collect non-empty upgrade_codes for Windows programs
+					// Collect non-empty upgrade_codes and package family names for Windows programs
 					if title.UpgradeCode != nil && *title.UpgradeCode != "" && title.Source == "programs" {
-						upgradeArgs = append(upgradeArgs, *title.UpgradeCode)
+						programKeyArgs = append(programKeyArgs, *title.UpgradeCode)
+					}
+					if tk.appKey != "" {
+						programKeyArgs = append(programKeyArgs, *title.ApplicationID)
 					}
 				}
 
 				const titleSelect = `SELECT id, name, source, extension_for, bundle_identifier, upgrade_code, application_id ` +
 					`FROM software_titles`
 				branches := make([]string, 0, 3)
-				queryArgs := make([]any, 0, len(bundleArgs)+len(nameArgs)+len(upgradeArgs))
+				queryArgs := make([]any, 0, len(bundleArgs)+len(nameArgs)+len(programKeyArgs))
 				if len(bundleArgs) > 0 {
 					branches = append(branches, titleSelect+fmt.Sprintf(` WHERE (bundle_identifier, source, extension_for) IN (%s)`,
 						strings.TrimSuffix(strings.Repeat("(?,?,?),", len(bundleArgs)/3), ",")))
@@ -1627,10 +1737,10 @@ func (ds *Datastore) preInsertSoftwareInventory(
 							strings.TrimSuffix(strings.Repeat("(?,?,?),", len(nameArgs)/3), ",")))
 					queryArgs = append(queryArgs, nameArgs...)
 				}
-				if len(upgradeArgs) > 0 {
+				if len(programKeyArgs) > 0 {
 					branches = append(branches, titleSelect+fmt.Sprintf(` WHERE source = 'programs' AND unique_identifier IN (%s)`,
-						strings.TrimSuffix(strings.Repeat("?,", len(upgradeArgs)), ",")))
-					queryArgs = append(queryArgs, upgradeArgs...)
+						strings.TrimSuffix(strings.Repeat("?,", len(programKeyArgs)), ",")))
+					queryArgs = append(queryArgs, programKeyArgs...)
 				}
 
 				var retrievedTitleSummaries []fleet.SoftwareTitleSummary
@@ -1675,6 +1785,12 @@ func (ds *Datastore) preInsertSoftwareInventory(
 							// This handles the case where different versions of Windows software have
 							// different names (e.g., "7-Zip 24.08 (x64)" vs "7-Zip 24.09 (x64 edition)") but share the same upgrade_code
 							nameMatches = true
+						}
+						// A package family name is the title's identity. The INSERT IGNORE above guarantees a title
+						// under it, so a row with one maps by it alone, and a row without one never takes a keyed title.
+						neededAppKey, titleAppKey := programsAppKey(title.Source, title.ApplicationID), programsAppKey(titleSummary.Source, titleSummary.ApplicationID)
+						if neededAppKey != "" || titleAppKey != "" {
+							nameMatches = neededAppKey == titleAppKey
 						}
 						// Use case-insensitive comparison for bundle_identifier to match MySQL's collation and Apple's specification
 						// that bundle IDs are case-insensitive (https://developer.apple.com/help/glossary/bundle-id/)
@@ -5166,6 +5282,85 @@ func hostVPPInstalls(ds *Datastore, ctx context.Context, hostID uint, globalOrTe
 	return vppInstalls, nil
 }
 
+// hostStoreAppInstalls is hostVPPInstalls for Microsoft Store apps, which install and uninstall through the software
+// install queue. Each app gets the status of its latest install or uninstall, a queued one first, and its last install
+// UUID and uninstall execution ID. It reads by host through idx_host_software_installs_host_installer.
+func hostStoreAppInstalls(ds *Datastore, ctx context.Context, hostID uint, globalOrTeamID uint, selfServiceOnly bool) ([]*hostSoftware, error) {
+	var selfServiceFilter string
+	if selfServiceOnly {
+		selfServiceFilter = "AND vat_fleet.self_service = 1"
+	}
+	stmt := `
+WITH store_rows AS (
+	SELECT va.title_id, va.adam_id, r.vpp_app_team_id, r.execution_id, r.uninstall, r.status, r.upcoming, r.created_at, r.updated_at, r.ord
+	FROM (
+		SELECT
+			siua.vpp_app_team_id,
+			siua.software_title_id,
+			ua.execution_id,
+			ua.activity_type = 'software_uninstall' AS uninstall,
+			IF(ua.activity_type = 'software_install', 'pending_install', 'pending_uninstall') AS status,
+			1 AS upcoming,
+			ua.created_at,
+			ua.created_at AS updated_at,
+			ua.id AS ord
+		FROM upcoming_activities ua
+			JOIN software_install_upcoming_activities siua ON siua.upcoming_activity_id = ua.id
+		WHERE ua.host_id = :host_id
+			AND ua.activity_type IN ('software_install', 'software_uninstall')
+			AND siua.vpp_app_team_id IS NOT NULL
+
+		UNION ALL
+
+		SELECT hsi.vpp_app_team_id, hsi.software_title_id, hsi.execution_id, hsi.uninstall, hsi.status, 0, hsi.created_at, hsi.updated_at, hsi.id
+		FROM host_software_installs hsi
+		WHERE hsi.host_id = :host_id
+			AND hsi.software_installer_id IS NULL
+			AND hsi.vpp_app_team_id IS NOT NULL
+			AND hsi.removed = 0 AND hsi.canceled = 0 AND hsi.host_deleted_at IS NULL
+	) r
+		-- by title, so installs of a deleted version still count
+		JOIN vpp_apps va ON va.title_id = r.software_title_id AND va.platform = 'windows'
+),
+ranked AS (
+	SELECT
+		store_rows.*,
+		ROW_NUMBER() OVER (PARTITION BY adam_id ORDER BY upcoming DESC, created_at DESC, ord DESC) AS rn,
+		ROW_NUMBER() OVER (PARTITION BY adam_id, uninstall ORDER BY upcoming DESC, created_at DESC, ord DESC) AS rn_kind
+	FROM store_rows
+)
+SELECT
+	l.title_id AS id,
+	li.execution_id AS last_install_install_uuid,
+	li.updated_at AS last_install_installed_at,
+	lu.execution_id AS last_uninstall_script_execution_id,
+	lu.updated_at AS last_uninstall_uninstalled_at,
+	l.adam_id AS vpp_app_adam_id,
+	vat_fleet.self_service AS vpp_app_self_service,
+	l.status
+FROM ranked l
+	LEFT JOIN ranked li ON li.adam_id = l.adam_id AND li.uninstall = 0 AND li.rn_kind = 1
+	LEFT JOIN ranked lu ON lu.adam_id = l.adam_id AND lu.uninstall = 1 AND lu.rn_kind = 1
+	-- the row's own version when it's on the host's fleet, else the first-added one, as hostVPPInstalls does
+	JOIN vpp_apps_teams vat_fleet ON vat_fleet.id = (
+		SELECT v.id FROM vpp_apps_teams v
+		WHERE v.adam_id = l.adam_id AND v.platform = 'windows' AND v.global_or_team_id = :global_or_team_id
+		ORDER BY v.id = l.vpp_app_team_id DESC, v.id
+		LIMIT 1
+	)
+WHERE l.rn = 1 ` + selfServiceFilter
+
+	stmt, args, err := sqlx.Named(stmt, map[string]any{"host_id": hostID, "global_or_team_id": globalOrTeamID})
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "build named query for host Microsoft Store app installs")
+	}
+	var installs []*hostSoftware
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &installs, stmt, args...); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "list host Microsoft Store app installs")
+	}
+	return installs, nil
+}
+
 func hostInHouseInstalls(ds *Datastore, ctx context.Context, hostID uint, globalOrTeamID uint, selfServiceOnly bool, isMDMEnrolled bool) ([]*hostSoftware, error) {
 	var selfServiceFilter string
 	if selfServiceOnly {
@@ -5305,9 +5500,42 @@ func hostInstalledVpps(ds *Datastore, ctx context.Context, hostID uint, globalOr
 			)
 		WHERE
 			hvsi.host_id = ?
+
+		UNION ALL
+
+		-- Microsoft Store apps installed by Fleet
+		SELECT
+			vpp_apps.title_id AS id,
+			hsi.execution_id AS last_install_install_uuid,
+			hsi.created_at AS last_install_installed_at,
+			vpp_apps.adam_id AS vpp_app_adam_id,
+			vpp_apps.latest_version AS vpp_app_version,
+			vpp_apps.platform as vpp_app_platform,
+			NULLIF(vpp_apps.icon_url, '') as vpp_app_icon_url,
+			vpp_apps_teams.self_service AS vpp_app_self_service,
+			'installed' AS status
+		FROM
+			host_software_installs hsi
+		INNER JOIN
+			-- by title, so installs of a deleted version still count
+			vpp_apps ON vpp_apps.title_id = hsi.software_title_id AND vpp_apps.platform = 'windows'
+		INNER JOIN
+			vpp_apps_teams ON vpp_apps_teams.id = (
+				SELECT vat_fleet.id FROM vpp_apps_teams vat_fleet
+				WHERE vat_fleet.adam_id = vpp_apps.adam_id AND vat_fleet.platform = vpp_apps.platform AND vat_fleet.global_or_team_id = ?
+				ORDER BY vat_fleet.id <=> hsi.vpp_app_team_id DESC, vat_fleet.id
+				LIMIT 1
+			)
+		WHERE
+			hsi.host_id = ? AND
+			hsi.software_installer_id IS NULL AND
+			hsi.vpp_app_team_id IS NOT NULL AND
+			hsi.uninstall = 0 AND
+			hsi.status = 'installed' AND
+			hsi.removed = 0 AND hsi.canceled = 0 AND hsi.host_deleted_at IS NULL
 	`
 	var vppInstalled []*hostSoftware
-	err := sqlx.SelectContext(ctx, ds.reader(ctx), &vppInstalled, vppInstalledStmt, globalOrTeamID, hostID)
+	err := sqlx.SelectContext(ctx, ds.reader(ctx), &vppInstalled, vppInstalledStmt, globalOrTeamID, hostID, globalOrTeamID, hostID)
 	if err != nil {
 		return nil, err
 	}
@@ -5405,13 +5633,29 @@ func promoteSoftwareTitleVPPApp(softwareTitleRecord *hostSoftware) {
 
 	// promote the last install info to the proper destination fields
 	if softwareTitleRecord.LastInstallInstallUUID != nil && *softwareTitleRecord.LastInstallInstallUUID != "" {
-		softwareTitleRecord.AppStoreApp.LastInstall = &fleet.HostSoftwareInstall{
-			CommandUUID: *softwareTitleRecord.LastInstallInstallUUID,
-		}
+		softwareTitleRecord.AppStoreApp.LastInstall = appStoreAppLastInstall(platform, *softwareTitleRecord.LastInstallInstallUUID)
 		if softwareTitleRecord.LastInstallInstalledAt != nil {
 			softwareTitleRecord.AppStoreApp.LastInstall.InstalledAt = *softwareTitleRecord.LastInstallInstalledAt
 		}
 	}
+	// only Microsoft Store apps uninstall
+	if softwareTitleRecord.LastUninstallScriptExecutionID != nil && *softwareTitleRecord.LastUninstallScriptExecutionID != "" {
+		softwareTitleRecord.AppStoreApp.LastUninstall = &fleet.HostSoftwareUninstall{
+			ExecutionID: *softwareTitleRecord.LastUninstallScriptExecutionID,
+		}
+		if softwareTitleRecord.LastUninstallUninstalledAt != nil {
+			softwareTitleRecord.AppStoreApp.LastUninstall.UninstalledAt = *softwareTitleRecord.LastUninstallUninstalledAt
+		}
+	}
+}
+
+// appStoreAppLastInstall identifies a Microsoft Store install by its install UUID, since fleetd runs it, and other
+// App Store installs by their MDM command UUID.
+func appStoreAppLastInstall(platform, installUUID string) *fleet.HostSoftwareInstall {
+	if platform == string(fleet.WindowsPlatform) {
+		return &fleet.HostSoftwareInstall{InstallUUID: installUUID}
+	}
+	return &fleet.HostSoftwareInstall{CommandUUID: installUUID}
 }
 
 // softwareTitleRecord is the base record, we will be modifying it
@@ -5850,9 +6094,7 @@ func (a *hostSoftwareTitleAssembler) addRecord(
 	}
 	if softwareTitleRecord.AppStoreApp != nil && softwareTitleRecord.AppStoreApp.LastInstall == nil {
 		if softwareTitle != nil && softwareTitle.LastInstallInstallUUID != nil && *softwareTitle.LastInstallInstallUUID != "" {
-			softwareTitleRecord.AppStoreApp.LastInstall = &fleet.HostSoftwareInstall{
-				CommandUUID: *softwareTitle.LastInstallInstallUUID,
-			}
+			softwareTitleRecord.AppStoreApp.LastInstall = appStoreAppLastInstall(softwareTitleRecord.AppStoreApp.Platform, *softwareTitle.LastInstallInstallUUID)
 			if softwareTitle.LastInstallInstalledAt != nil {
 				softwareTitleRecord.AppStoreApp.LastInstall.InstalledAt = *softwareTitle.LastInstallInstalledAt
 			}
@@ -6409,6 +6651,14 @@ func (ds *Datastore) ListHostSoftware(ctx context.Context, host *fleet.Host, opt
 	if err != nil {
 		return nil, nil, err
 	}
+	if host.FleetPlatform() == string(fleet.WindowsPlatform) {
+		// Microsoft Store apps don't need MDM.
+		storeInstalls, err := hostStoreAppInstalls(ds, ctx, host.ID, globalOrTeamID, opts.SelfServiceOnly)
+		if err != nil {
+			return nil, nil, err
+		}
+		hostVPPInstalls = append(hostVPPInstalls, storeInstalls...)
+	}
 	byVPPAdamID := make(map[string]*hostSoftware)
 	for _, s := range hostVPPInstalls {
 		if s.VPPAppAdamID != nil {
@@ -6898,12 +7148,12 @@ func (ds *Datastore) ListHostSoftware(ctx context.Context, host *fleet.Host, opt
 				)
 			`
 			if opts.SelfServiceOnly {
-				stmtAvailable += "\nAND ( si.self_service = 1 OR ( vat.self_service = 1 AND :is_mdm_enrolled ) OR ( iha.self_service = 1 AND :is_mdm_enrolled ) )"
+				stmtAvailable += "\nAND ( si.self_service = 1 OR ( vat.self_service = 1 AND ( :is_mdm_enrolled OR vat.platform = 'windows' ) ) OR ( iha.self_service = 1 AND :is_mdm_enrolled ) )"
 			}
 
 			if !opts.IsMDMEnrolled {
-				// both VPP apps and in-house apps require MDM
-				stmtAvailable += "\nAND vat.id IS NULL AND iha.id IS NULL"
+				// both VPP apps and in-house apps require MDM, except Microsoft Store apps
+				stmtAvailable += "\nAND (vat.id IS NULL OR vat.platform = 'windows') AND iha.id IS NULL"
 			}
 
 			stmtAvailable, args, err := sqlx.Named(stmtAvailable, namedArgs)
@@ -6992,7 +7242,8 @@ func (ds *Datastore) ListHostSoftware(ctx context.Context, host *fleet.Host, opt
 				tmpBySoftwareTitleID[s.TitleID] = software
 			}
 		}
-		if !opts.SelfServiceOnly || (opts.SelfServiceOnly && opts.IsMDMEnrolled) {
+		// Microsoft Store apps don't need MDM.
+		if !opts.SelfServiceOnly || (opts.SelfServiceOnly && opts.IsMDMEnrolled) || host.FleetPlatform() == string(fleet.WindowsPlatform) {
 			// NOTE: label conditions are applied in a subsequent step
 			// software installed on the host not by fleet and there exists a vpp app that matches this software
 			// so that makes it available for install
@@ -7356,8 +7607,9 @@ func (ds *Datastore) ListHostSoftware(ctx context.Context, host *fleet.Host, opt
 		)
 		if opts.SelfServiceOnly {
 			softwareOnlySelfServiceClause = ` AND software_installers.self_service = 1 `
+			// Without MDM only Microsoft Store apps reach this, and they still need self_service.
+			vppOnlySelfServiceClause = ` AND vpp_apps_teams.self_service = 1 `
 			if opts.IsMDMEnrolled {
-				vppOnlySelfServiceClause = ` AND vpp_apps_teams.self_service = 1 `
 				inHouseOnlySelfServiceClause = ` AND in_house_apps.self_service = 1 `
 			}
 		}
@@ -8022,6 +8274,7 @@ func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context,
 	const getDetailsStmt = `
 		SELECT
 			hsi.software_installer_id,
+			hsi.vpp_app_team_id,
 			hsi.user_id,
 			hsi.policy_id,
 			hsi.self_service,
@@ -8052,6 +8305,7 @@ func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context,
 			execution_id,
 			host_id,
 			software_installer_id,
+			vpp_app_team_id,
 			user_id,
 			policy_id,
 			self_service,
@@ -8064,7 +8318,7 @@ func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context,
 			pre_install_query_output,
 			post_install_script_exit_code,
 			post_install_script_output
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
 			install_script_exit_code = VALUES(install_script_exit_code),
 			install_script_output = VALUES(install_script_output),
@@ -8087,6 +8341,7 @@ func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context,
 			failedExecID,
 			result.HostID,
 			details.SoftwareInstallerID,
+			details.VPPAppTeamID,
 			details.UserID,
 			details.PolicyID,
 			details.SelfService,

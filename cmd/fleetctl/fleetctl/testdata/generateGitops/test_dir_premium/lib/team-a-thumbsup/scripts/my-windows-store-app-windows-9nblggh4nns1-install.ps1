@@ -1,0 +1,1 @@
+winget install --id $MICROSOFT_STORE_ID

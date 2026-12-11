@@ -325,6 +325,18 @@ func (ds *Datastore) DeleteTeam(ctx context.Context, tid uint) error {
 			activateAffectedHostIDs = append(activateAffectedHostIDs, hostIDs...)
 		}
 
+		// Microsoft Store app versions cascade with the team too, and no FK clears their queued installs.
+		var storeVersionIDs []uint
+		if err := sqlx.SelectContext(ctx, tx, &storeVersionIDs,
+			`SELECT id FROM vpp_apps_teams WHERE team_id = ? AND platform = 'windows' FOR UPDATE`, tid); err != nil {
+			return ctxerr.Wrapf(ctx, err, "loading Microsoft Store app versions for team %d", tid)
+		}
+		hostIDs, err := cancelPendingStoreAppInstallsDB(ctx, tx, storeVersionIDs, nil)
+		if err != nil {
+			return ctxerr.Wrapf(ctx, err, "canceling Microsoft Store app installs on team %d", tid)
+		}
+		activateAffectedHostIDs = append(activateAffectedHostIDs, hostIDs...)
+
 		_, err = tx.ExecContext(ctx, `DELETE FROM teams WHERE id = ?`, tid)
 		if err != nil {
 			return ctxerr.Wrapf(ctx, err, "delete team %d", tid)

@@ -86,14 +86,27 @@ describe("formatAlreadyAvailableInstallMessage", () => {
     expect(bolds[0].textContent).toBe("Fleet osquery");
   });
 
-  it("falls back to the legacy 'installer available' copy when the backend still emits it", () => {
-    const msg = `${ADD_SOFTWARE_ERROR_PREFIX} MyApp already has an installer available for the Marketing fleet.`;
+  it("formats the package conflict once, without repeating the prefix", () => {
+    const msg = `${ADD_SOFTWARE_ERROR_PREFIX} MyApp already has a package available for the Marketing fleet.`;
     const { container } = render(
       <>{formatAlreadyAvailableInstallMessage(msg)}</>
     );
-    expect(container.textContent).toContain("Couldn't add.");
-    expect(container.textContent).toContain("MyApp");
-    expect(container.textContent).toContain("Marketing fleet");
+    expect(container.textContent).toBe(
+      "Couldn't add. MyApp already has a package available for the Marketing fleet."
+    );
+    const bolds = container.querySelectorAll("b");
+    expect(bolds[0].textContent).toBe("MyApp");
+    expect(bolds[1].textContent).toBe("Marketing");
+  });
+
+  it("formats the already-added App Store app copy that points to Add version", () => {
+    const msg = `${ADD_SOFTWARE_ERROR_PREFIX} Bear already has an App Store app on the Workstations fleet. To add another version, go to the software's details page and select Add version.`;
+    const { container } = render(
+      <>{formatAlreadyAvailableInstallMessage(msg)}</>
+    );
+    expect(container.textContent).toBe(
+      "Couldn't add. Bear already has an App Store app on the Workstations fleet. To add another version, go to the software's details page and select Add version."
+    );
   });
 
   it("strips the legacy 'Couldn't add software.' prefix before matching", () => {

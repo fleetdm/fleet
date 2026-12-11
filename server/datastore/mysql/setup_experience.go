@@ -39,9 +39,9 @@ func setupExperienceStoreOnlyPlatform(platform string) bool {
 }
 
 // setupExperienceSupportsStoreApps reports whether a platform can have store
-// apps in its setup experience at all. macOS additionally supports installers.
+// apps in its setup experience at all. macOS and Windows additionally support installers.
 func setupExperienceSupportsStoreApps(platform string) bool {
-	return platform == string(fleet.MacOSPlatform) || setupExperienceStoreOnlyPlatform(platform)
+	return platform == string(fleet.MacOSPlatform) || platform == string(fleet.WindowsPlatform) || setupExperienceStoreOnlyPlatform(platform)
 }
 
 func (ds *Datastore) EnqueueSetupExperienceItems(ctx context.Context, hostPlatform, hostPlatformLike, hostUUID string, teamID uint) (bool, error) {
@@ -216,7 +216,7 @@ WHERE host_uuid = ? AND %s`
 	var softwareArgs []any
 
 	includeSoftwareInstallers := !setupExperienceStoreOnlyPlatform(fleetPlatform)
-	includeVPPApps := fleetPlatform == "darwin" || fleet.IsAppleMDMOnlyPlatform(fleetPlatform)
+	includeVPPApps := fleetPlatform == "darwin" || fleetPlatform == "windows" || fleet.IsAppleMDMOnlyPlatform(fleetPlatform)
 
 	if includeSoftwareInstallers {
 		installerSelect := `
@@ -542,7 +542,7 @@ WHERE
 	vat.global_or_team_id = ?
 AND
 	st.id IN (%s)
-AND va.platform IN ('darwin', 'ios', 'ipados', 'tvos', 'android')
+AND va.platform IN ('darwin', 'ios', 'ipados', 'tvos', 'android', 'windows')
 `, titleIDQuestionMarks)
 
 	stmtSelectInHouseAppIDs := fmt.Sprintf(`

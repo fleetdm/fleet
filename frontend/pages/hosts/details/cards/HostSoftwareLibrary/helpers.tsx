@@ -118,4 +118,6 @@ export const getLastInstall = (software: IHostSoftware | IVPPHostSoftware) =>
   null;
 
 export const getLastUninstall = (software: IHostSoftware) =>
-  software.package?.last_uninstall || null;
+  software.package?.last_uninstall ||
+  software.app_store_app?.last_uninstall ||
+  null;
