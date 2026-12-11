@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	fleetclient "github.com/fleetdm/fleet/v4/client"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/rs/zerolog/log"
 )
@@ -79,6 +80,19 @@ func (g *gatedReceiver) Run(cfg *fleet.OrbitConfig) error {
 		return nil
 	}
 	return g.r.Run(cfg)
+}
+
+// The orbit client picks its poll interval by asking receivers for these, so the gate passes them through.
+
+func (g *gatedReceiver) NeedsFrequentPolling() bool {
+	p, ok := g.r.(fleetclient.FrequentPoller)
+	return ok && p.NeedsFrequentPolling()
+}
+
+func (g *gatedReceiver) QuietNotifications(n *fleet.OrbitConfigNotifications) {
+	if q, ok := g.r.(fleetclient.NotificationQuieter); ok {
+		q.QuietNotifications(n)
+	}
 }
 
 // zeroTouchHoldsSignInScreen reports whether Windows zero-touch holds the sign-in screen. released is nil when zero-touch
