@@ -168,7 +168,11 @@ type fakeClient struct {
 	accountReportErr error
 	// resultErr fails result reports, which are still recorded in results.
 	resultErr error
+	// caps are the capabilities the Fleet server sent with its last answer, none before it answered.
+	caps fleet.CapabilityMap
 }
+
+func (c *fakeClient) GetServerCapabilities() fleet.CapabilityMap { return c.caps }
 
 func (c *fakeClient) InitiateSetupExperience() (fleet.SetupExperienceInitResult, error) {
 	c.initCalls++
@@ -737,30 +741,53 @@ func TestRunnerUnknownPhase(t *testing.T) {
 }
 
 func TestRunnerUnreadableState(t *testing.T) {
-	h := newHarness(t)
-	h.toSignIn()
+	for _, tc := range []struct {
+		name  string
+		state string
+	}{
+		{"cut short by a power loss", `{"phase":"sig`},
+		{"no phase", `{"username":"jane"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.toSignIn()
 
-	// A power loss cut the state file short.
-	require.NoError(t, os.WriteFile(filepath.Join(h.root, dirName, stateFile), []byte(`{"phase":"sig`), 0o600))
-	active, err := Decide(h.root, true, h.sys)
-	require.NoError(t, err)
-	require.False(t, active, "fleetd doesn't ask Fleet to hold the host again")
-	h.runner = h.newRunner()
-	require.NotNil(t, h.runner, "but it takes the gate down")
-	h.step()
-	require.Equal(t, PhaseDone, h.phase())
-	h.step()
-	require.True(t, h.sys.removed)
+			require.NoError(t, os.WriteFile(filepath.Join(h.root, dirName, stateFile), []byte(tc.state), 0o600))
+			active, err := Decide(h.root, true, h.sys)
+			require.NoError(t, err)
+			require.False(t, active, "fleetd doesn't ask Fleet to hold the host again")
+			h.runner = h.newRunner()
+			require.NotNil(t, h.runner, "but it takes the gate down")
+			h.step()
+			require.Equal(t, PhaseDone, h.phase())
+			h.step()
+			require.True(t, h.sys.removed)
+		})
+	}
 }
 
 func TestRunnerNoWebViewRuntime(t *testing.T) {
-	h := newHarness(t)
-	h.sys.noWebView = true
-	require.NoError(t, os.MkdirAll(h.components, 0o700))
-	h.step()
-	require.Equal(t, PhaseDone, h.phase(), "no gate without a sign-in page")
-	require.Empty(t, h.sys.brokers)
-	require.True(t, h.runner.SignInScreenReleased())
+	t.Run("before the gate", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.step()
+		require.Equal(t, PhaseDone, h.phase(), "no gate without a sign-in page")
+		require.Empty(t, h.sys.brokers)
+		require.True(t, h.runner.SignInScreenReleased())
+	})
+
+	t.Run("gone when fleetd restarts at the sign-in", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		h.sys.noWebView = true
+		h.runner = h.newRunner()
+		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"})
+		h.step()
+		require.Equal(t, PhaseDone, h.phase())
+		require.True(t, h.runner.SignInScreenReleased())
+	})
 }
 
 func TestRunnerRequiredInstallFailed(t *testing.T) {
@@ -1862,13 +1889,14 @@ func TestRunnerHeldAgainAfterSignIn(t *testing.T) {
 
 	// The end user is signing in to Windows: the credential provider records the account after creating it.
 	for _, tc := range []struct {
-		name    string
-		created func(h *harness)
+		name     string
+		created  func(h *harness)
+		recorded bool
 	}{
 		{"password step after the account was recorded", func(h *harness) {
 			require.NoError(t, os.WriteFile(filepath.Join(h.root, dirName, AccountFile), []byte(`{"username":"jane"}`), 0o600))
-		}},
-		{"password step while the account is being created", func(h *harness) { h.sys.accounts["jane"] = true }},
+		}, true},
+		{"password step while the account is being created", func(h *harness) { h.sys.accounts["jane"] = true }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -1884,7 +1912,11 @@ func TestRunnerHeldAgainAfterSignIn(t *testing.T) {
 			}}
 			h.step()
 			require.Equal(t, PhaseReady, h.phase())
+			require.True(t, h.runner.AsksForHold())
 			tc.created(h)
+			if tc.recorded {
+				require.False(t, h.runner.AsksForHold(), "an enrollment between two steps sees the account")
+			}
 			h.step()
 			require.False(t, h.runner.AsksForHold())
 
@@ -1927,4 +1959,69 @@ func TestRunnerHeldAgainAfterSignIn(t *testing.T) {
 		require.Equal(t, PhaseReady, h.phase())
 		require.Equal(t, PhaseReady, h.signInState().Phase)
 	})
+}
+
+func TestRunnerServerWithoutZeroTouch(t *testing.T) {
+	older := fleet.CapabilityMap{fleet.CapabilityOrbitEndpoints: {}}
+	current := fleet.CapabilityMap{fleet.CapabilityOrbitEndpoints: {}, fleet.CapabilityWindowsZeroTouch: {}}
+	for _, tc := range []struct {
+		name string
+		caps fleet.CapabilityMap
+		held bool
+		ends bool
+	}{
+		// Its config never has zero-touch, and it ignores the hold request.
+		{name: "server too old", caps: older, ends: true},
+		// No answer yet, so nothing is known about the server: unreachable isn't a reason to give up the gate.
+		{name: "no answer from the server", caps: nil},
+		{name: "server that didn't hold this host", caps: current},
+		// Fleet already held this install, so the server was downgraded since: the setup account is gone and the end user
+		// hasn't signed in yet.
+		{name: "server downgraded after the hold", caps: older, held: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.toSignIn()
+			if tc.held {
+				h.held()
+			}
+			h.client.caps = tc.caps
+			require.NoError(t, h.runner.Run(&fleet.OrbitConfig{}))
+			h.step()
+			h.step()
+			if tc.ends {
+				require.Equal(t, PhaseDone, h.phase())
+				require.True(t, h.runner.SignInScreenReleased())
+				return
+			}
+			require.Equal(t, PhaseSignIn, h.phase())
+			require.True(t, h.viewConfig().Waiting)
+			require.False(t, h.runner.SignInScreenReleased())
+		})
+	}
+}
+
+func TestRunnerReadyViewCloseFails(t *testing.T) {
+	h := newHarness(t)
+	h.toSignIn()
+	h.held()
+	h.config(&fleet.OrbitWindowsZeroTouch{
+		Status:  fleet.WindowsZeroTouchSettingUp,
+		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
+	})
+	h.step()
+	h.client.status = &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{
+		{Name: "7-Zip", Status: fleet.SetupExperienceStatusSuccess},
+	}}
+	// A directory where the view config's temporary file goes makes every write of it fail.
+	tmp := filepath.Join(h.root, dirName, ViewDir, ViewConfigFile) + ".tmp"
+	require.NoError(t, os.MkdirAll(tmp, 0o700))
+	h.step()
+	require.Equal(t, PhaseReady, h.phase())
+	h.step()
+	require.Equal(t, PhaseReady, h.signInState().Phase, "the broker closes the view on the ready phase")
+
+	h.sys.consoleUser = `DESKTOP-1\jane`
+	h.step()
+	require.Equal(t, PhaseDone, h.phase(), "the end user's sign-in is still noticed")
 }

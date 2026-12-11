@@ -164,6 +164,7 @@ type Client interface {
 	GetSetupExperienceStatus(resetFailedSetupSteps bool) (*fleet.SetupExperienceStatusPayload, error)
 	ReportWindowsMDMEnrollmentAccount(accountSID string) error
 	ReportWindowsZeroTouchResult(status fleet.WindowsZeroTouchStatus) error
+	GetServerCapabilities() fleet.CapabilityMap
 }
 
 // System is what zero-touch needs from Windows.
@@ -254,6 +255,8 @@ type Runner struct {
 	held atomic.Bool
 	// asksForHold is set while fleetd's enrollments ask Fleet to hold this host, see AsksForHold.
 	asksForHold atomic.Bool
+	// inReady is set while the password step is open, where the credential provider creates the account between two steps.
+	inReady atomic.Bool
 
 	// Only used by the loop goroutine.
 	state           State
@@ -416,7 +419,17 @@ func (r *Runner) FleetWorkMayRun() bool {
 // AsksForHold reports whether fleetd's enrollments still ask Fleet to hold this host. Not once zero-touch ended or the password
 // step created the end user's account: Fleet would hold a host IT deletes after that as a new host, with nobody to sign in.
 func (r *Runner) AsksForHold() bool {
-	return r.asksForHold.Load()
+	if !r.asksForHold.Load() {
+		return false
+	}
+	// The account can be created after the last step and before an enrollment reads this. Only the file: r.state belongs to
+	// the step loop.
+	if r.inReady.Load() {
+		if _, err := os.Stat(filepath.Join(r.dir, AccountFile)); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+	}
+	return true
 }
 
 // Start runs setup in a goroutine, from fleetd's start: the sign-in screen's gate goes up even if Fleet can't be reached.
@@ -447,6 +460,13 @@ func (r *Runner) FleetWontHold() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.config, r.configReceived = nil, true
+}
+
+// serverWithoutZeroTouch reports whether the Fleet server answered without zero-touch support: it ignores the hold request, so
+// the hold can't come. Unknown until the server answers, so Fleet being unreachable doesn't end zero-touch.
+func (r *Runner) serverWithoutZeroTouch() bool {
+	caps := r.client.GetServerCapabilities()
+	return caps.Has(fleet.CapabilityOrbitEndpoints) && !caps.Has(fleet.CapabilityWindowsZeroTouch)
 }
 
 func (r *Runner) currentConfig() (*fleet.OrbitWindowsZeroTouch, bool) {
@@ -482,6 +502,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 			r.released.Store(true)
 		}
 		r.asksForHold.Store(r.wantsHold())
+		r.inReady.Store(r.state.Phase == PhaseReady)
 	}()
 	cfg, received := r.currentConfig()
 	// Before anything that can fail in this step: the password in unattend.xml must stop working as soon as possible.
@@ -520,6 +541,9 @@ func (r *Runner) step(now time.Time) (bool, error) {
 			if err := r.signInAgain(); err != nil {
 				return false, err
 			}
+		case notHeld && !r.state.FleetHeld && r.serverWithoutZeroTouch():
+			log.Info().Msg("windows zero-touch: the Fleet server doesn't support zero-touch, taking the sign-in screen gate down")
+			return false, r.endEarly()
 		case notHeld:
 			// Fleet doesn't hold the host (for example one it knows from an earlier install, maybe with that install's status),
 			// or canceled the hold (Windows MDM turned off, or Premium ended). The setup account is already retired, so taking
@@ -625,6 +649,11 @@ func (r *Runner) prepare() error {
 }
 
 func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
+	// prepare() checked it, but a restart resumes here.
+	if !r.sys.WebViewRuntimeInstalled() {
+		log.Error().Msg("windows zero-touch: the WebView2 runtime isn't installed, setting up without the sign-in screen")
+		return r.endEarly()
+	}
 	switch {
 	case cfg == nil || cfg.Status == fleet.WindowsZeroTouchAwaitingSignIn:
 		view := ViewConfig{AllowedOrigins: r.allowedOrigins(cfg), Waiting: cfg == nil && r.notHeld}
@@ -787,8 +816,9 @@ func (r *Runner) ready() error {
 	}); err != nil {
 		return err
 	}
+	// The broker stops the view on the ready phase anyway, so a failed write mustn't keep the sign-in from being noticed.
 	if err := r.writeViewConfig(ViewConfig{Close: true}); err != nil {
-		return err
+		log.Error().Err(err).Msg("windows zero-touch: close the sign-in view")
 	}
 	// The broker stays through the password step, for Ctrl+Shift+X.
 	if err := r.keepBroker(); err != nil {
@@ -1236,6 +1266,11 @@ func readState(dir string) (State, error) {
 	}
 	if err := json.Unmarshal(b, &st); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: state file can't be read")
+		return State{Phase: phaseUnreadable}, nil
+	}
+	if st.Phase == "" {
+		// fleetd always saves a phase, so the file was damaged: only a missing file means a first start.
+		log.Error().Msg("windows zero-touch: state file has no phase")
 		return State{Phase: phaseUnreadable}, nil
 	}
 	return st, nil

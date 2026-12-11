@@ -35,7 +35,7 @@ func SignInDestinationURL(idpMetadata *saml.EntityDescriptor) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if u, err := url.Parse(signIn); err != nil || u.Host == "" {
+	if u, err := url.Parse(signIn); err != nil || u.Hostname() == "" {
 		return "", fmt.Errorf("sign-in endpoint %q has no host", signIn)
 	}
 	return signIn, nil

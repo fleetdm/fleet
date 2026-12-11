@@ -44,6 +44,8 @@ const (
 
 	prewarmDesktopName = "FleetSignIn"
 	maxViewLaunches    = 5
+	// maxLockScreenLifts bounds the Ctrl presses on the password step: one that failed is tried again, a few times.
+	maxLockScreenLifts = 5
 	prewarmTimeout     = 4 * time.Minute
 	maxViewLogSize     = 1 << 20
 
@@ -90,11 +92,11 @@ func RunBroker(opts BrokerOptions) error {
 		return err
 	}
 	var delay time.Duration
-	lockScreenLifted := false
+	lockScreenLifted, liftAttempts := false, 0
 	for brokerRuns(dir) {
 		if brokerShowsView(dir) {
 			// The password step comes again after a new IdP sign-in (see heldAgain).
-			lockScreenLifted = false
+			lockScreenLifted, liftAttempts = false, 0
 			started := time.Now()
 			if err := runView(dir, opts, hotkey); err != nil {
 				switch {
@@ -120,11 +122,13 @@ func RunBroker(opts BrokerOptions) error {
 		}
 		// LogonUI goes back to its lock screen while the view covers it. Lift it, so the end user lands on the password
 		// fields rather than on a clock. The password step is LogonUI's, without the view.
-		if !lockScreenLifted && readSignInPhase(dir) == PhaseReady {
+		if !lockScreenLifted && liftAttempts < maxLockScreenLifts && readSignInPhase(dir) == PhaseReady {
+			liftAttempts++
 			if err := pressCtrl(); err != nil {
-				log.Error().Err(err).Msg("windows zero-touch: lift the lock screen")
+				log.Error().Err(err).Int("attempt", liftAttempts).Msg("windows zero-touch: lift the lock screen")
+			} else {
+				lockScreenLifted = true
 			}
-			lockScreenLifted = true
 		}
 		if err := waitForHotkey(hotkey, 500*time.Millisecond); err != nil {
 			return ignoreBreakOut(err)
@@ -616,10 +620,14 @@ func pressCtrl() error {
 	const vkControl, inputKeyboard, keyEventKeyUp = 0x11, 1, 0x2
 	in := []keybdInput{{typ: inputKeyboard, vk: vkControl}, {typ: inputKeyboard, vk: vkControl, flags: keyEventKeyUp}}
 	n, _, e := procSendInput.Call(uintptr(len(in)), uintptr(unsafe.Pointer(&in[0])), unsafe.Sizeof(in[0]))
-	if n == 0 {
-		return fmt.Errorf("SendInput: %w", e)
+	switch n {
+	case uintptr(len(in)):
+		return nil
+	case 1:
+		// Only the key-down went in: release Ctrl, or it stays pressed for whatever is typed next.
+		_, _, _ = procSendInput.Call(1, uintptr(unsafe.Pointer(&in[1])), unsafe.Sizeof(in[1]))
 	}
-	return nil
+	return fmt.Errorf("SendInput inserted %d of %d events: %w", n, len(in), e)
 }
 
 // viewPathIn returns the view executable in the extracted components directory.
