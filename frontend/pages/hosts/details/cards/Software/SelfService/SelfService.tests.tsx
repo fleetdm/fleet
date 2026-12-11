@@ -506,7 +506,15 @@ describe("SelfService", () => {
     );
 
     await screen.findAllByText("test-app");
-    await waitFor(() => expect(callCount).toBeGreaterThanOrEqual(2));
+
+    // Await the Failed status rendering so the polling query's onSuccess has
+    // completed. callCount increments inside the request handler before the
+    // response is processed, so asserting on it alone can run before the gate.
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("install-status-cell__status--test")
+      ).toHaveTextContent("Failed")
+    );
 
     expect(refetchHostDetails).not.toHaveBeenCalled();
   });
