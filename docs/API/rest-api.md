@@ -10993,7 +10993,7 @@ The possible `status` values for Android hosts are the following:
 }
 ```
 
-`payload` is only returned for admins and maintainers, globally or of the host's fleet. For other roles, it's `null`.
+`payload` is populated only if you can run MDM commands on the host's fleet (admins and maintainers, globally or of the host's fleet). Payloads can include values that other roles can't access elsewhere in Fleet, like enroll secrets and lock PINs. The same applies on the **Host details** page in the Fleet UI.
 
 `results_metadata` contains command-specific metadata.
 
