@@ -249,7 +249,7 @@ Thanks,
 
 6. Click "continue to offer details." This should bring you to "Step 1: Provide offer information."
 
-7. For offer name use the naming convention [YYYY] [Customer name] [initial term or renewal]. Example, "2025 Horus renewal."
+7. For offer name use the naming convention [YYYY] [Customer name] [initial term or renewal]. For Example, "2025 Horus renewal."
 
 8. You can leave the offer description blank.
 
