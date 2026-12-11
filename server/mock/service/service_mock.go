@@ -337,6 +337,8 @@ type PartnershipsConfigFunc func(ctx context.Context) (*fleet.Partnerships, erro
 
 type AuthSettingsFunc func(ctx context.Context) (*fleet.AuthSettings, error)
 
+type OutboundIdentitySettingsFunc func(ctx context.Context) (map[string]fleet.OutboundIdentityBinding, error)
+
 type LoggingConfigFunc func(ctx context.Context) (*fleet.Logging, error)
 
 type EmailConfigFunc func(ctx context.Context) (*fleet.EmailConfig, error)
@@ -1479,6 +1481,9 @@ type Service struct {
 
 	AuthSettingsFunc        AuthSettingsFunc
 	AuthSettingsFuncInvoked bool
+
+	OutboundIdentitySettingsFunc        OutboundIdentitySettingsFunc
+	OutboundIdentitySettingsFuncInvoked bool
 
 	LoggingConfigFunc        LoggingConfigFunc
 	LoggingConfigFuncInvoked bool
@@ -3589,6 +3594,13 @@ func (s *Service) AuthSettings(ctx context.Context) (*fleet.AuthSettings, error)
 	s.AuthSettingsFuncInvoked = true
 	s.mu.Unlock()
 	return s.AuthSettingsFunc(ctx)
+}
+
+func (s *Service) OutboundIdentitySettings(ctx context.Context) (map[string]fleet.OutboundIdentityBinding, error) {
+	s.mu.Lock()
+	s.OutboundIdentitySettingsFuncInvoked = true
+	s.mu.Unlock()
+	return s.OutboundIdentitySettingsFunc(ctx)
 }
 
 func (s *Service) LoggingConfig(ctx context.Context) (*fleet.Logging, error) {

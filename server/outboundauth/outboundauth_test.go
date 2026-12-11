@@ -115,7 +115,8 @@ func TestParseRefuses(t *testing.T) {
 		{"user as service account", strings.Replace(valid, outboundauthtest.ServiceAccount, "admin@example.com", 1), "service_account must be a Google service account email"},
 		{"user to impersonate", profileDocument(fileSource, federatedGoogle+"      impersonate_service_account: admin@example.com\n"), "impersonate_service_account must be a Google service account email"},
 		{"impersonate itself", profileDocument(fileSource, federatedGoogle+"      impersonate_service_account: "+outboundauthtest.ServiceAccount+"\n"), "impersonate_service_account is the same as service_account"},
-		{"unknown binding", valid + "bindings:\n  google_calendar: google\n", "bindings.google_calendar: unknown integration"},
+		{"unknown binding", valid + "bindings:\n  google_calendar: google\n", "bindings.google_calendar: unknown integration; known ones are google_workspace"},
+		{"missing profile", valid + "bindings:\n  google_workspace: other\n", "bindings.google_workspace: no profile named \"other\""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -160,6 +161,34 @@ func TestLoad(t *testing.T) {
 	p = r.Profile("google")
 	require.NotNil(t, p)
 	assert.Empty(t, p.Principal())
+}
+
+func TestBindings(t *testing.T) {
+	ctx := t.Context()
+
+	doc, err := outboundauth.Parse([]byte(outboundauthtest.GoogleDocument("/var/run/token", outboundauth.BindingGoogleWorkspace)))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{outboundauth.BindingGoogleWorkspace: "google"}, doc.Bindings)
+
+	// Without the setting, every integration is unbound.
+	r, err := outboundauth.Load(ctx, "", "", outboundauth.Options{})
+	require.NoError(t, err)
+	assert.Nil(t, r.Binding(outboundauth.BindingGoogleWorkspace))
+
+	r, err = outboundauth.Load(ctx, "", outboundauthtest.GoogleDocument("/var/run/token", outboundauth.BindingGoogleWorkspace), outboundauth.Options{})
+	require.NoError(t, err)
+	p := r.Binding(outboundauth.BindingGoogleWorkspace)
+	require.NotNil(t, p)
+	assert.Same(t, p, r.Profile("google"))
+	assert.Equal(t, []outboundauth.BindingInfo{
+		{Binding: "google_workspace", Profile: "google", Type: "google", Principal: outboundauthtest.ServiceAccount},
+	}, r.Bindings())
+
+	// A profile with no binding serves no integration.
+	r, err = outboundauth.Load(ctx, "", outboundauthtest.GoogleDocument("/var/run/token"), outboundauth.Options{})
+	require.NoError(t, err)
+	assert.NotNil(t, r.Profile("google"))
+	assert.Nil(t, r.Binding(outboundauth.BindingGoogleWorkspace))
 }
 
 // newFileProfile builds the registry of a document with a token file source against the Google fake, and returns its google profile.
@@ -827,5 +856,5 @@ func TestManagedMessage(t *testing.T) {
 	r, err := outboundauth.Load(t.Context(), "", outboundauthtest.GoogleDocument("/var/run/token"), outboundauth.Options{})
 	require.NoError(t, err)
 	assert.Equal(t, "Google Workspace credentials are managed in the server configuration (outbound_identity binding google_workspace, profile google), so they can't be set through the API, UI or GitOps. Remove api_key_json.",
-		outboundauth.ManagedMessage("google_workspace", r.Profile("google"), "Google Workspace", "api_key_json"))
+		outboundauth.ManagedMessage(outboundauth.BindingGoogleWorkspace, r.Profile("google"), "Google Workspace", "api_key_json"))
 }

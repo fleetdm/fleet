@@ -13,6 +13,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mail"
+	"github.com/fleetdm/fleet/v4/server/outboundauth"
 )
 
 func (svc *Service) NewAppConfig(ctx context.Context, p fleet.AppConfig) (*fleet.AppConfig, error) {
@@ -283,6 +284,33 @@ func (svc *Service) PartnershipsConfig(ctx context.Context) (*fleet.Partnerships
 	return &fleet.Partnerships{
 		EnablePrimo: svc.config.Partnerships.EnablePrimo,
 	}, nil
+}
+
+// outboundIdentity is the outbound_identity profile an integration (fleet.OutboundIdentityGoogleWorkspace, ...) is bound to in the server configuration, or nil when it uses the credential stored with its settings.
+func (svc *Service) outboundIdentity(binding string) outboundauth.Profile {
+	return svc.config.OutboundIdentity.Binding(binding)
+}
+
+func (svc *Service) OutboundIdentitySettings(ctx context.Context) (map[string]fleet.OutboundIdentityBinding, error) {
+	if err := svc.authz.Authorize(ctx, &fleet.AppConfig{}, fleet.ActionRead); err != nil {
+		return nil, err
+	}
+	bindings := svc.config.OutboundIdentity.Bindings()
+	if len(bindings) == 0 {
+		return nil, nil
+	}
+	// Everyone who reads the config can see that an integration is managed in the server configuration; only global admins see who Fleet acts as.
+	vc, _ := viewer.FromContext(ctx)
+	globalAdmin := vc.User != nil && vc.User.GlobalRole != nil && *vc.User.GlobalRole == fleet.RoleAdmin
+	out := make(map[string]fleet.OutboundIdentityBinding, len(bindings))
+	for _, b := range bindings {
+		binding := fleet.OutboundIdentityBinding{ManagedInServerConfig: true, Profile: b.Profile, Type: b.Type}
+		if globalAdmin {
+			binding.Principal = b.Principal
+		}
+		out[b.Binding] = binding
+	}
+	return out, nil
 }
 
 func (svc *Service) AuthSettings(ctx context.Context) (*fleet.AuthSettings, error) {

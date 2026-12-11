@@ -58,6 +58,8 @@ Document is the outbound_identity setting, version 1:
 	    google:
 	      workload_identity_provider: //iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/fleet/providers/eks
 	      service_account: fleet-directory@example.iam.gserviceaccount.com
+	bindings:
+	  google_workspace: google-workspace
 
 Decoding is strict: an unknown field is an error.
 */

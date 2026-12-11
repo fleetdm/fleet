@@ -451,7 +451,7 @@ func registerPremiumCrons(ctx context.Context, deps cronSchedulesDeps) {
 			MaxGroups:           deps.config.GoogleWorkspace.MaxGroups,
 			MaxGroupMembers:     deps.config.GoogleWorkspace.MaxGroupMembers,
 			MaxGroupMemberships: deps.config.GoogleWorkspace.MaxGroupMemberships,
-		})
+		}, deps.config.OutboundIdentity.Binding(fleet.OutboundIdentityGoogleWorkspace))
 		return cron.NewGoogleWorkspaceSchedule(ctx, deps.instanceID, deps.ds, factory, deps.logger)
 	})
 }

@@ -279,8 +279,18 @@ export interface IConfig {
   /** Read-only, sourced from the fleet server configuration. Omitted when
    * nothing in it is enabled. */
   auth?: IAuthSettings;
+  /** Read-only, sourced from the fleet server configuration: the integrations whose credentials come from an outbound_identity profile, by binding name, such as google_workspace. Omitted when none is bound. */
+  outbound_identity?: Record<string, IOutboundIdentityBinding>;
   max_software_package_size: number;
   staged_upload_available: boolean;
+}
+
+export interface IOutboundIdentityBinding {
+  managed_in_server_config: boolean;
+  profile: string;
+  type: string;
+  /** Who Fleet acts as, such as a Google service account. Global admins only. */
+  principal?: string;
 }
 
 interface IFleetPartnerships {

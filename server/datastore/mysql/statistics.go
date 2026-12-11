@@ -178,7 +178,7 @@ func (ds *Datastore) ShouldSendStatistics(ctx context.Context, frequency time.Du
 		}
 		stats.AIFeaturesDisabled = appConfig.ServerSettings.AIFeaturesDisabled
 		stats.MaintenanceWindowsConfigured = len(appConfig.Integrations.GoogleCalendar) > 0 && appConfig.Integrations.GoogleCalendar[0].Domain != "" && !appConfig.Integrations.GoogleCalendar[0].ApiKey.IsEmpty()
-		stats.IDPGoogleWorkspaceConfigured = appConfig.Integrations.IsGoogleWorkspaceConfigured()
+		stats.IDPGoogleWorkspaceConfigured = appConfig.Integrations.IsGoogleWorkspaceConfigured(config.OutboundIdentity.Binding(fleet.OutboundIdentityGoogleWorkspace) != nil)
 
 		stats.AnyVulnerabilitiesWebhookEnabled = appConfig.WebhookSettings.VulnerabilitiesWebhook.Enable
 		stats.GlobalActivityWebhookEnabled = appConfig.WebhookSettings.ActivitiesWebhook.Enable

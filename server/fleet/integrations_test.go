@@ -167,7 +167,7 @@ func TestIntegrationsIsGoogleWorkspaceConfigured(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			assert.Equal(t, c.expected, c.intg.IsGoogleWorkspaceConfigured())
+			assert.Equal(t, c.expected, c.intg.IsGoogleWorkspaceConfigured(false))
 		})
 	}
 }
