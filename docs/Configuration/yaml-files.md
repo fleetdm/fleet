@@ -513,6 +513,7 @@ controls:
         activation: ../lib/macos/activations/activation.json
     assets:
       - path: ../lib/macos/assets/my-asset.json
+        data: ../lib/macos/assets/my-asset-data.json
   windows_settings:
     configuration_profiles:
       - paths: ../lib/windows/profiles/*.xml
@@ -590,8 +591,9 @@ _Available in Fleet Premium._
 
 ### apple_settings
 
+- `assets` is a list of Apple asset declarations (`.json`) that declaration (DDM) profiles reference. Each asset must include an `Identifier` and a `Type` that starts with `com.apple.asset.`. Assets use the same `path:` / `paths:` syntax as configuration profiles. Store them in a separate `assets/` folder (e.g. `../lib/macos/assets/my-asset.json`). _Available in Fleet Premium._
+  - `data` is the path to the JSON data the asset references. Use it if you want Fleet to host the data instead of hosting it yourself. Set the asset's `Reference.DataURL` to `$FLEET_VAR_ASSET_DATA_URL`. Only supported with `path:`, not `paths:`.
 - `configuration_profiles` is a list of macOS, iOS, and iPadOS configuration profiles (.mobileconfig/.json) or declaration profiles (.json). See notes on [referencing and targeting confguration profiles](#referencing-and-targeting-configuration-profiles).
-  - In addition to configuration profiles, you can upload **assets** which are `.json` files containing an Apple asset declaration (`com.apple.asset`). Assets follow the same `path:` / `paths:` syntax as profiles but should be stored in a separate `assets/` folder (e.g. `../lib/macos/assets/my-asset.json`).
   - `name` specifies the display name for the profile. If not specified, the name is derived from the profile file.
   - `description` specifies an optional description for the profile.
 - `enable_disk_encryption` specifies whether or not to enforce disk encryption on macOS hosts (default: `false`). _Available in Fleet Premium._
