@@ -25,6 +25,16 @@ Lock works differently on each platform:
 - **Linux**: The host may reboot about 10 seconds after it locks.
 - **Android**: Available on company-owned and BYOD hosts. Fleet sets a PIN or password that it generates. On company-owned hosts, the whole device locks. On BYOD hosts, only the work profile locks, and the personal unlock doesn't change. There's no **Locked** badge. To get the PIN, see [Unlock a host](#unlock-a-host).
 
+Here's what the end user sees when you lock an Android host.
+
+Company-owned host:
+
+![Locking a company-owned Android host in Fleet. The host's screen turns off and asks for a PIN to unlock.](../website/assets/images/articles/lock-wipe-hosts-android-company-owned-400x225@2x.gif)
+
+BYOD host:
+
+![Locking a BYOD Android host in Fleet. Opening a work app asks for the work password.](../website/assets/images/articles/lock-wipe-hosts-android-work-profile-400x225@2x.gif)
+
 ### Find a lost Android host
 
 If a company-owned Android host is lost and you want to retrieve it, you can put it in lost mode. The device plays a loud sound and shows the contact details you choose, so whoever finds it knows how to return it.
