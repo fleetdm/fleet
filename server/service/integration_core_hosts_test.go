@@ -2050,9 +2050,10 @@ func (s *integrationTestSuite) TestListHostsDeviceMappingManyChromeProfiles() {
 		require.NoError(t, s.ds.AddLabelsToHost(ctx, h.ID, []uint{label.ID}))
 	}
 
-	// Enough long emails that a GROUP_CONCAT of all of them exceeds group_concat_max_len (4 MiB).
-	rows := make([]map[string]string, 0, 14500)
-	for i := range cap(rows) {
+	// Enough long emails that a GROUP_CONCAT of all of them exceeds group_concat_max_len (4 MiB),
+	// led by one email longer than the column that MySQL would reject.
+	rows := []map[string]string{{"email": strings.Repeat("a", 256-len("@example.com")) + "@example.com"}}
+	for i := range 14500 {
 		rows = append(rows, map[string]string{"email": fmt.Sprintf("%05d%s@example.com", i, strings.Repeat("a", 230))})
 	}
 	rowsJSON, err := json.Marshal(rows)
@@ -2069,8 +2070,8 @@ func (s *integrationTestSuite) TestListHostsDeviceMappingManyChromeProfiles() {
 	stored, err := s.ds.ListHostDeviceMapping(ctx, noisyHost.ID)
 	require.NoError(t, err)
 	require.Len(t, stored, 100)
-	assert.Equal(t, rows[0]["email"], stored[0].Email)
-	assert.Equal(t, rows[99]["email"], stored[99].Email)
+	assert.Equal(t, rows[1]["email"], stored[0].Email)
+	assert.Equal(t, rows[100]["email"], stored[99].Email)
 
 	for _, path := range []string{
 		"/api/latest/fleet/hosts",

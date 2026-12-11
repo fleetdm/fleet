@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/pkg/str"
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -2467,24 +2468,31 @@ func parseOSVersion(name string, version string, major string, minor string, pat
 // store an unbounded number of emails.
 const maxChromeProfileEmailsPerHost = 100
 
-func directIngestChromeProfiles(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
-	emails := make([]string, 0, len(rows))
-	for _, row := range rows {
-		emails = append(emails, row["email"])
-	}
-	if len(emails) > maxChromeProfileEmailsPerHost {
-		// Sorted so the kept subset is stable across check-ins instead of churning host_emails.
-		slices.Sort(emails)
-		emails = slices.Compact(emails)
-		if len(emails) > maxChromeProfileEmailsPerHost {
-			logger.WarnContext(ctx, "ignoring Chrome profile emails over the per-host limit",
-				"host.id", host.ID, "reported", len(emails), "limit", maxChromeProfileEmailsPerHost)
-			emails = emails[:maxChromeProfileEmailsPerHost]
-		}
-	}
+// mirrors host_emails.email VARCHAR(255)
+const maxHostEmailLength = 255
 
-	mapping := make([]*fleet.HostDeviceMapping, 0, len(emails))
-	for _, email := range emails {
+func directIngestChromeProfiles(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
+	mapping := make([]*fleet.HostDeviceMapping, 0, min(len(rows), maxChromeProfileEmailsPerHost))
+	seen := make(map[string]struct{}, cap(mapping))
+	loggedTooLong := false
+	for _, row := range rows {
+		email := row["email"]
+		if n := utf8.RuneCountInString(email); n > maxHostEmailLength {
+			if !loggedTooLong {
+				logger.WarnContext(ctx, "ignoring Chrome profile email over the length limit", "host.id", host.ID, "length", n)
+				loggedTooLong = true
+			}
+			continue
+		}
+		if _, ok := seen[email]; ok {
+			continue
+		}
+		if len(mapping) == maxChromeProfileEmailsPerHost {
+			logger.WarnContext(ctx, "ignoring Chrome profile emails over the per-host limit",
+				"host.id", host.ID, "reported", len(rows), "limit", maxChromeProfileEmailsPerHost)
+			break
+		}
+		seen[email] = struct{}{}
 		mapping = append(mapping, &fleet.HostDeviceMapping{
 			HostID: host.ID,
 			Email:  email,
