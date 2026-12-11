@@ -184,7 +184,7 @@ jobs:
       contents: read
     name: Test profile generator (Go, OpenAI)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
 
     steps:
       - name: Harden Runner
@@ -211,7 +211,7 @@ jobs:
       contents: read
     name: Evaluate ${{ inputs.provider }} models (Go)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
 
     steps:
       - name: Harden Runner
