@@ -62,6 +62,7 @@ if (@($inst.RelatedProducts($upgradeCode)).Count) {
 # uninstall only removes the device, leaving the driver package, the
 # ElgatoVirtualCamera kernel service and its .sys behind.
 $ErrorActionPreference = 'Continue'
+$failed = $false
 
 $packages = @(Get-WindowsDriver -Online -ErrorAction SilentlyContinue | Where-Object {
     (Split-Path -Leaf $_.OriginalFileName) -eq 'elgatovirtualcamera.inf' -and "$($_.ProviderName)".Trim() -eq 'Elgato'
@@ -70,6 +71,7 @@ foreach ($package in $packages) {
     Write-Output "Removing driver package $($package.Driver) (elgatovirtualcamera.inf $($package.Version))."
     & pnputil.exe /delete-driver $package.Driver /uninstall /force | Out-Null
     Write-Output "pnputil exited $LASTEXITCODE."
+    if ($LASTEXITCODE -notin 0, 3010) { $failed = $true }
 }
 
 $serviceKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName"
@@ -78,7 +80,7 @@ if (Test-Path -LiteralPath $serviceKey) {
     $imagePath = (Get-ItemProperty -LiteralPath $serviceKey -ErrorAction SilentlyContinue).ImagePath
     if ($imagePath -notmatch '(?i)(^|\\)drivers\\elgatovirtualcamera\.sys$') {
         Write-Output "Leaving the $serviceName service: its ImagePath is '$imagePath'."
-        Exit 0
+        Exit ([int]$failed)
     }
     Write-Output "Deleting the $serviceName service."
     & sc.exe stop $serviceName 2>&1 | Out-Null
@@ -89,10 +91,11 @@ if (Test-Path -LiteralPath $driverFile) {
 }
 if (Test-Path -LiteralPath $driverFile) {
     Add-Type -Namespace FleetElgatoVcam -Name Native -MemberDefinition '[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern bool MoveFileEx(string existing, string replacement, int flags);'
-    if ([FleetElgatoVcam.Native]::MoveFileEx($driverFile, $null, 4)) {  # MOVEFILE_DELAY_UNTIL_REBOOT
+    if ([FleetElgatoVcam.Native]::MoveFileEx($driverFile, [NullString]::Value, 4)) {  # MOVEFILE_DELAY_UNTIL_REBOOT
         Write-Output "$driverFile is in use; it will be deleted at the next restart."
     } else {
         Write-Output "Couldn't delete $driverFile."
+        $failed = $true
     }
 }
 
@@ -102,4 +105,4 @@ if ($serviceLeft) {
     Write-Output "Error: the $serviceName service is still registered."
     Exit 1
 }
-Exit 0
+Exit ([int]$failed)
