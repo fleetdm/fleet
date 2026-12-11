@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -1151,10 +1152,10 @@ func testCertificateTemplates(t *testing.T, ds fleet.Datastore, client *mock.Cli
 
 		for _, certTemplateID := range certificateTemplateIDs {
 			_, err = q.ExecContext(ctx,
-				"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+				"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
 				host2.UUID,
 				certTemplateID,
-				"challenge",
+				mustEncryptChallenge(t, "challenge"),
 				fleet.CertificateTemplateDelivered,
 				fleet.MDMOperationTypeInstall,
 				fmt.Sprintf("Cert Template %d", certTemplateID),
@@ -1218,14 +1219,14 @@ func testCertificateTemplates(t *testing.T, ds fleet.Datastore, client *mock.Cli
 
 	// Verify that host_certificate_template records were created with delivered status
 	var host1CertTemplates []struct {
-		HostUUID              string  `db:"host_uuid"`
-		CertificateTemplateID uint    `db:"certificate_template_id"`
-		FleetChallenge        *string `db:"fleet_challenge"`
-		Status                string  `db:"status"`
+		HostUUID              string `db:"host_uuid"`
+		CertificateTemplateID uint   `db:"certificate_template_id"`
+		FleetChallenge        []byte `db:"fleet_challenge_encrypted"`
+		Status                string `db:"status"`
 	}
 	mysqltest.ExecAdhocSQL(t, ds.(*mysql.Datastore), func(q sqlx.ExtContext) error {
 		query := `
-			SELECT host_uuid, certificate_template_id, fleet_challenge, status
+			SELECT host_uuid, certificate_template_id, fleet_challenge_encrypted, status
 			FROM host_certificate_templates
 			WHERE host_uuid = ?
 			ORDER BY certificate_template_id
@@ -1699,8 +1700,8 @@ func testCertificateTemplatesIncludesExistingVerified(t *testing.T, ds fleet.Dat
 	mysqltest.ExecAdhocSQL(t, ds.(*mysql.Datastore), func(q sqlx.ExtContext) error {
 		// Verified status
 		_, err := q.ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-			host.Host.UUID, verifiedCert.ID, "verified-challenge", fleet.CertificateTemplateVerified, fleet.MDMOperationTypeInstall, verifiedCert.Name,
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+			host.Host.UUID, verifiedCert.ID, mustEncryptChallenge(t, "verified-challenge"), fleet.CertificateTemplateVerified, fleet.MDMOperationTypeInstall, verifiedCert.Name,
 		)
 		if err != nil {
 			return err
@@ -1708,8 +1709,8 @@ func testCertificateTemplatesIncludesExistingVerified(t *testing.T, ds fleet.Dat
 
 		// Delivered status
 		_, err = q.ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-			host.Host.UUID, deliveredCert.ID, "delivered-challenge", fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, deliveredCert.Name,
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+			host.Host.UUID, deliveredCert.ID, mustEncryptChallenge(t, "delivered-challenge"), fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, deliveredCert.Name,
 		)
 		if err != nil {
 			return err
@@ -1717,8 +1718,8 @@ func testCertificateTemplatesIncludesExistingVerified(t *testing.T, ds fleet.Dat
 
 		// Delivering status (from a previous failed run)
 		_, err = q.ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-			host.Host.UUID, deliveringCert.ID, "delivering-challenge", fleet.CertificateTemplateDelivering, fleet.MDMOperationTypeInstall, deliveringCert.Name,
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+			host.Host.UUID, deliveringCert.ID, mustEncryptChallenge(t, "delivering-challenge"), fleet.CertificateTemplateDelivering, fleet.MDMOperationTypeInstall, deliveringCert.Name,
 		)
 		if err != nil {
 			return err
@@ -1726,8 +1727,8 @@ func testCertificateTemplatesIncludesExistingVerified(t *testing.T, ds fleet.Dat
 
 		// Failed status
 		_, err = q.ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-			host.Host.UUID, failedCert.ID, "failed-challenge", fleet.CertificateTemplateFailed, fleet.MDMOperationTypeInstall, failedCert.Name,
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+			host.Host.UUID, failedCert.ID, mustEncryptChallenge(t, "failed-challenge"), fleet.CertificateTemplateFailed, fleet.MDMOperationTypeInstall, failedCert.Name,
 		)
 		if err != nil {
 			return err
@@ -1735,8 +1736,8 @@ func testCertificateTemplatesIncludesExistingVerified(t *testing.T, ds fleet.Dat
 
 		// Pending status (new certificate to be processed)
 		_, err = q.ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-			host.Host.UUID, pendingCert.ID, "", fleet.CertificateTemplatePending, fleet.MDMOperationTypeInstall, pendingCert.Name,
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+			host.Host.UUID, pendingCert.ID, nil, fleet.CertificateTemplatePending, fleet.MDMOperationTypeInstall, pendingCert.Name,
 		)
 		return err
 	})
@@ -2228,4 +2229,11 @@ func testFleetDefaultPolicies(t *testing.T, ds fleet.Datastore, client *mock.Cli
 	require.Len(t, patched, 2)
 	assert.Empty(t, sent(0).PasswordPolicies)
 	assert.Empty(t, sent(team.ID).PasswordPolicies)
+}
+
+func mustEncryptChallenge(t *testing.T, challenge string) []byte {
+	t.Helper()
+	encrypted, err := fleetcrypto.Encrypt([]byte(challenge), config.TestConfig().Server.PrivateKey)
+	require.NoError(t, err)
+	return encrypted
 }

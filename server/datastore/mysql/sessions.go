@@ -8,6 +8,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/jmoiron/sqlx"
 )
@@ -15,13 +16,14 @@ import (
 const mfaTokenEntropyInBytes = 32
 
 func (ds *Datastore) SessionByMFAToken(ctx context.Context, token string, sessionKeySize int) (*fleet.Session, *fleet.User, error) {
+	tokenHash := fleetcrypto.HashToken(token)
 	var userID uint
 	err := sqlx.GetContext(
 		ctx,
 		ds.reader(ctx),
 		&userID,
-		"SELECT user_id FROM verification_tokens WHERE token = ? AND created_at >= NOW() - INTERVAL ? SECOND",
-		token,
+		"SELECT user_id FROM verification_tokens WHERE token_hash = ? AND created_at >= NOW() - INTERVAL ? SECOND",
+		tokenHash,
 		fleet.MFALinkTTL.Seconds(),
 	)
 	if err != nil {
@@ -50,8 +52,8 @@ func (ds *Datastore) SessionByMFAToken(ctx context.Context, token string, sessio
 			ctx,
 			tx,
 			&lockedUserID,
-			"SELECT user_id FROM verification_tokens WHERE token = ? AND created_at >= NOW() - INTERVAL ? SECOND FOR UPDATE",
-			token,
+			"SELECT user_id FROM verification_tokens WHERE token_hash = ? AND created_at >= NOW() - INTERVAL ? SECOND FOR UPDATE",
+			tokenHash,
 			fleet.MFALinkTTL.Seconds(),
 		)
 		if err != nil {
@@ -65,7 +67,7 @@ func (ds *Datastore) SessionByMFAToken(ctx context.Context, token string, sessio
 			return ctxerr.Wrap(ctx, notFound("Verification Token"))
 		}
 
-		if _, err := tx.ExecContext(ctx, "DELETE FROM verification_tokens WHERE token = ?", token); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM verification_tokens WHERE token_hash = ?", tokenHash); err != nil {
 			return ctxerr.Wrap(ctx, err, "deleting verification token")
 		}
 
@@ -90,9 +92,9 @@ func (ds *Datastore) NewMFAToken(ctx context.Context, userID uint) (string, erro
 
 	_, err = ds.writer(ctx).ExecContext(
 		ctx,
-		`INSERT INTO verification_tokens (user_id, token) VALUES (?, ?)`,
+		`INSERT INTO verification_tokens (user_id, token_hash) VALUES (?, ?)`,
 		userID,
-		token,
+		fleetcrypto.HashToken(token),
 	)
 
 	if err != nil {

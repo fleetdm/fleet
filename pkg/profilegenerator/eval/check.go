@@ -138,12 +138,18 @@ func Check(expect Expect, generated Generated, profileType profilegenerator.Prof
 }
 
 // CheckDeclineReason checks the reason given for a refusal the case expected.
-func CheckDeclineReason(reason string) []string {
+func CheckDeclineReason(reason string, expect Expect) []string {
+	var failures []string
 	// The UI already links every refusal to the OS settings page, so a reason links nowhere else.
 	if link.MatchString(reason) {
-		return []string{"reason contains a link: " + jsjson.Quote(reason)}
+		failures = append(failures, "reason contains a link: "+jsjson.Quote(reason))
 	}
-	return nil
+	for _, pattern := range expect.ReasonMustMatch {
+		if !pattern.MatchString(reason) {
+			failures = append(failures, fmt.Sprintf("reason does not match %s -- it was %s", pattern, jsjson.Quote(reason)))
+		}
+	}
+	return failures
 }
 
 // checkDeclarationIdentifier checks a declaration's Identifier.  Apple's DeclarationBase caps it at 64 bytes, and the

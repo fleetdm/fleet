@@ -23,7 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/oval"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -38,7 +38,10 @@ var cpeDBRegex = regexp.MustCompile(`^cpe-.*\.sqlite\.gz$`)
 // GetGithubNVDAsset looks at the last 10 releases and returns the first (release, asset) pair that
 // matches pred
 func GetGithubNVDAsset(pred func(rel *github.ReleaseAsset) bool) (*github.RepositoryRelease, *github.ReleaseAsset, error) {
-	ghClient := github.NewClient(fleethttp.NewGithubClient())
+	ghClient, err := github.NewClient(github.WithHTTPClient(fleethttp.NewGithubClient()))
+	if err != nil {
+		return nil, nil, err
+	}
 
 	releases, _, err := ghClient.Repositories.ListReleases(
 		context.Background(),

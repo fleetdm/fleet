@@ -31,6 +31,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
 	"github.com/fleetdm/fleet/v4/server/mock"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/platform/logging"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/ptr"
@@ -13216,19 +13217,17 @@ func testInsertADUEEnrollmentChallenge(t *testing.T, ds *Datastore) {
 	require.NotEmpty(t, challenge)
 
 	var row struct {
-		Challenge    string    `db:"challenge"`
 		ABMTokenID   *uint     `db:"abm_token_id"`
 		IDPAccountID string    `db:"idp_account_uuid"`
 		ExpiresAt    time.Time `db:"expires_at"`
 	}
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		return sqlx.GetContext(ctx, q, &row, `
-			SELECT challenge, abm_token_id, idp_account_uuid, expires_at
+			SELECT abm_token_id, idp_account_uuid, expires_at
 			FROM mdm_adue_enrollment_challenges
-			WHERE challenge = ?
-		`, challenge)
+			WHERE challenge_hash = ?
+		`, fleetcrypto.HashToken(challenge))
 	})
-	require.Equal(t, challenge, row.Challenge)
 	require.Equal(t, &abmTok.ID, row.ABMTokenID)
 	require.Equal(t, idpUUID, row.IDPAccountID)
 	require.True(t, row.ExpiresAt.After(time.Now()))
@@ -13280,8 +13279,8 @@ func testConsumeADUEEnrollmentChallenge(t *testing.T, ds *Datastore) {
 		challenge := uuid.NewString()
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx,
-				`INSERT INTO mdm_adue_enrollment_challenges (challenge, abm_token_id, idp_account_uuid, expires_at) VALUES (?, ?, ?, ?)`,
-				challenge, abmTok.ID, idpUUID, time.Now().Add(-time.Hour))
+				`INSERT INTO mdm_adue_enrollment_challenges (challenge_hash, abm_token_id, idp_account_uuid, expires_at) VALUES (?, ?, ?, ?)`,
+				fleetcrypto.HashToken(challenge), abmTok.ID, idpUUID, time.Now().Add(-time.Hour))
 			return err
 		})
 		return challenge
@@ -13365,13 +13364,13 @@ func testCleanupExpiredADUEEnrollmentChallenges(t *testing.T, ds *Datastore) {
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			if usedAt != nil {
 				_, err := q.ExecContext(ctx,
-					`INSERT INTO mdm_adue_enrollment_challenges (challenge, abm_token_id, idp_account_uuid, expires_at, used_at) VALUES (?, ?, ?, ?, ?)`,
-					challenge, abmTok.ID, idpUUID, expiresAt, usedAt)
+					`INSERT INTO mdm_adue_enrollment_challenges (challenge_hash, abm_token_id, idp_account_uuid, expires_at, used_at) VALUES (?, ?, ?, ?, ?)`,
+					fleetcrypto.HashToken(challenge), abmTok.ID, idpUUID, expiresAt, usedAt)
 				return err
 			}
 			_, err := q.ExecContext(ctx,
-				`INSERT INTO mdm_adue_enrollment_challenges (challenge, abm_token_id, idp_account_uuid, expires_at) VALUES (?, ?, ?, ?)`,
-				challenge, abmTok.ID, idpUUID, expiresAt)
+				`INSERT INTO mdm_adue_enrollment_challenges (challenge_hash, abm_token_id, idp_account_uuid, expires_at) VALUES (?, ?, ?, ?)`,
+				fleetcrypto.HashToken(challenge), abmTok.ID, idpUUID, expiresAt)
 			return err
 		})
 	}
@@ -13381,7 +13380,7 @@ func testCleanupExpiredADUEEnrollmentChallenges(t *testing.T, ds *Datastore) {
 		var count int
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			return sqlx.GetContext(ctx, q, &count,
-				`SELECT COUNT(*) FROM mdm_adue_enrollment_challenges WHERE challenge = ?`, challenge)
+				`SELECT COUNT(*) FROM mdm_adue_enrollment_challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(challenge))
 		})
 		return count
 	}
@@ -14723,7 +14722,7 @@ func testMDMAppleDEPEnrollmentChallenges(t *testing.T, ds *Datastore) {
 
 	setExpiresAt := func(challenge string, expiresAt time.Time) {
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `UPDATE mdm_apple_dep_enrollment_challenges SET expires_at = ? WHERE challenge = ?`, expiresAt, challenge)
+			_, err := q.ExecContext(ctx, `UPDATE mdm_apple_dep_enrollment_challenges SET expires_at = ? WHERE challenge_hash = ?`, expiresAt, fleetcrypto.HashToken(challenge))
 			return err
 		})
 	}
@@ -14986,11 +14985,13 @@ func insertAppleSCEPChallenge(t *testing.T, ds *Datastore, challenge string, pur
 	if consumedOffset != nil {
 		consumed = int64(*consumedOffset / time.Second)
 	}
+	encrypted, err := fleetcrypto.Encrypt([]byte(challenge), ds.serverPrivateKey)
+	require.NoError(t, err)
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(t.Context(), `INSERT INTO mdm_apple_scep_challenges
-			(challenge, purpose, host_uuid, hardware_serial, idp_account_uuid, expires_at, consumed_at)
-			VALUES (?, ?, ?, ?, ?, NOW(6) + INTERVAL ? SECOND, IF(? IS NULL, NULL, NOW(6) + INTERVAL ? SECOND))`,
-			challenge, purpose, "uuid-"+challenge, "serial-"+challenge, "idp-"+challenge,
+			(challenge_hash, challenge_encrypted, purpose, host_uuid, hardware_serial, idp_account_uuid, expires_at, consumed_at)
+			VALUES (?, ?, ?, ?, ?, ?, NOW(6) + INTERVAL ? SECOND, IF(? IS NULL, NULL, NOW(6) + INTERVAL ? SECOND))`,
+			fleetcrypto.HashToken(challenge), encrypted, purpose, "uuid-"+challenge, "serial-"+challenge, "idp-"+challenge,
 			int64(expiresOffset/time.Second), consumed, consumed)
 		return err
 	})
@@ -15015,7 +15016,7 @@ func testExpandHostSecretsSCEPRenewalChallenge(t *testing.T, ds *Datastore) {
 	setRow := func(t *testing.T, challenge, set string) {
 		t.Helper()
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `UPDATE mdm_apple_scep_challenges SET `+set+` WHERE challenge = ?`, challenge)
+			_, err := q.ExecContext(ctx, `UPDATE mdm_apple_scep_challenges SET `+set+` WHERE challenge_hash = ?`, fleetcrypto.HashToken(challenge))
 			return err
 		})
 	}
@@ -15034,7 +15035,7 @@ func testExpandHostSecretsSCEPRenewalChallenge(t *testing.T, ds *Datastore) {
 		}
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			return sqlx.GetContext(ctx, q, &row, `SELECT purpose, host_uuid, hardware_serial, idp_account_uuid,
-				TIMESTAMPDIFF(SECOND, NOW(6), expires_at) AS seconds_left FROM mdm_apple_scep_challenges WHERE challenge = ?`, challenge)
+				TIMESTAMPDIFF(SECOND, NOW(6), expires_at) AS seconds_left FROM mdm_apple_scep_challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(challenge))
 		})
 		require.Equal(t, fleet.AppleSCEPChallengeInfo{Purpose: fleet.AppleMDMCertPurposeSCEPRenewal, UUID: new(enrollmentID)}, row.AppleSCEPChallengeInfo)
 		require.InDelta(t, fleet.AppleSCEPRenewalChallengeTTL.Seconds(), row.SecondsLeft, 5)
@@ -15058,6 +15059,18 @@ func testExpandHostSecretsSCEPRenewalChallenge(t *testing.T, ds *Datastore) {
 	// an enrollment Fleet doesn't know isn't given a challenge
 	_, err := ds.ExpandHostSecrets(ctx, doc, "unknown-enrollment")
 	require.Error(t, err)
+
+	// a stored challenge that won't decrypt fails the delivery rather than minting a second live one
+	enroll(t, "corrupt-udid")
+	corrupt := expand(t, "corrupt-udid")
+	setRow(t, corrupt, "challenge_encrypted = 'corrupt'")
+	_, err = ds.ExpandHostSecrets(ctx, doc, "corrupt-udid")
+	require.Error(t, err)
+	var live int
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &live, `SELECT COUNT(*) FROM mdm_apple_scep_challenges WHERE host_uuid = 'corrupt-udid'`)
+	})
+	require.Equal(t, 1, live)
 
 	// concurrent deliveries to the same enrollment create a single challenge
 	enroll(t, "concurrent-udid")
@@ -15099,7 +15112,7 @@ func testNewAppleSCEPChallenge(t *testing.T, ds *Datastore) {
 	var secondsLeft int64
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		return sqlx.GetContext(ctx, q, &secondsLeft,
-			`SELECT TIMESTAMPDIFF(SECOND, NOW(6), expires_at) FROM mdm_apple_scep_challenges WHERE challenge = ?`, first)
+			`SELECT TIMESTAMPDIFF(SECOND, NOW(6), expires_at) FROM mdm_apple_scep_challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(first))
 	})
 	require.InDelta(t, time.Hour.Seconds(), secondsLeft, 5)
 
@@ -15143,7 +15156,7 @@ func testConsumeAppleSCEPChallenge(t *testing.T, ds *Datastore) {
 	require.True(t, fleet.IsNotFound(err), err)
 	var consumedAt *time.Time
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(ctx, q, &consumedAt, `SELECT consumed_at FROM mdm_apple_scep_challenges WHERE challenge = 'expired'`)
+		return sqlx.GetContext(ctx, q, &consumedAt, `SELECT consumed_at FROM mdm_apple_scep_challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken("expired"))
 	})
 	require.Nil(t, consumedAt)
 
@@ -15176,7 +15189,7 @@ func testSetAppleSCEPChallengeIssuedCert(t *testing.T, ds *Datastore) {
 	getSerial := func(challenge string) *int64 {
 		var serial *int64
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			return sqlx.GetContext(ctx, q, &serial, `SELECT issued_cert_serial FROM mdm_apple_scep_challenges WHERE challenge = ?`, challenge)
+			return sqlx.GetContext(ctx, q, &serial, `SELECT issued_cert_serial FROM mdm_apple_scep_challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(challenge))
 		})
 		return serial
 	}
@@ -15213,8 +15226,9 @@ func testCleanupAppleSCEPChallenges(t *testing.T, ds *Datastore) {
 
 	var remaining []string
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		return sqlx.SelectContext(ctx, q, &remaining, `SELECT challenge FROM mdm_apple_scep_challenges WHERE challenge IN (?, ?, ?, ?, ?, ?)`,
-			"consumed-8d", "consumed-6d", "consumed-1d-expired-8d", "unconsumed-expired-8d", "unconsumed-expired-6d", "unconsumed-active")
+		// insertAppleSCEPChallenge sets host_uuid to "uuid-" + the challenge.
+		return sqlx.SelectContext(ctx, q, &remaining, `SELECT SUBSTRING(host_uuid, 6) FROM mdm_apple_scep_challenges WHERE host_uuid IN (?, ?, ?, ?, ?, ?)`,
+			"uuid-consumed-8d", "uuid-consumed-6d", "uuid-consumed-1d-expired-8d", "uuid-unconsumed-expired-8d", "uuid-unconsumed-expired-6d", "uuid-unconsumed-active")
 	})
 	require.ElementsMatch(t, []string{"consumed-6d", "consumed-1d-expired-8d", "unconsumed-expired-6d", "unconsumed-active"}, remaining)
 }
