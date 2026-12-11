@@ -101,7 +101,7 @@ const QuerySidePanel = ({
           <FleetMarkdown markdown={description} />
         </div>
         <QueryTablePlatforms platforms={platforms} />
-        <QueryTableColumns columns={columns} />
+        <QueryTableColumns columns={columns} selectedTableName={name} />
         {examples && <QueryTableExample example={examples} />}
         {notes && <QueryTableNotes notes={notes} />}
         <CustomLink
