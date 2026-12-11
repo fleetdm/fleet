@@ -796,6 +796,18 @@ func (s *integrationTestSuite) TestOsqueryBodySizeLimit() {
 		ts.DoRawWithHeaders("POST", "/api/osquery/log", withinLimitLog, http.StatusOK, authHeader)
 		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", withinLimitDist, http.StatusOK, authHeader)
 
+		// Far past the limit, so the reader is cut off inside a value rather than at the last byte,
+		// where the JSON decoder reports the read failure as a syntax error.
+		entry := `{"message":"` + strings.Repeat("x", 1000) + `"}`
+		var midValue strings.Builder
+		midValue.WriteString(`{"log_type":"status","data":[` + entry)
+		for midValue.Len() < 2*customLimit {
+			midValue.WriteString("," + entry)
+		}
+		midValue.WriteString("]}")
+		ts.DoRawWithHeaders("POST", "/api/osquery/log", []byte(midValue.String()), http.StatusRequestEntityTooLarge, authHeader)
+		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", []byte(midValue.String()), http.StatusRequestEntityTooLarge, authHeader)
+
 		// A small gzip body that decompresses past the limit must be rejected.
 		var gz bytes.Buffer
 		gzw := gzip.NewWriter(&gz)
