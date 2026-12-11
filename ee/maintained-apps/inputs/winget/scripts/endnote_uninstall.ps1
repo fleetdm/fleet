@@ -58,7 +58,7 @@ if ($argList -notmatch '(?i)(^|\s)/S(\s|$)') { $argList = "$argList /S".Trim() }
 
 if (-not (Test-Path -LiteralPath $exe)) {
     Write-Host "$helperName uninstaller not found at '$exe'; removing its registration."
-    Remove-Item -LiteralPath $helper.PSPath -Recurse -Force
+    Remove-Item -LiteralPath $helper.PSPath -Recurse -Force -ErrorAction Stop
     Exit 0
 }
 
