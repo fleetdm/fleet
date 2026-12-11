@@ -1,0 +1,1 @@
+- Fixed the Live Server VS Code extension (ritwickdey.liveserver) not matching its NVD CPE, so its vulnerabilities weren't reported.

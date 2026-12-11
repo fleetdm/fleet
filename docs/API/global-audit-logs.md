@@ -162,8 +162,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -711,8 +709,6 @@ This activity contains the following field:
 
 ```json
 {
-  "team_id": 5,
-  "team_name": "Workstations",
   "fleet_id": 5,
   "fleet_name": "Workstations"
 }
@@ -730,8 +726,6 @@ This activity contains the following field:
 
 ```json
 {
-  "team_id": 5,
-  "team_name": "Workstations",
   "fleet_id": 5,
   "fleet_name": "Workstations"
 }
@@ -808,8 +802,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations",
   "global": false
@@ -918,8 +910,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1044,8 +1034,11 @@ This activity contains the following field:
 - [retrieved_host_my_device_url](#retrieved-host-my-device-url)
 - [locked_host](#locked-host)
 - [unlocked_host](#unlocked-host)
+- [viewed_host_unlock_pin](#viewed-host-unlock-pin)
 - [wiped_host](#wiped-host)
 - [failed_wipe](#failed-wipe)
+- [reset_host](#reset-host)
+- [failed_reset](#failed-reset)
 - [escrowed_disk_encryption_key](#escrowed-disk-encryption-key)
 - [rotated_disk_encryption_key](#rotated-disk-encryption-key)
 - [failed_to_rotate_disk_encryption_key](#failed-to-rotate-disk-encryption-key)
@@ -1055,7 +1048,7 @@ This activity contains the following field:
 - [set_host_google_device_id](#set-host-google-device-id)
 - [deleted_host_google_device_id](#deleted-host-google-device-id)
 - [edited_host_idp_data](#edited-host-idp-data)
-- [viewed_host_recovery_lock_password](#viewed-host-recovery-lock-password)
+- [read_host_recovery_lock_password](#read-host-recovery-lock-password)
 - [set_host_recovery_lock_password](#set-host-recovery-lock-password)
 - [rotated_host_recovery_lock_password](#rotated-host-recovery-lock-password)
 - [rotated_managed_local_account_password](#rotated-managed-local-account-password)
@@ -1083,8 +1076,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations",
   "host_ids": [1, 2, 3],
@@ -1283,7 +1274,7 @@ Generated when a user sends a request to lock a host.
 This activity contains the following fields:
 - "host_id": ID of the host.
 - "host_display_name": Display name of the host.
-- "view_pin": Whether lock PIN was viewed (for Apple devices).
+- "view_pin": Whether lock PIN was viewed (for Apple and Android devices).
 
 #### Example
 
@@ -1297,7 +1288,7 @@ This activity contains the following fields:
 
 ### unlocked_host
 
-Generated when a user sends a request to unlock a host.
+Generated when a user sends a request to unlock a host. For macOS hosts, Fleet doesn't send an unlock command, so this activity is generated when a user views the host's unlock PIN.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -1314,9 +1305,66 @@ This activity contains the following fields:
 }
 ```
 
+### viewed_host_unlock_pin
+
+Generated when a user views the unlock PIN for a locked Android host. Unlocking an Android host doesn't send a command to the host. Instead, Fleet returns the PIN set when the host was locked, and the end user enters it on the host to unlock.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+- "host_platform": Platform of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 1,
+  "host_display_name": "Anna's Pixel 9",
+  "host_platform": "android"
+}
+```
+
 ### wiped_host
 
 Generated when a user sends a request to wipe a host.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+- "host_platform": Platform of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 1,
+  "host_display_name": "Anna's MacBook Pro",
+  "host_platform": "darwin"
+}
+```
+
+### failed_wipe
+
+Generated when a Windows host reports that a wipe MDM command failed.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+- "host_platform": Platform of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 1,
+  "host_display_name": "DESKTOP-1C3ARC1",
+  "host_platform": "windows"
+}
+```
+
+### reset_host
+
+Generated when a user sends a request to reset a host.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -1327,13 +1375,13 @@ This activity contains the following fields:
 ```json
 {
   "host_id": 1,
-  "host_display_name": "Anna's MacBook Pro"
+  "host_display_name": "DESKTOP-1C3ARC1"
 }
 ```
 
-### failed_wipe
+### failed_reset
 
-Generated when a Windows host reports that a wipe MDM command failed.
+Generated when a Windows host reports that a reset MDM command failed.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -1517,7 +1565,7 @@ This activity contains the following fields:
 }
 ```
 
-### viewed_host_recovery_lock_password
+### read_host_recovery_lock_password
 
 Generated when a user views the Recovery Lock password for a host.
 
@@ -1827,13 +1875,12 @@ This activity contains the following fields:
 - [edited_ios_min_version](#edited-ios-min-version)
 - [edited_ipados_min_version](#edited-ipados-min-version)
 - [edited_windows_updates](#edited-windows-updates)
+- [edited_patch_deadline_settings](#edited-patch-deadline-settings)
 - [enabled_macos_update_new_hosts](#enabled-macos-update-new-hosts)
 - [disabled_macos_update_new_hosts](#disabled-macos-update-new-hosts)
 - [created_macos_profile](#created-macos-profile)
 - [deleted_macos_profile](#deleted-macos-profile)
 - [edited_macos_profile](#edited-macos-profile)
-- [enabled_macos_disk_encryption](#enabled-macos-disk-encryption)
-- [disabled_macos_disk_encryption](#disabled-macos-disk-encryption)
 - [created_windows_profile](#created-windows-profile)
 - [deleted_windows_profile](#deleted-windows-profile)
 - [edited_windows_profile](#edited-windows-profile)
@@ -1869,8 +1916,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 3,
-  "team_name": "Workstations",
   "fleet_id": 3,
   "fleet_name": "Workstations",
   "minimum_version": "13.0.1",
@@ -1892,8 +1937,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 3,
-  "team_name": "iPhones",
   "fleet_id": 3,
   "fleet_name": "iPhones",
   "minimum_version": "17.5.1",
@@ -1915,8 +1958,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 3,
-  "team_name": "iPads",
   "fleet_id": 3,
   "fleet_name": "iPads",
   "minimum_version": "17.5.1",
@@ -1938,12 +1979,31 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 3,
-  "team_name": "Workstations",
   "fleet_id": 3,
   "fleet_name": "Workstations",
   "deadline_days": 5,
   "grace_period_days": 2
+}
+```
+
+### edited_patch_deadline_settings
+
+Generated when the patch deadline days or time are modified for a fleet.
+
+This activity contains the following fields:
+- "fleet_id": The ID of the fleet that the patch deadline settings apply to, `null` if they apply to devices that are not in a fleet ("Unassigned").
+- "fleet_name": The name of the fleet that the patch deadline settings apply to, `null` if they apply to devices that are not in a fleet ("Unassigned").
+- "days": Days of the week when the deadline applies.
+- "time": The deadline, formatted as `HH:MM` in the host's local time.
+
+#### Example
+
+```json
+{
+  "fleet_id": 3,
+  "fleet_name": "Workstations",
+  "days": ["monday", "wednesday", "friday"],
+  "time": "11:00"
 }
 ```
 
@@ -1959,8 +2019,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -1978,8 +2036,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2001,8 +2057,6 @@ This activity contains the following fields:
 {
   "profile_name": "Custom settings 1",
   "profile_identifier": "com.my.profile",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2024,8 +2078,6 @@ This activity contains the following fields:
 {
   "profile_name": "Custom settings 1",
   "profile_identifier": "com.my.profile",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2047,48 +2099,6 @@ This activity contains the following fields:
 {
   "profile_name": "Custom settings 1",
   "profile_identifier": "com.my.profile",
-  "team_id": 123,
-  "team_name": "Workstations",
-  "fleet_id": 123,
-  "fleet_name": "Workstations"
-}
-```
-
-### enabled_macos_disk_encryption
-> **Deprecated:** Use `edited_disk_encryption_settings` instead.
-
-Generated when a user turns on disk encryption for a fleet (or no fleet).
-
-This activity contains the following fields:
-- "fleet_id": The ID of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-- "fleet_name": The name of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-
-#### Example
-
-```json
-{
-  "team_id": 123,
-  "team_name": "Workstations",
-  "fleet_id": 123,
-  "fleet_name": "Workstations"
-}
-```
-
-### disabled_macos_disk_encryption
-> **Deprecated:** Use `edited_disk_encryption_settings` instead.
-
-Generated when a user turns off disk encryption for a fleet (or no fleet).
-
-This activity contains the following fields:
-- "fleet_id": The ID of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-- "fleet_name": The name of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-
-#### Example
-
-```json
-{
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2108,8 +2118,6 @@ This activity contains the following fields:
 ```json
 {
   "profile_name": "Custom settings 1",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2129,8 +2137,6 @@ This activity contains the following fields:
 ```json
 {
   "profile_name": "Custom settings 1",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2150,8 +2156,6 @@ This activity contains the following fields:
 ```json
 {
   "profile_name": "Custom settings 1",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2173,8 +2177,6 @@ This activity contains the following fields:
 {
   "profile_name": "Passcode requirements",
   "profile_identifier": "com.my.declaration",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2196,8 +2198,6 @@ This activity contains the following fields:
 {
   "profile_name": "Passcode requirements",
   "profile_identifier": "com.my.declaration",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2219,8 +2219,6 @@ This activity contains the following fields:
 {
   "profile_name": "Passcode requirements",
   "profile_identifier": "com.my.declaration",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2240,8 +2238,6 @@ This activity contains the following fields:
 ```json
 {
   "profile_name": "Custom settings 1",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2261,8 +2257,6 @@ This activity contains the following fields:
 ```json
 {
   "profile_name": "Custom settings 1",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2282,8 +2276,6 @@ This activity contains the following fields:
 ```json
 {
   "profile_name": "Custom settings 1",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2387,8 +2379,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2406,8 +2396,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2458,7 +2446,7 @@ Generated when a user edits disk encryption settings for hosts on a fleet (or un
 This activity contains the following fields:
 - "fleet_id": The ID of the fleet, `null` if it applies to hosts that are not in a fleet ("Unassigned").
 - "fleet_name": The name of the fleet, `null` if it applies to devices that are not in a fleet ("Unassigned").
-- "platform": The platform that disk encryption settings were updated for. Options are "macos", "windows", or "linux".
+- "platform": The platform that disk encryption settings were updated for. Options are "macos", "windows", or "linux". `null` for activities generated before Fleet 4.92, when one setting applied to all platforms.
 
 #### Example
 
@@ -2542,8 +2530,6 @@ This activity contains the following fields:
 ```json
 {
   "name": "dep_profile.json",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2563,8 +2549,6 @@ This activity contains the following fields:
 ```json
 {
   "name": "dep_profile.json",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2584,8 +2568,6 @@ This activity contains the following fields:
 ```json
 {
   "bootstrap_package_name": "bootstrap-package.pkg",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2605,8 +2587,6 @@ This activity contains the following fields:
 ```json
 {
   "package_name": "bootstrap-package.pkg",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2654,8 +2634,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2673,8 +2651,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2706,8 +2682,6 @@ This activity contains the following fields:
 ```json
 {
   "platform": "darwin",
-  "team_id": 1,
-  "team_name": "Workstations",
   "fleet_id": 1,
   "fleet_name": "Workstations"
 }
@@ -3072,8 +3046,6 @@ This activity contains the following fields:
 {
   "policy_id": 123,
   "policy_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "fleet_id": 1,
   "fleet_name": "Workstations"
 }
@@ -3095,8 +3067,6 @@ This activity contains the following fields:
 {
   "policy_id": 123,
   "policy_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "fleet_id": 1,
   "fleet_name": "Workstations"
 }
@@ -3118,8 +3088,6 @@ This activity contains the following fields:
 {
   "policy_id": 123,
   "policy_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "fleet_id": 1,
   "fleet_name": "Workstations"
 }
@@ -3143,8 +3111,6 @@ This activity contains the following fields:
 {
   "policy_id": 123,
   "policy_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "fleet_id": 1,
   "fleet_name": "Workstations",
   "host_id": 42,
@@ -3372,10 +3338,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "query_id": 123,
-  "query_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "report_id": 123,
   "report_name": "foo",
   "fleet_id": 1,
@@ -3397,10 +3359,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "query_id": 123,
-  "query_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "report_id": 123,
   "report_name": "foo",
   "fleet_id": 1,
@@ -3421,9 +3379,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "query_name": "foo",
-  "team_id": 1,
-  "team_name": "Workstations",
   "report_name": "foo",
   "fleet_id": 1,
   "fleet_name": "Workstations"
@@ -3443,9 +3398,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "query_ids": [1, 42, 100],
-  "team_id": 123,
-  "team_name": "Workstations",
   "report_ids": [1, 42, 100],
   "fleet_id": 123,
   "fleet_name": "Workstations"
@@ -3481,7 +3433,7 @@ Generated when running live queries.
 
 This activity contains the following fields:
 - "targets_count": Number of hosts where the live query was targeted to run.
-- "query_sql": The SQL query to run on hosts.
+- "query": The SQL query to run on hosts.
 - "report_name": Name of the report (this field is not set if this was not a saved report).
 
 #### Example
@@ -3489,8 +3441,7 @@ This activity contains the following fields:
 ```json
 {
   "targets_count": 5000,
-  "query_sql": "SELECT * from osquery_info;",
-  "query_name": "foo",
+  "query": "SELECT * from osquery_info;",
   "report_name": "foo"
 }
 ```
@@ -3552,8 +3503,6 @@ This activity contains the following fields:
 ```json
 {
   "script_name": "set-timezones.sh",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -3573,8 +3522,6 @@ This activity contains the following fields:
 ```json
 {
   "script_name": "set-timezones.sh",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -3592,8 +3539,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -3613,8 +3558,6 @@ This activity contains the following fields:
 ```json
 {
   "script_name": "set-timezones.sh",
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -3764,7 +3707,7 @@ This activity contains the following fields:
 
 ### installed_all_self_service_software
 
-Generated when an end user clicks **Install all** on the **My device > Self-service** page. A separate [`installed_software`](#installed_software) activity is also generated for each queued title.
+Generated when an end user clicks **Install all** on the **My device > Self-service** page. A separate [`installed_software`](#installed-software) activity is also generated for each queued title.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -3794,7 +3737,7 @@ This activity contains the following fields:
 - "host_display_name": Display name of the host.
 - "patch_notification_uuid": ID of the notification. The reminder for the same notification reuses this ID.
 - "status": Whether notification is displayed or failed.
-- "software": Software titles included in the notification. Each entry has `title` (raw name), `title_id`, and `display_name` (set only when an admin picked a per-team override).
+- "software": Software titles included in the notification. Each entry has `title` (raw name), `title_id`, and `display_name` (set only when an admin picked a per-fleet override).
 - "policy_ids": IDs of the patch policies included in the notification.
 - "time_before": Either 1 hour or 5 minutes before patch is forced.
 - "install_at": Timestamp at which the apps will be installed if the end user doesn't update them first.
@@ -3835,8 +3778,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 3,
-  "team_name": "Workstations",
   "fleet_id": 3,
   "fleet_name": "Workstations",
   "days": ["monday", "wednesday", "friday"],
@@ -3893,8 +3834,6 @@ This activity contains the following fields:
 {
   "software_title": "Falcon.app",
   "software_package": "FalconSensor-6.44.pkg",
-  "team_name": "Workstations",
-  "team_id": 123,
   "fleet_name": "Workstations",
   "fleet_id": 123,
   "self_service": true,
@@ -3934,13 +3873,11 @@ This activity contains the following fields:
 {
   "software_title": "Falcon.app",
   "software_package": "FalconSensor-6.44.pkg",
-  "team_name": "Workstations",
-  "team_id": 123,
   "fleet_name": "Workstations",
   "fleet_id": 123,
   "self_service": true,
   "software_title_id": 2234,
-  "software_icon_url": "/api/latest/fleet/software/titles/2234/icon?team_id=123",
+  "software_icon_url": "/api/latest/fleet/software/titles/2234/icon?fleet_id=123",
   "software_display_name": "Crowdstrike Falcon",
   "pinned_version": "149.0.7827.54",
   "labels_include_any": [
@@ -3975,8 +3912,6 @@ This activity contains the following fields:
 {
   "software_title": "Falcon.app",
   "software_package": "FalconSensor-6.44.pkg",
-  "team_name": "Workstations",
-  "team_id": 123,
   "fleet_name": "Workstations",
   "fleet_id": 123,
   "self_service": true,
@@ -4026,14 +3961,12 @@ This activity contains the following fields:
   "software_title_id": 123,
   "app_store_id": "618783545",
   "platform": "ios",
-   "vpp_token": {
+  "vpp_token": {
     "id": 2,
     "location": "Acme Japan",
     "country_code": "jp"
   },
   "self_service": false,
-  "team_name": "Workstations",
-  "team_id": 1,
   "fleet_name": "Workstations",
   "fleet_id": 1,
   "labels_include_any": [
@@ -4075,8 +4008,6 @@ This activity contains the following fields:
   "software_display_name": "Slack (work)",
   "app_store_id": "618783545",
   "platform": "ios",
-  "team_name": "Workstations",
-  "team_id": 1,
   "fleet_name": "Workstations",
   "fleet_id": 1,
   "software_icon_url": "",
@@ -4158,11 +4089,20 @@ This activity contains the following fields:
   "self_service": false,
   "host_display_name": "Anna's iPhone",
   "software_title": "Zoom Workplace",
+  "software_display_name": "Zoom Workplace",
   "app_store_id": "546505307",
+  "vpp_token": {
+    "id": 2,
+    "location": "Acme Japan",
+    "country_code": "jp"
+  },
   "command_uuid": "12345678-90ab-cdef-1234-567890abcdef",
+  "status": "installed",
   "policy_id": null,
   "policy_name": null,
+  "host_platform": "ios",
   "from_setup_experience": false,
+  "from_auto_update": false,
   "from_configuration_resend": true,
   "version_name": "Production",
   "configuration": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>..."
@@ -4209,11 +4149,9 @@ This activity contains the following fields:
     "country_code": "jp"
   },
   "self_service": true,
-  "team_name": "Workstations",
-  "team_id": 1,
   "fleet_name": "Workstations",
   "fleet_id": 1,
-  "software_icon_url": "/api/latest/fleet/software/titles/123/icon?team_id=1",
+  "software_icon_url": "/api/latest/fleet/software/titles/123/icon?fleet_id=1",
   "labels_include_any": [
     {
       "name": "Engineering",
@@ -4369,11 +4307,11 @@ This activity contains the following fields:
 
 ## Fleets
 
-- [created_team](#created-team)
-- [deleted_team](#deleted-team)
-- [applied_spec_team](#applied-spec-team)
+- [created_fleet](#created-fleet)
+- [deleted_fleet](#deleted-fleet)
+- [applied_spec_fleet](#applied-spec-fleet)
 
-### created_team
+### created_fleet
 
 Generated when creating fleets.
 
@@ -4385,14 +4323,12 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
 ```
 
-### deleted_team
+### deleted_fleet
 
 Generated when deleting fleets.
 
@@ -4404,18 +4340,16 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 123,
-  "team_name": "Workstations",
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
 ```
 
-### applied_spec_team
+### applied_spec_fleet
 
 Generated when applying fleet specs.
 
-This activity contains a field "teams" where each item contains the fleet details with the following fields:
+This activity contains a field "fleets" where each item contains the fleet details with the following fields:
 - "id": Unique ID of the fleet.
 - "name": Name of the fleet.
 
@@ -4423,7 +4357,7 @@ This activity contains a field "teams" where each item contains the fleet detail
 
 ```json
 {
-  "teams": [
+  "fleets": [
     {
       "id": 123,
       "name": "foo"
@@ -4438,8 +4372,8 @@ This activity contains a field "teams" where each item contains the fleet detail
 - [deleted_user](#deleted-user)
 - [changed_user_global_role](#changed-user-global-role)
 - [deleted_user_global_role](#deleted-user-global-role)
-- [changed_user_team_role](#changed-user-team-role)
-- [deleted_user_team_role](#deleted-user-team-role)
+- [changed_user_fleet_role](#changed-user-fleet-role)
+- [deleted_user_fleet_role](#deleted-user-fleet-role)
 
 ### created_user
 
@@ -4523,7 +4457,7 @@ This activity contains the following fields:
 }
 ```
 
-### changed_user_team_role
+### changed_user_fleet_role
 
 Generated when user fleet roles are changed.
 
@@ -4544,14 +4478,12 @@ This activity contains the following fields:
   "user_name": "Foo",
   "user_email": "foo@example.com",
   "role": "Maintainer",
-  "team_id": 5,
-  "team_name": "Bar",
   "fleet_id": 5,
   "fleet_name": "Bar"
 }
 ```
 
-### deleted_user_team_role
+### deleted_user_fleet_role
 
 Generated when user fleet roles are deleted.
 
@@ -4572,8 +4504,6 @@ This activity contains the following fields:
   "user_name": "Foo",
   "user_email": "foo@example.com",
   "role": "Observer",
-  "team_id": 2,
-  "team_name": "Zoo",
   "fleet_id": 2,
   "fleet_name": "Zoo"
 }

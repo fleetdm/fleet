@@ -45,6 +45,9 @@ type Options struct {
 	// OnOsqueryConfig, when set, is called on osquery/config notifications,
 	// to fetch the osquery config now. Non-blocking.
 	OnOsqueryConfig func()
+	// OnDesktop, when set, is called on desktop notifications, to tell Fleet
+	// Desktop to refresh. Non-blocking.
+	OnDesktop func()
 	// OnConnect, when set, is called after each successful connect.
 	// Non-blocking.
 	OnConnect func()
@@ -250,6 +253,10 @@ func (m *Manager) readLoop(conn *websocket.Conn) error {
 		case fleet.AgentWSMessageTypeOsqueryConfig:
 			if m.opts.OnOsqueryConfig != nil {
 				m.opts.OnOsqueryConfig()
+			}
+		case fleet.AgentWSMessageTypeDesktop:
+			if m.opts.OnDesktop != nil {
+				m.opts.OnDesktop()
 			}
 		default:
 			// Ignored for forward compatibility.

@@ -1414,8 +1414,11 @@ func (s *integrationMDMTestSuite) createAppleMobileHostThenEnrollMDM(platform st
 	t := s.T()
 
 	model := "iPhone14,6"
-	if platform == "ipados" {
+	switch platform {
+	case "ipados":
 		model = "iPad13,18"
+	case "tvos":
+		model = "AppleTV14,1"
 	}
 
 	// create a host with minimal information and the serial, no uuid/osquery id
@@ -1504,7 +1507,7 @@ func enrollWindowsHostInMDMViaOrbit(t *testing.T, host *fleet.Host, ds fleet.Dat
 	mdmDevice := mdmtest.NewTestMDMClientWindowsProgramatic(fleetServerURL, *host.OrbitNodeKey)
 	err := mdmDevice.Enroll()
 	require.NoError(t, err)
-	_, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(context.Background(), host.UUID, mdmDevice.DeviceID)
+	_, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(t.Context(), host.ID, host.UUID, mdmDevice.DeviceID)
 	require.NoError(t, err)
 	err = ds.SetOrUpdateMDMData(context.Background(), host.ID, false, true, fleetServerURL, false, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
@@ -2479,6 +2482,16 @@ func (s *integrationMDMTestSuite) appleCoreCertsSetup() {
 	csr, err := x509.ParseCertificateRequest(block.Bytes)
 	require.NoError(t, err)
 
+	certPEM := newTestAPNSCertPEM(t, csr.PublicKey, "com.apple.mgmt.Example")
+	s.uploadDataViaForm("/api/latest/fleet/mdm/apple/apns_certificate", "certificate", "certificate.pem", certPEM, http.StatusAccepted, "", nil)
+
+	assets, err = s.ds.GetAllMDMConfigAssetsByName(ctx,
+		[]fleet.MDMAssetName{fleet.MDMAssetCACert, fleet.MDMAssetCAKey, fleet.MDMAssetAPNSKey, fleet.MDMAssetAPNSCert}, nil)
+	require.NoError(t, err)
+	require.Len(t, assets, 4)
+}
+
+func newTestAPNSCertPEM(t *testing.T, pub any, topic string) []byte {
 	certTemplate := &x509.Certificate{
 		SerialNumber:          big.NewInt(12345678),
 		NotBefore:             time.Now(),
@@ -2491,23 +2504,42 @@ func (s *integrationMDMTestSuite) appleCoreCertsSetup() {
 			ExtraNames: []pkix.AttributeTypeAndValue{
 				{
 					Type:  asn1.ObjectIdentifier{0, 9, 2342, 19200300, 100, 1, 1},
-					Value: "com.apple.mgmt.Example",
+					Value: topic,
 				},
 			},
 		},
 	}
 
 	testCert, testKey, err := apple_mdm.NewSCEPCACertKey()
-	s.Require().NoError(err)
-	certDER, err := x509.CreateCertificate(rand.Reader, certTemplate, testCert, csr.PublicKey, testKey)
 	require.NoError(t, err)
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
-	s.uploadDataViaForm("/api/latest/fleet/mdm/apple/apns_certificate", "certificate", "certificate.pem", certPEM, http.StatusAccepted, "", nil)
+	certDER, err := x509.CreateCertificate(rand.Reader, certTemplate, testCert, pub, testKey)
+	require.NoError(t, err)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
+}
 
-	assets, err = s.ds.GetAllMDMConfigAssetsByName(ctx,
-		[]fleet.MDMAssetName{fleet.MDMAssetCACert, fleet.MDMAssetCAKey, fleet.MDMAssetAPNSKey, fleet.MDMAssetAPNSCert}, nil)
+func (s *integrationMDMTestSuite) TestUploadAPNSCertTopicCheck() {
+	t := s.T()
+	ctx := context.Background()
+
+	storedCertPEM := func() []byte {
+		assets, err := s.ds.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{fleet.MDMAssetAPNSCert}, nil)
+		require.NoError(t, err)
+		return assets[fleet.MDMAssetAPNSCert].Value
+	}
+	currentPEM := storedCertPEM()
+	block, _ := pem.Decode(currentPEM)
+	require.NotNil(t, block)
+	current, err := x509.ParseCertificate(block.Bytes)
 	require.NoError(t, err)
-	require.Len(t, assets, 4)
+
+	otherTopicPEM := newTestAPNSCertPEM(t, current.PublicKey, "com.apple.mgmt.Other")
+	s.uploadDataViaForm("/api/latest/fleet/mdm/apple/apns_certificate", "certificate", "certificate.pem", otherTopicPEM,
+		http.StatusUnprocessableEntity, "Couldn't renew. This certificate's common name (CN) doesn't match the current one.", nil)
+	require.Equal(t, currentPEM, storedCertPEM())
+
+	renewedPEM := newTestAPNSCertPEM(t, current.PublicKey, "com.apple.mgmt.Example")
+	s.uploadDataViaForm("/api/latest/fleet/mdm/apple/apns_certificate", "certificate", "certificate.pem", renewedPEM, http.StatusAccepted, "", nil)
+	require.Equal(t, renewedPEM, storedCertPEM())
 }
 
 func (s *integrationMDMTestSuite) uploadABMToken(encryptedToken []byte, expectedStatus int, wantErr string) {

@@ -438,6 +438,8 @@ type HostMDMCertificateProfile struct {
 	Type                 CAConfigAssetType  `db:"type"`
 	CAName               string             `db:"ca_name"`
 	Serial               *string            `db:"serial"`
+	// CommandUUID is the install command that delivered the profile. Only set for Windows profiles.
+	CommandUUID string `db:"command_uuid"`
 }
 
 type HostMDMProfileDetail string
@@ -803,6 +805,16 @@ type HostDEPAssignment struct {
 	ThrottledRetryAfter *time.Time `db:"throttled_retry_after" json:"throttled_retry_after"`
 	// HardwareSerial is omitted from JSON to avoid overpopulating old responses.
 	HardwareSerial string `db:"hardware_serial" json:"-"`
+	// DeviceFamily is the device_family Apple Business reported for the device, nil if Fleet hasn't recorded it.
+	DeviceFamily *string `db:"device_family" json:"-"`
+}
+
+// DEPDeviceFamilyAppleTV is the device_family Apple Business reports for Apple TVs.
+const DEPDeviceFamilyAppleTV = "AppleTV"
+
+// IsAppleTV reports whether Apple Business reported the device as an Apple TV.
+func (h *HostDEPAssignment) IsAppleTV() bool {
+	return h != nil && h.DeviceFamily != nil && *h.DeviceFamily == DEPDeviceFamilyAppleTV
 }
 
 func (h *HostDEPAssignment) IsDEPAssignedToFleet() bool {
@@ -1066,19 +1078,25 @@ const (
 	MDMAppleDeclarationIdentifierMaxLen = 64
 )
 
+const (
+	MDMAppleDeclarationForbiddenTypeErrMsgSuffix = " is a forbidden declaration type."
+	MDMAppleDeclarationStatusSubscriptionErrMsg  = "Declaration profile can't include status subscription type. To get host's vitals, please use queries and policies."
+	MDMAppleDeclarationSoftwareManagementErrMsg  = "Declaration profile can't include software management types. To manage software, please use the Software tab."
+)
+
 func (r *MDMAppleRawDeclaration) ValidateUserProvided() error {
 	var err error
 
 	if _, forbidden := ForbiddenDeclTypes[r.Type]; forbidden {
-		return NewInvalidArgumentError(r.Type, r.Type+" is a forbidden declaration type.")
+		return NewInvalidArgumentError(r.Type, r.Type+MDMAppleDeclarationForbiddenTypeErrMsgSuffix)
 	}
 
 	if r.Type == "com.apple.configuration.management.status-subscriptions" {
-		return NewInvalidArgumentError(r.Type, "Declaration profile can't include status subscription type. To get host's vitals, please use queries and policies.")
+		return NewInvalidArgumentError(r.Type, MDMAppleDeclarationStatusSubscriptionErrMsg)
 	}
 
 	if r.Type == "com.apple.configuration.package" {
-		return NewInvalidArgumentError(r.Type, "Declaration profile can't include software management types. To manage software, please use the Software tab.")
+		return NewInvalidArgumentError(r.Type, MDMAppleDeclarationSoftwareManagementErrMsg)
 	}
 
 	if !strings.HasPrefix(r.Type, MDMAppleConfigurationTypePrefix) && !strings.HasPrefix(r.Type, MDMAppleManagementTypePrefix) {
@@ -1622,8 +1640,8 @@ func IsPrefixedIdentifier(modelIdentifier string, prefix string) (bool, string, 
 }
 
 // IsMacAppleSilicon determines whether the device is an Apple Silicon Mac. If the model identifier
-// starts with iPhone, iPod, or iPad, it returns false with no error; however, other non-Mac Apple
-// devices like AppleTV will return an error.
+// belongs to one of the non-Mac Apple platforms Fleet manages (iPhone, iPod, iPad, AppleTV), it
+// returns false with no error; unrecognized identifiers return an error.
 func IsMacAppleSilicon(modelIdentifier string) (bool, error) {
 	isMac, family, major, err := IsMacIdentifier(modelIdentifier)
 	if err != nil {
@@ -1682,6 +1700,19 @@ func IsA11ChipDevice(modelIdentifier string) (bool, error) {
 	}
 
 	return major >= threshold, nil
+}
+
+// appleTVAttestationMajorThreshold is the model identifier major version of the first Apple TV that supports hardware
+// attestation: AppleTV11,1 (Apple TV 4K, 2nd generation).
+const appleTVAttestationMajorThreshold = 11
+
+// IsAttestationCapableAppleTV reports whether the model identifier is an Apple TV that supports hardware attestation.
+func IsAttestationCapableAppleTV(modelIdentifier string) (bool, error) {
+	isAppleTV, _, major, err := IsPrefixedIdentifier(modelIdentifier, "AppleTV")
+	if err != nil {
+		return false, err
+	}
+	return isAppleTV && major >= appleTVAttestationMajorThreshold, nil
 }
 
 // MDMAppleAccountDrivenUserEnrollDeviceInfo is a more minimal version of DeviceInfo sent on Account
@@ -1931,6 +1962,9 @@ type DDMAsset struct {
 	TeamID     *uint      `db:"team_id" json:"-"` // Retrieve team ID for logic, but do not return it in JSON.
 }
 
+// ErrDDMAssetNotFound marks a declaration that references an asset that hasn't been uploaded.
+var ErrDDMAssetNotFound = errors.New("declaration references an asset that doesn't exist")
+
 // DownloadableDDMAsset is a service struct that contains the DDMAsset for logic checks, and the raw JSON for serving back to the caller.
 type DownloadableDDMAsset struct {
 	DDMAsset
@@ -2168,6 +2202,21 @@ const (
 	TokenSourceDefault       = "default"
 	TokenSourceDEPAssignment = "dep_assignment"
 )
+
+// MDMAppleIngestOption configures how an Apple MDM enrollment is ingested into a host.
+type MDMAppleIngestOption func(*MDMAppleIngestConfig)
+
+type MDMAppleIngestConfig struct {
+	// SerialAttested is whether Apple vouched for the enrolling device's serial and UDID. Only then may the enrollment
+	// take a host that an agent enrolled as with the device's serial.
+	SerialAttested bool
+}
+
+func WithMDMAppleSerialAttested(attested bool) MDMAppleIngestOption {
+	return func(c *MDMAppleIngestConfig) {
+		c.SerialAttested = attested
+	}
+}
 
 type AppleMDMCertPurpose string
 

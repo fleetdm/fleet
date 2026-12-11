@@ -5,7 +5,7 @@ import { ErrorBoundary } from "react-error-boundary";
 import { useQuery } from "react-query";
 import { InjectedRouter } from "react-router";
 
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import ToastNotification from "components/ToastNotification";
 import { AppContext } from "context/app";
 import PolicyProvider from "context/policy";
@@ -91,8 +91,6 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
     isGlobalMaintainer,
     isGlobalObserver,
     isGlobalTechnician,
-    isOnlyObserver,
-    isAnyTeamMaintainerOrTeamAdmin,
     setAvailableTeams,
     setUserSettings,
     setCurrentUser,
@@ -341,13 +339,7 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
 
   useDeepEffect(() => {
     const canGetEnrollSecret =
-      currentUser &&
-      typeof isGlobalObserver !== "undefined" &&
-      !isGlobalObserver &&
-      typeof isOnlyObserver !== "undefined" &&
-      !isOnlyObserver &&
-      typeof isAnyTeamMaintainerOrTeamAdmin !== "undefined" &&
-      !isAnyTeamMaintainerOrTeamAdmin &&
+      (!!isGlobalAdmin || !!isGlobalMaintainer) &&
       !location?.pathname.includes("/device/");
 
     const getEnrollSecret = async () => {
@@ -362,7 +354,7 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
     if (canGetEnrollSecret) {
       getEnrollSecret();
     }
-  }, [currentUser, isGlobalObserver, isOnlyObserver]);
+  }, [currentUser, isGlobalAdmin, isGlobalMaintainer]);
 
   // "any" is used on purpose. We are using Axios but this
   // function expects a native React Error type, which is incompatible.
@@ -388,7 +380,7 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
   };
 
   return isLoading ? (
-    <Spinner />
+    <PageLoadingSpinner />
   ) : (
     <TableProvider>
       <QueryProvider>

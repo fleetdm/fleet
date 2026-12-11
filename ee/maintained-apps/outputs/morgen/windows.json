@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.5.0",
+      "version": "4.6.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Morgen %' AND publisher = 'Morgen AG';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Morgen %' AND publisher = 'Morgen AG' AND version_compare(version, '4.5.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Morgen %' AND publisher = 'Morgen AG' AND version_compare(version, '4.6.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'morgen.exe');"
       },
-      "installer_url": "https://download.todesktop.com/210203cqcj00tw1/Morgen%20Setup%204.5.0%20-%20Build%20261125vlh0s0saz-x64.exe",
+      "installer_url": "https://download.todesktop.com/210203cqcj00tw1/Morgen%20Setup%204.6.0%20-%20Build%202612079c7y46c3m-x64.exe",
       "install_script_ref": "386fec11",
       "uninstall_script_ref": "31bc85e4",
-      "sha256": "432db4add085d35defa50ce63fda28bc05e8d017a391e035cd0c5f96b8dc6545",
+      "sha256": "82118c64e5e0a645bc54dc2cf83c9f7c52f232f24b4c1d89ad1f3cf486be3c62",
       "default_categories": [
         "Productivity"
       ]

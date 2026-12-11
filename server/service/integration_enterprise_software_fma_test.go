@@ -829,7 +829,7 @@ func (s *integrationEnterpriseTestSuite) TestUpgradeCodesFromMaintainedApps() {
 	ac, err = s.ds.AppConfig(context.Background())
 	require.NoError(t, err)
 
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, ac, &ac.Features, osquery_utils.Integrations{}, nil)
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, ac, &ac.Features, nil)
 
 	rows := []map[string]string{
 		{
@@ -3141,11 +3141,10 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicies() {
 		require.Contains(t, errMsg, `If "notify_before_patching" is true, "continuous_automations_enabled" can't be set to false.`)
 		res.Body.Close()
 
-		// Turning the flag off without another patch option is rejected.
-		res = s.Do("PATCH", policyPath(policyID), map[string]any{"notify_before_patching": false}, http.StatusUnprocessableEntity)
-		errMsg = extractServerErrorText(res.Body)
-		require.Contains(t, errMsg, `If "automation_type" is "software", one of`)
-		res.Body.Close()
+		// Turning the flag off without another patch option turns on force_patch.
+		modResp := fleet.ModifyPolicyResponse{}
+		s.DoJSON("PATCH", policyPath(policyID), map[string]any{"notify_before_patching": false}, http.StatusOK, &modResp)
+		require.True(t, modResp.Policy.ForcePatch)
 
 		// Omitting continuous automations on modify still auto-sets it.
 		s.Do("PATCH", policyPath(policyID), map[string]any{"continuous_automations_enabled": false, "notify_before_patching": false, "force_patch": true}, http.StatusOK).Body.Close()
@@ -3220,7 +3219,6 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicies() {
 		}
 		optionsConflictMsg := `Only one of "force_patch", "patch_when_closed", "notify_before_patching", or "patch_deadline" can be set to true.`
 		requiresSoftwareMsg := `If "force_patch", "patch_when_closed", "notify_before_patching", or "patch_deadline" is true, "automation_type" must be "software".`
-		requiresOptionMsg := `If "automation_type" is "software", one of "force_patch", "patch_when_closed", "notify_before_patching", or "patch_deadline" must be true.`
 
 		// create a patch policy with force_patch and patch_when_closed, the request should fail with 422
 		res := s.Do("POST", "/api/latest/fleet/policies", map[string]any{
@@ -3268,30 +3266,38 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicies() {
 		require.Contains(t, errMsg, `"All fleets" policy cannot have force_patch`)
 		res.Body.Close()
 
-		// create a patch policy with the software automation and no patch option, the request should fail with 422
-		res = s.Do("POST", "/api/latest/fleet/policies", map[string]any{
+		// create a patch policy with the software automation and no patch option, force_patch should be true
+		policyResp := fleet.CreatePolicyResponse{}
+		s.DoJSON("POST", "/api/latest/fleet/policies", map[string]any{
 			"fleet_id":          teamID,
 			"type":              "patch",
 			"software_title_id": titleID,
 			"automation_type":   "software",
-		}, http.StatusUnprocessableEntity)
-		errMsg = extractServerErrorText(res.Body)
-		require.Contains(t, errMsg, requiresOptionMsg)
-		res.Body.Close()
+		}, http.StatusOK, &policyResp)
+		require.True(t, policyResp.Policy.ForcePatch)
+		require.NotNil(t, policyResp.Policy.AutomationType)
+		require.Equal(t, fleet.PolicyAutomationSoftware, *policyResp.Policy.AutomationType)
+		s.DoJSON("POST", "/api/latest/fleet/policies/delete", fleet.DeletePoliciesRequest{
+			IDs: []uint{policyResp.Policy.ID},
+		}, http.StatusOK, &fleet.DeletePoliciesResponse{})
 
-		// create a patch policy with force_patch and no automation_type, the request should fail with 422
-		res = s.Do("POST", "/api/latest/fleet/policies", map[string]any{
+		// create a patch policy with force_patch and no automation_type, the software automation should be set
+		policyResp = fleet.CreatePolicyResponse{}
+		s.DoJSON("POST", "/api/latest/fleet/policies", map[string]any{
 			"fleet_id":          teamID,
 			"type":              "patch",
 			"software_title_id": titleID,
 			"force_patch":       true,
-		}, http.StatusUnprocessableEntity)
-		errMsg = extractServerErrorText(res.Body)
-		require.Contains(t, errMsg, requiresSoftwareMsg)
-		res.Body.Close()
+		}, http.StatusOK, &policyResp)
+		require.True(t, policyResp.Policy.ForcePatch)
+		require.NotNil(t, policyResp.Policy.AutomationType)
+		require.Equal(t, fleet.PolicyAutomationSoftware, *policyResp.Policy.AutomationType)
+		s.DoJSON("POST", "/api/latest/fleet/policies/delete", fleet.DeletePoliciesRequest{
+			IDs: []uint{policyResp.Policy.ID},
+		}, http.StatusOK, &fleet.DeletePoliciesResponse{})
 
 		// create a patch policy with the software automation and force_patch, force_patch should be true
-		policyResp := fleet.CreatePolicyResponse{}
+		policyResp = fleet.CreatePolicyResponse{}
 		s.DoJSON("POST", "/api/latest/fleet/policies", map[string]any{
 			"fleet_id":          teamID,
 			"type":              "patch",
@@ -4004,6 +4010,188 @@ func (s *integrationEnterpriseTestSuite) TestFleetMaintainedAppVersionPin() {
 	require.Zero(t, teamPinCount(), "removing all software via GitOps must delete all team pins")
 }
 
+func (s *integrationEnterpriseTestSuite) TestFMAChatGPTUsesCodexBundleIdentifier() {
+	t := s.T()
+	ctx := t.Context()
+
+	const (
+		slug      = "chatgpt/darwin"
+		codexSlug = "codex-app/darwin"
+	)
+	startFMAServers(t, s.ds, map[string]*fmaTestState{
+		"/" + slug + ".json":      {version: "26.1120.50957", installerBytes: []byte("chatgpt"), installerPath: "/chatgpt.zip"},
+		"/" + codexSlug + ".json": {version: "26.623.141536", installerBytes: []byte("codex"), installerPath: "/codex.zip"},
+	})
+
+	newTeam := func(suffix string) fleet.Team {
+		var resp teamResponse
+		s.DoJSON("POST", "/api/latest/fleet/fleets", &createTeamRequest{Name: new(t.Name() + suffix)}, http.StatusOK, &resp)
+		return *resp.Team
+	}
+	// Current ChatGPT builds report the discontinued Codex app's bundle identifier.
+	newChatGPTHost := func(team fleet.Team, suffix string) *fleet.Host {
+		host := createOrbitEnrolledHost(t, "darwin", suffix, s.ds)
+		require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team.ID, []uint{host.ID})))
+		_, err := s.ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+			{Name: "ChatGPT", Version: "26.1120.50957", Source: "apps", BundleIdentifier: "com.openai.codex"},
+		})
+		require.NoError(t, err)
+		return host
+	}
+	installerTitle := func(teamID uint, appSlug string) (installerID, titleID uint) {
+		var row struct {
+			ID      uint `db:"id"`
+			TitleID uint `db:"title_id"`
+		}
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &row, `
+				SELECT si.id, si.title_id FROM software_installers si
+				JOIN fleet_maintained_apps fma ON fma.id = si.fleet_maintained_app_id
+				WHERE fma.slug = ? AND si.global_or_team_id = ?`, appSlug, teamID)
+		})
+		return row.ID, row.TitleID
+	}
+	hostTitle := func(host *fleet.Host) uint {
+		var titleID uint
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &titleID, `
+				SELECT s.title_id FROM host_software hs JOIN software s ON s.id = hs.software_id
+				WHERE hs.host_id = ? AND s.bundle_identifier = 'com.openai.codex'`, host.ID)
+		})
+		return titleID
+	}
+	requireInstalledInSelfService := func(host *fleet.Host) {
+		var resp getHostSoftwareResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/software", host.ID), nil, http.StatusOK, &resp,
+			"self_service", "true")
+		require.Len(t, resp.Software, 1)
+		require.NotNil(t, resp.Software[0].SoftwarePackage)
+		require.Len(t, resp.Software[0].InstalledVersions, 1)
+		require.Equal(t, "26.1120.50957", resp.Software[0].InstalledVersions[0].Version)
+	}
+	startGitOps := func(team fleet.Team, appSlugs ...string) (requestUUID string) {
+		software := make([]*fleet.SoftwareInstallerPayload, 0, len(appSlugs))
+		for _, appSlug := range appSlugs {
+			software = append(software, &fleet.SoftwareInstallerPayload{Slug: new(appSlug), SelfService: true})
+		}
+		var resp batchSetSoftwareInstallersResponse
+		s.DoJSON("POST", "/api/latest/fleet/software/batch",
+			batchSetSoftwareInstallersRequest{Software: software, TeamName: team.Name},
+			http.StatusAccepted, &resp, "fleet_name", team.Name, "fleet_id", fmt.Sprint(team.ID))
+		return resp.RequestUUID
+	}
+	applyGitOps := func(team fleet.Team, appSlugs ...string) {
+		waitBatchSetSoftwareInstallersCompleted(t, &s.withServer, team.Name, startGitOps(team, appSlugs...))
+	}
+
+	app, err := s.ds.GetMaintainedAppBySlug(ctx, slug, nil)
+	require.NoError(t, err)
+	require.Equal(t, "com.openai.codex", app.UniqueIdentifier)
+
+	// Builds from before the rebuild left a title that carries the app's catalog name. The installer must
+	// not land on it, even when it's added before any host reports a current build.
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `
+			INSERT INTO software_titles (name, source, bundle_identifier, extension_for)
+			VALUES ('ChatGPT Desktop', 'apps', 'com.openai.chat', '')`)
+		return err
+	})
+
+	// GitOps links the installer to the title hosts report ChatGPT under, and re-applying moves nothing.
+	gitopsTeam := newTeam("gitops")
+	applyGitOps(gitopsTeam, slug)
+	gitopsHost := newChatGPTHost(gitopsTeam, "gitops")
+	installerID, titleID := installerTitle(gitopsTeam.ID, slug)
+	require.Equal(t, hostTitle(gitopsHost), titleID)
+	requireInstalledInSelfService(gitopsHost)
+
+	var policyResp fleet.CreatePolicyResponse
+	s.DoJSON("POST", "/api/latest/fleet/policies",
+		fleet.CreatePolicyRequest{TeamID: &gitopsTeam.ID, Type: new("patch"), SoftwareTitleID: &titleID}, http.StatusOK, &policyResp)
+	require.NotNil(t, policyResp.Policy)
+
+	applyGitOps(gitopsTeam, slug)
+	againInstallerID, againTitleID := installerTitle(gitopsTeam.ID, slug)
+	require.Equal(t, installerID, againInstallerID)
+	require.Equal(t, titleID, againTitleID)
+	var getPolicyResp fleet.GetPolicyByIDResponse
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/policies/%d", policyResp.Policy.ID), nil, http.StatusOK, &getPolicyResp)
+	require.NotNil(t, getPolicyResp.Policy)
+	require.NotNil(t, getPolicyResp.Policy.PatchSoftware)
+	require.Equal(t, titleID, getPolicyResp.Policy.PatchSoftware.SoftwareTitleID)
+
+	// Adding it in the UI links to the same title.
+	uiTeam := newTeam("ui")
+	uiHost := newChatGPTHost(uiTeam, "ui")
+	var addResp addFleetMaintainedAppResponse
+	s.DoJSON("POST", "/api/latest/fleet/software/fleet_maintained_apps",
+		&addFleetMaintainedAppRequest{AppID: app.ID, TeamID: &uiTeam.ID, SelfService: true}, http.StatusOK, &addResp)
+	require.Equal(t, titleID, addResp.SoftwareTitleID)
+	requireInstalledInSelfService(uiHost)
+
+	// The catalog still lists the discontinued Codex app for the fleets that added it, and its installer
+	// is on the title the two apps share. A fleet gets one installer per title, so in a fleet that has
+	// Codex, ChatGPT keeps the title of its old bundle identifier instead of failing to be added.
+	var oldTitleID uint
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &oldTitleID, `SELECT id FROM software_titles WHERE bundle_identifier = 'com.openai.chat'`)
+	})
+	installerCount := func(teamID uint, appSlug string) int {
+		var count int
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &count, `
+				SELECT COUNT(*) FROM software_installers si
+				JOIN fleet_maintained_apps fma ON fma.id = si.fleet_maintained_app_id
+				WHERE fma.slug = ? AND si.global_or_team_id = ?`, appSlug, teamID)
+		})
+		return count
+	}
+
+	codexTeam := newTeam("codex")
+	applyGitOps(codexTeam, codexSlug)
+	_, codexTitleID := installerTitle(codexTeam.ID, codexSlug)
+	require.Equal(t, titleID, codexTitleID)
+	var addWithCodexResp addFleetMaintainedAppResponse
+	s.DoJSON("POST", "/api/latest/fleet/software/fleet_maintained_apps",
+		&addFleetMaintainedAppRequest{AppID: app.ID, TeamID: &codexTeam.ID, SelfService: true}, http.StatusOK, &addWithCodexResp)
+	require.Equal(t, oldTitleID, addWithCodexResp.SoftwareTitleID)
+
+	bothTeam := newTeam("both")
+	applyGitOps(bothTeam, slug, codexSlug)
+	bothInstallerID, bothTitleID := installerTitle(bothTeam.ID, slug)
+	require.Equal(t, oldTitleID, bothTitleID)
+	_, bothCodexTitleID := installerTitle(bothTeam.ID, codexSlug)
+	require.Equal(t, titleID, bothCodexTitleID)
+
+	// Dropping Codex from the fleet removes it without failing the run or touching ChatGPT. The run
+	// after that moves ChatGPT to the title hosts report it under.
+	applyGitOps(bothTeam, slug)
+	require.Zero(t, installerCount(bothTeam.ID, codexSlug))
+	unmovedInstallerID, unmovedTitleID := installerTitle(bothTeam.ID, slug)
+	require.Equal(t, bothInstallerID, unmovedInstallerID)
+	require.Equal(t, oldTitleID, unmovedTitleID)
+
+	applyGitOps(bothTeam, slug)
+	require.Equal(t, 1, installerCount(bothTeam.ID, slug))
+	_, movedTitleID := installerTitle(bothTeam.ID, slug)
+	require.Equal(t, titleID, movedTitleID)
+
+	// The title and its software are named after ChatGPT, not Codex, including where Codex is added.
+	require.NoError(t, s.ds.ReconcileMaintainedAppSoftwareNames(ctx))
+	var names struct {
+		Title    string `db:"title_name"`
+		Software string `db:"software_name"`
+	}
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &names, `
+			SELECT st.name AS title_name, s.name AS software_name
+			FROM software_titles st JOIN software s ON s.title_id = st.id
+			WHERE st.id = ?`, titleID)
+	})
+	require.Equal(t, "ChatGPT Desktop", names.Title)
+	require.Equal(t, "ChatGPT Desktop", names.Software)
+}
+
 func (s *integrationEnterpriseTestSuite) TestPatchPolicyOptionsRequireSoftwareAutomation() {
 	t := s.T()
 	ctx := t.Context()
@@ -4034,22 +4222,25 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicyOptionsRequireSoftwareAu
 	})
 
 	requiresSoftwareMsg := `If "force_patch", "patch_when_closed", "notify_before_patching", or "patch_deadline" is true, "automation_type" must be "software".`
-	requiresOptionMsg := `If "automation_type" is "software", one of "force_patch", "patch_when_closed", "notify_before_patching", or "patch_deadline" must be true.`
 
-	// create a patch policy with patch_when_closed and no automation_type, the request should fail with 422
-	res := s.Do("POST", "/api/latest/fleet/policies", map[string]any{
+	// create a patch policy with patch_when_closed and no automation_type, the software automation should be set
+	policyResp := fleet.CreatePolicyResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/policies", map[string]any{
 		"fleet_id":                       teamID,
 		"type":                           "patch",
 		"software_title_id":              titleID,
 		"patch_when_closed":              true,
 		"continuous_automations_enabled": true,
-	}, http.StatusUnprocessableEntity)
-	errMsg := extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, requiresSoftwareMsg)
-	res.Body.Close()
+	}, http.StatusOK, &policyResp)
+	require.True(t, policyResp.Policy.PatchWhenClosed)
+	require.NotNil(t, policyResp.Policy.AutomationType)
+	require.Equal(t, fleet.PolicyAutomationSoftware, *policyResp.Policy.AutomationType)
+	s.DoJSON("POST", "/api/latest/fleet/policies/delete", fleet.DeletePoliciesRequest{
+		IDs: []uint{policyResp.Policy.ID},
+	}, http.StatusOK, &fleet.DeletePoliciesResponse{})
 
 	// create a patch policy with the software automation and force_patch, the request should succeed
-	policyResp := fleet.CreatePolicyResponse{}
+	policyResp = fleet.CreatePolicyResponse{}
 	s.DoJSON("POST", "/api/latest/fleet/policies", map[string]any{
 		"fleet_id":          teamID,
 		"type":              "patch",
@@ -4060,8 +4251,8 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicyOptionsRequireSoftwareAu
 	policyPath := fmt.Sprintf("/api/latest/fleet/policies/%d", policyResp.Policy.ID)
 
 	// update the policy with patch_when_closed and automation_type null, the request should fail with 422
-	res = s.Do("PATCH", policyPath, map[string]any{"patch_when_closed": true, "automation_type": nil}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
+	res := s.Do("PATCH", policyPath, map[string]any{"patch_when_closed": true, "automation_type": nil}, http.StatusUnprocessableEntity)
+	errMsg := extractServerErrorText(res.Body)
 	require.Contains(t, errMsg, requiresSoftwareMsg)
 	res.Body.Close()
 
@@ -4072,17 +4263,15 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicyOptionsRequireSoftwareAu
 	require.True(t, modResp.Policy.ForcePatch)
 	require.True(t, modResp.Policy.ContinuousAutomationsEnabled)
 
-	// update the policy with automation_type software and force_patch false, the request should fail with 422
-	res = s.Do("PATCH", policyPath, map[string]any{"automation_type": "software", "force_patch": false}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, requiresOptionMsg)
-	res.Body.Close()
+	// update the policy with automation_type software and force_patch false, force_patch should be true
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"automation_type": "software", "force_patch": false}, http.StatusOK, &modResp)
+	require.True(t, modResp.Policy.ForcePatch)
 
-	// update the policy with only force_patch false, the request should fail with 422
-	res = s.Do("PATCH", policyPath, map[string]any{"force_patch": false}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, requiresOptionMsg)
-	res.Body.Close()
+	// update the policy with only force_patch false, force_patch should be true
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"force_patch": false}, http.StatusOK, &modResp)
+	require.True(t, modResp.Policy.ForcePatch)
 
 	// update the policy with force_patch false and patch_when_closed, force_patch should be false
 	modResp = fleet.ModifyPolicyResponse{}
@@ -4103,19 +4292,27 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicyOptionsRequireSoftwareAu
 	require.Nil(t, modResp.Policy.AutomationType)
 	require.False(t, modResp.Policy.ForcePatch)
 
-	// update the policy without the software automation to force_patch, the request should fail with 422
-	res = s.Do("PATCH", policyPath, map[string]any{"force_patch": true}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, requiresSoftwareMsg)
-	res.Body.Close()
+	// update the policy without the software automation to patch_when_closed, the software automation should be set
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"patch_when_closed": true}, http.StatusOK, &modResp)
+	require.NotNil(t, modResp.Policy.AutomationType)
+	require.Equal(t, fleet.PolicyAutomationSoftware, *modResp.Policy.AutomationType)
+	require.True(t, modResp.Policy.PatchWhenClosed)
 
-	// update the policy without the software automation to patch_when_closed, the request should fail with 422
-	res = s.Do("PATCH", policyPath, map[string]any{"patch_when_closed": true}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, requiresSoftwareMsg)
-	res.Body.Close()
+	// remove the automation and update the policy to force_patch, the software automation should be set
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"automation_type": nil}, http.StatusOK, &modResp)
+	require.Nil(t, modResp.Policy.AutomationType)
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"force_patch": true}, http.StatusOK, &modResp)
+	require.NotNil(t, modResp.Policy.AutomationType)
+	require.Equal(t, fleet.PolicyAutomationSoftware, *modResp.Policy.AutomationType)
+	require.True(t, modResp.Policy.ForcePatch)
 
-	// update the policy without the software automation to force_patch and automation_type software, force_patch should be true
+	// remove the automation and update the policy to force_patch and automation_type software, force_patch should be true
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"automation_type": nil}, http.StatusOK, &modResp)
+	require.Nil(t, modResp.Policy.AutomationType)
 	modResp = fleet.ModifyPolicyResponse{}
 	s.DoJSON("PATCH", policyPath, map[string]any{"force_patch": true, "automation_type": "software"}, http.StatusOK, &modResp)
 	require.NotNil(t, modResp.Policy.AutomationType)
@@ -4138,13 +4335,16 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicyOptionsRequireSoftwareAu
 	require.True(t, modResp.Policy.PatchWhenClosed)
 	require.False(t, modResp.Policy.PatchDeadline)
 
-	// update the policy with only patch_when_closed false, the request should fail with 422
-	res = s.Do("PATCH", policyPath, map[string]any{"patch_when_closed": false}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, requiresOptionMsg)
-	res.Body.Close()
+	// update the policy with only patch_when_closed false, force_patch should be true
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"patch_when_closed": false}, http.StatusOK, &modResp)
+	require.True(t, modResp.Policy.ForcePatch)
+	require.False(t, modResp.Policy.PatchWhenClosed)
 
-	// update the policy with patch_when_closed false and force_patch, force_patch should be true
+	// update the policy to patch_when_closed, then patch_when_closed false and force_patch, force_patch should be true
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"patch_when_closed": true}, http.StatusOK, &modResp)
+	require.True(t, modResp.Policy.PatchWhenClosed)
 	modResp = fleet.ModifyPolicyResponse{}
 	s.DoJSON("PATCH", policyPath, map[string]any{"patch_when_closed": false, "force_patch": true}, http.StatusOK, &modResp)
 	require.True(t, modResp.Policy.ForcePatch)

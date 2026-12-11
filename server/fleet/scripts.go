@@ -37,7 +37,17 @@ func (s Script) AuthzType() string {
 	return "script"
 }
 
+// ValidateNewScript validates a script that is being added, including its file name.
 func (s *Script) ValidateNewScript() error {
+	if strings.ContainsAny(s.Name, `/\`) {
+		return errors.New(`The file name must not contain "/" or "\".`)
+	}
+	return s.ValidateScript()
+}
+
+// ValidateScript validates a script's contents for the file type its name gives. Editing a saved script calls it directly,
+// since the name can't change.
+func (s *Script) ValidateScript() error {
 	if s.Name == "" {
 		return errors.New("The file name must not be empty.")
 	}
@@ -426,9 +436,9 @@ const (
 	// setup-experience install was in flight). Software install results only.
 	ExitCodeInstallerNotFound = -4
 	// ExitCodeFleetVarResolutionFailed is recorded by the server when it
-	// can't resolve one or more Fleet variables in a script or in a software
-	// installer's scripts for the target host; the result's output holds the
-	// reasons.
+	// can't resolve one or more Fleet variables or custom host vitals in a
+	// script or in a software installer's scripts for the target host; the
+	// result's output holds the reasons.
 	ExitCodeFleetVarResolutionFailed = -5
 )
 
@@ -688,7 +698,7 @@ type SoftwareInstallerPayload struct {
 	LabelsIncludeAll         []string  `json:"labels_include_all"`
 	// ValidatedLabels is a struct that contains the validated labels for the
 	// software installer. It is nil if the labels have not been validated.
-	ValidatedLabels *LabelIdentsWithScope
+	ValidatedLabels *LabelIdentsWithScope `json:"-"`
 	SHA256          string                `json:"sha256"`
 	Categories      optjson.Slice[string] `json:"categories,omitzero"`
 	DisplayName     string                `json:"display_name"`
@@ -920,7 +930,7 @@ func (s HostLockWipeStatus) IsWiped() bool {
 		// wiped if an MDM command was sent and succeeded
 		return s.WipeMDMCommand != nil && s.WipeMDMCommandResult != nil &&
 			strings.HasPrefix(s.WipeMDMCommandResult.Status, "2")
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		// wiped if an MDM command was sent and succeeded
 		return s.WipeMDMCommand != nil && s.WipeMDMCommandResult != nil &&
 			s.WipeMDMCommandResult.Status == MDMAppleStatusAcknowledged
@@ -1020,7 +1030,7 @@ const BatchActivityScriptsJobName = "batch_scripts"
 
 // ValidateScriptPlatform returns whether a script can run on a host based on its host.Platform
 func ValidateScriptPlatform(scriptName, platform string) bool {
-	switch filepath.Ext(scriptName) {
+	switch strings.ToLower(filepath.Ext(scriptName)) {
 	case ".sh":
 		return IsUnixLike(platform)
 	case ".py":

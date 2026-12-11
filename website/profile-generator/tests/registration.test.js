@@ -68,7 +68,8 @@ describe('registering a Fleet server for the profile generator', function() {
     let registrations = await registrationsFor(fleetServerUrl);
     assert.strictEqual(registrations.length, 1);
     let registration = registrations[0];
-    assert.strictEqual(registration.fleetServerSecretHash, hashOf(secret));
+    assert.strictEqual(registration.tier, 'free');
+    assert.strictEqual(registration.credentialHash, hashOf(secret));
     assert.strictEqual(registration.registeredFromIpAddress, CLIENT_IP);
     assert.strictEqual(registration.usageMonth, '');
     assert.strictEqual(registration.profileGenerationsThisMonth, 0);
@@ -81,7 +82,7 @@ describe('registering a Fleet server for the profile generator', function() {
     let fleetServerUrl = uniqueFleetServerUrl();
     let response = await register({ fleetServerUrl });
     await registrationsFor(fleetServerUrl);
-    let registration = await ProfileGeneratorRegistration.findOne({ fleetServerSecretHash: hashOf(response.body.fleetServerSecret) });
+    let registration = await ProfileGeneratorRegistration.findOne({ tier: 'free', credentialHash: hashOf(response.body.fleetServerSecret) });
     assert.strictEqual(registration.fleetServerUrl, fleetServerUrl);
   });
 
@@ -96,7 +97,7 @@ describe('registering a Fleet server for the profile generator', function() {
     let registrations = await registrationsFor(fleetServerUrl);
     assert.strictEqual(registrations.length, 2);
     assert.deepStrictEqual(
-      _.pluck(registrations, 'fleetServerSecretHash').sort(),
+      _.pluck(registrations, 'credentialHash').sort(),
       [hashOf(first.body.fleetServerSecret), hashOf(second.body.fleetServerSecret)].sort()
     );
   });
@@ -105,7 +106,7 @@ describe('registering a Fleet server for the profile generator', function() {
     for (let fleetServerUrl of [`http://fleet-${crypto.randomBytes(6).toString('hex')}.example.com`, 'http://localhost:8080']) {
       let response = await register({ fleetServerUrl });
       assert.strictEqual(response.status, 200, `expected a 200 for ${fleetServerUrl}`);
-      let registration = await ProfileGeneratorRegistration.findOne({ fleetServerSecretHash: hashOf(response.body.fleetServerSecret) });
+      let registration = await ProfileGeneratorRegistration.findOne({ tier: 'free', credentialHash: hashOf(response.body.fleetServerSecret) });
       createdRegistrationIds.push(registration.id);
       assert.strictEqual(registration.fleetServerUrl, fleetServerUrl);
     }

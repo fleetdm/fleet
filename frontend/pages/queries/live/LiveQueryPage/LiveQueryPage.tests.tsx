@@ -126,7 +126,9 @@ describe.each([
     }
   );
 
-  it("keeps the origin and fleet when consuming a preselected host", async () => {
+  it("keeps the origin and fleet, and the host for reports, when consuming a preselected host", async () => {
+    // Reports keep host_id so the report page can offer "Back to host details"
+    const returnHostQuery = kind === "reports" ? "&host_id=42" : "";
     const router = createMockRouter();
     const query = { fleet_id: "2", from: "edit", [hostParam]: "42" };
     const pathname = `/${kind}/1/live`;
@@ -154,7 +156,9 @@ describe.each([
       />
     );
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
-    expect(router.push).toHaveBeenLastCalledWith(`/${kind}/1/edit?fleet_id=2`);
+    expect(router.push).toHaveBeenLastCalledWith(
+      `/${kind}/1/edit?fleet_id=2${returnHostQuery}`
+    );
   });
 
   it("omits the fleet parameter for All fleets", async () => {

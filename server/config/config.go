@@ -193,13 +193,18 @@ func (s *ServerConfig) DefaultHTTPServer(ctx context.Context, handler http.Handl
 // `/segment[/segment...]` where each segment is one or more URL-safe characters.
 var allowedURLPrefixRegexp = regexp.MustCompile("^(?:/[a-zA-Z0-9_.~-]+)+$")
 
-// Validate checks server-side private key configuration: private_key and
-// private_key_arn cannot both be set. Called early so a misconfigured server
+// Validate checks server configuration: Called early so a misconfigured server
 // fails before paying for an external Secrets Manager lookup.
 func (s ServerConfig) Validate(initFatal func(err error, msg string)) {
+	// both can't be set
 	if s.PrivateKey != "" && s.PrivateKeySecretArn != "" {
 		initFatal(errors.New("cannot specify both private_key and private_key_arn"),
 			"validate private key configuration")
+	}
+
+	// required to configure at least one of the options
+	if s.PrivateKey == "" && s.PrivateKeySecretArn == "" {
+		initFatal(errors.New("one of private_key or private_key_arn is required"), "missing required private key configuration")
 	}
 }
 
@@ -207,9 +212,38 @@ func (s ServerConfig) Validate(initFatal func(err error, msg string)) {
 // Secrets-Manager-resolved) private key. Called after Secrets Manager
 // retrieval so an SM-provided short key is also caught.
 func (s ServerConfig) ValidatePrivateKeyLength(initFatal func(err error, msg string)) {
-	if len(s.PrivateKey) > 0 && len(s.PrivateKey) < 32 {
+	if len(s.PrivateKey) < 32 {
 		initFatal(errors.New("private key must be at least 32 bytes long"),
 			"validate private key")
+	}
+}
+
+// ResolvePrivateKey validates the private key configuration, reads the key
+// from Secrets Manager when private_key_arn is set, and truncates it to the
+// 32 bytes AES-256 uses. fleet serve and fleet prepare db both call it, so
+// migrations encrypt with the same key the server decrypts with.
+func (s *ServerConfig) ResolvePrivateKey(ctx context.Context, initFatal func(err error, msg string)) {
+	s.Validate(initFatal)
+
+	if s.PrivateKeySecretArn != "" {
+		privateKey, err := RetrieveSecretsManagerSecret(
+			ctx,
+			s.PrivateKeySecretArn,
+			s.PrivateKeySecretRegion,
+			s.PrivateKeySecretSTSAssumeRoleArn,
+			s.PrivateKeySecretSTSExternalID,
+		)
+		if err != nil {
+			initFatal(err, "retrieve private key from secrets manager")
+		}
+		s.PrivateKey = privateKey
+	}
+
+	s.ValidatePrivateKeyLength(initFatal)
+
+	// Some infra setups generate keys longer than 32 bytes.
+	if len(s.PrivateKey) > 32 {
+		s.PrivateKey = s.PrivateKey[:32]
 	}
 }
 
@@ -945,11 +979,6 @@ func (v VulnerabilitiesConfig) IsDisabledByInstanceCheck() bool {
 	return v.CurrentInstanceChecks == "no" || v.CurrentInstanceChecks == "0"
 }
 
-// UpgradesConfig defines configs related to fleet server upgrades.
-type UpgradesConfig struct {
-	AllowMissingMigrations bool `json:"allow_missing_migrations" yaml:"allow_missing_migrations"`
-}
-
 type SentryConfig struct {
 	Dsn string `json:"dsn"`
 }
@@ -1015,7 +1044,6 @@ type FleetConfig struct {
 	Splunk                     SplunkConfig
 	License                    LicenseConfig
 	Vulnerabilities            VulnerabilitiesConfig
-	Upgrades                   UpgradesConfig
 	Sentry                     SentryConfig
 	GeoIP                      GeoIPConfig
 	Prometheus                 PrometheusConfig
@@ -1090,6 +1118,12 @@ type WebSocketConfig struct {
 	// notified of a change and every OsqueryConfigPollInterval as a fallback.
 	OsqueryConfigEnabled      bool          `yaml:"osquery_config_enabled"`
 	OsqueryConfigPollInterval time.Duration `yaml:"osquery_config_poll_interval"`
+	// DesktopEnabled turns on desktop nudges: while connected, orbit tells
+	// Fleet Desktop to fetch its summary when notified of a change, and every
+	// DesktopPollInterval as a fallback, and Fleet Desktop stops pinging the
+	// server.
+	DesktopEnabled      bool          `yaml:"desktop_enabled"`
+	DesktopPollInterval time.Duration `yaml:"desktop_poll_interval"`
 }
 
 // ScopedNotificationsEnabled reports whether any nudge type targeting a whole
@@ -1105,6 +1139,10 @@ const minOrbitConfigPollInterval = 30 * time.Second
 // minOsqueryConfigPollInterval is osquery's default config refresh with fleetd.
 const minOsqueryConfigPollInterval = time.Minute
 
+// minDesktopPollInterval is Fleet Desktop's summary interval when it doesn't
+// rely on orbit: connecting must never add load.
+const minDesktopPollInterval = 5 * time.Minute
+
 // Validate checks that the WebSocketConfig has valid values. The values feed
 // tickers and batch loops, so zero or negative values would panic or spin.
 func (w WebSocketConfig) Validate(initFatal func(err error, msg string)) {
@@ -1114,6 +1152,9 @@ func (w WebSocketConfig) Validate(initFatal func(err error, msg string)) {
 		}
 		if w.OsqueryConfigEnabled {
 			initFatal(errors.New("requires websocket.transport_enabled"), "websocket.osquery_config_enabled")
+		}
+		if w.DesktopEnabled {
+			initFatal(errors.New("requires websocket.transport_enabled"), "websocket.desktop_enabled")
 		}
 		return
 	}
@@ -1125,6 +1166,11 @@ func (w WebSocketConfig) Validate(initFatal func(err error, msg string)) {
 	if w.OsqueryConfigEnabled {
 		if w.OsqueryConfigPollInterval < minOsqueryConfigPollInterval {
 			initFatal(fmt.Errorf("must be at least %s", minOsqueryConfigPollInterval), "websocket.osquery_config_poll_interval")
+		}
+	}
+	if w.DesktopEnabled {
+		if w.DesktopPollInterval < minDesktopPollInterval {
+			initFatal(fmt.Errorf("must be at least %s", minDesktopPollInterval), "websocket.desktop_poll_interval")
 		}
 	}
 	if w.ScopedNotificationsEnabled() && w.OrbitConfigSpread < 0 {
@@ -1151,7 +1197,7 @@ type MicrosoftCompliancePartnerConfig struct {
 	// ProxyURI is the URI of the Microsoft Compliance Partner proxy (for development/testing).
 	ProxyURI string `yaml:"proxy_uri"`
 	// ClientID is the client ID of Fleet's multi-tenant Entra app, the audience of the
-	// device ID tokens reported by macOS hosts.
+	// device ID tokens reported by macOS and Windows hosts.
 	ClientID string `yaml:"client_id"`
 }
 
@@ -2228,10 +2274,6 @@ func (man Manager) addConfigs() {
 		"Maximum number of concurrent database queries to use for processing vulnerabilities.",
 	)
 
-	// Upgrades
-	man.addConfigBool("upgrades.allow_missing_migrations", false,
-		"Allow serve to run even if migrations are missing.")
-
 	// Sentry
 	man.addConfigString("sentry.dsn", "", "DSN for Sentry")
 
@@ -2313,7 +2355,7 @@ func (man Manager) addConfigs() {
 	man.hideConfig("mdm.android_agent.signing_sha256")
 	man.addConfigInt("mdm.android_batch_size", 100, "Maximum number of hosts per batch for Android MDM API operations (100 default; 0 = no limit)")
 	man.hideConfig("mdm.android_batch_size")
-	man.addConfigInt("mdm.ios_ipados_refetch_batch_size", 1000, "Maximum number of iOS/iPadOS hosts sent refetch commands per refetch cron tick (runs every minute)")
+	man.addConfigInt("mdm.ios_ipados_refetch_batch_size", 1000, "Maximum number of iOS/iPadOS/tvOS hosts sent refetch commands per refetch cron tick (runs every minute)")
 	man.hideConfig("mdm.ios_ipados_refetch_batch_size")
 	man.addConfigBool("mdm.apple_scep_static_challenge_enabled", false, "Allows static SCEP challenges to be used alongside dynamic challenges for Apple MDM SCEP")
 
@@ -2372,10 +2414,18 @@ func (man Manager) addConfigs() {
 		"Notify connected agents of osquery config changes so they can poll it less often (requires websocket.transport_enabled)")
 	man.addConfigDuration("websocket.osquery_config_poll_interval", 10*time.Minute,
 		"Fallback osquery config poll interval of connected agents, when websocket.osquery_config_enabled is set")
+	man.addConfigBool("websocket.desktop_enabled", false,
+		"Notify connected agents of Fleet Desktop changes so Fleet Desktop stops polling the server (requires websocket.transport_enabled)")
+	man.addConfigDuration("websocket.desktop_poll_interval", 10*time.Minute,
+		"Fallback Fleet Desktop summary poll interval of connected agents, when websocket.desktop_enabled is set")
 
 	for _, e := range removednames.Filter(removednames.KindConfigKey, 0) {
 		man.addConfigString(e.Old, "", "Removed in Fleet 5") // need to register it to see the --flag format come through and show the Fleet 5 message.
 		man.hideConfig(e.Old)
+		if e.Bool {
+			// Without a default, a bare --flag fails to parse before LoadConfig can show the Fleet 5 message.
+			man.command.PersistentFlags().Lookup(flagNameFromConfigKey(e.Old)).NoOptDefVal = "true"
+		}
 	}
 }
 
@@ -2686,9 +2736,6 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 			OSVForVulnerabilities:       man.getConfigBool("vulnerabilities.osv_for_vulnerabilities"),
 			MaxConcurrency:              man.getConfigInt("vulnerabilities.max_concurrency"),
 		},
-		Upgrades: UpgradesConfig{
-			AllowMissingMigrations: man.getConfigBool("upgrades.allow_missing_migrations"),
-		},
 		Sentry: SentryConfig{
 			Dsn: man.getConfigString("sentry.dsn"),
 		},
@@ -2790,6 +2837,9 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 
 			OsqueryConfigEnabled:      man.getConfigBool("websocket.osquery_config_enabled"),
 			OsqueryConfigPollInterval: man.getConfigDuration("websocket.osquery_config_poll_interval"),
+
+			DesktopEnabled:      man.getConfigBool("websocket.desktop_enabled"),
+			DesktopPollInterval: man.getConfigDuration("websocket.desktop_poll_interval"),
 		},
 	}
 
@@ -3202,6 +3252,8 @@ func TestConfig() FleetConfig {
 			OrbitConfigSpread:       30 * time.Second,
 
 			OsqueryConfigPollInterval: 10 * time.Minute,
+
+			DesktopPollInterval: 10 * time.Minute,
 		},
 	}
 }

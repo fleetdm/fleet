@@ -35,6 +35,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
+	"github.com/fleetdm/fleet/v4/server/contexts/publicip"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis/redistest"
@@ -359,7 +360,7 @@ func TestAppleMDMAuthorization(t *testing.T) {
 	_, err = svc.GetDeviceMDMAppleEnrollmentProfile(ctx)
 	checkAuthErr(t, err, true)
 	// works with device-authenticated context
-	hostCtx := test.HostContext(context.Background(), &fleet.Host{})
+	hostCtx := test.HostContext(context.Background(), &fleet.Host{Platform: "darwin"})
 	_, err = svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx)
 	require.NoError(t, err)
 
@@ -2310,7 +2311,7 @@ func TestHostDetailsMDMProfiles(t *testing.T) {
 	ds.GetHostLockWipeStatusFunc = func(ctx context.Context, host *fleet.Host) (*fleet.HostLockWipeStatus, error) {
 		return &fleet.HostLockWipeStatus{}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -2610,7 +2611,7 @@ func TestMDMAuthenticateManualEnrollment(t *testing.T) {
 	ctx := context.Background()
 	uuid, serial, model := "ABC-DEF-GHI", "XYZABC", "MacBookPro 16,1"
 
-	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 		require.Equal(t, uuid, mdmHost.UUID)
 		require.Equal(t, serial, mdmHost.HardwareSerial)
 		require.Equal(t, model, mdmHost.HardwareModel)
@@ -2700,7 +2701,7 @@ func TestMDMAuthenticatePersonalEnrollmentFlag(t *testing.T) {
 				require.Equal(t, serial, s)
 				return tc.depAssignments, tc.depErr
 			}
-			ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+			ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 				require.Equal(t, wantType, personalType)
 				return nil
 			}
@@ -2743,7 +2744,7 @@ func TestMDMAuthenticateAccountDrivenUserEnrollment(t *testing.T) {
 	ctx := t.Context()
 	enrollID, productName := "B24CC50B-75F5-4FF2-8D2C-25B4CD900703", "iPad15,7"
 
-	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 		require.Equal(t, enrollID, mdmHost.UUID)
 		require.Equal(t, fleet.PersonalEnrollmentTypeAccountDriven, personalType)
 		return nil
@@ -2787,7 +2788,7 @@ func TestMDMAuthenticateADE(t *testing.T) {
 	ctx := context.Background()
 	uuid, serial, model := "ABC-DEF-GHI", "XYZABC", "MacBookPro 16,1"
 
-	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 		require.Equal(t, uuid, mdmHost.UUID)
 		require.Equal(t, serial, mdmHost.HardwareSerial)
 		require.Equal(t, model, mdmHost.HardwareModel)
@@ -2862,7 +2863,7 @@ func TestMDMAuthenticateSCEPRenewal(t *testing.T) {
 		require.True(t, scepRenewalInProgress)
 		return nil
 	}
-	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 		require.Equal(t, uuid, mdmHost.UUID)
 		require.Equal(t, serial, mdmHost.HardwareSerial)
 		require.Equal(t, model, mdmHost.HardwareModel)
@@ -2932,7 +2933,7 @@ func TestMDMAuthenticateSCEPRenewalWithNewEnrollmentCert(t *testing.T) {
 		require.False(t, scepRenewalInProgress)
 		return nil
 	}
-	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 		require.Equal(t, uuid, mdmHost.UUID)
 		return nil
 	}
@@ -2977,9 +2978,9 @@ func TestGetMDMManualEnrollmentProfileStaticChallenge(t *testing.T) {
 }
 
 func TestCertIsFromNewEnrollment(t *testing.T) {
-	require.False(t, certIsFromNewEnrollment(nil))
-	require.False(t, certIsFromNewEnrollment(&x509.Certificate{Subject: pkix.Name{OrganizationalUnit: []string{"Some Other OU"}}}))
-	require.True(t, certIsFromNewEnrollment(&x509.Certificate{Subject: pkix.Name{OrganizationalUnit: []string{apple_mdm.FleetEnrollmentSubjectOU}}}))
+	require.False(t, apple_mdm.CertIsFromNewEnrollment(nil))
+	require.False(t, apple_mdm.CertIsFromNewEnrollment(&x509.Certificate{Subject: pkix.Name{OrganizationalUnit: []string{"Some Other OU"}}}))
+	require.True(t, apple_mdm.CertIsFromNewEnrollment(&x509.Certificate{Subject: pkix.Name{OrganizationalUnit: []string{apple_mdm.FleetEnrollmentSubjectOU}}}))
 
 	// a bound certificate is decided by its purpose, whatever its OU says
 	for purpose, fresh := range map[fleet.AppleMDMCertPurpose]bool{
@@ -2991,8 +2992,8 @@ func TestCertIsFromNewEnrollment(t *testing.T) {
 		fleet.AppleMDMCertPurposeACMERenewal: false,
 	} {
 		binding := &apple_mdm.AppleMDMCertificateBindingExtension{Purpose: purpose}
-		require.Equal(t, fresh, certIsFromNewEnrollment(newBindingCert(t, binding)), purpose)
-		require.Equal(t, fresh, certIsFromNewEnrollment(newBindingCert(t, binding, apple_mdm.FleetEnrollmentSubjectOU)), purpose)
+		require.Equal(t, fresh, apple_mdm.CertIsFromNewEnrollment(newBindingCert(t, binding)), purpose)
+		require.Equal(t, fresh, apple_mdm.CertIsFromNewEnrollment(newBindingCert(t, binding, apple_mdm.FleetEnrollmentSubjectOU)), purpose)
 	}
 }
 
@@ -7222,7 +7223,7 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetch(t *testing.T) {
 	}
 	svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
 
-	ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+	ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 		return &fleet.Host{
 			ID:   hostID,
 			UUID: hostUUID,
@@ -7342,7 +7343,7 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetch(t *testing.T) {
 	require.NoError(t, err)
 
 	require.True(t, ds.UpdateHostFuncInvoked)
-	require.True(t, ds.HostByIdentifierFuncInvoked)
+	require.True(t, ds.HostByUUIDFuncInvoked)
 	require.True(t, ds.SetOrUpdateHostDisksSpaceFuncInvoked)
 	require.True(t, ds.UpdateHostOperatingSystemFuncInvoked)
 	assert.True(t, ds.RemoveHostMDMCommandFuncInvoked)
@@ -7400,7 +7401,7 @@ func TestMDMCommandAndReportResultsIOSRefetchSupplementalOSVersion(t *testing.T)
 	}
 	svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
 
-	ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+	ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 		return &fleet.Host{
 			ID:   hostID,
 			UUID: hostUUID,
@@ -7680,7 +7681,7 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetchDefensive(t *testing.T) {
 			}
 			svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
 
-			ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+			ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 				return &fleet.Host{
 					ID:            hostID,
 					UUID:          hostUUID,
@@ -7776,7 +7777,7 @@ func TestMDMCommandAndReportResultsIOSRefetchMissingProductNameIPhone(t *testing
 	}
 	svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
 
-	ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+	ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 		return &fleet.Host{
 			ID:            hostID,
 			UUID:          hostUUID,
@@ -8039,7 +8040,7 @@ func TestMDMCommandAndReportResultsIOSRefetchSupplementalOSVersionNonString(t *t
 	}
 	svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
 
-	ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+	ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 		return &fleet.Host{
 			ID:   hostID,
 			UUID: hostUUID,
@@ -8129,7 +8130,7 @@ func TestMDMCommandAndReportResultsIOSRefetchSupplementalOSVersionFallbackTrunca
 	}
 	svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
 
-	ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+	ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 		return &fleet.Host{ID: hostID, UUID: hostUUID}, nil
 	}
 	ds.UpdateHostFunc = func(ctx context.Context, host *fleet.Host) error {
@@ -8213,7 +8214,7 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetchDeviceVitals(t *testing.T) {
 	}
 	svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
 
-	ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+	ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 		return &fleet.Host{ID: hostID, UUID: hostUUID, Platform: "ipados"}, nil
 	}
 	ds.UpdateHostFunc = func(ctx context.Context, host *fleet.Host) error { return nil }
@@ -8486,7 +8487,7 @@ func TestMDMCommandAndReportResultsIOSIPadOSRefetchDeviceVitalsWriteFailure(t *t
 	}
 	svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
 
-	ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+	ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 		return &fleet.Host{
 			ID:   hostID,
 			UUID: hostUUID,
@@ -12037,4 +12038,373 @@ func TestReconcileMDMAppleEnrollRefLogsCommittedRemoval(t *testing.T) {
 		require.ErrorIs(t, err, lookupErr)
 		require.Empty(t, activities)
 	})
+}
+
+// An Apple TV's DeviceInformation ack must be typed as tvOS end-to-end: the
+// operating system row gets the tvOS prefix, and the iOS/iPadOS-only side
+// effects (storage rollup, lost-mode reconciliation) are skipped because tvOS
+// reports neither.
+func TestMDMCommandAndReportResultsTvOSRefetchDevice(t *testing.T) {
+	ctx := t.Context()
+	hostUUID := "TVOS-HOST-UUID"
+	commandUUID := fleet.RefetchDeviceCommandUUIDPrefix + uuid.NewString()
+
+	ds := new(mock.Store)
+	svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
+	ds.IsMDMAppleCommandQueuedForEnrollmentFunc = func(ctx context.Context, enrollmentID, commandUUID string) (bool, error) {
+		return true, nil
+	}
+
+	ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+		return &fleet.Host{
+			ID:       9,
+			UUID:     hostUUID,
+			Platform: "tvos",
+			MDM:      fleet.MDMHostData{EnrollmentStatus: new("Pending")},
+		}, nil
+	}
+	var gotHost *fleet.Host
+	ds.UpdateHostFunc = func(ctx context.Context, host *fleet.Host) error {
+		gotHost = host
+		return nil
+	}
+	var gotOS fleet.OperatingSystem
+	ds.UpdateHostOperatingSystemFunc = func(ctx context.Context, hostID uint, hostOS fleet.OperatingSystem) error {
+		gotOS = hostOS
+		return nil
+	}
+	var gotVitals fleet.MDMAppleDeviceVitals
+	ds.SetOrUpdateHostMDMAppleDeviceVitalsFunc = func(ctx context.Context, incomingHostUUID string, vitals fleet.MDMAppleDeviceVitals) error {
+		gotVitals = vitals
+		return nil
+	}
+	ds.RemoveHostMDMCommandFunc = func(ctx context.Context, command fleet.HostMDMCommand) error { return nil }
+	ds.CleanupStaleNanoRefetchCommandsFunc = func(ctx context.Context, enrollmentID, commandUUIDPrefix, currentCommandUUID string, olderThan time.Duration) error {
+		return nil
+	}
+	ds.UpdateHostDeviceNameStatusFromReportFunc = func(ctx context.Context, incomingHostUUID, reportedName string) (fleet.DeviceNameRetryOutcome, error) {
+		return fleet.DeviceNameNotRetried, nil
+	}
+	ds.UpdateMDMDataFunc = func(ctx context.Context, hostID uint, enrolled bool) error { return nil }
+	ds.SetOrUpdateHostDisksSpaceFunc = func(ctx context.Context, hostID uint, gigsAvailable, percentAvailable, gigsTotal float64, gigsAll *float64) error {
+		return nil
+	}
+	ds.GetLatestAppleMDMCommandOfTypeFunc = func(ctx context.Context, incomingHostUUID, commandType string) (*fleet.MDMCommand, error) {
+		return nil, &notFoundErr{}
+	}
+
+	_, err := svc.CommandAndReportResults(
+		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{ID: hostUUID}},
+		&mdm.CommandResults{
+			UDID:        hostUUID,
+			CommandUUID: commandUUID,
+			Raw: []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+        <key>CommandUUID</key>
+        <string>` + commandUUID + `</string>
+        <key>QueryResponses</key>
+        <dict>
+                <key>DeviceName</key>
+                <string>Lobby Apple TV</string>
+                <key>OSVersion</key>
+                <string>18.4</string>
+                <key>ProductName</key>
+                <string>AppleTV14,1</string>
+                <key>WiFiMAC</key>
+                <string>aa:bb:cc:dd:ee:ff</string>
+                <key>BluetoothMAC</key>
+                <string>aa:bb:cc:dd:ee:00</string>
+                <key>UDID</key>
+                <string>` + hostUUID + `</string>
+                <key>TimeZone</key>
+                <string>America/New_York</string>
+        </dict>
+        <key>Status</key>
+        <string>Acknowledged</string>
+        <key>UDID</key>
+        <string>` + hostUUID + `</string>
+</dict>
+</plist>`),
+		},
+	)
+	require.NoError(t, err)
+
+	require.NotNil(t, gotHost)
+	require.Equal(t, "Lobby Apple TV", gotHost.ComputerName)
+	require.Equal(t, "tvOS 18.4", gotHost.OSVersion)
+	require.Equal(t, "AppleTV14,1", gotHost.HardwareModel)
+	require.False(t, gotHost.RefetchRequested)
+
+	require.True(t, ds.UpdateHostOperatingSystemFuncInvoked)
+	require.Equal(t, "tvOS", gotOS.Name)
+	require.Equal(t, "18.4", gotOS.Version)
+	require.Equal(t, "tvos", gotOS.Platform)
+
+	// tvOS reports no storage capacity, so there is nothing to roll up.
+	require.False(t, ds.SetOrUpdateHostDisksSpaceFuncInvoked)
+	// tvOS has no lost mode, so the lock reconciliation must not run — it errors
+	// out when it can't find a matching EnableLostMode command.
+	require.False(t, ds.GetLatestAppleMDMCommandOfTypeFuncInvoked)
+
+	require.True(t, ds.SetOrUpdateHostMDMAppleDeviceVitalsFuncInvoked)
+	require.Equal(t, "aa:bb:cc:dd:ee:00", *gotVitals.BluetoothMAC)
+	require.Equal(t, hostUUID, *gotVitals.UDID)
+	require.Nil(t, gotVitals.BatteryLevel)
+	require.Nil(t, gotVitals.CellularTechnology)
+}
+
+// An Apple TV's InstalledApplicationList ack must land under the tvos_apps
+// source, which is what keeps its titles from colliding with macOS titles that
+// share a bundle identifier.
+func TestMDMCommandAndReportResultsTvOSRefetchApps(t *testing.T) {
+	ctx := t.Context()
+	hostUUID := "TVOS-APPS-HOST-UUID"
+	commandUUID := fleet.RefetchAppsCommandUUIDPrefix + uuid.NewString()
+
+	ds := new(mock.Store)
+	svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
+	ds.IsMDMAppleCommandQueuedForEnrollmentFunc = func(ctx context.Context, enrollmentID, commandUUID string) (bool, error) {
+		return true, nil
+	}
+
+	ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+		return &fleet.Host{ID: 10, UUID: hostUUID, Platform: "tvos"}, nil
+	}
+	ds.RemoveHostMDMCommandFunc = func(ctx context.Context, command fleet.HostMDMCommand) error { return nil }
+	ds.CleanupStaleNanoRefetchCommandsFunc = func(ctx context.Context, enrollmentID, commandUUIDPrefix, currentCommandUUID string, olderThan time.Duration) error {
+		return nil
+	}
+	var gotSoftware []fleet.Software
+	ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, opts ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
+		gotSoftware = software
+		return nil, nil
+	}
+
+	_, err := svc.CommandAndReportResults(
+		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{ID: hostUUID}},
+		&mdm.CommandResults{
+			UDID:        hostUUID,
+			CommandUUID: commandUUID,
+			Raw: []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+        <key>CommandUUID</key>
+        <string>` + commandUUID + `</string>
+        <key>InstalledApplicationList</key>
+        <array>
+                <dict>
+                        <key>Identifier</key>
+                        <string>com.netflix.Netflix</string>
+                        <key>Name</key>
+                        <string>Netflix</string>
+                        <key>Version</key>
+                        <string>17.2.0</string>
+                </dict>
+        </array>
+        <key>Status</key>
+        <string>Acknowledged</string>
+        <key>UDID</key>
+        <string>` + hostUUID + `</string>
+</dict>
+</plist>`),
+		},
+	)
+	require.NoError(t, err)
+
+	require.True(t, ds.UpdateHostSoftwareFuncInvoked)
+	require.Len(t, gotSoftware, 1)
+	require.Equal(t, "tvos_apps", gotSoftware[0].Source)
+	require.Equal(t, "Netflix", gotSoftware[0].Name)
+	require.Equal(t, "com.netflix.Netflix", gotSoftware[0].BundleIdentifier)
+}
+
+func TestIsACMESupportedAppleTV(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	for _, tc := range []struct {
+		name      string
+		product   string
+		osVersion string
+		want      bool
+	}{
+		{"4K 2nd gen on tvOS 16", "AppleTV11,1", "16.0", true},
+		{"4K 3rd gen on tvOS 26", "AppleTV14,1", "26.4", true},
+		{"4K 2nd gen below tvOS 16", "AppleTV11,1", "15.6", false},
+		{"4K 1st gen", "AppleTV6,2", "26.4", false},
+		{"HD", "AppleTV5,3", "26.4", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := isACMESupported(t.Context(), logger, tc.product, tc.osVersion)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestAppleTVSkipsEndUserAuth(t *testing.T) {
+	assignment := func(family *string) *fleet.HostDEPAssignment {
+		return &fleet.HostDEPAssignment{DeviceFamily: family}
+	}
+	appleTV := assignment(new(fleet.DEPDeviceFamilyAppleTV))
+
+	for _, tc := range []struct {
+		name        string
+		product     string
+		assignments []*fleet.HostDEPAssignment
+		want        bool
+	}{
+		{"Apple TV by both Apple Business and the device", "AppleTV14,1", []*fleet.HostDEPAssignment{appleTV}, true},
+		{"every assignment is an Apple TV", "AppleTV14,1", []*fleet.HostDEPAssignment{appleTV, appleTV}, true},
+		{"device is not an Apple TV", "Mac15,7", []*fleet.HostDEPAssignment{appleTV}, false},
+		{"Apple Business says Mac", "AppleTV14,1", []*fleet.HostDEPAssignment{assignment(new("Mac"))}, false},
+		{"device family not recorded", "AppleTV14,1", []*fleet.HostDEPAssignment{assignment(nil)}, false},
+		{"one assignment is not an Apple TV", "AppleTV14,1", []*fleet.HostDEPAssignment{appleTV, assignment(nil)}, false},
+		{"no assignments", "AppleTV14,1", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := appleTVSkipsEndUserAuth(&fleet.MDMAppleMachineInfo{Product: tc.product}, tc.assignments)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestGetDeviceMDMAppleEnrollmentProfilePlatformAndEnrollment(t *testing.T) {
+	setup := func(t *testing.T, oneTimeSecrets bool) (fleet.Service, *mock.Store) {
+		svc, _, ds, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: fleet.TierPremium}, func(fc *config.FleetConfig) {
+			fc.MDM.AppleOneTimeEnrollSecrets = oneTimeSecrets
+		})
+		ds.GetEnrollSecretsFunc = func(ctx context.Context, teamID *uint) ([]*fleet.EnrollSecret, error) {
+			return []*fleet.EnrollSecret{{Secret: "abcd", CreatedAt: time.Now()}}, nil
+		}
+		return svc, ds
+	}
+	hostCtx := func(platform string) context.Context {
+		return test.HostContext(t.Context(), &fleet.Host{ID: 1, Platform: platform})
+	}
+	requirePermissionErr := func(t *testing.T, err error) {
+		var permErr *fleet.PermissionError
+		require.ErrorAs(t, err, &permErr)
+	}
+
+	t.Run("non-macOS platforms are forbidden", func(t *testing.T) {
+		svc, _ := setup(t, false)
+		for _, platform := range []string{"windows", "ubuntu", "ios", "ipados", "android", "chrome", ""} {
+			_, err := svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx(platform))
+			requirePermissionErr(t, err)
+		}
+	})
+
+	t.Run("one-time secrets disabled skips enrollment check", func(t *testing.T) {
+		svc, ds := setup(t, false)
+		u, err := svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
+		require.NoError(t, err)
+		require.Equal(t, "abcd", u.Query().Get("enroll_secret"))
+		require.False(t, ds.GetNanoMDMEnrollmentFuncInvoked)
+	})
+
+	t.Run("one-time secrets enabled", func(t *testing.T) {
+		svc, ds := setup(t, true)
+
+		ds.GetNanoMDMEnrollmentFunc = func(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
+			return &fleet.NanoEnrollment{Enabled: true}, nil
+		}
+
+		_, err := svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
+		requirePermissionErr(t, err)
+
+		ds.GetNanoMDMEnrollmentFunc = func(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
+			return &fleet.NanoEnrollment{Enabled: false}, nil
+		}
+		u, err := svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
+		require.NoError(t, err)
+		require.Equal(t, "abcd", u.Query().Get("enroll_secret"))
+
+		// A never-enrolled host has no nano_enrollment row.
+		ds.GetNanoMDMEnrollmentFunc = func(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
+			return nil, nil
+		}
+		_, err = svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
+		require.NoError(t, err)
+
+		ds.GetNanoMDMEnrollmentFunc = func(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
+			return nil, errors.New("boom")
+		}
+		_, err = svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
+		require.ErrorContains(t, err, "boom")
+	})
+}
+
+func TestMDMCommandAndReportResultsAppleRefetchPublicIP(t *testing.T) {
+	const hostUUID = "PUBLIC-IP-HOST-UUID"
+	commandUUID := fleet.RefetchDeviceCommandUUIDPrefix + "PUBLIC-IP-UUID"
+	raw := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CommandUUID</key>
+	<string>` + commandUUID + `</string>
+	<key>QueryResponses</key>
+	<dict>
+		<key>OSVersion</key>
+		<string>17.5.1</string>
+	</dict>
+	<key>Status</key>
+	<string>Acknowledged</string>
+	<key>UDID</key>
+	<string>` + hostUUID + `</string>
+</dict>
+</plist>`)
+
+	for _, tc := range []struct {
+		name   string
+		ctxIP  string
+		wantIP string
+	}{
+		{"valid ipv4", "203.0.113.7", "203.0.113.7"},
+		{"valid ipv6", "2001:db8::1", "2001:db8::1"},
+		{"missing clears", "", ""},
+		{"invalid clears", "not-an-ip", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.IsMDMAppleCommandQueuedForEnrollmentFunc = func(ctx context.Context, enrollmentID, commandUUID string) (bool, error) {
+				return true, nil
+			}
+			ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+				return &fleet.Host{ID: 1, UUID: hostUUID, Platform: "ios", PublicIP: "198.51.100.1"}, nil
+			}
+			ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+				return ds.HostByUUIDFunc(ctx, identifier)
+			}
+			var gotIP *string
+			ds.UpdateHostFunc = func(ctx context.Context, host *fleet.Host) error {
+				gotIP = &host.PublicIP
+				return nil
+			}
+			ds.UpdateHostOperatingSystemFunc = func(ctx context.Context, hostID uint, hostOS fleet.OperatingSystem) error { return nil }
+			ds.RemoveHostMDMCommandFunc = func(ctx context.Context, command fleet.HostMDMCommand) error { return nil }
+			ds.CleanupStaleNanoRefetchCommandsFunc = func(ctx context.Context, enrollmentID, commandUUIDPrefix, currentCommandUUID string, _ time.Duration) error {
+				return nil
+			}
+			ds.SetOrUpdateHostMDMAppleDeviceVitalsFunc = func(ctx context.Context, hostUUID string, vitals fleet.MDMAppleDeviceVitals) error {
+				return nil
+			}
+			svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
+
+			_, err := svc.CommandAndReportResults(
+				&mdm.Request{Context: publicip.NewContext(t.Context(), tc.ctxIP), EnrollID: &mdm.EnrollID{}},
+				&mdm.CommandResults{
+					UDID:        hostUUID,
+					CommandUUID: commandUUID,
+					Status:      "Acknowledged",
+					Raw:         raw,
+				},
+			)
+			require.NoError(t, err)
+			require.NotNil(t, gotIP, "UpdateHost not called")
+			require.Equal(t, tc.wantIP, *gotIP)
+		})
+	}
 }

@@ -421,14 +421,19 @@ func TestOrbitLUKSDataSave(t *testing.T) {
 }
 
 func TestGetOrbitConfigWebSocketTransport(t *testing.T) {
-	setupCtx := func(wsEnabled, orbitConfigEnabled bool, osqueryConfigEnabled ...bool) (fleet.Service, context.Context) {
+	withOsqueryConfig := func(c *config.WebSocketConfig) { c.OsqueryConfigEnabled = true }
+	withDesktop := func(c *config.WebSocketConfig) { c.DesktopEnabled = true }
+	setupCtx := func(wsEnabled, orbitConfigEnabled bool, opts ...func(*config.WebSocketConfig)) (fleet.Service, context.Context) {
 		ds := new(mock.Store)
 		cfg := config.TestConfig()
 		cfg.WebSocket.TransportEnabled = wsEnabled
 		cfg.WebSocket.OrbitConfigEnabled = orbitConfigEnabled
 		cfg.WebSocket.OrbitConfigPollInterval = 5 * time.Minute
-		cfg.WebSocket.OsqueryConfigEnabled = len(osqueryConfigEnabled) > 0 && osqueryConfigEnabled[0]
 		cfg.WebSocket.OsqueryConfigPollInterval = 10 * time.Minute
+		cfg.WebSocket.DesktopPollInterval = 15 * time.Minute
+		for _, opt := range opts {
+			opt(&cfg.WebSocket)
+		}
 		license := &fleet.LicenseInfo{Tier: fleet.TierPremium}
 		svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil, &TestServerOpts{License: license, SkipCreateTestUsers: true})
 
@@ -488,10 +493,32 @@ func TestGetOrbitConfigWebSocketTransport(t *testing.T) {
 		// No orbit config nudges, so orbit keeps its default poll interval.
 		require.Nil(t, cfg.WebSocketTransport.OrbitConfigPollInterval)
 		require.Nil(t, cfg.WebSocketTransport.OsqueryConfigPollInterval)
+		require.Nil(t, cfg.WebSocketTransport.DesktopPollInterval)
+	})
+
+	t.Run("desktop nudges send the poll interval, also to onboarding hosts", func(t *testing.T) {
+		svc, ctx := setupCtx(true, false, withDesktop)
+		cfg, err := svc.GetOrbitConfig(ctx)
+		require.NoError(t, err)
+		require.NotNil(t, cfg.WebSocketTransport)
+		require.Equal(t, new(900), cfg.WebSocketTransport.DesktopPollInterval)
+		require.Nil(t, cfg.WebSocketTransport.OrbitConfigPollInterval)
+		require.Nil(t, cfg.WebSocketTransport.OsqueryConfigPollInterval)
+
+		host, _ := hostctx.FromContext(ctx)
+		setOrbitEnrolled(host)
+		cfg, err = svc.GetOrbitConfig(ctx)
+		require.NoError(t, err)
+		require.Equal(t, new(900), cfg.WebSocketTransport.DesktopPollInterval)
+
+		host.TeamID = nil
+		cfg, err = svc.GetOrbitConfig(ctx)
+		require.NoError(t, err)
+		require.Equal(t, new(900), cfg.WebSocketTransport.DesktopPollInterval)
 	})
 
 	t.Run("osquery config nudges send the poll interval", func(t *testing.T) {
-		svc, ctx := setupCtx(true, false, true)
+		svc, ctx := setupCtx(true, false, withOsqueryConfig)
 		cfg, err := svc.GetOrbitConfig(ctx)
 		require.NoError(t, err)
 		require.NotNil(t, cfg.WebSocketTransport)
@@ -500,7 +527,7 @@ func TestGetOrbitConfigWebSocketTransport(t *testing.T) {
 	})
 
 	t.Run("onboarding hosts keep osquery's config plugin", func(t *testing.T) {
-		svc, ctx := setupCtx(true, false, true)
+		svc, ctx := setupCtx(true, false, withOsqueryConfig)
 		host, _ := hostctx.FromContext(ctx)
 		host.LastEnrolledAt = time.Now().Add(-time.Minute)
 		cfg, err := svc.GetOrbitConfig(ctx)
@@ -818,7 +845,7 @@ func TestRetryPolicyAutomationSoftwareInstall(t *testing.T) {
 	t.Run("retries the frozen installer when it is still active", func(t *testing.T) {
 		ds.ResolveActiveInstallerForRetryFunc = func(ctx context.Context, id uint) (uint, error) { return id, nil }
 		ds.InsertSoftwareInstallRequestFuncInvoked = false
-		require.NoError(t, svc.retryPolicyAutomationSoftwareInstall(ctx, host, hsi))
+		require.NoError(t, svc.retrySoftwareInstall(ctx, host, hsi, false))
 		require.True(t, ds.InsertSoftwareInstallRequestFuncInvoked)
 		require.Equal(t, frozenID, capturedInstallerID)
 		require.Equal(t, &policyID, capturedOpts.PolicyID)
@@ -831,10 +858,25 @@ func TestRetryPolicyAutomationSoftwareInstall(t *testing.T) {
 			return activeID, nil
 		}
 		ds.InsertSoftwareInstallRequestFuncInvoked = false
-		require.NoError(t, svc.retryPolicyAutomationSoftwareInstall(ctx, host, hsi))
+		require.NoError(t, svc.retrySoftwareInstall(ctx, host, hsi, false))
 		require.True(t, ds.InsertSoftwareInstallRequestFuncInvoked)
 		require.Equal(t, activeID, capturedInstallerID, "policy retry targets the current active installer, not the frozen one")
 		require.Equal(t, &policyID, capturedOpts.PolicyID)
+	})
+
+	t.Run("policy retry keeps the app open decision and does not use with_retries", func(t *testing.T) {
+		ds.ResolveActiveInstallerForRetryFunc = func(ctx context.Context, id uint) (uint, error) { return id, nil }
+		patchHSI := &fleet.HostSoftwareInstallerResult{
+			SoftwareInstallerID:     &frozenID,
+			PolicyID:                &policyID,
+			AttemptNumber:           new(1),
+			OverridePreInstallQuery: true,
+		}
+		require.NoError(t, svc.retrySoftwareInstall(ctx, host, patchHSI, false))
+		require.True(t, capturedOpts.OverridePreInstallQuery)
+		require.False(t, capturedOpts.WithRetries)
+		require.False(t, capturedOpts.SelfService)
+		require.Nil(t, capturedOpts.UserID)
 	})
 }
 
@@ -848,19 +890,15 @@ func TestGetSoftwareInstallerAttemptNumber(t *testing.T) {
 	host := &fleet.Host{ID: 1}
 
 	t.Run("returns nil when install not found", func(t *testing.T) {
-		ds.GetSoftwareInstallResultsFunc = func(ctx context.Context, installUUID string) (*fleet.HostSoftwareInstallerResult, error) {
-			return nil, newNotFoundError()
-		}
-		result, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, "uuid-1")
+		var currentInstall *fleet.HostSoftwareInstallerResult
+		result, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, currentInstall)
 		require.NoError(t, err)
 		require.Nil(t, result)
 	})
 
 	t.Run("returns nil when software installer ID is nil", func(t *testing.T) {
-		ds.GetSoftwareInstallResultsFunc = func(ctx context.Context, installUUID string) (*fleet.HostSoftwareInstallerResult, error) {
-			return &fleet.HostSoftwareInstallerResult{SoftwareInstallerID: nil}, nil
-		}
-		result, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, "uuid-1")
+		currentInstall := &fleet.HostSoftwareInstallerResult{SoftwareInstallerID: nil}
+		result, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, currentInstall)
 		require.NoError(t, err)
 		require.Nil(t, result)
 	})
@@ -868,11 +906,9 @@ func TestGetSoftwareInstallerAttemptNumber(t *testing.T) {
 	t.Run("counts policy install attempts", func(t *testing.T) {
 		policyID := uint(10)
 		installerID := uint(20)
-		ds.GetSoftwareInstallResultsFunc = func(ctx context.Context, installUUID string) (*fleet.HostSoftwareInstallerResult, error) {
-			return &fleet.HostSoftwareInstallerResult{
-				SoftwareInstallerID: &installerID,
-				PolicyID:            &policyID,
-			}, nil
+		currentInstall := &fleet.HostSoftwareInstallerResult{
+			SoftwareInstallerID: &installerID,
+			PolicyID:            &policyID,
 		}
 		ds.CountHostSoftwareInstallAttemptsFunc = func(ctx context.Context, hostID, siID, polID uint) (int, error) {
 			require.Equal(t, host.ID, hostID)
@@ -880,7 +916,7 @@ func TestGetSoftwareInstallerAttemptNumber(t *testing.T) {
 			require.Equal(t, policyID, polID)
 			return 2, nil
 		}
-		result, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, "uuid-1")
+		result, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, currentInstall)
 		require.NoError(t, err)
 		require.NotNil(t, result)
 		require.Equal(t, 2, *result)
@@ -890,15 +926,13 @@ func TestGetSoftwareInstallerAttemptNumber(t *testing.T) {
 	t.Run("returns attempt number from install for non-policy retry-eligible install", func(t *testing.T) {
 		installerID := uint(20)
 		attemptNum := 2
-		ds.GetSoftwareInstallResultsFunc = func(ctx context.Context, installUUID string) (*fleet.HostSoftwareInstallerResult, error) {
-			return &fleet.HostSoftwareInstallerResult{
-				SoftwareInstallerID: &installerID,
-				PolicyID:            nil, // non-policy install
-				AttemptNumber:       &attemptNum,
-			}, nil
+		currentInstall := &fleet.HostSoftwareInstallerResult{
+			SoftwareInstallerID: &installerID,
+			PolicyID:            nil, // non-policy install
+			AttemptNumber:       &attemptNum,
 		}
 		ds.CountHostSoftwareInstallAttemptsFuncInvoked = false
-		result, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, "uuid-1")
+		result, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, currentInstall)
 		require.NoError(t, err)
 		require.NotNil(t, result)
 		require.Equal(t, 2, *result)
@@ -907,15 +941,13 @@ func TestGetSoftwareInstallerAttemptNumber(t *testing.T) {
 
 	t.Run("returns nil for non-policy install without retry support", func(t *testing.T) {
 		installerID := uint(20)
-		ds.GetSoftwareInstallResultsFunc = func(ctx context.Context, installUUID string) (*fleet.HostSoftwareInstallerResult, error) {
-			return &fleet.HostSoftwareInstallerResult{
-				SoftwareInstallerID: &installerID,
-				PolicyID:            nil, // non-policy install
-				AttemptNumber:       nil, // not created with WithRetries
-			}, nil
+		currentInstall := &fleet.HostSoftwareInstallerResult{
+			SoftwareInstallerID: &installerID,
+			PolicyID:            nil, // non-policy install
+			AttemptNumber:       nil, // not created with WithRetries
 		}
 		ds.CountHostSoftwareInstallAttemptsFuncInvoked = false
-		result, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, "uuid-1")
+		result, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, currentInstall)
 		require.NoError(t, err)
 		require.Nil(t, result)
 		require.False(t, ds.CountHostSoftwareInstallAttemptsFuncInvoked)
@@ -928,7 +960,8 @@ func TestSoftwareInstallReplicaLag(t *testing.T) {
 	ds := mysqltest.CreateMySQLDSWithOptions(t, opts)
 	defer ds.Close()
 
-	svc, ctx := newTestService(t, ds, nil, nil)
+	attemptCounter := NewMemSoftwareInstallAttemptCounter()
+	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{InstallAttemptCounter: attemptCounter})
 
 	// Create admin user
 	user, err := ds.NewUser(ctx, &fleet.User{
@@ -1034,6 +1067,19 @@ func TestSoftwareInstallReplicaLag(t *testing.T) {
 		)
 	})
 	require.Equal(t, 1, retryCount, "should have scheduled a retry in upcoming_activities")
+
+	// Count the install attempt, the failed policy install should count once
+	attempts, err := attemptCounter.CountAttempts(ctx, host.ID, installerID)
+	require.NoError(t, err)
+	require.Equal(t, 1, attempts)
+
+	// Send the same result again while the replica still has the install as pending, the count
+	// should not change
+	err = svc.SaveHostSoftwareInstallResult(ctx, result)
+	require.NoError(t, err)
+	attempts, err = attemptCounter.CountAttempts(ctx, host.ID, installerID)
+	require.NoError(t, err)
+	require.Equal(t, 1, attempts)
 }
 
 // TestSaveHostSoftwareInstallResultAppOpenSkip verifies that an app-open result on a patch-when-closed

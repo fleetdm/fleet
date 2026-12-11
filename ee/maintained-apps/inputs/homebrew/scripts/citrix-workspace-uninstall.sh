@@ -26,7 +26,7 @@ forget_pkg() {
 
 forget_receipt() {
   local PKGID="$1"
-  sudo pkgutil --forget "$PKGID"
+  pkgutil --forget "$PKGID"
 }
 
 app_process_running() {
@@ -138,7 +138,7 @@ remove_launchctl_service() {
   local booleans=("true" "false")
   local plist_status
   local paths
-  local should_sudo
+  local system_pass
 
   echo "Removing launchctl service ${service}"
 
@@ -180,8 +180,8 @@ remove_launchctl_service() {
 
   local service_label
   for service_label in "${services[@]}"; do
-    for should_sudo in "${booleans[@]}"; do
-      if [[ $should_sudo == "false" && -n "$console_uid" ]]; then
+    for system_pass in "${booleans[@]}"; do
+      if [[ $system_pass == "false" && -n "$console_uid" ]]; then
         if launchctl print "gui/${console_uid}/${service_label}" &>/dev/null; then
           launchctl bootout "gui/${console_uid}/${service_label}"
           sleep 1
@@ -190,11 +190,7 @@ remove_launchctl_service() {
         plist_status=$(launchctl list "${service_label}" 2>/dev/null)
 
         if [[ $plist_status == \{* ]]; then
-          if [[ $should_sudo == "true" ]]; then
-            sudo launchctl remove "${service_label}"
-          else
-            launchctl remove "${service_label}"
-          fi
+          launchctl remove "${service_label}"
           sleep 1
         fi
       fi
@@ -204,8 +200,8 @@ remove_launchctl_service() {
         "/Library/LaunchDaemons/${service_label}.plist"
       )
 
-      # if not using sudo, prepend the home directory to the paths
-      if [[ $should_sudo == "false" ]]; then
+      # the user pass looks under the home directory
+      if [[ $system_pass == "false" ]]; then
         local user_home="${HOME}"
         if [[ -n "$console_uid" ]]; then
           user_home="/Users/${console_user}"
@@ -217,11 +213,7 @@ remove_launchctl_service() {
 
       for path in "${paths[@]}"; do
         if [[ -e "$path" ]]; then
-          if [[ $should_sudo == "true" ]]; then
-            sudo rm -f -- "$path"
-          else
-            rm -f -- "$path"
-          fi
+          rm -f -- "$path"
         fi
       done
     done
@@ -249,14 +241,14 @@ remove_receipt_files() {
     FULL_INSTALL_LOCATION=$(echo "$FULL_INSTALL_LOCATION" | sed 's|//|/|g')
   fi
 
-  echo "sudo pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-files --files "$PKGID" | sed "s|^|/${INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-files --files "$PKGID" | sed "s|^|/${INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
-  echo "sudo pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
   root_app_dir=$(
-    sudo pkgutil --only-dirs --files "$PKGID" \
+    pkgutil --only-dirs --files "$PKGID" \
       | sed "s|^|${FULL_INSTALL_LOCATION}/|" \
       | grep 'Applications' \
       | awk '{ print length, $0 }' \
@@ -265,8 +257,8 @@ remove_receipt_files() {
       | cut -d' ' -f2-
   )
   if [ -n "$root_app_dir" ]; then
-    echo "sudo rmdir -p \"$root_app_dir\" 2>/dev/null || :"
-    sudo rmdir -p "$root_app_dir" 2>/dev/null || :
+    echo "rmdir -p \"$root_app_dir\" 2>/dev/null || :"
+    rmdir -p "$root_app_dir" 2>/dev/null || :
   fi
 }
 
@@ -385,21 +377,21 @@ remove_pkg_files 'com.citrix.ICAClienthdx'
 forget_pkg 'com.citrix.ICAClienthdx'
 remove_pkg_files 'com.citrix.receiver.bcr'
 forget_pkg 'com.citrix.receiver.bcr'
-sudo rm -rf '/Applications/Citrix Workspace.app'
-sudo rm -rf '/Library/Citrix Workspace'
+rm -rf '/Applications/Citrix Workspace.app'
+rm -rf '/Library/Citrix Workspace'
 # Citrix Workspace copies its updater here at runtime, outside any pkg
 # receipt, and runs it as root to install add-ons such as the Microsoft Teams
 # VDI plugin. Stop it after the app is gone so nothing can copy it back.
 updater_dir='/Library/Application Support/Citrix Workspace Updater'
 if pgrep -f "^$updater_dir/" >/dev/null 2>&1; then
-  sudo pkill -TERM -f "^$updater_dir/" || :
+  pkill -TERM -f "^$updater_dir/" || :
   for _ in {1..5}; do
     sleep 1
     pgrep -f "^$updater_dir/" >/dev/null 2>&1 || break
   done
-  sudo pkill -KILL -f "^$updater_dir/" || :
+  pkill -KILL -f "^$updater_dir/" || :
 fi
-sudo rm -rf "$updater_dir"
+rm -rf "$updater_dir"
 trash "$LOGGED_IN_USER" '/Library/Logs/Citrix Workspace'
 trash "$LOGGED_IN_USER" '~/Library/Application Support/Citrix Receiver'
 trash "$LOGGED_IN_USER" '~/Library/Application Support/Citrix Workspace'
