@@ -44,6 +44,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	scepserver "github.com/fleetdm/fleet/v4/server/mdm/scep/server"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/service/integrationtest/scep_server"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -1797,9 +1798,9 @@ func (s *integrationMDMTestSuite) TestCustomSCEPIntegration() {
 	// checkChallenge is a helper function to check if the challenge exists in the database.
 	checkChallenge := func(t *testing.T, challenge string, expectFound bool) {
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-			var foundChallenge string
-			stmt := "SELECT challenge FROM challenges where challenge = ?"
-			err := sqlx.GetContext(context.Background(), q, &foundChallenge, stmt, challenge)
+			var foundChallenge []byte
+			stmt := "SELECT challenge_hash FROM challenges where challenge_hash = ?"
+			err := sqlx.GetContext(context.Background(), q, &foundChallenge, stmt, fleetcrypto.HashToken(challenge))
 			switch {
 			case errors.Is(err, sql.ErrNoRows):
 				require.False(t, expectFound)
@@ -2076,8 +2077,8 @@ func (s *integrationMDMTestSuite) TestCustomSCEPIntegration() {
 
 	// Expire the challenge so that the next PKIOperation fails
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-		stmt := "UPDATE challenges SET created_at = ? WHERE challenge = ?"
-		res, err := q.ExecContext(context.Background(), stmt, time.Now().Add(-2*time.Hour), gotChallenge2)
+		stmt := "UPDATE challenges SET created_at = ? WHERE challenge_hash = ?"
+		res, err := q.ExecContext(context.Background(), stmt, time.Now().Add(-2*time.Hour), fleetcrypto.HashToken(gotChallenge2))
 		require.NoError(t, err, "Failed to expire the challenge in the database")
 		rowsAffected, _ := res.RowsAffected()
 		require.Equal(t, int64(1), rowsAffected, "Expected to update 1 row for the challenge")

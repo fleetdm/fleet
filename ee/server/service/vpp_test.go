@@ -1320,6 +1320,10 @@ func newAddAppStoreAppFixture(t *testing.T, tokens ...*fleet.VPPTokenDB) *addApp
 		added.VersionName = fleet.DefaultAppStoreAppVersionName
 		return &added, nil
 	}
+	// AddAppStoreApp looks up the stored display-name override to stamp it on
+	// the activity. Default to no override so these fixtures run against the
+	// unchanged (no-admin-rename) path.
+	ds.GetSoftwareTitleDisplayNameFunc = func(context.Context, *uint, uint) (*string, error) { return nil, nil }
 
 	fx.svc = svc
 	fx.ds = ds

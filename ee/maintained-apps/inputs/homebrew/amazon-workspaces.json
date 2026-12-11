@@ -4,5 +4,8 @@
   "token": "amazon-workspaces",
   "installer_format": "zip",
   "slug": "amazon-workspaces/darwin",
+  "post_uninstall_scripts": [
+    "rm -rf '/Applications/WorkSpaces.app'"
+  ],
   "default_categories": ["Productivity"]
 }

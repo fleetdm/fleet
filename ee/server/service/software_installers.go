@@ -209,16 +209,24 @@ func (svc *Service) UploadSoftwareInstaller(ctx context.Context, payload *fleet.
 	}
 
 	actLabelsInclAny, actLabelsExclAny, actLabelsInclAll := activitySoftwareLabelsFromValidatedLabels(payload.ValidatedLabels)
+	// A sibling package can be uploaded under an existing title that already carries a
+	// display-name override; stamp it so the activity row shows the overridden name
+	// instead of the installer filename.
+	displayName, err := svc.ds.GetSoftwareTitleDisplayName(ctx, payload.TeamID, titleID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "getting software title display name for added software")
+	}
 	if err := svc.NewActivity(ctx, vc.User, fleet.ActivityTypeAddedSoftware{
-		SoftwareTitle:    payload.Title,
-		SoftwarePackage:  payload.Filename,
-		TeamName:         teamName,
-		TeamID:           payload.TeamID,
-		SelfService:      payload.SelfService,
-		SoftwareTitleID:  titleID,
-		LabelsIncludeAny: actLabelsInclAny,
-		LabelsExcludeAny: actLabelsExclAny,
-		LabelsIncludeAll: actLabelsInclAll,
+		SoftwareTitle:       payload.Title,
+		SoftwarePackage:     payload.Filename,
+		TeamName:            teamName,
+		TeamID:              payload.TeamID,
+		SelfService:         payload.SelfService,
+		SoftwareTitleID:     titleID,
+		SoftwareDisplayName: ptr.ValOrZero(displayName),
+		LabelsIncludeAny:    actLabelsInclAny,
+		LabelsExcludeAny:    actLabelsExclAny,
+		LabelsIncludeAll:    actLabelsInclAll,
 	}); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating activity for added software")
 	}
@@ -1014,13 +1022,18 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		}
 	case patchFlag && existingPolicy == nil:
 		patchType := fleet.PolicyTypePatch
+		automationType := fleet.PolicyAutomationSoftware
+		// No other option set means force patch, matching the Create policy API default.
+		forcePatchFlag := !patchWhenClosedFlag && !notifyBeforePatchingFlag && !patchDeadlineFlag
 		if _, err := svc.NewTeamPolicy(ctx, patchTeamID, fleet.NewTeamPolicyPayload{
-			Type:                 &patchType,
-			PatchSoftwareTitleID: &payload.TitleID,
-			PatchWhenClosed:      patchWhenClosedFlag,
-			NotifyBeforePatching: notifyBeforePatchingFlag,
-			PatchDeadline:        patchDeadlineFlag,
-			// every patch option requires continuous automations on.
+			Type:                         &patchType,
+			AutomationType:               &automationType,
+			SoftwareTitleID:              &payload.TitleID,
+			PatchSoftwareTitleID:         &payload.TitleID,
+			PatchWhenClosed:              patchWhenClosedFlag,
+			NotifyBeforePatching:         notifyBeforePatchingFlag,
+			PatchDeadline:                patchDeadlineFlag,
+			ForcePatch:                   forcePatchFlag,
 			ContinuousAutomationsEnabled: patchWhenClosedFlag || notifyBeforePatchingFlag || patchDeadlineFlag,
 		}); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "creating patch policy")
@@ -1028,10 +1041,12 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 	case patchFlag && existingPolicy != nil &&
 		(patchWhenClosedFlag != existingPolicy.PatchWhenClosed || notifyBeforePatchingFlag != existingPolicy.NotifyBeforePatching ||
 			patchDeadlineFlag != existingPolicy.PatchDeadline):
+		forcePatchFlag := !patchWhenClosedFlag && !notifyBeforePatchingFlag && !patchDeadlineFlag
 		if _, err := svc.ModifyTeamPolicy(ctx, patchTeamID, existingPolicy.ID, fleet.ModifyPolicyPayload{
 			PatchWhenClosed:      &patchWhenClosedFlag,
 			NotifyBeforePatching: &notifyBeforePatchingFlag,
 			PatchDeadline:        &patchDeadlineFlag,
+			ForcePatch:           &forcePatchFlag,
 		}); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "modifying patch policy")
 		}
@@ -1423,6 +1438,18 @@ func (svc *Service) deleteSoftwareInstaller(ctx context.Context, meta *fleet.Sof
 		return fleet.ErrNoContext
 	}
 
+	// Look up the display-name override before the installer is deleted: the datastore
+	// drops the override row when the last installer on a title is removed, so a
+	// post-delete lookup would read nil for the exact case that matters.
+	var deletedDisplayName string
+	if meta.TitleID != nil {
+		displayName, err := svc.ds.GetSoftwareTitleDisplayName(ctx, meta.TeamID, *meta.TitleID)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "getting software title display name for deleted software")
+		}
+		deletedDisplayName = ptr.ValOrZero(displayName)
+	}
+
 	switch {
 	case meta.Extension == "ipa":
 		if err := svc.ds.DeleteInHouseApp(ctx, meta.InstallerID); err != nil {
@@ -1473,15 +1500,16 @@ func (svc *Service) deleteSoftwareInstaller(ctx context.Context, meta *fleet.Sof
 
 	actLabelsInclAny, actLabelsExclAny, actLabelsInclAll := activitySoftwareLabelsFromSoftwareScopeLabels(meta.LabelsIncludeAny, meta.LabelsExcludeAny, meta.LabelsIncludeAll)
 	if err := svc.NewActivity(ctx, vc.User, fleet.ActivityTypeDeletedSoftware{
-		SoftwareTitle:    meta.SoftwareTitle,
-		SoftwarePackage:  meta.Name,
-		TeamName:         teamName,
-		TeamID:           meta.TeamID,
-		SelfService:      meta.SelfService,
-		LabelsIncludeAny: actLabelsInclAny,
-		LabelsExcludeAny: actLabelsExclAny,
-		LabelsIncludeAll: actLabelsInclAll,
-		SoftwareIconURL:  meta.IconUrl,
+		SoftwareTitle:       meta.SoftwareTitle,
+		SoftwarePackage:     meta.Name,
+		TeamName:            teamName,
+		TeamID:              meta.TeamID,
+		SelfService:         meta.SelfService,
+		SoftwareDisplayName: deletedDisplayName,
+		LabelsIncludeAny:    actLabelsInclAny,
+		LabelsExcludeAny:    actLabelsExclAny,
+		LabelsIncludeAll:    actLabelsInclAll,
+		SoftwareIconURL:     meta.IconUrl,
 	}); err != nil {
 		return ctxerr.Wrap(ctx, err, "creating activity for deleted software")
 	}

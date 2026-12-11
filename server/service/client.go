@@ -2931,6 +2931,11 @@ func (c *Client) DoGitOps(
 			mdmAppConfig["only_allow_apple_business_enrollment"] = false
 		}
 
+		mdmAppConfig["only_allow_android_zero_touch_enrollment"] = incoming.Controls.OnlyAllowAndroidZeroTouchEnrollment
+		if incoming.Controls.OnlyAllowAndroidZeroTouchEnrollment == nil {
+			mdmAppConfig["only_allow_android_zero_touch_enrollment"] = false
+		}
+
 		// unlike the other controls booleans, omitted means true
 		mdmAppConfig["enable_profile_validation"] = incoming.Controls.EnableProfileValidation
 		if incoming.Controls.EnableProfileValidation == nil {

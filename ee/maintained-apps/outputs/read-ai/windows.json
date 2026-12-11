@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.50.0",
+      "version": "1.50.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Read AI' AND publisher = 'readai';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Read AI' AND publisher = 'readai' AND version_compare(version, '1.50.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Read AI' AND publisher = 'readai' AND version_compare(version, '1.50.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'read_ai_desktop.exe');"
       },
-      "installer_url": "https://desktop.read.ai/updates/windows/x86_64/1.50.0/Read%20AI_1.50.0_x64-setup.exe",
+      "installer_url": "https://desktop.read.ai/updates/windows/x86_64/1.50.1/Read%20AI_1.50.1_x64-setup.exe",
       "install_script_ref": "305d1dbe",
       "uninstall_script_ref": "6e84643d",
-      "sha256": "71dac545cb1eb147da3541f32560e691c6db638d80f9d27507dc9b88c85cf8ff",
+      "sha256": "6de04fca44e5aa34a0576dd9436316e557ee50bb2cd903719401f5aa858e3877",
       "default_categories": [
         "Productivity"
       ]

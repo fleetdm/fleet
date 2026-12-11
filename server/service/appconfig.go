@@ -2105,6 +2105,18 @@ func (svc *Service) processSavedAppConfigChanges(
 		}
 	}
 
+	if oldAppConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment != appConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment {
+		var act fleet.ActivityDetails
+		if appConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment {
+			act = fleet.ActivityTypeEnabledAndroidZeroTouchOnlyEnrollment{}
+		} else {
+			act = fleet.ActivityTypeDisabledAndroidZeroTouchOnlyEnrollment{}
+		}
+		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), act); err != nil {
+			return ctxerr.Wrap(ctx, err, fmt.Sprintf("create activity %s", act.ActivityName()))
+		}
+	}
+
 	return nil
 }
 
@@ -2766,6 +2778,10 @@ func (svc *Service) validateMDM(
 
 	if mdm.OnlyAllowAppleBusinessEnrollment && !lic.IsPremium() {
 		invalid.Append("mdm.only_allow_apple_business_enrollment", ErrMissingLicense.Error())
+	}
+
+	if mdm.OnlyAllowAndroidZeroTouchEnrollment && !lic.IsPremium() {
+		invalid.Append("mdm.only_allow_android_zero_touch_enrollment", ErrMissingLicense.Error())
 	}
 
 	return nil

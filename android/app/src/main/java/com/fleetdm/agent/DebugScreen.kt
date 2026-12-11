@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -39,14 +40,19 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.WorkQuery
 import com.fleetdm.agent.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 private val jsonPretty = Json { prettyPrint = true }
+private val jsonCompact = Json
 
 @Serializable
 data class LastError(
@@ -101,6 +107,16 @@ fun DebugScreen(onNavigateBack: () -> Unit, onNavigateToLogs: () -> Unit) {
     }
     val baseUrl by ApiClient.baseUrlFlow.collectAsStateWithLifecycle(initialValue = null)
     val installedCerts by orchestrator.installedCertsFlow(context).collectAsStateWithLifecycle(initialValue = emptyMap())
+    val vitalsStatus by remember { VitalsReportStatus.flow(context) }.collectAsStateWithLifecycle(initialValue = VitalsReportStatus())
+    val pendingVitalsReport by remember {
+        WorkManager.getInstance(context)
+            .getWorkInfosFlow(
+                WorkQuery.fromUniqueWorkNames(DeviceVitalsWorker.ON_CHANGE_WORK_NAME, DeviceVitalsWorker.NETWORK_CHANGE_WORK_NAME),
+            )
+            .map { infos -> infos.lastOrNull { !it.state.isFinished }?.describePending() }
+    }.collectAsStateWithLifecycle(initialValue = null)
+    // Read again whenever a report finishes, so the screen shows what the device reads now next to what was sent.
+    val currentVitals = remember(vitalsStatus) { DeviceVitals.collect(context) }
 
     var lastError by remember { mutableStateOf<LastError?>(null) }
 
@@ -145,6 +161,7 @@ fun DebugScreen(onNavigateBack: () -> Unit, onNavigateToLogs: () -> Unit) {
                             certificateStatus = installedCerts,
                             permissionList = permissionsList,
                             lastError = lastError,
+                            vitalsReport = vitalsStatus,
                         )
                         val infoJson = jsonPretty.encodeToString(info)
                         clipboard.setPrimaryClip(ClipData.newPlainText("fleet debug information", infoJson))
@@ -172,11 +189,50 @@ fun DebugScreen(onNavigateBack: () -> Unit, onNavigateToLogs: () -> Unit) {
                     modifier = margin,
                     permissionsList = permissionsList,
                 )
+                VitalsSection(
+                    modifier = margin,
+                    current = currentVitals,
+                    status = vitalsStatus,
+                    pending = pendingVitalsReport,
+                    onSend = { DeviceVitalsWorker.enqueueReport(context) },
+                )
                 LastErrorSection(modifier = margin, lastError = lastError)
             }
         },
     )
 }
+
+@Composable
+fun VitalsSection(modifier: Modifier = Modifier, current: DeviceVitals, status: VitalsReportStatus, pending: String?, onSend: () -> Unit) {
+    Column(modifier = modifier) {
+        Text("Vitals:", fontWeight = FontWeight.Bold)
+        Column(modifier = Modifier.padding(start = 20.dp)) {
+            Text("on device now: " + current.describe())
+            Text("last sent: " + (status.lastSent?.describe() ?: "never"))
+            status.lastSentAt?.let { Text("sent at: $it") }
+            status.lastFailure?.let {
+                Text("last failure at: ${status.lastFailedAt}")
+                Text("failure: $it")
+            }
+            pending?.let { Text("pending: $it") }
+            OutlinedButton(onClick = onSend) {
+                Text("Send vitals now")
+            }
+        }
+    }
+    HorizontalDivider()
+}
+
+private fun WorkInfo.describePending(): String = when {
+    state == WorkInfo.State.RUNNING -> "sending"
+    // A failed attempt waits out WorkManager's backoff before the next one.
+    runAttemptCount == 1 -> "retrying after a failed attempt"
+    runAttemptCount > 1 -> "retrying after $runAttemptCount failed attempts"
+    initialDelayMillis > 0 -> "waiting for the network change to settle"
+    else -> "waiting for a network connection"
+}
+
+private fun DeviceVitals.describe(): String = if (isEmpty()) "nothing to report" else jsonCompact.encodeToString(this)
 
 @Composable
 fun LastErrorSection(modifier: Modifier = Modifier, lastError: LastError?) {
@@ -281,4 +337,6 @@ data class DebugInformation(
     val permissionList: List<String>,
     @SerialName("last_error")
     val lastError: LastError?,
+    @SerialName("vitals_report")
+    val vitalsReport: VitalsReportStatus,
 )

@@ -2068,7 +2068,7 @@ func triggerResendProfilesUsingVariables(ctx context.Context, tx sqlx.ExtContext
 	SET
 		hct.status = :cert_pending_status,
 		hct.uuid = UUID_TO_BIN(UUID(), true),
-		hct.fleet_challenge = NULL,
+		hct.fleet_challenge_encrypted = NULL,
 		hct.not_valid_before = NULL,
 		hct.not_valid_after = NULL,
 		hct.serial = NULL,

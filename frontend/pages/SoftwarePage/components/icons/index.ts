@@ -181,6 +181,7 @@ import Buttercup from "./png/Buttercup.png";
 import Buzz from "./png/Buzz.png";
 import Cacher from "./png/Cacher.png";
 import Caffeine from "./png/Caffeine.png";
+import CaffeineDominicRodemer from "./png/CaffeineDominicRodemer.png";
 import Calibre from "./png/Calibre.png";
 import CalibriteProfiler from "./png/CalibriteProfiler.png";
 import CamoStudio from "./png/CamoStudio.png";
@@ -1474,6 +1475,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   buzz: Buzz,
   cacher: Cacher,
   caffeine: Caffeine,
+  "caffeine (dominic rodemer)": CaffeineDominicRodemer,
   calibre: Calibre,
   "calibrite profiler": CalibriteProfiler,
   "camo studio": CamoStudio,
@@ -1925,6 +1927,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   krisp: Krisp,
   krita: Krita,
   ksnip: Ksnip,
+  "kubernetes - minikube": Minikube,
   langflow: Langflow,
   lapce: Lapce,
   lasso: LassoApp,
