@@ -959,6 +959,7 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 					return tc.fallbackDevice, nil
 				}
 				ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hUUID string, tID uint) ([]*fleet.SetupExperienceStatusResult, error) {
+					require.True(t, ctxdb.IsPrimaryRequired(ctx), "the failed result may not be on a replica yet")
 					return []*fleet.SetupExperienceStatusResult{
 						{
 							ID:                              5,
