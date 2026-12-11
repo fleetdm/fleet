@@ -8,17 +8,17 @@
 - **MCP servers are the new integrations list.** On Fleet's own computers, AI tools connect to 79 MCP servers, each one a door to data or actions.
 - **Risk shows up as settings, not software.** The dashboard flags configurations such as agents started with permission checks turned off and credentials stored in MCP config files.
 - **Visibility without surveillance.** It never shows command lines, launch arguments, environment values, or usernames, and file paths start at `~`.
-- **Start with visibility, then decide.** Knowing what's there comes before any policy, and tomorrow's article covers the policy side.
+- **Start with visibility, then decide.** Knowing what's there comes before any policy, and the next article covers the policy side.
 
 <a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">See what AI runs on your computers</a>
 
 Most AI policies start with a list of approved apps. That list made sense when AI meant a chat window in a browser. Today it's a command-line agent with write access to a repository, an editor plugin with a model picker, and a config file that connects both to a production database.
 
-Fleet's agent can see all of it. The AI governance dashboard shows what it finds.
+Fleet's agent can already collect all of it. The AI governance dashboard shows what it finds.
 
 ## Shadow AI is a config problem
 
-At Fleet's Virtual Summit, John Marcante, CIO in residence at Deloitte, shared a number that should worry anyone responsible for endpoints:
+At Fleet's Virtual Summit, John Marcante, US CIO at Deloitte, shared a number that should worry anyone responsible for endpoints:
 
 <div purpose="attribution-quote">
 
@@ -26,7 +26,7 @@ At Fleet's Virtual Summit, John Marcante, CIO in residence at Deloitte, shared a
 
 **John Marcante**
 
-CIO in residence, Deloitte
+US CIO, Deloitte
 </div>
 
 Part of the problem is that AI tools don't look like traditional software. They arrive as extensions, plugins, and packages, and their most important behavior lives in config files that no software inventory was built to read.
@@ -54,7 +54,7 @@ On Fleet's own computers, that added up to 33 distinct AI products.
 
 MCP servers are how AI tools connect to data and take actions: a ticketing system, a code host, a database, a shell. Every one is an integration someone set up, usually without a review.
 
-Mohammed Saqr of Block asked the question every IT team should be asking:
+Mohammed Saqr, who manages infrastructure and platform engineering at Block, asked the question every IT team should be asking:
 
 <div purpose="attribution-quote">
 
@@ -62,7 +62,7 @@ Mohammed Saqr of Block asked the question every IT team should be asking:
 
 **Mohammed Saqr**
 
-Block
+Manager of Infrastructure and Platform Engineering, Block
 </div>
 
 The dashboard answers it with a list of every MCP server your AI tools connect to, and how many computers use each one. On Fleet's own computers, that list has 79 entries.
@@ -71,7 +71,7 @@ The dashboard answers it with a list of every MCP server your AI tools connect t
 
 The risk findings come from the table's own risk flags, such as an agent started with an auto-approve flag or a credential stored in an MCP config. The dashboard assigns each a severity based on how much it exposes.
 
-Jason Walton, VP of information security at Schrödinger and a long-time Fleet customer, described how his team uses findings like these:
+Jason Walton, VP of information security at Schrödinger, whose team runs Fleet, described how his team uses findings like these:
 
 <div purpose="attribution-quote">
 
@@ -90,15 +90,17 @@ Visibility into AI tools shouldn't turn into visibility into what people type. T
 
 It does list, per computer, the AI tools, MCP servers, and instruction files it found. Before you share the dashboard, check that your organization's privacy commitments allow showing that to the people you share it with.
 
+The dashboard is the regular view for security and leadership. When you need one answer now, such as "Which computers have Claude Code installed?", ask Fleet in Teams or Slack through [Fleet's MCP server](/guides/claude-in-slack-and-teams), or look it up in Fleet.
+
 ## Start with visibility, then decide
 
-Akira Okamoto, director of IT infrastructure at Veeva, gave the advice that applies here more than anywhere: "Start with the visibility, and then move on to the next steps."
+Akira Okamoto, director of IT infrastructure at Veeva Systems, gave the advice that applies here more than anywhere: "Start with the visibility, and then move on to the next steps."
 
-You can't write a sensible AI policy for tools you can't see. This dashboard is the first step. Tomorrow's article covers the next one: which coding agents and models people use, and how to set and enforce a policy from the same page.
+You can't write a sensible AI policy for tools you can't see. This dashboard is the first step. The next article covers what comes after: which coding agents and models people use, and how to set and enforce a policy from the same page.
 
 ## See it live
 
-- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up AI governance and the other eight dashboards.
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up AI governance and the other eight dashboards. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow instead.
 - **Get a demo:** [Talk to us](/contact) about governing AI tools across macOS, Windows, and Linux.
 
 *This is day 5 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: which coding agents your teams use, which models they run, and what's allowed.*
