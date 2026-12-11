@@ -6145,7 +6145,7 @@ The `extension_for` field is included when set and when empty. It shows the brow
 
 > Note: For iOS, iPadOS, and Android hosts with ⁠`mdm.enrollment_status` set to "On (personal)", ⁠`hardware_serial` and ⁠`uuid` represent a temporary enrollment ID. For Android work profile, this is what Google calls an [enterprise-specific ID](https://developer.android.com/work/versions/android-12#:~:text=An%20enrollment%2Dspecific%20ID%20provides%20a%20unique%20ID%20that%20identifies%20the%20work%20profile%20enrollment%20in%20a%20particular%20organization%2C%20and%20will%20remain%20stable%20across%20factory%20resets).
 
-> Note: `google_device_id` is only returned for iOS, iPadOS, and Android hosts. It's `""` when the host isn't registered with a device in Google. With [Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration) connected, Fleet sets it when the end user signs in to Google (iOS and iPadOS) and automatically after enrollment (Android). You can also set it with [Update host's Google device ID](#update-hosts-google-device-id).
+> Note: `google_device_id` is only returned for macOS, Windows, Linux, iOS, iPadOS, and Android hosts. It's `""` when the host isn't registered with a device in Google. With [Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration) connected, Fleet sets it when the end user signs in to Google (iOS and iPadOS) and automatically after enrollment (Android). You can also set it with [Update host's Google device ID](#update-hosts-google-device-id).
 
 ### Get host by Fleet Desktop token
 
@@ -6758,7 +6758,7 @@ _Available in Fleet Premium._
 
 `PUT /api/v1/fleet/hosts/:id/google_device_id`
 
-Registers a company-owned iOS, iPadOS, or Android host with its device in Google and marks the device as managed, for [conditional access with Google](https://fleetdm.com/guides/google-conditional-access-integration). Fleet marks every Google Workspace account on the device.
+Registers a macOS, Windows, or Linux host, or a company-owned iOS, iPadOS, or Android host, with its device in Google, for [conditional access with Google](https://fleetdm.com/guides/google-conditional-access-integration). On iOS, iPadOS, and Android, Fleet marks the device as managed. On macOS, Windows, and Linux, Fleet marks it as compliant or non-compliant based on the fleet's conditional access policies. Fleet marks every Google Workspace account on the device.
 
 You usually don't need this endpoint: Fleet registers hosts when the end user signs in to Google (iOS and iPadOS) and automatically after enrollment (Android).
 

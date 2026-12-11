@@ -8,6 +8,7 @@ Fleet's conditional access feature lets IT and security teams block access to th
 Fleet has built-in conditional access integrations that check policies:
 - [Okta](https://fleetdm.com/guides/okta-conditional-access-integration) (macOS and Windows)
 - [Entra](https://fleetdm.com/guides/entra-conditional-access-integration) (macOS and Windows)
+- [Google](https://fleetdm.com/guides/google-conditional-access-integration) (macOS, Windows, and Linux)
 
 Fleet has a built-in conditional access integration that requires company-owned hosts managed by Fleet:
 - [Google](https://fleetdm.com/guides/google-conditional-access-integration) (iOS, iPadOS, and Android)
