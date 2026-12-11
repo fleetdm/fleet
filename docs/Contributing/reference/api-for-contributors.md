@@ -70,7 +70,6 @@ The MDM endpoints exist to support the related command-line interface sub-comman
 - [SCEP proxy](#scep-proxy)
 - [Get Android Enterprise signup URL](#get-android-enterprise-signup-url)
 - [Connect Android Enterprise](#connect-android-enterprise)
-- [Get Android enrollment token](#get-android-enrollment-token)
 - [Create Android enrollment token](#create-android-enrollment-token)
 - [Get Android Enterprise server-sent event](#get-android-enterprise-server-sent-event)
 - [Android Enterprise PubSub push endpoint](#android-enterprise-pubsub-push-endpoint)
@@ -952,55 +951,6 @@ This is callback URL that will be open after user completes Google's signup flow
 
 ```
 <html><!-- self-closing page --></html>
-```
-
-### Get Android enrollment token
-
-> **Experimental feature.** This feature is undergoing rapid improvement, which may result in breaking changes to the API or configuration surface. It is not recommended for use in automated workflows.
-This endpoint is used to retrieve an Android enrollment token and enrollment URL or QR Code contents using a Fleet enroll secret which opens the Android enrollment wizard (settings app) to enroll the Android host. The QR Code contents can only be used to trigger enrollment of an Android host that has been factory reset and is at the initial setup screen, and likewise if fully_managed is true, the host can only be enrolled at this initial setup screen.
-
-`GET /api/v1/fleet/android_enterprise/enrollment_token`
-
-#### Parameters
-
-| Name          | Type   | In    | Description                                         |
-|---------------|--------|-------|-----------------------------------------------------|
-| enroll_secret | string | query | **Required.** The enroll secret of a fleet in Fleet. |
-| fully_managed | bool   | query | **Optional.** If set to true, creates the enrollment token with AllowPersonalUsage set to PERSONAL_USAGE_DISALLOWED |
-
-#### Example
-
-`GET /api/v1/fleet/android_enterprise/enrollment_token?enroll_secret=0Z6IuKpKU4y7xl%2BZcrp2gPcMi1kKNs3p`
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "android_enrollment_token": "OJDDNCYSEZPAUZZOXHDF",
-  "android_enrollment_url": "https://enterprise.google.com/android/enroll?et=OJDDNCYSEZPAUZZOXHDF",
-  "android_enrollment_qrcode": "{\"android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME\":\"com.google.android.apps.work.clouddpc\/.receivers.CloudDeviceAdminReceiver\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM\":\"I9DvS1O5hXZ46mb01AlRjq4oJJGs2kuZcHvCkACEXlg\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION\":\"https:\/\/play.google.com\/managed\/downloadManagingApp?identifier=setup\",\"android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE\":{\"com.google.android.apps.work.clouddpc.EXTRA_ENROLLMENT_TOKEN\":\"OJDDNCYSEZPAUZZOXHDF\"}}"
-}
-```
-
-##### Zero-touch only enrollment
-
-When `mdm.only_allow_android_zero_touch_enrollment` is `true`, Fleet doesn't issue enrollment tokens for fully managed (QR code) or work profile enrollment. Zero-touch enrollment isn't affected. Fleet checks the enroll secret and whether Android MDM is turned on first, so those still return `Status: 401` and `Status: 409`.
-
-`Status: 403`
-
-```json
-{
-  "message": "Android devices can only enroll via Android zero-touch. To enroll your device to Fleet, reach out to your IT admin.",
-  "errors": [
-    {
-      "name": "base",
-      "reason": "Android devices can only enroll via Android zero-touch. To enroll your device to Fleet, reach out to your IT admin."
-    }
-  ],
-  "uuid": "1272014b-902b-4b36-bcdb-75fde5eac1fc"
-}
 ```
 
 ### Get Android Enterprise server-sent event

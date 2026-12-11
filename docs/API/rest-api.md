@@ -10124,6 +10124,7 @@ For self-service profiles, the counts include only hosts that opted in. Hosts th
 - [Get Fleet default MDM setup enrollment profile](#get-fleet-default-mdm-setup-enrollment-profile)
 - [Delete custom MDM setup enrollment profile](#delete-custom-mdm-setup-enrollment-profile)
 - [Get Over-the-Air (OTA) enrollment profile](#get-over-the-air-ota-enrollment-profile)
+- [Get Android enrollment token](#get-android-enrollment-token)
 - [Get manual enrollment profile](#get-manual-enrollment-profile)
 - [Create bootstrap package](#create-bootstrap-package)
 - [Get bootstrap package metadata](#get-bootstrap-package-metadata)
@@ -10356,6 +10357,39 @@ X-Content-Type-Options: nosniff
 </plist>
 ```
 
+
+### Get Android enrollment token
+
+((Public))
+
+Retrieves a one-time Android enrollment token for the fleet that the enroll secret belongs to. The response includes the enrollment URL that opens the work profile setup on a personal Android device, and the QR code contents that start fully managed enrollment on a company-owned Android device that's at the initial setup screen after a factory reset.
+
+If the `only_allow_android_zero_touch_enrollment` setting is enabled, this endpoint returns a `403` error with the message: "Android devices can only enroll via Android zero-touch. To enroll your device to Fleet, reach out to your IT admin."
+
+`GET /api/v1/fleet/android_enterprise/enrollment_token`
+
+#### Parameters
+
+| Name          | Type    | In    | Description                                                                      |
+|---------------|---------|-------|----------------------------------------------------------------------------------|
+| enroll_secret | string  | query | **Required**. The enroll secret of the fleet this host will be assigned to.       |
+| fully_managed | boolean | query | If `true`, the token is for fully managed enrollment of a company-owned host (personal usage isn't allowed). Default is `false` (work profile enrollment of a personal host). |
+
+#### Example
+
+`GET /api/v1/fleet/android_enterprise/enrollment_token?enroll_secret=0Z6IuKpKU4y7xl%2BZcrp2gPcMi1kKNs3p&fully_managed=true`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "android_enrollment_token": "OJDDNCYSEZPAUZZOXHDF",
+  "android_enrollment_url": "https://enterprise.google.com/android/enroll?et=OJDDNCYSEZPAUZZOXHDF",
+  "android_enrollment_qr_code": "{\"android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME\":\"com.google.android.apps.work.clouddpc\/.receivers.CloudDeviceAdminReceiver\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM\":\"I9DvS1O5hXZ46mb01AlRjq4oJJGs2kuZcHvCkACEXlg\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION\":\"https:\/\/play.google.com\/managed\/downloadManagingApp?identifier=setup\",\"android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE\":{\"com.google.android.apps.work.clouddpc.EXTRA_ENROLLMENT_TOKEN\":\"OJDDNCYSEZPAUZZOXHDF\"}}"
+}
+```
 
 ### Get manual enrollment profile
 
