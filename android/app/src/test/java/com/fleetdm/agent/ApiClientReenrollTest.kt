@@ -49,6 +49,21 @@ class ApiClientReenrollTest {
     }
 
     @Test
+    fun `getOrbitConfig sends orbit_node_key as the first JSON field`() = runTest {
+        enqueueEnrollmentSuccess("node-key")
+        enqueueConfigSuccess()
+
+        assertTrue(ApiClient.getOrbitConfig().isSuccess)
+
+        mockWebServer.takeRequest() // enroll
+        val config = mockWebServer.takeRequest()
+        assertEquals("/api/fleet/orbit/config", config.path)
+        val body = config.body.readUtf8()
+        // The server rejects orbit requests whose first field isn't the node key.
+        assertTrue("Expected body to start with orbit_node_key, got: $body", body.startsWith("""{"orbit_node_key":"node-key""""))
+    }
+
+    @Test
     fun `getOrbitConfig re-enrolls on 401 and retries with new key`() = runTest {
         // First call: no key exists, so enrollment happens, then config succeeds
         enqueueEnrollmentSuccess("first-node-key")

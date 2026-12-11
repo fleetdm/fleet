@@ -1,0 +1,1 @@
+- Fleet now checks the orbit node key and the device token before reading the request body on fleetd endpoints. Orbit requests that don't start with a valid node key are rejected with a 401.
