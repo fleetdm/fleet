@@ -6,6 +6,7 @@ import Package from "./Package";
 import AdobeCreativeCloud from "./png/AdobeCreativeCloud.png";
 import CodexApp from "./png/CodexApp.png";
 import KensingtonKonnect from "./png/KensingtonKonnect.png";
+import Minikube from "./png/Minikube.png";
 import StylusLabsWrite from "./png/StylusLabsWrite.png";
 import Zoom from "./Zoom";
 
@@ -112,6 +113,16 @@ describe("getMatchedSoftwareIcon", () => {
           source: "programs",
         })
       ).toBe(KensingtonKonnect);
+    });
+
+    it("matches Minikube's Windows DisplayName", () => {
+      expect(
+        getMatchedSoftwareIcon({
+          name:
+            "Kubernetes - Minikube - A Local Kubernetes Development Environment",
+          source: "programs",
+        })
+      ).toBe(Minikube);
     });
 
     it("falls back to the source icon when the name matches nothing", () => {

@@ -18,10 +18,15 @@ $uninstallKeys = @(
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
 
-function Get-AppEntry {
+function Get-AppEntries {
     Get-ItemProperty -Path $uninstallKeys -ErrorAction SilentlyContinue |
-        Where-Object { $_.DisplayName -like $displayNameLike -and $_.Publisher -like "$publisher*" } |
-        Select-Object -First 1
+        Where-Object { $_.DisplayName -like $displayNameLike -and $_.Publisher -like "$publisher*" }
+}
+
+function Get-AppEntry { Get-AppEntries | Select-Object -First 1 }
+
+function Get-NewEntries {
+    Get-AppEntries | Where-Object { $_.DisplayVersion -and $previousVersions -notcontains $_.DisplayVersion }
 }
 
 try {
@@ -35,6 +40,9 @@ try {
     Get-Process -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path -like "$installDir*" } |
         Stop-Process -Force -ErrorAction SilentlyContinue
+
+    # A stopped installer must not pass on a version that was already installed.
+    $previousVersions = @(Get-AppEntries | ForEach-Object { $_.DisplayVersion })
 
     # Wait on the installer process alone; -Wait would also wait on children.
     $process = Start-Process -FilePath $exeFilePath -ArgumentList $installArgs -PassThru -NoNewWindow
@@ -68,7 +76,19 @@ try {
     }
     Write-Host "Registered '$($entry.DisplayName)', version $($entry.DisplayVersion)."
 
-    if ($killed -or $null -eq $exitCode) { Exit 0 }
+    if ($killed -or $null -eq $exitCode) {
+        # On an upgrade the old entry already exists, so the wait above ends at once.
+        $elapsed = 0
+        while (-not (Get-NewEntries) -and ($elapsed -lt $registrationTimeoutSeconds)) {
+            Start-Sleep -Seconds 5
+            $elapsed += 5
+        }
+        if (-not (Get-NewEntries)) {
+            Write-Host "Installer was stopped before it registered a new version."
+            Exit 1
+        }
+        Exit 0
+    }
 
     # 3010 (reboot required) and 1641 (reboot initiated) are successful installs.
     if ($exitCode -eq 3010 -or $exitCode -eq 1641) { Exit 0 }
