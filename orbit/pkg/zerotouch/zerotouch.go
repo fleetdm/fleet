@@ -502,6 +502,10 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		case r.breakOutRequested() && !r.endUserSignedIn():
 			log.Info().Msg("windows zero-touch: Ctrl+Shift+X pressed, taking the sign-in screen gate down")
 			return false, r.breakOut()
+		case cfg != nil && cfg.Status == fleet.WindowsZeroTouchAwaitingSignIn && r.heldAgain():
+			if err := r.signInAgain(); err != nil {
+				return false, err
+			}
 		case notHeld:
 			// Fleet doesn't hold the host (for example one it knows from an earlier install, maybe with that install's status),
 			// or canceled the hold (Windows MDM turned off, or Premium ended). The setup account is already retired, so taking
@@ -776,6 +780,36 @@ func (r *Runner) ready() error {
 	}
 	log.Info().Msg("windows zero-touch: end user signed in to Windows")
 	return r.setPhase(PhaseDone)
+}
+
+// heldAgain reports whether Fleet's hold is newer than the end user's IdP sign-in: IT deleted the host, and fleetd enrolled
+// as a new one. Fleet has no end user for it, and keeps its work from starting until someone signs in.
+func (r *Runner) heldAgain() bool {
+	switch r.state.Phase {
+	case PhaseSetup, PhaseSetupFailed:
+		return true
+	case PhaseReady:
+		// Not once the password step created the account: the end user is signing in to Windows.
+		_, err := os.Stat(filepath.Join(r.dir, AccountFile))
+		return errors.Is(err, os.ErrNotExist) && !r.endUserSignedIn()
+	}
+	return false
+}
+
+// signInAgain goes back to the IdP sign-in, forgetting the end user and the setup of the host IT deleted.
+func (r *Runner) signInAgain() error {
+	st := r.state
+	st.Phase = PhaseSignIn
+	st.Username, st.FullName = "", ""
+	st.SetupStarted, st.SetupEnabled, st.SetupElapsed, st.FailedReported = false, false, 0, false
+	if err := r.writeState(st); err != nil {
+		return err
+	}
+	log.Info().Str("from", string(r.state.Phase)).Msg("windows zero-touch: Fleet holds this host again, back to the IdP sign-in")
+	r.state = st
+	r.setupInit, r.setupClock, r.lastStatusCheck, r.waitingForFleetLogged = nil, time.Time{}, time.Time{}, false
+	r.failedReportDelay, r.failedReportNextAttempt = 0, time.Time{}
+	return nil
 }
 
 // endUserSignedIn reports whether the end user chose a password at the password step and signed in.

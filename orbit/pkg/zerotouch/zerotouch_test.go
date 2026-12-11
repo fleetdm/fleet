@@ -1754,3 +1754,101 @@ func TestRunnerFleetUnreachableAfterSetup(t *testing.T) {
 	}, h.client.results)
 	require.Nil(t, h.newRunner())
 }
+
+func TestRunnerHeldAgainAfterSignIn(t *testing.T) {
+	const newURL = "https://fleet.example.com/mdm/sso?new_hold=1"
+	for _, tc := range []struct {
+		name  string
+		phase Phase
+	}{
+		{"setting up", PhaseSetup},
+		{"setup failed", PhaseSetupFailed},
+		{"password step", PhaseReady},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.toSignIn()
+			h.held()
+			h.config(&fleet.OrbitWindowsZeroTouch{
+				Status:  fleet.WindowsZeroTouchSettingUp,
+				EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example", FullName: "Jane Doe"},
+			})
+			h.step()
+			h.client.status = &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{
+				{Name: "7-Zip", Status: fleet.SetupExperienceStatusRunning},
+			}}
+			h.step()
+			switch tc.phase {
+			case PhaseSetupFailed:
+				h.client.status.RequireAllSoftware = true
+				h.client.status.Software[0].Status = fleet.SetupExperienceStatusFailure
+				h.step()
+				h.step()
+				require.Equal(t, []fleet.WindowsZeroTouchStatus{fleet.WindowsZeroTouchFailed}, h.client.results)
+			case PhaseReady:
+				h.client.status.Software[0].Status = fleet.SetupExperienceStatusSuccess
+				h.step()
+				h.step()
+				require.True(t, h.viewConfig().Close)
+			}
+			require.Equal(t, tc.phase, h.phase())
+
+			// IT deleted the host, and Fleet holds this install again as a new host: the end user signs in again.
+			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: newURL})
+			h.step()
+			require.Equal(t, PhaseSignIn, h.phase())
+			require.Equal(t, newURL, h.viewConfig().URL)
+			require.False(t, h.viewConfig().Close)
+			require.Equal(t, SignInState{Phase: PhaseSignIn, Status: statusSignIn}, h.signInState())
+			st, err := readState(filepath.Join(h.root, dirName))
+			require.NoError(t, err)
+			require.Equal(t, PhaseSignIn, st.Phase)
+			require.Empty(t, st.Username)
+			require.False(t, st.SetupStarted)
+			require.False(t, st.FailedReported)
+
+			// The new sign-in starts setup again for the new host, and its result goes to it.
+			h.config(&fleet.OrbitWindowsZeroTouch{
+				Status:  fleet.WindowsZeroTouchSettingUp,
+				EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "bob@acme.example", FullName: "Bob Smith"},
+			})
+			h.step()
+			h.client.status = &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{
+				{Name: "7-Zip", Status: fleet.SetupExperienceStatusSuccess},
+			}}
+			h.step()
+			h.step()
+			require.Equal(t, 2, h.client.initCalls)
+			require.Equal(t, SignInState{Phase: PhaseReady, FullName: "Bob Smith", Username: "bob"}, h.signInState())
+			h.sys.consoleUser = `DESKTOP-1\bob`
+			h.step()
+			require.Equal(t, PhaseDone, h.phase())
+			h.step()
+			require.Equal(t, fleet.WindowsZeroTouchCompleted, h.client.results[len(h.client.results)-1])
+		})
+	}
+
+	t.Run("password step after the account was created", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		h.config(&fleet.OrbitWindowsZeroTouch{
+			Status:  fleet.WindowsZeroTouchSettingUp,
+			EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
+		})
+		h.step()
+		h.client.status = &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{
+			{Name: "7-Zip", Status: fleet.SetupExperienceStatusSuccess},
+		}}
+		h.step()
+		require.Equal(t, PhaseReady, h.phase())
+		require.NoError(t, os.WriteFile(filepath.Join(h.root, dirName, AccountFile), []byte(`{"username":"jane"}`), 0o600))
+
+		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: newURL})
+		h.step()
+		require.Equal(t, PhaseReady, h.phase(), "the end user is signing in to Windows")
+		h.sys.consoleUser = `DESKTOP-1\jane`
+		h.step()
+		require.Equal(t, PhaseDone, h.phase())
+	})
+}
