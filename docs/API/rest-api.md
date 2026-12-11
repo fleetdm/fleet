@@ -6562,7 +6562,9 @@ _Available in Fleet Premium_
 
 ((Admin)) ((Maintainer))
 
-Turns off MDM for the specified macOS, iOS, iPadOS, or Android host.
+Turns off MDM for the specified macOS, iOS, iPadOS, Windows, or Android host.
+
+> On Windows, Fleet removes the host's configuration profiles and then sends an MDM command to unenroll the host. If Fleet's agent (fleetd) is still installed and `enable_turn_on_windows_mdm_manually` is `false`, the host turns MDM on again on its own. To keep MDM off, [uninstall fleetd](https://fleetdm.com/guides/how-to-uninstall-fleetd#uninstall-fleetd-on-windows).
 
 > On BYOD Android (work profile), Fleet sends a wipe command via the Android Management API. Unlike the [delete device command](https://developers.google.com/android/management/deprovision-device) in the Android Management API, the wipe command does not expire after 30 days. That way, Fleet makes sure that the work profile is wiped even if the host is offline for more than 30 days. Until the host comes online and removes the work profile, the [Get host](#get-host) endpoint returns `mdm.pending_action` as `unenroll`, and another request to this endpoint returns a `409` error.
 
