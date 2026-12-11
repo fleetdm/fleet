@@ -217,6 +217,7 @@ func TestHosts(t *testing.T) {
 		{"ListHostsSortedPagesMatchFullList", testListHostsSortedPagesMatchFullList},
 		{"ListHostsConnectedToFleetWithFilters", testListHostsConnectedToFleetWithFilters},
 		{"CountHostsOrderKeys", testCountHostsOrderKeys},
+		{"CountHostsJoinsOnlyTablesItReads", testCountHostsJoinsOnlyTablesItReads},
 		{"ListHostsReportColumns", testListHostsReportColumns},
 		{"HostHealth", testHostHealth},
 		{"GetHostOrbitInfo", testGetHostOrbitInfo},
@@ -14454,9 +14455,24 @@ func testCountHostsOrderKeys(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(ctx, `INSERT INTO label_membership (label_id, host_id) SELECT ?, id FROM hosts WHERE id % 3 != 1`, label.ID)
+		if err != nil {
+			return err
+		}
+		_, err = q.ExecContext(ctx, `INSERT INTO host_updates (host_id, software_updated_at) SELECT id, '2020-01-01' FROM hosts
+			WHERE id % 2 = 0 ON DUPLICATE KEY UPDATE software_updated_at = VALUES(software_updated_at)`)
 		return err
 	})
 	admin := fleet.TeamFilter{User: test.UserAdmin}
+	// Each cursor splits the hosts; the ones on per-host columns need the count to join that column's table.
+	cursors := map[string]string{
+		"hostname":                  "host-10",
+		"issues":                    "0",
+		"fleet_name":                "team1",
+		"software_updated_at":       "2021-01-01",
+		"agent":                     "1.4.0",
+		"gigs_disk_space_available": "30",
+		"seen_time":                 time.Now().Add(-30 * 24 * time.Hour).Format("2006-01-02"),
+	}
 
 	counters := []struct {
 		name      string
@@ -14492,7 +14508,10 @@ func testCountHostsOrderKeys(t *testing.T, ds *Datastore) {
 				require.Equal(t, total, count, key)
 			}
 
-			for key, after := range map[string]string{"hostname": "host-10", "issues": "0"} {
+			for key, after := range cursors {
+				if _, ok := c.orderKeys[key]; !ok {
+					continue
+				}
 				opt := fleet.HostListOptions{OrderKey: key, After: after}
 				hosts, err := c.list(opt)
 				require.NoError(t, err, key)
@@ -14503,6 +14522,77 @@ func testCountHostsOrderKeys(t *testing.T, ds *Datastore) {
 				require.Equal(t, len(hosts), count, key)
 			}
 		})
+	}
+}
+
+// The count joins only the per-host tables its filters, sort key and cursor read, and still counts
+// every host the list returns.
+func testCountHostsJoinsOnlyTablesItReads(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	cases := newHostListFilterCases(t, ds)
+	admin := fleet.TeamFilter{User: test.UserAdmin}
+
+	// The per-host tables a count can join, as EXPLAIN names them.
+	perHostTables := []string{"hst", "hu", "t", "hd", "hoi", "had", "hm", "mdms", "hdek", "hdep", "nes", "nst", "nesm", "nstm"}
+	joined := func(opt fleet.HostListOptions) []string {
+		stmt, args, err := ds.applyHostFilters(ctx, opt, "SELECT count(*) ", admin, nil, hostFilterCount)
+		require.NoError(t, err)
+		rows, err := ds.reader(ctx).QueryxContext(ctx, "EXPLAIN FORMAT=TRADITIONAL "+stmt, args...)
+		require.NoError(t, err)
+		defer rows.Close()
+		var tables []string
+		for rows.Next() {
+			row := map[string]any{}
+			require.NoError(t, rows.MapScan(row))
+			if table, ok := row["table"].([]byte); ok && slices.Contains(perHostTables, string(table)) {
+				tables = append(tables, string(table))
+			}
+		}
+		require.NoError(t, rows.Err())
+		return tables
+	}
+
+	require.Empty(t, joined(fleet.HostListOptions{}), "a count with no options reads no per-host table")
+
+	byName := map[string]fleet.HostListOptions{}
+	for _, c := range cases {
+		byName[c.name] = c.opt
+	}
+	fileVaultVerified := byName["macos disk encryption"]
+	fileVaultVerified.MacOSSettingsDiskEncryptionFilter = fleet.DiskEncryptionVerified
+	needs := []struct {
+		name   string
+		opt    fleet.HostListOptions
+		tables []string
+	}{
+		{"low disk", byName["low disk"], []string{"hd"}},
+		{"dep profile", byName["dep profile"], []string{"hdep"}},
+		{"mdm id", byName["mdm id"], []string{"hm", "mdms"}},
+		// The missing status reads the MDM seen time of every enrollment, not only of active mobile ones.
+		{"missing", byName["missing"], []string{"hst", "hm", "mdms", "nes", "nst"}},
+		{"online", fleet.HostListOptions{StatusFilter: fleet.StatusOnline}, []string{"hst", "nesm", "nstm"}},
+		{"filevault verified", fileVaultVerified, []string{"hdek", "hm", "mdms"}},
+		{"order fleet_name", fleet.HostListOptions{OrderKey: "fleet_name"}, []string{"t"}},
+		{"order software_updated_at", fleet.HostListOptions{OrderKey: "software_updated_at"}, []string{"hu"}},
+		{"order agent", fleet.HostListOptions{OrderKey: "agent"}, []string{"hoi"}},
+		{"order seen_time", fleet.HostListOptions{OrderKey: "seen_time"}, []string{"hst"}},
+		{"cursor gigs_disk_space_available", fleet.HostListOptions{OrderKey: "gigs_disk_space_available", After: "30"}, []string{"hd"}},
+	}
+	for _, n := range needs {
+		require.ElementsMatch(t, n.tables, joined(n.opt), n.name)
+		hosts, err := ds.ListHosts(ctx, admin, n.opt)
+		require.NoError(t, err, n.name)
+		count, err := ds.CountHosts(ctx, admin, n.opt)
+		require.NoError(t, err, n.name)
+		require.Equal(t, len(hosts), count, n.name)
+	}
+
+	for _, c := range cases {
+		hosts, err := ds.ListHosts(ctx, c.filter, c.opt)
+		require.NoError(t, err, c.name)
+		count, err := ds.CountHosts(ctx, c.filter, c.opt)
+		require.NoError(t, err, c.name)
+		require.Equal(t, len(hosts), count, c.name)
 	}
 }
 

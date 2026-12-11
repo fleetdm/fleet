@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -1069,7 +1070,10 @@ const hostMDMSelect = `,
 
 // hostMDMJoin is the SQL fragment used to join MDM-related tables to the hosts table. It is a
 // dependency of the hostMDMSelect fragment.
-const hostMDMJoin = `
+const hostMDMJoin = hostMDMSolutionJoin + hostDiskEncryptionKeyJoin + hostDEPJoin + `
+  `
+
+const hostMDMSolutionJoin = `
   LEFT JOIN (
 	SELECT
 	  hm.is_server,
@@ -1085,10 +1089,13 @@ const hostMDMJoin = `
 	FROM
 	  host_mdm hm
 	  LEFT JOIN mobile_device_management_solutions mdms ON hm.mdm_id = mdms.id
-  ) hmdm ON hmdm.host_id = h.id
-  LEFT JOIN host_disk_encryption_keys hdek ON hdek.host_id = h.id
-  LEFT JOIN host_dep_assignments hdep ON hdep.host_id = h.id
-  `
+  ) hmdm ON hmdm.host_id = h.id`
+
+const hostDiskEncryptionKeyJoin = `
+  LEFT JOIN host_disk_encryption_keys hdek ON hdek.host_id = h.id`
+
+const hostDEPJoin = `
+  LEFT JOIN host_dep_assignments hdep ON hdep.host_id = h.id`
 
 func amountEnrolledHostsByOSDB(ctx context.Context, db sqlx.QueryerContext) (byOS map[string][]fleet.HostsCountByOSVersion, totalCount int, err error) {
 	var hostsByOS []struct {
@@ -1290,8 +1297,8 @@ WHERE
 
 // hostFilterMode signals how the caller uses the SELECT: hostFilterList
 // SELECTs nstm.seen_time (and needs the mobile MDM join unconditionally, to
-// populate Host.LastMDMCheckedInAt); hostFilterCount omits nstm and only
-// needs the join when a status filter references it in the WHERE. The zero
+// populate Host.LastMDMCheckedInAt) and joins hostListJoins and hostMDMJoin;
+// hostFilterCount joins only the hostCountJoins its statement reads. The zero
 // value is deliberately invalid so an uninitialized caller panics instead of
 // silently taking the count path.
 type hostFilterMode int
@@ -1302,13 +1309,59 @@ const (
 	hostFilterList
 )
 
-const hostListJoins = `
-    LEFT JOIN host_seen_times hst ON (h.id = hst.host_id)
-    LEFT JOIN host_updates hu ON (h.id = hu.host_id)
-    LEFT JOIN teams t ON (h.team_id = t.id)
-    LEFT JOIN host_disks hd ON hd.host_id = h.id
-    LEFT JOIN host_orbit_info hoi ON hoi.host_id = h.id
+const (
+	hostSeenTimeJoin = `
+    LEFT JOIN host_seen_times hst ON (h.id = hst.host_id)`
+	hostUpdatesJoin = `
+    LEFT JOIN host_updates hu ON (h.id = hu.host_id)`
+	hostTeamJoin = `
+    LEFT JOIN teams t ON (h.team_id = t.id)`
+	hostDisksJoin = `
+    LEFT JOIN host_disks hd ON hd.host_id = h.id`
+	hostOrbitInfoJoin = `
+    LEFT JOIN host_orbit_info hoi ON hoi.host_id = h.id`
+	hostAutopilotDeviceJoin = `
     LEFT JOIN host_autopilot_devices had ON had.host_id = h.id AND had.deleted_at IS NULL`
+
+	hostListJoins = hostSeenTimeJoin + hostUpdatesJoin + hostTeamJoin + hostDisksJoin + hostOrbitInfoJoin + hostAutopilotDeviceJoin
+)
+
+// hostCountJoins are the per-host joins of the host list by alias. Each matches at most one row per
+// host, so it can't change a count, but MySQL still runs every LEFT JOIN for every host it counts,
+// used or not. The nano_enrollments joins only feed their nano_seen_times join, so that alias keys
+// the pair.
+var hostCountJoins = []struct{ alias, join string }{
+	{"hst", hostSeenTimeJoin},
+	{"hu", hostUpdatesJoin},
+	{"t", hostTeamJoin},
+	{"hd", hostDisksJoin},
+	{"hoi", hostOrbitInfoJoin},
+	{"had", hostAutopilotDeviceJoin},
+	{"hmdm", hostMDMSolutionJoin},
+	{"hdek", hostDiskEncryptionKeyJoin},
+	{"hdep", hostDEPJoin},
+	{"nst", hostMDMSeenTimeJoin},
+	{"nstm", hostMobileMDMSeenTimeJoin},
+}
+
+var sqlQualifierRegexp = regexp.MustCompile(`\b([a-z_]+)\.`)
+
+// hostCountJoinsReferencedBy returns the hostCountJoins whose alias stmt qualifies a column with.
+// Filters reference these aliases from many helpers, so reading the built SQL keeps a join for
+// any reference; a subquery's own alias of the same name only keeps a join the count doesn't need.
+func hostCountJoinsReferencedBy(stmt string) string {
+	used := make(map[string]struct{})
+	for _, m := range sqlQualifierRegexp.FindAllStringSubmatch(stmt, -1) {
+		used[m[1]] = struct{}{}
+	}
+	var joins strings.Builder
+	for _, j := range hostCountJoins {
+		if _, ok := used[j.alias]; ok {
+			joins.WriteString(j.join)
+		}
+	}
+	return joins.String()
+}
 
 // TODO(Sarah): Do we need to reconcile mutually exclusive filters?
 // applyHostFilters splices the WHERE clause and its associated joins onto sqlStmt.
@@ -1558,20 +1611,21 @@ func (ds *Datastore) applyHostFilters(
 		batchScriptExecutionJoin, batchScriptExecutionFilter, whereParams = ds.getBatchExecutionFilters(whereParams, opt)
 	}
 
-	// Mobile join is required by the list SELECT (populates
-	// Host.LastMDMCheckedInAt) and by any online/offline status filter WHERE
-	// clause. Skip it for callers like CountHosts that need neither.
+	// The list SELECT reads nstm (Host.LastMDMCheckedInAt); a count joins these with hostCountJoins.
 	hostMDMSeenJoin := ""
-	if mode == hostFilterList || opt.StatusFilter.IsValid() {
+	if mode == hostFilterList {
 		hostMDMSeenJoin = hostMobileMDMSeenTimeJoin
-	}
-	if opt.StatusFilter.IsValid() {
-		hostMDMSeenJoin += hostMDMSeenTimeJoin
+		if opt.StatusFilter.IsValid() {
+			hostMDMSeenJoin += hostMDMSeenTimeJoin
+		}
 	}
 
-	sqlStmt += fmt.Sprintf(
-		`FROM hosts h`+hostListJoins+`
-    %s
+	sqlStmt += `FROM hosts h`
+	countJoinsAt := len(sqlStmt)
+	if mode == hostFilterList {
+		sqlStmt += hostListJoins + hostMDMJoin
+	}
+	sqlStmt += fmt.Sprintf(`
     %s
     %s
     %s
@@ -1591,7 +1645,6 @@ func (ds *Datastore) applyHostFilters(
     `,
 
 		// JOINs
-		hostMDMJoin,
 		policyMembershipJoin,
 		softwareStatusJoin,
 		failingPoliciesJoin,
@@ -1660,6 +1713,11 @@ func (ds *Datastore) applyHostFilters(
 	sqlStmt, whereParams, err = appendListOptionsWithCursorToSQLSecure(sqlStmt, whereParams, &opt.ListOptions, orderKeys)
 	if err != nil {
 		return "", nil, ctxerr.Wrap(ctx, err, "apply list options")
+	}
+	if mode == hostFilterCount {
+		// The filters, sort key and cursor only append to the statement, so countJoinsAt is still
+		// right after FROM hosts h.
+		sqlStmt = sqlStmt[:countJoinsAt] + hostCountJoinsReferencedBy(sqlStmt) + sqlStmt[countJoinsAt:]
 	}
 
 	if pageIDsFirst {
