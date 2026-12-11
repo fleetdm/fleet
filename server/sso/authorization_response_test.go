@@ -1,7 +1,15 @@
 package sso
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/xml"
 	"fmt"
+	"math/big"
 	"net/url"
 	"strings"
 	"testing"
@@ -755,4 +763,162 @@ func TestValidateSAMLResponseShape(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "maximum element count")
 	})
+}
+
+func TestParseAndVerifySAMLResponseSignedValues(t *testing.T) {
+	const (
+		idpEntityID = "https://idp.example.com"
+		spEntityID  = "https://fleet.example.com"
+		requestID   = "test-request-id"
+	)
+	acsURL, err := url.Parse("https://fleet.example.com/api/v1/fleet/sso/callback")
+	require.NoError(t, err)
+
+	issuedAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	signedNotOnOrAfter := issuedAt.Add(5 * time.Minute)
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	certTemplate := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: idpEntityID},
+		NotBefore:    issuedAt.AddDate(-1, 0, 0),
+		NotAfter:     issuedAt.AddDate(10, 0, 0),
+	}
+	certDER, err := x509.CreateCertificate(rand.Reader, certTemplate, certTemplate, &key.PublicKey, key)
+	require.NoError(t, err)
+
+	var metadata saml.EntityDescriptor
+	require.NoError(t, xml.Unmarshal(fmt.Appendf(nil, `<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="%s">
+  <md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+    <md:KeyDescriptor use="signing">
+      <ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:X509Data><ds:X509Certificate>%s</ds:X509Certificate></ds:X509Data></ds:KeyInfo>
+    </md:KeyDescriptor>
+    <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="%s/sso"/>
+  </md:IDPSSODescriptor>
+</md:EntityDescriptor>`, idpEntityID, base64.StdEncoding.EncodeToString(certDER), idpEntityID), &metadata))
+	sp := &saml.ServiceProvider{
+		EntityID:    spEntityID,
+		AcsURL:      *acsURL,
+		IDPMetadata: &metadata,
+	}
+
+	ts := func(tm time.Time) string { return tm.Format("2006-01-02T15:04:05.000Z") }
+	assertionXML := fmt.Sprintf(`<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_assertion" IssueInstant="%[1]s" Version="2.0">
+  <saml:Issuer>%[3]s</saml:Issuer>
+  <saml:Subject>
+    <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">user@example.com</saml:NameID>
+    <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
+      <saml:SubjectConfirmationData InResponseTo="%[5]s" NotOnOrAfter="%[2]s" Recipient="%[6]s"/>
+    </saml:SubjectConfirmation>
+  </saml:Subject>
+  <saml:Conditions NotBefore="%[1]s" NotOnOrAfter="%[2]s">
+    <saml:AudienceRestriction><saml:Audience>%[4]s</saml:Audience></saml:AudienceRestriction>
+  </saml:Conditions>
+  <saml:AuthnStatement AuthnInstant="%[1]s" SessionIndex="_session">
+    <saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext>
+  </saml:AuthnStatement>
+  <saml:AttributeStatement>
+    <saml:Attribute Name="displayname"><saml:AttributeValue>Jane Doe</saml:AttributeValue></saml:Attribute>
+  </saml:AttributeStatement>
+</saml:Assertion>`, ts(issuedAt), ts(signedNotOnOrAfter), idpEntityID, spEntityID, requestID, acsURL.String())
+	responseXML := fmt.Sprintf(`<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_response" InResponseTo="%[2]s" IssueInstant="%[1]s" Destination="%[3]s" Version="2.0">
+  <saml:Issuer>%[4]s</saml:Issuer>
+  <samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>
+</samlp:Response>`, ts(issuedAt), requestID, acsURL.String(), idpEntityID)
+
+	signingCtx := dsig.NewDefaultSigningContext(dsig.TLSCertKeyStore(tls.Certificate{
+		Certificate: [][]byte{certDER},
+		PrivateKey:  key,
+	}))
+	signingCtx.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList("")
+	sign := func(el *etree.Element) *etree.Element {
+		sig, err := signingCtx.ConstructSignature(el, true)
+		require.NoError(t, err)
+		// The schema places Signature right after Issuer; an enveloped
+		// signature doesn't cover its own position.
+		el.InsertChildAt(el.FindElement("Issuer").Index()+1, sig)
+		return el
+	}
+	parse := func(s string) *etree.Element {
+		doc := etree.NewDocument()
+		require.NoError(t, doc.ReadFromString(s))
+		return doc.Root()
+	}
+	buildResponse := func(signAssertion bool) string {
+		assertion := parse(assertionXML)
+		if signAssertion {
+			assertion = sign(assertion)
+		}
+		response := parse(responseXML)
+		response.AddChild(assertion)
+		if !signAssertion {
+			response = sign(response)
+		}
+		doc := etree.NewDocument()
+		doc.SetRoot(response)
+		out, err := doc.WriteToString()
+		require.NoError(t, err)
+		return out
+	}
+
+	injectAll := func(s string, replacements ...string) string {
+		for i := 0; i < len(replacements); i += 2 {
+			require.Contains(t, s, replacements[i])
+			s = strings.ReplaceAll(s, replacements[i], replacements[i+1])
+		}
+		return s
+	}
+	const farFuture = "2099-01-01T00:00:00.000Z"
+	injectName := func(s string) string {
+		return injectAll(s, `<saml:Attribute Name="displayname"`, `<saml:Attribute Name="displayname" xmlns:Name="email"`)
+	}
+	injectTimeBounds := func(s string, issueInstant time.Time) string {
+		return injectAll(s,
+			`NotOnOrAfter="`+ts(signedNotOnOrAfter)+`"`, `NotOnOrAfter="`+ts(signedNotOnOrAfter)+`" xmlns:NotOnOrAfter="`+farFuture+`"`,
+			`IssueInstant="`+ts(issuedAt)+`"`, `IssueInstant="`+ts(issuedAt)+`" xmlns:IssueInstant="`+ts(issueInstant)+`"`,
+		)
+	}
+
+	for _, signing := range []struct {
+		name          string
+		signAssertion bool
+	}{
+		{name: "signed assertion", signAssertion: true},
+		{name: "signed response", signAssertion: false},
+	} {
+		t.Run(signing.name, func(t *testing.T) {
+			response := buildResponse(signing.signAssertion)
+
+			t.Run("unmodified", func(t *testing.T) {
+				setFakeClock(t, ts(issuedAt.Add(time.Minute)))
+				auth, err := ParseAndVerifySAMLResponse(sp, []byte(response), requestID, acsURL)
+				require.NoError(t, err)
+				assert.Equal(t, "user@example.com", auth.UserID())
+				assert.Equal(t, []fleet.SAMLAttribute{{Name: "displayname", Values: []fleet.SAMLAttributeValue{{Value: "Jane Doe"}}}}, auth.AssertionAttributes())
+			})
+
+			t.Run("attribute name", func(t *testing.T) {
+				setFakeClock(t, ts(issuedAt.Add(time.Minute)))
+				auth, err := ParseAndVerifySAMLResponse(sp, []byte(injectName(response)), requestID, acsURL)
+				require.NoError(t, err)
+				assert.Equal(t, []fleet.SAMLAttribute{{Name: "displayname", Values: []fleet.SAMLAttributeValue{{Value: "Jane Doe"}}}}, auth.AssertionAttributes())
+			})
+
+			t.Run("time bounds", func(t *testing.T) {
+				now := issuedAt.Add(time.Minute)
+				setFakeClock(t, ts(now))
+				auth, err := ParseAndVerifySAMLResponse(sp, []byte(injectTimeBounds(response, now)), requestID, acsURL)
+				require.NoError(t, err)
+				assert.Equal(t, signedNotOnOrAfter, auth.AssertionNotOnOrAfter())
+			})
+
+			t.Run("expired", func(t *testing.T) {
+				now := issuedAt.Add(2 * time.Hour)
+				setFakeClock(t, ts(now))
+				_, err := ParseAndVerifySAMLResponse(sp, []byte(injectTimeBounds(response, now)), requestID, acsURL)
+				require.Error(t, err)
+			})
+		})
+	}
 }
