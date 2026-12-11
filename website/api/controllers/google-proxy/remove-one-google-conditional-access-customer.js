@@ -35,10 +35,9 @@ module.exports = {
     // Google's device APIs use the customer ID without the leading "C", so accept either form and match it with one.
     googleCustomerId = 'C' + googleCustomerId.replace(/^C/, '');
 
-    let destroyedRegistration = await GoogleConditionalAccessServer.destroyOne({googleCustomerId, fleetServerSecret});
-    // Fleet servers also cancel connections they started but won't finish.
-    let destroyedPendingConnection = await GoogleConditionalAccessPendingConnection.destroyOne({googleCustomerId, fleetServerSecret});
-    if(!destroyedRegistration && !destroyedPendingConnection) {
+    // The secret is unique, so this removes a registration or, for a Fleet server cancelling a connection it won't finish, a pending connection.
+    let destroyResult = await GoogleConditionalAccessServer.destroyOne({googleCustomerId, fleetServerSecret});
+    if(!destroyResult) {
       throw 'customerNotFound';
     }
 

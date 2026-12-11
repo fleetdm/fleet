@@ -42,11 +42,12 @@ module.exports = {
     });
 
     let nowAt = Date.now();
-    await GoogleConditionalAccessPendingConnection.destroy({expiresAt: {'<': nowAt}});
+    await GoogleConditionalAccessServer.destroy({status: 'pending', expiresAt: {'<': nowAt}});
 
     let fleetServerSecret = require('node:crypto').randomBytes(15).toString('hex');
     let nonce = require('node:crypto').randomBytes(16).toString('hex');
-    await GoogleConditionalAccessPendingConnection.create({
+    await GoogleConditionalAccessServer.create({
+      status: 'pending',
       googleCustomerId,
       fleetServerSecret,
       fleetInstanceUrl,

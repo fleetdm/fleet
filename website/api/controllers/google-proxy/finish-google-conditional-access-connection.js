@@ -43,13 +43,13 @@ module.exports = {
     }
 
     if(fleetServerSecret) {
-      let existingRegistration = await GoogleConditionalAccessServer.findOne({googleCustomerId, fleetServerSecret});
+      let existingRegistration = await GoogleConditionalAccessServer.findOne({googleCustomerId, fleetServerSecret, status: 'connected'});
       if(existingRegistration) {
         return {result: 'connected'};
       }
     }
 
-    let pendingConnection = fleetServerSecret ? await GoogleConditionalAccessPendingConnection.findOne({fleetServerSecret}) : undefined;
+    let pendingConnection = fleetServerSecret ? await GoogleConditionalAccessServer.findOne({fleetServerSecret, status: 'pending'}) : undefined;
     if(!pendingConnection || pendingConnection.expiresAt < Date.now()) {
       throw {unknownConnection: {error: 'unknown_connection'}};
     }
@@ -58,11 +58,11 @@ module.exports = {
     }
 
     // One attempt per pending connection, whatever happens next. Of two finishes at once, only one deletes the row.
-    if(!await GoogleConditionalAccessPendingConnection.destroyOne({id: pendingConnection.id})) {
+    if(!await GoogleConditionalAccessServer.destroyOne({id: pendingConnection.id, status: 'pending'})) {
       throw {unknownConnection: {error: 'unknown_connection'}};
     }
 
-    if(await GoogleConditionalAccessServer.findOne({googleCustomerId})) {
+    if(await GoogleConditionalAccessServer.findOne({googleCustomerId, status: 'connected'})) {
       sails.log.warn(`Refused a Google conditional access connection for ${googleCustomerId} from ${pendingConnection.fleetInstanceUrl}: the customer is already registered.`);
       throw {alreadyConnected: {error: 'already_connected'}};
     }

@@ -37,7 +37,7 @@ module.exports = {
     // Google's device APIs use the customer ID without the leading "C", so accept either form and match it with one.
     googleCustomerId = 'C' + googleCustomerId.replace(/^C/, '');
 
-    let informationAboutThisCustomer = await GoogleConditionalAccessServer.findOne({googleCustomerId});
+    let informationAboutThisCustomer = await GoogleConditionalAccessServer.findOne({googleCustomerId, status: 'connected'});
     if(!informationAboutThisCustomer) {
       throw 'customerNotFound';
     }

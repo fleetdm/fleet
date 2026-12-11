@@ -26,10 +26,10 @@ module.exports = {
     let fleetServerSecret = authHeader.startsWith('Bearer ') ? authHeader.slice('Bearer '.length) : '';
 
     if(fleetServerSecret) {
-      if(await GoogleConditionalAccessServer.findOne({fleetServerSecret})) {
+      if(await GoogleConditionalAccessServer.findOne({fleetServerSecret, status: 'connected'})) {
         return {status: 'connected'};
       }
-      let pendingConnection = await GoogleConditionalAccessPendingConnection.findOne({fleetServerSecret});
+      let pendingConnection = await GoogleConditionalAccessServer.findOne({fleetServerSecret, status: 'pending'});
       if(pendingConnection && pendingConnection.expiresAt >= Date.now()) {
         return {status: 'pending'};
       }

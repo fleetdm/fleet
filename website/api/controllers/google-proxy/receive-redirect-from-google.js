@@ -49,7 +49,7 @@ module.exports = {
       return errorPageUrl;
     }
 
-    let informationAboutThisCustomer = await GoogleConditionalAccessServer.findOne({googleCustomerId: valuesFromSignIn.googleCustomerId});
+    let informationAboutThisCustomer = await GoogleConditionalAccessServer.findOne({googleCustomerId: valuesFromSignIn.googleCustomerId, status: 'connected'});
     if(!informationAboutThisCustomer) {
       return errorPageUrl;
     }
