@@ -78,35 +78,66 @@ function isDM(channelId) {
 }
 
 function formatRequesterLine({ name, url, dm }) {
+  // GitHub turns "www.example.com" into a link; the backslash stops that.
+  const who = (name || "").replace(/www\./g, "www\\.");
   const where = url ? `in [this Slack thread](${url})` : dm ? "in a Slack direct message" : "in Slack";
-  return `Requested ${name ? `by ${name} ` : ""}${where}.`;
+  return `Requested ${who ? `by ${who} ` : ""}${where}.`;
+}
+
+// Slack's client retries a failing call for about 30 minutes. The requester
+// line is optional, so it must not hold up the PR for that long.
+const REQUESTER_LOOKUP_TIMEOUT_MS = 5000;
+
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 /**
  * Build the "Requested by ..." line that opens a PR description, so reviewers
  * can see who asked for the change and why. Each lookup is optional: the PR is
- * still opened with whatever could be found.
+ * still opened with whatever could be found before the timeout.
  */
-async function describeRequester({ client, userId, channelId, messageTs, logPrefix }) {
-  let name = "";
-  try {
-    const { user } = await client.users.info({ user: userId });
-    name = cleanName(user.real_name || user.profile?.real_name || user.profile?.display_name);
-  } catch (err) {
-    console.warn(`${logPrefix} Could not look up requester's name: ${err.message}`);
-  }
-
-  // Only the two people in a DM can open a link to it, so leave it out.
+async function describeRequester({
+  client,
+  userId,
+  channelId,
+  messageTs,
+  logPrefix,
+  timeoutMs = REQUESTER_LOOKUP_TIMEOUT_MS,
+}) {
   const dm = isDM(channelId);
-  let url = null;
-  if (!dm) {
+
+  const lookUpName = async () => {
     try {
-      ({ permalink: url } = await client.chat.getPermalink({ channel: channelId, message_ts: messageTs }));
+      const { user } = await withTimeout(client.users.info({ user: userId }), timeoutMs);
+      const names = [user.real_name, user.profile?.real_name, user.profile?.display_name];
+      return names.map(cleanName).find(Boolean) || "";
+    } catch (err) {
+      console.warn(`${logPrefix} Could not look up requester's name: ${err.message}`);
+      return "";
+    }
+  };
+
+  const lookUpUrl = async () => {
+    // Only the two people in a DM can open a link to it, so leave it out.
+    if (dm) return null;
+    try {
+      const { permalink } = await withTimeout(
+        client.chat.getPermalink({ channel: channelId, message_ts: messageTs }),
+        timeoutMs
+      );
+      return permalink || null;
     } catch (err) {
       console.warn(`${logPrefix} Could not get a link to the request: ${err.message}`);
+      return null;
     }
-  }
+  };
 
+  const [name, url] = await Promise.all([lookUpName(), lookUpUrl()]);
   return formatRequesterLine({ name, url, dm });
 }
 

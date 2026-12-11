@@ -80,6 +80,44 @@ test("requester line survives failed Slack lookups", async () => {
   );
 });
 
+test("requester line does not wait on a Slack lookup that hangs", async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const client = fakeSlack({ user: { real_name: "Ada Lovelace" } });
+    client.chat.getPermalink = () => new Promise(() => {});
+    const line = await describeRequester({
+      client,
+      userId: "U1",
+      channelId: "C1",
+      messageTs: "1.2",
+      logPrefix: "[test]",
+      timeoutMs: 20,
+    });
+    assert.equal(line, "Requested by Ada Lovelace in Slack.");
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("requester line falls back to the display name when the full name has no usable characters", async () => {
+  const line = await describeRequester({
+    client: fakeSlack({ user: { real_name: "🚀", profile: { display_name: "ada" } } }),
+    userId: "U1",
+    channelId: "D1",
+    messageTs: "1.2",
+    logPrefix: "[test]",
+  });
+  assert.equal(line, "Requested by ada in a Slack direct message.");
+});
+
+test("requester name that looks like a web address is not turned into a link", () => {
+  assert.equal(
+    formatRequesterLine({ name: "www.example.com", url: null, dm: true }),
+    "Requested by www\\.example.com in a Slack direct message."
+  );
+});
+
 test("requester name cannot carry markdown or an @mention", () => {
   assert.equal(cleanName("@octocat [x](https://example.com)\n# hi"), "octocat xhttpsexample.com hi");
   assert.equal(cleanName("  Zoë  O'Brien-Smith Jr. "), "Zoë O'Brien-Smith Jr.");
