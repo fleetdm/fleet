@@ -128,3 +128,56 @@ Supported flags are:
   -value string
     	Encrypted value to be decrypted either base64 or hex encoded
 ```
+
+## Restore a previous APNs certificate
+
+Use this when an APNs certificate with a different common name (CN) replaced the one hosts enrolled with, and Fleet rejects uploading the original. This happens when **Create a Certificate** is used instead of **Renew** in Apple Push Certificate Portal. Enrolled hosts stay bound to the original push topic, so MDM commands stay pending. Restoring the original certificate fixes this without re-enrolling hosts, which **Turn off MDM** would require.
+
+Fleet keeps replaced certificates in `mdm_config_assets` with `deleted_at` set, so the original is usually still there. Add the `-db-*` flags for your database to each command below. Replace the example `-key` in every command with your Fleet deployment's `server.private_key` (`FLEET_SERVER_PRIVATE_KEY`). Importing with a different key makes the certificate unreadable by Fleet.
+
+1. Find the push topic enrolled hosts use:
+
+   ```sql
+   SELECT topic, COUNT(*) FROM nano_enrollments WHERE enabled = 1 GROUP BY topic;
+   ```
+
+2. List stored APNs certificates, newest first:
+
+   ```sql
+   SELECT id, created_at, deleted_at, HEX(value) FROM mdm_config_assets WHERE name = 'apns_cert' ORDER BY id DESC;
+   ```
+
+3. Decrypt each candidate until the `UID` in its subject matches the original enrollment topic from step 1, and check that it hasn't expired:
+
+   If step 1 returns multiple topics, identify the original topic before proceeding. Restoring its certificate recovers hosts enrolled with that topic, but hosts enrolled with the replacement certificate will lose push delivery and must re-enroll to use the restored topic.
+
+   ```
+   go run tools/mdm/assets/main.go decrypt -key=E6Ow1t2dbKARxEF6O9GFI3DDQRMROhI8 -value=<HEX(value) from step 2> | sed 's/^Decrypted value: //' > apns_cert.pem
+   openssl x509 -in apns_cert.pem -noout -subject -enddate
+   ```
+
+   If it has expired, download a CSR from **Renew certificate** in Fleet, select **Renew** on that certificate in Apple Push Certificate Portal, and use the renewed `.pem` as `apns_cert.pem`.
+
+4. Check that the certificate matches the stored APNs key. The import doesn't check this, and a mismatch stops all pushes. Continue only if this prints `Certificate and key match.`:
+
+   ```
+   if go run tools/mdm/assets/main.go export -key=E6Ow1t2dbKARxEF6O9GFI3DDQRMROhI8 -dir=mdm_assets -name=apns_key &&
+      cert_modulus=$(openssl x509 -in apns_cert.pem -noout -modulus) &&
+      key_modulus=$(openssl rsa -in mdm_assets/apns_key.key -noout -modulus) &&
+      test -n "$cert_modulus" && test "$cert_modulus" = "$key_modulus"; then
+     echo 'Certificate and key match.'
+   else
+     echo 'Verification failed. Do not import the certificate.' >&2
+     false
+   fi
+   ```
+
+5. Import the certificate. This replaces the current one:
+
+   ```
+   go run tools/mdm/assets/main.go import -key=E6Ow1t2dbKARxEF6O9GFI3DDQRMROhI8 -name=apns_cert -value="$(cat apns_cert.pem)"
+   ```
+
+   Fleet servers start using it within 5 minutes, with no restart. A host gets its pending commands on its next push: sending it a new MDM command pushes it right away, and Fleet pushes every host that has been silent for more than a day.
+
+6. Delete `apns_cert.pem` and the `mdm_assets` directory, which holds the unencrypted APNs key.
