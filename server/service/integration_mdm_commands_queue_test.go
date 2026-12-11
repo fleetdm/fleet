@@ -552,18 +552,25 @@ func (s *integrationMDMTestSuite) TestMDMCommandResultsPayloadByRole() {
 		CommandUUID:   androidCmdUUID,
 		HostUUID:      androidHost.UUID,
 		OperationName: "operations/" + androidCmdUUID,
-		CommandType:   string(android.MDMAndroidCommandTypeReboot),
-		RawCommand:    sql.Null[string]{V: `{"type":"REBOOT"}`, Valid: true},
+		CommandType:   "CUSTOM",
+		RawCommand:    sql.Null[string]{V: `{"type":"CLEAR_APP_DATA","clearAppsDataParams":{"packageNames":["com.example.app"]}}`, Valid: true},
 		Status:        string(android.MDMAndroidCommandStatusPending),
 	}))
+	androidStatus := `"clearAppsDataStatus":{"results":{"com.example.app":{"clearingResult":"SUCCESS"}}}`
+	androidResult := `{"name":"operations/op","done":true,"metadata":{"type":"CLEAR_APP_DATA",` +
+		`"clearAppsDataParams":{"packageNames":["com.example.app"]},` + androidStatus + `}}`
+	require.NoError(t, s.ds.UpdateMDMAndroidCommandStatus(ctx, androidCmdUUID, string(android.MDMAndroidCommandStatusAcknowledged),
+		nil, nil, &androidResult))
+	androidOutcome := `{"name":"operations/op","done":true,"metadata":{"type":"CLEAR_APP_DATA",` + androidStatus + `}}`
 
 	commands := []struct{ commandUUID, hostUUID string }{
 		{macCmdUUID, macHost.UUID},
 		{winCmdUUID, winHost.UUID},
 		{androidCmdUUID, androidHost.UUID},
 	}
-	getPayloads := func() map[string][]byte {
-		payloads := make(map[string][]byte)
+	type commandResult struct{ payload, result []byte }
+	getResults := func() map[string]commandResult {
+		results := make(map[string]commandResult)
 		for _, c := range commands {
 			var byCommand, byHost getMDMCommandResultsResponse
 			s.DoJSON("GET", "/api/latest/fleet/commands/results", nil, http.StatusOK, &byCommand, "command_uuid", c.commandUUID)
@@ -572,15 +579,17 @@ func (s *integrationMDMTestSuite) TestMDMCommandResultsPayloadByRole() {
 			require.Len(t, byCommand.Results, 1, c.commandUUID)
 			require.Len(t, byHost.Results, 1, c.commandUUID)
 			require.Equal(t, byCommand.Results[0].Payload, byHost.Results[0].Payload, c.commandUUID)
-			payloads[c.commandUUID] = byCommand.Results[0].Payload
+			require.Equal(t, byCommand.Results[0].Result, byHost.Results[0].Result, c.commandUUID)
+			results[c.commandUUID] = commandResult{payload: byCommand.Results[0].Payload, result: byCommand.Results[0].Result}
 		}
-		return payloads
+		return results
 	}
 
-	adminPayloads := getPayloads()
+	adminResults := getResults()
 	for _, c := range commands {
-		require.NotEmpty(t, adminPayloads[c.commandUUID], c.commandUUID)
+		require.NotEmpty(t, adminResults[c.commandUUID].payload, c.commandUUID)
 	}
+	require.JSONEq(t, androidResult, string(adminResults[androidCmdUUID].result))
 
 	t.Cleanup(func() { s.token = s.getTestAdminToken() })
 	for _, role := range []string{fleet.RoleAdmin, fleet.RoleMaintainer, fleet.RoleObserver, fleet.RoleObserverPlus, fleet.RoleTechnician} {
@@ -594,12 +603,19 @@ func (s *integrationMDMTestSuite) TestMDMCommandResultsPayloadByRole() {
 		require.NoError(t, err)
 		s.token = s.getTestToken(user.Email, test.GoodPassword)
 
-		payloads := getPayloads()
+		results := getResults()
 		for _, c := range commands {
-			if role == fleet.RoleAdmin || role == fleet.RoleMaintainer {
-				require.Equal(t, adminPayloads[c.commandUUID], payloads[c.commandUUID], role)
-			} else {
-				require.Nil(t, payloads[c.commandUUID], role)
+			got, admin := results[c.commandUUID], adminResults[c.commandUUID]
+			switch {
+			case role == fleet.RoleAdmin || role == fleet.RoleMaintainer:
+				require.Equal(t, admin.payload, got.payload, role)
+				require.Equal(t, admin.result, got.result, role)
+			case c.commandUUID == androidCmdUUID:
+				require.Nil(t, got.payload, role)
+				require.JSONEq(t, androidOutcome, string(got.result), role)
+			default:
+				require.Nil(t, got.payload, role)
+				require.Equal(t, admin.result, got.result, role)
 			}
 		}
 	}

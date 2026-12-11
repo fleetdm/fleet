@@ -5380,7 +5380,13 @@ func TestGetMDMCommandResultsPayloadByRole(t *testing.T) {
 		return false
 	}
 
-	var platform string
+	const androidOperation = `{"name":"op","done":true,"metadata":{"type":"CLEAR_APP_DATA",
+		"clearAppsDataParams":{"packageNames":["com.example.app"]},
+		"clearAppsDataStatus":{"results":{"com.example.app":{"clearingResult":"SUCCESS"}}}}}`
+	const androidOperationOutcome = `{"name":"op","done":true,"metadata":{"type":"CLEAR_APP_DATA",
+		"clearAppsDataStatus":{"results":{"com.example.app":{"clearingResult":"SUCCESS"}}}}}`
+
+	var platform, result string
 	ds.GetMDMCommandPlatformFunc = func(ctx context.Context, commandUUID string) (string, error) {
 		return platform, nil
 	}
@@ -5391,7 +5397,7 @@ func TestGetMDMCommandResultsPayloadByRole(t *testing.T) {
 				continue
 			}
 			results = append(results, &fleet.MDMCommandResult{
-				HostUUID: u, CommandUUID: cmdUUID, Payload: []byte("payload"), Result: []byte("result"),
+				HostUUID: u, CommandUUID: cmdUUID, Payload: []byte("payload"), Result: []byte(result),
 			})
 		}
 		return results, nil
@@ -5419,11 +5425,16 @@ func TestGetMDMCommandResultsPayloadByRole(t *testing.T) {
 		for _, res := range results {
 			wantPayload, ok := wantPayloadByHost[res.HostUUID]
 			require.True(t, ok, res.HostUUID)
-			require.Equal(t, []byte("result"), res.Result, res.HostUUID)
-			if wantPayload {
+			switch {
+			case wantPayload:
 				require.Equal(t, []byte("payload"), res.Payload, res.HostUUID)
-			} else {
+				require.Equal(t, result, string(res.Result), res.HostUUID)
+			case platform == "android":
 				require.Nil(t, res.Payload, res.HostUUID)
+				require.JSONEq(t, androidOperationOutcome, string(res.Result), res.HostUUID)
+			default:
+				require.Nil(t, res.Payload, res.HostUUID)
+				require.Equal(t, result, string(res.Result), res.HostUUID)
 			}
 		}
 	}
@@ -5445,8 +5456,8 @@ func TestGetMDMCommandResultsPayloadByRole(t *testing.T) {
 		{"team technician", test.UserTeamTechnicianTeam1, map[string]bool{"host-team1": false}},
 		{"observer on one team, admin on another", test.UserTeamObserverTeam1TeamAdminTeam2, map[string]bool{"host-team1": false, "host-team2": true}},
 	}
-	for _, p := range []string{"darwin", "windows", "android"} {
-		platform = p
+	for p, r := range map[string]string{"darwin": "result", "windows": "result", "android": androidOperation} {
+		platform, result = p, r
 		for _, c := range cases {
 			userCtx := test.UserContext(ctx, c.user)
 
