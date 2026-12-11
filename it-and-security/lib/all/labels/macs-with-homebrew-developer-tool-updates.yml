@@ -1,0 +1,7 @@
+- name: Macs with Homebrew developer tool updates
+  description: |
+    Macs in this label get the "macOS - Homebrew developer tools updated" policy, which runs
+    update-homebrew-developer-tools.sh when it fails. Add hardware serials below to include a host.
+  label_membership_type: manual
+  hosts:
+    - "L4GL29N06Y" # Alex's MacBook Air

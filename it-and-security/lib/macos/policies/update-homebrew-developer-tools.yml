@@ -1,0 +1,28 @@
+# Fleet flagged known CVEs in these Homebrew formulae on 2026-12: ffmpeg 9.0.2, node 26.0.0,
+# sqlite 3.53.1, and openssl@3 3.6.4. The fixed versions weren't confirmed, so the policy passes
+# on anything newer than the flagged version. Raise the thresholds when the fixed versions are known.
+- name: macOS - Homebrew developer tools updated
+  query: |
+    SELECT 1 WHERE NOT EXISTS (
+      SELECT 1 FROM homebrew_packages
+      -- A Homebrew revision ("9.0.2_1") is compared as a 4th number, so it counts as newer than 9.0.2
+      WHERE (name = 'ffmpeg' AND version_compare(replace(version, '_', '.'), '9.0.2') <= 0)
+         OR (name = 'node' AND version_compare(replace(version, '_', '.'), '26.0.0') <= 0)
+         OR (name = 'sqlite' AND version_compare(replace(version, '_', '.'), '3.53.1') <= 0)
+         OR (name = 'openssl@3' AND version_compare(replace(version, '_', '.'), '3.6.4') <= 0)
+    );
+  critical: false
+  description: |
+    Passes when none of the Homebrew formulae ffmpeg, node, sqlite, or openssl@3 is installed,
+    or when each installed one is newer than the version Fleet flagged with known CVEs
+    (ffmpeg 9.0.2, node 26.0.0, sqlite 3.53.1, openssl@3 3.6.4). Apple's Command Line Tools
+    Python, pip, and setuptools aren't covered, and neither are Homebrew casks.
+  resolution: >-
+    Fleet updates your Homebrew formulae automatically when this policy fails. To update now, open Terminal and run
+    "brew update && brew upgrade". Restart any running node or ffmpeg processes afterwards so they use the new version.
+  platform: darwin
+  labels_include_any:
+    - Macs with Homebrew developer tool updates
+  calendar_events_enabled: false
+  run_script:
+    path: ../scripts/update-homebrew-developer-tools.sh
