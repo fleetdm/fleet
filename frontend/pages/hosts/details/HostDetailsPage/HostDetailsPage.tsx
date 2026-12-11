@@ -172,7 +172,6 @@ import CertificateDetailsModal from "../modals/CertificateDetailsModal";
 import EditHostVitalModal from "../modals/EditHostVitalModal";
 import HostOnlineHistoryModal from "../modals/HostOnlineHistoryModal";
 import InventoryVersionsModal from "../modals/InventoryVersionsModal";
-import LocationModal from "../modals/LocationModal";
 import MDMStatusModal from "../modals/MDMStatusModal";
 import VitalsModal from "../modals/VitalsModal";
 
@@ -389,10 +388,6 @@ const HostDetailsPage = ({
   const [showWipeModal, setShowWipeModal] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
   const [showUpdateEndUserModal, setShowUpdateEndUserModal] = useState(false);
-  // Undefined used to return to true after closing the lock modal
-  const [showLocationModal, setShowLocationModal] = useState<
-    boolean | undefined
-  >(false);
   const [showMDMStatusModal, setShowMDMStatusModal] = useState(
     location.query.show_mdm_status === "true"
   );
@@ -1023,10 +1018,6 @@ const HostDetailsPage = ({
   const toggleBootstrapPackageModal = useCallback(() => {
     setShowBootstrapPackageModal(!showBootstrapPackageModal);
   }, [showBootstrapPackageModal, setShowBootstrapPackageModal]);
-
-  const toggleLocationModal = useCallback(() => {
-    setShowLocationModal(!showLocationModal);
-  }, [showLocationModal, setShowLocationModal]);
 
   const toggleVitalsModal = useCallback(() => {
     setShowVitalsModal(!showVitalsModal);
@@ -2045,7 +2036,6 @@ const HostDetailsPage = ({
                   mdm={host?.mdm}
                   osUpdateMinimumVersion={host.os_update_minimum_version}
                   osUpdateDeadline={host.os_update_deadline}
-                  toggleLocationModal={toggleLocationModal}
                   toggleMDMStatusModal={toggleMDMStatusModal}
                   toggleVitalsModal={toggleVitalsModal}
                   customHostVitals={host.custom_host_vitals}
@@ -2054,6 +2044,7 @@ const HostDetailsPage = ({
                       ? setEditingCustomHostVital
                       : undefined
                   }
+                  onMyDevicePage={false}
                 />
                 <ActivityCard
                   className={
@@ -2569,12 +2560,10 @@ const HostDetailsPage = ({
               hostMdmEnrollmentStatus={host.mdm.enrollment_status}
               onSuccess={() => {
                 setHostMdmDeviceState("locking");
-                setShowLocationModal(false);
                 setShowLockHostModal(false);
               }}
               onClose={() => {
                 setShowLockHostModal(false);
-                showLocationModal === undefined && setShowLocationModal(true);
               }}
             />
           )}
@@ -2672,17 +2661,6 @@ const HostDetailsPage = ({
             onExit={() => setShowUpdateEndUserModal(false)}
           />
         )}
-        {showLocationModal && (
-          <LocationModal
-            hostGeolocation={host.geolocation}
-            onExit={toggleLocationModal}
-            iosOrIpadosDetails={{
-              isIosOrIpadosHost,
-              hostMdmDeviceStatus,
-            }}
-            detailsUpdatedAt={host.detail_updated_at}
-          />
-        )}
         {showVitalsModal && (
           <VitalsModal
             host={host}
@@ -2691,12 +2669,12 @@ const HostDetailsPage = ({
             mdm={host?.mdm}
             osUpdateMinimumVersion={host.os_update_minimum_version}
             osUpdateDeadline={host.os_update_deadline}
-            toggleLocationModal={toggleLocationModal}
             toggleMDMStatusModal={toggleMDMStatusModal}
             customHostVitals={host.custom_host_vitals}
             onEditCustomHostVital={
               canEditCustomHostVitals ? setEditingCustomHostVital : undefined
             }
+            onMyDevicePage={false}
             onExit={toggleVitalsModal}
           />
         )}

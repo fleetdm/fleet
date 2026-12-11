@@ -221,9 +221,10 @@ type GitOpsControls struct {
 	AndroidSettings                any `json:"android_settings"`
 	LinuxSettings                  any `json:"linux_settings"`
 
-	AppleRequireHardwareAttestation  any `json:"apple_require_hardware_attestation"`
-	OnlyAllowAppleBusinessEnrollment any `json:"only_allow_apple_business_enrollment"`
-	EnableProfileValidation          any `json:"enable_profile_validation"`
+	AppleRequireHardwareAttestation     any `json:"apple_require_hardware_attestation"`
+	OnlyAllowAppleBusinessEnrollment    any `json:"only_allow_apple_business_enrollment"`
+	OnlyAllowAndroidZeroTouchEnrollment any `json:"only_allow_android_zero_touch_enrollment"`
+	EnableProfileValidation             any `json:"enable_profile_validation"`
 
 	EnableDiskEncryption       any              `json:"enable_disk_encryption"`
 	EnableRecoveryLockPassword any              `json:"macos_recovery_lock_password_enabled" removedkey:"enable_recovery_lock_password"`
@@ -244,7 +245,8 @@ func (c GitOpsControls) Set() bool {
 		c.AppleRequireHardwareAttestation != nil || c.EnableTurnOnWindowsMDMManually != nil ||
 		c.WindowsEntraTenantIDs != nil || c.WindowsEntraClientIDs != nil || c.RequireBitLockerPIN != nil ||
 		c.AppleAccountProvisioning != nil ||
-		c.OnlyAllowAppleBusinessEnrollment != nil || c.EnableProfileValidation != nil ||
+		c.OnlyAllowAppleBusinessEnrollment != nil || c.OnlyAllowAndroidZeroTouchEnrollment != nil ||
+		c.EnableProfileValidation != nil ||
 		c.NameTemplate != nil || c.LinuxSettings != nil
 }
 
@@ -1394,9 +1396,10 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 	controlsFilePath := yamlFilename
 	multiError = multierror.Append(multiError, processControlsPathIfNeeded(controlsTop, result, &controlsFilePath)...)
 
-	// apple_account_provisioning and enable_profile_validation are global-only MDM
-	// settings (they map to global AppConfig.MDM). Reject them in a specific team's
-	// file; they belong in the global configuration (or the no-team/unassigned file).
+	// apple_account_provisioning, enable_profile_validation and
+	// only_allow_android_zero_touch_enrollment are global-only MDM settings (they
+	// map to global AppConfig.MDM). Reject them in a specific team's file; they
+	// belong in the global configuration (or the no-team/unassigned file).
 	// Checked after path resolution, so a referenced controls file can't bypass it.
 	if !result.global() && !result.IsNoTeam() && !result.IsUnassignedTeam() {
 		if result.Controls.AppleAccountProvisioning != nil {
@@ -1407,6 +1410,11 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 		if result.Controls.EnableProfileValidation != nil {
 			multiError = multierror.Append(multiError, fmt.Errorf(
 				"%s: enable_profile_validation can only be configured in the global configuration, not for a specific fleet", yamlFilename,
+			))
+		}
+		if result.Controls.OnlyAllowAndroidZeroTouchEnrollment != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf(
+				"%s: only_allow_android_zero_touch_enrollment can only be configured in the global configuration, not for a specific fleet", yamlFilename,
 			))
 		}
 	}

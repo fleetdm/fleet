@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.1.7-1",
+      "version": "2.2.0-1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.github.xor-gate.syncthing-macosx';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.github.xor-gate.syncthing-macosx' AND version_compare(bundle_short_version, '2.1.7-1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.github.xor-gate.syncthing-macosx' AND version_compare(bundle_short_version, '2.2.0-1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.github.xor-gate.syncthing-macosx' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/syncthing/syncthing-macos/releases/download/v2.1.7-1/Syncthing-2.1.7-1.dmg",
+      "installer_url": "https://github.com/syncthing/syncthing-macos/releases/download/v2.2.0-1/Syncthing-2.2.0-1.dmg",
       "install_script_ref": "4f69aba9",
       "uninstall_script_ref": "4b00c4ba",
-      "sha256": "308e3d085a523bff123edeaa83d955aa066898f6efe57c5680761a9f557bc5f1",
+      "sha256": "a67d6e753a40476c6aa8a3a2c95102082ff11e393a889a303c885d19b17d80fc",
       "default_categories": [
         "Productivity"
       ]

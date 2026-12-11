@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.0.4",
+      "version": "5.0.5",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'pl.maketheweb.cleanshotx';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'pl.maketheweb.cleanshotx' AND version_compare(bundle_short_version, '5.0.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'pl.maketheweb.cleanshotx' AND version_compare(bundle_short_version, '5.0.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'pl.maketheweb.cleanshotx' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://updates.getcleanshot.com/v3/CleanShot-X-5.0.4.dmg",
+      "installer_url": "https://updates.getcleanshot.com/v3/CleanShot-X-5.0.5.dmg",
       "install_script_ref": "0ea7efcf",
       "uninstall_script_ref": "3a7cea41",
-      "sha256": "6c185fa72f1b3c9c0523667c5092d123b1580b94d6f29b24421eb7286eceef77",
+      "sha256": "81f85cd85f4deccc1edf2f9172a85b31f9c62e69811887139cf84cbdb41544ad",
       "default_categories": [
         "Productivity"
       ]

@@ -306,11 +306,24 @@ export interface IPolicyHostResponse {
   status?: string;
 }
 
+export const LocationSource = {
+  Device: "device",
+  PublicIp: "public_ip",
+} as const;
+export type LocationSource = typeof LocationSource[keyof typeof LocationSource];
+
+export const GeometryType = {
+  Point: "Point",
+} as const;
+export type GeometryType = typeof GeometryType[keyof typeof GeometryType];
+
 export interface IGeoLocation {
+  source: LocationSource;
   country_iso: string;
   city_name: string;
+  region_iso?: string;
   geometry?: {
-    type: string;
+    type: GeometryType;
     coordinates: number[];
   };
 }
@@ -642,6 +655,11 @@ export interface IHost {
   api_level?: number;
   security_posture_details?: IHostMdmAndroidPostureDetail[];
   telephony_infos?: IHostMdmAndroidTelephonyInfo[];
+  /** Reported by the Fleet Android agent, for company-owned and personal
+   * hosts alike. An empty carrier means the device has no SIM. */
+  is_roaming?: boolean;
+  carrier?: string;
+  agent_vitals_reported_at?: string;
 }
 
 /*

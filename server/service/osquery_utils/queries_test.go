@@ -1779,6 +1779,50 @@ func TestDirectIngestChromeProfiles(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, ds.ReplaceHostDeviceMappingFuncInvoked)
+
+	t.Run("over the per-host limit", func(t *testing.T) {
+		var got []*fleet.HostDeviceMapping
+		ds.ReplaceHostDeviceMappingFunc = func(ctx context.Context, hostID uint, mapping []*fleet.HostDeviceMapping, source string) error {
+			got = mapping
+			return nil
+		}
+
+		// Every email is reported twice, so the limit must count distinct emails.
+		var rows []map[string]string
+		for i := range maxChromeProfileEmailsPerHost + 50 {
+			email := fmt.Sprintf("user%04d@example.com", i)
+			rows = append(rows, map[string]string{"email": email}, map[string]string{"email": email})
+		}
+		require.NoError(t, directIngestChromeProfiles(t.Context(), slog.New(slog.DiscardHandler), &host, ds, rows))
+
+		require.Len(t, got, maxChromeProfileEmailsPerHost)
+		for i, m := range got {
+			assert.Equal(t, fmt.Sprintf("user%04d@example.com", i), m.Email)
+			assert.Equal(t, host.ID, m.HostID)
+			assert.Equal(t, fleet.DeviceMappingGoogleChromeProfiles, m.Source)
+		}
+	})
+
+	t.Run("over the email length limit", func(t *testing.T) {
+		var got []*fleet.HostDeviceMapping
+		ds.ReplaceHostDeviceMappingFunc = func(ctx context.Context, hostID uint, mapping []*fleet.HostDeviceMapping, source string) error {
+			got = mapping
+			return nil
+		}
+
+		// The column limit is in characters, so a multi-byte email of exactly 255 characters fits.
+		maxLengthMultiByte := strings.Repeat("é", maxHostEmailLength-len("@example.com")) + "@example.com"
+		tooLong := strings.Repeat("a", maxHostEmailLength+1-len("@example.com")) + "@example.com"
+		require.NoError(t, directIngestChromeProfiles(t.Context(), slog.New(slog.DiscardHandler), &host, ds, []map[string]string{
+			{"email": tooLong},
+			{"email": "test@example.com"},
+			{"email": maxLengthMultiByte},
+		}))
+
+		require.Len(t, got, 2)
+		assert.Equal(t, "test@example.com", got[0].Email)
+		assert.Equal(t, maxLengthMultiByte, got[1].Email)
+	})
 }
 
 func TestDirectIngestBattery(t *testing.T) {

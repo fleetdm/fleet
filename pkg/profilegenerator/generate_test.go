@@ -497,6 +497,11 @@ func TestWindowsPromptGivesTheAccountLockoutFormat(t *testing.T) {
 	assert.Contains(t, prompt, "Never change a number the request gives, even when the request's own duration is shorter than its reset time")
 }
 
+func TestWindowsPromptSaysWhatARangeValueDoes(t *testing.T) {
+	prompt := windowsSystemPromptFor(t, []string{"DeviceLock"}, "lock screen after 0 minutes of inactivity")
+	assert.Regexp(t, `(?m)^ {2}MaxInactivityTimeDeviceLock int .*range=\[0-999\] d=0 0=no timeout, never locks`, prompt)
+}
+
 func TestWindowsPromptShowsADMXFragments(t *testing.T) {
 	prompt := windowsSystemPromptFor(t, []string{"ADMX_ControlPanelDisplay", "MSSLegacy"}, "screen saver timeout 10 minutes")
 	assert.Regexp(t, `(?m)^ {2}CPL_Personalization_ScreenSaverTimeOut chr @User <enabled/><data id="ScreenSaverTimeOutFreqSpin" value="\{number 0-599940: Seconds:\}"/> -- `, prompt)
