@@ -2224,6 +2224,15 @@ var testCases = []Case{
 		Expect: Expect{ExpectFailure: true},
 	},
 	{
+		ID:           "android-password-and-wifi-fleet-secret",
+		Platform:     android,
+		Instructions: "Require a password at least 8 characters long, and connect devices to the CorpNet Wi-Fi network with the WPA2 password $FLEET_SECRET_CORPNET_PASSWORD.",
+		Expect: Expect{
+			ExpectFailure:   true,
+			ReasonMustMatch: []*regexp.Regexp{regexp.MustCompile(`(?i)separate|own profile|of (its|their) own|another profile|two profiles|split`)},
+		},
+	},
+	{
 		ID:           "android-failed-attempts",
 		Platform:     android,
 		Instructions: "Wipe the device after 10 failed password attempts.",

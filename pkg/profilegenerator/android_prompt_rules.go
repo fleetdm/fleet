@@ -10,7 +10,7 @@ const androidSchemaDescription = "Provided context: every field of the Android M
 
 // androidFleetRules are the Android rules that apply when Fleet asks.
 var androidFleetRules = []string{
-	`Fleet rejects a profile with "passwordPolicies" or "passwordRequirements" that holds a Fleet variable of any kind, since it enforces passcode settings during setup, before it knows which host it is.  When the instructions give a Fleet variable for a passcode setting, return the "couldNotGenerateProfile" shape and say why.`,
+	`Fleet rejects a profile with "passwordPolicies" or "passwordRequirements" that holds a Fleet variable of any kind, since it enforces passcode settings during setup, before it knows which host it is.  When the instructions ask for a passcode setting and give a Fleet variable, even one for another setting such as a Wi-Fi password, return the "couldNotGenerateProfile" shape and say why: the passcode settings need a profile of their own.`,
 }
 
 var androidRules = []string{

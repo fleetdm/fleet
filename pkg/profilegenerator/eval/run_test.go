@@ -223,7 +223,7 @@ func TestRunReportsLatencyAndTokens(t *testing.T) {
 	summary, output := runCases(t, client, []Case{cameraCase}, Options{Repeats: 2, Usage: client, Label: "openai: low small, high big"})
 	assert.Len(t, summary.Latencies["mobileconfig"], 2)
 	assert.Zero(t, summary.OverBudget)
-	for _, want := range []string{"  openai: low small, high big\n", "p50", "p95", "Latency of all 2 runs", "0 over the 1m0s budget", "claude-sonnet-5-5: requests 4"} {
+	for _, want := range []string{"  openai: low small, high big\n", "p50", "p95", "Latency of the 2 runs without an error", "0 over the 1m0s budget", "claude-sonnet-5-5: requests 4"} {
 		assert.Contains(t, output, want)
 	}
 

@@ -436,7 +436,7 @@ func writeSummary(opts Options, summary Summary) {
 		}
 	}
 	if all := slices.Concat(slices.Collect(maps.Values(summary.Latencies))...); len(all) > 0 {
-		fmt.Fprintf(w, "\n  Latency of all %d runs: p50 %s, p95 %s, max %s", len(all), roundForSummary(percentile(all, 0.5)), roundForSummary(percentile(all, 0.95)), roundForSummary(slices.Max(all)))
+		fmt.Fprintf(w, "\n  Latency of the %d runs without an error: p50 %s, p95 %s, max %s", len(all), roundForSummary(percentile(all, 0.5)), roundForSummary(percentile(all, 0.95)), roundForSummary(slices.Max(all)))
 		if !opts.Naming && !opts.RoutingOnly {
 			fmt.Fprintf(w, "; %d over the %s budget", summary.OverBudget, opts.LatencyBudget)
 		}
