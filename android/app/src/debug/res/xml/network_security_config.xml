@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only: lets the emulator reach a local Fleet server over HTTP. 10.0.2.2 is the
-     emulator's address for the host machine. Release builds keep Android's HTTPS-only default. -->
+<!-- Debug builds only: lets the emulator reach a local Fleet server, which it does as localhost through
+     adb reverse. Trusts the dev server's certificate (a copy of tools/osquery/fleet.crt, which covers localhost),
+     so a default fleet serve works over HTTPS, and allows plain HTTP for a server started without TLS.
+     Release builds keep Android's defaults. -->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">10.0.2.2</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <trust-anchors>
+            <certificates src="@raw/fleet_dev_cert" />
+            <certificates src="system" />
+        </trust-anchors>
     </domain-config>
 </network-security-config>

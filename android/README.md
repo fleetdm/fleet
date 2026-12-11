@@ -263,14 +263,14 @@ docker run -p 8080:8080 \
 
 - The enrollment values AMAPI normally delivers through managed configuration are set by an instrumented test (`DeviceVitalsEmulatorTest`).
 - Fleet can't create an Android host outside AMAPI, so the script inserts one into Fleet's database. Use it only against a development database.
-- Debug builds allow plain HTTP to `10.0.2.2`, the emulator's address for this machine (`src/debug/res/xml/network_security_config.xml`).
+- The emulator reaches Fleet as `localhost` through `adb reverse`. Debug builds trust the dev server's certificate (a copy of `tools/osquery/fleet.crt`), so the default `fleet serve` works over HTTPS, and they allow plain HTTP to `localhost` (`src/debug/res/xml/network_security_config.xml`).
 
 ```bash
 # Automated run: boots the emulator headless, checks roaming off, on and off again, then cleans up.
-scripts/emulator-vitals-test.sh --fleet-url http://localhost:8080 --api-token <admin API token>
+scripts/emulator-vitals-test.sh --fleet-url https://localhost:8080 --api-token <admin API token>
 
 # Manual testing: boots with a window and stops once the agent is enrolled.
-scripts/emulator-vitals-test.sh --fleet-url http://localhost:8080 --api-token <admin API token> --ui
+scripts/emulator-vitals-test.sh --fleet-url https://localhost:8080 --api-token <admin API token> --ui
 scripts/emulator-vitals-test.sh roaming on     # or off
 scripts/emulator-vitals-test.sh --down         # deletes the host, and stops the emulator if the script started it
 ```

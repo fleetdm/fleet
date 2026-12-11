@@ -6,8 +6,9 @@
 #   emulator-vitals-test.sh --fleet-url URL --api-token TOKEN [--mysql-db NAME] [--ui] [--avd NAME]
 #   emulator-vitals-test.sh --down
 #
-# --fleet-url   The Fleet server as this machine reaches it, e.g. http://localhost:8080. The emulator reaches
-#               the same server through 10.0.2.2.
+# --fleet-url   The Fleet server on this machine, e.g. https://localhost:8080. The emulator reaches it as
+#               localhost through adb reverse. Debug builds trust the dev server's certificate
+#               (tools/osquery/fleet.crt), so the default fleet serve works over HTTPS; plain HTTP works too.
 # --api-token   An admin API token, used to read the enroll secret and the host, and to delete the host.
 # --mysql-db    Fleet's MySQL database (default: fleet). Outside AMAPI, Fleet can't create an Android host,
 #               so the script inserts one. Dev databases only. Other mysql settings come from MYSQL_ARGS
@@ -65,9 +66,31 @@ set_roaming() {
 	log "roaming $1"
 }
 
+# Trusts the dev server's certificate for a local HTTPS server, as the debug build does.
+curl_fleet() {
+	case "$FLEET_URL" in
+	https://localhost[:/]* | https://localhost | https://127.0.0.1*)
+		curl --cacert "$ANDROID_DIR/app/src/debug/res/raw/fleet_dev_cert.crt" "$@"
+		;;
+	*) curl "$@" ;;
+	esac
+}
+
 fleet_api() {
 	local method="$1" path="$2"
-	curl -fsS -X "$method" -H "Authorization: Bearer $API_TOKEN" "$FLEET_URL$path"
+	curl_fleet -fsS -X "$method" -H "Authorization: Bearer $API_TOKEN" "$FLEET_URL$path"
+}
+
+fleet_port() {
+	local port
+	port="$(printf '%s' "$FLEET_URL" | sed -E 's#^https?://[^/:]+:?([0-9]*).*#\1#')"
+	if [ -n "$port" ]; then
+		echo "$port"
+	elif [ "${FLEET_URL#https:}" != "$FLEET_URL" ]; then
+		echo 443
+	else
+		echo 80
+	fi
 }
 
 down() {
@@ -75,10 +98,16 @@ down() {
 	# shellcheck disable=SC1090
 	. "$STATE_FILE"
 	if [ -n "${HOST_ID:-}" ]; then
-		fleet_api DELETE "/api/latest/fleet/hosts/$HOST_ID" >/dev/null ||
-			die "couldn't delete host $HOST_ID; run --down again, or delete $STATE_FILE if the host is already gone"
-		log "deleted host $HOST_ID"
+		local status
+		status="$(curl_fleet -sS -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: Bearer $API_TOKEN" \
+			"$FLEET_URL/api/latest/fleet/hosts/$HOST_ID")" || status="no response"
+		case "$status" in
+		2??) log "deleted host $HOST_ID" ;;
+		404) log "host $HOST_ID was already deleted" ;;
+		*) die "couldn't delete host $HOST_ID ($status); run --down again" ;;
+		esac
 	fi
+	adb reverse --remove "tcp:$(fleet_port)" >/dev/null 2>&1 || true
 	if [ "${STARTED_EMULATOR:-false}" = true ]; then
 		adb emu kill >/dev/null 2>&1 && log "stopped the emulator"
 	fi
@@ -155,8 +184,10 @@ wait_for_roaming() {
 
 enroll_and_report() {
 	local expect_roaming="$1"
-	local device_url
-	device_url="$(printf '%s' "$FLEET_URL" | sed -E 's#^(https?://)[^/:]+#\110.0.2.2#')"
+	local port device_url
+	port="$(fleet_port)"
+	adb reverse "tcp:$port" "tcp:$port" >/dev/null
+	device_url="$(printf '%s' "$FLEET_URL" | sed -E 's#^(https?://)[^/:]+(:[0-9]+)?#\1localhost:'"$port"'#')"
 	log "running the instrumented test against $device_url"
 	local output
 	output="$(adb shell am instrument -w \
