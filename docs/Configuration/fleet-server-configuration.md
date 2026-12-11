@@ -3798,6 +3798,220 @@ Set this to `true` to accept the static challenge and make the manual enrollment
     apple_scep_static_challenge_enabled: false
   ```
 
+### mdm.apple_ca_signer
+
+Where the private key of the certificate authority (CA) that issues Apple MDM identity certificates lives. Devices get these certificates when they enroll, over ACME or SCEP, and present them on every check-in.
+
+- `database` (default): the CA that Fleet generates and stores, encrypted, in its database when Apple MDM is turned on.
+- `aws_kms`: an AWS KMS asymmetric key with key usage `SIGN_VERIFY`, set with `mdm.apple_ca_kms_key_arn`, and its CA certificate, set with `mdm.apple_ca_cert` or `mdm.apple_ca_cert_bytes`. Fleet signs with `kms:Sign` and never sees the private key. RSA (`RSA_2048`, `RSA_3072`, `RSA_4096`) and elliptic curve (`ECC_NIST_P256`, `ECC_NIST_P384`, `ECC_NIST_P521`) keys are supported. The setting is per Fleet instance, so each region of a multi-region deployment can use its own regional key.
+
+With `aws_kms`, Fleet still trusts identity certificates issued by the CA stored in its database, so devices that are already enrolled keep checking in and move to the new CA when they renew their certificate over ACME (which needs SCEP turned off, below). The CA stored in the database is also still used to encrypt and decrypt escrowed secrets, such as FileVault recovery keys.
+
+SCEP enrollment of MDM identities requires an RSA CA whose private key Fleet holds, because SCEP requests are encrypted to the CA. With `aws_kms`, or a CA stored in the database that doesn't have an RSA key, Fleet refuses SCEP enrollment and SCEP certificate renewals with an error. This setting doesn't change which enrollment profiles Fleet sends, so SCEP has to be turned off in Fleet's settings, by turning on both [`apple_require_hardware_attestation` and `only_allow_apple_business_enrollment`](https://fleetdm.com/docs/configuration/yaml-files#controls) (`mdm.apple_require_hardware_attestation` and `mdm.only_allow_apple_business_enrollment` in the REST API). Hosts then enroll only with automatic enrollment, and enroll and renew with ACME: manual, over-the-air and account-driven user enrollment are blocked, and hosts that can't use ACME (such as Intel Macs) or aren't in Apple Business can't enroll or renew. Otherwise Fleet still sends SCEP enrollment profiles and SCEP renewals, which fail, and it logs a warning at startup that names these settings.
+
+The IAM role Fleet runs with needs `kms:GetPublicKey` and `kms:Sign` on the key. At startup, Fleet calls `kms:GetPublicKey` and makes one test signature with `kms:Sign`, and fails to start if the key can't be used, can't sign or doesn't match the certificate. An expired or not yet valid CA certificate only logs an error, and one that expires within 30 days logs a warning, so that the rest of Fleet keeps working.
+
+- Default value: `database`
+- Environment variable: `FLEET_MDM_APPLE_CA_SIGNER`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_ca_signer: aws_kms
+  ```
+
+### mdm.apple_ca_kms_key_arn
+
+The ARN of the AWS KMS key of the Apple MDM CA, when `mdm.apple_ca_signer` is `aws_kms`. Fleet uses the key's region from the ARN, and the default AWS credentials chain, or the role set with `mdm.apple_kms_sts_assume_role_arn`. An alias ARN is resolved to its key once, at startup: Fleet keeps signing with that key until it restarts, even if the alias is moved to another key.
+
+- Default value: `""`
+- Environment variable: `FLEET_MDM_APPLE_CA_KMS_KEY_ARN`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_ca_kms_key_arn: arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
+  ```
+
+### mdm.apple_ca_cert
+
+The path to the CA certificate of the AWS KMS key, PEM-encoded, when `mdm.apple_ca_signer` is `aws_kms`. It must contain only that certificate, and its public key must be the KMS key's public key. The CA can be a root or an intermediate CA. If the certificate has a key usage, it must include certificate signing. Only one of `mdm.apple_ca_cert` and `mdm.apple_ca_cert_bytes` can be set.
+
+- Default value: `""`
+- Environment variable: `FLEET_MDM_APPLE_CA_CERT`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_ca_cert: /path/to/apple-mdm-ca.pem
+  ```
+
+### mdm.apple_ca_cert_bytes
+
+The content of `mdm.apple_ca_cert`.
+
+- Default value: `""`
+- Environment variable: `FLEET_MDM_APPLE_CA_CERT_BYTES`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_ca_cert_bytes: |
+      -----BEGIN CERTIFICATE-----
+      ... PEM-encoded content ...
+      -----END CERTIFICATE-----
+  ```
+
+### mdm.apple_profile_signer
+
+The private key that signs the configuration profiles Fleet sends to Apple devices, with the same values as `mdm.apple_ca_signer`. By default, profiles are signed by the Apple MDM CA.
+
+This setting is there for OS versions that might not accept profiles signed with an elliptic curve (ECDSA) key: if the Apple MDM CA has an ECDSA key, set it to `database` to keep signing profiles with the RSA CA stored in Fleet's database, or to `aws_kms` with an RSA key in `mdm.apple_profile_signer_kms_key_arn`.
+
+- Default value: `""` (the `mdm.apple_ca_signer` CA)
+- Environment variable: `FLEET_MDM_APPLE_PROFILE_SIGNER`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_profile_signer: database
+  ```
+
+### mdm.apple_profile_signer_kms_key_arn
+
+The ARN of the AWS KMS key that signs configuration profiles, when `mdm.apple_profile_signer` is `aws_kms`. An alias ARN is resolved to its key once, at startup, as for `mdm.apple_ca_kms_key_arn`.
+
+- Default value: `""`
+- Environment variable: `FLEET_MDM_APPLE_PROFILE_SIGNER_KMS_KEY_ARN`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_profile_signer_kms_key_arn: arn:aws:kms:us-east-1:111122223333:key/abcd1234-12ab-34cd-56ef-1234567890ab
+  ```
+
+### mdm.apple_profile_signer_cert
+
+The path to the certificate of the profile signing KMS key, PEM-encoded, when `mdm.apple_profile_signer` is `aws_kms`. It must contain only that certificate, and its public key must be the KMS key's public key. Use `mdm.apple_profile_signer_cert_bytes` to set the content instead. At startup, an expired or not yet valid certificate only logs an error, and one that expires within 30 days logs a warning.
+
+It's an end-entity signing certificate, which doesn't have to be a CA certificate: if it has a key usage, it must include digital signature, and if it has an extended key usage, it must include email protection (or any). Only this certificate is included in signed profiles, not the CAs that issued it. A CA certificate also works, as when profiles are signed by the Apple MDM CA.
+
+- Default value: `""`
+- Environment variables: `FLEET_MDM_APPLE_PROFILE_SIGNER_CERT`, `FLEET_MDM_APPLE_PROFILE_SIGNER_CERT_BYTES`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_profile_signer_cert: /path/to/profile-signer.pem
+  ```
+
+### mdm.apple_kms_sts_assume_role_arn
+
+Optionally, the ARN of an AWS IAM role to assume to use the AWS KMS keys of `mdm.apple_ca_signer`, `mdm.apple_profile_signer` and `mdm.apple_apns_signer`.
+
+- Default value: `""`
+- Environment variable: `FLEET_MDM_APPLE_KMS_STS_ASSUME_ROLE_ARN`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_kms_sts_assume_role_arn: arn:aws:iam::111122223333:role/fleet-apple-mdm-ca
+  ```
+
+### mdm.apple_kms_sts_external_id
+
+Optionally, the AWS Security Token Service (STS) external ID to use with `mdm.apple_kms_sts_assume_role_arn`.
+
+- Default value: `""`
+- Environment variable: `FLEET_MDM_APPLE_KMS_STS_EXTERNAL_ID`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_kms_sts_external_id: your_unique_id
+  ```
+
+### mdm.apple_additional_trusted_ca_certs
+
+The path to one or more PEM-encoded CA certificates that Fleet also trusts to have issued the identity certificates of Apple devices checking in, in addition to the CA stored in its database and the `mdm.apple_ca_signer` CA. Use it to rotate the Apple MDM CA without re-enrolling devices: keep trusting the previous CA here until every device has renewed its certificate with the new one.
+
+A device's certificate must be issued directly by one of these CAs, so list the issuing CAs themselves rather than the root they chain to. If a certificate has a key usage, it must include certificate signing. Fleet's other checks of the certificate, such as matching it to the device's enrollment, still apply. Use `mdm.apple_additional_trusted_ca_certs_bytes` to set the content instead.
+
+- Default value: `""`
+- Environment variables: `FLEET_MDM_APPLE_ADDITIONAL_TRUSTED_CA_CERTS`, `FLEET_MDM_APPLE_ADDITIONAL_TRUSTED_CA_CERTS_BYTES`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_additional_trusted_ca_certs_bytes: |
+      -----BEGIN CERTIFICATE-----
+      ... previous Apple MDM CA ...
+      -----END CERTIFICATE-----
+      -----BEGIN CERTIFICATE-----
+      ... another issuing CA ...
+      -----END CERTIFICATE-----
+  ```
+
+### mdm.apple_apns_signer
+
+Where the private key of the Apple Push Notification service (APNs) certificate lives. Fleet uses this certificate to connect to APNs and wake Apple devices up to check in.
+
+- `database` (default): the certificate and key stored, encrypted, in Fleet's database, set up by downloading a certificate signing request (CSR) from Fleet and uploading the certificate from Apple Push Certificates Portal.
+- `aws_kms`: an AWS KMS asymmetric key with key usage `SIGN_VERIFY`, set with `mdm.apple_apns_signer_kms_key_arn`, and the push certificate Apple issued for it, set with `mdm.apple_apns_signer_cert` or `mdm.apple_apns_signer_cert_bytes`. Fleet signs the TLS handshake with APNs through `kms:Sign` and never sees the private key. The key must be `RSA_2048`, the only key Apple Push Certificates Portal accepts. Because no Fleet instance can copy the key, several Fleet instances (for example one per environment or region) can share one push certificate and topic.
+
+With `aws_kms`, the push certificate is managed outside Fleet:
+
+- Requesting a CSR (`GET /api/v1/fleet/mdm/apple/request_csr`, `fleetctl generate mdm-apple`), uploading an APNs certificate (`POST /api/v1/fleet/mdm/apple/apns_certificate`) and turning off Apple MDM (`DELETE /api/v1/fleet/mdm/apple/apns_certificate`) return a `400` error. The settings page shows the certificate and its renewal date without the **Renew certificate** and **Turn off MDM** buttons.
+- To renew, renew the certificate in Apple Push Certificates Portal (with **Renew**, so the topic stays the same) and restart Fleet with the new certificate. Fleet reads the certificate once, at startup.
+- Fleet creates the Apple MDM certificate authority (CA) stored in its database at startup if it doesn't exist yet, since the CSR download that creates it with `database` is turned off. That CA still encrypts and decrypts escrowed secrets, such as FileVault recovery keys, and is the default `mdm.apple_ca_signer`.
+- The deprecated `mdm.apple_apns_cert`, `mdm.apple_apns_cert_bytes`, `mdm.apple_apns_key` and `mdm.apple_apns_key_bytes` settings can't be set, and `mdm.apple_scep_cert` and `mdm.apple_scep_key` can be set on their own.
+- A push certificate stored in the database by an earlier `database` setup is ignored. Fleet logs an error at startup if its topic differs from the configured certificate's, because devices enrolled with that topic don't receive pushes. If its topic is the configured one, Fleet logs a warning: the key stored with it is a second, exportable copy of the push identity, which is used again if `mdm.apple_apns_signer` is set back to `database`. Delete it, including soft-deleted copies, with `DELETE FROM mdm_config_assets WHERE name IN ('apns_cert', 'apns_key');`.
+
+At startup, Fleet fails to start if the key can't be used, isn't an RSA signing key, doesn't match the certificate, or can't sign (it makes one test signature, so a missing `kms:Sign` permission shows up before the first push), or if the certificate has no APNs topic. An expired certificate only logs an error, and one that expires within 30 days logs a warning, so that the rest of Fleet keeps working. Each new connection to APNs makes one `kms:Sign` call; connections are long-lived, so this is rare.
+
+The IAM role Fleet runs with needs `kms:GetPublicKey` and `kms:Sign` on the key. If the key policy limits `kms:SigningAlgorithm`, it must allow `RSASSA_PSS_SHA_256`, which the startup test signature and TLS 1.3 use, and the algorithms a TLS 1.2 handshake may negotiate, such as `RSASSA_PKCS1_V1_5_SHA_256`. If `kms:Sign` fails during a push, the error, which names the key and the role, is logged and the push fails with a generic error.
+
+Every Fleet instance that shares a database must use the same value, and all of them must be built with support for it: a Fleet server without this setting that starts against a database set up with `aws_kms` turns Apple MDM off (it finds no push certificate in the database) until a server with `aws_kms` restarts.
+
+To check a new key and certificate against Apple before using them, open a TLS connection to `api.push.apple.com` with them and send a push to a device token of 64 zeros, `POST https://api.push.apple.com/3/device/0000000000000000000000000000000000000000000000000000000000000000` with the header `apns-topic: <topic>`. A `400` response with the reason `BadDeviceToken` means Apple accepted the certificate and the KMS signature. A TLS error or a `403` means it didn't. Then enroll a test device and send it a command to check that a real push wakes it up.
+
+- Default value: `database`
+- Environment variable: `FLEET_MDM_APPLE_APNS_SIGNER`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_apns_signer: aws_kms
+  ```
+
+### mdm.apple_apns_signer_kms_key_arn
+
+The ARN of the AWS KMS key of the APNs certificate, when `mdm.apple_apns_signer` is `aws_kms`. Fleet uses the key's region from the ARN, so each region of a multi-region deployment can use its own replica of a multi-region key, and the default AWS credentials chain, or the role set with `mdm.apple_kms_sts_assume_role_arn`. An alias ARN is resolved to its key once, at startup, as for `mdm.apple_ca_kms_key_arn`.
+
+- Default value: `""`
+- Environment variable: `FLEET_MDM_APPLE_APNS_SIGNER_KMS_KEY_ARN`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_apns_signer_kms_key_arn: arn:aws:kms:us-east-1:111122223333:key/mrk-1234abcd12ab34cd56ef1234567890ab
+  ```
+
+### mdm.apple_apns_signer_cert
+
+The path to the APNs certificate issued by Apple for the KMS key, PEM-encoded, when `mdm.apple_apns_signer` is `aws_kms`. It must contain only that certificate (not a CA certificate), its public key must be the KMS key's public key, and its subject must have the APNs topic (`com.apple.mgmt.External.<uuid>`). Only one of `mdm.apple_apns_signer_cert` and `mdm.apple_apns_signer_cert_bytes` can be set.
+
+- Default value: `""`
+- Environment variable: `FLEET_MDM_APPLE_APNS_SIGNER_CERT`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_apns_signer_cert: /path/to/apns-push-cert.pem
+  ```
+
+### mdm.apple_apns_signer_cert_bytes
+
+The content of `mdm.apple_apns_signer_cert`.
+
+- Default value: `""`
+- Environment variable: `FLEET_MDM_APPLE_APNS_SIGNER_CERT_BYTES`
+- Config file format:
+  ```yaml
+  mdm:
+    apple_apns_signer_cert_bytes: |
+      -----BEGIN CERTIFICATE-----
+      ... PEM-encoded content ...
+      -----END CERTIFICATE-----
+  ```
+
 ### mdm.apple_dep_sync_periodicity
 
 The duration between DEP device syncing (fetching and setting of DEP profiles). Only relevant if Apple Business (AB) is configured.
@@ -4057,7 +4271,7 @@ See the [Custom disk encryption profiles guide](https://fleetdm.com/guides/custo
 
 ### mdm.allow_all_declarations
 
-> Enable this feature flag to deploy any device-scoped, configuration [declaration (DDM profile)](https://developer.apple.com/documentation/devicemanagement/devicemanagement-declarations) with Fleet. Assets and user-scoped declarations are [coming in Fleet 4.90](https://github.com/fleetdm/fleet/issues/38986). At the same time, Fleet will enable this feature flag out-of-the-box. Custom activations require [`mdm.allow_custom_activations`](#mdm-allow-custom-activations).
+> Enable this feature flag to deploy any device-scoped, configuration [declaration (DDM profile)](https://developer.apple.com/documentation/devicemanagement/devicemanagement-declarations) with Fleet. Assets and user-scoped declarations are [coming in Fleet 4.90](https://github.com/fleetdm/fleet/issues/38986). At the same time, Fleet will enable this feature flag out-of-the-box. Custom activations require `mdm.allow_custom_activations`.
 
 If disabled (default), Fleet doesn't allow [these configurations](https://github.com/fleetdm/fleet/blob/9589631a7f25a342ed24571c08deffbc959661ec/server/fleet/apple_mdm.go#L704-L717).
 

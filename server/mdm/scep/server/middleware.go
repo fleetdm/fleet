@@ -28,6 +28,15 @@ func ACMEOnlyEnrollmentMiddleware(appCfgGetter fleet.GetsAppConfig) endpoint.Mid
 	}
 }
 
+// RefuseEnrollmentMiddleware refuses all SCEP operations with err, for when the CA can't serve SCEP at all.
+func RefuseEnrollmentMiddleware(err error) endpoint.Middleware {
+	return func(endpoint.Endpoint) endpoint.Endpoint {
+		return func(context.Context, any) (any, error) {
+			return nil, err
+		}
+	}
+}
+
 // EndpointLoggingMiddleware returns an endpoint middleware that logs the
 // duration of each invocation, and the resulting error, if any.
 func EndpointLoggingMiddleware(logger *slog.Logger) endpoint.Middleware {

@@ -25,6 +25,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/logging"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/gdmf"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
+	"github.com/fleetdm/fleet/v4/server/mdm/assets"
 	"github.com/fleetdm/fleet/v4/server/mdm/internal/commonmdm"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
@@ -2848,7 +2849,11 @@ func GenerateRecoveryLockPassword() string {
 	return strings.Join(groups, "-")
 }
 
+// MDMPushCertTopic returns the APNs topic of the push certificate, from the push identity in the server configuration if one is set (mdm.apple_apns_signer aws_kms), otherwise from the certificate stored in the database.
 func MDMPushCertTopic(ctx context.Context, ds fleet.MDMAssetRetriever) (string, error) {
+	if id := assets.ConfiguredAPNSIdentity(); id != nil {
+		return id.Topic(), nil
+	}
 	assets, err := ds.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{
 		fleet.MDMAssetAPNSCert,
 	}, nil)

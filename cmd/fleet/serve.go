@@ -262,6 +262,10 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 
 	config.MDM.ValidateAppleCommandCleanup(initFatal)
 
+	config.MDM.ValidateAppleCASigners(initFatal)
+
+	config.MDM.ValidateAppleAPNsSigner(initFatal)
+
 	config.ConditionalAccess.Validate(initFatal)
 
 	config.WebSocket.Validate(initFatal)
@@ -442,27 +446,31 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 
 	mdmStorage, depStorage, scepStorage := initAppleMDMStorages(mds, initFatal)
 
+	// before the push service, which loads the push certificate from it when mdm.apple_apns_signer is aws_kms
+	initAppleMDMAPNsIdentity(cmd.Context(), &config.MDM, ds, logger, initFatal)
+
 	mdmPushService := initAppleMDMPushService(mdmStorage, config.MDM.AppleAPNsPushExpiration, logger)
 	mds.WithPusher(mdmPushService)
 
 	// reconcile Apple MDM and Business Manager configuration with the database
 	reconcileAppleMDMAPNsAndSCEPAssets(context.Background(), config, ds, logger, initFatal)
 	reconcileAppleMDMABMAssets(context.Background(), config, ds, logger, initFatal)
+	// with mdm.apple_apns_signer aws_kms, nothing else creates the CA stored in the database
+	ensureAppleMDMDatabaseCA(context.Background(), config, ds, logger, initFatal)
+
+	// after the SCEP assets are reconciled, since the CA stored in the database is the default
+	appleMDMCA, appleMDMCACert := initAppleMDMCA(cmd.Context(), &config.MDM, ds, logger, initFatal)
 
 	appCfg, err := ds.AppConfig(context.Background())
 	if err != nil {
 		initFatal(err, "loading app config")
 	}
+	checkAppleMDMCASCEP(cmd.Context(), appleMDMCA, appCfg, logger)
 
 	appCfg.MDM.EnabledAndConfigured = false
 	appCfg.MDM.AppleBMEnabledAndConfigured = false
 	if len(config.Server.PrivateKey) > 0 {
-		appCfg.MDM.EnabledAndConfigured, err = checkMDMAssetsExist(context.Background(), ds, []fleet.MDMAssetName{
-			fleet.MDMAssetCACert,
-			fleet.MDMAssetCAKey,
-			fleet.MDMAssetAPNSKey,
-			fleet.MDMAssetAPNSCert,
-		})
+		appCfg.MDM.EnabledAndConfigured, err = appleMDMEnabledAndConfigured(context.Background(), ds, config.MDM)
 		if err != nil {
 			initFatal(err, "loading MDM assets from database")
 		}
@@ -744,8 +752,11 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	notificationsSvc.RegisterKind(service.NewPatchNotificationKind(fleet.PatchDeadlineNotificationKind, ds, svc, notificationsSvc, logger))
 
 	// Bootstrap ACME service module
-	acmeSigner := &acmeCSRSigner{signer: scepdepot.NewSigner(scepStorage, scepdepot.WithValidityDays(config.MDM.AppleSCEPSignerValidityDays))}
-	acmeSvc, acmeRoutes := createACMEServiceModule(ds, dbConns, redisPool, logger, acmeSigner)
+	acmeSigner := &acmeCSRSigner{signer: scepdepot.NewSigner(scepStorage,
+		scepdepot.WithValidityDays(config.MDM.AppleSCEPSignerValidityDays),
+		scepdepot.WithCASigner(appleMDMCA),
+	)}
+	acmeSvc, acmeRoutes := createACMEServiceModule(ds, dbConns, redisPool, logger, acmeSigner, appleMDMCACert)
 	// Inject the ACME service module into the main service
 	svc.SetACMEService(acmeSvc)
 
@@ -1277,8 +1288,9 @@ func (s *acmeCSRSigner) SignX509CSRWithCallback(csr *x509.CertificateRequest, su
 	return s.signer.SignX509CSRWithCallback(csr, subject, callback)
 }
 
-func createACMEServiceModule(ds fleet.Datastore, dbConns *common_mysql.DBConnections, redisPool fleet.RedisPool, logger *slog.Logger, csrSigner acme.CSRSigner) (acme_api.Service, endpointer.HandlerRoutesFunc) {
-	providers := acmeacl.NewFleetDatastoreAdapter(ds, csrSigner)
+// createACMEServiceModule bootstraps the ACME service module. caCert is the certificate of the CA behind csrSigner, or nil for the CA stored in the database.
+func createACMEServiceModule(ds fleet.Datastore, dbConns *common_mysql.DBConnections, redisPool fleet.RedisPool, logger *slog.Logger, csrSigner acme.CSRSigner, caCert *x509.Certificate) (acme_api.Service, endpointer.HandlerRoutesFunc) {
+	providers := acmeacl.NewFleetDatastoreAdapter(ds, csrSigner, acmeacl.WithCACertificate(caCert))
 	acmeSvc, acmeRoutesFn := acme_bootstrap.New(dbConns, redisPool, providers, logger)
 	acmeRoutes := acmeRoutesFn(log.Logged)
 	return acmeSvc, acmeRoutes

@@ -219,6 +219,8 @@ type AppleMDM struct {
 	SerialNumber string    `json:"serial_number"`
 	Issuer       string    `json:"issuer"`
 	RenewDate    time.Time `json:"renew_date"`
+	// ManagedInServerConfig is set when the push certificate comes from the server configuration (mdm.apple_apns_signer aws_kms), so it can't be renewed, replaced or deleted from Fleet.
+	ManagedInServerConfig bool `json:"managed_in_server_config,omitempty"`
 }
 
 func (a AppleMDM) AuthzType() string {

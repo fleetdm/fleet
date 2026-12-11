@@ -84,21 +84,32 @@ func (svc *Service) GetAppleMDM(ctx context.Context) (*fleet.AppleMDM, error) {
 		return nil, err
 	}
 
-	apns, err := assets.X509Cert(ctx, svc.ds, fleet.MDMAssetAPNSCert)
+	apns, err := assets.APNSCert(ctx, svc.ds)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "parse certificate")
 	}
 
 	appleMDM := &fleet.AppleMDM{
-		CommonName: apns.Subject.CommonName,
-		Issuer:     apns.Issuer.CommonName,
-		RenewDate:  apns.NotAfter,
+		CommonName:            apns.Subject.CommonName,
+		Issuer:                apns.Issuer.CommonName,
+		RenewDate:             apns.NotAfter,
+		ManagedInServerConfig: !svc.config.MDM.IsAppleAPNsSignerInDatabase(),
 	}
 	if apns.SerialNumber != nil {
 		appleMDM.SerialNumber = apns.SerialNumber.String()
 	}
 
 	return appleMDM, nil
+}
+
+// apnsManagedInServerConfigError is returned by the endpoints that request, upload or delete the Apple MDM push (APNs) certificate and key when they come from the server configuration (mdm.apple_apns_signer aws_kms). Deleting them would also delete the CA stored in the database, which still decrypts escrowed FileVault keys.
+func (svc *Service) apnsManagedInServerConfigError(ctx context.Context) error {
+	if svc.config.MDM.IsAppleAPNsSignerInDatabase() {
+		return nil
+	}
+	return ctxerr.Wrap(ctx, &fleet.BadRequestError{
+		Message: "The Apple Push Notification service (APNs) certificate is managed outside Fleet, in the server configuration (mdm.apple_apns_signer is aws_kms). It can't be requested, uploaded or deleted from Fleet, and Apple MDM can't be turned off from Fleet.",
+	}, "APNs certificate managed in server configuration")
 }
 
 func (svc *Service) VerifyMDMAppleConfigured(ctx context.Context) error {
@@ -4333,6 +4344,9 @@ func (svc *Service) GetMDMAppleCSR(ctx context.Context) ([]byte, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.AppleCSR{}, fleet.ActionWrite); err != nil {
 		return nil, err
 	}
+	if err := svc.apnsManagedInServerConfigError(ctx); err != nil {
+		return nil, err
+	}
 
 	privateKey := svc.config.Server.PrivateKey
 	if testSetEmptyPrivateKey {
@@ -4504,6 +4518,9 @@ func (svc *Service) UploadMDMAppleAPNSCert(ctx context.Context, cert io.ReadSeek
 	if err := svc.authz.Authorize(ctx, &fleet.AppleCSR{}, fleet.ActionWrite); err != nil {
 		return err
 	}
+	if err := svc.apnsManagedInServerConfigError(ctx); err != nil {
+		return err
+	}
 
 	privateKey := svc.config.Server.PrivateKey
 	if testSetEmptyPrivateKey {
@@ -4667,6 +4684,9 @@ func deleteMDMAppleAPNSCertEndpoint(ctx context.Context, request interface{}, sv
 
 func (svc *Service) DeleteMDMAppleAPNSCert(ctx context.Context) error {
 	if err := svc.authz.Authorize(ctx, &fleet.AppleCSR{}, fleet.ActionWrite); err != nil {
+		return err
+	}
+	if err := svc.apnsManagedInServerConfigError(ctx); err != nil {
 		return err
 	}
 

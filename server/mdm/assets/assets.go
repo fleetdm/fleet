@@ -79,7 +79,11 @@ func CACertsAndKeyForDecryption(ctx context.Context, ds CADecryptRetriever) ([]*
 	return certs, keyPair.PrivateKey, nil
 }
 
+// APNSKeyPair returns the push (APNs) TLS certificate and a token that changes when the certificate changes: the push identity from the server configuration if one is set (SetAPNSIdentity), otherwise the certificate and key stored in the database and the certificate's MD5 checksum.
 func APNSKeyPair(ctx context.Context, ds fleet.MDMAssetRetriever) (*tls.Certificate, string, error) {
+	if id := apnsIdentity.Load(); id != nil {
+		return id.TLSCertificate(), id.StaleToken(), nil
+	}
 	return KeyPairWithMD5(ctx, ds, fleet.MDMAssetAPNSCert, fleet.MDMAssetAPNSKey)
 }
 
@@ -142,7 +146,19 @@ func X509Cert(ctx context.Context, ds fleet.MDMAssetRetriever, certName fleet.MD
 	return x509.ParseCertificate(block.Bytes)
 }
 
+// APNSCert returns the push (APNs) certificate: the one of the push identity from the server configuration if one is set (SetAPNSIdentity), otherwise the one stored in the database.
+func APNSCert(ctx context.Context, ds fleet.MDMAssetRetriever) (*x509.Certificate, error) {
+	if id := apnsIdentity.Load(); id != nil {
+		return id.Certificate(), nil
+	}
+	return X509Cert(ctx, ds, fleet.MDMAssetAPNSCert)
+}
+
+// APNSTopic returns the APNs topic of the push certificate (see APNSCert).
 func APNSTopic(ctx context.Context, ds fleet.MDMAssetRetriever) (string, error) {
+	if id := apnsIdentity.Load(); id != nil {
+		return id.Topic(), nil
+	}
 	cert, err := X509Cert(ctx, ds, fleet.MDMAssetAPNSCert)
 	if err != nil {
 		return "", fmt.Errorf("retrieving APNs cert: %w", err)
