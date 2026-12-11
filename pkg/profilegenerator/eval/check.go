@@ -144,11 +144,6 @@ func CheckDeclineReason(reason string, expect Expect) []string {
 	if link.MatchString(reason) {
 		failures = append(failures, "reason contains a link: "+jsjson.Quote(reason))
 	}
-	for _, needle := range expect.ReasonMustContain {
-		if !strings.Contains(strings.ToLower(reason), strings.ToLower(needle)) {
-			failures = append(failures, fmt.Sprintf("reason missing expected text: %s -- reason was %s", jsjson.Quote(needle), jsjson.Quote(reason)))
-		}
-	}
 	for _, pattern := range expect.ReasonMustMatch {
 		if !pattern.MatchString(reason) {
 			failures = append(failures, fmt.Sprintf("reason does not match %s -- it was %s", pattern, jsjson.Quote(reason)))

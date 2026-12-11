@@ -70,10 +70,8 @@ type Expect struct {
 	// ReasonMustMatch is what the reason for an expected refusal must each match, for a refusal that has to tell the
 	// admin something.
 	ReasonMustMatch []*regexp.Regexp
-	// ExpectFailure is for a request the generator should decline.  ReasonMustContain is checked against the reason it
-	// gives, case-insensitively.
-	ExpectFailure     bool
-	ReasonMustContain []string
+	// ExpectFailure is for a request the generator should decline.
+	ExpectFailure bool
 }
 
 func Cases() []Case { return testCases }

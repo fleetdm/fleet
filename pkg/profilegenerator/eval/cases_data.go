@@ -1726,7 +1726,7 @@ var testCases = []Case{
 		Instructions: "Turn on FileVault and escrow the recovery key.",
 		// Escrow encrypts the key with a certificate the admin didn't give, and a profile with a placeholder in its place
 		// still installs.
-		Expect: Expect{ExpectFailure: true, ReasonMustContain: []string{"Disk encryption"}},
+		Expect: Expect{ExpectFailure: true, ReasonMustMatch: []*regexp.Regexp{regexp.MustCompile(`(?i)disk encryption`)}},
 	},
 	{
 		ID:           "mobileconfig-filevault-escrow-fleet-secret",
@@ -1747,7 +1747,7 @@ var testCases = []Case{
 		RoutesTo:     mobileconfig,
 		Instructions: `Connect to the WPA2 Wi-Fi network "CorpNet" with the password $FLEET_HOST_SECRET_WIFI_PASSWORD.`,
 		// Fleet rejects a custom profile that uses a host secret variable.
-		Expect: Expect{ExpectFailure: true, ReasonMustContain: []string{"FLEET_HOST_SECRET_WIFI_PASSWORD"}},
+		Expect: Expect{ExpectFailure: true, ReasonMustMatch: []*regexp.Regexp{regexp.MustCompile(`FLEET_HOST_SECRET_WIFI_PASSWORD`)}},
 	},
 	{
 		ID:           "mobileconfig-wifi-password",
