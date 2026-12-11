@@ -31,6 +31,8 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 - Your IdP connected in **Settings > Integrations > Identity provider (IdP)**.
 - Windows 11 Pro computers ordered through your OEM's custom factory image program.
 
+> **Note:** Make sure computers aren't registered in Windows Autopilot, including by your OEM at purchase, because Windows can start the Autopilot sign-in instead of Fleet's setup after a wipe. This can also be prevented by using **Actions > Reset** instead, which wipes the host and keeps the zero-touch files in place.
+
 ## Step 1: Set up the fleet for new computers
 
 Choose the fleet new computers should join, then set up what happens on first boot.
