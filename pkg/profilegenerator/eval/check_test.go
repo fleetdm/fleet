@@ -172,13 +172,17 @@ func TestCheck(t *testing.T) {
 }
 
 func TestCheckDeclineReason(t *testing.T) {
-	assert.Empty(t, CheckDeclineReason(Expect{}, "Not supported on Android."))
-	assert.Empty(t, CheckDeclineReason(Expect{}, "http:/ is fine"))
-	assert.Equal(t, []string{`reason contains a link: "See https://example.com."`}, CheckDeclineReason(Expect{}, "See https://example.com."))
-	assert.Equal(t, []string{`reason contains a link: "See WWW.example.com"`}, CheckDeclineReason(Expect{}, "See WWW.example.com"))
+	assert.Empty(t, CheckDeclineReason("Not supported on Android.", Expect{}))
+	assert.Empty(t, CheckDeclineReason("http:/ is fine", Expect{}))
+	assert.Equal(t, []string{`reason contains a link: "See https://example.com."`}, CheckDeclineReason("See https://example.com.", Expect{}))
+	assert.Equal(t, []string{`reason contains a link: "See WWW.example.com"`}, CheckDeclineReason("See WWW.example.com", Expect{}))
+
+	mustSay := Expect{ReasonMustMatch: []*regexp.Regexp{regexp.MustCompile(`(?i)never locks`), regexp.MustCompile(`\b1\b`)}}
+	assert.Empty(t, CheckDeclineReason("0 never locks; use 1 minute.", mustSay))
+	assert.Equal(t, []string{`reason does not match \b1\b -- it was "0 never locks."`}, CheckDeclineReason("0 never locks.", mustSay))
 
 	diskEncryption := Expect{ReasonMustContain: []string{"Disk encryption"}}
-	assert.Empty(t, CheckDeclineReason(diskEncryption, "Fleet's disk encryption feature escrows the key."))
+	assert.Empty(t, CheckDeclineReason("Fleet's disk encryption feature escrows the key.", diskEncryption))
 	assert.Equal(t, []string{`reason missing expected text: "Disk encryption" -- reason was "An escrow certificate is needed."`},
-		CheckDeclineReason(diskEncryption, "An escrow certificate is needed."))
+		CheckDeclineReason("An escrow certificate is needed.", diskEncryption))
 }

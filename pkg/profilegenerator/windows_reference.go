@@ -25,8 +25,10 @@ type cspNode struct {
 	AllowedRange          *string           `json:"allowedRange"`
 	DependsOn             *cspDependency    `json:"dependsOn"`
 	MustBeWrappedInAtomic bool              `json:"mustBeWrappedInAtomic"`
-	Deprecated            bool              `json:"deprecated"`
-	ADMXTemplate          string            `json:"admxTemplate"`
+	// RangeValueMeanings is what a range node's special values do, where Microsoft's page shows only the range.
+	RangeValueMeanings map[string]string `json:"rangeValueMeanings"`
+	Deprecated         bool              `json:"deprecated"`
+	ADMXTemplate       string            `json:"admxTemplate"`
 	// ADMXBacked is a Windows policy backed by an ADMX template.  Its ADMXElements are nil when the template wasn't
 	// found, so which <data> elements it takes isn't known.
 	ADMXBacked   bool          `json:"admxBacked"`

@@ -138,7 +138,7 @@ func Check(expect Expect, generated Generated, profileType profilegenerator.Prof
 }
 
 // CheckDeclineReason checks the reason given for a refusal the case expected.
-func CheckDeclineReason(expect Expect, reason string) []string {
+func CheckDeclineReason(reason string, expect Expect) []string {
 	var failures []string
 	// The UI already links every refusal to the OS settings page, so a reason links nowhere else.
 	if link.MatchString(reason) {
@@ -147,6 +147,11 @@ func CheckDeclineReason(expect Expect, reason string) []string {
 	for _, needle := range expect.ReasonMustContain {
 		if !strings.Contains(strings.ToLower(reason), strings.ToLower(needle)) {
 			failures = append(failures, fmt.Sprintf("reason missing expected text: %s -- reason was %s", jsjson.Quote(needle), jsjson.Quote(reason)))
+		}
+	}
+	for _, pattern := range expect.ReasonMustMatch {
+		if !pattern.MatchString(reason) {
+			failures = append(failures, fmt.Sprintf("reason does not match %s -- it was %s", pattern, jsjson.Quote(reason)))
 		}
 	}
 	return failures

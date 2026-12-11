@@ -77,7 +77,7 @@ To check for pending connect requests, perform the following steps:
 
 ### Add LinkedIn connections to CRM
 
-To add the most recent connections from Linkedin to our CRM, follow these steps:
+To add the most recent connections from LinkedIn to our CRM, follow these steps:
   1. Log into the CEO's LinkedIn (if you're not already).
   2. Click "My Network".
   3. Click "Connections".
@@ -158,7 +158,7 @@ Use the following steps to schedule an interview between a candidate and the CEO
 1. Once you receive a [CEO interview request](https://fleetdm.com/handbook/company/leadership#hiring-a-new-team-member), apply the "eyes" (👀) emoji to the Slack post to acknowledge you've seen the request.
 2. Reach out to the candidate via email to find a time when the CEO and candidate are both available.
    
-> This entire process takes an hour for the CEO: a 30-minute interview followed by a 30-minute "¶¶ Postgame" Be sure to offer times that accommodate this.
+> This entire process takes an hour for the CEO: a 30-minute interview followed by a 30-minute "¶¶ Postgame". Be sure to offer times that accommodate this.
 >
 > The CEO interview should be scheduled within 2 business days of the request being made. If the CEO's schedule is blocking a hire for more than 2 business days, the EA adds a "DISCUSS" item to the CEO roundup to resolve the scheduling blocker.
 

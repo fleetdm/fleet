@@ -201,6 +201,27 @@ describe("ModalContent", () => {
     expect(screen.getByDisplayValue("Device is unlocked")).toBeInTheDocument();
   });
 
+  it("renders only the response section when the payload is null", () => {
+    render(
+      <ModalContent
+        data={decodeCommandResults({
+          results: [
+            createMockAppleMdmCommandResult({
+              payload: null,
+              result: btoa("Device is unlocked"),
+            }),
+          ],
+        })}
+        isLoading={false}
+        error={null}
+      />
+    );
+
+    expect(screen.queryByText(/Request payload/i)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    expect(screen.getByDisplayValue("Device is unlocked")).toBeInTheDocument();
+  });
+
   it("pretty-prints minified Android JSON in both boxes", () => {
     const { container } = render(
       <ModalContent

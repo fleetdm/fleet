@@ -1,0 +1,1 @@
+- Fixed renaming a label leaving the old label name on Apple DDM declarations that target it.

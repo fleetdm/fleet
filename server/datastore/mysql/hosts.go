@@ -26,6 +26,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/jmoiron/sqlx"
@@ -504,6 +505,7 @@ var additionalHostRefsByUUID = map[string]string{
 	"host_mdm_apple_service_subscriptions":  "host_uuid",
 	"host_mdm_apple_os_updates":             "host_uuid",
 	"host_mdm_android_device_vitals":        "host_uuid",
+	"host_android_agent_vitals":             "host_uuid",
 	"host_mdm_profile_opt_ins":              "host_uuid",
 }
 
@@ -3545,10 +3547,11 @@ func (ds *Datastore) LoadHostByDeviceAuthToken(ctx context.Context, authToken st
 	// Resolve the token to a host_id with a cheap, single-table indexed lookup
 	// before running the expensive multi-join SELECT. This keeps invalid/expired
 	// token traffic from doing the joins on every failed request.
-	const deviceAuthTokenQuery = `SELECT host_id FROM host_device_auth WHERE (token = ? OR previous_token = ?) AND updated_at >= DATE_SUB(NOW(), INTERVAL ? SECOND)` //nolint:gosec // G101 false positive, this is a SQL query
+	const hostIDLookupQuery = `SELECT host_id FROM host_device_auth WHERE (token_hash = ? OR previous_token_hash = ?) AND updated_at >= DATE_SUB(NOW(), INTERVAL ? SECOND)`
 
+	tokenHash := fleetcrypto.HashToken(authToken)
 	var hostID uint
-	switch err := ds.getContextTryStmt(ctx, &hostID, deviceAuthTokenQuery, authToken, authToken, tokenTTL.Seconds()); {
+	switch err := ds.getContextTryStmt(ctx, &hostID, hostIDLookupQuery, tokenHash, tokenHash, tokenTTL.Seconds()); {
 	case err == nil:
 		// continue to the host lookup below
 	case errors.Is(err, sql.ErrNoRows):
@@ -3636,17 +3639,26 @@ func (ds *Datastore) SetOrUpdateDeviceAuthToken(ctx context.Context, hostID uint
 	// both the old and new tokens can be used for authentication during the transition
 	// period (see #38351). If the current token is already expired (older than 1 hour,
 	// matching deviceAuthTokenTTL), previous_token is set to NULL to avoid reviving it.
+	//
+	// Tokens are compared by hash. The encrypted copy gets a new nonce on every write, so it is
+	// only replaced when the token changes; otherwise updated_at would move on every check-in.
+	// MySQL applies the assignments in order, so token_hash must come last.
 	const stmt = `
 		INSERT INTO
-			host_device_auth ( host_id, token )
+			host_device_auth ( host_id, token_hash, token_encrypted )
 		VALUES
-			(?, ?)
+			(?, ?, ?)
 		ON DUPLICATE KEY UPDATE
-			previous_token = IF(token = VALUES(token), previous_token,
-				IF(updated_at >= DATE_SUB(NOW(), INTERVAL 3600 SECOND), token, NULL)),
-			token = VALUES(token)
+			previous_token_hash = IF(token_hash = VALUES(token_hash), previous_token_hash,
+				IF(updated_at >= DATE_SUB(NOW(), INTERVAL 3600 SECOND), token_hash, NULL)),
+			token_encrypted = IF(token_hash = VALUES(token_hash), token_encrypted, VALUES(token_encrypted)),
+			token_hash = VALUES(token_hash)
 `
-	_, err := ds.writer(ctx).ExecContext(ctx, stmt, hostID, authToken)
+	encrypted, err := fleetcrypto.Encrypt([]byte(authToken), ds.serverPrivateKey)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "encrypt device auth token")
+	}
+	_, err = ds.writer(ctx).ExecContext(ctx, stmt, hostID, fleetcrypto.HashToken(authToken), encrypted)
 	if err != nil {
 		if IsDuplicate(err) {
 			return fleet.ConflictError{Message: "auth token conflicts with another host"}
@@ -3663,10 +3675,10 @@ func (ds *Datastore) SetOrUpdateDeviceAuthToken(ctx context.Context, hostID uint
 // Reads from the primary for read-after-write consistency with concurrent
 // orbit token writes.
 func (ds *Datastore) HostIDByDeviceAuthToken(ctx context.Context, authToken string) (uint, error) {
-	const stmt = `SELECT host_id FROM host_device_auth WHERE token = ?` //nolint:gosec // G101 false positive, this is a SQL query
+	const stmt = `SELECT host_id FROM host_device_auth WHERE token_hash = ?`
 
 	var hostID uint
-	switch err := sqlx.GetContext(ctx, ds.writer(ctx), &hostID, stmt, authToken); {
+	switch err := sqlx.GetContext(ctx, ds.writer(ctx), &hostID, stmt, fleetcrypto.HashToken(authToken)); {
 	case err == nil:
 		return hostID, nil
 	case errors.Is(err, sql.ErrNoRows):
@@ -3682,12 +3694,12 @@ func (ds *Datastore) HostIDByDeviceAuthToken(ctx context.Context, authToken stri
 // LoadHostByDeviceAuthToken. Reads from the primary so admin-issued links
 // see SetOrUpdate/orbit writes immediately (no replica-lag rotations).
 func (ds *Datastore) GetDeviceAuthTokenIfFresh(ctx context.Context, hostID uint, tokenTTL time.Duration) (string, error) {
-	const stmt = `SELECT token FROM host_device_auth WHERE host_id = ? AND updated_at >= DATE_SUB(NOW(), INTERVAL ? SECOND)` //nolint:gosec // G101 false positive, this is a SQL query
+	const stmt = `SELECT token_encrypted FROM host_device_auth WHERE host_id = ? AND updated_at >= DATE_SUB(NOW(), INTERVAL ? SECOND)`
 
-	var token string
-	switch err := sqlx.GetContext(ctx, ds.writer(ctx), &token, stmt, hostID, tokenTTL.Seconds()); {
+	var encrypted []byte
+	switch err := sqlx.GetContext(ctx, ds.writer(ctx), &encrypted, stmt, hostID, tokenTTL.Seconds()); {
 	case err == nil:
-		return token, nil
+		return ds.decryptDeviceAuthToken(ctx, encrypted)
 	case errors.Is(err, sql.ErrNoRows):
 		return "", ctxerr.Wrap(ctx, notFound("Host"))
 	default:
@@ -3698,17 +3710,28 @@ func (ds *Datastore) GetDeviceAuthTokenIfFresh(ctx context.Context, hostID uint,
 // GetDeviceAuthToken returns the current auth token for a given host.
 // Returns a NotFoundError if the host has no device auth token.
 func (ds *Datastore) GetDeviceAuthToken(ctx context.Context, hostID uint) (string, error) {
-	const stmt = `SELECT token FROM host_device_auth WHERE host_id = ?`
+	const stmt = `SELECT token_encrypted FROM host_device_auth WHERE host_id = ?`
 
-	var token string
-	switch err := sqlx.GetContext(ctx, ds.reader(ctx), &token, stmt, hostID); {
+	var encrypted []byte
+	switch err := sqlx.GetContext(ctx, ds.reader(ctx), &encrypted, stmt, hostID); {
 	case err == nil:
-		return token, nil
+		return ds.decryptDeviceAuthToken(ctx, encrypted)
 	case errors.Is(err, sql.ErrNoRows):
 		return "", ctxerr.Wrap(ctx, notFound("token").WithID(hostID))
 	default:
 		return "", ctxerr.Wrap(ctx, err, "getting device auth token")
 	}
+}
+
+// decryptDeviceAuthToken returns the cleartext of a stored device auth token. A copy that won't
+// decrypt means the server private key changed or the row is corrupt; it is an error, not a missing
+// token, so callers don't silently mint a replacement.
+func (ds *Datastore) decryptDeviceAuthToken(ctx context.Context, encrypted []byte) (string, error) {
+	token, err := fleetcrypto.Decrypt(encrypted, ds.serverPrivateKey)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "decrypt device auth token")
+	}
+	return string(token), nil
 }
 
 func (ds *Datastore) MarkHostsSeen(ctx context.Context, hostIDs []uint, t time.Time) error {
