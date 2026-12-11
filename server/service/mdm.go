@@ -915,6 +915,7 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 	}
 
 	var commandAuthz fleet.MDMCommandAuthz
+	canRunCommandsByTeam := make(map[uint]bool, len(teamIDs))
 	for tmID := range teamIDs {
 		commandAuthz.TeamID = &tmID
 		if tmID == 0 {
@@ -924,6 +925,7 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 		if err := svc.authz.Authorize(ctx, commandAuthz, fleet.ActionRead); err != nil {
 			return nil, ctxerr.Wrap(ctx, err)
 		}
+		canRunCommandsByTeam[tmID] = svc.canRunMDMCommands(ctx, commandAuthz.TeamID)
 	}
 
 	// A command UUID can target hosts across multiple teams. ListHostsLiteByUUIDs
@@ -938,6 +940,9 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 			continue
 		}
 		res.Hostname = h.Hostname
+		if !canRunCommandsByTeam[ptr.ValOrZero(h.TeamID)] {
+			res.Payload = nil
+		}
 
 		if res.RequestType == "InstallApplication" {
 			hasInstallApp = true
@@ -1076,15 +1081,25 @@ func (svc *Service) getHostIdentifierMDMCommandResults(ctx context.Context, comm
 		return nil, ctxerr.Wrap(ctx, err, "get mdm command results by platform")
 	}
 
+	canRunCommands := svc.canRunMDMCommands(ctx, hi[0].TeamID)
 	// FIXME: we could potentially pass the hostname to the datastore method and plug it into the
 	// SELECT to avoid this loop, but for now we're following the same pattern as in
 	// GetMDMCommandResults and we're only expecting a single result here, so not a
 	// big deal.
 	for _, res := range results {
 		res.Hostname = hi[0].Hostname
+		if !canRunCommands {
+			res.Payload = nil
+		}
 	}
 
 	return results, nil
+}
+
+// canRunMDMCommands reports whether the user can run MDM commands on hosts in the team. Call it only after the
+// request's own Authorize call: it marks the authorization context as checked too.
+func (svc *Service) canRunMDMCommands(ctx context.Context, teamID *uint) bool {
+	return svc.authz.Authorize(ctx, fleet.MDMCommandAuthz{TeamID: teamID}, fleet.ActionWrite) == nil
 }
 
 ////////////////////////////////////////////////////////////////////////////////

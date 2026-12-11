@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"database/sql"
 	_ "embed"
 	"encoding/base64"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/mdm/mdmtest"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/android"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
@@ -494,6 +496,113 @@ func (s *integrationMDMTestSuite) TestMDMWindowsCommandResults() {
 	resp = getMDMCommandResultsResponse{}
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/commands/results?command_uuid=%s", uuid.New().String()), nil, http.StatusNotFound, &resp)
 	require.Empty(t, resp.Results)
+}
+
+func (s *integrationMDMTestSuite) TestMDMCommandResultsPayloadByRole() {
+	t := s.T()
+	ctx := t.Context()
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+
+	macHost, _ := createHostThenEnrollMDM(s.ds, s.server.URL, t)
+	winHost, _ := createWindowsHostThenEnrollMDM(s.ds, s.server.URL, t)
+	require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team.ID, []uint{macHost.ID, winHost.ID})))
+	androidHost, err := s.ds.Host(ctx, createAndroidHostForTest(t, s.ds, &team.ID, true))
+	require.NoError(t, err)
+
+	runCommand := func(rawCmd, hostUUID string) string {
+		var runResp runMDMCommandResponse
+		s.DoJSON("POST", "/api/latest/fleet/commands/run", &runMDMCommandRequest{
+			Command:   base64.StdEncoding.EncodeToString([]byte(rawCmd)),
+			HostUUIDs: []string{hostUUID},
+		}, http.StatusOK, &runResp)
+		return runResp.CommandUUID
+	}
+	macCmdUUID := runCommand(fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Command</key>
+    <dict>
+        <key>RequestType</key>
+        <string>ProfileList</string>
+    </dict>
+    <key>CommandUUID</key>
+    <string>%s</string>
+</dict>
+</plist>`, uuid.NewString()), macHost.UUID)
+	winCmdUUID := runCommand(fmt.Sprintf(`
+<Exec>
+	<CmdID>%s</CmdID>
+	<Item>
+		<Target>
+			<LocURI>./SetValues</LocURI>
+		</Target>
+		<Meta>
+			<Format xmlns="syncml:metinf">chr</Format>
+			<Type xmlns="syncml:metinf">text/plain</Type>
+		</Meta>
+		<Data>NamedValuesList=MinPasswordLength,8;</Data>
+	</Item>
+</Exec>
+`, uuid.NewString()), winHost.UUID)
+	androidCmdUUID := uuid.NewString()
+	require.NoError(t, s.ds.InsertMDMAndroidCommand(ctx, &android.MDMAndroidCommand{
+		CommandUUID:   androidCmdUUID,
+		HostUUID:      androidHost.UUID,
+		OperationName: "operations/" + androidCmdUUID,
+		CommandType:   string(android.MDMAndroidCommandTypeReboot),
+		RawCommand:    sql.Null[string]{V: `{"type":"REBOOT"}`, Valid: true},
+		Status:        string(android.MDMAndroidCommandStatusPending),
+	}))
+
+	commands := []struct{ commandUUID, hostUUID string }{
+		{macCmdUUID, macHost.UUID},
+		{winCmdUUID, winHost.UUID},
+		{androidCmdUUID, androidHost.UUID},
+	}
+	getPayloads := func() map[string][]byte {
+		payloads := make(map[string][]byte)
+		for _, c := range commands {
+			var byCommand, byHost getMDMCommandResultsResponse
+			s.DoJSON("GET", "/api/latest/fleet/commands/results", nil, http.StatusOK, &byCommand, "command_uuid", c.commandUUID)
+			s.DoJSON("GET", "/api/latest/fleet/commands/results", nil, http.StatusOK, &byHost,
+				"command_uuid", c.commandUUID, "host_identifier", c.hostUUID)
+			require.Len(t, byCommand.Results, 1, c.commandUUID)
+			require.Len(t, byHost.Results, 1, c.commandUUID)
+			require.Equal(t, byCommand.Results[0].Payload, byHost.Results[0].Payload, c.commandUUID)
+			payloads[c.commandUUID] = byCommand.Results[0].Payload
+		}
+		return payloads
+	}
+
+	adminPayloads := getPayloads()
+	for _, c := range commands {
+		require.NotEmpty(t, adminPayloads[c.commandUUID], c.commandUUID)
+	}
+
+	t.Cleanup(func() { s.token = s.getTestAdminToken() })
+	for _, role := range []string{fleet.RoleAdmin, fleet.RoleMaintainer, fleet.RoleObserver, fleet.RoleObserverPlus, fleet.RoleTechnician} {
+		user := &fleet.User{
+			Name:  "cmd results " + role,
+			Email: "cmd-results-" + role + "@example.com",
+			Teams: []fleet.UserTeam{{Team: *team, Role: role}},
+		}
+		require.NoError(t, user.SetPassword(test.GoodPassword, 10, 10))
+		_, err := s.ds.NewUser(ctx, user)
+		require.NoError(t, err)
+		s.token = s.getTestToken(user.Email, test.GoodPassword)
+
+		payloads := getPayloads()
+		for _, c := range commands {
+			if role == fleet.RoleAdmin || role == fleet.RoleMaintainer {
+				require.Equal(t, adminPayloads[c.commandUUID], payloads[c.commandUUID], role)
+			} else {
+				require.Nil(t, payloads[c.commandUUID], role)
+			}
+		}
+	}
 }
 
 func (s *integrationMDMTestSuite) TestRunMDMCommands() {
