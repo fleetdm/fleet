@@ -25,6 +25,7 @@ module.exports = {
       type: 'string',
       description: 'The randomly generated secret for the Fleet server, used to authenticate requests in both directions.',
       unique: true,
+      required: true
     },
 
     fleetInstanceUrl: {
