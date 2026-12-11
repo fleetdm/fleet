@@ -1367,6 +1367,24 @@ func TestRunnerRestartResumes(t *testing.T) {
 		})
 	}
 
+	t.Run("end user signs in while fleetd restarts", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		for _, b := range h.sys.brokers {
+			b.exited = true
+		}
+		h.runner = h.newRunner()
+		require.NotNil(t, h.runner)
+		// The saved hold is what tells this install's setting_up from an earlier install's.
+		h.config(settingUp)
+		h.client.status = &fleet.SetupExperienceStatusPayload{}
+		h.step()
+		h.step()
+		require.NotEqual(t, PhaseSignIn, h.phase())
+		require.True(t, h.runner.OsqueryMayStart())
+	})
+
 	t.Run("windows setup", func(t *testing.T) {
 		h := newHarness(t)
 		require.NoError(t, os.MkdirAll(h.components, 0o700))
@@ -1643,7 +1661,6 @@ func TestRunnerSignInStatuses(t *testing.T) {
 		t.Run(string(status), func(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
-			h.held()
 			h.config(&fleet.OrbitWindowsZeroTouch{
 				Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso",
 			})
