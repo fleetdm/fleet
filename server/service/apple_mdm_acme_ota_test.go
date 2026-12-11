@@ -489,3 +489,58 @@ func TestMDMAppleOTAPhaseOneDeviceSignature(t *testing.T) {
 		})
 	}
 }
+
+// With apple_allow_unattested_acme, OTA devices that can't attest but run the ACME payload get an unattested final identity instead of being refused. Phase 1 is as for any device.
+func TestMDMAppleProcessOTAEnrollmentACMEUnattested(t *testing.T) {
+	cfg := requireACME
+	cfg.AppleAllowUnattestedACME = true
+	for _, c := range []struct {
+		name string
+		info fleet.MDMAppleMachineInfo
+		key  apple_mdm.ACMEKeyOptions
+	}{
+		{"a virtual machine", fleet.MDMAppleMachineInfo{Product: "VirtualMac2,1", Serial: "ZVM0000001", UDID: "vm-udid", Version: "25B78"}, apple_mdm.ACMEKeyOptions{}},
+		{"an Intel Mac with a T2", fleet.MDMAppleMachineInfo{Product: "Macmini8,1", Serial: "C07C70EQJYW0", UDID: "intel-udid", Version: "24G84"}, apple_mdm.ACMEKeyOptions{HardwareBound: true}},
+		{"an Intel Mac without a T2", fleet.MDMAppleMachineInfo{Product: "iMac19,1", Serial: "C02XG0FDH7JY", UDID: "imac-udid", Version: "24G84"}, apple_mdm.ACMEKeyOptions{}},
+		{"an iPad with an A10X", fleet.MDMAppleMachineInfo{Product: "iPad7,1", Serial: "OLDIPAD001", UDID: "ipad-udid", Version: "21H16"}, apple_mdm.ACMEKeyOptions{HardwareBound: true}},
+	} {
+		t.Run(c.name+" gets an unattested identity in phase 2", func(t *testing.T) {
+			f := setupOTAACMETest(t, cfg)
+			resp, err := f.phaseOne(t, c.info, true)
+			require.NoError(t, err)
+			requireOTAProfile(t, resp, c.info.Serial, "acme-path-identifier-1", apple_mdm.ACMEKeyOptions{}, false)
+			resp, err = f.phaseTwo(t, c.info, "", false)
+			require.NoError(t, err)
+			requireOTAProfile(t, resp, c.info.Serial, "acme-path-identifier-2", c.key, true)
+			require.Equal(t, []otaACMECall{
+				{c.info.Serial, fleet.AppleMDMCertPurposeACMEOTAPhaseOne, new(c.info.UDID), true},
+				{c.info.Serial, fleet.AppleMDMCertPurposeACMEOTA, new(c.info.UDID), true},
+			}, *f.calls)
+		})
+	}
+
+	t.Run("a device that attests is asked to attest, and may answer without attestation", func(t *testing.T) {
+		mac := fleet.MDMAppleMachineInfo{Product: "Mac16,12", Serial: "GLW52N4XJF", UDID: "mac-udid", Version: "25B78"}
+		f := setupOTAACMETest(t, cfg)
+		resp, err := f.phaseTwo(t, mac, "", false)
+		require.NoError(t, err)
+		requireOTAProfile(t, resp, mac.Serial, "acme-path-identifier-1", apple_mdm.ACMEKeyAttested, true)
+		require.True(t, (*f.calls)[0].allowUnattested)
+	})
+
+	for _, c := range []struct {
+		name string
+		info fleet.MDMAppleMachineInfo
+	}{
+		{"an iPhone on iOS 15", fleet.MDMAppleMachineInfo{Product: "iPhone10,1", Serial: "OLDPHONE01", UDID: "phone-udid", Version: "19H12"}},
+		{"a Mac on macOS 13.0", fleet.MDMAppleMachineInfo{Product: "iMac19,1", Serial: "C02XG0FDH7JZ", UDID: "imac-udid-2", Version: "22A380"}},
+		{"a device whose build can't be read", fleet.MDMAppleMachineInfo{Product: "VirtualMac2,1", Serial: "NOBUILD001", UDID: "nobuild-udid"}},
+	} {
+		t.Run(c.name+", which can't run the ACME payload, is refused", func(t *testing.T) {
+			f := setupOTAACMETest(t, cfg)
+			_, err := f.phaseOne(t, c.info, true)
+			requireACMEOnlyError(t, err)
+			f.requireNothingRecorded(t)
+		})
+	}
+}

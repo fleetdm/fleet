@@ -1711,6 +1711,30 @@ func (s *integrationMDMTestSuite) TestOTAEnrollmentACMETwoPhases() {
 		require.Empty(t, purposes(t, device.SerialNumber))
 	})
 
+	t.Run("a virtual machine gets an unattested identity with apple_allow_unattested_acme", func(t *testing.T) {
+		setMDM(t, "apple_allow_unattested_acme")
+		device := newDevice(t, "VirtualMac2,1", "26B123", mdmtest.WithUnattestedACME())
+		require.NoError(t, device.Enroll())
+		requirePhaseOneIdentity(t, device)
+		require.Equal(t, []string{"acme_ota_phase1", "acme_ota"}, purposes(t, device.SerialNumber))
+		require.False(t, hardwareAttested(t, device.SerialNumber))
+	})
+
+	t.Run("with apple_allow_unattested_acme, a device that can attest may answer without attestation, and isn't reported as hardware attested", func(t *testing.T) {
+		setMDM(t, "apple_allow_unattested_acme")
+		device := newDevice(t, "Mac16,12", "25B78", mdmtest.WithUnattestedACME())
+		require.NoError(t, device.Enroll())
+		require.Regexp(t, `<key>Attest</key>\s*<true/>`, string(device.EnrollInfo.RawProfile))
+		require.Equal(t, []string{"acme_ota_phase1", "acme_ota"}, purposes(t, device.SerialNumber))
+		require.False(t, hardwareAttested(t, device.SerialNumber))
+	})
+
+	t.Run("without apple_allow_unattested_acme, a device that can attest must attest", func(t *testing.T) {
+		device := newDevice(t, "Mac16,12", "25B78", mdmtest.WithUnattestedACME())
+		require.ErrorContains(t, device.Enroll(), "ACME accept challenge")
+		require.Equal(t, []string{"acme_ota_phase1", "acme_ota"}, purposes(t, device.SerialNumber))
+	})
+
 	t.Run("a device claiming the serial of a host enrolled under another UDID is refused", func(t *testing.T) {
 		require.NotNil(t, enrolled)
 		device := newDevice(t, "Mac16,12", "25B78")

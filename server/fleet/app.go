@@ -281,7 +281,7 @@ type MDM struct {
 	// EnableProfileValidation turns on schema validation of admin-uploaded
 	// configuration profiles. Defaults to true.
 	EnableProfileValidation bool `json:"enable_profile_validation"`
-	// AppleAllowUnattestedACME lets Apple Business devices get an ACME identity without Managed Device Attestation when AppleRequireHardwareAttestation is on: devices that can't attest (Intel Macs, iPads with an A10X or earlier, the Apple TV HD and first Apple TV 4K) get one instead of a SCEP identity or, with SCEP blocked, no enrollment, and any device may answer device-attest-01 with an empty object.
+	// AppleAllowUnattestedACME lets devices get an ACME identity without attestation wherever Fleet issues ACME identities, except in account-driven User Enrollment: devices that can't attest get one, and any device may answer device-attest-01 with an empty object.
 	// Whether a host attested is recorded from its answer, and a host whose identity is attested must attest again to renew it, unless AppleAllowACMEAttestationDowngrade is on.
 	AppleAllowUnattestedACME bool `json:"apple_allow_unattested_acme"`
 	// AppleAllowACMEAttestationDowngrade lets a host whose identity is attested renew it without attestation: its renewal is decided from the model and OS Fleet has for it and the other settings, as for a host that didn't attest. Off by default, so renewing an attested identity needs another attestation.

@@ -39,6 +39,11 @@ func testOTAEnrollment(t *testing.T, s *integrationTestSuite) {
 		require.Equal(t, map[string]any{"v": 1.0, "purpose": "ota_phase2", "serial": serial, "udid": udid}, s.issuedBinding(t))
 	})
 
+	t.Run("a device that can't attest gets an unattested certificate bound like ota_phase2", func(t *testing.T) {
+		issue(t, s.newPurposeEnrollment(t, "acme_ota", serial, new(udid), true), true)
+		require.Equal(t, map[string]any{"v": 1.0, "purpose": "ota_phase2", "serial": serial, "udid": udid}, s.issuedBinding(t))
+	})
+
 	t.Run("the final identity must attest", func(t *testing.T) {
 		_, _, _, _, challenge, _ := s.orderWithAnswer(t, newEnrollment(t, "acme_ota"), "", true)
 		require.NotNil(t, challenge.err)

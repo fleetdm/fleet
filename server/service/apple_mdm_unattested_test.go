@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"log/slog"
 	"regexp"
 	"testing"
 
@@ -18,7 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestACMEUnattestedKey(t *testing.T) {
+func TestACMEKey(t *testing.T) {
 	cases := []struct {
 		name          string
 		model, os     string
@@ -31,7 +32,8 @@ func TestACMEUnattestedKey(t *testing.T) {
 		{"2017 Mac on its last macOS", "MacBookPro14,1", "13.7.8", true, false},
 		{"Intel Mac before ACME", "MacBookPro14,1", "13.0", false, false},
 		{"Apple silicon Mac on macOS 13", "MacBookPro18,3", "13.6.0", true, false},
-		{"virtual machine", "VirtualMac2,1", "15.0", false, false},
+		{"virtual machine", "VirtualMac2,1", "15.0", true, false},
+		{"virtual machine before ACME", "VirtualMac2,1", "13.0", false, false},
 		{"A10X iPad Pro on iPadOS 17", "iPad7,1", "17.7", true, true},
 		{"A9 iPad on iPadOS 16", "iPad6,11", "16.7", true, true},
 		{"iPad before ACME", "iPad6,11", "15.8", false, false},
@@ -42,12 +44,30 @@ func TestACMEUnattestedKey(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			key, ok, err := acmeUnattestedKey(t.Context(), c.model, c.os)
+			key, ok, err := acmeKey(t.Context(), slog.New(slog.DiscardHandler), c.model, c.os, true)
 			require.NoError(t, err)
 			require.Equal(t, c.wantOK, ok)
 			if ok {
 				require.False(t, key.Attest)
 				require.Equal(t, c.hardwareBound, key.HardwareBound)
+			}
+			_, ok, err = acmeKey(t.Context(), slog.New(slog.DiscardHandler), c.model, c.os, false)
+			require.NoError(t, err)
+			require.False(t, ok, "only with unattested ACME allowed")
+		})
+	}
+
+	for _, c := range []struct{ name, model, os string }{
+		{"Apple silicon Mac on macOS 14", "MacBookPro18,3", "14.0"},
+		{"iPhone with an A11 on iOS 16", "iPhone10,1", "16.0"},
+		{"iPad with an A12Z on iPadOS 16.1", "iPad8,9", "16.1"},
+	} {
+		t.Run(c.name+" attests", func(t *testing.T) {
+			for _, allow := range []bool{true, false} {
+				key, ok, err := acmeKey(t.Context(), slog.New(slog.DiscardHandler), c.model, c.os, allow)
+				require.NoError(t, err)
+				require.True(t, ok)
+				require.Equal(t, apple_mdm.ACMEKeyAttested, key)
 			}
 		})
 	}

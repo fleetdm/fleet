@@ -2726,8 +2726,7 @@ func (svc *Service) GetMDMAppleEnrollmentProfileByToken(ctx context.Context, tok
 
 	// An Apple Business device that can't attest gets an ACME identity without attestation, if that's allowed,
 	// rather than a SCEP identity.
-	var unattestedKey apple_mdm.ACMEKeyOptions
-	var unattestedACME bool
+	key, acme := apple_mdm.ACMEKeyAttested, requireACME
 	if appConfig.MDM.AppleRequireHardwareAttestation && appConfig.MDM.AppleAllowUnattestedACME && !requireACME &&
 		machineInfo.Serial != "" && len(depAssignments) > 0 {
 		// Without a version, from OS_VERSION or the build, the device is handled as before.
@@ -2736,21 +2735,19 @@ func (svc *Service) GetMDMAppleEnrollmentProfileByToken(ctx context.Context, tok
 			osVersion = apple_mdm.OSVersionFromBuild(machineInfo.Product, machineInfo.Version)
 		}
 		if osVersion != "" {
-			unattestedKey, unattestedACME, err = acmeUnattestedKey(ctx, machineInfo.Product, osVersion)
+			key, acme, err = acmeKey(ctx, svc.logger, machineInfo.Product, osVersion, true)
 			if err != nil {
 				return nil, ctxerr.Wrap(ctx, err, "checking if device can use ACME without attestation")
 			}
 		}
-		svc.logger.InfoContext(ctx, "device can't attest", "unattested_acme", unattestedACME, "product", machineInfo.Product, "serial", machineInfo.Serial, "os_version", osVersion)
+		svc.logger.InfoContext(ctx, "device can't attest", "unattested_acme", acme, "product", machineInfo.Product, "serial", machineInfo.Serial, "os_version", osVersion)
 	}
 
 	// The key settings only shape what the profile asks for. Whether the device attested is recorded from its answer, so with the setting on, any device may answer without attestation.
 	var enrollProf []byte
 	switch {
-	case requireACME:
-		enrollProf, err = svc.generateMDMAppleACMEEnrollProfile(ctx, machineInfo.Serial, appConfig.OrgInfo.OrgName, mdmURL, topic, apple_mdm.ACMEKeyAttested, appConfig.MDM.AppleAllowUnattestedACME)
-	case unattestedACME:
-		enrollProf, err = svc.generateMDMAppleACMEEnrollProfile(ctx, machineInfo.Serial, appConfig.OrgInfo.OrgName, mdmURL, topic, unattestedKey, true)
+	case acme:
+		enrollProf, err = svc.generateMDMAppleACMEEnrollProfile(ctx, machineInfo.Serial, appConfig.OrgInfo.OrgName, mdmURL, topic, key, appConfig.MDM.AppleAllowUnattestedACME)
 	default:
 		if appConfig.MDM.IsAppleMDMSCEPBlocked() {
 			// do not allow falling through to SCEP when it's blocked via both require acme and only AB enrollments.
@@ -2900,28 +2897,37 @@ func isACMESupported(ctx context.Context, logger *slog.Logger, modelIdentifier s
 	return false, nil
 }
 
-// acmeUnattestedKey reports whether a device that can't attest can still get an ACME identity, and the ACME
-// payload's key settings for it. These devices run ACME but answer device-attest-01 with an empty object: Intel
-// Macs (T2 Macs ignore Attest, older ones need it false, and Attest needs macOS 14), Apple silicon Macs on macOS 13,
-// iPads with an A10X or earlier, and Apple TVs. The ACME payload needs macOS 13.1, iPadOS 16 or tvOS 16. Virtual
-// machines aren't in Apple Business, so they're not covered here. Call it only for devices isACMESupported rejects.
-func acmeUnattestedKey(ctx context.Context, modelIdentifier string, osVersion string) (apple_mdm.ACMEKeyOptions, bool, error) {
+/*
+acmeKey returns the ACME payload's key settings for a device, and whether it can get an ACME identity: attested where it can attest, otherwise unattested if allowUnattested and it runs the ACME payload (macOS 13.1, iPadOS 16 or tvOS 16), answering device-attest-01 with an empty object.
+
+HardwareBound needs a Secure Enclave (Apple silicon or a T2 chip) and macOS 14, and virtual machines refuse it. iPhones that run iOS 16 all attest.
+*/
+func acmeKey(ctx context.Context, logger *slog.Logger, modelIdentifier, osVersion string, allowUnattested bool) (apple_mdm.ACMEKeyOptions, bool, error) {
+	ok, err := isACMESupported(ctx, logger, modelIdentifier, osVersion)
+	if err != nil {
+		return apple_mdm.ACMEKeyAttested, false, ctxerr.Wrap(ctx, err, "checking if device can attest")
+	}
+	if ok {
+		return apple_mdm.ACMEKeyAttested, true, nil
+	}
 	key := apple_mdm.ACMEKeyOptions{Attest: false, HardwareBound: true}
+	if !allowUnattested {
+		return key, false, nil
+	}
 
 	if isMac, family, _, _ := fleet.IsMacIdentifier(modelIdentifier); isMac {
-		if family == "VirtualMac" {
-			return key, false, nil
-		}
 		if lessThan, err := apple_mdm.IsLessThanVersion(osVersion, "13.1"); err != nil {
 			return key, false, ctxerr.Wrap(ctx, err, "checking if device is less than macOS 13.1")
 		} else if lessThan {
 			return key, false, nil
 		}
+		if family == "VirtualMac" {
+			return apple_mdm.ACMEKeyOptions{}, true, nil
+		}
 		appleSilicon, err := fleet.IsMacAppleSilicon(modelIdentifier)
 		if err != nil {
 			return key, false, ctxerr.Wrap(ctx, err, "checking if device is Apple Silicon")
 		}
-		// HardwareBound needs a Secure Enclave and macOS 14.
 		lessThan14, err := apple_mdm.IsLessThanVersion(osVersion, "14.0")
 		if err != nil {
 			return key, false, ctxerr.Wrap(ctx, err, "checking if device is less than macOS 14")
@@ -2944,8 +2950,6 @@ func acmeUnattestedKey(ctx context.Context, modelIdentifier string, osVersion st
 		}
 		return key, !lessThan16, nil
 	}
-
-	// iPhones that run iOS 16, the first with the ACME payload, all attest.
 	return key, false, nil
 }
 
@@ -7159,8 +7163,6 @@ func RenewSCEPCertificates(
 		return info.HardwareAttested && !appConfig.MDM.AppleAllowACMEAttestationDowngrade
 	}
 	acmeRequiredByHostUUID := make(map[string]fleet.DeviceInfoForACMERenewal)
-	// acmeUnattestedKeyByHostUUID holds the ACME hosts that can't attest, which renew without attestation.
-	acmeUnattestedKeyByHostUUID := make(map[string]apple_mdm.ACMEKeyOptions)
 	if appConfig.MDM.AppleRequireHardwareAttestation {
 		// get info needed to determine whether ACME is required
 		di, err := ds.GetDeviceInfoForACMERenewal(ctx, maybeACMEUUIDs)
@@ -7174,17 +7176,10 @@ func RenewSCEPCertificates(
 				acmeRequiredByHostUUID[info.HostUUID] = info
 				continue
 			}
-			if ok, err := isACMESupported(ctx, logger, info.HardwareModel, info.OSVersion); err != nil {
+			if _, ok, err := acmeKey(ctx, logger, info.HardwareModel, info.OSVersion, appConfig.MDM.AppleAllowUnattestedACME); err != nil {
 				logErrs = append(logErrs, "host_uuid", info.HostUUID, "error", err)
 			} else if ok {
 				acmeRequiredByHostUUID[info.HostUUID] = info
-			} else if appConfig.MDM.AppleAllowUnattestedACME {
-				if key, ok, err := acmeUnattestedKey(ctx, info.HardwareModel, info.OSVersion); err != nil {
-					logErrs = append(logErrs, "host_uuid", info.HostUUID, "error", err)
-				} else if ok {
-					acmeRequiredByHostUUID[info.HostUUID] = info
-					acmeUnattestedKeyByHostUUID[info.HostUUID] = key
-				}
 			}
 		}
 		if len(logErrs) > 0 {
@@ -7391,12 +7386,15 @@ func RenewSCEPCertificates(
 			continue
 		}
 
-		key := apple_mdm.ACMEKeyAttested
-		if k, ok := acmeUnattestedKeyByHostUUID[hostUUID]; ok {
-			key = k
-		}
 		// Whether the new certificate is attested is recorded from the device's answer. A host whose identity is attested must attest again (unless apple_allow_acme_attestation_downgrade is on), so model and OS data reported for it can't move it to a key that isn't attested.
-		allowUnattested := appConfig.MDM.AppleAllowUnattestedACME && !renewsAttested(di)
+		key, allowUnattested := apple_mdm.ACMEKeyAttested, false
+		if !renewsAttested(di) {
+			k, _, err := acmeKey(ctx, logger, di.HardwareModel, di.OSVersion, appConfig.MDM.AppleAllowUnattestedACME)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "checking ACME key for renewal")
+			}
+			key, allowUnattested = k, appConfig.MDM.AppleAllowUnattestedACME
+		}
 
 		// assoc.HostUUID is the enrollment's device channel ID; ACME hosts are always ADE, so it's the UDID
 		acmeIdent, err := acmeService.NewACMEEnrollment(ctx, di.HardwareSerial, fleet.AppleMDMCertPurposeACMERenewal, &assoc.HostUUID, allowUnattested)
@@ -9090,19 +9088,20 @@ func (svc *Service) otaACMEPhaseOne(ctx context.Context, appCfg *fleet.AppConfig
 
 // otaACMEKey returns the ACME payload's key settings for the final identity of an OTA device, from the build it reports, or the error refusing it.
 func (svc *Service) otaACMEKey(ctx context.Context, appCfg *fleet.AppConfig, deviceInfo fleet.MDMAppleMachineInfo) (apple_mdm.ACMEKeyOptions, error) {
-	var supported bool
+	var key apple_mdm.ACMEKeyOptions
+	var ok bool
 	if osVersion := apple_mdm.OSVersionFromBuild(deviceInfo.Product, deviceInfo.Version); osVersion != "" {
 		var err error
-		if supported, err = isACMESupported(ctx, svc.logger, deviceInfo.Product, osVersion); err != nil {
+		if key, ok, err = acmeKey(ctx, svc.logger, deviceInfo.Product, osVersion, appCfg.MDM.AppleAllowUnattestedACME); err != nil {
 			return apple_mdm.ACMEKeyOptions{}, ctxerr.Wrap(ctx, err, "checking if OTA device supports ACME")
 		}
 	}
-	if !supported {
+	if !ok {
 		svc.logger.InfoContext(ctx, "refusing OTA enrollment: SCEP is blocked and the device can't get an ACME identity",
 			"serial", deviceInfo.Serial, "product", deviceInfo.Product, "build", deviceInfo.Version)
 		return apple_mdm.ACMEKeyOptions{}, appCfg.MDM.AppleMDMSCEPBlockedError()
 	}
-	return apple_mdm.ACMEKeyAttested, nil
+	return key, nil
 }
 
 /*
@@ -9183,7 +9182,8 @@ func (svc *Service) otaACMEPhaseTwo(
 	}
 	shared_mdm.LogHostIdPAccountLinkChange(ctx, svc.ds, svc.NewActivity, svc.logger, deviceInfo.UDID, previousAcctUUID, idpUUID)
 
-	acmeIdent, err := svc.acmeSvc.NewACMEEnrollment(ctx, deviceInfo.Serial, fleet.AppleMDMCertPurposeACMEOTA, &deviceInfo.UDID, !key.Attest)
+	// The key settings only shape what the profile asks for, from the model and build the device reports. Whether it attested is recorded from its answer, so with the setting on, any device may answer without attestation.
+	acmeIdent, err := svc.acmeSvc.NewACMEEnrollment(ctx, deviceInfo.Serial, fleet.AppleMDMCertPurposeACMEOTA, &deviceInfo.UDID, appCfg.MDM.AppleAllowUnattestedACME)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating OTA ACME enrollment")
 	}

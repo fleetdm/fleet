@@ -212,6 +212,13 @@ func WithOTABuild(build string) TestMDMAppleClientOption {
 	}
 }
 
+// WithUnattestedACME has the device answer device-attest-01 with an empty object, as a device that can't attest does.
+func WithUnattestedACME() TestMDMAppleClientOption {
+	return func(c *TestAppleMDMClient) {
+		c.acmeUnattested = true
+	}
+}
+
 // Will set ACME CA certs, which is required if the device enrolls via the ACME flow
 func WithACMECerts(certCA *x509.Certificate, certKey *ecdsa.PrivateKey) TestMDMAppleClientOption {
 	return func(c *TestAppleMDMClient) {
