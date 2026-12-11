@@ -646,13 +646,12 @@ func (svc *Service) CreateEnrollmentToken(ctx context.Context, enrollSecret, idp
 		}
 	}
 
-	if _, err := svc.checkIfAndroidNotConfigured(ctx, http.StatusConflict); err != nil {
+	appCfg, err := svc.checkIfAndroidNotConfigured(ctx, http.StatusConflict)
+	if err != nil {
 		return nil, err
 	}
-
-	appCfg, err := svc.ds.AppConfig(ctx)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "getting app config")
+	if appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment {
+		return nil, &fleet.ZeroTouchOnlyEnrollmentForbiddenError{}
 	}
 
 	requiresIdPUUID, err := shared_mdm.RequiresEnrollOTAAuthentication(ctx, svc.ds, enrollSecret, appCfg.MDM.MacOSSetup.EnableEndUserAuthentication)

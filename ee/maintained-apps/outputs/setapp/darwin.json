@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.0.3",
+      "version": "4.0.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.setapp.DesktopClient';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.setapp.DesktopClient' AND version_compare(bundle_short_version, '4.0.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.setapp.DesktopClient' AND version_compare(bundle_short_version, '4.0.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.setapp.DesktopClient' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dl.devmate.com/com.setapp.DesktopClient/168/1796033335/Setapp-168.zip",
+      "installer_url": "https://dl.devmate.com/com.setapp.DesktopClient/169/1796933560/Setapp-169.zip",
       "install_script_ref": "b317b979",
       "uninstall_script_ref": "21a8967b",
-      "sha256": "e48657192e150d1af55a80e96e199689fb3387da215d5dceb2e7c77219def2ef",
+      "sha256": "4deaaf3200c3e821a2f9479c665bd648c9a8e4ec04e7374e63b1331a317d51e2",
       "default_categories": [
         "Productivity"
       ]

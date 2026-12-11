@@ -247,6 +247,13 @@
       "description": "Advanced Renamer is a batch file renaming utility."
     },
     {
+      "name": "Advanced Renamer",
+      "slug": "advanced-renamer/windows",
+      "platform": "windows",
+      "unique_identifier": "Advanced Renamer",
+      "description": "Advanced Renamer is a batch file renaming utility."
+    },
+    {
       "name": "Aegisub",
       "slug": "aegisub/windows",
       "platform": "windows",
@@ -1031,6 +1038,13 @@
       "description": "Balsamiq Wireframes is a UI wireframing tool."
     },
     {
+      "name": "Balsamiq Wireframes",
+      "slug": "balsamiq-wireframes/windows",
+      "platform": "windows",
+      "unique_identifier": "Balsamiq Wireframes",
+      "description": "Balsamiq Wireframes is a UI wireframing tool."
+    },
+    {
       "name": "Bambu Studio",
       "slug": "bambu-studio/darwin",
       "platform": "darwin",
@@ -1449,6 +1463,13 @@
       "platform": "windows",
       "unique_identifier": "BCUninstaller",
       "description": "Bulk Crap Uninstaller is a free tool for removing large numbers of applications with minimal user input."
+    },
+    {
+      "name": "Bulk Rename Utility",
+      "slug": "bulk-rename-utility/windows",
+      "platform": "windows",
+      "unique_identifier": "Bulk Rename Utility",
+      "description": "Bulk Rename Utility is a tool for renaming many files and folders at once."
     },
     {
       "name": "Bunch",
@@ -2942,6 +2963,13 @@
       "description": "Downie is a downloads videos from different websites."
     },
     {
+      "name": "Doxygen",
+      "slug": "doxygen/windows",
+      "platform": "windows",
+      "unique_identifier": "doxygen",
+      "description": "Doxygen is a tool for generating documentation from annotated source code."
+    },
+    {
       "name": "Draftable Desktop",
       "slug": "draftable-desktop/windows",
       "platform": "windows",
@@ -3499,6 +3527,13 @@
       "slug": "ferdium/darwin",
       "platform": "darwin",
       "unique_identifier": "org.ferdium.ferdium-app",
+      "description": "Ferdium is a multi-platform multi-messaging app."
+    },
+    {
+      "name": "Ferdium",
+      "slug": "ferdium/windows",
+      "platform": "windows",
+      "unique_identifier": "Ferdium",
       "description": "Ferdium is a multi-platform multi-messaging app."
     },
     {
@@ -5735,6 +5770,13 @@
       "description": "Lunacy is a graphic design software."
     },
     {
+      "name": "Lunacy",
+      "slug": "lunacy/windows",
+      "platform": "windows",
+      "unique_identifier": "Lunacy",
+      "description": "Lunacy is a graphic design software."
+    },
+    {
       "name": "Lunar",
       "slug": "lunar/darwin",
       "platform": "darwin",
@@ -7261,6 +7303,13 @@
       "description": "OpenLens is an open source build of Lens Kubernetes IDE."
     },
     {
+      "name": "OpenLens",
+      "slug": "openlens/windows",
+      "platform": "windows",
+      "unique_identifier": "OpenLens",
+      "description": "OpenLens is an open source build of Lens Kubernetes IDE."
+    },
+    {
       "name": "OpenMTP",
       "slug": "openmtp/darwin",
       "platform": "darwin",
@@ -8533,6 +8582,13 @@
       "platform": "windows",
       "unique_identifier": "Remote Utilities - Viewer",
       "description": "Remote Utilities Viewer is a remote desktop client for connecting to computers running Remote Utilities Host."
+    },
+    {
+      "name": "ReNamer",
+      "slug": "renamer/windows",
+      "platform": "windows",
+      "unique_identifier": "ReNamer",
+      "description": "ReNamer is a batch file renaming tool that applies rules to file names."
     },
     {
       "name": "RenderDoc",
@@ -10565,6 +10621,13 @@
       "description": "Upscayl is an AI image upscaler."
     },
     {
+      "name": "Upscayl",
+      "slug": "upscayl/windows",
+      "platform": "windows",
+      "unique_identifier": "Upscayl",
+      "description": "Upscayl is an AI image upscaler."
+    },
+    {
       "name": "UrBackup Client",
       "slug": "urbackup-client/windows",
       "platform": "windows",
@@ -11207,6 +11270,13 @@
       "platform": "windows",
       "unique_identifier": "Wispr Flow",
       "description": "Wispr Flow is a voice-to-text dictation app with AI-powered auto-editing."
+    },
+    {
+      "name": "WizFile",
+      "slug": "wizfile/windows",
+      "platform": "windows",
+      "unique_identifier": "WizFile",
+      "description": "WizFile is a fast tool for searching files by name across local drives."
     },
     {
       "name": "WizTree",

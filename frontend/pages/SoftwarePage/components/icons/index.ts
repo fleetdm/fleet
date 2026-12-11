@@ -1947,6 +1947,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   krisp: Krisp,
   krita: Krita,
   ksnip: Ksnip,
+  "kubernetes - minikube": Minikube,
   langflow: Langflow,
   lapce: Lapce,
   lasso: LassoApp,

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/pkg/str"
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -2478,12 +2479,39 @@ func parseOSVersion(name string, version string, major string, minor string, pat
 	return osVersion
 }
 
+// Host lists build device_mapping with GROUP_CONCAT, which MySQL truncates at
+// group_concat_max_len (4 MiB) into invalid JSON, so a host must not be able to
+// store an unbounded number of emails.
+const maxChromeProfileEmailsPerHost = 100
+
+// mirrors host_emails.email VARCHAR(255)
+const maxHostEmailLength = 255
+
 func directIngestChromeProfiles(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
-	mapping := make([]*fleet.HostDeviceMapping, 0, len(rows))
+	mapping := make([]*fleet.HostDeviceMapping, 0, min(len(rows), maxChromeProfileEmailsPerHost))
+	seen := make(map[string]struct{}, cap(mapping))
+	loggedTooLong := false
 	for _, row := range rows {
+		email := row["email"]
+		if n := utf8.RuneCountInString(email); n > maxHostEmailLength {
+			if !loggedTooLong {
+				logger.WarnContext(ctx, "ignoring Chrome profile email over the length limit", "host.id", host.ID, "length", n)
+				loggedTooLong = true
+			}
+			continue
+		}
+		if _, ok := seen[email]; ok {
+			continue
+		}
+		if len(mapping) == maxChromeProfileEmailsPerHost {
+			logger.WarnContext(ctx, "ignoring Chrome profile emails over the per-host limit",
+				"host.id", host.ID, "reported", len(rows), "limit", maxChromeProfileEmailsPerHost)
+			break
+		}
+		seen[email] = struct{}{}
 		mapping = append(mapping, &fleet.HostDeviceMapping{
 			HostID: host.ID,
-			Email:  row["email"],
+			Email:  email,
 			Source: fleet.DeviceMappingGoogleChromeProfiles,
 		})
 	}

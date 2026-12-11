@@ -16,6 +16,7 @@ const DEFAULT_CONFIG_MDM_MOCK: IMdmConfig = {
   android_enabled_and_configured: false,
   apple_require_hardware_attestation: false,
   only_allow_apple_business_enrollment: false,
+  only_allow_android_zero_touch_enrollment: false,
   macos_updates: {
     minimum_version: "",
     deadline: "",
