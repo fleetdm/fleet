@@ -1,0 +1,12 @@
+{
+  "name": "ReNamer",
+  "slug": "renamer/windows",
+  "package_identifier": "den4b.ReNamer",
+  "unique_identifier": "ReNamer",
+  "installer_arch": "x86",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/renamer_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/renamer_uninstall.ps1",
+  "default_categories": ["Utilities"]
+}

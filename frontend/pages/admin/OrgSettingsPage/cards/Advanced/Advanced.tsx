@@ -33,6 +33,7 @@ interface IAdvancedConfigFormData {
   disableAISessions: boolean;
   requireHardwareAttestation: boolean;
   onlyAllowAppleBusinessEnrollment: boolean;
+  onlyAllowAndroidZeroTouchEnrollment: boolean;
   preserveHostActivitiesOnReenrollment: boolean;
   disableHostsActive: boolean;
   disableVulnerabilities: boolean;
@@ -135,6 +136,8 @@ const Advanced = ({
       appConfig.mdm?.apple_require_hardware_attestation || false,
     onlyAllowAppleBusinessEnrollment:
       appConfig.mdm.only_allow_apple_business_enrollment,
+    onlyAllowAndroidZeroTouchEnrollment:
+      appConfig.mdm.only_allow_android_zero_touch_enrollment,
     preserveHostActivitiesOnReenrollment:
       appConfig.activity_expiry_settings
         .preserve_host_activities_on_reenrollment || false,
@@ -216,6 +219,8 @@ const Advanced = ({
         apple_require_hardware_attestation: formData.requireHardwareAttestation,
         only_allow_apple_business_enrollment:
           formData.onlyAllowAppleBusinessEnrollment,
+        only_allow_android_zero_touch_enrollment:
+          formData.onlyAllowAndroidZeroTouchEnrollment,
         enable_profile_validation: formData.enableProfileValidation,
       },
       sso_settings: {

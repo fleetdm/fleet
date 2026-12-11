@@ -638,13 +638,6 @@ e2e-serve-free: e2e-reset-db
 e2e-serve-premium: e2e-reset-db
 	./build/fleet serve  --dev_license --mysql_address=localhost:$${FLEET_MYSQL_TEST_PORT:-3307} --mysql_username=root --mysql_password=toor --mysql_database=e2e --server_private_key="$$E2E_SERVER_PRIVATE_KEY" --server_address=0.0.0.0:8642
 
-# Associate a host with a Fleet Desktop token.
-#
-# Usage:
-# make e2e-set-desktop-token host_id=1 token=foo
-e2e-set-desktop-token:
-	docker compose exec -T mysql_test bash -c 'echo "INSERT INTO e2e.host_device_auth (host_id, token) VALUES ($(host_id), \"$(token)\") ON DUPLICATE KEY UPDATE token=VALUES(token)" | MYSQL_PWD=toor mysql -uroot'
-
 changelog:
 	find changes -type f ! -name .keep -exec awk 'NF' {} + > new-CHANGELOG.md
 	sh -c "cat new-CHANGELOG.md CHANGELOG.md > tmp-CHANGELOG.md && rm new-CHANGELOG.md && mv tmp-CHANGELOG.md CHANGELOG.md"

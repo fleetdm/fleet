@@ -47,7 +47,9 @@ import CreativeCloud from "./png/AdobeCreativeCloud.png";
 import AdobeDigitalEditions45 from "./png/AdobeDigitalEditions45.png";
 import AdobeDngConverter from "./png/AdobeDngConverter.png";
 import AdvancedInstaller from "./png/AdvancedInstaller.png";
+import AdvancedIpScanner from "./png/AdvancedIpScanner.png";
 import AdvancedRenamer from "./png/AdvancedRenamer.png";
+import Aegisub from "./png/Aegisub.png";
 import Affinity from "./png/Affinity.png";
 import AffinityDesigner1 from "./png/AffinityDesigner1.png";
 import AffinityDesigner from "./png/AffinityDesigner.png";
@@ -85,6 +87,7 @@ import AmazonWorkspaces from "./png/AmazonWorkspaces.png";
 import Amethyst from "./png/Amethyst.png";
 import Amie from "./png/Amie.png";
 import AndroidStudio from "./png/AndroidStudio.png";
+import AngryIpScanner from "./png/AngryIpScanner.png";
 import Anka from "./png/Anka.png";
 import AnotherRedisDesktopManager from "./png/AnotherRedisDesktopManager.png";
 import Antigravity from "./png/Antigravity.png";
@@ -171,6 +174,7 @@ import BricklinkStudio from "./png/BricklinkStudio.png";
 import Browserstacklocal from "./png/Browserstacklocal.png";
 import Bruno from "./png/Bruno.png";
 import BulkCrapUninstaller from "./png/BulkCrapUninstaller.png";
+import BulkRenameUtility from "./png/BulkRenameUtility.png";
 import Bunch from "./png/Bunch.png";
 import BurpSuiteCommunity from "./png/BurpSuiteCommunity.png";
 import BurpSuiteProfessional from "./png/BurpSuiteProfessional.png";
@@ -179,6 +183,7 @@ import Buttercup from "./png/Buttercup.png";
 import Buzz from "./png/Buzz.png";
 import Cacher from "./png/Cacher.png";
 import Caffeine from "./png/Caffeine.png";
+import CaffeineDominicRodemer from "./png/CaffeineDominicRodemer.png";
 import Calibre from "./png/Calibre.png";
 import CalibriteProfiler from "./png/CalibriteProfiler.png";
 import CamoStudio from "./png/CamoStudio.png";
@@ -261,6 +266,7 @@ import CriblEdge from "./png/CriblEdge.png";
 import Crisisgo from "./png/Crisisgo.png";
 import Crossover from "./png/Crossover.png";
 import Cryptomator from "./png/Cryptomator.png";
+import Crystaldiskinfo from "./png/Crystaldiskinfo.png";
 import Crystaldiskmark from "./png/Crystaldiskmark.png";
 import Crystalfetch from "./png/Crystalfetch.png";
 import CubeBrowser from "./png/CubeBrowser.png";
@@ -320,6 +326,7 @@ import DirectoryOpus from "./png/DirectoryOpus.png";
 import Discord from "./png/Discord.png";
 import DiskDrill from "./png/DiskDrill.png";
 import DisplayLinkManager from "./png/DisplayLinkManager.png";
+import Ditto from "./png/Ditto.png";
 import Dngrep from "./png/Dngrep.png";
 import Dockdoor from "./png/Dockdoor.png";
 import Docker from "./png/Docker.png";
@@ -332,6 +339,7 @@ import Dottrace from "./png/Dottrace.png";
 import DoubleCommander from "./png/DoubleCommander.png";
 import Doughnut from "./png/Doughnut.png";
 import Downie from "./png/Downie.png";
+import Doxygen from "./png/Doxygen.png";
 import DraftableDesktop from "./png/DraftableDesktop.png";
 import DrataAgent from "./png/DrataAgent.png";
 import Drawbot from "./png/Drawbot.png";
@@ -385,6 +393,7 @@ import EpicGames from "./png/EpicGames.png";
 import Equinox from "./png/Equinox.png";
 import Etrecheckpro from "./png/Etrecheckpro.png";
 import Evernote from "./png/Evernote.png";
+import Everything from "./png/Everything.png";
 import Exifrenamer from "./png/Exifrenamer.png";
 import ExpressVpn from "./png/ExpressVpn.png";
 import Extradock from "./png/Extradock.png";
@@ -439,6 +448,7 @@ import Franz from "./png/Franz.png";
 import Freecad from "./png/Freecad.png";
 import FreeDownloadManager from "./png/FreeDownloadManager.png";
 import Freefilesync from "./png/Freefilesync.png";
+import Freelens from "./png/Freelens.png";
 import Front from "./png/Front.png";
 import Fsmonitor from "./png/Fsmonitor.png";
 import Funter from "./png/Funter.png";
@@ -494,6 +504,7 @@ import Grandperspective from "./png/Grandperspective.png";
 import Granola from "./png/Granola.png";
 import Graphviz from "./png/Graphviz.png";
 import Greenfoot from "./png/Greenfoot.png";
+import Greenshot from "./png/Greenshot.png";
 import Grepwin from "./png/Grepwin.png";
 import Grids from "./png/Grids.png";
 import GrokBot from "./png/GrokBot.png";
@@ -596,6 +607,7 @@ import Keycastr from "./png/Keycastr.png";
 import Keyclu from "./png/Keyclu.png";
 import KeystoreExplorer from "./png/KeystoreExplorer.png";
 import KiCad from "./png/KiCad.png";
+import Kinovea from "./png/Kinovea.png";
 import Kiro from "./png/Kiro.png";
 import KiroCli from "./png/KiroCli.png";
 import Kitty from "./png/Kitty.png";
@@ -622,6 +634,7 @@ import LevelScreenRecorder from "./png/LevelScreenRecorder.png";
 import LibreOffice from "./png/LibreOffice.png";
 import Librewolf from "./png/Librewolf.png";
 import Lightburn from "./png/Lightburn.png";
+import Lightshot from "./png/Lightshot.png";
 import Linear from "./png/Linear.png";
 import Linearmouse from "./png/Linearmouse.png";
 import LittleSnitch from "./png/LittleSnitch.png";
@@ -666,6 +679,7 @@ import Malwarebytes from "./png/Malwarebytes.png";
 import ManagedSoftwareCenter from "./png/ManagedSoftwareCenter.png";
 import MarkedApp from "./png/MarkedApp.png";
 import Markedit from "./png/Markedit.png";
+import Marktext from "./png/Marktext.png";
 import Marsedit from "./png/Marsedit.png";
 import Marta from "./png/Marta.png";
 import Marvel from "./png/Marvel.png";
@@ -675,6 +689,7 @@ import Max from "./png/Max.png";
 import Mediainfo from "./png/Mediainfo.png";
 import Meetingbar from "./png/Meetingbar.png";
 import Megasync from "./png/Megasync.png";
+import Meld from "./png/Meld.png";
 import Mellel from "./png/Mellel.png";
 import Melodics from "./png/Melodics.png";
 import Memory from "./png/Memory.png";
@@ -709,6 +724,7 @@ import Mimecast from "./png/Mimecast.png";
 import Mimestream from "./png/Mimestream.png";
 import Mindmac from "./png/Mindmac.png";
 import MindManager from "./png/MindManager.png";
+import Minikube from "./png/Minikube.png";
 import Minisim from "./png/Minisim.png";
 import Minstaller from "./png/Minstaller.png";
 import Miro from "./png/Miro.png";
@@ -766,6 +782,7 @@ import Nordlayer from "./png/Nordlayer.png";
 import Nordpass from "./png/Nordpass.png";
 import NordVpn from "./png/NordVpn.png";
 import NosqlWorkbench from "./png/NosqlWorkbench.png";
+import Notepad3 from "./png/Notepad3.png";
 import Notepadexe from "./png/Notepadexe.png";
 import Notepad from "./png/NotepadPlusPlus.png";
 import Notesnook from "./png/Notesnook.png";
@@ -924,6 +941,7 @@ import Quip from "./png/Quip.png";
 import R from "./png/R.png";
 import RadioSilence from "./png/RadioSilence.png";
 import Raindropio from "./png/Raindropio.png";
+import Rambox from "./png/Rambox.png";
 import RancherDesktop from "./png/RancherDesktop.png";
 import RapidApi from "./png/RapidApi.png";
 import Rapidweaver from "./png/Rapidweaver.png";
@@ -945,6 +963,7 @@ import RemindersMenubar from "./png/RemindersMenubar.png";
 import RemoteBuddy from "./png/RemoteBuddy.png";
 import RemoteDesktopManager from "./png/RemoteDesktopManager.png";
 import RemoteUtilitiesViewer from "./png/RemoteUtilitiesViewer.png";
+import Renamer from "./png/Renamer.png";
 import Renderdoc from "./png/Renderdoc.png";
 import Reqable from "./png/Reqable.png";
 import Requestly from "./png/Requestly.png";
@@ -1013,6 +1032,7 @@ import Sigil from "./png/Sigil.png";
 import Sigmaos from "./png/Sigmaos.png";
 import Signal from "./png/Signal.png";
 import SimpleComic from "./png/SimpleComic.png";
+import Simplenote from "./png/Simplenote.png";
 import Sketch from "./png/Sketch.png";
 import Slab from "./png/Slab.png";
 import Slicer from "./png/Slicer.png";
@@ -1113,6 +1133,8 @@ import Taskbar from "./png/Taskbar.png";
 import Teacode from "./png/Teacode.png";
 import Telegram from "./png/Telegram.png";
 import TeleportConnect from "./png/TeleportConnect.png";
+import Tenacity from "./png/Tenacity.png";
+import TeraTerm from "./png/TeraTerm.png";
 import Terminal from "./png/Terminal.png";
 import Termius from "./png/Termius.png";
 import Testfully from "./png/Testfully.png";
@@ -1149,6 +1171,7 @@ import Tradingview from "./png/Tradingview.png";
 import Transfer from "./png/Transfer.png";
 import Transmission from "./png/Transmission.png";
 import Transmit from "./png/Transmit.png";
+import TreesizeFree from "./png/TreesizeFree.png";
 import Trex from "./png/Trex.png";
 import TrezorSuite from "./png/TrezorSuite.png";
 import Tripmode from "./png/Tripmode.png";
@@ -1225,6 +1248,7 @@ import WindowsExporter from "./png/WindowsExporter.png";
 import Windscribe from "./png/Windscribe.png";
 import Windsurf from "./png/Windsurf.png";
 import Winlogbeat from "./png/Winlogbeat.png";
+import Winmerge from "./png/Winmerge.png";
 import Winrar from "./png/Winrar.png";
 import Wins from "./png/Wins.png";
 import Winscp from "./png/Winscp.png";
@@ -1232,10 +1256,13 @@ import Winzip from "./png/Winzip.png";
 import Wireguard from "./png/Wireguard.png";
 import Wireshark from "./png/Wireshark.png";
 import WisprFlow from "./png/WisprFlow.png";
+import Wizfile from "./png/Wizfile.png";
+import Wiztree from "./png/Wiztree.png";
 import WondershareEdrawmax from "./png/WondershareEdrawmax.png";
 import WondershareFilmora from "./png/WondershareFilmora.png";
 import Wordservice from "./png/Wordservice.png";
 import Workflowy from "./png/Workflowy.png";
+import Workrave from "./png/Workrave.png";
 import WorksheetCrafter from "./png/WorksheetCrafter.png";
 import Workspaces from "./png/Workspaces.png";
 import WrikeForMac from "./png/WrikeForMac.png";
@@ -1315,7 +1342,9 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "adobe digital editions": AdobeDigitalEditions45,
   "adobe dng converter": AdobeDngConverter,
   "advanced installer": AdvancedInstaller,
+  "advanced ip scanner": AdvancedIpScanner,
   "advanced renamer": AdvancedRenamer,
+  aegisub: Aegisub,
   affinity: Affinity,
   "affinity designer": AffinityDesigner1,
   "affinity designer 2": AffinityDesigner,
@@ -1360,6 +1389,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   amie: Amie,
   "android studio": AndroidStudio,
   androidPlayStore: AndroidPlayStore,
+  "angry ip scanner": AngryIpScanner,
   anka: Anka,
   "another redis desktop manager": AnotherRedisDesktopManager,
   antigravity: Antigravity,
@@ -1452,6 +1482,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   browserstacklocal: Browserstacklocal,
   bruno: Bruno,
   "bulk crap uninstaller": BulkCrapUninstaller,
+  "bulk rename utility": BulkRenameUtility,
   bunch: Bunch,
   "burp suite community": BurpSuiteCommunity,
   "burp suite professional": BurpSuiteProfessional,
@@ -1460,6 +1491,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   buzz: Buzz,
   cacher: Cacher,
   caffeine: Caffeine,
+  "caffeine (dominic rodemer)": CaffeineDominicRodemer,
   calibre: Calibre,
   "calibrite profiler": CalibriteProfiler,
   "camo studio": CamoStudio,
@@ -1547,6 +1579,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   crisisgo: Crisisgo,
   crossover: Crossover,
   cryptomator: Cryptomator,
+  crystaldiskinfo: Crystaldiskinfo,
   crystaldiskmark: Crystaldiskmark,
   crystalfetch: Crystalfetch,
   "cube browser": CubeBrowser,
@@ -1611,6 +1644,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   discord: Discord,
   "disk drill": DiskDrill,
   "DisplayLink USB Graphics Software": DisplayLinkManager,
+  ditto: Ditto,
   "dng converter": AdobeDngConverter,
   dngrep: Dngrep,
   dockdoor: Dockdoor,
@@ -1624,6 +1658,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "double commander": DoubleCommander,
   doughnut: Doughnut,
   downie: Downie,
+  doxygen: Doxygen,
   "draftable desktop": DraftableDesktop,
   "drata agent": DrataAgent,
   "draw.io": Drawio,
@@ -1682,6 +1717,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   etcher: BalenaEtcher,
   etrecheck: Etrecheckpro,
   evernote: Evernote,
+  everything: Everything,
   exifrenamer: Exifrenamer,
   expressvpn: ExpressVpn,
   extradock: Extradock,
@@ -1732,6 +1768,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "free download manager": FreeDownloadManager,
   freecad: Freecad,
   freefilesync: Freefilesync,
+  freelens: Freelens,
   front: Front,
   fsmonitor: Fsmonitor,
   funter: Funter,
@@ -1793,6 +1830,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "graphpad prism": Prism,
   graphviz: Graphviz,
   greenfoot: Greenfoot,
+  greenshot: Greenshot,
   grepwin: Grepwin,
   grids: Grids,
   "grok bot": GrokBot,
@@ -1897,6 +1935,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   keyclu: Keyclu,
   "keystore explorer": KeystoreExplorer,
   kicad: KiCad,
+  kinovea: Kinovea,
   kiro: Kiro,
   "kiro cli": KiroCli,
   kitty: Kitty,
@@ -1908,6 +1947,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   krisp: Krisp,
   krita: Krita,
   ksnip: Ksnip,
+  "kubernetes - minikube": Minikube,
   langflow: Langflow,
   lapce: Lapce,
   lasso: LassoApp,
@@ -1923,6 +1963,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   libreoffice: LibreOffice,
   librewolf: Librewolf,
   lightburn: Lightburn,
+  lightshot: Lightshot,
   linear: Linear,
   linearmouse: Linearmouse,
   "little snitch": LittleSnitch,
@@ -1967,6 +2008,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "managed software center": ManagedSoftwareCenter,
   marked: MarkedApp,
   markedit: Markedit,
+  marktext: Marktext,
   marsedit: Marsedit,
   "marta file manager": Marta,
   marvel: Marvel,
@@ -1976,6 +2018,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   mediainfo: Mediainfo,
   meetingbar: Meetingbar,
   megasync: Megasync,
+  meld: Meld,
   mellel: Mellel,
   melodics: Melodics,
   "memory cleaner": MemoryCleaner,
@@ -2019,6 +2062,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   mimestream: Mimestream,
   mindmac: Mindmac,
   mindmanager: MindManager,
+  minikube: Minikube,
   minisim: Minisim,
   minstaller: Minstaller,
   miro: Miro,
@@ -2086,6 +2130,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "nota gyazo gif": Gyazo,
   "notepad++": Notepad,
   "notepad.exe": Notepadexe,
+  notepad3: Notepad3,
   notesnook: Notesnook,
   notesollama: Notesollama,
   notion: Notion,
@@ -2247,6 +2292,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "r for windows": R,
   "radio silence": RadioSilence,
   "raindrop.io": Raindropio,
+  rambox: Rambox,
   "rancher desktop": RancherDesktop,
   rapidapi: RapidApi,
   rapidweaver: Rapidweaver,
@@ -2271,6 +2317,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "remote desktop manager": RemoteDesktopManager,
   "remote utilities - viewer": RemoteUtilitiesViewer,
   "remote utilities viewer": RemoteUtilitiesViewer,
+  renamer: Renamer,
   renderdoc: Renderdoc,
   reqable: Reqable,
   requestly: Requestly,
@@ -2342,6 +2389,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   sigmaos: Sigmaos,
   signal: Signal,
   "simple comic": SimpleComic,
+  simplenote: Simplenote,
   sketch: Sketch,
   slab: Slab,
   slack: Slack,
@@ -2450,6 +2498,8 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   teleport: TeleportConnect,
   "teleport connect": TeleportConnect,
   "teleport suite": TeleportConnect,
+  tenacity: Tenacity,
+  "tera term": TeraTerm,
   "teradici pcoip software client for macos": Pcoipclient,
   terminal: Terminal,
   termius: Termius,
@@ -2486,6 +2536,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   transfer: Transfer,
   transmission: Transmission,
   transmit: Transmit,
+  "treesize free": TreesizeFree,
   trex: Trex,
   "trezor suite": TrezorSuite,
   tripmode: Tripmode,
@@ -2573,6 +2624,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   windscribe: Windscribe,
   windsurf: Windsurf,
   winlogbeat: Winlogbeat,
+  winmerge: Winmerge,
   winrar: Winrar,
   wins: Wins,
   winscp: Winscp,
@@ -2580,9 +2632,12 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   wireguard: Wireguard,
   wireshark: Wireshark,
   "wispr flow": WisprFlow,
+  wizfile: Wizfile,
+  wiztree: Wiztree,
   "wondershare filmora": WondershareFilmora,
   wordservice: Wordservice,
   workflowy: Workflowy,
+  workrave: Workrave,
   "worksheet crafter": WorksheetCrafter,
   workspaces: Workspaces,
   wrike: WrikeForMac,
@@ -2697,6 +2752,9 @@ const matchStrictNameSourceToIcon = ({
     // Stylus Labs Write registers as just "Write", too generic for a loose key.
     case name === "write" && source === "programs":
       return StylusLabsWrite;
+    // Lightshot registers as "Lightshot-<version>", which the loose match can't key on.
+    case name.startsWith("lightshot-") && source === "programs":
+      return Lightshot;
     default:
       return null;
   }

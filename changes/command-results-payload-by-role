@@ -1,0 +1,1 @@
+- `GET /api/v1/fleet/commands/results` now returns a command's `payload` only to users who can run MDM commands on the host's fleet (admins and maintainers). Other roles get `payload: null`, and for Android hosts, `result` leaves out the parameters the command was sent with.

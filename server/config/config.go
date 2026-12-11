@@ -334,10 +334,7 @@ type OsqueryConfig struct {
 
 	// MaxLogWriteBodySize overrides the default request body size limit
 	// for the /api/osquery/log endpoint. A value of 0 means use the
-	// built-in default (DefaultMaxOsqueryLogWriteSize). This setting
-	// only takes effect when allow_body_auth_fallback is true (legacy
-	// body-auth mode). When allow_body_auth_fallback is false (header-
-	// auth mode) the route is not subject to any body size limit.
+	// built-in default (DefaultMaxOsqueryLogWriteSize).
 	MaxLogWriteBodySize int64 `yaml:"max_log_write_body_size"`
 	// MaxDistributedWriteBodySize is the equivalent of MaxLogWriteBodySize
 	// for /api/osquery/distributed/write.
@@ -1118,6 +1115,12 @@ type WebSocketConfig struct {
 	// notified of a change and every OsqueryConfigPollInterval as a fallback.
 	OsqueryConfigEnabled      bool          `yaml:"osquery_config_enabled"`
 	OsqueryConfigPollInterval time.Duration `yaml:"osquery_config_poll_interval"`
+	// DesktopEnabled turns on desktop nudges: while connected, orbit tells
+	// Fleet Desktop to fetch its summary when notified of a change, and every
+	// DesktopPollInterval as a fallback, and Fleet Desktop stops pinging the
+	// server.
+	DesktopEnabled      bool          `yaml:"desktop_enabled"`
+	DesktopPollInterval time.Duration `yaml:"desktop_poll_interval"`
 }
 
 // ScopedNotificationsEnabled reports whether any nudge type targeting a whole
@@ -1133,6 +1136,10 @@ const minOrbitConfigPollInterval = 30 * time.Second
 // minOsqueryConfigPollInterval is osquery's default config refresh with fleetd.
 const minOsqueryConfigPollInterval = time.Minute
 
+// minDesktopPollInterval is Fleet Desktop's summary interval when it doesn't
+// rely on orbit: connecting must never add load.
+const minDesktopPollInterval = 5 * time.Minute
+
 // Validate checks that the WebSocketConfig has valid values. The values feed
 // tickers and batch loops, so zero or negative values would panic or spin.
 func (w WebSocketConfig) Validate(initFatal func(err error, msg string)) {
@@ -1142,6 +1149,9 @@ func (w WebSocketConfig) Validate(initFatal func(err error, msg string)) {
 		}
 		if w.OsqueryConfigEnabled {
 			initFatal(errors.New("requires websocket.transport_enabled"), "websocket.osquery_config_enabled")
+		}
+		if w.DesktopEnabled {
+			initFatal(errors.New("requires websocket.transport_enabled"), "websocket.desktop_enabled")
 		}
 		return
 	}
@@ -1153,6 +1163,11 @@ func (w WebSocketConfig) Validate(initFatal func(err error, msg string)) {
 	if w.OsqueryConfigEnabled {
 		if w.OsqueryConfigPollInterval < minOsqueryConfigPollInterval {
 			initFatal(fmt.Errorf("must be at least %s", minOsqueryConfigPollInterval), "websocket.osquery_config_poll_interval")
+		}
+	}
+	if w.DesktopEnabled {
+		if w.DesktopPollInterval < minDesktopPollInterval {
+			initFatal(fmt.Errorf("must be at least %s", minDesktopPollInterval), "websocket.desktop_poll_interval")
 		}
 	}
 	if w.ScopedNotificationsEnabled() && w.OrbitConfigSpread < 0 {
@@ -1983,9 +1998,9 @@ func (man Manager) addConfigs() {
 	man.addConfigInt("osquery.ai_session_max_tool_calls_per_refresh", 0,
 		"Maximum number of new tool calls requested per host AI agent session at each detail refresh (0 for no limit)")
 	man.addConfigByteSize("osquery.max_log_write_body_size", "0",
-		"Maximum body size for the osquery/log endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (10MiB). Only applied when osquery.allow_body_auth_fallback is true. In header-auth mode (false) the route is not subject to any body size limit; this value is ignored.")
+		"Maximum body size for the osquery/log endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (10MiB).")
 	man.addConfigByteSize("osquery.max_distributed_write_body_size", "0",
-		"Maximum body size for the osquery/distributed/write endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (5MiB). Only applied when osquery.allow_body_auth_fallback is true. In header-auth mode (false) the route is not subject to any body size limit; this value is ignored.")
+		"Maximum body size for the osquery/distributed/write endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (5MiB).")
 	man.addConfigBool("osquery.config_etags", false,
 		"Enable conditional osquery config requests: agents that send an etag receive the minimal 'unchanged' body when their config is current. Off by default; while off, every response is the full config with no etag, identical to the behavior before this feature existed.")
 	man.addConfigBool("osquery.redis_config_etags", false,
@@ -2396,6 +2411,10 @@ func (man Manager) addConfigs() {
 		"Notify connected agents of osquery config changes so they can poll it less often (requires websocket.transport_enabled)")
 	man.addConfigDuration("websocket.osquery_config_poll_interval", 10*time.Minute,
 		"Fallback osquery config poll interval of connected agents, when websocket.osquery_config_enabled is set")
+	man.addConfigBool("websocket.desktop_enabled", false,
+		"Notify connected agents of Fleet Desktop changes so Fleet Desktop stops polling the server (requires websocket.transport_enabled)")
+	man.addConfigDuration("websocket.desktop_poll_interval", 10*time.Minute,
+		"Fallback Fleet Desktop summary poll interval of connected agents, when websocket.desktop_enabled is set")
 
 	for _, e := range removednames.Filter(removednames.KindConfigKey, 0) {
 		man.addConfigString(e.Old, "", "Removed in Fleet 5") // need to register it to see the --flag format come through and show the Fleet 5 message.
@@ -2815,6 +2834,9 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 
 			OsqueryConfigEnabled:      man.getConfigBool("websocket.osquery_config_enabled"),
 			OsqueryConfigPollInterval: man.getConfigDuration("websocket.osquery_config_poll_interval"),
+
+			DesktopEnabled:      man.getConfigBool("websocket.desktop_enabled"),
+			DesktopPollInterval: man.getConfigDuration("websocket.desktop_poll_interval"),
 		},
 	}
 
@@ -3227,6 +3249,8 @@ func TestConfig() FleetConfig {
 			OrbitConfigSpread:       30 * time.Second,
 
 			OsqueryConfigPollInterval: 10 * time.Minute,
+
+			DesktopPollInterval: 10 * time.Minute,
 		},
 	}
 }

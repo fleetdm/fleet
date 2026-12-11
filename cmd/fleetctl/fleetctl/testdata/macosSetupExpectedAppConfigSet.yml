@@ -62,6 +62,7 @@ spec:
     microsoft_graph_credential_invalid: false
     apple_require_hardware_attestation: false
     only_allow_apple_business_enrollment: false
+    only_allow_android_zero_touch_enrollment: false
     enable_profile_validation: false
     macos_migration:
       enable: false

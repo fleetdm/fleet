@@ -30,6 +30,7 @@ var Funcs = map[string][]func(*maintained_apps.FMAManifestApp) (*maintained_apps
 	"networkmanager/windows":           {NETworkManagerVersionShortener},
 	"sublime-text/windows":             {SublimeTextFileVersion},
 	"telegram/windows":                 {TelegramVersionShortener},
+	"treesize-free/windows":            {TreeSizeVersionShortener},
 }
 
 // EnrichManifest applies all registered enrichment functions for the given app.

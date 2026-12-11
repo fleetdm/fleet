@@ -251,16 +251,21 @@ func (svc *Service) AddFleetMaintainedApp(
 	}
 
 	actLabelsInclAny, actLabelsExclAny, actLabelsInclAll := activitySoftwareLabelsFromValidatedLabels(payload.ValidatedLabels)
+	displayName, err := svc.ds.GetSoftwareTitleDisplayName(ctx, payload.TeamID, titleID)
+	if err != nil {
+		return 0, ctxerr.Wrap(ctx, err, "getting software title display name for added software")
+	}
 	if err := svc.NewActivity(ctx, vc.User, fleet.ActivityTypeAddedSoftware{
-		SoftwareTitle:    payload.Title,
-		SoftwarePackage:  payload.Filename,
-		TeamName:         teamName,
-		TeamID:           payload.TeamID,
-		SelfService:      payload.SelfService,
-		SoftwareTitleID:  titleID,
-		LabelsIncludeAny: actLabelsInclAny,
-		LabelsExcludeAny: actLabelsExclAny,
-		LabelsIncludeAll: actLabelsInclAll,
+		SoftwareTitle:       payload.Title,
+		SoftwarePackage:     payload.Filename,
+		TeamName:            teamName,
+		TeamID:              payload.TeamID,
+		SelfService:         payload.SelfService,
+		SoftwareTitleID:     titleID,
+		SoftwareDisplayName: ptr.ValOrZero(displayName),
+		LabelsIncludeAny:    actLabelsInclAny,
+		LabelsExcludeAny:    actLabelsExclAny,
+		LabelsIncludeAll:    actLabelsInclAll,
 	}); err != nil {
 		return 0, ctxerr.Wrap(ctx, err, "creating activity for added software")
 	}

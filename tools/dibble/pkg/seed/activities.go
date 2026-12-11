@@ -316,6 +316,8 @@ var activityTemplatesByCategory = map[string][]fleet.ActivityDetails{
 		fleet.ActivityEditedSetupExperienceSoftware{},
 		fleet.ActivityTypeEnabledAppleBusinessOnlyEnrollment{},
 		fleet.ActivityTypeDisabledAppleBusinessOnlyEnrollment{},
+		fleet.ActivityTypeEnabledAndroidZeroTouchOnlyEnrollment{},
+		fleet.ActivityTypeDisabledAndroidZeroTouchOnlyEnrollment{},
 	},
 	CategoryProfiles: {
 		fleet.ActivityTypeCreatedMacosProfile{},
