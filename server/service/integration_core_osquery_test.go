@@ -292,6 +292,16 @@ func (s *integrationTestSuite) TestEnrollOsquery() {
 	s.DoRawNoAuth("POST", "/api/osquery/enroll",
 		[]byte(`{"host_identifier":"`+t.Name()+`-reordered","enroll_secret":"`+t.Name()+`"}`), http.StatusUnauthorized)
 
+	// A maximal secret of control characters is escaped as 6 bytes each and must still enroll.
+	escapedSecret := "x" + strings.Repeat("\x01", 254)
+	escapedTeam, err := s.ds.NewTeam(context.Background(), &fleet.Team{Name: t.Name() + "escaped"})
+	require.NoError(t, err)
+	require.NoError(t, s.ds.ApplyEnrollSecrets(context.Background(), &escapedTeam.ID, []*fleet.EnrollSecret{{Secret: escapedSecret, TeamID: &escapedTeam.ID}}))
+	j, err = json.Marshal(&contract.EnrollOsqueryAgentRequest{EnrollSecret: escapedSecret, HostIdentifier: t.Name() + "-escaped"})
+	require.NoError(t, err)
+	require.Contains(t, string(j), `\u0001`)
+	s.DoRawNoAuth("POST", "/api/osquery/enroll", j, http.StatusOK).Body.Close()
+
 	// A team may retain an empty enroll secret created before the create/update
 	// validation existed. Simulate that by writing an empty secret directly via
 	// the datastore, bypassing the service-layer validation.

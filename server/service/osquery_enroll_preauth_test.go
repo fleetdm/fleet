@@ -45,7 +45,8 @@ func TestReadLeadingEnrollSecret(t *testing.T) {
 		{name: "empty", body: ``, wantErr: true},
 		{name: "secret longer than prefix limit", body: `{"enroll_secret":"` + strings.Repeat("a", maxEnrollPreAuthPrefixSize) + `"}`, wantErr: true},
 		{name: "max length 4-byte secret", body: `{"enroll_secret":"` + strings.Repeat("😀", maxEnrollSecretLength) + `"}`, want: strings.Repeat("😀", maxEnrollSecretLength)},
-		{name: "max length 4-byte secret with whitespace", body: `{ "enroll_secret":"` + strings.Repeat("😀", maxEnrollSecretLength) + `"}`, wantErr: true},
+		{name: "max length escaped secret", body: `{"enroll_secret":"` + strings.Repeat(`\u0001`, maxEnrollSecretLength) + `"}`, want: strings.Repeat("\x01", maxEnrollSecretLength)},
+		{name: "max length escaped secret with whitespace", body: `{ "enroll_secret":"` + strings.Repeat(`\u0001`, maxEnrollSecretLength) + `"}`, wantErr: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

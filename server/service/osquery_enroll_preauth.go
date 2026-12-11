@@ -13,17 +13,19 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/logging"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
+	"github.com/fleetdm/fleet/v4/server/platform/jsondecode"
 )
 
 // maxEnrollSecretLength matches the VARCHAR(255) secret columns of
 // enroll_secrets and host_one_time_enroll_secrets.
 const maxEnrollSecretLength = 255
 
-// maxEnrollPreAuthPrefixSize bounds how much of the enroll body is read before
-// the secret is verified: osquery writes compact JSON and non-ASCII as raw
-// UTF-8, so a maximal secret fits in `{"enroll_secret":"` + 255 4-byte
-// characters + `"`.
-const maxEnrollPreAuthPrefixSize = len(`{"enroll_secret":"`) + maxEnrollSecretLength*utf8.UTFMax + len(`"`)
+// maxEnrollPreAuthPrefixSize bounds how much of the enroll body is decoded
+// before the secret is verified. osquery and fleetd-chrome write compact JSON
+// with non-ASCII as raw UTF-8 (at most 4 bytes a character) but escape control
+// characters as \u00XX, so a maximal secret fits in `{"enroll_secret":"` + 255
+// 6-byte characters + `"`.
+const maxEnrollPreAuthPrefixSize = len(`{"enroll_secret":"`) + maxEnrollSecretLength*len(`\u0000`) + len(`"`)
 
 // osqueryEnrollSecret is an enroll secret resolved to either a host's one-time
 // secret or a shared (global or fleet) secret.
@@ -122,7 +124,7 @@ func (enrollOsqueryAgentRequest) DecodeRequest(ctx context.Context, r *http.Requ
 }
 
 func (req *enrollOsqueryAgentRequest) decodeHostDetails() error {
-	if err := json.NewDecoder(req.rest).Decode(req); err != nil {
+	if err := jsondecode.NewDecoder(req.rest).Decode(req); err != nil {
 		if mbe, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			return platform_http.PayloadTooLargeError{MaxRequestSize: mbe.Limit}
 		}
