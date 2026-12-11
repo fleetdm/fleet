@@ -277,6 +277,8 @@ type Runner struct {
 	waitingForFleetLogged bool
 	// notHeld is set while Fleet doesn't hold this host before the IdP sign-in, so the change is logged once.
 	notHeld bool
+	// heldUnsaved is set while Fleet holds this install but saving FleetHeld failed. It's retried on every step.
+	heldUnsaved bool
 	// setupAccountPasswordChanged is set once this run changed the setup account's password. It isn't saved: Windows can
 	// apply unattend.xml again after a restart.
 	setupAccountPasswordChanged bool
@@ -479,12 +481,14 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	if cfg != nil && !r.state.FleetHeld && cfg.Status != fleet.WindowsZeroTouchAwaitingSignIn {
 		cfg = nil
 	}
-	if cfg != nil && !r.state.FleetHeld {
+	if cfg != nil && (!r.state.FleetHeld || r.heldUnsaved) {
 		r.state.FleetHeld = true
 		r.held.Store(true)
-		if err := r.writeState(r.state); err != nil {
+		err := r.writeState(r.state)
+		if err != nil {
 			log.Error().Err(err).Msg("windows zero-touch: save state")
 		}
+		r.heldUnsaved = err != nil
 	}
 
 	if r.state.Phase != PhaseDone {
@@ -611,7 +615,8 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 	case cfg == nil || cfg.Status == fleet.WindowsZeroTouchAwaitingSignIn:
 		view := ViewConfig{AllowedOrigins: r.allowedOrigins(cfg), Waiting: cfg == nil && r.notHeld}
 		status := statusWaiting
-		if cfg != nil {
+		// Not before the hold is saved: after a restart, this install's own sign-in would look like an earlier install's.
+		if cfg != nil && !r.heldUnsaved {
 			view.URL, view.LatestURL, status = cfg.SignInURL, cfg.SignInURL, statusSignIn
 			// The view loads any new URL, and the end user may be signing in at the IdP: a link that differs only in its error
 			// keeps the page the view has. Sign in checks again.
