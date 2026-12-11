@@ -1,0 +1,1 @@
+- Fixed patch notifications restarting the 1 hour notice, and moving the forced install an hour later, when an online host ran the 5 minute reminder shortly after the install time.
