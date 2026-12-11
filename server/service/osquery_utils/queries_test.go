@@ -4266,15 +4266,38 @@ func TestLuksVerifyQueryDiscovery(t *testing.T) {
 	)
 }
 
+func TestLuksVerifyQueryNotSentWithoutStoredKey(t *testing.T) {
+	host := &fleet.Host{ID: 1, Platform: "ubuntu", OrbitNodeKey: new("node-key")}
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"no key stored", common_mysql.NotFound("HostDiskEncryptionKey")},
+		{"reading the key fails", errors.New("connection refused")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, hostID uint) (*fleet.HostDiskEncryptionKey, error) {
+				return nil, tc.err
+			}
+			query, ok := luksVerifyQuery.QueryFunc(t.Context(), slog.New(slog.DiscardHandler), host, ds)
+			require.False(t, ok)
+			require.Empty(t, query)
+		})
+	}
+}
+
 func TestLuksVerifyQueryIngester(t *testing.T) {
 	decrypter := func(encrypted string) (string, error) {
 		return encrypted, nil
 	}
 	ctx := t.Context()
-	logger := slog.New(slog.DiscardHandler)
 
 	nonLUKSHost := &fleet.Host{ID: 1, Platform: "skynet"}
-	luksHost := &fleet.Host{ID: 1, Platform: "ubuntu"}
+	// the stored key's updated_at when the batch was sent, as the query echoes it
+	sentKeyUpdatedAt := time.Date(2026, 11, 10, 23, 39, 47, 123456000, time.UTC)
+	luksHost := &fleet.Host{ID: 1, Platform: "ubuntu", DetailUpdatedAt: sentKeyUpdatedAt.Add(time.Hour)}
+	sentKeyVersion := strconv.FormatInt(sentKeyUpdatedAt.UnixMicro(), 10)
 
 	testCases := []struct {
 		name         string
@@ -4283,6 +4306,8 @@ func TestLuksVerifyQueryIngester(t *testing.T) {
 		host         *fleet.Host
 		setUp        func(t *testing.T, ds *mock.Store)
 		expectations func(t *testing.T, ds *mock.Store, err error)
+		// the operator-facing line must appear exactly when a key was deleted
+		wantDeleteLog bool
 	}{
 		{
 			name: "No results",
@@ -4375,12 +4400,14 @@ func TestLuksVerifyQueryIngester(t *testing.T) {
 			host: luksHost,
 			rows: []map[string]string{
 				{
-					"key_slot": "0",
-					"salt":     "some sour bits",
+					"key_slot":          "0",
+					"salt":              "some sour bits",
+					"key_updated_at_us": sentKeyVersion,
 				},
 				{
-					"key_slot": "1",
-					"salt":     "some spicy bits",
+					"key_slot":          "1",
+					"salt":              "some spicy bits",
+					"key_updated_at_us": sentKeyVersion,
 				},
 			},
 			setUp: func(t *testing.T, ds *mock.Store) {
@@ -4389,16 +4416,123 @@ func TestLuksVerifyQueryIngester(t *testing.T) {
 					return &fleet.HostDiskEncryptionKey{
 						KeySlot:             ptr.Uint(0),
 						Base64EncryptedSalt: base64.StdEncoding.EncodeToString([]byte("some salty bits")),
+						UpdatedAt:           sentKeyUpdatedAt,
 					}, nil
 				}
-				ds.DeleteLUKSDataFunc = func(ctx context.Context, hostID uint, keySlot uint) error {
+				ds.DeleteLUKSDataFunc = func(ctx context.Context, hostID uint, keySlot uint, notUpdatedAfter time.Time) (bool, error) {
 					require.Equal(t, uint(1), hostID)
-					return nil
+					require.Equal(t, uint(0), keySlot)
+					// only the key stored when the batch was sent may go
+					require.True(t, sentKeyUpdatedAt.Equal(notUpdatedAfter), notUpdatedAfter)
+					return true, nil
 				}
 			},
 			expectations: func(t *testing.T, ds *mock.Store, err error) {
 				require.NoError(t, err)
 				require.True(t, ds.DeleteLUKSDataFuncInvoked)
+			},
+			wantDeleteLog: true,
+		},
+		{
+			name: "stored key does not match and was read from a replica behind the one read when the batch was sent",
+			host: luksHost,
+			rows: []map[string]string{
+				{
+					"key_slot":          "0",
+					"salt":              "some sour bits",
+					"key_updated_at_us": sentKeyVersion,
+				},
+			},
+			setUp: func(t *testing.T, ds *mock.Store) {
+				ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, hostID uint) (*fleet.HostDiskEncryptionKey, error) {
+					return &fleet.HostDiskEncryptionKey{
+						KeySlot:             new(uint(0)),
+						Base64EncryptedSalt: "some salty bits",
+						UpdatedAt:           sentKeyUpdatedAt.Add(-time.Minute),
+					}, nil
+				}
+				ds.DeleteLUKSDataFunc = func(ctx context.Context, hostID uint, keySlot uint, notUpdatedAfter time.Time) (bool, error) {
+					// the newer key the batch was sent for was never compared with the results
+					require.True(t, sentKeyUpdatedAt.Add(-time.Minute).Equal(notUpdatedAfter), notUpdatedAfter)
+					return false, nil
+				}
+			},
+			expectations: func(t *testing.T, ds *mock.Store, err error) {
+				require.NoError(t, err)
+				require.True(t, ds.DeleteLUKSDataFuncInvoked)
+			},
+		},
+		{
+			name: "stored key does not match but changed after the batch was sent",
+			host: luksHost,
+			rows: []map[string]string{
+				{
+					"key_slot":          "0",
+					"salt":              "some sour bits",
+					"key_updated_at_us": sentKeyVersion,
+				},
+			},
+			setUp: func(t *testing.T, ds *mock.Store) {
+				ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, hostID uint) (*fleet.HostDiskEncryptionKey, error) {
+					return &fleet.HostDiskEncryptionKey{
+						KeySlot:             new(uint(1)),
+						Base64EncryptedSalt: "some salty bits",
+					}, nil
+				}
+				ds.DeleteLUKSDataFunc = func(ctx context.Context, hostID uint, keySlot uint, notUpdatedAfter time.Time) (bool, error) {
+					return false, nil
+				}
+			},
+			expectations: func(t *testing.T, ds *mock.Store, err error) {
+				require.NoError(t, err)
+				require.True(t, ds.DeleteLUKSDataFuncInvoked)
+			},
+		},
+		{
+			name: "error is returned while deleting the key",
+			host: luksHost,
+			rows: []map[string]string{
+				{
+					"key_slot":          "0",
+					"salt":              "some sour bits",
+					"key_updated_at_us": sentKeyVersion,
+				},
+			},
+			setUp: func(t *testing.T, ds *mock.Store) {
+				ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, hostID uint) (*fleet.HostDiskEncryptionKey, error) {
+					return &fleet.HostDiskEncryptionKey{
+						KeySlot:             new(uint(1)),
+						Base64EncryptedSalt: "some salty bits",
+					}, nil
+				}
+				ds.DeleteLUKSDataFunc = func(ctx context.Context, hostID uint, keySlot uint, notUpdatedAfter time.Time) (bool, error) {
+					return false, errors.New("some error")
+				}
+			},
+			expectations: func(t *testing.T, ds *mock.Store, err error) {
+				require.Error(t, err)
+			},
+		},
+		{
+			name: "stored key does not match but the results don't say which key they checked",
+			host: luksHost,
+			rows: []map[string]string{
+				{
+					"key_slot": "0",
+					"salt":     "some sour bits",
+				},
+			},
+			setUp: func(t *testing.T, ds *mock.Store) {
+				ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, hostID uint) (*fleet.HostDiskEncryptionKey, error) {
+					return &fleet.HostDiskEncryptionKey{
+						KeySlot:             new(uint(1)),
+						Base64EncryptedSalt: "some salty bits",
+					}, nil
+				}
+			},
+			expectations: func(t *testing.T, ds *mock.Store, err error) {
+				require.NoError(t, err)
+				require.False(t, ds.DeleteLUKSDataFuncInvoked)
 			},
 		},
 	}
@@ -4410,7 +4544,10 @@ func TestLuksVerifyQueryIngester(t *testing.T) {
 			if tc.setUp != nil {
 				tc.setUp(t, ds)
 			}
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
 			tc.expectations(t, ds, sut(ctx, logger, tc.host, ds, tc.rows))
+			require.Equal(t, tc.wantDeleteLog, strings.Contains(logs.String(), "LUKS key do not match, deleting"), logs.String())
 		})
 	}
 }
@@ -6977,8 +7114,9 @@ func TestLuksVerifyQuerySelectsRootLUKSDevice(t *testing.T) {
 	]}`
 
 	ds := new(mock.Store)
+	keyUpdatedAt := time.Date(2026, 11, 10, 23, 32, 56, 654321000, time.UTC)
 	ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, hostID uint) (*fleet.HostDiskEncryptionKey, error) {
-		return &fleet.HostDiskEncryptionKey{HostID: hostID}, nil
+		return &fleet.HostDiskEncryptionKey{HostID: hostID, UpdatedAt: keyUpdatedAt}, nil
 	}
 	host := &fleet.Host{ID: 1, Platform: "omarchy", OrbitNodeKey: new("node-key")}
 	query, ok := luksVerifyQuery.QueryFunc(t.Context(), slog.New(slog.DiscardHandler), host, ds)
@@ -7024,9 +7162,11 @@ func TestLuksVerifyQuerySelectsRootLUKSDevice(t *testing.T) {
 			defer rows.Close()
 			var got []string
 			for rows.Next() {
-				var salt, keySlot string
-				require.NoError(t, rows.Scan(&salt, &keySlot))
+				var salt, keySlot, sentKeyUpdatedAt string
+				require.NoError(t, rows.Scan(&salt, &keySlot, &sentKeyUpdatedAt))
 				got = append(got, salt)
+				// the ingester deletes only the key stored when the batch was sent
+				require.Equal(t, strconv.FormatInt(keyUpdatedAt.UnixMicro(), 10), sentKeyUpdatedAt)
 			}
 			require.NoError(t, rows.Err())
 

@@ -4172,13 +4172,20 @@ var luksVerifyQuery = DetailQuery{
 			return "", false
 		}
 
-		if _, err := ds.GetHostDiskEncryptionKey(ctx, host.ID); err != nil {
-			if fleet.IsNotFound(err) {
-				return "", false
+		dek, err := ds.GetHostDiskEncryptionKey(ctx, host.ID)
+		if err != nil {
+			if !fleet.IsNotFound(err) {
+				logger.ErrorContext(ctx, "get LUKS disk encryption key for luks_verify",
+					"component", "service",
+					"method", "luksVerifyQuery",
+					"host", host.ID,
+					"err", err)
 			}
+			return "", false
 		}
 
-		// Returns the key_slot and salt of the LUKS block device where '/' is mounted.
+		// Returns the key_slot and salt of the LUKS block device where '/' is mounted, and the stored key's
+		// updated_at as it was when this batch was sent, so the ingester deletes only that key.
 		query := `
 		WITH RECURSIVE
 		devices AS (
@@ -4227,7 +4234,7 @@ var luksVerifyQuery = DetailQuery{
 		   FROM devices dv
 		   JOIN luks_h ON dv.kname=luks_h.pkname
 		)
-		SELECT salt, key_slot
+		SELECT salt, key_slot, ` + strconv.FormatInt(dek.UpdatedAt.UnixMicro(), 10) + ` AS key_updated_at_us
 		FROM cryptsetup_luks_salt
 		WHERE device = (SELECT path FROM luks_h WHERE fstype = 'crypto_LUKS' LIMIT 1)`
 		return query, true
@@ -4288,12 +4295,38 @@ var luksVerifyQueryIngester = func(decrypter func(string) (string, error)) func(
 				break
 			}
 		}
-		if !entryFound {
+		if entryFound {
+			return nil
+		}
+		// The slots may have been read before a key stored while osquery ran the batch, so delete only the key
+		// that was stored when the batch was sent. A resent write carries the same value. The key read here may
+		// come from a replica further behind than the one read at dispatch, so don't go past it either.
+		sentKeyUpdatedAtUs, err := strconv.ParseInt(rows[0]["key_updated_at_us"], 10, 64)
+		if err != nil {
+			logger.DebugContext(ctx, "LUKS key do not match, but the results don't say which key they checked, not deleting",
+				"component", "service",
+				"method", "luksVerifyQueryIngester",
+				"host", host.ID)
+			return nil
+		}
+		notUpdatedAfter := time.UnixMicro(sentKeyUpdatedAtUs).UTC()
+		if dek.UpdatedAt.Before(notUpdatedAfter) {
+			notUpdatedAfter = dek.UpdatedAt
+		}
+		deleted, err := ds.DeleteLUKSData(ctx, host.ID, *dek.KeySlot, notUpdatedAfter)
+		if err != nil {
+			return err
+		}
+		if deleted {
 			logger.InfoContext(ctx, "LUKS key do not match, deleting",
 				"component", "service",
 				"method", "luksVerifyQueryIngester",
 				"host", host.ID)
-			return ds.DeleteLUKSData(ctx, host.ID, *dek.KeySlot)
+		} else {
+			logger.DebugContext(ctx, "LUKS key do not match, but no stored key is old enough for these results to have checked it, not deleting",
+				"component", "service",
+				"method", "luksVerifyQueryIngester",
+				"host", host.ID)
 		}
 		return nil
 	}
