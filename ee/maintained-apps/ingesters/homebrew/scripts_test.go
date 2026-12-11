@@ -3792,3 +3792,84 @@ cp() {
 		})
 	}
 }
+
+// TestOfficeUninstallScriptsKeepSharedLicensingHelper checks that uninstalling
+// one Office app leaves the licensing helper that the other Office apps share,
+// and that uninstalling the last one removes it, binary included.
+func TestOfficeUninstallScriptsKeepSharedLicensingHelper(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not found")
+	}
+	apps := map[string]string{
+		"microsoft-excel-uninstall.sh":      "Microsoft Excel",
+		"microsoft-outlook-uninstall.sh":    "Microsoft Outlook",
+		"microsoft-powerpoint-uninstall.sh": "Microsoft PowerPoint",
+		"microsoft_word_uninstall.sh":       "Microsoft Word",
+	}
+	fn := regexp.MustCompile(`(?s)\nremove_office_licensing_helper\(\) \{\n.*?\n\}\n`)
+	licensing := regexp.MustCompile(`licensingV[23]\.helper|com\.microsoft\.pkg\.licensing`)
+	var helper string
+	for name, app := range apps {
+		b, err := os.ReadFile(filepath.Join("../../inputs/homebrew/scripts", name))
+		require.NoError(t, err)
+		script := string(b)
+		f := fn.FindString(script)
+		require.NotEmpty(t, f, name)
+		if helper == "" {
+			helper = f
+		}
+		require.Equal(t, helper, f, "%s has a different copy of remove_office_licensing_helper", name)
+		rest := strings.Replace(script, f, "", 1)
+		require.NotRegexp(t, licensing, rest, "%s removes the licensing helper outside remove_office_licensing_helper", name)
+		appRemoved := strings.Index(rest, "\nforget_pkg 'com.microsoft.package."+strings.ReplaceAll(app, " ", "_")+".app'\n")
+		require.Positive(t, appRemoved, name)
+		require.Greater(t, strings.Index(rest, "\nremove_office_licensing_helper\n"), appRemoved, "%s checks for other Office apps before removing its own", name)
+	}
+
+	const v3 = "com.microsoft.office.licensingV3.helper"
+	run := func(t *testing.T, installed ...string) (out string, helperLeft bool) {
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		require.NoError(t, err)
+		for _, app := range installed {
+			require.NoError(t, os.MkdirAll(filepath.Join(root, "Applications", app+".app"), 0o755))
+		}
+		helperPath := filepath.Join(root, "Library/PrivilegedHelperTools", v3)
+		require.NoError(t, os.MkdirAll(filepath.Dir(helperPath), 0o755))
+		require.NoError(t, os.WriteFile(helperPath, nil, 0o755))
+
+		body := strings.ReplaceAll(helper, `"/Applications/`, `"`+root+`/Applications/`)
+		body = strings.ReplaceAll(body, `"/Library/PrivilegedHelperTools/`, `"`+root+`/Library/PrivilegedHelperTools/`)
+		script := `remove_launchctl_service() { echo "remove_launchctl_service $1"; }
+remove_pkg_files() { echo "remove_pkg_files $1"; }
+forget_pkg() { echo "forget_pkg $1"; }
+` + removeSystemPathFunc + "\n" + body + "remove_office_licensing_helper\n"
+		b, err := exec.Command("bash", "-c", script).CombinedOutput()
+		require.NoError(t, err, string(b))
+		_, err = os.Stat(helperPath)
+		return string(b), err == nil
+	}
+
+	t.Run("another Office app installed", func(t *testing.T) {
+		out, left := run(t, "Microsoft Word")
+		require.True(t, left)
+		require.Contains(t, out, "Microsoft Word is still installed")
+		require.NotContains(t, out, "remove_launchctl_service")
+		require.NotContains(t, out, "forget_pkg")
+	})
+	t.Run("OneNote installed", func(t *testing.T) {
+		_, left := run(t, "Microsoft OneNote")
+		require.True(t, left)
+	})
+	t.Run("last Office app", func(t *testing.T) {
+		out, left := run(t)
+		require.False(t, left)
+		for _, want := range []string{
+			"remove_launchctl_service com.microsoft.office.licensingV2.helper",
+			"remove_launchctl_service " + v3,
+			"forget_pkg com.microsoft.pkg.licensing\n",
+			"forget_pkg com.microsoft.pkg.licensing.v3\n",
+		} {
+			require.Contains(t, out, want)
+		}
+	})
+}
