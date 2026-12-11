@@ -74,6 +74,7 @@ const (
 	loopInterval        = 2 * time.Second
 	waitingLoopInterval = time.Minute
 	statusCheckInterval = 5 * time.Second
+	serverPingInterval  = time.Minute
 	// setupItemsWait is how long after starting the setup experience an empty status still means its steps aren't visible
 	// yet (a read replica behind the write that queued them), not that there's nothing to do.
 	setupItemsWait = time.Minute
@@ -165,6 +166,8 @@ type Client interface {
 	ReportWindowsMDMEnrollmentAccount(accountSID string) error
 	ReportWindowsZeroTouchResult(status fleet.WindowsZeroTouchStatus) error
 	GetServerCapabilities() fleet.CapabilityMap
+	// Ping asks the server for its capabilities. It needs no node key, so it answers when enrollments are refused.
+	Ping() error
 }
 
 // System is what zero-touch needs from Windows.
@@ -292,6 +295,12 @@ type Runner struct {
 	cleanedUp        bool
 	leftoversRemoved bool
 	shiftF10Allowed  bool
+	// webViewChecked is set once this run looked for the WebView2 runtime: a registry read failing later mustn't end zero-touch.
+	webViewChecked bool
+	// lastPing is when this run last asked Fleet for its capabilities while waiting for a hold, and pinging is set while it waits
+	// for the answer.
+	lastPing time.Time
+	pinging  atomic.Bool
 	// reportDelay and reportNextAttempt pace reports of the MDM enrollment's account that Fleet refused or didn't get.
 	reportDelay       time.Duration
 	reportNextAttempt time.Time
@@ -464,9 +473,30 @@ func (r *Runner) FleetWontHold() {
 
 // serverWithoutZeroTouch reports whether the Fleet server answered without zero-touch support: it ignores the hold request, so
 // the hold can't come. Unknown until the server answers, so Fleet being unreachable doesn't end zero-touch.
-func (r *Runner) serverWithoutZeroTouch() bool {
+func (r *Runner) serverWithoutZeroTouch(now time.Time) bool {
 	caps := r.client.GetServerCapabilities()
+	if !caps.Has(fleet.CapabilityOrbitEndpoints) && !r.pinging.Load() && now.Sub(r.lastPing) >= serverPingInterval {
+		// Enrollments refused for end user authentication bring no capabilities, so without this an older server that
+		// fleetd couldn't reach at startup stays unknown. In the background: an unreachable server takes a request timeout.
+		r.lastPing = now
+		r.pinging.Store(true)
+		go func() {
+			defer r.pinging.Store(false)
+			if err := r.client.Ping(); err != nil {
+				log.Debug().Err(err).Msg("windows zero-touch: ask Fleet for its capabilities")
+			}
+		}()
+	}
 	return caps.Has(fleet.CapabilityOrbitEndpoints) && !caps.Has(fleet.CapabilityWindowsZeroTouch)
+}
+
+// webViewMissing reports whether the WebView2 runtime is missing, looking once per fleetd start.
+func (r *Runner) webViewMissing() bool {
+	if r.webViewChecked {
+		return false
+	}
+	r.webViewChecked = true
+	return !r.sys.WebViewRuntimeInstalled()
 }
 
 func (r *Runner) currentConfig() (*fleet.OrbitWindowsZeroTouch, bool) {
@@ -541,7 +571,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 			if err := r.signInAgain(); err != nil {
 				return false, err
 			}
-		case notHeld && !r.state.FleetHeld && r.serverWithoutZeroTouch():
+		case notHeld && !r.state.FleetHeld && r.serverWithoutZeroTouch(now):
 			log.Info().Msg("windows zero-touch: the Fleet server doesn't support zero-touch, taking the sign-in screen gate down")
 			return false, r.endEarly()
 		case notHeld:
@@ -595,7 +625,7 @@ func (r *Runner) prepare() error {
 	if err != nil {
 		return fmt.Errorf("sign-in screen components not available yet: %w", err)
 	}
-	if !r.sys.WebViewRuntimeInstalled() {
+	if r.webViewMissing() {
 		// The sign-in page can't show, and the gate would lock everyone out. Fleet keeps the host held, as after
 		// Ctrl+Shift+X before the IdP sign-in.
 		log.Error().Msg("windows zero-touch: the WebView2 runtime isn't installed, setting up without the sign-in screen")
@@ -650,7 +680,7 @@ func (r *Runner) prepare() error {
 
 func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 	// prepare() checked it, but a restart resumes here.
-	if !r.sys.WebViewRuntimeInstalled() {
+	if r.webViewMissing() {
 		log.Error().Msg("windows zero-touch: the WebView2 runtime isn't installed, setting up without the sign-in screen")
 		return r.endEarly()
 	}
