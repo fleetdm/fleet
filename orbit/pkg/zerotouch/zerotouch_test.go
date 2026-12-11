@@ -282,6 +282,12 @@ func (h *harness) breakOut() {
 	require.NoError(h.t, os.WriteFile(filepath.Join(h.root, dirName, BreakOutFile), nil, 0o600))
 }
 
+// held is Fleet holding the host for the sign-in, which every later status of this install comes after.
+func (h *harness) held() {
+	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"})
+	h.step()
+}
+
 func (h *harness) toSignIn() {
 	require.NoError(h.t, os.MkdirAll(h.components, 0o700))
 	h.step()
@@ -591,6 +597,11 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 		{name: "canceled earlier install", beforeHoldOnly: true, tell: func(h *harness) {
 			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
 		}},
+		// The earlier install's end user signed in, and it never finished: Fleet holds the host again with that status.
+		{name: "setting up earlier install", beforeHoldOnly: true, tell: func(h *harness) {
+			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchSettingUp,
+				EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane", FullName: "Jane Doe"}})
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wait := func(t *testing.T) *harness {
@@ -748,6 +759,7 @@ func TestRunnerNoWebViewRuntime(t *testing.T) {
 func TestRunnerRequiredInstallFailed(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
+	h.held()
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "bob@acme.example"},
@@ -918,6 +930,7 @@ func TestCanonicalOrigin(t *testing.T) {
 func TestRunnerSetupStepsNotVisibleYet(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
+	h.held()
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -950,6 +963,7 @@ func TestRunnerSetupExperienceDisabled(t *testing.T) {
 	h := newHarness(t)
 	h.runner.disableSetupExperience = true
 	h.toSignIn()
+	h.held()
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -990,6 +1004,7 @@ func TestRunnerSetupPageUnavailable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
+			h.held()
 			h.config(&fleet.OrbitWindowsZeroTouch{
 				Status:  fleet.WindowsZeroTouchSettingUp,
 				EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -1011,6 +1026,7 @@ func TestRunnerSetupPageUnavailable(t *testing.T) {
 func TestRunnerWaitsForDeviceProfiles(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
+	h.held()
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -1061,6 +1077,7 @@ func TestRunnerBreakOut(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
+			h.held()
 			h.sys.enrollmentID = "ENROLLMENT-1"
 			h.config(tc.config)
 			h.client.status = tc.status
@@ -1323,6 +1340,7 @@ func TestRunnerRestartResumes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
+			h.held()
 			h.config(tc.config)
 			h.client.status = tc.status
 			h.step()
@@ -1452,6 +1470,7 @@ func TestRunnerBreakOutWhilePreparing(t *testing.T) {
 func TestRunnerBreakOutAfterEndUserSignedIn(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
+	h.held()
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -1493,6 +1512,7 @@ func TestRunnerEndEarlyRestartsFleetd(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
+			h.held()
 			h.sys.enrollmentID = "ENROLLMENT-1"
 			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn})
 			switch {
@@ -1597,6 +1617,7 @@ func TestRunnerSignInStatuses(t *testing.T) {
 	t.Run("setting up before Fleet tells who signed in", func(t *testing.T) {
 		h := newHarness(t)
 		h.toSignIn()
+		h.held()
 		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchSettingUp})
 		h.step()
 		require.Equal(t, PhaseSignIn, h.phase())
@@ -1622,6 +1643,7 @@ func TestRunnerSignInStatuses(t *testing.T) {
 		t.Run(string(status), func(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
+			h.held()
 			h.config(&fleet.OrbitWindowsZeroTouch{
 				Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso",
 			})
@@ -1644,6 +1666,7 @@ func TestRunnerSetupTimeAcrossRestarts(t *testing.T) {
 	}
 	h := newHarness(t)
 	h.toSignIn()
+	h.held()
 	h.config(settingUp)
 	h.client.status = &fleet.SetupExperienceStatusPayload{
 		RequireAllSoftware: true,
@@ -1674,6 +1697,7 @@ func TestRunnerSetupTimeAcrossRestarts(t *testing.T) {
 func TestRunnerFleetUnreachableAfterSetup(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
+	h.held()
 	h.sys.enrollmentID = "ENROLLMENT-1"
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
