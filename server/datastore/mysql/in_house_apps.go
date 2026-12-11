@@ -1645,6 +1645,7 @@ WHERE
 			return nil, ctxerr.Wrap(ctx, err, "cancel pending host in-house commands")
 		}
 
+		// A locking read: the caller's snapshot can predate installs that activated after it.
 		const loadAffectedHosts = `
 SELECT
 	DISTINCT host_id
@@ -1656,6 +1657,7 @@ WHERE
 	ua.activity_type = 'in_house_app_install' AND
 	ua.activated_at IS NOT NULL AND
 	ihua.in_house_app_id = ?
+FOR SHARE
 `
 		if err := sqlx.SelectContext(ctx, tx, &affectedHostIDs, loadAffectedHosts, installerID); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "select affected host IDs for in-house installs")
