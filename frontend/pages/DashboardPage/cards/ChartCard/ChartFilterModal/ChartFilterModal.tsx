@@ -303,7 +303,7 @@ const ChartFilterModal = ({
   const draft: IChartFilterState = {
     labelIDs: selectedLabelIDs,
     platforms: selectedPlatforms,
-    hostFilterMode: selectedHosts.length > 0 ? hostFilterMode : "none",
+    hostFilterMode,
     selectedHosts,
     softwareFilters,
     knownExploit,

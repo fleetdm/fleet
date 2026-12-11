@@ -4,6 +4,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import React from "react";
 
+import createMockHost from "__mocks__/hostMock";
 import mockServer from "test/mock-server";
 import { createCustomRenderer, baseUrl } from "test/test-utils";
 
@@ -466,29 +467,80 @@ describe("ChartCard", () => {
       });
     });
 
-    // Apply must not turn "no host filter" into a host mode with no hosts.
-    it.each([
-      { label: "with no change", pickSpecificHosts: false },
+    // The modal can hand back the baseline's filters spelled differently: a
+    // host mode with no hosts, a severity name for the same bounds, the same
+    // categories in another order. None of that changes the data.
+    const recheckOSCategory = async (
+      user: ReturnType<typeof renderPremium>["user"]
+    ) => {
+      await user.click(screen.getByRole("tab", { name: /Software/i }));
+      await user.click(screen.getByRole("checkbox", { name: "category-os" }));
+      await user.click(screen.getByRole("checkbox", { name: "category-os" }));
+    };
+
+    const applyUnchangedCases: {
+      label: string;
+      filterDefaults?: React.ComponentProps<typeof ChartCard>["filterDefaults"];
+      edit?: (user: ReturnType<typeof renderPremium>["user"]) => Promise<void>;
+    }[] = [
+      { label: "with no change" },
       {
         label: "after opening Specific hosts without picking one",
-        pickSpecificHosts: true,
+        edit: (user) =>
+          user.click(screen.getByRole("tab", { name: /Specific hosts/i })),
       },
-    ])(
+      {
+        label: "after selecting a host and removing it",
+        edit: async (user) => {
+          await user.click(
+            await screen.findByRole("checkbox", { name: /web-01/ })
+          );
+          await user.click(screen.getByRole("checkbox", { name: /web-01/ }));
+        },
+      },
+      {
+        label: "after unchecking and rechecking a category",
+        edit: recheckOSCategory,
+      },
+      {
+        // Rechecking OS puts it after Browsers in the selection.
+        label: "after rechecking a category of a narrowed default",
+        filterDefaults: { software_filters: ["os", "browsers"] },
+        edit: recheckOSCategory,
+      },
+      {
+        // Seeded as Custom 9–10, which the modal reads back as Critical.
+        label: "with a lone cvss_min default that matches a preset",
+        filterDefaults: { cvss_min: 9 },
+      },
+      {
+        // Seeded as Custom 0–10, which the modal reads back as Any.
+        label: "with a lone cvss_max default and another default active",
+        filterDefaults: { cvss_max: 10, has_known_exploit: true },
+      },
+    ];
+
+    it.each(applyUnchangedCases)(
       "keeps the Filtered pill off when Apply is clicked $label",
-      async ({ pickSpecificHosts }) => {
+      async ({ filterDefaults, edit }) => {
         useCveHandler();
-        const { user } = renderPremium();
+        mockServer.use(
+          http.get(baseUrl("/hosts"), () =>
+            HttpResponse.json({
+              hosts: [createMockHost({ id: 7, display_name: "web-01" })],
+              software: null,
+            })
+          )
+        );
+        const { user } = renderPremium({ filterDefaults });
 
         await selectDataset(user, "Vulnerability exposure");
+        expect(screen.queryByText("Filtered")).not.toBeInTheDocument();
 
         await user.click(
           screen.getByRole("button", { name: /Configure chart filters/i })
         );
-        if (pickSpecificHosts) {
-          await user.click(
-            screen.getByRole("tab", { name: /Specific hosts/i })
-          );
-        }
+        await edit?.(user);
         await user.click(screen.getByRole("button", { name: /^Apply$/i }));
 
         await waitFor(() => {
