@@ -9213,7 +9213,7 @@ Update a configuration profile to target hosts with specific labels.
 
 Generates a name and description for a configuration profile using AI.
 
-The generated name is meant for declaration (DDM) and Windows profiles. A .mobileconfig profile carries its own name, which [Autofill configuration profile content](#autofill-configuration-profile-content) returns as `name`.
+The generated name is meant for declaration (DDM), Windows, and Android profiles. A .mobileconfig profile carries its own name, which [Autofill configuration profile content](#autofill-configuration-profile-content) returns as `name`.
 
 Returns `400` when AI features are disabled (`server_settings.ai_features_disabled`).
 
@@ -9226,7 +9226,7 @@ This request doesn't count toward the [monthly generation limit](#autofill-confi
 | Name                          | Type   | In   | Description                                    |
 | ----------------------------- | ------ | ---- | ---------------------------------------------- |
 | natural_language_instructions | string | body | **Required.** What the profile should enforce. |
-| platform                      | string | body | **Required.** One of `apple` or `windows`.     |
+| platform                      | string | body | **Required.** One of `apple`, `windows`, or `android`. |
 
 #### Example
 
@@ -9316,7 +9316,7 @@ Returned on Fleet Free, or with an expired license, when the Fleet server has no
 
 Generates configuration profile content using AI.
 
-For Apple, Fleet generates a declaration (DDM) profile when one declaration can enforce the instructions. Otherwise, Fleet generates a .mobileconfig profile. For Windows, Fleet generates an XML profile.
+For Apple, Fleet generates a declaration (DDM) profile when one declaration can enforce the instructions. Otherwise, Fleet generates a .mobileconfig profile. For Windows, Fleet generates an XML profile. For Android, Fleet generates a JSON profile.
 
 Returns `400` when AI features are disabled (`server_settings.ai_features_disabled`).
 
@@ -9331,7 +9331,7 @@ On Fleet Free, or with an expired license, the Fleet server needs a [private key
 | Name                          | Type    | In   | Description                                    |
 | ----------------------------- | ------- | ---- | ---------------------------------------------- |
 | natural_language_instructions | string  | body | **Required.** What the profile should enforce. |
-| platform                      | string  | body | **Required.** One of `apple` or `windows`.     |
+| platform                      | string  | body | **Required.** One of `apple`, `windows`, or `android`. |
 | fleet_id                      | integer | body | _Available in Fleet Premium_. The fleet ID for the profile. Fleet checks the generated profile against this fleet's settings, like OS updates, before returning it. If not specified, Fleet checks against hosts that are "Unassigned". |
 
 #### Example
@@ -9360,9 +9360,9 @@ On Fleet Free, or with an expired license, the Fleet server needs a [private key
 }
 ```
 
-`type` is one of `mobileconfig`, `declaration`, or `windows`.
+`type` is one of `mobileconfig`, `declaration`, `windows`, or `android`.
 
-`name` is the .mobileconfig profile's `PayloadDisplayName`. It's the name end users see in System Settings, and the name Fleet gives the profile by default. It's `null` for declaration and Windows profiles.
+`name` is the .mobileconfig profile's `PayloadDisplayName`. It's the name end users see in System Settings, and the name Fleet gives the profile by default. It's `null` for declaration, Windows, and Android profiles.
 
 `delivery_notes` describes anything you need to do or decide that isn't visible in the profile, like adding a companion asset declaration. It's an empty string when there's nothing to note.
 
@@ -9388,7 +9388,7 @@ Returned when AI can't turn the instructions into a single profile for the platf
 
 `Status: 422 Unprocessable entity`
 
-Returned when Fleet can't reach the AI service, the AI service returns an error or times out, or the generated profile fails Fleet's profile validation, like a setting Apple or Microsoft doesn't document or a value of the wrong type. Retrying might succeed.
+Returned when Fleet can't reach the AI service, the AI service returns an error or times out, or the generated profile fails Fleet's profile validation, like a setting Apple, Microsoft, or Google doesn't document or a value of the wrong type. Retrying might succeed.
 
 ```json
 {
