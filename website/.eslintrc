@@ -56,6 +56,7 @@
     "RenderProofOfValue": true,
     "ProfileGeneratorRegistration": true,
     "GoogleConditionalAccessServer": true,
+    "GoogleConditionalAccessPendingConnection": true,
     // …and any others.
     // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   },

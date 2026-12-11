@@ -28,8 +28,14 @@ module.exports = {
 
     fleetInstanceUrl: {
       type: 'string',
-      description: 'The url of the connected Fleet instance (from the Origin header on create).',
+      description: 'The url of the connected Fleet instance (from the Origin header on create or connect).',
       required: true,
+    },
+
+    serviceAccountClientId: {
+      type: 'string',
+      description: 'The client ID of the Fleet server\'s Google service account, from the proof checked on connect. Empty for registrations created before connecting required a proof.',
+      example: '112233445566778899000',
     },
 
     //  ╔═╗╔╦╗╔╗ ╔═╗╔╦╗╔═╗
