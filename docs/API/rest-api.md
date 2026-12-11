@@ -4576,8 +4576,8 @@ the `software` table.
 - `detail_updated_at`: the last time Fleet updated host data (this includes updates to host associated tables, e.g. `host_users`). This only changes when the host's detail queries run, which is less frequent than policy queries, so it lags behind events (like a policy automation) that were triggered by a policy check alone.
 - `label_updated_at`: the last time Fleet updated the label membership for the host
 - `last_enrolled_at`: the last time the host enrolled to Fleet.
-- `last_mdm_checked_in_at`: the last time the host checked in to Fleet MDM.
-- `last_mdm_enrolled_at`: the last time the host enrolled to Fleet MDM.
+- `last_mdm_checked_in_at`: the last time the Apple host checked in to Fleet MDM.
+- `last_mdm_enrolled_at`: the last time the Apple host enrolled to Fleet MDM.
 - `policy_updated_at`: the last time we updated the policy results for the host. Policies can be checked, and policy automations triggered, much more often than the policy update interval ([learn more](https://fleetdm.com/guides/automations#policy-automations)).
 - `seen_time`: the last time the host contacted the fleet server, regardless of what operation it was for.
 - `software_updated_at`: the last time software changed for the host in any way.
@@ -17878,8 +17878,6 @@ The returned lists are filtered based on the hosts the requesting user has acces
         "label_updated_at": "2021-02-03T21:58:10Z",
         "policy_updated_at": "2023-06-26T18:33:15Z",
         "last_enrolled_at": "2021-02-03T16:11:43Z",
-        "last_mdm_checked_in_at": "2021-02-03T16:11:43Z",
-        "last_mdm_enrolled_at": "2021-02-03T16:11:43Z",
         "software_updated_at": "2020-11-05T05:09:44Z",
         "seen_time": "2021-02-03T21:58:20Z",
         "hostname": "7a2f41482833",
