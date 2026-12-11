@@ -2154,6 +2154,40 @@ func TestGenerateOrgSettingsMaskedGoogleWorkspaceApiKey(t *testing.T) {
 	require.True(t, foundWarning, "expected SecretWarning for integrations.google_workspace.api_key_json")
 }
 
+func TestGenerateOrgSettingsGoogleWorkspaceCustomerID(t *testing.T) {
+	generate := func(t *testing.T, customerID string) map[string]any {
+		t.Helper()
+		fleetClient := &MockClient{}
+		appConfig, err := fleetClient.GetAppConfig()
+		require.NoError(t, err)
+		require.NotEmpty(t, appConfig.Integrations.GoogleWorkspace)
+		appConfig.Integrations.GoogleWorkspace[0].CustomerID = customerID
+		cmd := &GenerateGitopsCommand{
+			Client:       fleetClient,
+			CLI:          cli.NewContext(&cli.App{}, nil, nil),
+			Messages:     Messages{},
+			FilesToWrite: make(map[string]any),
+			AppConfig:    appConfig,
+		}
+		orgSettingsRaw, err := cmd.generateOrgSettings()
+		require.NoError(t, err)
+		b, err := yamlMarshalRenamed(orgSettingsRaw)
+		require.NoError(t, err)
+		var orgSettings map[string]any
+		require.NoError(t, yaml.Unmarshal(b, &orgSettings))
+		return orgSettings["integrations"].(map[string]any)["google_workspace"].([]any)[0].(map[string]any)
+	}
+
+	intg := generate(t, "C0123abcd")
+	assert.Equal(t, "C0123abcd", intg["customer_id"])
+	assert.Equal(t, "fleetdm.com", intg["domain"])
+
+	// Without one, the key is still emitted, empty, as the other unset settings are.
+	intg = generate(t, "")
+	assert.Contains(t, intg, "customer_id")
+	assert.Empty(t, intg["customer_id"])
+}
+
 func TestGeneratedOrgSettingsNoSSO(t *testing.T) {
 	// Get the test app config.
 	fleetClient := &MockClient{}

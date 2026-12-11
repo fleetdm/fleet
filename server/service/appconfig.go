@@ -826,6 +826,11 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	if newAppConfig.Integrations.GoogleWorkspace != nil {
 		for i, newGW := range newAppConfig.Integrations.GoogleWorkspace {
 			if i < len(appConfig.Integrations.GoogleWorkspace) {
+				// GitOps sends the whole integration, so a domain or customer ID it leaves out is removed, not kept from before.
+				if applyOpts.Overwrite {
+					appConfig.Integrations.GoogleWorkspace[i].Domain = newGW.Domain
+					appConfig.Integrations.GoogleWorkspace[i].CustomerID = newGW.CustomerID
+				}
 				if newGW.ApiKey.IsEmpty() || newGW.ApiKey.IsMasked() {
 					if len(oldAppConfig.Integrations.GoogleWorkspace) > i {
 						appConfig.Integrations.GoogleWorkspace[i].ApiKey = oldAppConfig.Integrations.GoogleWorkspace[i].ApiKey
@@ -2309,18 +2314,17 @@ func (svc *Service) HasCustomSetupAssistantConfigurationWebURL(ctx context.Conte
 
 // googleWorkspaceActivity returns the activity to record when the Google
 // Workspace IdP integration is added, edited, or removed, or nil when it is
-// unchanged. Only the (non-secret) domain is compared/recorded.
+// unchanged. Only the (non-secret) domain and customer ID are recorded.
 func googleWorkspaceActivity(old, current []*fleet.GoogleWorkspaceIntegration) fleet.ActivityDetails {
-	oldConfigured := len(old) > 0
-	newConfigured := len(current) > 0
+	// The lengths are checked in each case, rather than once into variables, so nilaway and gosec can see the guard.
 	switch {
-	case !oldConfigured && newConfigured:
-		return fleet.ActivityTypeAddedGoogleWorkspaceIntegration{Domain: current[0].Domain}
-	case oldConfigured && !newConfigured:
-		return fleet.ActivityTypeDeletedGoogleWorkspaceIntegration{Domain: old[0].Domain}
-	case oldConfigured && newConfigured:
-		if old[0].Domain != current[0].Domain || old[0].ImpersonatedUserEmail != current[0].ImpersonatedUserEmail {
-			return fleet.ActivityTypeEditedGoogleWorkspaceIntegration{Domain: current[0].Domain}
+	case len(old) == 0 && len(current) > 0:
+		return fleet.ActivityTypeAddedGoogleWorkspaceIntegration{Domain: current[0].Domain, CustomerID: current[0].CustomerID}
+	case len(old) > 0 && len(current) == 0:
+		return fleet.ActivityTypeDeletedGoogleWorkspaceIntegration{Domain: old[0].Domain, CustomerID: old[0].CustomerID}
+	case len(old) > 0 && len(current) > 0:
+		if old[0].Domain != current[0].Domain || old[0].CustomerID != current[0].CustomerID || old[0].ImpersonatedUserEmail != current[0].ImpersonatedUserEmail {
+			return fleet.ActivityTypeEditedGoogleWorkspaceIntegration{Domain: current[0].Domain, CustomerID: current[0].CustomerID}
 		}
 	}
 	return nil

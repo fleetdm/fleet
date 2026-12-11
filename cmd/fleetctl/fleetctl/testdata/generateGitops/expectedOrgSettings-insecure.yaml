@@ -93,6 +93,7 @@ integrations:
     customer_id: C02cajzvg
   google_workspace:
     - api_key_json: ___GITOPS_COMMENT_3___
+      customer_id: ""
       domain: fleetdm.com
       impersonated_user_email: admin@fleetdm.com
   jira:

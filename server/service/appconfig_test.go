@@ -3430,6 +3430,71 @@ func TestModifyAppConfigGoogleWorkspace(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "google_workspace")
 	})
+
+	t.Run("a customer ID instead of a domain", func(t *testing.T) {
+		reset()
+		updated, err := svc.ModifyAppConfig(ctx, []byte(`{"integrations": {"google_workspace": [{"domain": "", "customer_id": " C0123abcd ", "impersonated_user_email": "admin@example.com"}]}}`), fleet.ApplySpecOptions{})
+		require.NoError(t, err)
+		require.Empty(t, dsAppConfig.Integrations.GoogleWorkspace[0].Domain)
+		require.Equal(t, "C0123abcd", dsAppConfig.Integrations.GoogleWorkspace[0].CustomerID)
+		require.Equal(t, "C0123abcd", updated.Integrations.GoogleWorkspace[0].CustomerID)
+		require.True(t, dsAppConfig.Integrations.IsGoogleWorkspaceConfigured())
+
+		// GitOps sends the whole integration, so leaving the customer ID out removes it.
+		_, err = svc.ModifyAppConfig(ctx, []byte(`{"integrations": {"google_workspace": [{"domain": "example.com", "impersonated_user_email": "admin@example.com"}]}}`), fleet.ApplySpecOptions{Overwrite: true})
+		require.NoError(t, err)
+		require.Empty(t, dsAppConfig.Integrations.GoogleWorkspace[0].CustomerID)
+	})
+
+	t.Run("GitOps removes a domain it leaves out", func(t *testing.T) {
+		reset()
+		byCustomer := []byte(`{"integrations": {"google_workspace": [{"customer_id": "C0123abcd", "impersonated_user_email": "admin@example.com"}]}}`)
+
+		// A PATCH keeps the stored domain.
+		_, err := svc.ModifyAppConfig(ctx, byCustomer, fleet.ApplySpecOptions{})
+		require.NoError(t, err)
+		require.Equal(t, "example.com", dsAppConfig.Integrations.GoogleWorkspace[0].Domain)
+		require.Equal(t, "C0123abcd", dsAppConfig.Integrations.GoogleWorkspace[0].CustomerID)
+
+		// GitOps sends the whole integration, so leaving the domain out removes it.
+		reset()
+		_, err = svc.ModifyAppConfig(ctx, byCustomer, fleet.ApplySpecOptions{Overwrite: true})
+		require.NoError(t, err)
+		require.Empty(t, dsAppConfig.Integrations.GoogleWorkspace[0].Domain)
+		require.Equal(t, "C0123abcd", dsAppConfig.Integrations.GoogleWorkspace[0].CustomerID)
+	})
+
+	t.Run("validation rejects neither a domain nor a customer ID", func(t *testing.T) {
+		reset()
+		_, err := svc.ModifyAppConfig(ctx, []byte(`{"integrations": {"google_workspace": [{"domain": "", "customer_id": "", "impersonated_user_email": "admin@example.com"}]}}`), fleet.ApplySpecOptions{})
+		require.ErrorContains(t, err, "domain or customer_id is required")
+	})
+
+	t.Run("validation rejects a malformed customer ID", func(t *testing.T) {
+		reset()
+		_, err := svc.ModifyAppConfig(ctx, []byte(`{"integrations": {"google_workspace": [{"domain": "example.com", "customer_id": "my_customer", "impersonated_user_email": "admin@example.com"}]}}`), fleet.ApplySpecOptions{})
+		require.ErrorContains(t, err, "integrations.google_workspace.customer_id")
+	})
+}
+
+func TestGoogleWorkspaceActivity(t *testing.T) {
+	byDomain := []*fleet.GoogleWorkspaceIntegration{{Domain: "example.com", ImpersonatedUserEmail: "admin@example.com"}}
+	byCustomer := []*fleet.GoogleWorkspaceIntegration{{CustomerID: "C0123abcd", ImpersonatedUserEmail: "admin@example.com"}}
+	both := []*fleet.GoogleWorkspaceIntegration{{Domain: "example.com", CustomerID: "C0123abcd", ImpersonatedUserEmail: "admin@example.com"}}
+
+	assert.Equal(t, fleet.ActivityTypeAddedGoogleWorkspaceIntegration{CustomerID: "C0123abcd"}, googleWorkspaceActivity(nil, byCustomer))
+	assert.Equal(t, fleet.ActivityTypeDeletedGoogleWorkspaceIntegration{CustomerID: "C0123abcd"}, googleWorkspaceActivity(byCustomer, nil))
+	assert.Equal(t, fleet.ActivityTypeEditedGoogleWorkspaceIntegration{Domain: "example.com", CustomerID: "C0123abcd"}, googleWorkspaceActivity(byDomain, both))
+	assert.Equal(t, fleet.ActivityTypeEditedGoogleWorkspaceIntegration{CustomerID: "C0123abcd"}, googleWorkspaceActivity(both, byCustomer))
+	assert.Nil(t, googleWorkspaceActivity(byCustomer, byCustomer))
+
+	// Without a customer ID, the activity is stock: no customer_id key.
+	b, err := json.Marshal(googleWorkspaceActivity(nil, byDomain))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"domain": "example.com"}`, string(b))
+	b, err = json.Marshal(googleWorkspaceActivity(nil, byCustomer))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"domain": "", "customer_id": "C0123abcd"}`, string(b))
 }
 
 func TestModifyAppConfigGoogleWorkspaceRequiresPremium(t *testing.T) {

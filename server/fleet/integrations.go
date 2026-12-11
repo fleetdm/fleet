@@ -474,8 +474,10 @@ type GoogleCalendarIntegration struct {
 // service account with domain-wide delegation. Unlike SCIM — which is a push from
 // the IdP into Fleet — this is a periodic pull performed by Fleet on a schedule.
 type GoogleWorkspaceIntegration struct {
-	// Domain is the Google Workspace primary domain whose directory is synced.
+	// Domain is the Google Workspace primary domain whose directory is synced, and the integration's name in activities and the UI. It's optional when CustomerID is set.
 	Domain string `json:"domain"`
+	// CustomerID, if set, is the Workspace's customer ID, with the leading "C". Users and groups are then listed by customer, across every domain of the Workspace, rather than by Domain alone.
+	CustomerID string `json:"customer_id"`
 	// ImpersonatedUserEmail is the Google Workspace admin user that the service
 	// account impersonates via domain-wide delegation. The Admin SDK Directory API
 	// only accepts requests on behalf of a real admin user (the JWT Subject).
@@ -582,11 +584,11 @@ func isAbsoluteHTTPSURL(rawURL string) bool {
 }
 
 // IsGoogleWorkspaceConfigured reports whether a Google Workspace IdP integration
-// is fully set up: an entry exists with a domain and a non-empty service-account
-// API key.
+// is fully set up: an entry exists with a domain or customer ID and a non-empty
+// service-account API key.
 func (i Integrations) IsGoogleWorkspaceConfigured() bool {
 	return len(i.GoogleWorkspace) > 0 &&
-		i.GoogleWorkspace[0].Domain != "" &&
+		(i.GoogleWorkspace[0].Domain != "" || i.GoogleWorkspace[0].CustomerID != "") &&
 		!i.GoogleWorkspace[0].ApiKey.IsEmpty()
 }
 
@@ -739,9 +741,10 @@ func ValidateGoogleConditionalAccessIntegration(intg *GoogleConditionalAccessInt
 
 // ValidateGoogleWorkspaceIntegrations validates the Google Workspace IdP
 // integrations. It enforces a single integration and the presence of the service
-// account credentials (client_email, private_key), the Workspace domain, and the
-// admin user email to impersonate (required for domain-wide delegation). Any error
-// found is appended to invalid, to be checked by the caller via invalid.HasErrors.
+// account credentials (client_email, private_key), the Workspace domain or customer
+// ID, and the admin user email to impersonate (required for domain-wide delegation).
+// Any error found is appended to invalid, to be checked by the caller via
+// invalid.HasErrors.
 func ValidateGoogleWorkspaceIntegrations(intgs []*GoogleWorkspaceIntegration, invalid *InvalidArgumentError) {
 	if len(intgs) > 1 {
 		invalid.Append("integrations.google_workspace", "integrating with >1 Google Workspace service account is not yet supported.")
@@ -777,14 +780,23 @@ func ValidateGoogleWorkspaceIntegrations(intgs []*GoogleWorkspaceIntegration, in
 				)
 			}
 		}
-		intg.Domain = strings.TrimSpace(intg.Domain)
-		if intg.Domain == "" {
-			invalid.Append("integrations.google_workspace.domain", "domain is required")
-		}
+		validateGoogleWorkspaceScope(intg, invalid)
 		intg.ImpersonatedUserEmail = strings.TrimSpace(intg.ImpersonatedUserEmail)
 		if intg.ImpersonatedUserEmail == "" {
 			invalid.Append("integrations.google_workspace.impersonated_user_email", "impersonated_user_email is required")
 		}
+	}
+}
+
+// validateGoogleWorkspaceScope trims the domain and customer ID, which say what's synced, and requires at least one of them.
+func validateGoogleWorkspaceScope(intg *GoogleWorkspaceIntegration, invalid *InvalidArgumentError) {
+	intg.Domain = strings.TrimSpace(intg.Domain)
+	intg.CustomerID = strings.TrimSpace(intg.CustomerID)
+	if intg.Domain == "" && intg.CustomerID == "" {
+		invalid.Append("integrations.google_workspace.domain", "domain or customer_id is required")
+	}
+	if intg.CustomerID != "" && !googleCustomerIDRegexp.MatchString(intg.CustomerID) {
+		invalid.Append("integrations.google_workspace.customer_id", "must be a Google customer ID starting with C, for example C01234abc")
 	}
 }
 

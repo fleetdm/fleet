@@ -85,6 +85,8 @@ export interface IZendeskJiraIntegrations {
 // service account with domain-wide delegation. Mutually exclusive with SCIM.
 export interface IGlobalGoogleWorkspaceIntegration {
   domain: string;
+  /** Includes the leading "C". When set, users and groups in every domain of the Workspace are synced. */
+  customer_id?: string;
   impersonated_user_email: string;
   api_key_json: Record<string, string>;
 }
