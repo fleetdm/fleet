@@ -14985,7 +14985,8 @@ Deletes the session specified by ID. When the user associated with the session n
 - [Install self-service software by Fleet Desktop token](#install-self-service-software-by-fleet-desktop-token)
 - [Get software install result](#get-software-install-result)
 - [Download software](#download-package)
-- [Delete software](#delete-software)
+- [Delete package](#delete-package)
+- [Delete app store app](#delete-app-store-app)
 - [Get patch deadline settings](#get-patch-deadline-settings)
 - [Update patch deadline settings](#update-patch-deadline-settings)
 
@@ -16004,13 +16005,14 @@ Update a package to install on macOS, Windows, Linux, iOS, iPadOS, or tvOS hosts
 
 > This endpoint accepts a maximum request body size of 10GB.
 
-`PATCH /api/v1/fleet/software/titles/:id/package`
+`PATCH /api/v1/fleet/software/titles/:software_title_id/packages/:package_id`
 
 #### Parameters
 
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
-| id | integer | path | ID of the software title being updated. |
+| software_title_id | integer | path | **Required.** The software title's ID. |
+| package_id | integer | path | **Required.** The package's ID. Use the package's `id` from the `packages` array in [Get software title](https://fleetdm.com/docs/rest-api/rest-api#get-software-title). |
 | software        | file    | body | Installer package file or custom script file. Supported packages are `.pkg`, `.msi`, `.exe`, `.deb`, `.rpm`, `.tar.gz`, `.ipa`, `.sh`, `.py`, and `.ps1`.   |
 | upload_id       | string  | body | The `upload_id` from [Create staged upload](https://fleetdm.com/docs/rest-api/rest-api#create-staged-upload). Use instead of `software` to replace the package with one uploaded directly to GCS. |
 | filename        | string  | body | The package's file name, including its extension. Required with `upload_id`. |
@@ -16044,7 +16046,7 @@ Add the `X-Fleet-Scripts-Encoded: base64` header line to parse `install_script`,
 
 #### Example
 
-`PATCH /api/v1/fleet/software/titles/1/package`
+`PATCH /api/v1/fleet/software/titles/2792/packages/36818`
 
 ##### Request body
 
@@ -16375,16 +16377,17 @@ _Available in Fleet Premium._
 
 Modify an Apple App Store (VPP), Google Play, or Microsoft Store app's options.
 
-A software title can have more than one version of the same App Store app on a fleet. Use `version_id` to select which version to update — the version's `name` is a mutable field, not its identifier.
+A software title can have more than one version of the same App Store app on a fleet. The `version_id` in the URL selects which version to update. The version's `name` can change, so it doesn't identify the version.
 
-`PATCH /api/v1/fleet/software/titles/:title_id/app_store_app`
+`PATCH /api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id`
 
 #### Parameters
 
 | Name | Type | In | Description |
 | ---- | ---- | -- | ----------- |
+| software_title_id | integer | path | **Required.** The software title's ID. |
+| version_id | integer | path | **Required.** The App Store app version's ID. Use the version's `id` from the `app_store_apps` array in [Get software title](https://fleetdm.com/docs/rest-api/rest-api#get-software-title). |
 | fleet_id       | integer | body | **Required**. The fleet ID. Edits Apple App Store, Google Play, or Microsoft Store app from the specified fleet.  |
-| version_id | integer | body | ID of the version of the app to update. **Required when the title has more than one version** on the fleet. |
 | name | string | body | The version's name (e.g. `"Production"`). Must be unique for the software title on the fleet. |
 | display_name    | string  | body | Optional override for the default `name`. |
 | self_service | boolean | body | **Required if platform is Android**. Currently supported for macOS, Windows, and Android apps. Not supported for tvOS apps. Specifies whether the app shows up in self-service and is available for install by the end user. For macOS and Windows shows up on **Fleet Desktop > My device** page, for Android in **Google Play Store** app in end user's work profile, and for iOS/iPadOS in [self-service web](https://fleetdm.com/learn-more-about/deploy-self-service-to-ios) app.  |
@@ -16412,7 +16415,7 @@ If a host is in scope for more than one version, Fleet installs the one that was
 
 #### Example
 
-`PATCH /api/v1/fleet/software/titles/3467/app_store_app`
+`PATCH /api/v1/fleet/software/titles/3467/app_store_apps/12`
 
 ##### Request body
 
@@ -16430,10 +16433,11 @@ If a host is in scope for more than one version, Fleet installs the one that was
 
 ##### Request body updating a specific version
 
+`PATCH /api/v1/fleet/software/titles/3467/app_store_apps/42`
+
 ```json
 {
   "fleet_id": 2,
-  "version_id": 42,
   "name": "Test",
   "labels_include_any": ["Test"],
   "configuration": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>...<!-- Test config -->"
@@ -16932,31 +16936,60 @@ When an install attempt was skipped because a patch policy has `patch_when_close
 }
 ```
 
-### Delete software
+
+### Delete package
 
 ((Admin)) ((Maintainer)) ((GitOps))
 
 _Available in Fleet Premium._
 
-Deletes software that's available for install. For Android hosts, the software is also uninstalled. For all other hosts, the software isn't uninstalled.
+Deletes one package from a software title. Fleet doesn't uninstall the software from hosts.
 
-`DELETE /api/v1/fleet/software/titles/:software_title_id/available_for_install`
+`DELETE /api/v1/fleet/software/titles/:software_title_id/packages/:package_id`
 
 #### Parameters
 
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
-| software_title_id              | integer | path | **Required**. The ID of the software title to delete software available for install. |
-| fleet_id | integer | query | **Required**. The fleet ID. Deletes a software package added to the specified fleet. |
-| version_id | integer | query | Deletes only the specified version of an App Store app. If omitted, all of the title's App Store app versions on the fleet are deleted. |
+| software_title_id | integer | path | **Required.** The software title's ID. |
+| package_id | integer | path | **Required.** The package's ID. Use the package's `id` from the `packages` array in [Get software title](https://fleetdm.com/docs/rest-api/rest-api#get-software-title). |
+| fleet_id | integer | query | **Required.** The fleet ID. |
 
 #### Example
 
-`DELETE /api/v1/fleet/software/titles/24/available_for_install?fleet_id=2`
+`DELETE /api/v1/fleet/software/titles/24/packages/36818?fleet_id=2`
 
 ##### Default response
 
 `Status: 204`
+
+
+### Delete app store app
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium._
+
+Deletes one Apple App Store (VPP), Google Play, or Microsoft Store app version from a software title. On Android hosts, Fleet also uninstalls the app. On all other hosts, the app stays installed.
+
+`DELETE /api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id`
+
+#### Parameters
+
+| Name            | Type    | In   | Description                                      |
+| ----            | ------- | ---- | --------------------------------------------     |
+| software_title_id | integer | path | **Required.** The software title's ID. |
+| version_id | integer | path | **Required.** The App Store app version's ID. Use the version's `id` from the `app_store_apps` array in [Get software title](https://fleetdm.com/docs/rest-api/rest-api#get-software-title). |
+| fleet_id | integer | query | **Required.** The fleet ID. |
+
+#### Example
+
+`DELETE /api/v1/fleet/software/titles/3467/app_store_apps/12?fleet_id=2`
+
+##### Default response
+
+`Status: 204`
+
 
 ### Get patch deadline settings
 
