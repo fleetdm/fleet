@@ -360,7 +360,7 @@ software:
       platform: darwin
       self_service: true
       categories:
-        - Productivity
+        - Utilities
   fleet_maintained_apps:
     # macOS apps
     - slug: 1password/darwin # 1Password for macOS
