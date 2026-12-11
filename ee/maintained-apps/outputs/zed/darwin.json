@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.31.0",
+      "version": "1.32.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'dev.zed.Zed';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'dev.zed.Zed' AND version_compare(bundle_short_version, '1.31.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'dev.zed.Zed' AND version_compare(bundle_short_version, '1.32.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'dev.zed.Zed' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/zed-industries/zed/releases/download/v1.31.0/Zed-aarch64.dmg",
+      "installer_url": "https://github.com/zed-industries/zed/releases/download/v1.32.0/Zed-aarch64.dmg",
       "install_script_ref": "d9e89e37",
       "uninstall_script_ref": "4cbadca1",
-      "sha256": "bc101faab896a34f4f10f09ccb39edbbccc06aa4ba8b220703b6173d7284abf0",
+      "sha256": "93c3534a5947ad3064ea676ffeb36750e98397b0724c9819c8abb07dbb7ceaae",
       "default_categories": [
         "Developer tools"
       ]

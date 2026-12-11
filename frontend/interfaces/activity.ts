@@ -173,7 +173,7 @@ export enum ActivityType {
   CanceledSetupExperience = "canceled_setup_experience",
   EnabledAndroidMdm = "enabled_android_mdm",
   DisabledAndroidMdm = "disabled_android_mdm",
-  EditedAppleAccountProvisioning = "edited_apple_account_provisioning",
+  EditedAccountProvisioning = "edited_account_provisioning",
   ConfiguredMSEntraConditionalAccess = "added_conditional_access_integration_microsoft",
   DeletedMSEntraConditionalAccess = "deleted_conditional_access_integration_microsoft",
   AddedConditionalAccessGoogle = "added_conditional_access_integration_google",
@@ -247,6 +247,8 @@ export enum ActivityType {
   EditedPatchDeadlineSettings = "edited_patch_deadline_settings",
   EnabledAppleBusinessOnlyEnrollment = "enabled_apple_business_only_enrollment",
   DisabledAppleBusinessOnlyEnrollment = "disabled_apple_business_only_enrollment",
+  EnabledAndroidZeroTouchOnlyEnrollment = "enabled_android_zero_touch_only_enrollment",
+  DisabledAndroidZeroTouchOnlyEnrollment = "disabled_android_zero_touch_only_enrollment",
   HostEnrollmentRejected = "host_enrollment_rejected",
 }
 
@@ -689,7 +691,7 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   reset_host: "Reset host",
   failed_wipe: "Failed wipe",
   failed_reset: "Failed reset",
-  edited_apple_account_provisioning: "Edited Apple account provisioning",
+  edited_account_provisioning: "Edited account provisioning",
   added_conditional_access_integration_microsoft:
     "Added conditional access integration: Microsoft",
   deleted_conditional_access_integration_microsoft:
@@ -807,5 +809,9 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
     "Enabled Apple Business only enrollment",
   [ActivityType.DisabledAppleBusinessOnlyEnrollment]:
     "Disabled Apple Business only enrollment",
+  [ActivityType.EnabledAndroidZeroTouchOnlyEnrollment]:
+    "Enabled zero-touch only enrollment",
+  [ActivityType.DisabledAndroidZeroTouchOnlyEnrollment]:
+    "Disabled zero-touch only enrollment",
   [ActivityType.HostEnrollmentRejected]: "Host enrollment failed",
 };

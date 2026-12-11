@@ -236,15 +236,16 @@ func generateEnrollOTAURL(fleetURL string, enrollSecret string) (string, error) 
 }
 
 type enrollPageData struct {
-	EnrollURL                    string
-	URLPrefix                    string
-	ErrorMessage                 string
-	AndroidMDMEnabled            bool
-	MacMDMEnabled                bool
-	AndroidFeatureEnabled        bool
-	CSPNonce                     string
-	AppleManualEnrollmentBlocked bool
-	NextSteps                    bool
+	EnrollURL                      string
+	URLPrefix                      string
+	ErrorMessage                   string
+	AndroidMDMEnabled              bool
+	MacMDMEnabled                  bool
+	AndroidFeatureEnabled          bool
+	CSPNonce                       string
+	AppleManualEnrollmentBlocked   bool
+	AndroidManualEnrollmentBlocked bool
+	NextSteps                      bool
 }
 
 func executeEnrollTemplate(w io.Writer, pageData enrollPageData) error {
@@ -276,14 +277,15 @@ func renderEnrollPage(w io.Writer, appCfg *fleet.AppConfig, urlPrefix, enrollSec
 		return fmt.Errorf("generate enroll ota url: %w", err)
 	}
 	return executeEnrollTemplate(w, enrollPageData{
-		URLPrefix:                    urlPrefix,
-		EnrollURL:                    enrollURL,
-		ErrorMessage:                 errorMessage,
-		AndroidMDMEnabled:            appCfg.MDM.AndroidEnabledAndConfigured,
-		MacMDMEnabled:                appCfg.MDM.EnabledAndConfigured,
-		AndroidFeatureEnabled:        true,
-		CSPNonce:                     nonce,
-		AppleManualEnrollmentBlocked: appleManualEnrollmentBlocked,
+		URLPrefix:                      urlPrefix,
+		EnrollURL:                      enrollURL,
+		ErrorMessage:                   errorMessage,
+		AndroidMDMEnabled:              appCfg.MDM.AndroidEnabledAndConfigured,
+		MacMDMEnabled:                  appCfg.MDM.EnabledAndConfigured,
+		AndroidFeatureEnabled:          true,
+		CSPNonce:                       nonce,
+		AppleManualEnrollmentBlocked:   appleManualEnrollmentBlocked,
+		AndroidManualEnrollmentBlocked: appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment,
 	})
 }
 

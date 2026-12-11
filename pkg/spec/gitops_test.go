@@ -4405,6 +4405,66 @@ func TestGitOpsEnableProfileValidation(t *testing.T) {
 	})
 }
 
+func TestGitOpsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
+	t.Parallel()
+
+	const controls = "controls:\n  only_allow_android_zero_touch_enrollment: true\n"
+	const globalOnlyErr = "only_allow_android_zero_touch_enrollment can only be configured in the global configuration"
+
+	t.Run("parsed in global config", func(t *testing.T) {
+		t.Parallel()
+		path, basePath := createTempFile(t, "", getGlobalConfig([]string{"controls"})+controls)
+		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		require.NoError(t, err)
+		assert.Equal(t, true, gitops.Controls.OnlyAllowAndroidZeroTouchEnrollment)
+		assert.True(t, gitops.Controls.Set())
+	})
+
+	t.Run("nil when omitted", func(t *testing.T) {
+		t.Parallel()
+		path, basePath := createTempFile(t, "", getGlobalConfig(nil))
+		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		require.NoError(t, err)
+		assert.Nil(t, gitops.Controls.OnlyAllowAndroidZeroTouchEnrollment)
+	})
+
+	t.Run("accepted in unassigned.yml", func(t *testing.T) {
+		t.Parallel()
+		config := getTeamConfig([]string{"name", "settings", "controls"}) + "name: Unassigned\n" + controls
+		path, basePath := createNamedFileOnTempDir(t, "unassigned.yml", config)
+		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		require.NoError(t, err)
+		assert.Equal(t, true, gitops.Controls.OnlyAllowAndroidZeroTouchEnrollment)
+		assert.True(t, gitops.Controls.Set())
+	})
+
+	t.Run("rejected in a specific fleet's file", func(t *testing.T) {
+		t.Parallel()
+		path, basePath := createTempFile(t, "", getTeamConfig([]string{"controls"})+controls)
+		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), globalOnlyErr)
+	})
+
+	t.Run("rejected in a specific fleet's file when false", func(t *testing.T) {
+		t.Parallel()
+		config := getTeamConfig([]string{"controls"}) + "controls:\n  only_allow_android_zero_touch_enrollment: false\n"
+		path, basePath := createTempFile(t, "", config)
+		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), globalOnlyErr)
+	})
+
+	t.Run("rejected in a fleet's referenced controls file", func(t *testing.T) {
+		t.Parallel()
+		path, basePath := createTempFile(t, "", getTeamConfig([]string{"controls"})+"controls:\n  path: ./controls.yml\n")
+		require.NoError(t, os.WriteFile(filepath.Join(basePath, "controls.yml"), []byte("only_allow_android_zero_touch_enrollment: true\n"), 0o644))
+		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), globalOnlyErr)
+	})
+}
+
 func TestUnknownKeyDetection(t *testing.T) {
 	t.Parallel()
 

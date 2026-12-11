@@ -744,11 +744,6 @@ func (ds *Datastore) SaveLabel(ctx context.Context, label *fleet.Label, hostIDs 
 			return ctxerr.Wrap(ctx, err, "saving label")
 		}
 
-		// Update the label name in mdm_configuration_profile_labels
-		if _, err := tx.ExecContext(ctx, `UPDATE mdm_configuration_profile_labels SET label_name = ? WHERE label_id = ?`, label.Name, label.ID); err != nil {
-			return ctxerr.Wrap(ctx, err, "updating mdm configuration profile label")
-		}
-
 		// A nil hostIDs means the caller did not request a membership change.
 		if hostIDs != nil {
 			if err := replaceLabelMembershipTx(ctx, tx, *label, hostIDs); err != nil {
@@ -1558,7 +1553,8 @@ func (ds *Datastore) applyHostLabelFilters(ctx context.Context, filter fleet.Tea
 	// TODO: should search columns include display_name (requires join to host_display_names)?
 	query, whereParams = hostSearchLike(query, whereParams, opt.MatchQuery, hostSearchColumns...)
 
-	query, whereParams, err = appendListOptionsWithCursorToSQLSecure(query, whereParams, &opt.ListOptions, hostsInLabelAllowedOrderKeys)
+	orderKeys := hostListOrderKeys(&opt.ListOptions, hostsInLabelAllowedOrderKeys, true)
+	query, whereParams, err = appendListOptionsWithCursorToSQLSecure(query, whereParams, &opt.ListOptions, orderKeys)
 	if err != nil {
 		return "", nil, ctxerr.Wrap(ctx, err, "apply host list options")
 	}

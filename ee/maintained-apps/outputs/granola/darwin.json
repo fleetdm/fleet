@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.907.0",
+      "version": "7.934.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.granola.app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.granola.app' AND version_compare(bundle_short_version, '7.907.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.granola.app' AND version_compare(bundle_short_version, '7.934.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.granola.app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dr2v7l5emb758.cloudfront.net/7.907.0/Granola-7.907.0-mac-universal.dmg",
+      "installer_url": "https://dr2v7l5emb758.cloudfront.net/7.934.1/Granola-7.934.1-mac-universal.dmg",
       "install_script_ref": "b9581ddc",
       "uninstall_script_ref": "05551902",
-      "sha256": "4c5dacf959cd663fea12535414d573d7586128aa379135c2b8d442e015577f7d",
+      "sha256": "42cef608587cf0040e8f2a7ae76e6af63f502dc69361c05ba8c84649c9585c98",
       "default_categories": [
         "Productivity"
       ]

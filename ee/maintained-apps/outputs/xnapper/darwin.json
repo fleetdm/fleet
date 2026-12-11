@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.18.1",
+      "version": "1.18.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.devuap.beautyshotapp';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.devuap.beautyshotapp' AND version_compare(bundle_short_version, '1.18.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.devuap.beautyshotapp' AND version_compare(bundle_short_version, '1.18.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.devuap.beautyshotapp' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://xnapper.com/dmg/Xnapper-1.18.1-71.dmg",
+      "installer_url": "https://xnapper.com/dmg/Xnapper-1.18.2-73.dmg",
       "install_script_ref": "c89c1410",
       "uninstall_script_ref": "3d813c29",
-      "sha256": "7ac30bb98f6f380db04def7e3039ab32a7bb04845c2fee073de56c58e1578a19",
+      "sha256": "7717aa0095d67615b2c92915de9916a9a89191f06bb02410b14d20380ec45437",
       "default_categories": [
         "Productivity"
       ]

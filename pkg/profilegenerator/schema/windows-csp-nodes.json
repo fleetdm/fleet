@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T21:30:44.996Z",
+  "generatedAt": "2026-12-07T06:23:21.955Z",
   "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/",
   "admxTemplateSource": "https://download.microsoft.com/download/9159cafd-e6a0-4053-bb43-289376d5f1a7/Administrative%20Templates%20(.admx)%20for%20Windows%2011%20Sep%202026%20Update.msi",
   "cspsWithoutNodeReference": [
@@ -71682,7 +71682,10 @@
         "locUri": "Device/Vendor/MSFT/Policy/Config/DeviceLock/DevicePasswordEnabled",
         "allowedValue": "[0]"
       },
-      "mustBeWrappedInAtomic": true
+      "mustBeWrappedInAtomic": true,
+      "rangeValueMeanings": {
+        "0": "no timeout, never locks"
+      }
     },
     {
       "csp": "Policy",
