@@ -254,6 +254,13 @@
       "description": "Advanced Renamer is a batch file renaming utility."
     },
     {
+      "name": "Aegisub",
+      "slug": "aegisub/windows",
+      "platform": "windows",
+      "unique_identifier": "Aegisub",
+      "description": "Aegisub is an open-source editor for creating and timing subtitles."
+    },
+    {
       "name": "Affinity (ARM64)",
       "slug": "affinity-arm64/windows",
       "platform": "windows",
@@ -2837,6 +2844,13 @@
       "description": "Drivers for DisplayLink docks, adapters and monitors."
     },
     {
+      "name": "Ditto",
+      "slug": "ditto/windows",
+      "platform": "windows",
+      "unique_identifier": "Ditto",
+      "description": "Ditto is a clipboard manager that keeps a searchable history of copied items."
+    },
+    {
       "name": "dnGrep (ARM64)",
       "slug": "dngrep-arm64/windows",
       "platform": "windows",
@@ -4440,6 +4454,13 @@
       "description": "Greenfoot is an educational environment for learning Java by building games and simulations."
     },
     {
+      "name": "Greenshot",
+      "slug": "greenshot/windows",
+      "platform": "windows",
+      "unique_identifier": "Greenshot",
+      "description": "Greenshot is an open-source screenshot tool for capturing and annotating screen regions."
+    },
+    {
       "name": "grepWin",
       "slug": "grepwin/windows",
       "platform": "windows",
@@ -5315,6 +5336,13 @@
       "description": "KiCad is an electronics design automation suite for schematic capture and PCB layout."
     },
     {
+      "name": "Kinovea",
+      "slug": "kinovea/windows",
+      "platform": "windows",
+      "unique_identifier": "Kinovea",
+      "description": "Kinovea is a video annotation tool for analyzing sports and movement."
+    },
+    {
       "name": "Kiro CLI",
       "slug": "kiro-cli/darwin",
       "platform": "darwin",
@@ -5544,6 +5572,13 @@
       "platform": "darwin",
       "unique_identifier": "com.LightBurnSoftware.LightBurn",
       "description": "LightBurn is a layout, editing, and control software for laser cutters."
+    },
+    {
+      "name": "Lightshot",
+      "slug": "lightshot/windows",
+      "platform": "windows",
+      "unique_identifier": "Lightshot",
+      "description": "Lightshot is a screenshot tool for capturing, editing, and sharing screen regions."
     },
     {
       "name": "Linear",
@@ -5894,6 +5929,13 @@
       "platform": "darwin",
       "unique_identifier": "app.cyan.markedit",
       "description": "MarkEdit is a markdown editor."
+    },
+    {
+      "name": "MarkText",
+      "slug": "marktext/windows",
+      "platform": "windows",
+      "unique_identifier": "MarkText",
+      "description": "MarkText is an open-source Markdown editor with live preview."
     },
     {
       "name": "MarsEdit",
@@ -8339,6 +8381,13 @@
       "description": "Raindrop.io is an all-in-one bookmark manager."
     },
     {
+      "name": "Rambox",
+      "slug": "rambox/windows",
+      "platform": "windows",
+      "unique_identifier": "Rambox",
+      "description": "Rambox is a workspace browser that brings messaging and web apps into one window."
+    },
+    {
       "name": "Rancher Desktop",
       "slug": "rancher/darwin",
       "platform": "darwin",
@@ -9121,6 +9170,13 @@
       "platform": "darwin",
       "unique_identifier": "com.ToWatchList.SimpleComic",
       "description": "Simple Comic is a comic viewer/reader."
+    },
+    {
+      "name": "Simplenote",
+      "slug": "simplenote/windows",
+      "platform": "windows",
+      "unique_identifier": "Simplenote",
+      "description": "Simplenote is a note-taking app that syncs notes across devices."
     },
     {
       "name": "Sketch",
@@ -10038,6 +10094,13 @@
       "platform": "darwin",
       "unique_identifier": "com.gravitational.teleport.tsh",
       "description": "Teleport Suite is a modern SSH server for teams managing distributed infrastructure."
+    },
+    {
+      "name": "Tenacity",
+      "slug": "tenacity/windows",
+      "platform": "windows",
+      "unique_identifier": "Tenacity",
+      "description": "Tenacity is an open-source audio editor and recorder."
     },
     {
       "name": "Tera Term",
@@ -11249,6 +11312,13 @@
       "platform": "darwin",
       "unique_identifier": "com.workflowy.desktop",
       "description": "WorkFlowy is an app for notetaking tool."
+    },
+    {
+      "name": "Workrave",
+      "slug": "workrave/windows",
+      "platform": "windows",
+      "unique_identifier": "Workrave",
+      "description": "Workrave is an app that reminds users to take breaks to help prevent repetitive strain injury."
     },
     {
       "name": "Worksheet Crafter",
