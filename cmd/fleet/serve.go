@@ -86,6 +86,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/notifications"
 	notifications_api "github.com/fleetdm/fleet/v4/server/notifications/api"
 	notifications_bootstrap "github.com/fleetdm/fleet/v4/server/notifications/bootstrap"
+	"github.com/fleetdm/fleet/v4/server/outboundauth"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 	platform_logging "github.com/fleetdm/fleet/v4/server/platform/logging"
@@ -547,6 +548,17 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	)
 	if err != nil {
 		initFatal(err, "new microsoft compliance proxy")
+	}
+
+	// Checked at startup with no network request: a bad document or binding stops the server rather than leaving an integration with no credential. The service and the cron jobs find their bindings in config.
+	outboundIdentity, err := outboundauth.Load(ctx, config.OutboundIdentity.ConfigFile, config.OutboundIdentity.Config, outboundauth.Options{
+		Logger: logger.With("component", "outbound-identity"),
+	})
+	if err != nil {
+		initFatal(err, "invalid outbound_identity configuration")
+	}
+	if outboundIdentity != nil {
+		config.OutboundIdentity.Registry = outboundIdentity
 	}
 
 	googleConditionalAccess := service.NewGoogleConditionalAccessClient(config.GoogleConditionalAccess.ProxyURI, logger)
