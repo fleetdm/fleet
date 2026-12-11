@@ -7,7 +7,7 @@ import { renderWithSetup, createMockRouter } from "test/test-utils";
 import GlobalHostStatusWebhook from "./GlobalHostStatusWebhook";
 
 const REQUIRED_URL_ERROR = "Destination URL must be present";
-const INVALID_URL_ERROR = "Destination URL is not a valid URL";
+const INVALID_URL_ERROR = "Enter a valid destination URL";
 const URL_PLACEHOLDER = "https://server.com/example";
 const ENABLE_LABEL = "Enable host status webhook";
 

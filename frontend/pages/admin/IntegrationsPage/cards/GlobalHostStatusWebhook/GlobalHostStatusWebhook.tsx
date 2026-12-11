@@ -78,7 +78,7 @@ const GlobalHostStatusWebhook = ({
       if (!destination_url) {
         errors.destination_url = "Destination URL must be present";
       } else if (!isValidURL({ url: destination_url })) {
-        errors.destination_url = "Destination URL is not a valid URL";
+        errors.destination_url = "Enter a valid destination URL";
       }
     }
 
