@@ -5,7 +5,9 @@ $publisher = "Greenshot"
 # 64-bit mode on x64 installs to Program Files; ARM64 gets Program Files (x86).
 $installDirs = @("$env:ProgramFiles\Greenshot\", "${env:ProgramFiles(x86)}\Greenshot\")
 $uninstallArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
-$removalTimeoutSeconds = 300
+# Shared by every wait below, and under Fleet's 5-minute script timeout so a hung
+# uninstaller is still stopped and reported.
+$removalTimeoutSeconds = 240
 
 $uninstallKeys = @(
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -24,6 +26,11 @@ function Get-AppEntry {
         Select-Object -First 1
 }
 
+function Get-RemainingMs {
+    [int][Math]::Max(0, ($removalTimeoutSeconds - $stopwatch.Elapsed.TotalSeconds) * 1000)
+}
+
+$stopwatch = [Diagnostics.Stopwatch]::StartNew()
 $exitCode = 0
 try {
     if (-not (Get-AppEntry)) {
@@ -63,21 +70,20 @@ try {
         Write-Host "Removing '$($entry.DisplayName)': $exe $argList"
         $process = Start-Process -FilePath $exe -ArgumentList $argList -PassThru -NoNewWindow
         $null = $process.Handle
-        if (-not $process.WaitForExit($removalTimeoutSeconds * 1000)) {
+        if (-not $process.WaitForExit((Get-RemainingMs))) {
             Write-Host "Uninstaller did not exit within ${removalTimeoutSeconds}s, stopping it."
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-        }
-        if ($process.HasExited) {
+            $null = $process.WaitForExit(10 * 1000)
+            $exitCode = 1
+        } else {
             Write-Host "Uninstall exit code: $($process.ExitCode)"
             if ($process.ExitCode -notin @(0, 3010, 1641)) { $exitCode = $process.ExitCode }
         }
 
         # The uninstaller can copy itself to a temp folder and return early, so
         # the entry disappearing is the real completion signal.
-        $elapsed = 0
-        while ((Test-Path $entry.PSPath) -and ($elapsed -lt $removalTimeoutSeconds)) {
+        while ((Test-Path $entry.PSPath) -and ((Get-RemainingMs) -gt 0)) {
             Start-Sleep -Seconds 5
-            $elapsed += 5
         }
         if (Test-Path $entry.PSPath) {
             Write-Host "'$($entry.DisplayName)' is still registered after ${removalTimeoutSeconds}s."
