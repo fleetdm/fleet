@@ -248,6 +248,8 @@ type Runner struct {
 	released atomic.Bool
 	// held is set once Fleet holds this host for zero-touch, before a restart too.
 	held atomic.Bool
+	// asksForHold is set while fleetd's enrollments ask Fleet to hold this host, see AsksForHold.
+	asksForHold atomic.Bool
 
 	// Only used by the loop goroutine.
 	state           State
@@ -386,6 +388,7 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 	r.state = st
 	r.held.Store(st.FleetHeld)
 	r.released.Store(st.Phase == PhaseDone)
+	r.asksForHold.Store(r.wantsHold())
 	return r, nil
 }
 
@@ -404,6 +407,12 @@ func (r *Runner) SignInScreenReleased() bool {
 // deletes it in Fleet.
 func (r *Runner) FleetWorkMayRun() bool {
 	return r.held.Load() || r.released.Load()
+}
+
+// AsksForHold reports whether fleetd's enrollments still ask Fleet to hold this host. Not once zero-touch ended or the password
+// step created the end user's account: Fleet would hold a host IT deletes after that as a new host, with nobody to sign in.
+func (r *Runner) AsksForHold() bool {
+	return r.asksForHold.Load()
 }
 
 // Start runs setup in a goroutine, from fleetd's start: the sign-in screen's gate goes up even if Fleet can't be reached.
@@ -468,6 +477,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		if r.state.Phase == PhaseDone || r.state.Phase == PhaseInactive {
 			r.released.Store(true)
 		}
+		r.asksForHold.Store(r.wantsHold())
 	}()
 	cfg, received := r.currentConfig()
 	// Before anything that can fail in this step: the password in unattend.xml must stop working as soon as possible.
@@ -790,14 +800,42 @@ func (r *Runner) heldAgain() bool {
 		return true
 	case PhaseReady:
 		// Not once the password step created the account: the end user is signing in to Windows.
-		_, err := os.Stat(filepath.Join(r.dir, AccountFile))
-		return errors.Is(err, os.ErrNotExist) && !r.endUserSignedIn()
+		return !r.accountCreated() && !r.endUserSignedIn()
 	}
 	return false
 }
 
+// wantsHold reports whether Fleet holding this install would still lead to an IdP sign-in.
+func (r *Runner) wantsHold() bool {
+	if r.state.Phase == PhasePreparing || r.state.Phase == PhaseSignIn {
+		return true
+	}
+	return r.heldAgain()
+}
+
+// accountCreated reports whether the credential provider created the end user's account at the password step. It records the
+// account only after creating it, and the name fleetd chose was free, so a taken name counts too.
+func (r *Runner) accountCreated() bool {
+	if _, err := os.Stat(filepath.Join(r.dir, AccountFile)); !errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	taken, err := r.sys.NameTaken(r.state.Username)
+	return taken || err != nil
+}
+
 // signInAgain goes back to the IdP sign-in, forgetting the end user and the setup of the host IT deleted.
 func (r *Runner) signInAgain() error {
+	if r.state.Phase == PhaseReady {
+		// The credential provider checks for the ready phase before it creates the account, so the password step closes first.
+		// An account created before that stays, and ready() opens the step again.
+		if err := r.writeSignInState(SignInState{Phase: PhaseSignIn, Status: statusWaiting}); err != nil {
+			return err
+		}
+		if r.accountCreated() {
+			log.Info().Msg("windows zero-touch: Fleet holds this host again, but the end user's account was just created")
+			return nil
+		}
+	}
 	st := r.state
 	st.Phase = PhaseSignIn
 	st.Username, st.FullName = "", ""
