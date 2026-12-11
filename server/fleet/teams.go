@@ -1063,6 +1063,8 @@ type TeamSpecsDryRunAssumptions struct {
 	WindowsEnabledAndConfigured optjson.Bool `json:"windows_enabled_and_configured,omitempty"`
 	AndroidEnabledAndConfigured optjson.Bool `json:"android_enabled_and_configured,omitempty"`
 	EnableProfileValidation     optjson.Bool `json:"enable_profile_validation,omitzero"`
+	// The names of the CAs the GitOps run leaves, sent to the profiles endpoint only; the fleet spec has no use for them.
+	CertificateAuthorities *GroupedCertificateAuthorities `json:"-"`
 }
 
 // TeamSpecFromTeam returns a TeamSpec constructed from the given Team.

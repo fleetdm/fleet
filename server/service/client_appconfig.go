@@ -52,7 +52,7 @@ func (c *Client) ApplyNoTeamProfiles(profiles []fleet.MDMProfileBatchPayload, op
 			query.Add("assume_profile_validation", strconv.FormatBool(assumptions.EnableProfileValidation.Value))
 		}
 	}
-	err = c.authenticatedRequestWithQuery(map[string]any{"profiles": profiles}, verb, path, nil, query.Encode())
+	err = c.authenticatedRequestWithQuery(profileBatchBody(profiles, opts.DryRun, assumptions), verb, path, nil, query.Encode())
 	return rewrapProfileBatchNameErr(err, profiles)
 }
 

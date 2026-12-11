@@ -2711,7 +2711,7 @@ func batchModifyMDMConfigProfilesEndpoint(ctx context.Context, request interface
 			Hidden:           p.Hidden,
 		}
 	}
-	if err := svc.BatchSetMDMProfiles(ctx, req.TeamID, req.TeamName, profiles, req.DryRun, false, nil, nil, false); err != nil {
+	if err := svc.BatchSetMDMProfiles(ctx, req.TeamID, req.TeamName, profiles, req.DryRun, false, nil, nil, nil, false); err != nil {
 		return batchSetMDMProfilesResponse{Err: err}, nil
 	}
 	return batchModifyMDMConfigProfilesResponse{}, nil
@@ -2727,9 +2727,11 @@ type batchSetMDMProfilesRequest struct {
 	DryRun        bool    `json:"-" query:"dry_run,optional"`        // if true, apply validation but do not save changes
 	AssumeEnabled *bool   `json:"-" query:"assume_enabled,optional"` // if true, assume Windows MDM is enabled; honored on dry run only
 	// the incoming mdm.enable_profile_validation from GitOps; honored on dry run only
-	AssumeProfileValidation *bool                        `json:"-" query:"assume_profile_validation,optional"`
-	Profiles                backwardsCompatProfilesParam `json:"profiles"`
-	NoCache                 bool                         `json:"-" query:"no_cache,optional"`
+	AssumeProfileValidation *bool `json:"-" query:"assume_profile_validation,optional"`
+	// the CAs to validate Fleet variables against instead of the saved ones; honored on dry run only
+	AssumeCertificateAuthorities *fleet.GroupedCertificateAuthorities `json:"assume_certificate_authorities"`
+	Profiles                     backwardsCompatProfilesParam         `json:"profiles"`
+	NoCache                      bool                                 `json:"-" query:"no_cache,optional"`
 }
 
 type backwardsCompatProfilesParam []fleet.MDMProfileBatchPayload
@@ -2796,7 +2798,8 @@ func batchSetMDMProfilesEndpoint(ctx context.Context, request interface{}, svc f
 		return batchSetMDMProfilesResponse{Err: fleet.NewInvalidArgumentError("profiles", "profiles is required")}, nil
 	}
 	if err := svc.BatchSetMDMProfiles(
-		ctx, req.TeamID, req.TeamName, req.Profiles, req.DryRun, false, req.AssumeEnabled, req.AssumeProfileValidation, req.NoCache,
+		ctx, req.TeamID, req.TeamName, req.Profiles, req.DryRun, false, req.AssumeEnabled, req.AssumeProfileValidation,
+		req.AssumeCertificateAuthorities, req.NoCache,
 	); err != nil {
 		return batchSetMDMProfilesResponse{Err: err}, nil
 	}
@@ -2812,6 +2815,7 @@ func (svc *Service) BatchSetMDMProfiles(
 	skipBulkPending bool,
 	assumeEnabled *bool,
 	assumeProfileValidation *bool,
+	assumeCertificateAuthorities *fleet.GroupedCertificateAuthorities,
 	noCache bool,
 ) error {
 	var err error
@@ -2866,6 +2870,11 @@ func (svc *Service) BatchSetMDMProfiles(
 	// dry run doesn't save config, so GitOps passes the incoming toggle
 	if dryRun && assumeProfileValidation != nil {
 		appCfg.MDM.EnableProfileValidation = *assumeProfileValidation
+	}
+	// dry run doesn't save CAs either; GitOps passes the whole set the run leaves, which replaces the saved ones
+	var certificateAuthorities *fleet.GroupedCertificateAuthorities
+	if dryRun && assumeCertificateAuthorities != nil {
+		certificateAuthorities = assumeCertificateAuthorities.NamesOnly()
 	}
 
 	lic, err := svc.License(ctx)
@@ -3041,7 +3050,7 @@ func (svc *Service) BatchSetMDMProfiles(
 		return ctxerr.Wrap(ctx, err, "validating cross-platform profile names")
 	}
 
-	profilesVariablesByIdentifierMap, err := validateFleetVariables(ctx, svc.ds, appCfg, lic, appleProfiles, windowsProfiles, appleDecls, androidProfiles)
+	profilesVariablesByIdentifierMap, err := validateFleetVariables(ctx, svc.ds, appCfg, lic, certificateAuthorities, appleProfiles, windowsProfiles, appleDecls, androidProfiles)
 	if err != nil {
 		return err
 	}
@@ -3232,15 +3241,18 @@ func (svc *Service) BatchSetMDMProfiles(
 	return nil
 }
 
-func validateFleetVariables(ctx context.Context, ds fleet.Datastore, appConfig *fleet.AppConfig, lic *fleet.LicenseInfo, appleProfiles map[int]*fleet.MDMAppleConfigProfile,
+// validateFleetVariables checks the profiles' Fleet variables against groupedCAs, or against the saved CAs when it is nil.
+func validateFleetVariables(ctx context.Context, ds fleet.Datastore, appConfig *fleet.AppConfig, lic *fleet.LicenseInfo,
+	groupedCAs *fleet.GroupedCertificateAuthorities, appleProfiles map[int]*fleet.MDMAppleConfigProfile,
 	windowsProfiles map[int]*fleet.MDMWindowsConfigProfile, appleDecls map[int]*fleet.MDMAppleDeclaration,
 	androidProfiles map[int]*fleet.MDMAndroidConfigProfile,
 ) (map[string][]string, error) {
-	var err error
-
-	groupedCAs, err := ds.GetGroupedCertificateAuthorities(ctx, true)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "getting grouped certificate authorities")
+	if groupedCAs == nil {
+		var err error
+		groupedCAs, err = ds.GetGroupedCertificateAuthorities(ctx, true)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "getting grouped certificate authorities")
+		}
 	}
 
 	profileVarsByProfIdentifier := make(map[string][]string)

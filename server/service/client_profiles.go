@@ -169,6 +169,16 @@ func (c *Client) GetAppleMDMEnrollmentProfile(teamID uint) (*fleet.MDMAppleSetup
 	return &responseBody.MDMAppleSetupAssistant, nil
 }
 
+// profileBatchBody builds the body of the batch-set profiles request. Only CA names are sent, since the server needs no
+// more to check the profiles' Fleet variables.
+func profileBatchBody(profiles []fleet.MDMProfileBatchPayload, dryRun bool, assumptions *fleet.TeamSpecsDryRunAssumptions) map[string]any {
+	body := map[string]any{"profiles": profiles}
+	if dryRun && assumptions != nil && assumptions.CertificateAuthorities != nil {
+		body["assume_certificate_authorities"] = assumptions.CertificateAuthorities.NamesOnly()
+	}
+	return body
+}
+
 // rewrapProfileBatchNameErr surfaces the offending profile's name when the
 // batch-set profiles endpoint rejects one of them. The server puts the name in
 // the error's name field, bare or as "profiles[<name>]", but not in the reason,

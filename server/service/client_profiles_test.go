@@ -11,6 +11,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -169,4 +170,49 @@ func TestApplyProfilesSendsDryRunAssumptions(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, q.Has("assume_enabled"))
 	})
+}
+
+func TestApplyProfilesSendsAssumedCertificateAuthorityNames(t *testing.T) {
+	t.Parallel()
+
+	newClient := func(t *testing.T, body *map[string]json.RawMessage) *Client {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			*body = nil
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(body))
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		t.Cleanup(srv.Close)
+		client, err := NewClient(srv.URL, true, "", "")
+		require.NoError(t, err)
+		client.SetToken("test-token")
+		return client
+	}
+	profiles := []fleet.MDMProfileBatchPayload{{Name: "p", Contents: []byte("<Replace/>")}}
+	assumptions := &fleet.TeamSpecsDryRunAssumptions{CertificateAuthorities: &fleet.GroupedCertificateAuthorities{
+		CustomScepProxy: []fleet.CustomSCEPProxyCA{{Name: "WIFI", URL: "https://scep.example.com", Challenge: "scep-challenge"}},
+	}}
+	apply := map[string]func(c *Client, dryRun bool) error{
+		"team": func(c *Client, dryRun bool) error {
+			return c.ApplyTeamProfiles("Workstations", profiles,
+				fleet.ApplyTeamSpecOptions{DryRun: dryRun, DryRunAssumptions: assumptions})
+		},
+		"no team": func(c *Client, dryRun bool) error {
+			return c.ApplyNoTeamProfiles(profiles, fleet.ApplySpecOptions{DryRun: dryRun}, assumptions)
+		},
+	}
+	for name, fn := range apply {
+		t.Run(name, func(t *testing.T) {
+			var body map[string]json.RawMessage
+			c := newClient(t, &body)
+
+			require.NoError(t, fn(c, true))
+			var cas fleet.GroupedCertificateAuthorities
+			require.NoError(t, json.Unmarshal(body["assume_certificate_authorities"], &cas))
+			require.Equal(t, []fleet.CustomSCEPProxyCA{{Name: "WIFI"}}, cas.CustomScepProxy)
+			require.NotContains(t, string(body["assume_certificate_authorities"]), "scep-challenge")
+
+			require.NoError(t, fn(c, false))
+			require.NotContains(t, body, "assume_certificate_authorities")
+		})
+	}
 }
