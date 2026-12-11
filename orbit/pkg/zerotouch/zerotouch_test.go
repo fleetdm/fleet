@@ -1607,6 +1607,27 @@ func TestRunnerStateCantBeAccessed(t *testing.T) {
 		require.NotNil(t, h.runner, "the runner starts, to take the gate down")
 	})
 
+	t.Run("hold can't be saved", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		// A directory where the state file goes makes only that file's writes fail.
+		statePath := filepath.Join(h.root, dirName, stateFile)
+		require.NoError(t, os.Remove(statePath))
+		require.NoError(t, os.MkdirAll(filepath.Join(statePath, "blocked"), 0o700))
+		const url = "https://fleet.example.com/mdm/sso"
+		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: url})
+		h.step()
+		require.Empty(t, h.viewConfig().URL, "the sign-in page waits for the hold to be saved")
+		require.True(t, h.runner.FleetWorkMayRun(), "the gate follows Fleet's hold, saved or not")
+
+		require.NoError(t, os.RemoveAll(statePath))
+		h.step()
+		require.Equal(t, url, h.viewConfig().URL)
+		st, err := readState(filepath.Join(h.root, dirName))
+		require.NoError(t, err)
+		require.True(t, st.FleetHeld)
+	})
+
 	t.Run("gate can't be recorded as down", func(t *testing.T) {
 		if os.Geteuid() == 0 || runtime.GOOS == "windows" {
 			t.Skip("root, and anyone on Windows, can write a read-only directory")
