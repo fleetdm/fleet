@@ -53,6 +53,7 @@ $process.WaitForExit()
 $exitCode = $process.ExitCode
 Write-Host "Install exit code: $exitCode"
 if ($null -eq $exitCode) { $exitCode = 1 }
+if (@(0, 3010, 1641) -contains $exitCode) { $exitCode = 0 }
 Exit $exitCode
 
 } catch {
