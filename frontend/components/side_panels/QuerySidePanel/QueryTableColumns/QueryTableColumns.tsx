@@ -1,6 +1,5 @@
-import React, { useContext } from "react";
+import React from "react";
 
-import { QueryContext } from "context/query";
 import { IQueryTableColumn } from "interfaces/osquery_table";
 
 import ColumnListItem from "./ColumnListItem";
@@ -28,19 +27,21 @@ const orderColumns = (columns: IQueryTableColumn[]) => {
 
 interface IQueryTableColumnsProps {
   columns: IQueryTableColumn[];
+  selectedTableName: string;
 }
 
 const baseClass = "query-table-columns";
 
-const QueryTableColumns = ({ columns }: IQueryTableColumnsProps) => {
-  const { selectedOsqueryTableName } = useContext(QueryContext);
-
+const QueryTableColumns = ({
+  columns,
+  selectedTableName,
+}: IQueryTableColumnsProps) => {
   const columnListItems = orderColumns(columns).map((column) => {
     return (
       <ColumnListItem
         key={column.name}
         column={column}
-        selectedTableName={selectedOsqueryTableName}
+        selectedTableName={selectedTableName}
       />
     );
   });

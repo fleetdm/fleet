@@ -279,7 +279,7 @@ const LazySoftwareVulnerabilityDetailsPage = lazyPage(
 const LazySoftwareAddPage = lazyPage(
   () =>
     import(
-      /* webpackChunkName: "software" */ "pages/SoftwarePage/SoftwareAddPage"
+      /* webpackChunkName: "software-add" */ "pages/SoftwarePage/SoftwareAddPage"
     )
 );
 const LazySoftwareFleetMaintained = lazyPage(
