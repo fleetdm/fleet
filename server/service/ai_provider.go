@@ -52,7 +52,10 @@ type aiProviderUpdate struct {
 // newAIProviderUpdate captures an ai_provider change from the merged config, and strips the key from it.  An empty
 // provider clears the models as well as the key.
 func newAIProviderUpdate(old fleet.AIProviderSettings, merged *fleet.AIProviderSettings, inRequest, gitOps bool) *aiProviderUpdate {
-	update := &aiProviderUpdate{old: old, gitOps: gitOps, inRequest: gitOps || inRequest}
+	// A change counts too: with ai_provider twice, the decode merges the first while the payload check sees only the
+	// last, which can be null.
+	changedByRequest := merged.APIKey != "" || merged.Provider != old.Provider || merged.Models != old.Models
+	update := &aiProviderUpdate{old: old, gitOps: gitOps, inRequest: gitOps || inRequest || changedByRequest}
 	update.newKey = merged.APIKey
 	update.newKeyProvided = update.newKey != "" && update.newKey != fleet.MaskedPassword
 	merged.APIKey = ""

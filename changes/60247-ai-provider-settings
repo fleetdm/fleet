@@ -1,1 +1,1 @@
-- Added `ai_provider` settings, so profile generation can use your own Anthropic or OpenAI API key and models.
+- Added `ai_provider` settings for storing your own Anthropic or OpenAI API key and models.

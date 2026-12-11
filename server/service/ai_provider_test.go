@@ -151,6 +151,22 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 			want:   want{saved: &anthropic},
 		},
 		{
+			name:   "a trailing null ai_provider doesn't hide an invalid one",
+			stored: storedState{settings: anthropic},
+			body:   fmt.Sprintf(`{"ai_provider":{"provider":"gemini","api_key":%q,"models":{"low":"a","high":"b"}},"ai_provider":null}`, newKey),
+			want:   want{errs: map[string]string{"ai_provider.provider": aiProviderReasonInvalidName}},
+		},
+		{
+			name:   "a trailing null ai_provider doesn't hide a model change",
+			stored: storedState{settings: anthropic},
+			body:   `{"ai_provider":{"models":{"high":"claude-higher"}},"ai_provider":null}`,
+			want: want{
+				checkedKey: storedKey,
+				activity:   fleet.ActivityTypeEditedCustomAIProvider{Provider: "anthropic"},
+				saved:      &fleet.AIProviderSettings{Provider: "anthropic", Models: fleet.AIProviderModels{Low: "claude-low", High: "claude-higher"}},
+			},
+		},
+		{
 			name:   "new key with the same provider",
 			stored: storedState{settings: anthropic},
 			body:   fmt.Sprintf(`{"ai_provider":{"api_key":%q}}`, newKey),
