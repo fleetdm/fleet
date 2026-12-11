@@ -75,6 +75,16 @@ func (d *Datastore) UpdateHostRefetchCriticalQueriesUntil(ctx context.Context, h
 	return nil
 }
 
+// SetAndroidHostIPs invalidates by host ID after the inner write. Affected
+// fields: public_ip, primary_ip.
+func (d *Datastore) SetAndroidHostIPs(ctx context.Context, hostID uint, publicIP, primaryIP string) error {
+	if err := d.Datastore.SetAndroidHostIPs(ctx, hostID, publicIP, primaryIP); err != nil {
+		return err
+	}
+	d.hostCacheDeleteByID(ctx, hostID, "update")
+	return nil
+}
+
 // SetOrUpdateHostDisksEncryption invalidates by host ID after the inner write.
 func (d *Datastore) SetOrUpdateHostDisksEncryption(
 	ctx context.Context, hostID uint, encrypted bool, bitlockerProtectionStatus *int,

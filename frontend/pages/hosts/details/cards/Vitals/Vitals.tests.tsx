@@ -33,6 +33,8 @@ describe("Vitals Card component", () => {
   it("renders the device Hardware model and Serial number for Android hosts that were not enrolled in MDM personally", () => {
     const mockHost = createMockHost({
       platform: "android",
+      primary_ip: "",
+      public_ip: "",
       hardware_model: "Pixel 6",
       hardware_serial: "1234567890",
     });
@@ -51,6 +53,8 @@ describe("Vitals Card component", () => {
   it("renders device Hardware model and Enrollment ID for Android hosts enrolled in MDM personally", () => {
     const mockHost = createMockHost({
       platform: "android",
+      primary_ip: "",
+      public_ip: "",
       hardware_model: "Pixel 6",
       hardware_serial: "",
       uuid: "enrollment-id-12345",
@@ -70,9 +74,30 @@ describe("Vitals Card component", () => {
     expect(screen.queryByText("Public IP address")).not.toBeInTheDocument();
   });
 
+  it("renders IP addresses but not MAC address for Android hosts once the Fleet Android agent reports them", () => {
+    const mockHost = createMockHost({
+      platform: "android",
+      primary_ip: "192.168.42.148",
+      public_ip: "203.0.113.7",
+      mdm: createMockHostMdmData({
+        enrollment_status: "On (personal)",
+      }),
+    });
+
+    render(<Vitals vitalsData={mockHost} mdm={mockHost.mdm} />);
+
+    expect(screen.getByText("Private IP address")).toBeInTheDocument();
+    expect(screen.getByText("192.168.42.148")).toBeInTheDocument();
+    expect(screen.getByText("Public IP address")).toBeInTheDocument();
+    expect(screen.getByText("203.0.113.7")).toBeInTheDocument();
+    expect(screen.queryByText("MAC address")).not.toBeInTheDocument();
+  });
+
   it("keeps Enrollment ID for a personally enrolled Android host after it unenrolls", () => {
     const mockHost = createMockHost({
       platform: "android",
+      primary_ip: "",
+      public_ip: "",
       hardware_model: "Pixel 6",
       hardware_serial: "",
       uuid: "enrollment-id-12345",
@@ -1575,6 +1600,106 @@ describe("Android vitals", () => {
     const { container } = renderAndroidCard(createMockAndroidHost());
 
     expect(getVitalValue(container, "MEID")).toBeUndefined();
+  });
+
+  const personalMdm = () =>
+    createMockHostMdmData({
+      enrollment_status: "On (personal)",
+      is_personal_enrollment: true,
+    });
+
+  it("hides the IP addresses until the Fleet Android agent reports them", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({ primary_ip: "", public_ip: "" })
+    );
+
+    expect(getVitalValue(container, "Private IP address")).toBeUndefined();
+    expect(getVitalValue(container, "Public IP address")).toBeUndefined();
+  });
+
+  it("shows the IP addresses the Fleet Android agent reports", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({
+        mdm: personalMdm(),
+        primary_ip: "192.168.42.148",
+        public_ip: "203.0.113.7",
+      })
+    );
+
+    expect(getVitalValue(container, "Private IP address")).toBe(
+      "192.168.42.148"
+    );
+    expect(getVitalValue(container, "Public IP address")).toBe("203.0.113.7");
+    expect(getVitalValue(container, "MAC address")).toBeUndefined();
+  });
+
+  it("shows roaming once the Fleet Android agent reports it, including false", () => {
+    [true, false].forEach((roaming) => {
+      const { container, unmount } = renderAndroidCard(
+        createMockAndroidHost({ roaming })
+      );
+      expect(getVitalValue(container, "Roaming")).toBe(
+        roaming ? "True" : "False"
+      );
+      unmount();
+    });
+  });
+
+  it("shows roaming on a personally enrolled host", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({ mdm: personalMdm(), roaming: true })
+    );
+
+    expect(getVitalValue(container, "Roaming")).toBe("True");
+  });
+
+  it("omits roaming until the Fleet Android agent reports it", () => {
+    const { container } = renderAndroidCard(createMockAndroidHost());
+
+    expect(getVitalValue(container, "Roaming")).toBeUndefined();
+  });
+
+  it("shows the carrier the Fleet Android agent reports on a personally enrolled host", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({
+        mdm: personalMdm(),
+        telephony_infos: [],
+        carrier: "Airalo",
+      })
+    );
+
+    expect(getVitalValue(container, "Carrier")).toBe("Airalo");
+    // The other identifiers stay hidden for a personal host.
+    expect(getVitalValue(container, "IMEI")).toBeUndefined();
+    expect(getVitalValue(container, "Phone number")).toBeUndefined();
+  });
+
+  it("shows an empty carrier when the Fleet Android agent reports no SIM", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({
+        mdm: personalMdm(),
+        telephony_infos: [],
+        carrier: "",
+      })
+    );
+
+    expect(getVitalValue(container, "Carrier")).toBe(DEFAULT_EMPTY_CELL_VALUE);
+  });
+
+  it("prefers AMAPI's carrier on a company-owned host", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({ carrier: "Airalo" })
+    );
+
+    expect(getVitalValue(container, "Carrier")).toBe("Verizon");
+  });
+
+  it("falls back to the agent's carrier on a company-owned host AMAPI reports none for", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({ telephony_infos: [], carrier: "Airalo" })
+    );
+
+    expect(getVitalValue(container, "Carrier")).toBe("Airalo");
   });
 
   it("hides the company-owned-only vitals for a personally enrolled host", () => {

@@ -149,6 +149,18 @@ func TestWritePathInvalidation(t *testing.T) {
 				invoked: func(ds *mock.Store) bool { return ds.UpdateHostRefetchCriticalQueriesUntilFuncInvoked },
 			},
 			{
+				// Carries public_ip and primary_ip, which the Fleet Android agent reports.
+				name: "SetAndroidHostIPs",
+				id:   11,
+				setupMock: func(ds *mock.Store) {
+					ds.SetAndroidHostIPsFunc = func(_ context.Context, _ uint, _, _ string) error { return nil }
+				},
+				invoke: func(ctx context.Context, d *Datastore, id uint, _ string) error {
+					return d.SetAndroidHostIPs(ctx, id, "203.0.113.7", "192.168.1.20")
+				},
+				invoked: func(ds *mock.Store) bool { return ds.SetAndroidHostIPsFuncInvoked },
+			},
+			{
 				// Carries disk_encryption_enabled and bitlocker_protection_status, both of which Orbit reads to
 				// decide whether to ask the host to restore BitLocker protection.
 				name: "SetOrUpdateHostDisksEncryption",

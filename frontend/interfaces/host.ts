@@ -642,6 +642,10 @@ export interface IHost {
   api_level?: number;
   security_posture_details?: IHostMdmAndroidPostureDetail[];
   telephony_infos?: IHostMdmAndroidTelephonyInfo[];
+  /** Reported by the Fleet Android agent. An empty carrier means the device
+   * has no SIM. */
+  roaming?: boolean;
+  carrier?: string;
 }
 
 /*

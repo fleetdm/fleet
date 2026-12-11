@@ -683,8 +683,16 @@ export const buildHostVitals = ({
     });
   }
 
-  // IP addresses
-  if (!isMdmOnlyAppleHost && !isAndroidHost) {
+  // IP addresses. Android hosts have them only once the Fleet Android agent
+  // reports, so the rows are left out until then.
+  const isDesktopHost = !isMdmOnlyAppleHost && !isAndroidHost;
+  // The card gets normalizeEmptyValues output, so an empty IP arrives as
+  // the empty-cell string.
+  const hasIp = (ip?: string) => !!ip && ip !== DEFAULT_EMPTY_CELL_VALUE;
+  const hasAndroidAgentIps =
+    isAndroidHost &&
+    (hasIp(vitalsData.primary_ip) || hasIp(vitalsData.public_ip));
+  if (isDesktopHost || hasAndroidAgentIps) {
     vitals.push({
       sortKey: "Private IP address",
       element: (
@@ -709,6 +717,8 @@ export const buildHostVitals = ({
         />
       ),
     });
+  }
+  if (isDesktopHost) {
     vitals.push({
       sortKey: "MAC address",
       element: (

@@ -1932,6 +1932,7 @@ func (svc *Service) getHostDetails(ctx context.Context, host *fleet.Host, opts f
 			host.TelephonyInfos = nil
 			host.IMEI = nil
 			host.MEID = nil
+			host.AndroidAgentVitals.ClearPersonal()
 		}
 	}
 
