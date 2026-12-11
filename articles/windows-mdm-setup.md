@@ -464,7 +464,7 @@ Fleet syncs every 5 minutes, so give it a cycle before your devices appear. To c
 
 2. Filter by **Status** > **Pending**, or search for the serial number of a device you registered with Autopilot.
 
-> **Note:** Fleet matches Autopilot devices to hosts by hardware serial number. It skips any device whose serial is a factory placeholder, such as `Default string` or `To be filled by O.E.M.`. Those devices stay visible in Intune but won't appear in Fleet. Support for them is [planned](https://github.com/fleetdm/fleet/issues/51180).
+> **Note:** When a device enrolls, Fleet matches it to its pending host by the Autopilot device ID that Microsoft assigns, and falls back to the hardware serial number. Devices with a factory placeholder serial, such as `Default string` or `To be filled by O.E.M.`, still show as **Pending** hosts.
 
 New pending hosts land in the fleet set as **Default fleet** in **Settings** > **Integrations** > **MDM** > **Windows MDM**. If you haven't set one, they land in "Unassigned". Enrolling the device doesn't move it, so a fleet you assign now survives enrollment.
 
