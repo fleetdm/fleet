@@ -30,3 +30,18 @@ func ReadFileLimited(path string, max int64) ([]byte, error) {
 	}
 	return data, nil
 }
+
+// MaxFlattenDepth caps Flattener recursion, counting each nested plist as a
+// level so a chain of plists embedded in plists is bounded too.
+const MaxFlattenDepth = 128
+
+// MaxNestedPlists caps how many plists embedded in values are expanded along
+// one path. Each layer keeps a copy of the layers inside it, so memory grows
+// quadratically with the chain length.
+const MaxNestedPlists = 4
+
+// Limits checked before parse_xml input reaches mxj.
+const (
+	MaxXMLDepth = 64
+	MaxXMLNodes = 100_000
+)
