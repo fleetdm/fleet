@@ -34,6 +34,7 @@ func Json(rawdata []byte, opts ...FlattenOpts) ([]Row, error) {
 // of values, as JSONL is. Syntax errors are left to the decoder to report.
 func checkJSON(data []byte) error {
 	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
 	nodes := 0
 	for {
 		tok, err := d.Token()

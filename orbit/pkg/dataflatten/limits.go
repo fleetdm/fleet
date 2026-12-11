@@ -17,7 +17,7 @@ const MaxFileSize = 10 * units.MiB
 // than max bytes. Both checks use the opened file, not the path, which an
 // attacker could swap between a check and the read. O_NONBLOCK keeps a FIFO
 // from blocking the open until a writer appears.
-func ReadFileLimited(path string, max int64) ([]byte, error) {
+func ReadFileLimited(path string, maxSize int64) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
@@ -32,12 +32,12 @@ func ReadFileLimited(path string, max int64) ([]byte, error) {
 		return nil, fmt.Errorf("file %s is not a regular file (%s)", path, info.Mode().Type())
 	}
 
-	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	data, err := io.ReadAll(io.LimitReader(f, maxSize+1))
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(data)) > max {
-		return nil, fmt.Errorf("file %s exceeds maximum size of %d bytes", path, max)
+	if int64(len(data)) > maxSize {
+		return nil, fmt.Errorf("file %s exceeds maximum size of %d bytes", path, maxSize)
 	}
 	return data, nil
 }

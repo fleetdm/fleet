@@ -1,1 +1,1 @@
-- **Breaking change:** Limit files and content going through flattening via orbit tables. Reject FIFO files. Improve parsing performance.
+- **Breaking change:** Limit files and content going through flattening via orbit tables. Reject FIFO files. Improve parsing performance. Stop supporting old text plists.
