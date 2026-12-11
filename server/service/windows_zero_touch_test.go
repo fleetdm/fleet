@@ -154,6 +154,7 @@ func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
 		noEndpoint := `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp.example.com"/>`
 		postOnly := strings.Replace(idpMetadata, "HTTP-Redirect", "HTTP-POST", 1)
 		noHost := strings.Replace(idpMetadata, "https://idp.example.com/sso", "https:///sso", 1)
+		portOnly := strings.Replace(idpMetadata, "https://idp.example.com/sso", "https://:443/sso", 1)
 		for _, tc := range []struct {
 			name          string
 			settings      fleet.SSOProviderSettings
@@ -195,6 +196,11 @@ func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
 			{
 				name:     "the HTTP-Redirect endpoint has no host",
 				settings: fleet.SSOProviderSettings{EntityID: "fleet", Metadata: noHost},
+				wantErr:  fleet.WindowsZeroTouchIdPUnavailable,
+			},
+			{
+				name:     "the HTTP-Redirect endpoint has only a port",
+				settings: fleet.SSOProviderSettings{EntityID: "fleet", Metadata: portOnly},
 				wantErr:  fleet.WindowsZeroTouchIdPUnavailable,
 			},
 		} {
