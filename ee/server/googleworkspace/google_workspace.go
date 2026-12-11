@@ -7,13 +7,17 @@ package googleworkspace
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/outboundauth"
+	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 	"golang.org/x/oauth2/jwt"
 	directory "google.golang.org/api/admin/directory/v1"
@@ -140,18 +144,22 @@ type Directory struct {
 // NewDirectory builds a Directory that talks to the real Admin SDK Directory API
 // using the integration's service account and impersonated admin user.
 func NewDirectory(ctx context.Context, intg *fleet.GoogleWorkspaceIntegration, logger *slog.Logger, limits Limits) (fleet.GoogleWorkspaceDirectory, error) {
-	api, err := newGoogleAPI(ctx, intg, logger, limits)
+	return NewDirectoryWithIdentity(ctx, intg, logger, limits, nil)
+}
+
+// NewDirectoryWithIdentity is NewDirectory, except that when identity isn't nil (the integration is bound to an outbound_identity profile in the server configuration) it calls the Directory API with the profile's tokens, as the profile's service account without domain-wide delegation, and ignores the integration's api_key_json and impersonated_user_email. The service account needs a Workspace admin role with Users > Read and Groups > Read.
+func NewDirectoryWithIdentity(ctx context.Context, intg *fleet.GoogleWorkspaceIntegration, logger *slog.Logger, limits Limits, identity outboundauth.Profile) (fleet.GoogleWorkspaceDirectory, error) {
+	api, err := newGoogleAPI(ctx, intg, logger, limits, identity)
 	if err != nil {
 		return nil, err
 	}
 	return &Directory{api: api, domain: intg.Domain, logger: logger, limits: limits}, nil
 }
 
-// NewDirectoryFactory returns a NewDirectory bound to limits, for injecting into
-// the sync cron (it matches cron.GoogleWorkspaceDirectoryFactory).
-func NewDirectoryFactory(limits Limits) func(context.Context, *fleet.GoogleWorkspaceIntegration, *slog.Logger) (fleet.GoogleWorkspaceDirectory, error) {
+// NewDirectoryFactory returns a NewDirectoryWithIdentity bound to limits and identity (nil when the integration isn't bound to an outbound_identity profile), for injecting into the sync cron (it matches cron.GoogleWorkspaceDirectoryFactory).
+func NewDirectoryFactory(limits Limits, identity outboundauth.Profile) func(context.Context, *fleet.GoogleWorkspaceIntegration, *slog.Logger) (fleet.GoogleWorkspaceDirectory, error) {
 	return func(ctx context.Context, intg *fleet.GoogleWorkspaceIntegration, logger *slog.Logger) (fleet.GoogleWorkspaceDirectory, error) {
-		return NewDirectory(ctx, intg, logger, limits)
+		return NewDirectoryWithIdentity(ctx, intg, logger, limits, identity)
 	}
 }
 
@@ -418,17 +426,28 @@ func resolveTokenURL(ctx context.Context, values map[string]string, override str
 	return google.JWTTokenURL
 }
 
-func newGoogleAPI(ctx context.Context, intg *fleet.GoogleWorkspaceIntegration, logger *slog.Logger, limits Limits) (*googleAPI, error) {
+func newGoogleAPI(ctx context.Context, intg *fleet.GoogleWorkspaceIntegration, logger *slog.Logger, limits Limits, identity outboundauth.Profile) (*googleAPI, error) {
 	endpoint := os.Getenv(endpointOverrideEnv)
-	conf := &jwt.Config{
-		Email:      intg.ApiKey.Values[fleet.GoogleCalendarEmail],
-		Scopes:     directoryScopes,
-		PrivateKey: []byte(intg.ApiKey.Values[fleet.GoogleCalendarPrivateKey]),
-		TokenURL:   resolveTokenURL(ctx, intg.ApiKey.Values, endpoint, logger),
-		Subject:    intg.ImpersonatedUserEmail,
+	var httpClient *http.Client
+	if identity != nil {
+		// The sync builds its Directory for each run, so the token source lasts the run's context.
+		ts, err := identity.TokenSource(ctx, outboundauth.Request{Scopes: directoryScopes})
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "google workspace outbound identity")
+		}
+		httpClient = oauth2.NewClient(fleethttp.WithOAuth2Client(ctx), ts)
+	} else {
+		conf := &jwt.Config{
+			Email:      intg.ApiKey.Values[fleet.GoogleCalendarEmail],
+			Scopes:     directoryScopes,
+			PrivateKey: []byte(intg.ApiKey.Values[fleet.GoogleCalendarPrivateKey]),
+			TokenURL:   resolveTokenURL(ctx, intg.ApiKey.Values, endpoint, logger),
+			Subject:    intg.ImpersonatedUserEmail,
+		}
+		httpClient = conf.Client(fleethttp.WithOAuth2Client(ctx))
 	}
 
-	opts := []option.ClientOption{option.WithHTTPClient(conf.Client(fleethttp.WithOAuth2Client(ctx)))}
+	opts := []option.ClientOption{option.WithHTTPClient(httpClient)}
 	if endpoint != "" {
 		// QA/load-test only: redirect the Directory API to a fake server.
 		if logger != nil {
@@ -471,6 +490,14 @@ func (a *googleAPI) checkListLimits(ctx context.Context, records, pages int, has
 	return nil
 }
 
+// identityError is the outbound identity profile's own error when err is one on this server, such as an unreadable token file, rather than the request error around it, whose URL would push the cause out of the sync's 255-character last error.
+func identityError(err error) error {
+	if cfgErr, ok := errors.AsType[*outboundauth.ConfigError](err); ok {
+		return cfgErr
+	}
+	return err
+}
+
 func (a *googleAPI) ListUsers(ctx context.Context, domain string, forEachPage func(users []*directory.User) error) error {
 	pages, records := 0, 0
 	err := a.service.Users.List().Domain(domain).MaxResults(usersPageSize).Fields(usersFields).Pages(ctx, func(page *directory.Users) error {
@@ -483,7 +510,7 @@ func (a *googleAPI) ListUsers(ctx context.Context, domain string, forEachPage fu
 		return forEachPage(page.Users)
 	})
 	if err != nil {
-		return ctxerr.Wrap(ctx, err, "google workspace users.list")
+		return ctxerr.Wrap(ctx, identityError(err), "google workspace users.list")
 	}
 	return nil
 }
@@ -501,7 +528,7 @@ func (a *googleAPI) ListGroups(ctx context.Context, domain string) ([]*directory
 		return nil
 	})
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "google workspace groups.list")
+		return nil, ctxerr.Wrap(ctx, identityError(err), "google workspace groups.list")
 	}
 	return groups, nil
 }
@@ -520,7 +547,7 @@ func (a *googleAPI) ListGroupMembers(ctx context.Context, groupKey string) ([]*d
 		return nil
 	})
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "google workspace members.list")
+		return nil, ctxerr.Wrap(ctx, identityError(err), "google workspace members.list")
 	}
 	return members, nil
 }

@@ -90,9 +90,15 @@ const GoogleWorkspaceSection = ({
 
   const gomEnabled = appConfig.gitops.gitops_mode_enabled;
   const { apiKeyJson, domain, impersonatedUserEmail } = formData;
+  // The credential comes from the server configuration, so only the domain is set here.
+  const managedBy = appConfig.outbound_identity?.google_workspace;
+  const serverManaged = !!managedBy?.managed_in_server_config;
 
   const validateForm = (curFormData: IGoogleWorkspaceFormData) => {
     const errors: IGoogleWorkspaceFormErrors = {};
+    if (serverManaged) {
+      return errors;
+    }
     const anyFilled =
       !!curFormData.domain ||
       !!curFormData.impersonatedUserEmail ||
@@ -149,17 +155,25 @@ const GoogleWorkspaceSection = ({
 
     try {
       // Disconnect: all fields cleared -> send empty array.
-      const isDisconnect = !domain && !impersonatedUserEmail && !apiKeyJson;
+      const isDisconnect = serverManaged
+        ? !domain
+        : !domain && !impersonatedUserEmail && !apiKeyJson;
 
       let googleWorkspace: Record<string, unknown>[] = [];
       if (!isDisconnect) {
-        const entry: Record<string, unknown> = {
-          domain,
-          impersonated_user_email: impersonatedUserEmail,
-        };
+        const entry: Record<string, unknown> = serverManaged
+          ? { domain }
+          : {
+              domain,
+              impersonated_user_email: impersonatedUserEmail,
+            };
         // Only send api_key_json when it changed (masked value => preserve existing).
         // JSON.parse is inside the try so a malformed key can't throw uncaught.
-        if (apiKeyJson && apiKeyJson !== UNCHANGED_PASSWORD_API_RESPONSE) {
+        if (
+          !serverManaged &&
+          apiKeyJson &&
+          apiKeyJson !== UNCHANGED_PASSWORD_API_RESPONSE
+        ) {
           entry.api_key_json = JSON.parse(apiKeyJson);
         }
         googleWorkspace = [entry];
@@ -196,23 +210,36 @@ const GoogleWorkspaceSection = ({
       />
       <form onSubmit={onFormSubmit} autoComplete="off">
         <Card>
-          <InputField
-            label="API key JSON"
-            onChange={onInputChange}
-            name="apiKeyJson"
-            value={apiKeyJson}
-            parseTarget
-            type="textarea"
-            placeholder={API_KEY_JSON_PLACEHOLDER}
-            inputClassName={`${baseClass}__api-key-json`}
-            error={formErrors.apiKeyJson}
-            disabled={gomEnabled}
-            helpText={
-              apiKeyJson === UNCHANGED_PASSWORD_API_RESPONSE
-                ? "API key is configured. Replace with a new key to update."
-                : "Paste the full contents of the service account JSON key file."
-            }
-          />
+          {serverManaged ? (
+            <p className={`${baseClass}__server-managed`}>
+              Credentials are managed in the Fleet server configuration
+              (outbound identity profile <b>{managedBy?.profile}</b>
+              {managedBy?.principal && (
+                <>
+                  , acting as <b>{managedBy.principal}</b>
+                </>
+              )}
+              ).
+            </p>
+          ) : (
+            <InputField
+              label="API key JSON"
+              onChange={onInputChange}
+              name="apiKeyJson"
+              value={apiKeyJson}
+              parseTarget
+              type="textarea"
+              placeholder={API_KEY_JSON_PLACEHOLDER}
+              inputClassName={`${baseClass}__api-key-json`}
+              error={formErrors.apiKeyJson}
+              disabled={gomEnabled}
+              helpText={
+                apiKeyJson === UNCHANGED_PASSWORD_API_RESPONSE
+                  ? "API key is configured. Replace with a new key to update."
+                  : "Paste the full contents of the service account JSON key file."
+              }
+            />
+          )}
           <InputField
             label="Primary domain"
             onChange={onInputChange}
@@ -224,17 +251,19 @@ const GoogleWorkspaceSection = ({
             disabled={gomEnabled}
             helpText="Your Google Workspace primary domain."
           />
-          <InputField
-            label="Admin email to impersonate"
-            onChange={onInputChange}
-            name="impersonatedUserEmail"
-            value={impersonatedUserEmail}
-            parseTarget
-            placeholder="admin@example.com"
-            error={formErrors.impersonatedUserEmail}
-            disabled={gomEnabled}
-            helpText="A Google Workspace admin the service account impersonates via domain-wide delegation."
-          />
+          {!serverManaged && (
+            <InputField
+              label="Admin email to impersonate"
+              onChange={onInputChange}
+              name="impersonatedUserEmail"
+              value={impersonatedUserEmail}
+              parseTarget
+              placeholder="admin@example.com"
+              error={formErrors.impersonatedUserEmail}
+              disabled={gomEnabled}
+              helpText="A Google Workspace admin the service account impersonates via domain-wide delegation."
+            />
+          )}
           <div className="button-wrap">
             <GitOpsModeTooltipWrapper
               tipOffset={8}

@@ -384,11 +384,13 @@ func registerPremiumCrons(ctx context.Context, deps cronSchedulesDeps) {
 	})
 
 	deps.register("failed to register google_conditional_access schedule", func() (fleet.CronSchedule, error) {
-		return newGoogleConditionalAccessSchedule(ctx, deps.instanceID, deps.ds, deps.googleCAClients, deps.svc.NewActivity, deps.logger)
+		return newGoogleConditionalAccessSchedule(ctx, deps.instanceID, deps.ds, deps.googleCAClients,
+			deps.config.OutboundIdentity.Binding(fleet.OutboundIdentityGoogleConditionalAccess), deps.svc.NewActivity, deps.logger)
 	})
 
 	deps.register("failed to register google_conditional_access_android_retry schedule", func() (fleet.CronSchedule, error) {
-		return newGoogleConditionalAccessAndroidRetrySchedule(ctx, deps.instanceID, deps.ds, deps.googleCAClients, deps.svc.NewActivity, deps.logger)
+		return newGoogleConditionalAccessAndroidRetrySchedule(ctx, deps.instanceID, deps.ds, deps.googleCAClients,
+			deps.config.OutboundIdentity.Binding(fleet.OutboundIdentityGoogleConditionalAccess), deps.svc.NewActivity, deps.logger)
 	})
 
 	deps.register("failed to register maintained apps schedule", func() (fleet.CronSchedule, error) {
@@ -451,7 +453,7 @@ func registerPremiumCrons(ctx context.Context, deps cronSchedulesDeps) {
 			MaxGroups:           deps.config.GoogleWorkspace.MaxGroups,
 			MaxGroupMembers:     deps.config.GoogleWorkspace.MaxGroupMembers,
 			MaxGroupMemberships: deps.config.GoogleWorkspace.MaxGroupMemberships,
-		})
+		}, deps.config.OutboundIdentity.Binding(fleet.OutboundIdentityGoogleWorkspace))
 		return cron.NewGoogleWorkspaceSchedule(ctx, deps.instanceID, deps.ds, factory, deps.logger)
 	})
 }

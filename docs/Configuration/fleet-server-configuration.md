@@ -4218,6 +4218,85 @@ This configuration allows Fleet to correctly parse the serial number regardless 
     cert_serial_format: decimal
   ```
 
+## Outbound identity
+
+Fleet can authenticate integrations to external APIs with an outbound identity, the identity the platform it runs on gives it, instead of a credential stored in its settings. A profile pairs a credential source with a provider that turns it into short-lived access tokens, and a binding says which integration uses which profile. Each credential source uses its platform's standard credential chain, so nothing in the document is secret.
+
+An integration that isn't bound works as before, with the credential in its settings. A bound integration gets its tokens from the profile, and Fleet refuses its credential field through the API, the UI and GitOps, with an error naming the field, the binding and the profile. A key stored before the binding is kept but not used, so removing the binding goes back to it. `GET /api/v1/fleet/config` lists the bound integrations under `outbound_identity`. Bindings:
+
+- `google_workspace`: Google Workspace user and group sync. Fleet calls the Directory API as the profile's service account, which needs a Workspace admin role with Users > Read and Groups > Read. `api_key_json` is refused, and `impersonated_user_email` is optional and not used.
+- `google_conditional_access`: Google conditional access. Fleet calls the Cloud Identity Devices API as the profile's service account, which needs a Workspace admin role with the device management privileges. `api_key_json` and `service_account_key` are refused, and `admin_email` is optional and not used.
+
+Fleet checks the document when it starts, without making a request, and doesn't start if it's invalid. Decoding is strict: an unknown field is an error. A failure on the Fleet server, such as an unreadable token file or credentials the platform's chain can't load, is reported as a configuration problem, not as a Google outage. A network failure reaching the platform's credential endpoint (the EKS Pod Identity agent, EC2 instance metadata or the Google Cloud metadata server), such as a timeout or a refused connection, is treated as an outage instead, as a network failure reaching Google is.
+
+A `google` profile gets access tokens as a Google service account. Its `credential_source` `type` is one of:
+
+- `file`: a token, such as a projected Kubernetes ServiceAccount token, read from `file` before every exchange so a rotated token is picked up. Fleet exchanges it at Google's Security Token Service through the workload identity pool provider in `workload_identity_provider`, then impersonates `service_account`. If Google STS refuses the token, the error shows its `iss`, `aud`, `sub` and `exp` claims, so a wrong audience or issuer is obvious. Mount the volume's directory, not the file with `subPath`, which isn't updated when the token rotates.
+- `aws_caller_identity`: no token. Fleet signs an AWS STS `GetCallerIdentity` request with the AWS credentials from the AWS SDK's default chain (EKS Pod Identity or IRSA, for example), and Google STS replays it to AWS through a workload identity pool [AWS provider](https://cloud.google.com/iam/docs/workload-identity-federation-with-other-clouds) to learn the IAM role. `aws_caller_identity.region` is the regional STS endpoint Google calls (optional, `AWS_REGION` by default). With Google's default AWS attribute mapping, grant `roles/iam.workloadIdentityUser` on the service account to `principalSet://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/attribute.aws_role/arn:aws:sts::<account>:assumed-role/<role>`.
+- `google_default`: Google [application default credentials](https://cloud.google.com/docs/authentication/application-default-credentials), such as the service account attached to Cloud Run, GKE or Compute Engine through the metadata server. There's no pool or exchange, so `workload_identity_provider` is refused. Without `service_account`, the profile acts as the default credentials' own identity; with it, the default credentials impersonate it, which needs `roles/iam.serviceAccountTokenCreator` on it.
+
+With `impersonate_service_account`, `service_account` impersonates a second service account, which the profile acts as. Several Fleet servers, each with its own `service_account`, can then share one account that holds the Workspace admin role; each `service_account` needs `iam.serviceAccounts.getAccessToken` on the shared account.
+
+A token request for a user is domain-wide delegation as that user, and one without a user gets a token as the profile's service account. Fleet has no setting for delegation because Google gates it: the service account's client ID must be authorized for the scopes under domain-wide delegation in the Google Admin console, and the credentials before it need `iam.serviceAccounts.signJwt` on it. The Google Workspace sync and conditional access bindings never ask for a user.
+
+### outbound_identity_config_file
+
+The path to the outbound identity document, YAML or JSON. Mount it read-only, for example from a ConfigMap. At most one of this and `outbound_identity_config` may be set.
+
+- Default value: none
+- Environment variable: `FLEET_OUTBOUND_IDENTITY_CONFIG_FILE`
+- Config file format:
+  ```yaml
+  outbound_identity:
+    config_file: /etc/fleet/outbound/outbound-identity.yaml
+  ```
+
+The document, version 1, with a profile of each credential source type:
+
+```yaml
+version: 1
+profiles:
+  google-directory:
+    type: google
+    credential_source:
+      type: file
+      file: /var/run/secrets/fleet/outbound/google/token
+    google:
+      workload_identity_provider: //iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/fleet-use1/providers/eks
+      service_account: fleet-directory@example-project.iam.gserviceaccount.com
+  google-aws:
+    type: google
+    credential_source:
+      type: aws_caller_identity
+      aws_caller_identity:
+        region: us-east-1  # optional, default: AWS_REGION
+    google:
+      workload_identity_provider: //iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/fleet-aws/providers/aws-account
+      service_account: fleet-server@example-project.iam.gserviceaccount.com               # this Fleet server's own account
+      impersonate_service_account: fleet-devices@example-project.iam.gserviceaccount.com  # shared, holds the Workspace admin role
+  google-cloud-run:
+    type: google
+    credential_source:
+      type: google_default
+    google:
+      service_account: fleet-directory@example-project.iam.gserviceaccount.com  # optional: leave it out to act as the attached service account
+bindings:
+  google_workspace: google-directory
+  google_conditional_access: google-aws
+```
+
+### outbound_identity_config
+
+The outbound identity document inline, YAML or JSON, instead of `outbound_identity_config_file`.
+
+- Default value: none
+- Environment variable: `FLEET_OUTBOUND_IDENTITY_CONFIG`
+- Config file format:
+  ```yaml
+  outbound_identity:
+    config: '{"version": 1, "profiles": {...}, "bindings": {...}}'
+  ```
+
 ## Partnerships
 
 ### partnerships_enable_secureframe

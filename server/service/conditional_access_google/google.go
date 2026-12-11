@@ -16,6 +16,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/cryptoutil"
+	"github.com/fleetdm/fleet/v4/server/outboundauth"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 	"golang.org/x/oauth2/jwt"
@@ -27,6 +28,9 @@ import (
 
 // EndpointOverrideEnv points the API and the token exchange at a mock server. Dev only.
 const EndpointOverrideEnv = "FLEET_DEV_GOOGLE_CLOUD_IDENTITY_ENDPOINT"
+
+// DevicesScope is the OAuth scope of the Cloud Identity Devices API calls, unless Credentials.ReadOnly asks for DevicesReadOnlyScope.
+const DevicesScope = cloudidentity.CloudIdentityDevicesScope
 
 // ClientStateSuffix follows the customer ID, without its "C", in Fleet's client state ID.
 const ClientStateSuffix = "-fleet"
@@ -63,29 +67,34 @@ type cloudIdentityClient struct {
 func newCloudIdentity(ctx context.Context, creds Credentials, logger *slog.Logger) (*cloudIdentityClient, error) {
 	// Google's device APIs take the ID without its "C".
 	bareCustomerID := strings.TrimPrefix(creds.CustomerID, "C")
-	key, err := parseServiceAccountKey(creds.ServiceAccountKey)
-	if err != nil {
-		return nil, err
-	}
-
 	endpoint := dev_mode.Env(EndpointOverrideEnv)
-	scope := cloudidentity.CloudIdentityDevicesScope
-	if creds.ReadOnly {
-		scope = DevicesReadOnlyScope
-	}
-	conf := &jwt.Config{
-		Email:        key.ClientEmail,
-		PrivateKey:   []byte(key.PrivateKey),
-		PrivateKeyID: key.PrivateKeyID,
-		Scopes:       []string{scope},
-		TokenURL:     tokenURL(endpoint),
-		Subject:      creds.AdminEmail,
-	}
 
 	// The token exchange and the API calls share this client's timeout and response cap. Only
 	// API calls follow ctx: the oauth2 jwt token request carries no context.
 	httpClient := fleethttp.NewClient(fleethttp.WithMaxResponseSize(maxGoogleResponseBytes))
-	opts := []option.ClientOption{option.WithHTTPClient(conf.Client(context.WithValue(ctx, oauth2.HTTPClient, httpClient)))}
+	var ts oauth2.TokenSource
+	if creds.Identity != nil {
+		var err error
+		ts, err = creds.Identity.TokenSource(ctx, outboundauth.Request{Scopes: []string{creds.Scope()}})
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		key, err := parseServiceAccountKey(creds.ServiceAccountKey)
+		if err != nil {
+			return nil, err
+		}
+		conf := &jwt.Config{
+			Email:        key.ClientEmail,
+			PrivateKey:   []byte(key.PrivateKey),
+			PrivateKeyID: key.PrivateKeyID,
+			Scopes:       []string{creds.Scope()},
+			TokenURL:     tokenURL(endpoint),
+			Subject:      creds.AdminEmail,
+		}
+		ts = conf.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, httpClient))
+	}
+	opts := []option.ClientOption{option.WithHTTPClient(oauth2.NewClient(context.WithValue(ctx, oauth2.HTTPClient, httpClient), ts))}
 	if endpoint != "" {
 		logger.WarnContext(ctx, "using Google Cloud Identity endpoint override; do not use in production",
 			"env", EndpointOverrideEnv, "endpoint", endpoint)
@@ -336,6 +345,10 @@ func (e *Error) Error() string {
 }
 
 func (e *Error) message() string {
+	// The outbound identity profile failed on this server, before any request to Google.
+	if cfgErr, ok := errors.AsType[*outboundauth.ConfigError](e.err); ok {
+		return cfgErr.Error()
+	}
 	if apiErr, ok := errors.AsType[*googleapi.Error](e.err); ok {
 		if apiErr.Message != "" {
 			return apiErr.Message
@@ -394,8 +407,17 @@ var _ fleet.NotFoundError = (*Error)(nil)
 // rejection: the token source flattens a failed token request into a string, so a
 // failure without an answer can't be told apart by its cause.
 func (e *Error) IsUnavailable() bool {
+	if e.isConfigError() {
+		return false
+	}
 	status, answered := e.httpStatus()
 	return !answered || status >= http.StatusInternalServerError || status == http.StatusTooManyRequests
+}
+
+// isConfigError reports a failure of the bound outbound identity profile on this server, such as an unreadable token file, which isn't Google's.
+func (e *Error) isConfigError() bool {
+	_, ok := errors.AsType[*outboundauth.ConfigError](e.err)
+	return ok
 }
 
 // httpStatus is the status of Google's answer, when it answered with an error.
@@ -431,7 +453,9 @@ func IsStale(err error) bool {
 }
 
 // IsAuthError reports that Google refused the delegated token, its exchange, or the
-// delegation check, so no call can succeed until the customer fixes the delegation.
+// delegation check, or that the bound outbound identity profile can't get a token on
+// this server, so no call can succeed until the customer fixes the delegation or the
+// server configuration.
 func IsAuthError(err error) bool {
 	e, ok := errors.AsType[interface {
 		error
@@ -449,6 +473,10 @@ func (e *Error) IsStale() bool {
 }
 
 func (e *Error) IsAuthError() bool {
+	if e.isConfigError() {
+		// The bound outbound identity profile can't get a token on this server, so no call can succeed until its configuration is fixed.
+		return true
+	}
 	status, _ := e.httpStatus()
 	if status < http.StatusBadRequest || e.IsUnavailable() {
 		return false

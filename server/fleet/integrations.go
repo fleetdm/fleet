@@ -583,11 +583,12 @@ func isAbsoluteHTTPSURL(rawURL string) bool {
 
 // IsGoogleWorkspaceConfigured reports whether a Google Workspace IdP integration
 // is fully set up: an entry exists with a domain and a non-empty service-account
-// API key.
-func (i Integrations) IsGoogleWorkspaceConfigured() bool {
+// API key, or only a domain when bound is set (the integration is bound to an
+// outbound_identity profile, which is its credential).
+func (i Integrations) IsGoogleWorkspaceConfigured(bound bool) bool {
 	return len(i.GoogleWorkspace) > 0 &&
 		i.GoogleWorkspace[0].Domain != "" &&
-		!i.GoogleWorkspace[0].ApiKey.IsEmpty()
+		(bound || !i.GoogleWorkspace[0].ApiKey.IsEmpty())
 }
 
 // ValidateConditionalAccessIntegration validates "Conditional access" can be enabled on a team/"No team".
@@ -727,11 +728,24 @@ func ValidateGoogleCalendarIntegrations(intgs []*GoogleCalendarIntegration, inva
 // ValidateGoogleConditionalAccessIntegration validates the app config's Google
 // conditional access settings, reporting errors under their app config field names.
 func ValidateGoogleConditionalAccessIntegration(intg *GoogleConditionalAccessIntegration, invalid *InvalidArgumentError) {
+	validateGoogleConditionalAccessIntegration(intg, false, invalid)
+}
+
+// ValidateGoogleConditionalAccessIntegrationServerManaged is ValidateGoogleConditionalAccessIntegration for an integration bound to an outbound_identity profile in the server configuration (see GoogleConditionalAccessIntegration.ValidateServerManaged).
+func ValidateGoogleConditionalAccessIntegrationServerManaged(intg *GoogleConditionalAccessIntegration, invalid *InvalidArgumentError) {
+	validateGoogleConditionalAccessIntegration(intg, true, invalid)
+}
+
+func validateGoogleConditionalAccessIntegration(intg *GoogleConditionalAccessIntegration, serverManaged bool, invalid *InvalidArgumentError) {
 	if intg == nil {
 		return
 	}
 	var fieldErrs InvalidArgumentError
-	intg.Validate(&fieldErrs)
+	if serverManaged {
+		intg.ValidateServerManaged(&fieldErrs)
+	} else {
+		intg.Validate(&fieldErrs)
+	}
 	for _, e := range fieldErrs.Errors {
 		invalid.Append("integrations.google_conditional_access."+e.name, e.reason)
 	}
@@ -743,10 +757,27 @@ func ValidateGoogleConditionalAccessIntegration(intg *GoogleConditionalAccessInt
 // admin user email to impersonate (required for domain-wide delegation). Any error
 // found is appended to invalid, to be checked by the caller via invalid.HasErrors.
 func ValidateGoogleWorkspaceIntegrations(intgs []*GoogleWorkspaceIntegration, invalid *InvalidArgumentError) {
+	validateGoogleWorkspaceIntegrations(intgs, false, invalid)
+}
+
+// ValidateGoogleWorkspaceIntegrationsServerManaged is ValidateGoogleWorkspaceIntegrations for an integration bound to an outbound_identity profile in the server configuration. Fleet calls the Directory API as the profile's service account, so only the domain is required: api_key_json isn't checked (the caller refuses it) and impersonated_user_email is optional and unused.
+func ValidateGoogleWorkspaceIntegrationsServerManaged(intgs []*GoogleWorkspaceIntegration, invalid *InvalidArgumentError) {
+	validateGoogleWorkspaceIntegrations(intgs, true, invalid)
+}
+
+func validateGoogleWorkspaceIntegrations(intgs []*GoogleWorkspaceIntegration, serverManaged bool, invalid *InvalidArgumentError) {
 	if len(intgs) > 1 {
 		invalid.Append("integrations.google_workspace", "integrating with >1 Google Workspace service account is not yet supported.")
 	}
 	for _, intg := range intgs {
+		if serverManaged {
+			intg.Domain = strings.TrimSpace(intg.Domain)
+			if intg.Domain == "" {
+				invalid.Append("integrations.google_workspace.domain", "domain is required")
+			}
+			intg.ImpersonatedUserEmail = strings.TrimSpace(intg.ImpersonatedUserEmail)
+			continue
+		}
 		if email, ok := intg.ApiKey.Values[GoogleCalendarEmail]; !ok {
 			invalid.Append(
 				fmt.Sprintf("integrations.google_workspace.api_key_json.%s", GoogleCalendarEmail),

@@ -25,6 +25,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/contexts/installersize"
 	nanodep_client "github.com/fleetdm/fleet/v4/server/mdm/nanodep/client"
+	"github.com/fleetdm/fleet/v4/server/outboundauth/binding"
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/tokenpki"
@@ -1046,7 +1047,8 @@ type FleetConfig struct {
 	Prometheus                 PrometheusConfig
 	MDM                        MDMConfig
 	Calendar                   CalendarConfig
-	GoogleWorkspace            GoogleWorkspaceConfig `yaml:"google_workspace"`
+	OutboundIdentity           OutboundIdentityConfig `yaml:"outbound_identity"`
+	GoogleWorkspace            GoogleWorkspaceConfig  `yaml:"google_workspace"`
 	Partnerships               PartnershipsConfig
 	MicrosoftCompliancePartner MicrosoftCompliancePartnerConfig `yaml:"microsoft_compliance_partner"`
 	GoogleConditionalAccess    GoogleConditionalAccessConfig    `yaml:"google_conditional_access"`
@@ -1466,6 +1468,30 @@ func (c *CalendarConfig) AlwaysReloadEvent() bool {
 
 func (c *CalendarConfig) SetAlwaysReloadEvent(value bool) {
 	c.alwaysReloadEvent = value
+}
+
+// OutboundIdentityConfig holds the outbound_identity document (see the outboundauth package), which binds integrations to outbound identity profiles, from a file (ConfigFile) or inline (Config). At most one may be set; with neither, every integration uses the credential in its settings.
+type OutboundIdentityConfig struct {
+	ConfigFile string `yaml:"config_file"`
+	Config     string `yaml:"config"`
+	// Registry is the document's profiles and bindings, which fleet serve builds from ConfigFile or Config at startup (an *outboundauth.Registry). It's how the service and the cron jobs find an integration's binding. Nil means no integration is bound.
+	Registry binding.Registry `yaml:"-" json:"-"`
+}
+
+// Binding returns the profile an integration, by its binding name, is bound to, or nil if it isn't bound.
+func (c OutboundIdentityConfig) Binding(name string) binding.Profile {
+	if c.Registry == nil {
+		return nil
+	}
+	return c.Registry.Binding(name)
+}
+
+// Bindings lists the bound integrations, sorted by binding.
+func (c OutboundIdentityConfig) Bindings() []binding.Info {
+	if c.Registry == nil {
+		return nil
+	}
+	return c.Registry.Bindings()
 }
 
 // Defaults for the Google Workspace directory sync limits. They are safety rails
@@ -2362,6 +2388,12 @@ func (man Manager) addConfigs() {
 		"How much time to wait between processing calendar integration.",
 	)
 
+	// Outbound identity
+	man.addConfigString("outbound_identity.config_file", "",
+		"Path to the outbound_identity document (YAML or JSON) of outbound identity profiles and the integrations bound to them")
+	man.addConfigString("outbound_identity.config", "",
+		"The outbound_identity document (YAML or JSON) inline, instead of outbound_identity.config_file")
+
 	// Google Workspace directory sync limits (hidden; safety rails, not tuning knobs)
 	man.addConfigInt("google_workspace.max_users", DefaultGoogleWorkspaceMaxUsers,
 		"Maximum users pulled from a Google Workspace directory in one sync (0 = no limit)")
@@ -2800,6 +2832,10 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 		},
 		Calendar: CalendarConfig{
 			Periodicity: man.getConfigDuration("calendar.periodicity"),
+		},
+		OutboundIdentity: OutboundIdentityConfig{
+			ConfigFile: man.getConfigString("outbound_identity.config_file"),
+			Config:     man.getConfigString("outbound_identity.config"),
 		},
 		GoogleWorkspace: GoogleWorkspaceConfig{
 			MaxUsers:            man.getConfigInt("google_workspace.max_users"),

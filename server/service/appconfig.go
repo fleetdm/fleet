@@ -30,6 +30,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
+	"github.com/fleetdm/fleet/v4/server/outboundauth"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/platform/logging"
 	"github.com/fleetdm/fleet/v4/server/ptr"
@@ -63,6 +64,8 @@ type appConfigResponseFields struct {
 	Partnerships   *fleet.Partnerships `json:"partnerships,omitempty"`
 	// Auth is loaded from the server configuration and is read-only.
 	Auth *fleet.AuthSettings `json:"auth,omitempty"`
+	// OutboundIdentity lists the integrations whose credentials come from the server configuration's outbound_identity profiles. Read-only.
+	OutboundIdentity map[string]fleet.OutboundIdentityBinding `json:"outbound_identity,omitempty"`
 	// Maximum software package size is loaded from the service.
 	MaxSoftwarePackageSize int64 `json:"max_software_package_size"`
 	// StagedUploadAvailable reports whether clients can upload package bytes
@@ -148,6 +151,10 @@ func getAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet.Se
 		return nil, err
 	}
 	authSettings, err := svc.AuthSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	outboundIdentity, err := svc.OutboundIdentitySettings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -271,6 +278,7 @@ func getAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet.Se
 			SandboxEnabled:         svc.SandboxEnabled(),
 			Partnerships:           partnerships,
 			Auth:                   authSettings,
+			OutboundIdentity:       outboundIdentity,
 			MaxSoftwarePackageSize: svc.MaxInstallerSizeBytes(),
 			StagedUploadAvailable:  svc.StagedUploadAvailable(ctx),
 		},
@@ -824,7 +832,14 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	// semantics as Google Calendar): a masked or omitted api_key_json means
 	// "keep the existing service account credentials".
 	if newAppConfig.Integrations.GoogleWorkspace != nil {
+		// Bound to an outbound_identity profile, a new key can't be set, and one stored before the binding is kept, unused, as is the impersonated user when a save leaves it out (the bound UI sends only the domain), so removing the binding goes back to both.
+		identity := svc.outboundIdentity(fleet.OutboundIdentityGoogleWorkspace)
 		for i, newGW := range newAppConfig.Integrations.GoogleWorkspace {
+			if identity != nil && !newGW.ApiKey.IsEmpty() && !newGW.ApiKey.IsMasked() {
+				invalid.Append("integrations.google_workspace.api_key_json",
+					outboundauth.ManagedMessage(fleet.OutboundIdentityGoogleWorkspace, identity, "Google Workspace", "api_key_json"))
+				return nil, ctxerr.Wrap(ctx, invalid)
+			}
 			if i < len(appConfig.Integrations.GoogleWorkspace) {
 				if newGW.ApiKey.IsEmpty() || newGW.ApiKey.IsMasked() {
 					if len(oldAppConfig.Integrations.GoogleWorkspace) > i {
@@ -832,6 +847,9 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 					}
 				} else {
 					appConfig.Integrations.GoogleWorkspace[i].ApiKey = newGW.ApiKey
+				}
+				if identity != nil && strings.TrimSpace(newGW.ImpersonatedUserEmail) == "" && len(oldAppConfig.Integrations.GoogleWorkspace) > i {
+					appConfig.Integrations.GoogleWorkspace[i].ImpersonatedUserEmail = oldAppConfig.Integrations.GoogleWorkspace[i].ImpersonatedUserEmail
 				}
 			}
 		}
@@ -1161,8 +1179,16 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	}
 
 	fleet.ValidateGoogleCalendarIntegrations(appConfig.Integrations.GoogleCalendar, invalid)
-	fleet.ValidateGoogleWorkspaceIntegrations(appConfig.Integrations.GoogleWorkspace, invalid)
-	fleet.ValidateGoogleConditionalAccessIntegration(appConfig.Integrations.GoogleConditionalAccess, invalid)
+	if svc.outboundIdentity(fleet.OutboundIdentityGoogleWorkspace) != nil {
+		fleet.ValidateGoogleWorkspaceIntegrationsServerManaged(appConfig.Integrations.GoogleWorkspace, invalid)
+	} else {
+		fleet.ValidateGoogleWorkspaceIntegrations(appConfig.Integrations.GoogleWorkspace, invalid)
+	}
+	if svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess) != nil {
+		fleet.ValidateGoogleConditionalAccessIntegrationServerManaged(appConfig.Integrations.GoogleConditionalAccess, invalid)
+	} else {
+		fleet.ValidateGoogleConditionalAccessIntegration(appConfig.Integrations.GoogleConditionalAccess, invalid)
+	}
 	gcaKey := svc.takeGoogleConditionalAccessKey(appConfig.Integrations.GoogleConditionalAccess, invalid)
 	fleet.ValidateCertIdPIntrospectionAllowlists(&appConfig.Integrations, invalid)
 	fleet.ValidateEnabledVulnerabilitiesIntegrations(appConfig.WebhookSettings.VulnerabilitiesWebhook, appConfig.Integrations, invalid)

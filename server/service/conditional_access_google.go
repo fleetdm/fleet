@@ -14,6 +14,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/outboundauth"
 	"github.com/fleetdm/fleet/v4/server/service/conditional_access_google"
 )
 
@@ -78,9 +79,25 @@ func (svc *Service) ConnectGoogleConditionalAccess(ctx context.Context, customer
 
 	settings := fleet.GoogleConditionalAccessIntegration{CustomerID: customerID, AdminEmail: adminEmail}
 	invalid := &fleet.InvalidArgumentError{}
+	keyGiven := len(serviceAccountKey) > 0 && string(serviceAccountKey) != "null"
+	if identity := svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess); identity != nil {
+		settings.ValidateServerManaged(invalid)
+		if keyGiven {
+			invalid.Append("service_account_key", googleConditionalAccessManagedMessage(identity, "service_account_key"))
+		}
+		if invalid.HasErrors() {
+			return ctxerr.Wrap(ctx, invalid)
+		}
+		ctx = ctxdb.RequirePrimary(ctx, true)
+		appConfig, err := svc.ds.AppConfig(ctxdb.BypassCachedMysql(ctx, true))
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "load app config")
+		}
+		return svc.applyGoogleConditionalAccessSettings(ctx, appConfig, settings, nil, nil)
+	}
 	settings.Validate(invalid)
 	// The delegation check rejects any key Google can't use.
-	if len(serviceAccountKey) == 0 || string(serviceAccountKey) == "null" {
+	if !keyGiven {
 		invalid.Append("service_account_key", "service_account_key is required")
 	}
 	if invalid.HasErrors() {
@@ -102,6 +119,10 @@ func (svc *Service) ConnectGoogleConditionalAccess(ctx context.Context, customer
 	return svc.applyGoogleConditionalAccessSettings(ctx, appConfig, settings, serviceAccountKey, storedKey)
 }
 
+func googleConditionalAccessManagedMessage(identity outboundauth.Profile, field string) string {
+	return outboundauth.ManagedMessage(fleet.OutboundIdentityGoogleConditionalAccess, identity, "Google conditional access", field)
+}
+
 // applyGoogleConditionalAccessSettings connects the integration with settings and key,
 // calling Google and fleetdm.com only for what differs from the config and storedKey.
 func (svc *Service) applyGoogleConditionalAccessSettings(
@@ -113,7 +134,8 @@ func (svc *Service) applyGoogleConditionalAccessSettings(
 	}
 	// A registration is always for the customer the config names.
 	current := appConfig.Integrations.GoogleConditionalAccess
-	keyChanged := !sameGoogleServiceAccountKey(storedKey, key)
+	// A bound integration uses no key: it's left out of the comparison, and a stored one is kept as it is.
+	keyChanged := svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess) == nil && !sameGoogleServiceAccountKey(storedKey, key)
 	changed := keyChanged || current == nil || *current != settings
 	if !changed && existing != nil && existing.State == fleet.ConditionalAccessGoogleStateConnected {
 		return nil
@@ -236,6 +258,16 @@ func (svc *Service) UpdateGoogleConditionalAccess(ctx context.Context, customerI
 		settings.AdminEmail = *adminEmail
 	}
 	invalid := &fleet.InvalidArgumentError{}
+	if identity := svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess); identity != nil {
+		settings.ValidateServerManaged(invalid)
+		if len(serviceAccountKey) > 0 && string(serviceAccountKey) != "null" {
+			invalid.Append("service_account_key", googleConditionalAccessManagedMessage(identity, "service_account_key"))
+		}
+		if invalid.HasErrors() {
+			return ctxerr.Wrap(ctx, invalid)
+		}
+		return svc.applyGoogleConditionalAccessSettings(ctx, appConfig, settings, nil, nil)
+	}
 	settings.Validate(invalid)
 	if invalid.HasErrors() {
 		return ctxerr.Wrap(ctx, invalid)
@@ -282,7 +314,7 @@ func (svc *Service) GetGoogleConditionalAccess(ctx context.Context) (*fleet.Goog
 	if err != nil {
 		return nil, nil, ctxerr.Wrap(ctx, err, "load app config")
 	}
-	status := &fleet.ConditionalAccessGoogleStatus{}
+	status := &fleet.ConditionalAccessGoogleStatus{ManagedInServerConfig: svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess) != nil}
 	settings := appConfig.Integrations.GoogleConditionalAccess
 	// The connection state and the key only exist while the integration is configured.
 	if settings == nil {
@@ -534,6 +566,12 @@ func (svc *Service) planGoogleConditionalAccess(
 	if newKey == nil && connected {
 		return plan, nil
 	}
+	if svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess) != nil {
+		// The bound profile is the credential, so there's no key to store or require.
+		plan.action = googleConditionalAccessConnect
+		plan.retry = oldSettings != nil && *oldSettings == *settings
+		return plan, nil
+	}
 	key, err := svc.googleConditionalAccessKey(ctx)
 	if err != nil {
 		return nil, err
@@ -679,6 +717,10 @@ func (svc *Service) takeGoogleConditionalAccessKey(gca *fleet.GoogleConditionalA
 	if !key.Provided() {
 		return nil
 	}
+	if identity := svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess); identity != nil {
+		invalid.Append("integrations.google_conditional_access.api_key_json", googleConditionalAccessManagedMessage(identity, "api_key_json"))
+		return nil
+	}
 	if svc.config.Server.PrivateKey == "" || testSetEmptyPrivateKey {
 		invalid.Append("integrations.google_conditional_access.api_key_json", missingServerPrivateKeyMessage)
 	}
@@ -690,6 +732,17 @@ func (svc *Service) takeGoogleConditionalAccessKey(gca *fleet.GoogleConditionalA
 type GoogleConditionalAccessClient struct {
 	Relay         conditional_access_google.Relay
 	CloudIdentity conditional_access_google.CloudIdentityFactory
+}
+
+// googleConditionalAccessCredentials authenticate the Cloud Identity calls for settings: with identity, the outbound_identity profile the integration is bound to, or else with key (the stored service account key) and settings.AdminEmail.
+func googleConditionalAccessCredentials(identity outboundauth.Profile, settings fleet.GoogleConditionalAccessIntegration, key []byte) conditional_access_google.Credentials {
+	creds := conditional_access_google.Credentials{CustomerID: settings.CustomerID}
+	if identity == nil {
+		creds.ServiceAccountKey, creds.AdminEmail = key, settings.AdminEmail
+		return creds
+	}
+	creds.Identity = identity
+	return creds
 }
 
 // NewGoogleConditionalAccessClient accepts a plain HTTP relay in dev mode, for the
@@ -733,7 +786,7 @@ func googleConditionalAccessCustomerID(settings *fleet.GoogleConditionalAccessIn
 
 // checkGoogleDelegation's error message is shown to the admin.
 func (svc *Service) checkGoogleDelegation(ctx context.Context, settings fleet.GoogleConditionalAccessIntegration, key []byte) error {
-	creds := conditional_access_google.Credentials{ServiceAccountKey: key, AdminEmail: settings.AdminEmail, CustomerID: settings.CustomerID}
+	creds := googleConditionalAccessCredentials(svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess), settings, key)
 	client, err := svc.googleConditionalAccess.CloudIdentity(ctx, creds)
 	if err != nil {
 		return errors.New("Couldn't connect to Google: " + err.Error())

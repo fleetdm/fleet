@@ -1249,6 +1249,10 @@ func (cmd *GenerateGitopsCommand) generateIntegrations(filePath string, integrat
 	if googleWorkspace, ok := result["google_workspace"]; ok && googleWorkspace != nil {
 		for _, intg := range googleWorkspace.([]any) {
 			intgMap := intg.(map[string]any)
+			// A credential the server configuration manages can't be set in GitOps.
+			if cmd.AppConfig.OutboundIdentity[fleet.OutboundIdentityGoogleWorkspace].ManagedInServerConfig {
+				delete(intgMap, "api_key_json")
+			}
 			if _, ok := intgMap["api_key_json"]; ok {
 				intgMap["api_key_json"] = cmd.AddComment(filePath, "TODO: Add your Google Workspace API key JSON here")
 				cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
@@ -1260,6 +1264,9 @@ func (cmd *GenerateGitopsCommand) generateIntegrations(filePath string, integrat
 	}
 	// The key is never exportable, so even insecure mode only gets a placeholder.
 	if gca, ok := result["google_conditional_access"].(map[string]any); ok {
+		if cmd.AppConfig.OutboundIdentity[fleet.OutboundIdentityGoogleConditionalAccess].ManagedInServerConfig {
+			delete(gca, "api_key_json")
+		}
 		if _, ok := gca["api_key_json"]; ok {
 			gca["api_key_json"] = cmd.AddComment(filePath, "TODO: Add your Google service account key JSON here")
 			cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{

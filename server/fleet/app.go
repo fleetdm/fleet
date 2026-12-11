@@ -19,6 +19,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/rawjson"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
+	"github.com/fleetdm/fleet/v4/server/outboundauth/binding"
 )
 
 // SMTP settings names returned from API, these map to SMTPAuthType and
@@ -1358,6 +1359,8 @@ type enrichedAppConfigFields struct {
 	Email                  *EmailConfig           `json:"email,omitempty"`
 	MaxSoftwarePackageSize int64                  `json:"max_software_package_size"`
 	StagedUploadAvailable  bool                   `json:"staged_upload_available"`
+	// OutboundIdentity lists the integrations whose credentials come from the server configuration's outbound_identity profiles.
+	OutboundIdentity map[string]OutboundIdentityBinding `json:"outbound_identity,omitempty"`
 }
 
 // UnmarshalJSON implements the json.Unmarshaler interface to make sure we serialize
@@ -2212,6 +2215,23 @@ type AuthSettings struct {
 	MDMWindowsOneTimeEnrollSecrets bool `json:"mdm_windows_one_time_enroll_secrets,omitempty"`
 	// MDMAndroidOneTimeEnrollSecrets mirrors the mdm.android_one_time_enroll_secrets server configuration.
 	MDMAndroidOneTimeEnrollSecrets bool `json:"mdm_android_one_time_enroll_secrets,omitempty"`
+}
+
+// The integrations an outbound_identity binding names, as keys of EnrichedAppConfig.OutboundIdentity.
+const (
+	OutboundIdentityGoogleWorkspace         = binding.GoogleWorkspace
+	OutboundIdentityGoogleConditionalAccess = binding.GoogleConditionalAccess
+)
+
+// OutboundIdentityBinding is an integration bound to an outbound_identity profile in the server configuration: Fleet gets its credentials from the profile's outbound identity, so they can't be set through the API, UI or GitOps.
+type OutboundIdentityBinding struct {
+	ManagedInServerConfig bool `json:"managed_in_server_config"`
+	// Profile is the profile's name.
+	Profile string `json:"profile"`
+	// Type is the profile's provider type, such as google.
+	Type string `json:"type"`
+	// Principal is who Fleet acts as, such as a Google service account email. Only global admins see it.
+	Principal string `json:"principal,omitempty"`
 }
 
 // LicenseInfo contains information about the Fleet license.

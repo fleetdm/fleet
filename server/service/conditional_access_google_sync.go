@@ -9,6 +9,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/outboundauth"
 	"github.com/fleetdm/fleet/v4/server/service/conditional_access_google"
 )
 
@@ -39,6 +40,7 @@ var errGoogleRunSuperseded = errors.New("google conditional access integration c
 type GoogleConditionalAccessSyncer struct {
 	ds          fleet.Datastore
 	clients     *GoogleConditionalAccessClient
+	identity    outboundauth.Profile
 	newActivity fleet.NewActivityFunc
 	logger      *slog.Logger
 	now         func() time.Time
@@ -48,11 +50,12 @@ type GoogleConditionalAccessSyncer struct {
 	bookmarkSkips map[string]time.Time
 }
 
+// NewGoogleConditionalAccessSyncer returns a syncer that calls Google with identity, the outbound_identity profile the integration is bound to, or with the stored service account key when identity is nil.
 func NewGoogleConditionalAccessSyncer(
-	ds fleet.Datastore, clients *GoogleConditionalAccessClient, newActivity fleet.NewActivityFunc, logger *slog.Logger,
+	ds fleet.Datastore, clients *GoogleConditionalAccessClient, identity outboundauth.Profile, newActivity fleet.NewActivityFunc, logger *slog.Logger,
 ) *GoogleConditionalAccessSyncer {
 	return &GoogleConditionalAccessSyncer{
-		ds: ds, clients: clients, newActivity: newActivity, logger: logger, now: time.Now, bookmarkSkips: map[string]time.Time{},
+		ds: ds, clients: clients, identity: identity, newActivity: newActivity, logger: logger, now: time.Now, bookmarkSkips: map[string]time.Time{},
 	}
 }
 
@@ -162,21 +165,23 @@ func (s *GoogleConditionalAccessSyncer) start(
 		integration.State != fleet.ConditionalAccessGoogleStateDelegationFailed) {
 		return nil, nil
 	}
-	assets, err := s.ds.GetAllMDMConfigAssetsByName(ctx,
-		[]fleet.MDMAssetName{fleet.MDMAssetGoogleConditionalAccessServiceAccountKey}, nil)
-	if fleet.IsNotFound(err) {
-		return nil, nil
+	var key []byte
+	// A bound integration's credential is its outbound_identity profile, so no key is loaded.
+	if s.identity == nil {
+		assets, err := s.ds.GetAllMDMConfigAssetsByName(ctx,
+			[]fleet.MDMAssetName{fleet.MDMAssetGoogleConditionalAccessServiceAccountKey}, nil)
+		if fleet.IsNotFound(err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "load google conditional access service account key")
+		}
+		key = assets[fleet.MDMAssetGoogleConditionalAccessServiceAccountKey].Value
+		if len(key) == 0 {
+			return nil, nil
+		}
 	}
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "load google conditional access service account key")
-	}
-	key := assets[fleet.MDMAssetGoogleConditionalAccessServiceAccountKey].Value
-	if len(key) == 0 {
-		return nil, nil
-	}
-	ci, err := s.clients.CloudIdentity(ctx, conditional_access_google.Credentials{
-		ServiceAccountKey: key, AdminEmail: settings.AdminEmail, CustomerID: settings.CustomerID,
-	})
+	ci, err := s.clients.CloudIdentity(ctx, googleConditionalAccessCredentials(s.identity, settings, key))
 	if err != nil {
 		return nil, s.setDelegationFailed(ctx, integration, err)
 	}
