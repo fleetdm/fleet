@@ -1,0 +1,11 @@
+{
+  "name": "Rust (MSVC)",
+  "slug": "rust-msvc/windows",
+  "package_identifier": "Rustlang.Rust.MSVC",
+  "unique_identifier": "Rust",
+  "fuzzy_match_name": "Rust % (MSVC 64-bit)",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}

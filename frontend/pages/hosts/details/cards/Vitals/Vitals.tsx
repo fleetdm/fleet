@@ -12,7 +12,7 @@ import TooltipTruncatedText from "components/TooltipTruncatedText";
 import TooltipWrapper from "components/TooltipWrapper";
 import TooltipWrapperArchLinuxRolling from "components/TooltipWrapperArchLinuxRolling";
 import { IHostCustomVital } from "interfaces/custom_host_vitals";
-import { IHostMdmData, IMunkiData } from "interfaces/host";
+import { IGeoLocation, IHostMdmData, IMunkiData } from "interfaces/host";
 import {
   isPersonalEnrollment,
   wasBYODEnrolled,
@@ -20,6 +20,8 @@ import {
 } from "interfaces/mdm";
 import {
   isAndroid,
+  isAppleTV,
+  isAppleMdmOnlyPlatform,
   isIPadOrIPhone,
   isChrome,
   platformSupportsDiskEncryption,
@@ -57,9 +59,8 @@ export interface IHostVitalsSources {
   /** The deadline for osUpdateMinimumVersion, following the same states. */
   osUpdateDeadline?: string | null;
   /**
-   * Opens the Location modal. Presence of this handler also makes the
-   * Location row interactive — omit it for read-only contexts (e.g., the
-   * My device page) so the row renders as plain text instead of a link.
+   * Opens the Location modal, which only ADE iPhones and iPads use. Omit it
+   * for read-only contexts (e.g., the My device page) to hide their row.
    */
   toggleLocationModal?: () => void;
   /**
@@ -161,6 +162,13 @@ const getHostDiskEncryptionTooltipMessage = (
   ];
 };
 
+/** GeoIP locations are approximate, so this searches for the city rather than
+ * pinning the coordinates. */
+const getApproximateLocationMapsUrl = (geolocation: IGeoLocation) =>
+  `https://www.google.com/maps?q=${encodeURIComponent(
+    [geolocation.city_name, geolocation.country_iso].filter(Boolean).join(" ")
+  )}`;
+
 /** Builds the pre-existing host vitals as an unsorted list, so callers can
  * filter (the card, for iOS/iPadOS) or extend (the "View all" modal, which
  * appends the iOS/iPadOS-only vitals) before sorting. */
@@ -176,7 +184,9 @@ export const buildHostVitals = ({
   onEditCustomHostVital,
 }: IHostVitalsSources): VitalForSort[] => {
   const isIosOrIpadosHost = isIPadOrIPhone(vitalsData.platform);
+  const isMdmOnlyAppleHost = isAppleMdmOnlyPlatform(vitalsData.platform);
   const isAndroidHost = isAndroid(vitalsData.platform);
+  const isAppleTVHost = isAppleTV(vitalsData.platform);
   const isChromeHost = isChrome(vitalsData.platform);
 
   const {
@@ -207,7 +217,7 @@ export const buildHostVitals = ({
   });
 
   // Agent / Osquery
-  if (!isIosOrIpadosHost && !isAndroidHost) {
+  if (!isMdmOnlyAppleHost && !isAndroidHost) {
     const {
       orbit_version,
       osquery_version,
@@ -253,6 +263,7 @@ export const buildHostVitals = ({
 
   // Battery condition
   if (
+    !isAppleTVHost &&
     vitalsData.batteries !== null &&
     typeof vitalsData.batteries === "object" &&
     vitalsData.batteries?.[0]?.health !== "Unknown"
@@ -320,9 +331,10 @@ export const buildHostVitals = ({
     });
   }
 
-  // Disk space
+  // Disk space. tvOS doesn't report storage over MDM.
   if (
     !isChromeHost &&
+    !isAppleTVHost &&
     !(
       typeof vitalsData.gigs_disk_space_available === "number" &&
       vitalsData.gigs_disk_space_available < 0
@@ -447,7 +459,7 @@ export const buildHostVitals = ({
   });
 
   // Last restarted
-  if (!isIosOrIpadosHost && !isAndroidHost) {
+  if (!isMdmOnlyAppleHost && !isAndroidHost) {
     vitals.push({
       sortKey: "Last restarted",
       element: (
@@ -465,25 +477,59 @@ export const buildHostVitals = ({
     });
   }
 
-  // Location
+  // Location. ADE iPhones and iPads locate through Lost Mode, which the modal
+  // walks through. Every other host's location is an approximate GeoIP one,
+  // linked straight to a Google Maps search for the city.
   const geolocation = vitalsData.geolocation;
+  // normalizeEmptyValues turns a null geolocation into the empty-cell string.
+  const hasGeolocation = !!geolocation && typeof geolocation === "object";
+  // The server decides ADE by DEP assignment, which enrollment_status doesn't
+  // always reflect, and sends Lost Mode coordinates with no city or country.
+  // A GeoIP lookup that resolved nothing has no geometry, or [0, 0] from the
+  // city database, so it must not count as a Lost Mode location.
+  const [lat, lng] =
+    (hasGeolocation && geolocation.geometry?.coordinates) || [];
+  const hasCoordinates =
+    Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+  const hasLostModeLocation =
+    isIosOrIpadosHost && hasCoordinates && !getCityCountryLocation(geolocation);
   const isAdeIDevice =
-    isIosOrIpadosHost && mdm?.enrollment_status === "On (automatic)";
+    (isIosOrIpadosHost && mdm?.enrollment_status === "On (automatic)") ||
+    hasLostModeLocation;
 
-  if (isAdeIDevice ? toggleLocationModal : geolocation) {
-    const label = isAdeIDevice
-      ? "Show location"
-      : getCityCountryLocation(geolocation);
-    const truncatedLabel = (
-      <TooltipTruncatedText value={label} fixedPositionStrategy />
-    );
-    const locationValue = toggleLocationModal ? (
-      <Button variant="link" onClick={toggleLocationModal}>
-        {truncatedLabel}
-      </Button>
+  let locationValue: React.ReactNode = null;
+  if (isAdeIDevice) {
+    if (toggleLocationModal) {
+      locationValue = (
+        <Button variant="link" onClick={toggleLocationModal}>
+          <TooltipTruncatedText value="Show location" fixedPositionStrategy />
+        </Button>
+      );
+    }
+  } else if (!isAppleTVHost && hasGeolocation) {
+    const label = getCityCountryLocation(geolocation);
+    // CustomLink takes plain text, so the link is built here to keep long
+    // locations truncated.
+    locationValue = label ? (
+      <a
+        className="custom-link"
+        href={getApproximateLocationMapsUrl(geolocation)}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <TooltipTruncatedText value={label} fixedPositionStrategy />
+        <Icon
+          name="external-link"
+          size="medium"
+          className="custom-link__external-icon"
+          color="ui-fleet-black-75"
+        />
+      </a>
     ) : (
-      truncatedLabel
+      DEFAULT_EMPTY_CELL_VALUE
     );
+  }
+  if (locationValue) {
     vitals.push({
       sortKey: "Location",
       element: (
@@ -560,7 +606,7 @@ export const buildHostVitals = ({
     );
   }
 
-  if (!isIosOrIpadosHost) {
+  if (!isMdmOnlyAppleHost) {
     vitals.push({
       sortKey: "Memory",
       element: (
@@ -677,8 +723,16 @@ export const buildHostVitals = ({
     });
   }
 
-  // IP addresses
-  if (!isIosOrIpadosHost && !isAndroidHost) {
+  // IP addresses. Android hosts have them only once the Fleet Android agent
+  // reports, so the rows are left out until then.
+  const isDesktopHost = !isMdmOnlyAppleHost && !isAndroidHost;
+  // The card gets normalizeEmptyValues output, so an empty IP arrives as the
+  // empty-cell string.
+  const hasIp = (ip?: string) => !!ip && ip !== DEFAULT_EMPTY_CELL_VALUE;
+  const hasAndroidAgentIps =
+    isAndroidHost &&
+    (hasIp(vitalsData.primary_ip) || hasIp(vitalsData.public_ip));
+  if (isDesktopHost || hasAndroidAgentIps) {
     vitals.push({
       sortKey: "Private IP address",
       element: (
@@ -703,6 +757,8 @@ export const buildHostVitals = ({
         />
       ),
     });
+  }
+  if (isDesktopHost) {
     vitals.push({
       sortKey: "MAC address",
       element: (
@@ -715,7 +771,7 @@ export const buildHostVitals = ({
     });
   }
 
-  if (!isIosOrIpadosHost) {
+  if (!isMdmOnlyAppleHost) {
     vitals.push({
       sortKey: "Processor type",
       element: (
@@ -730,12 +786,14 @@ export const buildHostVitals = ({
 
   const hasValidTimezone =
     !!vitalsData?.timezone && vitalsData.timezone !== DEFAULT_EMPTY_CELL_VALUE;
-  // Android and Chrome don't report a timezone. iOS/iPadOS report one only
-  // after MDM check-in, so the row stays hidden until that lands. macOS,
+  // Android and Chrome don't report a timezone. iOS/iPadOS/tvOS report one
+  // only after MDM check-in, so the row stays hidden until that lands. macOS,
   // Windows, and Linux always show the row, with "---" until osquery fills
   // it in.
   const showTimezone =
-    !isAndroidHost && !isChromeHost && (!isIosOrIpadosHost || hasValidTimezone);
+    !isAndroidHost &&
+    !isChromeHost &&
+    (!isMdmOnlyAppleHost || hasValidTimezone);
   if (showTimezone) {
     // toZonedTime shifts the instant so its epoch value reads as the host's
     // timezone under the system's own default-timezone formatting, letting

@@ -438,6 +438,8 @@ type HostMDMCertificateProfile struct {
 	Type                 CAConfigAssetType  `db:"type"`
 	CAName               string             `db:"ca_name"`
 	Serial               *string            `db:"serial"`
+	// CommandUUID is the install command that delivered the profile. Only set for Windows profiles.
+	CommandUUID string `db:"command_uuid"`
 }
 
 type HostMDMProfileDetail string
@@ -1076,19 +1078,25 @@ const (
 	MDMAppleDeclarationIdentifierMaxLen = 64
 )
 
+const (
+	MDMAppleDeclarationForbiddenTypeErrMsgSuffix = " is a forbidden declaration type."
+	MDMAppleDeclarationStatusSubscriptionErrMsg  = "Declaration profile can't include status subscription type. To get host's vitals, please use queries and policies."
+	MDMAppleDeclarationSoftwareManagementErrMsg  = "Declaration profile can't include software management types. To manage software, please use the Software tab."
+)
+
 func (r *MDMAppleRawDeclaration) ValidateUserProvided() error {
 	var err error
 
 	if _, forbidden := ForbiddenDeclTypes[r.Type]; forbidden {
-		return NewInvalidArgumentError(r.Type, r.Type+" is a forbidden declaration type.")
+		return NewInvalidArgumentError(r.Type, r.Type+MDMAppleDeclarationForbiddenTypeErrMsgSuffix)
 	}
 
 	if r.Type == "com.apple.configuration.management.status-subscriptions" {
-		return NewInvalidArgumentError(r.Type, "Declaration profile can't include status subscription type. To get host's vitals, please use queries and policies.")
+		return NewInvalidArgumentError(r.Type, MDMAppleDeclarationStatusSubscriptionErrMsg)
 	}
 
 	if r.Type == "com.apple.configuration.package" {
-		return NewInvalidArgumentError(r.Type, "Declaration profile can't include software management types. To manage software, please use the Software tab.")
+		return NewInvalidArgumentError(r.Type, MDMAppleDeclarationSoftwareManagementErrMsg)
 	}
 
 	if !strings.HasPrefix(r.Type, MDMAppleConfigurationTypePrefix) && !strings.HasPrefix(r.Type, MDMAppleManagementTypePrefix) {
@@ -1954,6 +1962,9 @@ type DDMAsset struct {
 	TeamID     *uint      `db:"team_id" json:"-"` // Retrieve team ID for logic, but do not return it in JSON.
 }
 
+// ErrDDMAssetNotFound marks a declaration that references an asset that hasn't been uploaded.
+var ErrDDMAssetNotFound = errors.New("declaration references an asset that doesn't exist")
+
 // DownloadableDDMAsset is a service struct that contains the DDMAsset for logic checks, and the raw JSON for serving back to the caller.
 type DownloadableDDMAsset struct {
 	DDMAsset
@@ -2191,6 +2202,21 @@ const (
 	TokenSourceDefault       = "default"
 	TokenSourceDEPAssignment = "dep_assignment"
 )
+
+// MDMAppleIngestOption configures how an Apple MDM enrollment is ingested into a host.
+type MDMAppleIngestOption func(*MDMAppleIngestConfig)
+
+type MDMAppleIngestConfig struct {
+	// SerialAttested is whether Apple vouched for the enrolling device's serial and UDID. Only then may the enrollment
+	// take a host that an agent enrolled as with the device's serial.
+	SerialAttested bool
+}
+
+func WithMDMAppleSerialAttested(attested bool) MDMAppleIngestOption {
+	return func(c *MDMAppleIngestConfig) {
+		c.SerialAttested = attested
+	}
+}
 
 type AppleMDMCertPurpose string
 

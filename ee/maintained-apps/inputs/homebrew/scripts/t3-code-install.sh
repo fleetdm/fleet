@@ -13,6 +13,28 @@ app_process_running() {
   return 1
 }
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -186,21 +208,25 @@ relaunch_application() {
 
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" || exit 1
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
 if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
-	hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
-hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.t3tools.t3code' || exit 1
-if [ -d "$APPDIR/T3 Code (Beta).app" ]; then
-	sudo mv "$APPDIR/T3 Code (Beta).app" "$TMPDIR/T3 Code (Beta).app.bkp" || exit $?
+sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new" || exit 1
+if ! sudo cp -R "$TMPDIR/T3 Code (Beta).app" "$APPDIR/.T3 Code (Beta).app.fleet-new"; then
+	sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/T3 Code (Beta).app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/T3 Code (Beta).app"
+quit_and_track_application 'com.t3tools.t3code' || { sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/T3 Code (Beta).app" ] && ! sudo mv "$APPDIR/T3 Code (Beta).app" "$TMPDIR/T3 Code (Beta).app.bkp"; then
+	sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new"
+	exit 1
+fi
+if ! sudo mv "$APPDIR/.T3 Code (Beta).app.fleet-new" "$APPDIR/T3 Code (Beta).app"; then
+	sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new"
 	if [ -d "$TMPDIR/T3 Code (Beta).app.bkp" ]; then
 		sudo mv "$TMPDIR/T3 Code (Beta).app.bkp" "$APPDIR/T3 Code (Beta).app"
 	fi

@@ -75,6 +75,20 @@ func (d *Datastore) UpdateHostRefetchCriticalQueriesUntil(ctx context.Context, h
 	return nil
 }
 
+// SetAndroidHostIPs invalidates by host ID after the inner write, only when an
+// IP changed, so the agent's periodic report doesn't make its next request a
+// cache miss. Affected fields: public_ip, primary_ip.
+func (d *Datastore) SetAndroidHostIPs(ctx context.Context, hostID uint, publicIP, primaryIP string) (bool, error) {
+	changed, err := d.Datastore.SetAndroidHostIPs(ctx, hostID, publicIP, primaryIP)
+	if err != nil {
+		return false, err
+	}
+	if changed {
+		d.hostCacheDeleteByID(ctx, hostID, "update")
+	}
+	return changed, nil
+}
+
 // SetOrUpdateHostDisksEncryption invalidates by host ID after the inner write.
 func (d *Datastore) SetOrUpdateHostDisksEncryption(
 	ctx context.Context, hostID uint, encrypted bool, bitlockerProtectionStatus *int,
@@ -229,6 +243,41 @@ func (d *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Con
 		d.hostCacheDeleteByID(ctx, host.ID, "enroll")
 	}
 	return hostUUID, nil
+}
+
+// MDMAppleUpsertHost invalidates the host an Apple MDM device enrolled as: when it takes a host from an agent, it clears
+// the agent's node keys, which a cached entry would otherwise keep authenticating until its TTL.
+func (d *Datastore) MDMAppleUpsertHost(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType,
+	opts ...fleet.MDMAppleIngestOption,
+) error {
+	if err := d.Datastore.MDMAppleUpsertHost(ctx, mdmHost, personalType, opts...); err != nil {
+		return err
+	}
+	if mdmHost.ID != 0 {
+		d.hostCacheDeleteByID(ctx, mdmHost.ID, "enroll")
+	}
+	return nil
+}
+
+// IngestMDMAppleDeviceFromOTAEnrollment invalidates the host like MDMAppleUpsertHost.
+func (d *Datastore) IngestMDMAppleDeviceFromOTAEnrollment(ctx context.Context, teamID *uint, idpUUID string,
+	deviceInfo fleet.MDMAppleMachineInfo, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption,
+) (string, error) {
+	previousAcctUUID, err := d.Datastore.IngestMDMAppleDeviceFromOTAEnrollment(ctx, teamID, idpUUID, deviceInfo, personalType, opts...)
+	if err != nil || !d.hostCacheEnabled {
+		return previousAcctUUID, err
+	}
+	// By UUID only: a lookup by any identifier tries the serial first, which another host can have set to this UDID.
+	host, err := d.Datastore.HostByUUID(ctx, deviceInfo.UDID)
+	switch {
+	case fleet.IsNotFound(err):
+	case err != nil:
+		// The host is already enrolled, so the entry is left to expire with its TTL.
+		logging.WithErr(ctx, err)
+	default:
+		d.hostCacheDeleteByID(ctx, host.ID, "enroll")
+	}
+	return previousAcctUUID, nil
 }
 
 // invalidateAfterHostEnroll is the common tail for write paths that may CREATE a host or rotate its

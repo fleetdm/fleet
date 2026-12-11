@@ -14,6 +14,28 @@ app_process_running() {
 }
 
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -213,14 +235,26 @@ version_newer() {
   return 1
 }
 
+# Adobe's updater can replace Reader with its single Acrobat app. Reader's
+# preinstall then refuses to run while that app is installed (exit 46, or 42
+# when Acrobat is licensed), and the Acrobat app already opens PDFs as Reader.
+SCA_PLIST="/Library/Application Support/Adobe/Acrobat/DC/SupportFiles/Preferences/com.adobe.acrobat.scainstaller.plist"
+if [[ "$(plutil -extract bIsSingleClientApp raw -o - "$SCA_PLIST" 2>/dev/null)" =~ ^([Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|1)$ ]]; then
+  for app in /Applications/*.app /Applications/*/*.app; do
+    [[ -d "$app" && "$(defaults read "$app/Contents/Info" CFBundleIdentifier 2>/dev/null)" == "com.adobe.Acrobat.Pro" ]] || continue
+    echo "Adobe's updater replaced Acrobat Reader with Adobe Acrobat at '$app'. Reader's installer won't run alongside it."
+    exit 0
+  done
+fi
+
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
-	hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
-hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+detach_dmg "$MOUNT_POINT"
 
 shopt -s nullglob
 PKGS=("$TMPDIR"/AcroRdrDC_*_MUI.pkg)
@@ -247,5 +281,5 @@ done
 
 # install pkg files
 quit_and_track_application 'com.adobe.Reader' || exit 1
-sudo installer -pkg "$PKG" -target / || exit $?
+installer -pkg "$PKG" -target / || exit $?
 relaunch_application 'com.adobe.Reader'

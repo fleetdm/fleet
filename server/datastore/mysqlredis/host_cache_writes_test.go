@@ -149,6 +149,19 @@ func TestWritePathInvalidation(t *testing.T) {
 				invoked: func(ds *mock.Store) bool { return ds.UpdateHostRefetchCriticalQueriesUntilFuncInvoked },
 			},
 			{
+				// Carries public_ip and primary_ip, which the Fleet Android agent reports.
+				name: "SetAndroidHostIPs",
+				id:   11,
+				setupMock: func(ds *mock.Store) {
+					ds.SetAndroidHostIPsFunc = func(_ context.Context, _ uint, _, _ string) (bool, error) { return true, nil }
+				},
+				invoke: func(ctx context.Context, d *Datastore, id uint, _ string) error {
+					_, err := d.SetAndroidHostIPs(ctx, id, "203.0.113.7", "192.168.1.20")
+					return err
+				},
+				invoked: func(ds *mock.Store) bool { return ds.SetAndroidHostIPsFuncInvoked },
+			},
+			{
 				// Carries disk_encryption_enabled and bitlocker_protection_status, both of which Orbit reads to
 				// decide whether to ask the host to restore BitLocker protection.
 				name: "SetOrUpdateHostDisksEncryption",
@@ -204,6 +217,41 @@ func TestWritePathInvalidation(t *testing.T) {
 				invoked: func(ds *mock.Store) bool { return ds.MDMWindowsDeleteEnrolledDeviceOnReenrollmentFuncInvoked },
 			},
 			{
+				name: "MDMAppleUpsertHost",
+				id:   11,
+				setupMock: func(ds *mock.Store) {
+					ds.MDMAppleUpsertHostFunc = func(_ context.Context, mdmHost *fleet.Host, _ fleet.PersonalEnrollmentType, _ ...fleet.MDMAppleIngestOption) error {
+						mdmHost.ID = 11
+						return nil
+					}
+				},
+				invoke: func(ctx context.Context, d *Datastore, _ uint, _ string) error {
+					return d.MDMAppleUpsertHost(ctx, &fleet.Host{UUID: "udid-11"}, fleet.PersonalEnrollmentTypeNone)
+				},
+				invoked: func(ds *mock.Store) bool { return ds.MDMAppleUpsertHostFuncInvoked },
+			},
+			{
+				name: "IngestMDMAppleDeviceFromOTAEnrollment",
+				id:   12,
+				setupMock: func(ds *mock.Store) {
+					ds.IngestMDMAppleDeviceFromOTAEnrollmentFunc = func(_ context.Context, _ *uint, _ string, _ fleet.MDMAppleMachineInfo,
+						_ fleet.PersonalEnrollmentType, _ ...fleet.MDMAppleIngestOption,
+					) (string, error) {
+						return "", nil
+					}
+					ds.HostByUUIDFunc = func(_ context.Context, uuid string) (*fleet.Host, error) {
+						require.Equal(t, "udid-12", uuid)
+						return &fleet.Host{ID: 12}, nil
+					}
+				},
+				invoke: func(ctx context.Context, d *Datastore, _ uint, _ string) error {
+					_, err := d.IngestMDMAppleDeviceFromOTAEnrollment(ctx, nil, "", fleet.MDMAppleMachineInfo{UDID: "udid-12"},
+						fleet.PersonalEnrollmentTypeNone)
+					return err
+				},
+				invoked: func(ds *mock.Store) bool { return ds.IngestMDMAppleDeviceFromOTAEnrollmentFuncInvoked },
+			},
+			{
 				name: "DeleteHost",
 				id:   7,
 				setupMock: func(ds *mock.Store) {
@@ -230,6 +278,22 @@ func TestWritePathInvalidation(t *testing.T) {
 				requireCacheMiss(t, d, nk)
 			})
 		}
+
+		t.Run("SetAndroidHostIPs keeps the cache when no IP changed", func(t *testing.T) {
+			t.Cleanup(func() { cleanupHostCacheKeys(t, pool) })
+			ds := new(mock.Store)
+			ds.SetAndroidHostIPsFunc = func(_ context.Context, _ uint, _, _ string) (bool, error) { return false, nil }
+			d := New(ds, pool, WithHostCache(30*time.Second))
+
+			nk := "nk-android-ips-unchanged"
+			primeCachedHost(t, d, 12, nk)
+			changed, err := d.SetAndroidHostIPs(ctx, 12, "203.0.113.7", "192.168.1.20")
+			require.NoError(t, err)
+			require.False(t, changed)
+			require.True(t, ds.SetAndroidHostIPsFuncInvoked)
+			_, result := d.hostCacheGetByNodeKey(ctx, nk)
+			require.Equal(t, hostCacheLookupHit, result)
+		})
 
 		t.Run("EnrollOrbit invalidates for returned host", func(t *testing.T) {
 			t.Cleanup(func() { cleanupHostCacheKeys(t, pool) })

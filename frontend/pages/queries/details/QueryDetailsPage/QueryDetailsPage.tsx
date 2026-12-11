@@ -18,7 +18,7 @@ import LogDestinationIndicator from "components/LogDestinationIndicator/LogDesti
 import MainContent from "components/MainContent";
 import ShowQueryModal from "components/modals/ShowQueryModal";
 import PageDescription from "components/PageDescription";
-import Spinner from "components/Spinner/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { ITableQueryData } from "components/TableContainer/TableContainer";
 import TooltipTruncatedText from "components/TooltipTruncatedText";
 import TooltipWrapper from "components/TooltipWrapper/TooltipWrapper";
@@ -34,6 +34,7 @@ import PATHS from "router/paths";
 import queryAPI from "services/entities/queries";
 import queryReportAPI, { ISortOption } from "services/entities/query_report";
 import {
+  DEFAULT_USE_QUERY_OPTIONS,
   DOCUMENT_TITLE_SUFFIX,
   FREQUENCY_DROPDOWN_OPTIONS,
   SUPPORT_LINK,
@@ -145,6 +146,8 @@ const QueryDetailsPage = ({
     {
       enabled: !!queryId,
       select: (data) => data.report,
+      // No retries on 4xx, so a missing report shows the 404 page right away.
+      retry: DEFAULT_USE_QUERY_OPTIONS.retry,
       onError: (error) => handlePageError(error),
     }
   );
@@ -480,7 +483,7 @@ const QueryDetailsPage = ({
     const emptyCache = (queryReport?.count ?? 0) === 0 && !searchQuery;
 
     if (isLoading) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (isApiError) {

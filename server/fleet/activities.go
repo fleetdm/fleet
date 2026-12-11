@@ -627,8 +627,8 @@ func (a ActivityTypeEditedIPadOSMinVersion) ActivityName() string {
 }
 
 type ActivityTypeEditedTvOSMinVersion struct {
-	TeamID         *uint   `json:"team_id" renameto:"fleet_id"`
-	TeamName       *string `json:"team_name" renameto:"fleet_name"`
+	TeamID         *uint   `json:"fleet_id"`
+	TeamName       *string `json:"fleet_name"`
 	MinimumVersion string  `json:"minimum_version"`
 	Deadline       string  `json:"deadline"`
 }
@@ -2760,6 +2760,36 @@ func (a ActivityTypeDeletedLabel) ActivityName() string {
 	return "deleted_label"
 }
 
+type ActivityTypeAddedLabelToHost struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+	LabelID         uint   `json:"label_id"`
+	LabelName       string `json:"label_name"`
+}
+
+func (a ActivityTypeAddedLabelToHost) ActivityName() string {
+	return "added_label_to_host"
+}
+
+func (a ActivityTypeAddedLabelToHost) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
+type ActivityTypeRemovedLabelFromHost struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+	LabelID         uint   `json:"label_id"`
+	LabelName       string `json:"label_name"`
+}
+
+func (a ActivityTypeRemovedLabelFromHost) ActivityName() string {
+	return "removed_label_from_host"
+}
+
+func (a ActivityTypeRemovedLabelFromHost) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
 type ActivityTypeAddedSelfServiceCategory struct {
 	SelfServiceCategoryName string  `json:"self_service_category_name"`
 	TeamID                  *uint   `json:"fleet_id"`
@@ -3009,6 +3039,18 @@ type ActivityTypeDisabledAppleBusinessOnlyEnrollment struct{}
 
 func (a ActivityTypeDisabledAppleBusinessOnlyEnrollment) ActivityName() string {
 	return "disabled_apple_business_only_enrollment"
+}
+
+type ActivityTypeEnabledAndroidZeroTouchOnlyEnrollment struct{}
+
+func (a ActivityTypeEnabledAndroidZeroTouchOnlyEnrollment) ActivityName() string {
+	return "enabled_android_zero_touch_only_enrollment"
+}
+
+type ActivityTypeDisabledAndroidZeroTouchOnlyEnrollment struct{}
+
+func (a ActivityTypeDisabledAndroidZeroTouchOnlyEnrollment) ActivityName() string {
+	return "disabled_android_zero_touch_only_enrollment"
 }
 
 type ActivityTypeInstalledOptInConfigurationProfile struct {

@@ -325,6 +325,9 @@ type HostListOptions struct {
 	// DEPAssignProfileResponseFilter filters hosts by their exact DEP profile
 	// assignment response value (SUCCESS, FAILED, THROTTLED, NOT_ACCESSIBLE).
 	DEPAssignProfileResponseFilter *DEPAssignProfileResponseStatus
+
+	// SelectFields, when set, loads only these Host db fields (see HostCSVColumnFields).
+	SelectFields []string
 }
 
 // TODO(Sarah): Are we missing any filters here? Should all MDM filters be included?
@@ -549,6 +552,12 @@ type Host struct {
 	// for every other platform, or when a given field wasn't reported by a
 	// particular status report.
 	HostMDMAndroidDeviceVitals
+
+	// HostAndroidAgentVitals holds the vitals the Fleet Android agent reports
+	// itself, flattened like HostMDMAndroidDeviceVitals and loaded alongside it
+	// by LoadHostMDMAndroidDeviceVitals. db:"-" keeps sqlx from mapping its
+	// db-tagged fields onto host queries.
+	HostAndroidAgentVitals `db:"-"`
 }
 
 func (h *Host) EffectiveTeamID() uint {
@@ -1387,6 +1396,8 @@ type HostEndUser struct {
 	Department       string              `json:"idp_department,omitempty"`
 	IdpInfoUpdatedAt *time.Time          `json:"idp_info_updated_at"`
 	OtherEmails      []HostDeviceMapping `json:"other_emails,omitempty"`
+	// DeviceReported is set when the IdP user comes only from the Entra join user the host reported, which nothing verifies.
+	DeviceReported bool `json:"-"`
 }
 
 type HostMaintenanceWindow struct {
@@ -1723,6 +1734,8 @@ type HostDeviceMapping struct {
 	HostID uint   `json:"-" db:"host_id"`
 	Email  string `json:"email" db:"email"`
 	Source string `json:"source" db:"source"`
+	// DeviceReported is set by ListHostDeviceMapping for an Entra join row, whose source it reports as mdm_idp_accounts.
+	DeviceReported bool `json:"-" db:"device_reported"`
 }
 
 type HostMunkiInfo struct {
@@ -2444,8 +2457,9 @@ func (params *AddHostsToTeamParams) WithBatchSize(batchSize uint) *AddHostsToTea
 	return params
 }
 
+// GetEndUserIdpFullName names the host's end user in activities, so only an end user from a trusted source is used.
 func GetEndUserIdpFullName(ctx context.Context, ds Datastore, hostID uint) (string, error) {
-	endUsers, err := GetEndUsers(ctx, ds, hostID)
+	endUsers, _, err := GetEndUsersForIdentity(ctx, ds, hostID)
 	if err != nil {
 		return "", fmt.Errorf("getting host end user idp name: %w", err)
 	}
@@ -2472,6 +2486,7 @@ func GetEndUsers(ctx context.Context, ds Datastore, hostID uint) ([]HostEndUser,
 			IdpUserName:      scimUser.UserName,
 			IdpFullName:      scimUser.DisplayName(),
 			IdpInfoUpdatedAt: ptr.Time(scimUser.UpdatedAt),
+			DeviceReported:   scimUser.DeviceReportedHostLink,
 		}
 
 		if scimUser.ExternalID != nil {
@@ -2500,6 +2515,7 @@ func GetEndUsers(ctx context.Context, ds Datastore, hostID uint) ([]HostEndUser,
 				// For DeviceMappingIDP source, this is the user-provided IDP username.
 				// Note: Username and email is the same thing here until we split them with https://github.com/fleetdm/fleet/issues/27952
 				endUser.IdpUserName = email.Email
+				endUser.DeviceReported = email.DeviceReported
 			case email.Source != DeviceMappingMDMIdpAccounts && email.Source != DeviceMappingIDP:
 				// Only add to OtherEmails if it's not an IDP source
 				endUser.OtherEmails = append(endUser.OtherEmails, *email)
@@ -2513,6 +2529,27 @@ func GetEndUsers(ctx context.Context, ds Datastore, hostID uint) ([]HostEndUser,
 	}
 
 	return endUsers, nil
+}
+
+// GetEndUsersForIdentity is GetEndUsers for callers that rely on the end user's identity: issuing a certificate for it, or sending its
+// IdP attributes to the device. It returns no end user, and deviceReported true, when that user comes only from the Entra join user
+// the host reported, since a host can report any user.
+func GetEndUsersForIdentity(ctx context.Context, ds Datastore, hostID uint) (endUsers []HostEndUser, deviceReported bool, err error) {
+	endUsers, err = GetEndUsers(ctx, ds, hostID)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(endUsers) > 0 && endUsers[0].DeviceReported {
+		return nil, true, nil
+	}
+	return endUsers, false, nil
+}
+
+// DeviceReportedIdPUserDetail is the failure detail for an IdP variable on a host whose only end user is the Entra join user it
+// reported, which shows on the host but isn't used for IdP variables.
+func DeviceReportedIdPUserDetail(fleetVar string) string {
+	return fmt.Sprintf("The IdP username for this host is the Microsoft Entra join user the host reported, which Fleet doesn't verify. "+
+		"Fleet couldn't populate $FLEET_VAR_%s. Set the IdP username on the host or turn on end user authentication.", fleetVar)
 }
 
 // DeletedHostDetails contains details about a host that has been deleted.

@@ -778,6 +778,53 @@ func (e *ABOnlyEnrollmentForbiddenError) Internal() string {
 	return ""
 }
 
+// ZeroTouchOnlyEnrollmentForbiddenError is returned by the Android enrollment token endpoint
+// when only zero-touch enrollment is allowed.
+type ZeroTouchOnlyEnrollmentForbiddenError struct {
+	ErrorWithUUID
+	InternalErr error
+}
+
+func (e *ZeroTouchOnlyEnrollmentForbiddenError) Error() string {
+	return "Android devices can only enroll via Android zero-touch. To enroll your device to Fleet, reach out to your IT admin."
+}
+
+func (e *ZeroTouchOnlyEnrollmentForbiddenError) StatusCode() int { return http.StatusForbidden }
+
+func (e *ZeroTouchOnlyEnrollmentForbiddenError) IsClientError() bool { return true }
+
+func (e *ZeroTouchOnlyEnrollmentForbiddenError) Internal() string {
+	if e.InternalErr != nil {
+		return e.InternalErr.Error()
+	}
+	return ""
+}
+
+// PersonalEnrollmentForbiddenError is returned by device-facing enrollment endpoints when a company-owned device
+// asks to enroll as personal.
+type PersonalEnrollmentForbiddenError struct {
+	ErrorWithUUID
+	InternalErr error
+}
+
+func (e *PersonalEnrollmentForbiddenError) Error() string {
+	return "Personal enrollment is not available. This device is company-owned. Please contact your IT administrator."
+}
+
+func (e *PersonalEnrollmentForbiddenError) StatusCode() int { return http.StatusForbidden }
+
+func (e *PersonalEnrollmentForbiddenError) Internal() string {
+	if e.InternalErr != nil {
+		return e.InternalErr.Error()
+	}
+	return ""
+}
+
+// IsClientError implements ErrWithIsClientError.
+func (e *PersonalEnrollmentForbiddenError) IsClientError() bool {
+	return true
+}
+
 // AutomaticEnrollmentRefusedError is returned when the Apple automatic enrollment profile request is refused. Setup
 // Assistant treats a 401 there as a request for a username and password, so it's a 403, and the reason is only logged.
 type AutomaticEnrollmentRefusedError struct {

@@ -56,11 +56,15 @@ type FileToWrite struct {
 }
 
 type Software struct {
-	Hash            string
 	AppStoreId      string
-	Comment         string
 	MaintainedAppID uint
 	Slug            string
+	Packages        map[uint]SoftwarePackage
+}
+
+type SoftwarePackage struct {
+	Hash    string
+	Comment string
 }
 
 type teamToProcess struct {
@@ -743,6 +747,11 @@ func (cmd *GenerateGitopsCommand) Run() error {
 		return nil
 	}
 
+	if err := validateOutputPaths(cmd.FilesToWrite); err != nil {
+		fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error: %s\n", err)
+		return ErrGeneric
+	}
+
 	emptyVal := regexp.MustCompile(`(?m):\s*(null|""|\[\]|\{\})\s*$`)
 	softwareVersion := regexp.MustCompile(`(?m)^([ \t]+version: )([^"\n].*)$`)
 	// Add comments to the result.
@@ -850,6 +859,46 @@ func (cmd *GenerateGitopsCommand) AddComment(filename, comment string) string {
 		Token:    token,
 	})
 	return token
+}
+
+// validateOutputPaths checks that each path is one filepath.IsLocal accepts on this OS and has no backslash.
+func validateOutputPaths(files map[string]any) error {
+	for path := range files {
+		if !filepath.IsLocal(path) || strings.Contains(path, `\`) {
+			return fmt.Errorf("%q is not a valid path in the output directory", path)
+		}
+	}
+	return nil
+}
+
+// singleFileNames returns the file name each script or asset name is exported under. Path separators become "-", and a
+// name changed that way is numbered when it matches another, ignoring case as macOS and Windows do; other characters are
+// kept, because fleetctl gitops reads the name back from the file name.
+func singleFileNames(names []string) []string {
+	taken := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		taken[strings.ToLower(name)] = struct{}{}
+	}
+	separators := strings.NewReplacer("/", "-", `\`, "-")
+	fileNames := make([]string, len(names))
+	for i, name := range names {
+		fileNames[i] = name
+		mapped := separators.Replace(name)
+		if mapped == name {
+			continue
+		}
+		ext := filepath.Ext(mapped)
+		base := strings.TrimSuffix(mapped, ext)
+		for n := 2; ; n++ {
+			if _, ok := taken[strings.ToLower(mapped)]; !ok {
+				break
+			}
+			mapped = fmt.Sprintf("%s-%d%s", base, n, ext)
+		}
+		taken[strings.ToLower(mapped)] = struct{}{}
+		fileNames[i] = mapped
+	}
+	return fileNames
 }
 
 var footguns = []rune{'/', '\\', ':', '*', '?', '"', '<', '>', '|'}
@@ -1668,7 +1717,8 @@ func (cmd *GenerateGitopsCommand) generateControls(teamId *uint, teamName string
 	t := reflect.TypeFor[spec.GitOpsControls]()
 	result := map[string]any{}
 
-	if teamId != nil {
+	// Premium keeps unassigned scripts in unassigned.yml; Free has no fleets, so they go in default.yml.
+	if teamId != nil || !cmd.AppConfig.License.IsPremium() {
 		scripts, err := cmd.generateScripts(teamId, teamName)
 		if err != nil {
 			fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error generating scripts: %s\n", err)
@@ -1800,6 +1850,7 @@ func (cmd *GenerateGitopsCommand) generateControls(teamId *uint, teamName string
 			}
 			result[jsonFieldName(mdmT, "AppleRequireHardwareAttestation")] = cmd.AppConfig.MDM.AppleRequireHardwareAttestation
 			result[jsonFieldName(mdmT, "OnlyAllowAppleBusinessEnrollment")] = cmd.AppConfig.MDM.OnlyAllowAppleBusinessEnrollment
+			result[jsonFieldName(mdmT, "OnlyAllowAndroidZeroTouchEnrollment")] = cmd.AppConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment
 
 			// apple_account_provisioning is a global-only MDM setting. The IdP
 			// client secret is masked/non-exportable from the API, so emit a TODO
@@ -2040,15 +2091,21 @@ func (cmd *GenerateGitopsCommand) generateAssets(teamId *uint, teamName string) 
 		return nil, nil
 	}
 
+	assetFileNames := make([]string, len(assets))
+	for i, asset := range assets {
+		assetFileNames[i] = asset.Name + ".json"
+	}
+	assetFileNames = singleFileNames(assetFileNames)
+
 	result := make([]map[string]any, 0, len(assets))
-	for _, asset := range assets {
+	for i, asset := range assets {
 		contents, err := cmd.Client.DownloadDDMAsset(asset.AssetUUID)
 		if err != nil {
 			fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error getting asset contents: %s\n", err)
 			return nil, err
 		}
 
-		fileName := fmt.Sprintf("assets/%s.json", asset.Name)
+		fileName := "assets/" + assetFileNames[i]
 		if teamId == nil {
 			fileName = fmt.Sprintf("lib/%s", fileName)
 		} else {
@@ -2081,10 +2138,16 @@ func (cmd *GenerateGitopsCommand) generateScripts(teamId *uint, teamName string)
 		return nil, nil
 	}
 
+	scriptFileNames := make([]string, len(scripts))
+	for i, script := range scripts {
+		scriptFileNames[i] = script.Name
+	}
+	scriptFileNames = singleFileNames(scriptFileNames)
+
 	scriptSlice := make([]map[string]interface{}, len(scripts))
 	// For each script, get the contents and add a new file for output.
 	for i, script := range scripts {
-		fileName := fmt.Sprintf("scripts/%s", script.Name)
+		fileName := "scripts/" + scriptFileNames[i]
 		if teamId == nil {
 			fileName = fmt.Sprintf("lib/%s", fileName)
 		} else {
@@ -2166,22 +2229,25 @@ func (cmd *GenerateGitopsCommand) generatePolicies(teamId *uint, filePath string
 
 		// Handle software automation.
 		if policy.InstallSoftware != nil && policy.Type != fleet.PolicyTypePatch {
-			if software, ok := cmd.SoftwareList[policy.InstallSoftware.SoftwareTitleID]; ok {
-				switch {
-				case software.MaintainedAppID != 0 && software.Slug != "":
-					policySpec["install_software"] = map[string]any{
-						"fleet_maintained_app_slug": software.Slug,
-					}
-				case software.Hash != "":
-					policySpec["install_software"] = map[string]any{
-						"hash_sha256": software.Hash + " " + software.Comment,
-					}
-				case software.AppStoreId != "":
-					policySpec["install_software"] = map[string]any{
-						"app_store_id": software.AppStoreId,
-					}
+			software := cmd.SoftwareList[policy.InstallSoftware.SoftwareTitleID]
+			var pkg SoftwarePackage
+			if policy.InstallSoftware.SoftwareInstallerID != nil {
+				pkg = software.Packages[*policy.InstallSoftware.SoftwareInstallerID]
+			}
+			switch {
+			case software.MaintainedAppID != 0 && software.Slug != "":
+				policySpec["install_software"] = map[string]any{
+					"fleet_maintained_app_slug": software.Slug,
 				}
-			} else {
+			case pkg.Hash != "":
+				policySpec["install_software"] = map[string]any{
+					"hash_sha256": pkg.Hash + " " + pkg.Comment,
+				}
+			case software.AppStoreId != "":
+				policySpec["install_software"] = map[string]any{
+					"app_store_id": software.AppStoreId,
+				}
+			default:
 				policySpec["install_software"] = map[string]interface{}{
 					"hash_sha256": cmd.AddComment(filePath, "TODO: Add your hash_sha256 here"),
 				}
@@ -2300,9 +2366,19 @@ func (r *fmaSlugResolver) resolve(fmaID uint) (string, error) {
 	return r.byID[fmaID], nil
 }
 
+// inHouseAppKey identifies the .ipa an in-house app title came from. An iOS
+// .ipa has an iOS and an iPadOS title. A tvOS .ipa is a different archive with
+// one title, and it can have the same bundle identifier as the iOS one.
+func inHouseAppKey(bundleIdentifier *string, platform string) string {
+	if platform == string(fleet.TVOSPlatform) {
+		return ptr.ValOrZero(bundleIdentifier) + "\x00" + platform
+	}
+	return ptr.ValOrZero(bundleIdentifier)
+}
+
 // isDuplicateInHouseApp returns true if this in-house app (.ipa) has already
-// been seen, tracking by bundle identifier. In-house apps generate two software
-// titles (one for iOS, one for iPadOS) so we deduplicate them.
+// been seen. An iOS in-house app generates two software titles (one for iOS,
+// one for iPadOS) so we deduplicate them.
 func isDuplicateInHouseApp(sw fleet.SoftwareTitleListResult, seen map[string]struct{}) bool {
 	if len(sw.Packages) == 0 {
 		return false
@@ -2310,11 +2386,11 @@ func isDuplicateInHouseApp(sw fleet.SoftwareTitleListResult, seen map[string]str
 	if filepath.Ext(sw.Packages[0].Name) != ".ipa" {
 		return false
 	}
-	bundleIdentifier := ptr.ValOrZero(sw.BundleIdentifier)
-	if _, ok := seen[bundleIdentifier]; ok {
+	key := inHouseAppKey(sw.BundleIdentifier, sw.Packages[0].Platform)
+	if _, ok := seen[key]; ok {
 		return true
 	}
-	seen[bundleIdentifier] = struct{}{}
+	seen[key] = struct{}{}
 	return false
 }
 
@@ -2363,43 +2439,43 @@ func generateSoftwareForValidation(client generateGitopsClient, appConfig *fleet
 			continue
 		}
 
-		spec := make(map[string]any)
 		titleID := sw.ID
 
 		switch {
 		case len(sw.Packages) > 0:
-			firstPackage := sw.Packages[0]
-			installer := fleet.SoftwarePackageResponse{TitleID: &titleID}
-			if firstPackage.PackageURL != nil {
-				installer.URL = *firstPackage.PackageURL
-			}
-			if sw.HashSHA256 != nil {
-				installer.HashSHA256 = *sw.HashSHA256
-			}
+			for _, pkg := range sw.Packages {
+				spec := make(map[string]any)
+				installer := fleet.SoftwarePackageResponse{
+					TitleID:     &titleID,
+					InstallerID: pkg.InstallerID,
+					HashSHA256:  pkg.HashSHA256,
+				}
+				installer.HydrateIDAlias()
+				if pkg.PackageURL != nil {
+					installer.URL = *pkg.PackageURL
+				}
 
-			if firstPackage.FleetMaintainedAppID != nil {
-				slug, err := slugResolver.resolve(*firstPackage.FleetMaintainedAppID)
-				if err != nil {
-					return nil, nil, nil, err
+				if pkg.FleetMaintainedAppID != nil {
+					slug, err := slugResolver.resolve(*pkg.FleetMaintainedAppID)
+					if err != nil {
+						return nil, nil, nil, err
+					}
+					spec["slug"] = slug
+					installer.Slug = slug
+					fmas = append(fmas, spec)
+				} else {
+					// hash_sha256 and url are only valid for packages, not FMAs.
+					spec["hash_sha256"] = pkg.HashSHA256
+					if pkg.PackageURL != nil {
+						spec["url"] = *pkg.PackageURL
+					}
+					packages = append(packages, spec)
 				}
-				spec["slug"] = slug
-				installer.Slug = slug
-				fmas = append(fmas, spec)
-			} else {
-				// hash_sha256 and url are only valid for packages, not FMAs.
-				if sw.HashSHA256 != nil {
-					spec["hash_sha256"] = *sw.HashSHA256
-				}
-				if firstPackage.PackageURL != nil {
-					spec["url"] = *firstPackage.PackageURL
-				}
-				packages = append(packages, spec)
+				installers = append(installers, installer)
 			}
-			installers = append(installers, installer)
 
 		case len(sw.AppStoreApps) > 0:
-			spec["app_store_id"] = sw.AppStoreApps[0].AppStoreID
-			appStoreApps = append(appStoreApps, spec)
+			appStoreApps = append(appStoreApps, map[string]any{"app_store_id": sw.AppStoreApps[0].AppStoreID})
 			vppApps = append(vppApps, fleet.VPPAppResponse{
 				TitleID:    &titleID,
 				AppStoreID: sw.AppStoreApps[0].AppStoreID,
@@ -2465,44 +2541,43 @@ func (cmd *GenerateGitopsCommand) leftOutException(fileName, key string) (string
 }
 
 // addToSoftwareList records how policies reference sw: by hash,
-// Fleet-maintained app, or App Store ID. It returns the comment that follows a
-// package's hash.
-func (cmd *GenerateGitopsCommand) addToSoftwareList(filePath string, sw fleet.SoftwareTitleListResult, slugResolver *fmaSlugResolver) (string, error) {
+// Fleet-maintained app, or App Store ID.
+func (cmd *GenerateGitopsCommand) addToSoftwareList(filePath string, sw fleet.SoftwareTitleListResult, slugResolver *fmaSlugResolver) error {
 	switch {
 	case len(sw.Packages) > 0:
-		pkgName := ""
-		if sw.Packages[0].Name != "" {
-			pkgName = fmt.Sprintf(" (%s)", sw.Packages[0].Name)
-		}
-		var comment string
-		if fleet.IsScriptPackage(strings.ToLower(filepath.Ext(sw.Packages[0].Name))) {
-			comment = cmd.AddComment(filePath, fmt.Sprintf("%s%s", sw.Name, pkgName))
-		} else {
-			comment = cmd.AddComment(filePath, fmt.Sprintf("%s%s version %s", sw.Name, pkgName, sw.Packages[0].Version))
-		}
-		if sw.HashSHA256 == nil {
-			return comment, nil
-		}
-		swEntry := Software{
-			Hash:    *sw.HashSHA256,
-			Comment: comment,
-		}
-		if sw.Packages[0].FleetMaintainedAppID != nil {
-			swEntry.MaintainedAppID = *sw.Packages[0].FleetMaintainedAppID
-			slug, err := slugResolver.resolve(*sw.Packages[0].FleetMaintainedAppID)
-			if err != nil {
-				return "", err
+		swEntry := Software{Packages: make(map[uint]SoftwarePackage)}
+		for _, pkg := range sw.Packages {
+			pkgName := ""
+			if pkg.Name != "" {
+				pkgName = fmt.Sprintf(" (%s)", pkg.Name)
 			}
-			swEntry.Slug = slug
+			var comment string
+			if fleet.IsScriptPackage(strings.ToLower(filepath.Ext(pkg.Name))) {
+				comment = cmd.AddComment(filePath, fmt.Sprintf("%s%s", sw.Name, pkgName))
+			} else {
+				comment = cmd.AddComment(filePath, fmt.Sprintf("%s%s version %s", sw.Name, pkgName, pkg.Version))
+			}
+			swPackage := SoftwarePackage{
+				Hash:    pkg.HashSHA256,
+				Comment: comment,
+			}
+			if pkg.FleetMaintainedAppID != nil {
+				swEntry.MaintainedAppID = *pkg.FleetMaintainedAppID
+				slug, err := slugResolver.resolve(*pkg.FleetMaintainedAppID)
+				if err != nil {
+					return err
+				}
+				swEntry.Slug = slug
+			}
+			swEntry.Packages[pkg.InstallerID] = swPackage
 		}
 		cmd.SoftwareList[sw.ID] = swEntry
-		return comment, nil
 	case len(sw.AppStoreApps) > 0:
 		cmd.SoftwareList[sw.ID] = Software{
 			AppStoreId: sw.AppStoreApps[0].AppStoreID,
 		}
 	}
-	return "", nil
+	return nil
 }
 
 // listSoftwareForPolicies fills cmd.SoftwareList without generating the
@@ -2515,7 +2590,7 @@ func (cmd *GenerateGitopsCommand) listSoftwareForPolicies(filePath string, teamI
 	}
 	slugResolver := &fmaSlugResolver{client: cmd.Client, teamID: teamID}
 	for _, sw := range software {
-		if _, err := cmd.addToSoftwareList(filePath, sw, slugResolver); err != nil {
+		if err := cmd.addToSoftwareList(filePath, sw, slugResolver); err != nil {
 			return err
 		}
 	}
@@ -2556,15 +2631,15 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 		return nil, err
 	}
 	// Each .ipa produces one title per platform but is deduplicated to a single
-	// YAML entry below, so collect its selections keyed by bundle identifier and
-	// emit them as setup_experience_platform instead of the setup_experience boolean.
-	inHouseSetupPlatformsByBundleIdentifier := make(map[string][]string)
+	// YAML entry below, so collect its selections keyed by archive and emit
+	// them as setup_experience_platform instead of the setup_experience boolean.
+	inHouseSetupPlatformsByApp := make(map[string][]string)
 	for _, software := range setupSoftware {
 		if len(software.Packages) > 0 && software.Packages[0].InstallDuringSetup != nil && *software.Packages[0].InstallDuringSetup {
 			pkg := software.Packages[0]
 			if filepath.Ext(pkg.Name) == ".ipa" {
-				bundleIdentifier := ptr.ValOrZero(software.BundleIdentifier)
-				inHouseSetupPlatformsByBundleIdentifier[bundleIdentifier] = append(inHouseSetupPlatformsByBundleIdentifier[bundleIdentifier], pkg.Platform)
+				key := inHouseAppKey(software.BundleIdentifier, pkg.Platform)
+				inHouseSetupPlatformsByApp[key] = append(inHouseSetupPlatformsByApp[key], pkg.Platform)
 			} else {
 				setupSoftwareBySoftwareTitle[software.ID] = struct{}{}
 			}
@@ -2624,7 +2699,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 			fleet.IsScriptPackage(strings.ToLower(filepath.Ext(sw.Packages[0].Name)))
 
 		softwareSpec := make(map[string]interface{})
-		comment, err := cmd.addToSoftwareList(filePath, sw, slugResolver)
+		err := cmd.addToSoftwareList(filePath, sw, slugResolver)
 		if err != nil {
 			return nil, err
 		}
@@ -2637,7 +2712,8 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 				})
 				softwareSpec["hash_sha256"] = cmd.AddComment(filePath, "TODO: Add your hash_sha256 here")
 			} else {
-				softwareSpec["hash_sha256"] = *sw.HashSHA256 + " " + comment
+				onlyPackageComment := cmd.SoftwareList[sw.ID].Packages[sw.Packages[0].InstallerID].Comment
+				softwareSpec["hash_sha256"] = *sw.HashSHA256 + " " + onlyPackageComment
 			}
 		case len(sw.AppStoreApps) > 0:
 			softwareSpec["app_store_id"] = sw.AppStoreApps[0].AppStoreID
@@ -2941,7 +3017,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 			// Never set together with the cross-selection emission above: .ipa
 			// titles can't be cross-selected because the setup experience listing
 			// excludes them for any non-mobile target platform.
-			inHousePlatforms, ok := inHouseSetupPlatformsByBundleIdentifier[ptr.ValOrZero(softwareTitle.BundleIdentifier)]
+			inHousePlatforms, ok := inHouseSetupPlatformsByApp[inHouseAppKey(softwareTitle.BundleIdentifier, sp.Platform)]
 			if ok && filepath.Ext(sp.Name) == ".ipa" && len(inHousePlatforms) > 0 {
 				slices.Sort(inHousePlatforms)
 				softwareSpec["setup_experience_platform"] = strings.Join(inHousePlatforms, ",")

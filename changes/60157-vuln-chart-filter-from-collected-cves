@@ -1,0 +1,1 @@
+- Made the dashboard's vulnerability exposure chart faster to load: its filters are now resolved from the CVEs the chart already tracks, so most requests no longer read the software inventory.

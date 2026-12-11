@@ -124,9 +124,9 @@ An API-only user does not have access to the Fleet UI. Instead, it's only purpos
 
 #### Create API-only user
 
-To create an API-only user, navigate to **Settings > Users > Create user** and select the **API-only** option. 
+To create an API-only user, navigate to **Settings > Users > Add user** and select **API-only user**. 
 
-You can optionally restrict the user to a specific list of API endpoints, which narrows access without expanding permissions beyond the user's role (for example, a team admin granted access to the [Update configuration](https://fleetdm.com/docs/rest-api/rest-api#update-configuration) endpoint will still receive a `403` response, because that endpoint is restricted to global admins).
+You can optionally restrict the user to a specific list of API endpoints, which narrows access without expanding permissions beyond the user's role (for example, a fleet admin granted access to the [Update configuration](https://fleetdm.com/docs/rest-api/rest-api#update-configuration) endpoint will still receive a `403` response, because that endpoint is restricted to global admins).
 
 You can also create an API-only user with `fleetctl`. First, log in to fleetctl as an admin (see [authentication](#authentication) above for details), then run:
 
@@ -227,7 +227,7 @@ In the v4.82.0 version of `fleetctl`, several commands and options (like `fleetc
 > fleetctl get queries --enable_log_topics=deprecated-field-names
 ```
 
-Once the warnings become enabled by default (in v4.83.0), you can use the `FLEET_DISABLE_LOG_TOPICS` environment variable or `--enable_log_topics` command-line option to disable them.
+Since v4.83.0, these warnings are on by default. To turn them off, set the `FLEET_DISABLE_LOG_TOPICS` environment variable to `deprecated-field-names`, or use the `--disable_log_topics=deprecated-field-names` option.
 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="noahtalerman">

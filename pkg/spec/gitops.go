@@ -221,9 +221,10 @@ type GitOpsControls struct {
 	AndroidSettings                any `json:"android_settings"`
 	LinuxSettings                  any `json:"linux_settings"`
 
-	AppleRequireHardwareAttestation  any `json:"apple_require_hardware_attestation"`
-	OnlyAllowAppleBusinessEnrollment any `json:"only_allow_apple_business_enrollment"`
-	EnableProfileValidation          any `json:"enable_profile_validation"`
+	AppleRequireHardwareAttestation     any `json:"apple_require_hardware_attestation"`
+	OnlyAllowAppleBusinessEnrollment    any `json:"only_allow_apple_business_enrollment"`
+	OnlyAllowAndroidZeroTouchEnrollment any `json:"only_allow_android_zero_touch_enrollment"`
+	EnableProfileValidation             any `json:"enable_profile_validation"`
 
 	EnableDiskEncryption       any              `json:"enable_disk_encryption"`
 	EnableRecoveryLockPassword any              `json:"macos_recovery_lock_password_enabled" removedkey:"enable_recovery_lock_password"`
@@ -244,7 +245,8 @@ func (c GitOpsControls) Set() bool {
 		c.AppleRequireHardwareAttestation != nil || c.EnableTurnOnWindowsMDMManually != nil ||
 		c.WindowsEntraTenantIDs != nil || c.WindowsEntraClientIDs != nil || c.RequireBitLockerPIN != nil ||
 		c.AppleAccountProvisioning != nil ||
-		c.OnlyAllowAppleBusinessEnrollment != nil || c.EnableProfileValidation != nil ||
+		c.OnlyAllowAppleBusinessEnrollment != nil || c.OnlyAllowAndroidZeroTouchEnrollment != nil ||
+		c.EnableProfileValidation != nil ||
 		c.NameTemplate != nil || c.LinuxSettings != nil
 }
 
@@ -445,6 +447,9 @@ type GitOpsOrgSettings struct {
 	// rather than under controls to match every other credential in GitOps: it is applied through its own endpoint,
 	// exactly like certificate_authorities above.
 	MicrosoftGraphCredentials any `json:"microsoft_graph_credentials"`
+	// YaraRules lists each YARA rule file by path. It shadows fleet.AppConfig.YaraRules,
+	// whose name and contents are filled in from that file.
+	YaraRules []fleet.YaraRuleSpec `json:"yara_rules"`
 }
 
 // GitOpsOrgInfo extends fleet.OrgInfo with gitops-only path keys for uploading
@@ -1391,9 +1396,10 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 	controlsFilePath := yamlFilename
 	multiError = multierror.Append(multiError, processControlsPathIfNeeded(controlsTop, result, &controlsFilePath)...)
 
-	// apple_account_provisioning and enable_profile_validation are global-only MDM
-	// settings (they map to global AppConfig.MDM). Reject them in a specific team's
-	// file; they belong in the global configuration (or the no-team/unassigned file).
+	// apple_account_provisioning, enable_profile_validation and
+	// only_allow_android_zero_touch_enrollment are global-only MDM settings (they
+	// map to global AppConfig.MDM). Reject them in a specific team's file; they
+	// belong in the global configuration (or the no-team/unassigned file).
 	// Checked after path resolution, so a referenced controls file can't bypass it.
 	if !result.global() && !result.IsNoTeam() && !result.IsUnassignedTeam() {
 		if result.Controls.AppleAccountProvisioning != nil {
@@ -1404,6 +1410,11 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 		if result.Controls.EnableProfileValidation != nil {
 			multiError = multierror.Append(multiError, fmt.Errorf(
 				"%s: enable_profile_validation can only be configured in the global configuration, not for a specific fleet", yamlFilename,
+			))
+		}
+		if result.Controls.OnlyAllowAndroidZeroTouchEnrollment != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf(
+				"%s: only_allow_android_zero_touch_enrollment can only be configured in the global configuration, not for a specific fleet", yamlFilename,
 			))
 		}
 	}
@@ -1906,6 +1917,76 @@ func expandGlobPattern(pattern string, baseDir string, entityType string, opts G
 	return result, nil
 }
 
+// checkGlobBaseDir returns an error if the directory part of a glob pattern
+// (which may itself contain glob metacharacters) matches no existing directory.
+func checkGlobBaseDir(pattern string, baseDir string, entityType string) error {
+	// A {a,b} group can span the last separator ("{reports/*.yml,policies/*.yml}"),
+	// so each alternative is split into its own directory pattern.
+	var dirPatterns []string
+	for _, alt := range expandBraceAlternatives(filepath.ToSlash(pattern)) {
+		dirPattern := filepath.Dir(resolveApplyRelativePath(baseDir, alt))
+		matches, err := doublestar.FilepathGlob(dirPattern)
+		if err != nil {
+			return fmt.Errorf("invalid glob pattern %q: %w", pattern, err)
+		}
+		for _, match := range matches {
+			if info, err := os.Stat(match); err == nil && info.IsDir() {
+				return nil
+			}
+		}
+		dirPatterns = append(dirPatterns, fmt.Sprintf("%q", dirPattern))
+	}
+	return fmt.Errorf(`%s "paths" %q matched no files: no directory matches %s`, entityType, pattern, strings.Join(dirPatterns, " or "))
+}
+
+// expandBraceAlternatives returns one pattern per alternative of each {a,b}
+// group in pattern. A pattern without a complete group is returned as is.
+func expandBraceAlternatives(pattern string) []string {
+	depth, start := 0, 0
+	var commas []int
+	for i := 0; i < len(pattern); i++ {
+		switch pattern[i] {
+		case '\\':
+			i++
+		case '[':
+			// Braces and commas inside a character class are literal.
+			for j := i + 1; j < len(pattern); j++ {
+				if pattern[j] == '\\' {
+					j++
+				} else if pattern[j] == ']' {
+					i = j
+					break
+				}
+			}
+		case '{':
+			if depth == 0 {
+				start, commas = i, nil
+			}
+			depth++
+		case ',':
+			if depth == 1 {
+				commas = append(commas, i)
+			}
+		case '}':
+			if depth == 0 {
+				continue
+			}
+			depth--
+			if depth > 0 {
+				continue
+			}
+			bounds := append(append([]int{start}, commas...), i)
+			var out []string
+			for j := 1; j < len(bounds); j++ {
+				alt := pattern[:start] + pattern[bounds[j-1]+1:bounds[j]] + pattern[i+1:]
+				out = append(out, expandBraceAlternatives(alt)...)
+			}
+			return out
+		}
+	}
+	return []string{pattern}
+}
+
 // expandBaseItems validates path/paths fields on each entity (e.g. Label), expands glob
 // patterns in "paths" entries, and returns a flat list where every entity with
 // a file reference has only Path set (resolved to an absolute path). Entities
@@ -1978,6 +2059,14 @@ func expandBaseItems[T any, PT interface {
 				continue
 			}
 			if len(expanded) == 0 {
+				// A missing directory is almost always a typo; treating it as an
+				// empty list would delete every existing entity of this type. An
+				// existing empty directory is a legitimate placeholder (the
+				// `fleetctl new` scaffold globs over .gitkeep-only folders).
+				if err := checkGlobBaseDir(*baseItem.Paths, baseDir, entityType); err != nil {
+					errs = append(errs, err)
+					continue
+				}
 				opts.LogFn("[!] glob pattern %q matched no %s files\n", *baseItem.Paths, entityType)
 				continue
 			}
@@ -3058,6 +3147,13 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 			}
 			result.Software.FleetMaintainedApps = append(result.Software.FleetMaintainedApps, &resolved)
 		}
+	}
+	if duplicates := getDuplicateNames(
+		result.Software.FleetMaintainedApps, func(a *fleet.MaintainedAppSpec) string {
+			return a.Slug
+		},
+	); len(duplicates) > 0 {
+		multiError = multierror.Append(multiError, fmt.Errorf("duplicate fleet_maintained_apps slugs: %v", duplicates))
 	}
 	for _, teamLevelPackage := range software.Packages {
 		// A single item in Packages can result in multiple SoftwarePackageSpecs being generated
