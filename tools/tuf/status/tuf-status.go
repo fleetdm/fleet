@@ -55,6 +55,10 @@ var componentFileMap = map[string]map[string]string{
 	"escrowBuddy": {
 		"macos": "escrowBuddy.pkg",
 	},
+	"windows-sign-in": {
+		"windows":       "windows-sign-in.tar.gz",
+		"windows-arm64": "windows-sign-in.tar.gz",
+	},
 }
 
 func channelVersionCommand() *cli.Command {
@@ -85,7 +89,7 @@ func channelVersionCommand() *cli.Command {
 			&cli.StringSliceFlag{
 				Name:        "components",
 				EnvVars:     []string{"TUF_STATUS_COMPONENTS"},
-				Value:       cli.NewStringSlice("orbit", "desktop", "osqueryd", "swiftDialog", "escrowBuddy"),
+				Value:       cli.NewStringSlice("orbit", "desktop", "osqueryd", "swiftDialog", "escrowBuddy", "windows-sign-in"),
 				Destination: &components,
 				Usage:       "List of components",
 			},
@@ -154,7 +158,7 @@ func channelVersionCommand() *cli.Command {
 					Right:  true,
 				})
 				var rows [][]string
-				componentsInOrder := []string{"orbit", "desktop", "osqueryd", "swiftDialog", "escrowBuddy"}
+				componentsInOrder := []string{"orbit", "desktop", "osqueryd", "swiftDialog", "escrowBuddy", "windows-sign-in"}
 				setIfEmpty := func(m map[string]string, k string) string {
 					v := m[k]
 					if v == "" {
