@@ -39,6 +39,7 @@ func testEnrollmentIssuesOneCertificate(t *testing.T, s *integrationTestSuite) {
 		// "valid-serial" is the serial the mock providers report as assigned in Apple Business.
 		{purpose: "acme", hostIdentifier: "valid-serial", attestedSerial: "valid-serial"},
 		{purpose: "acme_renewal", hostIdentifier: "valid-serial", enrollmentID: new("device-channel-id"), attestedSerial: "valid-serial"},
+		{purpose: "acme_adue", hostIdentifier: "fleet-0123456789abcdef0123456789abcdef", enrollmentID: new("idp-account-uuid")},
 		{purpose: "acme", hostIdentifier: "unattested-serial", unattested: true},
 		{purpose: "acme_renewal", hostIdentifier: "unattested-serial", enrollmentID: new("device-channel-id"), unattested: true},
 	}
@@ -168,7 +169,13 @@ func testEnrollmentIssuesOneCertificate(t *testing.T, s *integrationTestSuite) {
 	}
 
 	t.Run("concurrent finalizes of one enrollment issue one certificate", func(t *testing.T) {
+		// acme_adue: nothing in its attestation ties it to one device
 		c := cases[0]
+		for _, cc := range cases {
+			if cc.purpose == "acme_adue" {
+				c = cc
+			}
+		}
 		enroll := s.newPurposeEnrollment(t, c.purpose, c.hostIdentifier, c.enrollmentID, c.unattested)
 
 		devices := make([]*device, 3)

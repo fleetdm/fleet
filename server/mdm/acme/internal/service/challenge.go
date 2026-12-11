@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/acme/internal/types"
 	"github.com/fxamacker/cbor/v2"
 )
@@ -195,19 +196,23 @@ func (s *Service) validateAppleDeviceAttestationStatement(ctx context.Context, e
 		return types.BadAttestationStatementError("Apple freshness nonce does not match challenge token")
 	}
 
-	if appleData.SerialNumber != enrollment.HostIdentifier {
+	// A User Enrollment attestation carries no serial, and the user's IdP sign-in authorized its enrollment, not Apple Business.
+	userEnrollment := fleet.AppleMDMCertPurpose(enrollment.Purpose) == fleet.AppleMDMCertPurposeACMEADUE
+	if !userEnrollment && appleData.SerialNumber != enrollment.HostIdentifier {
 		challenge.MarkInvalid()
 		return types.BadAttestationStatementError("Serial number in certificate does not match enrollment's host identifier")
 	}
 
-	enrolled, err := s.providers.IsDEPEnrolled(ctx, appleData.SerialNumber)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "checking DEP enrollment for serial number in attestation certificate")
-	}
+	if !userEnrollment {
+		enrolled, err := s.providers.IsDEPEnrolled(ctx, appleData.SerialNumber)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "checking DEP enrollment for serial number in attestation certificate")
+		}
 
-	if !enrolled {
-		challenge.MarkInvalid()
-		return types.BadAttestationStatementError("No DEP assignments found for serial number in certificate")
+		if !enrolled {
+			challenge.MarkInvalid()
+			return types.BadAttestationStatementError("No DEP assignments found for serial number in certificate")
+		}
 	}
 
 	// The attestation vouches for this key only; FinalizeOrder requires the CSR to carry it, so the

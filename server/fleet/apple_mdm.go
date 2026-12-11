@@ -2247,6 +2247,10 @@ const (
 	AppleMDMCertPurposeSCEPRenewal AppleMDMCertPurpose = "renewal"
 	AppleMDMCertPurposeACME        AppleMDMCertPurpose = "acme"
 	AppleMDMCertPurposeACMERenewal AppleMDMCertPurpose = "acme_renewal"
+	// AppleMDMCertPurposeACMEADUE is the ACME enrollment purpose for account-driven User Enrollment. Its attestation
+	// carries no serial, so it's for a random client identifier, with the IdP account as its enrollment ID, and its
+	// certificates are bound like adue ones.
+	AppleMDMCertPurposeACMEADUE AppleMDMCertPurpose = "acme_adue"
 )
 
 // AppleSCEPEnrollmentChallengeTTL is how long a challenge handed out in an enrollment profile is valid. Devices

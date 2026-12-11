@@ -174,11 +174,12 @@ func TestAccountDrivenEnrollmentRequireACME(t *testing.T) {
 		return nil, nil
 	}
 
-	t.Run("the profile, which carries a SCEP payload, is refused without using up the challenge", func(t *testing.T) {
+	t.Run("a device that can't get an ACME identity is refused without using up the challenge", func(t *testing.T) {
 		setRequireACMETestConfig(ds, requireACME)
 		ds.ConsumeADUEEnrollmentChallengeFuncInvoked = false
 
-		_, err := svc.GetMDMAppleAccountEnrollmentProfile(ctx, "ref")
+		// The ACME identity is covered by TestAccountDrivenEnrollmentACME.
+		_, err := svc.GetMDMAppleAccountEnrollmentProfile(ctx, "ref", false)
 		requireACMEOnlyError(t, err)
 		require.False(t, ds.ConsumeADUEEnrollmentChallengeFuncInvoked)
 	})
@@ -194,7 +195,7 @@ func TestAccountDrivenEnrollmentRequireACME(t *testing.T) {
 		setRequireACMETestConfig(ds, fleet.MDM{AppleRequireHardwareAttestation: true})
 		ds.ConsumeADUEEnrollmentChallengeFuncInvoked = false
 
-		_, err := svc.GetMDMAppleAccountEnrollmentProfile(ctx, "ref")
+		_, err := svc.GetMDMAppleAccountEnrollmentProfile(ctx, "ref", false)
 		require.Error(t, err)
 		requireNotACMEOnlyError(t, err)
 		require.True(t, ds.ConsumeADUEEnrollmentChallengeFuncInvoked)

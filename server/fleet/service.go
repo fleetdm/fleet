@@ -742,7 +742,8 @@ type Service interface {
 	SetAgentCheckInNotifier(notifier AgentCheckInNotifier)
 
 	// NewACMEEnrollment forwards to the ACME service module (see ACMEWriteService). Production wires the module into
-	// the renewal cron directly; integration tests reach it through the Fleet service.
+	// the renewal cron directly; the account-driven User Enrollment handler and integration tests reach it through the
+	// Fleet service.
 	NewACMEEnrollment(ctx context.Context, hostIdentifier string, purpose AppleMDMCertPurpose, enrollmentID *string, allowUnattested bool) (string, error)
 
 	// NewActivity creates the given activity on the datastore.
@@ -1025,7 +1026,8 @@ type Service interface {
 	GetMDMAppleEnrollmentProfileByToken(ctx context.Context, enrollmentToken string, enrollmentRef string, machineInfo *MDMAppleMachineInfo) (profile []byte, err error)
 
 	// GetMDMAppleEnrollmentProfileByToken returns the Apple account-driven user enrollment profile for a given enrollment reference.
-	GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enrollReference string) (profile []byte, err error)
+	// With SCEP blocked, it carries an attested ACME identity, or is refused unless acmeSupported.
+	GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enrollReference string, acmeSupported bool) (profile []byte, err error)
 	SkipAuth(ctx context.Context)
 
 	// ReconcileMDMAppleEnrollRef reconciles the enrollment reference for the

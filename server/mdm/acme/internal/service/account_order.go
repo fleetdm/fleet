@@ -246,6 +246,13 @@ func (s *Service) FinalizeOrder(ctx context.Context, enrollment *types.Enrollmen
 		}
 		extension.EnrollmentID = enrollment.EnrollmentID
 		extension.Serial = &enrollment.HostIdentifier
+	case fleet.AppleMDMCertPurposeACMEADUE:
+		if enrollment.EnrollmentID == nil || *enrollment.EnrollmentID == "" {
+			return nil, ctxerr.New(ctx, "acme_adue enrollment has no IdP account")
+		}
+		// bound like the adue SCEP identity it replaces, so check-in treats it the same
+		extension.Purpose = fleet.AppleMDMCertPurposeADUE
+		extension.IDPAccountUUID = enrollment.EnrollmentID
 	default:
 		return nil, ctxerr.New(ctx, fmt.Sprintf("unsupported ACME purpose: %s", enrollment.Purpose))
 	}

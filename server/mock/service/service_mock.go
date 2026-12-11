@@ -591,7 +591,7 @@ type AuthenticateMDMAppleDEPEnrollmentFunc func(ctx context.Context, enrollmentT
 
 type GetMDMAppleEnrollmentProfileByTokenFunc func(ctx context.Context, enrollmentToken string, enrollmentRef string, machineInfo *fleet.MDMAppleMachineInfo) (profile []byte, err error)
 
-type GetMDMAppleAccountEnrollmentProfileFunc func(ctx context.Context, enrollReference string) (profile []byte, err error)
+type GetMDMAppleAccountEnrollmentProfileFunc func(ctx context.Context, enrollReference string, acmeSupported bool) (profile []byte, err error)
 
 type SkipAuthFunc func(ctx context.Context)
 
@@ -4475,11 +4475,11 @@ func (s *Service) GetMDMAppleEnrollmentProfileByToken(ctx context.Context, enrol
 	return s.GetMDMAppleEnrollmentProfileByTokenFunc(ctx, enrollmentToken, enrollmentRef, machineInfo)
 }
 
-func (s *Service) GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enrollReference string) (profile []byte, err error) {
+func (s *Service) GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enrollReference string, acmeSupported bool) (profile []byte, err error) {
 	s.mu.Lock()
 	s.GetMDMAppleAccountEnrollmentProfileFuncInvoked = true
 	s.mu.Unlock()
-	return s.GetMDMAppleAccountEnrollmentProfileFunc(ctx, enrollReference)
+	return s.GetMDMAppleAccountEnrollmentProfileFunc(ctx, enrollReference, acmeSupported)
 }
 
 func (s *Service) SkipAuth(ctx context.Context) {

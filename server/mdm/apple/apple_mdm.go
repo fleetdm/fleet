@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -1529,14 +1530,14 @@ var enrollmentProfileMobileconfigTemplate = template.Must(template.New("").Funcs
 </dict>
 </plist>`))
 
-var accountDrivenUserEnrollmentProfileMobileconfigTemplate = template.Must(template.New("").Funcs(funcMap).Parse(`
+var accountDrivenUserEnrollmentProfileMobileconfigTemplate = template.Must(template.Must(acmePayloadTemplate.Clone()).Parse(`
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
 	<key>PayloadContent</key>
 	<array>
-		<dict>
+		{{ if .ACME }}{{ template "acmePayload" . }}{{ else }}<dict>
 			<key>PayloadContent</key>
 			<dict>
 				<key>Key Type</key>
@@ -1564,7 +1565,7 @@ var accountDrivenUserEnrollmentProfileMobileconfigTemplate = template.Must(templ
 			<string>BCA53F9D-5DD2-494D-98D3-0D0F20FF6BA1</string>
 			<key>PayloadVersion</key>
 			<integer>1</integer>
-		</dict>
+		</dict>{{ end }}
 		<dict>
 			<key>CheckOutWhenRemoved</key>
 			<true/>
@@ -1614,14 +1615,8 @@ var accountDrivenUserEnrollmentProfileMobileconfigTemplate = template.Must(templ
 </dict>
 </plist>`))
 
-var acmeEnrollmentProfileMobileconfigTemplate = template.Must(template.New("").Funcs(funcMap).Parse(`
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>PayloadContent</key>
-	<array>
-		<dict>
+// acmePayloadTemplate defines acmePayload, the ACME identity payload Fleet's ACME enrollment profiles share.
+var acmePayloadTemplate = template.Must(template.New("").Funcs(funcMap).Parse(`{{ define "acmePayload" }}<dict>
 			<key>Attest</key>
 			{{ if .Attest }}<true/>{{ else }}<false/>{{ end }}
 			<key>ClientIdentifier</key>
@@ -1654,7 +1649,16 @@ var acmeEnrollmentProfileMobileconfigTemplate = template.Must(template.New("").F
 					</array>
 				</array>
 			</array>
-		</dict>
+		</dict>{{ end }}`))
+
+var acmeEnrollmentProfileMobileconfigTemplate = template.Must(template.Must(acmePayloadTemplate.Clone()).Parse(`
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		{{ template "acmePayload" . }}
 		<dict>
 			<key>AccessRights</key>
 			<integer>{{ .AccessRights }}</integer>
@@ -1757,6 +1761,7 @@ func GenerateAccountDrivenEnrollmentProfileMobileconfig(orgName, fleetURL, scepC
 		ServerURL              string
 		AssignedManagedAppleID string
 		NewEnrollmentSubjectOU string
+		ACME                   bool
 	}{
 		Organization:           orgName,
 		SCEPURL:                scepURL,
@@ -1769,6 +1774,53 @@ func GenerateAccountDrivenEnrollmentProfileMobileconfig(orgName, fleetURL, scepC
 		return nil, fmt.Errorf("execute template: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// GenerateAccountDrivenACMEEnrollmentProfileMobileconfig is GenerateAccountDrivenEnrollmentProfileMobileconfig with an attested ACME identity from the enrollment acmeIdent in place of the SCEP one.
+func GenerateAccountDrivenACMEEnrollmentProfileMobileconfig(orgName, fleetURL, acmeIdent, clientIdentifier, topic, assignedManagedAppleID string) ([]byte, error) {
+	serverURL, err := ResolveAppleMDMURL(fleetURL)
+	if err != nil {
+		return nil, fmt.Errorf("resolve Apple MDM url: %w", err)
+	}
+	acmeURL, err := ResolveAppleACMEDirectoryURL(fleetURL, acmeIdent)
+	if err != nil {
+		return nil, err
+	}
+
+	var buf bytes.Buffer
+	if err := accountDrivenUserEnrollmentProfileMobileconfigTemplate.Execute(&buf, struct {
+		Organization           string
+		Topic                  string
+		ServerURL              string
+		AssignedManagedAppleID string
+		ACME                   bool
+		DirectoryURL           string
+		ClientIdentifier       string
+		NewEnrollmentSubjectOU string
+		ACMEKeyOptions
+	}{
+		Organization:           orgName,
+		Topic:                  topic,
+		ServerURL:              serverURL,
+		AssignedManagedAppleID: assignedManagedAppleID,
+		ACME:                   true,
+		DirectoryURL:           acmeURL,
+		ClientIdentifier:       clientIdentifier,
+		NewEnrollmentSubjectOU: newEnrollmentSubjectOU(true),
+		ACMEKeyOptions:         ACMEKeyAttested,
+	}); err != nil {
+		return nil, fmt.Errorf("execute template: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
+// NewACMEClientIdentifier returns a random ACME client identifier for an enrollment without a device identifier.
+func NewACMEClientIdentifier() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generating ACME client identifier: %w", err)
+	}
+	return "fleet-" + hex.EncodeToString(b), nil
 }
 
 // newEnrollmentSubjectOU returns the SCEP Subject OU marker for a fresh enrollment, or "" for a

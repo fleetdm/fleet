@@ -2356,8 +2356,16 @@ func mdmAppleAccountEnrollEndpoint(ctx context.Context, request any, svc fleet.S
 		return mdmAppleAccountEnrollResponse{mdmSSOUrl: mdmSSOUrl}, nil
 	}
 
+	osVersion := req.DeviceInfo.OSVersion
+	if osVersion == "" {
+		osVersion = apple_mdm.OSVersionFromBuild(req.DeviceInfo.Product, req.DeviceInfo.Version)
+	}
+	// Only iPhones, iPads and iPods get here, so an unknown family isn't worth logging. A device whose product or OS version can't be read can't attest.
+	acmeSupported, err := isACMESupported(ctx, slog.New(slog.DiscardHandler), req.DeviceInfo.Product, osVersion)
+	acmeSupported = acmeSupported && err == nil
+
 	// Fetch the enrollment reference
-	profile, err := svc.GetMDMAppleAccountEnrollmentProfile(ctx, *req.EnrollReference)
+	profile, err := svc.GetMDMAppleAccountEnrollmentProfile(ctx, *req.EnrollReference, acmeSupported)
 	if err != nil {
 		return mdmAppleEnrollResponse{Err: err}, nil
 	}
@@ -2376,7 +2384,7 @@ func (svc *Service) GetMDMAccountDrivenEnrollmentSSOURL(ctx context.Context, enr
 	return "", fleet.ErrMissingLicense
 }
 
-func (svc *Service) GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enrollRef string) (profile []byte, err error) {
+func (svc *Service) GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enrollRef string, acmeSupported bool) (profile []byte, err error) {
 	// skipauth: No authorization check needed due to implementation returning
 	// only license error.
 	svc.authz.SkipAuthorization(ctx)

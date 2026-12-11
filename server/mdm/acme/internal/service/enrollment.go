@@ -20,6 +20,10 @@ func (s *Service) NewACMEEnrollment(ctx context.Context, hostIdentifier string, 
 		if enrollmentID != nil {
 			return "", ctxerr.New(ctx, "an acme enrollment can't carry an enrollment ID")
 		}
+	case fleet.AppleMDMCertPurposeACMEADUE:
+		if enrollmentID == nil || *enrollmentID == "" {
+			return "", ctxerr.New(ctx, "an acme_adue enrollment requires the IdP account as its enrollment ID")
+		}
 	case fleet.AppleMDMCertPurposeACMERenewal:
 		if enrollmentID == nil || *enrollmentID == "" {
 			return "", ctxerr.New(ctx, "an acme_renewal enrollment requires an enrollment ID")
