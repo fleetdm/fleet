@@ -206,7 +206,7 @@ func TestRequestTimesOut(t *testing.T) {
 // A caller that never closes stdin gets the timeout response rather than a read that never ends.
 func TestRequestTimesOutWhileReadingStdin(t *testing.T) {
 	stdin, stdinWriter := io.Pipe()
-	t.Cleanup(func() { stdinWriter.Close() })
+	t.Cleanup(func() { _ = stdinWriter.Close() })
 	go func() {
 		_, _ = stdinWriter.Write([]byte(`{"kind": "profile", "platform": "windows", "instructions": "Turn off the camera"}`))
 	}()
