@@ -565,6 +565,11 @@ module.exports.custom = {
   // renderInstanceSesSecretId: '…',
   // renderInstanceSesSecretKey: '…',
 
+  // Static egress proxy for requests sent to customers' Fleet servers (Vanta integration, Google conditional access).
+  // > When set, `sails.helpers.sendRequestToFleetInstance()` sends requests through this forward proxy, so they reach
+  // > customers' Fleet servers from fixed IP addresses. When not set, requests are sent directly.
+  // fleetInstanceEgressProxyUrl: 'http://username:password@proxy.example.com:9293',
+
   // Microsoft compliance proxy
   // compliancePartnerClientId: '…',
   // compliancePartnerClientSecret: '…',

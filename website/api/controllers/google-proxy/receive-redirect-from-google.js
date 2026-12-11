@@ -114,7 +114,7 @@ module.exports = {
 
     // Google returns no names until the user signs in to Gmail on this device. An empty list is sent as-is, and the
     // Fleet server answers with `not_found`.
-    let registerResponse = await sails.helpers.http.sendHttpRequest.with({
+    let registerResponse = await sails.helpers.sendRequestToFleetInstance.with({
       method: 'POST',
       url: `${informationAboutThisCustomer.fleetInstanceUrl}/api/v1/fleet/google_conditional_access/register`,
       headers: {
@@ -133,7 +133,7 @@ module.exports = {
 
     let registrationResult;
     try {
-      registrationResult = JSON.parse(registerResponse.body).result;
+      registrationResult = registerResponse.result;
     } catch(unusedErr) {
       return errorPageUrl;
     }
