@@ -10,7 +10,7 @@
       "installer_url": "https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.34/AutoHotkey_2.0.34_setup.exe",
       "install_script_ref": "2fa23b57",
       "uninstall_script_ref": "7e9e7f50",
-      "sha256": "68f4de71e14841972faa9589fd1b9666eaf1d6922a80e9ee11e2c678728351a6",
+      "sha256": "80fef4ecee94f04942445292c4d44089fd0a02810d7e33158b893027cdafd31a",
       "default_categories": [
         "Developer tools"
       ]
