@@ -41,6 +41,16 @@ const AgentWSMessageTypeOrbitConfig = "orbit/config"
 // its next poll.
 const AgentWSMessageTypeOsqueryConfig = "osquery/config"
 
+// AgentWSMessageTypeDesktop tells the agent the host's Fleet Desktop summary
+// (GET /api/fleet/device/{token}/desktop) may have changed. Orbit relays it to
+// Fleet Desktop, which fetches the summary instead of waiting for its next
+// poll.
+const AgentWSMessageTypeDesktop = "desktop"
+
+// The reason for a desktop notification is AgentWSReasonPolicy: a policy
+// result changed whether the host fails it. Settings shown by Fleet Desktop
+// aren't notified: they reach it on its fallback poll.
+
 // Reasons for an orbit/config notification.
 const (
 	AgentWSReasonActivity       = "activity"        // a script, software install or uninstall was activated
@@ -130,4 +140,6 @@ type AgentCheckInNotifier interface {
 	// NotifyOsqueryConfigScope tells every host in scope to fetch its osquery
 	// config. Receiving instances pace the resulting fetches.
 	NotifyOsqueryConfigScope(ctx context.Context, scope AgentNotificationScope, reason string) error
+	// NotifyDesktopHosts tells the given hosts to refresh Fleet Desktop.
+	NotifyDesktopHosts(ctx context.Context, hostIDs []uint, reason string) error
 }

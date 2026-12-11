@@ -130,6 +130,7 @@ module.exports.custom = {
     'docs/01-Using-Fleet/standard-query-library/standard-query-library.yml': 'noahtalerman', //« Built-in queries
     'docs/get-started/faq': 'zayhanlon',
     'docs/solutions': 'ddribeiro',
+    'docs/integrations.yml': 'allenhouchins', //« Integrations directory on fleetdm.com/integrations. Not a required reviewer (no CODEOWNERS owners).
     'docs/solutions/cis': 'sharon-fdm',//« Built-in queries  (built-in policies for CIS benchmarks)  -- FYI: On 2023-07-15, we changed this so that Sharon, Lucas, and Rachel are all maintainers, but where there is a single DRI who is automatically requested approval from.
 
     // Fleet's internal IT and security (+dogfooding)
@@ -253,6 +254,7 @@ module.exports.custom = {
     '/docs/get-started/faq': ['rynsatterlee', 'ddribeiro', 'zayhanlon'],
     'docs/solutions': ['ddribeiro', 'allenhouchins'],
     'docs/mdm-commands.yml': ['mikermcneil', 'noahtalerman'],// (MDM commands library on fleetdm.com/mdm-commands)
+    'docs/integrations.yml': ['allenhouchins', 'eashaw'],// (Integrations directory on fleetdm.com/integrations)
     'docs/API/rest-api.md': ['rachaelshaw', 'noahtalerman', 'lukeheath'],// (REST API reference)
     'schema': ['eashaw', 'lukeheath'],// (Osquery table schema)
     'docs/solutions/cis': ['lukeheath', 'sharon-fdm', 'lucasmrod', 'rachelElysia', 'rachaelshaw', 'noahtalerman'],

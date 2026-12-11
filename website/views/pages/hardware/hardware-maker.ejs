@@ -1,0 +1,80 @@
+<div id="hardware-maker" v-cloak>
+
+  <div purpose="hero">
+    <div purpose="hero-content">
+      <p purpose="breadcrumbs"><a href="/hardware">Hardware</a> / <%= maker.name %></p>
+      <div purpose="hero-row">
+        <div purpose="hero-text">
+          <h1><%= maker.name %></h1>
+          <% if (maker.description) { %><p purpose="hero-intro"><%= maker.description %></p><% } %>
+        </div>
+        <div purpose="logo-card">
+          <% if (logoUrl) { %><img src="<%= logoUrl %>" alt="<%= maker.name %>"><% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div purpose="page-container">
+    <div purpose="page-content">
+
+      <div purpose="product-lines">
+        <h2><%= maker.name %> devices by type</h2>
+        <% for (let productLineGroup of productLineGroups) { %>
+        <div purpose="group">
+          <h3><% if (productLineGroup.formFactorUrl) { %><a href="<%= productLineGroup.formFactorUrl %>"><%= productLineGroup.heading %></a><% } else { %><%= productLineGroup.heading %><% } %></h3>
+          <% if (productLineGroup.intro) { %><p purpose="group-intro"><%= productLineGroup.intro %></p><% } %>
+          <div purpose="cards">
+            <% for (let productLineCard of productLineGroup.productLineCards) { %>
+            <a purpose="card" href="<%= productLineCard.url %>">
+              <div purpose="card-frame"><% if (productLineCard.drawingUrl) { %><img purpose="card-drawing" src="<%= productLineCard.drawingUrl %>" alt=""><% } %></div>
+              <span purpose="card-text">
+                <span purpose="card-name"><%= productLineCard.name %></span>
+                <span purpose="card-meta"><%= productLineCard.models.length > 3 ? productLineCard.models.length + ' models' : productLineCard.models.join(', ') %></span>
+                <span purpose="card-meta"><%= productLineCard.operatingSystems.join(', ') %></span>
+              </span>
+            </a>
+            <% } %>
+          </div>
+        </div>
+        <% } %>
+      </div>
+
+      <%
+        let hasManagementToolsOtherThanFleet = managementTools.length > 1;
+        let makerToolsAreTheOnlyOption = !hasManagementToolsOtherThanFleet && makerTools.length > 0;
+      %>
+      <div purpose="management">
+        <div purpose="section-heading">
+          <h2>How <%= maker.name %> devices are managed</h2>
+          <% if (hasManagementToolsOtherThanFleet) { %>
+          <p>These device management tools work with <%= maker.name %> devices.<% if (makerTools.length) { %> <%= maker.name %> also makes its own tools for setting them up and keeping them updated.<% } %></p>
+          <% } else if (makerToolsAreTheOnlyOption) { %>
+          <p>Device management tools don't manage <%= maker.name %> devices. You add, update, and monitor them in <%= makerTools.join(', ') %>.</p>
+          <% } %>
+        </div>
+        <div purpose="tiles-group">
+          <%- partial('../../partials/hardware-tools.partial.ejs', { managementTools, makerTools }) %>
+        </div>
+      </div>
+
+      <% if (otherMakers.length) { %>
+      <div purpose="related-makers">
+        <h3><%= otherMakersHeading %></h3>
+        <p purpose="link-row"><% for (let otherMaker of otherMakers) { %><a href="<%= otherMaker.url %>"><%= otherMaker.name %></a><% } %></p>
+      </div>
+      <% } %>
+
+      <div purpose="bottom-cta">
+        <div purpose="section-heading">
+          <h2>Manage <%= maker.name %> devices with Fleet</h2>
+          <p>Fleet is open-source device management for macOS, Windows, Linux, ChromeOS, iOS, iPadOS, and Android.</p>
+        </div>
+        <a class="btn btn-primary btn-sm" href="/contact?talkToUs">Get a demo</a>
+      </div>
+
+    </div>
+  </div>
+  <cloud-city></cloud-city>
+</div>
+<%- /* Expose server-rendered data as window.SAILS_LOCALS :: */ exposeLocalsToBrowser() %>
