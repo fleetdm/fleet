@@ -355,6 +355,12 @@ software:
       self_service: true
       categories:
         - Productivity
+    - app_store_id: "6834086025" # Spot Pointer
+      display_name: "Spot Pointer"
+      platform: darwin
+      self_service: true
+      categories:
+        - Productivity
   fleet_maintained_apps:
     # macOS apps
     - slug: 1password/darwin # 1Password for macOS
