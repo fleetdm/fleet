@@ -608,7 +608,7 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 				h := newHarness(t)
 				h.toSignIn()
 				h.step()
-				require.False(t, h.runner.OsqueryMayStart(), "no answer from Fleet yet")
+				require.False(t, h.runner.FleetWorkMayRun(), "no answer from Fleet yet")
 
 				// The setup account is retired, so taking the gate down would leave nobody able to sign in.
 				tc.tell(h)
@@ -620,7 +620,7 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 				require.True(t, h.viewConfig().Waiting)
 				require.Equal(t, statusWaiting, h.signInState().Status)
 				require.False(t, h.runner.SignInScreenReleased())
-				require.False(t, h.runner.OsqueryMayStart(), "osquery enrolling first would keep Fleet from holding the host")
+				require.False(t, h.runner.FleetWorkMayRun(), "osquery enrolling first would keep Fleet from holding the host")
 				require.False(t, h.sys.removed)
 				require.Zero(t, h.sys.bindCalls, "Fleet would refuse the enrollment")
 				require.Zero(t, h.restarts)
@@ -655,7 +655,7 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 				h.step()
 				require.Equal(t, PhaseDone, h.phase())
 				require.True(t, h.runner.SignInScreenReleased())
-				require.True(t, h.runner.OsqueryMayStart())
+				require.True(t, h.runner.FleetWorkMayRun())
 				require.True(t, h.step())
 				require.True(t, h.sys.removed)
 			})
@@ -686,8 +686,8 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 				require.Equal(t, signInURL, h.viewConfig().URL)
 				require.Equal(t, statusSignIn, h.signInState().Status)
 				require.False(t, h.viewConfig().Waiting)
-				require.True(t, h.runner.OsqueryMayStart())
-				require.True(t, h.newRunner().OsqueryMayStart(), "after a restart too")
+				require.True(t, h.runner.FleetWorkMayRun())
+				require.True(t, h.newRunner().FleetWorkMayRun(), "after a restart too")
 			})
 
 			t.Run("Ctrl+Shift+X", func(t *testing.T) {
@@ -696,7 +696,7 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 				h.step()
 				require.Equal(t, PhaseDone, h.phase())
 				require.True(t, h.runner.SignInScreenReleased())
-				require.True(t, h.runner.OsqueryMayStart())
+				require.True(t, h.runner.FleetWorkMayRun())
 				require.True(t, h.step(), "finished without moving the enrollment, which Fleet would refuse")
 				require.True(t, h.sys.removed)
 				require.Empty(t, h.client.results)
@@ -1382,7 +1382,7 @@ func TestRunnerRestartResumes(t *testing.T) {
 		h.step()
 		h.step()
 		require.NotEqual(t, PhaseSignIn, h.phase())
-		require.True(t, h.runner.OsqueryMayStart())
+		require.True(t, h.runner.FleetWorkMayRun())
 	})
 
 	t.Run("windows setup", func(t *testing.T) {
