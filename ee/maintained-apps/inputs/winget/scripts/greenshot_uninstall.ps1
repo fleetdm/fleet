@@ -2,7 +2,8 @@
 
 $displayNameLike = "Greenshot *"
 $publisher = "Greenshot"
-$installDir = "${env:ProgramFiles(x86)}\Greenshot\"
+# 64-bit mode on x64 installs to Program Files; ARM64 gets Program Files (x86).
+$installDirs = @("$env:ProgramFiles\Greenshot\", "${env:ProgramFiles(x86)}\Greenshot\")
 $uninstallArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 $removalTimeoutSeconds = 300
 
@@ -10,6 +11,11 @@ $uninstallKeys = @(
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
+
+function Test-InstallDirPath($path) {
+    foreach ($dir in $installDirs) { if ($path -like "$dir*") { return $true } }
+    return $false
+}
 
 function Get-AppEntry {
     Get-ItemProperty -Path $uninstallKeys -ErrorAction SilentlyContinue |
@@ -25,10 +31,11 @@ try {
         Exit 0
     }
 
-    # The uninstaller can't remove files a running copy holds.
-    Get-Process -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and $_.Path -like "$installDir*" } |
-        Stop-Process -Force -ErrorAction SilentlyContinue
+    # The uninstaller exits 1 while any copy of Greenshot is running.
+    $running = @(Get-Process -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and (Test-InstallDirPath $_.Path) })
+    $running | Stop-Process -Force -ErrorAction SilentlyContinue
+    $running | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
 
     # Remove every registered copy, in case older releases sit side by side.
     # Each pass removes one entry or exits, so this loop ends.

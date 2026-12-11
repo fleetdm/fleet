@@ -8,7 +8,8 @@ $exeFilePath = "${env:INSTALLER_PATH}"
 
 $displayNameLike = "Greenshot *"
 $publisher = "Greenshot"
-$installDir = "${env:ProgramFiles(x86)}\Greenshot\"
+# 64-bit mode on x64 installs to Program Files; ARM64 gets Program Files (x86).
+$installDirs = @("$env:ProgramFiles\Greenshot\", "${env:ProgramFiles(x86)}\Greenshot\")
 $installArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /ALLUSERS'
 
 $installTimeoutSeconds = 600
@@ -18,6 +19,11 @@ $uninstallKeys = @(
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
+
+function Test-InstallDirPath($path) {
+    foreach ($dir in $installDirs) { if ($path -like "$dir*") { return $true } }
+    return $false
+}
 
 function Get-AppEntries {
     Get-ItemProperty -Path $uninstallKeys -ErrorAction SilentlyContinue |
@@ -35,7 +41,7 @@ try {
     # Setup can't replace files a running copy holds, and can't close another
     # user's session from SYSTEM, so stop the app first.
     Get-Process -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and $_.Path -like "$installDir*" } |
+        Where-Object { $_.Path -and (Test-InstallDirPath $_.Path) } |
         Stop-Process -Force -ErrorAction SilentlyContinue
 
     # A stopped installer must not pass on a version that was already installed.
@@ -77,7 +83,7 @@ try {
     # as SYSTEM, where it keeps the app looking open, so stop it.
     Start-Sleep -Seconds 5
     Get-Process -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and $_.Path -like "$installDir*" -and $_.SessionId -eq 0 } |
+        Where-Object { $_.Path -and (Test-InstallDirPath $_.Path) -and $_.SessionId -eq 0 } |
         Stop-Process -Force -ErrorAction SilentlyContinue
 
     if ($killed -or $null -eq $exitCode) {
