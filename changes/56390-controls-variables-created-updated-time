@@ -1,0 +1,1 @@
+- Fixed the Created and Updated times wrapping onto several lines and the row actions being cut off on Controls > Variables on laptop-width screens.

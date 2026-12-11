@@ -3,6 +3,42 @@
   margin-top: $gap-page-component; // Required as these Tabs don't use TabPanel
 }
 
+.global-variables,
+.custom-host-vitals-tab {
+  .data-table-block .data-table thead th.actions__header {
+    width: 0;
+  }
+
+  .data-table-block .data-table tbody td {
+    &.name__cell .tooltip-truncated-cell,
+    &.id__cell .tooltip-truncated-cell {
+      display: grid;
+      grid-template-columns: minmax(0, max-content);
+    }
+
+    &.created_at__cell,
+    &.updated_at__cell {
+      white-space: nowrap;
+    }
+  }
+}
+
+// Users copy the variable, so where there's room a short one stays whole and
+// Name absorbs the squeeze. Narrower tables can't fit both, so both truncate.
+@media (min-width: $medium-width) {
+  .global-variables .data-table-block .data-table tbody td.id__cell {
+    // Fits the variable for a name of about 10 characters.
+    min-width: 212px;
+  }
+
+  // A host vital variable is always short ($FLEET_HOST_VITAL_<id>).
+  .custom-host-vitals-tab .data-table-block .data-table tbody td.id__cell {
+    .tooltip-truncated-cell {
+      display: flex;
+    }
+  }
+}
+
 .global-variables {
   @include vertical-card-layout;
 
