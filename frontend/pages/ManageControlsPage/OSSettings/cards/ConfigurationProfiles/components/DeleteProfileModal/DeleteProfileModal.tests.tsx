@@ -51,10 +51,13 @@ describe("DeleteProfileModal", () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
-  it("deletes on Enter for non-Windows profiles", async () => {
+  it("deletes on Enter from the focused Delete button for non-Windows profiles", async () => {
     const onDelete = jest.fn();
     const { user } = renderModal("darwin", onDelete);
 
+    // Modal's initial focus lands on the header Close button; Tab to Delete
+    // so native Enter activation runs the destructive action.
+    screen.getByRole("button", { name: "Delete" }).focus();
     await user.keyboard("{Enter}");
 
     expect(onDelete).toHaveBeenCalledTimes(1);
