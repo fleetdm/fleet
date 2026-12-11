@@ -108,7 +108,7 @@ func TestConnectionStatus(t *testing.T) {
 	p, _ := newTestRelay(t, http.StatusNotFound, `{"error":"unknown_connection"}`)
 	_, err := p.ConnectionStatus(t.Context(), origin, "s3cret")
 	require.True(t, fleet.IsNotFound(err), "%v", err)
-	require.Equal(t, RelayErrorUnknownConnection, RelayErrorCode(err))
+	require.Equal(t, RelayErrorUnknownConnection, RelayErrorCodeOf(err))
 
 	// A 404 that isn't the relay's own answer says nothing about the connection.
 	for _, response := range []string{"Not Found", `{"error":"invalid_request"}`} {
@@ -138,7 +138,7 @@ func TestConnectionCallsRequireSecret(t *testing.T) {
 func TestRelayErrorCodes(t *testing.T) {
 	p, _ := newTestRelay(t, http.StatusNotFound, `{"error":"unknown_connection"}`)
 	err := p.FinishConnection(t.Context(), origin, "C02cajzvg", "s3cret", "signed.request.here")
-	require.Equal(t, RelayErrorUnknownConnection, RelayErrorCode(err))
+	require.Equal(t, RelayErrorUnknownConnection, RelayErrorCodeOf(err))
 	se, ok := errors.AsType[*RelayStatusError](err)
 	require.True(t, ok, "%v", err)
 	require.Equal(t, http.StatusNotFound, se.StatusCode())
@@ -149,8 +149,8 @@ func TestRelayErrorCodes(t *testing.T) {
 	p, _ = newTestRelay(t, http.StatusBadGateway, "<html>proxy error</html>")
 	_, err = p.StartConnection(t.Context(), origin, "C02cajzvg")
 	require.Error(t, err)
-	require.Empty(t, RelayErrorCode(err))
-	require.Empty(t, RelayErrorCode(errors.New("not a relay error")))
+	require.Empty(t, RelayErrorCodeOf(err))
+	require.Empty(t, RelayErrorCodeOf(errors.New("not a relay error")))
 }
 
 func TestDeregister(t *testing.T) {
