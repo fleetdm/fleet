@@ -24,7 +24,7 @@ import (
 
 var mdmConfigProfilesAllowedOrderKeys = common_mysql.OrderKeyAllowlist{
 	"profile_uuid": "profile_uuid",
-	"team_id":      "team_id",
+	"fleet_id":     "team_id",
 	"name":         "name",
 	"platform":     "platform",
 	"identifier":   "identifier",
@@ -54,15 +54,8 @@ END AS platform
 	return p, nil
 }
 
-// getMDMCommandsSubqueries returns the Apple, Windows, and Android command-list
-// sub-statements separately. The caller is responsible for wrapping each
-// branch with the per-branch pagination (team filter, request_type filter,
-// cursor predicate, ORDER BY, inner LIMIT) before merging them with
-// UNION ALL. Paginating inside each branch keeps work per branch at
-// O(page_size) instead of O(total commands).
-//
-// These subqueries are only used for the all-hosts listing; host-scoped
-// requests go through listMDMCommandsByHostIdentifier instead.
+// getMDMCommandsSubqueries returns the Apple, Windows, and Android command sub-statements that
+// getCombinedMDMCommandsQuery merges for single-command lookups.
 func getMDMCommandsSubqueries() (appleStmt, windowsStmt, androidStmt string) {
 	// Apple branch joins the underlying nano_* tables directly instead of
 	// going through the nano_view_queue VIEW. The view bakes
@@ -154,7 +147,7 @@ WHERE TRUE
 }
 
 // mdmCommandsOrderAllowlist is the closed set of order_key values accepted
-// by GET /api/v1/fleet/commands and GET /api/v1/fleet/mdm/commands.
+// by GET /api/v1/fleet/commands.
 var mdmCommandsOrderAllowlist = common_mysql.OrderKeyAllowlist{
 	"host_uuid":    "host_uuid",
 	"command_uuid": "command_uuid",
@@ -165,10 +158,8 @@ var mdmCommandsOrderAllowlist = common_mysql.OrderKeyAllowlist{
 	"name":         "name",
 }
 
-// getCombinedMDMCommandsQuery returns the legacy combined statement
-// (Apple UNION ALL Windows) ending in `WHERE `. Used by getMDMCommand for
-// single-command lookups; the list-commands path builds its own form
-// (see getMDMCommandsSubqueries).
+// getCombinedMDMCommandsQuery returns the combined statement (Apple UNION ALL Windows UNION ALL
+// Android) ending in `WHERE `. Used by getMDMCommand for single-command lookups.
 func getCombinedMDMCommandsQuery() string {
 	appleStmt, windowsStmt, androidStmt := getMDMCommandsSubqueries()
 	return fmt.Sprintf(
@@ -185,96 +176,11 @@ func (ds *Datastore) ListMDMCommands(
 	if listOpts == nil || listOpts.PerPage == 0 {
 		return nil, nil, nil, ctxerr.Wrap(ctx, errors.New("ListMDMCommands requires listOpts.PerPage > 0"))
 	}
-	if listOpts.Filters.HostIdentifier != "" {
-		// separate codepath for more performant query by host identifier
-		return ds.listMDMCommandsByHostIdentifier(ctx, tmFilter, listOpts)
-	}
-
-	if listOpts.OrderKey == "" {
-		listOpts.OrderKey = "updated_at"
-		listOpts.OrderDirection = fleet.OrderDescending
-	}
-
-	appleStmt, windowsStmt, androidStmt := getMDMCommandsSubqueries()
-
-	// Per-branch pagination: without this, the UNION ALL would materialize every command on
-	// both sides before pagination, which times out at scale (#44170).
-	innerOpts := listOpts.ListOptions
-	// For page-based pagination, inner LIMIT = page*per_page + per_page;
-	// the secure helper adds +1 because IncludeMetadata is true. For
-	// cursor-based pagination (After != ""), the helper ignores Page, so
-	// don't inflate the inner LIMIT (per_page+1 is sufficient). Inner
-	// Page=0 suppresses the inner OFFSET; the outer wrapper handles
-	// offset slicing.
-	if innerOpts.After == "" {
-		innerOpts.PerPage = innerOpts.PerPage*innerOpts.Page + innerOpts.PerPage
-	}
-	innerOpts.Page = 0
-	innerOpts.IncludeMetadata = true
-
-	paginateBranch := func(branch string, params []any) (string, []any, error) {
-		wrapped := fmt.Sprintf("SELECT * FROM (%s) AS branch WHERE ", branch)
-		wrapped += ds.whereFilterHostsByTeams(tmFilter, "branch")
-		wrapped, params = addRequestTypeFilter(wrapped, &listOpts.Filters, params)
-		return appendListOptionsWithCursorToSQLSecure(wrapped, params, &innerOpts, mdmCommandsOrderAllowlist)
-	}
-
-	// Each branch needs its own params slice; sqlx.SelectContext binds
-	// placeholders left-to-right across the merged statement.
-	var appleParams, windowsParams, androidParams []any
-	var err error
-	if appleStmt, appleParams, err = paginateBranch(appleStmt, appleParams); err != nil {
-		return nil, nil, nil, ctxerr.Wrap(ctx, err, "paginate apple commands branch")
-	}
-	if windowsStmt, windowsParams, err = paginateBranch(windowsStmt, windowsParams); err != nil {
-		return nil, nil, nil, ctxerr.Wrap(ctx, err, "paginate windows commands branch")
-	}
-	if androidStmt, androidParams, err = paginateBranch(androidStmt, androidParams); err != nil {
-		return nil, nil, nil, ctxerr.Wrap(ctx, err, "paginate android commands branch")
-	}
-
-	mergedStmt := fmt.Sprintf(
-		"SELECT * FROM ((%s) UNION ALL (%s) UNION ALL (%s)) AS combined_commands",
-		appleStmt, windowsStmt, androidStmt,
-	)
-	mergedParams := append([]any{}, appleParams...)
-	mergedParams = append(mergedParams, windowsParams...)
-	mergedParams = append(mergedParams, androidParams...)
-
-	// Outer pagination: ORDER BY + LIMIT + OFFSET only. The cursor
-	// predicate is already applied inside each branch, so clear After
-	// here. If the original request used cursor pagination, also clear
-	// Page so the outer query does not apply an OFFSET on top of the
-	// per-branch cursor filtering.
-	outerOpts := listOpts.ListOptions
-	if outerOpts.After != "" {
-		outerOpts.After = ""
-		outerOpts.Page = 0
-	}
-	mergedStmt, mergedParams, err = appendListOptionsWithCursorToSQLSecure(mergedStmt, mergedParams, &outerOpts, mdmCommandsOrderAllowlist)
-	if err != nil {
-		return nil, nil, nil, ctxerr.Wrap(ctx, err, "merge mdm commands pagination")
-	}
-
-	var results []*fleet.MDMCommand
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &results, mergedStmt, mergedParams...); err != nil {
-		return nil, nil, nil, ctxerr.Wrap(ctx, err, "list commands")
-	}
-
-	var metaData *fleet.PaginationMetadata
-	if listOpts.IncludeMetadata {
-		metaData = &fleet.PaginationMetadata{HasPreviousResults: listOpts.Page > 0}
-		if len(results) > int(listOpts.PerPage) { //nolint:gosec // dismiss G115
-			metaData.HasNextResults = true
-			results = results[:len(results)-1]
-		}
-	}
-	return results, nil, metaData, nil
+	return ds.listMDMCommandsByHostIdentifier(ctx, tmFilter, listOpts)
 }
 
-// listMDMCommandsByHostIdentifier retrieves MDM commands by host identifier. It is implemented as a
-// distinct code path to optimize the query for use cases where a client may be polling for the
-// status of commands for a specific host.
+// listMDMCommandsByHostIdentifier retrieves MDM commands by host identifier, optimized for clients
+// polling for the status of a host's commands.
 //
 // TODO: Additional optimizations not implemented yet:
 //   - restrict ordering by date to a new sorted index (probably `nano_enrollment_queue (id,
@@ -325,8 +231,8 @@ WHERE ` + whereTeam
 	case err != nil:
 		return nil, nil, nil, ctxerr.Wrap(ctx, err, "get host by identifier for mdm")
 	case len(dest) == 0:
-		// TODO: should we return an empty slice or an error?
-		return []*fleet.MDMCommand{}, nil, nil, nil
+		// The lookup is filtered by team, so a host the caller can't see is not found too.
+		return nil, nil, nil, ctxerr.Wrap(ctx, notFound("Host").WithName(identifier))
 	case len(dest) > 1:
 		// TODO: how should we handle this unexpected case?
 		ds.logger.DebugContext(
@@ -339,7 +245,7 @@ WHERE ` + whereTeam
 		for _, h := range dest {
 			if !fleet.ClassicMDMSupported(h.Platform) && !fleet.IsAndroidPlatform(h.Platform) || h.Platform == "windows" {
 				return nil, nil, nil, &fleet.BadRequestError{
-					Message: `Currently, "command_status" filter is only available for macOS, iOS, iPadOS, and Android hosts.`,
+					Message: `Currently, "command_status" filter is only available for macOS, iOS, iPadOS, tvOS, and Android hosts.`,
 				}
 			}
 		}
@@ -358,8 +264,8 @@ WHERE ` + whereTeam
 			// TODO: how should we handle this unexpected case?
 			ds.logger.DebugContext(
 				ctx, "list mdm commands: multiple hosts found for identifier",
-				"keeping", fmt.Sprintf("id: %d uuid: %s serial: %s hostname: %s platform: %s team: %+v", h.ID, h.UUID, h.HardwareSerial, h.Hostname, h.Platform, h.TeamID),
-				"skipping", fmt.Sprintf("id: %d uuid: %s serial: %s hostname: %s platform: %s team: %+v", prev.ID, prev.UUID, prev.HardwareSerial, prev.Hostname, prev.Platform, prev.TeamID),
+				"keeping", fmt.Sprintf("id: %d uuid: %s serial: %s hostname: %s platform: %s fleet: %+v", h.ID, h.UUID, h.HardwareSerial, h.Hostname, h.Platform, h.TeamID),
+				"skipping", fmt.Sprintf("id: %d uuid: %s serial: %s hostname: %s platform: %s fleet: %+v", prev.ID, prev.UUID, prev.HardwareSerial, prev.Hostname, prev.Platform, prev.TeamID),
 			)
 		}
 		byUUID[h.UUID] = h
@@ -367,7 +273,10 @@ WHERE ` + whereTeam
 		case fleet.ClassicMDMPlatform(h.Platform) == "darwin":
 			appleUUIDs = append(appleUUIDs, h.UUID)
 		case fleet.ClassicMDMPlatform(h.Platform) == "windows":
-			winUUIDs = append(winUUIDs, h.UUID)
+			// An unlinked Windows enrollment has host_uuid = '', which a blank UUID matches.
+			if !isBlankHostUUID(h.UUID) {
+				winUUIDs = append(winUUIDs, h.UUID)
+			}
 		case fleet.IsAndroidPlatform(h.Platform):
 			androidUUIDs = append(androidUUIDs, h.UUID)
 		}
@@ -539,7 +448,11 @@ WHERE c.host_uuid IN (?)`
 		params = append(params, androidParams...)
 	}
 	if len(branches) == 0 {
-		return []*fleet.MDMCommand{}, nil, nil, nil
+		var metaData *fleet.PaginationMetadata
+		if listOpts.IncludeMetadata {
+			metaData = &fleet.PaginationMetadata{HasPreviousResults: listOpts.Page > 0}
+		}
+		return []*fleet.MDMCommand{}, nil, metaData, nil
 	}
 
 	unionAll := strings.Join(branches, " UNION ALL ")
@@ -706,7 +619,7 @@ SELECT 'w', name, checksum FROM mdm_windows_configuration_profiles WHERE team_id
 func (ds *Datastore) BatchSetMDMProfiles(ctx context.Context, tmID *uint, macProfiles []*fleet.MDMAppleConfigProfile,
 	winProfiles []*fleet.MDMWindowsConfigProfile, macDeclarations []*fleet.MDMAppleDeclaration, androidProfiles []*fleet.MDMAndroidConfigProfile, profilesVariablesByIdentifier []fleet.MDMProfileIdentifierFleetVariables,
 ) (updates fleet.MDMProfilesUpdates, err error) {
-	var windowsRollupHostUUIDs []string
+	var windowsRollupHostUUIDs, appleDeclRollupHostUUIDs []string
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		var err error
 		// Pass profilesVariablesByIdentifier to Windows profiles to save variable associations
@@ -719,7 +632,7 @@ func (ds *Datastore) BatchSetMDMProfiles(ctx context.Context, tmID *uint, macPro
 			return ctxerr.Wrap(ctx, err, "batch set apple profiles")
 		}
 
-		if updates.AppleDeclaration, err = ds.batchSetMDMAppleDeclarations(ctx, tx, tmID, macDeclarations, profilesVariablesByIdentifier); err != nil {
+		if updates.AppleDeclaration, appleDeclRollupHostUUIDs, err = ds.batchSetMDMAppleDeclarations(ctx, tx, tmID, macDeclarations, profilesVariablesByIdentifier); err != nil {
 			return ctxerr.Wrap(ctx, err, "batch set apple declarations")
 		}
 
@@ -738,9 +651,10 @@ func (ds *Datastore) BatchSetMDMProfiles(ctx context.Context, tmID *uint, macPro
 		return nil
 	})
 	if err == nil {
-		// Post-commit async refresh of the Windows rollup for hosts whose profile rows were deleted by
+		// Post-commit async refresh of the Windows and Apple declaration rollups for hosts whose rows were deleted by
 		// the batch set; a crash before it completes is healed by the hourly reconcile.
 		ds.dispatchWindowsProfilesStatusRollupRefresh(ctx, windowsRollupHostUUIDs)
+		ds.dispatchAppleStatusRollupRefresh(ctx, appleDeclarationsStatusRollup, appleDeclRollupHostUUIDs)
 	}
 	return updates, err
 }
@@ -791,7 +705,7 @@ func batchTrackUpdateConfigProfilesDB(ctx context.Context, tx sqlx.ExtContext, t
 	return nil
 }
 
-func (ds *Datastore) ListMDMConfigProfiles(ctx context.Context, teamID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
+func (ds *Datastore) ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 	// this lists custom profiles, it explicitly filters out the fleet-reserved
 	// ones (reserved identifiers for Apple profiles, reserved names for Windows).
 
@@ -909,7 +823,32 @@ FROM (
 	}
 
 	args := []any{globalOrTeamID, fleetIdentifiers, globalOrTeamID, fleetNames, globalOrTeamID, fleetNames, globalOrTeamID, fleetNames}
-	stmt, args, err := appendListOptionsWithCursorToSQLSecure(selectStmt, args, &opt, mdmConfigProfilesAllowedOrderKeys)
+	stmt := selectStmt + " WHERE TRUE"
+	stmt, args = searchLike(stmt, args, opt.MatchQuery, "name")
+	// Profile UUIDs are unique across platforms, so matching profile_uuid
+	// covers every profile table.
+	const labelTargetFilter = `
+	AND (
+		profile_uuid IN (
+			SELECT COALESCE(apple_profile_uuid, windows_profile_uuid, android_profile_uuid)
+			FROM mdm_configuration_profile_labels
+			WHERE label_id IN (?) AND exclude = ?
+		)
+		OR profile_uuid IN (
+			SELECT apple_declaration_uuid
+			FROM mdm_declaration_labels
+			WHERE label_id IN (?) AND exclude = ?
+		)
+	)`
+	if len(labelFilter.LabelIDs) > 0 {
+		stmt += labelTargetFilter
+		args = append(args, labelFilter.LabelIDs, false, labelFilter.LabelIDs, false)
+	}
+	if len(labelFilter.ExcludeLabelIDs) > 0 {
+		stmt += labelTargetFilter
+		args = append(args, labelFilter.ExcludeLabelIDs, true, labelFilter.ExcludeLabelIDs, true)
+	}
+	stmt, args, err := appendListOptionsWithCursorToSQLSecure(stmt, args, &opt, mdmConfigProfilesAllowedOrderKeys)
 	if err != nil {
 		return nil, nil, ctxerr.Wrap(ctx, err, "list MDM config profiles")
 	}
@@ -1111,16 +1050,16 @@ ORDER BY
 // (including verified/failed, not just pending) and, for Apple, soft-disables nano_enrollments so the Apple profile
 // reconciler does not recreate pending rows after MDM is re-enabled. Called when MDM is toggled off globally.
 //
-// The platform argument is a platform family. Passing any of "darwin", "ios", or "ipados" cleans up all three Apple
-// platforms, because Apple MDM is controlled by a single AppConfig.MDM.EnabledAndConfigured flag.
+// The platform argument is a platform family. Passing any of "darwin", "ios", "ipados" or "tvos" cleans up all the
+// Apple platforms, because Apple MDM is controlled by a single AppConfig.MDM.EnabledAndConfigured flag.
 //
 // host_mdm.server_url and host_mdm.mdm_id are intentionally preserved. The Apple host_mdm upsert path
 // (upsertMDMAppleHostMDMInfoDB) only updates enrolled on duplicate-key, so clearing those columns here would leave them
-// blank for iOS/iPadOS hosts (which have no osquery to repopulate them) after a re-enable cycle.
+// blank for iOS/iPadOS/tvOS hosts (which have no osquery to repopulate them) after a re-enable cycle.
 func (ds *Datastore) CleanupAllHostMDMProfilesForPlatform(ctx context.Context, platform string) error {
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		switch platform {
-		case "darwin", "ios", "ipados":
+		case "darwin", "ios", "ipados", "tvos":
 			// The Apple reconciler filters on nano_enrollments.enabled = 1, so this prevents pending rows from being recreated when
 			// Apple MDM is re-enabled with a new APNS cert.
 			if _, err := tx.ExecContext(ctx,
@@ -1132,6 +1071,12 @@ func (ds *Datastore) CleanupAllHostMDMProfilesForPlatform(ctx context.Context, p
 			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_apple_declarations`); err != nil {
 				return ctxerr.Wrap(ctx, err, "deleting all rows from host_mdm_apple_declarations")
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_apple_profiles_status`); err != nil {
+				return ctxerr.Wrap(ctx, err, "deleting all rows from host_mdm_apple_profiles_status")
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_apple_declarations_status`); err != nil {
+				return ctxerr.Wrap(ctx, err, "deleting all rows from host_mdm_apple_declarations_status")
 			}
 		case "windows":
 			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_windows_profiles`); err != nil {
@@ -1354,6 +1299,10 @@ func (ds *Datastore) UpdateHostMDMProfilesVerification(ctx context.Context, host
 			if err := updateWindowsProfilesStatusRollupDB(ctx, tx, []string{host.UUID}, true); err != nil {
 				return ctxerr.Wrap(ctx, err, "updating windows profiles status rollup after verification update")
 			}
+			return nil
+		}
+		if err := appleProfilesStatusRollup.refreshDB(ctx, tx, []string{host.UUID}, true); err != nil {
+			return ctxerr.Wrap(ctx, err, "updating apple profiles status rollup after verification update")
 		}
 		return nil
 	})
@@ -1387,7 +1336,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_apple_profiles", "profile_identifier")
 	case "windows":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_windows_profiles", "profile_name")
@@ -1427,7 +1376,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_apple_profiles", "profile_identifier")
 	case "windows":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_windows_profiles", "profile_name")
@@ -1480,7 +1429,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_apple_profiles", "profile_identifier")
 	case "windows":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_windows_profiles", "profile_name")
@@ -1517,7 +1466,7 @@ func (ds *Datastore) GetHostMDMProfilesExpectedForVerification(ctx context.Conte
 	}
 
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		return ds.getHostMDMAppleProfilesExpectedForVerification(ctx, teamID, host)
 	default:
 		return nil, fmt.Errorf("unsupported platform: %s", host.Platform)
@@ -1880,7 +1829,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = darwinStmt
 	case "windows":
 		stmt = windowsStmt
@@ -1917,7 +1866,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = darwinStmt
 	case "windows":
 		stmt = windowsStmt
@@ -2395,7 +2344,7 @@ FROM
 WHERE
 	h.uuid IN(?)
 	AND hda.deleted_at IS NULL
-	AND os.name IN ('macOS', 'iOS', 'iPadOS')`
+	AND os.name IN ('macOS', 'iOS', 'iPadOS', 'tvOS')`
 
 	stmt, args, err := sqlx.In(stmt, hostUUIDs)
 	if err != nil {
@@ -2500,7 +2449,12 @@ func (ds *Datastore) ResendHostMDMProfile(ctx context.Context, hostUUID string, 
 	}
 
 	// update the status to NULL to trigger resending on the next cron run
-	updateStmt := fmt.Sprintf(`UPDATE %s SET status = NULL WHERE host_uuid = ? AND %s = ?`, table, column)
+	setRetries := ""
+	if table == "host_mdm_apple_profiles" || table == "host_mdm_windows_profiles" {
+		// A resend starts a new retry budget. Declaration and Android rows have no retries.
+		setRetries = ", retries = 0"
+	}
+	updateStmt := fmt.Sprintf(`UPDATE %s SET status = NULL%s WHERE host_uuid = ? AND %s = ?`, table, setRetries, column)
 
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		res, err := tx.ExecContext(ctx, updateStmt, hostUUID, profUUID)
@@ -2525,6 +2479,11 @@ func (ds *Datastore) ResendHostMDMProfile(ctx context.Context, hostUUID string, 
 			// This path only updates the profile row, so no rollup row can be orphaned.
 			if err := updateWindowsProfilesStatusRollupDB(ctx, tx, []string{hostUUID}, true); err != nil {
 				return ctxerr.Wrap(ctx, err, "updating windows profiles status rollup after resend")
+			}
+		}
+		if r, ok := appleStatusRollupForTable(table); ok {
+			if err := r.refreshDB(ctx, tx, []string{hostUUID}, true); err != nil {
+				return ctxerr.Wrap(ctx, err, "updating apple status rollup after resend")
 			}
 		}
 
@@ -2557,7 +2516,7 @@ func (ds *Datastore) AreHostsConnectedToFleetMDM(ctx context.Context, hosts []*f
 	res := make(map[string]bool, len(hosts))
 	for _, h := range hosts {
 		switch h.Platform {
-		case "darwin", "ipados", "ios":
+		case "darwin", "ipados", "ios", "tvos":
 			appleUUIDs = append(appleUUIDs, h.UUID)
 		case "windows":
 			winUUIDs = append(winUUIDs, h.UUID)
@@ -2616,8 +2575,10 @@ func (ds *Datastore) AreHostsConnectedToFleetMDM(ctx context.Context, hosts []*f
 	    JOIN hosts h ON h.uuid = mwe.host_uuid
 	    JOIN host_mdm hm ON hm.host_id = h.id
 	  WHERE mwe.host_uuid IN (?)
+	    AND mwe.host_uuid != ''
 	    AND mwe.device_state = '` + microsoft_mdm.MDMDeviceStateEnrolled + `'
 	    AND hm.enrolled = 1
+	    AND ` + hostIsWindowsMDMOwner + `
 	`
 	if err := setConnectedUUIDs(winStmt, winUUIDs, res); err != nil {
 		return nil, err
@@ -2641,7 +2602,7 @@ func (ds *Datastore) IsHostConnectedToFleetMDM(ctx context.Context, host *fleet.
 	switch host.Platform {
 	case "windows":
 		return isWindowsHostConnectedToFleetMDM(ctx, ds.reader(ctx), host)
-	case "darwin", "ipados", "ios":
+	case "darwin", "ipados", "ios", "tvos":
 		return isAppleHostConnectedToFleetMDM(ctx, ds.reader(ctx), host)
 	case "android":
 		// Android hosts can only enroll via MDM
@@ -2800,10 +2761,16 @@ func (ds *Datastore) BatchResendMDMProfileToHosts(ctx context.Context, profileUU
 	}
 
 	// update the status to NULL to trigger resending on the next cron run
-	updateStmt := fmt.Sprintf(`UPDATE %s SET status = NULL WHERE %s = ? AND status = ?`, table, column)
+	setRetries := ""
+	if table == "host_mdm_apple_profiles" || table == "host_mdm_windows_profiles" {
+		// A resend starts a new retry budget. Declaration and Android rows have no retries.
+		setRetries = ", retries = 0"
+	}
+	updateStmt := fmt.Sprintf(`UPDATE %s SET status = NULL%s WHERE %s = ? AND status = ?`, table, setRetries, column)
 
 	var count int64
-	var windowsHostUUIDs []string
+	var rollupHostUUIDs []string
+	appleRollup, isApple := appleStatusRollupForTable(table)
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		var secretEnrollmentIDs []uint
 		if table == "host_mdm_windows_profiles" {
@@ -2829,9 +2796,9 @@ func (ds *Datastore) BatchResendMDMProfileToHosts(ctx context.Context, profileUU
 		// writes, so it cannot miss a row the update touched; rows already NULL are harmless extras (the recompute is idempotent). The
 		// refresh itself is dispatched asynchronously after commit: the affected set scales with the fleet (a fleet-wide failed-profile
 		// resend touches every host), and a crash before it completes is healed by the hourly reconcile.
-		if table == "host_mdm_windows_profiles" {
-			if err := sqlx.SelectContext(ctx, tx, &windowsHostUUIDs,
-				`SELECT host_uuid FROM host_mdm_windows_profiles WHERE profile_uuid = ? AND status IS NULL`,
+		if table == "host_mdm_windows_profiles" || isApple {
+			if err := sqlx.SelectContext(ctx, tx, &rollupHostUUIDs,
+				fmt.Sprintf(`SELECT host_uuid FROM %s WHERE %s = ? AND status IS NULL`, table, column),
 				profileUUID); err != nil {
 				return ctxerr.Wrap(ctx, err, "selecting affected hosts for batch resend")
 			}
@@ -2839,7 +2806,11 @@ func (ds *Datastore) BatchResendMDMProfileToHosts(ctx context.Context, profileUU
 		return nil
 	})
 	if err == nil {
-		ds.dispatchWindowsProfilesStatusRollupRefresh(ctx, windowsHostUUIDs)
+		if isApple {
+			ds.dispatchAppleStatusRollupRefresh(ctx, appleRollup, rollupHostUUIDs)
+		} else {
+			ds.dispatchWindowsProfilesStatusRollupRefresh(ctx, rollupHostUUIDs)
+		}
 	}
 	return count, err
 }
@@ -2952,7 +2923,7 @@ WHERE
 	mwe.device_state = :device_state_enrolled AND
 	h.platform = 'windows' AND
 	hmdm.is_server = 0 AND
-	hmdm.enrolled = 1 AND
+	hmdm.enrolled = 1 AND ` + hostIsWindowsMDMOwner + ` AND
 	hmwp.profile_uuid = :profile_uuid
 GROUP BY
 	final_status`
@@ -3018,7 +2989,7 @@ FROM
 	hosts h
 	JOIN host_mdm_apple_profiles hmap ON h.uuid = hmap.host_uuid
 WHERE
-	platform IN ('darwin', 'ios', 'ipados') AND
+	platform IN ('darwin', 'ios', 'ipados', 'tvos') AND
 	hmap.profile_uuid = :profile_uuid AND
 	( hmap.status NOT IN (:status_verified, :status_verifying) OR hmap.operation_type = :operation_install )
 GROUP BY
@@ -3093,7 +3064,7 @@ FROM
 	hosts h
 	JOIN host_mdm_apple_declarations hmad ON h.uuid = hmad.host_uuid
 WHERE
-	h.platform IN ('darwin', 'ios', 'ipados') AND
+	h.platform IN ('darwin', 'ios', 'ipados', 'tvos') AND
 	( hmad.status NOT IN (:status_verified, :status_verifying) OR hmad.operation_type = :operation_install ) AND
 	hmad.declaration_uuid = :declaration_uuid
 GROUP BY
@@ -3410,6 +3381,18 @@ func reconcileHostEmailsFromMdmIdpAccountsDB(ctx context.Context, tx sqlx.ExtCon
 			return nil, ctxerr.Wrap(ctx, err, "delete host_emails")
 		}
 	}
+	// The rows above come from this transaction's snapshot. A device report committed since then left an Entra join row
+	// they don't include, so delete by source too, a current read, or that row and its link would survive next to the
+	// authenticated mapping, which stops the Entra ingest from ever cleaning them up.
+	entraDelRes, err := tx.ExecContext(ctx, `DELETE FROM host_emails WHERE host_id = ? AND source = ?`, hostID, fleet.DeviceMappingEntraJoin)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "delete entra join host_emails")
+	}
+	if n, err := entraDelRes.RowsAffected(); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "delete entra join host_emails rows affected")
+	} else if n > 0 {
+		removingEntraJoin = true
+	}
 	if removingEntraJoin {
 		// Drop the SCIM link that came with the device-reported mapping so the
 		// authenticated user gets linked; the association step skips hosts that have one.
@@ -3690,15 +3673,20 @@ func (ds *Datastore) RenewMDMManagedCertificates(ctx context.Context) error {
 					return ctxerr.Wrap(ctx, err, "updating mdm managed certificates to renew")
 				}
 				// The rows above now have status NULL, which the summary reports as pending, so refresh
-				// the per-host Windows profile status rollup in the same transaction.
+				// the per-host profile status rollup in the same transaction.
+				hostUUIDs := make([]string, 0, len(hostCertsToRenew))
+				for _, hostCertToRenew := range hostCertsToRenew {
+					hostUUIDs = append(hostUUIDs, hostCertToRenew.HostUUID)
+				}
+				// This path only updates profile rows, so no rollup row can be orphaned.
 				if table == "host_mdm_windows_profiles" {
-					hostUUIDs := make([]string, 0, len(hostCertsToRenew))
-					for _, hostCertToRenew := range hostCertsToRenew {
-						hostUUIDs = append(hostUUIDs, hostCertToRenew.HostUUID)
-					}
-					// This path only updates profile rows, so no rollup row can be orphaned.
 					if err := updateWindowsProfilesStatusRollupDB(ctx, tx, hostUUIDs, true); err != nil {
 						return ctxerr.Wrap(ctx, err, "updating windows profiles status rollup after certificate renewal")
+					}
+				}
+				if r, ok := appleStatusRollupForTable(table); ok {
+					if err := r.refreshDB(ctx, tx, hostUUIDs, true); err != nil {
+						return ctxerr.Wrap(ctx, err, "updating apple status rollup after certificate renewal")
 					}
 				}
 				return nil

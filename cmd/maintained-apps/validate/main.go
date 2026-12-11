@@ -22,6 +22,7 @@ import (
 
 	maintained_apps "github.com/fleetdm/fleet/v4/ee/maintained-apps"
 	"github.com/fleetdm/fleet/v4/pkg/file"
+	"github.com/fleetdm/fleet/v4/pkg/patch_policy"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	mdm_maintained_apps "github.com/fleetdm/fleet/v4/server/mdm/maintainedapps"
 )
@@ -150,7 +151,7 @@ func run(cfg *Config) error {
 		ac.Slug = app.Slug
 		ac.UniqueIdentifier = app.UniqueIdentifier
 		ac.ExistsQuery = maintainedApp.AutomaticInstallQuery
-		ac.PatchVersion = patchedQueryVersion(maintainedApp.PatchQuery)
+		ac.PatchedQuery = maintainedApp.PatchQuery
 		// default version to maintained app version
 		ac.Version = maintainedApp.Version
 		ac.InstallScript = maintainedApp.InstallScript
@@ -242,7 +243,7 @@ func run(cfg *Config) error {
 			warnApp()
 		}
 
-		existance, err := appExists(ctx, appLogger, ac.Name, ac.UniqueIdentifier, ac.Version, ac.PatchVersion, ac.AppPath, ac.ExistsQuery)
+		existance, existsQueryNoRowsReason, err := appExists(ctx, appLogger, ac.Name, ac.UniqueIdentifier, ac.Version, ac.PatchedQuery, ac.AppPath, ac.ExistsQuery)
 		if err != nil {
 			appLogger.ErrorContext(ctx, fmt.Sprintf("Error checking if app exists: %v", err))
 			appWithError = append(appWithError, ac.Name)
@@ -256,9 +257,41 @@ func run(cfg *Config) error {
 			continue
 		}
 
+		// A Gatekeeper rejection fails the app, but the remaining checks still run
+		// so the app is uninstalled and its other problems are reported too.
+		gatekeeperErr := assessGatekeeper(ctx, appLogger, ac.UniqueIdentifier, ac.ExistsQuery)
+		if gatekeeperErr != nil {
+			appLogger.ErrorContext(ctx, gatekeeperErr.Error())
+		}
+
+		// A failure here still runs the uninstall below so the next app starts
+		// from a clean runner. When appExists found the app outside programs, no
+		// rows is expected, but the query still runs to catch errors.
+		existsQueryFailed := false
+		if err := checkExistsQuery(ctx, ac.ExistsQuery); err != nil {
+			if existsQueryNoRowsReason != "" && errors.Is(err, errExistsQueryNoRows) {
+				appLogger.WarnContext(ctx, fmt.Sprintf("Exists query returned no rows: app was %s", existsQueryNoRowsReason))
+				warnApp()
+			} else {
+				appLogger.ErrorContext(ctx, fmt.Sprintf("Exists query check failed: %v", err))
+				existsQueryFailed = true
+			}
+		}
+
+		patchedQueryFailed := false
+		if err := checkPatchedQuery(ctx, ac.PatchedQuery); err != nil {
+			appLogger.ErrorContext(ctx, fmt.Sprintf("Patched query check failed: %v", err))
+			if errors.Is(err, errPatchedQueryNoRows) {
+				appLogger.ErrorContext(ctx, patchedQueryFixHint)
+			}
+			patchedQueryFailed = true
+		} else {
+			appLogger.InfoContext(ctx, "Patched query check passed")
+		}
+
 		// Uninstall
 		uninstalled := ac.uninstallApp(ctx)
-		if !uninstalled {
+		if !uninstalled || existsQueryFailed || patchedQueryFailed || gatekeeperErr != nil {
 			appWithError = append(appWithError, ac.Name)
 			cleanupTmpDir()
 			continue
@@ -406,7 +439,9 @@ func appFromJson(manifest *maintained_apps.FMAManifestFile) (fleet.MaintainedApp
 }
 
 func DownloadMaintainedApp(cfg *Config, app fleet.MaintainedApp) (*fleet.TempFileReader, string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	// Match Fleet's own limit: large installers from slow CDNs (WeChat's ~550 MB
+	// DMG) can take longer than a few minutes on a runner.
+	ctx, cancel := context.WithTimeout(context.Background(), mdm_maintained_apps.InstallerTimeout)
 	defer cancel()
 
 	cfg.logger.InfoContext(ctx, "Downloading...")
@@ -489,11 +524,78 @@ func detectApplicationChange(installationSearchDirectory string, appListPre, app
 }
 
 func validateSqlInput(input string) error {
-	// Allow alphanumeric, spaces, dots, hyphens, underscores, forward/back slashes, colons, parentheses, pluses.
-	if matched, _ := regexp.MatchString(`^[a-zA-Z0-9\s.\-_/\\:()+,&]*$`, input); !matched {
+	// Allow letters and digits in any script (DisplayNames such as "Kensington Konnect™ (Keyboards)" or
+	// accented publishers), spaces, dots, hyphens, underscores, forward/back slashes, colons, parentheses,
+	// pluses, commas, ampersands, exclamation marks (e.g. "Qalculate!"), and ™ ® ©. Quotes and semicolons
+	// stay disallowed.
+	if matched, _ := regexp.MatchString(`^[\p{L}\p{M}\p{N}\s.\-_/\\:()+,&!™®©]*$`, input); !matched {
 		return fmt.Errorf("invalid characters in input: %s", input)
 	}
 
+	return nil
+}
+
+// runOsqueryi runs a query with osqueryi and returns its JSON output. It's a
+// variable so tests can stub it.
+var runOsqueryi = func(ctx context.Context, query string) ([]byte, error) {
+	output, err := exec.CommandContext(ctx, "osqueryi", "--json", query).Output()
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
+	}
+	return output, err
+}
+
+var (
+	errExistsQueryNoRows  = errors.New("exists query returned no rows with the app installed")
+	errPatchedQueryNoRows = errors.New("patched query returned no rows with the app installed, so the patch policy would fail on every host that installs this version")
+)
+
+// checkExistsQuery runs the manifest's exists query, which is how Fleet
+// detects the app on hosts, and fails if it returns no rows. appExists finds
+// the app with a looser search, so it passes manifests whose exists query
+// never matches the installed app, which leaves the app undetected and its
+// patch policy always passing.
+func checkExistsQuery(ctx context.Context, existsQuery string) error {
+	return checkManifestQuery(ctx, "exists", existsQuery, errExistsQueryNoRows)
+}
+
+// checkPatchedQuery runs the manifest's patched query, which Fleet runs on
+// hosts as the patch policy, and fails if it returns no rows. appExists accepts
+// versions the patched query can sort lower (a shorter form, or one only in
+// another column), and doesn't see older copies that the query also counts.
+func checkPatchedQuery(ctx context.Context, patchedQuery string) error {
+	return checkManifestQuery(ctx, "patched", patchedQuery, errPatchedQueryNoRows)
+}
+
+// foundVersion formats a version for the Found app log lines. The patched query
+// compares the raw osquery value, not the one MutateSoftwareOnIngestion rewrites
+// (R, Raspberry Pi Imager, JetBrains on Windows), so show both when they differ.
+func foundVersion(sanitized, raw string) string {
+	if sanitized == raw {
+		return sanitized
+	}
+	return fmt.Sprintf("%s (osquery: %s)", sanitized, raw)
+}
+
+func checkManifestQuery(ctx context.Context, kind, query string, errNoRows error) error {
+	if strings.TrimSpace(query) == "" {
+		return fmt.Errorf("manifest has no %s query", kind)
+	}
+
+	execTimeout, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	output, err := runOsqueryi(execTimeout, query)
+	if err != nil {
+		return fmt.Errorf("executing %s query: %w", kind, err)
+	}
+	var rows []json.RawMessage
+	if err := json.Unmarshal(output, &rows); err != nil {
+		return fmt.Errorf("parsing %s query output %q: %w", kind, output, err)
+	}
+	if len(rows) == 0 {
+		return fmt.Errorf("%w: %s", errNoRows, query)
+	}
 	return nil
 }
 
@@ -509,12 +611,33 @@ func programsExistsWhereClause(existsQuery string) string {
 	return m[1]
 }
 
+var appsExistsQueryRegex = regexp.MustCompile(`(?is)^\s*SELECT\s+1\s+FROM\s+apps\s+WHERE\s+(.+?);?\s*$`)
+
+// appsExistsWhereClause returns the WHERE clause of an exists query shaped
+// "SELECT 1 FROM apps WHERE ...", or "" for any other shape.
+func appsExistsWhereClause(existsQuery string) string {
+	m := appsExistsQueryRegex.FindStringSubmatch(existsQuery)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
 var patchedQueryVersionRegex = regexp.MustCompile(`(?i)\bversion_compare\(\s*version\s*,\s*'([^']+)'\s*\)\s*<\s*0\s*\)\s*;?\s*$`)
+
+// The text patch_policy.ScopeToWindowsARM puts around an ARM64 FMA's patched query.
+var windowsARMScopePrefix, windowsARMScopeSuffix, _ = strings.Cut(patch_policy.ScopeToWindowsARM("\x00"), "\x00")
 
 // patchedQueryVersion returns the version a Windows patch policy compares
 // programs.version against, or "" if the query has another shape.
 func patchedQueryVersion(patchedQuery string) string {
-	m := patchedQueryVersionRegex.FindStringSubmatch(patchedQuery)
+	query := strings.TrimSpace(patchedQuery)
+	if rest, ok := strings.CutPrefix(query, windowsARMScopePrefix); ok {
+		if inner, ok := strings.CutSuffix(rest, windowsARMScopeSuffix); ok {
+			query = inner
+		}
+	}
+	m := patchedQueryVersionRegex.FindStringSubmatch(query)
 	if m == nil {
 		return ""
 	}

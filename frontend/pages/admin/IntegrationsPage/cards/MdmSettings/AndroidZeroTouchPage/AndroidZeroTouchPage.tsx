@@ -12,6 +12,7 @@ import DropdownWrapper, {
 } from "components/forms/fields/DropdownWrapper/DropdownWrapper";
 import InputField from "components/forms/fields/InputField";
 import MainContent from "components/MainContent";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import PremiumFeatureMessage from "components/PremiumFeatureMessage";
 import Spinner from "components/Spinner";
 import { AppContext } from "context/app";
@@ -73,6 +74,9 @@ const AndroidZeroTouchPage = () => {
       ...DEFAULT_USE_QUERY_OPTIONS,
       // The picker is locked while fetching, so fail fast instead of retrying.
       retry: false,
+      // Keeps the last DPC extras under the loading overlay so the box doesn't
+      // change height while the next fleet's extras load.
+      keepPreviousData: true,
       enabled:
         !!isPremiumTier && !!isAndroidMdmEnabledAndConfigured && !!currentUser,
     }
@@ -84,12 +88,12 @@ const AndroidZeroTouchPage = () => {
     : "";
 
   const renderCodeBlock = () => {
-    if (isFetching) {
+    if (isFetching && !hasConfig) {
       return (
         <div
           className={`${baseClass}__dpc-extras-code ${baseClass}__dpc-extras-code--loading`}
         >
-          <Spinner />
+          <Spinner centered={false} />
         </div>
       );
     }
@@ -99,15 +103,22 @@ const AndroidZeroTouchPage = () => {
     }
 
     return (
-      <pre className={`${baseClass}__dpc-extras-code`}>
-        <code>{dpcExtrasText}</code>
-      </pre>
+      <div className={`${baseClass}__dpc-extras`}>
+        {isFetching && (
+          <div className={`${baseClass}__loading-overlay`}>
+            <Spinner centered={false} />
+          </div>
+        )}
+        <pre className={`${baseClass}__dpc-extras-code`}>
+          <code>{dpcExtrasText}</code>
+        </pre>
+      </div>
     );
   };
 
   const renderContent = () => {
     if (!isTierKnown) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (!isPremiumTier) {
@@ -161,6 +172,7 @@ const AndroidZeroTouchPage = () => {
             name="android-zero-touch-name"
             value={selectedFleetName}
             readOnly
+            disabled={isFetching}
             inputOptions={{ "aria-label": "Name" }}
             helpText={
               <>

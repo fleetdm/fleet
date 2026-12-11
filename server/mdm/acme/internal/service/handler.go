@@ -12,18 +12,17 @@ import (
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 	"github.com/go-kit/kit/endpoint"
 	kithttp "github.com/go-kit/kit/transport/http"
-	"github.com/gorilla/mux"
 )
 
 // GetRoutes returns a function that registers ACME routes on the router using the provided
 // authMiddleware.
 func GetRoutes(svc api.Service, authMiddleware endpoint.Middleware) eu.HandlerRoutesFunc {
-	return func(r *mux.Router, opts []kithttp.ServerOption) {
+	return func(r *eu.Router, opts []kithttp.ServerOption) {
 		attachFleetAPIRoutes(r, svc, authMiddleware, opts)
 	}
 }
 
-func attachFleetAPIRoutes(r *mux.Router, svc api.Service, authMiddleware endpoint.Middleware, opts []kithttp.ServerOption) {
+func attachFleetAPIRoutes(r *eu.Router, svc api.Service, authMiddleware endpoint.Middleware, opts []kithttp.ServerOption) {
 	opts = append(opts, kithttp.ServerErrorEncoder(acmeErrorEncoder))
 	ae := newEndpointerWithNoAuth(svc, authMiddleware, opts, r)
 	// ACME endpoints use path identifier and JWS authn/z, so we use a middleware to mark
@@ -43,6 +42,10 @@ func attachFleetAPIRoutes(r *mux.Router, svc api.Service, authMiddleware endpoin
 	// https://datatracker.ietf.org/doc/html/rfc8555/#section-7.1.1
 	ae.GET("/api/mdm/acme/{identifier}/directory", getDirectoryEndpoint, api_http.GetDirectoryRequest{})
 	ae.POST("/api/mdm/acme/{identifier}/directory", getDirectoryEndpoint, api_http.GetDirectoryRequest{})
+
+	// check identifier before parsing requests
+	// will do a double lookup, but it's a cheap indexed read
+	ae = ae.WithHTTPPreAuth(acmeIdentifierPreAuth(svc)).WithRequestBodySizeLimit(MaxJWSRequestContainerSize)
 
 	ae.POST("/api/mdm/acme/{identifier}/new_account", createAccountEndpoint, api_http.JWSRequestContainer{})
 	ae.POST("/api/mdm/acme/{identifier}/new_order", createOrderEndpoint, api_http.JWSRequestContainer{})

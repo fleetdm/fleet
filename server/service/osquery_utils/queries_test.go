@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -20,11 +21,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/dataflatten"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/table/dataflattentable"
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/WatchBeam/clock"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
@@ -35,7 +37,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mock"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/ptr"
-	"github.com/fleetdm/fleet/v4/server/service/async"
 	"github.com/jmoiron/sqlx"
 	"github.com/smallstep/pkcs7"
 	"github.com/stretchr/testify/assert"
@@ -462,7 +463,7 @@ func TestDetailQueryNetworkInterfaces(t *testing.T) {
 	var initialHost fleet.Host
 	host := initialHost
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["network_interface_unix"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["network_interface_unix"].IngestFunc
 
 	assert.NoError(t, ingest(t.Context(), slog.New(slog.DiscardHandler), &host, nil))
 	assert.Equal(t, initialHost, host)
@@ -497,9 +498,6 @@ func TestDetailQueryNetworkInterfaces(t *testing.T) {
 func TestDetailQueryScheduledQueryStats(t *testing.T) {
 	host := fleet.Host{ID: 1}
 	ds := new(mock.Store)
-	task := async.NewTask(ds, nil, clock.C, &config.FleetConfig{
-		Osquery: config.OsqueryConfig{EnableAsyncHostProcessing: "false"},
-	})
 
 	var gotPackStats []fleet.PackStats
 	ds.SaveHostPackStatsFunc = func(ctx context.Context, teamID *uint, hostID uint, stats []fleet.PackStats) error {
@@ -510,10 +508,10 @@ func TestDetailQueryScheduledQueryStats(t *testing.T) {
 		return nil
 	}
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, nil, Integrations{}, nil)["scheduled_query_stats"].DirectTaskIngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, nil, nil)["scheduled_query_stats"].DirectIngestFunc
 
 	ctx := t.Context()
-	assert.NoError(t, ingest(ctx, slog.New(slog.DiscardHandler), &host, task, nil))
+	require.NoError(t, ingest(ctx, slog.New(slog.DiscardHandler), &host, ds, nil))
 	assert.Len(t, host.PackStats, 0)
 
 	resJSON := `
@@ -595,7 +593,7 @@ func TestDetailQueryScheduledQueryStats(t *testing.T) {
 	var rows []map[string]string
 	require.NoError(t, json.Unmarshal([]byte(resJSON), &rows))
 
-	assert.NoError(t, ingest(ctx, slog.New(slog.DiscardHandler), &host, task, rows))
+	require.NoError(t, ingest(ctx, slog.New(slog.DiscardHandler), &host, ds, rows))
 	assert.Len(t, gotPackStats, 2)
 	sort.Slice(gotPackStats, func(i, j int) bool {
 		return gotPackStats[i].PackName < gotPackStats[j].PackName
@@ -676,7 +674,7 @@ func TestDetailQueryScheduledQueryStats(t *testing.T) {
 		},
 	)
 
-	assert.NoError(t, ingest(ctx, slog.New(slog.DiscardHandler), &host, task, nil))
+	require.NoError(t, ingest(ctx, slog.New(slog.DiscardHandler), &host, ds, nil))
 	assert.Len(t, gotPackStats, 0)
 }
 
@@ -689,12 +687,14 @@ func sortedKeysCompare(t *testing.T, m map[string]DetailQuery, expectedKeys []st
 }
 
 func TestGetDetailQueries(t *testing.T) {
-	queriesNoConfig := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)
+	queriesNoConfig := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)
 
 	baseQueries := []string{
 		"network_interface_unix",
 		"network_interface_windows",
 		"network_interface_chrome",
+		"timezone_unix",
+		"timezone_windows",
 		"os_version",
 		"os_version_windows",
 		"osquery_flags",
@@ -728,19 +728,35 @@ func TestGetDetailQueries(t *testing.T) {
 
 	// the Entra join user query is premium only
 	premiumCtx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
-	queriesPremium := GetDetailQueries(premiumCtx, config.FleetConfig{}, nil, nil, Integrations{}, nil)
+	withToolCalls := config.FleetConfig{Osquery: config.OsqueryConfig{AISessionMaxToolCalls: fleet.DefaultHostAISessionMaxEvents}}
+	queriesPremium := GetDetailQueries(premiumCtx, withToolCalls, nil, nil, nil)
 	premiumQueries := append([]string{}, baseQueries...)
-	premiumQueries = append(premiumQueries, "entra_join_user_windows")
+	premiumQueries = append(premiumQueries, "entra_join_user_windows", "ai_agent_sessions", "ai_agent_session_events")
 	require.Len(t, queriesPremium, len(premiumQueries))
 	sortedKeysCompare(t, queriesPremium, premiumQueries)
 
-	queriesWithUsers := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, &fleet.Features{EnableHostUsers: true}, Integrations{}, nil)
+	// collecting AI sessions can be turned off in the org settings
+	aiSessionsOff := &fleet.AppConfig{ServerSettings: fleet.ServerSettings{AISessionsDisabled: true}}
+	queriesPremiumNoAISessions := GetDetailQueries(premiumCtx, withToolCalls, aiSessionsOff, nil, nil)
+	require.NotContains(t, queriesPremiumNoAISessions, "ai_agent_sessions")
+	require.NotContains(t, queriesPremiumNoAISessions, "ai_agent_session_events")
+	require.Contains(t, queriesPremiumNoAISessions, "entra_join_user_windows")
+	queriesPremiumAISessions := GetDetailQueries(premiumCtx, withToolCalls, &fleet.AppConfig{}, nil, nil)
+	require.Contains(t, queriesPremiumAISessions, "ai_agent_sessions")
+	require.Contains(t, queriesPremiumAISessions, "ai_agent_session_events")
+
+	// with no tool calls to store, only the sessions are collected
+	queriesPremiumNoToolCalls := GetDetailQueries(premiumCtx, config.FleetConfig{}, &fleet.AppConfig{}, nil, nil)
+	require.Contains(t, queriesPremiumNoToolCalls, "ai_agent_sessions")
+	require.NotContains(t, queriesPremiumNoToolCalls, "ai_agent_session_events")
+
+	queriesWithUsers := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, &fleet.Features{EnableHostUsers: true}, nil)
 	qs := baseQueries
 	qs = append(qs, "users", "users_chrome", "scheduled_query_stats")
 	require.Len(t, queriesWithUsers, len(qs))
 	sortedKeysCompare(t, queriesWithUsers, qs)
 
-	queriesWithUsersAndSoftware := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, &fleet.Features{EnableHostUsers: true, EnableSoftwareInventory: true}, Integrations{}, nil)
+	queriesWithUsersAndSoftware := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, &fleet.Features{EnableHostUsers: true, EnableSoftwareInventory: true}, nil)
 	qs = baseQueries
 	qs = append(qs, "users", "users_chrome", "software_macos", "software_linux", "software_windows", "software_vscode_extensions", "software_jetbrains_plugins", "software_adobe_plugins", "software_linux_fleetd_pacman", "software_linux_fleetd_nix",
 		"software_chrome", "software_python_packages", "software_python_packages_with_users_dir", "scheduled_query_stats", "software_macos_firefox", "software_macos_codesign", "software_macos_executable_sha256", "software_macos_homebrew_executable_sha256", "software_windows_last_opened_at", "software_deb_last_opened_at", "software_rpm_last_opened_at", "software_windows_acrobat_dc", "software_go_binaries", "software_windows_program_files_scan")
@@ -748,7 +764,7 @@ func TestGetDetailQueries(t *testing.T) {
 	sortedKeysCompare(t, queriesWithUsersAndSoftware, qs)
 
 	// AI tools inventory is premium only
-	queriesPremiumWithSoftware := GetDetailQueries(premiumCtx, config.FleetConfig{}, nil, &fleet.Features{EnableSoftwareInventory: true}, Integrations{}, nil)
+	queriesPremiumWithSoftware := GetDetailQueries(premiumCtx, config.FleetConfig{}, nil, &fleet.Features{EnableSoftwareInventory: true}, nil)
 	require.Contains(t, queriesPremiumWithSoftware, "software_ai_tools")
 	require.NotContains(t, queriesPremium, "software_ai_tools")
 	require.NotContains(t, queriesWithUsersAndSoftware, "software_ai_tools")
@@ -766,14 +782,14 @@ func TestGetDetailQueries(t *testing.T) {
 	ac := fleet.AppConfig{}
 	ac.MDM.EnabledAndConfigured = true
 	// windows mdm is disabled by default, windows mdm queries should not be present
-	gotQueries := GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, Integrations{}, nil)
+	gotQueries := GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, nil)
 	wantQueries := baseQueries
 	wantQueries = append(wantQueries, mdmQueriesBase...)
 	require.Len(t, gotQueries, len(wantQueries))
 	sortedKeysCompare(t, gotQueries, wantQueries)
 	// enable windows mdm, windows mdm queries should be present
 	ac.MDM.WindowsEnabledAndConfigured = true
-	gotQueries = GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, Integrations{}, nil)
+	gotQueries = GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, nil)
 	wantQueries = append(wantQueries, mdmQueriesWindows...)
 	require.Len(t, gotQueries, len(wantQueries))
 	sortedKeysCompare(t, gotQueries, wantQueries)
@@ -845,7 +861,7 @@ func TestGetDetailQueries(t *testing.T) {
 
 	for _, tt := range testCases {
 		t.Run(tt.name, func(t *testing.T) {
-			got := GetDetailQueries(t.Context(), config.FleetConfig{}, &tt.ac, nil, Integrations{}, nil)
+			got := GetDetailQueries(t.Context(), config.FleetConfig{}, &tt.ac, nil, nil)
 			for _, name := range tt.want {
 				_, ok := got[name]
 				require.True(t, ok)
@@ -876,7 +892,7 @@ func TestLUKSVerifyQueryFollowsEffectiveLinuxEscrowSetting(t *testing.T) {
 		{"the team setting overrides global off", globalOff, teamOn, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := GetDetailQueries(t.Context(), config.FleetConfig{}, tc.ac, nil, Integrations{}, tc.team)
+			got := GetDetailQueries(t.Context(), config.FleetConfig{}, tc.ac, nil, tc.team)
 			_, ok := got["luks_verify"]
 			require.Equal(t, tc.want, ok)
 		})
@@ -884,7 +900,7 @@ func TestLUKSVerifyQueryFollowsEffectiveLinuxEscrowSetting(t *testing.T) {
 }
 
 func TestDiskSpaceDarwinLegacyQueryExcludesGigsAll(t *testing.T) {
-	queries := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)
+	queries := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)
 
 	// disk_space_darwin_legacy targets darwin where the `disk_space`` table is
 	// unavailable. gigs_all_disk_space is only ingested for Linux hosts, so the
@@ -903,7 +919,7 @@ func TestDetailQueriesOSVersionUnixLike(t *testing.T) {
 	var initialHost fleet.Host
 	host := initialHost
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["os_version"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["os_version"].IngestFunc
 
 	assert.NoError(t, ingest(t.Context(), slog.New(slog.DiscardHandler), &host, nil))
 	assert.Equal(t, initialHost, host)
@@ -951,8 +967,8 @@ func TestDetailQueriesOSVersionUnixLike(t *testing.T) {
 	assert.NoError(t, ingest(t.Context(), slog.New(slog.DiscardHandler), &host, rows))
 	assert.Equal(t, "Arch Linux rolling", host.OSVersion)
 
-	// Omarchy reports its own platform and a versioned BUILD_ID. Unlike the OS
-	// inventory row, the host keeps the distro name and its real version.
+	// Omarchy reports its own platform and a versioned BUILD_ID, which the host
+	// keeps as its version.
 	require.NoError(t, json.Unmarshal([]byte(`
 [{
     "hostname": "omarchy-host",
@@ -1025,7 +1041,7 @@ func TestDetailQueriesOSVersionWindows(t *testing.T) {
 	var initialHost fleet.Host
 	host := initialHost
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["os_version_windows"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["os_version_windows"].IngestFunc
 
 	assert.NoError(t, ingest(t.Context(), slog.New(slog.DiscardHandler), &host, nil))
 	assert.Equal(t, initialHost, host)
@@ -1080,7 +1096,7 @@ func TestDetailQueriesOSVersionChrome(t *testing.T) {
 	var initialHost fleet.Host
 	host := initialHost
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["os_version"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["os_version"].IngestFunc
 
 	assert.NoError(t, ingest(t.Context(), slog.New(slog.DiscardHandler), &host, nil))
 	assert.Equal(t, initialHost, host)
@@ -1108,7 +1124,7 @@ func TestDetailQueriesOSVersionChrome(t *testing.T) {
 }
 
 func TestDetailQueriesSystemInfoUUID(t *testing.T) {
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["system_info"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["system_info"].IngestFunc
 
 	const storedUUID = "5B1D3C1E-0A5A-4E0B-9E1B-1D2C3B4A5F6E"
 	cases := []struct {
@@ -1141,7 +1157,7 @@ func TestDetailQueriesSystemInfoUUID(t *testing.T) {
 }
 
 func TestDetailQueriesUptimeChrome(t *testing.T) {
-	query := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["uptime"]
+	query := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["uptime"]
 	assert.Contains(t, query.Platforms, "chrome")
 
 	var logs bytes.Buffer
@@ -1441,11 +1457,13 @@ func TestDirectIngestMDMMacPersonalEnrollment(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		mdmData      []map[string]string
+		stored       *fleet.PersonalEnrollmentType // nil: no host_mdm row yet
 		wantPersonal fleet.PersonalEnrollmentType
 	}{
 		{
 			name:         "Fleet byod=1",
 			mdmData:      generateRows("https://test.example.com?byod=1", apple_mdm.FleetPayloadIdentifier),
+			stored:       new(fleet.PersonalEnrollmentTypeManualProfile),
 			wantPersonal: fleet.PersonalEnrollmentTypeManualProfile,
 		},
 		{
@@ -1456,7 +1474,19 @@ func TestDirectIngestMDMMacPersonalEnrollment(t *testing.T) {
 		{
 			name:         "Fleet byod=1 alongside other params",
 			mdmData:      generateRows("https://test.example.com?enroll_reference=ref&byod=1", apple_mdm.FleetPayloadIdentifier),
+			stored:       new(fleet.PersonalEnrollmentTypeManualProfile),
 			wantPersonal: fleet.PersonalEnrollmentTypeManualProfile,
+		},
+		{
+			name:         "Fleet byod=1 on a company-owned host is ignored",
+			mdmData:      generateRows("https://test.example.com?byod=1", apple_mdm.FleetPayloadIdentifier),
+			stored:       new(fleet.PersonalEnrollmentTypeNone),
+			wantPersonal: fleet.PersonalEnrollmentTypeNone,
+		},
+		{
+			name:         "Fleet byod=1 without an enrollment record is ignored",
+			mdmData:      generateRows("https://test.example.com?byod=1", apple_mdm.FleetPayloadIdentifier),
+			wantPersonal: fleet.PersonalEnrollmentTypeNone,
 		},
 		{
 			name:         "Fleet byod=0",
@@ -1470,6 +1500,12 @@ func TestDirectIngestMDMMacPersonalEnrollment(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			ds.GetHostMDMFunc = func(ctx context.Context, hostID uint) (*fleet.HostMDM, error) {
+				if tc.stored == nil {
+					return nil, &notFoundErrorForTest{}
+				}
+				return &fleet.HostMDM{IsPersonalEnrollment: tc.stored.IsPersonal(), PersonalEnrollmentType: *tc.stored}, nil
+			}
 			ds.SetOrUpdateMDMDataFunc = func(ctx context.Context, hostID uint, isServer, enrolled bool, serverURL string, installedFromDep bool, name string, fleetEnrollmentRef string, personalType fleet.PersonalEnrollmentType) error {
 				require.Equal(t, tc.wantPersonal, personalType)
 				require.Equal(t, "https://test.example.com", serverURL) // query string is stripped
@@ -1978,6 +2014,26 @@ func TestDirectIngestOSUnixLike(t *testing.T) {
 		{
 			data: []map[string]string{
 				{
+					"name":           "Zorin OS",
+					"version":        "18.1",
+					"major":          "18",
+					"minor":          "0",
+					"patch":          "0",
+					"build":          "",
+					"arch":           "x86_64",
+					"kernel_version": "6.14.0-37-generic",
+				},
+			},
+			expected: fleet.OperatingSystem{
+				Name:          "Zorin OS",
+				Version:       "18.1",
+				Arch:          "x86_64",
+				KernelVersion: "6.14.0-37-generic",
+			},
+		},
+		{
+			data: []map[string]string{
+				{
 					"name":           "CentOS Linux",
 					"version":        "CentOS Linux release 7.9.2009 (Core)",
 					"major":          "7",
@@ -2078,7 +2134,7 @@ func TestDirectIngestOSUnixLike(t *testing.T) {
 		{
 			// CachyOS is an Arch-based rolling-release distribution. It reports a
 			// date-based VERSION_ID (parsed into major/minor/patch) but BUILD_ID=rolling,
-			// so it should aggregate onto the "Arch Linux" row with a "rolling" version.
+			// so it gets its own row with a "rolling" version.
 			data: []map[string]string{
 				{
 					"name":           "CachyOS Linux",
@@ -2092,16 +2148,15 @@ func TestDirectIngestOSUnixLike(t *testing.T) {
 				},
 			},
 			expected: fleet.OperatingSystem{
-				Name:          "Arch Linux",
+				Name:          "CachyOS Linux",
 				Version:       "rolling",
 				Arch:          "x86_64",
 				KernelVersion: "6.16.3-2-cachyos",
 			},
 		},
 		{
-			// Omarchy is an Arch-based rolling-release distribution. Unlike CachyOS it
-			// reports a versioned BUILD_ID rather than "rolling", so it should still
-			// aggregate onto the "Arch Linux" row with a "rolling" version.
+			// Omarchy is an Arch-based distribution. Unlike CachyOS it reports a
+			// versioned BUILD_ID rather than "rolling", so its row has that version.
 			data: []map[string]string{
 				{
 					"name":           "Omarchy",
@@ -2115,8 +2170,8 @@ func TestDirectIngestOSUnixLike(t *testing.T) {
 				},
 			},
 			expected: fleet.OperatingSystem{
-				Name:          "Arch Linux",
-				Version:       "rolling",
+				Name:          "Omarchy",
+				Version:       "4.0.0",
 				Arch:          "x86_64",
 				KernelVersion: "6.16.3-arch1-1",
 			},
@@ -2161,34 +2216,6 @@ func TestDirectIngestOSUnixLike(t *testing.T) {
 	}
 }
 
-func TestAppConfigReplaceQuery(t *testing.T) {
-	queries := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, &fleet.Features{EnableHostUsers: true}, Integrations{}, nil)
-	originalQuery := queries["users"].Query
-
-	replacementMap := make(map[string]*string)
-	replacementMap["users"] = ptr.String("select 1 from blah")
-	queries = GetDetailQueries(t.Context(), config.FleetConfig{}, nil, &fleet.Features{EnableHostUsers: true, DetailQueryOverrides: replacementMap}, Integrations{}, nil)
-	assert.NotEqual(t, originalQuery, queries["users"].Query)
-	assert.Equal(t, "select 1 from blah", queries["users"].Query)
-
-	replacementMap["users"] = nil
-	queries = GetDetailQueries(t.Context(), config.FleetConfig{}, nil, &fleet.Features{EnableHostUsers: true, DetailQueryOverrides: replacementMap}, Integrations{}, nil)
-	_, exists := queries["users"]
-	assert.False(t, exists)
-
-	// put the query back again
-	replacementMap["users"] = ptr.String("select 1 from blah")
-	queries = GetDetailQueries(t.Context(), config.FleetConfig{}, nil, &fleet.Features{EnableHostUsers: true, DetailQueryOverrides: replacementMap}, Integrations{}, nil)
-	assert.NotEqual(t, originalQuery, queries["users"].Query)
-	assert.Equal(t, "select 1 from blah", queries["users"].Query)
-
-	// empty strings are also ignored
-	replacementMap["users"] = ptr.String("")
-	queries = GetDetailQueries(t.Context(), config.FleetConfig{}, nil, &fleet.Features{EnableHostUsers: true, DetailQueryOverrides: replacementMap}, Integrations{}, nil)
-	_, exists = queries["users"]
-	assert.False(t, exists)
-}
-
 func TestDirectIngestSoftware(t *testing.T) {
 	ds := new(mock.Store)
 	ctx := t.Context()
@@ -2215,7 +2242,7 @@ func TestDirectIngestSoftware(t *testing.T) {
 			},
 		}
 
-		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software) (*fleet.UpdateHostSoftwareDBResult, error) {
+		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 			return nil, nil
 		}
 
@@ -2251,7 +2278,7 @@ func TestDirectIngestSoftware(t *testing.T) {
 			{"name": "github", "version": "", "source": "mcp_servers", "ai_tool": "1"},
 		}
 		var ingested []fleet.Software
-		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software) (*fleet.UpdateHostSoftwareDBResult, error) {
+		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 			ingested = software
 			return nil, nil
 		}
@@ -2281,7 +2308,7 @@ func TestDirectIngestSoftware(t *testing.T) {
 		// Software the host already reports flagged needs no lookup.
 		flaggedClaude, unflaggedGithub := first[0], first[2]
 		unflaggedGithub.AITool = nil
-		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software) (*fleet.UpdateHostSoftwareDBResult, error) {
+		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 			return &fleet.UpdateHostSoftwareDBResult{WasCurrInstalled: []fleet.Software{flaggedClaude, first[1], unflaggedGithub}}, nil
 		}
 		ds.MarkSoftwareAsAIToolFuncInvoked = false
@@ -2289,14 +2316,14 @@ func TestDirectIngestSoftware(t *testing.T) {
 		require.True(t, ds.MarkSoftwareAsAIToolFuncInvoked)
 		require.Equal(t, []fleet.Software{first[2]}, marked)
 
-		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software) (*fleet.UpdateHostSoftwareDBResult, error) {
+		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 			return &fleet.UpdateHostSoftwareDBResult{WasCurrInstalled: []fleet.Software{flaggedClaude, first[1], first[2]}}, nil
 		}
 		ds.MarkSoftwareAsAIToolFuncInvoked = false
 		require.NoError(t, directIngestSoftware(ctx, logger, &host, ds, data))
 		require.False(t, ds.MarkSoftwareAsAIToolFuncInvoked)
 
-		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software) (*fleet.UpdateHostSoftwareDBResult, error) {
+		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 			return nil, nil
 		}
 		ds.MarkSoftwareAsAIToolFuncInvoked = false
@@ -2340,7 +2367,7 @@ func TestDirectIngestSoftware(t *testing.T) {
 				expected: `oFZTwTV5WxJt02EVHEBcnhLzuJ8wnxKwfbabPWy7yTSiQbabEcAGDVmoXKZEZJLWObGD0cVfYptInHYgKjtDeDsBh2a8669EnyAqyBECXbFjSh1...`,
 			},
 		} {
-			ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software) (*fleet.UpdateHostSoftwareDBResult, error) {
+			ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 				require.Len(t, software, 1)
 				require.Equal(t, tc.expected, software[0].Vendor)
 				return nil, nil
@@ -2395,7 +2422,7 @@ func TestDirectIngestSoftware(t *testing.T) {
 			dataAsSoftware = append(dataAsSoftware, software)
 		}
 
-		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software) (*fleet.UpdateHostSoftwareDBResult, error) {
+		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 			return nil, nil
 		}
 		ds.UpdateHostSoftwareInstalledPathsFunc = func(ctx context.Context, hostID uint, sPaths map[string]fleet.ExecutableHashes, result *fleet.UpdateHostSoftwareDBResult) error {
@@ -2457,7 +2484,7 @@ func TestDirectIngestSoftware(t *testing.T) {
 		}
 		keg := fleet.Software{Name: "git", Version: "2.46.0", Source: "homebrew_packages"}
 
-		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software) (*fleet.UpdateHostSoftwareDBResult, error) {
+		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 			// The fanned out rows all describe the same software.
 			require.Len(t, software, len(binaries))
 			for _, s := range software {
@@ -2504,7 +2531,7 @@ func TestDirectIngestSoftware(t *testing.T) {
 		}
 
 		var capturedSoftware []fleet.Software
-		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software) (*fleet.UpdateHostSoftwareDBResult, error) {
+		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 			capturedSoftware = make([]fleet.Software, len(software))
 			copy(capturedSoftware, software)
 			return nil, nil
@@ -2546,7 +2573,7 @@ func TestDirectIngestSoftware(t *testing.T) {
 		}
 
 		var got []fleet.Software
-		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software) (*fleet.UpdateHostSoftwareDBResult, error) {
+		ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 			got = software
 			return nil, nil
 		}
@@ -2901,6 +2928,110 @@ func TestDirectIngestDiskEncryptionLinux(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, ds.SetOrUpdateHostDisksEncryptionFuncInvoked)
+
+	// composefs (bootc): "/" is an overlay with no row, and the root filesystem is at /sysroot.
+	for _, tc := range []struct {
+		name     string
+		rows     []map[string]string
+		expected bool
+	}{
+		{
+			name: "composefs, encrypted /sysroot",
+			rows: []map[string]string{
+				{"path": "/sysroot", "encrypted": "1"},
+				{"path": "/var", "encrypted": "1"},
+				{"path": "/boot", "encrypted": "0"},
+			},
+			expected: true,
+		},
+		{
+			name:     "composefs, unencrypted /sysroot",
+			rows:     []map[string]string{{"path": "/sysroot", "encrypted": "0"}},
+			expected: false,
+		},
+		{
+			name: "an unencrypted / wins over /sysroot",
+			rows: []map[string]string{
+				{"path": "/", "encrypted": "0"},
+				{"path": "/sysroot", "encrypted": "1"},
+			},
+			expected: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			var got *bool
+			ds.SetOrUpdateHostDisksEncryptionFunc = func(ctx context.Context, id uint, encrypted bool, bitlockerProtectionStatus *int) error {
+				got = &encrypted
+				return nil
+			}
+			err := directIngestDiskEncryptionLinux(t.Context(), slog.New(slog.DiscardHandler), &host, ds, tc.rows)
+			require.NoError(t, err)
+			require.NotNil(t, got)
+			require.Equal(t, tc.expected, *got)
+		})
+	}
+}
+
+// TestDiskSpaceUnixRootFilesystem runs disk_space_unix against sqlite, which osquery embeds, to check
+// which mount it reports: "/", unless "/" is a composefs overlay and the root filesystem is at /sysroot.
+func TestDiskSpaceUnixRootFilesystem(t *testing.T) {
+	query := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["disk_space_unix"].Query
+
+	type mount struct {
+		path, typ, device                   string
+		blocks, blocksAvailable, blocksSize int64
+	}
+	for _, tc := range []struct {
+		name          string
+		mounts        []mount
+		expectedTotal string
+	}{
+		{
+			name:          "ext4 /",
+			mounts:        []mount{{"/", "ext4", "/dev/sda2", 25_000_000, 10_000_000, 4096}},
+			expectedTotal: "102.4",
+		},
+		{
+			name: "composefs / with the root filesystem at /sysroot",
+			mounts: []mount{
+				{"/", "overlay", "composefs:abc", 2_500, 0, 4096},
+				{"/sysroot", "ext4", "/dev/mapper/root", 10_000_000, 8_000_000, 4096},
+			},
+			expectedTotal: "40.96",
+		},
+		{
+			name:          "overlay / with no /sysroot, as in a container",
+			mounts:        []mount{{"/", "overlay", "overlay", 25_000_000, 10_000_000, 4096}},
+			expectedTotal: "102.4",
+		},
+		{
+			name: "ext4 / wins over /sysroot",
+			mounts: []mount{
+				{"/", "ext4", "/dev/sda2", 25_000_000, 10_000_000, 4096},
+				{"/sysroot", "ext4", "/dev/sdb1", 10_000_000, 8_000_000, 4096},
+			},
+			expectedTotal: "102.4",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := sql.Open("sqlite3", ":memory:")
+			require.NoError(t, err)
+			defer db.Close()
+
+			_, err = db.Exec(`CREATE TABLE mounts (path TEXT, type TEXT, device TEXT, blocks INTEGER, blocks_available INTEGER, blocks_size INTEGER)`)
+			require.NoError(t, err)
+			for _, m := range tc.mounts {
+				_, err = db.Exec(`INSERT INTO mounts VALUES (?, ?, ?, ?, ?, ?)`, m.path, m.typ, m.device, m.blocks, m.blocksAvailable, m.blocksSize)
+				require.NoError(t, err)
+			}
+
+			var percentAvailable, gigsAvailable, gigsTotal string
+			var gigsAll sql.NullString
+			require.NoError(t, db.QueryRow(query).Scan(&percentAvailable, &gigsAvailable, &gigsTotal, &gigsAll))
+			require.Equal(t, tc.expectedTotal, gigsTotal)
+		})
+	}
 }
 
 func TestDirectIngestDiskEncryptionKeyDarwinSameKeyNewEnvelope(t *testing.T) {
@@ -3251,6 +3382,28 @@ func TestDirectIngestHostMacOSProfiles(t *testing.T) {
 	require.ErrorContains(t, directIngestMacOSProfiles(ctx, logger, h, ds, rows), "unsupported install_date format")
 }
 
+func TestBuildConfigProfilesMacOSQueryQuotesUsername(t *testing.T) {
+	cases := []struct {
+		username string
+		want     string
+	}{
+		{"alice", `username = 'alice' AND`},
+		{"o'brien", `username = 'o''brien' AND`},
+		{`alice" OR 1=1 OR --`, `username = 'alice" OR 1=1 OR --' AND`},
+		{`a\" OR 1=1 --`, `username = 'a\" OR 1=1 --' AND`},
+		{"alice' OR 1=1 OR '", `username = 'alice'' OR 1=1 OR ''' AND`},
+	}
+	for _, c := range cases {
+		ds := new(mock.Store)
+		ds.GetNanoMDMUserEnrollmentUsernameAndUUIDFunc = func(ctx context.Context, hostUUID string) (string, string, error) {
+			return c.username, "user-uuid", nil
+		}
+		query, ok := buildConfigProfilesMacOSQuery(t.Context(), slog.New(slog.DiscardHandler), &fleet.Host{UUID: "host-uuid"}, ds)
+		require.True(t, ok)
+		require.Contains(t, query, c.want, c.username)
+	}
+}
+
 func TestParseMacOSProfileInstallDate(t *testing.T) {
 	const (
 		nnbsp = "\u202f" // narrow no-break space (U+202F), emitted by macOS 14+ before AM/PM
@@ -3348,7 +3501,7 @@ func TestDirectIngestMDMDeviceIDWindows(t *testing.T) {
 
 	returnEnrollmentsUpdated := true
 	ds.MDMWindowsClearDeletedHostTeamFunc = func(ctx context.Context, mdmDeviceID string) error { return nil }
-	ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, hostUUID string, deviceID string) (bool, error) {
+	ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, _ uint, hostUUID string, deviceID string) (bool, error) {
 		require.NotEmpty(t, deviceID)
 		require.Equal(t, host.UUID, hostUUID)
 		return returnEnrollmentsUpdated, nil
@@ -4568,7 +4721,6 @@ func TestSoftwareLinuxNix(t *testing.T) {
 	require.Equal(t, discoveryTable("fleetd_nix_packages"), softwareLinuxNix.Discovery)
 	require.Nil(t, softwareLinuxNix.IngestFunc)
 	require.Nil(t, softwareLinuxNix.DirectIngestFunc)
-	require.Nil(t, softwareLinuxNix.DirectTaskIngestFunc)
 
 	db, err := sql.Open("sqlite3", ":memory:")
 	require.NoError(t, err)
@@ -4610,7 +4762,6 @@ func TestSoftwareAdobePlugins(t *testing.T) {
 	// must not ingest anything on its own.
 	require.Nil(t, softwareAdobePlugins.IngestFunc)
 	require.Nil(t, softwareAdobePlugins.DirectIngestFunc)
-	require.Nil(t, softwareAdobePlugins.DirectTaskIngestFunc)
 
 	// The query reports exactly the columns the software ingestion reads, so a renamed
 	// or dropped alias (e.g. bundle_id not aliased to bundle_identifier) fails here
@@ -4672,7 +4823,7 @@ func TestDirectIngestSoftwareAdobePlugins(t *testing.T) {
 	}
 
 	var gotSoftware []fleet.Software
-	ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software) (*fleet.UpdateHostSoftwareDBResult, error) {
+	ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 		gotSoftware = software
 		return nil, nil
 	}
@@ -4785,20 +4936,70 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
 			},
 			fileScanResults: []map[string]string{
-				{"path": `C:\Program Files\Windows Defender\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.25030.2", "file_version": "4.18.25030.2"},
 				{"path": `C:\Program Files\Adobe\DNG Converter\DNGConverter.exe`, "filename": "DNGConverter.exe", "product_version": "16.1", "file_version": "16.1.0.0"},
 			},
 			expected: []map[string]string{
 				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
 				{
-					"name": "MsMpEng.exe", "version": "4.18.25030.2", "source": "programs",
-					"vendor": "", "installed_path": `C:\Program Files\Windows Defender`,
+					"name": "DNGConverter.exe", "version": "16.1", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Adobe\DNG Converter`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name:        "Windows Defender row from the WinDefend service is appended",
+			mainResults: []map[string]string{},
+			fileScanResults: []map[string]string{
+				{"path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.26100.4", "file_version": "4.18.26100.4"},
+				{"path": `C:\Program Files\SomeApp\app.exe`, "filename": "app.exe", "product_version": "1.0", "file_version": "1.0.0.0"},
+			},
+			expected: []map[string]string{
+				{
+					"name": "MsMpEng.exe", "version": "4.18.26100.4", "source": "programs",
+					"vendor": "", "installed_path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0`,
 					"extension_id": "", "extension_for": "", "upgrade_code": "",
 					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
 				},
 				{
-					"name": "DNGConverter.exe", "version": "16.1", "source": "programs",
-					"vendor": "", "installed_path": `C:\Program Files\Adobe\DNG Converter`,
+					"name": "app.exe", "version": "1.0", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\SomeApp`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name: "Windows Defender row is kept when programs entries are installed elsewhere",
+			mainResults: []map[string]string{
+				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
+				{"name": "Windows Tool", "source": "programs", "installed_path": `C:\ProgramData\Microsoft\Windows`},
+			},
+			fileScanResults: []map[string]string{
+				{"path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.26100.4", "file_version": "4.18.26100.4"},
+			},
+			expected: []map[string]string{
+				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
+				{"name": "Windows Tool", "source": "programs", "installed_path": `C:\ProgramData\Microsoft\Windows`},
+				{
+					"name": "MsMpEng.exe", "version": "4.18.26100.4", "source": "programs",
+					"vendor": "", "installed_path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name:        "Windows Defender in-box copy is reported when the service still runs it",
+			mainResults: []map[string]string{},
+			fileScanResults: []map[string]string{
+				{"path": `C:\Program Files\Windows Defender\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.1909.6", "file_version": "4.18.1909.6"},
+			},
+			expected: []map[string]string{
+				{
+					"name": "MsMpEng.exe", "version": "4.18.1909.6", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Windows Defender`,
 					"extension_id": "", "extension_for": "", "upgrade_code": "",
 					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
 				},
@@ -4898,6 +5099,109 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 				{
 					"name": "app.exe", "version": "2.0", "source": "programs",
 					"vendor": "", "installed_path": `C:\Program Files\SomeVendor`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name: "exe matched by folder name when the program has no install_location",
+			mainResults: []map[string]string{
+				{"name": "7-Zip 26.06 (x64 edition)", "source": "programs", "installed_path": ""},
+				{"name": "Node.js", "source": "programs", "installed_path": ""},
+				{"name": "Git", "source": "programs", "installed_path": ""},
+			},
+			fileScanResults: []map[string]string{
+				{"path": `C:\Program Files\7-Zip\7z.exe`, "filename": "7z.exe", "product_version": "26.06", "file_version": "26.6.0.0"},
+				{"path": `C:\Program Files\7-Zip\7zFM.exe`, "filename": "7zFM.exe", "product_version": "26.06", "file_version": "26.6.0.0"},
+				{"path": `C:\Program Files\nodejs\node.exe`, "filename": "node.exe", "product_version": "26.13.0", "file_version": "26.13.0.0"},
+				{"path": `C:\Program Files\Git\cmd\git.exe`, "filename": "git.exe", "product_version": "2.43.0", "file_version": "2.43.0"},
+			},
+			expected: []map[string]string{
+				{"name": "7-Zip 26.06 (x64 edition)", "source": "programs", "installed_path": ""},
+				{"name": "Node.js", "source": "programs", "installed_path": ""},
+				{"name": "Git", "source": "programs", "installed_path": ""},
+			},
+		},
+		{
+			name: "folder name must match the whole program name",
+			mainResults: []map[string]string{
+				{"name": "Adobe Acrobat (64-bit)", "source": "programs", "installed_path": ""},
+			},
+			fileScanResults: []map[string]string{
+				{"path": `C:\Program Files\Adobe\DNG Converter\DNGConverter.exe`, "filename": "DNGConverter.exe", "product_version": "16.1", "file_version": "16.1.0.0"},
+			},
+			expected: []map[string]string{
+				{"name": "Adobe Acrobat (64-bit)", "source": "programs", "installed_path": ""},
+				{
+					"name": "DNGConverter.exe", "version": "16.1", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Adobe\DNG Converter`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name: "only trailing versions, years and parenthesized parts are trimmed from program names",
+			mainResults: []map[string]string{
+				{"name": "7-Zip-26.06", "source": "programs", "installed_path": ""},
+				{"name": "Autodesk 3ds Max 2026", "source": "programs", "installed_path": ""},
+				{"name": "Microsoft 365 Apps for enterprise - en-us", "source": "programs", "installed_path": ""},
+				{"name": "Acme (CAD) Suite", "source": "programs", "installed_path": ""},
+			},
+			fileScanResults: []map[string]string{
+				{"path": `C:\Program Files\Acme Suite\viewer.exe`, "filename": "viewer.exe", "product_version": "3.0", "file_version": "3.0.0.0"},
+				{"path": `C:\Program Files\7-Zip\7z.exe`, "filename": "7z.exe", "product_version": "26.06", "file_version": "26.6.0.0"},
+				{"path": `C:\Program Files\Autodesk\AutoCAD 2026\acad.exe`, "filename": "acad.exe", "product_version": "25.1", "file_version": "25.1.0.0"},
+				{"path": `C:\Program Files\Microsoft\Tool\tool.exe`, "filename": "tool.exe", "product_version": "1.0", "file_version": "1.0"},
+			},
+			expected: []map[string]string{
+				{"name": "7-Zip-26.06", "source": "programs", "installed_path": ""},
+				{"name": "Autodesk 3ds Max 2026", "source": "programs", "installed_path": ""},
+				{"name": "Microsoft 365 Apps for enterprise - en-us", "source": "programs", "installed_path": ""},
+				{"name": "Acme (CAD) Suite", "source": "programs", "installed_path": ""},
+				{
+					"name": "viewer.exe", "version": "3.0", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Acme Suite`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+				{
+					"name": "acad.exe", "version": "25.1", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Autodesk\AutoCAD 2026`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+				{
+					"name": "tool.exe", "version": "1.0", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Microsoft\Tool`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name:        "Windows component folders and uninstallers are skipped",
+			mainResults: []map[string]string{},
+			fileScanResults: []map[string]string{
+				{"path": `C:\Program Files\Internet Explorer\iexplore.exe`, "filename": "iexplore.exe", "product_version": "11.0.26100.1", "file_version": "11.0.26100.1"},
+				{"path": `C:\Program Files\Windows Media Player\wmplayer.exe`, "filename": "wmplayer.exe", "product_version": "12.0.26100.1", "file_version": "12.0.26100.1"},
+				{"path": `C:\Program Files\Common Files\microsoft shared\helper.exe`, "filename": "helper.exe", "product_version": "1.0", "file_version": "1.0"},
+				{"path": `C:\Program Files\Common Files\Acme\updater.exe`, "filename": "updater.exe", "product_version": "3.1", "file_version": "3.1"},
+				{"path": `C:\Program Files\Windows Mail Sync\sync.exe`, "filename": "sync.exe", "product_version": "2.0", "file_version": "2.0"},
+				{"path": `C:\Program Files\SomeApp\unins000.exe`, "filename": "unins000.exe", "product_version": "1.0", "file_version": "1.0"},
+				{"path": `C:\Program Files\SomeApp\Uninstall.exe`, "filename": "Uninstall.exe", "product_version": "1.0", "file_version": "1.0"},
+			},
+			expected: []map[string]string{
+				{
+					"name": "updater.exe", "version": "3.1", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Common Files\Acme`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+				{
+					"name": "sync.exe", "version": "2.0", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Windows Mail Sync`,
 					"extension_id": "", "extension_for": "", "upgrade_code": "",
 					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
 				},
@@ -5646,7 +5950,7 @@ func (e *notFoundErrorForTest) IsNotFound() bool { return true }
 func newLinkWindowsHostMDMEnrollmentStore(device *fleet.MDMWindowsEnrolledDevice) *mock.Store {
 	ds := new(mock.Store)
 	ds.MDMWindowsClearDeletedHostTeamFunc = func(ctx context.Context, mdmDeviceID string) error { return nil }
-	ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, hostUUID, mdmDeviceID string) (bool, error) {
+	ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, _ uint, hostUUID, mdmDeviceID string) (bool, error) {
 		return true, nil
 	}
 	ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFunc = func(ctx context.Context, mdmDeviceID string) (*fleet.MDMWindowsEnrolledDevice, error) {
@@ -5734,6 +6038,22 @@ func TestLinkWindowsHostMDMEnrollmentDeletedHostReturns(t *testing.T) {
 	}
 }
 
+// A host sharing its UUID with the owner of the UUID's Windows MDM state links nothing, and callers can tell it from no change.
+func TestLinkWindowsHostMDMEnrollmentUUIDOwnedByOtherHost(t *testing.T) {
+	t.Parallel()
+
+	ds := newLinkWindowsHostMDMEnrollmentStore(&fleet.MDMWindowsEnrolledDevice{MDMEnrollUserID: "user@example.com"})
+	ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, _ uint, hostUUID, mdmDeviceID string) (bool, error) {
+		return false, &fleet.WindowsMDMUUIDOwnedByOtherHostError{HostUUID: hostUUID, OwnerHostID: 2}
+	}
+
+	linked, err := LinkWindowsHostMDMEnrollment(t.Context(), slog.New(slog.DiscardHandler), ds, 1, "host-uuid", "device-1", true)
+	require.True(t, IsWindowsMDMLinkRefused(err), "got %v", err)
+	require.False(t, linked)
+	require.False(t, ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFuncInvoked)
+	require.False(t, IsWindowsMDMLinkRefused(nil))
+}
+
 func TestLinkWindowsHostMDMEnrollmentReleasesUnusedInstallSecret(t *testing.T) {
 	t.Parallel()
 
@@ -5751,7 +6071,7 @@ func TestLinkWindowsHostMDMEnrollmentReleasesUnusedInstallSecret(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ds := newLinkWindowsHostMDMEnrollmentStore(&fleet.MDMWindowsEnrolledDevice{ID: 7, MDMEnrollUserID: tc.enrollUser})
-			ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, hostUUID, mdmDeviceID string) (bool, error) {
+			ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, _ uint, hostUUID, mdmDeviceID string) (bool, error) {
 				return !tc.alreadyLinked, nil
 			}
 			ds.DeleteUnusedWindowsMDMOneTimeEnrollSecretsFunc = func(ctx context.Context, enrollmentID uint) error {
@@ -6216,6 +6536,89 @@ func TestMacOSHomebrewExecutableSHA256Query(t *testing.T) {
 	}, got)
 }
 
+func TestTimezoneQueryPlatforms(t *testing.T) {
+	unix := hostDetailQueries["timezone_unix"]
+	win := hostDetailQueries["timezone_windows"]
+	for _, p := range []string{"darwin", "ubuntu", "rhel", "linux"} {
+		assert.True(t, unix.RunsForPlatform(p), p)
+		assert.False(t, win.RunsForPlatform(p), p)
+	}
+	for _, p := range []string{"ios", "ipados", "chrome", "android"} {
+		assert.False(t, unix.RunsForPlatform(p), p)
+		assert.False(t, win.RunsForPlatform(p), p)
+	}
+	assert.False(t, unix.RunsForPlatform("windows"))
+	assert.True(t, win.RunsForPlatform("windows"))
+}
+
+func TestIngestTimezone(t *testing.T) {
+	row := func(k, v string) []map[string]string { return []map[string]string{{k: v}} }
+	const key, wkey = "symlink_target_path", "data"
+
+	cases := []struct {
+		name   string
+		ingest func(context.Context, *slog.Logger, *fleet.Host, []map[string]string) error
+		rows   []map[string]string
+		want   string // "" means unchanged
+	}{
+		{"unix macOS", ingestTimezoneUnix, row(key, "/var/db/timezone/zoneinfo/America/New_York"), "America/New_York"},
+		{"unix linux", ingestTimezoneUnix, row(key, "/usr/share/zoneinfo/Europe/Sarajevo"), "Europe/Sarajevo"},
+		{"unix relative", ingestTimezoneUnix, row(key, "../usr/share/zoneinfo/Asia/Tokyo"), "Asia/Tokyo"},
+		{"unix posix", ingestTimezoneUnix, row(key, "/usr/share/zoneinfo/posix/America/Chicago"), "America/Chicago"},
+		{"unix right", ingestTimezoneUnix, row(key, "/usr/share/zoneinfo/right/UTC"), "UTC"},
+		{"unix invalid name", ingestTimezoneUnix, row(key, "/usr/share/zoneinfo/Not/AZone"), ""},
+		{"unix Local", ingestTimezoneUnix, row(key, "/usr/share/zoneinfo/Local"), ""},
+		{"unix Factory", ingestTimezoneUnix, row(key, "/usr/share/zoneinfo/Factory"), ""},
+		{"unix garbage", ingestTimezoneUnix, row(key, "garbage"), ""},
+		{"unix empty", ingestTimezoneUnix, row(key, ""), ""},
+		{"unix missing key", ingestTimezoneUnix, row("other", "/usr/share/zoneinfo/Asia/Tokyo"), ""},
+		{"unix zero rows", ingestTimezoneUnix, nil, ""},
+		{"unix two rows", ingestTimezoneUnix, []map[string]string{{key: "/usr/share/zoneinfo/Asia/Tokyo"}, {key: "/usr/share/zoneinfo/Asia/Tokyo"}}, ""},
+		{"windows known", ingestTimezoneWindows, row(wkey, "Eastern Standard Time"), "America/New_York"},
+		{"windows padded", ingestTimezoneWindows, row(wkey, " Pacific Standard Time\n"), "America/Los_Angeles"},
+		{"windows unknown", ingestTimezoneWindows, row(wkey, "Mars Standard Time"), ""},
+		{"windows empty", ingestTimezoneWindows, row(wkey, ""), ""},
+		{"windows missing key", ingestTimezoneWindows, row("other", "Eastern Standard Time"), ""},
+		{"windows zero rows", ingestTimezoneWindows, nil, ""},
+		{"windows two rows", ingestTimezoneWindows, []map[string]string{{wkey: "Eastern Standard Time"}, {wkey: "Eastern Standard Time"}}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			host := &fleet.Host{TimeZone: new("Europe/Berlin")}
+			require.NoError(t, c.ingest(t.Context(), slog.New(slog.DiscardHandler), host, c.rows))
+			want := c.want
+			if want == "" {
+				want = "Europe/Berlin"
+			}
+			require.NotNil(t, host.TimeZone)
+			assert.Equal(t, want, *host.TimeZone)
+
+			// An unknown stored value stays unknown on invalid input and is set on valid input.
+			for _, initial := range []*string{nil, new("")} {
+				host := &fleet.Host{TimeZone: initial}
+				require.NoError(t, c.ingest(t.Context(), slog.New(slog.DiscardHandler), host, c.rows))
+				if c.want == "" {
+					assert.Equal(t, initial, host.TimeZone)
+				} else {
+					require.NotNil(t, host.TimeZone)
+					assert.Equal(t, c.want, *host.TimeZone)
+				}
+			}
+		})
+	}
+}
+
+func TestWindowsTimezonesMap(t *testing.T) {
+	require.Len(t, windowsTimezones, 142)
+	for k, v := range windowsTimezones {
+		_, err := time.LoadLocation(v)
+		require.NoError(t, err, k)
+		assert.NotEmpty(t, v, k)
+		assert.NotEqual(t, "Local", v, k)
+		assert.NotEqual(t, "Factory", v, k)
+	}
+}
+
 // TestSoftwareAIToolsQuery runs the software_ai_tools query against sqlite, which osquery embeds,
 // to check which ai_tools rows it keeps and how it maps them onto software sources.
 func TestSoftwareAIToolsQuery(t *testing.T) {
@@ -6477,6 +6880,117 @@ func TestAIToolsProcessResults(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := AIToolsProcessResults(tc.platform, tc.main, tc.ai)
 			require.Equal(t, tc.want, summarize(got))
+		})
+	}
+}
+
+// TestLuksVerifyQuerySelectsRootLUKSDevice runs the LUKS verification SQL against sqlite,
+// which osquery embeds, over lsblk output flattened the way orbit's lsblk table does it.
+func TestLuksVerifyQuerySelectsRootLUKSDevice(t *testing.T) {
+	// Captured from an Omarchy 4 VM (util-linux 2.42): the btrfs root device lists
+	// "/home" as its mountpoint and "/" only under "mountpoints".
+	omarchy, err := os.ReadFile("testdata/lsblk-omarchy.json")
+	require.NoError(t, err)
+
+	// "/" is the regular mountpoint, two hops below the LUKS container.
+	lvmOnLUKS := `{"blockdevices": [
+		{"path": "/dev/nvme0n1", "kname": "nvme0n1", "pkname": null, "fstype": null, "mountpoint": null, "mountpoints": [null],
+		 "children": [
+			{"path": "/dev/nvme0n1p1", "kname": "nvme0n1p1", "pkname": "nvme0n1", "fstype": "vfat", "mountpoint": "/boot", "mountpoints": ["/boot"]},
+			{"path": "/dev/nvme0n1p2", "kname": "nvme0n1p2", "pkname": "nvme0n1", "fstype": "crypto_LUKS", "mountpoint": null, "mountpoints": [null],
+			 "children": [
+				{"path": "/dev/mapper/cryptlvm", "kname": "dm-0", "pkname": "nvme0n1p2", "fstype": "LVM2_member", "mountpoint": null, "mountpoints": [null],
+				 "children": [
+					{"path": "/dev/mapper/vg-swap", "kname": "dm-1", "pkname": "dm-0", "fstype": "swap", "mountpoint": "[SWAP]", "mountpoints": ["[SWAP]"]},
+					{"path": "/dev/mapper/vg-root", "kname": "dm-2", "pkname": "dm-0", "fstype": "ext4", "mountpoint": "/", "mountpoints": ["/"]}
+				 ]}
+			 ]}
+		 ]}
+	]}`
+
+	// util-linux before 2.37 has no "mountpoints" column.
+	legacy := `{"blockdevices": [
+		{"path": "/dev/sda", "kname": "sda", "pkname": null, "fstype": null, "mountpoint": null,
+		 "children": [
+			{"path": "/dev/sda1", "kname": "sda1", "pkname": "sda", "fstype": "vfat", "mountpoint": "/boot/efi"},
+			{"path": "/dev/sda2", "kname": "sda2", "pkname": "sda", "fstype": "crypto_LUKS", "mountpoint": null,
+			 "children": [
+				{"path": "/dev/mapper/root", "kname": "dm-0", "pkname": "sda2", "fstype": "ext4", "mountpoint": "/"}
+			 ]}
+		 ]}
+	]}`
+
+	// LUKS exists but holds /home, not the root filesystem.
+	unencryptedRoot := `{"blockdevices": [
+		{"path": "/dev/sda", "kname": "sda", "pkname": null, "fstype": null, "mountpoint": null, "mountpoints": [null],
+		 "children": [
+			{"path": "/dev/sda1", "kname": "sda1", "pkname": "sda", "fstype": "ext4", "mountpoint": "/", "mountpoints": ["/"]},
+			{"path": "/dev/sda2", "kname": "sda2", "pkname": "sda", "fstype": "crypto_LUKS", "mountpoint": null, "mountpoints": [null],
+			 "children": [
+				{"path": "/dev/mapper/home", "kname": "dm-0", "pkname": "sda2", "fstype": "ext4", "mountpoint": "/home", "mountpoints": ["/home"]}
+			 ]}
+		 ]}
+	]}`
+
+	ds := new(mock.Store)
+	ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, hostID uint) (*fleet.HostDiskEncryptionKey, error) {
+		return &fleet.HostDiskEncryptionKey{HostID: hostID}, nil
+	}
+	host := &fleet.Host{ID: 1, Platform: "omarchy", OrbitNodeKey: new("node-key")}
+	query, ok := luksVerifyQuery.QueryFunc(t.Context(), slog.New(slog.DiscardHandler), host, ds)
+	require.True(t, ok)
+
+	for _, tc := range []struct {
+		name  string
+		lsblk []byte
+		want  string // LUKS device whose salt the query must return, empty for no rows
+	}{
+		{"btrfs root with subvolumes (Omarchy)", omarchy, "/dev/vda2"},
+		{"LVM on LUKS", []byte(lvmOnLUKS), "/dev/nvme0n1p2"},
+		{"legacy lsblk without mountpoints", []byte(legacy), "/dev/sda2"},
+		{"unencrypted root", []byte(unencryptedRoot), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := sql.Open("sqlite3", ":memory:")
+			require.NoError(t, err)
+			defer db.Close()
+
+			_, err = db.Exec(`CREATE TABLE lsblk (fullkey TEXT, parent TEXT, key TEXT, value TEXT, query TEXT)`)
+			require.NoError(t, err)
+			_, err = db.Exec(`CREATE TABLE cryptsetup_luks_salt (device TEXT, key_slot TEXT, salt TEXT)`)
+			require.NoError(t, err)
+
+			flattened, err := dataflatten.Json(tc.lsblk, dataflatten.WithQuery([]string{"*"}))
+			require.NoError(t, err)
+			for _, row := range dataflattentable.ToMap(flattened, "*", nil) {
+				_, err = db.Exec(`INSERT INTO lsblk VALUES (?, ?, ?, ?, ?)`,
+					row["fullkey"], row["parent"], row["key"], row["value"], row["query"])
+				require.NoError(t, err)
+			}
+
+			// A salt for every LUKS container so the test fails if the wrong one is picked.
+			_, err = db.Exec(`INSERT INTO cryptsetup_luks_salt
+				SELECT p.value, '1', 'salt-for-' || p.value
+				FROM lsblk f JOIN lsblk p ON p.parent = f.parent AND p.key = 'path'
+				WHERE f.key = 'fstype' AND f.value = 'crypto_LUKS'`)
+			require.NoError(t, err)
+
+			rows, err := db.Query(query)
+			require.NoError(t, err)
+			defer rows.Close()
+			var got []string
+			for rows.Next() {
+				var salt, keySlot string
+				require.NoError(t, rows.Scan(&salt, &keySlot))
+				got = append(got, salt)
+			}
+			require.NoError(t, rows.Err())
+
+			if tc.want == "" {
+				require.Empty(t, got)
+				return
+			}
+			require.Equal(t, []string{"salt-for-" + tc.want}, got)
 		})
 	}
 }

@@ -5,7 +5,7 @@ import { ErrorBoundary } from "react-error-boundary";
 import { useQuery } from "react-query";
 import { InjectedRouter } from "react-router";
 
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import ToastNotification from "components/ToastNotification";
 import { AppContext } from "context/app";
 import PolicyProvider from "context/policy";
@@ -91,8 +91,6 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
     isGlobalMaintainer,
     isGlobalObserver,
     isGlobalTechnician,
-    isOnlyObserver,
-    isAnyTeamMaintainerOrTeamAdmin,
     setAvailableTeams,
     setUserSettings,
     setCurrentUser,
@@ -235,11 +233,15 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
       !!isGlobalObserver ||
       !!isGlobalTechnician);
 
-  useQuery(["hosts_count_for_license"], () => hostCountAPI.load({}), {
-    ...DEFAULT_USE_QUERY_OPTIONS,
-    enabled: canCompareHostCountToLicense,
-    onSuccess: ({ count }) => setHostCount(count),
-  });
+  useQuery(
+    ["hosts_count_for_license"],
+    () => hostCountAPI.load({ status: "enrolled" }),
+    {
+      ...DEFAULT_USE_QUERY_OPTIONS,
+      enabled: canCompareHostCountToLicense,
+      onSuccess: ({ count }) => setHostCount(count),
+    }
+  );
 
   useEffect(() => {
     if (!canCompareHostCountToLicense) {
@@ -269,9 +271,9 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
 
   const fetchCurrentUser = useCallback(async () => {
     try {
-      const { user, available_teams, settings } = await usersAPI.me();
+      const { user, available_fleets, settings } = await usersAPI.me();
       setCurrentUser(user);
-      setAvailableTeams(user, available_teams);
+      setAvailableTeams(user, available_fleets);
       setUserSettings(settings);
       fetchConfig();
     } catch (error) {
@@ -337,13 +339,7 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
 
   useDeepEffect(() => {
     const canGetEnrollSecret =
-      currentUser &&
-      typeof isGlobalObserver !== "undefined" &&
-      !isGlobalObserver &&
-      typeof isOnlyObserver !== "undefined" &&
-      !isOnlyObserver &&
-      typeof isAnyTeamMaintainerOrTeamAdmin !== "undefined" &&
-      !isAnyTeamMaintainerOrTeamAdmin &&
+      (!!isGlobalAdmin || !!isGlobalMaintainer) &&
       !location?.pathname.includes("/device/");
 
     const getEnrollSecret = async () => {
@@ -358,7 +354,7 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
     if (canGetEnrollSecret) {
       getEnrollSecret();
     }
-  }, [currentUser, isGlobalObserver, isOnlyObserver]);
+  }, [currentUser, isGlobalAdmin, isGlobalMaintainer]);
 
   // "any" is used on purpose. We are using Axios but this
   // function expects a native React Error type, which is incompatible.
@@ -384,7 +380,7 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
   };
 
   return isLoading ? (
-    <Spinner />
+    <PageLoadingSpinner />
   ) : (
     <TableProvider>
       <QueryProvider>

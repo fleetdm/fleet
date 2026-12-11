@@ -21,7 +21,6 @@ import (
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	nanomdm_push "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
 	mock "github.com/fleetdm/fleet/v4/server/mock/mdm"
-	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -126,56 +125,11 @@ func TestAppleMDM(t *testing.T) {
 	testOrgName := "fleet-test"
 
 	createEnrolledHost := func(t *testing.T, i int, teamID *uint, depAssignedToFleet bool, platform string) *fleet.Host {
-		// create the host
-		h, err := ds.NewHost(ctx, &fleet.Host{
-			Hostname:       fmt.Sprintf("test-host%d-name", i),
-			OsqueryHostID:  ptr.String(fmt.Sprintf("osquery-%d", i)),
-			NodeKey:        ptr.String(fmt.Sprintf("nodekey-%d", i)),
-			UUID:           uuid.New().String(),
-			Platform:       platform,
-			HardwareSerial: fmt.Sprintf("serial-%d", i),
-			TeamID:         teamID,
-		})
-		require.NoError(t, err)
-
-		// create the nano_device and enrollment
-		var abmTokenID uint
-		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `INSERT INTO nano_devices (id, serial_number, authenticate) VALUES (?, ?, ?)`, h.UUID, h.HardwareSerial, "test")
-			if err != nil {
-				return err
-			}
-			_, err = q.ExecContext(ctx, `INSERT INTO nano_enrollments (id, device_id, type, topic, push_magic, token_hex)
-				VALUES (?, ?, ?, ?, ?, ?)`, h.UUID, h.UUID, "device", "topic", "push_magic", "token_hex")
-			if err != nil {
-				return err
-			}
-
-			encTok := uuid.NewString()
-			abmToken, err := ds.InsertABMToken(ctx, &fleet.ABMToken{
-				OrganizationName: "unused",
-				EncryptedToken:   []byte(encTok),
-				RenewAt:          time.Now().Add(30 * 24 * time.Hour), // 30 days from now
-			})
-			abmTokenID = abmToken.ID
-
-			return err
-		})
-		if depAssignedToFleet {
-			err := ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*h}, abmTokenID, make(map[uint]time.Time))
-			require.NoError(t, err)
-		}
-		err = ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "http://example.com", depAssignedToFleet, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone)
-		require.NoError(t, err)
-		return h
+		return createEnrolledAppleHost(t, ds, i, teamID, depAssignedToFleet, platform)
 	}
 
 	getEnqueuedCommandTypes := func(t *testing.T) []string {
-		var commands []string
-		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			return sqlx.SelectContext(ctx, q, &commands, "SELECT request_type FROM nano_commands")
-		})
-		return commands
+		return getEnqueuedAppleCommandTypes(t, ds)
 	}
 
 	enableManualRelease := func(t *testing.T, teamID *uint) {
@@ -558,208 +512,6 @@ func TestAppleMDM(t *testing.T) {
 		ms, err := ds.GetHostMDMMacOSSetup(ctx, h.ID)
 		require.NoError(t, err)
 		require.Equal(t, "custom-team-bootstrap", ms.BootstrapPackageName)
-	})
-
-	t.Run("skips install of custom bootstrap manifest during migration", func(t *testing.T) {
-		mysqltest.SetTestABMAssets(t, ds, testOrgName)
-		defer mysqltest.TruncateTables(t, ds)
-
-		h := createEnrolledHost(t, 1, nil, true, "darwin")
-		err := ds.InsertMDMAppleBootstrapPackage(ctx, &fleet.MDMAppleBootstrapPackage{
-			Name:   "custom-bootstrap",
-			TeamID: 0, // no-team
-			Bytes:  []byte("test"),
-			Sha256: []byte("test"),
-			Token:  "token",
-		}, nil)
-		require.NoError(t, err)
-
-		mdmWorker := &AppleMDM{
-			Datastore: ds,
-			Log:       slogLog,
-			Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
-		}
-		w := NewWorker(ds, slogLog)
-		w.Register(mdmWorker)
-
-		err = QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPEnrollmentTask, h.UUID, "darwin", nil, "", false, true)
-		require.NoError(t, err)
-
-		// run the worker, should succeed
-		err = w.ProcessJobs(ctx)
-		require.NoError(t, err)
-
-		// ensure the job's not_before allows it to be returned if it were to run
-		// again
-		time.Sleep(time.Second)
-
-		jobs, err := ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute)) // look in the future to catch any delayed job
-		require.NoError(t, err)
-
-		// the post-DEP release device job is not queued anymore
-		require.Len(t, jobs, 0)
-
-		// Only the fleetd install is enqueued
-		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedCommandTypes(t))
-
-		var nfe fleet.NotFoundError
-		_, err = ds.GetHostMDMMacOSSetup(ctx, h.ID)
-		require.ErrorAs(t, err, &nfe)
-	})
-
-	t.Run("skips install of custom bootstrap manifest of a team during migration", func(t *testing.T) {
-		mysqltest.SetTestABMAssets(t, ds, testOrgName)
-		defer mysqltest.TruncateTables(t, ds)
-
-		tm, err := ds.NewTeam(ctx, &fleet.Team{Name: "test"})
-		require.NoError(t, err)
-
-		h := createEnrolledHost(t, 1, &tm.ID, true, "darwin")
-		err = ds.InsertMDMAppleBootstrapPackage(ctx, &fleet.MDMAppleBootstrapPackage{
-			Name:   "custom-team-bootstrap",
-			TeamID: tm.ID,
-			Bytes:  []byte("test"),
-			Sha256: []byte("test"),
-			Token:  "token",
-		}, nil)
-		require.NoError(t, err)
-
-		mdmWorker := &AppleMDM{
-			Datastore: ds,
-			Log:       slogLog,
-			Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
-		}
-		w := NewWorker(ds, slogLog)
-		w.Register(mdmWorker)
-
-		err = QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPEnrollmentTask, h.UUID, "darwin", &tm.ID, "", false, true)
-		require.NoError(t, err)
-
-		// run the worker, should succeed
-		err = w.ProcessJobs(ctx)
-		require.NoError(t, err)
-
-		// ensure the job's not_before allows it to be returned if it were to run
-		// again
-		time.Sleep(time.Second)
-
-		jobs, err := ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute)) // look in the future to catch any delayed job
-		require.NoError(t, err)
-
-		// the post-DEP release device job is not queued anymore
-		require.Len(t, jobs, 0)
-
-		// Only the fleetd install is enqueued
-		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedCommandTypes(t))
-
-		var nfe fleet.NotFoundError
-		_, err = ds.GetHostMDMMacOSSetup(ctx, h.ID)
-		require.ErrorAs(t, err, &nfe)
-	})
-
-	t.Run("installs custom bootstrap package during migration when FLEET_ALLOW_BOOTSTRAP_PACKAGE_DURING_MIGRATION is set", func(t *testing.T) {
-		t.Cleanup(func() {
-			os.Unsetenv("FLEET_ALLOW_BOOTSTRAP_PACKAGE_DURING_MIGRATION")
-		})
-		os.Setenv("FLEET_ALLOW_BOOTSTRAP_PACKAGE_DURING_MIGRATION", "1")
-		mysqltest.SetTestABMAssets(t, ds, testOrgName)
-		defer mysqltest.TruncateTables(t, ds)
-
-		h := createEnrolledHost(t, 1, nil, true, "darwin")
-		err := ds.InsertMDMAppleBootstrapPackage(ctx, &fleet.MDMAppleBootstrapPackage{
-			Name:   "custom-bootstrap",
-			TeamID: 0, // no-team
-			Bytes:  []byte("test"),
-			Sha256: []byte("test"),
-			Token:  "token",
-		}, nil)
-		require.NoError(t, err)
-
-		mdmWorker := &AppleMDM{
-			Datastore: ds,
-			Log:       slogLog,
-			Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
-		}
-		w := NewWorker(ds, slogLog)
-		w.Register(mdmWorker)
-
-		err = QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPEnrollmentTask, h.UUID, "darwin", nil, "", false, true)
-		require.NoError(t, err)
-
-		// run the worker, should succeed
-		err = w.ProcessJobs(ctx)
-		require.NoError(t, err)
-
-		// ensure the job's not_before allows it to be returned if it were to run
-		// again
-		time.Sleep(time.Second)
-
-		jobs, err := ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute)) // look in the future to catch any delayed job
-		require.NoError(t, err)
-
-		// the post-DEP release device job is not queued anymore
-		require.Len(t, jobs, 0)
-
-		// The fleetd install and bootstrap package install are enqueued
-		require.ElementsMatch(t, []string{"InstallEnterpriseApplication", "InstallEnterpriseApplication"}, getEnqueuedCommandTypes(t))
-
-		setup, err := ds.GetHostMDMMacOSSetup(ctx, h.ID)
-		require.Nil(t, err)
-		require.Equal(t, "custom-bootstrap", setup.BootstrapPackageName)
-	})
-
-	t.Run("installs custom bootstrap package of a team during migration when FLEET_ALLOW_BOOTSTRAP_PACKAGE_DURING_MIGRATION is set", func(t *testing.T) {
-		t.Cleanup(func() {
-			os.Unsetenv("FLEET_ALLOW_BOOTSTRAP_PACKAGE_DURING_MIGRATION")
-		})
-		os.Setenv("FLEET_ALLOW_BOOTSTRAP_PACKAGE_DURING_MIGRATION", "1")
-		mysqltest.SetTestABMAssets(t, ds, testOrgName)
-		defer mysqltest.TruncateTables(t, ds)
-
-		tm, err := ds.NewTeam(ctx, &fleet.Team{Name: "test"})
-		require.NoError(t, err)
-
-		h := createEnrolledHost(t, 1, &tm.ID, true, "darwin")
-		err = ds.InsertMDMAppleBootstrapPackage(ctx, &fleet.MDMAppleBootstrapPackage{
-			Name:   "custom-team-bootstrap",
-			TeamID: tm.ID,
-			Bytes:  []byte("test"),
-			Sha256: []byte("test"),
-			Token:  "token",
-		}, nil)
-		require.NoError(t, err)
-
-		mdmWorker := &AppleMDM{
-			Datastore: ds,
-			Log:       slogLog,
-			Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
-		}
-		w := NewWorker(ds, slogLog)
-		w.Register(mdmWorker)
-
-		err = QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPEnrollmentTask, h.UUID, "darwin", &tm.ID, "", false, true)
-		require.NoError(t, err)
-
-		// run the worker, should succeed
-		err = w.ProcessJobs(ctx)
-		require.NoError(t, err)
-
-		// ensure the job's not_before allows it to be returned if it were to run
-		// again
-		time.Sleep(time.Second)
-
-		jobs, err := ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute)) // look in the future to catch any delayed job
-		require.NoError(t, err)
-
-		// the post-DEP release device job is not queued anymore
-		require.Len(t, jobs, 0)
-
-		// Fleetd install and bootstrap package install are enqueued
-		require.ElementsMatch(t, []string{"InstallEnterpriseApplication", "InstallEnterpriseApplication"}, getEnqueuedCommandTypes(t))
-
-		setup, err := ds.GetHostMDMMacOSSetup(ctx, h.ID)
-		require.Nil(t, err)
-		require.Equal(t, "custom-team-bootstrap", setup.BootstrapPackageName)
 	})
 
 	t.Run("unknown enroll reference", func(t *testing.T) {
@@ -1203,6 +955,179 @@ func TestAppleMDM(t *testing.T) {
 		jobs, err := ds.GetQueuedJobs(ctx, 2, time.Now().UTC().Add(time.Minute))
 		require.NoError(t, err)
 		require.Len(t, jobs, 0)
+	})
+
+	t.Run("automatic release does not wait for a command removed from the queue", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledHost(t, 1, nil, true, "darwin")
+
+		mdmWorker := &AppleMDM{
+			Datastore: ds,
+			Log:       slogLog,
+			Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
+		}
+		w := NewWorker(ds, slogLog)
+		w.Register(mdmWorker)
+
+		err := QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPEnrollmentTask, h.UUID, "darwin", nil, "", true, false)
+		require.NoError(t, err)
+
+		err = w.ProcessJobs(ctx)
+		require.NoError(t, err)
+		time.Sleep(time.Second)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedCommandTypes(t))
+
+		jobs, err := ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute))
+		require.NoError(t, err)
+		require.Len(t, jobs, 1)
+		releaseJob := jobs[0]
+		require.Contains(t, string(*releaseJob.Args), AppleMDMPostDEPReleaseDeviceTask)
+
+		// remove the unanswered command from the host's queue, as the profiles
+		// reconciler does when a pending profile install no longer applies
+		var cmdUUID string
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &cmdUUID, `SELECT command_uuid FROM nano_enrollment_queue WHERE id = ?`, h.UUID)
+		})
+		err = mdmStorage.BulkDeleteHostUserCommandsWithoutResults(ctx, map[string][]string{cmdUUID: {h.UUID}})
+		require.NoError(t, err)
+
+		releaseJob.NotBefore = time.Now().UTC().Add(-time.Minute)
+		_, err = ds.UpdateJob(ctx, releaseJob.ID, releaseJob)
+		require.NoError(t, err)
+
+		// the device is released on this attempt instead of waiting for the
+		// maximum wait time
+		err = w.ProcessJobs(ctx)
+		require.NoError(t, err)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication", "DeviceConfigured"}, getEnqueuedCommandTypes(t))
+
+		jobs, err = ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute))
+		require.NoError(t, err)
+		require.Empty(t, jobs)
+	})
+
+	t.Run("automatic release waits for an install not yet activated", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		tm, err := ds.NewTeam(ctx, &fleet.Team{Name: "release-wait"})
+		require.NoError(t, err)
+		hWaiting := createEnrolledHost(t, 1, &tm.ID, true, "ios")
+		hReleased := createEnrolledHost(t, 2, nil, true, "ios")
+		// macOS doesn't use upcoming activities in this flow, so they don't hold its release
+		hMac := createEnrolledHost(t, 3, nil, true, "darwin")
+
+		mdmWorker := &AppleMDM{
+			Datastore: ds,
+			Log:       slogLog,
+			Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
+		}
+		w := NewWorker(ds, slogLog)
+		w.Register(mdmWorker)
+
+		// an install queued behind another activity has no MDM command yet; the other
+		// host awaits a command that is neither queued nor upcoming
+		waitingExecID, releasedExecID, macExecID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO upcoming_activities (host_id, activity_type, execution_id, payload)
+				VALUES (?, 'vpp_app_install', ?, '{}'), (?, 'vpp_app_install', ?, '{}')`, hWaiting.ID, waitingExecID, hMac.ID, macExecID)
+			return err
+		})
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hWaiting.UUID, "ios", &tm.ID, "", false, true, waitingExecID))
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hReleased.UUID, "ios", nil, "", false, true, releasedExecID))
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hMac.UUID, "darwin", nil, "", false, true, macExecID))
+
+		runReleaseJobs := func() []*fleet.Job {
+			jobs, err := ds.GetQueuedJobs(ctx, 10, time.Now().UTC().Add(time.Minute))
+			require.NoError(t, err)
+			for _, job := range jobs {
+				job.NotBefore = time.Now().UTC().Add(-time.Minute)
+				_, err = ds.UpdateJob(ctx, job.ID, job)
+				require.NoError(t, err)
+			}
+			require.NoError(t, w.ProcessJobs(ctx))
+			jobs, err = ds.GetQueuedJobs(ctx, 10, time.Now().UTC().Add(time.Minute))
+			require.NoError(t, err)
+			return jobs
+		}
+		hostCommandTypes := func(h *fleet.Host) []string {
+			var types []string
+			mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				return sqlx.SelectContext(ctx, q, &types, `SELECT nc.request_type FROM nano_enrollment_queue neq
+					JOIN nano_commands nc ON nc.command_uuid = neq.command_uuid WHERE neq.id = ?`, h.UUID)
+			})
+			return types
+		}
+
+		jobs := runReleaseJobs()
+		require.Empty(t, hostCommandTypes(hWaiting))
+		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hReleased))
+		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hMac))
+		require.Len(t, jobs, 1)
+		require.Contains(t, string(*jobs[0].Args), hWaiting.UUID)
+
+		// once it's no longer upcoming and has no MDM command, it no longer holds the release
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `DELETE FROM upcoming_activities WHERE execution_id = ?`, waitingExecID)
+			return err
+		})
+		jobs = runReleaseJobs()
+		require.Empty(t, jobs)
+		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hWaiting))
+		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hReleased))
+	})
+
+	t.Run("automatic release waits for an install activated while it is checked", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledHost(t, 1, nil, true, "ios")
+		execID := uuid.NewString()
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO upcoming_activities (host_id, activity_type, execution_id, payload)
+				VALUES (?, 'vpp_app_install', ?, '{}')`, h.ID, execID)
+			return err
+		})
+
+		// the install activates after its results were read but before its upcoming activity is
+		activatingDS := &activateOnMetaDatastore{Datastore: ds, activate: func() {
+			mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				if _, err := q.ExecContext(ctx, `UPDATE upcoming_activities SET activated_at = NOW() WHERE execution_id = ?`, execID); err != nil {
+					return err
+				}
+				if _, err := q.ExecContext(ctx, `INSERT INTO nano_commands (command_uuid, request_type, command) VALUES (?, 'InstallApplication', '<?xml')`, execID); err != nil {
+					return err
+				}
+				_, err := q.ExecContext(ctx, `INSERT INTO nano_enrollment_queue (id, command_uuid, active) VALUES (?, ?, 1)`, h.UUID, execID)
+				return err
+			})
+		}}
+		w := NewWorker(ds, slogLog)
+		w.Register(&AppleMDM{
+			Datastore: activatingDS,
+			Log:       slogLog,
+			Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
+		})
+
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, h.UUID, "ios", nil, "", false, true, execID))
+		jobs, err := ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute))
+		require.NoError(t, err)
+		require.Len(t, jobs, 1)
+		jobs[0].NotBefore = time.Now().UTC().Add(-time.Minute)
+		_, err = ds.UpdateJob(ctx, jobs[0].ID, jobs[0])
+		require.NoError(t, err)
+		require.NoError(t, w.ProcessJobs(ctx))
+
+		require.True(t, activatingDS.activated)
+		require.NotContains(t, getEnqueuedCommandTypes(t), "DeviceConfigured")
+		jobs, err = ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute))
+		require.NoError(t, err)
+		require.Len(t, jobs, 1)
 	})
 
 	t.Run("installs enqueued VPP apps", func(t *testing.T) {
@@ -1708,7 +1633,7 @@ VALUES (?, ?, ?, ?)`, h.UUID, "Acme", fleet.SetupExperienceStatusPending, iosApp
 		// the pre-flight failure path records the failed install and its
 		// activity in the service layer, so the worker must fail the item
 		// without emitting a second activity
-		installer := &mockInHouseAppInstaller{err: &fleet.PreflightInstallFailedError{Reason: "Couldn't resolve $FLEET_VAR_HOST_END_USER_EMAIL_IDP"}}
+		installer := &mockInHouseAppInstaller{err: &fleet.PreflightInstallFailedError{Reason: "Couldn't resolve $FLEET_VAR_HOST_END_USER_IDP_USERNAME"}}
 		var capturedActivities []fleet.ActivityDetails
 		mdmWorker := &AppleMDM{
 			InHouseAppInstaller: installer,
@@ -2170,4 +2095,478 @@ func TestGetSignedURL(t *testing.T) {
 	assert.Contains(t, buf.String(), "test error")
 	assert.True(t, mockStore.SignFuncInvoked)
 	assert.False(t, mockStore.ExistsFuncInvoked)
+}
+
+func createEnrolledAppleHost(t *testing.T, ds *mysql.Datastore, i int, teamID *uint, depAssignedToFleet bool, platform string) *fleet.Host {
+	ctx := t.Context()
+	// create the host
+	h, err := ds.NewHost(ctx, &fleet.Host{
+		Hostname:       fmt.Sprintf("test-host%d-name", i),
+		OsqueryHostID:  new(fmt.Sprintf("osquery-%d", i)),
+		NodeKey:        new(fmt.Sprintf("nodekey-%d", i)),
+		UUID:           uuid.New().String(),
+		Platform:       platform,
+		HardwareSerial: fmt.Sprintf("serial-%d", i),
+		TeamID:         teamID,
+	})
+	require.NoError(t, err)
+
+	// create the nano_device and enrollment
+	var abmTokenID uint
+	mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO nano_devices (id, serial_number, authenticate) VALUES (?, ?, ?)`, h.UUID, h.HardwareSerial, "test")
+		if err != nil {
+			return err
+		}
+		_, err = q.ExecContext(ctx, `INSERT INTO nano_enrollments (id, device_id, type, topic, push_magic, token_hex)
+			VALUES (?, ?, ?, ?, ?, ?)`, h.UUID, h.UUID, "device", "topic", "push_magic", "token_hex")
+		if err != nil {
+			return err
+		}
+
+		encTok := uuid.NewString()
+		abmToken, err := ds.InsertABMToken(ctx, &fleet.ABMToken{
+			OrganizationName: fmt.Sprintf("unused-%d", i),
+			EncryptedToken:   []byte(encTok),
+			RenewAt:          time.Now().Add(30 * 24 * time.Hour), // 30 days from now
+		})
+		abmTokenID = abmToken.ID
+
+		return err
+	})
+	if depAssignedToFleet {
+		err := ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*h}, abmTokenID, make(map[uint]time.Time))
+		require.NoError(t, err)
+	}
+	err = ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "http://example.com", depAssignedToFleet, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone)
+	require.NoError(t, err)
+	return h
+}
+
+func getEnqueuedAppleCommandTypes(t *testing.T, ds *mysql.Datastore) []string {
+	ctx := t.Context()
+	var commands []string
+	mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.SelectContext(ctx, q, &commands, "SELECT request_type FROM nano_commands")
+	})
+	return commands
+}
+
+// setTestMacOSSetup applies fn to the macOS setup of the team (or no team),
+// restoring the app config when the test ends. Teams are removed by
+// TruncateTables, so they don't need restoring.
+func setTestMacOSSetup(t *testing.T, ds *mysql.Datastore, teamID *uint, fn func(*fleet.MacOSSetup)) {
+	ctx := t.Context()
+	if teamID != nil {
+		tm, err := ds.TeamWithExtras(ctx, *teamID)
+		require.NoError(t, err)
+		fn(&tm.Config.MDM.MacOSSetup)
+		_, err = ds.SaveTeam(ctx, tm)
+		require.NoError(t, err)
+		return
+	}
+
+	ac, err := ds.AppConfig(ctx)
+	require.NoError(t, err)
+	orig := ac.MDM.MacOSSetup
+	fn(&ac.MDM.MacOSSetup)
+	require.NoError(t, ds.SaveAppConfig(ctx, ac))
+	t.Cleanup(func() {
+		ac, err := ds.AppConfig(context.Background())
+		require.NoError(t, err)
+		ac.MDM.MacOSSetup = orig
+		require.NoError(t, ds.SaveAppConfig(context.Background(), ac))
+	})
+}
+
+func insertTestBootstrapPackage(t *testing.T, ds *mysql.Datastore, name string, teamID uint) {
+	require.NoError(t, ds.InsertMDMAppleBootstrapPackage(t.Context(), &fleet.MDMAppleBootstrapPackage{
+		Name:   name,
+		TeamID: teamID,
+		Bytes:  []byte("test"),
+		Sha256: []byte("test"),
+		Token:  "token",
+	}, nil))
+}
+
+func runTestAppleMDMJob(ctx context.Context, t *testing.T, ds *mysql.Datastore, task AppleMDMTask, h *fleet.Host, platform string, teamID *uint, fromMDMMigration bool) {
+	mdmStorage, err := ds.NewMDMAppleMDMStorage()
+	require.NoError(t, err)
+	log := slog.New(slog.DiscardHandler)
+	w := NewWorker(ds, log)
+	w.Register(&AppleMDM{
+		Datastore: ds,
+		Log:       log,
+		Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
+	})
+	require.NoError(t, QueueAppleMDMJob(ctx, ds, log, task, h.UUID, platform, teamID, "", false, fromMDMMigration))
+	require.NoError(t, w.ProcessJobs(ctx))
+}
+
+func TestAppleMDMBootstrapPackageManualEnrollment(t *testing.T) {
+	ds := mysqltest.CreateMySQLDS(t)
+	mysqltest.TruncateTables(t, ds)
+	const testOrgName = "fleet-test"
+	premiumCtx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
+
+	enable := func(t *testing.T, teamID *uint, manualAgentInstall bool) {
+		setTestMacOSSetup(t, ds, teamID, func(s *fleet.MacOSSetup) {
+			s.MacOSEnableBootstrapPackageDuringManualEnrollment = true
+			s.ManualAgentInstall = optjson.SetBool(manualAgentInstall)
+		})
+	}
+
+	requireBootstrapPending := func(t *testing.T, h *fleet.Host, name string) {
+		ms, err := ds.GetHostMDMMacOSSetup(t.Context(), h.ID)
+		require.NoError(t, err)
+		require.Equal(t, name, ms.BootstrapPackageName)
+		require.Equal(t, fleet.MDMBootstrapPackagePending, ms.BootstrapPackageStatus)
+	}
+
+	requireNoBootstrap := func(t *testing.T, h *fleet.Host) {
+		_, err := ds.GetHostMDMMacOSSetup(t.Context(), h.ID)
+		require.True(t, fleet.IsNotFound(err))
+	}
+
+	t.Run("installs fleetd and bootstrap package when enabled", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, false, "darwin")
+		insertTestBootstrapPackage(t, ds, "manual-bootstrap", 0)
+		enable(t, nil, false)
+
+		runTestAppleMDMJob(premiumCtx, t, ds, AppleMDMPostManualEnrollmentTask, h, "darwin", nil, false)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication", "InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		requireBootstrapPending(t, h, "manual-bootstrap")
+	})
+
+	t.Run("installs fleetd and bootstrap package of a team when enabled", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		tm, err := ds.NewTeam(t.Context(), &fleet.Team{Name: "test"})
+		require.NoError(t, err)
+		h := createEnrolledAppleHost(t, ds, 1, &tm.ID, false, "darwin")
+		insertTestBootstrapPackage(t, ds, "manual-team-bootstrap", tm.ID)
+		enable(t, &tm.ID, false)
+
+		runTestAppleMDMJob(premiumCtx, t, ds, AppleMDMPostManualEnrollmentTask, h, "darwin", &tm.ID, false)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication", "InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		requireBootstrapPending(t, h, "manual-team-bootstrap")
+	})
+
+	t.Run("skips fleetd when manual agent install is enabled", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, false, "darwin")
+		insertTestBootstrapPackage(t, ds, "manual-bootstrap", 0)
+		enable(t, nil, true)
+
+		runTestAppleMDMJob(premiumCtx, t, ds, AppleMDMPostManualEnrollmentTask, h, "darwin", nil, false)
+
+		// only the bootstrap package, which has an embedded manifest
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		requireBootstrapPending(t, h, "manual-bootstrap")
+	})
+
+	t.Run("installs only fleetd when enabled without a bootstrap package", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, false, "darwin")
+		enable(t, nil, false)
+
+		runTestAppleMDMJob(premiumCtx, t, ds, AppleMDMPostManualEnrollmentTask, h, "darwin", nil, false)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		requireNoBootstrap(t, h)
+	})
+
+	t.Run("installs nothing with manual agent install and no bootstrap package", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, false, "darwin")
+		enable(t, nil, true)
+
+		runTestAppleMDMJob(premiumCtx, t, ds, AppleMDMPostManualEnrollmentTask, h, "darwin", nil, false)
+
+		require.Empty(t, getEnqueuedAppleCommandTypes(t, ds))
+		requireNoBootstrap(t, h)
+	})
+
+	t.Run("does not install bootstrap package when disabled", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, false, "darwin")
+		insertTestBootstrapPackage(t, ds, "manual-bootstrap", 0)
+
+		runTestAppleMDMJob(premiumCtx, t, ds, AppleMDMPostManualEnrollmentTask, h, "darwin", nil, false)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		requireNoBootstrap(t, h)
+	})
+
+	t.Run("does not install bootstrap package without a premium license", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, false, "darwin")
+		insertTestBootstrapPackage(t, ds, "manual-bootstrap", 0)
+		enable(t, nil, false)
+
+		runTestAppleMDMJob(t.Context(), t, ds, AppleMDMPostManualEnrollmentTask, h, "darwin", nil, false)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		requireNoBootstrap(t, h)
+	})
+
+	t.Run("installs fleetd with manual agent install when the bootstrap package is disabled for manual enrollments", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, false, "darwin")
+		insertTestBootstrapPackage(t, ds, "manual-bootstrap", 0)
+		// manual agent install only used for automatic enrollments
+		setTestMacOSSetup(t, ds, nil, func(s *fleet.MacOSSetup) { s.ManualAgentInstall = optjson.SetBool(true) })
+
+		runTestAppleMDMJob(premiumCtx, t, ds, AppleMDMPostManualEnrollmentTask, h, "darwin", nil, false)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		requireNoBootstrap(t, h)
+	})
+
+	t.Run("installs fleetd with manual agent install without a premium license", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, false, "darwin")
+		insertTestBootstrapPackage(t, ds, "manual-bootstrap", 0)
+		enable(t, nil, true)
+
+		runTestAppleMDMJob(t.Context(), t, ds, AppleMDMPostManualEnrollmentTask, h, "darwin", nil, false)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		requireNoBootstrap(t, h)
+	})
+
+	t.Run("installs fleetd when the bootstrap package fails", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, false, "darwin")
+		insertTestBootstrapPackage(t, ds, "manual-bootstrap", 0)
+		enable(t, nil, false)
+		// an unparseable server URL makes the bootstrap package fail before its command is queued
+		setTestAppleServerURL(t, ds, "http://%zz")
+
+		runTestAppleMDMJob(premiumCtx, t, ds, AppleMDMPostManualEnrollmentTask, h, "darwin", nil, false)
+
+		// fleetd was still sent, and the job is queued to retry the bootstrap package
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		requireNoBootstrap(t, h)
+		jobs, err := ds.GetQueuedJobs(t.Context(), 1, time.Now().UTC().Add(time.Minute))
+		require.NoError(t, err)
+		require.Len(t, jobs, 1)
+		require.Contains(t, jobs[0].Error, "installing bootstrap package")
+		require.Equal(t, 1, jobs[0].Retries)
+	})
+
+	for _, platform := range []string{"ios", "ipados"} {
+		t.Run("does not install bootstrap package on "+platform, func(t *testing.T) {
+			mysqltest.SetTestABMAssets(t, ds, testOrgName)
+			defer mysqltest.TruncateTables(t, ds)
+
+			h := createEnrolledAppleHost(t, ds, 1, nil, false, platform)
+			insertTestBootstrapPackage(t, ds, "manual-bootstrap", 0)
+			enable(t, nil, false)
+
+			runTestAppleMDMJob(premiumCtx, t, ds, AppleMDMPostManualEnrollmentTask, h, platform, nil, false)
+
+			require.Empty(t, getEnqueuedAppleCommandTypes(t, ds))
+			requireNoBootstrap(t, h)
+		})
+	}
+}
+
+func setTestAppleServerURL(t *testing.T, ds *mysql.Datastore, url string) {
+	ac, err := ds.AppConfig(t.Context())
+	require.NoError(t, err)
+	orig := ac.MDM.AppleServerURL
+	ac.MDM.AppleServerURL = url
+	require.NoError(t, ds.SaveAppConfig(t.Context(), ac))
+	t.Cleanup(func() {
+		ac, err := ds.AppConfig(context.Background())
+		require.NoError(t, err)
+		ac.MDM.AppleServerURL = orig
+		require.NoError(t, ds.SaveAppConfig(context.Background(), ac))
+	})
+}
+
+func TestAppleMDMBootstrapPackageDuringMigration(t *testing.T) {
+	ds := mysqltest.CreateMySQLDS(t)
+	mysqltest.TruncateTables(t, ds)
+	const testOrgName = "fleet-test"
+	// the setting only applies with a premium license, unlike the env var
+	premiumCtx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
+
+	requireSkipped := func(t *testing.T, h *fleet.Host) {
+		// the post-DEP release device job is not queued anymore
+		jobs, err := ds.GetQueuedJobs(t.Context(), 1, time.Now().UTC().Add(time.Minute))
+		require.NoError(t, err)
+		require.Empty(t, jobs)
+		// only the fleetd install is enqueued
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		_, err = ds.GetHostMDMMacOSSetup(t.Context(), h.ID)
+		require.True(t, fleet.IsNotFound(err))
+	}
+
+	t.Run("skips bootstrap package during migration by default", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, true, "darwin")
+		insertTestBootstrapPackage(t, ds, "custom-bootstrap", 0)
+
+		runTestAppleMDMJob(t.Context(), t, ds, AppleMDMPostDEPEnrollmentTask, h, "darwin", nil, true)
+
+		requireSkipped(t, h)
+	})
+
+	t.Run("skips bootstrap package of a team during migration by default", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		tm, err := ds.NewTeam(t.Context(), &fleet.Team{Name: "test"})
+		require.NoError(t, err)
+		h := createEnrolledAppleHost(t, ds, 1, &tm.ID, true, "darwin")
+		insertTestBootstrapPackage(t, ds, "custom-team-bootstrap", tm.ID)
+
+		runTestAppleMDMJob(t.Context(), t, ds, AppleMDMPostDEPEnrollmentTask, h, "darwin", &tm.ID, true)
+
+		requireSkipped(t, h)
+	})
+
+	t.Run("installs bootstrap package during migration when enabled in config", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, true, "darwin")
+		insertTestBootstrapPackage(t, ds, "custom-bootstrap", 0)
+		setTestMacOSSetup(t, ds, nil, func(s *fleet.MacOSSetup) { s.MacOSEnableBootstrapPackageDuringMigration = true })
+
+		runTestAppleMDMJob(premiumCtx, t, ds, AppleMDMPostDEPEnrollmentTask, h, "darwin", nil, true)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication", "InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		setup, err := ds.GetHostMDMMacOSSetup(t.Context(), h.ID)
+		require.NoError(t, err)
+		require.Equal(t, "custom-bootstrap", setup.BootstrapPackageName)
+	})
+
+	t.Run("installs bootstrap package of a team during migration when enabled in config", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		tm, err := ds.NewTeam(t.Context(), &fleet.Team{Name: "test"})
+		require.NoError(t, err)
+		h := createEnrolledAppleHost(t, ds, 1, &tm.ID, true, "darwin")
+		insertTestBootstrapPackage(t, ds, "custom-team-bootstrap", tm.ID)
+		setTestMacOSSetup(t, ds, &tm.ID, func(s *fleet.MacOSSetup) { s.MacOSEnableBootstrapPackageDuringMigration = true })
+
+		runTestAppleMDMJob(premiumCtx, t, ds, AppleMDMPostDEPEnrollmentTask, h, "darwin", &tm.ID, true)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication", "InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		setup, err := ds.GetHostMDMMacOSSetup(t.Context(), h.ID)
+		require.NoError(t, err)
+		require.Equal(t, "custom-team-bootstrap", setup.BootstrapPackageName)
+	})
+
+	t.Run("skips bootstrap package during migration when enabled in config without a premium license", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, true, "darwin")
+		insertTestBootstrapPackage(t, ds, "custom-bootstrap", 0)
+		setTestMacOSSetup(t, ds, nil, func(s *fleet.MacOSSetup) { s.MacOSEnableBootstrapPackageDuringMigration = true })
+
+		runTestAppleMDMJob(t.Context(), t, ds, AppleMDMPostDEPEnrollmentTask, h, "darwin", nil, true)
+
+		requireSkipped(t, h)
+	})
+
+	t.Run("enabled config of another team does not apply", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		tm, err := ds.NewTeam(t.Context(), &fleet.Team{Name: "test"})
+		require.NoError(t, err)
+		h := createEnrolledAppleHost(t, ds, 1, &tm.ID, true, "darwin")
+		insertTestBootstrapPackage(t, ds, "custom-team-bootstrap", tm.ID)
+		setTestMacOSSetup(t, ds, nil, func(s *fleet.MacOSSetup) { s.MacOSEnableBootstrapPackageDuringMigration = true })
+
+		runTestAppleMDMJob(premiumCtx, t, ds, AppleMDMPostDEPEnrollmentTask, h, "darwin", &tm.ID, true)
+
+		// only fleetd, the bootstrap package is recorded as skipped
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		_, err = ds.GetHostMDMMacOSSetup(t.Context(), h.ID)
+		require.True(t, fleet.IsNotFound(err))
+	})
+
+	t.Run("installs bootstrap package during migration when FLEET_ALLOW_BOOTSTRAP_PACKAGE_DURING_MIGRATION is set", func(t *testing.T) {
+		// t.Setenv can't be used, CreateMySQLDS marks the test as parallel
+		os.Setenv("FLEET_ALLOW_BOOTSTRAP_PACKAGE_DURING_MIGRATION", "1")
+		t.Cleanup(func() { os.Unsetenv("FLEET_ALLOW_BOOTSTRAP_PACKAGE_DURING_MIGRATION") })
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, true, "darwin")
+		insertTestBootstrapPackage(t, ds, "custom-bootstrap", 0)
+
+		runTestAppleMDMJob(t.Context(), t, ds, AppleMDMPostDEPEnrollmentTask, h, "darwin", nil, true)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication", "InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		setup, err := ds.GetHostMDMMacOSSetup(t.Context(), h.ID)
+		require.NoError(t, err)
+		require.Equal(t, "custom-bootstrap", setup.BootstrapPackageName)
+	})
+
+	t.Run("installs bootstrap package of a team during migration when FLEET_ALLOW_BOOTSTRAP_PACKAGE_DURING_MIGRATION is set", func(t *testing.T) {
+		os.Setenv("FLEET_ALLOW_BOOTSTRAP_PACKAGE_DURING_MIGRATION", "1")
+		t.Cleanup(func() { os.Unsetenv("FLEET_ALLOW_BOOTSTRAP_PACKAGE_DURING_MIGRATION") })
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		tm, err := ds.NewTeam(t.Context(), &fleet.Team{Name: "test"})
+		require.NoError(t, err)
+		h := createEnrolledAppleHost(t, ds, 1, &tm.ID, true, "darwin")
+		insertTestBootstrapPackage(t, ds, "custom-team-bootstrap", tm.ID)
+
+		runTestAppleMDMJob(t.Context(), t, ds, AppleMDMPostDEPEnrollmentTask, h, "darwin", &tm.ID, true)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication", "InstallEnterpriseApplication"}, getEnqueuedAppleCommandTypes(t, ds))
+		setup, err := ds.GetHostMDMMacOSSetup(t.Context(), h.ID)
+		require.NoError(t, err)
+		require.Equal(t, "custom-team-bootstrap", setup.BootstrapPackageName)
+	})
+}
+
+// activateOnMetaDatastore runs activate the first time the release job looks up an upcoming
+// activity, to simulate an install activating between the job's reads.
+type activateOnMetaDatastore struct {
+	*mysql.Datastore
+	activate  func()
+	activated bool
+}
+
+func (d *activateOnMetaDatastore) GetHostUpcomingActivityMeta(ctx context.Context, hostID uint, executionID string) (*fleet.UpcomingActivityMeta, error) {
+	if !d.activated {
+		d.activated = true
+		d.activate()
+	}
+	return d.Datastore.GetHostUpcomingActivityMeta(ctx, hostID, executionID)
 }

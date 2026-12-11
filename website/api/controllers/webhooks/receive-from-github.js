@@ -86,7 +86,6 @@ module.exports = {
       'getvictor',
       'pintomi1989',
       'dantecatalfamo',
-      'SFriendLee',
       'ddribeiro',
       'allenhouchins',
       'harrisonravazzolo',
@@ -351,6 +350,8 @@ ${issueSummary}`;
         let DRI_BY_PATH = {};
         if (repo === 'fleet') {
           DRI_BY_PATH = sails.config.custom.githubRepoDRIByPath;
+        } else if (repo === 'confidential') {
+          DRI_BY_PATH = sails.config.custom.confidentialGithubRepoDRIByPath;
         } else {
           // Other repos don't have this configured.
           // FUTURE: Configure it for them
@@ -376,7 +377,7 @@ ${issueSummary}`;
         // [?] https://docs.github.com/en/rest/reference/pulls#list-pull-requests-files
         let changedPaths = _.pluck(await sails.helpers.http.get(`https://api.github.com/repos/${owner}/${repo}/pulls/${prNumber}/files`, {
           per_page: 100,//eslint-disable-line camelcase
-        }, baseHeaders).retry(), 'filename');// (don't worry, it's the whole path, not the filename)
+        }, baseHeaders).retry(['requestFailed', {name: 'TimeoutError'}, {raw: {statusCode: 500}}, {raw: {statusCode: 502}}, {raw: {statusCode: 503}}, {raw: {statusCode: 504}}]), 'filename');// (don't worry, it's the whole path, not the filename)
 
         // Create an array of paths that will determine if the "~ga4-annotation" label will be automatically added to this PR.
         let CHANGED_PATHS_THAT_CREATE_ANALYTICS_ANNOTATIONS = [ 'website/views/pages/homepage.ejs', 'website/views/pages/pricing.ejs', 'website/views/partials/primary-tagline.partial.ejs', 'website/views/pages/contact.ejs'];
@@ -447,13 +448,11 @@ ${issueSummary}`;
         // and remove it from PRs that NO LONGER ONLY contain changes to the handbook.
         let isHandbookPR = false;
         if(repo === 'fleet'){
-          isHandbookPR = await sails.helpers.githubAutomations.getIsPrOnlyHandbookChanges.with({prNumber: prNumber});
+          isHandbookPR = await sails.helpers.githubAutomations.getIsPrOnlyHandbookChanges.with({prNumber: prNumber, changedPaths: changedPaths});
         }//ﬁ
+        let labelsToAdd = [];// « added below in a single request
         if(isHandbookPR && !existingLabels.includes('#handbook')) {
-          // [?] https://docs.github.com/en/rest/issues/labels#add-labels-to-an-issue
-          await sails.helpers.http.post(`https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/labels`, {
-            labels: ['#handbook']
-          }, baseHeaders);
+          labelsToAdd.push('#handbook');
         } else if (!isHandbookPR && existingLabels.includes('#handbook')) {
           // [?] https://docs.github.com/en/rest/issues/labels?apiVersion=2022-11-28#remove-a-label-from-an-issue
           await sails.helpers.http.del(`https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/labels/${encodeURIComponent('#handbook')}`, {}, baseHeaders)
@@ -466,10 +465,7 @@ ${issueSummary}`;
         // [?] https://docs.github.com/en/webhooks-and-events/webhooks/webhook-events-and-payloads?actionType=edited#pull_request
         let isPRStillDependentOnAndReadyForCeoReview = expectedReviewers.includes('mikermcneil') && !issueOrPr.draft;
         if (isPRStillDependentOnAndReadyForCeoReview && !existingLabels.includes('~ceo')) {
-          // [?] https://docs.github.com/en/rest/issues/labels#add-labels-to-an-issue
-          await sails.helpers.http.post(`https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/labels`, {
-            labels: ['~ceo']
-          }, baseHeaders);
+          labelsToAdd.push('~ceo');
         } else if (!isPRStillDependentOnAndReadyForCeoReview && existingLabels.includes('~ceo')) {
           // [?] https://docs.github.com/en/rest/issues/labels?apiVersion=2022-11-28#remove-a-label-from-an-issue
           await sails.helpers.http.del(`https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/labels/${encodeURIComponent('~ceo')}`, {}, baseHeaders)
@@ -481,11 +477,15 @@ ${issueSummary}`;
         // If the prShouldCreateGoogleAnalyticsAnnotation was set to true, and this PR does not already have the ~ga4-annotation label, add it.
         // Note: unlike the #handbook and ~ceo labels, we don't automatically remove this label if it is added to a pull request, because it may have been added manually.
         if(prShouldCreateGoogleAnalyticsAnnotation && !existingLabels.includes('~ga4-annotation')) {
+          labelsToAdd.push('~ga4-annotation');
+        }//ﬁ
+
+        if (labelsToAdd.length >= 1) {
           // [?] https://docs.github.com/en/rest/issues/labels#add-labels-to-an-issue
           await sails.helpers.http.post(`https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/labels`, {
-            labels: ['~ga4-annotation']
+            labels: labelsToAdd
           }, baseHeaders).tolerate((err)=>{
-            sails.log.warn(`When the receive-from-github webhook sent a request to add the "~ga4-annotation" label on an open pull request (${owner}/${repo} #${prNumber}), an error occured. Full error: ${require('util').inspect(err)}`);
+            sails.log.warn(`When the receive-from-github webhook sent a request to add labels (${labelsToAdd.join(', ')}) to an open pull request (${owner}/${repo} #${prNumber}), an error occured. Full error: ${require('util').inspect(err)}`);
           });
         }//ﬁ
 
@@ -496,6 +496,7 @@ ${issueSummary}`;
         let isAutoApprovalExpected = await sails.helpers.githubAutomations.getIsPrPreapproved.with({
           repo: repo,
           prNumber: prNumber,
+          changedPaths: changedPaths,
           githubUserToCheck: sender.login,
           isGithubUserMaintainerOrDoesntMatter: GITHUB_USERNAMES_OF_BOTS_AND_MAINTAINERS.includes(sender.login.toLowerCase())
         });
@@ -517,6 +518,49 @@ ${issueSummary}`;
         // if(!isMainBranchFrozen && pocketOfPrNumbersUnfrozen.length > 0) {
         //   await Platform.updateOne({id: platformRecord.id}).set({currentUnfrozenGitHubPrNumbers: []});
         // }
+        // If this PR would have been auto-approved, except that it changes too many files, leave a comment
+        // for the author explaining why, so they know to split it up (or ask for a review) instead of waiting.
+        // (Only once per PR: the hidden marker keeps later pushes and edits from posting it again.)
+        let numChangedFiles = issueOrPr.changed_files;// « exact count from the webhook payload  (changedPaths above is capped at 100)
+        if (['opened', 'ready_for_review'].includes(action) && !isAutoApprovalExpected && numChangedFiles >= 100 && issueOrPr.user.login !== 'fleet-release') {
+          let isAutoApprovalExpectedIfSmaller = await sails.helpers.githubAutomations.getIsPrPreapproved.with({
+            repo: repo,
+            prNumber: prNumber,
+            changedPaths: changedPaths,
+            githubUserToCheck: sender.login,
+            isGithubUserMaintainerOrDoesntMatter: GITHUB_USERNAMES_OF_BOTS_AND_MAINTAINERS.includes(sender.login.toLowerCase()),
+            ignoreSizeLimit: true,
+          });
+          if (isAutoApprovalExpectedIfSmaller) {
+            let TOO_MANY_FILES_COMMENT_MARKER = '<!-- fleet-release: auto-approval skipped, too many changed files -->';
+            // [?] https://docs.github.com/en/rest/issues/comments#list-issue-comments
+            let existingComments = await sails.helpers.http.get(`https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/comments`, {
+              per_page: 100,//eslint-disable-line camelcase
+            }, baseHeaders)
+            .retry(['requestFailed', {name: 'TimeoutError'}, {raw: {statusCode: 500}}, {raw: {statusCode: 502}}, {raw: {statusCode: 503}}, {raw: {statusCode: 504}}])
+            .tolerate((err)=>{
+              sails.log.warn(`When the receive-from-github webhook sent a request to list comments on a pull request (${owner}/${repo} #${prNumber}), an error occured. Full error: ${require('util').inspect(err)}`);
+              return undefined;
+            });
+            let isAlreadyExplained = !existingComments || _.any(existingComments, (comment)=> _.isString(comment.body) && comment.body.includes(TOO_MANY_FILES_COMMENT_MARKER));// « if we couldn't check, err on the side of not posting a duplicate
+            if (!isAlreadyExplained) {
+              let tooManyFilesComment =
+              `Hi @${issueOrPr.user.login}! This pull request wasn't auto-approved because it changes ${numChangedFiles} files, and auto-approval only works for pull requests that change fewer than 100.\n`+
+              `\n`+
+              `The first 100 changed files are all in paths you can merge without a review, so splitting this into pull requests of fewer than 100 files each should get them auto-approved. Or, ask someone to review it.\n`+
+              `\n`+
+              TOO_MANY_FILES_COMMENT_MARKER;
+              // [?] https://docs.github.com/en/rest/issues/comments#create-an-issue-comment
+              await sails.helpers.http.post(`https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/comments`, {
+                body: tooManyFilesComment
+              }, baseHeaders)
+              .tolerate((err)=>{
+                sails.log.warn(`When the receive-from-github webhook sent a request to comment on a pull request that was too large to auto-approve (${owner}/${repo} #${prNumber}), an error occured. Full error: ${require('util').inspect(err)}`);
+              });
+            }//ﬁ
+          }//ﬁ
+        }//ﬁ
+
         if (isAutoApprovalExpected && issueOrPr.user.login !== 'fleet-release') {
           // [?] https://docs.github.com/en/rest/reference/pulls#create-a-review-for-a-pull-request
           await sails.helpers.http.post(`https://api.github.com/repos/${owner}/${repo}/pulls/${prNumber}/reviews`, {

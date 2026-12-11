@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/blakesmith/ar"
 	"github.com/klauspost/compress/zstd"
 	"github.com/xi2/xz"
 )
@@ -24,7 +23,7 @@ import (
 func ExtractDebMetadata(r io.Reader) (*InstallerMetadata, error) {
 	h := sha256.New()
 	r = io.TeeReader(r, h)
-	rr := ar.NewReader(r)
+	rr := newARReader(r)
 
 	for {
 		hdr, err := rr.Next()
@@ -134,7 +133,7 @@ func parseControl(r io.Reader, ext string) (name, version string, err error) {
 		return "", "", errors.New("control.tar has no control file")
 	}
 
-	blob, err := io.ReadAll(tr)
+	blob, err := readAllLimited(tr, maxMetadataMemberSize)
 	if err != nil {
 		return "", "", fmt.Errorf("failed to read tar file: %w", err)
 	}

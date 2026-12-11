@@ -3,23 +3,28 @@ package service
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/fleetdm/fleet/v4/server/config"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/android"
 	android_service "github.com/fleetdm/fleet/v4/server/mdm/android/service"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	scepserver "github.com/fleetdm/fleet/v4/server/mdm/scep/server"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	scep_server "github.com/fleetdm/fleet/v4/server/service/integrationtest/scep_server"
 	"github.com/fleetdm/fleet/v4/server/worker"
@@ -192,7 +197,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateLifecycle() {
 	// Create a test team
 	teamName := t.Name() + "-team"
 	var createTeamResp teamResponse
-	s.DoJSON("POST", "/api/latest/fleet/teams", createTeamRequest{
+	s.DoJSON("POST", "/api/latest/fleet/fleets", createTeamRequest{
 		TeamPayload: fleet.TeamPayload{
 			Name: ptr.String(teamName),
 		},
@@ -265,9 +270,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateLifecycle() {
 	s.lastActivityOfTypeMatches(
 		fleet.ActivityTypeAddedCertificate{}.ActivityName(),
 		fmt.Sprintf(
-			`{"fleet_id": %d, "fleet_name": %q, "team_id": %d, "team_name": %q, "name": %q}`,
-			teamID,
-			teamName,
+			`{"fleet_id": %d, "fleet_name": %q, "name": %q}`,
 			teamID,
 			teamName,
 			certTemplateName,
@@ -335,9 +338,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateLifecycle() {
 	s.lastActivityOfTypeMatches(
 		fleet.ActivityTypeDeletedCertificate{}.ActivityName(),
 		fmt.Sprintf(
-			`{"fleet_id": %d, "fleet_name": %q, "team_id": %d, "team_name": %q, "name": %q}`,
-			teamID,
-			teamName,
+			`{"fleet_id": %d, "fleet_name": %q, "name": %q}`,
 			teamID,
 			teamName,
 			certTemplateName,
@@ -362,7 +363,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateSpecEndpointAndAMAPIFai
 	// Step: Create a test team
 	teamName := t.Name() + "-team"
 	var createTeamResp teamResponse
-	s.DoJSON("POST", "/api/latest/fleet/teams", createTeamRequest{
+	s.DoJSON("POST", "/api/latest/fleet/fleets", createTeamRequest{
 		TeamPayload: fleet.TeamPayload{
 			Name: ptr.String(teamName),
 		},
@@ -395,7 +396,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateSpecEndpointAndAMAPIFai
 
 	// Step: Get the certificate template ID
 	var listResp listCertificateTemplatesResponse
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/certificates?team_id=%d", teamID), nil, http.StatusOK, &listResp)
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/certificates?fleet_id=%d", teamID), nil, http.StatusOK, &listResp)
 	require.Len(t, listResp.Certificates, 1)
 	certificateTemplateID := listResp.Certificates[0].ID
 
@@ -616,8 +617,9 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateWithSANIDPVariable() {
 	caID, _ := s.createTestCertificateAuthority(t, ctx)
 
 	// Insert an IdP account that the Android host will be associated with so the
-	// $FLEET_VAR_HOST_END_USER_IDP_USERNAME variable resolves at delivery time.
-	idpUsername := fmt.Sprintf("san.idp.%s@example.com", strings.ReplaceAll(uuid.NewString(), "-", ""))
+	// $FLEET_VAR_HOST_END_USER_IDP_USERNAME variable resolves at delivery time. The '+' and ','
+	// are escaped differently in a subject name and in a SAN.
+	idpUsername := fmt.Sprintf("san+idp.%s@example.com,DNS=vpn.example.com", strings.ReplaceAll(uuid.NewString(), "-", ""))
 	require.NoError(t, s.ds.InsertMDMIdPAccount(ctx, &fleet.MDMIdPAccount{
 		Username: idpUsername,
 		Fullname: "SAN Test User",
@@ -680,9 +682,11 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateWithSANIDPVariable() {
 
 	require.NotNil(t, getCertResp.Certificate)
 	require.Equal(t, fleet.CertificateTemplateDelivered, getCertResp.Certificate.Status)
-	require.Equal(t, fmt.Sprintf("CN=%s", idpUsername), getCertResp.Certificate.SubjectName)
+	subjectUsername := strings.NewReplacer("+", `\+`, ",", `\,`).Replace(idpUsername)
+	sanUsername := strings.ReplaceAll(idpUsername, ",", "%2C")
+	require.Equal(t, fmt.Sprintf("CN=%s", subjectUsername), getCertResp.Certificate.SubjectName)
 	require.Equal(t,
-		fmt.Sprintf("DNS=wifi.example.com, UPN=%s, EMAIL=%s", idpUsername, idpUsername),
+		fmt.Sprintf("DNS=wifi.example.com, UPN=%s, EMAIL=%s", sanUsername, sanUsername),
 		getCertResp.Certificate.SubjectAlternativeName)
 }
 
@@ -698,7 +702,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateUnenrollReenroll() {
 	// Step: Create a test team
 	teamName := t.Name() + "-team"
 	var createTeamResp teamResponse
-	s.DoJSON("POST", "/api/latest/fleet/teams", createTeamRequest{
+	s.DoJSON("POST", "/api/latest/fleet/fleets", createTeamRequest{
 		TeamPayload: fleet.TeamPayload{
 			Name: ptr.String(teamName),
 		},
@@ -842,7 +846,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateTeamTransfer() {
 	// Create two teams with different certificate templates
 	teamAName := t.Name() + "-teamA"
 	var createTeamResp teamResponse
-	s.DoJSON("POST", "/api/latest/fleet/teams", createTeamRequest{
+	s.DoJSON("POST", "/api/latest/fleet/fleets", createTeamRequest{
 		TeamPayload: fleet.TeamPayload{
 			Name: ptr.String(teamAName),
 		},
@@ -850,7 +854,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateTeamTransfer() {
 	teamAID := createTeamResp.Team.ID
 
 	teamBName := t.Name() + "-teamB"
-	s.DoJSON("POST", "/api/latest/fleet/teams", createTeamRequest{
+	s.DoJSON("POST", "/api/latest/fleet/fleets", createTeamRequest{
 		TeamPayload: fleet.TeamPayload{
 			Name: ptr.String(teamBName),
 		},
@@ -858,10 +862,10 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateTeamTransfer() {
 	teamBID := createTeamResp.Team.ID
 
 	// Create enroll secrets for both teams
-	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/teams/%d/secrets", teamAID), modifyTeamEnrollSecretsRequest{
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d/secrets", teamAID), modifyTeamEnrollSecretsRequest{
 		Secrets: []fleet.EnrollSecret{{Secret: "teamA-secret"}},
 	}, http.StatusOK, &teamEnrollSecretsResponse{})
-	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/teams/%d/secrets", teamBID), modifyTeamEnrollSecretsRequest{
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d/secrets", teamBID), modifyTeamEnrollSecretsRequest{
 		Secrets: []fleet.EnrollSecret{{Secret: "teamB-secret"}},
 	}, http.StatusOK, &teamEnrollSecretsResponse{})
 
@@ -936,7 +940,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateTeamTransfer() {
 	t.Run("host with certs in all status/operation combinations transfers to team without certs", func(t *testing.T) {
 		// Create a team with 9 certificate templates to test all status/operation combinations
 		teamEName := t.Name() + "-teamE"
-		s.DoJSON("POST", "/api/latest/fleet/teams", createTeamRequest{
+		s.DoJSON("POST", "/api/latest/fleet/fleets", createTeamRequest{
 			TeamPayload: fleet.TeamPayload{
 				Name: ptr.String(teamEName),
 			},
@@ -944,13 +948,13 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateTeamTransfer() {
 		teamEID := createTeamResp.Team.ID
 
 		// Create enroll secret for team E
-		s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/teams/%d/secrets", teamEID), modifyTeamEnrollSecretsRequest{
+		s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d/secrets", teamEID), modifyTeamEnrollSecretsRequest{
 			Secrets: []fleet.EnrollSecret{{Secret: "teamE-secret"}},
 		}, http.StatusOK, &teamEnrollSecretsResponse{})
 
 		// Create a team without certificate templates for transfer target
 		teamFName := t.Name() + "-teamF"
-		s.DoJSON("POST", "/api/latest/fleet/teams", createTeamRequest{
+		s.DoJSON("POST", "/api/latest/fleet/fleets", createTeamRequest{
 			TeamPayload: fleet.TeamPayload{
 				Name: ptr.String(teamFName),
 			},
@@ -958,7 +962,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateTeamTransfer() {
 		teamFID := createTeamResp.Team.ID
 
 		// Create enroll secret for team F
-		s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/teams/%d/secrets", teamFID), modifyTeamEnrollSecretsRequest{
+		s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d/secrets", teamFID), modifyTeamEnrollSecretsRequest{
 			Secrets: []fleet.EnrollSecret{{Secret: "teamF-secret"}},
 		}, http.StatusOK, &teamEnrollSecretsResponse{})
 
@@ -1006,13 +1010,13 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateTeamTransfer() {
 		// Insert certificate template records with all status/operation combinations
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			for _, tc := range testCases {
-				challenge := "challenge"
-				if tc.status == fleet.CertificateTemplatePending || tc.status == fleet.CertificateTemplateFailed {
-					challenge = "" // No challenge for pending/failed
+				var challenge []byte
+				if tc.status != fleet.CertificateTemplatePending && tc.status != fleet.CertificateTemplateFailed {
+					challenge = mustEncryptFleetChallenge(t, s.ds, "challenge")
 				}
 				_, err := q.ExecContext(ctx, `
-					INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge, name)
-					VALUES (?, ?, ?, ?, NULLIF(?, ''), ?)
+					INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, fleet_challenge_encrypted, name)
+					VALUES (?, ?, ?, ?, ?, ?)
 				`, host.UUID, tc.templateID, tc.status, tc.operation, challenge, tc.templateName)
 				if err != nil {
 					return err
@@ -1064,7 +1068,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateTeamTransfer() {
 	t.Run("host without certs transfers to team with certs", func(t *testing.T) {
 		// Create a team without certificate templates
 		teamDName := t.Name() + "-teamD"
-		s.DoJSON("POST", "/api/latest/fleet/teams", createTeamRequest{
+		s.DoJSON("POST", "/api/latest/fleet/fleets", createTeamRequest{
 			TeamPayload: fleet.TeamPayload{
 				Name: ptr.String(teamDName),
 			},
@@ -1072,7 +1076,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateTeamTransfer() {
 		teamDID := createTeamResp.Team.ID
 
 		// Create enroll secret for team D
-		s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/teams/%d/secrets", teamDID), modifyTeamEnrollSecretsRequest{
+		s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d/secrets", teamDID), modifyTeamEnrollSecretsRequest{
 			Secrets: []fleet.EnrollSecret{{Secret: "teamD-secret"}},
 		}, http.StatusOK, &teamEnrollSecretsResponse{})
 
@@ -1111,9 +1115,9 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateTeamTransfer() {
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx, `
 				UPDATE host_certificate_templates
-				SET status = ?, fleet_challenge = 'challenge'
+				SET status = ?, fleet_challenge_encrypted = ?
 				WHERE host_uuid = ?
-			`, fleet.CertificateTemplateVerified, host.UUID)
+			`, fleet.CertificateTemplateVerified, mustEncryptFleetChallenge(t, s.ds, "challenge"), host.UUID)
 			return err
 		})
 
@@ -1185,7 +1189,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateRenewal() {
 	// Create a test team
 	teamName := t.Name() + "-team"
 	var createTeamResp teamResponse
-	s.DoJSON("POST", "/api/latest/fleet/teams", createTeamRequest{
+	s.DoJSON("POST", "/api/latest/fleet/fleets", createTeamRequest{
 		TeamPayload: fleet.TeamPayload{
 			Name: ptr.String(teamName),
 		},
@@ -1382,7 +1386,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateRenewal() {
 // TestCertificateTemplateAuthorizationForTeamUsers tests authorization for certificate templates with team-level users.
 // This test covers the bug fix where team admins/maintainers/gitops can read certificate templates for their own teams.
 // The bug was that CertificateTemplate struct was missing JSON tags, causing TeamID to serialize as "TeamID"
-// instead of "team_id", which prevented the OPA policy from matching correctly.
+// instead of "fleet_id", which prevented the OPA policy from matching correctly.
 func (s *integrationMDMTestSuite) TestCertificateTemplateAuthorizationForTeamUsers() {
 	t := s.T()
 	ctx := context.Background()
@@ -1390,7 +1394,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateAuthorizationForTeamUse
 	// Create a team
 	teamName := t.Name() + "-team"
 	var createTeamResp teamResponse
-	s.DoJSON("POST", "/api/latest/fleet/teams", createTeamRequest{
+	s.DoJSON("POST", "/api/latest/fleet/fleets", createTeamRequest{
 		TeamPayload: fleet.TeamPayload{
 			Name: ptr.String(teamName),
 		},
@@ -1462,7 +1466,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateAuthorizationForTeamUse
 		s.token = teamAdminToken
 
 		var listResp listCertificateTemplatesResponse
-		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/certificates?team_id=%d", teamID), nil, http.StatusOK, &listResp)
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/certificates?fleet_id=%d", teamID), nil, http.StatusOK, &listResp)
 		require.Len(t, listResp.Certificates, 1)
 		require.Equal(t, teamCertID, listResp.Certificates[0].ID)
 		require.Equal(t, certTemplateTeamName, listResp.Certificates[0].Name)
@@ -1474,7 +1478,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateAuthorizationForTeamUse
 		s.token = originalToken
 		otherTeamName := t.Name() + "-other-team"
 		var createTeamResp teamResponse
-		s.DoJSON("POST", "/api/latest/fleet/teams", createTeamRequest{
+		s.DoJSON("POST", "/api/latest/fleet/fleets", createTeamRequest{
 			TeamPayload: fleet.TeamPayload{
 				Name: ptr.String(otherTeamName),
 			},
@@ -1496,7 +1500,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateAuthorizationForTeamUse
 		s.token = teamAdminToken
 
 		// Team admin should get 403 forbidden when trying to list other team's certificates
-		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/certificates?team_id=%d", otherTeamID), nil, http.StatusForbidden, &listCertificateTemplatesResponse{})
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/certificates?fleet_id=%d", otherTeamID), nil, http.StatusForbidden, &listCertificateTemplatesResponse{})
 	})
 
 	// Reading and deleting hide the existence of templates the team admin can't reach.
@@ -1506,7 +1510,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateAuthorizationForTeamUse
 		s.token = originalToken
 		deleteOtherTeamName := t.Name() + "-other-team"
 		var createTeamResp teamResponse
-		s.DoJSON("POST", "/api/latest/fleet/teams", createTeamRequest{
+		s.DoJSON("POST", "/api/latest/fleet/fleets", createTeamRequest{
 			TeamPayload: fleet.TeamPayload{
 				Name: &deleteOtherTeamName,
 			},
@@ -1534,7 +1538,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateAuthorizationForTeamUse
 		// The other team's template is still there.
 		s.token = originalToken
 		var listResp listCertificateTemplatesResponse
-		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/certificates?team_id=%d", otherTeamID), nil, http.StatusOK, &listResp)
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/certificates?fleet_id=%d", otherTeamID), nil, http.StatusOK, &listResp)
 		require.Len(t, listResp.Certificates, 1)
 		require.Equal(t, createResp.ID, listResp.Certificates[0].ID)
 	})
@@ -1557,7 +1561,7 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateResend() {
 	// Create a test team
 	teamName := t.Name() + "-team"
 	var createTeamResp teamResponse
-	s.DoJSON("POST", "/api/latest/fleet/teams", createTeamRequest{
+	s.DoJSON("POST", "/api/latest/fleet/fleets", createTeamRequest{
 		TeamPayload: fleet.TeamPayload{
 			Name: ptr.String(teamName),
 		},
@@ -1644,6 +1648,13 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateResend() {
 	// Record UUID before resend
 	originalUUID := verifiedRecord.UUID
 
+	// A stored challenge that won't decrypt must not block the resend that replaces it.
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE host_certificate_templates SET fleet_challenge_encrypted = 'not-ciphertext'
+			WHERE host_uuid = ? AND certificate_template_id = ?`, host.UUID, certTemplateID)
+		return err
+	})
+
 	// Call the resend endpoint
 	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/certificates/%d/resend", host.ID, certTemplateID),
 		nil, http.StatusOK, &struct{}{})
@@ -1666,7 +1677,12 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateResend() {
 	require.NoError(t, err)
 	require.Equal(t, fleet.CertificateTemplatePending, updatedRecord.Status)
 	require.NotEqual(t, originalUUID, updatedRecord.UUID, "UUID should change after resend")
-	require.Nil(t, updatedRecord.FleetChallenge, "fleet_challenge should be cleared after resend")
+	var clearedChallenge []byte
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &clearedChallenge,
+			`SELECT fleet_challenge_encrypted FROM host_certificate_templates WHERE host_uuid = ? AND certificate_template_id = ?`, host.UUID, certTemplateID)
+	})
+	require.Nil(t, clearedChallenge, "fleet_challenge should be cleared after resend")
 	require.Nil(t, updatedRecord.NotValidBefore, "not_valid_before should be cleared after resend")
 	require.Nil(t, updatedRecord.NotValidAfter, "not_valid_after should be cleared after resend")
 	require.Nil(t, updatedRecord.Serial, "serial should be cleared after resend")
@@ -1708,8 +1724,8 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateResend() {
 	// Verify the new fleet_challenge exists in the challenges table (GetCACaps doesn't consume it)
 	checkChallengeExists := func(challenge string, expectFound bool) {
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-			var found string
-			err := sqlx.GetContext(ctx, q, &found, "SELECT challenge FROM challenges WHERE challenge = ?", challenge)
+			var found []byte
+			err := sqlx.GetContext(ctx, q, &found, "SELECT challenge_hash FROM challenges WHERE challenge_hash = ?", fleetcrypto.HashToken(challenge))
 			if errors.Is(err, sql.ErrNoRows) {
 				require.False(t, expectFound, "expected challenge to exist in DB but it was not found")
 				return nil
@@ -1721,14 +1737,22 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateResend() {
 	}
 	checkChallengeExists(newFleetChallenge, true)
 
-	// Consume the new challenge (simulates what PKIOperation does)
-	err = s.ds.ConsumeChallenge(ctx, newFleetChallenge)
+	pkcsReq, err := os.ReadFile("./testdata/PKCSReq.der")
 	require.NoError(t, err)
+	message := base64.StdEncoding.EncodeToString(pkcsReq)
 
-	// Verify the challenge is gone after consumption — a second consume must fail
+	// PKIOperation without the challenge is rejected and leaves the host's challenge in place.
+	noChallengeIdentifier := url.PathEscape(fmt.Sprintf("%s,g%d,%s,", host.UUID, certTemplateID, caName))
+	_ = s.DoRawWithHeaders("GET", apple_mdm.SCEPProxyPath+noChallengeIdentifier, nil, http.StatusBadRequest, nil, "operation",
+		"PKIOperation", "message", message)
+	checkChallengeExists(newFleetChallenge, true)
+
+	// PKIOperation with the challenge consumes it, so it only works once.
+	_ = s.DoRawWithHeaders("GET", apple_mdm.SCEPProxyPath+identifier, nil, http.StatusOK, nil, "operation",
+		"PKIOperation", "message", message)
 	checkChallengeExists(newFleetChallenge, false)
-	err = s.ds.ConsumeChallenge(ctx, newFleetChallenge)
-	require.Error(t, err, "consuming the same challenge twice should fail")
+	_ = s.DoRawWithHeaders("GET", apple_mdm.SCEPProxyPath+identifier, nil, http.StatusBadRequest, nil, "operation",
+		"PKIOperation", "message", message)
 
 	// Resend for a non-existent host should return 404
 	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/certificates/%d/resend", 99999, certTemplateID),
@@ -2026,7 +2050,7 @@ func (s *integrationMDMTestSuite) TestONCProfileWithheldUntilCertReady() {
 	s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
 		{Name: "onc-wifi", Contents: oncProfileJSON},
 		{Name: "camera-policy", Contents: cameraProfileJSON},
-	}}, http.StatusNoContent, "team_id", fmt.Sprint(team.ID))
+	}}, http.StatusNoContent, "fleet_id", fmt.Sprint(team.ID))
 
 	// Trigger profile reconciliation
 	s.awaitTriggerAndroidProfileSchedule(t)
@@ -2094,7 +2118,7 @@ func (s *integrationMDMTestSuite) TestONCProfileReleasedAfterCertTemplateDeleted
 	s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
 		{Name: "onc-wifi", Contents: oncProfileJSON},
 		{Name: "camera-policy", Contents: cameraProfileJSON},
-	}}, http.StatusNoContent, "team_id", fmt.Sprint(team.ID))
+	}}, http.StatusNoContent, "fleet_id", fmt.Sprint(team.ID))
 
 	s.awaitTriggerAndroidProfileSchedule(t)
 	s.assertONCProfileWithheld(t, host.UUID)
@@ -2151,7 +2175,7 @@ func (s *integrationMDMTestSuite) TestONCProfileDetailPreservedWhenAddingAnother
 	s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
 		{Name: oncProfileName, Contents: oncProfileJSON},
 		{Name: cameraProfileName, Contents: cameraProfileJSON},
-	}}, http.StatusNoContent, "team_id", fmt.Sprint(team.ID))
+	}}, http.StatusNoContent, "fleet_id", fmt.Sprint(team.ID))
 	s.awaitTriggerAndroidProfileSchedule(t)
 	s.assertONCProfileWithheld(t, host.UUID)
 
@@ -2184,7 +2208,7 @@ func (s *integrationMDMTestSuite) TestONCProfileDetailPreservedWhenAddingAnother
 			"extra-single.json",
 			[]byte(`{"cameraDisabled": false}`),
 			s.token,
-			map[string][]string{"team_id": {fmt.Sprint(team.ID)}},
+			map[string][]string{"fleet_id": {fmt.Sprint(team.ID)}},
 		)
 		res := s.DoRawWithHeaders("POST", "/api/latest/fleet/configuration_profiles", body.Bytes(), http.StatusOK, headers)
 		defer res.Body.Close()
@@ -2198,7 +2222,7 @@ func (s *integrationMDMTestSuite) TestONCProfileDetailPreservedWhenAddingAnother
 			{Name: oncProfileName, Contents: oncProfileJSON},
 			{Name: cameraProfileName, Contents: cameraProfileJSON},
 			{Name: "extra-batch", Contents: []byte(`{"cameraDisabled": false}`)},
-		}}, http.StatusNoContent, "team_id", fmt.Sprint(team.ID))
+		}}, http.StatusNoContent, "fleet_id", fmt.Sprint(team.ID))
 
 		requireDetailPreservedAndStatusReset(t, "POST /mdm/profiles/batch")
 	})
@@ -2282,4 +2306,11 @@ func (s *integrationMDMTestSuite) assertONCProfilesReleased(t *testing.T, hostUU
 				"profile %s should not have waiting detail after %s", ps.ProfileName, context)
 		}
 	}
+}
+
+func mustEncryptFleetChallenge(t *testing.T, _ *mysql.Datastore, challenge string) []byte {
+	t.Helper()
+	encrypted, err := fleetcrypto.Encrypt([]byte(challenge), config.TestConfig().Server.PrivateKey)
+	require.NoError(t, err)
+	return encrypted
 }

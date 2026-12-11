@@ -1,0 +1,14 @@
+{
+  "name": "OpenShot Video Editor",
+  "slug": "openshot/windows",
+  "package_identifier": "OpenShot.OpenShot",
+  "unique_identifier": "OpenShot Video Editor",
+  "fuzzy_match_name": true,
+  "open_process_names": ["openshot-qt.exe"],
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/openshot_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/openshot_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}
