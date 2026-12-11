@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.6.2",
+      "version": "1.7.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.github.githubapp';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.github.githubapp' AND version_compare(bundle_short_version, '1.6.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.github.githubapp' AND version_compare(bundle_short_version, '1.7.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.github.githubapp' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/github/app/releases/download/v1.6.2/GitHub-Copilot-darwin-arm64.dmg",
+      "installer_url": "https://github.com/github/app/releases/download/v1.7.0/GitHub-Copilot-darwin-arm64.dmg",
       "install_script_ref": "597baa8c",
       "uninstall_script_ref": "687253f6",
-      "sha256": "3aca5689dbdcffdaec1f3a4dbd7654f9033664b79b95bd0b528c6b1686608902",
+      "sha256": "b79a7f3802f833f3adeddd4a12c7a95f6c3764442b9bfb9bca3449e1c4650c8c",
       "default_categories": [
         "Developer tools"
       ]
