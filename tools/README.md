@@ -310,7 +310,7 @@ go run ./tools/run-scripts -scripts-disabled -content 'echo "Test"'
 | `kubequery/` | Kubequery + Fleet config | `kubectl apply -f kubequery-fleet.yml` |
 | `dibble/` | One-stop seeder: users, teams, policies, reports, labels, scripts, profiles, software, enroll-secrets, vulns | `make dibble && ./tools/dibble/dibble` |
 | `loadtest/fleetd_labels/` | Apply manual labels for load testing (deprecated — use [dibble](dibble/README.md) `labels`) | `go run ./tools/loadtest/fleetd_labels` |
-| `loadtest/metrics/` | Collect & compare AWS CloudWatch metrics for load test environments | `./tools/loadtest/metrics/collect-metrics.sh --workspace <ws>` — see [loadtest/metrics/README.md](loadtest/metrics/README.md) |
+| `loadtest/metrics/` | Collect & compare AWS CloudWatch metrics for load test environments | `./tools/loadtest/metrics/metrics.sh` (menus) or `collect-metrics.sh --workspace <ws>` — see [loadtest/metrics/README.md](loadtest/metrics/README.md) |
 | `loadtest/osquery/` | Load test osquery on macOS/Windows/Linux | See [loadtest/osquery/README.md](loadtest/osquery/README.md) |
 | `loadtest/scripts_and_profiles/` | Load test scripts and profiles (deprecated — use [dibble](dibble/README.md) `scripts` + `profiles`) | `go run ./tools/loadtest/scripts_and_profiles` |
 | `loadtest/unified_queue/` | Load test unified queue story (see [dibble](dibble/README.md) for seeding the prerequisite software/scripts) | See [loadtest/unified_queue/README.md](loadtest/unified_queue/README.md) |

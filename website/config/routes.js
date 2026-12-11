@@ -509,6 +509,18 @@ module.exports.routes = {
     }
   },
 
+  // Hardware pages. Order matters: fixed paths before :manufacturer.
+  'GET /hardware': {
+    action: 'hardware/view-hardware-index',
+    locals: {
+      pageTitleForMeta: 'Hardware',
+      pageDescriptionForMeta: 'The devices companies use, what they run, and how they\'re managed.',
+    }
+  },
+  'GET /hardware/type/:formFactorId': { action: 'hardware/view-hardware-form-factor' },
+  'GET /hardware/:manufacturer': { action: 'hardware/view-hardware-maker' },
+  'GET /hardware/:manufacturer/:deviceName': { action: 'hardware/view-hardware-device' },
+
   'GET /customers': {
     action: 'view-customers',
     locals: {
@@ -1440,8 +1452,6 @@ module.exports.routes = {
   'GET /vs/jamf': '/compare/jamf-vs-fleet',
   'GET /vs/workspace-one': '/compare/workspace-one-vs-fleet',
   'GET /vs/microsoft-e3-e5-e7': '/articles/intune-isnt-free-what-the-microsoft-365-bundle-really-costs',
-  'GET /hardware/nvidia': '/guides/manage-dgx-spark-with-fleet',
-  'GET /hardware/apple/macbook-neo': '/articles/enroll-macbook-neo-at-scale-with-fleet-zero-touch',
 
   // Shortlinks for texting friends, radio ads, etc
   'GET /mdm': '/device-management?utm_content=mdm',// « alias for radio ad
