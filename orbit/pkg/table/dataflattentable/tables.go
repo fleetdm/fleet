@@ -37,7 +37,13 @@ type Table struct {
 	binDirs  []string
 
 	keyValueSeparator string
+
+	maxOutputBytes int // 0 means defaultMaxOutputBytes
 }
+
+// defaultMaxOutputBytes caps the result rows of one query, counted as value
+// bytes. A path glob can match many files.
+const defaultMaxOutputBytes = 100 << 20
 
 // AllTablePlugins is a helper to return all the expected flattening tables.
 func AllTablePlugins(logger zerolog.Logger) []osquery.OsqueryPlugin {
@@ -82,12 +88,18 @@ func TablePlugin(logger zerolog.Logger, dataSourceType DataSourceType) osquery.O
 
 func (t *Table) generate(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
 	var results []map[string]string
+	outputBytes := 0
+	maxOutputBytes := t.maxOutputBytes
+	if maxOutputBytes == 0 {
+		maxOutputBytes = defaultMaxOutputBytes
+	}
 
 	requestedPaths := tablehelpers.GetConstraints(queryContext, "path")
 	if len(requestedPaths) == 0 {
 		return results, fmt.Errorf("The %s table requires that you specify a single constraint for path", t.tableName)
 	}
 
+paths:
 	for _, requestedPath := range requestedPaths {
 
 		// We take globs in via the sql %, but glob needs *. So convert.
@@ -98,20 +110,27 @@ func (t *Table) generate(ctx context.Context, queryContext table.QueryContext) (
 
 		for _, filePath := range filePaths {
 			for _, dataQuery := range tablehelpers.GetConstraints(queryContext, "query", tablehelpers.WithDefaults("*")) {
-				subresults, err := t.generatePath(filePath, dataQuery)
+				rows, err := t.generatePath(filePath, dataQuery)
 				if err != nil {
 					t.logger.Info().Err(err).Str("path", filePath).Msg("failed to get data for path")
 					continue
 				}
 
-				results = append(results, subresults...)
+				rowData := map[string]string{"path": filePath}
+				size := outputSize(rows, dataQuery, rowData)
+				if outputBytes+size > maxOutputBytes {
+					t.logger.Warn().Str("path", filePath).Int("limit_bytes", maxOutputBytes).Msg("output limit reached, skipping remaining files")
+					break paths
+				}
+				outputBytes += size
+				results = append(results, ToMap(rows, dataQuery, rowData)...)
 			}
 		}
 	}
 	return results, nil
 }
 
-func (t *Table) generatePath(filePath string, dataQuery string) ([]map[string]string, error) {
+func (t *Table) generatePath(filePath string, dataQuery string) ([]dataflatten.Row, error) {
 	flattenOpts := []dataflatten.FlattenOpts{
 		dataflatten.WithLogger(t.logger),
 		dataflatten.WithNestedPlist(),
@@ -124,9 +143,5 @@ func (t *Table) generatePath(filePath string, dataQuery string) ([]map[string]st
 		return nil, fmt.Errorf("parsing data: %w", err)
 	}
 
-	rowData := map[string]string{
-		"path": filePath,
-	}
-
-	return ToMap(data, dataQuery, rowData), nil
+	return data, nil
 }
