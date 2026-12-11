@@ -729,6 +729,28 @@ func (g *GroupedCertificateAuthorities) IsEmpty() bool {
 		len(g.GoogleCAS) == 0
 }
 
+// NamesOnly returns a copy with only the normalized name of each DigiCert, EJBCA, custom SCEP and Smallstep CA, the types
+// that profiles' Fleet variables name. The copy carries no secrets.
+func (g *GroupedCertificateAuthorities) NamesOnly() *GroupedCertificateAuthorities {
+	if g == nil {
+		return nil
+	}
+	names := &GroupedCertificateAuthorities{}
+	for _, ca := range g.DigiCert {
+		names.DigiCert = append(names.DigiCert, DigiCertCA{Name: Preprocess(ca.Name)})
+	}
+	for _, ca := range g.EJBCA {
+		names.EJBCA = append(names.EJBCA, EJBCA{Name: Preprocess(ca.Name)})
+	}
+	for _, ca := range g.CustomScepProxy {
+		names.CustomScepProxy = append(names.CustomScepProxy, CustomSCEPProxyCA{Name: Preprocess(ca.Name)})
+	}
+	for _, ca := range g.Smallstep {
+		names.Smallstep = append(names.Smallstep, SmallstepSCEPProxyCA{Name: Preprocess(ca.Name)})
+	}
+	return names
+}
+
 // ToCustomSCEPProxyCAMap converts the CustomScepProxy slice to a map keyed by CA name
 func (g *GroupedCertificateAuthorities) ToCustomSCEPProxyCAMap() map[string]*CustomSCEPProxyCA {
 	customSCEPCAs := make(map[string]*CustomSCEPProxyCA, len(g.CustomScepProxy))

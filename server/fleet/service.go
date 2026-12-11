@@ -1315,7 +1315,7 @@ type Service interface {
 	// team or for hosts with no team.
 	BatchSetMDMProfiles(
 		ctx context.Context, teamID *uint, teamName *string, profiles []MDMProfileBatchPayload, dryRun bool, skipBulkPending bool,
-		assumeEnabled *bool, assumeProfileValidation *bool, noCache bool,
+		assumeEnabled *bool, assumeProfileValidation *bool, caNamesCheckedByClient bool, noCache bool,
 	) error
 
 	///////////////////////////////////////////////////////////////////////////////

@@ -570,3 +570,24 @@ func TestCertificateAuthoritiesBatchOperationsChanges(t *testing.T) {
 		Deleted: []CertificateAuthorityRef{{Type: string(CATypeEJBCA)}, {Type: string(CATypeHydrant), Name: "WIFI"}},
 	}, ops.Changes())
 }
+
+func TestGroupedCertificateAuthoritiesNames(t *testing.T) {
+	require.Nil(t, (*GroupedCertificateAuthorities)(nil).NamesOnly())
+
+	names := (&GroupedCertificateAuthorities{
+		DigiCert:        []DigiCertCA{{Name: " DIGICERT ", URL: "https://digicert.example.com", APIToken: "token"}},
+		EJBCA:           []EJBCA{{Name: "EJBCA", URL: "https://ejbca.example.com", Password: "pw"}},
+		CustomScepProxy: []CustomSCEPProxyCA{{Name: "SCEP\n", URL: "https://scep.example.com", Challenge: "challenge"}},
+		Smallstep:       []SmallstepSCEPProxyCA{{Name: "SMALLSTEP", URL: "https://smallstep.example.com", Password: "pw"}},
+		NDESSCEP:        &NDESSCEPProxyCA{URL: "https://ndes.example.com", Password: "pw"},
+		Hydrant:         []HydrantCA{{Name: "HYDRANT", ClientSecret: "secret"}},
+		EST:             []ESTProxyCA{{Name: "EST", Password: "pw"}},
+		GoogleCAS:       []GoogleCASCA{{Name: "GOOGLE"}},
+	}).NamesOnly()
+	require.Equal(t, &GroupedCertificateAuthorities{
+		DigiCert:        []DigiCertCA{{Name: "DIGICERT"}},
+		EJBCA:           []EJBCA{{Name: "EJBCA"}},
+		CustomScepProxy: []CustomSCEPProxyCA{{Name: "SCEP"}},
+		Smallstep:       []SmallstepSCEPProxyCA{{Name: "SMALLSTEP"}},
+	}, names)
+}

@@ -2772,7 +2772,7 @@ func TestMDMBatchSetProfiles(t *testing.T) {
 			}
 			ctx = license.NewContext(ctx, &fleet.LicenseInfo{Tier: tier})
 
-			err := svc.BatchSetMDMProfiles(ctx, tt.teamID, tt.teamName, tt.profiles, tt.dryRun, false, nil, nil, false)
+			err := svc.BatchSetMDMProfiles(ctx, tt.teamID, tt.teamName, tt.profiles, tt.dryRun, false, nil, nil, false, false)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
 				require.True(t, ds.BatchSetMDMProfilesFuncInvoked)
@@ -2825,12 +2825,12 @@ func TestMDMBatchSetProfilesAppleConfigProfileScopeValidation(t *testing.T) {
 	}
 
 	// Test dry-run
-	err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, true, false, nil, nil, false)
+	err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, true, false, nil, nil, false, false)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "conflicting scopes")
 
 	// Test actual run
-	err = svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, nil, nil, false)
+	err = svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, nil, nil, false, false)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "conflicting scopes")
 }
@@ -2916,7 +2916,7 @@ func TestMDMBatchSetProfilesWindowsAssumeEnabled(t *testing.T) {
 			windowsEnabled = tc.windowsEnabled
 			ds.BatchSetMDMProfilesFuncInvoked = false
 
-			err := svc.BatchSetMDMProfiles(ctx, nil, nil, windowsProfiles, tc.dryRun, false, tc.assumeEnabled, nil, false)
+			err := svc.BatchSetMDMProfiles(ctx, nil, nil, windowsProfiles, tc.dryRun, false, tc.assumeEnabled, nil, false, false)
 			if tc.wantErr != "" {
 				require.Error(t, err)
 				require.ErrorContains(t, err, tc.wantErr)
@@ -3805,7 +3805,7 @@ func TestBatchSetMDMProfilesLabels(t *testing.T) {
 
 	authCtx := test.UserContext(ctx, test.UserAdmin)
 
-	err := svc.BatchSetMDMProfiles(authCtx, new(uint(1)), nil, profiles, false, false, new(true), nil, false)
+	err := svc.BatchSetMDMProfiles(authCtx, new(uint(1)), nil, profiles, false, false, new(true), nil, false, false)
 	require.NoError(t, err)
 
 	assert.Equal(t, ProfileLabels{IncludeAll: true}, *profileLabels["MIncAll"])
@@ -3829,7 +3829,7 @@ func TestBatchSetMDMProfilesLabels(t *testing.T) {
 		Name:             "Baddy",
 		Contents:         declarationForTest("Baddy"),
 		LabelsExcludeAny: []string{"baddy"},
-	}}, false, false, new(true), nil, false)
+	}}, false, false, new(true), nil, false, false)
 	require.Error(t, err)
 	require.ErrorContains(t, err, `Label "baddy" doesn't exist. Please remove the label from the configuration profile.`)
 
@@ -3838,7 +3838,7 @@ func TestBatchSetMDMProfilesLabels(t *testing.T) {
 		Name:             "Baddy",
 		Contents:         declarationForTest("Baddy"),
 		LabelsExcludeAny: []string{"baddy"},
-	}}, true, false, new(true), nil, false)
+	}}, true, false, new(true), nil, false, false)
 	require.NoError(t, err)
 }
 
@@ -4046,7 +4046,7 @@ func TestBatchSetMDMProfilesOSUpdates(t *testing.T) {
 			}
 
 			ctx = test.UserContext(ctx, test.UserAdmin)
-			err := svc.BatchSetMDMProfiles(ctx, teamID, nil, c.profiles, c.dryRun, false, new(true), nil, false)
+			err := svc.BatchSetMDMProfiles(ctx, teamID, nil, c.profiles, c.dryRun, false, new(true), nil, false, false)
 
 			if c.wantErr != "" {
 				require.Error(t, err)
@@ -4102,7 +4102,7 @@ func TestBatchSetMDMProfilesCustomHostVitalsAndroid(t *testing.T) {
 			gotDocs = documents
 			return nil
 		}
-		err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, new(true), nil, false)
+		err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, new(true), nil, false, false)
 		require.NoError(t, err)
 		found := false
 		for _, doc := range gotDocs {
@@ -4118,7 +4118,7 @@ func TestBatchSetMDMProfilesCustomHostVitalsAndroid(t *testing.T) {
 		ds.ValidateReferencedCustomHostVitalsFunc = func(ctx context.Context, documents []string) error {
 			return &fleet.MissingCustomHostVitalsError{MissingIDs: []uint{9}}
 		}
-		err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, new(true), nil, false)
+		err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, new(true), nil, false, false)
 		require.Error(t, err)
 		require.ErrorContains(t, err, "is not defined")
 		var invalidArgErr *fleet.InvalidArgumentError
@@ -4131,7 +4131,7 @@ func TestBatchSetMDMProfilesCustomHostVitalsAndroid(t *testing.T) {
 		ds.ValidateReferencedCustomHostVitalsFunc = func(ctx context.Context, documents []string) error {
 			return ctxerr.Wrap(ctx, errors.New("connection refused"), "validating custom host vitals")
 		}
-		err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, new(true), nil, false)
+		err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, new(true), nil, false, false)
 		require.Error(t, err)
 		require.ErrorContains(t, err, "connection refused")
 		var invalidArgErr *fleet.InvalidArgumentError
@@ -4192,7 +4192,7 @@ func TestBatchSetMDMProfilesAndroidPasscodeVariables(t *testing.T) {
 				contents = androidConfigProfileForTest(t, c.value, passcode).RawJSON
 			}
 			profiles := []fleet.MDMProfileBatchPayload{{Name: "passcode", Contents: contents}}
-			err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, c.dryRun, false, new(true), nil, false)
+			err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, c.dryRun, false, new(true), nil, false, false)
 			if c.errSubstr == "" {
 				require.NoError(t, err)
 				require.True(t, ds.BatchSetMDMProfilesFuncInvoked)
@@ -6802,4 +6802,77 @@ func TestValidateProfileDeployFlags(t *testing.T) {
 	require.NoError(t, validateProfileDeployFlags(premium, false, true, false, ""), "hidden on premium tier should succeed")
 	require.ErrorContains(t, validateProfileDeployFlags(premium, true, false, false, ""), "only supported for .mobileconfig", "self service for non-apple profile should fail")
 	require.ErrorContains(t, validateProfileDeployFlags(premium, true, true, true, "Couldn't edit. "), "Couldn't edit. hidden requires self_service to be false", "self service and hidden both true should fail")
+}
+
+func TestMDMBatchSetProfilesDryRunCertificateAuthorityNames(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}, SkipCreateTestUsers: true})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}}, nil
+	}
+	ds.ExpandEmbeddedSecretsAndUpdatedAtFunc = func(ctx context.Context, document string) (string, *time.Time, error) {
+		return document, nil, nil
+	}
+	ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+		return &fleet.GroupedCertificateAuthorities{CustomScepProxy: []fleet.CustomSCEPProxyCA{{Name: "SAVED_SCEP"}}}, nil
+	}
+	ds.VerifyAppleConfigProfileScopesDoNotConflictFunc = func(ctx context.Context, cps []*fleet.MDMAppleConfigProfile) error {
+		return nil
+	}
+	ds.BatchSetMDMProfilesFunc = func(ctx context.Context, tmID *uint, macProfiles []*fleet.MDMAppleConfigProfile,
+		winProfiles []*fleet.MDMWindowsConfigProfile, macDecls []*fleet.MDMAppleDeclaration, androidProfiles []*fleet.MDMAndroidConfigProfile, profVars []fleet.MDMProfileIdentifierFleetVariables,
+	) (fleet.MDMProfilesUpdates, error) {
+		return fleet.MDMProfilesUpdates{}, nil
+	}
+	ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hostIDs []uint, teamIDs []uint, profileUUIDs []string,
+		hostUUIDs []string,
+	) (fleet.MDMProfilesUpdates, error) {
+		return fleet.MDMProfilesUpdates{}, nil
+	}
+
+	profileUsing := func(challengeCA, urlCA string) []fleet.MDMProfileBatchPayload {
+		contents := fmt.Sprintf(customSCEPMobileconfig, challengeCA, urlCA, "SCEP", "com.example.scep", uuid.New().String())
+		return []fleet.MDMProfileBatchPayload{{Name: "SCEP", Contents: []byte(contents)}}
+	}
+
+	testCases := []struct {
+		name         string
+		challengeCA  string
+		urlCA        string
+		dryRun       bool
+		clientChecks bool // the request came from fleetctl, which checks the CA names on a dry run
+		wantErr      string
+	}{
+		{name: "fleetctl dry run accepts an unsaved CA", challengeCA: "NEW_SCEP", urlCA: "NEW_SCEP", dryRun: true, clientChecks: true},
+		{
+			name: "fleetctl dry run still checks the variables name the same CA", challengeCA: "NEW_SCEP", urlCA: "OTHER_SCEP", dryRun: true, clientChecks: true,
+			wantErr: "Missing $FLEET_VAR_CUSTOM_SCEP_PROXY_URL_NEW_SCEP in the profile",
+		},
+		{
+			name: "other dry runs reject an unsaved CA", challengeCA: "NEW_SCEP", urlCA: "NEW_SCEP", dryRun: true,
+			wantErr: "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_NEW_SCEP does not exist.",
+		},
+		{
+			name: "real run rejects an unsaved CA", challengeCA: "NEW_SCEP", urlCA: "NEW_SCEP", clientChecks: true,
+			wantErr: "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_NEW_SCEP does not exist.",
+		},
+		{name: "real run accepts a saved CA", challengeCA: "SAVED_SCEP", urlCA: "SAVED_SCEP", clientChecks: true},
+	}
+	for _, tc := range testCases {
+		// GitOps sends no_cache on real runs, so cover both.
+		for _, noCache := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/no_cache=%t", tc.name, noCache), func(t *testing.T) {
+				ds.GetGroupedCertificateAuthoritiesFuncInvoked = false
+				err := svc.BatchSetMDMProfiles(ctx, nil, nil, profileUsing(tc.challengeCA, tc.urlCA), tc.dryRun, false, nil, nil, tc.clientChecks, noCache)
+				if tc.wantErr != "" {
+					require.ErrorContains(t, err, tc.wantErr)
+				} else {
+					require.NoError(t, err)
+				}
+				require.Equal(t, !(tc.dryRun && tc.clientChecks), ds.GetGroupedCertificateAuthoritiesFuncInvoked)
+			})
+		}
+	}
 }

@@ -898,6 +898,7 @@ func (c *Client) ApplyGroup(
 				}
 			}
 			assumptions.WindowsEnabledAndConfigured = optjson.SetBool(assumeEnabled)
+			assumptions.CertificateAuthorities = specs.CertificateAuthorities.NamesOnly()
 			profilesSpecOptions := opts.ApplySpecOptions
 			// Since we just updated AppConfig, we don't want to get a stale (cached) AppConfig on the server if
 			// this HTTP request gets routed to another Fleet server.
@@ -2926,6 +2927,11 @@ func (c *Client) DoGitOps(
 				teamAssumptions.AndroidEnabledAndConfigured = optjson.SetBool(androidEnabledAndConfiguredAssumption)
 			}
 		}
+		// A dry run saves no CAs, so fleetctl checks the CA names in fleet files' profiles against these.
+		if teamAssumptions == nil {
+			teamAssumptions = &fleet.TeamSpecsDryRunAssumptions{}
+		}
+		teamAssumptions.CertificateAuthorities = groupedCAs.NamesOnly()
 
 		// check for the eula in the mdmAppConfig. If it exists we want to assign it
 		// to eulaPath so that it will be applied later. We always delete it from
