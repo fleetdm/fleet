@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.4.1",
+      "version": "2.5.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Make Me Admin' AND publisher = 'Sinclair Community College';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Make Me Admin' AND publisher = 'Sinclair Community College' AND version_compare(version, '2.4.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Make Me Admin' AND publisher = 'Sinclair Community College' AND version_compare(version, '2.5.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('makemeadminui.exe','makemeadminremoteui.exe'));"
       },
-      "installer_url": "https://github.com/pseymour/MakeMeAdmin/releases/download/v2.4.1/MakeMeAdmin-2.4.1-x64-en-us.msi",
+      "installer_url": "https://github.com/pseymour/MakeMeAdmin/releases/download/v2.5.0/Make-Me-Admin-2.5.0-x64-en-us.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "0ea7702f",
-      "sha256": "851a52a62ff0cc7c780bc63a8d1a7df2d2572cd9a74d038edb9d9c278649e82d",
+      "sha256": "527b64e16d3e48af0e662b0e3553519be3ab2f37f5cc1fe6f033a598c781f43c",
       "default_categories": [
         "Security"
       ],

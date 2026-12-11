@@ -3,6 +3,7 @@ import React, { useMemo, useState } from "react";
 import Button from "components/buttons/Button";
 import ConfirmDataCollectionDisableModal from "components/ConfirmDataCollectionDisableModal";
 import { isValidURL } from "components/forms/validators";
+import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import { HistoricalDataConfigKey } from "interfaces/charts";
 import { IConfig } from "interfaces/config";
 import { IInputFieldParseTarget } from "interfaces/form_field";
@@ -283,14 +284,18 @@ const Advanced = ({
           formErrors={formErrors}
           appConfig={appConfig}
         />
-        <Button
-          type="submit"
-          disabled={Object.keys(formErrors).length > 0}
-          className="save-loading button-wrap"
-          isLoading={isUpdatingSettings}
-        >
-          Save
-        </Button>
+        <GitOpsModeTooltipWrapper
+          renderChildren={(disableChildren) => (
+            <Button
+              type="submit"
+              disabled={Object.keys(formErrors).length > 0 || disableChildren}
+              className="save-loading button-wrap"
+              isLoading={isUpdatingSettings}
+            >
+              Save
+            </Button>
+          )}
+        />
       </form>
       {confirmModalOpen && (
         <ConfirmDataCollectionDisableModal

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "158.0.4370.33",
+      "version": "158.0.4370.63",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.m365copilot';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.m365copilot' AND version_compare(bundle_short_version, '158.0.4370.33') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.m365copilot' AND version_compare(bundle_short_version, '158.0.4370.63') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.microsoft.m365copilot' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/aebe7225-40e8-4c6e-a6ae-0a98c6b2c713/Copilot-158.0.4370.33.pkg",
+      "installer_url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/8870ff3a-80f8-45b2-b6b6-300eef6556e1/Copilot-158.0.4370.63.pkg",
       "install_script_ref": "cb726128",
       "uninstall_script_ref": "58f1da0b",
-      "sha256": "51fa22cc062e864872c7939cb0bf64afcf4b6efcfdfc3fea4aaaa19fb3f59aa4",
+      "sha256": "4a96f85bb675904b3bb879bf8d45e2720018d72b5525e3fb9dc9365856cf5515",
       "default_categories": [
         "Productivity"
       ]

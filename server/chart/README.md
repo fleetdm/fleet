@@ -2,8 +2,8 @@
 
 Time-series charting for the Fleet dashboard. Given a metric like "how many hosts
 were online" or "how many hosts were affected by a critical CVE," this package
-records a per-hour history and serves it back as bucketed data points the frontend
-renders as a line, checkerboard, etc.
+records an hourly or daily history and serves it back as bucketed data points the
+frontend renders as a line, checkerboard, etc.
 
 This is a **self-contained bounded context** (like `server/activity/` and
 `server/mdm/`), not the traditional `server/fleet` → `server/service` →
@@ -147,8 +147,10 @@ bytes.
 ## Sample strategies
 
 A dataset declares a `SampleStrategy` that governs how observations combine within
-a write-bucket and how rows collapse across buckets. **All collectors write at 1h
-granularity** regardless of the *display* resolution requested at read time.
+a write-bucket and how rows collapse across buckets. **All collectors run hourly**
+regardless of the *display* resolution requested at read time. The write-bucket is
+the dataset's own (`WriteBucketSize`): uptime files each run under its hour, cve
+under its UTC day.
 
 ### `SampleStrategyAccumulate`
 
@@ -166,13 +168,28 @@ granularity** regardless of the *display* resolution requested at read time.
 
 ### `SampleStrategySnapshot`
 
-*"state as of the end of the bucket."* Used by **cve**.
+*"the latest state written by the end of the bucket"*: a bucket smaller than the
+write-bucket shows that write-bucket's last state. Used by **cve**.
 
-- **Write:** rows align to 1h boundaries. The latest sample in a write-bucket
-  overwrites via ODKU (last-write-wins). Across buckets, **unchanged** state keeps
-  the row open (`valid_to` stays sentinel); a **changed** sample closes the prior
-  row at the new boundary and opens a new one. An entity that disappears from the
-  input has its open row closed.
+- **Write:** rows align to the write-bucket's boundaries. The latest sample in a
+  write-bucket overwrites via ODKU (last-write-wins). Across buckets, **unchanged**
+  state keeps the row open (`valid_to` stays sentinel); a **changed** sample closes
+  the prior row at the new boundary and opens a new one, in one transaction per
+  batch, so a reader never finds the entity without an open row. An entity that
+  disappears from the input has its open row closed.
+- **cve keeps at most one row per CVE per UTC day.** The chart draws a point per
+  day, so the collections of a day overwrite that day's row and a CVE keeps its
+  last host set of the day, not one per hour it changed in; a day on which its set
+  doesn't change writes nothing. Many collections sharing a bucket is why the
+  overwrite also reopens the row (an entity that lost its hosts earlier in the
+  bucket left it closed at its own start).
+- **Rows written with a smaller bucket.** History written by the hour before cve
+  moved to day buckets can start or end later than the current bucket's start.
+  `recordSnapshot` overwrites such an open row in place, never closes a row before
+  its own start, and starts an entity that comes back where its latest row ended,
+  so an entity's rows never overlap and the hours before its latest row starts
+  keep their values; from there on, the day reads its last set. Those rows age out
+  with retention; nothing converts them.
 - **Read:** OR every row active at `bucketEnd` (`valid_from < bucketEnd <=
   valid_to`). The write path keeps at most one such row per entity.
 
@@ -239,6 +256,19 @@ The storage work of steps 4 and 5, including resolving the CVE filters to entity
 IDs, runs under a 30-second deadline (`chartRequestTimeout`). When it fires the
 request returns a 422 asking the user to narrow the filters.
 
+**Which CVEs a cve chart counts.** `ResolveCVEChartEntities` starts from the CVEs
+with a row live after the start of the chart's window (`valid_to` past it), the
+ones a collection found on a host during the window, and narrows them with
+`cve_meta` (CVSS, EPSS, known exploit). It does not read the software or OS
+vulnerability tables unless a category is selected, and then only to drop the
+CVEs outside the categories. Two things follow:
+
+- A CVE that no host has anymore keeps counting on the days it had hosts, until
+  its last row ends before the window starts.
+- A category filter reads the categories from Fleet's current vulnerability
+  data, so it drops a CVE that data no longer links to tracked software, on
+  every day, past ones included.
+
 **Daily points of a snapshot dataset** skip `GetSCDData`. A day's point needs
 only the rows live at the end of that day, so `dailySnapshotPoints` reads those
 alone with `GetSCDSnapshotAt`, one day per query. It reads today first, then the
@@ -253,7 +283,18 @@ a 422. The dashboard's vulnerability exposure chart asks for this resolution, so
 a large instance shows a 30-day chart with fewer points instead of timing out,
 and the same instance shows more points once MySQL has the rows cached.
 
-Two things in the reads are there for MySQL's planner, not for correctness:
+A past day is read at the dataset's write-bucket boundary nearest to its end in
+the viewer's time zone, not at that end itself. For cve the stored state changes
+only at UTC midnights, so a read at 05:00 UTC (a viewer at UTC-5) would return
+the state at the end of the UTC day in progress then, 19 hours into the viewer's
+next day. Read at the nearest midnight, a past point is at most 12 hours from the
+end of the viewer's day. Today is read at its own end, which is in the future, so
+it reads the open rows. A viewer on UTC gets the days' own ends. For a viewer up
+to 12 hours east of UTC, yesterday's midnight is still ahead during as many hours
+of their day as their offset: until it passes, yesterday's point shows the
+current state too.
+
+Three things in the reads are there for MySQL's planner, not for correctness:
 
 - `GetSCDSnapshotAt` writes the dataset and the entity list into the SQL as hex
   literals. MySQL jumps to each entity's latest row in the index (`Using index
@@ -264,10 +305,21 @@ Two things in the reads are there for MySQL's planner, not for correctness:
   window of at most `scdValidToIndexMaxWindow`. MySQL's own choice,
   `uniq_entity_bucket`, reads the rows since the start of retention however
   short the window is.
+- `ResolveCVEChartEntities` forces `idx_valid_to_dataset` on `host_scd_data`,
+  which holds `valid_to` with the CVE IDs, so it reads only the index entries of
+  the rows live in the window and never the history before it. For a filter on
+  CVSS alone it also starts from `cve_meta`'s score index (`STRAIGHT_JOIN`) and
+  looks each CVE up among those CVEs, which reads indexes only. MySQL's own
+  order reads a `cve_meta` row for every collected CVE: it is quicker while
+  those rows are cached and reads up to a hundred times the pages when they are
+  not. The forced order costs what `cve_meta` holds in the
+  score range, whatever the instance collects.
 
 Bucket boundaries are aligned to the client's local time via `tz_offset`
 (`computeBucketRange`), so an "hourly" or "daily" chart lines up with the user's
-day.
+day. A cve chart at a resolution under 24 hours repeats one value for the buckets
+of a UTC day, since that is all the collector keeps; the buckets of the current
+UTC day show the current state.
 
 ### Key invariant: nil vs empty
 
@@ -319,15 +371,16 @@ battery.
    func (b *BatteryDataset) DefaultResolutionHours() int        { return 24 }
    func (b *BatteryDataset) SampleStrategy() api.SampleStrategy { return api.SampleStrategySnapshot }
    func (b *BatteryDataset) DefaultVisualization() string       { return "line" }
+   func (b *BatteryDataset) WriteBucketSize() time.Duration     { return time.Hour }
 
    func (b *BatteryDataset) Collect(ctx context.Context, store api.DatasetStore, now time.Time, disabledFleetIDs []uint) error {
        hostIDs, err := store.FindHealthyBatteryHostIDs(ctx, disabledFleetIDs) // new store method
        if err != nil {
            return err
        }
-       bucketStart := now.UTC().Truncate(time.Hour)
+       bucketStart := now.UTC().Truncate(b.WriteBucketSize())
        // Snapshot: always record, even when empty, so open rows close.
-       return store.RecordBucketData(ctx, b.Name(), bucketStart, time.Hour, b.SampleStrategy(),
+       return store.RecordBucketData(ctx, b.Name(), bucketStart, b.WriteBucketSize(), b.SampleStrategy(),
            map[string]*roaring.Bitmap{"": chart.NewBitmap(hostIDs)})
    }
    ```

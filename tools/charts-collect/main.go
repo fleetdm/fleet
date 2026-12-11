@@ -7,8 +7,8 @@
 // CVE: fetches per-host vulnerability data, builds per-CVE host bitmaps, and
 // reconciles them into host_scd_data (dataset='cve') as snapshot rows.
 // Unchanged CVEs keep their existing open row; changed bitmaps close the prior
-// row at the current hour boundary (UTC) and open a new one; same-hour
-// re-runs overwrite the open row via ODKU.
+// row at the current UTC day's start and open a new one; same-day re-runs
+// overwrite the open row via ODKU.
 //
 // Usage:
 //
@@ -251,19 +251,17 @@ func collectCVE(api *apiClient, db *sql.DB) error {
 	}
 	log.Printf("  %d unique CVEs found in %.1fs", len(cveHosts), time.Since(fetchStart).Seconds())
 
-	// Build the desired entity->bitmap map for the current hourly bucket.
+	// Build the desired entity->bitmap map for the current day bucket.
 	entityBitmaps := make(map[string]*roaring.Bitmap, len(cveHosts))
 	for cve, hosts := range cveHosts {
 		entityBitmaps[cve] = chart.NewBitmap(hosts)
 	}
 
-	// Snapshot rows are keyed to 1h boundaries (not 24h) so that row transitions
-	// fall on hour marks. This lets tz-offset users' local-day queries resolve
-	// "state at end of my day" to a row boundary observed at or before that
-	// moment, rather than being pulled forward by the artificial UTC-midnight
-	// transition that 24h keying would impose.
+	// Snapshot rows are keyed to the UTC day, as the production collector does:
+	// every run of a day overwrites that day's row, so a CVE keeps one host set
+	// per day.
 	writeStart := time.Now()
-	bucketStart := time.Now().UTC().Truncate(time.Hour)
+	bucketStart := time.Now().UTC().Truncate(24 * time.Hour)
 	if err := reconcileSnapshot(db, "cve", entityBitmaps, bucketStart); err != nil {
 		return fmt.Errorf("reconcile SCD: %w", err)
 	}
@@ -306,10 +304,35 @@ func reconcileSnapshot(db *sql.DB, dataset string, entityBitmaps map[string]*roa
 		return fmt.Errorf("iterate open SCD rows: %w", err)
 	}
 
+	// Closed rows ending after bucketStart are left over from hourly keying.
+	closedAt := make(map[string]time.Time)
+	laterRows, err := db.Query(
+		`SELECT entity_id, MAX(valid_to)
+		 FROM host_scd_data
+		 WHERE valid_to > ? AND valid_to < ? AND dataset = ?
+		 GROUP BY entity_id`,
+		bucketStart, scdOpenSentinel, dataset)
+	if err != nil {
+		return fmt.Errorf("fetch SCD rows closed in the bucket: %w", err)
+	}
+	defer laterRows.Close()
+	for laterRows.Next() {
+		var entityID string
+		var validTo time.Time
+		if err := laterRows.Scan(&entityID, &validTo); err != nil {
+			return fmt.Errorf("scan closed SCD row: %w", err)
+		}
+		closedAt[entityID] = validTo
+	}
+	if err := laterRows.Err(); err != nil {
+		return fmt.Errorf("iterate closed SCD rows: %w", err)
+	}
+
 	var toClose []string
 	type upsertRow struct {
-		entityID string
-		blob     chart.Blob
+		entityID  string
+		blob      chart.Blob
+		validFrom time.Time
 	}
 	var toUpsert []upsertRow
 
@@ -318,10 +341,18 @@ func reconcileSnapshot(db *sql.DB, dataset string, entityBitmaps map[string]*roa
 		if hasOpen && existing.bitmap.Equals(bitmap) {
 			continue
 		}
-		if hasOpen && existing.validFrom.Before(bucketStart) {
+		validFrom := bucketStart
+		switch {
+		case hasOpen && existing.validFrom.Before(bucketStart):
 			toClose = append(toClose, entityID)
+		case hasOpen:
+			validFrom = existing.validFrom
+		default:
+			if end, ok := closedAt[entityID]; ok {
+				validFrom = end
+			}
 		}
-		toUpsert = append(toUpsert, upsertRow{entityID: entityID, blob: chart.BitmapToBlob(bitmap)})
+		toUpsert = append(toUpsert, upsertRow{entityID: entityID, blob: chart.BitmapToBlob(bitmap), validFrom: validFrom})
 	}
 
 	for entityID := range openByEntity {
@@ -339,7 +370,7 @@ func reconcileSnapshot(db *sql.DB, dataset string, entityBitmaps map[string]*roa
 		}
 		// Concatenating hardcoded "?" placeholder strings, not user input.
 		stmt := fmt.Sprintf( //nolint:gosec // G202
-			`UPDATE host_scd_data SET valid_to = ?
+			`UPDATE host_scd_data SET valid_to = GREATEST(valid_from, ?)
 			 WHERE dataset = ? AND valid_to = ? AND entity_id IN (%s)`,
 			strings.Join(placeholders, ","))
 		if _, err := db.Exec(stmt, args...); err != nil {
@@ -352,15 +383,15 @@ func reconcileSnapshot(db *sql.DB, dataset string, entityBitmaps map[string]*roa
 		batch := toUpsert[i:end]
 
 		placeholders := make([]string, len(batch))
-		args := make([]any, 0, len(batch)*5)
+		args := make([]any, 0, len(batch)*6)
 		for j, r := range batch {
-			placeholders[j] = "(?, ?, ?, ?, ?)"
-			args = append(args, dataset, r.entityID, r.blob.Bytes, r.blob.Encoding, bucketStart)
+			placeholders[j] = "(?, ?, ?, ?, ?, ?)"
+			args = append(args, dataset, r.entityID, r.blob.Bytes, r.blob.Encoding, r.validFrom, scdOpenSentinel)
 		}
-		// Concatenating hardcoded "(?,?,?,?,?)" placeholder strings, not user input.
-		stmt := `INSERT INTO host_scd_data (dataset, entity_id, host_bitmap, encoding_type, valid_from) VALUES ` + //nolint:gosec // G202
+		// Concatenating hardcoded "(?,?,?,?,?,?)" placeholder strings, not user input.
+		stmt := `INSERT INTO host_scd_data (dataset, entity_id, host_bitmap, encoding_type, valid_from, valid_to) VALUES ` + //nolint:gosec // G202
 			strings.Join(placeholders, ", ") +
-			` ON DUPLICATE KEY UPDATE host_bitmap = VALUES(host_bitmap), encoding_type = VALUES(encoding_type)`
+			` ON DUPLICATE KEY UPDATE host_bitmap = VALUES(host_bitmap), encoding_type = VALUES(encoding_type), valid_to = VALUES(valid_to)`
 		if _, err := db.Exec(stmt, args...); err != nil {
 			return fmt.Errorf("upsert rows: %w", err)
 		}

@@ -399,3 +399,30 @@ func TestExtractJSON(t *testing.T) {
 		assert.Equal(t, tc.want, string(got), tc.in)
 	}
 }
+
+// A caller that reads the answer itself gets the text as the model wrote it, from a prompt without the request for
+// JSON.
+func TestTextAnswer(t *testing.T) {
+	const text = "Corrected output: {\"a\": 1}\n```"
+	for _, provider := range []Provider{ProviderAnthropic, ProviderOpenAI} {
+		resetCaches(t)
+		answer := fakeResponse{status: http.StatusOK, body: `{"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": ` + jsonString(text) + `}]}]}`}
+		responses := []fakeResponse{answer}
+		if provider == ProviderAnthropic {
+			answer.body = `{"content": [{"type": "text", "text": ` + jsonString(text) + `}], "stop_reason": "end_turn"}`
+			responses = []fakeResponse{anthropicModel(anthropicAllCapabilities), answer}
+		}
+		fake, srv := newFakeProvider(t, responses...)
+		resp, err := newTestClient(provider, srv.URL).Prompt(t.Context(), Request{Model: "m", Prompt: testPrompt, TextAnswer: true})
+		require.NoError(t, err, provider)
+		assert.Equal(t, text, resp.Text, provider)
+		assert.Nil(t, resp.JSON, provider)
+		posts := fake.posts()
+		require.Len(t, posts, 1, provider)
+		prompt := posts[0].body["input"]
+		if provider == ProviderAnthropic {
+			prompt = posts[0].body["messages"].([]any)[0].(map[string]any)["content"]
+		}
+		assert.Equal(t, testPrompt, prompt, provider)
+	}
+}

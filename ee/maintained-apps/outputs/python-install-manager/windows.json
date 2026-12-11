@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.4.240.0",
+      "version": "26.5.240.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Python Install Manager' AND publisher = 'Python Software Foundation';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Python Install Manager' AND publisher = 'Python Software Foundation' AND version_compare(version, '26.4.240.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Python Install Manager' AND publisher = 'Python Software Foundation' AND version_compare(version, '26.5.240.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'python install manager.exe');"
       },
-      "installer_url": "https://www.python.org/ftp/python/pymanager/python-manager-26.4.msi",
+      "installer_url": "https://www.python.org/ftp/python/pymanager/python-manager-26.5.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "05e8b888",
-      "sha256": "ab8c6b8a484525b000e8e9453fde0ed6cdef762dd433622725696a8e1ef2df4e",
+      "sha256": "6df62e8acfb84b6a2b5a6c4d19ff6fdafab7e63f346304e9a6caed3554b4995c",
       "default_categories": [
         "Developer tools"
       ],

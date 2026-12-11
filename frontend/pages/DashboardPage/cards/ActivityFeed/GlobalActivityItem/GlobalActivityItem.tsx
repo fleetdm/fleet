@@ -1984,9 +1984,7 @@ const TAGGED_TEMPLATES = {
   disabledAndroidMdm: () => {
     return <> turned off Android MDM.</>;
   },
-  editedAppleAccountProvisioning: () => (
-    <> edited account provisioning settings.</>
-  ),
+  editedAccountProvisioning: () => <> edited account provisioning settings.</>,
   configuredMSEntraConditionalAccess: () => (
     <> configured Microsoft Entra conditional access.</>
   ),
@@ -2689,7 +2687,7 @@ const TAGGED_TEMPLATES = {
   failedEnrollmentRenewalProfile: (activity: IActivity) => {
     return (
       <>
-        enrollment profile renewal failed for{" "}
+        Fleet&apos;s enrollment profile renewal failed for{" "}
         <b>{activity.details?.host_display_name}</b>.
       </>
     );
@@ -3187,8 +3185,8 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     case ActivityType.DisabledAndroidMdm: {
       return TAGGED_TEMPLATES.disabledAndroidMdm();
     }
-    case ActivityType.EditedAppleAccountProvisioning: {
-      return TAGGED_TEMPLATES.editedAppleAccountProvisioning();
+    case ActivityType.EditedAccountProvisioning: {
+      return TAGGED_TEMPLATES.editedAccountProvisioning();
     }
     case ActivityType.ConfiguredMSEntraConditionalAccess: {
       return TAGGED_TEMPLATES.configuredMSEntraConditionalAccess();
@@ -3453,6 +3451,7 @@ const GlobalActivityItem = ({
         return null;
       case ActivityType.FailedWipe:
       case ActivityType.FailedReset:
+      case ActivityType.FailedEnrollmentProfileRenewal:
         // The template is a full sentence reported by the host.
         return null;
       // these activities have more complicated logic to

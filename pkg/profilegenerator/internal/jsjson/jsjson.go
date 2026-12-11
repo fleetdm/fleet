@@ -293,6 +293,19 @@ func writeLoneSurrogate(b *strings.Builder, unit uint16) {
 	b.WriteByte(0x80 | byte(unit&0x3f))
 }
 
+// CodePointWidth is how many bytes the code point s starts with takes, counting a lone surrogate Parse kept as one code
+// point, as JavaScript does.  It is 0 for an empty s.
+func CodePointWidth(s string) int {
+	if s == "" {
+		return 0
+	}
+	if _, ok := loneSurrogateAt(s); ok {
+		return 3
+	}
+	_, width := utf8.DecodeRuneInString(s)
+	return width
+}
+
 // loneSurrogateAt is the lone surrogate s starts with, if it starts with one's three-byte encoding.
 func loneSurrogateAt(s string) (uint16, bool) {
 	if len(s) < 3 || s[0] != 0xed || s[1] < 0xa0 || s[1] > 0xbf || s[2]&0xc0 != 0x80 {
@@ -475,3 +488,88 @@ func Quote(s string) string {
 	writeString(&b, s)
 	return b.String()
 }
+
+// ToString is String(v) in JavaScript.
+func ToString(v Value) string {
+	switch v.Kind {
+	case Null:
+		return "null"
+	case Bool:
+		return strconv.FormatBool(v.Bool)
+	case Number:
+		// JSON.stringify writes these as null, and String() by name.
+		switch {
+		case math.IsNaN(v.Number):
+			return "NaN"
+		case math.IsInf(v.Number, 1):
+			return "Infinity"
+		case math.IsInf(v.Number, -1):
+			return "-Infinity"
+		}
+		return NumberString(v.Number)
+	case String:
+		return v.String
+	case Array:
+		// Array.prototype.join writes null as nothing.
+		items := make([]string, len(v.Items))
+		for i, item := range v.Items {
+			if item.Kind != Null {
+				items[i] = ToString(item)
+			}
+		}
+		return strings.Join(items, ",")
+	}
+	return "[object Object]"
+}
+
+// JSONCompatible is v with every number JSON can't hold, Infinity or NaN, as 0, which is what the JavaScript
+// generator's framework does to a JSON value it passes to a helper.
+func JSONCompatible(v Value) Value {
+	switch v.Kind {
+	case Number:
+		if math.IsInf(v.Number, 0) || math.IsNaN(v.Number) {
+			v.Number = 0
+		}
+	case Array:
+		items := make([]Value, len(v.Items))
+		for i, item := range v.Items {
+			items[i] = JSONCompatible(item)
+		}
+		v.Items = items
+	case Object:
+		compatible := NewObject()
+		for _, key := range v.Keys {
+			compatible.Set(key, JSONCompatible(v.Fields[key]))
+		}
+		return compatible
+	}
+	return v
+}
+
+// OrderedKeys is an object's keys in JavaScript's order, as Object.keys returns them: array indexes first, ascending,
+// then the rest in the order they were added.
+func (v Value) OrderedKeys() []string { return orderedKeys(v.Keys) }
+
+// Clone is a copy of an object that can be changed without changing v.
+func (v Value) Clone() Value {
+	if v.Kind != Object {
+		return v
+	}
+	clone := NewObject()
+	for _, key := range v.Keys {
+		clone.Set(key, v.Fields[key])
+	}
+	return clone
+}
+
+// Delete removes an object's member.
+func (v *Value) Delete(key string) {
+	if _, ok := v.Fields[key]; !ok {
+		return
+	}
+	delete(v.Fields, key)
+	v.Keys = slices.DeleteFunc(v.Keys, func(k string) bool { return k == key })
+}
+
+// KeyOrder is keys, added to an object in this order, in the order JavaScript enumerates them.
+func KeyOrder(keys []string) []string { return orderedKeys(slices.Clone(keys)) }

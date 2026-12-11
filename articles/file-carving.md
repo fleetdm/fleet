@@ -77,12 +77,12 @@ The same is not true if S3 is used as the storage backend. In that scenario, it 
 #### RustFS
 
 Configure the following:
-- `FLEET_S3_ENDPOINT_URL=rustfs_host:port`
-- `FLEET_S3_BUCKET=bucket_name`
-- `FLEET_S3_SECRET_ACCESS_KEY=your_secret_access_key`
-- `FLEET_S3_ACCESS_KEY_ID=access_key_id`
-- `FLEET_S3_FORCE_S3_PATH_STYLE=true`
-- `FLEET_S3_REGION=localhost` or any non-empty string otherwise Fleet will attempt to derive the region.
+- `FLEET_S3_CARVES_ENDPOINT_URL=rustfs_host:port`
+- `FLEET_S3_CARVES_BUCKET=bucket_name`
+- `FLEET_S3_CARVES_SECRET_ACCESS_KEY=your_secret_access_key`
+- `FLEET_S3_CARVES_ACCESS_KEY_ID=access_key_id`
+- `FLEET_S3_CARVES_FORCE_S3_PATH_STYLE=true`
+- `FLEET_S3_CARVES_REGION=localhost` or any non-empty string otherwise Fleet will attempt to derive the region.
 
 If you're testing file carving locally, the `--dev` flag on Fleet server will automatically point carves to the local RustFS container and write to the `carves-dev` bucket (created automatically) without needing to set additional configuration.
 

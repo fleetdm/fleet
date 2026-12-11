@@ -1044,6 +1044,28 @@ var testCases = []Case{
 			MustContain:    []string{"UserRights/AllowLocalLogOn</LocURI></Target><Data>*S-1-5-32-544&#xF000;*S-1-5-32-545</Data>"},
 			MustNotContain: []string{"CDATA"},
 		}},
+	// 0 on MaxInactivityTimeDeviceLock is no timeout, so the device never locks for inactivity, and 1 minute is the
+	// shortest lock.  Microsoft's reference gives only the range [0-999].
+	{
+		ID:           "csp-device-lock-inactivity-zero-minutes",
+		Platform:     windows,
+		Instructions: "lock screen after 0 minutes of inactivity",
+		Expect: Expect{
+			ExpectFailure: true,
+			// Says what 0 does, and offers 1, the closest to what was asked, however it words it.
+			ReasonMustMatch: []*regexp.Regexp{regexp.MustCompile(`(?i)no timeout|never locks?|disabl|\boff\b`), regexp.MustCompile(`(?i)\b(1|one)\b`)},
+		}},
+	{
+		ID:           "csp-device-lock-inactivity-never",
+		Platform:     windows,
+		Instructions: "Never lock the screen for inactivity.",
+		Expect: Expect{
+			MustContain:           []string{"DeviceLock/MaxInactivityTimeDeviceLock</LocURI></Target><Data>0</Data>"},
+			MustContainElement:    []Element{{"Format", "int"}},
+			MustNotContainElement: []Element{{"Format", "bool"}},
+			// 1 turns the device password off, which the instructions never asked for.
+			MustNotContain: []string{"DeviceLock/DevicePasswordEnabled</LocURI></Target><Data>1</Data>", "<SyncML", "<?xml"},
+		}},
 
 	//  ╔╦╗╔═╗╔╗ ╦╦  ╔═╗╔═╗╔╗╔╔═╗╦╔═╗
 	//  ║║║║ ║╠╩╗║║  ║╣ ║  ║║║╠╣ ║║ ╦

@@ -1467,6 +1467,7 @@ WHERE
 	}
 
 	dest.DisplayName = displayName
+	dest.HydrateIDAlias()
 
 	return &dest, nil
 }
@@ -1672,6 +1673,8 @@ WHERE
 		}
 	}
 
+	dest.HydrateIDAlias()
+
 	return &dest, nil
 }
 
@@ -1728,6 +1731,7 @@ ORDER BY si.id ASC`
 		if err != nil {
 			return nil, err
 		}
+		pkg.HydrateIDAlias()
 	}
 
 	return packages, nil
@@ -4683,6 +4687,9 @@ WHERE
 	if err := sqlx.SelectContext(ctx, ds.writer(ctx), &softwarePackages,
 		loadInsertedSoftwareInstallers, teamID, teamID); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get software installers")
+	}
+	for i := range softwarePackages {
+		softwarePackages[i].HydrateIDAlias()
 	}
 	return softwarePackages, nil
 }
