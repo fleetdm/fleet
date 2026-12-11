@@ -96,7 +96,7 @@ To enforce used space only instead, change `value="1"` to `value="2"` and save t
 2. Select the fleet you want to target.
 3. Select **Add profile**, then **Create manually**, and choose your XML file.
 
-> **Warning:** Turn off Fleet's built-in disk encryption for this fleet before you upload the profile. If built-in enforcement is on, it takes precedence over the encryption type in your custom profile.
+> **Warning:** Turn off Fleet's built-in disk encryption for this fleet before you upload the profile. If built-in enforcement is on, it takes precedence over the encryption type in your custom profile. With built-in enforcement off, Fleet doesn't escrow the BitLocker recovery key. The key stays on the host, so plan to back it up another way.
 
 ## Verify the encryption type
 
