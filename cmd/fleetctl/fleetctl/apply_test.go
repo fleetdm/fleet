@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/cmd/fleetctl/fleetctl/testing_utils"
+	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -2759,6 +2760,30 @@ spec:
 					assert.True(t, ds.InsertMDMAppleBootstrapPackageFuncInvoked)
 					assert.True(t, ds.SaveAppConfigFuncInvoked)
 				}
+			})
+		}
+	})
+
+	t.Run("bootstrap package at a link-local address", func(t *testing.T) {
+		const linkLocalURL = "http://169.254.169.254/bootstrap.pkg"
+		redirectSrv := httptest.NewServer(http.RedirectHandler(linkLocalURL, http.StatusFound))
+		t.Cleanup(redirectSrv.Close)
+
+		cases := []struct {
+			name   string
+			pkgURL string
+		}{
+			{"direct", linkLocalURL},
+			{"redirect", redirectSrv.URL},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				ds := setupServer(t, true)
+				tmpFilename := writeTmpYml(t, fmt.Sprintf(appConfigSpec, c.pkgURL, ""))
+
+				runAppCheckErr(t, []string{"apply", "-f", tmpFilename}, fleethttp.ErrPrivateNetworkBlocked.Error())
+				assert.False(t, ds.InsertMDMAppleBootstrapPackageFuncInvoked)
+				assert.False(t, ds.SaveAppConfigFuncInvoked)
 			})
 		}
 	})

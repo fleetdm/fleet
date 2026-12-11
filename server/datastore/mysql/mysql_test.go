@@ -855,7 +855,7 @@ func TestNewReadsPasswordFromDisk(t *testing.T) {
 	require.NoError(t, ds.HealthCheck())
 }
 
-func newDSWithConfig(t *testing.T, dbName string, config config.MysqlConfig) (*Datastore, error) {
+func newDSWithConfig(t *testing.T, dbName string, mysqlConfig config.MysqlConfig) (*Datastore, error) {
 	db, err := sql.Open(
 		"mysql",
 		fmt.Sprintf("%s:%s@tcp(%s)/?multiStatements=true", testing_utils.TestUsername, testing_utils.TestPassword,
@@ -865,7 +865,8 @@ func newDSWithConfig(t *testing.T, dbName string, config config.MysqlConfig) (*D
 	_, err = db.Exec(fmt.Sprintf("DROP DATABASE IF EXISTS %s; CREATE DATABASE %s;", dbName, dbName))
 	require.NoError(t, err)
 
-	ds, err := New(config, clock.NewMockClock(), Logger(slog.New(slog.DiscardHandler)), LimitAttempts(1))
+	fleetConfig := config.TestConfig()
+	ds, err := New(mysqlConfig, clock.NewMockClock(), Logger(slog.New(slog.DiscardHandler)), LimitAttempts(1), WithFleetConfig(&fleetConfig))
 	return ds, err
 }
 

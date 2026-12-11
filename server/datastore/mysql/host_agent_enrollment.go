@@ -2,8 +2,10 @@ package mysql
 
 import (
 	"context"
+	"strings"
 
 	"github.com/fleetdm/fleet/v4/ee/pkg/hostidentity/types"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/jmoiron/sqlx"
 )
@@ -89,6 +91,13 @@ func rejectAgentEnrollmentOverHostDB(ctx context.Context, tx sqlx.ExtContext, e 
 	}
 	if !matched.HasUUID {
 		return rejectUUIDOfAnotherMDMHost(ctx, tx, e.HardwareUUID, matched.ID)
+	}
+	// Apple MDM enrollment proved the host's UUID, so an agent reporting another hardware UUID isn't that device, even
+	// when it matched the host by presenting the UUID as its osquery identifier. A one-time secret is checked against the
+	// device it was minted for instead.
+	if e.sharedSecret() && e.HardwareUUID != "" && matched.AppleMDMRecord && !strings.EqualFold(matched.UUID, e.HardwareUUID) {
+		return ctxerr.Wrap(ctx, &fleet.EnrollmentRejectedError{Reason: fleet.EnrollmentRejectedUUIDOfAnotherMDMHost, HostID: &matched.ID},
+			"enrolling hardware uuid differs from the apple mdm host's uuid")
 	}
 	return nil
 }
