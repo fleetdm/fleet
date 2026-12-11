@@ -83,6 +83,7 @@ func TestVPP(t *testing.T) {
 		{"AppStoreAppVersionsStatusCountsOneVersionPerStatus", testAppStoreAppVersionsStatusCountsOneVersionPerStatus},
 		{"AppStoreAppVersionsStatusCountsAfterVersionDelete", testAppStoreAppVersionsStatusCountsAfterVersionDelete},
 		{"AppStoreAppVersionsEditAndDelete", testAppStoreAppVersionsEditAndDelete},
+		{"AppStoreAppVersionEditOfDeletedVersion", testAppStoreAppVersionEditOfDeletedVersion},
 		{"SetTeamVPPAppVersions", testSetTeamVPPAppVersions},
 		{"ListHostSoftwareAppStoreAppHostVersion", testListHostSoftwareAppStoreAppHostVersion},
 		{"AppStoreAppConfigurationResendHosts", testAppStoreAppConfigurationResendHosts},
@@ -5878,6 +5879,123 @@ func testAppStoreAppVersionsEditAndDelete(t *testing.T, ds *Datastore) {
 		err = ds.DeleteVPPAppFromTeam(ctx, &fleetID, secondVersion.VPPAppID, &secondVersion.AppTeamID)
 		require.True(t, fleet.IsNotFound(err))
 	}
+}
+
+func testAppStoreAppVersionEditOfDeletedVersion(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	test.CreateInsertGlobalVPPToken(t, ds)
+
+	appID := fleet.VPPAppID{AdamID: "546505307", Platform: fleet.IOSPlatform}
+	newVersion := func(versionName string) *fleet.VPPApp {
+		return &fleet.VPPApp{
+			Name:             "Zoom Workplace",
+			BundleIdentifier: "us.zoom.videomeetings",
+			VPPAppID:         appID,
+			VersionName:      versionName,
+		}
+	}
+
+	// add the app to a new fleet with two versions, the first one is kept and the second one is deleted
+	addVersions := func(t *testing.T, teamName string) (team *fleet.Team, kept *fleet.VPPApp, deleted *fleet.VPPApp) {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: teamName})
+		require.NoError(t, err)
+		kept, err = ds.InsertVPPAppWithTeam(ctx, newVersion("Production"), &team.ID, nil)
+		require.NoError(t, err)
+		deleted, err = ds.InsertVPPAppWithTeam(ctx, newVersion("Beta"), &team.ID, nil)
+		require.NoError(t, err)
+		return team, kept, deleted
+	}
+
+	editVersion := func(team *fleet.Team, versionID uint) error {
+		_, err := ds.InsertVPPAppWithTeam(ctx, newVersion("Renamed"), &team.ID, &versionID)
+		return err
+	}
+
+	requireOnlyKeptVersion := func(t *testing.T, team *fleet.Team, kept *fleet.VPPApp) {
+		versions, err := ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, team.ID, kept.TitleID)
+		require.NoError(t, err)
+		versionNames := make([]string, 0, len(versions))
+		for _, v := range versions {
+			versionNames = append(versionNames, v.VersionName)
+		}
+		require.Equal(t, []string{"Production"}, versionNames)
+		require.Equal(t, kept.AppTeamID, versions[0].VPPAppsTeamsID)
+	}
+
+	// start the edit and wait until it waits on a lock held by blockingTx, or returns
+	startEditBehind := func(t *testing.T, blockingTx *sqlx.Tx, team *fleet.Team, versionID uint) <-chan error {
+		// performance_schema is read live, unlike information_schema.innodb_trx which can return a cached copy on a busy server
+		var blockingThreadID uint64
+		require.NoError(t, sqlx.GetContext(ctx, blockingTx, &blockingThreadID, `SELECT PS_CURRENT_THREAD_ID()`))
+
+		editErr := make(chan error, 1)
+		go func() {
+			editErr <- editVersion(team, versionID)
+		}()
+		editWaited := false
+		require.Eventually(t, func() bool {
+			if len(editErr) > 0 {
+				return true
+			}
+			var waiting int
+			err := sqlx.GetContext(ctx, ds.writer(ctx), &waiting,
+				`SELECT COUNT(*) FROM performance_schema.data_lock_waits WHERE BLOCKING_THREAD_ID = ?`, blockingThreadID)
+			editWaited = err == nil && waiting > 0
+			return editWaited
+		}, 10*time.Second, 50*time.Millisecond)
+		if !editWaited {
+			require.FailNow(t, "the edit returned before it waited on the lock", "edit error: %v", <-editErr)
+		}
+		return editErr
+	}
+
+	t.Run("delete committed before the edit", func(t *testing.T) {
+		team, kept, deleted := addVersions(t, "version-edit-after-delete-team")
+
+		err := ds.DeleteVPPAppFromTeam(ctx, &team.ID, appID, &deleted.AppTeamID)
+		require.NoError(t, err)
+
+		err = editVersion(team, deleted.AppTeamID)
+		assert.True(t, fleet.IsNotFound(err), "expected not found, got: %v", err)
+		requireOnlyKeptVersion(t, team, kept)
+	})
+
+	t.Run("delete in flight during the edit", func(t *testing.T) {
+		team, kept, deleted := addVersions(t, "version-edit-during-delete-team")
+
+		// delete the version without committing, so the edit has to wait on the version's row
+		deleteTx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = deleteTx.Rollback() }()
+		_, err = deleteTx.ExecContext(ctx,
+			`DELETE vat FROM vpp_apps_teams vat WHERE vat.global_or_team_id = ? AND vat.adam_id = ? AND vat.platform = ? AND vat.id = ? AND vat.install_during_setup = 0`,
+			team.ID, appID.AdamID, appID.Platform, deleted.AppTeamID)
+		require.NoError(t, err)
+		editErr := startEditBehind(t, deleteTx, team, deleted.AppTeamID)
+
+		require.NoError(t, deleteTx.Commit())
+		err = <-editErr
+		assert.True(t, fleet.IsNotFound(err), "expected not found, got: %v", err)
+		requireOnlyKeptVersion(t, team, kept)
+	})
+
+	t.Run("delete committed while the edit waits for the app", func(t *testing.T) {
+		team, kept, deleted := addVersions(t, "version-edit-behind-app-team")
+
+		// hold the app's row as another add or edit of the app does, so the delete commits while the edit waits inside its transaction
+		appTx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = appTx.Rollback() }()
+		var locked int
+		require.NoError(t, sqlx.GetContext(ctx, appTx, &locked, `SELECT 1 FROM vpp_apps WHERE adam_id = ? AND platform = ? FOR UPDATE`, appID.AdamID, appID.Platform))
+		editErr := startEditBehind(t, appTx, team, deleted.AppTeamID)
+
+		require.NoError(t, ds.DeleteVPPAppFromTeam(ctx, &team.ID, appID, &deleted.AppTeamID))
+		require.NoError(t, appTx.Rollback())
+		err = <-editErr
+		assert.True(t, fleet.IsNotFound(err), "expected not found, got: %v", err)
+		requireOnlyKeptVersion(t, team, kept)
+	})
 }
 
 func testSetTeamVPPAppVersions(t *testing.T, ds *Datastore) {
