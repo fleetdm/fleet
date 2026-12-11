@@ -208,6 +208,21 @@ func TestCheckDelegation(t *testing.T) {
 	require.Equal(t, "Bearer tok", req.Header.Get("Authorization"))
 }
 
+func TestCheckReadOnlyDelegation(t *testing.T) {
+	fake, creds := newTestGoogle(t)
+	creds.ReadOnly = true
+	client, err := NewCloudIdentityFactory(discardLogger)(t.Context(), creds)
+	require.NoError(t, err)
+	require.NotNil(t, client)
+
+	require.NoError(t, client.CheckDelegation(t.Context()))
+	require.Len(t, fake.assertions, 1)
+	require.Equal(t, "admin@example.com", fake.assertions[0]["sub"])
+	require.Equal(t, "https://www.googleapis.com/auth/cloud-identity.devices.readonly", fake.assertions[0]["scope"])
+	require.Len(t, fake.requests, 1)
+	require.Equal(t, "customers/02cajzvg", fake.requests[0].URL.Query().Get("customer"))
+}
+
 func TestCheckDelegationReturnsGoogleReason(t *testing.T) {
 	client, fake := newTestCloudIdentity(t)
 	fake.apiStatus = http.StatusForbidden
