@@ -5,11 +5,11 @@ Fleet can automatically resend a configuration profile to a host when it fails a
 ## Prerequisites
 
 - MDM turned on for the fleet and hosts enrolled.
-- The configuration profile must already be added to the fleet's **Controls** > **OS settings** > **Configuration profiles** > **Profiles** and assigned to the host.
+- The configuration profile must already be added to the fleet's **Controls** > **OS settings** > **Configuration profiles** and assigned to the host.
 
 ## Step-by-step instructions
 
-1. **Add a configuration profile**: Navigate to **Controls** > **OS settings** > **Configuration profiles** > **Profiles**, select the fleet, and add the configuration profile you want to resend. Learn how in the [custom OS settings guide](https://fleetdm.com/guides/custom-os-settings).
+1. **Add a configuration profile**: Navigate to **Controls** > **OS settings** > **Configuration profiles**, select the fleet, and add the configuration profile you want to resend. Learn how in the [custom OS settings guide](https://fleetdm.com/guides/custom-os-settings).
 
 2. **Add a policy**: Navigate to **Policies**, select the fleet, and click **Add policy**. Write a policy query that fails when the configuration needs to be re-enforced and click **Save**. For example, a policy that checks if FileVault is enabled:
 
@@ -32,7 +32,7 @@ If you need to retrigger the automation on hosts that had previously failed, ope
 > When the configuration profile automation on a policy is added or changed, the policy's status will reset for associated hosts. This allows the resend to trigger on hosts that had previously failed the policy.
 
 ## Via the API
-Configuration profile policy automation can be managed by setting the `profile_uuid` field on the Fleet REST API's [Add team policy](https://fleetdm.com/docs/rest-api/rest-api#add-team-policy) or [Edit team policy](https://fleetdm.com/docs/rest-api/rest-api#edit-team-policy) endpoints.
+Configuration profile policy automation can be managed by setting `automation_type` to `"configuration_profile"` and `profile_uuid` on the Fleet REST API's [Create policy](https://fleetdm.com/docs/rest-api/rest-api#create-policy) or [Update policy](https://fleetdm.com/docs/rest-api/rest-api#update-policy) endpoints. Pass `fleet_id` for a fleet policy.
 
 ## Via GitOps
 To configure configuration profile policy automation via GitOps, add a `resend_configuration_profile` key to the policy you want to automate, and set its value to the `name` of a profile defined in the same fleet's `controls` section. See the GitOps reference documentation for an example.
