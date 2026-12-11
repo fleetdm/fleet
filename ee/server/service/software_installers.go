@@ -1022,13 +1022,18 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		}
 	case patchFlag && existingPolicy == nil:
 		patchType := fleet.PolicyTypePatch
+		automationType := fleet.PolicyAutomationSoftware
+		// No other option set means force patch, matching the Create policy API default.
+		forcePatchFlag := !patchWhenClosedFlag && !notifyBeforePatchingFlag && !patchDeadlineFlag
 		if _, err := svc.NewTeamPolicy(ctx, patchTeamID, fleet.NewTeamPolicyPayload{
-			Type:                 &patchType,
-			PatchSoftwareTitleID: &payload.TitleID,
-			PatchWhenClosed:      patchWhenClosedFlag,
-			NotifyBeforePatching: notifyBeforePatchingFlag,
-			PatchDeadline:        patchDeadlineFlag,
-			// every patch option requires continuous automations on.
+			Type:                         &patchType,
+			AutomationType:               &automationType,
+			SoftwareTitleID:              &payload.TitleID,
+			PatchSoftwareTitleID:         &payload.TitleID,
+			PatchWhenClosed:              patchWhenClosedFlag,
+			NotifyBeforePatching:         notifyBeforePatchingFlag,
+			PatchDeadline:                patchDeadlineFlag,
+			ForcePatch:                   forcePatchFlag,
 			ContinuousAutomationsEnabled: patchWhenClosedFlag || notifyBeforePatchingFlag || patchDeadlineFlag,
 		}); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "creating patch policy")
@@ -1036,10 +1041,12 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 	case patchFlag && existingPolicy != nil &&
 		(patchWhenClosedFlag != existingPolicy.PatchWhenClosed || notifyBeforePatchingFlag != existingPolicy.NotifyBeforePatching ||
 			patchDeadlineFlag != existingPolicy.PatchDeadline):
+		forcePatchFlag := !patchWhenClosedFlag && !notifyBeforePatchingFlag && !patchDeadlineFlag
 		if _, err := svc.ModifyTeamPolicy(ctx, patchTeamID, existingPolicy.ID, fleet.ModifyPolicyPayload{
 			PatchWhenClosed:      &patchWhenClosedFlag,
 			NotifyBeforePatching: &notifyBeforePatchingFlag,
 			PatchDeadline:        &patchDeadlineFlag,
+			ForcePatch:           &forcePatchFlag,
 		}); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "modifying patch policy")
 		}

@@ -3359,6 +3359,84 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicies() {
 		require.Contains(t, errMsg, requiresSoftwareMsg)
 		res.Body.Close()
 	})
+
+	t.Run("package_api_patch_true_wires_install_automation", func(t *testing.T) {
+		// Regression for the package-update API: PATCH /software/titles/:id/package with patch=true
+		// must create a patch policy that actually installs, i.e. software_installer_id is set so the
+		// install trigger fires. Covers the create branch (no option set -> force_patch) and the
+		// modify branch (flipping back to no-option must re-synthesize force_patch).
+		resp := teamResponse{}
+		s.DoJSON("POST", "/api/latest/fleet/fleets", &createTeamRequest{Name: new("package_api_patch_true")}, http.StatusOK, &resp)
+		teamID := resp.Team.ID
+
+		payload := &fleet.UploadSoftwareInstallerPayload{
+			InstallScript: "some install script",
+			Filename:      "dummy_installer.pkg",
+			TeamID:        &teamID,
+		}
+		s.uploadSoftwareInstaller(t, payload, http.StatusOK, "")
+		titleID := getSoftwareTitleID(t, s.ds, "DummyApp", "apps")
+
+		// Self-contained FMA: earlier subtests may have cleaned theirs up.
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			res, err := q.ExecContext(ctx, `INSERT INTO fleet_maintained_apps (name, slug, platform, unique_identifier)
+			VALUES ('DummyApp', 'package-api-dummy/darwin', 'darwin', 'com.example.dummy.package-api')`)
+			require.NoError(t, err)
+			fmaID, err := res.LastInsertId()
+			require.NoError(t, err)
+			_, err = q.ExecContext(ctx, `UPDATE software_installers SET fleet_maintained_app_id = ? WHERE global_or_team_id = ? AND title_id = ?`, fmaID, teamID, titleID)
+			require.NoError(t, err)
+			return nil
+		})
+
+		patchPackage := func(fields map[string][]string) {
+			fields["fleet_id"] = []string{fmt.Sprint(teamID)}
+			body, headers := generateMultipartRequest(t, "", "", nil, s.token, fields)
+			httpResp := s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(), http.StatusOK, headers)
+			httpResp.Body.Close()
+		}
+
+		// Create: patch=true with patch_when_closed=false should force-patch and wire software_installer_id.
+		patchPackage(map[string][]string{"patch": {"true"}, "patch_when_closed": {"false"}})
+
+		var policyRow struct {
+			ID                  uint  `db:"id"`
+			SoftwareInstallerID *uint `db:"software_installer_id"`
+			PatchWhenClosed     bool  `db:"patch_when_closed"`
+		}
+		readPolicy := func() {
+			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+				return sqlx.GetContext(ctx, q, &policyRow,
+					`SELECT id, software_installer_id, patch_when_closed FROM policies WHERE team_id = ? AND patch_software_title_id = ? AND type = 'patch'`,
+					teamID, titleID)
+			})
+		}
+		readPolicy()
+		require.NotNil(t, policyRow.SoftwareInstallerID, "software_installer_id must be set so the install trigger fires")
+		require.False(t, policyRow.PatchWhenClosed)
+
+		var getResp fleet.GetPolicyByIDResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/policies/%d", policyRow.ID), nil, http.StatusOK, &getResp)
+		require.True(t, getResp.Policy.ForcePatch, "no-option patch policy should synthesize force_patch=true")
+
+		// Modify: flip force_patch -> patch_when_closed. software_installer_id stays set.
+		patchPackage(map[string][]string{"patch": {"true"}, "patch_when_closed": {"true"}})
+		readPolicy()
+		require.NotNil(t, policyRow.SoftwareInstallerID)
+		require.True(t, policyRow.PatchWhenClosed)
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/policies/%d", policyRow.ID), nil, http.StatusOK, &getResp)
+		require.False(t, getResp.Policy.ForcePatch)
+		require.True(t, getResp.Policy.PatchWhenClosed)
+
+		// Modify back: flip patch_when_closed -> force_patch. Covers the ForcePatch=&true in the ModifyPolicyPayload;
+		// without it the service returns errSoftwareAutomationRequiresPatchOption.
+		patchPackage(map[string][]string{"patch": {"true"}, "patch_when_closed": {"false"}})
+		readPolicy()
+		require.NotNil(t, policyRow.SoftwareInstallerID)
+		require.False(t, policyRow.PatchWhenClosed)
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/policies/%d", policyRow.ID), nil, http.StatusOK, &getResp)
+		require.True(t, getResp.Policy.ForcePatch)
+	})
 }
 
 func getFleetMaintainedAppID(t *testing.T, ds *mysql.Datastore, slug string) uint {
