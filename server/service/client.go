@@ -2922,7 +2922,7 @@ func (c *Client) DoGitOps(
 				teamAssumptions.AndroidEnabledAndConfigured = optjson.SetBool(androidEnabledAndConfiguredAssumption)
 			}
 		}
-		// A dry run saves no CAs, so fleet files validate their profiles' Fleet variables against these.
+		// A dry run saves no CAs, so fleetctl checks the CA names in fleet files' profiles against these.
 		if teamAssumptions == nil {
 			teamAssumptions = &fleet.TeamSpecsDryRunAssumptions{}
 		}

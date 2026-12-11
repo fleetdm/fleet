@@ -3,9 +3,11 @@ package service
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -172,14 +174,27 @@ func TestApplyProfilesSendsDryRunAssumptions(t *testing.T) {
 	})
 }
 
-func TestApplyProfilesSendsAssumedCertificateAuthorityNames(t *testing.T) {
+func TestApplyProfilesChecksCertificateAuthorityNamesOnDryRun(t *testing.T) {
 	t.Parallel()
 
-	newClient := func(t *testing.T, body *map[string]json.RawMessage) *Client {
+	type requests struct{ batches, caLists int }
+	newClient := func(t *testing.T, reqs *requests) *Client {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			*body = nil
-			assert.NoError(t, json.NewDecoder(r.Body).Decode(body))
-			w.WriteHeader(http.StatusNoContent)
+			switch r.URL.Path {
+			case "/api/latest/fleet/mdm/profiles/batch":
+				reqs.batches++
+				var body map[string]json.RawMessage
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+				assert.Equal(t, []string{"profiles"}, slices.Collect(maps.Keys(body)))
+				w.WriteHeader(http.StatusNoContent)
+			case "/api/latest/fleet/certificate_authorities":
+				reqs.caLists++
+				assert.NoError(t, json.NewEncoder(w).Encode(listCertificateAuthoritiesResponse{
+					CertificateAuthorities: []*fleet.CertificateAuthoritySummary{{ID: 1, Name: "SAVED_SCEP", Type: string(fleet.CATypeCustomSCEPProxy)}},
+				}))
+			default:
+				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			}
 		}))
 		t.Cleanup(srv.Close)
 		client, err := NewClient(srv.URL, true, "", "")
@@ -187,32 +202,64 @@ func TestApplyProfilesSendsAssumedCertificateAuthorityNames(t *testing.T) {
 		client.SetToken("test-token")
 		return client
 	}
-	profiles := []fleet.MDMProfileBatchPayload{{Name: "p", Contents: []byte("<Replace/>")}}
-	assumptions := &fleet.TeamSpecsDryRunAssumptions{CertificateAuthorities: &fleet.GroupedCertificateAuthorities{
-		CustomScepProxy: []fleet.CustomSCEPProxyCA{{Name: "WIFI", URL: "https://scep.example.com", Challenge: "scep-challenge"}},
+	profileUsing := func(caName string) []fleet.MDMProfileBatchPayload {
+		return []fleet.MDMProfileBatchPayload{{Name: "SCEP", Contents: customSCEPForTest("SCEP", "com.example.scep", caName)}}
+	}
+	incoming := &fleet.TeamSpecsDryRunAssumptions{CertificateAuthorities: &fleet.GroupedCertificateAuthorities{
+		CustomScepProxy: []fleet.CustomSCEPProxyCA{{Name: "NEW_SCEP"}},
+		DigiCert:        []fleet.DigiCertCA{{Name: "DIGICERT"}},
 	}}
-	apply := map[string]func(c *Client, dryRun bool) error{
-		"team": func(c *Client, dryRun bool) error {
-			return c.ApplyTeamProfiles("Workstations", profiles,
-				fleet.ApplyTeamSpecOptions{DryRun: dryRun, DryRunAssumptions: assumptions})
+	apply := map[string]func(c *Client, profiles []fleet.MDMProfileBatchPayload, dryRun bool, assumptions *fleet.TeamSpecsDryRunAssumptions) error{
+		"team": func(c *Client, profiles []fleet.MDMProfileBatchPayload, dryRun bool, assumptions *fleet.TeamSpecsDryRunAssumptions) error {
+			return c.ApplyTeamProfiles("Workstations", profiles, fleet.ApplyTeamSpecOptions{DryRun: dryRun, DryRunAssumptions: assumptions})
 		},
-		"no team": func(c *Client, dryRun bool) error {
+		"no team": func(c *Client, profiles []fleet.MDMProfileBatchPayload, dryRun bool, assumptions *fleet.TeamSpecsDryRunAssumptions) error {
 			return c.ApplyNoTeamProfiles(profiles, fleet.ApplySpecOptions{DryRun: dryRun}, assumptions)
 		},
 	}
-	for name, fn := range apply {
-		t.Run(name, func(t *testing.T) {
-			var body map[string]json.RawMessage
-			c := newClient(t, &body)
-
-			require.NoError(t, fn(c, true))
-			var cas fleet.GroupedCertificateAuthorities
-			require.NoError(t, json.Unmarshal(body["assume_certificate_authorities"], &cas))
-			require.Equal(t, []fleet.CustomSCEPProxyCA{{Name: "WIFI"}}, cas.CustomScepProxy)
-			require.NotContains(t, string(body["assume_certificate_authorities"]), "scep-challenge")
-
-			require.NoError(t, fn(c, false))
-			require.NotContains(t, body, "assume_certificate_authorities")
-		})
+	testCases := []struct {
+		name        string
+		caName      string
+		dryRun      bool
+		assumptions *fleet.TeamSpecsDryRunAssumptions
+		wantErr     string
+		want        requests
+	}{
+		{name: "dry run accepts an incoming CA", caName: "NEW_SCEP", dryRun: true, assumptions: incoming, want: requests{batches: 1}},
+		{
+			name: "dry run rejects a CA the run doesn't leave", caName: "SAVED_SCEP", dryRun: true, assumptions: incoming,
+			wantErr: "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_SAVED_SCEP does not exist.",
+		},
+		{
+			name: "dry run rejects a CA of another type", caName: "DIGICERT", dryRun: true, assumptions: incoming,
+			wantErr: "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_DIGICERT does not exist.",
+		},
+		{name: "dry run without incoming CAs accepts a saved CA", caName: "SAVED_SCEP", dryRun: true, want: requests{batches: 1, caLists: 1}},
+		{
+			name: "dry run without incoming CAs rejects an unsaved CA", caName: "NEW_SCEP", dryRun: true,
+			wantErr: "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_NEW_SCEP does not exist.", want: requests{caLists: 1},
+		},
+		{name: "real run leaves the check to the server", caName: "NEW_SCEP", assumptions: incoming, want: requests{batches: 1}},
 	}
+	for applyName, fn := range apply {
+		for _, tc := range testCases {
+			t.Run(applyName+"/"+tc.name, func(t *testing.T) {
+				var reqs requests
+				err := fn(newClient(t, &reqs), profileUsing(tc.caName), tc.dryRun, tc.assumptions)
+				if tc.wantErr != "" {
+					require.EqualError(t, err, tc.wantErr)
+				} else {
+					require.NoError(t, err)
+				}
+				require.Equal(t, tc.want, reqs)
+			})
+		}
+	}
+
+	t.Run("profiles without CA variables don't list the saved CAs", func(t *testing.T) {
+		var reqs requests
+		profiles := []fleet.MDMProfileBatchPayload{{Name: "p", Contents: []byte("<Replace/>")}}
+		require.NoError(t, apply["team"](newClient(t, &reqs), profiles, true, nil))
+		require.Equal(t, requests{batches: 1}, reqs)
+	})
 }

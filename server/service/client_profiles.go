@@ -169,14 +169,57 @@ func (c *Client) GetAppleMDMEnrollmentProfile(teamID uint) (*fleet.MDMAppleSetup
 	return &responseBody.MDMAppleSetupAssistant, nil
 }
 
-// profileBatchBody builds the body of the batch-set profiles request. Only CA names are sent, since the server needs no
-// more to check the profiles' Fleet variables.
-func profileBatchBody(profiles []fleet.MDMProfileBatchPayload, dryRun bool, assumptions *fleet.TeamSpecsDryRunAssumptions) map[string]any {
-	body := map[string]any{"profiles": profiles}
-	if dryRun && assumptions != nil && assumptions.CertificateAuthorities != nil {
-		body["assume_certificate_authorities"] = assumptions.CertificateAuthorities.NamesOnly()
+// checkDryRunProfileCANames fails, as a real run does, when a profile's Fleet variable names a CA that won't exist after
+// this run. A dry run of the profiles batch can't check this on the server, which hasn't saved the CAs this run adds.
+func (c *Client) checkDryRunProfileCANames(profiles []fleet.MDMProfileBatchPayload, assumptions *fleet.TeamSpecsDryRunAssumptions) error {
+	var cas map[namedCA]struct{}
+	for _, p := range profiles {
+		// The server checks CA names in .mobileconfig and Windows profiles only.
+		if !isMobileconfigContents(p.Contents) && mdm.GetRawProfilePlatform(p.Contents) != "windows" {
+			continue
+		}
+		for _, v := range findCANameVariables(string(p.Contents)) {
+			if cas == nil {
+				var err error
+				if cas, err = c.dryRunCANames(assumptions); err != nil {
+					return err
+				}
+			}
+			if _, ok := cas[v.ca]; !ok {
+				return fmt.Errorf("Fleet variable $FLEET_VAR_%s does not exist.", v.variable)
+			}
+		}
 	}
-	return body
+	return nil
+}
+
+// dryRunCANames returns the CAs that GitOps leaves, or the saved CAs when the run doesn't set them.
+func (c *Client) dryRunCANames(assumptions *fleet.TeamSpecsDryRunAssumptions) (map[namedCA]struct{}, error) {
+	names := make(map[namedCA]struct{})
+	if assumptions != nil && assumptions.CertificateAuthorities != nil {
+		cas := assumptions.CertificateAuthorities
+		for _, ca := range cas.DigiCert {
+			names[namedCA{caType: fleet.CATypeDigiCert, name: ca.Name}] = struct{}{}
+		}
+		for _, ca := range cas.EJBCA {
+			names[namedCA{caType: fleet.CATypeEJBCA, name: ca.Name}] = struct{}{}
+		}
+		for _, ca := range cas.CustomScepProxy {
+			names[namedCA{caType: fleet.CATypeCustomSCEPProxy, name: ca.Name}] = struct{}{}
+		}
+		for _, ca := range cas.Smallstep {
+			names[namedCA{caType: fleet.CATypeSmallstep, name: ca.Name}] = struct{}{}
+		}
+		return names, nil
+	}
+	saved, err := c.GetCertificateAuthorities()
+	if err != nil {
+		return nil, fmt.Errorf("getting certificate authorities: %w", err)
+	}
+	for _, ca := range saved {
+		names[namedCA{caType: fleet.CAType(ca.Type), name: ca.Name}] = struct{}{}
+	}
+	return names, nil
 }
 
 // rewrapProfileBatchNameErr surfaces the offending profile's name when the
