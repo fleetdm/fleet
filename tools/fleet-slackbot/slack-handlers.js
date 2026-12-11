@@ -60,6 +60,57 @@ class ActivityLog {
 }
 
 /**
+ * Slack names are user-editable, so keep only letters, digits, spaces and
+ * . ' - before putting one in a PR description: no markdown, and no @, which
+ * would notify whoever has that username on GitHub.
+ */
+function cleanName(name) {
+  return String(name || "")
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{M}\p{N}\s.'-]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+}
+
+function isDM(channelId) {
+  return channelId.startsWith("D");
+}
+
+function formatRequesterLine({ name, url, dm }) {
+  const where = url ? `in [this Slack thread](${url})` : dm ? "in a Slack direct message" : "in Slack";
+  return `Requested ${name ? `by ${name} ` : ""}${where}.`;
+}
+
+/**
+ * Build the "Requested by ..." line that opens a PR description, so reviewers
+ * can see who asked for the change and why. Each lookup is optional: the PR is
+ * still opened with whatever could be found.
+ */
+async function describeRequester({ client, userId, channelId, messageTs, logPrefix }) {
+  let name = "";
+  try {
+    const { user } = await client.users.info({ user: userId });
+    name = cleanName(user.real_name || user.profile?.real_name || user.profile?.display_name);
+  } catch (err) {
+    console.warn(`${logPrefix} Could not look up requester's name: ${err.message}`);
+  }
+
+  // Only the two people in a DM can open a link to it, so leave it out.
+  const dm = isDM(channelId);
+  let url = null;
+  if (!dm) {
+    try {
+      ({ permalink: url } = await client.chat.getPermalink({ channel: channelId, message_ts: messageTs }));
+    } catch (err) {
+      console.warn(`${logPrefix} Could not get a link to the request: ${err.message}`);
+    }
+  }
+
+  return formatRequesterLine({ name, url, dm });
+}
+
+/**
  * Core request handler shared by all entry points.
  *
  * @param {object} opts
@@ -201,7 +252,9 @@ async function handleRequest({ userText, userId, channelId, threadTs, messageTs,
       await github.commitChanges(branchName, changes, result.prTitle);
 
       console.log(`${logPrefix} Opening draft PR...`);
-      const pr = await github.createPullRequest(branchName, result.prTitle, result.prBody, { draft: true });
+      const requesterLine = await describeRequester({ client, userId, channelId, messageTs: reactTs, logPrefix });
+      const prBody = `${requesterLine}\n\n${result.prBody || ""}`.trim();
+      const pr = await github.createPullRequest(branchName, result.prTitle, prBody, { draft: true });
       console.log(`${logPrefix} Draft PR created: ${pr.url}`);
 
       const fileList = result.changes
@@ -318,13 +371,6 @@ function registerHandlers(app, config, github, claude) {
   // Track messages already being processed to prevent duplicates (e.g., message edits)
   const processingMessages = new Set();
 
-  /**
-   * Check if a channel ID is a DM (starts with D).
-   */
-  function isDM(channelId) {
-    return channelId.startsWith("D");
-  }
-
   // ── @mentions in channels (starts new conversations) ──────────────────
   app.event("app_mention", async ({ event, client }) => {
     const channelId = event.channel;
@@ -422,4 +468,4 @@ function registerHandlers(app, config, github, claude) {
   });
 }
 
-module.exports = { registerHandlers, ActivityLog };
+module.exports = { registerHandlers, ActivityLog, cleanName, formatRequesterLine, describeRequester };
