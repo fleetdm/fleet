@@ -22,6 +22,8 @@ func (p *fakeProcess) Exited() bool { return p.exited }
 func (p *fakeProcess) Stop() error  { p.exited = true; return nil }
 
 type fakeSystem struct {
+	// nameTakenHook runs at each NameTaken call, before the answer.
+	nameTakenHook    func(name string)
 	noWebView        bool
 	inSetup          bool
 	signInScreenUp   bool
@@ -100,7 +102,12 @@ func (s *fakeSystem) StartBroker(prewarm bool) (Process, error) {
 	}
 	return p, nil
 }
-func (s *fakeSystem) NameTaken(name string) (bool, error) { return s.accounts[name], nil }
+func (s *fakeSystem) NameTaken(name string) (bool, error) {
+	if s.nameTakenHook != nil {
+		s.nameTakenHook(name)
+	}
+	return s.accounts[name], nil
+}
 func (s *fakeSystem) BindMDMEnrollmentToSystem() (string, error) {
 	s.bindCalls++
 	if s.bindErr != nil {
@@ -1084,6 +1091,7 @@ func TestRunnerBreakOut(t *testing.T) {
 			h.step()
 			h.step()
 			require.Equal(t, tc.phase, h.phase())
+			require.True(t, h.runner.AsksForHold())
 			require.NotEmpty(t, h.sys.brokers)
 			brokers := len(h.sys.brokers)
 
@@ -1092,6 +1100,7 @@ func TestRunnerBreakOut(t *testing.T) {
 			h.sys.brokers[brokers-1].exited = true
 			require.False(t, h.step())
 			require.Equal(t, PhaseDone, h.phase())
+			require.False(t, h.runner.AsksForHold(), "a host IT deletes now isn't held as a new host")
 			require.Equal(t, SignInState{Phase: PhaseDone, Status: statusBrokeOut}, h.signInState())
 			require.True(t, h.viewConfig().Close)
 			require.Len(t, h.sys.brokers, brokers, "the broker isn't started again")
@@ -1813,6 +1822,7 @@ func TestRunnerHeldAgainAfterSignIn(t *testing.T) {
 				require.True(t, h.viewConfig().Close)
 			}
 			require.Equal(t, tc.phase, h.phase())
+			require.True(t, h.runner.AsksForHold())
 
 			// IT deleted the host, and Fleet holds this install again as a new host: the end user signs in again.
 			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: newURL})
@@ -1844,12 +1854,53 @@ func TestRunnerHeldAgainAfterSignIn(t *testing.T) {
 			h.sys.consoleUser = `DESKTOP-1\bob`
 			h.step()
 			require.Equal(t, PhaseDone, h.phase())
+			require.False(t, h.runner.AsksForHold())
 			h.step()
 			require.Equal(t, fleet.WindowsZeroTouchCompleted, h.client.results[len(h.client.results)-1])
 		})
 	}
 
-	t.Run("password step after the account was created", func(t *testing.T) {
+	// The end user is signing in to Windows: the credential provider records the account after creating it.
+	for _, tc := range []struct {
+		name    string
+		created func(h *harness)
+	}{
+		{"password step after the account was recorded", func(h *harness) {
+			require.NoError(t, os.WriteFile(filepath.Join(h.root, dirName, AccountFile), []byte(`{"username":"jane"}`), 0o600))
+		}},
+		{"password step while the account is being created", func(h *harness) { h.sys.accounts["jane"] = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.toSignIn()
+			h.held()
+			h.config(&fleet.OrbitWindowsZeroTouch{
+				Status:  fleet.WindowsZeroTouchSettingUp,
+				EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
+			})
+			h.step()
+			h.client.status = &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{
+				{Name: "7-Zip", Status: fleet.SetupExperienceStatusSuccess},
+			}}
+			h.step()
+			require.Equal(t, PhaseReady, h.phase())
+			tc.created(h)
+			h.step()
+			require.False(t, h.runner.AsksForHold())
+
+			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: newURL})
+			h.step()
+			require.Equal(t, PhaseReady, h.phase())
+			st := h.signInState()
+			require.Equal(t, PhaseReady, st.Phase, "the password step is back")
+			require.Equal(t, "jane", st.Username)
+			h.sys.consoleUser = `DESKTOP-1\jane`
+			h.step()
+			require.Equal(t, PhaseDone, h.phase())
+		})
+	}
+
+	t.Run("account created after the password step closed", func(t *testing.T) {
 		h := newHarness(t)
 		h.toSignIn()
 		h.held()
@@ -1862,14 +1913,18 @@ func TestRunnerHeldAgainAfterSignIn(t *testing.T) {
 			{Name: "7-Zip", Status: fleet.SetupExperienceStatusSuccess},
 		}}
 		h.step()
-		require.Equal(t, PhaseReady, h.phase())
-		require.NoError(t, os.WriteFile(filepath.Join(h.root, dirName, AccountFile), []byte(`{"username":"jane"}`), 0o600))
+		h.step()
+		require.Equal(t, PhaseReady, h.signInState().Phase)
 
+		// The account shows up between fleetd's check and the closed password step: fleetd stays at the password step.
+		h.sys.nameTakenHook = func(name string) {
+			if h.signInState().Phase != PhaseReady {
+				h.sys.accounts[name] = true
+			}
+		}
 		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: newURL})
 		h.step()
-		require.Equal(t, PhaseReady, h.phase(), "the end user is signing in to Windows")
-		h.sys.consoleUser = `DESKTOP-1\jane`
-		h.step()
-		require.Equal(t, PhaseDone, h.phase())
+		require.Equal(t, PhaseReady, h.phase())
+		require.Equal(t, PhaseReady, h.signInState().Phase)
 	})
 }

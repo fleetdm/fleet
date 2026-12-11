@@ -1542,6 +1542,7 @@ func orbitAction(c *cli.Context) error {
 				zeroTouchRunner.Store(r)
 				orbitClient.RegisterConfigReceiver(r)
 				orbitClient.SetOnEndUserAuthRequired(r.FleetWontHold)
+				orbitClient.SetAsksForWindowsZeroTouchHold(r.AsksForHold)
 			}, setupPageURL, orbitClient.TriggerOrbitRestart,
 			c.Bool("disable-setup-experience")); err != nil {
 			log.Error().Err(err).Msg("start windows zero-touch")
