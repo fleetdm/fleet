@@ -89,7 +89,7 @@ func channelVersionCommand() *cli.Command {
 			&cli.StringSliceFlag{
 				Name:        "components",
 				EnvVars:     []string{"TUF_STATUS_COMPONENTS"},
-				Value:       cli.NewStringSlice("orbit", "desktop", "osqueryd", "swiftDialog", "escrowBuddy"),
+				Value:       cli.NewStringSlice("orbit", "desktop", "osqueryd", "swiftDialog", "escrowBuddy", "windows-sign-in"),
 				Destination: &components,
 				Usage:       "List of components",
 			},
