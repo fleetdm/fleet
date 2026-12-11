@@ -7,7 +7,9 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jsjson"
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jstext"
@@ -304,6 +306,9 @@ func (r plistRenderer) render(value jsjson.Value, keySchema *appleKey, depth int
 			if keyPath == "" || strings.HasSuffix(keyPath, "/") {
 				path = keyPath + key
 			}
+			if !isXMLText(key) {
+				r.unusableText(path)
+			}
 			lines = append(lines, indent+"\t<key>"+escapeXML(key)+"</key>")
 			lines = append(lines, r.render(child, childSchema, depth+1, path, isRoot && depth == 0 && key == "PayloadContent")...)
 		}
@@ -322,7 +327,15 @@ func (r plistRenderer) render(value jsjson.Value, keySchema *appleKey, depth int
 		}
 		return []string{indent + "<false/>"}
 	case "integer":
-		return []string{indent + "<integer>" + jsjson.ToString(jsjson.Value{Kind: jsjson.Number, Number: math.Trunc(jsNumber(value))}) + "</integer>"}
+		// + 0 turns -0 into 0.
+		number := math.Trunc(jsNumber(value)) + 0
+		// The range Fleet's property list decoder reads.
+		if number < math.MinInt64 || number >= 1<<64 {
+			*r.unusableValues = append(*r.unusableValues, fmt.Sprintf("%s is outside the range of whole numbers a profile can hold.", keyPath))
+		}
+		// Every digit, where JavaScript rounds large numbers (-9223372036854775808 is -9223372036854776000, which the
+		// decoder can't read) and writes exponents from 1e21.
+		return []string{indent + "<integer>" + strconv.FormatFloat(number, 'f', 0, 64) + "</integer>"}
 	case "real":
 		return []string{indent + "<real>" + jsjson.ToString(jsjson.Value{Kind: jsjson.Number, Number: jsNumber(value)}) + "</real>"}
 	case "data":
@@ -336,7 +349,29 @@ func (r plistRenderer) render(value jsjson.Value, keySchema *appleKey, depth int
 		// The only form a property list date takes: no fractional seconds, always UTC.
 		return []string{indent + "<date>" + fractionalUTC.ReplaceAllString(jstext.ISOString(date), "Z") + "</date>"}
 	}
-	return []string{indent + "<string>" + escapeXML(jsjson.ToString(value)) + "</string>"}
+	text := jsjson.ToString(value)
+	if !isXMLText(text) {
+		r.unusableText(keyPath)
+	}
+	return []string{indent + "<string>" + escapeXML(text) + "</string>"}
+}
+
+// unusableText records text a profile can't hold, which escaping can't fix.
+func (r plistRenderer) unusableText(keyPath string) {
+	*r.unusableValues = append(*r.unusableValues, fmt.Sprintf("%s has a character a profile can't contain.", keyPath))
+}
+
+// isXMLText is whether XML 1.0 allows every character of the text.
+func isXMLText(text string) bool {
+	if !utf8.ValidString(text) {
+		return false
+	}
+	for _, r := range text {
+		if r < 0x20 && r != '\t' && r != '\n' && r != '\r' || r == 0xFFFE || r == 0xFFFF {
+			return false
+		}
+	}
+	return true
 }
 
 func (r plistRenderer) unusable(keyPath, schemaType string, value jsjson.Value) {

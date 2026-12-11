@@ -12,8 +12,8 @@
 //	{"outcome": "invalidInput", "reason": "..."}
 //
 // A generated profile's result is {profileType, profile, profileFilename, deliveryNotes, items, additionalProfiles}, and
-// a name and description's is {name, description}.  modelAnswered is false only when no answer came from the model, so
-// a caller that gives back requests the model never answered can tell which.  It exits 1 for failed and invalidInput,
+// a name and description's is {name, description}.  modelAnswered is false only when the generation itself got no answer
+// from the model, so a caller that gives back requests the model never answered can tell which.  It exits 1 for failed and invalidInput,
 // 2 for a command line it can't use, and 0 otherwise.  Logs go to stderr, never stdout.
 //
 // The API key comes from ANTHROPIC_API_KEY or OPENAI_API_KEY.  Without --low and --high, the tuned models are used,
@@ -102,6 +102,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintf(stderr, "unexpected argument %q\n", flags.Arg(0))
 		return 2
 	}
+	switch llm.Provider(*provider) {
+	case llm.ProviderAnthropic, llm.ProviderOpenAI:
+	default:
+		fmt.Fprintf(stderr, "--provider must be anthropic or openai, not %q\n", *provider)
+		return 2
+	}
 	if (*low == "") != (*high == "") {
 		fmt.Fprintln(stderr, "--low and --high go together")
 		return 2
@@ -149,9 +155,6 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 func newGenerator(provider llm.Provider, low, high string, getenv func(string) string, newClient newClientFunc, logger *slog.Logger) (*profilegenerator.Generator, error) {
 	keyVariable := map[llm.Provider]string{llm.ProviderAnthropic: "ANTHROPIC_API_KEY", llm.ProviderOpenAI: "OPENAI_API_KEY"}[provider]
-	if keyVariable == "" {
-		return nil, fmt.Errorf("unknown provider %q", provider)
-	}
 	key := getenv(keyVariable)
 	if key == "" {
 		return nil, fmt.Errorf("%s is not set", keyVariable)
@@ -182,8 +185,10 @@ func write(stdout, stderr io.Writer, resp response) int {
 }
 
 func respond(ctx context.Context, generator *profilegenerator.Generator, stdin io.Reader) response {
-	body, err := io.ReadAll(io.LimitReader(stdin, maxRequestBytes+1))
+	body, err := readRequest(ctx, stdin)
 	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return failure(err)
 	case err != nil:
 		return invalidInput("The request could not be read.")
 	case len(body) > maxRequestBytes:
@@ -233,12 +238,34 @@ func respond(ctx context.Context, generator *profilegenerator.Generator, stdin i
 	return response{Outcome: "generated", Result: profileResult{ProfileType: result.ProfileType, GeneratedProfile: result.Profile}, ModelAnswered: &answered}
 }
 
+// readRequest reads the request, up to one byte past the limit, and gives up at the deadline: a caller that never closes
+// stdin would otherwise hold the read open forever.  The read itself can't be interrupted, but the process exits soon
+// after.
+func readRequest(ctx context.Context, stdin io.Reader) ([]byte, error) {
+	type read struct {
+		body []byte
+		err  error
+	}
+	done := make(chan read, 1)
+	go func() {
+		body, err := io.ReadAll(io.LimitReader(stdin, maxRequestBytes+1))
+		done <- read{body, err}
+	}()
+	select {
+	case r := <-done:
+		return r.body, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 func invalidInput(reason string) response {
 	return response{Outcome: "invalidInput", Reason: reason}
 }
 
-// failure is a failed request.  Only a request the model never answered is reported as unanswered: an answer that
-// couldn't be used still cost a generation, and a bug may have come after one.
+// failure is a failed request.  It's reported as unanswered only when the generation itself got no answer: a timeout is
+// unanswered even when a lookup or the router answered before it.  An answer that couldn't be used is answered: it
+// still cost a generation, and a bug may have come after one.
 func failure(err error) response {
 	if errors.Is(err, context.DeadlineExceeded) {
 		answered := false

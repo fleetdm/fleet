@@ -41,6 +41,10 @@ type AppleRoute struct {
 	// ApplePayloadTypes is the payload types a .mobileconfig is shown in detail, empty for the whole schema.
 	ApplePayloadTypes []string
 	Duration          time.Duration
+
+	// routerErr is why the router didn't answer, when the route is the fallback.  Generation falls back; RouteApple,
+	// which exists to test the router, reports it.
+	routerErr error
 }
 
 // RoutedSetting is one setting the request asks for, and the key in each format that does it, when there is one.
@@ -211,7 +215,14 @@ func (g *Generator) RouteApple(ctx context.Context, instructions string) (*Apple
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "reading the Apple schemas")
 	}
-	return g.routeApple(ctx, schemas, instructions)
+	route, err := g.routeApple(ctx, schemas, instructions)
+	if err != nil {
+		return nil, err
+	}
+	if route.routerErr != nil {
+		return nil, route.routerErr
+	}
+	return route, nil
 }
 
 // routeApple decides whether an Apple request is a declaration or a .mobileconfig, or can't be one profile at all.  A
@@ -236,15 +247,21 @@ func (g *Generator) routeApple(ctx context.Context, schemas *appleSchemas, instr
 	})
 	var mapping jsjson.Value
 	switch {
-	case err != nil && errors.Is(routerCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil:
+	case err != nil && ctx.Err() != nil:
+		// The request is over, so a fallback would only start a generation that can't finish.
+		return nil, ctxerr.Wrap(ctx, err, "routing an Apple configuration profile request")
+	case err != nil && errors.Is(routerCtx.Err(), context.DeadlineExceeded):
 		g.logger.WarnContext(ctx, "routing an Apple configuration profile request took too long, so it is generated as a .mobileconfig from the full schema", "timeout", appleRouterTimeout)
+		err = ctxerr.Wrapf(ctx, err, "routing an Apple configuration profile request took longer than %s", appleRouterTimeout)
 	case err != nil:
 		g.logger.WarnContext(ctx, "routing an Apple configuration profile request failed, so it is generated as a .mobileconfig from the full schema", "err", err)
+		err = ctxerr.Wrap(ctx, err, "routing an Apple configuration profile request")
 	default:
 		mapping, _ = lastJSONObjectIn(resp.Text)
 	}
 	route := decideAppleRoute(schemas, instructions, mapping)
 	route.Duration = time.Since(startedAt)
+	route.routerErr = err
 	return route, nil
 }
 
