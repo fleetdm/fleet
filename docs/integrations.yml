@@ -121,8 +121,8 @@ integrations:
   - name: "Google Workspace"
     url: "/integrate/idp/google-workspace"
     category: "identity-provider"
-    description: "Google Workspace is Google's productivity and identity platform. Configure Fleet as a Google Workspace SAML app so your team signs in with existing corporate credentials. Use Fleet's conditional access so Google blocks sign-in from iPhones and iPads that aren't managed by Fleet."
-    summary: "Sign in to Fleet with Google, and block sign-in from iPhones and iPads that aren’t managed by Fleet."
+    description: "Google Workspace is Google's productivity and identity platform. Configure Fleet as a Google Workspace SAML app so your team signs in with existing corporate credentials. Use Fleet's conditional access so Google blocks sign-in from macOS, Windows, and Linux hosts that are failing Fleet policies, and from iPhones, iPads, and Android devices that aren't managed by Fleet."
+    summary: "Sign in to Fleet with Google, and block sign-in from hosts that are failing Fleet policies or aren’t managed by Fleet."
     logo: "logo-google-workspace-223x28@2x.png"
     vendorUrl: "https://workspace.google.com/"
     docs:
