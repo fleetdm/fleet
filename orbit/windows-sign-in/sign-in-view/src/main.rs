@@ -40,9 +40,9 @@ const EXIT_PREWARM_PAGE_FAILED: i32 = 6;
 const RETRY_DELAY: Duration = Duration::from_secs(10);
 
 /// Runs before any page script in every frame: no print dialog and no file pickers, either of which opens a file dialog,
-/// a way out of the sign-in screen. It also runs in about:blank frames; contentWindow covers runtimes that skip them.
-/// Shadow roots are made open, so the click listener sees a file input inside one that a page asked to be closed.
-/// Printing is also silent (--kiosk-printing), so there's no print dialog even if a page gets past this.
+/// a way out of the sign-in screen. It also runs in about:blank frames; the contentWindow getters stay for runtimes that
+/// skip them. Shadow roots are made open, so the click listener sees a file input inside one that a page asked to be
+/// closed. Printing is also silent (--kiosk-printing), so there's no print dialog even if a page gets past this.
 const GUARD_SCRIPT: &str = r#"(() => {
   const nothing = () => undefined;
   const guard = (w) => {
