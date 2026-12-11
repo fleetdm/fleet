@@ -504,35 +504,6 @@ func loadFeaturesForTeamDB(ctx context.Context, q sqlx.QueryerContext, team *fle
 	return nil
 }
 
-func saveUsersForTeamDB(ctx context.Context, exec sqlx.ExecerContext, team *fleet.Team) error {
-	// Do a full user update by deleting existing users and then inserting all
-	// the current users in a single transaction.
-	// Delete before insert
-	sql := `DELETE FROM user_teams WHERE team_id = ?`
-	if _, err := exec.ExecContext(ctx, sql, team.ID); err != nil {
-		return ctxerr.Wrap(ctx, err, "delete existing users")
-	}
-
-	if len(team.Users) == 0 {
-		return nil
-	}
-
-	// Bulk insert
-	const valueStr = "(?,?,?),"
-	var args []interface{}
-	for _, teamUser := range team.Users {
-		args = append(args, teamUser.User.ID, team.ID, teamUser.Role)
-	}
-	sql = "INSERT INTO user_teams (user_id, team_id, role) VALUES " +
-		strings.Repeat(valueStr, len(team.Users))
-	sql = strings.TrimSuffix(sql, ",")
-	if _, err := exec.ExecContext(ctx, sql, args...); err != nil {
-		return ctxerr.Wrap(ctx, err, "insert users")
-	}
-
-	return nil
-}
-
 func (ds *Datastore) SaveTeam(ctx context.Context, team *fleet.Team) (*fleet.Team, error) {
 	// We must normalize the name for full Unicode support (Unicode equivalence).
 	team.Name = norm.NFC.String(team.Name)
@@ -550,10 +521,6 @@ WHERE
 		_, err := tx.ExecContext(ctx, query, team.Name, team.Filename, team.Description, team.Config, team.ID)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "saving team")
-		}
-
-		if err := saveUsersForTeamDB(ctx, tx, team); err != nil {
-			return err
 		}
 		return nil
 	})

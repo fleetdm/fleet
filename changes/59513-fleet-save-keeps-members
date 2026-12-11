@@ -1,0 +1,1 @@
+- Fixed a bug where editing a fleet (for example, renaming it) while a user was being added to that fleet could remove the user from the fleet, even though the activity feed said they were added.
