@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -168,11 +169,37 @@ type fakeClient struct {
 	accountReportErr error
 	// resultErr fails result reports, which are still recorded in results.
 	resultErr error
-	// caps are the capabilities the Fleet server sent with its last answer, none before it answered.
-	caps fleet.CapabilityMap
+	// caps are the capabilities the Fleet server sent with its last answer, none before it answered. A ping answers with
+	// pingCaps, unless pingErr is set. The runner pings in the background.
+	capsMu   sync.Mutex
+	caps     fleet.CapabilityMap
+	pingCaps fleet.CapabilityMap
+	pingErr  error
+	pings    int
 }
 
-func (c *fakeClient) GetServerCapabilities() fleet.CapabilityMap { return c.caps }
+func (c *fakeClient) GetServerCapabilities() fleet.CapabilityMap {
+	c.capsMu.Lock()
+	defer c.capsMu.Unlock()
+	return c.caps
+}
+
+func (c *fakeClient) Ping() error {
+	c.capsMu.Lock()
+	defer c.capsMu.Unlock()
+	c.pings++
+	if c.pingErr != nil {
+		return c.pingErr
+	}
+	c.caps = c.pingCaps
+	return nil
+}
+
+func (c *fakeClient) pingCount() int {
+	c.capsMu.Lock()
+	defer c.capsMu.Unlock()
+	return c.pings
+}
 
 func (c *fakeClient) InitiateSetupExperience() (fleet.SetupExperienceInitResult, error) {
 	c.initCalls++
@@ -766,6 +793,17 @@ func TestRunnerNoWebViewRuntime(t *testing.T) {
 		h.step()
 		require.Equal(t, PhaseDone, h.phase())
 		require.True(t, h.runner.SignInScreenReleased())
+	})
+
+	t.Run("checked once per fleetd start", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		// A registry read failing while the end user signs in.
+		h.sys.noWebView = true
+		h.step()
+		require.Equal(t, PhaseSignIn, h.phase())
+		require.False(t, h.runner.SignInScreenReleased())
 	})
 }
 
@@ -1944,13 +1982,16 @@ func TestRunnerServerWithoutZeroTouch(t *testing.T) {
 	older := fleet.CapabilityMap{fleet.CapabilityOrbitEndpoints: {}}
 	current := fleet.CapabilityMap{fleet.CapabilityOrbitEndpoints: {}, fleet.CapabilityWindowsZeroTouch: {}}
 	for _, tc := range []struct {
-		name string
-		caps fleet.CapabilityMap
-		held bool
-		ends bool
+		name     string
+		caps     fleet.CapabilityMap
+		pingCaps fleet.CapabilityMap
+		held     bool
+		ends     bool
 	}{
 		// Its config never has zero-touch, and it ignores the hold request.
 		{name: "server too old", caps: older, ends: true},
+		// Its enrollments were refused for end user authentication, which brings no capabilities, but a ping does.
+		{name: "server too old, known from a ping", pingCaps: older, ends: true},
 		// No answer yet, so nothing is known about the server: unreachable isn't a reason to give up the gate.
 		{name: "no answer from the server", caps: nil},
 		{name: "server that didn't hold this host", caps: current},
@@ -1964,10 +2005,19 @@ func TestRunnerServerWithoutZeroTouch(t *testing.T) {
 			if tc.held {
 				h.held()
 			}
-			h.client.caps = tc.caps
+			h.client.caps, h.client.pingCaps = tc.caps, tc.pingCaps
+			if tc.caps == nil && tc.pingCaps == nil {
+				h.client.pingErr = errors.New("no route to host")
+			}
 			require.NoError(t, h.runner.Run(&fleet.OrbitConfig{}))
 			h.step()
+			require.Eventually(t, func() bool { return !h.runner.pinging.Load() }, 5*time.Second, 10*time.Millisecond)
 			h.step()
+			if tc.caps == nil {
+				require.Equal(t, 1, h.client.pingCount())
+			} else {
+				require.Zero(t, h.client.pingCount(), "the capabilities are known")
+			}
 			if tc.ends {
 				require.Equal(t, PhaseDone, h.phase())
 				require.True(t, h.runner.SignInScreenReleased())
@@ -1976,6 +2026,13 @@ func TestRunnerServerWithoutZeroTouch(t *testing.T) {
 			require.Equal(t, PhaseSignIn, h.phase())
 			require.True(t, h.viewConfig().Waiting)
 			require.False(t, h.runner.SignInScreenReleased())
+			if h.client.pingErr != nil {
+				for range 11 {
+					h.step()
+				}
+				require.Eventually(t, func() bool { return !h.runner.pinging.Load() }, 5*time.Second, 10*time.Millisecond)
+				require.Equal(t, 2, h.client.pingCount(), "once a minute")
+			}
 		})
 	}
 }
