@@ -149,6 +149,17 @@ describe("App fetching the current user", () => {
     expect(screen.getByText("Page content")).toBeInTheDocument();
   });
 
+  it("shows the logout page when signing out from the error page", async () => {
+    mockServer.use(meHandler(500));
+    const { rerender } = renderApp();
+    await screen.findByText("Oh, something went wrong.");
+
+    rerender(appAt("/logout"));
+
+    expect(await screen.findByText("Page content")).toBeInTheDocument();
+    expect(screen.queryByText("Oh, something went wrong.")).toBeNull();
+  });
+
   it("drops the error page when the session expires after a server error", async () => {
     mockServer.use(meHandler(500));
     const { rerender } = renderApp();

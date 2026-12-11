@@ -348,11 +348,6 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
   ]);
 
   useEffect(() => {
-    // Logging out supersedes any /me still in flight, so its late error
-    // can't cover the logout page; no later /me would clear it.
-    if (location?.pathname.includes("/logout")) {
-      latestMeRequest.current += 1;
-    }
     // Skip on `/logout`: this request races the session-destroy call.
     if (
       authToken.get() &&
@@ -360,6 +355,12 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
       !location?.pathname.includes("/logout")
     ) {
       fetchCurrentUser();
+    } else {
+      // No /me here would clear a server error, so drop it, and supersede any
+      // /me still in flight so its late error can't cover this page either
+      // (e.g. signing out from the error page).
+      latestMeRequest.current += 1;
+      setCurrentUserError(undefined);
     }
   }, [location?.pathname, fetchCurrentUser]);
 
