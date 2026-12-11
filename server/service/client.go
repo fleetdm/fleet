@@ -2746,6 +2746,10 @@ func (c *Client) DoGitOps(
 		if _, ok := integrations.(map[string]any)["google_conditional_access"]; !ok {
 			integrations.(map[string]any)["google_conditional_access"] = json.RawMessage("null")
 		}
+		// Same for ServiceNow: a null disconnects, a missing key keeps the connection.
+		if _, ok := integrations.(map[string]any)["servicenow"]; !ok {
+			integrations.(map[string]any)["servicenow"] = json.RawMessage("null")
+		}
 		if conditionalAccessEnabled, ok := integrations.(map[string]interface{})["conditional_access_enabled"]; !ok || conditionalAccessEnabled == nil {
 			integrations.(map[string]interface{})["conditional_access_enabled"] = false
 		}

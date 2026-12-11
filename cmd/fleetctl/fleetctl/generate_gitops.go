@@ -1198,11 +1198,12 @@ func (cmd *GenerateGitopsCommand) generateIntegrations(filePath string, integrat
 	if result["global_integrations"] != nil {
 		result = result["global_integrations"].(map[string]interface{})
 
-		// Google Workspace IdP and Google conditional access are premium-only integrations,
+		// Google Workspace IdP, Google conditional access and ServiceNow are premium-only integrations,
 		// so omit them from the generated free-tier GitOps so the example stays valid on reapply.
 		if !cmd.AppConfig.License.IsPremium() {
 			delete(result, "google_workspace")
 			delete(result, "google_conditional_access")
+			delete(result, "servicenow")
 		}
 	} else {
 		result = result["team_integrations"].(map[string]interface{})
@@ -1267,6 +1268,13 @@ func (cmd *GenerateGitopsCommand) generateIntegrations(filePath string, integrat
 				Key:      "integrations.google_conditional_access.api_key_json",
 			})
 		}
+	}
+	if serviceNow, ok := result["servicenow"].(map[string]any); ok {
+		serviceNow["api_key"] = cmd.AddComment(filePath, "TODO: Add your ServiceNow API key here")
+		cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
+			Filename: "default.yml",
+			Key:      "integrations.servicenow.api_key",
+		})
 	}
 
 	return result, nil

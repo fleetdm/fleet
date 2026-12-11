@@ -1,0 +1,8 @@
+.asset-management {
+  &__actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: $pad-xsmall;
+  }
+}

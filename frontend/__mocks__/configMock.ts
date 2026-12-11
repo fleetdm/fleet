@@ -186,6 +186,7 @@ const DEFAULT_CONFIG_MOCK: IConfig = {
     zendesk: [],
     google_calendar: [],
     google_workspace: [],
+    servicenow: null,
   },
   logging: {
     debug: false,

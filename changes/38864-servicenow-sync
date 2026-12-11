@@ -1,0 +1,1 @@
+- Added a ServiceNow integration (Fleet Premium) that syncs host and software vitals to ServiceNow every hour.

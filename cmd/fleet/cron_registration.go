@@ -391,6 +391,10 @@ func registerPremiumCrons(ctx context.Context, deps cronSchedulesDeps) {
 		return newGoogleConditionalAccessAndroidRetrySchedule(ctx, deps.instanceID, deps.ds, deps.googleCAClients, deps.svc.NewActivity, deps.logger)
 	})
 
+	deps.register("failed to register servicenow_sync schedule", func() (fleet.CronSchedule, error) {
+		return newServiceNowSchedule(ctx, deps.instanceID, deps.ds, deps.svc.NewActivity, deps.logger)
+	})
+
 	deps.register("failed to register maintained apps schedule", func() (fleet.CronSchedule, error) {
 		return newMaintainedAppSchedule(ctx, deps.instanceID, deps.ds, deps.logger)
 	})

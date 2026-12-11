@@ -250,6 +250,7 @@ export enum ActivityType {
   EnabledAndroidZeroTouchOnlyEnrollment = "enabled_android_zero_touch_only_enrollment",
   DisabledAndroidZeroTouchOnlyEnrollment = "disabled_android_zero_touch_only_enrollment",
   HostEnrollmentRejected = "host_enrollment_rejected",
+  FailedServiceNowSync = "failed_servicenow_sync",
 }
 
 /** Reasons carried by a `host_enrollment_rejected` activity. */
@@ -387,6 +388,7 @@ export interface IActivityDetails {
   enrollment_id?: string | null; // unique identifier for MDM BYOD enrollments; null for other enrollments
   /** Which fleetd component attempted to enroll: "orbit" or "osquery". */
   enrollment_plane?: string;
+  error?: string;
   global?: boolean;
   grace_period_days?: number;
   host_display_name?: string;
@@ -814,4 +816,5 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   [ActivityType.DisabledAndroidZeroTouchOnlyEnrollment]:
     "Disabled zero-touch only enrollment",
   [ActivityType.HostEnrollmentRejected]: "Host enrollment failed",
+  [ActivityType.FailedServiceNowSync]: "Failed ServiceNow sync",
 };

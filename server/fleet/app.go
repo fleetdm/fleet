@@ -1170,6 +1170,9 @@ func (c *AppConfig) Obfuscate() {
 	for _, gwIntegration := range c.Integrations.GoogleWorkspace {
 		gwIntegration.ApiKey.SetMasked()
 	}
+	if c.Integrations.ServiceNow != nil {
+		c.Integrations.ServiceNow.APIKey = MaskedPassword
+	}
 	// Integrations.CertificatesIdPIntrospectionURLs and CertificatesIdPClientIDs are deliberately not masked: no secret,
 	// just URLs and public OAuth client IDs.
 	// The Apple account provisioning IdP client secret lives in
@@ -1273,6 +1276,7 @@ func (c *AppConfig) Copy() *AppConfig {
 		gca := *c.Integrations.GoogleConditionalAccess
 		clone.Integrations.GoogleConditionalAccess = &gca
 	}
+	clone.Integrations.ServiceNow = c.Integrations.ServiceNow.Copy()
 	if c.Integrations.CertificatesIdPIntrospectionURLs.Value != nil {
 		clone.Integrations.CertificatesIdPIntrospectionURLs.Value = slices.Clone(c.Integrations.CertificatesIdPIntrospectionURLs.Value)
 	}

@@ -2154,6 +2154,62 @@ func TestGenerateOrgSettingsMaskedGoogleWorkspaceApiKey(t *testing.T) {
 	require.True(t, foundWarning, "expected SecretWarning for integrations.google_workspace.api_key_json")
 }
 
+func TestGenerateOrgSettingsServiceNow(t *testing.T) {
+	generate := func(t *testing.T, fleetClient *MockClient, connected bool) (map[string]any, []string) {
+		appConfig, err := fleetClient.GetAppConfig()
+		require.NoError(t, err)
+		require.NotNil(t, appConfig.Integrations.ServiceNow)
+		require.Equal(t, fleet.MaskedPassword, appConfig.Integrations.ServiceNow.APIKey)
+		if !connected {
+			appConfig.Integrations.ServiceNow = nil
+		}
+
+		cmd := &GenerateGitopsCommand{
+			Client:       fleetClient,
+			CLI:          cli.NewContext(&cli.App{}, nil, nil),
+			Messages:     Messages{},
+			FilesToWrite: make(map[string]any),
+			AppConfig:    appConfig,
+		}
+		orgSettingsRaw, err := cmd.generateOrgSettings()
+		require.NoError(t, err)
+		b, err := yamlMarshalRenamed(orgSettingsRaw)
+		require.NoError(t, err)
+		var orgSettings map[string]any
+		require.NoError(t, yaml.Unmarshal(b, &orgSettings))
+
+		var warnedKeys []string
+		for _, w := range cmd.Messages.SecretWarnings {
+			warnedKeys = append(warnedKeys, w.Key)
+		}
+		return orgSettings["integrations"].(map[string]any), warnedKeys
+	}
+
+	t.Run("connected", func(t *testing.T) {
+		integrations, warnedKeys := generate(t, &MockClient{}, true)
+		serviceNow, ok := integrations["servicenow"].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "https://example.service-now.com", serviceNow["url"])
+		assert.Contains(t, serviceNow["api_key"], "GITOPS_COMMENT")
+		assert.NotContains(t, serviceNow["api_key"], fleet.MaskedPassword)
+		assert.Contains(t, warnedKeys, "integrations.servicenow.api_key")
+	})
+
+	t.Run("not connected", func(t *testing.T) {
+		integrations, warnedKeys := generate(t, &MockClient{}, false)
+		serviceNow, present := integrations["servicenow"]
+		assert.True(t, present)
+		assert.Nil(t, serviceNow)
+		assert.NotContains(t, warnedKeys, "integrations.servicenow.api_key")
+	})
+
+	t.Run("omitted on free", func(t *testing.T) {
+		integrations, warnedKeys := generate(t, &MockClient{IsFree: true}, true)
+		assert.NotContains(t, integrations, "servicenow")
+		assert.NotContains(t, warnedKeys, "integrations.servicenow.api_key")
+	})
+}
+
 func TestGeneratedOrgSettingsNoSSO(t *testing.T) {
 	// Get the test app config.
 	fleetClient := &MockClient{}
@@ -2343,6 +2399,7 @@ func TestGenerateOrgSettingsInsecure(t *testing.T) {
 		"integrations.jira.api_token",
 		"integrations.zendesk.api_token",
 		"integrations.google_workspace.api_key_json",
+		"integrations.servicenow.api_key",
 	} {
 		assert.Contains(t, warnedKeys, key)
 	}
