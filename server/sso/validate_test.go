@@ -125,12 +125,9 @@ func TestVerfiyStaleMessageFails(t *testing.T) {
 	clock := dsig.NewFakeClockAt(tm)
 	saml.Clock = clock
 
-	tamperedSAMLResponse, err := tamperedResponse(testResponse)
+	testResponseDecoded, err := base64.StdEncoding.DecodeString(testResponse)
 	require.NoError(t, err)
-
-	tamperedSAMLResponseDecoded, err := base64.StdEncoding.DecodeString(tamperedSAMLResponse)
-	require.NoError(t, err)
-	_, err = testSAMLProvider.ParseXMLResponse(tamperedSAMLResponseDecoded, []string{testRequestID}, *testACSURL)
+	_, err = testSAMLProvider.ParseXMLResponse(testResponseDecoded, []string{testRequestID}, *testACSURL)
 	err = unwrapSAMLError(err)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "response IssueInstant expired")
@@ -282,7 +279,7 @@ func TestVerifyMultipleAssertions(t *testing.T) {
 	_, err = testGoogleServiceProvider.ParseXMLResponse([]byte(samlResponseMultipleAssertions), []string{testGoogleRequestID}, *testACSURL)
 	err = unwrapSAMLError(err)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "cannot validate signature on Assertion")
+	require.Contains(t, err.Error(), "must contain exactly one Assertion")
 }
 
 func TestVerifyMissingAssertion(t *testing.T) {

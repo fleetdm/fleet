@@ -116,7 +116,7 @@ func SAMLProviderFromSessionOrConfiguredMetadata(
 		requestID = session.RequestID
 	}
 
-	return &saml.ServiceProvider{
+	provider := &saml.ServiceProvider{
 		EntityID:           settings.EntityID,
 		AcsURL:             *acsURL,
 		DefaultRedirectURI: redirectURL,
@@ -125,5 +125,11 @@ func SAMLProviderFromSessionOrConfiguredMetadata(
 			return validateAudiences(assertion, expectedAudiences)
 		},
 		AllowIDPInitiated: settings.EnableSSOIdPLogin && idpInitiated,
-	}, requestID, redirectURL, nil
+	}
+	if provider.AllowIDPInitiated {
+		// Some IdPs set InResponseTo on IdP-initiated responses, which the library
+		// rejects by default because there is no request to match.
+		provider.ValidateRequestID = func(saml.Response, []string) error { return nil }
+	}
+	return provider, requestID, redirectURL, nil
 }
