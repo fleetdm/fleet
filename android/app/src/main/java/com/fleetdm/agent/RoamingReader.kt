@@ -17,7 +17,8 @@ object RoamingReader {
      * is out of service, so Fleet keeps the last value.
      */
     fun read(context: Context): Boolean? {
-        if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
+        // The radio reads throw on a device without this feature, even one with FEATURE_TELEPHONY.
+        if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS)) {
             return null
         }
         val telephonyManager = context.getSystemService(TelephonyManager::class.java) ?: return null

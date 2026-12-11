@@ -16,11 +16,12 @@ object CarrierReader {
     const val NO_SIM = ""
 
     /**
-     * Returns null when there's nothing reliable to report: no telephony at all (Wi-Fi-only tablets), or a SIM
+     * Returns null when there's nothing reliable to report: no SIM support at all (Wi-Fi-only tablets), or a SIM
      * that isn't ready yet (locked, still loading), where reporting would clear the carrier Fleet last saw.
      */
     fun read(context: Context): String? {
-        if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
+        // The SIM reads throw on a device without this feature, even one with FEATURE_TELEPHONY.
+        if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_SUBSCRIPTION)) {
             return null
         }
         val telephonyManager = context.getSystemService(TelephonyManager::class.java) ?: return null

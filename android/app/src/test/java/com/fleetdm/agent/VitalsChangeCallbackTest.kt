@@ -1,17 +1,21 @@
 package com.fleetdm.agent
 
+import okhttp3.mockwebserver.MockResponse
 import android.content.Context
-import android.content.pm.PackageManager
 import android.telephony.ServiceState
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.fleetdm.agent.testutil.MockFleetServerRule
+import com.fleetdm.agent.testutil.setTelephony
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -20,10 +24,14 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class VitalsChangeCallbackTest {
+
+    @get:Rule
+    val fleet = MockFleetServerRule()
 
     private lateinit var context: Context
 
@@ -31,7 +39,7 @@ class VitalsChangeCallbackTest {
     fun setup() {
         context = RuntimeEnvironment.getApplication()
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
-        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, true)
+        context.setTelephony(true)
     }
 
     private fun setSim(state: Int, carrier: String) {
@@ -73,6 +81,22 @@ class VitalsChangeCallbackTest {
 
         setRoaming(false)
         assertNotEquals(roaming, pendingReportId())
+    }
+
+    @Test
+    fun `the report sends the roaming value the callback saw`() {
+        DeviceVitalsWorker.registerVitalsChangeCallback(context, DeviceVitals(roaming = false))
+        setRoaming(true)
+        // The radio still reads as out of service when the report runs.
+        shadowOf(context.getSystemService(TelephonyManager::class.java)).setNetworkOperator("")
+        fleet.enqueueEnrollment("callback-node-key")
+        fleet.server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+
+        WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(pendingReportId()!!)
+
+        fleet.server.takeRequest(5, TimeUnit.SECONDS)
+        val report = fleet.server.takeRequest(5, TimeUnit.SECONDS)
+        assertEquals(true, JSONObject(report!!.body.readUtf8()).getBoolean("is_roaming"))
     }
 
     @Test
@@ -192,7 +216,7 @@ class VitalsChangeCallbackTest {
 
     @Test
     fun `does nothing on devices without telephony`() {
-        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, false)
+        context.setTelephony(false)
         DeviceVitalsWorker.registerVitalsChangeCallback(context)
 
         setRoaming(true)

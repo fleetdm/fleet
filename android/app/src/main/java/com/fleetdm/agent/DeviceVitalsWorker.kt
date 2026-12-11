@@ -17,6 +17,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import java.time.Duration
 
 /**
@@ -25,7 +26,13 @@ import java.time.Duration
 class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : CoroutineWorker(context, workerParams) {
 
     override suspend fun doWork(): Result {
-        val vitals = DeviceVitals.collect(applicationContext)
+        val collected = DeviceVitals.collect(applicationContext)
+        // A roaming change's report can run before the radio reads as registered again; send what the callback saw.
+        val vitals = if (collected.roaming == null && inputData.hasKeyWithValueOfType(KEY_ROAMING, Boolean::class.javaObjectType)) {
+            collected.copy(roaming = inputData.getBoolean(KEY_ROAMING, false))
+        } else {
+            collected
+        }
         if (vitals.isEmpty()) {
             Log.d(TAG, "no vitals to report on this device")
             return Result.success()
@@ -57,6 +64,7 @@ class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : Cor
         internal const val NETWORK_CHANGE_WORK_NAME = "fleet_device_vitals_on_network_change"
         private const val TAG = "fleet-DeviceVitalsWorker"
         private const val MAX_RETRY_ATTEMPTS = 3
+        internal const val KEY_ROAMING = "roaming"
         internal val NETWORK_CHANGE_DEBOUNCE: Duration = Duration.ofSeconds(5)
 
         // TelephonyManager only keeps a weak reference to a registered callback, so the process must hold it.
@@ -89,7 +97,7 @@ class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : Cor
                     if (newRoaming == lastRoaming && carrier == lastCarrier) return
                     lastRoaming = newRoaming
                     lastCarrier = carrier
-                    enqueueReport(appContext)
+                    enqueueReport(appContext, ON_CHANGE_WORK_NAME, Duration.ZERO, roaming = newRoaming)
                 }
             }
             val callback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
@@ -150,9 +158,10 @@ class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : Cor
         /** Reports now, replacing a pending change-triggered report. Used by the debug screen's send button. */
         fun enqueueReport(context: Context) = enqueueReport(context, ON_CHANGE_WORK_NAME, Duration.ZERO)
 
-        private fun enqueueReport(context: Context, workName: String, delay: Duration) {
+        private fun enqueueReport(context: Context, workName: String, delay: Duration, roaming: Boolean? = null) {
             val workRequest = OneTimeWorkRequestBuilder<DeviceVitalsWorker>()
                 .setInitialDelay(delay)
+                .apply { roaming?.let { setInputData(workDataOf(KEY_ROAMING to it)) } }
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)

@@ -1,22 +1,21 @@
 package com.fleetdm.agent
 
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import android.content.Context
-import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.LinkAddress
 import android.net.LinkProperties
 import android.telephony.TelephonyManager
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
-import org.junit.After
+import androidx.work.workDataOf
+import com.fleetdm.agent.testutil.MockFleetServerRule
+import com.fleetdm.agent.testutil.setTelephony
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,6 +24,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 
@@ -32,42 +32,23 @@ import kotlinx.coroutines.test.runTest
 @Config(sdk = [33])
 class DeviceVitalsWorkerTest {
 
-    private lateinit var context: Context
-    private lateinit var mockWebServer: MockWebServer
+    @get:Rule
+    val fleet = MockFleetServerRule()
+
+    private val context: Context = RuntimeEnvironment.getApplication()
 
     @Before
     fun setup() = runTest {
-        KeystoreManager.enableTestMode()
-
-        context = RuntimeEnvironment.getApplication()
-        mockWebServer = MockWebServer()
-        mockWebServer.start()
-
-        ApiClient.initialize(context)
-        ApiClient.useActiveNetworkBinding = false
-        context.prefDataStore.edit { it.clear() }
-        context.prefDataStore.edit {
-            it[stringPreferencesKey("server_url")] = mockWebServer.url("/").toString().trimEnd('/')
-            it[stringPreferencesKey("enroll_secret")] = "test-enroll-secret"
-            it[stringPreferencesKey("hardware_uuid")] = "test-hardware-uuid"
-            it[stringPreferencesKey("computer_name")] = "test-device"
-        }
         // Enroll once up front so each test only queues the vitals response.
-        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"orbit_node_key": "worker-node-key"}"""))
-        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        fleet.enqueueEnrollment("worker-node-key")
+        fleet.server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
         ApiClient.reportVitals(DeviceVitals(roaming = false))
-        mockWebServer.takeRequest()
-        mockWebServer.takeRequest()
+        fleet.server.takeRequest()
+        fleet.server.takeRequest()
 
-        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, true)
+        context.setTelephony(true)
         shadowOf(context.getSystemService(TelephonyManager::class.java)).setIsNetworkRoaming(true)
         shadowOf(context.getSystemService(TelephonyManager::class.java)).setNetworkOperator("310260")
-    }
-
-    @After
-    fun tearDown() {
-        mockWebServer.shutdown()
-        KeystoreManager.disableTestMode()
     }
 
     private suspend fun runWorker(runAttemptCount: Int = 0): ListenableWorker.Result =
@@ -78,10 +59,10 @@ class DeviceVitalsWorkerTest {
 
     @Test
     fun `reports roaming and succeeds`() = runTest {
-        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        fleet.server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
 
         assertEquals(ListenableWorker.Result.success(), runWorker())
-        val request = mockWebServer.takeRequest()
+        val request = fleet.server.takeRequest()
         assertEquals("/api/fleetd/vitals", request.path)
         assertEquals("""{"is_roaming":true}""", request.body.readUtf8())
     }
@@ -89,10 +70,10 @@ class DeviceVitalsWorkerTest {
     @Test
     fun `skips the report when there's nothing to read`() = runTest {
         // No telephony, and Robolectric's default network has no addresses.
-        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, false)
+        context.setTelephony(false)
 
         assertEquals(ListenableWorker.Result.success(), runWorker())
-        assertEquals("only the setup enrollment and report reached the server", 2, mockWebServer.requestCount)
+        assertEquals("only the setup enrollment and report reached the server", 2, fleet.server.requestCount)
     }
 
     @Test
@@ -102,12 +83,25 @@ class DeviceVitalsWorkerTest {
         telephonyManager.setNetworkOperator("")
 
         assertEquals(ListenableWorker.Result.success(), runWorker())
-        assertEquals("only the setup enrollment and report reached the server", 2, mockWebServer.requestCount)
+        assertEquals("only the setup enrollment and report reached the server", 2, fleet.server.requestCount)
+    }
+
+    @Test
+    fun `sends the roaming value a change report carries while the radio reads as out of service`() = runTest {
+        shadowOf(context.getSystemService(TelephonyManager::class.java)).setNetworkOperator("")
+        fleet.server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+
+        val worker = TestListenableWorkerBuilder<DeviceVitalsWorker>(context)
+            .setInputData(workDataOf(DeviceVitalsWorker.KEY_ROAMING to true))
+            .build()
+
+        assertEquals(ListenableWorker.Result.success(), worker.doWork())
+        assertEquals("""{"is_roaming":true}""", fleet.server.takeRequest(5, TimeUnit.SECONDS)?.body?.readUtf8())
     }
 
     @Test
     fun `reports only the private IP on a device without telephony`() = runTest {
-        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, false)
+        context.setTelephony(false)
         // LinkAddress's string constructor and addLinkAddress are hidden APIs.
         val linkProperties = LinkProperties()
         ReflectionHelpers.callInstanceMethod<Boolean>(
@@ -120,36 +114,36 @@ class DeviceVitalsWorkerTest {
         )
         val connectivityManager = context.getSystemService(ConnectivityManager::class.java)
         shadowOf(connectivityManager).setLinkProperties(connectivityManager.activeNetwork, linkProperties)
-        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        fleet.server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
 
         assertEquals(ListenableWorker.Result.success(), runWorker())
-        assertEquals("""{"private_ip":"192.168.1.20"}""", mockWebServer.takeRequest().body.readUtf8())
+        assertEquals("""{"private_ip":"192.168.1.20"}""", fleet.server.takeRequest().body.readUtf8())
     }
 
     @Test
     fun `does not retry against a server without the vitals endpoint`() = runTest {
-        mockWebServer.enqueue(MockResponse().setResponseCode(404).setBody("""{"message": "not found"}"""))
+        fleet.server.enqueue(MockResponse().setResponseCode(404).setBody("""{"message": "not found"}"""))
 
         assertEquals(ListenableWorker.Result.success(), runWorker())
     }
 
     @Test
     fun `retries a failed report`() = runTest {
-        mockWebServer.enqueue(MockResponse().setResponseCode(500).setBody("""{"message": "boom"}"""))
+        fleet.server.enqueue(MockResponse().setResponseCode(500).setBody("""{"message": "boom"}"""))
 
         assertEquals(ListenableWorker.Result.retry(), runWorker())
     }
 
     @Test
     fun `retries a second failed attempt`() = runTest {
-        mockWebServer.enqueue(MockResponse().setResponseCode(500).setBody("""{"message": "boom"}"""))
+        fleet.server.enqueue(MockResponse().setResponseCode(500).setBody("""{"message": "boom"}"""))
 
         assertEquals(ListenableWorker.Result.retry(), runWorker(runAttemptCount = 1))
     }
 
     @Test
     fun `stops retrying after the last attempt`() = runTest {
-        mockWebServer.enqueue(MockResponse().setResponseCode(422).setBody("""{"message": "invalid"}"""))
+        fleet.server.enqueue(MockResponse().setResponseCode(422).setBody("""{"message": "invalid"}"""))
 
         assertEquals(ListenableWorker.Result.success(), runWorker(runAttemptCount = 2))
     }
@@ -157,7 +151,7 @@ class DeviceVitalsWorkerTest {
     @Test
     fun `records the vitals it sent for the debug screen`() = runTest {
         assertNull(VitalsReportStatus.flow(context).first().lastSent)
-        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        fleet.server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
 
         runWorker()
 
@@ -181,11 +175,11 @@ class DeviceVitalsWorkerTest {
 
     @Test
     fun `records a failed report and keeps the last vitals sent`() = runTest {
-        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        fleet.server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
         runWorker()
         val sentAt = VitalsReportStatus.flow(context).first().lastSentAt
 
-        mockWebServer.enqueue(MockResponse().setResponseCode(500).setBody("""{"message": "boom"}"""))
+        fleet.server.enqueue(MockResponse().setResponseCode(500).setBody("""{"message": "boom"}"""))
         runWorker()
 
         val status = VitalsReportStatus.flow(context).first()
@@ -194,7 +188,7 @@ class DeviceVitalsWorkerTest {
         assertNotNull(status.lastFailedAt)
         assertNotNull(status.lastFailure)
 
-        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        fleet.server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
         runWorker()
         assertNull("a later successful report clears the failure", VitalsReportStatus.flow(context).first().lastFailure)
     }

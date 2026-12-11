@@ -3,6 +3,7 @@ package com.fleetdm.agent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.telephony.TelephonyManager
+import com.fleetdm.agent.testutil.setTelephony
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -24,7 +25,7 @@ class CarrierReaderTest {
     @Before
     fun setup() {
         context = RuntimeEnvironment.getApplication()
-        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, true)
+        context.setTelephony(true)
         telephony = shadowOf(context.getSystemService(TelephonyManager::class.java))
     }
 
@@ -69,8 +70,16 @@ class CarrierReaderTest {
     }
 
     @Test
+    fun `returns null on a device without SIM support`() {
+        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY_SUBSCRIPTION, false)
+        telephony.setSimState(TelephonyManager.SIM_STATE_READY)
+        telephony.setSimOperatorName("Fleet Mobile")
+        assertNull(CarrierReader.read(context))
+    }
+
+    @Test
     fun `returns null on devices without telephony`() {
-        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, false)
+        context.setTelephony(false)
         telephony.setSimState(TelephonyManager.SIM_STATE_READY)
         telephony.setSimOperatorName("Fleet Mobile")
         assertNull(CarrierReader.read(context))

@@ -3,6 +3,7 @@ package com.fleetdm.agent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.telephony.TelephonyManager
+import com.fleetdm.agent.testutil.setTelephony
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -24,10 +25,6 @@ class RoamingReaderTest {
         context = RuntimeEnvironment.getApplication()
     }
 
-    private fun setTelephony(available: Boolean) {
-        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, available)
-    }
-
     private fun setNetworkRoaming(roaming: Boolean, inService: Boolean = true) {
         val telephonyManager = shadowOf(context.getSystemService(TelephonyManager::class.java))
         telephonyManager.setIsNetworkRoaming(roaming)
@@ -36,28 +33,36 @@ class RoamingReaderTest {
 
     @Test
     fun `reports roaming when the radio is on a roaming network`() {
-        setTelephony(true)
+        context.setTelephony(true)
         setNetworkRoaming(true)
         assertEquals(true, RoamingReader.read(context))
     }
 
     @Test
     fun `reports not roaming on the home network`() {
-        setTelephony(true)
+        context.setTelephony(true)
         setNetworkRoaming(false)
         assertEquals(false, RoamingReader.read(context))
     }
 
     @Test
     fun `leaves roaming out while the radio is out of service`() {
-        setTelephony(true)
+        context.setTelephony(true)
         setNetworkRoaming(false, inService = false)
         assertNull(RoamingReader.read(context))
     }
 
     @Test
+    fun `returns null on a device without a cellular radio`() {
+        context.setTelephony(true)
+        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS, false)
+        setNetworkRoaming(true)
+        assertNull(RoamingReader.read(context))
+    }
+
+    @Test
     fun `returns null on devices without telephony`() {
-        setTelephony(false)
+        context.setTelephony(false)
         setNetworkRoaming(true)
         assertNull(RoamingReader.read(context))
     }
