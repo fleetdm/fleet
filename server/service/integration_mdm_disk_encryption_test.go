@@ -3155,11 +3155,9 @@ func (s *integrationMDMTestSuite) TestBitLockerPINHandoff() {
 		return resp
 	}
 	reportOutcome := func(requestUUID string, outcome fleet.BitLockerPINRequestStatus, clientError string, wantStatus int) {
-		body, err := json.Marshal(map[string]string{
-			"orbit_node_key": *host.OrbitNodeKey, "request_uuid": requestUUID, "outcome": string(outcome), "client_error": clientError,
-		})
-		require.NoError(t, err)
-		s.Do("POST", "/api/fleet/orbit/disk_encryption_pin/result", json.RawMessage(body), wantStatus)
+		s.Do("POST", "/api/fleet/orbit/disk_encryption_pin/result", fleet.OrbitPostDiskEncryptionPINResultRequest{
+			OrbitNodeKey: *host.OrbitNodeKey, RequestUUID: requestUUID, Outcome: outcome, ClientError: clientError,
+		}, wantStatus)
 	}
 
 	// An agent that has not advertised the capability is treated as unable to apply a PIN, so the page keeps the old

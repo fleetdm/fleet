@@ -368,6 +368,10 @@ func (s *integrationTestSuite) TestErrorReporting() {
 	res = s.DoRawNoAuth("POST", "/api/latest/fleet/device/"+token+"/debug/errors", jsonData, http.StatusBadRequest)
 	res.Body.Close()
 
+	// the token is checked before the oversized body is read
+	res = s.DoRawNoAuth("POST", "/api/latest/fleet/device/no_such_token/debug/errors", jsonData, http.StatusUnauthorized)
+	res.Body.Close()
+
 	res = s.DoRawNoAuth("POST", "/api/latest/fleet/device/"+token+"/debug/errors", []byte("{}"), http.StatusOK)
 	res.Body.Close()
 

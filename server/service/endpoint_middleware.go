@@ -57,6 +57,29 @@ func instrumentHostLogger(ctx context.Context, hostID uint, extras ...interface{
 // authenticatedDevice checks the validity of the device auth token
 // provided in the request, and attaches the corresponding host to the
 // context for the request.
+type deviceAuthResult struct {
+	identifier  string
+	host        *fleet.Host
+	debug       bool
+	authnMethod authz_ctx.AuthenticationMethod
+	err         error
+}
+
+func authenticateDeviceIdentifier(ctx context.Context, svc fleet.Service, identifier string) *deviceAuthResult {
+	res := &deviceAuthResult{identifier: identifier}
+	// Try token auth first (hot path for Fleet Desktop).
+	res.host, res.debug, res.err = svc.AuthenticateDevice(ctx, identifier)
+	if res.err == nil {
+		res.authnMethod = authz_ctx.AuthnDeviceToken
+		return res
+	}
+	// Fallback to UUID auth for iOS/iPadOS self-service via URL.
+	// The identifier (from {token}) is treated as the device UUID.
+	res.host, res.debug, res.err = svc.AuthenticateIDeviceByURL(ctx, identifier)
+	res.authnMethod = authz_ctx.AuthnDeviceURL
+	return res
+}
+
 func authenticatedDevice(svc fleet.Service, logger *slog.Logger, next endpoint.Endpoint) endpoint.Endpoint {
 	authDeviceFunc := func(ctx context.Context, request any) (any, error) {
 		identifier, err := getDeviceAuthToken(request)
@@ -64,21 +87,17 @@ func authenticatedDevice(svc fleet.Service, logger *slog.Logger, next endpoint.E
 			return nil, err
 		}
 
-		var host *fleet.Host
-		var debug bool
-		var authnMethod authz_ctx.AuthenticationMethod
-
-		// Try token auth first (hot path for Fleet Desktop).
-		host, debug, err = svc.AuthenticateDevice(ctx, identifier)
-		if err == nil {
-			authnMethod = authz_ctx.AuthnDeviceToken
+		var res *deviceAuthResult
+		if pre, ok := devicePreAuthFromContext(ctx); ok && pre.identifier == identifier {
+			// deviceTokenPreAuth already authenticated this identifier, before the authorization context existed.
+			if ac, ok := authz_ctx.FromContext(ctx); ok {
+				ac.SetChecked()
+			}
+			res = pre
 		} else {
-			// Fallback to UUID auth for iOS/iPadOS self-service via URL.
-			// The identifier (from {token}) is treated as the device UUID.
-			host, debug, err = svc.AuthenticateIDeviceByURL(ctx, identifier)
-			authnMethod = authz_ctx.AuthnDeviceURL
+			res = authenticateDeviceIdentifier(ctx, svc, identifier)
 		}
-
+		host, debug, authnMethod, err := res.host, res.debug, res.authnMethod, res.err
 		if err != nil {
 			logging.WithErr(ctx, err)
 			return nil, err
@@ -260,7 +279,17 @@ func authenticatedOrbitHost(
 			return nil, err
 		}
 
-		host, debug, err := svc.AuthenticateOrbitHost(ctx, nodeKey)
+		var host *fleet.Host
+		var debug bool
+		if pre, ok := orbitPreAuthFromContext(ctx); ok && pre.nodeKey == nodeKey {
+			// orbitNodeKeyPreAuth already authenticated this key, before the authorization context existed.
+			if ac, ok := authz_ctx.FromContext(ctx); ok {
+				ac.SetChecked()
+			}
+			host, debug, err = pre.host, pre.debug, pre.err
+		} else {
+			host, debug, err = svc.AuthenticateOrbitHost(ctx, nodeKey)
+		}
 		if err != nil {
 			logging.WithErr(ctx, err)
 			return nil, err

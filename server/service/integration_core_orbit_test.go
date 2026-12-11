@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -345,4 +346,32 @@ func (s *integrationTestSuite) TestOrbitDebugLoggingOnEnroll() {
 	unstampedHost, err := s.ds.LoadHostByOrbitNodeKey(ctx, enrollResp2.OrbitNodeKey)
 	require.NoError(t, err)
 	require.Nil(t, unstampedHost.OrbitDebugUntil)
+}
+
+func (s *integrationTestSuite) TestOrbitNodeKeyCheckedBeforeBody() {
+	t := s.T()
+	host := createOrbitEnrolledHost(t, "linux", "preauth", s.ds)
+	bigOutput := strings.Repeat("A", int(fleet.MaxMultiScriptQuerySize)+1024)
+
+	// A valid key must come first: the key is checked before the rest of the body is read, so neither an invalid key
+	// nor a valid one later in the body gets the oversized payload decoded.
+	for _, body := range []string{
+		fmt.Sprintf(`{"orbit_node_key":"bogus","install_uuid":"u","install_script_output":%q}`, bigOutput),
+		fmt.Sprintf(`{"install_uuid":"u","install_script_output":%q,"orbit_node_key":%q}`, bigOutput, *host.OrbitNodeKey),
+		fmt.Sprintf(`{"Alt":%q,"orbit_node_key":%q}`, bigOutput, *host.OrbitNodeKey),
+	} {
+		res := s.DoRawNoAuth("POST", "/api/fleet/orbit/software_install/result", []byte(body), http.StatusUnauthorized)
+		res.Body.Close()
+	}
+
+	// With a valid key first, the body is decoded and its size limit applies.
+	body := fmt.Sprintf(`{"orbit_node_key":%q,"install_uuid":"u","install_script_output":%q}`, *host.OrbitNodeKey, bigOutput)
+	res := s.DoRawNoAuth("POST", "/api/fleet/orbit/software_install/result", []byte(body), http.StatusRequestEntityTooLarge)
+	res.Body.Close()
+
+	// Request shapes sent by fleetd still authenticate.
+	var cfg fleet.OrbitConfig
+	s.DoJSON("POST", "/api/fleet/orbit/config", json.RawMessage(fmt.Sprintf(`{"orbit_node_key":%q}`, *host.OrbitNodeKey)), http.StatusOK, &cfg)
+	s.Do("POST", "/api/fleet/orbit/software_install/details",
+		json.RawMessage(fmt.Sprintf(`{"orbot_node_key":%q,"install_uuid":"no-such-install"}`, *host.OrbitNodeKey)), http.StatusNotFound)
 }
