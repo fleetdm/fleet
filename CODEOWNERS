@@ -109,6 +109,9 @@ go.mod @fleetdm/go
 # « docs/mdm-commands.yml: auto-approvers (mikermcneil, noahtalerman) are configured in website/config/custom.js (githubRepoMaintainersByPath).
 #   This entry intentionally has no owners, so no one is a required reviewer and /docs above doesn't apply.
 /docs/mdm-commands.yml
+# « docs/integrations.yml: DRI (allenhouchins) and maintainers are configured in website/config/custom.js.
+#   This entry intentionally has no owners, so no one is a required reviewer and /docs above doesn't apply.
+/docs/integrations.yml
 # « Configuration and REST API docs: no required reviewer, so anyone at Fleet can approve.
 #   noahtalerman (interim API design DRI) is auto-requested for review via githubRepoDRIByPath in website/config/custom.js.
 /docs/Configuration
