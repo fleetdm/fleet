@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.0.33",
+      "version": "2.0.34",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'AutoHotkey' AND publisher = 'AutoHotkey Foundation LLC';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'AutoHotkey' AND publisher = 'AutoHotkey Foundation LLC' AND version_compare(version, '2.0.33') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'AutoHotkey' AND publisher = 'AutoHotkey Foundation LLC' AND version_compare(version, '2.0.34') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('autohotkey.exe','autohotkey64.exe','autohotkey32.exe','autohotkey64_uia.exe','autohotkey32_uia.exe','autohotkeyux.exe','autohotkeyu64.exe','autohotkeyu32.exe','autohotkeya32.exe','autohotkeyu64_uia.exe','autohotkeyu32_uia.exe','autohotkeya32_uia.exe'));"
       },
-      "installer_url": "https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.33/AutoHotkey_2.0.33_setup.exe",
+      "installer_url": "https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.34/AutoHotkey_2.0.34_setup.exe",
       "install_script_ref": "2fa23b57",
       "uninstall_script_ref": "7e9e7f50",
-      "sha256": "1c732251b7fa979f243b49223c1fbde510ebce4c2ec54e0f85fb1625368095d8",
+      "sha256": "80fef4ecee94f04942445292c4d44089fd0a02810d7e33158b893027cdafd31a",
       "default_categories": [
         "Developer tools"
       ]

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.1.1",
+      "version": "3.2.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'ch.protonmail.drive';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'ch.protonmail.drive' AND version_compare(bundle_short_version, '3.1.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'ch.protonmail.drive' AND version_compare(bundle_short_version, '3.2.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'ch.protonmail.drive' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://proton.me/download/drive/macos/3.1.1/ProtonDrive-3.1.1.dmg",
+      "installer_url": "https://proton.me/download/drive/macos/3.2.0/ProtonDrive-3.2.0.dmg",
       "install_script_ref": "21d0a40d",
       "uninstall_script_ref": "19d7311b",
-      "sha256": "d8e234fc08d6c39bc7482fe0717c7a611f7e57e013e00930ce80b810681a5005",
+      "sha256": "aa8b13c9b4085e90106017b55dd0195073961fc01b2ffe58b308820327a9818c",
       "default_categories": [
         "Productivity"
       ]
