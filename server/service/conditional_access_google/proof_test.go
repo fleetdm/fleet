@@ -2,12 +2,16 @@ package conditional_access_google
 
 import (
 	"crypto/rsa"
+	"encoding/base64"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
+	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/cryptoutil"
+	"github.com/fleetdm/fleet/v4/server/outboundauth"
+	"github.com/fleetdm/fleet/v4/server/outboundauth/outboundauthtest"
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2/google"
@@ -89,4 +93,73 @@ func TestSignDevicesProofRefusesUnusableInput(t *testing.T) {
 			require.NotContains(t, err.Error(), keyLine)
 		})
 	}
+}
+
+// TestSignDevicesProofWithIdentity checks that a bound profile's proof has the claims a key's proof has, with the profile's service account as iss, and no sub without an admin email, and that the profile signs it.
+func TestSignDevicesProofWithIdentity(t *testing.T) {
+	key := testKey(t)
+	keyProof, err := SignDevicesProof(marshalKey(t, key), "admin@example.com", "n0nce")
+	require.NoError(t, err)
+	_, keyClaims := verifyProof(t, key, keyProof)
+
+	profile := &staticProfile{}
+	before := time.Now().Unix()
+	proof, err := SignDevicesProofWithIdentity(t.Context(), profile, "admin@example.com", "n0nce")
+	require.NoError(t, err)
+	require.Len(t, profile.signed, 1)
+	require.Empty(t, profile.requests, "signing needs no token")
+	claims := profile.signed[0]
+	require.Equal(t, profile.Principal(), claims["iss"])
+	require.Equal(t, "admin@example.com", claims["sub"])
+	for _, name := range []string{"scope", "aud", "jti"} {
+		require.Equal(t, keyClaims[name], claims[name], name)
+	}
+	iat, exp := claims["iat"].(int64), claims["exp"].(int64)
+	require.GreaterOrEqual(t, iat, before-10)
+	require.LessOrEqual(t, iat, time.Now().Unix()-10)
+	require.Equal(t, int64(120), exp-iat)
+	require.Len(t, claims, len(keyClaims))
+	payload, err := base64.RawURLEncoding.DecodeString(strings.Split(proof, ".")[1])
+	require.NoError(t, err)
+	require.Contains(t, string(payload), `"sub":"admin@example.com"`)
+
+	// Without an admin email, the service account asks for a token as itself.
+	_, err = SignDevicesProofWithIdentity(t.Context(), profile, "", "n0nce")
+	require.NoError(t, err)
+	require.Len(t, profile.signed, 2)
+	require.NotContains(t, profile.signed[1], "sub")
+	require.Len(t, profile.signed[1], len(keyClaims)-1)
+
+	_, err = SignDevicesProofWithIdentity(t.Context(), profile, "admin@example.com", "")
+	require.ErrorContains(t, err, "missing nonce")
+	require.Len(t, profile.signed, 2)
+}
+
+// TestSignDevicesProofWithOutboundIdentity checks that a bound profile has Google sign the proof with signJwt as its service account, the impersonated one with impersonate_service_account.
+func TestSignDevicesProofWithOutboundIdentity(t *testing.T) {
+	const shared = "fleet-shared@example-project.iam.gserviceaccount.com"
+	google := outboundauthtest.NewGoogleServer(t)
+	google.Grant(outboundauthtest.ServiceAccount, shared)
+	doc := strings.Replace(outboundauthtest.GoogleDocument(outboundauthtest.NewTokenDir(t).Path(), fleet.OutboundIdentityGoogleConditionalAccess),
+		"      service_account: "+outboundauthtest.ServiceAccount+"\n",
+		"      service_account: "+outboundauthtest.ServiceAccount+"\n      impersonate_service_account: "+shared+"\n", 1)
+	r, err := outboundauth.Load(t.Context(), "", doc, outboundauth.Options{HTTPClient: google.HTTPClient()})
+	require.NoError(t, err)
+	identity := r.Binding(fleet.OutboundIdentityGoogleConditionalAccess)
+	require.NotNil(t, identity)
+
+	proof, err := SignDevicesProofWithIdentity(t.Context(), identity, "admin@example.com", "n0nce")
+	require.NoError(t, err)
+	require.Len(t, strings.Split(proof, "."), 3)
+	require.Equal(t, []string{"sts", "generateAccessToken " + outboundauthtest.ServiceAccount, "signJwt " + shared + " as " + outboundauthtest.ServiceAccount}, google.Calls())
+	signed := google.Signed()
+	require.Len(t, signed, 1)
+	require.Equal(t, shared, signed[0].Iss)
+	require.Equal(t, "admin@example.com", signed[0].Sub)
+	require.Equal(t, DevicesReadOnlyScope, signed[0].Scope)
+	require.Equal(t, "n0nce", signed[0].Jti)
+
+	google.Fail("signJwt", 403, `{"error":{"code":403,"status":"PERMISSION_DENIED","message":"Permission 'iam.serviceAccounts.signJwt' denied"}}`)
+	_, err = SignDevicesProofWithIdentity(t.Context(), identity, "", "n0nce")
+	require.ErrorContains(t, err, "sign proof: outbound identity profile google: sign a JWT as the profile's service account")
 }

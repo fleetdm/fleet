@@ -1,11 +1,13 @@
 package conditional_access_google
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
+	"github.com/fleetdm/fleet/v4/server/outboundauth"
 	"github.com/golang-jwt/jwt/v4"
 	"google.golang.org/api/cloudidentity/v1"
 )
@@ -36,18 +38,7 @@ func SignDevicesProof(serviceAccountKey []byte, adminEmail, nonce string) (strin
 		return "", errors.New("sign proof: the service account key has no client_email")
 	}
 
-	issued := time.Now().Add(-proofBackdate)
-	// MapClaims keeps aud a single string: RegisteredClaims writes an array, which Google's
-	// token endpoint doesn't take.
-	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
-		"iss":   key.ClientEmail,
-		"sub":   adminEmail,
-		"scope": DevicesReadOnlyScope,
-		"aud":   tokenURL(dev_mode.Env(EndpointOverrideEnv)),
-		"iat":   issued.Unix(),
-		"exp":   issued.Add(proofLifetime).Unix(),
-		"jti":   nonce,
-	})
+	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, devicesProofClaims(key.ClientEmail, adminEmail, nonce))
 	if key.PrivateKeyID != "" {
 		tok.Header["kid"] = key.PrivateKeyID
 	}
@@ -56,4 +47,35 @@ func SignDevicesProof(serviceAccountKey []byte, adminEmail, nonce string) (strin
 		return "", fmt.Errorf("sign proof: %w", err)
 	}
 	return signed, nil
+}
+
+// SignDevicesProofWithIdentity signs the proof SignDevicesProof signs, as the service account of identity, the outbound_identity profile the integration is bound to, which has Google sign it, so no key is needed. Without adminEmail the proof has no sub: it asks for a token as the service account itself, without domain-wide delegation. The result is a credential: never log or store it.
+func SignDevicesProofWithIdentity(ctx context.Context, identity outboundauth.Profile, adminEmail, nonce string) (string, error) {
+	if nonce == "" {
+		return "", errors.New("sign proof: missing nonce")
+	}
+	signed, err := identity.SignJWT(ctx, devicesProofClaims(identity.Principal(), adminEmail, nonce))
+	if err != nil {
+		return "", fmt.Errorf("sign proof: %w", err)
+	}
+	return signed, nil
+}
+
+// devicesProofClaims are a proof's claims: a token request by the service account iss, for sub when it's set, with the read-only devices scope, which lives proofLifetime and carries the relay's nonce.
+func devicesProofClaims(iss, sub, nonce string) jwt.MapClaims {
+	issued := time.Now().Add(-proofBackdate)
+	// MapClaims keeps aud a single string: RegisteredClaims writes an array, which Google's
+	// token endpoint doesn't take.
+	claims := jwt.MapClaims{
+		"iss":   iss,
+		"scope": DevicesReadOnlyScope,
+		"aud":   tokenURL(dev_mode.Env(EndpointOverrideEnv)),
+		"iat":   issued.Unix(),
+		"exp":   issued.Add(proofLifetime).Unix(),
+		"jti":   nonce,
+	}
+	if sub != "" {
+		claims["sub"] = sub
+	}
+	return claims
 }

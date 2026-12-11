@@ -15,6 +15,8 @@ import (
 const (
 	// GoogleWorkspace is integrations.google_workspace, Google Workspace user and group sync (the Admin SDK Directory API).
 	GoogleWorkspace = "google_workspace"
+	// GoogleConditionalAccess is integrations.google_conditional_access, Google conditional access (the Cloud Identity Devices API).
+	GoogleConditionalAccess = "google_conditional_access"
 )
 
 // Request says what token an integration needs.
@@ -36,6 +38,8 @@ type Profile interface {
 	Principal() string
 	// TokenSource returns a token source for req. Without a subject, token sources for the same scopes share their cached token. ctx bounds the token source's requests and how long its Token waits, so get a token source for each use and don't keep it past ctx. A failure on this server, such as an unreadable token file, is an outboundauth.ConfigError.
 	TokenSource(ctx context.Context, req Request) (oauth2.TokenSource, error)
+	// SignJWT has the profile's identity sign a JWT with claims, without a private key on this server, for an integration that has to hand a JWT signed by its principal to someone else. For a google profile, Google signs it as the profile's service account with the IAM Credentials signJwt method, so the profile's credentials need iam.serviceAccounts.signJwt on it. ctx bounds the request. A failure on this server is an outboundauth.ConfigError.
+	SignJWT(ctx context.Context, claims map[string]any) (string, error)
 }
 
 // Info describes a bound integration, without anything secret.

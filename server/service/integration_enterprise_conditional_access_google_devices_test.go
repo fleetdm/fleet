@@ -44,7 +44,7 @@ func (s *integrationEnterpriseTestSuite) newGoogleDeviceTest() *googleDeviceTest
 	g.syncer = NewGoogleConditionalAccessSyncer(s.ds, &GoogleConditionalAccessClient{
 		Relay:         g.client,
 		CloudIdentity: g.client.cloudIdentity,
-	}, func(_ context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
+	}, nil, func(_ context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
 		require.Nil(g.t, user)
 		g.cronActivities = append(g.cronActivities, activity)
 		return nil

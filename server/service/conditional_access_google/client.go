@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/outboundauth"
 )
 
 // Relay registers this server with the relay on fleetdm.com. Customer IDs include the
@@ -61,4 +62,14 @@ type Credentials struct {
 	CustomerID string
 	// ReadOnly asks for the read-only devices scope, which SetClientState can't use.
 	ReadOnly bool
+	// Identity, when set, authenticates the calls instead of ServiceAccountKey: it's the outbound_identity profile the integration is bound to in the server configuration. With AdminEmail, its tokens are for that admin through domain-wide delegation, with Google signing the assertion as the profile's service account; without, they're the service account's own, which calls Google with its own Workspace admin role.
+	Identity outboundauth.Profile
+}
+
+// Scope is the OAuth scope the calls ask for: the read-only devices scope with ReadOnly, or else the devices scope.
+func (c Credentials) Scope() string {
+	if c.ReadOnly {
+		return DevicesReadOnlyScope
+	}
+	return DevicesScope
 }

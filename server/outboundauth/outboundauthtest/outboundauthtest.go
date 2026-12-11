@@ -140,6 +140,9 @@ type Claims struct {
 	Aud   string `json:"aud"`
 	Iat   int64  `json:"iat"`
 	Exp   int64  `json:"exp"`
+	Jti   string `json:"jti"`
+	// HasSub is whether the claims have a sub at all.
+	HasSub bool `json:"-"`
 }
 
 /*
@@ -568,11 +571,15 @@ func (f *Google) signJwt(w http.ResponseWriter, r *http.Request, email string) {
 	case claims.Iss != email:
 		writeJSON(w, http.StatusBadRequest, apiError("INVALID_ARGUMENT", "iss must be the service account"))
 	default:
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal([]byte(body.Payload), &fields)
+		_, claims.HasSub = fields["sub"]
 		f.mu.Lock()
 		f.signed = append(f.signed, claims)
 		f.mu.Unlock()
+		// Signed with RS256 and a Google-managed key, named by kid. The fake's signature is a placeholder nothing checks.
 		enc := base64.RawURLEncoding
-		jwt := enc.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`)) + "." + enc.EncodeToString([]byte(body.Payload)) + "."
+		jwt := enc.EncodeToString([]byte(`{"alg":"RS256","kid":"fake","typ":"JWT"}`)) + "." + enc.EncodeToString([]byte(body.Payload)) + "." + enc.EncodeToString([]byte("signature"))
 		writeJSON(w, http.StatusOK, map[string]string{"keyId": "fake", "signedJwt": jwt})
 	}
 }

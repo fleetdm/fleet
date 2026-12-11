@@ -15,6 +15,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/outboundauth"
 	"github.com/fleetdm/fleet/v4/server/service/conditional_access_google"
 )
 
@@ -79,9 +80,25 @@ func (svc *Service) ConnectGoogleConditionalAccess(ctx context.Context, customer
 
 	settings := fleet.GoogleConditionalAccessIntegration{CustomerID: customerID, AdminEmail: adminEmail}
 	invalid := &fleet.InvalidArgumentError{}
+	keyGiven := len(serviceAccountKey) > 0 && string(serviceAccountKey) != "null"
+	if identity := svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess); identity != nil {
+		settings.ValidateServerManaged(invalid)
+		if keyGiven {
+			invalid.Append("service_account_key", googleConditionalAccessManagedMessage(identity, "service_account_key"))
+		}
+		if invalid.HasErrors() {
+			return ctxerr.Wrap(ctx, invalid)
+		}
+		ctx = ctxdb.RequirePrimary(ctx, true)
+		appConfig, err := svc.ds.AppConfig(ctxdb.BypassCachedMysql(ctx, true))
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "load app config")
+		}
+		return svc.applyGoogleConditionalAccessSettings(ctx, appConfig, settings, nil, nil)
+	}
 	settings.Validate(invalid)
 	// The delegation check rejects any key Google can't use.
-	if len(serviceAccountKey) == 0 || string(serviceAccountKey) == "null" {
+	if !keyGiven {
 		invalid.Append("service_account_key", "service_account_key is required")
 	}
 	if invalid.HasErrors() {
@@ -103,6 +120,10 @@ func (svc *Service) ConnectGoogleConditionalAccess(ctx context.Context, customer
 	return svc.applyGoogleConditionalAccessSettings(ctx, appConfig, settings, serviceAccountKey, storedKey)
 }
 
+func googleConditionalAccessManagedMessage(identity outboundauth.Profile, field string) string {
+	return outboundauth.ManagedMessage(fleet.OutboundIdentityGoogleConditionalAccess, identity, "Google conditional access", field)
+}
+
 // applyGoogleConditionalAccessSettings connects the integration with settings and key,
 // calling Google and fleetdm.com only for what differs from the config and storedKey.
 func (svc *Service) applyGoogleConditionalAccessSettings(
@@ -114,7 +135,8 @@ func (svc *Service) applyGoogleConditionalAccessSettings(
 	}
 	// A registration is always for the customer the config names.
 	current := appConfig.Integrations.GoogleConditionalAccess
-	keyChanged := !sameGoogleServiceAccountKey(storedKey, key)
+	// A bound integration uses no key: it's left out of the comparison, and a stored one is kept as it is.
+	keyChanged := svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess) == nil && !sameGoogleServiceAccountKey(storedKey, key)
 	changed := keyChanged || current == nil || *current != settings
 	if !changed && existing != nil && existing.State == fleet.ConditionalAccessGoogleStateConnected {
 		return nil
@@ -239,6 +261,16 @@ func (svc *Service) UpdateGoogleConditionalAccess(ctx context.Context, customerI
 		settings.AdminEmail = *adminEmail
 	}
 	invalid := &fleet.InvalidArgumentError{}
+	if identity := svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess); identity != nil {
+		settings.ValidateServerManaged(invalid)
+		if len(serviceAccountKey) > 0 && string(serviceAccountKey) != "null" {
+			invalid.Append("service_account_key", googleConditionalAccessManagedMessage(identity, "service_account_key"))
+		}
+		if invalid.HasErrors() {
+			return ctxerr.Wrap(ctx, invalid)
+		}
+		return svc.applyGoogleConditionalAccessSettings(ctx, appConfig, settings, nil, nil)
+	}
 	settings.Validate(invalid)
 	if invalid.HasErrors() {
 		return ctxerr.Wrap(ctx, invalid)
@@ -285,7 +317,7 @@ func (svc *Service) GetGoogleConditionalAccess(ctx context.Context) (*fleet.Goog
 	if err != nil {
 		return nil, nil, ctxerr.Wrap(ctx, err, "load app config")
 	}
-	status := &fleet.ConditionalAccessGoogleStatus{}
+	status := &fleet.ConditionalAccessGoogleStatus{ManagedInServerConfig: svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess) != nil}
 	settings := appConfig.Integrations.GoogleConditionalAccess
 	// The connection state and the key only exist while the integration is configured.
 	if settings == nil {
@@ -540,6 +572,12 @@ func (svc *Service) planGoogleConditionalAccess(
 	if newKey == nil && connected {
 		return plan, nil
 	}
+	if svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess) != nil {
+		// The bound profile is the credential, so there's no key to store or require.
+		plan.action = googleConditionalAccessConnect
+		plan.retry = oldSettings != nil && *oldSettings == *settings
+		return plan, nil
+	}
 	key, err := svc.googleConditionalAccessKey(ctx)
 	if err != nil {
 		return nil, err
@@ -705,6 +743,10 @@ func (svc *Service) takeGoogleConditionalAccessKey(gca *fleet.GoogleConditionalA
 	if !key.Provided() {
 		return nil
 	}
+	if identity := svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess); identity != nil {
+		invalid.Append("integrations.google_conditional_access.api_key_json", googleConditionalAccessManagedMessage(identity, "api_key_json"))
+		return nil
+	}
 	if svc.config.Server.PrivateKey == "" || testSetEmptyPrivateKey {
 		invalid.Append("integrations.google_conditional_access.api_key_json", missingServerPrivateKeyMessage)
 	}
@@ -716,6 +758,17 @@ func (svc *Service) takeGoogleConditionalAccessKey(gca *fleet.GoogleConditionalA
 type GoogleConditionalAccessClient struct {
 	Relay         conditional_access_google.Relay
 	CloudIdentity conditional_access_google.CloudIdentityFactory
+}
+
+// googleConditionalAccessCredentials authenticate the Cloud Identity calls for settings as settings.AdminEmail: with identity, the outbound_identity profile the integration is bound to, or else with key (the stored service account key). A bound integration without an admin email calls Google as the profile's service account.
+func googleConditionalAccessCredentials(identity outboundauth.Profile, settings fleet.GoogleConditionalAccessIntegration, key []byte) conditional_access_google.Credentials {
+	creds := conditional_access_google.Credentials{CustomerID: settings.CustomerID, AdminEmail: settings.AdminEmail}
+	if identity == nil {
+		creds.ServiceAccountKey = key
+		return creds
+	}
+	creds.Identity = identity
+	return creds
 }
 
 // NewGoogleConditionalAccessClient accepts a plain HTTP relay in dev mode, for the
@@ -767,13 +820,17 @@ func googleConditionalAccessCustomerID(settings *fleet.GoogleConditionalAccessIn
 // checks that Google issues the read-only token a proof asks for, so a delegation without
 // that scope fails here with a clear message and nothing is sent to fleetdm.com.
 func (svc *Service) checkGoogleDelegation(ctx context.Context, settings fleet.GoogleConditionalAccessIntegration, key []byte, needsProof bool) error {
-	creds := conditional_access_google.Credentials{ServiceAccountKey: key, AdminEmail: settings.AdminEmail, CustomerID: settings.CustomerID}
+	creds := googleConditionalAccessCredentials(svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess), settings, key)
 	if err := svc.checkGoogleDelegationScope(ctx, creds, "Couldn't connect to Google: ", ""); err != nil || !needsProof {
 		return err
 	}
 	creds.ReadOnly = true
-	return svc.checkGoogleDelegationScope(ctx, creds, "Couldn't connect to Google with the read-only devices scope: ",
-		". Add "+conditional_access_google.DevicesReadOnlyScope+" to the service account's domain-wide delegation.")
+	suffix := ". Add " + conditional_access_google.DevicesReadOnlyScope + " to the service account's domain-wide delegation."
+	if creds.AdminEmail == "" {
+		// A bound service account without an admin email has no domain-wide delegation to add the scope to.
+		suffix = ""
+	}
+	return svc.checkGoogleDelegationScope(ctx, creds, "Couldn't connect to Google with the read-only devices scope: ", suffix)
 }
 
 func (svc *Service) checkGoogleDelegationScope(ctx context.Context, creds conditional_access_google.Credentials, prefix, suffix string) error {
@@ -840,11 +897,25 @@ var googleConditionalAccessRelayMessages = map[conditional_access_google.RelayEr
 	conditional_access_google.RelayErrorUnknownConnection: "The connection attempt expired. Try again.",
 }
 
+// googleConditionalAccessProofWithoutDelegationMessage is the admin's message when fleetdm.com refuses the proof of a bound service account without an admin email, which has no sub: fleetdm.com asks for one.
+const googleConditionalAccessProofWithoutDelegationMessage = "fleetdm.com doesn't yet accept a proof from a service account without domain-wide delegation, so Google conditional access can't connect until it does. To connect with domain-wide delegation instead, add an admin email."
+
+// googleConditionalAccessRelayAnswer is fleetdm.com's answer err with the message to show the admin instead of the one for its code. The answer, and so how the failure is recorded, is unchanged.
+type googleConditionalAccessRelayAnswer struct {
+	err     error
+	message string
+}
+
+func (e *googleConditionalAccessRelayAnswer) Error() string { return e.err.Error() }
+
+func (e *googleConditionalAccessRelayAnswer) Unwrap() error { return e.err }
+
 // registerGoogleConditionalAccess registers with fleetdm.com unless existing is already
 // registered, and saves the row. A connection an earlier attempt left unconfirmed is
 // confirmed if fleetdm.com completed it, and dropped otherwise. Each new connection signs
-// one proof with key. Callers must have run the delegation check and left any previous
-// customer, so existing is always for the customer of settings.
+// one proof with key, or as the service account of the outbound_identity profile the
+// integration is bound to. Callers must have run the delegation check and left any
+// previous customer, so existing is always for the customer of settings.
 func (svc *Service) registerGoogleConditionalAccess(
 	ctx context.Context, serverURL string, settings fleet.GoogleConditionalAccessIntegration, key []byte,
 	existing *fleet.ConditionalAccessGoogleIntegration,
@@ -889,7 +960,13 @@ func (svc *Service) registerGoogleConditionalAccess(
 		return ctxerr.Wrap(ctx, err, "save google conditional access integration")
 	}
 
-	proof, err := conditional_access_google.SignDevicesProof(key, settings.AdminEmail, conn.Nonce)
+	identity := svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess)
+	var proof string
+	if identity != nil {
+		proof, err = conditional_access_google.SignDevicesProofWithIdentity(ctx, identity, settings.AdminEmail, conn.Nonce)
+	} else {
+		proof, err = conditional_access_google.SignDevicesProof(key, settings.AdminEmail, conn.Nonce)
+	}
 	if err != nil {
 		reason := "Couldn't sign the proof for fleetdm.com: " + err.Error()
 		svc.recordGoogleConditionalAccessConnectionFailure(ctx, conn.FleetServerSecret,
@@ -897,6 +974,10 @@ func (svc *Service) registerGoogleConditionalAccess(
 		return ctxerr.Wrap(ctx, err, "sign proof for fleetdm.com")
 	}
 	if err := relay.FinishConnection(ctx, serverURL, settings.CustomerID, conn.FleetServerSecret, proof); err != nil {
+		if identity != nil && settings.AdminEmail == "" && conditional_access_google.RelayErrorCodeOf(err) == conditional_access_google.RelayErrorProofInvalid {
+			// The proof has no sub, which fleetdm.com refuses as invalid.
+			err = &googleConditionalAccessRelayAnswer{err: err, message: googleConditionalAccessProofWithoutDelegationMessage}
+		}
 		return svc.failGoogleConditionalAccessConnection(ctx, conn.FleetServerSecret, err)
 	}
 	return svc.promoteGoogleConditionalAccess(ctx, serverURL, settings.CustomerID, conn.FleetServerSecret)
@@ -979,7 +1060,9 @@ func (svc *Service) promoteGoogleConditionalAccess(ctx context.Context, serverUR
 func (svc *Service) failGoogleConditionalAccessConnection(ctx context.Context, unconfirmed string, err error) error {
 	code := conditional_access_google.RelayErrorCodeOf(err)
 	gwErr := newFleetdmRelayError("Couldn't register with fleetdm.com", err)
-	if msg, ok := googleConditionalAccessRelayMessages[code]; ok {
+	if answer, ok := errors.AsType[*googleConditionalAccessRelayAnswer](err); ok {
+		gwErr = fleet.NewBadGatewayError(answer.message, nil)
+	} else if msg, ok := googleConditionalAccessRelayMessages[code]; ok {
 		gwErr = fleet.NewBadGatewayError(msg, nil)
 	}
 	reason := gwErr.Error()

@@ -36,6 +36,7 @@ import (
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 	notifications_api "github.com/fleetdm/fleet/v4/server/notifications/api"
+	"github.com/fleetdm/fleet/v4/server/outboundauth"
 	"github.com/fleetdm/fleet/v4/server/policies"
 	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/fleetdm/fleet/v4/server/service/externalsvc"
@@ -3389,30 +3390,30 @@ func newAppStoreAppConfigurationReconcilerSchedule(
 
 func newGoogleConditionalAccessSchedule(
 	ctx context.Context, instanceID string, ds fleet.Datastore, clients *service.GoogleConditionalAccessClient,
-	newActivityFn fleet.NewActivityFunc, logger *slog.Logger,
+	identity outboundauth.Profile, newActivityFn fleet.NewActivityFunc, logger *slog.Logger,
 ) (*schedule.Schedule, error) {
-	return newGoogleConditionalAccessSyncerSchedule(ctx, instanceID, ds, clients, newActivityFn, logger,
+	return newGoogleConditionalAccessSyncerSchedule(ctx, instanceID, ds, clients, identity, newActivityFn, logger,
 		fleet.CronGoogleConditionalAccess, 5*time.Minute, "sync_google_conditional_access",
 		(*service.GoogleConditionalAccessSyncer).Sync)
 }
 
 func newGoogleConditionalAccessAndroidRetrySchedule(
 	ctx context.Context, instanceID string, ds fleet.Datastore, clients *service.GoogleConditionalAccessClient,
-	newActivityFn fleet.NewActivityFunc, logger *slog.Logger,
+	identity outboundauth.Profile, newActivityFn fleet.NewActivityFunc, logger *slog.Logger,
 ) (*schedule.Schedule, error) {
-	return newGoogleConditionalAccessSyncerSchedule(ctx, instanceID, ds, clients, newActivityFn, logger,
+	return newGoogleConditionalAccessSyncerSchedule(ctx, instanceID, ds, clients, identity, newActivityFn, logger,
 		fleet.CronGoogleConditionalAccessAndroidRetry, time.Hour, "retry_google_conditional_access_android_hosts",
 		(*service.GoogleConditionalAccessSyncer).RetryAndroidHosts)
 }
 
 func newGoogleConditionalAccessSyncerSchedule(
 	ctx context.Context, instanceID string, ds fleet.Datastore, clients *service.GoogleConditionalAccessClient,
-	newActivityFn fleet.NewActivityFunc, logger *slog.Logger,
+	identity outboundauth.Profile, newActivityFn fleet.NewActivityFunc, logger *slog.Logger,
 	name fleet.CronScheduleName, interval time.Duration, jobID string,
 	job func(*service.GoogleConditionalAccessSyncer, context.Context) error,
 ) (*schedule.Schedule, error) {
 	logger = logger.With("cron", string(name))
-	syncer := service.NewGoogleConditionalAccessSyncer(ds, clients, newActivityFn, logger)
+	syncer := service.NewGoogleConditionalAccessSyncer(ds, clients, identity, newActivityFn, logger)
 	return schedule.New(
 		ctx, string(name), instanceID, interval, ds, ds,
 		schedule.WithLogger(logger),

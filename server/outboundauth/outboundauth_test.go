@@ -2,6 +2,8 @@ package outboundauth_test
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -115,7 +117,7 @@ func TestParseRefuses(t *testing.T) {
 		{"user as service account", strings.Replace(valid, outboundauthtest.ServiceAccount, "admin@example.com", 1), "service_account must be a Google service account email"},
 		{"user to impersonate", profileDocument(fileSource, federatedGoogle+"      impersonate_service_account: admin@example.com\n"), "impersonate_service_account must be a Google service account email"},
 		{"impersonate itself", profileDocument(fileSource, federatedGoogle+"      impersonate_service_account: "+outboundauthtest.ServiceAccount+"\n"), "impersonate_service_account is the same as service_account"},
-		{"unknown binding", valid + "bindings:\n  google_calendar: google\n", "bindings.google_calendar: unknown integration; known ones are google_workspace"},
+		{"unknown binding", valid + "bindings:\n  google_calendar: google\n", "bindings.google_calendar: unknown integration; known ones are google_conditional_access, google_workspace"},
 		{"missing profile", valid + "bindings:\n  google_workspace: other\n", "bindings.google_workspace: no profile named \"other\""},
 	}
 	for _, c := range cases {
@@ -175,12 +177,14 @@ func TestBindings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, r.Binding(outboundauth.BindingGoogleWorkspace))
 
-	r, err = outboundauth.Load(ctx, "", outboundauthtest.GoogleDocument("/var/run/token", outboundauth.BindingGoogleWorkspace), outboundauth.Options{})
+	r, err = outboundauth.Load(ctx, "", outboundauthtest.GoogleDocument("/var/run/token", outboundauth.BindingGoogleWorkspace, outboundauth.BindingGoogleConditionalAccess), outboundauth.Options{})
 	require.NoError(t, err)
-	p := r.Binding(outboundauth.BindingGoogleWorkspace)
+	p := r.Binding(outboundauth.BindingGoogleConditionalAccess)
 	require.NotNil(t, p)
+	assert.Same(t, p, r.Binding(outboundauth.BindingGoogleWorkspace))
 	assert.Same(t, p, r.Profile("google"))
 	assert.Equal(t, []outboundauth.BindingInfo{
+		{Binding: "google_conditional_access", Profile: "google", Type: "google", Principal: outboundauthtest.ServiceAccount},
 		{Binding: "google_workspace", Profile: "google", Type: "google", Principal: outboundauthtest.ServiceAccount},
 	}, r.Bindings())
 
@@ -189,6 +193,7 @@ func TestBindings(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, r.Profile("google"))
 	assert.Nil(t, r.Binding(outboundauth.BindingGoogleWorkspace))
+	assert.Nil(t, r.Binding(outboundauth.BindingGoogleConditionalAccess))
 }
 
 // newFileProfile builds the registry of a document with a token file source against the Google fake, and returns its google profile.
@@ -599,6 +604,88 @@ func TestGoogleDelegationRefusals(t *testing.T) {
 			assert.Equal(t, c.status, retrieveErr.Response.StatusCode)
 		})
 	}
+}
+
+// TestGoogleSignJWT checks that a profile has Google sign a JWT as its service account with signJwt, authenticated by its hop, with the claims as given, and that a refusal keeps its status.
+func TestGoogleSignJWT(t *testing.T) {
+	claims := map[string]any{"iss": outboundauthtest.ServiceAccount, "scope": devicesScope, "aud": "https://oauth2.googleapis.com/token", "iat": 1000, "exp": 1120, "jti": "n0nce"}
+
+	t.Run("service account", func(t *testing.T) {
+		fake := outboundauthtest.NewGoogleServer(t)
+		p := load(t, fake, outboundauthtest.GoogleDocument(outboundauthtest.NewTokenDir(t).Path()))
+		signed, err := p.SignJWT(t.Context(), claims)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"sts", "signJwt " + outboundauthtest.ServiceAccount}, fake.Calls())
+		assert.Equal(t, []outboundauthtest.Claims{{
+			Iss: outboundauthtest.ServiceAccount, Scope: devicesScope, Aud: "https://oauth2.googleapis.com/token", Iat: 1000, Exp: 1120, Jti: "n0nce",
+		}}, fake.Signed())
+		parts := strings.Split(signed, ".")
+		require.Len(t, parts, 3)
+		payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+		require.NoError(t, err)
+		want, err := json.Marshal(claims)
+		require.NoError(t, err)
+		assert.JSONEq(t, string(want), string(payload))
+
+		// A token request afterwards shares the hop's exchange.
+		_, err = token(t, p, outboundauth.Request{Scopes: []string{devicesScope}, Subject: "admin@example.com"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"sts", "signJwt " + outboundauthtest.ServiceAccount, "signJwt " + outboundauthtest.ServiceAccount, "token"}, fake.Calls())
+	})
+
+	t.Run("second hop", func(t *testing.T) {
+		fake := outboundauthtest.NewGoogleServer(t)
+		fake.Grant(outboundauthtest.ServiceAccount, sharedServiceAccount)
+		p := load(t, fake, fmt.Sprintf(profileDocument("      type: file\n      file: %s\n", federatedGoogle+secondHop), outboundauthtest.NewTokenDir(t).Path()))
+		shared := map[string]any{"iss": sharedServiceAccount, "jti": "n0nce"}
+		_, err := p.SignJWT(t.Context(), shared)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"sts", "generateAccessToken " + outboundauthtest.ServiceAccount, "signJwt " + sharedServiceAccount + " as " + outboundauthtest.ServiceAccount}, fake.Calls())
+		require.Len(t, fake.Signed(), 1)
+		assert.Equal(t, sharedServiceAccount, fake.Signed()[0].Iss)
+		assert.False(t, fake.Signed()[0].HasSub)
+	})
+
+	t.Run("refused", func(t *testing.T) {
+		fake := outboundauthtest.NewGoogleServer(t)
+		fake.Fail("signJwt", http.StatusForbidden, `{"error":{"code":403,"status":"PERMISSION_DENIED","message":"Permission 'iam.serviceAccounts.signJwt' denied"}}`)
+		p := load(t, fake, outboundauthtest.GoogleDocument(outboundauthtest.NewTokenDir(t).Path()))
+		_, err := p.SignJWT(t.Context(), claims)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "outbound identity profile google: sign a JWT as the profile's service account: oauth2: \"PERMISSION_DENIED\"")
+		assert.NotContains(t, err.Error(), outboundauthtest.ServiceAccount)
+		retrieveErr, ok := errors.AsType[*oauth2.RetrieveError](err)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusForbidden, retrieveErr.Response.StatusCode)
+		_, isConfig := errors.AsType[*outboundauth.ConfigError](err)
+		assert.False(t, isConfig)
+	})
+
+	t.Run("hop refused", func(t *testing.T) {
+		fake := outboundauthtest.NewGoogleServer(t)
+		fake.Fail("sts", http.StatusBadRequest, `{"error":"invalid_grant","error_description":"refused"}`)
+		p := load(t, fake, outboundauthtest.GoogleDocument(outboundauthtest.NewTokenDir(t).Path()))
+		_, err := p.SignJWT(t.Context(), claims)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "outbound identity profile google: exchange the subject token at Google STS")
+		retrieveErr, ok := errors.AsType[*oauth2.RetrieveError](err)
+		require.True(t, ok)
+		assert.Equal(t, http.StatusBadRequest, retrieveErr.Response.StatusCode)
+		assert.Equal(t, []string{"sts"}, fake.Calls())
+	})
+
+	t.Run("default credentials without a service account", func(t *testing.T) {
+		outboundauthtest.UseMetadata(t)
+		fake := outboundauthtest.NewGoogleServer(t)
+		p := load(t, fake, profileDocument(googleDefaultSource, ""))
+		_, err := p.SignJWT(t.Context(), claims)
+		require.Error(t, err)
+		cfgErr, ok := errors.AsType[*outboundauth.ConfigError](err)
+		require.True(t, ok, "%v isn't a ConfigError", err)
+		assert.Equal(t, "google", cfgErr.Profile)
+		assert.Contains(t, err.Error(), "needs service_account")
+		assert.Empty(t, fake.Calls())
+	})
 }
 
 // TestGoogleSecondHop checks impersonate_service_account for each credential source type: the first service account impersonates the shared one, which the profile acts as, with or without a subject.

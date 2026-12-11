@@ -9,6 +9,8 @@ Package google is the google provider type of outbound identity: it turns the id
 
 - A token request with a subject is domain-wide delegation: the library calls signJwt to have Google sign a JWT assertion as the service account the Provider acts as, with sub set to the user, and exchanges the assertion at Google's OAuth 2.0 token endpoint. No private key leaves Google. Fleet doesn't gate it, Google does: the service account's client ID must be authorized for the scopes under domain-wide delegation in the Google Admin console, and the credentials before it need iam.serviceAccounts.signJwt on it. A request without a subject gets a token as the service account.
 
+- SignJWT has Google sign a JWT as the service account the Provider acts as, through signJwt in the same way, for an integration that has to hand a JWT signed by its service account to someone else.
+
 Every request to Google goes to Google's endpoints, which the server configuration can't change, through the configured HTTP client (tests redirect them with its transport). Only the metadata server is called with the library's own client. Google's refusals are *oauth2.RetrieveError with their HTTP status, and failures on this server (an unreadable token file, AWS or default credentials that can't be loaded or that the platform's credential endpoint refuses) are *LocalError. A network failure on the way to the platform's credential endpoint (the EKS Pod Identity agent, IMDS or the metadata server) isn't: it's returned as the libraries report it, as a failure on the way to Google is, since retrying can succeed with the same configuration.
 */
 package google
@@ -195,6 +197,90 @@ func (p *Provider) TokenSource(ctx context.Context, scopes []string, subject str
 		return nil, err
 	}
 	return &source{ctx: ctx, tp: tp, describe: p.describer(subject != "")}, nil
+}
+
+/*
+SignJWT has Google sign a JWT with claims as the service account the Provider acts as, with the IAM Credentials signJwt method, authenticated by the hop credentials, so no private key leaves Google. The credentials before that service account need iam.serviceAccounts.signJwt on it, as for domain-wide delegation. Google signs with RS256 and one of the service account's Google-managed keys, whose ID is the JWT's kid. ctx bounds the request and how long SignJWT waits for the hop's token, as for a token source.
+
+Google's refusals are *oauth2.RetrieveError with their HTTP status, as for a token.
+*/
+func (p *Provider) SignJWT(ctx context.Context, claims map[string]any) (string, error) {
+	target := p.ServiceAccount()
+	if target == "" {
+		return "", &LocalError{Err: errors.New("google: a JWT is signed as the profile's service account, so with default credentials it needs service_account")}
+	}
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		return "", fmt.Errorf("google: encode the JWT claims: %w", err)
+	}
+	body, err := json.Marshal(map[string]string{"payload": string(payload)})
+	if err != nil {
+		return "", fmt.Errorf("google: encode the signJwt request: %w", err)
+	}
+	p.mu.Lock()
+	hop, err := p.hopCredentials()
+	p.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	client, err := httptransport.NewClient(&httptransport.Options{Credentials: hop, BaseRoundTripper: p.client.Transport, Logger: discardLogger})
+	if err != nil {
+		return "", fmt.Errorf("google: %w", err)
+	}
+	client.Timeout = p.client.Timeout
+
+	rec := &refusal{}
+	ctx = context.WithValue(ctx, refusalKey{}, rec)
+	type result struct {
+		jwt string
+		err error
+	}
+	done := make(chan result, 1)
+	// As in source.Token, the hop's token is refreshed behind the library's lock, so SignJWT returns at ctx's end rather than waiting on another caller's request.
+	go func() {
+		signed, err := signJWT(ctx, client, target, body)
+		done <- result{jwt: signed, err: err}
+	}()
+	var r result
+	select {
+	case r = <-done:
+	case <-ctx.Done():
+		return "", fmt.Errorf("google: %w", context.Cause(ctx))
+	}
+	if r.err != nil {
+		if refused := rec.describe(p.describer(false)); refused != nil {
+			return "", refused
+		}
+		return "", r.err
+	}
+	return r.jwt, nil
+}
+
+// errRefused is a signJwt answer that isn't a success, which the refusal recorder has kept with its status.
+var errRefused = errors.New("google: signJwt refused")
+
+// signJWT calls the IAM Credentials signJwt method for target with client.
+func signJWT(ctx context.Context, client *http.Client, target string, body []byte) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, iamCredentialsURL+"/v1/projects/-/serviceAccounts/"+url.PathEscape(target)+":signJwt", bytes.NewReader(body))
+	if err != nil {
+		return "", fmt.Errorf("google: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("google: sign a JWT: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return "", errRefused
+	}
+	var answer struct {
+		SignedJWT string `json:"signedJwt"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&answer); err != nil || answer.SignedJWT == "" {
+		return "", errors.New("google: signJwt answered without a signed JWT")
+	}
+	return answer.SignedJWT, nil
 }
 
 // serviceAccountTokens gets tokens as the service account the Provider acts as. A federated Provider with one service account exchanges the subject token at STS and calls generateAccessToken for it, as an external_account credential configuration with service_account_impersonation_url does.
@@ -405,8 +491,10 @@ func (p *Provider) describer(delegated bool) func(*http.Request) string {
 			return "exchange the subject token at Google STS"
 		case strings.HasSuffix(req.URL.Path, ":generateAccessToken"):
 			return "get an access token as " + p.role(req)
-		case strings.HasSuffix(req.URL.Path, ":signJwt"):
+		case strings.HasSuffix(req.URL.Path, ":signJwt") && delegated:
 			return "sign the delegation assertion as " + p.role(req)
+		case strings.HasSuffix(req.URL.Path, ":signJwt"):
+			return "sign a JWT as " + p.role(req)
 		case req.URL.Host == "oauth2.googleapis.com" && delegated:
 			return "get a delegated access token for the user"
 		case p.cfg.DefaultCredentials:
@@ -456,12 +544,8 @@ func (s *source) Token() (*oauth2.Token, error) {
 		return nil, fmt.Errorf("google: %w", context.Cause(ctx))
 	}
 	if r.err != nil {
-		if req, claims, retrieveErr := rec.get(); retrieveErr != nil && req != nil {
-			step := s.describe(req)
-			if req.URL.Host == "sts.googleapis.com" && claims != "" {
-				step += " (" + claims + ")"
-			}
-			return nil, fmt.Errorf("%s: %w", step, retrieveErr)
+		if refused := rec.describe(s.describe); refused != nil {
+			return nil, refused
 		}
 		return nil, r.err
 	}
@@ -482,6 +566,19 @@ func (r *refusal) get() (*http.Request, string, *oauth2.RetrieveError) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.req, r.claims, r.err
+}
+
+// describe returns the recorded refusal, named by the step describe gives its request, with a refused subject token's claims, or nil when nothing was refused.
+func (r *refusal) describe(describe func(*http.Request) string) error {
+	req, claims, retrieveErr := r.get()
+	if retrieveErr == nil || req == nil {
+		return nil
+	}
+	step := describe(req)
+	if req.URL.Host == "sts.googleapis.com" && claims != "" {
+		step += " (" + claims + ")"
+	}
+	return fmt.Errorf("%s: %w", step, retrieveErr)
 }
 
 // refusalRecorder notes each error response in the refusal its request's context carries. Its body is cut to a few hundred bytes, so an error message stays readable.

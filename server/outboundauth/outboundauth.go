@@ -28,7 +28,8 @@ type (
 
 // Bindings are the integrations a profile can serve, by their name in the outbound_identity document's bindings.
 const (
-	BindingGoogleWorkspace = binding.GoogleWorkspace
+	BindingGoogleWorkspace         = binding.GoogleWorkspace
+	BindingGoogleConditionalAccess = binding.GoogleConditionalAccess
 )
 
 // ConfigError is a failure on this Fleet server rather than at the target: the token file is missing, empty or unreadable, or the AWS or Google default credentials can't be loaded or are refused by the platform's credential endpoint. Retrying won't help until the server's configuration or platform is fixed, so integrations report it as a configuration problem, not an outage. A network failure reaching the credential endpoint (a timeout, a refused or reset connection, a failed DNS lookup) isn't one: it's an outage, as a network failure reaching the target is.
@@ -46,7 +47,8 @@ func (e *ConfigError) Unwrap() error { return e.Err }
 
 // bindingTypes are the integrations a profile can serve, by their binding name, with the provider types each accepts.
 var bindingTypes = map[string][]string{
-	BindingGoogleWorkspace: {TypeGoogle},
+	BindingGoogleWorkspace:         {TypeGoogle},
+	BindingGoogleConditionalAccess: {TypeGoogle},
 }
 
 var _ binding.Registry = (*Registry)(nil)

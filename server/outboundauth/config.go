@@ -60,6 +60,7 @@ Document is the outbound_identity setting, version 1:
 	      service_account: fleet-directory@example.iam.gserviceaccount.com
 	bindings:
 	  google_workspace: google-workspace
+	  google_conditional_access: google-workspace
 
 Decoding is strict: an unknown field is an error.
 */
@@ -425,6 +426,14 @@ func (g *googleProfile) TokenSource(ctx context.Context, req Request) (oauth2.To
 		return nil, profileError(g.name, err)
 	}
 	return &profileTokenSource{profile: g.name, ts: ts}, nil
+}
+
+func (g *googleProfile) SignJWT(ctx context.Context, claims map[string]any) (string, error) {
+	signed, err := g.p.SignJWT(ctx, claims)
+	if err != nil {
+		return "", profileError(g.name, err)
+	}
+	return signed, nil
 }
 
 // profileTokenSource names the profile in every error, so an integration's error says which profile failed.

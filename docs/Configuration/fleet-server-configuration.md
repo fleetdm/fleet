@@ -4227,6 +4227,9 @@ Fleet can authenticate integrations to external APIs with an outbound identity, 
 An integration that isn't bound works as before, with the credential in its settings. A bound integration gets its tokens from the profile, and Fleet refuses its credential field through the API, the UI and GitOps, with an error naming the field, the binding and the profile. A key stored before the binding is kept but not used, so removing the binding goes back to it. `GET /api/v1/fleet/config` lists the bound integrations under `outbound_identity`. Bindings:
 
 - `google_workspace`: Google Workspace user and group sync. Fleet calls the Directory API as the profile's service account, which needs a Workspace admin role with Users > Read and Groups > Read. `api_key_json` is refused, and `impersonated_user_email` is optional and not used.
+- `google_conditional_access`: Google conditional access. `api_key_json` and `service_account_key` are refused, and no server private key is needed, since no key is stored. Unbound, the integration uses its stored service account key and `admin_email` as before. Bound, `admin_email` is optional and decides how Fleet calls the Cloud Identity Devices API and signs the proof that fleetdm.com checks when Fleet connects to a customer:
+  - With `admin_email`, Fleet uses domain-wide delegation as that admin, without a key: Google signs the delegation assertions and the proof as the profile's service account, with the IAM Credentials `signJwt` method. The service account's client ID needs a domain-wide delegation entry in the Google Admin console with both `https://www.googleapis.com/auth/cloud-identity.devices` and `https://www.googleapis.com/auth/cloud-identity.devices.readonly`, and the profile's credentials need `iam.serviceAccounts.signJwt` on the service account.
+  - Without `admin_email`, Fleet calls the API as the profile's service account, which needs a Workspace admin role with the device management privileges, and its proof names no user. fleetdm.com doesn't accept a proof without domain-wide delegation yet, so connecting to a customer fails with an error that says so, and works once fleetdm.com accepts it. A connection made before the binding is kept.
 
 Fleet checks the document when it starts, without making a request, and doesn't start if it's invalid. Decoding is strict: an unknown field is an error. A failure on the Fleet server, such as an unreadable token file or credentials the platform's chain can't load, is reported as a configuration problem, not as a Google outage. A network failure reaching the platform's credential endpoint (the EKS Pod Identity agent, EC2 instance metadata or the Google Cloud metadata server), such as a timeout or a refused connection, is treated as an outage instead, as a network failure reaching Google is.
 
@@ -4238,7 +4241,7 @@ A `google` profile gets access tokens as a Google service account. Its `credenti
 
 With `impersonate_service_account`, `service_account` impersonates a second service account, which the profile acts as. Several Fleet servers, each with its own `service_account`, can then share one account that holds the Workspace admin role; each `service_account` needs `iam.serviceAccounts.getAccessToken` on the shared account.
 
-A token request for a user is domain-wide delegation as that user, and one without a user gets a token as the profile's service account. Fleet has no setting for delegation because Google gates it: the service account's client ID must be authorized for the scopes under domain-wide delegation in the Google Admin console, and the credentials before it need `iam.serviceAccounts.signJwt` on it. The Google Workspace sync binding never asks for a user.
+A token request for a user is domain-wide delegation as that user, and one without a user gets a token as the profile's service account. Fleet has no setting for delegation because Google gates it: the service account's client ID must be authorized for the scopes under domain-wide delegation in the Google Admin console, and the credentials before it need `iam.serviceAccounts.signJwt` on it. The Google Workspace sync binding never asks for a user, and the conditional access binding asks for its `admin_email`, if set.
 
 ### outbound_identity_config_file
 
@@ -4283,6 +4286,7 @@ profiles:
       service_account: fleet-directory@example-project.iam.gserviceaccount.com  # optional: leave it out to act as the attached service account
 bindings:
   google_workspace: google-directory
+  google_conditional_access: google-aws
 ```
 
 ### outbound_identity_config

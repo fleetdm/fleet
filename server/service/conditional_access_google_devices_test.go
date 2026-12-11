@@ -123,6 +123,24 @@ func TestGoogleConditionalAccessDeviceRegistration(t *testing.T) {
 		require.Equal(t, managed, g.states)
 	})
 
+	t.Run("setting the ID is marked when the admin disconnects, with a client bound to the request", func(t *testing.T) {
+		g := newGoogleCADeviceTest(t)
+		g.relay.contextBoundClients = true
+		g.relay.setDev(func(d *googleDeviceMock) { d.deviceUsers = map[string][]string{"device-a": {name}} })
+		g.onStored = g.relay.disconnect
+		require.NoError(t, g.svc.SetHostGoogleDeviceID(g.ctx, g.host.ID, "device-a"))
+		require.Equal(t, setActivity, g.activities)
+		require.Equal(t, managed, g.states)
+	})
+
+	t.Run("a sign-in is marked when fleetdm.com disconnects, with a client bound to the request", func(t *testing.T) {
+		g := newGoogleCADeviceTest(t)
+		g.relay.contextBoundClients = true
+		g.onStored = g.relay.disconnect
+		require.Equal(t, fleet.GoogleConditionalAccessRegisterDone, signIn(t, g))
+		require.Equal(t, managed, g.states)
+	})
+
 	// The datastore here binds whatever it is given, as MySQL does when the stored ID is
 	// deleted between the service's read and its write.
 	t.Run("a different ID is refused before anything is bound", func(t *testing.T) {

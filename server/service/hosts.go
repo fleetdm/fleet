@@ -3088,6 +3088,13 @@ func (svc *Service) SetHostGoogleDeviceID(ctx context.Context, hostID uint, goog
 	if !changed {
 		return nil
 	}
+	// The marking goes on if the request ends, so it gets a client whose token source isn't tied to the request, as a sign-in does. On a failure the cron marks the names.
+	detached := context.WithoutCancel(ctx)
+	ci, err = svc.googleCloudIdentity(detached, active)
+	if err != nil {
+		svc.logger.ErrorContext(detached, "finish google device registration", "host_id", host.ID, "err", err)
+		ctxerr.Handle(detached, err)
+	}
 	return svc.finishGoogleDeviceRegistration(ctx, ci, host, names, authz.UserFromContext(ctx), fleet.ActivityTypeSetHostGoogleDeviceID{
 		HostID:          host.ID,
 		HostDisplayName: host.DisplayName(),
