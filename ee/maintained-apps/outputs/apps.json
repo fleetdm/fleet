@@ -37,6 +37,13 @@
       "description": "3DF Zephyr Free is the free edition of 3Dflow's photogrammetry software for reconstructing 3D models from photos."
     },
     {
+      "name": "3Dconnexion 3DxWare 10",
+      "slug": "3dxware-10/windows",
+      "platform": "windows",
+      "unique_identifier": "3Dconnexion 3DxWare 10",
+      "description": "3Dconnexion 3DxWare 10 is the driver and configuration software for 3Dconnexion 3D mice and keyboards."
+    },
+    {
       "name": "4K Slideshow Maker",
       "slug": "4k-slideshow-maker/darwin",
       "platform": "darwin",
@@ -226,11 +233,25 @@
       "description": "Advanced Installer is a Windows Installer packaging tool for building MSI, MSIX, and App-V packages."
     },
     {
+      "name": "Advanced IP Scanner",
+      "slug": "advanced-ip-scanner/windows",
+      "platform": "windows",
+      "unique_identifier": "Advanced IP Scanner",
+      "description": "Advanced IP Scanner is a network scanner that finds devices on a local network."
+    },
+    {
       "name": "Advanced Renamer",
       "slug": "advanced-renamer/darwin",
       "platform": "darwin",
       "unique_identifier": "com.HulubuluSoftware.AdvancedRenamer",
       "description": "Advanced Renamer is a batch file renaming utility."
+    },
+    {
+      "name": "Affinity (ARM64)",
+      "slug": "affinity-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Affinity",
+      "description": "Affinity (ARM64) is the native ARM64 build of Affinity, an image editing and design software."
     },
     {
       "name": "Affinity Designer 2",
@@ -308,6 +329,13 @@
       "platform": "darwin",
       "unique_identifier": "codes.rambo.AirBuddy",
       "description": "AirBuddy is an AirPods companion app."
+    },
+    {
+      "name": "Aircall Workspace",
+      "slug": "aircall-workspace/windows",
+      "platform": "windows",
+      "unique_identifier": "Aircall Workspace",
+      "description": "Aircall Workspace is a cloud phone and contact center workspace for sales and support teams."
     },
     {
       "name": "Aircall",
@@ -422,13 +450,6 @@
       "description": "alfaview is a GDPR-compliant video conferencing application."
     },
     {
-      "name": "Alloy",
-      "slug": "alloy/darwin",
-      "platform": "darwin",
-      "unique_identifier": "org.alloytools.alloy",
-      "description": "Alloy is a programming language for software modelling."
-    },
-    {
       "name": "Allway Sync",
       "slug": "allway-sync/windows",
       "platform": "windows",
@@ -453,7 +474,7 @@
       "name": "Amadeus Pro",
       "slug": "amadeus-pro/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.HairerSoft.AmadeusPro",
+      "unique_identifier": "com.HairerSoft.AmadeusPro3",
       "description": "Amadeus Pro is a multi-purpose audio recorder, editor, and converter."
     },
     {
@@ -476,6 +497,13 @@
       "platform": "windows",
       "unique_identifier": "Amazon Chime",
       "description": "Amazon Chime is a communications service that lets you meet, chat, and place business calls inside and outside your organization."
+    },
+    {
+      "name": "Amazon CloudWatch Agent",
+      "slug": "amazon-cloudwatch-agent/windows",
+      "platform": "windows",
+      "unique_identifier": "Amazon CloudWatch Agent",
+      "description": "Amazon CloudWatch Agent is a service that collects system metrics and logs from servers and sends them to Amazon CloudWatch."
     },
     {
       "name": "Amazon Corretto 11",
@@ -598,10 +626,10 @@
     },
     {
       "name": "Angry IP Scanner",
-      "slug": "angry-ip-scanner/darwin",
-      "platform": "darwin",
-      "unique_identifier": "net.azib.ipscan",
-      "description": "Angry IP Scanner is a network scanner."
+      "slug": "angry-ip-scanner/windows",
+      "platform": "windows",
+      "unique_identifier": "Angry IP Scanner",
+      "description": "Angry IP Scanner is an open-source scanner for IP addresses and ports."
     },
     {
       "name": "Anka",
@@ -723,13 +751,6 @@
       "description": "AppCleaner is an application uninstaller."
     },
     {
-      "name": "Appium Inspector GUI",
-      "slug": "appium-inspector/darwin",
-      "platform": "darwin",
-      "unique_identifier": "io.appium.inspector",
-      "description": "Appium Inspector GUI is a GUI inspector for mobile apps."
-    },
-    {
       "name": "Applite",
       "slug": "applite/darwin",
       "platform": "darwin",
@@ -742,6 +763,13 @@
       "platform": "windows",
       "unique_identifier": "Aptakube",
       "description": "Aptakube is a modern, lightweight, multi-cluster Kubernetes graphical user interface."
+    },
+    {
+      "name": "Arc (ARM64)",
+      "slug": "arc-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Arc",
+      "description": "Arc (ARM64) is the native ARM64 build of Arc, a productivity-focused browser."
     },
     {
       "name": "Arc",
@@ -810,7 +838,7 @@
       "name": "Audacity",
       "slug": "audacity/darwin",
       "platform": "darwin",
-      "unique_identifier": "org.audacityteam.audacity",
+      "unique_identifier": "org.audacityteam.audacity4",
       "description": "Audacity is a multi-track audio editor and recorder."
     },
     {
@@ -833,6 +861,13 @@
       "platform": "windows",
       "unique_identifier": "Audiveris",
       "description": "Audiveris is an open-source optical music recognition application that converts sheet music images into digital MusicXML scores."
+    },
+    {
+      "name": "AutoHotkey",
+      "slug": "autohotkey/windows",
+      "platform": "windows",
+      "unique_identifier": "AutoHotkey",
+      "description": "AutoHotkey is a scripting language for automating tasks and creating hotkeys on Windows."
     },
     {
       "name": "Autopsy",
@@ -889,6 +924,13 @@
       "platform": "windows",
       "unique_identifier": "Session Manager Plugin",
       "description": "AWS Session Manager Plugin lets the AWS CLI start and end sessions to managed instances."
+    },
+    {
+      "name": "AWS Client VPN (ARM64)",
+      "slug": "aws-vpn-client-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "AWS VPN Client",
+      "description": "AWS Client VPN (ARM64) is the native ARM64 build of AWS Client VPN, a managed client-based VPN service to securely access AWS resources."
     },
     {
       "name": "AWS Client VPN",
@@ -961,18 +1003,18 @@
       "description": "Badgeify is a tool to add apps to the menu bar."
     },
     {
-      "name": "balenaEtcher",
+      "name": "Etcher",
       "slug": "balenaetcher/darwin",
       "platform": "darwin",
       "unique_identifier": "io.balena.etcher",
-      "description": "balenaEtcher is a tool to flash OS images to SD cards & USB drives."
+      "description": "Etcher is a tool to flash OS images to SD cards & USB drives."
     },
     {
-      "name": "balenaEtcher",
+      "name": "Etcher",
       "slug": "balenaetcher/windows",
       "platform": "windows",
       "unique_identifier": "balenaEtcher",
-      "description": "balenaEtcher is a tool to flash OS images to SD cards & USB drives."
+      "description": "Etcher is a tool to flash OS images to SD cards & USB drives."
     },
     {
       "name": "Balsamiq Wireframes",
@@ -987,6 +1029,20 @@
       "platform": "darwin",
       "unique_identifier": "com.bambulab.bambu-studio",
       "description": "Bambu Studio is a 3D model slicing application for 3D printers, maintained by Bambu Lab."
+    },
+    {
+      "name": "Bambu Studio",
+      "slug": "bambu-studio/windows",
+      "platform": "windows",
+      "unique_identifier": "Bambu Studio",
+      "description": "Bambu Studio is a 3D model slicing application for 3D printers, maintained by Bambu Lab."
+    },
+    {
+      "name": "Bandicam",
+      "slug": "bandicam/windows",
+      "platform": "windows",
+      "unique_identifier": "Bandicam",
+      "description": "Bandicam is a screen recorder for capturing the screen, games, and video devices."
     },
     {
       "name": "BandiView",
@@ -1034,7 +1090,7 @@
       "name": "Beaver Notes",
       "slug": "beaver-notes/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.danielerolli.beaver-notes",
+      "unique_identifier": "com.beavernotes.beaver-notes",
       "description": "Beaver Notes is a privacy-focused note-taking app."
     },
     {
@@ -1132,7 +1188,7 @@
       "name": "Biscuit",
       "slug": "biscuit/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.eatbiscuit.biscuit",
+      "unique_identifier": "com.eatbiscult.biscult",
       "description": "Biscuit is a browser to organise apps."
     },
     {
@@ -1146,7 +1202,7 @@
       "name": "BitBox",
       "slug": "bitbox/darwin",
       "platform": "darwin",
-      "unique_identifier": "ch.shiftcrypto.BitBoxApp",
+      "unique_identifier": "ch.shiftcrypto.wallet",
       "description": "BitBox is a companion app for the Swiss-made BitBox hardware wallet."
     },
     {
@@ -1171,6 +1227,13 @@
       "description": "Bitwarden is an open-source password management service."
     },
     {
+      "name": "Bitwig Studio (ARM64)",
+      "slug": "bitwig-studio-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Bitwig Studio",
+      "description": "Bitwig Studio (ARM64) is the native ARM64 build of Bitwig Studio, a digital audio workstation."
+    },
+    {
       "name": "Bitwig Studio",
       "slug": "bitwig-studio/darwin",
       "platform": "darwin",
@@ -1190,6 +1253,13 @@
       "platform": "windows",
       "unique_identifier": "BleachBit",
       "description": "BleachBit is a free utility for cleaning disk space and protecting privacy."
+    },
+    {
+      "name": "Blender (ARM64)",
+      "slug": "blender-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Blender",
+      "description": "Blender (ARM64) is the native ARM64 build of Blender, a 3D creation suite."
     },
     {
       "name": "Blender",
@@ -1260,6 +1330,13 @@
       "platform": "darwin",
       "unique_identifier": "com.bome.network",
       "description": "Bome Network is a tool to create MIDI connections between computers."
+    },
+    {
+      "name": "Bonjour",
+      "slug": "bonjour/windows",
+      "platform": "windows",
+      "unique_identifier": "Bonjour",
+      "description": "Bonjour is Apple's zero-configuration networking service for discovering printers and shared services on a local network."
     },
     {
       "name": "Boom 3D",
@@ -1377,21 +1454,21 @@
       "name": "Burp Suite Community Edition",
       "slug": "burp-suite-community/windows",
       "platform": "windows",
-      "unique_identifier": "Burp Suite Community Edition 2026.3.3",
+      "unique_identifier": "Burp Suite",
       "description": "Burp Suite is a web security testing toolkit."
     },
     {
       "name": "Burp Suite Professional",
       "slug": "burp-suite-professional/windows",
       "platform": "windows",
-      "unique_identifier": "Burp Suite Professional",
+      "unique_identifier": "Burp Suite",
       "description": "Burp Suite Professional is a toolkit for web application security testing."
     },
     {
       "name": "Burp Suite Community Edition",
       "slug": "burp-suite/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.install4j.9806-1938-4586-6531.70",
+      "unique_identifier": "com.install4j.6592-1155-2163-3973.70",
       "description": "Burp Suite is a web security testing toolkit."
     },
     {
@@ -1528,6 +1605,20 @@
       "description": "Cardhop is a contacts manager."
     },
     {
+      "name": "Cato Client",
+      "slug": "cato-client/windows",
+      "platform": "windows",
+      "unique_identifier": "Cato Client",
+      "description": "Cato Client is a zero trust network access (ZTNA) and VPN client that connects devices to the Cato SASE Cloud."
+    },
+    {
+      "name": "Cato Enterprise Browser",
+      "slug": "cato-enterprise-browser/windows",
+      "platform": "windows",
+      "unique_identifier": "Cato Browser",
+      "description": "Cato Enterprise Browser is a Chromium-based browser that secures access to business applications through the Cato SASE Cloud."
+    },
+    {
       "name": "Cavalry",
       "slug": "cavalry/darwin",
       "platform": "darwin",
@@ -1535,25 +1626,11 @@
       "description": "Cavalry is a motion design and animation app."
     },
     {
-      "name": "CellProfiler",
-      "slug": "cellprofiler/darwin",
-      "platform": "darwin",
-      "unique_identifier": "org.cellprofiler.CellProfiler",
-      "description": "CellProfiler is an open-source application for biological image analysis."
-    },
-    {
       "name": "Certify The Web",
       "slug": "certify-the-web/windows",
       "platform": "windows",
       "unique_identifier": "Certify Certificate Manager",
       "description": "Certify The Web is a certificate manager for requesting and auto-renewing free SSL/TLS certificates on Windows servers."
-    },
-    {
-      "name": "Chalk",
-      "slug": "chalk/darwin",
-      "platform": "darwin",
-      "unique_identifier": "fr.chachatelier.pierre.Chalk",
-      "description": "Chalk is a calculator software."
     },
     {
       "name": "Charles",
@@ -1577,6 +1654,13 @@
       "description": "Chatbox is a desktop client for working with multiple AI models."
     },
     {
+      "name": "ChatGPT Desktop (ARM64)",
+      "slug": "chatgpt-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "ChatGPT",
+      "description": "ChatGPT Desktop (ARM64) is the native ARM64 build of ChatGPT Desktop, OpenAI's official desktop app for ChatGPT and Codex on Windows, providing AI-powered conversations, coding help, and assistance."
+    },
+    {
       "name": "ChatGPT Atlas",
       "slug": "chatgpt-atlas/darwin",
       "platform": "darwin",
@@ -1589,6 +1673,13 @@
       "platform": "darwin",
       "unique_identifier": "com.openai.chat",
       "description": "ChatGPT Desktop is OpenAI's official ChatGPT desktop app for macOS, providing seamless access to AI-powered conversations and assistance."
+    },
+    {
+      "name": "ChatGPT Desktop",
+      "slug": "chatgpt/windows",
+      "platform": "windows",
+      "unique_identifier": "ChatGPT",
+      "description": "ChatGPT Desktop is OpenAI's official desktop app for ChatGPT and Codex on Windows, providing AI-powered conversations, coding help, and assistance."
     },
     {
       "name": "ChatWise",
@@ -1682,11 +1773,32 @@
       "description": "Cisco Webex Recorder and Player plays Webex .wrf meeting recordings."
     },
     {
+      "name": "Citrix Workspace LTSR",
+      "slug": "citrix-workspace-ltsr/windows",
+      "platform": "windows",
+      "unique_identifier": "Citrix Workspace",
+      "description": "Citrix Workspace LTSR is the long-term servicing release of Citrix's unified workspace client, delivering secure access to virtual apps, desktops, and content."
+    },
+    {
       "name": "Citrix Workspace",
       "slug": "citrix-workspace/darwin",
       "platform": "darwin",
       "unique_identifier": "com.citrix.receiver.nomas",
       "description": "Citrix Workspace is a managed desktop virtualization solution that delivers secure access to information, apps, and content."
+    },
+    {
+      "name": "Citrix Workspace",
+      "slug": "citrix-workspace/windows",
+      "platform": "windows",
+      "unique_identifier": "Citrix Workspace",
+      "description": "Citrix Workspace is a managed desktop virtualization solution that delivers secure access to information, apps, and content."
+    },
+    {
+      "name": "Claude (ARM64)",
+      "slug": "claude-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Claude",
+      "description": "Claude (ARM64) is the native ARM64 build of Anthropic's official Claude AI desktop app."
     },
     {
       "name": "Claude DevTools",
@@ -1727,7 +1839,7 @@
       "name": "CleanShot X",
       "slug": "cleanshot/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.getcleanshot.app",
+      "unique_identifier": "pl.maketheweb.cleanshotx",
       "description": "CleanShot X is a screen capturing tool."
     },
     {
@@ -1776,7 +1888,7 @@
       "name": "ClipBook",
       "slug": "clipbook/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.ikryanov.clipbook",
+      "unique_identifier": "com.ikryanov.clipbook.v2",
       "description": "ClipBook is a clipboard history app."
     },
     {
@@ -1850,6 +1962,13 @@
       "description": "Eltima CloudMounter is a mounts cloud storages as local discs."
     },
     {
+      "name": "CMake (ARM64)",
+      "slug": "cmake-app-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "CMake",
+      "description": "CMake (ARM64) is the native ARM64 build of CMake, a family of tools to build, test and package software."
+    },
+    {
       "name": "CMake",
       "slug": "cmake-app/darwin",
       "platform": "darwin",
@@ -1864,6 +1983,13 @@
       "description": "CMake is a family of tools to build, test and package software."
     },
     {
+      "name": "CMTrace Open",
+      "slug": "cmtrace-open/windows",
+      "platform": "windows",
+      "unique_identifier": "CMTrace Open",
+      "description": "CMTrace Open is an open-source log viewer for Configuration Manager and Intune log files."
+    },
+    {
       "name": "cmux",
       "slug": "cmux/darwin",
       "platform": "darwin",
@@ -1874,7 +2000,7 @@
       "name": "coconutBattery",
       "slug": "coconutbattery/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.coconut-flavour.coconutBattery-Menu",
+      "unique_identifier": "com.coconut-flavour.coconutBattery",
       "description": "coconutBattery is a tool to show live information about the batteries in various devices."
     },
     {
@@ -1979,7 +2105,7 @@
       "name": "Bitfocus Companion",
       "slug": "companion/darwin",
       "platform": "darwin",
-      "unique_identifier": "companion.bitfocus.no",
+      "unique_identifier": "test-companion.bitfocus.no",
       "description": "Bitfocus Companion is a streamdeck extension and emulation software."
     },
     {
@@ -2004,10 +2130,17 @@
       "description": "Copilot is a tool to track and budget money."
     },
     {
+      "name": "CopyQ",
+      "slug": "copyq/windows",
+      "platform": "windows",
+      "unique_identifier": "CopyQ",
+      "description": "CopyQ is a clipboard manager with searchable and editable history."
+    },
+    {
       "name": "Cork",
       "slug": "cork/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.davidbures.cork",
+      "unique_identifier": "eu.davidbures.cork",
       "description": "Cork is a GUI companion app for Homebrew."
     },
     {
@@ -2102,6 +2235,13 @@
       "description": "Cryptomator is a multi-platform client-side cloud file encryption tool."
     },
     {
+      "name": "CrystalDiskInfo",
+      "slug": "crystaldiskinfo/windows",
+      "platform": "windows",
+      "unique_identifier": "CrystalDiskInfo",
+      "description": "CrystalDiskInfo is a disk health utility that monitors S.M.A.R.T. status and drive temperature."
+    },
+    {
       "name": "CrystalDiskMark",
       "slug": "crystaldiskmark/windows",
       "platform": "windows",
@@ -2123,18 +2263,25 @@
       "description": "Cube Browser is Rystad Energy’s client for querying and analyzing its energy data cubes."
     },
     {
-      "name": "Cursor",
+      "name": "Grok Build (ARM64)",
+      "slug": "cursor-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Grok Build",
+      "description": "Grok Build (ARM64) is the native ARM64 build of Grok Build (formerly Cursor), an AI code editor with context-aware code suggestions, explanations, and refactors."
+    },
+    {
+      "name": "Grok Build",
       "slug": "cursor/darwin",
       "platform": "darwin",
       "unique_identifier": "com.todesktop.230313mzl4w4u92",
-      "description": "Cursor AI boosts your coding productivity by giving smart, context-aware code suggestions, quick explanations, and easy refactors - all inside your editor."
+      "description": "Grok Build (formerly Cursor) boosts your coding productivity by giving smart, context-aware code suggestions, quick explanations, and easy refactors - all inside your editor."
     },
     {
-      "name": "Cursor",
+      "name": "Grok Build",
       "slug": "cursor/windows",
       "platform": "windows",
-      "unique_identifier": "Cursor",
-      "description": "Cursor AI boosts your coding productivity by giving smart, context-aware code suggestions, quick explanations, and easy refactors - all inside your editor."
+      "unique_identifier": "Grok Build",
+      "description": "Grok Build (formerly Cursor) boosts your coding productivity by giving smart, context-aware code suggestions, quick explanations, and easy refactors - all inside your editor."
     },
     {
       "name": "CursorSense",
@@ -2156,6 +2303,13 @@
       "platform": "darwin",
       "unique_identifier": "com.houdah.CustomShortcuts",
       "description": "CustomShortcuts is a tool to customise menu item keyboard shortcuts."
+    },
+    {
+      "name": "Cyberduck CLI (ARM64)",
+      "slug": "cyberduck-cli-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Cyberduck CLI",
+      "description": "Cyberduck CLI (ARM64) is the native ARM64 build of Cyberduck CLI, a command-line file transfer tool for cloud storage and servers."
     },
     {
       "name": "Cyberduck CLI",
@@ -2235,6 +2389,13 @@
       "description": "Dash is an API documentation browser and code snippet manager."
     },
     {
+      "name": "Datadog Agent",
+      "slug": "datadog-agent/windows",
+      "platform": "windows",
+      "unique_identifier": "Datadog Agent",
+      "description": "Datadog Agent collects metrics, logs, and traces from hosts and sends them to Datadog for monitoring."
+    },
+    {
       "name": "Dataflare",
       "slug": "dataflare/darwin",
       "platform": "darwin",
@@ -2291,10 +2452,17 @@
       "description": "Dayflow is a tool to generate a timeline of your day, automatically."
     },
     {
+      "name": "DB Browser for SQLite (ARM64)",
+      "slug": "db-browser-for-sqlite-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "DB Browser for SQLite",
+      "description": "DB Browser for SQLite (ARM64) is the native ARM64 build of DB Browser for SQLite, a high quality, visual, open source tool designed for people who want to create, search, and edit SQLite or SQLCipher databases."
+    },
+    {
       "name": "DB Browser for SQLite",
       "slug": "db-browser-for-sqlite/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.sqlitebrowser.sqlitebrowser",
+      "unique_identifier": "net.sourceforge.sqlitebrowser",
       "description": "DB Browser for SQLite is a high quality, visual, open source tool designed for people who want to create, search, and edit SQLite or SQLCipher databases."
     },
     {
@@ -2452,6 +2620,13 @@
       "description": "Descript is an audio and video editor."
     },
     {
+      "name": "Deskflow",
+      "slug": "deskflow/windows",
+      "platform": "windows",
+      "unique_identifier": "Deskflow",
+      "description": "Deskflow is a free and open-source keyboard and mouse sharing app that lets you control multiple computers with one set of input devices."
+    },
+    {
       "name": "DeskPad",
       "slug": "deskpad/darwin",
       "platform": "darwin",
@@ -2470,6 +2645,13 @@
       "slug": "devin-desktop/darwin",
       "platform": "darwin",
       "unique_identifier": "com.exafunction.windsurf",
+      "description": "Devin Desktop is an agentic IDE with an AI agent command center, formerly known as Windsurf."
+    },
+    {
+      "name": "Devin Desktop",
+      "slug": "devin-desktop/windows",
+      "platform": "windows",
+      "unique_identifier": "Devin",
       "description": "Devin Desktop is an agentic IDE with an AI agent command center, formerly known as Windsurf."
     },
     {
@@ -2579,10 +2761,10 @@
     },
     {
       "name": "digiKam",
-      "slug": "digikam/darwin",
-      "platform": "darwin",
-      "unique_identifier": "org.digiKam",
-      "description": "digiKam is a digital photo manager."
+      "slug": "digikam/windows",
+      "platform": "windows",
+      "unique_identifier": "digiKam",
+      "description": "digiKam is an open-source app for organizing, editing, and sharing photos."
     },
     {
       "name": "digiSeal Reader",
@@ -2616,7 +2798,7 @@
       "name": "Disk Drill",
       "slug": "disk-drill/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.cleverfiles.DiskDrill-setapp",
+      "unique_identifier": "com.cleverfiles.DiskDrill",
       "description": "Disk Drill is a data recovery software."
     },
     {
@@ -2634,6 +2816,13 @@
       "description": "Drivers for DisplayLink docks, adapters and monitors."
     },
     {
+      "name": "dnGrep (ARM64)",
+      "slug": "dngrep-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "dnGrep",
+      "description": "dnGrep (ARM64) is the native ARM64 build of dnGrep, a search tool for finding text across files with regex, XPath, and phonetic matching."
+    },
+    {
       "name": "dnGrep",
       "slug": "dngrep/windows",
       "platform": "windows",
@@ -2646,6 +2835,13 @@
       "platform": "darwin",
       "unique_identifier": "com.ethanbills.DockDoor",
       "description": "DockDoor is a window peeking utility app."
+    },
+    {
+      "name": "Docker Desktop (ARM64)",
+      "slug": "docker-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Docker Desktop",
+      "description": "Docker Desktop (ARM64) is the native ARM64 build of Docker Desktop, an environment for building, sharing, and running containerized applications and microservices."
     },
     {
       "name": "Docker Desktop",
@@ -2679,8 +2875,15 @@
       "name": "DockView",
       "slug": "dockview/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.sergey-gerasimenko.DockView",
+      "unique_identifier": "com.macplus-software.com.DockView-2",
       "description": "DockView is a utility to preview application windows in the dock."
+    },
+    {
+      "name": "Caffeine (Dominic Rodemer)",
+      "slug": "domzilla-caffeine/darwin",
+      "platform": "darwin",
+      "unique_identifier": "net.domzilla.caffeine",
+      "description": "Caffeine is a menu bar utility that keeps the Mac awake on demand."
     },
     {
       "name": "Dot",
@@ -2704,6 +2907,13 @@
       "description": "dotTrace is a performance profiler for .NET applications."
     },
     {
+      "name": "Double Commander",
+      "slug": "double-commander/windows",
+      "platform": "windows",
+      "unique_identifier": "Double Commander",
+      "description": "Double Commander is a free and open-source, cross-platform file manager with two side-by-side panels."
+    },
+    {
       "name": "Doughnut",
       "slug": "doughnut/darwin",
       "platform": "darwin",
@@ -2721,7 +2931,7 @@
       "name": "Draftable Desktop",
       "slug": "draftable-desktop/windows",
       "platform": "windows",
-      "unique_identifier": "Draftable Desktop",
+      "unique_identifier": "Draftable Compare",
       "description": "Draftable Desktop compares documents (PDF, Word, PowerPoint) and highlights changes, offline."
     },
     {
@@ -2760,6 +2970,13 @@
       "description": "dRofus is a planning and data-management tool for building and construction projects."
     },
     {
+      "name": "Dropbox (ARM64)",
+      "slug": "dropbox-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Dropbox",
+      "description": "Dropbox (ARM64) is the native ARM64 build of Dropbox, a client for the Dropbox cloud storage service."
+    },
+    {
       "name": "Dropbox",
       "slug": "dropbox/darwin",
       "platform": "darwin",
@@ -2791,7 +3008,7 @@
       "name": "Dropshare",
       "slug": "dropshare/darwin",
       "platform": "darwin",
-      "unique_identifier": "net.mkswap.Dropshare6",
+      "unique_identifier": "net.mkswap.Dropshare5",
       "description": "Dropshare is a file sharing solution."
     },
     {
@@ -2805,7 +3022,7 @@
       "name": "Druva inSync",
       "slug": "druva-insync/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.druva.inSyncClient",
+      "unique_identifier": "com.druva.inSync",
       "description": "Druva inSync is a cloud-based product that protects endpoint data."
     },
     {
@@ -2819,7 +3036,7 @@
       "name": "Druva inSync (GovCloud)",
       "slug": "druva-insync@govcloud/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.druva.inSyncClient",
+      "unique_identifier": "com.druva.inSync",
       "description": "Druva inSync (GovCloud) is the Druva GovCloud release of the inSync endpoint data protection client."
     },
     {
@@ -2849,13 +3066,6 @@
       "platform": "windows",
       "unique_identifier": "Duo Desktop",
       "description": "Duo Desktop is an app that checks the health and security posture of macOS, Windows, and Linux devices at every login."
-    },
-    {
-      "name": "dupeGuru",
-      "slug": "dupeguru/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.hardcoded-software.dupeguru",
-      "description": "dupeGuru is a finds duplicate files in a computer system."
     },
     {
       "name": "dupeGuru",
@@ -2970,6 +3180,13 @@
       "description": "Eclipse Temurin JRE 8 is the free, open-source OpenJDK 8 Java runtime from the Eclipse Adoptium project."
     },
     {
+      "name": "eDrawings",
+      "slug": "edrawings/windows",
+      "platform": "windows",
+      "unique_identifier": "eDrawings",
+      "description": "eDrawings is a free viewer from SOLIDWORKS for opening, measuring, and marking up 3D models and 2D drawings, including SOLIDWORKS, DWG, and DXF files."
+    },
+    {
       "name": "Egnyte WebEdit",
       "slug": "egnyte-webedit/windows",
       "platform": "windows",
@@ -3001,7 +3218,7 @@
       "name": "Electrum",
       "slug": "electrum/darwin",
       "platform": "darwin",
-      "unique_identifier": "org.org.pythonmac.unspecified.Electrum",
+      "unique_identifier": "Electrum",
       "description": "Electrum is a bitcoin thin client."
     },
     {
@@ -3038,6 +3255,13 @@
       "platform": "darwin",
       "unique_identifier": "com.elgato.CameraHub",
       "description": "Elgato Camera Hub is an elgato FACECAM configuration tool."
+    },
+    {
+      "name": "Elgato Camera Hub",
+      "slug": "elgato-camera-hub/windows",
+      "platform": "windows",
+      "unique_identifier": "Elgato Camera Hub",
+      "description": "Elgato Camera Hub is an app for configuring Elgato webcams and camera settings."
     },
     {
       "name": "Elgato Capture Device Utility",
@@ -3085,14 +3309,14 @@
       "name": "Elgato Wave Link",
       "slug": "elgato-wave-link/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.elgato.WaveLink",
+      "unique_identifier": "com.elgato.WaveLink3",
       "description": "Elgato Wave Link is a software custom-built for content creation."
     },
     {
       "name": "Elmedia Player",
       "slug": "elmedia-player/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.Eltima.ElmediaPlayer.LSSharedFileList",
+      "unique_identifier": "com.Eltima.ElmediaPlayer",
       "description": "Elmedia Player is a video and audio player."
     },
     {
@@ -3120,7 +3344,7 @@
       "name": "Enpass",
       "slug": "enpass/darwin",
       "platform": "darwin",
-      "unique_identifier": "in.sinew.Enpass-Desktop",
+      "unique_identifier": "in.sinew.Enpass-Desktop.App",
       "description": "Enpass is a password and credentials manager."
     },
     {
@@ -3180,11 +3404,11 @@
       "description": "Evernote is a note-taking app for capturing notes, tasks, and schedules in one place."
     },
     {
-      "name": "ExifCleaner",
-      "slug": "exifcleaner/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.exifcleaner",
-      "description": "ExifCleaner is a metadata cleaner."
+      "name": "Everything",
+      "slug": "everything/windows",
+      "platform": "windows",
+      "unique_identifier": "Everything",
+      "description": "Everything is a search engine that finds files and folders by name instantly."
     },
     {
       "name": "ExifRenamer",
@@ -3197,7 +3421,7 @@
       "name": "ExpressVPN",
       "slug": "expressvpn/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.expressvpn.ExpressVPN",
+      "unique_identifier": "com.express.vpn",
       "description": "ExpressVPN is a VPN client for secure internet access and private browsing."
     },
     {
@@ -3211,15 +3435,8 @@
       "name": "Fantastical",
       "slug": "fantastical/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.flexibits.fantastical",
+      "unique_identifier": "com.flexibits.fantastical2.mac",
       "description": "Fantastical is a calendar software."
-    },
-    {
-      "name": "far2l",
-      "slug": "far2l/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.far2l",
-      "description": "far2l is a unix fork of FAR Manager v2."
     },
     {
       "name": "Farrago",
@@ -3267,7 +3484,7 @@
       "name": "Ferdium",
       "slug": "ferdium/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.ferdium.ferdium-app",
+      "unique_identifier": "org.ferdium.ferdium-app",
       "description": "Ferdium is a multi-platform multi-messaging app."
     },
     {
@@ -3276,6 +3493,13 @@
       "platform": "darwin",
       "unique_identifier": "com.fetchsoftworks.Fetch",
       "description": "Fetch is a file transfer client."
+    },
+    {
+      "name": "Fiddler Everywhere",
+      "slug": "fiddler-everywhere/windows",
+      "platform": "windows",
+      "unique_identifier": "Fiddler Everywhere",
+      "description": "Fiddler Everywhere is a web debugging proxy for inspecting and modifying HTTP traffic."
     },
     {
       "name": "Figma",
@@ -3348,6 +3572,13 @@
       "description": "Firefly Shimmer is an official wallet for IOTA."
     },
     {
+      "name": "Mozilla Firefox (ARM64)",
+      "slug": "firefox-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Mozilla Firefox (AArch64 en-US)",
+      "description": "Mozilla Firefox (ARM64) is the native ARM64 build of Firefox, a powerful, open-source web browser built for speed, privacy, and customization."
+    },
+    {
       "name": "Mozilla Firefox",
       "slug": "firefox/darwin",
       "platform": "darwin",
@@ -3381,6 +3612,13 @@
       "platform": "windows",
       "unique_identifier": "Firefox Developer Edition (x64 en-US)",
       "description": "Mozilla Firefox Developer Edition is the version of the Firefox web browser made for web developers, with cutting-edge features and built-in developer tools."
+    },
+    {
+      "name": "Mozilla Firefox ESR (ARM64)",
+      "slug": "firefox@esr-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Mozilla Firefox ESR (AArch64 en-US)",
+      "description": "Mozilla Firefox ESR (ARM64) is the native ARM64 build of Firefox ESR, the Extended Support Release of the Firefox web browser."
     },
     {
       "name": "Mozilla Firefox ESR",
@@ -3425,6 +3663,13 @@
       "description": "Fission is an audio editor."
     },
     {
+      "name": "Flameshot",
+      "slug": "flameshot/windows",
+      "platform": "windows",
+      "unique_identifier": "Flameshot",
+      "description": "Flameshot is a free and open-source screenshot tool with built-in annotation and editing."
+    },
+    {
       "name": "Fleet Desktop",
       "slug": "fleet-desktop/darwin",
       "platform": "darwin",
@@ -3451,6 +3696,13 @@
       "platform": "darwin",
       "unique_identifier": "com.fluidapp.Fluid2",
       "description": "Fluid is a tool to turn a website into a desktop app."
+    },
+    {
+      "name": "FluidVoice",
+      "slug": "fluidvoice/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.FluidApp.app",
+      "description": "FluidVoice is an offline voice-to-text dictation app with AI enhancement."
     },
     {
       "name": "f.lux",
@@ -3493,6 +3745,13 @@
       "platform": "darwin",
       "unique_identifier": "com.fontlab.fontlab8",
       "description": "Fontlab is a professional font editor."
+    },
+    {
+      "name": "foobar2000",
+      "slug": "foobar2000/windows",
+      "platform": "windows",
+      "unique_identifier": "foobar2000",
+      "description": "foobar2000 is a lightweight, customizable audio player."
     },
     {
       "name": "Forecast",
@@ -3586,10 +3845,24 @@
       "description": "FreeFileSync is a folder comparison and synchronization software."
     },
     {
+      "name": "Freelens",
+      "slug": "freelens/windows",
+      "platform": "windows",
+      "unique_identifier": "Freelens",
+      "description": "Freelens is an open-source desktop app for managing Kubernetes clusters."
+    },
+    {
       "name": "Front",
       "slug": "front/darwin",
       "platform": "darwin",
       "unique_identifier": "com.frontapp.Front",
+      "description": "Front is a customer communication platform."
+    },
+    {
+      "name": "Front",
+      "slug": "front/windows",
+      "platform": "windows",
+      "unique_identifier": "Front",
       "description": "Front is a customer communication platform."
     },
     {
@@ -3612,6 +3885,13 @@
       "platform": "windows",
       "unique_identifier": "Galaxy Modeler",
       "description": "Galaxy Modeler is a visual schema design tool for GraphQL data modeling."
+    },
+    {
+      "name": "GanttProject",
+      "slug": "ganttproject/windows",
+      "platform": "windows",
+      "unique_identifier": "GanttProject",
+      "description": "GanttProject is a free and open-source project scheduling and management app that builds Gantt charts and resource load charts."
     },
     {
       "name": "Garmin BaseCamp",
@@ -3666,7 +3946,7 @@
       "name": "Geekbench",
       "slug": "geekbench/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.primatelabs.Geekbench6",
+      "unique_identifier": "com.primatelabs.parkdale",
       "description": "Geekbench is a tool to measure the computer system's performance."
     },
     {
@@ -3722,7 +4002,7 @@
       "name": "GIMP",
       "slug": "gimp/darwin",
       "platform": "darwin",
-      "unique_identifier": "org.gimp.gimp-3.0",
+      "unique_identifier": "org.gimp.gimp",
       "description": "GIMP is a free and open-source image editor."
     },
     {
@@ -3731,6 +4011,20 @@
       "platform": "windows",
       "unique_identifier": "GIMP 3.0.8-2",
       "description": "GIMP is a free and open-source image editor."
+    },
+    {
+      "name": "Git (ARM64)",
+      "slug": "git-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Git",
+      "description": "Git (ARM64) is the native ARM64 build of Git, a free and open source distributed version control system."
+    },
+    {
+      "name": "Git Extensions (ARM64)",
+      "slug": "git-extensions-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Git Extensions",
+      "description": "Git Extensions (ARM64) is the native ARM64 build of Git Extensions, a graphical user interface for Git that integrates with Windows Explorer and Visual Studio."
     },
     {
       "name": "Git Extensions",
@@ -3754,10 +4048,31 @@
       "description": "GitFinder is a git client with Finder integration."
     },
     {
+      "name": "GitHub CLI",
+      "slug": "github-cli/windows",
+      "platform": "windows",
+      "unique_identifier": "GitHub CLI",
+      "description": "GitHub CLI is a command-line tool that brings pull requests, issues, and other GitHub features to the terminal."
+    },
+    {
+      "name": "GitHub Copilot (ARM64)",
+      "slug": "github-copilot-app-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "GitHub Copilot",
+      "description": "GitHub Copilot (ARM64) is the native ARM64 build of GitHub Copilot, a native desktop app for working with the GitHub Copilot AI coding agent."
+    },
+    {
       "name": "GitHub Copilot",
       "slug": "github-copilot-app/darwin",
       "platform": "darwin",
       "unique_identifier": "com.github.githubapp",
+      "description": "GitHub Copilot is a native desktop app for working with the GitHub Copilot AI coding agent."
+    },
+    {
+      "name": "GitHub Copilot",
+      "slug": "github-copilot-app/windows",
+      "platform": "windows",
+      "unique_identifier": "GitHub Copilot",
       "description": "GitHub Copilot is a native desktop app for working with the GitHub Copilot AI coding agent."
     },
     {
@@ -3766,6 +4081,13 @@
       "platform": "darwin",
       "unique_identifier": "com.github.CopilotForXcode",
       "description": "GitHub Copilot for Xcode is a xcode extension for GitHub Copilot."
+    },
+    {
+      "name": "GitHub Desktop (ARM64)",
+      "slug": "github-desktop-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "GitHub Desktop",
+      "description": "GitHub Desktop (ARM64) is the native ARM64 build of GitHub Desktop, a desktop client for GitHub repositories."
     },
     {
       "name": "GitHub Desktop",
@@ -3810,10 +4132,24 @@
       "description": "GitUp is a git interface focused on visual interaction."
     },
     {
+      "name": "Glean",
+      "slug": "glean/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.glean.desktop",
+      "description": "Glean is a workplace search and AI assistant that finds information across company apps."
+    },
+    {
+      "name": "GLPI Agent",
+      "slug": "glpi-agent/windows",
+      "platform": "windows",
+      "unique_identifier": "GLPI Agent",
+      "description": "GLPI Agent is an inventory and deployment agent for the GLPI IT asset management platform."
+    },
+    {
       "name": "Glyphs",
       "slug": "glyphs/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.GeorgSeifert.Glyphs3",
+      "unique_identifier": "com.GeorgSeifert.Glyphs4",
       "description": "Glyphs is a font editor."
     },
     {
@@ -3822,6 +4158,13 @@
       "platform": "windows",
       "unique_identifier": "GNU Privacy Guard",
       "description": "GNU Privacy Guard is an implementation of the OpenPGP standard for encrypting and signing data and communications."
+    },
+    {
+      "name": "Go (ARM64)",
+      "slug": "go-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Go Programming Language",
+      "description": "Go (ARM64) is the native ARM64 build of Go, an open-source programming language for building secure, scalable systems."
     },
     {
       "name": "Go",
@@ -3862,7 +4205,7 @@
       "name": "GOG Galaxy",
       "slug": "gog-galaxy/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.gog.galaxy.cef.renderer",
+      "unique_identifier": "com.gog.galaxy",
       "description": "GOG Galaxy is a game client."
     },
     {
@@ -3890,7 +4233,7 @@
       "name": "GoldenDict-ng",
       "slug": "goldendict-ng/windows",
       "platform": "windows",
-      "unique_identifier": "GoldenDict-ng",
+      "unique_identifier": "goldendict-ng",
       "description": "GoldenDict-ng is an open-source dictionary lookup program supporting multiple dictionary formats."
     },
     {
@@ -3906,6 +4249,13 @@
       "platform": "windows",
       "unique_identifier": "Google Ads Editor",
       "description": "Google Ads Editor is a free application for managing Google Ads campaigns."
+    },
+    {
+      "name": "Google Chrome (ARM64)",
+      "slug": "google-chrome-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Google Chrome",
+      "description": "Google Chrome (ARM64) is the native ARM64 build of Google Chrome, a fast, reliable web browser built for performance and compatibility across platforms."
     },
     {
       "name": "Google Chrome",
@@ -3946,7 +4296,7 @@
       "name": "Google Earth Pro",
       "slug": "google-earth-pro/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.google.GoogleEarthUpdateHelper",
+      "unique_identifier": "com.Google.GoogleEarthPro",
       "description": "Google Earth Pro is a virtual globe."
     },
     {
@@ -4000,13 +4350,6 @@
     },
     {
       "name": "gPodder",
-      "slug": "gpodder/darwin",
-      "platform": "darwin",
-      "unique_identifier": "org.gpodder.gpodder",
-      "description": "gPodder is a podcast client."
-    },
-    {
-      "name": "gPodder",
       "slug": "gpodder/windows",
       "platform": "windows",
       "unique_identifier": "gPodder",
@@ -4055,6 +4398,13 @@
       "description": "Graphviz is open-source graph visualization software for representing structural information as diagrams."
     },
     {
+      "name": "Greenfoot",
+      "slug": "greenfoot/windows",
+      "platform": "windows",
+      "unique_identifier": "Greenfoot",
+      "description": "Greenfoot is an educational environment for learning Java by building games and simulations."
+    },
+    {
       "name": "grepWin",
       "slug": "grepwin/windows",
       "platform": "windows",
@@ -4097,6 +4447,13 @@
       "description": "Groove OmniDialer is an outbound sales dialer for making and managing calls."
     },
     {
+      "name": "gsudo",
+      "slug": "gsudo/windows",
+      "platform": "windows",
+      "unique_identifier": "gsudo",
+      "description": "gsudo is a sudo equivalent for Windows that runs commands with elevated permissions."
+    },
+    {
       "name": "Nota Gyazo GIF",
       "slug": "gyazo/darwin",
       "platform": "darwin",
@@ -4132,6 +4489,13 @@
       "description": "Handy is a speech to text application."
     },
     {
+      "name": "Handy",
+      "slug": "handy/windows",
+      "platform": "windows",
+      "unique_identifier": "Handy",
+      "description": "Handy is a speech to text application."
+    },
+    {
       "name": "Harmony SASE",
       "slug": "harmony-sase/darwin",
       "platform": "darwin",
@@ -4153,6 +4517,13 @@
       "description": "HazeOver is a windows manager and desktop organiser."
     },
     {
+      "name": "Headlamp",
+      "slug": "headlamp/windows",
+      "platform": "windows",
+      "unique_identifier": "Headlamp (Machine)",
+      "description": "Headlamp is an extensible Kubernetes web UI for viewing and managing clusters."
+    },
+    {
       "name": "HeidiSQL",
       "slug": "heidisql/windows",
       "platform": "windows",
@@ -4160,11 +4531,11 @@
       "description": "HeidiSQL is a lightweight client for managing MariaDB, MySQL, SQL Server, PostgreSQL, and SQLite databases."
     },
     {
-      "name": "Helium",
-      "slug": "helium/darwin",
+      "name": "Herdr",
+      "slug": "herdr/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.koushikdutta.Helium",
-      "description": "Helium is a macOS application."
+      "unique_identifier": "dev.herdr.app",
+      "description": "Herdr is a desktop app for running terminals and coding agents."
     },
     {
       "name": "Hex Fiend",
@@ -4237,6 +4608,20 @@
       "description": "Homerow is a keyboard shortcuts for every button on your screen."
     },
     {
+      "name": "Hoppscotch",
+      "slug": "hoppscotch/darwin",
+      "platform": "darwin",
+      "unique_identifier": "io.hoppscotch.desktop",
+      "description": "Hoppscotch is an open source API development and testing client."
+    },
+    {
+      "name": "Hoppscotch",
+      "slug": "hoppscotch/windows",
+      "platform": "windows",
+      "unique_identifier": "Hoppscotch",
+      "description": "Hoppscotch is an open source API development and testing client."
+    },
+    {
       "name": "Hot",
       "slug": "hot/darwin",
       "platform": "darwin",
@@ -4272,6 +4657,13 @@
       "description": "Hubstaff is a work time tracker."
     },
     {
+      "name": "Hubstaff",
+      "slug": "hubstaff/windows",
+      "platform": "windows",
+      "unique_identifier": "Hubstaff",
+      "description": "Hubstaff is a work time tracker."
+    },
+    {
       "name": "HWMonitor",
       "slug": "hwmonitor/windows",
       "platform": "windows",
@@ -4291,13 +4683,6 @@
       "platform": "darwin",
       "unique_identifier": "com.knollsoft.Hyperkey",
       "description": "Hyperkey is a tool to convert your caps lock key or any of your modifier keys to the hyper key."
-    },
-    {
-      "name": "i1Profiler",
-      "slug": "i1profiler/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.x-rite.i1Profiler",
-      "description": "i1Profiler is an automation and creative controls for photographers and designers."
     },
     {
       "name": "IBM Notifier",
@@ -4373,7 +4758,7 @@
       "name": "IconJar",
       "slug": "iconjar/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.iconjar.iconjar",
+      "unique_identifier": "com.iconjar.iconjar2",
       "description": "IconJar is an icon organiser."
     },
     {
@@ -4396,6 +4781,13 @@
       "platform": "darwin",
       "unique_identifier": "com.colliderli.iina",
       "description": "IINA is a modern, free and open-source media player for macOS."
+    },
+    {
+      "name": "ImageGlass (ARM64)",
+      "slug": "imageglass-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "ImageGlass",
+      "description": "ImageGlass (ARM64) is the native ARM64 build of ImageGlass, a lightweight, open-source image viewer that supports over 80 image formats."
     },
     {
       "name": "ImageGlass",
@@ -4445,13 +4837,6 @@
       "platform": "windows",
       "unique_identifier": "iMazing",
       "description": "iMazing is an iPhone management application."
-    },
-    {
-      "name": "ImHex",
-      "slug": "imhex/darwin",
-      "platform": "darwin",
-      "unique_identifier": "net.WerWolv.ImHex",
-      "description": "ImHex is a hex editor for reverse engineers."
     },
     {
       "name": "ImHex",
@@ -4517,6 +4902,13 @@
       "description": "IntelliDock is a hides the Dock when it is overlapped by a window."
     },
     {
+      "name": "IntelliJ IDEA (ARM64)",
+      "slug": "intellij-idea-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "IntelliJ IDEA",
+      "description": "IntelliJ IDEA (ARM64) is the native ARM64 build of IntelliJ IDEA, a Java IDE by JetBrains."
+    },
+    {
       "name": "IntelliJ IDEA",
       "slug": "intellij-idea/darwin",
       "platform": "darwin",
@@ -4538,11 +4930,11 @@
       "description": "Microsoft Intune Company Portal is the app for accessing company resources and managing devices in a secure environment."
     },
     {
-      "name": "InVesalius",
-      "slug": "invesalius/darwin",
-      "platform": "darwin",
-      "unique_identifier": "br.gov.cti.invesalius",
-      "description": "InVesalius is a 3D medical imaging reconstruction software."
+      "name": "Intune Debug Toolkit",
+      "slug": "intune-debug-toolkit/windows",
+      "platform": "windows",
+      "unique_identifier": "Intune Debug Toolkit",
+      "description": "Intune Debug Toolkit is a set of tools for troubleshooting Microsoft Intune policies and apps on Windows devices."
     },
     {
       "name": "IrfanView",
@@ -4606,6 +4998,13 @@
       "platform": "windows",
       "unique_identifier": "Jabra Direct",
       "description": "Jabra Direct is an app to optimise and personalise your Jabra headset."
+    },
+    {
+      "name": "JabRef",
+      "slug": "jabref/windows",
+      "platform": "windows",
+      "unique_identifier": "JabRef",
+      "description": "JabRef is an open-source reference manager for BibTeX and BibLaTeX bibliographies."
     },
     {
       "name": "Jami",
@@ -4692,10 +5091,17 @@
       "description": "Ice is a menu bar manager."
     },
     {
+      "name": "JPEGView",
+      "slug": "jpegview/windows",
+      "platform": "windows",
+      "unique_identifier": "JPEGView",
+      "description": "JPEGView is a lightweight image viewer and editor for common image formats."
+    },
+    {
       "name": "Julia",
       "slug": "julia-app/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.github.Julia",
+      "unique_identifier": "org.julialang.launcherapp",
       "description": "Julia is an app for programming language for technical computing."
     },
     {
@@ -4713,10 +5119,17 @@
       "description": "Jump Desktop is a remote desktop application."
     },
     {
+      "name": "k6",
+      "slug": "k6/windows",
+      "platform": "windows",
+      "unique_identifier": "k6",
+      "description": "k6 is an open-source load testing tool for developers, with tests written in JavaScript."
+    },
+    {
       "name": "Kaleidoscope",
       "slug": "kaleidoscope/darwin",
       "platform": "darwin",
-      "unique_identifier": "app.kaleidoscope.v6",
+      "unique_identifier": "app.kaleidoscope.v4",
       "description": "Kaleidoscope is a spot and merge differences in text and image files or folders."
     },
     {
@@ -4734,6 +5147,13 @@
       "description": "Kdenlive is a free and Open Source Video Editor."
     },
     {
+      "name": "Kdenlive",
+      "slug": "kdenlive/windows",
+      "platform": "windows",
+      "unique_identifier": "Kdenlive",
+      "description": "Kdenlive is a free and Open Source Video Editor."
+    },
+    {
       "name": "KeePass",
       "slug": "keepass/windows",
       "platform": "windows",
@@ -4741,10 +5161,17 @@
       "description": "KeePass is a free and open source password manager."
     },
     {
+      "name": "KeePassXC (ARM64)",
+      "slug": "keepassxc-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "KeePassXC",
+      "description": "KeePassXC (ARM64) is the native ARM64 build of KeePassXC, a cross-platform password manager for securely storing passwords and other sensitive data."
+    },
+    {
       "name": "KeePassXC",
       "slug": "keepassxc/darwin",
       "platform": "darwin",
-      "unique_identifier": "org.keepassx.keepassxc",
+      "unique_identifier": "org.keepassxc.keepassxc",
       "description": "KeePassXC is a password manager app."
     },
     {
@@ -4781,6 +5208,13 @@
       "platform": "darwin",
       "unique_identifier": "com.aone.keka",
       "description": "Keka is a file archiver."
+    },
+    {
+      "name": "Kensington Konnect",
+      "slug": "kensington-konnect/windows",
+      "platform": "windows",
+      "unique_identifier": "Kensington Konnect™ (Keyboards)",
+      "description": "Kensington Konnect is an app for customizing Kensington keyboards."
     },
     {
       "name": "Keyboard Cowboy",
@@ -4839,10 +5273,17 @@
       "description": "KiCad is an electronics design automation suite for schematic capture and PCB layout."
     },
     {
+      "name": "KiCad",
+      "slug": "kicad/windows",
+      "platform": "windows",
+      "unique_identifier": "KiCad",
+      "description": "KiCad is an electronics design automation suite for schematic capture and PCB layout."
+    },
+    {
       "name": "Kiro CLI",
       "slug": "kiro-cli/darwin",
       "platform": "darwin",
-      "unique_identifier": "dev.kiro.cli",
+      "unique_identifier": "com.amazon.codewhisperer",
       "description": "Kiro CLI is an AI-powered productivity tool for the command-line."
     },
     {
@@ -4867,13 +5308,6 @@
       "description": "kitty is a fast, feature-rich, GPU-based terminal emulator."
     },
     {
-      "name": "Klokki",
-      "slug": "klokki/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.klokki-launcher",
-      "description": "Klokki is an automatic time-tracking solution."
-    },
-    {
       "name": "KNIME Analytics Platform",
       "slug": "knime/darwin",
       "platform": "darwin",
@@ -4895,6 +5329,20 @@
       "description": "KnockKnock is a tool to show what is persistently installed on the computer."
     },
     {
+      "name": "KopiaUI",
+      "slug": "kopiaui/darwin",
+      "platform": "darwin",
+      "unique_identifier": "io.kopia.ui",
+      "description": "KopiaUI is a backup and restore tool."
+    },
+    {
+      "name": "Kreya",
+      "slug": "kreya/windows",
+      "platform": "windows",
+      "unique_identifier": "Kreya",
+      "description": "Kreya is a desktop client for testing gRPC, REST, and WebSocket APIs."
+    },
+    {
       "name": "Krisp",
       "slug": "krisp/darwin",
       "platform": "darwin",
@@ -4905,7 +5353,7 @@
       "name": "Krita",
       "slug": "krita/darwin",
       "platform": "darwin",
-      "unique_identifier": "org.kde.krita",
+      "unique_identifier": "org.krita",
       "description": "Krita is a free and open-source digital painting application."
     },
     {
@@ -4914,6 +5362,20 @@
       "platform": "windows",
       "unique_identifier": "Krita_x64",
       "description": "Krita is a free and open-source digital painting application."
+    },
+    {
+      "name": "ksnip",
+      "slug": "ksnip/windows",
+      "platform": "windows",
+      "unique_identifier": "ksnip",
+      "description": "ksnip is a screenshot tool with annotation features."
+    },
+    {
+      "name": "Langflow",
+      "slug": "langflow/windows",
+      "platform": "windows",
+      "unique_identifier": "Langflow",
+      "description": "Langflow is a visual builder for AI agents and workflows."
     },
     {
       "name": "Lapce",
@@ -5007,6 +5469,20 @@
       "description": "Lens is a Kubernetes IDE."
     },
     {
+      "name": "Level Screen Recorder",
+      "slug": "level-screen-recorder/windows",
+      "platform": "windows",
+      "unique_identifier": "Level Screen Recorder (Machine - MSI)",
+      "description": "Level Screen Recorder is a desktop capture tool that records agent screen activity during customer interactions."
+    },
+    {
+      "name": "LibreOffice (ARM64)",
+      "slug": "libreoffice-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "LibreOffice",
+      "description": "LibreOffice (ARM64) is the native ARM64 build of LibreOffice, a free cross-platform office suite."
+    },
+    {
       "name": "LibreOffice",
       "slug": "libreoffice/darwin",
       "platform": "darwin",
@@ -5019,6 +5495,13 @@
       "platform": "windows",
       "unique_identifier": "LibreOffice",
       "description": "LibreOffice is a free cross-platform office suite."
+    },
+    {
+      "name": "LibreWolf",
+      "slug": "librewolf/windows",
+      "platform": "windows",
+      "unique_identifier": "LibreWolf",
+      "description": "LibreWolf is a Firefox-based web browser focused on privacy and security."
     },
     {
       "name": "LightBurn",
@@ -5063,6 +5546,13 @@
       "description": "LM Studio is an app to discover, download, and run local LLMs."
     },
     {
+      "name": "LM Studio",
+      "slug": "lm-studio/windows",
+      "platform": "windows",
+      "unique_identifier": "LM Studio",
+      "description": "LM Studio is an app to discover, download, and run local LLMs."
+    },
+    {
       "name": "Local",
       "slug": "local/darwin",
       "platform": "darwin",
@@ -5087,7 +5577,7 @@
       "name": "LocationSimulator",
       "slug": "locationsimulator/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.schlaubi.LocationSimulator",
+      "unique_identifier": "de.davidklopp.locationsimulator",
       "description": "LocationSimulator is an application to spoof your iOS, iPadOS or iPhoneSimulator device location."
     },
     {
@@ -5129,7 +5619,14 @@
       "name": "Logseq",
       "slug": "logseq/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.electron.logseq",
+      "unique_identifier": "com.logseq.logseq",
+      "description": "Logseq is a privacy-first, open-source platform for knowledge sharing and management."
+    },
+    {
+      "name": "Logseq",
+      "slug": "logseq/windows",
+      "platform": "windows",
+      "unique_identifier": "Logseq",
       "description": "Logseq is a privacy-first, open-source platform for knowledge sharing and management."
     },
     {
@@ -5180,6 +5677,13 @@
       "platform": "darwin",
       "unique_identifier": "com.ninxsoft.lowprofile",
       "description": "Low Profile is a utility to help inspect Apple Configuration Profile payloads."
+    },
+    {
+      "name": "LTspice",
+      "slug": "ltspice/windows",
+      "platform": "windows",
+      "unique_identifier": "LTspice",
+      "description": "LTspice is a SPICE circuit simulator with schematic capture and waveform viewing."
     },
     {
       "name": "LuLu",
@@ -5238,25 +5742,11 @@
       "description": "Maccy is a clipboard manager."
     },
     {
-      "name": "MacDown",
-      "slug": "macdown/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.uranusjr.macdown",
-      "description": "MacDown is an open-source Markdown editor."
-    },
-    {
       "name": "MACE",
       "slug": "mace/darwin",
       "platform": "darwin",
       "unique_identifier": "com.mace.app",
       "description": "MACE is a tool to simplify compliance baseline creation, auditing, and management."
-    },
-    {
-      "name": "MacJournal",
-      "slug": "macjournal/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.DanSchimpf.MacJournal",
-      "description": "MacJournal is an app for journaling and blogging software."
     },
     {
       "name": "MacPacker",
@@ -5290,7 +5780,7 @@
       "name": "MacsyZones",
       "slug": "macsyzones/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.macsyzones.MacsyZones",
+      "unique_identifier": "MeowingCat.MacsyZones",
       "description": "MacsyZones is a window management utility."
     },
     {
@@ -5336,18 +5826,18 @@
       "description": "Mailspring is a fork of Nylas Mail."
     },
     {
+      "name": "Make Me Admin",
+      "slug": "make-me-admin/windows",
+      "platform": "windows",
+      "unique_identifier": "Make Me Admin",
+      "description": "Make Me Admin is a tool that lets standard users temporarily elevate their account to administrator."
+    },
+    {
       "name": "Malwarebytes for Mac",
       "slug": "malwarebytes/darwin",
       "platform": "darwin",
       "unique_identifier": "com.malwarebytes.mbam.frontend.application",
       "description": "Malwarebytes for Mac is a tool to scan and remove malware, spyware, and viruses."
-    },
-    {
-      "name": "MarkText",
-      "slug": "mark-text/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.github.marktext.marktext",
-      "description": "MarkText is a markdown editor."
     },
     {
       "name": "Marked",
@@ -5406,6 +5896,13 @@
       "description": "Mattermost is an open-source, self-hosted Slack-alternative."
     },
     {
+      "name": "MediaInfo",
+      "slug": "mediainfo/windows",
+      "platform": "windows",
+      "unique_identifier": "MediaInfo",
+      "description": "MediaInfo is a tool that shows technical and tag information about video and audio files."
+    },
+    {
       "name": "MeetingBar",
       "slug": "meetingbar/darwin",
       "platform": "darwin",
@@ -5425,6 +5922,13 @@
       "platform": "windows",
       "unique_identifier": "MEGAsync",
       "description": "MEGAsync is a syncs files between computers and MEGA Cloud drives."
+    },
+    {
+      "name": "Meld",
+      "slug": "meld/windows",
+      "platform": "windows",
+      "unique_identifier": "Meld",
+      "description": "Meld is a visual diff and merge tool for files, folders, and version-controlled projects."
     },
     {
       "name": "Mellel",
@@ -5494,6 +5998,13 @@
       "slug": "microsoft-365-copilot/darwin",
       "platform": "darwin",
       "unique_identifier": "com.microsoft.m365copilot",
+      "description": "Microsoft 365 Copilot is an AI-powered productivity assistant that integrates with Microsoft 365 apps. On macOS, it installs as Microsoft Copilot (Copilot.app), which replaces Microsoft 365 Copilot.app."
+    },
+    {
+      "name": "Microsoft 365 Copilot",
+      "slug": "microsoft-365-copilot/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft 365 Copilot",
       "description": "Microsoft 365 Copilot is an AI-powered productivity assistant that integrates with Microsoft 365 apps."
     },
     {
@@ -5516,6 +6027,20 @@
       "platform": "darwin",
       "unique_identifier": "com.microsoft.StorageExplorer",
       "description": "Microsoft Azure Storage Explorer is an explorer for Azure Storage."
+    },
+    {
+      "name": "Microsoft Azure Storage Explorer",
+      "slug": "microsoft-azure-storage-explorer/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft Azure Storage Explorer",
+      "description": "Microsoft Azure Storage Explorer is an explorer for Azure Storage."
+    },
+    {
+      "name": "Microsoft Copilot",
+      "slug": "microsoft-copilot/windows",
+      "platform": "windows",
+      "unique_identifier": "Copilot",
+      "description": "Microsoft Copilot is an AI assistant for work and everyday tasks."
     },
     {
       "name": "Microsoft Defender",
@@ -5595,6 +6120,13 @@
       "description": "Microsoft ODBC Driver 17 for SQL Server lets applications connect to SQL Server and Azure SQL Database through the ODBC interface."
     },
     {
+      "name": "Microsoft ODBC Driver 18 for SQL Server (ARM64)",
+      "slug": "microsoft-odbc-driver-18-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft ODBC Driver 18 for SQL Server (ARM64)",
+      "description": "Microsoft ODBC Driver 18 for SQL Server (ARM64) is the native ARM64 build of Microsoft ODBC Driver 18 for SQL Server, which lets applications connect to SQL Server and Azure SQL Database through the ODBC interface."
+    },
+    {
       "name": "Microsoft ODBC Driver 18 for SQL Server",
       "slug": "microsoft-odbc-driver-18/windows",
       "platform": "windows",
@@ -5607,6 +6139,13 @@
       "platform": "windows",
       "unique_identifier": "Microsoft 365 Apps",
       "description": "Microsoft Office is a suite of productivity applications including Word, Excel, PowerPoint, and Outlook."
+    },
+    {
+      "name": "Microsoft OLE DB Driver 18 for SQL Server",
+      "slug": "microsoft-ole-db-driver-18/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft OLE DB Driver for SQL Server",
+      "description": "Microsoft OLE DB Driver 18 for SQL Server lets applications connect to SQL Server and Azure SQL Database through the OLE DB interface."
     },
     {
       "name": "Microsoft OLE DB Driver 19 for SQL Server",
@@ -5649,6 +6188,13 @@
       "platform": "windows",
       "unique_identifier": "Remote Help",
       "description": "Microsoft Remote Help is an application that works with Microsoft Intune to provide secure, assisted remote connections between helpdesk staff and users."
+    },
+    {
+      "name": "Microsoft Teams (ARM64)",
+      "slug": "microsoft-teams-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft Teams",
+      "description": "Microsoft Teams (ARM64) is the native ARM64 build of Microsoft Teams, an all-in-one collaboration platform for meetings, chats, calls, and document sharing."
     },
     {
       "name": "Microsoft Teams",
@@ -5726,6 +6272,13 @@
       "platform": "windows",
       "unique_identifier": "MindManager",
       "description": "MindManager is a mind mapping and visual work-management tool for organizing ideas, planning projects, and presenting information in diagrams."
+    },
+    {
+      "name": "Minikube",
+      "slug": "minikube/windows",
+      "platform": "windows",
+      "unique_identifier": "Kubernetes - Minikube - A Local Kubernetes Development Environment",
+      "description": "Minikube is a tool that runs a local Kubernetes cluster for development."
     },
     {
       "name": "MiniSim",
@@ -5819,10 +6372,17 @@
       "description": "MongoDB Compass is an interactive tool for analyzing MongoDB data."
     },
     {
+      "name": "MongoDB Database Tools",
+      "slug": "mongodb-database-tools/windows",
+      "platform": "windows",
+      "unique_identifier": "MongoDB Tools",
+      "description": "MongoDB Database Tools is a collection of command-line utilities for importing, exporting, backing up, and restoring MongoDB data."
+    },
+    {
       "name": "MonitorControl",
       "slug": "monitorcontrol/darwin",
       "platform": "darwin",
-      "unique_identifier": "me.guillaumeb.MonitorControl",
+      "unique_identifier": "app.monitorcontrol.MonitorControl",
       "description": "MonitorControl is a tool to control external monitor brightness & volume."
     },
     {
@@ -5889,6 +6449,13 @@
       "description": "Mozilla VPN is a virtual private network service from the makers of Firefox that encrypts your device's internet connection and hides your location."
     },
     {
+      "name": "MPC-HC",
+      "slug": "mpc-hc/windows",
+      "platform": "windows",
+      "unique_identifier": "MPC-HC",
+      "description": "MPC-HC is a lightweight, open-source media player."
+    },
+    {
       "name": "MQTTX",
       "slug": "mqttx/darwin",
       "platform": "darwin",
@@ -5924,11 +6491,25 @@
       "description": "Mullvad VPN is a VPN client."
     },
     {
+      "name": "Mullvad VPN",
+      "slug": "mullvad-vpn/windows",
+      "platform": "windows",
+      "unique_identifier": "Mullvad VPN",
+      "description": "Mullvad VPN is a VPN client."
+    },
+    {
       "name": "Multitouch",
       "slug": "multitouch/darwin",
       "platform": "darwin",
       "unique_identifier": "com.brassmonkery.Multitouch",
       "description": "Multitouch is a tool to add more gestures for Trackpad and Magic Mouse."
+    },
+    {
+      "name": "Munki",
+      "slug": "munki/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.googlecode.munki.ManagedSoftwareCenter",
+      "description": "Munki is a software installation manager."
     },
     {
       "name": "MURAL",
@@ -5941,7 +6522,7 @@
       "name": "Museeks",
       "slug": "museeks/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.electron.museeks",
+      "unique_identifier": "io.museeks.app",
       "description": "Museeks is a music player."
     },
     {
@@ -5950,6 +6531,13 @@
       "platform": "darwin",
       "unique_identifier": "org.musescore.MuseScore",
       "description": "MuseScore is an open-source music notation software."
+    },
+    {
+      "name": "MusicBrainz Picard",
+      "slug": "musicbrainz-picard/windows",
+      "platform": "windows",
+      "unique_identifier": "MusicBrainz Picard",
+      "description": "MusicBrainz Picard is an open-source music tagger that identifies and organizes audio files."
     },
     {
       "name": "Mx Power Gadget",
@@ -5962,7 +6550,7 @@
       "name": "MySQL Workbench",
       "slug": "mysqlworkbench/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.oracle.workbench.MySQLWorkbench",
+      "unique_identifier": "com.oracle.mysqlworkbench",
       "description": "MySQL Workbench is a visual tool to design, develop and administer MySQL servers."
     },
     {
@@ -5971,13 +6559,6 @@
       "platform": "windows",
       "unique_identifier": "MySQL Workbench",
       "description": "MySQL Workbench is a visual tool to design, develop and administer MySQL servers."
-    },
-    {
-      "name": "Nagstamon",
-      "slug": "nagstamon/darwin",
-      "platform": "darwin",
-      "unique_identifier": "de.nagstamon",
-      "description": "Nagstamon is a nagios status monitor."
     },
     {
       "name": "Nagstamon",
@@ -6015,11 +6596,25 @@
       "description": "NDI Tools is a set of tools and plugins for NDI."
     },
     {
+      "name": "Neo4j Desktop",
+      "slug": "neo4j-desktop/windows",
+      "platform": "windows",
+      "unique_identifier": "Neo4j Desktop 2",
+      "description": "Neo4j Desktop is an app for creating and managing local Neo4j graph databases."
+    },
+    {
       "name": "NeoFinder",
       "slug": "neofinder/darwin",
       "platform": "darwin",
       "unique_identifier": "de.wfs-apps.neofinder",
       "description": "NeoFinder is a digital media asset manager."
+    },
+    {
+      "name": "Neovim",
+      "slug": "neovim/windows",
+      "platform": "windows",
+      "unique_identifier": "Neovim",
+      "description": "Neovim is a hyperextensible, Vim-based text editor."
     },
     {
       "name": "Nessus Agent",
@@ -6029,11 +6624,32 @@
       "description": "Nessus Agent is a lightweight agent that performs local vulnerability and compliance scans and reports the results to Tenable Nessus Manager or Tenable Vulnerability Management."
     },
     {
+      "name": "NetBird",
+      "slug": "netbird-app/darwin",
+      "platform": "darwin",
+      "unique_identifier": "io.netbird.client",
+      "description": "NetBird is a WireGuard-based overlay network client for connecting devices to a private network."
+    },
+    {
+      "name": "NetBird",
+      "slug": "netbird-app/windows",
+      "platform": "windows",
+      "unique_identifier": "NetBird",
+      "description": "NetBird is a WireGuard-based overlay network client for connecting devices to a private network."
+    },
+    {
       "name": "Netiquette",
       "slug": "netiquette/darwin",
       "platform": "darwin",
       "unique_identifier": "com.objective-see.Netiquette",
       "description": "Netiquette is a network monitor."
+    },
+    {
+      "name": "NetLogo",
+      "slug": "netlogo/windows",
+      "platform": "windows",
+      "unique_identifier": "NetLogo",
+      "description": "NetLogo is a programmable modeling environment for simulating natural and social phenomena."
     },
     {
       "name": "NetNewsWire",
@@ -6057,10 +6673,31 @@
       "description": "NetSpot is a WiFi site survey software and WiFi scanner."
     },
     {
+      "name": "NETworkManager",
+      "slug": "networkmanager/windows",
+      "platform": "windows",
+      "unique_identifier": "NETworkManager",
+      "description": "NETworkManager is a free and open-source tool for managing networks and troubleshooting network problems."
+    },
+    {
+      "name": "New Relic Infrastructure Agent",
+      "slug": "new-relic-infrastructure-agent/windows",
+      "platform": "windows",
+      "unique_identifier": "New Relic Infrastructure Agent",
+      "description": "New Relic Infrastructure Agent is a service that collects host metrics, inventory, and logs and reports them to New Relic."
+    },
+    {
       "name": "Nextcloud Talk Desktop",
       "slug": "nextcloud-talk/darwin",
       "platform": "darwin",
       "unique_identifier": "com.nextcloud.talk.mac",
+      "description": "Nextcloud Talk Desktop is an official Nextcloud Talk Desktop client."
+    },
+    {
+      "name": "Nextcloud Talk Desktop",
+      "slug": "nextcloud-talk/windows",
+      "platform": "windows",
+      "unique_identifier": "Nextcloud Talk (Machine - MSI)",
       "description": "Nextcloud Talk Desktop is an official Nextcloud Talk Desktop client."
     },
     {
@@ -6092,11 +6729,60 @@
       "description": "Nitro PDF Pro is a PDF editing software."
     },
     {
+      "name": "Nitro PDF Pro",
+      "slug": "nitro-pdf-pro/windows",
+      "platform": "windows",
+      "unique_identifier": "Nitro PDF Pro",
+      "description": "Nitro PDF Pro is a PDF editor for creating, converting, editing, signing, and securing PDF documents."
+    },
+    {
+      "name": "Node.js 22 (ARM64)",
+      "slug": "nodejs-22-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Node.js",
+      "description": "Node.js 22 (ARM64) is the native ARM64 build of Node.js 22, the 22.x long-term support release line of the Node.js JavaScript runtime."
+    },
+    {
+      "name": "Node.js 22",
+      "slug": "nodejs-22/windows",
+      "platform": "windows",
+      "unique_identifier": "Node.js",
+      "description": "Node.js 22 is the 22.x long-term support release line of the Node.js JavaScript runtime."
+    },
+    {
+      "name": "Node.js 24 (ARM64)",
+      "slug": "nodejs-24-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Node.js",
+      "description": "Node.js 24 (ARM64) is the native ARM64 build of Node.js 24, the 24.x long-term support release line of the Node.js JavaScript runtime."
+    },
+    {
+      "name": "Node.js 24",
+      "slug": "nodejs-24/windows",
+      "platform": "windows",
+      "unique_identifier": "Node.js",
+      "description": "Node.js 24 is the 24.x long-term support release line of the Node.js JavaScript runtime."
+    },
+    {
+      "name": "Node.js (ARM64)",
+      "slug": "nodejs-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Node.js",
+      "description": "Node.js (ARM64) is the native ARM64 build of Node.js, a cross-platform JavaScript runtime environment for running JavaScript outside the browser."
+    },
+    {
       "name": "Node.js",
       "slug": "nodejs/windows",
       "platform": "windows",
       "unique_identifier": "Node.js",
       "description": "Node.js is a cross-platform JavaScript runtime environment for running JavaScript outside the browser."
+    },
+    {
+      "name": "nomacs",
+      "slug": "nomacs/windows",
+      "platform": "windows",
+      "unique_identifier": "nomacs - Image Lounge",
+      "description": "nomacs is a free and open-source image viewer that supports common image formats and RAW files."
     },
     {
       "name": "NordLayer",
@@ -6148,11 +6834,25 @@
       "description": "NoSQL Workbench is a client-side GUI application for modern database development and operations."
     },
     {
+      "name": "Notepad++ (ARM64)",
+      "slug": "notepad++-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Notepad++ (ARM 64-bit)",
+      "description": "Notepad++ (ARM64) is the native ARM64 build of Notepad++, a text editor for Windows."
+    },
+    {
       "name": "Notepad++",
       "slug": "notepad++/windows",
       "platform": "windows",
       "unique_identifier": "Notepad++",
       "description": "Notepad++ is a text editor for Windows."
+    },
+    {
+      "name": "Notepad3",
+      "slug": "notepad3/windows",
+      "platform": "windows",
+      "unique_identifier": "Notepad3",
+      "description": "Notepad3 is a lightweight text editor with syntax highlighting."
     },
     {
       "name": "Notepad.exe",
@@ -6165,7 +6865,7 @@
       "name": "Notesnook",
       "slug": "notesnook/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.streetwriters.notesnook",
+      "unique_identifier": "org.streetwriters.notesnook",
       "description": "Notesnook is a privacy-focused note taking app."
     },
     {
@@ -6211,6 +6911,13 @@
       "description": "Notion is an all-in-one workspace for writing, planning, collaborating, and organizing."
     },
     {
+      "name": "noTunes",
+      "slug": "notunes/darwin",
+      "platform": "darwin",
+      "unique_identifier": "digital.twisted.noTunes",
+      "description": "noTunes is a menu bar utility that prevents iTunes or Apple Music from launching automatically."
+    },
+    {
       "name": "Noun Project",
       "slug": "noun-project/darwin",
       "platform": "darwin",
@@ -6230,6 +6937,13 @@
       "platform": "darwin",
       "unique_identifier": "com.novabench.client",
       "description": "Novabench is a benchmark tool to quickly test and compare the computer's performance."
+    },
+    {
+      "name": "NSwagStudio",
+      "slug": "nswagstudio/windows",
+      "platform": "windows",
+      "unique_identifier": "NSwagStudio",
+      "description": "NSwagStudio is a tool for generating OpenAPI specifications and API client code."
     },
     {
       "name": "Nucleo",
@@ -6438,8 +7152,8 @@
       "name": "OnionShare",
       "slug": "onionshare/darwin",
       "platform": "darwin",
-      "unique_identifier": "org.onionshare.onionshare",
-      "description": "OnionShare is a securely and anonymously share files, host websites, and chat with friends."
+      "unique_identifier": "OnionShare",
+      "description": "OnionShare is a tool for securely and anonymously sharing files, hosting websites, and chatting with friends over the Tor network."
     },
     {
       "name": "OnlySwitch",
@@ -6452,7 +7166,7 @@
       "name": "ONLYOFFICE",
       "slug": "onlyoffice/darwin",
       "platform": "darwin",
-      "unique_identifier": "asc.onlyoffice.editors-helper-renderer",
+      "unique_identifier": "asc.onlyoffice.ONLYOFFICE",
       "description": "ONLYOFFICE is a document editor."
     },
     {
@@ -6512,13 +7226,6 @@
       "description": "OpenMTP is an android file transfer."
     },
     {
-      "name": "OpenRCT2",
-      "slug": "openrct2/darwin",
-      "platform": "darwin",
-      "unique_identifier": "io.openrct2.OpenRCT2",
-      "description": "OpenRCT2 is an open-source re-implementation of RollerCoaster Tycoon 2."
-    },
-    {
       "name": "OpenRefine",
       "slug": "openrefine/darwin",
       "platform": "darwin",
@@ -6533,11 +7240,18 @@
       "description": "OpenRefine is a tool for working with messy data (previously Google Refine)."
     },
     {
-      "name": "OpenToonz",
-      "slug": "opentoonz/darwin",
-      "platform": "darwin",
-      "unique_identifier": "io.github.opentoonz.OpenToonz",
-      "description": "OpenToonz is an open-source full-featured 2D animation creation software."
+      "name": "OpenShot Video Editor",
+      "slug": "openshot/windows",
+      "platform": "windows",
+      "unique_identifier": "OpenShot Video Editor",
+      "description": "OpenShot Video Editor is an open-source video editor."
+    },
+    {
+      "name": "OpenSSL Light",
+      "slug": "openssl-light/windows",
+      "platform": "windows",
+      "unique_identifier": "OpenSSL Light",
+      "description": "OpenSSL Light is a build of the OpenSSL command-line tool and runtime libraries for Windows."
     },
     {
       "name": "OpenVPN Connect",
@@ -6552,6 +7266,13 @@
       "platform": "windows",
       "unique_identifier": "OpenVPN Connect",
       "description": "OpenVPN Connect is the official OpenVPN client."
+    },
+    {
+      "name": "OpenVPN",
+      "slug": "openvpn/windows",
+      "platform": "windows",
+      "unique_identifier": "OpenVPN",
+      "description": "OpenVPN is an open-source VPN client for connecting to OpenVPN servers."
     },
     {
       "name": "Opera",
@@ -6573,6 +7294,13 @@
       "platform": "darwin",
       "unique_identifier": "dev.kdrag0n.MacVirt",
       "description": "OrbStack is a replacement for Docker Desktop."
+    },
+    {
+      "name": "OrcaSlicer",
+      "slug": "orcaslicer/windows",
+      "platform": "windows",
+      "unique_identifier": "OrcaSlicer",
+      "description": "OrcaSlicer is an open-source slicer that prepares 3D models for printing."
     },
     {
       "name": "Origami Studio",
@@ -6617,6 +7345,13 @@
       "description": "Pacifist is an extract files and folders from package files, disk images, and archives."
     },
     {
+      "name": "Paint.NET (ARM64)",
+      "slug": "paint-dot-net-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Paint.NET",
+      "description": "Paint.NET (ARM64) is the native ARM64 build of Paint.NET, an image and photo editor with support for layers, effects, and a range of image formats."
+    },
+    {
       "name": "Paint.NET",
       "slug": "paint-dot-net/windows",
       "platform": "windows",
@@ -6645,6 +7380,20 @@
       "description": "Paletro is a command palette in any application."
     },
     {
+      "name": "Pandoc",
+      "slug": "pandoc/windows",
+      "platform": "windows",
+      "unique_identifier": "Pandoc",
+      "description": "Pandoc is a universal document converter that translates between markup formats such as Markdown, HTML, LaTeX, and Word."
+    },
+    {
+      "name": "Parallels Client",
+      "slug": "parallels-client/windows",
+      "platform": "windows",
+      "unique_identifier": "Parallels Client 64-bit",
+      "description": "Parallels Client connects to applications and desktops published by Parallels RAS."
+    },
+    {
       "name": "Parallels Desktop",
       "slug": "parallels/darwin",
       "platform": "darwin",
@@ -6652,25 +7401,46 @@
       "description": "Parallels Desktop is virtualization software."
     },
     {
+      "name": "Parsec",
+      "slug": "parsec/darwin",
+      "platform": "darwin",
+      "unique_identifier": "tv.parsec.www",
+      "description": "Parsec is a remote desktop app for low-latency streaming and remote access to computers."
+    },
+    {
+      "name": "Password Safe",
+      "slug": "password-safe/windows",
+      "platform": "windows",
+      "unique_identifier": "Password Safe",
+      "description": "Password Safe is a free and open-source password manager that stores credentials in an encrypted database."
+    },
+    {
       "name": "Pastebot",
       "slug": "pastebot/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.tapbots.Pastebot2Mac",
+      "unique_identifier": "com.tapbots.Pastebot3Mac",
       "description": "Pastebot is a workflow application to improve productivity."
     },
     {
       "name": "Teradici PCoIP Software Client for macOS",
       "slug": "pcoipclient/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.teradici.swiftclient",
+      "unique_identifier": "com.teradici.pcoipclient",
       "description": "Teradici PCoIP Software Client for macOS is a client for VM agents and remote workstation cards."
     },
     {
       "name": "Pd",
       "slug": "pd/darwin",
       "platform": "darwin",
-      "unique_identifier": "org.puredata.pd.pd-gui",
+      "unique_identifier": "info.puredata.pd.pd-gui",
       "description": "Pd (Pure Data) is a visual programming language for creating interactive computer music and multimedia works."
+    },
+    {
+      "name": "PDF Arranger",
+      "slug": "pdf-arranger/windows",
+      "platform": "windows",
+      "unique_identifier": "PDF Arranger",
+      "description": "PDF Arranger is a tool for merging, splitting, rotating, and rearranging pages in PDF documents."
     },
     {
       "name": "PDF Expert",
@@ -6687,10 +7457,24 @@
       "description": "PDF Pals is an AI Chat with PDFs."
     },
     {
+      "name": "PDF-XChange Editor",
+      "slug": "pdf-xchange-editor/windows",
+      "platform": "windows",
+      "unique_identifier": "PDF-XChange Editor",
+      "description": "PDF-XChange Editor is a PDF editor for viewing, annotating, editing, and signing PDF files."
+    },
+    {
+      "name": "PDF24 Creator",
+      "slug": "pdf24-creator/windows",
+      "platform": "windows",
+      "unique_identifier": "PDF24 Creator",
+      "description": "PDF24 Creator is a free PDF toolkit for creating, converting, merging, and compressing PDF files."
+    },
+    {
       "name": "PDFsam Basic",
       "slug": "pdfsam-basic/darwin",
       "platform": "darwin",
-      "unique_identifier": "org.pdfsam.modules",
+      "unique_identifier": "org.pdfsam.basic",
       "description": "PDFsam Basic is an extracts pages, splits, merges, mixes and rotates PDF files."
     },
     {
@@ -6706,6 +7490,13 @@
       "platform": "darwin",
       "unique_identifier": "com.alienator88.Pearcleaner",
       "description": "Pearcleaner is a utility to uninstall apps and remove leftover files from old/uninstalled apps."
+    },
+    {
+      "name": "PeaZip",
+      "slug": "peazip/windows",
+      "platform": "windows",
+      "unique_identifier": "PeaZip",
+      "description": "PeaZip is an open-source file archiver that supports 7Z, RAR, ZIP, and many other formats."
     },
     {
       "name": "pgAdmin 4",
@@ -6741,6 +7532,13 @@
       "platform": "darwin",
       "unique_identifier": "org.grunenberg.PhotoStickies",
       "description": "PhotoStickies is a tool to show photos or camera feeds on the desktop."
+    },
+    {
+      "name": "PhpStorm (ARM64)",
+      "slug": "phpstorm-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "PhpStorm",
+      "description": "PhpStorm (ARM64) is the native ARM64 build of PhpStorm, a PHP IDE by JetBrains."
     },
     {
       "name": "PhpStorm",
@@ -6848,6 +7646,13 @@
       "description": "PlugData is a visual programming environment for audio."
     },
     {
+      "name": "Podman CLI",
+      "slug": "podman-cli/windows",
+      "platform": "windows",
+      "unique_identifier": "Podman CLI",
+      "description": "Podman CLI is a command-line tool for running and managing containers."
+    },
+    {
       "name": "Podman Desktop",
       "slug": "podman-desktop/darwin",
       "platform": "darwin",
@@ -6860,6 +7665,20 @@
       "platform": "windows",
       "unique_identifier": "Podman Desktop",
       "description": "Podman Desktop is an open source tool for developers to work with containers and Kubernetes."
+    },
+    {
+      "name": "Poedit",
+      "slug": "poedit/windows",
+      "platform": "windows",
+      "unique_identifier": "Poedit",
+      "description": "Poedit is an editor for translating apps and websites with gettext PO files."
+    },
+    {
+      "name": "Poly Studio",
+      "slug": "poly-studio/windows",
+      "platform": "windows",
+      "unique_identifier": "Poly Studio",
+      "description": "Poly Studio is an app for configuring and updating Poly headsets, cameras, and conference devices."
     },
     {
       "name": "PopChar X",
@@ -6895,6 +7714,13 @@
       "platform": "windows",
       "unique_identifier": "Portfolio Performance",
       "description": "Portfolio Performance is a tool to calculate the overall performance of an investment portfolio."
+    },
+    {
+      "name": "Positron",
+      "slug": "positron/windows",
+      "platform": "windows",
+      "unique_identifier": "Positron",
+      "description": "Positron is a data science IDE for working with Python and R."
     },
     {
       "name": "Postgres",
@@ -6949,7 +7775,7 @@
       "name": "Postman",
       "slug": "postman/windows",
       "platform": "windows",
-      "unique_identifier": "Postman x64 11.75.4",
+      "unique_identifier": "Postman x64",
       "description": "Postman is a collaboration platform for API development that simplifies building, testing, and sharing APIs."
     },
     {
@@ -6958,6 +7784,13 @@
       "platform": "windows",
       "unique_identifier": "Power Automate for desktop",
       "description": "Power Automate is a Microsoft application for building and running automated workflows across desktop and web applications."
+    },
+    {
+      "name": "Power BI Report Builder",
+      "slug": "power-bi-report-builder/windows",
+      "platform": "windows",
+      "unique_identifier": "Power BI Report Builder",
+      "description": "Power BI Report Builder is a tool for authoring paginated reports that you publish to the Power BI service."
     },
     {
       "name": "Power BI",
@@ -6981,11 +7814,25 @@
       "description": "PowerPhotos is a tool to organise photo libraries."
     },
     {
+      "name": "PowerShell (ARM64)",
+      "slug": "powershell-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "PowerShell 7-arm64",
+      "description": "PowerShell (ARM64) is the native ARM64 build of PowerShell, a cross-platform task automation solution made up of a command-line shell, a scripting language, and a configuration management framework."
+    },
+    {
       "name": "PowerShell",
       "slug": "powershell/windows",
       "platform": "windows",
       "unique_identifier": "PowerShell 7-x64",
       "description": "PowerShell is a cross-platform task automation solution made up of a command-line shell, a scripting language, and a configuration management framework."
+    },
+    {
+      "name": "PowerToys (ARM64)",
+      "slug": "powertoys-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "PowerToys (Preview) ARM64",
+      "description": "PowerToys (ARM64) is the native ARM64 build of PowerToys, a set of utilities from Microsoft for power users to tune and streamline their Windows experience."
     },
     {
       "name": "PowerToys",
@@ -7026,8 +7873,22 @@
       "name": "GraphPad Prism",
       "slug": "prism/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.GraphPad.Prism.autocomplete",
+      "unique_identifier": "com.GraphPad.Prism",
       "description": "GraphPad Prism is a statistical analysis and graphing software."
+    },
+    {
+      "name": "GraphPad Prism",
+      "slug": "prism/windows",
+      "platform": "windows",
+      "unique_identifier": "GraphPad Prism",
+      "description": "GraphPad Prism is a statistical analysis and graphing software."
+    },
+    {
+      "name": "Prisma Browser (ARM64)",
+      "slug": "prisma-browser-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Prisma Access Browser",
+      "description": "Prisma Browser (ARM64) is the native ARM64 build of Prisma Browser, a SASE-native browser that empowers secure work."
     },
     {
       "name": "Prisma Browser",
@@ -7075,7 +7936,14 @@
       "name": "Processing",
       "slug": "processing/darwin",
       "platform": "darwin",
-      "unique_identifier": "org.processing.four",
+      "unique_identifier": "org.processing.app",
+      "description": "Processing is a flexible software sketchbook and a language for learning how to code."
+    },
+    {
+      "name": "Processing",
+      "slug": "processing/windows",
+      "platform": "windows",
+      "unique_identifier": "Processing",
       "description": "Processing is a flexible software sketchbook and a language for learning how to code."
     },
     {
@@ -7084,6 +7952,13 @@
       "platform": "darwin",
       "unique_identifier": "com.itone.ProcessSpy",
       "description": "ProcessSpy is a process monitor."
+    },
+    {
+      "name": "ProjectLibre",
+      "slug": "projectlibre/windows",
+      "platform": "windows",
+      "unique_identifier": "ProjectLibre",
+      "description": "ProjectLibre is an open-source project management application and alternative to Microsoft Project."
     },
     {
       "name": "ProNotes",
@@ -7114,6 +7989,13 @@
       "description": "Proton Mail Bridge is a bridges Proton Mail to email clients supporting IMAP and SMTP protocols."
     },
     {
+      "name": "Proton Mail Bridge",
+      "slug": "proton-mail-bridge/windows",
+      "platform": "windows",
+      "unique_identifier": "Proton Mail Bridge",
+      "description": "Proton Mail Bridge connects Proton Mail to email clients that support IMAP and SMTP."
+    },
+    {
       "name": "Proton Mail",
       "slug": "proton-mail/darwin",
       "platform": "darwin",
@@ -7133,6 +8015,13 @@
       "platform": "darwin",
       "unique_identifier": "me.proton.pass.electron",
       "description": "Proton Pass is a desktop client for Proton Pass."
+    },
+    {
+      "name": "Proton Pass",
+      "slug": "proton-pass/windows",
+      "platform": "windows",
+      "unique_identifier": "Proton Pass",
+      "description": "Proton Pass is an open-source, end-to-end encrypted password manager."
     },
     {
       "name": "ProtonVPN",
@@ -7191,6 +8080,20 @@
       "description": "Proxyman is a high-performance app that enables developers to view HTTP/HTTPS requests and responses."
     },
     {
+      "name": "PRTG Desktop",
+      "slug": "prtg-desktop/windows",
+      "platform": "windows",
+      "unique_identifier": "PRTG Desktop",
+      "description": "PRTG Desktop is a desktop client for monitoring and managing PRTG Network Monitor servers."
+    },
+    {
+      "name": "PrusaSlicer",
+      "slug": "prusaslicer/windows",
+      "platform": "windows",
+      "unique_identifier": "PrusaSlicer",
+      "description": "PrusaSlicer is an open-source slicer that prepares 3D models for printing."
+    },
+    {
       "name": "Pulsar",
       "slug": "pulsar/darwin",
       "platform": "darwin",
@@ -7203,6 +8106,20 @@
       "platform": "darwin",
       "unique_identifier": "com.purevpn.app.mac",
       "description": "PureVPN is a VPN client."
+    },
+    {
+      "name": "PuTTY (ARM64)",
+      "slug": "putty-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "PuTTY release",
+      "description": "PuTTY (ARM64) is the native ARM64 build of PuTTY, a free, open-source SSH and Telnet client for Windows."
+    },
+    {
+      "name": "PuTTY CAC",
+      "slug": "putty-cac/windows",
+      "platform": "windows",
+      "unique_identifier": "PuTTY CAC",
+      "description": "PuTTY CAC is a PuTTY fork that supports SSH authentication with smart cards and certificates."
     },
     {
       "name": "PuTTY",
@@ -7226,18 +8143,25 @@
       "description": "PyCharm Community Edition is a Jetbrains IDE for Python programming - Community Edition"
     },
     {
-      "name": "PyCharm Professional",
+      "name": "PyCharm",
       "slug": "pycharm/darwin",
       "platform": "darwin",
       "unique_identifier": "com.jetbrains.pycharm",
-      "description": "PyCharm Professional is a Jetbrains IDE for professional Python development. This version includes advanced features and requires a valid license."
+      "description": "PyCharm is a Python IDE by JetBrains."
     },
     {
-      "name": "PyCharm Professional",
+      "name": "PyCharm",
       "slug": "pycharm/windows",
       "platform": "windows",
       "unique_identifier": "PyCharm",
-      "description": "PyCharm Professional is a Jetbrains IDE for professional Python development. This version includes advanced features and requires a valid license."
+      "description": "PyCharm is a Python IDE by JetBrains."
+    },
+    {
+      "name": "Python 3.13 (ARM64)",
+      "slug": "python-3.13-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Python 3.13.15 (ARM64)",
+      "description": "Python 3.13 (ARM64) is the native ARM64 build of Python 3.13, a high-level, general-purpose programming language."
     },
     {
       "name": "Python 3.13",
@@ -7252,6 +8176,20 @@
       "platform": "windows",
       "unique_identifier": "Python 3.14.5 (64-bit)",
       "description": "Python 3.14 is a high-level, general-purpose programming language used for web development, data analysis, automation, scripting, and scientific computing."
+    },
+    {
+      "name": "Python Install Manager",
+      "slug": "python-install-manager/windows",
+      "platform": "windows",
+      "unique_identifier": "Python Install Manager",
+      "description": "Python Install Manager is a tool for installing and managing Python runtimes."
+    },
+    {
+      "name": "Qalculate!",
+      "slug": "qalculate/windows",
+      "platform": "windows",
+      "unique_identifier": "Qalculate!",
+      "description": "Qalculate! is a free and open-source multi-purpose calculator with support for units, symbolic calculations, and plotting."
     },
     {
       "name": "QEMU",
@@ -7310,18 +8248,18 @@
       "description": "QSpace Pro is a better Finder alternative."
     },
     {
+      "name": "Quarto",
+      "slug": "quarto/windows",
+      "platform": "windows",
+      "unique_identifier": "Quarto",
+      "description": "Quarto is an open-source scientific and technical publishing system for creating documents, presentations, and websites."
+    },
+    {
       "name": "Quip",
       "slug": "quip/darwin",
       "platform": "darwin",
       "unique_identifier": "com.quip.Desktop",
       "description": "Quip is a tool for teams to create living documents."
-    },
-    {
-      "name": "qView",
-      "slug": "qview/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.interversehq.qView",
-      "description": "qView is an image viewer."
     },
     {
       "name": "R for macOS",
@@ -7401,6 +8339,20 @@
       "description": "Raycast is an app that allows you to control your tools with a few keystrokes."
     },
     {
+      "name": "Read AI",
+      "slug": "read-ai/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.readai.desktop",
+      "description": "Read AI is a meeting recorder, transcriber, and summarizer."
+    },
+    {
+      "name": "Read AI",
+      "slug": "read-ai/windows",
+      "platform": "windows",
+      "unique_identifier": "Read AI",
+      "description": "Read AI is a meeting recorder, transcriber, and summarizer."
+    },
+    {
       "name": "Readest",
       "slug": "readest/darwin",
       "platform": "darwin",
@@ -7413,6 +8365,13 @@
       "platform": "windows",
       "unique_identifier": "Readest",
       "description": "Readest is an ebook reader."
+    },
+    {
+      "name": "RealVNC Connect",
+      "slug": "realvnc-connect/windows",
+      "platform": "windows",
+      "unique_identifier": "RealVNC Connect",
+      "description": "RealVNC Connect is a remote access app for controlling computers and providing support over the internet or a local network."
     },
     {
       "name": "REAPER",
@@ -7453,14 +8412,14 @@
       "name": "Recut",
       "slug": "recut/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.tinywins.recut",
+      "unique_identifier": "co.tinywins.recut",
       "description": "Recut is a tool to remove silence from videos and automatically generate a cut list."
     },
     {
       "name": "REDCINE-X PRO",
       "slug": "redcine-x-pro/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.red.RED-Tether",
+      "unique_identifier": "com.red.RedCineX",
       "description": "REDCINE-X PRO is an app to transcode and manipulate REDCODE RAW footage."
     },
     {
@@ -7499,6 +8458,13 @@
       "description": "Remote Buddy is a tool to control apps and web videos from your phone."
     },
     {
+      "name": "Remote Desktop Manager (ARM64)",
+      "slug": "remote-desktop-manager-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Remote Desktop Manager",
+      "description": "Remote Desktop Manager (ARM64) is the native ARM64 build of Remote Desktop Manager, an app that centralises all remote connections on a single platform."
+    },
+    {
       "name": "Remote Desktop Manager",
       "slug": "remote-desktop-manager/darwin",
       "platform": "darwin",
@@ -7511,6 +8477,20 @@
       "platform": "windows",
       "unique_identifier": "Remote Desktop Manager",
       "description": "Remote Desktop Manager is an app that centralises all remote connections on a single platform."
+    },
+    {
+      "name": "Remote Utilities Viewer",
+      "slug": "remote-utilities-viewer/windows",
+      "platform": "windows",
+      "unique_identifier": "Remote Utilities - Viewer",
+      "description": "Remote Utilities Viewer is a remote desktop client for connecting to computers running Remote Utilities Host."
+    },
+    {
+      "name": "RenderDoc",
+      "slug": "renderdoc/windows",
+      "platform": "windows",
+      "unique_identifier": "RenderDoc",
+      "description": "RenderDoc is a graphics debugger for capturing and inspecting frames from Vulkan, Direct3D, and OpenGL applications."
     },
     {
       "name": "Reqable",
@@ -7628,7 +8608,7 @@
       "name": "RoboForm",
       "slug": "roboform/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.SiberSystems.RoboForm",
+      "unique_identifier": "com.sibersystems.RoboFormMac",
       "description": "RoboForm is a password manager and form filler application."
     },
     {
@@ -7636,6 +8616,13 @@
       "slug": "rocket-chat/darwin",
       "platform": "darwin",
       "unique_identifier": "chat.rocket",
+      "description": "Rocket.Chat is an official desktop client for Rocket.Chat."
+    },
+    {
+      "name": "Rocket.Chat",
+      "slug": "rocket-chat/windows",
+      "platform": "windows",
+      "unique_identifier": "Rocket.Chat",
       "description": "Rocket.Chat is an official desktop client for Rocket.Chat."
     },
     {
@@ -7665,6 +8652,13 @@
       "platform": "darwin",
       "unique_identifier": "app.rowel.desktop",
       "description": "Rowel is an offline-first password manager, formerly known as Swifty."
+    },
+    {
+      "name": "Royal TSX (ARM64)",
+      "slug": "royal-tsx-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Royal TS V7",
+      "description": "Royal TSX (ARM64) is the native ARM64 build of Royal TSX, a remote management solution."
     },
     {
       "name": "Royal TSX",
@@ -7723,6 +8717,13 @@
       "description": "RunJS is a JavaScript playground that auto-evaluates as code is typed."
     },
     {
+      "name": "Rust (MSVC)",
+      "slug": "rust-msvc/windows",
+      "platform": "windows",
+      "unique_identifier": "Rust",
+      "description": "Rust (MSVC) is the Rust compiler and toolchain for the Microsoft Visual C++ ABI."
+    },
+    {
       "name": "RustDesk",
       "slug": "rustdesk/darwin",
       "platform": "darwin",
@@ -7744,6 +8745,13 @@
       "description": "Rust IDE by JetBrains."
     },
     {
+      "name": "RVTools",
+      "slug": "rvtools/windows",
+      "platform": "windows",
+      "unique_identifier": "RVTools",
+      "description": "RVTools is a tool for reporting on VMware vSphere environments."
+    },
+    {
       "name": "SABnzbd",
       "slug": "sabnzbd/darwin",
       "platform": "darwin",
@@ -7763,6 +8771,20 @@
       "platform": "windows",
       "unique_identifier": "Safe Exam Browser",
       "description": "Safe Exam Browser is a web browser environment to carry out e-assessments safely."
+    },
+    {
+      "name": "saml2aws",
+      "slug": "saml2aws/windows",
+      "platform": "windows",
+      "unique_identifier": "saml2aws",
+      "description": "saml2aws is a command-line tool for logging in to AWS with a SAML identity provider."
+    },
+    {
+      "name": "Sandboxie-Plus",
+      "slug": "sandboxie-plus/windows",
+      "platform": "windows",
+      "unique_identifier": "Sandboxie-Plus",
+      "description": "Sandboxie-Plus is a sandbox tool for running programs in isolation so they can't make lasting changes to the system."
     },
     {
       "name": "SaneSideButtons",
@@ -7810,7 +8832,7 @@
       "name": "ScreenFlow",
       "slug": "screenflow/darwin",
       "platform": "darwin",
-      "unique_identifier": "net.telestream.screenflow.globallibrary",
+      "unique_identifier": "net.telestream.screenflow10",
       "description": "ScreenFlow is a screen recording and video editing software."
     },
     {
@@ -7819,6 +8841,13 @@
       "platform": "darwin",
       "unique_identifier": "com.apptorium.ScreenFocus-dm",
       "description": "ScreenFocus is a tool to manage multiple screens."
+    },
+    {
+      "name": "ScreenToGif",
+      "slug": "screentogif/windows",
+      "platform": "windows",
+      "unique_identifier": "ScreenToGif",
+      "description": "ScreenToGif is a free and open-source tool for recording the screen, webcam, or sketchboard and editing the recording as a GIF or video."
     },
     {
       "name": "Scribe",
@@ -7835,6 +8864,13 @@
       "description": "Scribus is a free and open-source page layout program."
     },
     {
+      "name": "Scribus",
+      "slug": "scribus/windows",
+      "platform": "windows",
+      "unique_identifier": "Scribus",
+      "description": "Scribus is a free and open-source page layout program."
+    },
+    {
       "name": "Scrivener",
       "slug": "scrivener/darwin",
       "platform": "darwin",
@@ -7847,6 +8883,13 @@
       "platform": "windows",
       "unique_identifier": "Scrivener",
       "description": "Scrivener is a word processing software with a typewriter style."
+    },
+    {
+      "name": "Scroll Reverser",
+      "slug": "scroll-reverser/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.pilotmoon.scroll-reverser",
+      "description": "Scroll Reverser is a menu bar utility that reverses the scrolling direction of mice and trackpads independently."
     },
     {
       "name": "Secretive",
@@ -7894,7 +8937,7 @@
       "name": "Setapp",
       "slug": "setapp/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.setapp.DesktopClient.SetappAgent",
+      "unique_identifier": "com.setapp.DesktopClient",
       "description": "Setapp is a collection of apps available by subscription."
     },
     {
@@ -7915,15 +8958,22 @@
       "name": "ShareFile",
       "slug": "sharefile/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.citrixfiles.ens.service",
+      "unique_identifier": "com.sharefile.desktop.widget",
       "description": "ShareFile is a client for the Progress ShareFile storage service."
     },
     {
       "name": "ShareFile",
       "slug": "sharefile/windows",
       "platform": "windows",
-      "unique_identifier": "ShareFile For Windows",
+      "unique_identifier": "ShareFile",
       "description": "ShareFile is a client for the Progress ShareFile storage service."
+    },
+    {
+      "name": "ShareX",
+      "slug": "sharex/windows",
+      "platform": "windows",
+      "unique_identifier": "ShareX",
+      "description": "ShareX is an open-source tool for screen capture, screen recording, and file sharing."
     },
     {
       "name": "Shift",
@@ -7982,6 +9032,13 @@
       "description": "SideNotes is an app for note-taking application."
     },
     {
+      "name": "Sigil",
+      "slug": "sigil/windows",
+      "platform": "windows",
+      "unique_identifier": "Sigil",
+      "description": "Sigil is an open-source editor for EPUB ebooks."
+    },
+    {
       "name": "SigmaOS",
       "slug": "sigmaos/darwin",
       "platform": "darwin",
@@ -8010,13 +9067,6 @@
       "description": "Simple Comic is a comic viewer/reader."
     },
     {
-      "name": "SiriMote",
-      "slug": "sirimote/darwin",
-      "platform": "darwin",
-      "unique_identifier": "at.EternalStorms.SiriMote-nonappstore",
-      "description": "SiriMote is a tool to control your computer with your Apple TV Siri Remote."
-    },
-    {
       "name": "Sketch",
       "slug": "sketch/darwin",
       "platform": "darwin",
@@ -8029,6 +9079,13 @@
       "platform": "darwin",
       "unique_identifier": "com.slab.slab",
       "description": "Slab is a knowledge management for organisations."
+    },
+    {
+      "name": "Slack (ARM64)",
+      "slug": "slack-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Slack",
+      "description": "Slack (ARM64) is the native ARM64 build of Slack, team communication and collaboration software for modern workplaces."
     },
     {
       "name": "Slack",
@@ -8118,7 +9175,7 @@
       "name": "Snagit",
       "slug": "snagit/windows",
       "platform": "windows",
-      "unique_identifier": "Snagit 2026",
+      "unique_identifier": "Snagit",
       "description": "Snagit is screen capture software."
     },
     {
@@ -8129,10 +9186,31 @@
       "description": "SnapMotion is an extract images from videos."
     },
     {
+      "name": "Snoop",
+      "slug": "snoop/windows",
+      "platform": "windows",
+      "unique_identifier": "Snoop",
+      "description": "Snoop is a tool for inspecting the visual tree of running WPF applications."
+    },
+    {
+      "name": "Snowflake CLI",
+      "slug": "snowflake-cli/windows",
+      "platform": "windows",
+      "unique_identifier": "Snowflake CLI",
+      "description": "Snowflake CLI is a command-line tool for developing and managing Snowflake workloads."
+    },
+    {
       "name": "SnowSQL",
       "slug": "snowflake-snowsql/darwin",
       "platform": "darwin",
       "unique_identifier": "net.snowflake.snowsql",
+      "description": "SnowSQL is a command-line client for connecting to Snowflake."
+    },
+    {
+      "name": "SnowSQL",
+      "slug": "snowflake-snowsql/windows",
+      "platform": "windows",
+      "unique_identifier": "Snowflake SnowSQL",
       "description": "SnowSQL is a command-line client for connecting to Snowflake."
     },
     {
@@ -8143,11 +9221,32 @@
       "description": "Sococo is an online workplace client."
     },
     {
+      "name": "Sonic Pi",
+      "slug": "sonic-pi/windows",
+      "platform": "windows",
+      "unique_identifier": "Sonic Pi",
+      "description": "Sonic Pi is a live-coding music synthesizer for creating and performing music with code."
+    },
+    {
       "name": "Sonic Visualiser",
       "slug": "sonic-visualiser/darwin",
       "platform": "darwin",
       "unique_identifier": "org.sonicvisualiser.SonicVisualiser",
       "description": "Sonic Visualiser is a visualisation, analysis, and annotation of music audio recordings."
+    },
+    {
+      "name": "SonicWall Global VPN Client",
+      "slug": "sonicwall-global-vpn-client/windows",
+      "platform": "windows",
+      "unique_identifier": "Global VPN Client",
+      "description": "SonicWall Global VPN Client is an IPsec VPN client for secure remote access to SonicWall-protected networks."
+    },
+    {
+      "name": "SonicWall NetExtender (ARM64)",
+      "slug": "sonicwall-netextender-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "SonicWall NetExtender",
+      "description": "SonicWall NetExtender (ARM64) is the native ARM64 build of SonicWall NetExtender, an SSL VPN client that provides secure remote access to SonicWall-protected networks."
     },
     {
       "name": "SonicWall NetExtender",
@@ -8248,6 +9347,13 @@
       "description": "Spectra is an OpenSpec document management desktop app."
     },
     {
+      "name": "Speedtest by Ookla",
+      "slug": "speedtest/windows",
+      "platform": "windows",
+      "unique_identifier": "Speedtest by Ookla",
+      "description": "Speedtest by Ookla is an app that measures internet connection download speed, upload speed, and latency."
+    },
+    {
       "name": "Spitfire Audio",
       "slug": "spitfire-audio/darwin",
       "platform": "darwin",
@@ -8259,6 +9365,13 @@
       "slug": "splashtop-business/darwin",
       "platform": "darwin",
       "unique_identifier": "com.splashtop.stb.macosx",
+      "description": "Splashtop Business is remote access software."
+    },
+    {
+      "name": "Splashtop Business",
+      "slug": "splashtop-business/windows",
+      "platform": "windows",
+      "unique_identifier": "Splashtop Business",
       "description": "Splashtop Business is remote access software."
     },
     {
@@ -8283,6 +9396,13 @@
       "description": "Splice is a tool to browse and preview sounds from Splice’s entire catalog."
     },
     {
+      "name": "Splunk Universal Forwarder",
+      "slug": "splunk-universal-forwarder/windows",
+      "platform": "windows",
+      "unique_identifier": "UniversalForwarder",
+      "description": "Splunk Universal Forwarder is an agent that forwards logs and data to Splunk."
+    },
+    {
       "name": "Spokenly",
       "slug": "spokenly/darwin",
       "platform": "darwin",
@@ -8304,11 +9424,11 @@
       "description": "Spotify is a music streaming app."
     },
     {
-      "name": "Spyder",
-      "slug": "spyder/darwin",
+      "name": "Spring Tools for Eclipse",
+      "slug": "springtoolsforeclipse/darwin",
       "platform": "darwin",
-      "unique_identifier": "org.spyder-ide.Spyder-6",
-      "description": "Spyder is a scientific Python IDE."
+      "unique_identifier": "org.springframework.boot.ide.branding.springtools",
+      "description": "Spring Tools for Eclipse (formerly Spring Tool Suite) is an Eclipse-based IDE for building Spring Boot applications."
     },
     {
       "name": "Spyder",
@@ -8323,6 +9443,13 @@
       "platform": "windows",
       "unique_identifier": "SQL Server Management Studio 22",
       "description": "SQL Server Management Studio (SSMS) is an integrated environment for managing SQL Server and Azure SQL infrastructure. It provides tools to configure, monitor, and administer database instances, and to build and run queries and scripts."
+    },
+    {
+      "name": "Sqlcmd Tools",
+      "slug": "sqlcmd/windows",
+      "platform": "windows",
+      "unique_identifier": "Sqlcmd Tools",
+      "description": "Sqlcmd Tools is a command-line utility for running queries against SQL Server and Azure SQL."
     },
     {
       "name": "Sqlectron",
@@ -8444,6 +9571,13 @@
       "description": "Stellarium is a tool to render realistic skies in real time on the screen."
     },
     {
+      "name": "Stellarium",
+      "slug": "stellarium/windows",
+      "platform": "windows",
+      "unique_identifier": "Stellarium",
+      "description": "Stellarium is a tool to render realistic skies in real time on the screen."
+    },
+    {
       "name": "Stillcolor",
       "slug": "stillcolor/darwin",
       "platform": "darwin",
@@ -8451,11 +9585,11 @@
       "description": "Stillcolor is a tool to disable temporal dithering on Apple Silicon Macs."
     },
     {
-      "name": "Stretchly",
-      "slug": "stretchly/darwin",
-      "platform": "darwin",
-      "unique_identifier": "net.hovancik.stretchly",
-      "description": "Stretchly is a break time reminder app."
+      "name": "Stirling PDF",
+      "slug": "stirling-pdf/windows",
+      "platform": "windows",
+      "unique_identifier": "Stirling PDF",
+      "description": "Stirling PDF is a free and open-source PDF toolkit for editing, converting, merging, and signing PDF files."
     },
     {
       "name": "Stretchly",
@@ -8463,6 +9597,13 @@
       "platform": "windows",
       "unique_identifier": "Stretchly",
       "description": "Stretchly is a break time reminder app."
+    },
+    {
+      "name": "Stylus Labs Write",
+      "slug": "stylus-labs-write/windows",
+      "platform": "windows",
+      "unique_identifier": "Write",
+      "description": "Stylus Labs Write is a handwriting and note-taking app for pen input."
     },
     {
       "name": "Sublime Merge",
@@ -8484,6 +9625,13 @@
       "platform": "windows",
       "unique_identifier": "Sublime Text",
       "description": "Sublime Text is a text editor for code, markup, and prose."
+    },
+    {
+      "name": "Subtitle Edit",
+      "slug": "subtitle-edit/windows",
+      "platform": "windows",
+      "unique_identifier": "Subtitle Edit",
+      "description": "Subtitle Edit is an open-source editor for creating, syncing, and translating subtitles."
     },
     {
       "name": "Super Productivity",
@@ -8517,7 +9665,14 @@
       "name": "Superhuman",
       "slug": "superhuman/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.superhuman.mail",
+      "unique_identifier": "com.superhuman.electron",
+      "description": "Superhuman is an email client."
+    },
+    {
+      "name": "Superhuman",
+      "slug": "superhuman/windows",
+      "platform": "windows",
+      "unique_identifier": "Superhuman",
       "description": "Superhuman is an email client."
     },
     {
@@ -8526,6 +9681,13 @@
       "platform": "darwin",
       "unique_identifier": "com.knollsoft.Superkey",
       "description": "Superkey is a tool to search and click text anywhere on screen."
+    },
+    {
+      "name": "SuperPuTTY",
+      "slug": "superputty/windows",
+      "platform": "windows",
+      "unique_identifier": "SuperPuTTY",
+      "description": "SuperPuTTY is a tabbed window manager for PuTTY SSH and terminal sessions."
     },
     {
       "name": "Superset",
@@ -8566,7 +9728,7 @@
       "name": "Suspicious Package",
       "slug": "suspicious-package/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.mothersruin.SuspiciousPackage",
+      "unique_identifier": "com.mothersruin.SuspiciousPackageApp",
       "description": "Suspicious Package is an application for inspecting installer packages."
     },
     {
@@ -8601,7 +9763,7 @@
       "name": "SyncMate",
       "slug": "syncmate/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.eltima.SyncMate.com.eltima.SyncMateService",
+      "unique_identifier": "com.eltima.SyncMate",
       "description": "SyncMate is an all-in-one sync tool."
     },
     {
@@ -8617,6 +9779,20 @@
       "platform": "darwin",
       "unique_identifier": "com.github.xor-gate.syncthing-macosx",
       "description": "Syncthing is a real time file synchronisation software."
+    },
+    {
+      "name": "Synology Active Backup for Business Agent",
+      "slug": "synology-active-backup-for-business-agent/windows",
+      "platform": "windows",
+      "unique_identifier": "Synology Active Backup for Business Agent",
+      "description": "Synology Active Backup for Business Agent is an agent that backs up Windows computers to a Synology NAS."
+    },
+    {
+      "name": "Synology Drive Client",
+      "slug": "synology-drive-client/windows",
+      "platform": "windows",
+      "unique_identifier": "Synology Drive Client",
+      "description": "Synology Drive Client is an app that syncs and backs up files between your computer and a Synology NAS."
     },
     {
       "name": "Syntax Highlight",
@@ -8640,6 +9816,13 @@
       "description": "Tabby is a terminal emulator, SSH and serial client."
     },
     {
+      "name": "Tabby",
+      "slug": "tabby/windows",
+      "platform": "windows",
+      "unique_identifier": "Tabby",
+      "description": "Tabby is a terminal emulator, SSH and serial client."
+    },
+    {
       "name": "Tableau Desktop",
       "slug": "tableau-desktop/windows",
       "platform": "windows",
@@ -8659,6 +9842,13 @@
       "platform": "windows",
       "unique_identifier": "Tableau Prep Builder",
       "description": "Tableau Prep is a data preparation tool for combining, shaping, and cleaning data for analysis in Tableau."
+    },
+    {
+      "name": "Tableau Reader",
+      "slug": "tableau-reader/windows",
+      "platform": "windows",
+      "unique_identifier": "Tableau Reader",
+      "description": "Tableau Reader is a free desktop application for opening and interacting with data visualizations built in Tableau."
     },
     {
       "name": "Tableau Desktop",
@@ -8696,11 +9886,25 @@
       "description": "Tailscale is mesh VPN based on WireGuard."
     },
     {
+      "name": "Tailscale (ARM64)",
+      "slug": "tailscale-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Tailscale",
+      "description": "Tailscale (ARM64) is the native ARM64 build of Tailscale, a mesh VPN based on WireGuard."
+    },
+    {
       "name": "Tailscale",
       "slug": "tailscale/windows",
       "platform": "windows",
       "unique_identifier": "Tailscale",
       "description": "Tailscale is mesh VPN based on WireGuard."
+    },
+    {
+      "name": "Talkdesk",
+      "slug": "talkdesk/windows",
+      "platform": "windows",
+      "unique_identifier": "Talkdesk",
+      "description": "Talkdesk is a cloud contact center app for customer service teams."
     },
     {
       "name": "Taskade",
@@ -8780,6 +9984,13 @@
       "description": "Teleport Suite is a modern SSH server for teams managing distributed infrastructure."
     },
     {
+      "name": "Tera Term",
+      "slug": "tera-term/windows",
+      "platform": "windows",
+      "unique_identifier": "Tera Term",
+      "description": "Tera Term is an open-source terminal emulator with SSH, Telnet, and serial port support."
+    },
+    {
       "name": "Termius",
       "slug": "termius/darwin",
       "platform": "darwin",
@@ -8794,6 +10005,13 @@
       "description": "Termius is a SSH client."
     },
     {
+      "name": "Testfully",
+      "slug": "testfully/windows",
+      "platform": "windows",
+      "unique_identifier": "Testfully",
+      "description": "Testfully is an API testing and monitoring tool."
+    },
+    {
       "name": "TeX Live Utility",
       "slug": "tex-live-utility/darwin",
       "platform": "darwin",
@@ -8801,11 +10019,25 @@
       "description": "TeX Live Utility is a graphical user interface for TeX Live Manager."
     },
     {
+      "name": "Texmaker",
+      "slug": "texmaker/windows",
+      "platform": "windows",
+      "unique_identifier": "Texmaker",
+      "description": "Texmaker is a free LaTeX editor with an integrated PDF viewer."
+    },
+    {
       "name": "TeXShop",
       "slug": "texshop/darwin",
       "platform": "darwin",
       "unique_identifier": "TeXShop",
       "description": "TeXShop is a LaTeX and TeX editor and previewer."
+    },
+    {
+      "name": "TeXstudio",
+      "slug": "texstudio/windows",
+      "platform": "windows",
+      "unique_identifier": "TeXstudio - TeXstudio is a fully featured LaTeX editor.",
+      "description": "TeXstudio is an integrated editor for writing LaTeX documents."
     },
     {
       "name": "TextExpander",
@@ -8832,8 +10064,15 @@
       "name": "The Unarchiver",
       "slug": "the-unarchiver/darwin",
       "platform": "darwin",
-      "unique_identifier": "cx.c3.theunarchiver",
+      "unique_identifier": "com.macpaw.site.theunarchiver",
       "description": "The Unarchiver is an archive extraction utility that supports many formats including ZIP, RAR, and 7z."
+    },
+    {
+      "name": "Thonny",
+      "slug": "thonny/windows",
+      "platform": "windows",
+      "unique_identifier": "Thonny",
+      "description": "Thonny is a Python IDE for beginners."
     },
     {
       "name": "Thorium Reader",
@@ -8885,11 +10124,25 @@
       "description": "TickTick is a to-do & task list manager."
     },
     {
+      "name": "TickTick",
+      "slug": "ticktick/windows",
+      "platform": "windows",
+      "unique_identifier": "TickTick",
+      "description": "TickTick is a to-do & task list manager."
+    },
+    {
       "name": "TIDAL",
       "slug": "tidal/darwin",
       "platform": "darwin",
       "unique_identifier": "com.tidal.desktop",
       "description": "TIDAL is a music streaming service with high fidelity sound and hi-def video quality."
+    },
+    {
+      "name": "TigerVNC",
+      "slug": "tigervnc/windows",
+      "platform": "windows",
+      "unique_identifier": "TigerVNC",
+      "description": "TigerVNC is an open-source VNC viewer for connecting to remote desktops."
     },
     {
       "name": "TightVNC",
@@ -8983,6 +10236,13 @@
       "description": "Tor Browser is a privacy-focused web browser that protects against tracking, surveillance, and censorship by routing traffic through the Tor network."
     },
     {
+      "name": "TortoiseGit (ARM64)",
+      "slug": "tortoisegit-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "TortoiseGit",
+      "description": "TortoiseGit (ARM64) is the native ARM64 build of TortoiseGit, a Windows shell interface to Git. Requires Git for Windows to be installed."
+    },
+    {
       "name": "TortoiseGit",
       "slug": "tortoisegit/windows",
       "platform": "windows",
@@ -8990,10 +10250,31 @@
       "description": "TortoiseGit is a Windows shell interface to Git, providing overlay icons showing file status and a powerful context menu for Git. Requires Git for Windows to be installed."
     },
     {
+      "name": "TortoiseHg",
+      "slug": "tortoisehg/windows",
+      "platform": "windows",
+      "unique_identifier": "TortoiseHg",
+      "description": "TortoiseHg is a graphical client and Windows Explorer extension for the Mercurial version control system."
+    },
+    {
+      "name": "TortoiseSVN (ARM64)",
+      "slug": "tortoisesvn-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "TortoiseSVN",
+      "description": "TortoiseSVN (ARM64) is the native ARM64 build of TortoiseSVN, an Apache Subversion (SVN) client for Windows, implemented as a File Explorer shell extension with overlay icons and context menu commands."
+    },
+    {
+      "name": "TortoiseSVN",
+      "slug": "tortoisesvn/windows",
+      "platform": "windows",
+      "unique_identifier": "TortoiseSVN",
+      "description": "TortoiseSVN is an Apache Subversion (SVN) client for Windows, implemented as a File Explorer shell extension with overlay icons and context menu commands."
+    },
+    {
       "name": "Tower",
       "slug": "tower/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.fournova.Tower",
+      "unique_identifier": "com.fournova.Tower3",
       "description": "Tower is a git client focusing on power and productivity."
     },
     {
@@ -9021,7 +10302,7 @@
       "name": "Transmission",
       "slug": "transmission/darwin",
       "platform": "darwin",
-      "unique_identifier": "org.m0k.transmission.LSSharedFileList",
+      "unique_identifier": "org.m0k.transmission",
       "description": "Transmission is an open-source BitTorrent client."
     },
     {
@@ -9037,6 +10318,13 @@
       "platform": "darwin",
       "unique_identifier": "com.panic.Transmit",
       "description": "Transmit is a file transfer application."
+    },
+    {
+      "name": "TreeSize Free",
+      "slug": "treesize-free/windows",
+      "platform": "windows",
+      "unique_identifier": "TreeSize Free",
+      "description": "TreeSize Free is a disk space analyzer that shows which folders and files use the most space."
     },
     {
       "name": "TRex",
@@ -9077,7 +10365,7 @@
       "name": "Twine",
       "slug": "twine-app/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.electron.twine",
+      "unique_identifier": "org.twinery.twine",
       "description": "Twine is a tool for telling interactive, nonlinear stories."
     },
     {
@@ -9154,7 +10442,7 @@
       "name": "UltiMaker Cura",
       "slug": "ultimaker-cura/darwin",
       "platform": "darwin",
-      "unique_identifier": "nl.ultimaker.cura.dmg",
+      "unique_identifier": "nl.ultimaker.cura_UltiMaker_Cura",
       "description": "UltiMaker Cura is a 3D printer and slicing GUI."
     },
     {
@@ -9163,6 +10451,13 @@
       "platform": "windows",
       "unique_identifier": "UltiMaker Cura",
       "description": "UltiMaker Cura is a 3D printer and slicing GUI."
+    },
+    {
+      "name": "UltraVNC",
+      "slug": "ultravnc/windows",
+      "platform": "windows",
+      "unique_identifier": "UltraVNC",
+      "description": "UltraVNC is an open-source remote desktop tool that uses the VNC protocol."
     },
     {
       "name": "Unclutter",
@@ -9207,6 +10502,13 @@
       "description": "Upscayl is an AI image upscaler."
     },
     {
+      "name": "UrBackup Client",
+      "slug": "urbackup-client/windows",
+      "platform": "windows",
+      "unique_identifier": "UrBackup Client",
+      "description": "UrBackup Client backs up files and disk images to an UrBackup server."
+    },
+    {
       "name": "Usage",
       "slug": "usage-app/darwin",
       "platform": "darwin",
@@ -9219,6 +10521,13 @@
       "platform": "darwin",
       "unique_identifier": "com.utmapp.UTM",
       "description": "UTM is a virtual machines UI using QEMU."
+    },
+    {
+      "name": "UVtools",
+      "slug": "uvtools/windows",
+      "platform": "windows",
+      "unique_identifier": "UVtools",
+      "description": "UVtools is a tool for viewing and editing resin 3D printer files."
     },
     {
       "name": "Vagrant",
@@ -9256,6 +10565,13 @@
       "description": "Vellum is an ebook creation software."
     },
     {
+      "name": "VeraCrypt",
+      "slug": "veracrypt/windows",
+      "platform": "windows",
+      "unique_identifier": "VeraCrypt",
+      "description": "VeraCrypt is an open-source disk encryption tool for creating encrypted volumes and encrypting drives."
+    },
+    {
       "name": "Vernier Spectral Analysis",
       "slug": "vernier-spectral-analysis/darwin",
       "platform": "darwin",
@@ -9273,7 +10589,7 @@
       "name": "Versions",
       "slug": "versions/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.versionsapp.v2",
+      "unique_identifier": "com.versionsapp.v3",
       "description": "Versions is a subversion client."
     },
     {
@@ -9361,6 +10677,13 @@
       "description": "Visual Studio Professional 2022 is Microsoft's IDE for professional developers working across desktop, web, mobile, and cloud."
     },
     {
+      "name": "Microsoft Visual Studio Code (ARM64)",
+      "slug": "visual-studio-code-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft Visual Studio Code",
+      "description": "Microsoft Visual Studio Code (ARM64) is the native ARM64 build of Visual Studio Code, an open-source, lightweight, and powerful code editor."
+    },
+    {
       "name": "Microsoft Visual Studio Code",
       "slug": "visual-studio-code/darwin",
       "platform": "darwin",
@@ -9403,6 +10726,13 @@
       "description": "Viz is a utility for extracting text from images, videos, QR codes and barcodes."
     },
     {
+      "name": "VLC media player (ARM64)",
+      "slug": "vlc-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "VLC media player",
+      "description": "VLC media player (ARM64) is the native ARM64 build of VLC media player, a free and open-source media player."
+    },
+    {
       "name": "VLC media player",
       "slug": "vlc/darwin",
       "platform": "darwin",
@@ -9420,7 +10750,7 @@
       "name": "VNC Server",
       "slug": "vnc-server/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.realvnc.vncserver",
+      "unique_identifier": "com.realvnc.vncserver_service",
       "description": "VNC Server is a remote desktop server application for securely controlling devices remotely."
     },
     {
@@ -9462,7 +10792,7 @@
       "name": "VPN Tracker 365",
       "slug": "vpn-tracker-365/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.equinux.VPNTracker365",
+      "unique_identifier": "com.vpntracker.365mac",
       "description": "VPN Tracker 365 is a VPN client: IPsec, L2TP, OpenVPN, PPTP, SSTP, SonicWALL/AnyConnect/Fortinet SSL."
     },
     {
@@ -9490,7 +10820,7 @@
       "name": "VyprVPN",
       "slug": "vyprvpn/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.goldenfrog.VyprVPN",
+      "unique_identifier": "com.goldenfrog.vyprvpn.mac",
       "description": "VyprVPN is a VPN client."
     },
     {
@@ -9539,8 +10869,15 @@
       "name": "Wavebox",
       "slug": "wavebox/darwin",
       "platform": "darwin",
-      "unique_identifier": "io.wavebox.wavebox",
+      "unique_identifier": "com.bookry.wavebox",
       "description": "Wavebox is a web browser."
+    },
+    {
+      "name": "Wazuh Agent",
+      "slug": "wazuh-agent/windows",
+      "platform": "windows",
+      "unique_identifier": "Wazuh Agent",
+      "description": "Wazuh Agent is a security monitoring agent for the Wazuh platform."
     },
     {
       "name": "Wealthfolio",
@@ -9581,7 +10918,7 @@
       "name": "Webex",
       "slug": "webex/windows",
       "platform": "windows",
-      "unique_identifier": "Cisco Webex",
+      "unique_identifier": "Webex",
       "description": "Webex is a video communication and virtual meeting platform."
     },
     {
@@ -9658,7 +10995,7 @@
       "name": "WiFiman Desktop",
       "slug": "wifiman/darwin",
       "platform": "darwin",
-      "unique_identifier": "ui.wifiman-desktop",
+      "unique_identifier": "ui.wifiman.desktop",
       "description": "WiFiman Desktop is a network monitoring and troubleshooting tool."
     },
     {
@@ -9667,6 +11004,13 @@
       "platform": "darwin",
       "unique_identifier": "com.seewillow.WillowMac",
       "description": "Willow Voice is an AI-powered voice dictation and writing assistant."
+    },
+    {
+      "name": "WinDirStat (ARM64)",
+      "slug": "windirstat-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "WinDirStat",
+      "description": "WinDirStat (ARM64) is the native ARM64 build of WinDirStat, a disk usage statistics viewer and cleanup tool for Windows."
     },
     {
       "name": "WinDirStat",
@@ -9683,6 +11027,13 @@
       "description": "WindowKeys is an app for window-tiling keyboard shortcuts."
     },
     {
+      "name": "Windows App (ARM64)",
+      "slug": "windows-app-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Windows App",
+      "description": "Windows App (ARM64) is the native ARM64 build of Windows App, a client for connecting to remote Windows devices, Cloud PCs, and virtual desktops."
+    },
+    {
       "name": "Windows App",
       "slug": "windows-app/darwin",
       "platform": "darwin",
@@ -9697,11 +11048,18 @@
       "description": "Windows App is a client for connecting to remote Windows devices, Cloud PCs, and virtual desktops."
     },
     {
-      "name": "Windsurf",
-      "slug": "windsurf/windows",
+      "name": "Windows Exporter",
+      "slug": "windows-exporter/windows",
       "platform": "windows",
-      "unique_identifier": "Windsurf",
-      "description": "Windsurf is an agentic IDE powered by AI Flow paradigm."
+      "unique_identifier": "windows_exporter",
+      "description": "Windows Exporter is a Prometheus exporter that collects Windows system metrics."
+    },
+    {
+      "name": "Windscribe",
+      "slug": "windscribe/windows",
+      "platform": "windows",
+      "unique_identifier": "Windscribe",
+      "description": "Windscribe is a VPN client that encrypts network traffic and blocks ads and trackers."
     },
     {
       "name": "Winlogbeat",
@@ -9709,6 +11067,13 @@
       "platform": "windows",
       "unique_identifier": "Beats winlogbeat",
       "description": "Winlogbeat is a lightweight shipper from Elastic for forwarding and centralizing Windows event logs."
+    },
+    {
+      "name": "WinMerge",
+      "slug": "winmerge/windows",
+      "platform": "windows",
+      "unique_identifier": "WinMerge x64",
+      "description": "WinMerge is an open-source tool for comparing and merging files and folders."
     },
     {
       "name": "WinRAR",
@@ -9730,6 +11095,20 @@
       "platform": "windows",
       "unique_identifier": "WinSCP",
       "description": "WinSCP is a free SFTP, SCP, S3, and FTP client for Windows."
+    },
+    {
+      "name": "WinZip",
+      "slug": "winzip/windows",
+      "platform": "windows",
+      "unique_identifier": "WinZip",
+      "description": "WinZip is a file compression utility for creating, extracting, and encrypting ZIP and other archives."
+    },
+    {
+      "name": "WireGuard (ARM64)",
+      "slug": "wireguard-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "WireGuard",
+      "description": "WireGuard (ARM64) is the native ARM64 build of WireGuard, a fast, modern VPN that uses state-of-the-art cryptography."
     },
     {
       "name": "WireGuard",
@@ -9760,6 +11139,20 @@
       "description": "Wispr Flow is a voice-to-text dictation with AI-powered auto-editing."
     },
     {
+      "name": "Wispr Flow",
+      "slug": "wispr-flow/windows",
+      "platform": "windows",
+      "unique_identifier": "Wispr Flow",
+      "description": "Wispr Flow is a voice-to-text dictation app with AI-powered auto-editing."
+    },
+    {
+      "name": "WizTree",
+      "slug": "wiztree/windows",
+      "platform": "windows",
+      "unique_identifier": "WizTree",
+      "description": "WizTree is a fast disk space analyzer that finds the files and folders using the most space."
+    },
+    {
       "name": "EdrawMax",
       "slug": "wondershare-edrawmax/darwin",
       "platform": "darwin",
@@ -9770,7 +11163,7 @@
       "name": "Wondershare Filmora",
       "slug": "wondershare-filmora/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.wondershare.filmoramac",
+      "unique_identifier": "com.wondershare.filmoramacos",
       "description": "Wondershare Filmora is a video editor."
     },
     {
@@ -9791,7 +11184,7 @@
       "name": "Worksheet Crafter",
       "slug": "worksheet-crafter/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.SchoolCraft.WillBeReplacedByQMake",
+      "unique_identifier": "com.schoolcraft.Worksheet Crafter",
       "description": "Worksheet Crafter is a worksheet and lesson material creator."
     },
     {
@@ -9814,6 +11207,13 @@
       "platform": "windows",
       "unique_identifier": "Wrike for Windows (64 bit)",
       "description": "Wrike is a project management app."
+    },
+    {
+      "name": "Windows Subsystem for Linux",
+      "slug": "wsl/windows",
+      "platform": "windows",
+      "unique_identifier": "Windows Subsystem for Linux",
+      "description": "Windows Subsystem for Linux is a Microsoft feature for running Linux distributions on Windows."
     },
     {
       "name": "XCA",
@@ -9868,7 +11268,7 @@
       "name": "XnSoft XnConvert",
       "slug": "xnconvert/windows",
       "platform": "windows",
-      "unique_identifier": "XnConvert",
+      "unique_identifier": "XnConvert (x64)",
       "description": "XnSoft XnConvert is an image-converter and resiser tool."
     },
     {
@@ -9882,14 +11282,21 @@
       "name": "XnViewMP",
       "slug": "xnviewmp/windows",
       "platform": "windows",
-      "unique_identifier": "XnView MP",
+      "unique_identifier": "XnView MP (x64)",
       "description": "XnViewMP is a photo viewer, image manager, image resiser and more."
+    },
+    {
+      "name": "XPipe",
+      "slug": "xpipe/windows",
+      "platform": "windows",
+      "unique_identifier": "XPipe",
+      "description": "XPipe is a connection hub for managing SSH, containers, and remote shells from one place."
     },
     {
       "name": "XQuartz",
       "slug": "xquartz/darwin",
       "platform": "darwin",
-      "unique_identifier": "org.macosforge.xquartz.X11",
+      "unique_identifier": "org.xquartz.X11",
       "description": "XQuartz is an open-source version of the X.Org X Window System."
     },
     {
@@ -9935,13 +11342,6 @@
       "description": "Yattee is an alternative and privacy-friendly YouTube frontend."
     },
     {
-      "name": "Yippy",
-      "slug": "yippy/darwin",
-      "platform": "darwin",
-      "unique_identifier": "MatthewDavidson.Yippy",
-      "description": "Yippy is an open source clipboard manager."
-    },
-    {
       "name": "YouTube Music",
       "slug": "yt-music/darwin",
       "platform": "darwin",
@@ -9963,6 +11363,13 @@
       "description": "Yubico Authenticator is an application for generating TOTP and HOTP codes."
     },
     {
+      "name": "Yubico PIV Tool",
+      "slug": "yubico-piv-tool/windows",
+      "platform": "windows",
+      "unique_identifier": "Yubico PIV Tool (x64)",
+      "description": "Yubico PIV Tool is a command-line tool for managing the PIV application on YubiKeys."
+    },
+    {
       "name": "Yubikey Manager",
       "slug": "yubico-yubikey-manager/windows",
       "platform": "windows",
@@ -9970,11 +11377,25 @@
       "description": "YubiKey Manager is an application for configuring any YubiKey. YubiKey Manager won't get security updates or bug fixes. It's End of Life: <a target=\"_blank\" href=\"https://www.yubico.com/support/download/yubikey-manager/\">https://www.yubico.com/support/download/yubikey-manager</a>"
     },
     {
+      "name": "YubiKey Manager CLI",
+      "slug": "yubikey-manager-cli/windows",
+      "platform": "windows",
+      "unique_identifier": "YubiKey Manager CLI",
+      "description": "YubiKey Manager CLI is a command-line tool for configuring YubiKey security keys."
+    },
+    {
       "name": "Zappy",
       "slug": "zappy/darwin",
       "platform": "darwin",
       "unique_identifier": "com.blackbeltlabs.Zappy",
       "description": "Zappy is a screen capture tool for remote teams."
+    },
+    {
+      "name": "Zeal",
+      "slug": "zeal/windows",
+      "platform": "windows",
+      "unique_identifier": "Zeal",
+      "description": "Zeal is an offline documentation browser for software developers."
     },
     {
       "name": "Zed",
@@ -10012,6 +11433,13 @@
       "description": "Zeplin is an app to share, organize, and collaborate on designs."
     },
     {
+      "name": "ZeroTier One",
+      "slug": "zerotier-one/windows",
+      "platform": "windows",
+      "unique_identifier": "ZeroTier One",
+      "description": "ZeroTier One is a virtual networking client that connects devices over encrypted peer-to-peer networks."
+    },
+    {
       "name": "Zettlr",
       "slug": "zettlr/darwin",
       "platform": "darwin",
@@ -10033,6 +11461,13 @@
       "description": "Zight is a visual communication platform."
     },
     {
+      "name": "Zoom (ARM64)",
+      "slug": "zoom-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Zoom Workplace (ARM64)",
+      "description": "Zoom (ARM64) is the native ARM64 build of Zoom, a video communication platform for meetings, webinars, and collaboration."
+    },
+    {
       "name": "Zoom Outlook Plugin",
       "slug": "zoom-outlook-plugin/windows",
       "platform": "windows",
@@ -10052,6 +11487,27 @@
       "platform": "windows",
       "unique_identifier": "Zoom Rooms",
       "description": "Zoom is a leading video communication platform for meetings, webinars, and collaboration."
+    },
+    {
+      "name": "Zoom VDI Universal Plugin (ARM64)",
+      "slug": "zoom-vdi-universal-plugin-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Zoom VDI Universal Plugin(ARM64)",
+      "description": "Zoom VDI Universal Plugin (ARM64) is the native ARM64 build of Zoom VDI Universal Plugin, an endpoint media plug-in that offloads Zoom audio and video processing to the local device in virtual desktop environments."
+    },
+    {
+      "name": "Zoom VDI Universal Plugin",
+      "slug": "zoom-vdi-universal-plugin/windows",
+      "platform": "windows",
+      "unique_identifier": "Zoom VDI Universal Plugin(64bit)",
+      "description": "Zoom VDI Universal Plugin is an endpoint media plug-in that offloads Zoom audio and video processing to the local device in virtual desktop environments."
+    },
+    {
+      "name": "Zoom VDI Workplace",
+      "slug": "zoom-vdi-workplace/windows",
+      "platform": "windows",
+      "unique_identifier": "Zoom VDI Workplace (64-bit)",
+      "description": "Zoom VDI Workplace is the Zoom client for virtual desktop infrastructure environments."
     },
     {
       "name": "Zoom",

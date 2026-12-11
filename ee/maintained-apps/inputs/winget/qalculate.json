@@ -1,0 +1,11 @@
+{
+  "name": "Qalculate!",
+  "slug": "qalculate/windows",
+  "package_identifier": "Qalculate.Qalculate",
+  "unique_identifier": "Qalculate!",
+  "open_process_names": ["qalculate-qt.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Productivity"]
+}

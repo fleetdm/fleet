@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleetdbase"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -319,7 +320,20 @@ func (a *AppleMDM) runPostDEPEnrollment(ctx context.Context, args appleMDMArgs) 
 	const fleetAdminFullName = "Fleet Admin"
 
 	// Only send AccountConfiguration for macOS devices, that did not come from AB migration
-	if isMacOS(args.Platform) && (ssoEnabled || managedAdminAccountEnabled) && !args.FromMDMMigration {
+	sendAccountConfiguration := isMacOS(args.Platform) && (ssoEnabled || managedAdminAccountEnabled) && !args.FromMDMMigration
+	if isMacOS(args.Platform) {
+		// sso_enabled is only evaluated when there is an enroll reference, so a missing reference shows up
+		// here as sso_enabled=false even if end user authentication is turned on.
+		a.Log.InfoContext(ctx, "post-DEP enrollment account configuration decision",
+			"host_uuid", args.HostUUID,
+			"send_account_configuration", sendAccountConfiguration,
+			"from_mdm_migration", args.FromMDMMigration,
+			"has_enroll_reference", args.EnrollReference != "",
+			"sso_enabled", ssoEnabled,
+			"managed_admin_account_enabled", managedAdminAccountEnabled,
+		)
+	}
+	if sendAccountConfiguration {
 		var password string
 		cmdUUID := uuid.New().String()
 		if managedAdminAccountEnabled {
@@ -497,17 +511,59 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 	// used to cross reference against the setup experience statuses below
 	notNowCmdUUIDs := make(map[string]any)
 
+	// primary, so replica lag can't make a just-queued command look removed or
+	// hide a profile queued to replace one
+	primaryCtx := ctxdb.RequirePrimary(ctx, true)
+	var hostID *uint
 	for _, cmdUUID := range args.EnrollmentCommands {
 		if cmdUUID == "" {
 			continue
 		}
 
-		res, err := a.Datastore.GetMDMAppleCommandResults(ctx, cmdUUID, args.HostUUID)
+		res, err := a.Datastore.GetMDMAppleCommandResults(primaryCtx, cmdUUID, args.HostUUID)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "failed to get MDM command results")
 		}
 
-		var completed bool
+		// A queued command always returns a row ("Pending" until answered). No
+		// rows means it was removed from the queue unanswered (e.g. the profiles
+		// reconciler dropped the install of a profile that no longer applies),
+		// so the device will never answer it and it must not hold the release.
+		// The exception is an install still waiting in the host's upcoming
+		// activities: it has no MDM command until it's activated. Only non-macOS
+		// hosts use upcoming activities in this flow, so macOS skips the lookup.
+		completed := len(res) == 0
+		if completed && !isMacOS(args.Platform) {
+			if hostID == nil {
+				h, err := a.Datastore.HostLiteByIdentifier(primaryCtx, args.HostUUID)
+				if err != nil {
+					return ctxerr.Wrap(ctx, err, "get host to check upcoming activities")
+				}
+				hostID = &h.ID
+			}
+			meta, err := a.Datastore.GetHostUpcomingActivityMeta(primaryCtx, *hostID, cmdUUID)
+			switch {
+			case err == nil && meta.ActivatedAt == nil:
+				completed = false
+			case err != nil && !fleet.IsNotFound(err):
+				return ctxerr.Wrap(ctx, err, "get upcoming activity for MDM command")
+			default:
+				// it may have been activated (and even answered) since the results were
+				// read, so decide from results read after the upcoming activity
+				res, err = a.Datastore.GetMDMAppleCommandResults(primaryCtx, cmdUUID, args.HostUUID)
+				if err != nil {
+					return ctxerr.Wrap(ctx, err, "failed to get MDM command results")
+				}
+				completed = len(res) == 0
+			}
+		}
+		if completed {
+			a.Log.DebugContext(
+				ctx,
+				fmt.Sprintf("command %s is no longer queued for the host", cmdUUID),
+				"task", "runPostDEPReleaseDevice",
+			)
+		}
 		for _, r := range res {
 			if r.Status == fleet.MDMAppleStatusNotNow {
 				notNowCmdUUIDs[cmdUUID] = ""
@@ -538,7 +594,7 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 	}
 
 	// all DEP-enrollment commands are done, check the host's profiles
-	profs, err := a.Datastore.GetHostMDMAppleProfiles(ctx, args.HostUUID)
+	profs, err := a.Datastore.GetHostMDMAppleProfiles(primaryCtx, args.HostUUID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "failed to get host MDM profiles")
 	}
@@ -573,7 +629,7 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 		)
 	}
 
-	profilesMissingInstallation, _, err := apple_mdm.PendingProfilesForHost(ctx, a.Datastore, args.HostUUID) // Get profiles that are missing to be installed on this host
+	profilesMissingInstallation, _, err := apple_mdm.PendingProfilesForHost(primaryCtx, a.Datastore, args.HostUUID) // Get profiles that are missing to be installed on this host
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "failed to list profiles missing installation")
 	}
@@ -589,7 +645,7 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 	}
 
 	if !isMacOS(args.Platform) {
-		setupExperienceStatuses, err := a.Datastore.ListSetupExperienceResultsByHostUUID(ctx, args.HostUUID, ptr.ValOrZero(args.TeamID))
+		setupExperienceStatuses, err := a.Datastore.ListSetupExperienceResultsByHostUUID(primaryCtx, args.HostUUID, ptr.ValOrZero(args.TeamID))
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "retrieving setup experience status results for host pending DEP release")
 		}
@@ -750,7 +806,7 @@ func (a *AppleMDM) installSetupExperienceAppsOnIosIpadOS(ctx context.Context, ho
 				HostID:              host.ID,
 				HostDisplayName:     host.DisplayName(),
 				SoftwareTitle:       app.Name,
-				SoftwareDisplayName: softwareDisplayName,
+				SoftwareDisplayName: ptr.ValOrZero(softwareDisplayName),
 				AppStoreID:          ptr.ValOrZero(app.VPPAppAdamID),
 				Status:              string(fleet.SoftwareInstallFailed),
 				HostPlatform:        host.Platform,
@@ -765,7 +821,7 @@ func (a *AppleMDM) installSetupExperienceAppsOnIosIpadOS(ctx context.Context, ho
 				HostID:              host.ID,
 				HostDisplayName:     host.DisplayName(),
 				SoftwareTitle:       app.Name,
-				SoftwareDisplayName: softwareDisplayName,
+				SoftwareDisplayName: ptr.ValOrZero(softwareDisplayName),
 				Source:              app.Source,
 				Status:              string(fleet.SoftwareInstallFailed),
 				FromSetupExperience: true,
@@ -930,7 +986,7 @@ func QueueAppleMDMJob(
 		"from_mdm_migration", fromMDMMigration,
 	}
 	if teamID != nil {
-		attrs = append(attrs, "team_id", *teamID)
+		attrs = append(attrs, "fleet_id", *teamID)
 	}
 	if len(enrollmentCommandUUIDs) > 0 {
 		attrs = append(attrs, "enrollment_commands", fmt.Sprintf("%v", enrollmentCommandUUIDs))

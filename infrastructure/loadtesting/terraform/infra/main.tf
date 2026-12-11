@@ -43,7 +43,7 @@ module "loadtest" {
     instance_class               = var.database_instance_size
     replicas                     = var.database_instance_count
     engine_version               = "8.0.mysql_aurora.3.10.3"
-    snapshot_identifier          = "arn:aws:rds:us-east-2:917007347864:cluster-snapshot:cleaned-8-0-teams-fixes-v4-55-0-minimum"
+    snapshot_identifier          = "arn:aws:rds:us-east-2:917007347864:cluster-snapshot:cleaned-8-0-teams-fixes-v4-95-0-minimum"
     preferred_maintenance_window = "fri:04:00-fri:05:00"
     # VPN
     subnets             = data.terraform_remote_state.shared.outputs.vpc.database_subnets
@@ -241,7 +241,7 @@ module "migrations" {
 }
 
 module "vuln-processing" {
-  source                              = "github.com/fleetdm/fleet-terraform//addons/external-vuln-scans?ref=tf-mod-addon-external-vuln-scans-v2.5.0"
+  source                              = "github.com/fleetdm/fleet-terraform//addons/external-vuln-scans?ref=tf-mod-addon-external-vuln-scans-v2.6.0"
   ecs_cluster                         = module.loadtest.byo-db.byo-ecs.service.cluster
   execution_iam_role_arn              = module.loadtest.byo-db.byo-ecs.execution_iam_role_arn
   subnets                             = module.loadtest.byo-db.byo-ecs.service.network_configuration[0].subnets

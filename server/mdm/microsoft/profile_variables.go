@@ -79,6 +79,8 @@ type ProfilePreprocessDependencies struct {
 type ProfilePreprocessParams struct {
 	HostUUID    string
 	ProfileUUID string
+	// CommandUUID is the install command that will deliver the processed profile.
+	CommandUUID string
 }
 
 // preprocessWindowsProfileContents processes Windows configuration profiles to replace Fleet variables
@@ -89,13 +91,13 @@ type ProfilePreprocessParams struct {
 //
 // Currently supported variables:
 //   - $FLEET_VAR_HOST_UUID or ${FLEET_VAR_HOST_UUID}: Replaced with the host's UUID
-//   - $FLEET_VAR_HOST_END_USER_EMAIL_IDP or ${FLEET_VAR_HOST_END_USER_EMAIL_IDP}: Replaced with the host's end user email from the IDP
 //   - $FLEET_VAR_SCEP_WINDOWS_CERTIFICATE_ID or ${FLEET_VAR_SCEP_WINDOWS_CERTIFICATE_ID}: Replaced with the profile UUID for SCEP certificate
 //   - $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_<CA_NAME> or ${FLEET_VAR_CUSTOM_SCEP_CHALLENGE_<CA_NAME>}: Replaced with the challenge for the specified custom SCEP CA
 //   - $FLEET_VAR_CUSTOM_SCEP_PROXY_URL_<CA_NAME> or ${FLEET_VAR_CUSTOM_SCEP_PROXY_URL_<CA_NAME>}: Replaced with the proxy URL for the specified custom SCEP CA
 //   - $FLEET_VAR_NDES_SCEP_CHALLENGE or ${FLEET_VAR_NDES_SCEP_CHALLENGE}: Replaced with the one-time NDES challenge password
 //   - $FLEET_VAR_NDES_SCEP_PROXY_URL or ${FLEET_VAR_NDES_SCEP_PROXY_URL}: Replaced with the Fleet SCEP proxy URL for NDES
 //   - $FLEET_VAR_CONDITIONAL_ACCESS_SCEP_URL or ${FLEET_VAR_CONDITIONAL_ACCESS_SCEP_URL}: Replaced with Fleet's conditional access SCEP URL
+//   - $FLEET_VAR_CONDITIONAL_ACCESS_SCEP_CHALLENGE or ${FLEET_VAR_CONDITIONAL_ACCESS_SCEP_CHALLENGE}: Replaced with a host secret placeholder, which becomes a one-time challenge for the host when the command is sent
 //
 // Why we don't use Go templates here:
 //  1. Error handling: Go templates don't provide fine-grained error handling for individual variable
@@ -223,15 +225,18 @@ func preprocessWindowsProfileContents(deps ProfilePreprocessDependencies, params
 			result = profiles.ReplaceFleetVariableInXML(fleet.FleetVarNDESSCEPChallengeRegexp, result, challenge)
 
 		case fleetVar == string(fleet.FleetVarNDESSCEPProxyURL):
-			result = profiles.ReplaceNDESSCEPProxyURLVariable(deps.AppConfig.MDMUrl(), params.HostUUID, params.ProfileUUID, result)
+			if params.CommandUUID == "" {
+				return profileContents, ctxerr.New(deps.Context, "building NDES SCEP proxy URL: missing command UUID")
+			}
+			result = profiles.ReplaceWindowsNDESSCEPProxyURLVariable(deps.AppConfig.MDMUrl(), params.HostUUID, params.ProfileUUID,
+				params.CommandUUID, result)
 
 		case fleetVar == string(fleet.FleetVarConditionalAccessSCEPURL):
 			scepURL, err := url.JoinPath(deps.AppConfig.ServerSettings.ServerURL, fleet.ConditionalAccessSCEPPath)
 			if err != nil {
 				return profileContents, ctxerr.Wrap(deps.Context, err, "building conditional access SCEP URL")
 			}
-			// The URL variable is what marks the certificate as Fleet-tracked; the challenge is the admin's global enroll
-			// secret and passes through.
+			// The URL variable is what marks the certificate as Fleet-tracked, whichever challenge the profile carries.
 			*deps.ManagedCertificatePayloads = append(*deps.ManagedCertificatePayloads, &fleet.MDMManagedCertificate{
 				HostUUID:             params.HostUUID,
 				ProfileUUID:          params.ProfileUUID,
@@ -240,6 +245,12 @@ func preprocessWindowsProfileContents(deps ProfilePreprocessDependencies, params
 				CAName:               fleet.ConditionalAccessManagedCertificateCAName,
 			})
 			result = profiles.ReplaceFleetVariableInXML(fleet.FleetVarConditionalAccessSCEPURLRegexp, result, scepURL)
+
+		case fleetVar == string(fleet.FleetVarConditionalAccessSCEPChallenge):
+			// The challenge is created when the command is sent, so the stored command never holds one and a host that
+			// picks it up late still gets a valid one.
+			result = profiles.ReplaceFleetVariableInXML(fleet.FleetVarConditionalAccessSCEPChallengeRegexp, result,
+				fleet.HostSecretPlaceholder(fleet.HostSecretConditionalAccessSCEPChallenge))
 		}
 	}
 

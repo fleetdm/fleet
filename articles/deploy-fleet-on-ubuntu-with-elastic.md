@@ -102,7 +102,7 @@ server {
 server {
 	listen 443 ssl;
 
-	location ~* ^/api/(osquery|fleet/orbit/(config|ping)|v1/osquery) {
+	location ~* ^/api/(osquery|v1/osquery|fleet/orbit/|fleet/device/|latest/fleet/device/) {
     	proxy_pass https://localhost:4443;
 	}
 }
@@ -241,7 +241,8 @@ sudo apt-get install redis-server -y
 Finally, the linchpin - Fleet. Let's download the latest version. You can find the latest version here: https://github.com/fleetdm/fleet/releases/latest - make sure you download the main Fleet package and not `fleetctl` at this time.
 
 ```sh
-wget https://github.com/fleetdm/fleet/releases/download/fleet-$VERSION/fleet_$VERSION_linux.tar.gz
+VERSION=v<version> # Set to the latest release version, including the leading "v"
+wget https://github.com/fleetdm/fleet/releases/download/fleet-${VERSION}/fleet_${VERSION}_linux.tar.gz
 tar -xf fleet_v*_linux.tar.gz # Extract the Fleet binary
 sudo cp fleet_v*_linux/fleet /usr/bin/ # Copy the the Fleet binary to /usr/bin
 fleet version # Sanity check to make sure it runs as expected
@@ -269,7 +270,10 @@ server:
   cert: /etc/letsencrypt/live/fleet.localhost.invalid/fullchain.pem
   key: /etc/letsencrypt/live/fleet.localhost.invalid/privkey.pem
   websockets_allow_unsafe_origin: true # This is needed for live report functionality to work with the nginx reverse proxy we are using
+  private_key: <your_private_key> # Required. Generate one with: openssl rand -base64 32
 ```
+
+Keep your private key somewhere safe. Fleet uses it to encrypt sensitive data in the database and can't decrypt that data without the same key.
 
 Next, let's run the `prepare db` command to complete the necessary database prep.
 
@@ -307,16 +311,16 @@ Finally, complete the Fleet setup via the web interface at https://fleet.localho
 fleetctl is a utility from Fleet that is used to manage Fleet from the command line. Let's download it and get it logged into our instance of Fleet. You can find the latest version here: https://github.com/fleetdm/fleet/releases/latest
 
 ```sh
-wget https://github.com/fleetdm/fleet/releases/download/fleet-$VERSION/fleetctl_$VERSION_linux.tar.gz
-tar -xf fleetctl_*_linux.tar.gz# Extract the fleetct binary
-sudo cp fleetctl_v*_linux/fleetctl /usr/bin/ # Copy the the fleetctl binary to /usr/bin
+wget https://github.com/fleetdm/fleet/releases/download/fleet-${VERSION}/fleetctl_${VERSION}_linux_amd64.tar.gz
+tar -xf fleetctl_*_linux_amd64.tar.gz # Extract the fleetctl binary
+sudo cp fleetctl_v*_linux_amd64/fleetctl /usr/bin/ # Copy the the fleetctl binary to /usr/bin
 /usr/bin/fleetctl --version # Sanity check to make sure it runs as expected
 ```
 
 Next, we need to configure it to work with our local instance of Fleet and login to it.
 
 ```sh
-fleetctl config set --address https://fleet.localhost.invalid::4443
+fleetctl config set --address https://fleet.localhost.invalid:9443
 fleetctl login
 ```
 
@@ -324,13 +328,13 @@ fleetctl login
 
 Fleet ships with support for Orbit, a wrapper around osquery. Orbit makes configuration of osquery much simpler, offers auto-update functionality of osquery as well as additional tables developed by Fleet. In order to install an Orbit/osquery agent, you will need to generate an installer. 
 
-You can start the process of generating Orbit agent packages from the Fleet interface - click on the  `Add Hosts` button. You can generate the packages anywhere that you have `fleetctl`, including on the server itself. Be sure to install the Docker engine if you need to generate installers for Windows.
+You can start the process of generating Orbit agent packages from the Fleet interface - select **Hosts** > **Add hosts**. You can generate the packages anywhere that you have `fleetctl`, including on the server itself. Be sure to install the Docker engine if you need to generate installers for Windows.
 
 ## Load Fleet's library
 
 Fleet has a library of report that are useful in many different situations - https://fleetdm.com/docs/using-fleet/standard-query-library
 
-Let's go ahead and load them - once this is complete, you can find them in the web interface under Queries.
+Let's go ahead and load them - once this is complete, you can find them in the web interface under **Reports** and **Policies**.
 
 ```sh
 git clone https://github.com/fleetdm/fleet.git

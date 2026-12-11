@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -34,7 +35,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/service"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/mitchellh/go-ps"
 	"github.com/rs/zerolog"
 	"github.com/urfave/cli/v2"
@@ -194,7 +195,10 @@ func previewCommand() *cli.Command {
 				fleetBranch := c.String(previewConfigFlagName)
 				fmt.Printf("Downloading dependencies from fleetdm/fleet:%s into %s...\n", fleetBranch, previewDir)
 				githubHTTPClient := fleethttp.NewGithubClient()
-				githubClient := github.NewClient(githubHTTPClient)
+				githubClient, err := github.NewClient(github.WithHTTPClient(githubHTTPClient))
+				if err != nil {
+					return fmt.Errorf("creating github client: %w", err)
+				}
 				if err := downloadFromFleetRepo(
 					context.Background(),
 					githubHTTPClient,
@@ -891,6 +895,27 @@ func processNameMatches(pid int, expectedPrefix string) (bool, error) {
 	return strings.HasPrefix(strings.ToLower(process.Executable()), strings.ToLower(expectedPrefix)), nil
 }
 
+// isRenamedOrbit returns whether pid is preview's orbit after it renamed its process to AgentLinuxProcessName, which it
+// does on Linux once the server supports it. Other apps can have that name, so it must also run from destDir.
+func isRenamedOrbit(pid int, destDir string) bool {
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	comm, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
+	if err != nil || strings.TrimSpace(string(comm)) != constant.AgentLinuxProcessName {
+		return false
+	}
+	exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	if err != nil {
+		return false
+	}
+	dir, err := filepath.Abs(destDir)
+	if err == nil {
+		dir, err = filepath.EvalSymlinks(dir)
+	}
+	return err == nil && strings.HasPrefix(exe, strings.TrimSuffix(dir, "/")+"/")
+}
+
 func downloadOrbitAndStart(destDir, enrollSecret, address, orbitChannel, osquerydChannel, updateURL, updateRoots string, debug bool) error {
 	if err := os.MkdirAll(destDir, constant.DefaultDirMode); err != nil {
 		return fmt.Errorf("create orbit directory %q: %w", destDir, err)
@@ -988,18 +1013,18 @@ func cleanUpSocketFiles(path string) error {
 }
 
 func stopOrbit(destDir string) error {
-	err := killFromPIDFile(destDir, "osquery.pid", "osqueryd")
+	err := killFromPIDFile(destDir, "osquery.pid", "osqueryd", nil)
 	if err != nil {
 		return err
 	}
-	err = killFromPIDFile(destDir, "orbit.pid", "orbit")
+	err = killFromPIDFile(destDir, "orbit.pid", "orbit", isRenamedOrbit)
 	if err != nil {
 		return err
 	}
 	return nil
 }
 
-func killFromPIDFile(destDir string, pidFileName string, expectedExecName string) error {
+func killFromPIDFile(destDir string, pidFileName string, expectedExecName string, alsoMatches func(pid int, destDir string) bool) error {
 	pid, err := readPidFromFile(destDir, pidFileName)
 	switch {
 	case err == nil:
@@ -1012,6 +1037,9 @@ func killFromPIDFile(destDir string, pidFileName string, expectedExecName string
 	matches, err := processNameMatches(pid, expectedExecName)
 	if err != nil {
 		return fmt.Errorf("inspecting process %d: %w", pid, err)
+	}
+	if !matches && alsoMatches != nil {
+		matches = alsoMatches(pid, destDir)
 	}
 	if !matches {
 		// Nothing to do, another process may be running with this pid

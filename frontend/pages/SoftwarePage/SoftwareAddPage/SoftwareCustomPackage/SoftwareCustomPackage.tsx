@@ -33,7 +33,7 @@ const baseClass = "software-custom-package";
 /** Shared GitOps-mode banner for the custom-package flows. Rendered by this
  * page (single-package add) and by `PackageForm`'s multi-package Add modal. */
 export const GitOpsCustomPackageBanner = () => (
-  <InfoBanner icon="info-outline" iconColor="ui-fleet-black-50">
+  <InfoBanner icon="info" iconColor="ui-fleet-black-50">
     Add custom packages in GitOps mode so Fleet can host your software. After
     adding, copy its SHA-256 hash into your YAML so the next GitOps workflow
     doesn&apos;t delete it.{" "}
@@ -117,7 +117,7 @@ const SoftwareCustomPackage = ({
     // TODO: confirm we are deleting the second sentence (not modifying it) for non-self-service installers
     try {
       const {
-        software_package: { title_id: softwarePackageTitleId },
+        package: { title_id: softwarePackageTitleId },
       } = await softwareAPI.addSoftwarePackage({
         data: formData,
         teamId: currentTeamId,
