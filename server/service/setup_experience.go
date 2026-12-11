@@ -335,7 +335,8 @@ func maybeCancelPendingSetupExperienceSteps(ctx context.Context, ds fleet.Datast
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "failed to get host's UUID for the setup experience")
 	}
-	statuses, err := ds.ListSetupExperienceResultsByHostUUID(ctx, hostUUID, ptr.ValOrZero(host.TeamID))
+	// The caller just saved the failed result, which a replica may not have yet.
+	statuses, err := ds.ListSetupExperienceResultsByHostUUID(ctxdb.RequirePrimary(ctx, true), hostUUID, ptr.ValOrZero(host.TeamID))
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "retrieving setup experience status results for next step")
 	}
