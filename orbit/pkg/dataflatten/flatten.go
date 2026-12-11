@@ -49,8 +49,6 @@ import (
 
 	"github.com/micromdm/plist"
 	"github.com/rs/zerolog"
-
-	howett "howett.net/plist"
 )
 
 // Flattener is an interface to flatten complex, nested, data
@@ -70,6 +68,7 @@ type Flattener struct {
 	includeNestedRaw  bool
 	includeNils       bool
 	logger            zerolog.Logger
+	nestedPlists      int
 	query             []string
 	queryKeyDenoter   string
 	queryWildcard     string
@@ -140,7 +139,7 @@ func Flatten(data interface{}, opts ...FlattenOpts) ([]Row, error) {
 		fl.logger = fl.logger.Level(zerolog.InfoLevel)
 	}
 
-	if err := fl.descend([]string{}, data, 0); err != nil {
+	if err := fl.descend([]string{}, data, 0, 0); err != nil {
 		return nil, err
 	}
 
@@ -148,15 +147,26 @@ func Flatten(data interface{}, opts ...FlattenOpts) ([]Row, error) {
 }
 
 // descend recurses through a given data structure flattening along the way.
-func (fl *Flattener) descend(path []string, data interface{}, depth int) error {
+// depth indexes the query (and the path); level is the recursion depth, which
+// also counts nested plists, so it can't be used to index the query.
+func (fl *Flattener) descend(path []string, data any, depth, level int) error {
+	if level > MaxFlattenDepth {
+		return fmt.Errorf("nesting exceeds maximum depth of %d", MaxFlattenDepth)
+	}
+
 	queryTerm, isQueryMatched := fl.queryAtDepth(depth)
-	logger := fl.logger.With().
-		Str("caller", "descend").
-		Int("depth", depth).
-		Int("rows-so-far", len(fl.rows)).
-		Str("query", queryTerm).
-		Str("path", strings.Join(path, "/")).
-		Logger()
+	// Built per node, and the path can be long, so only when it will be used.
+	logger := fl.logger
+	if fl.debugLogging {
+		logger = fl.logger.With().
+			Str("caller", "descend").
+			Int("depth", depth).
+			Int("level", level).
+			Int("rows-so-far", len(fl.rows)).
+			Str("query", queryTerm).
+			Str("path", strings.Join(path, "/")).
+			Logger()
+	}
 
 	switch v := data.(type) {
 	case []interface{}:
@@ -178,7 +188,10 @@ func (fl *Flattener) descend(path []string, data interface{}, depth int) error {
 				keyQuery := strings.SplitN(strings.TrimPrefix(queryTerm, fl.queryKeyDenoter), "=>", 2)
 				keyName := keyQuery[0]
 
-				innerlogger := logger.With().Str("arraykeyname", keyName).Logger()
+				innerlogger := logger
+				if fl.debugLogging {
+					innerlogger = logger.With().Str("arraykeyname", keyName).Logger()
+				}
 				logger.Debug().Msg("attempting to coerce array into map")
 
 				e, ok := e.(map[string]interface{})
@@ -208,7 +221,7 @@ func (fl *Flattener) descend(path []string, data interface{}, depth int) error {
 				continue
 			}
 
-			if err := fl.descend(append(path, pathKey), e, depth+1); err != nil {
+			if err := fl.descend(append(path, pathKey), e, depth+1, level+1); err != nil {
 				return fmt.Errorf("flattening array: %w", err)
 			}
 		}
@@ -221,29 +234,29 @@ func (fl *Flattener) descend(path []string, data interface{}, depth int) error {
 				continue
 			}
 
-			if err := fl.descend(append(path, k), e, depth+1); err != nil {
+			if err := fl.descend(append(path, k), e, depth+1, level+1); err != nil {
 				return fmt.Errorf("flattening map: %w", err)
 			}
 		}
 	case []map[string]interface{}:
 		logger.Debug().Msg("checking an array of maps")
 		for i, e := range v {
-			if err := fl.descend(append(path, strconv.Itoa(i)), e, depth+1); err != nil {
+			if err := fl.descend(append(path, strconv.Itoa(i)), e, depth+1, level+1); err != nil {
 				return fmt.Errorf("flattening array of maps: %w", err)
 			}
 		}
 	case nil:
 		// Because we want to filter nils out, we do _not_ examine isQueryMatched here
-		if !(fl.queryMatchNil(queryTerm)) {
+		if !fl.queryMatchNil(queryTerm) {
 			logger.Debug().Msg("query not matched")
 			return nil
 		}
 		fl.rows = append(fl.rows, NewRow(path, ""))
 	case string:
-		return fl.descendMaybePlist(path, []byte(v), depth)
+		return fl.descendMaybePlist(path, []byte(v), depth, level)
 	case []byte:
 		// Most string like data comes in this way
-		return fl.descendMaybePlist(path, v, depth)
+		return fl.descendMaybePlist(path, v, depth, level)
 	default:
 		if err := fl.handleStringLike(logger, path, v, depth); err != nil {
 			return fmt.Errorf("flattening at path %v: %w", path, err)
@@ -275,13 +288,16 @@ func (fl *Flattener) handleStringLike(logger zerolog.Logger, path []string, v in
 // descendMaybePlist optionally tries to decode []byte data as an
 // embedded plist. In the case of failures, it falls back to treating
 // it like a plain string.
-func (fl *Flattener) descendMaybePlist(path []string, data []byte, depth int) error {
-	logger := fl.logger.With().
-		Str("caller", "descendMaybePlist").
-		Int("depth", depth).
-		Int("rows-so-far", len(fl.rows)).
-		Str("path", strings.Join(path, "/")).
-		Logger()
+func (fl *Flattener) descendMaybePlist(path []string, data []byte, depth, level int) error {
+	logger := fl.logger
+	if fl.debugLogging {
+		logger = fl.logger.With().
+			Str("caller", "descendMaybePlist").
+			Int("depth", depth).
+			Int("rows-so-far", len(fl.rows)).
+			Str("path", strings.Join(path, "/")).
+			Logger()
+	}
 
 	// Skip if we're not expanding nested plists
 	if !fl.expandNestedPlist {
@@ -293,24 +309,31 @@ func (fl *Flattener) descendMaybePlist(path []string, data []byte, depth int) er
 		return fl.handleStringLike(logger, path, data, depth)
 	}
 
+	if fl.nestedPlists >= MaxNestedPlists {
+		logger.Debug().Msg("nested plist limit reached, not expanding")
+		return fl.handleStringLike(logger, path, data, depth)
+	}
+	fl.nestedPlists++
+	defer func() { fl.nestedPlists-- }()
+
 	// Looks like a plist. Try parsing it
 	logger.Debug().Msg("Parsing inner plist")
 
 	var innerData interface{}
 
 	if err := plist.Unmarshal(data, &innerData); err != nil {
-		logger.Info().Err(err).Msg("plist parsing failed")
+		logger.Info().Err(err).Str("path", strings.Join(path, "/")).Msg("plist parsing failed")
 		return fl.handleStringLike(logger, path, data, depth)
 	}
 
 	// have a parsed plist. Descend and return from here.
 	if fl.includeNestedRaw {
 		if err := fl.handleStringLike(logger, append(path, "_raw"), data, depth); err != nil {
-			logger.Error().Err(err).Msg("Failed to add _raw key")
+			logger.Error().Err(err).Str("path", strings.Join(path, "/")).Msg("Failed to add _raw key")
 		}
 	}
 
-	if err := fl.descend(path, innerData, depth); err != nil {
+	if err := fl.descend(path, innerData, depth, level+1); err != nil {
 		return fmt.Errorf("flattening plist data: %w", err)
 	}
 
@@ -332,12 +355,15 @@ func (fl *Flattener) queryMatchNil(queryTerm string) bool {
 // We use `=>` as something that is reasonably intuitive, and not very
 // likely to occur on it's own. Unfortunately, `==` shows up in base64
 func (fl *Flattener) queryMatchArrayElement(data interface{}, arrIndex int, queryTerm string) bool {
-	logger := fl.logger.With().
-		Str("caller", "queryMatchArrayElement").
-		Int("rows-so-far", len(fl.rows)).
-		Str("query", queryTerm).
-		Int("arrIndex", arrIndex).
-		Logger()
+	logger := fl.logger
+	if fl.debugLogging {
+		logger = fl.logger.With().
+			Str("caller", "queryMatchArrayElement").
+			Int("rows-so-far", len(fl.rows)).
+			Str("query", queryTerm).
+			Int("arrIndex", arrIndex).
+			Logger()
+	}
 
 	// strip off the key re-write denotation before trying to match
 	queryTerm = strings.TrimPrefix(queryTerm, fl.queryKeyDenoter)
@@ -491,7 +517,7 @@ func stringify(data interface{}) (string, error) {
 		return strconv.FormatBool(v), nil
 	case time.Time:
 		return strconv.FormatInt(v.Unix(), 10), nil
-	case howett.UID:
+	case plist.UID:
 		return strconv.FormatUint(uint64(v), 10), nil
 	case fmt.Stringer:
 		return v.String(), nil
