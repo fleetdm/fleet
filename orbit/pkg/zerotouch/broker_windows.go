@@ -93,6 +93,8 @@ func RunBroker(opts BrokerOptions) error {
 	lockScreenLifted := false
 	for brokerRuns(dir) {
 		if brokerShowsView(dir) {
+			// The password step comes again after a new IdP sign-in (see heldAgain).
+			lockScreenLifted = false
 			started := time.Now()
 			if err := runView(dir, opts, hotkey); err != nil {
 				switch {
