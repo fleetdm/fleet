@@ -57,6 +57,22 @@ Each feature below lists exactly what data is sent and to whom.
 | Expected lifetime | Supported in current Fleet releases. Any plan to retire or replace the feature is announced in advance in release notes. |
 | Impact assessment summary | Low impact. Main benefit: faster, clearer guidance for device users. Main risk: inaccurate or unsuitable resolution steps reaching device users, who are usually employees and can include students where schools manage devices. Administrator review before saving reduces this risk. The feature makes no decisions about individuals and treats no group differently. |
 
+### AI configuration profile builder
+
+| Item | Detail |
+| :--- | :--- |
+| What it does | Generates an Apple or Windows configuration profile, including ADMX-backed Windows policies, from a plain-English description of the settings you want. Fleet also suggests a name and description for the profile. |
+| How to use it | Go to **Controls** > **OS settings** > **Configuration profiles** and select **Add profile**. Choose a **Platform**, describe the settings in **Instructions**, and select **Generate profile**. Review the generated profile, set its targets, and select **Add profile**. Only users who can add configuration profiles can use it. |
+| How to override or reject it | Edit the generated profile before adding it, describe the settings again, or select **Create manually** to upload your own profile. Nothing is added to Fleet or sent to hosts until you select **Add profile**. |
+| Default | Available, and runs only when you select **Generate profile**. Hidden in GitOps mode. Turn it off for your organization with `server_settings.ai_features_disabled: true`. The builder is then hidden, and you can still upload profiles. |
+| Data sent | The instructions you type and the platform you choose. Your Fleet server sends them to fleetdm.com, which sends the instructions to Anthropic's Claude Sonnet 5.5 model to generate the profile and Claude Haiku 5.5 to suggest its name and description. To identify your Fleet server, it also sends your Fleet Premium license key or, on Fleet Free, a registration secret. The first time it's used, it also sends your Fleet server URL. This applies to Fleet Cloud and self-hosted Fleet. Do not put personal data or secrets in your instructions. |
+| Human oversight | You must review the generated profile before adding it. A configuration profile changes settings on every host it targets, so check each setting, test on a small fleet or label first, and then widen the targets. |
+| Accuracy | Generated profiles are suggestions and can be wrong or incomplete. Fleet checks that each generated profile is a well-formed profile of the platform you chose before showing it, and tests the feature against a set of reference requests before every model or prompt change. |
+| Limitations | Apple (macOS, iOS, and iPadOS) and Windows only. MDM must be turned on for the platform. Instructions are limited to 2,000 characters. Generation can take up to 10 seconds. A Fleet server can generate up to 15 profiles a month on Fleet Free and 300 on Fleet Premium. English only. Your Fleet server must reach fleetdm.com, so the builder does not work in air-gapped deployments. |
+| Requirements | Fleet 5.0.0 or later, Fleet Free or Fleet Premium. Your Fleet server must be able to reach fleetdm.com over HTTPS. |
+| Expected lifetime | Supported in current Fleet releases. Any plan to retire or replace the feature is announced in advance in release notes. |
+| Impact assessment summary | Medium impact. Main benefit: admins can build profiles without knowing each payload's keys. Main risk: a profile with wrong or unintended settings reaching hosts, which can lock end users out of features or weaken device security. Administrator review, schema checks, and targeting a small group first reduce this risk. The feature makes no decisions about individuals and treats no group differently. |
+
 ### Other AI features
 
 Other AI features will be listed here, with the same information, before they are released.
@@ -76,6 +92,7 @@ We acknowledge every report within 2 business days, investigate it, and tell you
 ## Further reading
 
 - [Fleet's AI-assisted policy descriptions and resolutions](https://fleetdm.com/guides/fleet-ai-assisted-policy-descriptions-and-resolutions)
+- [Build and validate configuration profiles with AI](https://fleetdm.com/guides/build-configuration-profiles-with-ai)
 - [Product support](https://fleetdm.com/support)
 
 <meta name="articleTitle" value="AI in Fleet">
