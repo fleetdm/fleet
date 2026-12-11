@@ -96,7 +96,7 @@ foreach ($entry in $selected) {
 
     $process = Start-Process @processOptions
     Write-Host "Uninstall exit code: $($process.ExitCode)"
-    if ($process.ExitCode -ne 0) {
+    if (@(0, 1641, 3010) -notcontains $process.ExitCode) {
         $exitCode = $process.ExitCode
     }
 }
