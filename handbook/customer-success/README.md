@@ -215,7 +215,7 @@ If we learn the improvements are missing something in order to meet the customer
 
 ### Respond to a logo removal request from a customer
 1. CSM navigates to the account in Salesforce and changes the "Customer requested logo removal?" field from "No" to "Yes" and adds details about who made the request in the "Logo usage notes" field.
-2. CSM messages the [#help-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) Slack channel, ccing marketing leadership, with the subject/message "Customer logo removal request" and includes a screenshot and any other necessary details.
+2. CSM messages the [#help-product-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) Slack channel, ccing marketing leadership, with the subject/message "Customer logo removal request" and includes a screenshot and any other necessary details.
 
 
 ### Create a task for a CSA
