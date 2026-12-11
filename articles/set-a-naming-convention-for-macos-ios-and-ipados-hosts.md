@@ -40,6 +40,7 @@ If an end user renames a host on the device, Fleet detects it the next time the 
 | `$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT` | The end user's IdP department |
 | `$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID` | The end user's immutable IdP user ID (SCIM `externalId`) |
 | `$FLEET_VAR_HOST_END_USER_IDP_FULL_NAME` | The end user's full name from the IdP |
+| `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>` | A [custom attribute](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts#custom-attributes) from the end user's IdP, like cost center. `<NAME>` is the attribute's name in uppercase (for example, `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_COSTCENTER`) |
 
 You can also reference [secret variables](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) and [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) in a template. Only global admins, global maintainers, and GitOps users can add secret variables (`$FLEET_SECRET_*`) to a template.
 
