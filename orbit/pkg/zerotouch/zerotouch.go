@@ -122,8 +122,8 @@ type State struct {
 	BoundEnrollmentID string `json:"bound_enrollment_id,omitempty"`
 	// SetupAccountDeleted is set once the account from unattend.xml is gone, after Windows setup.
 	SetupAccountDeleted bool `json:"setup_account_deleted,omitempty"`
-	// FleetHeld is set once Fleet's config showed this host's zero-touch setup, so the MDM enrollment is moved to SYSTEM
-	// also while Fleet can't be reached, and osquery starts.
+	// FleetHeld is set once Fleet holds this install for the sign-in, so the MDM enrollment is moved to SYSTEM also while
+	// Fleet can't be reached, and osquery starts.
 	FleetHeld bool `json:"fleet_held,omitempty"`
 	// Finished is set once nothing is left to do.
 	Finished bool `json:"finished,omitempty"`
