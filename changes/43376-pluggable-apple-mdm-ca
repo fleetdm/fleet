@@ -1,0 +1,4 @@
+- Added the `mdm.apple_ca_signer` server setting to issue Apple MDM identity certificates from a CA whose private key is an AWS KMS key (RSA or ECDSA), so the key is never stored in Fleet's database. SCEP enrollment and renewal of MDM identities are refused with such a CA, so it needs ACME-only enrollment, turned on with both `apple_require_hardware_attestation` and `only_allow_apple_business_enrollment`. Fleet logs a warning at startup if they're off.
+- Added the `mdm.apple_additional_trusted_ca_certs` server setting to trust identity certificates from more than one CA when Apple devices check in, so the Apple MDM CA can be rotated without re-enrolling devices.
+- Added the `mdm.apple_profile_signer` server setting to sign Apple configuration profiles with a different key than the Apple MDM CA.
+- ACME issuance and check-in verification now work with an Apple MDM CA that has an ECDSA key.
