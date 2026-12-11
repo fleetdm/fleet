@@ -37,6 +37,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
 	"github.com/fleetdm/fleet/v4/pkg/mdm/mdmtest"
+	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
@@ -44,6 +45,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/assets"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/service/contract"
 	"github.com/fleetdm/fleet/v4/server/service/redis_key_value"
 	"github.com/fleetdm/fleet/v4/server/test"
@@ -2042,7 +2044,7 @@ func (s *integrationMDMTestSuite) TestAppleEnrollmentProfilesCarryBoundSCEPChall
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			return sqlx.GetContext(ctx, q, &row, `SELECT purpose, host_uuid, hardware_serial, idp_account_uuid,
 				consumed_at IS NOT NULL AS consumed, COALESCE(issued_cert_serial, 0) AS issued_cert_serial
-				FROM mdm_apple_scep_challenges WHERE challenge = ?`, challenge)
+				FROM mdm_apple_scep_challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(challenge))
 		})
 		require.Equal(t, want, row.AppleSCEPChallengeInfo)
 		require.True(t, row.Consumed)
@@ -2091,12 +2093,15 @@ func (s *integrationMDMTestSuite) TestAppleEnrollmentProfilesCarryBoundSCEPChall
 	phaseTwo.Purpose = fleet.AppleMDMCertPurposeOTAPhaseTwo
 	requireBound(t, otaDevice.EnrollInfo.SCEPChallenge, phaseTwo)
 
-	var phaseOneChallenge string
+	var phaseOneEncrypted []byte
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(ctx, q, &phaseOneChallenge, `SELECT challenge FROM mdm_apple_scep_challenges
+		return sqlx.GetContext(ctx, q, &phaseOneEncrypted, `SELECT challenge_encrypted FROM mdm_apple_scep_challenges
 			WHERE purpose = ? AND host_uuid = ? AND hardware_serial = ?`,
 			fleet.AppleMDMCertPurposeOTAPhaseOne, otaDevice.UUID, otaDevice.SerialNumber)
 	})
+	phaseOneBytes, err := fleetcrypto.Decrypt(phaseOneEncrypted, config.TestConfig().Server.PrivateKey)
+	require.NoError(t, err)
+	phaseOneChallenge := string(phaseOneBytes)
 	phaseOne := identity
 	phaseOne.Purpose = fleet.AppleMDMCertPurposeOTAPhaseOne
 	requireBound(t, phaseOneChallenge, phaseOne)

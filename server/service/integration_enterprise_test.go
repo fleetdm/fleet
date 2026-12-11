@@ -27,6 +27,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/live_query/live_query_mock"
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	fleetmock "github.com/fleetdm/fleet/v4/server/mock"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/pubsub"
 	"github.com/fleetdm/fleet/v4/server/service/conditional_access_google"
 	"github.com/fleetdm/fleet/v4/server/service/conditional_access_microsoft_proxy"
@@ -202,18 +203,20 @@ func createHostAndDeviceToken(t *testing.T, ds *mysql.Datastore, token string) *
 	return host
 }
 
+// updateDeviceTokenForHost replaces the host's token in place, without keeping the old one as the
+// previous token the way SetOrUpdateDeviceAuthToken does.
 func updateDeviceTokenForHost(t *testing.T, ds *mysql.Datastore, hostID uint, token string) {
+	encrypted, err := fleetcrypto.Encrypt([]byte(token), config.TestConfig().Server.PrivateKey)
+	require.NoError(t, err)
 	mysqltest.ExecAdhocSQL(t, ds, func(db sqlx.ExtContext) error {
-		_, err := db.ExecContext(context.Background(), `UPDATE host_device_auth SET token = ? WHERE host_id = ?`, token, hostID)
+		_, err := db.ExecContext(context.Background(), `UPDATE host_device_auth SET token_hash = ?, token_encrypted = ? WHERE host_id = ?`,
+			fleetcrypto.HashToken(token), encrypted, hostID)
 		return err
 	})
 }
 
 func createDeviceTokenForHost(t *testing.T, ds *mysql.Datastore, hostID uint, token string) {
-	mysqltest.ExecAdhocSQL(t, ds, func(db sqlx.ExtContext) error {
-		_, err := db.ExecContext(context.Background(), `INSERT INTO host_device_auth (host_id, token) VALUES (?, ?)`, hostID, token)
-		return err
-	})
+	require.NoError(t, ds.SetOrUpdateDeviceAuthToken(t.Context(), hostID, token))
 }
 
 // generates the body and headers part of a multipart request ready to be
