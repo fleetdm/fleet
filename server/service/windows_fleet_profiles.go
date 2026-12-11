@@ -146,19 +146,12 @@ func (svc *Service) pushEnrollSecretToOrphanedEnrollment(ctx context.Context, en
 		return
 	}
 
-	syncML, err := windowsEnrollSecretProfileSyncML()
+	admxCmd, pushCmd, err := windowsEnrollSecretPushCommands()
 	if err != nil {
 		logger.ErrorContext(ctx, "failed to build the enroll secret push", "err", err)
 		ctxerr.Handle(ctx, err)
 		return
 	}
-	pushCmd, err := buildCommandFromProfileBytes(fmt.Appendf(nil, "<Atomic>%s</Atomic>", syncML), uuid.NewString())
-	if err != nil {
-		logger.ErrorContext(ctx, "failed to build the enroll secret push", "err", err)
-		ctxerr.Handle(ctx, err)
-		return
-	}
-	pushCmd.TargetLocURI = windowsEnrollSecretPolicyURI
 
 	var installCmd *fleet.MDMWindowsCommand
 	if microsoft_mdm.IsValidUPN(enrolledDevice.MDMEnrollUserID) {
@@ -173,7 +166,7 @@ func (svc *Service) pushEnrollSecretToOrphanedEnrollment(ctx context.Context, en
 		}
 	}
 
-	queued, err := svc.ds.QueueWindowsMDMEnrollSecretPush(ctx, enrolledDevice.ID, pushCmd, installCmd)
+	queued, err := svc.ds.QueueWindowsMDMEnrollSecretPush(ctx, enrolledDevice.ID, admxCmd, pushCmd, installCmd)
 	if err != nil {
 		logger.ErrorContext(ctx, "failed to queue a one-time enroll secret push", "err", err)
 		ctxerr.Handle(ctx, err)
@@ -183,6 +176,40 @@ func (svc *Service) pushEnrollSecretToOrphanedEnrollment(ctx context.Context, en
 		logger.InfoContext(ctx, "queued a one-time enroll secret for a windows mdm enrollment whose host was deleted",
 			"command_uuid", pushCmd.CommandUUID, "with_fleetd_install", installCmd != nil)
 	}
+}
+
+// windowsEnrollSecretPushCommands splits the enroll secret profile into its ADMX ingest and its policy write, each its own
+// command. They are not wrapped in one <Atomic>: SyncMLCmd marshals an Atomic's nested Replaces before its Adds, and Windows
+// rejects a policy write that precedes its ADMX. They are separate commands because a command's status is that of the
+// element carrying its UUID, and the push is tracked by the policy write's.
+func windowsEnrollSecretPushCommands() (admxCmd, pushCmd *fleet.MDMWindowsCommand, err error) {
+	syncML, err := windowsEnrollSecretProfileSyncML()
+	if err != nil {
+		return nil, nil, err
+	}
+	elems, err := fleet.UnmarshallMultiTopLevelXMLProfile(syncML)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(elems) != 2 {
+		return nil, nil, fmt.Errorf("enroll secret profile has %d commands, want 2", len(elems))
+	}
+	cmds := make([]*fleet.MDMWindowsCommand, 0, len(elems))
+	for _, elem := range elems {
+		raw, err := xml.Marshal(elem)
+		if err != nil {
+			return nil, nil, fmt.Errorf("marshalling enroll secret command: %w", err)
+		}
+		cmd, err := buildCommandFromProfileBytes(raw, uuid.NewString())
+		if err != nil {
+			return nil, nil, err
+		}
+		cmds = append(cmds, cmd)
+	}
+	admxCmd, pushCmd = cmds[0], cmds[1]
+	admxCmd.TargetLocURI = windowsEnrollSecretADMXInstallURI
+	pushCmd.TargetLocURI = windowsEnrollSecretPolicyURI
+	return admxCmd, pushCmd, nil
 }
 
 // ensureFleetWindowsProfiles keeps the Fleet-managed Windows profiles in step with the server configuration, the way

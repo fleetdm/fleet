@@ -212,6 +212,7 @@ func TestPushEnrollSecretToOrphanedEnrollment(t *testing.T) {
 	type state struct {
 		pushed    *fleet.MDMWindowsCommand
 		installed *fleet.MDMWindowsCommand
+		queued    []*fleet.MDMWindowsCommand
 	}
 	newService := func(t *testing.T, windowsOneTimeEnrollSecrets, alreadyPushed bool) (*Service, *mock.Store, *state) {
 		st := &state{}
@@ -222,10 +223,15 @@ func TestPushEnrollSecretToOrphanedEnrollment(t *testing.T) {
 			return alreadyPushed, nil
 		}
 		ds.QueueWindowsMDMEnrollSecretPushFunc = func(
-			ctx context.Context, enrollmentID uint, pushCmd, installCmd *fleet.MDMWindowsCommand,
+			ctx context.Context, enrollmentID uint, admxCmd, pushCmd, installCmd *fleet.MDMWindowsCommand,
 		) (bool, error) {
 			require.Equal(t, orphaned.ID, enrollmentID)
 			st.pushed, st.installed = pushCmd, installCmd
+			for _, cmd := range []*fleet.MDMWindowsCommand{admxCmd, pushCmd, installCmd} {
+				if cmd != nil {
+					st.queued = append(st.queued, cmd)
+				}
+			}
 			return true, nil
 		}
 		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
@@ -251,8 +257,45 @@ func TestPushEnrollSecretToOrphanedEnrollment(t *testing.T) {
 		require.Equal(t, windowsEnrollSecretPolicyURI, st.pushed.TargetLocURI)
 		require.Contains(t, string(st.pushed.RawCommand), fleet.HostSecretPlaceholder(fleet.HostSecretEnrollSecret),
 			"the secret is resolved at delivery")
-		require.True(t, strings.HasPrefix(string(st.pushed.RawCommand), "<Atomic>"), "one status covers the ADMX install and the value write")
 		require.Nil(t, st.installed, "fleetd enrolled this device itself, so Fleet never installs it")
+
+		var queued strings.Builder
+		for _, cmd := range st.queued {
+			queued.Write(cmd.RawCommand)
+		}
+		raw := queued.String()
+		admxAt := strings.Index(raw, "<LocURI>"+windowsEnrollSecretADMXInstallURI+"</LocURI>")
+		policyAt := strings.Index(raw, "<LocURI>"+windowsEnrollSecretPolicyURI+"</LocURI>")
+		require.NotEqual(t, -1, admxAt)
+		require.NotEqual(t, -1, policyAt)
+		require.Less(t, admxAt, policyAt, "the ADMX is ingested before the policy write: %s", raw)
+
+		require.Len(t, st.queued, 2)
+		require.Equal(t, windowsEnrollSecretADMXInstallURI, st.queued[0].TargetLocURI)
+		for _, cmd := range st.queued {
+			require.NotContains(t, cmd.CommandUUID, fleet.FleetInternalCmdIDPrefix,
+				"a device that already holds the ADMX answers its <Add> with 418, which Fleet resends as a <Replace> only for a stored command")
+			require.Contains(t, string(cmd.RawCommand), "<CmdID>"+cmd.CommandUUID+"</CmdID>")
+		}
+
+		cmds, err := fleet.UnmarshallMultiTopLevelXMLProfile(st.pushed.RawCommand)
+		require.NoError(t, err)
+		var tracked []string
+		for _, cmd := range cmds {
+			if cmd.CmdID.Value != st.pushed.CommandUUID {
+				continue
+			}
+			replaces := cmd.ReplaceCommands
+			if cmd.XMLName.Local == "Replace" {
+				replaces = []fleet.SyncMLCmd{cmd}
+			}
+			for _, r := range replaces {
+				for _, item := range r.Items {
+					tracked = append(tracked, *item.Target)
+				}
+			}
+		}
+		require.Contains(t, tracked, windowsEnrollSecretPolicyURI, "the push's status covers the value write")
 	})
 
 	// isFleetdPresentOnDevice cannot find a deleted host, and the fleetd install it would queue cannot deliver a secret to a device

@@ -4124,9 +4124,10 @@ type Datastore interface {
 	MintWindowsMDMOneTimeEnrollSecret(ctx context.Context, enrollmentID uint) error
 
 	// QueueWindowsMDMEnrollSecretPush makes sure the Windows MDM enrollment has a live one-time enroll secret, reusing an unconsumed
-	// one, and queues pushCmd, which delivers it, plus installCmd when not nil, in one transaction. It does nothing and returns false
+	// one, and queues admxCmd, which ingests the ADMX that declares the policy pushCmd sets, then pushCmd, which delivers the
+	// secret, then installCmd when not nil, in one transaction and in that delivery order. It does nothing and returns false
 	// when WindowsMDMEnrollSecretPushed reports the live secret as pushed.
-	QueueWindowsMDMEnrollSecretPush(ctx context.Context, enrollmentID uint, pushCmd, installCmd *MDMWindowsCommand) (bool, error)
+	QueueWindowsMDMEnrollSecretPush(ctx context.Context, enrollmentID uint, admxCmd, pushCmd, installCmd *MDMWindowsCommand) (bool, error)
 
 	// DeleteUnusedWindowsMDMOneTimeEnrollSecrets deletes the unused one-time enroll secrets not bound to a host that were minted for
 	// the Windows MDM enrollment.
