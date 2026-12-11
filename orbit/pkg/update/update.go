@@ -247,10 +247,12 @@ func (u *Updater) restartIncompleteUpdate() error {
 		return nil
 	}
 	log.Info().Msg("local TUF snapshot doesn't match the saved timestamp, downloading it again")
+	// Swap first: a delete that fails partway can still drop the timestamp, and the old client
+	// would then keep skipping the snapshot.
+	u.client = client.NewClient(u.opt.LocalStore, u.remote)
 	if err := u.opt.LocalStore.DeleteMeta("timestamp.json"); err != nil {
 		return fmt.Errorf("delete local timestamp.json: %w", err)
 	}
-	u.client = client.NewClient(u.opt.LocalStore, u.remote)
 	return nil
 }
 

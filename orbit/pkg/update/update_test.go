@@ -274,3 +274,47 @@ func TestUpdateMetadataKeepsMatchingSnapshot(t *testing.T) {
 	require.NoError(t, u.UpdateMetadata())
 	require.Equal(t, []string{"2.root.json", "timestamp.json"}, server.fetchedFiles())
 }
+
+func TestUpdateMetadataRecoversAfterTimestampDeleteError(t *testing.T) {
+	const (
+		firstTarget  = "osqueryd/macos/stable/osqueryd"
+		secondTarget = "orbit/macos/stable/orbit"
+	)
+	server := newTUFServer(t, map[string][]byte{firstTarget: []byte("osqueryd"), secondTarget: []byte("orbit")})
+	server.publish(firstTarget)
+	httpServer := httptest.NewServer(server)
+	t.Cleanup(httpServer.Close)
+
+	rootDir := t.TempDir()
+	metaPath := filepath.Join(rootDir, MetadataFileName)
+	store, err := filestore.New(metaPath)
+	require.NoError(t, err)
+	u, err := NewUpdater(Options{
+		RootDirectory: rootDir,
+		ServerURL:     httpServer.URL,
+		RootKeys:      server.rootJSON(),
+		LocalStore:    store,
+		Targets: Targets{
+			"osqueryd": {Platform: "macos", Channel: "stable", TargetFile: "osqueryd"},
+			"orbit":    {Platform: "macos", Channel: "stable", TargetFile: "orbit"},
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, u.UpdateMetadata())
+
+	server.publish(secondTarget)
+	server.setFailing("snapshot.json")
+	require.ErrorContains(t, u.UpdateMetadata(), "503")
+	server.setFailing("")
+
+	// A directory at the metadata path makes filestore's write fail after it drops timestamp.json from its cache.
+	require.NoError(t, os.Remove(metaPath))
+	require.NoError(t, os.Mkdir(metaPath, 0o700))
+	require.ErrorContains(t, u.UpdateMetadata(), "delete local timestamp.json")
+	require.NoError(t, os.Remove(metaPath))
+
+	require.NoError(t, u.UpdateMetadata())
+	_, err = u.Lookup("orbit")
+	require.NoError(t, err)
+	require.Contains(t, server.fetchedFiles(), "snapshot.json")
+}
