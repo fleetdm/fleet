@@ -40,6 +40,8 @@ func testEnrollmentIssuesOneCertificate(t *testing.T, s *integrationTestSuite) {
 		{purpose: "acme", hostIdentifier: "valid-serial", attestedSerial: "valid-serial"},
 		{purpose: "acme_renewal", hostIdentifier: "valid-serial", enrollmentID: new("device-channel-id"), attestedSerial: "valid-serial"},
 		{purpose: "acme_adue", hostIdentifier: "fleet-0123456789abcdef0123456789abcdef", enrollmentID: new("idp-account-uuid")},
+		{purpose: "acme_ota", hostIdentifier: "not-in-apple-business", enrollmentID: new("5E6B1F4A-2C3D-4E5F-8A9B-0C1D2E3F4A5B"), attestedSerial: "not-in-apple-business"},
+		{purpose: "acme_ota_phase1", hostIdentifier: "not-in-apple-business", enrollmentID: new("5E6B1F4A-2C3D-4E5F-8A9B-0C1D2E3F4A5B"), unattested: true},
 		{purpose: "acme", hostIdentifier: "unattested-serial", unattested: true},
 		{purpose: "acme_renewal", hostIdentifier: "unattested-serial", enrollmentID: new("device-channel-id"), unattested: true},
 	}

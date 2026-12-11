@@ -239,6 +239,17 @@ func (s *Service) FinalizeOrder(ctx context.Context, enrollment *types.Enrollmen
 	switch fleet.AppleMDMCertPurpose(enrollment.Purpose) {
 	case fleet.AppleMDMCertPurposeACME:
 		extension.Serial = &enrollment.HostIdentifier
+	case fleet.AppleMDMCertPurposeACMEOTAPhaseOne, fleet.AppleMDMCertPurposeACMEOTA:
+		if enrollment.EnrollmentID == nil || *enrollment.EnrollmentID == "" {
+			return nil, ctxerr.New(ctx, fmt.Sprintf("%s enrollment has no UDID", enrollment.Purpose))
+		}
+		// bound like the SCEP OTA identities they replace, so check-in treats them the same
+		extension.Purpose = fleet.AppleMDMCertPurposeOTAPhaseOne
+		if enrollment.Purpose == string(fleet.AppleMDMCertPurposeACMEOTA) {
+			extension.Purpose = fleet.AppleMDMCertPurposeOTAPhaseTwo
+		}
+		extension.Serial = &enrollment.HostIdentifier
+		extension.UDID = enrollment.EnrollmentID
 	case fleet.AppleMDMCertPurposeACMERenewal:
 		// Authenticate would reject the certificate anyway; fail here so the error points at the enrollment
 		if enrollment.EnrollmentID == nil || *enrollment.EnrollmentID == "" {

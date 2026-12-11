@@ -133,3 +133,39 @@ func TestDeviceAttestationADUEEnrollment(t *testing.T) {
 		require.ErrorContains(t, err, "IdP account")
 	})
 }
+
+// OTA enrollments are authorized by the Apple-signed phase 1 request, not Apple Business, and only one that allows it, such as the phase 1 identity's, accepts an answer without an attestation.
+func TestDeviceAttestationOTAEnrollment(t *testing.T) {
+	const token = "challenge-token"
+	ca, caKey := newAttestationCA(t)
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+	for purpose, emptyAnswer := range map[fleet.AppleMDMCertPurpose]bool{fleet.AppleMDMCertPurposeACMEOTA: false, fleet.AppleMDMCertPurposeACMEOTAPhaseOne: true} {
+		t.Run(string(purpose), func(t *testing.T) {
+			providers := &depProviders{assigned: map[string]bool{}}
+			svc := &Service{providers: providers, logger: slog.New(slog.DiscardHandler), TestAppleRootCAs: roots}
+			enrollment := &types.Enrollment{HostIdentifier: "NOTINAB01", Purpose: string(purpose), EnrollmentID: new("5E6B1F4A-2C3D-4E5F-8A9B-0C1D2E3F4A5B"), AllowUnattested: emptyAnswer}
+
+			challenge := &types.Challenge{Token: token, Status: types.ChallengeStatusPending}
+			got, err := svc.validateDeviceAttestationChallenge(t.Context(), enrollment, challenge, "")
+			if emptyAnswer {
+				require.NoError(t, err)
+				require.Equal(t, types.ChallengeStatusValid, got.Status)
+				require.Nil(t, got.AttestedPublicKey)
+			} else {
+				require.Error(t, err)
+				require.NotEqual(t, types.ChallengeStatusValid, challenge.Status)
+			}
+
+			challenge = &types.Challenge{Token: token, Status: types.ChallengeStatusPending}
+			got, err = svc.validateDeviceAttestationChallenge(t.Context(), enrollment, challenge, attestationPayload(t, ca, caKey, "NOTINAB01", token))
+			require.NoError(t, err)
+			require.NotEmpty(t, got.AttestedPublicKey)
+
+			challenge = &types.Challenge{Token: token, Status: types.ChallengeStatusPending}
+			_, err = svc.validateDeviceAttestationChallenge(t.Context(), enrollment, challenge, attestationPayload(t, ca, caKey, "OTHERMAC1", token))
+			require.ErrorContains(t, err, "does not match")
+			require.Empty(t, providers.lookups)
+		})
+	}
+}

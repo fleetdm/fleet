@@ -197,13 +197,16 @@ func (s *Service) validateAppleDeviceAttestationStatement(ctx context.Context, e
 	}
 
 	// A User Enrollment attestation carries no serial, and the user's IdP sign-in authorized its enrollment, not Apple Business.
-	userEnrollment := fleet.AppleMDMCertPurpose(enrollment.Purpose) == fleet.AppleMDMCertPurposeACMEADUE
+	purpose := fleet.AppleMDMCertPurpose(enrollment.Purpose)
+	userEnrollment := purpose == fleet.AppleMDMCertPurposeACMEADUE
 	if !userEnrollment && appleData.SerialNumber != enrollment.HostIdentifier {
 		challenge.MarkInvalid()
 		return types.BadAttestationStatementError("Serial number in certificate does not match enrollment's host identifier")
 	}
 
-	if !userEnrollment {
+	// OTA enrollment is authorized by its Apple-signed phase 1 request instead.
+	ota := purpose == fleet.AppleMDMCertPurposeACMEOTAPhaseOne || purpose == fleet.AppleMDMCertPurposeACMEOTA
+	if !userEnrollment && !ota {
 		enrolled, err := s.providers.IsDEPEnrolled(ctx, appleData.SerialNumber)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "checking DEP enrollment for serial number in attestation certificate")

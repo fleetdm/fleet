@@ -8675,11 +8675,6 @@ func (svc *Service) GetOTAProfile(ctx context.Context, enrollSecret, idpSessionI
 	if cfg.MDM.OnlyAllowAppleBusinessEnrollment {
 		return nil, &fleet.ABOnlyEnrollmentForbiddenError{}
 	}
-	// OTA enrollment only issues SCEP identities.
-	if cfg.MDM.IsAppleMDMSCEPBlocked() {
-		return nil, cfg.MDM.AppleMDMSCEPBlockedError()
-	}
-
 	requiresIDPUUID, err := shared_mdm.RequiresEnrollOTAAuthentication(ctx, svc.ds, enrollSecret, cfg.MDM.MacOSSetup.EnableEndUserAuthentication)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "checking if IDP UUID is required for OTA enrollment")
@@ -8723,6 +8718,8 @@ type mdmAppleOTARequest struct {
 	Certificates []*x509.Certificate
 	RootSigner   *x509.Certificate
 	DeviceInfo   fleet.MDMAppleMachineInfo
+	// DeviceInfoVerified is set when DeviceInfo's signature verified against Apple's device CA, whether or not mdm.apple_machineinfo_verify enforces it.
+	DeviceInfoVerified bool
 }
 
 func (mdmAppleOTARequest) DecodeRequest(ctx context.Context, r *http.Request) (interface{}, error) {
@@ -8787,6 +8784,7 @@ func (mdmAppleOTARequest) DecodeRequest(ctx context.Context, r *http.Request) (i
 		if err := verifyMachineInfoSignature(ctx, p7, &request.DeviceInfo, "ota_phase1"); err != nil {
 			return nil, err
 		}
+		request.DeviceInfoVerified = apple_mdm.VerifyMachineInfoSignature(p7) == nil
 	} else {
 		// Phase 2: signed by the Fleet SCEP identity issued in phase 1. Verify
 		// the CMS signature over the body, proving possession of that
@@ -8823,7 +8821,7 @@ func (r mdmAppleOTAResponse) HijackRender(ctx context.Context, w http.ResponseWr
 
 func mdmAppleOTAEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*mdmAppleOTARequest)
-	xml, err := svc.MDMAppleProcessOTAEnrollment(ctx, req.Certificates, req.RootSigner, req.EnrollSecret, req.IdpSessionID, req.Personal, req.DeviceInfo)
+	xml, err := svc.MDMAppleProcessOTAEnrollment(ctx, req.Certificates, req.RootSigner, req.EnrollSecret, req.IdpSessionID, req.Personal, req.DeviceInfo, req.DeviceInfoVerified)
 	if err != nil {
 		return mdmAppleOTAResponse{Err: err}, nil
 	}
@@ -8839,6 +8837,7 @@ func (svc *Service) MDMAppleProcessOTAEnrollment(
 	idpSessionID string,
 	personal bool,
 	deviceInfo fleet.MDMAppleMachineInfo,
+	deviceInfoVerified bool,
 ) ([]byte, error) {
 	// authorization is performed via the enroll secret and the provided certificates
 	svc.authz.SkipAuthorization(ctx)
@@ -8850,10 +8849,6 @@ func (svc *Service) MDMAppleProcessOTAEnrollment(
 
 	if appCfg.MDM.OnlyAllowAppleBusinessEnrollment {
 		return nil, &fleet.ABOnlyEnrollmentForbiddenError{}
-	}
-	// Both phases issue a SCEP identity.
-	if appCfg.MDM.IsAppleMDMSCEPBlocked() {
-		return nil, appCfg.MDM.AppleMDMSCEPBlockedError()
 	}
 
 	if len(certificates) == 0 {
@@ -8874,6 +8869,17 @@ func (svc *Service) MDMAppleProcessOTAEnrollment(
 	}
 
 	mdmURL := appCfg.MDMUrl()
+
+	scepBlocked := appCfg.MDM.IsAppleMDMSCEPBlocked()
+	if scepBlocked && apple_mdm.VerifyFromAppleIphoneDeviceCA(rootSigner) == nil {
+		// As in the SCEP phase 1 below, refuse while the serial is Apple-signed.
+		if personal {
+			if err := refusePersonalEnrollment(ctx, svc.ds, deviceInfo.UDID, deviceInfo.Serial); err != nil {
+				return nil, err
+			}
+		}
+		return svc.otaACMEPhaseOne(ctx, appCfg, deviceInfo, deviceInfoVerified)
+	}
 
 	// if the root signer was issued by Apple's CA, it means we're in the
 	// first phase and we should return a SCEP payload.
@@ -8935,6 +8941,9 @@ func (svc *Service) MDMAppleProcessOTAEnrollment(
 			"claimed_udid", deviceInfo.UDID, "claimed_serial", deviceInfo.Serial,
 			"bound_udid", binding.UDID, "bound_serial", binding.Serial)
 		return nil, authz.ForbiddenWithInternal("device info does not match OTA phase 1 binding", nil, nil, nil)
+	}
+	if scepBlocked {
+		return svc.otaACMEPhaseTwo(ctx, appCfg, enrollSecretInfo, enrollSecret, idpSessionID, personal, rootSigner, deviceInfo)
 	}
 
 	topic, err := apple_mdm.MDMPushCertTopic(ctx, svc.ds)
@@ -9042,6 +9051,175 @@ func (svc *Service) MDMAppleProcessOTAEnrollment(
 		svc.logger.ErrorContext(ctx, "inserting Apple software update device id", "host_uuid", deviceInfo.UDID, "err", err)
 	}
 
+	return signed, nil
+}
+
+/*
+otaACMEPhaseOne answers OTA phase 1 with SCEP blocked, as stock answers it with a SCEP identity: a profile with only an ACME identity, which signs phase 2 and is refused at check-in.
+
+The device attributes authorize the final identity, so their signature must have verified against Apple's device CA, whatever mdm.apple_machineinfo_verify says.
+*/
+func (svc *Service) otaACMEPhaseOne(ctx context.Context, appCfg *fleet.AppConfig, deviceInfo fleet.MDMAppleMachineInfo, deviceInfoVerified bool) ([]byte, error) {
+	if !deviceInfoVerified {
+		svc.logger.InfoContext(ctx, "refusing OTA phase 1: the device attributes aren't signed by an Apple device identity", "serial", deviceInfo.Serial, "udid", deviceInfo.UDID)
+		return nil, &fleet.BadRequestError{Message: "unable to verify deviceinfo signature"}
+	}
+	if deviceInfo.UDID == "" {
+		return nil, &fleet.BadRequestError{Message: "UDID is required"}
+	}
+	// refuse a device that can't get the final identity before it gets this one
+	if _, err := svc.otaACMEKey(ctx, appCfg, deviceInfo); err != nil {
+		return nil, err
+	}
+
+	// a software key, like the SCEP phase 1 identity's, so it's never attested
+	acmeIdent, err := svc.acmeSvc.NewACMEEnrollment(ctx, deviceInfo.Serial, fleet.AppleMDMCertPurposeACMEOTAPhaseOne, &deviceInfo.UDID, true)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "creating OTA phase 1 ACME enrollment")
+	}
+	prof, err := apple_mdm.GenerateOTAACMEPhaseOneProfile(appCfg.MDMUrl(), acmeIdent, deviceInfo.Serial)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "generating OTA phase 1 ACME profile")
+	}
+	signed, err := mdmcrypto.Sign(ctx, prof, svc.ds)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "signing OTA phase 1 ACME profile")
+	}
+	return signed, nil
+}
+
+// otaACMEKey returns the ACME payload's key settings for the final identity of an OTA device, from the build it reports, or the error refusing it.
+func (svc *Service) otaACMEKey(ctx context.Context, appCfg *fleet.AppConfig, deviceInfo fleet.MDMAppleMachineInfo) (apple_mdm.ACMEKeyOptions, error) {
+	var supported bool
+	if osVersion := apple_mdm.OSVersionFromBuild(deviceInfo.Product, deviceInfo.Version); osVersion != "" {
+		var err error
+		if supported, err = isACMESupported(ctx, svc.logger, deviceInfo.Product, osVersion); err != nil {
+			return apple_mdm.ACMEKeyOptions{}, ctxerr.Wrap(ctx, err, "checking if OTA device supports ACME")
+		}
+	}
+	if !supported {
+		svc.logger.InfoContext(ctx, "refusing OTA enrollment: SCEP is blocked and the device can't get an ACME identity",
+			"serial", deviceInfo.Serial, "product", deviceInfo.Product, "build", deviceInfo.Version)
+		return apple_mdm.ACMEKeyOptions{}, appCfg.MDM.AppleMDMSCEPBlockedError()
+	}
+	return apple_mdm.ACMEKeyAttested, nil
+}
+
+/*
+otaACMEPhaseTwo answers OTA phase 2 with SCEP blocked, signed by a phase 1 identity whose binding matches the device. Like stock phase 2 does with a SCEP identity, it records the host and returns the enrollment profile, here with an identity from a new ACME enrollment for the bound serial and UDID.
+
+The signer must come from an ACME phase 1 enrollment: a SCEP one predates SCEP being blocked, so the device starts over.
+*/
+func (svc *Service) otaACMEPhaseTwo(
+	ctx context.Context,
+	appCfg *fleet.AppConfig,
+	enrollSecretInfo *fleet.EnrollSecret,
+	enrollSecret string,
+	idpSessionID string,
+	personal bool,
+	signer *x509.Certificate,
+	deviceInfo fleet.MDMAppleMachineInfo,
+) ([]byte, error) {
+	if svc.acmeOTASvc == nil {
+		return nil, ctxerr.New(ctx, "OTA ACME enrollment needs the ACME service")
+	}
+	issuer, err := svc.acmeOTASvc.GetIssuedCertificatePurpose(ctx, signer)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "getting the ACME enrollment of the OTA phase 1 identity")
+	}
+	if issuer != fleet.AppleMDMCertPurposeACMEOTAPhaseOne {
+		svc.logger.InfoContext(ctx, "refusing OTA phase 2: the phase 1 identity isn't from an ACME OTA enrollment", "serial", deviceInfo.Serial, "udid", deviceInfo.UDID)
+		return nil, appCfg.MDM.AppleMDMSCEPBlockedError()
+	}
+	key, err := svc.otaACMEKey(ctx, appCfg, deviceInfo)
+	if err != nil {
+		return nil, err
+	}
+
+	topic, err := apple_mdm.MDMPushCertTopic(ctx, svc.ds)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "extracting topic from APNs cert")
+	}
+	enrollMDMURL, err := apple_mdm.AddPersonalEnrollmentToFleetURL(appCfg.MDMUrl(), personal)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "building MDM URL with personal enrollment flag for OTA")
+	}
+
+	var idpUUID string
+	if idpSessionID != "" {
+		uuid, err := shared_mdm.ValidateBYODIdPSession(ctx, svc.keyValueStore, svc.clock, idpSessionID)
+		var noSession *fleet.AuthRequiredError
+		switch {
+		case errors.As(err, &noSession):
+		case err != nil:
+			return nil, ctxerr.Wrap(ctx, err, "resolving byod idp session")
+		default:
+			idpUUID = uuid
+		}
+	}
+	requiresIdPUUID, err := shared_mdm.RequiresEnrollOTAAuthentication(ctx, svc.ds, enrollSecret, appCfg.MDM.MacOSSetup.EnableEndUserAuthentication)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "checking requirement of ota enrollment authentication")
+	}
+	if requiresIdPUUID && idpUUID == "" {
+		return nil, ctxerr.Wrap(ctx, authz.ForbiddenWithInternal("required idp uuid to be set, but none found", nil, nil, nil), "missing required idp uuid")
+	}
+	if idpUUID != "" {
+		if _, err := svc.ds.GetMDMIdPAccountByUUID(ctx, idpUUID); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "validating idp account existence")
+		}
+	}
+
+	// Recorded on a new host until its Authenticate arrives, so that check-in sees a personal host.
+	otaPersonalType := fleet.PersonalEnrollmentTypeNone
+	if personal {
+		otaPersonalType = fleet.PersonalEnrollmentTypeManualProfile
+	}
+	// The device info matched the phase 1 binding, which was minted from MachineInfo that verified against Apple's device CA.
+	previousAcctUUID, err := svc.ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, enrollSecretInfo.TeamID, idpUUID, deviceInfo, otaPersonalType,
+		fleet.WithMDMAppleSerialAttested(true))
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "creating new host record")
+	}
+	shared_mdm.LogHostIdPAccountLinkChange(ctx, svc.ds, svc.NewActivity, svc.logger, deviceInfo.UDID, previousAcctUUID, idpUUID)
+
+	acmeIdent, err := svc.acmeSvc.NewACMEEnrollment(ctx, deviceInfo.Serial, fleet.AppleMDMCertPurposeACMEOTA, &deviceInfo.UDID, !key.Attest)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "creating OTA ACME enrollment")
+	}
+	enrollmentProf, err := apple_mdm.GenerateACMEEnrollmentProfileMobileconfigWithKey(
+		appCfg.OrgInfo.OrgName,
+		enrollMDMURL,
+		acmeIdent,
+		deviceInfo.Serial,
+		topic,
+		apple_mdm.AppleEnrollmentAccessRights(personal),
+		true, // fresh enrollment
+		key,
+	)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "generating OTA ACME enrollment profile")
+	}
+	signed, err := mdmcrypto.Sign(ctx, enrollmentProf, svc.ds)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "signing profile")
+	}
+
+	// the host is bound to the account now; the session has done its job
+	if idpUUID != "" {
+		if err := shared_mdm.ConsumeBYODIdPSession(ctx, svc.keyValueStore, svc.clock, idpSessionID); err != nil {
+			logging.WithErr(ctx, err)
+		}
+	}
+
+	softwareUpdateDeviceID := deviceInfo.Product
+	if isMac, _, _, err := fleet.IsMacIdentifier(deviceInfo.Product); isMac && err == nil && deviceInfo.SoftwareUpdateDeviceID != "" {
+		softwareUpdateDeviceID = deviceInfo.SoftwareUpdateDeviceID
+	}
+	// Best-effort: don't block enrollment profile delivery if this write fails.
+	if err := svc.ds.InsertAppleSoftwareUpdateDeviceID(ctx, deviceInfo.UDID, softwareUpdateDeviceID); err != nil {
+		svc.logger.ErrorContext(ctx, "inserting Apple software update device id", "host_uuid", deviceInfo.UDID, "err", err)
+	}
 	return signed, nil
 }
 

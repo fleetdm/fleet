@@ -12,15 +12,20 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1620,4 +1625,129 @@ func (s *integrationMDMTestSuite) TestInstalledApplicationListCommandForBYODiDev
 
 	checkExpectedCommands(mdmClientBYOD, true, 1)
 	checkExpectedCommands(mdmClientDEP, false, 1)
+}
+
+/*
+With apple_require_acme, OTA enrollment runs in two phases with ACME identities, end to end: phase 1, signed by the device's Apple identity, hands out an identity that only signs phase 2, and phase 2 records the host and hands out the MDM identity.
+*/
+func (s *integrationMDMTestSuite) TestOTAEnrollmentACMETwoPhases() {
+	t := s.T()
+	s.setSkipWorkerJobs(t)
+
+	const secret = "ota_acme_secret"
+	var applyResp applyEnrollSecretSpecResponse
+	s.DoJSON("POST", "/api/latest/fleet/spec/enroll_secret", applyEnrollSecretSpecRequest{
+		Spec: &fleet.EnrollSecretSpec{Secrets: []*fleet.EnrollSecret{{Secret: secret}}},
+	}, http.StatusOK, &applyResp)
+
+	setMDM := func(t *testing.T, key string) {
+		set := func(ctx context.Context, v bool) {
+			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `UPDATE app_config_json SET json_value = JSON_SET(json_value, ?, CAST(? AS JSON))`, "$.mdm."+key, strconv.FormatBool(v))
+				return err
+			})
+		}
+		set(t.Context(), true)
+		t.Cleanup(func() { set(context.Background(), false) })
+	}
+	setMDM(t, "apple_require_hardware_attestation")
+	setMDM(t, "apple_require_acme")
+
+	// Device identities under this CA stand in for Apple's device CA.
+	deviceCA, deviceCAKey, err := apple_mdm.NewSCEPCACertKey()
+	require.NoError(t, err)
+	apple_mdm.SetAppleDeviceIdentityCAsForTest(t, deviceCA)
+	newDevice := func(t *testing.T, model, build string, opts ...mdmtest.TestMDMAppleClientOption) *mdmtest.TestAppleMDMClient {
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		require.NoError(t, err)
+		der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
+			SerialNumber: big.NewInt(time.Now().UnixNano()),
+			Subject:      pkix.Name{CommonName: uuid.NewString()},
+			NotBefore:    time.Now().Add(-time.Hour),
+			NotAfter:     time.Now().Add(time.Hour),
+		}, deviceCA, &key.PublicKey, deviceCAKey)
+		require.NoError(t, err)
+		cert, err := x509.ParseCertificate(der)
+		require.NoError(t, err)
+		opts = append(opts, mdmtest.WithACMECerts(s.acmeCertCA, s.acmeCertKey), mdmtest.WithOTADeviceIdentity(cert, key), mdmtest.WithOTABuild(build))
+		return mdmtest.NewTestMDMClientAppleOTA(s.server.URL, secret, model, opts...)
+	}
+	purposes := func(t *testing.T, serial string) []string {
+		var got []string
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(t.Context(), q, &got, `SELECT purpose FROM acme_enrollments WHERE host_identifier = ? ORDER BY id`, serial)
+		})
+		return got
+	}
+	hardwareAttested := func(t *testing.T, serial string) bool {
+		var hostID uint
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(t.Context(), q, &hostID, `SELECT id FROM hosts WHERE hardware_serial = ?`, serial)
+		})
+		var hostResp getHostResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/v1/fleet/hosts/%d", hostID), getHostRequest{}, http.StatusOK, &hostResp)
+		return hostResp.Host.MDMEnrollmentHardwareAttested
+	}
+	requirePhaseOneIdentity := func(t *testing.T, device *mdmtest.TestAppleMDMClient) {
+		binding, err := apple_mdm.ParseAppleMDMCertificateBindingExtension(device.OTAPhaseOneCert)
+		require.NoError(t, err)
+		require.Equal(t, &apple_mdm.AppleMDMCertificateBindingExtension{Version: 1, Purpose: fleet.AppleMDMCertPurposeOTAPhaseOne, Serial: new(device.SerialNumber), UDID: new(device.UUID)}, binding)
+	}
+
+	var enrolled *mdmtest.TestAppleMDMClient
+	t.Run("a device that attests gets a phase 1 identity, then an attested MDM identity", func(t *testing.T) {
+		device := newDevice(t, "Mac16,12", "25B78")
+		require.NoError(t, device.Enroll())
+		requirePhaseOneIdentity(t, device)
+		require.Contains(t, string(device.EnrollInfo.RawProfile), "com.apple.mdm")
+		require.Equal(t, []string{"acme_ota_phase1", "acme_ota"}, purposes(t, device.SerialNumber))
+		require.True(t, hardwareAttested(t, device.SerialNumber))
+		enrolled = device
+	})
+
+	t.Run("a device that can't attest is refused", func(t *testing.T) {
+		device := newDevice(t, "VirtualMac2,1", "26B123")
+		require.ErrorContains(t, device.Enroll(), "403")
+		require.Empty(t, purposes(t, device.SerialNumber))
+	})
+
+	t.Run("a device claiming the serial of a host enrolled under another UDID is refused", func(t *testing.T) {
+		require.NotNil(t, enrolled)
+		device := newDevice(t, "Mac16,12", "25B78")
+		device.SerialNumber = enrolled.SerialNumber
+		require.Error(t, device.Enroll())
+	})
+
+	t.Run("the phase 1 identity can't check in", func(t *testing.T) {
+		require.NotNil(t, enrolled)
+		require.NoError(t, enrolled.UseOTAPhaseOneIdentity())
+		require.Error(t, enrolled.Authenticate())
+	})
+
+	t.Run("phase 2 signed with another device's phase 1 identity is refused", func(t *testing.T) {
+		require.NotNil(t, enrolled)
+		other := newDevice(t, "Mac16,12", "25B78")
+		body := []byte(fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PRODUCT</key>
+	<string>Mac16,12</string>
+	<key>SERIAL</key>
+	<string>%s</string>
+	<key>UDID</key>
+	<string>%s</string>
+	<key>VERSION</key>
+	<string>25B78</string>
+</dict>
+</plist>`, other.SerialNumber, other.UUID))
+		signedData, err := pkcs7.NewSignedData(body)
+		require.NoError(t, err)
+		require.NoError(t, signedData.AddSigner(enrolled.OTAPhaseOneCert, enrolled.OTAPhaseOneKey, pkcs7.SignerInfoConfig{}))
+		signed, err := signedData.Finish()
+		require.NoError(t, err)
+		resp := s.DoRawNoAuth("POST", "/api/latest/fleet/ota_enrollment?enroll_secret="+secret, signed, http.StatusForbidden)
+		require.NoError(t, resp.Body.Close())
+		require.Empty(t, purposes(t, other.SerialNumber))
+	})
 }

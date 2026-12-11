@@ -258,8 +258,11 @@ type Identifier struct {
 
 // Datastore is the datastore interface for the ACME service module.
 type Datastore interface {
-	NewEnrollment(ctx context.Context, hostIdentifier, purpose string, enrollmentID *string, allowUnattested bool) (string, error)
+	// NewEnrollment makes an enrollment. With a nil notValidAfter it starts expiring when its first account is made.
+	NewEnrollment(ctx context.Context, hostIdentifier, purpose string, enrollmentID *string, allowUnattested bool, notValidAfter *time.Time) (string, error)
 	GetACMEEnrollment(ctx context.Context, pathIdentifier string) (*Enrollment, error)
+	// GetEnrollmentByIssuedCertificate returns the enrollment one of whose orders issued the unrevoked certificate with serial and certPEM, from the primary.
+	GetEnrollmentByIssuedCertificate(ctx context.Context, serial int64, certPEM string) (*Enrollment, error)
 	GetAccountByID(ctx context.Context, enrollmentID uint, accountID uint) (*Account, error)
 	CreateAccount(ctx context.Context, account *Account, onlyReturnExisting bool) (*Account, bool, error)
 	CreateOrder(ctx context.Context, order *Order, authorization *Authorization, challenge *Challenge) (*Order, error)

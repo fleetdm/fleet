@@ -101,6 +101,8 @@ type Service struct {
 
 	// acmeSvc is the ACME service module for write operations.
 	acmeSvc fleet.ACMEWriteService
+	// acmeOTASvc is the ACME service module for OTA enrollment, set by SetACMEService when acmeSvc implements it.
+	acmeOTASvc fleet.ACMEOTAService
 
 	// orgLogoStore stores the bytes of customer-uploaded org logos.
 	orgLogoStore fleet.OrgLogoStore
@@ -296,6 +298,7 @@ func (svc *Service) SetNotificationsService(notificationsSvc fleet.Notifications
 // This should be called after NewService to inject the ACME service dependency.
 func (svc *Service) SetACMEService(acmeSvc fleet.ACMEWriteService) {
 	svc.acmeSvc = acmeSvc
+	svc.acmeOTASvc, _ = acmeSvc.(fleet.ACMEOTAService)
 }
 
 // SetAgentCheckInNotifier sets the notifier used to wake up agents connected

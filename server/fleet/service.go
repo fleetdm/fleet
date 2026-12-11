@@ -911,8 +911,10 @@ type Service interface {
 	// assigns a pre-defined team (based on the enrollSecret provided) to
 	// the host, and associates the host if byod idp was enabled.
 	//
+	// With SCEP blocked, both identities are ACME ones, and the first request's deviceInfo must be deviceInfoVerified (signed by an Apple device identity).
+	//
 	// [1]: https://developer.apple.com/library/archive/documentation/NetworkingInternet/Conceptual/iPhoneOTAConfiguration/Introduction/Introduction.html#//apple_ref/doc/uid/TP40009505-CH1-SW1
-	MDMAppleProcessOTAEnrollment(ctx context.Context, certificates []*x509.Certificate, rootSigner *x509.Certificate, enrollSecret, idpUUID string, personal bool, deviceInfo MDMAppleMachineInfo) ([]byte, error)
+	MDMAppleProcessOTAEnrollment(ctx context.Context, certificates []*x509.Certificate, rootSigner *x509.Certificate, enrollSecret, idpUUID string, personal bool, deviceInfo MDMAppleMachineInfo, deviceInfoVerified bool) ([]byte, error)
 
 	// /////////////////////////////////////////////////////////////////////////////
 	// Vulnerabilities

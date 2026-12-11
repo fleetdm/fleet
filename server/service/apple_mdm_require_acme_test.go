@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -138,12 +139,17 @@ func TestOTAEnrollmentRequireACME(t *testing.T) {
 
 	t.Run("profile-based enrollment gets no SCEP identity", func(t *testing.T) {
 		setRequireACMETestConfig(ds, requireACME)
-		ds.VerifyEnrollSecretFuncInvoked = false
 
+		// The profile is handed out, since phase 1 hands out an ACME identity (TestMDMAppleProcessOTAEnrollmentACME).
 		_, err := svc.GetOTAProfile(ctx, "secret", "", false)
-		requireACMEOnlyError(t, err)
-		_, err = svc.MDMAppleProcessOTAEnrollment(ctx, nil, nil, "secret", "", false, fleet.MDMAppleMachineInfo{})
-		requireACMEOnlyError(t, err)
+		require.ErrorIs(t, err, errVerify)
+
+		// Phase 2 needs the ACME identity phase 1 hands out, so without a signer it's refused before the secret is checked.
+		ds.VerifyEnrollSecretFuncInvoked = false
+		_, err = svc.MDMAppleProcessOTAEnrollment(ctx, nil, nil, "secret", "", false, fleet.MDMAppleMachineInfo{}, false)
+		var statusErr interface{ StatusCode() int }
+		require.ErrorAs(t, err, &statusErr)
+		require.Equal(t, http.StatusForbidden, statusErr.StatusCode())
 		require.False(t, ds.VerifyEnrollSecretFuncInvoked)
 	})
 
@@ -152,7 +158,7 @@ func TestOTAEnrollmentRequireACME(t *testing.T) {
 
 		_, err := svc.GetOTAProfile(ctx, "secret", "", false)
 		require.ErrorIs(t, err, errVerify)
-		_, err = svc.MDMAppleProcessOTAEnrollment(ctx, nil, nil, "secret", "", false, fleet.MDMAppleMachineInfo{})
+		_, err = svc.MDMAppleProcessOTAEnrollment(ctx, nil, nil, "secret", "", false, fleet.MDMAppleMachineInfo{}, false)
 		require.Error(t, err)
 		requireNotACMEOnlyError(t, err)
 	})

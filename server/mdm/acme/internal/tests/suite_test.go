@@ -10,6 +10,7 @@ import (
 	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"math/big"
@@ -85,11 +86,13 @@ func setupIntegrationTest(t *testing.T) *integrationTestSuite {
 			require.NoError(t, err)
 			serialID, err := res.LastInsertId()
 			require.NoError(t, err)
-			_, err = tdb.DB.DB.Exec(`INSERT INTO identity_certificates (serial, not_valid_before, not_valid_after, certificate_pem) VALUES (?, NOW(), NOW(), ?)`, serialID, fmt.Appendf(nil, "-----BEGIN CERTIFICATE-----\nmock-cert-%d\n-----END CERTIFICATE-----", serialID))
+			// a stand-in for the DER, stored as Fleet stores issued certificates
+			raw := fmt.Appendf(nil, "mock-cert-%d", serialID)
+			_, err = tdb.DB.DB.Exec(`INSERT INTO identity_certificates (serial, not_valid_before, not_valid_after, certificate_pem) VALUES (?, NOW(), NOW(), ?)`, serialID, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}))
 			require.NoError(t, err)
 			return &x509.Certificate{
 				SerialNumber: big.NewInt(serialID),
-				Raw:          []byte("mock-cert"),
+				Raw:          raw,
 			}, nil
 		}),
 		[]byte("-----BEGIN CERTIFICATE-----\nroot\n-----END CERTIFICATE-----"),

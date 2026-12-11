@@ -1446,6 +1446,47 @@ var OTASCEPTemplate = template.Must(template.New("").Funcs(funcMap).Parse(`<?xml
   </dict>
 </plist>`))
 
+// otaACMEPhaseOneTemplate is OTASCEPTemplate with an ACME identity, for OTA phase 1 with SCEP blocked.
+var otaACMEPhaseOneTemplate = template.Must(template.Must(acmePayloadTemplate.Clone()).Parse(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple Inc//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadIdentifier</key>
+    <string>Ignored</string>
+    <key>PayloadUUID</key>
+    <string>Ignored</string>
+    <key>PayloadContent</key>
+    <array>
+      {{ template "acmePayload" . }}
+    </array>
+  </dict>
+</plist>`))
+
+// GenerateOTAACMEPhaseOneProfile returns OTA phase 1's answer with SCEP blocked: a profile with only an identity from the ACME enrollment acmeIdent, a software key that's never attested, like the SCEP one it replaces.
+func GenerateOTAACMEPhaseOneProfile(mdmURL, acmeIdent, deviceSerial string) ([]byte, error) {
+	acmeURL, err := ResolveAppleACMEDirectoryURL(mdmURL, acmeIdent)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := otaACMEPhaseOneTemplate.Execute(&buf, struct {
+		DirectoryURL           string
+		ClientIdentifier       string
+		NewEnrollmentSubjectOU string
+		ACMEKeyOptions
+	}{
+		DirectoryURL:     acmeURL,
+		ClientIdentifier: deviceSerial,
+	}); err != nil {
+		return nil, fmt.Errorf("execute template: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
 // enrollmentProfileMobileconfigTemplate is the template Fleet uses to assemble a .mobileconfig enrollment profile to serve to devices.
 //
 // During a profile replacement, the system updates payloads with the same PayloadIdentifier and

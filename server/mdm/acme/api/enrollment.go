@@ -13,4 +13,5 @@ type EnrollmentService interface {
 	// required for acme_renewal and must be nil for acme. allowUnattested lets a device that can't attest answer
 	// device-attest-01 with an empty object.
 	NewACMEEnrollment(ctx context.Context, hostIdentifier string, purpose fleet.AppleMDMCertPurpose, enrollmentID *string, allowUnattested bool) (string, error)
+	fleet.ACMEOTAService
 }

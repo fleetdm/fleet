@@ -2,6 +2,7 @@ package mdmtest
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -145,6 +146,18 @@ type TestAppleMDMClient struct {
 	// pushTopic is the APNs topic sent in check-in messages. When empty, a topic unique to the
 	// device is sent instead (see PushTopic).
 	pushTopic string
+
+	// otaDeviceIdentityCert and otaDeviceIdentityKey sign the OTA phase 1 request, as the device's Apple identity does.
+	otaDeviceIdentityCert *x509.Certificate
+	otaDeviceIdentityKey  crypto.Signer
+	// otaBuild is the build (VERSION) the OTA requests report.
+	otaBuild string
+	// acmeUnattested has the device answer device-attest-01 with an empty object, as a device that can't attest does.
+	acmeUnattested bool
+
+	// OTAPhaseOneCert and OTAPhaseOneKey are the identity OTA phase 1 handed out, which signed the phase 2 request.
+	OTAPhaseOneCert *x509.Certificate
+	OTAPhaseOneKey  crypto.PrivateKey
 }
 
 // TestMDMAppleClientOption allows configuring a TestMDMClient.
@@ -181,6 +194,21 @@ func WithOTAPersonal() TestMDMAppleClientOption {
 func WithSkipParseEnrollProf(skip bool) TestMDMAppleClientOption {
 	return func(c *TestAppleMDMClient) {
 		c.skipParseEnrollProf = skip
+	}
+}
+
+// WithOTADeviceIdentity signs the OTA phase 1 request with cert and key, as the device's Apple identity does, instead of a throwaway certificate.
+func WithOTADeviceIdentity(cert *x509.Certificate, key crypto.Signer) TestMDMAppleClientOption {
+	return func(c *TestAppleMDMClient) {
+		c.otaDeviceIdentityCert = cert
+		c.otaDeviceIdentityKey = key
+	}
+}
+
+// WithOTABuild sets the build (VERSION) the OTA requests report.
+func WithOTABuild(build string) TestMDMAppleClientOption {
+	return func(c *TestAppleMDMClient) {
+		c.otaBuild = build
 	}
 }
 
@@ -711,13 +739,13 @@ func (c *TestAppleMDMClient) fetchOTAProfile(url string) error {
 	<key>UDID</key>
 	<string>%s</string>
 	<key>VERSION</key>
-	<string>22A5316k</string>
+	<string>%s</string>
 	<key>SOFTWARE_UPDATE_DEVICE_ID</key>
 	<string>bogus-OTA-update-id</string>
 </dict>
-</plist>`, c.Model, c.SerialNumber, c.UUID))
+</plist>`, c.Model, c.SerialNumber, c.UUID, cmp.Or(c.otaBuild, "22A5316k")))
 
-	do := func(cert *x509.Certificate, key *rsa.PrivateKey) ([]byte, error) {
+	do := func(cert *x509.Certificate, key crypto.PrivateKey) ([]byte, error) {
 		signedData, err := pkcs7.NewSignedData(rawDeviceInfo)
 		if err != nil {
 			return nil, fmt.Errorf("create signed data: %w", err)
@@ -766,21 +794,36 @@ func (c *TestAppleMDMClient) fetchOTAProfile(url string) error {
 	// engineering/cleverness but for now, we're signing the request with
 	// our mock certs and setting this env var to skip the verification.
 
-	mockedCert, mockedKey, err := apple_mdm.NewSCEPCACertKey()
-	if err != nil {
-		return fmt.Errorf("creating mock certificates: %w", err)
+	var phaseOneCert *x509.Certificate
+	var phaseOneKey crypto.PrivateKey = c.otaDeviceIdentityKey
+	restoreMachineInfoVerify := func() {}
+	if phaseOneCert = c.otaDeviceIdentityCert; phaseOneCert == nil {
+		mockedCert, mockedKey, err := apple_mdm.NewSCEPCACertKey()
+		if err != nil {
+			return fmt.Errorf("creating mock certificates: %w", err)
+		}
+		phaseOneCert, phaseOneKey = mockedCert, mockedKey
+		restoreMachineInfoVerify = disableMachineInfoVerifyRestoring()
 	}
 	restoreCertVerify := setDevModeOverrideRestoring("FLEET_DEV_MDM_APPLE_DISABLE_DEVICE_INFO_CERT_VERIFY", "1")
-	restoreMachineInfoVerify := disableMachineInfoVerifyRestoring()
-	body, err = do(mockedCert, mockedKey)
+	body, err = do(phaseOneCert, phaseOneKey)
 	restoreMachineInfoVerify()
 	restoreCertVerify()
 	if err != nil {
 		return fmt.Errorf("first OTA request: %w", err)
 	}
+	// With SCEP blocked, phase 1 hands out a signed profile with an ACME identity.
+	if p7, err := pkcs7.Parse(body); err == nil {
+		if err := p7.Verify(); err != nil {
+			return fmt.Errorf("verifying OTA phase 1 profile: %w", err)
+		}
+		body = p7.Content
+	}
 
 	var scepInfo struct {
 		PayloadContent []struct {
+			PayloadType    string `plist:"PayloadType"`
+			DirectoryURL   string `plist:"DirectoryURL"`
 			PayloadContent struct {
 				Challenge string `plist:"Challenge"`
 				URL       string `plist:"URL"`
@@ -793,10 +836,18 @@ func (c *TestAppleMDMClient) fetchOTAProfile(url string) error {
 		return fmt.Errorf("unmarshaling SCEP response: %w", err)
 	}
 
-	tmpCert, tmpKey, err := c.doSCEP(scepInfo.PayloadContent[0].PayloadContent.URL, scepInfo.PayloadContent[0].PayloadContent.Challenge)
-	if err != nil {
-		return fmt.Errorf("get SCEP certificate for OTA: %w", err)
+	if len(scepInfo.PayloadContent) != 1 {
+		return fmt.Errorf("expected one payload in OTA phase 1 response, got %d", len(scepInfo.PayloadContent))
 	}
+	if scepInfo.PayloadContent[0].PayloadType == "com.apple.security.acme" {
+		c.OTAPhaseOneCert, c.OTAPhaseOneKey, err = c.otaPhaseOneACMEIdentity(scepInfo.PayloadContent[0].DirectoryURL)
+	} else {
+		c.OTAPhaseOneCert, c.OTAPhaseOneKey, err = c.doSCEP(scepInfo.PayloadContent[0].PayloadContent.URL, scepInfo.PayloadContent[0].PayloadContent.Challenge)
+	}
+	if err != nil {
+		return fmt.Errorf("get identity for OTA phase 2: %w", err)
+	}
+	tmpCert, tmpKey := c.OTAPhaseOneCert, c.OTAPhaseOneKey
 
 	body, err = do(tmpCert, tmpKey)
 	if err != nil {
@@ -820,6 +871,36 @@ func (c *TestAppleMDMClient) fetchOTAProfile(url string) error {
 	}
 	enrollInfo.RawProfile = p7.Content
 	c.EnrollInfo = *enrollInfo
+	if enrollInfo.ACMEURL != "" {
+		return c.UseACMEDirectory(enrollInfo.ACMEURL)
+	}
+	return nil
+}
+
+// otaPhaseOneACMEIdentity gets the identity OTA phase 1 hands out with SCEP blocked, which is never attested.
+func (c *TestAppleMDMClient) otaPhaseOneACMEIdentity(directoryURL string) (*x509.Certificate, crypto.PrivateKey, error) {
+	enrollInfo, acmeClient, acmeCert, acmeKey, scepCert, scepKey, unattested := c.EnrollInfo, c.acmeClient, c.acmeCert, c.acmeKey, c.scepCert, c.scepKey, c.acmeUnattested
+	defer func() {
+		c.EnrollInfo, c.acmeClient, c.acmeCert, c.acmeKey, c.scepCert, c.scepKey, c.acmeUnattested = enrollInfo, acmeClient, acmeCert, acmeKey, scepCert, scepKey, unattested
+	}()
+	c.EnrollInfo, c.acmeUnattested = AppleEnrollInfo{}, true
+	if err := c.UseACMEDirectory(directoryURL); err != nil {
+		return nil, nil, err
+	}
+	if err := c.ACMEEnroll(); err != nil {
+		return nil, nil, err
+	}
+	return c.acmeCert, c.acmeKey, nil
+}
+
+// UseOTAPhaseOneIdentity makes the identity OTA phase 1 handed out the device's MDM identity, as a device misusing it would.
+func (c *TestAppleMDMClient) UseOTAPhaseOneIdentity() error {
+	key, ok := c.OTAPhaseOneKey.(*ecdsa.PrivateKey)
+	if !ok || c.OTAPhaseOneCert == nil {
+		return errors.New("no ACME OTA phase 1 identity")
+	}
+	c.scepCert, c.scepKey = nil, nil
+	c.acmeCert, c.acmeKey = c.OTAPhaseOneCert, key
 	return nil
 }
 
@@ -1003,6 +1084,10 @@ func (c *TestAppleMDMClient) ACMEEnroll() error {
 		return fmt.Errorf("marshal payload: %w", err)
 	}
 	challenge.Payload = jsonPayload
+	if c.acmeUnattested {
+		// a device that can't attest answers with an empty object, which Accept sends without a payload
+		challenge.Payload = nil
+	}
 	challenge, err = c.acmeClient.Accept(ctx, challenge)
 	if err != nil {
 		return fmt.Errorf("ACME accept challenge: %w", err)

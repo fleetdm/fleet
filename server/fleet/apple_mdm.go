@@ -2251,6 +2251,11 @@ const (
 	// carries no serial, so it's for a random client identifier, with the IdP account as its enrollment ID, and its
 	// certificates are bound like adue ones.
 	AppleMDMCertPurposeACMEADUE AppleMDMCertPurpose = "acme_adue"
+	// AppleMDMCertPurposeACMEOTAPhaseOne and AppleMDMCertPurposeACMEOTA are the ACME enrollment purposes for OTA
+	// phases 1 and 2, for the serial and the UDID (the enrollment ID) of the phase 1 request. Their certificates are
+	// bound like ota_phase1 and ota_phase2 ones. The phase 1 identity only signs phase 2 and is never attested.
+	AppleMDMCertPurposeACMEOTAPhaseOne AppleMDMCertPurpose = "acme_ota_phase1"
+	AppleMDMCertPurposeACMEOTA         AppleMDMCertPurpose = "acme_ota"
 )
 
 // AppleSCEPEnrollmentChallengeTTL is how long a challenge handed out in an enrollment profile is valid. Devices
