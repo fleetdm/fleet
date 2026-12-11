@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.148.0-153",
+      "version": "0.162.0-9",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.nvidia.nvidia-sync';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.nvidia.nvidia-sync' AND version_compare(bundle_short_version, '0.148.0-153') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.nvidia.nvidia-sync' AND version_compare(bundle_short_version, '0.162.0-9') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.nvidia.nvidia-sync' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://workbench.download.nvidia.com/stable/nvidia-sync/0.148.0-153/nvidia-sync.dmg",
+      "installer_url": "https://workbench.download.nvidia.com/stable/nvidia-sync/0.162.0-9/nvidia-sync.dmg",
       "install_script_ref": "8be84d5b",
       "uninstall_script_ref": "04c3cb87",
-      "sha256": "d145d249ecc39397adf3a42ec744de9f0c08d9ab8c2552298ad2638713bed1e4",
+      "sha256": "86d33cfcceb8d4d21559348035f81e85ec7e13359a202b111a32bdd6a9a0ca8d",
       "default_categories": [
         "Developer tools"
       ]

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.37.1",
+      "version": "1.38.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'app.cyan.markedit';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.cyan.markedit' AND version_compare(bundle_short_version, '1.37.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.cyan.markedit' AND version_compare(bundle_short_version, '1.38.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'app.cyan.markedit' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/MarkEdit-app/MarkEdit/releases/download/v1.37.1/MarkEdit-1.37.1.dmg",
+      "installer_url": "https://github.com/MarkEdit-app/MarkEdit/releases/download/v1.38.0/MarkEdit-1.38.0.dmg",
       "install_script_ref": "635b656f",
       "uninstall_script_ref": "df2c3c39",
-      "sha256": "49549d9c074cf3a85b3fd281e76df0dfe65d4b575596cb4379fbba27c920d0a3",
+      "sha256": "71719c97dcc4e8642721e74c84004918f76d4b1b318bb97638006cca47c81ada",
       "default_categories": [
         "Productivity"
       ]

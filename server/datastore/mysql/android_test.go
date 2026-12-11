@@ -786,7 +786,7 @@ func testBatchSetMDMAndroidProfiles_Associations(t *testing.T, ds *Datastore) {
 	// Verify that a label association was created for the profile by querying
 	// mdm_configuration_profile_labels joined to mdm_android_configuration_profiles
 	var assocCount int
-	query := `SELECT COUNT(1) FROM mdm_configuration_profile_labels l JOIN mdm_android_configuration_profiles p ON l.android_profile_uuid = p.profile_uuid WHERE p.name = ? AND p.team_id = ? AND l.label_name = ?`
+	query := `SELECT COUNT(1) FROM mdm_configuration_profile_labels l JOIN mdm_android_configuration_profiles p ON l.android_profile_uuid = p.profile_uuid JOIN labels lbl ON lbl.id = l.label_id WHERE p.name = ? AND p.team_id = ? AND lbl.name = ?`
 	err = sqlx.GetContext(testCtx(), ds.writer(testCtx()), &assocCount, query, profName, teamID, fleet.BuiltinLabelNameAndroid)
 	require.NoError(t, err)
 	assert.Equal(t, 1, assocCount, "expected a label association for the inserted android profile")

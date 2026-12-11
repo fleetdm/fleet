@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.8.1",
+      "version": "3.9.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'jacklandrin.OnlySwitch';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'jacklandrin.OnlySwitch' AND version_compare(bundle_short_version, '3.8.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'jacklandrin.OnlySwitch' AND version_compare(bundle_short_version, '3.9.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'jacklandrin.OnlySwitch' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/jacklandrin/OnlySwitch/releases/download/release_3.8.1/OnlySwitch.dmg",
+      "installer_url": "https://github.com/jacklandrin/OnlySwitch/releases/download/release_3.9.0/OnlySwitch.dmg",
       "install_script_ref": "bdbc5e92",
       "uninstall_script_ref": "a6c8ebea",
-      "sha256": "f0a6e827d5f18b83f16e4f35d48bf46c99f2684695020f22261f10366ae15d05",
+      "sha256": "2c647d3108b8cc6a49bd06375080f1f6659d0814559841aa549642e86fb7cf45",
       "default_categories": [
         "Utilities"
       ]
