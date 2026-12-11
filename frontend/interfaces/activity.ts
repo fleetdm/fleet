@@ -494,6 +494,7 @@ export interface IActivityDetails {
   custom_host_vital_id?: number;
   custom_host_vital_name?: string;
   domain?: string;
+  customer_id?: string;
   host_idp_username?: string;
   google_device_id?: string;
   google_email?: string;

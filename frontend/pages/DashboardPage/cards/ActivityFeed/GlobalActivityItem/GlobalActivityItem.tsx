@@ -2025,15 +2025,17 @@ const TAGGED_TEMPLATES = {
     <> deleted Okta conditional access configuration.</>
   ),
   googleWorkspaceIntegration: (verb: string) => (activity: IActivity) => {
-    const { domain } = activity.details ?? {};
+    const { domain, customer_id } = activity.details ?? {};
+    // Synced by customer ID alone, the integration has no domain to name it by.
+    const name = domain || customer_id;
     return (
       <>
         {" "}
         {verb} the Google Workspace integration
-        {domain ? (
+        {name ? (
           <>
             {" "}
-            for <strong>{domain}</strong>
+            for <strong>{name}</strong>
           </>
         ) : null}
         .

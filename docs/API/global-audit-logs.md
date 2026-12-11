@@ -2910,7 +2910,7 @@ This activity contains the following fields:
 
 Generated when a Google Workspace integration is configured to sync IdP host vitals.
 
-This activity contains a `domain` field with the Google Workspace primary domain that was configured.
+This activity contains a `domain` field with the Google Workspace primary domain that was configured. When the integration syncs every domain of the Workspace by customer ID, it also contains a `customer_id` field, and `domain` is empty if no primary domain was set.
 
 #### Example
 
@@ -2924,7 +2924,7 @@ This activity contains a `domain` field with the Google Workspace primary domain
 
 Generated when an existing Google Workspace integration is edited.
 
-This activity contains a `domain` field with the Google Workspace primary domain.
+This activity contains a `domain` field with the Google Workspace primary domain. When the integration syncs every domain of the Workspace by customer ID, it also contains a `customer_id` field, and `domain` is empty if no primary domain was set.
 
 #### Example
 
@@ -2938,7 +2938,7 @@ This activity contains a `domain` field with the Google Workspace primary domain
 
 Generated when a Google Workspace integration is removed.
 
-This activity contains a `domain` field with the Google Workspace primary domain that was removed.
+This activity contains a `domain` field with the Google Workspace primary domain that was removed. When the integration syncs every domain of the Workspace by customer ID, it also contains a `customer_id` field, and `domain` is empty if no primary domain was set.
 
 #### Example
 

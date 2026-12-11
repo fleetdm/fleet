@@ -3199,7 +3199,8 @@ _Available in Fleet Premium._
 
 | Name                    | Type   | Description   |
 | ----------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| domain                  | string | Your Google Workspace primary domain whose directory is synced.                                                              |
+| domain                  | string | Your Google Workspace primary domain whose directory is synced. Required unless `customer_id` is set.                         |
+| customer_id             | string | Your Google Workspace customer ID, with the leading `C` (for example, `C0123abcd`). When set, users and groups in every domain of the Workspace are synced, not just the primary domain's. |
 | impersonated_user_email | string | A Google Workspace admin the service account impersonates via domain-wide delegation.                                        |
 | api_key_json            | object | The service account JSON key (with domain-wide delegation enabled) used to authenticate to the Google Workspace directory.   |
 
