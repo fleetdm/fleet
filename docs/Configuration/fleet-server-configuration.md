@@ -4222,6 +4222,10 @@ This configuration allows Fleet to correctly parse the serial number regardless 
 
 Fleet can authenticate integrations to external APIs with an outbound identity, the identity the platform it runs on gives it, instead of a credential stored in its settings. A profile pairs a credential source with a provider that turns it into short-lived access tokens, and a binding says which integration uses which profile. Each credential source uses its platform's standard credential chain, so nothing in the document is secret.
 
+An integration that isn't bound works as before, with the credential in its settings. A bound integration gets its tokens from the profile, and Fleet refuses its credential field through the API, the UI and GitOps, with an error naming the field, the binding and the profile. A key stored before the binding is kept but not used, so removing the binding goes back to it. `GET /api/v1/fleet/config` lists the bound integrations under `outbound_identity`. Bindings:
+
+- `google_workspace`: Google Workspace user and group sync. Fleet calls the Directory API as the profile's service account, which needs a Workspace admin role with Users > Read and Groups > Read. `api_key_json` is refused, and `impersonated_user_email` is optional and not used.
+
 Fleet checks the document when it starts, without making a request, and doesn't start if it's invalid. Decoding is strict: an unknown field is an error. A failure on the Fleet server, such as an unreadable token file or credentials the platform's chain can't load, is reported as a configuration problem, not as a Google outage. A network failure reaching the platform's credential endpoint (the EKS Pod Identity agent, EC2 instance metadata or the Google Cloud metadata server), such as a timeout or a refused connection, is treated as an outage instead, as a network failure reaching Google is.
 
 A `google` profile gets access tokens as a Google service account. Its `credential_source` `type` is one of:
@@ -4232,7 +4236,7 @@ A `google` profile gets access tokens as a Google service account. Its `credenti
 
 With `impersonate_service_account`, `service_account` impersonates a second service account, which the profile acts as. Several Fleet servers, each with its own `service_account`, can then share one account that holds the Workspace admin role; each `service_account` needs `iam.serviceAccounts.getAccessToken` on the shared account.
 
-A token request for a user is domain-wide delegation as that user, and one without a user gets a token as the profile's service account. Fleet has no setting for delegation because Google gates it: the service account's client ID must be authorized for the scopes under domain-wide delegation in the Google Admin console, and the credentials before it need `iam.serviceAccounts.signJwt` on it.
+A token request for a user is domain-wide delegation as that user, and one without a user gets a token as the profile's service account. Fleet has no setting for delegation because Google gates it: the service account's client ID must be authorized for the scopes under domain-wide delegation in the Google Admin console, and the credentials before it need `iam.serviceAccounts.signJwt` on it. The Google Workspace sync binding never asks for a user.
 
 ### outbound_identity_config_file
 
@@ -4275,6 +4279,8 @@ profiles:
       type: google_default
     google:
       service_account: fleet-directory@example-project.iam.gserviceaccount.com  # optional: leave it out to act as the attached service account
+bindings:
+  google_workspace: google-directory
 ```
 
 ### outbound_identity_config

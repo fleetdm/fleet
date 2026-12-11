@@ -11,6 +11,12 @@ import (
 	"golang.org/x/oauth2"
 )
 
+// The integrations a binding can name, by their name in the outbound_identity document's bindings.
+const (
+	// GoogleWorkspace is integrations.google_workspace, Google Workspace user and group sync (the Admin SDK Directory API).
+	GoogleWorkspace = "google_workspace"
+)
+
 // Request says what token an integration needs.
 type Request struct {
 	// Scopes are the OAuth scopes the token is for.

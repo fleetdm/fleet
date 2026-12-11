@@ -618,6 +618,9 @@ type Service interface {
 	// the server configuration, or nil when none is enabled.
 	AuthSettings(ctx context.Context) (*AuthSettings, error)
 
+	// OutboundIdentitySettings returns the integrations bound to outbound_identity profiles in the server configuration, by binding name, or nil when none is.
+	OutboundIdentitySettings(ctx context.Context) (map[string]OutboundIdentityBinding, error)
+
 	// LoggingConfig parses config.FleetConfig instance and returns a Logging.
 	LoggingConfig(ctx context.Context) (*Logging, error)
 
