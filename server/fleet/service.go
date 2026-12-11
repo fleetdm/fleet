@@ -58,6 +58,10 @@ type OsqueryService interface {
 	EnrollOsquery(
 		ctx context.Context, enrollSecret, hostIdentifier string, hostDetails map[string](map[string]string),
 	) (nodeKey string, err error)
+	// PreAuthOsqueryEnroll verifies an osquery enroll secret before the rest of
+	// the enroll request body is decoded. It returns ctx carrying the result,
+	// which EnrollOsquery reuses for the same secret.
+	PreAuthOsqueryEnroll(ctx context.Context, enrollSecret string) (context.Context, error)
 	// AuthenticateHost loads host identified by nodeKey. Returns an error if the nodeKey doesn't exist.
 	AuthenticateHost(ctx context.Context, nodeKey string) (host *Host, debug bool, err error)
 	GetClientConfig(ctx context.Context) (config map[string]interface{}, err error)
