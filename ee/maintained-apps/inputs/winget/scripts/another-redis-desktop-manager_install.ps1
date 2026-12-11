@@ -12,15 +12,19 @@ try {
 
 # With the app open, the installer waits on a prompt that can't be answered
 # from SYSTEM and never exits. Unsaved work in the app is lost.
-$installDirs = @("${env:ProgramFiles}\Another Redis Desktop Manager\")
+$installDirs = @("${env:ProgramFiles}\Another\Another Redis Desktop Manager\")
 foreach ($p in @(
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
 )) {
     Get-ItemProperty "$p\*" -ErrorAction SilentlyContinue | Where-Object {
-        $_.DisplayName -like "Another Redis Desktop Manager*" -and $_.InstallLocation
+        $_.DisplayName -like "Another Redis Desktop Manager*"
     } | ForEach-Object {
-        $installDirs += $_.InstallLocation.Trim().Trim('"').TrimEnd('\') + '\'
+        $location = $_.InstallLocation
+        if (-not $location -and $_.UninstallString -match '^\s*"?([^"]+?)\\[^\\"]+\.exe') {
+            $location = $matches[1]
+        }
+        if ($location) { $installDirs += $location.Trim().Trim('"').TrimEnd('\') + '\' }
     }
 }
 
