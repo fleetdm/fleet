@@ -1264,6 +1264,9 @@ func (cmd *GenerateGitopsCommand) generateIntegrations(filePath string, integrat
 	}
 	// The key is never exportable, so even insecure mode only gets a placeholder.
 	if gca, ok := result["google_conditional_access"].(map[string]any); ok {
+		if cmd.AppConfig.OutboundIdentity[fleet.OutboundIdentityGoogleConditionalAccess].ManagedInServerConfig {
+			delete(gca, "api_key_json")
+		}
 		if _, ok := gca["api_key_json"]; ok {
 			gca["api_key_json"] = cmd.AddComment(filePath, "TODO: Add your Google service account key JSON here")
 			cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{

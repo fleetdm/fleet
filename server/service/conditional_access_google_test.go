@@ -21,6 +21,57 @@ import (
 type disconnectingGoogleCARelay struct {
 	*mockedGoogleConditionalAccessClient
 	disconnect context.CancelFunc
+	// contextBoundClients makes each Cloud Identity client fail once the context it was built with ends, as one whose token source comes from an outbound identity does.
+	contextBoundClients bool
+}
+
+func (r *disconnectingGoogleCARelay) cloudIdentity(ctx context.Context, creds conditional_access_google.Credentials) (conditional_access_google.CloudIdentity, error) {
+	ci, err := r.mockedGoogleConditionalAccessClient.cloudIdentity(ctx, creds)
+	if err != nil || !r.contextBoundClients {
+		return ci, err
+	}
+	return &contextBoundCloudIdentity{CloudIdentity: ci, built: ctx}, nil
+}
+
+// contextBoundCloudIdentity fails every call once the context it was built with ends.
+type contextBoundCloudIdentity struct {
+	conditional_access_google.CloudIdentity
+	built context.Context
+}
+
+func (c *contextBoundCloudIdentity) CheckDelegation(ctx context.Context) error {
+	if err := c.built.Err(); err != nil {
+		return err
+	}
+	return c.CloudIdentity.CheckDelegation(ctx)
+}
+
+func (c *contextBoundCloudIdentity) SetClientState(ctx context.Context, name string, state fleet.GoogleConditionalAccessClientState) error {
+	if err := c.built.Err(); err != nil {
+		return err
+	}
+	return c.CloudIdentity.SetClientState(ctx, name, state)
+}
+
+func (c *contextBoundCloudIdentity) ListDeviceUserNames(ctx context.Context, deviceID string) ([]string, error) {
+	if err := c.built.Err(); err != nil {
+		return nil, err
+	}
+	return c.CloudIdentity.ListDeviceUserNames(ctx, deviceID)
+}
+
+func (c *contextBoundCloudIdentity) FindDeviceIDs(ctx context.Context, androidDeviceID string) ([]string, error) {
+	if err := c.built.Err(); err != nil {
+		return nil, err
+	}
+	return c.CloudIdentity.FindDeviceIDs(ctx, androidDeviceID)
+}
+
+func (c *contextBoundCloudIdentity) DeviceExists(ctx context.Context, deviceID string) (bool, error) {
+	if err := c.built.Err(); err != nil {
+		return false, err
+	}
+	return c.CloudIdentity.DeviceExists(ctx, deviceID)
 }
 
 func (r *disconnectingGoogleCARelay) Register(ctx context.Context, serverURL, customerID string) (*conditional_access_google.Registration, error) {

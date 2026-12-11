@@ -263,6 +263,7 @@ github.com/fleetdm/fleet/v4/server/fleet/ConditionalAccessSettings	OktaCertifica
 github.com/fleetdm/fleet/v4/server/fleet/ConditionalAccessSettings	BypassDisabled	optjson.Bool
 github.com/fleetdm/fleet/v4/server/fleet/ConditionalAccessSettings	Google	*fleet.ConditionalAccessGoogleStatus
 github.com/fleetdm/fleet/v4/server/fleet/ConditionalAccessGoogleStatus	ServiceAccountKeyConfigured	bool
+github.com/fleetdm/fleet/v4/server/fleet/ConditionalAccessGoogleStatus	ManagedInServerConfig	bool
 github.com/fleetdm/fleet/v4/server/fleet/ConditionalAccessGoogleStatus	State	fleet.ConditionalAccessGoogleState	string
 github.com/fleetdm/fleet/v4/server/fleet/ConditionalAccessGoogleStatus	ErrorMessage	*string
 github.com/fleetdm/fleet/v4/server/fleet/AppConfig	strictDecoding	bool

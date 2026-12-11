@@ -64,7 +64,12 @@ const parseServiceAccountKey = (
   return null;
 };
 
-const validate = (data: IFormData, keyRequired: boolean): IFormErrors => {
+// serverManaged: the credential comes from the server configuration, so there's no key to paste and the admin email isn't used.
+const validate = (
+  data: IFormData,
+  keyRequired: boolean,
+  serverManaged: boolean
+): IFormErrors => {
   const errors: IFormErrors = {};
 
   if (!data[CUSTOMER_ID].trim()) {
@@ -74,11 +79,16 @@ const validate = (data: IFormData, keyRequired: boolean): IFormErrors => {
   }
 
   if (!data[ADMIN_EMAIL].trim()) {
-    errors[ADMIN_EMAIL] = "Enter admin email";
+    if (!serverManaged) {
+      errors[ADMIN_EMAIL] = "Enter admin email";
+    }
   } else if (!isValidEmail(data[ADMIN_EMAIL].trim())) {
     errors[ADMIN_EMAIL] = "Enter a valid email address";
   }
 
+  if (serverManaged) {
+    return errors;
+  }
   if (!data[SERVICE_ACCOUNT_KEY].trim()) {
     if (keyRequired) {
       errors[SERVICE_ACCOUNT_KEY] = "Paste the service account JSON";
@@ -110,6 +120,9 @@ const GoogleConditionalAccessModal = ({
   const canSubmitInGitOpsMode = isEditing;
   const keyConfigured = !!config?.conditional_access?.google
     ?.service_account_key_configured;
+  // From the read-only binding, which a disconnect doesn't clear.
+  const managedBy = config?.outbound_identity?.google_conditional_access;
+  const serverManaged = !!managedBy?.managed_in_server_config;
 
   // Cancel doesn't abort the request, so a late result must not toast.
   const isMountedRef = useRef(true);
@@ -131,7 +144,8 @@ const GoogleConditionalAccessModal = ({
       [SERVICE_ACCOUNT_KEY]: "",
     },
     // An edit keeps the stored key when none is pasted.
-    validate: (data) => validate(data, !(isEditing && keyConfigured)),
+    validate: (data) =>
+      validate(data, !(isEditing && keyConfigured), serverManaged),
     serverErrors,
   });
 
@@ -139,11 +153,11 @@ const GoogleConditionalAccessModal = ({
     data: IFormData,
     key: Record<string, unknown> | null
   ) => {
-    if (!isEditing && key) {
+    if (!isEditing && (key || serverManaged)) {
       return conditionalAccessAPI.connectGoogleConditionalAccess({
         customer_id: data[CUSTOMER_ID],
         admin_email: data[ADMIN_EMAIL],
-        service_account_key: key,
+        ...(key && { service_account_key: key }),
       });
     }
     // Only what changed, so the server keeps the rest, including the stored
@@ -260,32 +274,53 @@ const GoogleConditionalAccessModal = ({
             />
           )}
         />
-        <GitOpsModeTooltipWrapper
-          isInputField
-          renderChildren={(disableChildren) => (
-            <InputField
-              label="Admin email"
-              helpText="Fleet marks devices as managed using this Google Workspace admin account."
-              {...getTextFieldProps(ADMIN_EMAIL)}
-              disabled={isSubmitting || disableChildren}
-            />
-          )}
-        />
-        <InputField
-          type="textarea"
-          label="Service account JSON"
-          helpText={
-            keyConfigured
-              ? "Service account key is configured. Paste a new key to replace it."
-              : "Paste the full contents of the JSON file downloaded when creating your service account API key."
-          }
-          placeholder={SERVICE_ACCOUNT_KEY_PLACEHOLDER}
-          inputClassName={`${baseClass}__service-account-key`}
-          {...getTextFieldProps(SERVICE_ACCOUNT_KEY)}
-          disabled={
-            isSubmitting || (gitOpsModeEnabled && !canSubmitInGitOpsMode)
-          }
-        />
+        {!serverManaged && (
+          <GitOpsModeTooltipWrapper
+            isInputField
+            renderChildren={(disableChildren) => (
+              <InputField
+                label="Admin email"
+                helpText="Fleet marks devices as managed using this Google Workspace admin account."
+                {...getTextFieldProps(ADMIN_EMAIL)}
+                disabled={isSubmitting || disableChildren}
+              />
+            )}
+          />
+        )}
+        {serverManaged ? (
+          <p className={`${baseClass}__server-managed`}>
+            The service account is managed in the Fleet server configuration
+            {managedBy?.profile && (
+              <>
+                {" "}
+                (outbound identity profile <b>{managedBy.profile}</b>
+                {managedBy.principal && (
+                  <>
+                    , acting as <b>{managedBy.principal}</b>
+                  </>
+                )}
+                )
+              </>
+            )}
+            . Fleet calls Google as that service account.
+          </p>
+        ) : (
+          <InputField
+            type="textarea"
+            label="Service account JSON"
+            helpText={
+              keyConfigured
+                ? "Service account key is configured. Paste a new key to replace it."
+                : "Paste the full contents of the JSON file downloaded when creating your service account API key."
+            }
+            placeholder={SERVICE_ACCOUNT_KEY_PLACEHOLDER}
+            inputClassName={`${baseClass}__service-account-key`}
+            {...getTextFieldProps(SERVICE_ACCOUNT_KEY)}
+            disabled={
+              isSubmitting || (gitOpsModeEnabled && !canSubmitInGitOpsMode)
+            }
+          />
+        )}
         <div className="modal-cta-wrap">
           {canSubmitInGitOpsMode ? (
             renderSaveButton(false)

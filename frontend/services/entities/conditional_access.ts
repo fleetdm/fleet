@@ -17,7 +17,8 @@ export interface IConditionalAccessWindowsProfilesResponse {
 export interface IGoogleConditionalAccessFormData {
   customer_id: string;
   admin_email: string;
-  service_account_key: Record<string, unknown>;
+  /** Omitted when the credential is managed in the server configuration. */
+  service_account_key?: Record<string, unknown>;
 }
 export type IGoogleConditionalAccessResponse = IGlobalGoogleConditionalAccessIntegration &
   IConditionalAccessGoogleStatus;

@@ -15,6 +15,8 @@ import (
 const (
 	// GoogleWorkspace is integrations.google_workspace, Google Workspace user and group sync (the Admin SDK Directory API).
 	GoogleWorkspace = "google_workspace"
+	// GoogleConditionalAccess is integrations.google_conditional_access, Google conditional access (the Cloud Identity Devices API).
+	GoogleConditionalAccess = "google_conditional_access"
 )
 
 // Request says what token an integration needs.

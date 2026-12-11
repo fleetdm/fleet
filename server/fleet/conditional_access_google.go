@@ -67,6 +67,8 @@ func (k *GoogleServiceAccountKey) UnmarshalJSON(data []byte) error {
 // ConditionalAccessGoogleStatus is the integration's connection state.
 type ConditionalAccessGoogleStatus struct {
 	ServiceAccountKeyConfigured bool `json:"service_account_key_configured"`
+	// ManagedInServerConfig is set when the integration is bound to an outbound_identity profile in the server configuration, so Fleet calls Google with that identity and a service account key can't be set.
+	ManagedInServerConfig bool `json:"managed_in_server_config,omitempty"`
 	// State is empty when the integration is off.
 	State        ConditionalAccessGoogleState `json:"state"`
 	ErrorMessage *string                      `json:"error_message"`
@@ -114,6 +116,15 @@ var googleCustomerIDRegexp = regexp.MustCompile(`^C[0-9A-Za-z]{6,32}$`)
 
 // Validate trims the fields in place and appends any error to invalid.
 func (g *GoogleConditionalAccessIntegration) Validate(invalid *InvalidArgumentError) {
+	g.validate(invalid, false)
+}
+
+// ValidateServerManaged is Validate for an integration bound to an outbound_identity profile in the server configuration. Fleet calls Google as the profile's service account, so admin_email is optional and unused, and api_key_json isn't checked: the caller refuses it.
+func (g *GoogleConditionalAccessIntegration) ValidateServerManaged(invalid *InvalidArgumentError) {
+	g.validate(invalid, true)
+}
+
+func (g *GoogleConditionalAccessIntegration) validate(invalid *InvalidArgumentError, serverManaged bool) {
 	g.CustomerID = strings.TrimSpace(g.CustomerID)
 	g.AdminEmail = strings.TrimSpace(g.AdminEmail)
 
@@ -124,12 +135,14 @@ func (g *GoogleConditionalAccessIntegration) Validate(invalid *InvalidArgumentEr
 	}
 
 	if g.AdminEmail == "" {
-		invalid.Append("admin_email", "admin_email is required")
+		if !serverManaged {
+			invalid.Append("admin_email", "admin_email is required")
+		}
 	} else if addr, err := mail.ParseAddress(g.AdminEmail); err != nil || addr.Address != g.AdminEmail {
 		invalid.Append("admin_email", "must be a valid email address")
 	}
 
-	if g.APIKeyJSON.Provided() {
+	if g.APIKeyJSON.Provided() && !serverManaged {
 		var key struct {
 			ClientEmail string `json:"client_email"`
 			PrivateKey  string `json:"private_key"`

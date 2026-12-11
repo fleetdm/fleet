@@ -728,11 +728,24 @@ func ValidateGoogleCalendarIntegrations(intgs []*GoogleCalendarIntegration, inva
 // ValidateGoogleConditionalAccessIntegration validates the app config's Google
 // conditional access settings, reporting errors under their app config field names.
 func ValidateGoogleConditionalAccessIntegration(intg *GoogleConditionalAccessIntegration, invalid *InvalidArgumentError) {
+	validateGoogleConditionalAccessIntegration(intg, false, invalid)
+}
+
+// ValidateGoogleConditionalAccessIntegrationServerManaged is ValidateGoogleConditionalAccessIntegration for an integration bound to an outbound_identity profile in the server configuration (see GoogleConditionalAccessIntegration.ValidateServerManaged).
+func ValidateGoogleConditionalAccessIntegrationServerManaged(intg *GoogleConditionalAccessIntegration, invalid *InvalidArgumentError) {
+	validateGoogleConditionalAccessIntegration(intg, true, invalid)
+}
+
+func validateGoogleConditionalAccessIntegration(intg *GoogleConditionalAccessIntegration, serverManaged bool, invalid *InvalidArgumentError) {
 	if intg == nil {
 		return
 	}
 	var fieldErrs InvalidArgumentError
-	intg.Validate(&fieldErrs)
+	if serverManaged {
+		intg.ValidateServerManaged(&fieldErrs)
+	} else {
+		intg.Validate(&fieldErrs)
+	}
 	for _, e := range fieldErrs.Errors {
 		invalid.Append("integrations.google_conditional_access."+e.name, e.reason)
 	}

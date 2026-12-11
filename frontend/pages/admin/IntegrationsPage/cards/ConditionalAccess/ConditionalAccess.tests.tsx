@@ -1658,6 +1658,70 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
       );
     });
 
+    it("Reconnects a server-managed integration without a key after a disconnect", async () => {
+      const managedConfig = (state: ConditionalAccessGoogleState | null) => {
+        const config = createGoogleConfig(state, {
+          outbound_identity: {
+            google_conditional_access: {
+              managed_in_server_config: true,
+              profile: "google-fleet",
+              type: "google",
+            },
+          },
+        });
+        if (config.conditional_access?.google) {
+          config.conditional_access.google.managed_in_server_config = true;
+        }
+        return config;
+      };
+      const bodies: unknown[] = [];
+      mockServer.use(
+        http.delete(baseUrl("/conditional_access/google"), () =>
+          HttpResponse.json({})
+        ),
+        http.post(
+          baseUrl("/conditional_access/google"),
+          async ({ request }) => {
+            bodies.push(await request.json());
+            return HttpResponse.json({
+              ...GOOGLE_CONNECTED_RESPONSE,
+              admin_email: "",
+              service_account_key_configured: false,
+              managed_in_server_config: true,
+            });
+          }
+        ),
+        staleConfigRead(managedConfig("connected"))
+      );
+      const { user } = renderGoogle(managedConfig("connected"));
+
+      await user.click(screen.getByRole("button", { name: "Delete" }));
+      const deleteButtons = screen.getAllByRole("button", { name: "Delete" });
+      await user.click(deleteButtons[deleteButtons.length - 1]);
+      expect(
+        await screen.findByText("Connect Google to enable conditional access.")
+      ).toBeInTheDocument();
+
+      await openGoogleModal(user);
+      expect(
+        screen.queryByLabelText("Service account JSON")
+      ).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Admin email")).not.toBeInTheDocument();
+      expect(screen.getByText("google-fleet")).toBeInTheDocument();
+      await user.type(
+        screen.getByLabelText("Google customer ID"),
+        GOOGLE_CUSTOMER_ID
+      );
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(
+        await screen.findByText(/conditional access connected/)
+      ).toBeInTheDocument();
+      expect(bodies).toEqual([
+        { customer_id: GOOGLE_CUSTOMER_ID, admin_email: "" },
+      ]);
+    });
+
     it("Shows what a failed delete left behind on the card", async () => {
       mockServer.use(
         http.delete(baseUrl("/conditional_access/google"), () =>

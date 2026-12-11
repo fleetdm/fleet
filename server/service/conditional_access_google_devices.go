@@ -364,13 +364,16 @@ func (svc *Service) finishGoogleDeviceRegistration(
 // googleCloudIdentity returns the client for the customer's Workspace, nil while no
 // service account key is stored.
 func (svc *Service) googleCloudIdentity(ctx context.Context, active *activeGoogleConditionalAccess) (conditional_access_google.CloudIdentity, error) {
-	key, err := svc.googleConditionalAccessKey(ctx)
-	if err != nil || len(key) == 0 {
-		return nil, err
+	var key []byte
+	identity := svc.outboundIdentity(fleet.OutboundIdentityGoogleConditionalAccess)
+	if identity == nil {
+		var err error
+		key, err = svc.googleConditionalAccessKey(ctx)
+		if err != nil || len(key) == 0 {
+			return nil, err
+		}
 	}
-	ci, err := svc.googleConditionalAccess.CloudIdentity(ctx, conditional_access_google.Credentials{
-		ServiceAccountKey: key, AdminEmail: active.settings.AdminEmail, CustomerID: active.settings.CustomerID,
-	})
+	ci, err := svc.googleConditionalAccess.CloudIdentity(ctx, googleConditionalAccessCredentials(identity, active.settings, key))
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "create google cloud identity client")
 	}

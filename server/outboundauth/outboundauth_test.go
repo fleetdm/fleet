@@ -115,7 +115,7 @@ func TestParseRefuses(t *testing.T) {
 		{"user as service account", strings.Replace(valid, outboundauthtest.ServiceAccount, "admin@example.com", 1), "service_account must be a Google service account email"},
 		{"user to impersonate", profileDocument(fileSource, federatedGoogle+"      impersonate_service_account: admin@example.com\n"), "impersonate_service_account must be a Google service account email"},
 		{"impersonate itself", profileDocument(fileSource, federatedGoogle+"      impersonate_service_account: "+outboundauthtest.ServiceAccount+"\n"), "impersonate_service_account is the same as service_account"},
-		{"unknown binding", valid + "bindings:\n  google_calendar: google\n", "bindings.google_calendar: unknown integration; known ones are google_workspace"},
+		{"unknown binding", valid + "bindings:\n  google_calendar: google\n", "bindings.google_calendar: unknown integration; known ones are google_conditional_access, google_workspace"},
 		{"missing profile", valid + "bindings:\n  google_workspace: other\n", "bindings.google_workspace: no profile named \"other\""},
 	}
 	for _, c := range cases {
@@ -175,12 +175,14 @@ func TestBindings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, r.Binding(outboundauth.BindingGoogleWorkspace))
 
-	r, err = outboundauth.Load(ctx, "", outboundauthtest.GoogleDocument("/var/run/token", outboundauth.BindingGoogleWorkspace), outboundauth.Options{})
+	r, err = outboundauth.Load(ctx, "", outboundauthtest.GoogleDocument("/var/run/token", outboundauth.BindingGoogleWorkspace, outboundauth.BindingGoogleConditionalAccess), outboundauth.Options{})
 	require.NoError(t, err)
-	p := r.Binding(outboundauth.BindingGoogleWorkspace)
+	p := r.Binding(outboundauth.BindingGoogleConditionalAccess)
 	require.NotNil(t, p)
+	assert.Same(t, p, r.Binding(outboundauth.BindingGoogleWorkspace))
 	assert.Same(t, p, r.Profile("google"))
 	assert.Equal(t, []outboundauth.BindingInfo{
+		{Binding: "google_conditional_access", Profile: "google", Type: "google", Principal: outboundauthtest.ServiceAccount},
 		{Binding: "google_workspace", Profile: "google", Type: "google", Principal: outboundauthtest.ServiceAccount},
 	}, r.Bindings())
 
@@ -189,6 +191,7 @@ func TestBindings(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, r.Profile("google"))
 	assert.Nil(t, r.Binding(outboundauth.BindingGoogleWorkspace))
+	assert.Nil(t, r.Binding(outboundauth.BindingGoogleConditionalAccess))
 }
 
 // newFileProfile builds the registry of a document with a token file source against the Google fake, and returns its google profile.

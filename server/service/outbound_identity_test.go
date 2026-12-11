@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -11,7 +13,9 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/outboundauth"
 	"github.com/fleetdm/fleet/v4/server/outboundauth/outboundauthtest"
+	"github.com/fleetdm/fleet/v4/server/service/conditional_access_google"
 	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -173,4 +177,232 @@ func TestModifyAppConfigGoogleWorkspaceOutboundIdentity(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, dsAppConfig.Integrations.GoogleWorkspace)
 	})
+}
+
+// recordingCloudIdentity is a CloudIdentity whose delegation check gets a token from the credentials it was built with, so a test sees which credential Fleet used.
+type recordingCloudIdentity struct {
+	mu     sync.Mutex
+	creds  []conditional_access_google.Credentials
+	tokens []string
+}
+
+func (r *recordingCloudIdentity) factory(_ context.Context, creds conditional_access_google.Credentials) (conditional_access_google.CloudIdentity, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.creds = append(r.creds, creds)
+	return &recordingCloudIdentityClient{r: r, creds: creds}, nil
+}
+
+type recordingCloudIdentityClient struct {
+	r     *recordingCloudIdentity
+	creds conditional_access_google.Credentials
+}
+
+func (c *recordingCloudIdentityClient) CheckDelegation(ctx context.Context) error {
+	if c.creds.Identity == nil {
+		return nil
+	}
+	ts, err := c.creds.Identity.TokenSource(ctx, outboundauth.Request{Scopes: []string{c.creds.Scope()}})
+	if err != nil {
+		return err
+	}
+	tok, err := ts.Token()
+	if err != nil {
+		return err
+	}
+	c.r.mu.Lock()
+	c.r.tokens = append(c.r.tokens, tok.AccessToken)
+	c.r.mu.Unlock()
+	return nil
+}
+
+func (c *recordingCloudIdentityClient) SetClientState(context.Context, string, fleet.GoogleConditionalAccessClientState) error {
+	return nil
+}
+
+func (c *recordingCloudIdentityClient) ListDeviceUserNames(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
+func (c *recordingCloudIdentityClient) FindDeviceIDs(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
+func (c *recordingCloudIdentityClient) DeviceExists(context.Context, string) (bool, error) {
+	return true, nil
+}
+
+type googleCAOutboundIdentityTest struct {
+	svc       fleet.Service
+	ctx       context.Context
+	ci        *recordingCloudIdentity
+	relay     *mockedGoogleConditionalAccessClient
+	appConfig *fleet.AppConfig
+	row       *fleet.ConditionalAccessGoogleIntegration
+	key       []byte
+	keyWrites int
+}
+
+func newGoogleCAOutboundIdentityTest(t *testing.T, r *outboundauth.Registry) *googleCAOutboundIdentityTest {
+	g := &googleCAOutboundIdentityTest{
+		ci:    &recordingCloudIdentity{},
+		relay: &mockedGoogleConditionalAccessClient{},
+		appConfig: &fleet.AppConfig{
+			OrgInfo:        fleet.OrgInfo{OrgName: "Test"},
+			ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"},
+		},
+	}
+	ds := new(mock.Store)
+	ds.AppConfigFunc = func(context.Context) (*fleet.AppConfig, error) { return g.appConfig.Copy(), nil }
+	ds.SaveAppConfigFunc = func(_ context.Context, conf *fleet.AppConfig) error {
+		*g.appConfig = *conf
+		return nil
+	}
+	ds.GetGoogleConditionalAccessIntegrationFunc = func(context.Context) (*fleet.ConditionalAccessGoogleIntegration, error) {
+		if g.row == nil {
+			return nil, &notFoundError{}
+		}
+		row := *g.row
+		return &row, nil
+	}
+	ds.SaveGoogleConditionalAccessIntegrationFunc = func(_ context.Context, row *fleet.ConditionalAccessGoogleIntegration) error {
+		saved := *row
+		g.row = &saved
+		return nil
+	}
+	ds.GetAllMDMConfigAssetsByNameFunc = func(context.Context, []fleet.MDMAssetName, sqlx.QueryerContext) (map[fleet.MDMAssetName]fleet.MDMConfigAsset, error) {
+		if g.key == nil {
+			return nil, &notFoundError{}
+		}
+		return map[fleet.MDMAssetName]fleet.MDMConfigAsset{fleet.MDMAssetGoogleConditionalAccessServiceAccountKey: {Value: g.key}}, nil
+	}
+	ds.GetAllMDMConfigAssetsHashesFunc = func(context.Context, []fleet.MDMAssetName) (map[fleet.MDMAssetName]string, error) {
+		if g.key == nil {
+			return nil, &notFoundError{}
+		}
+		return map[fleet.MDMAssetName]string{fleet.MDMAssetGoogleConditionalAccessServiceAccountKey: "hash"}, nil
+	}
+	ds.ReplaceMDMConfigAssetsFunc = func(_ context.Context, assets []fleet.MDMConfigAsset, _ sqlx.ExtContext) error {
+		g.keyWrites++
+		g.key = assets[0].Value
+		return nil
+	}
+	ds.DeleteMDMConfigAssetsByNameFunc = func(context.Context, []fleet.MDMAssetName) error {
+		g.key = nil
+		return nil
+	}
+	ds.ListVPPTokensFunc = func(context.Context) ([]*fleet.VPPTokenDB, error) { return nil, nil }
+	ds.ListABMTokensFunc = func(context.Context) ([]*fleet.ABMToken, error) { return nil, nil }
+
+	opts := &TestServerOpts{
+		License: &fleet.LicenseInfo{Tier: fleet.TierPremium},
+		ConditionalAccessGoogleClient: &GoogleConditionalAccessClient{
+			Relay: g.relay, CloudIdentity: g.ci.factory,
+		},
+	}
+	cfg := outboundIdentityConfig(r)
+	// No server private key: a bound integration stores no key, so it doesn't need one.
+	cfg.Server.PrivateKey = ""
+	svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil, opts)
+	g.svc = svc
+	g.ctx = viewer.NewContext(ctx, viewer.Viewer{User: test.UserAdmin})
+	return g
+}
+
+func TestGoogleConditionalAccessOutboundIdentity(t *testing.T) {
+	const serviceAccountKey = `{"client_email":"sa@example.com","private_key":"k"}`
+
+	t.Run("connect without a key, as the profile's service account", func(t *testing.T) {
+		r, fake := newOutboundIdentity(t, fleet.OutboundIdentityGoogleConditionalAccess)
+		g := newGoogleCAOutboundIdentityTest(t, r)
+		g.key = []byte(serviceAccountKey) // stored before the binding, and ignored
+
+		require.NoError(t, g.svc.ConnectGoogleConditionalAccess(g.ctx, "C01234abc", "", nil))
+		require.Len(t, g.ci.creds, 1)
+		creds := g.ci.creds[0]
+		assert.Equal(t, r.Binding(fleet.OutboundIdentityGoogleConditionalAccess), creds.Identity)
+		assert.Nil(t, creds.ServiceAccountKey)
+		assert.Empty(t, creds.AdminEmail)
+		assert.Equal(t, "C01234abc", creds.CustomerID)
+		require.Len(t, g.ci.tokens, 1)
+		assert.True(t, strings.HasPrefix(g.ci.tokens[0], "sa:"+outboundauthtest.ServiceAccount+":"+conditional_access_google.DevicesScope), g.ci.tokens[0])
+		assert.Equal(t, []string{"sts", "generateAccessToken " + outboundauthtest.ServiceAccount}, fake.Calls())
+		assert.Equal(t, 0, g.keyWrites)
+		assert.JSONEq(t, serviceAccountKey, string(g.key), "the stored key is kept, unused")
+		assert.Equal(t, fleet.ConditionalAccessGoogleStateConnected, g.row.State)
+		require.NotNil(t, g.appConfig.Integrations.GoogleConditionalAccess)
+		assert.Equal(t, "C01234abc", g.appConfig.Integrations.GoogleConditionalAccess.CustomerID)
+
+		_, status, err := g.svc.GetGoogleConditionalAccess(g.ctx)
+		require.NoError(t, err)
+		assert.True(t, status.ManagedInServerConfig)
+
+		// An update that changes the customer uses the profile too, and refuses a key.
+		err = g.svc.UpdateGoogleConditionalAccess(g.ctx, nil, nil, json.RawMessage(serviceAccountKey))
+		require.ErrorContains(t, err, "Google conditional access credentials are managed in the server configuration (outbound_identity binding google_conditional_access, profile google)")
+		require.NoError(t, g.svc.UpdateGoogleConditionalAccess(g.ctx, new("C05678def"), nil, nil))
+		assert.Equal(t, "C05678def", g.appConfig.Integrations.GoogleConditionalAccess.CustomerID)
+		assert.Equal(t, 0, g.keyWrites)
+		assert.JSONEq(t, serviceAccountKey, string(g.key))
+	})
+
+	t.Run("connect refuses a key", func(t *testing.T) {
+		r, fake := newOutboundIdentity(t, fleet.OutboundIdentityGoogleConditionalAccess)
+		g := newGoogleCAOutboundIdentityTest(t, r)
+		err := g.svc.ConnectGoogleConditionalAccess(g.ctx, "C01234abc", "admin@example.com", json.RawMessage(serviceAccountKey))
+		var invalid *fleet.InvalidArgumentError
+		require.ErrorAs(t, err, &invalid)
+		assert.Contains(t, err.Error(), "service_account_key")
+		assert.Contains(t, err.Error(), "Remove service_account_key.")
+		assert.Empty(t, g.ci.creds)
+		assert.Empty(t, fake.Calls())
+		assert.Nil(t, g.appConfig.Integrations.GoogleConditionalAccess)
+	})
+
+	t.Run("app config refuses a key and connects with the profile", func(t *testing.T) {
+		r, _ := newOutboundIdentity(t, fleet.OutboundIdentityGoogleConditionalAccess)
+		g := newGoogleCAOutboundIdentityTest(t, r)
+		_, err := g.svc.ModifyAppConfig(g.ctx, []byte(`{"integrations": {"google_conditional_access": {"customer_id": "C01234abc", "api_key_json": `+serviceAccountKey+`}}}`), fleet.ApplySpecOptions{})
+		require.ErrorContains(t, err, "integrations.google_conditional_access.api_key_json")
+		require.ErrorContains(t, err, "Remove api_key_json.")
+		assert.Empty(t, g.ci.creds)
+
+		_, err = g.svc.ModifyAppConfig(g.ctx, []byte(`{"integrations": {"google_conditional_access": {"customer_id": "C01234abc"}}}`), fleet.ApplySpecOptions{})
+		require.NoError(t, err)
+		require.Len(t, g.ci.creds, 1)
+		assert.NotNil(t, g.ci.creds[0].Identity)
+		assert.Len(t, g.ci.tokens, 1)
+		assert.Equal(t, 0, g.keyWrites)
+		require.NotNil(t, g.row)
+		assert.Equal(t, fleet.ConditionalAccessGoogleStateConnected, g.row.State)
+
+		// The masked value a UI or GitOps round-trips is fine.
+		_, err = g.svc.ModifyAppConfig(g.ctx, []byte(`{"integrations": {"google_conditional_access": {"customer_id": "C01234abc", "api_key_json": "********"}}}`), fleet.ApplySpecOptions{})
+		require.NoError(t, err)
+	})
+
+	t.Run("unbound, a key is still required", func(t *testing.T) {
+		g := newGoogleCAOutboundIdentityTest(t, nil)
+		err := g.svc.ConnectGoogleConditionalAccess(g.ctx, "C01234abc", "admin@example.com", nil)
+		require.ErrorContains(t, err, "service_account_key is required")
+		err = g.svc.ConnectGoogleConditionalAccess(g.ctx, "C01234abc", "", json.RawMessage(serviceAccountKey))
+		require.ErrorContains(t, err, "admin_email is required")
+		_, status, err := g.svc.GetGoogleConditionalAccess(g.ctx)
+		require.NoError(t, err)
+		assert.False(t, status.ManagedInServerConfig)
+	})
+}
+
+func TestGoogleConditionalAccessCredentials(t *testing.T) {
+	settings := fleet.GoogleConditionalAccessIntegration{CustomerID: "C01234abc", AdminEmail: "admin@example.com"}
+
+	creds := googleConditionalAccessCredentials(nil, settings, []byte("key"))
+	assert.Equal(t, conditional_access_google.Credentials{ServiceAccountKey: []byte("key"), AdminEmail: "admin@example.com", CustomerID: "C01234abc"}, creds)
+
+	r, _ := newOutboundIdentity(t, fleet.OutboundIdentityGoogleConditionalAccess)
+	creds = googleConditionalAccessCredentials(r.Binding(fleet.OutboundIdentityGoogleConditionalAccess), settings, []byte("key"))
+	assert.Equal(t, r.Binding(fleet.OutboundIdentityGoogleConditionalAccess), creds.Identity)
+	assert.Nil(t, creds.ServiceAccountKey)
+	assert.Empty(t, creds.AdminEmail)
+	assert.Equal(t, "C01234abc", creds.CustomerID)
 }

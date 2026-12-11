@@ -2219,7 +2219,8 @@ type AuthSettings struct {
 
 // The integrations an outbound_identity binding names, as keys of EnrichedAppConfig.OutboundIdentity.
 const (
-	OutboundIdentityGoogleWorkspace = binding.GoogleWorkspace
+	OutboundIdentityGoogleWorkspace         = binding.GoogleWorkspace
+	OutboundIdentityGoogleConditionalAccess = binding.GoogleConditionalAccess
 )
 
 // OutboundIdentityBinding is an integration bound to an outbound_identity profile in the server configuration: Fleet gets its credentials from the profile's outbound identity, so they can't be set through the API, UI or GitOps.

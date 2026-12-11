@@ -36,6 +36,30 @@ func TestValidateGoogleWorkspaceIntegrationsServerManaged(t *testing.T) {
 	assert.Contains(t, fields, "integrations.google_workspace.impersonated_user_email")
 }
 
+func TestGoogleConditionalAccessIntegrationValidateServerManaged(t *testing.T) {
+	g := &GoogleConditionalAccessIntegration{CustomerID: "C01234abc"}
+	invalid := &InvalidArgumentError{}
+	g.ValidateServerManaged(invalid)
+	require.False(t, invalid.HasErrors(), invalid.Error())
+
+	// The key isn't checked here (the service refuses it with its own message), but an admin email, if given, still has to be one.
+	g = &GoogleConditionalAccessIntegration{CustomerID: "C01234abc", AdminEmail: "not an email", APIKeyJSON: `{"x":1}`}
+	invalid = &InvalidArgumentError{}
+	g.ValidateServerManaged(invalid)
+	require.True(t, invalid.HasErrors())
+	assert.Contains(t, invalid.Error(), "admin_email")
+	assert.NotContains(t, invalid.Error(), "api_key_json")
+
+	invalid = &InvalidArgumentError{}
+	ValidateGoogleConditionalAccessIntegrationServerManaged(&GoogleConditionalAccessIntegration{CustomerID: "bad"}, invalid)
+	assert.Contains(t, invalid.Error(), "integrations.google_conditional_access.customer_id")
+
+	// Unbound, admin_email is required as before.
+	invalid = &InvalidArgumentError{}
+	(&GoogleConditionalAccessIntegration{CustomerID: "C01234abc"}).Validate(invalid)
+	assert.Contains(t, invalid.Error(), "admin_email is required")
+}
+
 func TestIsGoogleWorkspaceConfiguredBound(t *testing.T) {
 	// Bound to an outbound_identity profile, the domain is enough: the profile is the credential.
 	intg := Integrations{GoogleWorkspace: []*GoogleWorkspaceIntegration{{Domain: "example.com"}}}

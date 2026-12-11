@@ -60,6 +60,7 @@ Document is the outbound_identity setting, version 1:
 	      service_account: fleet-directory@example.iam.gserviceaccount.com
 	bindings:
 	  google_workspace: google-workspace
+	  google_conditional_access: google-workspace
 
 Decoding is strict: an unknown field is an error.
 */
