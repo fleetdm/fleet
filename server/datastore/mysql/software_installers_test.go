@@ -83,6 +83,7 @@ func TestSoftwareInstallers(t *testing.T) {
 		{"CustomToFMAInstallerReplacement", testCustomToFMAInstallerReplacement},
 		{"GetInstallerByTeamAndURL", testGetInstallerByTeamAndURL},
 		{"BatchSetFMACancelsPendingOnActiveRow", testBatchSetFMACancelsPendingOnActiveRow},
+		{"FMACachedVersionsKeepLabels", testFMACachedVersionsKeepLabels},
 		{"BatchSetFMASwitchToAppSharingTitle", testBatchSetFMASwitchToAppSharingTitle},
 		{"SoftwareInstallerTitleIDValidation", testSoftwareInstallerTitleIDValidation},
 		{"MatchOrCreateSoftwareInstallerDuplicateConflicts", testMatchOrCreateSoftwareInstallerDuplicateConflicts},
@@ -7080,6 +7081,180 @@ func testBatchSetFMACancelsPendingOnActiveRow(t *testing.T, ds *Datastore) {
 		`, v2ID)
 	})
 	require.Zero(t, pending, "re-submitting the active FMA version must cancel its pending installs")
+}
+
+func testFMACachedVersionsKeepLabels(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "team_fma_labels"})
+	require.NoError(t, err)
+	otherTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "team_fma_labels_other"})
+	require.NoError(t, err)
+
+	fma, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{
+		Name:             "pkg_lbl",
+		Slug:             "pkg_lbl",
+		Platform:         "darwin",
+		UniqueIdentifier: "fleet.pkg_lbl",
+	})
+	require.NoError(t, err)
+
+	newLabel := func(name string) *fleet.Label {
+		lbl, err := ds.NewLabel(ctx, &fleet.Label{Name: name, Query: "SELECT 1"})
+		require.NoError(t, err)
+		return lbl
+	}
+	labelA, labelB, labelC, labelD := newLabel("A"), newLabel("B"), newLabel("C"), newLabel("D")
+	scoped := func(scope fleet.LabelScope, labels ...*fleet.Label) *fleet.LabelIdentsWithScope {
+		byName := make(map[string]fleet.LabelIdent, len(labels))
+		for _, l := range labels {
+			byName[l.Name] = fleet.LabelIdent{LabelID: l.ID, LabelName: l.Name}
+		}
+		return &fleet.LabelIdentsWithScope{LabelScope: scope, ByName: byName}
+	}
+
+	payload := func(teamID uint, version string, labels *fleet.LabelIdentsWithScope, rollbackVersion string) []*fleet.UploadSoftwareInstallerPayload {
+		storageID := "storage_" + version
+		tfr, err := fleet.NewTempFileReader(strings.NewReader(storageID), t.TempDir)
+		require.NoError(t, err)
+		return []*fleet.UploadSoftwareInstallerPayload{{
+			FleetMaintainedAppID: &fma.ID,
+			Title:                "pkg_lbl",
+			Source:               "apps",
+			Platform:             "darwin",
+			PreInstallQuery:      "SELECT 1",
+			InstallScript:        "echo install",
+			PostInstallScript:    "echo post",
+			UninstallScript:      "echo uninstall",
+			InstallerFile:        tfr,
+			StorageID:            storageID,
+			Filename:             "pkg_lbl.pkg",
+			Version:              version,
+			UserID:               user.ID,
+			ValidatedLabels:      labels,
+			TeamID:               &teamID,
+			RollbackVersion:      rollbackVersion,
+		}}
+	}
+	batchSet := func(teamID uint, version string, labels *fleet.LabelIdentsWithScope, rollbackVersion string) {
+		t.Helper()
+		_, err := ds.BatchSetSoftwareInstallers(ctx, &teamID, payload(teamID, version, labels, rollbackVersion))
+		require.NoError(t, err)
+	}
+
+	type fmaRow struct {
+		ID       uint   `db:"id"`
+		Version  string `db:"version"`
+		TitleID  uint   `db:"title_id"`
+		IsActive bool   `db:"is_active"`
+	}
+	fmaRows := func(teamID uint) []fmaRow {
+		var rows []fmaRow
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &rows, `
+				SELECT id, version, title_id, is_active FROM software_installers
+				WHERE global_or_team_id = ? AND fleet_maintained_app_id IS NOT NULL ORDER BY version`, teamID)
+		})
+		return rows
+	}
+	// installerLabels returns "name:exclude:require_all" for each label row of the installer.
+	installerLabels := func(installerID uint) []string {
+		labels := []string{}
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &labels, `
+				SELECT CONCAT(l.name, ':', sil.exclude, ':', sil.require_all)
+				FROM software_installer_labels sil JOIN labels l ON l.id = sil.label_id
+				WHERE sil.software_installer_id = ? ORDER BY l.name`, installerID)
+		})
+		return labels
+	}
+	assertVersionLabels := func(teamID uint, want ...string) {
+		t.Helper()
+		rows := fmaRows(teamID)
+		require.Len(t, rows, 2)
+		for _, r := range rows {
+			assert.Equal(t, want, installerLabels(r.ID), "labels of version %s (active=%t)", r.Version, r.IsActive)
+		}
+	}
+
+	// Another fleet's copy of the same app must keep its own labels throughout.
+	batchSet(otherTeam.ID, "1.0", scoped(fleet.LabelScopeIncludeAny, labelD), "")
+	batchSet(otherTeam.ID, "2.0", scoped(fleet.LabelScopeIncludeAny, labelD), "")
+	assertVersionLabels(otherTeam.ID, "D:0:0")
+
+	// GitOps: a label change reaches the cached version too, so the old label can be deleted.
+	batchSet(team.ID, "1.0", scoped(fleet.LabelScopeIncludeAny, labelA), "")
+	batchSet(team.ID, "2.0", scoped(fleet.LabelScopeIncludeAny, labelA), "")
+	assertVersionLabels(team.ID, "A:0:0")
+	batchSet(team.ID, "2.0", scoped(fleet.LabelScopeIncludeAny, labelB), "")
+	assertVersionLabels(team.ID, "B:0:0")
+	require.NoError(t, ds.DeleteLabel(ctx, labelA.ID))
+	assertVersionLabels(otherTeam.ID, "D:0:0")
+
+	// Changing only the scope of the same labels reaches the cached version too.
+	batchSet(team.ID, "2.0", scoped(fleet.LabelScopeExcludeAny, labelB), "")
+	assertVersionLabels(team.ID, "B:1:0")
+
+	// Pinned to the older version: its row is the active one and gets the new labels as well.
+	batchSet(team.ID, "2.0", scoped(fleet.LabelScopeIncludeAll, labelB, labelC), "1.0")
+	rows := fmaRows(team.ID)
+	require.True(t, rows[0].IsActive, "1.0 must be active while pinned")
+	assertVersionLabels(team.ID, "B:0:1", "C:0:1")
+
+	// A label change while pinned cancels installs queued on the pinned version, whose scope just changed.
+	host := test.NewHost(t, ds, "host_fma_labels", "1", "hostkey_fma_labels", "hostuuid_fma_labels", time.Now())
+	_, err = ds.InsertSoftwareInstallRequest(ctx, host.ID, rows[0].ID, fleet.HostSoftwareInstallOptions{})
+	require.NoError(t, err)
+	pendingOn := func(installerID uint) int {
+		var n int
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &n, `SELECT COUNT(*) FROM software_install_upcoming_activities WHERE software_installer_id = ?`, installerID)
+		})
+		return n
+	}
+	require.Equal(t, 1, pendingOn(rows[0].ID))
+	batchSet(team.ID, "2.0", scoped(fleet.LabelScopeIncludeAny, labelC), "1.0")
+	assertVersionLabels(team.ID, "C:0:0")
+	require.Zero(t, pendingOn(rows[0].ID))
+
+	// Heal: re-applying an unchanged payload fixes a cached version left with other labels.
+	batchSet(team.ID, "2.0", scoped(fleet.LabelScopeIncludeAny, labelB), "")
+	assertVersionLabels(team.ID, "B:0:0")
+	rows = fmaRows(team.ID)
+	require.Equal(t, "1.0", rows[0].Version)
+	require.False(t, rows[0].IsActive)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		if _, err := q.ExecContext(ctx, `DELETE FROM software_installer_labels WHERE software_installer_id = ?`, rows[0].ID); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, `INSERT INTO software_installer_labels (software_installer_id, label_id) VALUES (?, ?)`, rows[0].ID, labelC.ID)
+		return err
+	})
+	require.Equal(t, []string{"C:0:0"}, installerLabels(rows[0].ID))
+	batchSet(team.ID, "2.0", scoped(fleet.LabelScopeIncludeAny, labelB), "")
+	assertVersionLabels(team.ID, "B:0:0")
+
+	// UI: editing the active installer's labels updates every cached version.
+	active := rows[1]
+	require.True(t, active.IsActive)
+	require.NoError(t, ds.SaveInstallerUpdates(ctx, &fleet.UpdateSoftwareInstallerPayload{
+		TitleID:           active.TitleID,
+		TeamID:            &team.ID,
+		InstallerID:       active.ID,
+		UserID:            user.ID,
+		InstallScript:     new("echo install"),
+		PreInstallQuery:   new("SELECT 1"),
+		PostInstallScript: new("echo post"),
+		SelfService:       new(false),
+		UninstallScript:   new("echo uninstall"),
+		StorageID:         "storage_2.0",
+		Filename:          "pkg_lbl.pkg",
+		Version:           "2.0",
+		ValidatedLabels:   scoped(fleet.LabelScopeExcludeAny, labelC),
+	}))
+	assertVersionLabels(team.ID, "C:1:0")
+	require.NoError(t, ds.DeleteLabel(ctx, labelB.ID))
+	assertVersionLabels(otherTeam.ID, "D:0:0")
 }
 
 func testBatchSetFMASwitchToAppSharingTitle(t *testing.T, ds *Datastore) {
