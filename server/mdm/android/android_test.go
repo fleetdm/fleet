@@ -33,3 +33,58 @@ func TestIsDefaultPolicyID(t *testing.T) {
 		})
 	}
 }
+
+func TestOperationWithoutCommandInputs(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "failed command",
+			in: `{"name":"enterprises/e/devices/d/operations/1","done":true,"error":{"code":3},"metadata":{
+				"@type":"type.googleapis.com/google.android.devicemanagement.v1.Command","type":"CLEAR_APP_DATA",
+				"createTime":"2026-12-11T14:36:16.455Z","duration":"315360000s","errorCode":"INVALID_VALUE",
+				"userName":"enterprises/e/users/u","clearAppsDataParams":{"packageNames":["com.example.app"]}}}`,
+			want: `{"name":"enterprises/e/devices/d/operations/1","done":true,"error":{"code":3},"metadata":{
+				"@type":"type.googleapis.com/google.android.devicemanagement.v1.Command","type":"CLEAR_APP_DATA",
+				"createTime":"2026-12-11T14:36:16.455Z","errorCode":"INVALID_VALUE","userName":"enterprises/e/users/u"}}`,
+		},
+		{
+			name: "successful command",
+			in: `{"name":"op","done":true,"metadata":{"type":"START_LOST_MODE",
+				"startLostModeParams":{"lostMessage":{"defaultMessage":"m"},"lostPhoneNumber":{"defaultMessage":"p"}},
+				"startLostModeStatus":{"status":"SUCCESS"}}}`,
+			want: `{"name":"op","done":true,"metadata":{"type":"START_LOST_MODE","startLostModeStatus":{"status":"SUCCESS"}}}`,
+		},
+		{
+			name: "command field AMAPI may add later",
+			in:   `{"name":"op","metadata":{"type":"NEW_COMMAND","newCommandParams":{"a":"b"},"newCommandSetting":"x"}}`,
+			want: `{"name":"op","metadata":{"type":"NEW_COMMAND"}}`,
+		},
+		{
+			name: "no metadata",
+			in:   `{"name":"op","done":true}`,
+			want: `{"name":"op","done":true}`,
+		},
+		{
+			name: "metadata that isn't an object",
+			in:   `{"name":"op","metadata":"opaque"}`,
+			want: `{"name":"op"}`,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			require.JSONEq(t, c.want, string(OperationWithoutCommandInputs([]byte(c.in))))
+		})
+	}
+
+	t.Run("empty", func(t *testing.T) {
+		require.Empty(t, OperationWithoutCommandInputs(nil))
+	})
+	t.Run("not a JSON object", func(t *testing.T) {
+		require.Nil(t, OperationWithoutCommandInputs([]byte(`not json`)))
+		require.Nil(t, OperationWithoutCommandInputs([]byte(`["op"]`)))
+		require.Nil(t, OperationWithoutCommandInputs([]byte(`null`)))
+	})
+}

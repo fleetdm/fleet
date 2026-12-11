@@ -57,13 +57,16 @@ jobs:
           DEX_GRID_INTENSITY: ${{ vars.DEX_GRID_INTENSITY }}
           DEX_COMPANY_DOMAINS: ${{ vars.DEX_COMPANY_DOMAINS }}
           DEX_WORKERS: ${{ vars.DEX_WORKERS }}
+          DEX_TITLE: ${{ vars.DEX_TITLE }}
+          # Histories live in Git, which stores a day's change to plain JSON as a small delta.
+          DEX_HISTORY_FORMAT: json
           # A JSON file of experience scoring settings in this repository, such as dex-scoring.json.
           DEX_SCORING_FILE: ${{ vars.DEX_SCORING_FILE }}
           FIRST_RUN: ${{ inputs.first_run }}
         run: |
           set -uo pipefail
           # Empty variables would override the scripts' defaults.
-          for v in DEX_WARRANTY_VITAL DEX_GRID_INTENSITY DEX_COMPANY_DOMAINS DEX_WORKERS DEX_SCORING_FILE; do
+          for v in DEX_WARRANTY_VITAL DEX_GRID_INTENSITY DEX_COMPANY_DOMAINS DEX_WORKERS DEX_TITLE DEX_SCORING_FILE; do
             [ -n "${!v}" ] || unset "$v"
           done
           args=(--work "$RUNNER_TEMP/work" --site "$RUNNER_TEMP/site" --budget 6000)
@@ -94,10 +97,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/history"
           for dir in "$RUNNER_TEMP"/work/out/*/; do
             page=$(basename "$dir")
-            # history.json and its part files. The overview keeps none.
-            if compgen -G "$dir/data/history*.json" >/dev/null; then
+            # The history file and its parts. The overview keeps none.
+            if compgen -G "$dir/data/history*" >/dev/null; then
               mkdir -p "$RUNNER_TEMP/history/$page"
-              cp "$dir"/data/history*.json "$RUNNER_TEMP/history/$page/"
+              cp "$dir"/data/history* "$RUNNER_TEMP/history/$page/"
             fi
           done
 

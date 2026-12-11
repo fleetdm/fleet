@@ -38,11 +38,8 @@ const (
 	MaxAppleMDMRequestBodySize int64 = (16 * units.MiB) - 1
 
 	// DefaultMaxOsqueryLogWriteSize is the default request body size limit
-	// applied to /api/osquery/log when osquery.allow_body_auth_fallback is
-	// true (legacy body-auth mode). Operators can override via the
-	// osquery.max_log_write_body_size config. In header-auth mode
-	// (allow_body_auth_fallback=false) this limit does not apply; the
-	// route inherits the global request body size limit.
+	// applied to /api/osquery/log. Operators can override it via the
+	// osquery.max_log_write_body_size config.
 	DefaultMaxOsqueryLogWriteSize int64 = 10 * units.MiB
 	// DefaultMaxOsqueryDistributedWriteSize is the same as
 	// DefaultMaxOsqueryLogWriteSize but for /api/osquery/distributed/write.

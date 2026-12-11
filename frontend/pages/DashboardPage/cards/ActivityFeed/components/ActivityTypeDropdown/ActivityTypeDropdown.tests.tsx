@@ -19,6 +19,22 @@ describe("ActivityTypeDropdown", () => {
     expect(screen.getByText("Viewed unlock PIN")).toBeInTheDocument();
   });
 
+  it("lists the Android zero-touch only enrollment activity types", async () => {
+    const renderer = createCustomRenderer({ withBackendMock: true });
+    const { user } = renderer(
+      <ActivityTypeDropdown value="" onSelect={noop} />
+    );
+
+    await user.click(screen.getByText("All types"));
+
+    expect(
+      screen.getByText("Enabled zero-touch only enrollment")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Disabled zero-touch only enrollment")
+    ).toBeInTheDocument();
+  });
+
   it("focuses the search input when opened so typing filters immediately", async () => {
     const user = userEvent.setup();
     render(<ActivityTypeDropdown value="" onSelect={noop} />);

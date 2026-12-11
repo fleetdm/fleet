@@ -4862,6 +4862,42 @@ func TestGenerateGitopsEnableProfileValidationFalse(t *testing.T) {
 	}
 }
 
+// only_allow_android_zero_touch_enrollment is a Premium, global-only control.
+func TestGenerateGitopsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
+	newCmd := func(t *testing.T, free bool) *GenerateGitopsCommand {
+		client := &MockClient{IsFree: free}
+		appConfig, err := client.GetAppConfig()
+		require.NoError(t, err)
+		appConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment = true
+		return &GenerateGitopsCommand{
+			Client:       client,
+			CLI:          cli.NewContext(cli.NewApp(), nil, nil),
+			Messages:     Messages{},
+			FilesToWrite: make(map[string]any),
+			AppConfig:    appConfig,
+			ScriptList:   make(map[uint]string),
+		}
+	}
+
+	t.Run("premium global controls", func(t *testing.T) {
+		controls, err := newCmd(t, false).generateControls(nil, "", &fleet.TeamMDM{})
+		require.NoError(t, err)
+		require.Equal(t, true, controls["only_allow_android_zero_touch_enrollment"])
+	})
+
+	t.Run("premium fleet controls", func(t *testing.T) {
+		controls, err := newCmd(t, false).generateControls(new(uint(1)), "Workstations", &fleet.TeamMDM{})
+		require.NoError(t, err)
+		require.NotContains(t, controls, "only_allow_android_zero_touch_enrollment")
+	})
+
+	t.Run("free", func(t *testing.T) {
+		controls, err := newCmd(t, true).generateControls(nil, "", &fleet.TeamMDM{})
+		require.NoError(t, err)
+		require.NotContains(t, controls, "only_allow_android_zero_touch_enrollment")
+	})
+}
+
 func TestGenerateSMTPSettingsPassword(t *testing.T) {
 	cmd := &GenerateGitopsCommand{}
 

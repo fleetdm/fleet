@@ -126,7 +126,7 @@ func TestRunReportsWhatWentWrong(t *testing.T) {
 		}
 	}
 	// A link survives in a reason only when the generator didn't recognize it, which the check still catches.
-	assert.Equal(t, []string{`reason contains a link: "see www.example.com"`}, CheckDeclineReason("see www.example.com"))
+	assert.Equal(t, []string{`reason contains a link: "see www.example.com"`}, CheckDeclineReason("see www.example.com", Expect{}))
 }
 
 func TestRunRetriesWhatTheAPICouldNotServe(t *testing.T) {

@@ -271,8 +271,9 @@ function render() {
     ? (p90 > SLA ? `The first half lands in ${fmt.days(p50)}. The slowest tenth takes ${fmt.n(Math.round(p90 - p50))} more days, past the ${SLA}-day target.`
       : `Nine in ten updates land within ${fmt.days(p90)}, inside the ${SLA}-day target.`)
     : `${fmt.pct(pCur)} of app installs run the newest version. ${noun(laggards.filter((l) => l.ts.length >= 3).length)} ${laggards.filter((l) => l.ts.length >= 3).length === 1 ? "is" : "are"} behind on three or more apps.`;
+  const timedDays = DATA.timed_days || 90;
   const support = timed
-    ? `${fmt.pct(pCur)} of app installs run the newest version today. Timing covers ${fmt.plural(timing.n, "update")} on ${noun(Object.keys(timing.byHost).length)} in the last 90 days.`
+    ? `${fmt.pct(pCur)} of app installs run the newest version today. Timing covers ${fmt.plural(timing.n, "update")} on ${noun(Object.keys(timing.byHost).length)} in the last ${timedDays} days.`
     : `Timing starts with the next release. Since ${fmt.date(DATA.history_since)}, every new version Fleet sees is timed until each computer reports it. ${timing.n ? `${fmt.plural(timing.n, "update")} timed so far.` : `No new versions timed yet (${fmt.plural(daysSince, "day")} of history).`}`;
   const osTs = titles.filter((t) => t.type === "os").sort((a, b) => b.installs - a.installs);
   if (!titles.length) {
@@ -294,7 +295,7 @@ function render() {
   const hostMeans = Object.values(byHost).map(([cnt, total]) => total / cnt);
   const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   mount("stats",
-    stat("Updates timed", fmt.n(timing.n), "last 90 days"),
+    stat("Updates timed", fmt.n(timing.n), `last ${timedDays} days`),
     stat(`${Noun(true)} patched`, fmt.n(Object.keys(byHost).length), "at least one timed update"),
     stat("Apps updated", fmt.n(Object.keys(timing.byApp).length), "with a timed update"),
     stat("Within target", timing.n ? fmt.pct(share) : "---", mixed ? "each update's own target" : `${SLA} days or less`),

@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -4351,6 +4352,73 @@ func TestUploadMDMAppleAPNSCertReplacesFileVaultProfile(t *testing.T) {
 	require.Equal(t, 0, newActivityCalls)
 }
 
+func TestUploadMDMAppleAPNSCertTopicCheck(t *testing.T) {
+	newCert, apnsKey, err := mysqltest.GenerateTestCertBytes(mdmtesting.NewTestMDMAppleCertTemplate())
+	require.NoError(t, err)
+
+	sameTopicCert, _, err := mysqltest.GenerateTestCertBytes(mdmtesting.NewTestMDMAppleCertTemplate())
+	require.NoError(t, err)
+
+	otherTemplate := mdmtesting.NewTestMDMAppleCertTemplate()
+	otherTemplate.Subject.ExtraNames[0].Value = "com.apple.mgmt.Other"
+	otherTopicCert, _, err := mysqltest.GenerateTestCertBytes(otherTemplate)
+	require.NoError(t, err)
+
+	cases := []struct {
+		name        string
+		currentCert []byte
+		currentErr  error
+		wantErr     string
+	}{
+		{name: "different topic", currentCert: otherTopicCert, wantErr: "This certificate's common name (CN) doesn't match the current one."},
+		{name: "same topic", currentCert: sameTopicCert},
+		{name: "no current certificate", currentErr: newNotFoundError()},
+		{name: "unreadable current certificate", currentCert: []byte("not a certificate")},
+		{name: "error loading current certificate", currentErr: errors.New("connection refused"), wantErr: "connection refused"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{SkipCreateTestUsers: true})
+			ctx = test.UserContext(ctx, test.UserAdmin)
+
+			ds.GetAllMDMConfigAssetsByNameFunc = func(ctx context.Context, assetNames []fleet.MDMAssetName,
+				_ sqlx.QueryerContext,
+			) (map[fleet.MDMAssetName]fleet.MDMConfigAsset, error) {
+				if slices.Contains(assetNames, fleet.MDMAssetAPNSKey) {
+					return map[fleet.MDMAssetName]fleet.MDMConfigAsset{fleet.MDMAssetAPNSKey: {Value: apnsKey}}, nil
+				}
+				if c.currentErr != nil {
+					return nil, c.currentErr
+				}
+				return map[fleet.MDMAssetName]fleet.MDMConfigAsset{fleet.MDMAssetAPNSCert: {Value: c.currentCert}}, nil
+			}
+			ds.DeleteMDMConfigAssetsByNameFunc = func(ctx context.Context, assetNames []fleet.MDMAssetName) error {
+				return nil
+			}
+			ds.InsertMDMConfigAssetsFunc = func(ctx context.Context, assets []fleet.MDMConfigAsset, tx sqlx.ExtContext) error {
+				return nil
+			}
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}}, nil
+			}
+			ds.SaveAppConfigFunc = func(ctx context.Context, info *fleet.AppConfig) error {
+				return nil
+			}
+
+			err := svc.UploadMDMAppleAPNSCert(ctx, bytes.NewReader(newCert))
+			if c.wantErr != "" {
+				require.ErrorContains(t, err, c.wantErr)
+				require.False(t, ds.DeleteMDMConfigAssetsByNameFuncInvoked)
+				require.False(t, ds.InsertMDMConfigAssetsFuncInvoked)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, ds.InsertMDMConfigAssetsFuncInvoked)
+		})
+	}
+}
+
 func TestNewMDMProfilePremiumOnlyAndroid(t *testing.T) {
 	require.Len(t, fleet.AndroidPremiumOnlyJSONKeys, 1, "update this test with any new premium-only key for android profiles")
 	require.Contains(t, fleet.AndroidPremiumOnlyJSONKeys, "systemUpdate", "update this test with any new premium-only key for android profiles")
@@ -5286,6 +5354,128 @@ func TestGetMDMCommandResultsTeamScoping(t *testing.T) {
 	results, err = svc.GetMDMCommandResults(adminCtx, commandUUID, "")
 	require.NoError(t, err)
 	require.Len(t, results, 2)
+}
+
+func TestGetMDMCommandResultsPayloadByRole(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestServiceWithConfig(t, ds, config.TestConfig(), nil, nil,
+		&TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}, SkipCreateTestUsers: true})
+
+	const commandUUID = "cmd-uuid"
+	hostUUIDs := []string{"host-no-team", "host-team1", "host-team2"}
+	hostTeams := map[string]*uint{
+		"host-no-team": nil,
+		"host-team1":   new(uint(1)),
+		"host-team2":   new(uint(2)),
+	}
+	isOnTeam := func(u *fleet.User, teamID *uint) bool {
+		if teamID == nil {
+			return false
+		}
+		for _, ut := range u.Teams {
+			if ut.Team.ID == *teamID {
+				return true
+			}
+		}
+		return false
+	}
+
+	const androidOperation = `{"name":"op","done":true,"metadata":{"type":"CLEAR_APP_DATA",
+		"clearAppsDataParams":{"packageNames":["com.example.app"]},
+		"clearAppsDataStatus":{"results":{"com.example.app":{"clearingResult":"SUCCESS"}}}}}`
+	const androidOperationOutcome = `{"name":"op","done":true,"metadata":{"type":"CLEAR_APP_DATA",
+		"clearAppsDataStatus":{"results":{"com.example.app":{"clearingResult":"SUCCESS"}}}}}`
+
+	var platform, result string
+	ds.GetMDMCommandPlatformFunc = func(ctx context.Context, commandUUID string) (string, error) {
+		return platform, nil
+	}
+	getResults := func(ctx context.Context, cmdUUID string, hostUUID string) ([]*fleet.MDMCommandResult, error) {
+		var results []*fleet.MDMCommandResult
+		for _, u := range hostUUIDs {
+			if hostUUID != "" && u != hostUUID {
+				continue
+			}
+			results = append(results, &fleet.MDMCommandResult{
+				HostUUID: u, CommandUUID: cmdUUID, Payload: []byte("payload"), Result: []byte(result),
+			})
+		}
+		return results, nil
+	}
+	ds.GetMDMAppleCommandResultsFunc = getResults
+	ds.GetMDMWindowsCommandResultsFunc = getResults
+	ds.GetMDMAndroidCommandResultsFunc = getResults
+	ds.ListHostsLiteByUUIDsFunc = func(ctx context.Context, filter fleet.TeamFilter, uuids []string) ([]*fleet.Host, error) {
+		var hosts []*fleet.Host
+		for _, u := range uuids {
+			if filter.User.GlobalRole == nil && !isOnTeam(filter.User, hostTeams[u]) {
+				continue
+			}
+			hosts = append(hosts, &fleet.Host{UUID: u, Hostname: u, TeamID: hostTeams[u]})
+		}
+		return hosts, nil
+	}
+	ds.GetHostMDMIdentifiersFunc = func(ctx context.Context, identifier string, filter fleet.TeamFilter) ([]*fleet.HostMDMIdentifiers, error) {
+		return []*fleet.HostMDMIdentifiers{{UUID: identifier, Hostname: identifier, TeamID: hostTeams[identifier]}}, nil
+	}
+
+	requirePayloads := func(t *testing.T, results []*fleet.MDMCommandResult, wantPayloadByHost map[string]bool) {
+		t.Helper()
+		require.Len(t, results, len(wantPayloadByHost))
+		for _, res := range results {
+			wantPayload, ok := wantPayloadByHost[res.HostUUID]
+			require.True(t, ok, res.HostUUID)
+			switch {
+			case wantPayload:
+				require.Equal(t, []byte("payload"), res.Payload, res.HostUUID)
+				require.Equal(t, result, string(res.Result), res.HostUUID)
+			case platform == "android":
+				require.Nil(t, res.Payload, res.HostUUID)
+				require.JSONEq(t, androidOperationOutcome, string(res.Result), res.HostUUID)
+			default:
+				require.Nil(t, res.Payload, res.HostUUID)
+				require.Equal(t, result, string(res.Result), res.HostUUID)
+			}
+		}
+	}
+
+	cases := []struct {
+		name              string
+		user              *fleet.User
+		wantPayloadByHost map[string]bool
+	}{
+		{"global admin", test.UserAdmin, map[string]bool{"host-no-team": true, "host-team1": true, "host-team2": true}},
+		{"global maintainer", test.UserMaintainer, map[string]bool{"host-no-team": true, "host-team1": true, "host-team2": true}},
+		{"global observer", test.UserObserver, map[string]bool{"host-no-team": false, "host-team1": false, "host-team2": false}},
+		{"global observer+", test.UserObserverPlus, map[string]bool{"host-no-team": false, "host-team1": false, "host-team2": false}},
+		{"global technician", test.UserTechnician, map[string]bool{"host-no-team": false, "host-team1": false, "host-team2": false}},
+		{"team admin", test.UserTeamAdminTeam1, map[string]bool{"host-team1": true}},
+		{"team maintainer", test.UserTeamMaintainerTeam1, map[string]bool{"host-team1": true}},
+		{"team observer", test.UserTeamObserverTeam1, map[string]bool{"host-team1": false}},
+		{"team observer+", test.UserTeamObserverPlusTeam1, map[string]bool{"host-team1": false}},
+		{"team technician", test.UserTeamTechnicianTeam1, map[string]bool{"host-team1": false}},
+		{"observer on one team, admin on another", test.UserTeamObserverTeam1TeamAdminTeam2, map[string]bool{"host-team1": false, "host-team2": true}},
+	}
+	for p, r := range map[string]string{"darwin": "result", "windows": "result", "android": androidOperation} {
+		platform, result = p, r
+		for _, c := range cases {
+			userCtx := test.UserContext(ctx, c.user)
+
+			t.Run(p+"/"+c.name+"/by command", func(t *testing.T) {
+				results, err := svc.GetMDMCommandResults(userCtx, commandUUID, "")
+				require.NoError(t, err)
+				requirePayloads(t, results, c.wantPayloadByHost)
+			})
+
+			for hostUUID, wantPayload := range c.wantPayloadByHost {
+				t.Run(p+"/"+c.name+"/by host "+hostUUID, func(t *testing.T) {
+					results, err := svc.GetMDMCommandResults(userCtx, commandUUID, hostUUID)
+					require.NoError(t, err)
+					requirePayloads(t, results, map[string]bool{hostUUID: wantPayload})
+				})
+			}
+		}
+	}
 }
 
 // TestProcessIncomingMDMCmdsDevDetailLinkage exercises the OMA-DM DevDetail-based linkage path that closes the race

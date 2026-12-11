@@ -1,6 +1,7 @@
 package profilegenerator
 
 import (
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -369,6 +370,9 @@ func nodeLineParts(node *cspNode) []string {
 			rangePart += " d=" + *node.DefaultValue
 		}
 		parts = append(parts, rangePart)
+		for _, value := range slices.Sorted(maps.Keys(node.RangeValueMeanings)) {
+			parts = append(parts, value+"="+node.RangeValueMeanings[value])
+		}
 	case node.DefaultValue != nil:
 		parts = append(parts, "d="+*node.DefaultValue)
 	}

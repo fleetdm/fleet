@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.9.1",
+      "version": "2.9.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.reincubate.macos.cam';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.reincubate.macos.cam' AND version_compare(bundle_short_version, '2.9.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.reincubate.macos.cam' AND version_compare(bundle_short_version, '2.9.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.reincubate.macos.cam' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://releases.reincubate.com/camo/camo-macos-2.9.1.30073.zip",
+      "installer_url": "https://releases.reincubate.com/camo/camo-macos-30090.zip",
       "install_script_ref": "ef4962b1",
       "uninstall_script_ref": "c10f72cc",
-      "sha256": "d1f393f79b3cb897cb2cf534f80cec221b6f1ea01b3603cc1178133f2af34782",
+      "sha256": "61bd08793b20093b50902aabcbc1070c8fd5c48bce33ce28c8156f8ce1981a69",
       "default_categories": [
         "Productivity"
       ]
