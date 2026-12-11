@@ -4958,6 +4958,11 @@ func testListAndroidAppsInScopeForHosts(t *testing.T, ds *Datastore) {
 	}, appsByHostID[member.Host.ID])
 	require.Equal(t, []fleet.VPPAppTeam{{AdamID: "com.scope.all", AppTeamID: allApp.VPPAppTeam.AppTeamID}}, appsByHostID[nonMember.Host.ID])
 
+	// list the apps with more host IDs than one statement can hold, each host should get the same apps
+	manyAppsByHostID, err := ds.ListAndroidAppsInScopeForHosts(ctx, withMissingHostIDs(unassigned.Host.ID, member.Host.ID, nonMember.Host.ID))
+	require.NoError(t, err)
+	require.Equal(t, appsByHostID, manyAppsByHostID)
+
 	// list each host's apps on its own, they should be the apps listed for all the hosts at once
 	for _, hostID := range hostIDs {
 		singleHostApps, err := ds.GetAndroidAppsInScopeForHost(ctx, hostID)

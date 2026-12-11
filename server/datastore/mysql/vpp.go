@@ -3152,21 +3152,25 @@ func (ds *Datastore) ListAndroidAppsInScopeForHosts(ctx context.Context, hostIDs
 		GROUP BY h.id, vat.adam_id
 		ORDER BY h.id, vat.adam_id
 	`, fmt.Sprintf(labelScopedFilter, softwareTypeVPP, "vat.id"))
-	query, args, err := sqlx.In(stmt, hostIDs)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "build list android apps in scope for hosts query")
-	}
-	var hostApps []struct {
-		HostID uint `db:"host_id"`
-		fleet.VPPAppTeam
-	}
-	err = sqlx.SelectContext(ctx, ds.reader(ctx), &hostApps, query, args...)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "list android apps in scope for hosts")
-	}
 	appsByHostID := make(map[uint][]fleet.VPPAppTeam)
-	for _, hostApp := range hostApps {
-		appsByHostID[hostApp.HostID] = append(appsByHostID[hostApp.HostID], hostApp.VPPAppTeam)
+	if err := platform_mysql.BatchProcessSimple(hostIDs, hostIDsFanoutBatchSize, func(batch []uint) error {
+		query, args, err := sqlx.In(stmt, batch)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build list android apps in scope for hosts query")
+		}
+		var hostApps []struct {
+			HostID uint `db:"host_id"`
+			fleet.VPPAppTeam
+		}
+		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &hostApps, query, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "list android apps in scope for hosts")
+		}
+		for _, hostApp := range hostApps {
+			appsByHostID[hostApp.HostID] = append(appsByHostID[hostApp.HostID], hostApp.VPPAppTeam)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	return appsByHostID, nil
 }
