@@ -421,14 +421,19 @@ func TestOrbitLUKSDataSave(t *testing.T) {
 }
 
 func TestGetOrbitConfigWebSocketTransport(t *testing.T) {
-	setupCtx := func(wsEnabled, orbitConfigEnabled bool, osqueryConfigEnabled ...bool) (fleet.Service, context.Context) {
+	withOsqueryConfig := func(c *config.WebSocketConfig) { c.OsqueryConfigEnabled = true }
+	withDesktop := func(c *config.WebSocketConfig) { c.DesktopEnabled = true }
+	setupCtx := func(wsEnabled, orbitConfigEnabled bool, opts ...func(*config.WebSocketConfig)) (fleet.Service, context.Context) {
 		ds := new(mock.Store)
 		cfg := config.TestConfig()
 		cfg.WebSocket.TransportEnabled = wsEnabled
 		cfg.WebSocket.OrbitConfigEnabled = orbitConfigEnabled
 		cfg.WebSocket.OrbitConfigPollInterval = 5 * time.Minute
-		cfg.WebSocket.OsqueryConfigEnabled = len(osqueryConfigEnabled) > 0 && osqueryConfigEnabled[0]
 		cfg.WebSocket.OsqueryConfigPollInterval = 10 * time.Minute
+		cfg.WebSocket.DesktopPollInterval = 15 * time.Minute
+		for _, opt := range opts {
+			opt(&cfg.WebSocket)
+		}
 		license := &fleet.LicenseInfo{Tier: fleet.TierPremium}
 		svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil, &TestServerOpts{License: license, SkipCreateTestUsers: true})
 
@@ -488,10 +493,32 @@ func TestGetOrbitConfigWebSocketTransport(t *testing.T) {
 		// No orbit config nudges, so orbit keeps its default poll interval.
 		require.Nil(t, cfg.WebSocketTransport.OrbitConfigPollInterval)
 		require.Nil(t, cfg.WebSocketTransport.OsqueryConfigPollInterval)
+		require.Nil(t, cfg.WebSocketTransport.DesktopPollInterval)
+	})
+
+	t.Run("desktop nudges send the poll interval, also to onboarding hosts", func(t *testing.T) {
+		svc, ctx := setupCtx(true, false, withDesktop)
+		cfg, err := svc.GetOrbitConfig(ctx)
+		require.NoError(t, err)
+		require.NotNil(t, cfg.WebSocketTransport)
+		require.Equal(t, new(900), cfg.WebSocketTransport.DesktopPollInterval)
+		require.Nil(t, cfg.WebSocketTransport.OrbitConfigPollInterval)
+		require.Nil(t, cfg.WebSocketTransport.OsqueryConfigPollInterval)
+
+		host, _ := hostctx.FromContext(ctx)
+		setOrbitEnrolled(host)
+		cfg, err = svc.GetOrbitConfig(ctx)
+		require.NoError(t, err)
+		require.Equal(t, new(900), cfg.WebSocketTransport.DesktopPollInterval)
+
+		host.TeamID = nil
+		cfg, err = svc.GetOrbitConfig(ctx)
+		require.NoError(t, err)
+		require.Equal(t, new(900), cfg.WebSocketTransport.DesktopPollInterval)
 	})
 
 	t.Run("osquery config nudges send the poll interval", func(t *testing.T) {
-		svc, ctx := setupCtx(true, false, true)
+		svc, ctx := setupCtx(true, false, withOsqueryConfig)
 		cfg, err := svc.GetOrbitConfig(ctx)
 		require.NoError(t, err)
 		require.NotNil(t, cfg.WebSocketTransport)
@@ -500,7 +527,7 @@ func TestGetOrbitConfigWebSocketTransport(t *testing.T) {
 	})
 
 	t.Run("onboarding hosts keep osquery's config plugin", func(t *testing.T) {
-		svc, ctx := setupCtx(true, false, true)
+		svc, ctx := setupCtx(true, false, withOsqueryConfig)
 		host, _ := hostctx.FromContext(ctx)
 		host.LastEnrolledAt = time.Now().Add(-time.Minute)
 		cfg, err := svc.GetOrbitConfig(ctx)

@@ -509,6 +509,10 @@ func (c *captureAgentNotifier) NotifyOsqueryConfigScope(ctx context.Context, sco
 	return nil
 }
 
+func (c *captureAgentNotifier) NotifyDesktopHosts(ctx context.Context, hostIDs []uint, reason string) error {
+	return nil
+}
+
 func TestNewDistributedQueryCampaignNotifiesAgents(t *testing.T) {
 	setup := func(t *testing.T) (fleet.Service, context.Context) {
 		ds := new(mock.Store)

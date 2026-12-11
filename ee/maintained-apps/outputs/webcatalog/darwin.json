@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "85.1.0",
+      "version": "85.4.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.webcatalog.jordan';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.webcatalog.jordan' AND version_compare(bundle_short_version, '85.1.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.webcatalog.jordan' AND version_compare(bundle_short_version, '85.4.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.webcatalog.jordan' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn-2.webcatalog.io/webcatalog/WebCatalog-85.1.0-universal.dmg",
+      "installer_url": "https://cdn-2.webcatalog.io/webcatalog/WebCatalog-85.4.1-universal.dmg",
       "install_script_ref": "df9e5df8",
       "uninstall_script_ref": "c419788b",
-      "sha256": "0dc86277e6dbf81f3b254f36e789fc3fac1a2abc17f23b29b924f41c00a58343",
+      "sha256": "9dd7d2d3c408f96183565d939a8808dd02a4d3d6ff2410028b08031ac8c895e6",
       "default_categories": [
         "Productivity"
       ]
