@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	fleetclient "github.com/fleetdm/fleet/v4/client"
+	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/stretchr/testify/require"
 )
 
@@ -78,6 +80,59 @@ func TestGatedSubsystem(t *testing.T) {
 			t.Fatal("Execute didn't return")
 		}
 		require.False(t, s.executed.Load(), "a subsystem started now would never get the Interrupt")
+	})
+}
+
+type pollingReceiver struct{ frequent bool }
+
+func (pollingReceiver) Run(*fleet.OrbitConfig) error { return nil }
+
+func (p pollingReceiver) NeedsFrequentPolling() bool { return p.frequent }
+
+func (pollingReceiver) QuietNotifications(n *fleet.OrbitConfigNotifications) {
+	n.WindowsMDMSyncRequest = false
+}
+
+func TestGatedReceiver(t *testing.T) {
+	t.Run("runs once ready", func(t *testing.T) {
+		var ready atomic.Bool
+		var got []*fleet.OrbitConfig
+		inner := fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
+			got = append(got, cfg)
+			return errors.New("inner failed")
+		})
+		g := &gatedReceiver{name: "scripts receiver", r: inner, ready: ready.Load}
+
+		cfg := &fleet.OrbitConfig{}
+		require.NoError(t, g.Run(cfg))
+		require.NoError(t, g.Run(cfg))
+		require.Empty(t, got, "nothing runs while Fleet doesn't hold the host")
+
+		ready.Store(true)
+		require.EqualError(t, g.Run(cfg), "inner failed")
+		require.Equal(t, []*fleet.OrbitConfig{cfg}, got)
+	})
+
+	t.Run("passes the poll interval questions through", func(t *testing.T) {
+		// The orbit client asks every receiver, gate open or not.
+		closed := func() bool { return false }
+		for _, frequent := range []bool{true, false} {
+			var g fleet.OrbitConfigReceiver = &gatedReceiver{r: pollingReceiver{frequent: frequent}, ready: closed}
+			p, ok := g.(fleetclient.FrequentPoller)
+			require.True(t, ok)
+			require.Equal(t, frequent, p.NeedsFrequentPolling())
+			q, ok := g.(fleetclient.NotificationQuieter)
+			require.True(t, ok)
+			n := fleet.OrbitConfigNotifications{WindowsMDMSyncRequest: true}
+			q.QuietNotifications(&n)
+			require.False(t, n.WindowsMDMSyncRequest)
+		}
+
+		plain := &gatedReceiver{r: fleet.OrbitConfigReceiverFunc(func(*fleet.OrbitConfig) error { return nil }), ready: closed}
+		require.False(t, plain.NeedsFrequentPolling())
+		n := fleet.OrbitConfigNotifications{WindowsMDMSyncRequest: true}
+		plain.QuietNotifications(&n)
+		require.True(t, n.WindowsMDMSyncRequest)
 	})
 }
 

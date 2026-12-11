@@ -1547,6 +1547,14 @@ func orbitAction(c *cli.Context) error {
 			log.Error().Err(err).Msg("start windows zero-touch")
 		}
 	}
+	// Until Fleet holds the host, nobody has signed in, and Fleet may be sending the work of a host it knew from an earlier
+	// install. So MDM enrollment (and with it profiles), BitLocker, the managed local account, scripts and installs wait.
+	gateZeroTouch := func(_ string, r fleet.OrbitConfigReceiver) fleet.OrbitConfigReceiver { return r }
+	if zr := zeroTouchRunner.Load(); windowsZeroTouch && zr != nil {
+		gateZeroTouch = func(name string, r fleet.OrbitConfigReceiver) fleet.OrbitConfigReceiver {
+			return &gatedReceiver{name: name, r: r, ready: zr.FleetWorkMayRun}
+		}
+	}
 
 	// If the server can't be reached, we want to fail quickly on any blocking network calls
 	// so that desktop can be launched as soon as possible.
@@ -1569,7 +1577,7 @@ func orbitAction(c *cli.Context) error {
 	scriptConfigReceiver, scriptsEnabledFn := update.ApplyRunScriptsConfigFetcherMiddleware(
 		c.Bool("enable-scripts"), orbitClient, c.String("root-dir"),
 	)
-	orbitClient.RegisterConfigReceiver(scriptConfigReceiver)
+	orbitClient.RegisterConfigReceiver(gateZeroTouch("scripts receiver", scriptConfigReceiver))
 
 	// Check if the token is not expired and still good.
 	// If not, rotate the token iff the server is reachable.
@@ -1603,19 +1611,24 @@ func orbitAction(c *cli.Context) error {
 		orbitClient.RegisterConfigReceiver(entratoken.NewRunner(orbitClient, orbitHostInfo.HardwareUUID))
 
 	case "windows":
-		orbitClient.RegisterConfigReceiver(update.ApplyWindowsMDMEnrollmentFetcherMiddleware(windowsMDMEnrollmentCommandFrequency, orbitHostInfo.HardwareUUID, orbitClient))
-		orbitClient.RegisterConfigReceiver(update.ApplyWindowsMDMSyncFetcherMiddleware(windowsMDMSyncCommandFrequency))
+		mdmEnrollment := update.ApplyWindowsMDMEnrollmentFetcherMiddleware(
+			windowsMDMEnrollmentCommandFrequency, orbitHostInfo.HardwareUUID, orbitClient)
+		orbitClient.RegisterConfigReceiver(gateZeroTouch("windows mdm enrollment receiver", mdmEnrollment))
+		orbitClient.RegisterConfigReceiver(gateZeroTouch("windows mdm sync receiver",
+			update.ApplyWindowsMDMSyncFetcherMiddleware(windowsMDMSyncCommandFrequency)))
 		comWorker, err := bitlocker.NewCOMWorker()
 		if err != nil {
 			return fmt.Errorf("create BitLocker COM worker: %w", err)
 		}
 		defer comWorker.Close()
-		orbitClient.RegisterConfigReceiver(update.ApplyWindowsMDMBitlockerFetcherMiddleware(
-			windowsMDMBitlockerCommandFrequency, orbitClient, comWorker))
+		bitlockerReceiver := update.ApplyWindowsMDMBitlockerFetcherMiddleware(
+			windowsMDMBitlockerCommandFrequency, orbitClient, comWorker)
+		orbitClient.RegisterConfigReceiver(gateZeroTouch("bitlocker receiver", bitlockerReceiver))
 		if c.Bool("fleet-desktop") {
 			registerFleetDesktopAppID(c.String("root-dir"))
 		}
-		orbitClient.RegisterConfigReceiver(managedaccount.New(orbitClient, windowsManagedAccountRetryFrequency))
+		orbitClient.RegisterConfigReceiver(gateZeroTouch("managed local account receiver",
+			managedaccount.New(orbitClient, windowsManagedAccountRetryFrequency)))
 	case "linux":
 		orbitClient.RegisterConfigReceiver(luks.New(orbitClient))
 	}
@@ -1806,7 +1819,7 @@ func orbitAction(c *cli.Context) error {
 	gateOsquery := func(_ string, s subSystem) subSystem { return s }
 	if zr := zeroTouchRunner.Load(); windowsZeroTouch && zr != nil {
 		gateOsquery = func(name string, s subSystem) subSystem {
-			return newGatedSubsystem(name, s, zr.OsqueryMayStart, time.Second)
+			return newGatedSubsystem(name, s, zr.FleetWorkMayRun, time.Second)
 		}
 	}
 	addSubsystem(&g, "osqueryd runner", gateOsquery("osqueryd runner", r))
@@ -1987,7 +2000,7 @@ func orbitAction(c *cli.Context) error {
 	}
 
 	softwareRunner := installer.NewRunner(orbitClient, r.ExtensionSocketPath(), scriptsEnabledFn, c.String("root-dir"))
-	orbitClient.RegisterConfigReceiver(softwareRunner)
+	orbitClient.RegisterConfigReceiver(gateZeroTouch("software installer receiver", softwareRunner))
 
 	if runtime.GOOS == "darwin" {
 		log.Info().Msgf("orbitClient.GetServerCapabilities() %+v", orbitClient.GetServerCapabilities())

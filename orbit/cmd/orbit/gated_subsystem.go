@@ -2,8 +2,11 @@ package main
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
+	fleetclient "github.com/fleetdm/fleet/v4/client"
+	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/rs/zerolog/log"
 )
 
@@ -57,6 +60,38 @@ func (g *gatedSubsystem) Interrupt(err error) {
 	g.mu.Unlock()
 	if started {
 		g.s.Interrupt(err)
+	}
+}
+
+// gatedReceiver passes the orbit config on once ready returns true. A skipped config isn't replayed: the next one carries the
+// same notifications.
+type gatedReceiver struct {
+	name   string
+	r      fleet.OrbitConfigReceiver
+	ready  func() bool
+	logged atomic.Bool
+}
+
+func (g *gatedReceiver) Run(cfg *fleet.OrbitConfig) error {
+	if !g.ready() {
+		if !g.logged.Swap(true) {
+			log.Info().Msgf("%s waits for Fleet to hold the host or zero-touch to end", g.name)
+		}
+		return nil
+	}
+	return g.r.Run(cfg)
+}
+
+// The orbit client picks its poll interval by asking receivers for these, so the gate passes them through.
+
+func (g *gatedReceiver) NeedsFrequentPolling() bool {
+	p, ok := g.r.(fleetclient.FrequentPoller)
+	return ok && p.NeedsFrequentPolling()
+}
+
+func (g *gatedReceiver) QuietNotifications(n *fleet.OrbitConfigNotifications) {
+	if q, ok := g.r.(fleetclient.NotificationQuieter); ok {
+		q.QuietNotifications(n)
 	}
 }
 
