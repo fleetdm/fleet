@@ -2879,6 +2879,13 @@
       "description": "DockView is a utility to preview application windows in the dock."
     },
     {
+      "name": "Caffeine (Dominic Rodemer)",
+      "slug": "domzilla-caffeine/darwin",
+      "platform": "darwin",
+      "unique_identifier": "net.domzilla.caffeine",
+      "description": "Caffeine is a menu bar utility that keeps the Mac awake on demand."
+    },
+    {
       "name": "Dot",
       "slug": "dot/darwin",
       "platform": "darwin",
