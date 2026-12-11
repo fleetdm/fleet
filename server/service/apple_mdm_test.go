@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -6783,7 +6784,7 @@ func TestRenewACMECertificatesBranches(t *testing.T) {
 					return appCfg, nil
 				}
 				ds.GetHostCertAssociationsToExpireFunc = func(ctx context.Context, expiryDays int, limit int) ([]fleet.SCEPIdentityAssociation, error) {
-					return []fleet.SCEPIdentityAssociation{{HostUUID: "hostUUID1", EnrollReference: ""}}, nil
+					return []fleet.SCEPIdentityAssociation{{HostUUID: "hostUUID1", EnrollReference: "", DEPAssignedToFleet: true}}, nil
 				}
 				appleStore.EnqueueCommandFunc = func(ctx context.Context, id []string, cmd *mdm.CommandWithSubtype) (map[string]error, error) {
 					return map[string]error{}, nil
@@ -6799,7 +6800,7 @@ func TestRenewACMECertificatesBranches(t *testing.T) {
 			name: "GetDeviceInfoForACMERenewal errors",
 			customExpectations: func(t *testing.T, ds *mock.Store, cfg *config.FleetConfig, appleStore *mdmmock.MDMAppleStore, commander *apple_mdm.MDMAppleCommander, acmeSvc *mock.MockACMEService) {
 				ds.GetHostCertAssociationsToExpireFunc = func(ctx context.Context, expiryDays int, limit int) ([]fleet.SCEPIdentityAssociation, error) {
-					return []fleet.SCEPIdentityAssociation{{HostUUID: "hostUUID1", EnrollReference: ""}}, nil
+					return []fleet.SCEPIdentityAssociation{{HostUUID: "hostUUID1", EnrollReference: "", DEPAssignedToFleet: true}}, nil
 				}
 				ds.GetDeviceInfoForACMERenewalFunc = func(ctx context.Context, hostUUIDs []string) ([]fleet.DeviceInfoForACMERenewal, error) {
 					return nil, errors.New("database error")
@@ -6811,7 +6812,7 @@ func TestRenewACMECertificatesBranches(t *testing.T) {
 			name: "Non-Apple-Silicon device gets regular SCEP renewal, no ACME",
 			customExpectations: func(t *testing.T, ds *mock.Store, cfg *config.FleetConfig, appleStore *mdmmock.MDMAppleStore, commander *apple_mdm.MDMAppleCommander, acmeSvc *mock.MockACMEService) {
 				ds.GetHostCertAssociationsToExpireFunc = func(ctx context.Context, expiryDays int, limit int) ([]fleet.SCEPIdentityAssociation, error) {
-					return []fleet.SCEPIdentityAssociation{{HostUUID: "hostUUID1", EnrollReference: ""}}, nil
+					return []fleet.SCEPIdentityAssociation{{HostUUID: "hostUUID1", EnrollReference: "", DEPAssignedToFleet: true}}, nil
 				}
 				ds.GetDeviceInfoForACMERenewalFunc = func(ctx context.Context, hostUUIDs []string) ([]fleet.DeviceInfoForACMERenewal, error) {
 					require.Equal(t, []string{"hostUUID1"}, hostUUIDs)
@@ -6846,7 +6847,7 @@ func TestRenewACMECertificatesBranches(t *testing.T) {
 					return "acme-ident-001", nil
 				}
 				ds.GetHostCertAssociationsToExpireFunc = func(ctx context.Context, expiryDays int, limit int) ([]fleet.SCEPIdentityAssociation, error) {
-					return []fleet.SCEPIdentityAssociation{{HostUUID: "hostUUID1", EnrollReference: ""}}, nil
+					return []fleet.SCEPIdentityAssociation{{HostUUID: "hostUUID1", EnrollReference: "", DEPAssignedToFleet: true}}, nil
 				}
 				ds.GetDeviceInfoForACMERenewalFunc = func(ctx context.Context, hostUUIDs []string) ([]fleet.DeviceInfoForACMERenewal, error) {
 					require.Equal(t, []string{"hostUUID1"}, hostUUIDs)
@@ -6896,7 +6897,7 @@ func TestRenewACMECertificatesBranches(t *testing.T) {
 					return "acme-ident-002", nil
 				}
 				ds.GetHostCertAssociationsToExpireFunc = func(ctx context.Context, expiryDays int, limit int) ([]fleet.SCEPIdentityAssociation, error) {
-					return []fleet.SCEPIdentityAssociation{{HostUUID: "hostUUID2", EnrollReference: enrollRef}}, nil
+					return []fleet.SCEPIdentityAssociation{{HostUUID: "hostUUID2", EnrollReference: enrollRef, DEPAssignedToFleet: true}}, nil
 				}
 				ds.GetDeviceInfoForACMERenewalFunc = func(ctx context.Context, hostUUIDs []string) ([]fleet.DeviceInfoForACMERenewal, error) {
 					require.Equal(t, []string{"hostUUID2"}, hostUUIDs)
@@ -6939,7 +6940,7 @@ func TestRenewACMECertificatesBranches(t *testing.T) {
 					return "", errors.New("ACME service unavailable")
 				}
 				ds.GetHostCertAssociationsToExpireFunc = func(ctx context.Context, expiryDays int, limit int) ([]fleet.SCEPIdentityAssociation, error) {
-					return []fleet.SCEPIdentityAssociation{{HostUUID: "hostUUID1", EnrollReference: ""}}, nil
+					return []fleet.SCEPIdentityAssociation{{HostUUID: "hostUUID1", EnrollReference: "", DEPAssignedToFleet: true}}, nil
 				}
 				ds.GetDeviceInfoForACMERenewalFunc = func(ctx context.Context, hostUUIDs []string) ([]fleet.DeviceInfoForACMERenewal, error) {
 					return []fleet.DeviceInfoForACMERenewal{{
@@ -6964,8 +6965,8 @@ func TestRenewACMECertificatesBranches(t *testing.T) {
 				}
 				ds.GetHostCertAssociationsToExpireFunc = func(ctx context.Context, expiryDays int, limit int) ([]fleet.SCEPIdentityAssociation, error) {
 					return []fleet.SCEPIdentityAssociation{
-						{HostUUID: "hostUUID-acme", EnrollReference: ""},
-						{HostUUID: "hostUUID-scep", EnrollReference: ""},
+						{HostUUID: "hostUUID-acme", EnrollReference: "", DEPAssignedToFleet: true},
+						{HostUUID: "hostUUID-scep", EnrollReference: "", DEPAssignedToFleet: true},
 					}, nil
 				}
 				ds.GetDeviceInfoForACMERenewalFunc = func(ctx context.Context, hostUUIDs []string) ([]fleet.DeviceInfoForACMERenewal, error) {
@@ -7082,66 +7083,119 @@ func TestRenewACMECertificatesBranches(t *testing.T) {
 // assigned to Fleet in Apple Business Manager still renew over SCEP.
 // apple_require_acme blocks SCEP the same way without the Apple Business restriction.
 func TestRenewSCEPCertificatesEnrollmentRestrictions(t *testing.T) {
-	const (
-		appleSiliconModel = "Mac13,1"
-		acmeMacOSVersion  = "14.0"
-	)
-
-	// acme-capable* are the only hosts GetDeviceInfoForACMERenewal reports back
-	// as attestation-capable below.
+	const userEnrollment = "User Enrollment (Device)"
 	expiring := []fleet.SCEPIdentityAssociation{
 		{HostUUID: "acme-capable", DEPAssignedToFleet: true},
 		{HostUUID: "acme-capable-with-ref", EnrollReference: "ref1", DEPAssignedToFleet: true},
 		{HostUUID: "scep-only", DEPAssignedToFleet: true},
 		{HostUUID: "scep-only-with-ref", EnrollReference: "ref2", DEPAssignedToFleet: true},
 		{HostUUID: "not-dep-assigned"},
-		{HostUUID: "user-device", EnrollmentType: "User Enrollment (Device)", DEPAssignedToFleet: true},
+		{HostUUID: "user-device", EnrollmentType: userEnrollment, DEPAssignedToFleet: true},
 		{HostUUID: "from-migration", EnrolledFromMigration: true, DEPAssignedToFleet: true},
+		// enrolled over the air
+		{HostUUID: "ota-acme-capable"},
+		{HostUUID: "ota-intel"},
+		// enrolled through account-driven User Enrollment
+		{HostUUID: "adue-acme-capable", EnrollmentType: userEnrollment},
+		{HostUUID: "adue-cant-attest", EnrollmentType: userEnrollment},
+		// identities that are attested, on hosts Fleet has a model for that can't attest
+		{HostUUID: "ota-attested"},
+		{HostUUID: "adue-attested", EnrollmentType: userEnrollment},
 	}
+	// The device info GetDeviceInfoForACMERenewal reports; hosts not here have none. A User Enrollment's serial is its enrollment ID.
+	deviceInfo := map[string]fleet.DeviceInfoForACMERenewal{
+		"acme-capable":          {HardwareSerial: "SERIAL-acme-capable", HardwareModel: "Mac13,1", OSVersion: "14.0"},
+		"acme-capable-with-ref": {HardwareSerial: "SERIAL-acme-capable-with-ref", HardwareModel: "Mac13,1", OSVersion: "14.0"},
+		"ota-acme-capable":      {HardwareSerial: "SERIAL-ota-acme-capable", HardwareModel: "Mac13,1", OSVersion: "14.0"},
+		"ota-intel":             {HardwareSerial: "SERIAL-ota-intel", HardwareModel: "Macmini8,1", OSVersion: "15.7"},
+		"adue-acme-capable":     {HardwareSerial: "adue-acme-capable", HardwareModel: "iPhone14,2", OSVersion: "17.5"},
+		"adue-cant-attest":      {HardwareSerial: "adue-cant-attest", HardwareModel: "iPad7,1", OSVersion: "17.7"},
+		"ota-attested":          {HardwareSerial: "SERIAL-ota-attested", HardwareModel: "Macmini8,1", OSVersion: "15.7", HardwareAttested: true},
+		"adue-attested":         {HardwareSerial: "adue-attested", HardwareModel: "iPad7,1", OSVersion: "17.7", HardwareAttested: true},
+	}
+	const (
+		scep        = "fl33t enrollment"
+		acme        = "fl33t ACME enrollment"
+		adue        = "fl33t account driven enrollment"
+		attested    = "attested"
+		notAttested = "unattested"
+	)
 
 	tests := []struct {
 		name                       string
 		onlyAppleBusiness          bool
 		requireHardwareAttestation bool
 		requireACME                bool
+		allowUnattested            bool
+		allowDowngrade             bool
 		// wantCommands maps a host UUID to the name of the command it must receive.
 		wantCommands map[string]string
 		wantExcluded []string
+		// wantACME maps a host UUID renewed with ACME to whether its profile asks for an attestation.
+		wantACME map[string]string
 	}{
 		{
 			name:                       "Apple Business only and hardware attestation blocks every SCEP renewal",
 			onlyAppleBusiness:          true,
 			requireHardwareAttestation: true,
-			wantCommands: map[string]string{
-				"acme-capable":          "fl33t ACME enrollment",
-				"acme-capable-with-ref": "fl33t ACME enrollment",
-			},
-			// Everything that can't do ACME is excluded rather than falling back to SCEP.
-			wantExcluded: []string{"scep-only", "scep-only-with-ref", "not-dep-assigned", "user-device", "from-migration"},
+			wantCommands:               map[string]string{"acme-capable": acme, "acme-capable-with-ref": acme},
+			// Everything that can't do ACME, or isn't in Apple Business, is excluded rather than falling back to SCEP.
+			wantExcluded: []string{"scep-only", "scep-only-with-ref", "not-dep-assigned", "user-device", "from-migration", "ota-acme-capable", "ota-intel", "adue-acme-capable", "adue-cant-attest", "ota-attested", "adue-attested"},
+			wantACME:     map[string]string{"acme-capable": attested, "acme-capable-with-ref": attested},
 		},
 		{
-			name:                       "Apple Business only alone still renews DEP-assigned hosts over SCEP",
-			onlyAppleBusiness:          true,
-			requireHardwareAttestation: false,
-			wantCommands: map[string]string{
-				"acme-capable":          "fl33t enrollment",
-				"acme-capable-with-ref": "fl33t enrollment",
-				"scep-only":             "fl33t enrollment",
-				"scep-only-with-ref":    "fl33t enrollment",
-			},
-			// from-migration is DEP assigned, so it goes to the silent migration
-			// bucket instead of being excluded.
-			wantExcluded: []string{"not-dep-assigned", "user-device"},
+			name:              "Apple Business only alone still renews DEP-assigned hosts over SCEP",
+			onlyAppleBusiness: true,
+			wantCommands:      map[string]string{"acme-capable": scep, "acme-capable-with-ref": scep, "scep-only": scep, "scep-only-with-ref": scep},
+			// from-migration is DEP assigned, so it goes to the silent migration bucket instead of being excluded.
+			wantExcluded: []string{"not-dep-assigned", "user-device", "ota-acme-capable", "ota-intel", "adue-acme-capable", "adue-cant-attest", "ota-attested", "adue-attested"},
 		},
 		{
-			name:                       "require ACME blocks every SCEP renewal without Apple Business only",
+			name:                       "hardware attestation alone renews hosts outside Apple Business over SCEP, as before",
+			requireHardwareAttestation: true,
+			allowUnattested:            true,
+			wantCommands: map[string]string{
+				"acme-capable": acme, "acme-capable-with-ref": acme, "scep-only": scep, "scep-only-with-ref": scep, "not-dep-assigned": scep,
+				"ota-acme-capable": scep, "ota-intel": scep, "user-device": adue, "adue-acme-capable": adue, "adue-cant-attest": adue,
+				"ota-attested": scep, "adue-attested": adue,
+			},
+			wantACME: map[string]string{"acme-capable": attested, "acme-capable-with-ref": attested},
+		},
+		{
+			name:                       "require ACME renews every host that can attest with ACME, wherever it enrolled, and an attested identity attested whatever model Fleet has for it",
 			requireHardwareAttestation: true,
 			requireACME:                true,
-			wantCommands: map[string]string{
-				"acme-capable":          "fl33t ACME enrollment",
-				"acme-capable-with-ref": "fl33t ACME enrollment",
-			},
-			wantExcluded: []string{"scep-only", "scep-only-with-ref", "not-dep-assigned", "user-device", "from-migration"},
+			wantCommands:               map[string]string{"acme-capable": acme, "acme-capable-with-ref": acme, "ota-acme-capable": acme, "adue-acme-capable": adue, "ota-attested": acme, "adue-attested": adue},
+			wantExcluded:               []string{"scep-only", "scep-only-with-ref", "not-dep-assigned", "user-device", "from-migration", "ota-intel", "adue-cant-attest"},
+			wantACME:                   map[string]string{"acme-capable": attested, "acme-capable-with-ref": attested, "ota-acme-capable": attested, "adue-acme-capable": attested, "ota-attested": attested, "adue-attested": attested},
+		},
+		{
+			name:                       "with unattested ACME, hosts that can't attest renew unattested, except User Enrollments and attested identities",
+			requireHardwareAttestation: true,
+			requireACME:                true,
+			allowUnattested:            true,
+			wantCommands:               map[string]string{"acme-capable": acme, "acme-capable-with-ref": acme, "ota-acme-capable": acme, "ota-intel": acme, "adue-acme-capable": adue, "ota-attested": acme, "adue-attested": adue},
+			wantExcluded:               []string{"scep-only", "scep-only-with-ref", "not-dep-assigned", "user-device", "from-migration", "adue-cant-attest"},
+			wantACME:                   map[string]string{"acme-capable": attested, "acme-capable-with-ref": attested, "ota-acme-capable": attested, "ota-intel": notAttested, "adue-acme-capable": attested, "ota-attested": attested, "adue-attested": attested},
+		},
+		{
+			name:                       "with attestation downgrade allowed, attested identities renew by the model Fleet has for them, so ones that can't attest are excluded without unattested ACME",
+			requireHardwareAttestation: true,
+			requireACME:                true,
+			allowDowngrade:             true,
+			wantCommands:               map[string]string{"acme-capable": acme, "acme-capable-with-ref": acme, "ota-acme-capable": acme, "adue-acme-capable": adue},
+			wantExcluded:               []string{"scep-only", "scep-only-with-ref", "not-dep-assigned", "user-device", "from-migration", "ota-intel", "adue-cant-attest", "ota-attested", "adue-attested"},
+			wantACME:                   map[string]string{"acme-capable": attested, "acme-capable-with-ref": attested, "ota-acme-capable": attested, "adue-acme-capable": attested},
+		},
+		{
+			name:                       "with attestation downgrade and unattested ACME allowed, an attested identity Fleet has a model for that can't attest renews unattested, except a User Enrollment",
+			requireHardwareAttestation: true,
+			requireACME:                true,
+			allowUnattested:            true,
+			allowDowngrade:             true,
+			wantCommands:               map[string]string{"acme-capable": acme, "acme-capable-with-ref": acme, "ota-acme-capable": acme, "ota-intel": acme, "adue-acme-capable": adue, "ota-attested": acme},
+			wantExcluded:               []string{"scep-only", "scep-only-with-ref", "not-dep-assigned", "user-device", "from-migration", "adue-cant-attest", "adue-attested"},
+			wantACME:                   map[string]string{"acme-capable": attested, "acme-capable-with-ref": attested, "ota-acme-capable": attested, "ota-intel": notAttested, "adue-acme-capable": attested, "ota-attested": notAttested},
 		},
 	}
 
@@ -7149,9 +7203,18 @@ func TestRenewSCEPCertificatesEnrollmentRestrictions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, logger, ds, cfg, appleStorage, commander := setupTest(t)
 
+			type acmeCall struct {
+				hostIdentifier  string
+				purpose         fleet.AppleMDMCertPurpose
+				enrollmentID    string
+				allowUnattested bool
+			}
+			acmeCalls := map[string]acmeCall{}
 			acmeSvc := &mock.MockACMEService{}
 			acmeSvc.NewACMEEnrollmentFunc = func(ctx context.Context, hostIdentifier string, purpose fleet.AppleMDMCertPurpose, enrollmentID *string, allowUnattested bool) (string, error) {
-				return uuid.NewString(), nil
+				require.NotNil(t, enrollmentID)
+				acmeCalls[*enrollmentID] = acmeCall{hostIdentifier, purpose, *enrollmentID, allowUnattested}
+				return "ident-" + *enrollmentID, nil
 			}
 
 			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
@@ -7162,6 +7225,8 @@ func TestRenewSCEPCertificatesEnrollmentRestrictions(t *testing.T) {
 				appCfg.MDM.OnlyAllowAppleBusinessEnrollment = tc.onlyAppleBusiness
 				appCfg.MDM.AppleRequireHardwareAttestation = tc.requireHardwareAttestation
 				appCfg.MDM.AppleRequireACME = tc.requireACME
+				appCfg.MDM.AppleAllowUnattestedACME = tc.allowUnattested
+				appCfg.MDM.AppleAllowACMEAttestationDowngrade = tc.allowDowngrade
 				return appCfg, nil
 			}
 			ds.GetHostCertAssociationsToExpireFunc = func(ctx context.Context, expiryDays int, limit int) ([]fleet.SCEPIdentityAssociation, error) {
@@ -7170,17 +7235,19 @@ func TestRenewSCEPCertificatesEnrollmentRestrictions(t *testing.T) {
 			ds.GetDeviceInfoForACMERenewalFunc = func(ctx context.Context, hostUUIDs []string) ([]fleet.DeviceInfoForACMERenewal, error) {
 				var out []fleet.DeviceInfoForACMERenewal
 				for _, uuid := range hostUUIDs {
-					if !strings.HasPrefix(uuid, "acme-capable") {
-						continue
+					if info, ok := deviceInfo[uuid]; ok {
+						info.HostUUID = uuid
+						out = append(out, info)
 					}
-					out = append(out, fleet.DeviceInfoForACMERenewal{
-						HostUUID:       uuid,
-						HardwareSerial: "SERIAL-" + uuid,
-						HardwareModel:  appleSiliconModel,
-						OSVersion:      acmeMacOSVersion,
-					})
 				}
 				return out, nil
+			}
+			ds.GetMDMIdPAccountsByHostUUIDsFunc = func(ctx context.Context, hostUUIDs []string) (map[string]*fleet.MDMIdPAccount, error) {
+				accounts := map[string]*fleet.MDMIdPAccount{}
+				for _, uuid := range hostUUIDs {
+					accounts[uuid] = &fleet.MDMIdPAccount{Email: uuid + "@example.com"}
+				}
+				return accounts, nil
 			}
 			ds.GetHostMDMAppleEnrollmentPermissionsFunc = func(ctx context.Context, hostUUID string) (*fleet.HostMDMApplePermissions, error) {
 				return nil, nil
@@ -7198,9 +7265,18 @@ func TestRenewSCEPCertificatesEnrollmentRestrictions(t *testing.T) {
 			}
 
 			gotCommands := map[string]string{}
+			gotACME := map[string]string{}
 			appleStorage.EnqueueCommandFunc = func(ctx context.Context, ids []string, cmd *mdm.CommandWithSubtype) (map[string]error, error) {
 				for _, id := range ids {
 					gotCommands[id] = cmd.Name
+					if !bytes.Contains(cmd.Raw, []byte("com.apple.security.acme")) {
+						continue
+					}
+					require.Contains(t, string(cmd.Raw), "/api/mdm/acme/ident-"+id+"/directory")
+					require.Equal(t, cmd.Name == adue, bytes.Contains(cmd.Raw, []byte("UserEnrollment")), id)
+					attest := regexp.MustCompile(`<key>Attest</key>\s*<(true|false)/>`).FindSubmatch(cmd.Raw)
+					require.NotNil(t, attest)
+					gotACME[id] = map[string]string{"true": attested, "false": notAttested}[string(attest[1])]
 				}
 				return map[string]error{}, nil
 			}
@@ -7222,6 +7298,21 @@ func TestRenewSCEPCertificatesEnrollmentRestrictions(t *testing.T) {
 
 			require.Equal(t, tc.wantCommands, gotCommands)
 			require.ElementsMatch(t, tc.wantExcluded, gotExcluded)
+			if tc.wantACME == nil {
+				tc.wantACME = map[string]string{}
+			}
+			require.Equal(t, tc.wantACME, gotACME)
+			// Every ACME renewal is an acme_renewal for the host's serial (a User Enrollment's enrollment ID) and enrollment. With unattested ACME allowed it accepts an unattested answer whatever the profile asks for, except for a User Enrollment or (without attestation downgrade allowed) an identity that's attested.
+			userEnrolled := map[string]bool{}
+			for _, assoc := range expiring {
+				userEnrolled[assoc.HostUUID] = assoc.EnrollmentType == userEnrollment
+			}
+			wantCalls := map[string]acmeCall{}
+			for id := range tc.wantACME {
+				allow := tc.allowUnattested && !userEnrolled[id] && (tc.allowDowngrade || !deviceInfo[id].HardwareAttested)
+				wantCalls[id] = acmeCall{deviceInfo[id].HardwareSerial, fleet.AppleMDMCertPurposeACMERenewal, id, allow}
+			}
+			require.Equal(t, wantCalls, acmeCalls)
 		})
 	}
 }

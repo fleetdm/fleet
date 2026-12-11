@@ -1818,7 +1818,7 @@ func GenerateAccountDrivenEnrollmentProfileMobileconfig(orgName, fleetURL, scepC
 }
 
 // GenerateAccountDrivenACMEEnrollmentProfileMobileconfig is GenerateAccountDrivenEnrollmentProfileMobileconfig with an attested ACME identity from the enrollment acmeIdent in place of the SCEP one.
-func GenerateAccountDrivenACMEEnrollmentProfileMobileconfig(orgName, fleetURL, acmeIdent, clientIdentifier, topic, assignedManagedAppleID string) ([]byte, error) {
+func GenerateAccountDrivenACMEEnrollmentProfileMobileconfig(orgName, fleetURL, acmeIdent, clientIdentifier, topic, assignedManagedAppleID string, newEnrollment bool) ([]byte, error) {
 	serverURL, err := ResolveAppleMDMURL(fleetURL)
 	if err != nil {
 		return nil, fmt.Errorf("resolve Apple MDM url: %w", err)
@@ -1847,7 +1847,7 @@ func GenerateAccountDrivenACMEEnrollmentProfileMobileconfig(orgName, fleetURL, a
 		ACME:                   true,
 		DirectoryURL:           acmeURL,
 		ClientIdentifier:       clientIdentifier,
-		NewEnrollmentSubjectOU: newEnrollmentSubjectOU(true),
+		NewEnrollmentSubjectOU: newEnrollmentSubjectOU(newEnrollment),
 		ACMEKeyOptions:         ACMEKeyAttested,
 	}); err != nil {
 		return nil, fmt.Errorf("execute template: %w", err)

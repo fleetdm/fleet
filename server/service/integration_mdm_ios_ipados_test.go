@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -37,6 +38,7 @@ import (
 
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
 	"github.com/fleetdm/fleet/v4/pkg/mdm/mdmtest"
+	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
@@ -1711,6 +1713,7 @@ func (s *integrationMDMTestSuite) TestOTAEnrollmentACMETwoPhases() {
 		require.Empty(t, purposes(t, device.SerialNumber))
 	})
 
+	var vm *mdmtest.TestAppleMDMClient
 	t.Run("a virtual machine gets an unattested identity with apple_allow_unattested_acme", func(t *testing.T) {
 		setMDM(t, "apple_allow_unattested_acme")
 		device := newDevice(t, "VirtualMac2,1", "26B123", mdmtest.WithUnattestedACME())
@@ -1718,6 +1721,58 @@ func (s *integrationMDMTestSuite) TestOTAEnrollmentACMETwoPhases() {
 		requirePhaseOneIdentity(t, device)
 		require.Equal(t, []string{"acme_ota_phase1", "acme_ota"}, purposes(t, device.SerialNumber))
 		require.False(t, hardwareAttested(t, device.SerialNumber))
+		vm = device
+	})
+
+	t.Run("hosts enrolled over the air renew with ACME, attested where they can attest", func(t *testing.T) {
+		require.NotNil(t, enrolled)
+		require.NotNil(t, vm)
+		setMDM(t, "apple_allow_unattested_acme")
+		cert, key, err := generateCertWithAPNsTopic()
+		require.NoError(t, err)
+		fleetCfg := config.TestConfig()
+		config.SetTestMDMConfig(t, &fleetCfg, cert, key, "")
+
+		for _, c := range []struct {
+			device   *mdmtest.TestAppleMDMClient
+			attested bool
+		}{{enrolled, true}, {vm, false}} {
+			// as the host's first refetch reports it
+			host, err := s.ds.HostByIdentifier(t.Context(), c.device.UUID)
+			require.NoError(t, err)
+			require.NoError(t, s.ds.UpdateHostOperatingSystem(t.Context(), host.ID, fleet.OperatingSystem{Name: "macOS", Version: "26.1", Platform: "darwin"}))
+			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(t.Context(), `UPDATE nano_cert_auth_associations SET cert_not_valid_after = DATE_SUB(CURDATE(), INTERVAL 1 YEAR) WHERE id = ?`, c.device.UUID)
+				return err
+			})
+			require.NoError(t, RenewSCEPCertificates(t.Context(), slog.New(slog.DiscardHandler), s.ds, &fleetCfg, s.mdmCommander, s.acmeSvc))
+
+			// The renewal profile is answered NotNow, so Renew, from the new identity, is its only acknowledgment.
+			var renewCmdUUID string
+			var profile []byte
+			cmd, err := c.device.Idle()
+			for cmd != nil && err == nil {
+				if cmd.Command.RequestType == "InstallProfile" {
+					var fullCmd micromdm.CommandPayload
+					require.NoError(t, plist.Unmarshal(cmd.Raw, &fullCmd))
+					if p := fullCmd.Command.InstallProfile.Payload; bytes.Contains(p, []byte("com.apple.security.acme")) {
+						renewCmdUUID, profile = cmd.CommandUUID, p
+						cmd, err = c.device.NotNow(cmd.CommandUUID)
+						continue
+					}
+				}
+				cmd, err = c.device.Acknowledge(cmd.CommandUUID)
+			}
+			require.NoError(t, err)
+			require.NotEmpty(t, profile, "the renewal cron should have pushed an ACME renewal profile")
+			cmd, err = c.device.Renew(renewCmdUUID, profile)
+			require.NoError(t, err)
+			require.Nil(t, cmd)
+
+			got := purposes(t, c.device.SerialNumber)
+			require.Equal(t, "acme_renewal", got[len(got)-1])
+			require.Equal(t, c.attested, hardwareAttested(t, c.device.SerialNumber))
+		}
 	})
 
 	t.Run("with apple_allow_unattested_acme, a device that can attest may answer without attestation, and isn't reported as hardware attested", func(t *testing.T) {
@@ -1733,6 +1788,59 @@ func (s *integrationMDMTestSuite) TestOTAEnrollmentACMETwoPhases() {
 		device := newDevice(t, "Mac16,12", "25B78", mdmtest.WithUnattestedACME())
 		require.ErrorContains(t, device.Enroll(), "ACME accept challenge")
 		require.Equal(t, []string{"acme_ota_phase1", "acme_ota"}, purposes(t, device.SerialNumber))
+	})
+
+	t.Run("renewing an attested identity must attest again, even where Fleet has a model for the host that can't attest", func(t *testing.T) {
+		require.NotNil(t, enrolled)
+		require.True(t, hardwareAttested(t, enrolled.SerialNumber))
+		setMDM(t, "apple_allow_unattested_acme")
+		cert, key, err := generateCertWithAPNsTopic()
+		require.NoError(t, err)
+		fleetCfg := config.TestConfig()
+		config.SetTestMDMConfig(t, &fleetCfg, cert, key, "")
+
+		// as a host could report itself
+		host, err := s.ds.HostByIdentifier(t.Context(), enrolled.UUID)
+		require.NoError(t, err)
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			if _, err := q.ExecContext(t.Context(), `UPDATE hosts SET hardware_model = 'VirtualMac2,1' WHERE id = ?`, host.ID); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(t.Context(), `UPDATE nano_cert_auth_associations SET cert_not_valid_after = DATE_SUB(CURDATE(), INTERVAL 1 YEAR) WHERE id = ?`, enrolled.UUID)
+			return err
+		})
+		require.NoError(t, RenewSCEPCertificates(t.Context(), slog.New(slog.DiscardHandler), s.ds, &fleetCfg, s.mdmCommander, s.acmeSvc))
+
+		var renewCmdUUID string
+		var profile []byte
+		cmd, err := enrolled.Idle()
+		for cmd != nil && err == nil {
+			if cmd.Command.RequestType == "InstallProfile" {
+				var fullCmd micromdm.CommandPayload
+				require.NoError(t, plist.Unmarshal(cmd.Raw, &fullCmd))
+				if p := fullCmd.Command.InstallProfile.Payload; bytes.Contains(p, []byte("com.apple.security.acme")) {
+					renewCmdUUID, profile = cmd.CommandUUID, p
+					cmd, err = enrolled.NotNow(cmd.CommandUUID)
+					continue
+				}
+			}
+			cmd, err = enrolled.Acknowledge(cmd.CommandUUID)
+		}
+		require.NoError(t, err)
+		require.NotEmpty(t, profile, "the renewal cron should have pushed an ACME renewal profile")
+		require.Regexp(t, `<key>Attest</key>\s*<true/>`, string(profile))
+		require.Regexp(t, `<key>HardwareBound</key>\s*<true/>`, string(profile))
+		var allowUnattested []bool
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(t.Context(), q, &allowUnattested, `SELECT allow_unattested FROM acme_enrollments WHERE host_identifier = ? AND purpose = 'acme_renewal' ORDER BY id DESC LIMIT 1`, enrolled.SerialNumber)
+		})
+		require.Equal(t, []bool{false}, allowUnattested)
+
+		// an answer without attestation is refused
+		mdmtest.WithUnattestedACME()(enrolled)
+		_, err = enrolled.Renew(renewCmdUUID, profile)
+		require.ErrorContains(t, err, "ACME accept challenge")
+		require.True(t, hardwareAttested(t, enrolled.SerialNumber))
 	})
 
 	t.Run("a device claiming the serial of a host enrolled under another UDID is refused", func(t *testing.T) {
@@ -1774,4 +1882,5 @@ func (s *integrationMDMTestSuite) TestOTAEnrollmentACMETwoPhases() {
 		require.NoError(t, resp.Body.Close())
 		require.Empty(t, purposes(t, other.SerialNumber))
 	})
+
 }

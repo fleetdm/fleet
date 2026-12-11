@@ -90,7 +90,7 @@ func (svc *Service) GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enr
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "creating account driven enrollment ACME enrollment")
 		}
-		enrollmentProf, err := apple_mdm.GenerateAccountDrivenACMEEnrollmentProfileMobileconfig(appConfig.OrgInfo.OrgName, appConfig.MDMUrl(), acmeIdent, clientIdentifier, topic, idpAccount.Email)
+		enrollmentProf, err := apple_mdm.GenerateAccountDrivenACMEEnrollmentProfileMobileconfig(appConfig.OrgInfo.OrgName, appConfig.MDMUrl(), acmeIdent, clientIdentifier, topic, idpAccount.Email, true)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "generating ACME enrollment profile")
 		}

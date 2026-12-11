@@ -7127,22 +7127,29 @@ func RenewSCEPCertificates(
 	renewalExcludedAssocs := []fleet.SCEPIdentityAssociation{}
 
 	onlyAB, scepBlocked := appConfig.MDM.OnlyAllowAppleBusinessEnrollment, appConfig.MDM.IsAppleMDMSCEPBlocked()
+	// userEnrollUUIDs are the account driven user enrollments that may renew with ACME, which they can only do attested.
+	userEnrollUUIDs := map[string]struct{}{}
 	for _, assoc := range certAssociations {
 		isUserEnroll := assoc.EnrollmentType == "User Enrollment (Device)"
 		switch {
 		case scepBlocked && assoc.EnrolledFromMigration,
-			isUserEnroll && (scepBlocked || onlyAB),
+			isUserEnroll && onlyAB,
 			onlyAB && !assoc.DEPAssignedToFleet:
 			renewalExcludedAssocs = append(renewalExcludedAssocs, assoc)
 		case assoc.EnrolledFromMigration:
 			assocsFromMigration = append(assocsFromMigration, assoc)
 		case isUserEnroll:
 			userDeviceAssocs = append(userDeviceAssocs, assoc)
+			if scepBlocked {
+				maybeACMEUUIDs = append(maybeACMEUUIDs, assoc.HostUUID)
+				userEnrollUUIDs[assoc.HostUUID] = struct{}{}
+			}
 		default:
 			// Note we don't want to check ACME renewal requirements for hosts that were enrolled from
-			// migration or using account driven user enrollment. Now that those are ruled out we can
-			// append maybeACMEUUIDs.
-			maybeACMEUUIDs = append(maybeACMEUUIDs, assoc.HostUUID)
+			// migration. Hosts outside Apple Business renew with ACME only when SCEP is blocked.
+			if assoc.DEPAssignedToFleet || scepBlocked {
+				maybeACMEUUIDs = append(maybeACMEUUIDs, assoc.HostUUID)
+			}
 
 			if assoc.EnrollReference != "" {
 				assocsWithRefs = append(assocsWithRefs, assoc)
@@ -7176,7 +7183,8 @@ func RenewSCEPCertificates(
 				acmeRequiredByHostUUID[info.HostUUID] = info
 				continue
 			}
-			if _, ok, err := acmeKey(ctx, logger, info.HardwareModel, info.OSVersion, appConfig.MDM.AppleAllowUnattestedACME); err != nil {
+			_, userEnroll := userEnrollUUIDs[info.HostUUID]
+			if _, ok, err := acmeKey(ctx, logger, info.HardwareModel, info.OSVersion, appConfig.MDM.AppleAllowUnattestedACME && !userEnroll); err != nil {
 				logErrs = append(logErrs, "host_uuid", info.HostUUID, "error", err)
 			} else if ok {
 				acmeRequiredByHostUUID[info.HostUUID] = info
@@ -7190,7 +7198,7 @@ func RenewSCEPCertificates(
 	// acmeAssocsByHostUUID will store the associations for hosts that require ACME renewal, which
 	// will be handled separately since they require a different enrollment profile.
 	acmeAssocsByHostUUID := make(map[string]fleet.SCEPIdentityAssociation)
-	for _, assocList := range []*[]fleet.SCEPIdentityAssociation{&assocsWithRefs, &assocsWithoutRefs} {
+	for _, assocList := range []*[]fleet.SCEPIdentityAssociation{&assocsWithRefs, &assocsWithoutRefs, &userDeviceAssocs} {
 		filteredList := make([]fleet.SCEPIdentityAssociation, 0, len(*assocList))
 		for _, assoc := range *assocList {
 			if _, ok := acmeRequiredByHostUUID[assoc.HostUUID]; ok {
@@ -7287,8 +7295,7 @@ func RenewSCEPCertificates(
 		}
 	}
 
-	// Note we don't screen userDeviceAssocs for ACME requirements.
-	// This is empty when OnlyAB is turned on.
+	// userDeviceAssocs is empty when OnlyAB is turned on, and only has the user enrollments that renew with SCEP.
 	if len(userDeviceAssocs) > 0 {
 		hostUUIDs := make([]string, 0, len(userDeviceAssocs))
 		for i := 0; i < len(userDeviceAssocs); i++ {
@@ -7369,7 +7376,6 @@ func RenewSCEPCertificates(
 	}
 
 	// Generate and send enrollment profiles for hosts that require ACME renewal
-	// Any ACME required hosts are always DEP assigned, we know that via the GetDeviceInfoForACMERenewal which requires DEP assignment.
 	for hostUUID, assoc := range acmeAssocsByHostUUID {
 		enrollURL := appConfig.MDMUrl()
 		if assoc.EnrollReference != "" {
@@ -7386,29 +7392,48 @@ func RenewSCEPCertificates(
 			continue
 		}
 
-		// Whether the new certificate is attested is recorded from the device's answer. A host whose identity is attested must attest again (unless apple_allow_acme_attestation_downgrade is on), so model and OS data reported for it can't move it to a key that isn't attested.
+		// Whether the new certificate is attested is recorded from the device's answer. A host whose identity is attested must attest again (unless apple_allow_acme_attestation_downgrade is on), so model and OS data reported for it can't move it to a key that isn't attested. A user enrollment renews only attested, which its selection above checked.
+		_, userEnroll := userEnrollUUIDs[hostUUID]
 		key, allowUnattested := apple_mdm.ACMEKeyAttested, false
 		if !renewsAttested(di) {
-			k, _, err := acmeKey(ctx, logger, di.HardwareModel, di.OSVersion, appConfig.MDM.AppleAllowUnattestedACME)
+			k, _, err := acmeKey(ctx, logger, di.HardwareModel, di.OSVersion, appConfig.MDM.AppleAllowUnattestedACME && !userEnroll)
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "checking ACME key for renewal")
 			}
-			key, allowUnattested = k, appConfig.MDM.AppleAllowUnattestedACME
+			key, allowUnattested = k, appConfig.MDM.AppleAllowUnattestedACME && !userEnroll
 		}
-
-		// assoc.HostUUID is the enrollment's device channel ID; ACME hosts are always ADE, so it's the UDID
+		// assoc.HostUUID is the enrollment's device channel ID: the UDID, or a user enrollment's enrollment ID, which
+		// Fleet also records as its serial
 		acmeIdent, err := acmeService.NewACMEEnrollment(ctx, di.HardwareSerial, fleet.AppleMDMCertPurposeACMERenewal, &assoc.HostUUID, allowUnattested)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "creating new ACME enrollment")
+		}
+
+		if userEnroll {
+			idpAccounts, err := ds.GetMDMIdPAccountsByHostUUIDs(ctx, []string{hostUUID})
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "getting IDP account for account driven enrollment ACME renewal")
+			}
+			var email string
+			if idpAccount := idpAccounts[hostUUID]; idpAccount != nil {
+				email = idpAccount.Email
+			}
+			profile, err := apple_mdm.GenerateAccountDrivenACMEEnrollmentProfileMobileconfig(appConfig.OrgInfo.OrgName, appConfig.MDMUrl(), acmeIdent, di.HardwareSerial, mdmPushCertTopic, email, false)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "generating account driven enrollment ACME renewal profile")
+			}
+			if err := renewMDMAppleEnrollmentProfile(ctx, ds, commander, logger, []fleet.SCEPIdentityAssociation{assoc}, profile, appConfig.OrgInfo.OrgName+" account driven enrollment"); err != nil {
+				return ctxerr.Wrap(ctx, err, "sending account driven enrollment ACME profile to hosts")
+			}
+			continue
 		}
 
 		personal, acmeRights, err := renewalEnrollmentParams(ctx, ds, hostUUID)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "getting stored enrollment permissions for ACME renewal")
 		}
-		// Defensive: BYOD enrolls only via OTA which doesn't use ACME, so this
-		// branch should never see a personal enrollment today. Still match the
-		// URL shape in case that combination becomes possible later.
+		// Apple rejects ServerURL changes on profile replacement, so a personal
+		// enrollment over the air keeps its byod=1 flag, as SCEP renewal does.
 		enrollURL, err = apple_mdm.AddPersonalEnrollmentToFleetURL(enrollURL, personal)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "building renewal URL with personal flag for ACME renewal")

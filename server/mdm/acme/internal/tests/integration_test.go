@@ -46,6 +46,7 @@ func TestIntegration(t *testing.T) {
 		{"UnattestedEnrollment", testUnattestedEnrollment},
 		{"ADUEEnrollment", testADUEEnrollment},
 		{"OTAEnrollment", testOTAEnrollment},
+		{"RenewalEnrollment", testRenewalEnrollment},
 		{"EnrollmentIssuesOneCertificate", testEnrollmentIssuesOneCertificate},
 		{"InvalidPathIDs", testInvalidPathIDs},
 		{"JWSBodyBeforeEnrollment", testJWSBodyBeforeEnrollment},

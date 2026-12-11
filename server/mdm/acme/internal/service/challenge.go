@@ -196,17 +196,17 @@ func (s *Service) validateAppleDeviceAttestationStatement(ctx context.Context, e
 		return types.BadAttestationStatementError("Apple freshness nonce does not match challenge token")
 	}
 
-	// A User Enrollment attestation carries no serial, and the user's IdP sign-in authorized its enrollment, not Apple Business.
+	// A User Enrollment attestation carries no serial: acme_adue enrollments are for a random client identifier, and their renewals for the enrollment ID.
 	purpose := fleet.AppleMDMCertPurpose(enrollment.Purpose)
-	userEnrollment := purpose == fleet.AppleMDMCertPurposeACMEADUE
+	userEnrollment := purpose == fleet.AppleMDMCertPurposeACMEADUE ||
+		(purpose == fleet.AppleMDMCertPurposeACMERenewal && enrollment.EnrollmentID != nil && *enrollment.EnrollmentID == enrollment.HostIdentifier)
 	if !userEnrollment && appleData.SerialNumber != enrollment.HostIdentifier {
 		challenge.MarkInvalid()
 		return types.BadAttestationStatementError("Serial number in certificate does not match enrollment's host identifier")
 	}
 
-	// OTA enrollment is authorized by its Apple-signed phase 1 request instead.
-	ota := purpose == fleet.AppleMDMCertPurposeACMEOTAPhaseOne || purpose == fleet.AppleMDMCertPurposeACMEOTA
-	if !userEnrollment && !ota {
+	// Only automatic enrollment is authorized by Apple Business. User Enrollment is authorized by the user's IdP sign-in, OTA enrollment by its Apple-signed phase 1 request, and a renewal by the enrollment it renews.
+	if purpose == fleet.AppleMDMCertPurposeACME {
 		enrolled, err := s.providers.IsDEPEnrolled(ctx, appleData.SerialNumber)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "checking DEP enrollment for serial number in attestation certificate")

@@ -256,7 +256,10 @@ func (s *Service) FinalizeOrder(ctx context.Context, enrollment *types.Enrollmen
 			return nil, ctxerr.New(ctx, "acme_renewal enrollment has no enrollment ID")
 		}
 		extension.EnrollmentID = enrollment.EnrollmentID
-		extension.Serial = &enrollment.HostIdentifier
+		// a User Enrollment has no serial: its host identifier is the enrollment ID
+		if *enrollment.EnrollmentID != enrollment.HostIdentifier {
+			extension.Serial = &enrollment.HostIdentifier
+		}
 	case fleet.AppleMDMCertPurposeACMEADUE:
 		if enrollment.EnrollmentID == nil || *enrollment.EnrollmentID == "" {
 			return nil, ctxerr.New(ctx, "acme_adue enrollment has no IdP account")
