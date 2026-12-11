@@ -396,7 +396,7 @@ func TestWindowsMSIXOmissionsSurviveRestart(t *testing.T) {
 			softwareInstaller{},
 			softwareEntityCount{}, softwareExtraEntityCount{}, softwareExtraEntityCount{}, entityCount{}, softwareAIToolsCount{},
 			aiSessionsConfig{}, entityCount{},
-			0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", 0, 0, true, true, 0, false, false, "", 0, 0, 0, 0, false, pssoParams{}, "", 0)
+			0, 0, 0, 0, 0, 0, 0, 0, 0, "", "", 0, 0, true, true, 0, 0, false, false, "", 0, 0, 0, 0, false, pssoParams{}, "", 0)
 		a.stats = &osquery_perf.Stats{StartTime: time.Now()}
 		a.nodeKeyManager = nkm
 		require.NoError(t, a.enroll(i, false))
