@@ -138,7 +138,7 @@ func packageCommand() *cli.Command {
 			},
 			&cli.BoolFlag{
 				Name:        "zero-touch",
-				Usage:       "Build the MSI for Windows zero-touch setup (msi only): installed during Windows setup, fleetd sets the device up at the Windows sign-in screen",
+				Usage:       "Bundles components for Windows zero-touch",
 				Destination: &opt.WindowsZeroTouch,
 			},
 			&cli.StringFlag{
