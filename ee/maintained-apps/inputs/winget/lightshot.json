@@ -1,0 +1,13 @@
+{
+  "name": "Lightshot",
+  "slug": "lightshot/windows",
+  "package_identifier": "Skillbrains.Lightshot",
+  "unique_identifier": "Lightshot",
+  "fuzzy_match_name": "Lightshot-%",
+  "installer_arch": "x86",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/lightshot_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/lightshot_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}
