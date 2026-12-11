@@ -1653,6 +1653,11 @@ module.exports.routes = {
   'GET /learn-more-about/microsoft-store-msix-apps': '/guides/install-app-store-apps#supported-microsoft-store-apps',
   'GET /learn-more-about/fleetctl-trigger': '/guides/trigger-fleet-schedules-on-demand',
   'GET /learn-more-about/os-settings': '/os-settings',
+  'GET /learn-more-about/lock-android': '/guides/lock-wipe-hosts#lock-a-host',
+  'GET /learn-more-about/lock-ios-ipados': '/guides/lock-wipe-hosts#lock-a-host',
+  'GET /learn-more-about/lock-macos': '/guides/lock-wipe-hosts#lock-a-host',
+  'GET /learn-more-about/lock-windows': '/guides/lock-wipe-hosts#lock-a-host',
+  'GET /learn-more-about/lock-linux': '/guides/lock-wipe-hosts#lock-a-host',
 
 
   // Sitemap
