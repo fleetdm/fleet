@@ -1,0 +1,1 @@
+- Fixed the Fleet Helm chart's `Role` using `core` instead of `""` as the core API group, which made installs fail on OpenShift.
