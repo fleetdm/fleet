@@ -2394,6 +2394,12 @@ None.
     "gitops_mode_enabled": false,
     "repository_url": ""
   },
+  "ai_provider": {
+    "provider": "anthropic",
+    "api_key": "********",
+    "low_model": "claude-haiku-5-5",
+    "high_model": "claude-sonnet-5-5"
+  },
   "webhook_settings": {
     "host_status_webhook": {
       "enable_host_status_webhook": true,
@@ -2526,7 +2532,7 @@ Modifies the Fleet's configuration with the supplied information.
 | agent_options            | objects | body  | The agent_options spec that is applied to all hosts.  |
 | fleet_desktop            | object  | body  | See [fleet_desktop](#fleet-desktop).                                                                                                 |
 | webhook_settings         | object  | body  | See [webhook_settings](#webhook-settings).                                                                                           |
-| integrations             | object  | body  | See [integrations](#integrations).                                                                                           |
+| integrations             | object  | body  | See [integrations](#integrations).                                                                                                   |
 | gitops                   | object  | body  | See [gitops](#gitops).                                                                                                               |
 | mdm                      | object  | body  | See [mdm](#mdm).                                                                                                                     |
 | conditional_access       | object  | body  | See [conditional_access](#conditional-access).    |
@@ -2534,6 +2540,7 @@ Modifies the Fleet's configuration with the supplied information.
 | yara_rules               | array   | body  | A list of YARA rule files to add.                                                                                                    |
 | force                    | boolean | query | Whether to force-apply the agent options even if there are validation errors.                                                        |
 | dry_run                  | boolean | query | Whether to validate the configuration and return any validation errors **without** applying changes.                                 |
+| ai_provider              | object  | body  | See [ai_provider](#ai-provider).                                                                                                     |
 | overwrite                | boolean | query | Whether to replace, instead of merge, `features`, `sso_settings`, `mdm.end_user_authentication`, `mdm.apple_account_provisioning`, and `fleet_desktop.sso_enabled`. If `true`, settings in these objects that are missing from the request are reset to their defaults, and `mdm.enable_profile_validation` is set to `true` if it's missing. If SSO is enabled, `sso_settings` must also include `entity_id`, `idp_name`, and `metadata` or `metadata_url`, even if they're already saved. `fleetctl gitops` sets this to `true`. (Default: `false`) |
 
 
@@ -3035,6 +3042,60 @@ _Available in Fleet Premium._
     "gitops_mode_enabled": true,
     "repository_url": "https://github.com/exampleorg/it-and-security"
   }
+}
+```
+
+#### ai_provider
+
+| Name                  | Type    | Description   |
+| --------------------- | ------- | -------------------------------------------------------------------------------- |
+| provider              | string  | The AI provider for Fleet's generative AI features: the AI profile builder and policy autofill. Valid values: `anthropic` and `openai`. When empty, Fleet uses its [built-in AI](https://fleetdm.com/guides/ai-in-fleet) and clears `api_key`, `low_model`, and `high_model`. |
+| api_key               | string  | The provider's API key. Required when you set or change `provider`. To keep the stored key, leave it out or send `********`. |
+| low_model             | string  | Model ID used for configuration profile names and descriptions, lookups during configuration profile generation, and policy autofill. Required when `provider` is set. |
+| high_model            | string  | Model ID used for configuration profile generation. Required when `provider` is set. |
+
+Fleet sends `low` effort with both models. Models that don't support effort are used without it.
+
+When `provider`, `api_key`, or a model changes, Fleet checks the settings with the provider before saving, including when `dry_run` is `true`. The check doesn't spend tokens, so it doesn't confirm that the account has credits. Unchanged settings aren't checked.
+
+<br/>
+
+##### Example request body
+
+```json
+{
+  "ai_provider": {
+    "provider": "anthropic",
+    "api_key": "sk-ant-...",
+    "low_model": "claude-haiku-5-5",
+    "high_model": "claude-sonnet-5-5"
+  }
+}
+```
+
+##### AI provider errors
+
+`Status: 422 Unprocessable entity`
+
+Fleet doesn't save the settings, and returns `422`, when:
+
+- `provider` isn't `anthropic`, `openai`, or empty (`ai_provider.provider`).
+- `api_key` is left out or `********`, and there's no stored key to keep, because none is stored or `provider` changed (`ai_provider.api_key`).
+- A model is empty when `provider` is set (`ai_provider.low_model` or `ai_provider.high_model`).
+- The API key isn't valid, or doesn't have access (`ai_provider.api_key`).
+- A model isn't found, or can't generate text (`ai_provider.low_model` or `ai_provider.high_model`).
+- The provider is rate limiting requests, can't be reached, or sends a response Fleet can't read (`ai_provider`).
+- The Fleet server has no [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) (`ai_provider.api_key`).
+
+```json
+{
+  "message": "Validation Failed",
+  "errors": [
+    {
+      "name": "ai_provider.high_model",
+      "reason": "Model not found. Check the model ID."
+    }
+  ]
 }
 ```
 
@@ -4792,6 +4853,7 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
           "ai_tool": false,
           "generated_cpe": "cpe:2.3:a:gnu:glibc:2.12:*:*:*:*:*:*:*",
           "last_opened_at": "2021-08-18T21:14:00Z",
+          "installed_at": "2021-06-01T15:02:11Z",
           "vulnerabilities": [
             {
               "cve": "CVE-2009-5155",
@@ -5397,6 +5459,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
         "ai_tool": false,
         "bundle_identifier": "com.some.app",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/usr/lib/some-path-2"]
@@ -5409,6 +5472,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
         "ai_tool": false,
         "upgrade_code": "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/usr/lib/some-path-2"]
@@ -5769,6 +5833,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         "ai_tool": false,
         "bundle_identifier": "com.google.Gmail",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/var/containers/Bundle/Application/"]
@@ -5781,6 +5846,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         "ai_tool": false,
         "bundle_identifier": "com.tinyspeck.chatlyio",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/var/containers/Bundle/Application/"]
@@ -6264,6 +6330,7 @@ For iOS/iPadOS hosts, Fleet omits identifying details from the response: `uuid`,
         "extension_for": "",
         "bundle_identifier": "com.some.app",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null
       }
@@ -7249,6 +7316,8 @@ On macOS hosts, `last_opened_at` is supported for software from the `apps` sourc
 
 On Windows hosts, `last_opened_at` is supported for software from the `programs` source. On Linux hosts, `last_opened_at` is supported for software from the `deb_packages` and `rpm_packages` sources. On Windows and Linux hosts, it represents the last open time of any version.
 
+`installed_at` is when Fleet first saw this version of the software on the host, not necessarily when it was installed. For software that was already on the host when it enrolled, it's when Fleet first collected the host's software after enrollment. If the software is updated, or uninstalled and reinstalled, `installed_at` changes to when Fleet saw the new version. It's empty (`""`) when Fleet doesn't know when it first saw the software.
+
 `signature_information` is returned for macOS software from the `apps` and `homebrew_packages` sources.
 
 For `apps`, `hash_sha256` is the [`cdhash_sha256`](https://fleetdm.com/tables/codesign) of the bundle.
@@ -7323,7 +7392,8 @@ For App Store apps, `app_store_app.version_id` is the ID of the version of the a
               "executable_path": null
             }
           ],
-          "last_opened_at": "2026-06-04T15:22:36Z"
+          "last_opened_at": "2026-06-04T15:22:36Z",
+          "installed_at": "2026-03-10T17:41:09Z"
         }
       ],
       "display_name": "",
@@ -7374,7 +7444,8 @@ For App Store apps, `app_store_app.version_id` is the ID of the version of the a
               "executable_path": "/opt/homebrew/Cellar/git/2.46.0/bin/git-shell"
             }
           ],
-          "last_opened_at": ""
+          "last_opened_at": "",
+          "installed_at": ""
         }
       ],
       "display_name": "",
@@ -7466,6 +7537,8 @@ On macOS hosts, `last_opened_at` is supported for software from the `apps` sourc
 
 On Windows hosts, `last_opened_at` is supported for software from the `programs` source. On Linux hosts, `last_opened_at` is supported for software from the `deb_packages` and `rpm_packages` sources. On Windows and Linux hosts, it represents the last open time of any version.
 
+`installed_at` is when Fleet first saw this version of the software on the host, not necessarily when it was installed. For software that was already on the host when it enrolled, it's when Fleet first collected the host's software after enrollment. If the software is updated, or uninstalled and reinstalled, `installed_at` changes to when Fleet saw the new version. It's empty (`""`) when Fleet doesn't know when it first saw the software.
+
 `signature_information` is returned for macOS software from the `apps` and `homebrew_packages` sources.
 
 For `apps`, `hash_sha256` is the [`cdhash_sha256`](https://fleetdm.com/tables/codesign) of the bundle.
@@ -7538,7 +7611,8 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
               "executable_path": null
             }
           ],
-          "last_opened_at": "2026-06-04T15:22:36Z"
+          "last_opened_at": "2026-06-04T15:22:36Z",
+          "installed_at": "2026-03-10T17:41:09Z"
         }
       ],
       "display_name": "",
@@ -7589,7 +7663,8 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
               "executable_path": "/opt/homebrew/Cellar/git/2.46.0/bin/git-shell"
             }
           ],
-          "last_opened_at": ""
+          "last_opened_at": "",
+          "installed_at": ""
         }
       ],
       "display_name": "",

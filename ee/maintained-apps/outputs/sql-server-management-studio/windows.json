@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "22.12.1",
+      "version": "22.13.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'SQL Server Management Studio 22';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'SQL Server Management Studio 22' AND version_compare(version, '22.12.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'SQL Server Management Studio 22' AND version_compare(version, '22.13.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'ssms.exe');"
       },
-      "installer_url": "https://download.visualstudio.microsoft.com/download/pr/646c5a89-4d3a-4f43-985e-9c4c6771f304/32a4354196367e2d983e925d84e0ce56c8932d2b037fdc118f95b10e758185c5/vs_SSMS.exe",
+      "installer_url": "https://download.microsoft.com/download/2643a165-110c-4c0e-b13e-b048f901027a/f6f7124b-816a-4e7c-8f67-58d957997f27/vs_SSMS.exe",
       "install_script_ref": "3291636c",
       "uninstall_script_ref": "13740770",
-      "sha256": "32a4354196367e2d983e925d84e0ce56c8932d2b037fdc118f95b10e758185c5",
+      "sha256": "954997669979c3e54f228e353e258505a43faae5fd50276f9b9e8af8d742452d",
       "default_categories": [
         "Developer tools"
       ]

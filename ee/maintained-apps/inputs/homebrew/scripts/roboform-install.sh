@@ -220,15 +220,16 @@ if [[ -z "$APP_ZIP" ]] || ! ditto -x -k "$APP_ZIP" "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.sibersystems.RoboFormMac' || exit 1
-# RoboForm 9 reports com.SiberSystems.RoboForm from the same path.
-if ! quit_and_track_application 'com.SiberSystems.RoboForm'; then
-	relaunch_application 'com.sibersystems.RoboFormMac'
-	exit 1
-fi
 rm -rf "$APPDIR/.RoboForm.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/RoboForm.app" "$APPDIR/.RoboForm.app.fleet-new"; then
 	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
+	exit 1
+fi
+quit_and_track_application 'com.sibersystems.RoboFormMac' || { rm -rf "$APPDIR/.RoboForm.app.fleet-new"; exit 1; }
+# RoboForm 9 reports com.SiberSystems.RoboForm from the same path.
+if ! quit_and_track_application 'com.SiberSystems.RoboForm'; then
+	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
+	relaunch_application 'com.sibersystems.RoboFormMac'
 	exit 1
 fi
 if [ -d "$APPDIR/RoboForm.app" ] && ! mv "$APPDIR/RoboForm.app" "$TMPDIR/RoboForm.app.bkp"; then

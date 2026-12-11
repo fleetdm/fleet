@@ -187,12 +187,12 @@ relaunch_application() {
 ditto -xk --noqtn "$INSTALLER_PATH" "$TMPDIR" || exit $?
 
 # copy to the applications folder (do not modify the app bundle after extraction)
-quit_and_track_application 'com.github.GitHubClient' || exit 1
 rm -rf "$APPDIR/.GitHub Desktop.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/GitHub Desktop.app" "$APPDIR/.GitHub Desktop.app.fleet-new"; then
   rm -rf "$APPDIR/.GitHub Desktop.app.fleet-new"
   exit 1
 fi
+quit_and_track_application 'com.github.GitHubClient' || { rm -rf "$APPDIR/.GitHub Desktop.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/GitHub Desktop.app" ] && ! mv "$APPDIR/GitHub Desktop.app" "$TMPDIR/GitHub Desktop.app.bkp"; then
   rm -rf "$APPDIR/.GitHub Desktop.app.fleet-new"
   exit 1
