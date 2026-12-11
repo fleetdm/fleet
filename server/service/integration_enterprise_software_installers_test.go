@@ -4739,7 +4739,7 @@ func (s *integrationEnterpriseTestSuite) TestInHouseAppCRUD() {
 			StorageID:     uuid.New().String(),
 			Configuration: []byte("not actually a plist"),
 		}
-		s.uploadSoftwareInstaller(t, invalidPayload, http.StatusUnprocessableEntity, "invalid plist")
+		s.uploadSoftwareInstaller(t, invalidPayload, http.StatusUnprocessableEntity, "The configuration isn't valid XML.")
 	})
 }
 
@@ -5117,4 +5117,137 @@ func (s *integrationEnterpriseTestSuite) TestStagedUploadUnavailable() {
 
 	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{StagedUploadID: uuid.NewString(), Filename: "ruby.deb"},
 		http.StatusBadRequest, "Direct upload isn't available")
+}
+
+func (s *integrationEnterpriseTestSuite) TestPackageFieldNameAliases() {
+	t := s.T()
+	ctx := context.Background()
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "team"})
+	require.NoError(t, err)
+
+	content := "#!/bin/bash\necho 'alias test'\n"
+
+	rawMultipart := func(method, path, fileContent string) []byte {
+		fr, err := fleet.NewTempFileReader(strings.NewReader(fileContent), func() string { return t.TempDir() })
+		require.NoError(t, err)
+		defer fr.Close()
+		var body bytes.Buffer
+		w := multipart.NewWriter(&body)
+		fw, err := w.CreateFormFile("software", "alias.sh")
+		require.NoError(t, err)
+		_, err = io.Copy(fw, fr)
+		require.NoError(t, err)
+		require.NoError(t, w.WriteField("fleet_id", fmt.Sprintf("%d", team.ID)))
+		require.NoError(t, w.Close())
+		headers := map[string]string{
+			"Content-Type":  w.FormDataContentType(),
+			"Accept":        "application/json",
+			"Authorization": fmt.Sprintf("Bearer %s", s.token),
+		}
+		r := s.DoRawWithHeaders(method, path, body.Bytes(), http.StatusOK, headers)
+		defer r.Body.Close()
+		raw, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		return raw
+	}
+
+	// POST returns both `package` and `software_package` wrappers with the same
+	// installer, and the installer carries `id` alongside `installer_id`.
+	postBody := rawMultipart("POST", "/api/latest/fleet/software/package", content)
+	var postMap map[string]any
+	require.NoError(t, json.Unmarshal(postBody, &postMap))
+	pkg, ok := postMap["package"].(map[string]any)
+	require.True(t, ok, "POST response missing `package` wrapper")
+	legacyPkg, ok := postMap["software_package"].(map[string]any)
+	require.True(t, ok, "POST response missing deprecated `software_package` wrapper")
+	require.Equal(t, pkg["id"], pkg["installer_id"], "id alias should match installer_id inside package")
+	require.NotNil(t, pkg["id"])
+	require.Equal(t, pkg["id"], legacyPkg["id"], "both wrappers carry the same installer")
+	require.Equal(t, pkg["installer_id"], legacyPkg["installer_id"])
+
+	installerID := uint(pkg["installer_id"].(float64))
+	titleID := uint(pkg["title_id"].(float64))
+
+	// GET /software/titles/:id lists packages with both `id` and `installer_id`.
+	var titleResp getSoftwareTitleResponse
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), getSoftwareTitleRequest{},
+		http.StatusOK, &titleResp, "fleet_id", fmt.Sprintf("%d", team.ID))
+	require.Len(t, titleResp.SoftwareTitle.Packages, 1)
+	require.Equal(t, installerID, titleResp.SoftwareTitle.Packages[0].InstallerID)
+
+	// Round-trip the title response through JSON to confirm the wire shape.
+	rawTitle := s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil,
+		http.StatusOK, "fleet_id", fmt.Sprintf("%d", team.ID))
+	defer rawTitle.Body.Close()
+	rawTitleBody, err := io.ReadAll(rawTitle.Body)
+	require.NoError(t, err)
+	var titleMap map[string]any
+	require.NoError(t, json.Unmarshal(rawTitleBody, &titleMap))
+	titleObj := titleMap["software_title"].(map[string]any)
+	packages := titleObj["packages"].([]any)
+	require.Len(t, packages, 1)
+	first := packages[0].(map[string]any)
+	require.Equal(t, first["id"], first["installer_id"], "id alias should match installer_id in packages[]")
+
+	// Upload a second package to the same title so the list endpoint returns
+	// two packages. GET /software/titles must assign `id` for every row in
+	// GetSoftwarePackagesForTitles' slice-scan, not just the first.
+	secondContent := "#!/bin/bash\necho 'alias test 2'\n"
+	secondUpload := rawMultipart("POST", "/api/latest/fleet/software/package", secondContent)
+	var secondMap map[string]any
+	require.NoError(t, json.Unmarshal(secondUpload, &secondMap))
+	secondPkg := secondMap["package"].(map[string]any)
+	secondInstallerID := uint(secondPkg["installer_id"].(float64))
+	require.NotEqual(t, installerID, secondInstallerID, "second upload should produce a distinct package")
+
+	// GET /software/titles (list) exercises GetSoftwarePackagesForTitles and
+	// returns both packages. Every package must carry `id == installer_id`.
+	rawList := s.Do("GET", "/api/latest/fleet/software/titles", nil,
+		http.StatusOK, "fleet_id", fmt.Sprintf("%d", team.ID), "available_for_install", "true")
+	defer rawList.Body.Close()
+	rawListBody, err := io.ReadAll(rawList.Body)
+	require.NoError(t, err)
+	var listMap map[string]any
+	require.NoError(t, json.Unmarshal(rawListBody, &listMap))
+	listTitles := listMap["software_titles"].([]any)
+	var foundTitle map[string]any
+	for _, tt := range listTitles {
+		ttMap := tt.(map[string]any)
+		if uint(ttMap["id"].(float64)) == titleID {
+			foundTitle = ttMap
+			break
+		}
+	}
+	require.NotNil(t, foundTitle, "title should appear on GET /software/titles")
+	listPackages := foundTitle["packages"].([]any)
+	require.Len(t, listPackages, 2, "list endpoint should return both packages")
+	for i, p := range listPackages {
+		pmap := p.(map[string]any)
+		require.Equal(t, pmap["id"], pmap["installer_id"], "packages[%d] id alias should match installer_id on list endpoint", i)
+		require.NotEqual(t, float64(0), pmap["id"], "packages[%d] id should not be zero", i)
+	}
+
+	// PATCH returns both `package` and `software_installer` wrappers.
+	patchBody := rawMultipart("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", titleID, installerID), content)
+	var patchMap map[string]any
+	require.NoError(t, json.Unmarshal(patchBody, &patchMap))
+	patchPkg, ok := patchMap["package"].(map[string]any)
+	require.True(t, ok, "PATCH response missing `package` wrapper")
+	legacyInstaller, ok := patchMap["software_installer"].(map[string]any)
+	require.True(t, ok, "PATCH response missing deprecated `software_installer` wrapper")
+	require.Equal(t, patchPkg["id"], patchPkg["installer_id"], "id alias should match installer_id inside package")
+	require.Equal(t, patchPkg["id"], legacyInstaller["id"])
+
+	// Sending both `installer_id` and `package_id` to the download and token
+	// endpoints returns 400 through the full handler + authzcheck chain. The
+	// resolver unit test runs below the middleware, so dropping SetChecked
+	// would silently regress these to 500 without this coverage.
+	bothIDs := fmt.Sprintf("fleet_id=%d&alt=media&installer_id=%d&package_id=%d", team.ID, installerID, installerID)
+
+	downloadRes := s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package?%s", titleID, bothIDs), nil, http.StatusBadRequest)
+	downloadRes.Body.Close()
+
+	tokenRes := s.Do("POST", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token?%s", titleID, bothIDs), nil, http.StatusBadRequest)
+	tokenRes.Body.Close()
 }

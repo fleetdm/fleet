@@ -38,7 +38,7 @@ Add the three reports in [`php2shell.reports.yml`](https://github.com/fleetdm/fl
 To run a saved report from the command line:
 
 ```bash
-fleetctl report --report-name "Linux - PHP2Shell exposure" --labels "Linux"
+fleetctl report --report-name "Linux - PHP2Shell exposure" --labels "All Linux"
 ```
 
 > **Note:** The reports show what is on the host right now. The `php_worker` and `web_worker_child` rows are a point-in-time view, not a history. For history, turn on [process auditing](https://fleetdm.com/guides/osquery-evented-tables-overview) and log `process_events`.

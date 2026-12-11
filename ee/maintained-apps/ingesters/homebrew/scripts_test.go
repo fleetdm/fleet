@@ -254,9 +254,11 @@ func TestInstallScriptPkgWithChoicesPropagatesExitCode(t *testing.T) {
 
 // TestInstallScriptAppSwapKeepsAppInPlace runs the generated app swap against
 // a temporary applications folder. The installed app must stay at its path
-// until the new copy is complete, and every failure must exit non-zero, leave
-// the previous version in place, and remove the staged copy, so a failed
-// install neither reports success nor leaves the host without a working app.
+// until the new copy is complete, the app must only be quit once the copy is
+// done so it can't be reopened during it, and every failure must exit
+// non-zero, leave the previous version in place, and remove the staged copy,
+// so a failed install neither reports success nor leaves the host without a
+// working app.
 func TestInstallScriptAppSwapKeepsAppInPlace(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires bash")
@@ -275,13 +277,15 @@ func TestInstallScriptAppSwapKeepsAppInPlace(t *testing.T) {
 	i := strings.Index(script, "# copy to the applications folder")
 	require.Positive(t, i)
 	block := script[i:]
-	// The copy must finish before the installed app is moved aside.
-	require.Less(t, strings.Index(block, "cp -R"), strings.Index(block, `mv "$APPDIR/Foo Bar.app"`))
+	// The copy must finish before the app is quit and moved aside.
+	require.Less(t, strings.Index(block, "cp -R"), strings.Index(block, "quit_and_track_application '"))
+	require.Less(t, strings.Index(block, "quit_and_track_application '"), strings.Index(block, `mv "$APPDIR/Foo Bar.app"`))
 
-	// fail names the command (rm, cp, aside or swap) that fails. cp records
-	// whether the installed app was still in place when the copy ran, a failing
-	// cp leaves a partial copy behind, as an interrupted copy would, and a
-	// failing rm leaves the staged copy it couldn't remove.
+	// fail names the command (rm, cp, quit, aside or swap) that fails. cp
+	// records whether the installed app was still in place when the copy ran, a
+	// failing cp leaves a partial copy behind, as an interrupted copy would, and
+	// a failing rm leaves the staged copy it couldn't remove. quit records
+	// whether the copy was already staged.
 	run := func(t *testing.T, installed, leftover bool, fail string) (appDir, tmpDir, out string, err error) {
 		dir := t.TempDir()
 		appDir = filepath.Join(dir, "Applications")
@@ -296,7 +300,10 @@ func TestInstallScriptAppSwapKeepsAppInPlace(t *testing.T) {
 		if leftover {
 			require.NoError(t, os.MkdirAll(filepath.Join(appDir, ".Foo Bar.app.fleet-new", "stale"), 0o755))
 		}
-		stubs := `quit_and_track_application() { :; }
+		stubs := `quit_and_track_application() {
+  [[ -d "$APPDIR/.Foo Bar.app.fleet-new" ]] && echo "quit after staging"
+  [[ "$FAIL" != quit ]]
+}
 relaunch_application() { echo "relaunched $2"; }
 cp() {
   [[ -d "$APPDIR/Foo Bar.app" ]] && echo "copied while installed"
@@ -351,6 +358,7 @@ mv() {
 			require.Equal(t, "new", version(t, appDir))
 			require.Equal(t, []string{"Foo Bar.app"}, entries(t, appDir), "the staged copy, stale leftovers included, is gone")
 			require.Contains(t, out, "relaunched "+appDir+"//Foo Bar.app")
+			require.Contains(t, out, "quit after staging")
 			if installed {
 				require.Contains(t, out, "copied while installed")
 				b, err := os.ReadFile(filepath.Join(tmpDir, "Foo Bar.app.bkp", "version"))
@@ -358,7 +366,7 @@ mv() {
 				require.Equal(t, "old", string(b))
 			}
 
-			for _, fail := range []string{"cp", "aside", "swap"} {
+			for _, fail := range []string{"cp", "quit", "aside", "swap"} {
 				if fail == "aside" && !installed {
 					continue
 				}
@@ -391,6 +399,26 @@ mv() {
 			}
 		})
 	}
+}
+
+// TestInstallScriptAppSwapStagesEveryAppBeforeQuit covers a cask that installs
+// several apps from one artifact: all of them are staged before the single
+// quit, and a failure after that removes every staged copy.
+func TestInstallScriptAppSwapStagesEveryAppBeforeQuit(t *testing.T) {
+	script, err := installScriptForApp(inputApp{
+		Token:            "foo",
+		UniqueIdentifier: "com.example.Foo",
+		InstallerFormat:  "dmg",
+	}, &brewCask{Artifacts: []*brewArtifact{{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}, {String: "Foo Helper.app"}}}}})
+	require.NoError(t, err)
+	quit := "quit_and_track_application 'com.example.Foo'"
+	require.Equal(t, 1, strings.Count(script, quit))
+	require.Less(t, strings.LastIndex(script, "cp -R"), strings.Index(script, quit))
+	require.Less(t, strings.Index(script, quit), strings.Index(script, `mv "$APPDIR/Foo.app"`))
+	removeStaged := `rm -rf "$APPDIR/.Foo.app.fleet-new" "$APPDIR/.Foo Helper.app.fleet-new"`
+	require.Contains(t, script, quit+" || { "+removeStaged+"; exit 1; }")
+	// Each app's move aside and swap.
+	require.Equal(t, 4, strings.Count(script, "\n\t"+removeStaged+"\n"))
 }
 
 // TestInstallScriptZipExtractStopsOnFailure runs a generated zip install script
@@ -506,7 +534,8 @@ func TestInstallScriptStopsWhenAppWontQuit(t *testing.T) {
 		artifact *brewArtifact
 		replace  string
 	}{
-		"app": {"zip", &brewArtifact{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}}, `cp -R`},
+		// The app is staged before the quit, so it's replaced once the staged copy is moved into place.
+		"app": {"zip", &brewArtifact{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}}, `mv /Applications//.Foo.app.fleet-new`},
 		"pkg": {"pkg", &brewArtifact{Pkg: []optjson.StringOr[*brewPkgChoices]{{String: "Foo-1.0.pkg"}}}, `installer -pkg`},
 	}
 
@@ -598,6 +627,10 @@ osascript() {
 				require.Contains(t, out, "Application 'com.example.Foo' did not quit.")
 				require.NotContains(t, out, installer.replace)
 				require.NotContains(t, out, "Relaunching application")
+				if name == "app" {
+					// Once before the copy, once after the failed quit.
+					require.Equal(t, 2, strings.Count(out, "rm -rf /Applications//.Foo.app.fleet-new"), out)
+				}
 			}
 		})
 	}
@@ -729,8 +762,9 @@ func TestCustomInstallScriptsStopWhenAppWontQuit(t *testing.T) {
 		"qgis-ltr-install.sh":       "quit_app_at_path force-kills the app if it won't close",
 	}
 	quitCall := regexp.MustCompile(`^\s*quit_\w+(\s|$)`)
-	// kicad-install.sh's abort_install relaunches the apps and exits 1.
-	stopsOnFailure := regexp.MustCompile(`\|\|\s*(exit(\s+[1-9][0-9]*)?|abort_install)\s*$`)
+	// kicad-install.sh's abort_install relaunches the apps and exits 1. The
+	// braced form removes the staged copy first.
+	stopsOnFailure := regexp.MustCompile(`\|\|\s*(\{.*;\s*)?(exit(\s+[1-9][0-9]*)?|abort_install)(;\s*\})?\s*$`)
 
 	paths, err := filepath.Glob("../../inputs/homebrew/scripts/*.sh")
 	require.NoError(t, err)
@@ -1391,7 +1425,11 @@ func TestWezTermScriptsQuitWithSIGTERM(t *testing.T) {
 		require.True(t, strings.HasSuffix(script, tail))
 		return script[:i+len(quitCall)] + marker + tail
 	}
-	install = cut(install, "\nquit_and_track_wezterm || exit 1\n", "echo 'Installing WezTerm.'\n", "\nrelaunch_application 'com.github.wez.wezterm' \"$APPDIR/WezTerm.app\"\n")
+	// The staged copy is made before the quit, so it's cut too.
+	staging := regexp.MustCompile(`(?s)\nrm -rf "\$APPDIR/\.WezTerm\.app\.fleet-new" \|\| exit 1\n.*?\nfi\n`)
+	require.Len(t, staging.FindAllString(install, -1), 1)
+	install = staging.ReplaceAllLiteralString(install, "\n")
+	install = cut(install, "\nquit_and_track_wezterm || { rm -rf \"$APPDIR/.WezTerm.app.fleet-new\"; exit 1; }\n", "echo 'Installing WezTerm.'\n", "\nrelaunch_application 'com.github.wez.wezterm' \"$APPDIR/WezTerm.app\"\n")
 	uninstall = cut(uninstall, "\nquit_wezterm || exit 1\n", "echo 'Removing WezTerm.'\n", "")
 
 	type result struct {
@@ -3753,4 +3791,85 @@ cp() {
 			}
 		})
 	}
+}
+
+// TestOfficeUninstallScriptsKeepSharedLicensingHelper checks that uninstalling
+// one Office app leaves the licensing helper that the other Office apps share,
+// and that uninstalling the last one removes it, binary included.
+func TestOfficeUninstallScriptsKeepSharedLicensingHelper(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not found")
+	}
+	apps := map[string]string{
+		"microsoft-excel-uninstall.sh":      "Microsoft Excel",
+		"microsoft-outlook-uninstall.sh":    "Microsoft Outlook",
+		"microsoft-powerpoint-uninstall.sh": "Microsoft PowerPoint",
+		"microsoft_word_uninstall.sh":       "Microsoft Word",
+	}
+	fn := regexp.MustCompile(`(?s)\nremove_office_licensing_helper\(\) \{\n.*?\n\}\n`)
+	licensing := regexp.MustCompile(`licensingV[23]\.helper|com\.microsoft\.pkg\.licensing`)
+	var helper string
+	for name, app := range apps {
+		b, err := os.ReadFile(filepath.Join("../../inputs/homebrew/scripts", name))
+		require.NoError(t, err)
+		script := string(b)
+		f := fn.FindString(script)
+		require.NotEmpty(t, f, name)
+		if helper == "" {
+			helper = f
+		}
+		require.Equal(t, helper, f, "%s has a different copy of remove_office_licensing_helper", name)
+		rest := strings.Replace(script, f, "", 1)
+		require.NotRegexp(t, licensing, rest, "%s removes the licensing helper outside remove_office_licensing_helper", name)
+		appRemoved := strings.Index(rest, "\nforget_pkg 'com.microsoft.package."+strings.ReplaceAll(app, " ", "_")+".app'\n")
+		require.Positive(t, appRemoved, name)
+		require.Greater(t, strings.Index(rest, "\nremove_office_licensing_helper\n"), appRemoved, "%s checks for other Office apps before removing its own", name)
+	}
+
+	const v3 = "com.microsoft.office.licensingV3.helper"
+	run := func(t *testing.T, installed ...string) (out string, helperLeft bool) {
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		require.NoError(t, err)
+		for _, app := range installed {
+			require.NoError(t, os.MkdirAll(filepath.Join(root, "Applications", app+".app"), 0o755))
+		}
+		helperPath := filepath.Join(root, "Library/PrivilegedHelperTools", v3)
+		require.NoError(t, os.MkdirAll(filepath.Dir(helperPath), 0o755))
+		require.NoError(t, os.WriteFile(helperPath, nil, 0o600))
+
+		body := strings.ReplaceAll(helper, `"/Applications/`, `"`+root+`/Applications/`)
+		body = strings.ReplaceAll(body, `"/Library/PrivilegedHelperTools/`, `"`+root+`/Library/PrivilegedHelperTools/`)
+		script := `remove_launchctl_service() { echo "remove_launchctl_service $1"; }
+remove_pkg_files() { echo "remove_pkg_files $1"; }
+forget_pkg() { echo "forget_pkg $1"; }
+` + removeSystemPathFunc + "\n" + body + "remove_office_licensing_helper\n"
+		b, err := exec.Command("bash", "-c", script).CombinedOutput()
+		require.NoError(t, err, string(b))
+		_, err = os.Stat(helperPath)
+		return string(b), err == nil
+	}
+
+	t.Run("another Office app installed", func(t *testing.T) {
+		out, left := run(t, "Microsoft Word")
+		require.True(t, left)
+		require.Contains(t, out, "Microsoft Word is still installed")
+		require.NotContains(t, out, "remove_launchctl_service")
+		require.NotContains(t, out, "forget_pkg")
+	})
+	t.Run("OneNote installed", func(t *testing.T) {
+		_, left := run(t, "Microsoft OneNote")
+		require.True(t, left)
+	})
+	t.Run("last Office app", func(t *testing.T) {
+		out, left := run(t)
+		require.False(t, left)
+		for _, want := range []string{
+			"remove_launchctl_service com.microsoft.office.licensingV2.helper",
+			"remove_launchctl_service " + v3,
+			"forget_pkg com.microsoft.pkg.licensing\n",
+			"forget_pkg com.microsoft.pkg.licensing.v3\n",
+		} {
+			require.Contains(t, out, want)
+		}
+	})
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/jmoiron/sqlx"
@@ -255,10 +256,10 @@ func testGetCertificateTemplateByID(t *testing.T, ds *Datastore) {
 				certificateTemplateID = uint(lastID) //nolint:gosec
 
 				_, err = ds.writer(ctx).ExecContext(ctx,
-					"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, name) VALUES (?, ?, ?, ?, ?)",
+					"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, name) VALUES (?, ?, ?, ?, ?)",
 					host.UUID,
 					certificateTemplateID,
-					"fleet-challenge",
+					encryptedFleetChallenge(t, ds, "fleet-challenge"),
 					fleet.CertificateTemplateDelivered,
 					certificateTemplate.Name,
 				)
@@ -332,10 +333,10 @@ func testGetCertificateTemplateByID(t *testing.T, ds *Datastore) {
 				certificateTemplateID = uint(lastID) //nolint:gosec
 
 				_, err = ds.writer(ctx).ExecContext(ctx,
-					"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, name) VALUES (?, ?, ?, ?, ?)",
+					"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, name) VALUES (?, ?, ?, ?, ?)",
 					host.UUID,
 					certificateTemplateID,
-					"challenge",
+					encryptedFleetChallenge(t, ds, "challenge"),
 					fleet.CertificateTemplateVerified,
 					certificateTemplate.Name,
 				)
@@ -1034,14 +1035,14 @@ func testGetHostCertificateTemplates(t *testing.T, ds *Datastore) {
 
 	// Set the installation status on the certificate templates
 	_, err = ds.writer(ctx).ExecContext(ctx,
-		"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-		h2.UUID, ct1.ID, "test-challenge", fleet.OSSettingsVerified, fleet.MDMOperationTypeInstall, ct1.Name,
+		"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+		h2.UUID, ct1.ID, encryptedFleetChallenge(t, ds, "test-challenge"), fleet.OSSettingsVerified, fleet.MDMOperationTypeInstall, ct1.Name,
 	)
 
 	require.NoError(t, err)
 	_, err = ds.writer(ctx).ExecContext(ctx,
-		"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, detail, operation_type, name) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		h2.UUID, ct2.ID, "test-challenge", fleet.OSSettingsFailed, "some error yooo", fleet.MDMOperationTypeInstall, ct2.Name,
+		"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, detail, operation_type, name) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		h2.UUID, ct2.ID, encryptedFleetChallenge(t, ds, "test-challenge"), fleet.OSSettingsFailed, "some error yooo", fleet.MDMOperationTypeInstall, ct2.Name,
 	)
 	require.NoError(t, err)
 
@@ -1049,8 +1050,8 @@ func testGetHostCertificateTemplates(t *testing.T, ds *Datastore) {
 	// rather than writing the row directly keeps this honest about what a retry actually leaves
 	// behind: an in-progress status carrying the failure detail and an incremented retry count.
 	_, err = ds.writer(ctx).ExecContext(ctx,
-		"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-		h2.UUID, ct3.ID, "test-challenge", fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, ct3.Name,
+		"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+		h2.UUID, ct3.ID, encryptedFleetChallenge(t, ds, "test-challenge"), fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, ct3.Name,
 	)
 	require.NoError(t, err)
 	require.NoError(t, ds.RetryHostCertificateTemplate(ctx, h2.UUID, ct3.ID, "Network error during SCEP enrollment"))
@@ -1162,7 +1163,6 @@ func testGetCertificateTemplateForHost(t *testing.T, ds *Datastore) {
 		{
 			HostUUID:              h1.UUID,
 			CertificateTemplateID: ct1.ID,
-			FleetChallenge:        ptr.String("challenge-123"),
 			Status:                fleet.CertificateTemplateDelivered,
 			OperationType:         fleet.MDMOperationTypeInstall,
 		},
@@ -1182,8 +1182,6 @@ func testGetCertificateTemplateForHost(t *testing.T, ds *Datastore) {
 
 				require.Equal(t, h1.UUID, result.HostUUID)
 				require.Equal(t, ct1.ID, result.CertificateTemplateID)
-				require.NotNil(t, result.FleetChallenge)
-				require.Equal(t, "challenge-123", *result.FleetChallenge)
 				require.NotNil(t, result.Status)
 				require.Equal(t, fleet.CertificateTemplateDelivered, *result.Status)
 				require.Equal(t, fleet.CAConfigAssetType(fleet.CATypeCustomSCEPProxy), result.CAType)
@@ -1200,7 +1198,6 @@ func testGetCertificateTemplateForHost(t *testing.T, ds *Datastore) {
 
 				require.Equal(t, h2.UUID, result.HostUUID)
 				require.Equal(t, ct2.ID, result.CertificateTemplateID)
-				require.Nil(t, result.FleetChallenge)
 				require.Nil(t, result.Status)
 				require.Equal(t, fleet.CAConfigAssetType(fleet.CATypeCustomSCEPProxy), result.CAType)
 				require.Equal(t, "Test SCEP CA", result.CAName)
@@ -1274,7 +1271,6 @@ func testGetHostCertificateTemplateRecord(t *testing.T, ds *Datastore) {
 		{
 			HostUUID:              h1.UUID,
 			CertificateTemplateID: ct1.ID,
-			FleetChallenge:        ptr.String("challenge-123"),
 			Status:                fleet.CertificateTemplateDelivered,
 			OperationType:         fleet.MDMOperationTypeInstall,
 			Name:                  "Template1",
@@ -1289,8 +1285,6 @@ func testGetHostCertificateTemplateRecord(t *testing.T, ds *Datastore) {
 
 		require.Equal(t, h1.UUID, result.HostUUID)
 		require.Equal(t, ct1.ID, result.CertificateTemplateID)
-		require.NotNil(t, result.FleetChallenge)
-		require.Equal(t, "challenge-123", *result.FleetChallenge)
 		require.Equal(t, fleet.CertificateTemplateDelivered, result.Status)
 		require.Equal(t, fleet.MDMOperationTypeInstall, result.OperationType)
 	})
@@ -1321,7 +1315,6 @@ func testGetHostCertificateTemplateRecord(t *testing.T, ds *Datastore) {
 			{
 				HostUUID:              h1.UUID,
 				CertificateTemplateID: ct2.ID,
-				FleetChallenge:        ptr.String("challenge-456"),
 				Status:                fleet.CertificateTemplateDelivered,
 				OperationType:         fleet.MDMOperationTypeInstall,
 				Name:                  "Template2",
@@ -1330,21 +1323,19 @@ func testGetHostCertificateTemplateRecord(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 
 		// Verify record exists
-		result, err := ds.GetHostCertificateTemplateRecord(ctx, h1.UUID, ct2.ID)
+		_, err = ds.GetHostCertificateTemplateRecord(ctx, h1.UUID, ct2.ID)
 		require.NoError(t, err)
-		require.Equal(t, "challenge-456", *result.FleetChallenge)
 
 		// Delete the parent certificate_template
 		err = ds.DeleteCertificateTemplate(ctx, ct2.ID)
 		require.NoError(t, err)
 
 		// Record should still be accessible
-		result, err = ds.GetHostCertificateTemplateRecord(ctx, h1.UUID, ct2.ID)
+		result, err := ds.GetHostCertificateTemplateRecord(ctx, h1.UUID, ct2.ID)
 		require.NoError(t, err)
 		require.NotNil(t, result)
 		require.Equal(t, h1.UUID, result.HostUUID)
 		require.Equal(t, ct2.ID, result.CertificateTemplateID)
-		require.Equal(t, "challenge-456", *result.FleetChallenge)
 		require.Equal(t, fleet.CertificateTemplateDelivered, result.Status)
 	})
 }
@@ -1456,7 +1447,7 @@ func testResendHostCertificateTemplate(t *testing.T, ds *Datastore) {
 		// Verify fields are populated before resend
 		record, err := ds.GetHostCertificateTemplateRecord(ctx, h1.UUID, ct1.ID)
 		require.NoError(t, err)
-		require.NotNil(t, record.FleetChallenge)
+		require.NotNil(t, hostCertificateTemplateFleetChallenge(t, ds, h1.UUID, ct1.ID))
 		require.NotNil(t, record.NotValidBefore)
 		require.NotNil(t, record.NotValidAfter)
 		require.NotNil(t, record.Serial)
@@ -1466,7 +1457,7 @@ func testResendHostCertificateTemplate(t *testing.T, ds *Datastore) {
 		// Verify challenge exists in challenges table
 		var challengeCount int
 		err = sqlx.GetContext(ctx, ds.reader(ctx), &challengeCount,
-			`SELECT COUNT(*) FROM challenges WHERE challenge = ?`, challenge)
+			`SELECT COUNT(*) FROM challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(challenge))
 		require.NoError(t, err)
 		require.Equal(t, 1, challengeCount)
 
@@ -1479,7 +1470,7 @@ func testResendHostCertificateTemplate(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		require.Equal(t, fleet.CertificateTemplatePending, updated.Status)
 		require.NotEqual(t, originalUUID, updated.UUID, "UUID should change after resend")
-		require.Nil(t, updated.FleetChallenge, "fleet_challenge should be cleared")
+		require.Nil(t, hostCertificateTemplateFleetChallenge(t, ds, h1.UUID, ct1.ID), "fleet_challenge should be cleared")
 		require.Nil(t, updated.NotValidBefore, "not_valid_before should be cleared")
 		require.Nil(t, updated.NotValidAfter, "not_valid_after should be cleared")
 		require.Nil(t, updated.Serial, "serial should be cleared")
@@ -1487,7 +1478,7 @@ func testResendHostCertificateTemplate(t *testing.T, ds *Datastore) {
 
 		// Verify the challenge row was deleted from the challenges table
 		err = sqlx.GetContext(ctx, ds.reader(ctx), &challengeCount,
-			`SELECT COUNT(*) FROM challenges WHERE challenge = ?`, challenge)
+			`SELECT COUNT(*) FROM challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(challenge))
 		require.NoError(t, err)
 		require.Equal(t, 0, challengeCount, "challenge should be deleted from challenges table")
 

@@ -187,7 +187,7 @@ func (c *openAIClient) promptWithSupportedReasoning(ctx context.Context, req Req
 			limits = cached.(openAIReasoningLimits)
 		}
 		body := c.buildRequest(req, limits)
-		resp, err := c.prompt(ctx, body)
+		resp, err := c.prompt(ctx, req, body)
 		rejected, ok := errors.AsType[*openAIReasoningRejected](err)
 		if !ok {
 			return resp, err
@@ -241,7 +241,7 @@ func (c *openAIClient) buildRequest(req Request, limits openAIReasoningLimits) o
 	body := openAIRequest{
 		Model:           req.Model,
 		Instructions:    strings.Join(instructions, "\n\n"),
-		Input:           req.Prompt + jsonPromptSuffix,
+		Input:           promptText(req),
 		MaxOutputTokens: maxTokens,
 		Store:           false,
 	}
@@ -273,7 +273,7 @@ type openAIReasoningRejected struct {
 
 func (e *openAIReasoningRejected) Error() string { return e.err.Error() }
 
-func (c *openAIClient) prompt(ctx context.Context, body openAIRequest) (*Response, error) {
+func (c *openAIClient) prompt(ctx context.Context, req Request, body openAIRequest) (*Response, error) {
 	resp, err := send(ctx, c.httpClient, http.MethodPost, c.baseURL+"/v1/responses", body, c.headers())
 	if err != nil {
 		return nil, err
@@ -304,19 +304,12 @@ func (c *openAIClient) prompt(ctx context.Context, body openAIRequest) (*Respons
 			}
 		}
 	}
-	parsed, ok := extractJSON(text.String())
-	if !ok {
-		return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
-	}
-	return &Response{
-		JSON: parsed,
-		Usage: Usage{
-			InputTokens:      answer.Usage.InputTokens,
-			OutputTokens:     answer.Usage.OutputTokens,
-			CacheReadTokens:  answer.Usage.InputTokensDetails.CachedTokens,
-			CacheWriteTokens: answer.Usage.InputTokensDetails.CacheWriteTokens,
-		},
-	}, nil
+	return answerFrom(req, text.String(), Usage{
+		InputTokens:      answer.Usage.InputTokens,
+		OutputTokens:     answer.Usage.OutputTokens,
+		CacheReadTokens:  answer.Usage.InputTokensDetails.CachedTokens,
+		CacheWriteTokens: answer.Usage.InputTokensDetails.CacheWriteTokens,
+	}, resp.statusCode)
 }
 
 type openAIErrorBody struct {
