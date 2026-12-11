@@ -7,7 +7,6 @@ The API endpoints in this document are only used when contributing to Fleet. The
 If you see an endpoint documented here that you'd like to use, please [file a feature request](https://github.com/fleetdm/fleet/issues/new/choose) to bring it into the stable API.
 
 - [Authentication](#authentication)
-- [Packs](#packs)
 - [Mobile device management (MDM)](#mobile-device-management-mdm)
 - [Get or apply configuration files](#get-or-apply-configuration-files)
 - [Live report](#live-report)
@@ -19,6 +18,8 @@ If you see an endpoint documented here that you'd like to use, please [file a fe
 - [Software](#software)
 - [Certificates](#certificates)
 - [Users](#users)
+- [Organization logo](#organization-logo)
+- [Calendar webhook](#calendar-webhook)
 - [Conditional access](#conditional-access)
 - [Host identity](#host-identity)
 
@@ -38,516 +39,6 @@ If you see an endpoint documented here that you'd like to use, please [file a fe
 See [the Log in endpoint](https://fleetdm.com/docs/rest-api/rest-api#log-in) for the current
 successful response format.
 
-## Packs
-
-Reports in Fleet is the best practice for collecting data from hosts. To learn how to add reports, [check out the docs here](https://fleetdm.com/docs/using-fleet/fleet-ui#schedule-a-query).
-
-The API routes to control packs are supported for backwards compatibility.
-
-- [Create pack](#create-pack)
-- [Modify pack](#modify-pack)
-- [Get pack](#get-pack)
-- [List packs](#list-packs)
-- [Delete pack](#delete-pack)
-- [Delete pack by ID](#delete-pack-by-id)
-- [Get scheduled queries in a pack](#get-scheduled-queries-in-a-pack)
-- [Add scheduled query to a pack](#add-scheduled-query-to-a-pack)
-- [Get scheduled query](#get-scheduled-query)
-- [Modify scheduled query](#modify-scheduled-query)
-- [Delete scheduled query](#delete-scheduled-query)
-
-### Create pack
-
-`POST /api/v1/fleet/packs`
-
-#### Parameters
-
-| Name        | Type   | In   | Description                                                             |
-| ----------- | ------ | ---- | ----------------------------------------------------------------------- |
-| name        | string | body | **Required**. The pack's name.                                          |
-| description | string | body | The pack's description.                                                 |
-| host_ids    | list   | body | A list containing the targeted host IDs.                                |
-| label_ids   | list   | body | A list containing the targeted label's IDs.                             |
-| fleet_ids    | list   | body | _Available in Fleet Premium_ A list containing the targeted fleets' IDs. |
-
-#### Example
-
-`POST /api/v1/fleet/packs`
-
-##### Request query parameters
-
-```json
-{
-  "description": "Collects osquery data.",
-  "host_ids": [],
-  "label_ids": [6],
-  "name": "query_pack_1"
-}
-```
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "pack": {
-    "created_at": "0001-01-01T00:00:00Z",
-    "updated_at": "0001-01-01T00:00:00Z",
-    "id": 17,
-    "name": "query_pack_1",
-    "description": "Collects osquery data.",
-    "query_count": 0,
-    "total_hosts_count": 223,
-    "host_ids": [],
-    "label_ids": [
-      6
-    ],
-    "team_ids": [],
-    "fleet_ids": []
-  }
-}
-```
-
-### Modify pack
-
-`PATCH /api/v1/fleet/packs/{id}`
-
-#### Parameters
-
-| Name        | Type    | In   | Description                                                             |
-| ----------- | ------- | ---- | ----------------------------------------------------------------------- |
-| id          | integer | path | **Required.** The pack's id.                                            |
-| name        | string  | body | The pack's name.                                                        |
-| description | string  | body | The pack's description.                                                 |
-| host_ids    | list    | body | A list containing the targeted host IDs.                                |
-| label_ids   | list    | body | A list containing the targeted label's IDs.                             |
-| fleet_ids    | list    | body | _Available in Fleet Premium_ A list containing the targeted fleets' IDs. |
-
-#### Example
-
-`PATCH /api/v1/fleet/packs/{id}`
-
-##### Request query parameters
-
-```json
-{
-  "description": "MacOS hosts are targeted",
-  "host_ids": [],
-  "label_ids": [7]
-}
-```
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "pack": {
-    "created_at": "2021-01-25T22:32:45Z",
-    "updated_at": "2021-01-25T22:32:45Z",
-    "id": 17,
-    "name": "Title2",
-    "description": "MacOS hosts are targeted",
-    "query_count": 0,
-    "total_hosts_count": 110,
-    "host_ids": [],
-    "label_ids": [
-      7
-    ],
-    "team_ids": [],
-    "fleet_ids": []
-  }
-}
-```
-
-### Get pack
-
-`GET /api/v1/fleet/packs/{id}`
-
-#### Parameters
-
-| Name | Type    | In   | Description                  |
-| ---- | ------- | ---- | ---------------------------- |
-| id   | integer | path | **Required.** The pack's id. |
-
-#### Example
-
-`GET /api/v1/fleet/packs/17`
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "pack": {
-    "created_at": "2021-01-25T22:32:45Z",
-    "updated_at": "2021-01-25T22:32:45Z",
-    "id": 17,
-    "name": "Title2",
-    "description": "MacOS hosts are targeted",
-    "disabled": false,
-    "type": null,
-    "query_count": 0,
-    "total_hosts_count": 110,
-    "host_ids": [],
-    "label_ids": [
-      7
-    ],
-    "team_ids": [],
-    "fleet_ids": []
-  }
-}
-```
-
-### List packs
-
-`GET /api/v1/fleet/packs`
-
-#### Parameters
-
-| Name            | Type   | In    | Description                                                                                                                   |
-| --------------- | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------- |
-| order_key       | string | query | What to order results by. Can be any column in the packs table.                                                               |
-| order_direction | string | query | **Requires `order_key`**. The direction of the order given the order key. Options include `asc` and `desc`. Default is `asc`. |
-
-#### Example
-
-`GET /api/v1/fleet/packs`
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "packs": [
-    {
-      "created_at": "2021-01-05T21:13:04Z",
-      "updated_at": "2021-01-07T19:12:54Z",
-      "id": 1,
-      "name": "pack_number_one",
-      "description": "This pack has a description",
-      "disabled": true,
-      "query_count": 1,
-      "total_hosts_count": 53,
-      "host_ids": [],
-      "label_ids": [
-        8
-      ],
-      "team_ids": [],
-      "fleet_ids": []
-    },
-    {
-      "created_at": "2021-01-19T17:08:31Z",
-      "updated_at": "2021-01-19T17:08:31Z",
-      "id": 2,
-      "name": "query_pack_2",
-      "query_count": 5,
-      "total_hosts_count": 223,
-      "host_ids": [],
-      "label_ids": [
-        6
-      ],
-      "team_ids": [],
-      "fleet_ids": []
-    }
-  ]
-}
-```
-
-### Delete pack
-
-Delete pack by name.
-
-`DELETE /api/v1/fleet/packs/{name}`
-
-#### Parameters
-
-| Name | Type   | In   | Description                    |
-| ---- | ------ | ---- | ------------------------------ |
-| name | string | path | **Required.** The pack's name. |
-
-#### Example
-
-`DELETE /api/v1/fleet/packs/pack_number_one`
-
-##### Default response
-
-`Status: 200`
-
-
-### Delete pack by ID
-
-`DELETE /api/v1/fleet/packs/id/{id}`
-
-#### Parameters
-
-| Name | Type    | In   | Description                  |
-| ---- | ------- | ---- | ---------------------------- |
-| id   | integer | path | **Required.** The pack's ID. |
-
-#### Example
-
-`DELETE /api/v1/fleet/packs/id/1`
-
-##### Default response
-
-`Status: 200`
-
-
-### Get scheduled queries in a pack
-
-`GET /api/v1/fleet/packs/{id}/scheduled`
-
-#### Parameters
-
-| Name | Type    | In   | Description                  |
-| ---- | ------- | ---- | ---------------------------- |
-| id   | integer | path | **Required.** The pack's ID. |
-
-#### Example
-
-`GET /api/v1/fleet/packs/1/scheduled`
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "scheduled": [
-    {
-      "created_at": "0001-01-01T00:00:00Z",
-      "updated_at": "0001-01-01T00:00:00Z",
-      "id": 49,
-      "pack_id": 15,
-      "name": "new_query",
-      "query_id": 289,
-      "query_name": "new_query",
-      "query": "SELECT * FROM osquery_info",
-      "interval": 456,
-      "snapshot": false,
-      "removed": true,
-      "platform": "windows",
-      "version": "4.6.0",
-      "shard": null,
-      "denylist": null
-    },
-    {
-      "created_at": "0001-01-01T00:00:00Z",
-      "updated_at": "0001-01-01T00:00:00Z",
-      "id": 50,
-      "pack_id": 15,
-      "name": "new_title_for_my_query",
-      "query_id": 288,
-      "query_name": "new_title_for_my_query",
-      "query": "SELECT * FROM osquery_info",
-      "interval": 677,
-      "snapshot": true,
-      "removed": false,
-      "platform": "windows",
-      "version": "4.6.0",
-      "shard": null,
-      "denylist": null
-    },
-    {
-      "created_at": "0001-01-01T00:00:00Z",
-      "updated_at": "0001-01-01T00:00:00Z",
-      "id": 51,
-      "pack_id": 15,
-      "name": "osquery_info",
-      "query_id": 22,
-      "query_name": "osquery_info",
-      "query": "SELECT i.*, p.resident_size, p.user_time, p.system_time, time.minutes AS counter FROM osquery_info i, processes p, time WHERE p.pid = i.pid;",
-      "interval": 6667,
-      "snapshot": true,
-      "removed": false,
-      "platform": "windows",
-      "version": "4.6.0",
-      "shard": null,
-      "denylist": null
-    }
-  ]
-}
-```
-
-### Add scheduled query to a pack
-
-`POST /api/v1/fleet/schedule`
-
-#### Parameters
-
-| Name     | Type    | In   | Description                                                                                                   |
-| -------- | ------- | ---- | ------------------------------------------------------------------------------------------------------------- |
-| pack_id  | integer | body | **Required.** The pack's ID.                                                                                  |
-| query_id | integer | body | **Required.** The query's ID.                                                                                 |
-| interval | integer | body | **Required.** The amount of time, in seconds, the query waits before running.                                 |
-| snapshot | boolean | body | **Required.** Whether the queries logs show everything in its current state.                                  |
-| removed  | boolean | body | **Required.** Whether "removed" actions should be logged.                                                     |
-| platform | string  | body | The computer platform where this query will run (other platforms ignored). Empty value runs on all platforms. |
-| shard    | integer | body | Restrict this query to a percentage (1-100) of target hosts.                                                  |
-| version  | string  | body | The minimum required osqueryd version installed on a host.                                                    |
-
-#### Example
-
-`POST /api/v1/fleet/schedule`
-
-#### Request body
-
-```json
-{
-  "interval": 120,
-  "pack_id": 15,
-  "query_id": 23,
-  "removed": true,
-  "shard": null,
-  "snapshot": false,
-  "version": "4.5.0",
-  "platform": "windows"
-}
-```
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "scheduled": {
-    "created_at": "0001-01-01T00:00:00Z",
-    "updated_at": "0001-01-01T00:00:00Z",
-    "id": 56,
-    "pack_id": 17,
-    "name": "osquery_events",
-    "query_id": 23,
-    "query_name": "osquery_events",
-    "query": "SELECT name, publisher, type, subscriptions, events, active FROM osquery_events;",
-    "interval": 120,
-    "snapshot": false,
-    "removed": true,
-    "platform": "windows",
-    "version": "4.5.0",
-    "shard": 10
-  }
-}
-```
-
-### Get scheduled query
-
-`GET /api/v1/fleet/schedule/{id}`
-
-#### Parameters
-
-| Name | Type    | In   | Description                             |
-| ---- | ------- | ---- | --------------------------------------- |
-| id   | integer | path | **Required.** The scheduled query's ID. |
-
-#### Example
-
-`GET /api/v1/fleet/schedule/56`
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "scheduled": {
-    "created_at": "0001-01-01T00:00:00Z",
-    "updated_at": "0001-01-01T00:00:00Z",
-    "id": 56,
-    "pack_id": 17,
-    "name": "osquery_events",
-    "query_id": 23,
-    "query_name": "osquery_events",
-    "query": "SELECT name, publisher, type, subscriptions, events, active FROM osquery_events;",
-    "interval": 120,
-    "snapshot": false,
-    "removed": true,
-    "platform": "windows",
-    "version": "4.5.0",
-    "shard": 10,
-    "denylist": null
-  }
-}
-```
-
-### Modify scheduled query
-
-`PATCH /api/v1/fleet/schedule/{id}`
-
-#### Parameters
-
-| Name     | Type    | In   | Description                                                                                                   |
-| -------- | ------- | ---- | ------------------------------------------------------------------------------------------------------------- |
-| id       | integer | path | **Required.** The scheduled query's ID.                                                                       |
-| interval | integer | body | The amount of time, in seconds, the query waits before running.                                               |
-| snapshot | boolean | body | Whether the queries logs show everything in its current state.                                                |
-| removed  | boolean | body | Whether "removed" actions should be logged.                                                                   |
-| platform | string  | body | The computer platform where this query will run (other platforms ignored). Empty value runs on all platforms. |
-| shard    | integer | body | Restrict this query to a percentage (1-100) of target hosts.                                                  |
-| version  | string  | body | The minimum required osqueryd version installed on a host.                                                    |
-
-#### Example
-
-`PATCH /api/v1/fleet/schedule/56`
-
-#### Request body
-
-```json
-{
-  "platform": ""
-}
-```
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "scheduled": {
-    "created_at": "2021-01-28T19:40:04Z",
-    "updated_at": "2021-01-28T19:40:04Z",
-    "id": 56,
-    "pack_id": 17,
-    "name": "osquery_events",
-    "query_id": 23,
-    "query_name": "osquery_events",
-    "query": "SELECT name, publisher, type, subscriptions, events, active FROM osquery_events;",
-    "interval": 120,
-    "snapshot": false,
-    "removed": true,
-    "platform": "",
-    "version": "4.5.0",
-    "shard": 10
-  }
-}
-```
-
-### Delete scheduled query
-
-`DELETE /api/v1/fleet/schedule/{id}`
-
-#### Parameters
-
-| Name | Type    | In   | Description                             |
-| ---- | ------- | ---- | --------------------------------------- |
-| id   | integer | path | **Required.** The scheduled query's ID. |
-
-#### Example
-
-`DELETE /api/v1/fleet/schedule/56`
-
-##### Default response
-
-`Status: 200`
-
----
-
 ## Mobile device management (MDM)
 
 > Only Fleet MDM specific endpoints are located within the root /mdm/ path.
@@ -563,27 +54,22 @@ The MDM endpoints exist to support the related command-line interface sub-comman
 - [Update AB token's fleets](#update-ab-tokens-fleets)
 - [Renew AB token](#renew-ab-token)
 - [Delete AB token](#delete-ab-token)
-- [Add VPP token](#add-VPP-token)
-- [Update VPP token's fleets](#update-vpp-tokens-fleets)
 - [Renew VPP token](#renew-vpp-token)
 - [Delete VPP token](#delete-vpp-token)
 - [Batch-apply MDM custom settings](#batch-apply-mdm-custom-settings)
+- [Batch-apply Apple asset declarations](#batch-apply-apple-asset-declarations)
 - [Batch-apply packages](#batch-apply-packages)
-- [Batch-apply App Store apps](#batch-apply-app-store-apps)
 - [Get token to download package](#get-token-to-download-package)
 - [Download package using a token](#download-package-using-a-token)
 - [Initiate SSO during DEP enrollment](#initiate-sso-during-dep-enrollment)
 - [Complete SSO during DEP enrollment](#complete-sso-during-dep-enrollment)
 - [Rotate automatic enrollment token](#rotate-automatic-enrollment-token)
 - [Over the air enrollment](#over-the-air-enrollment)
-- [Preassign profiles to devices](#preassign-profiles-to-devices)
-- [Match preassigned profiles](#match-preassigned-profiles)
 - [Get FileVault statistics](#get-filevault-statistics)
 - [Get host's DEP assignment](#get-hosts-dep-assignment)
 - [SCEP proxy](#scep-proxy)
 - [Get Android Enterprise signup URL](#get-android-enterprise-signup-url)
 - [Connect Android Enterprise](#connect-android-enterprise)
-- [Get Android enrollment token](#get-android-enrollment-token)
 - [Create Android enrollment token](#create-android-enrollment-token)
 - [Get Android Enterprise server-sent event](#get-android-enterprise-server-sent-event)
 - [Android Enterprise PubSub push endpoint](#android-enterprise-pubsub-push-endpoint)
@@ -690,7 +176,7 @@ Content-Type: multipart/form-data; boundary=------------------------f02md47480un
 
 ```http
 --------------------------f02md47480und42y
-Content-Disposition: form-data; name="token"; filename="server_token_abm.p7m"
+Content-Disposition: form-data; name="token"; filename="server_token_ab.p7m"
 Content-Type: application/octet-stream
 
 <TOKEN_DATA>
@@ -717,9 +203,10 @@ Content-Type: application/octet-stream
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
+    "tvos_fleet": null,
     "byod_fleet": null
   },
-  "abm_token": {
+  "ab_token": {
     "id": 1,
     "apple_id": "apple@example.com",
     "org_name": "Fleet Device Management Inc.",
@@ -732,11 +219,8 @@ Content-Type: application/octet-stream
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
-    "byod_fleet": null,
-    "macos_team": null,
-    "ios_team": null,
-    "ipados_team": null,
-    "byod_team": null
+    "tvos_fleet": null,
+    "byod_fleet": null
   }
 }
 ```
@@ -789,6 +273,7 @@ None.
 | macos_fleet_id | integer | body | macOS hosts are automatically added to this fleet when they appear in Apple Business. If not specified, defaults to "Unassigned". |
 | ios_fleet_id | integer | body | iOS hosts are automatically added to this fleet when they appear in Apple Business. If not specified, defaults to "Unassigned". |
 | ipados_fleet_id | integer | body | iPadOS hosts are automatically added to this fleet when they appear in Apple Business. If not specified, defaults to "Unassigned". |
+| tvos_fleet_id | integer | body | tvOS hosts (Apple TVs) are automatically added to this fleet when they appear in Apple Business. If not specified, defaults to "Unassigned". |
 | byod_fleet_id | integer | body | iOS/iPadOS BYOD hosts enrolling via Account-driven User Enrollment are automatically added to this fleet. If not specified, defaults to "Unassigned". |
 
 #### Example
@@ -802,6 +287,7 @@ None.
   "macos_fleet_id": 1,
   "ios_fleet_id": 2,
   "ipados_fleet_id": 3,
+  "tvos_fleet_id": 5,
   "byod_fleet_id": 4
 }
 ```
@@ -825,9 +311,10 @@ None.
     "macos_fleet": 1,
     "ios_fleet": 2,
     "ipados_fleet": 3,
+    "tvos_fleet": 5,
     "byod_fleet": 3
   },
-  "abm_token": {
+  "ab_token": {
     "id": 1,
     "apple_id": "apple@example.com",
     "org_name": "Fleet Device Management Inc.",
@@ -840,10 +327,7 @@ None.
     "macos_fleet": 1,
     "ios_fleet": 2,
     "ipados_fleet": 3,
-    "macos_team": 1,
-    "ios_team": 2,
-    "ipados_team": 3,
-    "byod_team": 3
+    "byod_fleet": 3
   }
 }
 ```
@@ -859,10 +343,19 @@ Fleet uses the default AB token to verify Managed Apple Account sign-in on hosts
 | Name | Type | In | Description |
 | ---- | ---- | -- | ----------- |
 | id | integer | path | *Required* The AB token's ID |
+| default | boolean | body | *Required* Set to `true` to make this token the default. Set to `false` to clear the default from this token. You can't clear it when this is the only AB token. |
 
 #### Example
 
 `PATCH /api/v1/fleet/ab_tokens/2/default`
+
+##### Request body
+
+```json
+{
+  "default": true
+}
+```
 
 ##### Default response
 
@@ -883,9 +376,10 @@ Fleet uses the default AB token to verify Managed Apple Account sign-in on hosts
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
+    "tvos_fleet": null,
     "byod_fleet": null
   },
-  "abm_token": {
+  "ab_token": {
     "id": 2,
     "apple_id": "apple@example.com",
     "org_name": "Fleet Device Management Inc.",
@@ -898,10 +392,7 @@ Fleet uses the default AB token to verify Managed Apple Account sign-in on hosts
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
-    "macos_team": null,
-    "ios_team": null,
-    "ipados_team": null,
-    "byod_team": null
+    "byod_fleet": null
   }
 }
 ```
@@ -915,6 +406,7 @@ Fleet uses the default AB token to verify Managed Apple Account sign-in on hosts
 | Name | Type | In | Description |
 | ---- | ---- | -- | ----------- |
 | id | integer | path | *Required* The AB token's ID |
+| token | file | form | *Required* The file containing the renewed token (.p7m) from Apple Business |
 
 #### Example
 
@@ -931,7 +423,7 @@ Content-Type: multipart/form-data; boundary=------------------------f02md47480un
 
 ```http
 --------------------------f02md47480und42y
-Content-Disposition: form-data; name="token"; filename="server_token_abm.p7m"
+Content-Disposition: form-data; name="token"; filename="server_token_ab.p7m"
 Content-Type: application/octet-stream
 
 <TOKEN_DATA>
@@ -958,9 +450,10 @@ Content-Type: application/octet-stream
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
+    "tvos_fleet": null,
     "byod_fleet": null
   },
-  "abm_token": {
+  "ab_token": {
     "id": 1,
     "apple_id": "apple@example.com",
     "org_name": "Fleet Device Management Inc.",
@@ -973,10 +466,7 @@ Content-Type: application/octet-stream
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
-    "macos_team": null,
-    "ios_team": null,
-    "ipados_team": null,
-    "byod_team": null
+    "byod_fleet": null
   }
 }
 ```
@@ -999,118 +489,6 @@ Content-Type: application/octet-stream
 
 `Status: 204`
 
-### Add VPP token
-
-`POST /api/v1/fleet/vpp_tokens`
-
-#### Parameters
-
-| Name | Type | In | Description |
-| ---- | ---- | -- | ----------- |
-| token | file | form | *Required* The file containing the content token (.vpptoken) from Apple Business |
-
-#### Example
-
-`POST /api/v1/fleet/vpp_tokens`
-
-##### Request header
-
-```http
-Content-Length: 850
-Content-Type: multipart/form-data; boundary=------------------------f02md47480und42y
-```
-
-##### Request body
-
-```http
---------------------------f02md47480und42y
-Content-Disposition: form-data; name="token"; filename="sToken_for_Acme.vpptoken"
-Content-Type: application/octet-stream
-<TOKEN_DATA>
---------------------------f02md47480und42y
-```
-
-##### Default response
-
-`Status: 200`
-
-```json
-"vpp_token": {
-  "id": 1,
-  "org_name": "Fleet Device Management Inc.",
-  "location": "https://example.com/mdm/apple/mdm",
-  "renew_date": "2024-10-20T00:00:00Z",
-  "terms_expired": false,
-  "teams": null,
-  "fleets": null
-}
-```
-
-### Update VPP token's fleets
-
-`PATCH /api/v1/fleet/vpp_tokens/:id/fleets`
-
-#### Parameters
-
-| Name | Type | In | Description |
-| ---- | ---- | -- | ----------- |
-| id | integer | path | *Required* The VPP token's ID |
-| fleet_ids | list | body | If you choose specific fleets, App Store apps in this VPP account will only be available to install on hosts in these fleets. If not specified, defaults to all fleets. |
-
-#### Example
-
-`PATCH /api/v1/fleet/vpp_tokens/1/fleets`
-
-##### Request body
-
-```json
-{
-  "fleet_ids": [1, 2, 3]
-}
-```
-
-##### Default response
-
-`Status: 200`
-
-```json
-"vpp_token": {
-  "id": 1,
-  "org_name": "Fleet Device Management Inc.",
-  "location": "https://example.com/mdm/apple/mdm",
-  "renew_date": "2024-10-20T00:00:00Z",
-  "terms_expired": false,
-  "teams": [
-    {
-      "team_id": 1,
-      "name": "Team 1"
-    },
-    {
-      "team_id": 2,
-      "name": "Team 2"
-    },
-    {
-      "team_id": 2,
-      "name": "Team 3"
-    },
-  ],
-  "fleets": [
-    {
-      "fleet_id": 1,
-      "name": "Team 1"
-    },
-    {
-      "fleet_id": 2,
-      "name": "Team 2"
-    },
-    {
-      "fleet_id": 2,
-      "name": "Team 3"
-    },
-  ]
-}
-```
-
 ### Renew VPP token
 
 `PATCH /api/v1/fleet/vpp_tokens/:id/renew`
@@ -1120,6 +498,7 @@ Content-Type: application/octet-stream
 | Name | Type | In | Description |
 | ---- | ---- | -- | ----------- |
 | id | integer | path | *Required* The VPP token's ID |
+| token | file | form | *Required* The renewed content token (.vpptoken) file downloaded from Apple Business |
 
 ##### Request header
 
@@ -1150,8 +529,8 @@ Content-Type: application/octet-stream
   "org_name": "Fleet Device Management Inc.",
   "location": "https://example.com/mdm/apple/mdm",
   "renew_date": "2025-10-20T00:00:00Z",
+  "created_at": "2023-10-20T14:02:11Z",
   "terms_expired": false,
-  "teams": [1, 2, 3],
   "fleets": [1, 2, 3]
 }
 ```
@@ -1182,10 +561,12 @@ Content-Type: application/octet-stream
 
 | Name      | Type   | In    | Description                                                                                                                       |
 | --------- | ------ | ----- | --------------------------------------------------------------------------------------------------------------------------------- |
-| team_id   | number | query | _Available in Fleet Premium_ The fleet ID to apply the custom settings to. Only one of `team_name`/`team_id` can be provided.          |
-| team_name | string | query | _Available in Fleet Premium_ The name of the fleet to apply the custom settings to. Only one of `team_name`/`team_id` can be provided. |
+| fleet_id   | number | query | _Available in Fleet Premium_ The fleet ID to apply the custom settings to. Only one of `fleet_name`/`fleet_id` can be provided.          |
+| fleet_name | string | query | _Available in Fleet Premium_ The name of the fleet to apply the custom settings to. Only one of `fleet_name`/`fleet_id` can be provided. |
 | dry_run   | bool   | query | Validate the provided profiles and return any validation errors, but do not apply the changes.                                    |
 | no_cache  | bool   | query | Do not use the cached version of Fleet's configuration. This parameter should only be used when the configuration was updated less than 1 second ago. |
+| assume_enabled | bool | query | Only applies when `dry_run` is `true`. Validate the profiles as if Windows MDM is turned on (`true`) or off (`false`), instead of using the current setting. `fleetctl gitops --dry-run` sends this so profiles are validated against the Windows MDM setting in the YAML files. |
+| assume_profile_validation | bool | query | Only applies when `dry_run` is `true`. Validate the profiles as if `mdm.enable_profile_validation` is `true` or `false`, instead of using the current setting. `fleetctl gitops --dry-run` sends the incoming value from the YAML file. |
 | profiles  | json   | body  | An array of objects, consisting of a `profile` base64-encoded .mobileconfig or JSON for macOS and XML (Windows) file, `labels_include_all`, `labels_include_any`, or `labels_exclude_any` array of strings (label names), and `name` display name (for Windows configuration profiles and macOS declaration profiles). |
 
 
@@ -1198,6 +579,50 @@ If no fleet (id or name) is provided, the profiles are applied for all hosts (fo
 ##### Default response
 
 `204`
+
+### Batch-apply Apple asset declarations
+
+_Available in Fleet Premium_
+
+Replace a fleet's Apple asset declarations with the provided list. `fleetctl gitops` uses this endpoint to apply the `assets` in the YAML file.
+
+> This endpoint accepts a maximum request body size of 25MiB.
+
+`POST /api/v1/fleet/assets/batch`
+
+#### Parameters
+
+| Name       | Type    | In    | Description                                                                                                                       |
+| ---------- | ------- | ----- | --------------------------------------------------------------------------------------------------------------------------------- |
+| fleet_id   | integer | query | The fleet ID to apply the assets to. Only one of `fleet_id` or `fleet_name` can be included in the request. |
+| fleet_name | string  | query | The name of the fleet to apply the assets to. Only one of `fleet_id` or `fleet_name` can be included in the request. |
+| dry_run    | boolean | query | Validate the provided assets and return any validation errors, but do not apply the changes. Assets that reference a `$FLEET_SECRET_` variable aren't validated. |
+| assets     | array   | body  | An array of objects. Each object has a `name` (the asset's name) and `contents` (the Base64-encoded JSON asset declaration). |
+
+If neither `fleet_id` nor `fleet_name` is provided, the assets are applied to "Unassigned" hosts.
+
+Fleet matches assets by the `Identifier` in their contents. Existing assets with the same identifier are updated, new ones are added, and existing assets that aren't in the list are deleted. Each `name` and each identifier must be unique in the request, and an existing asset's `Type` can't be changed. An empty list deletes all of the fleet's assets. If a configuration profile references an asset that would be deleted, the request fails.
+
+#### Example
+
+`POST /api/v1/fleet/assets/batch?fleet_id=1`
+
+##### Request body
+
+```json
+{
+  "assets": [
+    {
+      "name": "my-asset",
+      "contents": "eyJUeXBlIjoiY29tLmFwcGxlLmFzc2V0LmRhdGEiLC..."
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 204`
 
 ### Initiate SSO for IdP authentication during macOS, Windows or Linux setup
 
@@ -1214,6 +639,7 @@ A successful response contains an HTTP cookie `__Host-FLEETSSOSESSIONID` that ne
 | initiator | string | body | Used to differentiate between account driven enrollment and DEP or other flows for SSO callback purposes. The callback will use the Account Driven Enrollment behavior if `account_driven_enroll` is passed as the value of this parameter. Use `setup_experience` to initiate a web-based SSO login outside of the DEP flow. |
 | user_identifier | string | body | Passed by Apple for account-driven enrollment.
 | host_uuid | string | body | The hardware UUID of the device to enroll when using the `setup_experience` value for `initiator`.
+| deviceinfo | string | body | **Required** when `initiator` is `mdm_sso`, which the Fleet UI sends for automatic enrollment (ADE) end user authentication. The base64-encoded `x-apple-aspen-deviceinfo` value that Setup Assistant sent with the enrollment web view request. Fleet verifies Apple's signature on it and binds the enrollment to that device. |
 
 #### Example
 
@@ -1229,7 +655,7 @@ A successful response contains an HTTP cookie `__Host-FLEETSSOSESSIONID` that ne
 
 Example response cookie in the HTTP `Set-Cookie` header:
 ```
-Set-Cookie: __Host-FLEETSSOSESSIONID=slI727JZ+j0FvyBRLyD/gri1rxtwpaZT; Path=/; Max-Age=900; HttpOnly; Secure
+Set-Cookie: __Host-FLEETSSOSESSIONID=slI727JZ+j0FvyBRLyD/gri1rxtwpaZT; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=None
 ```
 
 `Max-Age` matches `auth.sso_session_validity_period`, which defaults to 15 minutes.
@@ -1358,6 +784,8 @@ This endpoint handles over the air (OTA) MDM enrollments
 | Name                | Type   | In   | Description                                                                                                                                                                                                                                                                                        |
 | ------------------- | ------ | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | enroll_secret       | string | url  | **Required** Assigns the host to a fleet with a matching enroll secret                                                                                                                                                                                                                |
+| idp_session         | string | url  | The identity provider (IdP) session ID from end user authentication on the `/enroll` page. **Required** when end user authentication is turned on for the fleet that matches `enroll_secret`. Fleet links the host to the end user's IdP account. Only used when the device response is signed by Fleet's SCEP certificate (second phase). |
+| byod                | string | url  | Set to `true` or `1` when the end user chose a personal (BYOD) device on the `/enroll` page. Fleet records the host as a personal enrollment and leaves out the device lock and erase access rights from the enrollment profile. Only used when the device response is signed by Fleet's SCEP certificate (second phase). |
 | XML device response | XML    | body | **Required**. The XML response from the device. See [Apple configuration profile documentation](https://developer.apple.com/library/archive/documentation/NetworkingInternet/Conceptual/iPhoneOTAConfiguration/ConfigurationProfileExamples/ConfigurationProfileExamples.html#//apple_ref/doc/uid/TP40009505-CH4-SW7) for examples. |
 
 > Note: enroll secrets can contain special characters. Ensure any special characters are [properly escaped](https://developer.mozilla.org/en-US/docs/Glossary/Percent-encoding).
@@ -1374,46 +802,6 @@ Per [the spec](https://developer.apple.com/library/archive/documentation/Network
 
 - If the body is signed with a certificate that can be validated by our root SCEP certificate, it returns an enrollment profile.
 - Otherwise, it returns a SCEP payload.
-
-### Preassign profiles to devices
-
-> The Puppet module API endpoints are deprecated as of Fleet 4.66. They are maintained for backwards compatibility.
-
-_Available in Fleet Premium_
-
-This endpoint stores a profile to be assigned to a host at some point in the future. The actual assignment happens when the [Match preassigned profiles](#match-preassigned-profiles) endpoint is called. The reason for this "pre-assign" step is to collect all profiles that are meant to be assigned to a host, and match the list of profiles to an existing fleet (or create one with that set of profiles if none exist) so that the host can be assigned to that fleet and inherit its list of profiles.
-
-`POST /api/v1/fleet/mdm/apple/profiles/preassign`
-
-#### Parameters
-
-| Name                     | Type    | In   | Description                                                                                  |
-| ------------             | ------- | ---- | -----------------------------------------------------------                                  |
-| external_host_identifier | string  | body | **Required**. The identifier of the host as generated by the external service (e.g. Puppet). |
-| host_uuid                | string  | body | **Required**. The UUID of the host.                                                          |
-| profile                  | string  | body | **Required**. The base64-encoded .mobileconfig content of the MDM profile.                   |
-| group                    | string  | body | The group label associated with that profile. This information is used to generate fleet names if they need to be created. |
-| exclude                  | boolean | body | Whether to skip delivering the profile to this host. |
-
-#### Example
-
-`POST /api/v1/fleet/mdm/apple/profiles/preassign`
-
-##### Request body
-
-```json
-{
-  "external_host_identifier": "id-01234",
-  "host_uuid": "c0532a64-bec2-4cf9-aa37-96fe47ead814",
-  "profile": "<base64-encoded profile>",
-  "group": "Workstations",
-  "exclude": false
-}
-```
-
-##### Default response
-
-`Status: 204`
 
 ### Get FileVault statistics
 
@@ -1451,39 +839,6 @@ Get aggregate status counts of Apple disk encryption profiles applying to macOS 
   "removing_enforcement": 123
 }
 ```
-
-
-### Match preassigned profiles
-
-> The Puppet module API endpoints are deprecated as of Fleet 4.66. They are maintained for backwards compatibility.
-
-_Available in Fleet Premium_
-
-This endpoint uses the profiles stored by the [Preassign profiles to devices](#preassign-profiles-to-devices) endpoint to match the set of profiles to an existing fleet if possible, creating one if none exists. It then assigns the host to that fleet so that it receives the associated profiles. It is meant to be called only once all desired profiles have been pre-assigned to the host.
-
-`POST /api/v1/fleet/mdm/apple/profiles/match`
-
-#### Parameters
-
-| Name                     | Type   | In   | Description                                                                                  |
-| ------------             | ------ | ---- | -----------------------------------------------------------                                  |
-| external_host_identifier | string | body | **Required**. The identifier of the host as generated by the external service (e.g. Puppet). |
-
-#### Example
-
-`POST /api/v1/fleet/mdm/apple/profiles/match`
-
-##### Request body
-
-```json
-{
-  "external_host_identifier": "id-01234"
-}
-```
-
-##### Default response
-
-`Status: 204`
 
 ### Get host's DEP assignment
 
@@ -1596,36 +951,6 @@ This is callback URL that will be open after user completes Google's signup flow
 
 ```
 <html><!-- self-closing page --></html>
-```
-
-### Get Android enrollment token
-
-> **Experimental feature.** This feature is undergoing rapid improvement, which may result in breaking changes to the API or configuration surface. It is not recommended for use in automated workflows.
-This endpoint is used to retrieve an Android enrollment token and enrollment URL or QR Code contents using a Fleet enroll secret which opens the Android enrollment wizard (settings app) to enroll the Android host. The QR Code contents can only be used to trigger enrollment of an Android host that has been factory reset and is at the initial setup screen, and likewise if fully_managed is true, the host can only be enrolled at this initial setup screen.
-
-`GET /api/v1/fleet/android_enterprise/enrollment_token`
-
-#### Parameters
-
-| Name          | Type   | In    | Description                                         |
-|---------------|--------|-------|-----------------------------------------------------|
-| enroll_secret | string | query | **Required.** The enroll secret of a fleet in Fleet. |
-| fully_managed | bool   | query | **Optional.** If set to true, creates the enrollment token with AllowPersonalUsage set to PERSONAL_USAGE_DISALLOWED |
-
-#### Example
-
-`GET /api/v1/fleet/android/enterprise/enrollment_token?enroll_secret=0Z6IuKpKU4y7xl%2BZcrp2gPcMi1kKNs3p`
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "android_enrollment_token": "OJDDNCYSEZPAUZZOXHDF",
-  "android_enrollment_url": "https://enterprise.google.com/android/enroll?et=OJDDNCYSEZPAUZZOXHDF",
-  "android_enrollment_qrcode": "{\"android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME\":\"com.google.android.apps.work.clouddpc\/.receivers.CloudDeviceAdminReceiver\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM\":\"I9DvS1O5hXZ46mb01AlRjq4oJJGs2kuZcHvCkACEXlg\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION\":\"https:\/\/play.google.com\/managed\/downloadManagingApp?identifier=setup\",\"android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE\":{\"com.google.android.apps.work.clouddpc.EXTRA_ENROLLMENT_TOKEN\":\"OJDDNCYSEZPAUZZOXHDF\"}}"
-}
 ```
 
 ### Get Android Enterprise server-sent event
@@ -1773,9 +1098,6 @@ These API routes are used by the `fleetctl` CLI tool. Users can manage Fleet wit
 - [Get report](#get-report)
 - [Apply reports](#apply-reports)
 - [Apply policies](#apply-policies)
-- [Get packs](#get-packs)
-- [Apply packs](#apply-packs)
-- [Get pack by name](#get-pack-by-name)
 - [Apply fleet](#apply-fleet)
 - [Apply labels](#apply-labels)
 - [Get labels](#get-labels)
@@ -1855,6 +1177,8 @@ Creates and/or modifies the reports included in the list. To modify an existing 
 
 If a query field is not specified in the "spec" then its default value depending on its type will be assumed, e.g. if `interval` is not set then `0` will be assumed, if `discard_data` is omitted then `false` will be assumed, etc.
 
+Fleets can have labels with the same name. If a global report's `labels_include_any` or `labels_include_all` includes a name that labels on more than one fleet use, this endpoint returns `409`.
+
 `POST /api/v1/fleet/spec/queries`
 
 #### Parameters
@@ -1892,129 +1216,13 @@ For more information about the query fields, please refer to the [Create report 
 
 `Status: 200`
 
-### Get packs
-
-Returns all packs in the Fleet instance.
-
-`GET /api/v1/fleet/spec/packs`
-
-#### Example
-
-`GET /api/v1/fleet/spec/packs`
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "specs": [
-    {
-      "id": 1,
-      "name": "pack_1",
-      "description": "Description",
-      "disabled": false,
-      "targets": {
-        "labels": ["All Hosts"],
-        "teams": null,
-        "fleets": null
-      },
-      "queries": [
-        {
-          "query": "new_query",
-          "name": "new_query",
-          "description": "",
-          "interval": 456,
-          "snapshot": false,
-          "removed": true,
-          "platform": "windows",
-          "version": "4.5.0"
-        },
-        {
-          "query": "new_title_for_my_query",
-          "name": "new_title_for_my_query",
-          "description": "",
-          "interval": 677,
-          "snapshot": true,
-          "removed": false,
-          "platform": "",
-          "version": ""
-        },
-        {
-          "query": "osquery_info",
-          "name": "osquery_info",
-          "description": "",
-          "interval": 6667,
-          "snapshot": true,
-          "removed": false,
-          "platform": "",
-          "version": ""
-        },
-        {
-          "query": "query1",
-          "name": "query1",
-          "description": "",
-          "interval": 7767,
-          "snapshot": false,
-          "removed": true,
-          "platform": "",
-          "version": ""
-        },
-        {
-          "query": "osquery_events",
-          "name": "osquery_events",
-          "description": "",
-          "interval": 454,
-          "snapshot": false,
-          "removed": true,
-          "platform": "",
-          "version": ""
-        },
-        {
-          "query": "osquery_events",
-          "name": "osquery_events-1",
-          "description": "",
-          "interval": 120,
-          "snapshot": false,
-          "removed": true,
-          "platform": "",
-          "version": ""
-        }
-      ]
-    },
-    {
-      "id": 2,
-      "name": "pack_2",
-      "disabled": false,
-      "targets": {
-        "labels": null,
-        "teams": null,
-        "fleets": null
-      },
-      "queries": [
-        {
-          "query": "new_query",
-          "name": "new_query",
-          "description": "",
-          "interval": 333,
-          "snapshot": false,
-          "removed": true,
-          "platform": "windows",
-          "version": "4.5.0",
-          "shard": 10,
-          "denylist": null
-        }
-      ]
-    }
-  ]
-}
-```
-
 ### Apply policies
 
 Creates and/or modifies the policies included in the list. To modify an existing policy, the name of the policy included in the list must already be used by an existing policy. If a policy with the specified name doesn't exist in Fleet, a new policy will be created.
 
 NOTE: when updating a policy, fleet and platform will be ignored.
+
+Fleets can have labels with the same name. If a global policy's label fields (`labels_include_any`, `labels_include_all`, `labels_exclude_any`, or `labels_exclude_all`) include a name that labels on more than one fleet use, this endpoint returns `409`.
 
 `POST /api/v1/fleet/spec/policies`
 
@@ -2037,15 +1245,14 @@ NOTE: when updating a policy, fleet and platform will be ignored.
       "name": "new policy",
       "description": "This will be a new policy because a policy with the name 'new policy' doesn't exist in Fleet.",
       "query": "SELECT * FROM osquery_info",
-      "team": "No team",
       "fleet": "Unassigned",
       "resolution": "some resolution steps here",
-      "critical": false
+      "critical": false,
+      "webhooks_and_tickets_enabled": true
     },
     {
       “name”: “Is FileVault enabled on macOS devices?”,
       “query”: “SELECT 1 FROM disk_encryption WHERE user_uuid IS NOT “” AND filevault_status = ‘on’ LIMIT 1;”,
-      “team”: “Workstations”,
       “fleet”: “Workstations”,
       “description”: “Checks to make sure that the FileVault feature is enabled on macOS devices.”,
       "resolution": "Choose Apple menu > System Preferences, then click Security & Privacy. Click the FileVault tab. Click the Lock icon, then enter an administrator name and password. Click Turn On FileVault.",
@@ -2056,7 +1263,6 @@ NOTE: when updating a policy, fleet and platform will be ignored.
     {
       "name": "Is Adobe Acrobat installed and up to date?",
       "query": "SELECT 1 FROM apps WHERE name = 'Adobe Acrobat Reader.app' AND version_compare(bundle_short_version, '23.001.20687') >= 0;",
-      "team": "Workstations",
       "fleet": "Workstations",
       "description": "Checks to make sure that Adobe Acrobat is installed and up to date.",
       "platform": "darwin",
@@ -2069,208 +1275,11 @@ NOTE: when updating a policy, fleet and platform will be ignored.
 
 The fields `critical`, `script_id`, and `software_title_id` are available in Fleet Premium.
 
-##### Default response
-
-`Status: 200`
-
-### Apply packs
-
-Creates and/or modifies the packs included in the list.
-
-`POST /api/v1/fleet/spec/packs`
-
-#### Parameters
-
-| Name  | Type | In   | Description                                                                                   |
-| ----- | ---- | ---- | --------------------------------------------------------------------------------------------- |
-| specs | list | body | **Required.** A list that includes the specs for each pack to be added to the Fleet instance. |
-
-#### Example
-
-`POST /api/v1/fleet/spec/packs`
-
-##### Request body
-
-```json
-{
-  "specs": [
-    {
-      "id": 1,
-      "name": "pack_1",
-      "description": "Description",
-      "disabled": false,
-      "targets": {
-        "labels": ["All Hosts"],
-        "teams": null,
-        "fleets": null
-      },
-      "queries": [
-        {
-          "query": "new_query",
-          "name": "new_query",
-          "description": "",
-          "interval": 456,
-          "snapshot": false,
-          "removed": true
-        },
-        {
-          "query": "new_title_for_my_query",
-          "name": "new_title_for_my_query",
-          "description": "",
-          "interval": 677,
-          "snapshot": true,
-          "removed": false
-        },
-        {
-          "query": "osquery_info",
-          "name": "osquery_info",
-          "description": "",
-          "interval": 6667,
-          "snapshot": true,
-          "removed": false
-        },
-        {
-          "query": "query1",
-          "name": "query1",
-          "description": "",
-          "interval": 7767,
-          "snapshot": false,
-          "removed": true
-        },
-        {
-          "query": "osquery_events",
-          "name": "osquery_events",
-          "description": "",
-          "interval": 454,
-          "snapshot": false,
-          "removed": true
-        },
-        {
-          "query": "osquery_events",
-          "name": "osquery_events-1",
-          "description": "",
-          "interval": 120,
-          "snapshot": false,
-          "removed": true
-        }
-      ]
-    },
-    {
-      "id": 2,
-      "name": "pack_2",
-      "disabled": false,
-      "targets": {
-        "labels": null,
-        "teams": null,
-        "fleets": null
-      },
-      "queries": [
-        {
-          "query": "new_query",
-          "name": "new_query",
-          "description": "",
-          "interval": 333,
-          "snapshot": false,
-          "removed": true,
-          "platform": "windows"
-        }
-      ]
-    }
-  ]
-}
-```
+Each policy can have one automation. If a policy in the list has more than one, the request fails. Set `webhooks_and_tickets_enabled` to `true` to send the policy's failing hosts to the webhook, Jira, or Zendesk destination configured for the policy's fleet (or the global destination for "All fleets" policies).
 
 ##### Default response
 
 `Status: 200`
-
-### Get pack by name
-
-Returns a pack.
-
-`GET /api/v1/fleet/spec/packs/{name}`
-
-#### Parameters
-
-| Name | Type   | In   | Description                    |
-| ---- | ------ | ---- | ------------------------------ |
-| name | string | path | **Required.** The pack's name. |
-
-#### Example
-
-`GET /api/v1/fleet/spec/packs/pack_1`
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "specs": {
-    "id": 15,
-    "name": "pack_1",
-    "description": "Description",
-    "disabled": false,
-    "targets": {
-      "labels": ["All Hosts"],
-      "teams": null,
-      "fleets": null
-    },
-    "queries": [
-      {
-        "query": "new_title_for_my_query",
-        "name": "new_title_for_my_query",
-        "description": "",
-        "interval": 677,
-        "snapshot": true,
-        "removed": false,
-        "platform": "",
-        "version": ""
-      },
-      {
-        "query": "osquery_info",
-        "name": "osquery_info",
-        "description": "",
-        "interval": 6667,
-        "snapshot": true,
-        "removed": false,
-        "platform": "",
-        "version": ""
-      },
-      {
-        "query": "query1",
-        "name": "query1",
-        "description": "",
-        "interval": 7767,
-        "snapshot": false,
-        "removed": true,
-        "platform": "",
-        "version": ""
-      },
-      {
-        "query": "osquery_events",
-        "name": "osquery_events",
-        "description": "",
-        "interval": 454,
-        "snapshot": false,
-        "removed": true,
-        "platform": "",
-        "version": ""
-      },
-      {
-        "query": "osquery_events",
-        "name": "osquery_events-1",
-        "description": "",
-        "interval": 120,
-        "snapshot": false,
-        "removed": true,
-        "platform": "",
-        "version": ""
-      }
-    ]
-  }
-}
-```
 
 ### Apply fleet
 
@@ -2280,7 +1289,7 @@ If the `name` specified is associated with an existing fleet, this API route, co
 
 If the `name` is not already associated with an existing fleet, this API route creates a new fleet with the specified `name`, `agent_options`, and `secrets`.
 
-`POST /api/v1/fleet/spec/teams`
+`POST /api/v1/fleet/spec/fleets`
 
 #### Parameters
 
@@ -2295,11 +1304,8 @@ If the `name` is not already associated with an existing fleet, this API route c
 | mdm.macos_updates.minimum_version         | string | body  | The required minimum operating system version.                                                                                                                                                                                      |
 | mdm.macos_updates.deadline                | string | body  | The required installation date to enforce the operating system version.                                                                                                                                                   |
 | mdm.apple_settings                        | object | body  | The Apple-specific MDM settings.                                                                                                                                                                                                    |
-| mdm.apple_settings.configuration_profiles        | array   | body  | The list of objects consists of a `path` to a .mobileconfig or JSON file and `labels_include_all`, `labels_include_any`, or `labels_exclude_any` list of label names.  |
 | mdm.apple_settings.assets                 | array   | body  | The list of objects consists of a `path` to a JSON asset declaration (`com.apple.asset`) file.   |
 | mdm.windows_settings                        | object | body  | The Windows-specific MDM settings.                                                                                                                                                                                                    |
-| mdm.windows_settings.configuration_profiles        | array   | body  | The list of objects consists of a `path` to XML files and `labels_include_all`, `labels_include_any`, or `labels_exclude_any` list of label names.                                                                                                                                                         |
-| scripts                                   | array   | body  | A list of script files to add to this fleet so they can be executed at a later time.                                                                                                                                                 |
 | webhook_settings                          | object | body  | The fleet's webhook settings. Only the keys provided are applied; omitted webhooks are left unchanged.                                                                                                                               |
 | webhook_settings.host_status_webhook      | object | body  | See [`webhook_settings.host_status_webhook`](https://fleetdm.com/docs/rest-api/rest-api#webhook-settings-host-status-webhook2).                                                                                                       |
 | webhook_settings.failing_policies_webhook | object | body  | See [`webhook_settings.failing_policies_webhook`](https://fleetdm.com/docs/rest-api/rest-api#webhook-settings-failing-policies-webhook2).                                                                                             |
@@ -2308,6 +1314,7 @@ If the `name` is not already associated with an existing fleet, this API route c
 | software.app_store_apps                   | array   | body  | An array of objects with values below. |
 | software.app_store_apps.app_store_id      | string   | body  | ID of the App Store app. |
 | software.app_store_apps.self_service      | boolean   | body  | Specifies whether or not end users can install self-service. |
+| software.app_store_apps.location      | string   | body  | The name of the organization unit in Apple Business for the VPP token that the Apple App Store app is added from. If not specified, apps that are already added to the fleet keep their current VPP token, and new apps are added from the fleet's first-added VPP token. |
 | software.app_store_apps.labels_include_any     | array   | body  | Specifies whether the app will only be available for install on hosts that **have any** of these labels. Only one of either `labels_include_any` or `labels_exclude_any` can be specified. |
 | software.app_store_apps.labels_exclude_any     | array   | body  | Specifies whether the app will only be available for install on hosts that **don't have any** of these labels. Only one of either `labels_include_any` or `labels_exclude_any` can be specified. |
 | software.packages                          | array   | body  | An array of objects with values below. |
@@ -2325,7 +1332,7 @@ If the `name` is not already associated with an existing fleet, this API route c
 
 #### Example
 
-`POST /api/v1/fleet/spec/teams`
+`POST /api/v1/fleet/spec/fleets`
 
 ##### Request body
 
@@ -2377,33 +1384,14 @@ If the `name` is not already associated with an existing fleet, this API route c
           "deadline": "2023-12-01"
         },
         "apple_settings": {
-          "configuration_profiles": [
-            {
-              "path": "path/to/profile1.mobileconfig",
-              "labels_include_all": ["Label 1", "Label 2"]
-            },
-            {
-              "path": "path/to/profile2.json",
-              "labels_exclude_any": ["Label 3", "Label 4"]
-            },
-          ],
           "assets": [
             {
               "path": "path/to/assets/asset.json"
             },
           ],
           "enable_disk_encryption": true
-        },
-        "windows_settings": {
-          "configuration_profiles": [
-            {
-              "path": "path/to/profile3.xml",
-              "labels_include_all": ["Label 1", "Label 2"]
-            }
-          ]
         }
       },
-      "scripts": ["path/to/script.sh"],
       "software": {
         "packages": [
           {
@@ -2431,9 +1419,6 @@ If the `name` is not already associated with an existing fleet, this API route c
 
 ```json
 {
-  "team_ids_by_name": {
-    "Client Platform Engineering": 123
-  },
   "fleet_ids_by_name": {
     "Client Platform Engineering": 123
   }
@@ -2446,7 +1431,7 @@ Adds the supplied labels to Fleet. Each label requires the `name`, and `label_me
 
 If the `label_membership_type` is set to `dynamic`, the `query` property must also be specified with the value set to a query in SQL syntax.
 
-If the `label_membership_type` is set to `manual`, the `hosts` property must also be specified with the value set to a list of hostnames.
+If the `label_membership_type` is set to `manual`, the `hosts` property must also be specified with the value set to a list of host identifiers (`hardware_serial`, `uuid`, or `id`).
 
 `POST /api/v1/fleet/spec/labels`
 
@@ -2454,11 +1439,13 @@ If the `label_membership_type` is set to `manual`, the `hosts` property must als
 
 | Name  | Type | In   | Description                                                                                                   |
 | ----- | ---- | ---- | ------------------------------------------------------------------------------------------------------------- |
-| team_id | int | query | The ID of the fleet to set labels to; omit to set global labels |
-| specs | object[] | body | A list of the label to apply. Each label requires the `name`, `query`, and `label_membership_type` properties |
-| names_to_move | string[] | body | A list of names of labels that are both in `specs` in the current request and already exist on other fleets. If the requesting user has permission to modify those labels, this endpoint will rename the specified labels so new labels on the correct fleet can be created. The request will fail with no changes if one or more of the specified labels cannot be moved. |
+| fleet_id | int | query | The ID of the fleet to set labels to; omit to set global labels |
+| specs | object[] | body | A list of the label to apply. Each label requires the `name`, `query`, and `label_membership_type` properties. Each label's `name` and `description` must be 255 characters or fewer. |
+| labels_to_move | object[] | body | Labels in `specs` whose names are moving between the global level and a fleet. Each object has a `name` and, when applying global labels, the `from_fleet_id` of the fleet the name is moving from. List a name once per fleet it's moving from. Omit `from_fleet_id` when applying a fleet's labels, since the name is moving from the global level. |
 
-The purpose of `names_to_move` is to allow a GitOps run to move a Fleet instance from having a label on one fleet (or global) to using that same label name on another fleet (or switching a fleet label to a global label). Once labels are created on the correct fleets, the old labels are cleaned up when GitOps is run on the old fleet via explicit `DELETE` calls.
+A global label and a fleet label can't have the same name. `labels_to_move` lets a GitOps run move a name across that boundary in one run: this endpoint renames the existing labels so the new ones can be created, and GitOps deletes the renamed labels at the end of the run.
+
+When applying global labels, only the listed fleets' labels are renamed. If another fleet has a label with one of the names, the request fails with `409` and no labels are renamed. Names with no label to rename are skipped, since an earlier request in the same GitOps run may already have renamed it.
 
 #### Example
 
@@ -2479,10 +1466,15 @@ The purpose of `names_to_move` is to allow a GitOps run to move a Fleet instance
       "name": "local_machine",
       "description": "Includes only my local machine",
       "label_membership_type": "manual",
-      "hosts": ["snacbook-pro.local"]
+      "hosts": ["C02XK1Z2JG5J"]
     }
   ],
-  "names_to_move": ["local_machine"]
+  "labels_to_move": [
+    {
+      "name": "local_machine",
+      "from_fleet_id": 2
+    }
+  ]
 }
 ```
 
@@ -2500,7 +1492,7 @@ Gets all labels visible to the currently logged-in user.
 
 | Name  | Type | In   | Description                                                                                                   |
 | ----- | ---- | ---- | ------------------------------------------------------------------------------------------------------------- |
-| team_id | int | query | The ID of the fleet to view all labels from; omit to see all labels, supply 0 to see only global labels |
+| fleet_id | int | query | The ID of the fleet to view all labels from; omit to see all labels, supply 0 to see only global labels |
 
 #### Example
 
@@ -2520,8 +1512,7 @@ Gets all labels visible to the currently logged-in user.
       "query": "SELECT 1;",
       "label_type": "builtin",
       "label_membership_type": "dynamic",
-      "team_id": null,
-      "team_name": null,
+      "fleet_id": null,
       "fleet_id": null,
       "fleet_name": null
     },
@@ -2533,8 +1524,7 @@ Gets all labels visible to the currently logged-in user.
       "platform": "darwin",
       "label_type": "builtin",
       "label_membership_type": "dynamic",
-      "team_id": null,
-      "team_name": null,
+      "fleet_id": null,
       "fleet_id": null,
       "fleet_name": null
     },
@@ -2546,8 +1536,7 @@ Gets all labels visible to the currently logged-in user.
       "platform": "ubuntu",
       "label_type": "builtin",
       "label_membership_type": "dynamic",
-      "team_id": null,
-      "team_name": null,
+      "fleet_id": null,
       "fleet_id": null,
       "fleet_name": null
     },
@@ -2558,8 +1547,7 @@ Gets all labels visible to the currently logged-in user.
       "query": "SELECT 1 FROM os_version WHERE platform = 'centos' OR name LIKE '%centos%'",
       "label_type": "builtin",
       "label_membership_type": "dynamic",
-      "team_id": null,
-      "team_name": null,
+      "fleet_id": null,
       "fleet_id": null,
       "fleet_name": null
     },
@@ -2571,8 +1559,7 @@ Gets all labels visible to the currently logged-in user.
       "platform": "windows",
       "label_type": "builtin",
       "label_membership_type": "dynamic",
-      "team_id": null,
-      "team_name": null,
+      "fleet_id": null,
       "fleet_id": null,
       "fleet_name": null
     },
@@ -2583,8 +1570,7 @@ Gets all labels visible to the currently logged-in user.
       "query": "SELECT 1 FROM os_version WHERE platform = 'ubuntu' OR platform_like LIKE '%ubuntu%';",
       "label_type": "builtin",
       "label_membership_type": "dynamic",
-      "team_id": null,
-      "team_name": null,
+      "fleet_id": null,
       "fleet_id": null,
       "fleet_name": null
     },
@@ -2597,8 +1583,7 @@ Gets all labels visible to the currently logged-in user.
       "label_type": "regular",
       "label_membership_type": "manual",
       "display_text": "Team: g-software",
-      "team_id": 1,
-      "team_name": "Workstations",
+      "fleet_id": 1,
       "fleet_id": 1,
       "fleet_name": "Workstations"
     }
@@ -2608,13 +1593,18 @@ Gets all labels visible to the currently logged-in user.
 
 ### Get label
 
-Returns the label specified by name if it exists and its fleet (if any) is accessible by the current user.
+Returns the label specified by name if it exists and its fleet (if any) is accessible by the current user. If more than one of those fleets has a label with that name, returns `409` unless `fleet_id` is set.
+
+Fleets can have labels with the same name. If the name matches labels on more than one fleet the user can access, this endpoint returns `409`.
 
 `GET /api/v1/fleet/spec/labels/{name}`
 
 #### Parameters
 
-None.
+| Name     | Type   | In    | Description                                                                                                                                     |
+| -------- | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| name     | string | path  | **Required.** The label's name.                                                                                                                 |
+| fleet_id | integer    | query | _Available in Fleet Premium._ Looks the name up among the global labels and this fleet's labels. Supply 0 to look it up among the global labels only. |
 
 #### Example
 
@@ -2632,7 +1622,6 @@ None.
     "description": "Includes only my local machine",
     "query": "",
     "label_membership_type": "manual",
-    "team_id": null,
     "fleet_id": null
   }
 }
@@ -2802,9 +1791,9 @@ for which the user has an observer role.
 | Name              | Type    | In   | Description                                                                                                                                     |
 | ----------------- | ------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | query             | string  | body | The query used to identify hosts to target. Searchable items include a `display_name`, `hostname`, `hardware_serial`, `uuid` or `primary_ip`. |
-| query_id          | integer | body | The saved query (if any) that will be run. The `observer_can_run` property on the query and the user's roles affect which targets are included. |
+| report_id          | integer | body | The saved query (if any) that will be run. The `observer_can_run` property on the query and the user's roles affect which targets are included. |
 | excluded_host_ids | array   | body | The list of host ids to omit from the search results.                                                                                           |
-| exclude_mobile_hosts | boolean | body | If `true`, iOS, iPadOS, and Android hosts are omitted from the search results. Used when targeting live reports, which mobile hosts can't run. Default is `false`. |
+| exclude_mobile_hosts | boolean | body | If `true`, iOS, iPadOS, tvOS, and Android hosts are omitted from the search results. Used when targeting live reports, which mobile hosts can't run. Default is `false`. |
 
 #### Example
 
@@ -2815,11 +1804,10 @@ for which the user has an observer role.
 ```json
 {
   "query": "foo",
-  "query_id": 42,
+  "report_id": 42,
   "selected": {
     "hosts": [],
     "labels": [],
-    "teams": [1],
     "fleets": [1]
   }
 }
@@ -2843,7 +1831,8 @@ for which the user has an observer role.
         "uuid": "a2064cef-0000-0000-afb9-283e3c1d487e",
         "platform": "rhel",
         "osquery_version": "4.5.1",
-        "os_version": "CentOS 6.10.0",
+        "os_name": "CentOS",
+        "os_version": "6.10.0",
         "build": "",
         "platform_like": "rhel",
         "code_name": "",
@@ -2884,7 +1873,7 @@ Counts the number of online and offline hosts included in a given set of selecte
 
 | Name     | Type    | In   | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------- | ------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| query_id | integer | body | The saved query (if any) that will be run. The `observer_can_run` property on the query and the user's roles determine which targets are included.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| report_id | integer | body | The saved query (if any) that will be run. The `observer_can_run` property on the query and the user's roles determine which targets are included.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | selected | object  | body | The object includes lists of selected host IDs (`selected.hosts`), label IDs (`selected.labels`), and fleet IDs (`selected.fleets`). When provided, builtin label IDs, custom label IDs and fleet IDs become `AND` filters. Within each selector, selecting two or more fleets, two or more builtin labels, or two or more custom labels, behave as `OR` filters. There's one special case for the builtin label "All hosts", if such label is selected, then all other label and fleet selectors are ignored (and all hosts will be selected). If a host ID is explicitly included in `selected.hosts`, then it is assured that the query will be selected to run on it (no matter the contents of `selected.labels` and `selected.fleets`). Use `0` fleet ID to filter by hosts assigned to "Unassigned". See examples below. |
 
 #### Example
@@ -2895,11 +1884,10 @@ Counts the number of online and offline hosts included in a given set of selecte
 
 ```json
 {
-  "query_id": 1337,
+  "report_id": 1337,
   "selected": {
     "hosts": [],
     "labels": [42],
-    "teams": [],
     "fleets": []
   }
 }
@@ -2972,12 +1960,13 @@ Some routes are always exempt from SSO and others are exempt while a host is sti
 - [Uninstall software via self-service](#uninstall-software-via-self-service) (`POST /api/v1/fleet/device/{token}/software/uninstall/{software_title_id}`) — *exempt during setup experience*
 - [Get device's software install results](#get-devices-software-install-results) (`GET /api/v1/fleet/device/{token}/software/install/{install_uuid}/results`) — *exempt during setup experience*
 - [Get uninstall results via self-service](#get-uninstall-results-via-self-service) (`GET /api/v1/fleet/device/{token}/software/uninstall/{execution_id}/results`) — *exempt during setup experience*
-- `GET /api/v1/fleet/device/{token}/software/self_service_categories` — *exempt during setup experience*
+- [Get device's self-service categories](#get-devices-self-service-categories) (`GET /api/v1/fleet/device/{token}/software/self_service_categories`) — *exempt during setup experience*
 - [Download device software icon](#download-device-software-icon) (`GET /api/v1/fleet/device/{token}/software/titles/{software_title_id}/icon`) — *exempt during setup experience*
 - [Get device's certificates](#get-devices-certificates) (`GET /api/v1/fleet/device/{token}/certificates`) — *exempt during setup experience*
 - `POST /api/v1/fleet/device/{token}/setup_experience/status` — *exempt during setup experience*
 - `POST /api/v1/fleet/device/{token}/mdm/linux/trigger_escrow` — *exempt during setup experience*
 - `POST /api/v1/fleet/device/{token}/bypass_conditional_access` — *exempt during setup experience*
+- [Get device's Google conditional access status](#get-devices-google-conditional-access-status) (`POST /api/v1/fleet/device/{token}/conditional_access/google`) — *exempt during setup experience*
 - [Download device's MDM manual enrollment profile](#download-devices-mdm-manual-enrollment-profile) (`GET /api/v1/fleet/device/{token}/mdm/apple/manual_enrollment_profile`) — *exempt during setup experience*
 - [Get device's software MDM command results](#get-devices-software-mdm-command-results) (`GET /api/v1/fleet/device/{token}/software/commands/{command_uuid}/results`) — *exempt during setup experience*
 - `POST /api/v1/fleet/device/{token}/configuration_profiles/{profile_uuid}/resend` — *exempt during setup experience*
@@ -3058,8 +2047,8 @@ Gets all information required by Fleet Desktop, this includes things like the nu
   "config": {
     "org_info": {
       "org_name": "Fleet",
-      "org_logo_url": "https://example.com/logo.jpg",
-      "org_logo_url_light_background": "https://example.com/logo-light.jpg",
+      "org_logo_url_dark_mode": "https://example.com/logo.jpg",
+      "org_logo_url_light_mode": "https://example.com/logo-light.jpg",
       "contact_url": "https://fleetdm.com/company/contact"
     },
     "mdm": {
@@ -3178,7 +2167,7 @@ Lists the software installed on the current device.
       "name": "Google Chrome.app",
       "display_name": "Chrome",
       "icon_url": "/api/v1/fleet/device/bbb7cdcc-f1d9-4b39-af9e-daa0f35728e8/software/titles/121/icon",
-      "software_package": {
+      "package": {
         "name": "GoogleChrome.pkg",
         "version": "125.12.2",
         "self_service": true,
@@ -3199,23 +2188,13 @@ Lists the software installed on the current device.
           "vulnerabilities": ["CVE-2023-1234","CVE-2023-4321","CVE-2023-7654"],
           "installed_paths": ["/Applications/Google Chrome.app"]
         }
-      ],
-       "software_package": {
-        "name": "google-chrome-124-0-6367-207.pkg",
-        "version": "121.0",
-        "self_service": true,
-        "icon_url": null,
-        "last_install": null
-      },
-      "app_store_app": null
+      ]
     },
     {
       "id": 143,
       "name": "Firefox.app",
       "display_name": "Firefox",
       "icon_url": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/d1/2f/ff/d12fff5b-fe7b-a41b-e55a-96606c7193b1/electron.png/512x512bb.png",
-      "software_package": null,
-      "app_store_app": null,
       "source": "apps",
       "status": null,
       "installed_versions": [
@@ -3226,7 +2205,7 @@ Lists the software installed on the current device.
           "installed_paths": ["/Applications/Slack.app"]
         }
       ],
-      "software_package": null,
+      "package": null,
       "app_store_app": {
         "app_store_id": "618783545",
         "categories": ["Communication"],
@@ -3238,7 +2217,7 @@ Lists the software installed on the current device.
     {
       "id": 144,
       "name": "Prettier",
-      "software_package": null,
+      "package": null,
       "app_store_app": null,
       "source": "vscode_extensions",
       "extesnion_for": "cursor",
@@ -3257,6 +2236,49 @@ Lists the software installed on the current device.
     "has_next_results": false,
     "has_previous_results": false
   }
+}
+```
+
+#### Get device's self-service categories
+
+_Available in Fleet Premium_
+
+Lists the self-service categories for the device's fleet. Fleet Desktop uses them to group software on the **Self-service** page.
+
+`GET /api/v1/fleet/device/{token}/software/self_service_categories`
+
+##### Parameters
+
+| Name  | Type   | In   | Description                        |
+| ----- | ------ | ---- | ---------------------------------- |
+| token | string | path | The device's authentication token. |
+
+##### Example
+
+`GET /api/v1/fleet/device/bbb7cdcc-f1d9-4b39-af9e-daa0f35728e8/software/self_service_categories`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "self_service_categories": [
+    {
+      "id": 12,
+      "name": "🌎 Browsers",
+      "fleet_id": 3,
+      "created_at": "2026-05-01T14:22:58Z",
+      "updated_at": "2026-05-01T14:22:58Z"
+    },
+    {
+      "id": 13,
+      "name": "🧰 Developer tools",
+      "fleet_id": 3,
+      "created_at": "2026-05-01T14:22:58Z",
+      "updated_at": "2026-05-01T14:22:58Z"
+    }
+  ]
 }
 ```
 
@@ -3584,6 +2606,129 @@ Lists the certificates installed on the current device.
 }
 ```
 
+#### Get device's notification
+
+Gets an end user notification for the current device, as Fleet Desktop shows it. Today, Fleet uses these notifications to warn end users before it closes and updates apps.
+
+`GET /api/v1/fleet/device/{token}/notifications/{uuid}`
+
+##### Parameters
+
+| Name  | Type   | In   | Description                        |
+| ----- | ------ | ---- | ---------------------------------- |
+| token | string | path | The device's authentication token. |
+| uuid  | string | path | **Required**. The notification's UUID. |
+
+If the notification belongs to another host, Fleet returns `404`.
+
+##### Example
+
+`GET /api/v1/fleet/device/bbb7cdcc-f1d9-4b39-af9e-daa0f35728e8/notifications/5f3e2a9c-8d41-4b7e-9c0a-1e6f2d3b4a5c`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "uuid": "5f3e2a9c-8d41-4b7e-9c0a-1e6f2d3b4a5c",
+  "org_logo_url_light_mode": "https://example.com/logo-light.png",
+  "org_logo_url_dark_mode": "https://example.com/logo-dark.png",
+  "title": "Save your work",
+  "description": "These apps will close and update in **1 hour**.",
+  "items": [
+    {
+      "software_title_id": 121,
+      "icon_url": "/api/latest/fleet/device/bbb7cdcc-f1d9-4b39-af9e-daa0f35728e8/software/titles/121/icon",
+      "name": "Google Chrome.app",
+      "display_name": "Chrome"
+    },
+    {
+      "software_title_id": 143,
+      "icon_url": null,
+      "name": "Firefox.app"
+    }
+  ],
+  "actions": [
+    {
+      "id": "remind",
+      "label": "Remind me 5 minutes before"
+    },
+    {
+      "id": "update_now",
+      "label": "Update now"
+    }
+  ],
+  "install_at": "2026-11-11T17:00:00Z"
+}
+```
+
+`description` is Markdown. `items` lists the apps the notification is about. After the end user chooses **Update now**, each item also includes `install_status` (`pending_install`, `installed`, or `failed_install`) and `status`, the label Fleet Desktop shows for it. `install_at` is when Fleet closes and updates the apps.
+
+#### Act on device's notification
+
+Records the end user's choice on a notification for the current device and returns the updated notification.
+
+`POST /api/v1/fleet/device/{token}/notifications/{uuid}/actions`
+
+##### Parameters
+
+| Name   | Type   | In   | Description                        |
+| ------ | ------ | ---- | ---------------------------------- |
+| token  | string | path | The device's authentication token. |
+| uuid   | string | path | **Required**. The notification's UUID. |
+| action | string | body | **Required**. The `id` of one of the notification's `actions`. For app update notifications, options include `update_now`, `remind`, and `dismiss`. `update_now` closes and updates the apps now. `remind` and `dismiss` close the notification without changing it, and Fleet still shows a reminder 5 minutes before `install_at`. |
+
+##### Example
+
+`POST /api/v1/fleet/device/bbb7cdcc-f1d9-4b39-af9e-daa0f35728e8/notifications/5f3e2a9c-8d41-4b7e-9c0a-1e6f2d3b4a5c/actions`
+
+##### Request body
+
+```json
+{
+  "action": "update_now"
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "uuid": "5f3e2a9c-8d41-4b7e-9c0a-1e6f2d3b4a5c",
+  "org_logo_url_light_mode": "https://example.com/logo-light.png",
+  "org_logo_url_dark_mode": "https://example.com/logo-dark.png",
+  "title": "Save your work",
+  "description": "These apps will close and update in **1 hour**.",
+  "items": [
+    {
+      "software_title_id": 121,
+      "icon_url": "/api/latest/fleet/device/bbb7cdcc-f1d9-4b39-af9e-daa0f35728e8/software/titles/121/icon",
+      "name": "Google Chrome.app",
+      "display_name": "Chrome",
+      "status": "Updating...",
+      "install_status": "pending_install"
+    },
+    {
+      "software_title_id": 143,
+      "icon_url": null,
+      "name": "Firefox.app",
+      "status": "Updated",
+      "install_status": "installed"
+    }
+  ],
+  "actions": [
+    {
+      "id": "dismiss",
+      "label": "Hide"
+    }
+  ],
+  "install_at": "2026-11-11T17:00:00Z"
+}
+```
+
 #### Get device's transparency URL
 
 Returns the URL to open when clicking the "About Fleet" menu item in Fleet Desktop. Note that _Fleet Premium_ is required to configure a custom transparency URL.
@@ -3608,9 +2753,7 @@ Redirects to the transparency URL.
 
 #### Download device's MDM manual enrollment profile
 
-Returns the URL to open to provide installation instructions and allow a user to download a manual enrollment profile
-for a device. A user may be required to complete SSO authenticaton if configured on the fleet before being presented
-with the download option.
+Returns the device's `/enroll` page URL, with its fleet's enroll secret. The page shows installation instructions and lets the end user download an over-the-air (OTA) enrollment profile. If the fleet requires IdP authentication, the end user signs in before the download option appears. Used by **Turn on MDM** on the **My device** page.
 
 `GET /api/v1/fleet/device/{token}/mdm/apple/manual_enrollment_profile`
 
@@ -3817,7 +2960,7 @@ Notifies the server about an agent error, resulting in two outcomes:
 
 - The error gets saved in Redis and can later be accessed using `fleetctl debug archive`.
 
-> Note: to allow `fleetd` agents to use this endpoint, you need to set a [custom environment variable](./Configuration-for-contributors.md#fleet_enable_post_client_debug_errors). `fleetd` agents will always report vital errors to Fleet.
+> Note: to allow `fleetd` agents to use this endpoint, you need to set a [custom environment variable](./configuration-for-contributors.md#fleet-enable-post-client-debug-errors). `fleetd` agents will always report vital errors to Fleet.
 
 `POST /api/v1/fleet/device/{token}/debug/errors`
 
@@ -3843,6 +2986,7 @@ Notifies the server about an agent error, resulting in two outcomes:
 - [Escrow LUKS data](#escrow-luks-data)
 - [Get the status of a device in the setup experience](#get-the-status-of-a-device-in-the-setup-experience)
 - [Set or update device token](#set-or-update-device-token)
+- [Report Entra device token](#report-entra-device-token)
 - [Get orbit script](#get-orbit-script)
 - [Post orbit script result](#post-orbit-script-result)
 - [Put orbit device mapping](#put-orbit-device-mapping)
@@ -3866,6 +3010,7 @@ Notifies the server about an agent error, resulting in two outcomes:
 | passphrase | string | body | The LUKS passphrase generated for Fleet (the end user's existing passphrase is not transmitted) |
 | key_slot | int | body | The LUKS key slot ID corresponding to the provided passphrase |
 | salt | string | body | The salt corresponding to the specified LUKS key slot. Provided to track cases where an end user rotates LUKS credentials (at which point we'll no longer be able to decrypt data with the escrowed passphrase). |
+| key_type | string | body | How the escrowed secret unlocks the volume. Options include `passphrase` and `recovery_key`. Default is `passphrase`. Use `recovery_key` to escrow the recovery key from a host with TPM-backed full disk encryption (for example, Ubuntu 26). In that case, send the recovery key in `passphrase` and leave out `salt` and `key_slot`. Only sent to servers advertising the `luks_recovery_key_escrow` capability. |
 | status | string | body | Progress on the escrow request instead of a result: `prompting` and `escrowing` keep the request marked as in progress while the end user is at the passphrase prompt and while the key slot is created, so a second **Create key** on the My device page does not queue a duplicate; `canceled` and `timed_out` end it without recording a key or an error. If provided, all other request parameters are ignored. Only sent to servers advertising the `linux_escrow_status` capability. |
 
 ##### Example
@@ -3911,6 +3056,7 @@ Notifies the server about an agent error, resulting in two outcomes:
 | ----- | ------ | ---- | ---------------------------------- |
 | orbit_node_key | string | body | The Orbit node key for authentication. |
 | force_release | boolean | body | Force a host release from ADE flow, in case the setup is taking too long. |
+| reset_failed_setup_steps | boolean | body | If `true`, a software install failed, and the host's fleet requires all setup experience software, Fleet queues again the setup experience steps that didn't succeed. Steps that succeeded aren't repeated. On macOS, fleetd sends `true` on its first request after it starts. Default is `false`. |
 
 
 ##### Example
@@ -3954,7 +3100,7 @@ Notifies the server about an agent error, resulting in two outcomes:
                 "status": "success",
                 "software_title_id": 1313,
                 "display_name": "My Evernote",
-                "icon_url": "/api/latest/fleet/software/titles/1313/icon?team_id=0"
+                "icon_url": "/api/latest/fleet/software/titles/1313/icon?fleet_id=0"
             }
         ],
         "configuration_profiles": [
@@ -4033,6 +3179,38 @@ On Windows and Linux hosts, if any queued software has associated policies (poli
 {
   "orbit_node_key":"FbvSsWfTRwXEecUlCBTLmBcjGFAdzqd/",
   "device_auth_token": "2267a440-4cfb-48af-804b-d52224a05e1b"
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+### Report Entra device token
+
+Used by fleetd on macOS hosts for [Microsoft Entra conditional access](https://fleetdm.com/guides/entra-conditional-access-integration). When conditional access is on for the host, [Get Orbit config](#get-orbit-config) returns `entra_device_token_request` with a `tenant_id`, `client_id`, and `nonce`. fleetd uses them to get an Entra ID token through the Company Portal single sign-on extension, then sends the token to this endpoint. Fleet verifies the token before it saves the host's Entra device ID.
+
+An Entra device ID can belong to only one host. If another host already has it, Fleet returns `Status: 409`. To move it, delete the other host in Fleet.
+
+`POST /api/fleet/orbit/entra_device_token`
+
+##### Parameters
+
+| Name           | Type   | In   | Description                                                      |
+| -------------- | ------ | ---- | ---------------------------------------------------------------- |
+| orbit_node_key | string | body | The Orbit node key for authentication.                           |
+| id_token       | string | body | The Entra ID token, with the `deviceid` claim and the `nonce` from the Orbit config. |
+
+##### Example
+
+`POST /api/fleet/orbit/entra_device_token`
+
+##### Request body
+
+```json
+{
+  "orbit_node_key":"FbvSsWfTRwXEecUlCBTLmBcjGFAdzqd/",
+  "id_token": "<Entra ID token>"
 }
 ```
 
@@ -4142,7 +3320,6 @@ On Windows and Linux hosts, if any queued software has associated policies (poli
   "timeout": 30,
   "script_id": 42,
   "policy_id": 10,
-  "team_id": 1,
   "message": ""
 }
 ```
@@ -4379,6 +3556,7 @@ Body: <blob>
 | Name           | Type   | In   | Description                                    |
 | -------------- | ------ | ---- | ---------------------------------------------- |
 | orbit_node_key | string | body | The Orbit node key for authentication.         |
+| orbot_node_key | string | body | Deprecated. Misspelled alias of `orbit_node_key`, kept for fleetd 1.38.0 and older. Fleet uses it only when `orbit_node_key` is empty. |
 | install_uuid   | string | body | The UUID of the software installation attempt. |
 
 ##### Example
@@ -4535,11 +3713,11 @@ If the Fleet instance is provided required parameters to complete setup.
     "sso_enabled": false,
     "global_role": "admin",
     "api_only": false,
-    "teams": []
+    "fleets": []
   },
   "org_info": {
     "org_name": "Fleet Device Management",
-    "org_logo_url": "https://fleetdm.com/logo.png"
+    "org_logo_url_dark_mode": "https://fleetdm.com/logo.png"
   },
   "server_url": "https://localhost:8080",
   "osquery_enroll_secret": null,
@@ -4565,13 +3743,13 @@ _Available in Fleet Premium_
 
 | Name      | Type   | In    | Description                                                                                                                                                           |
 | --------- | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| team_id | number | query | The ID of the fleet to add the scripts to. Only one fleet identifier (`team_id` or `team_name`) can be included in the request, omit this parameter if using `team_name`.
-| team_name | string | query | The name of the fleet to add the scripts to. Only one fleet identifier (`team_id` or `team_name`) can be included in the request, omit this parameter if using `team_id`.
+| fleet_id | number | query | The ID of the fleet to add the scripts to. Only one fleet identifier (`fleet_id` or `fleet_name`) can be included in the request, omit this parameter if using `fleet_name`.
+| fleet_name | string | query | The name of the fleet to add the scripts to. Only one fleet identifier (`fleet_id` or `fleet_name`) can be included in the request, omit this parameter if using `fleet_id`.
 | dry_run   | bool   | query | Validate the provided scripts and return any validation errors, but do not apply the changes.                                                                         |
 | scripts   | array  | body  | An array of objects with the scripts payloads. Each item must contain `name` with the script name and `script_contents` with the script contents encoded in base64    |
 
-If both `team_id` and `team_name` parameters are included, this endpoint will respond with an error.
-If no `team_name` or `team_id` is provided, the scripts will be applied for **all hosts**.
+If both `fleet_id` and `fleet_name` parameters are included, this endpoint will respond with an error.
+If no `fleet_name` or `fleet_id` is provided, the scripts will be applied for **all hosts**.
 
 Script contents are uploaded verbatim, without CRLF -> LF conversion.
 
@@ -4589,13 +3767,11 @@ Script contents are uploaded verbatim, without CRLF -> LF conversion.
 {
   "scripts": [
     {
-      "team_id": 3,
       "fleet_id": 3,
       "id": 6690,
       "name": "Ensure shields are up"
     },
     {
-      "team_id": 3,
       "fleet_id": 3,
       "id": 10412,
       "name": "Ensure flux capacitor is charged"
@@ -4617,8 +3793,8 @@ Run a live script and get results back (5 minute timeout). Live scripts only run
 | host_id         | integer | body | **Required**. The ID of the host to run the script on.                                                |
 | script_id       | integer | body | The ID of the existing saved script to run. Only one of either `script_id`, `script_contents`, or `script_name` can be included. |
 | script_contents | string  | body | The contents of the script to run. Only one of either `script_id`, `script_contents`, or `script_name` can be included. |
-| script_name       | integer | body | The name of the existing saved script to run. If specified, requires `team_id`. Only one of either `script_id`, `script_contents`, or `script_name` can be included.   |
-| team_id       | integer | body | The ID of the fleet of the saved script to run. If specified, requires `script_name`. Only one of either `script_id`, `script_contents`, or `script_name` can be included in the request.  |
+| script_name       | integer | body | The name of the existing saved script to run. If specified, requires `fleet_id`. Only one of either `script_id`, `script_contents`, or `script_name` can be included.   |
+| fleet_id       | integer | body | The ID of the fleet of the saved script to run. If specified, requires `script_name`. Only one of either `script_id`, `script_contents`, or `script_name` can be included in the request.  |
 
 > Note that if any combination of `script_id`, `script_contents`, and `script_name` are included in the request, this endpoint will respond with an error.
 
@@ -4687,7 +3863,7 @@ This endpoint is asynchronous, meaning it will start a background process to dow
 
 | Name                                  | Type     | In    | Description                                                                                                                                                                                                                 |
 |---------------------------------------|----------|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| team_name                             | string   | query | The name of the fleet to add the software package to. Omitting these parameters will add software to 'Unassigned'.                                                                                                         |
+| fleet_name                             | string   | query | The name of the fleet to add the software package to. Omitting these parameters will add software to 'Unassigned'.                                                                                                         |
 | dry_run                               | bool     | query | If `true`, will validate the provided software packages and return any validation errors, but will not apply the changes.                                                                                                   |
 | software                              | object   | body  | The fleet's software that will be available for install.                                                                                                                                                                    |
 | software.packages                     | array    | body  | An array of objects with values below.                                                                                                                                                                                      |
@@ -4736,7 +3912,7 @@ If `"status"` is `"failed"` then the `"message"` field contains the error messag
 | Name         | Type   | In    | Description                                                                                                                                                           |
 | ------------ | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | request_uuid | string | query | The request_uuid returned by the `POST /api/v1/fleet/software/batch` endpoint. |
-| team_name    | string | query | The name of the fleet to add the software package to. Omitting these parameters will add software to 'Unassigned'. |
+| fleet_name    | string | query | The name of the fleet to add the software package to. Omitting these parameters will add software to 'Unassigned'. |
 | dry_run      | bool   | query | If `true`, will validate the provided software packages and return any validation errors, but will not apply the changes.                                                                         |
 
 ##### Default responses
@@ -4757,7 +3933,6 @@ If `"status"` is `"failed"` then the `"message"` field contains the error messag
   "message": "",
   "packages": [
     {
-      "team_id": 1,
       "fleet_id": 1,
       "title_id": 2751,
       "url": "https://ftp.mozilla.org/pub/firefox/releases/129.0.2/win64/en-US/Firefox%20Setup%20129.0.2.msi",
@@ -4766,7 +3941,6 @@ If `"status"` is `"failed"` then the `"message"` field contains the error messag
       "icon_filename": "firefox-custom-icon.png"
     },
     {
-      "team_id": 1,
       "fleet_id": 1,
       "title_id": 3496,
       "url": "https://work-desktop-assets.8x8.com/prod-publish/ga/work-arm64-dmg-v8.29.1-3.dmg",
@@ -4786,94 +3960,6 @@ If `"status"` is `"failed"` then the `"message"` field contains the error messag
   "status": "failed",
   "message": "validation failed: software.url Couldn't edit software. URL (\"https://foobar.does.not.exist.com\") returned \"Not Found\". Please make sure that URLs are reachable from your Fleet server.",
   "packages": null
-}
-```
-
-### Batch-apply App Store apps
-
-_Available in Fleet Premium._
-
-`POST /api/latest/fleet/software/app_store_apps/batch`
-
-#### Parameters
-
-| Name      | Type   | In    | Description                                                                                                                                                           |
-| --------- | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| team_name | string | query | The name of the fleet to add the software package to. Omitting this parameter will add software to "Unassigned". |
-| dry_run   | bool   | query | If `true`, will validate the provided VPP apps and return any validation errors, but will not apply the changes.                                                                         |
-| app_store_apps | list   | body  | An array of objects. Each object contains `app_store_id` and `self_service`. |
-| app_store_apps | list   | body  | An array of objects with . Each object contains `app_store_id` and `self_service`. |
-| app_store_apps.categories | string[] | body | An array of categories, as they are displayed in the UI, to assign to the app. |
-| app_store_apps.app_store_id | string   | body  | ID of the App Store app. |
-| app_store_apps.self_service | boolean   | body  | Whether the VPP app is available for install via the My device UI on macOS hosts. |
-| app_store_apps.install_during_setup | boolean  | body  | Specifies whether the VPP app is included in Setup experience.                                                                                                                                                                |
-| app_store_apps.labels_include_any | array   | body  | App will only be available for install on hosts that **have any** of these labels. Only one of either `labels_include_any` or `labels_exclude_any` can be included in the request. |
-| app_store_apps.labels_exclude_any | array   | body  | App will only be available for install on hosts that **don't have any** of these labels. Only one of either `labels_include_any` or `labels_exclude_any` can be included in the request. |
-| app_store_apps.auto_update_enabled | boolean | body | **Optional**. Whether automatic updates are enabled for this iOS/iPadOS VPP app. |
-| app_store_apps.auto_update_window_start | string | body | **Optional**. The start time (in HH:MM format, local time) of the window during which automatic updates can occur. Required if `auto_update_enabled` is `true`. |
-| app_store_apps.auto_update_window_end | string | body | **Optional**. The end time (in HH:MM format, local time) of the window during which automatic updates can occur. Required if `auto_update_enabled` is `true`. |
-
-#### Example
-
-`POST /api/latest/fleet/software/app_store_apps/batch`
-
-```json
-{
-  "team_name": "Foobar",
-  "app_store_apps": [
-    {
-      "app_store_id": "597799333",
-      "categories": ["Browsers"],
-      "self_service": false,
-      "install_during_setup": false,
-      "labels_include_any": [
-        "Engineering",
-        "Customer Support"
-      ]
-    },
-    {
-      "app_store_id": "497799835",
-      "self_service": true,
-      "auto_update_enabled": true,
-      "auto_update_window_start": "01:00",
-      "auto_update_window_end": "05:00"
-    }
-  ]
-}
-```
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "app_store_apps": [
-    {
-      "team_id": 1,
-      "title_id": 123,
-      "app_store_id": "597799333",
-      "platform": "darwin",
-      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "icon_filename": "browser-custom-icon.png"
-    },
-    {
-      "team_id": 1,
-      "title_id": 124,
-      "app_store_id": "597799333",
-      "platform": "ios",
-      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "icon_filename": "browser-custom-icon.png"
-    },
-    {
-      "team_id": 1,
-      "title_id": 125,
-      "app_store_id": "597799333",
-      "platform": "ipados",
-      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "icon_filename": "browser-custom-icon.png"
-    }
-  ]
 }
 ```
 
@@ -4936,9 +4022,146 @@ Content-Length: <length>
 Body: <blob>
 ```
 
+### Download in-house app manifest using a token
+
+_Available in Fleet Premium._
+
+`GET /api/v1/fleet/software/titles/:software_title_id/in_house_app/manifest/:token`
+
+iOS and iPadOS hosts call this endpoint to install an in-house app (`.ipa`). When Fleet queues an in-house app install, it creates a token for that host and app, and includes this endpoint's URL as the `ManifestURL` in the `InstallApplication` MDM command. The token expires after 6 hours. The URL uses Fleet's Apple MDM URL (`apple_server_url` if set).
+
+The response is the app's manifest (plist). The manifest points the host to [Download in-house app using a token](#download-in-house-app-using-a-token), or to a signed URL that expires after 5 minutes if signed URLs for software installers are configured.
+
+This endpoint doesn't require authentication. If the token is invalid, expired, or belongs to a different software title, Fleet returns a `403` error.
+
+#### Parameters
+
+| Name              | Type    | In   | Description                                          |
+|-------------------|---------|------|------------------------------------------------------|
+| software_title_id | integer | path | **Required**. The ID of the in-house app's software title. |
+| token             | string  | path | **Required**. The install token Fleet created for the host. |
+
+#### Example
+
+`GET /api/v1/fleet/software/titles/123/in_house_app/manifest/e905e33e-07fe-4f82-889c-4848ed7eecb7`
+
+##### Default response
+
+`Status: 200`
+
+```http
+Status: 200
+Content-Type: application/x-apple-aspen-config; charset=utf-8
+Content-Disposition: attachment; filename="in-house-app-manifest.plist"
+Content-Length: <length>
+Body: <manifest plist>
+```
+
+### Download in-house app using a token
+
+_Available in Fleet Premium._
+
+`GET /api/v1/fleet/software/titles/:software_title_id/in_house_app/:token`
+
+iOS and iPadOS hosts call this endpoint to download the in-house app (`.ipa`) named in the manifest from [Download in-house app manifest using a token](#download-in-house-app-manifest-using-a-token). It uses the same token.
+
+This endpoint doesn't require authentication. If the token is invalid, expired, or belongs to a different software title, Fleet returns a `403` error.
+
+#### Parameters
+
+| Name              | Type    | In   | Description                                          |
+|-------------------|---------|------|------------------------------------------------------|
+| software_title_id | integer | path | **Required**. The ID of the in-house app's software title. |
+| token             | string  | path | **Required**. The install token Fleet created for the host. |
+
+#### Example
+
+`GET /api/v1/fleet/software/titles/123/in_house_app/e905e33e-07fe-4f82-889c-4848ed7eecb7`
+
+##### Default response
+
+`Status: 200`
+
+```http
+Status: 200
+Content-Type: application/octet-stream
+Content-Disposition: attachment;filename="installer.ipa"
+Content-Length: <length>
+Body: <blob>
+```
+
 ---
 
 ## Certificates
+
+### Batch-apply certificate authorities
+
+_Available in Fleet Premium_
+
+`POST /api/v1/fleet/spec/certificate_authorities`
+
+Used by `fleetctl gitops`.
+
+#### Parameters
+
+| Name                    | Type    | In   | Description |
+| ----------------------- | ------- | ---- | ----------- |
+| certificate_authorities | object  | body | The certificate authorities, grouped by type, as in the `certificate_authorities` section of a GitOps YAML file: `digicert`, `ndes_scep_proxy`, `custom_scep_proxy`, `hydrant`, `custom_est_proxy`, `smallstep`, `ejbca`, and `google_cas`. |
+| dry_run                 | boolean | body | Validate the certificate authorities and return the changes, but don't apply them. |
+| skip_deletes            | boolean | body | Don't delete the certificate authorities that aren't in the request. A certificate authority whose name a certificate authority of another type in the request takes is still deleted. |
+
+> This endpoint replaces all certificate authorities. Any certificate authority that isn't in the request is deleted, unless `skip_deletes` is `true`. When a certificate authority's name moves to a certificate authority of another type, the old one is deleted, together with the Android certificate templates that use it.
+
+#### Example
+
+`POST /api/v1/fleet/spec/certificate_authorities`
+
+##### Request body
+
+```json
+{
+  "certificate_authorities": {
+    "smallstep": [
+      {
+        "name": "WIFI",
+        "url": "https://smallstep.example.com/scep/fleet",
+        "challenge_url": "https://smallstep.example.com/webhooks/challenge",
+        "username": "fleet",
+        "password": "<PASSWORD>"
+      }
+    ]
+  },
+  "dry_run": true
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+The certificate authorities that the request added, updated, and deleted, or would have with `dry_run`.
+
+```json
+{
+  "added": [
+    {
+      "type": "smallstep",
+      "name": "WIFI"
+    }
+  ],
+  "updated": [],
+  "deleted": [
+    {
+      "type": "custom_scep_proxy",
+      "name": "VPN"
+    },
+    {
+      "type": "custom_scep_proxy",
+      "name": "WIFI"
+    }
+  ]
+}
+```
 
 ### Apply certificate templates
 
@@ -4950,7 +4173,7 @@ _Available in Fleet Premium_
 
 | Name      | Type   | In    | Description                                                                                                                                                           |
 | --------- | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| specs     | array  | body  | **Required**. An array of objects with the certificate templates. Each item must contain `name` with the certificate template name, a `team` with a fleet name,  `certificate_authority_id` with the certificate authority id, and `subject_name` with the certificate's subject name.   |
+| specs     | array  | body  | **Required**. An array of objects with the certificate templates. Each item must contain `name` with the certificate template name, a `fleet` with a fleet name (`"Unassigned"` for hosts in no fleet),  `certificate_authority_id` with the certificate authority id, and `subject_name` with the certificate's subject name.   |
 
 > Any existing certificate template that is not included in the list will be removed, and existing templates with the same name as the new template will be edited. Providing an empty list of certificate templates will remove existing scripts.
 
@@ -4965,14 +4188,12 @@ _Available in Fleet Premium_
   "specs": [
     {
       "name": "WIFI_CERTIFICATE",
-      "team": "workstations",
       "fleet": "workstations",
       "certificate_authority_id": 1,
       "subject_name": "/CN=$FLEET_VAR_HOST_END_USER_IDP_USERNAME/OU=$FLEET_VAR_HOST_UUID/ST=$FLEET_VAR_HOST_HARDWARE_SERIAL"
     },
     {
       "name": "WIFI_CERTIFICATE_TEST",
-      "team": "workstations-canary",
       "fleet": "workstations-canary",
       "certificate_authority_id": 1,
       "subject_name": "/CN=$FLEET_VAR_HOST_END_USER_IDP_USERNAME/OU=$FLEET_VAR_HOST_UUID/ST=$FLEET_VAR_HOST_HARDWARE_SERIAL"
@@ -4994,7 +4215,7 @@ _Available in Fleet Premium_
 | Name      | Type    | In    | Description                                                                            |
 |-----------|---------|-------|----------------------------------------------------------------------------------------|
 | ids       | array   | body  | **Required**. An array of certificate template ids to be deleted                       |
-| team_id   | integer | body  | **Required**. The fleet_id (team_id) which the certificate templates you want to delete belong to |
+| fleet_id  | integer | body  | **Required**. The ID of the fleet that the certificate templates you want to delete belong to |
 
 #### Example
 
@@ -5002,7 +4223,7 @@ _Available in Fleet Premium_
 ```json
 {
   "ids": [1, 2, 3, 4],
-  "team_id": 1
+  "fleet_id": 1
 }
 ```
 
@@ -5048,7 +4269,7 @@ _Available in Fleet Premium_
         "mfa_enabled": false,
         "global_role": "admin",
         "api_only": false,
-        "teams": []
+        "fleets": []
     }
 }
 ```
@@ -5076,7 +4297,6 @@ param, this endpoint is considered a documented REST API endpoint
 ```json
 {
   "user": {...},
-  "available_teams": {...},
   "available_fleets": {...}
   "settings": {"hidden_host_columns": ["hostname"]},
 }
@@ -5105,11 +4325,102 @@ param, this endpoint is considered a documented REST API endpoint
 ```json
 {
   "user": {...},
-  "available_teams": {...},
   "available_fleets": {...}
   "settings": {"hidden_host_columns": ["hostname"]},
 }
 ```
+
+### Confirm email change
+
+Confirms a pending email address change and updates the user's email. When a user's email is changed with [Update user](https://fleetdm.com/docs/rest-api/rest-api#update-user), Fleet emails a confirmation link to the new address. The Fleet UI calls this endpoint when the user opens that link.
+
+The token only works for the user whose email is changing, so the request must be authenticated as that user.
+
+`GET /api/v1/fleet/email/change/:token`
+
+#### Parameters
+
+| Name  | Type   | In   | Description |
+| ----- | ------ | ---- | ----------- |
+| token | string | path | **Required.** The token from the confirmation link. |
+
+#### Example
+
+`GET /api/v1/fleet/email/change/aGVsbG8td29ybGQtdG9rZW4=`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "new_email": "janedoe@example.com"
+}
+```
+
+If the token doesn't match a pending email change for the authenticated user, Fleet returns `404`.
+
+---
+
+## Organization logo
+
+### Get organization logo
+
+Returns the custom logo uploaded with [Update organization logo](https://fleetdm.com/docs/rest-api/rest-api#update-organization-logo) as raw image bytes. The Fleet UI and `fleetctl` use this endpoint.
+
+This endpoint doesn't require authentication. It's rate limited to 60 requests per minute.
+
+`GET /api/v1/fleet/logo`
+
+#### Parameters
+
+| Name | Type   | In    | Description |
+| ---- | ------ | ----- | ----------- |
+| mode | string | query | **Required.** Which logo to return. Either `"light"` for the logo displayed in light mode or `"dark"` for the logo displayed in dark mode. |
+
+#### Example
+
+`GET /api/v1/fleet/logo?mode=light`
+
+##### Default response
+
+`Status: 200`
+
+The response body is the image file. The `Content-Type` header is `image/png`, `image/jpeg`, `image/webp`, or `image/svg+xml`, depending on the uploaded file.
+
+If no logo was uploaded for that mode, Fleet returns `404`.
+
+---
+
+## Calendar webhook
+
+### Receive Google Calendar event notification
+
+_Available in Fleet Premium_
+
+Google Calendar calls this endpoint when a calendar event that Fleet created for a host's end user changes. Fleet then re-checks the event and updates it if needed. Fleet registers the webhook URL with Google when it creates the event.
+
+Google doesn't send a Fleet API token. Instead, Fleet authenticates the request by comparing the `X-Goog-Channel-Id` header to the channel ID it saved for the event. Notifications with `X-Goog-Resource-State: sync` are ignored.
+
+`POST /api/v1/fleet/calendar/webhook/:event_uuid`
+
+#### Parameters
+
+| Name                  | Type   | In     | Description |
+| --------------------- | ------ | ------ | ----------- |
+| event_uuid            | string | path   | **Required.** The UUID of the calendar event in Fleet. |
+| X-Goog-Channel-Id     | string | header | **Required.** The ID of the Google Calendar notification channel. |
+| X-Goog-Resource-State | string | header | The type of notification, set by Google. |
+
+#### Example
+
+`POST /api/v1/fleet/calendar/webhook/a7d2b3c4-1e5f-4a6b-9c8d-0e1f2a3b4c5d`
+
+##### Default response
+
+`Status: 200`
+
+If the Google Calendar integration isn't configured, or Fleet doesn't find the event, Fleet ignores the notification and returns `200`. If the channel ID doesn't match, Fleet returns `403`.
 
 ---
 
@@ -5117,23 +4428,26 @@ param, this endpoint is considered a documented REST API endpoint
 
 ### Initiate Microsoft Entra conditional access
 
+_Available in Fleet Premium_
+
 Kick off authentication with Microsoft Entra to configure conditional access.
 
-`POST /api/v1/conditional-access/microsoft`
+`POST /api/v1/fleet/conditional-access/microsoft`
 
 #### Parameters
 
 | Name       | Type   | In   | Description                                                                                                                 |
 | ---------- | ------ | ---- | --------------------------------------------------------------------------------------------------------------------------- |
-| microsoft_tenant_id      | string | body | **Required.** The Microsoft Entra tenant ID. |
+| microsoft_tenant_id      | string | body | **Required.** The Microsoft Entra tenant ID, in GUID format. |
 
+#### Example
 
+`POST /api/v1/fleet/conditional-access/microsoft`
 
 ##### Request body
 
 ```json
 {
-  "fleet_license_key": "<LICENSE KEY>",
   "microsoft_tenant_id": "<TENANT ID>"
 }
 ```
@@ -5152,14 +4466,19 @@ Kick off authentication with Microsoft Entra to configure conditional access.
 
 ### Confirm Microsoft Entra conditional access configuration
 
-`POST /api/v1/conditional-access/confirm`
+_Available in Fleet Premium_
 
 Confirm whether admin consent has been granted in Microsoft Entra.
+
+`POST /api/v1/fleet/conditional-access/microsoft/confirm`
 
 #### Parameters
 
 None.
 
+#### Example
+
+`POST /api/v1/fleet/conditional-access/microsoft/confirm`
 
 ##### Default response
 
@@ -5167,9 +4486,89 @@ None.
 
 ```json
 {
-  "configuration_completed": false
+  "configuration_completed": false,
+  "setup_error": ""
 }
 ```
+
+In the response above:
+
+- `setup_error` is the error Microsoft reported if setup isn't complete, or an empty string otherwise.
+
+### Get device's Google conditional access status
+
+Used by the **Self-service** web clip on iOS and iPadOS hosts. The web clip calls it only when [Get host by Fleet Desktop token](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-fleet-desktop-token) returns `google_conditional_access_sign_in_required: true`, and then sends the end user to `sign_in_url`.
+
+Each call that returns a `sign_in_url` creates a new single-use token, valid for 15 minutes, and counts as a sign-in attempt. After 3 attempts in 24 hours with no completed sign-in, the response has no `sign_in_url`.
+
+`POST /api/v1/fleet/device/{token}/conditional_access/google`
+
+#### Parameters
+
+| Name  | Type   | In   | Description                        |
+| ----- | ------ | ---- | ---------------------------------- |
+| token | string | path | The device's authentication token. |
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "sign_in_url": "https://fleetdm.com/api/v1/google-conditional-access/sign-in?..."
+}
+```
+
+`sign_in_url` is omitted when the host is registered or isn't a company-owned iOS or iPadOS host, when Google isn't connected, or when the host has used up its sign-in attempts.
+
+### Register device with Google conditional access
+
+**Note:** This endpoint is called by fleetdm.com after an end user signs in to Google on an iOS or iPadOS host. It's authenticated with the per-server secret that fleetdm.com returned when Google was connected, sent as a bearer token.
+
+Stores the host's Google device users and marks them as managed in Google.
+
+`POST /api/v1/fleet/google_conditional_access/register`
+
+#### Parameters
+
+| Name     | Type   | In   | Description                                                                 |
+| -------- | ------ | ---- | --------------------------------------------------------------------------- |
+| token    | string | body | **Required.** The single-use token from the host's `sign_in_url`. |
+| names    | array  | body | The resource names of the Google device users that Google's lookup returned (`devices/{device}/deviceUsers/{deviceUser}`). Empty when Google doesn't know the device. |
+| customer | string | body | The Google customer the lookup ran in. |
+| email    | string | body | The Google account that signed in. |
+
+##### Request body
+
+```json
+{
+  "token": "<single-use token>",
+  "names": ["devices/c3d1a9e2-7b4f-4e8a-9f1d-2a6b8c0e4f12/deviceUsers/7f2b9c1e-3a4d-4e5f-8a6b-1c2d3e4f5a6b"],
+  "customer": "customers/C01234abc",
+  "email": "anna@example.com"
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "result": "done"
+}
+```
+
+`result` tells fleetdm.com which page to show the end user:
+
+- `done`: the host is registered.
+- `not_found`: `names` is empty. The end user hasn't signed in to Gmail on the device, or Gmail doesn't have the managed configuration.
+- `not_allowed`: the token is unknown, used, or expired, the host isn't company-owned, the account is from another Google Workspace, or a device user is registered to another host.
+- `error`: Fleet couldn't register the host. The reason is in the server logs.
+
+A wrong or missing secret returns `Status: 401`.
+
+To develop against these endpoints without fleetdm.com or a Google Workspace, use the [mock server](https://github.com/fleetdm/fleet/tree/main/cmd/google-conditional-access-mock).
 
 ### Get Okta conditional access SAML IdP metadata
 
@@ -5226,7 +4625,7 @@ Returns a SAML response (HTML form auto-submit) or redirects to an error page if
 
 ### Okta conditional access SCEP enrollment
 
-**Note:** This endpoint implements the SCEP protocol for automatic certificate enrollment. SCEP certificate requests are authenticated using a challenge password, which is a global enroll secret.
+**Note:** This endpoint implements the SCEP protocol for automatic certificate enrollment. The challenge password is a one-time challenge that Fleet created for the host named in the CSR's device URI (`urn:device:apple:uuid:` or `urn:device:fleet:uuid:`). A global enroll secret is also accepted, for profiles written before one-time challenges, unless one-time enroll secrets are on for the host's platform. The certificate's only SAN is that device URI. The endpoint is also served at `/api/fleet/conditional_access/scep/pkiclient.exe`, which the Windows SCEP client uses.
 
 Handles Simple Certificate Enrollment Protocol (SCEP) requests for Okta conditional access. Devices use this endpoint to automatically enroll and obtain client certificates.
 
@@ -5448,6 +4847,145 @@ See the [Google documentation for enterprises.delete](https://developers.google.
 ```json
 {}
 ```
+
+---
+
+## Configuration profile generator fleetdm.com API
+
+The Fleet server calls these endpoints on fleetdm.com to generate configuration profiles with AI. They back [Autofill configuration profile name and description](https://fleetdm.com/docs/rest-api/rest-api#autofill-configuration-profile-name-and-description) and [Autofill configuration profile content](https://fleetdm.com/docs/rest-api/rest-api#autofill-configuration-profile-content).
+
+The public generator at https://fleetdm.com/configuration-generator uses separate, CSRF-protected endpoints. Fleet doesn't call them.
+
+### Authentication
+
+Every generation request authenticates in one of two ways:
+
+- **Fleet Premium:** send the Fleet license key as `fleetLicenseKey` in the body. fleetdm.com verifies the key's signature. A valid, unexpired key with tier `premium`, `trial`, or the deprecated `basic` gets the Fleet Premium monthly limit. The limit is counted per license key, so Fleet servers that share a key share it.
+- **Fleet Free, or an expired license:** send `Authorization: Bearer <fleetServerSecret>`. Get the secret once from [Register Fleet instance](#register-fleet-instance). Each registration has its own monthly limit.
+
+### Register Fleet instance
+
+`POST https://fleetdm.com/api/profile-generator/v1/register`
+
+Registers a Fleet instance and returns the secret it uses to authenticate generation requests. Fleet calls this once, the first time a Fleet Free instance generates a profile, and stores the secret. The same `fleetServerUrl` can register more than once. Each registration gets its own secret and its own limit.
+
+#### Parameters
+
+| Name           | Type   | In   | Description                                                        |
+|----------------|--------|------|--------------------------------------------------------------------|
+| fleetServerUrl | string | body | **Required.** The Fleet server URL (`server_settings.server_url`). |
+
+#### Example
+
+`POST https://fleetdm.com/api/profile-generator/v1/register`
+
+```json
+{
+  "fleetServerUrl": "https://fleet.example.com"
+}
+```
+
+##### Default response
+
+`Status: 200`
+```json
+{
+  "fleetServerSecret": "9b37a4e5efa314b76199987994ba02"
+}
+```
+
+##### Invalid URL
+
+`Status: 400`
+
+Returned when `fleetServerUrl` isn't a URL.
+
+### Generate configuration profile name and description
+
+`POST https://fleetdm.com/api/profile-generator/v1/name-and-description`
+
+Doesn't count toward the monthly profile limit, but has its own monthly cap. Returns `429` once either is reached.
+
+#### Parameters
+
+| Name                        | Type   | In   | Description                                                               |
+|-----------------------------|--------|------|---------------------------------------------------------------------------|
+| naturalLanguageInstructions | string | body | **Required.** What the profile should enforce. 2,000 characters or fewer. |
+| platform                    | string | body | **Required.** One of `apple` or `windows`.                                |
+| fleetLicenseKey             | string | body | The Fleet license key. See [Authentication](#authentication).             |
+
+##### Default response
+
+`Status: 200`
+```json
+{
+  "name": "Disable AirDrop (macOS)",
+  "description": "Sets `allowAirDrop` to `false` under the `com.apple.applicationaccess` restrictions payload."
+}
+```
+
+### Generate configuration profile
+
+`POST https://fleetdm.com/api/profile-generator/v1/profile`
+
+The monthly limit is 15 for each registration and 300 for each license key. Each request that reaches the AI service counts toward it, including declines. Requests rejected before that, like invalid input or failed authentication, don't count. Requests the AI service fails to answer, like during an outage, don't count.
+
+#### Parameters
+
+| Name                        | Type   | In   | Description                                                               |
+|-----------------------------|--------|------|---------------------------------------------------------------------------|
+| naturalLanguageInstructions | string | body | **Required.** What the profile should enforce. 2,000 characters or fewer. |
+| platform                    | string | body | **Required.** One of `apple` or `windows`.                                |
+| fleetLicenseKey             | string | body | The Fleet license key. See [Authentication](#authentication).             |
+
+##### Default response
+
+`Status: 200`
+```json
+{
+  "profileType": "mobileconfig",
+  "profile": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>...",
+  "deliveryNotes": ""
+}
+```
+
+##### Declined
+
+`Status: 400`
+```json
+{
+  "error": "couldNotGenerateProfile",
+  "reason": "AirDrop is a macOS/iOS feature controlled via the Apple com.apple.applicationaccess payload; there is no corresponding Windows CSP node."
+}
+```
+
+### Errors for both generation endpoints
+
+##### Unauthorized
+
+`Status: 401`
+
+Returned when the request has neither a valid license key nor a valid `fleetServerSecret`.
+
+##### Generation limit reached
+
+`Status: 429`
+
+Returned when the registration or license key has used its monthly limit. `resetsAt` is the start of the next month (UTC). `limit` is the monthly profile limit for the credential, including when the name and description cap is the one that was reached.
+
+```json
+{
+  "error": "generationLimitReached",
+  "resetsAt": "2026-12-01T00:00:00.000Z",
+  "limit": 300
+}
+```
+
+##### Invalid input
+
+`Status: 400`
+
+Returned when the instructions are missing, longer than 2,000 characters, or `platform` isn't valid. Unchanged from the public generator routes.
 
 ---
 

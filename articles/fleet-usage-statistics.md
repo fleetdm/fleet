@@ -38,6 +38,9 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   "numMDMWindowsProfiles": 999,
   "numMDMAppleDeclarations": 999,
   "numMDMAndroidProfiles": 999,
+  "numAppleAiGeneratedProfiles": 999,
+  "numWindowsAiGeneratedProfiles": 999,
+  "numAndroidAiGeneratedProfiles": 999,
   "liveQueryDisabled": false,
   "numWeeklyActiveUsers": 999,
   "numWeeklyPolicyViolationDaysActual": 999,
@@ -69,10 +72,10 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   "globalActivityWebhookEnabled": true,
   "oktaConditionalAccessConfigured": true,
   "entraConditionalAccessConfigured": true,
+  "googleConditionalAccessConfigured": true,
   "conditionalAccessBypassDisabled": false,
   "conditionalAccessEnabled": true,
-  "numFleetsManagedAdminAccountEnabled": 999,
-  "anyFleetRecoveryLockPasswordEnabled": true,
+  "mdmRecoveryLockPasswordEnabled": true,
   "fleetDesktopSSOEnabled": false,
   "gitOpsModeEnabled": true,
   "gitOpsModeExceptions": [
@@ -171,14 +174,14 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   },
   "hostsEnrolledByOrbitVersion": [
     {
-      "version": "1.1.0",
+      "orbitVersion": "1.1.0",
       "numHosts": 999
     },
     ...
   ],
   "hostsEnrolledByOsqueryVersion": [
     {
-      "version": "4.9.0",
+      "osqueryVersion": "4.9.0",
       "numHosts": 999
     },
     ...
@@ -219,9 +222,9 @@ To disable usage statistics:
 
 1. In the top navigation, navigate to **Settings > Organization settings**.
 
-2. Scroll to the "Usage statistics" section.
+2. Select **Usage statistics** in the side navigation.
 
-3. Uncheck the "Enable usage statistics" checkbox and then select "Update settings."
+3. Uncheck **Enable usage statistics** and select **Save**.
 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="noahtalerman">

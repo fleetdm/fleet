@@ -135,6 +135,15 @@
       line-height: 150%;
       color: @core-fleet-black-75;
       font-weight: 400;
+      position: relative;
+    }
+    [purpose='billing-note'] {
+      position: absolute;
+      top: 100%;
+      left: 8px;
+      font-size: 12px;
+      line-height: 1;
+      white-space: nowrap;
     }
     p {
       color: #ff5c83;
@@ -184,9 +193,8 @@
   }
 
   [purpose='card-button'] {
-    .cta-button();
-    font-size: 16px;
-    padding: 15px;
+    .primary-button(large);
+    display: flex;
     margin-top: 8px;
     margin-bottom: 0px;
   }
@@ -478,21 +486,6 @@
     height: 54px;
     line-height: 16px;
     font-size: 16px;
-  }
-  [purpose='cta-button'] {
-    margin: 0;
-    color: #192147;
-    max-width: 250px;
-    line-height: 16px;
-    font-size: 16px;
-    .btn-animated-arrow-red();
-    &::before {
-      left: 80%;
-      top: 10px;
-    }
-    &:hover::before {
-      left: 83%;
-    }
   }
   [purpose='pricing-table-category']:not(:first-of-type) {
     margin-top: 48px;

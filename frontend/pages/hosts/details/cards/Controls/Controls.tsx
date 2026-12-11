@@ -203,7 +203,7 @@ const Controls = ({
   };
 
   const onAddControls = useCallback(() => {
-    // A no-team host reports `team_id: null`, but the Controls page reads "No
+    // A no-team host reports `fleet_id: null`, but the Controls page reads "No
     // team" as fleet_id=0 — an absent param means "keep whatever fleet you were
     // on", which lands the user somewhere else entirely.
     router.push(
@@ -301,20 +301,24 @@ const Controls = ({
         renderCount={() => (
           <TableCount name="controls" count={filteredControls.length} />
         )}
-        emptyComponent={() => (
-          <EmptyState
-            header="No controls"
-            info={emptyStateInfo()}
-            primaryButton={
-              // Adding controls doesn't help a host that can't receive them.
-              !isDeviceUser && canAddControls && isConnectedToFleetMdm ? (
-                <Button onClick={onAddControls} type="button">
-                  Add controls
-                </Button>
-              ) : undefined
-            }
-          />
-        )}
+        emptyComponent={() =>
+          searchQuery || typeFilter === "self_service" ? (
+            <EmptyState header="No items match the current search criteria" />
+          ) : (
+            <EmptyState
+              header="No controls"
+              info={emptyStateInfo()}
+              primaryButton={
+                // Adding controls doesn't help a host that can't receive them.
+                !isDeviceUser && canAddControls && isConnectedToFleetMdm ? (
+                  <Button onClick={onAddControls} type="button">
+                    Add controls
+                  </Button>
+                ) : undefined
+              }
+            />
+          )
+        }
         showMarkAllPages={false}
         isAllPagesSelected={false}
         disableMultiRowSelect // Removes the multi-select checkbox column

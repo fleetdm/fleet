@@ -8,6 +8,7 @@ import (
 	"log/slog"
 
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
+	"github.com/fleetdm/fleet/v4/server/mdm/scep/envelope"
 	"github.com/fleetdm/fleet/v4/server/mdm/scep/kitlogadapter"
 	"github.com/smallstep/scep"
 )
@@ -125,11 +126,20 @@ func (svc *service) PKIOperation(ctx context.Context, data []byte) ([]byte, erro
 		}
 	}
 
+	if err := cryptoutil.ValidatePKCS7CertPublicKeys(data); err != nil {
+		svc.debugLogger.ErrorContext(ctx, "invalid request body", "err", err)
+		return nil, &BadRequestError{Message: "invalid request body"}
+	}
+
 	msg, err := scep.ParsePKIMessage(data, scep.WithLogger(kitlogadapter.NewLogger(svc.debugLogger)))
 	if err != nil {
-		return nil, err
+		// The body is not a valid SCEP pkiMessage, which is a client error.
+		svc.debugLogger.ErrorContext(ctx, "invalid request body", "err", err)
+		return nil, &BadRequestError{
+			Message: "invalid request body",
+		}
 	}
-	if err := msg.DecryptPKIEnvelope(svc.crt, svc.key); err != nil {
+	if err := envelope.Decrypt(msg, svc.crt, svc.key); err != nil {
 		svc.debugLogger.ErrorContext(ctx, "failed to decrypt PKI envelope", "err", err)
 		certRep, err := msg.Fail(svc.crt, svc.key, scep.BadRequest)
 		if err != nil {

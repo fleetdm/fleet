@@ -1,4 +1,4 @@
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import React, { useContext, useState } from "react";
 
@@ -26,7 +26,7 @@ const labelSummariesHandler = http.get(baseUrl("/labels/summary"), () => {
 });
 
 const teamsHandler = http.get(baseUrl("/fleets"), () => {
-  return HttpResponse.json({ teams: MOCK_TEAMS });
+  return HttpResponse.json({ fleets: MOCK_TEAMS });
 });
 
 const defaultProps = {
@@ -55,7 +55,7 @@ describe("SelectTargets - team disabling", () => {
   describe("plain observer (not observer+)", () => {
     const plainObserverOnBothTeams = createMockUser({
       global_role: null,
-      teams: [
+      fleets: [
         { ...MOCK_TEAMS[0], role: "observer" },
         { ...MOCK_TEAMS[1], role: "observer" },
       ],
@@ -171,7 +171,7 @@ describe("SelectTargets - team disabling", () => {
   describe("observer+ user", () => {
     const observerPlusOnBothTeams = createMockUser({
       global_role: null,
-      teams: [
+      fleets: [
         { ...MOCK_TEAMS[0], role: "observer_plus" },
         { ...MOCK_TEAMS[1], role: "observer_plus" },
       ],
@@ -233,7 +233,7 @@ describe("SelectTargets - team disabling", () => {
   describe("multi-team user with mixed roles (admin on team 1, observer on team 2)", () => {
     const adminObsUser = createMockUser({
       global_role: null,
-      teams: [
+      fleets: [
         { ...MOCK_TEAMS[0], role: "admin" },
         { ...MOCK_TEAMS[1], role: "observer" },
       ],
@@ -324,7 +324,7 @@ describe("SelectTargets - team disabling", () => {
   describe("global observer", () => {
     const globalObserver = createMockUser({
       global_role: "observer",
-      teams: [],
+      fleets: [],
     });
 
     it("disables all teams (including Unassigned) for live policies", async () => {
@@ -441,7 +441,7 @@ describe("SelectTargets - team disabling", () => {
     it("shows helper text when some fleets are disabled", async () => {
       const plainObserver = createMockUser({
         global_role: "observer",
-        teams: [],
+        fleets: [],
       });
 
       const render = createCustomRenderer({
@@ -473,7 +473,7 @@ describe("SelectTargets - team disabling", () => {
     it("does not show helper text when no fleets are disabled", async () => {
       const globalAdmin = createMockUser({
         global_role: "admin",
-        teams: [],
+        fleets: [],
       });
 
       const render = createCustomRenderer({
@@ -508,7 +508,7 @@ describe("SelectTargets - team disabling", () => {
   describe("global observer+", () => {
     const globalObserverPlus = createMockUser({
       global_role: "observer_plus",
-      teams: [],
+      fleets: [],
     });
 
     it("enables all teams for global observer+ even on live policies", async () => {
@@ -543,6 +543,7 @@ describe("SelectTargets - team disabling", () => {
 describe("SelectTargets - host selection (real QueryContext)", () => {
   const SEARCH_HOST = createMockHost({
     id: 99,
+    hostname: "searched-host",
     display_name: "searched-host",
     status: "online",
   });
@@ -597,7 +598,14 @@ describe("SelectTargets - host selection (real QueryContext)", () => {
   // Regression test for #46299: selecting a host and then clicking the "X" must
   // remove it. A bad effect dependency previously caused an infinite render loop
   // that froze the UI so the X did nothing.
-  it("removes a selected host when the X is clicked", async () => {
+  it("keeps a selected host in later searches and removes it when the X is clicked", async () => {
+    const searchBodies: unknown[] = [];
+    mockServer.use(
+      http.post(baseUrl("/hosts/search"), async ({ request }) => {
+        searchBodies.push(await request.json());
+        return HttpResponse.json({ hosts: [SEARCH_HOST] });
+      })
+    );
     const render = createCustomRenderer({
       withBackendMock: true,
       context: {
@@ -609,7 +617,7 @@ describe("SelectTargets - host selection (real QueryContext)", () => {
       },
     });
 
-    render(
+    const { user } = render(
       <QueryProvider>
         <LiveTargetsHarness />
       </QueryProvider>
@@ -620,22 +628,41 @@ describe("SelectTargets - host selection (real QueryContext)", () => {
       {},
       { timeout: 3000 }
     );
-    fireEvent.change(searchBox, { target: { value: "searched" } });
+    await user.type(searchBox, "searched");
 
-    // Result shows up in the search dropdown; click it to select the host.
+    // Result shows up in the search results; click it to select the host.
     const resultCell = await screen.findByText(
       "searched-host",
-      {},
+      { selector: ".data-table__tooltip-truncated-text" },
       { timeout: 3000 }
     );
-    fireEvent.click(resultCell);
+    await user.click(resultCell);
 
     // Host is now in the selected-hosts table with a remove (X) button.
     await waitFor(() => {
       expect(document.querySelectorAll(".delete__cell button")).toHaveLength(1);
     });
 
-    fireEvent.click(
+    // Searching again excludes the selected host, which still shows its X.
+    await user.type(searchBox, "searched-h");
+    await waitFor(
+      () => {
+        expect(searchBodies).toContainEqual(
+          expect.objectContaining({
+            query: "searched-h",
+            excluded_host_ids: [SEARCH_HOST.id],
+            exclude_mobile_hosts: true,
+          })
+        );
+      },
+      { timeout: 3000 }
+    );
+    await waitFor(() => {
+      expect(document.querySelectorAll(".delete__cell button")).toHaveLength(1);
+    });
+    await user.clear(searchBox);
+
+    await user.click(
       document.querySelectorAll(".delete__cell button")[0] as HTMLElement
     );
 

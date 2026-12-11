@@ -6,7 +6,7 @@ Automates CIS benchmark policy testing against macOS VMs using tart,
 fleetctl, and Fleet's team/MDM infrastructure.
 
 Usage:
-    python3 cis-test-runner.py --macos-version 14 --all \
+    python3 cis-test-runner.py --macos-version 15 --all \
         --fleet-url https://fleet.example.com --fleet-token TOKEN
 
 Dependencies: pyyaml (pip3 install pyyaml)
@@ -38,14 +38,6 @@ TMP_DIR = Path(__file__).resolve().parent.parent.parent / "tmp"
 # ---------------------------------------------------------------------------
 
 VERSION_MAP = {
-    "13": {
-        "image": "ghcr.io/cirruslabs/macos-ventura-base:latest",
-        "dir": "macos-13",
-    },
-    "14": {
-        "image": "ghcr.io/cirruslabs/macos-sonoma-base:latest",
-        "dir": "macos-14",
-    },
     "15": {
         "image": "ghcr.io/cirruslabs/macos-sequoia-base:latest",
         "dir": "macos-15",
@@ -66,17 +58,12 @@ VM_PASS = "admin"
 #
 # IMPORTANT: CIS section numbers are NOT stable across benchmark
 # versions or between OS versions. A recommendation that is 2.3.3.4
-# in macOS 14 v3.0.0 may be renumbered in the next release. Keyed by
+# in macOS 15 v2.0.0 may be renumbered in the next release. Keyed by
 # (os_version, cis_id).
 #
 # When adding a new entry, verify the mapping against the benchmark
 # document for that specific OS version.
 SSH_BREAKING_CIS_IDS: dict[str, set[str]] = {
-    # macOS 14 Sonoma v3.0.0:
-    #   2.3.3.4 - Ensure Remote Login Is Disabled (disables sshd)
-    #   2.3.3.5 - Ensure Remote Management Is Disabled (also disables sshd)
-    "13": set(),
-    "14": {"2.3.3.4", "2.3.3.5"},
     # macOS 15 Sequoia v2.0.0:
     #   2.3.3.4 - Ensure Remote Login Is Disabled (disables sshd)
     "15": {"2.3.3.4"},
@@ -91,16 +78,6 @@ SSH_BREAKING_CIS_IDS: dict[str, set[str]] = {
 # pre-test push and tested individually with a restore step.
 # Keyed by OS version (CIS section numbers aren't stable across releases).
 PASSWORD_POLICY_CIS_IDS: dict[str, set[str]] = {
-    # macOS 14 Sonoma v3.0.0:
-    #   5.2.1 - Password Account Lockout Threshold
-    #   5.2.2 - Password Minimum Length (requires 15+ chars)
-    #   5.2.3, 5.2.4 - Password must contain alphabetic + numeric
-    #   5.2.5 - Password must contain special character
-    #   5.2.6 - Password must contain uppercase+lowercase
-    #   5.2.7 - Password Age
-    #   5.2.8 - Password History
-    "13": set(),
-    "14": {"5.2.1", "5.2.2", "5.2.3", "5.2.4", "5.2.5", "5.2.6", "5.2.7", "5.2.8"},
     "15": set(),
     "26": set(),
 }
@@ -117,36 +94,6 @@ PASSWORD_POLICY_CIS_IDS: dict[str, set[str]] = {
 # should be accompanied by a comment describing why.
 # Keyed by OS version.
 NON_AUTOMATABLE_CIS_IDS: dict[str, dict[str, str]] = {
-    "13": {},
-    "14": {
-        # 1.1: installing macOS updates inside a tart VM is unreliable
-        # and slow, and the `softwareupdate -i -a` pass script can't
-        # guarantee `software_update_required='0'` on an ephemeral VM.
-        "1.1": "Requires real hardware with a connected Apple ID to install updates",
-        # 2.1.1.1: only an enable profile exists; no disable variant
-        # to flip the state, so ORG_DECISION testing is incomplete.
-        "2.1.1.1": "Missing 2.1.1.1-disable.mobileconfig for ORG_DECISION testing",
-        # 2.1.1.2: ORG_DECISION both directions fail because the
-        # managed_policies user-scope values persist after profile
-        # removal, corrupting subsequent push/verify cycles.
-        "2.1.1.2": "User-scope managed_policies persist after profile removal",
-        # 2.5.1 main + 3 field pairs: the Siri profiles (enable/disable)
-        # are SHARED across four tests (main Siri plus three field
-        # pairs), and the user-scope `allowAssistant` doesn't cleanly
-        # flip between pushes, causing unpredictable cross-test state.
-        "2.5.1": "Shared Siri profile causes cross-test state pollution",
-        # 2.6.1.1: Location Services can't be enabled via MDM alone —
-        # macOS requires explicit user privacy consent that a VM
-        # cannot provide.
-        "2.6.1.1": "VM cannot satisfy user-privacy gate for Location Services",
-        # 2.6.3: the existing 2.6.3.mobileconfig sets
-        # allowApplePersonalizedAdvertising (wrong key — that's 2.6.4)
-        # instead of SubmitDiagInfo.AutoSubmit.
-        "2.6.3": "Existing profile sets wrong keys; needs a corrected mobileconfig",
-        # 2.8.1: Universal Control profiles do not reliably toggle
-        # the managed_policies values in a way the query can observe.
-        "2.8.1": "Universal Control profile toggling unreliable",
-    },
     "15": {},
     "26": {},
 }
@@ -250,32 +197,30 @@ def log_error(msg: str) -> None:
 
 
 def parse_policies(yaml_path: Path) -> list[Policy]:
-    """Parse the multi-document YAML policy file."""
+    """Parse the GitOps policy file."""
     policies = []
     missing_cis_id: list[str] = []
-    with open(yaml_path) as f:
-        for doc in yaml.safe_load_all(f):
-            if not doc or doc.get("kind") != "policy":
-                continue
-            spec = doc.get("spec", {})
-            name = spec.get("name", "")
-            if not name.startswith("CIS -"):
-                continue
-            query = spec.get("query", "").strip()
-            cis_id = spec.get("cis_id", "") or ""
-            if not cis_id:
-                missing_cis_id.append(name)
-                continue
-            policies.append(
-                Policy(
-                    cis_id=cis_id,
-                    name=name,
-                    query=query,
-                    resolution=spec.get("resolution", ""),
-                    tags=spec.get("tags", ""),
-                    needs_mdm="managed_policies" in query,
-                )
+    # cis_id and tags are commented out because GitOps rejects unknown keys.
+    text = re.sub(r"^(\s+)# (cis_id|tags):", r"\1\2:", yaml_path.read_text(), flags=re.M)
+    for spec in yaml.safe_load(text) or []:
+        name = spec.get("name", "")
+        if "CIS -" not in name:
+            continue
+        query = spec.get("query", "").strip()
+        cis_id = spec.get("cis_id", "") or ""
+        if not cis_id:
+            missing_cis_id.append(name)
+            continue
+        policies.append(
+            Policy(
+                cis_id=cis_id,
+                name=name,
+                query=query,
+                resolution=spec.get("resolution", ""),
+                tags=spec.get("tags", ""),
+                needs_mdm="managed_policies" in query,
             )
+        )
     if missing_cis_id:
         # Skip policies without cis_id — without it, the runner can't
         # map to scripts/profiles and would generate paths like
@@ -658,14 +603,11 @@ def create_fleet_team(
     fleet_url: str, token: str, fleetctl: str, team_name: str, enroll_secret: str
 ) -> FleetTeam:
     """Create a Fleet team via fleetctl apply and return the team info."""
-    # Note: "kind: fleet" / "spec.fleet" is the new naming but silently
-    # fails to create teams as of fleetctl v4.x. Use the deprecated
-    # "kind: team" / "spec.team" which actually works.
     team_yaml = {
         "apiVersion": "v1",
-        "kind": "team",
+        "kind": "fleet",
         "spec": {
-            "team": {
+            "fleet": {
                 "name": team_name,
                 "secrets": [{"secret": enroll_secret}],
             }
@@ -688,8 +630,8 @@ def create_fleet_team(
     # Get team ID. Try --name filter first, fall back to scanning all.
     team_id = 0
     for get_cmd in [
-        [fleetctl, "get", "teams", "--json", "--name", team_name],
-        [fleetctl, "get", "teams", "--json"],
+        [fleetctl, "get", "fleets", "--json", "--name", team_name],
+        [fleetctl, "get", "fleets", "--json"],
     ]:
         result = run_cmd(get_cmd, check=False)
         if result.returncode != 0 or not result.stdout:
@@ -703,7 +645,7 @@ def create_fleet_team(
             except json.JSONDecodeError:
                 continue
             spec = team_data.get("spec", {})
-            team_obj = spec.get("fleet") or spec.get("team") or {}
+            team_obj = spec.get("fleet") or {}
             if team_obj.get("name") == team_name:
                 team_id = team_obj.get("id", 0)
                 break
@@ -747,13 +689,13 @@ def push_profiles_to_team(
 
     team_yaml = {
         "apiVersion": "v1",
-        "kind": "team",
+        "kind": "fleet",
         "spec": {
-            "team": {
+            "fleet": {
                 "name": team_name,
                 "mdm": {
-                    "macos_settings": {
-                        "custom_settings": custom_settings,
+                    "apple_settings": {
+                        "configuration_profiles": custom_settings,
                     }
                 },
             }
@@ -778,7 +720,7 @@ def delete_fleet_team(fleet_url: str, token: str, team_id: int) -> None:
     """Delete a Fleet team and all its associated data."""
     log(f"Deleting Fleet team ID {team_id}")
     try:
-        fleet_api(fleet_url, token, "DELETE", f"/api/v1/fleet/teams/{team_id}")
+        fleet_api(fleet_url, token, "DELETE", f"/api/v1/fleet/fleets/{team_id}")
     except HTTPError:
         log_error(f"Failed to delete team {team_id}")
 
@@ -801,7 +743,7 @@ def transfer_host_to_team(
         fleet_api(
             fleet_url, token, "POST",
             "/api/v1/fleet/hosts/transfer",
-            body={"team_id": team_id, "hosts": [host_id]},
+            body={"fleet_id": team_id, "hosts": [host_id]},
         )
     except HTTPError as e:
         log_error(f"Failed to transfer host {host_id} to team {team_id}: {e}")
@@ -831,8 +773,8 @@ def get_host_by_hostname(
 
 
 def build_fleet_pkg(fleet_url: str, enroll_secret: str, fleetctl: str) -> Path:
-    """Build a fleet-osquery.pkg using fleetctl."""
-    pkg_path = Path("fleet-osquery.pkg")
+    """Build a fleetd .pkg using fleetctl."""
+    pkg_path = Path("fleet-macos.pkg")
     if pkg_path.exists():
         pkg_path.unlink()
 
@@ -845,10 +787,11 @@ def build_fleet_pkg(fleet_url: str, enroll_secret: str, fleetctl: str) -> Path:
         "--disable-open-folder",
         f"--fleet-url={fleet_url}",
         f"--enroll-secret={enroll_secret}",
+        f"--outfile={pkg_path}",
     ], timeout=300)
 
     if not pkg_path.exists():
-        raise RuntimeError("fleetctl package did not produce fleet-osquery.pkg")
+        raise RuntimeError(f"fleetctl package did not produce {pkg_path}")
 
     log(f"Package built: {pkg_path}")
     return pkg_path
@@ -947,12 +890,12 @@ def delete_vm(name: str) -> None:
 def install_agent(ip: str, pkg_path: Path) -> None:
     """Copy and install the fleet agent on the VM."""
     log("Copying agent package to VM...")
-    scp_to_vm(ip, pkg_path, "fleet-osquery.pkg")
+    scp_to_vm(ip, pkg_path, "fleet-macos.pkg")
 
     log("Installing agent...")
     result = ssh(
         ip,
-        f"echo {VM_PASS} | sudo -S installer -pkg fleet-osquery.pkg -target /",
+        f"echo {VM_PASS} | sudo -S installer -pkg fleet-macos.pkg -target /",
         timeout=120,
     )
     if result.returncode != 0:
@@ -1547,13 +1490,13 @@ Prerequisites:
 
 Examples:
   # Test a single benchmark
-  python3 %(prog)s --macos-version 14 --cis-ids 2.3.3.4
+  python3 %(prog)s --macos-version 15 --cis-ids 2.3.3.4
 
   # Test all benchmarks, skip those without scripts or profiles
-  python3 %(prog)s --macos-version 14 --all --skip-manual
+  python3 %(prog)s --macos-version 15 --all --skip-manual
 
   # Test by name, clean up everything after
-  python3 %(prog)s --macos-version 14 --match "Remote Login" --cleanup
+  python3 %(prog)s --macos-version 15 --match "Remote Login" --cleanup
 """,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -1570,7 +1513,7 @@ Examples:
         choices=list(VERSION_MAP.keys()),
         help=(
             "macOS version to test. Determines the tart VM image and "
-            "the CIS policy directory (ee/cis/macos-{version}/)."
+            "the CIS policy directory (docs/solutions/cis/macos-{version}/)."
         ),
     )
 
@@ -1696,7 +1639,7 @@ Examples:
         "--pkg-path",
         metavar="PATH",
         help=(
-            "Path to a pre-built fleet-osquery.pkg. If provided, "
+            "Path to a pre-built fleetd .pkg. If provided, "
             "skips building a new package. WARNING: the pre-built "
             "package contains a baked-in enroll secret that may not "
             "match the test team this tool creates. The VM may enroll "
@@ -1727,8 +1670,6 @@ Examples:
         help=(
             "Override the tart base image. By default, the image is "
             "chosen based on --macos-version: "
-            "13=ghcr.io/cirruslabs/macos-ventura-base:latest, "
-            "14=ghcr.io/cirruslabs/macos-sonoma-base:latest, "
             "15=ghcr.io/cirruslabs/macos-sequoia-base:latest, "
             "26=ghcr.io/cirruslabs/macos-tahoe-base:latest."
         ),
@@ -1791,7 +1732,7 @@ Examples:
         metavar="PATH",
         help=(
             "Override the CIS directory path. By default, resolved "
-            "from the repo root as ee/cis/macos-{version}/. Use this "
+            "from the repo root as docs/solutions/cis/macos-{version}/. Use this "
             "if running from outside the repo or testing a custom "
             "policy set."
         ),
@@ -1869,8 +1810,8 @@ def main() -> int:
 
     # Resolve CIS directory
     repo_root = Path(__file__).resolve().parent.parent.parent
-    cis_dir = Path(args.cis_dir) if args.cis_dir else repo_root / "ee" / "cis" / version_info["dir"]
-    yaml_path = cis_dir / "cis-policy-queries.yml"
+    cis_dir = Path(args.cis_dir) if args.cis_dir else repo_root / "docs" / "solutions" / "cis" / version_info["dir"]
+    yaml_path = cis_dir / "policies" / "cis-policy-queries.yml"
     scripts_dir = cis_dir / "test" / "scripts"
     profiles_dir = cis_dir / "test" / "profiles"
 
@@ -2102,7 +2043,7 @@ def main() -> int:
         if team.host_id and team.team_id:
             host_info = get_host_by_hostname(fleet_url, fleet_token, hostname)
             if host_info:
-                host_team_id = host_info.get("team_id") or host_info.get("fleet_id")
+                host_team_id = host_info.get("fleet_id")
                 if host_team_id == team.team_id:
                     log(f"Host is in the correct team (ID: {team.team_id})")
                 else:

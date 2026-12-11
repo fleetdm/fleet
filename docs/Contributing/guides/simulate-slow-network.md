@@ -43,7 +43,7 @@ curl -s -XPOST -d '{"name" : "mysql", "listen" : "toxiproxy:22220", "upstream" :
 
 Run fleet as usual but connect to MySQL via the proxy created in step (3):
 ```sh
-./build/fleet serve --dev --dev_license --logging_debug --mysql_address localhost:22220 2>&1 | tee ~/fleet.txt
+./build/fleet serve --dev --dev_license --logging_debug --mysql_address localhost:22220 --server_private_key <your_private_key> 2>&1 | tee ~/fleet.txt
 ```
 
 ## 5. Configure proxy with latency/jitter

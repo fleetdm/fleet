@@ -1,5 +1,5 @@
-import { Ace } from "ace-builds";
-import React, { useCallback, useState } from "react";
+import React, { useState } from "react";
+import { useDebouncedCallback } from "use-debounce";
 
 import Button from "components/buttons/Button";
 import CustomLink from "components/CustomLink";
@@ -17,15 +17,17 @@ import {
 import softwareAPI from "services/entities/software";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
 
-import { getDisplayedSoftwareName } from "../../helpers";
+import {
+  getDisplayedSoftwareName,
+  IOS_CONFIG_LEARN_MORE_URL,
+  IOS_CONFIG_SCAFFOLD,
+  placeCursorInIosConfigScaffold,
+  routeConfigurationError,
+  validateXml,
+} from "../../helpers";
 import InstallerDetailsWidget from "../SoftwareInstallerCard/InstallerDetailsWidget";
 
-import {
-  getErrorMessage,
-  validateJson,
-  validateXml,
-  getPlatformLabel,
-} from "./helpers";
+import { getErrorMessage, validateJson, getPlatformLabel } from "./helpers";
 
 const baseClass = "edit-configuration-modal";
 
@@ -54,8 +56,6 @@ const EditConfigurationModal = ({
   const { gitOpsModeEnabled } = useGitOpsMode("software");
   const isInHouseApp = isSoftwarePackage(softwareInstaller);
 
-  const XML_EMPTY = "<dict>\n  \n</dict>";
-
   const validateForm = (curFormData: string): string | null => {
     if (isApplePlatform) {
       return validateXml(curFormData);
@@ -67,29 +67,14 @@ const EditConfigurationModal = ({
     if (isApplePlatform) {
       // iOS/iPadOS config is always a string on the wire; the union includes
       // Record for Android. Cast narrows to the apple branch.
-      return (softwareInstaller.configuration as string) || XML_EMPTY;
+      return (softwareInstaller.configuration as string) || IOS_CONFIG_SCAFFOLD;
     }
     return JSON.stringify(softwareInstaller.configuration, null, "\t") || "{}";
   };
 
-  // Place cursor between <dict> tags when starting with empty XML scaffold
-  const isEmptyAppleConfig =
-    isApplePlatform && !softwareInstaller.configuration;
-  const onEditorLoad = useCallback(
-    (editor: Ace.Editor) => {
-      if (isEmptyAppleConfig) {
-        // Row 1 (0-indexed) is the blank line between <dict> and </dict>
-        editor.moveCursorTo(1, 2);
-        editor.clearSelection();
-      }
-    },
-    [isEmptyAppleConfig]
-  );
-
   const initialValue = getInitialValue();
 
   const [isUpdatingConfiguration, setIsUpdatingConfiguration] = useState(false);
-  const [canSaveForm, setCanSaveForm] = useState(!validateForm(initialValue));
   const [formData, setFormData] = useState<string>(initialValue);
   // Seed from validateForm so the error is visible on open if the stored config
   // is somehow invalid (unlikely — the backend validates on save, but guards
@@ -100,8 +85,10 @@ const EditConfigurationModal = ({
 
   const buildSubmitPayload = (): ISoftwareConfigurationFormData => {
     if (isApplePlatform) {
-      // iOS/iPadOS: send XML as a string
-      return { configuration: formData };
+      // iOS/iPadOS: send XML as a string. "" clears it.
+      return {
+        configuration: formData === IOS_CONFIG_SCAFFOLD ? "" : formData,
+      };
     }
     // Android: send parsed JSON object (cast to string to match interface;
     // runtime value is an object that gets serialized by sendRequest)
@@ -116,9 +103,16 @@ const EditConfigurationModal = ({
   const onEditConfiguration = async (
     evt: React.MouseEvent<HTMLFormElement>
   ) => {
-    setIsUpdatingConfiguration(true);
-
     evt.preventDefault();
+
+    // Also drops a previous server error before the next request.
+    const error = validateForm(formData);
+    setFormError(error);
+    if (error) {
+      return;
+    }
+
+    setIsUpdatingConfiguration(true);
 
     try {
       if (isInHouseApp) {
@@ -126,6 +120,7 @@ const EditConfigurationModal = ({
         await softwareAPI.editSoftwarePackage({
           data: buildSubmitPayload(),
           softwareId,
+          packageId: softwareInstaller.id,
           teamId,
         });
       } else {
@@ -133,6 +128,7 @@ const EditConfigurationModal = ({
         await softwareAPI.editAppStoreApp(
           softwareId,
           teamId,
+          softwareInstaller.id,
           buildSubmitPayload()
         );
       }
@@ -152,17 +148,38 @@ const EditConfigurationModal = ({
       refetchSoftwareTitle();
       onExit();
     } catch (e) {
-      notify.error(getErrorMessage(e), { response: e });
+      if (
+        !routeConfigurationError(
+          e,
+          "Couldn't update configuration.",
+          isApplePlatform,
+          setFormError
+        )
+      ) {
+        notify.error(getErrorMessage(e, isApplePlatform), { response: e });
+      }
     }
     setIsUpdatingConfiguration(false);
   };
 
+  // 3s pause after the last keystroke surfaces the error without flashing
+  // mid-edit. Submit still validates immediately.
+  const debounceValidate = useDebouncedCallback((value: string) => {
+    setFormError(validateForm(value));
+  }, 3000);
+
   const onInputChange = (value: string) => {
     setFormData(value);
+    if (formError) {
+      setFormError(null);
+    }
+    debounceValidate(value);
+  };
 
-    const error = validateForm(value);
-    setFormError(error);
-    setCanSaveForm(!error);
+  const onInputBlur = () => {
+    // Beat the pending debounce so tabbing away surfaces the error immediately.
+    debounceValidate.cancel();
+    setFormError(validateForm(formData));
   };
 
   const editorMode = isApplePlatform ? "xml" : "json";
@@ -171,18 +188,20 @@ const EditConfigurationModal = ({
     if (isApplePlatform) {
       return (
         <div className={`${baseClass}__help-text`}>
-          Managed app configuration, also known as App Config.{" "}
+          Customize end user experience, enable VPN, or keep the app after
+          unenrollment.{" "}
           <CustomLink
             newTab
             text="Learn more"
-            url={`${LEARN_MORE_ABOUT_BASE_LINK}/ios-software-managed-configuration`}
+            url={IOS_CONFIG_LEARN_MORE_URL}
           />
         </div>
       );
     }
     return (
       <div className={`${baseClass}__help-text`}>
-        The Android app&apos;s configuration in JSON format.{" "}
+        Customize end user experience, grant permissions, or enable auto
+        updates. Changes update the app on all hosts in scope.{" "}
         <CustomLink
           newTab
           text="Learn more"
@@ -215,7 +234,8 @@ const EditConfigurationModal = ({
       value={formData}
       helpText={renderHelpText()}
       onChange={onInputChange}
-      onLoad={onEditorLoad}
+      onBlur={onInputBlur}
+      onLoad={placeCursorInIosConfigScaffold}
       readOnly={isUpdatingConfiguration}
       disabled={gitOpsModeEnabled}
       error={formError}
@@ -261,7 +281,7 @@ const EditConfigurationModal = ({
           type="submit"
           onClick={onEditConfiguration}
           isLoading={isUpdatingConfiguration}
-          disabled={!canSaveForm || isUpdatingConfiguration || !!gitOpsDisabled}
+          disabled={isUpdatingConfiguration || !!gitOpsDisabled}
         >
           Save
         </Button>
