@@ -828,7 +828,7 @@ func (svc *Service) saveGoogleConditionalAccessRow(
 }
 
 // Placeholder copy for fleetdm.com's answers to starting and finishing a connection.
-var googleConditionalAccessRelayMessages = map[string]string{
+var googleConditionalAccessRelayMessages = map[conditional_access_google.RelayErrorCode]string{
 	conditional_access_google.RelayErrorInvalidOrigin: "fleetdm.com didn't accept this Fleet server's URL. The server URL must use HTTPS " +
 		"and a lowercase public hostname, not an IP address.",
 	conditional_access_google.RelayErrorGoogleUnavailable: "fleetdm.com couldn't reach Google to check this server's proof. Try again.",
@@ -977,7 +977,7 @@ func (svc *Service) promoteGoogleConditionalAccess(ctx context.Context, serverUR
 // connection fleetdm.com refused, left for an admin. Without a secret, the resend starts
 // a new connection.
 func (svc *Service) failGoogleConditionalAccessConnection(ctx context.Context, unconfirmed string, err error) error {
-	code := conditional_access_google.RelayErrorCode(err)
+	code := conditional_access_google.RelayErrorCodeOf(err)
 	gwErr := newFleetdmRelayError("Couldn't register with fleetdm.com", err)
 	if msg, ok := googleConditionalAccessRelayMessages[code]; ok {
 		gwErr = fleet.NewBadGatewayError(msg, nil)

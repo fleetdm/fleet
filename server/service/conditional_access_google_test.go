@@ -358,7 +358,7 @@ func TestGoogleConditionalAccessConnect(t *testing.T) {
 	relayDown := &conditional_access_google.RelayStatusError{Code: http.StatusServiceUnavailable}
 
 	t.Run("a failed finish is recorded by what fleetdm.com answered", func(t *testing.T) {
-		coded := func(status int, code string) error {
+		coded := func(status int, code conditional_access_google.RelayErrorCode) error {
 			return &conditional_access_google.RelayStatusError{Code: status, ErrorCode: code}
 		}
 		pending, failed := fleet.ConditionalAccessGoogleStatePending, fleet.ConditionalAccessGoogleStateRegistrationFailed
@@ -801,7 +801,7 @@ func TestGoogleConditionalAccessConnect(t *testing.T) {
 		var gwErr *fleet.GatewayError
 		require.ErrorAs(t, err, &gwErr)
 		require.Contains(t, gwErr.Error(), "server URL")
-		require.NotContains(t, gwErr.Error(), conditional_access_google.RelayErrorInvalidOrigin)
+		require.NotContains(t, gwErr.Error(), string(conditional_access_google.RelayErrorInvalidOrigin))
 		require.Equal(t, &fleet.ConditionalAccessGoogleIntegration{
 			State: fleet.ConditionalAccessGoogleStateRegistrationFailed, ErrorMessage: new(gwErr.Error()),
 		}, g.row)
