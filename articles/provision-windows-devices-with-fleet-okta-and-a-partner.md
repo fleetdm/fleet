@@ -37,7 +37,7 @@ After the first end user connects their device to Wi-Fi, confirm that it's set u
 
 1. In Fleet, head to **Hosts**, select the fleet, and search for the device's serial number.
 2. On **Host details > Policies**, confirm the Okta Verify policy from Step 1 is passing.
-3. On **Host details > OS settings**, confirm the Okta SCEP profile is **Verified**.
+3. On **Host details > Controls**, confirm the Okta SCEP profile is **Verified**.
 4. In Okta, head to **Directory > Devices** and confirm the device appears with the status **Managed**.
 
 <meta name="articleTitle" value="Provision Windows devices with Fleet, Okta, and a partner">

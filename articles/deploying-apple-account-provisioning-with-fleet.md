@@ -141,7 +141,7 @@ If you skipped step 2, remove the `AccountName` key (or the whole `TokenToUserMa
 
 In the Associated Domains payload, both app identifiers (`8VBZ3948LU.com.fleetdm.fleet-desktop` and `8VBZ3948LU.com.fleetdm.fleet-desktop.pssoextension`) must list `authsrv:` plus your Fleet server's domain.
 
-Upload the profile to the target fleet under **Controls > OS settings > Custom settings**.
+Upload the profile to the target fleet under **Controls > OS settings > Configuration profiles**.
 
 > Don't scope this profile with labels. Labeled profiles may not be delivered in time for Setup Assistant, and if that happens the user won't be prompted to sign in.
 

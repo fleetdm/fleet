@@ -81,13 +81,13 @@ One constraint from Apple: the **Restore** pane in Setup Assistant cannot be hid
 
 ### Scope the profile to macOS 26.4 or later
 
-The `com.apple.configuration.migration-assistant.settings` declaration type only exists on macOS 26.4 and later. If Fleet delivers it to an older Mac, the profile fails and the host's OS settings show:
+The `com.apple.configuration.migration-assistant.settings` declaration type only exists on macOS 26.4 and later. If Fleet delivers it to an older Mac, the profile fails and the host's **Controls** tab shows:
 
 ```
 Error.UnknownDeclarationType: Unknown Declaration Type map[UnknownDeclarationType:com.apple.configuration.migration-assistant.settings]
 ```
 
-Scope the profile to a dynamic label so only eligible hosts receive it. In Fleet, go to **Labels**, add a dynamic label named something like `macOS 26.4+`, and use this query:
+Scope the profile to a dynamic label so only eligible hosts receive it. In Fleet, select your avatar in the top navigation, select **Labels**, then add a dynamic label named something like `macOS 26.4+`, and use this query:
 
 ```sql
 SELECT 1 FROM os_version WHERE major > 26 OR (major = 26 AND minor >= 4);
@@ -122,9 +122,9 @@ controls:
 
 4. Select **Add profile**, select **Create manually**, and upload your `.json` file.
 
-5. Under **Target**, select **Include any** and choose the `macOS 26.4+` label.
+5. Select **Edit targets**, choose **Custom**, select **Include any**, choose the `macOS 26.4+` label, and select **Done**.
 
-6. Select **Save**.
+6. Select **Add profile**.
 
 Fleet will deliver the declaration to the supervised, ADE-enrolled macOS hosts in that fleet that match the label.
 

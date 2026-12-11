@@ -46,7 +46,7 @@ The steps below are for generating a certificate with a dynamic SCEP challenge. 
 
 1. In Fleet, head to **Settings > Integrations > Certificate authorities**.
 
-2. Select the **Add CA** button and select **Okta CA or Microsoft NDES** in the dropdown. (Okta uses NDES under the hood.)
+2. Select the **Add CA** button and select **Dynamic SCEP - Okta CA or Microsoft Network Device Enrollment Service (NDES)** in the dropdown. (Okta uses NDES under the hood.)
 
 3. Enter the **SCEP URL**, **Admin URL** (The Okta label for **Admin URL** is **Challenge URL**), **Username**, and **Password** into the labeled fields. (The Username should have been generated in Okta during Step 1.)
 
@@ -131,7 +131,7 @@ The steps below are for generating a certificate with a dynamic SCEP challenge. 
 
 2. In Fleet, go to **Controls > OS settings > Configuration profiles** to upload the .mobileconfig file you've created.
 
-3. Verify the profile. When it is delivered to your hosts, Fleet replaces the variables with the specified values. If something fails, errors appear on each host's **Host details > OS settings** page.
+3. Verify the profile. When it is delivered to your hosts, Fleet replaces the variables with the specified values. If something fails, errors appear on each host's **Host details > Controls** tab.
 
 4. A valid Configuration Profile will deploy certificates from the Okta CA to your hosts in the System keychain. On macOS, use Spotlight to search for "Keychain Access" to check.
 
@@ -239,7 +239,7 @@ The following steps show how to deploy DigiCert certificates.
 
 3. In Fleet, head to **Controls > OS settings > Configuration profiles** and add the configuration profile to deploy certificates to your hosts.
 
-When Fleet delivers the profile to your hosts, Fleet will replace the variables. If something goes wrong, errors will appear on each host's **Host details > OS settings**.
+When Fleet delivers the profile to your hosts, Fleet will replace the variables. If something goes wrong, errors will appear on each host's **Host details > Controls**.
 
 ### Additional DigiCert details:
 - Each DigiCert device type seat (license) can have multiple certificates only if they have the same CN and seat ID. If a new certificate has a different CN, a new DigiCert license is required.
@@ -337,7 +337,7 @@ The following steps show how to deploy certificates from [EJBCA](https://www.ejb
 
 3. In Fleet, head to **Controls > OS settings > Configuration profiles** and add the configuration profile to deploy certificates to your hosts.
 
-When Fleet delivers the profile to your hosts, Fleet will replace the variables. If something goes wrong, errors will appear on each host's **Host details > OS settings**.
+When Fleet delivers the profile to your hosts, Fleet will replace the variables. If something goes wrong, errors will appear on each host's **Host details > Controls**.
 
 ### Additional EJBCA details:
 - Fleet creates a key for each host, sends EJBCA a certificate signing request, and delivers the certificate and key to the host in the PKCS#12 payload. EJBCA creates an end entity for each host, with the username you set (or the CN).
@@ -419,7 +419,7 @@ Set-Date -Date "2026-03-16 12:00:00"
 
 1. In Fleet, head to **Settings > Integrations > Certificate authorities**.
 
-2. Select the **Add CA** button and select **Okta CA or Microsoft NDES** in the dropdown.
+2. Select the **Add CA** button and select **Dynamic SCEP - Okta CA or Microsoft Network Device Enrollment Service (NDES)** in the dropdown.
 
 3. Enter your **SCEP URL**, **Admin URL**, and **Username** and **Password**.
 
@@ -441,7 +441,7 @@ When saving the configuration, Fleet will attempt to connect to the SCEP server 
 
 4. In Fleet, head to **Controls > OS settings > Configuration profiles** and add the configuration profile to deploy certificates to your hosts.
 
-When the profile is delivered to your hosts, Fleet will replace the variables. If something fails, errors will appear on each host's **Host details > OS settings**.
+When the profile is delivered to your hosts, Fleet will replace the variables. If something fails, errors will appear on each host's **Host details > Controls**.
 
 ![NDES SCEP failed profile](../website/assets/images/articles/ndes-scep-failed-profile-405x215@2x.png)
 
@@ -675,7 +675,7 @@ Currently, using the Smallstep-Jamf connector is the best practice. Fleet is tes
 
 4. In Fleet, head to **Controls > OS settings > Configuration profiles** and add the configuration profile to deploy certificates to your hosts.
 
-When the profile is delivered to your hosts, Fleet will replace the variables. If something goes wrong, errors will appear on each host's **Host details > OS settings**.
+When the profile is delivered to your hosts, Fleet will replace the variables. If something goes wrong, errors will appear on each host's **Host details > Controls**.
 
 #### Example configuration profile
 
@@ -772,7 +772,7 @@ The flow for Hydrant differs from the other certificate authorities (CA's). Whil
 
 1. In Fleet, head to **Settings > Integrations > Certificate authorities**.
 
-2. Select **Add CA** and then choose **Hydrant EST** in the dropdown.
+2. Select **Add CA** and then choose **Hydrant Enrollment Over Secure Transport (EST)** in the dropdown.
 
 3. Add a **Name** for your certificate authority. The best practice is to create a name based on your use case in all caps snake case (ex. "WIFI_AUTHENTICATION"). Each CA needs a unique name (case-insensitive).
 
@@ -855,13 +855,13 @@ Google CAS doesn't support the SCEP or EST enrollment protocols, so it doesn't u
 
 1. In Fleet, head to **Settings > Integrations > Certificate authorities**.
 
-2. Select **Add CA** and then choose **Google Cloud Certificate Authority Service (CAS)** in the dropdown.
+2. Select **Add CA** and then choose **Google Certificate Authority Service (CAS)** in the dropdown.
 
 3. Add a **Name** for your certificate authority. The best practice is to create a name based on your use case in all caps snake case (ex. "WIFI_AUTHENTICATION"). Each CA needs a unique name (case-insensitive).
 
 4. Add your Google Cloud **Project ID**, **Location**, and **CA pool**.
 
-5. Add the service account JSON key as the **Service account JSON**.
+5. Add the service account JSON key as the **Service account key**.
 
 6. Click **Add CA**. Your Google CAS certificate authority (CA) should appear in the list in Fleet.
 
@@ -949,7 +949,7 @@ For Android hosts, we use a configuration profile and a certificate template. Fo
 
 4. In Fleet, head to **Controls > OS settings > Configuration profiles** and add the configuration profile to deploy certificates to your hosts.
 
-When the profile is delivered to your hosts, Fleet will replace the variables. If something goes wrong, errors will appear on each host's **Host details > OS settings**.
+When the profile is delivered to your hosts, Fleet will replace the variables. If something goes wrong, errors will appear on each host's **Host details > Controls**.
 
 #### Example configuration profiles
 
@@ -1144,13 +1144,13 @@ You can add any other options listed under Device/SCEP in the [Microsoft documen
 
 4. In Fleet, head to **Controls > OS settings > Configuration profiles** and add the configuration profile to deploy certificates to your hosts.
 
-When the profile is delivered to your hosts, Fleet will replace the variables. If something goes wrong, errors will appear on each host's **Host details > OS settings**.
+When the profile is delivered to your hosts, Fleet will replace the variables. If something goes wrong, errors will appear on each host's **Host details > Controls**.
 
 ### Android: Deploy certificate
 
 How to deploy SCEP certificates to Android hosts:
 
-1. Create a `add-certificates-to-work-profile.json` file, copy/paste the below JSON into it, and then, in Fleet, head to **Controls > OS settings > Configuration profiles**, select **Add profile**, and upload your new `add-certificates-to-work-profile.json` profile.
+1. Create a `add-certificates-to-work-profile.json` file, copy/paste the below JSON into it, and then, in Fleet, head to **Controls > OS settings > Configuration profiles**, select **Add profile** (then **Create manually**, if the AI profile builder opens), and upload your new `add-certificates-to-work-profile.json` profile.
 
 ```json
 {
@@ -1172,7 +1172,7 @@ How to deploy SCEP certificates to Android hosts:
 
 You can use [Fleet's host variables](https://fleetdm.com/guides/fleet-variables) in **Subject name** and **Subject alternative name** to make the certificate unique to each host.
 
-If something goes wrong, errors will appear on each host's **Host details > OS settings**.
+If something goes wrong, errors will appear on each host's **Host details > Controls**.
 
 How does this work? Fleet installs the "Fleet" Android app on each host. Every 15 minutes, the app checks for new certificates, retrieves any from the custom SCEP CA, and installs them in the [Android Keystore](https://developer.android.com/privacy-and-security/keystore).
 
@@ -1294,6 +1294,7 @@ NOTE: the following instructions are based on the example of configuring the [Ok
     custom_est_proxy:
     custom_scep_proxy:
     digicert:
+    ejbca:
     hydrant:
     google_cas:
     ndes_scep_proxy:
@@ -1415,7 +1416,7 @@ SCEP proxy:
 
 ### Verifying Windows SCEP certificates
 
-When Fleet proxies SCEP certificate issuance for a Windows host (Custom SCEP proxy or Microsoft NDES), it confirms that the certificate was actually issued before reporting the profile as **Verified**. Each host's profile moves through the following statuses, visible on **Host details > OS settings**:
+When Fleet proxies SCEP certificate issuance for a Windows host (Custom SCEP proxy or Microsoft NDES), it confirms that the certificate was actually issued before reporting the profile as **Verified**. Each host's profile moves through the following statuses, visible on **Host details > Controls**:
 
 - **Pending**: the profile is queued for delivery to the host. A profile that is being retried also shows **Pending**, with no error in **Details**.
 - **Verifying**: the host acknowledged the profile and the SCEP exchange is in progress. Fleet has not yet observed the issued certificate on the host.

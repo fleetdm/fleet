@@ -21,9 +21,8 @@ failed profiles to affected hosts.
 
 ## How to use
 
-1. Navigate to **Controls > OS Settings > Configuration profiles** in the Fleet UI.
-2. Each configuration profile row now includes an info icon that when clicked will show you the
-   aggregate status for that profile:
+1. Navigate to **Controls > OS settings > Configuration profiles** in the Fleet UI.
+2. Select a configuration profile to see its aggregate status:
     - **Verified**: the profile was installed on the host and Fleet has verified it
     - **Verifying**: the profile was installed on the host but Fleet has not verified it yet
     - **Pending**: the profile is pending install on the host. A profile that Fleet is retrying after a failed
