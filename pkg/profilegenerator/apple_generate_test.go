@@ -137,6 +137,33 @@ func TestAppleRouteGivesUpOnASlowRouter(t *testing.T) {
 	assert.Less(t, route.Duration, time.Second)
 }
 
+// Generation falls back when the router fails, but RouteApple, which tests the router, reports it.
+func TestRouteAppleReportsRouterFailures(t *testing.T) {
+	_, err := testGenerator(&fakeClient{routerReply: &llm.Error{Category: llm.CategoryRateLimited}}).RouteApple(t.Context(), "Turn off the camera")
+	llmErr, ok := errors.AsType[*llm.Error](err)
+	require.True(t, ok, err)
+	assert.Equal(t, llm.CategoryRateLimited, llmErr.Category)
+
+	timeout := appleRouterTimeout
+	appleRouterTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { appleRouterTimeout = timeout })
+	_, err = testGenerator(&fakeClient{routerReply: routerNeverAnswers}).RouteApple(t.Context(), "Turn off the camera")
+	require.ErrorContains(t, err, "took longer than")
+
+	route, err := testGenerator(&fakeClient{routerReply: routesToADeclaration}).RouteApple(t.Context(), "Require a passcode with at least 8 characters")
+	require.NoError(t, err)
+	assert.Equal(t, ProfileTypeDDM, route.ProfileType)
+}
+
+// A router that fails because the request is over doesn't fall back to a generation that can't finish.
+func TestAppleRouterFailureAfterTheRequestEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	client := &fakeClient{routerReply: &llm.Error{Category: llm.CategoryUnreachable}, endRequest: cancel}
+	_, err := testGenerator(client).Generate(ctx, PlatformApple, "Turn off the camera")
+	require.Error(t, err)
+	assert.Empty(t, client.generateReqs)
+}
+
 func TestAppleRouteReadsTheLastJSONObjectWhenTheRouterCorrectsItself(t *testing.T) {
 	route := routeWith(t, "Require a passcode with at least 8 characters", routerMapping(airDrop)+"\nCorrected output:\n"+routerMapping(minimumPasscodeLength))
 	assert.Equal(t, ProfileTypeDDM, route.ProfileType)

@@ -28,6 +28,8 @@ type fakeClient struct {
 	// routerReply is the Apple router's answer: text, an error, or routerNeverAnswers.
 	routerReply any
 	routerReqs  []llm.Request
+	// endRequest, when set, is called during the area lookup or the router call, to end the request while it runs.
+	endRequest func()
 }
 
 // routerNeverAnswers is a router that's still thinking when it's given up on.
@@ -36,6 +38,9 @@ var routerNeverAnswers = struct{}{}
 func (c *fakeClient) Prompt(ctx context.Context, req llm.Request) (*llm.Response, error) {
 	if req.TextAnswer {
 		c.routerReqs = append(c.routerReqs, req)
+		if c.endRequest != nil {
+			c.endRequest()
+		}
 		switch reply := c.routerReply.(type) {
 		case error:
 			return nil, reply
@@ -49,6 +54,9 @@ func (c *fakeClient) Prompt(ctx context.Context, req llm.Request) (*llm.Response
 	}
 	if strings.Contains(req.CachedSystemPrompt, "Windows CSP node a profile can set") {
 		c.lookups = append(c.lookups, req)
+		if c.endRequest != nil {
+			c.endRequest()
+		}
 		if c.lookupErr != nil {
 			return nil, c.lookupErr
 		}
@@ -397,16 +405,23 @@ func TestGenerateWindowsRetries(t *testing.T) {
 }
 
 func TestGenerateWindowsFailures(t *testing.T) {
-	// A failed lookup still generates, without the node reference.
+	// A failed lookup still generates, from the keyword search's areas: none for this request.
 	client := &fakeClient{lookupErr: &llm.Error{Category: llm.CategoryUnreachable}, generations: []any{commandsResponse("camera.xml", "", replace("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", 0))}}
 	result := generateWindows(t, client, "Turn off the camera")
 	assert.NotNil(t, result.Profile)
 	assert.Empty(t, result.WindowsCSPAreasProvided)
 	assert.Contains(t, client.generateReqs[0].SystemPrompt, windowsReferenceWithoutNodes)
 
+	// A lookup that fails because the request is over doesn't go on to generate.
+	ctx, cancel := context.WithCancel(t.Context())
+	client = &fakeClient{lookupErr: &llm.Error{Category: llm.CategoryUnreachable}, endRequest: cancel}
+	_, err := New(client, FleetdmComModels, slog.New(slog.NewTextHandler(io.Discard, nil))).Generate(ctx, PlatformWindows, "Turn off the camera")
+	require.Error(t, err)
+	assert.Empty(t, client.generateReqs)
+
 	// A failed generation is an error that says whether the model answered.
 	client = &fakeClient{lookupAreas: []string{"Camera"}, generations: []any{&llm.Error{Category: llm.CategoryNoCredits, StatusCode: 400}}}
-	_, err := New(client, FleetdmComModels, slog.New(slog.NewTextHandler(io.Discard, nil))).Generate(t.Context(), PlatformWindows, "Turn off the camera")
+	_, err = New(client, FleetdmComModels, slog.New(slog.NewTextHandler(io.Discard, nil))).Generate(t.Context(), PlatformWindows, "Turn off the camera")
 	llmErr, ok := errors.AsType[*llm.Error](err)
 	require.True(t, ok, err)
 	assert.Equal(t, llm.CategoryNoCredits, llmErr.Category)

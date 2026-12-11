@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -202,6 +203,20 @@ func TestRequestTimesOut(t *testing.T) {
 	assert.JSONEq(t, `{"outcome": "failed", "errorCategory": "timeout", "modelAnswered": false}`, stdout.String())
 }
 
+// A caller that never closes stdin gets the timeout response rather than a read that never ends.
+func TestRequestTimesOutWhileReadingStdin(t *testing.T) {
+	stdin, stdinWriter := io.Pipe()
+	t.Cleanup(func() { _ = stdinWriter.Close() })
+	go func() {
+		_, _ = stdinWriter.Write([]byte(`{"kind": "profile", "platform": "windows", "instructions": "Turn off the camera"}`))
+	}()
+	var stdout, stderr bytes.Buffer
+	getenv := func(string) string { return "test-key" }
+	code := run(t.Context(), []string{"--timeout", "50ms"}, stdin, &stdout, &stderr, getenv, func(llm.Provider, string) (llm.Client, error) { return &fakeClient{}, nil })
+	assert.Equal(t, 1, code)
+	assert.JSONEq(t, `{"outcome": "failed", "errorCategory": "timeout", "modelAnswered": false}`, stdout.String())
+}
+
 func TestUsageErrors(t *testing.T) {
 	getenv := func(string) string { return "test-key" }
 	newClient := func(llm.Provider, string) (llm.Client, error) { return &fakeClient{}, nil }
@@ -210,6 +225,7 @@ func TestUsageErrors(t *testing.T) {
 		stderr string
 	}{
 		"another provider without models":    {[]string{"--provider", "openai"}, "--provider openai needs --low and --high"},
+		"an unknown provider":                {[]string{"--provider", "bedrock", "--low", "small", "--high", "big"}, `--provider must be anthropic or openai, not "bedrock"`},
 		"routing only, but no Apple case":    {[]string{"eval", "--routing-only", "--platform", "windows"}, "no cases match"},
 		"routing only, a case with no route": {[]string{"eval", "--routing-only", "--case", "csp-device-password"}, "no cases match"},
 	} {

@@ -186,9 +186,12 @@ func (g *Generator) generateWindows(ctx context.Context, instructions string) (*
 	cached, uncached, lookupPrompt := index.lookupPrompts(instructions)
 	lookupAnswer, err := g.prompt(ctx, g.models.WindowsAreaLookup, llm.Request{CachedSystemPrompt: cached, SystemPrompt: uncached, Prompt: lookupPrompt})
 	if err != nil {
-		// Not fatal: the model writes the profile without the node reference, which is worse but still generates.
-		// Failing here would turn a degraded profile into no profile.
-		g.logger.WarnContext(ctx, "looking up the Windows CSP areas a request touches failed, so the profile is generated without the node reference", "err", err)
+		if ctx.Err() != nil {
+			return nil, ctxerr.Wrap(ctx, err, "looking up the Windows CSP areas a request touches")
+		}
+		// Not fatal: the areas then come from the keyword search alone, which is worse but still generates.  Failing
+		// here would turn a degraded profile into no profile.
+		g.logger.WarnContext(ctx, "looking up the Windows CSP areas a request touches failed, so the areas come from the keyword search alone", "err", err)
 		lookupAnswer = nil
 	}
 	areas := index.areasToProvide(lookupAnswer, instructions)

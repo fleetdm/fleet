@@ -3,12 +3,14 @@ package profilegenerator
 import (
 	"encoding/base64"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jsjson"
+	"github.com/micromdm/plist"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -125,14 +127,43 @@ func TestMobileconfigJavaScriptDetails(t *testing.T) {
 	// Number-like keys come first, as Object.keys orders them, a number JSON can't hold is 0, as the JavaScript
 	// generator's framework passes it, and a second payload of a type gets its own identifier suffix.
 	built := buildTestMobileconfig(t, `[
-		{"payloadType": "com.google.Chrome", "settings": {"b": 1e400, "2": "x", "a": 1e21}},
+		{"payloadType": "com.google.Chrome", "settings": {"b": 1e400, "2": "x", "a": 4}},
 		{"payloadType": "com.google.Chrome", "settings": {}}
 	]`, "")
 	assert.Empty(t, built.UnusableValues)
-	assert.True(t, appearsInOrder(withoutWhitespace(built.Profile), "<key>2</key><string>x</string>", "<key>b</key><integer>0</integer>", "<key>a</key><integer>1e+21</integer>"))
+	assert.True(t, appearsInOrder(withoutWhitespace(built.Profile), "<key>2</key><string>x</string>", "<key>b</key><integer>0</integer>", "<key>a</key><integer>4</integer>"))
 	assert.Contains(t, built.Profile, "<string>com.example.test.chrome</string>")
 	assert.Contains(t, built.Profile, "<string>com.example.test.chrome-2</string>")
 	assert.Contains(t, built.Profile, "<string>00000000-0000-4000-8000-000000000003</string>", "the root's UUID comes after the payloads'")
+}
+
+// Values a profile can't hold fail the profile rather than writing one Fleet can't read.
+func TestMobileconfigValuesAProfileCantHold(t *testing.T) {
+	built := buildTestMobileconfig(t, `[{"payloadType": "com.google.Chrome", "settings": {
+		"tooLarge": 1e21, "tooSmall": -1e19, "null\u0000": true, "verticalTab": "line1\u000bline2"
+	}}]`, `{"profileDisplayName": "IT\u0000Profile"}`)
+	assert.ElementsMatch(t, []string{
+		"com.google.Chrome/tooLarge is outside the range of whole numbers a profile can hold.",
+		"com.google.Chrome/tooSmall is outside the range of whole numbers a profile can hold.",
+		"com.google.Chrome/null\u0000 has a character a profile can't contain.",
+		"com.google.Chrome/verticalTab has a character a profile can't contain.",
+		"profileDisplayName has a character a profile can't contain.",
+	}, built.UnusableValues)
+
+	// The edges of the range Fleet reads, and text that only needs escaping, make a profile Fleet can read.
+	built = buildTestMobileconfig(t, `[{"payloadType": "com.google.Chrome", "settings": {
+		"largest": 1e19, "smallest": -9223372036854775808, "escaped": "IT & Support <team>", "whitespace": "line1\nline2\ttab", "negativeZero": -0
+	}}]`, `{"profileDisplayName": "IT & Support"}`)
+	require.Empty(t, built.UnusableValues)
+	var decoded map[string]any
+	// Fleet reads profiles with this decoder.
+	require.NoError(t, plist.Unmarshal([]byte(built.Profile), &decoded))
+	chrome := decoded["PayloadContent"].([]any)[0].(map[string]any)
+	assert.EqualValues(t, uint64(1e19), chrome["largest"])
+	assert.EqualValues(t, int64(math.MinInt64), chrome["smallest"])
+	assert.Equal(t, "IT & Support <team>", chrome["escaped"])
+	assert.Equal(t, "line1\nline2\ttab", chrome["whitespace"])
+	assert.Contains(t, built.Profile, "<key>negativeZero</key>\n\t\t\t<integer>0</integer>")
 }
 
 func TestMobileconfigWrittenFromPayloadSettings(t *testing.T) {
