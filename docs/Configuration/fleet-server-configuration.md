@@ -748,7 +748,7 @@ Turning off keepalives has helped reduce outstanding TCP connections in some dep
 
 ### server_trusted_proxies (Fleet 4.80.1+)
 
-Sets the strategy that Fleet uses to determine the IP address of the client making a request. This address is used for rate-limiting purposes. Options are:
+Sets the strategy that Fleet uses to determine the IP address of the client making a request. Fleet uses this address for rate limiting and as the host's public IP address (`public_ip`). That includes iOS, iPadOS, and tvOS hosts, which connect to Fleet over MDM. Options are:
 
 - `none`: always take the IP from the remote address of the request
 - A comma-delimited set of IP addresses or ranges: parse the `x-forwarded-for` or `forwarded` header (if any) in the request and take the right-most IP _not_ in the list
@@ -844,13 +844,15 @@ cloud providers that have limitations on their API gateways, such as GCP Cloud R
 
 ### server_private_key
 
-This key is required for enabling Apple, Windows, and Android MDM features and features that require third-party secrets, passwords, or API keys (ex. [maintenance windows](https://fleetdm.com/guides/using-maintenance-windows)). If you are using the `FLEET_APPLE_APNS_*` and `FLEET_APPLE_SCEP_*` variables, Fleet will automatically encrypt the values of those variables using `FLEET_SERVER_PRIVATE_KEY` and save them in the database when you restart after updating.
+Required. Fleet won't start unless you set this or [`server_private_key_arn`](#server-private-key-arn).
 
-Fleet also encrypts the disk encryption keys it escrows from Windows and Linux hosts with this key, so escrowing them requires it.
+Fleet uses this key to encrypt sensitive data it stores in the database, such as MDM credentials, third-party secrets, passwords, and API keys. If you are using the `FLEET_APPLE_APNS_*` and `FLEET_APPLE_SCEP_*` variables, Fleet will automatically encrypt the values of those variables using `FLEET_SERVER_PRIVATE_KEY` and save them in the database when you restart after updating.
+
+Fleet also encrypts the disk encryption keys it escrows from Windows and Linux hosts with this key.
 
 The key must be at least 32 bytes long. Run `openssl rand -base64 32` in the Terminal app to generate one on macOS.
 
-- Default value: ""
+- Default value: none
 - Environment variable: FLEET_SERVER_PRIVATE_KEY
 - Config file format:
   ```yaml
@@ -1485,7 +1487,7 @@ Options are [`filesystem`](#filesystem), [`firehose`](#firehose), [`kinesis`](#k
 
 ### activity_fleet_initiated_release_per_minute
 
-Maximum number of hosts whose Fleet-initiated activities (policy automation software installs and script runs, and iOS/iPadOS scheduled app updates) are released for execution per minute. Fleet-initiated activities are queued immediately, but hosts start executing them at this rate, spreading out the software install and script result load when a policy automation fires for many hosts at once (for example, after a policy's query or software is edited). User-initiated activities (self-service installs, admin-run scripts, setup experience) are not affected.
+Maximum number of hosts whose Fleet-initiated activities (policy automation software installs and script runs, and iOS/iPadOS/tvOS scheduled app updates) are released for execution per minute. Fleet-initiated activities are queued immediately, but hosts start executing them at this rate, spreading out the software install and script result load when a policy automation fires for many hosts at once (for example, after a policy's query or software is edited). User-initiated activities (self-service installs, admin-run scripts, setup experience) are not affected.
 
 The limit paces how many *idle* hosts start Fleet-initiated work each minute. A host that is already working through its activity queue continues to its next queued activity as each one completes, without waiting for the next release window — including a host a user just acted on (for example, running a script), since a person acting on a host takes precedence over pacing.
 
@@ -3485,8 +3487,9 @@ in your Fleet). Setting this to true will cause Fleet to skip both processes.
 ### database_path
 
 The path to a valid Maxmind GeoIP database (mmdb). Support exists for the country & city versions of the database. If city database is supplied
-then Fleet will attempt to resolve the location via the city lookup, otherwise it defaults to the country lookup. The IP address used
-to determine location is extracted via HTTP headers in the following order: `True-Client-IP`, `X-Real-IP`, and finally `X-FORWARDED-FOR` [headers](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Forwarded-For)
+then Fleet will attempt to resolve the location via the city lookup, otherwise it defaults to the country lookup. The city database also provides the host's state or region.
+
+Fleet determines location from the host's public IP address. How Fleet finds that address behind a proxy or load balancer depends on the `server_trusted_proxies` setting. By default, it's extracted via HTTP headers in the following order: `True-Client-IP`, `X-Real-IP`, and finally `X-FORWARDED-FOR` [headers](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Forwarded-For)
 on the Fleet web server.
 
 You can get a copy of the
@@ -3771,8 +3774,6 @@ You'll likely need to set this if using a non-AWS S3-compatible object store.
   ``` -->
 
 ## Mobile device management (MDM)
-
-> The [`server_private_key` configuration option](#server-private-key) is required for macOS MDM features.
 
 > The Apple Push Notification service (APNs), Simple Certificate Enrollment Protocol (SCEP), and Apple Business (AB) [certificate and key configuration](https://github.com/fleetdm/fleet/blob/fleet-v4.51.0/docs/Contributing/reference/configuration-for-contributors.md#mobile-device-management-mdm) are deprecated as of Fleet 4.51. They are maintained for backwards compatibility. Please [upload your APNs certificate and AB token](https://fleetdm.com/docs/using-fleet/mdm-setup).
 
@@ -4103,7 +4104,7 @@ When `true` (default), Fleet skips sign-in for hosts whose fleetd can't prompt f
 
 When `false`, Fleet blocks those hosts with `END_USER_AUTH_REQUIRED`. Linux and Windows hosts need fleetd 1.50.0 or later. macOS hosts can only enroll by turning on MDM through automatic enrollment (ADE) or the `/enroll` link, which both require sign-in.
 
-Either way, hosts that already enrolled, and Windows hosts that signed in during MDM enrollment, aren't prompted again.
+Either way, hosts that already enrolled, and Windows hosts that signed in during MDM enrollment, aren't prompted again. A Windows host's Microsoft Entra sign-in counts as end user authentication. Fleet verifies it with the host's one-time enroll secret when [`mdm.windows_one_time_enroll_secrets`](#mdm-windows-one-time-enroll-secrets) is on, and with an end user authentication token when it's off.
 
 - Default value: `true`
 - Environment variable: `FLEET_MDM_ALLOW_ORBIT_END_USER_AUTH_BYPASS`

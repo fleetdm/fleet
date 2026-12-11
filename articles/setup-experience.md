@@ -2,9 +2,9 @@
 
 _Available in Fleet Premium_
 
-In Fleet, you can customize the out-of-the-box macOS, Windows, Linux, iOS, iPadOS, and Android setup. 
+In Fleet, you can customize the out-of-the-box macOS, Windows, Linux, iOS, iPadOS, tvOS, and Android setup. 
 
-This guide covers macOS, iOS, iPadOS, and Android. Learn more about Windows and Linux in a [separate guide](https://fleetdm.com/guides/windows-linux-setup-experience).
+This guide covers macOS, iOS, iPadOS, tvOS, and Android. Learn more about Windows and Linux in a [separate guide](https://fleetdm.com/guides/windows-linux-setup-experience).
 
 Below is the end user experience for macOS. Check out the separate videos for [iOS](https://www.youtube.com/watch?v=bPtr3Qgp1JY), [iPadOS](https://www.youtube.com/watch?v=sK3ZR2iItJY), and [Android](https://www.youtube.com/watch?v=-zB1zgtGAMs).
 
@@ -25,6 +25,8 @@ In **Controls > Setup experience > Users**, you can require end users to authent
 ### End user authentication
 
 You can require IdP authentication during automatic enrollment (ADE) for Apple (macOS, iOS, iPadOS) hosts and manual enrollment for personal (BYOD) iOS, iPadOS, and Android hosts. IdP authentication is also supported on [Windows and Linux](https://fleetdm.com/guides/windows-linux-setup-experience). End users can use passkeys, such as YubiKeys, with macOS hosts during the authentication process.
+
+> Apple TVs (tvOS) always enroll without IdP authentication, including in fleets that require it. tvOS can't complete IdP authentication during Setup Assistant.
 
 1. Create a new SAML app in your IdP. In your new app, use `https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback` for the SSO URL. If this URL is set incorrectly, end users won't be able to enroll. On iOS hosts, they'll see a "This screen size is not supported yet" error message.
 
@@ -245,19 +247,19 @@ To deploy your own fleetd instead of the one Fleet installs, see [Manually insta
 
 - [Stop setup on failed software installs](#stop-setup-on-failed-software-installs)
 
-You can install software during first time macOS, iOS, iPadOS, Android, and [Windows and Linux setup](https://fleetdm.com/guides/windows-linux-setup-experience).
+You can install software during first time macOS, iOS, iPadOS, tvOS, Android, and [Windows and Linux setup](https://fleetdm.com/guides/windows-linux-setup-experience).
 
 Currently, for macOS hosts, software is only installed on hosts that automatically enroll to Fleet via Apple Business (AB).
 
 > For macOS, Fleet only installs setup experience software on newly enrolling, or re-enrolling, Macs (not during migration).
 
-On Windows and Linux hosts, Fleet checks policies before installing setup experience software. If the host already passes the software's associated policies, the install is skipped. Learn more in the [Windows and Linux setup experience guide](https://fleetdm.com/guides/windows-linux-setup-experience#policies-are-checked-before-install). On macOS, iOS, iPadOS, and Android, software is always installed.
+On Windows and Linux hosts, Fleet checks policies before installing setup experience software. If the host already passes the software's associated policies, the install is skipped. Learn more in the [Windows and Linux setup experience guide](https://fleetdm.com/guides/windows-linux-setup-experience#policies-are-checked-before-install). On macOS, iOS, iPadOS, tvOS, and Android, software is always installed.
 
 Add setup experience software:
 
 1. Click on the **Controls** tab in the main navigation bar,  then **Setup experience** > **Install software**.
 
-2. Click **Add software**, then select or search for the software you want installed during the setup experience.
+2. Click **Add software**, then select or search for the software you want installed during the setup experience. On tvOS, you can select App Store apps and `.ipa` apps built for tvOS.
 
 3. Press **Save** to save your selection.
 
@@ -389,7 +391,9 @@ If your organization uses Okta, create a dedicated [app sign-in policy](https://
 
 ### Rejected automatic enrollments
 
-When **Require IdP authentication** is turned on for a fleet, Fleet only accepts automatic enrollments (ADE) where the end user signs in with your IdP. Fleet rejects enrollments that present the fleet's static enrollment token instead.
+When **Require IdP authentication** is turned on for a fleet, Fleet only accepts automatic enrollments (ADE) where the end user signs in with your IdP. Fleet rejects enrollments that present the fleet's static enrollment token instead. Apple TVs (tvOS) are the exception: an Apple TV assigned to Fleet in Apple Business enrolls without IdP authentication.
+
+> If an Apple TV was assigned to Fleet in Apple Business before you upgraded to Fleet 5.1, Fleet rejects its enrollment in a fleet that requires IdP authentication. Before you reset or re-enroll the Apple TV, transfer it to a fleet that doesn't require IdP authentication. You only need to do this once. Afterward, you can transfer it back or turn on **Require IdP authentication** for that fleet. If its enrollment is rejected first, the Apple TV stays stuck in Setup Assistant, and reassigning it in Apple Business doesn't fix it.
 
 The static enrollment token is the token in the automatic enrollment (ADE) profile URL that Fleet uses for fleets without Require IdP authentication. When IdP authentication is required, the end user instead gets a one-time enrollment URL after signing in with your IdP. Hosts that are already enrolled aren't affected.
 
@@ -575,4 +579,4 @@ Fleet only deploys [swiftDialog](https://github.com/swiftDialog/swiftDialog) dur
 <meta name="authorFullName" value="Noah Talerman">
 <meta name="publishedOn" value="2026-04-15">
 <meta name="articleTitle" value="Setup experience">
-<meta name="description" value="Customize the out-of-the-box macOS, Windows, Linux, iOS, iPadOS, and Android setup">
+<meta name="description" value="Customize the out-of-the-box macOS, Windows, Linux, iOS, iPadOS, tvOS, and Android setup">

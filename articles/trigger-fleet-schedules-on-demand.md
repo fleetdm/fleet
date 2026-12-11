@@ -9,6 +9,7 @@ The names and intervals below match Fleet 4.95. Schedules come and go between re
 + [cleanups_then_aggregation](#cleanups-then-aggregation)
 + [frequent_cleanups](#frequent-cleanups)
 + [query_results_cleanup](#query-results-cleanup)
++ [policy_membership_cleanup](#policy-membership-cleanup)
 + [usage_statistics](#usage-statistics)
 + [vulnerabilities](#vulnerabilities)
 + [automations](#automations)
@@ -42,6 +43,13 @@ Cleans up expired live report data in Redis.
 Deletes report results that go over the per-report row limit and removes stale results.
 
 - **Default interval:** 1 minute
+
+### policy_membership_cleanup
+
+Removes outdated policy results after you change a policy's query, platforms, labels, or automations, or reset its results. Fleet also starts it right after each change.
+
+- **Default interval:** 1 hour
+- **Note:** Fleet 5.1 and later.
 
 ### usage_statistics
 

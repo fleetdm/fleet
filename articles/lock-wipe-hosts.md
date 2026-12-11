@@ -4,7 +4,9 @@
 
 _Available in Fleet Premium_
 
-In Fleet, you can lock and wipe macOS, Windows, Linux, iOS, iPadOS, and Android hosts remotely when a host might have been lost or stolen, or to remotely prepare a device to be re-deployed to another end user. For macOS, Windows, iOS, and iPadOS, wipe is performed via MDM commands. For Linux, wipe is [script-based](#linux-wipe-behavior). To prepare a Windows host for another end user, you can [reset](#reset-a-host) it.
+In Fleet, you can lock and wipe macOS, Windows, Linux, iOS, iPadOS, and Android hosts remotely when a host might have been lost or stolen, or to remotely prepare a device to be re-deployed to another end user. You can also wipe tvOS hosts. For macOS, Windows, iOS, iPadOS, and tvOS, wipe is performed via MDM commands. For Linux, wipe is [script-based](#linux-wipe-behavior). To prepare a Windows host for another end user, you can [reset](#reset-a-host) it.
+
+Apple TVs (tvOS) can be wiped via MDM command. Lock, unlock, and clear passcode aren't available for Apple TVs, because tvOS doesn't support them.
 
 Restricting wipe for iPhones and iPads to only company-owned iPhones and iPads is coming soon.
 
@@ -76,8 +78,8 @@ To take the device out of lost mode remotely, send the [`STOP_LOST_MODE`](https:
 ### Find a lost iOS/iPadOS host
 
 1. Navigate to the **Hosts** page by clicking the "Hosts" tab in the main navigation header. Find the locked device. You can search by name, hostname, UUID, serial number, or private IP address in the search box in the upper right corner.
-2. Click the host to open the **Host details** page
-3. Under **Vitals**, click **Show location**, then click **Open in Google Maps**. This will open a new tab with the device's location shown in Google Maps.
+2. Click the host to open the **Host details** page.
+3. Under **Vitals**, click the **Location** link. If you don't see **Location**, click **View all**. Once the host is locked, **Location** shows "Reported by device" and the link opens the device's exact location in Google Maps. Until then, it shows an approximate location based on the host's public IP address.
 4. While the device is locked, you can refetch device location data by clicking **Refetch**.
 
 You can also manually send the [`DeviceLocation`](https://developer.apple.com/documentation/devicemanagement/device-location-command) command using a [custom command](https://fleetdm.com/guides/mdm-commands). This command will only work if the device is locked and in [Lost Mode](https://support.apple.com/en-gb/guide/security/secc46f3562c/web#sec49d5c5c50).
@@ -101,7 +103,7 @@ Example URL:
 2. Click the host to open the **Host Overview** page.
 3. Click the **Actions** dropdown, then click **Wipe**.
 4. Confirm that you want to wipe the device in the dialog.
-   - **macOS, Windows, iOS, iPadOS**: The host will be marked with a "Wipe pending" badge. Once the wipe command is acknowledged by the host, the badge will update to "Wiped".
+   - **macOS, Windows, iOS, iPadOS, tvOS**: The host will be marked with a "Wipe pending" badge. Once the wipe command is acknowledged by the host, the badge will update to "Wiped".
    - **Linux**: No "Wipe pending" or "Wiped" badge is shown. See [Linux wipe behavior](#linux-wipe-behavior) below for details.
 
 Wiping a host silently cancels all of its upcoming activities. No canceled activity entries are added to the host's activity history.
@@ -224,7 +226,7 @@ The following MDM commands can be canceled:
 |---|---|---|---|
 | Lock (macOS) | macOS | `DeviceLock` | **Actions > Lock** |
 | Lock (iOS/iPadOS) | iOS/iPadOS | `EnableLostMode` | **Actions > Lock** |
-| Wipe | macOS, iOS/iPadOS | `EraseDevice` | **Actions > Wipe** |
+| Wipe | macOS, iOS/iPadOS, tvOS | `EraseDevice` | **Actions > Wipe** |
 | Clear passcode | iOS/iPadOS | `ClearPasscode` | **Actions > Clear passcode** |
 
 Configuration profile installations and other MDM command types cannot be canceled.

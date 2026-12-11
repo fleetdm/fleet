@@ -59,7 +59,6 @@ The MDM endpoints exist to support the related command-line interface sub-comman
 - [Batch-apply MDM custom settings](#batch-apply-mdm-custom-settings)
 - [Batch-apply Apple asset declarations](#batch-apply-apple-asset-declarations)
 - [Batch-apply packages](#batch-apply-packages)
-- [Batch-apply App Store apps](#batch-apply-app-store-apps)
 - [Get token to download package](#get-token-to-download-package)
 - [Download package using a token](#download-package-using-a-token)
 - [Initiate SSO during DEP enrollment](#initiate-sso-during-dep-enrollment)
@@ -71,7 +70,6 @@ The MDM endpoints exist to support the related command-line interface sub-comman
 - [SCEP proxy](#scep-proxy)
 - [Get Android Enterprise signup URL](#get-android-enterprise-signup-url)
 - [Connect Android Enterprise](#connect-android-enterprise)
-- [Get Android enrollment token](#get-android-enrollment-token)
 - [Create Android enrollment token](#create-android-enrollment-token)
 - [Get Android Enterprise server-sent event](#get-android-enterprise-server-sent-event)
 - [Android Enterprise PubSub push endpoint](#android-enterprise-pubsub-push-endpoint)
@@ -205,6 +203,7 @@ Content-Type: application/octet-stream
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
+    "tvos_fleet": null,
     "byod_fleet": null
   },
   "ab_token": {
@@ -220,6 +219,7 @@ Content-Type: application/octet-stream
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
+    "tvos_fleet": null,
     "byod_fleet": null
   }
 }
@@ -273,6 +273,7 @@ None.
 | macos_fleet_id | integer | body | macOS hosts are automatically added to this fleet when they appear in Apple Business. If not specified, defaults to "Unassigned". |
 | ios_fleet_id | integer | body | iOS hosts are automatically added to this fleet when they appear in Apple Business. If not specified, defaults to "Unassigned". |
 | ipados_fleet_id | integer | body | iPadOS hosts are automatically added to this fleet when they appear in Apple Business. If not specified, defaults to "Unassigned". |
+| tvos_fleet_id | integer | body | tvOS hosts (Apple TVs) are automatically added to this fleet when they appear in Apple Business. If not specified, defaults to "Unassigned". |
 | byod_fleet_id | integer | body | iOS/iPadOS BYOD hosts enrolling via Account-driven User Enrollment are automatically added to this fleet. If not specified, defaults to "Unassigned". |
 
 #### Example
@@ -286,6 +287,7 @@ None.
   "macos_fleet_id": 1,
   "ios_fleet_id": 2,
   "ipados_fleet_id": 3,
+  "tvos_fleet_id": 5,
   "byod_fleet_id": 4
 }
 ```
@@ -309,6 +311,7 @@ None.
     "macos_fleet": 1,
     "ios_fleet": 2,
     "ipados_fleet": 3,
+    "tvos_fleet": 5,
     "byod_fleet": 3
   },
   "ab_token": {
@@ -373,6 +376,7 @@ Fleet uses the default AB token to verify Managed Apple Account sign-in on hosts
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
+    "tvos_fleet": null,
     "byod_fleet": null
   },
   "ab_token": {
@@ -446,6 +450,7 @@ Content-Type: application/octet-stream
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
+    "tvos_fleet": null,
     "byod_fleet": null
   },
   "ab_token": {
@@ -883,7 +888,8 @@ Returns the raw data about a DEP device's current state from the [Get Device Det
     "deleted_at": null,
     "ab_token_id": 1,
     "mdm_migration_deadline": "2025-12-05T00:00:00Z",
-    "mdm_migration_completed": "2025-12-05T00:00:00Z"
+    "mdm_migration_completed": "2025-12-05T00:00:00Z",
+    "throttled_retry_after": "2025-12-05T06:00:00Z"
   },
   "dep_device_error": null
 }
@@ -945,36 +951,6 @@ This is callback URL that will be open after user completes Google's signup flow
 
 ```
 <html><!-- self-closing page --></html>
-```
-
-### Get Android enrollment token
-
-> **Experimental feature.** This feature is undergoing rapid improvement, which may result in breaking changes to the API or configuration surface. It is not recommended for use in automated workflows.
-This endpoint is used to retrieve an Android enrollment token and enrollment URL or QR Code contents using a Fleet enroll secret which opens the Android enrollment wizard (settings app) to enroll the Android host. The QR Code contents can only be used to trigger enrollment of an Android host that has been factory reset and is at the initial setup screen, and likewise if fully_managed is true, the host can only be enrolled at this initial setup screen.
-
-`GET /api/v1/fleet/android_enterprise/enrollment_token`
-
-#### Parameters
-
-| Name          | Type   | In    | Description                                         |
-|---------------|--------|-------|-----------------------------------------------------|
-| enroll_secret | string | query | **Required.** The enroll secret of a fleet in Fleet. |
-| fully_managed | bool   | query | **Optional.** If set to true, creates the enrollment token with AllowPersonalUsage set to PERSONAL_USAGE_DISALLOWED |
-
-#### Example
-
-`GET /api/v1/fleet/android/enterprise/enrollment_token?enroll_secret=0Z6IuKpKU4y7xl%2BZcrp2gPcMi1kKNs3p`
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "android_enrollment_token": "OJDDNCYSEZPAUZZOXHDF",
-  "android_enrollment_url": "https://enterprise.google.com/android/enroll?et=OJDDNCYSEZPAUZZOXHDF",
-  "android_enrollment_qrcode": "{\"android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME\":\"com.google.android.apps.work.clouddpc\/.receivers.CloudDeviceAdminReceiver\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM\":\"I9DvS1O5hXZ46mb01AlRjq4oJJGs2kuZcHvCkACEXlg\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION\":\"https:\/\/play.google.com\/managed\/downloadManagingApp?identifier=setup\",\"android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE\":{\"com.google.android.apps.work.clouddpc.EXTRA_ENROLLMENT_TOKEN\":\"OJDDNCYSEZPAUZZOXHDF\"}}"
-}
 ```
 
 ### Get Android Enterprise server-sent event
@@ -1817,7 +1793,7 @@ for which the user has an observer role.
 | query             | string  | body | The query used to identify hosts to target. Searchable items include a `display_name`, `hostname`, `hardware_serial`, `uuid` or `primary_ip`. |
 | report_id          | integer | body | The saved query (if any) that will be run. The `observer_can_run` property on the query and the user's roles affect which targets are included. |
 | excluded_host_ids | array   | body | The list of host ids to omit from the search results.                                                                                           |
-| exclude_mobile_hosts | boolean | body | If `true`, iOS, iPadOS, and Android hosts are omitted from the search results. Used when targeting live reports, which mobile hosts can't run. Default is `false`. |
+| exclude_mobile_hosts | boolean | body | If `true`, iOS, iPadOS, tvOS, and Android hosts are omitted from the search results. Used when targeting live reports, which mobile hosts can't run. Default is `false`. |
 
 #### Example
 
@@ -3984,94 +3960,6 @@ If `"status"` is `"failed"` then the `"message"` field contains the error messag
   "status": "failed",
   "message": "validation failed: software.url Couldn't edit software. URL (\"https://foobar.does.not.exist.com\") returned \"Not Found\". Please make sure that URLs are reachable from your Fleet server.",
   "packages": null
-}
-```
-
-### Batch-apply App Store apps
-
-_Available in Fleet Premium._
-
-`POST /api/latest/fleet/software/app_store_apps/batch`
-
-#### Parameters
-
-| Name      | Type   | In    | Description                                                                                                                                                           |
-| --------- | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| fleet_name | string | query | The name of the fleet to add the software package to. Omitting this parameter will add software to "Unassigned". |
-| dry_run   | bool   | query | If `true`, will validate the provided VPP apps and return any validation errors, but will not apply the changes.                                                                         |
-| app_store_apps | list   | body  | An array of objects. Each object contains `app_store_id` and `self_service`. |
-| app_store_apps | list   | body  | An array of objects with . Each object contains `app_store_id` and `self_service`. |
-| app_store_apps.categories | string[] | body | An array of categories, as they are displayed in the UI, to assign to the app. |
-| app_store_apps.app_store_id | string   | body  | ID of the App Store app. |
-| app_store_apps.self_service | boolean   | body  | Whether the VPP app is available for install via the My device UI on macOS hosts. |
-| app_store_apps.location | string   | body  | The name of the organization unit in Apple Business for the VPP token that the Apple App Store app is added from. The VPP token must be assigned to the fleet. If not specified, apps that are already added to the fleet keep their current VPP token, and new apps are added from the fleet's first-added VPP token. If specified and different from the current VPP token of an app that's already added, the request fails. |
-| app_store_apps.install_during_setup | boolean  | body  | Specifies whether the VPP app is included in Setup experience.                                                                                                                                                                |
-| app_store_apps.labels_include_any | array   | body  | App will only be available for install on hosts that **have any** of these labels. Only one of either `labels_include_any` or `labels_exclude_any` can be included in the request. |
-| app_store_apps.labels_exclude_any | array   | body  | App will only be available for install on hosts that **don't have any** of these labels. Only one of either `labels_include_any` or `labels_exclude_any` can be included in the request. |
-| app_store_apps.auto_update_enabled | boolean | body | **Optional**. Whether automatic updates are enabled for this iOS/iPadOS VPP app. |
-| app_store_apps.auto_update_window_start | string | body | **Optional**. The start time (in HH:MM format, local time) of the window during which automatic updates can occur. Required if `auto_update_enabled` is `true`. |
-| app_store_apps.auto_update_window_end | string | body | **Optional**. The end time (in HH:MM format, local time) of the window during which automatic updates can occur. Required if `auto_update_enabled` is `true`. |
-
-#### Example
-
-`POST /api/latest/fleet/software/app_store_apps/batch?fleet_name=Foobar`
-
-```json
-{
-  "app_store_apps": [
-    {
-      "app_store_id": "597799333",
-      "categories": ["Browsers"],
-      "self_service": false,
-      "install_during_setup": false,
-      "labels_include_any": [
-        "Engineering",
-        "Customer Support"
-      ]
-    },
-    {
-      "app_store_id": "497799835",
-      "self_service": true,
-      "auto_update_enabled": true,
-      "auto_update_window_start": "01:00",
-      "auto_update_window_end": "05:00"
-    }
-  ]
-}
-```
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "app_store_apps": [
-    {
-      "fleet_id": 1,
-      "title_id": 123,
-      "app_store_id": "597799333",
-      "platform": "darwin",
-      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "icon_filename": "browser-custom-icon.png"
-    },
-    {
-      "fleet_id": 1,
-      "title_id": 124,
-      "app_store_id": "597799333",
-      "platform": "ios",
-      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "icon_filename": "browser-custom-icon.png"
-    },
-    {
-      "fleet_id": 1,
-      "title_id": 125,
-      "app_store_id": "597799333",
-      "platform": "ipados",
-      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "icon_filename": "browser-custom-icon.png"
-    }
-  ]
 }
 ```
 
