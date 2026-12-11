@@ -4,13 +4,16 @@ package scripts
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"io/ioutil"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -136,6 +139,90 @@ func TestExecCmdTimeout(t *testing.T) {
 		t.Fatalf("Expected no output, got: %s", output)
 	}
 	require.True(t, time.Since(start) <= 5*time.Second)
+}
+
+func TestExecCmdTimeoutKillsChildProcesses(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "background child",
+			body: "sleep 600 &\necho $! > PIDFILE\nwait",
+		},
+		{
+			name: "child of a child shell",
+			body: "sh -c 'sleep 600 & echo $! > PIDFILE; wait'",
+		},
+		{
+			name: "child that ignores SIGTERM",
+			body: "sh -c 'trap \"\" TERM; sleep 600 & echo $! > PIDFILE; wait'",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			pidFile := filepath.Join(t.TempDir(), "pid")
+			scriptPath := filepath.Join(t.TempDir(), "script.sh")
+			contents := "#!/bin/sh\n" + strings.ReplaceAll(tc.body, "PIDFILE", pidFile)
+			require.NoError(t, os.WriteFile(scriptPath, []byte(contents), 0o700)) // nolint:gosec // G306
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			type result struct {
+				exitCode int
+				err      error
+			}
+			done := make(chan result, 1)
+			go func() {
+				_, exitCode, err := ExecCmd(ctx, scriptPath, nil)
+				done <- result{exitCode, err}
+			}()
+
+			var pid int
+			require.Eventually(t, func() bool {
+				raw, err := os.ReadFile(pidFile)
+				if err != nil {
+					return false
+				}
+				pid, err = strconv.Atoi(strings.TrimSpace(string(raw)))
+				return err == nil
+			}, 10*time.Second, 10*time.Millisecond)
+			t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+
+			// End the script's context the way its timeout does.
+			cancel()
+			r := <-done
+			require.Error(t, r.err)
+			require.Equal(t, -1, r.exitCode)
+
+			require.Eventually(t, func() bool {
+				return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+			}, 5*time.Second, 50*time.Millisecond, "child process %d of the timed-out script is still running", pid)
+		})
+	}
+}
+
+func TestExecCmdFinishedScriptKeepsChildProcesses(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	scriptPath := filepath.Join(t.TempDir(), "script.sh")
+	contents := "#!/bin/sh\nsleep 600 >/dev/null 2>&1 &\necho $! > " + pidFile + "\n"
+	require.NoError(t, os.WriteFile(scriptPath, []byte(contents), 0o700)) // nolint:gosec // G306
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	_, exitCode, err := ExecCmd(ctx, scriptPath, nil)
+	require.NoError(t, err)
+	require.Equal(t, 0, exitCode)
+
+	rawPID, err := os.ReadFile(pidFile)
+	require.NoError(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(rawPID)))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+
+	cancel()
+	time.Sleep(100 * time.Millisecond)
+	require.NoError(t, syscall.Kill(pid, 0), "child process %d of the finished script was killed", pid)
 }
 
 func TestExecCmdSuccess(t *testing.T) {
