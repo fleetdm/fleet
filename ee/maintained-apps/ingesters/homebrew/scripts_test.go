@@ -3835,7 +3835,7 @@ func TestOfficeUninstallScriptsKeepSharedLicensingHelper(t *testing.T) {
 		}
 		helperPath := filepath.Join(root, "Library/PrivilegedHelperTools", v3)
 		require.NoError(t, os.MkdirAll(filepath.Dir(helperPath), 0o755))
-		require.NoError(t, os.WriteFile(helperPath, nil, 0o755))
+		require.NoError(t, os.WriteFile(helperPath, nil, 0o600))
 
 		body := strings.ReplaceAll(helper, `"/Applications/`, `"`+root+`/Applications/`)
 		body = strings.ReplaceAll(body, `"/Library/PrivilegedHelperTools/`, `"`+root+`/Library/PrivilegedHelperTools/`)
