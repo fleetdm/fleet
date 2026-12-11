@@ -50,11 +50,24 @@
       width: 1%;
     }
 
-    // Keep the timestamp on one line; the table wrapper scrolls instead.
+    // Keep the timestamp on one line; the columns that truncate give up the
+    // width instead.
     td.created_at__cell,
     td.updated_at__cell {
       white-space: nowrap;
     }
+  }
+}
+
+// In a flex box the nowrap text holds its column at full text width, up to the
+// w250/w400 cap; a grid track with a 0 minimum lets the column shrink. The host
+// vital token is left out: it is short and ends with the vital's ID.
+.global-variables td.name__cell,
+.global-variables td.id__cell,
+.custom-host-vitals-tab td.name__cell {
+  .tooltip-truncated-cell {
+    display: grid;
+    grid-template-columns: minmax(0, max-content);
   }
 }
 
