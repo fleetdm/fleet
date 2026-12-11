@@ -166,6 +166,31 @@ const (
 	MaxAppStoreAppVersionNameLength = 255
 )
 
+// ValidateAppStoreAppVersionAdd returns the error for adding a version named versionName to an App Store app that has
+// existingCount versions on the teamName fleet, nameExists being whether one of them already has that name.
+func ValidateAppStoreAppVersionAdd(platform InstallableDevicePlatform, versionName, teamName string, existingCount uint, nameExists bool) error {
+	if nameExists {
+		// FE routes the duplicate-name conflict to the Name field by matching
+		// the "a version named" substring (routeVersionNameError in
+		// frontend/pages/SoftwarePage/helpers.tsx). Keep the phrase if you
+		// reword this message.
+		return ConflictError{
+			Message: fmt.Sprintf("Couldn't add. A version named %q already exists for this app in the %s fleet.", versionName, teamName),
+		}
+	}
+	if platform == MacOSPlatform && existingCount > 0 {
+		return ConflictError{
+			Message: fmt.Sprintf("Couldn't add. macOS App Store apps can only have one version in the %s fleet.", teamName),
+		}
+	}
+	if existingCount >= MaxAppStoreAppVersions {
+		return &BadRequestError{
+			Message: fmt.Sprintf("Couldn't add. An app can have at most %d versions per fleet.", MaxAppStoreAppVersions),
+		}
+	}
+	return nil
+}
+
 type AppStoreAppListItem struct {
 	ID                       uint                      `json:"id"`
 	Name                     string                    `json:"name"`

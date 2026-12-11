@@ -1393,26 +1393,9 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 		}
 	}
 
-	if versionNameExists {
-		// FE routes the duplicate-name conflict to the Name field by matching
-		// the "a version named" substring (routeVersionNameError in
-		// frontend/pages/SoftwarePage/helpers.tsx). Keep the phrase if you
-		// reword this message.
-		return nil, ctxerr.Wrap(ctx, fleet.ConflictError{
-			Message: fmt.Sprintf("Couldn't add. A version named %q already exists for this app in the %s fleet.", appID.VersionName, teamName),
-		}, "adding app store app version")
-	}
-
-	if appID.Platform == fleet.MacOSPlatform && existingVersionCount > 0 {
-		return nil, ctxerr.Wrap(ctx, fleet.ConflictError{
-			Message: fmt.Sprintf("Couldn't add. macOS App Store apps can only have one version in the %s fleet.", teamName),
-		}, "adding app store app version")
-	}
-
-	if existingVersionCount >= fleet.MaxAppStoreAppVersions {
-		return nil, ctxerr.Wrap(ctx, &fleet.BadRequestError{
-			Message: fmt.Sprintf("Couldn't add. An app can have at most %d versions per fleet.", fleet.MaxAppStoreAppVersions),
-		}, "adding app store app version")
+	// AddAppStoreAppVersion checks these again in its transaction. This read only fails early, before the App Store lookups.
+	if err := fleet.ValidateAppStoreAppVersionAdd(appID.Platform, appID.VersionName, teamName, existingVersionCount, versionNameExists); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "adding app store app version")
 	}
 
 	isAndroidAppID := androidApplicationID.MatchString(appID.AdamID)
@@ -1600,7 +1583,7 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 		}
 	}
 
-	addedApp, err := svc.ds.InsertVPPAppWithTeam(ctx, app, teamID, nil)
+	addedApp, err := svc.ds.AddAppStoreAppVersion(ctx, app, teamID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "writing VPP app to db")
 	}

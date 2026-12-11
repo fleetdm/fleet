@@ -2042,6 +2042,8 @@ type SetTeamVPPAppsFunc func(ctx context.Context, teamID *uint, appIDs []fleet.V
 
 type InsertVPPAppWithTeamFunc func(ctx context.Context, app *fleet.VPPApp, teamID *uint, existingVPPAppTeamID *uint) (*fleet.VPPApp, error)
 
+type AddAppStoreAppVersionFunc func(ctx context.Context, app *fleet.VPPApp, teamID *uint) (*fleet.VPPApp, error)
+
 type GetAppStoreAppVersionCountFunc func(ctx context.Context, teamID *uint, appID fleet.VPPAppID, versionName string) (versionCount uint, versionNameExists bool, err error)
 
 type GetDuplicateStringGroupsUnderCollationFunc func(ctx context.Context, values []string) ([]fleet.DuplicateStringGroup, error)
@@ -5711,6 +5713,9 @@ type DataStore struct {
 
 	InsertVPPAppWithTeamFunc        InsertVPPAppWithTeamFunc
 	InsertVPPAppWithTeamFuncInvoked bool
+
+	AddAppStoreAppVersionFunc        AddAppStoreAppVersionFunc
+	AddAppStoreAppVersionFuncInvoked bool
 
 	GetAppStoreAppVersionCountFunc        GetAppStoreAppVersionCountFunc
 	GetAppStoreAppVersionCountFuncInvoked bool
@@ -13739,6 +13744,13 @@ func (s *DataStore) InsertVPPAppWithTeam(ctx context.Context, app *fleet.VPPApp,
 	s.InsertVPPAppWithTeamFuncInvoked = true
 	s.mu.Unlock()
 	return s.InsertVPPAppWithTeamFunc(ctx, app, teamID, existingVPPAppTeamID)
+}
+
+func (s *DataStore) AddAppStoreAppVersion(ctx context.Context, app *fleet.VPPApp, teamID *uint) (*fleet.VPPApp, error) {
+	s.mu.Lock()
+	s.AddAppStoreAppVersionFuncInvoked = true
+	s.mu.Unlock()
+	return s.AddAppStoreAppVersionFunc(ctx, app, teamID)
 }
 
 func (s *DataStore) GetAppStoreAppVersionCount(ctx context.Context, teamID *uint, appID fleet.VPPAppID, versionName string) (versionCount uint, versionNameExists bool, err error) {

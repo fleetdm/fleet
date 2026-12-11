@@ -3823,6 +3823,9 @@ type Datastore interface {
 	// InsertVPPAppWithTeam writes the VPP app version to the team. A non-nil existingVPPAppTeamID updates that version by id,
 	// nil inserts the version or updates the one with the same name.
 	InsertVPPAppWithTeam(ctx context.Context, app *VPPApp, teamID *uint, existingVPPAppTeamID *uint) (*VPPApp, error)
+	// AddAppStoreAppVersion writes the VPP app as a new version on the team. It returns the ValidateAppStoreAppVersionAdd error,
+	// checked against the versions concurrent adds have written, when the version can't be added.
+	AddAppStoreAppVersion(ctx context.Context, app *VPPApp, teamID *uint) (*VPPApp, error)
 	// GetAppStoreAppVersionCount returns how many versions of the VPP app are on the team, and whether one of them is named versionName.
 	GetAppStoreAppVersionCount(ctx context.Context, teamID *uint, appID VPPAppID, versionName string) (versionCount uint, versionNameExists bool, err error)
 	// GetDuplicateStringGroupsUnderCollation returns groups of strings from values that are duplicates under the utf8mb4_unicode_ci collation,
