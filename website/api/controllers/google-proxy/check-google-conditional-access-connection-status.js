@@ -1,7 +1,7 @@
 module.exports = {
 
 
-  friendlyName: 'Get Google conditional access connection status',
+  friendlyName: 'Check Google conditional access connection status',
 
 
   description: 'Tells a Fleet server whether the connection for its secret is pending or connected.',
