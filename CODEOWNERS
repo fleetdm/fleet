@@ -117,10 +117,12 @@ go.mod @fleetdm/go
 /docs/Configuration
 /docs/Contributing                                      @lukeheath @georgekarrv @sharon-fdm # « Contributing docs are owned by the EMs only — don't add per-path individual owners here (see https://github.com/fleetdm/fleet/issues/46731)
 /docs/API/rest-api.md
+# « Contributor API and config reference docs: same as above. These empty entries override /docs/Contributing,
+#   so the EMs aren't required reviewers (the last matching line wins, and a line with no owners means no required reviewer).
 /docs/Contributing/reference/api-for-contributors.md
+/docs/Contributing/reference/configuration-for-contributors.md
 /docs/API/global-audit-logs.md                          @noahtalerman
 /docs/API/host-audit-logs.md                            @noahtalerman
-/docs/Contributing/reference/configuration-for-contributors.md
 /docs/Get\ started/why-fleet.md                         @mike-j-thomas
 /render.yaml                                            @rfairburn @fsahinler
 /it-and-security                                        @allenhouchins
