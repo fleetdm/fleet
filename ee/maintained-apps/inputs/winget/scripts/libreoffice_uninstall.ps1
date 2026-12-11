@@ -34,7 +34,7 @@ if ($remaining.Count -gt 0) {
     Exit 0
 }
 
-$service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
+$service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$serviceName'" -ErrorAction Stop
 if ($service) {
     Write-Host "Removing the $serviceName service ($($service.PathName))"
     Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
