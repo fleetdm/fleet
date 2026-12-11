@@ -158,11 +158,18 @@ Fleet keeps replaced certificates in `mdm_config_assets` with `deleted_at` set, 
 
    If it has expired, download a CSR from **Renew certificate** in Fleet, select **Renew** on that certificate in Apple Push Certificate Portal, and use the renewed `.pem` as `apns_cert.pem`.
 
-4. Check that the certificate matches the stored APNs key. The import doesn't check this, and a mismatch stops all pushes. No output from `diff` means they match:
+4. Check that the certificate matches the stored APNs key. The import doesn't check this, and a mismatch stops all pushes. Continue only if this prints `Certificate and key match.`:
 
    ```
-   go run tools/mdm/assets/main.go export -key=E6Ow1t2dbKARxEF6O9GFI3DDQRMROhI8 -dir=mdm_assets -name=apns_key
-   diff <(openssl x509 -in apns_cert.pem -noout -modulus) <(openssl rsa -in mdm_assets/apns_key.key -noout -modulus)
+   if go run tools/mdm/assets/main.go export -key=E6Ow1t2dbKARxEF6O9GFI3DDQRMROhI8 -dir=mdm_assets -name=apns_key &&
+      cert_modulus=$(openssl x509 -in apns_cert.pem -noout -modulus) &&
+      key_modulus=$(openssl rsa -in mdm_assets/apns_key.key -noout -modulus) &&
+      test -n "$cert_modulus" && test "$cert_modulus" = "$key_modulus"; then
+     echo 'Certificate and key match.'
+   else
+     echo 'Verification failed. Do not import the certificate.' >&2
+     false
+   fi
    ```
 
 5. Import the certificate. This replaces the current one:
