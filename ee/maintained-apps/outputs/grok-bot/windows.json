@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.11.0",
+      "version": "1.11.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Grok Bot %' AND publisher = 'SpaceXAI';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Grok Bot %' AND publisher = 'SpaceXAI' AND version_compare(version, '1.11.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Grok Bot %' AND publisher = 'SpaceXAI' AND version_compare(version, '1.11.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'grok bot.exe');"
       },
-      "installer_url": "https://downloads.cursor.com/grokbot/stable/win32-x64/1.11.0/Grok_Bot_1.11.0_Setup.exe",
+      "installer_url": "https://downloads.cursor.com/grokbot/stable/win32-x64/1.11.1/Grok_Bot_1.11.1_Setup.exe",
       "install_script_ref": "4a5c4fa7",
       "uninstall_script_ref": "63910ced",
-      "sha256": "1403116b37f1b6b4d253f3f1ff893fad91cb4058e018455262e0de46ca44aa6f",
+      "sha256": "f828e9046dfb9bc29e52d33644f4fd6925d104567a8373722fe3046e3dc4675e",
       "default_categories": [
         "Productivity"
       ]
