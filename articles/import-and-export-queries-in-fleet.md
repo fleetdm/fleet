@@ -8,24 +8,24 @@ Below are two example scenarios.
 
 ### Example scenario 1: Moving queries from one Fleet instance to another
 
-Let’s say you use Fleet at work and you also have a Fleet instance in your lab at home. You were testing some queries at home and you want to share these queries with your team at work.
+Let’s say you use Fleet at work and you also have a Fleet instance in your lab at home. You were testing some reports at home and you want to share these reports with your team at work.
 
-How to export and import queries:
+How to export and import reports:
 
 1. In your home lab, run the `fleetctl login` command to log in to Fleet.
 
-2. Run the following command to export your queries into a `queries.yml` file:
+2. Run the following command to export your reports into a `reports.yml` file:
 
-`fleetctl get queries --yaml > queries.yml`
+`fleetctl get reports --yaml > reports.yml`
 
-> `queries.yml` will be created in your current working directory.
+> `reports.yml` will be created in your current working directory.
 
-3. Upload your `queries.yml` file to GitHub so that you can download this file onto your work computer.
+3. Upload your `reports.yml` file to GitHub so that you can download this file onto your work computer.
 
-4. At work, with `queries.yml` downloaded in your current working directory, run the following
-   command to import your queries:
+4. At work, with `reports.yml` downloaded in your current working directory, run the following
+   command to import your reports:
 
-`fleetctl apply -f queries.yml`
+`fleetctl apply -f reports.yml`
 
 ### Example scenario 2: Importing community queries into Fleet
 

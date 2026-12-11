@@ -14,7 +14,7 @@ In Fleet, labels organize hosts into groups you can target with [software](https
 
 ## Targeting with labels
 
-Labels can target or exclude hosts using one scoping mode per item. Configuration Profiles support custom targeting via "Include any" and "Exclude any":
+Labels can target or exclude hosts using one scoping mode per item. Configuration profiles support "Include any" or "Include all", optionally combined with "Exclude any":
 
 | Scope | Behavior | Available for |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ A label's scope is set based on where it's created, not by its name:
 - **Global:** Available across all fleets. Created by a global user in the UI, or defined in `default.yml`.
 - **Fleet:** (Fleet Premium) Scoped to a single fleet and visible only alongside global labels for that fleet. Defined in that fleet's `fleets/fleet-name.yml`. Defining a label here scopes it to the fleet; it does **not** become global.
 
-> **Tip:** Label names share one namespace, so creating a label whose name already exists (global or fleet) will fail. If multiple teams manage labels independently, prefix them to avoid collisions—either **by owner/fleet** (e.g. `[Workstations] Kiosk`, `ws-kiosk`) or by **centralizing all labels** in one place (e.g. a `labels/` directory referenced from `default.yml`) as the single source of truth, so collisions surface in a single PR.
+> **Tip:** A label's name must be unique among the labels a fleet can see: its own labels and global labels. Labels on different fleets can share a name, but a global label can't share a name with any fleet's label. If multiple teams manage labels independently, prefix them to avoid collisions—either **by owner/fleet** (e.g. `[Workstations] Kiosk`, `ws-kiosk`) or by **centralizing all labels** in one place (e.g. a `labels/` directory referenced from `default.yml`) as the single source of truth, so collisions surface in a single PR.
 
 ## Managing labels
 
