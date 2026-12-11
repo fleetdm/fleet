@@ -99,13 +99,14 @@ func (c *Client) ApplyTeamProfiles(tmName string, profiles []fleet.MDMProfileBat
 	if opts.DryRunAssumptions != nil && opts.DryRunAssumptions.EnableProfileValidation.Valid {
 		query.Add("assume_profile_validation", strconv.FormatBool(opts.DryRunAssumptions.EnableProfileValidation.Value))
 	}
-	if opts.DryRun {
-		if err := c.checkDryRunProfileCANames(profiles, opts.DryRunAssumptions); err != nil {
-			return err
-		}
-	}
 	err = c.authenticatedRequestWithQuery(map[string]any{"profiles": profiles}, verb, path, nil, query.Encode())
-	return rewrapProfileBatchNameErr(err, profiles)
+	if err != nil {
+		return rewrapProfileBatchNameErr(err, profiles)
+	}
+	if opts.DryRun {
+		return c.checkDryRunProfileCANames(profiles, opts.DryRunAssumptions)
+	}
+	return nil
 }
 
 // applyDDMAssets sets the complete desired set of Apple DDM assets for the

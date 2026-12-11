@@ -52,13 +52,14 @@ func (c *Client) ApplyNoTeamProfiles(profiles []fleet.MDMProfileBatchPayload, op
 			query.Add("assume_profile_validation", strconv.FormatBool(assumptions.EnableProfileValidation.Value))
 		}
 	}
-	if opts.DryRun {
-		if err := c.checkDryRunProfileCANames(profiles, assumptions); err != nil {
-			return err
-		}
-	}
 	err = c.authenticatedRequestWithQuery(map[string]any{"profiles": profiles}, verb, path, nil, query.Encode())
-	return rewrapProfileBatchNameErr(err, profiles)
+	if err != nil {
+		return rewrapProfileBatchNameErr(err, profiles)
+	}
+	if opts.DryRun {
+		return c.checkDryRunProfileCANames(profiles, assumptions)
+	}
+	return nil
 }
 
 // GetAppConfig fetches the application config from the server API

@@ -169,8 +169,9 @@ func (c *Client) GetAppleMDMEnrollmentProfile(teamID uint) (*fleet.MDMAppleSetup
 	return &responseBody.MDMAppleSetupAssistant, nil
 }
 
-// checkDryRunProfileCANames fails, as a real run does, when a profile's Fleet variable names a CA that won't exist after
-// this run. A dry run of the profiles batch can't check this on the server, which hasn't saved the CAs this run adds.
+// checkDryRunProfileCANames fails when a profile's Fleet variable names a CA that won't exist after this run. The server
+// can't check this on a dry run, which doesn't save the CAs the run adds, so it accepts every CA name; this runs after the
+// server's other checks pass, so their errors come first, as on a real run.
 func (c *Client) checkDryRunProfileCANames(profiles []fleet.MDMProfileBatchPayload, assumptions *fleet.TeamSpecsDryRunAssumptions) error {
 	var cas map[namedCA]struct{}
 	for _, p := range profiles {

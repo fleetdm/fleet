@@ -729,8 +729,8 @@ func (g *GroupedCertificateAuthorities) IsEmpty() bool {
 		len(g.GoogleCAS) == 0
 }
 
-// NamesOnly returns only the normalized names of the CAs whose Fleet variables name a CA, which is all profile validation reads,
-// so the result carries no secrets.
+// NamesOnly returns a copy with only the normalized name of each DigiCert, EJBCA, custom SCEP and Smallstep CA, the types
+// that profiles' Fleet variables name. The copy carries no secrets.
 func (g *GroupedCertificateAuthorities) NamesOnly() *GroupedCertificateAuthorities {
 	if g == nil {
 		return nil
