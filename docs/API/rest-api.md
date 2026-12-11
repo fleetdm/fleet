@@ -4909,6 +4909,12 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
             "Product",
             "Designers"
           ],
+          "idp_custom_attributes": [
+            {
+              "name": "costCenter",
+              "value": "4410"
+            }
+          ],
           "other_emails": [
             {
               "email": "anna@example.com",
@@ -5371,6 +5377,12 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
           "Product",
           "Designers"
         ],
+        "idp_custom_attributes": [
+          {
+            "name": "costCenter",
+            "value": "4410"
+          }
+        ],
         "other_emails": [
           {
             "email": "anna@example.com",
@@ -5745,6 +5757,12 @@ A profile with `"status": null` is a self-service profile the host can install b
           "Product",
           "Designers"
         ],
+        "idp_custom_attributes": [
+          {
+            "name": "costCenter",
+            "value": "4410"
+          }
+        ],
         "other_emails": [
           {
             "email": "anna2@example.com",
@@ -6005,6 +6023,12 @@ A profile with `"status": null` is a self-service profile the host can install b
         "idp_groups": [
           "Product",
           "Designers"
+        ],
+        "idp_custom_attributes": [
+          {
+            "name": "costCenter",
+            "value": "4410"
+          }
         ],
         "other_emails": []
       }
@@ -8953,8 +8977,9 @@ If `query`, `criteria`, and `hosts` aren't specified, a manual label with no hos
 
 | Name                  | Type   | Description                                                                                                                                                                                                                                  |
 | --------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| vital                 | string | The type of host vital to use when creating a host vital label. Can be `"end_user_idp_group"`, `"end_user_idp_department"`, or `"custom_host_vital"`. |
+| vital                 | string | The type of host vital to use when creating a host vital label. Can be `"end_user_idp_group"`, `"end_user_idp_department"`, `"end_user_idp_custom_attribute"`, or `"custom_host_vital"`. |
 | custom_host_vital_id  | integer | The ID of the [custom host vital](https://fleetdm.com/guides/custom-host-vitals) to match on. Required when `vital` is `"custom_host_vital"`. |
+| idp_custom_attribute  | string | The name of the [IdP custom attribute](#scim) to match on, as your identity provider (IdP) sends it (for example, `costCenter`). Required when `vital` is `"end_user_idp_custom_attribute"`. |
 | value                 | string | Hosts with vital data matching this value will be added to the label. |
 
 
@@ -10702,7 +10727,7 @@ Sending an empty `name_template` clears the template. Clearing the template stop
 | fleet_id      | integer | body | The fleet ID to apply the host name template to. The template is applied to "Unassigned" hosts if the value is absent or `0`. |
 | name_template | string  | body | The host name template. Send an empty string to clear the template.                                                            |
 
-The template supports the built-in host identity variables (`$FLEET_VAR_HOST_HARDWARE_SERIAL`, `$FLEET_VAR_HOST_UUID`, `$FLEET_VAR_HOST_PLATFORM`), the IdP end-user variables (`$FLEET_VAR_HOST_END_USER_IDP_USERNAME`, `$FLEET_VAR_HOST_END_USER_IDP_USERNAME_LOCAL_PART`, `$FLEET_VAR_HOST_END_USER_IDP_GROUPS`, `$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT`, `$FLEET_VAR_HOST_END_USER_IDP_FULL_NAME`, `$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID`), and custom (`$FLEET_SECRET_*`) variables; each also works in its `${...}` form. Certificate authority variables (SCEP challenges and proxy URLs, DigiCert data, certificate renewal IDs, the Platform SSO device registration token) aren't supported and return a `422` — they resolve to secrets or certificate data that are meaningless and unsafe as a host name.
+The template supports the built-in host identity variables (`$FLEET_VAR_HOST_HARDWARE_SERIAL`, `$FLEET_VAR_HOST_UUID`, `$FLEET_VAR_HOST_PLATFORM`), the IdP end-user variables (`$FLEET_VAR_HOST_END_USER_IDP_USERNAME`, `$FLEET_VAR_HOST_END_USER_IDP_USERNAME_LOCAL_PART`, `$FLEET_VAR_HOST_END_USER_IDP_GROUPS`, `$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT`, `$FLEET_VAR_HOST_END_USER_IDP_FULL_NAME`, `$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID`, `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>`), and custom (`$FLEET_SECRET_*`) variables; each also works in its `${...}` form. Certificate authority variables (SCEP challenges and proxy URLs, DigiCert data, certificate renewal IDs, the Platform SSO device registration token) aren't supported and return a `422` — they resolve to secrets or certificate data that are meaningless and unsafe as a host name.
 
 If a host is missing the IdP data a variable needs, that host's rename fails. A referenced custom variable must already exist (an undefined one returns a `422`); custom variables are global, and a custom variable's value becomes the host's (publicly visible) name, so it isn't kept hidden as it is in scripts and configuration profiles.
 
@@ -12304,6 +12329,8 @@ As part of this request, Fleet generates a token w/ 1,000 year expiry for the sp
 - [Get identity provider (IdP) details](#get-identity-provider-idp-details)
 
 Fleet's SCIM ([System for Cross-domain Identity Management](https://datatracker.ietf.org/doc/html/rfc7644)) API endpoints are used to [map end user's identity providers (IdPs) details](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts) to their hosts and automatically delete a user's Fleet account when the user is deleted or deactivated in the IdP.
+
+Fleet also collects every custom attribute your IdP sends for a user, like cost center or manager, without any setup in Fleet. To choose which attributes Fleet gets, add them to the Fleet app's attribute mappings in Okta or Microsoft Entra ID. With [Google Workspace](https://fleetdm.com/docs/configuration/yaml-files#google-workspace), Fleet collects your users' custom schema fields. Custom attributes show in each host's `end_users[].idp_custom_attributes`, by name as your IdP sends them, without the schema URN. Reference one as `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>` in scripts and configuration profiles, where `<NAME>` is the attribute's name in uppercase (for example, `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_COSTCENTER`), or as `idp_custom_attribute` in a Host vitals label's [`criteria`](#criteria). Variables and labels are tied to the attribute's name. If you change the name your IdP sends (for example, the target attribute in the Fleet app's mapping in Okta), update the scripts, configuration profiles, and labels that use it. Until you do, scripts and configuration profiles that use it fail, with an error that names the attribute your IdP didn't send.
 
 SCIM resource type names (e.g. `Users`, `Groups`, `Schemas`) are defined by the [SCIM spec](https://datatracker.ietf.org/doc/html/rfc7644#section-2) and must be capitalized exactly as shown to work with identity providers. This is why they differ from Fleet's usual lowercase API naming convention.
 
