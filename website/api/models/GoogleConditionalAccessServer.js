@@ -28,7 +28,7 @@ module.exports = {
 
     fleetInstanceUrl: {
       type: 'string',
-      description: 'The url of the connected Fleet instance (from the Origin header on create or connect).',
+      description: 'The url of the connected Fleet instance (from the Origin header on connect).',
       required: true,
     },
 

@@ -1774,7 +1774,6 @@ module.exports.routes = {
   //  ╔═╗╔═╗╔═╗╔═╗╦  ╔═╗  ╔═╗╦═╗╔═╗═╗ ╦╦ ╦  ╔═╗╔╗╔╔╦╗╔═╗╔═╗╦╔╗╔╔╦╗╔═╗
   //  ║ ╦║ ║║ ║║ ╦║  ║╣   ╠═╝╠╦╝║ ║╔╩╦╝╚╦╝  ║╣ ║║║ ║║╠═╝║ ║║║║║ ║ ╚═╗
   //  ╚═╝╚═╝╚═╝╚═╝╩═╝╚═╝  ╩  ╩╚═╚═╝╩ ╚═ ╩   ╚═╝╝╚╝═╩╝╩  ╚═╝╩╝╚╝ ╩ ╚═╝
-  'POST /api/v1/google-conditional-access': { action: 'google-proxy/create-google-conditional-access-customer', csrf: false },
   'POST /api/v1/google-conditional-access/connect': { action: 'google-proxy/start-google-conditional-access-connection', csrf: false },
   'POST /api/v1/google-conditional-access/connect/finish': { action: 'google-proxy/finish-google-conditional-access-connection', csrf: false },
   'POST /api/v1/google-conditional-access/connect/status': { action: 'google-proxy/get-google-conditional-access-connection-status', csrf: false },
