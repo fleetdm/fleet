@@ -2,6 +2,7 @@
 package dataflatten
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 )
@@ -15,6 +16,10 @@ func JsonFile(file string, opts ...FlattenOpts) ([]Row, error) {
 }
 
 func Json(rawdata []byte, opts ...FlattenOpts) ([]Row, error) {
+	if err := checkJSON(rawdata); err != nil {
+		return nil, err
+	}
+
 	var data interface{}
 
 	if err := json.Unmarshal(rawdata, &data); err != nil {
@@ -22,4 +27,24 @@ func Json(rawdata []byte, opts ...FlattenOpts) ([]Row, error) {
 	}
 
 	return Flatten(data, opts...)
+}
+
+// checkJSON counts nodes (values, keys and containers) in a streaming pass, so
+// an oversized document is rejected before it is decoded. It handles a stream
+// of values, as JSONL is. Syntax errors are left to the decoder to report.
+func checkJSON(data []byte) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	nodes := 0
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			return nil
+		}
+		if tok == json.Delim('}') || tok == json.Delim(']') {
+			continue
+		}
+		if nodes++; nodes > MaxJSONNodes {
+			return fmt.Errorf("json exceeds maximum of %d nodes", MaxJSONNodes)
+		}
+	}
 }

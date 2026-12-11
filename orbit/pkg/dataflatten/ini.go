@@ -6,7 +6,10 @@
 package dataflatten
 
 import (
-	"github.com/go-ini/ini"
+	"bytes"
+	"fmt"
+
+	"gopkg.in/ini.v1"
 )
 
 func IniFile(file string, opts ...FlattenOpts) ([]Row, error) {
@@ -14,10 +17,18 @@ func IniFile(file string, opts ...FlattenOpts) ([]Row, error) {
 	if err != nil {
 		return nil, err
 	}
-	return flattenIni(rawdata, opts...)
+	return Ini(rawdata, opts...)
 }
 
 func Ini(rawdata []byte, opts ...FlattenOpts) ([]Row, error) {
+	// Every key and section takes at least one line.
+	lines := bytes.Count(rawdata, []byte("\n"))
+	if len(rawdata) > 0 && rawdata[len(rawdata)-1] != '\n' {
+		lines++
+	}
+	if lines > MaxINILines {
+		return nil, fmt.Errorf("ini exceeds maximum of %d lines", MaxINILines)
+	}
 	return flattenIni(rawdata, opts...)
 }
 

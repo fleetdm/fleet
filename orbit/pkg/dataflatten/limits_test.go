@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -105,4 +106,57 @@ func TestNestedPlistLimit(t *testing.T) {
 	require.Len(t, rows, 1)
 	require.Len(t, rows[0].Path, MaxNestedPlists)
 	require.Equal(t, chain(1), rows[0].Value)
+}
+
+// Flatten's cost must not scale with path length per node: every row under a
+// long key would otherwise copy that key again.
+func TestFlattenCostIndependentOfPathLength(t *testing.T) { //nolint:paralleltest // measures process-wide allocations
+	data := []byte(`{"` + strings.Repeat("k", 1<<20) + `":[` + strings.Repeat("1,", 999) + `1]}`)
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	rows, err := Json(data)
+	runtime.ReadMemStats(&after)
+
+	require.NoError(t, err)
+	require.Len(t, rows, 1000)
+	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20))
+}
+
+func TestJSONNodeLimit(t *testing.T) {
+	t.Parallel()
+	// An array of n values is n+1 nodes; a stream (JSONL) of n values is n.
+	array := func(n int) []byte { return []byte("[" + strings.Repeat("1,", n-1) + "1]") }
+	stream := func(n int) []byte { return []byte(strings.Repeat("1\n", n)) }
+
+	require.NoError(t, checkJSON(array(MaxJSONNodes-1)))
+	_, err := Json(array(MaxJSONNodes))
+	require.ErrorContains(t, err, "json exceeds maximum of")
+
+	require.NoError(t, checkJSON(stream(MaxJSONNodes)))
+	path := filepath.Join(t.TempDir(), "a.jsonl")
+	require.NoError(t, os.WriteFile(path, stream(MaxJSONNodes+1), 0o600))
+	_, err = JsonlFile(path)
+	require.ErrorContains(t, err, "json exceeds maximum of")
+
+	// Object keys count as nodes: {"a":1} is 3.
+	require.NoError(t, checkJSON([]byte(`{"a":1}`)))
+
+	// Syntax errors are still reported by the decoder.
+	_, err = Json([]byte("[1,"))
+	require.ErrorContains(t, err, "unmarshalling json")
+}
+
+func TestINILineLimit(t *testing.T) {
+	t.Parallel()
+	lines := func(n int) string { return "[s]\n" + strings.Repeat("a=1\n", n-1) }
+
+	_, err := Ini([]byte(lines(MaxINILines)))
+	require.NoError(t, err)
+
+	_, err = Ini([]byte(lines(MaxINILines) + "b=2")) // last line without a newline
+	require.ErrorContains(t, err, "ini exceeds maximum of")
+
+	_, err = Ini([]byte(lines(MaxINILines + 1)))
+	require.ErrorContains(t, err, "ini exceeds maximum of")
 }

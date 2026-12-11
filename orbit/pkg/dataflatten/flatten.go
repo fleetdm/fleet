@@ -155,14 +155,18 @@ func (fl *Flattener) descend(path []string, data any, depth, level int) error {
 	}
 
 	queryTerm, isQueryMatched := fl.queryAtDepth(depth)
-	logger := fl.logger.With().
-		Str("caller", "descend").
-		Int("depth", depth).
-		Int("level", level).
-		Int("rows-so-far", len(fl.rows)).
-		Str("query", queryTerm).
-		Str("path", strings.Join(path, "/")).
-		Logger()
+	// Built per node, and the path can be long, so only when it will be used.
+	logger := fl.logger
+	if fl.debugLogging {
+		logger = fl.logger.With().
+			Str("caller", "descend").
+			Int("depth", depth).
+			Int("level", level).
+			Int("rows-so-far", len(fl.rows)).
+			Str("query", queryTerm).
+			Str("path", strings.Join(path, "/")).
+			Logger()
+	}
 
 	switch v := data.(type) {
 	case []interface{}:
@@ -184,7 +188,10 @@ func (fl *Flattener) descend(path []string, data any, depth, level int) error {
 				keyQuery := strings.SplitN(strings.TrimPrefix(queryTerm, fl.queryKeyDenoter), "=>", 2)
 				keyName := keyQuery[0]
 
-				innerlogger := logger.With().Str("arraykeyname", keyName).Logger()
+				innerlogger := logger
+				if fl.debugLogging {
+					innerlogger = logger.With().Str("arraykeyname", keyName).Logger()
+				}
 				logger.Debug().Msg("attempting to coerce array into map")
 
 				e, ok := e.(map[string]interface{})
@@ -282,12 +289,15 @@ func (fl *Flattener) handleStringLike(logger zerolog.Logger, path []string, v in
 // embedded plist. In the case of failures, it falls back to treating
 // it like a plain string.
 func (fl *Flattener) descendMaybePlist(path []string, data []byte, depth, level int) error {
-	logger := fl.logger.With().
-		Str("caller", "descendMaybePlist").
-		Int("depth", depth).
-		Int("rows-so-far", len(fl.rows)).
-		Str("path", strings.Join(path, "/")).
-		Logger()
+	logger := fl.logger
+	if fl.debugLogging {
+		logger = fl.logger.With().
+			Str("caller", "descendMaybePlist").
+			Int("depth", depth).
+			Int("rows-so-far", len(fl.rows)).
+			Str("path", strings.Join(path, "/")).
+			Logger()
+	}
 
 	// Skip if we're not expanding nested plists
 	if !fl.expandNestedPlist {
@@ -312,14 +322,14 @@ func (fl *Flattener) descendMaybePlist(path []string, data []byte, depth, level 
 	var innerData interface{}
 
 	if err := plist.Unmarshal(data, &innerData); err != nil {
-		logger.Info().Err(err).Msg("plist parsing failed")
+		logger.Info().Err(err).Str("path", strings.Join(path, "/")).Msg("plist parsing failed")
 		return fl.handleStringLike(logger, path, data, depth)
 	}
 
 	// have a parsed plist. Descend and return from here.
 	if fl.includeNestedRaw {
 		if err := fl.handleStringLike(logger, append(path, "_raw"), data, depth); err != nil {
-			logger.Error().Err(err).Msg("Failed to add _raw key")
+			logger.Error().Err(err).Str("path", strings.Join(path, "/")).Msg("Failed to add _raw key")
 		}
 	}
 
@@ -345,12 +355,15 @@ func (fl *Flattener) queryMatchNil(queryTerm string) bool {
 // We use `=>` as something that is reasonably intuitive, and not very
 // likely to occur on it's own. Unfortunately, `==` shows up in base64
 func (fl *Flattener) queryMatchArrayElement(data interface{}, arrIndex int, queryTerm string) bool {
-	logger := fl.logger.With().
-		Str("caller", "queryMatchArrayElement").
-		Int("rows-so-far", len(fl.rows)).
-		Str("query", queryTerm).
-		Int("arrIndex", arrIndex).
-		Logger()
+	logger := fl.logger
+	if fl.debugLogging {
+		logger = fl.logger.With().
+			Str("caller", "queryMatchArrayElement").
+			Int("rows-so-far", len(fl.rows)).
+			Str("query", queryTerm).
+			Int("arrIndex", arrIndex).
+			Logger()
+	}
 
 	// strip off the key re-write denotation before trying to match
 	queryTerm = strings.TrimPrefix(queryTerm, fl.queryKeyDenoter)

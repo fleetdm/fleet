@@ -13,6 +13,9 @@ func JsonlFile(file string, opts ...FlattenOpts) ([]Row, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkJSON(rawdata); err != nil {
+		return nil, err
+	}
 	return Jsonl(bytes.NewReader(rawdata), opts...)
 }
 

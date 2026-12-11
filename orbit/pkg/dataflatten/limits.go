@@ -40,6 +40,14 @@ const MaxFlattenDepth = 128
 // quadratically with the chain length.
 const MaxNestedPlists = 4
 
+// MaxJSONNodes and MaxINILines bound what a decoder builds in memory before
+// flattening: 10 MiB of tiny elements would otherwise decode to millions of
+// values (~1.2 GiB peak). INI is lower because go-ini sections are heavy.
+const (
+	MaxJSONNodes = 1_000_000
+	MaxINILines  = 125_000
+)
+
 // Limits checked before parse_xml input reaches mxj.
 const (
 	MaxXMLDepth = 64
