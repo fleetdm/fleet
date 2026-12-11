@@ -1401,6 +1401,8 @@ When `true` (default), the `Authorization: NodeKey` header is ignored entirely a
 
 When `false`, the `Authorization: NodeKey` header is required and the body's `node_key` field is not consulted. The HTTP-level pre-auth middleware rejects requests with absent or invalid headers BEFORE the request body is read. On `/api/osquery/carve/block` the same pre-auth additionally enforces that the carve's `host_id` matches the authenticated host.
 
+> If you have Chromebooks, keep this set to `true` until they're all on a fleetd-chrome version newer than 1.3.6. fleetd-chrome 1.3.6 and earlier only send `node_key` in the body, so with `false` Chromebooks enroll but never report host details, policies, or report results.
+
 - Default value: `true`
 - Environment variable: `FLEET_OSQUERY_ALLOW_BODY_AUTH_FALLBACK`
 - Config file format:
