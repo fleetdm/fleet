@@ -2,7 +2,7 @@
 
 BitLocker can encrypt a Windows drive in two ways: used space only, or the full disk. If you don't set the type, Windows picks for you or asks the user. This guide explains when to use each type and shows how to enforce one with a custom BitLocker profile in Fleet. It builds on [Custom disk encryption profiles](https://fleetdm.com/guides/custom-disk-encryption-profiles), which covers turning the feature on.
 
-This guide covers encryption type for the OS (C:) drive only, since that's the drive Fleet encrypts and escrows recovery keys for. For other BitLocker settings, such as encryption method or startup authentication, see Microsoft's [BitLocker CSP](https://learn.microsoft.com/windows/client-management/mdm/bitlocker-csp) reference.
+This guide covers encryption type only. For other BitLocker settings, such as encryption method or startup authentication, see Microsoft's [BitLocker CSP](https://learn.microsoft.com/windows/client-management/mdm/bitlocker-csp) reference.
 
 ## Used space only vs. full disk
 
