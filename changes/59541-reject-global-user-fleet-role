@@ -1,0 +1,1 @@
+- Fixed `PATCH /api/v1/fleet/fleets/:id/users` letting a global admin add a user who has a global role to a fleet. The request is now rejected with the same "Cannot specify both global and fleet-scoped roles" error as creating or editing such a user.

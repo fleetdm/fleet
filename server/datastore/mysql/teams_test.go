@@ -434,6 +434,11 @@ func testTeamsUpdateUsers(t *testing.T, ds *Datastore) {
 	otherTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + " other"})
 	require.NoError(t, err)
 	unknownID := users[1].ID + 100000
+	// Fleet members can't also have a global role.
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE users SET global_role = NULL WHERE id IN (?, ?)`, users[0].ID, users[1].ID)
+		return err
+	})
 
 	roleIn := func(user fleet.User, teamID uint) string {
 		for _, userTeam := range user.Teams {
@@ -475,6 +480,55 @@ func testTeamsUpdateUsers(t *testing.T, ds *Datastore) {
 	otherGot, err := ds.TeamWithExtras(ctx, otherTeam.ID)
 	require.NoError(t, err)
 	require.Len(t, otherGot.Users, 1)
+
+	// A user with a global role can't be given a fleet role, and nothing else in the batch is written.
+	for _, globalRole := range []string{
+		fleet.RoleAdmin, fleet.RoleMaintainer, fleet.RoleObserver, fleet.RoleObserverPlus, fleet.RoleGitOps, fleet.RoleTechnician,
+	} {
+		globalUser, err := ds.NewUser(ctx, &fleet.User{
+			Name:       globalRole,
+			Email:      fmt.Sprintf("global-%s@example.com", globalRole),
+			Password:   []byte("foobar"),
+			GlobalRole: new(globalRole),
+		})
+		require.NoError(t, err)
+		_, err = ds.UpdateTeamUsers(ctx, team.ID, []fleet.TeamUser{set(users[1].ID, fleet.RoleAdmin), set(globalUser.ID, fleet.RoleObserver)}, nil)
+		var fleetErr *fleet.Error
+		require.ErrorAs(t, err, &fleetErr, globalRole)
+		if fleetErr == nil {
+			t.Fatalf("expected *fleet.Error for %s", globalRole)
+		}
+		assert.Equal(t, fleet.ErrNoRoleNeeded, fleetErr.Code)
+		got, err = ds.TeamWithExtras(ctx, team.ID)
+		require.NoError(t, err)
+		require.Len(t, got.Users, 1)
+		assert.Equal(t, users[1].ID, got.Users[0].ID)
+		assert.Equal(t, fleet.RoleObserver, got.Users[0].Role)
+
+		// An existing membership of a global user can still be removed.
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO user_teams (user_id, team_id, role) VALUES (?, ?, ?)`, globalUser.ID, team.ID, fleet.RoleObserver)
+			return err
+		})
+		previous, err = ds.UpdateTeamUsers(ctx, team.ID, nil, []uint{globalUser.ID})
+		require.NoError(t, err)
+		assert.Equal(t, fleet.RoleObserver, roleIn(previous[globalUser.ID], team.ID))
+		got, err = ds.TeamWithExtras(ctx, team.ID)
+		require.NoError(t, err)
+		require.Len(t, got.Users, 1)
+	}
+
+	// A stored empty global role means no global role.
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE users SET global_role = '' WHERE id = ?`, users[0].ID)
+		return err
+	})
+	previous, err = ds.UpdateTeamUsers(ctx, team.ID, []fleet.TeamUser{set(users[0].ID, fleet.RoleMaintainer)}, nil)
+	require.NoError(t, err)
+	assert.Empty(t, roleIn(previous[users[0].ID], team.ID))
+	got, err = ds.TeamWithExtras(ctx, team.ID)
+	require.NoError(t, err)
+	assert.Len(t, got.Users, 2)
 
 	// Whichever update runs second must see the first one's role.
 	for range 25 {
