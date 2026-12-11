@@ -145,6 +145,9 @@ func TestReconcileAndroidApps(t *testing.T) {
 	ds.ListCertificateTemplatesForHostsFunc = func(ctx context.Context, hostUUIDs []string) ([]fleet.CertificateTemplateForHost, error) {
 		return nil, nil
 	}
+	ds.GetHostScopedAndroidCACertificatesByUUIDFunc = func(ctx context.Context, hostUUID string) ([]*fleet.AndroidCACertificate, error) {
+		return nil, nil
+	}
 	ds.SetAndroidAppInstallPendingApplyConfigFunc = func(ctx context.Context, hostUUID, applicationID string, policyVersion int64) error {
 		state.pendingApplyConfigAppIDs = append(state.pendingApplyConfigAppIDs, applicationID)
 		return nil
@@ -156,6 +159,9 @@ func TestReconcileAndroidApps(t *testing.T) {
 
 	// certificate templates
 	ds.ListAndroidHostUUIDsWithPendingCertificateTemplatesFunc = func(ctx context.Context, afterHostUUID string, limit int) ([]string, error) {
+		return nil, nil
+	}
+	ds.ListAndroidHostUUIDsWithPendingCACertificatesFunc = func(ctx context.Context, afterHostUUID string, limit int) ([]string, error) {
 		return nil, nil
 	}
 	ds.ListAndroidFleetDefaultPolicyProfilesFunc = func(ctx context.Context, teamID *uint) ([]*fleet.MDMAndroidConfigProfile, error) {
@@ -949,10 +955,16 @@ func TestReconcileAndroidAppsRemoval(t *testing.T) {
 	ds.ListCertificateTemplatesForHostsFunc = func(ctx context.Context, hostUUIDs []string) ([]fleet.CertificateTemplateForHost, error) {
 		return nil, nil
 	}
+	ds.GetHostScopedAndroidCACertificatesByUUIDFunc = func(ctx context.Context, hostUUID string) ([]*fleet.AndroidCACertificate, error) {
+		return nil, nil
+	}
 	ds.SetHostAndroidSoftwareInstallsNeedsResendFunc = func(ctx context.Context, hostIDs []uint, builtAfter *time.Time, adamID *string) error {
 		return nil
 	}
 	ds.ListAndroidHostUUIDsWithPendingCertificateTemplatesFunc = func(ctx context.Context, afterHostUUID string, limit int) ([]string, error) {
+		return nil, nil
+	}
+	ds.ListAndroidHostUUIDsWithPendingCACertificatesFunc = func(ctx context.Context, afterHostUUID string, limit int) ([]string, error) {
 		return nil, nil
 	}
 	ds.ListAndroidFleetDefaultPolicyProfilesFunc = func(ctx context.Context, teamID *uint) ([]*fleet.MDMAndroidConfigProfile, error) {
