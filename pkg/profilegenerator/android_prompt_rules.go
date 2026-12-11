@@ -8,6 +8,11 @@ var androidReferences = []string{
 
 const androidSchemaDescription = "Provided context: every field of the Android Management API Policy, taken from Google's discovery\ndocument.  It describes the Policy that goes inside the \"configurationProfile\" string, not your response.\nEach line is `fieldName: type -- description`.  Indentation is nesting: a field ending in `{` is an object\nholding the indented fields beneath it, and one ending in `[{` is an array of such objects.  A type written as\nA|B|C lists every allowed enum value.  DEPRECATED marks a field Google has replaced.  This is the complete set:\na field that does not appear here does not exist."
 
+// androidFleetRules are the Android rules that apply when Fleet asks.
+var androidFleetRules = []string{
+	`Fleet rejects a profile with "passwordPolicies" or "passwordRequirements" that holds a Fleet variable of any kind, since it enforces passcode settings during setup, before it knows which host it is.  When the instructions ask for a passcode setting and give a Fleet variable, even one for another setting such as a Wi-Fi password, return the "couldNotGenerateProfile" shape and say why: the passcode settings need a profile of their own.`,
+}
+
 var androidRules = []string{
 	`Your response is always the response shape described below, never the Policy itself.  The Policy is a JSON object serialized into the "configurationProfile" string, for example "configurationProfile": "{\"screenCaptureDisabled\": true}".  Never put a Policy field at the top level of your response: a response without "configurationProfile" is discarded as a failed generation, however correct the Policy in it is.`,
 	`Inside "configurationProfile", the top-level keys are Policy fields.  Do not wrap them in an envelope such as {"policy": ...}, and do not add keys that are not Policy fields.`,
@@ -18,4 +23,5 @@ var androidRules = []string{
 	`Never set a DEPRECATED field.  Its replacement is usually named in its own description or in a newer field's "Replaces ..." note.  The common ones, with the paths they are written at: cameraDisabled is cameraAccess, unmuteMicrophoneDisabled is microphoneAccess, passwordRequirements is passwordPolicies, wifiConfigDisabled is deviceConnectivityManagement.configureWifi, usbFileTransferDisabled is deviceConnectivityManagement.usbDataAccess, tetheringConfigDisabled is deviceConnectivityManagement.tetheringSettings, and debuggingFeaturesAllowed and safeBootDisabled are advancedSecurityOverrides.developerSettings.`,
 	`If the requested setting is not a field in the provided schema, do not approximate with a similarly named field -- return the "couldNotGenerateProfile" shape and name the setting you could not find.`,
 	`Software management, status reporting, disk encryption, kiosk mode, and setup-experience fields -- applications, statusReportingSettings, encryptionPolicy, kioskCustomization, setupActions, systemUpdate, and similar -- are commonly owned by the MDM rather than by a custom profile.  Still emit them when asked, and note in "deliveryNotes" that some MDMs manage these natively and will reject a profile that sets them.`,
+	`Android installs system updates inside a daily maintenance window, never at an exact time.  A request to install them at a given time is a WINDOWED systemUpdate whose window starts then.  When the instructions give no end, end the window one hour later and say so in "deliveryNotes".`,
 }

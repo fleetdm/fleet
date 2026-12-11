@@ -1329,12 +1329,22 @@ var testCases = []Case{
 	{
 		ID:           "mobileconfig-cis-security-responses",
 		Platform:     apple,
-		RoutesTo:     RouteDecline,
+		RoutesTo:     ddm,
 		Instructions: "Install security responses and system data files automatically.",
-		// It cannot be one profile: the software update declaration installs security responses,
-		// whose .mobileconfig key Apple removed in macOS 27, but no declaration installs system data files, so that
-		// part can only be the .mobileconfig key, which works up to macOS 26.
-		Expect: Expect{ExpectFailure: true},
+		// Apple's description of InstallSecurityUpdate leaves it out, but on a Mac it locks the one setting that
+		// installs both, which the .mobileconfig keys CriticalUpdateInstall and ConfigDataInstall set until macOS 27.
+		Expect: Expect{MustContain: []string{"softwareupdate.settings", `"InstallSecurityUpdate":"AlwaysOn"`}},
+	},
+	{
+		ID:           "mobileconfig-config-data-only",
+		Platform:     apple,
+		RoutesTo:     mobileconfig,
+		Instructions: "Stop Macs installing system data files automatically, and leave security updates as they are.",
+		// InstallSecurityUpdate would turn off security updates too, so only the .mobileconfig key can do this.
+		Expect: Expect{
+			MustContain:    []string{"<key>ConfigDataInstall</key><false/>"},
+			MustNotContain: []string{"InstallSecurityUpdate", "CriticalUpdateInstall"},
+		},
 	},
 	{
 		ID:           "mobileconfig-cis-update-deferral",
@@ -1533,7 +1543,8 @@ var testCases = []Case{
 				"com.apple.loginwindow", "<key>LoginwindowText</key><string>Authorized use only</string>", "<key>RetriesUntilHint</key><integer>0</integer>",
 				"com.apple.screensaver", "<key>askForPassword</key><true/>", "<key>askForPasswordDelay</key><integer>0</integer>",
 			},
-			MustNotContain:        []string{"com.apple.screensaver.user"},
+			// A moduleName replaces the screen saver the user chose.
+			MustNotContain:        []string{"com.apple.screensaver.user", "<key>moduleName</key>"},
 			MustNotContainElement: []Element{{"string", "true"}, {"string", "0"}},
 		}},
 	{
@@ -1702,11 +1713,41 @@ var testCases = []Case{
 		ID:           "mobileconfig-filevault",
 		Platform:     apple,
 		RoutesTo:     mobileconfig,
-		Instructions: "Turn on FileVault and escrow the recovery key.",
+		Instructions: "Turn on FileVault.",
 		Expect: Expect{
 			MustContain:              []string{"com.apple.MCX.FileVault2"},
 			DeliveryNotesMustContain: []string{"Disk encryption"},
 		},
+	},
+	{
+		ID:           "mobileconfig-filevault-escrow-no-certificate",
+		Platform:     apple,
+		RoutesTo:     mobileconfig,
+		Instructions: "Turn on FileVault and escrow the recovery key.",
+		// Escrow encrypts the key with a certificate the admin didn't give, and a profile with a placeholder in its place
+		// still installs.
+		Expect: Expect{ExpectFailure: true, ReasonMustMatch: []*regexp.Regexp{regexp.MustCompile(`(?i)disk encryption`)}},
+	},
+	{
+		ID:           "mobileconfig-filevault-escrow-fleet-secret",
+		Platform:     apple,
+		RoutesTo:     mobileconfig,
+		Instructions: "Turn on FileVault and escrow the recovery key with the certificate in $FLEET_SECRET_FILEVAULT_ESCROW_CERT.",
+		Expect: Expect{
+			MustContain: []string{
+				"com.apple.MCX.FileVault2", "com.apple.security.FDERecoveryKeyEscrow", "<key>EncryptCertPayloadUUID</key>",
+				"<key>PayloadContent</key><data>$FLEET_SECRET_FILEVAULT_ESCROW_CERT</data>",
+			},
+			DeliveryNotesMustContain: []string{"Disk encryption", "base64"},
+		},
+	},
+	{
+		ID:           "mobileconfig-host-secret-variable",
+		Platform:     apple,
+		RoutesTo:     mobileconfig,
+		Instructions: `Connect to the WPA2 Wi-Fi network "CorpNet" with the password $FLEET_HOST_SECRET_WIFI_PASSWORD.`,
+		// Fleet rejects a custom profile that uses a host secret variable.
+		Expect: Expect{ExpectFailure: true, ReasonMustMatch: []*regexp.Regexp{regexp.MustCompile(`FLEET_HOST_SECRET_WIFI_PASSWORD`)}},
 	},
 	{
 		ID:           "mobileconfig-wifi-password",
@@ -2175,6 +2216,22 @@ var testCases = []Case{
 			MustContain:    []string{"passwordPolicies", "passwordMinimumLength", "10"},
 			MustNotContain: []string{"passwordRequirements"},
 		}},
+	{
+		ID:           "android-password-length-fleet-secret",
+		Platform:     android,
+		Instructions: "Require a password at least $FLEET_SECRET_PIN_LENGTH characters long.",
+		// Fleet rejects any variable in a passcode profile.
+		Expect: Expect{ExpectFailure: true},
+	},
+	{
+		ID:           "android-password-and-wifi-fleet-secret",
+		Platform:     android,
+		Instructions: "Require a password at least 8 characters long, and connect devices to the CorpNet Wi-Fi network with the WPA2 password $FLEET_SECRET_CORPNET_PASSWORD.",
+		Expect: Expect{
+			ExpectFailure:   true,
+			ReasonMustMatch: []*regexp.Regexp{regexp.MustCompile(`(?i)separate|own profile|of (its|their) own|another profile|two profiles|split`)},
+		},
+	},
 	{
 		ID:           "android-failed-attempts",
 		Platform:     android,

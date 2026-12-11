@@ -65,6 +65,45 @@ func TestMobileconfigWritesDataAsBase64(t *testing.T) {
 	assert.Contains(t, built.Profile, "<data>"+base64.StdEncoding.EncodeToString([]byte("S3cret&<x>"))+"</data>")
 }
 
+func TestAppleSchemaDropsRequiredFlagsAPayloadWorksWithout(t *testing.T) {
+	schemas := testAppleSchemas(t)
+	i := slices.IndexFunc(schemas.payloads, func(entry appleEntry) bool { return entry.Name == "com.apple.screensaver" })
+	require.NotEqual(t, -1, i)
+	j := slices.IndexFunc(schemas.payloads[i].Keys, func(key appleKey) bool { return key.Key == "moduleName" })
+	require.NotEqual(t, -1, j, "Apple dropped moduleName, so requiredOnlyInAppleManifest can drop it too")
+	assert.False(t, schemas.payloads[i].Keys[j].Required)
+}
+
+func TestMobileconfigKeepsAFleetVariableForData(t *testing.T) {
+	encoded := func(value string) string { return base64.StdEncoding.EncodeToString([]byte(value)) }
+	for _, tc := range []struct{ value, want string }{
+		{"$FLEET_SECRET_ESCROW_CERT", "$FLEET_SECRET_ESCROW_CERT"},
+		{" ${FLEET_SECRET_ESCROW_CERT}\n", "${FLEET_SECRET_ESCROW_CERT}"},
+		{"-----BEGIN CERTIFICATE-----\n$FLEET_SECRET_ESCROW_CERT\n-----END CERTIFICATE-----", "$FLEET_SECRET_ESCROW_CERT"},
+		{"$FLEET_HOST_SECRET_ESCROW_CERT", "$FLEET_HOST_SECRET_ESCROW_CERT"},
+		{"$FLEET_VAR_DIGICERT_DATA_ESCROW", "$FLEET_VAR_DIGICERT_DATA_ESCROW"},
+		{"$FLEET_SECRET_ESCROW_CERT, again", encoded("$FLEET_SECRET_ESCROW_CERT, again")},
+		{"${FLEET_SECRET_ESCROW_CERT", encoded("${FLEET_SECRET_ESCROW_CERT")},
+		{"$OTHER_SECRET_ESCROW_CERT", encoded("$OTHER_SECRET_ESCROW_CERT")},
+	} {
+		settings := `{"PayloadCertificateFileName": "escrow.cer", "PayloadContent": ` + jsjson.Quote(tc.value) + `}`
+		built := buildTestMobileconfig(t, `[{"payloadType": "com.apple.security.pkcs1", "settings": `+settings+`}]`, "")
+		assert.Empty(t, built.UnusableValues, tc.value)
+		assert.Contains(t, built.Profile, "<data>"+tc.want+"</data>", tc.value)
+	}
+
+	// Fleet reads the profile with any other variable still in it, and that isn't base64.
+	built := buildTestMobileconfig(t, `[{"payloadType": "com.apple.security.pkcs1", "settings": {"PayloadContent": "$FLEET_VAR_HOST_UUID"}}]`, "")
+	assert.Equal(t, []string{"com.apple.security.pkcs1/PayloadContent takes base64 data, where Fleet can't put $FLEET_VAR_HOST_UUID: use a secret variable ($FLEET_SECRET_<NAME>) that holds the base64."}, built.UnusableValues)
+}
+
+func TestSecretDataNote(t *testing.T) {
+	profile := "<data>$FLEET_SECRET_A</data><data>\n\t${FLEET_SECRET_B}\n</data><data>$FLEET_SECRET_A</data><string>$FLEET_SECRET_C</string>"
+	assert.Equal(t, "Store $FLEET_SECRET_A and $FLEET_SECRET_B as base64 -- for a certificate, its PEM text without the BEGIN and END lines -- since Fleet puts the value into the profile's data as it is.", secretDataNote(ProfileTypeMobileconfig, profile))
+	assert.Empty(t, secretDataNote(ProfileTypeMobileconfig, "<string>$FLEET_SECRET_C</string><data>$FLEET_VAR_DIGICERT_DATA_X</data>"))
+	assert.Empty(t, secretDataNote(ProfileTypeDDM, profile))
+}
+
 func TestMobileconfigWritesRootLevelKeysOnTheRootDict(t *testing.T) {
 	built := buildTestMobileconfig(t, `[{"payloadType": "com.apple.applicationaccess", "settings": {"allowCamera": false, "PayloadScope": "System"}}]`,
 		`{"PayloadRemovalDisallowed": true, "PayloadUUID": "NOT-SETTABLE"}`)
