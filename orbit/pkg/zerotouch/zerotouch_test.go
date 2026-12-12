@@ -803,6 +803,22 @@ func TestRunnerNoWebViewRuntime(t *testing.T) {
 		require.True(t, h.runner.SignInScreenReleased())
 	})
 
+	t.Run("ending early is retried after a failed save", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		tmp := filepath.Join(h.root, dirName, SignInStateFile+".tmp")
+		require.NoError(t, os.MkdirAll(tmp, 0o700))
+		_, err := h.runner.step(h.now.Add(statusCheckInterval))
+		require.Error(t, err)
+		require.NoError(t, os.RemoveAll(tmp))
+		h.step()
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.step()
+		require.Equal(t, PhaseDone, h.phase(), "no gate without a sign-in page")
+		require.False(t, h.sys.installed)
+	})
+
 	t.Run("checked once per fleetd start", func(t *testing.T) {
 		h := newHarness(t)
 		h.toSignIn()

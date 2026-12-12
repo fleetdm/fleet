@@ -286,13 +286,13 @@ type Runner struct {
 	// setupAccountPasswordChanged is set once this run changed the setup account's password. It isn't saved: Windows can
 	// apply unattend.xml again after a restart.
 	setupAccountPasswordChanged bool
-	// cleanedUp is set once this run removed the sign-in screen components, and leftoversRemoved once it deleted the files
-	// they no longer need.
+	// cleanedUp is set once this run removed the sign-in screen components, and leftoversRemoved once it deleted what they no
+	// longer need: files and the view account.
 	cleanedUp        bool
 	leftoversRemoved bool
 	shiftF10Allowed  bool
 	// webViewChecked is set once this run looked for the WebView2 runtime: a registry read failing later mustn't end zero-touch.
-	webViewChecked bool
+	webViewChecked, webViewAbsent bool
 	// lastPing is when this run last asked Fleet for its capabilities while waiting for a hold, and pinging is set while it waits
 	// for the answer.
 	lastPing time.Time
@@ -486,13 +486,13 @@ func (r *Runner) serverWithoutZeroTouch(now time.Time) bool {
 	return caps.Has(fleet.CapabilityOrbitEndpoints) && !caps.Has(fleet.CapabilityWindowsZeroTouch)
 }
 
-// webViewMissing reports whether the WebView2 runtime is missing, looking once per fleetd start.
+// webViewMissing reports whether the WebView2 runtime is missing, looking once per fleetd start. The answer is kept, so a step
+// that ends zero-touch for it and fails is retried.
 func (r *Runner) webViewMissing() bool {
-	if r.webViewChecked {
-		return false
+	if !r.webViewChecked {
+		r.webViewChecked, r.webViewAbsent = true, !r.sys.WebViewRuntimeInstalled()
 	}
-	r.webViewChecked = true
-	return !r.sys.WebViewRuntimeInstalled()
+	return r.webViewAbsent
 }
 
 func (r *Runner) currentConfig() (*fleet.OrbitWindowsZeroTouch, bool) {

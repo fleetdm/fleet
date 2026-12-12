@@ -540,9 +540,6 @@ func createPrewarmDesktop(sid *windows.SID) (windows.Handle, error) {
 	return windows.Handle(r), nil
 }
 
-// newViewJob holds every process of the view (WebView2's browser, GPU and renderer processes too) and ends them all when
-// the broker closes it. It has no UI restrictions: any of them makes WebView2's renderers exit, and Chromium's sandbox
-// already restricts each renderer.
 // endViewJob ends the view's processes and waits until they exited: its browser processes hold the view account's profile,
 // which is unloaded next. The wait stays well under brokerExitWait, after which fleetd stops the broker without its cleanup.
 func endViewJob(job windows.Handle) {
@@ -564,6 +561,9 @@ type jobAccounting struct {
 	totalPageFaultCount, totalProcesses, activeProcesses, totalTerminatedProcesses uint32
 }
 
+// newViewJob holds every process of the view (WebView2's browser, GPU and renderer processes too) and ends them all when
+// the broker closes it. It has no UI restrictions: any of them makes WebView2's renderers exit, and Chromium's sandbox
+// already restricts each renderer.
 func newViewJob(belowNormal bool) (windows.Handle, error) {
 	j, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
