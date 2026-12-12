@@ -1,4 +1,8 @@
 .targets-input {
+  &__search-limit {
+    margin: $pad-small $pad-medium;
+  }
+
   &__hosts-table {
     margin-top: $pad-small;
     // Keeps the loading overlay's z-index inside the table.

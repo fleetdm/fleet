@@ -243,6 +243,8 @@ type CountHostsFunc func(ctx context.Context, labelID *uint, opts fleet.HostList
 
 type SearchHostsFunc func(ctx context.Context, matchQuery string, queryID *uint, excludedHostIDs []uint, excludeMobileHosts bool) ([]*fleet.Host, error)
 
+type CountSearchHostsFunc func(ctx context.Context, matchQuery string, queryID *uint, excludedHostIDs []uint, excludeMobileHosts bool) (int, error)
+
 type ListHostDeviceMappingFunc func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error)
 
 type SetHostDeviceMappingFunc func(ctx context.Context, id uint, email string, source string) ([]*fleet.HostDeviceMapping, error)
@@ -1336,6 +1338,9 @@ type Service struct {
 
 	SearchHostsFunc        SearchHostsFunc
 	SearchHostsFuncInvoked bool
+
+	CountSearchHostsFunc        CountSearchHostsFunc
+	CountSearchHostsFuncInvoked bool
 
 	ListHostDeviceMappingFunc        ListHostDeviceMappingFunc
 	ListHostDeviceMappingFuncInvoked bool
@@ -3255,6 +3260,13 @@ func (s *Service) SearchHosts(ctx context.Context, matchQuery string, queryID *u
 	s.SearchHostsFuncInvoked = true
 	s.mu.Unlock()
 	return s.SearchHostsFunc(ctx, matchQuery, queryID, excludedHostIDs, excludeMobileHosts)
+}
+
+func (s *Service) CountSearchHosts(ctx context.Context, matchQuery string, queryID *uint, excludedHostIDs []uint, excludeMobileHosts bool) (int, error) {
+	s.mu.Lock()
+	s.CountSearchHostsFuncInvoked = true
+	s.mu.Unlock()
+	return s.CountSearchHostsFunc(ctx, matchQuery, queryID, excludedHostIDs, excludeMobileHosts)
 }
 
 func (s *Service) ListHostDeviceMapping(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {

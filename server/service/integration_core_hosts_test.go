@@ -2113,6 +2113,7 @@ func (s *integrationTestSuite) TestSearchHosts() {
 	var searchResp searchHostsResponse
 	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{}, http.StatusOK, &searchResp)
 	require.Len(t, searchResp.Hosts, len(hosts)) // no request params
+	require.Equal(t, len(hosts), searchResp.TotalHosts)
 	for _, h := range searchResp.Hosts {
 		switch h.ID {
 		case hosts[0].ID:
@@ -2136,10 +2137,12 @@ func (s *integrationTestSuite) TestSearchHosts() {
 	searchResp = searchHostsResponse{}
 	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{ExcludedHostIDs: []uint{hosts[1].ID}}, http.StatusOK, &searchResp)
 	require.Len(t, searchResp.Hosts, len(hosts)-1) // one omitted host id
+	require.Equal(t, len(hosts)-1, searchResp.TotalHosts)
 
 	searchResp = searchHostsResponse{}
 	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{MatchQuery: "foo.local1"}, http.StatusOK, &searchResp)
 	require.Len(t, searchResp.Hosts, 1)
+	require.Equal(t, 1, searchResp.TotalHosts)
 	require.Contains(t, searchResp.Hosts[0].Hostname, "foo.local1")
 
 	// Update software and check that the software_updated_at is updated for the host returned by the search.
@@ -2192,6 +2195,29 @@ func (s *integrationTestSuite) TestSearchHosts() {
 	searchResp = searchHostsResponse{}
 	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{MatchQuery: "search-ios-host", ExcludeMobileHosts: true}, http.StatusOK, &searchResp)
 	require.Empty(t, searchResp.Hosts)
+}
+
+func (s *integrationTestSuite) TestSearchHostsLimit() {
+	t := s.T()
+
+	platforms := make([]string, 15)
+	for i := range platforms {
+		platforms[i] = "linux"
+	}
+	hosts := s.createHosts(t, platforms...)
+
+	var searchResp searchHostsResponse
+	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{MatchQuery: "foo.local"}, http.StatusOK, &searchResp)
+	require.Len(t, searchResp.Hosts, 10)
+	require.Equal(t, 15, searchResp.TotalHosts)
+
+	searchResp = searchHostsResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{
+		MatchQuery:      "foo.local",
+		ExcludedHostIDs: []uint{hosts[0].ID},
+	}, http.StatusOK, &searchResp)
+	require.Len(t, searchResp.Hosts, 10)
+	require.Equal(t, 14, searchResp.TotalHosts)
 }
 
 func (s *integrationTestSuite) TestHostDeviceToken() {

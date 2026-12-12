@@ -474,6 +474,7 @@ type Service interface {
 	//	- excludedHostIDs is an optional list of IDs to omit from the search
 	//	- excludeMobileHosts omits iOS, iPadOS, and Android hosts (used by the live report target picker)
 	SearchHosts(ctx context.Context, matchQuery string, queryID *uint, excludedHostIDs []uint, excludeMobileHosts bool) ([]*Host, error)
+	CountSearchHosts(ctx context.Context, matchQuery string, queryID *uint, excludedHostIDs []uint, excludeMobileHosts bool) (int, error)
 	// ListHostDeviceMapping returns the list of device-mapping of user's email address
 	// for the host.
 	ListHostDeviceMapping(ctx context.Context, id uint) ([]*HostDeviceMapping, error)

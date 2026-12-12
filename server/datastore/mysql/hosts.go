@@ -3904,6 +3904,53 @@ func (ds *Datastore) SearchHosts(ctx context.Context, filter fleet.TeamFilter, m
 	return hosts, nil
 }
 
+// CountSearchHosts returns the number of hosts that SearchHosts would return
+// before its ten-host result limit is applied.
+func (ds *Datastore) CountSearchHosts(ctx context.Context, filter fleet.TeamFilter, matchQuery string, excludeMobile bool, omit ...uint) (int, error) {
+	platformFilter := "TRUE"
+	if excludeMobile {
+		platformFilter = "h.platform NOT IN " + mobilePlatformsSQLList
+	}
+
+	var query string
+	var args []any
+	if len(matchQuery) > 0 {
+		matchingHosts := "SELECT h.id FROM hosts h WHERE " + platformFilter + " AND " + ds.whereFilterHostsByTeams(filter, "h")
+		query, args = hostSearchLike(matchingHosts, nil, matchQuery, hostSearchColumns...)
+		if len(matchQuery) > 2 && hasNonASCIIRegex(matchQuery) {
+			wildCard, wildCardArgs := hostSearchLikeAny("", args, matchQuery, wildCardableHostSearchColumns...)
+			query = strings.TrimSuffix(query, ")") + " OR " + strings.TrimPrefix(wildCard, " AND ") + ")"
+			args = wildCardArgs
+		}
+		if len(omit) > 0 {
+			query += " AND h.id NOT IN (?)"
+			args = append(args, omit)
+		}
+		query = "SELECT COUNT(*) FROM (" + query + ") AS matching_hosts"
+	} else {
+		query = "SELECT COUNT(*) FROM hosts h WHERE " + platformFilter + " AND " + ds.whereFilterHostsByTeams(filter, "h")
+		if len(omit) > 0 {
+			query += " AND h.id NOT IN (?)"
+			args = append(args, omit)
+		}
+	}
+
+	var err error
+	if len(args) > 0 {
+		query, args, err = sqlx.In(query, args...)
+		if err != nil {
+			return 0, ctxerr.Wrap(ctx, err, "counting host search results")
+		}
+	}
+	query = ds.reader(ctx).Rebind(query)
+
+	var count int
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &count, query, args...); err != nil {
+		return 0, ctxerr.Wrap(ctx, err, "counting host search results")
+	}
+	return count, nil
+}
+
 func (ds *Datastore) HostIDsByIdentifier(ctx context.Context, filter fleet.TeamFilter, hostIdentifiers []string) ([]uint, error) {
 	return ds.hostIDsByIdentifier(ctx, filter, hostIdentifiers, "hostname", "uuid", "hardware_serial")
 }

@@ -236,6 +236,8 @@ type MarkHostsSeenFunc func(ctx context.Context, hostIDs []uint, t time.Time) er
 
 type SearchHostsFunc func(ctx context.Context, filter fleet.TeamFilter, query string, excludeMobile bool, omit ...uint) ([]*fleet.Host, error)
 
+type CountSearchHostsFunc func(ctx context.Context, filter fleet.TeamFilter, query string, excludeMobile bool, omit ...uint) (int, error)
+
 type EnrolledHostIDsFunc func(ctx context.Context) ([]uint, error)
 
 type CountAllHostsFunc func(ctx context.Context) (int, error)
@@ -3002,6 +3004,9 @@ type DataStore struct {
 
 	SearchHostsFunc        SearchHostsFunc
 	SearchHostsFuncInvoked bool
+
+	CountSearchHostsFunc        CountSearchHostsFunc
+	CountSearchHostsFuncInvoked bool
 
 	EnrolledHostIDsFunc        EnrolledHostIDsFunc
 	EnrolledHostIDsFuncInvoked bool
@@ -7418,6 +7423,13 @@ func (s *DataStore) SearchHosts(ctx context.Context, filter fleet.TeamFilter, qu
 	s.SearchHostsFuncInvoked = true
 	s.mu.Unlock()
 	return s.SearchHostsFunc(ctx, filter, query, excludeMobile, omit...)
+}
+
+func (s *DataStore) CountSearchHosts(ctx context.Context, filter fleet.TeamFilter, query string, excludeMobile bool, omit ...uint) (int, error) {
+	s.mu.Lock()
+	s.CountSearchHostsFuncInvoked = true
+	s.mu.Unlock()
+	return s.CountSearchHostsFunc(ctx, filter, query, excludeMobile, omit...)
 }
 
 func (s *DataStore) EnrolledHostIDs(ctx context.Context) ([]uint, error) {

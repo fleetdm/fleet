@@ -612,6 +612,15 @@ func TestWhereFilterHostsByTeams(t *testing.T) {
 			expected: "hosts.team_id = 1",
 		},
 		{
+			// Global observer with an Unassigned query: hosts have a NULL team_id.
+			filter: fleet.TeamFilter{
+				User:            &fleet.User{GlobalRole: new(fleet.RoleObserver)},
+				IncludeObserver: true,
+				ObserverTeamID:  new(uint(0)),
+			},
+			expected: "hosts.team_id IS NULL",
+		},
+		{
 			// Observer on two teams with ObserverTeamID set: only the specified team
 			filter: fleet.TeamFilter{
 				User: &fleet.User{

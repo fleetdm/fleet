@@ -852,8 +852,9 @@ type searchHostsRequest struct {
 }
 
 type searchHostsResponse struct {
-	Hosts []*fleet.HostResponse `json:"hosts"`
-	Err   error                 `json:"error,omitempty"`
+	Hosts      []*fleet.HostResponse `json:"hosts"`
+	TotalHosts int                   `json:"total_hosts"`
+	Err        error                 `json:"error,omitempty"`
 }
 
 func (r searchHostsResponse) Error() error { return r.Err }
@@ -865,6 +866,10 @@ func searchHostsEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 	if err != nil {
 		return searchHostsResponse{Err: err}, nil
 	}
+	totalHosts, err := svc.CountSearchHosts(ctx, req.MatchQuery, req.QueryID, req.ExcludedHostIDs, req.ExcludeMobileHosts)
+	if err != nil {
+		return searchHostsResponse{Err: err}, nil
+	}
 
 	results := []*fleet.HostResponse{}
 
@@ -873,7 +878,8 @@ func searchHostsEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 	}
 
 	return searchHostsResponse{
-		Hosts: results,
+		Hosts:      results,
+		TotalHosts: totalHosts,
 	}, nil
 }
 
@@ -909,6 +915,29 @@ func (svc *Service) SearchHosts(ctx context.Context, matchQuery string, queryID 
 	results = append(results, hosts...)
 
 	return results, nil
+}
+
+func (svc *Service) CountSearchHosts(ctx context.Context, matchQuery string, queryID *uint, excludedHostIDs []uint, excludeMobileHosts bool) (int, error) {
+	if err := svc.authz.Authorize(ctx, &fleet.Host{}, fleet.ActionList); err != nil {
+		return 0, err
+	}
+
+	vc, ok := viewer.FromContext(ctx)
+	if !ok {
+		return 0, fleet.ErrNoContext
+	}
+
+	filter := fleet.TeamFilter{User: vc.User}
+	if queryID != nil {
+		query, err := svc.ds.Query(ctx, *queryID)
+		if err != nil {
+			return 0, err
+		}
+		filter.IncludeObserver = query.ObserverCanRun
+		filter.ObserverTeamID = query.TeamID
+	}
+
+	return svc.ds.CountSearchHosts(ctx, filter, matchQuery, excludeMobileHosts, excludedHostIDs...)
 }
 
 /////////////////////////////////////////////////////////////////////////////////

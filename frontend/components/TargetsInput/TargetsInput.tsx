@@ -18,6 +18,8 @@ interface ITargetsInputProps {
   /** Matching hosts that aren't selected yet. Selected hosts that match the
    * search are found in `targetedHosts`. */
   searchResults: IHost[];
+  /** Total matching hosts returned by the search API, before its result cap. */
+  searchResultsTotal?: number;
   isTargetsLoading: boolean;
   hasFetchError: boolean;
   targetedHosts: IHost[];
@@ -41,6 +43,7 @@ const DEFAULT_LABEL = "Target specific hosts";
 const TargetsInput = ({
   searchText,
   searchResults,
+  searchResultsTotal,
   isTargetsLoading,
   hasFetchError,
   targetedHosts,
@@ -106,6 +109,26 @@ const TargetsInput = ({
     },
   ];
 
+  const matchingSelectedHostCount = targetedHosts.filter(
+    hostSearchMatcher(searchText)
+  ).length;
+  const totalSearchResults =
+    searchResultsTotal === undefined
+      ? undefined
+      : searchResultsTotal + matchingSelectedHostCount;
+
+  const searchLimitMessage =
+    !isTargetsLoading &&
+    searchResults.length === 10 &&
+    totalSearchResults !== undefined &&
+    totalSearchResults > searchRows.length ? (
+      <p className={`${baseClass}__search-limit`}>
+        Showing {searchRows.length} of{" "}
+        {totalSearchResults.toLocaleString("en-US")} hosts. Refine your search
+        or use a label instead.
+      </p>
+    ) : null;
+
   const renderTable = () => {
     if (!isSearching) {
       return (
@@ -137,29 +160,32 @@ const TargetsInput = ({
     }
 
     return (
-      <TableContainer<Row<IHost>>
-        key="search-results"
-        columnConfigs={columnConfigs}
-        data={searchRows}
-        isLoading={isTargetsLoading}
-        emptyComponent={() => (
-          <EmptyState
-            header="No matching hosts"
-            info="Expecting to see hosts? Try again in a few seconds as the system catches up."
-          />
-        )}
-        showMarkAllPages={false}
-        isAllPagesSelected={false}
-        disableCount
-        disablePagination={disablePagination}
-        isClientSidePagination={!disablePagination}
-        disableMultiRowSelect
-        onClickRow={handleRowSelect}
-        // Rows kept from the previous search stay under the overlay while the
-        // next one loads, so they can't be added from the keyboard either.
-        canClickRow={(row) => !isTargetsLoading && !isSelected(row)}
-        keyboardSelectableRows
-      />
+      <>
+        {searchLimitMessage}
+        <TableContainer<Row<IHost>>
+          key="search-results"
+          columnConfigs={columnConfigs}
+          data={searchRows}
+          isLoading={isTargetsLoading}
+          emptyComponent={() => (
+            <EmptyState
+              header="No matching hosts"
+              info="Expecting to see hosts? Try again in a few seconds as the system catches up."
+            />
+          )}
+          showMarkAllPages={false}
+          isAllPagesSelected={false}
+          disableCount
+          disablePagination={disablePagination}
+          isClientSidePagination={!disablePagination}
+          disableMultiRowSelect
+          onClickRow={handleRowSelect}
+          // Rows kept from the previous search stay under the overlay while the
+          // next one loads, so they can't be added from the keyboard either.
+          canClickRow={(row) => !isTargetsLoading && !isSelected(row)}
+          keyboardSelectableRows
+        />
+      </>
     );
   };
 
