@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.391.0",
+      "version": "0.392.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.loom.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.loom.desktop' AND version_compare(bundle_short_version, '0.391.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.loom.desktop' AND version_compare(bundle_short_version, '0.392.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.loom.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://packages.loom.com/desktop-packages/Loom-0.391.0-arm64.dmg",
+      "installer_url": "https://packages.loom.com/desktop-packages/Loom-0.392.0-arm64.dmg",
       "install_script_ref": "d56ee096",
       "uninstall_script_ref": "483d394c",
-      "sha256": "448b106fc878759a888d4ea712854492777878783b50c57c0045f5101f7b6c3d",
+      "sha256": "f29dd40ff02bae7685209bcb585877ac9c1de9a257f902a24d74577faca93a16",
       "default_categories": [
         "Productivity"
       ]

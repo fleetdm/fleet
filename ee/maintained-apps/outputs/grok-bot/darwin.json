@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.11.1",
+      "version": "1.11.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.anysphere.sand';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.anysphere.sand' AND version_compare(bundle_short_version, '1.11.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.anysphere.sand' AND version_compare(bundle_short_version, '1.11.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.anysphere.sand' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://downloads.cursor.com/sand/stable/darwin-arm64/1.11.1/Grok_Bot_1.11.1.dmg",
+      "installer_url": "https://downloads.cursor.com/sand/stable/darwin-arm64/1.11.2/Grok_Bot_1.11.2.dmg",
       "install_script_ref": "f3f24819",
       "uninstall_script_ref": "81a1c4b1",
-      "sha256": "b9f6587275f23a8626d1e55325296aaf1012a72fbaec06e96c36b97e321c8779",
+      "sha256": "0c93cd3ab1bf45c87bd7934fb05f5e4794354d95592b321a3266725e78ee9683",
       "default_categories": [
         "Productivity"
       ]
