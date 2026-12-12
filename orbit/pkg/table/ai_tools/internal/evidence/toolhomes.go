@@ -4,6 +4,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/homes"
 )
@@ -81,17 +82,31 @@ func dirHasContent(dir string) bool {
 	return len(ents) > 0
 }
 
-func findBinNear(home, toolHome, name string) string {
-	cands := []string{
-		filepath.Join(toolHome, "bin", name),
-		filepath.Join(toolHome, name),
-		filepath.Join(home, ".local", "bin", name),
-		filepath.Join(home, "bin", name),
-		filepath.Join(home, ".grok", "bin", name),
+// binaryExts are the file extensions an agent binary can carry. Windows
+// installers ship hermes.exe or an npm shim hermes.cmd, never a bare name.
+var binaryExts = platformBinaryExts(runtime.GOOS)
+
+func platformBinaryExts(goos string) []string {
+	if goos == "windows" {
+		return []string{".exe", ".cmd", ".bat", ""}
 	}
-	for _, c := range cands {
-		if fi, err := os.Lstat(c); err == nil && !fi.IsDir() {
-			return c
+	return []string{""}
+}
+
+func findBinNear(home, toolHome, name string) string {
+	dirs := []string{
+		filepath.Join(toolHome, "bin"),
+		toolHome,
+		filepath.Join(home, ".local", "bin"),
+		filepath.Join(home, "bin"),
+		filepath.Join(home, ".grok", "bin"),
+	}
+	for _, dir := range dirs {
+		for _, ext := range binaryExts {
+			c := filepath.Join(dir, name+ext)
+			if fi, err := os.Lstat(c); err == nil && !fi.IsDir() {
+				return c
+			}
 		}
 	}
 	return ""
