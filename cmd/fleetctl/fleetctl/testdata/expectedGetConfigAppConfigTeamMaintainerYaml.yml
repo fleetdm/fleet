@@ -9,6 +9,12 @@ spec:
   host_expiry_settings:
     host_expiry_enabled: false
     host_expiry_window: 0
+  ai_provider:
+    provider: ""
+    api_key: ""
+    models:
+      low: ""
+      high: ""
   activity_expiry_settings:
     activity_expiry_enabled: false
     activity_expiry_window: 0

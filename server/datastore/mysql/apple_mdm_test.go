@@ -121,6 +121,7 @@ func TestMDMApple(t *testing.T) {
 		{"MDMMigrationCompletedIsSticky", testMDMMigrationCompletedIsSticky},
 		{"GetHostDEPAssignmentsByHostIDs", testGetHostDEPAssignmentsByHostIDs},
 		{"TestMDMConfigAsset", testMDMConfigAsset},
+		{"TestMDMConfigAssetAIProviderKey", testMDMConfigAssetAIProviderKey},
 		{"ListIOSAndIPadOSToRefetch", testListIOSAndIPadOSToRefetch},
 		{"ListIOSAndIPadOSToRefetchBatching", testListIOSAndIPadOSToRefetchBatching},
 		{"ListAppleMDMOnlyDevicesToRefetchIncludesTvOS", testListAppleMDMOnlyDevicesToRefetchIncludesTvOS},
@@ -8474,6 +8475,59 @@ func testMDMConfigAsset(t *testing.T, ds *Datastore) {
 	err = sqlx.GetContext(ctx, ds.reader(ctx), &result, "SELECT 1 FROM mdm_config_assets WHERE name = ?", fleet.MDMAssetCAKey)
 	assert.NoError(t, err)
 	assert.True(t, result)
+}
+
+func testMDMConfigAssetAIProviderKey(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	names := []fleet.MDMAssetName{fleet.MDMAssetAIProviderAPIKey}
+	getKey := func() (string, error) {
+		assets, err := ds.GetAllMDMConfigAssetsByName(ctx, names, nil)
+		if err != nil {
+			return "", err
+		}
+		return string(assets[fleet.MDMAssetAIProviderAPIKey].Value), nil
+	}
+	countRows := func(deleted bool) int {
+		var n int
+		where := "deleted_at IS NULL"
+		if deleted {
+			where = "deleted_at IS NOT NULL"
+		}
+		require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &n, "SELECT COUNT(*) FROM mdm_config_assets WHERE name = ? AND "+where, fleet.MDMAssetAIProviderAPIKey))
+		return n
+	}
+
+	require.NoError(t, ds.InsertOrReplaceMDMConfigAsset(ctx, fleet.MDMConfigAsset{Name: fleet.MDMAssetAIProviderAPIKey, Value: []byte("key-1")}))
+	key, err := getKey()
+	require.NoError(t, err)
+	require.Equal(t, "key-1", key)
+
+	// Stored encrypted.
+	var raw []byte
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &raw, "SELECT value FROM mdm_config_assets WHERE name = ? AND deleted_at IS NULL", fleet.MDMAssetAIProviderAPIKey))
+	require.NotContains(t, string(raw), "key-1")
+
+	// Replacing soft-deletes the old key.
+	require.NoError(t, ds.InsertOrReplaceMDMConfigAsset(ctx, fleet.MDMConfigAsset{Name: fleet.MDMAssetAIProviderAPIKey, Value: []byte("key-2")}))
+	key, err = getKey()
+	require.NoError(t, err)
+	require.Equal(t, "key-2", key)
+	require.Equal(t, 1, countRows(false))
+	require.Equal(t, 1, countRows(true))
+
+	// After a private key change, the key can't be decrypted, which is told apart from other failures.
+	privateKey := ds.serverPrivateKey
+	ds.serverPrivateKey = strings.Repeat("x", len(privateKey))
+	_, err = getKey()
+	require.ErrorIs(t, err, fleet.ErrMDMConfigAssetUndecryptable)
+	ds.serverPrivateKey = privateKey
+
+	// Clearing soft-deletes it.
+	require.NoError(t, ds.DeleteMDMConfigAssetsByName(ctx, names))
+	_, err = getKey()
+	require.True(t, fleet.IsNotFound(err))
+	require.Equal(t, 0, countRows(false))
+	require.Equal(t, 2, countRows(true))
 }
 
 func testListIOSAndIPadOSToRefetch(t *testing.T, ds *Datastore) {

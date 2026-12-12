@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"strings"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/cmd/fleetctl/fleetctl/fleetctltest"
 	"github.com/fleetdm/fleet/v4/cmd/fleetctl/integrationtest"
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis/redistest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -31,7 +33,8 @@ func TestIntegrationsGitops(t *testing.T) {
 type integrationGitopsTestSuite struct {
 	suite.Suite
 	integrationtest.WithServer
-	fleetCfg config.FleetConfig
+	fleetCfg   config.FleetConfig
+	aiProvider *fakeAIProvider
 }
 
 func (s *integrationGitopsTestSuite) SetupSuite() {
@@ -53,6 +56,8 @@ func (s *integrationGitopsTestSuite) SetupSuite() {
 	fleetCfg := config.TestConfig()
 	config.SetTestMDMConfig(s.T(), &fleetCfg, testCertPEM, testKeyPEM, "../../../../server/service/testdata")
 	fleetCfg.Osquery.EnrollCooldown = 0
+	fleetCfg.Server.PrivateKey = strings.Repeat("k", 32)
+	s.aiProvider = &fakeAIProvider{}
 
 	mdmStorage, err := s.DS.NewMDMAppleMDMStorage()
 	require.NoError(s.T(), err)
@@ -72,6 +77,10 @@ func (s *integrationGitopsTestSuite) SetupSuite() {
 		SCEPStorage: scepStorage,
 		Pool:        redisPool,
 		APNSTopic:   "com.apple.mgmt.External.10ac3ce5-4668-4e58-b69a-b2b5ce667589",
+		AIProviderClient: func(_ llm.Provider, key string) (llm.Client, error) {
+			s.aiProvider.checkedKeys = append(s.aiProvider.checkedKeys, key)
+			return s.aiProvider, nil
+		},
 	}
 	err = s.DS.InsertMDMConfigAssets(context.Background(), []fleet.MDMConfigAsset{
 		{Name: fleet.MDMAssetSCEPChallenge, Value: []byte("scepchallenge")},
@@ -411,4 +420,94 @@ software:
 	got, err := s.DS.GetPatchDeadlineSettings(ctx, 0)
 	require.NoError(t, err)
 	require.Equal(t, fleet.DefaultPatchDeadlineSettings(0), got)
+}
+
+// fakeAIProvider stands in for the customer's AI provider.
+type fakeAIProvider struct {
+	llm.Client
+	err         error
+	checkedKeys []string
+}
+
+func (f *fakeAIProvider) CheckSettings(context.Context, ...string) (map[string]llm.Category, error) {
+	return nil, f.err
+}
+
+func (s *integrationGitopsTestSuite) TestFleetGitopsAIProvider() {
+	t := s.T()
+	ctx := t.Context()
+	fleetctlConfig := s.createFleetctlConfig()
+	t.Setenv("FLEET_URL", s.Server.URL)
+	t.Setenv("AI_PROVIDER_API_KEY", "sk-ant-gitops")
+	t.Cleanup(func() {
+		s.aiProvider.err, s.aiProvider.checkedKeys = nil, nil
+		appConfig, err := s.DS.AppConfig(context.Background())
+		require.NoError(t, err)
+		appConfig.AIProvider = fleet.AIProviderSettings{}
+		require.NoError(t, s.DS.SaveAppConfig(context.Background(), appConfig))
+	})
+
+	globalFile := path.Join(t.TempDir(), "global.yml")
+	writeGlobal := func(aiProvider string) {
+		require.NoError(t, os.WriteFile(globalFile, []byte(`
+agent_options:
+controls:
+org_settings:
+  server_settings:
+    server_url: $FLEET_URL
+  org_info:
+    org_name: Fleet
+  secrets:
+`+aiProvider+`
+policies:
+reports:
+`), 0o644))
+	}
+	gitops := func(args ...string) (string, error) {
+		out, err := fleetctltest.RunAppNoChecks(append([]string{"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile}, args...))
+		return out.String(), err
+	}
+	storedProvider := func() fleet.AIProviderSettings {
+		appConfig, err := s.DS.AppConfig(ctx)
+		require.NoError(t, err)
+		return appConfig.AIProvider
+	}
+	anthropic := fleet.AIProviderSettings{Provider: "anthropic", Models: fleet.AIProviderModels{Low: "claude-low", High: "claude-high"}}
+	const aiProviderYAML = `  ai_provider:
+    provider: anthropic
+    api_key: $AI_PROVIDER_API_KEY
+    models:
+      low: claude-low
+      high: claude-high`
+
+	// A dry run with a bad key fails without saving.
+	writeGlobal(aiProviderYAML)
+	s.aiProvider.err = &llm.Error{Category: llm.CategoryInvalidKey}
+	_, err := gitops("--dry-run")
+	require.ErrorContains(t, err, "The API key isn't valid.")
+	require.Equal(t, fleet.AIProviderSettings{}, storedProvider())
+	s.aiProvider.err = nil
+
+	_, err = gitops()
+	require.NoError(t, err)
+	require.Equal(t, anthropic, storedProvider())
+	require.Equal(t, []string{"sk-ant-gitops", "sk-ant-gitops"}, s.aiProvider.checkedKeys)
+
+	// An unchanged run makes no provider call.
+	_, err = gitops()
+	require.NoError(t, err)
+	require.Len(t, s.aiProvider.checkedKeys, 2)
+
+	// Omitting it clears it, with a warning.
+	writeGlobal("")
+	out, err := gitops("--dry-run")
+	require.NoError(t, err)
+	require.Contains(t, out, "would've set org_settings.ai_provider to defaults because not defined in YAML: api_key, models.high, models.low, provider")
+	require.Equal(t, anthropic, storedProvider())
+	out, err = gitops()
+	require.NoError(t, err)
+	require.Contains(t, out, "set org_settings.ai_provider to defaults because not defined in YAML: api_key, models.high, models.low, provider")
+	require.Equal(t, fleet.AIProviderSettings{}, storedProvider())
+	_, err = s.DS.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{fleet.MDMAssetAIProviderAPIKey}, nil)
+	require.True(t, fleet.IsNotFound(err))
 }

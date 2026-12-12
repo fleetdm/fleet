@@ -288,7 +288,7 @@ func (c *Client) GetOrgLogoContent(mode fleet.OrgLogoMode) (body []byte, content
 
 // gitOpsHighRiskOrgSettings are the org_settings sections whose reset is called
 // out to the user, because it loses a secret, unlocks the UI, or deletes data.
-var gitOpsHighRiskOrgSettings = []string{"smtp_settings", "gitops", "server_settings"}
+var gitOpsHighRiskOrgSettings = []string{"smtp_settings", "gitops", "server_settings", "ai_provider"}
 
 // gitOpsOrgSettingsDefaults returns the org_settings a GitOps run falls back to
 // for anything the YAML leaves out. Only sections that the PATCH would
@@ -306,6 +306,7 @@ func gitOpsOrgSettingsDefaults() (map[string]any, error) {
 		"webhook_settings":         cfg.WebhookSettings,
 		"org_info":                 map[string]any{"contact_url": fleet.DefaultOrgInfoContactURL},
 		"gitops":                   map[string]any{"gitops_mode_enabled": false, "repository_url": ""},
+		"ai_provider":              map[string]any{"provider": "", "api_key": "", "models": map[string]any{"low": "", "high": ""}},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("marshal org_settings defaults: %w", err)
@@ -400,6 +401,11 @@ func applyGitOpsOrgSettingsDefaults(orgSettings map[string]any, current *fleet.E
 	defaults, err := gitOpsOrgSettingsDefaults()
 	if err != nil {
 		return nil, err
+	}
+	// The server clears an omitted ai_provider itself.  It's only sent to warn about removing a stored key, so a
+	// server that predates it doesn't reject every run.
+	if current == nil || !current.AIProvider.Configured() {
+		delete(defaults, "ai_provider")
 	}
 	aliases := make(map[string]string)
 	for _, rule := range endpointer.ExtractAliasRules(fleet.AppConfig{}) {

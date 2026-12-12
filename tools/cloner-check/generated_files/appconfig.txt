@@ -265,5 +265,11 @@ github.com/fleetdm/fleet/v4/server/fleet/ConditionalAccessSettings	Google	*fleet
 github.com/fleetdm/fleet/v4/server/fleet/ConditionalAccessGoogleStatus	ServiceAccountKeyConfigured	bool
 github.com/fleetdm/fleet/v4/server/fleet/ConditionalAccessGoogleStatus	State	fleet.ConditionalAccessGoogleState	string
 github.com/fleetdm/fleet/v4/server/fleet/ConditionalAccessGoogleStatus	ErrorMessage	*string
+github.com/fleetdm/fleet/v4/server/fleet/AppConfig	AIProvider	fleet.AIProviderSettings
+github.com/fleetdm/fleet/v4/server/fleet/AIProviderSettings	Provider	string
+github.com/fleetdm/fleet/v4/server/fleet/AIProviderSettings	APIKey	string
+github.com/fleetdm/fleet/v4/server/fleet/AIProviderSettings	Models	fleet.AIProviderModels
+github.com/fleetdm/fleet/v4/server/fleet/AIProviderModels	Low	string
+github.com/fleetdm/fleet/v4/server/fleet/AIProviderModels	High	string
 github.com/fleetdm/fleet/v4/server/fleet/AppConfig	strictDecoding	bool
 github.com/fleetdm/fleet/v4/server/fleet/AppConfig	didUnmarshalLegacySettings	[]string

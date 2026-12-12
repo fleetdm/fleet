@@ -281,3 +281,43 @@ func TestApplyGitOpsOrgSettingsDefaultsSMTPPassword(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyGitOpsOrgSettingsDefaultsAIProvider(t *testing.T) {
+	t.Parallel()
+
+	current := &fleet.EnrichedAppConfig{}
+	current.AIProvider = fleet.AIProviderSettings{
+		Provider: fleet.AIProviderAnthropic,
+		APIKey:   fleet.MaskedPassword,
+		Models:   fleet.AIProviderModels{Low: "claude-low", High: "claude-high"},
+	}
+
+	t.Run("omitted clears it and warns", func(t *testing.T) {
+		orgSettings := map[string]any{}
+		resets, err := applyGitOpsOrgSettingsDefaults(orgSettings, current)
+		require.NoError(t, err)
+		require.Equal(t, map[string]any{"provider": "", "api_key": "", "models": map[string]any{"low": "", "high": ""}}, orgSettings["ai_provider"])
+		require.Equal(t, []string{"api_key", "models.high", "models.low", "provider"}, resets["ai_provider"])
+	})
+
+	t.Run("a blank key is sent", func(t *testing.T) {
+		// The server requires the key on every GitOps run, so a blank one isn't dropped to keep the stored key.
+		aiProvider := map[string]any{"provider": "anthropic", "models": map[string]any{"low": "claude-low", "high": "claude-high"}}
+		resets, err := applyGitOpsOrgSettingsDefaults(map[string]any{"ai_provider": aiProvider}, current)
+		require.NoError(t, err)
+		require.Contains(t, aiProvider, "api_key")
+		require.Empty(t, aiProvider["api_key"])
+		require.Equal(t, []string{"api_key"}, resets["ai_provider"])
+	})
+
+	t.Run("not configured", func(t *testing.T) {
+		// Not sent, so a server that predates ai_provider doesn't reject the run.
+		for _, current := range []*fleet.EnrichedAppConfig{nil, {}} {
+			orgSettings := map[string]any{}
+			resets, err := applyGitOpsOrgSettingsDefaults(orgSettings, current)
+			require.NoError(t, err)
+			require.NotContains(t, orgSettings, "ai_provider")
+			require.NotContains(t, resets, "ai_provider")
+		}
+	})
+}
