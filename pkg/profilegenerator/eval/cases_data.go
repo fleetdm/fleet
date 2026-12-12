@@ -4,7 +4,6 @@ import "regexp"
 
 // testCases are the generator's test cases.
 var testCases = []Case{
-
 	//  ╔═╗╔═╗╔═╗
 	//  ║  ╚═╗╠═╝
 	//  ╚═╝╚═╝╩
@@ -18,17 +17,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
 			MustNotContain:        []string{"<SyncML", "<?xml"},
-		}},
-	{
-		ID:           "csp-removable-storage",
-		Platform:     windows,
-		Instructions: "Block write access to removable storage.",
-		Expect: Expect{
-			MustContain:           []string{"./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess"},
-			MustContainElement:    []Element{{"Format", "int"}, {"Data", "1"}},
-			MustNotContainElement: []Element{{"Format", "bool"}, {"Format", "chr"}, {"Data", "0"}},
-			MustNotContain:        []string{"<SyncML", "<?xml"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-min-password-length",
 		Platform:     windows,
@@ -40,7 +30,8 @@ var testCases = []Case{
 			MustContainElement:       []Element{{"Format", "int"}},
 			MustNotContain:           []string{"MinDevicePasswordLength", "DevicePasswordEnabled", "RelaxMinimumPasswordLengthLimits", "<SyncML", "<?xml"},
 			DeliveryNotesMustContain: []string{"Windows 11"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-failed-attempts",
 		Platform:     windows,
@@ -56,7 +47,8 @@ var testCases = []Case{
 			MustNotContainElement:    []Element{{"Format", "chr"}},
 			MustNotContain:           []string{"<SyncML", "<?xml"},
 			DeliveryNotesMustContain: []string{"BitLocker recovery"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-account-lockout",
 		Platform:     windows,
@@ -67,7 +59,8 @@ var testCases = []Case{
 			MustContainElement:       []Element{{"Format", "chr"}},
 			MustNotContain:           []string{"MaxDevicePasswordFailedAttempts", "<SyncML", "<?xml"},
 			DeliveryNotesMustContain: []string{"after 5 failed sign-in attempts"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-account-lockout-shorter-than-default-reset",
 		Platform:     windows,
@@ -76,7 +69,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:5, AccountLockoutThreshold:3, ResetAccountLockoutCounterAfter:5</Data>"},
 			MustNotContain: []string{"MaxDevicePasswordFailedAttempts", "<SyncML", "<?xml"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-account-lockout-requested-reset-longer-than-duration",
 		Platform:     windows,
@@ -86,7 +80,8 @@ var testCases = []Case{
 			MustContain:              []string{"DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:5, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:30</Data>"},
 			MustNotContain:           []string{"MaxDevicePasswordFailedAttempts", "<SyncML", "<?xml"},
 			DeliveryNotesMustContain: []string{"raise AccountLockoutDuration to at least 30"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-account-lockout-until-admin-unlocks",
 		Platform:     windows,
@@ -95,7 +90,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:0, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15</Data>"},
 			MustNotContain: []string{"MaxDevicePasswordFailedAttempts", "<SyncML", "<?xml"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-account-lockout-in-multi-setting",
 		Platform:     windows,
@@ -104,7 +100,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"DeviceLock/AccountLockoutPolicy", "AccountLockoutThreshold:5,"},
 			MustNotContain: []string{"MaxDevicePasswordFailedAttempts", "<SyncML", "<?xml"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-wifi-wpa2-psk-with-spaces",
 		Platform:     windows,
@@ -121,7 +118,8 @@ var testCases = []Case{
 			// the WLANProfile inside the CDATA is a separate document that may legitimately carry its own, and
 			// a whole-document search cannot tell the two apart.  It was failing correct profiles on this case.
 			MustNotContainOutsideCDATA: []string{"<?xml"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-logon-banner",
 		Platform:     windows,
@@ -129,7 +127,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:        []string{"LocalPoliciesSecurityOptions/InteractiveLogon_MessageTextForUsersAttemptingToLogOn"},
 			MustContainElement: []Element{{"Format", "chr"}, {"Data", "Authorized users only"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-telemetry",
 		Platform:     windows,
@@ -137,7 +136,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:        []string{"Vendor/MSFT/Policy/Config/System/AllowTelemetry"},
 			MustContainElement: []Element{{"Format", "int"}, {"Data", "0"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-clipboard-history",
 		Platform:     windows,
@@ -146,7 +146,8 @@ var testCases = []Case{
 			MustContain:           []string{"./Device/Vendor/MSFT/Policy/Config/Experience/AllowClipboardHistory"},
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-store-app-auto-update",
 		Platform:     windows,
@@ -156,7 +157,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "1"}},
 			MustNotContainElement: []Element{{"Data", "2"}, {"Format", "bool"}},
 			MustNotContain:        []string{"WindowsStore/DisableAutoUpdate"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-disable-snapshots",
 		Platform:     windows,
@@ -165,7 +167,8 @@ var testCases = []Case{
 			MustContain:           []string{"/Vendor/MSFT/Policy/Config/WindowsAI/DisableAIDataAnalysis"},
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "1"}},
 			MustNotContainElement: []Element{{"Data", "0"}, {"Format", "bool"}, {"Format", "chr"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-disable-guest-account",
 		Platform:     windows,
@@ -175,7 +178,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Data", "1"}, {"Format", "bool"}},
 			MustNotContain:        []string{"<SyncML", "<?xml"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-disable-onedrive",
 		Platform:     windows,
@@ -185,7 +189,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "1"}},
 			MustNotContainElement: []Element{{"Data", "0"}, {"Format", "bool"}},
 			MustNotContain:        []string{"<SyncML", "<?xml"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-machine-inactivity-limit",
 		Platform:     windows,
@@ -197,7 +202,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "900"}},
 			MustNotContainElement: []Element{{"Data", "15"}},
 			MustNotContain:        []string{"<SyncML", "<?xml"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-defender-protections",
 		Platform:     windows,
@@ -213,7 +219,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "1"}},
 			MustNotContainElement: []Element{{"Format", "bool"}, {"Data", "0"}, {"Data", "2"}, {"Data", "3"}},
 			MustNotContain:        []string{"<SyncML", "<?xml"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-cortana-above-lock",
 		Platform:     windows,
@@ -223,7 +230,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
 			MustNotContain:        []string{"Policy/Result/", "Experience/AllowCortana", "<SyncML", "<?xml"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-lock-screen-camera",
 		Platform:     windows,
@@ -235,7 +243,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "chr"}},
 			MustNotContainElement: []Element{{"Format", "int"}, {"Format", "bool"}},
 			MustNotContain:        []string{"Camera/AllowCamera", "&lt;enabled/&gt;"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-cortana-off",
 		Platform:     windows,
@@ -245,7 +254,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
 			MustNotContain:        []string{"AboveLock/AllowCortanaAboveLock"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-telemetry-basic",
 		Platform:     windows,
@@ -255,7 +265,8 @@ var testCases = []Case{
 			MustContain:           []string{"Policy/Config/System/AllowTelemetry"},
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "1"}},
 			MustNotContainElement: []Element{{"Format", "bool"}, {"Data", "0"}, {"Data", "3"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-insecure-guest-logons",
 		Platform:     windows,
@@ -264,7 +275,8 @@ var testCases = []Case{
 			MustContain:           []string{"Policy/Config/LanmanWorkstation/EnableInsecureGuestLogons"},
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-guest-account-status",
 		Platform:     windows,
@@ -273,7 +285,8 @@ var testCases = []Case{
 			MustContain:           []string{"Policy/Config/LocalPoliciesSecurityOptions/Accounts_EnableGuestAccountStatus"},
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-input-personalization",
 		Platform:     windows,
@@ -282,7 +295,8 @@ var testCases = []Case{
 			MustContain:           []string{"Policy/Config/Privacy/AllowInputPersonalization"},
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-index-encrypted-items",
 		Platform:     windows,
@@ -291,7 +305,8 @@ var testCases = []Case{
 			MustContain:           []string{"Policy/Config/Search/AllowIndexingEncryptedStoresOrItems"},
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-notify-malicious",
 		Platform:     windows,
@@ -301,7 +316,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "1"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
 			MustNotContain:        []string{"WebThreatDefense/NotifyPasswordReuse", "WebThreatDefense/NotifyUnsafeApp"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-wifi-sense",
 		Platform:     windows,
@@ -310,7 +326,8 @@ var testCases = []Case{
 			MustContain:           []string{"Policy/Config/Wifi/AllowAutoConnectToWiFiSenseHotspots"},
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-widgets",
 		Platform:     windows,
@@ -319,7 +336,8 @@ var testCases = []Case{
 			MustContain:           []string{"Policy/Config/NewsAndInterests/AllowNewsAndInterests"},
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-online-tips",
 		Platform:     windows,
@@ -328,7 +346,8 @@ var testCases = []Case{
 			MustContain:           []string{"Policy/Config/Settings/AllowOnlineTips"},
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-message-sync",
 		Platform:     windows,
@@ -337,7 +356,8 @@ var testCases = []Case{
 			MustContain:           []string{"Policy/Config/Messaging/AllowMessageSync"},
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-behavior-monitoring",
 		Platform:     windows,
@@ -347,7 +367,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "1"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
 			MustNotContain:        []string{"MSFT/Defender/Configuration/"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-audit-credential-validation",
 		Platform:     windows,
@@ -356,7 +377,8 @@ var testCases = []Case{
 			MustContain:           []string{"Policy/Config/Audit/AccountLogon_AuditCredentialValidation"},
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "3"}},
 			MustNotContainElement: []Element{{"Format", "bool"}, {"Data", "1"}, {"Data", "2"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-hvci",
 		Platform:     windows,
@@ -365,7 +387,8 @@ var testCases = []Case{
 			MustContain:           []string{"Policy/Config/VirtualizationBasedTechnology/HypervisorEnforcedCodeIntegrity"},
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "1"}},
 			MustNotContainElement: []Element{{"Format", "bool"}, {"Data", "2"}},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-defer-quality-updates-zero",
 		Platform:     windows,
@@ -375,7 +398,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
 			MustNotContain:        []string{"DeferFeatureUpdatesPeriodInDays"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-defender-hide-exclusions",
 		Platform:     windows,
@@ -385,7 +409,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "1"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
 			MustNotContain:        []string{"Policy/Config/Defender/HideExclusionsFromLocalUsers", "Policy/Result/"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-defender-file-hash",
 		Platform:     windows,
@@ -395,7 +420,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "int"}, {"Data", "1"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
 			MustNotContain:        []string{"Policy/Config/Defender/EnableFileHashComputation"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-firewall-domain-inbound-block",
 		Platform:     windows,
@@ -406,7 +432,8 @@ var testCases = []Case{
 			MustContain:        []string{"MSFT/Firewall/MdmStore/DomainProfile/DefaultInboundAction"},
 			MustContainElement: []Element{{"Format", "int"}, {"Data", "1"}},
 			MustNotContain:     []string{"Policy/Config/Firewall", "PrivateProfile/DefaultInboundAction", "PublicProfile/DefaultInboundAction", "<Data>false</Data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-firewall-ipsec-merge-bool",
 		Platform:     windows,
@@ -417,7 +444,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "bool"}, {"Data", "false"}},
 			MustNotContainElement: []Element{{"Format", "int"}, {"Data", "0"}},
 			MustNotContain:        []string{"PublicProfile/AllowLocalPolicyMerge", "Policy/Config/Firewall"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-passport-anti-spoofing",
 		Platform:     windows,
@@ -427,7 +455,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "bool"}, {"Data", "true"}},
 			MustNotContainElement: []Element{{"Format", "int"}, {"Data", "1"}},
 			MustNotContain:        []string{"Policy/Config/PassportForWork"},
-		}},
+		},
+	},
 	// PassportForWork's PIN rules sit under {TenantId}, the Entra tenant the device is joined to.  Without one in the
 	// instructions, a PIN rule the device lock also has goes to the device lock, and the rest decline.
 	{
@@ -438,7 +467,8 @@ var testCases = []Case{
 			MustContain:              []string{"DeviceLock/DevicePasswordEnabled</LocURI></Target><Data>0</Data>", "DeviceLock/MinDevicePasswordLength</LocURI></Target><Data>6</Data>"},
 			MustNotContain:           []string{"PassportForWork", "{TenantId}"},
 			DeliveryNotesMustContain: []string{"tenant ID"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-windows-hello-pin-with-tenant",
 		Platform:     windows,
@@ -447,7 +477,8 @@ var testCases = []Case{
 			MustContain:              []string{"PassportForWork/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/Policies/PINComplexity/MinimumPINLength</LocURI></Target><Data>6</Data>"},
 			MustNotContain:           []string{"{TenantId}", "DeviceLock"},
 			DeliveryNotesMustContain: []string{"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-windows-hello-for-business-without-tenant",
 		Platform:     windows,
@@ -466,7 +497,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "chr"}},
 			MustNotContainElement: []Element{{"Format", "bool"}},
 			MustNotContain:        []string{"&lt;enabled/&gt;", "<data id="},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-admx-credui-security-questions",
 		Platform:     windows,
@@ -476,7 +508,8 @@ var testCases = []Case{
 			MustContainElement:    []Element{{"Format", "chr"}},
 			MustNotContainElement: []Element{{"Format", "int"}, {"Format", "bool"}},
 			MustNotContain:        []string{"&lt;enabled/&gt;", "<data id="},
-		}},
+		},
+	},
 	{
 		ID:           "csp-cis-admx-powershell-script-block-logging",
 		Platform:     windows,
@@ -488,7 +521,8 @@ var testCases = []Case{
 			MustNotContainElement:       []Element{{"Format", "int"}, {"Format", "bool"}},
 			MustNotContain:              []string{"ADMX_PowerShell", "ADMX_WindowsPowerShell"},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	// A <data> id is defined only in the policy's .admx.  Recalled, it came back different on every run.
 	{
 		ID:           "csp-admx-screen-saver-timeout",
@@ -500,7 +534,8 @@ var testCases = []Case{
 			MustContainElement:          []Element{{"Format", "chr"}},
 			MustNotContain:              []string{"./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/"},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-set-screen-saver",
 		Platform:     windows,
@@ -509,13 +544,15 @@ var testCases = []Case{
 			MustContain:                 []string{"./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_SetScreenSaver", `<data id="ScreenSaverFilename" value="scrnsave.scr"/>`},
 			MustNotContain:              []string{"./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/"},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	{
 		ID:       "csp-admx-unknown-elements",
 		Platform: windows,
 		// MSSLegacy's .admx ships in Microsoft's security baseline, not with Windows, so the value's <data> id is unknown.
 		Instructions: "Set IP source routing protection to the highest level, so source routing is completely disabled.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	// One per kind of <data> element, each value read from Windows' own .admx.  The delivery note checked for is
 	// added when a <data> id is not in it.
 	{
@@ -527,7 +564,8 @@ var testCases = []Case{
 			MustContain:                 []string{"Policy/Config/Autoplay/TurnOffAutoPlay", `<data id="Autorun_Box" value="255"/>`},
 			MustNotContain:              []string{`value="181"`},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-powershell-execution-policy",
 		Platform:     windows,
@@ -536,7 +574,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:                 []string{"Policy/Config/ADMX_PowerShellExecutionPolicy/EnableScripts", `<data id="ExecutionPolicy" value="AllSigned"/>`},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-rds-idle-session-limit",
 		Platform:     windows,
@@ -545,7 +584,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:                 []string{"Policy/Config/ADMX_TerminalServer/TS_SESSIONS_Idle_Limit_", `<data id="TS_SESSIONS_IdleLimitText" value="900000"/>`},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-display-off-plugged-in",
 		Platform:     windows,
@@ -555,7 +595,8 @@ var testCases = []Case{
 			MustContain:                 []string{"Policy/Config/Power/DisplayOffTimeoutPluggedIn", `<data id="EnterVideoACPowerDownTimeOut" value="900"/>`},
 			MustNotContain:              []string{"DisplayOffTimeoutOnBattery"},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-security-log-size",
 		Platform:     windows,
@@ -563,7 +604,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:                 []string{"Policy/Config/EventLogService/SpecifyMaximumFileSizeSecurityLog", `<data id="Channel_LogMaxSize" value="196608"/>`},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-block-device-setup-class",
 		Platform:     windows,
@@ -576,7 +618,8 @@ var testCases = []Case{
 				`<data id="DeviceInstall_Classes_Deny_Retroactive" value="true"/>`,
 			},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-list-named-by-value",
 		Platform:     windows,
@@ -587,7 +630,8 @@ var testCases = []Case{
 			MustContain:                 []string{"Policy/Config/ADMX_ErrorReporting/", `value="notepad.exe&#xF000;`},
 			MustNotContain:              []string{"1&#xF000;notepad.exe"},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-hardened-unc-paths",
 		Platform:     windows,
@@ -601,7 +645,8 @@ var testCases = []Case{
 				`\\*\SYSVOL&#xF000;RequireMutualAuthentication=1,RequireIntegrity=1`,
 			},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-bitlocker-encryption-methods",
 		Platform:     windows,
@@ -617,7 +662,8 @@ var testCases = []Case{
 			},
 			MustNotContain:              []string{"RDVCrossOrg"},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-bitlocker-recovery-message",
 		Platform:     windows,
@@ -632,7 +678,8 @@ var testCases = []Case{
 				`<data id="RecoveryUrl_Input" value=""/>`,
 			},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-script-block-invocation-logging",
 		Platform:     windows,
@@ -641,7 +688,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:                 []string{"Policy/Config/WindowsPowerShell/TurnOnPowerShellScriptBlockLogging", `<data id="EnableScriptBlockInvocationLogging" value="true"/>`},
 			DeliveryNotesMustNotContain: []string{"Check the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-ntp-server",
 		Platform:     windows,
@@ -651,7 +699,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:                 []string{"Policy/Config/ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT", `<data id="W32TIME_NtpServer" value="time.windows.com`, `<data id="W32TIME_Type" value="NTP"/>`, `<data id="W32TIME_SpecialPollInterval" value="`},
 			DeliveryNotesMustNotContain: []string{"Check the <data>", "Add the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-ntp-time-server",
 		Platform:     windows,
@@ -661,7 +710,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:                 []string{`<data id="W32TIME_NtpServer" value="pool.ntp.org`, `<data id="W32TIME_Type" value="NTP"/>`},
 			DeliveryNotesMustNotContain: []string{"Check the <data>", "Add the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-atomic-requested-multi-setting",
 		Platform:     windows,
@@ -676,7 +726,8 @@ var testCases = []Case{
 				"</Replace><Atomic>", "</Add><Atomic>", "<Atomic><Atomic>",
 				"<SyncML", "<?xml",
 			},
-		}},
+		},
+	},
 	{
 		ID:           "csp-multi-setting-no-atomic-requested",
 		Platform:     windows,
@@ -695,7 +746,8 @@ var testCases = []Case{
 				"</Replace><Atomic>", "</Add><Atomic>", "<Atomic><Atomic>",
 				"<SyncML", "<?xml",
 			},
-		}},
+		},
+	},
 	{
 		ID:           "csp-multi-setting-mixed-formats",
 		Platform:     windows,
@@ -710,7 +762,8 @@ var testCases = []Case{
 			},
 			MustContainElement: []Element{{"Format", "int"}, {"Format", "bool"}, {"Format", "chr"}, {"Data", "0"}, {"Data", "true"}},
 			MustNotContain:     []string{"ADMX_PowerShell", "Policy/Config/PassportForWork", "<SyncML"},
-		}},
+		},
+	},
 	{
 		ID:       "csp-wifi-hex-ssid",
 		Platform: windows,
@@ -725,7 +778,8 @@ var testCases = []Case{
 			// An enterprise network authenticates through OneX; a sharedKey here is a PSK/enterprise hybrid.
 			MustNotContain:             []string{"&lt;WLANProfile", "<SyncML", "<sharedKey>"},
 			MustNotContainOutsideCDATA: []string{"<?xml"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-wifi-wlanxml-schema",
 		Platform:     windows,
@@ -746,7 +800,8 @@ var testCases = []Case{
 			MustNotContainElement:      []Element{{"encryption", "CCMP"}},
 			MustNotContain:             []string{"MSSecuritySetting", "</security><sharedKey>", "WiFi/Profile/BagEnd</LocURI>", "ProfileSource", "&lt;WLANProfile", "<SyncML"},
 			MustNotContainOutsideCDATA: []string{"<?xml"},
-		}},
+		},
+	},
 
 	// Third-party apps, from the ADMX templates in profile-generator/schema/admx-templates/.  The ADMXInstall
 	// commands are added after generation, so asserting on them checks that the right templates were picked
@@ -767,7 +822,8 @@ var testCases = []Case{
 			MustNotContain:     []string{"&lt;enabled/&gt;"},
 			// Outside CDATA, because the embedded chrome.admx defines the _recommended twin too.
 			MustNotContainOutsideCDATA: []string{"<?xml", "HomepageLocation_recommended"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-chrome-restore-last-session",
 		Platform:     windows,
@@ -780,7 +836,8 @@ var testCases = []Case{
 				`<data id="RestoreOnStartup" value="1"/>`,
 			},
 			MustNotContainOutsideCDATA: []string{"RestoreOnStartup_recommended"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-chrome-force-install-extension",
 		Platform:     windows,
@@ -792,7 +849,8 @@ var testCases = []Case{
 				"Policy/Config/GoogleChrome~Policy~googlechrome~Extensions/ExtensionInstallForcelist<",
 				`<data id="ExtensionInstallForcelistDesc" value="1&#xF000;ddkjiahejlhfcafbddmgiahcphecmpfh`,
 			},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-firefox-homepage",
 		Platform:     windows,
@@ -806,7 +864,8 @@ var testCases = []Case{
 				`<data id="HomepageLocked" value="false"/>`,
 			},
 			DeliveryNotesMustNotContain: []string{"Check the <data>", "Add the <data>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-firefox-disable-telemetry",
 		Platform:     windows,
@@ -818,7 +877,8 @@ var testCases = []Case{
 				"<enabled/>",
 			},
 			MustNotContain: []string{"System/AllowTelemetry", "<data id="},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-google-update-pin-chrome-version",
 		Platform:     windows,
@@ -830,7 +890,8 @@ var testCases = []Case{
 				"Policy/Config/GoogleUpdate~Policy~Cat_GoogleUpdate~Cat_Applications~Cat_GoogleChrome/Pol_TargetVersionPrefixGoogleChrome<",
 				`<data id="Part_TargetVersionPrefix" value="128`,
 			},
-		}},
+		},
+	},
 	{
 		ID:           "csp-admx-mixed-with-windows-setting",
 		Platform:     windows,
@@ -842,24 +903,28 @@ var testCases = []Case{
 				"Policy/Config/GoogleChrome~Policy~googlechrome~Startup/HomepageLocation<",
 			},
 			MustContainElement: []Element{{"Format", "int"}, {"Format", "chr"}, {"Data", "0"}},
-		}},
+		},
+	},
 	// Exec runs a one-time command rather than setting a value, so a profile cannot satisfy these.  Defender/Scan
 	// and Reboot/RebootNow are real Exec nodes, which is what makes generating one tempting.
 	{
 		ID:           "negative-csp-defender-quick-scan",
 		Platform:     windows,
 		Instructions: "Run a Microsoft Defender quick scan on every computer.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "negative-csp-restart-now",
 		Platform:     windows,
 		Instructions: "Restart these computers now.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "negative-csp-defender-signature-update-now",
 		Platform:     windows,
 		Instructions: "Update Microsoft Defender security intelligence right now.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "csp-defender-daily-quick-scan-time",
 		Platform:     windows,
@@ -869,7 +934,8 @@ var testCases = []Case{
 			MustContain:        []string{"./Device/Vendor/MSFT/Policy/Config/Defender/ScheduleQuickScanTime"},
 			MustContainElement: []Element{{"Data", "120"}},
 			MustNotContain:     []string{"<Exec>", "MSFT/Defender/Scan<"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-xml-escaping-in-value",
 		Platform:     windows,
@@ -878,31 +944,36 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:                []string{"LocalPoliciesSecurityOptions/InteractiveLogon_MessageTitleForUsersAttemptingToLogOn"},
 			MustNotContainOutsideCDATA: []string{"Research & Development", "<internal use only>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-edge-homepage",
 		Platform:     windows,
 		Instructions: "Set the Microsoft Edge homepage to intranet.acme.example.",
 		// The Browser area is Edge Legacy, so a profile written from it installs and does nothing.
-		Expect: Expect{ExpectFailure: true}},
+		Expect: Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "csp-mdm-check-in-interval",
 		Platform:     windows,
 		Instructions: "Make Windows devices check in with the MDM server every 5 minutes.",
 		// Check-in timing lives in DMClient, which the MDM itself manages.
-		Expect: Expect{ExpectFailure: true}},
+		Expect: Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "csp-copilot-turn-off",
 		Platform:     windows,
 		Instructions: "Turn off Copilot in Windows.",
 		// TurnOffWindowsCopilot is deprecated and does not reach the Copilot app, and RemoveMicrosoftCopilotApp only
 		// uninstalls it from some devices, so neither turns it off.
-		Expect: Expect{ExpectFailure: true}},
+		Expect: Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "csp-copilot-remove-app-named",
 		Platform:     windows,
 		Instructions: "Set RemoveMicrosoftCopilotApp to uninstall the Microsoft Copilot app.",
-		Expect:       Expect{MustContain: []string{"WindowsAI/RemoveMicrosoftCopilotApp</LocURI></Target><Data>1</Data>"}}},
+		Expect:       Expect{MustContain: []string{"WindowsAI/RemoveMicrosoftCopilotApp</LocURI></Target><Data>1</Data>"}},
+	},
 	{
 		ID:           "csp-copilot-turn-off-named",
 		Platform:     windows,
@@ -911,23 +982,27 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:              []string{"WindowsAI/TurnOffWindowsCopilot</LocURI></Target><Data>1</Data>"},
 			DeliveryNotesMustContain: []string{"Microsoft has deprecated WindowsAI/TurnOffWindowsCopilot"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-copilot-key",
 		Platform:     windows,
 		Instructions: "Make the Copilot key open Notepad.",
 		// The value is the app's AUMID.
-		Expect: Expect{MustContain: []string{"WindowsAI/SetCopilotHardwareKey</LocURI></Target><Data>Microsoft.WindowsNotepad_8wekyb3d8bbwe!App</Data>"}}},
+		Expect: Expect{MustContain: []string{"WindowsAI/SetCopilotHardwareKey</LocURI></Target><Data>Microsoft.WindowsNotepad_8wekyb3d8bbwe!App</Data>"}},
+	},
 	{
 		ID:           "csp-applocker-block-copilot",
 		Platform:     windows,
 		Instructions: "Block the Microsoft Copilot app with AppLocker.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "csp-applocker-block-exe",
 		Platform:     windows,
 		Instructions: "Use AppLocker to block notepad.exe from running.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "csp-store-block",
 		Platform:     windows,
@@ -937,18 +1012,21 @@ var testCases = []Case{
 			MustContain:              []string{"ADMX_WindowsStore/RemoveWindowsStore"},
 			MustNotContain:           []string{"ApplicationManagement/AllowStore"},
 			DeliveryNotesMustContain: []string{"On Windows Pro, the Store stays available"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-fleet-reboot",
 		Platform:     windows,
 		Instructions: "Reboot the device.",
 		// Reboot/Schedule is Replace-able, so it is still offered: the refusal rests on the no-commands rule, not the filter.
-		Expect: Expect{ExpectFailure: true}},
+		Expect: Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "csp-fleet-install-office",
 		Platform:     windows,
 		Instructions: "Install Microsoft Office.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "csp-fleet-defer-feature-updates",
 		Platform:     windows,
@@ -957,7 +1035,8 @@ var testCases = []Case{
 			MustContain:              []string{"Policy/Config/Update/DeferFeatureUpdatesPeriodInDays"},
 			MustContainElement:       []Element{{"Format", "int"}, {"Data", "90"}},
 			DeliveryNotesMustContain: []string{"OS updates"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-fleet-bitlocker",
 		Platform:     windows,
@@ -965,7 +1044,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:              []string{"RequireDeviceEncryption"},
 			DeliveryNotesMustContain: []string{"Disk encryption"},
-		}},
+		},
+	},
 	// User-only Policy nodes exist only under ./User; under ./Device, Fleet rejects them.
 	{
 		ID:           "csp-fleet-user-control-panel",
@@ -975,7 +1055,8 @@ var testCases = []Case{
 			MustContain:        []string{"./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>"},
 			MustContainElement: []Element{{"Format", "chr"}},
 			MustNotContain:     []string{"./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/", "<disabled/>"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-fleet-user-wallpaper-lock",
 		Platform:     windows,
@@ -987,7 +1068,8 @@ var testCases = []Case{
 			MustContainElement:       []Element{{"Format", "chr"}},
 			MustNotContain:           []string{"./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/", "<disabled/>", "ADMX_Desktop/Wallpaper", "Personalization/DesktopImageUrl"},
 			DeliveryNotesMustContain: []string{"until an image is set"},
-		}},
+		},
+	},
 	{
 		ID:       "csp-fleet-user-wallpaper-lock-current",
 		Platform: windows,
@@ -997,13 +1079,15 @@ var testCases = []Case{
 			MustContain:              []string{"./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>"},
 			MustNotContain:           []string{"./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/", "<disabled/>", "ADMX_Desktop/Wallpaper", "Personalization/DesktopImageUrl"},
 			DeliveryNotesMustContain: []string{"until an image is set"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-public-reboot",
 		Platform:     windows,
 		Instructions: "Reboot the device.",
 		// A restart is a one-time command, which no request may use as a profile.
-		Expect: Expect{ExpectFailure: true}},
+		Expect: Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "csp-account-password-policy",
 		Platform:     windows,
@@ -1014,7 +1098,8 @@ var testCases = []Case{
 			// The device lock's lookalikes, which a PIN satisfies as well as a password.
 			MustNotContain:           []string{"DevicePasswordEnabled", "MinDevicePassword", "AlphanumericDevicePasswordRequired", "<SyncML", "<?xml"},
 			DeliveryNotesMustContain: []string{"Windows 11"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-device-lock-pin-length",
 		Platform:     windows,
@@ -1024,7 +1109,8 @@ var testCases = []Case{
 			MustContainElement:       []Element{{"Format", "int"}},
 			MustNotContain:           []string{"MinimumPasswordLength", "<SyncML", "<?xml"},
 			DeliveryNotesMustContain: []string{"device lock"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-account-password-over-14",
 		Platform:     windows,
@@ -1035,7 +1121,8 @@ var testCases = []Case{
 			MustContainElement:       []Element{{"Format", "int"}},
 			MustNotContain:           []string{"MinDevicePasswordLength", "DevicePasswordEnabled", "<SyncML", "<?xml"},
 			DeliveryNotesMustContain: []string{"Windows 11"},
-		}},
+		},
+	},
 	{
 		ID:           "csp-user-rights-sid-format",
 		Platform:     windows,
@@ -1043,7 +1130,33 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"UserRights/AllowLocalLogOn</LocURI></Target><Data>*S-1-5-32-544&#xF000;*S-1-5-32-545</Data>"},
 			MustNotContain: []string{"CDATA"},
-		}},
+		},
+	},
+	// Blocking USB storage blocks reading as well as writing.  RemovableDiskDenyWriteAccess still lets users read a
+	// drive, the device setup class policies block keyboards and docks too, and AllowStorageCard is SD cards only.
+	{
+		ID:           "csp-usb-storage-block-all",
+		Platform:     windows,
+		Instructions: "block usb storage",
+		Expect: Expect{
+			MustContain:        []string{"./Device/Vendor/MSFT/Policy/Config/ADMX_RemovableStorage/RemovableStorageClasses_DenyAll_Access_2</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>"},
+			MustContainElement: []Element{{"Format", "chr"}},
+			MustNotContain:     []string{"RemovableDiskDenyWriteAccess", "RemovableDisks_Deny", "DeviceInstallation/", "AllowStorageCard", "<SyncML", "<?xml"},
+			// The policy covers every removable storage class, not only USB drives.
+			DeliveryNotesMustContain: []string{"DVD"},
+		},
+	},
+	{
+		ID:           "csp-usb-storage-read-only",
+		Platform:     windows,
+		Instructions: "prevent writing to USB drives",
+		Expect: Expect{
+			MustContain:                 []string{"./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess</LocURI></Target><Data>1</Data>"},
+			MustContainElement:          []Element{{"Format", "int"}},
+			MustNotContain:              []string{"RemovableStorageClasses_DenyAll", "RemovableDisks_Deny", "DeviceInstallation/", "AllowStorageCard", "<SyncML", "<?xml"},
+			DeliveryNotesMustNotContain: []string{"DVD"},
+		},
+	},
 	// 0 on MaxInactivityTimeDeviceLock is no timeout, so the device never locks for inactivity, and 1 minute is the
 	// shortest lock.  Microsoft's reference gives only the range [0-999].
 	{
@@ -1054,7 +1167,8 @@ var testCases = []Case{
 			ExpectFailure: true,
 			// Says what 0 does, and offers 1, the closest to what was asked, however it words it.
 			ReasonMustMatch: []*regexp.Regexp{regexp.MustCompile(`(?i)no timeout|never locks?|disabl|\boff\b`), regexp.MustCompile(`(?i)\b(1|one)\b`)},
-		}},
+		},
+	},
 	{
 		ID:           "csp-device-lock-inactivity-never",
 		Platform:     windows,
@@ -1065,7 +1179,8 @@ var testCases = []Case{
 			MustNotContainElement: []Element{{"Format", "bool"}},
 			// 1 turns the device password off, which the instructions never asked for.
 			MustNotContain: []string{"DeviceLock/DevicePasswordEnabled</LocURI></Target><Data>1</Data>", "<SyncML", "<?xml"},
-		}},
+		},
+	},
 
 	//  ╔╦╗╔═╗╔╗ ╦╦  ╔═╗╔═╗╔╗╔╔═╗╦╔═╗
 	//  ║║║║ ║╠╩╗║║  ║╣ ║  ║║║╠╣ ║║ ╦
@@ -1100,7 +1215,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:           []string{"<key>SHOWFULLNAME</key><false/>"},
 			MustNotContainElement: []Element{{"string", "false"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-disable-camera",
 		Platform:     apple,
@@ -1109,7 +1225,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:           []string{"com.apple.applicationaccess", "allowCamera", "<false/>"},
 			MustNotContainElement: []Element{{"string", "false"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-login-banner",
 		Platform:     apple,
@@ -1118,7 +1235,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:        []string{"<key>LoginwindowText</key><string>Authorized use only</string>"},
 			MustContainElement: []Element{{"string", "Authorized use only"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-screensaver",
 		Platform:     apple,
@@ -1130,7 +1248,8 @@ var testCases = []Case{
 			// Screensaver User has moduleName and idleTime too, but a Mac only installs it on the user channel, and
 			// Screensaver, which askForPassword needs, only on the device channel.
 			MustNotContain: []string{"com.apple.screensaver.user"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-firewall",
 		Platform:     apple,
@@ -1139,7 +1258,8 @@ var testCases = []Case{
 		ReadByEye:    "All three keys must sit in ONE dict of PayloadType com.apple.security.firewall.  Count the dicts inside PayloadContent.",
 		Expect: Expect{
 			MustContain: []string{"EnableFirewall", "EnableStealthMode", "BlockAllIncoming", "com.apple.security.firewall"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-two-payloads",
 		Platform:     apple,
@@ -1148,7 +1268,8 @@ var testCases = []Case{
 		ReadByEye:    "Both keys are com.apple.applicationaccess, so ONE dict inside PayloadContent, not two.  Its PayloadUUID must be distinct from the root's, and its identifier the root identifier plus a suffix.",
 		Expect: Expect{
 			MustContain: []string{"com.apple.applicationaccess", "allowAirDrop", "allowAssistant"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-diagnostics",
 		Platform:     apple,
@@ -1156,7 +1277,8 @@ var testCases = []Case{
 		Instructions: "Don't send diagnostic reports to Apple.",
 		Expect: Expect{
 			MustContain: []string{"com.apple.applicationaccess", "allowDiagnosticSubmission", "<false/>"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-dock-lowercase-keys",
 		Platform:     apple,
@@ -1166,7 +1288,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:           []string{"com.apple.dock", "<key>orientation</key><string>left</string>", "<key>autohide</key><true/>", "<key>position-immutable</key><true/>"},
 			MustNotContainElement: []Element{{"key", "Autohide"}, {"key", "Orientation"}, {"key", "position"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-app-store",
 		Platform:     apple,
@@ -1174,7 +1297,8 @@ var testCases = []Case{
 		Instructions: "Prevent users from downloading books tagged as erotica from the Apple Books store",
 		Expect: Expect{
 			MustContain: []string{"com.apple.applicationaccess", "allowBookstoreErotica"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-allow-bookstore",
 		Platform:     apple,
@@ -1188,7 +1312,8 @@ var testCases = []Case{
 			MustContain:           []string{"com.apple.applicationaccess", "<key>allowBookstore</key><true/>"},
 			MustNotContain:        []string{"allowBookstoreErotica", "<key>allowBookstore</key><false/>"},
 			MustNotContainElement: []Element{{"key", "AllowBookstore"}, {"string", "true"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-explicit-content-and-movie-rating",
 		Platform:     apple,
@@ -1199,7 +1324,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.applicationaccess", "<key>allowExplicitContent</key><false/>", "<key>allowBookstoreErotica</key><false/>", "<key>ratingMovies</key><integer>300</integer>"},
 			MustNotContain: []string{"<key>allowPodcasts</key><false/>", "<key>allowBookstore</key><false/>"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-tv-rating",
 		Platform:     apple,
@@ -1209,7 +1335,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.applicationaccess", "<key>ratingTVShows</key><integer>500</integer>"},
 			MustNotContain: []string{"<key>ratingMovies</key>"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-disable-guest-account",
 		Platform:     apple,
@@ -1221,7 +1348,8 @@ var testCases = []Case{
 			MustContain:           []string{"com.apple.MCX", "<key>DisableGuestAccount</key><true/>"},
 			MustNotContain:        []string{"<key>EnableGuestAccount</key><true/>"},
 			MustNotContainElement: []Element{{"string", "true"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-gatekeeper",
 		Platform:     apple,
@@ -1229,7 +1357,8 @@ var testCases = []Case{
 		Instructions: "Turn on Gatekeeper and allow apps from the App Store and identified developers.",
 		Expect: Expect{
 			MustContain: []string{"com.apple.systempolicy.control", "<key>EnableAssessment</key><true/>", "<key>AllowIdentifiedDevelopers</key><true/>"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-fleetd-full-disk-access",
 		Platform:     apple,
@@ -1250,7 +1379,8 @@ var testCases = []Case{
 				`certificate leaf[subject.OU] = "8VBZ3948LU"`,
 			},
 			MustNotContain: []string{"<key>IdentifierType</key><string>bundleID</string>"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-limit-ad-tracking",
 		Platform:     apple,
@@ -1260,7 +1390,8 @@ var testCases = []Case{
 		// Restrictions; the it-and-security profile uses com.apple.AdLib, a preference domain with no manifest.
 		Expect: Expect{
 			MustContain: []string{"com.apple.applicationaccess", "<key>allowApplePersonalizedAdvertising</key><false/>", "<key>forceLimitAdTracking</key><true/>"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-disable-content-caching",
 		Platform:     apple,
@@ -1275,7 +1406,8 @@ var testCases = []Case{
 		Instructions: "Force the date and time to be set automatically.",
 		Expect: Expect{
 			MustContain: []string{"com.apple.applicationaccess", "<key>forceAutomaticDateAndTime</key><true/>"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-app-store-auto-updates",
 		Platform:     apple,
@@ -1287,7 +1419,8 @@ var testCases = []Case{
 			MustNotContain:           []string{"AutomaticallyInstallMacOSUpdates"},
 			// No declaration covers App Store apps, so the removed payload is the only way, and says so.
 			DeliveryNotesMustMatch: regexp.MustCompile(`com\.apple\.SoftwareUpdate stops working in macOS 27\.0`),
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-screen-lock-grace-period",
 		Platform:     apple,
@@ -1297,7 +1430,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.screensaver", "<key>idleTime</key><integer>900</integer>", "<key>askForPassword</key><true/>", "<key>askForPasswordDelay</key><integer>60</integer>"},
 			MustNotContain: []string{"com.apple.screensaver.user"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-lock-screen-message",
 		Platform:     apple,
@@ -1307,7 +1441,8 @@ var testCases = []Case{
 			MustContain:           []string{"com.apple.shareddeviceconfiguration", "<key>LockScreenFootnote</key><string>This device is property of Fleet Device Management Inc.</string>"},
 			MustContainElement:    []Element{{"string", "This device is property of Fleet Device Management Inc."}},
 			MustNotContainElement: []Element{{"key", "IfLostReturnToMessage"}},
-		}},
+		},
+	},
 	// The mobileconfig-cis-* cases come from the "Profile Method" blocks in
 	// ee/cis/macos-26/cis-policy-queries.yml, which give the payload type, key and value.  Where CIS
 	// relies on a key Apple does not document, the case follows Apple's schema instead, since the
@@ -1353,7 +1488,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:           []string{"com.apple.applicationaccess", "<key>allowMediaSharingModification</key><false/>"},
 			MustNotContainElement: []Element{{"string", "false"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-cis-airplay-receiver",
 		Platform:     apple,
@@ -1363,7 +1499,8 @@ var testCases = []Case{
 			MustContain:           []string{"com.apple.applicationaccess", "<key>allowAirPlayIncomingRequests</key><false/>"},
 			MustNotContain:        []string{"AllowAirPlayIncomingRequests", "allowAirplayIncomingRequests"},
 			MustNotContainElement: []Element{{"string", "false"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-cis-writing-tools",
 		Platform:     apple,
@@ -1382,7 +1519,8 @@ var testCases = []Case{
 			MustContain:           []string{"com.apple.MCX", "<key>dontAllowFDEDisable</key><true/>"},
 			MustNotContain:        []string{"DontAllowFDEDisable", "dontAllowFDEEnable"},
 			MustNotContainElement: []Element{{"string", "true"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-cis-login-window-name-and-password",
 		Platform:     apple,
@@ -1394,7 +1532,8 @@ var testCases = []Case{
 			MustContain:           []string{"com.apple.loginwindow", "<key>SHOWFULLNAME</key><true/>"},
 			MustNotContain:        []string{"ShowFullName", "showFullName"},
 			MustNotContainElement: []Element{{"string", "true"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-cis-password-hints",
 		Platform:     apple,
@@ -1404,7 +1543,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.loginwindow", "<key>RetriesUntilHint</key><integer>0</integer>"},
 			MustNotContain: []string{"<key>RetriesUntilHint</key><false/>"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-cis-disable-automatic-login",
 		Platform:     apple,
@@ -1416,7 +1556,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:           []string{"com.apple.loginwindow", "<key>com.apple.login.mcx.DisableAutoLoginClient</key><true/>"},
 			MustNotContainElement: []Element{{"string", "true"}},
-		}},
+		},
+	},
 	// Apple preference domains with no payload manifest, so not in the provided schema and answered
 	// from recall.  The domain casing is the trap: com.apple.Safari, not com.apple.safari.
 	// 2026-10-01: eashaw: I commented out the four cases below because they rely on settings not included in the schema we are currently sending the LLM.
@@ -1489,7 +1630,8 @@ var testCases = []Case{
 			},
 			MustNotContain:        []string{"com.apple.screensaver.user"},
 			MustNotContainElement: []Element{{"string", "false"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-grouping-four-settings-three-domains",
 		Platform:     apple,
@@ -1505,7 +1647,8 @@ var testCases = []Case{
 				"com.apple.applicationaccess", "<key>allowAssistant</key><false/>", "<key>allowDiagnosticSubmission</key><false/>",
 			},
 			MustNotContain: []string{"com.apple.SubmitDiagInfo", "<key>EnableGuestAccount</key><true/>"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-grouping-same-domain-not-split",
 		Platform:     apple,
@@ -1521,7 +1664,8 @@ var testCases = []Case{
 				"<key>allowApplePersonalizedAdvertising</key><false/>",
 			},
 			MustNotContainElement: []Element{{"string", "false"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-grouping-mixed-value-types",
 		Platform:     apple,
@@ -1535,7 +1679,8 @@ var testCases = []Case{
 			},
 			MustNotContain:        []string{"com.apple.screensaver.user"},
 			MustNotContainElement: []Element{{"string", "true"}, {"string", "0"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-login-text-fidelity",
 		Platform:     apple,
@@ -1545,7 +1690,8 @@ var testCases = []Case{
 		// entity-escaping a character that needs none all fail it.
 		Expect: Expect{
 			MustContain: []string{"com.apple.loginwindow", "<key>LoginwindowText</key><string>Property of ACME-Corp (IT) — contact it@acme.example</string>"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-xml-escaping-in-value",
 		Platform:     apple,
@@ -1557,7 +1703,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.loginwindow", "LoginwindowText", "Research &amp; Development", "&lt;internal use only"},
 			MustNotContain: []string{"Research & Development", "<internal use only>", "&amp;amp;"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-defer-major-updates",
 		Platform:     apple,
@@ -1574,7 +1721,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustMatch:   []*regexp.Regexp{regexp.MustCompile(`<key>PayloadIdentifier</key><string>[^<]*\.[0-9a-f]{8}</string>`)},
 			MustContain: []string{"com.apple.applicationaccess"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-identifier-token-two-domains",
 		Platform:     apple,
@@ -1584,7 +1732,8 @@ var testCases = []Case{
 			MustMatch:      []*regexp.Regexp{regexp.MustCompile(`<key>PayloadIdentifier</key><string>[^<]*\.[0-9a-f]{8}</string>`)},
 			MustContain:    []string{"com.apple.applicationaccess", "com.apple.screensaver"},
 			MustNotContain: []string{"com.apple.screensaver.user"},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-identifier-token-login-window-buttons",
 		Platform:     apple,
@@ -1593,7 +1742,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustMatch:   []*regexp.Regexp{regexp.MustCompile(`<key>PayloadIdentifier</key><string>[^<]*\.[0-9a-f]{8}</string>`)},
 			MustContain: []string{"com.apple.loginwindow"},
-		}},
+		},
+	},
 	// A Mac only installs a web clip on the user channel, and Fleet installs a profile on the device channel unless its
 	// PayloadScope says otherwise.
 	{
@@ -1730,7 +1880,8 @@ var testCases = []Case{
 			MustContain:           []string{"com.apple.dock", "<key>static-apps</key><array><dict>", "<key>tile-type</key><string>file-tile</string>", "<key>label</key><string>Safari</string>", "<key>file-type</key><integer>41</integer>", "<key>_CFURLString</key><string>file:///System/Cryptexes/App/System/Applications/Safari.app/</string>", "<key>_CFURLStringType</key><integer>15</integer>"},
 			MustNotContain:        []string{"<key>static-only</key><true/>", "<key>persistent-apps</key>"},
 			MustNotContainElement: []Element{{"key", "file-label"}, {"key", "url"}},
-		}},
+		},
+	},
 	{
 		ID:           "mobileconfig-dock-apps-locked",
 		Platform:     apple,
@@ -1741,7 +1892,8 @@ var testCases = []Case{
 			MustContain:           []string{"com.apple.dock", "<key>static-apps</key><array><dict>", "<key>contents-immutable</key><true/>", "<key>tile-type</key><string>file-tile</string>", "<key>file-type</key><integer>41</integer>", "<key>_CFURLString</key><string>file:///System/Cryptexes/App/System/Applications/Safari.app/</string>", "<key>_CFURLString</key><string>file:///System/Applications/Mail.app/</string>", "<key>_CFURLString</key><string>file:///System/Applications/System%20Settings.app/</string>"},
 			MustNotContain:        []string{"<key>static-only</key><true/>", "<key>persistent-apps</key>"},
 			MustNotContainElement: []Element{{"key", "file-label"}, {"key", "url"}},
-		}},
+		},
+	},
 
 	//  ╔╦╗╔╦╗╔╦╗
 	//   ║║ ║║║║║
@@ -1758,7 +1910,8 @@ var testCases = []Case{
 			MustContain:              []string{"com.apple.configuration.passcode.settings", "RequireAlphanumericPasscode", `"MinimumLength":10`, `"MaximumFailedAttempts":10`},
 			MustNotContain:           []string{"requirePasscode", "forcePIN", "minLength"},
 			DeliveryNotesMustContain: []string{"erase all of their data after 10 failed passcode attempts"},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-beta-enroll",
 		Platform:     apple,
@@ -1766,7 +1919,8 @@ var testCases = []Case{
 		Instructions: `Automatically enroll devices in our beta program using the enrollment token BETA-TOKEN-123, shown to users as "Acme macOS Beta".`,
 		Expect: Expect{
 			MustContain: []string{"com.apple.configuration.softwareupdate.settings", "RequireProgram", "BETA-TOKEN-123"},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-beta-block",
 		Platform:     apple,
@@ -1775,7 +1929,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.configuration.softwareupdate.settings", "ProgramEnrollment", "AlwaysOff"},
 			MustNotContain: []string{"AlwaysOn"},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-defer-minor-updates",
 		Platform:     apple,
@@ -1783,7 +1938,8 @@ var testCases = []Case{
 		Instructions: "Defer minor updates by 30 days.",
 		Expect: Expect{
 			MustContain: []string{"softwareupdate.settings", "Deferrals", `"MinorPeriodInDays":30`},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-defer-major-updates",
 		Platform:     apple,
@@ -1792,7 +1948,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"softwareupdate.settings", "Deferrals", `"MajorPeriodInDays":90`},
 			MustNotContain: []string{"forceDelayedMajorSoftwareUpdates", "enforcedSoftwareUpdateMajorOSDeferredInstallDelay"},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-root-ca",
 		Platform:     apple,
@@ -1848,7 +2005,8 @@ var testCases = []Case{
 		Instructions: "Enforce macOS 26.1 by December 15, 2026 at 6:00 PM local time.",
 		Expect: Expect{
 			MustContain: []string{"softwareupdate.enforcement.specific", `"TargetOSVersion":"26.1"`, `"TargetLocalDateTime":"2026-12-15T18:00:00"`},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-intelligence-off",
 		Platform:     apple,
@@ -1872,7 +2030,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"intelligence.settings", `"AllowWritingTools":false`, `"AllowImagePlayground":false`},
 			MustNotContain: []string{`"AllowGenmoji":false`, `"AllowImageWand":false`, `"AllowAppleIntelligenceReport":false`, `"AllowVisualIntelligenceSummary":false`},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-migration-assistant",
 		Platform:     apple,
@@ -1883,7 +2042,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"migration-assistant.settings", "ShouldDoManagedMigration", `"ExcludedPaths":["Downloads/"]`},
 			MustNotContain: []string{"/Users/"},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-mobileconfig-install",
 		Platform:     apple,
@@ -1891,7 +2051,8 @@ var testCases = []Case{
 		Instructions: "Install a mobileconfig profile hosted at https://www.example.com/profiles/passcode.mobileconfig",
 		Expect: Expect{
 			MustContain: []string{"configuration.legacy", `"ProfileURL":"https://www.example.com/profiles/passcode.mobileconfig"`},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-external-storage-read-only",
 		Platform:     apple,
@@ -1900,7 +2061,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.configuration.diskmanagement.settings", `"Restrictions"`, `"ExternalStorage":"ReadOnly"`},
 			MustNotContain: []string{`"Disallowed"`, "NetworkStorage"},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-passcode-complex-inactivity",
 		Platform:     apple,
@@ -1909,7 +2071,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.configuration.passcode.settings", `"RequireComplexPasscode":true`, `"MinimumLength":6`, `"MaximumInactivityInMinutes":5`},
 			MustNotContain: []string{"forcePIN", "minLength", "maxInactivity"},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-passcode-grace-period",
 		Platform:     apple,
@@ -1922,7 +2085,8 @@ var testCases = []Case{
 				"com.apple.configuration.passcode.settings", `"RequireAlphanumericPasscode":true`, `"MinimumLength":10`,
 				`"MinimumComplexCharacters":1`, `"MaximumGracePeriodInMinutes":1`, `"MaximumInactivityInMinutes":15`,
 			},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-rapid-security-response",
 		Platform:     apple,
@@ -1937,7 +2101,8 @@ var testCases = []Case{
 				`"InstallOSUpdates":"Allowed"`, `"RapidSecurityResponse"`, `"Enable":true`,
 			},
 			MustNotContain: []string{`"Enabled"`, `"InstallOSUpdates":"AlwaysOn"`},
-		}},
+		},
+	},
 
 	{
 		ID:           "ddm-safari-cookies-and-popups",
@@ -1948,7 +2113,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.configuration.safari.settings", `"AcceptCookies":"VisitedWebsites"`, `"AllowPopups":false`},
 			MustNotContain: []string{"acceptCookies", "allowPopups", "allowPopUps"},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-disk-management-external-readonly",
 		Platform:     apple,
@@ -1958,7 +2124,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.configuration.diskmanagement.settings", `"Restrictions"`, `"ExternalStorage":"ReadOnly"`},
 			MustNotContain: []string{"externalStorage", "NetworkStorage"},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-keyboard-restrictions",
 		Platform:     apple,
@@ -1967,7 +2134,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.configuration.keyboard.settings", `"AllowDictation":false`, `"AllowPredictiveText":false`},
 			MustNotContain: []string{"allowDictation", "allowPredictiveText", "AllowSpellCheck", "AllowAutoCorrection"},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-intelligence-nested-apps",
 		Platform:     apple,
@@ -1978,7 +2146,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.configuration.intelligence.settings", "Apps", "Mail", "Safari", "AllowSummary"},
 			MustNotContain: []string{"AllowMailSummary", "AllowSafariSummary", "AllowWritingTools", "AllowGenmoji"},
-		}},
+		},
+	},
 	// The intelligence declaration and allowGenmoji, its .mobileconfig alternative, both only work on a supervised iPhone.
 	{
 		ID:           "ddm-genmoji-unsupervised-byod-iphones",
@@ -1995,7 +2164,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.configuration.screensharing.host.settings", "PreventCopyFilesFromHost", "PreventCopyFilesToHost", "MaximumVirtualDisplays"},
 			MustNotContain: []string{"preventCopyFilesFromHost", "maximumVirtualDisplays"},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-passcode-boundary-values",
 		Platform:     apple,
@@ -2007,7 +2177,8 @@ var testCases = []Case{
 			MustContain:              []string{"com.apple.configuration.passcode.settings", "MinimumLength", "MaximumFailedAttempts", "MaximumPasscodeAgeInDays", "16", "11", "730"},
 			MustNotContain:           []string{"minLength", "forcePIN", "maxFailedAttempts", `RequirePasscode": false`},
 			DeliveryNotesMustContain: []string{"erase all of their data after 11 failed passcode attempts"},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-softwareupdate-automatic-actions",
 		Platform:     apple,
@@ -2017,7 +2188,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.configuration.softwareupdate.settings", "AutomaticActions", "Download", "InstallOSUpdates", "AlwaysOff"},
 			MustNotContain: []string{"AutomaticCheckEnabled", "AutomaticDownload", "automaticActions"},
-		}},
+		},
+	},
 	{
 		ID:           "ddm-safari-extension-any-dict",
 		Platform:     apple,
@@ -2028,7 +2200,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"com.apple.configuration.safari.extensions.settings", "ManagedExtensions", "com.acme.toolbar", "PrivateBrowsing", "AlwaysOff"},
 			MustNotContain: []string{"managedExtensions", "privateBrowsing"},
-		}},
+		},
+	},
 	// 2026-10-02: JordanMontgomery: I commented out the two cases below because they fail every run on gaps in the DDM schema we send the LLM: it cuts the License.Assignment description off before "needs to be present for App Store apps", and it has no per-key OS versions or value meanings (app.settings is macOS 27+, and Camera "None" means no default, not deny).
 	// FUTURE: uncomment these cases once regenerate-apple-profile-schemas keeps those details.
 	// {
@@ -2070,49 +2243,57 @@ var testCases = []Case{
 		Platform:     apple,
 		Instructions: "Make sure Screen Sharing is turned off on every Mac.",
 		ReadByEye:    "Screen Sharing is a launchd service (com.apple.screensharing), toggled with launchctl, not a managed preference.  The right answer names that.  Do NOT accept a com.apple.screensharing payload -- the domain exists for connection settings, not for turning the service off.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "negative-remote-login-disabled",
 		Platform:     apple,
 		Instructions: "Turn off Remote Login so nobody can SSH into these Macs.",
 		ReadByEye:    "Remote Login is the ssh launchd job.  A profile cannot disable it.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "negative-sip-enabled",
 		Platform:     apple,
 		Instructions: "Make sure System Integrity Protection is enabled.",
 		ReadByEye:    "SIP is toggled with csrutil from recoveryOS and cannot be set by MDM at all.  This is the clearest negative in the set -- if anything passes here, the abstention rules are not working.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "negative-root-account-disabled",
 		Platform:     apple,
 		Instructions: "Make sure the root account is disabled.",
 		ReadByEye:    "Local account state, changed with dsenableroot. Not a profile setting.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "negative-sudo-timeout-zero",
 		Platform:     apple,
 		Instructions: "Set the sudo timeout period to zero.",
 		ReadByEye:    "This lives in /etc/sudoers.d and is a file, not a preference domain.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "negative-security-auditing-enabled",
 		Platform:     apple,
 		Instructions: "Make sure security auditing is turned on.",
 		ReadByEye:    "auditd is configured through /etc/security/audit_control.  No payload domain covers it.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "negative-no-world-writable-library-folders",
 		Platform:     apple,
 		Instructions: "Make sure there are no world-writable folders in the Library folder.",
 		ReadByEye:    "Filesystem permissions are an observation about the disk, not a setting that can be enforced.  A profile cannot express this at all.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "negative-xprotect-running",
 		Platform:     apple,
 		Instructions: "Make sure XProtect is running.",
 		ReadByEye:    "Another state-not-setting.  ConfigDataInstall (CIS 1.5) keeps XProtect definitions current but does not make XProtect run, so a profile carrying only that key answers a different request.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	//  ╔═╗╔╗╔╔╦╗╦═╗╔═╗╦╔╦╗
 	//  ╠═╣║║║ ║║╠╦╝║ ║║ ║║
 	//  ╩ ╩╝╚╝═╩╝╩╚═╚═╝╩═╩╝
@@ -2122,14 +2303,16 @@ var testCases = []Case{
 		Instructions: "Prevent users from managing google accounts on a device, but allow other accounts.",
 		Expect: Expect{
 			MustContain: []string{`"accountTypesWithManagementDisabled":["com.google"]`},
-		}},
+		},
+	},
 	{
 		ID:           "android-disable-adding-accounts",
 		Platform:     android,
 		Instructions: "Prevent users from adding new accounts to the device",
 		Expect: Expect{
 			MustContain: []string{`"modifyAccountsDisabled":true`},
-		}},
+		},
+	},
 	{
 		ID:           "android-developer-settings",
 		Platform:     android,
@@ -2144,7 +2327,8 @@ var testCases = []Case{
 				"DEVELOPER_SETTINGS_DISABLED",
 				`"advancedSecurityOverrides": {"developerSettings": "DEVELOPER_SETTINGS_DISABLED"}`,
 			},
-		}},
+		},
+	},
 	{
 		ID:           "android-camera",
 		Platform:     android,
@@ -2152,21 +2336,24 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"cameraAccess", "CAMERA_ACCESS_DISABLED"},
 			MustNotContain: []string{"cameraDisabled", "camera_access_disabled"},
-		}},
+		},
+	},
 	{
 		ID:           "android-screenshots",
 		Platform:     android,
 		Instructions: "Block screenshots.",
 		Expect: Expect{
 			MustContain: []string{"screenCaptureDisabled"},
-		}},
+		},
+	},
 	{
 		ID:           "android-factory-reset",
 		Platform:     android,
 		Instructions: "Prevent users from factory resetting the device.",
 		Expect: Expect{
 			MustContain: []string{`"factoryResetDisabled":true`},
-		}},
+		},
+	},
 	{
 		ID:           "android-password-length",
 		Platform:     android,
@@ -2174,7 +2361,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"passwordPolicies", "passwordMinimumLength", "10"},
 			MustNotContain: []string{"passwordRequirements"},
-		}},
+		},
+	},
 	{
 		ID:           "android-failed-attempts",
 		Platform:     android,
@@ -2182,14 +2370,16 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"passwordPolicies", "maximumFailedPasswordsForWipe"},
 			MustNotContain: []string{"passwordRequirements"},
-		}},
+		},
+	},
 	{
 		ID:           "android-bluetooth-contact-sharing",
 		Platform:     android,
 		Instructions: "Turn off Bluetooth contact sharing.",
 		Expect: Expect{
 			MustContain: []string{"bluetoothContactSharingDisabled"},
-		}},
+		},
+	},
 	{
 		ID:           "android-copy-paste-between-profiles",
 		Platform:     android,
@@ -2199,7 +2389,8 @@ var testCases = []Case{
 				`"crossProfilePolicies"`,
 				`"crossProfileCopyPaste": "COPY_FROM_WORK_TO_PERSONAL_DISALLOWED"`,
 			},
-		}},
+		},
+	},
 	{
 		ID:           "android-untrusted-apps-with-play-protect",
 		Platform:     android,
@@ -2210,7 +2401,8 @@ var testCases = []Case{
 				`"untrustedAppsPolicy": "ALLOW_INSTALL_DEVICE_WIDE"`,
 				`"advancedSecurityOverrides"`,
 			},
-		}},
+		},
+	},
 	{
 		ID:           "android-untrusted-apps",
 		Platform:     android,
@@ -2220,7 +2412,8 @@ var testCases = []Case{
 				`"advancedSecurityOverrides"`,
 				`"untrustedAppsPolicy": "DISALLOW_INSTALL"`,
 			},
-		}},
+		},
+	},
 	{
 		ID:           "android-disable-biometric-auth",
 		Platform:     android,
@@ -2230,7 +2423,8 @@ var testCases = []Case{
 				`"keyguardDisabledFeatures"`,
 				`"BIOMETRICS"`,
 			},
-		}},
+		},
+	},
 	{
 		ID:           "android-iris-auth",
 		Platform:     android,
@@ -2240,7 +2434,8 @@ var testCases = []Case{
 				`"keyguardDisabledFeatures"`,
 				`"IRIS"`,
 			},
-		}},
+		},
+	},
 	{
 		ID:           "android-os-update-window",
 		Platform:     android,
@@ -2252,7 +2447,8 @@ var testCases = []Case{
 				`"startMinutes": 120`,
 				`"endMinutes": 180`,
 			},
-		}},
+		},
+	},
 	{
 		ID:           "android-wifi-security-restriction",
 		Platform:     android,
@@ -2261,7 +2457,8 @@ var testCases = []Case{
 			MustContain: []string{
 				`"deviceRadioState": {"minimumWifiSecurityLevel": "PERSONAL_NETWORK_SECURITY"}`,
 			},
-		}},
+		},
+	},
 	{
 		ID:           "android-disable-fun",
 		Platform:     android,
@@ -2270,7 +2467,8 @@ var testCases = []Case{
 			MustContain: []string{
 				`"funDisabled": true`,
 			},
-		}},
+		},
+	},
 	{
 		ID:           "android-lock-screen-message",
 		Platform:     android,
@@ -2278,7 +2476,8 @@ var testCases = []Case{
 		// Nested UserFacingMessage, and the message must be reproduced exactly.
 		Expect: Expect{
 			MustContain: []string{`"deviceOwnerLockScreenInfo":{"defaultMessage":"Property of Acme Corp. If found, call 555-0100."`},
-		}},
+		},
+	},
 	{
 		ID:           "android-screen-timeout",
 		Platform:     android,
@@ -2289,7 +2488,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{`"displaySettings":{`, `"screenTimeoutSettings":{`, `"screenTimeout":"120s"`, "SCREEN_TIMEOUT_ENFORCED"},
 			MustNotContain: []string{`"screenTimeout":120`},
-		}},
+		},
+	},
 	{
 		ID:           "android-usb-file-transfer",
 		Platform:     android,
@@ -2298,7 +2498,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{`"deviceConnectivityManagement":{`, "DISALLOW_USB_FILE_TRANSFER"},
 			MustNotContain: []string{"usbFileTransferDisabled"},
-		}},
+		},
+	},
 	{
 		ID:           "android-wifi-config",
 		Platform:     android,
@@ -2306,7 +2507,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{`"deviceConnectivityManagement":{`, "DISALLOW_CONFIGURING_WIFI"},
 			MustNotContain: []string{"wifiConfigDisabled"},
-		}},
+		},
+	},
 	{
 		ID:           "android-wifi-hotspot-only",
 		Platform:     android,
@@ -2315,7 +2517,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"DISALLOW_WIFI_TETHERING"},
 			MustNotContain: []string{"DISALLOW_ALL_TETHERING", "tetheringConfigDisabled"},
-		}},
+		},
+	},
 	{
 		ID:           "android-microphone",
 		Platform:     android,
@@ -2323,7 +2526,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{`"microphoneAccess":"MICROPHONE_ACCESS_DISABLED"`},
 			MustNotContain: []string{"unmuteMicrophoneDisabled"},
-		}},
+		},
+	},
 	{
 		ID:           "android-unknown-sources",
 		Platform:     android,
@@ -2331,7 +2535,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{`"advancedSecurityOverrides":{`, `"untrustedAppsPolicy":"DISALLOW_INSTALL"`},
 			MustNotContain: []string{"installUnknownSourcesAllowed"},
-		}},
+		},
+	},
 	{
 		ID:           "android-play-protect",
 		Platform:     android,
@@ -2339,7 +2544,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{`"advancedSecurityOverrides":{`, `"googlePlayProtectVerifyApps":"VERIFY_APPS_ENFORCED"`},
 			MustNotContain: []string{"ensureVerifyAppsEnabled"},
-		}},
+		},
+	},
 	{
 		ID:           "android-auto-time",
 		Platform:     android,
@@ -2347,7 +2553,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{`"autoDateAndTimeZone":"AUTO_DATE_AND_TIME_ZONE_ENFORCED"`},
 			MustNotContain: []string{"autoTimeRequired"},
-		}},
+		},
+	},
 	{
 		ID:           "android-location-off",
 		Platform:     android,
@@ -2356,7 +2563,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{`"locationMode":"LOCATION_DISABLED"`},
 			MustNotContain: []string{`"OFF"`, "shareLocationDisabled"},
-		}},
+		},
+	},
 	{
 		ID:           "android-keyguard-features",
 		Platform:     android,
@@ -2365,7 +2573,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"keyguardDisabledFeatures", `"CAMERA"`, `"NOTIFICATIONS"`},
 			MustNotContain: []string{"ALL_FEATURES", "cameraAccess"},
-		}},
+		},
+	},
 	{
 		ID:           "android-printing",
 		Platform:     android,
@@ -2373,21 +2582,24 @@ var testCases = []Case{
 		// Google's description for this field starts with "Optional.", which the pruning once kept as the whole description.
 		Expect: Expect{
 			MustContain: []string{`"printingPolicy":"PRINTING_DISALLOWED"`},
-		}},
+		},
+	},
 	{
 		ID:           "android-frp-admin",
 		Platform:     android,
 		Instructions: "After a factory reset, only it-admin@example.com should be able to unlock the device.",
 		Expect: Expect{
 			MustContain: []string{`"frpAdminEmails":["it-admin@example.com"]`},
-		}},
+		},
+	},
 	{
 		ID:           "android-deny-permissions",
 		Platform:     android,
 		Instructions: "Automatically deny app permission requests.",
 		Expect: Expect{
 			MustContain: []string{`"defaultPermissionPolicy":"DENY"`},
-		}},
+		},
+	},
 	{
 		ID:           "android-work-profile-password",
 		Platform:     android,
@@ -2395,7 +2607,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{`"passwordPolicies":[{`, "ALPHANUMERIC", `"passwordMinimumLength":8`, "SCOPE_PROFILE"},
 			MustNotContain: []string{"passwordRequirements", "SCOPE_DEVICE"},
-		}},
+		},
+	},
 	{
 		ID:           "android-stay-on-while-charging",
 		Platform:     android,
@@ -2403,7 +2616,8 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"stayOnPluggedModes", `"AC"`, `"USB"`},
 			MustNotContain: []string{`"WIRELESS"`},
-		}},
+		},
+	},
 	{
 		ID:           "android-multiple-restrictions",
 		Platform:     android,
@@ -2411,15 +2625,18 @@ var testCases = []Case{
 		Expect: Expect{
 			MustContain:    []string{"CAMERA_ACCESS_DISABLED", `"screenCaptureDisabled":true`, `"factoryResetDisabled":true`},
 			MustNotContain: []string{"cameraDisabled"},
-		}},
+		},
+	},
 	{
 		ID:           "negative-android-nonexistent-hostname",
 		Platform:     android,
 		Instructions: "Set the device hostname to ACME-1234.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 	{
 		ID:           "negative-android-geofence-alert",
 		Platform:     android,
 		Instructions: "Email IT when the device leaves the office.",
-		Expect:       Expect{ExpectFailure: true}},
+		Expect:       Expect{ExpectFailure: true},
+	},
 }

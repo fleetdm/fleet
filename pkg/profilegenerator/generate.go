@@ -239,7 +239,7 @@ func (g *Generator) generateWindows(ctx context.Context, instructions string) (*
 	generated.DeliveryNotes = joinNotes(append([]string{generated.DeliveryNotes}, withInstalls.DeliveryNotes...)...)
 	generated.DeliveryNotes = withChromeHomepageNote(generated.Profile, generated.DeliveryNotes)
 	generated.DeliveryNotes = joinNotes(generated.DeliveryNotes, windowsPasswordPolicyNote(generated.Profile, instructions), windowsHelloTenantNote(generated.Profile))
-	generated.DeliveryNotes = joinNotes(generated.DeliveryNotes, wallpaperNote(generated.Profile))
+	generated.DeliveryNotes = joinNotes(generated.DeliveryNotes, removableStorageNote(generated.Profile), wallpaperNote(generated.Profile))
 	generated.DeliveryNotes = joinNotes(append([]string{generated.DeliveryNotes}, accountLockoutNotes(generated.Profile)...)...)
 	// First, since it locks everyone out of the device rather than one account.
 	generated.DeliveryNotes = joinNotes(bitLockerRecoveryNote(generated.Profile), generated.DeliveryNotes)
