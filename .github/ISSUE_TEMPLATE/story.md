@@ -31,7 +31,6 @@ It is [planned and ready](https://fleetdm.com/handbook/company/development-group
 - [ ] Exposed, public API endpoint changes: TODO <!-- Specify changes in the "Which API endpoints to expose to the public internet?" guide as a PR to reference docs release branch following the guidelines in the handbook here: https://fleetdm.com/handbook/product-design#drafting File a :help-customers request and assign the SVP of Customer Success. Up to Customer Success to device if any changes to cloud environments is needed.  Put "No changes" if there are no changes necessary. -->
 - [ ] fleetdm.com changes: TODO <!-- Does this story include changes to fleetdm.com? (e.g. new API endpoints) If yes, create a blank subtask with the #g-website label, assign @eashaw, and add @eashaw and @lukeheath to the next design review meeting. fleetdm.com changes are up to @eashaw -->
 - [ ] GitOps mode UI changes: TODO <!-- Specify UI changes for read-only GitOps mode. Put "No changes" if there are no changes necessary. -->
-- [ ] GitOps generation changes: TODO <!-- Specify changes to results from the fleetctl generate-gitops command. Put "No changes" if there are no changes necessary. -->
 - [ ] Activity changes: TODO <!-- Specify the display name that will appear on the dashboard ("type" filter) and changes to the Audit log page in the contributor docs as a PR to reference docs release branch following the guidelines in the handbook here: https://fleetdm.com/handbook/product-design#drafting Put "No changes" if there are no changes necessary. -->
 - [ ] Permissions changes: TODO <!-- Specify changes in the permissions doc page here: https://fleetdm.com/docs/using-fleet/manage-access as a PR to the reference docs release branch. For each new or changed permission, also specify which roles have access by adding or updating role bubbles (e.g. ((Admin)), ((Maintainer)), ((GitOps)), ((Technician)), ((Observer+)), ((Observer))) in the REST API docs (https://fleetdm.com/docs/api/rest-api) in the same PR. Put "No changes" if there are no permissions changes. -->
 - [ ] Changes to paid features or tiers: TODO  <!-- Specify changes in pricing-features-table.yml as a PR to reference docs release branch. Specify "Fleet Free" and/or "Fleet Premium" if there are no changes to the pricing page necessary. -->
@@ -73,6 +72,9 @@ It is [planned and ready](https://fleetdm.com/handbook/company/development-group
 <!-- QA TO DO: replace the TODO with story-specific edge cases (invalid input, boundary conditions, missing config, deleted/modified related objects). -->
 - TODO
 
+#### Export to GitOps
+- [ ] Configure the feature in the UI, then [export Fleet to GitOps with the AI skill](https://fleetdm.com/guides/export-fleet-to-gitops-with-an-ai-agent). Confirm the exported `.yml` includes the feature's settings (compare with YAML changes in the Product section) and `fleetctl gitops --dry-run` shows no changes.
+
 <!-- 💡 Suggested checks below — un-comment any section that applies to this story, then fill it in.
 
 #### UI
@@ -86,10 +88,8 @@ It is [planned and ready](https://fleetdm.com/handbook/company/development-group
 - [ ] Verify error handling for invalid inputs where applicable
 - [ ] Verify that the new endpoints are available for granular API assignment during API-only user creation
 
-#### GitOps (generate + run)
-- [ ] Configure the feature through the UI and run `fleetctl generate-gitops`
-- [ ] Confirm the generated `.yml` includes the expected fields (compare with YAML changes in the Product section)
-- [ ] Modify the generated `.yml` and run `fleetctl gitops`
+#### GitOps
+- [ ] Modify the exported `.yml` and run `fleetctl gitops`
 - [ ] Confirm the configuration updates correctly in Fleet
 - [ ] Enable GitOps mode and verify the feature behaves correctly
 - [ ] Create a new fleet and apply the feature for the first time together with the fleet creation
