@@ -94,6 +94,7 @@ Your AI tool only sees the tools whose endpoints the user is allowed to call. To
 | `get_host_policies` | Gets a host's policy results | List hosts, Get host |
 | `get_host_users` | Lists a host's local user accounts | List hosts, Get host |
 | `get_labels` | Lists labels | List labels |
+| `get_os_versions` | Lists operating system versions with host counts | List fleets, List operating systems |
 | `get_osquery_schema` | Gets osquery table schemas | None |
 | `get_policies` | Lists policies with pass and fail counts | List fleets, List policies |
 | `get_policy_compliance` | Gets a policy's pass and fail counts | List fleets, Get policy |
