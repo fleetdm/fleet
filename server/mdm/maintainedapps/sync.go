@@ -219,6 +219,7 @@ func upsertMaintainedApps(ctx context.Context, appsList *AppsList, ds fleet.Data
 // FMAInstallerCache is an optional interface for looking up cached FMA installer
 // metadata from the database. When provided to Hydrate with a target version,
 // it allows skipping the remote manifest fetch if the version is already cached.
+// A script an admin edited comes back empty, because it isn't the manifest's.
 type FMAInstallerCache interface {
 	GetCachedFMAInstallerMetadata(ctx context.Context, teamID *uint, fmaID uint, version string) (*fleet.MaintainedApp, error)
 }
@@ -230,7 +231,8 @@ type FMAInstallerCache interface {
 // released latest an admin is pinning to in a single GitOps apply) can still be
 // hydrated and downloaded; if the requested version isn't currently published
 // either, it returns a "version not available" error. If no version is specified,
-// it fetches the latest from the remote manifest.
+// it fetches the latest from the remote manifest. A script an admin edited comes
+// back empty from the cache.
 func Hydrate(ctx context.Context, app *fleet.MaintainedApp, version string, teamID *uint, cache FMAInstallerCache) (*fleet.MaintainedApp, error) {
 	if version != "" && cache == nil {
 		return nil, ctxerr.New(ctx, "no fma version cache provided")

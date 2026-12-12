@@ -3574,8 +3574,9 @@ type Datastore interface {
 
 	// GetCachedFMAInstallerMetadata returns the cached metadata for a specific
 	// FMA installer version, including install/uninstall scripts, URL, SHA256,
-	// etc. Returns a NotFoundError if no cached installer exists for the given
-	// version.
+	// etc. A script an admin replaced comes back empty, because it isn't the
+	// manifest's. Returns a NotFoundError if no cached installer exists for the
+	// given version.
 	GetCachedFMAInstallerMetadata(ctx context.Context, teamID *uint, fmaID uint, version string) (*MaintainedApp, error)
 
 	InsertHostInHouseAppInstall(ctx context.Context, hostID uint, inHouseAppID, softwareTitleID uint, commandUUID string, opts HostSoftwareInstallOptions) error
