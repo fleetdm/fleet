@@ -181,4 +181,54 @@ describe("SelectReportModal", () => {
     await screen.findByText("Report 1");
     expect(screen.queryByText("create a report")).not.toBeInTheDocument();
   });
+
+  describe("reports that observers cannot run", () => {
+    const reports = [
+      { id: 1, name: "Observer report", observer_can_run: true },
+      { id: 2, name: "Technician report", observer_can_run: false },
+    ];
+
+    const renderWithFleetRole = (
+      role: "technician" | "observer",
+      fleetId: number
+    ) => {
+      mockServer.use(createReportsHandler(reports));
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: {
+          app: {
+            isOnlyObserver: true,
+            currentUser: createMockUser({
+              global_role: null,
+              fleets: [{ id: fleetId, name: "Workstations", role }],
+            }),
+          },
+        },
+      });
+
+      render(<SelectReportModal {...baseProps} isOnlyObserver />);
+    };
+
+    it("are listed for a technician on the host's fleet", async () => {
+      renderWithFleetRole("technician", baseProps.hostTeamId);
+
+      expect(await screen.findByText("Observer report")).toBeInTheDocument();
+      expect(screen.getByText("Technician report")).toBeInTheDocument();
+      expect(screen.queryByText("create a report")).not.toBeInTheDocument();
+    });
+
+    it("are hidden from a technician on a different fleet", async () => {
+      renderWithFleetRole("technician", baseProps.hostTeamId + 1);
+
+      expect(await screen.findByText("Observer report")).toBeInTheDocument();
+      expect(screen.queryByText("Technician report")).not.toBeInTheDocument();
+    });
+
+    it("are hidden from an observer on the host's fleet", async () => {
+      renderWithFleetRole("observer", baseProps.hostTeamId);
+
+      expect(await screen.findByText("Observer report")).toBeInTheDocument();
+      expect(screen.queryByText("Technician report")).not.toBeInTheDocument();
+    });
+  });
 });
