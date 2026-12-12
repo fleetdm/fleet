@@ -8,6 +8,9 @@ on:
   schedule:
     - cron: '47 0 * * *'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/scorecards-analysis.yml'
 
 # Declare least-privilege default permissions; the analysis job grants what it needs at the job level.
 permissions: {}
@@ -38,6 +41,7 @@ jobs:
       - name: "Run analysis"
         uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
         with:
+          repo_token: ${{ secrets.FLEET_GITHUB_TOKEN_MEMBERS_READ }}
           results_file: results.sarif
           results_format: sarif
           publish_results: true
