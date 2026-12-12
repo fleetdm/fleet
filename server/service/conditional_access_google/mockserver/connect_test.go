@@ -120,10 +120,10 @@ func TestConnectPendingExpires(t *testing.T) {
 	advance(2 * time.Second)
 	_, err = e.relay.ConnectionStatus(ctx, "https://fleet.example.com", conn.FleetServerSecret)
 	require.Equal(t, http.StatusNotFound, relayStatus(t, err))
-	require.Equal(t, cag.RelayErrorUnknownConnection, cag.RelayErrorCode(err))
+	require.Equal(t, cag.RelayErrorUnknownConnection, cag.RelayErrorCodeOf(err))
 	status, errCode := e.finish(t, conn.FleetServerSecret, customer, "a.b.c")
 	require.Equal(t, http.StatusNotFound, status)
-	require.Equal(t, cag.RelayErrorUnknownConnection, errCode)
+	require.Equal(t, "unknown_connection", errCode)
 	require.Empty(t, e.googleCalls(t), "an expired connection never reaches Google")
 
 	// The next start clears it out.
@@ -205,13 +205,18 @@ func TestConnectStartRefusesBadRequests(t *testing.T) {
 	for _, id := range []string{"", "02mock00", "CC0123456789012345678901234567890123", "C02moc", "my_customer", "C02-mock00", "c02mock00"} {
 		_, err := e.relay.StartConnection(t.Context(), "https://fleet.example.com", id)
 		require.Equal(t, http.StatusBadRequest, relayStatus(t, err), id)
-		require.Equal(t, cag.RelayErrorInvalidRequest, cag.RelayErrorCode(err), id)
+		require.Equal(t, cag.RelayErrorInvalidRequest, cag.RelayErrorCodeOf(err), id)
 	}
+	// A request without an Origin has its own code, as on fleetdm.com.
 	status, b := e.do(t, "POST", "/api/v1/google-conditional-access/connect", "", nil, map[string]string{"googleCustomerId": customer})
 	require.Equal(t, http.StatusBadRequest, status)
-	require.JSONEq(t, `{"error":"invalid_request"}`, string(b))
+	require.JSONEq(t, `{"error":"invalid_origin"}`, string(b))
 	require.Empty(t, e.mock.State().Pending)
 
+	// The old create route is gone.
+	status, _ = e.do(t, "POST", "/api/v1/google-conditional-access", "", map[string]string{"Origin": "https://fleet.example.com"},
+		map[string]string{"googleCustomerId": customer})
+	require.Equal(t, http.StatusNotFound, status)
 }
 
 func TestConnectFinishOneAttempt(t *testing.T) {

@@ -22,11 +22,9 @@ type recordedRequest struct {
 	body                       map[string]string
 }
 
-// newTestRelay returns the client itself, so its connection calls can be tested before
-// the Relay interface carries them.
-func newTestRelay(t *testing.T, status int, response string) (*relay, *[]recordedRequest) {
+func newTestRelay(t *testing.T, status int, response string) (Relay, *[]recordedRequest) {
 	uri, requests := newRecordingServer(t, status, response)
-	return NewRelay(uri, AllowHTTP()).(*relay), requests
+	return NewRelay(uri, AllowHTTP()), requests
 }
 
 func newRecordingServer(t *testing.T, status int, response string) (string, *[]recordedRequest) {
@@ -45,26 +43,6 @@ func newRecordingServer(t *testing.T, status int, response string) (string, *[]r
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL, &requests
-}
-
-func TestRegister(t *testing.T) {
-	p, requests := newTestRelay(t, http.StatusOK, `{"fleetServerSecret":"s3cret"}`)
-
-	resp, err := p.Register(t.Context(), origin, "C02cajzvg")
-	require.NoError(t, err)
-	require.Equal(t, &Registration{FleetServerSecret: "s3cret"}, resp)
-	require.Equal(t, []recordedRequest{{
-		method: http.MethodPost,
-		path:   "/api/v1/google-conditional-access",
-		origin: origin,
-		body:   map[string]string{"googleCustomerId": "C02cajzvg"},
-	}}, *requests)
-}
-
-func TestRegisterWithoutSecretFails(t *testing.T) {
-	p, _ := newTestRelay(t, http.StatusOK, `{}`)
-	_, err := p.Register(t.Context(), origin, "C02cajzvg")
-	require.ErrorContains(t, err, "fleetServerSecret")
 }
 
 func TestStartConnection(t *testing.T) {
@@ -130,7 +108,7 @@ func TestConnectionStatus(t *testing.T) {
 	p, _ := newTestRelay(t, http.StatusNotFound, `{"error":"unknown_connection"}`)
 	_, err := p.ConnectionStatus(t.Context(), origin, "s3cret")
 	require.True(t, fleet.IsNotFound(err), "%v", err)
-	require.Equal(t, RelayErrorUnknownConnection, RelayErrorCode(err))
+	require.Equal(t, RelayErrorUnknownConnection, RelayErrorCodeOf(err))
 
 	// A 404 that isn't the relay's own answer says nothing about the connection.
 	for _, response := range []string{"Not Found", `{"error":"invalid_request"}`} {
@@ -160,7 +138,7 @@ func TestConnectionCallsRequireSecret(t *testing.T) {
 func TestRelayErrorCodes(t *testing.T) {
 	p, _ := newTestRelay(t, http.StatusNotFound, `{"error":"unknown_connection"}`)
 	err := p.FinishConnection(t.Context(), origin, "C02cajzvg", "s3cret", "signed.request.here")
-	require.Equal(t, RelayErrorUnknownConnection, RelayErrorCode(err))
+	require.Equal(t, RelayErrorUnknownConnection, RelayErrorCodeOf(err))
 	se, ok := errors.AsType[*RelayStatusError](err)
 	require.True(t, ok, "%v", err)
 	require.Equal(t, http.StatusNotFound, se.StatusCode())
@@ -171,8 +149,8 @@ func TestRelayErrorCodes(t *testing.T) {
 	p, _ = newTestRelay(t, http.StatusBadGateway, "<html>proxy error</html>")
 	_, err = p.StartConnection(t.Context(), origin, "C02cajzvg")
 	require.Error(t, err)
-	require.Empty(t, RelayErrorCode(err))
-	require.Empty(t, RelayErrorCode(errors.New("not a relay error")))
+	require.Empty(t, RelayErrorCodeOf(err))
+	require.Empty(t, RelayErrorCodeOf(errors.New("not a relay error")))
 }
 
 func TestDeregister(t *testing.T) {
@@ -235,7 +213,7 @@ func TestRelayRequiresOriginAndValidURI(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
 	t.Cleanup(srv.Close)
 
-	p := NewRelay(srv.URL, AllowHTTP()).(*relay)
+	p := NewRelay(srv.URL, AllowHTTP())
 	_, err := p.StartConnection(t.Context(), "", "C02cajzvg")
 	require.ErrorContains(t, err, "missing origin")
 
@@ -266,7 +244,7 @@ func TestRelayDoesNotFollowRedirects(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	p := NewRelay(srv.URL, AllowHTTP()).(*relay)
+	p := NewRelay(srv.URL, AllowHTTP())
 	err := p.Deregister(t.Context(), origin, "C02cajzvg", "s3cret")
 	se, ok := errors.AsType[*RelayStatusError](err)
 	require.True(t, ok, err)
@@ -285,7 +263,7 @@ func TestRelayStopsOnCancel(t *testing.T) {
 	t.Cleanup(srv.Close)
 	t.Cleanup(func() { close(release) })
 
-	p := NewRelay(srv.URL, AllowHTTP()).(*relay)
+	p := NewRelay(srv.URL, AllowHTTP())
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()

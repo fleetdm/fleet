@@ -949,6 +949,37 @@ func testConditionalAccessGoogleSetIntegrationState(t *testing.T, ds *Datastore)
 	state, msg = getState()
 	require.Equal(t, fleet.ConditionalAccessGoogleStateDelegationFailed, state)
 	require.Equal(t, new("denied"), msg)
+
+	// Clearing the secret has the same guards.
+	failed := fleet.ConditionalAccessGoogleStateRegistrationFailed
+	for _, tc := range []struct {
+		secret string
+		from   fleet.ConditionalAccessGoogleState
+	}{
+		{secret: "old-secret", from: fleet.ConditionalAccessGoogleStateDelegationFailed},
+		{secret: "secret", from: fleet.ConditionalAccessGoogleStatePending},
+	} {
+		ok, err = ds.ClearGoogleConditionalAccessIntegrationSecret(ctx, tc.secret,
+			[]fleet.ConditionalAccessGoogleState{tc.from}, failed, new("dropped"))
+		require.NoError(t, err)
+		require.False(t, ok)
+		got, err := ds.GetGoogleConditionalAccessIntegration(ctx)
+		require.NoError(t, err)
+		require.Equal(t, "secret", got.ProxyServerSecret)
+		require.Equal(t, fleet.ConditionalAccessGoogleStateDelegationFailed, got.State)
+		require.Equal(t, new("denied"), got.ErrorMessage)
+	}
+
+	ok, err = ds.ClearGoogleConditionalAccessIntegrationSecret(ctx, "secret",
+		[]fleet.ConditionalAccessGoogleState{fleet.ConditionalAccessGoogleStatePending, fleet.ConditionalAccessGoogleStateDelegationFailed},
+		failed, new("dropped"))
+	require.NoError(t, err)
+	require.True(t, ok)
+	got, err := ds.GetGoogleConditionalAccessIntegration(ctx)
+	require.NoError(t, err)
+	require.Empty(t, got.ProxyServerSecret)
+	require.Equal(t, failed, got.State)
+	require.Equal(t, new("dropped"), got.ErrorMessage)
 }
 
 func testConditionalAccessGooglePurgeDeletedIntegration(t *testing.T, ds *Datastore) {

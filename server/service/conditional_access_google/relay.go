@@ -88,40 +88,18 @@ const (
 	ConnectionConnected ConnectionState = "connected"
 )
 
-// The error codes fleetdm.com answers the connection routes with.
+// RelayErrorCode is an error code fleetdm.com answers the connection routes with.
+type RelayErrorCode string
+
 const (
-	RelayErrorInvalidRequest    = "invalid_request"
-	RelayErrorInvalidOrigin     = "invalid_origin"
-	RelayErrorUnknownConnection = "unknown_connection"
-	RelayErrorAlreadyConnected  = "already_connected"
-	RelayErrorProofInvalid      = "proof_invalid"
-	RelayErrorProofRefused      = "proof_refused"
-	RelayErrorGoogleUnavailable = "google_unavailable"
+	RelayErrorInvalidRequest    RelayErrorCode = "invalid_request"
+	RelayErrorInvalidOrigin     RelayErrorCode = "invalid_origin"
+	RelayErrorUnknownConnection RelayErrorCode = "unknown_connection"
+	RelayErrorAlreadyConnected  RelayErrorCode = "already_connected"
+	RelayErrorProofInvalid      RelayErrorCode = "proof_invalid"
+	RelayErrorProofRefused      RelayErrorCode = "proof_refused"
+	RelayErrorGoogleUnavailable RelayErrorCode = "google_unavailable"
 )
-
-type registerRequest struct {
-	CustomerID string `json:"googleCustomerId"`
-}
-
-// Registration holds the per-server secret.
-type Registration struct {
-	FleetServerSecret string `json:"fleetServerSecret"`
-}
-
-func (r *relay) Register(ctx context.Context, serverURL, customerID string) (*Registration, error) {
-	var resp Registration
-	// Errors carry only fleetdm.com's answer: the caller names the operation.
-	if err := r.send(ctx, relayCall{
-		method: http.MethodPost, path: registrationPath, serverURL: serverURL,
-		body: registerRequest{CustomerID: customerID},
-	}, &resp); err != nil {
-		return nil, err
-	}
-	if resp.FleetServerSecret == "" {
-		return nil, errors.New("empty fleetServerSecret in response")
-	}
-	return &resp, nil
-}
 
 type startConnectionRequest struct {
 	CustomerID string `json:"googleCustomerId"`
@@ -194,13 +172,25 @@ func (r *relay) ConnectionStatus(ctx context.Context, serverURL, secret string) 
 	return "", fmt.Errorf("unexpected status %q in response", resp.Status)
 }
 
-// RelayErrorCode returns fleetdm.com's error code, or "" when err isn't an answer that
+// RelayErrorCodeOf returns fleetdm.com's error code, or "" when err isn't an answer that
 // carries one.
-func RelayErrorCode(err error) string {
+func RelayErrorCodeOf(err error) RelayErrorCode {
 	if se, ok := errors.AsType[*RelayStatusError](err); ok {
 		return se.ErrorCode
 	}
 	return ""
+}
+
+// RelayRefused reports whether err is one of the codes fleetdm.com refuses a connection
+// with. Any other failure, including a code this server doesn't know, leaves open whether
+// fleetdm.com completed the connection.
+func RelayRefused(err error) bool {
+	switch RelayErrorCodeOf(err) {
+	case RelayErrorInvalidRequest, RelayErrorInvalidOrigin, RelayErrorUnknownConnection, RelayErrorAlreadyConnected,
+		RelayErrorProofInvalid, RelayErrorProofRefused:
+		return true
+	}
+	return false
 }
 
 type deregisterRequest struct {
@@ -278,7 +268,7 @@ func (r *relay) send(ctx context.Context, call relayCall, response any) error {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, str.MaxErrorResponseBytes+1))
 		var answer struct {
-			Error string `json:"error"`
+			Error RelayErrorCode `json:"error"`
 		}
 		_ = json.Unmarshal(bodyBytes, &answer)
 		return &RelayStatusError{
@@ -311,12 +301,12 @@ func (r *relay) send(ctx context.Context, call relayCall, response any) error {
 type RelayStatusError struct {
 	Code    int
 	RespErr string
-	// ErrorCode is the "error" field of a JSON body, one of the RelayError codes.
-	ErrorCode string
+	// ErrorCode is the "error" field of a JSON body.
+	ErrorCode RelayErrorCode
 }
 
 func (e *RelayStatusError) Error() string {
-	if detail := cmp.Or(e.ErrorCode, e.RespErr); detail != "" {
+	if detail := cmp.Or(string(e.ErrorCode), e.RespErr); detail != "" {
 		return fmt.Sprintf("%d: %s", e.Code, detail)
 	}
 	return fmt.Sprintf("%d", e.Code)
