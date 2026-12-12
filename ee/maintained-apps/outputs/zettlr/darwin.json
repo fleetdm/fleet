@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.11.0",
+      "version": "4.11.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.zettlr.app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.zettlr.app' AND version_compare(bundle_short_version, '4.11.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.zettlr.app' AND version_compare(bundle_short_version, '4.11.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.zettlr.app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/Zettlr/Zettlr/releases/download/v4.11.0/Zettlr-4.11.0-arm64.dmg",
+      "installer_url": "https://github.com/Zettlr/Zettlr/releases/download/v4.11.1/Zettlr-4.11.1-arm64.dmg",
       "install_script_ref": "decf8910",
       "uninstall_script_ref": "269256ec",
-      "sha256": "68e57c3dcb8275b175ac1b67f7d94945c84e0a7c4da6e1ab6b6e8fcd64458793",
+      "sha256": "279f9f690f676e95a655078f549af779a6e1cf26a5deac0dbd944b9886990b48",
       "default_categories": [
         "Productivity"
       ]

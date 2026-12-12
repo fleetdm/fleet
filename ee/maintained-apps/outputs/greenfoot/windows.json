@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.9.0",
+      "version": "4.0.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Greenfoot' AND publisher = 'Greenfoot Team';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Greenfoot' AND publisher = 'Greenfoot Team' AND version_compare(version, '3.9.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Greenfoot' AND publisher = 'Greenfoot Team' AND version_compare(version, '4.0.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('greenfoot.exe','java.exe','javaw.exe') AND LOWER(path) LIKE '%\\greenfoot\\%');"
       },
-      "installer_url": "https://www.greenfoot.org/download/files/Greenfoot-windows-390.msi",
+      "installer_url": "https://github.com/k-pet-group/BlueJ-Greenfoot/releases/download/GREENFOOT-RELEASE-4.0.0/Greenfoot-windows-4.0.0.msi",
       "install_script_ref": "822f00c8",
       "uninstall_script_ref": "890b19cf",
-      "sha256": "601b7132cc84081c9ba87e46eaffba4d55af3efc1cd71815917007f8b9c6b203",
+      "sha256": "6416d5397b5403313e1d2f027e463c497d7fa1bbe5041c15b5adf0ff7136522e",
       "default_categories": [
         "Developer tools"
       ],

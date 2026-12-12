@@ -6,6 +6,7 @@ import Package from "./Package";
 import AdobeCreativeCloud from "./png/AdobeCreativeCloud.png";
 import CodexApp from "./png/CodexApp.png";
 import KensingtonKonnect from "./png/KensingtonKonnect.png";
+import Lightshot from "./png/Lightshot.png";
 import Minikube from "./png/Minikube.png";
 import StylusLabsWrite from "./png/StylusLabsWrite.png";
 import Zoom from "./Zoom";
@@ -104,6 +105,18 @@ describe("getMatchedSoftwareIcon", () => {
       expect(
         getMatchedSoftwareIcon({ name: "write", source: "npm_packages" })
       ).not.toBe(StylusLabsWrite);
+    });
+
+    it("matches Lightshot's versioned Windows inventory name", () => {
+      expect(
+        getMatchedSoftwareIcon({
+          name: "Lightshot-5.5.0.7",
+          source: "programs",
+        })
+      ).toBe(Lightshot);
+      expect(
+        getMatchedSoftwareIcon({ name: "Lightshot", source: "programs" })
+      ).toBe(Lightshot);
     });
 
     it("matches Kensington Konnect's trademarked DisplayName", () => {
