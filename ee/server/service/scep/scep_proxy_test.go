@@ -1086,7 +1086,37 @@ func TestValidateIdentifier(t *testing.T) {
 		identifier := makeIdentifier("host-uuid", "g1", "custom_scep_proxy", "test-challenge")
 		_, err := svc.validateIdentifier(ctx, identifier, false)
 		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unknown identifier in URL path")
+	})
+
+	t.Run("Android certificate template datastore error", func(t *testing.T) {
+		ds := new(mock.DataStore)
+		ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+			return &fleet.GroupedCertificateAuthorities{}, nil
+		}
+		ds.GetCertificateTemplateForHostFunc = func(ctx context.Context, hostUUID string, certificateTemplateID uint) (*fleet.CertificateTemplateForHost, error) {
+			return nil, errors.New("db down")
+		}
+		svc := newTestService(ds)
+
+		identifier := makeIdentifier("host-uuid", "g1", "custom_scep_proxy", "test-challenge")
+		_, err := svc.validateIdentifier(ctx, identifier, false)
+		require.Error(t, err)
 		assert.Contains(t, err.Error(), "getting Android certificate template")
+		_, isBadRequest := err.(*scepserver.BadRequestError)
+		assert.False(t, isBadRequest)
+	})
+
+	t.Run("malformed identifier escape", func(t *testing.T) {
+		ds := new(mock.DataStore)
+		ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+			return &fleet.GroupedCertificateAuthorities{}, nil
+		}
+		svc := newTestService(ds)
+
+		_, err := svc.validateIdentifier(ctx, "host%zz,g1,x,x", false)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unknown identifier in URL path")
 	})
 
 	t.Run("Android status not pending", func(t *testing.T) {
