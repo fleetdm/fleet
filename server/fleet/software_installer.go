@@ -859,6 +859,10 @@ type UpdateSoftwareInstallerPayload struct {
 	CategoryIDs     []uint
 	// DisplayName is an end-user friendly name.
 	DisplayName *string
+	// KeepPolicyAutomationAttempts, when true, leaves the attempt numbers of policy automation
+	// installs untouched. Set it when the edit only changes presentation metadata (display name,
+	// categories) and not what gets installed.
+	KeepPolicyAutomationAttempts bool
 	// Pins a Fleet-maintained app to a specific or major version
 	PinnedVersion *string
 	// Configuration is the in-house app's managed app configuration as raw XML bytes (iOS / iPadOS only). nil means leave unchanged; explicit empty means clear.
