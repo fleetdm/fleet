@@ -38,7 +38,7 @@ set -euo pipefail
 
 WINDOWS_X64_RUNNER="windows-latest"
 WINDOWS_ARM64_RUNNER="windows-11-arm"
-DARWIN_RUNNER="macos-latest"
+DARWIN_RUNNER="xcode-27"
 
 REPO_ROOT="${GITHUB_WORKSPACE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 WINGET_INPUTS_DIR="${REPO_ROOT}/ee/maintained-apps/inputs/winget"
