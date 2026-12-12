@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql/driver"
@@ -12,6 +15,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1562,9 +1566,59 @@ func TestUseS3DevConfig(t *testing.T) {
 	})
 }
 
+func TestGetTLSConfigNegotiatesHybridPQ(t *testing.T) {
+	t.Parallel()
+	for _, profile := range []string{config.TLSProfileModern, config.TLSProfileIntermediate} {
+		t.Run(profile, func(t *testing.T) {
+			// Clients that offer the hybrid group get it.
+			require.Equal(t, tls.X25519MLKEM768, negotiatedCurve(t, getTLSConfig(profile), nil))
+			// Classical-only clients still connect.
+			require.Equal(t, tls.X25519, negotiatedCurve(t, getTLSConfig(profile), []tls.CurveID{tls.X25519}))
+			require.Equal(t, tls.CurveP256, negotiatedCurve(t, getTLSConfig(profile), []tls.CurveID{tls.CurveP256}))
+		})
+	}
+}
+
+// negotiatedCurve runs a TLS handshake against serverCfg over loopback and
+// returns the key exchange group the two sides agreed on.
+func negotiatedCurve(t *testing.T, serverCfg *tls.Config, clientCurves []tls.CurveID) tls.CurveID {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		DNSNames:     []string{"localhost"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	require.NoError(t, err)
+	serverCfg.Certificates = []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: priv}}
+
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", serverCfg)
+	require.NoError(t, err)
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_ = c.(*tls.Conn).Handshake()
+	}()
+
+	conn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{
+		InsecureSkipVerify: true, //nolint:gosec // self-signed test certificate
+		CurvePreferences:   clientCurves,
+	})
+	require.NoError(t, err)
+	defer conn.Close()
+	return conn.ConnectionState().CurveID
+}
+
 func TestGetTLSConfig(t *testing.T) {
 	t.Parallel()
-	expectedCurves := []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384}
+	expectedCurves := []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256, tls.CurveP384}
 
 	t.Run("modern", func(t *testing.T) {
 		cfg := getTLSConfig(config.TLSProfileModern)
