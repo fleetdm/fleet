@@ -818,6 +818,32 @@ SELECT package, MAX(atime) AS last_opened_at
 		GROUP BY package
 ```
 
+## software_deb_python_metadata
+
+- Description: Identifies Debian packages that own Python distribution metadata so that Fleet can deduplicate its software inventory by installation path.
+
+- Platforms: ubuntu, debian
+
+- Discovery query:
+```sql
+SELECT 1 FROM osquery_registry WHERE active = true AND registry = 'table' AND name = 'deb_package_files'
+```
+
+- Query:
+```sql
+WITH installed AS MATERIALIZED (
+			SELECT name, arch FROM deb_packages WHERE status LIKE '% ok installed'
+		), manifests AS (
+			SELECT name, name AS id FROM installed
+			UNION ALL
+			SELECT name, name || ':' || arch AS id FROM installed
+		)
+		SELECT m.name AS package, f.path
+		FROM manifests m CROSS JOIN deb_package_files f
+		WHERE f.package = m.id
+		  AND (f.path GLOB '*.dist-info/METADATA' OR f.path GLOB '*.egg-info/PKG-INFO')
+```
+
 ## software_go_binaries
 
 - Platforms: linux, ubuntu, zorin, debian, parrot, rhel, centos, sles, kali, gentoo, amzn, pop, arch, linuxmint, void, nixos, endeavouros, manjaro, manjaro-arm, opensuse-leap, opensuse-tumbleweed, tuxedo, neon, archarm, flatcar, coreos, cachyos, omarchy, amd-ryzen-ai-developer-platform, chainguard, darwin, windows
