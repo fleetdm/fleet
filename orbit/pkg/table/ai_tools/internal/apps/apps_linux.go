@@ -12,6 +12,12 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/homes"
 )
 
+// System-wide app locations; variables so a test can scan a home in isolation.
+var (
+	systemDesktopDirs  = []string{"/usr/share/applications", "/usr/local/share/applications"}
+	systemAppImageDirs = []string{"/opt"}
+)
+
 func scanApps(homesList []homes.Home) []App {
 	seen := map[string]struct{}{}
 	var out []App
@@ -42,10 +48,48 @@ func scanApps(homesList []homes.Home) []App {
 		}
 	}
 
-	scanDir("/usr/share/applications", "system")
-	scanDir("/usr/local/share/applications", "system")
+	for _, d := range systemDesktopDirs {
+		scanDir(d, "system")
+	}
 	for _, h := range homesList {
 		scanDir(filepath.Join(h.Dir, ".local", "share", "applications"), "user")
+	}
+
+	// An AppImage is one self-contained file the user downloads and runs; it
+	// registers no .desktop entry unless a separate launcher integrates it.
+	// Cursor ships this way.
+	scanAppImages := func(dir, scope string) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			if !e.Type().IsRegular() || !strings.HasSuffix(strings.ToLower(e.Name()), ".appimage") {
+				continue
+			}
+			ka, ok := matchKnown(e.Name())
+			if _, dup := seen[ka.name]; !ok || dup {
+				continue
+			}
+			seen[ka.name] = struct{}{}
+			p := filepath.Join(dir, e.Name())
+			out = append(out, App{
+				Name:           ka.name,
+				DisplayName:    strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())),
+				Path:           p,
+				PlatformSource: "desktop-file",
+				Scope:          scope,
+				execPath:       p,
+			})
+		}
+	}
+	for _, d := range systemAppImageDirs {
+		scanAppImages(d, "system")
+	}
+	for _, h := range homesList {
+		for _, d := range appImageDirs {
+			scanAppImages(filepath.Join(h.Dir, d), "user")
+		}
 	}
 
 	// Ollama commonly installs as a service binary with no .desktop entry.
@@ -58,6 +102,9 @@ func scanApps(homesList []homes.Home) []App {
 	}
 	return out
 }
+
+// appImageDirs are where a user keeps downloaded AppImages, relative to home.
+var appImageDirs = []string{"Applications", "AppImages", ".local/bin", "Desktop", "Downloads"}
 
 func parseDesktop(path string) (name, exec string) {
 	b, err := fsutil.ReadFileBounded(path)
