@@ -293,13 +293,17 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 
 // CheckProfileIsNotSigned checks if the provided profile data is a signed profile.
 // If it is signed, it returns a BadRequestError indicating that signed profiles
-// are not allowed. If the profile is not signed, it returns nil.
+// are not allowed. If it is not signed but doesn't start with an XML declaration,
+// it returns a BadRequestError saying so. Otherwise, it returns nil.
 func CheckProfileIsNotSigned(data []byte) error {
 	mc := mobileconfig.Mobileconfig(data)
 	if mc.IsSignedProfile() {
 		return &fleet.BadRequestError{
 			Message: "Couldn't add. Configuration profiles can't be signed. Fleet will sign the profile for you. Learn more: https://fleetdm.com/learn-more-about/unsigning-configuration-profiles",
 		}
+	}
+	if !mc.HasXMLDeclaration() {
+		return &fleet.BadRequestError{Message: "Couldn't add. " + mobileconfig.NoXMLDeclarationErrMsg}
 	}
 	return nil
 }
