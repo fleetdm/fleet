@@ -492,6 +492,25 @@ func testLabelsListHostsInLabel(t *testing.T, db *Datastore) {
 	hosts = listHostsInLabelCheckCount(t, db, filter, l1.ID, fleet.HostListOptions{OrderKey: "agent", OrderDirection: fleet.OrderDescending}, 3)
 	require.Equal(t, []uint{h1.ID, h3.ID, h2.ID}, hostIDs(hosts))
 
+	// Regression: ordering a label's hosts by device_mapping made the count
+	// ORDER BY COALESCE(dm.device_mapping, 'null') without joining dm, so
+	// CountHostsInLabel errored while ListHostsInLabel (which adds the dm join
+	// when DeviceMapping is set) worked. The count must add the same join.
+	err = db.ReplaceHostDeviceMapping(ctx, h1.ID, []*fleet.HostDeviceMapping{
+		{HostID: h1.ID, Email: "zed@example.com", Source: fleet.DeviceMappingGoogleChromeProfiles},
+	}, fleet.DeviceMappingGoogleChromeProfiles)
+	require.NoError(t, err)
+
+	listHostsInLabelCheckCount(t, db, filter, l1.ID, fleet.HostListOptions{
+		DeviceMapping: true,
+		OrderKey:      "device_mapping",
+	}, 3)
+	listHostsInLabelCheckCount(t, db, filter, l1.ID, fleet.HostListOptions{
+		DeviceMapping:  true,
+		OrderKey:       "device_mapping",
+		OrderDirection: fleet.OrderDescending,
+	}, 3)
+
 	// Test team label filtering
 	team1, err := db.NewTeam(context.Background(), &fleet.Team{Name: "team1_listhosts"})
 	require.NoError(t, err)
