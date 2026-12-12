@@ -13,7 +13,8 @@ Quick reminders (full detail in the README):
 - History is slowly-changing-dimension type-2, with host-sets stored as roaring
   bitmaps: accumulate datasets in `host_scd_data`; snapshot datasets store each
   distinct set once in `host_scd_sets`, named by `host_scd_refs` rows, and still
-  read their `host_scd_data` rows written before those tables existed. Work in op
+  read their `host_scd_data` rows written before those tables existed until the
+  collection converts them (`ConvertOldSCDRows`). Work in op
   form (`*roaring.Bitmap`); only cross the storage boundary via `BitmapToBlob` /
   `DecodeBitmap`.
 - Mind the **nil vs empty-slice** semantics on `HostFilter.TeamIDs` and

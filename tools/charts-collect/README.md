@@ -50,7 +50,8 @@ Render `fromService`):
 - The CVE rows go to `host_scd_data`, where the server kept them before it
   stored each distinct host set once (`host_scd_sets`, `host_scd_refs`). The
   server reads them as history, closes the open ones each time it collects,
-  and then charts only the CVEs it collected itself. Use this tool's CVE data
+  then converts them into its own tables up to where its rows start and
+  deletes them, and charts only the CVEs it collected itself. Use this tool's CVE data
   on a database no Fleet server collects CVE data into.
 - The CVE rows cover every vulnerable CVE the API reports on a host. The
   in-server collector records only the CVEs of tracked software and operating

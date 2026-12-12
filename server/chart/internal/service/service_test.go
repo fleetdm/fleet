@@ -109,6 +109,7 @@ type mockDatastore struct {
 	deleteAllForDatasetFn   func(ctx context.Context, dataset string, batchSize int) error
 	hostIDsInFleetsFn       func(ctx context.Context, fleetIDs []uint) ([]uint, error)
 	applyScrubMaskFn        func(ctx context.Context, dataset string, mask *roaring.Bitmap, batchSize int) error
+	convertOldSCDRowsFn     func(ctx context.Context, dataset string, oldest time.Time) error
 }
 
 func (m *mockDatastore) FindOnlineHostIDs(ctx context.Context, now time.Time, disabledFleetIDs []uint) ([]uint, error) {
@@ -173,6 +174,13 @@ func (m *mockDatastore) GetSCDSnapshotAt(ctx context.Context, dataset string, re
 		return m.getSCDSnapshotAtFunc(ctx, dataset, read, filterMask, entityIDs)
 	}
 	return 0, nil
+}
+
+func (m *mockDatastore) ConvertOldSCDRows(ctx context.Context, dataset string, oldest time.Time) error {
+	if m.convertOldSCDRowsFn != nil {
+		return m.convertOldSCDRowsFn(ctx, dataset, oldest)
+	}
+	return nil
 }
 
 func (m *mockDatastore) GetHostIDsForFilter(ctx context.Context, hostFilter *types.HostFilter) ([]uint, error) {
@@ -1400,6 +1408,69 @@ func TestCollectDatasetsCVEEmptyTracked(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ds.recordBucketDataInvoked, "RecordBucketData must run on empty tracked set to close stale rows")
 	assert.Empty(t, gotBitmaps)
+}
+
+func TestCollectDatasetsConvertsOldRows(t *testing.T) {
+	now := time.Date(2026, 4, 8, 14, 37, 0, 0, time.UTC)
+	newSvc := func() (*Service, *mockDatastore) {
+		ds := &mockDatastore{}
+		svc := NewService(&mockAuthorizer{}, ds, globalViewer(), nil, nil)
+		svc.RegisterDataset(&chart.UptimeDataset{})
+		svc.RegisterDataset(&chart.CVEDataset{})
+		ds.findOnlineHostIDsFn = func(_ context.Context, _ time.Time, _ []uint) ([]uint, error) {
+			return []uint{1}, nil
+		}
+		return svc, ds
+	}
+
+	t.Run("after a snapshot dataset's collection", func(t *testing.T) {
+		svc, ds := newSvc()
+		var collected bool
+		ds.recordBucketDataFn = func(_ context.Context, dataset string, _ time.Time, _ time.Duration, _ api.SampleStrategy, _ map[string]*roaring.Bitmap) error {
+			if dataset == api.MetricCVE {
+				collected = true
+			}
+			return nil
+		}
+		var calls []string
+		ds.convertOldSCDRowsFn = func(_ context.Context, dataset string, oldest time.Time) error {
+			require.True(t, collected, "the conversion runs after the collection")
+			calls = append(calls, dataset)
+			assert.Equal(t, now.AddDate(0, 0, -chartMaxDays), oldest)
+			return nil
+		}
+
+		require.NoError(t, svc.CollectDatasets(t.Context(), now, nil))
+		assert.Equal(t, []string{api.MetricCVE}, calls)
+	})
+
+	t.Run("not after a failed collection", func(t *testing.T) {
+		svc, ds := newSvc()
+		ds.collectibleCVEsFn = func(_ context.Context) ([]string, error) {
+			return nil, errors.New("boom")
+		}
+		ds.convertOldSCDRowsFn = func(_ context.Context, _ string, _ time.Time) error {
+			t.Fatal("ConvertOldSCDRows must not run after a failed collection")
+			return nil
+		}
+
+		require.NoError(t, svc.CollectDatasets(t.Context(), now, nil))
+	})
+
+	t.Run("a failed conversion does not stop the other datasets", func(t *testing.T) {
+		svc, ds := newSvc()
+		var recorded []string
+		ds.recordBucketDataFn = func(_ context.Context, dataset string, _ time.Time, _ time.Duration, _ api.SampleStrategy, _ map[string]*roaring.Bitmap) error {
+			recorded = append(recorded, dataset)
+			return nil
+		}
+		ds.convertOldSCDRowsFn = func(_ context.Context, _ string, _ time.Time) error {
+			return errors.New("boom")
+		}
+
+		require.NoError(t, svc.CollectDatasets(t.Context(), now, nil))
+		assert.ElementsMatch(t, []string{"uptime", api.MetricCVE}, recorded)
+	})
 }
 
 // TestCollectDatasetsForwardsScope verifies the scope resolver wiring:
