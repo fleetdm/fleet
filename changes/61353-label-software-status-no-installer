@@ -1,0 +1,1 @@
+- Fixed `GET /hosts/count`, `GET /hosts/report`, and `GET /labels/{id}/hosts` returning 404 instead of 0 hosts when filtering by `label_id` together with `software_title_id` and `software_status` for a software title with no installer or App Store app in the fleet.
