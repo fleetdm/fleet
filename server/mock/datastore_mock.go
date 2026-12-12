@@ -1052,6 +1052,8 @@ type GetHostMDMProfilesRetryCountsFunc func(ctx context.Context, host *fleet.Hos
 
 type GetHostMDMProfileRetryCountByCommandUUIDFunc func(ctx context.Context, host *fleet.Host, cmdUUID string) (fleet.HostMDMProfileRetryCount, error)
 
+type RetryHostMDMAppleProfileByCommandUUIDFunc func(ctx context.Context, hostUUID string, cmdUUID string) error
+
 type SetOrUpdateHostOrbitInfoFunc func(ctx context.Context, hostID uint, version string, desktopVersion sql.NullString, scriptsEnabled sql.NullBool) error
 
 type GetHostOrbitInfoFunc func(ctx context.Context, hostID uint) (*fleet.HostOrbitInfo, error)
@@ -4226,6 +4228,9 @@ type DataStore struct {
 
 	GetHostMDMProfileRetryCountByCommandUUIDFunc        GetHostMDMProfileRetryCountByCommandUUIDFunc
 	GetHostMDMProfileRetryCountByCommandUUIDFuncInvoked bool
+
+	RetryHostMDMAppleProfileByCommandUUIDFunc        RetryHostMDMAppleProfileByCommandUUIDFunc
+	RetryHostMDMAppleProfileByCommandUUIDFuncInvoked bool
 
 	SetOrUpdateHostOrbitInfoFunc        SetOrUpdateHostOrbitInfoFunc
 	SetOrUpdateHostOrbitInfoFuncInvoked bool
@@ -10274,6 +10279,13 @@ func (s *DataStore) GetHostMDMProfileRetryCountByCommandUUID(ctx context.Context
 	s.GetHostMDMProfileRetryCountByCommandUUIDFuncInvoked = true
 	s.mu.Unlock()
 	return s.GetHostMDMProfileRetryCountByCommandUUIDFunc(ctx, host, cmdUUID)
+}
+
+func (s *DataStore) RetryHostMDMAppleProfileByCommandUUID(ctx context.Context, hostUUID string, cmdUUID string) error {
+	s.mu.Lock()
+	s.RetryHostMDMAppleProfileByCommandUUIDFuncInvoked = true
+	s.mu.Unlock()
+	return s.RetryHostMDMAppleProfileByCommandUUIDFunc(ctx, hostUUID, cmdUUID)
 }
 
 func (s *DataStore) SetOrUpdateHostOrbitInfo(ctx context.Context, hostID uint, version string, desktopVersion sql.NullString, scriptsEnabled sql.NullBool) error {
