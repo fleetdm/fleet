@@ -689,10 +689,10 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 			view.URL, status = cfg.SignInURL, statusSignIn
 		}
 		if err := r.writeViewConfig(view); err != nil {
-			return err
+			return errors.Join(err, r.keepBrokerWithoutViewConfig())
 		}
 		if err := r.writeSignInState(SignInState{Phase: PhaseSignIn, Status: status}); err != nil {
-			return err
+			return errors.Join(err, r.keepBroker())
 		}
 		return r.keepBroker()
 	case cfg.Status == fleet.WindowsZeroTouchCompleted || cfg.Status == fleet.WindowsZeroTouchFailed:
@@ -773,7 +773,7 @@ func (r *Runner) setup(now time.Time) error {
 		log.Error().Err(err).Msg("windows zero-touch: write setup page")
 	}
 	if err := r.writeSignInState(SignInState{Phase: PhaseSetup, Status: statusSetup, FullName: r.state.FullName}); err != nil {
-		return err
+		return errors.Join(err, r.keepBroker())
 	}
 	if err := r.keepBroker(); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: show setup progress")
@@ -1045,7 +1045,7 @@ func (r *Runner) removeComponents() error {
 	if err := r.writeSignInState(doneSignInState(r.state)); err != nil {
 		errs = append(errs, err)
 	}
-	// Both hold the view account's profile, which is deleted below.
+	// Both hold the view account's profile, which is deleted with the leftovers.
 	for _, p := range []Process{r.broker, r.prewarm} {
 		if p == nil {
 			continue
@@ -1064,19 +1064,19 @@ func (r *Runner) removeComponents() error {
 	} else {
 		r.providerInstalled = false
 	}
-	if err := r.sys.DeleteViewAccount(); err != nil {
-		errs = append(errs, fmt.Errorf("delete view account: %w", err))
-	}
 	if err := os.Remove(filepath.Join(r.dir, BreakOutFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		errs = append(errs, fmt.Errorf("remove break-out file: %w", err))
 	}
 	return errors.Join(errs...)
 }
 
-// removeLeftovers deletes the files the sign-in screen no longer needs. sign-in.json stays: a LogonUI that still has the
-// credential provider loaded reads it until the next restart.
+// removeLeftovers deletes what the sign-in screen no longer needs. sign-in.json stays: a LogonUI that still has the credential
+// provider loaded reads it until the next restart. The view account goes here: Windows can keep its profile busy a while.
 func (r *Runner) removeLeftovers() error {
 	var errs []error
+	if err := r.sys.DeleteViewAccount(); err != nil {
+		errs = append(errs, fmt.Errorf("delete view account: %w", err))
+	}
 	if err := os.RemoveAll(filepath.Join(r.dir, ViewDir)); err != nil {
 		errs = append(errs, fmt.Errorf("remove view directory: %w", err))
 	}
@@ -1089,6 +1089,16 @@ func (r *Runner) removeLeftovers() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// keepBrokerWithoutViewConfig keeps Ctrl+Shift+X working when the view's configuration can't be written. Without one the view
+// shows the waiting page, while a file left from before could show a sign-in link this step withholds: the broker only starts
+// once it's gone.
+func (r *Runner) keepBrokerWithoutViewConfig() error {
+	if err := os.Remove(filepath.Join(r.dir, ViewDir, ViewConfigFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove the view configuration: %w", err)
+	}
+	return r.keepBroker()
 }
 
 func (r *Runner) breakOutRequested() bool {

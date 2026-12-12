@@ -47,6 +47,7 @@ const (
 	// maxLockScreenLifts bounds the Ctrl presses on the password step: one that failed is tried again, a few times.
 	maxLockScreenLifts = 5
 	prewarmTimeout     = 4 * time.Minute
+	viewExitWait       = 5 * time.Second
 	maxViewLogSize     = 1 << 20
 
 	// A view that keeps failing is started again after a growing delay, while the broker keeps listening for Ctrl+Shift+X.
@@ -79,10 +80,12 @@ func RunBroker(opts BrokerOptions) error {
 	defer unlock()
 
 	if opts.Prewarm {
-		// The prewarm holds the lock, so it listens for Ctrl+Shift+X too: the sign-in screen can come up while it runs.
+		// The prewarm holds the lock, so it listens for Ctrl+Shift+X too: the sign-in screen can come up while it runs. Without
+		// the hotkey it doesn't run, so that the broker after it can listen.
 		hotkey, err := listenForBreakOut(dir)
 		if err != nil {
-			log.Error().Err(err).Msg("windows zero-touch: listen for Ctrl+Shift+X during the prewarm")
+			log.Error().Err(err).Msg("windows zero-touch: listen for Ctrl+Shift+X, skipping the prewarm")
+			return nil
 		}
 		return ignoreBreakOut(runView(dir, opts, hotkey))
 	}
@@ -228,30 +231,21 @@ func runView(dir string, opts BrokerOptions, hotkey <-chan error) error {
 		var hotkeyErr error
 		for deadline := time.Now().Add(prewarmTimeout); ; {
 			ev, _ = windows.WaitForSingleObject(proc, 500)
-			if ev != uint32(windows.WAIT_TIMEOUT) || time.Now().After(deadline) {
+			// Also once fleetd took the gate down: it stops a broker that doesn't exit, and that skips the cleanup.
+			if ev != uint32(windows.WAIT_TIMEOUT) || time.Now().After(deadline) || readSignInPhase(dir) == PhaseDone {
 				break
 			}
 			select {
-			case err := <-hotkey:
-				if errors.Is(err, errBrokeOut) {
-					hotkeyErr = err
-				} else {
-					// Best effort: the prewarm goes on, and the broker after it listens again.
-					log.Error().Err(err).Msg("windows zero-touch: Ctrl+Shift+X during the prewarm")
-					hotkey = nil
-				}
+			case hotkeyErr = <-hotkey:
 			default:
 			}
 			if hotkeyErr != nil {
 				break
 			}
 		}
-		if ev != windows.WAIT_OBJECT_0 {
-			// Its browser processes hold the view's profile, which is unloaded on return.
-			_ = windows.TerminateJobObject(job, 0)
-			_, _ = windows.WaitForSingleObject(proc, 5000)
-		}
+		endViewJob(job)
 		if hotkeyErr != nil {
+			// Ctrl+Shift+X, or it stopped listening: then it ends, so the broker after it gets the lock and listens again.
 			return hotkeyErr
 		}
 		var code uint32
@@ -281,9 +275,8 @@ func runView(dir string, opts BrokerOptions, hotkey <-chan error) error {
 		return err
 	}
 	defer func() {
-		_ = windows.TerminateJobObject(job, 0)
+		endViewJob(job)
 		if proc != 0 {
-			_, _ = windows.WaitForSingleObject(proc, 5000)
 			windows.CloseHandle(proc) //nolint:errcheck
 		}
 	}()
@@ -550,6 +543,27 @@ func createPrewarmDesktop(sid *windows.SID) (windows.Handle, error) {
 // newViewJob holds every process of the view (WebView2's browser, GPU and renderer processes too) and ends them all when
 // the broker closes it. It has no UI restrictions: any of them makes WebView2's renderers exit, and Chromium's sandbox
 // already restricts each renderer.
+// endViewJob ends the view's processes and waits until they exited: its browser processes hold the view account's profile,
+// which is unloaded next. The wait stays well under brokerExitWait, after which fleetd stops the broker without its cleanup.
+func endViewJob(job windows.Handle) {
+	_ = windows.TerminateJobObject(job, 0)
+	var info jobAccounting
+	for deadline := time.Now().Add(viewExitWait); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&info)),
+			uint32(unsafe.Sizeof(info)), nil)
+		if err != nil || info.activeProcesses == 0 {
+			return
+		}
+	}
+	log.Error().Uint32("processes", info.activeProcesses).Msg("windows zero-touch: sign-in view processes still running")
+}
+
+// jobAccounting mirrors JOBOBJECT_BASIC_ACCOUNTING_INFORMATION (winnt.h).
+type jobAccounting struct {
+	totalUserTime, totalKernelTime, thisPeriodUserTime, thisPeriodKernelTime       int64
+	totalPageFaultCount, totalProcesses, activeProcesses, totalTerminatedProcesses uint32
+}
+
 func newViewJob(belowNormal bool) (windows.Handle, error) {
 	j, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
