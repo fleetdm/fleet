@@ -1,0 +1,1 @@
+- `POST /api/v1/fleet/configuration_profiles/batch` and `POST /api/v1/fleet/mdm/profiles/batch` now check the session and require an admin, maintainer, or GitOps role (globally or on any fleet) before reading the request body. Each Fleet server runs at most 4 of these requests at once; others wait up to a minute, then get a 429.
