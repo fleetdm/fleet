@@ -666,11 +666,13 @@ const SoftwareSelfService = ({
     const lastInstall = getLastInstall(hostSoftware);
 
     if (onShowInstallDetails && lastInstall) {
-      if ("command_uuid" in lastInstall) {
-        // vpp software
+      const appStoreLastInstall = hostSoftware.app_store_app?.last_install;
+      if (appStoreLastInstall) {
+        // App Store software. command_uuid is omitted when Fleet failed before
+        // sending the MDM command.
         onShowVPPInstallDetails({
           ...hostSoftware,
-          commandUuid: lastInstall.command_uuid,
+          commandUuid: appStoreLastInstall.command_uuid,
         });
       } else if ("install_uuid" in lastInstall) {
         // other software

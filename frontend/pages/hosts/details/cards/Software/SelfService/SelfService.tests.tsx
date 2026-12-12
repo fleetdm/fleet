@@ -10,6 +10,7 @@ import {
 import {
   DEFAULT_INSTALLED_VERSION,
   DEFAULT_HOST_HOSTNAME,
+  createMockHostAppStoreApp,
   createMockHostSoftwarePackage,
 } from "__mocks__/hostMock";
 import { customDeviceSoftwareHandler } from "test/handlers/device-handler";
@@ -174,6 +175,49 @@ describe("SelfService", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
     const moreText = screen.queryByText(/more/i);
     expect(moreText).not.toBeInTheDocument();
+  });
+
+  it("opens VPP install details for a failed update without a command UUID", async () => {
+    mockServer.use(
+      customDeviceSoftwareHandler({
+        software: [
+          createMockDeviceSoftware({
+            name: "Keynote",
+            status: "failed_install",
+            package: null,
+            installed_versions: [
+              { ...DEFAULT_INSTALLED_VERSION, version: "1.0.0" },
+            ],
+            app_store_app: createMockHostAppStoreApp({
+              platform: "darwin",
+              version: "2.0.0",
+              last_install: {
+                installed_at: "2025-08-10T12:00:00Z",
+              },
+            }),
+          }),
+        ],
+      })
+    );
+
+    const render = createCustomRenderer({ withBackendMock: true });
+    const { user } = render(<SelfService {...TEST_PROPS} />);
+
+    const updatesCard = await screen.findByTestId("updates-card");
+    await user.click(
+      within(updatesCard).getByRole("button", { name: "Failed" })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          (_, element) =>
+            element?.tagName === "SPAN" &&
+            element.textContent ===
+              "Fleet failed to install Keynote before sending the MDM command."
+        )
+      ).toBeInTheDocument();
+    });
   });
 
   it("renders installed status and 'Install' action button and 'Retry uninstall' dropdown with 'failed_uninstall' API status and installed_versions detected", async () => {
