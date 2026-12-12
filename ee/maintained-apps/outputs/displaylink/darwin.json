@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "17.1",
+      "version": "18",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.displaylink.DisplayLinkUserAgent';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.displaylink.DisplayLinkUserAgent' AND version_compare(bundle_short_version, '17.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.displaylink.DisplayLinkUserAgent' AND version_compare(bundle_short_version, '18') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.displaylink.DisplayLinkUserAgent' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.synaptics.com/sites/default/files/exe_files/2026-11/DisplayLink%20Manager%20Graphics%20Connectivity17.1-EXE.pkg",
+      "installer_url": "https://www.synaptics.com/sites/default/files/exe_files/2026-12/DisplayLink%20Manager%20Graphics%20Connectivity18-EXE.pkg",
       "install_script_ref": "deb934cd",
       "uninstall_script_ref": "cc714564",
-      "sha256": "e6e8c86f722d05fc4b5bca22d9627df00dfd11dadffb472278b075fb5b66067e",
+      "sha256": "e03be516a4046a735acf7d378276b155bd565259db83cbcfcf7352a8d686060a",
       "default_categories": [
         "Productivity"
       ]
