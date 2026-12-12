@@ -32,9 +32,8 @@ func TestCommandAndReportResultsPrimaryDBUse(t *testing.T) {
 	ds.StoreCommandReportFunc = func(r *mdm.Request, report *mdm.CommandResults) error {
 		return nil
 	}
-	var primaryRequired bool
 	ds.RetrieveNextCommandFunc = func(r *mdm.Request, skipNotNow bool) (*mdm.CommandWithSubtype, error) {
-		assert.Equal(t, primaryRequired, ctxdb.IsPrimaryRequired(r.Context))
+		assert.True(t, ctxdb.IsPrimaryRequired(r.Context))
 		return nil, nil
 	}
 
@@ -44,16 +43,21 @@ func TestCommandAndReportResultsPrimaryDBUse(t *testing.T) {
 	mdmCommandResults := &mdm.CommandResults{
 		Status: "Idle",
 	}
-	// We don't use primary DB with "Idle" status because we don't update the status of existing commands
+	// We use primary DB with "Idle" status too, since results of earlier reports may not be on the replica yet
 	cmd, err := s.CommandAndReportResults(mdmRequest, mdmCommandResults)
 	require.NoError(t, err)
 	require.Nil(t, cmd)
+	require.True(t, ds.RetrieveNextCommandFuncInvoked)
+	// The request passed on to other services keeps using the replica for "Idle"
+	require.False(t, ctxdb.IsPrimaryRequired(mdmRequest.Context))
 
 	// We use primary DB with non-"Idle" status
 	mdmCommandResults = &mdm.CommandResults{
 		Status: "Acknowledge",
 	}
-	primaryRequired = true
+	mdmRequest = &mdm.Request{
+		Context: context.Background(),
+	}
 	cmd, err = s.CommandAndReportResults(mdmRequest, mdmCommandResults)
 	require.NoError(t, err)
 	require.Nil(t, cmd)

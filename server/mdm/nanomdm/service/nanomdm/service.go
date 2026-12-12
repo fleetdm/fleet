@@ -257,10 +257,14 @@ func (s *Service) CommandAndReportResults(r *mdm.Request, results *mdm.CommandRe
 		)
 	}
 	if results.Status != "Idle" {
-		// If the host is not idle, we use primary DB since we just wrote results of previous command.
+		// Report results were written to the primary, so subsequent reads must use it.
 		r.Context = ctxdb.RequirePrimary(r.Context, true)
 	}
-	cmd, err := s.store.RetrieveNextCommand(r, results.Status == "NotNow")
+	// Results of earlier reports (even for Idle check-ins) may not be on the replica
+	// yet, so read the next command from the primary without changing r for other services.
+	nextCmdReq := r.Clone()
+	nextCmdReq.Context = ctxdb.RequirePrimary(r.Context, true)
+	cmd, err := s.store.RetrieveNextCommand(nextCmdReq, results.Status == "NotNow")
 	if err != nil {
 		return nil, fmt.Errorf("retrieving next command: %w", err)
 	}
