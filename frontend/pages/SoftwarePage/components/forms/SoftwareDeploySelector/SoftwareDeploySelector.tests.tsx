@@ -236,6 +236,26 @@ describe("SoftwareDeploySelector", () => {
     expect(screen.queryByText("End user experience")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["Deadline", "darwin", "deadline"],
+    ["Notify before patching", "darwin", "notify"],
+    ["Patch immediately", "darwin", "immediate"],
+    ["Windows coming-soon", "windows", "deadline"],
+  ] as const)(
+    "shows the info icon on the %s banner",
+    (_banner, platform, endUserExperience) => {
+      renderSelector({
+        patch: true,
+        patchOption: "force",
+        platform,
+        endUserExperience,
+        onSelectEndUserExperience: jest.fn(),
+      });
+
+      expect(screen.getByTestId("info-icon")).toBeInTheDocument();
+    }
+  );
+
   it("hides the End user experience dropdown for non-Force patch options", () => {
     renderSelector({
       patch: true,
