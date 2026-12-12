@@ -9,23 +9,53 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
 
 const (
 	relayPath         = "/api/v1/google-conditional-access"
+	connectPath       = relayPath + "/connect"
+	connectFinishPath = connectPath + "/finish"
+	connectStatusPath = connectPath + "/status"
 	signInPath        = relayPath + "/sign-in"
 	callbackPath      = relayPath + "/callback"
 	resultPathPrefix  = "/google-conditional-access/"
 	fleetRegisterPath = "/api/v1/fleet/google_conditional_access/register"
 	signInLifetime    = 10 * time.Minute
+	connectLifetime   = 10 * time.Minute
 )
+
+// The error codes of the relay's connection routes.
+const (
+	errInvalidRequest    = "invalid_request"
+	errUnknownConnection = "unknown_connection"
+	errAlreadyConnected  = "already_connected"
+	errProofInvalid      = "proof_invalid"
+	errProofRefused      = "proof_refused"
+	errGoogleUnavailable = "google_unavailable"
+	errNotFound          = "not_found"
+)
+
+// customerIDPattern is the only form of customer ID the relay takes, so one Workspace
+// can't be registered twice under two spellings, or under an alias such as my_customer.
+var customerIDPattern = regexp.MustCompile(`^C[0-9A-Za-z]{6,32}$`)
 
 type registration struct {
 	customerID string
 	origin     string
 	secret     string
+	// clientID is the service account's client ID that passed the proof.
+	clientID string
+}
+
+type pendingConnection struct {
+	customerID string
+	origin     string
+	secret     string
+	nonce      string
+	expiresAt  time.Time
 }
 
 type pendingSignIn struct {
@@ -36,11 +66,24 @@ type pendingSignIn struct {
 }
 
 func (s *Server) relayRoutes() {
+	// The route Fleet servers register with until they connect on a proof.
 	s.mux.HandleFunc("POST "+relayPath, s.simulate(s.handleCreateRegistration, failRelay))
+	s.mux.HandleFunc("POST "+connectPath, s.simulate(s.handleConnect, failRelay))
+	s.mux.HandleFunc("POST "+connectFinishPath, s.simulate(s.handleConnectFinish, failRelay))
+	s.mux.HandleFunc("POST "+connectStatusPath, s.simulate(s.handleConnectStatus, failRelay))
 	s.mux.HandleFunc("DELETE "+relayPath, s.simulate(s.handleDeleteRegistration, failRelay))
 	s.mux.HandleFunc("GET "+signInPath, s.simulate(s.handleSignIn, failRelay))
 	s.mux.HandleFunc("GET "+callbackPath, s.handleCallback)
 	s.mux.HandleFunc("GET "+resultPathPrefix+"{result}", s.handleResultPage)
+}
+
+func relayError(w http.ResponseWriter, status int, code string) {
+	writeJSON(w, status, map[string]string{"error": code})
+}
+
+func bearer(r *http.Request) string {
+	secret, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return secret
 }
 
 func (s *Server) handleCreateRegistration(w http.ResponseWriter, r *http.Request) {
@@ -76,6 +119,117 @@ func (s *Server) handleCreateRegistration(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]string{"fleetServerSecret": reg.secret})
 }
 
+// handleConnect answers the same whether the customer is registered or not, and touches
+// no other connection.
+func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
+	origin := strings.TrimRight(r.Header.Get("Origin"), "/")
+	var req struct {
+		CustomerID string `json:"googleCustomerId"`
+	}
+	if err := decodeJSON(r, &req); err != nil || origin == "" || !customerIDPattern.MatchString(req.CustomerID) {
+		relayError(w, http.StatusBadRequest, errInvalidRequest)
+		return
+	}
+	now := s.cfg.Now()
+	p := &pendingConnection{
+		customerID: req.CustomerID, origin: origin, secret: randomHex(15), nonce: randomHex(16),
+		expiresAt: now.Add(connectLifetime),
+	}
+	s.mu.Lock()
+	maps.DeleteFunc(s.pending, func(_ string, old *pendingConnection) bool { return now.After(old.expiresAt) })
+	s.pending[p.secret] = p
+	s.mu.Unlock()
+
+	s.logger.InfoContext(r.Context(), "started connection", "customer_id", req.CustomerID, "origin", origin)
+	writeJSON(w, http.StatusOK, map[string]string{"fleetServerSecret": p.secret, "nonce": p.nonce})
+}
+
+func (s *Server) handleConnectFinish(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	secret := bearer(r)
+	var req struct {
+		CustomerID string `json:"googleCustomerId"`
+		Assertion  string `json:"assertion"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		relayError(w, http.StatusBadRequest, errInvalidRequest)
+		return
+	}
+
+	now := s.cfg.Now()
+	s.mu.Lock()
+	if reg := s.registrations[req.CustomerID]; reg != nil && secret != "" && reg.secret == secret {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]string{"result": "connected"})
+		return
+	}
+	p := s.pending[secret]
+	if p == nil || now.After(p.expiresAt) {
+		s.mu.Unlock()
+		relayError(w, http.StatusNotFound, errUnknownConnection)
+		return
+	}
+	if req.CustomerID != p.customerID {
+		s.mu.Unlock()
+		relayError(w, http.StatusBadRequest, errInvalidRequest)
+		return
+	}
+	// One attempt per pending connection, whatever happens next.
+	delete(s.pending, secret)
+	taken := s.registrations[p.customerID] != nil
+	s.mu.Unlock()
+	if taken {
+		s.logger.InfoContext(ctx, "refused connection: customer already registered", "customer_id", p.customerID, "origin", p.origin)
+		relayError(w, http.StatusConflict, errAlreadyConnected)
+		return
+	}
+
+	if reason := checkProofClaims(req.Assertion, s.proofGoogle.tokenURL, p.nonce, now); reason != "" {
+		s.logger.InfoContext(ctx, "refused proof", "customer_id", p.customerID, "reason", reason)
+		relayError(w, http.StatusBadRequest, errProofInvalid)
+		return
+	}
+	clientID, failure := s.proofGoogle.check(ctx, p.customerID, req.Assertion)
+	if failure != nil {
+		s.logger.InfoContext(ctx, "refused proof", "customer_id", p.customerID, "reason", failure.reason)
+		relayError(w, failure.status, failure.code)
+		return
+	}
+
+	s.mu.Lock()
+	// Another finish for the customer may have registered while Google was called.
+	if s.registrations[p.customerID] != nil {
+		s.mu.Unlock()
+		relayError(w, http.StatusConflict, errAlreadyConnected)
+		return
+	}
+	s.registrations[p.customerID] = &registration{customerID: p.customerID, origin: p.origin, secret: p.secret, clientID: clientID}
+	s.mu.Unlock()
+
+	s.logger.InfoContext(ctx, "registered fleet server", "customer_id", p.customerID, "origin", p.origin, "client_id", clientID)
+	writeJSON(w, http.StatusOK, map[string]string{"result": "connected"})
+}
+
+func (s *Server) handleConnectStatus(w http.ResponseWriter, r *http.Request) {
+	secret := bearer(r)
+	status := ""
+	s.mu.Lock()
+	if p := s.pending[secret]; p != nil && s.cfg.Now().Before(p.expiresAt) {
+		status = "pending"
+	}
+	for _, reg := range s.registrations {
+		if secret != "" && reg.secret == secret {
+			status = "connected"
+		}
+	}
+	s.mu.Unlock()
+	if status == "" {
+		relayError(w, http.StatusNotFound, errUnknownConnection)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": status})
+}
+
 // registration returns a copy of the customer's registration, or nil.
 func (s *Server) registration(customerID string) *registration {
 	s.mu.Lock()
@@ -88,27 +242,31 @@ func (s *Server) registration(customerID string) *registration {
 	return &cp
 }
 
+// handleDeleteRegistration removes the registration that matches both the customer and
+// the secret, and any pending connection with the secret.
 func (s *Server) handleDeleteRegistration(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		CustomerID string `json:"googleCustomerId"`
 		Secret     string `json:"fleetServerSecret"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		relayError(w, http.StatusBadRequest, errInvalidRequest)
 		return
 	}
 	s.mu.Lock()
 	reg := s.registrations[req.CustomerID]
-	ok := reg != nil && req.Secret != "" && reg.secret == req.Secret
-	if ok {
+	registered := reg != nil && req.Secret != "" && reg.secret == req.Secret
+	if registered {
 		delete(s.registrations, req.CustomerID)
 	}
+	_, pending := s.pending[req.Secret]
+	delete(s.pending, req.Secret)
 	s.mu.Unlock()
-	if !ok {
-		http.Error(w, "no registration matches the customer ID and secret", http.StatusNotFound)
+	if !registered && !pending {
+		relayError(w, http.StatusNotFound, errNotFound)
 		return
 	}
-	s.logger.InfoContext(r.Context(), "deregistered fleet server", "customer_id", req.CustomerID)
+	s.logger.InfoContext(r.Context(), "deregistered fleet server", "customer_id", req.CustomerID, "registration", registered, "pending", pending)
 	w.WriteHeader(http.StatusOK)
 }
 

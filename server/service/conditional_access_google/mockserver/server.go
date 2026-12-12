@@ -37,6 +37,9 @@ type Config struct {
 	FleetURL string
 	// FleetClient calls the Fleet server back. Defaults to a fleethttp client.
 	FleetClient *http.Client
+	// ProofGoogleURL, when set and the Google surface is off, is the base URL of another
+	// Google mock that the relay checks proofs with, instead of real Google.
+	ProofGoogleURL string
 
 	// OAuth, when set, runs the sign-ins against real Google with Fleet's Web client.
 	// Otherwise the lookups are fake: the iOS sign-in page offers the outcomes and the
@@ -60,6 +63,9 @@ type Config struct {
 	// ErrorRate is the share of API calls that fail with a 429 or a 500.
 	ErrorRate float64
 
+	// Now is the clock pending connections expire by. Defaults to time.Now.
+	Now func() time.Time
+
 	Logger *slog.Logger
 }
 
@@ -82,13 +88,20 @@ type Server struct {
 	logger *slog.Logger
 	mux    *http.ServeMux
 
-	mu            sync.Mutex
-	registrations map[string]*registration // by customer ID with its "C"
-	signIns       map[string]*pendingSignIn
-	customers     map[string]struct{} // bare customer IDs
-	devices       map[string]*device  // by resource ID
-	tokenError    string              // OAuth error code the token endpoint answers with
-	calls         []string            // "METHOD path" of the latest Cloud Identity calls
+	// proofGoogle is where the relay checks proofs.
+	proofGoogle proofGoogle
+
+	mu             sync.Mutex
+	registrations  map[string]*registration      // by customer ID with its "C"
+	pending        map[string]*pendingConnection // by secret
+	signIns        map[string]*pendingSignIn
+	customers      map[string]struct{}   // bare customer IDs
+	customerAdmins map[string][]string   // by bare customer ID: the only admins that may act in it
+	devices        map[string]*device    // by resource ID
+	tokens         map[string]*mockToken // issued access tokens
+	tokenError     string                // OAuth error code the token endpoint answers with
+	readOnlyOff    bool                  // the read-only devices scope isn't in the delegation
+	calls          []string              // "METHOD path" of the latest Google calls
 }
 
 func New(cfg Config) *Server {
@@ -104,9 +117,13 @@ func New(cfg Config) *Server {
 	if cfg.FakeDeviceRecords < 1 {
 		cfg.FakeDeviceRecords = 1
 	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
 	cfg.PublicURL = strings.TrimRight(cfg.PublicURL, "/")
 	cfg.FleetURL = strings.TrimRight(cfg.FleetURL, "/")
 	s := &Server{cfg: cfg, logger: cfg.Logger, mux: http.NewServeMux()}
+	s.proofGoogle = newProofGoogle(cfg, s)
 	s.resetLocked()
 	s.routes()
 	return s
@@ -160,13 +177,17 @@ func isLoopback(hostPort string) bool {
 
 func (s *Server) resetLocked() {
 	s.registrations = map[string]*registration{}
+	s.pending = map[string]*pendingConnection{}
 	s.signIns = map[string]*pendingSignIn{}
 	s.customers = map[string]struct{}{}
 	for _, c := range s.cfg.CustomerIDs {
 		s.customers[bareCustomerID(c)] = struct{}{}
 	}
+	s.customerAdmins = map[string][]string{}
 	s.devices = map[string]*device{}
+	s.tokens = map[string]*mockToken{}
 	s.tokenError = ""
+	s.readOnlyOff = false
 	s.calls = nil
 }
 
@@ -177,13 +198,17 @@ func (s *Server) handleReset(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// State is the mock's state, as GET /_mock/state returns it.
+// State is the mock's state, as GET /_mock/state returns it. It never holds a proof or
+// an access token.
 type State struct {
-	Registrations []Registration `json:"registrations"`
-	Customers     []string       `json:"customers"`
-	Devices       []Device       `json:"devices"`
-	TokenError    string         `json:"token_error,omitempty"`
-	Calls         []string       `json:"calls"`
+	Registrations          []Registration      `json:"registrations"`
+	Pending                []PendingConnection `json:"pending_connections"`
+	Customers              []string            `json:"customers"`
+	CustomerAdmins         map[string][]string `json:"customer_admins,omitempty"`
+	ReadOnlyScopeDelegated bool                `json:"read_only_scope_delegated"`
+	Devices                []Device            `json:"devices"`
+	TokenError             string              `json:"token_error,omitempty"`
+	Calls                  []string            `json:"calls"`
 }
 
 // Registration is a Fleet server registered with the relay.
@@ -191,18 +216,36 @@ type Registration struct {
 	CustomerID string `json:"customer_id"`
 	Origin     string `json:"origin"`
 	Secret     string `json:"secret"`
+	ClientID   string `json:"client_id"`
+}
+
+// PendingConnection is a connection waiting for its proof. Its secret and nonce aren't
+// shown.
+type PendingConnection struct {
+	CustomerID string    `json:"customer_id"`
+	Origin     string    `json:"origin"`
+	ExpiresAt  time.Time `json:"expires_at"`
 }
 
 // State returns a copy of the mock's state.
 func (s *Server) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := State{Calls: append([]string{}, s.calls...), TokenError: s.tokenError}
+	st := State{Calls: append([]string{}, s.calls...), TokenError: s.tokenError, ReadOnlyScopeDelegated: !s.readOnlyOff}
 	for _, r := range s.registrations {
-		st.Registrations = append(st.Registrations, Registration{CustomerID: r.customerID, Origin: r.origin, Secret: r.secret})
+		st.Registrations = append(st.Registrations, Registration{CustomerID: r.customerID, Origin: r.origin, Secret: r.secret, ClientID: r.clientID})
+	}
+	for _, p := range s.pending {
+		st.Pending = append(st.Pending, PendingConnection{CustomerID: p.customerID, Origin: p.origin, ExpiresAt: p.expiresAt})
 	}
 	for c := range s.customers {
 		st.Customers = append(st.Customers, c)
+	}
+	for c, admins := range s.customerAdmins {
+		if st.CustomerAdmins == nil {
+			st.CustomerAdmins = map[string][]string{}
+		}
+		st.CustomerAdmins[c] = append([]string{}, admins...)
 	}
 	for _, d := range s.devices {
 		st.Devices = append(st.Devices, d.export())
@@ -249,10 +292,10 @@ func failToken(w http.ResponseWriter, _ bool) {
 
 func failRelay(w http.ResponseWriter, rateLimited bool) {
 	if rateLimited {
-		http.Error(w, "simulated rate limit", http.StatusTooManyRequests)
+		relayError(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
-	http.Error(w, "simulated server error", http.StatusInternalServerError)
+	relayError(w, http.StatusInternalServerError, "server_error")
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

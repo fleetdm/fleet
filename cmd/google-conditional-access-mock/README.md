@@ -18,7 +18,10 @@ The Fleet server points at each surface separately, so either can be mocked alon
 - **Proxy URI**: `FLEET_GOOGLE_CONDITIONAL_ACCESS_PROXY_URI=http://localhost:9090` (config
   `google_conditional_access.proxy_uri`). A plain HTTP URI needs `--dev`.
 - **Endpoint override**: `FLEET_DEV_GOOGLE_CLOUD_IDENTITY_ENDPOINT=http://localhost:9090/`,
-  read only with `--dev`. It also points the delegated token exchange at the mock's `/token`.
+  read only with `--dev`. It also points the delegated token exchange at the mock's `/token`,
+  and the proof's audience at the same URL. With `--mock fleetdm,google`, set it to the
+  mock's public URL followed by `/` (the default `--public-url` is `http://localhost:<port>`),
+  or the mock refuses the proof because its audience isn't the mock's token URL.
 
 With `--mock fleetdm` and no OAuth client, the fake names don't exist in real Google, so
 marking them fails; the mock warns at startup. With `--mock google`, a client state patch
@@ -42,6 +45,29 @@ In Fleet, go to **Settings > Integrations > Conditional access > Google** and co
 customer ID `C01mock00` (or one passed in `--customer-ids`), any admin email, and the key
 from `--new-key`. Any RSA key works: the mock doesn't check the signature. A customer
 ID the mock doesn't know fails the delegation check, which is how to test that error.
+
+One save connects. Fleet checks both delegations (the devices scope and the read-only
+devices scope), then:
+
+1. `POST /api/v1/google-conditional-access/connect` with the customer ID. The relay answers
+   with the secret Fleet keeps as pending and a nonce.
+2. Fleet signs a token request for the read-only devices scope as the admin, with the
+   nonce as `jti`, and sends it to `POST /connect/finish` with the pending secret.
+3. The relay checks the request's claims, redeems it at its Google, lists one device of
+   the customer with the token, reads the token's info (exact scope, an all-digit client
+   ID) and revokes it. Only then does it register the customer, and Fleet makes the
+   pending secret its secret.
+
+A pending connection takes one finish attempt and lasts ten minutes. When the finish
+answer is lost, saving again asks `POST /connect/status` instead of signing a second
+request. To test the refusals:
+
+- `POST /_mock/google/read-only-scope` with `{"delegated": false}`: Fleet's own check of the
+  read-only scope fails before it calls the relay.
+- `POST /_mock/google/customers` with `{"customer_id": "C02abc", "admins": ["a@example.com"]}`:
+  Google refuses tokens of other admins in that customer. Fleet's delegation check runs as
+  the same admin, so it fails first; the relay's `proof_refused` shows up in the mock's own
+  tests rather than through Fleet.
 
 Then, for a company-owned (`On (automatic)`) iOS or iPadOS host:
 
@@ -67,17 +93,19 @@ The cron registers the host on its next run (every five minutes; `fleetctl trigg
 google_conditional_access` runs it now). A host with no record is tried on three runs, then
 hourly. Seeding the same `device_id` twice gives the host a second, leftover record.
 
-`curl localhost:9090/_mock/state` shows the registrations, the device records, and each
-DeviceUser's client state (`MANAGED` and the host UUID as `customId` once the host is
-registered).
+`curl localhost:9090/_mock/state` shows the registrations (with the service account's
+`client_id`), the pending connections, the device records, and each DeviceUser's client
+state (`MANAGED` and the host UUID as `customId` once the host is registered). It never
+shows a signed request or a Google token.
 
 When Fleet's server URL isn't reachable from the mock (the mock calls Fleet back at the URL
 Fleet registered with), pass `--fleet-url`. Add `--fleet-insecure` for a self-signed
 certificate.
 
-A customer stays registered to the server URL that registered it, as on fleetdm.com: after
-changing Fleet's server URL, connecting again is a 409 until `POST /_mock/reset` or a
-restart of the mock.
+A customer stays registered until the Fleet server that connected it disconnects with its
+secret, as on fleetdm.com. A connect for that customer from a server that doesn't hold the
+secret is a 409 `already_connected` until then, `POST /_mock/reset`, or a restart of the
+mock. The relay's errors are JSON, `{"error": "<code>"}`.
 
 ## Fake sign-ins
 
@@ -118,7 +146,12 @@ Which surfaces to mock:
 
 - `--mock fleetdm` is the closest to production. The sign-in and the lookup go to real
   Google, and Fleet marks the devices in the real tenant with the customer's service
-  account. Only the relay is a stand-in.
+  account. Only the relay is a stand-in. The relay redeems Fleet's connection proof at real
+  Google (`oauth2.googleapis.com`, `cloudidentity.googleapis.com`), so add
+  `https://www.googleapis.com/auth/cloud-identity.devices.readonly` to the service
+  account's domain-wide delegation next to the devices scope. The mock then holds a real
+  read-only token for the length of the check, and revokes it (best effort) before it
+  answers Fleet.
 - `--mock fleetdm,google` takes real names from Google's lookup and records the marks in the
   mock, to watch them in `/_mock/state` without changing the tenant's client states.
 
@@ -148,11 +181,13 @@ the state includes the secret that authenticates the mock's calls to the Fleet s
 |---|---|---|
 | `GET /_mock/state` | | dump the state |
 | `POST /_mock/reset` | | forget everything |
-| `POST /_mock/google/customers` | `{"customer_id": "C02abc"}` | add a known customer |
+| `POST /_mock/google/customers` | `{"customer_id": "C02abc", "admins": []}` | add a known customer; with `admins`, Google refuses tokens of other admins in it |
 | `POST /_mock/google/devices` | `{"customer_id", "device_id", "device_type", "emails": []}` | seed a record with one DeviceUser per distinct email; returns it. `device_id` is the host UUID on iOS and the Android Management API device ID on Android |
 | `POST /_mock/google/devices/{id}/state` | `{"state": "active" \| "deleted" \| "left"}` | `deleted` makes calls on it a 404, `left` a 403, for the stale checks |
 | `POST /_mock/google/token-error` | `{"error": "unauthorized_client"}` | refuse delegated tokens; `""` clears |
+| `POST /_mock/google/read-only-scope` | `{"delegated": false}` | refuse tokens for the read-only devices scope with `unauthorized_client`; `true` restores |
 
 `--latency` and `--error-rate` slow down or fail the relay and Cloud Identity calls (429 or
 500), not the admin routes. The delegated token exchange only fails with a 503: Fleet reads
-a 4xx there as a broken delegation. The state keeps the latest 1,000 Cloud Identity calls.
+a 4xx there as a broken delegation. The state keeps the latest 1,000 Cloud Identity calls,
+including the token, token info and revoke calls.
