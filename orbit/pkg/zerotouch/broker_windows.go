@@ -548,7 +548,11 @@ func endViewJob(job windows.Handle) {
 	for deadline := time.Now().Add(viewExitWait); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 		err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&info)),
 			uint32(unsafe.Sizeof(info)), nil)
-		if err != nil || info.activeProcesses == 0 {
+		if err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: wait for the sign-in view processes")
+			return
+		}
+		if info.activeProcesses == 0 {
 			return
 		}
 	}
