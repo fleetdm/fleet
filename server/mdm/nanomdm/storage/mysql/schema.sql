@@ -286,7 +286,30 @@ CREATE TABLE nano_seen_times (
 /*
  * Note: The fake acme_orders table here is created to support tests. This schema is not used in production code and does not touch the actual mysql datastore
  * but this is needed to support cross-references against ACME during nanomdm-only tests and because I couldn't find a cleaner way to do this
+ *
+ * The fake identity_certificates, acme_authorizations and acme_challenges tables are there for the same reason: they carry only the columns of Fleet's real tables that storeEnrollment's hardware_attested lookup joins on.
  */
+CREATE TABLE identity_certificates (
+    serial BIGINT NOT NULL,
+    certificate_pem TEXT NOT NULL,
+    revoked TINYINT(1) NOT NULL DEFAULT 0,
+    PRIMARY KEY (serial)
+);
+
+CREATE TABLE acme_authorizations (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    acme_order_id INT UNSIGNED NOT NULL,
+    PRIMARY KEY (id)
+);
+
+CREATE TABLE acme_challenges (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    acme_authorization_id INT UNSIGNED NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending',
+    attested_public_key VARBINARY(255) DEFAULT NULL,
+    PRIMARY KEY (id)
+);
+
 CREATE TABLE acme_orders (
     id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     issued_certificate_serial BIGINT DEFAULT NULL,

@@ -281,6 +281,13 @@ type MDM struct {
 	// EnableProfileValidation turns on schema validation of admin-uploaded
 	// configuration profiles. Defaults to true.
 	EnableProfileValidation bool `json:"enable_profile_validation"`
+	// AppleAllowUnattestedACME lets devices get an ACME identity without attestation wherever Fleet issues ACME identities, except in account-driven User Enrollment: devices that can't attest get one, and any device may answer device-attest-01 with an empty object.
+	// Whether a host attested is recorded from its answer, and a host whose identity is attested must attest again to renew it, unless AppleAllowACMEAttestationDowngrade is on.
+	AppleAllowUnattestedACME bool `json:"apple_allow_unattested_acme"`
+	// AppleAllowACMEAttestationDowngrade lets a host whose identity is attested renew it without attestation: its renewal is decided from the model and OS Fleet has for it and the other settings, as for a host that didn't attest. Off by default, so renewing an attested identity needs another attestation.
+	AppleAllowACMEAttestationDowngrade bool `json:"apple_allow_acme_attestation_downgrade"`
+	// AppleRequireACME refuses SCEP MDM identities without restricting enrollment to Apple Business. It needs AppleRequireHardwareAttestation.
+	AppleRequireACME bool `json:"apple_require_acme"`
 
 	WindowsEntraTenantIDs optjson.Slice[string] `json:"windows_entra_tenant_ids"`
 
@@ -336,7 +343,15 @@ type MDM struct {
 // IsAppleMDMSCEPBlocked reports whether Apple MDM SCEP endpoints are blocked altogether. This blocks enrollments
 // and renewals, plus those that might have a valid profile lying around with the static SCEP can't enroll.
 func (m MDM) IsAppleMDMSCEPBlocked() bool {
-	return m.OnlyAllowAppleBusinessEnrollment && m.AppleRequireHardwareAttestation
+	return m.AppleRequireHardwareAttestation && (m.OnlyAllowAppleBusinessEnrollment || m.AppleRequireACME)
+}
+
+// AppleMDMSCEPBlockedError is the error device-facing enrollment endpoints return when IsAppleMDMSCEPBlocked.
+func (m MDM) AppleMDMSCEPBlockedError() error {
+	if m.OnlyAllowAppleBusinessEnrollment {
+		return &ABOnlyEnrollmentForbiddenError{}
+	}
+	return &ACMEOnlyEnrollmentForbiddenError{}
 }
 
 type DiskEncryptionConfig struct {

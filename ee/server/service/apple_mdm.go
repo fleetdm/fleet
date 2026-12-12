@@ -44,7 +44,7 @@ func (svc *Service) GetMDMAccountDrivenEnrollmentSSOURL(ctx context.Context, enr
 	return url, nil
 }
 
-func (svc *Service) GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enrollRef string) (profile []byte, err error) {
+func (svc *Service) GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enrollRef string, acmeSupported bool) (profile []byte, err error) {
 	// skipauth: This enrollment endpoint is authenticated only by the enrollment reference.
 	svc.authz.SkipAuthorization(ctx)
 
@@ -55,6 +55,11 @@ func (svc *Service) GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enr
 
 	if appConfig.MDM.OnlyAllowAppleBusinessEnrollment {
 		return nil, &fleet.ABOnlyEnrollmentForbiddenError{}
+	}
+	// With SCEP blocked the profile carries an attested ACME identity, so refuse a device that can't attest before the challenge is used up.
+	if appConfig.MDM.IsAppleMDMSCEPBlocked() && !acmeSupported {
+		svc.logger.InfoContext(ctx, "refusing account driven enrollment: SCEP is blocked and the device can't attest")
+		return nil, appConfig.MDM.AppleMDMSCEPBlockedError()
 	}
 
 	enrollChallenge, err := svc.ds.ConsumeADUEEnrollmentChallenge(ctx, enrollRef)
@@ -73,6 +78,27 @@ func (svc *Service) GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enr
 	topic, err := apple_mdm.MDMPushCertTopic(ctx, svc.ds)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "extracting topic from APNs cert")
+	}
+
+	if appConfig.MDM.IsAppleMDMSCEPBlocked() {
+		// The attestation carries no serial or UDID, so the enrollment is for a random client identifier, and the certificate is bound to the IdP account like the SCEP one.
+		clientIdentifier, err := apple_mdm.NewACMEClientIdentifier()
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "creating account driven enrollment ACME client identifier")
+		}
+		acmeIdent, err := svc.NewACMEEnrollment(ctx, clientIdentifier, fleet.AppleMDMCertPurposeACMEADUE, &enrollChallenge.IdPAccountUUID, false)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "creating account driven enrollment ACME enrollment")
+		}
+		enrollmentProf, err := apple_mdm.GenerateAccountDrivenACMEEnrollmentProfileMobileconfig(appConfig.OrgInfo.OrgName, appConfig.MDMUrl(), acmeIdent, clientIdentifier, topic, idpAccount.Email, true)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "generating ACME enrollment profile")
+		}
+		signed, err := mdmcrypto.Sign(ctx, enrollmentProf, svc.ds)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "signing profile")
+		}
+		return signed, nil
 	}
 
 	scepChallenge, err := svc.ds.NewAppleSCEPChallenge(ctx, fleet.AppleSCEPChallengeInfo{

@@ -2911,6 +2911,21 @@ func (c *Client) DoGitOps(
 			teamAssumptions.EnableProfileValidation = optjson.SetBool(v)
 		}
 
+		mdmAppConfig["apple_allow_unattested_acme"] = incoming.Controls.AppleAllowUnattestedACME
+		if incoming.Controls.AppleAllowUnattestedACME == nil {
+			mdmAppConfig["apple_allow_unattested_acme"] = false
+		}
+
+		mdmAppConfig["apple_allow_acme_attestation_downgrade"] = incoming.Controls.AppleAllowACMEAttestationDowngrade
+		if incoming.Controls.AppleAllowACMEAttestationDowngrade == nil {
+			mdmAppConfig["apple_allow_acme_attestation_downgrade"] = false
+		}
+
+		mdmAppConfig["apple_require_acme"] = incoming.Controls.AppleRequireACME
+		if incoming.Controls.AppleRequireACME == nil {
+			mdmAppConfig["apple_require_acme"] = false
+		}
+
 		mdmAppConfig["android_enabled_and_configured"] = incoming.Controls.AndroidEnabledAndConfigured
 		if incoming.Controls.AndroidEnabledAndConfigured != nil {
 			mdmAppConfig["android_enabled_and_configured"] = incoming.Controls.AndroidEnabledAndConfigured

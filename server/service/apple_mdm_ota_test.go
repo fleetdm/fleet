@@ -86,7 +86,7 @@ func TestMDMAppleProcessOTAEnrollmentSCEPChallenges(t *testing.T) {
 
 		signer := newOTATestSigner(t, ca, caKey, nil)
 		resp, err := svc.MDMAppleProcessOTAEnrollment(ctx, []*x509.Certificate{signer}, signer, secret, "", false,
-			fleet.MDMAppleMachineInfo{UDID: udid, Serial: serial})
+			fleet.MDMAppleMachineInfo{UDID: udid, Serial: serial}, true)
 		require.NoError(t, err)
 		require.Contains(t, string(resp), "minted-challenge")
 		require.Equal(t, fleet.AppleSCEPChallengeInfo{Purpose: fleet.AppleMDMCertPurposeOTAPhaseOne, UUID: new(udid), Serial: new(serial)}, minted)
@@ -110,7 +110,7 @@ func TestMDMAppleProcessOTAEnrollmentSCEPChallenges(t *testing.T) {
 			svc, ctx := newTestService(t, ds, nil, nil)
 
 			signer := newOTATestSigner(t, ca, caKey, c.binding)
-			_, err := svc.MDMAppleProcessOTAEnrollment(ctx, []*x509.Certificate{signer}, signer, secret, "", false, c.deviceInfo)
+			_, err := svc.MDMAppleProcessOTAEnrollment(ctx, []*x509.Certificate{signer}, signer, secret, "", false, c.deviceInfo, false)
 			var statusErr interface{ StatusCode() int }
 			require.ErrorAs(t, err, &statusErr)
 			require.Equal(t, http.StatusForbidden, statusErr.StatusCode())

@@ -825,6 +825,25 @@ func (e *PersonalEnrollmentForbiddenError) IsClientError() bool {
 	return true
 }
 
+// ACMEOnlyEnrollmentForbiddenError is returned when apple_require_acme refuses an enrollment that would get a SCEP identity.
+type ACMEOnlyEnrollmentForbiddenError struct {
+	ErrorWithUUID
+	InternalErr error
+}
+
+func (e *ACMEOnlyEnrollmentForbiddenError) Error() string {
+	return "This device can't enroll. Your organization only allows enrollments that get an ACME identity, which this device or enrollment type doesn't support yet. Please contact your IT administrator."
+}
+
+func (e *ACMEOnlyEnrollmentForbiddenError) StatusCode() int { return http.StatusForbidden }
+
+func (e *ACMEOnlyEnrollmentForbiddenError) Internal() string {
+	if e.InternalErr != nil {
+		return e.InternalErr.Error()
+	}
+	return ""
+}
+
 // AutomaticEnrollmentRefusedError is returned when the Apple automatic enrollment profile request is refused. Setup
 // Assistant treats a 401 there as a request for a username and password, so it's a 403, and the reason is only logged.
 type AutomaticEnrollmentRefusedError struct {
@@ -841,6 +860,8 @@ func (e *AutomaticEnrollmentRefusedError) StatusCode() int { return http.StatusF
 func (e *AutomaticEnrollmentRefusedError) Internal() string { return e.Reason }
 
 func (e *AutomaticEnrollmentRefusedError) IsClientError() bool { return true }
+
+const ManualEnrollmentACMEOnlyErrMsg = "Manual enrollment profile is not available because apple_require_acme is on and the manual enrollment profile uses SCEP."
 
 const AdminOnlyEnrollmentForbiddenErrMsg = "Manual enrollment is not available because only Apple Business enrollment is allowed for this organization."
 

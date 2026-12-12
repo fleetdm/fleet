@@ -196,6 +196,59 @@ func (ds *Datastore) CreateOrder(ctx context.Context, order *types.Order, author
 	return order, nil
 }
 
+func (ds *Datastore) ClaimOrderForFinalization(ctx context.Context, enrollmentID, orderID uint) (bool, error) {
+	var claimed bool
+	err := platform_mysql.WithRetryTxx(ctx, ds.primary, func(tx sqlx.ExtContext) error {
+		claimed = false
+
+		// Locking the enrollment serializes finalizes across all of its accounts, so two can't both see no claimed order.
+		const lockEnrollmentStmt = `SELECT id FROM acme_enrollments WHERE id = ? FOR UPDATE`
+		var lockedID uint
+		if err := sqlx.GetContext(ctx, tx, &lockedID, lockEnrollmentStmt, enrollmentID); err != nil {
+			return ctxerr.Wrap(ctx, err, "lock acme enrollment")
+		}
+
+		// An order is claimed once it's processing or valid, or finalized at all.
+		const countClaimedStmt = `SELECT COUNT(*) FROM acme_orders o
+			JOIN acme_accounts aa ON aa.id = o.acme_account_id
+			WHERE aa.acme_enrollment_id = ? AND (o.finalized = 1 OR o.status IN ('processing', 'valid'))`
+		var claimedOrders int
+		if err := sqlx.GetContext(ctx, tx, &claimedOrders, countClaimedStmt, enrollmentID); err != nil {
+			return ctxerr.Wrap(ctx, err, "count claimed acme orders for enrollment")
+		}
+		if claimedOrders > 0 {
+			return nil
+		}
+
+		const claimStmt = `UPDATE acme_orders o
+			JOIN acme_accounts aa ON aa.id = o.acme_account_id
+			SET o.status = 'processing'
+			WHERE o.id = ? AND aa.acme_enrollment_id = ? AND o.status = 'ready' AND o.finalized = 0`
+		res, err := tx.ExecContext(ctx, claimStmt, orderID, enrollmentID)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "claim acme order for finalization")
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "rows affected claiming acme order")
+		}
+		claimed = n == 1
+		return nil
+	}, ds.logger)
+	if err != nil {
+		return false, err
+	}
+	return claimed, nil
+}
+
+func (ds *Datastore) ReleaseOrderClaim(ctx context.Context, orderID uint) error {
+	const stmt = `UPDATE acme_orders SET status = 'ready' WHERE id = ? AND status = 'processing' AND finalized = 0`
+	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, orderID); err != nil {
+		return ctxerr.Wrap(ctx, err, "release acme order claim")
+	}
+	return nil
+}
+
 func (ds *Datastore) FinalizeOrder(ctx context.Context, orderID uint, csrPEM string, certSerial int64) error {
 	const stmt = `UPDATE acme_orders SET status = ?, finalized=1, certificate_signing_request = ?, issued_certificate_serial = ? WHERE id = ?`
 	_, err := ds.writer(ctx).ExecContext(ctx, stmt, types.OrderStatusValid, csrPEM, certSerial, orderID)

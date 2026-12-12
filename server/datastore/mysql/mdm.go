@@ -2334,15 +2334,15 @@ SELECT
 	h.uuid AS host_uuid,
 	h.hardware_serial AS hardware_serial,
 	h.hardware_model AS hardware_model,
-	os.version AS os_version
+	os.version AS os_version,
+	COALESCE(ne.hardware_attested, 0) AS hardware_attested
 FROM
 	hosts h
-	JOIN host_dep_assignments hda ON hda.host_id = h.id
 	JOIN host_operating_system hos ON hos.host_id = h.id
 	JOIN operating_systems os ON os.id = hos.os_id
+	LEFT JOIN nano_enrollments ne ON ne.id = h.uuid
 WHERE
 	h.uuid IN(?)
-	AND hda.deleted_at IS NULL
 	AND os.name IN ('macOS', 'iOS', 'iPadOS', 'tvOS')`
 
 	stmt, args, err := sqlx.In(stmt, hostUUIDs)

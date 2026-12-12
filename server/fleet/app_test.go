@@ -3,6 +3,7 @@ package fleet
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
@@ -1207,5 +1208,36 @@ func TestGetEffectiveQueryReportCap(t *testing.T) {
 	for _, c := range cases {
 		s := ServerSettings{QueryReportCap: c.configCap}
 		require.Equal(t, c.want, s.GetEffectiveQueryReportCap(c.hostCount), "cap=%d hosts=%d", c.configCap, c.hostCount)
+	}
+}
+
+func TestMDMIsAppleMDMSCEPBlocked(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		mdm         MDM
+		wantBlocked bool
+		wantABOnly  bool
+	}{
+		{"nothing set", MDM{}, false, false},
+		{"hardware attestation alone", MDM{AppleRequireHardwareAttestation: true}, false, false},
+		{"Apple Business only alone", MDM{OnlyAllowAppleBusinessEnrollment: true}, false, true},
+		{"Apple Business only and hardware attestation", MDM{OnlyAllowAppleBusinessEnrollment: true, AppleRequireHardwareAttestation: true}, true, true},
+		{"require ACME and hardware attestation", MDM{AppleRequireACME: true, AppleRequireHardwareAttestation: true}, true, false},
+		{"all three", MDM{AppleRequireACME: true, OnlyAllowAppleBusinessEnrollment: true, AppleRequireHardwareAttestation: true}, true, true},
+		// Without hardware attestation automatic enrollment devices would get SCEP too, so it never blocks SCEP on its own.
+		{"require ACME alone", MDM{AppleRequireACME: true}, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			require.Equal(t, c.wantBlocked, c.mdm.IsAppleMDMSCEPBlocked())
+			err := c.mdm.AppleMDMSCEPBlockedError()
+			var abOnly *ABOnlyEnrollmentForbiddenError
+			var acmeOnly *ACMEOnlyEnrollmentForbiddenError
+			if c.wantABOnly {
+				require.ErrorAs(t, err, &abOnly)
+			} else {
+				require.ErrorAs(t, err, &acmeOnly)
+				require.Equal(t, http.StatusForbidden, acmeOnly.StatusCode())
+			}
+		})
 	}
 }

@@ -275,6 +275,18 @@ func TestCertVerifierEnrollmentCheckinServiceAuthenticate(t *testing.T) {
 		{name: "acme_renewal other enrollment with matching serial", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeACMERenewal, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
 			b.Serial, b.EnrollmentID = new(serial), new(udid)
 		})), msg: device("other", serial)},
+		{name: "acme_renewal other serial", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeACMERenewal, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
+			b.Serial, b.EnrollmentID = new(serial), new(udid)
+		})), msg: device(udid, "other")},
+		{name: "acme_renewal of a device without a bound serial", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeACMERenewal, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
+			b.EnrollmentID = new(udid)
+		})), msg: device(udid, serial)},
+		{name: "acme_renewal of a user enrollment", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeACMERenewal, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
+			b.EnrollmentID = new(enrollmentID)
+		})), msg: userEnrollment(enrollmentID), allowed: true},
+		{name: "acme_renewal of another user enrollment", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeACMERenewal, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
+			b.EnrollmentID = new(enrollmentID)
+		})), msg: userEnrollment("other-enrollment-id")},
 
 		{name: "renewal of its own device", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeSCEPRenewal, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
 			b.EnrollmentID = new(udid)
