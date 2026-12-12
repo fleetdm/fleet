@@ -1,0 +1,1 @@
+- Fixed Apple MDM user-channel TokenUpdate and UserAuthenticate check-ins failing with a 500 when the macOS user's short or full name is only whitespace. Such names are now stored as empty.
