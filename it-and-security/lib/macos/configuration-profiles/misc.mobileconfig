@@ -26,7 +26,7 @@
 			<key>allowCloudBTMM</key>
 			<false/>
 			<key>allowCloudDesktopAndDocuments</key>
-			<false/>
+			<true/>
 			<key>allowCloudFMM</key>
 			<true/>
 			<key>allowCloudKeychainSync</key>

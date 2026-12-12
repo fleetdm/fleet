@@ -1,0 +1,23 @@
+- name: Signed in to iCloud with a Managed Apple Account
+  query: SELECT 1 FROM (SELECT COUNT(CASE WHEN is_primary = 1 THEN 1 END) AS primaries, COUNT(CASE WHEN is_primary IS NULL OR (is_primary = 1 AND NOT (COALESCE(is_managed, 0) = 1 AND apple_account LIKE '%@fleetdm.com')) THEN 1 END) AS noncompliant FROM apple_accounts) WHERE primaries > 0 AND noncompliant = 0;
+  critical: false
+  description: |-
+    Your Fleet-issued Mac's primary iCloud account, the one in System Settings, should be your Managed Apple Account (your @fleetdm.com email address). A personal Apple Account added in Internet Accounts is fine. This keeps work files, including synced Desktop and Documents folders, in Fleet's iCloud instead of your personal one, and lets you collaborate on Keynote presentations with other Fleeties.
+  resolution: |-
+    If you're signed in with a personal Apple Account:
+    1. Open  > System Settings and click your name at the top of the sidebar.
+    2. Click Sign Out. If you're asked, enter your personal Apple Account password to turn off Find My, and choose whether to keep a copy of your iCloud data on this Mac.
+
+    To sign in with your Managed Apple Account:
+    1. In System Settings, click Sign in at the top of the sidebar.
+    2. Enter your @fleetdm.com email address. If you're asked to sign in with Google, use your Fleet Google account.
+
+    You can still use your personal Apple Account for the App Store. Open the App Store, choose Store > Sign In, and sign in with your personal Apple Account. To keep your personal iCloud mail, contacts, and calendars, add your personal Apple Account in System Settings > Internet Accounts. Messages and FaceTime can stay signed in with your personal Apple Account. If either one signs you out, open Messages > Settings > iMessage or FaceTime > Settings and sign in again.
+
+    What changes on this Mac:
+    - Apple Pay and Wallet cards, including Brex, aren't available, because a Managed Apple Account can't add payment cards. Apple Pay on your iPhone and Apple Watch isn't affected. To pay with Brex on this Mac, save your Brex card in 1Password and let 1Password fill it in at checkout.
+    - Payment cards saved to your personal iCloud Keychain no longer autofill in Safari.
+    - Find My doesn't work on this Mac, and personal iCloud data like Photos and Family Sharing stops syncing to it. Older messages stored in iCloud might not sync to this Mac, but new messages still arrive. When you sign out, you can keep a local copy.
+
+    If you need help, please reach out in #help-it.
+  platform: darwin

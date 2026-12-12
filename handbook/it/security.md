@@ -260,16 +260,12 @@ Each label is referenced by `labels_exclude_any` on both the policy and the conf
 We do not apply ultra restrictive Data Loss Prevention style policies to our devices. Instead, by using our company Google Drive, we make sure that the most critical company data never reaches our laptops, so it can remain secure while our laptops can remain productive.
 
 
-| #       | Setting                                                   |
-| ------- | --------------------------------------------------------- |
-| 2.6.1.4 | Ensure iCloud Drive Documents and Desktop sync is disabled |
-
 **Why?**
-* We do not use managed Apple IDs and allow contributors to use their own iCloud accounts. We disable iCloud Documents and Desktop sync to avoid accidentally copying data to iCloud, but we do allow iCloud drive.
+* Every Fleetie has a Managed Apple Account for work. Fleet-issued Macs should be signed in to iCloud with your Managed Apple Account, and a policy in Fleet checks this. You can still use a personal Apple Account for the App Store. We allow iCloud Drive, including Desktop and Documents sync, so Fleeties can [collaborate on Keynote presentations](https://fleetdm.com/handbook/company/communications#collaborating-on-keynote-presentations) and use other apps that store files in iCloud.
 
 **User experience impact**
 
-* iCloud remains permitted, but the Desktop and Documents folders will not be synchronized. Make sure you put your documents in our Google Drive, so you do not lose them if your laptop has an issue.
+* iCloud Drive, including Desktop and Documents sync, is permitted. Keep company documents in our Google Drive so the rest of Fleet can find them and you don't lose them if your laptop has an issue.
 
 
 #### Miscellaneous security settings
