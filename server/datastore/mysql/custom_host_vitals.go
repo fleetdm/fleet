@@ -226,9 +226,8 @@ func (ds *Datastore) customHostVitalUsedBy(ctx context.Context, tx sqlx.ExtConte
 				LEFT JOIN software_titles st ON st.id = iha.title_id
 				LEFT JOIN teams t ON t.id = iha.team_id;`,
 		},
-		// Software installer and setup-experience scripts exceed secret-variable
-		// delete-protection (which doesn't scan them), so a vital can't be deleted
-		// while a script that runs it would silently start failing on hosts.
+		// Software installer and setup-experience scripts are scanned too, so a vital
+		// can't be deleted while a script that runs it would silently start failing on hosts.
 		{
 			desc: "get software installer script contents",
 			stmt: `SELECT 'software_installer' AS entity, COALESCE(st.name, si.filename) AS name,
