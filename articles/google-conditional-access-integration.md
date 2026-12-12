@@ -124,7 +124,7 @@ Google only tells Fleet which device an end user is on when Gmail is installed b
 Fleet replaces `$FLEET_VAR_HOST_UUID` with each host's UUID. Leave it as is.
 
 3. Install Gmail through Fleet. The configuration only reaches a device when Fleet installs Gmail on it:
-   - For hosts that enroll later, head to **Controls > Setup experience > 4. Install software** and add Gmail.
+   - For hosts that enroll later, head to **Controls > Setup experience > Install software** and add Gmail.
    - For hosts that are already enrolled, install Gmail from each host's **Host details** page, or with the [install software API](https://fleetdm.com/docs/rest-api/rest-api#install-software).
 4. Make sure the [Self-service web clip](https://fleetdm.com/guides/software-self-service#deploy-self-service-on-ios-and-ipados) is on your hosts.
 
@@ -656,7 +656,7 @@ Add Google Chrome to each fleet with iPhones, iPads, or Android devices, and con
 ```
 
 3. Install Chrome through Fleet. The configuration only reaches a device when Fleet installs Chrome on it:
-   - For hosts that enroll later, head to **Controls > Setup experience > 4. Install software** and add Chrome.
+   - For hosts that enroll later, head to **Controls > Setup experience > Install software** and add Chrome.
    - For hosts that are already enrolled, install Chrome from each host's **Host details** page, or with the [install software API](https://fleetdm.com/docs/rest-api/rest-api#install-software).
 
 If the end user installed Chrome themselves, installing it through Fleet takes over management. The bookmark shows up after the end user quits and reopens Chrome.
@@ -674,7 +674,7 @@ If the end user installed Chrome themselves, installing it through Fleet takes o
 }
 ```
 
-3. Install Chrome on each host from **Host details**. For hosts that enroll later, add Chrome in **Controls > Setup experience > 4. Install software**.
+3. Install Chrome on each host from **Host details**. For hosts that enroll later, add Chrome in **Controls > Setup experience > Install software**.
 
 Learn more about [managed configuration for App Store and Google Play apps](https://fleetdm.com/guides/install-app-store-apps).
 
