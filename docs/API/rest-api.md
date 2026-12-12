@@ -2394,6 +2394,12 @@ None.
     "gitops_mode_enabled": false,
     "repository_url": ""
   },
+  "ai_provider": {
+    "provider": "anthropic",
+    "api_key": "********",
+    "low_model": "claude-haiku-5-5",
+    "high_model": "claude-sonnet-5-5"
+  },
   "webhook_settings": {
     "host_status_webhook": {
       "enable_host_status_webhook": true,
@@ -2526,7 +2532,7 @@ Modifies the Fleet's configuration with the supplied information.
 | agent_options            | objects | body  | The agent_options spec that is applied to all hosts.  |
 | fleet_desktop            | object  | body  | See [fleet_desktop](#fleet-desktop).                                                                                                 |
 | webhook_settings         | object  | body  | See [webhook_settings](#webhook-settings).                                                                                           |
-| integrations             | object  | body  | See [integrations](#integrations).                                                                                           |
+| integrations             | object  | body  | See [integrations](#integrations).                                                                                                   |
 | gitops                   | object  | body  | See [gitops](#gitops).                                                                                                               |
 | mdm                      | object  | body  | See [mdm](#mdm).                                                                                                                     |
 | conditional_access       | object  | body  | See [conditional_access](#conditional-access).    |
@@ -2534,6 +2540,7 @@ Modifies the Fleet's configuration with the supplied information.
 | yara_rules               | array   | body  | A list of YARA rule files to add.                                                                                                    |
 | force                    | boolean | query | Whether to force-apply the agent options even if there are validation errors.                                                        |
 | dry_run                  | boolean | query | Whether to validate the configuration and return any validation errors **without** applying changes.                                 |
+| ai_provider              | object  | body  | See [ai_provider](#ai-provider).                                                                                                     |
 | overwrite                | boolean | query | Whether to replace, instead of merge, `features`, `sso_settings`, `mdm.end_user_authentication`, `mdm.apple_account_provisioning`, and `fleet_desktop.sso_enabled`. If `true`, settings in these objects that are missing from the request are reset to their defaults, and `mdm.enable_profile_validation` is set to `true` if it's missing. If SSO is enabled, `sso_settings` must also include `entity_id`, `idp_name`, and `metadata` or `metadata_url`, even if they're already saved. `fleetctl gitops` sets this to `true`. (Default: `false`) |
 
 
@@ -3035,6 +3042,60 @@ _Available in Fleet Premium._
     "gitops_mode_enabled": true,
     "repository_url": "https://github.com/exampleorg/it-and-security"
   }
+}
+```
+
+#### ai_provider
+
+| Name                  | Type    | Description   |
+| --------------------- | ------- | -------------------------------------------------------------------------------- |
+| provider              | string  | The AI provider for Fleet's generative AI features: the AI profile builder and policy autofill. Valid values: `anthropic` and `openai`. When empty, Fleet uses its [built-in AI](https://fleetdm.com/guides/ai-in-fleet) and clears `api_key`, `low_model`, and `high_model`. |
+| api_key               | string  | The provider's API key. Required when you set or change `provider`. To keep the stored key, leave it out or send `********`. |
+| low_model             | string  | Model ID used for configuration profile names and descriptions, lookups during configuration profile generation, and policy autofill. Required when `provider` is set. |
+| high_model            | string  | Model ID used for configuration profile generation. Required when `provider` is set. |
+
+Fleet sends `low` effort with both models. Models that don't support effort are used without it.
+
+When `provider`, `api_key`, or a model changes, Fleet checks the settings with the provider before saving, including when `dry_run` is `true`. The check doesn't spend tokens, so it doesn't confirm that the account has credits. Unchanged settings aren't checked.
+
+<br/>
+
+##### Example request body
+
+```json
+{
+  "ai_provider": {
+    "provider": "anthropic",
+    "api_key": "sk-ant-...",
+    "low_model": "claude-haiku-5-5",
+    "high_model": "claude-sonnet-5-5"
+  }
+}
+```
+
+##### AI provider errors
+
+`Status: 422 Unprocessable entity`
+
+Fleet doesn't save the settings, and returns `422`, when:
+
+- `provider` isn't `anthropic`, `openai`, or empty (`ai_provider.provider`).
+- `api_key` is left out or `********`, and there's no stored key to keep, because none is stored or `provider` changed (`ai_provider.api_key`).
+- A model is empty when `provider` is set (`ai_provider.low_model` or `ai_provider.high_model`).
+- The API key isn't valid, or doesn't have access (`ai_provider.api_key`).
+- A model isn't found, or can't generate text (`ai_provider.low_model` or `ai_provider.high_model`).
+- The provider is rate limiting requests, can't be reached, or sends a response Fleet can't read (`ai_provider`).
+- The Fleet server has no [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) (`ai_provider.api_key`).
+
+```json
+{
+  "message": "Validation Failed",
+  "errors": [
+    {
+      "name": "ai_provider.high_model",
+      "reason": "Model not found. Check the model ID."
+    }
+  ]
 }
 ```
 
@@ -3580,7 +3641,7 @@ host's fleet sub-key are `true`.
 
 Returns the valid global enroll secrets.
 
-`GET /api/v1/fleet/spec/enroll_secret`
+`GET /api/v1/fleet/gitops/enroll_secret`
 
 #### Parameters
 
@@ -3588,7 +3649,7 @@ None.
 
 #### Example
 
-`GET /api/v1/fleet/spec/enroll_secret`
+`GET /api/v1/fleet/gitops/enroll_secret`
 
 ##### Default response
 
@@ -3672,7 +3733,7 @@ Delete a custom logo added via [Update organization logo](#update-organization-l
 
 Replaces all existing global enroll secrets.
 
-`POST /api/v1/fleet/spec/enroll_secret`
+`POST /api/v1/fleet/gitops/enroll_secret`
 
 #### Parameters
 
@@ -3684,7 +3745,7 @@ Replaces all existing global enroll secrets.
 
 Replace all global enroll secrets with a new enroll secret.
 
-`POST /api/v1/fleet/spec/enroll_secret`
+`POST /api/v1/fleet/gitops/enroll_secret`
 
 ##### Request body
 
@@ -3712,7 +3773,7 @@ Replace all global enroll secrets with a new enroll secret.
 
 Delete all global enroll secrets.
 
-`POST /api/v1/fleet/spec/enroll_secret`
+`POST /api/v1/fleet/gitops/enroll_secret`
 
 ##### Request body
 
@@ -3867,6 +3928,645 @@ None.
   "build_user": "zwass"
 }
 ```
+
+---
+
+## GitOps
+
+- [Batch-apply fleets](#batch-apply-fleets)
+- [Batch-apply labels](#batch-apply-labels)
+- [List labels (GitOps)](#list-labels-gitops)
+- [Get label (GitOps)](#get-label-gitops)
+- [Batch-apply policies](#batch-apply-policies)
+- [Batch-apply reports](#batch-apply-reports)
+- [List reports (GitOps)](#list-reports-gitops)
+- [Get report (GitOps)](#get-report-gitops)
+- [Batch-apply certificate authorities (CAs)](#batch-apply-certificate-authorities-cas)
+- [List certificate authorities (GitOps)](#list-certificate-authorities-gitops)
+- [Batch-apply certificate templates](#batch-apply-certificate-templates)
+- [Batch-delete certificate templates](#batch-delete-certificate-templates)
+- [Batch-apply custom variables](#batch-apply-custom-variables)
+
+These endpoints apply or return many resources at once, in the same shape as [GitOps YAML files](https://fleetdm.com/docs/configuration/yaml-files). `fleetctl gitops` uses them, and you can use them to build your own GitOps tooling.
+
+Other endpoints under `/api/v1/fleet/gitops/` are documented with the resource they manage: [Get global enroll secrets](#get-global-enroll-secrets), [Update global enroll secrets](#update-global-enroll-secrets), and [Replace all custom host vitals](#replace-all-custom-host-vitals).
+
+> All `/api/v1/fleet/gitops/` endpoints were renamed from `/api/v1/fleet/spec/` in Fleet 5.2. The `/api/v1/fleet/spec/` endpoints are deprecated. They're maintained for backwards compatibility.
+
+### Batch-apply fleets
+
+((Admin)) ((GitOps))
+
+_Available in Fleet Premium_
+
+Creates or updates the fleets in the list. If a fleet with the specified `name` exists, its settings are replaced with the settings in the request. Otherwise, a new fleet is created. Creating a fleet requires the global admin or global GitOps role.
+
+> This endpoint accepts a maximum request body size of 5MiB.
+
+`POST /api/v1/fleet/gitops/fleets`
+
+#### Parameters
+
+| Name    | Type    | In    | Description |
+| ------- | ------- | ----- | ----------- |
+| specs   | array   | body  | **Required.** A list of fleets. See [specs](#specs). |
+| force   | boolean | query | If `true`, apply the fleets even if there are ignorable validation errors (unknown keys and agent options validation errors). Default is `false`. |
+| dry_run | boolean | query | If `true`, validate the request and return any validation errors, but don't apply the changes. Default is `false`. |
+
+##### specs
+
+Each fleet is an object with the keys below. Each key, other than `name`, uses the same format as the matching key in a [fleet YAML file](https://fleetdm.com/docs/configuration/yaml-files) and the [Update fleet](#update-fleet) endpoint.
+
+| Name                 | Type   | Description |
+| -------------------- | ------ | ----------- |
+| name                 | string | **Required.** The fleet's name. |
+| agent_options        | object | The fleet's agent options. These completely override the global agent options. |
+| features             | object | The fleet's features. These completely override the global features. |
+| host_expiry_settings | object | The fleet's host expiry settings. |
+| secrets              | array  | The fleet's enroll secrets. Existing secrets are replaced with this list, or left unchanged if the list is empty. Maximum of 50 secrets. |
+| mdm                  | object | The fleet's MDM settings (OS updates, disk encryption, setup experience, etc.). |
+| webhook_settings     | object | The fleet's webhook settings. Only the webhooks provided are applied. Omitted webhooks are left unchanged. |
+| integrations         | object | The fleet's integrations. |
+| software             | object | The fleet's software. |
+
+#### Example
+
+`POST /api/v1/fleet/gitops/fleets`
+
+##### Request body
+
+```json
+{
+  "specs": [
+    {
+      "name": "Workstations",
+      "features": {
+        "enable_host_users": false,
+        "enable_software_inventory": true
+      },
+      "agent_options": {
+        "config": {
+          "options": {
+            "distributed_interval": 10
+          }
+        }
+      },
+      "secrets": [
+        {
+          "secret": "fTp52/twaxBU6gIi0J6PHp8o5Sm1k1kn"
+        }
+      ],
+      "mdm": {
+        "macos_updates": {
+          "minimum_version": "15.6",
+          "deadline": "2026-12-01"
+        }
+      }
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "fleet_ids_by_name": {
+    "Workstations": 1
+  }
+}
+```
+
+### Batch-apply labels
+
+((Admin)) ((Maintainer)) ((GitOps)) ((Technician))
+
+Creates or updates the labels in the list. If a label with the specified `name` exists, it's updated. Otherwise, a new label is created.
+
+If `label_membership_type` is `dynamic`, `query` is required. If `label_membership_type` is `manual`, `hosts` is required: a list of host identifiers (`hardware_serial`, `uuid`, or `id`). Each label's `name` and `description` must be 255 characters or fewer.
+
+`POST /api/v1/fleet/gitops/labels`
+
+#### Parameters
+
+| Name           | Type    | In    | Description |
+| -------------- | ------- | ----- | ----------- |
+| fleet_id       | integer | query | _Available in Fleet Premium_. The ID of the fleet to apply labels to. If omitted, global labels are applied. |
+| specs          | array   | body  | **Required.** A list of labels. Each label uses the same keys as the [Add label](#add-label) endpoint. |
+| labels_to_move | array   | body  | A list of labels that are in `specs` and already exist on another fleet (or globally). Each item is an object with `name` and, optionally, `from_fleet_id`. Omit `from_fleet_id` to move a global label to the fleet specified by `fleet_id`. If you have permission to modify the existing labels, Fleet renames them so the new labels can be created. If any label can't be moved, the request fails and no changes are made. |
+
+When applying global labels, only the listed fleets' labels are renamed. If another fleet has a label with one of the names, the request fails with `409` and no labels are renamed. Names with no label to rename are skipped, since an earlier request in the same GitOps run may already have renamed it.
+
+#### Example
+
+`POST /api/v1/fleet/gitops/labels`
+
+##### Request body
+
+```json
+{
+  "specs": [
+    {
+      "name": "Ubuntu",
+      "description": "Filters Ubuntu hosts",
+      "query": "SELECT 1 FROM os_version WHERE platform = 'ubuntu';",
+      "label_membership_type": "dynamic"
+    },
+    {
+      "name": "local_machine",
+      "description": "Includes only my local machine",
+      "label_membership_type": "manual",
+      "hosts": ["C02XK1Z2JG5J"]
+    }
+  ],
+  "labels_to_move": [
+    {
+      "name": "local_machine",
+      "from_fleet_id": 2
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+### List labels (GitOps)
+
+((Admin)) ((Maintainer)) ((GitOps)) ((Technician)) ((Observer+)) ((Observer))
+
+Returns labels in the same format accepted by [Batch-apply labels](#batch-apply-labels).
+
+`GET /api/v1/fleet/gitops/labels`
+
+#### Parameters
+
+| Name     | Type    | In    | Description |
+| -------- | ------- | ----- | ----------- |
+| fleet_id | integer | query | _Available in Fleet Premium_. The ID of the fleet to return labels from. If omitted, all labels you have access to are returned. Use `0` to return only global labels. |
+
+#### Example
+
+`GET /api/v1/fleet/gitops/labels?fleet_id=1`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "specs": [
+    {
+      "id": 4663,
+      "name": "Workstations: g-software",
+      "description": "Workstations used by g-software",
+      "query": "",
+      "platform": "",
+      "label_type": "regular",
+      "label_membership_type": "manual",
+      "fleet_id": 1,
+      "fleet_name": "Workstations"
+    }
+  ]
+}
+```
+
+### Get label (GitOps)
+
+((Admin)) ((Maintainer)) ((GitOps)) ((Technician)) ((Observer+)) ((Observer))
+
+Returns the label with the specified name, in the same format accepted by [Batch-apply labels](#batch-apply-labels).
+
+Fleets can have labels with the same name. If the name matches labels on more than one fleet you can access, this endpoint returns `409` unless `fleet_id` is set.
+
+`GET /api/v1/fleet/gitops/labels/:name`
+
+#### Parameters
+
+| Name | Type   | In   | Description |
+| ---- | ------ | ---- | ----------- |
+| name | string | path | **Required.** The label's name. |
+| fleet_id | integer | query | _Available in Fleet Premium_. Looks the name up among the global labels and this fleet's labels. Use `0` to look it up among the global labels only. |
+
+#### Example
+
+`GET /api/v1/fleet/gitops/labels/local_machine`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "specs": {
+    "id": 12,
+    "name": "local_machine",
+    "description": "Includes only my local machine",
+    "query": "",
+    "label_membership_type": "manual",
+    "fleet_id": null
+  }
+}
+```
+
+### Batch-apply policies
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+Creates or updates the policies in the list. If a policy with the specified `name` exists, it's updated. Otherwise, a new policy is created. When a policy is updated, `fleet` and `platform` are ignored.
+
+Each policy can have one automation. If a policy in the list has more than one, the request fails. Set `webhooks_and_tickets_enabled` to `true` to send the policy's failing hosts to the webhook, Jira, or Zendesk destination configured for the policy's fleet (or the global destination for "All fleets" policies).
+
+Fleets can have labels with the same name. If a global policy's label fields (`labels_include_any`, `labels_include_all`, `labels_exclude_any`, or `labels_exclude_all`) include a name that labels on more than one fleet use, this endpoint returns `409`.
+
+> This endpoint accepts a maximum request body size of 25MiB.
+
+`POST /api/v1/fleet/gitops/policies`
+
+#### Parameters
+
+| Name  | Type  | In   | Description |
+| ----- | ----- | ---- | ----------- |
+| specs | array | body | **Required.** A list of policies. Each policy uses the same keys as the [Create policy](#create-policy) endpoint, plus `fleet`, the name of the fleet the policy belongs to. Omit `fleet` for a global policy, or use `"Unassigned"` for a policy that applies to hosts that aren't assigned to a fleet. |
+
+#### Example
+
+`POST /api/v1/fleet/gitops/policies`
+
+##### Request body
+
+```json
+{
+  "specs": [
+    {
+      "name": "Is FileVault enabled on macOS devices?",
+      "query": "SELECT 1 FROM disk_encryption WHERE user_uuid IS NOT '' AND filevault_status = 'on' LIMIT 1;",
+      "fleet": "Workstations",
+      "description": "Checks to make sure that the FileVault feature is enabled on macOS devices.",
+      "resolution": "Choose Apple menu > System Settings, then click Privacy & Security. Scroll to FileVault and click Turn On.",
+      "platform": "darwin",
+      "critical": true,
+      "script_id": 123
+    },
+    {
+      "name": "Is Adobe Acrobat installed and up to date?",
+      "query": "SELECT 1 FROM apps WHERE name = 'Adobe Acrobat Reader.app' AND version_compare(bundle_short_version, '23.001.20687') >= 0;",
+      "fleet": "Workstations",
+      "description": "Checks to make sure that Adobe Acrobat is installed and up to date.",
+      "platform": "darwin",
+      "software_title_id": 12
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+### Batch-apply reports
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+Creates or updates the reports in the list. If a report with the specified `name` exists, it's updated. Otherwise, a new report is created. If a key is omitted, its default value is used (for example, `interval` defaults to `0` and `discard_data` defaults to `false`).
+
+Fleets can have labels with the same name. If a global report's `labels_include_any` or `labels_include_all` includes a name that labels on more than one fleet use, this endpoint returns `409`.
+
+> This endpoint accepts a maximum request body size of 25MiB.
+
+`POST /api/v1/fleet/gitops/reports`
+
+#### Parameters
+
+| Name  | Type  | In   | Description |
+| ----- | ----- | ---- | ----------- |
+| specs | array | body | **Required.** A list of reports. Each report uses the same keys as the [Create report](#create-report) endpoint, plus `fleet`, the name of the fleet the report belongs to. Omit `fleet` for a global report. |
+
+#### Example
+
+`POST /api/v1/fleet/gitops/reports`
+
+##### Request body
+
+```json
+{
+  "specs": [
+    {
+      "name": "osquery_info",
+      "description": "Returns osquery version and process info.",
+      "query": "SELECT * FROM osquery_info",
+      "interval": 3600
+    },
+    {
+      "name": "osquery_schedule",
+      "description": "Report performance stats for each report in the schedule.",
+      "query": "SELECT name, interval, executions, output_size, wall_time FROM osquery_schedule;",
+      "fleet": "Workstations"
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+### List reports (GitOps)
+
+((Admin)) ((Maintainer)) ((GitOps)) ((Technician)) ((Observer+)) ((Observer))
+
+Returns reports in the same format accepted by [Batch-apply reports](#batch-apply-reports).
+
+`GET /api/v1/fleet/gitops/reports`
+
+#### Parameters
+
+| Name     | Type    | In    | Description |
+| -------- | ------- | ----- | ----------- |
+| fleet_id | integer | query | _Available in Fleet Premium_. The ID of the fleet to return reports from. If omitted, global reports are returned. |
+
+#### Example
+
+`GET /api/v1/fleet/gitops/reports`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "specs": [
+    {
+      "name": "osquery_info",
+      "description": "Returns osquery version and process info.",
+      "query": "SELECT * FROM osquery_info"
+    },
+    {
+      "name": "osquery_schedule",
+      "description": "Report performance stats for each report in the schedule.",
+      "query": "SELECT name, interval, executions, output_size, wall_time FROM osquery_schedule;"
+    }
+  ]
+}
+```
+
+### Get report (GitOps)
+
+((Admin)) ((Maintainer)) ((GitOps)) ((Technician)) ((Observer+)) ((Observer))
+
+Returns the report with the specified name, in the same format accepted by [Batch-apply reports](#batch-apply-reports).
+
+`GET /api/v1/fleet/gitops/reports/:name`
+
+#### Parameters
+
+| Name     | Type    | In    | Description |
+| -------- | ------- | ----- | ----------- |
+| name     | string  | path  | **Required.** The report's name. |
+| fleet_id | integer | query | _Available in Fleet Premium_. The ID of the fleet the report belongs to. If omitted, a global report is returned. |
+
+#### Example
+
+`GET /api/v1/fleet/gitops/reports/osquery_info`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "specs": {
+    "name": "osquery_info",
+    "description": "Returns osquery version and process info.",
+    "query": "SELECT * FROM osquery_info"
+  }
+}
+```
+
+### Batch-apply certificate authorities (CAs)
+
+((Global admin)) ((Global GitOps))
+
+_Available in Fleet Premium_
+
+Replaces all certificate authorities (CAs) with the CAs in the request. Existing CAs that aren't in the request are deleted, unless `skip_deletes` is `true`. When a CA's name moves to a CA of another type, the old CA is deleted (even if `skip_deletes` is `true`), together with the Android certificate templates that use it.
+
+`POST /api/v1/fleet/gitops/certificate_authorities`
+
+#### Parameters
+
+| Name                    | Type    | In   | Description |
+| ----------------------- | ------- | ---- | ----------- |
+| certificate_authorities | object  | body | **Required.** The CAs, grouped by type. Uses the same format as `certificate_authorities` in the [GitOps YAML file](https://fleetdm.com/docs/configuration/yaml-files#certificate-authorities). Supported keys: `custom_est_proxy`, `hydrant`, `digicert`, `ndes_scep_proxy`, `custom_scep_proxy`, `smallstep`, `ejbca`, and `google_cas`. |
+| dry_run                 | boolean | body | If `true`, validate the request and return any validation errors, but don't apply the changes. Default is `false`. |
+| skip_deletes            | boolean | body | If `true`, CAs that aren't in the request are left unchanged. Default is `false`. |
+
+#### Example
+
+`POST /api/v1/fleet/gitops/certificate_authorities`
+
+##### Request body
+
+```json
+{
+  "certificate_authorities": {
+    "custom_scep_proxy": [
+      {
+        "name": "SCEP_WIFI",
+        "url": "https://scep.example.com/scep",
+        "challenge": "********"
+      }
+    ]
+  }
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+The CAs that the request added, updated, and deleted, or would have with `dry_run`.
+
+```json
+{
+  "added": [
+    {
+      "type": "custom_scep_proxy",
+      "name": "SCEP_WIFI"
+    }
+  ],
+  "updated": [],
+  "deleted": [
+    {
+      "type": "custom_scep_proxy",
+      "name": "VPN"
+    }
+  ]
+}
+```
+
+### List certificate authorities (GitOps)
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium_
+
+Returns all certificate authorities (CAs), grouped by type, in the same format accepted by [Batch-apply certificate authorities (CAs)](#batch-apply-certificate-authorities-cas).
+
+`GET /api/v1/fleet/gitops/certificate_authorities`
+
+#### Parameters
+
+| Name            | Type    | In    | Description |
+| --------------- | ------- | ----- | ----------- |
+| include_secrets | boolean | query | If `true`, secrets (for example, challenges, passwords, and API tokens) are returned in plain text. Only available to the global admin and global GitOps roles. Default is `false`. |
+
+#### Example
+
+`GET /api/v1/fleet/gitops/certificate_authorities`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "certificate_authorities": {
+    "custom_est_proxy": [],
+    "hydrant": [],
+    "digicert": [],
+    "ndes_scep_proxy": null,
+    "custom_scep_proxy": [
+      {
+        "name": "SCEP_WIFI",
+        "url": "https://scep.example.com/scep",
+        "challenge": "********"
+      }
+    ],
+    "smallstep": [],
+    "ejbca": [],
+    "google_cas": []
+  }
+}
+```
+
+### Batch-apply certificate templates
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium_
+
+Creates or updates the certificate templates in the list. Existing templates with the same name are updated. Existing templates that aren't in the list are deleted. An empty list deletes all certificate templates.
+
+`POST /api/v1/fleet/gitops/certificates`
+
+#### Parameters
+
+| Name  | Type  | In   | Description |
+| ----- | ----- | ---- | ----------- |
+| specs | array | body | **Required.** A list of certificate templates. Each template is an object with `name`, `fleet` (the fleet's name, or `"Unassigned"` for hosts in no fleet), `certificate_authority_id`, `subject_name`, and, optionally, `subject_alternative_name`. |
+
+#### Example
+
+`POST /api/v1/fleet/gitops/certificates`
+
+##### Request body
+
+```json
+{
+  "specs": [
+    {
+      "name": "WIFI_CERTIFICATE",
+      "fleet": "Workstations",
+      "certificate_authority_id": 1,
+      "subject_name": "/CN=$FLEET_VAR_HOST_END_USER_IDP_USERNAME/OU=$FLEET_VAR_HOST_UUID/ST=$FLEET_VAR_HOST_HARDWARE_SERIAL"
+    },
+    {
+      "name": "WIFI_CERTIFICATE_TEST",
+      "fleet": "Workstations (canary)",
+      "certificate_authority_id": 1,
+      "subject_name": "/CN=$FLEET_VAR_HOST_END_USER_IDP_USERNAME/OU=$FLEET_VAR_HOST_UUID/ST=$FLEET_VAR_HOST_HARDWARE_SERIAL"
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+### Batch-delete certificate templates
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium_
+
+Deletes the specified certificate templates. All templates must belong to the specified fleet.
+
+`DELETE /api/v1/fleet/gitops/certificates`
+
+#### Parameters
+
+| Name     | Type    | In   | Description |
+| -------- | ------- | ---- | ----------- |
+| ids      | array   | body | **Required.** The IDs of the certificate templates to delete. |
+| fleet_id | integer | body | The ID of the fleet the certificate templates belong to. If omitted, defaults to `0` ("Unassigned"). |
+
+#### Example
+
+`DELETE /api/v1/fleet/gitops/certificates`
+
+##### Request body
+
+```json
+{
+  "ids": [1, 2, 3, 4],
+  "fleet_id": 1
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+### Batch-apply custom variables
+
+((Global admin)) ((Global maintainer)) ((Global GitOps))
+
+Creates or updates the [custom variables](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) in the list. Existing variables with the same name are updated.
+
+`PUT /api/v1/fleet/gitops/secret_variables`
+
+#### Parameters
+
+| Name    | Type    | In   | Description |
+| ------- | ------- | ---- | ----------- |
+| secrets | array   | body | **Required.** A list of custom variables. Each variable is an object with `name` (prefixed with `FLEET_SECRET_`) and `value`. |
+| dry_run | boolean | body | If `true`, validate the request and return any validation errors, but don't apply the changes. Default is `false`. |
+
+#### Example
+
+`PUT /api/v1/fleet/gitops/secret_variables`
+
+##### Request body
+
+```json
+{
+  "secrets": [
+    {
+      "name": "FLEET_SECRET_SOME_API_TOKEN",
+      "value": "971ef02b93c74ca9b22b694a9251f1d6"
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 200`
 
 ---
 
@@ -4153,6 +4853,7 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
           "ai_tool": false,
           "generated_cpe": "cpe:2.3:a:gnu:glibc:2.12:*:*:*:*:*:*:*",
           "last_opened_at": "2021-08-18T21:14:00Z",
+          "installed_at": "2021-06-01T15:02:11Z",
           "vulnerabilities": [
             {
               "cve": "CVE-2009-5155",
@@ -4758,6 +5459,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
         "ai_tool": false,
         "bundle_identifier": "com.some.app",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/usr/lib/some-path-2"]
@@ -4770,6 +5472,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
         "ai_tool": false,
         "upgrade_code": "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/usr/lib/some-path-2"]
@@ -5130,6 +5833,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         "ai_tool": false,
         "bundle_identifier": "com.google.Gmail",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/var/containers/Bundle/Application/"]
@@ -5142,6 +5846,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         "ai_tool": false,
         "bundle_identifier": "com.tinyspeck.chatlyio",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/var/containers/Bundle/Application/"]
@@ -5625,6 +6330,7 @@ For iOS/iPadOS hosts, Fleet omits identifying details from the response: `uuid`,
         "extension_for": "",
         "bundle_identifier": "com.some.app",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null
       }
@@ -6610,6 +7316,8 @@ On macOS hosts, `last_opened_at` is supported for software from the `apps` sourc
 
 On Windows hosts, `last_opened_at` is supported for software from the `programs` source. On Linux hosts, `last_opened_at` is supported for software from the `deb_packages` and `rpm_packages` sources. On Windows and Linux hosts, it represents the last open time of any version.
 
+`installed_at` is when Fleet first saw this version of the software on the host, not necessarily when it was installed. For software that was already on the host when it enrolled, it's when Fleet first collected the host's software after enrollment. If the software is updated, or uninstalled and reinstalled, `installed_at` changes to when Fleet saw the new version. It's empty (`""`) when Fleet doesn't know when it first saw the software.
+
 `signature_information` is returned for macOS software from the `apps` and `homebrew_packages` sources.
 
 For `apps`, `hash_sha256` is the [`cdhash_sha256`](https://fleetdm.com/tables/codesign) of the bundle.
@@ -6684,7 +7392,8 @@ For App Store apps, `app_store_app.version_id` is the ID of the version of the a
               "executable_path": null
             }
           ],
-          "last_opened_at": "2026-06-04T15:22:36Z"
+          "last_opened_at": "2026-06-04T15:22:36Z",
+          "installed_at": "2026-03-10T17:41:09Z"
         }
       ],
       "display_name": "",
@@ -6735,7 +7444,8 @@ For App Store apps, `app_store_app.version_id` is the ID of the version of the a
               "executable_path": "/opt/homebrew/Cellar/git/2.46.0/bin/git-shell"
             }
           ],
-          "last_opened_at": ""
+          "last_opened_at": "",
+          "installed_at": ""
         }
       ],
       "display_name": "",
@@ -6827,6 +7537,8 @@ On macOS hosts, `last_opened_at` is supported for software from the `apps` sourc
 
 On Windows hosts, `last_opened_at` is supported for software from the `programs` source. On Linux hosts, `last_opened_at` is supported for software from the `deb_packages` and `rpm_packages` sources. On Windows and Linux hosts, it represents the last open time of any version.
 
+`installed_at` is when Fleet first saw this version of the software on the host, not necessarily when it was installed. For software that was already on the host when it enrolled, it's when Fleet first collected the host's software after enrollment. If the software is updated, or uninstalled and reinstalled, `installed_at` changes to when Fleet saw the new version. It's empty (`""`) when Fleet doesn't know when it first saw the software.
+
 `signature_information` is returned for macOS software from the `apps` and `homebrew_packages` sources.
 
 For `apps`, `hash_sha256` is the [`cdhash_sha256`](https://fleetdm.com/tables/codesign) of the bundle.
@@ -6899,7 +7611,8 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
               "executable_path": null
             }
           ],
-          "last_opened_at": "2026-06-04T15:22:36Z"
+          "last_opened_at": "2026-06-04T15:22:36Z",
+          "installed_at": "2026-03-10T17:41:09Z"
         }
       ],
       "display_name": "",
@@ -6950,7 +7663,8 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
               "executable_path": "/opt/homebrew/Cellar/git/2.46.0/bin/git-shell"
             }
           ],
-          "last_opened_at": ""
+          "last_opened_at": "",
+          "installed_at": ""
         }
       ],
       "display_name": "",
@@ -9206,7 +9920,7 @@ This request doesn't count toward the [monthly generation limit](#autofill-confi
 
 | Name                          | Type   | In   | Description                                    |
 | ----------------------------- | ------ | ---- | ---------------------------------------------- |
-| natural_language_instructions | string | body | **Required.** What the profile should enforce. |
+| natural_language_instructions | string | body | **Required.** What the profile should enforce. Must be 100,000 characters or fewer. |
 | platform                      | string | body | **Required.** One of `apple` or `windows`.     |
 
 #### Example
@@ -9311,7 +10025,7 @@ On Fleet Free, or with an expired license, the Fleet server needs a [private key
 
 | Name                          | Type    | In   | Description                                    |
 | ----------------------------- | ------- | ---- | ---------------------------------------------- |
-| natural_language_instructions | string  | body | **Required.** What the profile should enforce. |
+| natural_language_instructions | string  | body | **Required.** What the profile should enforce. Must be 100,000 characters or fewer. |
 | platform                      | string  | body | **Required.** One of `apple` or `windows`.     |
 | fleet_id                      | integer | body | _Available in Fleet Premium_. The fleet ID for the profile. Fleet checks the generated profile against this fleet's settings, like OS updates, before returning it. If not specified, Fleet checks against hosts that are "Unassigned". |
 
@@ -11324,7 +12038,7 @@ None.
     {
       "id": 1,
       "org_name": "Fleet Device Management Inc.",
-      "location": "https://example.com/mdm/apple/mdm",
+      "location": "Fleet Device Management Inc.",
       "country_code": "us",
       "renew_date": "2023-11-29T00:00:00Z",
       "created_at": "2022-11-29T14:02:11Z",
@@ -15034,6 +15748,69 @@ Get a list of all software.
       "display_name": ""
     },
     {
+      "id": 3215,
+      "name": "Maccy",
+      "icon_url": null,
+      "source": "apps",
+      "ai_tool": false,
+      "extension_for": "",
+      "browser": "",
+      "hosts_count": 12,
+      "versions_count": 1,
+      "versions": [
+          {
+              "id": 708342,
+              "version": "2.6.1",
+              "vulnerabilities": null
+          }
+      ],
+      "packages": [
+          {
+              "name": "Maccy.app.zip",
+              "automatic_install_policies": [
+                  {
+                      "id": 87,
+                      "name": "macOS - Maccy up to date",
+                      "type": "patch",
+                      "patch_when_closed": true
+                  }
+              ],
+              "version": "2.6.1",
+              "platform": "darwin",
+              "self_service": false,
+              "package_url": "",
+              "patch_policy": {
+                  "id": 87,
+                  "name": "macOS - Maccy up to date",
+                  "patch_when_closed": true,
+                  "notify_before_patching": false,
+                  "patch_deadline": false,
+                  "continuous_automations_enabled": true
+              }
+          }
+      ],
+      "software_package": {
+          "name": "Maccy.app.zip",
+          "automatic_install_policies": [
+              {
+                  "id": 87,
+                  "name": "macOS - Maccy up to date",
+                  "type": "patch",
+                  "patch_when_closed": true
+              }
+          ],
+          "version": "2.6.1",
+          "platform": "darwin",
+          "self_service": false,
+          "last_install": null,
+          "last_uninstall": null,
+          "package_url": ""
+      },
+      "app_store_app": null,
+      "bundle_identifier": "org.p0deje.Maccy",
+      "display_name": ""
+    },
+    {
       "id": 3104,
       "name": "gopls",
       "icon_url": null,
@@ -15129,6 +15906,10 @@ Each entry in `versions` includes `release` when set. For `rpm_packages`, it's t
 A software title can have more than one package. The `packages` array lists all packages added for the title.
 
 A software title can have more than one App Store app version. The `app_store_apps` array lists all of them. Learn more in [Get software](#get-software).
+
+When `fleet_id` is specified, each package's `automatic_install_policies` lists the policies that install it. A patch policy (`"type": "patch"`) also includes `patch_when_closed`, `notify_before_patching`, and `patch_deadline` when they're `true`. If all three are omitted, Fleet patches as soon as the policy fails.
+
+`patch_policy` is included on Fleet-maintained app packages when the software title has a patch policy, including a patch policy that doesn't install the software (end user initiated). It's omitted otherwise.
 
 ### List software versions
 
@@ -16591,19 +17372,20 @@ icon="app-icon-512x512.png"
 
 _Available in Fleet Premium._
 
-`GET /api/v1/fleet/software/titles/:id/package?alt=media`
+`GET /api/v1/fleet/software/titles/:software_title_id/packages/:package_id?alt=media`
 
 #### Parameters
 
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
-| id   | integer | path | **Required**. The ID of the software title to download software package.|
+| software_title_id   | integer | path | **Required**. The ID of the software title. |
+| package_id | integer | path | **Required**. The ID of the package to download. This is the `id` of the package in the `packages` array returned by [Get software](#get-software). |
 | fleet_id | integer | query | **Required**. The fleet ID. Downloads a software package added to the specified fleet. |
 | alt             | string | query | **Required**. If specified and set to `"media"`, downloads the specified software package. |
 
 #### Example
 
-`GET /api/v1/fleet/software/titles/123/package?alt=media&fleet_id=2`
+`GET /api/v1/fleet/software/titles/123/packages/36818?alt=media&fleet_id=2`
 
 ##### Default response
 
@@ -20296,7 +21078,7 @@ Sets a host's value for a custom host vital.
 
 Replaces all existing custom host vital definitions with the provided list. Existing vitals not included in the list are deleted, which fails if one of them is still referenced by a script, configuration profile, or Host vitals label.
 
-`PUT /api/v1/fleet/spec/custom_host_vitals`
+`PUT /api/v1/fleet/gitops/custom_host_vitals`
 
 #### Parameters
 
@@ -20309,7 +21091,7 @@ Replaces all existing custom host vital definitions with the provided list. Exis
 
 #### Example
 
-`PUT /api/v1/fleet/spec/custom_host_vitals`
+`PUT /api/v1/fleet/gitops/custom_host_vitals`
 
 ##### Request body
 
