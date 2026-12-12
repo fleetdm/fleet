@@ -2,8 +2,6 @@
 
 With Fleet's [conditional access](https://fleetdm.com/guides/conditional-access), Google blocks sign-in from iPhones, iPads, and Android devices that aren't company-owned and managed by Fleet. Google calls this Context-Aware Access.
 
-> **Note:** Before you connect Google, [reach out to Fleet](https://fleetdm.com/contact) with your Fleet server's URL. Google conditional access only works after Fleet adds your server to the fleetdm.com allowlist.
-
 How it works:
 
 1. You connect Fleet to Google with a service account that you create and own.
@@ -23,6 +21,7 @@ How it works:
 - Network access:
   - Your Fleet server can reach `fleetdm.com`, `oauth2.googleapis.com`, and `cloudidentity.googleapis.com`. See [using a proxy](https://fleetdm.com/docs/deploy/reference-architectures#conditional-access).
   - fleetdm.com can reach `/api/*/fleet/google_conditional_access/*` on your Fleet server. See [which API endpoints to expose](https://fleetdm.com/guides/what-api-endpoints-to-expose-to-the-public-internet#conditional-access-google).
+  - Your Fleet server URL uses HTTPS and a lowercase public hostname, like `https://fleet.example.com`, not an IP address or `localhost`.
 
 > **Note:** Personal (BYOD) hosts are never marked as managed, so Google blocks them once you turn on blocking in [Step 7](#step-7-turn-on-blocking).
 
@@ -76,15 +75,17 @@ Sign in to the Google Admin console as a super admin:
 1. Head to **Security > Access and data control > API controls** and select **Manage Domain Wide Delegation**.
 2. Select **Add new**.
 3. For **Client ID**, paste the unique ID from Step 2.
-4. For **OAuth scopes**, paste this scope and nothing else:
+4. For **OAuth scopes**, paste these 2 scopes, separated by a comma, and nothing else:
 
 ```
-https://www.googleapis.com/auth/cloud-identity.devices
+https://www.googleapis.com/auth/cloud-identity.devices,https://www.googleapis.com/auth/cloud-identity.devices.readonly
 ```
 
 5. Select **Authorize**.
 
-With this scope, the service account can list your devices and mark them as managed or unmanaged. It can't read mail, files, or users.
+With the first scope, the service account can list your devices and mark them as managed or unmanaged. The second is read-only. Fleet uses it when you connect, to prove your Google Workspace approved this Fleet server. Neither scope can read mail, files, or users.
+
+> **Note:** If you connected Google before Fleet 5.1, it keeps working. Before you connect again (delete and set it up again, change the customer ID, or change your Fleet server URL), add the second scope to the client ID's delegation.
 
 > **Note:** Delegation can take a few minutes to become active. In rare cases, Google takes up to 24 hours.
 
@@ -99,11 +100,13 @@ With this scope, the service account can list your devices and mark them as mana
 
 Fleet checks the delegation with Google before it saves anything. When it works, Fleet says "Successfully connected to Google." and the card reads **Google conditional access connected**.
 
+Learn [what fleetdm.com checks when you connect](https://fleetdm.com/guides/how-fleets-android-mdm-connects-to-google#google-conditional-access).
+
 To change the customer ID or the admin email later, or to replace the key, select **Edit** on the card. You don't need to delete the integration.
 
 > **Warning:** Fleet gives fleetdm.com your Fleet server URL when it connects, and iPhone and iPad sign-ins are sent back to that URL. If you change your Fleet server URL, delete the integration and connect again with the same settings. Hosts that are already registered stay managed, and Android hosts aren't affected.
 
-You can also connect with [GitOps](https://fleetdm.com/docs/configuration/yaml-files#google-conditional-access) or the [API](https://fleetdm.com/docs/rest-api/rest-api#connect-google).
+You can also connect with [GitOps](https://fleetdm.com/docs/configuration/yaml-files#google-conditional-access) or the [API](https://fleetdm.com/docs/rest-api/rest-api#connect-google). Learn [what GitOps does if the connection fails](https://fleetdm.com/docs/configuration/yaml-files#google-conditional-access).
 
 ## Step 5: Set up iPhones and iPads
 
@@ -232,10 +235,20 @@ Deleting the integration in Fleet doesn't unmark devices. They stay marked as ma
 
 ## Troubleshooting
 
+To connect again with the same settings, select **Edit** and **Save** on the **Google** card. A GitOps run doesn't connect again after fleetdm.com refuses the connection.
+
 - **"Couldn't connect to Google"** with `unauthorized_client`: Domain-wide delegation from Step 3 isn't active yet, or its client ID or scope is wrong. Wait a few minutes and try again.
 - **"Couldn't connect to Google"** with a 403 or "permission denied": The user from Step 1 is missing the **Mobile Device Management** privilege, the customer ID is wrong, or the Cloud Identity API from Step 2 isn't enabled.
 - **"Missing required private key"**: Configure the [server private key](https://fleetdm.com/learn-more-about/fleet-server-private-key), restart Fleet, and connect again.
-- **"Couldn't register with fleetdm.com"**: Your Fleet server can't reach fleetdm.com, or your customer ID is already connected to another Fleet server. Delete the integration on the other server first.
+- **"Couldn't connect to Google with the read-only devices scope"**: The delegation from Step 3 is missing the `cloud-identity.devices.readonly` scope, or the change isn't active yet. Add the scope, wait a few minutes, and try again.
+- **"Couldn't register with fleetdm.com"**: Your Fleet server can't reach fleetdm.com, or fleetdm.com stopped answering. Try again.
+- **"This Google customer ID is already connected to another Fleet server."**: Delete the integration on the other server first. If that server is gone, contact [Fleet support](https://fleetdm.com/support).
+- **"Google didn't accept this service account for the customer ID."**: The customer ID isn't the Google Workspace that delegated the service account, or the delegation is missing the `cloud-identity.devices.readonly` scope. Check both and connect again.
+- **"fleetdm.com couldn't use this server's proof."**: Check that your Fleet server's clock is correct and connect again. Trying again with GitOps is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
+- **"The connection attempt expired."**: Connect again. Trying again with GitOps is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
+- **"fleetdm.com didn't accept this Fleet server's URL."**: Your Fleet server URL has to use HTTPS and a lowercase public hostname. See [Prerequisites](#prerequisites).
+- **"fleetdm.com couldn't reach Google to check this server's proof."**: Try again in a few minutes.
+- **"Couldn't delete the registration on fleetdm.com"**: Your Fleet server can't reach fleetdm.com. Nothing changed. Try again.
 - **The Google card shows an error after it was connected**: Google refused Fleet's service account when Fleet last had a device to mark or unmark. The key was deleted in Google Cloud, the delegation was removed, or the admin user lost its role. Fix it in Google, or select **Edit** to upload a new key. Fleet checks again every 5 minutes and clears the error once Google accepts the service account. Devices stay managed in the meantime.
 - **iPhone or iPad: "Sign in to Gmail on this device, then open this page again."** although Gmail is signed in: Gmail doesn't have the configuration from Step 5. Check that Fleet installed Gmail and that `partner` is spelled as shown. Then ask the end user to quit and reopen Gmail.
 - **iPhone or iPad: Self-service opens with no sign-in**: The host is already registered, isn't **On (automatic)**, or the end user closed the Google page 3 times in 24 hours. A company iPhone or iPad enrolled without Apple Business shows as **On (manual)**, and Fleet doesn't register it.
