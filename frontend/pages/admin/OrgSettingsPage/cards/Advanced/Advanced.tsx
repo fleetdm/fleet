@@ -3,6 +3,7 @@ import React, { useMemo, useState } from "react";
 import Button from "components/buttons/Button";
 import ConfirmDataCollectionDisableModal from "components/ConfirmDataCollectionDisableModal";
 import { isValidURL } from "components/forms/validators";
+import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import { HistoricalDataConfigKey } from "interfaces/charts";
 import { IConfig } from "interfaces/config";
 import { IInputFieldParseTarget } from "interfaces/form_field";
@@ -32,6 +33,7 @@ interface IAdvancedConfigFormData {
   disableAISessions: boolean;
   requireHardwareAttestation: boolean;
   onlyAllowAppleBusinessEnrollment: boolean;
+  onlyAllowAndroidZeroTouchEnrollment: boolean;
   preserveHostActivitiesOnReenrollment: boolean;
   disableHostsActive: boolean;
   disableVulnerabilities: boolean;
@@ -134,6 +136,8 @@ const Advanced = ({
       appConfig.mdm?.apple_require_hardware_attestation || false,
     onlyAllowAppleBusinessEnrollment:
       appConfig.mdm.only_allow_apple_business_enrollment,
+    onlyAllowAndroidZeroTouchEnrollment:
+      appConfig.mdm.only_allow_android_zero_touch_enrollment,
     preserveHostActivitiesOnReenrollment:
       appConfig.activity_expiry_settings
         .preserve_host_activities_on_reenrollment || false,
@@ -215,6 +219,8 @@ const Advanced = ({
         apple_require_hardware_attestation: formData.requireHardwareAttestation,
         only_allow_apple_business_enrollment:
           formData.onlyAllowAppleBusinessEnrollment,
+        only_allow_android_zero_touch_enrollment:
+          formData.onlyAllowAndroidZeroTouchEnrollment,
         enable_profile_validation: formData.enableProfileValidation,
       },
       sso_settings: {
@@ -283,14 +289,18 @@ const Advanced = ({
           formErrors={formErrors}
           appConfig={appConfig}
         />
-        <Button
-          type="submit"
-          disabled={Object.keys(formErrors).length > 0}
-          className="save-loading button-wrap"
-          isLoading={isUpdatingSettings}
-        >
-          Save
-        </Button>
+        <GitOpsModeTooltipWrapper
+          renderChildren={(disableChildren) => (
+            <Button
+              type="submit"
+              disabled={Object.keys(formErrors).length > 0 || disableChildren}
+              className="save-loading button-wrap"
+              isLoading={isUpdatingSettings}
+            >
+              Save
+            </Button>
+          )}
+        />
       </form>
       {confirmModalOpen && (
         <ConfirmDataCollectionDisableModal

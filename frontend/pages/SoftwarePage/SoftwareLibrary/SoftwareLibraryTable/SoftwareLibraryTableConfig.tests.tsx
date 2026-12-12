@@ -70,11 +70,11 @@ describe("SoftwareLibraryTableConfig", () => {
       app_store_apps: null,
       packages: [
         createMockSoftwarePackage({
-          installer_id: 1,
+          id: 1,
           automatic_install_policies: null,
         }),
         createMockSoftwarePackage({
-          installer_id: 2,
+          id: 2,
           automatic_install_policies: [
             { id: 1, name: "Install it", type: "dynamic" },
           ],

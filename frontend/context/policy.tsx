@@ -1,4 +1,3 @@
-import { find } from "lodash";
 import React, {
   createContext,
   useReducer,
@@ -8,9 +7,7 @@ import React, {
 } from "react";
 
 import { ILabelPolicy } from "interfaces/label";
-import { IOsQueryTable, DEFAULT_OSQUERY_TABLE } from "interfaces/osquery_table";
 import { CommaSeparatedPlatformString } from "interfaces/platform";
-import { osqueryTables } from "utilities/osquery_tables";
 
 enum ACTIONS {
   SET_LAST_EDITED_QUERY_INFO = "SET_LAST_EDITED_QUERY_INFO",
@@ -85,13 +82,9 @@ type InitialStateType = {
   setDefaultPolicy: (value: boolean) => void;
   policyTeamId: number;
   setPolicyTeamId: (id: number) => void;
-  selectedOsqueryTable: IOsQueryTable;
+  selectedOsqueryTableName: string;
   setSelectedOsqueryTable: (tableName: string) => void;
 };
-
-const initTable =
-  osqueryTables.find((table) => table.name === "users") ||
-  DEFAULT_OSQUERY_TABLE;
 
 export type IPolicyContext = InitialStateType;
 
@@ -124,7 +117,7 @@ const initialState = {
   setDefaultPolicy: () => null,
   policyTeamId: 0,
   setPolicyTeamId: () => null,
-  selectedOsqueryTable: initTable,
+  selectedOsqueryTableName: "users",
   setSelectedOsqueryTable: () => null,
 };
 
@@ -138,9 +131,7 @@ const reducer = (state: InitialStateType, action: IAction) => {
     case ACTIONS.SET_SELECTED_OSQUERY_TABLE:
       return {
         ...state,
-        selectedOsqueryTable:
-          find(osqueryTables, { name: action.tableName }) ||
-          DEFAULT_OSQUERY_TABLE,
+        selectedOsqueryTableName: action.tableName,
       };
     case ACTIONS.SET_LAST_EDITED_QUERY_INFO:
       return {
@@ -360,7 +351,7 @@ const PolicyProvider = ({ children }: Props): JSX.Element => {
       setDefaultPolicy,
       policyTeamId: state.policyTeamId,
       setPolicyTeamId,
-      selectedOsqueryTable: state.selectedOsqueryTable,
+      selectedOsqueryTableName: state.selectedOsqueryTableName,
       setSelectedOsqueryTable,
     }),
     [
@@ -393,7 +384,7 @@ const PolicyProvider = ({ children }: Props): JSX.Element => {
       state.lastEditedQueryLabelsExcludeAll,
       state.lastEditedQueryResolution,
       state.policyTeamId,
-      state.selectedOsqueryTable,
+      state.selectedOsqueryTableName,
     ]
   );
 

@@ -1915,6 +1915,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-08-03 09:32:48
 
+### [CVE-2026-145314](https://nvd.nist.gov/vuln/detail/CVE-2026-145314)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not process media files when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-10 12:57:45
+
 ### [CVE-2026-14456](https://nvd.nist.gov/vuln/detail/CVE-2026-14456)
 - **Author:** @lucasmrod
 - **Status:** `not_affected`
@@ -1923,6 +1931,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-10-26 09:29:44
 
+### [CVE-2026-143951](https://nvd.nist.gov/vuln/detail/CVE-2026-143951)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** Exploitation requires a local attacker on a D-Bus bus shared with a privileged system service that uses libdbus. The fleetdm/wix container runs no D-Bus daemon or system services, only WiX toolset commands (heat.exe, candle.exe, light.exe) via Wine, so there is no bus or attacker to forge replies.
+- **Products:** `wix`,`pkg:deb/debian/libdbus-1-3`
+- **Justification:** `vulnerable_code_cannot_be_controlled_by_adversary`
+- **Timestamp:** 2026-12-10 12:57:45
+
 ### [CVE-2026-137907](https://nvd.nist.gov/vuln/detail/CVE-2026-137907)
 - **Author:** @nulmete
 - **Status:** `not_affected`
@@ -1930,6 +1946,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Products:** `wix`,`pkg:deb/debian/libavcodec61`,`pkg:deb/debian/libavformat61`,`pkg:deb/debian/libavutil59`,`pkg:deb/debian/libswresample5`
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-12-07 15:10:27
+
+### [CVE-2026-136270](https://nvd.nist.gov/vuln/detail/CVE-2026-136270)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** Exploitation requires an attacker who can set OUTPUT_CHARSET and then run a setuid program on the system. The fleetdm/wix container only runs WiX toolset commands (heat.exe, candle.exe, light.exe) via Wine, started by fleetctl with a Fleet-controlled environment, and no untrusted local user runs setuid programs in it. The container already runs as root, so there is no privilege to escalate to.
+- **Products:** `wix`,`pkg:deb/debian/libc6`,`pkg:deb/debian/libc-bin`
+- **Justification:** `vulnerable_code_cannot_be_controlled_by_adversary`
+- **Timestamp:** 2026-12-10 12:57:45
 
 ### [CVE-2026-135743](https://nvd.nist.gov/vuln/detail/CVE-2026-135743)
 - **Author:** @nulmete

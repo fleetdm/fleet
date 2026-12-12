@@ -1,0 +1,14 @@
+{
+  "name": "Doxygen",
+  "slug": "doxygen/windows",
+  "package_identifier": "DimitriVanHeesch.Doxygen",
+  "unique_identifier": "doxygen",
+  "fuzzy_match_name": true,
+  "open_process_names": ["doxywizard.exe"],
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/doxygen_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/doxygen_uninstall.ps1",
+  "default_categories": ["Developer tools"]
+}

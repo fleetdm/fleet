@@ -1512,8 +1512,18 @@ type Datastore interface {
 	// extracted from an AMAPI status report into
 	// host_mdm_android_device_vitals.
 	SetOrUpdateHostMDMAndroidDeviceVitals(ctx context.Context, hostUUID string, vitals MDMAndroidDeviceVitals) error
+	// SetHostAndroidAgentVitals records the vitals the Fleet Android agent
+	// reported into host_android_agent_vitals. Only the vitals present in
+	// vitals are written; the others keep their previous value.
+	SetHostAndroidAgentVitals(ctx context.Context, hostUUID string, vitals AndroidAgentVitals) error
+	// SetAndroidHostIPs sets the public and private IP addresses of an Android
+	// host, which AMAPI doesn't report and the Fleet Android agent does. An
+	// empty IP keeps the host's current one. It reports whether either IP
+	// changed.
+	SetAndroidHostIPs(ctx context.Context, hostID uint, publicIP, primaryIP string) (changed bool, err error)
 	// LoadHostMDMAndroidDeviceVitals populates host's
-	// HostMDMAndroidDeviceVitals fields from host_mdm_android_device_vitals.
+	// HostMDMAndroidDeviceVitals fields from host_mdm_android_device_vitals
+	// and its HostAndroidAgentVitals fields from host_android_agent_vitals.
 	// Callers are responsible for only calling this for Android hosts.
 	LoadHostMDMAndroidDeviceVitals(ctx context.Context, host *Host) error
 
@@ -2919,7 +2929,7 @@ type Datastore interface {
 
 	// ListMDMConfigProfiles returns a paginated list of configuration profiles
 	// corresponding to the criteria.
-	ListMDMConfigProfiles(ctx context.Context, teamID *uint, opt ListOptions) ([]*MDMConfigProfilePayload, *PaginationMetadata, error)
+	ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter MDMConfigProfileLabelFilter, opt ListOptions) ([]*MDMConfigProfilePayload, *PaginationMetadata, error)
 
 	// ResendHostMDMProfile updates the host's profile status to NULL thereby triggering the profile
 	// to be resent upon the next cron run.
@@ -4436,7 +4446,7 @@ type Datastore interface {
 
 	// LoadHostConditionalAccessStatus will load the current "Conditional Access" status of a host.
 	// The status holds Entra's "Device ID", "User Principal Name", and last reported "managed" and "compliant" status.
-	// Returns a NotFoundError error if there's no entry for the host.
+	// Returns a NotFoundError error if there's no entry for the host, or its device ID isn't verified.
 	LoadHostConditionalAccessStatus(ctx context.Context, hostID uint) (*HostConditionalAccessStatus, error)
 	// CreateHostConditionalAccessStatus creates the entry for the host on the datastore.
 	// This does not set the "managed" or "compliant" status yet, this just creates the entry needed with Entra information.

@@ -31,6 +31,7 @@ const (
 )
 
 func TestGitOpsTeamSoftwareInstallers(t *testing.T) {
+	dev_mode.SetOverride("FLEET_DEV_BATCH_RETRY_INTERVAL", "1ms", t)
 	testing_utils.StartSoftwareInstallerServer(t)
 	testing_utils.StartAndServeVPPServer(t)
 
@@ -424,6 +425,7 @@ func TestGitOpsNoTeamVPPPolicies(t *testing.T) {
 }
 
 func TestGitOpsNoTeamSoftwareInstallers(t *testing.T) {
+	dev_mode.SetOverride("FLEET_DEV_BATCH_RETRY_INTERVAL", "1ms", t)
 	testing_utils.StartSoftwareInstallerServer(t)
 	testing_utils.StartAndServeVPPServer(t)
 

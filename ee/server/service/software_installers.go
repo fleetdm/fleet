@@ -86,9 +86,7 @@ func (svc *Service) UploadSoftwareInstaller(ctx context.Context, payload *fleet.
 	payload.PostInstallScript = file.Dos2UnixNewlines(payload.PostInstallScript)
 	payload.UninstallScript = file.Dos2UnixNewlines(payload.UninstallScript)
 
-	failOnBlankScript := !strings.HasSuffix(payload.Filename, ".ipa")
-
-	if _, err := svc.addMetadataToSoftwarePayload(ctx, payload, failOnBlankScript); err != nil {
+	if _, err := svc.addMetadataToSoftwarePayload(ctx, payload, true); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "adding metadata to payload")
 	}
 
@@ -211,16 +209,24 @@ func (svc *Service) UploadSoftwareInstaller(ctx context.Context, payload *fleet.
 	}
 
 	actLabelsInclAny, actLabelsExclAny, actLabelsInclAll := activitySoftwareLabelsFromValidatedLabels(payload.ValidatedLabels)
+	// A sibling package can be uploaded under an existing title that already carries a
+	// display-name override; stamp it so the activity row shows the overridden name
+	// instead of the installer filename.
+	displayName, err := svc.ds.GetSoftwareTitleDisplayName(ctx, payload.TeamID, titleID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "getting software title display name for added software")
+	}
 	if err := svc.NewActivity(ctx, vc.User, fleet.ActivityTypeAddedSoftware{
-		SoftwareTitle:    payload.Title,
-		SoftwarePackage:  payload.Filename,
-		TeamName:         teamName,
-		TeamID:           payload.TeamID,
-		SelfService:      payload.SelfService,
-		SoftwareTitleID:  titleID,
-		LabelsIncludeAny: actLabelsInclAny,
-		LabelsExcludeAny: actLabelsExclAny,
-		LabelsIncludeAll: actLabelsInclAll,
+		SoftwareTitle:       payload.Title,
+		SoftwarePackage:     payload.Filename,
+		TeamName:            teamName,
+		TeamID:              payload.TeamID,
+		SelfService:         payload.SelfService,
+		SoftwareTitleID:     titleID,
+		SoftwareDisplayName: ptr.ValOrZero(displayName),
+		LabelsIncludeAny:    actLabelsInclAny,
+		LabelsExcludeAny:    actLabelsExclAny,
+		LabelsIncludeAll:    actLabelsInclAll,
 	}); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating activity for added software")
 	}
@@ -1029,13 +1035,18 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		}
 	case patchFlag && existingPolicy == nil:
 		patchType := fleet.PolicyTypePatch
+		automationType := fleet.PolicyAutomationSoftware
+		// No other option set means force patch, matching the Create policy API default.
+		forcePatchFlag := !patchWhenClosedFlag && !notifyBeforePatchingFlag && !patchDeadlineFlag
 		if _, err := svc.NewTeamPolicy(ctx, patchTeamID, fleet.NewTeamPolicyPayload{
-			Type:                 &patchType,
-			PatchSoftwareTitleID: &payload.TitleID,
-			PatchWhenClosed:      patchWhenClosedFlag,
-			NotifyBeforePatching: notifyBeforePatchingFlag,
-			PatchDeadline:        patchDeadlineFlag,
-			// every patch option requires continuous automations on.
+			Type:                         &patchType,
+			AutomationType:               &automationType,
+			SoftwareTitleID:              &payload.TitleID,
+			PatchSoftwareTitleID:         &payload.TitleID,
+			PatchWhenClosed:              patchWhenClosedFlag,
+			NotifyBeforePatching:         notifyBeforePatchingFlag,
+			PatchDeadline:                patchDeadlineFlag,
+			ForcePatch:                   forcePatchFlag,
 			ContinuousAutomationsEnabled: patchWhenClosedFlag || notifyBeforePatchingFlag || patchDeadlineFlag,
 		}); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "creating patch policy")
@@ -1043,10 +1054,12 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 	case patchFlag && existingPolicy != nil &&
 		(patchWhenClosedFlag != existingPolicy.PatchWhenClosed || notifyBeforePatchingFlag != existingPolicy.NotifyBeforePatching ||
 			patchDeadlineFlag != existingPolicy.PatchDeadline):
+		forcePatchFlag := !patchWhenClosedFlag && !notifyBeforePatchingFlag && !patchDeadlineFlag
 		if _, err := svc.ModifyTeamPolicy(ctx, patchTeamID, existingPolicy.ID, fleet.ModifyPolicyPayload{
 			PatchWhenClosed:      &patchWhenClosedFlag,
 			NotifyBeforePatching: &notifyBeforePatchingFlag,
 			PatchDeadline:        &patchDeadlineFlag,
+			ForcePatch:           &forcePatchFlag,
 		}); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "modifying patch policy")
 		}
@@ -1438,6 +1451,18 @@ func (svc *Service) deleteSoftwareInstaller(ctx context.Context, meta *fleet.Sof
 		return fleet.ErrNoContext
 	}
 
+	// Look up the display-name override before the installer is deleted: the datastore
+	// drops the override row when the last installer on a title is removed, so a
+	// post-delete lookup would read nil for the exact case that matters.
+	var deletedDisplayName string
+	if meta.TitleID != nil {
+		displayName, err := svc.ds.GetSoftwareTitleDisplayName(ctx, meta.TeamID, *meta.TitleID)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "getting software title display name for deleted software")
+		}
+		deletedDisplayName = ptr.ValOrZero(displayName)
+	}
+
 	switch {
 	case meta.Extension == "ipa":
 		if err := svc.ds.DeleteInHouseApp(ctx, meta.InstallerID); err != nil {
@@ -1488,15 +1513,16 @@ func (svc *Service) deleteSoftwareInstaller(ctx context.Context, meta *fleet.Sof
 
 	actLabelsInclAny, actLabelsExclAny, actLabelsInclAll := activitySoftwareLabelsFromSoftwareScopeLabels(meta.LabelsIncludeAny, meta.LabelsExcludeAny, meta.LabelsIncludeAll)
 	if err := svc.NewActivity(ctx, vc.User, fleet.ActivityTypeDeletedSoftware{
-		SoftwareTitle:    meta.SoftwareTitle,
-		SoftwarePackage:  meta.Name,
-		TeamName:         teamName,
-		TeamID:           meta.TeamID,
-		SelfService:      meta.SelfService,
-		LabelsIncludeAny: actLabelsInclAny,
-		LabelsExcludeAny: actLabelsExclAny,
-		LabelsIncludeAll: actLabelsInclAll,
-		SoftwareIconURL:  meta.IconUrl,
+		SoftwareTitle:       meta.SoftwareTitle,
+		SoftwarePackage:     meta.Name,
+		TeamName:            teamName,
+		TeamID:              meta.TeamID,
+		SelfService:         meta.SelfService,
+		SoftwareDisplayName: deletedDisplayName,
+		LabelsIncludeAny:    actLabelsInclAny,
+		LabelsExcludeAny:    actLabelsExclAny,
+		LabelsIncludeAll:    actLabelsInclAll,
+		SoftwareIconURL:     meta.IconUrl,
 	}); err != nil {
 		return ctxerr.Wrap(ctx, err, "creating activity for deleted software")
 	}
@@ -2037,20 +2063,34 @@ func unresolvableAppConfigFailureReason(err error) string {
 }
 
 // precheckAppConfigResolvable resolves the managed app configuration's Fleet
-// variables for the host without mutating anything. It returns the substitution
-// error unchanged (callers check errors.Is(err, apple_mdm.ErrUnresolvableAppConfigVar)).
+// variables and checks that it is valid for the host without mutating anything.
+// It returns the substitution error unchanged, and an invalid configuration as an
+// UnresolvableAppConfigVarError. Callers check errors.Is(err, apple_mdm.ErrUnresolvableAppConfigVar).
 // cfg may be empty (no managed config), in which case it's a no-op.
 func (svc *Service) precheckAppConfigResolvable(ctx context.Context, host *fleet.Host, cfg []byte) error {
 	if len(cfg) == 0 {
 		return nil
 	}
-	_, err := apple_mdm.SubstituteFleetVarsInAppConfig(ctx, svc.ds, cfg, apple_mdm.AppConfigSubstitutionHost{
+	substituted, err := apple_mdm.SubstituteFleetVarsInAppConfig(ctx, svc.ds, cfg, apple_mdm.AppConfigSubstitutionHost{
 		HostID:         host.ID,
 		UUID:           host.UUID,
 		HardwareSerial: host.HardwareSerial,
 		Platform:       host.Platform,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+
+	// We actually call BuildInstallApplicationCommand again when activating the install,
+	// but we check here because otherwise this activity wouldn't fail properly.
+	_, err = apple_mdm.BuildInstallApplicationCommand(apple_mdm.InstallApplicationParams{
+		HostPlatform:  host.Platform,
+		Configuration: substituted,
+	})
+	if err != nil {
+		return &apple_mdm.UnresolvableAppConfigVarError{Detail: fmt.Sprintf("The app's configuration isn't valid: %s", err)}
+	}
+	return nil
 }
 
 // recordFailedVPPInstall records a pre-flight-failed VPP install (no license
