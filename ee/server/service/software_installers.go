@@ -3118,7 +3118,7 @@ func (svc *Service) BatchSetSoftwareInstallers(
 	// Verify payloads first, to prevent starting the download+upload process if the data is invalid.
 	for _, payload := range payloads {
 		if payload.Slug != nil && *payload.Slug != "" {
-			err := svc.maintainedAppFromSlug(ctx, payload, teamID)
+			err := svc.maintainedAppFromSlug(ctx, payload)
 			if err != nil {
 				return "", ctxerr.Wrap(ctx, err, "getting fleet maintained app from slug")
 			}
@@ -3231,15 +3231,15 @@ var (
 	errVersionNotFound      = errors.New("specified version is not available. Available versions are listed in the Fleet UI under Actions > Versions.")
 )
 
-func (svc *Service) maintainedAppFromSlug(ctx context.Context, payload *fleet.SoftwareInstallerPayload, teamID *uint) error {
+func (svc *Service) maintainedAppFromSlug(ctx context.Context, payload *fleet.SoftwareInstallerPayload) error {
 	slug := payload.Slug
 	if slug == nil || *slug == "" {
 		return nil
 	}
 
-	// convert nil teamID to 0 to get correct titleID
-	tmID := ptr.ValOrZero(teamID)
-	app, err := svc.ds.GetMaintainedAppBySlug(ctx, *slug, &tmID)
+	// A nil fleet skips the join that materializes the fleet's installers, which is slow for
+	// large fleets. The title ID is resolved later, only when a caret pin needs it.
+	app, err := svc.ds.GetMaintainedAppBySlug(ctx, *slug, nil)
 	if err != nil {
 		// Return user-friendly message for generic not found error
 		if fleet.IsNotFound(err) {
@@ -3285,6 +3285,16 @@ func (svc *Service) softwareInstallerPayloadFromMaintainedApp(ctx context.Contex
 		if !versionMatchesMajor(app.Version, majorVersionString) {
 			// We cannot use the FMA we just got the manifest for since it is on a different major
 			// version, so we try to find the latest cached version and use that instead.
+			if app.TitleID == nil {
+				withTitle, err := svc.ds.GetMaintainedAppBySlug(ctx, app.Slug, new(ptr.ValOrZero(teamID)))
+				switch {
+				case fleet.IsNotFound(err):
+					return fleet.NewUserMessageError(errMajorVersionNotFound, http.StatusNotFound)
+				case err != nil:
+					return ctxerr.Wrap(ctx, err, "getting Fleet-maintained app title")
+				}
+				app.TitleID = withTitle.TitleID
+			}
 			if app.TitleID == nil {
 				return fleet.NewUserMessageError(errMajorVersionNotFound, http.StatusNotFound)
 			}
