@@ -942,6 +942,8 @@ type DeviceInfoForACMERenewal struct {
 	HardwareSerial string `db:"hardware_serial"`
 	HardwareModel  string `db:"hardware_model"`
 	OSVersion      string `db:"os_version"`
+	// HardwareAttested is the enrollment's hardware_attested, which is true only when the host's identity certificate was issued after a verified attestation.
+	HardwareAttested bool `db:"hardware_attested"`
 }
 
 // MDMAppleDeclaration represents a DDM JSON declaration.
@@ -1673,6 +1675,23 @@ func IsMacAppleSilicon(modelIdentifier string) (bool, error) {
 	return major >= threshold, nil
 }
 
+// macsWithT2 lists the Intel Mac model identifiers with an Apple T2 Security Chip.
+var macsWithT2 = map[string]struct{}{
+	"iMac20,1": {}, "iMac20,2": {},
+	"iMacPro1,1":    {},
+	"MacBookAir8,1": {}, "MacBookAir8,2": {}, "MacBookAir9,1": {},
+	"MacBookPro15,1": {}, "MacBookPro15,2": {}, "MacBookPro15,3": {}, "MacBookPro15,4": {},
+	"MacBookPro16,1": {}, "MacBookPro16,2": {}, "MacBookPro16,3": {}, "MacBookPro16,4": {},
+	"Macmini8,1": {},
+	"MacPro7,1":  {},
+}
+
+// IsMacWithT2 reports whether the model identifier is an Intel Mac with an Apple T2 Security Chip.
+func IsMacWithT2(modelIdentifier string) bool {
+	_, ok := macsWithT2[modelIdentifier]
+	return ok
+}
+
 func IsA11ChipDevice(modelIdentifier string) (bool, error) {
 	isIPhone, iPhoneFamily, iPhoneMajor, err := IsPrefixedIdentifier(modelIdentifier, "iPhone")
 	if err != nil {
@@ -2228,6 +2247,15 @@ const (
 	AppleMDMCertPurposeSCEPRenewal AppleMDMCertPurpose = "renewal"
 	AppleMDMCertPurposeACME        AppleMDMCertPurpose = "acme"
 	AppleMDMCertPurposeACMERenewal AppleMDMCertPurpose = "acme_renewal"
+	// AppleMDMCertPurposeACMEADUE is the ACME enrollment purpose for account-driven User Enrollment. Its attestation
+	// carries no serial, so it's for a random client identifier, with the IdP account as its enrollment ID, and its
+	// certificates are bound like adue ones.
+	AppleMDMCertPurposeACMEADUE AppleMDMCertPurpose = "acme_adue"
+	// AppleMDMCertPurposeACMEOTAPhaseOne and AppleMDMCertPurposeACMEOTA are the ACME enrollment purposes for OTA
+	// phases 1 and 2, for the serial and the UDID (the enrollment ID) of the phase 1 request. Their certificates are
+	// bound like ota_phase1 and ota_phase2 ones. The phase 1 identity only signs phase 2 and is never attested.
+	AppleMDMCertPurposeACMEOTAPhaseOne AppleMDMCertPurpose = "acme_ota_phase1"
+	AppleMDMCertPurposeACMEOTA         AppleMDMCertPurpose = "acme_ota"
 )
 
 // AppleSCEPEnrollmentChallengeTTL is how long a challenge handed out in an enrollment profile is valid. Devices

@@ -65,9 +65,9 @@ func (tdb *TestDB) InsertACMEEnrollment(t *testing.T, enrollment *types.Enrollme
 	}
 
 	result, err := tdb.DB.ExecContext(ctx, `
-		INSERT INTO acme_enrollments (path_identifier, host_identifier, not_valid_after, revoked)
-		VALUES (?, ?, ?, ?)
-	`, enrollment.PathIdentifier, enrollment.HostIdentifier, enrollment.NotValidAfter, enrollment.Revoked)
+		INSERT INTO acme_enrollments (path_identifier, host_identifier, not_valid_after, revoked, allow_unattested)
+		VALUES (?, ?, ?, ?, ?)
+	`, enrollment.PathIdentifier, enrollment.HostIdentifier, enrollment.NotValidAfter, enrollment.Revoked, enrollment.AllowUnattested)
 	require.NoError(t, err)
 
 	id, err := result.LastInsertId()

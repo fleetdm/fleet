@@ -1851,6 +1851,9 @@ func (cmd *GenerateGitopsCommand) generateControls(teamId *uint, teamName string
 			result[jsonFieldName(mdmT, "AppleRequireHardwareAttestation")] = cmd.AppConfig.MDM.AppleRequireHardwareAttestation
 			result[jsonFieldName(mdmT, "OnlyAllowAppleBusinessEnrollment")] = cmd.AppConfig.MDM.OnlyAllowAppleBusinessEnrollment
 			result[jsonFieldName(mdmT, "OnlyAllowAndroidZeroTouchEnrollment")] = cmd.AppConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment
+			result[jsonFieldName(mdmT, "AppleAllowUnattestedACME")] = cmd.AppConfig.MDM.AppleAllowUnattestedACME
+			result[jsonFieldName(mdmT, "AppleAllowACMEAttestationDowngrade")] = cmd.AppConfig.MDM.AppleAllowACMEAttestationDowngrade
+			result[jsonFieldName(mdmT, "AppleRequireACME")] = cmd.AppConfig.MDM.AppleRequireACME
 
 			// apple_account_provisioning is a global-only MDM setting. The IdP
 			// client secret is masked/non-exportable from the API, so emit a TODO

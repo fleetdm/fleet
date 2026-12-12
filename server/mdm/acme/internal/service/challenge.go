@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/acme/internal/types"
 	"github.com/fxamacker/cbor/v2"
 )
@@ -96,6 +97,15 @@ func (s *Service) ValidateChallenge(ctx context.Context, enrollment *types.Enrol
 }
 
 func (s *Service) validateDeviceAttestationChallenge(ctx context.Context, enrollment *types.Enrollment, challenge *types.Challenge, payload string) (*types.Challenge, error) {
+	// A device that can't attest answers with an empty object. Only an enrollment made for such a device accepts
+	// that, and its challenge is valid with no attested key, so FinalizeOrder knows the certificate isn't attested.
+	// A device that does attest is validated as usual, whatever the enrollment.
+	if payload == "" && enrollment.AllowUnattested {
+		challenge.AttestedPublicKey = nil
+		challenge.MarkValid()
+		return challenge, nil
+	}
+
 	base64Decoded, err := base64.RawURLEncoding.DecodeString(payload)
 	if err != nil {
 		return nil, types.MalformedError(fmt.Sprintf("Failed to base64 decode payload: %v", err))
@@ -186,19 +196,26 @@ func (s *Service) validateAppleDeviceAttestationStatement(ctx context.Context, e
 		return types.BadAttestationStatementError("Apple freshness nonce does not match challenge token")
 	}
 
-	if appleData.SerialNumber != enrollment.HostIdentifier {
+	// A User Enrollment attestation carries no serial: acme_adue enrollments are for a random client identifier, and their renewals for the enrollment ID.
+	purpose := fleet.AppleMDMCertPurpose(enrollment.Purpose)
+	userEnrollment := purpose == fleet.AppleMDMCertPurposeACMEADUE ||
+		(purpose == fleet.AppleMDMCertPurposeACMERenewal && enrollment.EnrollmentID != nil && *enrollment.EnrollmentID == enrollment.HostIdentifier)
+	if !userEnrollment && appleData.SerialNumber != enrollment.HostIdentifier {
 		challenge.MarkInvalid()
 		return types.BadAttestationStatementError("Serial number in certificate does not match enrollment's host identifier")
 	}
 
-	enrolled, err := s.providers.IsDEPEnrolled(ctx, appleData.SerialNumber)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "checking DEP enrollment for serial number in attestation certificate")
-	}
+	// Only automatic enrollment is authorized by Apple Business. User Enrollment is authorized by the user's IdP sign-in, OTA enrollment by its Apple-signed phase 1 request, and a renewal by the enrollment it renews.
+	if purpose == fleet.AppleMDMCertPurposeACME {
+		enrolled, err := s.providers.IsDEPEnrolled(ctx, appleData.SerialNumber)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "checking DEP enrollment for serial number in attestation certificate")
+		}
 
-	if !enrolled {
-		challenge.MarkInvalid()
-		return types.BadAttestationStatementError("No DEP assignments found for serial number in certificate")
+		if !enrolled {
+			challenge.MarkInvalid()
+			return types.BadAttestationStatementError("No DEP assignments found for serial number in certificate")
+		}
 	}
 
 	// The attestation vouches for this key only; FinalizeOrder requires the CSR to carry it, so the

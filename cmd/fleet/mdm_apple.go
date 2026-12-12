@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"log/slog"
@@ -16,6 +17,8 @@ import (
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
+	mdmcrypto "github.com/fleetdm/fleet/v4/server/mdm/crypto"
+	"github.com/fleetdm/fleet/v4/server/mdm/crypto/awskms"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push/nanopush"
 	nanomdm_pushsvc "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push/service"
@@ -52,6 +55,120 @@ func initAppleMDMStorages(mds *mysql.Datastore, initFatal func(err error, msg st
 	}
 
 	return mdmStorage, depStorage, scepStorage
+}
+
+// initAppleMDMCA returns the CA that issues Apple MDM identity certificates, from mdm.apple_ca_signer, and configures the configuration profile signer, from mdm.apple_profile_signer. caCert is only set for a CA that isn't the one stored in the database. Failures go through initFatal.
+func initAppleMDMCA(ctx context.Context, mdmConfig *config.MDMConfig, ds fleet.MDMAssetRetriever, logger *slog.Logger, initFatal func(err error, msg string)) (ca mdmcrypto.CA, caCert *x509.Certificate) {
+	caKMSSigner, err := mdmConfig.AppleCAKMSSigner()
+	if err != nil {
+		initFatal(err, "Apple MDM CA configuration")
+		return nil, nil
+	}
+	var kmsCA *mdmcrypto.StaticCA
+	if caKMSSigner != nil {
+		kmsCA, err = newAppleMDMKMSCA(ctx, caKMSSigner)
+		if err != nil {
+			initFatal(err, "initialize Apple MDM CA in AWS KMS")
+			return nil, nil
+		}
+		ca, caCert = kmsCA, kmsCA.Certificate()
+		logger.InfoContext(ctx, "Apple MDM identity certificates are issued by a CA in AWS KMS",
+			"kms_key_arn", caKMSSigner.KeyARN, "ca_subject", caCert.Subject.String())
+		checkAppleMDMKMSCertExpiry(ctx, caCert, time.Now(), logger, "Apple MDM CA", "mdm.apple_ca_cert",
+			"devices can't get identity certificates from it or check in with the ones it issued")
+	} else {
+		ca = mdmcrypto.NewDatastoreCA(ds)
+	}
+
+	profileKMSSigner, err := mdmConfig.AppleProfileKMSSigner()
+	if err != nil {
+		initFatal(err, "Apple MDM profile signer configuration")
+		return nil, nil
+	}
+	switch {
+	case profileKMSSigner == nil:
+		mdmcrypto.SetProfileSigningCA(nil)
+	case mdmConfig.AppleProfileSigner == "":
+		// Profiles are signed by the Apple MDM CA.
+		mdmcrypto.SetProfileSigningCA(kmsCA)
+	default:
+		profileCA, err := newAppleMDMKMSCA(ctx, profileKMSSigner)
+		if err != nil {
+			initFatal(err, "initialize Apple configuration profile signer in AWS KMS")
+			return nil, nil
+		}
+		mdmcrypto.SetProfileSigningCA(profileCA)
+		logger.InfoContext(ctx, "Apple configuration profiles are signed by a key in AWS KMS",
+			"kms_key_arn", profileKMSSigner.KeyARN, "signer_subject", profileCA.Certificate().Subject.String())
+		checkAppleMDMKMSCertExpiry(ctx, profileCA.Certificate(), time.Now(), logger, "Apple configuration profile signing", "mdm.apple_profile_signer_cert",
+			"devices might not install the configuration profiles it signs")
+	}
+
+	return ca, caCert
+}
+
+/*
+checkAppleMDMCASCEP logs at startup when the Apple MDM CA can't serve SCEP enrollment of MDM identities: the aws_kms CA, or a CA stored in the database that doesn't have an RSA key. The SCEP endpoint refuses those requests, but Fleet still sends SCEP enrollment profiles and SCEP certificate renewals unless the app config turns SCEP off, so it warns, naming the settings to turn on, when they're off.
+
+It only reads the app config at startup, so it doesn't follow later changes to those settings.
+*/
+func checkAppleMDMCASCEP(ctx context.Context, ca mdmcrypto.CA, appCfg *fleet.AppConfig, logger *slog.Logger) {
+	if ca == nil || appCfg == nil {
+		return
+	}
+	_, signer, err := ca.KeyPair(ctx)
+	if err != nil || mdmcrypto.SupportsSCEP(signer) {
+		// Not finding the CA stored in the database is fine here: it's created when Apple MDM is turned on.
+		return
+	}
+	reason := "the Apple MDM CA stored in the database does not have an RSA key"
+	if _, ok := ca.(*mdmcrypto.StaticCA); ok {
+		reason = "the Apple MDM CA is in AWS KMS, which can't decrypt SCEP requests"
+	}
+	if appCfg.MDM.IsAppleMDMSCEPBlocked() {
+		logger.InfoContext(ctx, "Apple MDM SCEP enrollment is disabled because "+reason+", devices enroll with ACME")
+		return
+	}
+	logger.WarnContext(ctx, "Apple MDM SCEP enrollment is refused because "+reason+", but SCEP isn't turned off, so Fleet still sends SCEP enrollment profiles and SCEP certificate renewals, which fail. Turn on mdm.apple_require_hardware_attestation and either mdm.apple_require_acme or mdm.only_allow_apple_business_enrollment in the app config (controls in GitOps) so that devices enroll and renew with ACME. Hosts that can't attest (such as Intel Macs) can then enroll and renew only if mdm.apple_allow_unattested_acme is also on, and mdm.only_allow_apple_business_enrollment also turns away hosts that aren't in Apple Business.")
+}
+
+// appleMDMKMSCertExpiryWarning is how long before the certificate of a configured AWS KMS signer expires that Fleet starts warning at startup, the same threshold fleetctl get mdm-apple uses.
+const appleMDMKMSCertExpiryWarning = 30 * 24 * time.Hour
+
+/*
+checkAppleMDMKMSCertExpiry logs an error if the certificate of a configured AWS KMS signer (the Apple MDM CA or the configuration profile signer, named by what and setting) isn't valid yet or has expired, and a warning if it expires soon. impact says what fails while the certificate isn't valid.
+
+It never fails: what the certificate is used for stops working, but the rest of Fleet doesn't. The certificate is read once, so a renewed certificate is picked up on restart.
+*/
+func checkAppleMDMKMSCertExpiry(ctx context.Context, cert *x509.Certificate, now time.Time, logger *slog.Logger, what, setting, impact string) {
+	switch {
+	case now.Before(cert.NotBefore):
+		logger.ErrorContext(ctx, what+" certificate ("+setting+") is not valid yet, "+impact+" until it is",
+			"not_before", cert.NotBefore)
+	case now.After(cert.NotAfter):
+		logger.ErrorContext(ctx, what+" certificate ("+setting+") has expired, "+impact+" until Fleet is restarted with a renewed certificate",
+			"not_after", cert.NotAfter)
+	case cert.NotAfter.Sub(now) < appleMDMKMSCertExpiryWarning:
+		logger.WarnContext(ctx, what+" certificate ("+setting+") expires soon, renew it and restart Fleet with the new certificate",
+			"not_after", cert.NotAfter)
+	}
+}
+
+// newAppleMDMKMSCA returns a CA whose private key is the configured AWS KMS key, checking that the key can sign and matches the configured certificate.
+func newAppleMDMKMSCA(ctx context.Context, cfg *config.AppleKMSSigner) (*mdmcrypto.StaticCA, error) {
+	signer, err := awskms.NewFromARN(ctx, cfg.KeyARN, cfg.STSAssumeRoleARN, cfg.STSExternalID)
+	if err != nil {
+		return nil, err
+	}
+	ca, err := mdmcrypto.NewStaticCA(cfg.Certificate, signer)
+	if err != nil {
+		return nil, err
+	}
+	// kms:GetPublicKey and kms:Sign are separate permissions, so check signing now rather than at the first certificate or profile.
+	if err := ca.CheckSignature(); err != nil {
+		return nil, err
+	}
+	return ca, nil
 }
 
 // initAppleMDMPushService chooses the push service implementation: a no-op

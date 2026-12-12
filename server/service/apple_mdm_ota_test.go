@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
@@ -86,7 +87,7 @@ func TestMDMAppleProcessOTAEnrollmentSCEPChallenges(t *testing.T) {
 
 		signer := newOTATestSigner(t, ca, caKey, nil)
 		resp, err := svc.MDMAppleProcessOTAEnrollment(ctx, []*x509.Certificate{signer}, signer, secret, "", false,
-			fleet.MDMAppleMachineInfo{UDID: udid, Serial: serial})
+			fleet.MDMAppleMachineInfo{UDID: udid, Serial: serial}, true)
 		require.NoError(t, err)
 		require.Contains(t, string(resp), "minted-challenge")
 		require.Equal(t, fleet.AppleSCEPChallengeInfo{Purpose: fleet.AppleMDMCertPurposeOTAPhaseOne, UUID: new(udid), Serial: new(serial)}, minted)
@@ -110,7 +111,7 @@ func TestMDMAppleProcessOTAEnrollmentSCEPChallenges(t *testing.T) {
 			svc, ctx := newTestService(t, ds, nil, nil)
 
 			signer := newOTATestSigner(t, ca, caKey, c.binding)
-			_, err := svc.MDMAppleProcessOTAEnrollment(ctx, []*x509.Certificate{signer}, signer, secret, "", false, c.deviceInfo)
+			_, err := svc.MDMAppleProcessOTAEnrollment(ctx, []*x509.Certificate{signer}, signer, secret, "", false, c.deviceInfo, false)
 			var statusErr interface{ StatusCode() int }
 			require.ErrorAs(t, err, &statusErr)
 			require.Equal(t, http.StatusForbidden, statusErr.StatusCode())
@@ -118,4 +119,48 @@ func TestMDMAppleProcessOTAEnrollmentSCEPChallenges(t *testing.T) {
 			require.False(t, ds.NewAppleSCEPChallengeFuncInvoked)
 		})
 	}
+}
+
+// A phase 1 identity is issued by the Apple MDM CA: the one stored in the database, or the mdm.apple_ca_signer one with aws_kms. CAs that are only trusted at check-in (mdm.apple_additional_trusted_ca_certs) never issue it, so they aren't trusted here.
+func TestMDMAppleProcessOTAEnrollmentPhaseTwoCAs(t *testing.T) {
+	const secret, udid, serial = "enroll-secret", "phase1-udid", "phase1-serial"
+	otherCA, otherCAKey, err := apple_mdm.NewSCEPCACertKey()
+	require.NoError(t, err)
+	otherCAPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: otherCA.Raw}))
+	signer := newOTATestSigner(t, otherCA, otherCAKey, &apple_mdm.AppleMDMCertificateBindingExtension{Purpose: fleet.AppleMDMCertPurposeOTAPhaseOne, UDID: new(udid), Serial: new(serial)})
+	info := fleet.MDMAppleMachineInfo{UDID: udid, Serial: serial, Product: "Mac16,12"}
+
+	kms := config.TestConfig()
+	kms.MDM.AppleCASigner = config.AppleCASignerAWSKMS
+	kms.MDM.AppleCAKMSKeyARN = "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+	kms.MDM.AppleCACertBytes = otherCAPEM
+	additional := config.TestConfig()
+	additional.MDM.AppleAdditionalTrustedCACertsBytes = otherCAPEM
+
+	t.Run("a phase 1 certificate from the aws_kms Apple MDM CA is accepted", func(t *testing.T) {
+		ds := otaACMETestDS(t, fleet.MDM{})
+		svc, ctx := newTestServiceWithConfig(t, ds, kms, nil, nil)
+		resp, err := svc.MDMAppleProcessOTAEnrollment(ctx, []*x509.Certificate{signer}, signer, secret, "", false, info, false)
+		require.NoError(t, err)
+		assertSCEPProfile(t, decodeSignedEnrollmentProfile(t, resp))
+		require.True(t, ds.IngestMDMAppleDeviceFromOTAEnrollmentFuncInvoked)
+	})
+
+	for name, cfg := range map[string]config.FleetConfig{"an additional trusted CA": additional, "a CA that isn't trusted": config.TestConfig()} {
+		t.Run("a phase 1 certificate from "+name+" is refused", func(t *testing.T) {
+			ds := otaACMETestDS(t, fleet.MDM{})
+			svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil)
+			_, err := svc.MDMAppleProcessOTAEnrollment(ctx, []*x509.Certificate{signer}, signer, secret, "", false, info, false)
+			var statusErr interface{ StatusCode() int }
+			require.ErrorAs(t, err, &statusErr)
+			require.Equal(t, http.StatusForbidden, statusErr.StatusCode())
+			require.False(t, ds.IngestMDMAppleDeviceFromOTAEnrollmentFuncInvoked)
+		})
+	}
+}
+
+// otaACMETestDS returns a datastore for OTA enrollment with everything a profile needs: the enroll secret, the APNs topic and the CA that signs the profile.
+func otaACMETestDS(t *testing.T, mdmCfg fleet.MDM) *mock.Store {
+	ds, _, _ := otaACMETestDSWithCA(t, mdmCfg)
+	return ds
 }

@@ -1,6 +1,8 @@
 package depot
 
 import (
+	"context"
+	"crypto"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -14,6 +16,7 @@ import (
 // Signer signs x509 certificates and stores them in a Depot
 type Signer struct {
 	depot         Depot
+	ca            CASigner
 	caPass        string
 	validityDays  int
 	serverAttrs   bool
@@ -42,6 +45,18 @@ func NewSigner(depot Depot, opts ...Option) *Signer {
 func WithSignatureAlgorithm(a x509.SignatureAlgorithm) Option {
 	return func(s *Signer) {
 		s.signatureAlgo = a
+	}
+}
+
+// CASigner provides a CA certificate and a signer for its private key.
+type CASigner interface {
+	KeyPair(ctx context.Context) (*x509.Certificate, crypto.Signer, error)
+}
+
+// WithCASigner makes the Signer sign certificates with ca instead of the Depot's CA, so the CA's private key can be any crypto.Signer (for example an ECDSA key, or a key held in a KMS) rather than an *rsa.PrivateKey. The Depot is still used for serial numbers and to store the certificates it signs.
+func WithCASigner(ca CASigner) Option {
+	return func(s *Signer) {
+		s.ca = ca
 	}
 }
 
@@ -118,12 +133,12 @@ func (s *Signer) SignX509CSRWithCallback(csr *x509.CertificateRequest, subject p
 		tmpl.ExtKeyUsage = append(tmpl.ExtKeyUsage, x509.ExtKeyUsageServerAuth)
 	}
 
-	caCerts, caKey, err := s.depot.CA([]byte(s.caPass))
+	caCert, caKey, err := s.caKeyPair()
 	if err != nil {
 		return nil, err
 	}
 
-	crtBytes, err := x509.CreateCertificate(rand.Reader, tmpl, caCerts[0], csr.PublicKey, caKey)
+	crtBytes, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, csr.PublicKey, caKey)
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +155,19 @@ func (s *Signer) SignX509CSRWithCallback(csr *x509.CertificateRequest, subject p
 	}
 
 	return crt, nil
+}
+
+// caKeyPair returns the CA certificate and private key used to sign certificates.
+func (s *Signer) caKeyPair() (*x509.Certificate, crypto.Signer, error) {
+	if s.ca != nil {
+		// The depot interfaces don't receive a context.
+		return s.ca.KeyPair(context.Background())
+	}
+	caCerts, caKey, err := s.depot.CA([]byte(s.caPass))
+	if err != nil {
+		return nil, nil, err
+	}
+	return caCerts[0], caKey, nil
 }
 
 func certName(crt *x509.Certificate) string {

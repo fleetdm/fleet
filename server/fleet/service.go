@@ -742,8 +742,9 @@ type Service interface {
 	SetAgentCheckInNotifier(notifier AgentCheckInNotifier)
 
 	// NewACMEEnrollment forwards to the ACME service module (see ACMEWriteService). Production wires the module into
-	// the renewal cron directly; integration tests reach it through the Fleet service.
-	NewACMEEnrollment(ctx context.Context, hostIdentifier string, purpose AppleMDMCertPurpose, enrollmentID *string) (string, error)
+	// the renewal cron directly; the account-driven User Enrollment handler and integration tests reach it through the
+	// Fleet service.
+	NewACMEEnrollment(ctx context.Context, hostIdentifier string, purpose AppleMDMCertPurpose, enrollmentID *string, allowUnattested bool) (string, error)
 
 	// NewActivity creates the given activity on the datastore.
 	//
@@ -910,8 +911,10 @@ type Service interface {
 	// assigns a pre-defined team (based on the enrollSecret provided) to
 	// the host, and associates the host if byod idp was enabled.
 	//
+	// With SCEP blocked, both identities are ACME ones, and the first request's deviceInfo must be deviceInfoVerified (signed by an Apple device identity).
+	//
 	// [1]: https://developer.apple.com/library/archive/documentation/NetworkingInternet/Conceptual/iPhoneOTAConfiguration/Introduction/Introduction.html#//apple_ref/doc/uid/TP40009505-CH1-SW1
-	MDMAppleProcessOTAEnrollment(ctx context.Context, certificates []*x509.Certificate, rootSigner *x509.Certificate, enrollSecret, idpUUID string, personal bool, deviceInfo MDMAppleMachineInfo) ([]byte, error)
+	MDMAppleProcessOTAEnrollment(ctx context.Context, certificates []*x509.Certificate, rootSigner *x509.Certificate, enrollSecret, idpUUID string, personal bool, deviceInfo MDMAppleMachineInfo, deviceInfoVerified bool) ([]byte, error)
 
 	// /////////////////////////////////////////////////////////////////////////////
 	// Vulnerabilities
@@ -1025,7 +1028,8 @@ type Service interface {
 	GetMDMAppleEnrollmentProfileByToken(ctx context.Context, enrollmentToken string, enrollmentRef string, machineInfo *MDMAppleMachineInfo) (profile []byte, err error)
 
 	// GetMDMAppleEnrollmentProfileByToken returns the Apple account-driven user enrollment profile for a given enrollment reference.
-	GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enrollReference string) (profile []byte, err error)
+	// With SCEP blocked, it carries an attested ACME identity, or is refused unless acmeSupported.
+	GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enrollReference string, acmeSupported bool) (profile []byte, err error)
 	SkipAuth(ctx context.Context)
 
 	// ReconcileMDMAppleEnrollRef reconciles the enrollment reference for the
