@@ -37,6 +37,7 @@ type fakeSystem struct {
 	removed          bool
 	viewAccount      bool
 	viewAccountGone  bool
+	deleteViewErr    error
 	shiftF10Allowed  bool
 	shiftF10Err      error
 	brokers          []*fakeProcess
@@ -89,6 +90,9 @@ func (s *fakeSystem) PrepareViewAccount() error {
 	return nil
 }
 func (s *fakeSystem) DeleteViewAccount() error {
+	if s.deleteViewErr != nil {
+		return s.deleteViewErr
+	}
 	s.viewAccount, s.viewAccountGone = false, true
 	return nil
 }
@@ -512,13 +516,17 @@ func TestRunnerFullSetup(t *testing.T) {
 	h.step()
 	require.Equal(t, PhaseDone, h.phase())
 
-	// A leftover file that stays locked doesn't hold back the completion report, and its removal is retried.
+	// A leftover that stays locked, a file or the view account's profile, doesn't hold back the completion report, and its
+	// removal is retried.
 	h.componentsRemoveErr = errors.New("file in use")
+	h.sys.deleteViewErr = errors.New("profile in use")
 	h.now = h.now.Add(statusCheckInterval)
 	_, err = h.runner.step(h.now)
 	require.Error(t, err)
 	require.Equal(t, []fleet.WindowsZeroTouchStatus{fleet.WindowsZeroTouchCompleted}, h.client.results)
-	h.componentsRemoveErr = nil
+	require.True(t, h.sys.removed, "the sign-in screen is back to Windows' own before the report")
+	require.False(t, h.sys.viewAccountGone)
+	h.componentsRemoveErr, h.sys.deleteViewErr = nil, nil
 
 	done := h.step()
 	require.True(t, done)
@@ -793,6 +801,22 @@ func TestRunnerNoWebViewRuntime(t *testing.T) {
 		h.step()
 		require.Equal(t, PhaseDone, h.phase())
 		require.True(t, h.runner.SignInScreenReleased())
+	})
+
+	t.Run("ending early is retried after a failed save", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		tmp := filepath.Join(h.root, dirName, SignInStateFile+".tmp")
+		require.NoError(t, os.MkdirAll(tmp, 0o700))
+		_, err := h.runner.step(h.now.Add(statusCheckInterval))
+		require.Error(t, err)
+		require.NoError(t, os.RemoveAll(tmp))
+		h.step()
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.step()
+		require.Equal(t, PhaseDone, h.phase(), "no gate without a sign-in page")
+		require.False(t, h.sys.installed)
 	})
 
 	t.Run("checked once per fleetd start", func(t *testing.T) {
@@ -2032,6 +2056,93 @@ func TestRunnerServerWithoutZeroTouch(t *testing.T) {
 				}
 				require.Eventually(t, func() bool { return !h.runner.pinging.Load() }, 5*time.Second, 10*time.Millisecond)
 				require.Equal(t, 2, h.client.pingCount(), "once a minute")
+			}
+		})
+	}
+}
+
+// Ctrl+Shift+X keeps working while fleetd can't write the files the sign-in screen reads, without showing a sign-in link from
+// an older view configuration.
+func TestRunnerSignInFilesUnwritable(t *testing.T) {
+	// blockWrites makes every write of the file fail, with an older one left in place.
+	blockWrites := func(t *testing.T, path, older string) {
+		require.NoError(t, os.WriteFile(path, []byte(older), 0o600))
+		require.NoError(t, os.MkdirAll(path+".tmp", 0o700))
+	}
+	for _, tc := range []struct {
+		name       string
+		setup      bool
+		block      func(t *testing.T, dir string)
+		wantBroker bool
+	}{
+		{
+			name: "older view configuration removed",
+			block: func(t *testing.T, dir string) {
+				path := filepath.Join(dir, ViewDir, ViewConfigFile)
+				blockWrites(t, path, `{"url":"https://fleet.example.com/mdm/sso?earlier"}`)
+			},
+			wantBroker: true,
+		},
+		{
+			name: "older view configuration stays",
+			block: func(t *testing.T, dir string) {
+				path := filepath.Join(dir, ViewDir, ViewConfigFile)
+				require.NoError(t, os.Remove(path))
+				require.NoError(t, os.MkdirAll(filepath.Join(path, "busy"), 0o700))
+			},
+		},
+		{
+			name: "sign-in state",
+			block: func(t *testing.T, dir string) {
+				blockWrites(t, filepath.Join(dir, SignInStateFile), `{"phase":"preparing"}`)
+			},
+			wantBroker: true,
+		},
+		{
+			name:  "sign-in state during setup",
+			setup: true,
+			block: func(t *testing.T, dir string) {
+				blockWrites(t, filepath.Join(dir, SignInStateFile), `{"phase":"sign_in"}`)
+			},
+			wantBroker: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.toSignIn()
+			h.held()
+			cfg := &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"}
+			if tc.setup {
+				cfg = &fleet.OrbitWindowsZeroTouch{
+					Status:  fleet.WindowsZeroTouchSettingUp,
+					EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
+				}
+				h.client.status = &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{
+					{Name: "7-Zip", Status: fleet.SetupExperienceStatusRunning},
+				}}
+				h.config(cfg)
+				h.step()
+				h.step()
+				require.Equal(t, PhaseSetup, h.phase())
+			}
+			brokers := len(h.sys.brokers)
+
+			// fleetd restarted: its broker is gone.
+			for _, b := range h.sys.brokers {
+				b.exited = true
+			}
+			tc.block(t, filepath.Join(h.root, dirName))
+			h.runner = h.newRunner()
+			h.config(cfg)
+			_, err := h.runner.step(h.now.Add(statusCheckInterval))
+			require.Error(t, err)
+			if !tc.wantBroker {
+				require.Len(t, h.sys.brokers, brokers)
+				return
+			}
+			require.Len(t, h.sys.brokers, brokers+1, "the broker listens for Ctrl+Shift+X")
+			if b, err := os.ReadFile(filepath.Join(h.root, dirName, ViewDir, ViewConfigFile)); err == nil {
+				require.NotContains(t, string(b), "earlier")
 			}
 		})
 	}
