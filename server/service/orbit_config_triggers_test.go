@@ -23,6 +23,7 @@ var orbitConfigFieldTriggers = map[string]string{
 	"debug_logging":              "fallback-only: expiry is time-based",
 	"websocket_transport":        "fallback-only: server config, changes on restart",
 	"entra_device_token_request": "hook: orbitconfig_notify AddHostsToTeam; fallback-only for conditional access integration and setting changes",
+	"windows_zero_touch":         "not set by the server yet",
 	"notifications":              "see the notifications fields",
 
 	// fleet.OrbitConfigNotifications

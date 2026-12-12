@@ -960,6 +960,8 @@ type MDMWindowsEnrolledDevice struct {
 	LastLoginStatus *WindowsMDMLoginStatus `db:"last_login_status"`
 	// LastLoginStatusAt is when LastLoginStatus last changed. It is written on change, not on every session.
 	LastLoginStatusAt *time.Time `db:"last_login_status_at"`
+	// AccountSID is the SID of the account fleetd moved this enrollment to. Empty if it's still tied to the account that made it.
+	AccountSID string `db:"account_sid"`
 	// PollScheduleRelaxed is the INTENDED DMClient poll schedule for this enrollment: true once we have enqueued a Replace to relax its poll
 	// (because its fleetd can be woken on demand), false for the aggressive default. Delivery and acknowledgment of that Replace are tracked
 	// by the standard Windows MDM command queue, so this only records what we last asked for; the management session re-enqueues only when
@@ -2173,23 +2175,42 @@ const WindowsUserScopeHoldDetailAnyUser = "Waiting for an end user to sign in. "
 const WindowsUserScopeRemoveHoldDetailAnyUser = "Waiting for an end user to sign in. " +
 	"Fleet will remove this profile automatically."
 
+// WindowsUserScopeHoldDetailSystem is the hold detail for an enrollment fleetd moved to the SYSTEM account. Unlike the other
+// holds, no sign-in ends it.
+const WindowsUserScopeHoldDetailSystem = "Fleet doesn't deliver user-scoped profiles to hosts set up with Windows zero-touch yet."
+
+// WindowsUserScopeRemoveHoldDetailSystem is the removal counterpart of WindowsUserScopeHoldDetailSystem.
+const WindowsUserScopeRemoveHoldDetailSystem = "Fleet doesn't remove user-scoped profiles from hosts set up with Windows zero-touch yet."
+
 // IsWindowsUserScopeHoldDetail reports whether a host profile row's detail is one the user-scope gate wrote while
 // waiting for a user context, which is what distinguishes a deliberately-held row from an ordinary pending one.
 func IsWindowsUserScopeHoldDetail(detail string) bool {
-	return detail == WindowsUserScopeHoldDetail || detail == WindowsUserScopeRemoveHoldDetail ||
-		detail == WindowsUserScopeHoldDetailAnyUser || detail == WindowsUserScopeRemoveHoldDetailAnyUser
+	switch detail {
+	case WindowsUserScopeHoldDetail, WindowsUserScopeRemoveHoldDetail,
+		WindowsUserScopeHoldDetailAnyUser, WindowsUserScopeRemoveHoldDetailAnyUser,
+		WindowsUserScopeHoldDetailSystem, WindowsUserScopeRemoveHoldDetailSystem:
+		return true
+	default:
+		return false
+	}
 }
 
 // IsWindowsUserScopeInstallHoldDetail reports whether a detail is one of the install-direction hold texts. A pending
 // removal whose install row still carries one of these never reached the device at all.
 func IsWindowsUserScopeInstallHoldDetail(detail string) bool {
-	return detail == WindowsUserScopeHoldDetail || detail == WindowsUserScopeHoldDetailAnyUser
+	return detail == WindowsUserScopeHoldDetail || detail == WindowsUserScopeHoldDetailAnyUser ||
+		detail == WindowsUserScopeHoldDetailSystem
 }
 
 // WindowsUserScopeHoldDetailFor returns the hold detail matching the operation being held and the kind of enrollment
-// doing the waiting: user-bound (Entra UPN) enrollments wait for their enrolled user, device-bound ones for any user.
-func WindowsUserScopeHoldDetailFor(op MDMOperationType, userBoundEnrollment bool) string {
+// doing the waiting: user-bound (Entra UPN) enrollments wait for their enrolled user, device-bound ones for any user, and
+// ones bound to SYSTEM for Fleet to support them.
+func WindowsUserScopeHoldDetailFor(op MDMOperationType, state WindowsUserContextState, userBoundEnrollment bool) string {
 	switch {
+	case op == MDMOperationTypeRemove && state == WindowsUserContextSystem:
+		return WindowsUserScopeRemoveHoldDetailSystem
+	case state == WindowsUserContextSystem:
+		return WindowsUserScopeHoldDetailSystem
 	case op == MDMOperationTypeRemove && userBoundEnrollment:
 		return WindowsUserScopeRemoveHoldDetail
 	case op == MDMOperationTypeRemove:
@@ -2209,6 +2230,7 @@ type WindowsEnrollmentUserContext struct {
 	// what distinguishes an enrollment that can have a user context from one that never will.
 	EnrollUserID    string                 `db:"enroll_user_id"`
 	LastLoginStatus *WindowsMDMLoginStatus `db:"last_login_status"`
+	AccountSID      string                 `db:"account_sid"`
 }
 
 // WindowsUserContextState is whether an enrollment has, or could ever have, an MDM user context. It decides what happens to
@@ -2233,7 +2255,20 @@ const (
 	// the normal failure path rather than being predicted from the enrollment type. Once the device reports a login
 	// status the enrollment leaves this state for good: "user" delivers, anything else holds until a sign-in.
 	WindowsUserContextUnknown WindowsUserContextState = "unknown"
+
+	// WindowsUserContextSystem means fleetd moved the enrollment to the SYSTEM account (Windows zero-touch), so that deleting a
+	// local user can't unenroll the device. Windows then reports LoginStatus "user" whoever is signed in, accepts user-channel
+	// writes, and applies them to SYSTEM. Nothing sent there reaches a person, so user-scoped profiles are always held.
+	WindowsUserContextSystem WindowsUserContextState = "system"
 )
+
+// WindowsSystemAccountSID is the well-known SID of the SYSTEM account.
+const WindowsSystemAccountSID = "S-1-5-18"
+
+// HoldsUserScope reports whether Fleet holds the enrollment's user-scoped profiles instead of sending them.
+func (s WindowsUserContextState) HoldsUserScope() bool {
+	return s == WindowsUserContextCanArrive || s == WindowsUserContextSystem
+}
 
 // WindowsProfileScope is the OMA-DM channel a Windows profile writes to.
 type WindowsProfileScope string
