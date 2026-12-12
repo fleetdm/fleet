@@ -27,13 +27,17 @@ var knownToolHomes = []struct {
 	{".aider", "aider", []string{"aider"}},
 	{".config/opencode", "opencode", []string{"opencode"}},
 	{".config/hermes", "hermes", []string{"hermes"}},
+	// Pi keeps everything, its launcher included, under ~/.pi/agent.
+	{".pi/agent", "pi", []string{"pi"}},
 }
 
 // toolHomeLabel returns the agent label for a directory named like a known
-// tool home (".claude", or "opencode" for ~/.config/opencode).
+// tool home (".claude", or "opencode" for ~/.config/opencode). A nested home
+// whose last element says nothing about the tool (~/.pi/agent) is left out, or
+// every project directory called "agent" would be labelled as that tool.
 func toolHomeLabel(base string) (string, bool) {
 	for _, k := range knownToolHomes {
-		if path.Base(k.dir) == base {
+		if path.Base(k.dir) == base && (path.Dir(k.dir) == "." || base == k.name) {
 			return k.name, true
 		}
 	}
