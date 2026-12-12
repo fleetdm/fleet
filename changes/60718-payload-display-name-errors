@@ -1,0 +1,1 @@
+- Fixed the add profile page showing raw server errors for a `.mobileconfig` with an empty or too-long `PayloadDisplayName`.
