@@ -89,7 +89,7 @@ require (
 	github.com/josephspurrier/goversioninfo v1.4.0
 	github.com/klauspost/compress v1.20.2
 	github.com/lib/pq v1.10.9
-	github.com/macadmins/osquery-extension v1.5.4
+	github.com/macadmins/osquery-extension v1.5.6
 	github.com/manifoldco/promptui v0.9.0
 	github.com/mark3labs/mcp-go v0.44.0
 	github.com/mattn/go-sqlite3 v1.14.22
@@ -109,7 +109,7 @@ require (
 	github.com/olekukonko/tablewriter v0.0.5
 	github.com/open-policy-agent/opa v1.9.0
 	github.com/oschwald/geoip2-golang v1.8.0
-	github.com/osquery/osquery-go v0.0.0-20250131154556-629f995b6947
+	github.com/osquery/osquery-go v0.0.0-20260630173615-eb39ad3443df
 	github.com/pandatix/nvdapi v0.6.4
 	github.com/patrickmn/go-cache v2.1.0+incompatible
 	github.com/pelletier/go-toml/v2 v2.2.4
