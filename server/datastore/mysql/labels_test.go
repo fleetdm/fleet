@@ -783,7 +783,7 @@ func testLabelsListHostsInLabelSoftwareStatusWithoutInstaller(t *testing.T, db *
 		return err
 	})
 
-	admin := &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}
+	admin := &fleet.User{GlobalRole: new(fleet.RoleAdmin)}
 	filter := fleet.TeamFilter{User: admin}
 	installed := fleet.SoftwareInstalled
 
