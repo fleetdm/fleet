@@ -855,6 +855,11 @@ func orbitAction(c *cli.Context) error {
 	if updateClientCrt != nil {
 		log.Info().Msg("Found TLS client certificate and key. Using them to authenticate to the update server.")
 		opt.ClientCertificate = &updateClientCrt.Crt
+		for _, p := range []string{updateClientCrtPath, updateClientKeyPath} {
+			if err := platform.ChmodRestrictFile(p); err != nil {
+				log.Error().Err(err).Str("path", p).Msg("restricting update TLS client file permissions")
+			}
+		}
 	}
 
 	// NOTE: When running in dev-mode, even if `disable-updates` is set,
@@ -1289,6 +1294,16 @@ func orbitAction(c *cli.Context) error {
 	fleetClientCrt, err := certificate.LoadClientCertificateFromFiles(fleetClientCertPath, fleetClientKeyPath)
 	if err != nil {
 		return fmt.Errorf("error loading fleet client certificate: %w", err)
+	}
+
+	// Restrict TLS key files on every startup so that hosts upgraded via
+	// auto-update (without an MSI redeploy) get corrected permissions.
+	if fleetClientCrt != nil {
+		for _, p := range []string{fleetClientCertPath, fleetClientKeyPath} {
+			if err := platform.ChmodRestrictFile(p); err != nil {
+				log.Error().Err(err).Str("path", p).Msg("restricting TLS client file permissions")
+			}
+		}
 	}
 
 	if c.Bool("fleet-managed-host-identity-certificate") {
