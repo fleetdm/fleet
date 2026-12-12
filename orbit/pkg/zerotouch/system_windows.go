@@ -199,7 +199,10 @@ func (s *WindowsSystem) RemoveCredentialProvider() error {
 	// LogonUI may still hold the DLL loaded: then Windows deletes it at the next restart.
 	// Not filepath.Glob: the root directory can contain characters Glob treats as a pattern.
 	dir := filepath.Join(s.RootDir, dirName)
-	entries, _ := os.ReadDir(dir)
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("list %s: %w", dir, err)
+	}
 	prefix := strings.ToLower(strings.TrimSuffix(CredentialProviderDLL, ".dll") + "-")
 	for _, e := range entries {
 		name := e.Name()
