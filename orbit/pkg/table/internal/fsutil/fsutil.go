@@ -69,6 +69,74 @@ func OpenRegular(path string) (*os.File, error) {
 	return f, nil
 }
 
+// OpenRegularWithin is OpenRegular for a path under dir when a user controls
+// the directories on the way to the file. The open goes through an os.Root on
+// dir, so no link in any path element leads outside dir. dir itself is the
+// caller's anchor and must not be the user's to replace.
+//
+// Both paths are resolved first, because an os.Root refuses every absolute
+// link, also one that points inside dir (~/project/.vscode ->
+// ~/dotfiles/.vscode). The resolved path is only a name: the open is still
+// confined, so a path swapped after the resolve cannot lead outside dir.
+func OpenRegularWithin(dir, path string) (*os.File, error) {
+	// As in OpenRegular, the file itself is never a link.
+	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+		return nil, os.ErrInvalid
+	}
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	if path, err = filepath.EvalSymlinks(path); err != nil {
+		return nil, err
+	}
+	rel, ok := relWithin(dir, path)
+	if !ok {
+		return nil, os.ErrInvalid
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, os.ErrInvalid
+	}
+	return f, nil
+}
+
+// ReadFileWithin reads up to limit bytes of the regular file at path, opened
+// as OpenRegularWithin does.
+func ReadFileWithin(dir, path string, limit int64) ([]byte, error) {
+	f, err := OpenRegularWithin(dir, path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(io.LimitReader(f, limit))
+}
+
+// SHA256Within is SHA256 for a file opened as OpenRegularWithin does. When
+// allow is set, the file is hashed only if allow accepts its metadata.
+func SHA256Within(dir, path string, allow func(os.FileInfo) bool) string {
+	f, err := OpenRegularWithin(dir, path)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	if allow != nil {
+		if fi, err := f.Stat(); err != nil || !allow(fi) {
+			return ""
+		}
+	}
+	return hashOpened(path, f)
+}
+
 // minCachedHashBytes is the size from which SHA256 results are cached. Agent
 // binaries run to hundreds of MiB and are re-hashed on every hourly query;
 // small config and instruction files are cheaper to re-read than to track.
@@ -106,12 +174,16 @@ func SHA256(path string) string {
 		return ""
 	}
 	defer func() { _ = f.Close() }()
+	return hashOpened(path, f)
+}
 
+// hashOpened hashes the open regular file f, which was opened at path.
+func hashOpened(path string, f *os.File) string {
 	// The opened file's own stat carries its identity (inode, or volume and file
 	// index on Windows), so a cached entry can't be confused with a file renamed
 	// into place later.
 	ffi, err := f.Stat()
-	if err != nil {
+	if err != nil || ffi.Size() > maxHashBytes {
 		return ""
 	}
 	cacheable := ffi.Size() >= minCachedHashBytes
@@ -322,6 +394,9 @@ var projectRootNames = []string{
 // per probe.
 type WalkedDir struct {
 	Path string
+	// Home is the home directory the walk started from. A reader uses it as
+	// the directory a file under Path must stay inside. Empty for ListDir.
+	Home string
 	// Project is true at or under a dev-project root (~/src, ~/Projects, ...)
 	// and false for the home itself and its other subtrees.
 	Project bool
@@ -450,6 +525,7 @@ func WalkHome(home string, probes []string) []WalkedDir {
 			return false
 		}
 		if d, ok := newWalkedDir(dir, entries, kept); ok {
+			d.Home = home
 			out = append(out, d)
 		}
 		return true
@@ -457,7 +533,7 @@ func WalkHome(home string, probes []string) []WalkedDir {
 	for _, root := range roots {
 		walkBounded(root, walkDepth, func(dir string, entries []fs.DirEntry, _ int) bool {
 			if d, ok := newWalkedDir(dir, entries, kept); ok {
-				d.Project = true
+				d.Project, d.Home = true, home
 				out = append(out, d)
 			}
 			return true

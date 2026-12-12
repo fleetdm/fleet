@@ -21,21 +21,37 @@ type infoPlist struct {
 	Executable    string `plist:"CFBundleExecutable"`
 }
 
+// System-wide app directories, all under the first; a variable so a test can
+// scan a home in isolation.
+var systemAppDirs = []string{"/Applications", "/Applications/Utilities"}
+
 func scanApps(homesList []homes.Home) []App {
 	seen := map[string]struct{}{}
 	var out []App
 
-	scanDir := func(dir, scope string) {
+	// root is the directory the bundle's files must stay inside: a bundle, or
+	// a directory in it, can be a link, and the scan runs as root.
+	scanDir := func(root, dir, scope string) {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return
 		}
+		// Bundles with a known file name have their own budget, so bundles
+		// with other names can't use it up and hide them.
+		named, other := 0, 0
 		for _, e := range entries {
 			if !strings.HasSuffix(e.Name(), ".app") {
 				continue
 			}
+			n := &other
+			if _, ok := matchKnown(e.Name()); ok {
+				n = &named
+			}
+			if *n++; *n > maxAppsPerDir {
+				continue
+			}
 			appPath := filepath.Join(dir, e.Name())
-			info := readInfoPlist(appPath)
+			info := readInfoPlist(root, appPath)
 			k, ok := matchKnown(e.Name(), info.BundleName, info.BundleID)
 			if _, dup := seen[k.name]; !ok || dup {
 				continue
@@ -57,21 +73,31 @@ func scanApps(homesList []homes.Home) []App {
 				PlatformSource: "applications",
 				Scope:          scope,
 				execPath:       exec,
+				execRoot:       root,
 			})
 		}
 	}
 
-	scanDir("/Applications", "system")
-	scanDir("/Applications/Utilities", "system")
+	for _, d := range systemAppDirs {
+		scanDir(systemAppDirs[0], d, "system")
+	}
 	for _, h := range homesList {
-		scanDir(filepath.Join(h.Dir, "Applications"), "user")
+		scanDir(h.Dir, filepath.Join(h.Dir, "Applications"), "user")
 	}
 	return out
 }
 
-func readInfoPlist(appPath string) infoPlist {
+// A user can fill ~/Applications with bundles, each with a large Info.plist.
+// The bundle limit applies twice per directory: to bundles with a known file
+// name, and to the others, which are matched by their Info.plist only.
+const (
+	maxAppsPerDir    = 1024
+	maxInfoPlistSize = 1 << 20
+)
+
+func readInfoPlist(root, appPath string) infoPlist {
 	var info infoPlist
-	b, err := fsutil.ReadFileBounded(filepath.Join(appPath, "Contents", "Info.plist"))
+	b, err := fsutil.ReadFileWithin(root, filepath.Join(appPath, "Contents", "Info.plist"), maxInfoPlistSize)
 	if err != nil {
 		return info
 	}
