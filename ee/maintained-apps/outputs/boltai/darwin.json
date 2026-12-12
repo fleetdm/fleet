@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.1.2",
+      "version": "3.2.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'co.podzim.boltai-mobile';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'co.podzim.boltai-mobile' AND version_compare(bundle_short_version, '3.1.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'co.podzim.boltai-mobile' AND version_compare(bundle_short_version, '3.2.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'co.podzim.boltai-mobile' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://updates.boltai.com/dmg/BoltAI-3.1.2.dmg",
+      "installer_url": "https://updates.boltai.com/dmg/BoltAI-3.2.0.dmg",
       "install_script_ref": "d2d52d7f",
       "uninstall_script_ref": "c2cf8adc",
-      "sha256": "0a079f8b01d417e179b0269b5af0a1f2eeb0768e6615d623dea8b79468b2b22f",
+      "sha256": "dba48c05ad991aa3be0a431d7b1d22f9a08d44001d1f67b8a2b492a24140b6e2",
       "default_categories": [
         "Communication"
       ]
