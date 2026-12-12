@@ -2693,9 +2693,13 @@ func normalizeSetupExperiencePlatforms(platforms []string, extension, installerP
 		}
 		if _, ok := allowedSet[platform]; !ok {
 			if len(allowed) == 0 {
+				supported := make([]string, 0, len(fleet.SetupExperiencePlatformExtensions))
+				for _, ext := range fleet.SetupExperiencePlatformExtensions {
+					supported = append(supported, "."+ext)
+				}
 				return nil, fmt.Errorf(
-					`setup_experience_platform is not supported for a .%s package`,
-					extension,
+					`setup_experience_platform is not supported for a .%s package (supported package types: %s)`,
+					extension, strings.Join(supported, ", "),
 				)
 			}
 			return nil, fmt.Errorf(

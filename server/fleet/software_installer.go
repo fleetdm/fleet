@@ -958,6 +958,10 @@ func CanonicalPlatform(p string) string {
 	return p
 }
 
+// SetupExperiencePlatformExtensions lists the package extensions for which
+// AllowedSetupExperiencePlatforms returns a non-empty allowlist.
+var SetupExperiencePlatformExtensions = []string{"sh", "py", "ipa"}
+
 // AllowedSetupExperiencePlatforms returns the canonical platform names that
 // may appear in a package's setup_experience_platform field. Both the native
 // platform and any supported non-native targets are allowed — listing the
