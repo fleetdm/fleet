@@ -52,8 +52,7 @@ jobs:
         env:
           SHARD_SIZE: ${{ github.event.inputs.shard_size || '25' }}
         run: |
-          ALL_DARWIN_SLUGS=$(jq -c '[.apps[].slug | select(endswith("/darwin"))]' ee/maintained-apps/outputs/apps.json)
-          bash .github/scripts/partition-fma-apps.sh darwin "$ALL_DARWIN_SLUGS" "$SHARD_SIZE"
+          bash .github/scripts/partition-fma-apps.sh darwin '["adobe-digital-editions/darwin","boom-3d/darwin","zed/darwin","zen/darwin","processing/darwin"]' "$SHARD_SIZE"
 
   validate:
     needs: partition
