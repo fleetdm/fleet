@@ -8,4 +8,4 @@ examples: |-
 columns:
   - name: pid_with_namespace
     platforms:
-      - windows
+      - linux
