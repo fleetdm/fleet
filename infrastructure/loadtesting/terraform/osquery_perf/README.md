@@ -40,6 +40,44 @@ Although deployments through the github action should be prioritized, for manual
     - `Apply` will deploy changes to the environment
     - `Destroy` will destroy your environment
 
+# Stable hosts and realistic host behavior
+
+These options make simulated hosts behave more like a real fleet. All of them are off by default, so existing load tests behave as before. The flags need an osquery-perf build that has them: osquery-perf exits on flags it doesn't know.
+
+**Stable host identities.** Set the workflow's `stable_host_identities` input (or `-var=stable_host_identities=true`) to run each container as its own ECS service with its own `--seed`. A container that ECS replaces, or that you redeploy with a new osquery-perf build or new flags, comes back as the same hosts instead of enrolling new ones. It passes `--http_message_signature_prob 0` ahead of `extra_flags`: hosts that sign their requests can't re-enroll after a restart, so a nonzero value in `extra_flags` means those hosts don't come back. MDM hosts re-enroll after a restart, so Fleet resends their profiles.
+
+**Host behavior flags.** Add these to `extra_flags`. The suggested values are deliberately worse than a typical fleet, but each one still happens in real fleets. `--host_behavior realistic` sets all of them except `--stale_prob` and `--online_fraction`, which change how many hosts load Fleet. A flag after `--host_behavior` in `extra_flags` overrides the preset; the defaults the module passes ahead of `extra_flags` (like `--policy_pass_prob 0.5`) don't.
+
+| Flag | Default | Suggested | What it does |
+|---|---|---|---|
+| `--orbit_prob` | `0.5` | `1.0` | Share of hosts that run fleetd (orbit and Fleet Desktop). Every real host does. |
+| `--policy_pass_prob` | `1.0` | `0.9` | Share of policy results that pass. |
+| `--policy_sticky` | off | on | Each host decides once per policy (passing with `--policy_pass_prob`) instead of re-rolling on every report. |
+| `--policy_flip_per_day` | `0` | `0.04` | Share of each host's policy results that change a day, at the same pass rate. Implies `--policy_sticky`. Real fleets flip about 2%, and each flip can trigger a policy automation. |
+| `--label_match_prob` | `1` | `0.1` | Share of custom labels each host belongs to, decided once per host and label. At `1`, every host is in every label. |
+| `--stale_prob` | `0` | `0.1` | Share of hosts that enroll, report once and then never check in again, like the machines a real fleet stops hearing from. |
+| `--online_fraction` | `1` | `0.93` | Share of each day the other hosts check in, in one window per host that starts at its own time of day. MDM Macs answer a push that came while they were offline once they're back. |
+| `--common_user_count`, `--unique_user_count` | `10`, `10` | `4`, `4` | Users per host. Real hosts have 2–6. |
+| `--software_churn_per_day` | off (`-1`) | `0.05` | Keeps each host's software inventory stable and replaces this share of it a day, across restarts too. `0.05` is a developer-heavy fleet: weekly Homebrew upgrades and auto-updating apps and browser extensions. Off, about a third of Windows and Ubuntu reports replace the whole inventory. |
+| `--software_inventory` | each platform's fixed range | `large` | Long-tailed inventory sizes: Macs about 685 items on average (90th percentile about 1,200, up to about 4,200), about 100 of them npm packages; Windows about 400 (up to about 1,800); Ubuntu about 2,900. Needs `--software_churn_per_day`. |
+| `--software_release_days` | off (`0`) | `90` | Gives each software item a new version about every 90 days, at the same time for the whole fleet. Hosts install it within `--software_rollout_days` (default `7`). At 5,000 hosts that's a few thousand new versions a day. |
+| `--software_query_fail_prob` | `0.5` | `0.05` | Share of software reports that fail. Fleet skips failed reports, so the default halves software ingestion. |
+| `--last_opened_change_prob` | `0.025` | default | Chance that each of a host's 50 tracked apps was opened since its last report: about 25 apps a day per host. With `--software_churn_per_day`, Windows hosts report app launches too. |
+| `--host_cert_count` | off (`-1`) | `50` | Average number of certificates each host has of its own, on top of the 10 every host shares. They stay the same across restarts. Off, each host has 0–10, redrawn on restart. |
+| `--cert_churn_per_day` | `0` | `0.02` | Share of those certificates renewed a day. |
+| `--software_installer_permafail_prob` | `0` | `0.10` | Share of hosts whose software installs always fail, like a package that can't install on part of the fleet. Exercises Fleet's install retry limit. |
+| `--script_exec_fail_prob` | `0.5` | default | Share of script runs that exit with code 1. |
+
+Example `extra_flags`:
+
+```
+["--http_message_signature_prob", "0", "--host_behavior", "realistic", "--stale_prob", "0.1", "--online_fraction", "0.93"]
+```
+
+Offline hosts barely add requests, so enroll them on top of the hosts you want online. With `--stale_prob 0.1` and `--online_fraction 0.93`, about 83% of the hosts are online at once: 6,000 hosts load Fleet like 5,000. A real fleet is closer to half (`0.3` and `0.73`).
+
+MDM Macs also report declaration (DDM) status and escrow FileVault keys that Fleet can decrypt. These don't need a flag.
+
 # Deploy osquery perf manually
 
 1. Clone the repository
@@ -169,6 +207,8 @@ terraform workspace delete <workspace_name>
 | Name | Type |
 |------|------|
 | [aws_ecr_repository.loadtest](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ecr_repository) | resource |
+| [aws_ecs_service.osquery_perf_stable](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ecs_service) | resource |
+| [aws_ecs_task_definition.osquery_perf_stable](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ecs_task_definition) | resource |
 | [aws_kms_key.main](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/kms_key) | resource |
 | [docker_image.loadtest](https://registry.terraform.io/providers/kreuzwerker/docker/latest/docs/resources/image) | resource |
 | [docker_registry_image.loadtest](https://registry.terraform.io/providers/kreuzwerker/docker/latest/docs/resources/registry_image) | resource |
@@ -177,6 +217,7 @@ terraform workspace delete <workspace_name>
 | [aws_ecr_authorization_token.token](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ecr_authorization_token) | data source |
 | [aws_ecr_repository.fleet](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ecr_repository) | data source |
 | [aws_region.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/region) | data source |
+| [aws_secretsmanager_secret_version.enroll_secret](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/secretsmanager_secret_version) | data source |
 | [git_repository.tf](https://registry.terraform.io/providers/metio/git/2025.10.10/docs/data-sources/repository) | data source |
 | [terraform_remote_state.infra](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/data-sources/remote_state) | data source |
 | [terraform_remote_state.shared](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/data-sources/remote_state) | data source |
@@ -188,6 +229,7 @@ terraform workspace delete <workspace_name>
 | <a name="input_extra_flags"></a> [extra\_flags](#input\_extra\_flags) | Comma delimited list (string) for passing extra flags to osquery-perf containers | `list(string)` | <pre>[<br/>  "--orbit_prob",<br/>  "0.0"<br/>]</pre> | no |
 | <a name="input_git_tag_branch"></a> [git\_tag\_branch](#input\_git\_tag\_branch) | The tag or git branch to use to build loadtest containers. | `string` | n/a | yes |
 | <a name="input_loadtest_containers"></a> [loadtest\_containers](#input\_loadtest\_containers) | Number of loadtest containers to deploy | `number` | `1` | no |
+| <a name="input_stable_host_identities"></a> [stable\_host\_identities](#input\_stable\_host\_identities) | Run each container as its own service with its own --seed, so a restarted or replaced container comes back as the same hosts instead of enrolling new ones | `bool` | `false` | no |
 | <a name="input_task_size"></a> [task\_size](#input\_task\_size) | n/a | <pre>object({<br/>    cpu    = optional(number, 256)<br/>    memory = optional(number, 1024)<br/>  })</pre> | <pre>{<br/>  "cpu": 256,<br/>  "memory": 1024<br/>}</pre> | no |
 
 ## Outputs
