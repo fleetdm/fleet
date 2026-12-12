@@ -400,14 +400,23 @@ func (ds *Datastore) bulkGetHostMDMAppleProfilesByUUIDsTransaction(
 			host_uuid,
 			checksum,
 			secrets_updated_at,
-			status,
+			-- A pending install whose command never reached nano_commands (e.g. a crash
+			-- between the row write and the enqueue) is reported as not sent so the
+			-- reconciler queues it again. The grace period skips in-flight enqueues.
+			CASE
+				WHEN hmap.status = 'pending' AND hmap.operation_type = 'install' AND hmap.command_uuid != ''
+					AND hmap.updated_at < NOW(6) - INTERVAL 5 MINUTE
+					AND NOT EXISTS (SELECT 1 FROM nano_commands nc WHERE nc.command_uuid = hmap.command_uuid)
+				THEN NULL
+				ELSE hmap.status
+			END AS status,
 			operation_type,
 			COALESCE(detail, '') AS detail,
 			command_uuid,
 			ignore_error,
 			scope,
 			variables_updated_at
-		FROM host_mdm_apple_profiles
+		FROM host_mdm_apple_profiles hmap
 		WHERE host_uuid IN (?)
 	`
 

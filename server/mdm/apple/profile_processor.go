@@ -103,7 +103,7 @@ func ProcessAndEnqueueProfiles(ctx context.Context,
 		}
 
 		// Determine whether the command was enqueued (even if push notification failed).
-		var e *APNSDeliveryError
+		var e *NotificationFailedError
 		switch {
 		case errors.As(err, &e):
 			logger.DebugContext(ctx, "failed sending push notifications, profiles still enqueued", "details", err)
