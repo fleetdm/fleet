@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.2.1-5116",
+      "version": "4.2.1-5132",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.timpler.screenstudio';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.timpler.screenstudio' AND version_compare(bundle_short_version, '4.2.1-5116') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.timpler.screenstudio' AND version_compare(bundle_short_version, '4.2.1-5132') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.timpler.screenstudio' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://screenstudioassets.com/releases/4.2.1-5116/Screen%20Studio-4.2.1-5116-arm64-mac.zip",
+      "installer_url": "https://screenstudioassets.com/releases/4.2.1-5132/Screen%20Studio-4.2.1-5132-arm64-mac.zip",
       "install_script_ref": "65be20c2",
       "uninstall_script_ref": "2a86453a",
-      "sha256": "303994a55bd04a94679fd24d6ee5e832f385f53f0414f4a94ad3a661c39e9024",
+      "sha256": "252a050e41a858fe1dab9a2d5f12832cb2489822bb4a5757dd6a1e19a429dfe2",
       "default_categories": [
         "Productivity"
       ]

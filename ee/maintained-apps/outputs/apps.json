@@ -247,6 +247,20 @@
       "description": "Advanced Renamer is a batch file renaming utility."
     },
     {
+      "name": "Advanced Renamer",
+      "slug": "advanced-renamer/windows",
+      "platform": "windows",
+      "unique_identifier": "Advanced Renamer",
+      "description": "Advanced Renamer is a batch file renaming utility."
+    },
+    {
+      "name": "Aegisub",
+      "slug": "aegisub/windows",
+      "platform": "windows",
+      "unique_identifier": "Aegisub",
+      "description": "Aegisub is an open-source editor for creating and timing subtitles."
+    },
+    {
       "name": "Affinity (ARM64)",
       "slug": "affinity-arm64/windows",
       "platform": "windows",
@@ -1024,6 +1038,13 @@
       "description": "Balsamiq Wireframes is a UI wireframing tool."
     },
     {
+      "name": "Balsamiq Wireframes",
+      "slug": "balsamiq-wireframes/windows",
+      "platform": "windows",
+      "unique_identifier": "Balsamiq Wireframes",
+      "description": "Balsamiq Wireframes is a UI wireframing tool."
+    },
+    {
       "name": "Bambu Studio",
       "slug": "bambu-studio/darwin",
       "platform": "darwin",
@@ -1442,6 +1463,13 @@
       "platform": "windows",
       "unique_identifier": "BCUninstaller",
       "description": "Bulk Crap Uninstaller is a free tool for removing large numbers of applications with minimal user input."
+    },
+    {
+      "name": "Bulk Rename Utility",
+      "slug": "bulk-rename-utility/windows",
+      "platform": "windows",
+      "unique_identifier": "Bulk Rename Utility",
+      "description": "Bulk Rename Utility is a tool for renaming many files and folders at once."
     },
     {
       "name": "Bunch",
@@ -2816,6 +2844,13 @@
       "description": "Drivers for DisplayLink docks, adapters and monitors."
     },
     {
+      "name": "Ditto",
+      "slug": "ditto/windows",
+      "platform": "windows",
+      "unique_identifier": "Ditto",
+      "description": "Ditto is a clipboard manager that keeps a searchable history of copied items."
+    },
+    {
       "name": "dnGrep (ARM64)",
       "slug": "dngrep-arm64/windows",
       "platform": "windows",
@@ -2926,6 +2961,13 @@
       "platform": "darwin",
       "unique_identifier": "com.charliemonroe.Downie-4",
       "description": "Downie is a downloads videos from different websites."
+    },
+    {
+      "name": "Doxygen",
+      "slug": "doxygen/windows",
+      "platform": "windows",
+      "unique_identifier": "doxygen",
+      "description": "Doxygen is a tool for generating documentation from annotated source code."
     },
     {
       "name": "Draftable Desktop",
@@ -3485,6 +3527,13 @@
       "slug": "ferdium/darwin",
       "platform": "darwin",
       "unique_identifier": "org.ferdium.ferdium-app",
+      "description": "Ferdium is a multi-platform multi-messaging app."
+    },
+    {
+      "name": "Ferdium",
+      "slug": "ferdium/windows",
+      "platform": "windows",
+      "unique_identifier": "Ferdium",
       "description": "Ferdium is a multi-platform multi-messaging app."
     },
     {
@@ -4405,6 +4454,13 @@
       "description": "Greenfoot is an educational environment for learning Java by building games and simulations."
     },
     {
+      "name": "Greenshot",
+      "slug": "greenshot/windows",
+      "platform": "windows",
+      "unique_identifier": "Greenshot",
+      "description": "Greenshot is an open-source screenshot tool for capturing and annotating screen regions."
+    },
+    {
       "name": "grepWin",
       "slug": "grepwin/windows",
       "platform": "windows",
@@ -5280,6 +5336,13 @@
       "description": "KiCad is an electronics design automation suite for schematic capture and PCB layout."
     },
     {
+      "name": "Kinovea",
+      "slug": "kinovea/windows",
+      "platform": "windows",
+      "unique_identifier": "Kinovea",
+      "description": "Kinovea is a video annotation tool for analyzing sports and movement."
+    },
+    {
       "name": "Kiro CLI",
       "slug": "kiro-cli/darwin",
       "platform": "darwin",
@@ -5511,6 +5574,13 @@
       "description": "LightBurn is a layout, editing, and control software for laser cutters."
     },
     {
+      "name": "Lightshot",
+      "slug": "lightshot/windows",
+      "platform": "windows",
+      "unique_identifier": "Lightshot",
+      "description": "Lightshot is a screenshot tool for capturing, editing, and sharing screen regions."
+    },
+    {
       "name": "Linear",
       "slug": "linear/darwin",
       "platform": "darwin",
@@ -5700,6 +5770,13 @@
       "description": "Lunacy is a graphic design software."
     },
     {
+      "name": "Lunacy",
+      "slug": "lunacy/windows",
+      "platform": "windows",
+      "unique_identifier": "Lunacy",
+      "description": "Lunacy is a graphic design software."
+    },
+    {
       "name": "Lunar",
       "slug": "lunar/darwin",
       "platform": "darwin",
@@ -5852,6 +5929,13 @@
       "platform": "darwin",
       "unique_identifier": "app.cyan.markedit",
       "description": "MarkEdit is a markdown editor."
+    },
+    {
+      "name": "MarkText",
+      "slug": "marktext/windows",
+      "platform": "windows",
+      "unique_identifier": "MarkText",
+      "description": "MarkText is an open-source Markdown editor with live preview."
     },
     {
       "name": "MarsEdit",
@@ -7219,6 +7303,13 @@
       "description": "OpenLens is an open source build of Lens Kubernetes IDE."
     },
     {
+      "name": "OpenLens",
+      "slug": "openlens/windows",
+      "platform": "windows",
+      "unique_identifier": "OpenLens",
+      "description": "OpenLens is an open source build of Lens Kubernetes IDE."
+    },
+    {
       "name": "OpenMTP",
       "slug": "openmtp/darwin",
       "platform": "darwin",
@@ -8290,6 +8381,13 @@
       "description": "Raindrop.io is an all-in-one bookmark manager."
     },
     {
+      "name": "Rambox",
+      "slug": "rambox/windows",
+      "platform": "windows",
+      "unique_identifier": "Rambox",
+      "description": "Rambox is a workspace browser that brings messaging and web apps into one window."
+    },
+    {
       "name": "Rancher Desktop",
       "slug": "rancher/darwin",
       "platform": "darwin",
@@ -8484,6 +8582,13 @@
       "platform": "windows",
       "unique_identifier": "Remote Utilities - Viewer",
       "description": "Remote Utilities Viewer is a remote desktop client for connecting to computers running Remote Utilities Host."
+    },
+    {
+      "name": "ReNamer",
+      "slug": "renamer/windows",
+      "platform": "windows",
+      "unique_identifier": "ReNamer",
+      "description": "ReNamer is a batch file renaming tool that applies rules to file names."
     },
     {
       "name": "RenderDoc",
@@ -9065,6 +9170,13 @@
       "platform": "darwin",
       "unique_identifier": "com.ToWatchList.SimpleComic",
       "description": "Simple Comic is a comic viewer/reader."
+    },
+    {
+      "name": "Simplenote",
+      "slug": "simplenote/windows",
+      "platform": "windows",
+      "unique_identifier": "Simplenote",
+      "description": "Simplenote is a note-taking app that syncs notes across devices."
     },
     {
       "name": "Sketch",
@@ -9984,6 +10096,13 @@
       "description": "Teleport Suite is a modern SSH server for teams managing distributed infrastructure."
     },
     {
+      "name": "Tenacity",
+      "slug": "tenacity/windows",
+      "platform": "windows",
+      "unique_identifier": "Tenacity",
+      "description": "Tenacity is an open-source audio editor and recorder."
+    },
+    {
       "name": "Tera Term",
       "slug": "tera-term/windows",
       "platform": "windows",
@@ -10499,6 +10618,13 @@
       "slug": "upscayl/darwin",
       "platform": "darwin",
       "unique_identifier": "org.upscayl.Upscayl",
+      "description": "Upscayl is an AI image upscaler."
+    },
+    {
+      "name": "Upscayl",
+      "slug": "upscayl/windows",
+      "platform": "windows",
+      "unique_identifier": "Upscayl",
       "description": "Upscayl is an AI image upscaler."
     },
     {
@@ -11146,6 +11272,13 @@
       "description": "Wispr Flow is a voice-to-text dictation app with AI-powered auto-editing."
     },
     {
+      "name": "WizFile",
+      "slug": "wizfile/windows",
+      "platform": "windows",
+      "unique_identifier": "WizFile",
+      "description": "WizFile is a fast tool for searching files by name across local drives."
+    },
+    {
       "name": "WizTree",
       "slug": "wiztree/windows",
       "platform": "windows",
@@ -11179,6 +11312,13 @@
       "platform": "darwin",
       "unique_identifier": "com.workflowy.desktop",
       "description": "WorkFlowy is an app for notetaking tool."
+    },
+    {
+      "name": "Workrave",
+      "slug": "workrave/windows",
+      "platform": "windows",
+      "unique_identifier": "Workrave",
+      "description": "Workrave is an app that reminds users to take breaks to help prevent repetitive strain injury."
     },
     {
       "name": "Worksheet Crafter",

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.1.4",
+      "version": "5.1.5",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'co.tinywins.recut';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'co.tinywins.recut' AND version_compare(bundle_short_version, '5.1.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'co.tinywins.recut' AND version_compare(bundle_short_version, '5.1.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'co.tinywins.recut' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://updates.getrecut.com/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6MzE3LCJwdXIiOiJibG9iX2lkIn19--0bb71e38f716149a8207a72d7fd36fbb2d67eafe/Recut_5.1.4_universal.dmg",
+      "installer_url": "https://updates.getrecut.com/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6MzIzLCJwdXIiOiJibG9iX2lkIn19--2450b403fb82b88e2ff7a1640abd273bd42a6e16/Recut_5.1.5_universal.dmg",
       "install_script_ref": "549791b4",
       "uninstall_script_ref": "55e6e221",
-      "sha256": "a4698d8fcd811acca3589d7f3ff023883b013826fc7676578fda32efea9041a8",
+      "sha256": "64fb7d37e427e749ea450b0b6374ef5a365bf185b17d17ddc7eb659110c413fe",
       "default_categories": [
         "Developer tools"
       ]

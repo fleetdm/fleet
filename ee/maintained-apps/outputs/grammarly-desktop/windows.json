@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.2.320.2019",
+      "version": "1.2.323.2022",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Grammarly for Windows' AND publisher = 'Grammarly Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Grammarly for Windows' AND publisher = 'Grammarly Inc.' AND version_compare(version, '1.2.320.2019') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Grammarly for Windows' AND publisher = 'Grammarly Inc.' AND version_compare(version, '1.2.323.2022') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'grammarly desktop.exe');"
       },
-      "installer_url": "https://download-windows.grammarly.com/versions/1.2.320.2019/net10/x64/GrammarlyInstaller.exe",
+      "installer_url": "https://download-windows.grammarly.com/versions/1.2.323.2022/net10/x64/GrammarlyInstaller.exe",
       "install_script_ref": "a7c6d666",
       "uninstall_script_ref": "2f65f050",
-      "sha256": "8beba1edee010d4fddc78a76358ee6776efef4d6a147ed9b11cffba1b84e2d7d",
+      "sha256": "a5ccc7cab3d1cf53a0085306915adb0a9923dd75405e1b7933f27b12f8ae3e5a",
       "default_categories": [
         "Productivity"
       ]
