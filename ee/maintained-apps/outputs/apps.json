@@ -8668,6 +8668,13 @@
       "description": "RewriteBar is an AI-powered writing assistant."
     },
     {
+      "name": "Rex",
+      "slug": "rex/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.superlogical.rex",
+      "description": "Rex is a terminal multiplexer with persistent sessions."
+    },
+    {
       "name": "Rider",
       "slug": "rider/darwin",
       "platform": "darwin",
