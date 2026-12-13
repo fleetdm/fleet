@@ -200,9 +200,11 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 			quitAppBeforeRemoval(sb, app.UniqueIdentifier, &appStopped)
 			// Remove all collected app paths. appPath is cask-controlled and lands
 			// inside a double-quoted `rm -rf` argument, so escape it to stop
-			// $(...)/backtick command substitution.
+			// $(...)/backtick command substitution. The later steps usually exit 0,
+			// so a bundle that couldn't be removed would otherwise be reported as
+			// uninstalled; a bundle that's already gone is still a success.
 			for _, appPath := range appPathsToRemove {
-				sb.RemoveFile(fmt.Sprintf(`"$APPDIR/%s"`, shellDoubleQuoteEscape(appPath)))
+				sb.Writef(`rm -rf "$APPDIR/%s" || exit 1`, shellDoubleQuoteEscape(appPath))
 			}
 		case len(artifact.Binary) > 0:
 			if len(artifact.Binary) == 2 {
