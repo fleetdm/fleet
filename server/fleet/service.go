@@ -775,6 +775,12 @@ type Service interface {
 	UpdateCertificateStatus(ctx context.Context, update *CertificateStatusUpdate) error
 	ResendHostCertificateTemplate(ctx context.Context, hostID uint, templateID uint) error
 
+	// SetAndroidAgentVitals records vitals the Fleet Android agent collects on
+	// the device itself, for the Android host authenticated by its orbit node
+	// key, along with the device's private IP and the public IP its request
+	// came from.
+	SetAndroidAgentVitals(ctx context.Context, vitals AndroidAgentVitals, privateIP string) error
+
 	// /////////////////////////////////////////////////////////////////////////////
 	// TranslatorService
 
@@ -1303,7 +1309,7 @@ type Service interface {
 	UpdateMDMConfigProfile(ctx context.Context, profileUUID string, profileName string, profile []byte, labelsInclude []string, labelsMembershipMode MDMLabelsMode, labelsExcludeAny []string, activation optjson.Slice[byte], description *string, selfService, hidden *bool) error
 
 	// ListMDMConfigProfiles returns a list of paginated configuration profiles.
-	ListMDMConfigProfiles(ctx context.Context, teamID *uint, opt ListOptions) ([]*MDMConfigProfilePayload, *PaginationMetadata, error)
+	ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter MDMConfigProfileLabelFilter, opt ListOptions) ([]*MDMConfigProfilePayload, *PaginationMetadata, error)
 
 	// BatchSetMDMProfiles replaces the custom Windows/macOS/Android profiles for a specified
 	// team or for hosts with no team.

@@ -1,8 +1,8 @@
 # Fleet 5.0.0 | Fleet's AI skill, AI-native configuration profile builder, AI governance, and more...
 
-<!-- <div purpose="embedded-content">
+<div purpose="embedded-content">
    <iframe src="https://www.youtube.com/embed/diiD9BhVYms?si=x1XfOhBNdZH5exg_" allowfullscreen></iframe>
-</div> -->
+</div>
 
 Fleet 5.0.0 is now available. See the complete [changelog](https://github.com/fleetdm/fleet/releases/tag/fleet-v5.0.0) or read on for highlights. For upgrade instructions, visit the [upgrade guide](https://fleetdm.com/docs/deploying/upgrading-fleet) in the Fleet docs. 
 

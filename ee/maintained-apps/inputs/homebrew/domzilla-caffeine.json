@@ -1,0 +1,10 @@
+{
+  "name": "Caffeine (Dominic Rodemer)",
+  "unique_identifier": "net.domzilla.caffeine",
+  "token": "domzilla-caffeine",
+  "installer_format": "zip",
+  "slug": "domzilla-caffeine/darwin",
+  "default_categories": [
+    "Utilities"
+  ]
+}

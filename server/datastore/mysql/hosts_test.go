@@ -33,6 +33,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
 	"github.com/fleetdm/fleet/v4/server/ptr"
@@ -9864,8 +9865,11 @@ func testHostsLoadHostByDeviceAuthTokenFastFail(t *testing.T, ds *Datastore) {
 	// Re-issue a non-expired token so the next case can target the race
 	// window between the pre-check and the host-details query.
 	const liveToken = "ff-live-token" //nolint:gosec // G101 false positive, test fixture
+	liveTokenEncrypted, err := fleetcrypto.Encrypt([]byte(liveToken), ds.serverPrivateKey)
+	require.NoError(t, err)
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(ctx, `UPDATE host_device_auth SET token = ?, previous_token = NULL, updated_at = NOW() WHERE host_id = ?`, liveToken, host.ID)
+		_, err := q.ExecContext(ctx, `UPDATE host_device_auth SET token_hash = ?, token_encrypted = ?, previous_token_hash = NULL, updated_at = NOW() WHERE host_id = ?`,
+			fleetcrypto.HashToken(liveToken), liveTokenEncrypted, host.ID)
 		return err
 	})
 
@@ -10004,11 +10008,11 @@ func testHostsSetOrUpdateDeviceAuthToken(t *testing.T, ds *Datastore) {
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 
 	// verify previous_token is NULL in the database
-	var previousToken *string
+	var previousTokenHash []byte
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(t.Context(), q, &previousToken, `SELECT previous_token FROM host_device_auth WHERE host_id = ?`, host.ID)
+		return sqlx.GetContext(t.Context(), q, &previousTokenHash, `SELECT previous_token_hash FROM host_device_auth WHERE host_id = ?`, host.ID)
 	})
-	require.Nil(t, previousToken)
+	require.Nil(t, previousTokenHash)
 }
 
 func testHostsGetDeviceAuthToken(t *testing.T, ds *Datastore) {
@@ -10070,6 +10074,18 @@ func testHostsGetDeviceAuthToken(t *testing.T, ds *Datastore) {
 	_, err = ds.GetDeviceAuthToken(context.Background(), 99)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
+
+	// A copy that won't decrypt is an error, not a missing token, so callers don't mint a replacement.
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(t.Context(), `UPDATE host_device_auth SET token_encrypted = 'corrupt' WHERE host_id = ?`, host.ID)
+		return err
+	})
+	_, err = ds.GetDeviceAuthToken(t.Context(), host.ID)
+	require.Error(t, err)
+	require.False(t, fleet.IsNotFound(err))
+	_, err = ds.GetDeviceAuthTokenIfFresh(t.Context(), host.ID, time.Hour)
+	require.Error(t, err)
+	require.False(t, fleet.IsNotFound(err))
 }
 
 func testOSVersions(t *testing.T, ds *Datastore) {
@@ -10631,8 +10647,8 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	_, err = ds.writer(context.Background()).Exec(`
-		INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name)
-		VALUES (?, 1, 'foo', 'pending', 'install', 'test-cert')
+		INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, name)
+		VALUES (?, 1, 'pending', 'install', 'test-cert')
 	`, host.UUID)
 	require.NoError(t, err)
 
@@ -10679,6 +10695,12 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	_, err = ds.writer(context.Background()).Exec(`
           INSERT INTO host_mdm_android_device_vitals (host_uuid)
           VALUES (?)
+	`, host.UUID)
+	require.NoError(t, err)
+
+	_, err = ds.writer(t.Context()).Exec(`
+          INSERT INTO host_android_agent_vitals (host_uuid, reported_at)
+          VALUES (?, NOW(6))
 	`, host.UUID)
 	require.NoError(t, err)
 
@@ -14304,49 +14326,80 @@ func newHostListFilterCases(t *testing.T, ds *Datastore) []hostListFilterCase {
 	}
 }
 
-// A sorted page is built from a page of host IDs; it must match the same slice of the
-// full sorted list, which PerPage 0 still loads with a single query.
+// A sorted page must match the same slice of the full sorted list, which PerPage 0 still loads with a single query (a
+// ListHosts page is built from a page of host IDs). Most sort keys repeat across hosts, so this also covers their ties.
 func testListHostsSortedPagesMatchFullList(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	cases := newHostListFilterCases(t, ds)
+	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "pages", Query: "select 1"})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO label_membership (label_id, host_id) SELECT ?, id FROM hosts`, label.ID)
+		return err
+	})
+
+	// The label list builds the same query for most filters; these change its joins or scope.
+	labelCaseNames := []string{"none", "fleet observer", "online", "search", "device mapping", "disable issues", "connected to fleet"}
+	labelCases := slices.DeleteFunc(slices.Clone(cases), func(c hostListFilterCase) bool {
+		return !slices.Contains(labelCaseNames, c.name)
+	})
+	require.Len(t, labelCases, len(labelCaseNames))
+
+	listers := []struct {
+		name      string
+		orderKeys common_mysql.OrderKeyAllowlist
+		cases     []hostListFilterCase
+		list      func(fleet.TeamFilter, fleet.HostListOptions) ([]*fleet.Host, error)
+	}{
+		{"hosts", hostAllowedOrderKeys, cases, func(f fleet.TeamFilter, opt fleet.HostListOptions) ([]*fleet.Host, error) {
+			return ds.ListHosts(ctx, f, opt)
+		}},
+		{"label", hostsInLabelAllowedOrderKeys, labelCases, func(f fleet.TeamFilter, opt fleet.HostListOptions) ([]*fleet.Host, error) {
+			return ds.ListHostsInLabel(ctx, f, label.ID, opt)
+		}},
+	}
 	cursors := map[string]string{"hostname": "host-10", "display_name": "Mac 2", "computer_name": "Mac 2"}
 	const perPage = 5
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			var nonEmpty bool
-			for _, key := range slices.Sorted(maps.Keys(hostAllowedOrderKeys)) {
-				for _, dir := range []fleet.OrderDirection{fleet.OrderAscending, fleet.OrderDescending} {
-					opt := c.opt
-					opt.ListOptions = fleet.ListOptions{OrderKey: key, OrderDirection: dir, TestSecondaryOrderKey: "id"}
-					all, err := ds.ListHosts(ctx, c.filter, opt)
-					if err != nil {
-						opt.PerPage = perPage
-						_, pageErr := ds.ListHosts(ctx, c.filter, opt)
-						require.Error(t, pageErr, key)
-						continue
+	for _, lister := range listers {
+		for _, c := range lister.cases {
+			list := lister.list
+			t.Run(lister.name+" "+c.name, func(t *testing.T) {
+				var nonEmpty bool
+				for _, key := range slices.Sorted(maps.Keys(lister.orderKeys)) {
+					if c.opt.DisableIssues && strings.Contains(lister.orderKeys[key], "host_issues.") {
+						continue // sorting by issues needs the issues join
 					}
-					nonEmpty = nonEmpty || len(all) > 0
-					for page := range uint(len(all)/perPage + 2) {
-						opt.ListOptions.Page, opt.PerPage, opt.IncludeMetadata = page, perPage, page%2 == 1
-						got, err := ds.ListHosts(ctx, c.filter, opt)
-						require.NoError(t, err)
-						start := min(int(page)*perPage, len(all))
-						end := min(start+perPage+int(page%2), len(all))
-						require.Equal(t, all[start:end], got, "%s %s page %d", key, dir, page)
+					if !c.opt.DeviceMapping && strings.Contains(lister.orderKeys[key], "dm.") {
+						continue // the label list only joins dm when loading device mapping
 					}
-					if after, ok := cursors[key]; ok {
-						opt.ListOptions = fleet.ListOptions{OrderKey: key, OrderDirection: dir, TestSecondaryOrderKey: "id", After: after}
-						all, err := ds.ListHosts(ctx, c.filter, opt)
-						require.NoError(t, err)
-						opt.PerPage = perPage
-						got, err := ds.ListHosts(ctx, c.filter, opt)
-						require.NoError(t, err)
-						require.Equal(t, all[:min(perPage, len(all))], got, "%s %s after %s", key, dir, after)
+					for _, dir := range []fleet.OrderDirection{fleet.OrderAscending, fleet.OrderDescending} {
+						opt := c.opt
+						opt.ListOptions = fleet.ListOptions{OrderKey: key, OrderDirection: dir, MatchQuery: c.opt.MatchQuery}
+						all, err := list(c.filter, opt)
+						require.NoError(t, err, "%s %v", key, dir)
+						nonEmpty = nonEmpty || len(all) > 0
+						for page := range uint(len(all)/perPage + 2) {
+							opt.ListOptions.Page, opt.PerPage, opt.IncludeMetadata = page, perPage, page%2 == 1
+							got, err := list(c.filter, opt)
+							require.NoError(t, err)
+							start := min(int(page)*perPage, len(all))
+							end := min(start+perPage+int(page%2), len(all))
+							require.Equal(t, all[start:end], got, "%s %s page %d", key, dir, page)
+						}
+						if after, ok := cursors[key]; ok {
+							opt.ListOptions = fleet.ListOptions{OrderKey: key, OrderDirection: dir, After: after, MatchQuery: c.opt.MatchQuery}
+							all, err := list(c.filter, opt)
+							require.NoError(t, err)
+							opt.PerPage = perPage
+							got, err := list(c.filter, opt)
+							require.NoError(t, err)
+							require.Equal(t, all[:min(perPage, len(all))], got, "%s %s after %s", key, dir, after)
+						}
 					}
 				}
-			}
-			require.True(t, nonEmpty, "the filter should match some hosts")
-		})
+				require.True(t, nonEmpty, "the filter should match some hosts")
+			})
+		}
 	}
 }
 

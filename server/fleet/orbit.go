@@ -116,7 +116,7 @@ type OrbitConfig struct {
 	// persistent WebSocket to the server as a check-in notification channel
 	// (ADR-0011). Absent (nil) means disabled; old orbit versions ignore it.
 	WebSocketTransport *OrbitWebSocketTransportConfig `json:"websocket_transport,omitempty"`
-	// EntraDeviceTokenRequest, when set, asks fleetd on macOS to get an Entra ID token
+	// EntraDeviceTokenRequest, when set, asks fleetd on macOS or Windows to get an Entra ID token
 	// proving the device's Entra device ID and post it to the server, for the Microsoft
 	// "Conditional access" integration. Its values only change with the integration.
 	EntraDeviceTokenRequest *OrbitEntraDeviceTokenRequest `json:"entra_device_token_request,omitempty"`
@@ -148,6 +148,12 @@ type OrbitWebSocketTransportConfig struct {
 	// OsqueryConfigPollInterval seconds as a fallback. Unset means osquery
 	// fetches its config from the server directly.
 	OsqueryConfigPollInterval *int `json:"osquery_config_poll_interval,omitempty"`
+	// DesktopPollInterval, when set, directs orbit to relay desktop nudges
+	// (AgentWSMessageTypeDesktop) and its connection state to Fleet Desktop,
+	// which then stops pinging the server while orbit is connected and fetches
+	// its summary when nudged and every DesktopPollInterval seconds as a
+	// fallback. Unset means Fleet Desktop polls on its own.
+	DesktopPollInterval *int `json:"desktop_poll_interval,omitempty"`
 }
 
 type OrbitConfigReceiver interface {

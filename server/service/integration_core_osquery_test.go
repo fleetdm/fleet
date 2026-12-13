@@ -11,6 +11,8 @@ package service
 // arrive over this protocol (integration_core_queries_test.go).
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -527,11 +529,11 @@ func (s *integrationTestSuite) TestDirectIngestScheduledQueryStats() {
 
 	appConfig, err := s.ds.AppConfig(context.Background())
 	require.NoError(t, err)
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{
 		App: config.AppConfig{
 			EnableScheduledQueryStats: true,
 		},
-	}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	}, appConfig, &appConfig.Features, nil)
 	err = detailQueries["scheduled_query_stats"].DirectIngestFunc(
 		context.Background(),
 		slog.New(slog.DiscardHandler),
@@ -769,15 +771,13 @@ func (s *integrationTestSuite) TestOsqueryBodySizeLimit() {
 		ts.DoRawNoAuth("POST", "/api/osquery/distributed/write", withinLimitDist, http.StatusOK)
 	})
 
-	s.Run("header-auth mode imposes no body size limit", func() {
-		// In header-auth mode the per-route configs are intentionally
-		// ignored AND no body size limit applies. A body well above the
-		// global default (and well above any per-route default) must
-		// succeed when authenticated via header.
+	s.Run("header-auth mode applies per-route limits", func() {
+		const customLimit = 2 * units.MiB
+
 		cfg := config.TestConfig()
 		cfg.Osquery.AllowBodyAuthFallback = false
-		cfg.Osquery.MaxLogWriteBodySize = 1 * units.MiB         // ignored
-		cfg.Osquery.MaxDistributedWriteBodySize = 1 * units.MiB // ignored
+		cfg.Osquery.MaxLogWriteBodySize = customLimit
+		cfg.Osquery.MaxDistributedWriteBodySize = customLimit
 
 		_, customServer := RunServerForTestsWithDS(s.T(), s.ds, &TestServerOpts{
 			FleetConfig:         &cfg,
@@ -786,19 +786,41 @@ func (s *integrationTestSuite) TestOsqueryBodySizeLimit() {
 		s.T().Cleanup(customServer.Close)
 		ts := withServer{server: customServer}
 		ts.s = &s.Suite
+		authHeader := map[string]string{"Authorization": "NodeKey " + *host.NodeKey}
 
-		// 12 MiB body — over both the global limit (1 MiB) and any
-		// per-route default. Must succeed because header-auth mode
-		// applies no body size constraint.
-		oversizedLog, err := json.Marshal(submitLogsRequest{
-			NodeKey: *host.NodeKey,
-			LogType: "status",
-			Data:    []json.RawMessage{json.RawMessage(`"` + strings.Repeat("x", 12*1024*1024) + `"`)},
-		})
+		pad := customLimit + 1 - len(logPrefix) - len(logSuffix)
+		s.Require().Positive(pad)
+		overLimit := []byte(logPrefix + strings.Repeat("x", pad) + logSuffix)
+		ts.DoRawWithHeaders("POST", "/api/osquery/log", overLimit, http.StatusRequestEntityTooLarge, authHeader)
+		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", overLimit, http.StatusRequestEntityTooLarge, authHeader)
+		ts.DoRawWithHeaders("POST", "/api/osquery/log", withinLimitLog, http.StatusOK, authHeader)
+		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", withinLimitDist, http.StatusOK, authHeader)
+
+		// Far past the limit, so the reader is cut off inside a value rather than at the last byte,
+		// where the JSON decoder reports the read failure as a syntax error.
+		entry := `{"message":"` + strings.Repeat("x", 1000) + `"}`
+		var midValue strings.Builder
+		midValue.WriteString(`{"log_type":"status","data":[` + entry)
+		for midValue.Len() < 2*customLimit {
+			midValue.WriteString("," + entry)
+		}
+		midValue.WriteString("]}")
+		ts.DoRawWithHeaders("POST", "/api/osquery/log", []byte(midValue.String()), http.StatusRequestEntityTooLarge, authHeader)
+		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", []byte(midValue.String()), http.StatusRequestEntityTooLarge, authHeader)
+
+		// A small gzip body that decompresses past the limit must be rejected.
+		var gz bytes.Buffer
+		gzw := gzip.NewWriter(&gz)
+		_, err := gzw.Write(overLimit)
 		s.Require().NoError(err)
-		ts.DoRawWithHeaders("POST", "/api/osquery/log", oversizedLog,
-			http.StatusOK,
-			map[string]string{"Authorization": "NodeKey " + *host.NodeKey})
+		s.Require().NoError(gzw.Close())
+		s.Require().Less(gz.Len(), int(customLimit))
+		gzHeaders := map[string]string{
+			"Authorization":    "NodeKey " + *host.NodeKey,
+			"Content-Encoding": "gzip",
+		}
+		ts.DoRawWithHeaders("POST", "/api/osquery/log", gz.Bytes(), http.StatusRequestEntityTooLarge, gzHeaders)
+		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", gz.Bytes(), http.StatusRequestEntityTooLarge, gzHeaders)
 	})
 
 	s.Run("endpoint_request_size_overrides wins over the osquery per-route default in body-auth mode", func() {
@@ -935,10 +957,8 @@ func (s *integrationTestSuite) TestOsqueryBodySizeLimit() {
 			http.StatusRequestEntityTooLarge)
 	})
 
-	s.Run("endpoint_request_size_overrides does not apply in header-auth mode", func() {
-		// Header-auth routes opt out of the size-limiting mechanism entirely (SkipRequestBodySizeLimit),
-		// so a configured override for the same path must not reintroduce a limit there.
-		const overrideLimit = 2 * units.MiB // well below the 12MiB body sent below
+	s.Run("endpoint_request_size_overrides applies in header-auth mode", func() {
+		const overrideLimit = 15 * units.MiB
 
 		oldOverrides := platform_http.EndpointRequestSizeOverrides
 		s.T().Cleanup(func() { platform_http.EndpointRequestSizeOverrides = oldOverrides })
@@ -957,18 +977,17 @@ func (s *integrationTestSuite) TestOsqueryBodySizeLimit() {
 		s.T().Cleanup(customServer.Close)
 		ts := withServer{server: customServer}
 		ts.s = &s.Suite
+		authHeader := map[string]string{"Authorization": "NodeKey " + *host.NodeKey}
 
-		oversizedLog, err := json.Marshal(submitLogsRequest{
-			NodeKey: *host.NodeKey,
-			LogType: "status",
-			Data:    []json.RawMessage{json.RawMessage(`"` + strings.Repeat("x", 12*1024*1024) + `"`)},
-		})
-		s.Require().NoError(err)
-		ts.DoRawWithHeaders("POST", "/api/osquery/log", oversizedLog,
-			http.StatusOK,
-			map[string]string{"Authorization": "NodeKey " + *host.NodeKey})
-		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", oversizedLog,
-			http.StatusOK,
-			map[string]string{"Authorization": "NodeKey " + *host.NodeKey})
+		// Above the route default (10MiB) but within the override (15MiB).
+		betweenPad := logLimit + 2*int(units.MiB) + 1 - len(logPrefix) - len(logSuffix)
+		between := []byte(logPrefix + strings.Repeat("x", betweenPad) + logSuffix)
+		ts.DoRawWithHeaders("POST", "/api/osquery/log", between, http.StatusOK, authHeader)
+		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", between, http.StatusOK, authHeader)
+
+		aboveOverridePad := int(overrideLimit) + 1 - len(logPrefix) - len(logSuffix)
+		aboveOverride := []byte(logPrefix + strings.Repeat("x", aboveOverridePad) + logSuffix)
+		ts.DoRawWithHeaders("POST", "/api/osquery/log", aboveOverride, http.StatusRequestEntityTooLarge, authHeader)
+		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", aboveOverride, http.StatusRequestEntityTooLarge, authHeader)
 	})
 }

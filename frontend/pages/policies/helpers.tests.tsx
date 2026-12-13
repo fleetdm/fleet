@@ -48,17 +48,17 @@ describe("generateSoftwareOptionHelpText", () => {
       app_store_apps: null,
       packages: [
         createMockSoftwarePackage({
-          installer_id: 1,
+          id: 1,
           name: "TestPackage-1.2.3.pkg",
           version: "1.2.3",
         }),
         createMockSoftwarePackage({
-          installer_id: 2,
+          id: 2,
           name: "TestPackage-2.0.0.pkg",
           version: "2.0.0",
         }),
         createMockSoftwarePackage({
-          installer_id: 3,
+          id: 3,
           name: "TestPackage-3.0.0.pkg",
           version: "3.0.0",
         }),
@@ -76,7 +76,7 @@ describe("generateSoftwareOptionHelpText", () => {
       app_store_apps: null,
       packages: [
         createMockSoftwarePackage({
-          installer_id: 1,
+          id: 1,
           name: "TestPackage-1.2.3.pkg",
           version: "1.2.3",
         }),

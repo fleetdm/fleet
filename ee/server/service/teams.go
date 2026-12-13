@@ -1645,6 +1645,17 @@ func (svc *Service) ApplyTeamSpecs(ctx context.Context, specs []*fleet.TeamSpec,
 			tmID = team.ID
 		}
 
+		// checkAuthorizationForTeams resolved specs against the state before
+		// any spec was applied; earlier specs in this batch can change which
+		// fleet a filename or name resolves to, so authorize what we write.
+		authzTarget := team
+		if create {
+			authzTarget = &fleet.Team{}
+		}
+		if err := svc.authz.Authorize(ctx, authzTarget, fleet.ActionWrite); err != nil {
+			return nil, err
+		}
+
 		// Enforce uniqueness against *other* teams, whether this spec creates a
 		// team or edits the one matched above. Excluding the matched team's id
 		// lets a self-rename to a variant of its own name ("ABC" → "abc")

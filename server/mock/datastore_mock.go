@@ -954,6 +954,10 @@ type LoadHostMDMAppleDeviceVitalsFunc func(ctx context.Context, host *fleet.Host
 
 type SetOrUpdateHostMDMAndroidDeviceVitalsFunc func(ctx context.Context, hostUUID string, vitals fleet.MDMAndroidDeviceVitals) error
 
+type SetHostAndroidAgentVitalsFunc func(ctx context.Context, hostUUID string, vitals fleet.AndroidAgentVitals) error
+
+type SetAndroidHostIPsFunc func(ctx context.Context, hostID uint, publicIP string, primaryIP string) (changed bool, err error)
+
 type LoadHostMDMAndroidDeviceVitalsFunc func(ctx context.Context, host *fleet.Host) error
 
 type GetConfigEnableDiskEncryptionFunc func(ctx context.Context, teamID *uint) (fleet.DiskEncryptionConfig, error)
@@ -1630,7 +1634,7 @@ type ListMDMWindowsConfigProfilesByNameFunc func(ctx context.Context, name strin
 
 type GetHostMDMWindowsProfilesFunc func(ctx context.Context, hostUUID string) ([]fleet.HostMDMWindowsProfile, error)
 
-type ListMDMConfigProfilesFunc func(ctx context.Context, teamID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error)
+type ListMDMConfigProfilesFunc func(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error)
 
 type ResendHostMDMProfileFunc func(ctx context.Context, hostUUID string, profileUUID string) error
 
@@ -4075,6 +4079,12 @@ type DataStore struct {
 
 	SetOrUpdateHostMDMAndroidDeviceVitalsFunc        SetOrUpdateHostMDMAndroidDeviceVitalsFunc
 	SetOrUpdateHostMDMAndroidDeviceVitalsFuncInvoked bool
+
+	SetHostAndroidAgentVitalsFunc        SetHostAndroidAgentVitalsFunc
+	SetHostAndroidAgentVitalsFuncInvoked bool
+
+	SetAndroidHostIPsFunc        SetAndroidHostIPsFunc
+	SetAndroidHostIPsFuncInvoked bool
 
 	LoadHostMDMAndroidDeviceVitalsFunc        LoadHostMDMAndroidDeviceVitalsFunc
 	LoadHostMDMAndroidDeviceVitalsFuncInvoked bool
@@ -9923,6 +9933,20 @@ func (s *DataStore) SetOrUpdateHostMDMAndroidDeviceVitals(ctx context.Context, h
 	return s.SetOrUpdateHostMDMAndroidDeviceVitalsFunc(ctx, hostUUID, vitals)
 }
 
+func (s *DataStore) SetHostAndroidAgentVitals(ctx context.Context, hostUUID string, vitals fleet.AndroidAgentVitals) error {
+	s.mu.Lock()
+	s.SetHostAndroidAgentVitalsFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetHostAndroidAgentVitalsFunc(ctx, hostUUID, vitals)
+}
+
+func (s *DataStore) SetAndroidHostIPs(ctx context.Context, hostID uint, publicIP string, primaryIP string) (changed bool, err error) {
+	s.mu.Lock()
+	s.SetAndroidHostIPsFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetAndroidHostIPsFunc(ctx, hostID, publicIP, primaryIP)
+}
+
 func (s *DataStore) LoadHostMDMAndroidDeviceVitals(ctx context.Context, host *fleet.Host) error {
 	s.mu.Lock()
 	s.LoadHostMDMAndroidDeviceVitalsFuncInvoked = true
@@ -12289,11 +12313,11 @@ func (s *DataStore) GetHostMDMWindowsProfiles(ctx context.Context, hostUUID stri
 	return s.GetHostMDMWindowsProfilesFunc(ctx, hostUUID)
 }
 
-func (s *DataStore) ListMDMConfigProfiles(ctx context.Context, teamID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
+func (s *DataStore) ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 	s.mu.Lock()
 	s.ListMDMConfigProfilesFuncInvoked = true
 	s.mu.Unlock()
-	return s.ListMDMConfigProfilesFunc(ctx, teamID, opt)
+	return s.ListMDMConfigProfilesFunc(ctx, teamID, labelFilter, opt)
 }
 
 func (s *DataStore) ResendHostMDMProfile(ctx context.Context, hostUUID string, profileUUID string) error {

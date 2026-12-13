@@ -192,8 +192,8 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 	// entityIDs semantics at the storage layer: nil = no filter (all entities);
 	// non-nil empty = match nothing (zero-valued buckets). For the CVE metric we
 	// always resolve a concrete allow-set — never nil — so the chart is always
-	// scoped to the curated tracked-software universe rather than to everything
-	// the collector happens to have recorded.
+	// scoped to the CVEs the collector found on a host during the window rather
+	// than to everything in its history.
 	var entityIDs []string
 	if metric == api.MetricCVE {
 		// Severity bounds pass through untouched, including nil. A nil bound
@@ -208,6 +208,7 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 			EPSSMax:      opts.EPSSMax,
 			KnownExploit: opts.KnownExploit,
 			ExcludeCVEs:  opts.ExcludeCVEs,
+			Since:        startDate,
 		}
 		entityIDs, err = s.store.ResolveCVEChartEntities(storageCtx, cveFilter)
 		if err != nil {
@@ -217,7 +218,7 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 
 	var data []api.DataPoint
 	if dataset.SampleStrategy() == api.SampleStrategySnapshot && bucketSize == 24*time.Hour {
-		data, err = s.dailySnapshotPoints(ctx, storageCtx, metric, startDate, opts.Days, filterMask, entityIDs)
+		data, err = s.dailySnapshotPoints(ctx, storageCtx, metric, dataset.WriteBucketSize(), startDate, opts.Days, filterMask, entityIDs)
 	} else {
 		data, err = s.store.GetSCDData(storageCtx, metric, startDate, endDate, bucketSize, dataset.SampleStrategy(), filterMask, entityIDs)
 	}
@@ -257,9 +258,15 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 // holds between one and `days` points, oldest first and always ending today.
 // The days are read in spreadDays order, so the points of a request that ran
 // out of time still span the whole range.
+//
+// The dataset's stored state changes only at writeBucket boundaries, so a past
+// day is read at the boundary nearest to its end: read at that end itself, it
+// would show the state at the end of the bucket in progress then. Today is read
+// at its own end, which is in the future, so only the open rows reach it.
 func (s *Service) dailySnapshotPoints(
 	ctx, storageCtx context.Context,
 	dataset string,
+	writeBucket time.Duration,
 	startDate time.Time,
 	days int,
 	filterMask *roaring.Bitmap,
@@ -270,7 +277,11 @@ func (s *Service) dailySnapshotPoints(
 	points := make([]api.DataPoint, 0, days)
 	for _, i := range spreadDays(days) {
 		dayStart := startDate.Add(time.Duration(i) * day)
-		value, err := s.store.GetSCDSnapshotAt(storageCtx, dataset, dayStart.Add(day), filterMask, entityIDs)
+		at := dayStart.Add(day)
+		if i < days {
+			at = at.Round(writeBucket)
+		}
+		value, err := s.store.GetSCDSnapshotAt(storageCtx, dataset, at, filterMask, entityIDs)
 		if err != nil {
 			// The request deadline cut off a later read: the days read so far are still a chart.
 			if len(points) > 0 && ctx.Err() == nil && storageCtx.Err() != nil {
