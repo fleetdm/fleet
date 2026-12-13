@@ -9,7 +9,7 @@ import { notify } from "components/ToastNotification";
 import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import { ILabelSummary } from "interfaces/label";
-import { isIPadOrIPhone } from "interfaces/platform";
+import { isAndroid, isIPadOrIPhone } from "interfaces/platform";
 import { IAppStoreAppVersion } from "interfaces/software";
 import CategoriesEndUserExperienceModal from "pages/SoftwarePage/components/modals/CategoriesEndUserExperienceModal";
 import {
@@ -137,7 +137,11 @@ const AddVersionModal = ({
       await softwareAPI.addAppStoreAppVersion(teamId, {
         app_store_id: appStore.app_store_id,
         platform: appStore.platform,
-        vpp_token_id: appStore.vpp_token?.id,
+        // Android apps don't use VPP tokens and the API rejects
+        // `vpp_token_id` for them, even if an older version has one stored.
+        vpp_token_id: isAndroid(appStore.platform)
+          ? undefined
+          : appStore.vpp_token?.id,
         name: data.name,
         self_service: data.selfService,
         categories: data.categories.length ? data.categories : undefined,
