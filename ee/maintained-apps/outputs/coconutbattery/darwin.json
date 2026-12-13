@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.4.2",
+      "version": "4.5.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.coconut-flavour.coconutBattery';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.coconut-flavour.coconutBattery' AND version_compare(bundle_short_version, '4.4.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.coconut-flavour.coconutBattery' AND version_compare(bundle_short_version, '4.5.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.coconut-flavour.coconutBattery' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.coconut-flavour.com/downloads/coconutBattery_442_277.zip",
+      "installer_url": "https://www.coconut-flavour.com/downloads/coconutBattery_450_522.zip",
       "install_script_ref": "cc893e57",
       "uninstall_script_ref": "b5ad4f0a",
-      "sha256": "01e9a05f5e6ccf46c71627e659c75e9023cfcff68891814c9099c8f44b06372e",
+      "sha256": "557c39958f225076380d84df2a164985733ae0f6733be78ab3f9ae3cdfd7f831",
       "default_categories": [
         "Utilities"
       ]
