@@ -1,4 +1,10 @@
-import React, { useState, useCallback, useMemo } from "react";
+import React, {
+  useState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { useQuery } from "react-query";
 
 import Button from "components/buttons/Button";
@@ -59,6 +65,16 @@ const TicketDestinations = (): JSX.Element => {
   >();
   const [testingConnection, setTestingConnection] = useState(false);
 
+  // Closing the modal doesn't abort the request, so a failure that arrives
+  // after the modal it was submitted from is gone must not toast.
+  const isAddModalGoneRef = useRef(false);
+  useEffect(() => {
+    if (!showAddTicketDestinationModal) return undefined;
+    return () => {
+      isAddModalGoneRef.current = true;
+    };
+  }, [showAddTicketDestinationModal]);
+
   const {
     data: integrations,
     isLoading: isLoadingIntegrations,
@@ -118,6 +134,7 @@ const TicketDestinations = (): JSX.Element => {
         };
       };
 
+      isAddModalGoneRef.current = false;
       setTestingConnection(true);
       return configAPI
         .update({ integrations: destination() })
@@ -138,6 +155,9 @@ const TicketDestinations = (): JSX.Element => {
           refetchIntegrations();
         })
         .catch((addError: { data: IApiError }) => {
+          if (isAddModalGoneRef.current) {
+            return;
+          }
           if (addError.data?.message.includes("Validation Failed")) {
             if (
               addError.data?.errors[0].reason.includes(
