@@ -49,6 +49,8 @@ With custom disk encryption profiles turned on, you can upload a Windows configu
 2. Select the fleet you want to add the profile to.
 3. Select **Add profile**, select **Create manually**, and choose your Windows configuration profile XML file.
 
+To enforce used space only or full disk encryption, see [Enforce BitLocker encryption type with a custom profile](https://fleetdm.com/guides/enforce-bitlocker-encryption-type).
+
 For the full upload workflow, including the API and GitOps, see [Configuration profiles](https://fleetdm.com/guides/custom-os-settings).
 
 ## Troubleshoot
