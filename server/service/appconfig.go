@@ -603,6 +603,49 @@ func (svc *Service) verifyChangedAppleAccountProvisioning(ctx context.Context, o
 	return nil
 }
 
+// validateAIProvider validates ai_provider when it's in the request and configured. It returns the API key to use,
+// the new one or the stored one, and whether the key changed.
+func (svc *Service) validateAIProvider(ctx context.Context, invalid *fleet.InvalidArgumentError, payload []byte, old, merged fleet.AIProviderSettings, newKey string, overwrite bool) (key string, keyChanged bool, err error) {
+	newKeyProvided := newKey != "" && newKey != fleet.MaskedPassword
+	// A change counts as being in the request too: with ai_provider twice, the decode merges the first while the
+	// payload check sees only the last, which can be null.
+	inRequest := overwrite || aiProviderInPayload(payload) || newKey != "" || merged != old
+	var storedKey string
+	if inRequest && merged.Configured() {
+		switch merged.Provider {
+		case fleet.AIProviderAnthropic, fleet.AIProviderOpenAI:
+			if merged.LowModel == "" {
+				invalid.Append("ai_provider.low_model", aiProviderReasonModelRequired)
+			}
+			if merged.HighModel == "" {
+				invalid.Append("ai_provider.high_model", aiProviderReasonModelRequired)
+			}
+			if newKeyProvided && svc.config.Server.PrivateKey == "" {
+				invalid.Append("ai_provider.api_key", missingServerPrivateKeyMessage)
+			}
+			// The stored key is only kept when the provider stays the same: a key for one provider is useless for the
+			// other.
+			if merged.Provider == old.Provider {
+				storedKey, err = svc.aiProviderAPIKey(ctx)
+				if err != nil {
+					return "", false, err
+				}
+			}
+			// GitOps sends the key on every run, so a GitOps run never keeps the stored one.
+			if !newKeyProvided && (overwrite || storedKey == "") {
+				invalid.Append("ai_provider.api_key", aiProviderReasonKeyRequired)
+			}
+		default:
+			invalid.Append("ai_provider.provider", aiProviderReasonInvalidName)
+		}
+	}
+	if !newKeyProvided {
+		return storedKey, false, nil
+	}
+	// Resending the stored key, as GitOps does on every run, is no change.
+	return newKey, newKey != storedKey, nil
+}
+
 // verifyChangedAIProvider checks changed AI provider settings with the provider, which doesn't spend tokens.  It runs
 // on dry runs too, so a bad key fails in CI before it's applied.
 func (svc *Service) verifyChangedAIProvider(ctx context.Context, settings fleet.AIProviderSettings, changed bool, apiKey string) error {
@@ -1088,56 +1131,17 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		appConfig.AIProvider = newAppConfig.AIProvider
 	}
 	newAIProviderKey := appConfig.AIProvider.APIKey
-	newAIProviderKeyProvided := newAIProviderKey != "" && newAIProviderKey != fleet.MaskedPassword
 	appConfig.AIProvider.APIKey = ""
 	if !appConfig.AIProvider.Configured() {
 		appConfig.AIProvider.LowModel, appConfig.AIProvider.HighModel = "", ""
 	}
 	mergedAIProvider := appConfig.AIProvider
 
-	// A change counts as being in the request too: with ai_provider twice, the decode merges the first while the
-	// payload check sees only the last, which can be null.
-	aiProviderInRequest := applyOpts.Overwrite || aiProviderInPayload(p) || newAIProviderKey != "" ||
-		mergedAIProvider.Provider != oldAIProvider.Provider || mergedAIProvider.LowModel != oldAIProvider.LowModel ||
-		mergedAIProvider.HighModel != oldAIProvider.HighModel
-	var storedAIProviderKey string
-	if aiProviderInRequest && mergedAIProvider.Configured() {
-		switch mergedAIProvider.Provider {
-		case fleet.AIProviderAnthropic, fleet.AIProviderOpenAI:
-			if mergedAIProvider.LowModel == "" {
-				invalid.Append("ai_provider.low_model", aiProviderReasonModelRequired)
-			}
-			if mergedAIProvider.HighModel == "" {
-				invalid.Append("ai_provider.high_model", aiProviderReasonModelRequired)
-			}
-			if newAIProviderKeyProvided && svc.config.Server.PrivateKey == "" {
-				invalid.Append("ai_provider.api_key", missingServerPrivateKeyMessage)
-			}
-			// The stored key is only kept when the provider stays the same: a key for one provider is useless for the
-			// other.
-			if mergedAIProvider.Provider == oldAIProvider.Provider {
-				stored, err := svc.aiProviderAPIKey(ctx)
-				if err != nil {
-					return nil, err
-				}
-				storedAIProviderKey = stored
-			}
-			// GitOps sends the key on every run, so a GitOps run never keeps the stored one.
-			if !newAIProviderKeyProvided && (applyOpts.Overwrite || storedAIProviderKey == "") {
-				invalid.Append("ai_provider.api_key", aiProviderReasonKeyRequired)
-			}
-		default:
-			invalid.Append("ai_provider.provider", aiProviderReasonInvalidName)
-		}
+	aiProviderKey, aiProviderKeyChanged, err := svc.validateAIProvider(ctx, invalid, p, oldAIProvider, mergedAIProvider, newAIProviderKey, applyOpts.Overwrite)
+	if err != nil {
+		return nil, err
 	}
-	// Resending the stored key, as GitOps does on every run, is no change.
-	aiProviderKeyChanged := newAIProviderKeyProvided && newAIProviderKey != storedAIProviderKey
-	aiProviderChanged := mergedAIProvider.Provider != oldAIProvider.Provider || aiProviderKeyChanged ||
-		mergedAIProvider.LowModel != oldAIProvider.LowModel || mergedAIProvider.HighModel != oldAIProvider.HighModel
-	aiProviderKey := storedAIProviderKey
-	if newAIProviderKeyProvided {
-		aiProviderKey = newAIProviderKey
-	}
+	aiProviderChanged := aiProviderKeyChanged || mergedAIProvider != oldAIProvider
 
 	// this is to handle the case where `apple_enable_release_device_manually: null` is
 	// passed in the request payload, which should be treated as "not present/not
@@ -1558,7 +1562,7 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	dropGoogleConditionalAccessStatus(appConfig)
 
 	// Written last before the save, so no other failure can leave the key and the saved settings mismatched.
-	if err := svc.persistAIProviderAPIKey(ctx, mergedAIProvider.Configured(), oldAIProvider.Configured(), aiProviderKeyChanged, newAIProviderKey); err != nil {
+	if err := svc.persistAIProviderAPIKey(ctx, mergedAIProvider.Configured(), oldAIProvider.Configured(), aiProviderKeyChanged, aiProviderKey); err != nil {
 		return nil, err
 	}
 	if err := svc.ds.SaveAppConfig(ctx, appConfig); err != nil {

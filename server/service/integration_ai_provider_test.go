@@ -61,7 +61,9 @@ func (s *integrationTestSuite) TestAIProviderSettings() {
 		APIKey:   fleet.MaskedPassword,
 		LowModel: "claude-low", HighModel: "claude-high",
 	}
-	for _, user := range []string{"admin1", "user1", "user2"} {
+	require.Equal(t, want, s.getAIProvider(t))
+	// The cached admin token isn't used through setTokenForTest: a logout in another test resets only the former.
+	for _, user := range []string{"user1", "user2"} {
 		s.setTokenForTest(t, testUsers[user].Email, testUsers[user].PlaintextPassword)
 		require.Equal(t, want, s.getAIProvider(t), user)
 	}
