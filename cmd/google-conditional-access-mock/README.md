@@ -105,7 +105,8 @@ certificate.
 A customer stays registered until the Fleet server that connected it disconnects with its
 secret, as on fleetdm.com. A connect for that customer from a server that doesn't hold the
 secret is a 409 `already_connected` until then, `POST /_mock/reset`, or a restart of the
-mock. The relay's errors are JSON, `{"error": "<code>"}`.
+mock. The relay's refusals are JSON, `{"error": "<code>"}`. A failure simulated with
+`--error-rate` is plain text with no code, as when fleetdm.com fails before it answers.
 
 ## Fake sign-ins
 
