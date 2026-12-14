@@ -555,6 +555,12 @@ type agent struct {
 	// poll interval while orbit serves osquery its config (0 when it doesn't,
 	// see syncWSTransport).
 	osqueryConfigPollInterval atomic.Int64
+	// desktopPollInterval is the server-directed fallback Fleet Desktop
+	// summary poll interval while orbit relays desktop nudges (0 when it
+	// doesn't, see syncWSTransport). desktopGeneration changes on every
+	// desktop nudge, like orbit's desktop state file.
+	desktopPollInterval atomic.Int64
+	desktopGeneration   atomic.Int64
 	// osqueryConfigFallbackChange is set when a fallback poll found the
 	// config changed, reported on the next fetch as orbit does.
 	osqueryConfigFallbackChange bool
@@ -611,6 +617,10 @@ type agent struct {
 
 	disableScriptExec   bool
 	disableFleetDesktop bool
+	// desktopPingInterval is Fleet Desktop's ping interval while it doesn't
+	// rely on orbit (1m; 10s simulates fleetd before Fleet Desktop relied on
+	// orbit).
+	desktopPingInterval time.Duration
 	loggerTLSMaxLines   int
 
 	// atomic boolean is set to true when executing scripts, so that only a
@@ -817,6 +827,7 @@ func newAgent(
 	liveQueryNoResultsProb float64,
 	disableScriptExec bool,
 	disableFleetDesktop bool,
+	desktopPingInterval time.Duration,
 	loggerTLSMaxLines int,
 	linuxUniqueSoftwareVersion bool,
 	linuxUniqueSoftwareTitle bool,
@@ -936,6 +947,7 @@ func newAgent(
 
 		disableScriptExec:        disableScriptExec,
 		disableFleetDesktop:      disableFleetDesktop,
+		desktopPingInterval:      desktopPingInterval,
 		loggerTLSMaxLines:        loggerTLSMaxLines,
 		bufferedResults:          make(map[resultLog]int),
 		scheduledQueryData:       new(sync.Map),
@@ -1399,10 +1411,12 @@ func (a *agent) runOrbitLoop() {
 	// orbit polls the /orbit/ping endpoint every 5 minutes to check if the
 	// server capabilities have changed
 	capabilitiesCheckerTicker := time.Tick(5 * time.Minute)
-	// fleet desktop polls for policy compliance every 5 minutes
-	fleetDesktopPolicyTicker := time.Tick(5 * time.Minute)
-	// fleet desktop pings every 10s for connectivity check.
-	fleetDesktopConnectivityCheck := time.Tick(10 * time.Second)
+	// fleet desktop checks every 10s whether to ping the server or fetch its
+	// summary (see desktopTick)
+	fleetDesktopTicker := time.Tick(10 * time.Second)
+	// The summary fetched by Fleet Desktop's token check at startup counts as
+	// the first one.
+	desktop := desktopSim{lastSummary: time.Now(), jitter: 0.5 + rand.Float64()} //nolint:gosec // ignore weak randomizer
 
 	var lastEnrollAttempt time.Time
 
@@ -1487,21 +1501,9 @@ func (a *agent) runOrbitLoop() {
 				a.stats.IncrementOrbitErrors()
 				continue
 			}
-		case <-fleetDesktopPolicyTicker:
+		case <-fleetDesktopTicker:
 			if !a.disableFleetDesktop {
-				if _, err := deviceClient.DesktopSummary(*a.deviceAuthToken); err != nil {
-					a.stats.IncrementDesktopErrors()
-					log.Println("deviceClient.NumberOfFailingPolicies: ", err)
-					continue
-				}
-			}
-		case <-fleetDesktopConnectivityCheck:
-			if !a.disableFleetDesktop {
-				if err := deviceClient.Ping(); err != nil {
-					a.stats.IncrementDesktopErrors()
-					log.Println("deviceClient.Ping: ", err)
-					continue
-				}
+				a.desktopTick(&desktop, deviceClient)
 			}
 		}
 	}
@@ -4271,7 +4273,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 			// Add unique entries that won't be deduplicated
 			results = append(results,
 				map[string]string{
-					"path":            `C:\Program Files\Windows Defender\MsMpEng.exe`,
+					"path":            `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.25030.2-0\MsMpEng.exe`,
 					"filename":        "MsMpEng.exe",
 					"file_version":    "4.18.25030.2",
 					"product_version": "4.18.25030.2",
@@ -4920,6 +4922,7 @@ func main() {
 		disableScriptExec = flag.Bool("disable_script_exec", false, "Disable script execution support")
 
 		disableFleetDesktop = flag.Bool("disable_fleet_desktop", false, "Disable Fleet Desktop")
+		desktopPingInterval = flag.Duration("desktop_ping_interval", time.Minute, "Fleet Desktop ping interval while it doesn't rely on orbit's WebSocket (10s simulates older fleetd)")
 		// logger_tls_max_lines is simulating the osquery setting with the same name.
 		loggerTLSMaxLines = flag.Int("logger_tls_max_lines", 1024,
 			"Maximum number of buffered result log lines to send on every log request")
@@ -4931,13 +4934,15 @@ func main() {
 			"Enable native osquery conditional config requests (sends an \"etag\" field in the request body, treats the {\"etag\":\"ok\"} response as unchanged). Default false — opt in to measure bandwidth savings.")
 
 		// Android load testing flags
-		androidPubSubToken       = flag.String("android_pubsub_token", "", "PubSub token for authenticating fake Android device messages to Fleet")
-		androidProxyAddress      = flag.String("android_proxy_address", "", "Address of the mock AMAPI proxy (e.g., http://localhost:9999)")
-		androidEnterpriseID      = flag.String("android_enterprise_id", "", "Android enterprise ID (e.g., LC03k6enk8)")
-		androidStatusInterval    = flag.Duration("android_status_interval", 5*time.Minute, "Interval between Android STATUS_REPORT messages (real devices report ~every 24h; lower values stress test Fleet harder)")
-		androidAppCount          = flag.Int("android_app_count", 50, "Number of installed apps each Android device reports")
-		androidNonComplianceProb = flag.Float64("android_non_compliance_prob", 0.05, "Probability of an Android STATUS_REPORT including non-compliance details [0, 1]")
-		androidVitalsChurnProb   = flag.Float64("android_vitals_churn_prob", defaultVitalsChurnProb, "Probability of an Android STATUS_REPORT reporting changed host vitals; 0 reports identical vitals forever, which MySQL stores without writing a row [0, 1]")
+		androidPubSubToken         = flag.String("android_pubsub_token", "", "PubSub token for authenticating fake Android device messages to Fleet")
+		androidProxyAddress        = flag.String("android_proxy_address", "", "Address of the mock AMAPI proxy (e.g., http://localhost:9999)")
+		androidEnterpriseID        = flag.String("android_enterprise_id", "", "Android enterprise ID (e.g., LC03k6enk8)")
+		androidStatusInterval      = flag.Duration("android_status_interval", 5*time.Minute, "Interval between Android STATUS_REPORT messages (real devices report ~every 24h; lower values stress test Fleet harder)")
+		androidAppCount            = flag.Int("android_app_count", 50, "Number of installed apps each Android device reports")
+		androidNonComplianceProb   = flag.Float64("android_non_compliance_prob", 0.05, "Probability of an Android STATUS_REPORT including non-compliance details [0, 1]")
+		androidVitalsChurnProb     = flag.Float64("android_vitals_churn_prob", defaultVitalsChurnProb, "Probability of an Android STATUS_REPORT reporting changed host vitals; 0 reports identical vitals forever, which MySQL stores without writing a row [0, 1]")
+		androidAgentVitalsInterval = flag.Duration("android_agent_vitals_interval", 15*time.Minute, "Interval between the Fleet Android agent's vitals reports to PUT /api/fleetd/vitals (the real agent reports every 15m); 0 turns them off")
+		androidRoamingChangeProb   = flag.Float64("android_roaming_change_prob", defaultRoamingChangeProb, "Probability per agent vitals interval of an Android device starting or stopping roaming, which sends an extra vitals report right away like the real agent [0, 1]")
 	)
 
 	flag.Parse()
@@ -5022,6 +5027,12 @@ func main() {
 	}
 	if *androidVitalsChurnProb < 0 || *androidVitalsChurnProb > 1 {
 		log.Fatalf("Argument android_vitals_churn_prob must be between 0 and 1, got %f", *androidVitalsChurnProb)
+	}
+	if *androidAgentVitalsInterval < 0 {
+		log.Fatalf("Argument android_agent_vitals_interval must not be negative, got %s", *androidAgentVitalsInterval)
+	}
+	if *androidRoamingChangeProb < 0 || *androidRoamingChangeProb > 1 {
+		log.Fatalf("Argument android_roaming_change_prob must be between 0 and 1, got %f", *androidRoamingChangeProb)
 	}
 
 	if *mdmProbMacOS < 0 {
@@ -5172,6 +5183,8 @@ func main() {
 				*androidAppCount,
 				*androidNonComplianceProb,
 				*androidVitalsChurnProb,
+				*androidAgentVitalsInterval,
+				*androidRoamingChangeProb,
 				stats,
 			)
 			go androidDevice.runLoop()
@@ -5269,6 +5282,7 @@ func main() {
 			*liveQueryNoResultsProb,
 			*disableScriptExec,
 			*disableFleetDesktop,
+			*desktopPingInterval,
 			*loggerTLSMaxLines,
 			*linuxUniqueSoftwareVersion,
 			*linuxUniqueSoftwareTitle,

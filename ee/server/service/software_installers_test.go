@@ -4783,3 +4783,69 @@ func TestSoftwareBatchUploadRecoversPanic(t *testing.T) {
 	require.Contains(t, logs, "panic processing software package")
 	require.Contains(t, logs, "stack=")
 }
+
+func TestUploadSoftwareInstallerScriptsRequiredByContent(t *testing.T) {
+	ctx := authz_ctx.NewContext(t.Context(), &authz_ctx.AuthorizationContext{})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+	ds := new(mock.Store)
+	svc := newTestService(t, ds)
+
+	// return an error from the installer store, so an upload that passes the script check ends there
+	errPastScriptCheck := errors.New("reached the installer store")
+	svc.softwareInstallStore = &mocksoftware.SoftwareInstallerStore{
+		ExistsFunc: func(ctx context.Context, installerID string) (bool, error) {
+			return false, errPastScriptCheck
+		},
+	}
+
+	pkgFileDir := "../../../pkg/file/testdata/software-installers/"
+	serviceDir := "../../../server/service/testdata/software-installers/"
+
+	// upload each file without scripts under a name that matches or doesn't match its contents,
+	cases := []struct {
+		name          string
+		installerPath string
+		filename      string
+		wantMessage   string
+	}{
+		{"exe has no scripts", pkgFileDir + "hello-world-installer.exe", "app.exe", "Install script is required for .exe packages."},
+		{"exe renamed to ipa has no scripts", pkgFileDir + "hello-world-installer.exe", "app.ipa", "Install script is required for .exe packages."},
+		{"exe renamed to pkg has no scripts", pkgFileDir + "hello-world-installer.exe", "app.pkg", "Install script is required for .exe packages."},
+		{"exe renamed to uppercase ipa has no scripts", pkgFileDir + "hello-world-installer.exe", "app.IPA", "Install script is required for .exe packages."},
+		{"tar.gz has no scripts", serviceDir + "test.tar.gz", "app.tar.gz", "Install script is required for .tar.gz packages."},
+		{"tar.gz renamed to ipa has no scripts", serviceDir + "test.tar.gz", "app.ipa", "Install script is required for .tar.gz packages."},
+		{"tar.gz renamed to exe has no scripts", serviceDir + "test.tar.gz", "app.exe", "Install script is required for .tar.gz packages."},
+		{"ipa has no scripts", pkgFileDir + "ipa_test.ipa", "app.ipa", ""},
+		{"ipa renamed to exe has no scripts", pkgFileDir + "ipa_test.ipa", "app.exe", ""},
+		{"pkg renamed to ipa has no scripts", serviceDir + "EchoApp.pkg", "app.ipa", ""},
+		{"msi renamed to ipa has no scripts", serviceDir + "fleet-osquery.msi", "app.ipa", ""},
+		{"deb renamed to ipa has no scripts", serviceDir + "vim.deb", "app.ipa", ""},
+		{"rpm renamed to ipa has no scripts", serviceDir + "ruby.rpm", "app.ipa", ""},
+	}
+
+	teamIDs := map[string]*uint{"no team": nil, "team": new(uint(1))}
+
+	for _, c := range cases {
+		for teamName, teamID := range teamIDs {
+			t.Run(c.name+" for "+teamName, func(t *testing.T) {
+				tfr, err := fleet.NewKeepFileReader(c.installerPath)
+				require.NoError(t, err)
+				defer tfr.Close()
+
+				_, err = svc.UploadSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+					InstallerFile: tfr,
+					Filename:      c.filename,
+					TeamID:        teamID,
+				})
+
+				if c.wantMessage == "" {
+					require.ErrorIs(t, err, errPastScriptCheck)
+					return
+				}
+				badRequest, ok := errors.AsType[*fleet.BadRequestError](err)
+				require.True(t, ok)
+				require.Equal(t, c.wantMessage, badRequest.Message)
+			})
+		}
+	}
+}

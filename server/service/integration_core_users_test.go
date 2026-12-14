@@ -1268,10 +1268,9 @@ func (s *integrationTestSuite) TestUsers() {
 	// MFA supported; send email
 	s.DoJSONWithoutAuth("POST", "/api/latest/fleet/login",
 		fleet.LoginRequest{Email: "extra@asd.com", Password: userRawPwd, SupportsEmailVerification: true}, http.StatusAccepted, &loginResp)
-	var mfaToken string
-	mysqltest.ExecAdhocSQL(t, s.ds, func(tx sqlx.ExtContext) error {
-		return sqlx.GetContext(context.Background(), tx, &mfaToken, `SELECT token FROM verification_tokens WHERE user_id = ? LIMIT 1`, createResp.User.ID)
-	})
+	// Only the token's hash is stored, so mint one directly instead of reading the emailed one.
+	mfaToken, err := s.ds.NewMFAToken(t.Context(), createResp.User.ID)
+	require.NoError(t, err)
 	// create session from MFA token
 	s.DoJSONWithoutAuth("POST", "/api/latest/fleet/sessions", sessionCreateRequest{Token: mfaToken}, http.StatusOK, &loginResp)
 	// can't use the same MFA token twice
@@ -1280,6 +1279,8 @@ func (s *integrationTestSuite) TestUsers() {
 	// send another email, which we'll expire the token for
 	s.DoJSONWithoutAuth("POST", "/api/latest/fleet/login",
 		fleet.LoginRequest{Email: "extra@asd.com", Password: userRawPwd, SupportsEmailVerification: true}, http.StatusAccepted, &loginResp)
+	mfaToken, err = s.ds.NewMFAToken(t.Context(), createResp.User.ID)
+	require.NoError(t, err)
 	mysqltest.ExecAdhocSQL(t, s.ds, func(db sqlx.ExtContext) error {
 		_, err := db.ExecContext(
 			context.Background(),
@@ -1287,11 +1288,7 @@ func (s *integrationTestSuite) TestUsers() {
 			(time.Minute * 15).Seconds(),
 			u.ID,
 		)
-		if err != nil {
-			return err
-		}
-
-		return sqlx.GetContext(context.Background(), db, &mfaToken, `SELECT token FROM verification_tokens WHERE user_id = ? LIMIT 1`, createResp.User.ID)
+		return err
 	})
 	s.DoJSONWithoutAuth("POST", "/api/latest/fleet/sessions", sessionCreateRequest{Token: mfaToken}, http.StatusUnauthorized, &loginResp)
 

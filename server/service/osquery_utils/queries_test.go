@@ -463,7 +463,7 @@ func TestDetailQueryNetworkInterfaces(t *testing.T) {
 	var initialHost fleet.Host
 	host := initialHost
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["network_interface_unix"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["network_interface_unix"].IngestFunc
 
 	assert.NoError(t, ingest(t.Context(), slog.New(slog.DiscardHandler), &host, nil))
 	assert.Equal(t, initialHost, host)
@@ -508,7 +508,7 @@ func TestDetailQueryScheduledQueryStats(t *testing.T) {
 		return nil
 	}
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, nil, Integrations{}, nil)["scheduled_query_stats"].DirectIngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, nil, nil)["scheduled_query_stats"].DirectIngestFunc
 
 	ctx := t.Context()
 	require.NoError(t, ingest(ctx, slog.New(slog.DiscardHandler), &host, ds, nil))
@@ -687,7 +687,7 @@ func sortedKeysCompare(t *testing.T, m map[string]DetailQuery, expectedKeys []st
 }
 
 func TestGetDetailQueries(t *testing.T) {
-	queriesNoConfig := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)
+	queriesNoConfig := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)
 
 	baseQueries := []string{
 		"network_interface_unix",
@@ -729,7 +729,7 @@ func TestGetDetailQueries(t *testing.T) {
 	// the Entra join user query is premium only
 	premiumCtx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
 	withToolCalls := config.FleetConfig{Osquery: config.OsqueryConfig{AISessionMaxToolCalls: fleet.DefaultHostAISessionMaxEvents}}
-	queriesPremium := GetDetailQueries(premiumCtx, withToolCalls, nil, nil, Integrations{}, nil)
+	queriesPremium := GetDetailQueries(premiumCtx, withToolCalls, nil, nil, nil)
 	premiumQueries := append([]string{}, baseQueries...)
 	premiumQueries = append(premiumQueries, "entra_join_user_windows", "ai_agent_sessions", "ai_agent_session_events")
 	require.Len(t, queriesPremium, len(premiumQueries))
@@ -737,26 +737,26 @@ func TestGetDetailQueries(t *testing.T) {
 
 	// collecting AI sessions can be turned off in the org settings
 	aiSessionsOff := &fleet.AppConfig{ServerSettings: fleet.ServerSettings{AISessionsDisabled: true}}
-	queriesPremiumNoAISessions := GetDetailQueries(premiumCtx, withToolCalls, aiSessionsOff, nil, Integrations{}, nil)
+	queriesPremiumNoAISessions := GetDetailQueries(premiumCtx, withToolCalls, aiSessionsOff, nil, nil)
 	require.NotContains(t, queriesPremiumNoAISessions, "ai_agent_sessions")
 	require.NotContains(t, queriesPremiumNoAISessions, "ai_agent_session_events")
 	require.Contains(t, queriesPremiumNoAISessions, "entra_join_user_windows")
-	queriesPremiumAISessions := GetDetailQueries(premiumCtx, withToolCalls, &fleet.AppConfig{}, nil, Integrations{}, nil)
+	queriesPremiumAISessions := GetDetailQueries(premiumCtx, withToolCalls, &fleet.AppConfig{}, nil, nil)
 	require.Contains(t, queriesPremiumAISessions, "ai_agent_sessions")
 	require.Contains(t, queriesPremiumAISessions, "ai_agent_session_events")
 
 	// with no tool calls to store, only the sessions are collected
-	queriesPremiumNoToolCalls := GetDetailQueries(premiumCtx, config.FleetConfig{}, &fleet.AppConfig{}, nil, Integrations{}, nil)
+	queriesPremiumNoToolCalls := GetDetailQueries(premiumCtx, config.FleetConfig{}, &fleet.AppConfig{}, nil, nil)
 	require.Contains(t, queriesPremiumNoToolCalls, "ai_agent_sessions")
 	require.NotContains(t, queriesPremiumNoToolCalls, "ai_agent_session_events")
 
-	queriesWithUsers := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, &fleet.Features{EnableHostUsers: true}, Integrations{}, nil)
+	queriesWithUsers := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, &fleet.Features{EnableHostUsers: true}, nil)
 	qs := baseQueries
 	qs = append(qs, "users", "users_chrome", "scheduled_query_stats")
 	require.Len(t, queriesWithUsers, len(qs))
 	sortedKeysCompare(t, queriesWithUsers, qs)
 
-	queriesWithUsersAndSoftware := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, &fleet.Features{EnableHostUsers: true, EnableSoftwareInventory: true}, Integrations{}, nil)
+	queriesWithUsersAndSoftware := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, &fleet.Features{EnableHostUsers: true, EnableSoftwareInventory: true}, nil)
 	qs = baseQueries
 	qs = append(qs, "users", "users_chrome", "software_macos", "software_linux", "software_windows", "software_vscode_extensions", "software_jetbrains_plugins", "software_adobe_plugins", "software_linux_fleetd_pacman", "software_linux_fleetd_nix",
 		"software_chrome", "software_python_packages", "software_python_packages_with_users_dir", "scheduled_query_stats", "software_macos_firefox", "software_macos_codesign", "software_macos_executable_sha256", "software_macos_homebrew_executable_sha256", "software_windows_last_opened_at", "software_deb_last_opened_at", "software_rpm_last_opened_at", "software_windows_acrobat_dc", "software_go_binaries", "software_windows_program_files_scan")
@@ -764,7 +764,7 @@ func TestGetDetailQueries(t *testing.T) {
 	sortedKeysCompare(t, queriesWithUsersAndSoftware, qs)
 
 	// AI tools inventory is premium only
-	queriesPremiumWithSoftware := GetDetailQueries(premiumCtx, config.FleetConfig{}, nil, &fleet.Features{EnableSoftwareInventory: true}, Integrations{}, nil)
+	queriesPremiumWithSoftware := GetDetailQueries(premiumCtx, config.FleetConfig{}, nil, &fleet.Features{EnableSoftwareInventory: true}, nil)
 	require.Contains(t, queriesPremiumWithSoftware, "software_ai_tools")
 	require.NotContains(t, queriesPremium, "software_ai_tools")
 	require.NotContains(t, queriesWithUsersAndSoftware, "software_ai_tools")
@@ -782,14 +782,14 @@ func TestGetDetailQueries(t *testing.T) {
 	ac := fleet.AppConfig{}
 	ac.MDM.EnabledAndConfigured = true
 	// windows mdm is disabled by default, windows mdm queries should not be present
-	gotQueries := GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, Integrations{}, nil)
+	gotQueries := GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, nil)
 	wantQueries := baseQueries
 	wantQueries = append(wantQueries, mdmQueriesBase...)
 	require.Len(t, gotQueries, len(wantQueries))
 	sortedKeysCompare(t, gotQueries, wantQueries)
 	// enable windows mdm, windows mdm queries should be present
 	ac.MDM.WindowsEnabledAndConfigured = true
-	gotQueries = GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, Integrations{}, nil)
+	gotQueries = GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, nil)
 	wantQueries = append(wantQueries, mdmQueriesWindows...)
 	require.Len(t, gotQueries, len(wantQueries))
 	sortedKeysCompare(t, gotQueries, wantQueries)
@@ -861,7 +861,7 @@ func TestGetDetailQueries(t *testing.T) {
 
 	for _, tt := range testCases {
 		t.Run(tt.name, func(t *testing.T) {
-			got := GetDetailQueries(t.Context(), config.FleetConfig{}, &tt.ac, nil, Integrations{}, nil)
+			got := GetDetailQueries(t.Context(), config.FleetConfig{}, &tt.ac, nil, nil)
 			for _, name := range tt.want {
 				_, ok := got[name]
 				require.True(t, ok)
@@ -892,7 +892,7 @@ func TestLUKSVerifyQueryFollowsEffectiveLinuxEscrowSetting(t *testing.T) {
 		{"the team setting overrides global off", globalOff, teamOn, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := GetDetailQueries(t.Context(), config.FleetConfig{}, tc.ac, nil, Integrations{}, tc.team)
+			got := GetDetailQueries(t.Context(), config.FleetConfig{}, tc.ac, nil, tc.team)
 			_, ok := got["luks_verify"]
 			require.Equal(t, tc.want, ok)
 		})
@@ -900,7 +900,7 @@ func TestLUKSVerifyQueryFollowsEffectiveLinuxEscrowSetting(t *testing.T) {
 }
 
 func TestDiskSpaceDarwinLegacyQueryExcludesGigsAll(t *testing.T) {
-	queries := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)
+	queries := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)
 
 	// disk_space_darwin_legacy targets darwin where the `disk_space`` table is
 	// unavailable. gigs_all_disk_space is only ingested for Linux hosts, so the
@@ -919,7 +919,7 @@ func TestDetailQueriesOSVersionUnixLike(t *testing.T) {
 	var initialHost fleet.Host
 	host := initialHost
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["os_version"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["os_version"].IngestFunc
 
 	assert.NoError(t, ingest(t.Context(), slog.New(slog.DiscardHandler), &host, nil))
 	assert.Equal(t, initialHost, host)
@@ -1041,7 +1041,7 @@ func TestDetailQueriesOSVersionWindows(t *testing.T) {
 	var initialHost fleet.Host
 	host := initialHost
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["os_version_windows"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["os_version_windows"].IngestFunc
 
 	assert.NoError(t, ingest(t.Context(), slog.New(slog.DiscardHandler), &host, nil))
 	assert.Equal(t, initialHost, host)
@@ -1096,7 +1096,7 @@ func TestDetailQueriesOSVersionChrome(t *testing.T) {
 	var initialHost fleet.Host
 	host := initialHost
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["os_version"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["os_version"].IngestFunc
 
 	assert.NoError(t, ingest(t.Context(), slog.New(slog.DiscardHandler), &host, nil))
 	assert.Equal(t, initialHost, host)
@@ -1124,7 +1124,7 @@ func TestDetailQueriesOSVersionChrome(t *testing.T) {
 }
 
 func TestDetailQueriesSystemInfoUUID(t *testing.T) {
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["system_info"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["system_info"].IngestFunc
 
 	const storedUUID = "5B1D3C1E-0A5A-4E0B-9E1B-1D2C3B4A5F6E"
 	cases := []struct {
@@ -1157,7 +1157,7 @@ func TestDetailQueriesSystemInfoUUID(t *testing.T) {
 }
 
 func TestDetailQueriesUptimeChrome(t *testing.T) {
-	query := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["uptime"]
+	query := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["uptime"]
 	assert.Contains(t, query.Platforms, "chrome")
 
 	var logs bytes.Buffer
@@ -1779,6 +1779,50 @@ func TestDirectIngestChromeProfiles(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, ds.ReplaceHostDeviceMappingFuncInvoked)
+
+	t.Run("over the per-host limit", func(t *testing.T) {
+		var got []*fleet.HostDeviceMapping
+		ds.ReplaceHostDeviceMappingFunc = func(ctx context.Context, hostID uint, mapping []*fleet.HostDeviceMapping, source string) error {
+			got = mapping
+			return nil
+		}
+
+		// Every email is reported twice, so the limit must count distinct emails.
+		var rows []map[string]string
+		for i := range maxChromeProfileEmailsPerHost + 50 {
+			email := fmt.Sprintf("user%04d@example.com", i)
+			rows = append(rows, map[string]string{"email": email}, map[string]string{"email": email})
+		}
+		require.NoError(t, directIngestChromeProfiles(t.Context(), slog.New(slog.DiscardHandler), &host, ds, rows))
+
+		require.Len(t, got, maxChromeProfileEmailsPerHost)
+		for i, m := range got {
+			assert.Equal(t, fmt.Sprintf("user%04d@example.com", i), m.Email)
+			assert.Equal(t, host.ID, m.HostID)
+			assert.Equal(t, fleet.DeviceMappingGoogleChromeProfiles, m.Source)
+		}
+	})
+
+	t.Run("over the email length limit", func(t *testing.T) {
+		var got []*fleet.HostDeviceMapping
+		ds.ReplaceHostDeviceMappingFunc = func(ctx context.Context, hostID uint, mapping []*fleet.HostDeviceMapping, source string) error {
+			got = mapping
+			return nil
+		}
+
+		// The column limit is in characters, so a multi-byte email of exactly 255 characters fits.
+		maxLengthMultiByte := strings.Repeat("é", maxHostEmailLength-len("@example.com")) + "@example.com"
+		tooLong := strings.Repeat("a", maxHostEmailLength+1-len("@example.com")) + "@example.com"
+		require.NoError(t, directIngestChromeProfiles(t.Context(), slog.New(slog.DiscardHandler), &host, ds, []map[string]string{
+			{"email": tooLong},
+			{"email": "test@example.com"},
+			{"email": maxLengthMultiByte},
+		}))
+
+		require.Len(t, got, 2)
+		assert.Equal(t, "test@example.com", got[0].Email)
+		assert.Equal(t, maxLengthMultiByte, got[1].Email)
+	})
 }
 
 func TestDirectIngestBattery(t *testing.T) {
@@ -2976,7 +3020,7 @@ func TestDirectIngestDiskEncryptionLinux(t *testing.T) {
 // TestDiskSpaceUnixRootFilesystem runs disk_space_unix against sqlite, which osquery embeds, to check
 // which mount it reports: "/", unless "/" is a composefs overlay and the root filesystem is at /sysroot.
 func TestDiskSpaceUnixRootFilesystem(t *testing.T) {
-	query := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["disk_space_unix"].Query
+	query := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["disk_space_unix"].Query
 
 	type mount struct {
 		path, typ, device                   string
@@ -4936,20 +4980,70 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
 			},
 			fileScanResults: []map[string]string{
-				{"path": `C:\Program Files\Windows Defender\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.25030.2", "file_version": "4.18.25030.2"},
 				{"path": `C:\Program Files\Adobe\DNG Converter\DNGConverter.exe`, "filename": "DNGConverter.exe", "product_version": "16.1", "file_version": "16.1.0.0"},
 			},
 			expected: []map[string]string{
 				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
 				{
-					"name": "MsMpEng.exe", "version": "4.18.25030.2", "source": "programs",
-					"vendor": "", "installed_path": `C:\Program Files\Windows Defender`,
+					"name": "DNGConverter.exe", "version": "16.1", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Adobe\DNG Converter`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name:        "Windows Defender row from the WinDefend service is appended",
+			mainResults: []map[string]string{},
+			fileScanResults: []map[string]string{
+				{"path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.26100.4", "file_version": "4.18.26100.4"},
+				{"path": `C:\Program Files\SomeApp\app.exe`, "filename": "app.exe", "product_version": "1.0", "file_version": "1.0.0.0"},
+			},
+			expected: []map[string]string{
+				{
+					"name": "MsMpEng.exe", "version": "4.18.26100.4", "source": "programs",
+					"vendor": "", "installed_path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0`,
 					"extension_id": "", "extension_for": "", "upgrade_code": "",
 					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
 				},
 				{
-					"name": "DNGConverter.exe", "version": "16.1", "source": "programs",
-					"vendor": "", "installed_path": `C:\Program Files\Adobe\DNG Converter`,
+					"name": "app.exe", "version": "1.0", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\SomeApp`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name: "Windows Defender row is kept when programs entries are installed elsewhere",
+			mainResults: []map[string]string{
+				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
+				{"name": "Windows Tool", "source": "programs", "installed_path": `C:\ProgramData\Microsoft\Windows`},
+			},
+			fileScanResults: []map[string]string{
+				{"path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.26100.4", "file_version": "4.18.26100.4"},
+			},
+			expected: []map[string]string{
+				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
+				{"name": "Windows Tool", "source": "programs", "installed_path": `C:\ProgramData\Microsoft\Windows`},
+				{
+					"name": "MsMpEng.exe", "version": "4.18.26100.4", "source": "programs",
+					"vendor": "", "installed_path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name:        "Windows Defender in-box copy is reported when the service still runs it",
+			mainResults: []map[string]string{},
+			fileScanResults: []map[string]string{
+				{"path": `C:\Program Files\Windows Defender\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.1909.6", "file_version": "4.18.1909.6"},
+			},
+			expected: []map[string]string{
+				{
+					"name": "MsMpEng.exe", "version": "4.18.1909.6", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Windows Defender`,
 					"extension_id": "", "extension_for": "", "upgrade_code": "",
 					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
 				},
@@ -5131,11 +5225,9 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 			},
 		},
 		{
-			name:        "Windows component folders and uninstallers are skipped, MsMpEng.exe is kept",
+			name:        "Windows component folders and uninstallers are skipped",
 			mainResults: []map[string]string{},
 			fileScanResults: []map[string]string{
-				{"path": `C:\Program Files\Windows Defender\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.25030.2", "file_version": "4.18.25030.2"},
-				{"path": `C:\Program Files\Windows Defender\MpCmdRun.exe`, "filename": "MpCmdRun.exe", "product_version": "4.18.25030.2", "file_version": "4.18.25030.2"},
 				{"path": `C:\Program Files\Internet Explorer\iexplore.exe`, "filename": "iexplore.exe", "product_version": "11.0.26100.1", "file_version": "11.0.26100.1"},
 				{"path": `C:\Program Files\Windows Media Player\wmplayer.exe`, "filename": "wmplayer.exe", "product_version": "12.0.26100.1", "file_version": "12.0.26100.1"},
 				{"path": `C:\Program Files\Common Files\microsoft shared\helper.exe`, "filename": "helper.exe", "product_version": "1.0", "file_version": "1.0"},
@@ -5145,12 +5237,6 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 				{"path": `C:\Program Files\SomeApp\Uninstall.exe`, "filename": "Uninstall.exe", "product_version": "1.0", "file_version": "1.0"},
 			},
 			expected: []map[string]string{
-				{
-					"name": "MsMpEng.exe", "version": "4.18.25030.2", "source": "programs",
-					"vendor": "", "installed_path": `C:\Program Files\Windows Defender`,
-					"extension_id": "", "extension_for": "", "upgrade_code": "",
-					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
-				},
 				{
 					"name": "updater.exe", "version": "3.1", "source": "programs",
 					"vendor": "", "installed_path": `C:\Program Files\Common Files\Acme`,

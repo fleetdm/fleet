@@ -3,7 +3,7 @@
 _Available in Fleet Premium_
 
 Fleet can help your end users connect to third-party tools like Wi-Fi or VPN by deploying certificates from your certificate authority (CA). Currently, these are supported platforms for each CA:
-- [Okta](#okta): macOS, iOS, and iPadOS
+- [Okta](#okta): macOS, iOS, iPadOS, and Windows
 - [DigiCert](#digicert): macOS, iOS, and iPadOS
 - [EJBCA](#ejbca): macOS, iOS, and iPadOS
 - [Microsoft NDES](#microsoft-ndes): macOS, iOS, iPadOS and Windows
