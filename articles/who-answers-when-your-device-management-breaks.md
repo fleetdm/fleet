@@ -97,4 +97,4 @@ Device management is only as dependable as the help behind it at the worst possi
 <meta name="authorGitHubUsername" value="ddribeiro">
 <meta name="category" value="articles">
 <meta name="publishedOn" value="2026-12-14">
-<meta name="description" value="Fleet Premium covers every issue 24/5 and P0 and P1 24/7, with a support team from IT. See how that compares to Jamf, Iru, Intune, and Workspace ONE.">
+<meta name="description" value="Fleet Premium includes 24/7 support for urgent issues from people who come from IT. See how it compares to Jamf, Iru, Intune, and Workspace ONE.">
