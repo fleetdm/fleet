@@ -141,6 +141,7 @@ export interface IDeviceGlobalConfig {
   mdm: {
     enabled_and_configured: boolean;
     macos_require_all_software: boolean | null;
+    windows_require_all_software: boolean | null;
     only_allow_apple_business_enrollment: boolean;
   };
   features: Pick<

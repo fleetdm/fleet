@@ -216,6 +216,47 @@ describe("Device User Page", () => {
       return user;
     };
 
+    const setupFailedWindowsSignInScreen = (
+      mdm: Partial<IDUPDetails["global_config"]["mdm"]>
+    ) => {
+      const host = createMockHost() as IHostDevice;
+      host.platform = "windows";
+
+      return setupTest(
+        {
+          host,
+          global_config: {
+            features: {
+              enable_software_inventory: true,
+              enable_conditional_access: false,
+              enable_conditional_access_bypass: false,
+            },
+            mdm: {
+              enabled_and_configured: true,
+              macos_require_all_software: false,
+              windows_require_all_software: false,
+              only_allow_apple_business_enrollment: false,
+              ...mdm,
+            },
+          },
+        },
+        {
+          setup_experience_results: {
+            software: [
+              {
+                type: "software_installer",
+                name: "step 1",
+                status: "failure",
+                error: "error message",
+              },
+            ],
+            scripts: [],
+          },
+        },
+        { query: { setup_only: "1", sign_in_screen: "1" } }
+      );
+    };
+
     it("does not check for setup experience software on Fleet Free", async () => {
       const host = createMockHost() as IHostDevice;
       host.platform = "linux";
@@ -430,6 +471,7 @@ describe("Device User Page", () => {
             mdm: {
               enabled_and_configured: true,
               macos_require_all_software: true,
+              windows_require_all_software: false,
               only_allow_apple_business_enrollment: false,
             },
           },
@@ -482,6 +524,7 @@ describe("Device User Page", () => {
             mdm: {
               enabled_and_configured: true,
               macos_require_all_software: true,
+              windows_require_all_software: false,
               only_allow_apple_business_enrollment: false,
             },
           },
@@ -520,6 +563,29 @@ describe("Device User Page", () => {
       });
 
       expect(screen.queryByText(REGULAR_DUP_MATCHER)).toBeNull();
+    });
+    it("renders the failure page on a Windows host's sign-in screen if software failed and windows_require_all_software is true", async () => {
+      await setupFailedWindowsSignInScreen({
+        windows_require_all_software: true,
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText(SETUP_FAILED_MATCHER)).toBeInTheDocument();
+      });
+      expect(
+        screen.getByText(/Please contact your IT admin/i)
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Restart your device/i)).toBeNull();
+    });
+    it("renders configuration complete on a Windows host if software failed and only macos_require_all_software is true", async () => {
+      await setupFailedWindowsSignInScreen({
+        macos_require_all_software: true,
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText(CONFIG_COMPLETE_MATCHER)).toBeInTheDocument();
+      });
+      expect(screen.queryByText(SETUP_FAILED_MATCHER)).toBeNull();
     });
   });
 
@@ -731,6 +797,7 @@ describe("Device User Page", () => {
           mdm: {
             enabled_and_configured: true,
             macos_require_all_software: false,
+            windows_require_all_software: false,
             only_allow_apple_business_enrollment: false,
           },
           features: {
@@ -756,6 +823,7 @@ describe("Device User Page", () => {
           mdm: {
             enabled_and_configured: true,
             macos_require_all_software: false,
+            windows_require_all_software: false,
             only_allow_apple_business_enrollment: false,
           },
           features: {
@@ -781,6 +849,7 @@ describe("Device User Page", () => {
           mdm: {
             enabled_and_configured: false,
             macos_require_all_software: false,
+            windows_require_all_software: false,
             only_allow_apple_business_enrollment: false,
           },
           features: {
@@ -807,6 +876,7 @@ describe("Device User Page", () => {
           mdm: {
             enabled_and_configured: true,
             macos_require_all_software: false,
+            windows_require_all_software: false,
             only_allow_apple_business_enrollment: false,
           },
           features: {

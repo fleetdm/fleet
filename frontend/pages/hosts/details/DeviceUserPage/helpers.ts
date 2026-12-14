@@ -44,6 +44,15 @@ export const getFailedSoftwareInstall = (
   return firstWithError ?? failedSoftware[0];
 };
 
+export const hasCancelledSoftwareInstall = (
+  statuses: ISetupStep[] | null | undefined
+) =>
+  !!statuses?.some(
+    (s) =>
+      (s.type === "software_install" || s.type === "software_script_run") &&
+      s.status === "cancelled"
+  );
+
 /** Checks if the software is a script-only package (sh, ps1, or py)
  * by examining the source field from the API */
 export const isSoftwareScriptSetup = (s: ISetupStep) => {

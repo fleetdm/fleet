@@ -12,6 +12,7 @@ import { getDisplayedSoftwareName } from "pages/SoftwarePage/helpers";
 import {
   hasRemainingSetupSteps,
   getFailedSoftwareInstall,
+  hasCancelledSoftwareInstall,
 } from "../../helpers";
 import InfoButton from "../InfoButton";
 
@@ -25,6 +26,8 @@ interface ISettingUpYourDevice {
   toggleInfoModal?: () => void;
   requireAllSoftware?: boolean;
   platform?: string;
+  /** Windows sign-in screen during zero-touch setup, where a restart doesn't retry setup. */
+  onSignInScreen?: boolean;
 }
 
 const SettingUpYourDevice = ({
@@ -32,6 +35,7 @@ const SettingUpYourDevice = ({
   toggleInfoModal,
   requireAllSoftware = false,
   platform,
+  onSignInScreen = false,
 }: ISettingUpYourDevice) => {
   const [showError, setShowError] = useState(false);
   let title;
@@ -40,7 +44,30 @@ const SettingUpYourDevice = ({
     setupSteps && requireAllSoftware
       ? getFailedSoftwareInstall(setupSteps)
       : null;
-  if (failedSoftware) {
+  // fleetd fails zero-touch setup on a cancelled required step too, e.g. when
+  // Fleet cancels the remaining steps at the time limit.
+  const setupDidNotFinish =
+    !failedSoftware &&
+    onSignInScreen &&
+    requireAllSoftware &&
+    !!setupSteps &&
+    !hasRemainingSetupSteps(setupSteps) &&
+    hasCancelledSoftwareInstall(setupSteps);
+  if (setupDidNotFinish) {
+    title = "Device setup failed";
+    message = (
+      <>
+        <p>
+          Your organization requires that critical software be installed before
+          you use your device. Setup didn&rsquo;t finish.
+        </p>
+        <p>
+          <Icon name="error" color="status-error" /> Please contact your IT
+          admin.
+        </p>
+      </>
+    );
+  } else if (failedSoftware) {
     title = "Device setup failed";
     message = (
       <>
@@ -55,15 +82,22 @@ const SettingUpYourDevice = ({
           </b>{" "}
           failed to install.
         </p>
-        <p>
-          <Icon name="error" color="status-error" />{" "}
-          <TooltipWrapper
-            tipContent={<>Hold down power button/Touch ID for 5 seconds</>}
-          >
-            Restart your device
-          </TooltipWrapper>{" "}
-          to try again. If this keeps happening, please contact your IT admin.
-        </p>
+        {onSignInScreen ? (
+          <p>
+            <Icon name="error" color="status-error" /> Please contact your IT
+            admin.
+          </p>
+        ) : (
+          <p>
+            <Icon name="error" color="status-error" />{" "}
+            <TooltipWrapper
+              tipContent={<>Hold down power button/Touch ID for 5 seconds</>}
+            >
+              Restart your device
+            </TooltipWrapper>{" "}
+            to try again. If this keeps happening, please contact your IT admin.
+          </p>
+        )}
       </>
     );
   } else if (!setupSteps || hasRemainingSetupSteps(setupSteps)) {
@@ -90,9 +124,10 @@ const SettingUpYourDevice = ({
       <Card paddingSize="xlarge">
         <div className={`${baseClass}__header`}>
           <h2>{title}</h2>
-          {!failedSoftware && toggleInfoModal && platform !== "darwin" && (
-            <InfoButton onClick={toggleInfoModal} />
-          )}
+          {!failedSoftware &&
+            !setupDidNotFinish &&
+            toggleInfoModal &&
+            platform !== "darwin" && <InfoButton onClick={toggleInfoModal} />}
         </div>
         {message}
         {!setupSteps && <Spinner delay={0} verticalPadding="small" />}
