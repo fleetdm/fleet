@@ -302,6 +302,8 @@ type MDM struct {
 	// with the similarly named macOS-specific fields.
 	WindowsEnabledAndConfigured bool `json:"windows_mdm_enabled" removedkey:"windows_enabled_and_configured" renamescope:"mdm"`
 
+	// Deprecated: use the per-platform MacOSSettings, WindowsSettings and LinuxSettings fields. Kept for API/GitOps
+	// compatibility only (writes fan out to every platform, reads report the AND of the four); removal: #61720.
 	EnableDiskEncryption optjson.Bool `json:"enable_disk_encryption"`
 
 	HostNameTemplate optjson.String `json:"name_template"`

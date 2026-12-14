@@ -892,7 +892,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	// "the request changes it" is measured against that
 	legacyDiskEncryptionChanged := legacyDiskEncryption.Valid && legacyDiskEncryption.Value != oldAppConfig.MDM.DiskEncryptionSettingsAllEnabled()
 	anyDiskEncryptionSet := legacyDiskEncryption.Valid
-	enablingDiskEncryption := false
 	for _, f := range []struct {
 		incoming optjson.Bool
 		merged   *optjson.Bool
@@ -924,11 +923,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 			*f.merged = f.old
 		}
 		anyDiskEncryptionSet = anyDiskEncryptionSet || f.merged.Set
-		enablingDiskEncryption = enablingDiskEncryption || (f.merged.Valid && f.merged.Value && !f.old.Value)
-	}
-	if enablingDiskEncryption && svc.config.Server.PrivateKey == "" {
-		return nil, ctxerr.New(ctx,
-			"Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 	// the flat toggle is virtual (the AND of the four); recompute it so
 	// validation, activities, and the saved JSON see the effective value.
