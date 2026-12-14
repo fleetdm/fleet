@@ -838,6 +838,9 @@ const DeviceUserPage = ({
           setupFailed={
             onSignInScreen && setupStatus?.zeroTouchStatus === "failed"
           }
+          settingUp={
+            onSignInScreen && setupStatus?.zeroTouchStatus === "setting_up"
+          }
           toggleInfoModal={
             location.query.sign_in_screen ? undefined : toggleInfoModal
           }

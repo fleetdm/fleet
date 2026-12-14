@@ -644,24 +644,38 @@ describe("Device User Page", () => {
 
     it.each([
       {
+        zeroTouchStatus: "failed" as const,
         signInScreen: true,
         title: SETUP_FAILED_MATCHER,
         hides: CONFIG_COMPLETE_MATCHER,
       },
       {
+        zeroTouchStatus: "failed" as const,
         signInScreen: false,
         title: CONFIG_COMPLETE_MATCHER,
         hides: SETUP_FAILED_MATCHER,
       },
+      {
+        zeroTouchStatus: "setting_up" as const,
+        signInScreen: true,
+        title: SETTING_UP_YOUR_DEVICE_MATCHER,
+        hides: CONFIG_COMPLETE_MATCHER,
+      },
+      {
+        zeroTouchStatus: "setting_up" as const,
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        hides: SETTING_UP_YOUR_DEVICE_MATCHER,
+      },
     ])(
-      "renders $title on Windows when zero-touch setup failed with no failed step, sign-in screen $signInScreen",
-      async ({ signInScreen, title, hides }) => {
+      "renders $title on Windows when zero-touch is $zeroTouchStatus with every step done, sign-in screen $signInScreen",
+      async ({ zeroTouchStatus, signInScreen, title, hides }) => {
         await setupInstall({
           platform: "windows",
           mdm: { windows_require_all_software: true },
           signInScreen,
           stepStatus: "success",
-          zeroTouchStatus: "failed",
+          zeroTouchStatus,
         });
 
         await waitFor(() => {
@@ -690,7 +704,9 @@ describe("Device User Page", () => {
           zeroTouchStatus: "setting_up",
         });
         await waitFor(() => {
-          expect(screen.getByText(CONFIG_COMPLETE_MATCHER)).toBeInTheDocument();
+          expect(
+            screen.getByText(SETTING_UP_YOUR_DEVICE_MATCHER)
+          ).toBeInTheDocument();
         });
 
         mockServer.use(

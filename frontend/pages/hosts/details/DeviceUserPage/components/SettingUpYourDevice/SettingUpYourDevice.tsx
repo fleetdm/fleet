@@ -29,6 +29,8 @@ interface ISettingUpYourDevice {
   onSignInScreen?: boolean;
   /** Zero-touch setup failed, which can happen with no failed step. */
   setupFailed?: boolean;
+  /** Zero-touch setup is still running, which can be after every step finished. */
+  settingUp?: boolean;
 }
 
 const SettingUpYourDevice = ({
@@ -38,6 +40,7 @@ const SettingUpYourDevice = ({
   platform,
   onSignInScreen = false,
   setupFailed = false,
+  settingUp = false,
 }: ISettingUpYourDevice) => {
   const [showError, setShowError] = useState(false);
   let title;
@@ -87,7 +90,7 @@ const SettingUpYourDevice = ({
         <Icon name="error" color="status-error" /> Please contact your IT admin.
       </p>
     );
-  } else if (!setupSteps || hasRemainingSetupSteps(setupSteps)) {
+  } else if (!setupSteps || hasRemainingSetupSteps(setupSteps) || settingUp) {
     title = "Setting up your device...";
     message = (
       <p>
