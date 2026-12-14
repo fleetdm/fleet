@@ -9693,7 +9693,7 @@ List all assets available for the "Unassigned" fleet.
 
 ((Admin)) ((Maintainer)) ((GitOps)) ((Technician))
 
-Get or download the original Apple asset declaration file that was uploaded to Fleet.
+Get or download the original Apple asset declaration file that was uploaded to Fleet. If the asset has Fleet-hosted data, the download is a .zip file with the asset declaration and its data.
 
 `GET /api/v1/fleet/assets/:asset_uuid`
 
@@ -9702,7 +9702,7 @@ Get or download the original Apple asset declaration file that was uploaded to F
 | Name                      | Type    | In    | Description                                             |
 | ------------------------- | ------- | ----- | ------------------------------------------------------- |
 | asset_uuid                | string  | url   | **Required** The UUID of the asset to get.  |
-| alt                       | string  | query | If specified and set to "media", downloads the asset. |
+| alt                       | string  | query | If specified and set to "media", downloads the asset. Assets with Fleet-hosted data download as a .zip file. |
 
 #### Example (get asset metadata)
 
@@ -9740,6 +9740,22 @@ Get or download the original Apple asset declaration file that was uploaded to F
 Content-Length: 542
 Content-Type: application/octet-stream
 Content-Disposition: attachment;filename="2023-03-31 my-asset.json"
+```
+
+#### Example (download an asset with Fleet-hosted data)
+
+`GET /api/v1/fleet/assets/954ec5ea-a334-4825-87b3-937e7e381f24?alt=media`
+
+##### Default response
+
+`Status: 200`
+
+##### Example response headers
+
+```http
+Content-Length: 1024
+Content-Type: application/zip
+Content-Disposition: attachment;filename="2023-03-31 my-asset.zip"
 ```
 
 ###### Example response body
