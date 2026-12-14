@@ -204,6 +204,7 @@ describe("getStatusMessage helper function", () => {
         appName: "Logic Pro",
         hostDisplayName: "Marko's MacBook Pro",
         commandUpdatedAt: "2025-07-29T22:49:52Z",
+        commandUuid: "command-uuid",
         platform: "darwin",
       })
     );
@@ -226,6 +227,7 @@ describe("getStatusMessage helper function", () => {
         appName: "Slack",
         hostDisplayName: "Marko's iPhone",
         commandUpdatedAt: "2025-07-29T22:49:52Z",
+        commandUuid: "command-uuid",
         platform: "ios",
       })
     );
@@ -248,6 +250,7 @@ describe("getStatusMessage helper function", () => {
         appName: "Pages",
         hostDisplayName: "Marko's iPad",
         commandUpdatedAt: "2025-07-29T22:49:52Z",
+        commandUuid: "command-uuid",
         platform: "ipados",
       })
     );
@@ -1004,6 +1007,60 @@ describe("VPP Install Details Modal", () => {
       ).toBeInTheDocument();
     });
     expect(screen.queryByText(/is installed\./i)).not.toBeInTheDocument();
+  });
+
+  it("renders a pre-command failure without requesting command results", async () => {
+    let requestCount = 0;
+    mockServer.use(
+      http.get(baseUrl("/commands/results"), () => {
+        requestCount += 1;
+        return HttpResponse.json({ message: "Not Found" }, { status: 404 });
+      })
+    );
+
+    renderWithBackend(
+      <VppInstallDetailsModal
+        details={{
+          fleetInstallStatus: "failed_install",
+          hostDisplayName: "Mock Host",
+          appName: "Keynote",
+          platform: "ios",
+        }}
+        hostSoftware={createMockHostSoftware({
+          id: 123,
+          status: "failed_install",
+          name: "Keynote",
+          source: "apps",
+          installed_versions: [],
+          app_store_app: createMockHostAppStoreApp({
+            platform: "ios",
+            last_install: {
+              command_uuid: "",
+              installed_at: "2025-08-10T12:00:00Z",
+            },
+          }),
+        })}
+        onCancel={jest.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          (_, element) =>
+            element?.tagName === "SPAN" &&
+            element.textContent ===
+              "Fleet failed to install Keynote on Mock Host before sending the MDM command."
+        )
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText(/The MDM command to install/i)
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Install details are no longer available/i)
+    ).not.toBeInTheDocument();
+    expect(requestCount).toBe(0);
   });
 
   it("does not retry the command results request when the API returns 404", async () => {

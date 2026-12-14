@@ -1146,7 +1146,8 @@ export interface ISoftwareLastInstall {
 }
 
 export interface IAppLastInstall {
-  command_uuid: string;
+  /** Omitted when Fleet failed before sending the MDM install command. */
+  command_uuid?: string;
   installed_at: string;
 }
 
