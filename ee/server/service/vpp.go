@@ -1614,20 +1614,29 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 	}
 	actLabelsInclAny, actLabelsExclAny, actLabelsInclAll := activitySoftwareLabelsFromValidatedLabels(addedApp.ValidatedLabels)
 
+	// A VPP app added via gitops/batch can carry a display_name in its payload,
+	// and sibling platforms can be added under a title that already carries one;
+	// stamp the override so the activity row shows the admin-set name.
+	displayName, err := svc.ds.GetSoftwareTitleDisplayName(ctx, teamID, addedApp.TitleID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "getting software title display name for added app store app")
+	}
+
 	// Only log the window when enabled=true; insertVPPAppTeams drops it otherwise, and the activity shouldn't claim stored values that weren't.
 	act := fleet.ActivityAddedAppStoreApp{
-		AppStoreID:       app.AdamID,
-		Platform:         app.Platform,
-		TeamName:         &teamName,
-		SoftwareTitle:    app.Name,
-		SoftwareTitleId:  addedApp.TitleID,
-		TeamID:           teamID,
-		SelfService:      app.SelfService,
-		LabelsIncludeAny: actLabelsInclAny,
-		LabelsExcludeAny: actLabelsExclAny,
-		LabelsIncludeAll: actLabelsInclAll,
-		Configuration:    json.RawMessage(appID.Configuration),
-		VersionName:      addedApp.VersionName,
+		AppStoreID:          app.AdamID,
+		Platform:            app.Platform,
+		TeamName:            &teamName,
+		SoftwareTitle:       app.Name,
+		SoftwareTitleId:     addedApp.TitleID,
+		SoftwareDisplayName: ptr.ValOrZero(displayName),
+		TeamID:              teamID,
+		SelfService:         app.SelfService,
+		LabelsIncludeAny:    actLabelsInclAny,
+		LabelsExcludeAny:    actLabelsExclAny,
+		LabelsIncludeAll:    actLabelsInclAll,
+		Configuration:       json.RawMessage(appID.Configuration),
+		VersionName:         addedApp.VersionName,
 	}
 	if vppTok != nil {
 		act.VPPToken = &fleet.ActivityVPPToken{ID: vppTok.ID, Location: vppTok.Location, CountryCode: vppTok.CountryCode}
