@@ -341,6 +341,29 @@ func TestGenerateWindowsNotesAWindowsHelloTenant(t *testing.T) {
 	assert.Empty(t, result.Profile.DeliveryNotes)
 }
 
+func TestGenerateWindowsNotesARemovableStorageBlockBlocksMoreThanUSB(t *testing.T) {
+	notesFor := func(profile string) string {
+		result := generateWindows(t, &fakeClient{generations: []any{responseWith(profile)}}, "block usb storage")
+		require.NotNil(t, result.Profile, result.Reason)
+		return result.Profile.DeliveryNotes
+	}
+	denyAll := func(data string) string {
+		return policy("./Device/Vendor/MSFT/Policy/Config/ADMX_RemovableStorage/RemovableStorageClasses_DenyAll_Access_2", "chr", "<![CDATA["+data+"]]>")
+	}
+
+	assert.Regexp(t, `This blocks all removable storage, not only USB drives: CD/DVD drives`, notesFor(denyAll("<enabled/>")))
+	// But not when the policy is turned off, nor when only writing is blocked.
+	assert.NotContains(t, notesFor(denyAll("<disabled/>")), "removable storage")
+	assert.NotContains(t, notesFor(policy("./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess", "int", 1)), "removable storage")
+}
+
+func TestWindowsPromptAlwaysShowsRemovableStorageForUSB(t *testing.T) {
+	// Matched as a node line, since the USB storage rule names the node too.
+	nodeLine := `(?m)^ {2}RemovableStorageClasses_DenyAll_Access_2 `
+	assert.Regexp(t, nodeLine, windowsSystemPromptFor(t, []string{"Storage"}, "block usb storage"))
+	assert.NotRegexp(t, nodeLine, windowsSystemPromptFor(t, []string{"DeviceLock"}, "Require a password"))
+}
+
 func TestGenerateWindowsNotesAWallpaperLockNeedsAnImage(t *testing.T) {
 	userPolicy := func(area, name, data string) string {
 		return policy("./User/Vendor/MSFT/Policy/Config/"+area+"/"+name, "chr", "<![CDATA["+data+"]]>")
