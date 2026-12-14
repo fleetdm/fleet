@@ -1,0 +1,1 @@
+- Fixed an issue where adding versions of an App Store app at the same time could go over the 10-version limit, add a second version of a macOS app, or report success for a version name already in use.

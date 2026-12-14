@@ -8,14 +8,17 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
 	nanomdm_mysql "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/storage/mysql"
+	"github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
@@ -83,6 +86,8 @@ func TestVPP(t *testing.T) {
 		{"AppStoreAppVersionsStatusCountsOneVersionPerStatus", testAppStoreAppVersionsStatusCountsOneVersionPerStatus},
 		{"AppStoreAppVersionsStatusCountsAfterVersionDelete", testAppStoreAppVersionsStatusCountsAfterVersionDelete},
 		{"AppStoreAppVersionsEditAndDelete", testAppStoreAppVersionsEditAndDelete},
+		{"AddAppStoreAppVersion", testAddAppStoreAppVersion},
+		{"AddAppStoreAppVersionReplicaLag", testAddVersionReplicaLag},
 		{"SetTeamVPPAppVersions", testSetTeamVPPAppVersions},
 		{"ListHostSoftwareAppStoreAppHostVersion", testListHostSoftwareAppStoreAppHostVersion},
 		{"AppStoreAppConfigurationResendHosts", testAppStoreAppConfigurationResendHosts},
@@ -5868,6 +5873,156 @@ func testAppStoreAppVersionsEditAndDelete(t *testing.T, ds *Datastore) {
 		// delete the second version again, the version should not be found
 		err = ds.DeleteVPPAppFromTeam(ctx, &fleetID, secondVersion.VPPAppID, &secondVersion.AppTeamID)
 		require.True(t, fleet.IsNotFound(err))
+	}
+}
+
+func testAddAppStoreAppVersion(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	test.CreateInsertGlobalVPPToken(t, ds)
+
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "add-version-team"})
+	require.NoError(t, err)
+
+	newVersion := func(adamID string, platform fleet.InstallableDevicePlatform, versionName string) *fleet.VPPApp {
+		return &fleet.VPPApp{
+			Name:             "AddVersionApp " + adamID,
+			BundleIdentifier: "com.example." + adamID,
+			AdamID:           adamID,
+			Platform:         platform,
+			VersionName:      versionName,
+		}
+	}
+	versionCount := func(adamID string, platform fleet.InstallableDevicePlatform) uint {
+		count, _, err := ds.GetAppStoreAppVersionCount(ctx, &team.ID, fleet.VPPAppID{AdamID: adamID, Platform: platform}, "")
+		require.NoError(t, err)
+		return count
+	}
+
+	// A version name already on the app, compared the way the name column's collation does, conflicts instead of updating that version.
+	const iosAdamID = "99991000"
+	added, err := ds.AddAppStoreAppVersion(ctx, newVersion(iosAdamID, fleet.IOSPlatform, "Beta"), &team.ID)
+	require.NoError(t, err)
+	for _, name := range []string{"Beta", "BETA"} {
+		_, err = ds.AddAppStoreAppVersion(ctx, newVersion(iosAdamID, fleet.IOSPlatform, name), &team.ID)
+		var conflictErr fleet.ConflictError
+		require.ErrorAs(t, err, &conflictErr)
+		require.Equal(t, fmt.Sprintf(`Couldn't add. A version named %q already exists for this app in the add-version-team fleet.`, name), conflictErr.Message)
+	}
+	versions, err := ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, team.ID, added.TitleID)
+	require.NoError(t, err)
+	require.Len(t, versions, 1)
+	require.Equal(t, "Beta", versions[0].VersionName)
+
+	// The version past the limit is rejected.
+	for i := 1; i < fleet.MaxAppStoreAppVersions; i++ {
+		_, err = ds.AddAppStoreAppVersion(ctx, newVersion(iosAdamID, fleet.IOSPlatform, fmt.Sprintf("v%d", i)), &team.ID)
+		require.NoError(t, err)
+	}
+	_, err = ds.AddAppStoreAppVersion(ctx, newVersion(iosAdamID, fleet.IOSPlatform, "one too many"), &team.ID)
+	var badRequestErr *fleet.BadRequestError
+	require.ErrorAs(t, err, &badRequestErr)
+	require.ErrorContains(t, err, "Couldn't add. An app can have at most 10 versions per fleet.")
+	require.EqualValues(t, fleet.MaxAppStoreAppVersions, versionCount(iosAdamID, fleet.IOSPlatform))
+
+	// A macOS app keeps one version.
+	const macOSAdamID = "99991001"
+	_, err = ds.AddAppStoreAppVersion(ctx, newVersion(macOSAdamID, fleet.MacOSPlatform, ""), &team.ID)
+	require.NoError(t, err)
+	_, err = ds.AddAppStoreAppVersion(ctx, newVersion(macOSAdamID, fleet.MacOSPlatform, "Second"), &team.ID)
+	var macOSConflictErr fleet.ConflictError
+	require.ErrorAs(t, err, &macOSConflictErr)
+	require.Equal(t, "Couldn't add. macOS App Store apps can only have one version in the add-version-team fleet.", macOSConflictErr.Message)
+	require.EqualValues(t, 1, versionCount(macOSAdamID, fleet.MacOSPlatform))
+
+	// Adds that run at the same time for the last free slot: exactly one is added.
+	for round := range 5 {
+		adamID := fmt.Sprintf("9999200%d", round)
+		for i := range fleet.MaxAppStoreAppVersions - 1 {
+			_, err = ds.AddAppStoreAppVersion(ctx, newVersion(adamID, fleet.IOSPlatform, fmt.Sprintf("v%d", i)), &team.ID)
+			require.NoError(t, err)
+		}
+		const concurrentAdds = 4
+		errs := make([]error, concurrentAdds)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := range concurrentAdds {
+			wg.Go(func() {
+				<-start
+				_, errs[i] = ds.AddAppStoreAppVersion(ctx, newVersion(adamID, fleet.IOSPlatform, fmt.Sprintf("concurrent %d", i)), &team.ID)
+			})
+		}
+		close(start)
+		wg.Wait()
+		var added int
+		for _, err := range errs {
+			if err == nil {
+				added++
+				continue
+			}
+			require.ErrorAs(t, err, &badRequestErr)
+		}
+		require.Equal(t, 1, added, "errors: %v", errs)
+		require.EqualValues(t, fleet.MaxAppStoreAppVersions, versionCount(adamID, fleet.IOSPlatform))
+	}
+}
+
+func testAddVersionReplicaLag(t *testing.T, _ *Datastore) {
+	opts := &testing_utils.DatastoreTestOptions{DummyReplica: true}
+	ds := CreateMySQLDSWithOptions(t, opts)
+	defer ds.Close()
+
+	ctx := t.Context()
+	tokenData, err := test.CreateVPPTokenData(time.Now().Add(24*time.Hour), "Donkey Kong", "Jungle")
+	require.NoError(t, err)
+	vppToken, err := ds.InsertVPPToken(ctx, tokenData)
+	require.NoError(t, err)
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "add-version-replica-lag-team"})
+	require.NoError(t, err)
+	opts.RunReplication()
+
+	newVersion := func(adamID, versionName string) *fleet.VPPApp {
+		return &fleet.VPPApp{
+			Name:             "ReplicaLagApp " + adamID,
+			BundleIdentifier: "com.example." + adamID,
+			AdamID:           adamID,
+			Platform:         fleet.IOSPlatform,
+			VersionName:      versionName,
+			VPPTokenID:       &vppToken.ID,
+		}
+	}
+
+	// The replica never sees the app's software title, so each add inserts the title, hits the duplicate key and reads the
+	// title id inside its transaction before it waits on the other adds.
+	for round := range 5 {
+		adamID := fmt.Sprintf("9999300%d", round)
+		for i := range fleet.MaxAppStoreAppVersions - 1 {
+			_, err = ds.AddAppStoreAppVersion(ctx, newVersion(adamID, fmt.Sprintf("v%d", i)), &team.ID)
+			require.NoError(t, err)
+		}
+		const concurrentAdds = 4
+		errs := make([]error, concurrentAdds)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := range concurrentAdds {
+			wg.Go(func() {
+				<-start
+				_, errs[i] = ds.AddAppStoreAppVersion(ctx, newVersion(adamID, fmt.Sprintf("concurrent %d", i)), &team.ID)
+			})
+		}
+		close(start)
+		wg.Wait()
+		var added int
+		for _, err := range errs {
+			if err == nil {
+				added++
+				continue
+			}
+			require.ErrorContains(t, err, "Couldn't add. An app can have at most 10 versions per fleet.")
+		}
+		require.Equal(t, 1, added, "errors: %v", errs)
+		count, _, err := ds.GetAppStoreAppVersionCount(ctxdb.RequirePrimary(ctx, true), &team.ID, fleet.VPPAppID{AdamID: adamID, Platform: fleet.IOSPlatform}, "")
+		require.NoError(t, err)
+		require.EqualValues(t, fleet.MaxAppStoreAppVersions, count)
 	}
 }
 

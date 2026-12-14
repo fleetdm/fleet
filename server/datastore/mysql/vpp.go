@@ -811,6 +811,14 @@ WHERE
 }
 
 func (ds *Datastore) InsertVPPAppWithTeam(ctx context.Context, app *fleet.VPPApp, teamID *uint, existingVPPAppTeamID *uint) (*fleet.VPPApp, error) {
+	return ds.insertVPPAppWithTeam(ctx, app, teamID, existingVPPAppTeamID, false)
+}
+
+func (ds *Datastore) AddAppStoreAppVersion(ctx context.Context, app *fleet.VPPApp, teamID *uint) (*fleet.VPPApp, error) {
+	return ds.insertVPPAppWithTeam(ctx, app, teamID, nil, true)
+}
+
+func (ds *Datastore) insertVPPAppWithTeam(ctx context.Context, app *fleet.VPPApp, teamID *uint, existingVPPAppTeamID *uint, newVersion bool) (*fleet.VPPApp, error) {
 	var vppTokenID *uint
 	if app.Platform != fleet.AndroidPlatform {
 		vppTokenID = app.VPPTokenID
@@ -843,6 +851,12 @@ func (ds *Datastore) InsertVPPAppWithTeam(ctx context.Context, app *fleet.VPPApp
 
 		if err := insertVPPApps(ctx, tx, []*fleet.VPPApp{app}); err != nil {
 			return ctxerr.Wrap(ctx, err, "InsertVPPAppWithTeam insertVPPApps transaction")
+		}
+
+		if newVersion {
+			if err := checkAppStoreAppVersionAdd(ctx, tx, app, teamID, teamName); err != nil {
+				return err
+			}
 		}
 
 		vppAppTeamID, err := insertVPPAppTeams(ctx, tx, app.VPPAppTeam, teamID, vppTokenID, existingVPPAppTeamID)
@@ -925,6 +939,28 @@ func (ds *Datastore) InsertVPPAppWithTeam(ctx context.Context, app *fleet.VPPApp
 	}
 
 	return app, nil
+}
+
+// checkAppStoreAppVersionAdd must run after insertVPPApps, whose upsert locks the app's vpp_apps row until the transaction
+// ends, so concurrent adds of the app check one at a time. FOR UPDATE reads the latest committed versions even if an
+// earlier statement in the transaction took a read snapshot.
+func checkAppStoreAppVersionAdd(ctx context.Context, tx sqlx.ExtContext, app *fleet.VPPApp, teamID *uint, teamName string) error {
+	versionName := app.VersionName
+	if versionName == "" {
+		versionName = fleet.DefaultAppStoreAppVersionName
+	}
+	var versionCount uint
+	var versionNameExists bool
+	err := tx.QueryRowxContext(ctx,
+		`SELECT COUNT(*), COALESCE(MAX(name = ?), 0) FROM vpp_apps_teams WHERE global_or_team_id = ? AND adam_id = ? AND platform = ? FOR UPDATE`,
+		versionName, ptr.ValOrZero(teamID), app.AdamID, app.Platform).Scan(&versionCount, &versionNameExists)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "lock app store app versions")
+	}
+	if err := fleet.ValidateAppStoreAppVersionAdd(app.Platform, versionName, teamName, versionCount, versionNameExists); err != nil {
+		return ctxerr.Wrap(ctx, err, "adding app store app version")
+	}
+	return nil
 }
 
 func (ds *Datastore) GetVPPApps(ctx context.Context, teamID *uint) ([]fleet.VPPAppResponse, error) {
