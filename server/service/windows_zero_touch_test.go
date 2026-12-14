@@ -24,34 +24,23 @@ func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
 	host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "windows", TeamID: new(teamID)}
 
 	for _, tc := range []struct {
-		name        string
-		status      fleet.WindowsZeroTouchStatus
-		free        bool
-		windowsMDM  bool
-		endUserAuth bool
-		hasEndUser  bool
-		wantStatus  fleet.WindowsZeroTouchStatus
-		wantHeld    bool
-		// wantCanceled is whether the host's hold ends in the datastore.
-		wantCanceled bool
+		name       string
+		status     fleet.WindowsZeroTouchStatus
+		free       bool
+		windowsMDM bool
+		hasEndUser bool
+		wantStatus fleet.WindowsZeroTouchStatus
+		wantHeld   bool
 	}{
-		{name: "held", status: fleet.WindowsZeroTouchAwaitingSignIn, windowsMDM: true, endUserAuth: true,
+		{name: "held", status: fleet.WindowsZeroTouchAwaitingSignIn, windowsMDM: true,
 			wantStatus: fleet.WindowsZeroTouchAwaitingSignIn, wantHeld: true},
 		{name: "setting up", status: fleet.WindowsZeroTouchSettingUp, windowsMDM: true, hasEndUser: true,
 			wantStatus: fleet.WindowsZeroTouchSettingUp},
+		// Nobody can sign in, so fleetd waits at the sign-in screen, and the host stays held until the sign-in comes back.
 		{name: "Windows MDM is off", status: fleet.WindowsZeroTouchAwaitingSignIn,
-			wantStatus: fleet.WindowsZeroTouchCanceled, wantCanceled: true},
+			wantStatus: fleet.WindowsZeroTouchCanceled, wantHeld: true},
 		{name: "the license isn't Premium", status: fleet.WindowsZeroTouchAwaitingSignIn, free: true, windowsMDM: true,
-			wantStatus: fleet.WindowsZeroTouchCanceled, wantCanceled: true},
-		{
-			// Nobody can sign in, and the fleet requires an IdP sign-in, so the host keeps getting nothing.
-			name: "the fleet requires end user authentication and nobody signed in", status: fleet.WindowsZeroTouchAwaitingSignIn,
-			free: true, windowsMDM: true, endUserAuth: true,
-			wantStatus: fleet.WindowsZeroTouchCanceled, wantHeld: true,
-		},
-		{name: "the fleet requires end user authentication and the end user signed in", status: fleet.WindowsZeroTouchAwaitingSignIn,
-			endUserAuth: true, hasEndUser: true,
-			wantStatus: fleet.WindowsZeroTouchCanceled, wantCanceled: true},
+			wantStatus: fleet.WindowsZeroTouchCanceled, wantHeld: true},
 		{name: "a host that's setting up keeps setting up", status: fleet.WindowsZeroTouchSettingUp, free: true, hasEndUser: true,
 			wantStatus: fleet.WindowsZeroTouchSettingUp},
 	} {
@@ -65,21 +54,11 @@ func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
 				}
 				return zt, nil
 			}
-			ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
-				require.Equal(t, teamID, tid)
-				return &fleet.TeamLite{ID: tid, Config: fleet.TeamConfigLite{
-					MDM: fleet.TeamMDM{MacOSSetup: fleet.MacOSSetup{EnableEndUserAuthentication: tc.endUserAuth}},
-				}}, nil
-			}
 			ds.GetMDMIdPAccountByHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMIdPAccount, error) {
 				if !tc.hasEndUser {
 					return nil, nil
 				}
 				return &fleet.MDMIdPAccount{Username: "end.user", Fullname: "End User"}, nil
-			}
-			ds.SetWindowsZeroTouchHostStatusFunc = func(ctx context.Context, hostID uint, status fleet.WindowsZeroTouchStatus) (bool, error) {
-				require.Equal(t, fleet.WindowsZeroTouchCanceled, status)
-				return true, nil
 			}
 			svc, _ := newTestService(t, ds, nil, nil)
 			tier := fleet.TierPremium
@@ -95,7 +74,6 @@ func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
 			require.NotNil(t, cfg)
 			require.Equal(t, tc.wantStatus, cfg.Status)
 			require.Equal(t, tc.wantHeld, held)
-			require.Equal(t, tc.wantCanceled, ds.SetWindowsZeroTouchHostStatusFuncInvoked)
 
 			switch tc.wantStatus {
 			case fleet.WindowsZeroTouchAwaitingSignIn:

@@ -19,8 +19,7 @@ import (
 )
 
 // windowsZeroTouchOrbitConfig returns the zero-touch part of a Windows host's orbit config, or nil for a host that isn't set up with
-// zero-touch. held reports whether Fleet still holds profiles, scripts and software for the host, which can differ from what fleetd is
-// told: see endWindowsZeroTouchHold.
+// zero-touch. held reports whether Fleet still holds profiles, scripts and software for the host.
 func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet.Host, appConfig *fleet.AppConfig) (
 	cfg *fleet.OrbitWindowsZeroTouch, held bool, err error,
 ) {
@@ -35,13 +34,10 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 		return nil, false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 	}
 
+	// Nobody can sign in without Windows MDM or Premium, so fleetd waits at the sign-in screen. The host stays held, so the sign-in
+	// comes back when both return: fleetd's setup account is already gone, so ending the hold would leave the device with no way in.
 	if zt.Held() && (!appConfig.MDM.WindowsEnabledAndConfigured || !license.IsPremium(ctx)) {
-		stillHeld, err := svc.endWindowsZeroTouchHold(ctx, host, appConfig)
-		if err != nil {
-			return nil, false, err
-		}
-		// fleetd waits at the sign-in screen either way, and the sign-in comes back if the hold does.
-		return &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled}, stillHeld, nil
+		return &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled}, true, nil
 	}
 
 	cfg = &fleet.OrbitWindowsZeroTouch{Status: zt.Status}
@@ -81,39 +77,6 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 		}
 	}
 	return cfg, zt.Held(), nil
-}
-
-// endWindowsZeroTouchHold ends the hold of a host that nobody can sign in for anymore, because Windows MDM was turned off or the
-// license isn't Premium. If the host's fleet requires end user authentication and the host has no end user, the hold stays, so the
-// host still gets no scripts or software without an IdP sign-in. It reports whether the host is still held.
-func (svc *Service) endWindowsZeroTouchHold(ctx context.Context, host *fleet.Host, appConfig *fleet.AppConfig) (bool, error) {
-	endUserAuthRequired := appConfig.MDM.MacOSSetup.EnableEndUserAuthentication
-	if host.TeamID != nil {
-		team, err := svc.ds.TeamLite(ctx, *host.TeamID)
-		if err != nil {
-			return false, ctxerr.Wrap(ctx, err, "get fleet of windows zero-touch host")
-		}
-		endUserAuthRequired = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
-	}
-	if endUserAuthRequired {
-		account, err := svc.ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
-		if err != nil {
-			return false, ctxerr.Wrap(ctx, err, "get idp account of windows zero-touch host")
-		}
-		if account == nil {
-			return true, nil
-		}
-	}
-
-	canceled, err := svc.ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCanceled)
-	if err != nil {
-		return false, ctxerr.Wrap(ctx, err, "cancel windows zero-touch host")
-	}
-	if canceled {
-		svc.logger.InfoContext(ctx, "ended windows zero-touch hold because windows mdm is off or the license isn't premium",
-			"host_id", host.ID)
-	}
-	return false, nil
 }
 
 func originOf(u *url.URL) string {
