@@ -471,11 +471,22 @@ Follow the [steps above](#turn-on-windows-mdm) to turn on Windows MDM in Fleet.
 
 ### Step 2: Install Fleet's agent on the hosts
 
-> **Warning:** When a host leaves your current MDM solution, Windows may uninstall apps that solution installed, including Fleet's agent (fleetd) if you deployed it through your current MDM solution. If that happens before the host enrolls in Fleet, the host is unmanaged, and you'll need another remote access tool or help from the end user to reinstall fleetd. 
+> **Warning:** When a host leaves your current MDM solution, Windows uninstalls every app that solution installed as a line-of-business (MSI) app. If you deployed Fleet's agent (fleetd) this way, the host loses it a few minutes later, before it can enroll in Fleet. You'll need another remote access tool or help from the end user to reinstall it. Apps installed by the MDM solution's own agent, like Intune Win32 apps, stay installed.
 >
->Before you turn on automatic migration:
-> - Install fleetd with a method your current MDM solution doesn't manage, such as Group Policy or a script. 
-> - Check which other apps your current MDM solution installed, and plan to reinstall the ones your end users need, like web browsers, with Fleet.
+> Before you turn on automatic migration:
+> - Run the report below on the hosts you plan to migrate.
+> - If fleetd is on the list, uninstall it with your current MDM solution (in Intune, change the app's assignment to **Uninstall**). Then reinstall it with a method Windows doesn't remove, such as Group Policy, a script, or an Intune Win32 app.
+> - Plan to reinstall the other apps on the list that your end users need, like web browsers, with Fleet.
+
+To find line-of-business apps on your hosts, run this as a live report:
+
+```sql
+SELECT p.name, p.version, p.identifying_number
+FROM registry r
+JOIN programs p ON upper(p.identifying_number) = upper(r.name)
+WHERE r.key LIKE 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\EnterpriseDesktopAppManagement\%\MSI'
+  AND r.type = 'subkey';
+```
 
 1. [Enroll](https://fleetdm.com/docs/using-fleet/enroll-hosts) the Windows hosts you want to migrate to Fleet.
 
