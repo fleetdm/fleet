@@ -29,7 +29,7 @@ Here's what the end user sees with each option:
 
 This chart shows what happens after a patch policy fails:
 
-![Flow chart: after a patch policy fails, Patch when app is closed installs the patch if the app isn't running and skips the install if it is. Force patch with Patch immediately installs right away with no notification. Force patch with Notify before patching installs silently if the app isn't running, or notifies the end user and installs 1 hour later if it is. End user initiated installs nothing on its own.](../website/assets/images/articles/patching-end-user-experience-patch-options-1200x726@2x.png)
+![Flow chart: after a patch policy fails, Patch when app is closed installs the patch if the app isn't running and skips the install if it is. Force patch with Patch immediately installs right away with no notification. Force patch with Notify before patching installs silently if the app isn't running, or notifies the end user and installs 1 hour later if it is. Force patch with Deadline installs silently if the app isn't running, or notifies the end user 1 hour before the deadline and installs at the deadline if it is. End user initiated installs nothing on its own.](../website/assets/images/articles/patching-end-user-experience-patch-options-1200x930@2x.png)
 
 
 ## Patch when app is closed

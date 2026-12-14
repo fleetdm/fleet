@@ -1636,10 +1636,15 @@ const TAGGED_TEMPLATES = {
     );
   },
   addedSoftware: (activity: IActivity) => {
+    const { software_title, software_display_name } = activity.details || {};
+    const title = getDisplayedSoftwareName(
+      software_title,
+      software_display_name
+    );
     return (
       <>
         {" "}
-        added <b>{activity.details?.software_package}</b> to{" "}
+        added <b>{title}</b> to{" "}
         {activity.details?.fleet_name ? (
           <>
             the <b>{activity.details?.fleet_name}</b> fleet.
@@ -1651,10 +1656,15 @@ const TAGGED_TEMPLATES = {
     );
   },
   editedSoftware: (activity: IActivity) => {
+    const { software_title, software_display_name } = activity.details || {};
+    const title = getDisplayedSoftwareName(
+      software_title,
+      software_display_name
+    );
     return (
       <>
         {" "}
-        edited <b>{activity.details?.software_package}</b> on{" "}
+        edited <b>{title}</b> on{" "}
         {activity.details?.fleet_name ? (
           <>
             the <b>{activity.details?.fleet_name}</b> fleet.
@@ -1666,10 +1676,15 @@ const TAGGED_TEMPLATES = {
     );
   },
   deletedSoftware: (activity: IActivity) => {
+    const { software_title, software_display_name } = activity.details || {};
+    const title = getDisplayedSoftwareName(
+      software_title,
+      software_display_name
+    );
     return (
       <>
         {" "}
-        deleted <b>{activity.details?.software_package}</b> from{" "}
+        deleted <b>{title}</b> from{" "}
         {activity.details?.fleet_name ? (
           <>
             the <b>{activity.details?.fleet_name}</b> fleet.
@@ -1889,14 +1904,19 @@ const TAGGED_TEMPLATES = {
   },
   addedAppStoreApp: (activity: IActivity) => {
     const {
-      software_title: swTitle,
+      software_title,
+      software_display_name,
       platform: swPlatform,
       version_name: versionName,
     } = activity.details || {};
+    const title = getDisplayedSoftwareName(
+      software_title,
+      software_display_name
+    );
     return (
       <>
         {" "}
-        added <b>{swTitle}</b>
+        added <b>{title}</b>
         {makeVersionSuffix(swPlatform, versionName)}{" "}
         {swPlatform ? `(${PLATFORM_DISPLAY_NAMES[swPlatform]}) ` : ""}
         to{" "}
@@ -2735,6 +2755,12 @@ const TAGGED_TEMPLATES = {
   disabledOnlyAppleBusinessEnrollment: () => {
     return <>disabled Apple Business only enrollment for Apple hosts.</>;
   },
+  enabledOnlyAndroidZeroTouchEnrollment: () => {
+    return <>enabled zero-touch only enrollment for Android hosts.</>;
+  },
+  disabledOnlyAndroidZeroTouchEnrollment: () => {
+    return <>disabled zero-touch only enrollment for Android hosts.</>;
+  },
   editedPatchDeadlineSettings: (activity: IActivity) => {
     const { details } = activity;
     if (!details) {
@@ -3377,6 +3403,12 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.DisabledAppleBusinessOnlyEnrollment: {
       return TAGGED_TEMPLATES.disabledOnlyAppleBusinessEnrollment();
+    }
+    case ActivityType.EnabledAndroidZeroTouchOnlyEnrollment: {
+      return TAGGED_TEMPLATES.enabledOnlyAndroidZeroTouchEnrollment();
+    }
+    case ActivityType.DisabledAndroidZeroTouchOnlyEnrollment: {
+      return TAGGED_TEMPLATES.disabledOnlyAndroidZeroTouchEnrollment();
     }
     default: {
       return TAGGED_TEMPLATES.defaultActivityTemplate(activity);
