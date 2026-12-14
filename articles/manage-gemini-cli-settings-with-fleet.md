@@ -45,7 +45,7 @@ The example admin policy blocks shell commands that start with `curl` or `wget` 
 
 ### macOS and Linux
 
-Starting with Gemini CLI 0.60.0, it skips system files unless root owns them and their folders, and neither group nor others can write to them. The script sets that up. Save this as `gemini-cli-settings.sh` and replace the JSON and TOML with your policy:
+Starting with Gemini CLI 0.60.0, it skips system files unless root owns them and their folders, and neither group nor others can write to them. The script sets that up. Save this as `gemini-cli-settings.sh` and replace the JSON (between `<<'JSON'` and `JSON`) and the TOML (between `<<'TOML'` and `TOML`) with your policy. Make the same changes in the Windows script. To check the JSON first, save it as `settings.json` and run `jq . settings.json`.
 
 ```bash
 #!/bin/bash
