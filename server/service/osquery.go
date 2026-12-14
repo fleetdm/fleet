@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -142,9 +143,88 @@ func (svc *Service) AuthenticateHost(ctx context.Context, nodeKey string) (*flee
 // Enroll Agent
 ////////////////////////////////////////////////////////////////////////////////
 
+// enrollOsqueryAgentRequest decodes only the host_details fields EnrollOsquery
+// reads, so unknown members are skipped instead of allocating maps. A nil
+// pointer means osquery didn't send that table or column.
+type enrollOsqueryAgentRequest struct {
+	EnrollSecret   string `json:"enroll_secret"`
+	HostIdentifier string `json:"host_identifier"`
+	HostDetails    struct {
+		OSVersion *struct {
+			Name         *string `json:"name"`
+			Version      *string `json:"version"`
+			Major        *string `json:"major"`
+			Minor        *string `json:"minor"`
+			Patch        *string `json:"patch"`
+			Build        *string `json:"build"`
+			Platform     *string `json:"platform"`
+			PlatformLike *string `json:"platform_like"`
+			Codename     *string `json:"codename"`
+			Extra        *string `json:"extra"`
+		} `json:"os_version"`
+		OsqueryInfo *struct {
+			Version    *string `json:"version"`
+			InstanceID *string `json:"instance_id"`
+			UUID       *string `json:"uuid"`
+		} `json:"osquery_info"`
+		SystemInfo *struct {
+			Hostname         *string `json:"hostname"`
+			UUID             *string `json:"uuid"`
+			CPUType          *string `json:"cpu_type"`
+			CPUSubtype       *string `json:"cpu_subtype"`
+			CPUBrand         *string `json:"cpu_brand"`
+			CPUPhysicalCores *string `json:"cpu_physical_cores"`
+			CPULogicalCores  *string `json:"cpu_logical_cores"`
+			PhysicalMemory   *string `json:"physical_memory"`
+			HardwareVendor   *string `json:"hardware_vendor"`
+			HardwareModel    *string `json:"hardware_model"`
+			HardwareVersion  *string `json:"hardware_version"`
+			HardwareSerial   *string `json:"hardware_serial"`
+			ComputerName     *string `json:"computer_name"`
+		} `json:"system_info"`
+	} `json:"host_details"`
+
+	// rest is the whole body, decoded only after the secret is verified.
+	rest io.Reader
+}
+
+// hostDetails returns the decoded tables in the shape EnrollOsquery and the
+// detail query ingest functions take.
+func (r *enrollOsqueryAgentRequest) hostDetails() map[string]map[string]string {
+	details := map[string]map[string]string{}
+	v := reflect.ValueOf(r.HostDetails)
+	for i := range v.NumField() {
+		table := v.Field(i)
+		if table.IsNil() {
+			continue
+		}
+		row := map[string]string{}
+		table = table.Elem()
+		for j := range table.NumField() {
+			if col := table.Field(j); !col.IsNil() {
+				row[jsonFieldName(table.Type().Field(j))] = col.Elem().String()
+			}
+		}
+		details[jsonFieldName(v.Type().Field(i))] = row
+	}
+	return details
+}
+
+func jsonFieldName(f reflect.StructField) string {
+	name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+	return name
+}
+
 func enrollAgentEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
-	req := request.(*contract.EnrollOsqueryAgentRequest)
-	nodeKey, err := svc.EnrollOsquery(ctx, req.EnrollSecret, req.HostIdentifier, req.HostDetails)
+	req := request.(*enrollOsqueryAgentRequest)
+	ctx, err := svc.PreAuthOsqueryEnroll(ctx, req.EnrollSecret)
+	if err != nil {
+		return contract.EnrollOsqueryAgentResponse{Err: err}, nil
+	}
+	if err := req.decodeHostDetails(); err != nil {
+		return contract.EnrollOsqueryAgentResponse{Err: err}, nil
+	}
+	nodeKey, err := svc.EnrollOsquery(ctx, req.EnrollSecret, req.HostIdentifier, req.hostDetails())
 	if err != nil {
 		return contract.EnrollOsqueryAgentResponse{Err: err}, nil
 	}
@@ -178,16 +258,12 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 		enrollTeamID *uint
 		secretOpts   []fleet.DatastoreEnrollOsqueryOption
 	)
-	var oneTime *fleet.HostOneTimeEnrollSecret
-	if svc.config.MDM.OneTimeEnrollSecretsEnabled() {
-		var err error
-		oneTime, err = svc.lookupOneTimeEnrollSecret(ctx, enrollSecret)
-		if err != nil {
-			recordErrorDetail(ctx, err)
-			return "", newOsqueryErrorWithInvalidNode("enroll failed")
-		}
+	resolved, err := svc.lookupOsqueryEnrollSecret(ctx, enrollSecret)
+	if err != nil {
+		recordErrorDetail(ctx, err)
+		return "", newOsqueryErrorWithInvalidNode("enroll failed")
 	}
-	if oneTime != nil {
+	if oneTime := resolved.oneTime; oneTime != nil {
 		if !oneTime.MatchesHost(hostPlatform, hardwareUUID, hardwareSerial) {
 			svc.recordEnrollmentRejected(ctx, fleet.EnrollmentRejectedOneTimeSecretIdentifierMismatch, oneTime.HostID, attempt)
 			return "", newOsqueryErrorWithInvalidNode("enroll failed")
@@ -195,12 +271,7 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 		enrollTeamID = oneTime.TeamID
 		secretOpts = append(secretOpts, fleet.WithEnrollOsqueryOneTimeEnrollSecret(oneTime.ID))
 	} else {
-		secret, err := svc.ds.VerifyEnrollSecret(ctx, enrollSecret)
-		if err != nil {
-			recordErrorDetail(ctx, err)
-			return "", newOsqueryErrorWithInvalidNode("enroll failed")
-		}
-		enrollTeamID = secret.TeamID
+		enrollTeamID = resolved.shared.TeamID
 		secretOpts = append(secretOpts, fleet.WithEnrollOsqueryRejectSharedSecretForAppleMDMHosts(svc.config.MDM.AppleOneTimeEnrollSecrets))
 	}
 
@@ -269,7 +340,7 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 	host, err := svc.ds.EnrollOsquery(ctx, enrollOpts...)
 	if err != nil {
 		if rejected, ok := errors.AsType[*fleet.EnrollmentRejectedError](err); ok {
-			svc.recordEnrollmentRejected(ctx, rejected.Reason, rejectedHostID(rejected, oneTime), attempt)
+			svc.recordEnrollmentRejected(ctx, rejected.Reason, rejectedHostID(rejected, resolved.oneTime), attempt)
 			return "", newOsqueryErrorWithInvalidNode("enroll failed")
 		}
 		recordErrorDetail(ctx, err)
@@ -2107,7 +2178,9 @@ func (svc *Service) SubmitDistributedQueryResults(
 			}
 		}
 
-		if host.Platform == "darwin" && svc.EnterpriseOverrides != nil {
+		// Microsoft Store apps install through fleetd, so a Windows host needs it.
+		hasFleetd := host.OrbitNodeKey != nil && *host.OrbitNodeKey != ""
+		if (host.Platform == "darwin" || (host.Platform == "windows" && hasFleetd)) && svc.EnterpriseOverrides != nil {
 			// NOTE: if the installers for the policies here are not scoped to the host via labels, we update the policy status here to stop it from showing up as "failed" in the
 			// host details.
 			if err := svc.processVPPForNewlyFailingPolicies(ctx, host.ID, host.TeamID, host.Platform, policyResults, newFailingSet); err != nil {
@@ -3282,27 +3355,48 @@ func (svc *Service) processVPPForNewlyFailingPolicies(
 	if err != nil {
 		return ctxerr.Wrapf(ctx, err, "failed to get host details")
 	}
-	if err := svc.EnterpriseOverrides.CheckCanInstallVPPApps(ctx, true, host); err != nil {
-		return ctxerr.Wrapf(ctx, err, "host is not able to install VPP apps")
-	}
 
-	pendingAppInstalls, err := svc.ds.MapAdamIDsPendingInstall(ctx, hostID)
-	if err != nil {
-		return ctxerr.Wrapf(ctx, err, "failed to check pending VPP installs")
-	}
+	// Microsoft Store apps install through fleetd's software install queue, so their pending and recent installs
+	// are tracked by title there instead of by Adam ID in the VPP tables.
+	isWindows := hostPlatform == string(fleet.WindowsPlatform)
+	var pendingAppInstalls, queuedAppInstalls, recentAppInstalls map[string]struct{}
+	var recentStoreTitles map[uint]struct{}
+	pendingStoreTitles := map[uint]struct{}{}
+	if isWindows {
+		pendingStoreTitles, err = svc.ds.MapStoreAppTitlesPending(ctx, hostID)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "failed to check pending Microsoft Store app installs")
+		}
+		if pendingStoreTitles == nil {
+			pendingStoreTitles = make(map[uint]struct{})
+		}
+		recentStoreTitles, err = svc.ds.MapStoreAppTitlesRecentlyInstalled(ctx, hostID, int(svc.config.Osquery.PolicyUpdateInterval.Seconds()))
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "failed to check recent Microsoft Store app installs")
+		}
+	} else {
+		if err := svc.EnterpriseOverrides.CheckCanInstallVPPApps(ctx, true, host); err != nil {
+			return ctxerr.Wrapf(ctx, err, "host is not able to install VPP apps")
+		}
 
-	// The pending lookup only matches install commands that haven't been delivered yet, so it
-	// misses an install that is awaiting verification or waiting behind one that is.
-	queuedAppInstalls, err := svc.ds.MapAdamIDsQueuedInstalls(ctx, hostID)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "failed to check queued VPP installs")
-	}
+		pendingAppInstalls, err = svc.ds.MapAdamIDsPendingInstall(ctx, hostID)
+		if err != nil {
+			return ctxerr.Wrapf(ctx, err, "failed to check pending VPP installs")
+		}
 
-	// Apps successfully installed within the policy update interval are used to throttle
-	// continuous policy automation re-installs (see continuousAutomationOnCooldown).
-	recentAppInstalls, err := svc.ds.MapAdamIDsRecentlyVerifiedInstalls(ctx, hostID, int(svc.config.Osquery.PolicyUpdateInterval.Seconds()))
-	if err != nil {
-		return ctxerr.Wrapf(ctx, err, "failed to check recent VPP installs")
+		// The pending lookup only matches install commands that haven't been delivered yet, so it
+		// misses an install that is awaiting verification or waiting behind one that is.
+		queuedAppInstalls, err = svc.ds.MapAdamIDsQueuedInstalls(ctx, hostID)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "failed to check queued VPP installs")
+		}
+
+		// Apps successfully installed within the policy update interval are used to throttle
+		// continuous policy automation re-installs (see continuousAutomationOnCooldown).
+		recentAppInstalls, err = svc.ds.MapAdamIDsRecentlyVerifiedInstalls(ctx, hostID, int(svc.config.Osquery.PolicyUpdateInterval.Seconds()))
+		if err != nil {
+			return ctxerr.Wrapf(ctx, err, "failed to check recent VPP installs")
+		}
 	}
 
 	hostVersionByTitleID, err := svc.ds.ListHostAppStoreAppVersions(ctx, host)
@@ -3351,6 +3445,11 @@ func (svc *Service) processVPPForNewlyFailingPolicies(
 			logger.DebugContext(ctx, "install of app is already pending")
 			continue
 		}
+		// Also covers an install queued by an earlier policy in this run.
+		if _, hasPendingInstall := pendingStoreTitles[vppMetadata.TitleID]; hasPendingInstall {
+			logger.DebugContext(ctx, "install of Microsoft Store app is already pending")
+			continue
+		}
 
 		// Also covers an install queued by an earlier policy in this run, which is why the successful
 		// install below writes back into this map. Two policies can be bound to one app, since
@@ -3366,7 +3465,11 @@ func (svc *Service) processVPPForNewlyFailingPolicies(
 		// interval, skip it. A successful VPP install requests a host refetch, which
 		// re-runs policies immediately; without this a perpetually-failing policy would
 		// loop tightly.
-		if _, recentlyInstalled := recentAppInstalls[failingPolicyWithVPP.AdamID]; !newlyFailing && failingPolicyWithVPP.ContinuousAutomationsEnabled && recentlyInstalled {
+		_, recentlyInstalled := recentAppInstalls[failingPolicyWithVPP.AdamID]
+		if _, ok := recentStoreTitles[vppMetadata.TitleID]; ok {
+			recentlyInstalled = true
+		}
+		if !newlyFailing && failingPolicyWithVPP.ContinuousAutomationsEnabled && recentlyInstalled {
 			logger.InfoContext(ctx, "skipping continuous policy automation vpp install; within policy update interval cooldown")
 			continue
 		}
@@ -3377,6 +3480,30 @@ func (svc *Service) processVPPForNewlyFailingPolicies(
 				ctx, "failed to get the host's VPP app version",
 				"err", err,
 			)
+			continue
+		}
+
+		if isWindows {
+			if svc.storeInstallAttemptLimitReached(ctx, host.ID, vppApp.AppTeamID, policyID) {
+				continue
+			}
+			// Restart the retry sequence on a continuous re-fire, as the package path does.
+			if failingPolicyWithVPP.ContinuousAutomationsEnabled {
+				if err := svc.ds.ResetPolicyAutomationRetryAttemptsForHost(ctx, host.ID, []uint{policyID}); err != nil {
+					logger.ErrorContext(ctx, "failed to reset Microsoft Store app install attempts", "err", err)
+					continue
+				}
+			}
+			installUUID, err := svc.ds.InsertMicrosoftStoreAppInstallRequest(ctx, host.ID, vppApp.AppTeamID, fleet.HostSoftwareInstallOptions{
+				PolicyID:        &policyID,
+				DeferActivation: svc.deferFleetInitiatedActivation(),
+			})
+			if err != nil {
+				logger.ErrorContext(ctx, "failed to queue Microsoft Store app install", "err", err)
+				continue
+			}
+			pendingStoreTitles[vppMetadata.TitleID] = struct{}{}
+			logger.DebugContext(ctx, "Microsoft Store app install queued", "install_uuid", installUUID)
 			continue
 		}
 

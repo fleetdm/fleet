@@ -60,7 +60,7 @@ The following steps need to be configured for fleets you want to enable Microsof
 
 To enroll macOS devices to Entra for Conditional Access you will need to configure Fleet to automatically install the "Company Portal" macOS application.
 
-To configure automatic installation on your macOS hosts, head to **Software > Add software > Fleet-maintained**. Select `Company Portal` and check the **Automatic install** option.
+To configure automatic installation on your macOS hosts, head to **Software > Add software > Fleet-maintained**. Select `Company Portal` and, under **Deploy**, check **Force install**.
 
 !['Company Portal.app' automatic install](../website/assets/images/articles/company-portal-automatic-900x450@2x.png)
 
