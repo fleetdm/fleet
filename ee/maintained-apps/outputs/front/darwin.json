@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.82.4",
+      "version": "3.83.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.frontapp.Front';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.frontapp.Front' AND version_compare(bundle_short_version, '3.82.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.frontapp.Front' AND version_compare(bundle_short_version, '3.83.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.frontapp.Front' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dl.frontapp.com/desktop/builds/3.82.4/Front-3.82.4-arm64.zip",
+      "installer_url": "https://dl.frontapp.com/desktop/builds/3.83.1/Front-3.83.1-arm64.zip",
       "install_script_ref": "a948e75b",
       "uninstall_script_ref": "9b11f124",
-      "sha256": "3426108da6448cca48cadccd6118bc673cafcf77650413af220556d43cdbf302",
+      "sha256": "7d9636b7276b649d5e6af04e02473e07f6fb17266b73cb777590b6cda77d1f66",
       "default_categories": [
         "Communication"
       ]
