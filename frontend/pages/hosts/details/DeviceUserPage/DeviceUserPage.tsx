@@ -31,7 +31,7 @@ import {
   isWindows,
 } from "interfaces/platform";
 import { IHostPolicy } from "interfaces/policy";
-import { ISetupStep } from "interfaces/setup";
+import { IDeviceSetupStatus } from "interfaces/setup";
 import { IHostSoftware } from "interfaces/software";
 import UnsupportedScreenSize from "layouts/UnsupportedScreenSize";
 import shouldShowUnsupportedScreen from "layouts/UnsupportedScreenSize/helpers";
@@ -86,6 +86,7 @@ import {
   getErrorMessage,
   hasRemainingSetupSteps,
   isSoftwareScriptSetup,
+  shouldPollSetupStatus,
   isIPhone,
   isIPad,
   isRecentlyEnrolled,
@@ -485,38 +486,45 @@ const DeviceUserPage = ({
 
   const vitalsData = normalizeEmptyValues(pick(host, HOST_VITALS_DATA));
 
+  const onSignInScreen =
+    isWindows(host?.platform) && !!location.query.sign_in_screen;
+
   const {
-    data: setupStepStatuses,
+    data: setupStatus,
     isLoading: isLoadingSetupSteps,
     isError: isErrorSetupSteps,
     error: setupStepsError,
   } = useQuery<
     IGetSetupExperienceStatusesResponse,
     AxiosError,
-    ISetupStep[] | null | undefined
+    IDeviceSetupStatus
   >(
     ["software-setup-statuses", deviceAuthToken],
     () => deviceUserAPI.getSetupExperienceStatuses({ token: deviceAuthToken }),
     {
       ...DEFAULT_USE_QUERY_OPTIONS,
       enabled: checkForSetupExperienceSoftware, // this can only become true once the above `dupResponse` is defined by its associated API call response, ensuring this call only fires once the frontend knows if this is a Fleet Premium instance
-      refetchInterval: (data) => (hasRemainingSetupSteps(data) ? 5000 : false), // refetch every 5s until finished
+      refetchInterval: (data) =>
+        shouldPollSetupStatus(data, onSignInScreen) ? 5000 : false, // refetch every 5s until finished
       refetchIntervalInBackground: true,
       select: (response) => {
         // Marshal the response to include a `type` property so we can differentiate
         // between software, script-only software, and script setup steps in the UI.
-        return [
-          ...(response.setup_experience_results.software ?? []).map((s) => ({
-            ...s,
-            type: isSoftwareScriptSetup(s)
-              ? "software_script_run" // used for script-only software
-              : "software_install",
-          })),
-          ...(response.setup_experience_results.scripts ?? []).map((s) => ({
-            ...s,
-            type: "script_run" as const,
-          })),
-        ];
+        return {
+          steps: [
+            ...(response.setup_experience_results.software ?? []).map((s) => ({
+              ...s,
+              type: isSoftwareScriptSetup(s)
+                ? "software_script_run" // used for script-only software
+                : "software_install",
+            })),
+            ...(response.setup_experience_results.scripts ?? []).map((s) => ({
+              ...s,
+              type: "script_run" as const,
+            })),
+          ],
+          zeroTouchStatus: response.setup_experience_results.zero_touch_status,
+        };
       },
     }
   );
@@ -815,10 +823,8 @@ const DeviceUserPage = ({
     }
     if (
       checkForSetupExperienceSoftware &&
-      (hasRemainingSetupSteps(setupStepStatuses) || location.query.setup_only)
+      (hasRemainingSetupSteps(setupStatus?.steps) || location.query.setup_only)
     ) {
-      const onSignInScreen =
-        isWindows(host.platform) && !!location.query.sign_in_screen;
       // Fleet enforces the Windows setting only during Windows setup; on the desktop, a failed install doesn't stop the others.
       const requireAllSoftware = isAppleHost
         ? !!globalConfig?.mdm?.macos_require_all_software
@@ -826,9 +832,12 @@ const DeviceUserPage = ({
       // at this point, softwareSetupStatuses will be non-empty
       return (
         <SettingUpYourDevice
-          setupSteps={setupStepStatuses || []}
+          setupSteps={setupStatus?.steps || []}
           requireAllSoftware={requireAllSoftware}
           onSignInScreen={onSignInScreen}
+          setupFailed={
+            onSignInScreen && setupStatus?.zeroTouchStatus === "failed"
+          }
           toggleInfoModal={
             location.query.sign_in_screen ? undefined : toggleInfoModal
           }

@@ -27,6 +27,8 @@ interface ISettingUpYourDevice {
   platform?: string;
   /** Windows sign-in screen during zero-touch setup, where a restart doesn't retry setup. */
   onSignInScreen?: boolean;
+  /** Zero-touch setup failed, which can happen with no failed step. */
+  setupFailed?: boolean;
 }
 
 const SettingUpYourDevice = ({
@@ -35,6 +37,7 @@ const SettingUpYourDevice = ({
   requireAllSoftware = false,
   platform,
   onSignInScreen = false,
+  setupFailed = false,
 }: ISettingUpYourDevice) => {
   const [showError, setShowError] = useState(false);
   let title;
@@ -43,6 +46,7 @@ const SettingUpYourDevice = ({
     setupSteps && requireAllSoftware
       ? getFailedSoftwareInstall(setupSteps)
       : null;
+  const isFailed = !!failedSoftware || setupFailed;
   if (failedSoftware) {
     title = "Device setup failed";
     message = (
@@ -76,6 +80,13 @@ const SettingUpYourDevice = ({
         )}
       </>
     );
+  } else if (setupFailed) {
+    title = "Device setup failed";
+    message = (
+      <p>
+        <Icon name="error" color="status-error" /> Please contact your IT admin.
+      </p>
+    );
   } else if (!setupSteps || hasRemainingSetupSteps(setupSteps)) {
     title = "Setting up your device...";
     message = (
@@ -100,15 +111,13 @@ const SettingUpYourDevice = ({
       <Card paddingSize="xlarge">
         <div className={`${baseClass}__header`}>
           <h2>{title}</h2>
-          {!failedSoftware && toggleInfoModal && platform !== "darwin" && (
+          {!isFailed && toggleInfoModal && platform !== "darwin" && (
             <InfoButton onClick={toggleInfoModal} />
           )}
         </div>
         {message}
         {!setupSteps && <Spinner delay={0} verticalPadding="small" />}
-        {setupSteps && !failedSoftware && (
-          <SetupStatusTable statuses={setupSteps} />
-        )}
+        {setupSteps && !isFailed && <SetupStatusTable statuses={setupSteps} />}
         {!!failedSoftware?.error && (
           <div className={`${baseClass}__failure-state`}>
             <RevealButton

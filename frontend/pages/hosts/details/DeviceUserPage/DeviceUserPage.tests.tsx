@@ -13,6 +13,7 @@ import {
 } from "interfaces/host";
 import { HostPlatform } from "interfaces/platform";
 import { IHostPolicy } from "interfaces/policy";
+import { SetupStepStatus, WindowsZeroTouchStatus } from "interfaces/setup";
 import PATHS from "router/paths";
 import deviceUserAPI, {
   IGetSetupExperienceStatusesResponse,
@@ -216,14 +217,18 @@ describe("Device User Page", () => {
       return user;
     };
 
-    const setupFailedInstall = ({
+    const setupInstall = ({
       platform,
       mdm,
       signInScreen,
+      stepStatus = "failure",
+      zeroTouchStatus,
     }: {
       platform: HostPlatform;
       mdm: Partial<IDUPDetails["global_config"]["mdm"]>;
       signInScreen: boolean;
+      stepStatus?: SetupStepStatus;
+      zeroTouchStatus?: WindowsZeroTouchStatus;
     }) => {
       const host = createMockHost() as IHostDevice;
       host.platform = platform;
@@ -252,11 +257,12 @@ describe("Device User Page", () => {
               {
                 type: "software_installer",
                 name: "step 1",
-                status: "failure",
+                status: stepStatus,
                 error: "error message",
               },
             ],
             scripts: [],
+            zero_touch_status: zeroTouchStatus,
           },
         },
         {
@@ -626,12 +632,40 @@ describe("Device User Page", () => {
     ])(
       "renders $title for a failed install on $platform with $mdm, sign-in screen $signInScreen",
       async ({ platform, mdm, signInScreen, title, shows, hides }) => {
-        await setupFailedInstall({ platform, mdm, signInScreen });
+        await setupInstall({ platform, mdm, signInScreen });
 
         await waitFor(() => {
           expect(screen.getByText(title)).toBeInTheDocument();
         });
         expect(screen.getByText(shows)).toBeInTheDocument();
+        expect(screen.queryByText(hides)).toBeNull();
+      }
+    );
+    it.each([
+      {
+        signInScreen: true,
+        title: SETUP_FAILED_MATCHER,
+        hides: CONFIG_COMPLETE_MATCHER,
+      },
+      {
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        hides: SETUP_FAILED_MATCHER,
+      },
+    ])(
+      "renders $title on Windows when zero-touch setup failed with no failed step, sign-in screen $signInScreen",
+      async ({ signInScreen, title, hides }) => {
+        await setupInstall({
+          platform: "windows",
+          mdm: { windows_require_all_software: true },
+          signInScreen,
+          stepStatus: "success",
+          zeroTouchStatus: "failed",
+        });
+
+        await waitFor(() => {
+          expect(screen.getByText(title)).toBeInTheDocument();
+        });
         expect(screen.queryByText(hides)).toBeNull();
       }
     );
