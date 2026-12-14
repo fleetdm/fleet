@@ -472,13 +472,12 @@ reports:
 		require.NoError(t, err)
 		return appConfig.AIProvider
 	}
-	anthropic := fleet.AIProviderSettings{Provider: "anthropic", Models: fleet.AIProviderModels{Low: "claude-low", High: "claude-high"}}
+	anthropic := fleet.AIProviderSettings{Provider: "anthropic", LowModel: "claude-low", HighModel: "claude-high"}
 	const aiProviderYAML = `  ai_provider:
     provider: anthropic
     api_key: $AI_PROVIDER_API_KEY
-    models:
-      low: claude-low
-      high: claude-high`
+    low_model: claude-low
+    high_model: claude-high`
 
 	// A dry run with a bad key fails without saving.
 	writeGlobal(aiProviderYAML)
@@ -502,11 +501,11 @@ reports:
 	writeGlobal("")
 	out, err := gitops("--dry-run")
 	require.NoError(t, err)
-	require.Contains(t, out, "would've set org_settings.ai_provider to defaults because not defined in YAML: api_key, models.high, models.low, provider")
+	require.Contains(t, out, "would've set org_settings.ai_provider to defaults because not defined in YAML: api_key, high_model, low_model, provider")
 	require.Equal(t, anthropic, storedProvider())
 	out, err = gitops()
 	require.NoError(t, err)
-	require.Contains(t, out, "set org_settings.ai_provider to defaults because not defined in YAML: api_key, models.high, models.low, provider")
+	require.Contains(t, out, "set org_settings.ai_provider to defaults because not defined in YAML: api_key, high_model, low_model, provider")
 	require.Equal(t, fleet.AIProviderSettings{}, storedProvider())
 	_, err = s.DS.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{fleet.MDMAssetAIProviderAPIKey}, nil)
 	require.True(t, fleet.IsNotFound(err))

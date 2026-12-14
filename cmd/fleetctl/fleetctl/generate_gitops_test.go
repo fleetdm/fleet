@@ -1955,7 +1955,7 @@ func TestGenerateOrgSettingsAIProvider(t *testing.T) {
 	appConfig.AIProvider = fleet.AIProviderSettings{
 		Provider: fleet.AIProviderOpenAI,
 		APIKey:   fleet.MaskedPassword,
-		Models:   fleet.AIProviderModels{Low: "gpt-low", High: "gpt-high"},
+		LowModel: "gpt-low", HighModel: "gpt-high",
 	}
 
 	// The key never comes back from the API, so even --insecure writes a placeholder.
@@ -1979,7 +1979,8 @@ func TestGenerateOrgSettingsAIProvider(t *testing.T) {
 	aiProvider, ok := orgSettings["ai_provider"].(map[string]any)
 	require.True(t, ok, "ai_provider must be emitted under org_settings")
 	assert.Equal(t, "openai", aiProvider["provider"])
-	assert.Equal(t, map[string]any{"low": "gpt-low", "high": "gpt-high"}, aiProvider["models"])
+	assert.Equal(t, "gpt-low", aiProvider["low_model"])
+	assert.Equal(t, "gpt-high", aiProvider["high_model"])
 	key, ok := aiProvider["api_key"].(string)
 	require.True(t, ok)
 	assert.Contains(t, key, "GITOPS_COMMENT", "the key must be a TODO comment, not a value")

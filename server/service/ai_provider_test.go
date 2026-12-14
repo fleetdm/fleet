@@ -45,7 +45,7 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 	)
 	anthropic := fleet.AIProviderSettings{
 		Provider: fleet.AIProviderAnthropic,
-		Models:   fleet.AIProviderModels{Low: "claude-low", High: "claude-high"},
+		LowModel: "claude-low", HighModel: "claude-high",
 	}
 	errUndecryptable := fmt.Errorf("decrypting: %w", fleet.ErrMDMConfigAssetUndecryptable)
 
@@ -81,68 +81,68 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 	}{
 		{
 			name: "configure saves the key encrypted and checks it",
-			body: fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"models":{"low":"claude-low","high":"claude-high"}}}`, newKey),
+			body: fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"low_model":"claude-low","high_model":"claude-high"}}`, newKey),
 			want: want{checkedKey: newKey, insertedKey: newKey, activity: fleet.ActivityTypeChangedAIProvider{Provider: "anthropic"}, saved: &anthropic},
 		},
 		{
 			name:       "configure with generative AI turned off",
 			aiDisabled: true,
-			body:       fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"models":{"low":"claude-low","high":"claude-high"}}}`, newKey),
+			body:       fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"low_model":"claude-low","high_model":"claude-high"}}`, newKey),
 			want:       want{checkedKey: newKey, insertedKey: newKey, activity: fleet.ActivityTypeChangedAIProvider{Provider: "anthropic"}, saved: &anthropic},
 		},
 		{
 			name: "unknown provider",
-			body: fmt.Sprintf(`{"ai_provider":{"provider":"gemini","api_key":%q,"models":{"low":"a","high":"b"}}}`, newKey),
+			body: fmt.Sprintf(`{"ai_provider":{"provider":"gemini","api_key":%q,"low_model":"a","high_model":"b"}}`, newKey),
 			want: want{errs: map[string]string{"ai_provider.provider": aiProviderReasonInvalidName}},
 		},
 		{
 			name: "missing models",
 			body: fmt.Sprintf(`{"ai_provider":{"provider":"openai","api_key":%q}}`, newKey),
 			want: want{errs: map[string]string{
-				"ai_provider.models.low":  aiProviderReasonModelRequired,
-				"ai_provider.models.high": aiProviderReasonModelRequired,
+				"ai_provider.low_model":  aiProviderReasonModelRequired,
+				"ai_provider.high_model": aiProviderReasonModelRequired,
 			}},
 		},
 		{
 			name:   "missing key with none stored",
 			stored: storedState{keyErr: newNotFoundError()},
-			body:   `{"ai_provider":{"provider":"anthropic","models":{"low":"claude-low","high":"claude-high"}}}`,
+			body:   `{"ai_provider":{"provider":"anthropic","low_model":"claude-low","high_model":"claude-high"}}`,
 			want:   want{errs: map[string]string{"ai_provider.api_key": aiProviderReasonKeyRequired}},
 		},
 		{
 			name:   "masked key with none stored",
 			stored: storedState{keyErr: newNotFoundError()},
-			body:   fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"models":{"low":"claude-low","high":"claude-high"}}}`, fleet.MaskedPassword),
+			body:   fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"low_model":"claude-low","high_model":"claude-high"}}`, fleet.MaskedPassword),
 			want:   want{errs: map[string]string{"ai_provider.api_key": aiProviderReasonKeyRequired}},
 		},
 		{
 			name:   "masked key with a changed provider",
 			stored: storedState{settings: anthropic},
-			body:   fmt.Sprintf(`{"ai_provider":{"provider":"openai","api_key":%q,"models":{"low":"gpt-low","high":"gpt-high"}}}`, fleet.MaskedPassword),
+			body:   fmt.Sprintf(`{"ai_provider":{"provider":"openai","api_key":%q,"low_model":"gpt-low","high_model":"gpt-high"}}`, fleet.MaskedPassword),
 			want:   want{errs: map[string]string{"ai_provider.api_key": aiProviderReasonKeyRequired}},
 		},
 		{
 			name:   "gitops run without a key",
 			stored: storedState{settings: anthropic},
 			gitOps: true,
-			body:   `{"ai_provider":{"provider":"anthropic","api_key":"","models":{"low":"claude-low","high":"claude-high"}}}`,
+			body:   `{"ai_provider":{"provider":"anthropic","api_key":"","low_model":"claude-low","high_model":"claude-high"}}`,
 			want:   want{errs: map[string]string{"ai_provider.api_key": aiProviderReasonKeyRequired}},
 		},
 		{
 			name:   "one model keeps the stored key",
 			stored: storedState{settings: anthropic},
-			body:   `{"ai_provider":{"models":{"high":"claude-higher"}}}`,
+			body:   `{"ai_provider":{"high_model":"claude-higher"}}`,
 			want: want{
 				checkedKey: storedKey,
 				activity:   fleet.ActivityTypeEditedCustomAIProvider{Provider: "anthropic"},
-				saved:      &fleet.AIProviderSettings{Provider: "anthropic", Models: fleet.AIProviderModels{Low: "claude-low", High: "claude-higher"}},
+				saved:      &fleet.AIProviderSettings{Provider: "anthropic", LowModel: "claude-low", HighModel: "claude-higher"},
 			},
 		},
 		{
 			name:   "emptied model",
 			stored: storedState{settings: anthropic},
-			body:   `{"ai_provider":{"models":{"high":""}}}`,
-			want:   want{errs: map[string]string{"ai_provider.models.high": aiProviderReasonModelRequired}},
+			body:   `{"ai_provider":{"high_model":""}}`,
+			want:   want{errs: map[string]string{"ai_provider.high_model": aiProviderReasonModelRequired}},
 		},
 		{
 			name:   "null ai_provider",
@@ -153,17 +153,17 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 		{
 			name:   "a trailing null ai_provider doesn't hide an invalid one",
 			stored: storedState{settings: anthropic},
-			body:   fmt.Sprintf(`{"ai_provider":{"provider":"gemini","api_key":%q,"models":{"low":"a","high":"b"}},"ai_provider":null}`, newKey),
+			body:   fmt.Sprintf(`{"ai_provider":{"provider":"gemini","api_key":%q,"low_model":"a","high_model":"b"},"ai_provider":null}`, newKey),
 			want:   want{errs: map[string]string{"ai_provider.provider": aiProviderReasonInvalidName}},
 		},
 		{
 			name:   "a trailing null ai_provider doesn't hide a model change",
 			stored: storedState{settings: anthropic},
-			body:   `{"ai_provider":{"models":{"high":"claude-higher"}},"ai_provider":null}`,
+			body:   `{"ai_provider":{"high_model":"claude-higher"},"ai_provider":null}`,
 			want: want{
 				checkedKey: storedKey,
 				activity:   fleet.ActivityTypeEditedCustomAIProvider{Provider: "anthropic"},
-				saved:      &fleet.AIProviderSettings{Provider: "anthropic", Models: fleet.AIProviderModels{Low: "claude-low", High: "claude-higher"}},
+				saved:      &fleet.AIProviderSettings{Provider: "anthropic", LowModel: "claude-low", HighModel: "claude-higher"},
 			},
 		},
 		{
@@ -175,14 +175,14 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 		{
 			name:   "resending the stored key is no change",
 			stored: storedState{settings: anthropic},
-			body:   fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"models":{"low":"claude-low","high":"claude-high"}}}`, storedKey),
+			body:   fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"low_model":"claude-low","high_model":"claude-high"}}`, storedKey),
 			want:   want{saved: &anthropic},
 		},
 		{
 			name:   "unchanged gitops run",
 			stored: storedState{settings: anthropic},
 			gitOps: true,
-			body:   fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"models":{"low":"claude-low","high":"claude-high"}}}`, storedKey),
+			body:   fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"low_model":"claude-low","high_model":"claude-high"}}`, storedKey),
 			want:   want{saved: &anthropic},
 		},
 		{
@@ -194,7 +194,7 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 		{
 			name:   "undecryptable stored key needs a new one",
 			stored: storedState{settings: anthropic, keyErr: errUndecryptable},
-			body:   `{"ai_provider":{"models":{"high":"claude-higher"}}}`,
+			body:   `{"ai_provider":{"high_model":"claude-higher"}}`,
 			want:   want{errs: map[string]string{"ai_provider.api_key": aiProviderReasonKeyRequired}},
 		},
 		{
@@ -206,13 +206,13 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 		{
 			name:   "stored key read failure",
 			stored: storedState{settings: anthropic, keyErr: errors.New("connection refused")},
-			body:   `{"ai_provider":{"models":{"high":"claude-higher"}}}`,
+			body:   `{"ai_provider":{"high_model":"claude-higher"}}`,
 			want:   want{errContains: "connection refused"},
 		},
 		{
 			name:      "new key without a server private key",
 			noPrivKey: true,
-			body:      fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"models":{"low":"claude-low","high":"claude-high"}}}`, newKey),
+			body:      fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"low_model":"claude-low","high_model":"claude-high"}}`, newKey),
 			want:      want{errs: map[string]string{"ai_provider.api_key": missingServerPrivateKeyMessage}},
 		},
 		{
@@ -238,7 +238,7 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 			name:     "dry run with a bad key",
 			dryRun:   true,
 			gitOps:   true,
-			body:     fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"models":{"low":"claude-low","high":"claude-high"}}}`, newKey),
+			body:     fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"low_model":"claude-low","high_model":"claude-high"}}`, newKey),
 			checkErr: &llm.Error{Category: llm.CategoryInvalidKey},
 			want:     want{checkedKey: newKey, errs: map[string]string{"ai_provider.api_key": aiProviderReasonInvalidKey}},
 		},
@@ -246,22 +246,22 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 			name:   "dry run with a good key",
 			dryRun: true,
 			gitOps: true,
-			body:   fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"models":{"low":"claude-low","high":"claude-high"}}}`, newKey),
+			body:   fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"low_model":"claude-low","high_model":"claude-high"}}`, newKey),
 			want:   want{checkedKey: newKey},
 		},
 		{
 			name:     "no credits still saves",
-			body:     fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"models":{"low":"claude-low","high":"claude-high"}}}`, newKey),
+			body:     fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"low_model":"claude-low","high_model":"claude-high"}}`, newKey),
 			checkErr: &llm.Error{Category: llm.CategoryNoCredits},
 			want:     want{checkedKey: newKey, insertedKey: newKey, activity: fleet.ActivityTypeChangedAIProvider{Provider: "anthropic"}, saved: &anthropic},
 		},
 		{
 			name:     "models the provider doesn't have, or that can't generate text",
-			body:     fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"models":{"low":"claude-low","high":"claude-high"}}}`, newKey),
+			body:     fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"low_model":"claude-low","high_model":"claude-high"}}`, newKey),
 			problems: map[string]llm.Category{"claude-low": llm.CategoryModelNotFound, "claude-high": llm.CategoryNotTextModel},
 			want: want{checkedKey: newKey, errs: map[string]string{
-				"ai_provider.models.low":  aiProviderReasonModelNotFound,
-				"ai_provider.models.high": aiProviderReasonNotTextModel,
+				"ai_provider.low_model":  aiProviderReasonModelNotFound,
+				"ai_provider.high_model": aiProviderReasonNotTextModel,
 			}},
 		},
 	}
@@ -285,7 +285,7 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 			want       want
 		}{
 			name:     "check fails with " + string(category),
-			body:     fmt.Sprintf(`{"ai_provider":{"provider":"openai","api_key":%q,"models":{"low":"gpt-low","high":"gpt-high"}}}`, newKey),
+			body:     fmt.Sprintf(`{"ai_provider":{"provider":"openai","api_key":%q,"low_model":"gpt-low","high_model":"gpt-high"}}`, newKey),
 			checkErr: &llm.Error{Category: category},
 			want:     want{checkedKey: newKey, errs: map[string]string{wantErr[0]: wantErr[1]}},
 		})

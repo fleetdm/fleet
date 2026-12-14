@@ -69,7 +69,7 @@ func TestIntegrationsAIProvider(t *testing.T) {
 	}
 
 	const key = "sk-ant-integration-key" //nolint:gosec // G101: test value, not a real credential
-	body := `{"ai_provider":{"provider":"anthropic","api_key":"` + key + `","models":{"low":"claude-low","high":"claude-high"}}}`
+	body := `{"ai_provider":{"provider":"anthropic","api_key":"` + key + `","low_model":"claude-low","high_model":"claude-high"}}`
 
 	// Only global admins can change it.
 	do("user1", http.MethodPatch, "/api/latest/fleet/config", body, http.StatusForbidden)
@@ -84,16 +84,16 @@ func TestIntegrationsAIProvider(t *testing.T) {
 	want := fleet.AIProviderSettings{
 		Provider: fleet.AIProviderAnthropic,
 		APIKey:   fleet.MaskedPassword,
-		Models:   fleet.AIProviderModels{Low: "claude-low", High: "claude-high"},
+		LowModel: "claude-low", HighModel: "claude-high",
 	}
 	for _, user := range []string{"admin1", "user1", "user2"} {
 		require.Equal(t, want, getAIProvider(user), user)
 	}
 
 	// The stored key is decrypted for a check of a changed model.
-	do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"models":{"high":"claude-higher"}}}`, http.StatusOK)
+	do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"high_model":"claude-higher"}}`, http.StatusOK)
 	require.Equal(t, []string{key, key}, checkedKeys)
-	require.Equal(t, "claude-higher", getAIProvider("admin1").Models.High)
+	require.Equal(t, "claude-higher", getAIProvider("admin1").HighModel)
 
 	// A failed check is a 422 on the contract's field.
 	client.err = &llm.Error{Category: llm.CategoryInvalidKey}
@@ -106,7 +106,7 @@ func TestIntegrationsAIProvider(t *testing.T) {
 		_, err := q.ExecContext(t.Context(), "UPDATE mdm_config_assets SET value = RANDOM_BYTES(64) WHERE name = ? AND deleted_at IS NULL", fleet.MDMAssetAIProviderAPIKey)
 		return err
 	})
-	resp = do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"models":{"high":"claude-high"}}}`, http.StatusUnprocessableEntity)
+	resp = do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"high_model":"claude-high"}}`, http.StatusUnprocessableEntity)
 	require.Equal(t, map[string]string{"ai_provider.api_key": aiProviderReasonKeyRequired}, validationErrors(t, resp))
 	const newKey = "sk-ant-integration-key-2" //nolint:gosec // G101: test value, not a real credential
 	do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"api_key":"`+newKey+`"}}`, http.StatusOK)
@@ -117,13 +117,13 @@ func TestIntegrationsAIProvider(t *testing.T) {
 		return checkedKeys[len(checkedKeys)-1]
 	}
 	require.Equal(t, newKey, lastCheckedKey())
-	do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"models":{"high":"claude-high"}}}`, http.StatusOK)
+	do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"high_model":"claude-high"}}`, http.StatusOK)
 	require.Equal(t, newKey, lastCheckedKey(), "the new key is stored and readable")
 
 	// Clearing removes the key, so setting the provider again needs a new one.
 	do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"provider":""}}`, http.StatusOK)
 	require.Equal(t, fleet.AIProviderSettings{}, getAIProvider("admin1"))
-	resp = do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"provider":"anthropic","models":{"low":"claude-low","high":"claude-high"}}}`, http.StatusUnprocessableEntity)
+	resp = do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"provider":"anthropic","low_model":"claude-low","high_model":"claude-high"}}`, http.StatusUnprocessableEntity)
 	require.Equal(t, map[string]string{"ai_provider.api_key": aiProviderReasonKeyRequired}, validationErrors(t, resp))
 
 	var activitiesResp struct {

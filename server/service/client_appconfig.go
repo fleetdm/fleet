@@ -306,7 +306,7 @@ func gitOpsOrgSettingsDefaults() (map[string]any, error) {
 		"webhook_settings":         cfg.WebhookSettings,
 		"org_info":                 map[string]any{"contact_url": fleet.DefaultOrgInfoContactURL},
 		"gitops":                   map[string]any{"gitops_mode_enabled": false, "repository_url": ""},
-		"ai_provider":              map[string]any{"provider": "", "api_key": "", "models": map[string]any{"low": "", "high": ""}},
+		"ai_provider":              map[string]any{"provider": "", "api_key": "", "low_model": "", "high_model": ""},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("marshal org_settings defaults: %w", err)

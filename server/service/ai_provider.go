@@ -54,13 +54,14 @@ type aiProviderUpdate struct {
 func newAIProviderUpdate(old fleet.AIProviderSettings, merged *fleet.AIProviderSettings, inRequest, gitOps bool) *aiProviderUpdate {
 	// A change counts too: with ai_provider twice, the decode merges the first while the payload check sees only the
 	// last, which can be null.
-	changedByRequest := merged.APIKey != "" || merged.Provider != old.Provider || merged.Models != old.Models
+	changedByRequest := merged.APIKey != "" || merged.Provider != old.Provider || merged.LowModel != old.LowModel ||
+		merged.HighModel != old.HighModel
 	update := &aiProviderUpdate{old: old, gitOps: gitOps, inRequest: gitOps || inRequest || changedByRequest}
 	update.newKey = merged.APIKey
 	update.newKeyProvided = update.newKey != "" && update.newKey != fleet.MaskedPassword
 	merged.APIKey = ""
 	if !merged.Configured() {
-		merged.Models = fleet.AIProviderModels{}
+		merged.LowModel, merged.HighModel = "", ""
 	}
 	update.merged = *merged
 	return update
@@ -84,11 +85,11 @@ func (u *aiProviderUpdate) validate(ctx context.Context, svc *Service, invalid *
 		return nil
 	}
 
-	if merged.Models.Low == "" {
-		invalid.Append("ai_provider.models.low", aiProviderReasonModelRequired)
+	if merged.LowModel == "" {
+		invalid.Append("ai_provider.low_model", aiProviderReasonModelRequired)
 	}
-	if merged.Models.High == "" {
-		invalid.Append("ai_provider.models.high", aiProviderReasonModelRequired)
+	if merged.HighModel == "" {
+		invalid.Append("ai_provider.high_model", aiProviderReasonModelRequired)
 	}
 	if u.newKeyProvided && svc.config.Server.PrivateKey == "" {
 		invalid.Append("ai_provider.api_key", missingServerPrivateKeyMessage)
@@ -110,7 +111,7 @@ func (u *aiProviderUpdate) validate(ctx context.Context, svc *Service, invalid *
 
 	// GitOps sends the key on every run, so a key the same as the stored one is no change.
 	u.keyChanged = u.newKeyProvided && u.newKey != u.storedKey
-	u.changed = providerChanged || u.keyChanged || merged.Models != u.old.Models
+	u.changed = providerChanged || u.keyChanged || merged.LowModel != u.old.LowModel || merged.HighModel != u.old.HighModel
 	return nil
 }
 
@@ -132,8 +133,7 @@ func (u *aiProviderUpdate) check(ctx context.Context, svc *Service) error {
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, aiProviderCheckTimeout)
 	defer cancel()
-	models := u.merged.Models
-	problems, err := client.CheckSettings(checkCtx, models.Low, models.High)
+	problems, err := client.CheckSettings(checkCtx, u.merged.LowModel, u.merged.HighModel)
 	if err != nil {
 		llmErr, ok := errors.AsType[*llm.Error](err)
 		if !ok {
@@ -156,7 +156,7 @@ func (u *aiProviderUpdate) check(ctx context.Context, svc *Service) error {
 		}
 		return ctxerr.Wrap(ctx, invalid)
 	}
-	for field, model := range map[string]string{"ai_provider.models.low": models.Low, "ai_provider.models.high": models.High} {
+	for field, model := range map[string]string{"ai_provider.low_model": u.merged.LowModel, "ai_provider.high_model": u.merged.HighModel} {
 		switch problems[model] {
 		case llm.CategoryModelNotFound:
 			invalid.Append(field, aiProviderReasonModelNotFound)
@@ -206,8 +206,8 @@ func (u *aiProviderUpdate) newActivity(ctx context.Context, svc *Service) error 
 	return nil
 }
 
-// aiProviderInPayload is whether the request has ai_provider.  The decoded settings can't tell: {"models": {"high":
-// ""}} decodes to the zero value.
+// aiProviderInPayload is whether the request has ai_provider.  The decoded settings can't tell: {"high_model": ""}
+// decodes to the zero value.
 func aiProviderInPayload(p []byte) bool {
 	var view struct {
 		AIProvider json.RawMessage `json:"ai_provider"`

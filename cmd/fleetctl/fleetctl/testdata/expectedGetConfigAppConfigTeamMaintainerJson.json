@@ -26,10 +26,8 @@
     "ai_provider": {
       "provider": "",
       "api_key": "",
-      "models": {
-        "low": "",
-        "high": ""
-      }
+      "low_model": "",
+      "high_model": ""
     },
     "activity_expiry_settings": {
       "activity_expiry_enabled": false,
