@@ -972,6 +972,7 @@ import Retcon from "./png/Retcon.png";
 import Retroarch from "./png/Retroarch.png";
 import Retrobatch from "./png/Retrobatch.png";
 import Rewritebar from "./png/Rewritebar.png";
+import Rex from "./png/Rex.png";
 import Rider from "./png/Rider.png";
 import Rightfont from "./png/Rightfont.png";
 import Rive from "./png/Rive.png";
@@ -2326,6 +2327,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   retroarch: Retroarch,
   retrobatch: Retrobatch,
   rewritebar: Rewritebar,
+  rex: Rex,
   rider: Rider,
   rightfont: Rightfont,
   rive: Rive,

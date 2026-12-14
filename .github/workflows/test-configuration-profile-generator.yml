@@ -24,6 +24,23 @@ on:
       - "website/.mocharc.json"
       - "pkg/profilegenerator/**"
       - "cmd/profile-generator/**"
+  # Evaluates a provider's models with CI's API keys, such as for the quarterly BYO AI eval.  Runs only the Go eval.
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: "AI provider"
+        type: choice
+        options: [anthropic, openai]
+        default: anthropic
+      low:
+        description: "Low model, for lookups and naming.  Leave both models empty to evaluate fleetdm.com's tuned models (Anthropic only)."
+        type: string
+      high:
+        description: "High model, for the Apple router and every generation"
+        type: string
+      latency_budget:
+        description: "How long a generation may take, like 9.5s.  Leave empty for 9.5s with models, or 10s for the tuned models."
+        type: string
 
 # This allows a subsequently queued workflow run to interrupt previous runs
 concurrency:
@@ -44,6 +61,7 @@ env:
 jobs:
   # Each run makes hundreds of real model calls, so each generator is only evaluated when its own files change.
   changes:
+    if: github.event_name == 'pull_request'
     permissions:
       contents: read
     name: Find which generator changed
@@ -157,3 +175,72 @@ jobs:
       - run: go run ./cmd/profile-generator eval
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_TOKEN_FOR_PROFILE_GENERATOR_TESTS }}
+
+  # Beside the Anthropic suites, since OpenAI has its own API key.  Evaluates the OpenAI models BYO AI recommends.
+  go-openai:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    permissions:
+      contents: read
+    name: Test profile generator (Go, OpenAI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Go
+        uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version-file: 'go.mod'
+
+      - run: go run ./cmd/profile-generator eval --provider openai --low gpt-6-luna --high gpt-6.2-sol
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_TOKEN_FOR_PROFILE_GENERATOR_TESTS }}
+
+  manual:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    name: Evaluate ${{ inputs.provider }} models (Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Go
+        uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version-file: 'go.mod'
+
+      - env:
+          PROVIDER: ${{ inputs.provider }}
+          LOW: ${{ inputs.low }}
+          HIGH: ${{ inputs.high }}
+          LATENCY_BUDGET: ${{ inputs.latency_budget }}
+          ANTHROPIC_API_KEY: ${{ inputs.provider == 'anthropic' && secrets.ANTHROPIC_TOKEN_FOR_PROFILE_GENERATOR_TESTS || '' }}
+          OPENAI_API_KEY: ${{ inputs.provider == 'openai' && secrets.OPENAI_TOKEN_FOR_PROFILE_GENERATOR_TESTS || '' }}
+        run: |
+          args=(eval --provider "$PROVIDER")
+          if [[ -n "$LOW" || -n "$HIGH" ]]; then
+            args+=(--low "$LOW" --high "$HIGH")
+          fi
+          if [[ -n "$LATENCY_BUDGET" ]]; then
+            args+=(--latency-budget "$LATENCY_BUDGET")
+          fi
+          go run ./cmd/profile-generator "${args[@]}"

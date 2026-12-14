@@ -1472,13 +1472,15 @@ func (ds *Datastore) applyHostFilters(
 	}
 
 	if opt.AppStoreAppVersionIDFilter != nil && opt.SoftwareStatusFilter == nil {
-		versionExists := "EXISTS (SELECT 1 FROM host_vpp_software_installs hvsi WHERE hvsi.host_id = h.id AND hvsi.vpp_app_team_id = ?)"
+		// Microsoft Store installs are in host_software_installs.
+		versionExists := `(EXISTS (SELECT 1 FROM host_vpp_software_installs hvsi WHERE hvsi.host_id = h.id AND hvsi.vpp_app_team_id = ?)
+			OR EXISTS (SELECT 1 FROM host_software_installs hsi WHERE hsi.vpp_app_team_id = ? AND hsi.host_id = h.id))`
 		if softwareFilter == "TRUE" {
 			softwareFilter = versionExists
 		} else {
 			softwareFilter = fmt.Sprintf("(%s) AND %s", softwareFilter, versionExists)
 		}
-		whereParams = append(whereParams, *opt.AppStoreAppVersionIDFilter)
+		whereParams = append(whereParams, *opt.AppStoreAppVersionIDFilter, *opt.AppStoreAppVersionIDFilter)
 	}
 
 	failingPoliciesJoin := ""
@@ -2876,6 +2878,15 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			// A Windows one-time secret carries a fleet only when it brings back a deleted host. A pending Autopilot host it claims
 			// was re-created in the default fleet, so it moves to the secret's.
 			if enrollConfig.OneTimeEnrollSecretID != nil && teamID != nil && enrolledHostInfo.PendingAutopilot {
+				affected, err := cancelStoreAppInstallsOnTeamChangeDB(ctx, tx, []uint{enrolledHostInfo.ID}, teamID)
+				if err != nil {
+					return ctxerr.Wrap(ctx, err, "orbit enroll error canceling Microsoft Store app installs of the previous fleet")
+				}
+				if len(affected) > 0 {
+					if _, err := ds.activateNextUpcomingActivity(ctx, tx, enrolledHostInfo.ID, ""); err != nil {
+						return ctxerr.Wrap(ctx, err, "orbit enroll error activating next activity")
+					}
+				}
 				if _, err := tx.ExecContext(ctx, `UPDATE hosts SET team_id = ? WHERE id = ?`, teamID, enrolledHostInfo.ID); err != nil {
 					return ctxerr.Wrap(ctx, err, "orbit enroll error moving pending autopilot host to the secret's fleet")
 				}
@@ -4249,8 +4260,13 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 			end = len(hostIDs)
 		}
 		hostIDsBatch := hostIDs[start:end]
+		var batchAffectedHostIDs []uint
 		err := ds.withRetryTxx(
 			ctx, func(tx sqlx.ExtContext) error {
+				var err error
+				if batchAffectedHostIDs, err = cancelStoreAppInstallsOnTeamChangeDB(ctx, tx, hostIDsBatch, teamID); err != nil {
+					return ctxerr.Wrap(ctx, err, "AddHostsToTeam cancel Microsoft Store app installs")
+				}
 				if err := cleanupPolicyMembershipOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete policy membership")
 				}
@@ -4295,6 +4311,12 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 		)
 		if err != nil {
 			return err
+		}
+		// Activate per committed batch so a later batch's failure can't strand hosts whose queue was already canceled.
+		// The transfer is committed, so an activation failure is logged rather than returned; returning it would make
+		// the caller skip post-transfer reconciliation.
+		if _, err := ds.activateNextUpcomingActivityForBatchOfHosts(ctx, batchAffectedHostIDs); err != nil {
+			ds.logger.ErrorContext(ctx, "AddHostsToTeam activate next activities", "err", err)
 		}
 	}
 	return nil
@@ -7125,17 +7147,9 @@ func (ds *Datastore) UpdateHost(ctx context.Context, host *fleet.Host) error {
 func (ds *Datastore) OSVersion(ctx context.Context, osVersionID uint, teamFilter *fleet.TeamFilter) (
 	*fleet.OSVersion, *time.Time, error,
 ) {
-	jsonValue, updatedAt, err := ds.executeOSVersionQuery(ctx, teamFilter)
+	counts, updatedAt, err := ds.executeOSVersionQuery(ctx, teamFilter)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil, notFound("OSVersion")
-		}
 		return nil, nil, err
-	}
-
-	counts, err := ds.unmarshalOSVersions(jsonValue)
-	if err != nil {
-		return nil, nil, ctxerr.Wrap(ctx, err)
 	}
 
 	// filter by os version id
@@ -7180,7 +7194,7 @@ func (ds *Datastore) OSVersions(
 		return nil, errors.New("invalid usage: cannot filter by version without name")
 	}
 
-	jsonValue, updatedAt, err := ds.executeOSVersionQuery(ctx, teamFilter)
+	counts, updatedAt, err := ds.executeOSVersionQuery(ctx, teamFilter)
 	if err != nil {
 		return nil, err
 	}
@@ -7188,11 +7202,6 @@ func (ds *Datastore) OSVersions(
 	res := &fleet.OSVersions{
 		CountsUpdatedAt: updatedAt,
 		OSVersions:      []fleet.OSVersion{},
-	}
-
-	counts, err := ds.unmarshalOSVersions(jsonValue)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err)
 	}
 
 	// filter by platform, name, and version
@@ -7238,8 +7247,10 @@ func (ds *Datastore) OSVersions(
 	return res, nil
 }
 
+// executeOSVersionQuery returns the stored OS version counts the filter allows, along with when the
+// oldest of them was updated.
 func (ds *Datastore) executeOSVersionQuery(ctx context.Context, teamFilter *fleet.TeamFilter) (
-	*json.RawMessage, time.Time, error,
+	[]fleet.OSVersion, time.Time, error,
 ) {
 	query := `
     SELECT
@@ -7263,19 +7274,31 @@ func (ds *Datastore) executeOSVersionQuery(ctx context.Context, teamFilter *flee
 		query += " AND id = ? AND global_stats = ?"
 		args = append(args, 0, true)
 	}
-	var row struct {
+	// A user with several teams and no global role matches one row per team.
+	var rows []struct {
 		JSONValue *json.RawMessage `db:"json_value"`
 		UpdatedAt time.Time        `db:"updated_at"`
 	}
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &row, query, args...)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, time.Time{}, ctxerr.Wrap(ctx, notFound("OSVersion"))
-		}
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &rows, query, args...); err != nil {
 		return nil, time.Time{}, err
 	}
+	if len(rows) == 0 {
+		return nil, time.Time{}, ctxerr.Wrap(ctx, notFound("OSVersion"))
+	}
 
-	return row.JSONValue, row.UpdatedAt, nil
+	var counts []fleet.OSVersion
+	updatedAt := rows[0].UpdatedAt
+	for _, row := range rows {
+		versions, err := ds.unmarshalOSVersions(row.JSONValue)
+		if err != nil {
+			return nil, time.Time{}, ctxerr.Wrap(ctx, err)
+		}
+		counts = append(counts, versions...)
+		if row.UpdatedAt.Before(updatedAt) {
+			updatedAt = row.UpdatedAt
+		}
+	}
+	return counts, updatedAt, nil
 }
 
 // storedOSVersion is an OS version entry as aggregated_stats stores it. Its keys are not the API's, so rows written

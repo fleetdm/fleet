@@ -1639,6 +1639,31 @@ CREATE TABLE `host_scd_data` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `host_scd_refs` (
+  `dataset` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `entity_id` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `valid_from` datetime NOT NULL,
+  `valid_to` datetime NOT NULL DEFAULT '9999-12-31 00:00:00',
+  `set_key` binary(32) NOT NULL,
+  PRIMARY KEY (`dataset`,`entity_id`,`valid_from`),
+  KEY `idx_valid_to_dataset` (`valid_to`,`dataset`,`entity_id`),
+  KEY `idx_dataset_set_key` (`dataset`,`set_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `host_scd_sets` (
+  `dataset` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `set_key` binary(32) NOT NULL,
+  `host_bitmap` mediumblob NOT NULL,
+  `encoding_type` tinyint NOT NULL DEFAULT '1',
+  `referenced_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`dataset`,`set_key`),
+  KEY `idx_referenced_at` (`referenced_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `host_scim_user` (
   `host_id` int unsigned NOT NULL,
   `scim_user_id` int unsigned NOT NULL,
@@ -1756,6 +1781,7 @@ CREATE TABLE `host_software_installs` (
   `attempt_number` int DEFAULT NULL,
   `patch_when_closed` tinyint unsigned NOT NULL DEFAULT '0',
   `override_pre_install_query` tinyint(1) NOT NULL DEFAULT '0',
+  `vpp_app_team_id` int unsigned DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_host_software_installs_execution_id` (`execution_id`),
   KEY `fk_host_software_installs_user_id` (`user_id`),
@@ -1765,11 +1791,12 @@ CREATE TABLE `host_software_installs` (
   KEY `fk_host_software_installs_software_title_id` (`software_title_id`),
   KEY `idx_host_software_installs_host_policy` (`host_id`,`policy_id`),
   KEY `idx_host_software_installs_created_at` (`created_at`),
+  KEY `idx_host_software_installs_vpp_app_team_host` (`vpp_app_team_id`,`host_id`),
   CONSTRAINT `fk_host_software_installs_installer_id` FOREIGN KEY (`software_installer_id`) REFERENCES `software_installers` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_host_software_installs_software_title_id` FOREIGN KEY (`software_title_id`) REFERENCES `software_titles` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_host_software_installs_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
   CONSTRAINT `host_software_installs_ibfk_1` FOREIGN KEY (`policy_id`) REFERENCES `policies` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -3124,6 +3151,7 @@ CREATE TABLE `policies` (
   `needs_full_membership_cleanup` tinyint(1) NOT NULL DEFAULT '0',
   `needs_partial_membership_cleanup` tinyint(1) NOT NULL DEFAULT '0',
   `membership_cleanup_generation` int unsigned NOT NULL DEFAULT '0',
+  `partial_membership_cleanup_generation` int unsigned NOT NULL DEFAULT '0',
   `continuous_automations_enabled` tinyint(1) NOT NULL DEFAULT '0',
   `patch_when_closed` tinyint(1) NOT NULL DEFAULT '0',
   `resend_apple_profile_uuid` varchar(37) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -3612,15 +3640,17 @@ CREATE TABLE `software_install_upcoming_activities` (
   `software_title_id` int unsigned DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  `vpp_app_team_id` int unsigned DEFAULT NULL,
   PRIMARY KEY (`upcoming_activity_id`),
   KEY `fk_software_install_upcoming_activities_policy_id` (`policy_id`),
   KEY `fk_software_install_upcoming_activities_software_title_id` (`software_title_id`),
   KEY `fk_software_install_upcoming_activities_software_installer_id` (`software_installer_id`),
+  KEY `idx_siua_vpp_app_team_id` (`vpp_app_team_id`),
   CONSTRAINT `fk_software_install_upcoming_activities_policy_id` FOREIGN KEY (`policy_id`) REFERENCES `policies` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_software_install_upcoming_activities_software_installer_id` FOREIGN KEY (`software_installer_id`) REFERENCES `software_installers` (`id`) ON UPDATE CASCADE,
   CONSTRAINT `fk_software_install_upcoming_activities_software_title_id` FOREIGN KEY (`software_title_id`) REFERENCES `software_titles` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_software_install_upcoming_activities_upcoming_activity_id` FOREIGN KEY (`upcoming_activity_id`) REFERENCES `upcoming_activities` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -4019,14 +4049,24 @@ CREATE TABLE `vpp_apps_teams` (
   `start_time` char(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `end_time` char(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `configuration_updated_at` datetime(6) DEFAULT NULL,
+  `install_script_content_id` int unsigned DEFAULT NULL,
+  `uninstall_script_content_id` int unsigned DEFAULT NULL,
+  `post_install_script_content_id` int unsigned DEFAULT NULL,
+  `pre_install_query` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_global_or_team_id_adam_id_name` (`global_or_team_id`,`adam_id`,`platform`,`name`),
   KEY `team_id` (`team_id`),
   KEY `adam_id` (`adam_id`,`platform`),
   KEY `fk_vpp_apps_teams_vpp_token_id` (`vpp_token_id`),
+  KEY `fk_vpp_apps_teams_install_script` (`install_script_content_id`),
+  KEY `fk_vpp_apps_teams_uninstall_script` (`uninstall_script_content_id`),
+  KEY `fk_vpp_apps_teams_post_install_script` (`post_install_script_content_id`),
+  CONSTRAINT `fk_vpp_apps_teams_install_script` FOREIGN KEY (`install_script_content_id`) REFERENCES `script_contents` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_vpp_apps_teams_post_install_script` FOREIGN KEY (`post_install_script_content_id`) REFERENCES `script_contents` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_vpp_apps_teams_uninstall_script` FOREIGN KEY (`uninstall_script_content_id`) REFERENCES `script_contents` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `vpp_apps_teams_ibfk_2` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`) ON DELETE CASCADE,
   CONSTRAINT `vpp_apps_teams_ibfk_3` FOREIGN KEY (`adam_id`, `platform`) REFERENCES `vpp_apps` (`adam_id`, `platform`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
