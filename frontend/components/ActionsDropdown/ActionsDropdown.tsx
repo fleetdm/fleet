@@ -89,7 +89,6 @@ const CustomDropdownIndicator = (
       <Icon
         name="chevron-down"
         color={color}
-        size={variant === "secondary" ? "small" : undefined}
         className={`${baseClass}__icon`}
       />
     </components.DropdownIndicator>
@@ -292,7 +291,7 @@ const ActionsDropdown = ({
           color: COLORS["ui-fleet-black-75-over"],
         },
         ".actions-dropdown-select__indicator path": {
-          stroke: COLORS["ui-fleet-black-75-over"],
+          fill: COLORS["ui-fleet-black-75-over"],
         },
       },
       "&:active": {
@@ -301,7 +300,7 @@ const ActionsDropdown = ({
             ? COLORS["ui-fleet-black-10"] // Match secondary button active — see #35329
             : COLORS["ui-fleet-black-5"], // Match button hover
         ".actions-dropdown-select__indicator path": {
-          stroke: COLORS["ui-fleet-black-75-down"],
+          fill: COLORS["ui-fleet-black-75-down"],
         },
       },
       ...(state.menuIsOpen && {
@@ -468,6 +467,21 @@ const ActionsDropdown = ({
         isOptionDisabled={(option) => !!option.disabled}
         menuPlacement={menuPlacement ?? (insideTable ? "auto" : "bottom")}
         menuPortalTarget={insideTable ? document.body : undefined}
+        // react-select repositions a portaled menu on window scroll but not on
+        // nested scroll containers. Close it when any ancestor scrolls so the
+        // menu never strands over empty space.
+        closeMenuOnScroll={
+          insideTable
+            ? (e: Event) => {
+                const { target } = e;
+                return (
+                  target instanceof Element &&
+                  !!wrapperRef.current &&
+                  target.contains(wrapperRef.current)
+                );
+              }
+            : undefined
+        }
         {...{ variant }} // Allows CustomDropdownIndicator to be ui-fleet-black-75 for variant: "subdued"
       />
     </div>

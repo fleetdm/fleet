@@ -43,6 +43,7 @@ func TestVPP(t *testing.T) {
 		{"VPPTokenAppTeamAssociations", testVPPTokenAppTeamAssociations},
 		{"VPPTokenReassignTeamsToAllTeams", testVPPTokenReassignTeamsToAllTeams},
 		{"GetOrInsertSoftwareTitleForVPPApp", testGetOrInsertSoftwareTitleForVPPApp},
+		{"GetOrInsertSoftwareTitleForVPPAppMatchesPlatformSource", testGetOrInsertSoftwareTitleForVPPAppMatchesPlatformSource},
 		{"DeleteVPPAssignedToPolicy", testDeleteVPPAssignedToPolicy},
 		{"TestVPPTokenTeamAssignment", testVPPTokenTeamAssignment},
 		{"TestGetAllVPPApps", testGetAllVPPApps},
@@ -77,13 +78,20 @@ func TestVPP(t *testing.T) {
 		{"VPPInstallLinksAppStoreAppInstance", testVPPInstallLinksAppStoreAppInstance},
 		{"VPPInstallRecordsToken", testVPPInstallRecordsToken},
 		{"VPPTokenChoice", testVPPTokenChoice},
+		{"VPPInstallStatusOfMovedHosts", testVPPInstallStatusOfMovedHosts},
 		{"TwoAppStoreAppInstancesInOneFleet", testTwoAppStoreAppInstancesInOneFleet},
 		{"AppStoreAppVersionsStatusCountsOneVersionPerStatus", testAppStoreAppVersionsStatusCountsOneVersionPerStatus},
+		{"AppStoreAppVersionsStatusCountsAfterVersionDelete", testAppStoreAppVersionsStatusCountsAfterVersionDelete},
 		{"AppStoreAppVersionsEditAndDelete", testAppStoreAppVersionsEditAndDelete},
 		{"SetTeamVPPAppVersions", testSetTeamVPPAppVersions},
 		{"ListHostSoftwareAppStoreAppHostVersion", testListHostSoftwareAppStoreAppHostVersion},
 		{"AppStoreAppConfigurationResendHosts", testAppStoreAppConfigurationResendHosts},
 		{"PastActivityVPPInstallDisplayNameHonorsPlatform", testPastActivityVPPInstallDisplayNameHonorsPlatform},
+		{"MicrosoftStoreAppVersionScripts", testMicrosoftStoreAppVersionScripts},
+		{"MicrosoftStoreAppTitle", testMicrosoftStoreAppTitle},
+		{"MicrosoftStoreAppConflicts", testMicrosoftStoreAppConflicts},
+		{"AppStoreAppScriptsOnlyOnWindows", testAppStoreAppScriptsOnlyOnWindows},
+		{"SetTeamVPPAppsMicrosoftStore", testSetTeamVPPAppsMicrosoftStore},
 	}
 
 	for _, c := range cases {
@@ -130,7 +138,7 @@ func testVPPAppMetadata(t *testing.T, ds *Datastore) {
 	require.NotZero(t, meta.VPPAppsTeamsID)
 	meta.VPPAppsTeamsID = 0    // we don't care about the VPP app team PK for comparison purposes
 	meta.AddedAt = time.Time{} // we don't care about AddedAt here
-	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, Name: "vpp1", VPPAppID: vpp1, BundleIdentifier: "com.app.vpp1", SelfService: true, VPPTokenID: &vppTok.ID}, meta)
+	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, Name: "vpp1", VPPAppID: vpp1, BundleIdentifier: "com.app.vpp1", SelfService: true, VPPTokenID: &vppTok.ID, TitleID: titleID1, InstallDuringSetup: new(false)}, meta)
 
 	// Check that getting metadata in team context works for no team
 	_, err = ds.GetVPPAppMetadataByAdamIDPlatformTeamID(ctx, "foo", meta.Platform, nil)
@@ -160,7 +168,7 @@ func testVPPAppMetadata(t *testing.T, ds *Datastore) {
 	require.Equal(t, titleID1, title.SoftwareTitleID)
 	meta.VPPAppsTeamsID = 0
 	meta.AddedAt = time.Time{} // we don't care about AddedAt here
-	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp1", VPPAppID: vpp1, SelfService: true, BundleIdentifier: "com.app.vpp1"}, meta)
+	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp1", VPPAppID: vpp1, SelfService: true, BundleIdentifier: "com.app.vpp1", TitleID: titleID1, InstallDuringSetup: new(false)}, meta)
 
 	// get nonexistent title
 	_, err = ds.GetTitleInfoFromVPPAppsTeamsID(ctx, 0)
@@ -179,14 +187,14 @@ func testVPPAppMetadata(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	meta.VPPAppsTeamsID = 0
 	meta.AddedAt = time.Time{}
-	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp2", VPPAppID: vpp2, BundleIdentifier: "com.app.vpp2"}, meta)
+	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp2", VPPAppID: vpp2, BundleIdentifier: "com.app.vpp2", TitleID: titleID2, InstallDuringSetup: new(false)}, meta)
 
 	// get it for all teams
 	meta, err = ds.GetVPPAppMetadataByTeamAndTitleID(ctx, nil, titleID2)
 	require.NoError(t, err)
 	meta.VPPAppsTeamsID = 0
 	meta.AddedAt = time.Time{}
-	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp2", VPPAppID: vpp2, BundleIdentifier: "com.app.vpp2"}, meta)
+	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp2", VPPAppID: vpp2, BundleIdentifier: "com.app.vpp2", TitleID: titleID2, InstallDuringSetup: new(false)}, meta)
 
 	// try to add the same app again, fails
 	_, err = ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
@@ -200,7 +208,7 @@ func testVPPAppMetadata(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	meta.VPPAppsTeamsID = 0
 	meta.AddedAt = time.Time{}
-	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp2", VPPAppID: vpp2, SelfService: true, BundleIdentifier: "com.app.vpp2"}, meta)
+	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp2", VPPAppID: vpp2, SelfService: true, BundleIdentifier: "com.app.vpp2", TitleID: titleID2, InstallDuringSetup: new(false)}, meta)
 
 	// get it for team 2, does not exist
 	meta, err = ds.GetVPPAppMetadataByTeamAndTitleID(ctx, &team2.ID, titleID2)
@@ -220,12 +228,12 @@ func testVPPAppMetadata(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	meta.VPPAppsTeamsID = 0 // we don't care about the VPP app team PK
 	meta.AddedAt = time.Time{}
-	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp2", VPPAppID: vpp2, SelfService: true, BundleIdentifier: "com.app.vpp2"}, meta)
+	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp2", VPPAppID: vpp2, SelfService: true, BundleIdentifier: "com.app.vpp2", TitleID: titleID2, InstallDuringSetup: new(false)}, meta)
 	meta, err = ds.GetVPPAppMetadataByTeamAndTitleID(ctx, &team2.ID, titleID2)
 	require.NoError(t, err)
 	meta.VPPAppsTeamsID = 0
 	meta.AddedAt = time.Time{}
-	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp2", VPPAppID: vpp2, BundleIdentifier: "com.app.vpp2", SelfService: true}, meta)
+	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp2", VPPAppID: vpp2, BundleIdentifier: "com.app.vpp2", SelfService: true, TitleID: titleID2, InstallDuringSetup: new(false)}, meta)
 
 	// create another no-team app
 	va3, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
@@ -246,7 +254,7 @@ func testVPPAppMetadata(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	meta.VPPAppsTeamsID = 0
 	meta.AddedAt = time.Time{}
-	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp3", VPPAppID: vpp3, BundleIdentifier: "com.app.vpp3"}, meta)
+	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp3", VPPAppID: vpp3, BundleIdentifier: "com.app.vpp3", TitleID: titleID3, InstallDuringSetup: new(false)}, meta)
 
 	// delete vpp1
 	err = ds.DeleteVPPAppFromTeam(ctx, nil, vpp1, nil)
@@ -260,7 +268,7 @@ func testVPPAppMetadata(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	meta.VPPAppsTeamsID = 0 // we don't care about the VPP app team PK
 	meta.AddedAt = time.Time{}
-	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp3", VPPAppID: vpp3, BundleIdentifier: "com.app.vpp3"}, meta)
+	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp3", VPPAppID: vpp3, BundleIdentifier: "com.app.vpp3", TitleID: titleID3, InstallDuringSetup: new(false)}, meta)
 
 	// delete vpp2 for team1
 	err = ds.DeleteVPPAppFromTeam(ctx, &team1.ID, vpp2, nil)
@@ -275,7 +283,7 @@ func testVPPAppMetadata(t *testing.T, ds *Datastore) {
 	expectedVPPAppsTeamsID := meta.VPPAppsTeamsID
 	meta.VPPAppsTeamsID = 0 // we don't care about the VPP app team PK
 	meta.AddedAt = time.Time{}
-	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp2", VPPAppID: vpp2, BundleIdentifier: "com.app.vpp2", SelfService: true}, meta)
+	require.Equal(t, &fleet.VPPAppStoreApp{VersionName: fleet.DefaultAppStoreAppVersionName, VPPTokenID: &vppTok.ID, Name: "vpp2", VPPAppID: vpp2, BundleIdentifier: "com.app.vpp2", SelfService: true, TitleID: titleID2, InstallDuringSetup: new(false)}, meta)
 
 	// Check that getting metadata in team context works
 	_, err = ds.GetVPPAppMetadataByAdamIDPlatformTeamID(ctx, "foo", meta.Platform, &team2.ID)
@@ -584,6 +592,122 @@ func testVPPAppStatus(t *testing.T, ds *Datastore) {
 	require.True(t, fromConfigurationResend)
 }
 
+func testVPPInstallStatusOfMovedHosts(t *testing.T, ds *Datastore) {
+	// reproduces hosts that installed a macOS app in fleet A and then moved to another fleet
+	ctx := t.Context()
+	test.CreateInsertGlobalVPPToken(t, ds)
+
+	fleetA, err := ds.NewTeam(ctx, &fleet.Team{Name: "moved-hosts-vpp-fleet-a"})
+	require.NoError(t, err)
+	fleetB, err := ds.NewTeam(ctx, &fleet.Team{Name: "moved-hosts-vpp-fleet-b"})
+	require.NoError(t, err)
+
+	// add the same app to fleet A, fleet B and Unassigned
+	appInA, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		Name: "moved-hosts-vpp", BundleIdentifier: "com.app.movedhosts",
+		AdamID: "adam_moved_hosts", Platform: fleet.MacOSPlatform,
+	}, &fleetA.ID, nil)
+	require.NoError(t, err)
+	appInB, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		Name: "moved-hosts-vpp", BundleIdentifier: "com.app.movedhosts",
+		AdamID: "adam_moved_hosts", Platform: fleet.MacOSPlatform,
+	}, &fleetB.ID, nil)
+	require.NoError(t, err)
+	appUnassigned, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		Name: "moved-hosts-vpp", BundleIdentifier: "com.app.movedhosts",
+		AdamID: "adam_moved_hosts", Platform: fleet.MacOSPlatform,
+	}, nil, nil)
+	require.NoError(t, err)
+
+	// install the app on 3 hosts in fleet A
+	now := time.Now()
+	installedAndStays := test.NewHost(t, ds, "installed-and-stays", "10.0.1.1", "installed-and-stays", uuid.NewString(), now, test.WithTeamID(fleetA.ID))
+	installedThenMovedToB := test.NewHost(t, ds, "installed-then-moved-to-b", "10.0.1.1", "installed-then-moved-to-b", uuid.NewString(), now, test.WithTeamID(fleetA.ID))
+	installedThenMovedToUnassigned := test.NewHost(t, ds, "installed-then-moved-to-unassigned", "10.0.1.1", "installed-then-moved-to-unassigned", uuid.NewString(), now, test.WithTeamID(fleetA.ID))
+	for _, host := range []*fleet.Host{installedAndStays, installedThenMovedToB, installedThenMovedToUnassigned} {
+		nanoEnroll(t, ds, host, false)
+		insertVPPAppInstallWithResult(t, ds, host, appInA, "verified")
+	}
+
+	// queue the app install on 3 other hosts in fleet A
+	queuedAndStays := test.NewHost(t, ds, "queued-and-stays", "10.0.1.1", "queued-and-stays", uuid.NewString(), now, test.WithTeamID(fleetA.ID))
+	queuedThenMovedToB := test.NewHost(t, ds, "queued-then-moved-to-b", "10.0.1.1", "queued-then-moved-to-b", uuid.NewString(), now, test.WithTeamID(fleetA.ID))
+	queuedThenMovedToUnassigned := test.NewHost(t, ds, "queued-then-moved-to-unassigned", "10.0.1.1", "queued-then-moved-to-unassigned", uuid.NewString(), now, test.WithTeamID(fleetA.ID))
+	for _, host := range []*fleet.Host{queuedAndStays, queuedThenMovedToB, queuedThenMovedToUnassigned} {
+		nanoEnroll(t, ds, host, false)
+		err = ds.InsertHostVPPSoftwareInstall(ctx, host.ID, appInA.VPPAppID, uuid.NewString(), "event", fleet.HostSoftwareInstallOptions{VPPAppTeamID: appInA.AppTeamID})
+		require.NoError(t, err)
+	}
+
+	// move 2 installed hosts and 2 queued hosts out of fleet A, to fleet B and to Unassigned
+	err = ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&fleetB.ID, []uint{installedThenMovedToB.ID, queuedThenMovedToB.ID}))
+	require.NoError(t, err)
+	err = ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(nil, []uint{installedThenMovedToUnassigned.ID, queuedThenMovedToUnassigned.ID}))
+	require.NoError(t, err)
+
+	// get the app's status summary in fleet A, fleet B and Unassigned
+	summaries, err := ds.GetSummaryHostVPPAppInstalls(ctx, []*fleet.VPPAppStoreApp{
+		{VPPAppsTeamsID: appInA.AppTeamID}, {VPPAppsTeamsID: appInB.AppTeamID}, {VPPAppsTeamsID: appUnassigned.AppTeamID},
+	})
+	require.NoError(t, err)
+	// fleet A should count the installed host and the queued host that stayed
+	require.Equal(t, &fleet.VPPAppStatusSummary{Installed: 1, Pending: 1}, summaries[appInA.AppTeamID])
+	// fleet B and Unassigned should count nothing, the moved hosts installed through fleet A's app
+	require.Equal(t, &fleet.VPPAppStatusSummary{}, summaries[appInB.AppTeamID])
+	require.Equal(t, &fleet.VPPAppStatusSummary{}, summaries[appUnassigned.AppTeamID])
+
+	// list fleet A's hosts with the app installed, without an app store app version id (as the macOS title page does)
+	adminFilter := fleet.TeamFilter{User: test.UserAdmin}
+	hostOpts := fleet.HostListOptions{
+		PerPage:               100,
+		SoftwareTitleIDFilter: &appInA.TitleID,
+		SoftwareStatusFilter:  new(fleet.SoftwareInstalled),
+		TeamFilter:            &fleetA.ID,
+	}
+	hosts := listHostsCheckCount(t, ds, adminFilter, hostOpts, 1)
+	// should list the installed host that stayed, not the 2 installed hosts that moved
+	require.Equal(t, installedAndStays.ID, hosts[0].ID)
+
+	// list fleet A's hosts with the app pending
+	hostOpts.SoftwareStatusFilter = new(fleet.SoftwareInstallPending)
+	hosts = listHostsCheckCount(t, ds, adminFilter, hostOpts, 1)
+	// should list the queued host that stayed, not the 2 queued hosts that moved
+	require.Equal(t, queuedAndStays.ID, hosts[0].ID)
+
+	// list fleet B's and Unassigned's hosts with the app installed and pending
+	for _, teamID := range []uint{fleetB.ID, 0} {
+		hostOpts.TeamFilter = &teamID
+		for _, status := range []fleet.SoftwareInstallerStatus{fleet.SoftwareInstalled, fleet.SoftwareInstallPending} {
+			hostOpts.SoftwareStatusFilter = &status
+			// should list nothing, the moved hosts installed through fleet A's app
+			listHostsCheckCount(t, ds, adminFilter, hostOpts, 0)
+		}
+	}
+
+	// put all 6 hosts in a label and list the label's hosts with the app installed in fleet A
+	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "moved-hosts-vpp-label", Query: "select 1"})
+	require.NoError(t, err)
+	_, _, err = ds.SaveLabel(ctx, label, []uint{
+		installedAndStays.ID, installedThenMovedToB.ID, installedThenMovedToUnassigned.ID,
+		queuedAndStays.ID, queuedThenMovedToB.ID, queuedThenMovedToUnassigned.ID,
+	}, adminFilter)
+	require.NoError(t, err)
+	hostOpts.TeamFilter = &fleetA.ID
+	hostOpts.SoftwareStatusFilter = new(fleet.SoftwareInstalled)
+	labelHosts, err := ds.ListHostsInLabel(ctx, adminFilter, label.ID, hostOpts)
+	require.NoError(t, err)
+	// should list the installed host that stayed, not the 2 installed hosts that moved
+	require.Len(t, labelHosts, 1)
+	require.Equal(t, installedAndStays.ID, labelHosts[0].ID)
+
+	// list the label's hosts with the app installed in fleet B
+	hostOpts.TeamFilter = &fleetB.ID
+	labelHosts, err = ds.ListHostsInLabel(ctx, adminFilter, label.ID, hostOpts)
+	require.NoError(t, err)
+	// should list nothing, the moved hosts installed through fleet A's app
+	require.Empty(t, labelHosts)
+}
+
 // simulates creating the VPP app install request on the host, returns the command UUID.
 func createVPPAppInstallRequest(t *testing.T, ds *Datastore, host *fleet.Host, adamID string, user *fleet.User) string {
 	ctx := context.Background()
@@ -839,7 +963,7 @@ func testVPPApps(t *testing.T, ds *Datastore) {
 		"host_id":%d,
 		"host_platform":"darwin",
 		"self_service":false,
-		"software_display_name":null,
+		"software_display_name":"",
 		"software_title":"foo",
 		"status":"pending_install",
 		"vpp_token":null
@@ -857,7 +981,7 @@ func testVPPApps(t *testing.T, ds *Datastore) {
 		"host_id":%d,
 		"host_platform":"darwin",
 		"self_service":true,
-		"software_display_name":null,
+		"software_display_name":"",
 		"software_title":"vpp_app_2",
 		"status":"pending_install",
 		"vpp_token":null
@@ -1256,14 +1380,14 @@ func testVPPTokensCRUD(t *testing.T, ds *Datastore) {
 	assert.Len(t, upTok.Teams, 1)
 	assert.Equal(t, tokID, upTok.ID)
 	assert.Equal(t, uint(0), upTok.Teams[0].ID)
-	assert.Equal(t, fleet.TeamNameNoTeam, upTok.Teams[0].Name)
+	assert.Equal(t, fleet.DisplayNameNoTeam, upTok.Teams[0].Name)
 
 	tok, err = ds.GetVPPToken(ctx, tok.ID)
 	assert.NoError(t, err)
 	assert.Len(t, tok.Teams, 1)
 	assert.Equal(t, tokID, tok.ID)
 	assert.Equal(t, uint(0), tok.Teams[0].ID)
-	assert.Equal(t, fleet.TeamNameNoTeam, tok.Teams[0].Name)
+	assert.Equal(t, fleet.DisplayNameNoTeam, tok.Teams[0].Name)
 
 	toks, err = ds.ListVPPTokens(ctx)
 	assert.NoError(t, err)
@@ -1271,7 +1395,7 @@ func testVPPTokensCRUD(t *testing.T, ds *Datastore) {
 	assert.Len(t, toks[0].Teams, 1)
 	assert.Equal(t, tokID, toks[0].ID)
 	assert.Equal(t, uint(0), toks[0].Teams[0].ID)
-	assert.Equal(t, fleet.TeamNameNoTeam, toks[0].Teams[0].Name)
+	assert.Equal(t, fleet.DisplayNameNoTeam, toks[0].Teams[0].Name)
 
 	teamTok, err = ds.GetVPPTokenByTeamID(ctx, nil)
 	assert.NoError(t, err)
@@ -1282,7 +1406,7 @@ func testVPPTokensCRUD(t *testing.T, ds *Datastore) {
 	assert.Equal(t, location, teamTok.Location)
 	assert.Len(t, teamTok.Teams, 1)
 	assert.Equal(t, uint(0), teamTok.Teams[0].ID)
-	assert.Equal(t, fleet.TeamNameNoTeam, teamTok.Teams[0].Name)
+	assert.Equal(t, fleet.DisplayNameNoTeam, teamTok.Teams[0].Name)
 
 	_, err = ds.GetVPPTokenByTeamID(ctx, &team.ID)
 	assert.Error(t, err)
@@ -1510,7 +1634,7 @@ func testVPPTokensCRUD(t *testing.T, ds *Datastore) {
 	assert.NoError(t, err)
 	assert.Len(t, tokTeams.Teams, 2)
 	assert.Contains(t, tokTeams.Teams, fleet.TeamTuple{ID: team2.ID, Name: team2.Name})
-	assert.Contains(t, tokTeams.Teams, fleet.TeamTuple{ID: 0, Name: fleet.TeamNameNoTeam})
+	assert.Contains(t, tokTeams.Teams, fleet.TeamTuple{ID: 0, Name: fleet.DisplayNameNoTeam})
 
 	// add an app with an automation to no team
 	noTeamApp, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
@@ -1617,7 +1741,7 @@ func testVPPTokensCRUD(t *testing.T, ds *Datastore) {
 	assert.Equal(t, tokTeam2.ID, tokTeam2.ID)
 	assert.Len(t, tokTeam2.Teams, 2)
 	assert.Contains(t, tokTeam2.Teams, fleet.TeamTuple{ID: team2.ID, Name: team2.Name})
-	assert.Contains(t, tokTeam2.Teams, fleet.TeamTuple{ID: 0, Name: fleet.TeamNameNoTeam})
+	assert.Contains(t, tokTeam2.Teams, fleet.TeamTuple{ID: 0, Name: fleet.DisplayNameNoTeam})
 
 	////
 
@@ -1694,7 +1818,7 @@ func testVPPTokensCRUD(t *testing.T, ds *Datastore) {
 	// duplicate IDs are stored once, including repeated "No fleet"
 	upTok, err = ds.UpdateVPPTokenTeams(ctx, tokNone.ID, []uint{team.ID, team.ID, 0, 0})
 	require.NoError(t, err)
-	require.ElementsMatch(t, []fleet.TeamTuple{{ID: team.ID, Name: team.Name}, {ID: 0, Name: fleet.TeamNameNoTeam}}, upTok.Teams)
+	require.ElementsMatch(t, []fleet.TeamTuple{{ID: team.ID, Name: team.Name}, {ID: 0, Name: fleet.DisplayNameNoTeam}}, upTok.Teams)
 	var rows int
 	require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &rows, `SELECT COUNT(*) FROM vpp_token_teams WHERE vpp_token_id = ?`, tokNone.ID))
 	assert.Equal(t, 2, rows)
@@ -2001,6 +2125,10 @@ func testGetOrInsertSoftwareTitleForVPPApp(t *testing.T, ds *Datastore) {
 	}
 
 	for _, platform := range fleet.AppStoreAppsPlatforms {
+		// Microsoft Store titles key on the package family name, covered by the Microsoft Store tests
+		if platform == fleet.WindowsPlatform {
+			continue
+		}
 		for _, tt := range tests {
 			t.Run(fmt.Sprintf("%s_%v", tt.name, platform), func(t *testing.T) {
 				tt.app.Platform = platform
@@ -2017,6 +2145,64 @@ func testGetOrInsertSoftwareTitleForVPPApp(t *testing.T, ds *Datastore) {
 				}
 			})
 		}
+	}
+}
+
+// Apple hosts inventory their apps into a per-platform source (ios_apps,
+// ipados_apps, tvos_apps), each of which gets its own software title because
+// additional_identifier discriminates them. Adding the same app from the App
+// Store has to resolve to that platform's existing title: a lookup that ignores
+// the source finds the macOS title instead, and then the insert collides with
+// the real row on the bundle_identifier unique key.
+func testGetOrInsertSoftwareTitleForVPPAppMatchesPlatformSource(t *testing.T, ds *Datastore) {
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		platform fleet.InstallableDevicePlatform
+		source   string
+	}{
+		{fleet.IOSPlatform, "ios_apps"},
+		{fleet.IPadOSPlatform, "ipados_apps"},
+		{fleet.TVOSPlatform, "tvos_apps"},
+	} {
+		t.Run(string(tc.platform), func(t *testing.T) {
+			bundleID := "com.example." + string(tc.platform)
+			name := "Shared Name " + string(tc.platform)
+
+			// The macOS title shares the bundle identifier, which is what an
+			// unscoped lookup would wrongly match.
+			macHost := test.NewHost(t, ds, "mac-"+string(tc.platform), "", "mackey-"+string(tc.platform),
+				"macuuid-"+string(tc.platform), time.Now())
+			_, err := ds.UpdateHostSoftware(ctx, macHost.ID, []fleet.Software{
+				{Name: name, Version: "1.0", Source: "apps", BundleIdentifier: bundleID},
+			})
+			require.NoError(t, err)
+
+			mdmHost := test.NewHost(t, ds, "mdm-"+string(tc.platform), "", "mdmkey-"+string(tc.platform),
+				"mdmuuid-"+string(tc.platform), time.Now())
+			_, err = ds.UpdateHostSoftware(ctx, mdmHost.ID, []fleet.Software{
+				{Name: name, Version: "1.0", Source: tc.source, BundleIdentifier: bundleID},
+			})
+			require.NoError(t, err)
+			require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+			require.NoError(t, ds.SyncHostsSoftwareTitles(ctx, time.Now()))
+
+			var wantTitleID uint
+			require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &wantTitleID,
+				`SELECT id FROM software_titles WHERE bundle_identifier = ? AND source = ?`, bundleID, tc.source))
+
+			var gotTitleID uint
+			require.NoError(t, ds.withTx(ctx, func(tx sqlx.ExtContext) error {
+				var err error
+				gotTitleID, err = ds.getOrInsertSoftwareTitleForVPPApp(ctx, tx, &fleet.VPPApp{
+					Name:             name,
+					BundleIdentifier: bundleID,
+					Platform:         tc.platform,
+				})
+				return err
+			}))
+			require.Equal(t, wantTitleID, gotTitleID)
+		})
 	}
 }
 
@@ -2745,16 +2931,16 @@ func testAndroidVPPAppStatus(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, titles, 1)
 	require.Equal(t, titleID1, titles[0].ID)
-	require.NotNil(t, titles[0].AppStoreApp)
-	require.Equal(t, titles[0].AppStoreApp.AppStoreID, vpp1.AdamID)
+	require.Len(t, titles[0].AppStoreApps, 1)
+	require.Equal(t, titles[0].AppStoreApps[0].AppStoreID, vpp1.AdamID)
 
 	// list software available for install on team
 	titles, _, _, err = ds.ListSoftwareTitles(ctx, fleet.SoftwareTitleListOptions{TeamID: &tm.ID, Platform: "android", AvailableForInstall: true}, tmFilter)
 	require.NoError(t, err)
 	require.Len(t, titles, 1)
 	require.Equal(t, titleID2, titles[0].ID)
-	require.NotNil(t, titles[0].AppStoreApp)
-	require.Equal(t, titles[0].AppStoreApp.AppStoreID, vpp2.AdamID)
+	require.Len(t, titles[0].AppStoreApps, 1)
+	require.Equal(t, titles[0].AppStoreApps[0].AppStoreID, vpp2.AdamID)
 
 	// list host software, should show as pending
 	hostTitles, _, err := ds.ListHostSoftware(ctx, host1.Host, fleet.HostSoftwareTitleListOptions{IncludeAvailableForInstall: true})
@@ -3081,9 +3267,9 @@ func testAndroidAppConfigs(t *testing.T, ds *Datastore) {
 	require.Len(t, assigned, 4)
 
 	for _, a := range assigned {
-		config, err := ds.GetAndroidAppConfiguration(ctx, a.AdamID, team.ID)
-		require.True(t, err == nil || fleet.IsNotFound(err))
-		if config != nil {
+		configsByAppID, err := ds.BulkGetAndroidAppConfigurations(ctx, []uint{a.AppTeamID})
+		require.NoError(t, err)
+		if config, ok := configsByAppID[a.AdamID]; ok {
 			a.Configuration = config
 			assigned[a.VPPAppID] = a
 		}
@@ -3107,19 +3293,11 @@ func testAndroidAppConfigs(t *testing.T, ds *Datastore) {
 	require.Len(t, assigned, 4)
 
 	for _, a := range assigned {
-		config, err := ds.GetAndroidAppConfiguration(ctx, a.AdamID, team.ID)
-		require.True(t, err == nil || fleet.IsNotFound(err))
-		byAppTeamIdConfig, byAppTeamIdErr := ds.GetAndroidAppConfigurationByAppTeamID(ctx, a.AppTeamID)
-
-		if config != nil {
+		configsByAppID, err := ds.BulkGetAndroidAppConfigurations(ctx, []uint{a.AppTeamID})
+		require.NoError(t, err)
+		if config, ok := configsByAppID[a.AdamID]; ok {
 			a.Configuration = config
 			assigned[a.VPPAppID] = a
-
-			require.NoError(t, byAppTeamIdErr)
-			require.JSONEq(t, string(config), string(byAppTeamIdConfig))
-		} else {
-			require.Nil(t, byAppTeamIdConfig)
-			require.True(t, fleet.IsNotFound(byAppTeamIdErr))
 		}
 	}
 
@@ -3142,9 +3320,9 @@ func testAndroidAppConfigs(t *testing.T, ds *Datastore) {
 	require.Len(t, assigned, 4)
 
 	for _, a := range assigned {
-		config, err := ds.GetAndroidAppConfiguration(ctx, a.AdamID, team.ID)
-		require.True(t, err == nil || fleet.IsNotFound(err))
-		if config != nil {
+		configsByAppID, err := ds.BulkGetAndroidAppConfigurations(ctx, []uint{a.AppTeamID})
+		require.NoError(t, err)
+		if config, ok := configsByAppID[a.AdamID]; ok {
 			a.Configuration = config
 			assigned[a.VPPAppID] = a
 		}
@@ -4136,8 +4314,6 @@ func testVPPAppConfigCRUDFlow(t *testing.T, ds *Datastore) {
 	// NotFound on empty table.
 	_, err := ds.GetVPPAppConfiguration(ctx, iosAppTeamID)
 	require.ErrorContains(t, err, "not found")
-	err = ds.DeleteVPPAppConfiguration(ctx, fleet.IOSPlatform, adamID, teamID)
-	require.ErrorContains(t, err, "not found")
 
 	// BulkGet: empty input returns nil map without a query.
 	got, err := ds.BulkGetVPPAppConfigurations(ctx, nil)
@@ -4189,13 +4365,6 @@ func testVPPAppConfigCRUDFlow(t *testing.T, ds *Datastore) {
 	gotIOS, err = ds.GetVPPAppConfiguration(ctx, iosAppTeamID)
 	require.NoError(t, err)
 	require.Equal(t, updated, gotIOS)
-
-	// Delete iOS only — iPadOS row survives.
-	require.NoError(t, ds.DeleteVPPAppConfiguration(ctx, fleet.IOSPlatform, adamID, teamID))
-	_, err = ds.GetVPPAppConfiguration(ctx, iosAppTeamID)
-	require.ErrorContains(t, err, "not found")
-	_, err = ds.GetVPPAppConfiguration(ctx, ipadAppTeamID)
-	require.NoError(t, err)
 
 	// Cascade: dropping the parent vpp_apps row removes the config row.
 	_, err = ds.writer(ctx).ExecContext(ctx, `DELETE FROM vpp_apps WHERE adam_id = ? AND platform = ?`, adamID, fleet.IPadOSPlatform)
@@ -4450,11 +4619,6 @@ func testVPPClientUsers(t *testing.T, ds *Datastore) {
 	tokenBDB, err := ds.InsertVPPToken(ctx, tokenB)
 	require.NoError(t, err)
 
-	// Empty list before any inserts.
-	rows, err := ds.ListVPPClientUsersForToken(ctx, tokenADB.ID)
-	require.NoError(t, err)
-	require.Empty(t, rows)
-
 	// Not-found returns the standard fleet.IsNotFound error.
 	_, err = ds.GetVPPClientUser(ctx, tokenADB.ID, "user@example.com")
 	require.Error(t, err)
@@ -4515,17 +4679,10 @@ func testVPPClientUsers(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, fleet.VPPClientUserStatusPending, gotDefault.Status)
 
-	// List returns all rows for a token, ordered by id.
-	rows, err = ds.ListVPPClientUsersForToken(ctx, tokenADB.ID)
-	require.NoError(t, err)
-	require.Len(t, rows, 2)
-	require.Less(t, rows[0].ID, rows[1].ID)
-
 	// FK CASCADE: deleting the parent token clears the rows.
 	require.NoError(t, ds.DeleteVPPToken(ctx, tokenBDB.ID))
-	rowsB, err := ds.ListVPPClientUsersForToken(ctx, tokenBDB.ID)
-	require.NoError(t, err)
-	require.Empty(t, rowsB)
+	_, err = ds.GetVPPClientUser(ctx, tokenBDB.ID, "user@example.com")
+	require.True(t, fleet.IsNotFound(err))
 }
 
 // testBackfillVPPAppCountriesLowestIDWins guards the deterministic
@@ -4743,21 +4900,12 @@ func testAndroidAppsInScopeHostVitalsExcludeAnyLabel(t *testing.T, ds *Datastore
 	require.NoError(t, err)
 	require.Empty(t, appIDs)
 
-	inScope, err := ds.GetIncludedHostUUIDMapForAppStoreApp(ctx, appTeamID)
-	require.NoError(t, err)
-	require.Contains(t, inScope, nonMember.UUID)
-	require.NotContains(t, inScope, member.UUID)
-
 	// a dynamic exclude label the host has never reported on still withholds the app.
 	require.NoError(t, setOrUpdateSoftwareInstallerLabelsDB(ctx, ds.writer(ctx), appTeamID, excludeAnyLabelScope(dynamicLabel), softwareTypeVPP))
 
 	appIDs, err = ds.GetAndroidAppsInScopeForHost(ctx, nonMember.ID)
 	require.NoError(t, err)
 	require.Empty(t, appIDs)
-
-	inScope, err = ds.GetIncludedHostUUIDMapForAppStoreApp(ctx, appTeamID)
-	require.NoError(t, err)
-	require.Empty(t, inScope)
 }
 
 func testListAndroidAppsInScopeForHosts(t *testing.T, ds *Datastore) {
@@ -5291,9 +5439,8 @@ func testTwoAppStoreAppInstancesInOneFleet(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		require.Len(t, titles, 1)
 		require.Equal(t, titleID, titles[0].ID)
-		require.NotNil(t, titles[0].AppStoreApp)
-		require.NotNil(t, titles[0].AppStoreApp.SelfService)
-		require.False(t, *titles[0].AppStoreApp.SelfService)
+		require.Len(t, titles[0].AppStoreApps, 2)
+		require.False(t, titles[0].AppStoreApps[0].SelfService)
 
 		// list only self-service titles, the app should be listed because the second instance is self-service
 		titles, _, _, err = ds.ListSoftwareTitles(ctx, fleet.SoftwareTitleListOptions{TeamID: &fleetID, AvailableForInstall: true, SelfServiceOnly: true}, tmFilter)
@@ -5520,6 +5667,75 @@ func testAppStoreAppVersionsStatusCountsOneVersionPerStatus(t *testing.T, ds *Da
 	}
 }
 
+func testAppStoreAppVersionsStatusCountsAfterVersionDelete(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	test.CreateInsertGlobalVPPToken(t, ds)
+
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "versions-delete-status-team"})
+	require.NoError(t, err)
+
+	const adamID = "77775555"
+	setupTestVPPApp(t, ds, adamID, fleet.IOSPlatform)
+
+	// add versions A and B to the fleet
+	newVersion := func(name string) *fleet.VPPApp {
+		version, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+			Name:             "VersionsDeleteApp",
+			BundleIdentifier: "com.example." + adamID,
+			AdamID:           adamID,
+			Platform:         fleet.IOSPlatform,
+			VersionName:      name,
+		}, &team.ID, nil)
+		require.NoError(t, err)
+		return version
+	}
+	versionA := newVersion("A")
+	versionB := newVersion("B")
+
+	newHost := func(name string) *fleet.Host {
+		host, err := ds.NewHost(ctx, &fleet.Host{
+			Hostname:       name,
+			UUID:           name,
+			Platform:       string(fleet.IOSPlatform),
+			HardwareSerial: name,
+			TeamID:         &team.ID,
+		})
+		require.NoError(t, err)
+		nanoEnroll(t, ds, host, false)
+		return host
+	}
+
+	// install B and then A on one host, fail B and then install A on another, and install A and then B on a third
+	hostInstalledBThenA := newHost("delete-installed-b-then-a")
+	insertVPPAppInstallWithResult(t, ds, hostInstalledBThenA, versionB, "verified")
+	insertVPPAppInstallWithResult(t, ds, hostInstalledBThenA, versionA, "verified")
+	hostFailedBThenInstalledA := newHost("delete-failed-b-then-installed-a")
+	insertVPPAppInstallWithResult(t, ds, hostFailedBThenInstalledA, versionB, "mdm_error")
+	insertVPPAppInstallWithResult(t, ds, hostFailedBThenInstalledA, versionA, "verified")
+	hostInstalledAThenB := newHost("delete-installed-a-then-b")
+	insertVPPAppInstallWithResult(t, ds, hostInstalledAThenB, versionA, "verified")
+	insertVPPAppInstallWithResult(t, ds, hostInstalledAThenB, versionB, "verified")
+
+	summaries, err := ds.GetSummaryHostVPPAppInstalls(ctx, []*fleet.VPPAppStoreApp{{VPPAppsTeamsID: versionA.AppTeamID}, {VPPAppsTeamsID: versionB.AppTeamID}})
+	require.NoError(t, err)
+	require.Equal(t, &fleet.VPPAppStatusSummary{Installed: 2}, summaries[versionA.AppTeamID])
+	require.Equal(t, &fleet.VPPAppStatusSummary{Installed: 1}, summaries[versionB.AppTeamID])
+
+	// delete A, the hosts whose latest install was A should not count under B
+	err = ds.DeleteVPPAppFromTeam(ctx, &team.ID, versionA.VPPAppID, &versionA.AppTeamID)
+	require.NoError(t, err)
+	summaries, err = ds.GetSummaryHostVPPAppInstalls(ctx, []*fleet.VPPAppStoreApp{{VPPAppsTeamsID: versionB.AppTeamID}})
+	require.NoError(t, err)
+	require.Equal(t, &fleet.VPPAppStatusSummary{Installed: 1}, summaries[versionB.AppTeamID])
+
+	hostFilter := fleet.TeamFilter{User: test.UserAdmin}
+	installed := fleet.SoftwareInstalled
+	failed := fleet.SoftwareFailed
+	hosts := listHostsCheckCount(t, ds, hostFilter, fleet.HostListOptions{TeamFilter: &team.ID, SoftwareTitleIDFilter: &versionB.TitleID, AppStoreAppVersionIDFilter: &versionB.AppTeamID, SoftwareStatusFilter: &installed}, 1)
+	require.Equal(t, hostInstalledAThenB.ID, hosts[0].ID)
+	listHostsCheckCount(t, ds, hostFilter, fleet.HostListOptions{TeamFilter: &team.ID, SoftwareTitleIDFilter: &versionB.TitleID, AppStoreAppVersionIDFilter: &versionB.AppTeamID, SoftwareStatusFilter: &failed}, 0)
+}
+
 func testAppStoreAppVersionsEditAndDelete(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	test.CreateInsertGlobalVPPToken(t, ds)
@@ -5684,11 +5900,20 @@ func testSetTeamVPPAppVersions(t *testing.T, ds *Datastore) {
 	for _, fleetID := range []uint{0, team.ID} {
 		t.Logf("fleet %d", fleetID)
 
+		// set two new versions with configurations that aren't valid XML, it should return an error and add no versions
+		_, err = ds.SetTeamVPPApps(ctx, &fleetID, []fleet.VPPAppTeam{
+			{VPPAppID: app.VPPAppID, VersionName: "Production", Configuration: []byte("<dict>production</dict>")},
+			{VPPAppID: app.VPPAppID, VersionName: "Test", Configuration: []byte("<dict>test</dict>")},
+		}, map[string]uint{})
+		require.ErrorContains(t, err, "The configuration isn't valid XML.")
+		_, err = ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, fleetID, app.TitleID)
+		require.True(t, fleet.IsNotFound(err))
+
 		// set two new versions that both install during setup, they should be added in list order and only the first version should install during setup
 		_, err = ds.SetTeamVPPApps(ctx, &fleetID, []fleet.VPPAppTeam{
-			{VPPAppID: app.VPPAppID, VersionName: "Production", InstallDuringSetup: new(true), Configuration: []byte("<dict>production</dict>")},
+			{VPPAppID: app.VPPAppID, VersionName: "Production", InstallDuringSetup: new(true), Configuration: []byte("<dict><key>K</key><string>production</string></dict>")},
 			{
-				VPPAppID: app.VPPAppID, VersionName: "Test", InstallDuringSetup: new(true), SelfService: true, Configuration: []byte("<dict>test</dict>"),
+				VPPAppID: app.VPPAppID, VersionName: "Test", InstallDuringSetup: new(true), SelfService: true, Configuration: []byte("<dict><key>K</key><string>test</string></dict>"),
 				AutoUpdateEnabled: new(true), AutoUpdateStartTime: new("01:00"), AutoUpdateEndTime: new("03:00"),
 			},
 		}, map[string]uint{})
@@ -5700,11 +5925,11 @@ func testSetTeamVPPAppVersions(t *testing.T, ds *Datastore) {
 		testID := versions[1].VPPAppsTeamsID
 		require.Equal(t, "Production", versions[0].VersionName)
 		require.False(t, versions[0].SelfService)
-		require.Equal(t, "<dict>production</dict>", string(versions[0].Configuration))
+		require.Equal(t, "<dict><key>K</key><string>production</string></dict>", string(versions[0].Configuration))
 		require.Nil(t, versions[0].AutoUpdateEnabled)
 		require.Equal(t, "Test", versions[1].VersionName)
 		require.True(t, versions[1].SelfService)
-		require.Equal(t, "<dict>test</dict>", string(versions[1].Configuration))
+		require.Equal(t, "<dict><key>K</key><string>test</string></dict>", string(versions[1].Configuration))
 		require.True(t, *versions[1].AutoUpdateEnabled)
 		require.Equal(t, "01:00", *versions[1].AutoUpdateStartTime)
 		require.Equal(t, "03:00", *versions[1].AutoUpdateEndTime)
@@ -5716,10 +5941,10 @@ func testSetTeamVPPAppVersions(t *testing.T, ds *Datastore) {
 		// set the same versions in reverse order, the versions should keep their ids and order
 		_, err = ds.SetTeamVPPApps(ctx, &fleetID, []fleet.VPPAppTeam{
 			{
-				VPPAppID: app.VPPAppID, VersionName: "Test", InstallDuringSetup: new(true), SelfService: true, Configuration: []byte("<dict>test</dict>"),
+				VPPAppID: app.VPPAppID, VersionName: "Test", InstallDuringSetup: new(true), SelfService: true, Configuration: []byte("<dict><key>K</key><string>test</string></dict>"),
 				AutoUpdateEnabled: new(true), AutoUpdateStartTime: new("01:00"), AutoUpdateEndTime: new("03:00"),
 			},
-			{VPPAppID: app.VPPAppID, VersionName: "Production", InstallDuringSetup: new(true), Configuration: []byte("<dict>production</dict>")},
+			{VPPAppID: app.VPPAppID, VersionName: "Production", InstallDuringSetup: new(true), Configuration: []byte("<dict><key>K</key><string>production</string></dict>")},
 		}, map[string]uint{})
 		require.NoError(t, err)
 		versions, err = ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, fleetID, app.TitleID)
@@ -5734,22 +5959,22 @@ func testSetTeamVPPAppVersions(t *testing.T, ds *Datastore) {
 
 		// change the configuration and turn off automatic updates of the Test version, only the Test version should change
 		_, err = ds.SetTeamVPPApps(ctx, &fleetID, []fleet.VPPAppTeam{
-			{VPPAppID: app.VPPAppID, VersionName: "Production", InstallDuringSetup: new(true), Configuration: []byte("<dict>production</dict>")},
-			{VPPAppID: app.VPPAppID, VersionName: "Test", InstallDuringSetup: new(true), SelfService: true, Configuration: []byte("<dict>test v2</dict>"), AutoUpdateEnabled: new(false)},
+			{VPPAppID: app.VPPAppID, VersionName: "Production", InstallDuringSetup: new(true), Configuration: []byte("<dict><key>K</key><string>production</string></dict>")},
+			{VPPAppID: app.VPPAppID, VersionName: "Test", InstallDuringSetup: new(true), SelfService: true, Configuration: []byte("<dict><key>K</key><string>test v2</string></dict>"), AutoUpdateEnabled: new(false)},
 		}, map[string]uint{})
 		require.NoError(t, err)
 		versions, err = ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, fleetID, app.TitleID)
 		require.NoError(t, err)
 		require.Len(t, versions, 2)
 		require.Equal(t, productionID, versions[0].VPPAppsTeamsID)
-		require.Equal(t, "<dict>production</dict>", string(versions[0].Configuration))
+		require.Equal(t, "<dict><key>K</key><string>production</string></dict>", string(versions[0].Configuration))
 		require.Equal(t, testID, versions[1].VPPAppsTeamsID)
-		require.Equal(t, "<dict>test v2</dict>", string(versions[1].Configuration))
+		require.Equal(t, "<dict><key>K</key><string>test v2</string></dict>", string(versions[1].Configuration))
 		require.False(t, *versions[1].AutoUpdateEnabled)
 
 		// remove the Production version, the Test version should be the only version left and install during setup
 		_, err = ds.SetTeamVPPApps(ctx, &fleetID, []fleet.VPPAppTeam{
-			{VPPAppID: app.VPPAppID, VersionName: "Test", InstallDuringSetup: new(true), SelfService: true, Configuration: []byte("<dict>test v2</dict>"), AutoUpdateEnabled: new(false)},
+			{VPPAppID: app.VPPAppID, VersionName: "Test", InstallDuringSetup: new(true), SelfService: true, Configuration: []byte("<dict><key>K</key><string>test v2</string></dict>"), AutoUpdateEnabled: new(false)},
 		}, map[string]uint{})
 		require.NoError(t, err)
 		versions, err = ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, fleetID, app.TitleID)
@@ -5763,7 +5988,7 @@ func testSetTeamVPPAppVersions(t *testing.T, ds *Datastore) {
 
 		// set the Test version with its name in lower case, the version should keep its id and take the lower case name
 		_, err = ds.SetTeamVPPApps(ctx, &fleetID, []fleet.VPPAppTeam{
-			{VPPAppID: app.VPPAppID, VersionName: "test", InstallDuringSetup: new(true), SelfService: true, Configuration: []byte("<dict>test v2</dict>"), AutoUpdateEnabled: new(false)},
+			{VPPAppID: app.VPPAppID, VersionName: "test", InstallDuringSetup: new(true), SelfService: true, Configuration: []byte("<dict><key>K</key><string>test v2</string></dict>"), AutoUpdateEnabled: new(false)},
 		}, map[string]uint{})
 		require.NoError(t, err)
 		versions, err = ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, fleetID, app.TitleID)
@@ -6249,6 +6474,380 @@ func testPastActivityVPPInstallDisplayNameHonorsPlatform(t *testing.T, ds *Datas
 		Status:      fleet.MDMAppleStatusAcknowledged,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, act.SoftwareDisplayName)
-	assert.Equal(t, "QA51285 VPP iPad Name", *act.SoftwareDisplayName)
+	assert.Equal(t, "QA51285 VPP iPad Name", act.SoftwareDisplayName)
+}
+
+func testMicrosoftStoreAppVersionScripts(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	team1, err := ds.NewTeam(ctx, &fleet.Team{Name: "team 1"})
+	require.NoError(t, err)
+	team2, err := ds.NewTeam(ctx, &fleet.Team{Name: "team 2"})
+	require.NoError(t, err)
+
+	storeID := fleet.VPPAppID{AdamID: "9PLM9XGG6VKS", Platform: fleet.WindowsPlatform}
+	newApp := func(versionName string, install, uninstall, query, post *string) *fleet.VPPApp {
+		return &fleet.VPPApp{
+			Name: "ChatGPT", BundleIdentifier: "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0",
+			AdamID: storeID.AdamID, Platform: storeID.Platform, VersionName: versionName,
+			InstallScript: install, UninstallScript: uninstall, PreInstallQuery: query, PostInstallScript: post,
+		}
+	}
+	readVersions := func(teamID, titleID uint) []*fleet.VPPAppStoreApp {
+		versions, err := ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, teamID, titleID)
+		require.NoError(t, err)
+		return versions
+	}
+	readTokenID := func(versionID uint) *uint {
+		var id *uint
+		require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &id, `SELECT vpp_token_id FROM vpp_apps_teams WHERE id = ?`, versionID))
+		return id
+	}
+
+	// No VPP token exists
+	app1, err := ds.InsertVPPAppWithTeam(ctx, newApp("", new("install $MICROSOFT_STORE_ID"), new("uninstall $PACKAGE_ID"), new("SELECT 1;"), new("post")), &team1.ID, nil)
+	require.NoError(t, err)
+	require.Nil(t, readTokenID(app1.AppTeamID))
+	v := readVersions(team1.ID, app1.TitleID)
+	require.Len(t, v, 1)
+	require.Equal(t, new("install $MICROSOFT_STORE_ID"), v[0].InstallScript)
+	require.Equal(t, new("uninstall $PACKAGE_ID"), v[0].UninstallScript)
+	require.Equal(t, new("SELECT 1;"), v[0].PreInstallQuery)
+	require.Equal(t, new("post"), v[0].PostInstallScript)
+	require.Empty(t, v[0].LatestVersion)
+	require.Equal(t, fleet.WindowsPlatform, v[0].Platform)
+
+	// Edit writes exactly the values sent; an unset pre-install query or post-install script reads as ""
+	_, err = ds.InsertVPPAppWithTeam(ctx, newApp("", new("install v2"), new("uninstall $PACKAGE_ID"), new("SELECT 2;"), nil), &team1.ID, &app1.AppTeamID)
+	require.NoError(t, err)
+	v = readVersions(team1.ID, app1.TitleID)
+	require.Len(t, v, 1)
+	require.Equal(t, new("install v2"), v[0].InstallScript)
+	require.Equal(t, new("uninstall $PACKAGE_ID"), v[0].UninstallScript)
+	require.Equal(t, new("SELECT 2;"), v[0].PreInstallQuery)
+	require.Equal(t, new(""), v[0].PostInstallScript)
+
+	// A token that applies to fleet 2 isn't assigned to its Microsoft Store version
+	tok := test.CreateInsertGlobalVPPToken(t, ds)
+	require.NotNil(t, tok)
+	fleetTok, err := ds.GetVPPTokenByTeamID(ctx, &team2.ID)
+	require.NoError(t, err)
+	require.Equal(t, tok.ID, fleetTok.ID)
+	app2, err := ds.InsertVPPAppWithTeam(ctx, newApp("", new("install fleet 2"), new("uninstall $PACKAGE_ID"), nil, nil), &team2.ID, nil)
+	require.NoError(t, err)
+	require.Nil(t, readTokenID(app2.AppTeamID))
+	require.Equal(t, app1.TitleID, app2.TitleID)
+
+	// Each fleet keeps its own scripts
+	v = readVersions(team2.ID, app2.TitleID)
+	require.Len(t, v, 1)
+	require.Equal(t, new("install fleet 2"), v[0].InstallScript)
+	require.Equal(t, new(""), v[0].PreInstallQuery)
+	v = readVersions(team1.ID, app1.TitleID)
+	require.Len(t, v, 1)
+	require.Equal(t, new("install v2"), v[0].InstallScript)
+
+	// Identical scripts share one row
+	var uninstallIDs []uint
+	require.NoError(t, sqlx.SelectContext(ctx, ds.reader(ctx), &uninstallIDs,
+		`SELECT DISTINCT uninstall_script_content_id FROM vpp_apps_teams WHERE adam_id = ?`, storeID.AdamID))
+	require.Len(t, uninstallIDs, 1)
+	var rows int
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &rows, `SELECT COUNT(*) FROM script_contents WHERE contents = 'uninstall $PACKAGE_ID'`))
+	require.Equal(t, 1, rows)
+
+	// Another version lands under the same title
+	app3, err := ds.InsertVPPAppWithTeam(ctx, newApp("Beta", new("install beta"), new("uninstall beta"), nil, nil), &team1.ID, nil)
+	require.NoError(t, err)
+	require.Equal(t, app1.TitleID, app3.TitleID)
+	require.Len(t, readVersions(team1.ID, app1.TitleID), 2)
+
+	count, exists, err := ds.GetAppStoreAppVersionCount(ctx, &team1.ID, storeID, "Beta")
+	require.NoError(t, err)
+	require.EqualValues(t, 2, count)
+	require.True(t, exists)
+
+	meta, err := ds.GetVPPAppMetadataByAdamIDPlatformTeamID(ctx, storeID.AdamID, storeID.Platform, &team1.ID)
+	require.NoError(t, err)
+	require.Equal(t, app1.AppTeamID, meta.AppTeamID)
+	require.Equal(t, app1.TitleID, meta.TitleID)
+	require.Nil(t, meta.VPPTokenID)
+}
+
+func testMicrosoftStoreAppTitle(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	type title struct {
+		ID               uint    `db:"id"`
+		Name             string  `db:"name"`
+		Source           string  `db:"source"`
+		ExtensionFor     string  `db:"extension_for"`
+		BundleIdentifier *string `db:"bundle_identifier"`
+		ApplicationID    *string `db:"application_id"`
+		UniqueIdentifier string  `db:"unique_identifier"`
+	}
+	getTitle := func(id uint) title {
+		var tl title
+		require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &tl,
+			`SELECT id, name, source, extension_for, bundle_identifier, application_id, unique_identifier FROM software_titles WHERE id = ?`, id))
+		return tl
+	}
+	insertTitle := func(name, source string, upgradeCode *string) uint {
+		res, err := ds.writer(ctx).ExecContext(ctx, `INSERT INTO software_titles (name, source, extension_for, upgrade_code) VALUES (?, ?, '', ?)`, name, source, upgradeCode)
+		require.NoError(t, err)
+		id, err := res.LastInsertId()
+		require.NoError(t, err)
+		return uint(id) //nolint:gosec // dismiss G115
+	}
+	getOrInsert := func(name, pfn string) uint {
+		var id uint
+		require.NoError(t, ds.withTx(ctx, func(tx sqlx.ExtContext) error {
+			var err error
+			id, err = ds.getOrInsertSoftwareTitleForVPPApp(ctx, tx, &fleet.VPPApp{
+				Name: name, BundleIdentifier: pfn, AdamID: "9PLM9XGG6VKS", Platform: fleet.WindowsPlatform,
+			})
+			return err
+		}))
+		return id
+	}
+
+	// No match: a new title keyed on the package family name
+	const pfn = "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0"
+	chatGPT := getOrInsert("ChatGPT", pfn)
+	require.Equal(t, title{ID: chatGPT, Name: "ChatGPT", Source: "programs", ApplicationID: new(pfn), UniqueIdentifier: pfn}, getTitle(chatGPT))
+	require.Equal(t, chatGPT, getOrInsert("ChatGPT", pfn))
+
+	// The key wins over a name-keyed title with the same name
+	nameKeyed := insertTitle("ChatGPT", "programs", new(""))
+	require.Equal(t, chatGPT, getOrInsert("ChatGPT", pfn))
+	require.Nil(t, getTitle(nameKeyed).ApplicationID)
+
+	// A name-keyed programs title with an empty or missing upgrade code is adopted
+	for _, upgradeCode := range []*string{new(""), nil} {
+		adopted := insertTitle("Notepad++", "programs", upgradeCode)
+		require.Equal(t, adopted, getOrInsert("Notepad++", "NotepadPlusPlus_7njy0v32s6xk6"))
+		require.Equal(t, title{ID: adopted, Name: "Notepad++", Source: "programs", ApplicationID: new("NotepadPlusPlus_7njy0v32s6xk6"), UniqueIdentifier: "NotepadPlusPlus_7njy0v32s6xk6"}, getTitle(adopted))
+		_, err := ds.writer(ctx).ExecContext(ctx, `DELETE FROM software_titles WHERE id = ?`, adopted)
+		require.NoError(t, err)
+	}
+
+	// A title with an upgrade code isn't adopted
+	withCode := insertTitle("Slack", "programs", new("{12345678-1234-1234-1234-123456789012}"))
+	require.NotEqual(t, withCode, getOrInsert("Slack", "91750D7E.Slack_8she8kybcnzg4"))
+	require.Nil(t, getTitle(withCode).ApplicationID)
+
+	// A title from another source isn't adopted
+	macTitle := insertTitle("Notion", "apps", nil)
+	require.NotEqual(t, macTitle, getOrInsert("Notion", "Notion.Notion_vd4v4ddkbazg8"))
+	require.Nil(t, getTitle(macTitle).ApplicationID)
+}
+
+func testMicrosoftStoreAppConflicts(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	team1, err := ds.NewTeam(ctx, &fleet.Team{Name: "team 1"})
+	require.NoError(t, err)
+	team2, err := ds.NewTeam(ctx, &fleet.Team{Name: "team 2"})
+	require.NoError(t, err)
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+
+	pkg := func(teamID uint, filename string) *fleet.UploadSoftwareInstallerPayload {
+		tfr, err := fleet.NewTempFileReader(strings.NewReader(filename), t.TempDir)
+		require.NoError(t, err)
+		return &fleet.UploadSoftwareInstallerPayload{
+			Title: "Notepad++", Source: "programs", Platform: "windows", Filename: filename, Version: "1.0",
+			InstallScript: "install", UninstallScript: "uninstall", InstallerFile: tfr, StorageID: filename,
+			TeamID: &teamID, UserID: user.ID, ValidatedLabels: &fleet.LabelIdentsWithScope{},
+		}
+	}
+	storeApp := func() *fleet.VPPApp {
+		return &fleet.VPPApp{
+			Name: "Notepad++", BundleIdentifier: "NotepadPlusPlus_7njy0v32s6xk6", AdamID: "9NBLGGH4Z5TX", Platform: fleet.WindowsPlatform,
+		}
+	}
+	requireConflict := func(err error, msg string) {
+		var conflictErr fleet.ConflictError
+		require.ErrorAs(t, err, &conflictErr)
+		require.Equal(t, msg, conflictErr.Message)
+	}
+
+	// A package on fleet 1 blocks the Microsoft Store app there
+	_, pkgTitleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, pkg(team1.ID, "npp1.exe"))
+	require.NoError(t, err)
+	_, err = ds.InsertVPPAppWithTeam(ctx, storeApp(), &team1.ID, nil)
+	requireConflict(err, fmt.Sprintf(fleet.CantAddSoftwareConflictMessage, "Notepad++", team1.Name))
+
+	// Fleet 2 has no package, so the Microsoft Store app is added on the package's title
+	app, err := ds.InsertVPPAppWithTeam(ctx, storeApp(), &team2.ID, nil)
+	require.NoError(t, err)
+	require.Equal(t, pkgTitleID, app.TitleID)
+
+	// A package on fleet 2 is blocked by the Microsoft Store app, on single add and batch
+	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, pkg(team2.ID, "npp2.exe"))
+	requireConflict(err, fmt.Sprintf(fleet.SoftwareAlreadyHasMicrosoftStoreAppMessage, "Notepad++", team2.Name))
+	_, err = ds.BatchSetSoftwareInstallers(ctx, &team2.ID, []*fleet.UploadSoftwareInstallerPayload{pkg(team2.ID, "npp3.exe")})
+	requireConflict(err, fmt.Sprintf(fleet.SoftwareAlreadyHasMicrosoftStoreAppMessage, "Notepad++", team2.Name))
+}
+
+func testAppStoreAppScriptsOnlyOnWindows(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	test.CreateInsertGlobalVPPToken(t, ds)
+
+	for _, platform := range fleet.AppStoreAppsPlatforms {
+		if platform == fleet.WindowsPlatform {
+			continue
+		}
+		app, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+			Name: "app " + string(platform), BundleIdentifier: "com.example." + string(platform), AdamID: "1", Platform: platform,
+			InstallScript: new("install"), UninstallScript: new("uninstall"), PreInstallQuery: new("SELECT 1;"), PostInstallScript: new("post"),
+		}, nil, nil)
+		require.NoError(t, err)
+
+		versions, err := ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, 0, app.TitleID)
+		require.NoError(t, err)
+		require.Len(t, versions, 1)
+		require.Nil(t, versions[0].InstallScript, platform)
+		require.Nil(t, versions[0].UninstallScript, platform)
+		require.Nil(t, versions[0].PreInstallQuery, platform)
+		require.Nil(t, versions[0].PostInstallScript, platform)
+	}
+}
+
+func testSetTeamVPPAppsMicrosoftStore(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "store gitops"})
+	require.NoError(t, err)
+
+	// The batch inserts the app's metadata, then sets its versions with the default scripts filled in
+	const pfn = "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0"
+	app := &fleet.VPPApp{Name: "ChatGPT", BundleIdentifier: pfn, AdamID: storeTestAdamID, Platform: fleet.WindowsPlatform}
+	require.NoError(t, ds.BatchInsertVPPApps(ctx, []*fleet.VPPApp{app}))
+	titleIDs := map[string]uint{app.VPPAppID.String(): app.TitleID}
+
+	// Label validation returns an empty scope for no labels, which is what the batch passes
+	stable := fleet.VPPAppTeam{
+		VPPAppID: app.VPPAppID, VersionName: "Stable", InstallDuringSetup: new(false), ValidatedLabels: &fleet.LabelIdentsWithScope{},
+		InstallScript: new("install default"), UninstallScript: new("uninstall default"),
+	}
+	beta := fleet.VPPAppTeam{
+		VPPAppID: app.VPPAppID, VersionName: "Beta", InstallDuringSetup: new(false), SelfService: true, ValidatedLabels: &fleet.LabelIdentsWithScope{},
+		InstallScript: new("install beta"), UninstallScript: new("uninstall beta"), PostInstallScript: new("Write-Host done"),
+	}
+	set := func(versions ...fleet.VPPAppTeam) {
+		t.Helper()
+		_, err := ds.SetTeamVPPApps(ctx, &team.ID, versions, titleIDs)
+		require.NoError(t, err)
+	}
+	readVersions := func() map[string]*fleet.VPPAppStoreApp {
+		t.Helper()
+		versions, err := ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, team.ID, app.TitleID)
+		require.NoError(t, err)
+		byName := make(map[string]*fleet.VPPAppStoreApp, len(versions))
+		for _, v := range versions {
+			byName[v.VersionName] = v
+		}
+		return byName
+	}
+	version := func(v map[string]*fleet.VPPAppStoreApp, name string) *fleet.VPPAppStoreApp {
+		t.Helper()
+		got := v[name]
+		require.NotNil(t, got, name)
+		return got
+	}
+	// An empty pre-install query reads the same as none, and any write of a version without one stores NULL, so a
+	// version that still holds '' wasn't written.
+	markUnwritten := func() {
+		t.Helper()
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE vpp_apps_teams SET pre_install_query = '' WHERE global_or_team_id = ? AND pre_install_query IS NULL`, team.ID)
+			return err
+		})
+	}
+	written := func(versionID uint) bool {
+		t.Helper()
+		var query *string
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &query, `SELECT pre_install_query FROM vpp_apps_teams WHERE id = ?`, versionID)
+		})
+		return query == nil
+	}
+	requireScripts := func(want fleet.VPPAppTeam, got *fleet.VPPAppStoreApp) {
+		t.Helper()
+		require.Equal(t, want.InstallScript, got.InstallScript)
+		require.Equal(t, want.UninstallScript, got.UninstallScript)
+		// The reader returns an unset post-install script or pre-install query as ""
+		require.Equal(t, ptr.ValOrZero(want.PostInstallScript), ptr.ValOrZero(got.PostInstallScript))
+		require.Equal(t, ptr.ValOrZero(want.PreInstallQuery), ptr.ValOrZero(got.PreInstallQuery))
+	}
+
+	set(stable, beta)
+	v := readVersions()
+	require.Len(t, v, 2)
+	stableID, betaID := version(v, "Stable").VPPAppsTeamsID, version(v, "Beta").VPPAppsTeamsID
+	requireScripts(stable, version(v, "Stable"))
+	requireScripts(beta, version(v, "Beta"))
+	require.Nil(t, version(v, "Beta").VPPTokenID)
+
+	// Both versions are on one programs title keyed on the package family name
+	var title struct {
+		Source           string  `db:"source"`
+		ApplicationID    *string `db:"application_id"`
+		BundleIdentifier *string `db:"bundle_identifier"`
+	}
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &title, `SELECT source, application_id, bundle_identifier FROM software_titles WHERE id = ?`, app.TitleID)
+	})
+	require.Equal(t, "programs", title.Source)
+	require.Equal(t, new(pfn), title.ApplicationID)
+	require.Nil(t, title.BundleIdentifier)
+
+	// An identical re-apply writes nothing
+	markUnwritten()
+	set(stable, beta)
+	require.False(t, written(stableID))
+	require.False(t, written(betaID))
+	v = readVersions()
+	require.Equal(t, stableID, version(v, "Stable").VPPAppsTeamsID)
+	require.Equal(t, betaID, version(v, "Beta").VPPAppsTeamsID)
+
+	// Changing one script or the query of Beta writes Beta only
+	for _, tc := range []struct {
+		name   string
+		change func(*fleet.VPPAppTeam)
+	}{
+		{"install_script", func(a *fleet.VPPAppTeam) { a.InstallScript = new("install beta v2") }},
+		{"uninstall_script", func(a *fleet.VPPAppTeam) { a.UninstallScript = new("uninstall beta v2") }},
+		{"post_install_script removed", func(a *fleet.VPPAppTeam) { a.PostInstallScript = nil }},
+		{"pre_install_query", func(a *fleet.VPPAppTeam) { a.PreInstallQuery = new("SELECT 1;") }},
+	} {
+		t.Log(tc.name)
+		markUnwritten()
+		tc.change(&beta)
+		set(stable, beta)
+		v = readVersions()
+		requireScripts(beta, version(v, "Beta"))
+		requireScripts(stable, version(v, "Stable"))
+		require.False(t, written(stableID))
+		require.Equal(t, betaID, version(v, "Beta").VPPAppsTeamsID)
+	}
+
+	// Removing Beta cancels its pending install and leaves Stable's queued
+	hostStable := newStoreTestHost(t, ds, "stable", &team.ID)
+	hostBeta := newStoreTestHost(t, ds, "beta", &team.ID)
+	stableExec := storeInstall(t, ds, hostStable.ID, stableID, fleet.HostSoftwareInstallOptions{})
+	betaExec := storeInstall(t, ds, hostBeta.ID, betaID, fleet.HostSoftwareInstallOptions{})
+	set(stable)
+	v = readVersions()
+	require.Len(t, v, 1)
+	require.Equal(t, stableID, version(v, "Stable").VPPAppsTeamsID)
+
+	row := storeTestReadHSI(t, ds, betaExec)
+	require.True(t, row.Canceled)
+	require.Equal(t, "canceled_install", *row.Status)
+	queued, _ := storeTestQueueState(t, ds, betaExec)
+	require.False(t, queued)
+
+	require.Equal(t, "pending_install", *storeTestReadHSI(t, ds, stableExec).Status)
+	queued, _ = storeTestQueueState(t, ds, stableExec)
+	require.True(t, queued)
 }

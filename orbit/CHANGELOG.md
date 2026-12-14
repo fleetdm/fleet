@@ -1,3 +1,97 @@
+## 1.65.0 (Dec 10, 2026)
+
+* **Breaking change:** Renamed fleetd's `sshd_config` table (added in fleetd 1.64.0) to `fleetd_sshd_config` on macOS and Linux. This breaking change ships outside a major version because osquery 5.25.0 adds its own built-in `sshd_config` table, which replaces fleetd's table on hosts running osquery 5.25.0 or later, whether or not fleetd renames its table. osquery's `sshd_config` has different columns (`keyword`, `argument`, `match`, `path`), requires a `path` constraint, and doesn't report settings left at their defaults. Reports, policies, and automations that query `sshd_config` for fleetd's columns (`value` or `connection_spec`) will fail. Reports and policies that only use `keyword` can return different results. Update them to query `fleetd_sshd_config` instead.
+
+* **Breaking change:** Changed fleetd to rename its Windows Installed apps entry from "Fleet osquery" to "Fleet", and its Linux process from `orbit` to `fleet`, once the Fleet server is on Fleet 5. Service names, the launchd label, the systemd unit, package names, install paths and the installer name don't change. Update policies, scripts and monitoring that look for the name "Fleet osquery" on Windows or the process name `orbit` on Linux.
+
+* Changed the name Windows Task Manager shows for fleetd from "Orbit osquery runtime and autoupdater" to "Fleet", with any Fleet server version. App Control for Business (WDAC) rules that match orbit.exe by file description need the new name; the product name stays "Fleet osquery".
+
+* Added the `apple_accounts` table on macOS, which reports the Apple Account each local user is signed in to by reading `~/Library/Accounts/Accounts4.sqlite`. On macOS 27, `~/Library/Preferences/MobileMeAccounts.plist` no longer lists the account. Requires Full Disk Access for fleetd. Its `is_primary` and `is_managed` columns show which Apple Account is signed in to System Settings and whether it is a Managed Apple Account, so a policy can allow personal Apple Accounts added in Internet Accounts while requiring a Managed Apple Account as the primary one.
+
+* Added Granola and Grok Bot to the fleetd `ai_tools` table. Grok Bot is reported separately from the Grok CLI.
+
+* Updated fleetd to restart when osquery drops its extension, which brings back fleetd-provided tables (e.g. `go_binaries`, `file_lines`, `ai_tools`). Before, those tables could stay unavailable for hours until fleetd restarted.
+
+* Changed host identity certificate renewals to be signed over the new key.
+
+* Improved credential handling in Fleet Desktop launch.
+
+* Removed the "Fleet Desktop" tooltip from the Fleet Desktop menu bar icon on macOS to avoid a macOS 27.2+ bug that leaves the tooltip stuck on screen.
+
+* Fixed fleetd re-enrolling over and over when it couldn't save its node key (for example, after its install directory was removed while it was running). Each re-enroll created a new `fleet_enrolled` activity and webhook delivery. fleetd now exits instead of enrolling when its install directory is gone, and retries only the save when the save fails after enrolling.
+
+* Fixed fleetd on Linux and Windows calling the setup experience status endpoint after enrolling when setup experience isn't enabled. On Fleet Free, each call failed with a `missing or invalid license` error, on every config poll until fleetd restarted.
+
+* Fixed fleetd failing to open the end user authentication page on Linux X11 sessions whose display manager stores the X authority file at a per-login path (e.g. SDDM on openSUSE), by passing the user's `XAUTHORITY` to the browser.
+
+* Fixed the `mdm_bridge` table failing with `0x80070032` on some Windows hosts, such as Dell Pro Micro Plus models, so policies that use it had no result. fleetd now writes the EmbeddedMode `Flags` value that Windows expects on hosts whose SMBIOS table layout makes Windows miss the system UUID.
+
+* Fixed the `mdm_bridge` table failing with `0x8007139F` on Windows hosts where local MDM management wasn't registered yet.
+
+* Fixed the macOS `app_icons` table failing for every app on macOS versions that render app icons with 16-bit floating-point samples.
+
+* Updated Go to 1.27.4.
+
+* Updated Orbit CA certs.
+
+## 1.64.0 (Nov 18, 2026)
+
+* Added the `ai_agent_sessions` and `ai_agent_session_messages` tables to fleetd. They report the sessions of AI coding agents (Claude Code, Copilot CLI, Cursor CLI, Codex CLI, and Gemini CLI) in every user's home directory, including the account or authentication method each agent uses and each tool call's action, target, and outcome. Each tool call has a `tool_call_index` within its session, so a long session's tool calls can be read in pages.
+
+* Added the `amcache_application_files`, `amcache_applications`, `amcache_application_shortcuts`, `amcache_driver_binaries`, `amcache_driver_packages`, `amcache_device_pnp`, and `amcache_device_containers` tables to fleetd on Windows. They read the Windows Amcache hive for incident response investigations.
+
+* Added the `sshd_config` table on macOS and Linux to report the OpenSSH server's effective configuration (`sshd -G`), including `Match` block evaluation for a given connection.
+
+* On Windows, added reporting of the device's Autopilot device ID at enrollment, so Fleet can match the device to its pending Autopilot host without relying on the hardware serial.
+
+* Added support for osquery config notifications over the WebSocket transport. When Fleet enables this, fleetd fetches osquery's config from Fleet as soon as Fleet notifies it of a change, and at the interval Fleet sets (10 minutes by default) instead of every minute. Hosts whose `command_line_flags` set `config_plugin` to a plugin other than `tls` keep using that plugin.
+
+* fleetd no longer installs or launches its built-in Nudge for macOS 13 and older. Nudge is still available as a Fleet-maintained app.
+
+* Hardened how fleetd reports the Entra device ID on macOS for Fleet's Microsoft Entra conditional access integration.
+
+* fleetd no longer crash-loops when another osquery extension already registered a table with the same name as one of fleetd's tables. fleetd now skips its conflicting table, logs a warning, and keeps running.
+
+* Set `XDG_RUNTIME_DIR` when running dialogs and Fleet Desktop as the logged-in user, so the LUKS passphrase prompt opens on Wayland compositors whose socket isn't `wayland-0` (e.g. Hyprland on Omarchy).
+
+* Fixed the Linux setup experience opening Firefox instead of the user's default browser; `xdg-open` is now preferred and Firefox is only used when `xdg-open` is unavailable.
+
+* Fixed the `bitlocker_key_protectors` table returning an error instead of no rows on Windows hosts where BitLocker is not installed, such as Windows Server with the BitLocker feature turned off.
+
+* Fixed memory leaks in the macOS `app_icons` table that grew orbit's memory use on each query, and a crash when an app's icon image could not be loaded.
+
+## 1.63.0 (Oct 30, 2026)
+
+* Added the following fixes and improvements for NixOS support:
+  * Added `--osqueryd-path`, `--desktop-path` and `--osquery-log-path` flags to fleetd so systems that manage their own osquery (e.g. NixOS) can run fleetd with `--disable-updates` and no components downloaded from the update server.
+  * Added the `fleetd_nix_packages` table to report packages installed in the NixOS system profile and users' Nix and Home Manager profiles, including their runtime dependencies.
+  * Fixed script execution on NixOS, which has no `/bin/bash`, by resolving a missing shebang interpreter from the system profile (`/run/current-system/sw/bin`).
+  * Fixed the setup experience browser launch on Linux hosts without `/usr/bin/xdg-open` by resolving `xdg-open`/`firefox` through the user's login shell.
+  * Fixed Fleet Desktop never starting on NixOS by resolving `sudo` at `/run/wrappers/bin/sudo`, which is not on the PATH systemd gives services there, and made a failed Fleet Desktop launch visible at the default log level.
+  * Fixed the `cryptsetup_status`, `nftables`, `lsblk`, and `dconf_read` tables on NixOS, where the binaries they run are not in `/usr/bin` or `/usr/sbin`.
+
+* Improved orbit config fetching when connected over the WebSocket transport: fleetd now fetches its config as soon as Fleet notifies it of a change (for example, a script or software install was queued), and polls at the interval Fleet sets (5 minutes by default) instead of every 30 seconds while it has nothing pending.
+
+* Added support on Windows for an enroll secret delivered by Fleet MDM through the registry. When fleetd has to re-enroll and its stored secret is rejected, it picks up a secret a Fleet admin resent through the profile that carries it, without a restart.
+
+* Added `label`, `title`, `version`, `size_kib`, `recommended`, and `action` columns to the `software_update` table on macOS, so each available Apple software update is reported as its own row. The existing `software_update_required` column is unchanged. Queries that arrive while a scan is running now share it, and successful results are reused for up to 5 minutes.
+
+* Fleet Desktop's tray icon and "My device" issue count now ignore policies that admins hid from end users.
+
+* Updated fleetd's host identity certificate enrollment to share the Fleet server's SCEP client. It now accepts a CA certificate chain served as PKCS7 and reports a malformed SCEP reply as an error instead of crashing.
+
+* Fleet Desktop for macOS is now built on macOS 15, matching the minimum macOS version supported by Fleet. Fleet Desktop no longer runs on macOS 14.
+
+* Fixed hosts not answering refetches and live reports for up to 10 minutes after waking from sleep or changing networks (e.g. Wi-Fi or VPN) when the WebSocket transport is enabled. Orbit now pings the server to detect a dead connection within about 45 seconds and falls back to polling.
+
+* Fixed refetches, live reports, and config checks stalling for up to ~15 minutes after a network change (e.g. a VPN reconnect) silently dropped fleetd's connection to Fleet.
+
+* Removed the exponential backoff from orbit's config polling. It was entered on any error, including errors that didn't come from the Fleet server (such as a failed software install, or a "missing or invalid license" error on Fleet Free right after enrollment), delaying later software installs and scripts by up to 5 minutes. On errors, orbit now retries at its normal polling interval.
+
+* Fixed the `homebrew_outdated` table timing out or failing on Macs where Homebrew's auto-update is slow: the table no longer runs Homebrew's auto-update, and only refreshes Homebrew's package data, at most once a day. Errors now include Homebrew's own error message instead of only "exit status 1". Results are cached for 5 minutes so policies that each query the table share one Homebrew run.
+
+* Fixed the `nvram_info` table reporting AMFI as enabled when `boot-args` disables it with a hex or other non-1 value (e.g. `amfi_get_out_of_my_way=0x1`), which caused the macOS CIS 5.1.3 policy to pass incorrectly.
+
 ## 1.62.1 (Oct 22, 2026)
 
 * Security fix: this release stops fleetd from trusting the certificates affected by the eMudhra intermediate CA key compromise. We recommend updating all hosts.

@@ -74,6 +74,7 @@ export const LEARN_MORE_ABOUT_BASE_LINK = `${FLEET_WEBSITE_URL}/learn-more-about
 export const FLEET_GUIDES_BASE_LINK = `${FLEET_WEBSITE_URL}/guides`;
 export const ANDROID_PLAY_STORE_URL =
   "https://play.google.com/store/apps/details";
+export const MICROSOFT_STORE_APP_URL = "https://apps.microsoft.com/detail/";
 
 /**  July 28, 2016 is the date of the initial commit to fleet/fleet. */
 export const INITIAL_FLEET_DATE = "2016-07-28T00:00:00Z";
@@ -188,8 +189,7 @@ export const DEFAULT_QUERY: ISchedulableQuery = {
   created_at: "",
   saved: false,
   author_id: 0,
-  packs: [],
-  team_id: 0,
+  fleet_id: 0,
   author_email: "",
   stats: {},
   editingExistingQuery: false,
@@ -221,7 +221,7 @@ export const DEFAULT_CAMPAIGN = {
   },
 
   id: 0,
-  query_id: 0,
+  report_id: 0,
   updated_at: "",
   user_id: 0,
 } as ICampaign;
@@ -249,6 +249,7 @@ const PLATFORM_LABEL_NAMES_FROM_API = [
   "chrome",
   "iOS",
   "iPadOS",
+  "tvOS",
   "Android",
 ] as const;
 
@@ -271,6 +272,8 @@ export const PLATFORM_DISPLAY_NAMES: Record<string, DisplayPlatform> = {
   ChromeOS: "ChromeOS",
   ios: "iOS",
   ipados: "iPadOS",
+  tvos: "tvOS",
+  tvOS: "tvOS",
   android: "Android",
   Android: "Android",
 } as const;
@@ -290,6 +293,7 @@ export const PLATFORM_LABEL_DISPLAY_NAMES: Record<
   chrome: "ChromeOS",
   iOS: "iOS",
   iPadOS: "iPadOS",
+  tvOS: "tvOS",
   Android: "Android",
 } as const;
 
@@ -307,6 +311,7 @@ export const PLATFORM_LABEL_DISPLAY_TYPES: Record<
   chrome: "platform",
   iOS: "platform",
   iPadOS: "platform",
+  tvOS: "platform",
   Android: "platform",
 } as const;
 
@@ -327,6 +332,7 @@ export const PLATFORM_TYPE_ICONS = {
   chrome: "chrome",
   iOS: "iOS",
   iPadOS: "iPadOS",
+  tvOS: "tvOS",
   Android: "android",
 } as const;
 
@@ -340,7 +346,7 @@ export type PlatformLabelOptions = DisplayPlatform | "All";
 
 export type PlatformValueOptions = Platform | "all";
 
-/** Scheduled queries do not support ChromeOS, iOS, iPadOS, or Android */
+/** Scheduled queries do not support ChromeOS, iOS, iPadOS, tvOS, or Android */
 export const SCHEDULE_PLATFORM_DROPDOWN_OPTIONS = [
   { label: "All", value: "" }, // API empty string runs on all platforms
   { label: "macOS", value: "darwin" },
@@ -445,7 +451,7 @@ export const BATTERY_TOOLTIP: Record<string, string | React.ReactNode> = {
   ),
 };
 
-export const PRIMO_TOOLTIP = "Fleets are disabled while using Primo";
+export const PRIMO_TOOLTIP = "Fleets are disabled while using Primo.";
 
 /** Must pass agent options config as empty object */
 export const EMPTY_AGENT_OPTIONS = {
@@ -468,9 +474,10 @@ export const HOST_SUMMARY_DATA: (keyof IHost)[] = [
   "platform",
   "detail_updated_at",
   "policy_updated_at",
-  "team_name",
+  "fleet_name",
   "display_name",
   "maintenance_window",
+  "os_name",
   "os_version",
   "mdm",
   "last_mdm_checked_in_at",
@@ -503,6 +510,7 @@ export const HOST_VITALS_DATA = [
   "fleet_desktop_version",
   "memory",
   "cpu_type",
+  "os_name",
   "os_version",
   "timezone",
   "mdm_enrollment_hardware_attested",
@@ -510,6 +518,8 @@ export const HOST_VITALS_DATA = [
   "google_device_id",
   // Android-only vitals. Absent for every other platform, so they're simply
   // dropped by the pick rather than needing a platform check here.
+  "is_roaming",
+  "carrier",
   "adb_enabled",
   "passcode_protected",
   "play_protect_enabled",
@@ -535,7 +545,7 @@ export const HOST_OSQUERY_DATA = [
 export const DEFAULT_USE_QUERY_OPTIONS = {
   refetchOnWindowFocus: false,
   retry: (failureCount: number, error: unknown) => {
-    const err = error as any;
+    const err = error as { status?: number };
     let isBadRequestErr = false;
     if (err.status !== undefined) {
       isBadRequestErr = err.status >= 400 && err.status < 500;

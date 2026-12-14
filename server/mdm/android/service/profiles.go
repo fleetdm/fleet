@@ -21,14 +21,23 @@ import (
 	"google.golang.org/api/androidmanagement/v1"
 )
 
-func ReconcileProfiles(ctx context.Context, ds fleet.Datastore, logger *slog.Logger, licenseKey string, androidAgentConfig config.AndroidAgentConfig, batchSize int, retryCounter fleet.SoftwareInstallAttemptCounter) error {
-	return ReconcileProfilesWithClient(ctx, ds, logger, licenseKey, nil, androidAgentConfig, batchSize, retryCounter)
+func ReconcileProfiles(ctx context.Context, ds fleet.Datastore, logger *slog.Logger, licenseKey string, androidAgentConfig config.AndroidAgentConfig, batchSize int, retryCounter fleet.SoftwareInstallAttemptCounter, opts ...ReconcileOption) error {
+	return ReconcileProfilesWithClient(ctx, ds, logger, licenseKey, nil, androidAgentConfig, batchSize, retryCounter, opts...)
+}
+
+// ReconcileOption configures optional behavior of the profile reconciler.
+type ReconcileOption func(*profileReconciler)
+
+// WithReconcileOneTimeEnrollSecrets mirrors the mdm.android_one_time_enroll_secrets server configuration, so the Fleet agent
+// configurations the reconciler sends carry the same enroll secret as the ones the Android service sends.
+func WithReconcileOneTimeEnrollSecrets(enabled bool) ReconcileOption {
+	return func(r *profileReconciler) { r.OneTimeEnrollSecrets = enabled }
 }
 
 // ReconcileProfilesWithClient is like ReconcileProfiles but allows injecting a custom client for testing.
 // If client is nil, a new AMAPI client will be created.
-func ReconcileProfilesWithClient(ctx context.Context, ds fleet.Datastore, logger *slog.Logger, licenseKey string, client androidmgmt.Client, androidAgentConfig config.AndroidAgentConfig, batchSize int, retryCounter fleet.SoftwareInstallAttemptCounter) (err error) {
-	// Hosts whose AMAPI call hits the quota are recorded as failed and picked up on a later run; waiting out
+func ReconcileProfilesWithClient(ctx context.Context, ds fleet.Datastore, logger *slog.Logger, licenseKey string, client androidmgmt.Client, androidAgentConfig config.AndroidAgentConfig, batchSize int, retryCounter fleet.SoftwareInstallAttemptCounter, opts ...ReconcileOption) (err error) {
+	// A quota error stops the run and the hosts not sent yet are picked up on a later run; waiting out
 	// the quota here would stall every other host in the batch.
 	ctx = androidmgmt.WithoutRetry(ctx)
 
@@ -75,10 +84,18 @@ func ReconcileProfilesWithClient(ctx context.Context, ds fleet.Datastore, logger
 		Logger:             logger,
 		RetryCounter:       retryCounter,
 	}
+	for _, opt := range opts {
+		opt(reconciler)
+	}
 	hostCount, err := reconciler.ReconcileProfiles(ctx, cursor, batchSize)
 
 	var nextCursor string
-	if batchSize > 0 && hostCount >= batchSize {
+	switch {
+	case reconciler.profileSendsStoppedByQuota:
+		// Resume after the hosts sent before the quota error, so a window that
+		// keeps hitting the quota doesn't hold back the hosts after it.
+		nextCursor = cmp.Or(reconciler.lastSentHostUUID, cursor)
+	case batchSize > 0 && hostCount >= batchSize:
 		// reconciler returns hostCount matching the number of distinct
 		// host UUIDs it processed; advance past them.
 		nextCursor = reconciler.lastHostUUID
@@ -95,6 +112,18 @@ func ReconcileProfilesWithClient(ctx context.Context, ds fleet.Datastore, logger
 	return err
 }
 
+// agentService returns the Android service the reconciler builds Fleet agent configurations with.
+func (r *profileReconciler) agentService() *Service {
+	return &Service{
+		logger:               r.Logger,
+		ds:                   r.DS,
+		fleetDS:              r.DS,
+		androidAPIClient:     r.Client,
+		androidAgentConfig:   r.AndroidAgentConfig,
+		oneTimeEnrollSecrets: r.OneTimeEnrollSecrets,
+	}
+}
+
 // profileReconciler is a struct to facilitate testability, it should not be
 // used outside of tests.
 type profileReconciler struct {
@@ -104,7 +133,9 @@ type profileReconciler struct {
 	AndroidAgentConfig config.AndroidAgentConfig
 	Logger             *slog.Logger
 	RetryCounter       fleet.SoftwareInstallAttemptCounter
-	lastHostUUID       string
+	// OneTimeEnrollSecrets is passed to the Android service the reconciler uses to build Fleet agent configurations.
+	OneTimeEnrollSecrets bool
+	lastHostUUID         string
 
 	// appInstallsToUpsert and appInstallsToRemove collect the changed app
 	// installs of every host during the run, saved together at the end
@@ -112,6 +143,12 @@ type profileReconciler struct {
 	appInstallsToRemove    []fleet.HostAndroidSoftwareInstall
 	appSendsStoppedByQuota bool
 	appSentHostIDs         []uint
+
+	// profileSendsStoppedByQuota is set when a host's profile send gets a 429.
+	// The hosts after it are left untouched and the next run resumes after
+	// lastSentHostUUID, the last host sent before it.
+	profileSendsStoppedByQuota bool
+	lastSentHostUUID           string
 }
 
 func getClientAuthenticationSecret(ctx context.Context, ds fleet.Datastore) (string, error) {
@@ -126,8 +163,16 @@ func getClientAuthenticationSecret(ctx context.Context, ds fleet.Datastore) (str
 }
 
 func (r *profileReconciler) ReconcileProfiles(ctx context.Context, cursor string, batchSize int) (int, error) {
+	r.profileSendsStoppedByQuota = false
+	r.appSendsStoppedByQuota = false
+	r.lastSentHostUUID = ""
 	if err := r.reconcileCertificateTemplates(ctx); err != nil {
 		return 0, ctxerr.Wrap(ctx, err, "reconcile certificate templates")
+	}
+
+	// Hosts' own policies don't depend on the default ones, so a failure here doesn't hold them back.
+	if err := r.reconcileFleetDefaultPolicies(ctx); err != nil {
+		r.Logger.ErrorContext(ctx, "failed to reconcile android fleet default policies", "err", err)
 	}
 
 	// Profile rows are only written once the whole batch was sent, so a host can have its
@@ -196,23 +241,24 @@ func (r *profileReconciler) ReconcileProfiles(ctx context.Context, cursor string
 		return 0, ctxerr.Wrap(ctx, err, "build android app lists to send")
 	}
 
+	// Hosts are sent in cursor order, so a quota error stops the run at a point the next run can resume from
 	var bulkHostProfs []*fleet.MDMAndroidProfilePayload
-	for hostUUID, toInstallProfs := range profilesByHostUUID {
+	for _, hostUUID := range slices.Sorted(maps.Keys(allHostUUIDs)) {
 		toRemove := toRemoveByHostUUID[hostUUID]
-		bulkProfs, err := r.sendHostProfiles(ctx, hostUUID, toInstallProfs, toRemove, profilesContents, certAliases, allCertStatuses[hostUUID], appListsByHostUUID)
+		var bulkProfs []*fleet.MDMAndroidProfilePayload
+		if toInstallProfs := profilesByHostUUID[hostUUID]; len(toInstallProfs) > 0 {
+			bulkProfs, err = r.sendHostProfiles(ctx, hostUUID, toInstallProfs, toRemove, profilesContents, certAliases, allCertStatuses[hostUUID], appListsByHostUUID)
+		} else {
+			// the host only has profiles to remove
+			bulkProfs, err = r.sendHostProfiles(ctx, hostUUID, nil, toRemove, nil, nil, nil, appListsByHostUUID)
+		}
 		if err != nil {
 			return 0, ctxerr.Wrapf(ctx, err, "send profiles for host %s", hostUUID)
 		}
-		bulkHostProfs = append(bulkHostProfs, bulkProfs...)
-		delete(toRemoveByHostUUID, hostUUID)
-	}
-
-	// if there are hosts with only profiles to remove, process them too
-	for hostUUID, toRemove := range toRemoveByHostUUID {
-		bulkProfs, err := r.sendHostProfiles(ctx, hostUUID, nil, toRemove, nil, nil, nil, appListsByHostUUID)
-		if err != nil {
-			return 0, ctxerr.Wrapf(ctx, err, "send profiles for host %s", hostUUID)
+		if r.profileSendsStoppedByQuota {
+			break
 		}
+		r.lastSentHostUUID = hostUUID
 		bulkHostProfs = append(bulkHostProfs, bulkProfs...)
 	}
 
@@ -469,7 +515,7 @@ func (r *profileReconciler) sendHostProfiles(
 	appList := appListsByHostUUID[hostUUID]
 	// Remove the host's app list so it won't be sent again in a second patch after the profiles
 	delete(appListsByHostUUID, hostUUID)
-	if appList != nil {
+	if appList != nil && len(appList.installsToUpsert) > 0 {
 		applications, err := r.buildApplicationsWithAgent(ctx, appList)
 		if err != nil {
 			r.Logger.ErrorContext(ctx, "failed to build android app list, sending the profiles without it", "host_uuid", hostUUID, "err", err)
@@ -483,6 +529,13 @@ func (r *profileReconciler) sendHostProfiles(
 	policyReq, skip, err := r.patchPolicy(ctx, hostUUID, policyName, &policy, settingFromProfile, patchOpts)
 	if err != nil {
 		return nil, ctxerr.Wrapf(ctx, err, "patch policy for host %s", hostUUID)
+	}
+	// A quota error doesn't count toward maxRequestFailures; it stops the run
+	// and leaves this host's profiles and app list for the next one.
+	if policyReq.StatusCode == http.StatusTooManyRequests {
+		r.profileSendsStoppedByQuota = true
+		r.appSendsStoppedByQuota = true
+		return nil, nil
 	}
 
 	// set the policy request information on every profile that was part of it
@@ -502,7 +555,7 @@ func (r *profileReconciler) sendHostProfiles(
 	}
 
 	if appList != nil {
-		err = r.recordAppListRequest(ctx, appList, policyReq, skip)
+		err = r.removeAppsAndRecordAppListRequest(ctx, appList, policyReq, skip)
 		if err != nil {
 			return nil, ctxerr.Wrapf(ctx, err, "record app list for host %s", hostUUID)
 		}
@@ -551,6 +604,12 @@ func (r *profileReconciler) sendHostProfiles(
 		deviceReq, skip, err := r.patchDevice(ctx, hostUUID, deviceName, device)
 		if err != nil {
 			return nil, ctxerr.Wrapf(ctx, err, "patch device for host %s", hostUUID)
+		}
+		// The app list was saved above, because the policy patch that sent it succeeded
+		if deviceReq.StatusCode == http.StatusTooManyRequests {
+			r.profileSendsStoppedByQuota = true
+			r.appSendsStoppedByQuota = true
+			return nil, nil
 		}
 
 		// set the device request information on every profile that was part of it
@@ -731,13 +790,7 @@ func (r *profileReconciler) reconcileCertificateTemplates(ctx context.Context) e
 		}
 
 		// Process this batch - BuildAndSendFleetAgentConfig handles the state transitions
-		svc := &Service{
-			logger:             r.Logger,
-			ds:                 r.DS,
-			fleetDS:            r.DS,
-			androidAPIClient:   r.Client,
-			androidAgentConfig: r.AndroidAgentConfig,
-		}
+		svc := r.agentService()
 		if err := svc.BuildAndSendFleetAgentConfig(ctx, r.Enterprise.Name(), hostUUIDs, true); err != nil {
 			return ctxerr.Wrap(ctx, err, "build and send fleet agent config with certificates")
 		}

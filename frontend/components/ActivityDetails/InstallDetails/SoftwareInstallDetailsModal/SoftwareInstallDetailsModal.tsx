@@ -24,6 +24,7 @@ import PremiumFeatureMessage from "components/PremiumFeatureMessage";
 import Spinner from "components/Spinner/Spinner";
 import Textarea from "components/Textarea";
 import TooltipTruncatedText from "components/TooltipTruncatedText";
+import TooltipWrapper from "components/TooltipWrapper";
 import {
   IHostSoftware,
   ISoftwareInstallResult,
@@ -60,6 +61,7 @@ export type IPackageInstallDetails = {
   host_display_name?: string;
   install_uuid?: string; // not actually optional
   skipped_install?: boolean;
+  activity_created_at?: string;
 };
 
 export const renderContactOption = (url?: string) => (
@@ -85,6 +87,7 @@ interface IInstallStatusMessage {
    Parity with VPPInstallDetailsModal/SoftwareIpaInstallDetailsModal */
   canOverrideFailureWithInstalled?: boolean;
   skippedInstall?: boolean;
+  activityCreatedAt?: string;
 }
 
 // TODO - match VppInstallDetailsModal status to this, still accounting for MDM-specific cases
@@ -96,6 +99,7 @@ export const StatusMessage = ({
   contactUrl,
   canOverrideFailureWithInstalled = false,
   skippedInstall = false,
+  activityCreatedAt,
 }: IInstallStatusMessage) => {
   // the case when software is installed by the user and not by Fleet
   if (!installResult) {
@@ -118,7 +122,6 @@ export const StatusMessage = ({
     software_title,
     software_display_name,
     status,
-    updated_at,
     created_at,
   } = installResult;
   const displayedTitle = getDisplayedSoftwareName(
@@ -132,14 +135,34 @@ export const StatusMessage = ({
     "the host"
   );
 
+  const timeAgoText = timeAgo(new Date(activityCreatedAt || created_at), {
+    includeSeconds: true,
+    addSuffix: true,
+  });
   const displayTimeStamp = ["failed_install", "installed"].includes(
     status || ""
-  )
-    ? ` (${timeAgo(new Date(updated_at || created_at), {
-        includeSeconds: true,
-        addSuffix: true,
-      })})`
-    : "";
+  ) ? (
+    <>
+      {" "}
+      {activityCreatedAt ? (
+        `(${timeAgoText})`
+      ) : (
+        <span style={{ whiteSpace: "nowrap" }}>
+          {"("}
+          <TooltipWrapper
+            tipContent="Time when Fleet sent install command. If the host was offline, the install finished after it came online."
+            position="top"
+            showArrow
+          >
+            {timeAgoText}
+          </TooltipWrapper>
+          {")"}
+        </span>
+      )}
+    </>
+  ) : (
+    ""
+  );
 
   // A patch-when-closed skip must render its own message even when the host
   // currently reports the app as installed. The skip is the load-bearing state
@@ -236,7 +259,7 @@ export const StatusMessage = ({
     ) : (
       <>
         {" "}
-        ({software_package}) on {formattedHost}
+        {software_package && `(${software_package}) `}on {formattedHost}
         {status === "pending_install"
           ? " when it comes online"
           : displayTimeStamp}
@@ -256,8 +279,7 @@ export const StatusMessage = ({
     <IconStatusMessage
       className={`${baseClass}__status-message`}
       iconName={
-        INSTALL_DETAILS_STATUS_ICONS[status || "pending_install"] ??
-        "pending-outline"
+        INSTALL_DETAILS_STATUS_ICONS[status || "pending_install"] ?? "pending"
       }
       message={renderStatusCopy()}
     />
@@ -337,8 +359,12 @@ export const SoftwareInstallDetailsModal = ({
     setShowInstallDetails((prev) => !prev);
   };
 
+  // Microsoft Store installs ride through app_store_app.last_install with an
+  // install_uuid (script-driven); VPP uses command_uuid there (MDM-driven) and
+  // has its own modal. The install_uuid presence is the discriminator.
   const isInstalledByFleet = hostSoftware
-    ? !!hostSoftware.software_package?.last_install
+    ? !!hostSoftware.package?.last_install ||
+      !!hostSoftware.app_store_app?.last_install?.install_uuid
     : true; // if no hostSoftware passed in, can assume this is the activity feed, meaning this can only refer to a Fleet-handled install
 
   const { data: swInstallResult, isLoading, isError, error } = useQuery<
@@ -452,14 +478,15 @@ export const SoftwareInstallDetailsModal = ({
 
   // Used only for overriding failed_install/failed_uninstall -> "is installed."
   // - Admin Host -> Software: override only when inventory is on the installer
-  //   version. If an update is still available the row says "Failed" and the
+  //   version. If an update is still available, or there's no installer
+  //   version to compare (Microsoft Store apps), the row says "Failed" and the
   //   modal must mirror that; otherwise keep the installed override.
   // - My device: never override. The end user just triggered Update and needs
   //   to see the failure + Details + Retry.
   // - Activity feed: never override (always show the failure).
   const canOverrideFailureWithInstalled =
     openedFromHostSoftwarePage && !deviceAuthToken
-      ? inventoryReportsInstalled && !hasAvailableUpdate
+      ? inventoryReportsInstalled && !!installerVersion && !hasAvailableUpdate
       : false;
 
   // Treat failed_install / failed_uninstall with installed versions as installed.
@@ -554,6 +581,7 @@ export const SoftwareInstallDetailsModal = ({
           isMyDevicePage={!!deviceAuthToken}
           contactUrl={contactUrl}
           canOverrideFailureWithInstalled={canOverrideFailureWithInstalled}
+          activityCreatedAt={detailsFromProps.activity_created_at}
           skippedInstall={detailsFromProps.skipped_install}
         />
 

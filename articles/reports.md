@@ -56,13 +56,15 @@ When the report is full, Fleet keeps updating hosts already in the report as lon
 
 Fleet also doesn't store a host's result if it exceeds 512 KB. Fleet records when the host last sent results, but the report shows that the host returned no data. To reduce the size of a result, return fewer columns or rows in your query.
 
+Fleet doesn't store any of a host's results if the host returns more than 1,000 rows. Fleet keeps the host's previous results, if any, and doesn't mark the report as clipped. If this is the host's first result, the host doesn't appear in the report. This limit applies to each host's result, and `report_cap` doesn't change it. To get all rows, filter your query to return 1,000 rows or fewer per host, or [run a live report](#run-a-report), which isn't limited.
+
 > You can change the 1,000-result minimum by setting [`server_settings.report_cap`](https://fleetdm.com/docs/rest-api/rest-api#server-settings).
 
 Persisting results within Fleet creates load on the database, so you'll want to monitor database load as you add queries. If needed, you can disable stored results either globally or per-report.
 
-* Globally via the UI: **Settings** > **Advanced options** > **Store report results** (uncheck to disable)
+* Globally via the UI: **Settings** > **Organization settings** > **Advanced options** > **Store report results** (uncheck to disable)
 * Globally via the API: set [`server_settings.discard_reports_data`](https://fleetdm.com/docs/rest-api/rest-api#server-settings)
-* Per-report via the UI: **Edit report** > **Show advanced options** > **Store data** (uncheck to disable)
+* Per-report via the UI: **Edit report** > **Advanced options** > **Store data** (uncheck to disable)
 * Per-report via the API: Set the `discard_data` field when [creating](https://fleetdm.com/docs/rest-api/rest-api#create-report) or [updating](https://fleetdm.com/docs/rest-api/rest-api#update-report) the report
 
 ## Run a report
@@ -113,7 +115,7 @@ Those are target moments, not exact ones. The first time a host picks up a repor
 
 2. Select **Manage automations**.
 
-3. Check the box next to the queries you want to send data to your log destination, and select **Save**. (The interval that queries run at is set when a report is created.)
+3. Check the box next to the reports you want to send data to your log destination, and select **Save**. (The interval that reports run at is set when a report is created.)
 
 > Note: When viewing a specific [fleet](https://fleetdm.com/docs/using-fleet/segment-hosts) in Fleet Premium, only reports that belong to the selected fleet will be listed. When configuring automations for all hosts, only global reports will be listed.
 

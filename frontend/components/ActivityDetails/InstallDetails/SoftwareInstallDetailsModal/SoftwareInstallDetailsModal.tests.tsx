@@ -1,8 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { noop } from "lodash";
 import React from "react";
 
 import {
+  createMockHostAppStoreApp,
   createMockHostSoftware,
   createMockHostSoftwarePackage,
   DEFAULT_INSTALLED_VERSION,
@@ -30,6 +32,8 @@ import SoftwareInstallDetailsModal, {
 
 describe("SoftwareInstallDetailsModal", () => {
   describe("StatusMessage component", () => {
+    afterEach(() => jest.useRealTimers());
+
     it("renders basic 'is installed' message when not installed by fleet (no installResult provided)", () => {
       render(<StatusMessage softwareName="CoolApp" isMyDevicePage={false} />);
       expect(screen.getByText(/CoolApp/)).toBeInTheDocument();
@@ -47,7 +51,7 @@ describe("SoftwareInstallDetailsModal", () => {
         />
       );
 
-      expect(screen.queryByTestId("pending-outline-icon")).toBeInTheDocument();
+      expect(screen.queryByTestId("pending-icon")).toBeInTheDocument();
       expect(
         screen.getByText(/is installing or will install/)
       ).toBeInTheDocument();
@@ -167,9 +171,13 @@ describe("SoftwareInstallDetailsModal", () => {
         screen.queryByText(/Fleet notifies the end user/)
       ).not.toBeInTheDocument();
       expect(screen.queryByText(/failed to install/)).not.toBeInTheDocument();
-      // Grey "!" (error-outline), not the red failure icon.
-      expect(screen.getByTestId("error-outline-icon")).toBeInTheDocument();
-      expect(screen.queryByTestId("error-icon")).not.toBeInTheDocument();
+      // Grey "!" (error), not the red failure icon.
+      expect(
+        screen
+          .getByTestId("error-icon")
+          .querySelector("path")
+          ?.getAttribute("fill")
+      ).toContain("ui-fleet-black-50");
     });
 
     it("renders the notify-variant trailing sentence when pre-install output carries the notify marker", () => {
@@ -258,9 +266,13 @@ describe("SoftwareInstallDetailsModal", () => {
         screen.queryByText(/update via self service/)
       ).not.toBeInTheDocument();
       expect(screen.queryByText(/failed to install/)).not.toBeInTheDocument();
-      // Grey "!" (error-outline), not the red failure icon.
-      expect(screen.getByTestId("error-outline-icon")).toBeInTheDocument();
-      expect(screen.queryByTestId("error-icon")).not.toBeInTheDocument();
+      // Grey "!" (error), not the red failure icon.
+      expect(
+        screen
+          .getByTestId("error-icon")
+          .querySelector("path")
+          ?.getAttribute("fill")
+      ).toContain("ui-fleet-black-50");
     });
 
     it("renders skipped copy as plain text (no policy-automations link) on the My device page", () => {
@@ -302,6 +314,59 @@ describe("SoftwareInstallDetailsModal", () => {
       expect(screen.getByText(/Test Host/)).toBeInTheDocument();
       expect(screen.getByText(/\(com\.cool\.app\)/)).toBeInTheDocument();
       expect(screen.getByText(/\d+.*ago/)).toBeInTheDocument();
+    });
+
+    it("on activity feed, renders installed message with the activity's timestamp instead of the install's", async () => {
+      jest.useFakeTimers();
+      const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      render(
+        <StatusMessage
+          softwareName="CoolApp"
+          installResult={createMockSoftwareInstallResult({
+            status: "installed",
+          })}
+          isMyDevicePage={false}
+          activityCreatedAt={fiveMinutesAgo}
+        />
+      );
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+
+      expect(screen.getByText(/5 minutes ago/)).toBeInTheDocument();
+
+      await user.hover(screen.getByText(/5 minutes ago/));
+      act(() => {
+        jest.advanceTimersByTime(300);
+      });
+      expect(
+        screen.queryByText(/Time when Fleet sent install command/)
+      ).not.toBeInTheDocument();
+    });
+
+    it("on host software page, renders installed message with the install's created_at instead of a newer updated_at", async () => {
+      const threeDaysAgo = new Date(
+        Date.now() - 3 * 24 * 60 * 60 * 1000
+      ).toISOString();
+      const oneMinuteAgo = new Date(Date.now() - 60 * 1000).toISOString();
+      const { user } = renderWithSetup(
+        <StatusMessage
+          softwareName="CoolApp"
+          installResult={createMockSoftwareInstallResult({
+            status: "installed",
+            created_at: threeDaysAgo,
+            updated_at: oneMinuteAgo,
+          })}
+          isMyDevicePage={false}
+        />
+      );
+
+      expect(screen.getByText(/3 days ago/)).toBeInTheDocument();
+
+      await user.hover(screen.getByText(/3 days ago/));
+      await waitFor(() => {
+        expect(
+          screen.getByText(/Time when Fleet sent install command/)
+        ).toBeInTheDocument();
+      });
     });
   });
 
@@ -655,7 +720,7 @@ describe("SoftwareInstallDetailsModal", () => {
           hostSoftware={createMockHostSoftware({
             id: 99,
             name: "CoolApp",
-            software_package: createMockHostSoftwarePackage({
+            package: createMockHostSoftwarePackage({
               version: "2.0.0",
             }),
             installed_versions: [
@@ -671,6 +736,39 @@ describe("SoftwareInstallDetailsModal", () => {
       expect(
         await screen.findByRole("button", { name: /Details/i })
       ).toBeInTheDocument();
+    });
+
+    // Microsoft Store apps have no installer version, so the row can't tell
+    // inventory is current and reads "Failed"; the modal must match.
+    it("on admin, does not override a failed Microsoft Store install to 'is installed' when there's no installer version", async () => {
+      mockServer.use(getSoftwareInstallHandlerOnlyPreInstallOutput);
+      const renderWithServer = createCustomRenderer({ withBackendMock: true });
+
+      renderWithServer(
+        <SoftwareInstallDetailsModal
+          details={baseDetails}
+          hostSoftware={createMockHostSoftware({
+            id: 99,
+            name: "CoolApp",
+            source: "programs",
+            package: null,
+            app_store_app: createMockHostAppStoreApp({
+              app_store_id: "9NBLGGH4NNS1",
+              platform: "windows",
+              version: "",
+              last_install: {
+                install_uuid: "uuid-123",
+                installed_at: "2022-01-01T12:00:00Z",
+              },
+            }),
+            installed_versions: [DEFAULT_INSTALLED_VERSION],
+          })}
+          onCancel={noop}
+        />
+      );
+
+      expect(await screen.findByText(/failed to install/)).toBeInTheDocument();
+      expect(screen.queryByText(/is installed\./i)).not.toBeInTheDocument();
     });
 
     it("renders the patch-skipped message even when the host reports the app as installed (skip beats the installed-override)", async () => {

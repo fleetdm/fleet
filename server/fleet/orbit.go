@@ -116,6 +116,18 @@ type OrbitConfig struct {
 	// persistent WebSocket to the server as a check-in notification channel
 	// (ADR-0011). Absent (nil) means disabled; old orbit versions ignore it.
 	WebSocketTransport *OrbitWebSocketTransportConfig `json:"websocket_transport,omitempty"`
+	// EntraDeviceTokenRequest, when set, asks fleetd on macOS or Windows to get an Entra ID token
+	// proving the device's Entra device ID and post it to the server, for the Microsoft
+	// "Conditional access" integration. Its values only change with the integration.
+	EntraDeviceTokenRequest *OrbitEntraDeviceTokenRequest `json:"entra_device_token_request,omitempty"`
+}
+
+// OrbitEntraDeviceTokenRequest holds the parameters of the Entra device token request.
+type OrbitEntraDeviceTokenRequest struct {
+	TenantID string `json:"tenant_id"`
+	ClientID string `json:"client_id"`
+	// Nonce binds the token to the host. It's prefixed with the host's hardware UUID.
+	Nonce string `json:"nonce"`
 }
 
 // OrbitWebSocketTransportConfig is the WebSocket transport directive delivered
@@ -136,6 +148,12 @@ type OrbitWebSocketTransportConfig struct {
 	// OsqueryConfigPollInterval seconds as a fallback. Unset means osquery
 	// fetches its config from the server directly.
 	OsqueryConfigPollInterval *int `json:"osquery_config_poll_interval,omitempty"`
+	// DesktopPollInterval, when set, directs orbit to relay desktop nudges
+	// (AgentWSMessageTypeDesktop) and its connection state to Fleet Desktop,
+	// which then stops pinging the server while orbit is connected and fetches
+	// its summary when nudged and every DesktopPollInterval seconds as a
+	// fallback. Unset means Fleet Desktop polls on its own.
+	DesktopPollInterval *int `json:"desktop_poll_interval,omitempty"`
 }
 
 type OrbitConfigReceiver interface {
@@ -203,9 +221,13 @@ type DatastoreEnrollOrbitConfig struct {
 	RejectSharedSecretForAppleMDMHosts bool
 	// RejectSharedSecretForWindowsMDMHosts refuses a shared enroll secret that would claim a Windows host enrolled in Fleet MDM.
 	RejectSharedSecretForWindowsMDMHosts bool
+	// RejectSharedSecretForAndroidMDMHosts refuses a shared enroll secret that would claim an Android host enrolled in Fleet MDM.
+	RejectSharedSecretForAndroidMDMHosts bool
 
 	// Created, when non-nil, is set to true if enrollment inserted a new hosts row.
 	Created *bool
+	// AgentEnrolledBefore, when non-nil, is set to true if the matched hosts row already had an orbit or osquery node key.
+	AgentEnrolledBefore *bool
 }
 
 // DatastoreEnrollOrbitOption is a functional option for configuring datastore Orbit enrollment
@@ -216,6 +238,14 @@ type DatastoreEnrollOrbitOption func(*DatastoreEnrollOrbitConfig)
 func WithEnrollOrbitCreated(created *bool) DatastoreEnrollOrbitOption {
 	return func(c *DatastoreEnrollOrbitConfig) {
 		c.Created = created
+	}
+}
+
+// WithEnrollOrbitAgentEnrolledBefore sets *enrolled to true when enrollment matched a hosts row that orbit or osquery had
+// already enrolled as.
+func WithEnrollOrbitAgentEnrolledBefore(enrolled *bool) DatastoreEnrollOrbitOption {
+	return func(c *DatastoreEnrollOrbitConfig) {
+		c.AgentEnrolledBefore = enrolled
 	}
 }
 
@@ -268,6 +298,12 @@ func WithEnrollOrbitRejectSharedSecretForAppleMDMHosts(reject bool) DatastoreEnr
 func WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(reject bool) DatastoreEnrollOrbitOption {
 	return func(c *DatastoreEnrollOrbitConfig) {
 		c.RejectSharedSecretForWindowsMDMHosts = reject
+	}
+}
+
+func WithEnrollOrbitRejectSharedSecretForAndroidMDMHosts(reject bool) DatastoreEnrollOrbitOption {
+	return func(c *DatastoreEnrollOrbitConfig) {
+		c.RejectSharedSecretForAndroidMDMHosts = reject
 	}
 }
 

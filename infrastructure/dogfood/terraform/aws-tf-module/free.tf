@@ -3,17 +3,11 @@ locals {
   extra_environment_variables_free = {
     FLEET_LOGGING_DEBUG                        = "true"
     FLEET_LOGGING_JSON                         = "true"
-    FLEET_LOGGING_TRACING_ENABLED              = "true"
-    FLEET_LOGGING_TRACING_TYPE                 = "elasticapm"
     FLEET_MYSQL_MAX_OPEN_CONNS                 = "25"
     FLEET_MYSQL_CONN_MAX_LIFETIME              = "14400"
     FLEET_MYSQL_READ_REPLICA_CONN_MAX_LIFETIME = "14400"
     FLEET_VULNERABILITIES_DATABASES_PATH       = "/home/fleet"
-    FLEET_OSQUERY_ENABLE_ASYNC_HOST_PROCESSING = "false"
-    # ELASTIC_APM_SERVER_URL                     = var.elastic_url
-    # ELASTIC_APM_SECRET_TOKEN                   = var.elastic_token
-    # ELASTIC_APM_SERVICE_NAME                   = "dogfood-free"
-    FLEET_SERVER_GZIP_RESPONSES = "true"
+    FLEET_SERVER_GZIP_RESPONSES                = "true"
 
 
     # Load TLS Certificate for RDS Authentication
@@ -227,7 +221,7 @@ module "migrations_free" {
   depends_on = [
     module.geolite2
   ]
-  source                   = "github.com/fleetdm/fleet-terraform//addons/migrations?ref=tf-mod-addon-migrations-v2.2.2"
+  source                   = "github.com/fleetdm/fleet-terraform//addons/migrations?ref=tf-mod-addon-migrations-v2.5.0"
   ecs_cluster              = module.free.byo-db.byo-ecs.service.cluster
   task_definition          = module.free.byo-db.byo-ecs.task_definition.family
   task_definition_revision = module.free.byo-db.byo-ecs.task_definition.revision
@@ -237,4 +231,10 @@ module "migrations_free" {
   desired_count            = module.free.byo-db.byo-ecs.appautoscaling_target.min_capacity
   min_capacity             = module.free.byo-db.byo-ecs.appautoscaling_target.min_capacity
   max_capacity             = module.free.byo-db.byo-ecs.appautoscaling_target.max_capacity
+
+  # Serve the "Fleet is updating" page while the service is scaled down for migrations.
+  # The free ALB has no listener rules; this rule takes priority over its default forward action.
+  maintenance_page_listener_arn  = module.free.byo-db.alb.listeners["https"].arn
+  maintenance_page_host_headers  = ["free.fleetdm.com"]
+  maintenance_page_rule_priority = 50
 }

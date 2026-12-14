@@ -21,7 +21,7 @@ Note the old user's `id` from the response. You'll need it to delete the user la
 
 ## Step 2: Create the new API-only user
 
-Follow instructions to [create an new API-only user](https://fleetdm.com/guides/fleetctl#create-api-only-user) and give the new user a name that tells the two users apart, for example `test-api-user (2026-10)`. 
+[Create a new API-only user](https://fleetdm.com/guides/create-an-api-only-user) and give the new user a name that tells the two users apart, for example `test-api-user (2026-10)`. 
 
 ## Step 3: Update your integrations
 

@@ -8,7 +8,7 @@ For macOS, Windows, and Linux hosts, self-service is accessible via the **Self-s
 
 > **Note:** The **Self-service** page is hidden by default to avoid confusion in organizations that use a different self-service tool. It appears after you add self-service software or scripts.
 
-For iOS/iPadOS hosts, [deploy a webclip](#deploy-self-service-on-ios-and-ipados) to give end users access. For Android hosts, all self-service software is available in the Managed Google Play store. [Learn more](https://fleetdm.com/guides/install-app-store-apps#google-play-android2).
+For iOS/iPadOS hosts, [deploy a webclip](#deploy-self-service-on-ios-and-ipados) to give end users access. For Android hosts, all self-service software is available in the Managed Google Play store. [Learn more](https://fleetdm.com/guides/install-app-store-apps#google-play-android4).
 
 ## Add software
 
@@ -30,7 +30,7 @@ You can also add the software and later make it available in self-service:
 
 If a software item isn't made available in self-service, end users will not see it in **Fleet Desktop > Self-service**. IT admins can still install, update, and uninstall the software from Fleet.
 
-> For [custom packages](https://fleetdm.com/guides/deploy-software-packages#add-multiple-packages-to-a-software-title), self-service is set per package. When a title has more than one self-service package and a host matches more than one, Fleet installs the package that was added first.
+> For [custom packages](https://fleetdm.com/guides/deploy-software-packages#add-multiple-packages-to-a-software-title), self-service is set per version. When a title has more than one self-service version and a host matches more than one, Fleet will deploy the one that was added first.
 
 ## Manage self-service categories
 
@@ -38,7 +38,7 @@ _Available in Fleet Premium_
 
 Self-service categories group software on each fleet so end users can browse and install software by category on the **My device > Self-service** page.
 
-When a new fleet is created, Fleet seeds it with the following default categories that you can rename or delete: **🌎 Browsers**, **👬 Communication**, **🧰 Developer tools**, **💻 Productivity**, **🔐 Security**, and **🛟 Support**. Category names support emojis (which become part of the name) and can be up to 255 characters long.
+When a new fleet is created, Fleet seeds it with the following default categories that you can rename or delete: **🌎 Browsers**, **👬 Communication**, **🧰 Developer tools**, **🖥️ Productivity**, **🔐 Security**, **🛟 Support**, and **🛠️ Utilities**. Category names support emojis (which become part of the name) and can be up to 255 characters long.
 
 To manage categories for a fleet:
 
@@ -79,7 +79,7 @@ On your Mac, open [iMazing Profile Editor](https://imazing.com/profile-editor). 
 
 #### Under the Web Clip tab
 
-- **Label:** Type "Self-service". This name will display as the app name on the home screen.
+- **Label:** Type "Self service". This name will display as the app name on the home screen.
 - **URL:** `<your_server_url>/device/$FLEET_VAR_HOST_UUID/self-service`
 - **Removable:** Uncheck it.
 - **Icon:** Upload a square icon that will be displayed as the app icon on the home screen.
@@ -100,7 +100,7 @@ How to view, update, install, or uninstall self-service software:
 
 1. Go to **Hosts**.
 2. Select a host to go to the Host details page.
-3. Open the **Software > Library** tab and select **Self-service** in the dropdown.
+3. Open the **Software > Library** tab and select **Self service** in the dropdown.
 4. To update, install, or uninstall, select **Update**, **Install**, or **Uninstall**.
 
 **Update** appears for [eligible updates](#how-updates-work), regardless of whether the app is set to self-service.
@@ -121,11 +121,11 @@ How to update, install, or uninstall self-service software:
 
 **macOS and Windows:**
 
-Find the Fleet icon in your menu bar (macOS) or system tray (Windows) and select **Self-service.** This will open your default web browser to the list of self-service software available to update, install, or uninstall.
+Find the Fleet icon in your menu bar (macOS) or system tray (Windows) and select **Self service**. This will open your default web browser to the list of self-service software available to update, install, or uninstall.
 
 **iOS and iPadOS:**
 
-Tap the **Self-service** icon on your home screen. This opens the self-service software catalog where you can install apps.
+Tap the **Self service** icon on your home screen. This opens the self-service software catalog where you can install apps.
 
 If updates are available, end users can update one or all available self-service software. They can also view update progress and error details directly.
 

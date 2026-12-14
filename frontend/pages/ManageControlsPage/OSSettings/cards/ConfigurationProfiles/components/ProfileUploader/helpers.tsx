@@ -9,7 +9,10 @@ import { IMdmProfile, ProfilePlatform } from "interfaces/mdm";
 import { generateSecretErrMsg } from "pages/SoftwarePage/helpers";
 import { listNamesFromSelectedLabels } from "services/entities/labels";
 import { isDDMProfile } from "services/entities/mdm";
-import { generateGenericLearnMoreErrMsg } from "utilities/helpers";
+import {
+  formatFleet5RemovalMessage,
+  generateGenericLearnMoreErrMsg,
+} from "utilities/helpers";
 
 export interface IParseFileResult {
   name: string;
@@ -32,7 +35,7 @@ export const parseFile = async (file: File): Promise<IParseFileResult> => {
       };
     }
     case "mobileconfig": {
-      return { name, platform: "macOS, iOS, iPadOS", ext };
+      return { name, platform: "macOS, iOS, iPadOS, tvOS", ext };
     }
     case "json": {
       return { name, platform: "Android or macOS(DDM)", ext };
@@ -256,6 +259,25 @@ const PROFILE_NAME_TAKEN_REASON =
 export const isProfileNameTakenError = (err: AxiosResponse<IApiError>) =>
   (err?.data?.errors?.[0]?.reason ?? "").includes(PROFILE_NAME_TAKEN_REASON);
 
+/** Fleet manages BitLocker and FileVault under Disk encryption, so a profile
+ * that includes them gets pointed there. Returns null for any other reason. */
+export const getDiskEncryptionSettingsMessage = (apiReason: string) => {
+  const setting = ["BitLocker", "FileVault"].find((name) =>
+    apiReason.includes(
+      `The configuration profile can't include ${name} settings.`
+    )
+  );
+  if (!setting) {
+    return null;
+  }
+  return (
+    <>
+      The configuration profile can&apos;t include {setting} settings. To
+      control these settings, go to <b>Disk encryption</b>.
+    </>
+  );
+};
+
 const generateUnsupportedVariableErrMsg = (
   errMsg: string,
   couldnt: string,
@@ -350,28 +372,11 @@ export const getErrorMessage = (
     );
   }
 
-  if (
-    apiReason.includes(
-      "The configuration profile can't include BitLocker settings."
-    )
-  ) {
+  const diskEncryptionMessage = getDiskEncryptionSettingsMessage(apiReason);
+  if (diskEncryptionMessage) {
     return (
       <span>
-        {couldnt} The configuration profile can&apos;t include BitLocker
-        settings. To control these settings, go to <b>Disk encryption</b>.
-      </span>
-    );
-  }
-
-  if (
-    apiReason.includes(
-      "The configuration profile can't include FileVault settings."
-    )
-  ) {
-    return (
-      <span>
-        {couldnt} The configuration profile can&apos;t include FileVault
-        settings. To control these settings, go to <b>Disk encryption</b>.
+        {couldnt} {diskEncryptionMessage}
       </span>
     );
   }
@@ -427,6 +432,15 @@ export const getErrorMessage = (
     return action === "edit"
       ? "Couldn't edit profile. OS updates are already configured. Remove the OS updates settings first."
       : apiReason;
+  }
+
+  const fleet5Removal = formatFleet5RemovalMessage(apiReason);
+  if (fleet5Removal) {
+    return (
+      <>
+        {couldnt} {fleet5Removal}
+      </>
+    );
   }
 
   if (apiReason.includes("Secret variable")) {

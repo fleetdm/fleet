@@ -41,8 +41,12 @@ func createAndroidService(t *testing.T, opts ...ServiceOption) (android.Service,
 func createAndroidServiceWithActivity(t *testing.T, newActivity fleet.NewActivityFunc, opts ...ServiceOption) (android.Service, *AndroidMockDS) {
 	androidAPIClient := android_mock.Client{}
 	androidAPIClient.InitCommonMocks()
+	androidAPIClient.InitDeviceLookupMocks()
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	mockDS := InitCommonDSMocks()
+	mockDS.Store.GetEnterpriseFunc = func(ctx context.Context) (*android.Enterprise, error) {
+		return &android.Enterprise{EnterpriseID: "mock-enterprise-id"}, nil
+	}
 	svc, err := NewServiceWithClient(logger, mockDS, &androidAPIClient, "test-private-key", &mockDS.DataStore, newActivity, config.AndroidAgentConfig{}, opts...)
 	require.NoError(t, err)
 
@@ -417,7 +421,7 @@ func TestPubSubEnrollment(t *testing.T) {
 		mockDS.ClearHostMDMActionsFunc = func(ctx context.Context, hostID uint) error {
 			return nil
 		}
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, common_mysql.NotFound("scim user")
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -671,7 +675,7 @@ func TestPubSubEnrollment(t *testing.T) {
 		mockDS.ClearHostMDMActionsFunc = func(ctx context.Context, hostID uint) error {
 			return nil
 		}
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, common_mysql.NotFound("scim user")
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -720,7 +724,7 @@ func TestStatusReportPolicyValidation(t *testing.T) {
 	mockDS.UpdateAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, fromEnroll, companyOwned bool) error {
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1234,7 +1238,7 @@ func TestUpdateHostEmptyUUIDGetsPopulated(t *testing.T) {
 		return nil, common_mysql.NotFound("android host")
 	}
 
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1268,6 +1272,7 @@ func TestUpdateHostEmptyUUIDGetsPopulated(t *testing.T) {
 		LastStatusReportTime: "2024-01-01T12:00:00Z",
 	}
 
+	android_mock.RegisterDevice(device)
 	deviceBytes, err := json.Marshal(device)
 	require.NoError(t, err)
 	encodedData := base64.StdEncoding.EncodeToString(deviceBytes)
@@ -1321,7 +1326,7 @@ func TestStatusReportPopulatesOperatingSystem(t *testing.T) {
 		capturedOSVersion = host.Host.OSVersion
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1355,6 +1360,7 @@ func TestStatusReportPopulatesOperatingSystem(t *testing.T) {
 		},
 		LastStatusReportTime: "2024-01-01T12:00:00Z",
 	}
+	android_mock.RegisterDevice(device)
 	deviceBytes, err := json.Marshal(device)
 	require.NoError(t, err)
 	message := &android.PubSubMessage{
@@ -1476,7 +1482,7 @@ func TestHostPayloadUUIDForFrontend(t *testing.T) {
 				return nil, common_mysql.NotFound("android host")
 			}
 
-			mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+			mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 				return nil, common_mysql.NotFound("scim user")
 			}
 			mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1510,6 +1516,7 @@ func TestHostPayloadUUIDForFrontend(t *testing.T) {
 				LastStatusReportTime: "2024-01-01T12:00:00Z",
 			}
 
+			android_mock.RegisterDevice(device)
 			deviceBytes, err := json.Marshal(device)
 			require.NoError(t, err)
 			encodedData := base64.StdEncoding.EncodeToString(deviceBytes)
@@ -1569,7 +1576,7 @@ func TestUpdateHost(t *testing.T) {
 		return nil, common_mysql.NotFound("android host")
 	}
 
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1612,6 +1619,7 @@ func TestUpdateHost(t *testing.T) {
 		}
 
 		// Create message
+		android_mock.RegisterDevice(device)
 		deviceBytes, err := json.Marshal(device)
 		require.NoError(t, err)
 		encodedData := base64.StdEncoding.EncodeToString(deviceBytes)
@@ -1660,6 +1668,7 @@ func TestUpdateHost(t *testing.T) {
 				TotalInternalStorage: int64(128 * 1024 * 1024 * 1024),
 			},
 		}
+		android_mock.RegisterDevice(device)
 		deviceBytes, err := json.Marshal(device)
 		require.NoError(t, err)
 		message := &android.PubSubMessage{
@@ -1697,6 +1706,7 @@ func TestUpdateHost(t *testing.T) {
 			LastStatusReportTime: "2024-01-01T12:00:00Z",
 		}
 
+		android_mock.RegisterDevice(device)
 		deviceBytes, err := json.Marshal(device)
 		require.NoError(t, err)
 		encodedData := base64.StdEncoding.EncodeToString(deviceBytes)
@@ -1754,6 +1764,7 @@ func TestUpdateHost(t *testing.T) {
 		}
 
 		// Create and process message
+		android_mock.RegisterDevice(device)
 		deviceBytes, err := json.Marshal(device)
 		require.NoError(t, err)
 		encodedData := base64.StdEncoding.EncodeToString(deviceBytes)
@@ -1801,7 +1812,7 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 			}, nil
 		}
 
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, common_mysql.NotFound("scim user")
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1829,6 +1840,7 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 			LastStatusReportTime: "2024-01-01T12:00:00Z",
 		}
 
+		android_mock.RegisterDevice(device)
 		deviceBytes, err := json.Marshal(device)
 		require.NoError(t, err)
 		message := &android.PubSubMessage{
@@ -1871,14 +1883,13 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 		}
 
 		// SCIM user linked — SCIM full name (given_name + family_name) takes priority over mdm_idp_accounts fullname.
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			givenName := "Alice"
 			familyName := "Smith"
-			return &fleet.ScimUser{
+			return &fleet.HostScimUser{
 				UserName:   "alice.smith",
 				GivenName:  &givenName,
-				FamilyName: &familyName,
-			}, nil
+				FamilyName: &familyName}, nil
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
 			return nil, nil
@@ -1904,6 +1915,7 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 			LastStatusReportTime: "2024-01-01T12:00:00Z",
 		}
 
+		android_mock.RegisterDevice(device)
 		deviceBytes, err := json.Marshal(device)
 		require.NoError(t, err)
 		message := &android.PubSubMessage{
@@ -1946,8 +1958,8 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 
 		// SCIM user linked but no given_name/family_name — IdpFullName will be empty,
 		// so we fall back to mdm_idp_accounts.Fullname.
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-			return &fleet.ScimUser{UserName: "maria.garcia", GivenName: nil}, nil
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+			return &fleet.HostScimUser{UserName: "maria.garcia", GivenName: nil}, nil
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
 			return nil, nil
@@ -1974,6 +1986,7 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 			LastStatusReportTime: "2024-01-01T12:00:00Z",
 		}
 
+		android_mock.RegisterDevice(device)
 		deviceBytes, err := json.Marshal(device)
 		require.NoError(t, err)
 		message := &android.PubSubMessage{
@@ -2014,7 +2027,7 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 			}, nil
 		}
 
-		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, common_mysql.NotFound("scim user")
 		}
 		mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -2039,6 +2052,7 @@ func TestAndroidHostDisplayNameWithIdP(t *testing.T) {
 			LastStatusReportTime: "2024-01-01T12:00:00Z",
 		}
 
+		android_mock.RegisterDevice(device)
 		deviceBytes, err := json.Marshal(device)
 		require.NoError(t, err)
 		message := &android.PubSubMessage{
@@ -2200,7 +2214,7 @@ func TestAndroidStorageExtraction(t *testing.T) {
 	}
 
 	// Mocks the re-enrollment (update) path needs on top of the create path.
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -2228,7 +2242,7 @@ func TestAndroidStorageExtraction(t *testing.T) {
 		return nil
 	}
 	mockDS.GetEnterpriseFunc = func(ctx context.Context) (*android.Enterprise, error) {
-		return &android.Enterprise{EnterpriseID: "test-enterprise"}, nil
+		return &android.Enterprise{EnterpriseID: "mock-enterprise-id"}, nil
 	}
 
 	t.Run("extracts storage data from AMAPI device", func(t *testing.T) {
@@ -2430,6 +2444,7 @@ func createEnrollmentMessage(t *testing.T, deviceInfo androidmanagement.Device) 
 		},
 	}
 
+	android_mock.RegisterDevice(deviceInfo)
 	data, err := json.Marshal(deviceInfo)
 	require.NoError(t, err)
 
@@ -2470,6 +2485,7 @@ func createEnrollmentMessageWithoutMeasuredEvents(t *testing.T, deviceInfo andro
 		// No INTERNAL_STORAGE_MEASURED or EXTERNAL_STORAGE_MEASURED events
 	}
 
+	android_mock.RegisterDevice(deviceInfo)
 	data, err := json.Marshal(deviceInfo)
 	require.NoError(t, err)
 
@@ -2506,6 +2522,7 @@ func createEnrollmentMessageWithoutMemoryEvents(t *testing.T, deviceInfo android
 		TotalInternalStorage: int64(64 * 1024 * 1024 * 1024),
 	}
 
+	android_mock.RegisterDevice(deviceInfo)
 	data, err := json.Marshal(deviceInfo)
 	require.NoError(t, err)
 
@@ -2574,6 +2591,7 @@ func createEnrollmentMessageWithMultipleExternalDetectedEvents(t *testing.T, dev
 		},
 	}
 
+	android_mock.RegisterDevice(deviceInfo)
 	data, err := json.Marshal(deviceInfo)
 	require.NoError(t, err)
 
@@ -2616,6 +2634,7 @@ func createStatusAppReportMessage(t *testing.T, deviceId, name, policyName strin
 		LastPolicySyncTime:   "2001-01-01T00:00:00Z",
 	}
 
+	android_mock.RegisterDevice(device)
 	data, err := json.Marshal(device)
 	require.NoError(t, err)
 
@@ -2793,7 +2812,7 @@ func TestStatusReportAppInstallVerification(t *testing.T) {
 	mockDS.UpdateAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, fromEnroll, companyOwned bool) error {
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -2811,7 +2830,7 @@ func TestStatusReportAppInstallVerification(t *testing.T) {
 	mockDS.BulkDeleteMDMAndroidHostProfilesFunc = func(ctx context.Context, hostUUID string, policyVersionID int64) error {
 		return nil
 	}
-	mockDS.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software) (*fleet.UpdateHostSoftwareDBResult, error) {
+	mockDS.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 		return &fleet.UpdateHostSoftwareDBResult{}, nil
 	}
 	mockDS.GetAndroidPolicyRequestByUUIDFunc = func(ctx context.Context, id string) (*android.MDMAndroidPolicyRequest, error) {
@@ -3377,7 +3396,7 @@ func TestPubSubStatusReportHostDeletedFromFleet(t *testing.T) {
 	mockDS.UpdateAndroidHostFunc = func(ctx context.Context, host *fleet.AndroidHost, fromEnroll, companyOwned bool) error {
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -3407,6 +3426,7 @@ func TestPubSubStatusReportHostDeletedFromFleet(t *testing.T) {
 			TotalInternalStorage: int64(64 * 1024 * 1024 * 1024),
 		},
 	}
+	android_mock.RegisterDevice(device)
 	data, err := json.Marshal(device)
 	require.NoError(t, err)
 	statusReport := &android.PubSubMessage{
@@ -3443,6 +3463,7 @@ func TestPubSubStatusReport_DoesNotPanicWhenHardwareInfoMissing(t *testing.T) {
 func TestPubSubCommand(t *testing.T) {
 	const validToken = "value"
 	makeMessage := func(t *testing.T, op androidmanagement.Operation) *android.PubSubMessage {
+		android_mock.RegisterOperation(op)
 		body, err := json.Marshal(op)
 		require.NoError(t, err)
 		return &android.PubSubMessage{
@@ -3657,7 +3678,7 @@ func TestPubSubCommand(t *testing.T) {
 				return nil
 			}
 			mockDS.AndroidHostLiteByHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.AndroidHost, error) {
-				return &fleet.AndroidHost{Host: &fleet.Host{ID: hostID, UUID: hostUUID}}, nil
+				return &fleet.AndroidHost{Host: &fleet.Host{ID: hostID, UUID: hostUUID}, Device: &android.Device{HostID: hostID, DeviceID: "D"}}, nil
 			}
 			mockDS.GetHostMDMFunc = func(ctx context.Context, id uint) (*fleet.HostMDM, error) {
 				return &fleet.HostMDM{IsPersonalEnrollment: tc.isBYO}, nil
@@ -3708,7 +3729,7 @@ func TestPubSubCommand(t *testing.T) {
 			return nil
 		}
 		mockDS.AndroidHostLiteByHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.AndroidHost, error) {
-			return &fleet.AndroidHost{Host: &fleet.Host{ID: 100, UUID: hostUUID}}, nil
+			return &fleet.AndroidHost{Host: &fleet.Host{ID: 100, UUID: hostUUID}, Device: &android.Device{DeviceID: "D"}}, nil
 		}
 		mockDS.GetHostMDMFunc = func(ctx context.Context, id uint) (*fleet.HostMDM, error) {
 			return &fleet.HostMDM{IsPersonalEnrollment: false}, nil
@@ -3721,6 +3742,35 @@ func TestPubSubCommand(t *testing.T) {
 		err := svc.ProcessPubSubPush(t.Context(), validToken, msg)
 		require.Error(t, err, "transient DB failure must bubble so Pub/Sub retries")
 		require.Contains(t, err.Error(), "simulated transient DB connection drop", "wrapped error must preserve the original cause")
+	})
+
+	t.Run("WIPE+ack for an earlier device records the result without unenrolling", func(t *testing.T) {
+		svc, mockDS := newSvc(t)
+
+		stored := &android.MDMAndroidCommand{
+			CommandUUID:   "cmd-uuid-wipe-old-device",
+			HostUUID:      "host-uuid-wipe-old-device",
+			OperationName: "enterprises/E/devices/D/operations/wipe-old-device",
+			CommandType:   string(android.MDMAndroidCommandTypeWipe),
+			Status:        string(android.MDMAndroidCommandStatusPending),
+		}
+		mockDS.GetMDMAndroidCommandByOperationNameFunc = func(ctx context.Context, opName string) (*android.MDMAndroidCommand, error) {
+			return stored, nil
+		}
+		var gotStatus string
+		mockDS.UpdateMDMAndroidCommandStatusFunc = func(ctx context.Context, commandUUID, status string, errorCode, errorMessage, rawResult *string) error {
+			gotStatus = status
+			return nil
+		}
+		mockDS.AndroidHostLiteByHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.AndroidHost, error) {
+			return &fleet.AndroidHost{Host: &fleet.Host{ID: 101, UUID: hostUUID}, Device: &android.Device{DeviceID: "NEW"}}, nil
+		}
+
+		msg := makeMessage(t, androidmanagement.Operation{Name: stored.OperationName, Done: true})
+		require.NoError(t, svc.ProcessPubSubPush(t.Context(), validToken, msg))
+		require.Equal(t, string(android.MDMAndroidCommandStatusAcknowledged), gotStatus)
+		require.False(t, mockDS.SetAndroidHostUnenrolledFuncInvoked, "the host has moved to another device")
+		require.False(t, mockDS.ClearHostMDMActionsFuncInvoked)
 	})
 
 	t.Run("WIPE+ack transient host lookup failure bubbles error so Pub/Sub retries", func(t *testing.T) {
@@ -3898,7 +3948,7 @@ func TestPubSubDeletedClearsWipeRefForBYO(t *testing.T) {
 		// validateDevice runs before the DELETED branch, so the payload must include hardwareInfo
 		// + softwareInfo + memoryInfo even though those are unused for the unenroll path.
 		device := androidmanagement.Device{
-			Name:         "enterprises/E1/devices/abc123",
+			Name:         createAndroidDeviceId("abc123"),
 			AppliedState: "DELETED",
 			HardwareInfo: &androidmanagement.HardwareInfo{
 				EnterpriseSpecificId: enterpriseSpecificID,
@@ -3911,6 +3961,7 @@ func TestPubSubDeletedClearsWipeRefForBYO(t *testing.T) {
 				TotalInternalStorage: int64(64 * 1024 * 1024 * 1024),
 			},
 		}
+		android_mock.RegisterDevice(device)
 		data, err := json.Marshal(device)
 		require.NoError(t, err)
 		return &android.PubSubMessage{
@@ -4032,7 +4083,7 @@ func TestPubSubEnrollment_ClearsHostMDMActionsOnReEnroll(t *testing.T) {
 		require.Nil(t, host.Device.LastPolicySyncTime, "re-enroll must reset stale last_policy_sync_time")
 		return nil
 	}
-	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	mockDS.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, common_mysql.NotFound("scim user")
 	}
 	mockDS.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -4085,6 +4136,7 @@ func TestClearReusedHostPolicyApps(t *testing.T) {
 	}{
 		{name: "no applied policy", wantCleared: true},
 		{name: "default policy", appliedPolicyID: &defaultPolicyID, wantCleared: true},
+		{name: "fleet default policy", appliedPolicyID: new(android.FleetDefaultPolicyID(3)), wantCleared: true},
 		{name: "already on host policy", appliedPolicyID: new(hostUUID)},
 		{name: "AMAPI error is only logged", appliedPolicyID: &defaultPolicyID, apiErr: errors.New("quota"), wantCleared: true},
 	}

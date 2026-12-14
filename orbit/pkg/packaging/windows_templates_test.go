@@ -102,6 +102,7 @@ func TestWindowsWixTemplateServiceEnvironment(t *testing.T) {
 		opt.UpdateURL = "https://tuf.example.com"
 		opt.UpdateTLSServerCertificate = "update.pem"
 		opt.DisableUpdates = true
+		opt.DisableKeystore = true
 		opt.FleetDesktopAlternativeBrowserHost = "localhost:8080"
 		opt.HostIdentifier = "instance"
 		opt.EnableEndUserEmailProperty = true
@@ -118,6 +119,7 @@ func TestWindowsWixTemplateServiceEnvironment(t *testing.T) {
 			"ORBIT_UPDATE_URL=https://tuf.example.com",
 			"ORBIT_UPDATE_TLS_CERTIFICATE=[ORBITROOT]update.pem",
 			"ORBIT_DISABLE_UPDATES=true",
+			"ORBIT_DISABLE_KEYSTORE=true",
 			"ORBIT_FLEET_DESKTOP_ALTERNATIVE_BROWSER_HOST=localhost:8080",
 			"ORBIT_HOST_IDENTIFIER=instance",
 			"ORBIT_END_USER_EMAIL=[END_USER_EMAIL]",
@@ -146,4 +148,27 @@ func TestWindowsWixTemplateServiceEnvironment(t *testing.T) {
 		opt.EndUserEmail = "user@example.com"
 		assert.Contains(t, windowsServiceEnvironment(t, opt), "ORBIT_END_USER_EMAIL=user@example.com")
 	})
+}
+
+func TestWindowsInstallerUtilsSecretFileACL(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, windowsPSInstallerUtils.Execute(&buf, Options{}))
+	script := buf.String()
+
+	start := strings.Index(script, "function Update-OrbitSecret {")
+	require.NotEqual(t, -1, start)
+	end := strings.Index(script[start:], "\n}\n")
+	require.NotEqual(t, -1, end)
+	fn := script[start : start+end]
+
+	restrict := strings.Index(fn, "[System.IO.File]::SetAccessControl($targetSecretFile, $secretFileSecurity)")
+	write := strings.Index(fn, "Set-Content -NoNewline -Path $targetSecretFile -Value $updateSecret")
+	require.NotEqual(t, -1, restrict)
+	require.NotEqual(t, -1, write)
+	assert.Less(t, restrict, write, "DACL is set before writing")
+	assert.Contains(t, fn, `"D:PAI(A;;FA;;;SY)(A;;FA;;;BA)"`, "same DACL as a bundled secret.txt")
+	assert.Equal(t, 1, strings.Count(fn, "Set-Content"))
+	assert.Contains(t, fn, "[System.IO.File]::Create($targetSecretFile, 4096, [System.IO.FileOptions]::None, $secretFileSecurity)")
+	assert.NotContains(t, fn, "catch", "a failure to set the DACL must stop the install, not be swallowed")
+	assert.Contains(t, fn, "[System.IO.File]::Open($targetSecretFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)", "an existing file is restricted while held exclusively, without truncating it")
 }

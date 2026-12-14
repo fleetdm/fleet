@@ -5,7 +5,7 @@ import { RouteComponentProps } from "react-router";
 
 import DataError from "components/DataError";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
 import useGitOpsMode from "hooks/useGitOpsMode";
@@ -123,7 +123,7 @@ const EditLabelPage = ({ routeParams, router }: IEditLabelPageProps) => {
 
   const renderContent = () => {
     if (isLoadingLabel || isLoadingHosts) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (isErrorLabel || isErrorHosts) {
@@ -147,7 +147,7 @@ const EditLabelPage = ({ routeParams, router }: IEditLabelPageProps) => {
         defaultDescription={label.description}
         defaultQuery={label.query}
         defaultPlatform={label.platform}
-        teamName={label.team_name || null}
+        teamName={label.fleet_name || null}
         isEditing
         onSave={onUpdateLabel}
         onCancel={onCancelEdit}
@@ -161,7 +161,7 @@ const EditLabelPage = ({ routeParams, router }: IEditLabelPageProps) => {
         defaultName={label.name}
         defaultDescription={label.description}
         defaultTargetedHosts={targetedHosts}
-        teamName={label.team_name || null}
+        teamName={label.fleet_name || null}
         onSave={onUpdateLabel}
         onCancel={onCancelEdit}
       />

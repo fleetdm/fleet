@@ -46,12 +46,17 @@ type HostOptions struct {
 	HasSetupExperienceItems bool
 	SCEPRenewalInProgress   bool
 	FromMDMMigration        bool
+	// EnrolledFromADE is whether an Apple device enrolled with the automatic (ADE) enrollment profile, or nil when that isn't
+	// known. Being assigned to Fleet in Apple Business doesn't mean the device used it: it can also enroll manually.
+	EnrolledFromADE *bool
 	// TeamID is currently only used for resetApple to assign the host to the correct team for account driven enrollments.
 	TeamID *uint
 	// PersonalEnrollmentType is manual_profile for a manual (profile-driven) BYOD
 	// enrollment where the end user chose "Personal" on the /enroll page. For
 	// Account-Driven User Enrollments (UserEnrollmentID != "") it is set automatically.
 	PersonalEnrollmentType fleet.PersonalEnrollmentType
+	// SerialAttested is whether Apple vouched for the device's serial and UDID (see fleet.MDMAppleIngestConfig).
+	SerialAttested bool
 }
 
 // HostLifecycle manages MDM host lifecycle actions
@@ -78,7 +83,7 @@ func New(ds fleet.Datastore, logger *slog.Logger, newActivityFn NewActivityFunc)
 // Do executes the provided HostAction based on the platform requested
 func (t *HostLifecycle) Do(ctx context.Context, opts HostOptions) error {
 	switch opts.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		err := t.doApple(ctx, opts)
 		return ctxerr.Wrapf(ctx, err, "running apple lifecycle action %s", opts.Action)
 	case "windows":
@@ -174,7 +179,7 @@ func (t *HostLifecycle) resetApple(ctx context.Context, opts HostOptions) error 
 	// to centralize the flow control in the lifecycle methods.
 	if !opts.SCEPRenewalInProgress {
 		// upsert the host to ensure we have the latest information
-		if err := t.ds.MDMAppleUpsertHost(ctx, host, personalType); err != nil {
+		if err := t.ds.MDMAppleUpsertHost(ctx, host, personalType, fleet.WithMDMAppleSerialAttested(opts.SerialAttested)); err != nil {
 			return ctxerr.Wrap(ctx, err, "upserting mdm host")
 		}
 	}
@@ -246,12 +251,17 @@ func (t *HostLifecycle) turnOnApple(ctx context.Context, opts HostOptions) error
 		return ctxerr.Wrap(ctx, err, "getting checkin info")
 	}
 
+	installedFromDEP, queueDEPTask := info.DEPAssignedToFleet, info.DEPAssignedToFleet || info.InstalledFromDEP
+	if opts.EnrolledFromADE != nil {
+		installedFromDEP, queueDEPTask = *opts.EnrolledFromADE, *opts.EnrolledFromADE
+	}
+
 	// create MDM enrolled activity if not in the middle of a SCEP renewal
 	if !info.SCEPRenewalInProgress {
 		mdmEnrolledActivity := &fleet.ActivityTypeMDMEnrolled{
 			HostID:           info.HostID,
 			HostDisplayName:  info.DisplayName,
-			InstalledFromDEP: info.DEPAssignedToFleet,
+			InstalledFromDEP: installedFromDEP,
 			MDMPlatform:      fleet.MDMPlatformApple,
 			Platform:         info.Platform,
 		}
@@ -287,9 +297,7 @@ func (t *HostLifecycle) turnOnApple(ctx context.Context, opts HostOptions) error
 		return err
 	}
 
-	// TODO: improve this to not enqueue the job if a host that is
-	// assigned in ABM is manually enrolling for some reason.
-	if info.DEPAssignedToFleet || info.InstalledFromDEP {
+	if queueDEPTask {
 		t.logger.InfoContext(ctx, "queueing post-enroll task for newly enrolled DEP device", "host_uuid", opts.UUID)
 		err := worker.QueueAppleMDMJob(
 			ctx,
@@ -307,22 +315,20 @@ func (t *HostLifecycle) turnOnApple(ctx context.Context, opts HostOptions) error
 	}
 
 	// manual MDM enrollments
-	if !info.InstalledFromDEP {
-		t.logger.InfoContext(ctx, "queueing post-enroll task for manual enrolled device", "host_uuid", opts.UUID)
-		if err := worker.QueueAppleMDMJob(
-			ctx,
-			t.ds,
-			t.logger,
-			worker.AppleMDMPostManualEnrollmentTask,
-			opts.UUID,
-			opts.Platform,
-			tmID,
-			opts.EnrollReference,
-			false,
-			false,
-		); err != nil {
-			return ctxerr.Wrap(ctx, err, "queue manual post-enroll task")
-		}
+	t.logger.InfoContext(ctx, "queueing post-enroll task for manual enrolled device", "host_uuid", opts.UUID)
+	if err := worker.QueueAppleMDMJob(
+		ctx,
+		t.ds,
+		t.logger,
+		worker.AppleMDMPostManualEnrollmentTask,
+		opts.UUID,
+		opts.Platform,
+		tmID,
+		opts.EnrollReference,
+		false,
+		false,
+	); err != nil {
+		return ctxerr.Wrap(ctx, err, "queue manual post-enroll task")
 	}
 
 	return nil
@@ -426,8 +432,10 @@ func (t *HostLifecycle) getDefaultTeamForABMToken(ctx context.Context, host *fle
 		abmDefaultTeamID = tok.IOSDefaultTeamID
 	case "ipados":
 		abmDefaultTeamID = tok.IPadOSDefaultTeamID
+	case "tvos":
+		abmDefaultTeamID = tok.TvOSDefaultTeamID
 	default:
-		return nil, ctxerr.NewWithData(ctx, "attempting to get default ABM team for host with invalid platform", map[string]any{"host_platform": host.FleetPlatform(), "host_id": host.ID})
+		return nil, ctxerr.NewWithData(ctx, "attempting to get default ABM fleet for host with invalid platform", map[string]any{"host_platform": host.FleetPlatform(), "host_id": host.ID})
 	}
 
 	if abmDefaultTeamID == nil {
@@ -441,8 +449,8 @@ func (t *HostLifecycle) getDefaultTeamForABMToken(ctx context.Context, host *fle
 	}
 
 	if !exists {
-		t.logger.InfoContext(ctx, "unable to find default team assigned to abm token, mdm devices won't be assigned to a team",
-			"team_id", abmDefaultTeamID,
+		t.logger.InfoContext(ctx, "unable to find default fleet assigned to abm token, mdm devices won't be assigned to a fleet",
+			"fleet_id", abmDefaultTeamID,
 		)
 		return nil, nil
 	}
