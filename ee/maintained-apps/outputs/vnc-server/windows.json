@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.19.0.13",
+      "version": "7.20.0.14",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'RealVNC Server %' AND publisher = 'RealVNC';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'RealVNC Server %' AND publisher = 'RealVNC' AND version_compare(version, '7.19.0.13') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'RealVNC Server %' AND publisher = 'RealVNC' AND version_compare(version, '7.20.0.14') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'vnc server.exe');"
       },
-      "installer_url": "https://downloads.realvnc.com/download/file/vnc.files/VNC-Server-7.19.0-Windows-msi.zip",
+      "installer_url": "https://downloads.realvnc.com/download/file/vnc.files/VNC-Server-7.20.0-Windows-msi.zip",
       "install_script_ref": "8e43d9e2",
       "uninstall_script_ref": "b97751c6",
-      "sha256": "4a911973f528e73c61642613f400d40de97eddc2d1261180316f68c9bfe16610",
+      "sha256": "21e02cb32987e2a386c372c118fb629eaffe9c3eb0cebe2d1c8d03ce9c175cad",
       "default_categories": [
         "Productivity"
       ]
