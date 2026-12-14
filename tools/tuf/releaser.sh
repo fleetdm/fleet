@@ -7,8 +7,7 @@
 set -e
 
 clean_up () {
-    # The release's status, so cleanup can't turn a failed release into a success.
-    local status=$?
+    local status=$? # Read first, so cleanup can't turn a failed release into a success.
     echo "Cleaning up directories..."
 
     # Make sure (best effort) to remove the keys after we are done.
