@@ -86,11 +86,11 @@ import {
   getErrorMessage,
   hasRemainingSetupSteps,
   isSoftwareScriptSetup,
-  shouldPollSetupStatus,
   isIPhone,
   isIPad,
   isRecentlyEnrolled,
   isMismatchedSSOUserError,
+  shouldPollSetupStatus,
   toEndUserIssues,
 } from "./helpers";
 import InfoModal from "./InfoModal";

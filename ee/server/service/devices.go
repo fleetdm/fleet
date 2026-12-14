@@ -382,7 +382,7 @@ func (svc *Service) GetDeviceSetupExperienceStatus(ctx context.Context) (*fleet.
 	if err != nil {
 		return nil, err
 	}
-	if host.Platform == "windows" {
+	if fleet.IsWindowsPlatform(host.Platform) {
 		zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
 		if err != nil && !fleet.IsNotFound(err) {
 			return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")

@@ -305,6 +305,18 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		reportedOsquery(host.ID)
 		nodeKey = orbitEnroll(req, http.StatusOK)
 		require.Equal(t, fleet.WindowsZeroTouchCompleted, orbitConfig(nodeKey).WindowsZeroTouch.Status)
+
+		// The setup page shows a failure fleetd reports, which can come with no failed step.
+		failing, failingKey := enrollHeld(newDevice("held-failed", euaSecret, true))
+		signedIn, _, err = s.ds.SignInWindowsZeroTouchHost(ctx, failing.ID, signInToken(failingKey), acct.UUID)
+		require.NoError(t, err)
+		require.True(t, signedIn)
+		s.Do("POST", "/api/fleet/orbit/windows_zero_touch/result", fleet.OrbitPostWindowsZeroTouchResultRequest{
+			OrbitNodeKey: failingKey, Status: fleet.WindowsZeroTouchFailed,
+		}, http.StatusNoContent)
+		failingToken := uuid.NewString()
+		createDeviceTokenForHost(t, s.ds, failing.ID, failingToken)
+		require.Equal(t, fleet.WindowsZeroTouchFailed, deviceZeroTouchStatus(failingToken))
 	})
 
 	t.Run("a managed host isn't held", func(t *testing.T) {
