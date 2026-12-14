@@ -18,8 +18,9 @@ const (
 	WindowsZeroTouchSettingUp WindowsZeroTouchStatus = "setting_up"
 	// WindowsZeroTouchCompleted means setup finished and the end user signed in to Windows.
 	WindowsZeroTouchCompleted WindowsZeroTouchStatus = "completed"
-	// WindowsZeroTouchCanceled means Fleet ended setup early because zero-touch can't work anymore, for example because Windows MDM
-	// was turned off. Nobody signed in yet, so fleetd keeps the sign-in screen waiting.
+	// WindowsZeroTouchCanceled is only sent to fleetd, never stored: nobody can sign in for now, because Windows MDM is off or the
+	// license isn't Premium. fleetd keeps the sign-in screen waiting. Fleet keeps holding the host, so the sign-in comes back when both
+	// return.
 	WindowsZeroTouchCanceled WindowsZeroTouchStatus = "canceled"
 	// WindowsZeroTouchFailed means setup didn't finish after the sign-in: a required software install failed, or setup ran past
 	// WindowsZeroTouchSetupTimeLimit while the fleet requires all software. The end user can't sign in, and Fleet canceled the steps
@@ -41,11 +42,10 @@ const (
 	WindowsZeroTouchRefusedNotPremium     = "fleet premium is required"
 )
 
-// WindowsZeroTouchTransitionFrom returns the statuses a host can move to status from, or nil if none can. Only a held host can be
-// canceled: once a host is setting up, nothing is held, so there's nothing to end.
+// WindowsZeroTouchTransitionFrom returns the statuses a host can move to status from, or nil if none can.
 func WindowsZeroTouchTransitionFrom(status WindowsZeroTouchStatus) []WindowsZeroTouchStatus {
 	switch status {
-	case WindowsZeroTouchSettingUp, WindowsZeroTouchCanceled:
+	case WindowsZeroTouchSettingUp:
 		return []WindowsZeroTouchStatus{WindowsZeroTouchAwaitingSignIn}
 	case WindowsZeroTouchCompleted, WindowsZeroTouchFailed:
 		return []WindowsZeroTouchStatus{WindowsZeroTouchSettingUp}
@@ -59,7 +59,7 @@ type WindowsZeroTouchHost struct {
 	Status WindowsZeroTouchStatus `db:"status"`
 	// SignInToken is set while the host is held. Only the host's fleetd gets it, in the sign-in URL.
 	SignInToken *string `db:"sign_in_token"`
-	// HoldEndedAt is when the hold ended, by the IdP sign-in or because zero-touch couldn't work anymore.
+	// HoldEndedAt is when the hold ended, by the IdP sign-in.
 	HoldEndedAt *time.Time `db:"hold_ended_at"`
 	CreatedAt   time.Time  `db:"created_at"`
 	UpdatedAt   time.Time  `db:"updated_at"`

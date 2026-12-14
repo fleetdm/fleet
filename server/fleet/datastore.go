@@ -2758,7 +2758,7 @@ type Datastore interface {
 	// GetWindowsZeroTouchHostByHostUUID is GetWindowsZeroTouchHost for a host UUID. When hosts share the UUID, a held one decides.
 	GetWindowsZeroTouchHostByHostUUID(ctx context.Context, hostUUID string) (*WindowsZeroTouchHost, error)
 
-	// SetWindowsZeroTouchHostStatus moves a zero-touch host to completed or canceled if WindowsZeroTouchTransitionFrom allows it,
+	// SetWindowsZeroTouchHostStatus moves a zero-touch host to completed or failed if WindowsZeroTouchTransitionFrom allows it,
 	// starts the host's queued work and tells fleetd. It reports whether the status changed.
 	SetWindowsZeroTouchHostStatus(ctx context.Context, hostID uint, status WindowsZeroTouchStatus) (bool, error)
 
