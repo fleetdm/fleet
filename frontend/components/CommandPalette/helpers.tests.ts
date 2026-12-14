@@ -1509,7 +1509,7 @@ describe("CommandPalette helpers", () => {
         subItems: [
           {
             id: "settings-org-smtp",
-            label: "SMTP options",
+            label: "Mail (SMTP)",
             path: "/settings/smtp",
             keywords: ["settings email"],
           },

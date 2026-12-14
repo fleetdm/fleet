@@ -341,7 +341,7 @@ const TAGGED_TEMPLATES = {
               <>
                 The host expiry window configured in{" "}
                 <strong>
-                  Settings &gt; Organization settings &gt; Advanced options
+                  Settings &gt; Organization settings &gt; Advanced
                 </strong>
               </>
             }
