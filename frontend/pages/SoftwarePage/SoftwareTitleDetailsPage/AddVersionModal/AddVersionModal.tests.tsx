@@ -222,6 +222,23 @@ describe("AddVersionModal", () => {
       expect(body).toMatchObject({ fleet_id: 1, vpp_token_id: 2 });
     });
 
+    it("omits vpp_token_id for Android apps even if the title has a token", async () => {
+      const body = await submitVersion({
+        appStore: createMockAppStoreAppVersionIos({
+          platform: "android",
+          app_store_id: "com.example.app",
+          vpp_token: {
+            id: 2,
+            location: "Acme K.K.",
+            country_code: "jp",
+            org_name: "Acme K.K.",
+          },
+        }),
+      });
+      expect(body).toMatchObject({ fleet_id: 1, platform: "android" });
+      expect(body).not.toHaveProperty("vpp_token_id");
+    });
+
     it("omits vpp_token_id when the title has no token", async () => {
       const body = await submitVersion({
         appStore: createMockAppStoreAppVersionIos({ vpp_token: null }),

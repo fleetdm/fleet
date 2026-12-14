@@ -1,0 +1,1 @@
+- Fixed adding a new version of an Android app failing with "vpp_token_id isn't supported for Android apps" when the existing version has a VPP token stored.
