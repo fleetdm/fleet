@@ -22,6 +22,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -41,6 +42,7 @@ import (
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -148,7 +150,7 @@ func (s *integrationMDMTestSuite) TestAppConfigWindowsMDM() {
 			mdmDevice := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, *host.OrbitNodeKey)
 			err := mdmDevice.Enroll()
 			require.NoError(t, err)
-			updated, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, host.UUID, mdmDevice.DeviceID)
+			updated, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, host.ID, host.UUID, mdmDevice.DeviceID)
 			require.NoError(t, err)
 			// No update should have been made because the orbit enrolled path results in an immediately linked hostUUID->windows enrollment
 			require.False(t, updated)
@@ -1213,6 +1215,20 @@ func (s *integrationMDMTestSuite) TestWindowsMDMCommandWithSecret() {
 	assert.Contains(t, string(getMDMCmdResp.Results[0].Payload), "$FLEET_SECRET_DATA")
 }
 
+// ageWindowsFleetdInstalls makes the device's earlier fleetd installs old enough for the next session to retry.
+func (s *integrationMDMTestSuite) ageWindowsFleetdInstalls(mdmDeviceID string) {
+	t := s.T()
+	enrollment, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(t.Context(), mdmDeviceID)
+	require.NoError(t, err)
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(t.Context(), `
+			UPDATE windows_mdm_commands c JOIN windows_mdm_command_results r ON r.command_uuid = c.command_uuid
+			SET c.created_at = c.created_at - INTERVAL 2 DAY, r.created_at = r.created_at - INTERVAL 2 DAY
+			WHERE r.enrollment_id = ? AND c.target_loc_uri = ?`, enrollment.ID, syncml.FleetdWindowsInstallerGUID)
+		return err
+	})
+}
+
 func (s *integrationMDMTestSuite) TestWindowsAutomaticEnrollmentCommands() {
 	t := s.T()
 	ctx := context.Background()
@@ -1316,13 +1332,18 @@ func (s *integrationMDMTestSuite) TestWindowsAutomaticEnrollmentCommands() {
 	// start a management session, will receive the install fleetd commands
 	checkinAndAck(true)
 
-	// start a new management session again, Fleetd is not reported as installed
-	// so it receives the commands again
+	// Fleetd is still not reported as installed, but the install was just sent.
+	checkinAndAck(false)
+
+	// Once the install had time to work, it's retried.
+	s.ageWindowsFleetdInstalls(d.DeviceID)
 	checkinAndAck(true)
+	checkinAndAck(false)
+	s.ageWindowsFleetdInstalls(d.DeviceID)
 
 	// simulate fleetd installed and enrolled
 	host := createOrbitEnrolledHost(t, "windows", "h1", s.ds)
-	updated, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, host.UUID, d.DeviceID)
+	updated, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, host.ID, host.UUID, d.DeviceID)
 	require.NoError(t, err)
 	require.True(t, updated)
 	err = s.ds.SetOrUpdateHostOrbitInfo(ctx, host.ID, "1.23", sql.NullString{}, sql.NullBool{})
@@ -1404,7 +1425,7 @@ func (s *integrationMDMTestSuite) TestWindowsAutopilotESPCommands() {
 			TeamID:  &tm.ID,
 			HostIDs: []uint{host.ID},
 		}, http.StatusOK, &addHostsToTeamResponse{})
-		updated, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, host.UUID, d.DeviceID)
+		updated, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, host.ID, host.UUID, d.DeviceID)
 		require.NoError(t, err)
 		require.True(t, updated)
 		err = s.ds.SetOrUpdateHostOrbitInfo(ctx, host.ID, "1.23", sql.NullString{}, sql.NullBool{})
@@ -1472,43 +1493,71 @@ func (s *integrationMDMTestSuite) TestWindowsAutopilotESPCommands() {
 	t.Run("serial reply links and transitions mid-session", func(t *testing.T) {
 		// The shape real devices follow: the DevDetail Get sent at session start is answered on MsgID 3, which
 		// links the host and moves the enrollment to Active in that same message.
-		host := createOrbitEnrolledHost(t, "windows", "esp-link", s.ds)
-		d := mdmtest.NewTestMDMClientWindowsAutomatic(s.server.URL, "esp-link@example.com", mdmtest.TestWindowsMDMClientWithSigningKeyAndTenantID(s.jwtSigningKey, defaultFakeJWTKeyID, tenantID))
-		require.NoError(t, d.Enroll())
+		for _, tc := range []struct {
+			name          string
+			suffix        string
+			agentEnrolled bool
+		}{
+			// As when the device comes back from a reset, which forgets the host's agent.
+			{name: "host no agent has enrolled as", suffix: "esp-link"},
+			// The serial is only the device's claim, so the host's own agent has to link it instead.
+			{name: "host an agent enrolled as", suffix: "esp-link-agent", agentEnrolled: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				host := createOrbitEnrolledHost(t, "windows", tc.suffix, s.ds)
+				if !tc.agentEnrolled {
+					mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+						_, err := q.ExecContext(ctx, `UPDATE hosts SET orbit_node_key = NULL, node_key = NULL WHERE id = ?`, host.ID)
+						return err
+					})
+				}
+				d := mdmtest.NewTestMDMClientWindowsAutomatic(s.server.URL, tc.suffix+"@example.com", mdmtest.TestWindowsMDMClientWithSigningKeyAndTenantID(s.jwtSigningKey, defaultFakeJWTKeyID, tenantID))
+				require.NoError(t, d.Enroll())
 
-		cmds, err := d.StartManagementSession()
-		require.NoError(t, err)
-		cmds = ackAll(t, d, cmds, "", "")
-		holds, gets := countSessionStartCmds(cmds)
-		require.Equal(t, 1, holds)
-		require.Equal(t, 1, gets)
+				cmds, err := d.StartManagementSession()
+				require.NoError(t, err)
+				cmds = ackAll(t, d, cmds, "", "")
+				holds, gets := countSessionStartCmds(cmds)
+				require.Equal(t, 1, holds)
+				require.Equal(t, 1, gets)
 
-		// MsgID 3: ack the batch and answer the Get with the serial.
-		msgID, err := d.GetCurrentMsgID()
-		require.NoError(t, err)
-		d.AppendResponse(fleet.SyncMLCmd{
-			XMLName: xml.Name{Local: fleet.CmdResults},
-			CmdID:   fleet.CmdID{Value: uuid.NewString()},
-			MsgRef:  &msgID, CmdRef: new(fleet.FleetInternalCmdIDPrefix + "devdetail-smbios-serial"),
-			Cmd:   new(fleet.CmdGet),
-			Items: []fleet.CmdItem{{Source: new(devDetailSMBIOSSerialNumberURI), Data: &fleet.RawXmlData{Content: host.HardwareSerial}}},
-		})
-		cmds = ackAll(t, d, cmds, "", "")
+				// MsgID 3: ack the batch and answer the Get with the serial.
+				msgID, err := d.GetCurrentMsgID()
+				require.NoError(t, err)
+				d.AppendResponse(fleet.SyncMLCmd{
+					XMLName: xml.Name{Local: fleet.CmdResults},
+					CmdID:   fleet.CmdID{Value: uuid.NewString()},
+					MsgRef:  &msgID, CmdRef: new(fleet.FleetInternalCmdIDPrefix + "devdetail-smbios-serial"),
+					Cmd:   new(fleet.CmdGet),
+					Items: []fleet.CmdItem{{Source: new(devDetailSMBIOSSerialNumberURI), Data: &fleet.RawXmlData{Content: host.HardwareSerial}}},
+				})
+				cmds = ackAll(t, d, cmds, "", "")
 
-		holds, gets = countSessionStartCmds(cmds)
-		assert.Zero(t, holds, "no hold bundle once linked")
-		assert.Zero(t, gets, "no Get once linked")
-		var transition *fleet.ProtoCmdOperation
-		for _, c := range cmds {
-			if c.Verb == fleet.CmdReplace && strings.HasSuffix(c.Cmd.GetTargetURI(), "/DevicePreparation/PolicyProviders/"+syncml.DocProvisioningAppProviderID+"/InstallationState") {
-				transition = &c
-			}
+				holds, gets = countSessionStartCmds(cmds)
+				assert.Zero(t, holds, "no hold bundle mid-session")
+				assert.Zero(t, gets, "no Get mid-session")
+				var transition *fleet.ProtoCmdOperation
+				for _, c := range cmds {
+					if c.Verb == fleet.CmdReplace && strings.HasSuffix(c.Cmd.GetTargetURI(), "/DevicePreparation/PolicyProviders/"+syncml.DocProvisioningAppProviderID+"/InstallationState") {
+						transition = &c
+					}
+				}
+				enrolledDevice, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, d.DeviceID)
+				require.NoError(t, err)
+				if tc.agentEnrolled {
+					assert.Nil(t, transition, "no transition without a link")
+					assert.Equal(t, fleet.WindowsMDMAwaitingConfigurationPending, awaiting(t, d))
+					assert.Empty(t, enrolledDevice.HostUUID)
+					refetched, err := s.ds.Host(ctx, host.ID)
+					require.NoError(t, err)
+					assert.True(t, refetched.RefetchRequested, "the host's agent is asked to report the MDM device ID that links it")
+					return
+				}
+				require.NotNil(t, transition, "the reply must carry the DevicePreparation InstallationState=3")
+				assert.Equal(t, fleet.WindowsMDMAwaitingConfigurationActive, awaiting(t, d))
+				assert.Equal(t, host.UUID, enrolledDevice.HostUUID)
+			})
 		}
-		require.NotNil(t, transition, "the reply must carry the DevicePreparation InstallationState=3")
-		assert.Equal(t, fleet.WindowsMDMAwaitingConfigurationActive, awaiting(t, d))
-		enrolledDevice, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, d.DeviceID)
-		require.NoError(t, err)
-		assert.Equal(t, host.UUID, enrolledDevice.HostUUID)
 	})
 
 	t.Run("user-scope release rejected with 405 then retried until acked", func(t *testing.T) {
@@ -1626,8 +1675,9 @@ func (s *integrationMDMTestSuite) TestWindowsAzureInitiatedEnrollmentAndMapping(
 	t := s.T()
 	ctx := context.Background()
 
-	// define a global enroll secret
-	err := s.ds.ApplyEnrollSecrets(ctx, nil, []*fleet.EnrollSecret{{Secret: t.Name()}})
+	// define a global enroll secret, with characters the fleetd install command's XML has to escape
+	enrollSecret := t.Name() + "&<b>'c]]>"
+	err := s.ds.ApplyEnrollSecrets(ctx, nil, []*fleet.EnrollSecret{{Secret: enrollSecret}})
 	require.NoError(t, err)
 
 	tenantID := uuid.New().String()
@@ -1694,8 +1744,7 @@ func (s *integrationMDMTestSuite) TestWindowsAzureInitiatedEnrollmentAndMapping(
 		require.NoError(t, err)
 		require.Equal(t, s.mockedDownloadFleetdmMeta.MSIURL, installJob.Product.ContentURL)
 		require.Equal(t, s.mockedDownloadFleetdmMeta.MSISha256, installJob.Product.FileHash)
-		// Test name is our simulated enroll secret
-		require.Contains(t, installJob.Product.CommandLine, "FLEET_SECRET=\""+t.Name()+"\"")
+		require.Contains(t, installJob.Product.CommandLine, "FLEET_SECRET=\""+enrollSecret+"\"")
 
 		// reply with success for both commands
 		msgID, err := device.GetCurrentMsgID()
@@ -1755,19 +1804,76 @@ func (s *integrationMDMTestSuite) TestWindowsAzureInitiatedEnrollmentAndMapping(
 	// start a management session, will receive the install fleetd commands
 	checkinAndAck(settingsAppDevice, true)
 
-	// start a new management session again, Fleetd is not reported as installed
-	// so it receives the commands again.
-	// Note: This doesn't mean on a real host the actual install will run twice, review
+	// Fleetd is not reported as installed, but the install isn't sent again until the last one had time to work.
+	// Note: A retry doesn't mean on a real host the actual install will run twice, review
 	// Microsoft MDM code to see how this is done so that it only installs once
+	checkinAndAck(settingsAppDevice, false)
+	s.ageWindowsFleetdInstalls(settingsAppDevice.DeviceID)
 	checkinAndAck(settingsAppDevice, true)
+	s.ageWindowsFleetdInstalls(settingsAppDevice.DeviceID)
 
 	// Start a management session for the autopilot device then create the host
 	checkinAndAck(autopilotDevice, true)
 
 	autopilotHost := createOrbitEnrolledHost(t, "windows", uuid.NewString(), s.ds)
 
-	// A new management session should still send the install commands for now
+	// The host isn't linked yet, so a retry that is due is still sent
+	checkinAndAck(autopilotDevice, false)
+	s.ageWindowsFleetdInstalls(autopilotDevice.DeviceID)
 	checkinAndAck(autopilotDevice, true)
+
+	// A secret the fleetd installer can't take goes to the registry ahead of the install. A device that already ingested the
+	// ADMX, or has the installer's node, answers its Add with 418, and that must not make Fleet resend the install.
+	s.ageWindowsFleetdInstalls(autopilotDevice.DeviceID)
+	routedSecret := `a"b&<c>ñ\` //nolint:gosec // G101: test value, not a real credential
+	require.NoError(t, s.ds.ApplyEnrollSecrets(ctx, nil, []*fleet.EnrollSecret{{Secret: routedSecret}}))
+	cmds, err := autopilotDevice.StartManagementSession()
+	require.NoError(t, err)
+	// The test client groups commands by verb, so the order the device sees is checked in TestEnqueueInstallFleetdMintsOnlyWhenInstalling.
+	installCmds := map[string]fleet.ProtoCmdOperation{}
+	var keys []string
+	for _, c := range cmds {
+		switch c.Cmd.GetTargetURI() {
+		case windowsEnrollSecretADMXInstallURI, windowsEnrollSecretPolicyURI, syncml.FleetdWindowsInstallerGUID:
+			installCmds[c.Verb+" "+c.Cmd.GetTargetURI()] = c
+			keys = append(keys, c.Verb+" "+c.Cmd.GetTargetURI())
+		}
+	}
+	admxAdd := "Add " + windowsEnrollSecretADMXInstallURI
+	policyReplace := "Replace " + windowsEnrollSecretPolicyURI
+	installExec := "Exec " + syncml.FleetdWindowsInstallerGUID
+	require.ElementsMatch(t, []string{admxAdd, policyReplace, "Add " + syncml.FleetdWindowsInstallerGUID, installExec}, keys)
+	var policy struct {
+		Data struct {
+			Value string `xml:"value,attr"`
+		} `xml:"data"`
+	}
+	require.NoError(t, xml.Unmarshal([]byte("<p>"+html.UnescapeString(installCmds[policyReplace].Cmd.Items[0].Data.Content)+"</p>"), &policy))
+	require.Equal(t, routedSecret, policy.Data.Value)
+	require.NotContains(t, installCmds[installExec].Cmd.Items[0].Data.Content, "FLEET_SECRET=")
+
+	msgID, err := autopilotDevice.GetCurrentMsgID()
+	require.NoError(t, err)
+	for key, c := range installCmds {
+		status := "200"
+		if key == admxAdd || key == "Add "+syncml.FleetdWindowsInstallerGUID {
+			status = "418"
+		}
+		autopilotDevice.AppendResponse(fleet.SyncMLCmd{
+			XMLName: xml.Name{Local: fleet.CmdStatus},
+			MsgRef:  &msgID,
+			CmdRef:  &c.Cmd.CmdID.Value,
+			Cmd:     &c.Verb,
+			Data:    new(status),
+			CmdID:   fleet.CmdID{Value: uuid.NewString()},
+		})
+	}
+	cmds, err = autopilotDevice.SendResponse()
+	require.NoError(t, err)
+	for _, c := range cmds {
+		require.NotEqual(t, syncml.FleetdWindowsInstallerGUID, c.Cmd.GetTargetURI(), "the install must not be resent")
+	}
+	require.NoError(t, s.ds.ApplyEnrollSecrets(ctx, nil, []*fleet.EnrollSecret{{Secret: enrollSecret}}))
 
 	// Simulate fleetd fetching queries and reporting back the device ID via MDM queries
 	// for the "settings app" device
@@ -1799,6 +1905,7 @@ func (s *integrationMDMTestSuite) TestWindowsAzureInitiatedEnrollmentAndMapping(
 	require.Equal(t, 1, s.countHostActivitiesOfType(settingsAppHost.ID, mdmEnrolledName))
 
 	// But the autopilot device still receives commands...
+	s.ageWindowsFleetdInstalls(autopilotDevice.DeviceID)
 	checkinAndAck(autopilotDevice, true)
 
 	var hostResp getHostResponse
@@ -1927,8 +2034,11 @@ func (s *integrationMDMTestSuite) TestUpdateMDMWindowsEnrollmentsHostUUID() {
 	require.NoError(t, err)
 	require.Empty(t, gotDevice.HostUUID)
 
+	orbitHost, err := s.ds.LoadHostByOrbitNodeKey(ctx, resp.OrbitNodeKey)
+	require.NoError(t, err)
+
 	// simulate first report osquery host details
-	updated, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, hostUUID, d.MDMDeviceID)
+	updated, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, orbitHost.ID, hostUUID, d.MDMDeviceID)
 	require.NoError(t, err)
 	require.True(t, updated)
 
@@ -2198,7 +2308,7 @@ func (s *integrationMDMTestSuite) TestWipeWindowsReenrollAsNewHost() {
 	newHostDevice.HardwareID = winMDMClient.HardwareID
 	err = newHostDevice.Enroll()
 	require.NoError(t, err)
-	updated, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, newHost.UUID, newHostDevice.DeviceID)
+	updated, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, newHost.ID, newHost.UUID, newHostDevice.DeviceID)
 	require.NoError(t, err)
 	// The MDM Enrollment should have linked the host UUID to the Windows enrollment so there should have been no update
 	require.False(t, updated)
@@ -2282,9 +2392,91 @@ func (s *integrationMDMTestSuite) TestWindowsMDMEnrollDoesNotReplaceAnotherHosts
 	require.Contains(t, cmds, status.WipeMDMCommand.CommandUUID)
 }
 
+// TestWindowsMDMHostsSharingUUID covers a host whose hardware UUID another host's Windows MDM state belongs to: fleetd isn't asked to
+// enroll it, its enrollment is refused, its osquery reporting the device's enrollment doesn't take the device over, and deleting it
+// leaves the device's enrollment alone.
+func (s *integrationMDMTestSuite) TestWindowsMDMHostsSharingUUID() {
+	t := s.T()
+	ctx := t.Context()
+
+	owner, ownerDevice := createWindowsHostThenEnrollMDM(s.ds, s.server.URL, t)
+	requireOwner := func(t *testing.T) {
+		t.Helper()
+		ownerID, err := s.ds.GetWindowsMDMUUIDOwner(ctx, owner.UUID)
+		require.NoError(t, err)
+		require.Equal(t, owner.ID, ownerID)
+		enrollment, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, ownerDevice.DeviceID)
+		require.NoError(t, err)
+		require.Equal(t, owner.UUID, enrollment.HostUUID)
+		require.Nil(t, enrollment.DeletedHostTeamID)
+	}
+	requireOwner(t)
+
+	// Fleet rejects such a host at enrollment since 4.95, so it predates that or won a race.
+	duplicate := createOrbitEnrolledHost(t, "windows", uuid.NewString(), s.ds)
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE hosts SET uuid = ? WHERE id = ?`, owner.UUID, duplicate.ID)
+		return err
+	})
+	duplicate.UUID = owner.UUID
+	unrelated := createOrbitEnrolledHost(t, "windows", uuid.NewString(), s.ds)
+
+	notifications := func(h *fleet.Host) fleet.OrbitConfigNotifications {
+		var resp fleet.OrbitGetConfigResponse
+		s.DoJSON("POST", "/api/fleet/orbit/config", json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q}`, *h.OrbitNodeKey)),
+			http.StatusOK, &resp)
+		return resp.Notifications
+	}
+	require.True(t, notifications(unrelated).NeedsProgrammaticWindowsMDMEnrollment)
+	require.False(t, notifications(duplicate).NeedsProgrammaticWindowsMDMEnrollment)
+
+	duplicateDevice := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, *duplicate.OrbitNodeKey)
+	require.ErrorContains(t, duplicateDevice.Enroll(), fmt.Sprintf("belongs to host %d", owner.ID))
+	_, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, duplicateDevice.DeviceID)
+	require.True(t, fleet.IsNotFound(err))
+	requireOwner(t)
+
+	// Nor is the duplicate asked to migrate, which would unenroll it from its current MDM before Fleet refuses it.
+	setMigration := func(enabled bool) {
+		s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(fmt.Sprintf(`{"mdm": {"windows_mdm_migration_enabled": %t}}`, enabled)),
+			http.StatusOK, &appConfigResponse{})
+	}
+	setMigration(true)
+	for _, h := range []*fleet.Host{unrelated, duplicate} {
+		require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "https://example.com", false, fleet.WellKnownMDMSimpleMDM, "",
+			fleet.PersonalEnrollmentTypeNone))
+	}
+	require.True(t, notifications(unrelated).NeedsMDMMigration)
+	require.False(t, notifications(duplicate).NeedsMDMMigration)
+	setMigration(false)
+
+	s.simulateMDMWindowsQueries(t, duplicate, ownerDevice)
+	requireOwner(t)
+	profile, err := s.ds.NewMDMWindowsConfigProfile(ctx, fleet.MDMWindowsConfigProfile{
+		Name: "uuid-owner-" + uuid.NewString(), SyncML: []byte("<Replace></Replace>"),
+	}, nil)
+	require.NoError(t, err)
+	require.NoError(t, s.ds.BulkUpsertMDMWindowsHostProfiles(ctx, []*fleet.MDMWindowsBulkUpsertHostProfilePayload{{
+		ProfileUUID: profile.ProfileUUID, ProfileName: profile.Name, HostUUID: owner.UUID, CommandUUID: uuid.NewString(),
+		OperationType: fleet.MDMOperationTypeInstall, Status: new(fleet.MDMDeliveryVerified), Checksum: []byte("checksum"),
+	}}))
+	requireHostMDM := func(h *fleet.Host, connected bool, profiles int) {
+		var resp getHostResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", h.ID), nil, http.StatusOK, &resp)
+		require.Equal(t, new(connected), resp.Host.MDM.ConnectedToFleet, "host %d", h.ID)
+		require.Len(t, ptr.ValOrZero(resp.Host.MDM.Profiles), profiles, "host %d", h.ID)
+	}
+	requireHostMDM(owner, true, 1)
+	requireHostMDM(duplicate, false, 0)
+
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d", duplicate.ID), nil, http.StatusOK)
+	requireOwner(t)
+	requireHostMDM(owner, true, 1)
+}
+
 // TestWindowsMDMEntraEnrollmentBoundToEntraDevice covers Entra enrollments, which name their device only by a device-reported
 // hardware ID: the Entra device ID signed into the access token decides whether an enrollment may replace the one holding that
-// hardware ID, and a token without it cannot replace an enrollment bound to an Entra device.
+// hardware ID, and nothing replaces a host's enrollment that is bound to no Entra device.
 func (s *integrationMDMTestSuite) TestWindowsMDMEntraEnrollmentBoundToEntraDevice() {
 	t := s.T()
 	ctx := t.Context()
@@ -2314,7 +2506,7 @@ func (s *integrationMDMTestSuite) TestWindowsMDMEntraEnrollmentBoundToEntraDevic
 	require.NoError(t, victim.Enroll())
 	requireEnrollment(t, victim.HardwareID, victim.DeviceID, victim.EntraDeviceID)
 	host := createOrbitEnrolledHost(t, "windows", uuid.NewString(), s.ds)
-	_, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, host.UUID, victim.DeviceID)
+	_, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, host.ID, host.UUID, victim.DeviceID)
 	require.NoError(t, err)
 
 	t.Run("another host enrolling through Entra with the hardware ID is refused", func(t *testing.T) {
@@ -2349,13 +2541,41 @@ func (s *integrationMDMTestSuite) TestWindowsMDMEntraEnrollmentBoundToEntraDevic
 		requireEnrollment(t, fleetdDevice.HardwareID, sameDevice.DeviceID, autopilotEntraDeviceID)
 	})
 
+	t.Run("a fleetd enrollment of a host without an Autopilot record is not replaced through Entra", func(t *testing.T) {
+		fleetdHost, fleetdDevice := createWindowsHostThenEnrollMDM(s.ds, s.server.URL, t)
+		var wipeResp fleet.WipeHostResponse
+		s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/wipe", fleetdHost.ID), nil, http.StatusOK, &wipeResp)
+
+		for _, entraDeviceID := range []string{uuid.NewString(), ""} {
+			require.ErrorContains(t, newEntraHost(fleetdDevice.HardwareID, entraDeviceID).Enroll(), "SOAP fault")
+			requireEnrollment(t, fleetdDevice.HardwareID, fleetdDevice.DeviceID, "")
+
+			// Management sessions load the newest enrollment holding the device ID.
+			sameDeviceID := newEntraHost("", entraDeviceID)
+			sameDeviceID.DeviceID = fleetdDevice.DeviceID
+			require.ErrorContains(t, sameDeviceID.Enroll(), "SOAP fault")
+			enrollment, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, fleetdDevice.DeviceID)
+			require.NoError(t, err)
+			require.Equal(t, fleetdDevice.HardwareID, enrollment.MDMHardwareID)
+		}
+		status, err := s.ds.GetHostLockWipeStatus(ctx, fleetdHost)
+		require.NoError(t, err)
+		require.True(t, status.IsPendingWipe())
+
+		// Deleting the host releases its hardware ID.
+		s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d", fleetdHost.ID), nil, http.StatusOK, &deleteHostResponse{})
+		reenrolled := newEntraHost(fleetdDevice.HardwareID, uuid.NewString())
+		require.NoError(t, reenrolled.Enroll())
+		requireEnrollment(t, fleetdDevice.HardwareID, reenrolled.DeviceID, reenrolled.EntraDeviceID)
+	})
+
 	t.Run("the same host re-enrolls through Entra", func(t *testing.T) {
 		reenrolled := newEntraHost(victim.HardwareID, victim.EntraDeviceID)
 		require.NoError(t, reenrolled.Enroll())
 		requireEnrollment(t, victim.HardwareID, reenrolled.DeviceID, victim.EntraDeviceID)
 
 		// a fleetd re-enrollment of its host keeps the Entra binding
-		_, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, host.UUID, reenrolled.DeviceID)
+		_, err := s.ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, host.ID, host.UUID, reenrolled.DeviceID)
 		require.NoError(t, err)
 		// fleetd only enrolls a host whose osquery reports MDM off.
 		require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, host.ID, false, false, s.server.URL, false, fleet.WellKnownMDMFleet, "",
@@ -2368,6 +2588,230 @@ func (s *integrationMDMTestSuite) TestWindowsMDMEntraEnrollmentBoundToEntraDevic
 		require.ErrorContains(t, newEntraHost(victim.HardwareID, uuid.NewString()).Enroll(), "SOAP fault")
 		requireEnrollment(t, victim.HardwareID, fleetdDevice.DeviceID, victim.EntraDeviceID)
 	})
+}
+
+// TestWindowsMDMLinkAtFleetdEnrollment covers the link of an automatic enrollment made before fleetd is installed: fleetd's
+// enrollment links it only through the EUA token in Fleet's fleetd install command, not by the serial or Autopilot device ID the
+// device reported.
+func (s *integrationMDMTestSuite) TestWindowsMDMLinkAtFleetdEnrollment() {
+	t := s.T()
+	ctx := t.Context()
+
+	globalSecret := uuid.NewString()
+	s.DoJSON("POST", "/api/latest/fleet/spec/enroll_secret", applyEnrollSecretSpecRequest{
+		Spec: &fleet.EnrollSecretSpec{Secrets: []*fleet.EnrollSecret{{Secret: globalSecret}}},
+	}, http.StatusOK, &applyEnrollSecretSpecResponse{})
+	tenantID := uuid.NewString()
+	s.DoJSON("PATCH", "/api/latest/fleet/config",
+		json.RawMessage(`{ "mdm": { "windows_entra_tenant_ids": ["`+tenantID+`"] } }`), http.StatusOK, &appConfigResponse{})
+	teamSecret := uuid.NewString()
+	tm, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name(), Secrets: []*fleet.EnrollSecret{{Secret: teamSecret}}})
+	require.NoError(t, err)
+	require.NoError(t, s.ds.SetWindowsEnrollmentDefaultFleet(ctx, &tm.ID))
+	t.Cleanup(func() { require.NoError(t, s.ds.SetWindowsEnrollmentDefaultFleet(context.Background(), nil)) })
+
+	// enroll makes an Entra enrollment, acks its first session and answers the DevDetail serial Get with serial, and returns the
+	// EUA token from the fleetd install command Fleet sent it.
+	euaTokenRe := regexp.MustCompile(`EUA_TOKEN="([^"]*)"`)
+	enroll := func(t *testing.T, serial string) (*mdmtest.TestWindowsMDMClient, string) {
+		d := mdmtest.NewTestMDMClientWindowsAutomatic(s.server.URL, "link-"+uuid.NewString()+"@example.com",
+			mdmtest.TestWindowsMDMClientNotInOOBE(),
+			mdmtest.TestWindowsMDMClientWithSigningKeyAndTenantID(s.jwtSigningKey, defaultFakeJWTKeyID, tenantID))
+		require.NoError(t, d.Enroll())
+
+		var euaToken string
+		cmds, err := d.StartManagementSession()
+		require.NoError(t, err)
+		for len(cmds) > 0 {
+			msgID, err := d.GetCurrentMsgID()
+			require.NoError(t, err)
+			pending := false
+			for _, c := range cmds {
+				if c.Verb == fleet.CmdStatus {
+					continue
+				}
+				pending = true
+				if c.Verb == fleet.CmdExec && c.Cmd.GetTargetURI() == syncml.FleetdWindowsInstallerGUID {
+					if m := euaTokenRe.FindStringSubmatch(c.Cmd.Items[0].Data.Content); m != nil {
+						euaToken = m[1]
+					}
+				}
+				d.AppendResponse(fleet.SyncMLCmd{
+					XMLName: xml.Name{Local: fleet.CmdStatus}, MsgRef: &msgID, CmdRef: &c.Cmd.CmdID.Value, Cmd: new(c.Verb),
+					Data: new("200"), CmdID: fleet.CmdID{Value: uuid.NewString()},
+				})
+				if c.Verb == fleet.CmdGet && c.Cmd.GetTargetURI() == devDetailSMBIOSSerialNumberURI {
+					d.AppendResponse(fleet.SyncMLCmd{
+						XMLName: xml.Name{Local: fleet.CmdResults}, MsgRef: &msgID, CmdRef: &c.Cmd.CmdID.Value, Cmd: new(fleet.CmdGet),
+						Items: []fleet.CmdItem{{Source: new(devDetailSMBIOSSerialNumberURI), Data: &fleet.RawXmlData{Content: serial}}},
+						CmdID: fleet.CmdID{Value: uuid.NewString()},
+					})
+				}
+			}
+			if !pending {
+				break
+			}
+			cmds, err = d.SendResponse()
+			require.NoError(t, err)
+		}
+		require.NotEmpty(t, euaToken, "the fleetd install command carries an EUA token")
+		return d, euaToken
+	}
+	enrollFleetd := func(t *testing.T, req fleet.EnrollOrbitRequest) *fleet.Host {
+		var resp enrollOrbitResponse
+		s.DoJSON("POST", "/api/fleet/orbit/enroll", req, http.StatusOK, &resp)
+		host, err := s.ds.LoadHostByOrbitNodeKey(ctx, resp.OrbitNodeKey)
+		require.NoError(t, err)
+		return host
+	}
+	linkedHostUUID := func(t *testing.T, d *mdmtest.TestWindowsMDMClient) string {
+		enrollment, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, d.DeviceID)
+		require.NoError(t, err)
+		return enrollment.HostUUID
+	}
+
+	// requireEndUserAuth turns on end user authentication for hosts that enroll with the global secret.
+	requireEndUserAuth := func(t *testing.T) {
+		setEndUserAuth := func(ctx context.Context, on bool) {
+			appConfig, err := s.ds.AppConfig(ctx)
+			require.NoError(t, err)
+			appConfig.MDM.MacOSSetup.EnableEndUserAuthentication = on
+			require.NoError(t, s.ds.SaveAppConfig(ctx, appConfig))
+		}
+		setEndUserAuth(t.Context(), true)
+		t.Cleanup(func() { setEndUserAuth(context.Background(), false) })
+	}
+
+	for _, tc := range []struct {
+		serial      string
+		endUserAuth bool
+	}{
+		{"LINK-" + uuid.NewString()[:8], false},
+		{"Default string", false},
+		{"LINK-" + uuid.NewString()[:8], true},
+	} {
+		name := "fleetd from the install command links the enrollment and gets the default fleet, serial " + tc.serial
+		if tc.endUserAuth {
+			name += " with end user authentication required"
+		}
+		t.Run(name, func(t *testing.T) {
+			if tc.endUserAuth {
+				requireEndUserAuth(t)
+			}
+			d, euaToken := enroll(t, tc.serial)
+			host := enrollFleetd(t, fleet.EnrollOrbitRequest{
+				EnrollSecret: globalSecret, HardwareUUID: uuid.NewString(), HardwareSerial: tc.serial, Platform: "windows", EUAToken: euaToken,
+			})
+
+			require.Equal(t, host.UUID, linkedHostUUID(t, d))
+			require.NotNil(t, host.TeamID, "the default fleet applies before fleetd fetches its config")
+			require.Equal(t, tm.ID, *host.TeamID)
+		})
+	}
+
+	t.Run("fleetd without the install command's token does not link by serial", func(t *testing.T) {
+		// The host's fleet has a Windows profile with a secret, so it would go to whichever enrollment is linked to the host.
+		hostSecret := uuid.NewString()
+		hostTeam, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name(), Secrets: []*fleet.EnrollSecret{{Secret: hostSecret}}})
+		require.NoError(t, err)
+		secretValue := uuid.NewString()
+		s.DoJSON("PUT", "/api/latest/fleet/spec/secret_variables", fleet.CreateSecretVariablesRequest{
+			SecretVariables: []fleet.SecretVariable{{Name: "FLEET_SECRET_LINK_AT_FLEETD_ENROLLMENT", Value: secretValue}},
+		}, http.StatusOK, &fleet.CreateSecretVariablesResponse{})
+		profile := `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Browser/HomePages</LocURI></Target>` +
+			`<Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Data>$FLEET_SECRET_LINK_AT_FLEETD_ENROLLMENT</Data></Item></Replace>`
+		s.Do("POST", "/api/latest/fleet/configuration_profiles/batch", batchModifyMDMConfigProfilesRequest{
+			ConfigurationProfiles: []fleet.BatchModifyMDMConfigProfilePayload{{DisplayName: t.Name(), Profile: []byte(profile)}},
+		}, http.StatusNoContent, "fleet_id", fmt.Sprint(hostTeam.ID))
+
+		serial := "LINK-" + uuid.NewString()[:8]
+		d, _ := enroll(t, serial)
+		host := enrollFleetd(t, fleet.EnrollOrbitRequest{
+			EnrollSecret: hostSecret, HardwareUUID: uuid.NewString(), HardwareSerial: serial, Platform: "windows",
+		})
+		// Another MDM manages the host, as its osquery would report.
+		require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, host.ID, false, true, "https://manage.microsoft.com", false,
+			fleet.WellKnownMDMIntune, "", fleet.PersonalEnrollmentTypeNone))
+		s.awaitTriggerProfileSchedule(t)
+
+		assert.Empty(t, linkedHostUUID(t, d))
+		emails, err := s.ds.GetHostEmails(ctx, host.UUID, fleet.DeviceMappingMDMIdpAccounts)
+		require.NoError(t, err)
+		assert.Empty(t, emails)
+		cmds, err := d.StartManagementSession()
+		require.NoError(t, err)
+		for _, c := range cmds {
+			for _, item := range c.Cmd.Items {
+				assert.False(t, item.Data != nil && strings.Contains(item.Data.Content, secretValue), "the host's profile reached the enrollment")
+			}
+			for _, sub := range c.Cmd.ReplaceCommands {
+				for _, item := range sub.Items {
+					assert.False(t, item.Data != nil && strings.Contains(item.Data.Content, secretValue), "the host's profile reached the enrollment")
+				}
+			}
+		}
+	})
+
+	for _, endUserAuth := range []bool{false, true} {
+		name := "fleetd enrolling as a host an agent already enrolled as does not link the token's enrollment"
+		if endUserAuth {
+			name += " with end user authentication required"
+		}
+		t.Run(name, func(t *testing.T) {
+			existing := enrollFleetd(t, fleet.EnrollOrbitRequest{
+				EnrollSecret: teamSecret, HardwareUUID: uuid.NewString(), HardwareSerial: "LINK-" + uuid.NewString()[:8], Platform: "windows",
+			})
+			if endUserAuth {
+				requireEndUserAuth(t)
+			}
+			serial := "LINK-" + uuid.NewString()[:8]
+			d, euaToken := enroll(t, serial)
+			host := enrollFleetd(t, fleet.EnrollOrbitRequest{
+				EnrollSecret: globalSecret, HardwareUUID: existing.UUID, HardwareSerial: serial, Platform: "windows", EUAToken: euaToken,
+			})
+			require.Equal(t, existing.ID, host.ID)
+
+			require.Empty(t, linkedHostUUID(t, d))
+		})
+	}
+
+	for _, withToken := range []bool{true, false} {
+		name := "fleetd from the install command links the enrollment to its pending Autopilot host"
+		if !withToken {
+			name = "fleetd without the install command's token does not link by Autopilot device ID"
+		}
+		t.Run(name, func(t *testing.T) {
+			serial := "LINK-" + uuid.NewString()[:8]
+			autopilotDeviceID := uuid.NewString()
+			require.NoError(t, s.ds.IngestWindowsAutopilotDevices(ctx, []*fleet.HostAutopilotDevice{{
+				AutopilotDeviceID: autopilotDeviceID, EntraDeviceID: uuid.NewString(), HardwareSerial: serial, TenantID: tenantID,
+			}}))
+			d, euaToken := enroll(t, "")
+			// The device sends its Autopilot device ID at enrollment, which the test client can't, so it's set directly.
+			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `UPDATE mdm_windows_enrollments SET ztd_registration_id = ? WHERE mdm_device_id = ?`,
+					autopilotDeviceID, d.DeviceID)
+				return err
+			})
+			req := fleet.EnrollOrbitRequest{
+				EnrollSecret: teamSecret, HardwareUUID: uuid.NewString(), HardwareSerial: serial, Platform: "windows",
+				AutopilotDeviceID: autopilotDeviceID,
+			}
+			if withToken {
+				req.EUAToken = euaToken
+			}
+			host := enrollFleetd(t, req)
+			pendingHostID, err := s.ds.HostIDByAutopilotDeviceID(ctx, autopilotDeviceID)
+			require.NoError(t, err)
+			require.Equal(t, pendingHostID, host.ID, "fleetd enrolls as the pending Autopilot host")
+
+			if withToken {
+				require.Equal(t, host.UUID, linkedHostUUID(t, d))
+			} else {
+				require.Empty(t, linkedHostUUID(t, d))
+			}
+		})
+	}
 }
 
 func (s *integrationMDMTestSuite) TestWindowsRekeyFlow() {
@@ -2412,4 +2856,191 @@ func (s *integrationMDMTestSuite) TestWindowsRekeyFlow() {
 	enrolled, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, mdmHost.DeviceID)
 	require.NoError(t, err)
 	require.Nil(t, enrolled.CredentialsHash)
+}
+
+// TestWindowsESPHostRowsSharingUUID drives an Autopilot ESP for a device whose hardware UUID is on two hosts rows in different
+// fleets, and checks that the profile reconciler and the ESP release check both read the fleet of the row that linked the
+// enrollment, which owns the UUID's Windows MDM state. Fleet A has a setup-experience installer and no profiles, so a release check
+// reading fleet A waits for setup results (none are written here); fleet B has a profile and no setup software, so a release check
+// reading fleet B releases.
+func (s *integrationMDMTestSuite) TestWindowsESPHostRowsSharingUUID() {
+	t := s.T()
+	ctx := t.Context()
+
+	require.NoError(t, s.ds.ApplyEnrollSecrets(ctx, nil, []*fleet.EnrollSecret{{Secret: t.Name()}}))
+	tenantID := uuid.New().String()
+	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{ "mdm": { "windows_entra_tenant_ids": ["`+tenantID+`"] } }`),
+		http.StatusOK, &appConfigResponse{})
+	const profileLocURI = "./Device/Vendor/MSFT/Policy/Config/Experience/AllowManualMDMUnenrollment"
+
+	newRow := func(t *testing.T, name, hwUUID, osqueryID, serial string, teamID uint) *fleet.Host {
+		h, err := s.ds.NewHost(ctx, &fleet.Host{
+			DetailUpdatedAt: time.Now(),
+			LabelUpdatedAt:  time.Now(),
+			PolicyUpdatedAt: time.Now(),
+			SeenTime:        time.Now().Add(-time.Minute),
+			OsqueryHostID:   new(osqueryID),
+			NodeKey:         new(name + "-nk"),
+			UUID:            hwUUID,
+			Hostname:        name + ".local",
+			ComputerName:    name,
+			HardwareSerial:  serial,
+			Platform:        "windows",
+		})
+		require.NoError(t, err)
+		orbitKey := setOrbitEnrollment(t, h, s.ds)
+		h.OrbitNodeKey = &orbitKey
+		s.DoJSON("POST", "/api/latest/fleet/hosts/transfer", addHostsToTeamRequest{TeamID: &teamID, HostIDs: []uint{h.ID}},
+			http.StatusOK, &addHostsToTeamResponse{})
+		return h
+	}
+
+	for i, tc := range []struct {
+		name       string
+		olderIsUID bool // which row has osquery_host_id equal to the hardware UUID, as fleetd's default host identifier sets it
+	}{
+		{"older row has the fleetd host identifier", true},
+		{"newer row has the fleetd host identifier", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hwUUID := strings.ToUpper(uuid.NewString())
+			serial := "SER-" + strings.ToUpper(uuid.NewString()[:8])
+
+			teamA, err := s.ds.NewTeam(ctx, &fleet.Team{Name: fmt.Sprintf("%s-A-%d", t.Name(), i)})
+			require.NoError(t, err)
+			teamB, err := s.ds.NewTeam(ctx, &fleet.Team{Name: fmt.Sprintf("%s-B-%d", t.Name(), i)})
+			require.NoError(t, err)
+
+			tfr, err := fleet.NewTempFileReader(strings.NewReader("hello"), t.TempDir)
+			require.NoError(t, err)
+			installerID, _, err := s.ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+				TeamID: &teamA.ID, UserID: s.users["admin1@example.com"].ID,
+				InstallScript: "echo install", InstallerFile: tfr, StorageID: uuid.NewString(),
+				Filename: fmt.Sprintf("esp-rows-%d.msi", i), Title: fmt.Sprintf("esp-rows-%d", i), Version: "1.0",
+				Source: "programs", Platform: "windows", ValidatedLabels: &fleet.LabelIdentsWithScope{},
+			})
+			require.NoError(t, err)
+			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `UPDATE software_installers SET install_during_setup = 1 WHERE id = ?`, installerID)
+				return err
+			})
+			s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
+				{Name: fmt.Sprintf("esp-rows-B-%d", i), Contents: syncml.ForTestWithData([]syncml.TestCommand{
+					{Verb: fleet.CmdReplace, LocURI: profileLocURI, Data: "0"},
+				})},
+			}}, http.StatusNoContent, "fleet_id", fmt.Sprint(teamB.ID))
+
+			olderOsq, newerOsq := hwUUID, "instance-"+uuid.NewString()
+			if !tc.olderIsUID {
+				olderOsq, newerOsq = newerOsq, olderOsq
+			}
+			older := newRow(t, fmt.Sprintf("esp-rows-older-%d", i), hwUUID, olderOsq, serial, teamA.ID)
+			require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, older.ID, false, true, s.server.URL, false, fleet.WellKnownMDMFleet, "",
+				fleet.PersonalEnrollmentTypeNone))
+
+			d := s.enrollWindowsHostInMDMViaAutopilot(s.server.URL, fmt.Sprintf("esp-rows-%d@example.com", i), tenantID)
+			cmds, err := d.StartManagementSession()
+			require.NoError(t, err)
+			ackWindowsCmds(t, d, cmds)
+
+			// fleetd comes up during the ESP as a newer row with the same hardware UUID and links the enrollment.
+			newer := newRow(t, fmt.Sprintf("esp-rows-newer-%d", i), hwUUID, newerOsq, serial, teamB.ID)
+			require.NoError(t, s.ds.SetOrUpdateHostOrbitInfo(ctx, newer.ID, "1.23", sql.NullString{}, sql.NullBool{}))
+			linkWindowsHostToMDMEnrollment(t, s.ds, s.server.URL, newer, d)
+			require.Less(t, older.ID, newer.ID)
+
+			var gotProfileB, released bool
+			for range 4 {
+				cmds, err := d.StartManagementSession()
+				require.NoError(t, err)
+				gotProfileB = gotProfileB || findWindowsCmdForURI(cmds, fleet.CmdReplace, profileLocURI) != nil
+				released = released || findWindowsUserReleaseCmd(cmds) != nil
+				ackWindowsCmds(t, d, cmds)
+			}
+
+			// The newer row linked the enrollment, whichever row has the fleetd host identifier.
+			assert.True(t, gotProfileB, "the profile reconciler should use the row that owns the UUID")
+			assert.True(t, released, "the ESP release check should use the same row as the profile reconciler")
+		})
+	}
+}
+
+// An unlinked Windows enrollment has an empty host_uuid, so a host that reported a blank hardware UUID must not match it.
+func (s *integrationMDMTestSuite) TestWindowsEmptyHostUUIDDoesNotMatchUnlinkedEnrollment() {
+	t := s.T()
+	ctx := t.Context()
+
+	emptyUUIDHost, err := s.ds.NewHost(ctx, &fleet.Host{
+		Hostname:      "empty-uuid-" + uuid.NewString(),
+		OsqueryHostID: new(uuid.NewString()),
+		NodeKey:       new(uuid.NewString()),
+		Platform:      "windows",
+	})
+	require.NoError(t, err)
+	require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, emptyUUIDHost.ID, false, true, s.server.URL, false, fleet.WellKnownMDMFleet, "",
+		fleet.PersonalEnrollmentTypeNone))
+	unlinkedDevice := &fleet.MDMWindowsEnrolledDevice{
+		MDMDeviceID:    uuid.NewString(),
+		MDMHardwareID:  uuid.NewString(),
+		MDMDeviceState: microsoft_mdm.MDMDeviceStateEnrolled,
+		MDMDeviceType:  "CIMClient_Windows",
+		MDMEnrollType:  "ProgrammaticEnrollment",
+	}
+	require.NoError(t, s.ds.MDMWindowsInsertEnrolledDevice(ctx, unlinkedDevice))
+
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/wipe", emptyUUIDHost.ID), nil, http.StatusUnprocessableEntity)
+	wipeCmd := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf(`<Exec><CmdID>%s</CmdID><Item><Target>
+		<LocURI>./Device/Vendor/MSFT/RemoteWipe/doWipeProtected</LocURI></Target><Data>1</Data></Item></Exec>`, uuid.NewString())))
+	for _, hostUUID := range []string{"", "   "} {
+		s.Do("POST", "/api/latest/fleet/commands/run", runMDMCommandRequest{Command: wipeCmd, HostUUIDs: []string{hostUUID}},
+			http.StatusUnprocessableEntity)
+	}
+
+	// Queued for the enrollment, as a management session does before the enrollment is linked.
+	unlinkedEnrollment, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, unlinkedDevice.MDMDeviceID)
+	require.NoError(t, err)
+	deviceCmd := &fleet.MDMWindowsCommand{
+		CommandUUID:  uuid.NewString(),
+		RawCommand:   []byte(`<Get><CmdID>1</CmdID><Item><Target><LocURI>./DevDetail/SwV</LocURI></Target></Item></Get>`),
+		TargetLocURI: "./DevDetail/SwV",
+	}
+	require.NoError(t, s.ds.MDMWindowsInsertCommandsForEnrollment(ctx, unlinkedEnrollment.ID, []*fleet.MDMWindowsCommand{deviceCmd}))
+	var listResp listMDMCommandsResponse
+	s.DoJSON("GET", "/api/latest/fleet/commands", nil, http.StatusOK, &listResp, "host_identifier", emptyUUIDHost.Hostname)
+	assert.Empty(t, listResp.Results)
+	var resultsResp getMDMCommandResultsResponse
+	s.DoJSON("GET", "/api/latest/fleet/commands/results", nil, http.StatusOK, &resultsResp, "command_uuid", deviceCmd.CommandUUID)
+	assert.Empty(t, resultsResp.Results)
+}
+
+func (s *integrationMDMTestSuite) TestWindowsMDMDeviceIDMatchingAnotherHostUUID() {
+	t := s.T()
+	ctx := t.Context()
+
+	victim, victimDevice := createWindowsHostThenEnrollMDM(s.ds, s.server.URL, t)
+	// The enrolling client chooses its DeviceID, so another enrollment can carry the victim's host UUID as its device ID.
+	otherHost := createOrbitEnrolledHost(t, "windows", uuid.NewString(), s.ds)
+	otherDevice := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, *otherHost.OrbitNodeKey)
+	otherDevice.DeviceID = victim.UUID
+	require.NoError(t, otherDevice.Enroll())
+
+	customCmdUUID := uuid.NewString()
+	customCmd := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf(
+		`<Exec><CmdID>%s</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Reboot/RebootNow</LocURI></Target></Item></Exec>`,
+		customCmdUUID)))
+	s.Do("POST", "/api/latest/fleet/commands/run", runMDMCommandRequest{Command: customCmd, HostUUIDs: []string{victim.UUID}},
+		http.StatusOK)
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/wipe", victim.ID), nil, http.StatusOK)
+	wipeStatus, err := s.ds.GetHostLockWipeStatus(ctx, victim)
+	require.NoError(t, err)
+	require.NotNil(t, wipeStatus.WipeMDMCommand)
+
+	victimCmds, err := victimDevice.StartManagementSession()
+	require.NoError(t, err)
+	otherCmds, err := otherDevice.StartManagementSession()
+	require.NoError(t, err)
+	for _, cmdUUID := range []string{customCmdUUID, wipeStatus.WipeMDMCommand.CommandUUID} {
+		assert.Contains(t, victimCmds, cmdUUID)
+		assert.NotContains(t, otherCmds, cmdUUID)
+	}
 }

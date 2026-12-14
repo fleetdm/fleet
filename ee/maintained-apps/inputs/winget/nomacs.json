@@ -1,0 +1,11 @@
+{
+  "name": "nomacs",
+  "slug": "nomacs/windows",
+  "package_identifier": "nomacs.nomacs",
+  "unique_identifier": "nomacs - Image Lounge",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/nomacs_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

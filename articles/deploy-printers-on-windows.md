@@ -48,9 +48,9 @@ software:
     - path: ../lib/windows/scripts/floor2-laserjet.ps1
       display_name: Floor 2 printer
       self_service: true
+      uninstall_script:
+        path: ../lib/windows/scripts/floor2-laserjet-uninstall.ps1
 ```
-
-> **Note:** GitOps doesn't currently expose a field for an uninstall script on script-only packages. If you need one, set it once from the Fleet UI after the package exists; re-running GitOps won't remove it.
 
 ## Use a vendor driver instead
 

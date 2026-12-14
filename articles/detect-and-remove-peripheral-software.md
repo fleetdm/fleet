@@ -162,9 +162,9 @@ This script reads both the 64-bit and 32-bit Uninstall registry hives, rebuilds 
 
 ## Connect the policy and script with automation
 
-1. Navigate to **Policies** and click **Manage automations**.
-2. Find your "McAfee trial software detected" policy and select it.
-3. In the automation panel, choose **Run script** and select "Remove McAfee trial software."
+1. Navigate to **Policies**.
+2. Find your "McAfee trial software detected" policy and click the pencil icon in its **Automation** column.
+3. In the **Automation** dropdown, choose **Run script** and select "Remove McAfee trial software."
 4. Click **Save**.
 
 When any Windows host fails the McAfee policy, Fleet runs the uninstall script. The script runs up to 3 times total, retriggering each time it exits with a non-zero code. After removal, the next policy evaluation passes.
@@ -285,7 +285,7 @@ if ($failed) { exit 1 }
 exit 0
 ```
 
-4. Save the script and attach it to the Store app policy via **Manage automations**.
+4. Save the script and attach it to the Store app policy: click the pencil icon in the policy's **Automation** column, choose **Run script**, select the script, and click **Save**.
 
 > **Warning:** Before deploying, run `pnputil /enum-drivers` on an affected host and confirm the LG delivery packages' provider name and class. Adjust the `ProviderName` filter if your hosts report a different string. Only `SoftwareComponent` and `Extension` class packages are targeted, so display drivers are untouched.
 
@@ -329,7 +329,7 @@ If no results return, the software is fully removed from your fleet.
 
 **Policy automation didn't trigger for hosts that were already failing.**
 
-Automations fire on transition (newly failing: no-response-to-fail or pass-to-fail). Hosts that were already failing won't trigger. To force a recheck: deselect the policy in **Manage automations**, click **Save**, then reselect it. This resets the host counts and re-triggers the automation immediately.
+Automations fire on transition (newly failing: no-response-to-fail or pass-to-fail). Hosts that were already failing won't trigger. To force a recheck, open the policy's details page and click **Reset policy** in the **Automation runs** section. This clears the policy's results, and the automation runs on hosts that fail at their next check-in.
 
 **Store app doesn't appear in the software inventory.**
 

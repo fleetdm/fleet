@@ -72,9 +72,11 @@ curl -X POST https://<your_fleet_server_url>/api/v1/fleet/software/web_apps \
 
 5. To remove the app, expand the app's version and click the trash can (delete) icon. If the app has more than one version, delete each version.
 
-## Configure automatic updates for an app (iOS / iPadOS only)
+## Update apps
 
-> Currently, Fleet doesn't patch Android apps. Google Play updates them automatically, or the end user can update them from the Play Store in their work profile.
+### Apple (VPP)
+
+You can configure automatic updates for iOS and iPadOS apps:
 
 1. In Fleet, head to the **Software** page and select a fleet in the fleets dropdown.
 
@@ -83,6 +85,51 @@ curl -X POST https://<your_fleet_server_url>/api/v1/fleet/software/web_apps \
 3. Expand the version and click the pencil (edit) icon.
 
 4. In the modal dialog that opens, click **Enable auto updates** and configure an update window of at least one hour.
+
+### Google Play (Android)
+
+Google Play updates Android apps automatically, or the end user can update them from the Play Store. By default, Google Play only updates an app when the host is charging, connected to an unmetered network, and not in use. Hosts that don't meet all three conditions can stay on an old version for days.
+
+To update an app as soon as a new version is available, add this to the app's [configuration](#managed-configuration):
+
+```json
+{
+  "autoUpdateMode": "AUTO_UPDATE_HIGH_PRIORITY"
+}
+```
+
+Google Play then updates the app without waiting for the host to charge, connect to an unmetered network, or go idle.
+
+High-priority updates can use cellular data and battery during the day. Use them for apps that need to stay current, like browsers and security apps.
+
+`autoUpdateMode` also accepts:
+
+- `AUTO_UPDATE_DEFAULT`: Google Play updates the app when the host is charging, on an unmetered network (like Wi-Fi), and not in use.
+- `AUTO_UPDATE_POSTPONED`: Google Play doesn't update the app for up to 90 days after a new version is released.
+
+#### Update built-in apps after setup
+
+Company-owned Android hosts come with Google apps, like Chrome, already installed at the version that shipped with the device. To update them as soon as the host finishes setup:
+
+1. Add each app to the fleet as a [Google Play app](#google-play-android), using its application ID from the table below.
+2. On the app's **Software details** page, expand the version, click the pencil (edit) icon, and add the high-priority configuration above.
+3. Go to **Controls > Setup experience > 4. Install software**, select the **Android** tab, and add the apps.
+
+| App | Application ID |
+|---|---|
+| Google Chrome | `com.android.chrome` |
+| Android System WebView | `com.google.android.webview` |
+| Google | `com.google.android.googlequicksearchbox` |
+| Gmail | `com.google.android.gm` |
+| Google Calendar | `com.google.android.calendar` |
+| Google Drive | `com.google.android.apps.docs` |
+| Google Meet | `com.google.android.apps.tachyon` |
+| Google Maps | `com.google.android.apps.maps` |
+| Google Photos | `com.google.android.apps.photos` |
+| YouTube | `com.google.android.youtube` |
+| YouTube Music | `com.google.android.apps.youtube.music` |
+| Google Messages | `com.google.android.apps.messaging` |
+| Gemini | `com.google.android.apps.bard` |
 
 ## Managed configuration
 
@@ -109,25 +156,28 @@ This example Zoom configuration ensures that the end user has only the SSO login
 
 All options from [ApplicationPolicy - Android Management API](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#ApplicationPolicy) are supported except `packageName` and `installType`, which Fleet sets for you.
 
+Each option is a top-level key in the configuration JSON. You can combine options in one configuration. The examples below cover the most common ones.
+
+#### Customize end user experience
+
 `managedConfiguration` supports any option provided by the app's developer. Each app supports different options. To find the supported options, check the app documentation.
 
-#### Example (GlobalProtect)
+**Example (GlobalProtect)**
 
-This configuration makes it so the end user won't have to type the portal hostname the first time they open GlobalProtect. It also disables "always on VPN," meaning GlobalProtect won’t automatically connect when the host is online. The end user has to tap **Connect**.
+This configuration makes it so the end user won't have to type the portal hostname the first time they open GlobalProtect. It also disables "always on VPN," meaning GlobalProtect won't automatically connect when the host is online. The end user has to tap **Connect**.
 
 ```json
 {
   "managedConfiguration": {
     "portal": "example.portal.com",
     "connect_method": "on-demand"
-  }  
+  }
 }
-
 ```
 
 Options for GlobalProtect can be found in their [documentation](https://docs.paloaltonetworks.com/globalprotect/administration/globalprotect-apps/deploy-the-globalprotect-app-on-mobiles/manage-the-globalprotect-app-using-other-third-party-mdms/configure-the-globalprotect-app-for-android).
 
-#### Example (Google Calendar)
+**Example (Google Calendar)**
 
 This configuration allows end users to add widgets from the Google Calendar in their work profile to their home screen.
 
@@ -137,7 +187,7 @@ This configuration allows end users to add widgets from the Google Calendar in t
 }
 ```
 
-#### Example (1Password)
+**Example (1Password)**
 
 On Android 14 and above, third-party credential providers are blocked in the work profile unless the app is explicitly allowed. This configuration allows end users to select 1Password as their autofill and passkey (credential) provider in the work profile.
 
@@ -146,6 +196,30 @@ On Android 14 and above, third-party credential providers are blocked in the wor
   "credentialProviderPolicy": "CREDENTIAL_PROVIDER_ALLOWED"
 }
 ```
+
+#### Grant permissions
+
+Use `permissionGrants` to grant or deny specific runtime permissions, so the end user isn't prompted. Use `defaultPermissionPolicy` to set what happens for every other permission the app requests: `PROMPT`, `GRANT`, or `DENY`.
+
+This configuration turns on notifications for the app without prompting the end user, and denies all other runtime permissions.
+
+```json
+{
+  "permissionGrants": [
+    {
+      "permission": "android.permission.POST_NOTIFICATIONS",
+      "policy": "GRANT"
+    }
+  ],
+  "defaultPermissionPolicy": "DENY"
+}
+```
+
+> On Android 12 and above, location, camera, microphone, and other sensor-related permissions can only be granted automatically on fully managed (company-owned) hosts. On personally-owned hosts, the end user is prompted. Learn more in [Google's docs](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#PermissionPolicy).
+
+#### Enable auto updates
+
+To control when Google Play updates the app with `autoUpdateMode`, see [Update apps](#update-apps).
 
 ### Variables
 

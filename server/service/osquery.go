@@ -295,10 +295,7 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 		ctx,
 		svc.config,
 		appConfig,
-		features,
-		osquery_utils.Integrations{
-			ConditionalAccessMicrosoft: false, // here we are just using a few ingestion functions, so no need to set.
-		}, nil, // Ok ... the following queries do not need the Team's MDM config
+		features, nil, // Ok ... the following queries do not need the Team's MDM config
 	)
 	save := false
 	if r, ok := hostDetails["os_version"]; ok {
@@ -913,9 +910,25 @@ func (svc *Service) GetClientConfigWithETag(ctx context.Context, clientETag *str
 	// would send every config request to the database for the whole outage.
 	labelScopesUnknown := false
 	mode := fleet.ConfigETagModeOff
+	hasClientETag := clientETag != nil && *clientETag != ""
+	// Set when the label-scope state was cached and the record came back in
+	// the same Redis round trip; otherwise the record is read separately below.
+	var prefetched *fleet.ConfigETagLookup
 	if store != nil {
 		mode = fleet.ConfigETagModeBypass
-		scopes, err := store.LabelScopes(ctx, svc.labelScopedReportScopes)
+		var scopes fleet.ConfigETagLabelScopes
+		var err error
+		if hasClientETag {
+			var lookup fleet.ConfigETagLookup
+			lookup, err = store.LookupETag(ctx, host.ID, host.TeamID, scope, host.Platform)
+			if err == nil && lookup.LabelScopesCached {
+				prefetched = &lookup
+				scopes = lookup.LabelScopes
+			}
+		}
+		if err == nil && prefetched == nil {
+			scopes, err = store.LabelScopes(ctx, svc.labelScopedReportScopes)
+		}
 		switch {
 		case errors.Is(err, fleet.ErrConfigETagGateLoading):
 			// Another request on this instance is loading the gate state:
@@ -939,17 +952,20 @@ func (svc *Service) GetClientConfigWithETag(ctx context.Context, clientETag *str
 		})
 	}
 
-	// THE SHORT CIRCUIT One Redis MGET; zero database reads on a hit.
+	// THE SHORT CIRCUIT One Redis MGET (shared with the label-scope read
+	// above when that state is cached); zero database reads on a hit.
 	// Gated on a non-empty client etag: an agent that did not opt in (nil)
 	// or holds no validator yet ("") always gets a full build, and can never
 	// be answered "unchanged". The store != nil guard is technically implied
 	// (mode can only be shared/host when a store was selected above) but is
 	// stated here so the invariant is local — for nilaway, and for anyone
 	// who later reorders the mode selection.
-	if store != nil && clientETag != nil && *clientETag != "" {
+	if store != nil && hasClientETag {
 		switch mode {
 		case fleet.ConfigETagModeShared:
-			storedETag, valid, err := store.GetETagIfCurrent(ctx, scope, host.Platform)
+			storedETag, valid, err := readETag(prefetched, func() (string, bool, error) {
+				return store.GetETagIfCurrent(ctx, scope, host.Platform)
+			})
 			switch {
 			case err != nil:
 				// FAIL OPEN: fall through to the full build.
@@ -966,7 +982,9 @@ func (svc *Service) GetClientConfigWithETag(ctx context.Context, clientETag *str
 			// GetHostETagIfCurrent validates generation, stored scope, and stored
 			// platform against the authenticated host context — a team
 			// transfer or platform change reads as a miss.
-			storedETag, valid, err := store.GetHostETagIfCurrent(ctx, host.ID, scope, host.Platform)
+			storedETag, valid, err := readETag(prefetched, func() (string, bool, error) {
+				return store.GetHostETagIfCurrent(ctx, host.ID, scope, host.Platform)
+			})
 			switch {
 			case err != nil:
 				svc.logConfigETagError(ctx, "config etag: redis host read failed; falling back to full config build", err)
@@ -1048,6 +1066,13 @@ func (svc *Service) GetClientConfigWithETag(ctx context.Context, clientETag *str
 		}
 	}
 	return result, nil
+}
+
+func readETag(prefetched *fleet.ConfigETagLookup, read func() (string, bool, error)) (string, bool, error) {
+	if prefetched != nil {
+		return prefetched.ETag, prefetched.Valid, nil
+	}
+	return read()
 }
 
 // labelScopedReportScopes is the loader for the label-scope mode state: one
@@ -1318,9 +1343,6 @@ func (svc *Service) loadHostDetailQueryConfig(ctx context.Context, host *fleet.H
 		svc.config,
 		appConfig,
 		features,
-		osquery_utils.Integrations{
-			ConditionalAccessMicrosoft: svc.hostRequiresConditionalAccessMicrosoftIngestion(ctx, host),
-		},
 		mdmTeamConfig,
 	)
 
@@ -1335,7 +1357,16 @@ func (svc *Service) loadHostDetailQueryConfig(ctx context.Context, host *fleet.H
 // osqueryd to fill in the host details.
 func (svc *Service) detailQueriesForHost(ctx context.Context, host *fleet.Host) (queries map[string]string, discovery map[string]string, err error) {
 	var criticalQueriesOnly bool
-	if !svc.shouldUpdate(host.DetailUpdatedAt, svc.config.Osquery.DetailUpdateInterval, host.ID) && !host.RefetchRequested {
+	send := host.RefetchRequested || svc.shouldUpdate(host.DetailUpdatedAt, svc.config.Osquery.DetailUpdateInterval, host.ID)
+	if send && !host.RefetchRequested && !svc.newlyEnrolled(host) {
+		unsaved, ok := svc.hasUnsavedSend(ctx, "detail", host.ID, host.DetailUpdatedAt)
+		if unsaved {
+			send = false
+		} else if ok {
+			svc.recordSend(ctx, "detail", host.ID, host.DetailUpdatedAt)
+		}
+	}
+	if !send {
 		// would not return anything, check if critical queries should be returned
 		if host.RefetchCriticalQueriesUntil != nil && host.RefetchCriticalQueriesUntil.After(svc.clock.Now()) {
 			// return only those critical queries
@@ -1398,24 +1429,6 @@ func (svc *Service) detailQueriesForHost(ctx context.Context, host *fleet.Host) 
 	return queries, discovery, nil
 }
 
-func (svc *Service) hostRequiresConditionalAccessMicrosoftIngestion(ctx context.Context, host *fleet.Host) bool {
-	if host.Platform != "darwin" && host.Platform != "windows" {
-		return false
-	}
-
-	conditionalAccessConfigured, conditionalAccessEnabledForTeam, err := svc.conditionalAccessConfiguredAndEnabledForTeam(ctx, host.TeamID)
-	if err != nil {
-		svc.logger.ErrorContext(
-			ctx, "load conditional access configured and enabled, skipping ingestion",
-			"host_id", host.ID,
-			"err", err,
-		)
-		return false
-	}
-
-	return conditionalAccessConfigured && conditionalAccessEnabledForTeam
-}
-
 func (svc *Service) shouldUpdate(lastUpdated time.Time, interval time.Duration, hostID uint) bool {
 	svc.jitterMu.RLock()
 	jh := svc.jitterH[interval]
@@ -1435,6 +1448,46 @@ func (svc *Service) shouldUpdate(lastUpdated time.Time, interval time.Duration, 
 	jitter := jh.jitterForHost(hostID)
 	cutoff := svc.clock.Now().Add(-(interval + jitter))
 	return lastUpdated.Before(cutoff)
+}
+
+// unsavedResendTTL is how long a host isn't resent its detail or policy queries after a send whose results were never
+// saved (e.g. its distributed/write failed during a database stall), so failed writes don't turn every check-in into a
+// full resend.
+const unsavedResendTTL = 5 * time.Minute
+
+// newlyEnrolled reports whether the host enrolled in the last 15 minutes. Callers skip hasUnsavedSend and recordSend
+// for such hosts, so failed writes in their first minutes don't hold back their detail and policy queries.
+func (svc *Service) newlyEnrolled(host *fleet.Host) bool {
+	return svc.clock.Now().Sub(host.LastEnrolledAt) < 15*time.Minute
+}
+
+// hasUnsavedSend reports whether queries of the given kind were sent to the host within unsavedResendTTL and the
+// host's timestamp for them hasn't moved since, i.e. their results weren't saved. ok is false if there's no store or
+// the read failed; callers then skip recordSend, so a failing Redis isn't hit twice.
+// Refetches don't use it: any write clears refetch_requested, so holding one back could drop it.
+func (svc *Service) hasUnsavedSend(ctx context.Context, kind string, hostID uint, updatedAt time.Time) (unsaved, ok bool) {
+	if svc.keyValueStore == nil {
+		return false, false
+	}
+	key, sentAt := sendMarker(kind, hostID, updatedAt)
+	last, err := svc.keyValueStore.Get(ctx, key)
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "get unsaved resend key", "host_id", hostID, "err", err)
+		return false, false
+	}
+	return last != nil && *last == sentAt, true
+}
+
+// recordSend records that the host was sent its queries of the given kind, for hasUnsavedSend.
+func (svc *Service) recordSend(ctx context.Context, kind string, hostID uint, updatedAt time.Time) {
+	key, sentAt := sendMarker(kind, hostID, updatedAt)
+	if err := svc.keyValueStore.Set(ctx, key, sentAt, unsavedResendTTL); err != nil {
+		svc.logger.ErrorContext(ctx, "set unsaved resend key", "host_id", hostID, "err", err)
+	}
+}
+
+func sendMarker(kind string, hostID uint, updatedAt time.Time) (key, value string) {
+	return fmt.Sprintf("distributed_resend:%s:%d", kind, hostID), strconv.FormatInt(updatedAt.UnixMicro(), 10)
 }
 
 func (svc *Service) labelQueriesForHost(ctx context.Context, host *fleet.Host) (map[string]string, error) {
@@ -1536,7 +1589,8 @@ func (svc *Service) hostDueForLiveQuery(ctx context.Context, hostID uint) string
 // labelQueriesForHost and policyQueriesForHost: any single gate being due
 // means the host's next distributed/read carries work. It returns the first
 // due gate's reason ("" when none); the reason is informational only, so ties
-// are not enumerated.
+// are not enumerated. It doesn't check hasUnsavedSend, so a host held back
+// there is still notified and reads nothing.
 func (svc *Service) hostDueForDistributedRead(host *fleet.Host) string {
 	switch {
 	case host.RefetchRequested:
@@ -1686,6 +1740,16 @@ func (svc *Service) policyQueriesForHost(ctx context.Context, host *fleet.Host) 
 		// policy timestamp).
 		return policyQueries, false, nil
 	}
+	// Setup experience can send no policies without saving the timestamp, so it isn't backed off.
+	if !host.RefetchRequested && !svc.newlyEnrolled(host) {
+		unsaved, ok := svc.hasUnsavedSend(ctx, "policy", host.ID, host.PolicyUpdatedAt)
+		if unsaved {
+			return nil, false, nil
+		}
+		if ok {
+			svc.recordSend(ctx, "policy", host.ID, host.PolicyUpdatedAt)
+		}
+	}
 	policyQueries, err = svc.ds.PolicyQueriesForHost(ctx, host)
 	if err != nil {
 		return nil, false, ctxerr.Wrap(ctx, err, "retrieve policy queries")
@@ -1731,7 +1795,9 @@ func (shim *submitDistributedQueryResultsRequestShim) hostNodeKey() string {
 func (shim *submitDistributedQueryResultsRequestShim) DecodeBody(_ context.Context, r io.Reader, _ url.Values, _ []*x509.Certificate) error {
 	if err := json.NewDecoder(r).Decode(shim); err != nil {
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			osqueryErr := NewOsqueryError("request body read error: "+err.Error(), false)
+			// err's text names the server's bound address, so it is only logged.
+			osqueryErr := NewOsqueryError("request body read timed out", false)
+			osqueryErr.internal = "request body read error: " + err.Error()
 			osqueryErr.StatusCode = http.StatusRequestTimeout
 			return osqueryErr
 		}
@@ -3077,9 +3143,19 @@ func (svc *Service) processSoftwareForNewlyFailingPolicies(
 		// install because only success requests the refetch that drives the loop; failed
 		// installs are retried via the dedicated retry path (see
 		// shouldRetryPolicyAutomationSoftwareInstall). See continuousAutomationOnCooldown.
+		//
+		// Check execution_status instead of status, because the refetch sets
+		// removed = 1 on the install if the software isn't found, and that clears status.
+		// Compare the last install's created_at with this installer's uploaded_at time,
+		// so an install of a replaced package doesn't start a cooldown.
+		//
+		// Setting removed = 1 also moves updated_at, so an old install whose software is no
+		// longer in the host's software inventory restarts the cooldown and delays the
+		// reinstall by up to one interval.
 		if !newlyFailing && failingPolicyWithInstaller.ContinuousAutomationsEnabled &&
-			hostLastInstall != nil && hostLastInstall.Status != nil &&
-			*hostLastInstall.Status == fleet.SoftwareInstalled &&
+			hostLastInstall != nil && hostLastInstall.ExecutionStatus != nil &&
+			*hostLastInstall.ExecutionStatus == fleet.SoftwareInstalled &&
+			hostLastInstall.CreatedAt.After(installerMetadata.UploadedAt) &&
 			svc.continuousAutomationOnCooldown(hostLastInstall.UpdatedAt) {
 			logger.InfoContext(
 				ctx, "skipping continuous policy automation install; within policy update interval cooldown",
@@ -3090,7 +3166,7 @@ func (svc *Service) processSoftwareForNewlyFailingPolicies(
 		}
 
 		// Don't attempt another install for this policy if the retry limit is reached.
-		if svc.installFailureLimitReached(ctx, hostID, installerMetadata.InstallerID, policyID) {
+		if svc.installAttemptLimitReached(ctx, hostID, installerMetadata.InstallerID, policyID) {
 			continue
 		}
 
@@ -3509,8 +3585,9 @@ func (svc *Service) processScriptsForNewlyFailingPolicies(
 
 		// skip incompatible scripts
 		hostPlatform := fleet.PlatformFromHost(hostPlatform)
-		if (hostPlatform == "windows" && strings.HasSuffix(scriptMetadata.Name, ".sh")) ||
-			(hostPlatform != "windows" && strings.HasSuffix(scriptMetadata.Name, ".ps1")) {
+		lowerScriptName := strings.ToLower(scriptMetadata.Name)
+		if (hostPlatform == "windows" && strings.HasSuffix(lowerScriptName, ".sh")) ||
+			(hostPlatform != "windows" && strings.HasSuffix(lowerScriptName, ".ps1")) {
 			logger.InfoContext(ctx, "script type does not match host platform")
 			continue
 		}
@@ -3578,49 +3655,53 @@ func (svc *Service) processScriptsForNewlyFailingPolicies(
 	return nil
 }
 
-func (svc *Service) conditionalAccessConfiguredAndEnabledForTeam(ctx context.Context, hostTeamID *uint) (configured bool, enabledForTeam bool, err error) {
+// conditionalAccessConfiguredAndEnabledForTeam returns the integration if it is fully configured (nil
+// otherwise), and whether conditional access is enabled for the team.
+func (svc *Service) conditionalAccessConfiguredAndEnabledForTeam(ctx context.Context, hostTeamID *uint) (
+	integration *fleet.ConditionalAccessMicrosoftIntegration, enabledForTeam bool, err error,
+) {
 	// Conditional access is a Fleet Premium feature. Gate on the current license
 	// tier so that an integration left over from a previous Premium license
 	// (e.g. after a downgrade or expiry) doesn't keep the feature active.
 	if !license.IsPremium(ctx) {
-		return false, false, nil
+		return nil, false, nil
 	}
 
 	// Check if the integration is fully configured.
-	integration, err := svc.ds.ConditionalAccessMicrosoftGet(ctx)
+	integration, err = svc.ds.ConditionalAccessMicrosoftGet(ctx)
 	if err != nil {
 		if fleet.IsNotFound(err) {
-			return false, false, nil
+			return nil, false, nil
 		}
-		return false, false, ctxerr.Wrap(ctx, err, "failed to load the integration")
+		return nil, false, ctxerr.Wrap(ctx, err, "failed to load the integration")
 	}
 	if !integration.SetupDone {
-		return false, false, nil
+		return nil, false, nil
 	}
 
 	if hostTeamID == nil {
 		// Configuration for "No team" is stored in the main appconfig.
 		cfg, err := svc.ds.AppConfig(ctx)
 		if err != nil {
-			return false, false, ctxerr.Wrap(ctx, err, "failed to load appconfig")
+			return nil, false, ctxerr.Wrap(ctx, err, "failed to load appconfig")
 		}
 		var conditionalAccessEnabled bool
 		if cfg.Integrations.ConditionalAccessEnabled.Set {
 			conditionalAccessEnabled = cfg.Integrations.ConditionalAccessEnabled.Value
 		}
-		return true, conditionalAccessEnabled, nil
+		return integration, conditionalAccessEnabled, nil
 	}
 
 	// Host belongs to a team, thus we load the team configuration.
 	team, err := svc.ds.TeamLite(ctx, *hostTeamID)
 	if err != nil {
-		return false, false, ctxerr.Wrap(ctx, err, "failed to load team config")
+		return nil, false, ctxerr.Wrap(ctx, err, "failed to load team config")
 	}
 	var teamConditionalAccessEnabled bool
 	if team.Config.Integrations.ConditionalAccessEnabled.Set {
 		teamConditionalAccessEnabled = team.Config.Integrations.ConditionalAccessEnabled.Value
 	}
-	return true, teamConditionalAccessEnabled, nil
+	return integration, teamConditionalAccessEnabled, nil
 }
 
 func (svc *Service) processConditionalAccessForNewlyFailingPolicies(
@@ -3636,12 +3717,12 @@ func (svc *Service) processConditionalAccessForNewlyFailingPolicies(
 		return nil
 	}
 
-	configured, enabledForTeam, err := svc.conditionalAccessConfiguredAndEnabledForTeam(ctx, hostTeamID)
+	integration, enabledForTeam, err := svc.conditionalAccessConfiguredAndEnabledForTeam(ctx, hostTeamID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "failed to check for conditional access configuration")
 	}
 
-	if !configured || !enabledForTeam {
+	if integration == nil || !enabledForTeam {
 		// Nothing to do, feature not configured or not enabled for this host's team.
 		return nil
 	}
@@ -3782,6 +3863,14 @@ func (svc *Service) setHostConditionalAccess(
 	)
 	if err != nil {
 		recordConditionalAccessFailureActivity(ctx, svc.activitySvc, hostID, failingPolicyIDs, err, logger)
+		// The proxy answers 404 (with no body) only when the host's UPN doesn't
+		// exist in Entra, which retrying can't fix. Store the attempted state so
+		// the push is retried only when the host's state or UPN changes.
+		if se, ok := errors.AsType[*conditional_access_microsoft_proxy.StatusError](err); ok && se.Code == http.StatusNotFound {
+			if dsErr := svc.ds.SetHostConditionalAccessStatus(ctx, hostID, managed, compliant); dsErr != nil {
+				logger.ErrorContext(ctx, "set conditional access status after entra user not found", "err", dsErr)
+			}
+		}
 		return ctxerr.Wrap(ctx, err, "failed to set compliance status")
 	}
 

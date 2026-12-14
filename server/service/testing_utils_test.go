@@ -244,6 +244,9 @@ func newTestServiceWithConfig(t *testing.T, ds fleet.Datastore, fleetConfig conf
 			mailer, err = mail.NewService(config.TestConfig())
 			require.NoError(t, err)
 		}
+		if opts[0].MailService != nil {
+			mailer = opts[0].MailService
+		}
 		if opts[0].SoftwareInstallStore != nil {
 			softwareInstallStore = opts[0].SoftwareInstallStore
 		}
@@ -267,6 +270,7 @@ func newTestServiceWithConfig(t *testing.T, ds fleet.Datastore, fleetConfig conf
 	ctx := license.NewContext(context.Background(), lic)
 
 	cronSchedulesService := fleet.NewCronSchedules()
+	RegisterImmediatePolicyMembershipCleanup(cronSchedulesService, ds)
 
 	var eh *errorstore.Handler
 	if len(opts) > 0 {

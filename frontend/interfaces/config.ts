@@ -86,6 +86,7 @@ export interface IMdmConfig {
   macos_updates: IAppleDeviceUpdates;
   ios_updates: IAppleDeviceUpdates;
   ipados_updates: IAppleDeviceUpdates;
+  tvos_updates: IAppleDeviceUpdates;
   apple_settings: {
     configuration_profiles: null | ICustomSetting[];
     enable_disk_encryption: boolean;
@@ -124,6 +125,7 @@ export interface IMdmConfig {
   windows_automatic_enrollment?: IWindowsAutomaticEnrollment | null;
   apple_account_provisioning?: IAppleAccountProvisioning;
   only_allow_apple_business_enrollment: boolean;
+  only_allow_android_zero_touch_enrollment: boolean;
   enable_profile_validation: boolean;
 }
 

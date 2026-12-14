@@ -93,7 +93,7 @@ export const generateSoftwarePackageOptionHelpText = (
 };
 
 /** Returns the "first-added" package on a multi-package title, defined as the
- * smallest `installer_id`. The API returns `packages[]` in that order today,
+ * smallest `id`. The API returns `packages[]` in that order today,
  * but we `Math.min` defensively so the auto-select doesn't drift if the
  * response order ever changes. Returns `null` for titles with no packages
  * (e.g. VPP / App Store titles). */
@@ -101,7 +101,5 @@ export const findFirstAddedPackage = (
   packages: ISoftwarePackage[] | null | undefined
 ): ISoftwarePackage | null => {
   if (!packages || packages.length === 0) return null;
-  return packages.reduce((first, pkg) =>
-    pkg.installer_id < first.installer_id ? pkg : first
-  );
+  return packages.reduce((first, pkg) => (pkg.id < first.id ? pkg : first));
 };

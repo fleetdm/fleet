@@ -195,19 +195,21 @@ if [[ -n "$min_os" && "$(printf '%s\n' "$min_os" "$os" | sort -V | head -n1)" !=
 fi
 
 # copy to the applications folder
-quit_and_track_application 'sh.brew.app' || exit 1
-if [ -d "$APPDIR/Homebrew.app" ]; then
-	if ! sudo mv "$APPDIR/Homebrew.app" "$TMPDIR/Homebrew.app.bkp"; then
-		relaunch_application 'sh.brew.app'
-		exit 1
-	fi
+rm -rf "$APPDIR/.Homebrew.app.fleet-new" || exit 1
+if ! cp -R "$TMPDIR/Homebrew.app" "$APPDIR/.Homebrew.app.fleet-new"; then
+	rm -rf "$APPDIR/.Homebrew.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/Homebrew.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Homebrew.app"
+quit_and_track_application 'sh.brew.app' || { rm -rf "$APPDIR/.Homebrew.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/Homebrew.app" ] && ! mv "$APPDIR/Homebrew.app" "$TMPDIR/Homebrew.app.bkp"; then
+	rm -rf "$APPDIR/.Homebrew.app.fleet-new"
+	relaunch_application 'sh.brew.app'
+	exit 1
+fi
+if ! mv "$APPDIR/.Homebrew.app.fleet-new" "$APPDIR/Homebrew.app"; then
+	rm -rf "$APPDIR/.Homebrew.app.fleet-new"
 	if [ -d "$TMPDIR/Homebrew.app.bkp" ]; then
-		sudo mv "$TMPDIR/Homebrew.app.bkp" "$APPDIR/Homebrew.app"
+		mv "$TMPDIR/Homebrew.app.bkp" "$APPDIR/Homebrew.app"
 	fi
 	relaunch_application 'sh.brew.app'
 	exit 1

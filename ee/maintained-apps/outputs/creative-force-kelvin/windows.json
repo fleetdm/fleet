@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.15.1",
+      "version": "6.16.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Kelvin' AND publisher = 'Creative Force';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Kelvin' AND publisher = 'Creative Force' AND version_compare(version, '6.15.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Kelvin' AND publisher = 'Creative Force' AND version_compare(version, '6.16.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'creative force kelvin.exe');"
       },
-      "installer_url": "https://download.creativeforce.io/released-files.042024/prod/kelvin/win/Kelvin-6.15.1-win.msi",
+      "installer_url": "https://download.creativeforce.io/released-files.042024/prod/kelvin/win/Kelvin-6.16.1-win.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "5355cdda",
-      "sha256": "b6a52d7410009035f5297a3495788813a76b9f4542ebac8541e545348d2b2850",
+      "sha256": "fae6c30cd27979ab313382dc6fe23275dd2c2da068fa48fad8fdbbaf4b8a176b",
       "default_categories": [
         "Productivity"
       ],

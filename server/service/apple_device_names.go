@@ -257,7 +257,7 @@ func ReconcileHostDeviceNames(
 // configuration profiles (server/mdm/profiles.ResolveHostEndUserIDPValue). It
 // fetches the host's end user once (all IdP variables in a template resolve from
 // the same user), so a template using several IdP variables needs a single
-// GetEndUsers call. It returns:
+// GetEndUsersForIdentity call. It returns:
 //   - the resolved name, when every IdP variable is populated;
 //   - a non-empty failDetail (and empty name) when an IdP variable can't be
 //     populated for this host — the caller marks the host's row Failed with it,
@@ -277,7 +277,7 @@ func resolveHostNameIDPVars(ctx context.Context, ds fleet.Datastore, name string
 		return name, "", nil
 	}
 
-	users, err := fleet.GetEndUsers(ctx, ds, hostID)
+	users, _, err := fleet.GetEndUsersForIdentity(ctx, ds, hostID)
 	if err != nil {
 		return "", "", ctxerr.Wrap(ctx, err, "get end users for device name")
 	}

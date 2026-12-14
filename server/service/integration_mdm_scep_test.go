@@ -44,6 +44,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	scepserver "github.com/fleetdm/fleet/v4/server/mdm/scep/server"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/service/integrationtest/scep_server"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -1797,9 +1798,9 @@ func (s *integrationMDMTestSuite) TestCustomSCEPIntegration() {
 	// checkChallenge is a helper function to check if the challenge exists in the database.
 	checkChallenge := func(t *testing.T, challenge string, expectFound bool) {
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-			var foundChallenge string
-			stmt := "SELECT challenge FROM challenges where challenge = ?"
-			err := sqlx.GetContext(context.Background(), q, &foundChallenge, stmt, challenge)
+			var foundChallenge []byte
+			stmt := "SELECT challenge_hash FROM challenges where challenge_hash = ?"
+			err := sqlx.GetContext(context.Background(), q, &foundChallenge, stmt, fleetcrypto.HashToken(challenge))
 			switch {
 			case errors.Is(err, sql.ErrNoRows):
 				require.False(t, expectFound)
@@ -1956,6 +1957,31 @@ func (s *integrationMDMTestSuite) TestCustomSCEPIntegration() {
 	require.NoError(t, err)
 	message := base64.StdEncoding.EncodeToString(data)
 
+	// Another host with the same profile pending cannot use this host's challenge, and trying doesn't use it up.
+	otherHostUUID := uuid.NewString()
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_apple_profiles
+				(profile_identifier, host_uuid, command_uuid, profile_name, checksum, profile_uuid, status, operation_type)
+			SELECT profile_identifier, ?, command_uuid, profile_name, checksum, profile_uuid, status, operation_type
+			FROM host_mdm_apple_profiles WHERE host_uuid = ? AND profile_uuid = ?`, otherHostUUID, host.UUID, profileUUID)
+		require.NoError(t, err)
+		_, err = q.ExecContext(ctx, `INSERT INTO host_mdm_managed_certificates (host_uuid, profile_uuid, type, ca_name) VALUES (?, ?, ?, ?)`,
+			otherHostUUID, profileUUID, fleet.CAConfigCustomSCEPProxy, "scepName")
+		require.NoError(t, err)
+		return nil
+	})
+	otherHostIdentifier := url.PathEscape(fmt.Sprintf("%s,%s,%s,%s", otherHostUUID, profileUUID, "scepName", gotChallenge))
+	_ = s.DoRawWithHeaders("GET", apple_mdm.SCEPProxyPath+otherHostIdentifier, nil, http.StatusBadRequest, nil, "operation",
+		"PKIOperation", "message", message)
+	checkChallenge(t, gotChallenge, true)
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `DELETE FROM host_mdm_apple_profiles WHERE host_uuid = ?`, otherHostUUID)
+		require.NoError(t, err)
+		_, err = q.ExecContext(ctx, `DELETE FROM host_mdm_managed_certificates WHERE host_uuid = ?`, otherHostUUID)
+		require.NoError(t, err)
+		return nil
+	})
+
 	// Note, a cert is not returned here because the message is not a fully valid SCEP request. However, building a valid SCEP request is a bit involved,
 	// and this request is sufficient for testing our proxy functionality.
 	scepRes = s.DoRawWithHeaders("GET", apple_mdm.SCEPProxyPath+identifier, nil, http.StatusOK, nil, "operation",
@@ -2051,8 +2077,8 @@ func (s *integrationMDMTestSuite) TestCustomSCEPIntegration() {
 
 	// Expire the challenge so that the next PKIOperation fails
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-		stmt := "UPDATE challenges SET created_at = ? WHERE challenge = ?"
-		res, err := q.ExecContext(context.Background(), stmt, time.Now().Add(-2*time.Hour), gotChallenge2)
+		stmt := "UPDATE challenges SET created_at = ? WHERE challenge_hash = ?"
+		res, err := q.ExecContext(context.Background(), stmt, time.Now().Add(-2*time.Hour), fleetcrypto.HashToken(gotChallenge2))
 		require.NoError(t, err, "Failed to expire the challenge in the database")
 		rowsAffected, _ := res.RowsAffected()
 		require.Equal(t, int64(1), rowsAffected, "Expected to update 1 row for the challenge")

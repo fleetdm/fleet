@@ -3,11 +3,11 @@ package fleetctl
 import (
 	"errors"
 	"fmt"
-	"html/template"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"text/template"
 	"time"
 	"unicode/utf8"
 
@@ -235,7 +235,7 @@ Output {{- if .ExecTimeout }} before timeout {{- end }}:
 }
 
 func validateScriptPath(path string) error {
-	extension := filepath.Ext(path)
+	extension := strings.ToLower(filepath.Ext(path))
 	if extension == ".sh" || extension == ".ps1" || extension == ".py" {
 		return nil
 	}

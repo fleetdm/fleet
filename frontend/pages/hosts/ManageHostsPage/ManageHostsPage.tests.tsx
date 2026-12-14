@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import React from "react";
 
 import createMockConfig from "__mocks__/configMock";
+import createMockPolicy from "__mocks__/policyMock";
 import { createMockTeamSummary } from "__mocks__/teamMock";
 import createMockUser from "__mocks__/userMock";
 import { notify } from "components/ToastNotification";
@@ -544,6 +545,75 @@ describe("ManageHostsPage", () => {
     ).not.toBeDisabled();
   });
 
+  describe("policy filter", () => {
+    const policyFilterProps = createMockProps({
+      location: {
+        pathname: "/hosts/manage",
+        search: "?policy_id=42&policy_response=failing",
+        hash: "",
+        query: { policy_id: "42", policy_response: "failing" },
+      },
+    });
+
+    it("says the policy doesn't exist instead of showing an error when it's not found", async () => {
+      setupHandlers(0);
+      mockServer.use(
+        http.get(baseUrl("/policies/42"), () =>
+          HttpResponse.json(
+            {
+              message: "Resource Not Found",
+              errors: [
+                {
+                  name: "base",
+                  reason: "Policy 42 was not found in the datastore",
+                },
+              ],
+            },
+            { status: 404 }
+          )
+        )
+      );
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: { app: mockAppContext },
+      });
+
+      render(<ManageHostsPage {...(policyFilterProps as any)} />);
+
+      expect(
+        await screen.findByText("This policy doesn't exist")
+      ).toBeInTheDocument();
+      expect(screen.getByText("It was deleted.")).toBeInTheDocument();
+      expect(screen.getByText("Unknown policy")).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Something's gone wrong/)
+      ).not.toBeInTheDocument();
+    });
+
+    it("labels the filter with the policy's name when it exists", async () => {
+      setupHandlers(0);
+      mockServer.use(
+        http.get(baseUrl("/policies/42"), () =>
+          HttpResponse.json({
+            policy: createMockPolicy({ id: 42, name: "Firewall enabled" }),
+          })
+        )
+      );
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: { app: mockAppContext },
+      });
+
+      render(<ManageHostsPage {...(policyFilterProps as any)} />);
+
+      expect(await screen.findByText("Firewall enabled")).toBeInTheDocument();
+      expect(
+        await screen.findByText("No hosts match your filters")
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Unknown policy")).not.toBeInTheDocument();
+    });
+  });
+
   it("renders populated state with enabled controls", async () => {
     const mockHost = {
       id: 1,
@@ -806,5 +876,35 @@ describe("ManageHostsPage", () => {
         })
       );
     });
+  });
+
+  it("clears an earlier host list path when showing a software-filtered list", async () => {
+    setupHandlers(0);
+    const setFilteredHostsPath = jest.fn();
+    const render = createCustomRenderer({
+      withBackendMock: true,
+      context: {
+        app: {
+          ...mockAppContext,
+          filteredHostsPath: "/hosts/manage?fleet_id=3",
+          setFilteredHostsPath,
+        },
+      },
+    });
+
+    const props = createMockProps({
+      location: {
+        pathname: "/hosts/manage",
+        search: "?fleet_id=4&software_title_id=12",
+        query: { fleet_id: "4", software_title_id: "12" },
+      },
+    }) as any;
+    render(<ManageHostsPage {...props} />);
+
+    // hosts opened from this list must not return to the fleet 3 list
+    await waitFor(() => expect(setFilteredHostsPath).toHaveBeenCalledWith(""));
+    expect(setFilteredHostsPath).not.toHaveBeenCalledWith(
+      expect.stringContaining("software_title_id")
+    );
   });
 });

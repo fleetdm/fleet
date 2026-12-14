@@ -52,8 +52,9 @@ import (
 var pbtESPLogger = slog.New(slog.DiscardHandler)
 
 const (
-	pbtESPDeviceID = "pbt-esp-device-id"
-	pbtESPHostUUID = "pbt-esp-host-uuid"
+	pbtESPDeviceID     = "pbt-esp-device-id"
+	pbtESPHostUUID     = "pbt-esp-host-uuid"
+	pbtESPEnrollmentID = uint(42)
 )
 
 // pbtESPTrace captures observable side effects of handleESPRelease so the property can assert ordering and
@@ -76,6 +77,9 @@ func newPBTESPSvc(
 	osqueryHostID := "pbt-esp-osq"
 	ds.HostLiteByIdentifierFunc = func(ctx context.Context, id string) (*fleet.HostLite, error) {
 		return &fleet.HostLite{ID: 1, UUID: id, OsqueryHostID: &osqueryHostID, TeamID: nil}, nil
+	}
+	ds.HostLiteByIDFunc = func(ctx context.Context, id uint) (*fleet.HostLite, error) {
+		return &fleet.HostLite{ID: id, OsqueryHostID: &osqueryHostID, TeamID: nil}, nil
 	}
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 		ac := &fleet.AppConfig{}
@@ -134,7 +138,10 @@ func newPBTESPSvc(
 		trace.callOrder = append(trace.callOrder, "cancel-status")
 		return nil
 	}
-	ds.MDMWindowsInsertCommandsForHostFunc = func(ctx context.Context, hostUUIDOrDeviceID string, cmds []*fleet.MDMWindowsCommand) error {
+	ds.MDMWindowsInsertCommandsForEnrollmentFunc = func(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error {
+		if enrollmentID != pbtESPEnrollmentID {
+			return fmt.Errorf("persisted for enrollment %d, want %d", enrollmentID, pbtESPEnrollmentID)
+		}
 		trace.callOrder = append(trace.callOrder, "persist")
 		for _, c := range cmds {
 			trace.persistedCmdUUIDs = append(trace.persistedCmdUUIDs, c.CommandUUID)
@@ -153,6 +160,7 @@ func newPBTESPSvc(
 	svc.SetActivityService(&mock.MockActivityService{})
 
 	device := &fleet.MDMWindowsEnrolledDevice{
+		ID:                    pbtESPEnrollmentID,
 		MDMDeviceID:           pbtESPDeviceID,
 		HostUUID:              pbtESPHostUUID,
 		AwaitingConfiguration: fleet.WindowsMDMAwaitingConfigurationActive,
