@@ -29,7 +29,7 @@ The following configurations are not supported:
 - com.apple.configuration.watch.enrollment
 - com.apple.configuration.package
 
-> `com.apple.configuration.app.managed` is supported, but the referenced app must already be installed and managed via Fleet's VPP functionality for the configuration to apply on-device.
+> `com.apple.configuration.app.managed` is supported. For App Store apps, install the app with Fleet first so the host has a license. For in-house apps (.ipa), host the app and its manifest yourself and set `ManifestURL` in the declaration.
 
 #### Activations (`com.apple.activation.simple`)
 

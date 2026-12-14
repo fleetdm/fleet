@@ -517,6 +517,8 @@ export const HOST_VITALS_DATA = [
   "google_device_id",
   // Android-only vitals. Absent for every other platform, so they're simply
   // dropped by the pick rather than needing a platform check here.
+  "is_roaming",
+  "carrier",
   "adb_enabled",
   "passcode_protected",
   "play_protect_enabled",

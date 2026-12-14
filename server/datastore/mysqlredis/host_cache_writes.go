@@ -75,6 +75,20 @@ func (d *Datastore) UpdateHostRefetchCriticalQueriesUntil(ctx context.Context, h
 	return nil
 }
 
+// SetAndroidHostIPs invalidates by host ID after the inner write, only when an
+// IP changed, so the agent's periodic report doesn't make its next request a
+// cache miss. Affected fields: public_ip, primary_ip.
+func (d *Datastore) SetAndroidHostIPs(ctx context.Context, hostID uint, publicIP, primaryIP string) (bool, error) {
+	changed, err := d.Datastore.SetAndroidHostIPs(ctx, hostID, publicIP, primaryIP)
+	if err != nil {
+		return false, err
+	}
+	if changed {
+		d.hostCacheDeleteByID(ctx, hostID, "update")
+	}
+	return changed, nil
+}
+
 // SetOrUpdateHostDisksEncryption invalidates by host ID after the inner write.
 func (d *Datastore) SetOrUpdateHostDisksEncryption(
 	ctx context.Context, hostID uint, encrypted bool, bitlockerProtectionStatus *int,
