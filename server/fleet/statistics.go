@@ -111,7 +111,7 @@ type StatisticsPayload struct {
 	NumAppleAiGeneratedProfiles   int `json:"numAppleAiGeneratedProfiles"`
 	NumWindowsAiGeneratedProfiles int `json:"numWindowsAiGeneratedProfiles"`
 	NumAndroidAiGeneratedProfiles int `json:"numAndroidAiGeneratedProfiles"`
-	// AIProviderName is the AI provider that generates profiles: "fleet", "anthropic", or "openai".
+	// AIProviderName is the configured AI provider, or "fleet" for Fleet's own AI.
 	AIProviderName string `json:"aiProviderName"`
 
 	// The *LogDestination fields are the configured server-side log plugins
