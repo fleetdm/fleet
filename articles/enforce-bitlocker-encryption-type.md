@@ -127,5 +127,5 @@ To confirm the policy itself landed, check the registry value `OSEncryptionType`
 <meta name="authorFullName" value="Deelan">
 <meta name="authorGitHubUsername" value="d-sabido">
 <meta name="category" value="guides">
-<meta name="publishedOn" value="2026-12-11">
+<meta name="publishedOn" value="2026-12-14">
 <meta name="description" value="Learn when to use used space only or full disk BitLocker encryption, and how to enforce each with a custom profile in Fleet.">
