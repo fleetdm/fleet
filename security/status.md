@@ -2099,6 +2099,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-07-27 17:21:36
 
+### [CVE-2026-125712](https://nvd.nist.gov/vuln/detail/CVE-2026-125712)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** The vulnerable code parses RTCP SDES packets from RTP network streams. fleetctl does not process media files or network media streams when using fleetdm/wix.
+- **Products:** `wix`,`pkg:deb/debian/libgstreamer-plugins-base1.0-0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-14 10:34:54
+
 ### [CVE-2026-125267](https://nvd.nist.gov/vuln/detail/CVE-2026-125267)
 - **Author:** @nulmete
 - **Status:** `not_affected`
