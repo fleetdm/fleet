@@ -73,6 +73,22 @@ describe("SettingUpYourDevice", () => {
     }
   );
 
+  it("keeps the in-progress message while zero-touch setup runs after every step finished", () => {
+    render(
+      <SettingUpYourDevice
+        setupSteps={[{ name: "step 1", status: "success", type: "script_run" }]}
+        onSignInScreen
+        settingUp
+      />
+    );
+
+    expect(screen.getByText("Setting up your device...")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Configuration complete")
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+  });
+
   it("tells the end user to restart when required software failed outside the sign-in screen", () => {
     render(
       <SettingUpYourDevice setupSteps={[failedStep]} requireAllSoftware />
