@@ -822,9 +822,12 @@ const DeviceUserPage = ({
         <SettingUpYourDevice
           setupSteps={setupStepStatuses || []}
           requireAllSoftware={
-            (isAppleHost && globalConfig?.mdm?.macos_require_all_software) ??
-            false
+            !!(isAppleHost
+              ? globalConfig?.mdm?.macos_require_all_software
+              : isWindows(host.platform) &&
+                globalConfig?.mdm?.windows_require_all_software)
           }
+          onSignInScreen={!!location.query.sign_in_screen}
           toggleInfoModal={
             location.query.sign_in_screen ? undefined : toggleInfoModal
           }
