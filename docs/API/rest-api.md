@@ -16528,7 +16528,7 @@ This endpoint is asynchronous, meaning it will start a background process to dow
 `Status: 202`
 ```json
 {
-  "request_uuid": "ec23c7b6-c336-4109-b89d-6afd859659b4",
+  "request_uuid": "ec23c7b6-c336-4109-b89d-6afd859659b4"
 }
 ```
 
@@ -16550,7 +16550,7 @@ If `"status"` is `"failed"` then the `"message"` field contains the error messag
 
 | Name         | Type   | In    | Description                                                                                                                                                           |
 | ------------ | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| request_uuid | string | query | The request_uuid returned by the `POST /api/v1/fleet/software/batch` endpoint. |
+| request_uuid | string | path  | The request_uuid returned by the `POST /api/v1/fleet/software/batch` endpoint. |
 | fleet_name    | string | query | The name of the fleet to add the software package to. Omitting these parameters will add software to 'Unassigned'. |
 | dry_run      | bool   | query | If `true`, will validate the provided software packages and return any validation errors, but will not apply the changes.                                                                         |
 
