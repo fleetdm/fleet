@@ -66,21 +66,27 @@ var FleetdmComModels = Models{
 }
 
 // BYOModels is the settings for a customer's own models: low for naming, lookups, and policy autofill, and high for
-// the Apple router and every generation, all at low effort.  Thinking is on or off as in FleetdmComModels.
+// the Apple router and every generation, all at low effort, with thinking on or off as in FleetdmComModels.
 func BYOModels(low, high string) Models {
-	withModel := func(settings ModelSettings, model string) ModelSettings {
-		return ModelSettings{Model: model, Effort: llm.EffortLow, DisableThinking: settings.DisableThinking}
+	models := FleetdmComModels
+	for _, settings := range models.LowModelCalls() {
+		settings.Model, settings.Effort = low, llm.EffortLow
 	}
-	return Models{
-		WindowsAreaLookup:  withModel(FleetdmComModels.WindowsAreaLookup, low),
-		Windows:            withModel(FleetdmComModels.Windows, high),
-		AppleRouter:        withModel(FleetdmComModels.AppleRouter, high),
-		Mobileconfig:       withModel(FleetdmComModels.Mobileconfig, high),
-		DDM:                withModel(FleetdmComModels.DDM, high),
-		Android:            withModel(FleetdmComModels.Android, high),
-		NameAndDescription: withModel(FleetdmComModels.NameAndDescription, low),
-		PolicyAutofill:     withModel(FleetdmComModels.PolicyAutofill, low),
+	for _, settings := range models.HighModelCalls() {
+		settings.Model, settings.Effort = high, llm.EffortLow
 	}
+	return models
+}
+
+// LowModelCalls is the calls a customer's low model makes, as pointers into m, so call it on a copy of
+// FleetdmComModels rather than on the variable itself.
+func (m *Models) LowModelCalls() []*ModelSettings {
+	return []*ModelSettings{&m.WindowsAreaLookup, &m.NameAndDescription, &m.PolicyAutofill}
+}
+
+// HighModelCalls is the calls a customer's high model makes.
+func (m *Models) HighModelCalls() []*ModelSettings {
+	return []*ModelSettings{&m.Windows, &m.AppleRouter, &m.Mobileconfig, &m.DDM, &m.Android}
 }
 
 // Generator generates profiles with one provider's models.
@@ -92,11 +98,27 @@ type Generator struct {
 	// unique.  Tests replace them.
 	newUUID  func() string
 	newToken func() string
+	// deadlineScale stretches the Apple router's and naming's deadlines; see SetLatencyBudget.
+	deadlineScale float64
 }
 
 // New returns a generator that sends its requests with client.
 func New(client llm.Client, models Models, logger *slog.Logger) *Generator {
-	return &Generator{client: client, models: models, logger: logger, newUUID: uuid.NewString, newToken: randomToken}
+	return &Generator{client: client, models: models, logger: logger, newUUID: uuid.NewString, newToken: randomToken, deadlineScale: 1}
+}
+
+// fleetWait is how long Fleet waits for a profile, which the Apple router's and naming's deadlines are set to fit.
+const fleetWait = 10 * time.Second
+
+// SetLatencyBudget stretches the Apple router's and naming's deadlines in proportion to how long the caller waits for a
+// profile, when that's longer than Fleet's 10 seconds, so models too slow for Fleet's deadlines can still be measured.
+// A shorter budget leaves them as they are.  Call it before the generator is used.
+func (g *Generator) SetLatencyBudget(budget time.Duration) {
+	g.deadlineScale = max(1, float64(budget)/float64(fleetWait))
+}
+
+func (g *Generator) deadline(d time.Duration) time.Duration {
+	return time.Duration(float64(d) * g.deadlineScale)
 }
 
 // randomToken is 4 random bytes in hex.

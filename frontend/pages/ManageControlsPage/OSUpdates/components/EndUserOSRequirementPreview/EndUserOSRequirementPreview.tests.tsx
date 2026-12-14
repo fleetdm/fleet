@@ -4,7 +4,7 @@ import React from "react";
 import EndUserOSRequirementPreview from "./EndUserOSRequirementPreview";
 
 describe("EndUserOSRequirementPreview", () => {
-  it.each(["ios", "ipados"] as const)(
+  it.each(["ios", "ipados", "tvos"] as const)(
     "shows the notification timing and the Apple learn more link for %s",
     (platform) => {
       render(<EndUserOSRequirementPreview platform={platform} />);

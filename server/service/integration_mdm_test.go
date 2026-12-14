@@ -66,6 +66,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
 	nanomdm_pushsvc "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push/service"
 	googlecas_mock "github.com/fleetdm/fleet/v4/server/mock/googlecas"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service/mock"
 	"github.com/fleetdm/fleet/v4/server/service/redis_key_value"
@@ -2050,7 +2051,7 @@ func (s *integrationMDMTestSuite) verifyEnrollmentProfile(rawProfile []byte, enr
 				var minted bool
 				mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 					return sqlx.GetContext(t.Context(), q, &minted,
-						`SELECT EXISTS(SELECT 1 FROM mdm_apple_scep_challenges WHERE challenge = ?)`, p.PayloadContent.Challenge)
+						`SELECT EXISTS(SELECT 1 FROM mdm_apple_scep_challenges WHERE challenge_hash = ?)`, fleetcrypto.HashToken(p.PayloadContent.Challenge))
 				})
 				require.True(t, minted, "unexpected SCEP challenge %q", p.PayloadContent.Challenge)
 			}

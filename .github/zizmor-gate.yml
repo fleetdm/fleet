@@ -30,10 +30,8 @@ rules:
   # The template-injection rule stays ENABLED so new workflows are checked, and we waive only the
   # workflows that carry the existing backlog (listed below). We audited every current finding by
   # trigger and source: none are reachable by untrusted input. There are no workflow_run /
-  # issue_comment workflows, and the one pull_request_target workflow (dogfood-gitops.yml) has no
-  # template-injection findings; the one issues-triggered workflow
-  # (auto-tag-unreleased-bugs.yml) reads the issue body via actions/github-script's context object,
-  # never interpolated into a shell. The remaining findings draw only from maintainer-/runner-
+  # issues / issue_comment workflows, and the one pull_request_target workflow (dogfood-gitops.yml)
+  # has no template-injection findings. The remaining findings draw only from maintainer-/runner-
   # controlled sources (static matrix values, workflow_dispatch inputs gated behind write access,
   # push/tag refs, github.sha, and internal step outputs), so they are not externally exploitable.
   # This waiver freezes the backlog: any template-injection in a NEW workflow, or any NEW finding
@@ -55,8 +53,6 @@ rules:
       - check-wix-vulnerabilities.yml
       - code-sign-windows.yml
       - db-upgrade-test.yml
-      - dogfood-automated-policy-updates.yml
-      - dogfood-update-testing-qa-apps.yml
       - e2e-agent.yml
       - fleet-and-orbit.yml
       - generate-desktop-targets.yml
@@ -67,9 +63,6 @@ rules:
       - ingest-maintained-apps.yml
       - loadtest-infra.yml
       - loadtest-osquery-perf.yml
-      - product-eng-handbook-summary.yml
-      - publish-go-module.yml
-      - randokiller-go.yml
       - release-fleetd-base.yml
       - release-fleetd-chrome-beta.yml
       - release-fleetd-chrome.yml

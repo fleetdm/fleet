@@ -2033,6 +2033,72 @@ func (s *integrationTestSuite) TestListHostsDeviceMappingSize() {
 	require.Len(t, dm, testSize)
 }
 
+func (s *integrationTestSuite) TestListHostsDeviceMappingManyChromeProfiles() {
+	t := s.T()
+	ctx := t.Context()
+
+	// The noisy host is created first so the other hosts sort after it.
+	noisyHost := createOrbitEnrolledHost(t, "darwin", "noisy", s.ds)
+	otherHosts := []*fleet.Host{
+		createOrbitEnrolledHost(t, "linux", "other1", s.ds),
+		createOrbitEnrolledHost(t, "windows", "other2", s.ds),
+	}
+
+	label, err := s.ds.NewLabel(ctx, &fleet.Label{Name: t.Name(), Query: "select 1"})
+	require.NoError(t, err)
+	for _, h := range append([]*fleet.Host{noisyHost}, otherHosts...) {
+		require.NoError(t, s.ds.AddLabelsToHost(ctx, h.ID, []uint{label.ID}))
+	}
+
+	// Enough long emails that a GROUP_CONCAT of all of them exceeds group_concat_max_len (4 MiB),
+	// led by one email longer than the column that MySQL would reject.
+	rows := []map[string]string{{"email": strings.Repeat("a", 256-len("@example.com")) + "@example.com"}}
+	for i := range 14500 {
+		rows = append(rows, map[string]string{"email": fmt.Sprintf("%05d%s@example.com", i, strings.Repeat("a", 230))})
+	}
+	rowsJSON, err := json.Marshal(rows)
+	require.NoError(t, err)
+	distributedResp := submitDistributedQueryResultsResponse{}
+	s.DoJSON("POST", "/api/osquery/distributed/write", submitDistributedQueryResultsRequestShim{
+		NodeKey:  *noisyHost.NodeKey,
+		Results:  map[string]json.RawMessage{hostDetailQueryPrefix + "google_chrome_profiles": rowsJSON},
+		Statuses: map[string]any{hostDistributedQueryPrefix + "google_chrome_profiles": 0},
+		Messages: map[string]string{},
+		Stats:    map[string]*fleet.Stats{},
+	}, http.StatusOK, &distributedResp)
+
+	stored, err := s.ds.ListHostDeviceMapping(ctx, noisyHost.ID)
+	require.NoError(t, err)
+	require.Len(t, stored, 100)
+	assert.Equal(t, rows[1]["email"], stored[0].Email)
+	assert.Equal(t, rows[100]["email"], stored[99].Email)
+
+	for _, path := range []string{
+		"/api/latest/fleet/hosts",
+		fmt.Sprintf("/api/latest/fleet/labels/%d/hosts", label.ID),
+	} {
+		t.Run(path, func(t *testing.T) {
+			res := s.Do("GET", path, nil, http.StatusOK, "device_mapping", "true", "order_key", "id")
+			var listResp struct {
+				Hosts []fleet.HostResponse `json:"hosts"`
+				Error string               `json:"error"`
+			}
+			require.NoError(t, json.NewDecoder(res.Body).Decode(&listResp))
+			require.NoError(t, res.Body.Close())
+
+			require.Empty(t, listResp.Error)
+			require.Len(t, listResp.Hosts, 3)
+			assert.Equal(t, noisyHost.ID, listResp.Hosts[0].ID)
+			assert.Equal(t, otherHosts[0].ID, listResp.Hosts[1].ID)
+			assert.Equal(t, otherHosts[1].ID, listResp.Hosts[2].ID)
+
+			var dm []*fleet.HostDeviceMapping
+			require.NoError(t, json.Unmarshal(*listResp.Hosts[0].DeviceMapping, &dm))
+			assert.Len(t, dm, 100)
+		})
+	}
+}
+
 func (s *integrationTestSuite) TestSearchHosts() {
 	t := s.T()
 	ctx := context.Background()

@@ -1516,9 +1516,10 @@ const (
 	IPadOSPlatform  InstallableDevicePlatform = "ipados"
 	TVOSPlatform    InstallableDevicePlatform = "tvos"
 	AndroidPlatform InstallableDevicePlatform = "android"
+	WindowsPlatform InstallableDevicePlatform = "windows"
 )
 
-var AppStoreAppsPlatforms = []InstallableDevicePlatform{IOSPlatform, IPadOSPlatform, TVOSPlatform, MacOSPlatform, AndroidPlatform}
+var AppStoreAppsPlatforms = []InstallableDevicePlatform{IOSPlatform, IPadOSPlatform, TVOSPlatform, MacOSPlatform, AndroidPlatform, WindowsPlatform}
 
 var ApplePlatforms = []InstallableDevicePlatform{IOSPlatform, IPadOSPlatform, TVOSPlatform, MacOSPlatform}
 

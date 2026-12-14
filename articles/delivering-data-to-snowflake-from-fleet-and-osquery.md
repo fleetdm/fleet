@@ -34,13 +34,13 @@ MDM typically collects data every 24 hours in most MDM applications out of the b
 
 Fleet is a centralized management and orchestration tool for osquery. It allows tech professionals to centralize queries and configurations and handles secure communications from the endpoints to the service. Fleet also provides a set of tools to manage the infrastructure and the osquery installers for each platform. There are many osquery solutions out there that do similar things, but Fleet was attractive to us because they focused solely on getting the data and managing the queries and configurations. Which is what our initial goal was in this proof-of-concept exercise. Fleet has a channel on the [Mac Admins Slack](https://fleetdm.com/slack) you can join if you are interested in learning more. Additional noteworthy features are (but are not limited to) SAML integration for your IdP, support, RBAC for teams, and they are looking to add vulnerability data to their product as well. They also display the osquery table schema in the web application for quick reference, which is a nice quality of life feature.
 
-The two features I want to focus on for this blog post are the live queries and the scheduled queries. Live queries are probably what you would assume they are. It is a feature where you can run a report from the Fleet application and get near-real-time results back from an endpoint (or many endpoints) very quickly. Scheduled queries run at a set increment of time, and those report results can be streamed from the application to cloud storage.
+The two features I want to focus on for this blog post are the live reports and the scheduled reports. Live reports are probably what you would assume they are. It is a feature where you can run a report from the Fleet application and get near-real-time results back from an endpoint (or many endpoints) very quickly. Scheduled reports run at a set increment of time, and those report results can be streamed from the application to cloud storage.
 
 ### Live report interface:
 
 ![The queries page in Fleet](../website/assets/images/articles/delivering-data-to-snowflake-from-fleet-and-osquery-1-415x400@2x.png)
 
-### Scheduled queries interface:
+### Scheduled reports interface:
 
 ![The schedule page in Fleet](../website/assets/images/articles/delivering-data-to-snowflake-from-fleet-and-osquery-2-700x203@2x.png)
 
@@ -161,7 +161,7 @@ Lastly, we have scoped out many benefits and use cases for a solution like this.
 - Systems configuration data on security and compliance
 - Extended application data for our software patching story
 - Data sharing this data to many other teams internally
-- Enabling other teams to run live queries to get near-real-time data
+- Enabling other teams to run live reports to get near-real-time data
 
 Remember, data sharing is data caring, and IT teams that collect robust data like this should share it with other teams. Enable everyone to collaborate more and build a better data culture within your organization. A solution like this could be easily extended into many teams at an organization and Snowflake makes that part pretty easy.
 

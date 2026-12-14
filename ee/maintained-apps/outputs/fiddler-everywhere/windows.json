@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.5.1",
+      "version": "8.5.2",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Fiddler Everywhere %' AND publisher = 'Progress Software Corporation';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Fiddler Everywhere %' AND publisher = 'Progress Software Corporation' AND version_compare(version, '8.5.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Fiddler Everywhere %' AND publisher = 'Progress Software Corporation' AND version_compare(version, '8.5.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'fiddler everywhere.exe');"
       },
-      "installer_url": "https://downloads.getfiddler.com/win/Fiddler%20Everywhere%208.5.1.exe",
+      "installer_url": "https://downloads.getfiddler.com/win/Fiddler%20Everywhere%208.5.2.exe",
       "install_script_ref": "bdb918ab",
       "uninstall_script_ref": "54b82d73",
-      "sha256": "5dbb4c8cf91aada15f417286eb313460a78838e6dd972878e0baf3b5363aad84",
+      "sha256": "143f47885267109a27c44d9278933aacd31fa47e763352d15b62890e3b48911b",
       "default_categories": [
         "Developer tools"
       ]
