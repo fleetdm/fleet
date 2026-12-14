@@ -161,7 +161,15 @@ func DecryptBase64CMSWithKey(p7Base64 string, key crypto.PrivateKey) (plain []by
 	}, key)
 }
 
+// maxCMSMessageSize is far above the size of an escrowed disk encryption key, which is a few hundred bytes.
+const maxCMSMessageSize = 64 << 10
+
+var errCMSMessageTooLarge = fmt.Errorf("CMS message exceeds %d bytes", maxCMSMessageSize)
+
 func parsePKCS7(p7Bytes []byte) (*pkcs7.PKCS7, error) {
+	if len(p7Bytes) > maxCMSMessageSize {
+		return nil, errCMSMessageTooLarge
+	}
 	if err := cryptoutil.ValidateBERDepth(p7Bytes, cryptoutil.MaxBERDepth); err != nil {
 		return nil, err
 	}

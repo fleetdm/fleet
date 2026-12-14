@@ -509,3 +509,12 @@ func TestGetClientCSRRejectsManyIndefiniteLengthPKCS7Elements(t *testing.T) {
 	_, err := GetClientCSR(base64.StdEncoding.EncodeToString(payload), syncml.EnrollReqTypePKCS7)
 	require.ErrorIs(t, err, cryptoutil.ErrBERTooWide)
 }
+
+func TestGetClientCSRRejectsLargePKCS7Token(t *testing.T) {
+	_, err := GetClientCSR(base64.StdEncoding.EncodeToString(make([]byte, maxPKCS7TokenSize+1)), syncml.EnrollReqTypePKCS7)
+	require.ErrorIs(t, err, errPKCS7TokenTooLarge)
+
+	_, err = GetClientCSR(base64.StdEncoding.EncodeToString(make([]byte, maxPKCS7TokenSize)), syncml.EnrollReqTypePKCS7)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, errPKCS7TokenTooLarge)
+}

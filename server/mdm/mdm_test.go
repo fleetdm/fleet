@@ -405,6 +405,43 @@ func TestDecryptBase64CMSValidatesStructure(t *testing.T) {
 	}
 }
 
+func TestDecryptBase64CMSSizeLimit(t *testing.T) {
+	cert, err := tls.X509KeyPair(testSCEPCert, testSCEPKey)
+	require.NoError(t, err)
+	parsed, err := x509.ParseCertificate(cert.Certificate[0])
+	require.NoError(t, err)
+
+	decrypters := map[string]func(string) ([]byte, error){
+		"DecryptBase64CMS": func(b64 string) ([]byte, error) { return DecryptBase64CMS(b64, parsed, cert.PrivateKey) },
+		"DecryptBase64CMSWithCerts": func(b64 string) ([]byte, error) {
+			return DecryptBase64CMSWithCerts(b64, cert.PrivateKey, []*x509.Certificate{parsed})
+		},
+		"DecryptBase64CMSWithKey": func(b64 string) ([]byte, error) { return DecryptBase64CMSWithKey(b64, cert.PrivateKey) },
+	}
+	encrypt := func(plain []byte) []byte {
+		encrypted, err := pkcs7.Encrypt(plain, []*x509.Certificate{parsed})
+		require.NoError(t, err)
+		return encrypted
+	}
+
+	plain := bytes.Repeat([]byte("a"), 60<<10)
+	underLimit := encrypt(plain)
+	require.LessOrEqual(t, len(underLimit), maxCMSMessageSize)
+	overLimit := encrypt(bytes.Repeat([]byte("a"), maxCMSMessageSize))
+	require.Greater(t, len(overLimit), maxCMSMessageSize)
+
+	for name, decrypt := range decrypters {
+		t.Run(name, func(t *testing.T) {
+			got, err := decrypt(base64.StdEncoding.EncodeToString(underLimit))
+			require.NoError(t, err)
+			require.Equal(t, plain, got)
+
+			_, err = decrypt(base64.StdEncoding.EncodeToString(overLimit))
+			require.ErrorIs(t, err, errCMSMessageTooLarge)
+		})
+	}
+}
+
 func TestDecryptBase64CMSWithKey(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
