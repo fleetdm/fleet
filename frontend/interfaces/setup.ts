@@ -27,7 +27,6 @@ export type WindowsZeroTouchStatus =
   | "awaiting_sign_in"
   | "setting_up"
   | "completed"
-  | "canceled"
   | "failed";
 
 export interface ISetupStep {
