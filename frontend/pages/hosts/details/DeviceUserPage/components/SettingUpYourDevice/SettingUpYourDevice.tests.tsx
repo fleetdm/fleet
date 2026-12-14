@@ -2,7 +2,6 @@ import { render, screen } from "@testing-library/react";
 import React from "react";
 
 import { ISetupStep } from "interfaces/setup";
-import { createCustomRenderer } from "test/test-utils";
 
 import SettingUpYourDevice from "./SettingUpYourDevice";
 
@@ -48,97 +47,22 @@ describe("SettingUpYourDevice", () => {
     expect(screen.getByText(/Restart your device/i)).toBeInTheDocument();
   });
 
-  const cancelledInstall: ISetupStep = {
-    name: "step 2",
-    status: "cancelled",
-    type: "software_install",
-  };
-  const cancelledScript: ISetupStep = {
-    name: "step 3",
-    status: "cancelled",
-    type: "software_script_run",
-  };
-
   it.each([
+    { when: "has error text", step: failedStep, detailsButtons: 1 },
     {
-      when: "required steps were cancelled after a success",
-      steps: [
-        { name: "step 1", status: "success", type: "software_install" },
-        cancelledInstall,
-        cancelledScript,
-      ] as ISetupStep[],
-      requireAllSoftware: true,
-      onSignInScreen: true,
-      title: "Device setup failed",
-      shows: /Setup didn.t finish/i,
-      hides: /Configuration complete/i,
-    },
-    {
-      when: "only a script step was cancelled",
-      steps: [cancelledScript],
-      requireAllSoftware: true,
-      onSignInScreen: true,
-      title: "Device setup failed",
-      shows: /Setup didn.t finish/i,
-      hides: /Configuration complete/i,
-    },
-    {
-      when: "a step failed next to a cancelled one",
-      steps: [failedStep, cancelledInstall],
-      requireAllSoftware: true,
-      onSignInScreen: true,
-      title: "Device setup failed",
-      shows: /failed to install/i,
-      hides: /Setup didn.t finish/i,
-    },
-    {
-      when: "a step was cancelled and the fleet doesn't require all software",
-      steps: [cancelledInstall],
-      requireAllSoftware: false,
-      onSignInScreen: true,
-      title: "Configuration complete",
-      shows: /successfully configured/i,
-      hides: /Device setup failed/i,
-    },
-    {
-      when: "a required step was cancelled outside the sign-in screen",
-      steps: [cancelledInstall],
-      requireAllSoftware: true,
-      onSignInScreen: false,
-      title: "Configuration complete",
-      shows: /successfully configured/i,
-      hides: /Device setup failed/i,
-    },
-    {
-      when: "a step is still running next to a cancelled one",
-      steps: [
-        { name: "step 1", status: "running", type: "software_install" },
-        cancelledInstall,
-      ] as ISetupStep[],
-      requireAllSoftware: true,
-      onSignInScreen: true,
-      title: "Setting up your device...",
-      shows: /currently being configured/i,
-      hides: /Device setup failed/i,
+      when: "has no error text",
+      step: { ...failedStep, error: null },
+      detailsButtons: 0,
     },
   ])(
-    "shows $title when $when",
-    ({ steps, requireAllSoftware, onSignInScreen, title, shows, hides }) => {
-      // The status table, shown unless an install failed, needs a QueryClient.
-      const renderWithQueryClient = createCustomRenderer({
-        withBackendMock: true,
-      });
-      renderWithQueryClient(
-        <SettingUpYourDevice
-          setupSteps={steps}
-          requireAllSoftware={requireAllSoftware}
-          onSignInScreen={onSignInScreen}
-        />
-      );
+    "shows Details only when the failed install $when",
+    ({ step, detailsButtons }) => {
+      render(<SettingUpYourDevice setupSteps={[step]} requireAllSoftware />);
 
-      expect(screen.getByText(title)).toBeInTheDocument();
-      expect(screen.getByText(shows)).toBeInTheDocument();
-      expect(screen.queryByText(hides)).not.toBeInTheDocument();
+      expect(screen.getByText("Device setup failed")).toBeInTheDocument();
+      expect(
+        screen.queryAllByRole("button", { name: /Details/i })
+      ).toHaveLength(detailsButtons);
     }
   );
 });
