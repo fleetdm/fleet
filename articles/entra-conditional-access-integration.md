@@ -44,7 +44,7 @@ Once you have your tenant ID, in Fleet, head to **Settings > Integrations > Cond
 
 ![Conditional access setup](../website/assets/images/articles/conditional-access-setup-554x250@2x.png)
 
-After clicking **Save** you will be redirected to https://login.microsoftonline.com to consent to the permissions for Fleet's multi-tenant application. 
+After clicking **Save** you will be redirected to the [Microsoft authentication page](https://login.microsoftonline.com) to consent to the permissions for Fleet's multi-tenant application. 
 
 After consenting you will be redirected back to Fleet (to `/settings/integrations/conditional-access`). If you don't see a green checkmark in Fleet, verify that you have a "Fleet conditional access" [group in Entra](https://fleetdm.com/guides/entra-conditional-access-integration#step-1-create-a-fleet-conditional-access-group-in-entra). If you do and you still don't see a green checkmark, see [Troubleshooting](https://fleetdm.com/guides/entra-conditional-access-integration#troubleshooting).
 
@@ -91,7 +91,7 @@ Select the avatar on the right side of the top navigation and select **Labels > 
 > For Windows, you can skip this step.
 
 For Entra's "Conditional Access" feature we need to deploy a Platform SSO extension for Company Portal.
-The extension must be deployed via configuration profiles. For more information see https://learn.microsoft.com/en-us/intune/intune-service/configuration/platform-sso-macos#step-3---deploy-the-company-portal-app-for-macos.
+The extension must be deployed via configuration profiles. For more information see [step 3](https://learn.microsoft.com/en-us/intune/intune-service/configuration/platform-sso-macos#step-3---deploy-the-company-portal-app-for-macos).
 
 If you're using Fleet's MDM features, head to **Controls > OS settings > Configuration profiles > Add profile > Create manually**.
 Set **Target > Custom > Include all** and select **Company Portal installed**.
@@ -231,7 +231,7 @@ After following the authentication steps, the user might hit the following messa
 
 ![Entra ID Platform SSO refetch needed](../website/assets/images/articles/entra-platform-sso-refetch-needed-431x351@2x.png)
 
-On that scenario, after hitting "Continue" the user will be redirected to https://fleetdm.com/microsoft-compliance-partner/enroll which will advise to click on the Fleet tray icon "My device" > "🔄 Refetch". The refetch will synchronize data to Intune and the user will be able to log in to Microsoft services/apps without entering credentials.
+On that scenario, after hitting "Continue" the user will be redirected to [turn on MDM](https://fleetdm.com/turn-on-mdm) which will advise to click on ***Fleet icon > My device > Refetch***. The refetch will synchronize data to Intune and the user will be able to log in to Microsoft services/apps without entering credentials.
 
 Fleet also updates Intune on its own once it has verified the host's Entra device ID, which can take up to 10 minutes after the user registers with Platform SSO. If the user still can't log in after refetching, they should wait a few minutes and try again.
 
@@ -250,7 +250,7 @@ E.g. here's "Microsoft Teams" message on a macOS blocked host:
 And here's the error message when trying to re-login:
 ![User tries to log in again](../website/assets/images/articles/entra-conditional-access-relogin-828x577@2x.png)
 
-Clicking on "Check Compliance" redirects the user to https://fleetdm.com/microsoft-compliance-partner/remediate.
+Clicking on "Check Compliance" redirects the user to [remediate](https://fleetdm.com/microsoft-compliance-partner/remediate).
 The user will be able to log in again once the failing policies are remediated.
 
 ### Disabling "Conditional Access"
