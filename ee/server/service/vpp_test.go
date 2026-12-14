@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -26,6 +27,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/android"
+	"github.com/fleetdm/fleet/v4/server/mdm/msstore"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	svcmock "github.com/fleetdm/fleet/v4/server/mock/service"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
@@ -778,7 +780,7 @@ func TestBatchAssociateVPPAppsDryRunNewTeamValidatesPayloads(t *testing.T) {
 	}{
 		{
 			name:     "unsupported platform",
-			payloads: []fleet.VPPBatchPayload{{AppStoreID: "not-an-adam-id", Platform: fleet.InstallableDevicePlatform("windows")}},
+			payloads: []fleet.VPPBatchPayload{{AppStoreID: "not-an-adam-id", Platform: fleet.InstallableDevicePlatform("linux")}},
 			wantErr:  "platform must be one of",
 		},
 		{
@@ -1048,6 +1050,32 @@ func TestAppStoreAppsRequireAppleMDM(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, baseSvc.VerifyMDMAppleConfiguredFuncInvoked)
 	})
+
+	t.Run("GitOps rejects Microsoft Store fields before the Apple MDM check", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			payload fleet.VPPBatchPayload
+			want    string
+		}{
+			{"script on iOS", fleet.VPPBatchPayload{AppStoreID: "497799835", Platform: fleet.IOSPlatform, InstallScript: new("x")},
+				`Couldn't apply (app_store_id "497799835"). install_script isn't supported for iOS apps, because scripts aren't supported on mobile.`},
+			{"Store ID without a platform", fleet.VPPBatchPayload{AppStoreID: "9PLM9XGG6VKS"},
+				`Couldn't apply (app_store_id "9PLM9XGG6VKS"). platform is required for Microsoft Store apps.`},
+		} {
+			for _, mode := range []struct {
+				fleetName string
+				dryRun    bool
+			}{{"", false}, {"", true}, {"New fleet", true}} {
+				t.Run(fmt.Sprintf("%s/%q dry run %t", tc.name, mode.fleetName, mode.dryRun), func(t *testing.T) {
+					svc, ds, baseSvc := setup(t)
+					_, _, err := svc.BatchAssociateVPPApps(ctx, mode.fleetName, []fleet.VPPBatchPayload{tc.payload}, mode.dryRun)
+					require.Equal(t, tc.want, vppErrMessage(t, err))
+					require.False(t, baseSvc.VerifyMDMAppleConfiguredFuncInvoked)
+					require.False(t, ds.ListVPPTokensFuncInvoked)
+				})
+			}
+		}
+	})
 }
 
 func vppErrStatus(err error) int {
@@ -1060,6 +1088,9 @@ func vppErrStatus(err error) int {
 	}
 	if _, ok := errors.AsType[*fleet.InvalidArgumentError](err); ok {
 		return http.StatusUnprocessableEntity
+	}
+	if _, ok := errors.AsType[*fleet.BadRequestError](err); ok {
+		return http.StatusBadRequest
 	}
 	return 0
 }
@@ -1258,6 +1289,7 @@ func newAddAppStoreAppFixture(t *testing.T, tokens ...*fleet.VPPTokenDB) *addApp
 	ds := new(mock.Store)
 	svc, baseSvc := newTestServiceWithMock(t, ds)
 	svc.config = config.FleetConfig{MDM: config.MDMConfig{AppleConnectJWT: "test-jwt"}}
+	svc.logger = slog.New(slog.DiscardHandler)
 	baseSvc.VerifyMDMAppleConfiguredFunc = func(context.Context) error { return nil }
 	baseSvc.NewActivityFunc = func(_ context.Context, _ *fleet.User, a fleet.ActivityDetails) error {
 		fx.activities = append(fx.activities, a)
@@ -1280,6 +1312,7 @@ func newAddAppStoreAppFixture(t *testing.T, tokens ...*fleet.VPPTokenDB) *addApp
 		return nil, common_mysql.NotFound("VPPApp")
 	}
 	ds.CheckConflictingInHouseAppExistsFunc = func(context.Context, *uint, string, string) (bool, error) { return false, nil }
+	ds.ValidateEmbeddedSecretsFunc = func(context.Context, []string) error { return nil }
 	ds.InsertVPPAppWithTeamFunc = func(_ context.Context, app *fleet.VPPApp, _ *uint, _ *uint) (*fleet.VPPApp, error) {
 		fx.inserted = app
 		added := *app
@@ -1414,10 +1447,16 @@ func TestAddAppStoreAppToken(t *testing.T) {
 				return 1, true, nil
 			}
 			_, err := fx.svc.AddAppStoreApp(fx.ctx, nil, iosApp(new(uint(2))))
-			require.ErrorContains(t, err, `A version named "Default version" already exists`)
+			require.ErrorContains(t, err, "Couldn't add. Canva already has an App Store app on the Unassigned fleet. To add another version, go to the software's details page and select Add version.")
 			require.Equal(t, http.StatusConflict, vppErrStatus(err))
 			require.Empty(t, fx.seenAuth)
 			require.False(t, fx.ds.InsertVPPAppWithTeamFuncInvoked)
+
+			named := iosApp(new(uint(2)))
+			named.VersionName = "US copy"
+			_, err = fx.svc.AddAppStoreApp(fx.ctx, nil, named)
+			require.ErrorContains(t, err, `A version named "US copy" already exists`)
+			require.Equal(t, http.StatusConflict, vppErrStatus(err))
 		})
 
 		t.Run("a first version without a token falls through to resolution", func(t *testing.T) {
@@ -3279,6 +3318,670 @@ func TestReconcileAppStoreAppConfigurations(t *testing.T) {
 		require.Equal(t, nothingSent, sent)
 		require.False(t, f.ds.ListIOSAndIPadOSMDMHostsAfterIDFuncInvoked)
 	})
+}
+
+// stubMicrosoftStore replaces the Microsoft Store lookup for one test. Tests using it can't run in parallel.
+func stubMicrosoftStore(t *testing.T, fn func(ctx context.Context, storeID string) (*msstore.StoreApp, error)) {
+	orig := getMicrosoftStoreApp
+	getMicrosoftStoreApp = fn
+	t.Cleanup(func() { getMicrosoftStoreApp = orig })
+}
+
+func TestAddAppStoreAppMicrosoftStore(t *testing.T) {
+	chatGPT := &msstore.StoreApp{
+		StoreID:           "9PLM9XGG6VKS",
+		Name:              "ChatGPT",
+		IconURL:           "https://store-images.s-microsoft.com/image/chatgpt",
+		PackageFamilyName: "OpenAI.Codex_2p2nqsd0c76g0",
+	}
+	windowsApp := func() fleet.VPPAppTeam {
+		return fleet.VPPAppTeam{AdamID: "9plm9xgg6vks", Platform: fleet.WindowsPlatform}
+	}
+	setup := func(t *testing.T, lookupErr error) *addAppStoreAppFixture {
+		fx := newAddAppStoreAppFixture(t)
+		stubMicrosoftStore(t, func(_ context.Context, storeID string) (*msstore.StoreApp, error) {
+			require.Equal(t, "9plm9xgg6vks", storeID)
+			if lookupErr != nil {
+				return nil, lookupErr
+			}
+			return chatGPT, nil
+		})
+		return fx
+	}
+
+	t.Run("platform is required for a Microsoft Store ID", func(t *testing.T) {
+		fx := setup(t, nil)
+		_, err := fx.svc.AddAppStoreApp(fx.ctx, nil, fleet.VPPAppTeam{AdamID: "9PLM9XGG6VKS"})
+		require.ErrorContains(t, err, fleet.MicrosoftStorePlatformRequiredMessage)
+		require.Equal(t, http.StatusUnprocessableEntity, vppErrStatus(err))
+		require.False(t, fx.ds.InsertVPPAppWithTeamFuncInvoked)
+	})
+
+	t.Run("script fields on other platforms", func(t *testing.T) {
+		for _, tc := range []struct {
+			platform fleet.InstallableDevicePlatform
+			adamID   string
+			set      func(*fleet.VPPAppTeam)
+			want     string
+		}{
+			{fleet.IOSPlatform, "100", func(a *fleet.VPPAppTeam) { a.InstallScript = new("x") },
+				"Couldn't add software. install_script isn't supported for iOS apps, because scripts aren't supported on mobile."},
+			{fleet.IPadOSPlatform, "100", func(a *fleet.VPPAppTeam) { a.PreInstallQuery = new("SELECT 1;") },
+				"Couldn't add software. pre_install_query isn't supported for iPadOS apps, because queries aren't supported on mobile."},
+			{fleet.AndroidPlatform, "com.example.app", func(a *fleet.VPPAppTeam) { a.PostInstallScript = new("") },
+				"Couldn't add software. post_install_script isn't supported for Android apps, because scripts aren't supported on mobile."},
+			{fleet.MacOSPlatform, "100", func(a *fleet.VPPAppTeam) { a.UninstallScript = new("x") },
+				"Couldn't add software. uninstall_script isn't supported for macOS App Store apps. To customize how a macOS app installs and uninstalls, add it as a custom package or Fleet-maintained app instead."},
+		} {
+			t.Run(string(tc.platform), func(t *testing.T) {
+				fx := setup(t, nil)
+				app := fleet.VPPAppTeam{AdamID: tc.adamID, Platform: tc.platform}
+				tc.set(&app)
+				_, err := fx.svc.AddAppStoreApp(fx.ctx, nil, app)
+				require.EqualError(t, err, tc.want)
+				require.Equal(t, http.StatusBadRequest, vppErrStatus(err))
+				require.False(t, fx.ds.InsertVPPAppWithTeamFuncInvoked)
+			})
+		}
+	})
+
+	t.Run("token and configuration are rejected", func(t *testing.T) {
+		fx := setup(t, nil)
+		app := windowsApp()
+		app.VPPTokenID = new(uint(1))
+		_, err := fx.svc.AddAppStoreApp(fx.ctx, nil, app)
+		require.ErrorContains(t, err, "Couldn't add software. vpp_token_id isn't supported for Microsoft Store apps.")
+		require.Equal(t, http.StatusUnprocessableEntity, vppErrStatus(err))
+
+		app = windowsApp()
+		app.Configuration = json.RawMessage(`{}`)
+		_, err = fx.svc.AddAppStoreApp(fx.ctx, nil, app)
+		require.ErrorContains(t, err, "Couldn't add. Microsoft Store apps don't support configurations.")
+		require.Equal(t, http.StatusUnprocessableEntity, vppErrStatus(err))
+		require.False(t, fx.ds.InsertVPPAppWithTeamFuncInvoked)
+	})
+
+	t.Run("lookup errors", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			err        error
+			want       string
+			wantStatus int
+		}{
+			{"no listing", msstore.ErrNoListing, fleet.MicrosoftStoreNoListingMessage, http.StatusUnprocessableEntity},
+			{"no package", msstore.ErrNoPackage, fleet.MicrosoftStoreNoPackageMessage, http.StatusUnprocessableEntity},
+			{"classic app", &msstore.ClassicAppError{Name: "Zoom Workplace"}, fmt.Sprintf(fleet.MicrosoftStoreClassicAppMessage, "Zoom Workplace"), http.StatusUnprocessableEntity},
+			{"unreachable", fmt.Errorf("%w: timeout", msstore.ErrUnreachable), fleet.MicrosoftStoreUnreachableMessage, http.StatusBadGateway},
+			{"unexpected", errors.New("boom"), fleet.MicrosoftStoreUnreachableMessage, http.StatusBadGateway},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				fx := setup(t, tc.err)
+				_, err := fx.svc.AddAppStoreApp(fx.ctx, nil, windowsApp())
+				require.ErrorContains(t, err, tc.want)
+				require.Equal(t, tc.wantStatus, vppErrStatus(err))
+				require.False(t, fx.ds.InsertVPPAppWithTeamFuncInvoked)
+			})
+		}
+	})
+
+	t.Run("default scripts", func(t *testing.T) {
+		for name, script := range map[string]*string{"nil": nil, "empty": new("")} {
+			t.Run(name, func(t *testing.T) {
+				fx := setup(t, nil)
+				app := windowsApp()
+				app.InstallScript = script
+				app.UninstallScript = script
+				app.PreInstallQuery = new("")
+				app.PostInstallScript = new("Write-Host done")
+				app.SelfService = true
+				_, err := fx.svc.AddAppStoreApp(fx.ctx, nil, app)
+				require.NoError(t, err)
+
+				got := fx.inserted
+				require.Equal(t, "9PLM9XGG6VKS", got.AdamID)
+				require.Equal(t, fleet.WindowsPlatform, got.Platform)
+				require.Equal(t, "ChatGPT", got.Name)
+				require.Equal(t, "OpenAI.Codex_2p2nqsd0c76g0", got.BundleIdentifier)
+				require.Equal(t, chatGPT.IconURL, got.IconURL)
+				require.Empty(t, got.LatestVersion)
+				require.Nil(t, got.VPPTokenID)
+				require.True(t, got.SelfService)
+				require.Equal(t, msstore.DefaultInstallScript, *got.InstallScript)
+				require.Equal(t, msstore.DefaultUninstallScript, *got.UninstallScript)
+				require.Empty(t, ptr.ValOrZero(got.PreInstallQuery))
+				require.Equal(t, "Write-Host done", *got.PostInstallScript)
+
+				require.Len(t, fx.activities, 1)
+				act, ok := fx.activities[0].(fleet.ActivityAddedAppStoreApp)
+				require.True(t, ok)
+				require.Equal(t, "9PLM9XGG6VKS", act.AppStoreID)
+				require.Equal(t, fleet.WindowsPlatform, act.Platform)
+				require.Nil(t, act.VPPToken)
+				actJSON, err := json.Marshal(act)
+				require.NoError(t, err)
+				require.NotContains(t, string(actJSON), "Write-Host")
+			})
+		}
+	})
+
+	t.Run("payload scripts are kept", func(t *testing.T) {
+		fx := setup(t, nil)
+		app := windowsApp()
+		app.InstallScript = new("install $MICROSOFT_STORE_ID")
+		app.UninstallScript = new("uninstall $PACKAGE_ID")
+		app.PreInstallQuery = new("SELECT 1;")
+		_, err := fx.svc.AddAppStoreApp(fx.ctx, nil, app)
+		require.NoError(t, err)
+		require.Equal(t, "install $MICROSOFT_STORE_ID", *fx.inserted.InstallScript)
+		require.Equal(t, "uninstall $PACKAGE_ID", *fx.inserted.UninstallScript)
+		require.Equal(t, "SELECT 1;", *fx.inserted.PreInstallQuery)
+		require.Nil(t, fx.inserted.PostInstallScript)
+	})
+
+	t.Run("already added", func(t *testing.T) {
+		fx := setup(t, nil)
+		fx.ds.GetAppStoreAppVersionCountFunc = func(context.Context, *uint, fleet.VPPAppID, string) (uint, bool, error) {
+			return 1, true, nil
+		}
+		fx.ds.GetVPPAppMetadataByAdamIDPlatformTeamIDFunc = func(_ context.Context, _ string, platform fleet.InstallableDevicePlatform, _ *uint) (*fleet.VPPApp, error) {
+			require.Equal(t, fleet.WindowsPlatform, platform)
+			return &fleet.VPPApp{Name: "ChatGPT"}, nil
+		}
+		_, err := fx.svc.AddAppStoreApp(fx.ctx, nil, windowsApp())
+		require.ErrorContains(t, err, "Couldn't add. ChatGPT already has a Microsoft Store app on the Unassigned fleet. To add another version, go to the software's details page and select Add version.")
+		require.Equal(t, http.StatusConflict, vppErrStatus(err))
+		require.False(t, fx.ds.InsertVPPAppWithTeamFuncInvoked)
+	})
+}
+
+func TestUpdateAppStoreAppMicrosoftStore(t *testing.T) {
+	t.Parallel()
+	ctx := viewer.NewContext(t.Context(), viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+
+	setup := func(t *testing.T, platform fleet.InstallableDevicePlatform) (*Service, *mock.Store, func() *fleet.VPPApp) {
+		ds := new(mock.Store)
+		svc := newTestService(t, ds)
+		ds.GetAppStoreAppVersionsByTeamAndTitleIDFunc = func(context.Context, uint, uint) ([]*fleet.VPPAppStoreApp, error) {
+			v := &fleet.VPPAppStoreApp{AdamID: "100", Platform: platform, Name: "App", VPPAppsTeamsID: 1}
+			if platform == fleet.WindowsPlatform {
+				v.AdamID = "9PLM9XGG6VKS"
+				v.InstallScript = new("stored install")
+				v.UninstallScript = new("stored uninstall")
+				v.PreInstallQuery = new("SELECT 1;")
+				v.PostInstallScript = new("stored post")
+			}
+			return []*fleet.VPPAppStoreApp{v}, nil
+		}
+		ds.ValidateEmbeddedSecretsFunc = func(context.Context, []string) error { return nil }
+		var inserted *fleet.VPPApp
+		ds.InsertVPPAppWithTeamFunc = func(_ context.Context, app *fleet.VPPApp, _ *uint, _ *uint) (*fleet.VPPApp, error) {
+			inserted = app
+			return app, nil
+		}
+		return svc, ds, func() *fleet.VPPApp { return inserted }
+	}
+
+	t.Run("nil keeps stored values", func(t *testing.T) {
+		svc, _, inserted := setup(t, fleet.WindowsPlatform)
+		_, _, err := svc.UpdateAppStoreApp(ctx, 5, nil, fleet.AppStoreAppUpdatePayload{SelfService: new(true)})
+		require.NoError(t, err)
+		got := inserted()
+		require.True(t, got.SelfService)
+		require.Equal(t, "stored install", *got.InstallScript)
+		require.Equal(t, "stored uninstall", *got.UninstallScript)
+		require.Equal(t, "SELECT 1;", *got.PreInstallQuery)
+		require.Equal(t, "stored post", *got.PostInstallScript)
+	})
+
+	t.Run("new values and cleared fields", func(t *testing.T) {
+		svc, _, inserted := setup(t, fleet.WindowsPlatform)
+		_, act, err := svc.UpdateAppStoreApp(ctx, 5, nil, fleet.AppStoreAppUpdatePayload{
+			InstallScript:     new("new install"),
+			PreInstallQuery:   new(""),
+			PostInstallScript: new(""),
+		})
+		require.NoError(t, err)
+		got := inserted()
+		require.Equal(t, "new install", *got.InstallScript)
+		require.Equal(t, "stored uninstall", *got.UninstallScript)
+		require.Empty(t, ptr.ValOrZero(got.PreInstallQuery))
+		require.Empty(t, ptr.ValOrZero(got.PostInstallScript))
+
+		require.Equal(t, fleet.WindowsPlatform, act.Platform)
+		require.Equal(t, "9PLM9XGG6VKS", act.AppStoreID)
+		actJSON, err := json.Marshal(act)
+		require.NoError(t, err)
+		require.NotContains(t, string(actJSON), "new install")
+	})
+
+	t.Run("empty scripts and configuration are rejected", func(t *testing.T) {
+		for _, tc := range []struct {
+			payload fleet.AppStoreAppUpdatePayload
+			want    string
+		}{
+			{fleet.AppStoreAppUpdatePayload{InstallScript: new("")}, "Couldn't edit software. install_script can't be empty."},
+			{fleet.AppStoreAppUpdatePayload{UninstallScript: new("")}, "Couldn't edit software. uninstall_script can't be empty."},
+			{fleet.AppStoreAppUpdatePayload{Configuration: []byte(`{}`)}, "Couldn't edit. Microsoft Store apps don't support configurations."},
+		} {
+			svc, ds, _ := setup(t, fleet.WindowsPlatform)
+			_, _, err := svc.UpdateAppStoreApp(ctx, 5, nil, tc.payload)
+			require.ErrorContains(t, err, tc.want)
+			require.Equal(t, http.StatusUnprocessableEntity, vppErrStatus(err))
+			require.False(t, ds.InsertVPPAppWithTeamFuncInvoked)
+		}
+	})
+
+	t.Run("script fields on other platforms", func(t *testing.T) {
+		for _, tc := range []struct {
+			platform fleet.InstallableDevicePlatform
+			payload  fleet.AppStoreAppUpdatePayload
+			want     string
+		}{
+			{fleet.IOSPlatform, fleet.AppStoreAppUpdatePayload{InstallScript: new("x")},
+				"Couldn't edit software. install_script isn't supported for iOS apps, because scripts aren't supported on mobile."},
+			{fleet.IPadOSPlatform, fleet.AppStoreAppUpdatePayload{UninstallScript: new("x")},
+				"Couldn't edit software. uninstall_script isn't supported for iPadOS apps, because scripts aren't supported on mobile."},
+			{fleet.AndroidPlatform, fleet.AppStoreAppUpdatePayload{PreInstallQuery: new("SELECT 1;")},
+				"Couldn't edit software. pre_install_query isn't supported for Android apps, because queries aren't supported on mobile."},
+			{fleet.MacOSPlatform, fleet.AppStoreAppUpdatePayload{PostInstallScript: new("x")},
+				"Couldn't edit software. post_install_script isn't supported for macOS App Store apps. To customize how a macOS app installs and uninstalls, add it as a custom package or Fleet-maintained app instead."},
+		} {
+			svc, ds, _ := setup(t, tc.platform)
+			_, _, err := svc.UpdateAppStoreApp(ctx, 5, nil, tc.payload)
+			require.EqualError(t, err, tc.want)
+			require.Equal(t, http.StatusBadRequest, vppErrStatus(err))
+			require.False(t, ds.InsertVPPAppWithTeamFuncInvoked)
+		}
+	})
+
+	t.Run("other platforms write no script fields", func(t *testing.T) {
+		svc, _, inserted := setup(t, fleet.IOSPlatform)
+		_, _, err := svc.UpdateAppStoreApp(ctx, 5, nil, fleet.AppStoreAppUpdatePayload{SelfService: new(true)})
+		require.NoError(t, err)
+		got := inserted()
+		require.Nil(t, got.InstallScript)
+		require.Nil(t, got.UninstallScript)
+		require.Nil(t, got.PreInstallQuery)
+		require.Nil(t, got.PostInstallScript)
+	})
+}
+
+// vppErrMessage returns the message an API client sees for a validation, bad request, or gateway error.
+func vppErrMessage(t *testing.T, err error) string {
+	t.Helper()
+	if invalid, ok := errors.AsType[*fleet.InvalidArgumentError](err); ok {
+		require.Len(t, invalid.Invalid(), 1)
+		return invalid.Invalid()[0]["reason"]
+	}
+	if badRequest, ok := errors.AsType[*fleet.BadRequestError](err); ok {
+		return badRequest.Message
+	}
+	if gateway, ok := errors.AsType[*fleet.GatewayError](err); ok {
+		return gateway.Error()
+	}
+	require.Failf(t, "unexpected error type", "%T: %v", err, err)
+	return ""
+}
+
+func TestBatchAssociateVPPAppsMicrosoftStore(t *testing.T) {
+	// dev_mode.SetOverride and stubMicrosoftStore are incompatible with t.Parallel.
+
+	chatGPT := &msstore.StoreApp{
+		StoreID:           "9PLM9XGG6VKS",
+		Name:              "ChatGPT",
+		IconURL:           "https://store-images.s-microsoft.com/image/chatgpt",
+		PackageFamilyName: "OpenAI.Codex_2p2nqsd0c76g0",
+	}
+	windowsAppID := fleet.VPPAppID{AdamID: "9PLM9XGG6VKS", Platform: fleet.WindowsPlatform}
+	windows := func(adamID, versionName string) fleet.VPPBatchPayload {
+		return fleet.VPPBatchPayload{
+			AppStoreID:       adamID,
+			Platform:         fleet.WindowsPlatform,
+			VersionName:      versionName,
+			LabelsExcludeAny: []string{},
+			LabelsIncludeAny: []string{},
+			LabelsIncludeAll: []string{},
+			Categories:       []string{},
+		}
+	}
+	// setup returns a fixture for an existing fleet, or with newFleet a fleet that doesn't exist yet, and the Store IDs
+	// looked up.
+	setup := func(t *testing.T, newFleet bool, lookupErr error, tokens ...*fleet.VPPTokenDB) (*batchVPPFixture, *[]string) {
+		fx := newBatchVPPFixture(t, tokens...)
+		if newFleet {
+			fx.ds.TeamByNameFunc = func(context.Context, string) (*fleet.Team, error) { return nil, common_mysql.NotFound("Team") }
+		}
+		fx.ds.ValidateEmbeddedSecretsFunc = func(context.Context, []string) error { return nil }
+		var lookups []string
+		stubMicrosoftStore(t, func(_ context.Context, storeID string) (*msstore.StoreApp, error) {
+			lookups = append(lookups, storeID)
+			if lookupErr != nil {
+				return nil, lookupErr
+			}
+			return chatGPT, nil
+		})
+		return fx, &lookups
+	}
+	requireNothingWritten := func(t *testing.T, fx *batchVPPFixture) {
+		t.Helper()
+		require.False(t, fx.ds.BatchInsertVPPAppsFuncInvoked)
+		require.False(t, fx.ds.SetTeamVPPAppsFuncInvoked)
+	}
+	// modes are the three ways GitOps runs the batch.
+	modes := []struct {
+		name             string
+		newFleet, dryRun bool
+	}{
+		{"apply", false, false},
+		{"dry run", false, true},
+		{"new fleet dry run", true, true},
+	}
+
+	t.Run("apply looks up each app once and fills every version", func(t *testing.T) {
+		fx, lookups := setup(t, false, nil)
+		stable := windows("9plm9xgg6vks", "Stable")
+		stable.SelfService = true
+		beta := windows("9plm9xgg6vks", "Beta")
+		beta.InstallScript = new("install $MICROSOFT_STORE_ID")
+		beta.UninstallScript = new("")
+		beta.PreInstallQuery = new("")
+		beta.PostInstallScript = new("Write-Host done")
+		require.NoError(t, fx.apply(false, stable, beta))
+
+		require.Equal(t, []string{"9PLM9XGG6VKS"}, *lookups)
+
+		require.Len(t, fx.inserted, 1)
+		app := fx.inserted[0]
+		require.Equal(t, windowsAppID, app.VPPAppID)
+		require.Equal(t, "ChatGPT", app.Name)
+		require.Equal(t, "OpenAI.Codex_2p2nqsd0c76g0", app.BundleIdentifier)
+		require.Equal(t, chatGPT.IconURL, app.IconURL)
+		require.Equal(t, map[string]uint{windowsAppID.String(): 100}, fx.titleIDs)
+
+		require.Len(t, fx.setApps, 2)
+		got := map[string]fleet.VPPAppTeam{}
+		for _, v := range fx.setApps {
+			require.Equal(t, windowsAppID, v.VPPAppID)
+			require.Nil(t, v.VPPTokenID)
+			got[v.VersionName] = v
+		}
+		require.True(t, got["Stable"].SelfService)
+		require.Equal(t, msstore.DefaultInstallScript, *got["Stable"].InstallScript)
+		require.Equal(t, msstore.DefaultUninstallScript, *got["Stable"].UninstallScript)
+		require.Nil(t, got["Stable"].PreInstallQuery)
+		require.Nil(t, got["Stable"].PostInstallScript)
+		require.Equal(t, "install $MICROSOFT_STORE_ID", *got["Beta"].InstallScript)
+		require.Equal(t, msstore.DefaultUninstallScript, *got["Beta"].UninstallScript)
+		require.Empty(t, ptr.ValOrZero(got["Beta"].PreInstallQuery))
+		require.Equal(t, "Write-Host done", *got["Beta"].PostInstallScript)
+	})
+
+	t.Run("apply with Apple apps keeps Microsoft Store apps off the VPP token", func(t *testing.T) {
+		fx, _ := setup(t, false, nil, batchUSToken())
+		require.NoError(t, fx.apply(false, batchIOS("1", ""), windows("9PLM9XGG6VKS", "")))
+		require.Equal(t, []string{"us-secret"}, fx.assetCalls)
+		require.Len(t, fx.inserted, 2)
+		require.Len(t, fx.setApps, 2)
+		for _, v := range fx.setApps {
+			if v.Platform == fleet.WindowsPlatform {
+				require.Nil(t, v.VPPTokenID)
+				continue
+			}
+			require.Equal(t, uint(1), *v.VPPTokenID)
+		}
+		require.Contains(t, fx.titleIDs, windowsAppID.String())
+		require.Contains(t, fx.titleIDs, batchAppID("1").String())
+	})
+
+	t.Run("dry runs look up apps and write nothing", func(t *testing.T) {
+		for _, mode := range modes[1:] {
+			t.Run(mode.name, func(t *testing.T) {
+				fx, lookups := setup(t, mode.newFleet, nil)
+				require.NoError(t, fx.apply(true, windows("9plm9xgg6vks", "Stable"), windows("9PLM9XGG6VKS", "Beta")))
+				require.Equal(t, []string{"9PLM9XGG6VKS"}, *lookups)
+				requireNothingWritten(t, fx)
+			})
+		}
+	})
+
+	t.Run("version names compare under the Store's ID", func(t *testing.T) {
+		for _, mode := range modes {
+			t.Run(mode.name, func(t *testing.T) {
+				fx, _ := setup(t, mode.newFleet, nil)
+				fx.ds.GetDuplicateStringGroupsUnderCollationFunc = func(context.Context, []string) ([]fleet.DuplicateStringGroup, error) {
+					return []fleet.DuplicateStringGroup{{Indices: []int{0, 1}}}, nil
+				}
+				err := fx.apply(mode.dryRun, windows("9plm9xgg6vks", "Stable"), windows("9PLM9XGG6VKS", "stable"))
+				require.ErrorContains(t, err, `Couldn't edit app store app (9PLM9XGG6VKS). More than one version is named "stable".`)
+				requireNothingWritten(t, fx)
+			})
+		}
+	})
+
+	t.Run("rejected payloads", func(t *testing.T) {
+		withScript := func(p fleet.VPPBatchPayload, set func(*fleet.VPPBatchPayload)) fleet.VPPBatchPayload {
+			set(&p)
+			return p
+		}
+		tooLarge := strings.Repeat("a", utf8.UTFMax*fleet.SavedScriptMaxRuneLen+1)
+		for _, tc := range []struct {
+			name       string
+			payload    fleet.VPPBatchPayload
+			want       string
+			wantStatus int
+		}{
+			{
+				name:       "Microsoft Store ID without a platform",
+				payload:    fleet.VPPBatchPayload{AppStoreID: "9PLM9XGG6VKS"},
+				want:       `Couldn't apply (app_store_id "9PLM9XGG6VKS"). platform is required for Microsoft Store apps.`,
+				wantStatus: http.StatusUnprocessableEntity,
+			},
+			{
+				name:       "install_script on an app without an ID",
+				payload:    withScript(batchIOS("", ""), func(p *fleet.VPPBatchPayload) { p.InstallScript = new("x") }),
+				want:       "Couldn't apply. install_script isn't supported for iOS apps, because scripts aren't supported on mobile.",
+				wantStatus: http.StatusBadRequest,
+			},
+			{
+				name:       "install_script on iOS",
+				payload:    withScript(batchIOS("100", ""), func(p *fleet.VPPBatchPayload) { p.InstallScript = new("x") }),
+				want:       `Couldn't apply (app_store_id "100"). install_script isn't supported for iOS apps, because scripts aren't supported on mobile.`,
+				wantStatus: http.StatusBadRequest,
+			},
+			{
+				name: "pre_install_query on iPadOS",
+				payload: withScript(fleet.VPPBatchPayload{AppStoreID: "100", Platform: fleet.IPadOSPlatform}, func(p *fleet.VPPBatchPayload) {
+					p.PreInstallQuery = new("SELECT 1;")
+				}),
+				want:       `Couldn't apply (app_store_id "100"). pre_install_query isn't supported for iPadOS apps, because queries aren't supported on mobile.`,
+				wantStatus: http.StatusBadRequest,
+			},
+			{
+				name: "empty post_install_script on Android",
+				payload: withScript(fleet.VPPBatchPayload{AppStoreID: "com.example.app", Platform: fleet.AndroidPlatform}, func(p *fleet.VPPBatchPayload) {
+					p.PostInstallScript = new("")
+				}),
+				want:       `Couldn't apply (app_store_id "com.example.app"). post_install_script isn't supported for Android apps, because scripts aren't supported on mobile.`,
+				wantStatus: http.StatusBadRequest,
+			},
+			{
+				name: "uninstall_script on macOS",
+				payload: withScript(fleet.VPPBatchPayload{AppStoreID: "100", Platform: fleet.MacOSPlatform}, func(p *fleet.VPPBatchPayload) {
+					p.UninstallScript = new("x")
+				}),
+				want:       `Couldn't apply (app_store_id "100"). uninstall_script isn't supported for macOS App Store apps. To customize how a macOS app installs and uninstalls, add it as a custom package (packages) or Fleet-maintained app (fleet_maintained_apps) instead.`,
+				wantStatus: http.StatusBadRequest,
+			},
+			{
+				name: "install_script on an Apple app without a platform",
+				payload: withScript(fleet.VPPBatchPayload{AppStoreID: "100"}, func(p *fleet.VPPBatchPayload) {
+					p.InstallScript = new("x")
+				}),
+				want:       `Couldn't apply (app_store_id "100"). install_script isn't supported for macOS App Store apps. To customize how a macOS app installs and uninstalls, add it as a custom package (packages) or Fleet-maintained app (fleet_maintained_apps) instead.`,
+				wantStatus: http.StatusBadRequest,
+			},
+			{
+				name: "Windows install_script over the script limit",
+				payload: withScript(windows("9PLM9XGG6VKS", ""), func(p *fleet.VPPBatchPayload) {
+					p.InstallScript = &tooLarge
+				}),
+				want:       `Couldn't apply (app_store_id "9PLM9XGG6VKS"). install_script validation failed: ` + fleet.RunScriptSavedMaxLenErrMsg,
+				wantStatus: http.StatusBadRequest,
+			},
+			{
+				name: "Windows pre_install_query over the column size",
+				payload: withScript(windows("9PLM9XGG6VKS", ""), func(p *fleet.VPPBatchPayload) {
+					p.PreInstallQuery = new(strings.Repeat("a", maxPreInstallQueryBytes+1))
+				}),
+				want:       `Couldn't apply (app_store_id "9PLM9XGG6VKS"). pre_install_query can't be longer than 65535 bytes.`,
+				wantStatus: http.StatusBadRequest,
+			},
+			{
+				name:       "location on Windows",
+				payload:    withScript(windows("9PLM9XGG6VKS", ""), func(p *fleet.VPPBatchPayload) { p.Location = "Acme US" }),
+				want:       `Couldn't apply (app_store_id "9PLM9XGG6VKS"). location isn't supported for Microsoft Store apps.`,
+				wantStatus: http.StatusUnprocessableEntity,
+			},
+			{
+				name:       "configuration on Windows",
+				payload:    withScript(windows("9PLM9XGG6VKS", ""), func(p *fleet.VPPBatchPayload) { p.Configuration = json.RawMessage(`{}`) }),
+				want:       `Couldn't apply (app_store_id "9PLM9XGG6VKS"). Microsoft Store apps don't support configurations.`,
+				wantStatus: http.StatusUnprocessableEntity,
+			},
+		} {
+			for _, mode := range modes {
+				t.Run(tc.name+"/"+mode.name, func(t *testing.T) {
+					fx, lookups := setup(t, mode.newFleet, nil, batchUSToken())
+					err := fx.apply(mode.dryRun, tc.payload)
+					require.Error(t, err)
+					require.Equal(t, tc.want, vppErrMessage(t, err))
+					require.Equal(t, tc.wantStatus, vppErrStatus(err))
+					require.Empty(t, *lookups)
+					require.Empty(t, fx.assetCalls)
+					requireNothingWritten(t, fx)
+				})
+			}
+		}
+	})
+
+	t.Run("lookup errors name the app", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			err        error
+			want       string
+			wantStatus int
+		}{
+			{"no listing", msstore.ErrNoListing,
+				`Couldn't apply (app_store_id "9PLM9XGG6VKS"). This app isn't available in the Microsoft Store. Check the application ID and try again.`,
+				http.StatusUnprocessableEntity},
+			{"no package", msstore.ErrNoPackage,
+				`Couldn't apply (app_store_id "9PLM9XGG6VKS"). Microsoft doesn't provide a package for this app, so Fleet can't install it. This is common for games.`,
+				http.StatusUnprocessableEntity},
+			{"classic app", &msstore.ClassicAppError{Name: "Zoom Workplace"},
+				`Couldn't apply (app_store_id "9PLM9XGG6VKS"). Fleet doesn't support Zoom Workplace as a Microsoft Store app. Add it as a Fleet-maintained app or a custom package instead.`,
+				http.StatusUnprocessableEntity},
+			{"unreachable", fmt.Errorf("%w: dial tcp 10.0.0.1:443: timeout", msstore.ErrUnreachable),
+				`Couldn't apply (app_store_id "9PLM9XGG6VKS"). Fleet couldn't reach the Microsoft Store. Please try again.`,
+				http.StatusBadGateway},
+		} {
+			for _, mode := range modes {
+				t.Run(tc.name+"/"+mode.name, func(t *testing.T) {
+					fx, lookups := setup(t, mode.newFleet, tc.err)
+					err := fx.apply(mode.dryRun, windows("9plm9xgg6vks", ""))
+					require.Error(t, err)
+					require.Equal(t, tc.want, vppErrMessage(t, err))
+					require.Equal(t, tc.wantStatus, vppErrStatus(err))
+					require.Equal(t, []string{"9PLM9XGG6VKS"}, *lookups)
+					requireNothingWritten(t, fx)
+				})
+			}
+		}
+	})
+
+	t.Run("a real apply checks secrets in Windows scripts per app", func(t *testing.T) {
+		ok := windows("9NBLGGH4Z5TX", "")
+		missing := windows("9PLM9XGG6VKS", "")
+		missing.InstallScript = new("install $FLEET_SECRET_MISSING")
+		missing.PostInstallScript = new("post")
+
+		for _, mode := range modes {
+			t.Run(mode.name, func(t *testing.T) {
+				fx, _ := setup(t, mode.newFleet, nil)
+				stubMicrosoftStore(t, func(_ context.Context, storeID string) (*msstore.StoreApp, error) {
+					return &msstore.StoreApp{StoreID: storeID, Name: storeID, PackageFamilyName: "Example.App_2p2nqsd0c76g0"}, nil
+				})
+				var checked [][]string
+				fx.ds.ValidateEmbeddedSecretsFunc = func(_ context.Context, documents []string) error {
+					checked = append(checked, documents)
+					if slices.ContainsFunc(documents, func(d string) bool { return strings.Contains(d, "$FLEET_SECRET_MISSING") }) {
+						return fleet.MissingSecretsError{MissingSecrets: []string{"MISSING"}}
+					}
+					return nil
+				}
+				err := fx.apply(mode.dryRun, ok, missing)
+				requireNothingWritten(t, fx)
+				if mode.dryRun {
+					require.NoError(t, err)
+					require.False(t, fx.ds.ValidateEmbeddedSecretsFuncInvoked)
+					return
+				}
+				require.Equal(t, `Couldn't apply (app_store_id "9PLM9XGG6VKS"). Secret variable "$FLEET_SECRET_MISSING" missing from database`, vppErrMessage(t, err))
+				require.Equal(t, http.StatusUnprocessableEntity, vppErrStatus(err))
+				require.Equal(t, [][]string{
+					{msstore.DefaultInstallScript, msstore.DefaultUninstallScript, ""},
+					{"install $FLEET_SECRET_MISSING", msstore.DefaultUninstallScript, "post"},
+				}, checked)
+			})
+		}
+	})
+
+	t.Run("mixed-case IDs count as one app", func(t *testing.T) {
+		tooMany := make([]fleet.VPPBatchPayload, 0, fleet.MaxAppStoreAppVersions+1)
+		for i := range fleet.MaxAppStoreAppVersions {
+			tooMany = append(tooMany, windows("9PLM9XGG6VKS", fmt.Sprintf("v%d", i)))
+		}
+		tooMany = append(tooMany, windows("9plm9xgg6vks", fmt.Sprintf("v%d", fleet.MaxAppStoreAppVersions)))
+
+		for _, tc := range []struct {
+			name     string
+			payloads []fleet.VPPBatchPayload
+			want     string
+		}{
+			{"more than the version cap", tooMany,
+				"Couldn't edit app store app (9PLM9XGG6VKS). An app can have at most 10 versions per fleet."},
+			{"an entry with and without versions", []fleet.VPPBatchPayload{windows("9PLM9XGG6VKS", ""), windows("9plm9xgg6vks", "Beta")},
+				"Couldn't edit app store app (9PLM9XGG6VKS). The app has an entry without versions and an entry with versions. Use one entry with versions."},
+		} {
+			for _, mode := range modes {
+				t.Run(tc.name+"/"+mode.name, func(t *testing.T) {
+					fx, lookups := setup(t, mode.newFleet, nil)
+					payloads := slices.Clone(tc.payloads)
+					err := fx.apply(mode.dryRun, payloads...)
+					require.Equal(t, tc.want, vppErrMessage(t, err))
+					require.Equal(t, http.StatusUnprocessableEntity, vppErrStatus(err))
+					require.Empty(t, *lookups)
+					requireNothingWritten(t, fx)
+					require.Equal(t, tc.payloads, payloads, "the caller's payloads are unchanged")
+				})
+			}
+		}
+	})
+
+	t.Run("an unsupported platform lists Windows", func(t *testing.T) {
+		fx, _ := setup(t, false, nil)
+		err := fx.apply(false, fleet.VPPBatchPayload{AppStoreID: "100", Platform: fleet.InstallableDevicePlatform("linux"), InstallScript: new("x")})
+		require.Equal(t, "platform must be one of 'ios', 'ipados', 'tvos', 'darwin', 'android', or 'windows'", vppErrMessage(t, err))
+	})
+}
+
+func TestAppStoreAppScriptFieldsErrorNamesFirstInvalidScript(t *testing.T) {
+	t.Parallel()
+	tooLarge := new(strings.Repeat("a", utf8.UTFMax*fleet.SavedScriptMaxRuneLen+1))
+	// Repeated so an order that varies between runs shows up
+	for range 20 {
+		err := appStoreAppScriptFieldsError("Couldn't add software.", "", fleet.WindowsPlatform, tooLarge, nil, nil, tooLarge)
+		require.Equal(t, "Couldn't add software. install_script validation failed: "+fleet.RunScriptSavedMaxLenErrMsg, vppErrMessage(t, err))
+	}
 }
 
 func TestVPPBatchPayloadPlatformsTvOS(t *testing.T) {
