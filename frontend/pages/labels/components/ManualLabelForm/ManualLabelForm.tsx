@@ -82,7 +82,12 @@ const ManualLabelForm = ({
     isLoading: isLoadingSearchResults,
     isPreviousData: isPreviousSearchResults,
     isError: isErrorSearchResults,
-  } = useQuery<ITargetsSearchResponse, Error, IHost[], ITargetsQueryKey[]>(
+  } = useQuery<
+    ITargetsSearchResponse,
+    Error,
+    ITargetsSearchResponse,
+    ITargetsQueryKey[]
+  >(
     [
       {
         scope: "labels-targets-search",
@@ -99,7 +104,7 @@ const ManualLabelForm = ({
     },
     {
       ...DEFAULT_USE_QUERY_OPTIONS,
-      select: (data) => data.hosts,
+      select: (data) => data,
       enabled: searchQuery !== "",
       // Keeps the last results under the loading overlay while typing.
       keepPreviousData: true,
@@ -156,7 +161,8 @@ const ManualLabelForm = ({
                 isDebouncing
               }
               hasFetchError={isErrorSearchResults}
-              searchResults={searchResults ?? []}
+              searchResults={searchResults?.hosts ?? []}
+              searchResultsTotal={searchResults?.total_hosts}
               targetedHosts={targetedHosts}
               setSearchText={onChangeSearchQuery}
               handleRowSelect={onHostSelect}

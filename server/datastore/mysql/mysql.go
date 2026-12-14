@@ -878,9 +878,16 @@ func (ds *Datastore) whereFilterHostsByTeams(filter fleet.TeamFilter, hostKey st
 		return "FALSE"
 	}
 
+	teamIDClause := func(teamID uint) string {
+		if teamID == 0 {
+			return fmt.Sprintf("%s.team_id IS NULL", hostKey)
+		}
+		return fmt.Sprintf("%s.team_id = %d", hostKey, teamID)
+	}
+
 	defaultAllowClause := "TRUE"
 	if filter.TeamID != nil {
-		defaultAllowClause = fmt.Sprintf("%s.team_id = %d", hostKey, *filter.TeamID)
+		defaultAllowClause = teamIDClause(*filter.TeamID)
 	}
 
 	if filter.User.GlobalRole != nil {
@@ -891,7 +898,7 @@ func (ds *Datastore) whereFilterHostsByTeams(filter fleet.TeamFilter, hostKey st
 			if filter.IncludeObserver {
 				if filter.ObserverTeamID != nil {
 					// Restrict global observer to only the specified team (e.g. the live query's own team).
-					return fmt.Sprintf("%s.team_id = %d", hostKey, *filter.ObserverTeamID)
+					return teamIDClause(*filter.ObserverTeamID)
 				}
 				return defaultAllowClause
 			}

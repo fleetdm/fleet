@@ -179,7 +179,12 @@ const SelectTargets = ({
     data: searchResults,
     isFetching: isFetchingSearchResults,
     error: errorSearchResults,
-  } = useQuery<ITargetsSearchResponse, Error, IHost[], ITargetsQueryKey[]>(
+  } = useQuery<
+    ITargetsSearchResponse,
+    Error,
+    ITargetsSearchResponse,
+    ITargetsQueryKey[]
+  >(
     [
       {
         scope: "targetsSearch", // TODO: shared scope?
@@ -199,7 +204,7 @@ const SelectTargets = ({
     },
     {
       ...DEFAULT_USE_QUERY_OPTIONS,
-      select: (data) => data.hosts,
+      select: (data) => data,
       enabled: !!debouncedSearchText,
       // Keeps the last results under the loading overlay while typing.
       keepPreviousData: true,
@@ -616,7 +621,8 @@ const SelectTargets = ({
         autofocus
         tableConfig={tableConfig}
         searchText={searchTextHosts}
-        searchResults={searchResults || []}
+        searchResults={searchResults?.hosts || []}
+        searchResultsTotal={searchResults?.total_hosts}
         isTargetsLoading={isFetchingSearchResults || isDebouncing}
         targetedHosts={targetedHosts}
         hasFetchError={!!errorSearchResults}

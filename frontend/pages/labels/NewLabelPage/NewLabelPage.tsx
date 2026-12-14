@@ -196,7 +196,12 @@ const NewLabelPage = ({
     isLoading: isLoadingTargetsSearchResults,
     isPreviousData: isPreviousTargetsSearchResults,
     isError: isErrorTargetsSearchResults,
-  } = useQuery<ITargetsSearchResponse, Error, IHost[], ITargetsQueryKey[]>(
+  } = useQuery<
+    ITargetsSearchResponse,
+    Error,
+    ITargetsSearchResponse,
+    ITargetsQueryKey[]
+  >(
     [
       {
         scope: "labels-targets-search",
@@ -213,7 +218,7 @@ const NewLabelPage = ({
     },
     {
       ...DEFAULT_USE_QUERY_OPTIONS,
-      select: (data) => data.hosts,
+      select: (data) => data,
       enabled: type === "manual" && !!targetsSearchQuery,
       // Keeps the last results under the loading overlay while typing.
       keepPreviousData: true,
@@ -611,7 +616,8 @@ const NewLabelPage = ({
               isDebouncingTargetsSearch
             }
             hasFetchError={isErrorTargetsSearchResults}
-            searchResults={targetsSearchResults ?? []}
+            searchResults={targetsSearchResults?.hosts ?? []}
+            searchResultsTotal={targetsSearchResults?.total_hosts}
             targetedHosts={targetedHosts}
             setSearchText={onChangeSearchQuery}
             handleRowSelect={onHostSelect}

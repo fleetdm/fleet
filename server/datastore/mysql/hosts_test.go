@@ -2523,6 +2523,11 @@ func testHostsSearch(t *testing.T, ds *Datastore) {
 
 	userAdmin := &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}
 	filter := fleet.TeamFilter{User: userAdmin}
+	assertSearchCount := func(filter fleet.TeamFilter, matchQuery string, want int) {
+		total, err := ds.CountSearchHosts(context.Background(), filter, matchQuery, false)
+		require.NoError(t, err)
+		assert.Equal(t, want, total)
+	}
 
 	// We once threw errors when the search query was empty. Verify that we
 	// don't error.
@@ -2620,12 +2625,24 @@ func testHostsSearch(t *testing.T, ds *Datastore) {
 	hosts, err = ds.SearchHosts(context.Background(), filter, "local", false)
 	require.NoError(t, err)
 	assert.Len(t, hosts, 0)
+	assertSearchCount(filter, "local", 0)
 
 	// observer included
 	filter.IncludeObserver = true
 	hosts, err = ds.SearchHosts(context.Background(), filter, "local", false)
 	require.NoError(t, err)
 	assert.Len(t, hosts, 3)
+	assertSearchCount(filter, "local", 3) // All fleets, including Unassigned.
+
+	// An Unassigned query is scoped by ObserverTeamID=0. Hosts in this fleet have
+	// a NULL team_id, so they must be included in both search and count results.
+	unassignedID := uint(0)
+	filter = fleet.TeamFilter{User: userObs, IncludeObserver: true, ObserverTeamID: &unassignedID}
+	hosts, err = ds.SearchHosts(context.Background(), filter, "local", false)
+	require.NoError(t, err)
+	require.Len(t, hosts, 1)
+	assert.Equal(t, h3.ID, hosts[0].ID)
+	assertSearchCount(filter, "local", 1)
 
 	userTeam1 := &fleet.User{Teams: []fleet.UserTeam{{Team: *team1, Role: fleet.RoleAdmin}}}
 	filter = fleet.TeamFilter{User: userTeam1}
@@ -2634,6 +2651,7 @@ func testHostsSearch(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, hosts, 1)
 	assert.Equal(t, hosts[0].ID, h1.ID)
+	assertSearchCount(filter, "local", 1)
 
 	userTeam2 := &fleet.User{Teams: []fleet.UserTeam{{Team: *team2, Role: fleet.RoleObserver}}}
 	filter = fleet.TeamFilter{User: userTeam2}
@@ -2642,6 +2660,7 @@ func testHostsSearch(t *testing.T, ds *Datastore) {
 	hosts, err = ds.SearchHosts(context.Background(), filter, "local", false)
 	require.NoError(t, err)
 	assert.Len(t, hosts, 0)
+	assertSearchCount(filter, "local", 0)
 
 	// observer included
 	filter.IncludeObserver = true
@@ -2649,6 +2668,7 @@ func testHostsSearch(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, hosts, 1)
 	assert.Equal(t, hosts[0].ID, h2.ID)
+	assertSearchCount(filter, "local", 1)
 
 	// specific team id
 	filter.TeamID = &team2.ID
@@ -2656,6 +2676,7 @@ func testHostsSearch(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, hosts, 1)
 	assert.Equal(t, hosts[0].ID, h2.ID)
+	assertSearchCount(filter, "local", 1)
 
 	// sorted by ids desc
 	filter = fleet.TeamFilter{User: userObs, IncludeObserver: true}
@@ -2734,6 +2755,7 @@ func testHostsSearch(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, hits, 1)
 	assert.Equal(t, accessibleHost.ID, hits[0].ID)
+	assertSearchCount(filter, "searchme", 1)
 }
 
 func testSearchHostsWildCards(t *testing.T, ds *Datastore) {
@@ -2896,6 +2918,9 @@ func testHostsSearchLimit(t *testing.T, ds *Datastore) {
 	hosts, err := ds.SearchHosts(ctx, filter, "foo", false)
 	require.NoError(t, err)
 	assert.Len(t, hosts, 10)
+	total, err := ds.CountSearchHosts(ctx, filter, "foo", false)
+	require.NoError(t, err)
+	assert.Equal(t, 15, total)
 
 	// Omitted hosts don't use up the limit: omitting the 10 newest returns the
 	// other 5. "foö" also takes the non-ASCII wildcard match, which must omit
@@ -2908,6 +2933,9 @@ func testHostsSearchLimit(t *testing.T, ds *Datastore) {
 	for _, query := range []string{"foo", "foö"} {
 		hosts, err = ds.SearchHosts(ctx, filter, query, false, omit...)
 		require.NoError(t, err)
+		total, err = ds.CountSearchHosts(ctx, filter, query, false, omit...)
+		require.NoError(t, err)
+		assert.Equal(t, 5, total, query)
 		got := make([]uint, 0, len(hosts))
 		for _, h := range hosts {
 			got = append(got, h.ID)
