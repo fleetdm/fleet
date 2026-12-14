@@ -41,7 +41,7 @@ It is [planned and ready](https://fleetdm.com/handbook/company/development-group
 - [ ] Other reference documentation changes: TODO <!-- Any other reference doc changes? Specify changes as a PR to reference docs release branch. Put "No changes" if there are no changes necessary. -->
 - [ ] First draft of test plan added
 - [ ] Once shipped, requester has been notified
-- [ ] Once shipped, dogfooding issue has been filed <!-- Dogfooding means Fleet uses the shipped feature to experience the design, not to catch bugs. During confirm and celebrate, dogfood it yourself if it takes 15 minutes or less. Otherwise, file a dogfood issue. -->
+- [ ] Once shipped, dogfooding issue has been filed <!-- During confirm and celebrate, dogfood it yourself if it takes 15 minutes or less. Otherwise, file a dogfood issue. -->
 
 ### Engineering
 - [ ] Test plan is finalized
