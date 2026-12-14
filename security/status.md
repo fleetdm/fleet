@@ -532,6 +532,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-07-01 13:33:33
 
+### [CVE-2026-54428](https://nvd.nist.gov/vuln/detail/CVE-2026-54428)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** CVE-2026-54428 is a denial-of-service in Apache HttpComponents Core HTTP/2 (httpcore5-h2) when processing oversized HPACK header blocks. The httpcore5-h2 jar is present in the fleetdm/fleetctl image only as part of Apple Transporter (itms), which fleetctl invokes as a client tool to upload macOS packages to Apple. No Java HTTP server runs in the image, and Transporter only connects to Apple endpoints over TLS, so an attacker cannot supply the HTTP/2 headers it processes.
+- **Products:** `fleetctl`,`pkg:maven/org.apache.httpcomponents.core5/httpcore5-h2`
+- **Justification:** `vulnerable_code_cannot_be_controlled_by_adversary`
+- **Timestamp:** 2026-12-14 10:34:35
+
 ### [CVE-2026-54399](https://nvd.nist.gov/vuln/detail/CVE-2026-54399)
 - **Author:** @lucasmrod
 - **Status:** `not_affected`
@@ -841,6 +849,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Action statement:** `No action statement provided`
 - **Timestamp:** 2025-12-10 19:26:35
 
+### [CVE-2025-52999](https://nvd.nist.gov/vuln/detail/CVE-2025-52999)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** Only affects Java/JVM services that parse deeply nested attacker-controlled JSON with Jackson. jackson-core is bundled by Apple Transporter (itms), a local CLI upload tool included for macOS package notarization (fleetctl notarizes with rcodesign), which never parses untrusted JSON.
+- **Products:** `fleetctl`,`pkg:maven/com.fasterxml.jackson.core/jackson-core`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-14 10:34:35
+
 ### [CVE-2025-49796](https://nvd.nist.gov/vuln/detail/CVE-2025-49796)
 - **Author:** @sgress454
 - **Status:** `not_affected`
@@ -944,6 +960,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Products:** `fleetctl`,`pkg:golang/github.com/goreleaser/nfpm/v2`
 - **Justification:** `vulnerable_code_cannot_be_controlled_by_adversary`
 - **Timestamp:** 2025-04-09 10:26:02
+
+### [CVE-2022-42003](https://nvd.nist.gov/vuln/detail/CVE-2022-42003)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** Only affects Java/JVM services that deserialize attacker-controlled JSON with the non-default UNWRAP_SINGLE_VALUE_ARRAYS feature enabled. jackson-databind is bundled by Apple Transporter (itms), a local CLI upload tool included for macOS package notarization (fleetctl notarizes with rcodesign), which never parses untrusted JSON.
+- **Products:** `fleetctl`,`pkg:maven/com.fasterxml.jackson.core/jackson-databind`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-14 10:34:35
 
 ### [CVE-2019-10202](https://nvd.nist.gov/vuln/detail/CVE-2019-10202)
 - **Author:** @lucasmrod
