@@ -29,7 +29,7 @@ FLEET_MDM_ENABLE_CUSTOM_DISK_ENCRYPTION=true
 
 See the [server configuration reference](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-enable-custom-disk-encryption) for more on applying server configuration changes.
 
-> **Warning:** Custom disk encryption configuration profiles can conflict with the profiles Fleet manages when [Fleet's disk encryption enforcement](https://fleetdm.com/guides/enforce-disk-encryption) is also turned on for the same hosts. Test your profile on a team with Fleet's disk encryption enforcement turned off before rolling it out more broadly.
+> **Warning:** Custom disk encryption configuration profiles can conflict with the profiles Fleet manages when [Fleet's disk encryption enforcement](https://fleetdm.com/guides/enforce-disk-encryption) is also turned on for the same hosts. Test your profile on a fleet with Fleet's disk encryption enforcement turned off before rolling it out more broadly.
 
 ## Upload a custom FileVault profile
 
