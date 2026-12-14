@@ -11,8 +11,15 @@ import (
 // Relay registers this server with the relay on fleetdm.com. Customer IDs include the
 // leading "C". serverURL is this server's current URL, which fleetdm.com calls back.
 type Relay interface {
-	// Register replaces the secret when called again from the same server.
-	Register(ctx context.Context, serverURL, customerID string) (*Registration, error)
+	// StartConnection creates a pending connection for the customer and returns its
+	// secret and the nonce the proof must carry.
+	StartConnection(ctx context.Context, serverURL, customerID string) (*Connection, error)
+	// FinishConnection presents the signed proof for the pending connection of secret.
+	// fleetdm.com accepts one attempt per pending connection.
+	FinishConnection(ctx context.Context, serverURL, customerID, secret, assertion string) error
+	// ConnectionStatus returns a fleet.IsNotFound error when fleetdm.com has neither a
+	// pending connection nor a registration with secret.
+	ConnectionStatus(ctx context.Context, serverURL, secret string) (ConnectionState, error)
 	// Deregister returns a fleet.IsNotFound error when there's no matching registration.
 	Deregister(ctx context.Context, serverURL, customerID, secret string) error
 	// SignInURL is fleetdm.com's sign-in page for an iOS or iPadOS host, which carries

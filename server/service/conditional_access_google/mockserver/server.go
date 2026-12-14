@@ -290,12 +290,14 @@ func failToken(w http.ResponseWriter, _ bool) {
 	writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "temporarily_unavailable", "error_description": "simulated server error"})
 }
 
+// failRelay answers without an error code, as fleetdm.com does when it fails before it
+// gets to answer: a code would read as the relay's verdict on the connection.
 func failRelay(w http.ResponseWriter, rateLimited bool) {
 	if rateLimited {
-		relayError(w, http.StatusTooManyRequests, "rate_limited")
+		http.Error(w, "simulated rate limit", http.StatusTooManyRequests)
 		return
 	}
-	relayError(w, http.StatusInternalServerError, "server_error")
+	http.Error(w, "simulated server error", http.StatusInternalServerError)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
