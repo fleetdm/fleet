@@ -216,11 +216,17 @@ describe("Device User Page", () => {
       return user;
     };
 
-    const setupFailedWindowsSignInScreen = (
-      mdm: Partial<IDUPDetails["global_config"]["mdm"]>
-    ) => {
+    const setupFailedInstall = ({
+      platform,
+      mdm,
+      signInScreen,
+    }: {
+      platform: HostPlatform;
+      mdm: Partial<IDUPDetails["global_config"]["mdm"]>;
+      signInScreen: boolean;
+    }) => {
       const host = createMockHost() as IHostDevice;
-      host.platform = "windows";
+      host.platform = platform;
 
       return setupTest(
         {
@@ -253,7 +259,11 @@ describe("Device User Page", () => {
             scripts: [],
           },
         },
-        { query: { setup_only: "1", sign_in_screen: "1" } }
+        {
+          query: signInScreen
+            ? { setup_only: "1", sign_in_screen: "1" }
+            : { setup_only: "1" },
+        }
       );
     };
 
@@ -564,29 +574,67 @@ describe("Device User Page", () => {
 
       expect(screen.queryByText(REGULAR_DUP_MATCHER)).toBeNull();
     });
-    it("renders the failure page on a Windows host's sign-in screen if software failed and windows_require_all_software is true", async () => {
-      await setupFailedWindowsSignInScreen({
-        windows_require_all_software: true,
-      });
+    it.each([
+      {
+        platform: "windows" as HostPlatform,
+        mdm: { windows_require_all_software: true },
+        signInScreen: true,
+        title: SETUP_FAILED_MATCHER,
+        shows: /Please contact your IT admin/i,
+        hides: /Restart your device/i,
+      },
+      {
+        platform: "windows" as HostPlatform,
+        mdm: { windows_require_all_software: true },
+        signInScreen: false,
+        title: SETUP_FAILED_MATCHER,
+        shows: /Restart your device/i,
+        hides: CONFIG_COMPLETE_MATCHER,
+      },
+      {
+        platform: "windows" as HostPlatform,
+        mdm: { macos_require_all_software: true },
+        signInScreen: true,
+        title: CONFIG_COMPLETE_MATCHER,
+        shows: /successfully configured/i,
+        hides: SETUP_FAILED_MATCHER,
+      },
+      {
+        platform: "darwin" as HostPlatform,
+        mdm: { windows_require_all_software: true },
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        shows: /successfully configured/i,
+        hides: SETUP_FAILED_MATCHER,
+      },
+      {
+        platform: "darwin" as HostPlatform,
+        mdm: { macos_require_all_software: true },
+        signInScreen: true,
+        title: SETUP_FAILED_MATCHER,
+        shows: /Restart your device/i,
+        hides: CONFIG_COMPLETE_MATCHER,
+      },
+      {
+        platform: "ubuntu" as HostPlatform,
+        mdm: { windows_require_all_software: true },
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        shows: /successfully configured/i,
+        hides: SETUP_FAILED_MATCHER,
+      },
+    ])(
+      "renders $title for a failed install on $platform with $mdm, sign-in screen $signInScreen",
+      async ({ platform, mdm, signInScreen, title, shows, hides }) => {
+        await setupFailedInstall({ platform, mdm, signInScreen });
 
-      await waitFor(() => {
-        expect(screen.getByText(SETUP_FAILED_MATCHER)).toBeInTheDocument();
-      });
-      expect(
-        screen.getByText(/Please contact your IT admin/i)
-      ).toBeInTheDocument();
-      expect(screen.queryByText(/Restart your device/i)).toBeNull();
-    });
-    it("renders configuration complete on a Windows host if software failed and only macos_require_all_software is true", async () => {
-      await setupFailedWindowsSignInScreen({
-        macos_require_all_software: true,
-      });
-
-      await waitFor(() => {
-        expect(screen.getByText(CONFIG_COMPLETE_MATCHER)).toBeInTheDocument();
-      });
-      expect(screen.queryByText(SETUP_FAILED_MATCHER)).toBeNull();
-    });
+        await waitFor(() => {
+          expect(screen.getByText(title)).toBeInTheDocument();
+        });
+        expect(screen.getByText(shows)).toBeInTheDocument();
+        expect(screen.queryByText(hides)).toBeNull();
+      }
+    );
   });
 
   describe("issues count", () => {

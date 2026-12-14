@@ -53,6 +53,7 @@ const SettingUpYourDevice = ({
     !!setupSteps &&
     !hasRemainingSetupSteps(setupSteps) &&
     hasCancelledSoftwareInstall(setupSteps);
+  const setupFailed = !!failedSoftware || setupDidNotFinish;
   if (setupDidNotFinish) {
     title = "Device setup failed";
     message = (
@@ -124,10 +125,9 @@ const SettingUpYourDevice = ({
       <Card paddingSize="xlarge">
         <div className={`${baseClass}__header`}>
           <h2>{title}</h2>
-          {!failedSoftware &&
-            !setupDidNotFinish &&
-            toggleInfoModal &&
-            platform !== "darwin" && <InfoButton onClick={toggleInfoModal} />}
+          {!setupFailed && toggleInfoModal && platform !== "darwin" && (
+            <InfoButton onClick={toggleInfoModal} />
+          )}
         </div>
         {message}
         {!setupSteps && <Spinner delay={0} verticalPadding="small" />}
