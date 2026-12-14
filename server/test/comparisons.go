@@ -17,13 +17,13 @@ type TestingT interface {
 }
 
 // ElementsMatchSkipID asserts that the elements match, skipping any field with
-// name "ID".
+// a name ending in "ID", and the generated FirstSeenAt timestamp.
 func ElementsMatchSkipID(t TestingT, listA, listB interface{}, msgAndArgs ...interface{}) (ok bool) {
 	t.Helper()
 
 	opt := cmp.FilterPath(func(p cmp.Path) bool {
 		for _, ps := range p {
-			if ps, ok := ps.(cmp.StructField); ok && strings.HasSuffix(ps.Name(), "ID") {
+			if ps, ok := ps.(cmp.StructField); ok && (strings.HasSuffix(ps.Name(), "ID") || ps.Name() == "FirstSeenAt") {
 				return true
 			}
 		}
@@ -33,14 +33,14 @@ func ElementsMatchSkipID(t TestingT, listA, listB interface{}, msgAndArgs ...int
 }
 
 // ElementsMatchSkipIDAndHostCount asserts that the elements match, skipping any field with
-// name "ID" or "HostCount".
+// name "ID", "HostCount", "TitleID" or "FirstSeenAt".
 func ElementsMatchSkipIDAndHostCount(t TestingT, listA, listB interface{}, msgAndArgs ...interface{}) (ok bool) {
 	t.Helper()
 
 	opt := cmp.FilterPath(func(p cmp.Path) bool {
 		for _, ps := range p {
 			// We don't need the TitleID in most cases, only used for software title display names functionality.
-			if ps, ok := ps.(cmp.StructField); ok && (ps.Name() == "ID" || ps.Name() == "HostCount" || ps.Name() == "TitleID") {
+			if ps, ok := ps.(cmp.StructField); ok && (ps.Name() == "ID" || ps.Name() == "HostCount" || ps.Name() == "TitleID" || ps.Name() == "FirstSeenAt") {
 				return true
 			}
 		}

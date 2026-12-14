@@ -1351,3 +1351,78 @@ func (s *integrationTestSuite) TestAIToolFieldOmittedOnFree() {
 	require.Len(t, hostsBody.Hosts, 1)
 	require.NotContains(t, string(hostsBody.Hosts[0]), `"ai_tool"`)
 }
+
+func (s *integrationTestSuite) TestHostSoftwareInstalledAt() {
+	t := s.T()
+	ctx := t.Context()
+
+	host := s.createHosts(t, "darwin")[0]
+	_, err := s.ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+		{Name: "InstalledAtSeen", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.installedatseen"},
+		{Name: "InstalledAtUnknown", Version: "1.0", Source: "homebrew_packages"},
+	})
+	require.NoError(t, err)
+	seen := time.Date(2026, 3, 10, 17, 41, 9, 0, time.UTC)
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `
+			UPDATE host_software hs JOIN software s ON s.id = hs.software_id
+			SET hs.first_seen_at = IF(s.name = 'InstalledAtSeen', ?, NULL) WHERE hs.host_id = ?`, seen, host.ID)
+		return err
+	})
+	require.NoError(t, s.ds.SyncHostsSoftware(ctx, time.Now()))
+	require.NoError(t, s.ds.SyncHostsSoftwareTitles(ctx, time.Now()))
+	token := "installed_at_token"
+	createDeviceTokenForHost(t, s.ds, host.ID, token)
+
+	get := func(path string, params ...string) any {
+		var body any
+		res := s.Do("GET", path, nil, http.StatusOK, params...)
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&body))
+		require.NoError(t, res.Body.Close())
+		return body
+	}
+	getDevice := func(path string) any {
+		var body any
+		res := s.DoRawNoAuth("GET", path, nil, http.StatusOK)
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&body))
+		require.NoError(t, res.Body.Close())
+		return body
+	}
+	installedAtByName := func(items any) map[string]any {
+		got := make(map[string]any)
+		for _, item := range items.([]any) {
+			obj := item.(map[string]any)
+			if versions, ok := obj["installed_versions"].([]any); ok {
+				require.Len(t, versions, 1)
+				obj["installed_at"] = versions[0].(map[string]any)["installed_at"]
+			}
+			got[obj["name"].(string)] = obj["installed_at"]
+		}
+		return got
+	}
+
+	want := map[string]any{"InstalledAtSeen": "2026-03-10T17:41:09Z", "InstalledAtUnknown": ""}
+	hostSoftware := func(body any) any { return body.(map[string]any)["software"] }
+	hostDetail := func(body any) any { return body.(map[string]any)["host"].(map[string]any)["software"] }
+
+	require.Equal(t, want, installedAtByName(hostSoftware(get(fmt.Sprintf("/api/latest/fleet/hosts/%d/software", host.ID)))))
+	require.Equal(t, want, installedAtByName(hostSoftware(getDevice("/api/latest/fleet/device/"+token+"/software"))))
+	require.Equal(t, want, installedAtByName(hostDetail(get(fmt.Sprintf("/api/latest/fleet/hosts/%d", host.ID)))))
+	require.Equal(t, want, installedAtByName(hostDetail(getDevice("/api/latest/fleet/device/"+token))))
+
+	for _, populate := range []string{"true", "without_vulnerability_details"} {
+		hosts := get("/api/latest/fleet/hosts", "populate_software", populate).(map[string]any)["hosts"].([]any)
+		var found bool
+		for _, h := range hosts {
+			if uint(h.(map[string]any)["id"].(float64)) == host.ID {
+				found = true
+				require.Equal(t, want, installedAtByName(h.(map[string]any)["software"]), populate)
+			}
+		}
+		require.True(t, found, populate)
+	}
+
+	// Software endpoints aren't scoped to a host, so they have no install time.
+	versions := get("/api/latest/fleet/software/versions", "query", "installedat").(map[string]any)["software"]
+	require.Equal(t, map[string]any{"InstalledAtSeen": nil, "InstalledAtUnknown": nil}, installedAtByName(versions))
+}

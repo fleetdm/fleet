@@ -380,6 +380,7 @@ func TestHostSoftwareEntryMarshalJSON(t *testing.T) {
 		"vulnerabilities": [],
 		"hosts_count": 5,
 		"application_id": "com.test.app",
+		"installed_at": "",
 		"installed_paths": ["/usr/local/bin/test", "/opt/test"],
 		"signature_information": [
 			{
@@ -629,6 +630,45 @@ func TestHostSoftwareInstalledVersionMarshalJSONLastOpenedAt(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHostSoftwareInstalledAtJSON(t *testing.T) {
+	seen := time.Date(2026, 3, 10, 17, 41, 9, 0, time.UTC)
+
+	marshal := func(v any) map[string]any {
+		data, err := json.Marshal(v)
+		require.NoError(t, err)
+		var m map[string]any
+		require.NoError(t, json.Unmarshal(data, &m))
+		return m
+	}
+
+	// installed_at is on every source, as "" when Fleet doesn't know, never null.
+	for _, firstSeenAt := range []*time.Time{&seen, nil} {
+		want := ""
+		if firstSeenAt != nil {
+			want = "2026-03-10T17:41:09Z"
+		}
+
+		entry := HostSoftwareEntry{Name: "ext", Source: "chrome_extensions", FirstSeenAt: firstSeenAt}
+		assert.Equal(t, want, marshal(&entry)["installed_at"])
+		var gotEntry HostSoftwareEntry
+		data, err := json.Marshal(&entry)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(data, &gotEntry))
+		assert.Equal(t, firstSeenAt, gotEntry.FirstSeenAt)
+
+		version := HostSoftwareInstalledVersion{Version: "1.0", Source: "python_packages", FirstSeenAt: firstSeenAt}
+		assert.Equal(t, want, marshal(&version)["installed_at"])
+		var gotVersion HostSoftwareInstalledVersion
+		data, err = json.Marshal(&version)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(data, &gotVersion))
+		assert.Equal(t, firstSeenAt, gotVersion.FirstSeenAt)
+	}
+
+	// Software outside a host's inventory has no install time.
+	assert.NotContains(t, marshal(&Software{Name: "app", Source: "apps", FirstSeenAt: &seen}), "installed_at")
 }
 
 func TestSoftwareUnmarshalJSON(t *testing.T) {

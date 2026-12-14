@@ -1729,9 +1729,10 @@ CREATE TABLE `host_software` (
   `host_id` int unsigned NOT NULL,
   `software_id` bigint unsigned NOT NULL,
   `last_opened_at` timestamp NULL DEFAULT NULL,
+  `first_seen_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`host_id`,`software_id`),
   KEY `idx_host_software_software_id` (`software_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;

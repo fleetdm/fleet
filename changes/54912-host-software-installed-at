@@ -1,0 +1,1 @@
+- Added `installed_at` to each software item on a host in the host software API responses: when Fleet first saw that version of the software on the host. It is an empty string for software that was already in inventory before upgrading.
