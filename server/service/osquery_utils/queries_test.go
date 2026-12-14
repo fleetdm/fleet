@@ -759,7 +759,7 @@ func TestGetDetailQueries(t *testing.T) {
 	queriesWithUsersAndSoftware := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, &fleet.Features{EnableHostUsers: true, EnableSoftwareInventory: true}, nil)
 	qs = baseQueries
 	qs = append(qs, "users", "users_chrome", "software_macos", "software_linux", "software_windows", "software_vscode_extensions", "software_jetbrains_plugins", "software_adobe_plugins", "software_linux_fleetd_pacman", "software_linux_fleetd_nix",
-		"software_chrome", "software_python_packages", "software_python_packages_with_users_dir", "scheduled_query_stats", "software_macos_firefox", "software_macos_codesign", "software_macos_executable_sha256", "software_macos_homebrew_executable_sha256", "software_windows_last_opened_at", "software_deb_last_opened_at", "software_rpm_last_opened_at", "software_windows_acrobat_dc", "software_go_binaries", "software_windows_program_files_scan")
+		"software_chrome", "software_python_packages", "software_python_packages_with_users_dir", "scheduled_query_stats", "software_macos_firefox", "software_macos_codesign", "software_macos_executable_sha256", "software_macos_homebrew_executable_sha256", "software_windows_last_opened_at", "software_deb_python_metadata", "software_deb_last_opened_at", "software_rpm_last_opened_at", "software_windows_acrobat_dc", "software_go_binaries", "software_windows_program_files_scan")
 	require.Len(t, queriesWithUsersAndSoftware, len(qs))
 	sortedKeysCompare(t, queriesWithUsersAndSoftware, qs)
 
@@ -5539,6 +5539,43 @@ func TestBitlockerStartupPolicyRelaxDirectIngest(t *testing.T) {
 			require.Equal(t, tt.wantCmd, cmdInserted)
 		})
 	}
+}
+
+func TestSoftwareDebPythonMetadata(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+
+	_, err = db.Exec(`
+		CREATE TABLE deb_packages (name TEXT, arch TEXT, status TEXT);
+		CREATE TABLE deb_package_files (package TEXT, path TEXT);
+		INSERT INTO deb_packages VALUES
+			('python3-jwt', 'all', 'install ok installed'),
+			('python3-example', 'amd64', 'install ok installed');
+		INSERT INTO deb_package_files VALUES
+			('python3-jwt', '/usr/lib/python3/dist-packages/PyJWT.dist-info/METADATA'),
+			('python3-example:amd64', '/usr/lib/python3/dist-packages/example.egg-info/PKG-INFO'),
+			('python3-example:arm64', '/other/example.egg-info/PKG-INFO'),
+			('python3-example:amd64', '/usr/share/doc/python3-example/copyright');
+	`)
+	require.NoError(t, err)
+
+	rows, err := db.Query(softwareDebPythonMetadata.Query)
+	require.NoError(t, err)
+	defer rows.Close()
+
+	type owner struct{ name, path string }
+	var got []owner
+	for rows.Next() {
+		var o owner
+		require.NoError(t, rows.Scan(&o.name, &o.path))
+		got = append(got, o)
+	}
+	require.NoError(t, rows.Err())
+	require.ElementsMatch(t, []owner{
+		{"python3-jwt", "/usr/lib/python3/dist-packages/PyJWT.dist-info/METADATA"},
+		{"python3-example", "/usr/lib/python3/dist-packages/example.egg-info/PKG-INFO"},
+	}, got)
 }
 
 func TestDebLastOpenedAt(t *testing.T) {

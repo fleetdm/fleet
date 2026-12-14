@@ -2050,6 +2050,7 @@ func verifyDiscovery(t *testing.T, queries, discovery map[string]string) {
 		hostDetailQueryPrefix + "software_macos_homebrew_executable_sha256": {},
 		hostDetailQueryPrefix + "software_rpm_last_opened_at":               {},
 		hostDetailQueryPrefix + "software_deb_last_opened_at":               {},
+		hostDetailQueryPrefix + "software_deb_python_metadata":              {},
 		hostDetailQueryPrefix + "disk_space_darwin":                         {},
 		hostDetailQueryPrefix + "disk_space_darwin_legacy":                  {},
 		hostDetailQueryPrefix + "certificates_windows":                      {},
@@ -6148,7 +6149,7 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 						"version": "22.4.0-4",
 						"source":  "python_packages",
 					},
-					// known issue below: names don't match so we don't deduplicate
+					// Without metadata ownership, the legacy name match misses Attrs.
 					{
 						"name":    "python3-attr", // osquery source column is python-attrs
 						"version": "22.2.0-1",
@@ -6671,6 +6672,81 @@ func TestPythonPackageFilterDuplicateUserDirs(t *testing.T) {
 		for _, row := range results[swLinux] {
 			require.Equal(t, "python3-flask", row["name"], "all duplicates should be renamed")
 		}
+	})
+}
+
+func TestDebPythonMetadataOwnership(t *testing.T) {
+	const (
+		linux         = hostDetailQueryPrefix + "software_linux"
+		owners        = hostDetailQueryPrefix + "software_deb_python_metadata"
+		systemJWT     = "/usr/lib/python3/dist-packages/PyJWT-2.7.0.dist-info"
+		venvJWT       = "/opt/venv/lib/python3.12/site-packages/PyJWT-2.7.0.dist-info"
+		systemTwisted = "/usr/lib/python3/dist-packages/Twisted.egg-info"
+		userTwisted   = "/home/test/.local/lib/python3.12/site-packages/Twisted.egg-info"
+	)
+
+	for _, platform := range []string{"debian", "ubuntu"} {
+		t.Run(platform, func(t *testing.T) {
+			debJWT := map[string]string{"source": "deb_packages", "name": "python3-jwt", "version": "2.7.0-1ubuntu0.6"}
+			debTwisted := map[string]string{"source": "deb_packages", "name": "python3-twisted"}
+			python := func(name, path string) map[string]string {
+				return map[string]string{"source": "python_packages", "name": name, "installed_path": path}
+			}
+			results := fleet.OsqueryDistributedQueryResults{
+				linux: {debJWT, debTwisted},
+				hostDetailQueryPrefix + "software_python_packages_with_users_dir": {
+					python("PyJWT", systemJWT), python("PyJWT", systemJWT), python("PyJWT", venvJWT),
+					python("Twisted", systemTwisted), python("Twisted", userTwisted), python("Other", "/other.dist-info"),
+				},
+				owners: {
+					{"package": "python3-jwt", "path": systemJWT + "/METADATA"},
+					{"package": "python3-twisted", "path": systemTwisted + "/PKG-INFO"},
+					{"package": "absent-from-inventory", "path": "/other.dist-info/METADATA"},
+				},
+			}
+			statuses := map[string]fleet.OsqueryStatus{
+				linux:  fleet.StatusOK,
+				owners: fleet.StatusOK,
+				hostDetailQueryPrefix + "software_python_packages_with_users_dir": fleet.StatusOK,
+			}
+			preProcessSoftwareResults(t.Context(), &fleet.Host{Platform: platform}, results, statuses, nil, nil, slog.New(slog.DiscardHandler))
+			require.Equal(t, fleet.OsqueryDistributedQueryResults{
+				linux: {
+					debJWT, debTwisted,
+					python("python3-pyjwt", venvJWT),
+					python("python3-twisted", userTwisted),
+					python("python3-other", "/other.dist-info"),
+				},
+			}, results)
+		})
+	}
+
+	t.Run("successful empty ownership result keeps independent copy", func(t *testing.T) {
+		results := fleet.OsqueryDistributedQueryResults{
+			linux: {
+				{"source": "deb_packages", "name": "python3-twisted"},
+				{"source": "python_packages", "name": "Twisted", "installed_path": userTwisted},
+			},
+		}
+		statuses := map[string]fleet.OsqueryStatus{linux: fleet.StatusOK, owners: fleet.StatusOK}
+		pythonPackageFilter("ubuntu", results, statuses)
+		require.Len(t, results[linux], 2)
+		require.Equal(t, userTwisted, results[linux][1]["installed_path"])
+	})
+
+	t.Run("failed ownership query ignores partial results", func(t *testing.T) {
+		results := fleet.OsqueryDistributedQueryResults{
+			linux: {
+				{"source": "deb_packages", "name": "python3-jwt"},
+				{"source": "python_packages", "name": "PyJWT", "installed_path": systemJWT},
+			},
+			owners: {{"package": "python3-jwt", "path": systemJWT + "/METADATA"}},
+		}
+		statuses := map[string]fleet.OsqueryStatus{linux: fleet.StatusOK, owners: 1}
+		pythonPackageFilter("ubuntu", results, statuses)
+		require.NotContains(t, results, owners)
+		require.Len(t, results[linux], 2)
+		require.Equal(t, "python3-pyjwt", results[linux][1]["name"])
 	})
 }
 
