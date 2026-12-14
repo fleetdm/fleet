@@ -641,6 +641,7 @@ describe("Device User Page", () => {
         expect(screen.queryByText(hides)).toBeNull();
       }
     );
+
     it.each([
       {
         signInScreen: true,
@@ -669,6 +670,49 @@ describe("Device User Page", () => {
         expect(screen.queryByText(hides)).toBeNull();
       }
     );
+
+    describe("on the Windows sign-in screen", () => {
+      beforeEach(() => {
+        // Fake from before the render, since the setup status poll is scheduled on first load.
+        jest.useFakeTimers({ doNotFake: ["Date"] });
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it("keeps checking after the steps finish until zero-touch setup ends", async () => {
+        await setupInstall({
+          platform: "windows",
+          mdm: { windows_require_all_software: true },
+          signInScreen: true,
+          stepStatus: "success",
+          zeroTouchStatus: "setting_up",
+        });
+        await waitFor(() => {
+          expect(screen.getByText(CONFIG_COMPLETE_MATCHER)).toBeInTheDocument();
+        });
+
+        mockServer.use(
+          deviceSetupExperienceHandler({
+            setup_experience_results: {
+              software: [
+                { type: "software_install", name: "step 1", status: "success" },
+              ],
+              scripts: [],
+              zero_touch_status: "failed",
+            },
+          })
+        );
+        act(() => {
+          jest.advanceTimersByTime(5000);
+        });
+
+        await waitFor(() => {
+          expect(screen.getByText(SETUP_FAILED_MATCHER)).toBeInTheDocument();
+        });
+      });
+    });
   });
 
   describe("issues count", () => {
