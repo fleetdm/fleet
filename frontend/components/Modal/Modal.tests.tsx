@@ -530,28 +530,28 @@ describe("Modal", () => {
       ).toBeInTheDocument();
     });
 
-    it("focuses the first focusable element on open", () => {
+    it("focuses the dialog container on open so Enter stays with onEnter", () => {
       render(
         <Modal title="Focus" onExit={noop}>
           <input type="text" aria-label="first-input" />
         </Modal>
       );
 
-      // Close button in the header is the first focusable in DOM order.
-      expect(screen.getByTestId("close-icon").closest("button")).toHaveFocus();
+      // Landing on the Close button would let native Enter activation close
+      // the dialog before the document-level onEnter listener could run.
+      expect(screen.getByRole("dialog", { name: "Focus" })).toHaveFocus();
     });
 
-    it("gives the header Close button an accessible name", () => {
+    it("gives the header Close button an accessible name for SR users", () => {
       render(
         <Modal title="Focus" onExit={noop}>
           <input type="text" aria-label="first-input" />
         </Modal>
       );
 
-      // Screen readers announce the initially focused control by this name.
       expect(
         screen.getByRole("button", { name: "Close dialog" })
-      ).toHaveFocus();
+      ).toBeInTheDocument();
     });
 
     it("restores focus to the trigger element when the modal unmounts", () => {
@@ -738,10 +738,7 @@ describe("Modal", () => {
 
       fireEvent.click(screen.getByText("open-second"));
 
-      const secondCloseButton = screen
-        .getAllByTestId("close-icon")[1]
-        .closest("button");
-      expect(secondCloseButton).toHaveFocus();
+      expect(screen.getByRole("dialog", { name: "Second" })).toHaveFocus();
     });
 
     it("yields Tab handling to a higher modal dialog above it", () => {

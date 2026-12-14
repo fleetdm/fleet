@@ -225,17 +225,19 @@ const Modal = ({
 
   // Initial focus: skipped while hidden (ScriptModalGroup mounts multiple
   // dialogs at once); re-applied when a hidden dialog becomes visible. Yields
-  // to any descendant that has already autofocused itself.
+  // to any descendant that has already autofocused itself (InputField,
+  // Button autofocus, isContentDisabled close button).
   useEffect(() => {
     if (isHidden) return;
     const container = containerRef.current;
     if (!container) return;
-    // Preserves a close button that autofocused itself (isContentDisabled)
-    // and any child autofocus. Covers plain-text content under
-    // isContentDisabled + disableClosingModal, where no close button exists.
     if (container.contains(document.activeElement)) return;
-    const focusables = getFocusable(container);
-    (focusables[0] ?? container).focus();
+    // Focus the dialog container itself (tabIndex=-1). SR announces the
+    // dialog via aria-labelledby. Keeps the document-level onEnter listener
+    // in charge of Enter: landing on an interactive child would let native
+    // Enter activation beat onEnter and, for the header Close button, close
+    // the dialog instead of running the caller's CTA.
+    container.focus();
   }, [isHidden, isContentDisabled]);
 
   useEffect(() => {

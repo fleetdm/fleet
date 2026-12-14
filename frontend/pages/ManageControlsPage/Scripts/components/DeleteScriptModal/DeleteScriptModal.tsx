@@ -71,7 +71,6 @@ const DeleteScriptModal = ({
             variant="alert"
             className="delete-loading"
             isLoading={isDeleting}
-            autofocus
           >
             Delete
           </Button>
