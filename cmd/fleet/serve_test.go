@@ -1572,6 +1572,8 @@ func TestGetTLSConfigNegotiatesHybridPQ(t *testing.T) {
 		t.Run(profile, func(t *testing.T) {
 			// Clients that offer the hybrid group get it.
 			require.Equal(t, tls.X25519MLKEM768, negotiatedCurve(t, getTLSConfig(profile), nil))
+			// CNSA 2.0 clients get SecP384r1MLKEM1024.
+			require.Equal(t, tls.SecP384r1MLKEM1024, negotiatedCurve(t, getTLSConfig(profile), []tls.CurveID{tls.SecP384r1MLKEM1024}))
 			// Classical-only clients still connect.
 			require.Equal(t, tls.X25519, negotiatedCurve(t, getTLSConfig(profile), []tls.CurveID{tls.X25519}))
 			require.Equal(t, tls.CurveP256, negotiatedCurve(t, getTLSConfig(profile), []tls.CurveID{tls.CurveP256}))
@@ -1618,7 +1620,7 @@ func negotiatedCurve(t *testing.T, serverCfg *tls.Config, clientCurves []tls.Cur
 
 func TestGetTLSConfig(t *testing.T) {
 	t.Parallel()
-	expectedCurves := []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256, tls.CurveP384}
+	expectedCurves := []tls.CurveID{tls.X25519MLKEM768, tls.SecP384r1MLKEM1024, tls.X25519, tls.CurveP256, tls.CurveP384}
 
 	t.Run("modern", func(t *testing.T) {
 		cfg := getTLSConfig(config.TLSProfileModern)
