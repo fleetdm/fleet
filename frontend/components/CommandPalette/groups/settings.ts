@@ -67,6 +67,18 @@ const buildSettingsItems = (ctx: ICommandPaletteContext): ICommandItem[] => {
           ],
         },
         {
+          id: "settings-org-ai-and-mcp",
+          label: "AI and MCP",
+          path: paths.ADMIN_ORGANIZATION_AI_AND_MCP,
+          keywords: [
+            "generative ai",
+            "generative ai features",
+            "mcp server",
+            "ai models",
+            "llm",
+          ],
+        },
+        {
           id: "settings-org-advanced",
           label: "Advanced",
           path: paths.ADMIN_ORGANIZATION_ADVANCED,
@@ -80,7 +92,6 @@ const buildSettingsItems = (ctx: ICommandPaletteContext): ICommandItem[] => {
             "verify ssl certs",
             "starttls",
             "host expiry",
-            "generative ai features",
             "hardware attestation",
           ],
         },

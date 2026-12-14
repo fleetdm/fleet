@@ -4,6 +4,7 @@ import { ISideNavItem } from "../components/SideNav/SideNav";
 
 import Advanced from "./cards/Advanced";
 import Agents from "./cards/Agents";
+import AiAndMcp from "./cards/AiAndMcp";
 import { IAppConfigFormProps } from "./cards/constants";
 import FleetDesktop from "./cards/FleetDesktop";
 import Info from "./cards/Info";
@@ -48,6 +49,12 @@ const ORG_SETTINGS_NAV_ITEMS: ISideNavItem<IAppConfigFormProps>[] = [
     path: PATHS.ADMIN_ORGANIZATION_FLEET_DESKTOP,
     // isPremium: true,
     Card: FleetDesktop,
+  },
+  {
+    title: "AI and MCP",
+    urlSection: "ai-and-mcp",
+    path: PATHS.ADMIN_ORGANIZATION_AI_AND_MCP,
+    Card: AiAndMcp,
   },
   {
     title: "Advanced",
