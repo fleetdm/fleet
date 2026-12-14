@@ -743,6 +743,32 @@ func TestServiceNowRetries(t *testing.T) {
 		})
 	}
 
+	for _, tc := range []struct {
+		name         string
+		retryAfter   string
+		wantRequests int
+	}{
+		{"at the longest wait", "30", 2},
+		{"past the longest wait", "31", 1},
+		{"until the hourly limit resets", "3600", 1},
+	} {
+		t.Run("Retry-After "+tc.name, func(t *testing.T) {
+			for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+				client, fake := newServiceNowFake(t, serviceNowReplies(serviceNowReply{status: status, retryAfter: tc.retryAfter}, oneRow))
+
+				_, err := client.Query(t.Context(), "cmdb_ci_computer", "", "sys_id")
+
+				if tc.wantRequests == 1 {
+					requireServiceNowStatus(t, err, status)
+				} else {
+					require.NoError(t, err)
+				}
+				assert.Len(t, fake.recorded(), tc.wantRequests)
+				assert.Len(t, fake.waits, tc.wantRequests-1)
+			}
+		})
+	}
+
 	t.Run("re-sends the body of a retried POST", func(t *testing.T) {
 		client, fake := newServiceNowFake(t, serviceNowReplies(
 			serviceNowReply{status: http.StatusServiceUnavailable},

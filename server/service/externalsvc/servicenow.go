@@ -69,10 +69,20 @@ func newServiceNowClient(rawURL, apiKey string, opts ...fleethttp.ClientOpt) (*S
 }
 
 func serviceNowRetryWait(attempt int, retryAfter string) time.Duration {
-	if secs, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && secs > 0 {
-		return time.Duration(min(secs, int(serviceNowMaxRetryWait/time.Second))) * time.Second
+	if wait := serviceNowRetryAfter(retryAfter); wait > 0 {
+		return min(wait, serviceNowMaxRetryWait)
 	}
 	return min(time.Duration(1<<attempt)*time.Second, serviceNowMaxRetryWait)
+}
+
+// serviceNowRetryAfter is 0 when the header is missing or isn't in seconds.
+func serviceNowRetryAfter(value string) time.Duration {
+	secs, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || secs <= 0 {
+		return 0
+	}
+	// Past the cap the exact value doesn't matter, and a huge one would overflow.
+	return time.Duration(min(secs, int(serviceNowMaxRetryWait/time.Second)+1)) * time.Second
 }
 
 func (s *ServiceNow) do(ctx context.Context, method, path string, query url.Values, body, out any) (http.Header, error) {
@@ -107,7 +117,7 @@ func (s *ServiceNow) do(ctx context.Context, method, path string, query url.Valu
 	return nil, lastErr
 }
 
-// doOnce reports whether a failed request is safe to send again.
+// doOnce reports whether a failed request is worth sending again.
 func (s *ServiceNow) doOnce(ctx context.Context, method, endpoint string, payload []byte, out any) (header http.Header, retryable bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(payload))
 	if err != nil {
@@ -143,7 +153,10 @@ func (s *ServiceNow) doOnce(ctx context.Context, method, endpoint string, payloa
 		}
 		switch resp.StatusCode {
 		case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-			return resp.Header, true, snErr
+			// ServiceNow rate limits count requests per hour and Retry-After says when
+			// the hour resets. A wait past the cap can't be shortened by retrying sooner.
+			worthRetrying := serviceNowRetryAfter(resp.Header.Get("Retry-After")) <= serviceNowMaxRetryWait
+			return resp.Header, worthRetrying, snErr
 		}
 		return nil, false, snErr
 	}
