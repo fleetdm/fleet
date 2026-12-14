@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -547,18 +549,27 @@ var mockedConditionalAccessMicrosoftProxyInstance = &mockedConditionalAccessMicr
 // the calls the service makes.
 type mockedGoogleConditionalAccessClient struct {
 	mu              sync.Mutex
-	registers       []string
+	registers       []string // customer ID of each StartConnection
+	finishes        []string // customer ID of each FinishConnection
+	statusChecks    []string // secret of each ConnectionStatus
 	deregisters     []string
-	relayOrigins    []string // server URL passed to each Register and Deregister
+	relayOrigins    []string // server URL passed to each StartConnection and Deregister
 	checkDelegation []string // "adminEmail/customerID" per call
+	readOnlyChecks  []string // "adminEmail/customerID" per read-only delegation check
 	checkKeys       [][]byte // service account key used by each delegation check
 	unmanaged       []string
-	registerErr     error
-	registerSecret  string // secret returned by Register; "secret-<customer ID>" when empty
-	deregisterErr   error
-	deregSecrets    []string // secret passed to each Deregister
-	checkErr        error
-	dev             googleDeviceMock
+	registerErr     error  // fails StartConnection
+	registerSecret  string // secret returned by StartConnection; "secret-<customer ID>" when empty
+	finishErr       error
+	// connectionStatus is what ConnectionStatus answers; empty is fleetdm.com not knowing
+	// the secret.
+	connectionStatus conditional_access_google.ConnectionState
+	statusErr        error
+	deregisterErr    error
+	deregSecrets     []string // secret passed to each Deregister
+	checkErr         error
+	readOnlyCheckErr error
+	dev              googleDeviceMock
 	// real, when set, takes every call instead, so a test can run the real clients.
 	real *GoogleConditionalAccessClient
 }
@@ -635,9 +646,9 @@ type googleUnavailableError struct{}
 func (googleUnavailableError) Error() string       { return "Google returned HTTP 503" }
 func (googleUnavailableError) IsUnavailable() bool { return true }
 
-func (m *mockedGoogleConditionalAccessClient) Register(ctx context.Context, serverURL, customerID string) (*conditional_access_google.Registration, error) {
+func (m *mockedGoogleConditionalAccessClient) StartConnection(ctx context.Context, serverURL, customerID string) (*conditional_access_google.Connection, error) {
 	if rc := m.realClient(); rc != nil {
-		return rc.Relay.Register(ctx, serverURL, customerID)
+		return rc.Relay.StartConnection(ctx, serverURL, customerID)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -650,9 +661,50 @@ func (m *mockedGoogleConditionalAccessClient) Register(ctx context.Context, serv
 	if secret == "" {
 		secret = "secret-" + customerID
 	}
-	return &conditional_access_google.Registration{
-		FleetServerSecret: secret,
-	}, nil
+	return &conditional_access_google.Connection{FleetServerSecret: secret, Nonce: "nonce-" + secret}, nil
+}
+
+// FinishConnection refuses a proof that isn't for the read-only scope and the
+// connection's nonce, as fleetdm.com does.
+func (m *mockedGoogleConditionalAccessClient) FinishConnection(ctx context.Context, serverURL, customerID, secret, assertion string) error {
+	if rc := m.realClient(); rc != nil {
+		return rc.Relay.FinishConnection(ctx, serverURL, customerID, secret, assertion)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.finishes = append(m.finishes, customerID)
+	if m.finishErr != nil {
+		return m.finishErr
+	}
+	var claims struct {
+		Scope string `json:"scope"`
+		Jti   string `json:"jti"`
+	}
+	if parts := strings.Split(assertion, "."); len(parts) == 3 {
+		if b, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
+			_ = json.Unmarshal(b, &claims)
+		}
+	}
+	if claims.Jti != "nonce-"+secret || claims.Scope != conditional_access_google.DevicesReadOnlyScope {
+		return &conditional_access_google.RelayStatusError{Code: http.StatusBadRequest, ErrorCode: conditional_access_google.RelayErrorProofInvalid}
+	}
+	return nil
+}
+
+func (m *mockedGoogleConditionalAccessClient) ConnectionStatus(ctx context.Context, serverURL, secret string) (conditional_access_google.ConnectionState, error) {
+	if rc := m.realClient(); rc != nil {
+		return rc.Relay.ConnectionStatus(ctx, serverURL, secret)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.statusChecks = append(m.statusChecks, secret)
+	if m.statusErr != nil {
+		return "", m.statusErr
+	}
+	if m.connectionStatus == "" {
+		return "", &notFoundError{}
+	}
+	return m.connectionStatus, nil
 }
 
 func (m *mockedGoogleConditionalAccessClient) Deregister(ctx context.Context, serverURL, customerID, secret string) error {
@@ -684,6 +736,10 @@ type mockedGoogleCloudIdentity struct {
 func (c *mockedGoogleCloudIdentity) CheckDelegation(_ context.Context) error {
 	c.m.mu.Lock()
 	defer c.m.mu.Unlock()
+	if c.creds.ReadOnly {
+		c.m.readOnlyChecks = append(c.m.readOnlyChecks, c.creds.AdminEmail+"/"+c.creds.CustomerID)
+		return c.m.readOnlyCheckErr
+	}
 	c.m.checkDelegation = append(c.m.checkDelegation, c.creds.AdminEmail+"/"+c.creds.CustomerID)
 	c.m.checkKeys = append(c.m.checkKeys, c.creds.ServiceAccountKey)
 	return c.m.checkErr
@@ -790,10 +846,18 @@ func (m *mockedGoogleConditionalAccessClient) reset() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.registers, m.deregisters, m.deregSecrets, m.relayOrigins, m.checkDelegation, m.unmanaged = nil, nil, nil, nil, nil, nil
-	m.checkKeys = nil
-	m.registerErr, m.deregisterErr, m.checkErr = nil, nil, nil
-	m.registerSecret = ""
+	m.finishes, m.statusChecks, m.readOnlyChecks, m.checkKeys = nil, nil, nil, nil
+	m.registerErr, m.finishErr, m.statusErr, m.deregisterErr, m.checkErr, m.readOnlyCheckErr = nil, nil, nil, nil, nil, nil
+	m.registerSecret, m.connectionStatus = "", ""
 	m.dev = googleDeviceMock{}
+}
+
+// connectCalls returns the customer ID of each finish, the secret of each status check,
+// and each read-only delegation check.
+func (m *mockedGoogleConditionalAccessClient) connectCalls() (finishes, statusChecks, readOnlyChecks []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.finishes), slices.Clone(m.statusChecks), slices.Clone(m.readOnlyChecks)
 }
 
 func (m *mockedGoogleConditionalAccessClient) calls() (checks, registers, deregisters, unmanaged []string) {
