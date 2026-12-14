@@ -6668,6 +6668,8 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
 
 For App Store apps, `app_store_app.version_id` is the ID of the version of the app that the host is scoped to. `app_store_app.version_name` is that version's name, and it's only included when the app has more than one version on the host's fleet.
 
+For Microsoft Store apps, `app_store_app.last_install` includes `install_uuid` instead of `command_uuid`, and `app_store_app.last_uninstall` includes `script_execution_id`.
+
 #### Example
 
 `GET /api/v1/fleet/hosts/123/software`
