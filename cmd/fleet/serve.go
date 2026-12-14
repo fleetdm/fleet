@@ -408,21 +408,6 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 
 	geoIP := initGeoIP(cmd.Context(), config, logger)
 
-	if config.MDM.EnableCustomOSUpdatesAndFileVault && !license.IsPremium() {
-		config.MDM.EnableCustomOSUpdatesAndFileVault = false
-		logger.WarnContext(cmd.Context(), "Disabling custom OS updates and FileVault management because Fleet Premium license is not present")
-	}
-
-	if config.MDM.EnableCustomFileVault && !license.IsPremium() {
-		config.MDM.EnableCustomFileVault = false
-		logger.WarnContext(cmd.Context(), "Disabling custom FileVault management because Fleet Premium license is not present")
-	}
-
-	if config.MDM.EnableCustomDiskEncryption && !license.IsPremium() {
-		config.MDM.EnableCustomDiskEncryption = false
-		logger.WarnContext(cmd.Context(), "Disabling custom disk encryption management because Fleet Premium license is not present")
-	}
-
 	apple_mdm.SetMachineInfoVerification(config.MDM.AppleMachineInfoVerify)
 	if !apple_mdm.MachineInfoVerificationEnabled() {
 		logger.WarnContext(cmd.Context(), "Apple MDM MachineInfo (deviceinfo) signature verification is disabled via "+
