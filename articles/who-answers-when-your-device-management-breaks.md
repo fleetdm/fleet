@@ -1,13 +1,13 @@
 # Who answers when your device management breaks at 2 a.m.?
 
-*Business-hours support holds up until a production outage lands on a Saturday night. Here's how Fleet covers P0 and P1 issues around the clock with a support team that all comes from IT, and how that compares to Jamf, Iru, Intune, and Workspace ONE.*
+*Business-hours support holds up until a production outage lands on a Saturday night. Here's how Fleet's support team, all from IT, covers every priority around the clock on weekdays and P0 and P1 on weekends, and how that compares to Jamf, Iru, Intune, and Workspace ONE.*
 
 ## Key takeaways
 
 - **Outages get a person at any hour.** When Fleet is down or badly degraded, Fleet Premium customers reach Fleet's support team 24/7, weekends and holidays included. The response doesn't wait for Monday, because the problem won't.
 - **Everyone on the support team comes from IT.** Every person who answers has hands-on experience supporting macOS, Windows, or Linux devices, and Fleet's solutions architects are former client platform engineers. You skip the script and get straight to the logs.
-- **The line between urgent and routine is public.** Round-the-clock coverage is for P0 and P1. How-to questions and minor issues are handled in business hours. The severity definitions live in Fleet's handbook, so nobody debates mid-incident whether you qualify.
-- **24/7 is included, not an upsell.** Jamf reserves 24/7 for its paid Premium Support Gold tier and up, Iru's round-the-clock channel is AI, and Omnissa limits it to Severity 1. Fleet Premium covers P0 and P1 with people, at no extra cost.
+- **Weekdays cover every priority, around the clock.** Monday through Friday, support runs 24 hours a day for everything from outages to how-to questions. On weekends and holidays, on-call coverage handles P0 and P1, and Fleet's handbook spells out which is which.
+- **24/7 is included, not an upsell.** Jamf reserves 24/7 for its paid Premium Support Gold tier and up, Iru's round-the-clock channel is AI, and Omnissa limits it to Severity 1. Fleet Premium covers every priority 24/5 and P0 and P1 24/7, with people, at no extra cost.
 - **Support happens where you already work.** Every Premium customer gets a shared Slack or Microsoft Teams channel, and email lands in the same tracked queue. A late-night report doesn't disappear into a portal you've never logged into.
 - **Open source shortens the path from report to fix.** Support reproduces problems against the same code you run and files issues in a public GitHub repo, so you can follow a fix from triage to merge.
 
@@ -17,26 +17,30 @@ Device management is infrastructure. When it works, nobody notices. When it fail
 
 Those failures don't keep business hours, and neither do the teams that depend on device management. A help desk in Singapore, or a hardware refresh scheduled for a Sunday, doesn't care what time it is in California. So the question worth asking any vendor is a simple one: who answers when it breaks at 2 a.m.?
 
-## What 24/7 covers
+## How coverage works
 
-Fleet Premium customers get around-the-clock support for the two severity levels that stop work:
+Fleet Premium support has two modes: every priority around the clock on weekdays, and emergencies around the clock on weekends and holidays.
+
+### Weekdays: every priority, around the clock
+
+Monday through Friday, Fleet's support team covers issues of every priority 24 hours a day. The team spans time zones, so a question posted at 3 a.m. Eastern on a Tuesday lands in someone's workday instead of waiting for California to wake up. That includes P2 issues, where something is getting in the way of normal operation but the business impact is minor, and P3 questions about features, docs, deployments, and how-tos.
+
+### Weekends and holidays: P0 and P1
+
+On weekends and holidays, on-call coverage handles the two severity levels that stop work:
 
 - **P0 (emergency):** your production instance of Fleet is unavailable or completely unusable.
 - **P1 (high):** Fleet is highly degraded, with significant business impact.
 
-In practice, that's a Fleet instance that won't load, MDM commands that stop reaching devices, or enrollment failing for every new hire on a refresh day. If an issue like that hits on a Saturday night or a public holiday, someone on Fleet's support team picks it up then, not the next business morning.
+In practice, that's a Fleet instance that won't load, MDM commands that stop reaching devices, or enrollment failing for every new hire on a refresh day. If an issue like that hits on a Saturday night or a public holiday, someone picks it up then, not on Monday morning. P2 and P3 requests that come in over a weekend are picked up on the next weekday.
 
-### What waits for business hours
-
-Everything below P1 is handled during Fleet's business hours. That covers P2 issues, where something is getting in the way of normal operation but the business impact is minor or absent, and P3 questions about features, docs, deployments, and how-tos.
-
-That line is deliberate. An engineer paged overnight for a how-to question is an engineer who's slower on the next real outage. Keeping 24/7 coverage focused on P0 and P1 is how it stays fast when it counts. Fleet publishes its [severity definitions and response times](https://fleetdm.com/handbook/company/go-to-market-operations) in its public handbook, so you can read the rules before you ever need them.
+That line is deliberate. Keeping weekend coverage focused on P0 and P1 is how it stays fast when it counts. Fleet publishes its [severity definitions and response times](https://fleetdm.com/handbook/company/go-to-market-operations) in its public handbook, so you can read the rules before you ever need them.
 
 ## Who answers
 
-Fleet's support team covers P0 and P1 issues around the clock, and every person on it comes from IT. The person on the other end has done your job.
+Fleet's support team works around the clock on weekdays and stays on call for emergencies on weekends, and every person on it comes from IT. The person on the other end has done your job.
 
-**Customer support engineers (CSEs)** are the people in your Slack or Teams channel, day and night. Each one has an IT background: the role calls for hands-on experience supporting macOS, Windows, or Linux devices, plus experience with device management tools like Intune, Jamf Pro, and Workspace ONE. CSEs troubleshoot, reproduce bugs, and work fixes through with Fleet's engineering team.
+**Customer support engineers (CSEs)** are the people in your Slack or Teams channel, day and night through the workweek. Each one has an IT background: the role calls for hands-on experience supporting macOS, Windows, or Linux devices, plus experience with device management tools like Intune, Jamf Pro, and Workspace ONE. CSEs troubleshoot, reproduce bugs, and work fixes through with Fleet's engineering team.
 
 **Customer solutions architects (CSAs)** step in for architecture decisions, migrations, GitOps workflows, and integrations. Every Fleet CSA is a former client platform engineer.
 
@@ -48,7 +52,7 @@ That background matters most in the first ten minutes of an incident. Someone wh
 
 Every Fleet Premium customer gets a dedicated Slack or Microsoft Teams channel shared with Fleet's support team, and every message in it is tracked as a support request. Email to Fleet support routes into the same queue. For a P0 or P1, post in your channel or use the support contact in your Fleet contract.
 
-24/7 coverage is part of Fleet Premium. Teams on Fleet Free can get help from the community through the channels listed on Fleet's [support page](https://fleetdm.com/support).
+This coverage is part of Fleet Premium. Teams on Fleet Free can get help from the community through the channels listed on Fleet's [support page](https://fleetdm.com/support).
 
 ## How Fleet's support compares
 
@@ -56,7 +60,7 @@ Every major device management vendor offers some kind of after-hours help. The d
 
 | Vendor | 24/7 coverage | What 24/7 costs | Everything else |
 | --- | --- | --- | --- |
-| Fleet Premium | P0 and P1 issues, from a support team that all comes from IT | Included | Business hours |
+| Fleet Premium | P0 and P1 issues | Included | 24/5 for every priority, from a support team that all comes from IT |
 | [Jamf](https://www.jamf.com/support/premium/) | All tickets on Premium Support Gold and above | Gold lists at $28,000 a year for commercial customers | Standard support runs weekdays, 8 a.m. to 5 p.m. local in the US and Canada ([hours](https://www.jamf.com/support/technical-support-desk/)) |
 | [Iru](https://docs.iru.com/en/iru/iru-support/access-to-iru-support) (formerly Kandji) | Support AI and the knowledge base | Included | Human support engineers work 24/5 |
 | [Microsoft Intune](https://www.microsoft.com/microsoft-365/business/microsoft-365-for-business-support-options) | Listed with Standard support | Included; setting your own severity takes a Premier or Unified contract ([details](https://learn.microsoft.com/en-us/intune/get-support)) | Unified is priced as a share of total license spend |
@@ -66,7 +70,7 @@ Each model has its fans. Jamf's Premium tiers add a technical account manager fr
 
 But look at what's left out. On Jamf's standard plan, a Saturday outage waits for Monday unless you've paid for Gold. At Iru, the only thing answering at 2 a.m. on a weekend is an AI, and live chat with a person shuts off from December 24 through January 1, though Iru says it still watches email for urgent incidents. Omnissa's round-the-clock line stops at Severity 1. Microsoft will work a critical case at any hour but may downgrade it if you can't stay engaged around the clock, and Omnissa works a Severity 1 case live only as long as you're available.
 
-Fleet's model is simpler. P0 and P1 get a person, around the clock, included with Premium, and that person has done IT work.
+Fleet's model is simpler. Every priority gets a person around the clock on weekdays, P0 and P1 get one on weekends and holidays, all of it is included with Premium, and the person who answers has done IT work.
 
 ## Open source shortens the path to a fix
 
@@ -93,4 +97,4 @@ Device management is only as dependable as the help behind it at the worst possi
 <meta name="authorGitHubUsername" value="ddribeiro">
 <meta name="category" value="articles">
 <meta name="publishedOn" value="2026-12-14">
-<meta name="description" value="Fleet Premium covers P0 and P1 issues 24/7 with a support team that all comes from IT. See how that compares to Jamf, Iru, Intune, and Workspace ONE.">
+<meta name="description" value="Fleet Premium covers every issue 24/5 and P0 and P1 24/7, with a support team from IT. See how that compares to Jamf, Iru, Intune, and Workspace ONE.">
