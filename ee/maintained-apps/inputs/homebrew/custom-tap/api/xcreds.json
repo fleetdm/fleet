@@ -6,9 +6,9 @@
   ],
   "desc": "Syncs the user's IdP password with their macOS login password",
   "homepage": "https://twocanoes.com/products/mac/xcreds/",
-  "url": "https://github.com/twocanoes/xcreds/releases/download/tag-5.9(9148)/XCreds_Build-9148_Version-5.9.pkg",
+  "url": "https://github.com/twocanoes/xcreds/releases/download/tag-5.10(9263)/XCreds_Build-9263_Version-5.10.pkg",
   "url_specs": {},
-  "version": "5.9,9148",
+  "version": "5.10,9263",
   "autobump": true,
   "no_autobump_message": null,
   "skip_livecheck": true,
@@ -16,7 +16,7 @@
   "bundle_short_version": null,
   "pinned": false,
   "pinned_version": null,
-  "sha256": "ab416a7d215029cfed6f292b176951ca614ce263c2b8923beee7fcf417de199a",
+  "sha256": "35e4cbf584b21b9f1fe77df06cedacc1db3600a06fd81775e93fcf99dd5e4216",
   "artifacts": [
     {
       "uninstall": [
@@ -38,7 +38,7 @@
     },
     {
       "pkg": [
-        "XCreds_Build-9148_Version-5.9.pkg"
+        "XCreds_Build-9263_Version-5.10.pkg"
       ]
     },
     {
@@ -86,6 +86,6 @@
   "languages": [],
   "ruby_source_path": "Casks/xcreds.rb",
   "ruby_source_checksum": {
-    "sha256": "6e217742b6681385c7fcc8144144bfcf823abc419ce39506e35e7615b12e30bf"
+    "sha256": "e9fff3ea15ad1e6cdec2a6308e2c1c0b2f1c3f55fd9e56216a791ec0dce5267c"
   }
 }

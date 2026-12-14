@@ -1575,15 +1575,16 @@ type ActivitySoftwareLabel struct {
 }
 
 type ActivityTypeAddedSoftware struct {
-	SoftwareTitle    string                  `json:"software_title"`
-	SoftwarePackage  string                  `json:"software_package"`
-	TeamName         *string                 `json:"fleet_name"`
-	TeamID           *uint                   `json:"fleet_id"`
-	SelfService      bool                    `json:"self_service"`
-	SoftwareTitleID  uint                    `json:"software_title_id"`
-	LabelsIncludeAny []ActivitySoftwareLabel `json:"labels_include_any,omitempty"`
-	LabelsExcludeAny []ActivitySoftwareLabel `json:"labels_exclude_any,omitempty"`
-	LabelsIncludeAll []ActivitySoftwareLabel `json:"labels_include_all,omitempty"`
+	SoftwareTitle       string                  `json:"software_title"`
+	SoftwarePackage     string                  `json:"software_package"`
+	TeamName            *string                 `json:"fleet_name"`
+	TeamID              *uint                   `json:"fleet_id"`
+	SelfService         bool                    `json:"self_service"`
+	SoftwareTitleID     uint                    `json:"software_title_id"`
+	SoftwareDisplayName string                  `json:"software_display_name"`
+	LabelsIncludeAny    []ActivitySoftwareLabel `json:"labels_include_any,omitempty"`
+	LabelsExcludeAny    []ActivitySoftwareLabel `json:"labels_exclude_any,omitempty"`
+	LabelsIncludeAll    []ActivitySoftwareLabel `json:"labels_include_all,omitempty"`
 }
 
 func (a ActivityTypeAddedSoftware) ActivityName() string {
@@ -1610,15 +1611,16 @@ func (a ActivityTypeEditedSoftware) ActivityName() string {
 }
 
 type ActivityTypeDeletedSoftware struct {
-	SoftwareTitle    string                  `json:"software_title"`
-	SoftwarePackage  string                  `json:"software_package"`
-	TeamName         *string                 `json:"fleet_name"`
-	TeamID           *uint                   `json:"fleet_id"`
-	SelfService      bool                    `json:"self_service"`
-	SoftwareIconURL  *string                 `json:"software_icon_url"`
-	LabelsIncludeAny []ActivitySoftwareLabel `json:"labels_include_any,omitempty"`
-	LabelsExcludeAny []ActivitySoftwareLabel `json:"labels_exclude_any,omitempty"`
-	LabelsIncludeAll []ActivitySoftwareLabel `json:"labels_include_all,omitempty"`
+	SoftwareTitle       string                  `json:"software_title"`
+	SoftwarePackage     string                  `json:"software_package"`
+	TeamName            *string                 `json:"fleet_name"`
+	TeamID              *uint                   `json:"fleet_id"`
+	SelfService         bool                    `json:"self_service"`
+	SoftwareIconURL     *string                 `json:"software_icon_url"`
+	SoftwareDisplayName string                  `json:"software_display_name"`
+	LabelsIncludeAny    []ActivitySoftwareLabel `json:"labels_include_any,omitempty"`
+	LabelsExcludeAny    []ActivitySoftwareLabel `json:"labels_exclude_any,omitempty"`
+	LabelsIncludeAll    []ActivitySoftwareLabel `json:"labels_include_all,omitempty"`
 }
 
 func (a ActivityTypeDeletedSoftware) ActivityName() string {
@@ -1746,6 +1748,7 @@ func (a ActivityDisabledVPP) ActivityName() string {
 type ActivityAddedAppStoreApp struct {
 	SoftwareTitle       string                    `json:"software_title"`
 	SoftwareTitleId     uint                      `json:"software_title_id"`
+	SoftwareDisplayName string                    `json:"software_display_name"`
 	AppStoreID          string                    `json:"app_store_id"`
 	TeamName            *string                   `json:"fleet_name"`
 	TeamID              *uint                     `json:"fleet_id"`
@@ -3039,6 +3042,18 @@ type ActivityTypeDisabledAppleBusinessOnlyEnrollment struct{}
 
 func (a ActivityTypeDisabledAppleBusinessOnlyEnrollment) ActivityName() string {
 	return "disabled_apple_business_only_enrollment"
+}
+
+type ActivityTypeEnabledAndroidZeroTouchOnlyEnrollment struct{}
+
+func (a ActivityTypeEnabledAndroidZeroTouchOnlyEnrollment) ActivityName() string {
+	return "enabled_android_zero_touch_only_enrollment"
+}
+
+type ActivityTypeDisabledAndroidZeroTouchOnlyEnrollment struct{}
+
+func (a ActivityTypeDisabledAndroidZeroTouchOnlyEnrollment) ActivityName() string {
+	return "disabled_android_zero_touch_only_enrollment"
 }
 
 type ActivityTypeInstalledOptInConfigurationProfile struct {

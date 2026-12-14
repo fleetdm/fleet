@@ -5402,6 +5402,65 @@ func TestGitOpsEnableProfileValidation(t *testing.T) {
 	})
 }
 
+func TestGitOpsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
+	t.Run("set in default.yml", func(t *testing.T) {
+		_, appConfig, _ := testing_utils.SetupFullGitOpsPremiumServer(t)
+
+		_, err := runAppNoChecks([]string{"gitops", "-f", "testdata/gitops/global_config_android_zero_touch_only_true.yml"})
+		require.NoError(t, err)
+		require.True(t, (*appConfig).MDM.OnlyAllowAndroidZeroTouchEnrollment)
+	})
+
+	t.Run("omitted resets to false", func(t *testing.T) {
+		_, appConfig, _ := testing_utils.SetupFullGitOpsPremiumServer(t)
+		(*appConfig).MDM.OnlyAllowAndroidZeroTouchEnrollment = true
+
+		_, err := runAppNoChecks([]string{"gitops", "-f", "testdata/gitops/global_config_preserve_host_activities_omitted.yml"})
+		require.NoError(t, err)
+		require.False(t, (*appConfig).MDM.OnlyAllowAndroidZeroTouchEnrollment)
+	})
+
+	t.Run("set in unassigned.yml controls", func(t *testing.T) {
+		_, appConfig, _ := testing_utils.SetupFullGitOpsPremiumServer(t)
+		globalFile := createGlobalFileWithoutControlsAndSoftwareKeys(t, "https://example.com", "Fleet")
+
+		unassignedPath := filepath.Join(t.TempDir(), "unassigned.yml")
+		require.NoError(t, os.WriteFile(unassignedPath, []byte(`
+name: Unassigned
+controls:
+  only_allow_android_zero_touch_enrollment: true
+policies:
+software:
+`), 0o644))
+
+		_, err := runAppNoChecks([]string{"gitops", "-f", globalFile.Name(), "-f", unassignedPath})
+		require.NoError(t, err)
+		require.True(t, (*appConfig).MDM.OnlyAllowAndroidZeroTouchEnrollment)
+	})
+
+	t.Run("rejected in a specific fleet's file", func(t *testing.T) {
+		_, appConfig, _ := testing_utils.SetupFullGitOpsPremiumServer(t)
+
+		fleetFile := filepath.Join(t.TempDir(), "workstations.yml")
+		require.NoError(t, os.WriteFile(fleetFile, []byte(`
+name: Workstations
+controls:
+  only_allow_android_zero_touch_enrollment: true
+reports:
+policies:
+agent_options:
+settings:
+  secrets:
+    - secret: fleetSecret
+software:
+`), 0o644))
+
+		_, err := runAppNoChecks([]string{"gitops", "-f", "testdata/gitops/global_config_preserve_host_activities_omitted.yml", "-f", fleetFile})
+		require.ErrorContains(t, err, "only_allow_android_zero_touch_enrollment can only be configured in the global configuration, not for a specific fleet")
+		require.False(t, (*appConfig).MDM.OnlyAllowAndroidZeroTouchEnrollment)
+	})
+}
+
 func TestGitOpsGlobalWebhooksDisable(t *testing.T) {
 	_, appConfig, _ := testing_utils.SetupFullGitOpsPremiumServer(t)
 
