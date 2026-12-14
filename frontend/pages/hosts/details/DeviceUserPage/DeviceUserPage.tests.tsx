@@ -587,9 +587,9 @@ describe("Device User Page", () => {
         platform: "windows" as HostPlatform,
         mdm: { windows_require_all_software: true },
         signInScreen: false,
-        title: SETUP_FAILED_MATCHER,
-        shows: /Restart your device/i,
-        hides: CONFIG_COMPLETE_MATCHER,
+        title: CONFIG_COMPLETE_MATCHER,
+        shows: /successfully configured/i,
+        hides: SETUP_FAILED_MATCHER,
       },
       {
         platform: "windows" as HostPlatform,
