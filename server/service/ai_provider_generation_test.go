@@ -102,7 +102,7 @@ func newAIProviderGenerationTest(t *testing.T, storedKey string, keyErr error) *
 		cfg.MDM.WindowsEnabledAndConfigured = true
 		cfg.AIProvider = fleet.AIProviderSettings{
 			Provider: fleet.AIProviderAnthropic,
-			Models:   fleet.AIProviderModels{Low: "claude-low", High: "claude-high"},
+			LowModel: "claude-low", HighModel: "claude-high",
 		}
 		return cfg, nil
 	}
@@ -130,7 +130,7 @@ func newAIProviderGenerationTest(t *testing.T, storedKey string, keyErr error) *
 	svc, ctx := newTestServiceWithConfig(t, ds, fleetConfig, nil, nil, &TestServerOpts{
 		License: &fleet.LicenseInfo{Tier: fleet.TierFree},
 		AIProfileGenerator: func(settings fleet.AIProviderSettings, apiKey string) (fleet.AIProfileGenerator, error) {
-			tt.madeWith = append(tt.madeWith, settings.Provider+" "+settings.Models.Low+" "+settings.Models.High+" "+apiKey)
+			tt.madeWith = append(tt.madeWith, settings.Provider+" "+settings.LowModel+" "+settings.HighModel+" "+apiKey)
 			return tt.generator, nil
 		},
 	})

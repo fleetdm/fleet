@@ -20,7 +20,7 @@ func New(newClient func(llm.Provider, string) (llm.Client, error), logger *slog.
 		if err != nil {
 			return nil, err
 		}
-		models := profilegenerator.BYOModels(settings.Models.Low, settings.Models.High)
+		models := profilegenerator.BYOModels(settings.LowModel, settings.HighModel)
 		return &generator{generator: profilegenerator.New(client, models, logger)}, nil
 	}
 }

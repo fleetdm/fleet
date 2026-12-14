@@ -36,7 +36,7 @@ func (c *fakeClient) Prompt(_ context.Context, req llm.Request) (*llm.Response, 
 
 var settings = fleet.AIProviderSettings{
 	Provider: fleet.AIProviderOpenAI,
-	Models:   fleet.AIProviderModels{Low: "low-model", High: "high-model"},
+	LowModel: "low-model", HighModel: "high-model",
 }
 
 func newGenerator(t *testing.T, answer any) (fleet.AIProfileGenerator, *fakeClient) {
