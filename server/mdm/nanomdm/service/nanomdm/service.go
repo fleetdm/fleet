@@ -306,8 +306,12 @@ func (s *Service) CommandAndReportResults(r *mdm.Request, results *mdm.CommandRe
 		}
 	}
 
+	// Secrets stored alongside the command may not be on the replica yet either,
+	// so read them from the primary too.
+	cmdCtx := nextCmdReq.Context
+
 	written := string(cmd.Raw)
-	expanded, err := s.store.ExpandEmbeddedSecrets(r.Context, written)
+	expanded, err := s.store.ExpandEmbeddedSecrets(cmdCtx, written)
 	if err != nil {
 		// This error should never happen since secrets have been validated on profile upload.
 		logger.Info("level", "error", "msg", "expanding embedded secrets", "err", err)
@@ -327,7 +331,7 @@ func (s *Service) CommandAndReportResults(r *mdm.Request, results *mdm.CommandRe
 		if resolved := results.Resolved(); resolved != nil {
 			hostUUID = resolved.DeviceChannelID
 		}
-		hostExpanded, err := s.store.ExpandHostSecrets(r.Context, cmdRaw, hostUUID)
+		hostExpanded, err := s.store.ExpandHostSecrets(cmdCtx, cmdRaw, hostUUID)
 		if err != nil {
 			errorMsg := fmt.Sprintf("failed to expand host secrets: %v", err)
 			logger.Info("level", "error", "msg", "expanding host secrets", "err", err)
