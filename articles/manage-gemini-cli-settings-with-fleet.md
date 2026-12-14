@@ -32,7 +32,7 @@ The example `settings.json` in the scripts below does four things:
 
 - `mcpServers` defines an approved MCP server, and `mcp.allowed` blocks every server that isn't on the list. Gemini CLI also runs tools from servers on the list without asking for confirmation, so limit what each server exposes with `includeTools` in its definition.
 - `security.disableYoloMode` stops Gemini CLI from starting in YOLO mode, which approves every tool call.
-- `security.auth.enforcedType` requires one sign-in method. Values include `oauth-personal` (sign in with Google), `gemini-api-key`, and `vertex-ai`.
+- `security.auth.enforcedType` requires one sign-in method. Values include `oauth-personal` (sign in with Google, which needs a Google Cloud project with Gemini Code Assist), `gemini-api-key`, and `vertex-ai`.
 - `privacy.usageStatisticsEnabled` turns off usage statistics.
 
 `mcp.allowed` and `mcp.excluded` match servers by name. A name is only the label a user chose, so define every approved server in your `settings.json`. Your definition then replaces any user server with the same name. To block specific servers instead of allowing a list, use `mcp.excluded`. Gemini CLI combines every exclude list, so users can't remove yours.
