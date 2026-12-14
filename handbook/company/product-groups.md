@@ -1128,7 +1128,7 @@ The Account Executive (AE) or Customer Success Manager (CSM) schedules this meet
 
 If the buyer (aka the "Santa") hasn't reviewed the price in the first order form or we don't have a date attached to the promise(s), then we're not ready for this call.
 
-On the order form, customer promises are represented as [customer request](https://fleetdm.com/handbook/product-design#unpacking-the-why) issues and not [user stories](https://fleetdm.com/handbook/company/product-groups#work-items). CSM's must reserve customer promise requests for issues that are required for a renewal to close or for an expansion to close. 
+CSM's must reserve customer promise requests for issues that are required for a renewal to close or for an expansion to close. 
 
 **Participants:** AE or CSM, SC, CEO, CTO, VP of Customer Success, Head of Product Design, and relevant EM (+ temporarily: SVP of Global Sales).
 
