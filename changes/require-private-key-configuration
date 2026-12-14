@@ -1,2 +1,2 @@
-- **Breaking change:** Fleet now fails to start unless a server private key is configured with `server.private_key` (`FLEET_SERVER_PRIVATE_KEY`) or 
-  `server.private_key_arn`. The key must be at least 32 bytes long. See https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key
+- **Breaking change:** `fleet serve` and `fleet prepare db` now fail to start unless a server private key is configured with `server.private_key` (`FLEET_SERVER_PRIVATE_KEY`) or `server.private_key_arn`. The key must be at least 32 bytes long. `fleet prepare db` must use the same key as `fleet serve`, so if you run migrations in a separate job or task, give it the server's key. See https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key
+- The Helm chart's migration job now gets the `environments` and `envsFrom` values, so it uses the same server private key as the Fleet deployment.

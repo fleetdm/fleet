@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { render as renderToast, screen, waitFor } from "@testing-library/react";
 import React from "react";
 
 import {
@@ -6,9 +6,20 @@ import {
   createMockAppStoreAppIos,
   createMockSoftwarePackageIos,
 } from "__mocks__/softwareMock";
+import { notify } from "components/ToastNotification";
+import softwareAPI from "services/entities/software";
 import { createCustomRenderer } from "test/test-utils";
 
 import EditConfigurationModal from "./EditConfigurationModal";
+
+jest.mock("components/ToastNotification", () => ({
+  notify: {
+    success: jest.fn(),
+    error: jest.fn(),
+    batch: jest.fn(),
+    dismiss: jest.fn(),
+  },
+}));
 
 // Fire the debounced validator synchronously so tests don't wait 3s for the
 // on-type validation pass.
@@ -191,7 +202,9 @@ describe("EditConfigurationModal", () => {
 
       expect(screen.getByText("Edit configuration")).toBeInTheDocument();
       expect(
-        screen.getByText(/Managed app configuration, also known as App Config/i)
+        screen.getByText(
+          /^Customize end user experience, enable VPN, or keep the app after unenrollment\.$/
+        )
       ).toBeInTheDocument();
       expect(
         screen.getByText(/applied during future installs and updates/i)
@@ -235,7 +248,7 @@ describe("EditConfigurationModal", () => {
       const learnMore = screen.getByText("Learn more").closest("a");
       expect(learnMore).toHaveAttribute(
         "href",
-        expect.stringContaining("app-managed-configuration")
+        expect.stringContaining("ios-software-managed-configuration")
       );
     });
   });
@@ -247,7 +260,9 @@ describe("EditConfigurationModal", () => {
 
       expect(screen.getByText("Edit configuration")).toBeInTheDocument();
       expect(
-        screen.getByText(/Managed app configuration, also known as App Config/i)
+        screen.getByText(
+          /^Customize end user experience, enable VPN, or keep the app after unenrollment\.$/
+        )
       ).toBeInTheDocument();
       expect(
         screen.getByText(/applied during future installs and updates/i)
@@ -298,6 +313,145 @@ describe("EditConfigurationModal", () => {
       const saveButton = screen.getByRole("button", { name: "Save" });
       await waitFor(() => {
         expect(saveButton).toBeEnabled();
+      });
+    });
+
+    describe("configuration errors and scaffold", () => {
+      const notifyError = notify.error as jest.Mock;
+
+      const renderInHouse = (configuration = "") => {
+        const customRender = createCustomRenderer({ withBackendMock: true });
+        return customRender(
+          <EditConfigurationModal
+            {...IOS_IN_HOUSE_PROPS}
+            softwareInstaller={createMockSoftwarePackageIos({ configuration })}
+          />
+        );
+      };
+
+      const rejectEdit = (status: number, name: string, reason: string) =>
+        jest.spyOn(softwareAPI, "editSoftwarePackage").mockRejectedValue({
+          status,
+          data: { message: "Validation Failed", errors: [{ name, reason }] },
+        });
+
+      const getConfigInput = () =>
+        screen.getByRole<HTMLTextAreaElement>("textbox", {
+          name: /Cursor at row/,
+        });
+
+      beforeEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it("opens on the Command scaffold and saves it as no configuration", async () => {
+        const editSpy = jest
+          .spyOn(softwareAPI, "editSoftwarePackage")
+          .mockResolvedValue({} as never);
+        const { user } = renderInHouse();
+
+        expect(getConfigInput()).toHaveAccessibleName(/Cursor at row 4/);
+        await user.click(screen.getByRole("button", { name: "Save" }));
+
+        await waitFor(() => expect(editSpy).toHaveBeenCalled());
+        expect(editSpy.mock.calls[0][0].data).toEqual({ configuration: "" });
+      });
+
+      it("shows a browser XML error inline, with no toast, and keeps Save enabled", async () => {
+        const editSpy = jest.spyOn(softwareAPI, "editSoftwarePackage");
+        const { user } = renderInHouse();
+
+        // Ace ignores user.clear, so this adds an unclosed tag to the scaffold.
+        await user.clear(getConfigInput());
+        await user.type(getConfigInput(), "<dict");
+        await user.click(screen.getByRole("button", { name: "Save" }));
+
+        expect(await screen.findByText("Enter valid XML")).toBeInTheDocument();
+        expect(notifyError).not.toHaveBeenCalled();
+        expect(editSpy).not.toHaveBeenCalled();
+        expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+      });
+
+      it("shows a non-<dict> root inline with no toast", async () => {
+        const { user } = renderInHouse("<array/>");
+
+        await user.click(screen.getByRole("button", { name: "Save" }));
+
+        expect(
+          screen.getByText("Enter a configuration with a <dict> root")
+        ).toBeInTheDocument();
+        expect(notifyError).not.toHaveBeenCalled();
+      });
+
+      it("shows a server configuration error inline and in one toast with Learn more", async () => {
+        rejectEdit(
+          422,
+          "configuration",
+          '"AssociatedDomains" must be an <array> of <string>'
+        );
+        const { user } = renderInHouse(
+          "<dict><key>Command</key><dict/></dict>"
+        );
+
+        await user.click(screen.getByRole("button", { name: "Save" }));
+
+        expect(
+          await screen.findByText("Enter a valid configuration")
+        ).toBeInTheDocument();
+        expect(notifyError).toHaveBeenCalledTimes(1);
+        renderToast(<div>{notifyError.mock.calls[0][0]}</div>);
+        expect(
+          screen.getByText(
+            `Couldn't update configuration. "AssociatedDomains" must be an <array> of <string>.`,
+            { exact: false }
+          )
+        ).toBeInTheDocument();
+        expect(
+          screen.getAllByRole("link", { name: "Learn more" }).pop()
+        ).toHaveAttribute(
+          "href",
+          expect.stringContaining("ios-software-managed-configuration")
+        );
+        expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+      });
+
+      it("shows a variable error in one toast without Learn more", async () => {
+        rejectEdit(
+          422,
+          "configuration",
+          'Couldn\'t add. Secret variable "$FLEET_SECRET_BLA" missing from database'
+        );
+        const { user } = renderInHouse(
+          "<dict><key>k</key><string>$FLEET_SECRET_BLA</string></dict>"
+        );
+
+        await user.click(screen.getByRole("button", { name: "Save" }));
+
+        await waitFor(() => expect(notifyError).toHaveBeenCalledTimes(1));
+        expect(notifyError.mock.calls[0][0]).toBe(
+          `Couldn't update configuration. Variable "$FLEET_SECRET_BLA" doesn't exist.`
+        );
+      });
+
+      it("shows only the fallback toast on a server failure, replacing an earlier server error", async () => {
+        rejectEdit(422, "configuration", '"Command" must be a <dict>');
+        const { user } = renderInHouse();
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        expect(
+          await screen.findByText("Enter a valid configuration")
+        ).toBeInTheDocument();
+        notifyError.mockClear();
+
+        rejectEdit(500, "base", "internal error");
+        await user.click(screen.getByRole("button", { name: "Save" }));
+
+        await waitFor(() => expect(notifyError).toHaveBeenCalledTimes(1));
+        expect(notifyError.mock.calls[0][0]).toBe(
+          "Couldn't update. Please try again."
+        );
+        expect(
+          screen.queryByText("Enter a valid configuration")
+        ).not.toBeInTheDocument();
       });
     });
 

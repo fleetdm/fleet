@@ -3,6 +3,7 @@ package fleetctl
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -18,6 +19,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/msstore"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/ghodss/yaml"
@@ -48,6 +50,11 @@ type MockClient struct {
 	// no EULA uploaded on either platform
 	WithoutEULAs bool
 	Exceptions   fleet.GitOpsExceptions
+	// replace fleet 1's script with scripts of these names, and override its asset name
+	ScriptNames []string
+	AssetName   string
+	// override the platform of software title 1's package
+	PackagePlatform string
 }
 
 func (c MockClient) GetProfileActivation(profileID string) ([]byte, error) {
@@ -121,9 +128,22 @@ func (c *MockClient) ListTeams(query string) ([]fleet.Team, error) {
 	return teams, nil
 }
 
-func (MockClient) ListScripts(query string) ([]*fleet.Script, error) {
+func (c MockClient) ListScripts(query string) ([]*fleet.Script, error) {
 	switch query {
+	case "":
+		return []*fleet.Script{{
+			ID:              4,
+			Name:            "Script A.sh",
+			ScriptContentID: 4,
+		}}, nil
 	case "fleet_id=1":
+		if len(c.ScriptNames) > 0 {
+			scripts := make([]*fleet.Script, 0, len(c.ScriptNames))
+			for i, name := range c.ScriptNames {
+				scripts = append(scripts, &fleet.Script{ID: uint(100 + i), TeamID: new(uint(1)), Name: name})
+			}
+			return scripts, nil
+		}
 		return []*fleet.Script{{
 			ID:              2,
 			TeamID:          ptr.Uint(1),
@@ -234,7 +254,7 @@ func (c MockClient) ListDDMAssets(teamID *uint) ([]*fleet.DDMAsset, error) {
 		return []*fleet.DDMAsset{{AssetUUID: "global-asset-uuid", Name: "Global Asset", Identifier: "com.example.global-asset"}}, nil
 	}
 	if *teamID == 1 {
-		return []*fleet.DDMAsset{{AssetUUID: "team-asset-uuid", Name: "Team Asset", Identifier: "com.example.team-asset"}}, nil
+		return []*fleet.DDMAsset{{AssetUUID: "team-asset-uuid", Name: cmp.Or(c.AssetName, "Team Asset"), Identifier: "com.example.team-asset"}}, nil
 	}
 	return nil, nil
 }
@@ -250,11 +270,17 @@ func (MockClient) DownloadDDMAsset(assetUUID string) ([]byte, error) {
 }
 
 func (MockClient) GetScriptContents(scriptID uint) ([]byte, error) {
+	if scriptID >= 100 {
+		return fmt.Appendf(nil, "script %d", scriptID), nil
+	}
 	if scriptID == 2 {
 		return []byte("pop goes the weasel!"), nil
 	}
 	if scriptID == 3 {
 		return []byte("#!/usr/bin/env pwsh\necho \"Hello from Script B!\""), nil
+	}
+	if scriptID == 4 {
+		return []byte("#!/bin/sh\necho \"Hello from Script A!\""), nil
 	}
 	return nil, errors.New("script not found")
 }
@@ -419,6 +445,16 @@ func (MockClient) ListSoftwareTitles(query string) ([]fleet.SoftwareTitleListRes
 				ID:           12,
 				Name:         "My Multi-Version App",
 				AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "4444333322", Platform: fleet.IOSPlatform}},
+			},
+			{
+				ID:           14,
+				Name:         "My Windows Store App",
+				AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "9NBLGGH4NNS1", Platform: fleet.WindowsPlatform}},
+			},
+			{
+				ID:           15,
+				Name:         "My Windows Store Versions",
+				AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "9WZDNCRFJ3TJ", Platform: fleet.WindowsPlatform}},
 			},
 		}, nil
 	case "available_for_install=1&fleet_id=0&order_key=name":
@@ -752,7 +788,7 @@ func (MockClient) GetQueries(teamID *uint, name *string) ([]fleet.Query, error) 
 }
 
 //nolint:gocritic // ignore captLocal
-func (MockClient) GetSoftwareTitleByID(ID uint, teamID *uint) (*fleet.SoftwareTitle, error) {
+func (c MockClient) GetSoftwareTitleByID(ID uint, teamID *uint) (*fleet.SoftwareTitle, error) {
 	switch ID {
 	case 1:
 		if *teamID != 1 {
@@ -771,7 +807,7 @@ func (MockClient) GetSoftwareTitleByID(ID uint, teamID *uint) (*fleet.SoftwareTi
 				PostInstallScript: "bar",
 				UninstallScript:   "baz",
 				SelfService:       true,
-				Platform:          "darwin",
+				Platform:          cmp.Or(c.PackagePlatform, "darwin"),
 				URL:               "https://example.com/download/my-software.pkg",
 				Categories:        []string{"Browsers"},
 			}},
@@ -999,6 +1035,50 @@ func (MockClient) GetSoftwareTitleByID(ID uint, teamID *uint) (*fleet.SoftwareTi
 					PatchDeadline:                true,
 					ContinuousAutomationsEnabled: true,
 				},
+			}},
+		}, nil
+	case 14:
+		if *teamID != 1 {
+			return nil, errors.New("team ID mismatch")
+		}
+		return &fleet.SoftwareTitle{
+			ID: 14,
+			AppStoreApps: []*fleet.VPPAppStoreApp{{
+				AdamID:            "9NBLGGH4NNS1",
+				Platform:          fleet.WindowsPlatform,
+				VersionName:       fleet.DefaultAppStoreAppVersionName,
+				InstallScript:     new("winget install --id $MICROSOFT_STORE_ID"),
+				UninstallScript:   new(msstore.DefaultUninstallScript),
+				PreInstallQuery:   new("SELECT 1 FROM os_version WHERE platform = 'windows';"),
+				PostInstallScript: new("Get-AppxPackage $PACKAGE_ID"),
+			}},
+		}, nil
+	case 15:
+		if *teamID != 1 {
+			return nil, errors.New("team ID mismatch")
+		}
+		return &fleet.SoftwareTitle{
+			ID: 15,
+			AppStoreApps: []*fleet.VPPAppStoreApp{{
+				AdamID:            "9WZDNCRFJ3TJ",
+				Platform:          fleet.WindowsPlatform,
+				VPPAppsTeamsID:    40,
+				VersionName:       "Pilot",
+				SelfService:       true,
+				InstallScript:     new("pilot install $MICROSOFT_STORE_ID"),
+				UninstallScript:   new("pilot uninstall $PACKAGE_ID"),
+				PreInstallQuery:   new("SELECT 1 FROM pilot;"),
+				PostInstallScript: new("pilot postinstall"),
+			}, {
+				// Default scripts and empty fields, as the API returns them, write no files.
+				AdamID:            "9WZDNCRFJ3TJ",
+				Platform:          fleet.WindowsPlatform,
+				VPPAppsTeamsID:    41,
+				VersionName:       "Broad",
+				InstallScript:     new(msstore.DefaultInstallScript),
+				UninstallScript:   new(msstore.DefaultUninstallScript),
+				PreInstallQuery:   new(""),
+				PostInstallScript: new(""),
 			}},
 		}, nil
 	default:
@@ -1614,6 +1694,75 @@ func runGenerateGitopsToDir(t *testing.T, client *MockClient) string {
 	cliContext := cli.NewContext(&cli.App{Name: "test", Usage: "test", Writer: buf, ErrWriter: buf}, flagSet, nil)
 	require.NoError(t, createGenerateGitopsAction(client)(cliContext), buf.String())
 	return dir
+}
+
+func TestGenerateGitopsScriptAndAssetFileNames(t *testing.T) {
+	configureFMAManifestServer(t)
+
+	cases := []struct {
+		name        string
+		scriptNames []string
+		assetName   string
+		wantScripts []string
+		wantAsset   string
+	}{
+		{"plain names", []string{"Clean up (v2).ps1"}, "Wi-Fi data", []string{"scripts/Clean up (v2).ps1"}, "assets/Wi-Fi data.json"},
+		{"slashes", []string{"tools/v2/cleanup.ps1"}, "wifi/office", []string{"scripts/tools-v2-cleanup.ps1"}, "assets/wifi-office.json"},
+		{"backslashes", []string{`tools\v2\cleanup.ps1`}, `wifi\office`, []string{"scripts/tools-v2-cleanup.ps1"}, "assets/wifi-office.json"},
+		// The name that already was a file name keeps it.
+		{
+			"names that match once replaced", []string{"tools/cleanup.sh", "tools-cleanup.sh", `tools\cleanup.sh`}, "wifi",
+			[]string{"scripts/tools-cleanup-2.sh", "scripts/tools-cleanup.sh", "scripts/tools-cleanup-3.sh"}, "assets/wifi.json",
+		},
+		// macOS and Windows file systems ignore case.
+		{
+			"names that differ only in case once replaced", []string{"Tools/cleanup.sh", "tools-cleanup.sh"}, "wifi",
+			[]string{"scripts/Tools-cleanup-2.sh", "scripts/tools-cleanup.sh"}, "assets/wifi.json",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := runGenerateGitopsToDir(t, &MockClient{WithAssets: true, ScriptNames: tc.scriptNames, AssetName: tc.assetName})
+
+			fleetYML, err := os.ReadFile(filepath.Join(dir, "fleets", "team-a-👍.yml"))
+			require.NoError(t, err)
+			const lib = "lib/team-a-👍/"
+			assert.Contains(t, string(fleetYML), `"../`+lib+tc.wantAsset+`"`)
+			_, err = os.Stat(filepath.Join(dir, filepath.FromSlash(lib+tc.wantAsset)))
+			require.NoError(t, err)
+
+			for i, want := range tc.wantScripts {
+				assert.Contains(t, string(fleetYML), `"../`+lib+want+`"`)
+				script, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(lib+want)))
+				require.NoError(t, err)
+				assert.Equal(t, fmt.Sprintf("script %d", 100+i), string(script))
+			}
+		})
+	}
+}
+
+func TestGenerateGitopsInvalidOutputPath(t *testing.T) {
+	configureFMAManifestServer(t)
+	buf := new(bytes.Buffer)
+	dir := filepath.Join(t.TempDir(), "out")
+	flagSet := flag.NewFlagSet("test", flag.ContinueOnError)
+	flagSet.String("dir", dir, "")
+	cliContext := cli.NewContext(&cli.App{Name: "test", Usage: "test", Writer: buf, ErrWriter: buf}, flagSet, nil)
+
+	// The platform becomes part of the install script's file name.
+	require.Error(t, createGenerateGitopsAction(&MockClient{PackagePlatform: `dar\win`})(cliContext))
+	assert.Contains(t, buf.String(), "is not a valid path in the output directory")
+	_, err := os.Stat(dir)
+	require.ErrorIs(t, err, os.ErrNotExist, "nothing should be written")
+}
+
+func TestValidateOutputPaths(t *testing.T) {
+	for _, path := range []string{"default.yml", "fleets/team-a.yml", "lib/scripts/Clean up (v2).ps1"} {
+		require.NoError(t, validateOutputPaths(map[string]any{path: ""}), path)
+	}
+	for _, path := range []string{"../a.sh", "/tmp/a.sh", `lib\scripts\a.ps1`, ""} {
+		require.Error(t, validateOutputPaths(map[string]any{path: ""}), path)
+	}
 }
 
 func TestGenerateGitopsFree(t *testing.T) {
@@ -2669,6 +2818,25 @@ func TestGenerateSoftware(t *testing.T) {
 	} else {
 		t.Fatalf("Expected Test version configuration file not found")
 	}
+
+	// Microsoft Store scripts are written as stored, with their variables in place.
+	for name, contents := range map[string]any{
+		"lib/some-team/scripts/my-windows-store-app-windows-9nblggh4nns1-install.ps1":                    "winget install --id $MICROSOFT_STORE_ID",
+		"lib/some-team/scripts/my-windows-store-app-windows-9nblggh4nns1-postinstall.ps1":                "Get-AppxPackage $PACKAGE_ID",
+		"lib/some-team/queries/my-windows-store-app-windows-9nblggh4nns1-preinstallquery.yml":            []map[string]any{{"query": "SELECT 1 FROM os_version WHERE platform = 'windows';"}},
+		"lib/some-team/scripts/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-install.ps1":         "pilot install $MICROSOFT_STORE_ID",
+		"lib/some-team/scripts/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-uninstall.ps1":       "pilot uninstall $PACKAGE_ID",
+		"lib/some-team/scripts/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-postinstall.ps1":     "pilot postinstall",
+		"lib/some-team/queries/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-preinstallquery.yml": []map[string]any{{"query": "SELECT 1 FROM pilot;"}},
+	} {
+		require.Contains(t, cmd.FilesToWrite, name)
+		require.Equal(t, contents, cmd.FilesToWrite[name], name)
+	}
+	// Default scripts and empty fields write no files.
+	for name := range cmd.FilesToWrite {
+		require.NotContains(t, name, "my-windows-store-versions-windows-9wzdncrfj3tj-broad")
+	}
+	require.NotContains(t, cmd.FilesToWrite, "lib/some-team/scripts/my-windows-store-app-windows-9nblggh4nns1-uninstall.ps1")
 }
 
 // TestGenerateSoftwareScriptPackages tests that script packages (.sh and .ps1)
@@ -4768,6 +4936,42 @@ func TestGenerateGitopsEnableProfileValidationFalse(t *testing.T) {
 	}
 }
 
+// only_allow_android_zero_touch_enrollment is a Premium, global-only control.
+func TestGenerateGitopsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
+	newCmd := func(t *testing.T, free bool) *GenerateGitopsCommand {
+		client := &MockClient{IsFree: free}
+		appConfig, err := client.GetAppConfig()
+		require.NoError(t, err)
+		appConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment = true
+		return &GenerateGitopsCommand{
+			Client:       client,
+			CLI:          cli.NewContext(cli.NewApp(), nil, nil),
+			Messages:     Messages{},
+			FilesToWrite: make(map[string]any),
+			AppConfig:    appConfig,
+			ScriptList:   make(map[uint]string),
+		}
+	}
+
+	t.Run("premium global controls", func(t *testing.T) {
+		controls, err := newCmd(t, false).generateControls(nil, "", &fleet.TeamMDM{})
+		require.NoError(t, err)
+		require.Equal(t, true, controls["only_allow_android_zero_touch_enrollment"])
+	})
+
+	t.Run("premium fleet controls", func(t *testing.T) {
+		controls, err := newCmd(t, false).generateControls(new(uint(1)), "Workstations", &fleet.TeamMDM{})
+		require.NoError(t, err)
+		require.NotContains(t, controls, "only_allow_android_zero_touch_enrollment")
+	})
+
+	t.Run("free", func(t *testing.T) {
+		controls, err := newCmd(t, true).generateControls(nil, "", &fleet.TeamMDM{})
+		require.NoError(t, err)
+		require.NotContains(t, controls, "only_allow_android_zero_touch_enrollment")
+	})
+}
+
 func TestGenerateSMTPSettingsPassword(t *testing.T) {
 	cmd := &GenerateGitopsCommand{}
 
@@ -4795,4 +4999,150 @@ func TestGenerateGitopsKeyResolvesComments(t *testing.T) {
 	require.NoError(t, err, buf.String())
 	require.Contains(t, buf.String(), "password: # TODO: Add your EST password here")
 	require.NotContains(t, buf.String(), "GITOPS_COMMENT")
+}
+
+type MockClientStoreVersionCollision struct {
+	MockClient
+}
+
+func (c *MockClientStoreVersionCollision) ListSoftwareTitles(string) ([]fleet.SoftwareTitleListResult, error) {
+	return []fleet.SoftwareTitleListResult{
+		{ID: 50, Name: "Example", AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "9NBLGGH4NNS1", Platform: fleet.WindowsPlatform}}},
+	}, nil
+}
+
+func (c *MockClientStoreVersionCollision) GetSetupExperienceSoftware(string, uint) ([]fleet.SoftwareTitleListResult, error) {
+	return nil, nil
+}
+
+func (c *MockClientStoreVersionCollision) GetSoftwareTitleByID(id uint, _ *uint) (*fleet.SoftwareTitle, error) {
+	version := func(vppAppsTeamsID uint, name string) *fleet.VPPAppStoreApp {
+		return &fleet.VPPAppStoreApp{
+			AdamID:         "9NBLGGH4NNS1",
+			Platform:       fleet.WindowsPlatform,
+			VPPAppsTeamsID: vppAppsTeamsID,
+			VersionName:    name,
+			InstallScript:  new("install " + name),
+		}
+	}
+	return &fleet.SoftwareTitle{ID: id, AppStoreApps: []*fleet.VPPAppStoreApp{
+		version(1, "stablea-3"),
+		version(2, "Stable/"),
+		version(3, "stablea"),
+	}}, nil
+}
+
+func TestGenerateSoftwareStoreVersionFilenameCollision(t *testing.T) {
+	fleetClient := &MockClientStoreVersionCollision{}
+	appConfig, err := fleetClient.GetAppConfig()
+	require.NoError(t, err)
+	cmd := &GenerateGitopsCommand{
+		Client:       fleetClient,
+		CLI:          cli.NewContext(cli.NewApp(), nil, nil),
+		Messages:     Messages{},
+		FilesToWrite: make(map[string]any),
+		AppConfig:    appConfig,
+		SoftwareList: make(map[uint]Software),
+		ScriptList:   make(map[uint]string),
+	}
+
+	res, err := cmd.generateSoftware("team.yml", 1, "some-team", false)
+	require.NoError(t, err)
+	apps := res["app_store_apps"].([]map[string]any)
+	require.Len(t, apps, 1)
+	versions := versionsOf(apps[0])
+	require.Len(t, versions, 3)
+
+	paths := make(map[string]struct{}, len(versions))
+	for _, v := range versions {
+		path := v["install_script"].(map[string]any)["path"].(string)
+		paths[path] = struct{}{}
+		fileName := strings.TrimPrefix(path, "../")
+		assert.Equal(t, "install "+v["name"].(string), cmd.FilesToWrite[fileName], v["name"])
+	}
+	assert.Len(t, paths, 3, "each version writes its own script file")
+}
+
+func TestGenerateSoftwareForValidationStorePlatform(t *testing.T) {
+	fleetClient := &MockClientStoreVersionCollision{}
+	appConfig, err := fleetClient.GetAppConfig()
+	require.NoError(t, err)
+
+	spec, _, vppApps, err := generateSoftwareForValidation(fleetClient, appConfig, 1)
+	require.NoError(t, err)
+	apps := spec["app_store_apps"].([]map[string]any)
+	require.Len(t, apps, 1)
+	// gitops validation rejects a Store ID without a platform
+	assert.Equal(t, fleet.WindowsPlatform, apps[0]["platform"])
+	require.Len(t, vppApps, 1)
+	assert.Equal(t, fleet.WindowsPlatform, vppApps[0].Platform)
+}
+
+type MockClientStoreNameCollision struct {
+	MockClient
+}
+
+func (c *MockClientStoreNameCollision) ListSoftwareTitles(string) ([]fleet.SoftwareTitleListResult, error) {
+	return []fleet.SoftwareTitleListResult{
+		{ID: 60, Name: "Zoom", HashSHA256: new("zoom-hash"), Packages: []fleet.SoftwarePackageListItem{{Name: "zoom.msi", Platform: "windows"}}},
+		{ID: 61, Name: "Zoom", AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "XP99J3KP4XZ4VV", Platform: fleet.WindowsPlatform}}},
+		{ID: 62, Name: "Zoom", AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "9WZDNCRFJ3TJ", Platform: fleet.WindowsPlatform}}},
+	}, nil
+}
+
+func (c *MockClientStoreNameCollision) GetSetupExperienceSoftware(string, uint) ([]fleet.SoftwareTitleListResult, error) {
+	return nil, nil
+}
+
+func (c *MockClientStoreNameCollision) GetSoftwareTitleByID(id uint, _ *uint) (*fleet.SoftwareTitle, error) {
+	store := func(adamID string) *fleet.SoftwareTitle {
+		return &fleet.SoftwareTitle{ID: id, AppStoreApps: []*fleet.VPPAppStoreApp{{
+			AdamID:        adamID,
+			Platform:      fleet.WindowsPlatform,
+			VersionName:   fleet.DefaultAppStoreAppVersionName,
+			InstallScript: new("store install " + adamID),
+		}}}
+	}
+	switch id {
+	case 60:
+		return &fleet.SoftwareTitle{ID: id, Packages: []fleet.SoftwareInstaller{{
+			Name:          "zoom.msi",
+			Platform:      "windows",
+			InstallScript: "package install",
+		}}}, nil
+	case 61:
+		return store("XP99J3KP4XZ4VV"), nil
+	case 62:
+		return store("9WZDNCRFJ3TJ"), nil
+	}
+	return nil, errors.New("unknown title")
+}
+
+func TestGenerateSoftwareStoreTitleNameCollision(t *testing.T) {
+	fleetClient := &MockClientStoreNameCollision{}
+	appConfig, err := fleetClient.GetAppConfig()
+	require.NoError(t, err)
+	cmd := &GenerateGitopsCommand{
+		Client:       fleetClient,
+		CLI:          cli.NewContext(cli.NewApp(), nil, nil),
+		Messages:     Messages{},
+		FilesToWrite: make(map[string]any),
+		AppConfig:    appConfig,
+		SoftwareList: make(map[uint]Software),
+		ScriptList:   make(map[uint]string),
+	}
+
+	res, err := cmd.generateSoftware("team.yml", 1, "some-team", false)
+	require.NoError(t, err)
+
+	assert.Equal(t, map[string]any{
+		"lib/some-team/scripts/zoom-windows-install.ps1":                  "package install",
+		"lib/some-team/scripts/zoom-windows-2-xp99j3kp4xz4vv-install.ps1": "store install XP99J3KP4XZ4VV",
+		"lib/some-team/scripts/zoom-windows-3-9wzdncrfj3tj-install.ps1":   "store install 9WZDNCRFJ3TJ",
+	}, cmd.FilesToWrite)
+
+	apps := res["app_store_apps"].([]map[string]any)
+	require.Len(t, apps, 2)
+	assert.Equal(t, "../lib/some-team/scripts/zoom-windows-2-xp99j3kp4xz4vv-install.ps1", apps[0]["install_script"].(map[string]any)["path"])
+	assert.Equal(t, "../lib/some-team/scripts/zoom-windows-3-9wzdncrfj3tj-install.ps1", apps[1]["install_script"].(map[string]any)["path"])
 }

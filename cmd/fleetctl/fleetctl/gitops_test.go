@@ -5402,6 +5402,65 @@ func TestGitOpsEnableProfileValidation(t *testing.T) {
 	})
 }
 
+func TestGitOpsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
+	t.Run("set in default.yml", func(t *testing.T) {
+		_, appConfig, _ := testing_utils.SetupFullGitOpsPremiumServer(t)
+
+		_, err := runAppNoChecks([]string{"gitops", "-f", "testdata/gitops/global_config_android_zero_touch_only_true.yml"})
+		require.NoError(t, err)
+		require.True(t, (*appConfig).MDM.OnlyAllowAndroidZeroTouchEnrollment)
+	})
+
+	t.Run("omitted resets to false", func(t *testing.T) {
+		_, appConfig, _ := testing_utils.SetupFullGitOpsPremiumServer(t)
+		(*appConfig).MDM.OnlyAllowAndroidZeroTouchEnrollment = true
+
+		_, err := runAppNoChecks([]string{"gitops", "-f", "testdata/gitops/global_config_preserve_host_activities_omitted.yml"})
+		require.NoError(t, err)
+		require.False(t, (*appConfig).MDM.OnlyAllowAndroidZeroTouchEnrollment)
+	})
+
+	t.Run("set in unassigned.yml controls", func(t *testing.T) {
+		_, appConfig, _ := testing_utils.SetupFullGitOpsPremiumServer(t)
+		globalFile := createGlobalFileWithoutControlsAndSoftwareKeys(t, "https://example.com", "Fleet")
+
+		unassignedPath := filepath.Join(t.TempDir(), "unassigned.yml")
+		require.NoError(t, os.WriteFile(unassignedPath, []byte(`
+name: Unassigned
+controls:
+  only_allow_android_zero_touch_enrollment: true
+policies:
+software:
+`), 0o644))
+
+		_, err := runAppNoChecks([]string{"gitops", "-f", globalFile.Name(), "-f", unassignedPath})
+		require.NoError(t, err)
+		require.True(t, (*appConfig).MDM.OnlyAllowAndroidZeroTouchEnrollment)
+	})
+
+	t.Run("rejected in a specific fleet's file", func(t *testing.T) {
+		_, appConfig, _ := testing_utils.SetupFullGitOpsPremiumServer(t)
+
+		fleetFile := filepath.Join(t.TempDir(), "workstations.yml")
+		require.NoError(t, os.WriteFile(fleetFile, []byte(`
+name: Workstations
+controls:
+  only_allow_android_zero_touch_enrollment: true
+reports:
+policies:
+agent_options:
+settings:
+  secrets:
+    - secret: fleetSecret
+software:
+`), 0o644))
+
+		_, err := runAppNoChecks([]string{"gitops", "-f", "testdata/gitops/global_config_preserve_host_activities_omitted.yml", "-f", fleetFile})
+		require.ErrorContains(t, err, "only_allow_android_zero_touch_enrollment can only be configured in the global configuration, not for a specific fleet")
+		require.False(t, (*appConfig).MDM.OnlyAllowAndroidZeroTouchEnrollment)
+	})
+}
+
 func TestGitOpsGlobalWebhooksDisable(t *testing.T) {
 	_, appConfig, _ := testing_utils.SetupFullGitOpsPremiumServer(t)
 
@@ -6892,7 +6951,7 @@ func TestGitOpsWarnsOnDeletedWindowsProfiles(t *testing.T) {
 				listedTeamID *uint
 			)
 			ds.ListMDMConfigProfilesFunc = func(
-				ctx context.Context, teamID *uint, opt fleet.ListOptions,
+				ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions,
 			) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 				mu.Lock()
 				listedTeamID = teamID
@@ -6991,7 +7050,7 @@ func TestGitOpsWarnsOnDeletedWindowsProfilesFreeTier(t *testing.T) {
 		return &fleet.AppConfig{MDM: fleet.MDM{WindowsEnabledAndConfigured: true}}, nil
 	}
 	ds.ListMDMConfigProfilesFunc = func(
-		ctx context.Context, teamID *uint, opt fleet.ListOptions,
+		ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions,
 	) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 		return []*fleet.MDMConfigProfilePayload{{ProfileUUID: "wgone", Name: "gone", Platform: "windows"}}, &fleet.PaginationMetadata{}, nil
 	}
@@ -10444,7 +10503,7 @@ func TestGitOpsPolicyResendConfigurationProfile(t *testing.T) {
 	ds, _, _ := testing_utils.SetupFullGitOpsPremiumServer(t)
 
 	ds.ListMDMConfigProfilesFunc = func(
-		ctx context.Context, teamID *uint, opt fleet.ListOptions,
+		ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions,
 	) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 		return []*fleet.MDMConfigProfilePayload{
 			{ProfileUUID: macProfileUUID, TeamID: teamID, Name: macProfileName, Platform: "darwin"},
@@ -10685,6 +10744,136 @@ reports:
 	require.Equal(t, uint(50), softwareTitleIDsByPolicyName["Install software other app policy"])
 	// Set force_patch, the policy should install its own app.
 	require.Equal(t, uint(80), softwareTitleIDsByPolicyName["Force patch policy"])
+}
+
+func TestGitOpsMicrosoftStoreAppScripts(t *testing.T) {
+	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	_, ds := testing_utils.RunServerWithMockedDS(t, &service.TestServerOpts{License: license})
+	setupEmptyGitOpsMocks(ds)
+
+	writeFleet := func(t *testing.T, apps string) (string, string) {
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "scripts"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "scripts", "install.ps1"), []byte("Write-Host $FLEET_SECRET_STORE_SCRIPT"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "scripts", "query.yml"), []byte("- name: pre\n  query: SELECT 1;\n"), 0o644))
+		path := filepath.Join(dir, "fleet.yml")
+		require.NoError(t, os.WriteFile(path, []byte(`
+name: Store apps
+settings:
+  secrets:
+    - secret: "ABC"
+reports:
+policies:
+agent_options:
+controls:
+software:
+  app_store_apps:
+`+apps), 0o644))
+		return path, dir
+	}
+
+	t.Run("windows_scripts_parse_per_version", func(t *testing.T) {
+		t.Setenv("FLEET_SECRET_STORE_SCRIPT", "value")
+		path, dir := writeFleet(t, `    - app_store_id: "9plm9xgg6vks"
+      platform: windows
+      versions:
+        - name: Production
+          install_script:
+            path: ./scripts/install.ps1
+          pre_install_query:
+            path: ./scripts/query.yml
+        - name: Test
+`)
+		appConfig := &fleet.EnrichedAppConfig{}
+		appConfig.License = license
+		parsed, err := spec.GitOpsFromFile(path, dir, appConfig, func(string, ...any) {})
+		require.NoError(t, err)
+		require.Len(t, parsed.Software.AppStoreApps, 1)
+		app := parsed.Software.AppStoreApps[0]
+		require.Equal(t, "9PLM9XGG6VKS", app.AppStoreID)
+		require.Len(t, app.Versions, 2)
+		require.Equal(t, filepath.Join(dir, "scripts", "install.ps1"), app.Versions[0].InstallScript.Path)
+		require.Equal(t, filepath.Join(dir, "scripts", "query.yml"), app.Versions[0].PreInstallQuery.Path)
+		require.Empty(t, app.Versions[1].InstallScript.Path)
+		require.Equal(t, "value", parsed.FleetSecrets["FLEET_SECRET_STORE_SCRIPT"])
+	})
+
+	cases := []struct {
+		name     string
+		apps     string
+		expected string
+	}{
+		{
+			name: "store_id_without_platform",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+`,
+			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). platform is required for Microsoft Store apps.`,
+		},
+		{
+			name: "script_on_ios",
+			apps: `    - app_store_id: "1091189122"
+      platform: ios
+      install_script:
+        path: ./scripts/install.ps1
+`,
+			expected: `Couldn't apply (app_store_id "1091189122"). install_script isn't supported for iOS apps, because scripts aren't supported on mobile.`,
+		},
+		{
+			name: "query_on_macos_version",
+			apps: `    - app_store_id: "1091189122"
+      platform: darwin
+      versions:
+        - name: Production
+          pre_install_query:
+            path: ./scripts/query.yml
+`,
+			expected: `Couldn't apply (app_store_id "1091189122"). pre_install_query isn't supported for macOS App Store apps. To customize how a macOS app installs and uninstalls, add it as a custom package (packages) or Fleet-maintained app (fleet_maintained_apps) instead.`,
+		},
+		{
+			name: "configuration_on_windows",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+      platform: windows
+      configuration:
+        path: ./config.json
+`,
+			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). Microsoft Store apps don't support configurations.`,
+		},
+		{
+			name: "location_on_windows",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+      platform: windows
+      location: ca
+`,
+			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). location isn't supported for Microsoft Store apps.`,
+		},
+		{
+			name: "app_level_script_next_to_versions",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+      platform: windows
+      uninstall_script:
+        path: ./scripts/install.ps1
+      versions:
+        - name: Production
+`,
+			expected: `self_service, labels, categories, configuration, auto-update settings, scripts, and queries can be specified only in each version when the app has versions.`,
+		},
+		{
+			name: "missing_script_file",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+      platform: windows
+      post_install_script:
+        path: ./scripts/missing.ps1
+`,
+			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). Unable to read post_install_script file {missing}.`,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			path, dir := writeFleet(t, c.apps)
+			_, err := runAppNoChecks([]string{"gitops", "-f", path, "--dry-run"})
+			require.ErrorContains(t, err, strings.ReplaceAll(c.expected, "{missing}", filepath.Join(dir, "scripts", "missing.ps1")))
+		})
+	}
 }
 
 func TestGitOpsRedactsExpandedSecretsInOutput(t *testing.T) {

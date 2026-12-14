@@ -3134,12 +3134,10 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 
 	oldWindowsDiskEncryption := ac.MDM.WindowsSettings.EnableDiskEncryption.Value
 
-	enabling := false
 	apply := func(dst *optjson.Bool, v *bool) bool {
 		if v == nil || dst.Value == *v {
 			return false
 		}
-		enabling = enabling || *v
 		*dst = optjson.SetBool(*v)
 		return true
 	}
@@ -3147,8 +3145,6 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 	macOSChanged = apply(&ac.MDM.MacOSSettings.EnableEscrowDiskEncryptionKey, changes.MacOSEscrow) || macOSChanged
 	windowsChanged := apply(&ac.MDM.WindowsSettings.EnableDiskEncryption, changes.WindowsEnable)
 	linuxChanged := apply(&ac.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey, changes.LinuxEscrow)
-	// the PIN is updated outside of apply: it doesn't enable key escrow, so it
-	// must not trigger the private-key requirement (mirrors the team path)
 	if requireBitLockerPIN != nil {
 		if ac.MDM.BitLockerPINRequired() != *requireBitLockerPIN {
 			windowsChanged = true
@@ -3161,10 +3157,6 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 
 	if !macOSChanged && !windowsChanged && !linuxChanged {
 		return nil
-	}
-
-	if enabling && svc.config.Server.PrivateKey == "" {
-		return ctxerr.New(ctx, "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 
 	// the BitLocker PIN requires the Windows disk encryption setting

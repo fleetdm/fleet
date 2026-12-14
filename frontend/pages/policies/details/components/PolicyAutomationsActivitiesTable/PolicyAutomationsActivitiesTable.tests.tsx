@@ -82,6 +82,33 @@ describe("getAutomationRunDisplayName", () => {
     );
   });
 
+  it("prefers the display-name override over the raw title on software success and failure", () => {
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          status: "success",
+          details: {
+            policy_id: 123,
+            software_title: "1Password",
+            software_display_name: "1Password (renamed by admin)",
+          },
+        })
+      )
+    ).toBe("Software installed (1Password (renamed by admin))");
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          status: "error",
+          details: {
+            policy_id: 123,
+            software_title: "1Password",
+            software_display_name: "1Password (renamed by admin)",
+          },
+        })
+      )
+    ).toBe("Software failed (1Password (renamed by admin))");
+  });
+
   it("labels a patch-when-closed skip as skipped, not failed", () => {
     expect(
       getAutomationRunDisplayName(
@@ -95,6 +122,22 @@ describe("getAutomationRunDisplayName", () => {
         })
       )
     ).toBe("Patch skipped (1Password)");
+  });
+
+  it("prefers the display-name override on a patch-skipped row", () => {
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          status: "error",
+          details: {
+            policy_id: 123,
+            software_title: "1Password",
+            software_display_name: "1Password (renamed by admin)",
+            skipped_install: true,
+          },
+        })
+      )
+    ).toBe("Patch skipped (1Password (renamed by admin))");
   });
 
   it("labels a successful notify as 'Notified end user' and a failure as 'Failed to notify'", () => {

@@ -4,7 +4,7 @@ Fleet's Apple account provisioning creates your end users' macOS local accounts 
 
 > This feature requires Fleet Premium.
 
-If your IdP offers its own native Platform SSO integration, such as [Okta Device Access](https://fleetdm.com/guides/deploying-okta-platform-sso-with-fleet) or [Microsoft Entra](https://fleetdm.com/guides/deploying-entra-platform-sso-with-fleet), consider using that instead. Fleet's account provisioning is designed for cases where a native integration is unavailable or not licensed for your organization.
+If your IdP offers its own native Platform SSO integration, such as [Okta Device Access](https://fleetdm.com/guides/deploying-okta-platform-sso-with-fleet), [Microsoft Entra](https://fleetdm.com/guides/deploying-entra-platform-sso-with-fleet), or [Keycloak](https://fleetdm.com/guides/set-up-platform-sso-with-keycloak), consider using that instead. Fleet's account provisioning is designed for cases where a native integration is unavailable or not licensed for your organization.
 
 ## What you get (and what you don't)
 
@@ -141,7 +141,7 @@ If you skipped step 2, remove the `AccountName` key (or the whole `TokenToUserMa
 
 In the Associated Domains payload, both app identifiers (`8VBZ3948LU.com.fleetdm.fleet-desktop` and `8VBZ3948LU.com.fleetdm.fleet-desktop.pssoextension`) must list `authsrv:` plus your Fleet server's domain.
 
-Upload the profile to the target fleet under **Controls > OS settings > Custom settings**.
+Upload the profile to the target fleet under **Controls > OS settings > Configuration profiles**.
 
 > Don't scope this profile with labels. Labeled profiles may not be delivered in time for Setup Assistant, and if that happens the user won't be prompted to sign in.
 
@@ -186,6 +186,8 @@ Occasionally when the user has logged out and logs back in, rather than locking 
 
 - [Setup experience](https://fleetdm.com/guides/setup-experience)
 - [Deploying Platform SSO with Okta Device Access](https://fleetdm.com/guides/deploying-okta-platform-sso-with-fleet)
+- [Deploying Platform SSO with Microsoft Entra ID](https://fleetdm.com/guides/deploying-entra-platform-sso-with-fleet)
+- [Set up Platform SSO for macOS with Keycloak](https://fleetdm.com/guides/set-up-platform-sso-with-keycloak)
 - [Apple's Extensible Single Sign-On profile reference](https://developer.apple.com/documentation/devicemanagement/extensiblesinglesignon)
 - [Okta's custom authorization server documentation](https://developer.okta.com/docs/concepts/auth-servers/)
 

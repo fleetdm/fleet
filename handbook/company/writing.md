@@ -62,7 +62,7 @@ We use `<meta>` tags in Markdown articles to set metadata information about the 
             - `security` - For security-related articles. Articles in this category are available at [fleetdm.com/securing](/securing)
             - `engineering` - For engineering-related articles. Articles in this category are available at [fleetdm.com/engineering](/engineering)
             - `case study` - Articles about how/why Fleet is being used by our customers. Articles in this category are available at [fleetdm.com/customers](/customers)
-            - `announcements` - News and announcements about new features and changes to Fleet. Articles in this category are available at [fleeetdm.com/announcements](/announcements)
+            - `announcements` - News and announcements about new features and changes to Fleet. Articles in this category are available at [fleetdm.com/announcements](/announcements)
             - `guides` - Non-reference documentation and how-to guides. Articles in this category are available at [fleetdm.com/guides](/guides)
             - `podcasts` - Episodes of Fleet's podcast. Articles in this category are available at [fleetdm.com/podcasts](/podcasts)
             - `comparison` - Articles that present a comparison between Fleet and a competing product. Articles in this category are only visible in the list of all articles at [fleetdm.com/blog](/blog)

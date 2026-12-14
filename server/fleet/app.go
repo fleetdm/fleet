@@ -275,6 +275,9 @@ type MDM struct {
 	// (BYOD) enrollment are blocked. When combined with AppleRequireHardwareAttestation,
 	// new SCEP issuance is also blocked so only ACME-attested devices can enroll or renew.
 	OnlyAllowAppleBusinessEnrollment bool `json:"only_allow_apple_business_enrollment"`
+	// OnlyAllowAndroidZeroTouchEnrollment blocks Android QR code (fully managed) and work profile
+	// enrollment, so only devices provisioned with the zero-touch token can enroll.
+	OnlyAllowAndroidZeroTouchEnrollment bool `json:"only_allow_android_zero_touch_enrollment"`
 	// EnableProfileValidation turns on schema validation of admin-uploaded
 	// configuration profiles. Defaults to true.
 	EnableProfileValidation bool `json:"enable_profile_validation"`
@@ -299,6 +302,8 @@ type MDM struct {
 	// with the similarly named macOS-specific fields.
 	WindowsEnabledAndConfigured bool `json:"windows_mdm_enabled" removedkey:"windows_enabled_and_configured" renamescope:"mdm"`
 
+	// Deprecated: use the per-platform MacOSSettings, WindowsSettings and LinuxSettings fields. Kept for API/GitOps
+	// compatibility only (writes fan out to every platform, reads report the AND of the four); removal: #61720.
 	EnableDiskEncryption optjson.Bool `json:"enable_disk_encryption"`
 
 	HostNameTemplate optjson.String `json:"name_template"`

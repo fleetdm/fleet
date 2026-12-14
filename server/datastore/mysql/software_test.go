@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	crand "crypto/rand"
 	"crypto/sha256"
@@ -45,6 +46,7 @@ func TestSoftware(t *testing.T) {
 		{"CheckForDeletedInstalledSoftware", testCheckForDeletedInstalledSoftware},
 		{"LoadVulnerabilities", testSoftwareLoadVulnerabilities},
 		{"ListSoftwareCPEs", testListSoftwareCPEs},
+		{"ListSoftwarePagingTies", testListSoftwarePagingTies},
 		{"NothingChanged", testSoftwareNothingChanged},
 		{"LoadSupportsTonsOfCVEs", testSoftwareLoadSupportsTonsOfCVEs},
 		{"List", testSoftwareList},
@@ -680,6 +682,105 @@ func TestSoftwareOrderKeysCoverListedColumns(t *testing.T) {
 		assert.True(t, allowed || skipped,
 			"%s is returned by the list: add it to softwareAllowedOrderKeys, or to notSelected here if the query doesn't select it",
 			column)
+	}
+}
+
+// testListSoftwarePagingTies pages through vulnerable software versions sorted by
+// order keys that have only a few distinct values, and checks that the pages
+// together return every version once, ordered by the key and then by id.
+func testListSoftwarePagingTies(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := test.NewHost(t, ds, "tie-host", "", "tiehostkey", "tiehostuuid", time.Now())
+
+	const numSoftware, perPage = 300, 20
+	software := make([]fleet.Software, 0, numSoftware)
+	for i := range numSoftware {
+		software = append(software, fleet.Software{Name: fmt.Sprintf("tie-%03d", i), Version: "1.0", Source: "deb_packages"})
+	}
+	_, err := ds.UpdateHostSoftware(ctx, host.ID, software)
+	require.NoError(t, err)
+	require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
+	require.Len(t, host.Software, numSoftware)
+
+	// One CVE per version. Each CVE order key has only two distinct values, and
+	// every version has the same version and source, so most rows tie.
+	published := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	cveMeta := make([]fleet.CVEMeta, 0, numSoftware)
+	for i, sw := range host.Software {
+		cve := fmt.Sprintf("CVE-2026-9%04d", i)
+		_, err := ds.InsertSoftwareVulnerability(ctx, fleet.SoftwareVulnerability{SoftwareID: sw.ID, CVE: cve}, fleet.NVDSource)
+		require.NoError(t, err)
+		cveMeta = append(cveMeta, fleet.CVEMeta{
+			CVE:              cve,
+			CVSSScore:        new(float64(5 + 4*(i%2))),
+			EPSSProbability:  new(0.1 + 0.8*float64(i%2)),
+			CISAKnownExploit: new(i%10 == 0),
+			Published:        new(published.Add(time.Duration(i%2) * time.Hour)),
+		})
+	}
+	require.NoError(t, ds.InsertCVEMeta(ctx, cveMeta))
+	require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+
+	// The rank of the i-th version under each order key, matching the values above.
+	alternating := func(i int) int { return i % 2 }
+	rankByKey := map[string]func(i int) int{
+		"cisa_known_exploit": func(i int) int {
+			if i%10 == 0 {
+				return 1
+			}
+			return 0
+		},
+		"cvss_score":       alternating,
+		"epss_probability": alternating,
+		"cve_published":    alternating,
+		"version":          func(int) int { return 0 },
+		"source":           func(int) int { return 0 },
+	}
+
+	for key, rank := range rankByKey {
+		for dirName, dir := range map[string]fleet.OrderDirection{"asc": fleet.OrderAscending, "desc": fleet.OrderDescending} {
+			t.Run(key+"_"+dirName, func(t *testing.T) {
+				type ranked struct {
+					id   uint
+					rank int
+				}
+				want := make([]ranked, 0, numSoftware)
+				for i, sw := range host.Software {
+					want = append(want, ranked{sw.ID, rank(i)})
+				}
+				// Ties are broken by id ascending in either direction.
+				std_slices.SortFunc(want, func(a, b ranked) int {
+					byRank := cmp.Compare(a.rank, b.rank)
+					if dir == fleet.OrderDescending {
+						byRank = -byRank
+					}
+					return cmp.Or(byRank, cmp.Compare(a.id, b.id))
+				})
+				wantIDs := make([]uint, 0, numSoftware)
+				for _, w := range want {
+					wantIDs = append(wantIDs, w.id)
+				}
+
+				gotIDs := make([]uint, 0, numSoftware)
+				for page := uint(0); page*perPage < numSoftware; page++ {
+					got, _, err := ds.ListSoftware(ctx, fleet.SoftwareListOptions{
+						ListOptions: fleet.ListOptions{
+							OrderKey:       key,
+							OrderDirection: dir,
+							PerPage:        perPage,
+							Page:           page,
+						},
+						VulnerableOnly:   true,
+						IncludeCVEScores: true,
+					})
+					require.NoError(t, err)
+					for _, sw := range got {
+						gotIDs = append(gotIDs, sw.ID)
+					}
+				}
+				require.Equal(t, wantIDs, gotIDs)
+			})
+		}
 	}
 }
 
