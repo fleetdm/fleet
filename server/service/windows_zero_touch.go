@@ -47,8 +47,8 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 		if err != nil {
 			return nil, false, ctxerr.Wrap(ctx, err, "parse server url")
 		}
-		// On the MDM URL, like macOS's: the IdP posts its response to the callback there, and the callback page reads what the
-		// start page saved in sessionStorage, which is per origin.
+		// On the MDM URL, like macOS's: the IdP posts to the callback there, which needs the SSO session cookie that the page's own
+		// request set, so the page must be on the same origin. The retry's sessionStorage is per origin too.
 		mdmURL, err := url.Parse(appConfig.MDMUrl())
 		if err != nil {
 			return nil, false, ctxerr.Wrap(ctx, err, "parse mdm url")
