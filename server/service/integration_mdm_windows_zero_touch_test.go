@@ -106,6 +106,14 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		}
 		return *resp.Host.MDM.ZeroTouchStatus
 	}
+	// deviceZeroTouchStatus is what the setup page on the sign-in screen reads.
+	deviceZeroTouchStatus := func(deviceToken string) fleet.WindowsZeroTouchStatus {
+		var resp getDeviceSetupExperienceStatusResponse
+		s.DoJSON("POST", "/api/latest/fleet/device/"+deviceToken+"/setup_experience/status",
+			getDeviceSetupExperienceStatusRequest{}, http.StatusOK, &resp)
+		require.NoError(t, resp.Err)
+		return resp.Results.ZeroTouchStatus
+	}
 	initiateSignIn := func(hostUUID, token string, wantStatus int) *http.Response {
 		return s.DoRawNoAuth("POST", "/api/v1/fleet/mdm/sso", jsonMustMarshal(t, initiateMDMSSORequest{
 			Initiator: fleet.SSOInitiatorOrbitSetupExperience, HostUUID: hostUUID, SignInToken: token,
@@ -180,6 +188,9 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 			host, err := s.ds.LoadHostByOrbitNodeKey(ctx, nodeKey)
 			require.NoError(t, err)
 			require.Empty(t, hostStatus(host.ID), req.Hostname)
+			deviceToken := uuid.NewString()
+			createDeviceTokenForHost(t, s.ds, host.ID, deviceToken)
+			require.Empty(t, deviceZeroTouchStatus(deviceToken), req.Hostname)
 		}
 	})
 
@@ -269,6 +280,9 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		profiles = setupProfiles(nodeKey)
 		require.Len(t, profiles, 1)
 		require.Contains(t, []fleet.MDMDeliveryStatus{fleet.MDMDeliveryVerifying, fleet.MDMDeliveryVerified}, profiles[0].Status)
+		deviceToken := uuid.NewString()
+		createDeviceTokenForHost(t, s.ds, host.ID, deviceToken)
+		require.Equal(t, fleet.WindowsZeroTouchSettingUp, deviceZeroTouchStatus(deviceToken))
 
 		reportResult := func(status fleet.WindowsZeroTouchStatus, wantStatus int) {
 			s.Do("POST", "/api/fleet/orbit/windows_zero_touch/result",
@@ -283,6 +297,7 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		// Setup that ended doesn't fail afterward.
 		reportResult(fleet.WindowsZeroTouchFailed, http.StatusNoContent)
 		require.Equal(t, fleet.WindowsZeroTouchCompleted, hostStatus(host.ID))
+		require.Equal(t, fleet.WindowsZeroTouchCompleted, deviceZeroTouchStatus(deviceToken))
 		require.Equal(t, fleet.WindowsZeroTouchCompleted, orbitConfig(nodeKey).WindowsZeroTouch.Status)
 		require.Empty(t, setupProfiles(nodeKey))
 

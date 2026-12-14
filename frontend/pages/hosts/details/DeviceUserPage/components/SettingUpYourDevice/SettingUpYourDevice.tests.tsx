@@ -38,6 +38,41 @@ describe("SettingUpYourDevice", () => {
     expect(screen.queryByText(/Restart your device/i)).not.toBeInTheDocument();
   });
 
+  it.each([
+    {
+      when: "with no failed step",
+      steps: [{ ...failedStep, status: "success" as const, error: null }],
+      shows: /Please contact your IT admin/i,
+      hides: /failed to install/i,
+    },
+    {
+      when: "with a failed install",
+      steps: [failedStep],
+      shows: /failed to install/i,
+      hides: /Restart your device/i,
+    },
+  ])(
+    "shows the failure on the sign-in screen when zero-touch setup failed $when",
+    ({ steps, shows, hides }) => {
+      render(
+        <SettingUpYourDevice
+          setupSteps={steps}
+          requireAllSoftware
+          onSignInScreen
+          setupFailed
+        />
+      );
+
+      expect(screen.getByText("Device setup failed")).toBeInTheDocument();
+      expect(screen.getByText(shows)).toBeInTheDocument();
+      expect(screen.queryByText(hides)).not.toBeInTheDocument();
+      expect(
+        screen.queryByText("Configuration complete")
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    }
+  );
+
   it("tells the end user to restart when required software failed outside the sign-in screen", () => {
     render(
       <SettingUpYourDevice setupSteps={[failedStep]} requireAllSoftware />
