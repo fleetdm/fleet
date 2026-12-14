@@ -37,38 +37,6 @@ const AiAndMcp = ({
   return (
     <SettingsSection title="AI and MCP">
       <form onSubmit={onFormSubmit} autoComplete="off">
-        <GitOpsModeTooltipWrapper
-          position="left"
-          renderChildren={(disableChildren) => (
-            <Checkbox
-              disabled={disableChildren}
-              onChange={() =>
-                setFormData((prev) => ({
-                  ...prev,
-                  disableAIFeatures: !prev.disableAIFeatures,
-                }))
-              }
-              name="disableAIFeatures"
-              value={!formData.disableAIFeatures}
-              labelTooltipContent={
-                !disableChildren && (
-                  <>
-                    When disabled, removes AI features that generate policy
-                    descriptions, policy resolutions, and configuration
-                    profiles.
-                    <br />
-                    <i>
-                      (Default: <strong>On</strong>)
-                    </i>
-                  </>
-                )
-              }
-              helpText="Only policy queries (SQL) and profile prompts are sent to the LLM. Fleet doesn't use this data to train models."
-            >
-              Generative AI
-            </Checkbox>
-          )}
-        />
         {isPremiumTier && (
           <GitOpsModeTooltipWrapper
             position="left"
@@ -113,6 +81,38 @@ const AiAndMcp = ({
             )}
           />
         )}
+        <GitOpsModeTooltipWrapper
+          position="left"
+          renderChildren={(disableChildren) => (
+            <Checkbox
+              disabled={disableChildren}
+              onChange={() =>
+                setFormData((prev) => ({
+                  ...prev,
+                  disableAIFeatures: !prev.disableAIFeatures,
+                }))
+              }
+              name="disableAIFeatures"
+              value={!formData.disableAIFeatures}
+              labelTooltipContent={
+                !disableChildren && (
+                  <>
+                    When disabled, removes AI features that generate policy
+                    descriptions, policy resolutions, and configuration
+                    profiles.
+                    <br />
+                    <i>
+                      (Default: <strong>On</strong>)
+                    </i>
+                  </>
+                )
+              }
+              helpText="Only policy queries (SQL) and profile prompts are sent to the LLM. Fleet doesn't use this data to train models."
+            >
+              Generative AI
+            </Checkbox>
+          )}
+        />
         <GitOpsModeTooltipWrapper
           renderChildren={(disableChildren) => (
             <Button

@@ -116,6 +116,19 @@ describe("AI and MCP settings — MCP server", () => {
   });
 });
 
+describe("AI and MCP settings — layout", () => {
+  it("lists MCP server before Generative AI, as in Figma", () => {
+    renderAiAndMcp();
+    const mcp = screen.getByLabelText(/MCP server/);
+    const generativeAI = screen.getByLabelText(/Generative AI/);
+    expect(
+      // eslint-disable-next-line no-bitwise
+      mcp.compareDocumentPosition(generativeAI) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+});
+
 describe("AI and MCP settings — GitOps mode", () => {
   it("is read-only", () => {
     renderAiAndMcp({ gitOpsModeEnabled: true });
