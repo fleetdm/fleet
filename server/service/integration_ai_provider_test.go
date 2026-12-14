@@ -5,80 +5,55 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
-	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
 )
 
-func TestIntegrationsAIProvider(t *testing.T) {
-	ds, dbConns := mysqltest.CreateNamedMySQLDSWithConns(t, t.Name())
-	cfg := config.TestConfig()
-	cfg.Server.PrivateKey = strings.Repeat("k", 32)
-	client := &fakeAIProviderClient{}
-	var checkedKeys []string
-	_, server := RunServerForTestsWithDS(t, ds, &TestServerOpts{
-		FleetConfig: &cfg,
-		DBConns:     dbConns,
-		AIProviderClient: func(_ llm.Provider, key string) (llm.Client, error) {
-			checkedKeys = append(checkedKeys, key)
-			return client, nil
-		},
+// The core suite runs on Fleet Free.
+func (s *integrationTestSuite) TestAIProviderSettings() {
+	t := s.T()
+	s.aiProvider, s.aiProviderCheckedKeys = fakeAIProviderClient{}, nil
+	t.Cleanup(func() {
+		s.token = s.getTestAdminToken()
+		s.patchAIProvider(t, `{"ai_provider":{"provider":""}}`, http.StatusOK)
 	})
 
-	appConfig, err := ds.AppConfig(t.Context())
-	require.NoError(t, err)
-	appConfig.OrgInfo.OrgName = "Fleet"
-	appConfig.ServerSettings.ServerURL = server.URL
-	require.NoError(t, ds.SaveAppConfig(t.Context(), appConfig))
-
-	tokens := map[string]string{}
-	for name, user := range testUsers {
-		tokens[name] = GetToken(t, user.Email, user.PlaintextPassword, server.URL)
-	}
-	do := func(user, method, path, body string, wantStatus int) []byte {
-		req, err := http.NewRequest(method, server.URL+path, bytes.NewBufferString(body))
-		require.NoError(t, err)
-		req.Header.Set("Authorization", "Bearer "+tokens[user])
-		resp, err := http.DefaultClient.Do(req)
-		require.NoError(t, err)
-		defer resp.Body.Close()
-		respBody, err := io.ReadAll(resp.Body)
-		require.NoError(t, err)
-		require.Equal(t, wantStatus, resp.StatusCode, string(respBody))
-		return respBody
-	}
-	getAIProvider := func(user string) fleet.AIProviderSettings {
-		var resp struct {
-			AIProvider fleet.AIProviderSettings `json:"ai_provider"`
-		}
-		require.NoError(t, json.Unmarshal(do(user, http.MethodGet, "/api/latest/fleet/config", "", http.StatusOK), &resp))
-		return resp.AIProvider
-	}
 	storedConfigJSON := func() string {
 		var raw string
-		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			return sqlx.GetContext(t.Context(), q, &raw, "SELECT json_value FROM app_config_json")
 		})
 		return raw
+	}
+	lastCheckedKey := func() string {
+		if len(s.aiProviderCheckedKeys) == 0 {
+			return ""
+		}
+		return s.aiProviderCheckedKeys[len(s.aiProviderCheckedKeys)-1]
 	}
 
 	const key = "sk-ant-integration-key" //nolint:gosec // G101: test value, not a real credential
 	body := `{"ai_provider":{"provider":"anthropic","api_key":"` + key + `","low_model":"claude-low","high_model":"claude-high"}}`
 
 	// Only global admins can change it.
-	do("user1", http.MethodPatch, "/api/latest/fleet/config", body, http.StatusForbidden)
-	do("user2", http.MethodPatch, "/api/latest/fleet/config", body, http.StatusForbidden)
-	require.Empty(t, checkedKeys)
+	for _, user := range []string{"user1", "user2"} {
+		s.setTokenForTest(t, testUsers[user].Email, testUsers[user].PlaintextPassword)
+		s.patchAIProvider(t, body, http.StatusForbidden)
+	}
+	require.Empty(t, s.aiProviderCheckedKeys)
 
-	resp := do("admin1", http.MethodPatch, "/api/latest/fleet/config", body, http.StatusOK)
+	s.token = s.getTestAdminToken()
+	resp := s.patchAIProvider(t, body, http.StatusOK)
 	require.NotContains(t, string(resp), key)
-	require.Equal(t, []string{key}, checkedKeys)
+	require.Equal(t, []string{key}, s.aiProviderCheckedKeys)
 	require.NotContains(t, storedConfigJSON(), key)
 
 	want := fleet.AIProviderSettings{
@@ -87,67 +62,119 @@ func TestIntegrationsAIProvider(t *testing.T) {
 		LowModel: "claude-low", HighModel: "claude-high",
 	}
 	for _, user := range []string{"admin1", "user1", "user2"} {
-		require.Equal(t, want, getAIProvider(user), user)
+		s.setTokenForTest(t, testUsers[user].Email, testUsers[user].PlaintextPassword)
+		require.Equal(t, want, s.getAIProvider(t), user)
 	}
+	s.token = s.getTestAdminToken()
 
 	// The stored key is decrypted for a check of a changed model.
-	do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"high_model":"claude-higher"}}`, http.StatusOK)
-	require.Equal(t, []string{key, key}, checkedKeys)
-	require.Equal(t, "claude-higher", getAIProvider("admin1").HighModel)
+	s.patchAIProvider(t, `{"ai_provider":{"high_model":"claude-higher"}}`, http.StatusOK)
+	require.Equal(t, []string{key, key}, s.aiProviderCheckedKeys)
+	require.Equal(t, "claude-higher", s.getAIProvider(t).HighModel)
 
 	// A failed check is a 422 on the contract's field.
-	client.err = &llm.Error{Category: llm.CategoryInvalidKey}
-	resp = do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"api_key":"sk-ant-bad"}}`, http.StatusUnprocessableEntity)
+	s.aiProvider.err = &llm.Error{Category: llm.CategoryInvalidKey}
+	resp = s.patchAIProvider(t, `{"ai_provider":{"api_key":"sk-ant-bad"}}`, http.StatusUnprocessableEntity)
 	require.Equal(t, map[string]string{"ai_provider.api_key": aiProviderReasonInvalidKey}, validationErrors(t, resp))
-	client.err = nil
+	s.aiProvider.err = nil
 
 	// A stored key that can't be decrypted, after a private key change, is replaced by a new one.
-	mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(t.Context(), "UPDATE mdm_config_assets SET value = RANDOM_BYTES(64) WHERE name = ? AND deleted_at IS NULL", fleet.MDMAssetAIProviderAPIKey)
 		return err
 	})
-	resp = do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"high_model":"claude-high"}}`, http.StatusUnprocessableEntity)
+	resp = s.patchAIProvider(t, `{"ai_provider":{"high_model":"claude-high"}}`, http.StatusUnprocessableEntity)
 	require.Equal(t, map[string]string{"ai_provider.api_key": aiProviderReasonKeyRequired}, validationErrors(t, resp))
 	const newKey = "sk-ant-integration-key-2" //nolint:gosec // G101: test value, not a real credential
-	do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"api_key":"`+newKey+`"}}`, http.StatusOK)
-	lastCheckedKey := func() string {
-		if len(checkedKeys) == 0 {
-			return ""
-		}
-		return checkedKeys[len(checkedKeys)-1]
-	}
+	s.patchAIProvider(t, `{"ai_provider":{"api_key":"`+newKey+`"}}`, http.StatusOK)
 	require.Equal(t, newKey, lastCheckedKey())
-	do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"high_model":"claude-high"}}`, http.StatusOK)
+	s.patchAIProvider(t, `{"ai_provider":{"high_model":"claude-high"}}`, http.StatusOK)
 	require.Equal(t, newKey, lastCheckedKey(), "the new key is stored and readable")
 
 	// Clearing removes the key, so setting the provider again needs a new one.
-	do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"provider":""}}`, http.StatusOK)
-	require.Equal(t, fleet.AIProviderSettings{}, getAIProvider("admin1"))
-	resp = do("admin1", http.MethodPatch, "/api/latest/fleet/config", `{"ai_provider":{"provider":"anthropic","low_model":"claude-low","high_model":"claude-high"}}`, http.StatusUnprocessableEntity)
+	s.patchAIProvider(t, `{"ai_provider":{"provider":""}}`, http.StatusOK)
+	require.Equal(t, fleet.AIProviderSettings{}, s.getAIProvider(t))
+	resp = s.patchAIProvider(t, `{"ai_provider":{"provider":"anthropic","low_model":"claude-low","high_model":"claude-high"}}`, http.StatusUnprocessableEntity)
 	require.Equal(t, map[string]string{"ai_provider.api_key": aiProviderReasonKeyRequired}, validationErrors(t, resp))
 
-	var activitiesResp struct {
-		Activities []struct {
-			Type    string          `json:"type"`
-			Details json.RawMessage `json:"details"`
-		} `json:"activities"`
-	}
-	require.NoError(t, json.Unmarshal(do("admin1", http.MethodGet, "/api/latest/fleet/activities?order_key=id&order_direction=asc&per_page=100", "", http.StatusOK), &activitiesResp))
-	var activities []string
-	for _, a := range activitiesResp.Activities {
-		if strings.HasSuffix(a.Type, "ai_provider") {
-			var details bytes.Buffer
-			require.NoError(t, json.Compact(&details, a.Details))
-			activities = append(activities, a.Type+" "+details.String())
-		}
-	}
 	require.Equal(t, []string{
 		`changed_ai_provider {"provider":"anthropic"}`,
 		`edited_custom_ai_provider {"provider":"anthropic"}`,
 		`edited_custom_ai_provider {"provider":"anthropic"}`,
 		`edited_custom_ai_provider {"provider":"anthropic"}`,
 		`changed_ai_provider {"provider":"fleet"}`,
-	}, activities)
+	}, s.latestAIProviderActivities(t, 5))
+}
+
+func (s *integrationEnterpriseTestSuite) TestAIProviderSettingsGitOpsUser() {
+	t := s.T()
+	s.aiProvider, s.aiProviderCheckedKeys = fakeAIProviderClient{}, nil
+	t.Cleanup(func() {
+		s.token = s.getTestAdminToken()
+		s.patchAIProvider(t, `{"ai_provider":{"provider":""}}`, http.StatusOK)
+	})
+
+	user := &fleet.User{Name: "gitops ai provider", Email: "gitops-ai-provider@example.com", GlobalRole: new(fleet.RoleGitOps)}
+	require.NoError(t, user.SetPassword(test.GoodPassword, 10, 10))
+	_, err := s.ds.NewUser(t.Context(), user)
+	require.NoError(t, err)
+	s.setTokenForTest(t, user.Email, test.GoodPassword)
+
+	const key = "sk-ant-gitops-key" //nolint:gosec // G101: test value, not a real credential
+	resp := s.patchAIProvider(t, `{"ai_provider":{"provider":"anthropic","api_key":"`+key+`","low_model":"claude-low","high_model":"claude-high"}}`, http.StatusOK)
+	require.NotContains(t, string(resp), key)
+	require.Equal(t, []string{key}, s.aiProviderCheckedKeys)
+
+	s.token = s.getTestAdminToken()
+	require.Equal(t, fleet.AIProviderSettings{
+		Provider: fleet.AIProviderAnthropic,
+		APIKey:   fleet.MaskedPassword,
+		LowModel: "claude-low", HighModel: "claude-high",
+	}, s.getAIProvider(t))
+	require.Equal(t, []string{`changed_ai_provider {"provider":"anthropic"}`}, s.latestAIProviderActivities(t, 1))
+}
+
+// patchAIProvider sends a raw PATCH /config body as the suite's current user, and returns the response body.
+func (ts *withServer) patchAIProvider(t *testing.T, body string, wantStatus int) []byte {
+	resp := ts.DoRaw(http.MethodPatch, "/api/latest/fleet/config", []byte(body), wantStatus)
+	defer resp.Body.Close()
+	respBody, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return respBody
+}
+
+// getAIProvider is ai_provider as the suite's current user reads it.
+func (ts *withServer) getAIProvider(t *testing.T) fleet.AIProviderSettings {
+	var resp struct {
+		AIProvider fleet.AIProviderSettings `json:"ai_provider"`
+	}
+	ts.DoJSON(http.MethodGet, "/api/latest/fleet/config", nil, http.StatusOK, &resp)
+	return resp.AIProvider
+}
+
+// latestAIProviderActivities is the last n AI provider activities, oldest first, as "type details".
+func (ts *withServer) latestAIProviderActivities(t *testing.T, n int) []string {
+	var resp struct {
+		Activities []struct {
+			Type    string          `json:"type"`
+			Details json.RawMessage `json:"details"`
+		} `json:"activities"`
+	}
+	ts.DoJSON(http.MethodGet, "/api/latest/fleet/activities", nil, http.StatusOK, &resp, "order_key", "id", "order_direction", "desc", "per_page", "20")
+	var activities []string
+	for _, a := range resp.Activities {
+		if !strings.HasSuffix(a.Type, "_ai_provider") {
+			continue
+		}
+		var details bytes.Buffer
+		require.NoError(t, json.Compact(&details, a.Details))
+		activities = append(activities, a.Type+" "+details.String())
+		if len(activities) == n {
+			break
+		}
+	}
+	slices.Reverse(activities)
+	return activities
 }
 
 // validationErrors is a 422 response's reasons by field.
