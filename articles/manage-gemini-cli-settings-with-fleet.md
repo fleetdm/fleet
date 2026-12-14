@@ -37,7 +37,7 @@ The example `settings.json` in the scripts below does four things:
 
 `mcp.allowed` and `mcp.excluded` match servers by name. A name is only the label a user chose, so define every approved server in your `settings.json`. Your definition then replaces any user server with the same name. To block specific servers instead of allowing a list, use `mcp.excluded`. Gemini CLI combines every exclude list, so users can't remove yours.
 
-The example admin policy blocks shell commands that start with `curl` or `wget` and asks before `git push`. See [Policy engine](https://geminicli.com/docs/reference/policy-engine/) for the full rule syntax.
+The example admin policy blocks shell commands that start with `curl` or `wget` and asks before `git push`. See [Policy engine](https://geminicli.com/docs/reference/policy-engine/) for the full rule syntax. These rules cover only shell commands. Gemini CLI can still download files with its built-in `web_fetch` tool, so add a rule for `web_fetch` if you want to block downloads.
 
 > **Warning:** Google says these files aren't a foolproof security boundary. A user can set `GEMINI_CLI_SYSTEM_SETTINGS_PATH` to skip your `settings.json`, or start Gemini CLI with `--allowed-mcp-server-names` to replace your MCP allowlist for that session. That flag also stops Gemini CLI from using your `mcp.excluded` list when it loads servers, though the policy rules built from that list still block those servers' tools. Telemetry settings also give way to command-line flags and environment variables. The admin policy directory has no override like this, so put rules that must hold in `policies/`.
 
@@ -110,7 +110,11 @@ mv "$policy_tmp" "$dir/policies/fleet.toml"
 
 ### Windows
 
-On Windows, Gemini CLI skips system files that standard users can write to. Folders under `C:\ProgramData` let standard users create files by default, so the script replaces the folder's permissions with full control for SYSTEM and Administrators and read access for Users. Save this as `gemini-cli-settings.ps1`:
+On Windows, Gemini CLI skips `settings.json` if standard users can write to it or to any folder above it. The script gives SYSTEM and Administrators full control of `C:\ProgramData\gemini-cli` and gives Users read access. `C:\ProgramData` itself still lets standard users create files by default, though, so on a stock Windows host Gemini CLI skips `settings.json`. For `policies/`, it checks only that folder, not the folders above it, so your admin policy still applies.
+
+This guide doesn't change the permissions on `C:\ProgramData`, because other apps rely on them. On Windows, put the rules that must hold in `policies/`. If your hosts already block standard users from writing to `C:\ProgramData`, `settings.json` applies too.
+
+Save this as `gemini-cli-settings.ps1`:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -180,11 +184,14 @@ To run a script on many hosts at once, see [batch script execution](https://flee
 ### GitOps
 
 1. Save the scripts in `lib/gemini/`.
-2. Add them to the existing `controls.scripts` list in your fleet file, for example `fleets/workstations.yml`:
+2. Add them to the existing `controls.scripts` list in your fleet file, for example `fleets/workstations.yml`. In a repo made with `fleetctl new`, that list is under "Script library", with the `paths:` entries. Add to that list instead of adding a second `scripts:` key, which replaces the first without an error:
 
    ```yaml
    controls:
      scripts:
+       - paths: ../platforms/macos/scripts/*.sh
+       - paths: ../platforms/windows/scripts/*.ps1
+       - paths: ../platforms/linux/scripts/*.sh
        - path: ../lib/gemini/gemini-cli-settings.sh
        - path: ../lib/gemini/gemini-cli-settings.ps1
    ```
@@ -196,6 +203,8 @@ Scripts run only when you trigger them, so add the policies below to keep hosts 
 ## Keep hosts in line with your policy
 
 Each policy below passes when both files match what you intend. A host that fails gets the script automatically.
+
+The policies check file contents, not owners or permissions. If a folder's permissions change, Gemini CLI skips the files while the policy still passes, so also check for `Security Warning: Skipping` when you [verify](#verify) a host.
 
 1. Run each script on a test host.
 2. Get the SHA-256 hash of both files it wrote:
@@ -229,13 +238,13 @@ Each policy below passes when both files match what you intend. A host that fail
          path: ../lib/gemini/gemini-cli-settings.ps1
    ```
 
-To do the same in the Fleet UI, go to **Policies**, select your fleet, and select **Add policy** for each query. Then select **Manage automations > Run script**, check each policy, and pick its script.
+To do the same in the Fleet UI, go to **Policies**, select your fleet, and select **Add policy** for each query. After you save the query, select **Run script** in the policy's automations and pick its script.
 
 > **Note:** Changing the JSON or TOML in a script changes the files' hashes, so update the placeholders in the policy at the same time. Hosts then fail the policy and pick up the new files. Fleet runs the script when a policy newly fails, and if the script fails, tries it up to three times in total. See [Automatically run scripts](https://fleetdm.com/guides/policy-automation-run-script).
 
 ## What your users see
 
-Fleet runs the scripts in the background, so users see no prompt. Ask users to restart Gemini CLI after a change. What changes for them:
+Fleet runs the scripts in the background, so users see no prompt. Ask users to restart Gemini CLI after a change. On a stock Windows host, only the admin policy applies, so the changes that come from `settings.json` don't. What changes for them:
 
 - `gemini --yolo` exits with an error that starts with `YOLO mode is disabled by your administrator`. The message links to Google's management console, which doesn't control the files you deploy with Fleet, so tell users to contact you instead.
 - An MCP server that isn't on your allowlist shows as `Blocked` in `/mcp`, and Gemini CLI doesn't load its tools. Users can still add servers to their own settings, but they stay blocked.
@@ -247,7 +256,7 @@ Tell your users before you roll out a new restriction, so a blocked server or co
 
 ## Verify
 
-1. On a test host, start Gemini CLI and confirm it shows no warning that starts with `Security Warning: Skipping`.
+1. On a test host, start Gemini CLI and confirm it shows no warning that starts with `Security Warning: Skipping`. On a stock Windows host, expect one for `settings.json` that names `c:\programdata`, but none for `policies`.
 2. Run `/mcp`. Confirm your approved server is listed and any other server shows as `Blocked`.
 3. Run `/policies list`. Confirm your admin rules are listed.
 4. Quit, then run `gemini --yolo`. Confirm it exits with `YOLO mode is disabled by your administrator`.
@@ -257,7 +266,7 @@ Tell your users before you roll out a new restriction, so a blocked server or co
 
 Your allowlist only works if it includes what your users need. Three tables show what's already on your hosts:
 
-- `ai_tools` lists Gemini CLI installs. `risk_flags` includes `skip_permissions_runtime` when Gemini CLI is running with `--yolo`. Your settings block that, so the flag points to a host where they aren't applied.
+- `ai_tools` lists Gemini CLI installs. `risk_flags` includes `skip_permissions_runtime` when Gemini CLI is running with `--yolo` (fleetd doesn't flag `-y` or `--approval-mode=yolo`). Your settings block all three, so the flag points to a host where they aren't applied.
 - `parse_json` reads the MCP servers users define in `~/.gemini/settings.json`. `ai_tools` doesn't read this file, so use `parse_json` for Gemini CLI's MCP servers.
 - `ai_agent_sessions` shows the account or sign-in method behind each Gemini CLI session, so you can check `enforcedType` before you turn it on.
 
@@ -300,13 +309,13 @@ Then review the results on a schedule:
 1. Open each report and look for MCP servers you haven't decided on. Check the `command`, `url`, or `httpUrl` value first.
 2. Add a server you approve to `mcpServers` and `mcp.allowed` in both scripts.
 3. Add a server you reject to `mcp.excluded`, or leave it off your allowlist.
-4. Update the hashes in the policies and open a pull request. After you merge, hosts fail the policy and pick up the new files.
+4. Update the hashes in the policies. To get them before you deploy, run the updated script on a test host and hash its files as you did earlier. With GitOps, open a pull request; in the Fleet UI, update both scripts and edit each policy's query. Hosts then fail the policy and pick up the new files.
 
 ## Troubleshoot
 
 **Gemini CLI shows `Security Warning: Skipping system settings file`**
 
-Gemini CLI checks the file and every parent folder. On macOS and Linux, the warning names the path that isn't owned by root or is writable by group or others, and how to fix it. On Windows, it names the groups that can write to the path. If it names `C:\ProgramData` itself, test on one host before you change those permissions, because other apps use that folder. Gemini CLI checks only the `policies` folder itself, not its parents, so your admin policy still applies.
+Gemini CLI checks the file and every parent folder. On macOS and Linux, the warning names the path that isn't owned by root or is writable by group or others, and how to fix it. On Windows, it names the groups that can write to the path. If it names `c:\programdata`, that's expected on a stock host (see [Windows](#windows)), and your admin policy still applies.
 
 **Gemini CLI won't start after a deployment**
 
@@ -315,10 +324,6 @@ Gemini CLI checks the file and every parent folder. On macOS and Linux, the warn
 **`/policies list` doesn't show your rules**
 
 Check the TOML syntax. Gemini CLI shows policy file errors when it starts. Every rule needs `toolName`, `decision`, and a `priority` from 0 to 999. If Gemini CLI shows `Security Warning: Skipping system policies`, fix the `policies` folder's owner or permissions as the warning describes.
-
-**The policy never passes on Windows**
-
-Check that the hashes in the policy are lowercase. osquery reports `sha256` in lowercase, and `Get-FileHash` returns uppercase unless you call `.ToLower()`.
 
 ## Further reading
 
