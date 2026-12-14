@@ -23,9 +23,12 @@ This guide covers encryption type only. For other BitLocker settings, such as en
 
 - Fleet Premium.
 - Windows MDM turned on in Fleet.
+- Built-in BitLocker enforcement is turned off
 - Custom disk encryption profiles turned on (`mdm.enable_custom_disk_encryption`). See [Custom disk encryption profiles](https://fleetdm.com/guides/custom-disk-encryption-profiles).
 - Hosts running Windows 11, or Windows 10 version 2004 or later with KB5005101. Older builds don't support the encryption type settings.
 - Hosts that aren't encrypted yet. Windows reads the encryption type only when BitLocker turns on, so changing it on an encrypted drive does nothing. To switch an encrypted host to a different type, decrypt the drive first.
+
+> **Note:** With built-in enforcement off, Fleet doesn't automatically escrow the recovery key, so plan to back it up another way. Being able to escrow recovery keys using custom profiles is [coming soon (#61744)](https://github.com/fleetdm/fleet/issues/61744).
 
 ## Step 1: Create the profile
 
@@ -96,7 +99,7 @@ To enforce used space only instead, change `value="1"` to `value="2"` and save t
 2. Select the fleet you want to target.
 3. Select **Add profile**, then **Create manually**, and choose your XML file.
 
-> **Warning:** Turn off Fleet's built-in disk encryption for this fleet before you upload the profile. If built-in enforcement is on, it takes precedence over the encryption type in your custom profile. With built-in enforcement off, Fleet doesn't escrow the BitLocker recovery key. The key stays on the host, so plan to back it up another way.
+> **Warning:** Turn off Fleet's built-in disk encryption for this fleet before you upload the profile. If built-in enforcement is on, it takes precedence over the encryption type in your custom profile.
 
 ## Verify the encryption type
 
