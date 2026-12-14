@@ -24,10 +24,9 @@ import (
 const ServiceNowDiscoverySource = "Fleet"
 
 const (
-	serviceNowPageSize       = 1000
-	serviceNowMaxAttempts    = 4
-	serviceNowMaxRetryWait   = 30 * time.Second
-	serviceNowRequestTimeout = 90 * time.Second
+	serviceNowPageSize     = 1000
+	serviceNowMaxAttempts  = 4
+	serviceNowMaxRetryWait = 30 * time.Second
 	// A page of 1,000 rows or the result of 1,000 records is a few hundred KB.
 	serviceNowMaxResponseSize = 32 << 20
 )
@@ -59,7 +58,6 @@ func newServiceNowClient(rawURL, apiKey string, opts ...fleethttp.ClientOpt) (*S
 		baseURL: u.Scheme + "://" + u.Host,
 		apiKey:  apiKey,
 		client: fleethttp.NewClient(append(opts,
-			fleethttp.WithTimeout(serviceNowRequestTimeout),
 			fleethttp.WithMaxResponseSize(serviceNowMaxResponseSize),
 			// Go resends custom headers to the redirect target, which would hand the key to another host.
 			fleethttp.WithFollowRedir(false),
