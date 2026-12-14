@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.10.8178.501",
+      "version": "9.10.8197.502",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'CodeMeter Runtime Kit %' AND publisher = 'WIBU-SYSTEMS AG';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'CodeMeter Runtime Kit %' AND publisher = 'WIBU-SYSTEMS AG' AND version_compare(version, '9.10.8178.501') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'CodeMeter Runtime Kit %' AND publisher = 'WIBU-SYSTEMS AG' AND version_compare(version, '9.10.8197.502') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'codemeter runtime kit.exe');"
       },
-      "installer_url": "https://www.wibu.com/support/user/user-software/file/download/18344.html?tx_wibudownloads_downloadlist[directDownload]=directDownload&cHash=8dba7ab094dec6267346f04fce2a2bcd",
+      "installer_url": "https://www.wibu.com/support/user/user-software/file/download/18707.html?tx_wibudownloads_downloadlist[directDownload]=directDownload&cHash=8dba7ab094dec6267346f04fce2a2bcd",
       "install_script_ref": "38648522",
       "uninstall_script_ref": "a7d5d2cd",
-      "sha256": "a88eeab6474e91ee1b379685dfdcf88aef49ab68a8aa444571e0f07af61af1b7",
+      "sha256": "a62500982299c96b1b2710a7112aef46a2043b201495c81419728a48dcf416fa",
       "default_categories": [
         "Utilities"
       ]

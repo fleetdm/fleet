@@ -108,7 +108,7 @@ AI security tooling, Microsoft Security Copilot included, reasons over whatever 
 
 This is where Fleet's openness compounds. Because Fleet exposes the real state of every device as structured, queryable data, you can point your AI workflows at current truth. And because device management in Fleet is done as code, you can describe a configuration change, a CVE fix, or a new policy in natural language, have it reviewed as a pull request (whether a human or a bot proposed it), apply it across the fleet, and roll it back instantly if needed.
 
-It also closes a gap most stacks miss entirely: shadow AI and shadow IT. The MCP servers, IDE forks like Cursor and Windsurf, browser extensions, and unsanctioned tools your engineers install don't appear in MDM inventory, but they're exactly the kind of thing Fleet's agent surfaces. Fleet lets you discover AI and software usage across your fleet with a report, track it over time, and govern it with policy. You can't write an AI governance posture for tools you can't see.
+It also closes a gap most stacks miss entirely: shadow AI and shadow IT. The MCP servers, IDE forks like Grok Build and Windsurf, browser extensions, and unsanctioned tools your engineers install don't appear in MDM inventory, but they're exactly the kind of thing Fleet's agent surfaces. Fleet lets you discover AI and software usage across your fleet with a report, track it over time, and govern it with policy. You can't write an AI governance posture for tools you can't see.
 
 ## Doesn't our Microsoft licensing already cover this?
 

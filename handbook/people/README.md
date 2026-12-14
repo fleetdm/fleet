@@ -5,10 +5,10 @@ This page details processes specific to working [with](#contact-us) and [within]
 
 ## Team
 
-| Role                            | Contributor(s)
-|:--------------------------------|:----------------------------------------------------------------------|
-| Head of People | [Isabell Reedy](https://www.linkedin.com/in/isabell-reedy-202aa3123/) _([@ireedy](https://github.com/ireedy))_
-| Executive Assistant | [Savannah Friend](https://www.linkedin.com/in/savannah-friend-2b1a53148/) _([@sfriendlee](https://github.com/sfriendlee))_
+| Role                                      | Contributor(s)
+|:------------------------------------------|:----------------------------------------------------------------------|
+| Head of People                            | [Isabell Reedy](https://www.linkedin.com/in/isabell-reedy-202aa3123/) _([@ireedy](https://github.com/ireedy))_
+| Digital Workspace Engineer and Interim EA | [Sam Pfluger](https://www.linkedin.com/in/sampfluger88/) _([@sampfluger88](https://github.com/sampfluger88))_ 
 
 
 ## Contact us
@@ -75,14 +75,14 @@ Here's how:
 
 - **First "All hands" of the quarter**
   - Audit the "Strategy" slide.
-  - Audit the "Goals" slide
+  - Audit the "Goals" slide.
 
 The day before the All hands, the Head of People and the CEO will review and prepare slides that reflect the CEO's vision and focus. 
 
 
 ### Share recording of all hands meeting
 
-The Executive Assistant will post a link to the All hands Gong recording and slide deck in Slack.
+The Head of People will post a link to the All hands Gong recording and slide deck in Slack.
 Template to use:
 
 ```
@@ -302,7 +302,7 @@ Once notified, People takes the following steps:
     - Term of consultancy (time period)
     - Hours/capacity expected (hours per week or month)
     - Confirm hourly rate
-2. Once details are confirmed, use the information given to create the consulting agreement for the Fleetie (either in docusign (US-based) or via Plane (international)), and send to their personal email for signature. Once signed, save in Fleetie's [employee file](https://drive.google.com/drive/folders/1UL7o3BzkTKnpvIS4hm_RtbOilSABo3oG?usp=drive_link).
+2. Once details are confirmed, use the information given to create the consulting agreement for the Fleetie (either in DocuSign (US-based) or via Plane (international)), and send to their personal email for signature. Once signed, save in Fleetie's [employee file](https://drive.google.com/drive/folders/1UL7o3BzkTKnpvIS4hm_RtbOilSABo3oG?usp=drive_link).
 3. Schedule the Fleetie's final day in HRIS (Gusto or Remote).
 4. Update final day in ["🧑‍🚀 Fleeties"](https://docs.google.com/spreadsheets/d/1OSLn-ZCbGSjPusHPiR5dwQhheH1K8-xqyZdsOe9y7qc/edit#gid=0) spreadsheet.
 5. Create an [offboarding issue](https://github.com/fleetdm/classified/blob/main/.github/ISSUE_TEMPLATE/%F0%9F%9A%AA-offboarding-____________.md) for the Fleetie converting to a consultant, and confirm with their manager if there is a need to retain any tools or access while they are a consultant (default to removing all access from Fleet email, and migrating to personal email for Slack and other tools unless there is a business case to retain the Fleet email and associated tool access).
@@ -340,12 +340,14 @@ When procuring SaaS tools and services, analyze the purchase of these subscripti
 - Intentionality: The product fits into other tools and processes that Fleet uses today. Avoid [unintended consequences](https://en.wikipedia.org/wiki/Midas). The tool will change to fit the company, or we won't use it. 
 
 
+<!--
 ### Downgrade an unused license seat
 
 - On the first Wednesday of every quarter, the Head of People will audit license seats in Figma, Slack, GitHub, Salesforce and other tools.
 - During this time, as many seats will be downgraded as possible. When doubt exists, downgrade.
 - Afterward, post in #random letting folks know that the quarterly tool reconciliation and seat clearing is complete, and that any members who lost access to anything they still need can submit a GitHub issue to the People department to have their access restored.
 - The goal is to build deep, integrated knowledge of tool usage across Fleet and cut costs whenever possible. It will also force conversations on redundancies and decisions that aren't helping the business that otherwise might not be looked at a second time.  
+-->
 
 
 ### Process a tool upgrade request from a team member
@@ -392,6 +394,26 @@ Every quarter during [OKR planning](https://fleetdm.com/handbook/company/leaders
 5. This will bring you to a screen where you can select the appropriate DRIs and GitHub labels (multiple, if necessary, but always include the ":help-people" label). Vanta will auto-populate the issue with a brief description of the test due and what needs to be remediated. You can manually add details if necessary.
 6. Follow up with the DRI of each issue daily until it's resolved. As needed, loop in their manager, Fleet's CTO, or the Head of IT. If the test is within 3 days of being overdue, DM the fleetie and their manager, asking to have the issue prioritized and completed before the due date.
 
+
+### Grant role-specific license to a team member
+
+Certain new team members, especially in go-to-market (GTM) roles, will need paid access to paid tools like Salesforce and LinkedIn Sales Navigator immediately on their first day with the company. Gong licenses that other departments need may [request them from the Head of People](https://fleetdm.com/handbook/people#contact-us) who will make sure there is no license redundancy in that department.
+
+
+### Add a seat to Salesforce
+
+Here are the steps we take to grant appropriate Salesforce licenses to a new hire:
+- Go to ["My Account"](https://fleetdm.lightning.force.com/lightning/n/standard-OnlineSalesHome).
+- View contracts -> pick current contract.
+- Add the desired number of licenses.
+- Sign DocuSign sent to the email.
+- The order will be processed in ~30m.
+- Once the basic license has been added, you can create a new user using the new team member's `@fleetdm.com` email and assign a license to it.
+  - To enable email sync for a user:
+    - Navigate to the [user’s record](https://fleetdm.lightning.force.com/lightning/setup/ManageUsers/home) and scroll to the bottom of the permission set section.
+    - Add the “Inbox with Einstein Activity Capture” permission set and save.
+    - Navigate to the ["Einstein Activity Capture Settings"](https://fleetdm.lightning.force.com/lightning/setup/ActivitySyncEngineSettingsMain/home) and click the "Configurations" tab.
+    - Select "Edit", under "User and Profile Assignments" move the new user's name from "Available" to "Selected", scroll all the way down and click save.
 
 
 ## Rituals

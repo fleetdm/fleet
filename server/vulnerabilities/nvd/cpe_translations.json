@@ -58,6 +58,16 @@
   },
   {
     "software": {
+      "name": ["openvpn"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "product": ["openvpn"],
+      "vendor": ["openvpn"]
+    }
+  },
+  {
+    "software": {
       "name": ["pass"],
       "source": ["homebrew_packages"]
     },
@@ -442,6 +452,16 @@
   },
   {
     "software": {
+      "name": ["ritwickdey.liveserver"],
+      "source": ["vscode_extensions"]
+    },
+    "filter": {
+      "product": ["live_server"],
+      "vendor": ["ritwickdey"]
+    }
+  },
+  {
+    "software": {
       "name": ["dbaeumer.vscode-eslint"],
       "source": ["vscode_extensions"]
     },
@@ -783,6 +803,27 @@
   },
   {
     "software": {
+      "name": ["@anthropic-ai/claude-code"],
+      "source": ["npm_packages"]
+    },
+    "filter": {
+      "product": ["claude_code"],
+      "vendor": ["anthropic"],
+      "target_sw": ["node.js"]
+    }
+  },
+  {
+    "software": {
+      "name": ["cline"],
+      "source": ["npm_packages"]
+    },
+    "filter": {
+      "product": ["cline"],
+      "vendor": ["cline"]
+    }
+  },
+  {
+    "software": {
       "source": ["npm_packages"]
     },
     "filter": {
@@ -791,7 +832,7 @@
   },
   {
     "software": {
-      "name": ["Firefox ESR.app"],
+      "name": ["Firefox ESR", "Firefox ESR.app"],
       "source": ["apps"]
     },
     "filter": {

@@ -59,9 +59,9 @@ Restart the Fleet server.
 
 ### Step 3: Turn on Windows MDM
 
-1. Navigate to **Organization settings > Integrations > MDM** page.
+1. Navigate to **Settings > Integrations > MDM** page.
 
-2. Next to **Turn on Windows MDM** select **Turn on** to navigate to the **Manage Windows MDM** page.
+2. Next to **Turn on Windows MDM** select **Turn on** to navigate to the **Windows MDM** page.
 
 3. Toggle Windows MDM on. The best practice is to leave **Turn on MDM programmatically** enabled. If you want end users to have to take action to turn MDM on, disable it.
 
@@ -194,7 +194,7 @@ In Intune, select **Devices**, and under **Device onboarding**, open the **Enrol
 
 **In Fleet:**
 
-1. Navigate to **Organization settings** > **Integrations** > **MDM** under **Microsoft Entra**. Next to **Windows enrollment**, select **Connect**.
+1. Navigate to **Settings** > **Integrations** > **MDM** under **Microsoft Entra**. Next to **Windows enrollment**, select **Connect**.
 
 2. Copy the **MDM URLs** to paste into Entra later.
 
@@ -206,9 +206,11 @@ In Intune, select **Devices**, and under **Device onboarding**, open the **Enrol
 
 > To set up a new tenant, [follow the Microsoft Entra instructions](https://learn.microsoft.com/en-us/entra/fundamentals/create-new-tenant?tabs=workforce).
 
+> Entra requires a verified domain to set the **Application ID URI** in step 13. If your Fleet URL's parent domain (e.g. acme.com for fleet.acme.com) is already listed as **Verified** in **Domain names**, skip steps 5 and 6.
+
 5. At the top of the page, search "Domain names" and select **Domain names**. Select **+ Add custom domain**, type your Fleet URL (e.g. fleet.acme.com), and select **Add domain**.
 
-6. Use the information presented in Entra to create a new TXT/MX record with your domain registrar, then select **Verify**. If you're a managed-cloud customer, please reach out to Fleet to create a TXT/MX record for you.
+6. Use the information presented in Entra to create a new TXT/MX record with your domain registrar, then select **Verify**. If you're a managed-cloud customer, contact Fleet to create a TXT/MX record for you.
 
 7. At the top of the page, search for "Mobility" and select **Mobility (MDM and WIP)**.
 
@@ -258,7 +260,7 @@ In Intune, select **Devices**, and under **Device onboarding**, open the **Enrol
 
 **Back in Fleet:**
 
-21. Navigate to **Organization settings** > **Integrations** > **MDM** under **Microsoft Entra** select **Edit** next to "Microsoft Entra tenant ID added". Under **Entra tenants**, select **Add**, paste the tenant ID you copied in step 4, and select **Add**. If you don't add the Entra Tenant ID, end users will see the "Device management could not be enabled" error, and won't be able to enroll their host.
+21. Navigate to **Settings** > **Integrations** > **MDM** under **Microsoft Entra** select **Edit** next to "Microsoft Entra tenant ID added". Under **Entra tenants**, select **Add**, paste the tenant ID you copied in step 4, and select **Add**. If you don't add the Entra Tenant ID, end users will see the "Device management could not be enabled" error, and won't be able to enroll their host.
 
 22. Under **Entra application client IDs**, select **Add**, paste the client ID you copied in step 14, and select **Add**. Microsoft Entra issues v2 access tokens whose audience is the application's client ID, so the client ID is required. If you don't add it, end users will see the "Device management could not be enabled" error, and won't be able to enroll their host.
 
@@ -368,7 +370,7 @@ By default, Windows hosts enrolled via Autopilot are added to "Unassigned". You 
 
 1. Head to **Settings > Integrations > MDM > Windows MDM** and select **Edit**.
 
-2. Under **User driven enrollment**, use the **Default fleet** dropdown to select the fleet that new hosts enrolled into MDM should be assigned to.
+2. On the **Windows MDM** page, use the **Default fleet** dropdown to select the fleet that new hosts enrolled into MDM should be assigned to.
 
 > **Note:** The **Default fleet** dropdown is disabled until Fleet is connected to Microsoft Entra. Connect Entra first using the steps above.
 
@@ -376,11 +378,12 @@ By default, Windows hosts enrolled via Autopilot are added to "Unassigned". You 
 
 #### Via GitOps (YAML)
 
-Add the `windows_enrollment` key under `mdm` in your global (org) settings YAML file:
+Add the `windows_automatic_enrollment` key under `mdm` in your `default.yml` file:
 
 ```yaml
+org_settings:
   mdm:
-    windows_enrollment:
+    windows_automatic_enrollment:
       default_fleet: "💻 Workstations"
 ```
 
@@ -463,7 +466,7 @@ Fleet syncs every 5 minutes, so give it a cycle before your devices appear. To c
 
 > **Note:** Fleet matches Autopilot devices to hosts by hardware serial number. It skips any device whose serial is a factory placeholder, such as `Default string` or `To be filled by O.E.M.`. Those devices stay visible in Intune but won't appear in Fleet. Support for them is [planned](https://github.com/fleetdm/fleet/issues/51180).
 
-New pending hosts land in the fleet set as **Default fleet** in **Settings** > **Integrations** > **MDM** > **Windows MDM**. If you haven't set one, they land in **No team**. Enrolling the device doesn't move it, so a fleet you assign now survives enrollment.
+New pending hosts land in the fleet set as **Default fleet** in **Settings** > **Integrations** > **MDM** > **Windows MDM**. If you haven't set one, they land in "Unassigned". Enrolling the device doesn't move it, so a fleet you assign now survives enrollment.
 
 ## Automatic Windows MDM migration
 
@@ -481,11 +484,11 @@ Follow the [steps above](#turn-on-windows-mdm) to turn on Windows MDM in Fleet.
 
 ### Step 3: Enable automatic migration
 
-1. Head back to the **Settings > Integrations > Mobile device management (MDM)** page.
+1. Head back to the **Settings > Integrations > MDM** page.
 
-2. Next to **Windows MDM turned on (servers excluded)** select **Edit** to navigate to the **Manage Windows MDM** page.
+2. Next to **Windows MDM turned on (servers excluded)** select **Edit** to navigate to the **Windows MDM** page.
 
-3. On the **Manage Windows MDM** page, select **Automatically migrate hosts connected to another MDM solution**. Click **Save** to save the change.
+3. On the **Windows MDM** page, select **Automatically migrate hosts connected to another MDM solution**. Click **Save** to save the change.
 
 ### Step 4: Monitor your hosts as they migrate to Fleet
 

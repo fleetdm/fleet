@@ -51,3 +51,4 @@ columns:
 notes: |-
  - This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).
  - This table requires that Fleet's agent (fleetd) has Full Disk Access.
+ - On macOS 27 and later, user-level (`source` = `user`) rows are only returned for the user currently logged in at the console. Apple no longer allows apps to read the user TCC database, so these rows come from `tccutil list` and only include `service`, `client`, `client_type`, and `auth_value`. AppleEvents entries for different targets are reported as a single row. System-level rows are unchanged.

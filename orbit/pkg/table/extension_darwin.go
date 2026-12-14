@@ -7,6 +7,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/adobe_plugins"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/app_sso_platform"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/table/apple_accounts"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/apple_hardware_info"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/authdb"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/codesign"
@@ -88,7 +89,7 @@ func PlatformTables(opts PluginOpts) ([]osquery.OsqueryPlugin, error) {
 		table.NewPlugin("macos_user_profiles", macos_user_profiles.Columns(), macos_user_profiles.Generate),
 		table.NewPlugin("disk_space", disk_space.Columns(), disk_space.Generate),
 		table.NewPlugin("homebrew_outdated", homebrew_outdated.Columns(), homebrew_outdated.Generate),
-		table.NewPlugin("sshd_config", sshd_config.Columns(), sshd_config.Generate),
+		table.NewPlugin("fleetd_sshd_config", sshd_config.Columns(), sshd_config.Generate),
 
 		// Macadmins extension tables
 		table.NewPlugin("filevault_users", filevaultusers.FileVaultUsersColumns(), filevaultusers.FileVaultUsersGenerate),
@@ -142,6 +143,7 @@ func PlatformTables(opts PluginOpts) ([]osquery.OsqueryPlugin, error) {
 		table.NewPlugin("codesign", codesign.Columns(), codesign.Generate),
 
 		table.NewPlugin("app_sso_platform", app_sso_platform.Columns(), app_sso_platform.Generate),
+		table.NewPlugin("apple_accounts", apple_accounts.Columns(), apple_accounts.Generate),
 
 		table.NewPlugin("santa_status", santa.StatusColumns(), santa.GenerateStatus),
 		table.NewPlugin("santa_allowed", santa.LogColumns(), santa.GenerateAllowed),

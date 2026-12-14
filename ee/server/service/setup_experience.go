@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/authz"
@@ -158,7 +159,7 @@ func (svc *Service) SetSetupExperienceScript(ctx context.Context, teamID *uint, 
 
 	// setup experience is only supported for macOS currently so we need to override the file
 	// extension check in the general script validation
-	if filepath.Ext(script.Name) != ".sh" {
+	if strings.ToLower(filepath.Ext(script.Name)) != ".sh" {
 		return fleet.NewInvalidArgumentError("script", "File type not supported. Only .sh file type is allowed.")
 	}
 	// now we can do our normal script validation
@@ -450,12 +451,12 @@ func (svc *Service) SetupExperienceNextStep(ctx context.Context, host *fleet.Hos
 				}
 			}
 		case sw.InHouseAppID != nil:
-			// In-house apps only install during setup experience on iOS/iPadOS,
+			// In-house apps only install during setup experience on iOS, iPadOS and tvOS,
 			// which is driven in one pass by the worker and never reaches this
 			// poll-driven flow. Fail the item instead of letting it fall through
 			// the switch silently and stall the queue.
 			sw.Status = fleet.SetupExperienceStatusFailure
-			sw.Error = new("In-house apps can only be installed during setup experience on iOS and iPadOS.")
+			sw.Error = new("In-house apps can only be installed during setup experience on iOS, iPadOS, and tvOS.")
 			if err := svc.ds.UpdateSetupExperienceStatusResult(ctx, sw); err != nil {
 				return false, ctxerr.Wrap(ctx, err, "updating setup experience status result to failure")
 			}

@@ -7,5 +7,13 @@
   "default_categories": [
     "Security"
   ],
-  "install_script_path": "ee/maintained-apps/inputs/homebrew/scripts/harmony-sase-install.sh"
+  "install_script_path": "ee/maintained-apps/inputs/homebrew/scripts/harmony-sase-install.sh",
+  "pre_uninstall_scripts": [
+    "# Harmony SASE locks its daemons with the system immutable flag; clear it so they can be removed.",
+    "chflags noschg /Library/LaunchDaemons/com.perimeter81d.plist /Library/LaunchDaemons/com.perimeter81.osx.HelperTool.plist 2>/dev/null || true",
+    "chflags -R noschg /Library/PrivilegedHelperTools/com.perimeter81d.app 2>/dev/null || true"
+  ],
+  "post_uninstall_scripts": [
+    "rm -rf '/Library/PrivilegedHelperTools/com.perimeter81d.app'"
+  ]
 }

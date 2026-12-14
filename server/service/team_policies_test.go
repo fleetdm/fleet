@@ -1028,17 +1028,17 @@ func TestTeamPolicyNotifyBeforePatching(t *testing.T) {
 				wantContinuous: false,
 			},
 			{
-				name:    "notify_before_patching false without another patch option returns an error",
-				payload: fleet.ModifyPolicyPayload{NotifyBeforePatching: new(false)},
-				wantErr: `If "automation_type" is "software", one of`,
+				name:           "notify_before_patching false without another patch option keeps the stored continuous value",
+				payload:        fleet.ModifyPolicyPayload{NotifyBeforePatching: new(false)},
+				wantContinuous: true,
 			},
 			{
-				name: "notify_before_patching false and continuous false without another patch option returns an error",
+				name: "notify_before_patching false and continuous false without another patch option honors explicit false",
 				payload: fleet.ModifyPolicyPayload{
 					NotifyBeforePatching:         new(false),
 					ContinuousAutomationsEnabled: new(false),
 				},
-				wantErr: `If "automation_type" is "software", one of`,
+				wantContinuous: false,
 			},
 		}
 

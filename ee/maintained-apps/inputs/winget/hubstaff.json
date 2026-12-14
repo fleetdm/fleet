@@ -1,0 +1,13 @@
+{
+  "name": "Hubstaff",
+  "slug": "hubstaff/windows",
+  "package_identifier": "Netsoft.Hubstaff",
+  "unique_identifier": "Hubstaff",
+  "open_process_names": ["hubstaffclient.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/hubstaff_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/hubstaff_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

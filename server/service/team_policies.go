@@ -572,6 +572,8 @@ func (svc Service) DeleteTeamPolicies(ctx context.Context, teamID uint, ids []ui
 	if err != nil {
 		return nil, err
 	}
+	// The datastore only marks the policies; the schedule removes their per-host rows and then the policies.
+	svc.TriggerPolicyMembershipCleanup(ctx)
 
 	if teamID == 0 {
 		noTeamID := int64(0)
@@ -784,15 +786,6 @@ func (svc *Service) modifyPolicy(ctx context.Context, teamID *uint, id uint, p f
 		return nil, ctxerr.Wrap(ctx, fleet.NewUserMessageError(fleet.ErrPolicyPatchOptionsMutuallyExclusive, http.StatusUnprocessableEntity))
 	}
 
-	// This policy has a software automation and the request doesn't set any options
-	if policy.Type == fleet.PolicyTypePatch && policy.SoftwareInstallerID != nil &&
-		(!p.AutomationType.Set || p.AutomationType.Value == fleet.PolicyAutomationSoftware) &&
-		!forcePatch && !patchWhenClosed && !notifyBeforePatching && !patchDeadline {
-		// Return an error when this request turns off the policy's current option or force_patch.
-		if policy.PatchWhenClosed || policy.NotifyBeforePatching || policy.PatchDeadline || p.ForcePatch != nil {
-			return nil, ctxerr.Wrap(ctx, fleet.NewUserMessageError(errors.New(errSoftwareAutomationRequiresPatchOption), http.StatusUnprocessableEntity))
-		}
-	}
 	if notifyBeforePatching && policy.Platform != "darwin" {
 		return nil, ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: fleet.ErrPolicyNotifyBeforePatchingRequiresMacOS.Error()})
 	}

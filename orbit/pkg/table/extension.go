@@ -185,7 +185,7 @@ func (r *Runner) run(ctx context.Context, plugins []osquery.OsqueryPlugin, newSe
 			return err
 		}
 		plugins = remaining
-		log.Warn().Str("table", name).Msg("skipping fleetd table: another osquery extension already registered an item with the same name")
+		log.Warn().Str("table", name).Msg("skipping fleetd table: osquery or another extension already registered an item with the same name")
 	}
 }
 

@@ -3,6 +3,7 @@ package fleetctl
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -40,12 +41,19 @@ type MockClient struct {
 	PatchDeadlineCalls int
 	// adds two Windows profiles whose names sanitize to the same file name
 	WithCollidingProfileNames bool
+	// adds team policies that install different packages of the same software title
+	WithMultiPackagePolicies bool
 	// override the stored EULA file names, which come from the uploader
 	EULAName        string
 	WindowsEULAName string
 	// no EULA uploaded on either platform
 	WithoutEULAs bool
 	Exceptions   fleet.GitOpsExceptions
+	// replace fleet 1's script with scripts of these names, and override its asset name
+	ScriptNames []string
+	AssetName   string
+	// override the platform of software title 1's package
+	PackagePlatform string
 }
 
 func (c MockClient) GetProfileActivation(profileID string) ([]byte, error) {
@@ -119,9 +127,22 @@ func (c *MockClient) ListTeams(query string) ([]fleet.Team, error) {
 	return teams, nil
 }
 
-func (MockClient) ListScripts(query string) ([]*fleet.Script, error) {
+func (c MockClient) ListScripts(query string) ([]*fleet.Script, error) {
 	switch query {
+	case "":
+		return []*fleet.Script{{
+			ID:              4,
+			Name:            "Script A.sh",
+			ScriptContentID: 4,
+		}}, nil
 	case "fleet_id=1":
+		if len(c.ScriptNames) > 0 {
+			scripts := make([]*fleet.Script, 0, len(c.ScriptNames))
+			for i, name := range c.ScriptNames {
+				scripts = append(scripts, &fleet.Script{ID: uint(100 + i), TeamID: new(uint(1)), Name: name})
+			}
+			return scripts, nil
+		}
 		return []*fleet.Script{{
 			ID:              2,
 			TeamID:          ptr.Uint(1),
@@ -232,7 +253,7 @@ func (c MockClient) ListDDMAssets(teamID *uint) ([]*fleet.DDMAsset, error) {
 		return []*fleet.DDMAsset{{AssetUUID: "global-asset-uuid", Name: "Global Asset", Identifier: "com.example.global-asset"}}, nil
 	}
 	if *teamID == 1 {
-		return []*fleet.DDMAsset{{AssetUUID: "team-asset-uuid", Name: "Team Asset", Identifier: "com.example.team-asset"}}, nil
+		return []*fleet.DDMAsset{{AssetUUID: "team-asset-uuid", Name: cmp.Or(c.AssetName, "Team Asset"), Identifier: "com.example.team-asset"}}, nil
 	}
 	return nil, nil
 }
@@ -248,11 +269,17 @@ func (MockClient) DownloadDDMAsset(assetUUID string) ([]byte, error) {
 }
 
 func (MockClient) GetScriptContents(scriptID uint) ([]byte, error) {
+	if scriptID >= 100 {
+		return fmt.Appendf(nil, "script %d", scriptID), nil
+	}
 	if scriptID == 2 {
 		return []byte("pop goes the weasel!"), nil
 	}
 	if scriptID == 3 {
 		return []byte("#!/usr/bin/env pwsh\necho \"Hello from Script B!\""), nil
+	}
+	if scriptID == 4 {
+		return []byte("#!/bin/sh\necho \"Hello from Script A!\""), nil
 	}
 	return nil, errors.New("script not found")
 }
@@ -333,9 +360,11 @@ func (MockClient) ListSoftwareTitles(query string) ([]fleet.SoftwareTitleListRes
 				Name:       "My Software Package",
 				HashSHA256: ptr.String("software-package-hash"),
 				Packages: []fleet.SoftwarePackageListItem{{
-					Name:     "my-software.pkg",
-					Platform: "darwin",
-					Version:  "13.37",
+					InstallerID: 100,
+					HashSHA256:  "software-package-hash",
+					Name:        "my-software.pkg",
+					Platform:    "darwin",
+					Version:     "13.37",
 				}},
 			},
 			{
@@ -470,7 +499,7 @@ func (c MockClient) GetPolicies(teamID *uint) ([]*fleet.Policy, error) {
 	return policies, err
 }
 
-func (MockClient) mockPolicies(teamID *uint) ([]*fleet.Policy, error) {
+func (c MockClient) mockPolicies(teamID *uint) ([]*fleet.Policy, error) {
 	if teamID == nil {
 		return []*fleet.Policy{
 			{
@@ -490,7 +519,8 @@ func (MockClient) mockPolicies(teamID *uint) ([]*fleet.Policy, error) {
 					Type:                     fleet.PolicyTypeDynamic,
 				},
 				InstallSoftware: &fleet.PolicySoftwareTitle{
-					SoftwareTitleID: 1,
+					SoftwareTitleID:     1,
+					SoftwareInstallerID: new(uint(100)),
 				},
 			},
 			{
@@ -632,7 +662,8 @@ func (MockClient) mockPolicies(teamID *uint) ([]*fleet.Policy, error) {
 					Type:        fleet.PolicyTypeDynamic,
 				},
 				InstallSoftware: &fleet.PolicySoftwareTitle{
-					SoftwareTitleID: 1,
+					SoftwareTitleID:     1,
+					SoftwareInstallerID: new(uint(100)),
 				},
 			},
 			&fleet.Policy{
@@ -648,6 +679,41 @@ func (MockClient) mockPolicies(teamID *uint) ([]*fleet.Policy, error) {
 				},
 				InstallSoftware: &fleet.PolicySoftwareTitle{
 					SoftwareTitleID: 10,
+				},
+			},
+		)
+	}
+	if c.WithMultiPackagePolicies {
+		policies = append(
+			policies,
+			&fleet.Policy{
+				ID:       20,
+				Name:     "Team install policy for first package",
+				Platform: "linux",
+				Type:     fleet.PolicyTypeDynamic,
+				InstallSoftware: &fleet.PolicySoftwareTitle{
+					SoftwareTitleID:     14,
+					SoftwareInstallerID: new(uint(200)),
+				},
+			},
+			&fleet.Policy{
+				ID:       21,
+				Name:     "Team install policy for second package",
+				Platform: "linux",
+				Type:     fleet.PolicyTypeDynamic,
+				InstallSoftware: &fleet.PolicySoftwareTitle{
+					SoftwareTitleID:     14,
+					SoftwareInstallerID: new(uint(201)),
+				},
+			},
+			&fleet.Policy{
+				ID:       22,
+				Name:     "Team install policy for missing package",
+				Platform: "linux",
+				Type:     fleet.PolicyTypeDynamic,
+				InstallSoftware: &fleet.PolicySoftwareTitle{
+					SoftwareTitleID:     14,
+					SoftwareInstallerID: new(uint(999)),
 				},
 			},
 		)
@@ -711,7 +777,7 @@ func (MockClient) GetQueries(teamID *uint, name *string) ([]fleet.Query, error) 
 }
 
 //nolint:gocritic // ignore captLocal
-func (MockClient) GetSoftwareTitleByID(ID uint, teamID *uint) (*fleet.SoftwareTitle, error) {
+func (c MockClient) GetSoftwareTitleByID(ID uint, teamID *uint) (*fleet.SoftwareTitle, error) {
 	switch ID {
 	case 1:
 		if *teamID != 1 {
@@ -730,7 +796,7 @@ func (MockClient) GetSoftwareTitleByID(ID uint, teamID *uint) (*fleet.SoftwareTi
 				PostInstallScript: "bar",
 				UninstallScript:   "baz",
 				SelfService:       true,
-				Platform:          "darwin",
+				Platform:          cmp.Or(c.PackagePlatform, "darwin"),
 				URL:               "https://example.com/download/my-software.pkg",
 				Categories:        []string{"Browsers"},
 			}},
@@ -1573,6 +1639,75 @@ func runGenerateGitopsToDir(t *testing.T, client *MockClient) string {
 	cliContext := cli.NewContext(&cli.App{Name: "test", Usage: "test", Writer: buf, ErrWriter: buf}, flagSet, nil)
 	require.NoError(t, createGenerateGitopsAction(client)(cliContext), buf.String())
 	return dir
+}
+
+func TestGenerateGitopsScriptAndAssetFileNames(t *testing.T) {
+	configureFMAManifestServer(t)
+
+	cases := []struct {
+		name        string
+		scriptNames []string
+		assetName   string
+		wantScripts []string
+		wantAsset   string
+	}{
+		{"plain names", []string{"Clean up (v2).ps1"}, "Wi-Fi data", []string{"scripts/Clean up (v2).ps1"}, "assets/Wi-Fi data.json"},
+		{"slashes", []string{"tools/v2/cleanup.ps1"}, "wifi/office", []string{"scripts/tools-v2-cleanup.ps1"}, "assets/wifi-office.json"},
+		{"backslashes", []string{`tools\v2\cleanup.ps1`}, `wifi\office`, []string{"scripts/tools-v2-cleanup.ps1"}, "assets/wifi-office.json"},
+		// The name that already was a file name keeps it.
+		{
+			"names that match once replaced", []string{"tools/cleanup.sh", "tools-cleanup.sh", `tools\cleanup.sh`}, "wifi",
+			[]string{"scripts/tools-cleanup-2.sh", "scripts/tools-cleanup.sh", "scripts/tools-cleanup-3.sh"}, "assets/wifi.json",
+		},
+		// macOS and Windows file systems ignore case.
+		{
+			"names that differ only in case once replaced", []string{"Tools/cleanup.sh", "tools-cleanup.sh"}, "wifi",
+			[]string{"scripts/Tools-cleanup-2.sh", "scripts/tools-cleanup.sh"}, "assets/wifi.json",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := runGenerateGitopsToDir(t, &MockClient{WithAssets: true, ScriptNames: tc.scriptNames, AssetName: tc.assetName})
+
+			fleetYML, err := os.ReadFile(filepath.Join(dir, "fleets", "team-a-👍.yml"))
+			require.NoError(t, err)
+			const lib = "lib/team-a-👍/"
+			assert.Contains(t, string(fleetYML), `"../`+lib+tc.wantAsset+`"`)
+			_, err = os.Stat(filepath.Join(dir, filepath.FromSlash(lib+tc.wantAsset)))
+			require.NoError(t, err)
+
+			for i, want := range tc.wantScripts {
+				assert.Contains(t, string(fleetYML), `"../`+lib+want+`"`)
+				script, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(lib+want)))
+				require.NoError(t, err)
+				assert.Equal(t, fmt.Sprintf("script %d", 100+i), string(script))
+			}
+		})
+	}
+}
+
+func TestGenerateGitopsInvalidOutputPath(t *testing.T) {
+	configureFMAManifestServer(t)
+	buf := new(bytes.Buffer)
+	dir := filepath.Join(t.TempDir(), "out")
+	flagSet := flag.NewFlagSet("test", flag.ContinueOnError)
+	flagSet.String("dir", dir, "")
+	cliContext := cli.NewContext(&cli.App{Name: "test", Usage: "test", Writer: buf, ErrWriter: buf}, flagSet, nil)
+
+	// The platform becomes part of the install script's file name.
+	require.Error(t, createGenerateGitopsAction(&MockClient{PackagePlatform: `dar\win`})(cliContext))
+	assert.Contains(t, buf.String(), "is not a valid path in the output directory")
+	_, err := os.Stat(dir)
+	require.ErrorIs(t, err, os.ErrNotExist, "nothing should be written")
+}
+
+func TestValidateOutputPaths(t *testing.T) {
+	for _, path := range []string{"default.yml", "fleets/team-a.yml", "lib/scripts/Clean up (v2).ps1"} {
+		require.NoError(t, validateOutputPaths(map[string]any{path: ""}), path)
+	}
+	for _, path := range []string{"../a.sh", "/tmp/a.sh", `lib\scripts\a.ps1`, ""} {
+		require.Error(t, validateOutputPaths(map[string]any{path: ""}), path)
+	}
 }
 
 func TestGenerateGitopsFree(t *testing.T) {
@@ -3070,6 +3205,13 @@ func (c *MockClientInHouseApp) ListSoftwareTitles(query string) ([]fleet.Softwar
 				HashSHA256:       new("hello-pkg-hash"),
 				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.pkg", Platform: "darwin", Version: "1.0"}},
 			},
+			{
+				ID:               35,
+				Name:             "Hello World",
+				BundleIdentifier: new("com.example.hello"),
+				HashSHA256:       new("hello-tvos-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "tvos", Version: "1.0"}},
+			},
 		}, nil
 	}
 	if query == "available_for_install=1&fleet_id=11&order_key=name" {
@@ -3128,6 +3270,13 @@ func (c *MockClientInHouseApp) GetSoftwareTitleByID(id uint, teamID *uint) (*fle
 			BundleIdentifier: new("com.example.hello"),
 			Packages:         []fleet.SoftwareInstaller{{Name: "HelloWorld.pkg", Platform: "darwin", URL: "https://example.com/hello/HelloWorld.pkg"}},
 		}, nil
+	case 35:
+		return &fleet.SoftwareTitle{
+			ID:               35,
+			Name:             "Hello World",
+			BundleIdentifier: new("com.example.hello"),
+			Packages:         []fleet.SoftwareInstaller{{Name: "HelloWorld.ipa", Platform: "tvos", URL: "https://example.com/hello-tvos/HelloWorld.ipa"}},
+		}, nil
 	case 40:
 		return &fleet.SoftwareTitle{
 			ID:               40,
@@ -3180,6 +3329,13 @@ func (c *MockClientInHouseApp) GetSetupExperienceSoftware(platform string, teamI
 				BundleIdentifier: new("com.example.other"),
 				HashSHA256:       new("other-ipa-hash"),
 				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "ipados", Version: "1.0", InstallDuringSetup: new(false)}},
+			},
+			{
+				ID:               35,
+				Name:             "Hello World",
+				BundleIdentifier: new("com.example.hello"),
+				HashSHA256:       new("hello-tvos-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "tvos", Version: "1.0", InstallDuringSetup: new(true)}},
 			},
 		}, nil
 	}
@@ -3243,19 +3399,22 @@ func TestGenerateSoftwareInHouseAppSetupExperience(t *testing.T) {
 
 	// Generate a fleet with two in-house apps that share the HelloWorld.ipa filename but have
 	// different bundle identifiers, each app should get its own entry and setup platform. A macOS
-	// package with the same bundle identifier as an in-house app should get no setup platform.
+	// package with the same bundle identifier as an in-house app should get no setup platform. A
+	// tvOS .ipa with the same bundle identifier as an iOS one is a separate archive with its own entry.
 	cmd.FilesToWrite["fleets/same-filename.yml"] = map[string]any{}
 	res, err = cmd.generateSoftware("fleets/same-filename.yml", 10, "same-filename", false)
 	require.NoError(t, err)
 	packages, ok = res["packages"].([]map[string]any)
 	require.True(t, ok, "expected packages in result")
-	require.Len(t, packages, 3)
+	require.Len(t, packages, 4)
 	require.Equal(t, "https://example.com/hello/HelloWorld.ipa", packages[0]["url"])
 	require.Equal(t, "ipados", packages[0]["setup_experience_platform"])
 	require.Equal(t, "https://example.com/other/HelloWorld.ipa", packages[1]["url"])
 	require.Equal(t, "ios", packages[1]["setup_experience_platform"])
 	require.Equal(t, "https://example.com/hello/HelloWorld.pkg", packages[2]["url"])
 	require.NotContains(t, packages[2], "setup_experience_platform")
+	require.Equal(t, "https://example.com/hello-tvos/HelloWorld.ipa", packages[3]["url"])
+	require.Equal(t, "tvos", packages[3]["setup_experience_platform"])
 
 	// Generate a fleet with two in-house apps that have the same title name and platform,
 	// each app should get its own configuration file.
@@ -3281,7 +3440,10 @@ func (c *MockClientMultiPackage) ListSoftwareTitles(query string) ([]fleet.Softw
 			ID:         7,
 			Name:       "Santa",
 			HashSHA256: new(santaHashA),
-			Packages:   []fleet.SoftwarePackageListItem{{Name: "santa-2026.2.pkg", Platform: "darwin", Version: "2026.2"}},
+			Packages: []fleet.SoftwarePackageListItem{
+				{InstallerID: 71, HashSHA256: santaHashA, Name: "santa-2026.2.pkg", Platform: "darwin", Version: "2026.2"},
+				{InstallerID: 72, HashSHA256: santaHashB, Name: "santa-2026.4.pkg", Platform: "darwin", Version: "2026.4"},
+			},
 		}}, nil
 	}
 	return c.MockClient.ListSoftwareTitles(query)
@@ -3362,6 +3524,18 @@ func TestGenerateSoftwareMultiplePackages(t *testing.T) {
 	require.Equal(t, []string{"Productivity"}, list[1]["categories"])
 	require.Equal(t, []string{"macOS", "IT test team"}, list[1]["labels_include_all"])
 
+	// policies reference each package by its own installer ID, hash and comment
+	require.Len(t, cmd.SoftwareList[7].Packages, 2)
+	require.Equal(t, santaHashA, cmd.SoftwareList[7].Packages[71].Hash)
+	require.Equal(t, santaHashB, cmd.SoftwareList[7].Packages[72].Hash)
+	require.NotEqual(t, cmd.SoftwareList[7].Packages[71].Comment, cmd.SoftwareList[7].Packages[72].Comment)
+	commentsByToken := make(map[string]string)
+	for _, comment := range cmd.Comments {
+		commentsByToken[comment.Token] = comment.Comment
+	}
+	require.Contains(t, commentsByToken[cmd.SoftwareList[7].Packages[71].Comment], "version 2026.2")
+	require.Contains(t, commentsByToken[cmd.SoftwareList[7].Packages[72].Comment], "version 2026.4")
+
 	// each package's install script is written to its own file, referenced by a path
 	// relative to the package YAML file's directory
 	pkgDir := filepath.Dir(listPath)
@@ -3392,8 +3566,12 @@ func TestGeneratePolicies(t *testing.T) {
 		AppConfig:    appConfig,
 		SoftwareList: map[uint]Software{
 			1: {
-				Hash:    "team-software-hash",
-				Comment: "__TEAM_SOFTWARE_COMMENT_TOKEN__",
+				Packages: map[uint]SoftwarePackage{
+					100: {
+						Hash:    "team-software-hash",
+						Comment: "__TEAM_SOFTWARE_COMMENT_TOKEN__",
+					},
+				},
 			},
 			2: {
 				AppStoreId: "1234567890",
@@ -3463,6 +3641,36 @@ func TestGeneratePolicies(t *testing.T) {
 
 	// Compare.
 	require.Equal(t, expectedTeamPolicies, generatedTeamPolicies)
+
+	// Generate policies that install different packages of the same software title, for a
+	// team and for unassigned hosts. Each policy gets the hash and comment of its own package.
+	cmd.Client = &MockClient{WithMultiPackagePolicies: true}
+	cmd.SoftwareList[14] = Software{
+		Packages: map[uint]SoftwarePackage{
+			200: {Hash: "first-package-hash", Comment: "__FIRST_PACKAGE_COMMENT_TOKEN__"},
+			201: {Hash: "second-package-hash", Comment: "__SECOND_PACKAGE_COMMENT_TOKEN__"},
+		},
+	}
+
+	for _, multiPackageTeamID := range []uint{0, 1} {
+		cmd.Messages = Messages{}
+		policiesRaw, err = cmd.generatePolicies(new(multiPackageTeamID), "some_team")
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, len(policiesRaw), 3)
+		multiPackagePolicies := policiesRaw[len(policiesRaw)-3:]
+		require.Equal(t, "Team install policy for first package", multiPackagePolicies[0]["name"])
+		require.Equal(t, map[string]any{"hash_sha256": "first-package-hash __FIRST_PACKAGE_COMMENT_TOKEN__"}, multiPackagePolicies[0]["install_software"])
+		require.Equal(t, "Team install policy for second package", multiPackagePolicies[1]["name"])
+		require.Equal(t, map[string]any{"hash_sha256": "second-package-hash __SECOND_PACKAGE_COMMENT_TOKEN__"}, multiPackagePolicies[1]["install_software"])
+
+		// a policy pinned to an installer that is not on the title gets the hash placeholder and a note
+		require.Equal(t, "Team install policy for missing package", multiPackagePolicies[2]["name"])
+		missingPackageInstall, ok := multiPackagePolicies[2]["install_software"].(map[string]any)
+		require.True(t, ok)
+		require.Contains(t, missingPackageInstall["hash_sha256"], "___GITOPS_COMMENT_")
+		require.Len(t, cmd.Messages.Notes, 1)
+		require.Contains(t, cmd.Messages.Notes[0].Note, "Team install policy for missing package")
+	}
 }
 
 func TestGenerateQueries(t *testing.T) {
@@ -4291,7 +4499,9 @@ func TestGeneratePoliciesPatchPolicyOrphanedFromFleetMaintainedApp(t *testing.T)
 		AppConfig:    appConfig,
 		SoftwareList: map[uint]Software{
 			8: {
-				Hash:            "demoted-installer-hash",
+				Packages: map[uint]SoftwarePackage{
+					100: {Hash: "demoted-installer-hash"},
+				},
 				MaintainedAppID: 0,
 			},
 		},
@@ -4650,6 +4860,42 @@ func TestGenerateGitopsEnableProfileValidationFalse(t *testing.T) {
 			require.Equal(t, false, controls["enable_profile_validation"])
 		})
 	}
+}
+
+// only_allow_android_zero_touch_enrollment is a Premium, global-only control.
+func TestGenerateGitopsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
+	newCmd := func(t *testing.T, free bool) *GenerateGitopsCommand {
+		client := &MockClient{IsFree: free}
+		appConfig, err := client.GetAppConfig()
+		require.NoError(t, err)
+		appConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment = true
+		return &GenerateGitopsCommand{
+			Client:       client,
+			CLI:          cli.NewContext(cli.NewApp(), nil, nil),
+			Messages:     Messages{},
+			FilesToWrite: make(map[string]any),
+			AppConfig:    appConfig,
+			ScriptList:   make(map[uint]string),
+		}
+	}
+
+	t.Run("premium global controls", func(t *testing.T) {
+		controls, err := newCmd(t, false).generateControls(nil, "", &fleet.TeamMDM{})
+		require.NoError(t, err)
+		require.Equal(t, true, controls["only_allow_android_zero_touch_enrollment"])
+	})
+
+	t.Run("premium fleet controls", func(t *testing.T) {
+		controls, err := newCmd(t, false).generateControls(new(uint(1)), "Workstations", &fleet.TeamMDM{})
+		require.NoError(t, err)
+		require.NotContains(t, controls, "only_allow_android_zero_touch_enrollment")
+	})
+
+	t.Run("free", func(t *testing.T) {
+		controls, err := newCmd(t, true).generateControls(nil, "", &fleet.TeamMDM{})
+		require.NoError(t, err)
+		require.NotContains(t, controls, "only_allow_android_zero_touch_enrollment")
+	})
 }
 
 func TestGenerateSMTPSettingsPassword(t *testing.T) {

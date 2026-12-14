@@ -79,7 +79,7 @@ Once your canary fleet is running `edge`, keep an eye on:
   has log locations for every platform.
 - **EDR alerts.** If your EDR flags fleetd processes after an update, that's
   exactly the kind of early warning this setup is designed to surface.
-- **Query failures.** If scheduled queries stop returning results, the osquery
+- **Report failures.** If scheduled reports stop returning results, the osquery
   component may have a problem.
 
 ## Start small, catch problems early
