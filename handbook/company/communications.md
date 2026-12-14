@@ -297,9 +297,11 @@ On a personal iPhone or iPad (iOS or iPadOS 17 or later), sign in to your Manage
 4. Open **Self service** on your Home Screen and install Keynote.
 5. Open the presentation from the invitation link.
 
-#### Collaborate from a Windows computer
+#### Collaborate from a Windows or Linux computer
 
-Keynote isn't available as a Windows app, so Windows users collaborate in the browser. Open [Keynote for iCloud](https://www.icloud.com/keynote), sign in with your Managed Apple Account, and open the presentation from the invitation link. You get the same real-time editing as on a Mac.
+Keynote isn't available as a Windows or Linux app, so you collaborate in the browser. Open [Keynote for iCloud](https://www.icloud.com/keynote), sign in with your Managed Apple Account, and open the presentation from the invitation link. You get the same real-time editing as on a Mac. Apple doesn't officially support Linux, but Keynote for iCloud works in Chrome or Firefox.
+
+Keynote isn't available on Android, and Keynote for iCloud needs a computer, so use a computer to edit presentations.
 
 #### Invite people to a Keynote presentation
 
