@@ -1,1 +1,0 @@
-- Fixed `fleetctl run-script` printing script output and error messages HTML-escaped (for example `&#43;` instead of `+`).

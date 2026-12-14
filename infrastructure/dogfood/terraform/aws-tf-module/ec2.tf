@@ -29,7 +29,7 @@ resource "aws_security_group" "fleetbot" {
 
 resource "aws_vpc_security_group_ingress_rule" "fleetbot_ssh" {
   security_group_id = aws_security_group.fleetbot.id
-  cidr_ipv4         = "10.255.0.0/16"
+  cidr_ipv4         = "10.255.1.0/16"
   from_port         = 22
   to_port           = 22
   ip_protocol       = "tcp"

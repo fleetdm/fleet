@@ -1,1 +1,0 @@
-- Fixed the UI signing you out when the server answers with an error (for example, while the database is briefly unreachable). It now shows the error page and keeps your session.
