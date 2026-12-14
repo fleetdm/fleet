@@ -817,16 +817,18 @@ const DeviceUserPage = ({
       checkForSetupExperienceSoftware &&
       (hasRemainingSetupSteps(setupStepStatuses) || location.query.setup_only)
     ) {
-      const isWindowsHost = isWindows(host.platform);
+      const onSignInScreen =
+        isWindows(host.platform) && !!location.query.sign_in_screen;
+      // Fleet enforces the Windows setting only during Windows setup; on the desktop, a failed install doesn't stop the others.
       const requireAllSoftware = isAppleHost
         ? !!globalConfig?.mdm?.macos_require_all_software
-        : isWindowsHost && !!globalConfig?.mdm?.windows_require_all_software;
+        : onSignInScreen && !!globalConfig?.mdm?.windows_require_all_software;
       // at this point, softwareSetupStatuses will be non-empty
       return (
         <SettingUpYourDevice
           setupSteps={setupStepStatuses || []}
           requireAllSoftware={requireAllSoftware}
-          onSignInScreen={isWindowsHost && !!location.query.sign_in_screen}
+          onSignInScreen={onSignInScreen}
           toggleInfoModal={
             location.query.sign_in_screen ? undefined : toggleInfoModal
           }
