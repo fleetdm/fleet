@@ -285,6 +285,18 @@ After you switch, a few things change on your Mac:
 - Payment cards saved to your personal iCloud Keychain no longer autofill in Safari.
 - Find My doesn't work on your Mac, and personal iCloud data like Photos and Family Sharing stops syncing to it. Older messages stored in iCloud might not sync to this Mac, but new messages still arrive. When you sign out, you can keep a local copy.
 
+#### Collaborate from an iPhone or iPad
+
+On a Fleet-issued iPhone or iPad, Keynote is installed for you and uses your Managed Apple Account. If it's missing, install it from **Self service** on your Home Screen.
+
+On a personal iPhone or iPad (iOS or iPadOS 17 or later), sign in to your Managed Apple Account at work. This keeps Fleet's apps and data separate from your personal apps and data, and Fleet can't see or erase your personal content.
+
+1. If Keynote is already installed, delete it. Keynote has to be installed by Fleet to use your Managed Apple Account.
+2. Open **Settings** > **General** > **VPN & Device Management** and tap **Sign In to Work or School Account**.
+3. Enter your Fleet email address. If you're asked to sign in with Google, use your Fleet Google account. Follow the prompts to finish.
+4. Open **Self service** on your Home Screen and install Keynote.
+5. Open the presentation from the invitation link.
+
 #### Collaborate from a Windows computer
 
 Keynote isn't available as a Windows app, so Windows users collaborate in the browser. Open [Keynote for iCloud](https://www.icloud.com/keynote), sign in with your Managed Apple Account, and open the presentation from the invitation link. You get the same real-time editing as on a Mac.
