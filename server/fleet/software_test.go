@@ -644,31 +644,31 @@ func TestHostSoftwareInstalledAtJSON(t *testing.T) {
 	}
 
 	// installed_at is on every source, as "" when Fleet doesn't know, never null.
-	for _, firstSeenAt := range []*time.Time{&seen, nil} {
+	for _, installedAt := range []*time.Time{&seen, nil} {
 		want := ""
-		if firstSeenAt != nil {
+		if installedAt != nil {
 			want = "2026-03-10T17:41:09Z"
 		}
 
-		entry := HostSoftwareEntry{Name: "ext", Source: "chrome_extensions", FirstSeenAt: firstSeenAt}
+		entry := HostSoftwareEntry{Name: "ext", Source: "chrome_extensions", InstalledAt: installedAt}
 		assert.Equal(t, want, marshal(&entry)["installed_at"])
 		var gotEntry HostSoftwareEntry
 		data, err := json.Marshal(&entry)
 		require.NoError(t, err)
 		require.NoError(t, json.Unmarshal(data, &gotEntry))
-		assert.Equal(t, firstSeenAt, gotEntry.FirstSeenAt)
+		assert.Equal(t, installedAt, gotEntry.InstalledAt)
 
-		version := HostSoftwareInstalledVersion{Version: "1.0", Source: "python_packages", FirstSeenAt: firstSeenAt}
+		version := HostSoftwareInstalledVersion{Version: "1.0", Source: "python_packages", InstalledAt: installedAt}
 		assert.Equal(t, want, marshal(&version)["installed_at"])
 		var gotVersion HostSoftwareInstalledVersion
 		data, err = json.Marshal(&version)
 		require.NoError(t, err)
 		require.NoError(t, json.Unmarshal(data, &gotVersion))
-		assert.Equal(t, firstSeenAt, gotVersion.FirstSeenAt)
+		assert.Equal(t, installedAt, gotVersion.InstalledAt)
 	}
 
 	// Software outside a host's inventory has no install time.
-	assert.NotContains(t, marshal(&Software{Name: "app", Source: "apps", FirstSeenAt: &seen}), "installed_at")
+	assert.NotContains(t, marshal(&Software{Name: "app", Source: "apps", InstalledAt: &seen}), "installed_at")
 }
 
 func TestSoftwareUnmarshalJSON(t *testing.T) {

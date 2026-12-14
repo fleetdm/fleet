@@ -1729,7 +1729,7 @@ CREATE TABLE `host_software` (
   `host_id` int unsigned NOT NULL,
   `software_id` bigint unsigned NOT NULL,
   `last_opened_at` timestamp NULL DEFAULT NULL,
-  `first_seen_at` timestamp NULL DEFAULT NULL,
+  `installed_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`host_id`,`software_id`),
   KEY `idx_host_software_software_id` (`software_id`)
 ) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

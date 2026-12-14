@@ -1366,7 +1366,7 @@ func (s *integrationTestSuite) TestHostSoftwareInstalledAt() {
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(ctx, `
 			UPDATE host_software hs JOIN software s ON s.id = hs.software_id
-			SET hs.first_seen_at = IF(s.name = 'InstalledAtSeen', ?, NULL) WHERE hs.host_id = ?`, seen, host.ID)
+			SET hs.installed_at = IF(s.name = 'InstalledAtSeen', ?, NULL) WHERE hs.host_id = ?`, seen, host.ID)
 		return err
 	})
 	require.NoError(t, s.ds.SyncHostsSoftware(ctx, time.Now()))

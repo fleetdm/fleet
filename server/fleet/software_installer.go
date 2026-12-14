@@ -1281,7 +1281,7 @@ type HostSoftwareInstalledVersion struct {
 	Release          string     `json:"release,omitempty" db:"release"`
 	BundleIdentifier string     `json:"bundle_identifier,omitempty" db:"bundle_identifier"`
 	LastOpenedAt     *time.Time `json:"last_opened_at,omitempty" db:"last_opened_at"`
-	FirstSeenAt      *time.Time `json:"-" db:"first_seen_at"`
+	InstalledAt      *time.Time `json:"-" db:"installed_at"`
 
 	Vulnerabilities      []string                   `json:"vulnerabilities" db:"vulnerabilities"`
 	InstalledPaths       []string                   `json:"installed_paths"`
@@ -1299,7 +1299,7 @@ func (hsv *HostSoftwareInstalledVersion) MarshalJSON() ([]byte, error) {
 	}{
 		Alias:        (*Alias)(hsv),
 		LastOpenedAt: marshalLastOpenedAt(hsv.Source, hsv.LastOpenedAt),
-		InstalledAt:  marshalInstalledAt(hsv.FirstSeenAt),
+		InstalledAt:  marshalInstalledAt(hsv.InstalledAt),
 	})
 }
 
@@ -1321,7 +1321,7 @@ func (hsv *HostSoftwareInstalledVersion) UnmarshalJSON(b []byte) error {
 	if hsv.LastOpenedAt, err = unmarshalLastOpenedAt(aux.LastOpenedAt); err != nil {
 		return err
 	}
-	hsv.FirstSeenAt, err = unmarshalLastOpenedAt(aux.InstalledAt)
+	hsv.InstalledAt, err = unmarshalLastOpenedAt(aux.InstalledAt)
 	return err
 }
 
