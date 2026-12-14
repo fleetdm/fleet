@@ -289,20 +289,20 @@ func TestApplyGitOpsOrgSettingsDefaultsAIProvider(t *testing.T) {
 	current.AIProvider = fleet.AIProviderSettings{
 		Provider: fleet.AIProviderAnthropic,
 		APIKey:   fleet.MaskedPassword,
-		Models:   fleet.AIProviderModels{Low: "claude-low", High: "claude-high"},
+		LowModel: "claude-low", HighModel: "claude-high",
 	}
 
 	t.Run("omitted clears it and warns", func(t *testing.T) {
 		orgSettings := map[string]any{}
 		resets, err := applyGitOpsOrgSettingsDefaults(orgSettings, current)
 		require.NoError(t, err)
-		require.Equal(t, map[string]any{"provider": "", "api_key": "", "models": map[string]any{"low": "", "high": ""}}, orgSettings["ai_provider"])
-		require.Equal(t, []string{"api_key", "models.high", "models.low", "provider"}, resets["ai_provider"])
+		require.Equal(t, map[string]any{"provider": "", "api_key": "", "low_model": "", "high_model": ""}, orgSettings["ai_provider"])
+		require.Equal(t, []string{"api_key", "high_model", "low_model", "provider"}, resets["ai_provider"])
 	})
 
 	t.Run("a blank key is sent", func(t *testing.T) {
 		// The server requires the key on every GitOps run, so a blank one isn't dropped to keep the stored key.
-		aiProvider := map[string]any{"provider": "anthropic", "models": map[string]any{"low": "claude-low", "high": "claude-high"}}
+		aiProvider := map[string]any{"provider": "anthropic", "low_model": "claude-low", "high_model": "claude-high"}
 		resets, err := applyGitOpsOrgSettingsDefaults(map[string]any{"ai_provider": aiProvider}, current)
 		require.NoError(t, err)
 		require.Contains(t, aiProvider, "api_key")

@@ -19,15 +19,10 @@ type AIProviderSettings struct {
 	Provider string `json:"provider"`
 	// APIKey is only ever written.  It is stored encrypted in mdm_config_assets and never in the AppConfig JSON, and
 	// reads return it masked.
-	APIKey string           `json:"api_key"`
-	Models AIProviderModels `json:"models"`
-}
-
-// AIProviderModels is the model for each tier: Low for lookups, naming, and policy autofill, and High for routing and
-// generation.
-type AIProviderModels struct {
-	Low  string `json:"low"`
-	High string `json:"high"`
+	APIKey string `json:"api_key"`
+	// LowModel is for lookups, naming, and policy autofill, and HighModel for routing and generation.
+	LowModel  string `json:"low_model"`
+	HighModel string `json:"high_model"`
 }
 
 // Configured is whether a provider other than Fleet's is set.

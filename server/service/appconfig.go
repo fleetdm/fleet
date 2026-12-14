@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
 	"github.com/fleetdm/fleet/v4/pkg/rawjson"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	authz_ctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
@@ -602,6 +603,118 @@ func (svc *Service) verifyChangedAppleAccountProvisioning(ctx context.Context, o
 	return nil
 }
 
+// validateAIProvider validates ai_provider when it's in the request and configured. It returns the API key to use,
+// the new one or the stored one, and whether the key changed.
+func (svc *Service) validateAIProvider(ctx context.Context, invalid *fleet.InvalidArgumentError, payload []byte, old, merged fleet.AIProviderSettings, newKey string, overwrite bool) (key string, keyChanged bool, err error) {
+	newKeyProvided := newKey != "" && newKey != fleet.MaskedPassword
+	// A change counts as being in the request too: with ai_provider twice, the decode merges the first while the
+	// payload check sees only the last, which can be null.
+	inRequest := overwrite || aiProviderInPayload(payload) || newKey != "" || merged != old
+	var storedKey string
+	if inRequest && merged.Configured() {
+		switch merged.Provider {
+		case fleet.AIProviderAnthropic, fleet.AIProviderOpenAI:
+			if merged.LowModel == "" {
+				invalid.Append("ai_provider.low_model", aiProviderReasonModelRequired)
+			}
+			if merged.HighModel == "" {
+				invalid.Append("ai_provider.high_model", aiProviderReasonModelRequired)
+			}
+			if newKeyProvided && svc.config.Server.PrivateKey == "" {
+				invalid.Append("ai_provider.api_key", missingServerPrivateKeyMessage)
+			}
+			// The stored key is only kept when the provider stays the same: a key for one provider is useless for the
+			// other.
+			if merged.Provider == old.Provider {
+				storedKey, err = svc.aiProviderAPIKey(ctx)
+				if err != nil {
+					return "", false, err
+				}
+			}
+			// GitOps sends the key on every run, so a GitOps run never keeps the stored one.
+			if !newKeyProvided && (overwrite || storedKey == "") {
+				invalid.Append("ai_provider.api_key", aiProviderReasonKeyRequired)
+			}
+		default:
+			invalid.Append("ai_provider.provider", aiProviderReasonInvalidName)
+		}
+	}
+	if !newKeyProvided {
+		return storedKey, false, nil
+	}
+	// Resending the stored key, as GitOps does on every run, is no change.
+	return newKey, newKey != storedKey, nil
+}
+
+// verifyChangedAIProvider checks changed AI provider settings with the provider, which doesn't spend tokens.  It runs
+// on dry runs too, so a bad key fails in CI before it's applied.
+func (svc *Service) verifyChangedAIProvider(ctx context.Context, settings fleet.AIProviderSettings, changed bool, apiKey string) error {
+	if !changed || !settings.Configured() {
+		return nil
+	}
+	client, err := svc.aiProviderClient(llm.Provider(settings.Provider), apiKey)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "create AI provider client")
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, aiProviderCheckTimeout)
+	defer cancel()
+	problems, err := client.CheckSettings(checkCtx, settings.LowModel, settings.HighModel)
+	invalid := &fleet.InvalidArgumentError{}
+	if err != nil {
+		llmErr, ok := errors.AsType[*llm.Error](err)
+		if !ok {
+			return ctxerr.Wrap(ctx, err, "check AI provider settings")
+		}
+		switch llmErr.Category {
+		case llm.CategoryNoCredits:
+			// The check can't see everything that fails a generation, so credits surface there too.
+			return nil
+		case llm.CategoryInvalidKey:
+			invalid.Append("ai_provider.api_key", aiProviderReasonInvalidKey)
+		case llm.CategoryNoAccess:
+			invalid.Append("ai_provider.api_key", aiProviderReasonNoAccess)
+		case llm.CategoryRateLimited:
+			invalid.Append("ai_provider", aiProviderReasonRateLimited)
+		case llm.CategoryUnreachable:
+			invalid.Append("ai_provider", aiProviderReasonUnreachable)
+		default:
+			invalid.Append("ai_provider", aiProviderReasonUnreadable)
+		}
+		return ctxerr.Wrap(ctx, invalid)
+	}
+	for field, model := range map[string]string{"ai_provider.low_model": settings.LowModel, "ai_provider.high_model": settings.HighModel} {
+		switch problems[model] {
+		case llm.CategoryModelNotFound:
+			invalid.Append(field, aiProviderReasonModelNotFound)
+		case llm.CategoryNotTextModel:
+			invalid.Append(field, aiProviderReasonNotTextModel)
+		}
+	}
+	if invalid.HasErrors() {
+		return ctxerr.Wrap(ctx, invalid)
+	}
+	return nil
+}
+
+// persistAIProviderAPIKey stores a changed AI provider API key, or soft-deletes it when the provider is cleared.  It
+// replaces the key without reading the old one, which can't be decrypted after a private key change.
+func (svc *Service) persistAIProviderAPIKey(ctx context.Context, configured, wasConfigured, keyChanged bool, key string) error {
+	switch {
+	case configured && keyChanged:
+		if err := svc.ds.ReplaceMDMConfigAssets(ctx, []fleet.MDMConfigAsset{{
+			Name:  fleet.MDMAssetAIProviderAPIKey,
+			Value: []byte(key),
+		}}, nil); err != nil {
+			return ctxerr.Wrap(ctx, err, "store AI provider API key")
+		}
+	case !configured && wasConfigured:
+		if err := svc.ds.DeleteMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{fleet.MDMAssetAIProviderAPIKey}); err != nil {
+			return ctxerr.Wrap(ctx, err, "delete AI provider API key")
+		}
+	}
+	return nil
+}
+
 // appConfigFields has the fields of fleet.AppConfig without its UnmarshalJSON, so the removed-names scan looks inside it.
 type appConfigFields fleet.AppConfig
 
@@ -1011,15 +1124,24 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 			"oauth_idp_token_url, oauth_idp_client_id, and oauth_idp_client_secret must all be set together, or all be empty")
 	}
 
-	// The AI provider's API key is stored encrypted in mdm_config_assets, never in the AppConfig JSON.  Omitting
-	// ai_provider in GitOps clears it.
+	// The AI provider's API key is stored encrypted in mdm_config_assets, never in the AppConfig JSON.  Capture the
+	// key the caller sent, then strip it from the config that gets saved.  Omitting ai_provider in GitOps clears it.
+	oldAIProvider := oldAppConfig.AIProvider
 	if applyOpts.Overwrite {
 		appConfig.AIProvider = newAppConfig.AIProvider
 	}
-	aiProvider := newAIProviderUpdate(oldAppConfig.AIProvider, &appConfig.AIProvider, aiProviderInPayload(p), applyOpts.Overwrite)
-	if err := aiProvider.validate(ctx, svc, invalid); err != nil {
+	newAIProviderKey := appConfig.AIProvider.APIKey
+	appConfig.AIProvider.APIKey = ""
+	if !appConfig.AIProvider.Configured() {
+		appConfig.AIProvider.LowModel, appConfig.AIProvider.HighModel = "", ""
+	}
+	mergedAIProvider := appConfig.AIProvider
+
+	aiProviderKey, aiProviderKeyChanged, err := svc.validateAIProvider(ctx, invalid, p, oldAIProvider, mergedAIProvider, newAIProviderKey, applyOpts.Overwrite)
+	if err != nil {
 		return nil, err
 	}
+	aiProviderChanged := aiProviderKeyChanged || mergedAIProvider != oldAIProvider
 
 	// this is to handle the case where `apple_enable_release_device_manually: null` is
 	// passed in the request payload, which should be treated as "not present/not
@@ -1241,7 +1363,7 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return nil, err
 	}
 
-	if err := aiProvider.check(ctx, svc); err != nil {
+	if err := svc.verifyChangedAIProvider(ctx, mergedAIProvider, aiProviderChanged, aiProviderKey); err != nil {
 		return nil, err
 	}
 
@@ -1440,7 +1562,7 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	dropGoogleConditionalAccessStatus(appConfig)
 
 	// Written last before the save, so no other failure can leave the key and the saved settings mismatched.
-	if err := aiProvider.persist(ctx, svc); err != nil {
+	if err := svc.persistAIProviderAPIKey(ctx, mergedAIProvider.Configured(), oldAIProvider.Configured(), aiProviderKeyChanged, aiProviderKey); err != nil {
 		return nil, err
 	}
 	if err := svc.ds.SaveAppConfig(ctx, appConfig); err != nil {
@@ -1460,8 +1582,17 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return nil, err
 	}
 
-	if err := aiProvider.newActivity(ctx, svc); err != nil {
-		return nil, err
+	var aiProviderActivity fleet.ActivityDetails
+	switch {
+	case mergedAIProvider.Provider != oldAIProvider.Provider:
+		aiProviderActivity = fleet.ActivityTypeChangedAIProvider{Provider: mergedAIProvider.Name()}
+	case aiProviderChanged:
+		aiProviderActivity = fleet.ActivityTypeEditedCustomAIProvider{Provider: mergedAIProvider.Provider}
+	}
+	if aiProviderActivity != nil {
+		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), aiProviderActivity); err != nil {
+			return nil, ctxerr.Wrapf(ctx, err, "create activity %s", aiProviderActivity.ActivityName())
+		}
 	}
 
 	// Best-effort: drop orphan blobs whose URL was just replaced with an

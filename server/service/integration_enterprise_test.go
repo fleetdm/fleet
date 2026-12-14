@@ -123,6 +123,7 @@ func (s *integrationEnterpriseTestSuite) SetupSuite() {
 		},
 		Pool:                  s.redisPool,
 		InstallAttemptCounter: s.attemptCounter,
+		AIProviderClient:      s.aiProviderClientFactory(),
 		Rs:                    pubsub.NewInmemQueryResults(),
 		Lq:                    s.lq,
 		Logger:                slog.New(slog.NewTextHandler(os.Stdout, nil)),
