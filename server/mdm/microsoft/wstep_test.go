@@ -502,3 +502,10 @@ func TestGetClientCSRRejectsDeepPKCS7Nesting(t *testing.T) {
 	_, err := GetClientCSR(base64.StdEncoding.EncodeToString(payload), syncml.EnrollReqTypePKCS7)
 	require.ErrorIs(t, err, cryptoutil.ErrBERTooDeep)
 }
+
+func TestGetClientCSRRejectsManyIndefiniteLengthPKCS7Elements(t *testing.T) {
+	payload := append([]byte{0x30, 0x80}, bytes.Repeat([]byte{0x02, 0x01, 0x00}, 1000)...)
+	payload = append(payload, 0x00, 0x00)
+	_, err := GetClientCSR(base64.StdEncoding.EncodeToString(payload), syncml.EnrollReqTypePKCS7)
+	require.ErrorIs(t, err, cryptoutil.ErrBERTooWide)
+}

@@ -16,6 +16,7 @@ import (
 	"math/big"
 	"unicode"
 
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	"github.com/smallstep/pkcs7"
 )
 
@@ -39,7 +40,7 @@ func DecryptBase64CMS(p7Base64 string, cert *x509.Certificate, key crypto.Privat
 		return nil, err
 	}
 
-	p7, err := pkcs7.Parse(p7Bytes)
+	p7, err := parsePKCS7(p7Bytes)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +67,7 @@ func DecryptBase64CMSWithCerts(p7Base64 string, key crypto.PrivateKey, certs []*
 	if err != nil {
 		return nil, err
 	}
-	p7, err := pkcs7.Parse(p7Bytes)
+	p7, err := parsePKCS7(p7Bytes)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +150,7 @@ func DecryptBase64CMSWithKey(p7Base64 string, key crypto.PrivateKey) (plain []by
 		return nil, fmt.Errorf("CMS message has %d recipients, expected 1", len(env.RecipientInfos))
 	}
 
-	p7, err := pkcs7.Parse(p7Bytes)
+	p7, err := parsePKCS7(p7Bytes)
 	if err != nil {
 		return nil, err
 	}
@@ -158,6 +159,13 @@ func DecryptBase64CMSWithKey(p7Base64 string, key crypto.PrivateKey) (plain []by
 		RawIssuer:    recipient.IssuerName.FullBytes,
 		SerialNumber: recipient.SerialNumber,
 	}, key)
+}
+
+func parsePKCS7(p7Bytes []byte) (*pkcs7.PKCS7, error) {
+	if err := cryptoutil.ValidateBERDepth(p7Bytes, cryptoutil.MaxBERDepth); err != nil {
+		return nil, err
+	}
+	return pkcs7.Parse(p7Bytes)
 }
 
 func prefixMatches(val []byte, prefix string) bool {
