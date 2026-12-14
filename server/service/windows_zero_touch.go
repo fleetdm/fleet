@@ -19,8 +19,7 @@ import (
 )
 
 // windowsZeroTouchOrbitConfig returns the zero-touch part of a Windows host's orbit config, or nil for a host that isn't set up with
-// zero-touch. held reports whether Fleet still holds profiles, scripts and software for the host, which can differ from what fleetd is
-// told: see endWindowsZeroTouchHold.
+// zero-touch. held reports whether Fleet still holds profiles, scripts and software for the host.
 func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet.Host, appConfig *fleet.AppConfig) (
 	cfg *fleet.OrbitWindowsZeroTouch, held bool, err error,
 ) {
@@ -35,13 +34,10 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 		return nil, false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 	}
 
+	// Nobody can sign in without Windows MDM or Premium, so fleetd waits at the sign-in screen. The host stays held, so the sign-in
+	// comes back when both return: fleetd's setup account is already gone, so ending the hold would leave the device with no way in.
 	if zt.Held() && (!appConfig.MDM.WindowsEnabledAndConfigured || !license.IsPremium(ctx)) {
-		stillHeld, err := svc.endWindowsZeroTouchHold(ctx, host, appConfig)
-		if err != nil {
-			return nil, false, err
-		}
-		// fleetd waits at the sign-in screen either way, and the sign-in comes back if the hold does.
-		return &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled}, stillHeld, nil
+		return &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled}, true, nil
 	}
 
 	cfg = &fleet.OrbitWindowsZeroTouch{Status: zt.Status}
@@ -57,18 +53,24 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 		if err != nil {
 			return nil, false, ctxerr.Wrap(ctx, err, "parse mdm url")
 		}
+		idpOrigins, signInErr := svc.idpOrigins(ctx, &appConfig.MDM.EndUserAuthentication.SSOProviderSettings)
 		signIn := sso.URLWithPrefix(mdmURL, svc.config.Server.URLPrefix, "/mdm/sso")
-		signIn.RawQuery = url.Values{
+		query := url.Values{
 			"initiator":     {fleet.SSOInitiatorOrbitSetupExperience},
 			"host_uuid":     {host.UUID},
 			"sign_in_token": {ptr.ValOrZero(zt.SignInToken)},
-		}.Encode()
+		}
+		// The page shows the error before the end user tries, and Sign in checks again. fleetd doesn't reload the page for a
+		// change in this alone, since the end user may be signing in at the IdP.
+		if signInErr != "" {
+			query.Set(fleet.WindowsZeroTouchSignInErrorParam, string(signInErr))
+		}
+		signIn.RawQuery = query.Encode()
 		cfg.SignInURL = signIn.String()
 		cfg.AllowedOrigins = []string{originOf(serverURL)}
 		if mdmURL.Host != "" && !slices.Contains(cfg.AllowedOrigins, originOf(mdmURL)) {
 			cfg.AllowedOrigins = append(cfg.AllowedOrigins, originOf(mdmURL))
 		}
-		idpOrigins, signInErr := svc.idpOrigins(ctx, &appConfig.MDM.EndUserAuthentication.SSOProviderSettings)
 		cfg.AllowedOrigins = append(cfg.AllowedOrigins, idpOrigins...)
 		cfg.SignInError = signInErr
 	case fleet.WindowsZeroTouchSettingUp:
@@ -83,39 +85,6 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 	return cfg, zt.Held(), nil
 }
 
-// endWindowsZeroTouchHold ends the hold of a host that nobody can sign in for anymore, because Windows MDM was turned off or the
-// license isn't Premium. If the host's fleet requires end user authentication and the host has no end user, the hold stays, so the
-// host still gets no scripts or software without an IdP sign-in. It reports whether the host is still held.
-func (svc *Service) endWindowsZeroTouchHold(ctx context.Context, host *fleet.Host, appConfig *fleet.AppConfig) (bool, error) {
-	endUserAuthRequired := appConfig.MDM.MacOSSetup.EnableEndUserAuthentication
-	if host.TeamID != nil {
-		team, err := svc.ds.TeamLite(ctx, *host.TeamID)
-		if err != nil {
-			return false, ctxerr.Wrap(ctx, err, "get fleet of windows zero-touch host")
-		}
-		endUserAuthRequired = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
-	}
-	if endUserAuthRequired {
-		account, err := svc.ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
-		if err != nil {
-			return false, ctxerr.Wrap(ctx, err, "get idp account of windows zero-touch host")
-		}
-		if account == nil {
-			return true, nil
-		}
-	}
-
-	canceled, err := svc.ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCanceled)
-	if err != nil {
-		return false, ctxerr.Wrap(ctx, err, "cancel windows zero-touch host")
-	}
-	if canceled {
-		svc.logger.InfoContext(ctx, "ended windows zero-touch hold because windows mdm is off or the license isn't premium",
-			"host_id", host.ID)
-	}
-	return false, nil
-}
-
 func originOf(u *url.URL) string {
 	return u.Scheme + "://" + u.Host
 }
@@ -128,6 +97,8 @@ var idpOriginsCache struct {
 	origins   []string
 	signInErr fleet.WindowsZeroTouchSignInError
 	expires   time.Time
+	// goodUntil is how long a good result outlives failed downloads.
+	goodUntil time.Time
 }
 
 const (
@@ -135,6 +106,10 @@ const (
 	// idpOriginsFailureTTL keeps a failed metadata download for a short while, so an IdP that's down or slow doesn't make every held
 	// host's config request wait on its own download, and a fix shows up on the sign-in screen soon.
 	idpOriginsFailureTTL = time.Minute
+	// idpOriginsGoodGrace is how long past its TTL a good result is kept while downloads fail. A changed answer moves a sign-in
+	// screen that's mid-sign-in at the IdP back to Fleet's page, so one slow download shouldn't change it. Sign in itself
+	// still reports an IdP that's down, since it downloads the metadata on its own.
+	idpOriginsGoodGrace = 10 * time.Minute
 )
 
 // idpOrigins returns the origins of the IdP's single sign-on endpoints, where the end user signs in, or why the end user can't sign
@@ -152,10 +127,22 @@ func (svc *Service) idpOrigins(ctx context.Context, settings *fleet.SSOProviderS
 	cache := func(origins []string, signInErr fleet.WindowsZeroTouchSignInError, ttl time.Duration) {
 		idpOriginsCache.settings, idpOriginsCache.origins, idpOriginsCache.signInErr = *settings, origins, signInErr
 		idpOriginsCache.expires = time.Now().Add(ttl)
+		idpOriginsCache.goodUntil = time.Time{}
+		if signInErr == "" {
+			idpOriginsCache.goodUntil = idpOriginsCache.expires.Add(idpOriginsGoodGrace)
+		}
 	}
 	metadata, err := sso.GetMetadata(settings)
 	if err != nil {
 		svc.logger.ErrorContext(ctx, "get idp metadata for windows zero-touch", "err", err)
+		if idpOriginsCache.settings == *settings && idpOriginsCache.signInErr == "" && time.Now().Before(idpOriginsCache.goodUntil) {
+			// Tried again after the failure TTL, and never kept past the grace.
+			idpOriginsCache.expires = time.Now().Add(idpOriginsFailureTTL)
+			if idpOriginsCache.expires.After(idpOriginsCache.goodUntil) {
+				idpOriginsCache.expires = idpOriginsCache.goodUntil
+			}
+			return idpOriginsCache.origins, ""
+		}
 		cache(nil, fleet.WindowsZeroTouchIdPUnavailable, idpOriginsFailureTTL)
 		return nil, fleet.WindowsZeroTouchIdPUnavailable
 	}
@@ -171,14 +158,8 @@ func (svc *Service) idpOrigins(ctx context.Context, settings *fleet.SSOProviderS
 			}
 		}
 	}
-	// The screen may load any of the IdP's endpoints, but the sign-in starts at this one. The metadata parser checks only its scheme.
-	signIn, err := sso.DestinationURL(metadata)
-	if err == nil {
-		if u, parseErr := url.Parse(signIn); parseErr != nil || u.Host == "" {
-			err = fmt.Errorf("sign-in endpoint %q has no host", signIn)
-		}
-	}
-	if err != nil {
+	// The screen may load any of the IdP's endpoints, but the sign-in starts at this one.
+	if _, err := sso.SignInDestinationURL(metadata); err != nil {
 		svc.logger.ErrorContext(ctx, "idp metadata for windows zero-touch has no usable sign-in endpoint",
 			"idp_name", settings.IDPName, "err", err)
 		cache(nil, fleet.WindowsZeroTouchIdPUnavailable, idpOriginsFailureTTL)

@@ -348,28 +348,30 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 	})
 
 	t.Run("without Windows MDM nobody can sign in", func(t *testing.T) {
-		requiresSignIn, requiresSignInKey := enrollHeld(newDevice("mdm-off-eua", euaSecret, true))
-		noSignIn, noSignInKey := enrollHeld(newDevice("mdm-off-other", otherSecret, true))
-		requiresSignInScript := runScript(requiresSignIn.ID)
-		noSignInScript := runScript(noSignIn.ID)
-
-		setMDM(true, false)
 		t.Cleanup(func() { setMDM(true, true) })
+		// The hold doesn't depend on whether the fleet requires end user authentication.
+		for _, secret := range []string{euaSecret, otherSecret} {
+			host, nodeKey := enrollHeld(newDevice("mdm-off-"+secret, secret, true))
+			scriptExecID := runScript(host.ID)
+			signInURL := orbitConfig(nodeKey).WindowsZeroTouch.SignInURL
 
-		// fleetd takes the sign-in screen down. The fleet requires an IdP sign-in, so the host still gets nothing.
-		cfg := orbitConfig(requiresSignInKey)
-		require.NotNil(t, cfg.WindowsZeroTouch)
-		require.Equal(t, fleet.WindowsZeroTouchCanceled, cfg.WindowsZeroTouch.Status)
-		require.Empty(t, cfg.WindowsZeroTouch.SignInURL)
-		require.Empty(t, cfg.Notifications.PendingScriptExecutionIDs)
-		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, hostStatus(requiresSignIn.ID))
+			setMDM(true, false)
+			// fleetd takes the sign-in screen down, and the host still gets nothing.
+			cfg := orbitConfig(nodeKey)
+			require.NotNil(t, cfg.WindowsZeroTouch, secret)
+			require.Equal(t, fleet.WindowsZeroTouchCanceled, cfg.WindowsZeroTouch.Status, secret)
+			require.Empty(t, cfg.WindowsZeroTouch.SignInURL, secret)
+			require.Empty(t, cfg.Notifications.PendingScriptExecutionIDs, secret)
+			require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, hostStatus(host.ID), secret)
 
-		cfg = orbitConfig(noSignInKey)
-		require.NotNil(t, cfg.WindowsZeroTouch)
-		require.Equal(t, fleet.WindowsZeroTouchCanceled, cfg.WindowsZeroTouch.Status)
-		require.Equal(t, []string{noSignInScript}, cfg.Notifications.PendingScriptExecutionIDs)
-		require.Equal(t, fleet.WindowsZeroTouchCanceled, hostStatus(noSignIn.ID))
-		require.NotEqual(t, requiresSignInScript, noSignInScript)
+			// fleetd already retired its setup account, so the sign-in must come back with Windows MDM.
+			setMDM(true, true)
+			cfg = orbitConfig(nodeKey)
+			require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, cfg.WindowsZeroTouch.Status, secret)
+			require.Equal(t, signInURL, cfg.WindowsZeroTouch.SignInURL, secret)
+			require.Empty(t, cfg.Notifications.PendingScriptExecutionIDs, secret)
+			require.NotEmpty(t, scriptExecID)
+		}
 	})
 
 	t.Run("the IdP sign-in ends the hold", func(t *testing.T) {

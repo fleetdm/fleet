@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -146,6 +147,9 @@ type SignInState struct {
 type ViewConfig struct {
 	// URL is the page to show: Fleet's sign-in page, then the setup page.
 	URL string `json:"url,omitempty"`
+	// LatestURL is Fleet's current sign-in link. URL keeps the view's page when only the sign-in error changed; a view that
+	// knows the end user is still on that page, not at the IdP, shows LatestURL instead, so the new error shows at once.
+	LatestURL string `json:"latest_url,omitempty"`
 	// AllowedOrigins are the origins the view may navigate to.
 	AllowedOrigins []string `json:"allowed_origins,omitempty"`
 	// Close asks the view to close (setup is done).
@@ -686,7 +690,12 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 		status := statusWaiting
 		// Not before the hold is saved: after a restart, this install's own sign-in would look like an earlier install's.
 		if cfg != nil && !r.heldUnsaved {
-			view.URL, status = cfg.SignInURL, statusSignIn
+			view.URL, view.LatestURL, status = cfg.SignInURL, cfg.SignInURL, statusSignIn
+			// The view loads any new URL, and the end user may be signing in at the IdP: a link that differs only in its error
+			// keeps the page the view has. Sign in checks again.
+			if current, err := r.readViewConfig(); err == nil && sameSignInPage(current.URL, view.URL) {
+				view.URL = current.URL
+			}
 		}
 		if err := r.writeViewConfig(view); err != nil {
 			return errors.Join(err, r.keepBrokerWithoutViewConfig())
@@ -1317,6 +1326,32 @@ func (r *Runner) writeSignInState(st SignInState) error {
 
 func (r *Runner) writeViewConfig(c ViewConfig) error {
 	return writeJSON(filepath.Join(r.dir, ViewDir, ViewConfigFile), c)
+}
+
+func (r *Runner) readViewConfig() (ViewConfig, error) {
+	var c ViewConfig
+	b, err := os.ReadFile(filepath.Join(r.dir, ViewDir, ViewConfigFile))
+	if err != nil {
+		return c, err
+	}
+	return c, json.Unmarshal(b, &c)
+}
+
+// sameSignInPage reports whether two sign-in links differ at most in their sign-in error.
+func sameSignInPage(a, b string) bool {
+	withoutError := func(raw string) (string, bool) {
+		u, err := url.Parse(raw)
+		if err != nil || raw == "" {
+			return "", false
+		}
+		q := u.Query()
+		q.Del(fleet.WindowsZeroTouchSignInErrorParam)
+		u.RawQuery = q.Encode()
+		return u.String(), true
+	}
+	ua, okA := withoutError(a)
+	ub, okB := withoutError(b)
+	return okA && okB && ua == ub
 }
 
 // writeJSON replaces the file atomically, and only when its content changes, so readers polling it see whole files.
