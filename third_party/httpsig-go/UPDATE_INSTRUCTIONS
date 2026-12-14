@@ -2,7 +2,7 @@ These are instructions for pulling in the latest changes from the upstream versi
 The `UPSTREAM_COMMIT` file tracks the upstream version that we last synced with (v1.2.0).
 
 Fleet change: `Verifier.verify` checks the Content-Digest only after the signature is verified, so unauthenticated
-requests can't make the server buffer their bodies. Upstream PR: TODO.
+requests can't make the server buffer their bodies. Upstream PR: https://github.com/remitly-oss/httpsig-go/pull/44
 When upstream releases that change, delete this directory and the `replace` directive in the root go.mod, and bump
 github.com/remitly-oss/httpsig-go to the release.
 
