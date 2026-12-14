@@ -233,7 +233,7 @@ func assess(c Case, out outcome, routingOnly bool) (failures []string, routedTo 
 	case c.Expect.ExpectFailure && result.Profile != nil:
 		failures = append(failures, "expected this request to be refused, but a profile was generated")
 	case c.Expect.ExpectFailure:
-		failures = append(failures, CheckDeclineReason(result.Reason)...)
+		failures = append(failures, CheckDeclineReason(result.Reason, c.Expect)...)
 	case result.ContentDidNotMatchProfileType:
 		failures = append(failures, fmt.Sprintf("generated content that isn't a %s profile", result.ProfileType))
 	case result.Profile == nil:

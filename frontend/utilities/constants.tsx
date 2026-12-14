@@ -74,6 +74,7 @@ export const LEARN_MORE_ABOUT_BASE_LINK = `${FLEET_WEBSITE_URL}/learn-more-about
 export const FLEET_GUIDES_BASE_LINK = `${FLEET_WEBSITE_URL}/guides`;
 export const ANDROID_PLAY_STORE_URL =
   "https://play.google.com/store/apps/details";
+export const MICROSOFT_STORE_APP_URL = "https://apps.microsoft.com/detail/";
 
 /**  July 28, 2016 is the date of the initial commit to fleet/fleet. */
 export const INITIAL_FLEET_DATE = "2016-07-28T00:00:00Z";
@@ -517,6 +518,8 @@ export const HOST_VITALS_DATA = [
   "google_device_id",
   // Android-only vitals. Absent for every other platform, so they're simply
   // dropped by the pick rather than needing a platform check here.
+  "is_roaming",
+  "carrier",
   "adb_enabled",
   "passcode_protected",
   "play_protect_enabled",

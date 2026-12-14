@@ -56,9 +56,10 @@ const (
 	`
 	// The (host_id, policy_id) index, so this never locks entries of the (host_id, software_installer_id) index,
 	// which deleting an installer rewrites through its SET NULL cascade after locking the rows.
+	// Microsoft Store rows keep updated_at so an old success doesn't look recent to the policy cooldown.
 	resetInstallAttemptsStmt = `
 		UPDATE host_software_installs FORCE INDEX (idx_host_software_installs_host_policy)
-		SET attempt_number = 0
+		SET attempt_number = 0, updated_at = IF(vpp_app_team_id IS NULL, CURRENT_TIMESTAMP(6), updated_at)
 		WHERE host_id = ? AND policy_id IN (?) AND (attempt_number > 0 OR attempt_number IS NULL)
 	`
 )

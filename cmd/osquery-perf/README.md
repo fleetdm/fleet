@@ -104,7 +104,8 @@ These need `--software_churn_per_day`.
 
 - `--software_inventory large` gives every host software DB items in a long-tailed spread instead
   of each platform's fixed range: Macs about 685 items on average including about 100 npm
-  packages, Windows about 400, Ubuntu about 2,900, with a few hosts carrying several times that.
+  packages, Windows about 400 including about 80 Microsoft Store apps, Ubuntu about 2,900, with a
+  few hosts carrying several times that.
   Each host's size comes from the seed.
 - `--software_release_days N` gives each software DB item a new version about every N days (its
   version with `.1`, `.2` and so on appended, counted from 2026-11-01). Releases are keyed by the

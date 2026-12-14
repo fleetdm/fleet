@@ -29,10 +29,10 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/ptr"
-	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 )
@@ -6579,18 +6579,17 @@ func batchSetDeclarationLabelAssociationsDB(ctx context.Context, tx sqlx.ExtCont
 
 	upsertStmt := `
 	  INSERT INTO mdm_declaration_labels
-              (apple_declaration_uuid, label_id, label_name, exclude, require_all)
+              (apple_declaration_uuid, label_id, exclude, require_all)
           VALUES
               %s
           ON DUPLICATE KEY UPDATE
-              label_id = VALUES(label_id),
               exclude = VALUES(exclude),
 			  require_all = VALUES(require_all)
 	`
 
 	selectStmt := `
-		SELECT apple_declaration_uuid as profile_uuid, label_name, COALESCE(label_id, 0) as label_id, exclude, require_all FROM mdm_declaration_labels
-		WHERE (apple_declaration_uuid, label_name) IN (%s)
+		SELECT apple_declaration_uuid as profile_uuid, label_id, exclude, require_all FROM mdm_declaration_labels
+		WHERE (apple_declaration_uuid, label_id) IN (%s)
 	`
 
 	if len(declarationLabels) == 0 {
@@ -6621,15 +6620,15 @@ func batchSetDeclarationLabelAssociationsDB(ctx context.Context, tx sqlx.ExtCont
 		labelsToInsert  = make(map[string]*fleet.ConfigurationProfileLabel, len(declarationLabels))
 	)
 	for i, pl := range declarationLabels {
-		labelsToInsert[fmt.Sprintf("%s\n%s", pl.ProfileUUID, pl.LabelName)] = &declarationLabels[i]
+		labelsToInsert[fmt.Sprintf("%s\n%d", pl.ProfileUUID, pl.LabelID)] = &declarationLabels[i]
 		if i > 0 {
 			insertBuilder.WriteString(",")
 			selectOrDeleteBuilder.WriteString(",")
 		}
-		insertBuilder.WriteString("(?, ?, ?, ?, ?)")
+		insertBuilder.WriteString("(?, ?, ?, ?)")
 		selectOrDeleteBuilder.WriteString("(?, ?)")
-		selectParams = append(selectParams, pl.ProfileUUID, pl.LabelName)
-		insertParams = append(insertParams, pl.ProfileUUID, pl.LabelID, pl.LabelName, pl.Exclude, pl.RequireAll)
+		selectParams = append(selectParams, pl.ProfileUUID, pl.LabelID)
+		insertParams = append(insertParams, pl.ProfileUUID, pl.LabelID, pl.Exclude, pl.RequireAll)
 		deleteParams = append(deleteParams, pl.ProfileUUID, pl.LabelID)
 
 		setProfileUUIDs[pl.ProfileUUID] = struct{}{}
@@ -6646,9 +6645,8 @@ func batchSetDeclarationLabelAssociationsDB(ctx context.Context, tx sqlx.ExtCont
 	updateNeeded := false
 	if len(existingProfileLabels) == len(labelsToInsert) {
 		for _, existing := range existingProfileLabels {
-			toInsert, ok := labelsToInsert[fmt.Sprintf("%s\n%s", existing.ProfileUUID, existing.LabelName)]
-			// The fleet.ConfigurationProfileLabel struct has no pointers, so we can use standard cmp.Equal
-			if !ok || !cmp.Equal(existing, *toInsert) {
+			toInsert, ok := labelsToInsert[fmt.Sprintf("%s\n%d", existing.ProfileUUID, existing.LabelID)]
+			if !ok || existing.Exclude != toInsert.Exclude || existing.RequireAll != toInsert.RequireAll {
 				updateNeeded = true
 				break
 			}
@@ -9061,8 +9059,8 @@ func (ds *Datastore) InsertADUEEnrollmentChallenge(ctx context.Context, abmToken
 	challenge = string(challengeBytes)
 
 	expireAt := time.Now().Add(expiration)
-	const stmt = `INSERT INTO mdm_adue_enrollment_challenges (challenge, abm_token_id, idp_account_uuid, expires_at) VALUES (?, ?, ?, ?)`
-	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, challenge, abmTokenID, idpAccountUUID, expireAt); err != nil {
+	const stmt = `INSERT INTO mdm_adue_enrollment_challenges (challenge_hash, abm_token_id, idp_account_uuid, expires_at) VALUES (?, ?, ?, ?)`
+	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, fleetcrypto.HashToken(challenge), abmTokenID, idpAccountUUID, expireAt); err != nil {
 		return "", ctxerr.Wrap(ctx, err, "inserting ADUE enrollment challenge")
 	}
 
@@ -9070,9 +9068,9 @@ func (ds *Datastore) InsertADUEEnrollmentChallenge(ctx context.Context, abmToken
 }
 
 func (ds *Datastore) GetADUEEnrollmentChallenge(ctx context.Context, challenge string) (*fleet.ADUEEnrollmentChallenge, error) {
-	const stmt = `SELECT id, abm_token_id, idp_account_uuid, expires_at, used_at FROM mdm_adue_enrollment_challenges WHERE challenge = ?`
+	const stmt = `SELECT id, abm_token_id, idp_account_uuid, expires_at, used_at FROM mdm_adue_enrollment_challenges WHERE challenge_hash = ?`
 	var adueChallenge fleet.ADUEEnrollmentChallenge
-	if err := sqlx.GetContext(ctx, ds.reader(ctx), &adueChallenge, stmt, challenge); err != nil {
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &adueChallenge, stmt, fleetcrypto.HashToken(challenge)); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ctxerr.Wrap(ctx, notFound("ADUEEnrollmentChallenge"))
 		}
@@ -9082,9 +9080,9 @@ func (ds *Datastore) GetADUEEnrollmentChallenge(ctx context.Context, challenge s
 }
 
 func (ds *Datastore) getADUEEnrollmentChallengeForWrite(ctx context.Context, tx sqlx.QueryerContext, challenge string) (*fleet.ADUEEnrollmentChallenge, error) {
-	const stmt = `SELECT id, abm_token_id, idp_account_uuid, expires_at, used_at FROM mdm_adue_enrollment_challenges WHERE challenge = ? FOR UPDATE`
+	const stmt = `SELECT id, abm_token_id, idp_account_uuid, expires_at, used_at FROM mdm_adue_enrollment_challenges WHERE challenge_hash = ? FOR UPDATE`
 	var adueChallenge fleet.ADUEEnrollmentChallenge
-	if err := sqlx.GetContext(ctx, tx, &adueChallenge, stmt, challenge); err != nil {
+	if err := sqlx.GetContext(ctx, tx, &adueChallenge, stmt, fleetcrypto.HashToken(challenge)); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ctxerr.Wrap(ctx, notFound("ADUEEnrollmentChallenge"))
 		}
@@ -9155,10 +9153,10 @@ func (ds *Datastore) InsertMDMAppleDEPEnrollmentChallenge(ctx context.Context, i
 
 	const stmt = `
 INSERT INTO mdm_apple_dep_enrollment_challenges
-	(challenge, idp_account_uuid, hardware_serial, host_uuid, expires_at)
+	(challenge_hash, idp_account_uuid, hardware_serial, host_uuid, expires_at)
 VALUES
 	(?, ?, ?, ?, NOW(6) + INTERVAL ? MICROSECOND)`
-	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, challenge, idpAccountUUID, hardwareSerial, hostUUID, expiration.Microseconds()); err != nil {
+	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, fleetcrypto.HashToken(challenge), idpAccountUUID, hardwareSerial, hostUUID, expiration.Microseconds()); err != nil {
 		return "", ctxerr.Wrap(ctx, err, "inserting automatic enrollment challenge")
 	}
 	return challenge, nil
@@ -9172,9 +9170,9 @@ func getMDMAppleDEPEnrollmentChallengeDB(ctx context.Context, q sqlx.QueryerCont
 	const stmt = `
 SELECT id, idp_account_uuid, hardware_serial, host_uuid, expires_at, used_at
 FROM mdm_apple_dep_enrollment_challenges
-WHERE challenge = ?`
+WHERE challenge_hash = ?`
 	var chal fleet.MDMAppleDEPEnrollmentChallenge
-	if err := sqlx.GetContext(ctx, q, &chal, stmt, challenge); err != nil {
+	if err := sqlx.GetContext(ctx, q, &chal, stmt, fleetcrypto.HashToken(challenge)); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ctxerr.Wrap(ctx, notFound("MDMAppleDEPEnrollmentChallenge"))
 		}
@@ -9189,8 +9187,8 @@ func (ds *Datastore) ConsumeMDMAppleDEPEnrollmentChallenge(ctx context.Context, 
 	const stmt = `
 UPDATE mdm_apple_dep_enrollment_challenges
 SET used_at = NOW(6)
-WHERE challenge = ? AND used_at IS NULL AND expires_at > NOW(6)`
-	res, err := ds.writer(ctx).ExecContext(ctx, stmt, challenge)
+WHERE challenge_hash = ? AND used_at IS NULL AND expires_at > NOW(6)`
+	res, err := ds.writer(ctx).ExecContext(ctx, stmt, fleetcrypto.HashToken(challenge))
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "consume automatic enrollment challenge")
 	}
@@ -10143,10 +10141,10 @@ func (ds *Datastore) NewAppleSCEPChallenge(ctx context.Context, info fleet.Apple
 			return "", ctxerr.Wrap(ctx, errSerialEnrolledUnderAnotherUUID())
 		}
 	}
-	return newAppleSCEPChallengeDB(ctx, ds.writer(ctx), info, ttl)
+	return newAppleSCEPChallengeDB(ctx, ds.writer(ctx), ds.serverPrivateKey, info, ttl)
 }
 
-func newAppleSCEPChallengeDB(ctx context.Context, q sqlx.ExecerContext, info fleet.AppleSCEPChallengeInfo, ttl time.Duration) (string, error) {
+func newAppleSCEPChallengeDB(ctx context.Context, q sqlx.ExecerContext, key string, info fleet.AppleSCEPChallengeInfo, ttl time.Duration) (string, error) {
 	if ttl <= 0 {
 		return "", ctxerr.New(ctx, "challenge ttl must be greater than zero")
 	}
@@ -10154,17 +10152,23 @@ func newAppleSCEPChallengeDB(ctx context.Context, q sqlx.ExecerContext, info fle
 	if err != nil {
 		return "", ctxerr.Wrap(ctx, err, "generating apple scep challenge")
 	}
-	if err := insertSCEPChallengeDB(ctx, q, string(challenge), info, ttl); err != nil {
+	if err := insertSCEPChallengeDB(ctx, q, key, string(challenge), info, ttl); err != nil {
 		return "", err
 	}
 	return string(challenge), nil
 }
 
-func insertSCEPChallengeDB(ctx context.Context, q sqlx.ExecerContext, challenge string, info fleet.AppleSCEPChallengeInfo, ttl time.Duration) error {
-	_, err := q.ExecContext(ctx, `INSERT INTO mdm_apple_scep_challenges
-		(challenge, purpose, host_uuid, hardware_serial, idp_account_uuid, expires_at)
-		VALUES (?, ?, ?, ?, ?, NOW(6) + INTERVAL ? MICROSECOND)`,
-		challenge, info.Purpose, info.UUID, info.Serial, info.IDPAccountUUID, ttl.Microseconds())
+// insertSCEPChallengeDB stores the challenge's hash for lookups and an encrypted copy so it can be
+// handed out again while unconsumed (see findOrCreateSCEPChallengeDB).
+func insertSCEPChallengeDB(ctx context.Context, q sqlx.ExecerContext, key, challenge string, info fleet.AppleSCEPChallengeInfo, ttl time.Duration) error {
+	encrypted, err := fleetcrypto.Encrypt([]byte(challenge), key)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "encrypt scep challenge")
+	}
+	_, err = q.ExecContext(ctx, `INSERT INTO mdm_apple_scep_challenges
+		(challenge_hash, challenge_encrypted, purpose, host_uuid, hardware_serial, idp_account_uuid, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, NOW(6) + INTERVAL ? MICROSECOND)`,
+		fleetcrypto.HashToken(challenge), encrypted, info.Purpose, info.UUID, info.Serial, info.IDPAccountUUID, ttl.Microseconds())
 	return ctxerr.Wrap(ctx, err, "insert scep challenge")
 }
 
@@ -10172,16 +10176,21 @@ func insertSCEPChallengeDB(ctx context.Context, q sqlx.ExecerContext, challenge 
 // newToken if there's none. Locking the challenges table alone doesn't serialize concurrent callers: two transactions
 // that both find no row hold compatible gap locks and can both insert. The caller must lock a row that serializes calls
 // for the host.
-func findOrCreateSCEPChallengeDB(ctx context.Context, tx sqlx.ExtContext, hostUUID string, purpose fleet.AppleMDMCertPurpose,
+func findOrCreateSCEPChallengeDB(ctx context.Context, tx sqlx.ExtContext, key, hostUUID string, purpose fleet.AppleMDMCertPurpose,
 	ttl time.Duration, newToken func() ([]byte, error),
 ) (string, error) {
-	var challenge string
-	err := sqlx.GetContext(ctx, tx, &challenge, `SELECT challenge FROM mdm_apple_scep_challenges
+	var encrypted []byte
+	err := sqlx.GetContext(ctx, tx, &encrypted, `SELECT challenge_encrypted FROM mdm_apple_scep_challenges
 		WHERE host_uuid = ? AND purpose = ? AND consumed_at IS NULL AND expires_at > NOW(6)
 		ORDER BY id DESC LIMIT 1`, hostUUID, purpose)
 	switch {
 	case err == nil:
-		return challenge, nil
+		// A copy that won't decrypt is an error: minting a replacement would leave two live challenges.
+		challenge, err := fleetcrypto.Decrypt(encrypted, key)
+		if err != nil {
+			return "", ctxerr.Wrapf(ctx, err, "decrypt %s scep challenge", purpose)
+		}
+		return string(challenge), nil
 	case !errors.Is(err, sql.ErrNoRows):
 		return "", ctxerr.Wrapf(ctx, err, "getting %s scep challenge", purpose)
 	}
@@ -10191,7 +10200,7 @@ func findOrCreateSCEPChallengeDB(ctx context.Context, tx sqlx.ExtContext, hostUU
 		return "", ctxerr.Wrapf(ctx, err, "generating %s scep challenge", purpose)
 	}
 	info := fleet.AppleSCEPChallengeInfo{Purpose: purpose, UUID: &hostUUID}
-	if err := insertSCEPChallengeDB(ctx, tx, string(token), info, ttl); err != nil {
+	if err := insertSCEPChallengeDB(ctx, tx, key, string(token), info, ttl); err != nil {
 		return "", err
 	}
 	return string(token), nil
@@ -10213,7 +10222,7 @@ func (ds *Datastore) findOrCreateAppleEnrollmentSCEPChallenge(ctx context.Contex
 			return ctxerr.Wrapf(ctx, err, "locking nano enrollment for %s scep challenge", purpose)
 		}
 		var err error
-		challenge, err = findOrCreateSCEPChallengeDB(ctx, tx, enrollmentID, purpose, ttl, newToken)
+		challenge, err = findOrCreateSCEPChallengeDB(ctx, tx, ds.serverPrivateKey, enrollmentID, purpose, ttl, newToken)
 		return err
 	})
 	return challenge, err
@@ -10224,12 +10233,13 @@ func (ds *Datastore) ConsumeAppleSCEPChallenge(ctx context.Context, challenge st
 		return nil, fleet.NewInvalidArgumentError("challenge", "challenge cannot be empty")
 	}
 
+	challengeHash := fleetcrypto.HashToken(challenge)
 	var info fleet.AppleSCEPChallengeInfo
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		rows, err := tx.ExecContext(ctx, `UPDATE mdm_apple_scep_challenges
 			SET consumed_at = NOW(6)
-			WHERE challenge = ? AND purpose <> ? AND consumed_at IS NULL AND expires_at > NOW(6)
-		`, challenge, fleet.ConditionalAccessSCEPChallengePurpose)
+			WHERE challenge_hash = ? AND purpose <> ? AND consumed_at IS NULL AND expires_at > NOW(6)
+		`, challengeHash, fleet.ConditionalAccessSCEPChallengePurpose)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "consume apple scep challenge")
 		}
@@ -10241,7 +10251,7 @@ func (ds *Datastore) ConsumeAppleSCEPChallenge(ctx context.Context, challenge st
 			return notFound("apple SCEP challenge")
 		}
 
-		err = sqlx.GetContext(ctx, tx, &info, `SELECT purpose, host_uuid, hardware_serial, idp_account_uuid FROM mdm_apple_scep_challenges WHERE challenge = ?`, challenge)
+		err = sqlx.GetContext(ctx, tx, &info, `SELECT purpose, host_uuid, hardware_serial, idp_account_uuid FROM mdm_apple_scep_challenges WHERE challenge_hash = ?`, challengeHash)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "fetch apple scep challenge info")
 		}
@@ -10254,8 +10264,8 @@ func (ds *Datastore) ConsumeAppleSCEPChallenge(ctx context.Context, challenge st
 func (ds *Datastore) SetAppleSCEPChallengeIssuedCert(ctx context.Context, challenge string, certSerial int64) error {
 	_, err := ds.writer(ctx).ExecContext(ctx, `UPDATE mdm_apple_scep_challenges
 		SET issued_cert_serial = ?
-		WHERE challenge = ? AND consumed_at IS NOT NULL AND issued_cert_serial IS NULL
-	`, certSerial, challenge)
+		WHERE challenge_hash = ? AND consumed_at IS NOT NULL AND issued_cert_serial IS NULL
+	`, certSerial, fleetcrypto.HashToken(challenge))
 	return ctxerr.Wrap(ctx, err, "set apple scep challenge issued cert")
 }
 

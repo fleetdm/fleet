@@ -1,0 +1,673 @@
+#hardware-device {
+  @text-measure: 800px;
+  // Covers the layout's top gradient: the hero band below supplies the tint.
+  background-color: #fff;
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  a:not(.btn) {
+    color: @core-fleet-black;
+  }
+  h1, h2, h3 {
+    color: @core-fleet-black;
+    font-weight: 800;
+    margin: 0;
+  }
+  h2 {
+    font-size: 32px;
+    line-height: 120%;
+  }
+  h3 {
+    font-size: 24px;
+    line-height: 120%;
+  }
+
+  // Prototype markers: deliberately loud so gaps are easy to spot.
+  [purpose='missing-asset'] {
+    cursor: help;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    flex-shrink: 0;
+    border: 2px dashed @core-vibrant-red;
+    border-radius: 8px;
+    color: @core-vibrant-red;
+    font-size: 11px;
+    font-weight: @bold;
+    line-height: 1.2;
+    padding: 4px;
+    &.hero-size {
+      width: 160px;
+      height: 104px;
+    }
+    &.logo-size {
+      width: 48px;
+      height: 32px;
+    }
+  }
+  [purpose='prototype-flag'] {
+    cursor: help;
+    display: inline-block;
+    font-size: 10px;
+    font-weight: @bold;
+    line-height: 16px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: @core-vibrant-red;
+    border: 1px solid @core-vibrant-red;
+    border-radius: 4px;
+    padding: 0 4px;
+    margin-left: 4px;
+    vertical-align: middle;
+  }
+
+  // Hero: full-width tinted band.
+  [purpose='hero'] {
+    background: linear-gradient(180deg, #fff 0%, #EBF0F3 100%);
+    padding: 64px 0 120px;
+  }
+  [purpose='hero-content'] {
+    max-width: 1200px;
+    margin-left: auto;
+    margin-right: auto;
+    padding: 0 64px;
+    display: flex;
+    flex-direction: column;
+    gap: 38px;
+  }
+  [purpose='breadcrumbs'] {
+    font-size: 14px;
+    line-height: 20px;
+    color: @core-fleet-black-50;
+    margin: 0;
+    a {
+      color: @core-fleet-black-50;
+      text-decoration: none;
+      &:hover {
+        color: @core-fleet-black-75;
+        text-decoration: underline;
+      }
+    }
+  }
+  [purpose='breadcrumb-divider'] {
+    padding: 0 8px;
+  }
+  [purpose='hero-text'] {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  [purpose='hero-heading'] {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  [purpose='title-and-pills'] {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+  }
+  [purpose='pills'] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  [purpose='pill'] {
+    font-size: 14px;
+    line-height: 21px;
+    font-weight: @bold;
+    color: @core-fleet-black-75;
+    background-color: #fff;
+    border: 1px solid @core-fleet-black-10;
+    border-radius: 16px;
+    padding: 4px 12px;
+    white-space: nowrap;
+    text-decoration: none;
+    &:is(a):hover {
+      border-color: @core-fleet-black-33;
+      color: @core-fleet-black;
+      text-decoration: none;
+    }
+    &.legacy {
+      background-color: @ui-off-white;
+      font-weight: @normal;
+    }
+  }
+  [purpose='hero-title-row'] {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    h1 {
+      font-size: 48px;
+      line-height: 120%;
+    }
+  }
+  [purpose='hero-drawing'] {
+    width: 160px;
+    height: auto;
+    flex-shrink: 0;
+  }
+  [purpose='hero-intro'] {
+    font-size: 16px;
+    line-height: 24px;
+    color: @core-fleet-black-75;
+    max-width: 800px;
+    margin: 0;
+    text-wrap: pretty;
+  }
+
+  // Stats
+  // Stats sit in the hero's left column as plain label/value pairs, split by thin lines (not cards, which read as clickable).
+  [purpose='stats'] {
+    display: grid;
+    // Columns size to their values, so short values never break mid-number.
+    grid-template-columns: repeat(3, auto);
+    justify-content: start;
+    margin-top: 16px;
+    @media (max-width: 575px) {
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+  }
+  [purpose='stat'] {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 24px;
+    border-left: 1px solid @core-fleet-black-10;
+    &:first-child {
+      padding-left: 0;
+      border-left: none;
+    }
+    @media (max-width: 575px) {
+      padding: 0;
+      border-left: none;
+    }
+  }
+  [purpose='stat-label'] {
+    font-size: 14px;
+    line-height: 20px;
+    color: @core-fleet-black-75;
+    margin: 0;
+  }
+  [purpose='stat-value'] {
+    white-space: nowrap;
+    font-size: 20px;
+    line-height: 120%;
+    font-weight: 800;
+    color: @core-fleet-black;
+    margin: 0;
+    // Lists like the OS stat can wrap at commas; numbers and prices stay on one line.
+    &.wraps {
+      white-space: normal;
+    }
+  }
+
+  // Content
+  [purpose='page-container'] {
+    padding: 120px 64px;
+  }
+  [purpose='page-content'] {
+    max-width: @content-max-width;
+    margin-left: auto;
+    margin-right: auto;
+    display: flex;
+    flex-direction: column;
+    gap: @section-120;
+  }
+  [purpose='section'] {
+    display: flex;
+    flex-direction: column;
+    gap: 48px;
+    &.centered-heading > h2 {
+      text-align: center;
+    }
+  }
+  [purpose='section-heading'] {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    p {
+      max-width: @text-measure;
+      font-size: 16px;
+      line-height: 24px;
+      color: @core-fleet-black-75;
+      margin: 0;
+    }
+  }
+
+  // Models
+  [purpose='models-block'] {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  [purpose='models-label'] {
+    font-size: 14px;
+    line-height: 21px;
+    font-weight: @bold;
+    color: @core-fleet-black;
+    margin: 0;
+  }
+  [purpose='models'] {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 8px 16px;
+    font-size: 14px;
+    line-height: 21px;
+    color: @core-fleet-black-75;
+    &.columns-4 {
+      grid-template-columns: repeat(4, 1fr);
+    }
+    &.columns-3 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+    &.columns-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  // Did you know?
+  [purpose='callout'] {
+    max-width: @text-measure;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    background-color: #fff;
+    border: 1px solid @core-fleet-black-10;
+    border-radius: 8px;
+    padding: 24px;
+    ul {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      font-size: 16px;
+      line-height: 24px;
+      color: @core-fleet-black-75;
+      li {
+        position: relative;
+        padding-left: 21px;
+        &::before {
+          content: '•';
+          position: absolute;
+          left: 0;
+        }
+      }
+    }
+  }
+  [purpose='callout-title'] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 18px;
+    line-height: 27px;
+    font-weight: @bold;
+    color: @core-fleet-black;
+    margin: 0;
+    svg {
+      flex-shrink: 0;
+      color: @core-fleet-black-75;
+    }
+  }
+
+  // FAQ
+  [purpose='accordion-list'] {
+    display: flex;
+    flex-direction: column;
+    max-width: @text-measure;
+  }
+  [purpose='section'].centered-heading [purpose='accordion-list'] {
+    width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  [purpose='faq'] {
+    border-bottom: 1px solid @core-fleet-black-10;
+    padding: 24px 0;
+    summary {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      cursor: pointer;
+      list-style: none;
+      &::-webkit-details-marker {
+        display: none;
+      }
+      &:focus {
+        outline: none;
+      }
+      &:focus-visible {
+        outline: 2px solid @core-fleet-black-25;
+        outline-offset: 4px;
+      }
+    }
+    [purpose='chevron'] {
+      flex-shrink: 0;
+      margin-left: auto;
+      color: @core-fleet-black-50;
+      transition: transform 0.2s ease;
+    }
+    &[open] [purpose='chevron'] {
+      transform: rotate(180deg);
+    }
+  }
+  [purpose='faq-question'] {
+    font-size: 18px;
+    line-height: 27px;
+    font-weight: @bold;
+    color: @core-fleet-black;
+  }
+  [purpose='faq-question'] {
+    flex: 1;
+  }
+  [purpose='accordion-body'] {
+    display: flex;
+    flex-direction: column;
+    gap: @inner-padding;
+    margin-top: @inner-padding;
+    p {
+      font-size: 16px;
+      line-height: 24px;
+      color: @core-fleet-black-75;
+      margin: 0;
+    }
+  }
+
+  // Where you'll find them
+  [purpose='places'] {
+    display: flex;
+    flex-direction: column;
+    max-width: 800px;
+  }
+  [purpose='place'] {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    padding: 48px 0;
+    &:first-child {
+      padding-top: 0;
+    }
+    &:last-child {
+      padding-bottom: 0;
+    }
+    & + [purpose='place'] {
+      border-top: 1px solid @core-fleet-black-10;
+    }
+  }
+  [purpose='place-names'] {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  [purpose='place-segment'] {
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+    color: @core-fleet-black-50;
+  }
+  [purpose='place-name'] {
+    margin: 0;
+    font-size: 18px;
+    line-height: 27px;
+    font-weight: @bold;
+    color: @core-fleet-black;
+  }
+  [purpose='place-description'], [purpose='place-example'] {
+    margin: 0;
+    font-size: 16px;
+    line-height: 24px;
+  }
+  [purpose='place-description'] {
+    color: @core-fleet-black-75;
+  }
+  [purpose='place-example'] {
+    font-style: italic;
+    color: @core-fleet-black-50;
+  }
+
+  // Management tiles
+  [purpose='tiles-group'] {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  [purpose='tools-list'] + [purpose='small-note'] {
+    margin-top: 16px;
+  }
+
+  [purpose='small-note'] {
+    font-size: 14px;
+    line-height: 20px;
+    color: @core-fleet-black-75;
+    margin: 0;
+  }
+  [purpose='management-note'] {
+    max-width: @text-measure;
+    background-color: @ui-off-white;
+    border: 1px solid @core-fleet-black-10;
+    border-radius: 8px;
+    padding: 16px 20px;
+    font-size: 14px;
+    line-height: 21px;
+    color: @core-fleet-black-75;
+    strong {
+      font-weight: @bold;
+    }
+  }
+
+  // Related links
+  [purpose='related'] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 32px;
+  }
+  a[purpose='related-link'] {
+    font-size: 16px;
+    line-height: 24px;
+    color: @core-fleet-black-75;
+    &:hover {
+      color: @core-fleet-black;
+    }
+  }
+
+  // Bottom CTA
+  [purpose='bottom-cta'] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 48px;
+    text-align: center;
+    // Extra space on top of the section gap, so the closing CTA stands apart.
+    margin-top: @section-64;
+    @media (max-width: 1199px) {
+      margin-top: @section-64-lg;
+    }
+    @media (max-width: 991px) {
+      margin-top: @section-64-md;
+    }
+    @media (max-width: 767px) {
+      margin-top: @section-64-sm;
+    }
+    [purpose='section-heading'] {
+      width: 100%;
+      align-items: center;
+      p {
+        max-width: 560px;
+        margin-left: auto;
+        margin-right: auto;
+      }
+    }
+  }
+
+  @media (max-width: 991px) {
+    [purpose='hero-content'] {
+      padding: 0 32px;
+    }
+    [purpose='page-container'] {
+      padding: 120px 32px;
+    }
+  }
+  @media (max-width: 767px) {
+    [purpose='hero'] {
+      padding: 48px 0 80px;
+    }
+    [purpose='hero-title-row'] {
+      gap: 16px;
+      h1 {
+        font-size: 36px;
+      }
+    }
+    [purpose='hero-drawing'] {
+      width: 112px;
+    }
+    [purpose='page-container'] {
+      padding: 80px 32px;
+    }
+    h2 {
+      font-size: 28px;
+    }
+    [purpose='models'] {
+      &.columns-4, &.columns-3 {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+  }
+  @media (max-width: 575px) {
+    [purpose='hero-content'] {
+      padding: 0 24px;
+    }
+    [purpose='page-container'] {
+      padding: 64px 24px;
+    }
+    [purpose='hero-title-row'] {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    [purpose='models'] {
+      &.columns-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+  }
+
+  // Section gaps: one step down the section scale (@section-120).
+  @media (max-width: 1199px) {
+    [purpose='page-content'] {
+      gap: @section-120-lg;
+    }
+  }
+  @media (max-width: 991px) {
+    [purpose='page-content'] {
+      gap: @section-120-md;
+    }
+  }
+  @media (max-width: 767px) {
+    [purpose='page-content'] {
+      gap: @section-120-sm;
+    }
+  }
+  @media (max-width: 575px) {
+    [purpose='page-content'] {
+      gap: @section-120-xs;
+    }
+  }
+
+  [purpose='section-group'] {
+    display: flex;
+    flex-direction: column;
+    gap: @section-64;
+    @media (max-width: 1199px) {
+      gap: @section-64-lg;
+    }
+    @media (max-width: 991px) {
+      gap: @section-64-md;
+    }
+    @media (max-width: 767px) {
+      gap: @section-64-sm;
+    }
+  }
+
+  // Prototype only: /hardware/…?layout=narrow shows the previous single 796px column for comparison.
+  &.narrow {
+    [purpose='page-content'] {
+      max-width: 796px;
+    }
+  }
+
+  // Match the site's landing pages: 64px from the last content to the cloud city footer.
+  [purpose='page-container'] {
+    padding-bottom: @section-64;
+    @media (max-width: 1199px) {
+      padding-bottom: @section-64-lg;
+    }
+    @media (max-width: 991px) {
+      padding-bottom: @section-64-md;
+    }
+    @media (max-width: 767px) {
+      padding-bottom: @section-64-sm;
+    }
+    @media (max-width: 575px) {
+      padding-bottom: @section-64-xs;
+    }
+  }
+
+  // Hero: text on the left, the device drawing in its own frame on the right (same frame as the maker page logo card).
+  [purpose='hero-row'] {
+    display: flex;
+    align-items: center;
+    gap: 64px;
+  }
+  [purpose='hero-row'] [purpose='hero-text'] {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  [purpose='drawing-card'] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 400px;
+    height: 320px;
+    padding: 32px;
+    background-color: @ui-off-white;
+    border: 1px solid @core-fleet-black-10;
+    border-radius: 16px;
+    [purpose='hero-drawing'] {
+      width: 240px;
+      height: auto;
+    }
+    @media (max-width: 1199px) {
+      width: 320px;
+      height: 256px;
+      [purpose='hero-drawing'] {
+        width: 200px;
+      }
+    }
+    @media (max-width: 991px) {
+      width: 100%;
+      height: 240px;
+    }
+  }
+  @media (max-width: 991px) {
+    [purpose='hero-row'] {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 40px;
+    }
+  }
+}
+

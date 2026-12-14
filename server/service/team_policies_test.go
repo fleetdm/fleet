@@ -203,7 +203,7 @@ func TestTeamPolicyVPPAutomationRejectsNonMacOS(t *testing.T) {
 		Query:           "select 1;",
 		SoftwareTitleID: ptr.Uint(123),
 	})
-	require.ErrorContains(t, err, "is associated to an iOS or iPadOS VPP app")
+	require.ErrorContains(t, err, "is associated to an App Store app for ios")
 }
 
 func TestTeamPolicyPatchWhenClosed(t *testing.T) {

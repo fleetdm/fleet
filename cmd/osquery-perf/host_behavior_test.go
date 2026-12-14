@@ -562,6 +562,10 @@ func TestWindowsLastOpened(t *testing.T) {
 		_, prefetch, _, _, _ := a.processQuery("fleet_detail_query_software_windows_last_opened_at", "", cached)
 		installed, opened = map[string]struct{}{}, map[string]string{}
 		for _, r := range process(software, prefetch) {
+			if _, msix := r["application_id"]; msix {
+				// Microsoft Store apps have no install path, so they report no launches.
+				continue
+			}
 			require.NotEmpty(t, r["installed_path"])
 			installed[r["name"]] = struct{}{}
 			if r["last_opened_at"] != "" {
