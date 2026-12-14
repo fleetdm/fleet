@@ -817,17 +817,16 @@ const DeviceUserPage = ({
       checkForSetupExperienceSoftware &&
       (hasRemainingSetupSteps(setupStepStatuses) || location.query.setup_only)
     ) {
+      const isWindowsHost = isWindows(host.platform);
+      const requireAllSoftware = isAppleHost
+        ? !!globalConfig?.mdm?.macos_require_all_software
+        : isWindowsHost && !!globalConfig?.mdm?.windows_require_all_software;
       // at this point, softwareSetupStatuses will be non-empty
       return (
         <SettingUpYourDevice
           setupSteps={setupStepStatuses || []}
-          requireAllSoftware={
-            !!(isAppleHost
-              ? globalConfig?.mdm?.macos_require_all_software
-              : isWindows(host.platform) &&
-                globalConfig?.mdm?.windows_require_all_software)
-          }
-          onSignInScreen={!!location.query.sign_in_screen}
+          requireAllSoftware={requireAllSoftware}
+          onSignInScreen={isWindowsHost && !!location.query.sign_in_screen}
           toggleInfoModal={
             location.query.sign_in_screen ? undefined : toggleInfoModal
           }

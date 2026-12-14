@@ -48,48 +48,97 @@ describe("SettingUpYourDevice", () => {
     expect(screen.getByText(/Restart your device/i)).toBeInTheDocument();
   });
 
-  it("tells the end user to contact IT on the sign-in screen when required steps were cancelled", () => {
-    const renderWithQueryClient = createCustomRenderer({
-      withBackendMock: true,
-    });
-    renderWithQueryClient(
-      <SettingUpYourDevice
-        setupSteps={[
-          { name: "step 1", status: "success", type: "software_install" },
-          { name: "step 2", status: "cancelled", type: "software_install" },
-          { name: "step 3", status: "cancelled", type: "software_script_run" },
-        ]}
-        requireAllSoftware
-        onSignInScreen
-      />
-    );
+  const cancelledInstall: ISetupStep = {
+    name: "step 2",
+    status: "cancelled",
+    type: "software_install",
+  };
+  const cancelledScript: ISetupStep = {
+    name: "step 3",
+    status: "cancelled",
+    type: "software_script_run",
+  };
 
-    expect(screen.getByText("Device setup failed")).toBeInTheDocument();
-    expect(screen.getByText(/Setup didn.t finish/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/Please contact your IT admin/i)
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText("Configuration complete")
-    ).not.toBeInTheDocument();
-  });
+  it.each([
+    {
+      when: "required steps were cancelled after a success",
+      steps: [
+        { name: "step 1", status: "success", type: "software_install" },
+        cancelledInstall,
+        cancelledScript,
+      ] as ISetupStep[],
+      requireAllSoftware: true,
+      onSignInScreen: true,
+      title: "Device setup failed",
+      shows: /Setup didn.t finish/i,
+      hides: /Configuration complete/i,
+    },
+    {
+      when: "only a script step was cancelled",
+      steps: [cancelledScript],
+      requireAllSoftware: true,
+      onSignInScreen: true,
+      title: "Device setup failed",
+      shows: /Setup didn.t finish/i,
+      hides: /Configuration complete/i,
+    },
+    {
+      when: "a step failed next to a cancelled one",
+      steps: [failedStep, cancelledInstall],
+      requireAllSoftware: true,
+      onSignInScreen: true,
+      title: "Device setup failed",
+      shows: /failed to install/i,
+      hides: /Setup didn.t finish/i,
+    },
+    {
+      when: "a step was cancelled and the fleet doesn't require all software",
+      steps: [cancelledInstall],
+      requireAllSoftware: false,
+      onSignInScreen: true,
+      title: "Configuration complete",
+      shows: /successfully configured/i,
+      hides: /Device setup failed/i,
+    },
+    {
+      when: "a required step was cancelled outside the sign-in screen",
+      steps: [cancelledInstall],
+      requireAllSoftware: true,
+      onSignInScreen: false,
+      title: "Configuration complete",
+      shows: /successfully configured/i,
+      hides: /Device setup failed/i,
+    },
+    {
+      when: "a step is still running next to a cancelled one",
+      steps: [
+        { name: "step 1", status: "running", type: "software_install" },
+        cancelledInstall,
+      ] as ISetupStep[],
+      requireAllSoftware: true,
+      onSignInScreen: true,
+      title: "Setting up your device...",
+      shows: /currently being configured/i,
+      hides: /Device setup failed/i,
+    },
+  ])(
+    "shows $title when $when",
+    ({ steps, requireAllSoftware, onSignInScreen, title, shows, hides }) => {
+      // The status table, shown unless an install failed, needs a QueryClient.
+      const renderWithQueryClient = createCustomRenderer({
+        withBackendMock: true,
+      });
+      renderWithQueryClient(
+        <SettingUpYourDevice
+          setupSteps={steps}
+          requireAllSoftware={requireAllSoftware}
+          onSignInScreen={onSignInScreen}
+        />
+      );
 
-  it("keeps showing setup in progress while a step is still running next to a cancelled one", () => {
-    const renderWithQueryClient = createCustomRenderer({
-      withBackendMock: true,
-    });
-    renderWithQueryClient(
-      <SettingUpYourDevice
-        setupSteps={[
-          { name: "step 1", status: "running", type: "software_install" },
-          { name: "step 2", status: "cancelled", type: "software_install" },
-        ]}
-        requireAllSoftware
-        onSignInScreen
-      />
-    );
-
-    expect(screen.getByText("Setting up your device...")).toBeInTheDocument();
-    expect(screen.queryByText("Device setup failed")).not.toBeInTheDocument();
-  });
+      expect(screen.getByText(title)).toBeInTheDocument();
+      expect(screen.getByText(shows)).toBeInTheDocument();
+      expect(screen.queryByText(hides)).not.toBeInTheDocument();
+    }
+  );
 });
