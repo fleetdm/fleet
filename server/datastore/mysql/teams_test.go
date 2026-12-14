@@ -1,9 +1,13 @@
 package mysql
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -11,6 +15,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
+	"github.com/fleetdm/fleet/v4/server/datastore/filesystem"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/ptr"
@@ -48,6 +53,8 @@ func TestTeams(t *testing.T) {
 		{"DefaultTeamConfig", testDefaultTeamConfig},
 		{"TeamLitesByIDs", testTeamLitesByIDs},
 		{"DeleteTeamCancelsSoftwareInstalls", testDeleteTeamCancelsSoftwareInstalls},
+		{"DeleteTeamDeletesInHouseApps", testDeleteTeamDeletesInHouseApps},
+		{"DeleteTeamStartsNextActivityAfterInstallActivatedMidDelete", testDeleteTeamStartsNextActivityAfterInstallActivatedMidDelete},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -316,6 +323,11 @@ func testTeamsGetSetDelete(t *testing.T, ds *Datastore) {
 					}
 					assert.Zerof(t, count, "table: %s", table)
 				}
+				var inHouseCount int
+				if err := sqlx.GetContext(t.Context(), q, &inHouseCount, `SELECT COUNT(*) FROM in_house_apps WHERE global_or_team_id = ?`, team.ID); err != nil {
+					return err
+				}
+				assert.Zero(t, inHouseCount, "table: in_house_apps")
 				return nil
 			})
 
@@ -1498,4 +1510,190 @@ func testDeleteTeamCancelsSoftwareInstalls(t *testing.T, ds *Datastore) {
 		require.True(t, isMySQLForeignKey(err), "got %v", err)
 		return nil
 	})
+}
+
+func testDeleteTeamDeletesInHouseApps(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	test.CreateInsertGlobalVPPToken(t, ds)
+
+	dir := t.TempDir()
+	store, err := filesystem.NewSoftwareInstallerStore(dir)
+	require.NoError(t, err)
+
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
+	require.NoError(t, err)
+	otherTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "team2"})
+	require.NoError(t, err)
+
+	newInHouseApp := func(teamID uint, filename, title, platform string) (installerID, titleID uint, storageID string) {
+		storageID = fmt.Sprintf("%x", sha256.Sum256([]byte(filename)))
+		require.NoError(t, store.Put(ctx, storageID, bytes.NewReader([]byte(filename))))
+		installerID, titleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+			TeamID:           &teamID,
+			UserID:           user.ID,
+			Title:            title,
+			Filename:         filename,
+			BundleIdentifier: "com.ipa-test.ipa-test",
+			StorageID:        storageID,
+			Platform:         platform,
+			Extension:        "ipa",
+			Version:          "1.0",
+			ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+		})
+		require.NoError(t, err)
+		return installerID, titleID, storageID
+	}
+	appID, appTitleID, _ := newInHouseApp(team.ID, "ipa_test.ipa", "ipa_test", "ios")
+	newInHouseApp(team.ID, "tvos_test.ipa", "tvos_test", "tvos")
+	require.NoError(t, ds.SetSetupExperienceSoftwareTitles(ctx, "ios", team.ID, []uint{appTitleID}))
+	otherAppID, otherAppTitleID, otherStorageID := newInHouseApp(otherTeam.ID, "ipa_test_copy.ipa", "ipa_test", "ios")
+
+	vppApp := &fleet.VPPApp{
+		Name:             "vpp_ios",
+		AdamID:           "vpp1",
+		Platform:         fleet.IOSPlatform,
+		BundleIdentifier: "com.example.vpp1",
+	}
+	_, err = ds.InsertVPPAppWithTeam(ctx, vppApp, &team.ID, nil)
+	require.NoError(t, err)
+
+	hostA := test.NewHost(t, ds, "hostA", "1", "hostAkey", "hostAuuid", time.Now(), test.WithPlatform("ios"), test.WithTeamID(team.ID))
+	nanoEnrollAndSetHostMDMData(t, ds, hostA, false)
+	hostB := test.NewHost(t, ds, "hostB", "2", "hostBkey", "hostBuuid", time.Now(), test.WithPlatform("ios"), test.WithTeamID(otherTeam.ID))
+	nanoEnrollAndSetHostMDMData(t, ds, hostB, false)
+
+	installA := uuid.NewString()
+	require.NoError(t, ds.InsertHostInHouseAppInstall(ctx, hostA.ID, appID, appTitleID, installA, fleet.HostSoftwareInstallOptions{}))
+	vppA := uuid.NewString()
+	require.NoError(t, ds.InsertHostVPPSoftwareInstall(ctx, hostA.ID, vppApp.VPPAppID, vppA, "event-id", fleet.HostSoftwareInstallOptions{}))
+	installB := uuid.NewString()
+	require.NoError(t, ds.InsertHostInHouseAppInstall(ctx, hostB.ID, otherAppID, otherAppTitleID, installB, fleet.HostSoftwareInstallOptions{}))
+
+	checkUpcomingActivities(t, ds, hostA, installA, vppA)
+	checkUpcomingActivities(t, ds, hostB, installB)
+
+	require.NoError(t, ds.DeleteTeam(ctx, team.ID))
+
+	var inHouseApps []struct {
+		ID             uint   `db:"id"`
+		GlobalOrTeamID uint   `db:"global_or_team_id"`
+		Platform       string `db:"platform"`
+	}
+	activeCommands := map[string]bool{}
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		if err := sqlx.SelectContext(ctx, q, &inHouseApps, `SELECT id, global_or_team_id, platform FROM in_house_apps`); err != nil {
+			return err
+		}
+		var rows []struct {
+			CommandUUID string `db:"command_uuid"`
+			Active      bool   `db:"active"`
+		}
+		if err := sqlx.SelectContext(ctx, q, &rows, `SELECT command_uuid, active FROM nano_enrollment_queue WHERE command_uuid IN (?, ?)`, installA, installB); err != nil {
+			return err
+		}
+		for _, r := range rows {
+			activeCommands[r.CommandUUID] = r.Active
+		}
+		return nil
+	})
+	var remainingPlatforms []string
+	for _, app := range inHouseApps {
+		require.Equal(t, otherTeam.ID, app.GlobalOrTeamID, "in-house app %d outlived its fleet", app.ID)
+		remainingPlatforms = append(remainingPlatforms, app.Platform)
+	}
+	require.ElementsMatch(t, []string{"ios", "ipados"}, remainingPlatforms)
+
+	checkUpcomingActivities(t, ds, hostA, vppA)
+	checkUpcomingActivities(t, ds, hostB, installB)
+	require.Equal(t, map[string]bool{installA: false, installB: true}, activeCommands)
+
+	require.NoError(t, ds.CleanupUnusedSoftwareInstallers(ctx, store, time.Now().Add(time.Minute)))
+	dirEnts, err := os.ReadDir(filepath.Join(dir, "software-installers"))
+	require.NoError(t, err)
+	var stored []string
+	for _, de := range dirEnts {
+		stored = append(stored, de.Name())
+	}
+	require.Equal(t, []string{otherStorageID}, stored)
+}
+
+func testDeleteTeamStartsNextActivityAfterInstallActivatedMidDelete(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	test.CreateInsertGlobalVPPToken(t, ds)
+
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
+	require.NoError(t, err)
+	appID, appTitleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		TeamID:           &team.ID,
+		UserID:           user.ID,
+		Title:            "ipa_test",
+		Filename:         "ipa_test.ipa",
+		BundleIdentifier: "com.ipa-test.ipa-test",
+		StorageID:        fmt.Sprintf("%x", sha256.Sum256([]byte("ipa_test.ipa"))),
+		Platform:         "ios",
+		Extension:        "ipa",
+		Version:          "1.0",
+		ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+	pkgFile, err := fleet.NewTempFileReader(strings.NewReader("pkg"), t.TempDir)
+	require.NoError(t, err)
+	pkgID, _, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		InstallScript:   "install",
+		InstallerFile:   pkgFile,
+		StorageID:       "pkg",
+		Filename:        "pkg.pkg",
+		Title:           "pkg",
+		Source:          "apps",
+		Platform:        "darwin",
+		TeamID:          &team.ID,
+		UserID:          user.ID,
+		ValidatedLabels: &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+	vppApp := &fleet.VPPApp{
+		Name:             "vpp_ios",
+		AdamID:           "vpp1",
+		Platform:         fleet.IOSPlatform,
+		BundleIdentifier: "com.example.vpp1",
+	}
+	_, err = ds.InsertVPPAppWithTeam(ctx, vppApp, &team.ID, nil)
+	require.NoError(t, err)
+
+	host := test.NewHost(t, ds, "host", "1", "hostkey", "hostuuid", time.Now(), test.WithPlatform("ios"), test.WithTeamID(team.ID))
+	nanoEnrollAndSetHostMDMData(t, ds, host, false)
+
+	// Holding the fleet's package row stops DeleteTeam after its transaction has read from its snapshot and
+	// before it locks the in-house apps, so the install below activates in between.
+	blocker, err := ds.writer(ctx).BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = blocker.Rollback() }()
+	_, err = blocker.ExecContext(ctx, `SELECT id FROM software_installers WHERE id = ? FOR UPDATE`, pkgID)
+	require.NoError(t, err)
+
+	deleted := make(chan error, 1)
+	go func() { deleted <- ds.DeleteTeam(context.WithoutCancel(ctx), team.ID) }()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := sqlx.GetContext(ctx, ds.writer(ctx), &waiting, `SELECT COUNT(*) FROM information_schema.processlist
+			WHERE db = DATABASE() AND info LIKE '%FROM software_installers WHERE team_id%' AND id != CONNECTION_ID()`)
+		return err == nil && waiting > 0
+	}, 10*time.Second, 50*time.Millisecond)
+
+	installUUID := uuid.NewString()
+	require.NoError(t, ds.InsertHostInHouseAppInstall(ctx, host.ID, appID, appTitleID, installUUID, fleet.HostSoftwareInstallOptions{}))
+	vppUUID := uuid.NewString()
+	require.NoError(t, ds.InsertHostVPPSoftwareInstall(ctx, host.ID, vppApp.VPPAppID, vppUUID, "event-id", fleet.HostSoftwareInstallOptions{}))
+	checkUpcomingActivities(t, ds, host, installUUID, vppUUID)
+
+	require.NoError(t, blocker.Rollback())
+	select {
+	case err := <-deleted:
+		require.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("DeleteTeam did not finish")
+	}
+	checkUpcomingActivities(t, ds, host, vppUUID)
 }

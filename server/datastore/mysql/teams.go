@@ -325,6 +325,22 @@ func (ds *Datastore) DeleteTeam(ctx context.Context, tid uint) error {
 			activateAffectedHostIDs = append(activateAffectedHostIDs, hostIDs...)
 		}
 
+		// In-house apps have no foreign key to teams, so they don't cascade with it.
+		var inHouseAppIDs []uint
+		if err := sqlx.SelectContext(ctx, tx, &inHouseAppIDs, `SELECT id FROM in_house_apps WHERE global_or_team_id = ? FOR UPDATE`, tid); err != nil {
+			return ctxerr.Wrapf(ctx, err, "loading in-house apps for team %d", tid)
+		}
+		for _, id := range inHouseAppIDs {
+			hostIDs, err := ds.runInHouseUpdateSideEffectsInTransaction(ctx, tx, id, true, true)
+			if err != nil {
+				return ctxerr.Wrapf(ctx, err, "canceling installs for in-house app %d on team %d", id, tid)
+			}
+			activateAffectedHostIDs = append(activateAffectedHostIDs, hostIDs...)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM in_house_apps WHERE global_or_team_id = ?`, tid); err != nil {
+			return ctxerr.Wrapf(ctx, err, "deleting in-house apps for team %d", tid)
+		}
+
 		_, err = tx.ExecContext(ctx, `DELETE FROM teams WHERE id = ?`, tid)
 		if err != nil {
 			return ctxerr.Wrapf(ctx, err, "delete team %d", tid)

@@ -1,0 +1,1 @@
+- Fixed deleting a fleet leaving its in-house apps (`.ipa`) behind: they're now deleted with the fleet and their pending installs are canceled, so the next cleanup removes their files from the software installer store.
