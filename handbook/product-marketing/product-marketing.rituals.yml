@@ -186,10 +186,10 @@
     labels: [ ":help-product-marketing",":mktg-ritual" ] 
     repo: "confidential"
 -
-  task: "Catch up on #help-marketing posts"
+  task: "Catch up on #help-product-marketing posts"
   startedOn: "2026-05-01"
   frequency: "Monthly"
-  description: "Stop by and hang out in #help-marketing monthly and catch up with all new posts."
+  description: "Stop by and hang out in #help-product-marketing monthly and catch up with all new posts."
   moreInfoUrl: ""
   dri: "mikermcneil"
 -
