@@ -63,6 +63,8 @@ type AuthenticateOrbitHostFunc func(ctx context.Context, nodeKey string) (host *
 
 type EnrollOrbitFunc func(ctx context.Context, hostInfo fleet.OrbitHostInfo, enrollSecret string, euaToken string) (orbitNodeKey string, err error)
 
+type PreAuthOrbitEnrollFunc func(ctx context.Context, enrollSecret string) (context.Context, error)
+
 type GetOrbitConfigFunc func(ctx context.Context) (fleet.OrbitConfig, error)
 
 type SetHostEntraDeviceTokenFunc func(ctx context.Context, idToken string) error
@@ -1068,6 +1070,9 @@ type Service struct {
 
 	EnrollOrbitFunc        EnrollOrbitFunc
 	EnrollOrbitFuncInvoked bool
+
+	PreAuthOrbitEnrollFunc        PreAuthOrbitEnrollFunc
+	PreAuthOrbitEnrollFuncInvoked bool
 
 	GetOrbitConfigFunc        GetOrbitConfigFunc
 	GetOrbitConfigFuncInvoked bool
@@ -2630,6 +2635,13 @@ func (s *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInfo,
 	s.EnrollOrbitFuncInvoked = true
 	s.mu.Unlock()
 	return s.EnrollOrbitFunc(ctx, hostInfo, enrollSecret, euaToken)
+}
+
+func (s *Service) PreAuthOrbitEnroll(ctx context.Context, enrollSecret string) (context.Context, error) {
+	s.mu.Lock()
+	s.PreAuthOrbitEnrollFuncInvoked = true
+	s.mu.Unlock()
+	return s.PreAuthOrbitEnrollFunc(ctx, enrollSecret)
 }
 
 func (s *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, error) {

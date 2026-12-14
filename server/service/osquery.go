@@ -258,7 +258,7 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 		enrollTeamID *uint
 		secretOpts   []fleet.DatastoreEnrollOsqueryOption
 	)
-	resolved, err := svc.lookupOsqueryEnrollSecret(ctx, enrollSecret)
+	resolved, err := svc.lookupEnrollSecret(ctx, enrollSecret)
 	if err != nil {
 		recordErrorDetail(ctx, err)
 		return "", newOsqueryErrorWithInvalidNode("enroll failed")
