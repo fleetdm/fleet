@@ -238,3 +238,117 @@ func (svc *Service) aiProviderClient(provider llm.Provider, apiKey string) (llm.
 	}
 	return llm.New(provider, apiKey)
 }
+
+// aiProfileGenerator is the generator for the customer's AI provider.  A key that's missing, or can't be decrypted
+// after a private key change, fails as an invalid key.
+func (svc *Service) aiProfileGenerator(ctx context.Context, settings fleet.AIProviderSettings, errMessage string) (fleet.AIProfileGenerator, error) {
+	key, err := svc.aiProviderAPIKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if key == "" {
+		return nil, aiProviderFailure(ctx, errMessage, fleet.AIProviderInvalidKeyReason, errors.New("no usable AI provider API key is stored"))
+	}
+	if svc.newAIProfileGenerator == nil {
+		return nil, ctxerr.New(ctx, "generating with an AI provider isn't set up")
+	}
+	generator, err := svc.newAIProfileGenerator(settings, key)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "create AI profile generator")
+	}
+	return generator, nil
+}
+
+// generateConfigProfileWithAIProvider generates a profile with the customer's AI provider.
+func (svc *Service) generateConfigProfileWithAIProvider(ctx, callCtx context.Context, settings fleet.AIProviderSettings, instructions, platform string) (*fleet.AIGeneratedProfile, error) {
+	const message = fleet.AutofillConfigProfileContentErrorMessage
+	generator, err := svc.aiProfileGenerator(callCtx, settings, message)
+	if err != nil {
+		return nil, err
+	}
+	generated, err := generator.GenerateProfile(callCtx, platform, instructions)
+	if declined, ok := errors.AsType[*fleet.AIGenerationDeclinedError](err); ok {
+		return nil, autofillDeclinedError(ctx, declined.Reason)
+	}
+	if err != nil {
+		return nil, autofillAIProviderError(ctx, callCtx, message, err)
+	}
+	return generated, nil
+}
+
+// nameAndDescribeConfigProfileWithAIProvider names and describes a profile with the customer's AI provider.  A decline
+// is reported as fleetdm.com's is, as the AI service being unavailable.
+func (svc *Service) nameAndDescribeConfigProfileWithAIProvider(ctx, callCtx context.Context, settings fleet.AIProviderSettings, instructions, platform string) (string, string, error) {
+	const message = fleet.AutofillConfigProfileNameDescriptionErrorMessage
+	generator, err := svc.aiProfileGenerator(callCtx, settings, message)
+	if err != nil {
+		return "", "", err
+	}
+	name, description, err := generator.NameAndDescribeProfile(callCtx, platform, instructions)
+	if declined, ok := errors.AsType[*fleet.AIGenerationDeclinedError](err); ok {
+		return "", "", ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
+			Message:     message,
+			Field:       "base",
+			Reason:      autofillUnavailableReason,
+			InternalErr: declined,
+		}, "generator declined to name the profile")
+	}
+	if err != nil {
+		return "", "", autofillAIProviderError(ctx, callCtx, message, err)
+	}
+	if name == "" {
+		return "", "", autofillUnreadableError(ctx, message, nil)
+	}
+	return name, description, nil
+}
+
+// autofillAIProviderError reports a failed profile generation with the customer's AI provider.  How the call stopped
+// is checked first, since the client reports a passed deadline or a cancellation as unreachable.
+func autofillAIProviderError(ctx, callCtx context.Context, message string, err error) error {
+	switch {
+	case errors.Is(ctx.Err(), context.Canceled):
+		return ctxerr.Wrap(ctx, ctx.Err(), "autofill request canceled")
+	case callCtx.Err() != nil, errors.Is(err, context.DeadlineExceeded):
+		return ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
+			Message:     message,
+			Field:       "base",
+			Reason:      "The AI service timed out.",
+			InternalErr: err,
+		}, "generating with the AI provider")
+	}
+	if reason := aiProviderFailureReason(err); reason != "" {
+		return aiProviderFailure(ctx, message, reason, err)
+	}
+	return autofillUnreadableError(ctx, message, err)
+}
+
+// aiProviderFailureReason is the reason for a failure at the customer's AI provider, or "" for a failure that isn't the
+// provider's, such as an answer Fleet couldn't use.
+func aiProviderFailureReason(err error) string {
+	llmErr, ok := errors.AsType[*llm.Error](err)
+	if !ok {
+		return ""
+	}
+	switch llmErr.Category {
+	case llm.CategoryInvalidKey, llm.CategoryNoAccess:
+		return fleet.AIProviderInvalidKeyReason
+	case llm.CategoryNoCredits:
+		return fleet.AIProviderNoCreditsReason
+	case llm.CategoryUnreachable:
+		return fleet.AIProviderUnreachableReason
+	case llm.CategoryRateLimited:
+		return fleet.AIProviderRateLimitedReason
+	case llm.CategoryModelNotFound:
+		return fleet.AIProviderModelNotFoundReason
+	}
+	return ""
+}
+
+func aiProviderFailure(ctx context.Context, message, reason string, err error) error {
+	return ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
+		Message:     message,
+		Field:       fleet.AIProviderErrorField,
+		Reason:      reason,
+		InternalErr: err,
+	}, "generating with the AI provider")
+}

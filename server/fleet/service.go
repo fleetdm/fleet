@@ -741,6 +741,10 @@ type Service interface {
 	// service creation when the transport is enabled.
 	SetAgentCheckInNotifier(notifier AgentCheckInNotifier)
 
+	// SetAIProfileGenerator sets how the service generates with the customer's AI provider.  The Fleet server calls it
+	// after creating the service; without it, a configured provider fails generation.
+	SetAIProfileGenerator(newGenerator NewAIProfileGeneratorFunc)
+
 	// NewACMEEnrollment forwards to the ACME service module (see ACMEWriteService). Production wires the module into
 	// the renewal cron directly; integration tests reach it through the Fleet service.
 	NewACMEEnrollment(ctx context.Context, hostIdentifier string, purpose AppleMDMCertPurpose, enrollmentID *string) (string, error)

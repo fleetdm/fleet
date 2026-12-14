@@ -407,6 +407,8 @@ type SetACMEServiceFunc func(acmeSvc fleet.ACMEWriteService)
 
 type SetAgentCheckInNotifierFunc func(notifier fleet.AgentCheckInNotifier)
 
+type SetAIProfileGeneratorFunc func(newGenerator fleet.NewAIProfileGeneratorFunc)
+
 type NewACMEEnrollmentFunc func(ctx context.Context, hostIdentifier string, purpose fleet.AppleMDMCertPurpose, enrollmentID *string) (string, error)
 
 type NewActivityFunc func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error
@@ -1580,6 +1582,9 @@ type Service struct {
 
 	SetAgentCheckInNotifierFunc        SetAgentCheckInNotifierFunc
 	SetAgentCheckInNotifierFuncInvoked bool
+
+	SetAIProfileGeneratorFunc        SetAIProfileGeneratorFunc
+	SetAIProfileGeneratorFuncInvoked bool
 
 	NewACMEEnrollmentFunc        NewACMEEnrollmentFunc
 	NewACMEEnrollmentFuncInvoked bool
@@ -3824,6 +3829,13 @@ func (s *Service) SetAgentCheckInNotifier(notifier fleet.AgentCheckInNotifier) {
 	s.SetAgentCheckInNotifierFuncInvoked = true
 	s.mu.Unlock()
 	s.SetAgentCheckInNotifierFunc(notifier)
+}
+
+func (s *Service) SetAIProfileGenerator(newGenerator fleet.NewAIProfileGeneratorFunc) {
+	s.mu.Lock()
+	s.SetAIProfileGeneratorFuncInvoked = true
+	s.mu.Unlock()
+	s.SetAIProfileGeneratorFunc(newGenerator)
 }
 
 func (s *Service) NewACMEEnrollment(ctx context.Context, hostIdentifier string, purpose fleet.AppleMDMCertPurpose, enrollmentID *string) (string, error) {
