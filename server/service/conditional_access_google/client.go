@@ -52,4 +52,6 @@ type Credentials struct {
 	AdminEmail string
 	// CustomerID includes the leading "C".
 	CustomerID string
+	// ReadOnly asks for the read-only devices scope, which SetClientState can't use.
+	ReadOnly bool
 }

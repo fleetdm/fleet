@@ -1,1 +1,0 @@
-- Fixed fleetd failing to open the end user authentication page on Linux X11 sessions whose display manager stores the X authority file at a per-login path (e.g. SDDM on openSUSE), by passing the user's `XAUTHORITY` to the browser.

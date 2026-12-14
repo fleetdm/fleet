@@ -148,6 +148,12 @@ type OrbitWebSocketTransportConfig struct {
 	// OsqueryConfigPollInterval seconds as a fallback. Unset means osquery
 	// fetches its config from the server directly.
 	OsqueryConfigPollInterval *int `json:"osquery_config_poll_interval,omitempty"`
+	// DesktopPollInterval, when set, directs orbit to relay desktop nudges
+	// (AgentWSMessageTypeDesktop) and its connection state to Fleet Desktop,
+	// which then stops pinging the server while orbit is connected and fetches
+	// its summary when nudged and every DesktopPollInterval seconds as a
+	// fallback. Unset means Fleet Desktop polls on its own.
+	DesktopPollInterval *int `json:"desktop_poll_interval,omitempty"`
 }
 
 type OrbitConfigReceiver interface {

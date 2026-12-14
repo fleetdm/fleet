@@ -129,7 +129,7 @@ To sign in as the managed account, and for how Fleet generates and rotates its p
 
 ### Platform SSO
 
-Fleet supports configuring Platform SSO (PSSO) for macOS hosts with the option to create a local user account during enrollment. If you use Okta, see [Deploying Okta Platform SSO with Fleet](https://fleetdm.com/guides/deploying-okta-platform-sso-with-fleet) for setup instructions. PSSO can be used with or without [end user authentication](#end-user-authentication) enabled.
+Fleet supports configuring Platform SSO (PSSO) for macOS hosts with the option to create a local user account during enrollment. For setup instructions, see the guide for your IdP: [Okta](https://fleetdm.com/guides/deploying-okta-platform-sso-with-fleet), [Microsoft Entra ID](https://fleetdm.com/guides/deploying-entra-platform-sso-with-fleet), or [Keycloak](https://fleetdm.com/guides/set-up-platform-sso-with-keycloak). PSSO can be used with or without [end user authentication](#end-user-authentication) enabled.
 
 Fleet also supports using the Fleet Desktop app's built-in PSSO extension to achieve initial account provisioning during setup and password sync with any OAuth ROPG IdP for use cases where a native IdP PSSO integration is unavailable or is not configured. See [Deploying Apple Account Provisioning with Fleet](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet).
 
@@ -271,11 +271,9 @@ Fleet retries failed installs automatically. Learn more in [Software install ret
 
 For macOS hosts, you can configure the setup experience to stop if any software item fails to install:
 
-1. In **Controls > Setup experience > Install software > macOS**, select **Show advanced options**.
+1. In **Controls > Setup experience > Install software > macOS**, check **Cancel setup if software fails**.
 
-2. Check the **Cancel setup if software install fails** checkbox.
-
-3. Select **Save**. 
+2. Select **Save**. 
 
 When this feature is enabled, any failed software will immediately end the setup experience and instruct the end user to restart their Mac:
 
@@ -333,7 +331,7 @@ To customize the Setup Assistant, we will do the following steps:
 
   > You can modify properties other than `skip_setup_items`. See [Apple's profile documentation](https://developer.apple.com/documentation/devicemanagement/profile) for valid fields.
     The `await_device_configured` option is always set to `true` to allow Fleet to take actions like running scripts and installing software packages during the enrollment process.
-    If you'd like to release devices manually, you can check the "Release device manually" option in Setup experience > Setup Assistant > Show advanced options.
+    If you'd like to release devices manually, you can check the "Release device manually" option in **Controls > Setup experience > Setup Assistant > Advanced options**.
 
 ### Upload the profile to Fleet
 
@@ -363,7 +361,7 @@ To replace the Fleet logo in the setup experience window with your organization'
 
 1. Go to **Settings** > **Organization settings** > **Organization info**.
 
-2. Add URLs to your logos in the **Organization avatar URL (for dark backgrounds)** and **Organization avatar URL (for light backgrounds)** fields.
+2. Upload your logos in **Organization logo (light mode)** and **Organization logo (dark mode)**.
 
 3. Press **Save**.
  
@@ -557,7 +555,7 @@ You can then send this command using [`fleetctl`](https://fleetdm.com/guides/fle
 The Fleet setup experience for macOS will exit if any of the following occurs:
 
 * All setup steps complete successfully.
-* All setup steps complete, including failed installs, with the "Cancel setup if software install fails" option _not_ enabled (see [Stop setup on failed software installs](#stop-setup-on-failed-software-installs)).
+* All setup steps complete, including failed installs, with the "Cancel setup if software fails" option _not_ enabled (see [Stop setup on failed software installs](#stop-setup-on-failed-software-installs)).
 * The user presses Command (⌘) + Shift + X at any time during the setup process.
 
 > If the end user is stuck, you can send the [DeviceConfigured](https://developer.apple.com/documentation/devicemanagement/device-configured-command) using Fleet's [Run MDM command](https://fleetdm.com/docs/rest-api/rest-api#run-mdm-command) API to let the user through.

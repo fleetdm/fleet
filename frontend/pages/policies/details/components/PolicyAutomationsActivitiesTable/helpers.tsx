@@ -10,6 +10,7 @@ import {
 } from "components/ActivityDetails/NotifyBeforePatchingDetailsModal/helpers";
 import { ActivityType } from "interfaces/activity";
 import { IPolicyAutomationActivity } from "interfaces/policy";
+import { getDisplayedSoftwareName } from "pages/SoftwarePage/helpers";
 import { Colors } from "styles/var/colors";
 
 const withName = (base: string, name?: string) =>
@@ -62,15 +63,20 @@ export const getAutomationRunDisplayName = (
 
   switch (type) {
     case ActivityType.InstalledSoftware:
-    case ActivityType.InstalledAppStoreApp:
+    case ActivityType.InstalledAppStoreApp: {
+      const installedName = getDisplayedSoftwareName(
+        details?.software_title,
+        details?.software_display_name
+      );
       // App-open skips are recorded as failed_install but aren't failures.
       if (details?.skipped_install) {
-        return withName("Patch skipped", details?.software_title);
+        return withName("Patch skipped", installedName);
       }
       return withName(
         failed ? "Software failed" : "Software installed",
-        details?.software_title
+        installedName
       );
+    }
     case ActivityType.NotifiedEndUserBeforePatching:
       return withName(
         failed ? "Failed to notify" : "Notified end user",

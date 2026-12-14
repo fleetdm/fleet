@@ -509,6 +509,18 @@ module.exports.routes = {
     }
   },
 
+  // Hardware pages. Order matters: fixed paths before :manufacturer.
+  'GET /hardware': {
+    action: 'hardware/view-hardware-index',
+    locals: {
+      pageTitleForMeta: 'Hardware',
+      pageDescriptionForMeta: 'The devices companies use, what they run, and how they\'re managed.',
+    }
+  },
+  'GET /hardware/type/:formFactorId': { action: 'hardware/view-hardware-form-factor' },
+  'GET /hardware/:manufacturer': { action: 'hardware/view-hardware-maker' },
+  'GET /hardware/:manufacturer/:deviceName': { action: 'hardware/view-hardware-device' },
+
   'GET /customers': {
     action: 'view-customers',
     locals: {
@@ -949,6 +961,7 @@ module.exports.routes = {
   'GET /handbook/company/ceo-handbook': '/handbook/ceo',
   'GET /handbook/growth': '/handbook/marketing',
   'GET /handbook/community': '/handbook/marketing',
+  'GET /handbook/marketing': '/handbook/product-marketing',
   'GET /handbook/marketing/markdown-guide': '/handbook/company/writing',
   'GET /handbook/marketing/commonly-used-terms': '/handbook/company/communications#commonly-used-terms',
   'GET /handbook/marketing/content-style-guide': '/handbook/company/communications#writing',
@@ -1438,8 +1451,6 @@ module.exports.routes = {
   'GET /vs/jamf': '/compare/jamf-vs-fleet',
   'GET /vs/workspace-one': '/compare/workspace-one-vs-fleet',
   'GET /vs/microsoft-e3-e5-e7': '/articles/intune-isnt-free-what-the-microsoft-365-bundle-really-costs',
-  'GET /hardware/nvidia': '/guides/manage-dgx-spark-with-fleet',
-  'GET /hardware/apple/macbook-neo': '/articles/enroll-macbook-neo-at-scale-with-fleet-zero-touch',
 
   // Shortlinks for texting friends, radio ads, etc
   'GET /mdm': '/device-management?utm_content=mdm',// « alias for radio ad
@@ -1637,6 +1648,8 @@ module.exports.routes = {
   'GET /learn-more-about/android-zero-touch': '/guides/android-zero-touch-enrollment',
   'GET /learn-more-about/fleet-5-upgrade': '/guides/upgrade-to-fleet-5',
   'GET /learn-more-about/fleet-5-migration': '/guides/upgrade-to-fleet-5',
+  'GET /learn-more-about/ai-provider-api-key': '/guides/byo-ai#get-an-api-key',
+  'GET /learn-more-about/ai-provider-models': '/guides/byo-ai#models',
   'GET /learn-more-about/build-configuration-profiles-with-ai': '/guides/build-configuration-profiles-with-ai',
   'GET /learn-more-about/microsoft-store-msix-apps': '/guides/install-app-store-apps#supported-microsoft-store-apps',
   'GET /learn-more-about/fleetctl-trigger': '/guides/trigger-fleet-schedules-on-demand',
@@ -1765,6 +1778,9 @@ module.exports.routes = {
   //  ║ ╦║ ║║ ║║ ╦║  ║╣   ╠═╝╠╦╝║ ║╔╩╦╝╚╦╝  ║╣ ║║║ ║║╠═╝║ ║║║║║ ║ ╚═╗
   //  ╚═╝╚═╝╚═╝╚═╝╩═╝╚═╝  ╩  ╩╚═╚═╝╩ ╚═ ╩   ╚═╝╝╚╝═╩╝╩  ╚═╝╩╝╚╝ ╩ ╚═╝
   'POST /api/v1/google-conditional-access': { action: 'google-proxy/create-google-conditional-access-customer', csrf: false },
+  'POST /api/v1/google-conditional-access/connect': { action: 'google-proxy/start-google-conditional-access-connection', csrf: false },
+  'POST /api/v1/google-conditional-access/connect/finish': { action: 'google-proxy/finish-google-conditional-access-connection', csrf: false },
+  'POST /api/v1/google-conditional-access/connect/status': { action: 'google-proxy/check-google-conditional-access-connection-status', csrf: false },
   'DELETE /api/v1/google-conditional-access': { action: 'google-proxy/remove-one-google-conditional-access-customer', csrf: false },
   'GET /api/v1/google-conditional-access/sign-in': { action: 'google-proxy/redirect-to-google-sign-in' },
   'GET /api/v1/google-conditional-access/callback': { action: 'google-proxy/receive-redirect-from-google' },

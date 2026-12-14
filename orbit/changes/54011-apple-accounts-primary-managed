@@ -1,1 +1,0 @@
-* Added `is_primary` and `is_managed` columns to the `apple_accounts` table on macOS. They show which Apple Account is signed in to System Settings and whether it is a Managed Apple Account, so a policy can allow personal Apple Accounts added in Internet Accounts while requiring a Managed Apple Account as the primary one.

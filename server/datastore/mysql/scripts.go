@@ -729,10 +729,15 @@ func (ds *Datastore) cleanupScriptContent(ctx context.Context, tx sqlx.ExtContex
 			SELECT 1 FROM script_upcoming_activities WHERE script_content_id = ?
 			UNION ALL
 			SELECT 1 FROM host_script_results WHERE script_content_id = ?
+			UNION ALL
+			SELECT 1 FROM vpp_apps_teams WHERE
+				install_script_content_id = ?
+				OR uninstall_script_content_id = ?
+				OR post_install_script_content_id = ?
 		) t
 	`
 	err := sqlx.GetContext(ctx, tx, &usageCount, stmt,
-		contentID, contentID, contentID, contentID, contentID, contentID, contentID)
+		contentID, contentID, contentID, contentID, contentID, contentID, contentID, contentID, contentID, contentID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "checking script content usage for cleanup")
 	}
@@ -2688,6 +2693,10 @@ WHERE
   AND NOT EXISTS (
     SELECT 1 FROM script_upcoming_activities WHERE script_content_id = script_contents.id
 	)
+  AND NOT EXISTS (
+    SELECT 1 FROM vpp_apps_teams vat
+    WHERE script_contents.id IN (vat.install_script_content_id, vat.post_install_script_content_id, vat.uninstall_script_content_id)
+  )
 `
 	_, err := ds.writer(ctx).ExecContext(ctx, deleteStmt)
 	if err != nil {
@@ -3094,14 +3103,10 @@ SELECT
 	bahr.host_id
 FROM
 	batch_activity_host_results bahr
-LEFT JOIN
-	host_script_results hsr ON bahr.host_execution_id = hsr.execution_id -- I think?
+INNER JOIN
+	upcoming_activities ua ON bahr.host_execution_id = ua.execution_id
 WHERE
 	bahr.batch_execution_id = ?
-AND
-	hsr.canceled = 0
-AND
-	hsr.exit_code IS NULL
 AND
 	bahr.error IS NULL`
 
@@ -3115,6 +3120,20 @@ SET
 	num_canceled = (SELECT COUNT(*) FROM batch_activity_host_results WHERE batch_execution_id = ba.execution_id)
 WHERE
 	ba.execution_id = ?`
+
+	stmtCancelStartedRuns := `
+UPDATE
+	host_script_results hsr
+INNER JOIN
+	batch_activity_host_results bahr ON bahr.host_execution_id = hsr.execution_id
+SET
+	hsr.canceled = 1
+WHERE
+	bahr.batch_execution_id = ?
+AND
+	hsr.canceled = 0
+AND
+	hsr.exit_code IS NULL`
 
 	stmtCanceled := `
 UPDATE
@@ -3173,6 +3192,12 @@ WHERE
 				if _, err := ds.cancelHostUpcomingActivity(ctx, tx, host.HostID, host.HostExecutionID, true); err != nil {
 					return ctxerr.Wrap(ctx, err, "canceling upcoming activity")
 				}
+			}
+
+			// A host can start its batch script run while this loop runs, so set canceled on those too.
+			_, err = tx.ExecContext(ctx, stmtCancelStartedRuns, executionID)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "canceling started batch script runs")
 			}
 
 			if _, err := tx.ExecContext(ctx, stmtCanceled, executionID); err != nil {
