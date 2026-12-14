@@ -1233,9 +1233,31 @@ Example response cookie in the HTTP `Set-Cookie` header:
 Set-Cookie: __Host-FLEETSSOSESSIONID=slI727JZ+j0FvyBRLyD/gri1rxtwpaZT; Path=/; Max-Age=900; HttpOnly; Secure
 ```
 
-`Max-Age` matches `auth.sso_session_validity_period`, which defaults to 15 minutes.
+`Max-Age` matches `auth.sso_session_validity_period`, which defaults to 15 minutes. For a Windows zero-touch sign-in, it's at least 60 minutes, because the end user may step away from the new computer before they finish at the IdP.
 
-For a Windows host held for Windows zero-touch setup, only a request with the host's current `sign_in_token` starts the sign-in, and the callback ends the host's hold and records the IdP account as its end user. A request without the token, with a token that was used or replaced, or for another host returns `401`. If no IdP is connected for end user authentication, a request with the right token returns `409`, with a message the sign-in page shows to the end user.
+For a Windows host held for Windows zero-touch setup, only a request with the host's current `sign_in_token` starts the sign-in, and the callback ends the host's hold and records the IdP account as its end user. A request without the token, with a token that was used or replaced, or for another host returns `401`.
+
+##### Error response
+
+If the sign-in can't start because of the IdP, the response includes `sign_in_error`, which the end user authentication page shows its own text for:
+
+- `idp_not_configured`: no IdP is connected for end user authentication. A Windows zero-touch sign-in with the right `sign_in_token` returns `409`. Other sign-ins return `400`.
+- `idp_unavailable`: Fleet can't download or parse the IdP's metadata, or the metadata has no HTTP-Redirect sign-in endpoint with a host. Returns `400`.
+
+`Status: 409`
+
+```json
+{
+  "message": "Your IT team needs to connect an identity provider (IdP) in Fleet before you can sign in. Once they do, select Sign in again.",
+  "errors": [
+    {
+      "name": "base",
+      "reason": "Your IT team needs to connect an identity provider (IdP) in Fleet before you can sign in. Once they do, select Sign in again."
+    }
+  ],
+  "sign_in_error": "idp_not_configured"
+}
+```
 
 ### Complete SSO during DEP or Account Driven enrollment
 
@@ -3811,6 +3833,8 @@ _Available in Fleet Premium_
 }
 ```
 
+For a Windows host set up with Windows zero-touch, `setup_experience_results` also includes `zero_touch_status`: `awaiting_sign_in`, `setting_up`, `completed`, or `failed` (see [`mdm.zero_touch_status`](https://fleetdm.com/docs/rest-api/rest-api#get-host)). `failed` can come with no failed step, for example when a device profile was still pending after 3 hours in a fleet that requires every software install to succeed.
+
 ---
 
 ### Report an agent error
@@ -4189,11 +4213,12 @@ Any other `status` returns `400`.
 }
 ```
 
-`windows_zero_touch` is included only for a Windows host set up with Windows zero-touch (_Available in Fleet Premium_). fleetd asks for it when it enrolls, with `windows_zero_touch` set to `true` in its enroll request. Fleet holds a new host until its end user signs in with the IdP: no configuration profiles or software are sent to it, except a lock or unlock.
+`windows_zero_touch` is included only for a Windows host set up with Windows zero-touch (_Available in Fleet Premium_). fleetd asks for it when it enrolls, with `windows_zero_touch` set to `true` in its enroll request. Fleet holds a new host until its end user signs in with the IdP: no configuration profiles, scripts, or software are sent to it, except a lock or unlock script.
 
-- `status`: `awaiting_sign_in` while the host is held, `setting_up` once the end user signed in with the IdP and setup runs, `completed` or `failed` once setup ended (see [Report the result of Windows zero-touch setup](#report-the-result-of-windows-zero-touch-setup)), or `canceled` when Fleet ended the hold because Windows MDM was turned off or the license isn't Premium anymore.
-- `sign_in_url`: Fleet's sign-in page for this host, set while the host is held. It carries the host's sign-in token, so it's a secret.
-- `allowed_origins`: the only origins the sign-in screen may load: Fleet and the IdP.
+- `status`: `awaiting_sign_in` while the host is held, `setting_up` once the end user signed in with the IdP and setup runs, or `completed` or `failed` once setup ended (see [Report the result of Windows zero-touch setup](#report-the-result-of-windows-zero-touch-setup)). A held host gets `canceled` instead of `awaiting_sign_in`, with no `sign_in_url`, while Windows MDM is off or the license isn't Premium, because nobody can sign in. Fleet keeps holding the host, and `awaiting_sign_in` comes back with the same `sign_in_url` once both are back.
+- `sign_in_url`: Fleet's sign-in page for this host on Fleet's MDM URL, set while the host is held. It carries the host's sign-in token, so it's a secret.
+- `sign_in_error`: why the end user can't sign in yet, set while the host is held: `idp_not_configured` when no IdP is connected for end user authentication, or `idp_unavailable` when Fleet can't download or parse the IdP's metadata, or the metadata has no HTTP-Redirect sign-in endpoint with a host. Not set when Fleet sees nothing wrong.
+- `allowed_origins`: the only origins the sign-in screen may load: Fleet, Fleet's MDM URL if it differs, and the IdP.
 - `end_user`: set once the end user signed in with the IdP. `idp_username` and `full_name` are the IdP account that signed in, which fleetd creates the local Windows account from.
 
 ### Get script execution result by execution ID

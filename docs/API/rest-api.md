@@ -5042,12 +5042,11 @@ Entries in `mdm.profiles` that represent an Android certificate carry a `certifi
 
 > Note: `mdm.is_personal_enrollment` reports whether the last MDM enrollment Fleet recorded for the host was personal (BYOD). Unlike `mdm.enrollment_status`, it is not cleared when the host unenrolls, so it stays `true` for an unenrolled Android or Apple mobile host. On macOS and Windows, MDM state is re-reported by the agent, which resets the field once the enrollment profile is gone.
 
-> Note: `mdm.windows_zero_touch` is included only for Windows hosts set up with Windows zero-touch (_Available in Fleet Premium_). Its `status` is one of the following:
-> - `"awaiting_sign_in"`: Fleet holds the host's configuration profiles and software until the end user signs in with the identity provider (IdP) at the Windows sign-in screen. A lock or unlock still runs.
+> Note: `mdm.zero_touch_status` is included only for Windows hosts set up with Windows zero-touch (_Available in Fleet Premium_). It's one of the following:
+> - `"awaiting_sign_in"`: Fleet holds the host's configuration profiles, scripts, and software until the end user signs in with the identity provider (IdP) at the Windows sign-in screen. A lock or unlock still runs.
 > - `"setting_up"`: the end user signed in with the IdP, and the host's setup runs.
 > - `"completed"`: setup finished, and the end user signed in to Windows.
 > - `"failed"`: setup couldn't finish, because a required software install failed, or setup ran for more than 3 hours while the fleet requires every software install to succeed. The end user can't sign in, and Fleet canceled the setup steps that were still pending.
-> - `"canceled"`: Fleet ended the hold before the end user signed in, because Windows MDM was turned off or the license isn't Premium anymore.
 
 > Note: For iOS, iPadOS, and Android hosts with ⁠`mdm.enrollment_status` set to "On (personal)", ⁠`hardware_serial` and ⁠`uuid` represent a temporary enrollment ID. For Android work profile, this is what Google calls an [enterprise-specific ID](https://developer.android.com/work/versions/android-12#:~:text=An%20enrollment%2Dspecific%20ID%20provides%20a%20unique%20ID%20that%20identifies%20the%20work%20profile%20enrollment%20in%20a%20particular%20organization%2C%20and%20will%20remain%20stable%20across%20factory%20resets).
 
@@ -5918,6 +5917,7 @@ For iOS/iPadOS hosts, Fleet omits identifying details from the response: `uuid`,
     "global_config": {
       "mdm": {
         "enabled_and_configured": false,
+        "windows_require_all_software": false,
         "only_allow_apple_business_enrollment": false
       }
     },
@@ -6070,6 +6070,8 @@ A profile with `"status": null` is a self-service profile the host can install b
 `release` is included when set. For `rpm_packages`, it's the package release (for example, `1.212.el6`). For `go_binaries`, it's the version of the Go toolchain the binary was built with (for example, `go1.26.1`). Fleet uses it to detect Go standard library vulnerabilities, so the same binary version built with two toolchains is listed as two versions. `generated_cpe` is empty for Go binaries. Their vulnerabilities come from the [Go vulnerability database](https://vuln.go.dev) instead of NVD.
 
 > `global_config.mdm.enabled_and_configured` only represents Apple MDM, and will return false if Apple MDM is not configured even if other platforms have MDM enabled and configured.
+
+> `global_config.mdm.windows_require_all_software` (_Available in Fleet Premium_) is `true` when the host's fleet, or the global settings for a host with no fleet, cancel Windows setup if any software install fails.
 
 > Note: Android hosts can't be reached through this endpoint. They don't run Fleet Desktop, so they never get a token, and certificate authentication is limited to iOS and iPadOS. To read an Android host's vitals, use ["Get host"](#get-host) or ["Get host by identifier"](#get-host-by-identifier).
 
