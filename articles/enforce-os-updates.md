@@ -31,13 +31,13 @@ You can enforce OS settings using the Fleet UI, Fleet API, or [GitOps](https://f
 2. To enforce OS updates for enrolled Apple hosts, select the **macOS**, **iOS**, or **iPadOS** tab and choose an enforcement policy:
 
    - **Custom version** — Set a specific **Minimum version** (e.g., `15.4.1`) and an absolute **Deadline** (date). Hosts below this version will be prompted to update by the deadline.
-   - **Latest version (based on host hardware)** — Fleet automatically enforces the latest macOS version available for each host's hardware. Set **Days after release** to control how long hosts have to update after Apple publishes a new version.
+   - **Latest version** — Fleet automatically enforces the latest macOS version available for each host's hardware. Set **Days after release** to control how long hosts have to update after Apple publishes a new version.
 
-3. For Windows, select **Windows** and set a **Deadline** and **Grace period** (in days). Fleet also applies other [default settings](#windows-default-settings) that you can't change here.
+3. For Windows, select **Windows** and set **Days after release** and **Grace period** (in days). Fleet also applies other [default settings](#windows-default-settings) that you can't change here.
 
 4. *macOS only*: check "Update new hosts to latest" if you would like hosts to automatically update to the latest OS version during automatic (ADE) enrollment, regardless of the minimum version and deadline settings. This is implicitly enabled when using the automatic enforcement option (latest version).
 
-Use the [modify fleet endpoint](https://fleetdm.com/docs/rest-api/rest-api#modify-team) to turn on minimum OS version enforcement. The relevant payload keys in the `mdm` object are:
+Use the [update fleet endpoint](https://fleetdm.com/docs/rest-api/rest-api#update-fleet) to turn on minimum OS version enforcement. The relevant payload keys in the `mdm` object are:
 + `macos_updates`
 + `ios_updates`
 + `ipados_updates`
@@ -262,7 +262,7 @@ When you enforce Windows updates with Fleet-managed settings, Fleet deploys a pr
 
 | Setting | Value | What it does |
 | ------- | ----- | ------------ |
-| `ConfigureDeadlineForQualityUpdates` and `ConfigureDeadlineForFeatureUpdates` | The **Deadline** you set | Number of days before quality and feature updates install automatically, regardless of active hours. |
+| `ConfigureDeadlineForQualityUpdates` and `ConfigureDeadlineForFeatureUpdates` | The **Days after release** you set | Number of days before quality and feature updates install automatically, regardless of active hours. |
 | `ConfigureDeadlineGracePeriod` | The **Grace period** you set | Minimum number of days from when an update installs until the host restarts automatically. |
 | `AllowAutoUpdate` | `1` | Installs updates automatically, then prompts the end user to restart. |
 | `SetDisablePauseUXAccess` | `1` | Removes the **Pause updates** option from Windows Settings. |

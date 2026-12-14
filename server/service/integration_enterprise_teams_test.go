@@ -825,6 +825,82 @@ func (s *integrationEnterpriseTestSuite) TestTeamSpecsPermissions() {
 	s.Do("POST", "/api/latest/fleet/spec/fleets", editTeam2Spec, http.StatusForbidden)
 }
 
+func (s *integrationEnterpriseTestSuite) TestTeamSpecsPermissionsFilenameMovedInBatch() {
+	t := s.T()
+	ctx := t.Context()
+
+	for _, role := range []string{fleet.RoleAdmin, fleet.RoleGitOps} {
+		s.Run(role, func() {
+			t := s.T()
+			ownTeam, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "own-" + role})
+			require.NoError(t, err)
+			otherTeam, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "other-" + role})
+			require.NoError(t, err)
+			otherSecret := "other-secret-" + role
+			require.NoError(t, s.ds.ApplyEnrollSecrets(ctx, &otherTeam.ID, []*fleet.EnrollSecret{{Secret: otherSecret}}))
+
+			email := "team-" + role + "-filename-batch@example.com"
+			u := &fleet.User{
+				Name:  "team " + role,
+				Email: email,
+				Teams: []fleet.UserTeam{{Team: *ownTeam, Role: role}},
+			}
+			require.NoError(t, u.SetPassword(test.GoodPassword, 10, 10))
+			_, err = s.ds.NewUser(ctx, u)
+			require.NoError(t, err)
+			s.setTokenForTest(t, email, test.GoodPassword)
+			t.Cleanup(func() { s.token = s.getTestAdminToken() })
+
+			oldFilename := "old-" + role + ".yml"
+			newFilename := "new-" + role + ".yml"
+			s.Do("POST", "/api/latest/fleet/spec/fleets", map[string]any{
+				"specs": []any{map[string]any{"name": ownTeam.Name, "gitops_filename": oldFilename}},
+			}, http.StatusOK)
+
+			// Before anything is applied, oldFilename belongs to ownTeam, so both
+			// specs pass the up-front check as edits to ownTeam. Applying the
+			// first spec moves ownTeam to newFilename, so the second spec's
+			// lookup finds no fleet with oldFilename and falls back to otherTeam
+			// by name.
+			s.Do("POST", "/api/latest/fleet/spec/fleets", map[string]any{
+				"specs": []any{
+					map[string]any{"name": ownTeam.Name, "gitops_filename": newFilename},
+					map[string]any{
+						"name":            otherTeam.Name,
+						"gitops_filename": oldFilename,
+						"secrets":         []any{map[string]any{"secret": "replaced-secret-" + role}},
+						"agent_options":   json.RawMessage(`{"command_line_flags": {"tls_hostname": "example.invalid"}}`),
+					},
+				},
+			}, http.StatusForbidden)
+
+			// No modifications to otherTeam.
+			otherTeamAfter, err := s.ds.TeamWithExtras(ctx, otherTeam.ID)
+			require.NoError(t, err)
+			assert.Nil(t, otherTeamAfter.Filename)
+			assert.Nil(t, otherTeamAfter.Config.AgentOptions)
+			secrets, err := s.ds.GetEnrollSecrets(ctx, &otherTeam.ID)
+			require.NoError(t, err)
+			require.Len(t, secrets, 1)
+			assert.Equal(t, otherSecret, secrets[0].Secret)
+
+			// Same move, but the second spec names a fleet that doesn't exist.
+			s.Do("POST", "/api/latest/fleet/spec/fleets", map[string]any{
+				"specs": []any{map[string]any{"name": ownTeam.Name, "gitops_filename": oldFilename}},
+			}, http.StatusOK)
+			newTeamName := "created-" + role
+			s.Do("POST", "/api/latest/fleet/spec/fleets", map[string]any{
+				"specs": []any{
+					map[string]any{"name": ownTeam.Name, "gitops_filename": newFilename},
+					map[string]any{"name": newTeamName, "gitops_filename": oldFilename},
+				},
+			}, http.StatusForbidden)
+			_, err = s.ds.TeamByName(ctx, newTeamName)
+			require.True(t, fleet.IsNotFound(err), err)
+		})
+	}
+}
+
 func (s *integrationEnterpriseTestSuite) TestModifyTeamEnrollSecrets() {
 	t := s.T()
 

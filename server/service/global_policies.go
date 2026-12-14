@@ -150,6 +150,8 @@ func (svc Service) DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]uint
 	if err != nil {
 		return nil, err
 	}
+	// The datastore only marks the policies; the schedule removes their per-host rows and then the policies.
+	svc.TriggerPolicyMembershipCleanup(ctx)
 
 	// Note: Issue #4191 proposes that we move to SQL transactions for actions so that we can
 	// rollback an action in the event of an error writing the associated activity

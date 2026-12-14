@@ -505,6 +505,9 @@ func GetClientCSR(binSecTokenData string, tokenType string) (*x509.CertificateRe
 		if err != nil {
 			return nil, fmt.Errorf("parsing the binary security token: %v", err)
 		}
+		if err := cryptoutil.ValidateCertPublicKeys(pk7CSR.Certificates); err != nil {
+			return nil, fmt.Errorf("parsing the binary security token: %w", err)
+		}
 
 		// Verify the signatures of the CSR PKCS7 object
 		err = pk7CSR.Verify()

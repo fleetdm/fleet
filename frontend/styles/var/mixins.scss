@@ -277,7 +277,7 @@ $max-width: 2560px;
 @mixin tab-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: $pad-medium;
 }
 

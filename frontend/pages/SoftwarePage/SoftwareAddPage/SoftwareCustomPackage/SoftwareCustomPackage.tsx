@@ -117,7 +117,7 @@ const SoftwareCustomPackage = ({
     // TODO: confirm we are deleting the second sentence (not modifying it) for non-self-service installers
     try {
       const {
-        software_package: { title_id: softwarePackageTitleId },
+        package: { title_id: softwarePackageTitleId },
       } = await softwareAPI.addSoftwarePackage({
         data: formData,
         teamId: currentTeamId,

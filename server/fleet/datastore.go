@@ -85,6 +85,7 @@ type Datastore interface {
 	UserOrDeletedUserByID(ctx context.Context, id uint) (*User, error)
 	SaveUser(ctx context.Context, user *User) error
 	SaveUsers(ctx context.Context, users []*User) error
+	SetUserAdminForcedPasswordReset(ctx context.Context, userID uint, required bool) error
 	// DeleteUser permanently deletes the user identified by the provided ID.
 	DeleteUser(ctx context.Context, id uint) error
 	// DeleteUserIfNotLastAdmin atomically checks that the user being deleted
@@ -850,9 +851,26 @@ type Datastore interface {
 	// InsertSoftwareUninstallRequest tracks a new request to uninstall the provided
 	// software installer on the host. executionID is the script execution ID corresponding to uninstall script
 	InsertSoftwareUninstallRequest(ctx context.Context, executionID string, hostID uint, softwareInstallerID uint, selfService bool) error
+	// InsertMicrosoftStoreAppInstallRequest queues an install of a Windows App Store app version and returns its install UUID.
+	InsertMicrosoftStoreAppInstallRequest(ctx context.Context, hostID, vppAppTeamID uint, opts HostSoftwareInstallOptions) (string, error)
+	// InsertMicrosoftStoreAppUninstallRequest queues an uninstall of a Windows App Store app version; executionID is the script's.
+	InsertMicrosoftStoreAppUninstallRequest(ctx context.Context, executionID string, hostID, vppAppTeamID uint, selfService bool) error
+	// HostHasActiveStoreAppInstall gates fleetd's placeholder download on an activated, unfinished Microsoft Store install.
+	HostHasActiveStoreAppInstall(ctx context.Context, hostID uint) (bool, error)
+	// MapStoreAppTitlesPending returns title IDs with a queued or activated Microsoft Store install or uninstall on the host.
+	MapStoreAppTitlesPending(ctx context.Context, hostID uint) (map[uint]struct{}, error)
+	// MapStoreAppTitlesRecentlyInstalled returns title IDs whose Microsoft Store install succeeded in the last seconds.
+	MapStoreAppTitlesRecentlyInstalled(ctx context.Context, hostID uint, seconds int) (map[uint]struct{}, error)
+	CountHostStoreAppInstallAttempts(ctx context.Context, hostID, vppAppTeamID, policyID uint) (int, error)
+	// CountRecentPolicyStoreAppInstallAttempts returns how many policy-triggered installs of a Microsoft Store app version
+	// ran on the host in the last window, across retry sequences.
+	CountRecentPolicyStoreAppInstallAttempts(ctx context.Context, hostID, vppAppTeamID uint, window time.Duration) (int, error)
+	ResetNonPolicyStoreAppInstallAttempts(ctx context.Context, hostID, vppAppTeamID uint) error
 	// GetDetailsForUninstallFromExecutionID returns details from a software uninstall execution needed to create the corresponding activity.
-	// Non-error returns are: software title name, per-team display name override (nil when none is set), and whether the uninstall was self-service.
-	GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, error)
+	// Non-error returns are: software title name, per-team display name override (nil when none is set), whether the uninstall was self-service,
+	// the Microsoft Store ID (nil unless it's a Microsoft Store uninstall, empty when the app version was deleted),
+	// and the app version name (empty unless it's a Microsoft Store uninstall whose version still exists).
+	GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, *string, string, error)
 
 	///////////////////////////////////////////////////////////////////////////////
 	// Patch notifications
@@ -1163,6 +1181,8 @@ type Datastore interface {
 
 	ListGlobalPolicies(ctx context.Context, opts ListOptions, platform string) ([]*Policy, error)
 	PoliciesByID(ctx context.Context, ids []uint) (map[uint]*Policy, error)
+	// DeleteGlobalPolicies deletes the policies from every read at once; CleanupPendingPolicyMembership removes their
+	// rows later.
 	DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]uint, error)
 	CountPolicies(ctx context.Context, teamID *uint, matchQuery string, automationType PolicyAutomationType, platform string) (int, error)
 	CountMergedTeamPolicies(ctx context.Context, teamID uint, matchQuery string, automationType PolicyAutomationType, platform string) (int, error)
@@ -1290,12 +1310,15 @@ type Datastore interface {
 	// CountPoliciesInScope counts the policies ListPoliciesInScope returns.
 	CountPoliciesInScope(ctx context.Context, teamID *uint, mergeInherited bool, matchQuery string, filter PolicyListFilter) (int, error)
 
+	// DeleteTeamPolicies deletes the fleet's policies from every read at once; CleanupPendingPolicyMembership removes
+	// their rows later.
 	DeleteTeamPolicies(ctx context.Context, teamID uint, ids []uint) ([]uint, error)
 	TeamPolicy(ctx context.Context, teamID uint, policyID uint) (*Policy, error)
 
 	// CleanupPolicyMembership removes the results of hosts that policies updated in the last 24 hours no longer target.
 	CleanupPolicyMembership(ctx context.Context, now time.Time) error
-	// CleanupPendingPolicyMembership runs the policy result cleanups that policy changes requested.
+	// CleanupPendingPolicyMembership removes deleted policies and runs the policy result cleanups that policy changes
+	// requested.
 	CleanupPendingPolicyMembership(ctx context.Context) error
 	// IsPolicyFailing checks if a policy is currently failing for a given host.
 	IsPolicyFailing(ctx context.Context, policyID, hostID uint) (bool, error)
@@ -1506,8 +1529,18 @@ type Datastore interface {
 	// extracted from an AMAPI status report into
 	// host_mdm_android_device_vitals.
 	SetOrUpdateHostMDMAndroidDeviceVitals(ctx context.Context, hostUUID string, vitals MDMAndroidDeviceVitals) error
+	// SetHostAndroidAgentVitals records the vitals the Fleet Android agent
+	// reported into host_android_agent_vitals. Only the vitals present in
+	// vitals are written; the others keep their previous value.
+	SetHostAndroidAgentVitals(ctx context.Context, hostUUID string, vitals AndroidAgentVitals) error
+	// SetAndroidHostIPs sets the public and private IP addresses of an Android
+	// host, which AMAPI doesn't report and the Fleet Android agent does. An
+	// empty IP keeps the host's current one. It reports whether either IP
+	// changed.
+	SetAndroidHostIPs(ctx context.Context, hostID uint, publicIP, primaryIP string) (changed bool, err error)
 	// LoadHostMDMAndroidDeviceVitals populates host's
-	// HostMDMAndroidDeviceVitals fields from host_mdm_android_device_vitals.
+	// HostMDMAndroidDeviceVitals fields from host_mdm_android_device_vitals
+	// and its HostAndroidAgentVitals fields from host_android_agent_vitals.
 	// Callers are responsible for only calling this for Android hosts.
 	LoadHostMDMAndroidDeviceVitals(ctx context.Context, host *Host) error
 
@@ -1901,19 +1934,15 @@ type Datastore interface {
 	// IngestMDMAppleDeviceFromOTAEnrollment creates new host records for
 	// MDM-enrolled devices via OTA that are not already enrolled in Fleet. It
 	// returns the IdP account the host was linked to before, empty if none.
-	IngestMDMAppleDeviceFromOTAEnrollment(ctx context.Context, teamID *uint, idpUUID string, deviceInfo MDMAppleMachineInfo, personalType PersonalEnrollmentType) (previousAcctUUID string, err error)
+	IngestMDMAppleDeviceFromOTAEnrollment(ctx context.Context, teamID *uint, idpUUID string, deviceInfo MDMAppleMachineInfo, personalType PersonalEnrollmentType, opts ...MDMAppleIngestOption) (previousAcctUUID string, err error)
 
 	// MDMAppleUpsertHost creates or matches a Fleet host record for an
 	// MDM-enrolled device.
-	MDMAppleUpsertHost(ctx context.Context, mdmHost *Host, personalType PersonalEnrollmentType) error
+	MDMAppleUpsertHost(ctx context.Context, mdmHost *Host, personalType PersonalEnrollmentType, opts ...MDMAppleIngestOption) error
 
-	// GetAppleSerialEnrolledUnderAnotherUUID returns the UUID of the host that's enrolled with the serial under a UUID
-	// other than uuid, or "" if there's none or the device with uuid has a host of its own.
-	GetAppleSerialEnrolledUnderAnotherUUID(ctx context.Context, serial, uuid string) (string, error)
-
-	// GetAppleAccountDrivenEnrollmentIDTaken reports whether a host other than the account-driven user enrollment's
-	// own would be matched by its enrollment ID.
-	GetAppleAccountDrivenEnrollmentIDTaken(ctx context.Context, enrollmentID string) (bool, error)
+	// RejectAppleMDMCheckin returns a ConflictError when an Apple MDM Authenticate may not land on the host it matches,
+	// the same refusal MDMAppleUpsertHost makes. uuid is the device's UDID, or its enrollment ID when accountDriven.
+	RejectAppleMDMCheckin(ctx context.Context, uuid, serial string, accountDriven, serialAttested bool) error
 
 	// GetHostMDMAppleEnrollmentPermissions returns the stored AccessRights for an
 	// Apple host. Returns a NotFound error when no row exists; callers that
@@ -2917,7 +2946,7 @@ type Datastore interface {
 
 	// ListMDMConfigProfiles returns a paginated list of configuration profiles
 	// corresponding to the criteria.
-	ListMDMConfigProfiles(ctx context.Context, teamID *uint, opt ListOptions) ([]*MDMConfigProfilePayload, *PaginationMetadata, error)
+	ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter MDMConfigProfileLabelFilter, opt ListOptions) ([]*MDMConfigProfilePayload, *PaginationMetadata, error)
 
 	// ResendHostMDMProfile updates the host's profile status to NULL thereby triggering the profile
 	// to be resent upon the next cron run.
@@ -3454,6 +3483,10 @@ type Datastore interface {
 	// GetSoftwareInstallDetails returns details required to fetch and
 	// run software installers
 	GetSoftwareInstallDetails(ctx context.Context, executionId string) (*SoftwareInstallDetails, error)
+	// GetMicrosoftStoreAppForExecution returns the Microsoft Store ID and package family name of the Microsoft Store
+	// install or uninstall with this execution ID. Both are empty when its app version was deleted. It returns a not
+	// found error when the execution isn't a Microsoft Store one.
+	GetMicrosoftStoreAppForExecution(ctx context.Context, executionID string) (storeID, packageFamilyName string, err error)
 	// ListReadyToExecuteSoftwareInstalls returns the execution IDs of the host's software installs
 	// that are ready to execute ("activated" in the upcoming activities queue, available for orbit
 	// to process).
@@ -4434,7 +4467,7 @@ type Datastore interface {
 
 	// LoadHostConditionalAccessStatus will load the current "Conditional Access" status of a host.
 	// The status holds Entra's "Device ID", "User Principal Name", and last reported "managed" and "compliant" status.
-	// Returns a NotFoundError error if there's no entry for the host.
+	// Returns a NotFoundError error if there's no entry for the host, or its device ID isn't verified.
 	LoadHostConditionalAccessStatus(ctx context.Context, hostID uint) (*HostConditionalAccessStatus, error)
 	// CreateHostConditionalAccessStatus creates the entry for the host on the datastore.
 	// This does not set the "managed" or "compliant" status yet, this just creates the entry needed with Entra information.
@@ -4442,7 +4475,8 @@ type Datastore interface {
 	// It returns whether the entry was created or changed, and a ConflictError if another host has deviceID.
 	// A verified deviceID (from an Entra-signed token) replaces unverified claims from other hosts.
 	CreateHostConditionalAccessStatus(ctx context.Context, hostID uint, deviceID string, userPrincipalName string, verified bool) (bool, error)
-	// SetHostConditionalAccessStatus sets the "managed" and "compliant" statuses last set on Entra.
+	// SetHostConditionalAccessStatus sets the "managed" and "compliant" statuses last reported to Entra,
+	// including a report Entra rejected because the user wasn't found.
 	// It does nothing if the host doesn't have a status entry created with CreateHostConditionalAccessStatus yet.
 	SetHostConditionalAccessStatus(ctx context.Context, hostID uint, managed, compliant bool) error
 

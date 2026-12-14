@@ -94,6 +94,8 @@ software:
       auto_update_window_end: "05:00"
       categories:
         - "Security"
+      configuration:
+        path: ../lib/ios/managed-app-configurations/okta-verify.xml
     - app_store_id: "1511601750" # 1Password
       display_name: "1Password"
       self_service: true

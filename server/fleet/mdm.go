@@ -856,6 +856,15 @@ func (m MDMConfigProfileAuthz) AuthzType() string {
 	return "mdm_config_profile"
 }
 
+// MDMConfigProfileLabelFilter filters configuration profiles by the labels
+// they target. Each list matches profiles that target any of its labels.
+type MDMConfigProfileLabelFilter struct {
+	// LabelIDs matches profiles that include these labels (include all or include any).
+	LabelIDs []uint
+	// ExcludeLabelIDs matches profiles that exclude these labels.
+	ExcludeLabelIDs []uint
+}
+
 // MDMConfigProfilePayload is the platform-agnostic struct returned by
 // endpoints that return MDM configuration profiles (get/list profiles).
 type MDMConfigProfilePayload struct {
@@ -1507,9 +1516,10 @@ const (
 	IPadOSPlatform  InstallableDevicePlatform = "ipados"
 	TVOSPlatform    InstallableDevicePlatform = "tvos"
 	AndroidPlatform InstallableDevicePlatform = "android"
+	WindowsPlatform InstallableDevicePlatform = "windows"
 )
 
-var AppStoreAppsPlatforms = []InstallableDevicePlatform{IOSPlatform, IPadOSPlatform, TVOSPlatform, MacOSPlatform, AndroidPlatform}
+var AppStoreAppsPlatforms = []InstallableDevicePlatform{IOSPlatform, IPadOSPlatform, TVOSPlatform, MacOSPlatform, AndroidPlatform, WindowsPlatform}
 
 var ApplePlatforms = []InstallableDevicePlatform{IOSPlatform, IPadOSPlatform, TVOSPlatform, MacOSPlatform}
 

@@ -703,7 +703,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 		},
 		{
 			// The captured platform is only compared when the host reports one, so the secret alone doesn't make the host Windows.
-			name: "one-time enroll secrets on and the enrollment's secret from a host reporting no platform: end user not signed in",
+			name:           "one-time enroll secrets on and the enrollment's secret from a host reporting no platform: end user not signed in",
 			oneTimeSecrets: true, oneTimeSecret: enrollmentSecret, enrollUser: "enrollee@example.com", withoutPlatform: true,
 		},
 	} {

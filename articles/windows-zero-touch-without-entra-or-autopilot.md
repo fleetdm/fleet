@@ -4,6 +4,10 @@ Zero touch with Fleet signs the end user in with your identity provider (IdP) an
 
 You prepare each computer with a [provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package) and an `Unattend.xml` file, or a partner does it for you. You can also capture a prepared computer as an image to keep deploying it, or give the image to your OEM to flash computers quickly. A Fleet factory image is [coming soon](https://github.com/fleetdm/fleet/issues/57617).
 
+<div purpose="embedded-content">
+   <iframe src="https://www.youtube.com/embed/QJNpKB2yNmE" allowfullscreen></iframe>
+</div>
+
 ## What's new
 
 Before Fleet 5.1.0, a provisioning package only installed Fleet's agent (fleetd). The end user created their own Windows account during setup, and software installed after they signed in. Now the package also signs the end user in with your IdP and installs their software before they reach the desktop.
@@ -26,7 +30,7 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 Choose the fleet new computers should join, then set up what happens on first boot.
 
 1. Select the fleet from the fleet dropdown.
-2. Go to **Controls > Setup experience > End user authentication** and turn on end user authentication.
+2. Go to **Controls > Setup experience > Users** and, under **End user authentication**, check **Require IdP authentication**.
 3. Go to **Controls > Setup experience > Install software**, select the **Windows** tab, and add the software every end user should have on day one.
 4. Optional: go to **Controls > OS settings > Disk encryption** and turn on disk encryption. Fleet turns on BitLocker during setup and stores the recovery key.
 

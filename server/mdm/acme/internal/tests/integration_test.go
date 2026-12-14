@@ -1,6 +1,8 @@
 package tests
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -11,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +44,7 @@ func TestIntegration(t *testing.T) {
 		{"FinalizeOrder", testFinalizeOrder},
 		{"DoChallengeDeviceAttestation", testDoChallengeDeviceAttestation},
 		{"InvalidPathIDs", testInvalidPathIDs},
+		{"JWSBodyBeforeEnrollment", testJWSBodyBeforeEnrollment},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1257,29 +1261,111 @@ func testListAccountOrders(t *testing.T, s *integrationTestSuite) {
 
 // testInvalidPathIDs exercises the account and order id decoding to return a malformed request error rather than internal server error.
 func testInvalidPathIDs(t *testing.T, s *integrationTestSuite) {
-	// A valid enrollment is not required: the invalid ID fails to decode before
-	// the request ever reaches the service layer, so any path identifier works.
-	const pathID = "some-identifier"
+	enroll := &types.Enrollment{NotValidAfter: new(time.Now().Add(24 * time.Hour))}
+	s.InsertACMEEnrollment(t, enroll)
 
 	cases := []struct {
 		desc string
-		url  string
+		path string
 	}{
-		{"order id", fmt.Sprintf("%s/api/mdm/acme/%s/orders/not-a-uint", s.server.URL, pathID)},
-		{"account id", fmt.Sprintf("%s/api/mdm/acme/%s/accounts/not-a-uint/orders", s.server.URL, pathID)},
-		{"certificate order id", fmt.Sprintf("%s/api/mdm/acme/%s/orders/not-a-uint/certificate", s.server.URL, pathID)},
-		{"authorization id", fmt.Sprintf("%s/api/mdm/acme/%s/authorizations/not-a-uint", s.server.URL, pathID)},
-		{"challenge id", fmt.Sprintf("%s/api/mdm/acme/%s/challenges/not-a-uint", s.server.URL, pathID)},
-		{"finalize order id", fmt.Sprintf("%s/api/mdm/acme/%s/orders/not-a-uint/finalize", s.server.URL, pathID)},
-		{"negative order id", fmt.Sprintf("%s/api/mdm/acme/%s/orders/-1", s.server.URL, pathID)},
+		{"order id", "orders/not-a-uint"},
+		{"account id", "accounts/not-a-uint/orders"},
+		{"certificate order id", "orders/not-a-uint/certificate"},
+		{"authorization id", "authorizations/not-a-uint"},
+		{"challenge id", "challenges/not-a-uint"},
+		{"finalize order id", "orders/not-a-uint/finalize"},
+		{"negative order id", "orders/-1"},
 	}
 
 	for _, c := range cases {
 		t.Run(c.desc, func(t *testing.T) {
-			_, acmeErr, resp := doACMERequest[struct{}](t, http.MethodPost, c.url, []byte("{}"))
+			url := fmt.Sprintf("%s/api/mdm/acme/%s/%s", s.server.URL, enroll.PathIdentifier, c.path)
+			_, acmeErr, resp := doACMERequest[struct{}](t, http.MethodPost, url, []byte("{}"))
 			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 			require.NotNil(t, acmeErr)
 			require.Contains(t, acmeErr.Type, "malformed")
+		})
+		t.Run(c.desc+" unknown identifier", func(t *testing.T) {
+			// The enrollment is checked before the path IDs and body are decoded.
+			url := fmt.Sprintf("%s/api/mdm/acme/no-such-identifier/%s", s.server.URL, c.path)
+			_, acmeErr, resp := doACMERequest[struct{}](t, http.MethodPost, url, []byte("{}"))
+			require.Equal(t, http.StatusNotFound, resp.StatusCode)
+			require.NotNil(t, acmeErr)
+			require.Contains(t, acmeErr.Type, "error/enrollmentNotFound")
+			require.Empty(t, resp.Header.Get("Replay-Nonce"))
+		})
+	}
+}
+
+// testJWSBodyBeforeEnrollment covers a JWS whose protected header carries a large unknown member, which go-jose
+// expands into one Go value per element: the body must not be parsed for an unknown enrollment, and must be capped
+// for a known one.
+func testJWSBodyBeforeEnrollment(t *testing.T, s *integrationTestSuite) {
+	enroll := &types.Enrollment{NotValidAfter: new(time.Now().Add(24 * time.Hour))}
+	s.InsertACMEEnrollment(t, enroll)
+
+	paddedJWS := func(t *testing.T, url string, n int) []byte {
+		hdr := fmt.Sprintf(`{"alg":"ES256","kid":"x","nonce":"x","url":%q,"pad":[%s]}`,
+			url, strings.TrimSuffix(strings.Repeat("0,", n), ","))
+		enc := base64.RawURLEncoding.EncodeToString
+		body, err := json.Marshal(map[string]string{
+			"protected": enc([]byte(hdr)),
+			"payload":   enc([]byte("{}")),
+			"signature": enc(make([]byte, 64)),
+		})
+		require.NoError(t, err)
+		return body
+	}
+	post := func(t *testing.T, url string, body []byte, gzipped bool) (*types.ACMEError, *http.Response) {
+		if gzipped {
+			var buf bytes.Buffer
+			zw := gzip.NewWriter(&buf)
+			_, err := zw.Write(body)
+			require.NoError(t, err)
+			require.NoError(t, zw.Close())
+			body = buf.Bytes()
+		}
+		req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/jose+json")
+		if gzipped {
+			req.Header.Set("Content-Encoding", "gzip")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer drainAndCloseBody(resp)
+		var acmeErr types.ACMEError
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&acmeErr))
+		return &acmeErr, resp
+	}
+
+	t.Run("unknown identifier is rejected before the body is read", func(t *testing.T) {
+		// Not even valid JSON: a 404 rather than a 400 shows the body was never decoded.
+		for _, body := range [][]byte{[]byte("not json"), paddedJWS(t, s.newAccountURL("no-such-identifier"), 350_000)} {
+			acmeErr, resp := post(t, s.newAccountURL("no-such-identifier"), body, true)
+			require.Equal(t, http.StatusNotFound, resp.StatusCode)
+			require.Contains(t, acmeErr.Type, "error/enrollmentNotFound")
+			require.Empty(t, resp.Header.Get("Replay-Nonce"))
+		}
+	})
+
+	t.Run("revoked enrollment is rejected before the body is read", func(t *testing.T) {
+		revoked := &types.Enrollment{Revoked: true, NotValidAfter: new(time.Now().Add(24 * time.Hour))}
+		s.InsertACMEEnrollment(t, revoked)
+		acmeErr, resp := post(t, s.newOrderURL(revoked.PathIdentifier), []byte("not json"), false)
+		require.Equal(t, http.StatusNotFound, resp.StatusCode)
+		require.Contains(t, acmeErr.Type, "error/enrollmentNotFound")
+	})
+
+	for _, gzipped := range []bool{false, true} {
+		t.Run(fmt.Sprintf("oversized body on a valid enrollment gzipped=%t", gzipped), func(t *testing.T) {
+			url := s.newAccountURL(enroll.PathIdentifier)
+			body := paddedJWS(t, url, 350_000)
+			require.Greater(t, len(body), 64<<10)
+			acmeErr, resp := post(t, url, body, gzipped)
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			require.Contains(t, acmeErr.Type, "malformed")
+			require.Contains(t, acmeErr.Detail, "exceeds the max size limit")
 		})
 	}
 }
