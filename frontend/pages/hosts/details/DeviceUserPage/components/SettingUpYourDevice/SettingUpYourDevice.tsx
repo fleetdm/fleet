@@ -12,7 +12,6 @@ import { getDisplayedSoftwareName } from "pages/SoftwarePage/helpers";
 import {
   hasRemainingSetupSteps,
   getFailedSoftwareInstall,
-  hasCancelledSoftwareInstall,
 } from "../../helpers";
 import InfoButton from "../InfoButton";
 
@@ -44,31 +43,7 @@ const SettingUpYourDevice = ({
     setupSteps && requireAllSoftware
       ? getFailedSoftwareInstall(setupSteps)
       : null;
-  // fleetd fails zero-touch setup on a cancelled required step too, e.g. when
-  // Fleet cancels the remaining steps at the time limit.
-  const setupDidNotFinish =
-    !failedSoftware &&
-    onSignInScreen &&
-    requireAllSoftware &&
-    !!setupSteps &&
-    !hasRemainingSetupSteps(setupSteps) &&
-    hasCancelledSoftwareInstall(setupSteps);
-  const setupFailed = !!failedSoftware || setupDidNotFinish;
-  if (setupDidNotFinish) {
-    title = "Device setup failed";
-    message = (
-      <>
-        <p>
-          Your organization requires that critical software be installed before
-          you use your device. Setup didn&rsquo;t finish.
-        </p>
-        <p>
-          <Icon name="error" color="status-error" /> Please contact your IT
-          admin.
-        </p>
-      </>
-    );
-  } else if (failedSoftware) {
+  if (failedSoftware) {
     title = "Device setup failed";
     message = (
       <>
@@ -125,7 +100,7 @@ const SettingUpYourDevice = ({
       <Card paddingSize="xlarge">
         <div className={`${baseClass}__header`}>
           <h2>{title}</h2>
-          {!setupFailed && toggleInfoModal && platform !== "darwin" && (
+          {!failedSoftware && toggleInfoModal && platform !== "darwin" && (
             <InfoButton onClick={toggleInfoModal} />
           )}
         </div>
@@ -134,7 +109,7 @@ const SettingUpYourDevice = ({
         {setupSteps && !failedSoftware && (
           <SetupStatusTable statuses={setupSteps} />
         )}
-        {failedSoftware && (
+        {!!failedSoftware?.error && (
           <div className={`${baseClass}__failure-state`}>
             <RevealButton
               className={`${baseClass}__accordion-title`}

@@ -23,9 +23,6 @@ export const hasRemainingSetupSteps = (
   return statuses.some((s) => ["pending", "running"].includes(s.status));
 };
 
-const isSoftwareStep = (s: ISetupStep) =>
-  s.type === "software_install" || s.type === "software_script_run";
-
 export const getFailedSoftwareInstall = (
   statuses: ISetupStep[] | null | undefined
 ): ISetupStep | null => {
@@ -35,7 +32,9 @@ export const getFailedSoftwareInstall = (
   }
 
   const failedSoftware = statuses.filter(
-    (s) => isSoftwareStep(s) && s.status === "failure"
+    (s) =>
+      (s.type === "software_install" || s.type === "software_script_run") &&
+      s.status === "failure"
   );
   if (failedSoftware.length === 0) {
     return null;
@@ -44,10 +43,6 @@ export const getFailedSoftwareInstall = (
   const firstWithError = failedSoftware.find((s) => s.error);
   return firstWithError ?? failedSoftware[0];
 };
-
-export const hasCancelledSoftwareInstall = (
-  statuses: ISetupStep[] | null | undefined
-) => !!statuses?.some((s) => isSoftwareStep(s) && s.status === "cancelled");
 
 /** Checks if the software is a script-only package (sh, ps1, or py)
  * by examining the source field from the API */
