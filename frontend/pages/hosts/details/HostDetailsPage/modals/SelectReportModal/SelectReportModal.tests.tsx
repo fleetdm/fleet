@@ -2,6 +2,7 @@ import { screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import React from "react";
 
+import createMockQuery from "__mocks__/queryMock";
 import createMockUser from "__mocks__/userMock";
 import mockServer from "test/mock-server";
 import {
@@ -14,7 +15,7 @@ import SelectReportModal from "./SelectReportModal";
 
 const mockRouter = createMockRouter();
 
-const createReportsHandler = (reports: Record<string, unknown>[]) =>
+const createReportsHandler = (reports: unknown[]) =>
   http.get(baseUrl("/reports"), () => {
     return HttpResponse.json({ reports });
   });
@@ -184,8 +185,16 @@ describe("SelectReportModal", () => {
 
   describe("reports that observers cannot run", () => {
     const reports = [
-      { id: 1, name: "Observer report", observer_can_run: true },
-      { id: 2, name: "Technician report", observer_can_run: false },
+      createMockQuery({
+        id: 1,
+        name: "Observer report",
+        observer_can_run: true,
+      }),
+      createMockQuery({
+        id: 2,
+        name: "Technician report",
+        observer_can_run: false,
+      }),
     ];
 
     const renderWithFleetRole = (
