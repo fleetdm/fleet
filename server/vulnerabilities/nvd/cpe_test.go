@@ -23,6 +23,51 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The Ghost theme-development extension shares its publisher/product tokens with
+// Ghost CMS, but does not contain the CMS server or its vulnerable endpoints.
+func TestGhostExtensionDoesNotMatchCMS(t *testing.T) {
+	const ghostEntries = `
+  <cpe-item name="cpe:/a:ghost:ghost:1.6.0">
+    <title xml:lang="en-US">Ghost CMS 1.6.0</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:ghost:ghost:1.6.0:*:*:*:*:*:*:*"/>
+  </cpe-item>
+  <cpe-item name="cpe:/a:ghost:ghost:1.6.0:~~~node.js~~">
+    <title xml:lang="en-US">Ghost CMS 1.6.0 for Node.js</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:ghost:ghost:1.6.0:*:*:*:*:node.js:*:*"/>
+  </cpe-item>
+`
+	items, err := cpedict.Decode(strings.NewReader(strings.Replace(XmlCPETestDict, "</cpe-list>", ghostEntries+"</cpe-list>", 1)))
+	require.NoError(t, err)
+	dbPath := filepath.Join(t.TempDir(), "cpe.sqlite")
+	require.NoError(t, GenerateCPEDB(dbPath, items.Items))
+	db, err := sqliteDB(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	translations, err := loadCPETranslations(cpeTranslationsFilename)
+	require.NoError(t, err)
+	logger := slog.New(slog.DiscardHandler)
+
+	for _, editor := range []string{"vscode", "vscode_insiders", "cursor", "windsurf", "vscodium"} {
+		for _, version := range []string{"1.5.1", "1.6.0"} {
+			t.Run(editor+"/"+version, func(t *testing.T) {
+				cpe, err := CPEFromSoftware(t.Context(), logger, db, &fleet.Software{
+					Name: "tryghost.ghost", Source: "vscode_extensions",
+					Version: version, Vendor: "Ghost", ExtensionFor: editor,
+				}, translations, newRegexpCache(), nil)
+				require.NoError(t, err)
+				require.Empty(t, cpe, "the editor extension must not inherit Ghost CMS CVEs")
+			})
+		}
+	}
+
+	// The exception must not suppress real Ghost CMS installations.
+	cpe, err := CPEFromSoftware(t.Context(), logger, db, &fleet.Software{
+		Name: "ghost", Source: "npm_packages", Version: "1.6.0", Vendor: "Ghost",
+	}, translations, newRegexpCache(), nil)
+	require.NoError(t, err)
+	require.Equal(t, "cpe:2.3:a:ghost:ghost:1.6.0:*:*:*:*:node.js:*:*", cpe)
+}
+
 func TestCPEFromSoftware(t *testing.T) {
 	tempDir := t.TempDir()
 

@@ -630,6 +630,15 @@
   },
   {
     "software": {
+      "name": ["tryghost.ghost"],
+      "source": ["vscode_extensions"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["oracle.mysql-shell-for-vs-code"],
       "source": ["vscode_extensions"]
     },
