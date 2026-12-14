@@ -2,6 +2,7 @@ package mockserver_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -90,8 +91,19 @@ func (f *fakeFleet) lastCall(t *testing.T) fleetCall {
 type env struct {
 	mock  *mockserver.Server
 	srv   *httptest.Server
-	relay cag.Relay
+	relay connectRelay
 	http  *http.Client
+	// googleURL is the Google surface the relay checks proofs with.
+	googleURL string
+}
+
+// connectRelay is the relay client with the connection calls, which the Relay interface
+// carries once the Fleet server connects on a proof.
+type connectRelay interface {
+	cag.Relay
+	StartConnection(ctx context.Context, serverURL, customerID string) (*cag.Connection, error)
+	FinishConnection(ctx context.Context, serverURL, customerID, secret, assertion string) error
+	ConnectionStatus(ctx context.Context, serverURL, secret string) (cag.ConnectionState, error)
 }
 
 func newEnv(t *testing.T, cfg mockserver.Config) *env {
@@ -102,12 +114,25 @@ func newEnv(t *testing.T, cfg mockserver.Config) *env {
 	cfg.PublicURL = srv.URL
 	m := mockserver.New(cfg)
 	handler = m
-	return &env{
-		mock:  m,
-		srv:   srv,
-		relay: cag.NewRelay(srv.URL, cag.AllowHTTP()),
-		http:  fleethttp.NewClient(fleethttp.WithFollowRedir(false)),
+	googleURL := cfg.ProofGoogleURL
+	if cfg.Google {
+		googleURL = srv.URL
 	}
+	return &env{
+		mock:      m,
+		srv:       srv,
+		relay:     cag.NewRelay(srv.URL, cag.AllowHTTP()).(connectRelay),
+		http:      fleethttp.NewClient(fleethttp.WithFollowRedir(false)),
+		googleURL: googleURL,
+	}
+}
+
+// newRelayEnv serves the relay alone and checks its proofs with another mock's Google
+// surface, which knows customer.
+func newRelayEnv(t *testing.T, cfg mockserver.Config) *env {
+	google := newEnv(t, mockserver.Config{Google: true, CustomerIDs: []string{customer}})
+	cfg.Relay, cfg.Google, cfg.ProofGoogleURL = true, false, google.srv.URL
+	return newEnv(t, cfg)
 }
 
 func (e *env) get(t *testing.T, rawURL string) (*http.Response, string) {
@@ -125,27 +150,6 @@ func relayStatus(t *testing.T, err error) int {
 	se, ok := errors.AsType[*cag.RelayStatusError](err)
 	require.True(t, ok, "%v", err)
 	return se.Code
-}
-
-func TestRelayRegistration(t *testing.T) {
-	e := newEnv(t, mockserver.Config{Relay: true})
-	ctx := t.Context()
-
-	reg, err := e.relay.Register(ctx, "https://fleet-a.example.com", customer)
-	require.NoError(t, err)
-	require.NotEmpty(t, reg.FleetServerSecret)
-
-	_, err = e.relay.Register(ctx, "https://fleet-b.example.com", customer)
-	require.Equal(t, http.StatusConflict, relayStatus(t, err))
-
-	again, err := e.relay.Register(ctx, "https://fleet-a.example.com", customer)
-	require.NoError(t, err)
-	require.NotEqual(t, reg.FleetServerSecret, again.FleetServerSecret)
-
-	err = e.relay.Deregister(ctx, "https://fleet-a.example.com", customer, reg.FleetServerSecret)
-	require.True(t, fleet.IsNotFound(err), "%v", err)
-	require.NoError(t, e.relay.Deregister(ctx, "https://fleet-a.example.com", customer, again.FleetServerSecret))
-	require.Empty(t, e.mock.State().Registrations)
 }
 
 var continueLink = regexp.MustCompile(`id="continue" href="([^"]+)"`)
@@ -175,8 +179,7 @@ func TestIOSSignInFake(t *testing.T) {
 	res, _ := e.get(t, signInURL)
 	require.Equal(t, http.StatusNotFound, res.StatusCode, "no registration yet")
 
-	reg, err := e.relay.Register(t.Context(), fl.URL, customer)
-	require.NoError(t, err)
+	secret := e.connect(t, fl.URL)
 
 	cases := []struct {
 		name       string
@@ -215,7 +218,7 @@ func TestIOSSignInFake(t *testing.T) {
 				return
 			}
 			call := fl.lastCall(t)
-			require.Equal(t, "Bearer "+reg.FleetServerSecret, call.Auth)
+			require.Equal(t, "Bearer "+secret, call.Auth)
 			require.Equal(t, "tok-"+c.name, call.Body.Token)
 			require.Equal(t, customer, call.Body.Customer)
 			require.Equal(t, "ann@example.com", call.Body.Email)
@@ -246,8 +249,7 @@ func TestIOSSignInFake(t *testing.T) {
 func TestIOSSignInTwoRecords(t *testing.T) {
 	fl := newFakeFleet(t)
 	e := newEnv(t, mockserver.Config{Relay: true, Google: true, CustomerIDs: []string{customer}, FakeDeviceRecords: 2})
-	_, err := e.relay.Register(t.Context(), fl.URL, customer)
-	require.NoError(t, err)
+	e.connect(t, fl.URL)
 	res, _ := e.get(t, e.signIn(t, "host-2", "tok", mockserver.CodeSignedIn))
 	require.Equal(t, http.StatusFound, res.StatusCode)
 	names := fl.lastCall(t).Body.Names
@@ -269,10 +271,14 @@ func newKey(t *testing.T) []byte {
 }
 
 func (e *env) cloudIdentity(t *testing.T, customerID string) cag.CloudIdentity {
+	return e.cloudIdentityAs(t, cag.Credentials{AdminEmail: "admin@example.com", CustomerID: customerID})
+}
+
+// cloudIdentityAs is the real client for creds, with a new key.
+func (e *env) cloudIdentityAs(t *testing.T, creds cag.Credentials) cag.CloudIdentity {
 	dev_mode.SetOverride(cag.EndpointOverrideEnv, e.srv.URL+"/", t)
-	ci, err := cag.NewCloudIdentityFactory(slog.New(slog.DiscardHandler))(t.Context(), cag.Credentials{
-		ServiceAccountKey: newKey(t), AdminEmail: "admin@example.com", CustomerID: customerID,
-	})
+	creds.ServiceAccountKey = newKey(t)
+	ci, err := cag.NewCloudIdentityFactory(slog.New(slog.DiscardHandler))(t.Context(), creds)
 	require.NoError(t, err)
 	require.NotNil(t, ci)
 	return ci
@@ -345,14 +351,13 @@ func TestCloudIdentity(t *testing.T) {
 }
 
 func TestSurfaces(t *testing.T) {
-	relayOnly := newEnv(t, mockserver.Config{Relay: true})
+	relayOnly := newRelayEnv(t, mockserver.Config{})
 	_, err := relayOnly.cloudIdentity(t, customer).ListDeviceUserNames(t.Context(), "d")
 	require.Error(t, err)
-	_, err = relayOnly.relay.Register(t.Context(), "https://fleet.example.com", customer)
-	require.NoError(t, err)
+	relayOnly.connect(t, "https://fleet.example.com")
 
 	googleOnly := newEnv(t, mockserver.Config{Google: true, CustomerIDs: []string{customer}})
-	_, err = googleOnly.relay.Register(t.Context(), "https://fleet.example.com", customer)
+	_, err = googleOnly.relay.StartConnection(t.Context(), "https://fleet.example.com", customer)
 	require.Equal(t, http.StatusNotFound, relayStatus(t, err))
 	require.NoError(t, googleOnly.cloudIdentity(t, customer).CheckDelegation(t.Context()))
 }
@@ -399,13 +404,11 @@ func fakeGoogle(t *testing.T) (*httptest.Server, func() []url.Values) {
 func TestForwardingMode(t *testing.T) {
 	g, lookups := fakeGoogle(t)
 	fl := newFakeFleet(t)
-	e := newEnv(t, mockserver.Config{Relay: true, OAuth: &mockserver.OAuthConfig{
+	e := newRelayEnv(t, mockserver.Config{OAuth: &mockserver.OAuthConfig{
 		ClientID: "web-client", ClientSecret: "shh", PartnerID: "partner-1",
 		AuthURL: "https://accounts.example.com/auth", TokenURL: g.URL + "/token", APIEndpoint: g.URL + "/",
 	}})
-	ctx := t.Context()
-	_, err := e.relay.Register(ctx, fl.URL, customer)
-	require.NoError(t, err)
+	e.connect(t, fl.URL)
 
 	signInURL, err := e.relay.SignInURL(customer, "host-9", "tok")
 	require.NoError(t, err)
@@ -488,13 +491,16 @@ func TestAdminRoutes(t *testing.T) {
 	deviceID := strings.TrimPrefix(seeded.Name, "devices/")
 	devicePath := "/_mock/google/devices/" + url.PathEscape(deviceID)
 
-	_, err := e.relay.Register(ctx, "https://fleet.example.com", customer)
-	require.NoError(t, err)
+	e.connect(t, "https://fleet.example.com")
 	st := e.httpState(t)
 	require.Len(t, st.Registrations, 1)
 	require.NotEmpty(t, st.Registrations[0].Secret)
 	require.Equal(t, []mockserver.Device{seeded}, st.Devices)
-	require.Equal(t, []string{"GET /v1/devices"}, st.Calls)
+	// The delegation check, then the relay's proof check.
+	require.Equal(t, []string{
+		"POST /token", "GET /v1/devices",
+		"POST /token", "GET /v1/devices", "POST /tokeninfo", "POST /revoke",
+	}, st.Calls)
 
 	admin(devicePath+"/state", map[string]string{"state": "gone"}, http.StatusBadRequest)
 	admin("/_mock/google/devices/nope/state", map[string]string{"state": mockserver.DeviceDeleted}, http.StatusNotFound)
@@ -509,10 +515,24 @@ func TestAdminRoutes(t *testing.T) {
 	admin("/_mock/google/token-error", map[string]string{"error": ""}, http.StatusNoContent)
 	require.NoError(t, e.cloudIdentity(t, customer).CheckDelegation(ctx))
 
+	readOnly := cag.Credentials{AdminEmail: "admin@example.com", CustomerID: customer, ReadOnly: true}
+	admin("/_mock/google/read-only-scope", map[string]bool{"delegated": false}, http.StatusNoContent)
+	require.False(t, e.httpState(t).ReadOnlyScopeDelegated)
+	require.True(t, cag.IsAuthError(e.cloudIdentityAs(t, readOnly).CheckDelegation(ctx)))
+	admin("/_mock/google/read-only-scope", map[string]bool{"delegated": true}, http.StatusNoContent)
+	require.NoError(t, e.cloudIdentityAs(t, readOnly).CheckDelegation(ctx))
+
+	admin("/_mock/google/customers", map[string]any{"customer_id": customer, "admins": []string{"other@example.com"}}, http.StatusNoContent)
+	require.Equal(t, map[string][]string{strings.TrimPrefix(customer, "C"): {"other@example.com"}}, e.httpState(t).CustomerAdmins)
+	require.True(t, cag.IsAuthError(e.cloudIdentity(t, customer).CheckDelegation(ctx)))
+	admin("/_mock/google/customers", map[string]any{"customer_id": customer}, http.StatusNoContent)
+	require.NoError(t, e.cloudIdentity(t, customer).CheckDelegation(ctx))
+
 	// Through a tunnel the request comes from loopback under the tunnel's host name.
 	for _, route := range [][2]string{
 		{"GET", "/_mock/state"}, {"POST", "/_mock/reset"}, {"POST", "/_mock/google/customers"}, {"POST", "/_mock/google/devices"},
 		{"POST", "/_mock/google/devices/" + deviceID + "/state"}, {"POST", "/_mock/google/token-error"},
+		{"POST", "/_mock/google/read-only-scope"},
 	} {
 		status, _ := e.do(t, route[0], route[1], "mock.tunnel.example.com", nil, map[string]string{})
 		require.Equal(t, http.StatusForbidden, status, route[1])
@@ -522,18 +542,21 @@ func TestAdminRoutes(t *testing.T) {
 	admin("/_mock/reset", nil, http.StatusNoContent)
 	st = e.httpState(t)
 	require.Empty(t, st.Registrations)
+	require.Empty(t, st.Pending)
 	require.Empty(t, st.Devices)
 	require.Empty(t, st.Customers)
+	require.Empty(t, st.CustomerAdmins)
 	require.Empty(t, st.Calls)
+	require.True(t, st.ReadOnlyScopeDelegated)
 }
 
 func TestPatchClientStateRefused(t *testing.T) {
 	e := newEnv(t, mockserver.Config{Google: true, CustomerIDs: []string{customer}})
 	bare := strings.TrimPrefix(customer, "C")
+	auth := map[string]string{"Authorization": "Bearer " + e.token(t, devicesScope, "admin@example.com")}
 	patch := func(name, mask string, body map[string]string) int {
 		q := url.Values{"customer": {"customers/" + bare}, "updateMask": {mask}}
-		status, _ := e.do(t, "PATCH", "/v1/"+name+"/clientStates/"+bare+"-fleet?"+q.Encode(), "",
-			map[string]string{"Authorization": "Bearer x"}, body)
+		status, _ := e.do(t, "PATCH", "/v1/"+name+"/clientStates/"+bare+"-fleet?"+q.Encode(), "", auth, body)
 		return status
 	}
 
@@ -556,9 +579,10 @@ func TestListDevicesFilter(t *testing.T) {
 	for _, id := range []string{"a1", "a2", "a2", "a20"} {
 		e.mock.Seed(mockserver.SeedDevice{CustomerID: customer, DeviceID: id, DeviceType: "android", Emails: []string{"ann@example.com"}})
 	}
+	auth := map[string]string{"Authorization": "Bearer " + e.token(t, devicesScope, "admin@example.com")}
 	list := func(filter string) (int, []string) {
 		q := url.Values{"customer": {"customers/" + strings.TrimPrefix(customer, "C")}, "filter": {filter}}
-		status, b := e.do(t, "GET", "/v1/devices?"+q.Encode(), "", map[string]string{"Authorization": "Bearer x"}, nil)
+		status, b := e.do(t, "GET", "/v1/devices?"+q.Encode(), "", auth, nil)
 		var body struct {
 			Devices []struct {
 				DeviceID string `json:"deviceId"`
@@ -600,12 +624,13 @@ func TestListDevicesPages(t *testing.T) {
 	for _, id := range []string{"a1", "a2", "a3"} {
 		e.mock.Seed(mockserver.SeedDevice{CustomerID: customer, DeviceID: id, DeviceType: "android"})
 	}
+	auth := map[string]string{"Authorization": "Bearer " + e.token(t, devicesScope, "admin@example.com")}
 	var got []string
 	token := ""
 	for page := 0; ; page++ {
 		require.Less(t, page, 3)
 		q := url.Values{"customer": {"customers/" + strings.TrimPrefix(customer, "C")}, "pageSize": {"2"}, "pageToken": {token}}
-		status, b := e.do(t, "GET", "/v1/devices?"+q.Encode(), "", map[string]string{"Authorization": "Bearer x"}, nil)
+		status, b := e.do(t, "GET", "/v1/devices?"+q.Encode(), "", auth, nil)
 		require.Equal(t, http.StatusOK, status, string(b))
 		var body struct {
 			Devices []struct {
@@ -624,9 +649,13 @@ func TestListDevicesPages(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{"a1", "a2", "a3"}, got)
 
-	status, _ := e.do(t, "GET", "/v1/devices?customer=customers/0unknown", "", map[string]string{"Authorization": "Bearer x"}, nil)
+	status, _ := e.do(t, "GET", "/v1/devices?customer=customers/0unknown", "", auth, nil)
 	require.Equal(t, http.StatusForbidden, status)
 	status, _ = e.do(t, "GET", "/v1/devices?customer=customers/"+strings.TrimPrefix(customer, "C"), "", nil, nil)
+	require.Equal(t, http.StatusUnauthorized, status)
+	// Only a token the mock issued is accepted.
+	status, _ = e.do(t, "GET", "/v1/devices?customer=customers/"+strings.TrimPrefix(customer, "C"), "",
+		map[string]string{"Authorization": "Bearer made-up"}, nil)
 	require.Equal(t, http.StatusUnauthorized, status)
 }
 
@@ -650,14 +679,13 @@ func TestSimulatedFailures(t *testing.T) {
 	require.NotEmpty(t, gErr.Error.Status)
 	require.Empty(t, e.mock.State().Calls)
 
-	// The relay fails with fleetdm.com's plain text, not Google's JSON.
-	_, err = e.relay.Register(ctx, "https://fleet.example.com", customer)
+	// The relay fails with fleetdm.com's error code, not Google's JSON.
+	_, err = e.relay.StartConnection(ctx, "https://fleet.example.com", customer)
 	se, ok := errors.AsType[*cag.RelayStatusError](err)
 	require.True(t, ok, "%v", err)
 	require.Contains(t, []int{http.StatusTooManyRequests, http.StatusInternalServerError}, se.Code)
-	require.Contains(t, se.RespErr, "simulated")
-	require.NotContains(t, se.RespErr, "{")
-	require.Empty(t, e.mock.State().Registrations)
+	require.Contains(t, []string{"rate_limited", "server_error"}, se.ErrorCode)
+	require.Empty(t, e.mock.State().Pending)
 
 	// The admin routes are spared.
 	require.Empty(t, e.httpState(t).Registrations)
@@ -671,9 +699,8 @@ func TestFakeSignInPage(t *testing.T) {
 		{0, ""},
 		{7 * time.Second, `<meta http-equiv="refresh" content="7;url=`},
 	} {
-		e := newEnv(t, mockserver.Config{Relay: true, AutoContinue: c.delay})
-		_, err := e.relay.Register(t.Context(), "https://fleet.example.com", customer)
-		require.NoError(t, err)
+		e := newRelayEnv(t, mockserver.Config{AutoContinue: c.delay})
+		e.connect(t, "https://fleet.example.com")
 		signInURL, err := e.relay.SignInURL(customer, "host-1", "tok")
 		require.NoError(t, err)
 		res, body := e.get(t, signInURL)
@@ -691,9 +718,13 @@ func TestFakeSignInPage(t *testing.T) {
 func TestSameNamesWithAndWithoutGoogle(t *testing.T) {
 	signInNames := func(google bool) []string {
 		fl := newFakeFleet(t)
-		e := newEnv(t, mockserver.Config{Relay: true, Google: google, CustomerIDs: []string{customer}})
-		_, err := e.relay.Register(t.Context(), fl.URL, customer)
-		require.NoError(t, err)
+		var e *env
+		if google {
+			e = newEnv(t, mockserver.Config{Relay: true, Google: true, CustomerIDs: []string{customer}})
+		} else {
+			e = newRelayEnv(t, mockserver.Config{})
+		}
+		e.connect(t, fl.URL)
 		res, _ := e.get(t, e.signIn(t, "host-1", "tok", mockserver.CodeSignedIn))
 		require.Equal(t, http.StatusFound, res.StatusCode)
 		return fl.lastCall(t).Body.Names
