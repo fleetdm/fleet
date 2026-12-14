@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fleetdm/fleet/v4/pkg/plist"
 	"github.com/stretchr/testify/require"
 )
 
@@ -233,4 +234,27 @@ func TestLimitErrorsWrapErrLimit(t *testing.T) {
 	} {
 		require.ErrorIs(t, fn(), ErrLimit, name)
 	}
+}
+
+func TestPlistDecodeLimits(t *testing.T) {
+	t.Parallel()
+	wide := `<plist version="1.0"><array>` + strings.Repeat("<true/>", plist.DefaultLimits.MaxNodes) + `</array></plist>`
+	_, err := Plist([]byte(wide))
+	require.ErrorContains(t, err, "more than 262144 nodes")
+
+	// A nested plist over the limits stays a string.
+	deep := func(n int) string {
+		return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">` + strings.Repeat("<array>", n) + "<string>x</string>" + strings.Repeat("</array>", n) + `</plist>`
+	}
+	rows, err := Flatten(map[string]any{"a": deep(plist.DefaultLimits.MaxDepth)}, WithNestedPlist())
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, "x", rows[0].Value)
+
+	rows, err = Flatten(map[string]any{"a": deep(plist.DefaultLimits.MaxDepth + 1)}, WithNestedPlist())
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, deep(plist.DefaultLimits.MaxDepth+1), rows[0].Value)
 }

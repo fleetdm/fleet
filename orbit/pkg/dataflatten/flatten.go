@@ -47,6 +47,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	fleetplist "github.com/fleetdm/fleet/v4/pkg/plist"
 	"github.com/micromdm/plist"
 	"github.com/rs/zerolog"
 )
@@ -330,7 +331,7 @@ func (fl *Flattener) descendMaybePlist(path []string, data []byte, depth, level 
 
 	var innerData interface{}
 
-	if err := plist.Unmarshal(data, &innerData); err != nil {
+	if err := fleetplist.Unmarshal(data, &innerData, fleetplist.DefaultLimits); err != nil {
 		logger.Info().Err(err).Str("path", strings.Join(path, "/")).Msg("plist parsing failed")
 		return fl.handleStringLike(logger, path, data, depth)
 	}
