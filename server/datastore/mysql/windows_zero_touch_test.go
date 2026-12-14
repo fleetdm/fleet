@@ -154,7 +154,7 @@ func testWindowsZeroTouchHoldAtEnrollment(t *testing.T, ds *Datastore) {
 	})
 
 	t.Run("a host whose setup ended is held again", func(t *testing.T) {
-		for _, status := range []fleet.WindowsZeroTouchStatus{fleet.WindowsZeroTouchCompleted, fleet.WindowsZeroTouchCanceled, fleet.WindowsZeroTouchFailed} {
+		for _, status := range []fleet.WindowsZeroTouchStatus{fleet.WindowsZeroTouchCompleted, fleet.WindowsZeroTouchFailed} {
 			_, err := ds.writer(ctx).ExecContext(ctx, `UPDATE windows_zero_touch_hosts SET status = ?, sign_in_token = NULL WHERE host_id = ?`,
 				status, host.ID)
 			require.NoError(t, err)
@@ -216,6 +216,8 @@ func testWindowsZeroTouchStatusTransitions(t *testing.T, ds *Datastore) {
 	require.Error(t, err, "only the sign-in ends a hold")
 	_, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchAwaitingSignIn)
 	require.Error(t, err, "a host is held only at enrollment")
+	_, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCanceled)
+	require.Error(t, err, "canceled is only ever sent to fleetd")
 	changed, err := ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted)
 	require.NoError(t, err)
 	require.False(t, changed, "a held host can't complete")
@@ -228,9 +230,6 @@ func testWindowsZeroTouchStatusTransitions(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	holdEndedAt := *zt.HoldEndedAt
 
-	changed, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCanceled)
-	require.NoError(t, err)
-	require.False(t, changed, "a host that's setting up holds nothing, so there's nothing to cancel")
 	changed, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted)
 	require.NoError(t, err)
 	require.True(t, changed)
@@ -243,17 +242,6 @@ func testWindowsZeroTouchStatusTransitions(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, fleet.WindowsZeroTouchCompleted, zt.Status)
 	require.Equal(t, holdEndedAt, *zt.HoldEndedAt, "the time the hold ended is kept")
-
-	canceledHost := newZeroTouchTestHost(t, ds, "zt-status-canceled")
-	holdZeroTouchTestHost(t, ds, canceledHost.ID)
-	changed, err = ds.SetWindowsZeroTouchHostStatus(ctx, canceledHost.ID, fleet.WindowsZeroTouchCanceled)
-	require.NoError(t, err)
-	require.True(t, changed)
-	zt, err = ds.GetWindowsZeroTouchHost(ctx, canceledHost.ID)
-	require.NoError(t, err)
-	require.Equal(t, fleet.WindowsZeroTouchCanceled, zt.Status)
-	require.NotNil(t, zt.HoldEndedAt)
-	require.Nil(t, zt.SignInToken)
 
 	require.NoError(t, ds.DeleteHost(ctx, host.ID))
 	_, err = ds.GetWindowsZeroTouchHost(ctx, host.ID)
@@ -498,11 +486,11 @@ func testWindowsZeroTouchSetupStartsWhenTheHoldEnds(t *testing.T, ds *Datastore)
 	require.True(t, ok)
 	require.True(t, enqueue(settingUp))
 
-	canceled, _ := newHeldHost("zt-setup-canceled")
-	ok, err = ds.SetWindowsZeroTouchHostStatus(ctx, canceled.ID, fleet.WindowsZeroTouchCanceled)
+	signedInLongAgo, signedInLongAgoToken := newHeldHost("zt-setup-signed-in-long-ago")
+	ok, _, err = ds.SignInWindowsZeroTouchHost(ctx, signedInLongAgo.ID, signedInLongAgoToken, acct.UUID)
 	require.NoError(t, err)
 	require.True(t, ok)
-	require.True(t, enqueue(canceled))
+	require.True(t, enqueue(signedInLongAgo))
 
 	// Once setup finished, or a day after the hold ended, the host is an old host like any other, so a fleetd reinstall doesn't run
 	// setup again.
@@ -511,10 +499,11 @@ func testWindowsZeroTouchSetupStartsWhenTheHoldEnds(t *testing.T, ds *Datastore)
 	require.True(t, ok)
 	require.False(t, enqueue(settingUp))
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(ctx, `UPDATE windows_zero_touch_hosts SET hold_ended_at = ? WHERE host_id = ?`, time.Now().Add(-25*time.Hour), canceled.ID)
+		_, err := q.ExecContext(ctx, `UPDATE windows_zero_touch_hosts SET hold_ended_at = ? WHERE host_id = ?`, time.Now().Add(-25*time.Hour),
+			signedInLongAgo.ID)
 		return err
 	})
-	require.False(t, enqueue(canceled))
+	require.False(t, enqueue(signedInLongAgo))
 }
 
 func testWindowsZeroTouchHoldAllowed(t *testing.T, ds *Datastore) {
