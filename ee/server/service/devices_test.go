@@ -12,6 +12,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/config"
 	authz_ctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis/redistest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -649,4 +650,24 @@ func TestHostNeedsBitLockerPINPrompt(t *testing.T) {
 			require.Equal(t, tc.wantStatusQueried, ds.GetMDMWindowsBitLockerStatusFuncInvoked, "bitlocker status queried")
 		})
 	}
+}
+
+func TestGetDeviceSetupExperienceStatusZeroTouch(t *testing.T) {
+	ds := new(mock.Store)
+	svc, _ := newTestServiceWithMock(t, ds)
+	ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hostUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error) {
+		return nil, nil
+	}
+	var readFromPrimary bool
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		readFromPrimary = ctxdb.IsPrimaryRequired(ctx)
+		return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchSettingUp}, nil
+	}
+
+	ctx := hostctx.NewContext(t.Context(), &fleet.Host{ID: 1, OsqueryHostID: new("host-uuid-1"), Platform: "windows"})
+	ctx = authz_ctx.NewContext(ctx, &authz_ctx.AuthorizationContext{})
+	status, err := svc.GetDeviceSetupExperienceStatus(ctx)
+	require.NoError(t, err)
+	require.Equal(t, fleet.WindowsZeroTouchSettingUp, status.ZeroTouchStatus)
+	require.True(t, readFromPrimary, "the sign-in that started setup may not be on a replica yet")
 }
