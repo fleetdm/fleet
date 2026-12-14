@@ -2016,6 +2016,70 @@ func TestUninstallScriptBinaryArtifactAppDirTargetExpands(t *testing.T) {
 	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Foo\$(id).app"`+"\n")
 }
 
+func TestUninstallScriptFailsWhenAppBundleRemains(t *testing.T) {
+	cask := &brewCask{
+		Artifacts: []*brewArtifact{
+			{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}},
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Foo.app/Contents/Applications/Foo Helper.app"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "$APPDIR/Foo Helper.app"}},
+			}},
+			{Uninstall: []*brewUninstall{{Delete: optjson.StringOr[[]string]{String: "/Library/Foo"}}}},
+		},
+	}
+	script := uninstallScriptForApp(inputApp{}, cask)
+	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Foo.app" || exit 1`+"\n")
+	// Binary links and uninstall deletes stay best-effort.
+	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Foo Helper.app"`+"\n")
+	require.Contains(t, script, "\nrm -rf '/Library/Foo'\n")
+
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove entries of a read-only directory")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+
+	dir := t.TempDir()
+	script = strings.Replace(script, `APPDIR="/Applications/"`, "APPDIR="+shellSingleQuote(dir+"/"), 1)
+	script = strings.ReplaceAll(script, "'/Library/Foo'", shellSingleQuote(filepath.Join(dir, "Foo")))
+	run := func() (int, string) {
+		out, err := exec.Command(bash, "-c", script).CombinedOutput()
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			return exitErr.ExitCode(), string(out)
+		}
+		require.NoError(t, err, string(out))
+		return 0, string(out)
+	}
+
+	// Not installed: rm -rf of a missing path succeeds.
+	code, out := run()
+	require.Zero(t, code, out)
+
+	// The bundle can't be removed: the script stops before the remaining steps.
+	contents := filepath.Join(dir, "Foo.app", "Contents")
+	require.NoError(t, os.MkdirAll(contents, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(contents, "Info.plist"), nil, 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "Foo"), 0o755))
+	require.NoError(t, os.Chmod(contents, 0o555))       //nolint:gosec // read-only so rm fails
+	t.Cleanup(func() { _ = os.Chmod(contents, 0o755) }) //nolint:gosec // let TempDir clean up
+	code, out = run()
+	require.Equal(t, 1, code, out)
+	require.DirExists(t, contents)
+	require.DirExists(t, filepath.Join(dir, "Foo"))
+
+	// Once the bundle can be removed, the script succeeds and carries on.
+	require.NoError(t, os.Chmod(contents, 0o755)) //nolint:gosec // writable again
+	code, out = run()
+	require.Zero(t, code, out)
+	require.NoDirExists(t, filepath.Join(dir, "Foo.app"))
+	require.NoDirExists(t, filepath.Join(dir, "Foo"))
+}
+
 // TestInstallScriptMkdirNotFooledByLeadingDash: a hostile target whose parent
 // directory starts with a dash must be treated as a pathname, not an option, so
 // the hardened branch adds `--`.
