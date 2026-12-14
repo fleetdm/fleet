@@ -12,13 +12,13 @@
 
 <a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">Set your AI policy</a>
 
-Yesterday's article covered what's installed: every AI app, extension, agent, and MCP server on your computers. That answers "what's out there?" It doesn't answer the questions that come next. Which of these tools do people rely on? Which models are doing the work? And what does the company actually allow?
+[Day 5](/articles/ai-tools-mcp-servers-and-risky-settings) covered what's installed: every AI app, extension, agent, and MCP server on your computers. That answers "what's out there?" It doesn't answer the questions that come next. Which of these tools do people rely on? Which models are doing the work? And what does the company actually allow?
 
 The second half of the AI governance dashboard answers those, and lets you write the policy in the same place.
 
 ## Installed isn't the same as used
 
-AI tools pile up fast. Dustin Davis, who leads client platform engineering at Pinterest, described his fleet at Fleet's Virtual Summit:
+AI tools pile up fast. Dustin Davis, senior manager of IT platform engineering at Pinterest, described his fleet at Fleet's Virtual Summit:
 
 <div purpose="attribution-quote">
 
@@ -26,7 +26,7 @@ AI tools pile up fast. Dustin Davis, who leads client platform engineering at Pi
 
 **Dustin Davis**
 
-Pinterest
+Senior Manager, IT Platform Engineering, Pinterest
 </div>
 
 <!-- Day 6 numbers and screenshots come from the Dec 7, 2026 snapshot of the AI governance dashboard (Workstations fleet), the same snapshot every other day uses. Agent usage needs fleetd 1.64.0 or later. Over-time charts are captured with All fleets selected, because the Dec 3 to 6 history recorded every computer as Unassigned and the Workstations view has gaps on those days. -->
@@ -54,7 +54,7 @@ Model and token counts matter for more than curiosity. Nick Fohs, senior manager
 
 **Nick Fohs**
 
-Reddit
+Senior Manager, Enterprise Security, Reddit
 </div>
 
 ## Company account or personal one
@@ -73,7 +73,7 @@ Agent usage leaves each computer as counts per day, agent, model, and sign-in ty
 
 The AI policy section turns what you see into a decision. Pick a posture for the whole company: "Visibility first," "Sanctioned tools," or "Strict." Then mark each product and each model as sanctioned, unreviewed, or restricted.
 
-Only people who can edit the dashboard can change these decisions, and every change is logged with who made it and when. John Marcante, CIO in residence at Deloitte and former global CIO of Vanguard, listed the questions every company should be able to answer:
+Only people who can edit the dashboard can change these decisions, and every change is logged with who made it and when. John Marcante, US CIO at Deloitte and former global CIO of Vanguard, listed the questions every company should be able to answer:
 
 <div purpose="attribution-quote">
 
@@ -81,7 +81,7 @@ Only people who can edit the dashboard can change these decisions, and every cha
 
 **John Marcante**
 
-CIO in residence, Deloitte
+US CIO, Deloitte
 </div>
 
 Jason Walton, VP of information security at Schrödinger, added the reason to decide early: "It's so much easier to never give something to somebody than take it away later."
@@ -94,13 +94,15 @@ A decision on a dashboard only matters if something enforces it. The "Enforce it
 
 Copy them as YAML, add them to your GitOps policies file, and automate a script or a ticket when one fails. The policy lives in code, gets reviewed in a pull request, and applies to every computer you manage.
 
+The dashboard is where the policy gets set. When someone asks a narrower question, such as "Which computers have Codex installed?" or "Which computers are failing the AI policy?", ask Fleet in Teams or Slack through [Fleet's MCP server](/guides/claude-in-slack-and-teams), or check the policy in Fleet.
+
 ## Decide once, enforce everywhere
 
 AI policy doesn't have to be a PDF nobody reads. When the data, the decision, and the enforcement sit together, the policy stays current because the people setting it can see what it's governing.
 
 ## See it live
 
-- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up AI governance and the other eight dashboards.
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up AI governance and the other eight dashboards, including the AI policy section. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow, but there the AI policy decisions and change log don't save.
 - **Get a demo:** [Talk to us](/contact) about governing AI tools across macOS, Windows, and Linux.
 
 *This is day 6 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: the computers that went quiet and the Macs stuck on bad Wi-Fi.*
