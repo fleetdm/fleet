@@ -21,6 +21,31 @@ function Get-GvcEntries {
     }
 }
 
+# The installer registers the SWVNIC virtual adapter driver as a kernel driver
+# service. Neither the NSIS uninstaller nor the 4.x MSI removes it, so the
+# service stays registered after the app is gone and a later install inherits it.
+function Remove-GvcDriverService {
+    $serviceName = 'SWVNIC'
+    $service = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName" -ErrorAction SilentlyContinue
+    if (-not $service) {
+        return
+    }
+
+    # Only remove the service when it drives the Global VPN Client's adapter, so a
+    # service another product registered under the same name is left alone.
+    $imagePath = ([string]$service.ImagePath).Trim()
+    $driverPath = (($imagePath.Trim('"') -replace '/', '\') -replace '^\\\?\?\\', '')
+    if ($driverPath -notmatch '(?i)\\drivers\\SWVNIC\.sys$') {
+        Write-Host "Leaving the $serviceName service in place: its ImagePath ($imagePath) is not the Global VPN Client driver."
+        return
+    }
+
+    & sc.exe stop $serviceName | Out-Null
+    # If the driver can't be unloaded now, delete still marks it for removal at the next restart.
+    & sc.exe delete $serviceName | Out-Null
+    Write-Host "sc.exe delete $serviceName exit code: $LASTEXITCODE"
+}
+
 function Invoke-Uninstaller {
     param([string]$FilePath, [string]$Arguments)
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -40,6 +65,8 @@ try {
     $entries = @(Get-GvcEntries)
     if ($entries.Count -eq 0) {
         Write-Host "Global VPN Client is not installed"
+        # The service outlives the app when an earlier uninstall left it, so remove it either way.
+        Remove-GvcDriverService
         Exit 0
     }
 
@@ -100,6 +127,9 @@ try {
         Write-Host "Global VPN Client is still registered after uninstall."
         Exit 1
     }
+
+    # The vendor uninstallers leave the virtual adapter's driver service behind.
+    Remove-GvcDriverService
 
     Exit 0
 
