@@ -2403,6 +2403,7 @@ type DeviceGlobalConfig struct {
 type DeviceGlobalMDMConfig struct {
 	EnabledAndConfigured             bool `json:"enabled_and_configured"`
 	RequireAllSoftware               bool `json:"macos_require_all_software"`
+	RequireAllSoftwareWindows        bool `json:"windows_require_all_software"`
 	OnlyAllowAppleBusinessEnrollment bool `json:"only_allow_apple_business_enrollment"`
 }
 

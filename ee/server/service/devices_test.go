@@ -650,3 +650,20 @@ func TestHostNeedsBitLockerPINPrompt(t *testing.T) {
 		})
 	}
 }
+
+func TestGetDeviceSetupExperienceStatusZeroTouch(t *testing.T) {
+	ds := new(mock.Store)
+	svc, _ := newTestServiceWithMock(t, ds)
+	ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hostUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error) {
+		return nil, nil
+	}
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchSettingUp}, nil
+	}
+
+	ctx := hostctx.NewContext(t.Context(), &fleet.Host{ID: 1, OsqueryHostID: new("host-uuid-1"), Platform: "windows"})
+	ctx = authz_ctx.NewContext(ctx, &authz_ctx.AuthorizationContext{})
+	status, err := svc.GetDeviceSetupExperienceStatus(ctx)
+	require.NoError(t, err)
+	require.Equal(t, fleet.WindowsZeroTouchSettingUp, status.ZeroTouchStatus)
+}

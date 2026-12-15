@@ -1214,6 +1214,8 @@ func TestResolvePolicySoftwareTitleID(t *testing.T) {
 	}
 	byAppStoreID := map[string]uint{
 		"com.example.app": 200,
+		"COM.EXAMPLE.APP": 201,
+		"9PLM9XGG6VKS":    202,
 	}
 	byHash := map[string]uint{
 		"abc123hash":     100, // same title as the URL entry
@@ -1321,6 +1323,20 @@ func TestResolvePolicySoftwareTitleID(t *testing.T) {
 				},
 			},
 			wantTitleID:     200,
+			wantInstallerID: nil,
+			wantResolved:    true,
+		},
+		{
+			name: "lowercase Store ID finds the uppercase server ID",
+			policy: &spec.GitOpsPolicySpec{
+				InstallSoftware: optjson.BoolOr[*spec.PolicyInstallSoftware]{
+					IsOther: true,
+					Other: &spec.PolicyInstallSoftware{
+						AppStoreID: "9plm9xgg6vks",
+					},
+				},
+			},
+			wantTitleID:     202,
 			wantInstallerID: nil,
 			wantResolved:    true,
 		},

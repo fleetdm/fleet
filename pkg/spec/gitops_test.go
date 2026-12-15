@@ -7699,7 +7699,7 @@ func TestMicrosoftStoreAppScripts(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, result.Software.AppStoreApps, 1)
 		app := result.Software.AppStoreApps[0]
-		assert.Equal(t, "9NBLGGH4NNS1", app.AppStoreID)
+		assert.Equal(t, "9nblggh4nns1", app.AppStoreID)
 		versions := app.ListVersions()
 		require.Len(t, versions, 1)
 		assert.Equal(t, filepath.Join(dir, "scripts/install.ps1"), versions[0].InstallScript.Path)
@@ -7707,6 +7707,16 @@ func TestMicrosoftStoreAppScripts(t *testing.T) {
 		assert.Equal(t, filepath.Join(dir, "queries/pre.yml"), versions[0].PreInstallQuery.Path)
 		assert.Equal(t, filepath.Join(dir, "scripts/post.ps1"), versions[0].PostInstallScript.Path)
 		assert.Equal(t, "token", result.FleetSecrets["FLEET_SECRET_STORE_TOKEN"])
+	})
+
+	t.Run("windows_id_keeps_its_casing_at_parse", func(t *testing.T) {
+		path, dir := setup(t, `    - app_store_id: "not_a_valid_app_lowercase"
+      platform: windows
+`, nil)
+		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+		require.Len(t, result.Software.AppStoreApps, 1)
+		assert.Equal(t, "not_a_valid_app_lowercase", result.Software.AppStoreApps[0].AppStoreID)
 	})
 
 	t.Run("versions_carry_their_own_scripts", func(t *testing.T) {
@@ -7748,7 +7758,7 @@ func TestMicrosoftStoreAppScripts(t *testing.T) {
 		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
 		require.NoError(t, err)
 		app := result.Software.AppStoreApps[0]
-		assert.Equal(t, "9NBLGGH4NNS1", app.AppStoreID)
+		assert.Equal(t, "9nblggh4nns1", app.AppStoreID)
 		assert.Equal(t, filepath.Join(dir, "scripts/install.ps1"), app.Versions[0].InstallScript.Path)
 		assert.Equal(t, filepath.Join(dir, "queries/pre.yml"), app.Versions[0].PreInstallQuery.Path)
 		assert.Equal(t, "token", result.FleetSecrets["FLEET_SECRET_STORE_TOKEN"])
@@ -7802,7 +7812,7 @@ policies:
 		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
 		require.NoError(t, err)
 		require.Len(t, result.Policies, 1)
-		assert.Equal(t, "9NBLGGH4NNS1", result.Policies[0].InstallSoftware.Other.AppStoreID)
+		assert.Equal(t, "9nblggh4nns1", result.Policies[0].InstallSoftware.Other.AppStoreID)
 	})
 
 	invalidCases := []struct {
@@ -7826,6 +7836,20 @@ policies:
         path: ./scripts/install.ps1
 `,
 			expected: []string{`Couldn't apply (app_store_id "1091189122"). install_script isn't supported for iOS apps, because scripts aren't supported on mobile.`},
+		},
+		{
+			name: "install_and_uninstall_script_on_tvos",
+			software: `    - app_store_id: "1091189122"
+      platform: tvos
+      install_script:
+        path: ./scripts/install.ps1
+      uninstall_script:
+        path: ./scripts/uninstall.ps1
+`,
+			expected: []string{
+				`Couldn't apply (app_store_id "1091189122"). install_script isn't supported for tvOS apps, because scripts aren't supported on Apple TV.`,
+				`Couldn't apply (app_store_id "1091189122"). uninstall_script isn't supported for tvOS apps, because scripts aren't supported on Apple TV.`,
+			},
 		},
 		{
 			name: "pre_install_query_on_ipados",
