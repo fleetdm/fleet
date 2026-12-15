@@ -14,7 +14,7 @@
 
 Most connectivity problems never reach IT. People blame the app, the video call, or the day, and move on. Meanwhile a laptop that hasn't checked in for three weeks is missing every update you've shipped since.
 
-Fleet already collects when each computer last checked in, and on Macs it can read the Wi-Fi conditions every 10 minutes. The Connectivity dashboard puts both in one place.
+Fleet already collects when each computer last checked in, and can read the Wi-Fi conditions. The Connectivity dashboard puts both in one place.
 
 ## The tickets nobody files
 
