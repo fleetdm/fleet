@@ -471,7 +471,7 @@ Follow the [steps above](#turn-on-windows-mdm) to turn on Windows MDM in Fleet.
 
 ### Step 2: Install Fleet's agent on the hosts
 
-> **Warning:** When a host leaves your current MDM solution, Windows uninstalls every app that solution installed as a line-of-business (MSI) app. If you deployed Fleet's agent (fleetd) this way, the host loses it a few minutes later, before it can enroll in Fleet. You'll need another remote access tool or help from the end user to reinstall it. Apps installed by the MDM solution's own agent, like Intune Win32 apps, stay installed.
+> **Warning:** When a host leaves your current MDM solution, Windows uninstalls every app that solution installed as a line-of-business (MSI) app. If you deployed Fleet's agent (fleetd) this way, the host loses it about 5 minutes later (during Fleet testing), before MDM is turned on. You'll need another remote access tool or help from the end user to reinstall it. Apps installed by the MDM solution's own agent, like Intune Win32 apps, stay installed.
 >
 > Before you turn on automatic migration:
 > - Run the report below on the hosts you plan to migrate.
