@@ -1,0 +1,1 @@
+* Changed the RSA key length for certificates deployed with certificate templates from 2048 to 4096 bits. Certificate authorities and Wi-Fi/VPN servers must support 4096-bit keys. Certificates already on the host keep their 2048-bit key until they're renewed.

@@ -151,14 +151,14 @@ class CertificateEnrollmentHandlerTest {
     @Test
     fun `handler uses custom key length and signature algorithm`() = runTest {
         val template = TestCertificateTemplateFactory.create(
-            keyLength = 4096,
+            keyLength = 3072,
             signatureAlgorithm = "SHA512withRSA",
         )
 
         handler.handleEnrollment(template, TestCertificateTemplateFactory.DEFAULT_SCEP_URL)
 
         // Verify config was used correctly
-        assertEquals(4096, mockScepClient.capturedConfig?.keyLength)
+        assertEquals(3072, mockScepClient.capturedConfig?.keyLength)
         assertEquals("SHA512withRSA", mockScepClient.capturedConfig?.signatureAlgorithm)
     }
 
@@ -187,7 +187,7 @@ class CertificateEnrollmentHandlerTest {
         handler.handleEnrollment(template, TestCertificateTemplateFactory.DEFAULT_SCEP_URL)
 
         // Verify defaults were used
-        assertEquals(2048, mockScepClient.capturedConfig?.keyLength)
+        assertEquals(4096, mockScepClient.capturedConfig?.keyLength)
         assertEquals("SHA256withRSA", mockScepClient.capturedConfig?.signatureAlgorithm)
     }
 
