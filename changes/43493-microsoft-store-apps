@@ -1,0 +1,4 @@
+- Added Microsoft Store apps for Windows hosts. Add an app by its Store ID in the UI, API, or GitOps, then install and uninstall it through fleetd, including from self-service, setup experience, and policy automations.
+- Microsoft Store app versions support custom install and uninstall scripts, a pre-install query, and a post-install script.
+- Fleet matches installed Microsoft Store apps to their software titles by package family name.
+- `fleetctl generate-gitops` now exports Microsoft Store apps.

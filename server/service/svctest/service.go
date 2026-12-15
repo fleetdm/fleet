@@ -245,6 +245,9 @@ func newTestServiceWithConfig(t *testing.T, ds fleet.Datastore, fleetConfig conf
 	if err != nil {
 		panic(err)
 	}
+	if len(opts) > 0 && opts[0].AIProviderClient != nil {
+		service.SetAIProviderClientForTests(svc, opts[0].AIProviderClient)
+	}
 	if lic.IsPremium() {
 		if softwareInstallStore == nil {
 			// default to file-based

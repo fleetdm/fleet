@@ -1,18 +1,9 @@
 $timeoutSeconds = 300  # 5 minute timeout
 
-function ShouldRemoveArcPackage {
-  param([Parameter(Mandatory=$true)]$pkg)
-  try {
-    $name = [string]$pkg.Name
-    $family = [string]$pkg.PackageFamilyName
-    $publisher = [string]$pkg.Publisher
-
-    if ($family -and ($family -like "TheBrowserCompany.Arc_*")) { return $true }
-    if ($name -and ($name -like "TheBrowserCompany.Arc")) { return $true }
-    if ($publisher -and ($publisher -like "*Browser Company*")) { return $true }
-  } catch {}
-  return $false
-}
+$packageFamilyName = 'TheBrowserCompany.Arc_ttt1ap7aakyb4'
+# Get-AppxProvisionedPackage objects have no PackageFamilyName. Their PackageName is
+# <Name>_<Version>_<Arch>_<ResourceId>_<PublisherId>, and a package name can't contain "_".
+$provisionedNameLike = $packageFamilyName -replace '_', '_*_'
 
 try {
 
@@ -22,9 +13,7 @@ try {
   Stop-Process -Name "Arc" -Force -ErrorAction SilentlyContinue
 
   $provisioned = Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object {
-    ($_.PackageFamilyName -and ($_.PackageFamilyName -like "TheBrowserCompany.Arc_*")) -or
-    ($_.DisplayName -and ($_.DisplayName -like "TheBrowserCompany.Arc")) -or
-    ($_.PackageName -and ($_.PackageName -like "TheBrowserCompany.Arc*"))
+    $_.PackageName -like $provisionedNameLike
   }
 
   foreach ($pkg in $provisioned) {
@@ -35,7 +24,7 @@ try {
   }
 
   $installed = Get-AppxPackage -AllUsers -PackageTypeFilter Main -ErrorAction SilentlyContinue | Where-Object {
-    ShouldRemoveArcPackage $_
+    $_.PackageFamilyName -eq $packageFamilyName
   }
 
   foreach ($app in $installed) {

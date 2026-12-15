@@ -119,11 +119,17 @@ type validationErrResp struct {
 
 func setOrbitEnrollment(t *testing.T, h *fleet.Host, ds fleet.Datastore) string {
 	orbitKey := uuid.New().String()
+	// Like fleetd: it reports the device's hardware UUID, and the osquery identifier it was set up with.
+	hardwareUUID := h.UUID
+	if hardwareUUID == "" {
+		hardwareUUID = *h.OsqueryHostID
+	}
 	_, err := ds.EnrollOrbit(
 		context.Background(),
 		fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{
-			HardwareUUID:   *h.OsqueryHostID,
-			HardwareSerial: h.HardwareSerial,
+			HardwareUUID:      hardwareUUID,
+			OsqueryIdentifier: *h.OsqueryHostID,
+			HardwareSerial:    h.HardwareSerial,
 		}),
 		fleet.WithEnrollOrbitNodeKey(orbitKey),
 		fleet.WithEnrollOrbitTeamID(h.TeamID),

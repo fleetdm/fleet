@@ -1090,11 +1090,15 @@ func (svc *Service) RequirePasswordReset(ctx context.Context, uid uint, require 
 	if user.SSOEnabled {
 		return nil, ctxerr.New(ctx, "password reset for single sign on user not allowed")
 	}
-	// Require reset on next login
-	user.AdminForcedPasswordReset = require
-	if err := svc.saveUser(ctx, user); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "saving user")
+	if user.APIOnly && require {
+		// API-only users can't log in to set a new password, so the flag would only lock them out. Clearing it stays allowed
+		// because POST /users/admin sets it by default.
+		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("id", "Can't require a password reset for API-only users"))
 	}
+	if err := svc.ds.SetUserAdminForcedPasswordReset(ctx, user.ID, require); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "setting admin forced password reset")
+	}
+	user.AdminForcedPasswordReset = require
 
 	if require {
 		// Clear all of the existing sessions

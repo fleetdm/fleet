@@ -10,12 +10,12 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
-import { IFormattedDataPoint } from "interfaces/charts";
+import { ILineChartPoint } from "interfaces/charts";
 
 const baseClass = "chart-card";
 
 interface ILineChartVizProps {
-  data: IFormattedDataPoint[];
+  data: ILineChartPoint[];
   selectedDays: number;
 }
 
@@ -35,8 +35,8 @@ const LineChartViz = ({
   data: allData,
   selectedDays,
 }: ILineChartVizProps): JSX.Element => {
-  // The caller requests an extra day so the last `selectedDays` local days
-  // are complete; drop the leading partial day(s).
+  // A request for sub-daily points asks for an extra day so the last
+  // `selectedDays` local days are complete; drop the leading partial day(s).
   const data = useMemo(() => {
     const days = Array.from(new Set(allData.map((p) => dayKey(p.timestamp))));
     if (days.length <= selectedDays) return allData;
@@ -59,7 +59,8 @@ const LineChartViz = ({
   const renderTooltip = useCallback((props: any) => {
     const { active, payload } = props;
     if (!active || !payload?.length) return null;
-    const point = payload[0].payload as IFormattedDataPoint;
+    const point = payload[0].payload as ILineChartPoint;
+    if (point.value === null) return null;
     return (
       <div className={`${baseClass}__tooltip`}>
         <div className={`${baseClass}__tooltip-label`}>{point.label}</div>
@@ -70,7 +71,12 @@ const LineChartViz = ({
     );
   }, []);
 
-  const tickInterval = Math.max(1, Math.floor(data.length / 6));
+  // A chart of a few days labels every point.
+  const tickInterval = Math.floor(data.length / 6);
+
+  // With days missing, the line between two points is not data, so the points
+  // that are get a mark.
+  const hasGaps = data.some((point) => point.value === null);
 
   return (
     <div className={`${baseClass}__line-chart`}>
@@ -121,7 +127,8 @@ const LineChartViz = ({
             strokeWidth={2}
             fill={LINE_COLOR}
             fillOpacity={0.08}
-            dot={false}
+            connectNulls
+            dot={hasGaps ? { r: 3, fill: LINE_COLOR, strokeWidth: 0 } : false}
             activeDot={{
               r: 5,
               fill: "var(--core-fleet-white)",
