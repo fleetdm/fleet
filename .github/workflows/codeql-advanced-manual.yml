@@ -19,6 +19,7 @@ jobs:
       contents: read
     outputs:
       matrix: ${{ steps.changes.outputs.matrix }}
+      scannable: ${{ steps.changes.outputs.scannable }}
     steps:
     # The diff below only needs commits and trees, so skip file contents: a full
     # checkout takes about 20 seconds and codeql-result waits on this job.
