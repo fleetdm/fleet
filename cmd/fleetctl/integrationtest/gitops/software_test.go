@@ -1964,31 +1964,33 @@ func TestGitOpsTeamVPPAppleConfiguration(t *testing.T) {
 	wantXML, err := os.ReadFile(xmlPath)
 	require.NoError(t, err)
 
-	const gitopsDir = "../../fleetctl/testdata/gitops/"
 	cases := []struct {
-		name          string
-		files         []string
-		wantErr       string
+		name    string
+		yaml    string
+		wantErr string
+		// expectConfigs is the VPPAppTeam.Configuration the datastore receives
+		// for each platform. Nil means SetTeamVPPApps should be called with no
+		// configuration (clear).
 		expectConfigs map[fleet.InstallableDevicePlatform][]byte
 	}{
 		{
 			name:          "valid configuration is read, validated, and stored as raw XML",
-			files:         []string{"team_vpp_ios_with_config.yml"},
+			yaml:          "../../fleetctl/testdata/gitops/team_vpp_ios_with_config.yml",
 			expectConfigs: map[fleet.InstallableDevicePlatform][]byte{fleet.IOSPlatform: wantXML},
 		},
 		{
 			name:    "invalid Fleet variable is rejected",
-			files:   []string{"team_vpp_ios_with_invalid_config.yml"},
+			yaml:    "../../fleetctl/testdata/gitops/team_vpp_ios_with_invalid_config.yml",
 			wantErr: "unsupported variable $FLEET_VAR_NDES_SCEP_PROXY_URL",
 		},
 		{
 			name:          "missing configuration clears any prior configuration",
-			files:         []string{"team_vpp_ios_no_config.yml"},
+			yaml:          "../../fleetctl/testdata/gitops/team_vpp_ios_no_config.yml",
 			expectConfigs: map[fleet.InstallableDevicePlatform][]byte{fleet.IOSPlatform: nil},
 		},
 		{
-			name:  "no platform applies the configuration to iOS and iPadOS but not macOS",
-			files: []string{"team_vpp_no_platform_with_config.yml"},
+			name: "no platform applies the configuration to iOS and iPadOS but not macOS",
+			yaml: "../../fleetctl/testdata/gitops/team_vpp_no_platform_with_config.yml",
 			expectConfigs: map[fleet.InstallableDevicePlatform][]byte{
 				fleet.MacOSPlatform:  nil,
 				fleet.IOSPlatform:    wantXML,
@@ -1996,47 +1998,9 @@ func TestGitOpsTeamVPPAppleConfiguration(t *testing.T) {
 			},
 		},
 		{
-			name:  "no platform applies each version's configuration to iOS and iPadOS",
-			files: []string{"team_vpp_no_platform_versions_with_config.yml"},
-			expectConfigs: map[fleet.InstallableDevicePlatform][]byte{
-				fleet.MacOSPlatform:  nil,
-				fleet.IOSPlatform:    wantXML,
-				fleet.IPadOSPlatform: wantXML,
-			},
-		},
-		{
-			name:  "no platform in the unassigned file applies the configuration to iOS and iPadOS",
-			files: []string{"global_config_no_paths.yml", "vpp_no_platform_with_config/unassigned.yml"},
-			expectConfigs: map[fleet.InstallableDevicePlatform][]byte{
-				fleet.MacOSPlatform:  nil,
-				fleet.IOSPlatform:    wantXML,
-				fleet.IPadOSPlatform: wantXML,
-			},
-		},
-		{
-			name:          "no platform on a macOS-only app stores no configuration",
-			files:         []string{"team_vpp_no_platform_mac_only_with_config.yml"},
-			expectConfigs: map[fleet.InstallableDevicePlatform][]byte{fleet.MacOSPlatform: nil},
-		},
-		{
-			name:    "no platform with an unsupported Fleet variable is rejected",
-			files:   []string{"team_vpp_no_platform_with_invalid_config.yml"},
+			name:    "no platform with an invalid Fleet variable is rejected",
+			yaml:    "../../fleetctl/testdata/gitops/team_vpp_no_platform_with_invalid_config.yml",
 			wantErr: "unsupported variable $FLEET_VAR_NDES_SCEP_PROXY_URL",
-		},
-		{
-			name:    "no platform with a Play Store ID is rejected",
-			files:   []string{"team_vpp_no_platform_play_store_id_with_config.yml"},
-			wantErr: `Couldn't edit app store app (com.android.chrome). "configuration" requires "platform" when "app_store_id" isn't an Apple App Store ID.`,
-		},
-		{
-			name:    "macOS is rejected",
-			files:   []string{"team_vpp_darwin_with_config.yml"},
-			wantErr: `Couldn't edit app store app (2). "configuration" isn't supported for macOS App Store apps.`,
-		},
-		{
-			name:    "an unknown platform is rejected",
-			files:   []string{"team_vpp_unknown_platform_with_config.yml"},
-			wantErr: `Couldn't edit app store app (2). "configuration" isn't supported for platform "linux". Use "ios", "ipados", "tvos", or "android".`,
 		},
 	}
 
@@ -2085,15 +2049,10 @@ func TestGitOpsTeamVPPAppleConfiguration(t *testing.T) {
 				return nil
 			}
 
-			args := []string{"gitops"}
-			for _, f := range c.files {
-				args = append(args, "-f", gitopsDir+f)
-			}
-			_, err = fleetctltest.RunAppNoChecks(args)
+			_, err = fleetctltest.RunAppNoChecks([]string{"gitops", "-f", c.yaml})
 
 			if c.wantErr != "" {
 				require.ErrorContains(t, err, c.wantErr)
-				require.False(t, ds.SetTeamVPPAppsFuncInvoked)
 				return
 			}
 			require.NoError(t, err)

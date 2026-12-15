@@ -244,6 +244,8 @@ func (svc *Service) resolveAppStoreAppToken(ctx context.Context, teamID, vppToke
 	return tok, nil
 }
 
+var isAdamID = regexp.MustCompile(`^[0-9]+$`)
+
 // The payload checks below need no team context, so BatchAssociateVPPApps and
 // the dry run for a not-yet-created team share them. A check that needs the
 // team (its config, labels, categories, or token) stays in BatchAssociateVPPApps.
@@ -421,7 +423,7 @@ func vppBatchPayloadPlatforms(payload fleet.VPPBatchPayload) []fleet.Installable
 	switch {
 	case payload.Platform != "":
 		return []fleet.InstallableDevicePlatform{payload.Platform}
-	case fleet.IsAppleAppStoreID(payload.AppStoreID):
+	case isAdamID.MatchString(payload.AppStoreID):
 		platforms := []fleet.InstallableDevicePlatform{fleet.MacOSPlatform, fleet.IOSPlatform, fleet.IPadOSPlatform}
 		// This fan-out is speculative, so tvOS is only a candidate when the requested configuration is one tvOS can
 		// honor. Self-service is not: including it would reject the whole request over a platform the caller never
@@ -780,7 +782,7 @@ func (svc *Service) BatchAssociateVPPApps(ctx context.Context, teamName string, 
 
 		payload.VersionName = strings.TrimSpace(payload.VersionName)
 
-		if payload.Platform == "" && fleet.IsAppleAppStoreID(payload.AppStoreID) {
+		if payload.Platform == "" && isAdamID.MatchString(payload.AppStoreID) {
 			// add all possible Apple platforms, we'll remove the ones that this app doesn't support later
 			for _, p := range vppBatchPayloadPlatforms(payload) {
 				expandedPlatforms[fleet.VPPAppID{AdamID: payload.AppStoreID, Platform: p}] = struct{}{}
