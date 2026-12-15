@@ -679,6 +679,13 @@ func MakeDecoder(
 	}
 
 	return func(ctx context.Context, r *http.Request) (interface{}, error) {
+		// go-kit builds ctx up via RequestFuncs (auth, logging) but passes the
+		// original request alongside it, so r.Context() is otherwise the raw
+		// request context. Align them so downstream decoder helpers that only
+		// receive r (e.g. hostListOptionsFromRequest) can read the enriched ctx
+		// via r.Context().
+		r = r.WithContext(ctx)
+
 		scanRemovedNames := !SkipsRemovedNamesScan(r.URL.Path)
 		if scanRemovedNames && r.URL.RawQuery != "" {
 			if err := RejectRemovedQueryParams(r.URL.Query(), t); err != nil {

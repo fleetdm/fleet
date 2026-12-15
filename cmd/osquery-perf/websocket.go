@@ -160,6 +160,9 @@ func (w *wsTransport) readLoop(conn *websocket.Conn) {
 				default:
 				}
 			}
+		case fleet.AgentWSMessageTypeDesktop:
+			w.agent.stats.IncrementWebSocketNotifications()
+			w.agent.desktopGeneration.Add(1)
 		}
 	}
 }
@@ -259,6 +262,11 @@ func (a *agent) syncWSTransport(directive *fleet.OrbitWebSocketTransportConfig) 
 		osqueryConfigPollInterval = int64(*directive.OsqueryConfigPollInterval)
 	}
 	a.osqueryConfigPollInterval.Store(osqueryConfigPollInterval)
+	var desktopPollInterval int64
+	if enabled && directive.DesktopPollInterval != nil {
+		desktopPollInterval = int64(*directive.DesktopPollInterval)
+	}
+	a.desktopPollInterval.Store(desktopPollInterval)
 	a.wsMu.Lock()
 	defer a.wsMu.Unlock()
 	switch {
@@ -286,6 +294,15 @@ func (a *agent) wsPollTick() bool {
 		ws.trigger()
 	}
 	return true
+}
+
+// wsConnected reports whether the WebSocket transport is running and
+// connected.
+func (a *agent) wsConnected() bool {
+	a.wsMu.Lock()
+	ws := a.ws
+	a.wsMu.Unlock()
+	return ws != nil && ws.connected.Load()
 }
 
 // wsTransportActive reports whether the WebSocket transport is running.

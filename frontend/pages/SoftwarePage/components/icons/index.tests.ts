@@ -5,6 +5,8 @@ import GoBinary from "./GoBinary";
 import Package from "./Package";
 import AdobeCreativeCloud from "./png/AdobeCreativeCloud.png";
 import CodexApp from "./png/CodexApp.png";
+import KensingtonKonnect from "./png/KensingtonKonnect.png";
+import StylusLabsWrite from "./png/StylusLabsWrite.png";
 import Zoom from "./Zoom";
 
 import { getMatchedSoftwareIcon } from "./index";
@@ -92,6 +94,24 @@ describe("getMatchedSoftwareIcon", () => {
       expect(
         getMatchedSoftwareIcon({ name: "Zoom (ARM64)", source: "programs" })
       ).toBe(Zoom);
+    });
+
+    it("matches Stylus Labs Write by its Windows inventory name only", () => {
+      expect(
+        getMatchedSoftwareIcon({ name: "Write", source: "programs" })
+      ).toBe(StylusLabsWrite);
+      expect(
+        getMatchedSoftwareIcon({ name: "write", source: "npm_packages" })
+      ).not.toBe(StylusLabsWrite);
+    });
+
+    it("matches Kensington Konnect's trademarked DisplayName", () => {
+      expect(
+        getMatchedSoftwareIcon({
+          name: "Kensington Konnect™ (Keyboards)",
+          source: "programs",
+        })
+      ).toBe(KensingtonKonnect);
     });
 
     it("falls back to the source icon when the name matches nothing", () => {

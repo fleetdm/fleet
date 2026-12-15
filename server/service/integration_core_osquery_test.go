@@ -527,11 +527,11 @@ func (s *integrationTestSuite) TestDirectIngestScheduledQueryStats() {
 
 	appConfig, err := s.ds.AppConfig(context.Background())
 	require.NoError(t, err)
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{
 		App: config.AppConfig{
 			EnableScheduledQueryStats: true,
 		},
-	}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	}, appConfig, &appConfig.Features, nil)
 	err = detailQueries["scheduled_query_stats"].DirectIngestFunc(
 		context.Background(),
 		slog.New(slog.DiscardHandler),

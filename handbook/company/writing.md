@@ -11,6 +11,7 @@ Writing using the principles on this page ensures that content on fleetdm.com, t
 - "Always list the most important thing first. (When you write something like a list of bullets, or sentences on a page.)" —[@sytses](https://gitlab.com/sytses) (paraphrased)
 - "Remove outdated content so your writing is trustworthy, and write simply so it is outsider friendly." —[Fleet values | Openness](https://fleetdm.com/handbook/company#openness)
 - "You can always go back and find it in the revision history if it really matters." —[@sytses](https://gitlab.com/sytses) (paraphrased)
+- Content production principles: 🍿 entertaining and brave, ⚡ zag (different), 👞 fair and helpful.
 
 
 ## Contributing to the handbook
@@ -61,7 +62,7 @@ We use `<meta>` tags in Markdown articles to set metadata information about the 
             - `security` - For security-related articles. Articles in this category are available at [fleetdm.com/securing](/securing)
             - `engineering` - For engineering-related articles. Articles in this category are available at [fleetdm.com/engineering](/engineering)
             - `case study` - Articles about how/why Fleet is being used by our customers. Articles in this category are available at [fleetdm.com/customers](/customers)
-            - `announcements` - News and announcements about new features and changes to Fleet. Articles in this category are available at [fleeetdm.com/announcements](/announcements)
+            - `announcements` - News and announcements about new features and changes to Fleet. Articles in this category are available at [fleetdm.com/announcements](/announcements)
             - `guides` - Non-reference documentation and how-to guides. Articles in this category are available at [fleetdm.com/guides](/guides)
             - `podcasts` - Episodes of Fleet's podcast. Articles in this category are available at [fleetdm.com/podcasts](/podcasts)
             - `comparison` - Articles that present a comparison between Fleet and a competing product. Articles in this category are only visible in the list of all articles at [fleetdm.com/blog](/blog)

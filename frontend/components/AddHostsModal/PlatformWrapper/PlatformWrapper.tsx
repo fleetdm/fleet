@@ -492,7 +492,7 @@ const PlatformWrapper = ({
               id="workstation-host"
               checked={hostType === "workstation"}
               value="workstation"
-              name="host-typ"
+              name="host-type"
               onChange={() => setHostType("workstation")}
             />
             <Radio

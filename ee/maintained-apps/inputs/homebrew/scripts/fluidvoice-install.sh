@@ -219,12 +219,12 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.FluidApp.app' || exit 1
 rm -rf "$APPDIR/.FluidVoice.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/FluidVoice.app" "$APPDIR/.FluidVoice.app.fleet-new"; then
 	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
 	exit 1
 fi
+quit_and_track_application 'com.FluidApp.app' || { rm -rf "$APPDIR/.FluidVoice.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/FluidVoice.app" ] && ! mv "$APPDIR/FluidVoice.app" "$TMPDIR/FluidVoice.app.bkp"; then
 	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
 	exit 1

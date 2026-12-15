@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.53.292",
+      "version": "4.53.304",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Slack' AND publisher = 'Slack Technologies Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Slack' AND publisher = 'Slack Technologies Inc.' AND version_compare(version, '4.53.292') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Slack' AND publisher = 'Slack Technologies Inc.' AND version_compare(version, '4.53.304') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'slack.exe');"
       },
-      "installer_url": "https://downloads.slack-edge.com/desktop-releases/windows/x64/4.53.292/Slack.msix",
+      "installer_url": "https://downloads.slack-edge.com/desktop-releases/windows/x64/4.53.304/Slack.msix",
       "install_script_ref": "3c56192e",
       "uninstall_script_ref": "3355bf0b",
-      "sha256": "2117423cdc840d9e842aaa85e253366892d817332e7b4a7249df6af693d11ee6",
+      "sha256": "e27c40ccf68fa779bd8acc76b59ee791a71ec20252725e24d3254343fda59446",
       "default_categories": [
         "Communication"
       ]

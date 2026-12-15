@@ -9,6 +9,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -27,8 +28,8 @@ func newChallenge(ctx context.Context, exec sqlx.ExecerContext, scope fleet.Chal
 		return "", err
 	}
 	challenge := base64.URLEncoding.EncodeToString(key)
-	_, err = exec.ExecContext(ctx, `INSERT INTO challenges (challenge, host_uuid, profile_uuid, ca_name) VALUES (?, ?, ?, ?)`,
-		challenge, scope.HostUUID, scope.ProfileUUID, scope.CAName)
+	_, err = exec.ExecContext(ctx, `INSERT INTO challenges (challenge_hash, host_uuid, profile_uuid, ca_name) VALUES (?, ?, ?, ?)`,
+		fleetcrypto.HashToken(challenge), scope.HostUUID, scope.ProfileUUID, scope.CAName)
 	if err != nil {
 		return "", err
 	}
@@ -47,6 +48,7 @@ func (ds *Datastore) ConsumeChallenge(ctx context.Context, challenge string, sco
 		// Also keeps rows written without a scope from ever matching.
 		return ctxerr.Wrap(ctx, sql.ErrNoRows, "consume challenge called without a host and profile")
 	}
+	challengeHash := fleetcrypto.HashToken(challenge)
 	// use transaction to ensure atomicity of the challenge check and deletion
 	var valid bool
 	// msg will hold the reason for invalidation if applicable because any transaction err means
@@ -55,8 +57,8 @@ func (ds *Datastore) ConsumeChallenge(ctx context.Context, challenge string, sco
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		// check if matching challenge exists and retrieve its creation time
 		var createdAt time.Time
-		const selectStmt = `SELECT created_at FROM challenges WHERE challenge = ? AND host_uuid = ? AND profile_uuid = ? AND ca_name = ?`
-		if err := sqlx.GetContext(ctx, tx, &createdAt, selectStmt, challenge, scope.HostUUID, scope.ProfileUUID, scope.CAName); err != nil {
+		const selectStmt = `SELECT created_at FROM challenges WHERE challenge_hash = ? AND host_uuid = ? AND profile_uuid = ? AND ca_name = ?`
+		if err := sqlx.GetContext(ctx, tx, &createdAt, selectStmt, challengeHash, scope.HostUUID, scope.ProfileUUID, scope.CAName); err != nil {
 			if err == sql.ErrNoRows {
 				// invalid, challenge not found
 				msg = "challenge not found"
@@ -66,7 +68,7 @@ func (ds *Datastore) ConsumeChallenge(ctx context.Context, challenge string, sco
 			return ctxerr.Wrap(ctx, err, "get challenge")
 		}
 		// delete challenge regardless of validity
-		r, err := tx.ExecContext(ctx, `DELETE FROM challenges WHERE challenge = ?`, challenge)
+		r, err := tx.ExecContext(ctx, `DELETE FROM challenges WHERE challenge_hash = ?`, challengeHash)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "delete challenge")
 		}

@@ -72,6 +72,7 @@ module.exports.policies = {
   'vpp-proxy/*': true,
   'deliver-application-submission': true,
   'landing-pages/*': true,
+  'hardware/*': true,
   'deliver-gitops-workshop-request': true,
   'view-workshops': true,
   'view-deployment': true,

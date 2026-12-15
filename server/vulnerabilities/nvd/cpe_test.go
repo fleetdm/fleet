@@ -2154,6 +2154,30 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 		},
 		{
 			software: fleet.Software{
+				Name:    "@anthropic-ai/claude-code",
+				Source:  "npm_packages",
+				Version: "1.0.61",
+			},
+			cpe: "cpe:2.3:a:anthropic:claude_code:1.0.61:*:*:*:*:node.js:*:*",
+		},
+		{
+			software: fleet.Software{
+				Name:    "claude-code",
+				Source:  "homebrew_packages",
+				Version: "2.0.0",
+			},
+			cpe: "cpe:2.3:a:anthropic:claude_code:2.0.0:*:*:*:*:macos:*:*",
+		},
+		{
+			software: fleet.Software{
+				Name:    "cline",
+				Source:  "npm_packages",
+				Version: "3.0.29",
+			},
+			cpe: "cpe:2.3:a:cline:cline:3.0.29:*:*:*:*:node.js:*:*",
+		},
+		{
+			software: fleet.Software{
 				Name:             "iTerm2",
 				Source:           "apps",
 				Version:          "3.5.14",
@@ -2181,6 +2205,22 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 		{
 			software: fleet.Software{
 				Name:    "Firefox ESR.app",
+				Source:  "apps",
+				Version: "128.14.0",
+			},
+			cpe: "cpe:2.3:a:mozilla:firefox:128.14.0:*:*:*:esr:macos:*:*",
+		},
+		{
+			software: fleet.Software{
+				Name:    "Firefox",
+				Source:  "apps",
+				Version: "137.0.2",
+			},
+			cpe: "cpe:2.3:a:mozilla:firefox:137.0.2:*:*:*:*:macos:*:*",
+		},
+		{
+			software: fleet.Software{
+				Name:    "Firefox ESR",
 				Source:  "apps",
 				Version: "128.14.0",
 			},

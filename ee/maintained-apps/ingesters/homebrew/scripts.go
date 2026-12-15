@@ -53,10 +53,6 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 		switch {
 		case len(artifact.App) > 0:
 			sb.Write("# copy to the applications folder")
-			// Quit the app before installing if it's running, and track state for relaunch.
-			// Stop if it won't quit: fleetd deletes $TMPDIR after the install, which
-			// would take the moved-aside bundle the app is still running from.
-			sb.Writef("quit_and_track_application '%s' || exit 1", app.UniqueIdentifier)
 			// The app is installed under the bundle's basename, so a nested
 			// artifact path is not where the app ends up.
 			var appBases []string
@@ -82,18 +78,34 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 if ! cp -R "$TMPDIR/%[1]s" "$APPDIR/.%[2]s.fleet-new"; then
 	rm -rf "$APPDIR/.%[2]s.fleet-new"
 	exit 1
-fi
-if [ -d "$APPDIR/%[2]s" ] && ! mv "$APPDIR/%[2]s" "$TMPDIR/%[2]s.bkp"; then
-	rm -rf "$APPDIR/.%[2]s.fleet-new"
+fi`, appPath, appBase)
+			}
+			staged := make([]string, 0, len(appBases))
+			for _, appBase := range appBases {
+				staged = append(staged, `"$APPDIR/.`+appBase+`.fleet-new"`)
+			}
+			removeStaged := "rm -rf " + strings.Join(staged, " ")
+			// Quit only once the copy is done, so the old app can't be reopened
+			// during a long copy, and track state for relaunch. Stop if it won't
+			// quit: fleetd deletes $TMPDIR after the install, which would take the
+			// moved-aside bundle the app is still running from.
+			if len(appBases) > 0 {
+				sb.Writef("quit_and_track_application '%s' || { %s; exit 1; }", app.UniqueIdentifier, removeStaged)
+			} else {
+				sb.Writef("quit_and_track_application '%s' || exit 1", app.UniqueIdentifier)
+			}
+			for _, appBase := range appBases {
+				sb.Writef(`if [ -d "$APPDIR/%[1]s" ] && ! mv "$APPDIR/%[1]s" "$TMPDIR/%[1]s.bkp"; then
+	%[2]s
 	exit 1
 fi
-if ! mv "$APPDIR/.%[2]s.fleet-new" "$APPDIR/%[2]s"; then
-	rm -rf "$APPDIR/.%[2]s.fleet-new"
-	if [ -d "$TMPDIR/%[2]s.bkp" ]; then
-		mv "$TMPDIR/%[2]s.bkp" "$APPDIR/%[2]s"
+if ! mv "$APPDIR/.%[1]s.fleet-new" "$APPDIR/%[1]s"; then
+	%[2]s
+	if [ -d "$TMPDIR/%[1]s.bkp" ]; then
+		mv "$TMPDIR/%[1]s.bkp" "$APPDIR/%[1]s"
 	fi
 	exit 1
-fi`, appPath, appBase)
+fi`, appBase, removeStaged)
 			}
 			// Relaunch the app if it was running before installation. Open it by
 			// path when the cask installs a single app; with several, which one has

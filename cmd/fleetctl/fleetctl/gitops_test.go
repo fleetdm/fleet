@@ -205,6 +205,58 @@ org_settings:
 	assert.Empty(t, enrolledSecrets)
 }
 
+func TestGitOpsGlobalYaraRules(t *testing.T) {
+	_, ds := testing_utils.RunServerWithMockedDS(t)
+
+	setupEmptyGitOpsMocks(ds)
+
+	var savedAppConfig *fleet.AppConfig
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{}, nil
+	}
+	ds.SaveAppConfigFunc = func(ctx context.Context, config *fleet.AppConfig) error {
+		savedAppConfig = config
+		return nil
+	}
+	ds.ApplyEnrollSecretsFunc = func(ctx context.Context, teamID *uint, secrets []*fleet.EnrollSecret) error {
+		return nil
+	}
+	var appliedRules []fleet.YaraRule
+	ds.ApplyYaraRulesFunc = func(ctx context.Context, rules []fleet.YaraRule) error {
+		appliedRules = rules
+		return nil
+	}
+
+	const ruleContents = "rule test { condition: true }"
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "rule1.yar"), []byte(ruleContents), 0o600))
+	defaultFile := filepath.Join(dir, "default.yml")
+	require.NoError(t, os.WriteFile(defaultFile, []byte(`
+controls:
+queries:
+policies:
+agent_options:
+org_settings:
+  server_settings:
+    server_url: https://fleet.example.com
+  org_info:
+    contact_url: https://example.com/contact
+    org_name: GitOps Test
+  secrets:
+  yara_rules:
+    - path: ./rule1.yar
+`), 0o600))
+
+	_ = runAppForTest(t, []string{"gitops", "-f", defaultFile, "--dry-run"})
+	assert.Nil(t, savedAppConfig)
+
+	_ = runAppForTest(t, []string{"gitops", "-f", defaultFile})
+	want := []fleet.YaraRule{{Name: "rule1.yar", Contents: ruleContents}}
+	require.NotNil(t, savedAppConfig)
+	assert.Equal(t, want, savedAppConfig.YaraRules)
+	assert.Equal(t, want, appliedRules)
+}
+
 func TestGitOpsGlobalGoogleWorkspaceRequiresPremium(t *testing.T) {
 	// Cannot run t.Parallel() because it sets environment variables.
 
@@ -6840,7 +6892,7 @@ func TestGitOpsWarnsOnDeletedWindowsProfiles(t *testing.T) {
 				listedTeamID *uint
 			)
 			ds.ListMDMConfigProfilesFunc = func(
-				ctx context.Context, teamID *uint, opt fleet.ListOptions,
+				ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions,
 			) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 				mu.Lock()
 				listedTeamID = teamID
@@ -6939,7 +6991,7 @@ func TestGitOpsWarnsOnDeletedWindowsProfilesFreeTier(t *testing.T) {
 		return &fleet.AppConfig{MDM: fleet.MDM{WindowsEnabledAndConfigured: true}}, nil
 	}
 	ds.ListMDMConfigProfilesFunc = func(
-		ctx context.Context, teamID *uint, opt fleet.ListOptions,
+		ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions,
 	) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 		return []*fleet.MDMConfigProfilePayload{{ProfileUUID: "wgone", Name: "gone", Platform: "windows"}}, &fleet.PaginationMetadata{}, nil
 	}
@@ -10392,7 +10444,7 @@ func TestGitOpsPolicyResendConfigurationProfile(t *testing.T) {
 	ds, _, _ := testing_utils.SetupFullGitOpsPremiumServer(t)
 
 	ds.ListMDMConfigProfilesFunc = func(
-		ctx context.Context, teamID *uint, opt fleet.ListOptions,
+		ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions,
 	) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 		return []*fleet.MDMConfigProfilePayload{
 			{ProfileUUID: macProfileUUID, TeamID: teamID, Name: macProfileName, Platform: "darwin"},

@@ -193,11 +193,11 @@ relaunch_application() {
 unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 # copy to the applications folder
 rm -rf "$APPDIR/.Claude.app.fleet-new" || exit 1
-quit_and_track_application 'com.anthropic.claudefordesktop' || exit 1
 if ! cp -R "$TMPDIR/Claude.app" "$APPDIR/.Claude.app.fleet-new"; then
 	rm -rf "$APPDIR/.Claude.app.fleet-new"
 	exit 1
 fi
+quit_and_track_application 'com.anthropic.claudefordesktop' || { rm -rf "$APPDIR/.Claude.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/Claude.app" ] && ! mv "$APPDIR/Claude.app" "$TMPDIR/Claude.app.bkp"; then
 	rm -rf "$APPDIR/.Claude.app.fleet-new"
 	exit 1
