@@ -76,6 +76,11 @@ if ($exitCode -eq 0) {
     if ($stillInstalled) {
         Write-Host "Could not confirm '$softwareName' was removed."
         $exitCode = 1
+    } elseif (Test-Path -LiteralPath $installDir) {
+        # The uninstaller deletes its entry even when a locked file kept it from
+        # removing the install directory, and it runs that removal first.
+        Write-Host "'$softwareName' was unregistered, but files remain in $installDir."
+        $exitCode = 1
     } else {
         Write-Host "'$softwareName' was removed."
     }
