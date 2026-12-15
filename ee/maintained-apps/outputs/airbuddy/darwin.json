@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.1",
+      "version": "3.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'codes.rambo.AirBuddy';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'codes.rambo.AirBuddy' AND version_compare(bundle_short_version, '3.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'codes.rambo.AirBuddy' AND version_compare(bundle_short_version, '3.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'codes.rambo.AirBuddy' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://su.airbuddy.app/lleMaylxgd/AirBuddy_v3.1-1055.dmg",
+      "installer_url": "https://su.airbuddy.app/lleMaylxgd/AirBuddy_v3.2-1133.dmg",
       "install_script_ref": "0bc3245f",
       "uninstall_script_ref": "631da927",
-      "sha256": "4e12c51b3793310026062a1c1057b85cf9f21a2bf8b5e3e6d6bb7a28fa4c7cec",
+      "sha256": "5f92c86311af475189844c03e4d5a4f7bbcf93cb3b15dafbc7eaa94919f7fabb",
       "default_categories": [
         "Productivity"
       ]
