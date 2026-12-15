@@ -1,0 +1,1 @@
+- Fixed Homebrew `openvpn` being matched to the CPE of the Aviatrix VPN Client, which reported a false positive vulnerability (CVE-2020-27569) and missed vulnerabilities in OpenVPN itself.

@@ -176,6 +176,7 @@ type MDMAppleABMAssignmentInfo struct {
 	MacOSTeam        string `json:"macos_fleet"`
 	IOSTeam          string `json:"ios_fleet"`
 	IpadOSTeam       string `json:"ipados_fleet"`
+	TvOSTeam         string `json:"tvos_fleet"`
 	BYODTeam         string `json:"byod_fleet"`
 }
 
@@ -192,7 +193,7 @@ func (m *MDMAppleABMAssignmentInfo) RenameTeam(oldName, newName string) bool {
 		return false
 	}
 	var renamed bool
-	for _, f := range []*string{&m.MacOSTeam, &m.IOSTeam, &m.IpadOSTeam, &m.BYODTeam} {
+	for _, f := range []*string{&m.MacOSTeam, &m.IOSTeam, &m.IpadOSTeam, &m.TvOSTeam, &m.BYODTeam} {
 		if *f == oldName {
 			*f, renamed = newName, true
 		}
@@ -254,6 +255,8 @@ type MDM struct {
 	IOSUpdates AppleOSUpdateSettings `json:"ios_updates"`
 	// IPadOSUpdates defines the OS update settings for iPadOS devices.
 	IPadOSUpdates AppleOSUpdateSettings `json:"ipados_updates"`
+	// TvOSUpdates defines the OS update settings for tvOS devices.
+	TvOSUpdates AppleOSUpdateSettings `json:"tvos_updates"`
 	// WindowsUpdates defines the OS update settings for Windows devices.
 	WindowsUpdates WindowsUpdates `json:"windows_updates"`
 
@@ -272,6 +275,9 @@ type MDM struct {
 	// (BYOD) enrollment are blocked. When combined with AppleRequireHardwareAttestation,
 	// new SCEP issuance is also blocked so only ACME-attested devices can enroll or renew.
 	OnlyAllowAppleBusinessEnrollment bool `json:"only_allow_apple_business_enrollment"`
+	// OnlyAllowAndroidZeroTouchEnrollment blocks Android QR code (fully managed) and work profile
+	// enrollment, so only devices provisioned with the zero-touch token can enroll.
+	OnlyAllowAndroidZeroTouchEnrollment bool `json:"only_allow_android_zero_touch_enrollment"`
 	// EnableProfileValidation turns on schema validation of admin-uploaded
 	// configuration profiles. Defaults to true.
 	EnableProfileValidation bool `json:"enable_profile_validation"`
@@ -296,6 +302,8 @@ type MDM struct {
 	// with the similarly named macOS-specific fields.
 	WindowsEnabledAndConfigured bool `json:"windows_mdm_enabled" removedkey:"windows_enabled_and_configured" renamescope:"mdm"`
 
+	// Deprecated: use the per-platform MacOSSettings, WindowsSettings and LinuxSettings fields. Kept for API/GitOps
+	// compatibility only (writes fan out to every platform, reads report the AND of the four); removal: #61720.
 	EnableDiskEncryption optjson.Bool `json:"enable_disk_encryption"`
 
 	HostNameTemplate optjson.String `json:"name_template"`
@@ -1134,6 +1142,9 @@ type AppConfig struct {
 	// Note: In API responses, this is combined with Microsoft Entra settings from the database.
 	ConditionalAccess *ConditionalAccessSettings `json:"conditional_access,omitempty"`
 
+	// AIProvider is the customer's own AI provider for Fleet's generative AI features.
+	AIProvider AIProviderSettings `json:"ai_provider"`
+
 	// when true, strictDecoding causes the UnmarshalJSON method to return an
 	// error if there are unknown fields in the raw JSON.
 	strictDecoding bool
@@ -1172,6 +1183,10 @@ func (c *AppConfig) Obfuscate() {
 	// secret), so the API never leaks it but still signals it's set.
 	if c.MDM.AppleAccountProvisioning.Configured() || c.MDM.AppleAccountProvisioning.OAuthIdPClientSecret.Value != "" {
 		c.MDM.AppleAccountProvisioning.OAuthIdPClientSecret = optjson.SetString(MaskedPassword)
+	}
+	// The AI provider's API key lives in mdm_config_assets too, and a provider is only saved with a key.
+	if c.AIProvider.Configured() {
+		c.AIProvider.APIKey = MaskedPassword
 	}
 	// // TODO(hca): confirm that we're properly masking credentials in the new endpoints
 	// if c.Integrations.NDESSCEPProxy.Valid {
@@ -1736,6 +1751,7 @@ type Features struct {
 	EnableSoftwareInventory bool                   `json:"enable_software_inventory"`
 	AdditionalQueries       *json.RawMessage       `json:"additional_queries,omitempty"` //nolint:apiparamcheck // osquery host-details queries
 	HistoricalData          HistoricalDataSettings `json:"historical_data"`
+	_                       struct{}               `json:"-" removedkey:"detail_query_overrides" renamescope:"features,host_settings"`
 
 	// VulnerabilityExposureHistoricalReporting holds the GitOps-managed default
 	// filter state for the Vulnerability exposure dashboard chart. It is a

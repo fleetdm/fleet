@@ -1,0 +1,12 @@
+{
+  "name": "Microsoft Copilot",
+  "slug": "microsoft-copilot/windows",
+  "package_identifier": "Microsoft.Copilot",
+  "unique_identifier": "Copilot",
+  "exists_query": "SELECT 1 FROM programs WHERE name = 'Copilot' AND publisher = 'Microsoft Corporation' AND upgrade_code = '{6A563EDD-8D30-342B-B6DA-5286634351BD}';",
+  "open_process_names": ["copilotapp.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Productivity"]
+}

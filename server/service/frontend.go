@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
+	pathpkg "path"
 	"regexp"
+	"strings"
 
 	"github.com/WatchBeam/clock"
 	assetfs "github.com/elazarl/go-bindata-assetfs"
@@ -233,15 +236,16 @@ func generateEnrollOTAURL(fleetURL string, enrollSecret string) (string, error) 
 }
 
 type enrollPageData struct {
-	EnrollURL                    string
-	URLPrefix                    string
-	ErrorMessage                 string
-	AndroidMDMEnabled            bool
-	MacMDMEnabled                bool
-	AndroidFeatureEnabled        bool
-	CSPNonce                     string
-	AppleManualEnrollmentBlocked bool
-	NextSteps                    bool
+	EnrollURL                      string
+	URLPrefix                      string
+	ErrorMessage                   string
+	AndroidMDMEnabled              bool
+	MacMDMEnabled                  bool
+	AndroidFeatureEnabled          bool
+	CSPNonce                       string
+	AppleManualEnrollmentBlocked   bool
+	AndroidManualEnrollmentBlocked bool
+	NextSteps                      bool
 }
 
 func executeEnrollTemplate(w io.Writer, pageData enrollPageData) error {
@@ -273,14 +277,15 @@ func renderEnrollPage(w io.Writer, appCfg *fleet.AppConfig, urlPrefix, enrollSec
 		return fmt.Errorf("generate enroll ota url: %w", err)
 	}
 	return executeEnrollTemplate(w, enrollPageData{
-		URLPrefix:                    urlPrefix,
-		EnrollURL:                    enrollURL,
-		ErrorMessage:                 errorMessage,
-		AndroidMDMEnabled:            appCfg.MDM.AndroidEnabledAndConfigured,
-		MacMDMEnabled:                appCfg.MDM.EnabledAndConfigured,
-		AndroidFeatureEnabled:        true,
-		CSPNonce:                     nonce,
-		AppleManualEnrollmentBlocked: appleManualEnrollmentBlocked,
+		URLPrefix:                      urlPrefix,
+		EnrollURL:                      enrollURL,
+		ErrorMessage:                   errorMessage,
+		AndroidMDMEnabled:              appCfg.MDM.AndroidEnabledAndConfigured,
+		MacMDMEnabled:                  appCfg.MDM.EnabledAndConfigured,
+		AndroidFeatureEnabled:          true,
+		CSPNonce:                       nonce,
+		AppleManualEnrollmentBlocked:   appleManualEnrollmentBlocked,
+		AndroidManualEnrollmentBlocked: appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment,
 	})
 }
 
@@ -310,17 +315,89 @@ func initiateOTAEnrollSSO(svc fleet.Service, w http.ResponseWriter, r *http.Requ
 // forever. Unhashed names (dev builds like "bundle.js") must keep revalidating.
 var hashedAssetRe = regexp.MustCompile(`[-@][0-9a-f]{8,}\.[a-z0-9]+$`)
 
-func ServeStaticAssets(path string, serveCSP bool) http.Handler {
+// ServeStaticAssets serves the embedded frontend assets under path. Requests for
+// directories or missing files are passed to notFound (the frontend, which
+// renders its 404 page) with a 404 status.
+func ServeStaticAssets(path string, serveCSP bool, notFound http.Handler) http.Handler {
+	return serveStaticAssets(path, serveCSP, newBinaryFileSystem("/assets"), notFound)
+}
+
+func serveStaticAssets(path string, serveCSP bool, assets http.FileSystem, notFound http.Handler) http.Handler {
+	assets = noDirListingFS{assets}
 	contentTypes := []string{"text/javascript", "text/css"}
-	staticAssetsServer := endpointer.BrowserSecurityHeadersHandler(serveCSP, http.FileServer(newBinaryFileSystem("/assets")))
-	withoutGzip := http.StripPrefix(path, assetCacheControl(staticAssetsServer))
+	staticAssetsServer := endpointer.BrowserSecurityHeadersHandler(serveCSP, http.FileServer(assets))
+	fileHandler := http.StripPrefix(path, assetCacheControl(staticAssetsServer))
 
 	withOpts, err := gzhttp.NewWrapper(gzhttp.ContentTypes(contentTypes))
-	if err != nil { // fall back to serving without gzip if serving with gzip somehow fails
-		return withoutGzip
+	if err == nil { // fall back to serving without gzip if serving with gzip somehow fails
+		fileHandler = withOpts(fileHandler)
 	}
 
-	return withOpts(withoutGzip)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if name, ok := strings.CutPrefix(r.URL.Path, path); ok {
+			f, err := assets.Open(pathpkg.Clean("/" + name))
+			if errors.Is(err, fs.ErrNotExist) {
+				w.Header().Set("Cache-Control", "no-cache")
+				notFound.ServeHTTP(&notFoundStatusWriter{ResponseWriter: w}, r)
+				return
+			}
+			if err == nil {
+				_ = f.Close()
+			}
+		}
+		fileHandler.ServeHTTP(w, r)
+	})
+}
+
+// notFoundStatusWriter turns the frontend's 200 into a 404 while letting
+// redirects (e.g. to setup or login) through unchanged.
+type notFoundStatusWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (w *notFoundStatusWriter) WriteHeader(status int) {
+	if !w.wroteHeader {
+		w.wroteHeader = true
+		if status == http.StatusOK {
+			status = http.StatusNotFound
+		}
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *notFoundStatusWriter) Write(b []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *notFoundStatusWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+// noDirListingFS hides directories so http.FileServer returns 404 instead of
+// an unauthenticated listing; individual files are still served.
+type noDirListingFS struct {
+	http.FileSystem
+}
+
+func (nfs noDirListingFS) Open(name string) (http.File, error) {
+	f, err := nfs.FileSystem.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if info.IsDir() {
+		_ = f.Close()
+		return nil, fs.ErrNotExist
+	}
+	return f, nil
 }
 
 func assetCacheControl(next http.Handler) http.Handler {

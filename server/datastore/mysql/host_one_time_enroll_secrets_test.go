@@ -845,9 +845,9 @@ func insertWindowsEnrollment(t *testing.T, ds *Datastore, hardwareID, hostUUID s
 }
 
 // linkWindowsEnrollment links an existing enrollment to a host, as fleetd enrolling does.
-func linkWindowsEnrollment(t *testing.T, ds *Datastore, device *fleet.MDMWindowsEnrolledDevice, hostUUID string) {
+func linkWindowsEnrollment(t *testing.T, ds *Datastore, device *fleet.MDMWindowsEnrolledDevice, host *fleet.Host) {
 	t.Helper()
-	_, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(t.Context(), hostUUID, device.MDMDeviceID)
+	_, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(t.Context(), host.ID, host.UUID, device.MDMDeviceID)
 	require.NoError(t, err)
 }
 
@@ -938,10 +938,10 @@ func testOneTimeEnrollSecretWindowsMint(t *testing.T, ds *Datastore) {
 		require.Equal(t, want, got)
 	}
 	pushed := insertWindowsEnrollment(t, ds, "hw-mint-pushed", "")
-	queued, err := ds.QueueWindowsMDMEnrollSecretPush(ctx, pushed.ID, pushed.MDMDeviceID, pushCmd("push-1"), nil)
+	queued, err := ds.QueueWindowsMDMEnrollSecretPush(ctx, pushed.ID, pushCmd("push-1"), nil)
 	require.NoError(t, err)
 	require.True(t, queued)
-	queued, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, pushed.ID, pushed.MDMDeviceID, pushCmd("push-2"), nil)
+	queued, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, pushed.ID, pushCmd("push-2"), nil)
 	require.NoError(t, err)
 	require.False(t, queued, "the device was already sent the live secret")
 
@@ -950,7 +950,7 @@ func testOneTimeEnrollSecretWindowsMint(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, installed.ID))
 	requirePushed(installed.ID, false)
 	installCmd := &fleet.MDMWindowsCommand{CommandUUID: "install-1", RawCommand: []byte("<Exec/>"), TargetLocURI: "./Device/install"}
-	queued, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, installed.ID, installed.MDMDeviceID, pushCmd("push-3"), installCmd)
+	queued, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, installed.ID, pushCmd("push-3"), installCmd)
 	require.NoError(t, err)
 	require.True(t, queued)
 	require.Equal(t, 1, countWindowsOneTimeEnrollSecrets(t, ds, installed.ID), "the install's secret is reused")
@@ -977,7 +977,7 @@ func testOneTimeEnrollSecretWindowsMint(t *testing.T, ds *Datastore) {
 	}
 	deliver("push-3", "500")
 	requirePushed(installed.ID, false)
-	queued, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, installed.ID, installed.MDMDeviceID, pushCmd("push-3b"), nil)
+	queued, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, installed.ID, pushCmd("push-3b"), nil)
 	require.NoError(t, err)
 	require.True(t, queued)
 	require.Equal(t, 1, countWindowsOneTimeEnrollSecrets(t, ds, installed.ID), "the re-push carries the same secret")
@@ -996,7 +996,7 @@ func testOneTimeEnrollSecretWindowsMint(t *testing.T, ds *Datastore) {
 
 	// The install is queued in the same transaction, so its failure takes the push and the secret with it.
 	failed := insertWindowsEnrollment(t, ds, "hw-mint-failed", "")
-	_, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, failed.ID, failed.MDMDeviceID, pushCmd("push-4"), installCmd)
+	_, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, failed.ID, pushCmd("push-4"), installCmd)
 	require.Error(t, err, "the install command UUID is taken")
 	require.Zero(t, countWindowsOneTimeEnrollSecrets(t, ds, failed.ID))
 
@@ -1056,7 +1056,7 @@ func testOneTimeEnrollSecretWindowsHostBinding(t *testing.T, ds *Datastore) {
 		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, device.ID))
 		before := liveWindowsSecret(t, ds, device.ID)
 
-		linkWindowsEnrollment(t, ds, device, host.UUID)
+		linkWindowsEnrollment(t, ds, device, host)
 		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, device.ID))
 		after := liveWindowsSecret(t, ds, device.ID)
 		require.Equal(t, before.Secret, after.Secret, "reused, not replaced")
@@ -1075,9 +1075,9 @@ func testOneTimeEnrollSecretWindowsHostBinding(t *testing.T, ds *Datastore) {
 
 		sharedAgain := strings.ToUpper(uuid.NewString())
 		lowest := newWindowsHost(sharedAgain, "instance-a-"+sharedAgain[:8])
-		_ = newWindowsHost(sharedAgain, "instance-b-"+sharedAgain[:8])
+		highest := newWindowsHost(sharedAgain, "instance-b-"+sharedAgain[:8])
 		deviceAgain := insertWindowsEnrollment(t, ds, "hw-bind-dup-again", sharedAgain)
-		require.Equal(t, lowest.ID, *deviceAgain.LinkedHostID, "hosts sharing a UUID must not multiply the enrollment row")
+		require.Equal(t, highest.ID, *deviceAgain.LinkedHostID, "hosts sharing a UUID must not multiply the enrollment row")
 		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, deviceAgain.ID))
 		require.Equal(t, lowest.ID, *liveWindowsSecret(t, ds, deviceAgain.ID).HostID, "with no identifier match, the lowest id")
 	})
@@ -1095,7 +1095,7 @@ func testOneTimeEnrollSecretWindowsHostBinding(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		require.Equal(t, h.ID, *consumed.HostID)
 
-		linkWindowsEnrollment(t, ds, device, h.UUID)
+		linkWindowsEnrollment(t, ds, device, h)
 		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, device.ID))
 		live := liveWindowsSecret(t, ds, device.ID)
 
@@ -1163,7 +1163,7 @@ func testOneTimeEnrollSecretWindowsHostBinding(t *testing.T, ds *Datastore) {
 		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, device.ID))
 		row := liveWindowsSecret(t, ds, device.ID)
 		require.Nil(t, row.HostID)
-		linkWindowsEnrollment(t, ds, device, h.UUID)
+		linkWindowsEnrollment(t, ds, device, h)
 
 		enrolled, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, fleet.WithEnrollOrbitOneTimeEnrollSecret(row.ID))...)
 		require.NoError(t, err)
@@ -1386,12 +1386,12 @@ func testOneTimeEnrollSecretWindowsDeletedHostFleet(t *testing.T, ds *Datastore)
 			enrolled, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, device.MDMDeviceID)
 			require.NoError(t, err)
 			require.Equal(t, recordedTeam(t, device.ID), enrolled.DeletedHostTeamID)
-			updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, h.UUID, device.MDMDeviceID)
+			updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, h.ID, h.UUID, device.MDMDeviceID)
 			require.NoError(t, err)
 			require.Equal(t, !tc.notRecorded, updated)
 			require.NoError(t, ds.MDMWindowsClearDeletedHostTeam(ctx, device.MDMDeviceID))
 			require.Nil(t, recordedTeam(t, device.ID))
-			updated, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, h.UUID, device.MDMDeviceID)
+			updated, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, h.ID, h.UUID, device.MDMDeviceID)
 			require.NoError(t, err)
 			require.False(t, updated)
 		})

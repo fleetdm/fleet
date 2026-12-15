@@ -41,6 +41,7 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/build"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/cabundle"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/desktopstate"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/entratoken"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/execuser"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/insecure"
@@ -502,16 +503,27 @@ func moveDeliveredEnrollSecretToFile(secret string, clearDelivered func() error,
 	return nil
 }
 
+// restrictEnrollSecretFile gives the enroll secret file the permissions writeRestrictedFile uses. A missing file is a no-op and a
+// failure is only logged, so it never blocks enrollment.
+func restrictEnrollSecretFile(path string) {
+	if _, err := os.Stat(path); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			log.Warn().Err(err).Msg("failed to restrict the enroll secret file")
+		}
+		return
+	}
+	if err := platform.ChmodRestrictFile(path); err != nil {
+		log.Warn().Err(err).Msg("failed to restrict the enroll secret file")
+	}
+}
+
 // writeRestrictedFile restricts the file before writing to it, so the contents are never on disk with inherited permissions.
 func writeRestrictedFile(path, contents string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, constant.DefaultFileMode)
+	f, err := platform.CreateRestrictedFile(path)
 	if err != nil {
-		return fmt.Errorf("open: %w", err)
+		return fmt.Errorf("open restricted: %w", err)
 	}
 	defer f.Close()
-	if err := platform.ChmodRestrictFile(path); err != nil {
-		return fmt.Errorf("restrict: %w", err)
-	}
 	if _, err := f.WriteString(contents); err != nil {
 		return fmt.Errorf("write: %w", err)
 	}
@@ -850,8 +862,15 @@ func orbitAction(c *cli.Context) error {
 	var updater *update.Updater
 	var updateRunner *update.Runner
 	var osqueryVersion string
+	// Each branch below calls this: after the early update check where there is one, and before anything that can retry forever.
+	restrictWindowsEnrollSecretFile := func() {
+		if runtime.GOOS == "windows" && enrollSecretPath != "" {
+			restrictEnrollSecretFile(enrollSecretPath)
+		}
+	}
 	switch {
 	case externalOsquerydPath != "":
+		restrictWindowsEnrollSecretFile()
 		log.Info().Msgf("orbit version: %s", build.Version)
 		log.Info().Msgf("running with externally managed osqueryd: %s", externalOsquerydPath)
 		if _, err := os.Stat(externalOsquerydPath); err != nil {
@@ -930,6 +949,8 @@ func orbitAction(c *cli.Context) error {
 
 		addSubsystem(&g, "update runner", updateRunner)
 
+		restrictWindowsEnrollSecretFile()
+
 		// if getting any of the targets fails, keep on
 		// retrying, the `updater.Get` method has built-in backoff functionality.
 		//
@@ -957,6 +978,7 @@ func orbitAction(c *cli.Context) error {
 		}
 	default:
 		log.Info().Msg("running with auto updates disabled")
+		restrictWindowsEnrollSecretFile()
 		updater = update.NewDisabled(opt)
 		osquerydPath, err = updater.ExecutableLocalPath(constant.OsqueryTUFTargetName)
 		if err != nil {
@@ -1257,7 +1279,7 @@ func orbitAction(c *cli.Context) error {
 				}
 				options = append(options, osquery.WithFlags([]string{"--tls_server_certs", certPath}))
 			} else {
-				log.Info().Msg("No cert chain available. Relying on system store.")
+				log.Error().Msg("no CA bundle available, osquery TLS connections to Fleet will fail")
 			}
 		}
 	}
@@ -1389,6 +1411,11 @@ func orbitAction(c *cli.Context) error {
 			// This is overriding the previous set of --tls_server_certs in osquery.FleetFlags above.
 			osquery.WithFlags([]string{"--tls_server_certs", proxy.CertificatePath}),
 		)
+		// The proxy rejects osquery without these, so a flagfile must not override them.
+		optionsAfterFlagfile = append(optionsAfterFlagfile, osquery.WithFlags([]string{
+			"--tls_client_cert", proxy.ClientCertificatePath,
+			"--tls_client_key", proxy.ClientKeyPath,
+		}))
 	}
 
 	// Bypass end-user authentication only when there is no EUA token to process. When the Windows MDM installer supplies
@@ -1532,6 +1559,7 @@ func orbitAction(c *cli.Context) error {
 	case "windows":
 		orbitClient.RegisterConfigReceiver(update.ApplyWindowsMDMEnrollmentFetcherMiddleware(windowsMDMEnrollmentCommandFrequency, orbitHostInfo.HardwareUUID, orbitClient))
 		orbitClient.RegisterConfigReceiver(update.ApplyWindowsMDMSyncFetcherMiddleware(windowsMDMSyncCommandFrequency))
+		orbitClient.RegisterConfigReceiver(entratoken.NewRunner(orbitClient, orbitHostInfo.HardwareUUID))
 		comWorker, err := bitlocker.NewCOMWorker()
 		if err != nil {
 			return fmt.Errorf("create BitLocker COM worker: %w", err)
@@ -1785,6 +1813,13 @@ func orbitAction(c *cli.Context) error {
 		)),
 	}
 
+	// A previous run's file (e.g. after a crash) must not be trusted: this run
+	// writes it again once the server's directive enables it.
+	desktopStatePath := filepath.Join(c.String("root-dir"), desktopstate.FileName)
+	if err := desktopstate.Remove(desktopStatePath); err != nil {
+		log.Error().Err(err).Msg("remove desktop state")
+	}
+
 	if wsTransportEnabled {
 		parsedFleetURL, err := url.Parse(fleetURL)
 		if err != nil {
@@ -1792,6 +1827,8 @@ func orbitAction(c *cli.Context) error {
 		}
 		var wsManager *wstransport.Manager
 		connected := func() bool { return wsManager.Connected() }
+		onConnect := []func(){orbitClient.TransportConnected}
+		onDisconnect := []func(){orbitClient.TransportDisconnected}
 		managerOpts := wstransport.Options{
 			ServerURL:          parsedFleetURL,
 			RootCA:             c.String("fleet-certificate"),
@@ -1801,16 +1838,33 @@ func orbitAction(c *cli.Context) error {
 			Client:             orbitClient,
 			Cache:              wstransport.NewQueryCache(),
 			OnOrbitConfig:      orbitClient.TriggerConfigRefresh,
-			OnConnect:          orbitClient.TransportConnected,
-			OnDisconnect:       orbitClient.TransportDisconnected,
+		}
+		if c.Bool("fleet-desktop") {
+			desktopState := desktopstate.NewWriter(desktopStatePath)
+			managerOpts.OnDesktop = desktopState.Nudge
+			onConnect = append(onConnect, func() { desktopState.SetConnected(true) })
+			onDisconnect = append(onDisconnect, func() { desktopState.SetConnected(false) })
+			orbitClient.RegisterConfigReceiver(fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
+				var pollInterval int
+				if ws := cfg.WebSocketTransport; ws != nil && ws.DesktopPollInterval != nil {
+					pollInterval = *ws.DesktopPollInterval
+				}
+				desktopState.SetPollInterval(pollInterval)
+				return nil
+			}))
+			ctx, cancel := context.WithCancel(context.Background())
+			addSubsystem(&g, "desktop state", &wrapSubsystem{
+				execute: func() error {
+					desktopState.Run(ctx)
+					return nil
+				},
+				interrupt: func(err error) { cancel() },
+			})
 		}
 		if serveOsqueryConfig {
 			configFetcher := wstransport.NewConfigFetcher(orbitClient, connected, wstransport.ServerConfigRefresh(wsUserFlags))
 			managerOpts.OnOsqueryConfig = configFetcher.Nudge
-			managerOpts.OnDisconnect = func() {
-				orbitClient.TransportDisconnected()
-				configFetcher.Disconnected()
-			}
+			onDisconnect = append(onDisconnect, configFetcher.Disconnected)
 			orbitClient.RegisterConfigReceiver(fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
 				if ws := cfg.WebSocketTransport; ws != nil && ws.OsqueryConfigPollInterval != nil {
 					configFetcher.SetPollInterval(time.Duration(*ws.OsqueryConfigPollInterval) * time.Second)
@@ -1818,6 +1872,16 @@ func orbitAction(c *cli.Context) error {
 				return nil
 			}))
 			extensionOpts = append(extensionOpts, table.WithPlugin(wstransport.NewConfigPlugin(configFetcher)))
+		}
+		managerOpts.OnConnect = func() {
+			for _, f := range onConnect {
+				f()
+			}
+		}
+		managerOpts.OnDisconnect = func() {
+			for _, f := range onDisconnect {
+				f()
+			}
 		}
 		wsManager = wstransport.NewManager(managerOpts)
 		orbitClient.SetTransportConnectedFunc(wsManager.Connected)

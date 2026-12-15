@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>PayloadType</key>
+      <string>com.anthropic.claudecode</string>
+      <key>PayloadIdentifier</key>
+      <string>com.anthropic.claudecode.managed</string>
+      <key>PayloadUUID</key>
+      <string>3039A14C-89D5-4740-B65A-B48A26F20DC7</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+      <key>permissions</key>
+      <dict>
+        <key>deny</key>
+        <array>
+          <string>Read(./.env)</string>
+          <string>Read(./secrets/**)</string>
+        </array>
+        <key>disableBypassPermissionsMode</key>
+        <string>disable</string>
+      </dict>
+      <key>allowManagedMcpServersOnly</key>
+      <true/>
+      <key>allowedMcpServers</key>
+      <array>
+        <dict>
+          <key>serverUrl</key>
+          <string>https://api.githubcopilot.com/*</string>
+        </dict>
+      </array>
+      <key>deniedMcpServers</key>
+      <array>
+        <dict>
+          <key>serverUrl</key>
+          <string>https://*.untrusted.example.com/*</string>
+        </dict>
+      </array>
+    </dict>
+  </array>
+  <key>PayloadDisplayName</key>
+  <string>Claude Code settings</string>
+  <key>PayloadIdentifier</key>
+  <string>com.example.claude-code-settings</string>
+  <key>PayloadType</key>
+  <string>Configuration</string>
+  <key>PayloadUUID</key>
+  <string>C75BC3BF-4675-4C5E-9763-7352062213E4</string>
+  <key>PayloadVersion</key>
+  <integer>1</integer>
+</dict>
+</plist>

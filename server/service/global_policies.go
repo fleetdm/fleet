@@ -150,6 +150,8 @@ func (svc Service) DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]uint
 	if err != nil {
 		return nil, err
 	}
+	// The datastore only marks the policies; the schedule removes their per-host rows and then the policies.
+	svc.TriggerPolicyMembershipCleanup(ctx)
 
 	// Note: Issue #4191 proposes that we move to SQL transactions for actions so that we can
 	// rollback an action in the event of an error writing the associated activity
@@ -187,7 +189,6 @@ const (
 	errNotifyBeforePatchingRequiresContinuousAutomations = "If \"notify_before_patching\" is true, \"continuous_automations_enabled\" can't be set to false."
 	errPatchDeadlineRequiresContinuousAutomations        = "If \"patch_deadline\" is true, \"continuous_automations_enabled\" can't be set to false."
 	errPatchOptionsRequireSoftwareAutomation             = "If \"force_patch\", \"patch_when_closed\", \"notify_before_patching\", or \"patch_deadline\" is true, \"automation_type\" must be \"software\"."
-	errSoftwareAutomationRequiresPatchOption             = "If \"automation_type\" is \"software\", one of \"force_patch\", \"patch_when_closed\", \"notify_before_patching\", or \"patch_deadline\" must be true."
 	errPatchPolicyTitleSetRequiresAutomationType         = "\"software_title_id\" can only be set when the policy's \"automation_type\" is \"software\"."
 	errPatchPolicyTitleUnsetRequiresAutomationType       = "\"software_title_id\" can only be null when the policy's \"automation_type\" isn't \"software\"."
 )

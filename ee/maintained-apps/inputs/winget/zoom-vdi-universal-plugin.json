@@ -5,6 +5,7 @@
   "unique_identifier": "Zoom VDI Universal Plugin(64bit)",
   "fuzzy_match_name": "Zoom VDI Universal Plugin%",
   "program_publisher": "Zoom Communications, Inc.",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/zoom-vdi-universal-plugin_uninstall.ps1",
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

@@ -9,6 +9,7 @@ import {
   IHostUpcomingActivity,
 } from "interfaces/activity";
 
+import AddedLabelToHostActivityItem from "./ActivityItems/AddedLabelToHostActivityItem";
 import CanceledInstallSoftwareActivityItem from "./ActivityItems/CanceledInstallSoftwareActivityItem";
 import CanceledMdmCommandActivityItem from "./ActivityItems/CanceledMdmCommandActivityItem";
 import CanceledRunScriptActivityItem from "./ActivityItems/CanceledRunScriptActivityItem";
@@ -39,6 +40,7 @@ import RanScriptActivityItem from "./ActivityItems/RanScriptActivityItem";
 import ReadHostDiskEncryptionKeyActivityItem from "./ActivityItems/ReadHostDiskEncryptionKey";
 import ReadHostRecoveryLockPasswordActivityItem from "./ActivityItems/ReadHostRecoveryLockPassword";
 import ReleasedFromABActivityItem from "./ActivityItems/ReleasedFromABActivityItem";
+import RemovedLabelFromHostActivityItem from "./ActivityItems/RemovedLabelFromHostActivityItem";
 import ResentCertificateActivityItem from "./ActivityItems/ResentCertificateActivityItem";
 import ResentConfigurationProfileActivityItem from "./ActivityItems/ResentConfigurationProfileActivityItem/ResentConfigurationProfileActivityItem";
 import ResetHostActivityItem from "./ActivityItems/ResetHostActivityItem";
@@ -102,11 +104,13 @@ export const pastActivityComponentMap: Record<
   [ActivityType.InstalledAllSelfServiceSoftware]: InstalledAllSelfServiceSoftwareActivityItem,
   [ActivityType.UninstalledSoftware]: InstalledSoftwareActivityItem,
   [ActivityType.InstalledAppStoreApp]: InstalledSoftwareActivityItem,
+  [ActivityType.UninstalledAppStoreApp]: InstalledSoftwareActivityItem,
   [ActivityType.CanceledRunScript]: CanceledRunScriptActivityItem,
   [ActivityType.CanceledMdmCommand]: CanceledMdmCommandActivityItem,
   [ActivityType.CanceledInstallSoftware]: CanceledInstallSoftwareActivityItem,
   [ActivityType.CanceledInstallAppStoreApp]: CanceledInstallSoftwareActivityItem,
   [ActivityType.CanceledUninstallSoftware]: CanceledUninstallSoftwareActivtyItem,
+  [ActivityType.CanceledUninstallAppStoreApp]: CanceledUninstallSoftwareActivtyItem,
   [ActivityType.CanceledSetupExperience]: CanceledSetupExperienceActivityItem,
   [ActivityType.InstalledCertificate]: InstalledCertificateActivityItem,
   [ActivityType.ResentCertificate]: ResentCertificateActivityItem,
@@ -137,6 +141,8 @@ export const pastActivityComponentMap: Record<
   [ActivityType.UninstalledOptInConfigurationProfile]: OptInConfigurationProfileActivityItem,
   [ActivityType.ResetPolicy]: ResetPolicyActivityItem,
   [ActivityType.HostEnrollmentRejected]: HostEnrollmentRejectedActivityItem,
+  [ActivityType.AddedLabelToHost]: AddedLabelToHostActivityItem,
+  [ActivityType.RemovedLabelFromHost]: RemovedLabelFromHostActivityItem,
 };
 
 export const upcomingActivityComponentMap: Record<
@@ -148,6 +154,7 @@ export const upcomingActivityComponentMap: Record<
   [ActivityType.InstalledSoftware]: InstalledSoftwareActivityItem,
   [ActivityType.UninstalledSoftware]: InstalledSoftwareActivityItem,
   [ActivityType.InstalledAppStoreApp]: InstalledSoftwareActivityItem,
+  [ActivityType.UninstalledAppStoreApp]: InstalledSoftwareActivityItem,
   [ActivityType.LockedHost]: LockedHostActivityItem,
   [ActivityType.UnlockedHost]: UnlockedHostActivityItem,
 };

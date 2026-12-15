@@ -137,6 +137,10 @@ Cap free-text inputs' `maxLength` to the backend column length (check `server/da
 - Field-specific server errors: render inline AND fire a toast (long forms may scroll the field off-screen).
 - Copy: verb + object + constraint. `Enter your email`, not `Email is required`. No terminal periods on field errors (toasts for system/transport errors are the carve-out).
 
+## GitOps mode gating
+
+Gating components disable their editors when BOTH `gitopsCompatible` AND `gitOpsModeEnabled` are `true`. Defaults vary per component (some default `gitopsCompatible` to `true`, others to `false`), check the signature, don't assume. Some components read `gitOpsModeEnabled` internally via `useGitOpsMode(...)` and don't accept it as a prop; passing it is a TS error. When wiring a GitOps-backed form, set `gitopsCompatible` explicitly and only pass `gitOpsModeEnabled` if the component's prop type takes it.
+
 ## Lists & rows
 User-typed free-text fields (`name`, `title`, `label`, `description`) inside an `UploadList` `ListItemComponent`, a `__row` flex container with sibling actions/badges, or a `TableContainer` open-text cell — wrap the value in `<TooltipTruncatedText value={...} />` and give the immediate parent `flex: 1; min-width: 0`.
 
@@ -147,6 +151,9 @@ Anti-pattern:
 
 ## Tooltips
 Arrowless `TooltipWrapper` is `bottom-start` with left-aligned bubble text. Only override `position` or `text-align` when the anchor uses `showArrow` (pointed callout).
+
+## UI copy punctuation
+Full sentences end in a period, in any surface. Exception: external-link ending (icon acts as the period). Fragments: period them on descriptive surfaces (tooltips, helpText, toast body), not on terse labels (buttons, column headers, placeholders, modal titles). Field errors: see Validation.
 
 ## Interfaces & Types
 - Interface files live in `frontend/interfaces/` with `I` prefix: `IHost`, `IUser`, `ILabel`

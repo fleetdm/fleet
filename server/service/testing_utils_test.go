@@ -244,6 +244,9 @@ func newTestServiceWithConfig(t *testing.T, ds fleet.Datastore, fleetConfig conf
 			mailer, err = mail.NewService(config.TestConfig())
 			require.NoError(t, err)
 		}
+		if opts[0].MailService != nil {
+			mailer = opts[0].MailService
+		}
 		if opts[0].SoftwareInstallStore != nil {
 			softwareInstallStore = opts[0].SoftwareInstallStore
 		}
@@ -360,6 +363,9 @@ func newTestServiceWithConfig(t *testing.T, ds fleet.Datastore, fleetConfig conf
 	)
 	if err != nil {
 		panic(err)
+	}
+	if len(opts) > 0 && opts[0].AIProviderClient != nil {
+		SetAIProviderClientForTests(svc, opts[0].AIProviderClient)
 	}
 	if lic.IsPremium() {
 		if softwareInstallStore == nil {

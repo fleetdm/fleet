@@ -1388,8 +1388,9 @@ func newAppleMDMWorkerSchedule(
 	return s, nil
 }
 
-// newPolicyMembershipCleanupSchedule runs the policy result cleanups that policy changes requested.
-func newPolicyMembershipCleanupSchedule(
+// newPolicyCleanupSchedule runs the policy result cleanups that policy changes requested, and removes deleted
+// policies.
+func newPolicyCleanupSchedule(
 	ctx context.Context,
 	instanceID string,
 	ds fleet.Datastore,
@@ -1527,6 +1528,12 @@ func newCleanupsAndAggregationSchedule(
 			"cleanup_expired_password_reset_requests",
 			func(ctx context.Context) error {
 				return ds.CleanupExpiredPasswordResetRequests(ctx)
+			},
+		),
+		schedule.WithJob(
+			"cleanup_expired_email_changes",
+			func(ctx context.Context) error {
+				return ds.CleanupExpiredEmailChanges(ctx)
 			},
 		),
 		schedule.WithJob(
