@@ -41,6 +41,9 @@ $process = Start-Process -FilePath $exePath -ArgumentList $uninstallArgs -PassTh
 $exitCode = $process.ExitCode
 Write-Host "Uninstall exit code: $exitCode"
 
+# 3010 (reboot required) and 1641 (reboot initiated) are successful uninstalls.
+if ($exitCode -eq 3010 -or $exitCode -eq 1641) { $exitCode = 0 }
+
 if ($exitCode -eq 0) {
     # Inno's uninstaller finishes from a copy in %TEMP%, so wait for the
     # uninstall entry to clear.

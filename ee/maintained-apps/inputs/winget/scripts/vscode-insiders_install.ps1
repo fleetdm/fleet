@@ -41,6 +41,10 @@ if ($exitCode -eq 5 -and $running) {
 
 # Prints the exit code
 Write-Host "Install exit code: $exitCode"
+
+# 3010 (reboot required) and 1641 (reboot initiated) are successful installs.
+if ($exitCode -eq 3010 -or $exitCode -eq 1641) { Exit 0 }
+
 Exit $exitCode
 
 } catch {
