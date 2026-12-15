@@ -38,7 +38,8 @@ ALTER TABLE mdm_windows_configuration_profiles
 		}
 	}
 
-	if err := forEachCustomProfile20261215092639(tx, "mdm_apple_configuration_profiles", "profile_id", "mobileconfig",
+	if err := forEachCustomProfile20261215092639(tx,
+		`SELECT profile_id, name, mobileconfig FROM mdm_apple_configuration_profiles WHERE profile_id > ? ORDER BY profile_id LIMIT ?`,
 		func(id uint64, content []byte) error {
 			diskEncryption, escrow, err := mobileconfig.Mobileconfig(content).DiskEncryptionPayloads()
 			if err != nil || !diskEncryption {
@@ -51,7 +52,8 @@ ALTER TABLE mdm_windows_configuration_profiles
 		return fmt.Errorf("flagging apple profiles: %w", err)
 	}
 
-	if err := forEachCustomProfile20261215092639(tx, "mdm_windows_configuration_profiles", "auto_increment", "syncml",
+	if err := forEachCustomProfile20261215092639(tx,
+		`SELECT auto_increment, name, syncml FROM mdm_windows_configuration_profiles WHERE auto_increment > ? ORDER BY auto_increment LIMIT ?`,
 		func(id uint64, content []byte) error {
 			if !fleet.ProfileTargetsReservedLocURI(content, syncml.FleetBitLockerTargetLocURI) {
 				return nil
@@ -64,37 +66,23 @@ ALTER TABLE mdm_windows_configuration_profiles
 	return nil
 }
 
-// forEachCustomProfile20261215092639 calls fn for every profile in table that Fleet doesn't own, reading
-// profileBatchSize20261215092639 rows at a time because profile contents can be large.
-func forEachCustomProfile20261215092639(tx *sql.Tx, table, idCol, contentCol string, fn func(id uint64, content []byte) error) error {
-	reserved := mdm.FleetReservedProfileNames()
-	stmt := fmt.Sprintf(`SELECT %s, name, %s FROM %s WHERE %s > ? ORDER BY %s LIMIT ?`, idCol, contentCol, table, idCol, idCol)
+type profile20261215092639 struct {
+	id      uint64
+	name    string
+	content []byte
+}
 
-	type profile struct {
-		id      uint64
-		name    string
-		content []byte
-	}
+// forEachCustomProfile20261215092639 calls fn for every profile Fleet doesn't own. selectStmt returns (id, name, content)
+// for ids after its first argument, at most its second argument rows, ordered by id. It reads
+// profileBatchSize20261215092639 rows at a time because profile contents can be large.
+func forEachCustomProfile20261215092639(tx *sql.Tx, selectStmt string, fn func(id uint64, content []byte) error) error {
+	reserved := mdm.FleetReservedProfileNames()
 	var lastID uint64
 	for {
-		rows, err := tx.Query(stmt, lastID, profileBatchSize20261215092639)
+		batch, err := selectProfiles20261215092639(tx, selectStmt, lastID)
 		if err != nil {
 			return err
 		}
-		var batch []profile
-		for rows.Next() {
-			var p profile
-			if err := rows.Scan(&p.id, &p.name, &p.content); err != nil {
-				rows.Close()
-				return err
-			}
-			batch = append(batch, p)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-
 		for _, p := range batch {
 			lastID = p.id
 			if _, ok := reserved[p.name]; ok {
@@ -108,6 +96,23 @@ func forEachCustomProfile20261215092639(tx *sql.Tx, table, idCol, contentCol str
 			return nil
 		}
 	}
+}
+
+func selectProfiles20261215092639(tx *sql.Tx, selectStmt string, afterID uint64) ([]profile20261215092639, error) {
+	rows, err := tx.Query(selectStmt, afterID, profileBatchSize20261215092639)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var batch []profile20261215092639
+	for rows.Next() {
+		var p profile20261215092639
+		if err := rows.Scan(&p.id, &p.name, &p.content); err != nil {
+			return nil, err
+		}
+		batch = append(batch, p)
+	}
+	return batch, rows.Err()
 }
 
 func Down_20261215092639(tx *sql.Tx) error {
