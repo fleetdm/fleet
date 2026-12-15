@@ -438,6 +438,8 @@ type HostMDMCertificateProfile struct {
 	Type                 CAConfigAssetType  `db:"type"`
 	CAName               string             `db:"ca_name"`
 	Serial               *string            `db:"serial"`
+	// CommandUUID is the install command that delivered the profile. Only set for Windows profiles.
+	CommandUUID string `db:"command_uuid"`
 }
 
 type HostMDMProfileDetail string
@@ -2200,6 +2202,21 @@ const (
 	TokenSourceDefault       = "default"
 	TokenSourceDEPAssignment = "dep_assignment"
 )
+
+// MDMAppleIngestOption configures how an Apple MDM enrollment is ingested into a host.
+type MDMAppleIngestOption func(*MDMAppleIngestConfig)
+
+type MDMAppleIngestConfig struct {
+	// SerialAttested is whether Apple vouched for the enrolling device's serial and UDID. Only then may the enrollment
+	// take a host that an agent enrolled as with the device's serial.
+	SerialAttested bool
+}
+
+func WithMDMAppleSerialAttested(attested bool) MDMAppleIngestOption {
+	return func(c *MDMAppleIngestConfig) {
+		c.SerialAttested = attested
+	}
+}
 
 type AppleMDMCertPurpose string
 

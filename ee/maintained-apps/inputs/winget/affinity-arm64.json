@@ -1,0 +1,13 @@
+{
+  "name": "Affinity (ARM64)",
+  "slug": "affinity-arm64/windows",
+  "package_identifier": "Canva.Affinity",
+  "unique_identifier": "Affinity",
+  "open_process_names": ["Affinity.exe"],
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/affinity_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/affinity_uninstall.ps1",
+  "installer_arch": "arm64",
+  "installer_type": "msix",
+  "installer_scope": "user",
+  "default_categories": ["Productivity"]
+}

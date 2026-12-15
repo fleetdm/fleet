@@ -60,12 +60,15 @@ const loadPage = async ({
   search = "?enroll_secret=test-secret",
   urlPrefix = "",
   androidMDMEnabled = "true",
+  macMDMEnabled = "true",
+  androidManualEnrollmentBlocked = "false",
   enrollmentUrl = ENROLL_URL as string | null,
 } = {}) => {
   const html = renderTemplate({
     AndroidMDMEnabled: androidMDMEnabled,
-    MacMDMEnabled: "true",
+    MacMDMEnabled: macMDMEnabled,
     AppleManualEnrollmentBlocked: "false",
+    AndroidManualEnrollmentBlocked: androidManualEnrollmentBlocked,
     NextSteps: String(nextSteps),
     CSPNonce: "test-nonce",
     ErrorMessage: "",
@@ -100,6 +103,11 @@ const loadPage = async ({
     json: async () => ({ android_enrollment_url: enrollmentUrl }),
   });
   dom.window.fetch = (fetchMock as unknown) as typeof fetch;
+  // Stands in for the qrcode library the page loads from a CDN.
+  const qrCodeMock = jest.fn();
+  ((dom.window as unknown) as {
+    QRCode: { toCanvas: jest.Mock };
+  }).QRCode = { toCanvas: qrCodeMock };
 
   const inlineScript = Array.from(doc.querySelectorAll("script")).find(
     (script) => !script.src
@@ -131,7 +139,7 @@ const loadPage = async ({
   await new Promise((resolve) => setTimeout(resolve, 0));
   await new Promise((resolve) => setTimeout(resolve, 0));
 
-  return { fetchMock };
+  return { fetchMock, qrCodeMock };
 };
 
 const clickEnroll = async () => {
@@ -304,4 +312,142 @@ describe("enroll-ota.html — /enroll/next-steps", () => {
       "/fleet/enroll?enroll_secret=test-secret"
     );
   });
+});
+
+describe("enroll-ota.html — /enroll, only Android zero-touch allowed", () => {
+  const ZERO_TOUCH_ONLY_TITLE =
+    "Android devices can only enroll via Android zero-touch.";
+  const ZERO_TOUCH_ONLY_DESCRIPTION =
+    "To enroll your device to Fleet, reach out to your IT admin.";
+  const FULLY_MANAGED_SEARCH = "?enroll_secret=test-secret&fully_managed=true";
+
+  const expectZeroTouchOnlyError = () => {
+    expect(doc.querySelector(".error-title")?.textContent).toBe(
+      ZERO_TOUCH_ONLY_TITLE
+    );
+    expect(doc.querySelector(".error-description")?.textContent).toBe(
+      ZERO_TOUCH_ONLY_DESCRIPTION
+    );
+  };
+
+  it.each([
+    ["Android", ANDROID_USER_AGENT],
+    ["macOS", MACOS_USER_AGENT],
+    ["iOS", IOS_USER_AGENT],
+  ])(
+    "shows the error for the fully managed link on %s without requesting a token",
+    async (_platform, userAgent) => {
+      const { fetchMock, qrCodeMock } = await loadPage({
+        userAgent,
+        search: FULLY_MANAGED_SEARCH,
+        androidManualEnrollmentBlocked: "true",
+      });
+
+      expectZeroTouchOnlyError();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(qrCodeMock).not.toHaveBeenCalled();
+    }
+  );
+
+  it("shows the zero-touch error for the fully managed link on macOS with Android MDM off", async () => {
+    const { fetchMock } = await loadPage({
+      userAgent: MACOS_USER_AGENT,
+      search: FULLY_MANAGED_SEARCH,
+      androidMDMEnabled: "false",
+      androidManualEnrollmentBlocked: "true",
+    });
+
+    expectZeroTouchOnlyError();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Android MDM off error for the fully managed link on Android", async () => {
+    const { fetchMock } = await loadPage({
+      search: FULLY_MANAGED_SEARCH,
+      androidMDMEnabled: "false",
+      androidManualEnrollmentBlocked: "true",
+    });
+
+    expect(doc.querySelector(".error-title")?.textContent).toBe(
+      "Android MDM is turned off."
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the error for the work profile link on Android without requesting a token", async () => {
+    const { fetchMock } = await loadPage({
+      androidManualEnrollmentBlocked: "true",
+    });
+
+    expectZeroTouchOnlyError();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(doc.querySelector(".enroll-link")).toBeNull();
+  });
+
+  it("keeps the Android MDM off error for the work profile link on Android", async () => {
+    const { fetchMock } = await loadPage({
+      androidMDMEnabled: "false",
+      androidManualEnrollmentBlocked: "true",
+    });
+
+    expect(doc.querySelector(".error-title")?.textContent).toBe(
+      "Android MDM is turned off."
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["macOS", MACOS_USER_AGENT],
+    ["iOS", IOS_USER_AGENT],
+  ])(
+    "shows Apple MDM is turned off on %s instead of the Android redirect",
+    async (_platform, userAgent) => {
+      const { fetchMock, qrCodeMock } = await loadPage({
+        userAgent,
+        macMDMEnabled: "false",
+        androidManualEnrollmentBlocked: "true",
+      });
+
+      expect(doc.querySelector(".error-title")?.textContent).toBe(
+        "Apple MDM is turned off."
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(qrCodeMock).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ["macOS", MACOS_USER_AGENT],
+    ["iOS", IOS_USER_AGENT],
+  ])(
+    "still sends %s to Android enrollment when the setting is off",
+    async (_platform, userAgent) => {
+      const { qrCodeMock } = await loadPage({
+        userAgent,
+        macMDMEnabled: "false",
+      });
+
+      expect(doc.querySelector(".error-title")).toBeNull();
+      expect(doc.querySelector("h1")?.textContent).toBe(
+        "How to enroll your Android device to Fleet"
+      );
+      expect(qrCodeMock).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each([
+    ["Android", ANDROID_USER_AGENT],
+    ["macOS", MACOS_USER_AGENT],
+  ])(
+    "renders the fully managed QR code on %s when the setting is off",
+    async (_platform, userAgent) => {
+      const { fetchMock } = await loadPage({
+        userAgent,
+        search: FULLY_MANAGED_SEARCH,
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][0]).toContain("fully_managed=true");
+    }
+  );
 });

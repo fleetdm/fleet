@@ -2250,7 +2250,7 @@ func (svc *Service) processIncomingMDMCmds(ctx context.Context, enrolledDevice *
 			}
 
 			if result != nil && result.WipeFailed != nil {
-				host, err := svc.ds.HostByIdentifier(ctx, result.WipeFailed.HostUUID)
+				host, err := svc.ds.HostByUUID(ctx, result.WipeFailed.HostUUID)
 				if err != nil {
 					svc.logger.WarnContext(ctx, "failed to look up host for wipe_failed_host activity",
 						"host_uuid", result.WipeFailed.HostUUID, "err", err)
@@ -2271,9 +2271,9 @@ func (svc *Service) processIncomingMDMCmds(ctx context.Context, enrolledDevice *
 			}
 
 			if result != nil && result.WipeSucceeded != nil {
-				host, err := svc.ds.HostByIdentifier(ctx, result.WipeSucceeded.HostUUID)
+				host, err := svc.ds.HostByUUID(ctx, result.WipeSucceeded.HostUUID)
 				if err != nil {
-					return ctxerr.Wrap(ctx, err, "wipe succeeded: get host by identifier")
+					return ctxerr.Wrap(ctx, err, "wipe succeeded: get host by uuid")
 				}
 				err = cancelActivitiesAndNotificationsForHost(ctx, svc.ds, svc.notificationsSvc, svc.logger, host.ID)
 				if err != nil {
@@ -5487,10 +5487,11 @@ func executeWindowsProfileReconcileBatch(
 					continue
 				}
 
-				// Preprocess the profile content for this specific host
+				// Created before preprocessing because the NDES SCEP proxy URL carries it.
+				hostCmdUUID := uuid.New().String()
 				processedContent, err := microsoft_mdm.PreprocessWindowsProfileContentsForDeployment(
 					deps,
-					microsoft_mdm.ProfilePreprocessParams{HostUUID: hostUUID, ProfileUUID: profUUID},
+					microsoft_mdm.ProfilePreprocessParams{HostUUID: hostUUID, ProfileUUID: profUUID, CommandUUID: hostCmdUUID},
 					string(p.SyncML),
 				)
 				// AsType reports false for a nil error, so these double as the "no error" check.
@@ -5511,9 +5512,6 @@ func executeWindowsProfileReconcileBatch(
 				case err != nil:
 					return ctxerr.Wrapf(ctx, err, "preprocessing profile contents for host %s and profile %s", hostUUID, profUUID)
 				}
-
-				// Create a unique command UUID for this host since the content is unique
-				hostCmdUUID := uuid.New().String()
 
 				// Build the command with the processed content
 				command, err := buildCommandFromProfileBytes([]byte(processedContent), hostCmdUUID)

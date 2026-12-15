@@ -89,3 +89,25 @@ app_store_apps:
           - Label C
         configuration:
           path: ../lib/some-team/software/my-multi-version-app-ios-test-config.xml
+  - app_store_id: 9NBLGGH4NNS1
+    platform: windows
+    install_script:
+      path: ../lib/some-team/scripts/my-windows-store-app-windows-9nblggh4nns1-install.ps1
+    post_install_script:
+      path: ../lib/some-team/scripts/my-windows-store-app-windows-9nblggh4nns1-postinstall.ps1
+    pre_install_query:
+      path: ../lib/some-team/queries/my-windows-store-app-windows-9nblggh4nns1-preinstallquery.yml
+  - app_store_id: 9WZDNCRFJ3TJ
+    platform: windows
+    versions:
+      - name: Pilot
+        self_service: true
+        install_script:
+          path: ../lib/some-team/scripts/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-install.ps1
+        uninstall_script:
+          path: ../lib/some-team/scripts/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-uninstall.ps1
+        post_install_script:
+          path: ../lib/some-team/scripts/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-postinstall.ps1
+        pre_install_query:
+          path: ../lib/some-team/queries/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-preinstallquery.yml
+      - name: Broad

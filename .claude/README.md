@@ -156,13 +156,13 @@ Your local settings override project settings, so you can always customize witho
 │   ├── fleet-database.md      #   MySQL: migrations, goqu, reader/writer
 │   ├── fleet-api.md           #   API: endpoint registration, versioning, error responses
 │   └── fleet-orbit.md         #   Orbit: agent packaging, TUF updates, platform-specific code
-├── skills/                    # 36 workflow skills (invoke with /), see "Skills reference" below
+├── skills/                    # 37 workflow skills (invoke with /), see "Skills reference" below
 │   ├── review-pr/             #   Review a PR
 │   ├── test/                  #   Run tests for recent changes
 │   ├── fix-ci/                #   Diagnose CI failures
 │   ├── spec-story/            #   Break a story into sub-issues
 │   ├── new-migration/         #   Scaffold a DB migration
-│   └── ...                    #   + 31 more (lint, fleet-gitops, vuln-triage, content-style, …)
+│   └── ...                    #   + 32 more (lint, fleet-gitops, vuln-triage, content-style, …)
 ├── agents/                    # Specialized AI agents
 │   ├── go-reviewer.md         #   Go reviewer (proactive, sonnet)
 │   ├── frontend-reviewer.md   #   Frontend reviewer (proactive, sonnet)
@@ -211,6 +211,7 @@ Several skills use the `gh` CLI for GitHub operations (PR review, CI diagnosis, 
 | `/fleet-guide-formatting` | `/fleet-guide-formatting` | Applies Fleet's how-to guide structure to guides (`category` `guides`) — problem statement, prerequisites, inline gotcha callouts, task-based or numbered steps, optional verify/troubleshoot sections. Pairs with `/content-style` for word-level voice. |
 | `/fleet-case-study-formatting` | `/fleet-case-study-formatting` | Applies Fleet's customer case study structure to case studies (`category` `case study`) — challenge → choosing Fleet → results, the `attribution-quote`/`checklist` custom syntax, and the build-enforced summary/quote/company meta tags. Pairs with `/content-style` for word-level voice. |
 | `/handbook-pr` | `/handbook-pr` | Makes a handbook change and opens the PR: reads Fleet's writing guidelines, finds the right page, follows the build and link rules, keeps private details off the public page, writes a handbook-specific PR description, and requests the page maintainer as the one reviewer. Includes a checker script for build errors, broken anchors, and relative links. Also triggers on handbook requests from Slack. Requires `gh`. |
+| `/editing-release-demos` | `/editing-release-demos 5.0.0` | Edits a release demos call recording for YouTube: cuts dead air and technical difficulties, blurs sensitive on-screen info (public IPs, tokens, tunnel URLs, personal emails, phone numbers), cuts spoken customer names, and verifies the rendered output by OCR until the sweep is clean. Recordings and work files stay in a demos directory outside the repo; the scripts refuse a work dir inside a git repo. Needs a local session on a Mac with `ffmpeg` 9+, Python 3 with Pillow, and the Xcode Command Line Tools. In the terminal, start it with `claude --add-dir <demos directory>` from the repo root. In the Claude desktop app, open this repo in the Code tab as a local session, then click **+** next to the prompt box and choose **Add folder** to add the demos directory. Cloud sessions, Cowork, and the Chat tab can't run it. |
 | `/aikido-tickets` | `/aikido-tickets` | Creates GitHub issues in `fleetdm/confidential` from Aikido pen test PDF reports. Reads findings, synthesizes attack path and fix recommendations, preserves full Aikido evidence in a collapsible section. Supports batch creation via parallel agents. Requires `gh` with `project` scope for board placement. |
 | `/openspec-*` | `/openspec-propose` | OpenSpec spec-driven workflow for larger changes (explore → propose → apply → archive). Four skills: `openspec-explore`, `openspec-propose`, `openspec-apply-change`, `openspec-archive-change`. Vendored by the `openspec` CLI — see `openspec/README.md`. |
 

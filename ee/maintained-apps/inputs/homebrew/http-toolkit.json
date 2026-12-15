@@ -1,0 +1,8 @@
+{
+  "name": "HTTP Toolkit",
+  "slug": "http-toolkit/darwin",
+  "unique_identifier": "tech.httptoolkit.desktop",
+  "token": "http-toolkit",
+  "installer_format": "dmg",
+  "default_categories": ["Developer tools"]
+}

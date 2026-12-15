@@ -1,0 +1,1 @@
+- Disabled the SMTP domain, "Verify SSL certs", and "Enable STARTTLS" fields and the Save button on the Advanced organization settings page when GitOps mode is enabled.

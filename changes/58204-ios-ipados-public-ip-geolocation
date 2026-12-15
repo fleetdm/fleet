@@ -1,0 +1,2 @@
+- Added public IP and geolocation for iOS, iPadOS, and tvOS hosts. Fleet records the public IP each time the host's device information is refetched, and the host details page and host API endpoints show it with its geolocation.
+- Added `geolocation.source` (`"public_ip"` or `"device"`) and `geolocation.region_iso` to host API responses for all platforms.

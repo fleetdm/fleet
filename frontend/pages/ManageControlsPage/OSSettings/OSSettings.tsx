@@ -23,6 +23,7 @@ interface IOSSettingsProps {
   teamIdForApi?: number;
   location: {
     search: string;
+    query?: Record<string, string | undefined>;
   };
 }
 
@@ -30,7 +31,7 @@ const OSSettings = ({
   router,
   currentPage,
   teamIdForApi,
-  location: { search: queryString },
+  location: { search: queryString, query: locationQuery },
   params,
 }: IOSSettingsProps) => {
   const { section, platform: urlPlatformParam } = params;
@@ -118,6 +119,7 @@ const OSSettings = ({
             router={router}
             currentPage={currentPage}
             urlPlatformParam={urlPlatformParam}
+            locationQuery={locationQuery}
           />
         }
       />

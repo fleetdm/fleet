@@ -88,7 +88,10 @@ func (s *SetupExperienceStatusResult) IsValid() error {
 	}
 	if s.VPPAppTeamID != nil {
 		colsSet++
-		if s.HostSoftwareInstallsExecutionID != nil || s.ScriptExecutionID != nil {
+		// Microsoft Store (Windows) versions install through fleetd and pair with the install execution ID; Apple and
+		// Android versions pair with the MDM command.
+		isWindows := s.VPPAppPlatform != nil && *s.VPPAppPlatform == string(WindowsPlatform)
+		if s.ScriptExecutionID != nil || (isWindows && s.NanoCommandUUID != nil) || (!isWindows && s.HostSoftwareInstallsExecutionID != nil) {
 			return fmt.Errorf("invalid setup experience status row, vpp_app_team set with incorrect secondary value column: %d", s.ID)
 		}
 	}
