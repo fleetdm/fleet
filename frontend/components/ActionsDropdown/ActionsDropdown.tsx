@@ -215,7 +215,8 @@ const ActionsDropdown = ({
     };
 
     document.addEventListener("keydown", handleMenuKeyDown, true);
-    return () => document.removeEventListener("keydown", handleMenuKeyDown, true);
+    return () =>
+      document.removeEventListener("keydown", handleMenuKeyDown, true);
   }, [menuIsOpen]);
 
   // Close on outside click
