@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/doug-martin/goqu/v9"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
@@ -831,4 +833,83 @@ func (ds *Datastore) IsCVEKnownToFleet(ctx context.Context, cve string) (bool, e
 		return false, ctxerr.Wrap(ctx, err, "checking if CVE is known to Fleet")
 	}
 	return known, nil
+}
+
+func (ds *Datastore) InsertCVEMeta(ctx context.Context, cveMeta []fleet.CVEMeta) error {
+	query := `
+INSERT INTO cve_meta (cve, cvss_score, epss_probability, cisa_known_exploit, published, description)
+VALUES %s
+ON DUPLICATE KEY UPDATE
+    cvss_score = VALUES(cvss_score),
+    epss_probability = VALUES(epss_probability),
+    cisa_known_exploit = VALUES(cisa_known_exploit),
+    published = VALUES(published),
+    description = VALUES(description)
+`
+
+	batchSize := 500
+	for i := 0; i < len(cveMeta); i += batchSize {
+		end := min(i+batchSize, len(cveMeta))
+
+		batch := cveMeta[i:end]
+
+		valuesFrag := strings.TrimSuffix(strings.Repeat("(?, ?, ?, ?, ?, ?), ", len(batch)), ", ")
+		var args []any
+		for _, meta := range batch {
+			args = append(args, meta.CVE, meta.CVSSScore, meta.EPSSProbability, meta.CISAKnownExploit, meta.Published, meta.Description)
+		}
+
+		query := fmt.Sprintf(query, valuesFrag)
+
+		_, err := ds.writer(ctx).ExecContext(ctx, query, args...)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "insert cve scores")
+		}
+	}
+
+	return nil
+}
+
+// ListCVEs returns all cve_meta rows published after 'maxAge'
+func (ds *Datastore) ListCVEs(ctx context.Context, maxAge time.Duration) ([]fleet.CVEMeta, error) {
+	var result []fleet.CVEMeta
+
+	maxAgeDate := time.Now().Add(-1 * maxAge)
+	stmt := dialect.From(goqu.T("cve_meta")).
+		Select(
+			goqu.C("cve"),
+			goqu.C("cvss_score"),
+			goqu.C("epss_probability"),
+			goqu.C("cisa_known_exploit"),
+			goqu.C("published"),
+			goqu.C("description"),
+		).
+		Where(goqu.C("published").Gte(maxAgeDate))
+
+	sql, args, err := stmt.ToSQL()
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "error generating SQL statement")
+	}
+
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &result, sql, args...); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "error executing SQL statement")
+	}
+
+	return result, nil
+}
+
+func (ds *Datastore) ListPublishedCVEs(ctx context.Context, cves []string) ([]fleet.CVEMeta, error) {
+	var result []fleet.CVEMeta
+	for batch := range slices.Chunk(cves, 2000) {
+		stmt, args, err := sqlx.In(`SELECT cve, published FROM cve_meta WHERE cve IN (?) AND published IS NOT NULL`, batch)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "build published CVEs query")
+		}
+		var batchResult []fleet.CVEMeta
+		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &batchResult, stmt, args...); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "list published CVEs")
+		}
+		result = append(result, batchResult...)
+	}
+	return result, nil
 }

@@ -3869,44 +3869,6 @@ func (ds *Datastore) HostsByCVE(ctx context.Context, cve string) ([]fleet.HostVu
 	return result, nil
 }
 
-func (ds *Datastore) InsertCVEMeta(ctx context.Context, cveMeta []fleet.CVEMeta) error {
-	query := `
-INSERT INTO cve_meta (cve, cvss_score, epss_probability, cisa_known_exploit, published, description)
-VALUES %s
-ON DUPLICATE KEY UPDATE
-    cvss_score = VALUES(cvss_score),
-    epss_probability = VALUES(epss_probability),
-    cisa_known_exploit = VALUES(cisa_known_exploit),
-    published = VALUES(published),
-    description = VALUES(description)
-`
-
-	batchSize := 500
-	for i := 0; i < len(cveMeta); i += batchSize {
-		end := i + batchSize
-		if end > len(cveMeta) {
-			end = len(cveMeta)
-		}
-
-		batch := cveMeta[i:end]
-
-		valuesFrag := strings.TrimSuffix(strings.Repeat("(?, ?, ?, ?, ?, ?), ", len(batch)), ", ")
-		var args []interface{}
-		for _, meta := range batch {
-			args = append(args, meta.CVE, meta.CVSSScore, meta.EPSSProbability, meta.CISAKnownExploit, meta.Published, meta.Description)
-		}
-
-		query := fmt.Sprintf(query, valuesFrag)
-
-		_, err := ds.writer(ctx).ExecContext(ctx, query, args...)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "insert cve scores")
-		}
-	}
-
-	return nil
-}
-
 func (ds *Datastore) InsertSoftwareVulnerability(
 	ctx context.Context,
 	vuln fleet.SoftwareVulnerability,
@@ -4233,51 +4195,6 @@ func (ds *Datastore) ListSoftwareVulnerabilitiesBySoftwareIDs(
 	}
 
 	return result, nil
-}
-
-// ListCVEs returns all cve_meta rows published after 'maxAge'
-func (ds *Datastore) ListCVEs(ctx context.Context, maxAge time.Duration) ([]fleet.CVEMeta, error) {
-	var result []fleet.CVEMeta
-
-	maxAgeDate := time.Now().Add(-1 * maxAge)
-	stmt := dialect.From(goqu.T("cve_meta")).
-		Select(
-			goqu.C("cve"),
-			goqu.C("cvss_score"),
-			goqu.C("epss_probability"),
-			goqu.C("cisa_known_exploit"),
-			goqu.C("published"),
-			goqu.C("description"),
-		).
-		Where(goqu.C("published").Gte(maxAgeDate))
-
-	sql, args, err := stmt.ToSQL()
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "error generating SQL statement")
-	}
-
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &result, sql, args...); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "error executing SQL statement")
-	}
-
-	return result, nil
-}
-
-func (ds *Datastore) ListPublishedCVEs(ctx context.Context, cves []string) ([]fleet.CVEMeta, error) {
-	var result []fleet.CVEMeta
-	err := common_mysql.BatchProcessSimple(cves, 2000, func(batch []string) error {
-		stmt, args, err := sqlx.In(`SELECT cve, published FROM cve_meta WHERE cve IN (?) AND published IS NOT NULL`, batch)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "build published CVEs query")
-		}
-		var batchResult []fleet.CVEMeta
-		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &batchResult, stmt, args...); err != nil {
-			return ctxerr.Wrap(ctx, err, "list published CVEs")
-		}
-		result = append(result, batchResult...)
-		return nil
-	})
-	return result, err
 }
 
 type hostSoftware struct {

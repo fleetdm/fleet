@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -316,6 +317,9 @@ func scanVulnerabilities(
 		for _, v := range vulns {
 			cves = append(cves, v.GetCVE())
 		}
+		// vulns has one entry per software/CVE pair, so the same CVE repeats across software versions.
+		slices.Sort(cves)
+		cves = slices.Compact(cves)
 		meta, err := ds.ListPublishedCVEs(automationCtx, cves)
 		if err != nil {
 			errHandler(automationCtx, logger, "could not fetch published CVEs", err)

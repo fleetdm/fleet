@@ -21,9 +21,7 @@ type CVE struct {
 	ResolvedInVersion **string    `json:"resolved_in_version,omitempty" db:"resolved_in_version"`
 }
 
-// NVDDetailsLink returns the NVD page for cve, or "" when NVD hasn't published
-// it: other sources match CVEs NVD has no record of, and their NVD page is
-// "CVE ID Not Found".
+// Other sources can match CVEs NVD hasn't published, and NVD shows "CVE ID Not Found" for those.
 func NVDDetailsLink(cve string, published *time.Time) string {
 	if published == nil {
 		return ""
