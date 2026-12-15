@@ -15,6 +15,10 @@ import (
 
 const cacheLifetimeSeconds = uint(300) // in seconds (5 minutes)
 
+// The IdP signs the request ID back as InResponseTo, so the prefix reliably
+// identifies responses to Fleet-started logins.
+const requestIDPrefix = "fleet-"
+
 func getDestinationURL(idpMetadata *saml.EntityDescriptor) (string, error) {
 	for _, ssoDescriptor := range idpMetadata.IDPSSODescriptors {
 		for _, ssos := range ssoDescriptor.SingleSignOnServices {
@@ -54,6 +58,7 @@ func CreateAuthorizationRequest(
 	// We can modify the samlAuthRequest because it's not signed
 	// (not a requirement when using "HTTPRedirectBinding" binding for the request)
 	samlAuthRequest.ProviderName = "Fleet"
+	samlAuthRequest.ID = requestIDPrefix + samlAuthRequest.ID
 
 	var metadataWriter bytes.Buffer
 	err = xml.NewEncoder(&metadataWriter).Encode(samlProvider.IDPMetadata)
