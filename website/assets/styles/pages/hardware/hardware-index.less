@@ -1,0 +1,452 @@
+#hardware-index {
+
+  h1, h2, h3, [purpose='hero-intro'] {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  // Hero: full-width tinted band.
+  [purpose='hero'] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+    padding: 80px @page-padding;
+    background: linear-gradient(180deg, #FFF 0%, #EBF0F3 100%);
+    text-align: center;
+  }
+  [purpose='hero-content'] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    h1 {
+      margin: 0;
+      font-size: 48px;
+      font-weight: 800;
+      line-height: 120%;
+      color: @core-fleet-black;
+    }
+  }
+  [purpose='hero-intro'] {
+    max-width: 800px;
+    margin: 0;
+    font-size: 18px;
+    line-height: 27px;
+    color: @core-fleet-black-75;
+  }
+
+  // Search
+  [purpose='search'] {
+    position: relative;
+    width: 100%;
+    max-width: 796px;
+    text-align: left;
+  }
+  [purpose='search-box'] {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    padding: 14px 16px;
+    background-color: #FFF;
+    border: 1px solid @core-fleet-black-10;
+    border-radius: 8px;
+    cursor: text;
+    &:focus-within {
+      border-color: @core-fleet-black-50;
+    }
+    input {
+      flex: 1;
+      min-width: 0;
+      padding: 0;
+      border: none;
+      outline: none;
+      background: transparent;
+      font-size: 16px;
+      line-height: 24px;
+      color: @core-fleet-black;
+      &::placeholder {
+        color: @core-fleet-black-50;
+      }
+      &::-webkit-search-cancel-button {
+        cursor: pointer;
+      }
+    }
+  }
+  [purpose='search-icon'] {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+  [purpose='search-results'] {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(~'100% + 8px');
+    z-index: 10;
+    padding: 8px 0;
+    background-color: #FFF;
+    border: 1px solid @core-fleet-black-10;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px fade(@core-fleet-black, 10%);
+    max-height: 420px;
+    overflow-y: auto;
+  }
+  [purpose='search-result'] {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 16px;
+    padding: 8px 16px;
+    text-decoration: none;
+    &:hover, &:focus {
+      background-color: @ui-off-white;
+      text-decoration: none;
+      outline: none;
+      [purpose='search-label'] {
+        color: @core-fleet-black;
+        text-decoration-color: @core-fleet-black;
+      }
+    }
+  }
+  [purpose='search-label'] {
+    font-size: 16px;
+    line-height: 24px;
+    color: @core-fleet-black-75;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-color: @core-fleet-black-25;
+  }
+  [purpose='search-kind'], [purpose='search-empty'] {
+    flex-shrink: 0;
+    font-size: 14px;
+    line-height: 20px;
+    color: @core-fleet-black-50;
+  }
+  [purpose='search-empty'] {
+    padding: 8px 16px;
+    margin: 0;
+  }
+  [purpose='prototype-banner'] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+    margin: -8px 0 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: @core-fleet-black-50;
+    a {
+      color: @core-fleet-black-50;
+    }
+  }
+  // Prototype: shows the red review tags and missing-asset placeholders on every hardware page (see hardware-debug.less).
+  [purpose='debug-toggle'] {
+    .btn-reset();
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 18px;
+    color: @core-fleet-black-50;
+    cursor: pointer;
+    [purpose='debug-switch'] {
+      position: relative;
+      width: 24px;
+      height: 14px;
+      border-radius: 7px;
+      background-color: @core-fleet-black-25;
+      transition: background-color 0.15s ease;
+      &::after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background-color: #fff;
+        transition: transform 0.15s ease;
+      }
+    }
+    &.on {
+      color: @core-vibrant-red;
+      [purpose='debug-switch'] {
+        background-color: @core-vibrant-red;
+        &::after {
+          transform: translateX(10px);
+        }
+      }
+    }
+    &:focus-visible {
+      outline: 2px solid @core-fleet-black-25;
+      outline-offset: 2px;
+    }
+  }
+
+  // Content
+  [purpose='page-container'] {
+    padding: @section-120 @page-padding;
+  }
+  [purpose='page-content'] {
+    max-width: @content-max-width;
+    margin-left: auto;
+    margin-right: auto;
+    display: flex;
+    flex-direction: column;
+    gap: @section-120;
+  }
+  [purpose='section'] {
+    display: flex;
+    flex-direction: column;
+    gap: @section-48;
+    h2, h3 {
+      margin: 0;
+      font-weight: 800;
+      line-height: 120%;
+      color: @core-fleet-black;
+    }
+    h2 {
+      font-size: 32px;
+    }
+    h3 {
+      font-size: 24px;
+    }
+    &.makers h2 {
+      font-size: 24px;
+    }
+  }
+
+  // Browse by type
+  // Each class is a full-width band with its types in a grid, so height grows with the number of types, not the longest column.
+  [purpose='class-grid'] {
+    display: flex;
+    flex-direction: column;
+    gap: 48px;
+  }
+  [purpose='class-group'] {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  h3[purpose='class-name'] {
+    margin: 0;
+    font-size: 16px;
+    line-height: 24px;
+    font-weight: @bold;
+    color: @core-fleet-black;
+  }
+  [purpose='type-links'] {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    @media (max-width: 1199px) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    @media (max-width: 767px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    @media (max-width: 575px) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  // Each type is a card, styled like the device cards on form factor pages.
+  [purpose='type-link'] {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background-color: #fff;
+    border: 1px solid @core-fleet-black-10;
+    border-radius: 8px;
+    padding: 8px;
+    text-decoration: none;
+  }
+  // Same hover as the customer story cards on /customers.
+  a[purpose='type-link']:hover {
+    text-decoration: none;
+    box-shadow: 0px 4px 16px rgba(0, 0, 0, 0.1);
+  }
+  // A small version of the device page's hero drawing frame (same 5:4 ratio).
+  [purpose='type-frame'] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 80px;
+    height: 64px;
+    background-color: @ui-off-white;
+    border-radius: 8px;
+  }
+  [purpose='type-drawing'] {
+    width: 48px;
+    height: auto;
+  }
+  [purpose='type-name'] {
+    font-size: 14px;
+    line-height: 21px;
+    font-weight: @bold;
+    color: @core-fleet-black;
+  }
+  [purpose='type-name'] {
+    flex: 1;
+    min-width: 0;
+  }
+
+  // Prototype flag, same as on the other hardware pages.
+  [purpose='prototype-flag'] {
+    cursor: help;
+    display: inline-block;
+    font-size: 10px;
+    font-weight: @bold;
+    line-height: 16px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: @core-vibrant-red;
+    border: 1px solid @core-vibrant-red;
+    border-radius: 4px;
+    padding: 0 4px;
+    margin-left: 4px;
+    vertical-align: middle;
+  }
+
+  // Prototype placeholder: kept visible so missing drawings are easy to spot.
+  [purpose='missing-asset'] {
+    cursor: help;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border: 1px dashed @core-vibrant-red;
+    border-radius: 4px;
+    color: @core-vibrant-red;
+    font-size: 12px;
+    font-weight: @bold;
+    line-height: 1;
+    &.index-size {
+      width: 48px;
+      height: 31.2px;
+    }
+  }
+
+  // All makers A–Z
+  [purpose='letter-bar'] {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 16px;
+    line-height: 24px;
+    a {
+      opacity: 0.6;
+      &.selected, &:hover {
+        opacity: 1;
+      }
+    }
+  }
+  [purpose='empty-letter'] {
+    color: @core-fleet-black;
+    opacity: 0.25;
+  }
+  [purpose='letter-group'] {
+    display: flex;
+    flex-direction: column;
+    gap: @section-48;
+  }
+  [purpose='maker-list'] {
+    column-count: 4;
+    column-gap: 24px;
+    font-size: 16px;
+    line-height: 24px;
+    a {
+      display: block;
+      margin-bottom: 10px;
+      break-inside: avoid;
+    }
+  }
+
+  @media (max-width: 1199px) {
+    [purpose='page-container'] {
+      padding-top: @section-120-lg;
+      padding-bottom: @section-120-lg;
+    }
+    [purpose='page-content'] {
+      gap: @section-120-lg;
+    }
+    [purpose='section'], [purpose='letter-group'] {
+      gap: @section-48-lg;
+    }
+  }
+  @media (max-width: 991px) {
+    [purpose='hero'] {
+      padding: 64px @page-padding-tablet;
+    }
+    [purpose='page-container'] {
+      padding: @section-120-md @page-padding-tablet;
+    }
+    [purpose='page-content'] {
+      gap: @section-120-md;
+    }
+    [purpose='section'], [purpose='letter-group'] {
+      gap: @section-48-md;
+    }
+    [purpose='maker-list'] {
+      column-count: 3;
+    }
+  }
+  @media (max-width: 767px) {
+    [purpose='hero-content'] h1 {
+      font-size: 36px;
+    }
+    [purpose='hero-intro'] {
+      font-size: 16px;
+      line-height: 24px;
+    }
+    [purpose='page-container'] {
+      padding-top: @section-120-sm;
+      padding-bottom: @section-120-sm;
+    }
+    [purpose='page-content'] {
+      gap: @section-120-sm;
+    }
+    [purpose='section'] h2 {
+      font-size: 28px;
+    }
+    [purpose='letter-bar'] {
+      justify-content: flex-start;
+      gap: 8px 16px;
+    }
+    [purpose='maker-list'] {
+      column-count: 2;
+    }
+  }
+  @media (max-width: 575px) {
+    [purpose='hero'] {
+      padding: 48px @page-padding-mobile;
+    }
+    [purpose='page-container'] {
+      padding: @section-120-xs @page-padding-mobile;
+    }
+    [purpose='page-content'] {
+      gap: @section-120-xs;
+    }
+  }
+
+  // Match the site's landing pages: 64px from the last content to the cloud city footer.
+  [purpose='page-container'] {
+    padding-bottom: @section-64;
+    @media (max-width: 1199px) {
+      padding-bottom: @section-64-lg;
+    }
+    @media (max-width: 991px) {
+      padding-bottom: @section-64-md;
+    }
+    @media (max-width: 767px) {
+      padding-bottom: @section-64-sm;
+    }
+    @media (max-width: 575px) {
+      padding-bottom: @section-64-xs;
+    }
+  }
+}

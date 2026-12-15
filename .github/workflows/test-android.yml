@@ -15,7 +15,7 @@ on:
       - '.github/workflows/test-android.yml'
   workflow_dispatch: # Manual
   schedule:
-    - cron: '0 4 * * *'
+    - cron: '0 4 * * 1-5'
 
 # This allows a subsequently queued workflow run to interrupt previous runs
 concurrency:

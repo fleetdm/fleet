@@ -4,6 +4,7 @@ import { Row } from "react-table";
 import { Tab, Tabs, TabList, TabPanel } from "react-tabs";
 
 import DataError from "components/DataError";
+import EmptyState from "components/EmptyState";
 import Spinner from "components/Spinner";
 import TableContainer from "components/TableContainer";
 import { ITableQueryData } from "components/TableContainer/TableContainer";
@@ -39,7 +40,7 @@ interface IRowProps extends Row {
 
 const SOFTWARE_DEFAULT_SORT_DIRECTION = "desc";
 const SOFTWARE_DEFAULT_SORT_HEADER = "hosts_count";
-const SOFTWARE_DEFAULT_PAGE_SIZE = 8;
+const SOFTWARE_DEFAULT_PAGE_SIZE = 4;
 
 const baseClass = "home-software";
 
@@ -103,6 +104,8 @@ const Software = ({
                   showMarkAllPages={false}
                   isAllPagesSelected={false}
                   disableCount
+                  numberedPagination
+                  totalCount={software?.count}
                   pageSize={SOFTWARE_DEFAULT_PAGE_SIZE}
                   onQueryChange={onQueryChange}
                   disableMultiRowSelect
@@ -123,11 +126,16 @@ const Software = ({
                   defaultSortDirection={SOFTWARE_DEFAULT_SORT_DIRECTION}
                   resultsTitle="software"
                   emptyComponent={() => (
-                    <EmptySoftwareTable filters={{ vulnerable: true }} />
+                    <EmptyState
+                      header="No vulnerable software detected"
+                      info="Vulnerability data will appear after the next scheduled check-in."
+                    />
                   )}
                   showMarkAllPages={false}
                   isAllPagesSelected={false}
                   disableCount
+                  numberedPagination
+                  totalCount={software?.count}
                   pageSize={SOFTWARE_DEFAULT_PAGE_SIZE}
                   onQueryChange={onQueryChange}
                   disableMultiRowSelect

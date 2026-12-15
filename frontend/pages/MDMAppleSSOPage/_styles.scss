@@ -13,9 +13,13 @@
     .mdm-apple-sso-page__sso-btn {
       width: 240px;
     }
-
   }
 
+  &__error {
+    color: $ui-error;
+    font-size: $x-small;
+    text-align: center;
+  }
 
   &__transparency-link {
     text-align: center;
@@ -23,6 +27,5 @@
     .custom-link {
       font-size: $xxx-small;
     }
-
   }
 }

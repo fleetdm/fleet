@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.3.2647.194",
+      "version": "1.4.2648.211",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Cato Browser';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Cato Browser' AND version_compare(version, '1.3.2647.194') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Cato Browser' AND version_compare(version, '1.4.2648.211') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'catobrowser.exe');"
       },
-      "installer_url": "https://clients.catonetworks.com/windows_enterprise_browser/1.3.2647.194/CatoBrowser.exe",
+      "installer_url": "https://clients.catonetworks.com/windows_enterprise_browser/1.4.2648.211/CatoBrowser.exe",
       "install_script_ref": "6a9124b9",
       "uninstall_script_ref": "2dd13f00",
-      "sha256": "ab0685e68e28afdd3afe5307aee49b2cd386ebb95e1b25b81ca47eb5de91ee4e",
+      "sha256": "76a3ee2e529b2b1c718a12139760fdb7aba304dcb4276db1745b65c978c3b399",
       "default_categories": [
         "Browsers"
       ]

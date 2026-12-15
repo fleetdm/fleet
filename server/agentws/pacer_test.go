@@ -155,8 +155,11 @@ func TestHubNotifyScope(t *testing.T) {
 		assert.Equal(t, fleet.AgentWSReasonMDM, msg.Reason)
 	}
 	require.Zero(t, hub.PacerQueueLen())
-	assert.Equal(t, map[string]int64{fleet.AgentWSReasonSettings: 2, fleet.AgentWSReasonMDM: 2},
-		hub.NotifyCounts()[fleet.AgentWSMessageTypeOrbitConfig])
+	// Notify records its counts after enqueueing, so a client can read first.
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.Equal(c, map[string]int64{fleet.AgentWSReasonSettings: 2, fleet.AgentWSReasonMDM: 2},
+			hub.NotifyCounts()[fleet.AgentWSMessageTypeOrbitConfig])
+	}, 2*time.Second, 5*time.Millisecond)
 
 	lister.err = errors.New("db down")
 	_, err = hub.NotifyScope(t.Context(), fleet.AgentWSMessageTypeOrbitConfig, fleet.AgentWSReasonSettings, fleet.AgentNotificationScopeTeam(7))

@@ -72,6 +72,7 @@ module.exports.policies = {
   'vpp-proxy/*': true,
   'deliver-application-submission': true,
   'landing-pages/*': true,
+  'hardware/*': true,
   'deliver-gitops-workshop-request': true,
   'view-workshops': true,
   'view-deployment': true,
@@ -94,4 +95,5 @@ module.exports.policies = {
   'view-cybersecurity': true,
   'view-windows': true,
   'view-apple': true,
+  'view-compare': true,
 };

@@ -16,6 +16,16 @@ For each issue:
 5. Once QA passes, move the issue to `Ready for release`.
 
 
+## Validate support for major OS releases
+
+Fleet validates major macOS, iOS, iPadOS, and Windows releases for same-day support so IT admins can upgrade without waiting for Fleet.
+
+1. When the "Check for new hardware & OS releases" [ritual](https://fleetdm.com/handbook/engineering#rituals) finds a new major OS version in beta or preview, file an issue to validate it. Start from the test plan in the previous validation issue (for example, [macOS 27](https://github.com/fleetdm/fleet/issues/47359)) and update it for what's new in the OS.
+2. Each product group's QA engineer defines the tests that matter for their group, runs them on the new OS, records the results in the issue, and links any bugs they find. This is a smoke-level pass: enough coverage to be confident in the new OS, not an exhaustive test.
+3. Add unresolved bugs to the issue's known issues table.
+4. Before the OS is released, each QA engineer signs off on their group's tests.
+
+
 ## Run Fleet locally for QA purposes
 
 To try Fleet locally for QA purposes, run `fleetctl preview`, which defaults to running the latest stable release.

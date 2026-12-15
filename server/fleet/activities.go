@@ -626,6 +626,17 @@ func (a ActivityTypeEditedIPadOSMinVersion) ActivityName() string {
 	return "edited_ipados_min_version"
 }
 
+type ActivityTypeEditedTvOSMinVersion struct {
+	TeamID         *uint   `json:"fleet_id"`
+	TeamName       *string `json:"fleet_name"`
+	MinimumVersion string  `json:"minimum_version"`
+	Deadline       string  `json:"deadline"`
+}
+
+func (a ActivityTypeEditedTvOSMinVersion) ActivityName() string {
+	return "edited_tvos_min_version"
+}
+
 type ActivityTypeReadHostDiskEncryptionKey struct {
 	HostID          uint   `json:"host_id"`
 	HostDisplayName string `json:"host_display_name"`
@@ -865,6 +876,25 @@ type ActivityTypeDisabledSSOFleetDesktop struct{}
 
 func (a ActivityTypeDisabledSSOFleetDesktop) ActivityName() string {
 	return "disabled_sso_fleet_desktop"
+}
+
+// ActivityTypeChangedAIProvider is emitted when the AI provider changes, including back to Fleet's AI.
+type ActivityTypeChangedAIProvider struct {
+	Provider string `json:"provider"`
+}
+
+func (a ActivityTypeChangedAIProvider) ActivityName() string {
+	return "changed_ai_provider"
+}
+
+// ActivityTypeEditedCustomAIProvider is emitted when the AI provider's API key or a model changes and the provider
+// doesn't.  It never carries the key.
+type ActivityTypeEditedCustomAIProvider struct {
+	Provider string `json:"provider"`
+}
+
+func (a ActivityTypeEditedCustomAIProvider) ActivityName() string {
+	return "edited_custom_ai_provider"
 }
 
 // ActivityTypeEditedAccountProvisioning is emitted whenever the Apple account
@@ -1564,15 +1594,16 @@ type ActivitySoftwareLabel struct {
 }
 
 type ActivityTypeAddedSoftware struct {
-	SoftwareTitle    string                  `json:"software_title"`
-	SoftwarePackage  string                  `json:"software_package"`
-	TeamName         *string                 `json:"fleet_name"`
-	TeamID           *uint                   `json:"fleet_id"`
-	SelfService      bool                    `json:"self_service"`
-	SoftwareTitleID  uint                    `json:"software_title_id"`
-	LabelsIncludeAny []ActivitySoftwareLabel `json:"labels_include_any,omitempty"`
-	LabelsExcludeAny []ActivitySoftwareLabel `json:"labels_exclude_any,omitempty"`
-	LabelsIncludeAll []ActivitySoftwareLabel `json:"labels_include_all,omitempty"`
+	SoftwareTitle       string                  `json:"software_title"`
+	SoftwarePackage     string                  `json:"software_package"`
+	TeamName            *string                 `json:"fleet_name"`
+	TeamID              *uint                   `json:"fleet_id"`
+	SelfService         bool                    `json:"self_service"`
+	SoftwareTitleID     uint                    `json:"software_title_id"`
+	SoftwareDisplayName string                  `json:"software_display_name"`
+	LabelsIncludeAny    []ActivitySoftwareLabel `json:"labels_include_any,omitempty"`
+	LabelsExcludeAny    []ActivitySoftwareLabel `json:"labels_exclude_any,omitempty"`
+	LabelsIncludeAll    []ActivitySoftwareLabel `json:"labels_include_all,omitempty"`
 }
 
 func (a ActivityTypeAddedSoftware) ActivityName() string {
@@ -1599,15 +1630,16 @@ func (a ActivityTypeEditedSoftware) ActivityName() string {
 }
 
 type ActivityTypeDeletedSoftware struct {
-	SoftwareTitle    string                  `json:"software_title"`
-	SoftwarePackage  string                  `json:"software_package"`
-	TeamName         *string                 `json:"fleet_name"`
-	TeamID           *uint                   `json:"fleet_id"`
-	SelfService      bool                    `json:"self_service"`
-	SoftwareIconURL  *string                 `json:"software_icon_url"`
-	LabelsIncludeAny []ActivitySoftwareLabel `json:"labels_include_any,omitempty"`
-	LabelsExcludeAny []ActivitySoftwareLabel `json:"labels_exclude_any,omitempty"`
-	LabelsIncludeAll []ActivitySoftwareLabel `json:"labels_include_all,omitempty"`
+	SoftwareTitle       string                  `json:"software_title"`
+	SoftwarePackage     string                  `json:"software_package"`
+	TeamName            *string                 `json:"fleet_name"`
+	TeamID              *uint                   `json:"fleet_id"`
+	SelfService         bool                    `json:"self_service"`
+	SoftwareIconURL     *string                 `json:"software_icon_url"`
+	SoftwareDisplayName string                  `json:"software_display_name"`
+	LabelsIncludeAny    []ActivitySoftwareLabel `json:"labels_include_any,omitempty"`
+	LabelsExcludeAny    []ActivitySoftwareLabel `json:"labels_exclude_any,omitempty"`
+	LabelsIncludeAll    []ActivitySoftwareLabel `json:"labels_include_all,omitempty"`
 }
 
 func (a ActivityTypeDeletedSoftware) ActivityName() string {
@@ -1735,6 +1767,7 @@ func (a ActivityDisabledVPP) ActivityName() string {
 type ActivityAddedAppStoreApp struct {
 	SoftwareTitle       string                    `json:"software_title"`
 	SoftwareTitleId     uint                      `json:"software_title_id"`
+	SoftwareDisplayName string                    `json:"software_display_name"`
 	AppStoreID          string                    `json:"app_store_id"`
 	TeamName            *string                   `json:"fleet_name"`
 	TeamID              *uint                     `json:"fleet_id"`
@@ -1786,6 +1819,7 @@ type ActivityInstalledAppStoreApp struct {
 	SoftwareDisplayName     string  `json:"software_display_name"`
 	AppStoreID              string  `json:"app_store_id"`
 	CommandUUID             string  `json:"command_uuid"`
+	InstallUUID             string  `json:"install_uuid,omitempty"`
 	Status                  string  `json:"status,omitempty"`
 	SelfService             bool    `json:"self_service"`
 	PolicyID                *uint   `json:"policy_id"`
@@ -2111,6 +2145,44 @@ func (a ActivityTypeCanceledUninstallSoftware) HostIDs() []uint {
 	return []uint{a.HostID}
 }
 
+type ActivityUninstalledAppStoreApp struct {
+	HostID              uint   `json:"host_id"`
+	HostDisplayName     string `json:"host_display_name"`
+	SoftwareTitle       string `json:"software_title"`
+	SoftwareDisplayName string `json:"software_display_name"`
+	AppStoreID          string `json:"app_store_id"`
+	ExecutionID         string `json:"script_execution_id"`
+	SelfService         bool   `json:"self_service"`
+	Status              string `json:"status"`
+	HostPlatform        string `json:"host_platform"`
+	VersionName         string `json:"version_name,omitempty"`
+}
+
+func (a ActivityUninstalledAppStoreApp) ActivityName() string {
+	return "uninstalled_app_store_app"
+}
+
+func (a ActivityUninstalledAppStoreApp) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
+type ActivityCanceledUninstallAppStoreApp struct {
+	HostID              uint   `json:"host_id"`
+	HostDisplayName     string `json:"host_display_name"`
+	SoftwareTitle       string `json:"software_title"`
+	SoftwareDisplayName string `json:"software_display_name"`
+	SoftwareTitleID     uint   `json:"software_title_id"`
+	VersionName         string `json:"version_name,omitempty"`
+}
+
+func (a ActivityCanceledUninstallAppStoreApp) ActivityName() string {
+	return "canceled_uninstall_app_store_app"
+}
+
+func (a ActivityCanceledUninstallAppStoreApp) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
 type ActivityTypeCanceledInstallAppStoreApp struct {
 	HostID              uint   `json:"host_id"`
 	HostDisplayName     string `json:"host_display_name"`
@@ -2118,6 +2190,8 @@ type ActivityTypeCanceledInstallAppStoreApp struct {
 	SoftwareDisplayName string `json:"software_display_name"`
 	SoftwareTitleID     uint   `json:"software_title_id"`
 	FromSetupExperience bool   `json:"from_setup_experience"`
+	VersionName         string `json:"version_name,omitempty"`
+	HostPlatform        string `json:"host_platform"`
 }
 
 func (a ActivityTypeCanceledInstallAppStoreApp) HostIDs() []uint {
@@ -2749,6 +2823,36 @@ func (a ActivityTypeDeletedLabel) ActivityName() string {
 	return "deleted_label"
 }
 
+type ActivityTypeAddedLabelToHost struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+	LabelID         uint   `json:"label_id"`
+	LabelName       string `json:"label_name"`
+}
+
+func (a ActivityTypeAddedLabelToHost) ActivityName() string {
+	return "added_label_to_host"
+}
+
+func (a ActivityTypeAddedLabelToHost) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
+type ActivityTypeRemovedLabelFromHost struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+	LabelID         uint   `json:"label_id"`
+	LabelName       string `json:"label_name"`
+}
+
+func (a ActivityTypeRemovedLabelFromHost) ActivityName() string {
+	return "removed_label_from_host"
+}
+
+func (a ActivityTypeRemovedLabelFromHost) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
 type ActivityTypeAddedSelfServiceCategory struct {
 	SelfServiceCategoryName string  `json:"self_service_category_name"`
 	TeamID                  *uint   `json:"fleet_id"`
@@ -2998,6 +3102,18 @@ type ActivityTypeDisabledAppleBusinessOnlyEnrollment struct{}
 
 func (a ActivityTypeDisabledAppleBusinessOnlyEnrollment) ActivityName() string {
 	return "disabled_apple_business_only_enrollment"
+}
+
+type ActivityTypeEnabledAndroidZeroTouchOnlyEnrollment struct{}
+
+func (a ActivityTypeEnabledAndroidZeroTouchOnlyEnrollment) ActivityName() string {
+	return "enabled_android_zero_touch_only_enrollment"
+}
+
+type ActivityTypeDisabledAndroidZeroTouchOnlyEnrollment struct{}
+
+func (a ActivityTypeDisabledAndroidZeroTouchOnlyEnrollment) ActivityName() string {
+	return "disabled_android_zero_touch_only_enrollment"
 }
 
 type ActivityTypeInstalledOptInConfigurationProfile struct {

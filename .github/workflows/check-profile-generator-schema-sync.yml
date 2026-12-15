@@ -1,0 +1,37 @@
+name: Profile generator schema sync
+
+# fleetdm.com's profile generator reads website/profile-generator/schema and the Go generator embeds
+# pkg/profilegenerator/schema. Until the website copy goes away, fail when the two differ.
+
+on:
+  pull_request:
+    paths:
+      - 'website/profile-generator/schema/**'
+      - 'pkg/profilegenerator/schema/**'
+      - '.github/workflows/check-profile-generator-schema-sync.yml'
+
+permissions: {}
+
+jobs:
+  check:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout Fleet
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compare the schema copies
+        run: |
+          if ! diff -r --exclude='*.go' website/profile-generator/schema pkg/profilegenerator/schema; then
+            echo "::error::website/profile-generator/schema and pkg/profilegenerator/schema differ. Copy the regenerated files to both."
+            exit 1
+          fi

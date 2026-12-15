@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.1.9",
+      "version": "8.2.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Druva inSync %' AND publisher = 'Druva Technologies Pte. Ltd.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Druva inSync %' AND publisher = 'Druva Technologies Pte. Ltd.' AND version_compare(version, '8.1.9') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Druva inSync %' AND publisher = 'Druva Technologies Pte. Ltd.' AND version_compare(version, '8.2.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'druva insync.exe');"
       },
-      "installer_url": "https://downloads.druva.com/downloads/inSync/Windows/8.1.9/inSync8.1.9r111040.msi",
+      "installer_url": "https://downloads.druva.com/downloads/inSync/Windows/8.2.1/inSync8.2.1r111045.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "1767c544",
-      "sha256": "79d90c31fb496321957f2a701ea9eb538c33d35d9bc6266ac9529a9dc7352fc3",
+      "sha256": "7ddd3ee219d6232b12f11d215fb3dc56ebe5d07c01e431438ae7cee80e163185",
       "default_categories": [
         "Productivity"
       ],
