@@ -30,14 +30,18 @@ type hostManagementGate struct {
 	ready func() bool
 }
 
-func (h *hostManagementGate) waits(scope workScope) bool {
-	return scope == hostManagement && h != nil && h.ready != nil
+// readyFor returns what work of the scope waits on, or nil when it doesn't wait.
+func (h *hostManagementGate) readyFor(scope workScope) func() bool {
+	if h == nil || scope != hostManagement {
+		return nil
+	}
+	return h.ready
 }
 
 // addSubsystem adds a sub-system to the oklog/run.Group.
 func addSubsystem(g *run.Group, gate *hostManagementGate, name string, s subSystem, scope workScope) {
-	if gate.waits(scope) {
-		s = newGatedSubsystem(name, s, gate.ready, time.Second)
+	if ready := gate.readyFor(scope); ready != nil {
+		s = newGatedSubsystem(name, s, ready, time.Second)
 	}
 	g.Add(
 		func() error {
@@ -60,8 +64,8 @@ type configReceiverRegistrar interface {
 func registerConfigReceiver(oc configReceiverRegistrar, gate *hostManagementGate, name string, r fleet.OrbitConfigReceiver,
 	scope workScope,
 ) {
-	if gate.waits(scope) {
-		r = &gatedReceiver{name: name, r: r, ready: gate.ready}
+	if ready := gate.readyFor(scope); ready != nil {
+		r = &gatedReceiver{name: name, r: r, ready: ready}
 	}
 	oc.RegisterConfigReceiver(r) //nolint:forbidigo // the one allowed call
 }
