@@ -4706,6 +4706,20 @@
       "description": "HP Prime Virtual Calculator is a Windows simulator of the HP Prime graphing calculator."
     },
     {
+      "name": "HTTP Toolkit",
+      "slug": "http-toolkit/darwin",
+      "platform": "darwin",
+      "unique_identifier": "tech.httptoolkit.desktop",
+      "description": "HTTP Toolkit is a debugging tool for intercepting, inspecting, and mocking HTTP and HTTPS traffic."
+    },
+    {
+      "name": "HTTP Toolkit",
+      "slug": "http-toolkit/windows",
+      "platform": "windows",
+      "unique_identifier": "HTTP Toolkit",
+      "description": "HTTP Toolkit is a debugging tool for intercepting, inspecting, and mocking HTTP and HTTPS traffic."
+    },
+    {
       "name": "Hubstaff",
       "slug": "hubstaff/darwin",
       "platform": "darwin",
@@ -5194,6 +5208,13 @@
       "platform": "darwin",
       "unique_identifier": "com.wulkano.kap",
       "description": "Kap is an open-source screen recorder built with web technology."
+    },
+    {
+      "name": "Karabiner-Elements",
+      "slug": "karabiner-elements/darwin",
+      "platform": "darwin",
+      "unique_identifier": "org.pqrs.Karabiner-Elements.Settings",
+      "description": "Karabiner-Elements is a keyboard customizer for remapping keys and building complex modifications on macOS."
     },
     {
       "name": "Kdenlive",
@@ -10829,6 +10850,27 @@
       "platform": "windows",
       "unique_identifier": "Microsoft Visual Studio Code",
       "description": "Microsoft Visual Studio Code (VS Code) is an open-source, lightweight, and powerful code editor."
+    },
+    {
+      "name": "Microsoft Visual Studio Code Insiders (ARM64)",
+      "slug": "visual-studio-code@insiders-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft Visual Studio Code Insiders",
+      "description": "Microsoft Visual Studio Code Insiders (ARM64) is the native ARM64 build of Visual Studio Code Insiders, the daily preview build of the Visual Studio Code editor."
+    },
+    {
+      "name": "Microsoft Visual Studio Code Insiders",
+      "slug": "visual-studio-code@insiders/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.microsoft.VSCodeInsiders",
+      "description": "Microsoft Visual Studio Code Insiders is the daily preview build of the Visual Studio Code editor, with the newest features before they reach the stable release."
+    },
+    {
+      "name": "Microsoft Visual Studio Code Insiders",
+      "slug": "visual-studio-code@insiders/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft Visual Studio Code Insiders",
+      "description": "Microsoft Visual Studio Code Insiders is the daily preview build of the Visual Studio Code editor, with the newest features before they reach the stable release."
     },
     {
       "name": "Vivaldi",

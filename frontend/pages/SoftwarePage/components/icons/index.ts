@@ -535,6 +535,7 @@ import Hot from "./png/Hot.png";
 import Houdahspot from "./png/Houdahspot.png";
 import HpEasyAdmin from "./png/HpEasyAdmin.png";
 import HpPrimeVirtualCalculator from "./png/HpPrimeVirtualCalculator.png";
+import HTTPToolkit from "./png/HTTPToolkit.png";
 import Hubstaff from "./png/Hubstaff.png";
 import Hwmonitor from "./png/Hwmonitor.png";
 import Hyper from "./png/Hyper.png";
@@ -592,6 +593,7 @@ import JumpDesktop from "./png/JumpDesktop.png";
 import K6 from "./png/K6.png";
 import Kaleidoscope from "./png/Kaleidoscope.png";
 import Kap from "./png/Kap.png";
+import KarabinerElements from "./png/KarabinerElements.png";
 import Kdenlive from "./png/Kdenlive.png";
 import Keepass from "./png/Keepass.png";
 import KeePassXc from "./png/KeePassXc.png";
@@ -1213,6 +1215,7 @@ import VirtualBuddy from "./png/VirtualBuddy.png";
 import Viscosity from "./png/Viscosity.png";
 import VisualParadigm from "./png/VisualParadigm.png";
 import VisualStudio2022 from "./png/VisualStudio2022.png";
+import VisualStudioCodeInsiders from "./png/VisualStudioCodeInsiders.png";
 import Vivaldi from "./png/Vivaldi.png";
 import VividApp from "./png/VividApp.png";
 import Viz from "./png/Viz.png";
@@ -1552,6 +1555,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   cmux: Cmux,
   coconutbattery: Coconutbattery,
   code: VisualStudioCode,
+  "code - insiders": VisualStudioCodeInsiders,
   codeedit: Codeedit,
   "codemeter runtime kit": CodemeterRuntimeKit,
   coderunner: Coderunner,
@@ -1862,6 +1866,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   houdahspot: Houdahspot,
   "hp easy admin": HpEasyAdmin,
   "hp prime virtual calculator": HpPrimeVirtualCalculator,
+  "http toolkit": HTTPToolkit,
   hubstaff: Hubstaff,
   hwmonitor: Hwmonitor,
   hyper: Hyper,
@@ -1921,6 +1926,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   k6: K6,
   kaleidoscope: Kaleidoscope,
   kap: Kap,
+  "karabiner-elements": KarabinerElements,
   kdenlive: Kdenlive,
   keepass: Keepass,
   keepassxc: KeePassXc,
@@ -2054,6 +2060,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "microsoft teams": Teams,
   "microsoft visual c++": VcRedistX64,
   "microsoft visual studio code": VisualStudioCode,
+  "microsoft visual studio code insiders": VisualStudioCodeInsiders,
   "microsoft word": Word,
   "microsoft.companyportal": IntuneCompanyPortal,
   middle: Middle,
