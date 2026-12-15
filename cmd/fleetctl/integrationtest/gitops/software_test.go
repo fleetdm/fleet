@@ -2004,6 +2004,11 @@ func TestGitOpsTeamVPPAppleConfiguration(t *testing.T) {
 			yaml:    "../../fleetctl/testdata/gitops/team_vpp_no_platform_with_invalid_config.yml",
 			wantErr: "unsupported variable $FLEET_VAR_NDES_SCEP_PROXY_URL",
 		},
+		{
+			name:    "macOS is rejected",
+			yaml:    "../../fleetctl/testdata/gitops/team_vpp_darwin_with_config.yml",
+			wantErr: `Couldn't apply (app_store_id "2"). macOS App Store apps don't support configurations.`,
+		},
 	}
 
 	for _, c := range cases {

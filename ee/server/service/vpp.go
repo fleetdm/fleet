@@ -1851,7 +1851,7 @@ func (svc *Service) lookUpMicrosoftStoreApps(ctx context.Context, versions []fle
 }
 
 // validateVPPBatchPayloadMicrosoftStoreFields rejects a Microsoft Store ID without a platform, which would otherwise
-// default to macOS, a configuration on a Microsoft Store app, and script fields where they don't apply.
+// default to macOS, a configuration on a Microsoft Store or macOS app, and script fields where they don't apply.
 func validateVPPBatchPayloadMicrosoftStoreFields(payloads []fleet.VPPBatchPayload) error {
 	for _, p := range payloads {
 		if p.Platform == "" && msstore.LooksLikeStoreID(p.AppStoreID) {
@@ -1860,6 +1860,10 @@ func validateVPPBatchPayloadMicrosoftStoreFields(payloads []fleet.VPPBatchPayloa
 		if p.Platform == fleet.WindowsPlatform && p.Configuration != nil {
 			return fleet.NewInvalidArgumentError("app_store_apps.configuration",
 				fleet.GitOpsAppStoreAppError(p.AppStoreID, "Microsoft Store apps don't support configurations."))
+		}
+		if p.Platform == fleet.MacOSPlatform && p.Configuration != nil {
+			return fleet.NewInvalidArgumentError("app_store_apps.configuration",
+				fleet.GitOpsAppStoreAppError(p.AppStoreID, "macOS App Store apps don't support configurations."))
 		}
 		for _, platform := range vppBatchPayloadPlatforms(p) {
 			if !platform.SupportsAppStoreApps() {
