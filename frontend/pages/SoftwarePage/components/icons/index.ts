@@ -240,6 +240,7 @@ import Cmux from "./png/Cmux.png";
 import Coconutbattery from "./png/Coconutbattery.png";
 import Codeedit from "./png/Codeedit.png";
 import CodemeterRuntimeKit from "./png/CodemeterRuntimeKit.png";
+import CoderDesktop from "./png/CoderDesktop.png";
 import Coderunner from "./png/Coderunner.png";
 import CodexApp from "./png/CodexApp.png";
 import Codexbar from "./png/Codexbar.png";
@@ -1554,6 +1555,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   code: VisualStudioCode,
   codeedit: Codeedit,
   "codemeter runtime kit": CodemeterRuntimeKit,
+  "coder desktop": CoderDesktop,
   coderunner: Coderunner,
   codex: CodexApp,
   codexbar: Codexbar,
