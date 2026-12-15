@@ -266,16 +266,15 @@ func (mc *Mobileconfig) ScreenPayloads(allowDiskEncryption bool) error {
 		var unsupportedTypes []string
 		for _, t := range screenedTypes {
 			switch t {
-			case FleetFileVaultPayloadType, FleetRecoveryKeyEscrowPayloadType:
-				if !allowDiskEncryption {
-					return ErrDiskEncryptionPayload
+			case FleetFileVaultPayloadType, FleetRecoveryKeyEscrowPayloadType, FleetCustomSettingsPayloadType:
+				if allowDiskEncryption {
+					continue
 				}
-			case FleetCustomSettingsPayloadType:
-				contains, err := ContainsFDEFileVaultOptionsPayload(*mc)
+				diskEncryption, _, err := mc.DiskEncryptionPayloads()
 				if err != nil {
-					return fmt.Errorf("checking for FDEVileVaultOptions payload: %w", err)
+					return fmt.Errorf("checking for disk encryption payloads: %w", err)
 				}
-				if contains && !allowDiskEncryption {
+				if diskEncryption {
 					return ErrDiskEncryptionPayload
 				}
 			default:

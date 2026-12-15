@@ -35,6 +35,14 @@ func TestContainsFDEVileVaultOptionsPayload(t *testing.T) {
 			contains: false,
 		},
 		{
+			name: "com.apple.MCX payload with dontAllowFDEEnable option",
+			in: getFileVaultOptionsPayload(FDEFileVaultOptionsPayload{
+				PayloadType:        FleetCustomSettingsPayloadType,
+				DontAllowFDEEnable: new(false),
+			}),
+			contains: true,
+		},
+		{
 			name: "com.apple.MCX payload with DestroyFVKeyOnStandby option",
 			in: getFileVaultOptionsPayload(FDEFileVaultOptionsPayload{
 				PayloadType:           FleetCustomSettingsPayloadType,
@@ -53,10 +61,13 @@ func TestContainsFDEVileVaultOptionsPayload(t *testing.T) {
 }
 
 func getFileVaultOptionsPayload(payload FDEFileVaultOptionsPayload) string {
-	var DestroyFVKeyOnStandby string
+	var DestroyFVKeyOnStandby, dontAllowFDEEnable string
 
 	if payload.DestroyFVKeyOnStandby != nil {
 		DestroyFVKeyOnStandby = fmt.Sprintf("<key>DestroyFVKeyOnStandby</key><%t/>", *payload.DestroyFVKeyOnStandby)
+	}
+	if payload.DontAllowFDEEnable != nil {
+		dontAllowFDEEnable = fmt.Sprintf("<key>dontAllowFDEEnable</key><%t/>", *payload.DontAllowFDEEnable)
 	}
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -76,8 +87,7 @@ func getFileVaultOptionsPayload(payload FDEFileVaultOptionsPayload) string {
             <integer>1</integer>
             <key>dontAllowFDEDisable</key>
             <true/>
-            <key>dontAllowFDEEnable</key>
-            <true/>
+            %s
         </dict>
         <dict>
             <key>dontAllowFDEDisable</key>
@@ -105,5 +115,41 @@ func getFileVaultOptionsPayload(payload FDEFileVaultOptionsPayload) string {
     <key>PayloadVersion</key>
     <integer>1</integer>
 </dict>
-</plist>`, DestroyFVKeyOnStandby, payload.PayloadType)
+</plist>`, DestroyFVKeyOnStandby, payload.PayloadType, dontAllowFDEEnable)
+}
+
+func TestDiskEncryptionPayloads(t *testing.T) {
+	cases := []struct {
+		name           string
+		payload        FDEFileVaultOptionsPayload
+		diskEncryption bool
+		escrow         bool
+	}{
+		{name: "FileVault2", payload: FDEFileVaultOptionsPayload{PayloadType: FleetFileVaultPayloadType}, diskEncryption: true},
+		{name: "escrow", payload: FDEFileVaultOptionsPayload{PayloadType: FleetRecoveryKeyEscrowPayloadType}, diskEncryption: true, escrow: true},
+		{name: "MCX with dontAllowFDEEnable", payload: FDEFileVaultOptionsPayload{PayloadType: FleetCustomSettingsPayloadType, DontAllowFDEEnable: new(true)}, diskEncryption: true},
+		{name: "MCX with DestroyFVKeyOnStandby", payload: FDEFileVaultOptionsPayload{PayloadType: FleetCustomSettingsPayloadType, DestroyFVKeyOnStandby: new(false)}, diskEncryption: true},
+		{name: "MCX with only dontAllowFDEDisable", payload: FDEFileVaultOptionsPayload{PayloadType: FleetCustomSettingsPayloadType}},
+		{name: "unrelated payload", payload: FDEFileVaultOptionsPayload{PayloadType: "com.apple.security.scep"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mc := Mobileconfig(getFileVaultOptionsPayload(tc.payload))
+			diskEncryption, escrow, err := mc.DiskEncryptionPayloads()
+			require.NoError(t, err)
+			assert.Equal(t, tc.diskEncryption, diskEncryption)
+			assert.Equal(t, tc.escrow, escrow)
+
+			// ScreenPayloads and the stored flags must agree on what's a disk encryption profile.
+			if tc.diskEncryption {
+				require.ErrorIs(t, mc.ScreenPayloads(false), ErrDiskEncryptionPayload)
+			} else {
+				require.NotErrorIs(t, mc.ScreenPayloads(false), ErrDiskEncryptionPayload)
+			}
+			require.NotErrorIs(t, mc.ScreenPayloads(true), ErrDiskEncryptionPayload)
+		})
+	}
+
+	_, _, err := Mobileconfig("").DiskEncryptionPayloads()
+	require.Error(t, err)
 }
