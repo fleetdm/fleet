@@ -287,5 +287,3 @@ if ! mv "$APPDIR/.Maestral.app.fleet-new" "$APPDIR/Maestral.app"; then
 	exit 1
 fi
 relaunch_application 'com.samschott.maestral' "$APPDIR/Maestral.app"
-mkdir -p .
-/bin/ln -h -f -s -- "$APPDIR/Maestral.app/Contents/MacOS/maestral-cli" "maestral"

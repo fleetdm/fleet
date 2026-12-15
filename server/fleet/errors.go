@@ -20,6 +20,9 @@ var (
 	ErrWindowsMDMNotConfigured = &WindowsMDMNotConfiguredError{}
 	ErrAndroidMDMNotConfigured = &AndroidMDMNotConfiguredError{}
 	ErrNotConfigured           = &NotConfiguredError{}
+	// ErrMDMConfigAssetUndecryptable is a stored config asset that the server's private key can't decrypt, usually
+	// because the private key changed.
+	ErrMDMConfigAssetUndecryptable = errors.New("mdm config asset can't be decrypted")
 
 	MDMNotConfiguredMessage                      = "MDM features aren't turned on in Fleet. For more information about setting up MDM, please visit https://fleetdm.com/docs/using-fleet"
 	WindowsMDMNotConfiguredMessage               = "Windows MDM isn't turned on. For more information about setting up MDM, please visit https://fleetdm.com/learn-more-about/windows-mdm"

@@ -1640,3 +1640,58 @@ func TestListPoliciesForcePatch(t *testing.T) {
 		require.False(t, policies[5].ForcePatch, "fleet %d", teamID)
 	}
 }
+
+func TestModifyTeamPolicyAttachScriptWritesActivity(t *testing.T) {
+	const (
+		teamID   = uint(1)
+		policyID = uint(42)
+		scriptID = uint(7)
+	)
+	existing := func() *fleet.Policy {
+		tID := teamID
+		return &fleet.Policy{ID: policyID, TeamID: &tID, Name: "needs script", Query: "SELECT 1;", Platform: "darwin"}
+	}
+
+	ds := new(mock.Store)
+	ds.PolicyFunc = func(ctx context.Context, id uint) (*fleet.Policy, error) { return existing(), nil }
+	ds.TeamLiteFunc = func(ctx context.Context, id uint) (*fleet.TeamLite, error) { return &fleet.TeamLite{ID: id}, nil }
+	ds.TeamWithExtrasFunc = func(ctx context.Context, id uint) (*fleet.Team, error) {
+		return &fleet.Team{ID: id, Name: "team1"}, nil
+	}
+	ds.ScriptFunc = func(ctx context.Context, id uint) (*fleet.Script, error) {
+		return &fleet.Script{ID: id, Name: "fix.sh"}, nil
+	}
+	var removeAll bool
+	ds.SavePolicyFunc = func(ctx context.Context, p *fleet.Policy, shouldRemoveAll, _ bool) error {
+		removeAll = shouldRemoveAll
+		return nil
+	}
+
+	opts := &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}}
+	svc, baseCtx := newTestService(t, ds, nil, nil, opts)
+	var activities []activity_api.ActivityDetails
+	opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, d activity_api.ActivityDetails) error {
+		activities = append(activities, d)
+		return nil
+	}
+	ctx := viewer.NewContext(baseCtx, viewer.Viewer{User: &fleet.User{ID: 1, GlobalRole: new(fleet.RoleAdmin)}})
+
+	_, err := svc.ModifyTeamPolicy(ctx, teamID, policyID, fleet.ModifyPolicyPayload{
+		AutomationType: optjson.Any[fleet.PolicyAutomation]{Set: true, Valid: true, Value: fleet.PolicyAutomationScript},
+		ScriptID:       optjson.Any[uint]{Set: true, Valid: true, Value: scriptID},
+	})
+	require.NoError(t, err)
+	require.True(t, ds.SavePolicyFuncInvoked)
+	assert.True(t, removeAll)
+
+	// The activity is written on every successful edit, so a slow attach can't skip it.
+	require.Len(t, activities, 1)
+	act, ok := activities[0].(fleet.ActivityTypeEditedPolicy)
+	require.True(t, ok, "got %T", activities[0])
+	assert.Equal(t, policyID, act.ID)
+	assert.Equal(t, "needs script", act.Name)
+	require.NotNil(t, act.TeamID)
+	assert.Equal(t, int64(teamID), *act.TeamID)
+	require.NotNil(t, act.TeamName)
+	assert.Equal(t, "team1", *act.TeamName)
+}

@@ -7,7 +7,9 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jsjson"
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jstext"
@@ -37,6 +39,13 @@ var (
 	pemArmor      = regexp.MustCompile(`-----(?:BEGIN|END)[^-]*-----`)
 	base64Text    = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
 	fractionalUTC = regexp.MustCompile(`\.\d{3}Z$`)
+
+	fleetVariable = regexp.MustCompile(`^\$(?:FLEET_(?:SECRET|HOST_SECRET|VAR)_\w+|\{FLEET_(?:SECRET|HOST_SECRET|VAR)_\w+\})$`)
+	// dataVariable is a Fleet variable a data value can hold: a secret, expanded before Fleet reads the profile, or a
+	// DigiCert or EJBCA certificate's data, which the read skips.  A host secret counts too, though Fleet rejects it in a
+	// custom profile: kept out of base64, it stays where Fleet's upload check names it.
+	dataVariable = regexp.MustCompile(`^\$\{?FLEET_(?:SECRET|HOST_SECRET|VAR_(?:DIGICERT|EJBCA)_DATA)_\w+\}?$`)
+	secretInData = regexp.MustCompile(`<data>\s*\$\{?(FLEET_SECRET_\w+)\}?\s*</data>`)
 )
 
 // builtMobileconfig is a .mobileconfig written from the payloads and settings the model chose.
@@ -304,6 +313,9 @@ func (r plistRenderer) render(value jsjson.Value, keySchema *appleKey, depth int
 			if keyPath == "" || strings.HasSuffix(keyPath, "/") {
 				path = keyPath + key
 			}
+			if !isXMLText(key) {
+				r.unusableText(path)
+			}
 			lines = append(lines, indent+"\t<key>"+escapeXML(key)+"</key>")
 			lines = append(lines, r.render(child, childSchema, depth+1, path, isRoot && depth == 0 && key == "PayloadContent")...)
 		}
@@ -322,11 +334,23 @@ func (r plistRenderer) render(value jsjson.Value, keySchema *appleKey, depth int
 		}
 		return []string{indent + "<false/>"}
 	case "integer":
-		return []string{indent + "<integer>" + jsjson.ToString(jsjson.Value{Kind: jsjson.Number, Number: math.Trunc(jsNumber(value))}) + "</integer>"}
+		// + 0 turns -0 into 0.
+		number := math.Trunc(jsNumber(value)) + 0
+		// The range Fleet's property list decoder reads.
+		if number < math.MinInt64 || number >= 1<<64 {
+			*r.unusableValues = append(*r.unusableValues, fmt.Sprintf("%s is outside the range of whole numbers a profile can hold.", keyPath))
+		}
+		// Every digit, where JavaScript rounds large numbers (-9223372036854775808 is -9223372036854776000, which the
+		// decoder can't read) and writes exponents from 1e21.
+		return []string{indent + "<integer>" + strconv.FormatFloat(number, 'f', 0, 64) + "</integer>"}
 	case "real":
 		return []string{indent + "<real>" + jsjson.ToString(jsjson.Value{Kind: jsjson.Number, Number: jsNumber(value)}) + "</real>"}
 	case "data":
-		return []string{indent + "<data>" + base64DataFor(jsjson.ToString(value)) + "</data>"}
+		text := jsjson.ToString(value)
+		if variable := fleetVariableIn(text); variable != "" && !dataVariable.MatchString(variable) {
+			*r.unusableValues = append(*r.unusableValues, fmt.Sprintf("%s takes base64 data, where Fleet can't put %s: use a secret variable ($FLEET_SECRET_<NAME>) that holds the base64.", keyPath, variable))
+		}
+		return []string{indent + "<data>" + base64DataFor(text) + "</data>"}
 	case "date":
 		date, ok := jstext.ParseDate(value.String)
 		if !ok {
@@ -336,7 +360,29 @@ func (r plistRenderer) render(value jsjson.Value, keySchema *appleKey, depth int
 		// The only form a property list date takes: no fractional seconds, always UTC.
 		return []string{indent + "<date>" + fractionalUTC.ReplaceAllString(jstext.ISOString(date), "Z") + "</date>"}
 	}
-	return []string{indent + "<string>" + escapeXML(jsjson.ToString(value)) + "</string>"}
+	text := jsjson.ToString(value)
+	if !isXMLText(text) {
+		r.unusableText(keyPath)
+	}
+	return []string{indent + "<string>" + escapeXML(text) + "</string>"}
+}
+
+// unusableText records text a profile can't hold, which escaping can't fix.
+func (r plistRenderer) unusableText(keyPath string) {
+	*r.unusableValues = append(*r.unusableValues, fmt.Sprintf("%s has a character a profile can't contain.", keyPath))
+}
+
+// isXMLText is whether XML 1.0 allows every character of the text.
+func isXMLText(text string) bool {
+	if !utf8.ValidString(text) {
+		return false
+	}
+	for _, r := range text {
+		if r < 0x20 && r != '\t' && r != '\n' && r != '\r' || r == 0xFFFE || r == 0xFFFF {
+			return false
+		}
+	}
+	return true
 }
 
 func (r plistRenderer) unusable(keyPath, schemaType string, value jsjson.Value) {
@@ -397,13 +443,41 @@ func isFinite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
 //
 // Apple types shared secrets and certificates as data, which the model is asked to give as base64.  A PEM
 // certificate's armor isn't part of that base64, and a value that isn't base64 at all is the plain text the model
-// forgot to encode, so it is encoded here.
+// forgot to encode, so it is encoded here.  A Fleet variable a data value can hold is kept as it is: Fleet puts the
+// value in its place as it is, and once encoded it is no longer a variable Fleet can find.
 func base64DataFor(value string) string {
+	if variable := fleetVariableIn(value); dataVariable.MatchString(variable) {
+		return variable
+	}
 	withoutArmor := jstext.WithoutSpaces(pemArmor.ReplaceAllString(value, ""))
 	if withoutArmor != "" && len(withoutArmor)%4 == 0 && base64Text.MatchString(withoutArmor) {
 		return withoutArmor
 	}
 	return base64.StdEncoding.EncodeToString([]byte(value))
+}
+
+// fleetVariableIn is value's Fleet variable when the value is one alone, PEM armor or not, or empty.
+func fleetVariableIn(value string) string {
+	if variable := jstext.Trim(pemArmor.ReplaceAllString(value, "")); fleetVariable.MatchString(variable) {
+		return variable
+	}
+	return ""
+}
+
+// secretDataNote tells the admin to store each secret a data value holds as base64, since Fleet puts the secret's
+// value in as it is, and a profile whose data isn't base64 doesn't upload.
+func secretDataNote(profileType ProfileType, profile string) string {
+	if profileType != ProfileTypeMobileconfig {
+		return ""
+	}
+	var secrets []string
+	for _, match := range secretInData.FindAllStringSubmatch(profile, -1) {
+		secrets = append(secrets, "$"+match[1])
+	}
+	if len(secrets) == 0 {
+		return ""
+	}
+	return "Store " + listed(uniqueStrings(secrets)) + " as base64 -- for a certificate, its PEM text without the BEGIN and END lines -- since Fleet puts the value into the profile's data as it is."
 }
 
 // mobileconfigWrittenFromPayloadSettings is a .mobileconfig response with its configurationProfile and
