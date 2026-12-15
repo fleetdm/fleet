@@ -1439,11 +1439,17 @@ Turning on Google conditional access marks company-owned iOS, iPadOS, and Androi
 
 - `customer_id` is your Google customer ID (for example, `C01234abc`). Find it in the Google Admin console under **Account > Account settings** (default: `""`).
 - `admin_email` is the email of the Google Workspace admin Fleet uses to mark hosts as managed (default: `""`).
-- `api_key_json` is the contents of the JSON file downloaded when you create your service account key. The service account must have domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` scope. If you leave it out, Fleet keeps the key that's already uploaded (default: `""`).
+- `api_key_json` is the contents of the JSON file downloaded when you create your service account key. The service account must have domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` and `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scopes. If you leave it out, Fleet keeps the key that's already uploaded (default: `""`).
 
 Fleet checks the key with Google when it changes, including in a dry run (`fleetctl gitops --dry-run`).
 
-To turn off Google conditional access, remove `google_conditional_access`. This deletes the key, so you need to set `api_key_json` to turn it back on. It doesn't unmark hosts in Google. Learn how to [disable Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration#disable).
+If the connection fails, the run fails with the reason. What later runs with the same settings do depends on the cause:
+
+- **Google refused the key, admin email, or delegation:** Each run fails until you fix it.
+- **fleetdm.com or Google couldn't be reached, or fleetdm.com refused your Fleet server URL:** Each run tries again and passes. Check the **Google** card in Fleet. Failing the run instead is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
+- **fleetdm.com refused the connection for another reason:** Runs don't try again. Fix the cause, then select **Edit** and **Save** on the **Google** card. Trying again when the server's clock was wrong or the attempt expired is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
+
+To turn off Google conditional access, remove `google_conditional_access`. This deletes the key, so you need to set `api_key_json` to turn it back on. If Fleet can't reach fleetdm.com, the run fails and nothing changes. It doesn't unmark hosts in Google. Learn how to [disable Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration#disable).
 
 Can be configured for "All fleets" (`org_settings`).
 
