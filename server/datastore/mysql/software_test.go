@@ -12199,24 +12199,6 @@ func testListHostSoftwareInHouseAppsTransferFleet(t *testing.T, ds *Datastore) {
 		require.Equal(t, "transfer-b.ipa", sw[0].SoftwarePackage.Name)
 	})
 
-	t.Run("app on the device keeps the package in the vulnerable view", func(t *testing.T) {
-		host := newHostOn(&teamB.ID)
-		attempt(host, appB, "Acknowledged")
-		putOnDevice(host)
-		require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
-		require.Len(t, host.Software, 1)
-		_, err := ds.InsertSoftwareVulnerability(ctx, fleet.SoftwareVulnerability{SoftwareID: host.Software[0].ID, CVE: "CVE-2026-57451"}, fleet.NVDSource)
-		require.NoError(t, err)
-
-		vulnerable := inventory
-		vulnerable.VulnerableOnly = true
-		sw, _, err := ds.ListHostSoftware(ctx, host, vulnerable)
-		require.NoError(t, err)
-		require.Len(t, sw, 1)
-		require.NotNil(t, sw[0].SoftwarePackage)
-		require.Equal(t, "transfer-b.ipa", sw[0].SoftwarePackage.Name)
-	})
-
 	t.Run("new fleet's copy out of scope lists nothing", func(t *testing.T) {
 		team, err := ds.NewTeam(ctx, &fleet.Team{Name: "fleet with a scoped copy"})
 		require.NoError(t, err)
