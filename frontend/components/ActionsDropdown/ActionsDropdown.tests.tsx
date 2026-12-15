@@ -67,7 +67,8 @@ describe("Actions dropdown", () => {
     );
 
     const trigger = screen.getByRole("button", { name: PLACEHOLDER });
-    trigger.focus();
+    await user.tab();
+    expect(trigger).toHaveFocus();
     await user.keyboard("{Enter}");
 
     const input = screen.getByRole("combobox");
@@ -89,7 +90,8 @@ describe("Actions dropdown", () => {
     );
 
     const trigger = screen.getByRole("button", { name: PLACEHOLDER });
-    trigger.focus();
+    await user.tab();
+    expect(trigger).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(screen.getByRole("combobox")).toHaveFocus();
 
