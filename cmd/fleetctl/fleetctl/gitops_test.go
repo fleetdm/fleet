@@ -10790,7 +10790,7 @@ software:
 		require.NoError(t, err)
 		require.Len(t, parsed.Software.AppStoreApps, 1)
 		app := parsed.Software.AppStoreApps[0]
-		require.Equal(t, "9PLM9XGG6VKS", app.AppStoreID)
+		require.Equal(t, "9plm9xgg6vks", app.AppStoreID)
 		require.Len(t, app.Versions, 2)
 		require.Equal(t, filepath.Join(dir, "scripts", "install.ps1"), app.Versions[0].InstallScript.Path)
 		require.Equal(t, filepath.Join(dir, "scripts", "query.yml"), app.Versions[0].PreInstallQuery.Path)

@@ -468,6 +468,15 @@ func TestLooksLikeStoreID(t *testing.T) {
 	}
 }
 
+func TestIsValidStoreID(t *testing.T) {
+	for _, s := range []string{"9PLM9XGG6VKS", "9plm9xgg6vks", "XP99J3KP4XZ4VV"} {
+		assert.True(t, IsValidStoreID(s), s)
+	}
+	for _, s := range []string{"", "not_a_valid_app_lowercase", " 9PLM9XGG6VKS", "9PLM9XGG6VK", "XP99J3KP4XZ4VVA", "9PLM9XGG-VKS", "com.android.chrome", "ıııııııııııı"} {
+		assert.False(t, IsValidStoreID(s), s)
+	}
+}
+
 func TestSubstituteStoreVariables(t *testing.T) {
 	const id, pfn = "9PLM9XGG6VKS", "OpenAI.Codex_2p2nqsd0c76g0"
 
