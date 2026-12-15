@@ -2462,6 +2462,10 @@ None.
       "admin_email": "fleet-admin@example.com",
       "api_key_json": "********"
     },
+    "servicenow": {
+      "url": "https://example.service-now.com",
+      "api_key": "********"
+    },
     "jira": [],
     "zendesk": [],
     "certificates_idp_introspection_urls": [],
@@ -2781,6 +2785,10 @@ Modifies the Fleet's configuration with the supplied information.
       "customer_id": "C01234abc",
       "admin_email": "fleet-admin@example.com",
       "api_key_json": "********"
+    },
+    "servicenow": {
+      "url": "https://example.service-now.com",
+      "api_key": "********"
     },
     "jira": [
       {
@@ -3204,6 +3212,7 @@ Fleet doesn't save the settings, and returns `422`, when:
 | google_calendar | array  | See [`integrations.google_calendar`](#integrations-google-calendar). |
 | google_workspace | array | See [`integrations.google_workspace`](#integrations-google-workspace). |
 | google_conditional_access | object | See [`integrations.google_conditional_access`](#integrations-google-conditional-access). |
+| servicenow | object | See [`integrations.servicenow`](#integrations-servicenow). |
 
 <br/>
 
@@ -3282,6 +3291,21 @@ If `integrations.google_conditional_access` is omitted or `null`, the settings d
 
 The connection status is in the read-only `google` object in [`conditional_access`](#conditional-access).
 
+##### integrations.servicenow
+
+_Available in Fleet Premium._
+
+`integrations.servicenow` is an object with the following structure. When set, Fleet syncs hosts and their software to ServiceNow every hour. Only global admins and GitOps users can set it.
+
+| Name    | Type   | Description |
+| ------- | ------ | ----------- |
+| url     | string | The URL of your ServiceNow instance (for example, `https://example.service-now.com`). Must start with `https://`. |
+| api_key | string | The API key of your ServiceNow integration user. If omitted, Fleet keeps the stored key. Required when `url` changes. Always returned as `"********"`. |
+
+Fleet tests the connection when `url` or `api_key` changes. If the test fails, the request is rejected and nothing is saved.
+
+If `integrations.servicenow` is omitted, the connection doesn't change. To disconnect, set it to `null`.
+
 <br/>
 
 ##### Example request body
@@ -3317,6 +3341,10 @@ The connection status is in the read-only `google` object in [`conditional_acces
       "customer_id": "C01234abc",
       "admin_email": "fleet-admin@example.com",
       "api_key_json": "<API KEY JSON>"
+    },
+    "servicenow": {
+      "url": "https://example.service-now.com",
+      "api_key": "<API KEY>"
     }
   }
 }
