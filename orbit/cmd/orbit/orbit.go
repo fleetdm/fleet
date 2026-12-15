@@ -517,6 +517,20 @@ func restrictEnrollSecretFile(path string) {
 	}
 }
 
+// restrictUpdateTLSClientFiles restricts update TLS client cert/key files so
+// that hosts upgraded via auto-update (without an MSI redeploy) get corrected
+// permissions.
+func restrictUpdateTLSClientFiles(crtPath, keyPath string) {
+	for _, p := range []string{crtPath, keyPath} {
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		if err := platform.ChmodRestrictFile(p); err != nil {
+			log.Error().Err(err).Str("path", p).Msg("restricting update TLS client file permissions")
+		}
+	}
+}
+
 // writeRestrictedFile restricts the file before writing to it, so the contents are never on disk with inherited permissions.
 func writeRestrictedFile(path, contents string) error {
 	f, err := platform.CreateRestrictedFile(path)
@@ -862,7 +876,7 @@ func orbitAction(c *cli.Context) error {
 	var updater *update.Updater
 	var updateRunner *update.Runner
 	var osqueryVersion string
-	// Each branch below calls this: after the early update check where there is one, and before anything that can retry forever.
+	// Each branch below calls these: after the early update check where there is one, and before anything that can retry forever.
 	restrictWindowsEnrollSecretFile := func() {
 		if runtime.GOOS == "windows" && enrollSecretPath != "" {
 			restrictEnrollSecretFile(enrollSecretPath)
@@ -950,6 +964,7 @@ func orbitAction(c *cli.Context) error {
 		addSubsystem(&g, "update runner", updateRunner)
 
 		restrictWindowsEnrollSecretFile()
+		restrictUpdateTLSClientFiles(updateClientCrtPath, updateClientKeyPath)
 
 		// if getting any of the targets fails, keep on
 		// retrying, the `updater.Get` method has built-in backoff functionality.
@@ -1289,6 +1304,14 @@ func orbitAction(c *cli.Context) error {
 	fleetClientCrt, err := certificate.LoadClientCertificateFromFiles(fleetClientCertPath, fleetClientKeyPath)
 	if err != nil {
 		return fmt.Errorf("error loading fleet client certificate: %w", err)
+	}
+
+	if fleetClientCrt != nil {
+		for _, p := range []string{fleetClientCertPath, fleetClientKeyPath} {
+			if err := platform.ChmodRestrictFile(p); err != nil {
+				log.Error().Err(err).Str("path", p).Msg("restricting fleet TLS client file permissions")
+			}
+		}
 	}
 
 	if c.Bool("fleet-managed-host-identity-certificate") {
