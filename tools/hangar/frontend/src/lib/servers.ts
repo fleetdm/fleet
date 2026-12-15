@@ -47,6 +47,73 @@ export function canAddServer(settings: Settings): boolean {
   return settings.servers.length < MAX_SERVERS;
 }
 
+// --- ports ---
+
+export const PORT_FIELDS: { key: keyof ServerPorts; label: string }[] = [
+  { key: "server", label: "fleet serve" },
+  { key: "mysql", label: "MySQL" },
+  { key: "redis", label: "Redis" },
+  { key: "s3", label: "S3" },
+  { key: "s3_console", label: "S3 console" },
+  { key: "apns_mock", label: "Mock APNs" },
+];
+
+/// Mirrors settings.DefaultPortsForIndex in Go.
+export function defaultPortsForIndex(i: number): ServerPorts {
+  return {
+    server: 8080 + i * 10,
+    mysql: 3306 + i * 20,
+    redis: 6379 + i * 10,
+    s3: 9000 + i * 20,
+    s3_console: 9001 + i * 10,
+    apns_mock: 8378 + i * 10,
+  };
+}
+
+export type PortMove = {
+  serverId: string;
+  field: keyof ServerPorts;
+  to: number;
+};
+
+/// Resolves each port claimed more than once: the first claim keeps it, and
+/// each later one moves to its server's default port for that field, or the
+/// next number up that no server is configured with.
+export function portConflictFixes(servers: ServerProfile[]): PortMove[] {
+  const taken = new Set<number>();
+  for (const s of servers) for (const f of PORT_FIELDS) taken.add(s.ports[f.key]);
+  const claimed = new Set<number>();
+  const moves: PortMove[] = [];
+  servers.forEach((s, i) => {
+    for (const { key } of PORT_FIELDS) {
+      const port = s.ports[key];
+      if (!claimed.has(port)) {
+        claimed.add(port);
+        continue;
+      }
+      let to = defaultPortsForIndex(i)[key];
+      while (taken.has(to)) to++;
+      taken.add(to);
+      claimed.add(to);
+      moves.push({ serverId: s.id, field: key, to });
+    }
+  });
+  return moves;
+}
+
+export function applyPortMoves(settings: Settings, moves: PortMove[]): Settings {
+  return {
+    ...settings,
+    servers: settings.servers.map((s) => {
+      const mine = moves.filter((m) => m.serverId === s.id);
+      if (mine.length === 0) return s;
+      const ports = { ...s.ports };
+      for (const m of mine) ports[m.field] = m.to;
+      return { ...s, ports };
+    }),
+  };
+}
+
 // --- process / log namespacing ---
 //
 // Per-server processes are keyed `<serverID>:<base>` so two servers' chains

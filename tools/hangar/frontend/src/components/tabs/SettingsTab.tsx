@@ -9,15 +9,17 @@ import {
   type EnvVar,
   type GitopsDirScan,
   type NgrokYamlInfo,
-  type ServerPorts,
   type ServerProfile,
   type Settings,
   type ThemePreference,
 } from "../../lib/ipc";
 import {
   activeServer,
+  applyPortMoves,
   canAddServer,
   MAX_SERVERS,
+  PORT_FIELDS,
+  portConflictFixes,
   serverColorVar,
   updateActiveServer,
   updateServer,
@@ -26,6 +28,7 @@ import { staleNgrokTunnels } from "../../lib/orchestration";
 import { noAutocorrect } from "../../lib/noAutocorrect";
 import { useSlotUsage } from "../../lib/useSlotUsage";
 import { SlotReservedNote } from "../SlotBadges";
+import { WarningBanner } from "../WarningBanner";
 
 export type SettingsSection =
   | "servers"
@@ -467,15 +470,6 @@ function pathBasename(p: string): string {
   return i < 0 ? t : t.slice(i + 1);
 }
 
-const PORT_FIELDS: { key: keyof ServerPorts; label: string }[] = [
-  { key: "server", label: "fleet serve" },
-  { key: "mysql", label: "MySQL" },
-  { key: "redis", label: "Redis" },
-  { key: "s3", label: "S3" },
-  { key: "s3_console", label: "S3 console" },
-  { key: "apns_mock", label: "Mock APNs" },
-];
-
 const COLOR_KEYS = ["green", "purple", "blue"];
 
 /// Finds host ports used by more than one server. Each entry is "two servers
@@ -547,6 +541,9 @@ function ServersSection({
   }
 
   const conflicts = portConflicts(settings.servers);
+  const fixes = portConflictFixes(settings.servers);
+  const describeMove = (m: (typeof fixes)[number]) =>
+    `${settings.servers.find((s) => s.id === m.serverId)?.name} ${PORT_FIELDS.find((f) => f.key === m.field)?.label} → ${m.to}`;
   const primaryRepo = settings.servers[0]?.worktree_path ?? null;
 
   return (
@@ -562,19 +559,17 @@ function ServersSection({
       </div>
 
       {conflicts.size > 0 && (
-        <div
-          style={{
-            background: "var(--tint-warning-soft)",
-            border: "1px solid var(--ui-warning)",
-            borderRadius: "var(--radius-md)",
-            padding: "8px 12px",
-            fontSize: "var(--fs-xx-small)",
-            color: "var(--ui-on-warning)",
+        <WarningBanner
+          action={{
+            label: fixes.length === 1 ? `Use ${fixes[0].to}` : "Use suggested ports",
+            disabled: false,
+            onClick: () => commit(applyPortMoves(settings, fixes)),
           }}
         >
           ⚠ Port conflict: {Array.from(conflicts.entries()).map(([port, who]) => `${port} (${who.join(" + ")})`).join("; ")}.
           Give each server a distinct port or the second stack will fail to bind.
-        </div>
+          Suggested: {fixes.map(describeMove).join(", ")}.
+        </WarningBanner>
       )}
 
       {settings.servers.map((s, i) => (

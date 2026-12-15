@@ -27,6 +27,7 @@ import {
   stopAll as orchestrationStopAll,
   waitForExit,
 } from "../../lib/orchestration";
+import { WarningBanner } from "../WarningBanner";
 import {
   apnsMockEnvConflict,
   apnsMockLiveUrl,
@@ -1926,41 +1927,6 @@ function PythonCell({
 function isRunning(procs: ProcInfo[], id: string): boolean {
   return procs.some(
     (p) => p.id === id && (p.state === "running" || p.state === "stopping"),
-  );
-}
-
-function WarningBanner({
-  children,
-  action,
-}: {
-  children: React.ReactNode;
-  action?: { label: string; disabled: boolean; onClick: () => void };
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "var(--pad-medium)",
-        padding: "8px 10px",
-        background: "var(--tint-warning-soft)",
-        border: "1px solid var(--ui-warning)",
-        borderRadius: "var(--radius-md)",
-        fontSize: "var(--fs-xx-small)",
-        color: "var(--app-text)",
-      }}
-    >
-      <span style={{ flex: 1 }}>{children}</span>
-      {action && (
-        <button
-          onClick={action.onClick}
-          disabled={action.disabled}
-          style={{ padding: "4px 12px", fontSize: "var(--fs-xx-small)", flexShrink: 0 }}
-        >
-          {action.label}
-        </button>
-      )}
-    </div>
   );
 }
 
