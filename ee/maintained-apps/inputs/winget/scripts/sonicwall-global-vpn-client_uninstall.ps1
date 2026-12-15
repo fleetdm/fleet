@@ -36,10 +36,58 @@ function Invoke-Uninstaller {
     return $process.ExitCode
 }
 
+# The uninstaller removes the GVC virtual adapter but leaves its driver
+# package, the SWVNIC kernel service and SWVNIC.sys. Returns $false if the
+# service is still registered and not marked for deletion.
+function Remove-SwvnicDriver {
+    $serviceName = 'SWVNIC'
+    $packages = @(Get-WindowsDriver -Online -ErrorAction SilentlyContinue | Where-Object {
+        (Split-Path -Leaf $_.OriginalFileName) -eq 'swvnic.inf' -and $_.ProviderName -like '*SonicWall*'
+    })
+    foreach ($package in $packages) {
+        Write-Host "Removing driver package $($package.Driver) (swvnic.inf $($package.Version))."
+        & pnputil.exe /delete-driver $package.Driver /uninstall /force | Out-Null
+        Write-Host "pnputil exited $LASTEXITCODE."
+    }
+
+    $serviceKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName"
+    $driverFile = Join-Path $env:SystemRoot 'System32\drivers\SWVNIC.sys'
+    if (Test-Path -LiteralPath $serviceKey) {
+        $imagePath = [string](Get-ItemProperty -LiteralPath $serviceKey -ErrorAction SilentlyContinue).ImagePath
+        if ($imagePath -notmatch '(?i)(^|\\)drivers\\SWVNIC\.sys$') {
+            Write-Host "Leaving the $serviceName service: its ImagePath is '$imagePath'."
+            return $true
+        }
+        Write-Host "Deleting the $serviceName service."
+        & sc.exe stop $serviceName 2>&1 | Out-Null
+        & sc.exe delete $serviceName 2>&1 | Out-Null
+    }
+    if (Test-Path -LiteralPath $driverFile) {
+        Remove-Item -LiteralPath $driverFile -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path -LiteralPath $driverFile) {
+        Add-Type -Namespace FleetGvc -Name Native -MemberDefinition '[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern bool MoveFileEx(string existing, string replacement, int flags);'
+        if ([FleetGvc.Native]::MoveFileEx($driverFile, $null, 4)) {  # MOVEFILE_DELAY_UNTIL_REBOOT
+            Write-Host "$driverFile is in use; it will be deleted at the next restart."
+        } else {
+            Write-Host "Couldn't delete $driverFile."
+        }
+    }
+
+    $serviceLeft = (Test-Path -LiteralPath $serviceKey) -and
+        -not (Get-ItemProperty -LiteralPath $serviceKey -Name DeleteFlag -ErrorAction SilentlyContinue)
+    if ($serviceLeft) {
+        Write-Host "Error: the $serviceName service is still registered."
+        return $false
+    }
+    return $true
+}
+
 try {
     $entries = @(Get-GvcEntries)
     if ($entries.Count -eq 0) {
         Write-Host "Global VPN Client is not installed"
+        if (-not (Remove-SwvnicDriver)) { Exit 1 }
         Exit 0
     }
 
@@ -101,6 +149,7 @@ try {
         Exit 1
     }
 
+    if (-not (Remove-SwvnicDriver)) { Exit 1 }
     Exit 0
 
 } catch {
