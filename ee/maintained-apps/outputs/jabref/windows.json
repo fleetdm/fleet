@@ -3,8 +3,8 @@
     {
       "version": "6.0.60000",
       "queries": {
-        "exists": "SELECT 1 FROM programs WHERE name = 'JabRef' AND publisher = 'JabRef';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'JabRef' AND publisher = 'JabRef' AND version_compare(version, '6.0.60000') < 0);",
+        "exists": "SELECT 1 FROM programs WHERE name = 'JabRef' AND publisher IN ('JabRef e.V.', 'JabRef');",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'JabRef' AND publisher IN ('JabRef e.V.', 'JabRef') AND version_compare(version, '6.0.60000') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'jabref.exe');"
       },
       "installer_url": "https://github.com/JabRef/jabref/releases/download/v6.0/JabRef-6.0.msi",
