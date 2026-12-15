@@ -516,6 +516,20 @@ func restrictEnrollSecretFile(path string) {
 	}
 }
 
+// restrictUpdateTLSClientFiles restricts update TLS client cert/key files so
+// that hosts upgraded via auto-update (without an MSI redeploy) get corrected
+// permissions.
+func restrictUpdateTLSClientFiles(crtPath, keyPath string) {
+	for _, p := range []string{crtPath, keyPath} {
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		if err := platform.ChmodRestrictFile(p); err != nil {
+			log.Error().Err(err).Str("path", p).Msg("restricting update TLS client file permissions")
+		}
+	}
+}
+
 // writeRestrictedFile restricts the file before writing to it, so the contents are never on disk with inherited permissions.
 func writeRestrictedFile(path, contents string) error {
 	f, err := platform.CreateRestrictedFile(path)
@@ -867,22 +881,9 @@ func orbitAction(c *cli.Context) error {
 			restrictEnrollSecretFile(enrollSecretPath)
 		}
 	}
-	// Restrict TLS key files so that hosts upgraded via auto-update
-	// (without an MSI redeploy) get corrected permissions.
-	restrictTLSClientFiles := func() {
-		for _, p := range []string{updateClientCrtPath, updateClientKeyPath} {
-			if _, err := os.Stat(p); err != nil {
-				continue
-			}
-			if err := platform.ChmodRestrictFile(p); err != nil {
-				log.Error().Err(err).Str("path", p).Msg("restricting TLS client file permissions")
-			}
-		}
-	}
 	switch {
 	case externalOsquerydPath != "":
 		restrictWindowsEnrollSecretFile()
-		restrictTLSClientFiles()
 		log.Info().Msgf("orbit version: %s", build.Version)
 		log.Info().Msgf("running with externally managed osqueryd: %s", externalOsquerydPath)
 		if _, err := os.Stat(externalOsquerydPath); err != nil {
@@ -962,7 +963,7 @@ func orbitAction(c *cli.Context) error {
 		addSubsystem(&g, "update runner", updateRunner)
 
 		restrictWindowsEnrollSecretFile()
-		restrictTLSClientFiles()
+		restrictUpdateTLSClientFiles(updateClientCrtPath, updateClientKeyPath)
 
 		// if getting any of the targets fails, keep on
 		// retrying, the `updater.Get` method has built-in backoff functionality.
@@ -992,7 +993,6 @@ func orbitAction(c *cli.Context) error {
 	default:
 		log.Info().Msg("running with auto updates disabled")
 		restrictWindowsEnrollSecretFile()
-		restrictTLSClientFiles()
 		updater = update.NewDisabled(opt)
 		osquerydPath, err = updater.ExecutableLocalPath(constant.OsqueryTUFTargetName)
 		if err != nil {
