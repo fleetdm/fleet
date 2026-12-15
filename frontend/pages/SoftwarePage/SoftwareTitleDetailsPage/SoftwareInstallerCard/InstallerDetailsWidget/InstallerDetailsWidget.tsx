@@ -161,7 +161,7 @@ const InstallerDetailsWidget = ({
       case "google-play-web-app":
         return <SoftwareIcon name="androidPlayStore" size="medium" />;
       case "ms-store":
-        return <SoftwareIcon name="windows" size="medium" />;
+        return <SoftwareIcon name="microsoftStore" size="medium" />;
       case "apple-vpp":
       default:
         return <SoftwareIcon name="appleAppStore" size="medium" />;
