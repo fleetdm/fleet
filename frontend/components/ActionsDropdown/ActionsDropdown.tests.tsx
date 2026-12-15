@@ -55,6 +55,94 @@ describe("Actions dropdown", () => {
     expect(screen.queryByText(/show query/i)).toBeInTheDocument();
   });
 
+  it("supports keyboard selection with the primary trigger", async () => {
+    const mockOnChange = jest.fn();
+
+    const { user } = renderWithSetup(
+      <ActionsDropdown
+        options={DROPDOWN_OPTIONS}
+        placeholder={PLACEHOLDER}
+        onChange={mockOnChange}
+        variant="primary"
+      />
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: PLACEHOLDER,
+    });
+
+    trigger.focus();
+
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByRole("combobox", { name: PLACEHOLDER })).toHaveFocus();
+
+    await user.keyboard("{ArrowDown}{Enter}");
+
+    expect(mockOnChange).toHaveBeenCalledWith("show-query");
+    expect(trigger).toHaveFocus();
+  });
+
+  it("supports keyboard activation after mouse interaction", async () => {
+    const { user } = renderWithSetup(
+      <ActionsDropdown
+        options={DROPDOWN_OPTIONS}
+        placeholder={PLACEHOLDER}
+        onChange={ON_CHANGE}
+        triggerIcon="settings"
+      />
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: PLACEHOLDER,
+    });
+
+    await user.click(trigger);
+    await user.click(trigger);
+
+    expect(trigger).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByRole("combobox")).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveFocus();
+  });
+
+  it("allows Tab to exit without selecting an action", async () => {
+    const mockOnChange = jest.fn();
+
+    const { user } = renderWithSetup(
+      <>
+        <ActionsDropdown
+          options={DROPDOWN_OPTIONS}
+          placeholder={PLACEHOLDER}
+          onChange={mockOnChange}
+          triggerIcon="settings"
+        />
+        <button type="button">Next control</button>
+      </>
+    );
+
+    await user.tab();
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByRole("combobox", { name: PLACEHOLDER })).toHaveFocus();
+
+    await user.keyboard("{ArrowDown}");
+    await user.tab();
+
+    expect(mockOnChange).not.toHaveBeenCalled();
+
+    expect(screen.getByRole("button", { name: "Next control" })).toHaveFocus();
+
+    expect(screen.getByRole("button", { name: PLACEHOLDER })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+  });
+
   it("moves keyboard focus into the icon-trigger menu and selects with arrows", async () => {
     const mockOnChange = jest.fn();
     const { user } = renderWithSetup(

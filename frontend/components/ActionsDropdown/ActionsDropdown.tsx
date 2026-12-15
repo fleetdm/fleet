@@ -103,7 +103,9 @@ const CustomOption: React.FC<OptionProps<IDropdownOption, false>> = (props) => {
       className={`${baseClass}__option`}
       data-testid="dropdown-option"
       ref={innerRef}
-      tabIndex={isDisabled ? -1 : 0} // Tabbing skipped when disabled
+      tabIndex={
+        isDisabled || props.selectProps.tabSelectsValue === false ? -1 : 0
+      } // Tabbing skipped when disabled
       aria-disabled={isDisabled}
     >
       {data.label}
@@ -161,6 +163,7 @@ const ActionsDropdown = ({
   const [isKeyboardFocus, setIsKeyboardFocus] = useState(false);
   const wasMenuOpen = useRef(false);
   const restoreFocusOnClose = useRef(false);
+  const keyboardActivation = useRef(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -170,6 +173,7 @@ const ActionsDropdown = ({
     };
 
     const handleMouseDown = () => {
+      keyboardActivation.current = false;
       setIsKeyboardFocus(false);
     };
 
@@ -187,7 +191,7 @@ const ActionsDropdown = ({
   useEffect(() => {
     if (menuIsOpen) {
       wasMenuOpen.current = true;
-      if (isKeyboardFocus) {
+      if (keyboardActivation.current) {
         selectRef.current?.focus();
       }
       return;
@@ -200,7 +204,7 @@ const ActionsDropdown = ({
         wrapperRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
       }
     }
-  }, [menuIsOpen, isKeyboardFocus]);
+  }, [menuIsOpen]);
 
   useEffect(() => {
     if (!menuIsOpen) return undefined;
@@ -246,7 +250,10 @@ const ActionsDropdown = ({
   const isPrimary = variant === "primary";
   const hasIconTrigger = !!triggerIcon;
 
-  const toggleMenu = () => setMenuIsOpen((isOpen) => !isOpen);
+  const toggleMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
+    keyboardActivation.current = event.detail === 0;
+    setMenuIsOpen((isOpen) => !isOpen);
+  };
 
   // Same Control-replacement approach as the primary variant: the trigger is a
   // real Button so it gets Fleet's button styles — including the square
@@ -256,16 +263,6 @@ const ActionsDropdown = ({
       type="button"
       variant="secondary"
       onClick={toggleMenu}
-      // Button also invokes onClick from its own Enter-keydown handler, and
-      // the native <button> fires a click on Enter — a toggle would run twice
-      // and the menu would stay closed. preventDefault suppresses the native
-      // click so Enter toggles exactly once.
-      customOnKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          toggleMenu();
-        }
-      }}
       className={`${baseClass}__icon-trigger`}
       disabled={disabled}
       ariaHasPopup="listbox"
@@ -281,11 +278,11 @@ const ActionsDropdown = ({
   const renderPrimaryButton = () => (
     <Button
       type="button"
-      onClick={() => setMenuIsOpen((v) => !v)}
+      onClick={toggleMenu}
       className={`${baseClass}__button`}
       disabled={disabled}
-      aria-haspopup="listbox"
-      aria-expanded={menuIsOpen}
+      ariaHasPopup="listbox"
+      ariaExpanded={menuIsOpen}
     >
       <span>{buttonLabel || "Actions"}</span>
       <Icon
@@ -300,7 +297,7 @@ const ActionsDropdown = ({
 
   const handleChange = (newValue: IDropdownOption | null) => {
     if (newValue) {
-      if (isKeyboardFocus) {
+      if (keyboardActivation.current) {
         restoreFocusOnClose.current = true;
       }
       onChange(newValue.value.toString());
@@ -504,6 +501,8 @@ const ActionsDropdown = ({
         isDisabled={disabled}
         isSearchable={isSearchable}
         tabIndex={isPrimary || hasIconTrigger ? -1 : undefined}
+        tabSelectsValue={!(isPrimary || hasIconTrigger)}
+        aria-label={placeholder}
         styles={customStyles}
         menuIsOpen={menuIsOpen}
         onMenuOpen={() => setMenuIsOpen(true)} // Needed abstraction for the primary Action button
