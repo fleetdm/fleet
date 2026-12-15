@@ -16,7 +16,7 @@ on:
     paths:
       - "orbit/windows-sign-in/**"
       - ".github/workflows/test-windows-sign-in.yml"
-  workflow_dispatch: # Manual, for example to build a branch with no pull request for a device test.
+  workflow_dispatch: # Manual, also to get a branch's unsigned build for a device test.
 
 # This allows a subsequently queued workflow run to interrupt previous runs
 concurrency:
@@ -71,8 +71,9 @@ jobs:
       - name: Build
         run: cargo build --locked --release --target ${{ matrix.target }}
 
-      # Unsigned, to try a pull request's build on a test device.
+      # Unsigned, to try a branch's build on a test device: start this workflow by hand on the branch.
       - name: Upload the credential provider
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: unsigned-dll-${{ matrix.arch }}
@@ -80,6 +81,7 @@ jobs:
           retention-days: 7
 
       - name: Upload the sign-in view
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: unsigned-exe-${{ matrix.arch }}
