@@ -12,6 +12,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/bitlocker"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/scripts"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/windows/windowsmdm"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/rs/zerolog/log"
@@ -210,17 +211,17 @@ func TestWindowsMDMEnrollment(t *testing.T) {
 		{"enroll=true,discovery=''", ptr.Bool(true), nil, nil, "", nil, false, "discovery endpoint is empty"},
 		{"enroll=true,discovery!='',success", ptr.Bool(true), nil, nil, "http://example.com", nil, true, "successfully called RegisterDeviceWithManagement"},
 		{"enroll=true,discovery!='',fail", ptr.Bool(true), nil, nil, "http://example.com", io.ErrUnexpectedEOF, true, "enroll Windows device failed"},
-		{"enroll=true,discovery!='',server", ptr.Bool(true), nil, nil, "http://example.com", errIsWindowsServer, true, "device is a Windows Server, skipping enrollment"},
+		{"enroll=true,discovery!='',server", new(true), nil, nil, "http://example.com", windowsmdm.ErrWindowsServer, true, "device is a Windows Server, skipping enrollment"},
 
 		{"unenroll=false", nil, ptr.Bool(false), nil, "", nil, false, ""},
 		{"unenroll=true,success", nil, ptr.Bool(true), nil, "", nil, true, "successfully called UnregisterDeviceWithManagement to unenroll"},
 		{"unenroll=true,fail", nil, ptr.Bool(true), nil, "", io.ErrUnexpectedEOF, true, "unenroll Windows device failed"},
-		{"unenroll=true,server", nil, ptr.Bool(true), nil, "", errIsWindowsServer, true, "device is a Windows Server, skipping unenroll"},
+		{"unenroll=true,server", nil, new(true), nil, "", windowsmdm.ErrWindowsServer, true, "device is a Windows Server, skipping unenroll"},
 
 		{"migrate=false", nil, nil, ptr.Bool(false), "", nil, false, ""},
 		{"migrate=true,success", nil, nil, ptr.Bool(true), "", nil, true, "successfully called UnregisterDeviceWithManagement to migrate"},
 		{"migrate=true,fail", nil, nil, ptr.Bool(true), "", io.ErrUnexpectedEOF, true, "migrate Windows device failed"},
-		{"migrate=true,server", nil, nil, ptr.Bool(true), "", errIsWindowsServer, true, "device is a Windows Server, skipping migrate"},
+		{"migrate=true,server", nil, nil, new(true), "", windowsmdm.ErrWindowsServer, true, "device is a Windows Server, skipping migrate"},
 	}
 
 	for _, c := range cases {
@@ -244,11 +245,11 @@ func TestWindowsMDMEnrollment(t *testing.T) {
 			var enrollGotCalled, unenrollGotCalled bool
 			enrollReceiver := &windowsMDMEnrollmentConfigReceiver{
 				Frequency: time.Hour, // doesn't matter for this test
-				execEnrollFn: func(args WindowsMDMEnrollmentArgs) error {
+				execEnrollFn: func(args windowsmdm.EnrollmentArgs) error {
 					enrollGotCalled = true
 					return c.apiErr
 				},
-				execUnenrollFn: func(args WindowsMDMEnrollmentArgs) error {
+				execUnenrollFn: func(args windowsmdm.EnrollmentArgs) error {
 					unenrollGotCalled = true
 					return c.apiErr
 				},
@@ -300,21 +301,21 @@ func TestWindowsMDMEnrollmentPrevented(t *testing.T) {
 				nodeKeyGetter: mockNodeKeyGetter{},
 			}
 			if cfg.NeedsProgrammaticWindowsMDMEnrollment {
-				receiver.execEnrollFn = func(args WindowsMDMEnrollmentArgs) error {
+				receiver.execEnrollFn = func(args windowsmdm.EnrollmentArgs) error {
 					<-chProceed    // will be unblocked only when allowed
 					apiCallCount++ // no need for sync, single-threaded call of this func is guaranteed by the receiver's mutex
 					return apiErr
 				}
-				receiver.execUnenrollFn = func(args WindowsMDMEnrollmentArgs) error {
+				receiver.execUnenrollFn = func(args windowsmdm.EnrollmentArgs) error {
 					panic("should not be called")
 				}
 			} else {
-				receiver.execUnenrollFn = func(args WindowsMDMEnrollmentArgs) error {
+				receiver.execUnenrollFn = func(args windowsmdm.EnrollmentArgs) error {
 					<-chProceed    // will be unblocked only when allowed
 					apiCallCount++ // no need for sync, single-threaded call of this func is guaranteed by the receiver's mutex
 					return apiErr
 				}
-				receiver.execEnrollFn = func(args WindowsMDMEnrollmentArgs) error {
+				receiver.execEnrollFn = func(args windowsmdm.EnrollmentArgs) error {
 					panic("should not be called")
 				}
 			}
@@ -348,7 +349,7 @@ func TestWindowsMDMEnrollmentPrevented(t *testing.T) {
 			time.Sleep(receiver.Frequency)
 
 			// this call executes the command, and it returns the Is Windows Server error
-			apiErr = errIsWindowsServer
+			apiErr = windowsmdm.ErrWindowsServer
 			err = receiver.Run(testConfig)
 			require.NoError(t, err)
 
@@ -365,7 +366,7 @@ func TestWindowsMDMEnrollmentPrevented(t *testing.T) {
 			err = receiver.Run(testConfig)
 			require.NoError(t, err)
 
-			require.Equal(t, 2, apiCallCount) // the initial call and the one that returned errIsWindowsServer after first sleep
+			require.Equal(t, 2, apiCallCount) // the initial call and the one that returned windowsmdm.ErrWindowsServer after first sleep
 		})
 	}
 }
