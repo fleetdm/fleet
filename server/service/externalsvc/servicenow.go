@@ -73,14 +73,24 @@ func serviceNowRetryWait(attempt int, retryAfter string) time.Duration {
 	return min(time.Duration(1<<attempt)*time.Second, serviceNowMaxRetryWait)
 }
 
-// serviceNowRetryAfter is 0 when the header is missing or isn't in seconds.
+// serviceNowRetryAfter is 0 when the header is missing, invalid, or not in the
+// future. Past the cap the exact value doesn't matter, and a huge one would
+// overflow, so it's clamped just above the cap.
 func serviceNowRetryAfter(value string) time.Duration {
-	secs, err := strconv.Atoi(strings.TrimSpace(value))
-	if err != nil || secs <= 0 {
-		return 0
+	value = strings.TrimSpace(value)
+	overCap := serviceNowMaxRetryWait + time.Second
+	secs, err := strconv.ParseInt(value, 10, 64)
+	switch {
+	case err == nil:
+		return time.Duration(max(min(secs, int64(overCap/time.Second)), 0)) * time.Second
+	case errors.Is(err, strconv.ErrRange) && !strings.HasPrefix(value, "-"):
+		return overCap
 	}
-	// Past the cap the exact value doesn't matter, and a huge one would overflow.
-	return time.Duration(min(secs, int(serviceNowMaxRetryWait/time.Second)+1)) * time.Second
+	// The header can also be a date, which a proxy in front of the instance may send.
+	if at, err := http.ParseTime(value); err == nil {
+		return max(min(time.Until(at), overCap), 0)
+	}
+	return 0
 }
 
 func (s *ServiceNow) do(ctx context.Context, method, path string, query url.Values, body, out any) (http.Header, error) {
@@ -133,13 +143,12 @@ func (s *ServiceNow) doOnce(ctx context.Context, method, endpoint string, payloa
 	}
 	defer resp.Body.Close()
 
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, serviceNowRetryable(ctx, err), &ServiceNowError{Err: fmt.Errorf("couldn't read ServiceNow's response: %w", err)}
-	}
+	raw, readErr := io.ReadAll(resp.Body)
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		snErr := &ServiceNowError{StatusCode: resp.StatusCode}
+		// The body of a failed response only adds detail, so one that can't be
+		// read doesn't change what the status and headers say to do.
+		snErr := &ServiceNowError{StatusCode: resp.StatusCode, Err: readErr}
 		var parsed struct {
 			Error struct {
 				Message string `json:"message"`
@@ -157,6 +166,9 @@ func (s *ServiceNow) doOnce(ctx context.Context, method, endpoint string, payloa
 			return resp.Header, worthRetrying, snErr
 		}
 		return nil, false, snErr
+	}
+	if readErr != nil {
+		return nil, serviceNowRetryable(ctx, readErr), &ServiceNowError{Err: fmt.Errorf("couldn't read ServiceNow's response: %w", readErr)}
 	}
 
 	if out != nil && len(bytes.TrimSpace(raw)) > 0 {
@@ -187,17 +199,26 @@ func (s *ServiceNow) TestConnection(ctx context.Context) error {
 	// Table API: reading the discovery source choices shows that the key is
 	// accepted there and that the instance has "Fleet" as a discovery source,
 	// which every record Fleet writes is tagged with.
-	rows, _, err := s.tablePage(ctx, "sys_choice",
+	choices, err := s.tablePage(ctx, "sys_choice",
 		"name=cmdb_ci^element=discovery_source^value="+ServiceNowDiscoverySource, []string{"label"}, 1, 0)
 	switch status := serviceNowStatus(err); {
 	case status == http.StatusUnauthorized:
 		return errors.New("ServiceNow rejected the API key. Check the key, and that the Table API has an access policy that allows API keys")
 	case status == http.StatusForbidden:
-		// The integration user may not be allowed to read choice lists. The
-		// first sync reports a missing discovery source in that case.
+		// The integration user may not be allowed to read choice lists, and the
+		// first sync reports a missing discovery source in that case. The same
+		// status comes back when the user can't use the Table API at all, so
+		// read a table the sync needs.
+		_, err := s.tablePage(ctx, "cmdb_ci", "", []string{"sys_id"}, 1, 0)
+		switch status := serviceNowStatus(err); {
+		case status == http.StatusUnauthorized || status == http.StatusForbidden:
+			return errors.New("ServiceNow denied access to the Table API. Check the integration user's roles, and that the Table API has an access policy that allows API keys")
+		case err != nil:
+			return err
+		}
 	case err != nil:
 		return err
-	case len(rows) == 0:
+	case len(choices.rows) == 0:
 		return fmt.Errorf("ServiceNow has no %q discovery source. Add it to the discovery source choices on the cmdb_ci table", ServiceNowDiscoverySource)
 	}
 
@@ -217,7 +238,7 @@ func (s *ServiceNow) TestConnection(ctx context.Context) error {
 // the software installation table without SAM) from one the integration user
 // can't read, which is returned as an error.
 func (s *ServiceNow) TableExists(ctx context.Context, table string) (bool, error) {
-	_, _, err := s.tablePage(ctx, table, "", []string{"sys_id"}, 1, 0)
+	_, err := s.tablePage(ctx, table, "", []string{"sys_id"}, 1, 0)
 	if snErr, ok := errors.AsType[*ServiceNowError](err); ok && snErr.StatusCode == http.StatusBadRequest &&
 		strings.Contains(strings.ToLower(snErr.Message), "invalid table") {
 		return false, nil
@@ -225,9 +246,15 @@ func (s *ServiceNow) TableExists(ctx context.Context, table string) (bool, error
 	return err == nil, err
 }
 
-// tablePage also returns how many records match in all, or -1 when
-// ServiceNow doesn't say.
-func (s *ServiceNow) tablePage(ctx context.Context, table, query string, fields []string, limit, offset int) ([]map[string]string, int, error) {
+type serviceNowPage struct {
+	rows []map[string]string
+	// total is how many records match in all, or -1 when ServiceNow doesn't say.
+	total int
+	// next is whether ServiceNow links to a next page.
+	next bool
+}
+
+func (s *ServiceNow) tablePage(ctx context.Context, table, query string, fields []string, limit, offset int) (serviceNowPage, error) {
 	// A stable order is required for offset paging to return every row once.
 	order := "ORDERBYsys_id"
 	if query != "" {
@@ -240,18 +267,23 @@ func (s *ServiceNow) tablePage(ctx context.Context, table, query string, fields 
 		"sysparm_offset":                 {strconv.Itoa(offset)},
 		"sysparm_exclude_reference_link": {"true"},
 	}
+	// A pointer tells a response without "result", which isn't ServiceNow's, from an empty one.
 	var out struct {
-		Result []map[string]string `json:"result"`
+		Result *[]map[string]string `json:"result"`
 	}
 	header, err := s.do(ctx, http.MethodGet, "/api/now/table/"+url.PathEscape(table), params, nil, &out)
 	if err != nil {
-		return nil, 0, err
+		return serviceNowPage{}, err
+	}
+	if out.Result == nil {
+		return serviceNowPage{}, &ServiceNowError{Err: errors.New("unexpected response from ServiceNow: no result")}
 	}
 	total, err := strconv.Atoi(header.Get("X-Total-Count"))
 	if err != nil {
 		total = -1
 	}
-	return out.Result, total, nil
+	next := strings.Contains(strings.Join(header.Values("Link"), ","), `rel="next"`)
+	return serviceNowPage{rows: *out.Result, total: total, next: next}, nil
 }
 
 // QueryPages calls fn with each page of records matching an encoded query,
@@ -262,19 +294,20 @@ func (s *ServiceNow) tablePage(ctx context.Context, table, query string, fields 
 // the table.
 func (s *ServiceNow) QueryPages(ctx context.Context, table, query string, fields []string, fn func([]map[string]string) bool) error {
 	for offset := 0; ; offset += serviceNowPageSize {
-		page, total, err := s.tablePage(ctx, table, query, fields, serviceNowPageSize, offset)
+		page, err := s.tablePage(ctx, table, query, fields, serviceNowPageSize, offset)
 		if err != nil {
 			return err
 		}
-		if len(page) > 0 && !fn(page) {
+		if len(page.rows) > 0 && !fn(page.rows) {
 			return nil
 		}
 		// ServiceNow removes the rows the user can't read after it applies the
 		// limit, so a page can come back short before the last one. The total it
-		// reports is the only reliable end.
-		done := len(page) < serviceNowPageSize
-		if total >= 0 {
-			done = offset+serviceNowPageSize >= total
+		// reports is the reliable end, then its link to a next page. An empty
+		// page ends the read without a total, so a stray link can't loop forever.
+		done := len(page.rows) == 0 || (len(page.rows) < serviceNowPageSize && !page.next)
+		if page.total >= 0 {
+			done = offset+serviceNowPageSize >= page.total
 		}
 		if done {
 			return nil
@@ -291,12 +324,29 @@ func (s *ServiceNow) Query(ctx context.Context, table, query string, fields ...s
 	return all, err
 }
 
+// Delete counts a record that's already gone as deleted, so a delete whose
+// response was lost can be sent again.
 func (s *ServiceNow) Delete(ctx context.Context, table, sysID string) error {
 	_, err := s.do(ctx, http.MethodDelete, "/api/now/table/"+url.PathEscape(table)+"/"+url.PathEscape(sysID), nil, nil, nil)
-	if serviceNowStatus(err) == http.StatusNotFound {
+	if err == nil {
 		return nil
 	}
-	return err
+	if serviceNowStatus(err) != http.StatusNotFound {
+		return err
+	}
+
+	// ServiceNow answers 404 when the record is gone and also when an access
+	// rule keeps the user from deleting it. Callers delete records they've
+	// read, so reading it again tells the two apart.
+	page, readErr := s.tablePage(ctx, table, "sys_id="+sysID, []string{"sys_id"}, 1, 0)
+	if readErr != nil {
+		return readErr
+	}
+	stillThere := len(page.rows) > 0 && page.rows[0]["sys_id"] == sysID
+	if stillThere {
+		return err
+	}
+	return nil
 }
 
 type ServiceNowIREItem struct {
@@ -372,17 +422,21 @@ func (s *ServiceNow) IdentifyReconcile(ctx context.Context, items []ServiceNowIR
 	}{items}
 	var out struct {
 		Result struct {
-			Items []ServiceNowIREResultItem `json:"items"`
+			Items *[]ServiceNowIREResultItem `json:"items"`
 		} `json:"result"`
 	}
 	params := url.Values{"sysparm_data_source": {ServiceNowDiscoverySource}}
 	if _, err := s.do(ctx, http.MethodPost, path, params, body, &out); err != nil {
 		return nil, err
 	}
-	if len(out.Result.Items) != len(items) {
-		return nil, &ServiceNowError{Err: fmt.Errorf("ServiceNow returned %d results for %d records", len(out.Result.Items), len(items))}
+	if out.Result.Items == nil {
+		return nil, &ServiceNowError{Err: errors.New("unexpected response from ServiceNow: no result items")}
 	}
-	return out.Result.Items, nil
+	results := *out.Result.Items
+	if len(results) != len(items) {
+		return nil, &ServiceNowError{Err: fmt.Errorf("ServiceNow returned %d results for %d records", len(results), len(items))}
+	}
+	return results, nil
 }
 
 type ServiceNowError struct {

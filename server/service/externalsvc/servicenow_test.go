@@ -257,14 +257,20 @@ func TestServiceNowRedirects(t *testing.T) {
 
 func TestServiceNowResponseSizeLimit(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		handler http.HandlerFunc
+		name     string
+		handler  http.HandlerFunc
+		tooLarge func(error) bool
 	}{
 		{"declared length", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Length", strconv.Itoa(serviceNowMaxResponseSize+1))
+		}, func(err error) bool {
+			return errors.Is(err, fleethttp.ErrMaxSizeExceeded)
 		}},
 		{"streamed", func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write(make([]byte, serviceNowMaxResponseSize+1))
+		}, func(err error) bool {
+			_, ok := errors.AsType[*http.MaxBytesError](err)
+			return ok
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -273,6 +279,7 @@ func TestServiceNowResponseSizeLimit(t *testing.T) {
 			_, err := client.Query(t.Context(), "cmdb_ci_computer", "")
 
 			requireServiceNowStatus(t, err, 0)
+			require.True(t, tc.tooLarge(err), "got %v", err)
 			assert.Len(t, fake.recorded(), 1, "a response that is too large isn't requested again")
 		})
 	}
@@ -281,39 +288,57 @@ func TestServiceNowResponseSizeLimit(t *testing.T) {
 func TestServiceNowTestConnection(t *testing.T) {
 	oneChoice := serviceNowReply{status: http.StatusOK, body: `{"result":[{"label":"Fleet"}]}`}
 	noChoices := serviceNowReply{status: http.StatusOK, body: `{"result":[]}`}
-	noItems := serviceNowReply{status: http.StatusOK, body: `{"result":{"items":[]}}`}
-	serverError := serviceNowReply{status: http.StatusInternalServerError}
+	noItems := serviceNowReply{
+		status: http.StatusOK,
+		body:   `{"result":{"items":[],"additionalCommittedItems":[],"relations":[],"additionalCommittedRelations":[],"hasError":false,"hasWarning":false}}`,
+	}
+	serverError := serviceNowReply{
+		status: http.StatusInternalServerError,
+		body:   `{"error":{"message":"Exception while executing request: Cannot invoke \"com.snc.cmdb.identify_reconcile.APIPayload.updatePayload()\" because \"this.fInput\" is null","detail":"Check logs for error trace or enable glide.rest.debug property to verify REST request processing"},"status":"failure"}`,
+	}
 	redirect := serviceNowReply{status: http.StatusFound}
 	unauthorized := serviceNowReply{
 		status: http.StatusUnauthorized,
-		body:   `{"error":{"message":"User Not Authenticated","detail":"Required to provide Auth information"},"status":"failure"}`,
+		body:   `{"error":{"message":"User is not authenticated","detail":"Required to provide Auth information"},"status":"failure"}`,
 	}
 	forbidden := serviceNowReply{
 		status: http.StatusForbidden,
 		body:   `{"error":{"message":"User Not Authorized","detail":"Failed API level ACL Validation"},"status":"failure"}`,
 	}
+	choicesForbidden := serviceNowReply{
+		status: http.StatusForbidden,
+		body:   `{"error":{"message":"User Not Authorized","detail":"User is unauthorized to access table: sys_choice"},"status":"failure"}`,
+	}
+	oneCI := serviceNowReply{status: http.StatusOK, body: `{"result":[{"sys_id":"0123456789abcdef0123456789abcdef"}]}`}
+	const choicePath, ciPath, irePath = "/api/now/table/sys_choice", "/api/now/table/cmdb_ci", "/api/now/identifyreconcile/query"
 
 	for _, tc := range []struct {
-		name         string
-		choice       serviceNowReply
-		ire          serviceNowReply
-		wantErr      string
-		wantRequests int
+		name      string
+		choice    serviceNowReply
+		ci        serviceNowReply
+		ire       serviceNowReply
+		wantErr   string
+		wantPaths []string
 	}{
-		{name: "success", choice: oneChoice, ire: noItems, wantRequests: 2},
-		{name: "Table API rejects the key", choice: unauthorized, ire: noItems, wantErr: "rejected the API key", wantRequests: 1},
-		{name: "redirect", choice: redirect, ire: noItems, wantErr: "redirected the request", wantRequests: 1},
-		{name: "discovery source missing", choice: noChoices, ire: noItems, wantErr: `no "Fleet" discovery source`, wantRequests: 1},
-		{name: "choice list read forbidden", choice: forbidden, ire: noItems, wantRequests: 2},
-		{name: "other Table API failure", choice: serverError, ire: noItems, wantErr: "ServiceNow responded with status 500", wantRequests: 1},
-		{name: "IRE unauthorized", choice: oneChoice, ire: unauthorized, wantErr: "Identification and Reconciliation API", wantRequests: 2},
-		{name: "IRE forbidden", choice: oneChoice, ire: forbidden, wantErr: "Identification and Reconciliation API", wantRequests: 2},
-		{name: "other IRE failure", choice: oneChoice, ire: serverError, wantErr: "ServiceNow responded with status 500", wantRequests: 2},
+		{name: "success", choice: oneChoice, ire: noItems, wantPaths: []string{choicePath, irePath}},
+		{name: "Table API rejects the key", choice: unauthorized, ire: noItems, wantErr: "rejected the API key", wantPaths: []string{choicePath}},
+		{name: "redirect", choice: redirect, ire: noItems, wantErr: "redirected the request", wantPaths: []string{choicePath}},
+		{name: "discovery source missing", choice: noChoices, ire: noItems, wantErr: `no "Fleet" discovery source`, wantPaths: []string{choicePath}},
+		{name: "choice list read forbidden", choice: choicesForbidden, ci: oneCI, ire: noItems, wantPaths: []string{choicePath, ciPath, irePath}},
+		{name: "Table API denied", choice: forbidden, ci: forbidden, ire: noItems, wantErr: "denied access to the Table API", wantPaths: []string{choicePath, ciPath}},
+		{name: "Table API fails after the choice list read is forbidden", choice: choicesForbidden, ci: serverError, ire: noItems, wantErr: "ServiceNow responded with status 500", wantPaths: []string{choicePath, ciPath}},
+		{name: "other Table API failure", choice: serverError, ire: noItems, wantErr: "ServiceNow responded with status 500", wantPaths: []string{choicePath}},
+		{name: "not a ServiceNow response", choice: serviceNowReply{status: http.StatusOK, body: `{}`}, ire: noItems, wantErr: "unexpected response from ServiceNow", wantPaths: []string{choicePath}},
+		{name: "IRE unauthorized", choice: oneChoice, ire: unauthorized, wantErr: "Identification and Reconciliation API", wantPaths: []string{choicePath, irePath}},
+		{name: "IRE forbidden", choice: oneChoice, ire: forbidden, wantErr: "Identification and Reconciliation API", wantPaths: []string{choicePath, irePath}},
+		{name: "other IRE failure", choice: oneChoice, ire: serverError, wantErr: "ServiceNow responded with status 500", wantPaths: []string{choicePath, irePath}},
+		{name: "IRE answers without result items", choice: oneChoice, ire: serviceNowReply{status: http.StatusOK, body: `{}`}, wantErr: "unexpected response from ServiceNow", wantPaths: []string{choicePath, irePath}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mux := http.NewServeMux()
-			mux.Handle("GET /api/now/table/sys_choice", tc.choice)
-			mux.Handle("POST /api/now/identifyreconcile/query", tc.ire)
+			mux.Handle("GET "+choicePath, tc.choice)
+			mux.Handle("GET "+ciPath, tc.ci)
+			mux.Handle("POST "+irePath, tc.ire)
 			client, fake := newServiceNowFake(t, mux)
 
 			err := client.TestConnection(t.Context())
@@ -324,14 +349,15 @@ func TestServiceNowTestConnection(t *testing.T) {
 			}
 
 			reqs := fake.recorded()
-			require.Len(t, reqs, tc.wantRequests)
-			assert.Equal(t, http.MethodGet, reqs[0].method)
-			assert.Equal(t, "/api/now/table/sys_choice", reqs[0].path)
+			var paths []string
+			for _, req := range reqs {
+				paths = append(paths, req.path)
+			}
+			require.Equal(t, tc.wantPaths, paths)
 			assert.Contains(t, reqs[0].query.Get("sysparm_query"), "name=cmdb_ci^element=discovery_source^value=Fleet")
-			if tc.wantRequests > 1 {
-				assert.Equal(t, http.MethodPost, reqs[1].method)
-				assert.Equal(t, "/api/now/identifyreconcile/query", reqs[1].path)
-				assert.JSONEq(t, `{"items":[]}`, reqs[1].body)
+			if last := reqs[len(reqs)-1]; last.path == irePath {
+				assert.Equal(t, http.MethodPost, last.method)
+				assert.JSONEq(t, `{"items":[]}`, last.body)
 			}
 		})
 	}
@@ -350,6 +376,7 @@ func TestServiceNowTableExists(t *testing.T) {
 		reply      serviceNowReply
 		want       bool
 		wantStatus int
+		wantErr    string
 	}{
 		{
 			name:  "table missing",
@@ -367,22 +394,29 @@ func TestServiceNowTableExists(t *testing.T) {
 		},
 		{
 			name:       "read forbidden",
-			reply:      serviceNowReply{status: http.StatusForbidden, body: `{"error":{"message":"Operation Failed","detail":"ACL Exception"},"status":"failure"}`},
+			reply:      serviceNowReply{status: http.StatusForbidden, body: `{"error":{"message":"User Not Authorized","detail":"User is unauthorized to access table: foo"},"status":"failure"}`},
 			wantStatus: http.StatusForbidden,
 		},
 		{
 			name:       "other bad request",
-			reply:      serviceNowReply{status: http.StatusBadRequest, body: `{"error":{"message":"Invalid query","detail":null},"status":"failure"}`},
+			reply:      serviceNowReply{status: http.StatusBadRequest, body: `{"error":{"message":"Invalid value given for sysparm_limit","detail":"The value \"abc\" of sysparm_limit is not a valid integer"},"status":"failure"}`},
 			wantStatus: http.StatusBadRequest,
 		},
+		{name: "response without result", reply: serviceNowReply{status: http.StatusOK, body: `{}`}, wantErr: "unexpected response from ServiceNow"},
+		{name: "null result", reply: serviceNowReply{status: http.StatusOK, body: `{"result":null}`}, wantErr: "unexpected response from ServiceNow"},
+		{name: "empty response", reply: serviceNowReply{status: http.StatusOK}, wantErr: "unexpected response from ServiceNow"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client, fake := newServiceNowFake(t, tc.reply)
 
 			exists, err := client.TableExists(t.Context(), "foo")
-			if tc.wantStatus == 0 {
+			switch {
+			case tc.wantErr != "":
+				requireServiceNowStatus(t, err, 0)
+				require.ErrorContains(t, err, tc.wantErr)
+			case tc.wantStatus == 0:
 				require.NoError(t, err)
-			} else {
+			default:
 				requireServiceNowStatus(t, err, tc.wantStatus)
 			}
 			assert.Equal(t, tc.want, exists)
@@ -436,6 +470,42 @@ func TestServiceNowQuery(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, rows[hidden:], got)
 		require.Len(t, fake.recorded(), 3)
+	})
+
+	t.Run("follows the next page link when there is no total", func(t *testing.T) {
+		rows := serviceNowRows(serviceNowPageSize + 300)
+		hidden := 10
+		client, fake := newServiceNowFake(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			offset, _ := strconv.Atoi(r.URL.Query().Get("sysparm_offset"))
+			page := rows[min(offset, len(rows)):min(offset+serviceNowPageSize, len(rows))]
+			const link = `<https://elsewhere.example/api/now/table/cmdb_ci_computer?sysparm_offset=`
+			if offset == 0 {
+				page = page[hidden:]
+				w.Header().Set("Link", link+`0>;rel="first",`+link+`1000>;rel="next",`+link+`1000>;rel="last"`)
+			} else {
+				w.Header().Set("Link", link+`0>;rel="first",`+link+`0>;rel="prev",`+link+`1000>;rel="last"`)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": page})
+		}))
+
+		got, err := client.Query(t.Context(), "cmdb_ci_computer", "", "sys_id")
+		require.NoError(t, err)
+		require.Equal(t, rows[hidden:], got)
+		reqs := fake.recorded()
+		require.Len(t, reqs, 2, "the next page is requested from the instance, not from the link")
+		assert.Equal(t, strconv.Itoa(serviceNowPageSize), reqs[1].query.Get("sysparm_offset"))
+	})
+
+	t.Run("an empty page ends a read that keeps linking to a next page", func(t *testing.T) {
+		client, fake := newServiceNowFake(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Link", `<https://elsewhere.example/next>;rel="next"`)
+			_, _ = w.Write([]byte(`{"result":[]}`))
+		}))
+
+		got, err := client.Query(t.Context(), "cmdb_ci_computer", "", "sys_id")
+		require.NoError(t, err)
+		require.Empty(t, got)
+		require.Len(t, fake.recorded(), 1)
 	})
 
 	t.Run("stops at the reported total", func(t *testing.T) {
@@ -518,17 +588,32 @@ func TestServiceNowQuery(t *testing.T) {
 func TestServiceNowDelete(t *testing.T) {
 	sysID := strings.Repeat("0123456789abcdef", 2)
 
+	notFound := serviceNowReply{
+		status: http.StatusNotFound,
+		body:   `{"error":{"message":"No Record found","detail":"Record doesn't exist or ACL restricts the record retrieval"},"status":"failure"}`,
+	}
+	gone := serviceNowReply{status: http.StatusOK, body: `{"result":[]}`}
+	stillThere := serviceNowReply{status: http.StatusOK, body: `{"result":[{"sys_id":"` + sysID + `"}]}`}
+
 	for _, tc := range []struct {
 		name       string
-		status     int
+		deletes    []serviceNowReply
+		read       serviceNowReply
 		wantStatus int
+		wantReads  int
 	}{
-		{name: "deleted", status: http.StatusNoContent},
-		{name: "already gone", status: http.StatusNotFound},
-		{name: "forbidden", status: http.StatusForbidden, wantStatus: http.StatusForbidden},
+		{name: "deleted", deletes: []serviceNowReply{{status: http.StatusNoContent}}},
+		{name: "already gone", deletes: []serviceNowReply{notFound}, read: gone, wantReads: 1},
+		{name: "already gone after a retry", deletes: []serviceNowReply{{status: http.StatusServiceUnavailable}, notFound}, read: gone, wantReads: 1},
+		{name: "not found but still there", deletes: []serviceNowReply{notFound}, read: stillThere, wantStatus: http.StatusNotFound, wantReads: 1},
+		{name: "not found and the read fails", deletes: []serviceNowReply{notFound}, read: serviceNowReply{status: http.StatusForbidden}, wantStatus: http.StatusForbidden, wantReads: 1},
+		{name: "forbidden", deletes: []serviceNowReply{{status: http.StatusForbidden}}, wantStatus: http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			client, fake := newServiceNowFake(t, serviceNowReply{status: tc.status})
+			mux := http.NewServeMux()
+			mux.Handle("DELETE /api/now/table/cmdb_sam_sw_install/"+sysID, serviceNowReplies(tc.deletes...))
+			mux.Handle("GET /api/now/table/cmdb_sam_sw_install", tc.read)
+			client, fake := newServiceNowFake(t, mux)
 
 			err := client.Delete(t.Context(), "cmdb_sam_sw_install", sysID)
 			if tc.wantStatus == 0 {
@@ -538,21 +623,18 @@ func TestServiceNowDelete(t *testing.T) {
 			}
 
 			reqs := fake.recorded()
-			require.Len(t, reqs, 1)
+			require.Len(t, reqs, len(tc.deletes)+tc.wantReads)
 			assert.Equal(t, http.MethodDelete, reqs[0].method)
 			assert.Equal(t, "/api/now/table/cmdb_sam_sw_install/"+sysID, reqs[0].path)
 			assert.Empty(t, reqs[0].query)
 			assert.Empty(t, reqs[0].body)
+			if tc.wantReads > 0 {
+				read := reqs[len(reqs)-1]
+				assert.Equal(t, http.MethodGet, read.method)
+				assert.Contains(t, read.query.Get("sysparm_query"), "sys_id="+sysID)
+			}
 		})
 	}
-
-	t.Run("already gone after a retry", func(t *testing.T) {
-		client, fake := newServiceNowFake(t, serviceNowReplies(
-			serviceNowReply{status: http.StatusServiceUnavailable}, serviceNowReply{status: http.StatusNotFound}))
-
-		require.NoError(t, client.Delete(t.Context(), "cmdb_sam_sw_install", sysID))
-		require.Len(t, fake.recorded(), 2)
-	})
 }
 
 func TestServiceNowIdentifyReconcile(t *testing.T) {
@@ -577,16 +659,33 @@ func TestServiceNowIdentifyReconcile(t *testing.T) {
 		},
 		{"className": "cmdb_ci_computer", "values": {"name": "host-2"}}
 	]}`
-	reply := serviceNowReply{status: http.StatusOK, body: `{"result":{"items":[
-		{
-			"className": "cmdb_ci_computer", "operation": "UPDATE", "sysId": "` + sysID + `", "errors": [],
-			"relatedItems": [{"className": "cmdb_ci_network_adapter", "operation": "NO_CHANGE", "errors": []}]
-		},
-		{
-			"className": "cmdb_ci_computer", "operation": "INSERT", "sysId": "Unknown",
-			"errors": [{"error": "MISSING_MATCHING_ATTRIBUTES", "message": "no serial number"}]
-		}
-	]}}`}
+	reply := serviceNowReply{status: http.StatusOK, body: `{"result":{
+		"items":[
+			{
+				"className": "cmdb_ci_computer", "operation": "UPDATE", "sysId": "` + sysID + `",
+				"relatedSysIds": [null],
+				"relatedItems": [{
+					"errors": [], "operation": "INSERT", "info": [], "className": "cmdb_ci_network_adapter",
+					"errorCount": 0, "warningCount": 0, "mergedPayloadIds": [], "markers": [],
+					"inputIndices": [{"mainIndex": 0, "subIndex": 0}]
+				}],
+				"identifierEntrySysId": "dynamic",
+				"identificationAttempts": [{
+					"attributes": ["name", "serial_number"], "attemptResult": "MATCHED", "neighborhoodItemCount": 1,
+					"matchedItemScore": 2, "filterCondition": "serial_number=?^ORmac_address=?^ORname=?^EQ", "searchOnTable": "cmdb_ci_hardware"
+				}],
+				"info": [], "errorCount": 0, "warningCount": 0, "mergedPayloadIds": [], "markers": [], "inputIndices": [0]
+			},
+			{
+				"className": "cmdb_ci_computer", "sysId": "Unknown", "identifierEntrySysId": "Unknown",
+				"errors": [{"error": "ABANDONED", "message": "Abandoned due to too many errors"}],
+				"identificationAttempts": [], "info": [], "errorCount": 1, "warningCount": 0,
+				"mergedPayloadIds": [], "markers": [], "inputIndices": [1]
+			}
+		],
+		"additionalCommittedItems": [], "relations": [], "additionalCommittedRelations": [],
+		"hasError": true, "hasWarning": false, "logContextId": "5785b6a347059310a430a09f016d430d"
+	}}`}
 
 	for _, tc := range []struct {
 		name     string
@@ -608,11 +707,14 @@ func TestServiceNowIdentifyReconcile(t *testing.T) {
 			assert.Equal(t, sysID, results[0].SysID)
 			assert.Empty(t, results[0].Errors)
 			require.Len(t, results[0].RelatedItems, 1)
-			assert.Equal(t, "NO_CHANGE", results[0].RelatedItems[0].Operation)
+			assert.Equal(t, "INSERT", results[0].RelatedItems[0].Operation)
+			assert.True(t, results[0].Matched())
+			require.NoError(t, results[0].Err())
 
-			assert.Equal(t, "INSERT", results[1].Operation)
+			assert.Empty(t, results[1].Operation)
 			assert.Equal(t, "Unknown", results[1].SysID)
-			assert.Equal(t, []ServiceNowIREError{{Code: "MISSING_MATCHING_ATTRIBUTES", Message: "no serial number"}}, results[1].Errors)
+			assert.Equal(t, []ServiceNowIREError{{Code: "ABANDONED", Message: "Abandoned due to too many errors"}}, results[1].Errors)
+			assert.False(t, results[1].Matched())
 
 			reqs := fake.recorded()
 			require.Len(t, reqs, 1)
@@ -641,6 +743,7 @@ func TestServiceNowIdentifyReconcile(t *testing.T) {
 			body    string
 			wantErr string
 		}{
+			{"no result items", `{"result":{}}`, "unexpected response from ServiceNow: no result items"},
 			{"fewer results", `{"result":{"items":[]}}`, "ServiceNow returned 0 results for 1 records"},
 			{"more results", `{"result":{"items":[{"operation":"INSERT"},{"operation":"INSERT"}]}}`, "ServiceNow returned 2 results for 1 records"},
 		} {
@@ -665,12 +768,32 @@ func TestServiceNowIREResultItem(t *testing.T) {
 		}{
 			{
 				name: "no errors",
-				item: `{"operation":"UPDATE","errors":[],"relatedItems":[{"operation":"INSERT","errors":[]}]}`,
+				item: `{"className":"cmdb_ci_computer","operation":"UPDATE","sysId":"0123456789abcdef0123456789abcdef",
+					"relatedItems":[{"errors":[],"operation":"INSERT","className":"cmdb_sam_sw_install","errorCount":0}],"errorCount":0}`,
 			},
 			{
-				name:    "item error",
-				item:    `{"errors":[{"error":"ABANDONED","message":"too many duplicates"},{"error":"OTHER","message":"second"}]}`,
-				wantErr: "ABANDONED: too many duplicates",
+				name: "record of a class that doesn't exist",
+				item: `{"className":"cmdb_ci_no_such_class","sysId":"Unknown","identifierEntrySysId":"Unknown","errorCount":1,
+					"errors":[{"error":"IDENTIFICATION_RULE_MISSING","message":"Non-CMDB CI class is not allowed as top level item. Non-CMDB CI class: [cmdb_ci_no_such_class]"}]}`,
+				wantErr: "IDENTIFICATION_RULE_MISSING: Non-CMDB CI class is not allowed as top level item. Non-CMDB CI class: [cmdb_ci_no_such_class]",
+			},
+			{
+				name: "record dropped because another one in the request failed",
+				item: `{"className":"cmdb_ci_computer","sysId":"Unknown","errorCount":1,
+					"errors":[{"error":"ABANDONED","message":"Abandoned due to too many errors"}]}`,
+				wantErr: "ABANDONED: Abandoned due to too many errors",
+			},
+			{
+				name: "related record without the fields its identification rule needs",
+				item: `{"className":"cmdb_ci_computer","operation":"UPDATE","sysId":"0123456789abcdef0123456789abcdef","errorCount":0,
+					"relatedItems":[{"className":"cmdb_sam_sw_install","sysId":"Unknown","errorCount":1,
+						"errors":[{"error":"MISSING_MATCHING_ATTRIBUTES","message":"In payload missing minimum set of input values for criterion (matching) attributes from identify rule for table [cmdb_sam_sw_install]."}]}]}`,
+				wantErr: "MISSING_MATCHING_ATTRIBUTES: In payload missing minimum set of input values for criterion (matching) attributes from identify rule for table [cmdb_sam_sw_install].",
+			},
+			{
+				name:    "first of several item errors",
+				item:    `{"errors":[{"error":"FIRST","message":"first"},{"error":"OTHER","message":"second"}]}`,
+				wantErr: "FIRST: first",
 			},
 			{
 				name:    "item error wins over a related item error",
@@ -709,6 +832,8 @@ func TestServiceNowIREResultItem(t *testing.T) {
 			want      bool
 		}{
 			{"inserted", "INSERT", sysID, false},
+			{"would be inserted by a dry run", "INSERT", "", false},
+			{"rejected", "", "Unknown", false},
 			{"updated", "UPDATE", sysID, true},
 			{"unchanged", "NO_CHANGE", sysID, true},
 			{"no operation", "", sysID, false},
@@ -716,7 +841,7 @@ func TestServiceNowIREResultItem(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				item := ServiceNowIREResultItem{Operation: tc.operation, SysID: tc.sysID}
-				assert.Equal(t, tc.want, item.Matched())
+				require.Equal(t, tc.want, item.Matched())
 			})
 		}
 	})
@@ -751,6 +876,8 @@ func TestServiceNowRetries(t *testing.T) {
 		{"at the longest wait", "30", 2},
 		{"past the longest wait", "31", 1},
 		{"until the hourly limit resets", "3600", 1},
+		{"too large for an integer", "99999999999999999999999", 1},
+		{"as a date past the longest wait", time.Now().Add(10 * time.Minute).UTC().Format(http.TimeFormat), 1},
 	} {
 		t.Run("Retry-After "+tc.name, func(t *testing.T) {
 			for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
@@ -768,6 +895,21 @@ func TestServiceNowRetries(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a failed response keeps its status when its body is cut short", func(t *testing.T) {
+		client, fake := newServiceNowFake(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "3600")
+			w.Header().Set("Content-Length", "50")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":`))
+		}))
+
+		_, err := client.Query(t.Context(), "cmdb_ci_computer", "", "sys_id")
+
+		requireServiceNowStatus(t, err, http.StatusTooManyRequests)
+		assert.Len(t, fake.recorded(), 1)
+		assert.Empty(t, fake.waits)
+	})
 
 	t.Run("re-sends the body of a retried POST", func(t *testing.T) {
 		client, fake := newServiceNowFake(t, serviceNowReplies(
@@ -909,12 +1051,21 @@ func TestServiceNowRetryWait(t *testing.T) {
 		{"exponential fallback above the cap", 10, "", serviceNowMaxRetryWait},
 		{"zero Retry-After", 1, "0", 2 * time.Second},
 		{"negative Retry-After", 1, "-5", 2 * time.Second},
-		{"HTTP-date Retry-After", 1, "Wed, 21 Oct 2026 07:28:00 GMT", 2 * time.Second},
+		{"Retry-After too large for an integer", 0, "99999999999999999999999", serviceNowMaxRetryWait},
+		{"Retry-After as a date in the past", 1, "Wed, 21 Oct 2015 07:28:00 GMT", 2 * time.Second},
+		{"Retry-After as a date past the cap", 0, time.Now().Add(10 * time.Minute).UTC().Format(http.TimeFormat), serviceNowMaxRetryWait},
+		{"Retry-After that isn't a number or a date", 1, "soon", 2 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, serviceNowRetryWait(tc.attempt, tc.retryAfter))
+			require.Equal(t, tc.want, serviceNowRetryWait(tc.attempt, tc.retryAfter))
 		})
 	}
+
+	t.Run("Retry-After as a date within the cap", func(t *testing.T) {
+		wait := serviceNowRetryWait(0, time.Now().Add(20*time.Second).UTC().Format(http.TimeFormat))
+		require.Greater(t, wait, 15*time.Second)
+		require.LessOrEqual(t, wait, 20*time.Second)
+	})
 }
 
 func TestServiceNowErrorDecoding(t *testing.T) {
