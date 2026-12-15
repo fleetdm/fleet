@@ -14,11 +14,11 @@
 
 Most connectivity problems never reach IT. People blame the app, the video call, or the day, and move on. Meanwhile a laptop that hasn't checked in for three weeks is missing every update you've shipped since.
 
-Fleet already knows when each computer last talked to it, and on Macs it can read the Wi-Fi conditions every few minutes. The Connectivity dashboard puts both in one place.
+Fleet already collects when each computer last checked in, and on Macs it can read the Wi-Fi conditions every 10 minutes. The Connectivity dashboard puts both in one place.
 
 ## The tickets nobody files
 
-At Fleet's Virtual Summit, Dave Hannigan, formerly of Nubank, described the three questions behind every device decision:
+At Fleet's Virtual Summit, Dave Hannigan, former CISO of Nubank, described the three questions behind every device decision:
 
 <div purpose="attribution-quote">
 
@@ -26,7 +26,7 @@ At Fleet's Virtual Summit, Dave Hannigan, formerly of Nubank, described the thre
 
 **Dave Hannigan**
 
-board member, Zero Hash, formerly of Nubank
+Former CISO, Nubank
 </div>
 
 Connectivity touches all three. A computer that can't reach Fleet can't be secured, and one on a bad connection isn't usable. This dashboard covers availability and usability: who's reachable, and who's struggling.
@@ -40,7 +40,7 @@ Every computer has a last check-in time: the last time its agent talked to Fleet
 
 On Fleet's own work computers, 71 of 84 had reported within 24 hours, and 3 hadn't checked in for 7 days or more. Some of those are laptops in a drawer. Some are computers that should be retired from Fleet altogether. Either way, they're the first place to look before the next patch goes out.
 
-## Wi-Fi under the Macs
+## Wi-Fi on every Mac
 
 On macOS, a DEX report reads Wi-Fi conditions every 10 minutes. The dashboard grades signal strength the way network engineers do: excellent at -50 dBm or better, good to -65, fair to -75, poor to -85, and unusable below that.
 
@@ -66,9 +66,11 @@ Check-ins cover every computer on macOS, Windows, and Linux. Wi-Fi and network p
 
 The best connectivity fix is the one that happens before someone gives up and works from their phone. A daily list of quiet computers and weak connections turns a vague "the internet's slow" into a short list of desks, devices, and access points to check.
 
+The dashboard is the daily list. When a ticket does come in, ask Fleet in Teams or Slack through [Fleet's MCP server](/guides/claude-in-slack-and-teams), for example "Which Macs haven't checked in for a week?", or open the computer in Fleet to see when it last checked in.
+
 ## See it live
 
-- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Connectivity and the other eight dashboards.
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Connectivity and the other eight dashboards. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow instead.
 - **Get a demo:** [Talk to us](/contact) about what Fleet's agent can tell you about every computer.
 
 *This is day 7 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: how much energy your computers use, and why they won't sleep.*
