@@ -50,6 +50,9 @@ For migrations touching these tables:
 - NEVER use string concatenation for SQL — parameterized queries only
 - The `gosec` linter checks for SQL concatenation (G202)
 
+## File placement
+- New datastore methods whose SQL only touches vulnerability tables go in `server/datastore/mysql/vulnerabilities.go` (`cve_meta`, `software_cve`, `vulnerability_host_counts`) or `operating_system_vulnerabilities.go` (`operating_system_vulnerabilities`, `operating_system_version_vulnerabilities`), with tests in the matching `_test.go`. `software.go` is large enough without them. Methods that join these tables into a software or host query stay with that query.
+
 ## Reader vs Writer
 - Reads: `ds.reader(ctx)` — may hit a read replica
 - Writes: `ds.writer(ctx)` — always hits the primary
