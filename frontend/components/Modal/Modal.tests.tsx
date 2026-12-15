@@ -205,6 +205,47 @@ describe("Modal", () => {
     expect(onExit).not.toHaveBeenCalled();
   });
 
+  it("closes on Enter when the dialog container has focus and no onEnter is wired", () => {
+    const onExit = jest.fn();
+    render(
+      <Modal title="Add hosts" onExit={onExit}>
+        <input type="text" aria-label="inside" />
+      </Modal>
+    );
+
+    // Dialog container is focused on open.
+    fireEvent.keyDown(document, { code: "Enter" });
+    jest.advanceTimersByTime(200);
+    expect(onExit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not close on Enter when focus has moved into an input", () => {
+    const onExit = jest.fn();
+    render(
+      <Modal title="Add hosts" onExit={onExit}>
+        <input type="text" aria-label="inside" />
+      </Modal>
+    );
+
+    screen.getByLabelText("inside").focus();
+    fireEvent.keyDown(document, { code: "Enter" });
+    jest.advanceTimersByTime(200);
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it("does not close on Enter when disableClosingModal is set", () => {
+    const onExit = jest.fn();
+    render(
+      <Modal title="Locked" onExit={onExit} disableClosingModal>
+        <div>content</div>
+      </Modal>
+    );
+
+    fireEvent.keyDown(document, { code: "Enter" });
+    jest.advanceTimersByTime(200);
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
   it("ignores Enter while hidden and handles it once shown", () => {
     const onEnter = jest.fn();
     const { rerender } = render(

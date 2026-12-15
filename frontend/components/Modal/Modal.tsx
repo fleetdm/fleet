@@ -151,29 +151,41 @@ const Modal = ({
   }, [disableClosingModal, isHidden, handleClose]);
 
   useEffect(() => {
-    if (onEnter && !isHidden) {
-      const closeOrSaveWithEnterKey = (event: KeyboardEvent) => {
-        if (event.code === "Enter" || event.code === "NumpadEnter") {
-          // Holding Enter on the opener would otherwise confirm on auto-repeat.
-          // A control such as react-select already handled this Enter.
-          if (event.repeat || event.defaultPrevented) return;
-          // Focus can still sit on the opener outside the modal.
-          const control =
-            event.target instanceof Element &&
-            event.target.closest("button, a, textarea");
-          if (control && containerRef.current?.contains(control)) return;
-          event.preventDefault();
-          onEnter();
-        }
-      };
+    if (isHidden) return undefined;
+    const closeOrSaveWithEnterKey = (event: KeyboardEvent) => {
+      if (event.code !== "Enter" && event.code !== "NumpadEnter") return;
+      // Holding Enter on the opener would otherwise confirm on auto-repeat.
+      // A control such as react-select already handled this Enter.
+      if (event.repeat || event.defaultPrevented) return;
+      // Focus can still sit on the opener outside the modal.
+      const control =
+        event.target instanceof Element &&
+        event.target.closest("button, a, textarea");
+      if (control && containerRef.current?.contains(control)) return;
+      if (onEnter) {
+        event.preventDefault();
+        onEnter();
+        return;
+      }
+      // Fallback: close on Enter when the dialog container itself has focus
+      // (the initial focus target). Preserves pre-trap muscle memory, where
+      // Enter on the still-focused opener re-toggled a modal closed. Only
+      // when focus is on the container, so inputs and buttons keep normal
+      // Enter behavior.
+      if (
+        !disableClosingModal &&
+        document.activeElement === containerRef.current
+      ) {
+        event.preventDefault();
+        handleClose();
+      }
+    };
 
-      document.addEventListener("keydown", closeOrSaveWithEnterKey);
-      return () => {
-        document.removeEventListener("keydown", closeOrSaveWithEnterKey);
-      };
-    }
-    return undefined;
-  }, [onEnter, isHidden]);
+    document.addEventListener("keydown", closeOrSaveWithEnterKey);
+    return () => {
+      document.removeEventListener("keydown", closeOrSaveWithEnterKey);
+    };
+  }, [onEnter, isHidden, disableClosingModal, handleClose]);
 
   useEffect(() => {
     const onWindowBlur = () => {
