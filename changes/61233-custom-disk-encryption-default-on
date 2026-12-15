@@ -1,2 +1,2 @@
 - Fleet Premium now always accepts custom FileVault and BitLocker configuration profiles. The `mdm.enable_custom_disk_encryption` server setting, and its deprecated aliases `mdm.enable_custom_filevault` and `mdm.enable_custom_os_updates_and_filevault`, no longer have any effect.
-- Fleet Free now returns the "Requires Fleet Premium license" error for custom FileVault and BitLocker profiles. When profiles are applied in a batch (e.g. GitOps), the error names the profile.
+- Fleet Free now returns the "Requires Fleet Premium license" error for custom FileVault and BitLocker profiles. When profiles are applied in a batch (e.g. GitOps), the error names the profile. This now also covers profiles with a `com.apple.MCX` payload that sets `dontAllowFDEEnable`.
