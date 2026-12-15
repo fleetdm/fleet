@@ -5196,6 +5196,13 @@
       "description": "Kap is an open-source screen recorder built with web technology."
     },
     {
+      "name": "Karabiner-Elements",
+      "slug": "karabiner-elements/darwin",
+      "platform": "darwin",
+      "unique_identifier": "org.pqrs.Karabiner-Elements.Settings",
+      "description": "Karabiner-Elements is a keyboard customizer for remapping keys and building complex modifications on macOS."
+    },
+    {
       "name": "Kdenlive",
       "slug": "kdenlive/darwin",
       "platform": "darwin",

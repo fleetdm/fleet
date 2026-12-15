@@ -291,7 +291,7 @@ func uninstallArtifactOrder(artifact *brewUninstall) int {
 		return PriorityLaunchctl
 	case len(artifact.Quit.String)+len(artifact.Quit.Other) > 0:
 		return PriorityQuit
-	case len(artifact.Signal.String)+len(artifact.Signal.Other) > 0:
+	case len(artifact.Signal) > 0:
 		return PrioritySignal
 	case len(artifact.LoginItem.String)+len(artifact.LoginItem.Other) > 0:
 		return PriorityLoginItem
@@ -554,11 +554,14 @@ func processUninstallArtifact(u *brewUninstall, sb *scriptBuilder, bundleID stri
 	// per the spec, signals can't have a different format. In the homebrew
 	// source code an error is raised when the format is different.
 	var signalsApp bool
-	if u.Signal.IsOther && len(u.Signal.Other) == 2 {
+	for _, pair := range u.Signal {
+		if len(pair) != 2 {
+			continue
+		}
 		addUserVar()
 		sb.AddFunction("send_signal", sendSignalFunc)
-		sb.Writef(`send_signal %s %s "$LOGGED_IN_USER"`, shellSingleQuote(u.Signal.Other[0]), shellSingleQuote(u.Signal.Other[1]))
-		signalsApp = quitTargetsApp(u.Signal.Other[1], bundleID)
+		sb.Writef(`send_signal %s %s "$LOGGED_IN_USER"`, shellSingleQuote(pair[0]), shellSingleQuote(pair[1]))
+		signalsApp = signalsApp || quitTargetsApp(pair[1], bundleID)
 	}
 
 	// brew runs early_script ahead of every other directive; keep that order so
@@ -681,8 +684,10 @@ func uninstallQuitsApp(cask *brewCask, bundleID string) bool {
 func uninstallSignalsApp(cask *brewCask, bundleID string) bool {
 	for _, artifact := range cask.Artifacts {
 		for _, u := range artifact.Uninstall {
-			if u.Signal.IsOther && len(u.Signal.Other) == 2 && quitTargetsApp(u.Signal.Other[1], bundleID) {
-				return true
+			for _, pair := range u.Signal {
+				if len(pair) == 2 && quitTargetsApp(pair[1], bundleID) {
+					return true
+				}
 			}
 		}
 	}

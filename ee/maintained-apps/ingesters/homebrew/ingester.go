@@ -1055,6 +1055,24 @@ type brewAppTarget struct {
 	Target string `json:"target"`
 }
 
+// brewSignals is a cask's uninstall signal directive: [signal, process name]
+// pairs. Casks write a single pair either flat or nested in an array.
+type brewSignals [][]string
+
+func (s *brewSignals) UnmarshalJSON(b []byte) error {
+	var pair []string
+	if err := json.Unmarshal(b, &pair); err == nil {
+		*s = brewSignals{pair}
+		return nil
+	}
+	var pairs [][]string
+	if err := json.Unmarshal(b, &pairs); err != nil {
+		return err
+	}
+	*s = pairs
+	return nil
+}
+
 // unlike brewArtifact, a single brewUninstall can have many fields set.
 // All fields can have one or multiple strings (string or []string).
 type brewUninstall struct {
@@ -1067,10 +1085,8 @@ type brewUninstall struct {
 	// it's what casks use to make the rest of the removal possible (unloading a
 	// system extension, clearing an immutable flag).
 	EarlyScript optjson.StringOr[map[string]any] `json:"early_script"`
-	// format: [0]=signal, [1]=process name (although the brew documentation says
-	// it's an array of arrays, it's not like that in our single case that uses
-	// it).
-	Signal    optjson.StringOr[[]string] `json:"signal"`
+	// signal is the exception: [signal, process name] pairs.
+	Signal    brewSignals                `json:"signal"`
 	Delete    optjson.StringOr[[]string] `json:"delete"`
 	RmDir     optjson.StringOr[[]string] `json:"rmdir"`
 	Trash     optjson.StringOr[[]string] `json:"trash"`
