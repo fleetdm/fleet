@@ -236,5 +236,8 @@ if ! mv "$APPDIR/.Tunnelblick.app.fleet-new" "$APPDIR/Tunnelblick.app"; then
 fi
 # Remove Tunnelblick's rollback copies of earlier versions. Tunnelblick doesn't
 # refresh them on install, and the patch policy would report them as outdated.
-rm -rf "/Library/Application Support/Tunnelblick/Tunnelblick-old.app" "$APPDIR/Tunnelblick-old.app" "$APPDIR/Tunnelblick.old.app"
+cleanup_status=0
+rm -rf "/Library/Application Support/Tunnelblick/Tunnelblick-old.app" "$APPDIR/Tunnelblick-old.app" "$APPDIR/Tunnelblick.old.app" ||
+	{ cleanup_status=$?; echo "Failed to remove Tunnelblick's rollback copies."; }
 relaunch_application 'net.tunnelblick.tunnelblick' "$APPDIR/Tunnelblick.app"
+exit "$cleanup_status"
