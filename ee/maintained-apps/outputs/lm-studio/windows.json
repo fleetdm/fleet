@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.4.30+2",
+      "version": "0.4.31+1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'LM Studio %' AND publisher = 'LM Studio';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'LM Studio %' AND publisher = 'LM Studio' AND version_compare(REPLACE(version, '+', '.'), '0.4.30.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'LM Studio %' AND publisher = 'LM Studio' AND version_compare(REPLACE(version, '+', '.'), '0.4.31.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'lm studio.exe');"
       },
-      "installer_url": "https://installers.lmstudio.ai/win32/x64/0.4.30-2/LM-Studio-0.4.30-2-x64.exe",
+      "installer_url": "https://installers.lmstudio.ai/win32/x64/0.4.31-1/LM-Studio-0.4.31-1-x64.exe",
       "install_script_ref": "f5d641a1",
       "uninstall_script_ref": "35e0f578",
-      "sha256": "efecb2fdda3caf1d54176af498181b4b84331c2e1e7a01201d2d3712cab4191c",
+      "sha256": "89b684c3b09154598345b79af3460b91f298a7d3dcb29c149c7e65500df087e4",
       "default_categories": [
         "Developer tools"
       ]

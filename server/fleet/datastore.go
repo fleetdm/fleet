@@ -851,9 +851,26 @@ type Datastore interface {
 	// InsertSoftwareUninstallRequest tracks a new request to uninstall the provided
 	// software installer on the host. executionID is the script execution ID corresponding to uninstall script
 	InsertSoftwareUninstallRequest(ctx context.Context, executionID string, hostID uint, softwareInstallerID uint, selfService bool) error
+	// InsertMicrosoftStoreAppInstallRequest queues an install of a Windows App Store app version and returns its install UUID.
+	InsertMicrosoftStoreAppInstallRequest(ctx context.Context, hostID, vppAppTeamID uint, opts HostSoftwareInstallOptions) (string, error)
+	// InsertMicrosoftStoreAppUninstallRequest queues an uninstall of a Windows App Store app version; executionID is the script's.
+	InsertMicrosoftStoreAppUninstallRequest(ctx context.Context, executionID string, hostID, vppAppTeamID uint, selfService bool) error
+	// HostHasActiveStoreAppInstall gates fleetd's placeholder download on an activated, unfinished Microsoft Store install.
+	HostHasActiveStoreAppInstall(ctx context.Context, hostID uint) (bool, error)
+	// MapStoreAppTitlesPending returns title IDs with a queued or activated Microsoft Store install or uninstall on the host.
+	MapStoreAppTitlesPending(ctx context.Context, hostID uint) (map[uint]struct{}, error)
+	// MapStoreAppTitlesRecentlyInstalled returns title IDs whose Microsoft Store install succeeded in the last seconds.
+	MapStoreAppTitlesRecentlyInstalled(ctx context.Context, hostID uint, seconds int) (map[uint]struct{}, error)
+	CountHostStoreAppInstallAttempts(ctx context.Context, hostID, vppAppTeamID, policyID uint) (int, error)
+	// CountRecentPolicyStoreAppInstallAttempts returns how many policy-triggered installs of a Microsoft Store app version
+	// ran on the host in the last window, across retry sequences.
+	CountRecentPolicyStoreAppInstallAttempts(ctx context.Context, hostID, vppAppTeamID uint, window time.Duration) (int, error)
+	ResetNonPolicyStoreAppInstallAttempts(ctx context.Context, hostID, vppAppTeamID uint) error
 	// GetDetailsForUninstallFromExecutionID returns details from a software uninstall execution needed to create the corresponding activity.
-	// Non-error returns are: software title name, per-team display name override (nil when none is set), and whether the uninstall was self-service.
-	GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, error)
+	// Non-error returns are: software title name, per-team display name override (nil when none is set), whether the uninstall was self-service,
+	// the Microsoft Store ID (nil unless it's a Microsoft Store uninstall, empty when the app version was deleted),
+	// and the app version name (empty unless it's a Microsoft Store uninstall whose version still exists).
+	GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, *string, string, error)
 
 	///////////////////////////////////////////////////////////////////////////////
 	// Patch notifications
@@ -3466,6 +3483,10 @@ type Datastore interface {
 	// GetSoftwareInstallDetails returns details required to fetch and
 	// run software installers
 	GetSoftwareInstallDetails(ctx context.Context, executionId string) (*SoftwareInstallDetails, error)
+	// GetMicrosoftStoreAppForExecution returns the Microsoft Store ID and package family name of the Microsoft Store
+	// install or uninstall with this execution ID. Both are empty when its app version was deleted. It returns a not
+	// found error when the execution isn't a Microsoft Store one.
+	GetMicrosoftStoreAppForExecution(ctx context.Context, executionID string) (storeID, packageFamilyName string, err error)
 	// ListReadyToExecuteSoftwareInstalls returns the execution IDs of the host's software installs
 	// that are ready to execute ("activated" in the upcoming activities queue, available for orbit
 	// to process).
@@ -4393,6 +4414,9 @@ type Datastore interface {
 	// message if it still has the registration whose secret is given and is in one of
 	// fromStates, and reports whether it did.
 	SetGoogleConditionalAccessIntegrationState(ctx context.Context, secret string, fromStates []ConditionalAccessGoogleState, toState ConditionalAccessGoogleState, errorMessage *string) (bool, error)
+	// ClearGoogleConditionalAccessIntegrationSecret is SetGoogleConditionalAccessIntegrationState
+	// for a secret fleetdm.com no longer holds: the same update clears the secret.
+	ClearGoogleConditionalAccessIntegrationSecret(ctx context.Context, secret string, fromStates []ConditionalAccessGoogleState, toState ConditionalAccessGoogleState, errorMessage *string) (bool, error)
 	// GetGoogleConditionalAccessDevice returns the host's registration row for the
 	// customer with its DeviceUsers, or a NotFoundError.
 	GetGoogleConditionalAccessDevice(ctx context.Context, hostUUID, customerID string) (*GoogleConditionalAccessDevice, error)

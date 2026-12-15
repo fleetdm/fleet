@@ -9,6 +9,7 @@ import { RouteComponentProps } from "react-router";
 import Button from "components/buttons/Button";
 import MainContent from "components/MainContent";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import PageDescription from "components/PageDescription";
 import PageLoadingSpinner from "components/PageLoadingSpinner";
 import SectionHeader from "components/SectionHeader";
@@ -27,6 +28,7 @@ import {
   IAppStoreAppVersion,
   isAndroidSoftwareSource,
   isAppleMdmOnlySoftwareSource,
+  isMsStoreApp,
   ISoftwareInstallPolicyUI,
   ISoftwarePackage,
   ISoftwareTitleDetails,
@@ -54,6 +56,7 @@ import DetailsNoHosts from "../components/cards/DetailsNoHosts";
 import AndroidPlayStore from "../components/icons/AndroidPlayStore";
 import AppleAppStore from "../components/icons/AppleAppStore";
 import SoftwareIcon from "../components/icons/SoftwareIcon";
+import WindowsOS from "../components/icons/WindowsOS";
 import {
   getDefaultAutoUpdateFromVersions,
   getDisplayedSoftwareName,
@@ -227,13 +230,16 @@ const SoftwareTitleDetailsPage = ({
     !installerResult.meta.isIosOrIpadosApp;
 
   // Canonical "this title can hold multiple App Store app versions" flag.
-  // True for iOS/iPadOS App Store (VPP) and Android (Google Play) titles.
-  // macOS VPP and in-house `.ipa` stay single-version. Premium-only.
+  // True for iOS/iPadOS App Store (VPP), Android (Google Play), and Microsoft
+  // Store (Windows) titles. macOS VPP and in-house `.ipa` stay single-version.
+  // Premium-only. Windows Store shares the "programs" source with uploaded
+  // .msi/.exe packages, so it keys off app_store_apps[].platform, not source.
   const canActivateMultipleVersions =
     !!isPremiumTier &&
     !!softwareTitle?.app_store_apps?.length &&
     (isAppleMdmOnlySoftwareSource(softwareTitle.source) ||
-      isAndroidSoftwareSource(softwareTitle.source));
+      isAndroidSoftwareSource(softwareTitle.source) ||
+      isMsStoreApp(softwareTitle.app_store_apps[0]));
 
   // Android web apps use the versions layout but can only ever hold one
   // version, so version-specific affordances (name, config, Add version) are
@@ -398,11 +404,16 @@ const SoftwareTitleDetailsPage = ({
           version={appStore.version}
           // Apple App Store apps' version updates automatically, so the time the
           // app was added to Fleet reads as the time this version was added.
-          addedAt={isAndroidPlayStoreApp ? appStore.created_at : undefined}
+          addedAt={
+            isAndroidPlayStoreApp || isMsStoreApp(appStore)
+              ? appStore.created_at
+              : undefined
+          }
           installerType="app-store"
           androidPlayStoreId={
             isAndroidPlayStoreApp ? appStore.app_store_id : undefined
           }
+          msStoreId={isMsStoreApp(appStore) ? appStore.app_store_id : undefined}
           isIosOrIpadosApp={isIosOrIpadosApp}
           isActive
           badgeState="latest"
@@ -445,6 +456,7 @@ const SoftwareTitleDetailsPage = ({
           androidPlayStoreId={
             isAndroidPlayStoreApp ? version.app_store_id : undefined
           }
+          msStoreId={isMsStoreApp(version) ? version.app_store_id : undefined}
           isIosOrIpadosApp={isIosOrIpadosApp}
           graphicOverride={isWebApp ? undefined : "file-configuration-profile"}
           iconOverride={
@@ -492,9 +504,29 @@ const SoftwareTitleDetailsPage = ({
     const renderAppStoreVersionsHeader = () => {
       if (!appStore) return null;
       const isAndroidPlayStoreApp = appStore.platform === "android";
-      const StoreIcon = isAndroidPlayStoreApp
-        ? AndroidPlayStore
-        : AppleAppStore;
+      const getStoreIcon = () => {
+        if (isAndroidPlayStoreApp) return AndroidPlayStore;
+        if (isMsStoreApp(appStore)) return WindowsOS;
+        return AppleAppStore;
+      };
+      const StoreIcon = getStoreIcon();
+      const renderHeaderVersion = () => {
+        if (isAndroidPlayStoreApp) {
+          return (
+            <AndroidLatestVersionWithTooltip
+              androidPlayStoreId={appStore.app_store_id}
+            />
+          );
+        }
+        if (isMsStoreApp(appStore)) {
+          return <MsStoreLatestVersionWithTooltip />;
+        }
+        return (
+          <TooltipWrapper tipContent={<span>Updated every hour.</span>}>
+            {appStore.version}
+          </TooltipWrapper>
+        );
+      };
       return (
         <div className={`${baseClass}__app-versions-header`}>
           <div className={`${baseClass}__app-versions-header-icon`}>
@@ -509,15 +541,7 @@ const SoftwareTitleDetailsPage = ({
               )}
             </span>
             <span className={`${baseClass}__app-versions-header-version`}>
-              {isAndroidPlayStoreApp ? (
-                <AndroidLatestVersionWithTooltip
-                  androidPlayStoreId={appStore.app_store_id}
-                />
-              ) : (
-                <TooltipWrapper tipContent={<span>Updated every hour.</span>}>
-                  {appStore.version}
-                </TooltipWrapper>
-              )}
+              {renderHeaderVersion()}
             </span>
           </div>
         </div>
@@ -806,7 +830,12 @@ const SoftwareTitleDetailsPage = ({
     if (!showDeleteModal || typeof teamIdForApi !== "number") return null;
     const meta = installerResult?.meta;
     const isAndroidApp = !!meta?.isAndroidPlayStoreApp;
-    const isAppStoreApp = meta?.installerType === "app-store" && !isAndroidApp;
+    // Microsoft Store delete cancels pending installs like a package delete,
+    // so it gets the package copy rather than the Apple "won't be canceled" one.
+    const isAppleAppStoreApp =
+      meta?.installerType === "app-store" &&
+      !isAndroidApp &&
+      !isMsStoreApp(title.app_store_apps?.[0]);
     const selected = findSelectedPackage(title);
     // Multi-version delete: route the request by version id and compute
     // last-version so the modal can surface the icon/display-name side-effect.
@@ -828,7 +857,7 @@ const SoftwareTitleDetailsPage = ({
         isVersionDelete={isVersionDelete}
         isLastVersion={isLastVersion}
         gitOpsModeEnabled={gitOpsModeEnabled}
-        isAppStoreApp={isAppStoreApp}
+        isAppleAppStoreApp={isAppleAppStoreApp}
         isAndroidApp={isAndroidApp}
         canActivateMultiplePackages={canActivateMultiplePackages}
         packageName={selected?.name}
