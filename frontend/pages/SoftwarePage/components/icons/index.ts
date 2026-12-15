@@ -581,6 +581,7 @@ import Jami from "./png/Jami.png";
 import Jamovi from "./png/Jamovi.png";
 import Jasp from "./png/Jasp.png";
 import Jellyfin from "./png/Jellyfin.png";
+import JetBrainsGateway from "./png/JetBrainsGateway.png";
 import JetBrainsToolbox from "./png/JetBrainsToolbox.png";
 import Jiggler from "./png/Jiggler.png";
 import JitsiMeet from "./png/JitsiMeet.png";
@@ -1911,6 +1912,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   jamovi: Jamovi,
   jasp: Jasp,
   jellyfin: Jellyfin,
+  "jetbrains gateway": JetBrainsGateway,
   "jetbrains toolbox": JetBrainsToolbox,
   jiggler: Jiggler,
   "jitsi meet": JitsiMeet,
