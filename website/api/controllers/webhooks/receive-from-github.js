@@ -60,6 +60,7 @@ module.exports = {
       // Bots
       'vercel[bot]',
       'fleet-release',
+      'coderabbitai[bot]',
 
       // Humans
       // > NOTE: On Jan 10, 2026, we removed the editing of this list from Fleet's onboarding process for simplicity.
