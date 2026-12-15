@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
@@ -182,7 +183,7 @@ func (s *MySQLStorage) storeDeviceTokenUpdate(r *mdm.Request, msg *mdm.TokenUpda
 		if s.serverPrivateKey != "" {
 			encrypted, err := encrypt(tokenData, s.serverPrivateKey)
 			if err != nil {
-				return fmt.Errorf("encrypt unlock token: %w", err)
+				return ctxerr.Wrap(r.Context, err, "encrypt unlock token")
 			}
 			tokenData = encrypted
 		}

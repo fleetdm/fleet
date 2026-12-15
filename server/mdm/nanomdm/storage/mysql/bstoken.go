@@ -1,7 +1,7 @@
 package mysql
 
 import (
-	"fmt"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 )
@@ -25,7 +25,7 @@ func (s *MySQLStorage) StoreBootstrapToken(r *mdm.Request, msg *mdm.SetBootstrap
 	if s.serverPrivateKey != "" {
 		encrypted, err := encrypt([]byte(tokenStr), s.serverPrivateKey)
 		if err != nil {
-			return fmt.Errorf("encrypt bootstrap token: %w", err)
+			return ctxerr.Wrap(r.Context, err, "encrypt bootstrap token")
 		}
 		value = encrypted
 	} else {
@@ -57,7 +57,7 @@ func (s *MySQLStorage) RetrieveBootstrapToken(r *mdm.Request, _ *mdm.GetBootstra
 	if tokenRaw == nil {
 		return nil, nil
 	}
-	tokenBytes := decryptOrPassthrough(tokenRaw, s.serverPrivateKey)
+	tokenBytes := DecryptOrPassthrough(tokenRaw, s.serverPrivateKey)
 	bsToken := new(mdm.BootstrapToken)
 	err = bsToken.SetTokenString(string(tokenBytes))
 	if err == nil {

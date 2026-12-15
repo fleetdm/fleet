@@ -6,19 +6,15 @@ func encrypt(plainText []byte, key string) ([]byte, error) {
 	return crypto.Encrypt(plainText, key)
 }
 
-func decrypt(encrypted []byte, key string) ([]byte, error) {
-	return crypto.Decrypt(encrypted, key)
-}
-
-// decryptOrPassthrough tries to decrypt versioned data; if the data
-// does not have the version prefix it is returned as legacy cleartext.
-// Unlike the conditional access path, MDM tokens may exist on many
-// devices, so they use passthrough until a startup backfill is added.
-func decryptOrPassthrough(data []byte, key string) []byte {
+// DecryptOrPassthrough decrypts data written by encrypt. Values stored before
+// encryption was added are returned as-is. Unlock tokens are raw device bytes,
+// so a legacy value can start with the version byte; failing hard on a decrypt
+// error would make such a token unreadable.
+func DecryptOrPassthrough(data []byte, key string) []byte {
 	if len(key) == 0 || len(data) == 0 {
 		return data
 	}
-	decrypted, err := decrypt(data, key)
+	decrypted, err := crypto.Decrypt(data, key)
 	if err != nil {
 		return data
 	}
