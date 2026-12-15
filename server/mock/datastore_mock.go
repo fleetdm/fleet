@@ -2460,6 +2460,8 @@ type ConditionalAccessMicrosoftMarkSetupDoneFunc func(ctx context.Context) error
 
 type ConditionalAccessMicrosoftDeleteFunc func(ctx context.Context) error
 
+type SaveServiceNowHostFunc func(ctx context.Context, hostID uint, externalID string, checksum []byte, syncedAt time.Time) error
+
 type GetGoogleConditionalAccessIntegrationFunc func(ctx context.Context) (*fleet.ConditionalAccessGoogleIntegration, error)
 
 type SaveGoogleConditionalAccessIntegrationFunc func(ctx context.Context, integration *fleet.ConditionalAccessGoogleIntegration) error
@@ -6356,6 +6358,9 @@ type DataStore struct {
 
 	ConditionalAccessMicrosoftDeleteFunc        ConditionalAccessMicrosoftDeleteFunc
 	ConditionalAccessMicrosoftDeleteFuncInvoked bool
+
+	SaveServiceNowHostFunc        SaveServiceNowHostFunc
+	SaveServiceNowHostFuncInvoked bool
 
 	GetGoogleConditionalAccessIntegrationFunc        GetGoogleConditionalAccessIntegrationFunc
 	GetGoogleConditionalAccessIntegrationFuncInvoked bool
@@ -15247,6 +15252,13 @@ func (s *DataStore) ConditionalAccessMicrosoftDelete(ctx context.Context) error 
 	s.ConditionalAccessMicrosoftDeleteFuncInvoked = true
 	s.mu.Unlock()
 	return s.ConditionalAccessMicrosoftDeleteFunc(ctx)
+}
+
+func (s *DataStore) SaveServiceNowHost(ctx context.Context, hostID uint, externalID string, checksum []byte, syncedAt time.Time) error {
+	s.mu.Lock()
+	s.SaveServiceNowHostFuncInvoked = true
+	s.mu.Unlock()
+	return s.SaveServiceNowHostFunc(ctx, hostID, externalID, checksum, syncedAt)
 }
 
 func (s *DataStore) GetGoogleConditionalAccessIntegration(ctx context.Context) (*fleet.ConditionalAccessGoogleIntegration, error) {
