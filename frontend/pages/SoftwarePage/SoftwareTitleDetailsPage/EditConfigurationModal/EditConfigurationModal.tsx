@@ -250,7 +250,10 @@ const EditConfigurationModal = ({
         : (softwareInstaller as IAppStoreApp).latest_version;
       return (
         <InstallerDetailsWidget
-          softwareName={softwareInstaller.name}
+          softwareName={getDisplayedSoftwareName(
+            softwareInstaller.name,
+            softwareInstaller.display_name
+          )}
           installerType={isInHouseApp ? "package" : "app-store"}
           version={version}
           isFma={false}
@@ -261,7 +264,10 @@ const EditConfigurationModal = ({
     const appStoreApp = softwareInstaller as IAppStoreApp;
     return (
       <InstallerDetailsWidget
-        softwareName={appStoreApp.name}
+        softwareName={getDisplayedSoftwareName(
+          appStoreApp.name,
+          appStoreApp.display_name
+        )}
         androidPlayStoreId={appStoreApp.app_store_id}
         customDetails={getPlatformLabel(appStoreApp.platform)}
         installerType="app-store"
