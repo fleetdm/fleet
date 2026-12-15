@@ -1,1 +1,1 @@
-Improved TLS credential file permissions enforcement on startup.
+Improved client TLS credential file permissions enforcement on startup (mTLS).
