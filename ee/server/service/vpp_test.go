@@ -3389,12 +3389,12 @@ func TestAddAppStoreAppMicrosoftStore(t *testing.T) {
 		for _, tc := range []struct {
 			platform fleet.InstallableDevicePlatform
 			adamID   string
-			name     string
+			want     string
 		}{
-			{fleet.WindowsPlatform, "9plm9xgg6vks", "Microsoft Store"},
-			{fleet.IOSPlatform, "100", "iOS"},
-			{fleet.IPadOSPlatform, "100", "iPadOS"},
-			{fleet.AndroidPlatform, "com.example.app", "Android"},
+			{fleet.WindowsPlatform, "9plm9xgg6vks", "Microsoft Store apps. To install it automatically, add the app, then create a policy with the install software automation."},
+			{fleet.IOSPlatform, "100", "iOS apps. Add the app without automatic_install."},
+			{fleet.IPadOSPlatform, "100", "iPadOS apps. Add the app without automatic_install."},
+			{fleet.AndroidPlatform, "com.example.app", "Android apps. Add the app without automatic_install."},
 		} {
 			t.Run(string(tc.platform), func(t *testing.T) {
 				fx := setup(t, nil)
@@ -3403,8 +3403,7 @@ func TestAddAppStoreAppMicrosoftStore(t *testing.T) {
 					Platform:             tc.platform,
 					AddAutoInstallPolicy: true,
 				})
-				require.EqualError(t, err, "Couldn't add software. automatic_install isn't supported for "+tc.name+
-					" apps. To install it automatically, add the app, then create a policy with the install software automation.")
+				require.EqualError(t, err, "Couldn't add software. automatic_install isn't supported for "+tc.want)
 				require.Equal(t, http.StatusBadRequest, vppErrStatus(err))
 				require.False(t, fx.ds.InsertVPPAppWithTeamFuncInvoked)
 			})
