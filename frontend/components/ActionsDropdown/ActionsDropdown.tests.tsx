@@ -55,6 +55,49 @@ describe("Actions dropdown", () => {
     expect(screen.queryByText(/show query/i)).toBeInTheDocument();
   });
 
+  it("moves keyboard focus into the icon-trigger menu and selects with arrows", async () => {
+    const mockOnChange = jest.fn();
+    const { user } = renderWithSetup(
+      <ActionsDropdown
+        options={DROPDOWN_OPTIONS}
+        placeholder={PLACEHOLDER}
+        onChange={mockOnChange}
+        triggerIcon="settings"
+      />
+    );
+
+    const trigger = screen.getByRole("button", { name: PLACEHOLDER });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+
+    const input = screen.getByRole("combobox");
+    expect(input).toHaveFocus();
+
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(mockOnChange).toHaveBeenCalledWith("edit-query");
+    expect(trigger).toHaveFocus();
+  });
+
+  it("closes on Escape and restores focus to the icon trigger", async () => {
+    const { user } = renderWithSetup(
+      <ActionsDropdown
+        options={DROPDOWN_OPTIONS}
+        placeholder={PLACEHOLDER}
+        onChange={ON_CHANGE}
+        triggerIcon="settings"
+      />
+    );
+
+    const trigger = screen.getByRole("button", { name: PLACEHOLDER });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("combobox")).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText("Show query")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it("renders dropdown as disabled when disabled prop is true", () => {
     renderWithSetup(
       <ActionsDropdown
