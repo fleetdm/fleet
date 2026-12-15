@@ -6,14 +6,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path"
 	"testing"
 
 	maintained_apps "github.com/fleetdm/fleet/v4/ee/maintained-apps"
 	"github.com/fleetdm/fleet/v4/server/ptr"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v2"
@@ -767,6 +766,33 @@ func TestIngestValidations(t *testing.T) {
 			},
 		},
 		{
+			name:        "side-by-side releases count the newest copy as patched",
+			wantExists:  "SELECT 1 FROM programs WHERE name LIKE 'KiCad %' AND publisher = 'KiCad';",
+			wantPatched: "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'KiCad %' AND publisher = 'KiCad') OR EXISTS (SELECT 1 FROM programs WHERE name LIKE 'KiCad %' AND publisher = 'KiCad' AND version_compare(version, '1.0') >= 0);",
+			wantOpen:    "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'kicad.exe');",
+			inputApp: inputApp{
+				Name:                "KiCad",
+				UniqueIdentifier:    "KiCad",
+				PackageIdentifier:   "Foo",
+				ProgramPublisher:    "KiCad",
+				FuzzyMatchName:      fuzzyMatch{Enabled: true},
+				InstallerArch:       "x64",
+				Slug:                "kicad/windows",
+				InstallScriptPath:   path.Join(tempDir, "install_script.ps1"),
+				UninstallScriptPath: path.Join(tempDir, "uninstall_script.ps1"),
+				InstallerType:       "msi",
+				InstallerScope:      "machine",
+			},
+			cfg: serverConfig{
+				productCode:       "{ABCDEF}",
+				installerType:     "msi",
+				installerScope:    "machine",
+				installerArch:     "x64",
+				installerProdCode: "{ACBDEF}",
+				upgradeCode:       "{ABCDEF}",
+			},
+		},
+		{
 			name:    "open process names with prefix",
 			wantErr: "can't both be set",
 			inputApp: inputApp{
@@ -797,10 +823,8 @@ func TestIngestValidations(t *testing.T) {
 			srv := newTestServer(t, c.cfg)
 			t.Cleanup(srv.Close)
 
-			gc := github.NewClient(srv.Client())
-			url, err := url.Parse(srv.URL + "/")
+			gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 			require.NoError(t, err)
-			gc.BaseURL = url
 
 			i := wingetIngester{
 				logger:       slog.New(slog.DiscardHandler),
@@ -1053,10 +1077,8 @@ func TestIngestOneVersionWalk(t *testing.T) {
 	}
 
 	newIngester := func(srv *httptest.Server) *wingetIngester {
-		gc := github.NewClient(srv.Client())
-		u, err := url.Parse(srv.URL + "/")
+		gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 		require.NoError(t, err)
-		gc.BaseURL = u
 		return &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
 	}
 
@@ -1140,10 +1162,8 @@ func TestIngestLocaleFallback(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	gc := github.NewClient(srv.Client())
-	u, err := url.Parse(srv.URL + "/")
+	gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 	require.NoError(t, err)
-	gc.BaseURL = u
 	i := &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
 
 	out, err := i.ingestOne(ctx, inputApp{
@@ -1210,10 +1230,8 @@ func TestIngestNestedInstallerType(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	gc := github.NewClient(srv.Client())
-	u, err := url.Parse(srv.URL + "/")
+	gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
 	require.NoError(t, err)
-	gc.BaseURL = u
 	i := &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
 
 	input := inputApp{

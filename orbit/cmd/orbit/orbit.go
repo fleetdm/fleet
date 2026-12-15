@@ -42,6 +42,7 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/build"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/cabundle"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/desktopstate"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/entratoken"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/execuser"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/insecure"
@@ -524,6 +525,20 @@ func restrictEnrollSecretFile(path string) {
 	}
 }
 
+// restrictUpdateTLSClientFiles restricts update TLS client cert/key files so
+// that hosts upgraded via auto-update (without an MSI redeploy) get corrected
+// permissions.
+func restrictUpdateTLSClientFiles(crtPath, keyPath string) {
+	for _, p := range []string{crtPath, keyPath} {
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		if err := platform.ChmodRestrictFile(p); err != nil {
+			log.Error().Err(err).Str("path", p).Msg("restricting update TLS client file permissions")
+		}
+	}
+}
+
 // writeRestrictedFile restricts the file before writing to it, so the contents are never on disk with inherited permissions.
 func writeRestrictedFile(path, contents string) error {
 	f, err := platform.CreateRestrictedFile(path)
@@ -871,7 +886,7 @@ func orbitAction(c *cli.Context) error {
 	var updater *update.Updater
 	var updateRunner *update.Runner
 	var osqueryVersion string
-	// Each branch below calls this: after the early update check where there is one, and before anything that can retry forever.
+	// Each branch below calls these: after the early update check where there is one, and before anything that can retry forever.
 	restrictWindowsEnrollSecretFile := func() {
 		if runtime.GOOS == "windows" && enrollSecretPath != "" {
 			restrictEnrollSecretFile(enrollSecretPath)
@@ -959,6 +974,7 @@ func orbitAction(c *cli.Context) error {
 		addSubsystem(&g, &gate, "update runner", updateRunner, agentSelfManagement)
 
 		restrictWindowsEnrollSecretFile()
+		restrictUpdateTLSClientFiles(updateClientCrtPath, updateClientKeyPath)
 
 		// if getting any of the targets fails, keep on
 		// retrying, the `updater.Get` method has built-in backoff functionality.
@@ -1303,6 +1319,14 @@ func orbitAction(c *cli.Context) error {
 		return fmt.Errorf("error loading fleet client certificate: %w", err)
 	}
 
+	if fleetClientCrt != nil {
+		for _, p := range []string{fleetClientCertPath, fleetClientKeyPath} {
+			if err := platform.ChmodRestrictFile(p); err != nil {
+				log.Error().Err(err).Str("path", p).Msg("restricting fleet TLS client file permissions")
+			}
+		}
+	}
+
 	if c.Bool("fleet-managed-host-identity-certificate") {
 		if runtime.GOOS != "linux" {
 			return errors.New("fleet-managed-host-identity-certificate is only supported on Linux")
@@ -1621,6 +1645,8 @@ func orbitAction(c *cli.Context) error {
 		registerConfigReceiver(orbitClient, &gate, "windows mdm enrollment receiver", mdmEnrollment, hostManagement)
 		registerConfigReceiver(orbitClient, &gate, "windows mdm sync receiver",
 			update.ApplyWindowsMDMSyncFetcherMiddleware(windowsMDMSyncCommandFrequency), hostManagement)
+		registerConfigReceiver(orbitClient, &gate, "entra token receiver",
+			entratoken.NewRunner(orbitClient, orbitHostInfo.HardwareUUID), agentSelfManagement)
 		comWorker, err := bitlocker.NewCOMWorker()
 		if err != nil {
 			return fmt.Errorf("create BitLocker COM worker: %w", err)
@@ -1881,6 +1907,13 @@ func orbitAction(c *cli.Context) error {
 		)),
 	}
 
+	// A previous run's file (e.g. after a crash) must not be trusted: this run
+	// writes it again once the server's directive enables it.
+	desktopStatePath := filepath.Join(c.String("root-dir"), desktopstate.FileName)
+	if err := desktopstate.Remove(desktopStatePath); err != nil {
+		log.Error().Err(err).Msg("remove desktop state")
+	}
+
 	if wsTransportEnabled {
 		parsedFleetURL, err := url.Parse(fleetURL)
 		if err != nil {
@@ -1888,6 +1921,8 @@ func orbitAction(c *cli.Context) error {
 		}
 		var wsManager *wstransport.Manager
 		connected := func() bool { return wsManager.Connected() }
+		onConnect := []func(){orbitClient.TransportConnected}
+		onDisconnect := []func(){orbitClient.TransportDisconnected}
 		managerOpts := wstransport.Options{
 			ServerURL:          parsedFleetURL,
 			RootCA:             c.String("fleet-certificate"),
@@ -1897,16 +1932,34 @@ func orbitAction(c *cli.Context) error {
 			Client:             orbitClient,
 			Cache:              wstransport.NewQueryCache(),
 			OnOrbitConfig:      orbitClient.TriggerConfigRefresh,
-			OnConnect:          orbitClient.TransportConnected,
-			OnDisconnect:       orbitClient.TransportDisconnected,
+		}
+		if c.Bool("fleet-desktop") {
+			desktopState := desktopstate.NewWriter(desktopStatePath)
+			managerOpts.OnDesktop = desktopState.Nudge
+			onConnect = append(onConnect, func() { desktopState.SetConnected(true) })
+			onDisconnect = append(onDisconnect, func() { desktopState.SetConnected(false) })
+			registerConfigReceiver(orbitClient, &gate, "desktop poll interval receiver",
+				fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
+					var pollInterval int
+					if ws := cfg.WebSocketTransport; ws != nil && ws.DesktopPollInterval != nil {
+						pollInterval = *ws.DesktopPollInterval
+					}
+					desktopState.SetPollInterval(pollInterval)
+					return nil
+				}), agentSelfManagement)
+			ctx, cancel := context.WithCancel(context.Background())
+			addSubsystem(&g, &gate, "desktop state", &wrapSubsystem{
+				execute: func() error {
+					desktopState.Run(ctx)
+					return nil
+				},
+				interrupt: func(err error) { cancel() },
+			}, agentSelfManagement)
 		}
 		if serveOsqueryConfig {
 			configFetcher := wstransport.NewConfigFetcher(orbitClient, connected, wstransport.ServerConfigRefresh(wsUserFlags))
 			managerOpts.OnOsqueryConfig = configFetcher.Nudge
-			managerOpts.OnDisconnect = func() {
-				orbitClient.TransportDisconnected()
-				configFetcher.Disconnected()
-			}
+			onDisconnect = append(onDisconnect, configFetcher.Disconnected)
 			registerConfigReceiver(orbitClient, &gate, "websocket config poll interval receiver",
 				fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
 					if ws := cfg.WebSocketTransport; ws != nil && ws.OsqueryConfigPollInterval != nil {
@@ -1915,6 +1968,16 @@ func orbitAction(c *cli.Context) error {
 					return nil
 				}), agentSelfManagement)
 			extensionOpts = append(extensionOpts, table.WithPlugin(wstransport.NewConfigPlugin(configFetcher)))
+		}
+		managerOpts.OnConnect = func() {
+			for _, f := range onConnect {
+				f()
+			}
+		}
+		managerOpts.OnDisconnect = func() {
+			for _, f := range onDisconnect {
+				f()
+			}
 		}
 		wsManager = wstransport.NewManager(managerOpts)
 		orbitClient.SetTransportConnectedFunc(wsManager.Connected)
