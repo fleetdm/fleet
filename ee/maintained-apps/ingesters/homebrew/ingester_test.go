@@ -242,7 +242,7 @@ func TestIngestValidations(t *testing.T) {
 		{"", inputApp{Token: "mindmanager", UniqueIdentifier: "com.mindjet.mindmanager.26", InstallerFormat: "dmg", Name: "MindManager", Slug: "mindmanager/darwin"}},
 		{"", inputApp{Token: "elgato-wave-link", UniqueIdentifier: "com.elgato.WaveLink3", InstallerFormat: "dmg", Name: "Elgato Wave Link", Slug: "elgato-wave-link/darwin"}}, //nolint:gosec // G101: cask token, not a credential
 		{"", inputApp{Token: "beaver-notes", UniqueIdentifier: "com.beavernotes.beaver-notes", InstallerFormat: "dmg", Name: "Beaver Notes", Slug: "beaver-notes/darwin"}},
-		{"", inputApp{Token: "karabiner-elements", UniqueIdentifier: "org.pqrs.Karabiner-Elements.Settings", InstallerFormat: "dmg", Name: "Karabiner-Elements", Slug: "karabiner-elements/darwin"}},
+		{"", inputApp{Token: "karabiner-elements", UniqueIdentifier: "org.pqrs.Karabiner-Elements.Settings", InstallerFormat: "dmg", Name: "Karabiner-Elements", Slug: "karabiner-elements/darwin"}}, //nolint:gosec // G101: cask token, not a credential
 		{"", inputApp{Token: "chatgpt", UniqueIdentifier: "com.openai.chat", InstallerFormat: "zip", Name: "ChatGPT Desktop", Slug: "chatgpt/darwin"}},
 		{"", inputApp{Token: "xquartz", UniqueIdentifier: "org.xquartz.X11", InstallerFormat: "pkg", Name: "XQuartz", Slug: "xquartz/darwin"}},
 		{"", inputApp{Token: "updf", UniqueIdentifier: "com.superace.updf.mac", InstallerFormat: "dmg", Name: "UPDF", Slug: "updf/darwin"}},
