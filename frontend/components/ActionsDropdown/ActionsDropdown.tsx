@@ -317,6 +317,20 @@ const ActionsDropdown = ({
       // Need minHeight to override default
       minHeight: variant === "secondary" ? "28px" : "32px", // Match button height
       padding: variant === "secondary" ? "4px 8px" : "8px", // Match button padding
+      ...(isPrimary || hasIconTrigger
+        ? {
+            // Keep react-select's input mounted for keyboard navigation while
+            // visually removing its control (the Fleet Button is the trigger).
+            position: "absolute" as const,
+            width: "1px",
+            height: "1px",
+            minHeight: "1px",
+            padding: 0,
+            overflow: "hidden",
+            clipPath: "inset(50%)",
+            whiteSpace: "nowrap" as const,
+          }
+        : {}),
       backgroundColor: getControlBackgroundColor(variant),
       border:
         variant === "secondary"
@@ -488,6 +502,7 @@ const ActionsDropdown = ({
         onChange={handleChange}
         isDisabled={disabled}
         isSearchable={isSearchable}
+        tabIndex={isPrimary || hasIconTrigger ? -1 : undefined}
         styles={customStyles}
         menuIsOpen={menuIsOpen}
         onMenuOpen={() => setMenuIsOpen(true)} // Needed abstraction for the primary Action button
@@ -498,7 +513,8 @@ const ActionsDropdown = ({
           Option: CustomOption,
           SingleValue: () => null, // Doesn't replace placeholder text with selected text
           // Note: react-select doesn't support skipping disabled options when keyboarding through
-          ...((isPrimary || hasIconTrigger) && { Control: () => null }), // Remove Control entirely and render a custom trigger button instead
+          // Keep the default Control mounted but visually hidden for custom triggers;
+          // its input is required for react-select's keyboard handlers.
         }}
         controlShouldRenderValue={false} // Doesn't change placeholder text to selected text
         isOptionSelected={() => false} // Hides any styling on selected option
