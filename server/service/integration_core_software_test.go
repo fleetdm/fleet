@@ -191,6 +191,15 @@ func (s *integrationTestSuite) TestVulnerableSoftware() {
 	// an unsupported order_key returns 422
 	s.Do("GET", "/api/latest/fleet/software/versions", nil, http.StatusUnprocessableEntity, "order_key", "vendor_old")
 
+	// Only List operating systems renamed its version sort key, so other lists still sort by version.
+	versionsResp = listSoftwareVersionsResponse{}
+	s.DoJSON("GET", "/api/latest/fleet/software/versions", nil, http.StatusOK, &versionsResp, "order_key", "version", "order_direction", "desc")
+	var versions []string
+	for _, sw := range versionsResp.Software {
+		versions = append(versions, sw.Version)
+	}
+	require.Equal(t, []string{"v1.48.0", "0.0.3", "0.0.1"}, versions)
+
 	// default sort, not only vulnerable
 	versionsResp = listSoftwareVersionsResponse{}
 	s.DoJSON("GET", "/api/latest/fleet/software/versions", nil, http.StatusOK, &versionsResp)
@@ -918,12 +927,23 @@ func (s *integrationTestSuite) TestListVulnerabilities() {
 	require.Empty(t, gResp.Vulnerability.EPSSProbability)
 	require.Empty(t, gResp.Vulnerability.CVEPublished)
 	require.Len(t, gResp.OSVersions, 1)
-	require.Equal(t, "Windows 11 Enterprise 22H2 10.0.19042.1234", gResp.OSVersions[0].Name)
 	require.Equal(t, "Windows 11 Enterprise 22H2", gResp.OSVersions[0].NameOnly)
 	require.Equal(t, "windows", gResp.OSVersions[0].Platform)
 	require.Equal(t, "10.0.19042.1234", gResp.OSVersions[0].Version)
 	require.Equal(t, 1, gResp.OSVersions[0].HostsCount)
 	require.Equal(t, "10.0.19043.2013", *gResp.OSVersions[0].ResolvedInVersion)
+
+	// The operating systems carry os_name and os_version, and none of the keys they replaced.
+	var rawResp struct {
+		OSVersions []map[string]any `json:"os_versions"`
+	}
+	s.DoJSON("GET", "/api/latest/fleet/vulnerabilities/CVE-2021-12345", nil, http.StatusOK, &rawResp)
+	require.Len(t, rawResp.OSVersions, 1)
+	require.Equal(t, "Windows 11 Enterprise 22H2", rawResp.OSVersions[0]["os_name"])
+	require.Equal(t, "10.0.19042.1234", rawResp.OSVersions[0]["os_version"])
+	for _, removed := range []string{"name", "name_only", "version"} {
+		require.NotContains(t, rawResp.OSVersions[0], removed)
+	}
 
 	s.DoJSON("GET", "/api/latest/fleet/vulnerabilities/CVE-2021-1235", nil, http.StatusOK, &gResp)
 	require.NoError(t, gResp.Err)
@@ -978,7 +998,7 @@ func (s *integrationTestSuite) TestDirectIngestSoftwareWithLongFields() {
 			"installed_path": "C:\\Program Files\\Wireshark",
 		},
 	}
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, appConfig, &appConfig.Features, nil)
 	err = detailQueries["software_windows"].DirectIngestFunc(
 		context.Background(),
 		slog.New(slog.DiscardHandler),
@@ -1114,7 +1134,7 @@ func (s *integrationTestSuite) TestDirectIngestSoftwareWithInvalidFields() {
 	}
 	handler1 := logtestutils.NewTestHandler()
 	logger1 := slog.New(handler1)
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, appConfig, &appConfig.Features, nil)
 	err = detailQueries["software_windows"].DirectIngestFunc(
 		context.Background(),
 		logger1,
@@ -1162,7 +1182,7 @@ func (s *integrationTestSuite) TestDirectIngestSoftwareWithInvalidFields() {
 			"last_opened_at": "foobar",
 		},
 	}
-	detailQueries = osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	detailQueries = osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, appConfig, &appConfig.Features, nil)
 	handler2 := logtestutils.NewTestHandler()
 	logger2 := slog.New(handler2)
 	err = detailQueries["software_windows"].DirectIngestFunc(
@@ -1213,7 +1233,7 @@ func (s *integrationTestSuite) TestDirectIngestSoftwareWithInvalidFields() {
 	}
 	handler3 := logtestutils.NewTestHandler()
 	logger3 := slog.New(handler3)
-	detailQueries = osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	detailQueries = osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, appConfig, &appConfig.Features, nil)
 	err = detailQueries["software_windows"].DirectIngestFunc(
 		context.Background(),
 		logger3,

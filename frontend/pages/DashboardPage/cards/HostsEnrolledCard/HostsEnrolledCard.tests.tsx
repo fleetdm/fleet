@@ -6,6 +6,8 @@ import { InjectedRouter } from "react-router";
 
 import { ILabelSummary } from "interfaces/label";
 
+import { PLOT_HEIGHT } from "../ChartCard/CheckerboardViz";
+
 import HostsEnrolledCard, { formatPercent } from "./HostsEnrolledCard";
 
 // recharts' ResponsiveContainer needs a non-zero size to render its SVG in
@@ -55,7 +57,8 @@ const builtInLabels: ILabelSummary[] = [
   { id: 13, name: "chrome", label_type: "builtin" },
   { id: 14, name: "iOS", label_type: "builtin" },
   { id: 15, name: "iPadOS", label_type: "builtin" },
-  { id: 16, name: "Android", label_type: "builtin" },
+  { id: 16, name: "tvOS", label_type: "builtin" },
+  { id: 17, name: "Android", label_type: "builtin" },
 ];
 
 const counts = {
@@ -65,6 +68,7 @@ const counts = {
   chrome: 7,
   ios: 0,
   ipados: 0,
+  tvos: 0,
   android: 0,
 };
 
@@ -127,19 +131,16 @@ describe("HostsEnrolledCard", () => {
       "ChromeOS",
       "iOS",
       "iPadOS",
+      "tvOS",
       "Android",
     ].forEach((label) => {
       expect(screen.getByText(label)).toBeInTheDocument();
     });
   });
 
-  // Regression: the bar chart's plot height has to match the sibling
-  // checkerboard's cell-grid height so the two dashboard cards stay aligned
-  // as the column resizes. The formula and gutter below come from
-  // CheckerboardViz.tsx; keep them in sync if they change there. Container
-  // height is plot + x-axis, so the component adds X_AXIS_HEIGHT on top of
-  // the grid-matched plot area.
-  it("sizes the plot area to match the sibling checkerboard", () => {
+  // The bar plot stretches to its dashboard card's grid height, but never
+  // shrinks below the heat map's plot plus the x-axis.
+  it("fills its card, with the heat map's plot height as a minimum", () => {
     const { container } = render(
       <HostsEnrolledCard
         counts={counts}
@@ -148,30 +149,13 @@ describe("HostsEnrolledCard", () => {
       />
     );
 
-    const CELL_W = 16.75;
-    const CELL_H = 19;
-    const CELL_MAX_SCALE = 2;
-    const CELL_GAP = 2;
-    const Y_AXIS_WIDTH = 40;
     const X_AXIS_HEIGHT = 30;
-    const NUM_COLS = 30;
-    const NUM_ROWS = 8;
-
-    const wrapperWidth = MOCK_WIDTH - Y_AXIS_WIDTH;
-    const idealCellW = (wrapperWidth - CELL_GAP * (NUM_COLS - 1)) / NUM_COLS;
-    const cellW = Math.max(
-      CELL_W,
-      Math.min(idealCellW, CELL_W * CELL_MAX_SCALE)
-    );
-    const cellH = cellW * (CELL_H / CELL_W);
-    const expectedPlot = cellH * NUM_ROWS + CELL_GAP * (NUM_ROWS - 1);
-
     const chartWrapper = container.querySelector(
       ".recharts-responsive-container"
     ) as HTMLElement;
-    expect(parseFloat(chartWrapper.style.height)).toBeCloseTo(
-      expectedPlot + X_AXIS_HEIGHT,
-      1
+    expect(chartWrapper.style.height).toBe("100%");
+    expect(parseFloat(chartWrapper.style.minHeight)).toBe(
+      PLOT_HEIGHT + X_AXIS_HEIGHT
     );
   });
 
@@ -210,7 +194,7 @@ describe("HostsEnrolledCard", () => {
         />
       );
 
-      // iOS/iPadOS/Android have a count of 0, so they should stay plain text.
+      // iOS/iPadOS/tvOS/Android have a count of 0, so they should stay plain text.
       expect(
         screen.queryByRole("button", { name: "iOS hosts" })
       ).not.toBeInTheDocument();

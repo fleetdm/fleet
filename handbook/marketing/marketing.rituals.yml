@@ -13,7 +13,7 @@
   moreInfoUrl: "https://fleetdm.com/handbook/marketing#refresh-event-calendar"
   dri: "irenareedy"
   autoIssue:
-    labels: [":help-marketing"]
+    labels: [":help-product-marketing"]
     repo: fleet
 - 
   task: "Review CTRs of recently boosted posts"
@@ -51,7 +51,7 @@
   moreInfoUrl: "https://fleetdm.com/handbook/marketing#upload-to-youtube"
   dri: "irenareedy"
   autoIssue:
-    labels: [ ":help-marketing",":mktg-ritual" ] 
+    labels: [ ":help-product-marketing",":mktg-ritual" ] 
     repo: "confidential"
 - 
   task: "Check ongoing events"
@@ -75,7 +75,7 @@
   moreInfoUrl: "https://fleetdm.com/handbook/marketing#prepare-lets-get-you-set-up-meeting-notes"
   dri: "irenareedy"
   autoIssue:
-    labels: [ ":help-marketing",":mktg-ritual" ] 
+    labels: [ ":help-product-marketing",":mktg-ritual" ] 
     repo: "confidential"
 - 
   task: "Update content calendar"
@@ -85,7 +85,7 @@
   moreInfoUrl: "https://docs.google.com/spreadsheets/d/1Hso0LxqwrRVINCyW_n436bNHmoqhoLhC8bcbvLPOs9A/edit?gid=390351382#gid=390351382"
   dri: "irenareedy"
   autoIssue:
-    labels: [ ":help-marketing",":mktg-ritual" ] 
+    labels: [ ":help-product-marketing",":mktg-ritual" ] 
     repo: "confidential"
 - 
   task: "Update KPIs"
@@ -95,7 +95,7 @@
   moreInfoUrl: "https://docs.google.com/spreadsheets/d/1Hso0LxqwrRVINCyW_n436bNHmoqhoLhC8bcbvLPOs9A/edit?gid=0#gid=0"
   dri: "irenareedy"
   autoIssue:
-    labels: [ ":help-marketing",":mktg-ritual" ] 
+    labels: [ ":help-product-marketing",":mktg-ritual" ] 
     repo: "confidential"
 - 
   task: "Check new customers and add them to the Fleet Champions Community."
@@ -126,7 +126,7 @@
   moreInfoUrl: "https://fleetdm.com/handbook/marketing/marketing-assets-new"
   dri: "irenareedy"
   autoIssue:  
-    labels: [ ":help-marketing",":mktg-ritual" ] 
+    labels: [ ":help-product-marketing",":mktg-ritual" ] 
     repo: "confidential"
 -
   task: "Review CTRs of recently boosted posts"
@@ -136,7 +136,7 @@
   moreInfoUrl: "https://fleetdm.com/handbook/marketing#review-ctrs-of-recently-boosted-posts"
   dri: "irenareedy"
   autoIssue:  
-    labels: [ ":help-marketing",":mktg-ritual" ]  
+    labels: [ ":help-product-marketing",":mktg-ritual" ]  
     repo: "confidential"	
 - 
   task: "Check LinkedIn comments"
@@ -153,7 +153,7 @@
   moreInfoUrl: "https://docs.google.com/spreadsheets/d/1fMs7qeZ9Rme1yf9_n8GxfEPzrAxPcvB5yk0w78VY_0A/edit?gid=1407640772#gid=1407640772"
   dri: "irenareedy"
   autoIssue:  
-    labels: [ ":help-marketing",":mktg-ritual" ] 
+    labels: [ ":help-product-marketing",":mktg-ritual" ] 
     repo: "confidential"
 -
   task: "Add new customer closed/won logos to the website"
@@ -163,7 +163,7 @@
   moreInfoUrl: "https://docs.google.com/spreadsheets/d/1fMs7qeZ9Rme1yf9_n8GxfEPzrAxPcvB5yk0w78VY_0A/edit?gid=1407640772#gid=1407640772"
   dri: "mike-j-thomas"
   autoIssue:  
-    labels: [ ":help-marketing",":mktg-ritual" ] 
+    labels: [ ":help-product-marketing",":mktg-ritual" ] 
     repo: "confidential" 
 -
   task: "Approval draft orders in Printful"
@@ -173,7 +173,7 @@
   moreInfoUrl: "https://www.printful.com/dashboard/default/orders"
   dri: "irenareedy"
   autoIssue:  
-    labels: [ ":help-marketing",":mktg-ritual" ] 
+    labels: [ ":help-product-marketing",":mktg-ritual" ] 
     repo: "confidential"
 -
   task: "Momentumize all customer closed/won accounts from the previous quarter"
@@ -183,7 +183,7 @@
   moreInfoUrl: "https://docs.google.com/spreadsheets/d/1fMs7qeZ9Rme1yf9_n8GxfEPzrAxPcvB5yk0w78VY_0A/edit?gid=1407640772#gid=1407640772"
   dri: "irenareedy"
   autoIssue:  
-    labels: [ ":help-marketing",":mktg-ritual" ] 
+    labels: [ ":help-product-marketing",":mktg-ritual" ] 
     repo: "confidential"
 -
   task: "Catch up on #help-marketing posts"
@@ -203,9 +203,9 @@
   task: "Competitor list first-impressions (LinkedIn dynamic company list)"
   startedOn: "2026-11-03"
   frequency: "Quarterly"
-  description: "For each competitor on the competitor exclusion list, search the company name in the dynamic company list segment builder in LinkedIn Campaign Manager and confirm that it received no paid impressions, clicks, or engagements over the last 30 days. Confirm that every active ad set applies the competitor exclusion list. The first occurrence includes the CEO, the CTO, the Head of GTM Architecture, and the GTM Engineer."
+  description: "For each competitor on the competitor exclusion list, search the company name in the dynamic company list segment builder in LinkedIn Campaign Manager and confirm that it received no paid impressions, clicks, or engagements over the last 30 days. Confirm that every active ad set applies the competitor exclusion list. The first occurrence includes the CEO, the CTO, and the GTM Engineer."
   moreInfoUrl: "https://fleetdm.com/handbook/marketing#review-competitor-exclusion-list"
   dri: "eashaw"
   autoIssue:
-    labels: [ ":help-marketing",":mktg-ritual" ]
+    labels: [ ":help-product-marketing",":mktg-ritual" ]
     repo: "confidential"

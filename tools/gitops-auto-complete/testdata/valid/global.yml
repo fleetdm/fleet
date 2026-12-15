@@ -19,6 +19,7 @@ controls: # Controls added to "No team"
       - path: ./lib/macos-password.mobileconfig
   apple_require_hardware_attestation: false
   only_allow_apple_business_enrollment: true
+  only_allow_android_zero_touch_enrollment: true
   windows_settings:
     configuration_profiles:
       - path: ./lib/windows-screenlock.xml
@@ -185,7 +186,6 @@ org_settings:
       destination_url: https://host.docker.internal:8080/bozo
       enable_failing_policies_webhook: false
       host_batch_size: 0
-      policy_ids: []
     host_status_webhook:
       days_count: 0
       destination_url: ""

@@ -1,0 +1,1 @@
+- Fixed Windows MDM enrollment being refused for a deleted host that came back with its UUID in a different letter case, such as a Linux host re-imaged to Windows.

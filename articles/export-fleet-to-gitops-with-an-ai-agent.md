@@ -9,7 +9,7 @@ The export only reads from Fleet. Nothing changes until you merge the repository
 - A Fleet user with the global admin role.
 - `fleetctl` 4.84.0 or later, ideally the same version as your Fleet server.
 - Python 3.9 or later.
-- An AI coding agent that can run commands, such as Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI, or Kilo Code.
+- An AI coding agent that can run commands, such as Claude Code, Codex, Grok Build, GitHub Copilot, Gemini CLI, or Kilo Code.
 - A GitHub or GitLab account for the new repository.
 
 > **Note:** If you're trying the skill for the first time, point it at a test or staging Fleet instance.
@@ -46,7 +46,7 @@ If you skip this step, the agent walks you through it when you start the export.
 
 2. Copy `fleet-skill/.claude/skills/fleet-gitops-export` into your agent's skills folder:
    - Claude Code: `~/.claude/skills/`
-   - Codex, Cursor, GitHub Copilot, or Gemini CLI: `.agents/skills/` in the folder where you start the agent
+   - Codex, Grok Build, GitHub Copilot, or Gemini CLI: `.agents/skills/` in the folder where you start the agent
 
 Some agents ask you to trust a skill the first time they load it.
 

@@ -1,0 +1,14 @@
+{
+  "name": "XPipe",
+  "slug": "xpipe/windows",
+  "package_identifier": "xpipe-io.xpipe",
+  "unique_identifier": "XPipe",
+  "open_process_names": ["xpiped.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "exists_query": "SELECT 1 FROM programs WHERE name = 'XPipe' AND publisher LIKE 'XPipe UG %';",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/xpipe_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/xpipe_uninstall.ps1",
+  "default_categories": ["Developer tools"]
+}

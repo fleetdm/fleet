@@ -1,0 +1,1 @@
+- Fixed a bug where the new policy Save modal kept the previous query's platforms checked after Cancel instead of the current query's compatible platforms.

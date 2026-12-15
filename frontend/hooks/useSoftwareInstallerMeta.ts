@@ -8,7 +8,7 @@ import {
   ISoftwarePackage,
   IAppStoreApp,
   isSoftwarePackage,
-  isIpadOrIphoneSoftwareSource,
+  isAppleMdmOnlySoftwareSource,
   InstallerType,
 } from "interfaces/software";
 import { isAndroidWebApp } from "pages/SoftwarePage/helpers";
@@ -56,24 +56,22 @@ export const useSoftwareInstaller = (
   const { gitOpsModeEnabled, repoURL } = useGitOpsMode("software");
 
   return useMemo(() => {
-    if (
-      !softwareTitle.software_package &&
-      !softwareTitle.app_store_apps?.length
-    ) {
+    if (!softwareTitle.packages?.[0] && !softwareTitle.app_store_apps?.length) {
       return undefined;
     }
 
     const cardInfo = getInstallerCardInfo(softwareTitle);
     const { softwareInstaller, source } = cardInfo;
 
-    const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(source);
+    const isIosOrIpadosApp = isAppleMdmOnlySoftwareSource(source);
 
     const installerType: InstallerType = isSoftwarePackage(softwareInstaller)
       ? "package"
       : "app-store";
 
     const isAndroidPlayStoreApp =
-      "platform" in softwareInstaller && isAndroid(softwareInstaller.platform);
+      "platform" in softwareInstaller &&
+      isAndroid(softwareInstaller.platform ?? "");
 
     const isAndroidPlayStoreWebApp =
       isAndroidPlayStoreApp && "app_store_id" in softwareInstaller

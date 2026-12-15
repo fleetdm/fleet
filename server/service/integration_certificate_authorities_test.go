@@ -150,6 +150,17 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 	}
 	s.googleCASService.VerifyCAPoolFunc = func(_ context.Context, _ fleet.GoogleCASCA) error { return nil }
 
+	// applyChanges applies the request and returns the CA changes that the response lists.
+	applyChanges := func(req batchApplyCertificateAuthoritiesRequest) fleet.CertificateAuthorityChanges {
+		var resp batchApplyCertificateAuthoritiesResponse
+		s.DoJSON("POST", "/api/v1/fleet/spec/certificate_authorities", req, http.StatusOK, &resp)
+		return resp.CertificateAuthorityChanges
+	}
+	refs := func(refs ...fleet.CertificateAuthorityRef) []fleet.CertificateAuthorityRef {
+		return append([]fleet.CertificateAuthorityRef{}, refs...)
+	}
+	ndesRef := fleet.CertificateAuthorityRef{Type: string(fleet.CATypeNDESSCEPProxy), Name: "NDES"}
+
 	// newApplyRequest creates a new applyCertificateAuthoritiesSpecRequest. The given payload
 	// should be one of fleet.DigiCertCA, fleet.CustomSCEPProxyCA, fleet.HydrantCA, or fleet.NDESSCEPProxyCA.
 	newApplyRequest := func(p interface{}, dryRun bool) (batchApplyCertificateAuthoritiesRequest, error) {
@@ -397,29 +408,36 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 		t.Run("happy path add then update then delete", func(t *testing.T) {
 			checkNDESApplied(t, nil)
 
+			added := fleet.CertificateAuthorityChanges{Added: refs(ndesRef), Updated: refs(), Deleted: refs()}
 			req, err := newApplyRequest(goodNDESSCEPCA, true)
 			require.NoError(t, err)
-			_ = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", req, http.StatusOK)
+			require.Equal(t, added, applyChanges(req))
 			checkNDESApplied(t, nil) // dry run
 			req.DryRun = false
-			_ = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", req, http.StatusOK)
+			require.Equal(t, added, applyChanges(req))
 			checkNDESApplied(t, &goodNDESSCEPCA)
 
 			// update
+			updated := fleet.CertificateAuthorityChanges{Added: refs(), Updated: refs(ndesRef), Deleted: refs()}
 			testCopy := goodNDESSCEPCA
 			testCopy.Password = "new-password"
 			req, err = newApplyRequest(testCopy, true)
 			require.NoError(t, err)
-			_ = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", req, http.StatusOK)
+			require.Equal(t, updated, applyChanges(req))
 			checkNDESApplied(t, &goodNDESSCEPCA) // dry run should not change anything
 			req.DryRun = false
-			_ = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", req, http.StatusOK)
+			require.Equal(t, updated, applyChanges(req))
 			checkNDESApplied(t, &testCopy)
 
 			// delete
-			_ = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", batchApplyCertificateAuthoritiesRequest{DryRun: true}, http.StatusOK)
+			deleted := fleet.CertificateAuthorityChanges{Added: refs(), Updated: refs(), Deleted: refs(ndesRef)}
+			// The planned delete holds the stored password, so check that the response only names the CA.
+			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", batchApplyCertificateAuthoritiesRequest{DryRun: true}, http.StatusOK)
+			body, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			require.JSONEq(t, `{"added":[],"updated":[],"deleted":[{"type":"ndes_scep_proxy","name":"NDES"}]}`, string(body))
 			checkNDESApplied(t, &testCopy) // dry run should not change anything
-			_ = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", batchApplyCertificateAuthoritiesRequest{DryRun: false}, http.StatusOK)
+			require.Equal(t, deleted, applyChanges(batchApplyCertificateAuthoritiesRequest{DryRun: false}))
 			checkNDESApplied(t, nil) // prior ndes should be deleted
 		})
 	})
@@ -499,9 +517,9 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
 			errMsg := extractServerErrorText(res.Body)
 			require.Contains(t, errMsg, "certificate_authorities.digicert")
-			require.Contains(t, errMsg, "name is already used by another DigiCert certificate authority")
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 
-			// try to create digicert with same name as another custom scep
+			// digicert can't have the same name as a custom scep
 			testCopy = goodDigiCertCA
 			testCopy.Name = goodCustomSCEPCA.Name
 			duplicateReq = batchApplyCertificateAuthoritiesRequest{
@@ -513,36 +531,8 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 				},
 				DryRun: false,
 			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
-
-			// try to create digicert with same name as another hydrant
-			testCopy = goodDigiCertCA
-			testCopy.Name = goodHydrantCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA, testCopy},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA},
-					EST:             []fleet.ESTProxyCA{goodESTCA},
-				},
-				DryRun: false,
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
-
-			// try to create digicert with same name as another smallstep
-			testCopy = goodDigiCertCA
-			testCopy.Name = goodSmallstepCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA, testCopy},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA},
-					EST:             []fleet.ESTProxyCA{goodESTCA},
-					Smallstep:       []fleet.SmallstepSCEPProxyCA{goodSmallstepCA},
-				},
-				DryRun: false,
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
+			res = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
+			require.Contains(t, extractServerErrorText(res.Body), "name is already used by another certificate authority")
 		})
 
 		t.Run("digicert more than 1 user principal name", func(t *testing.T) {
@@ -857,52 +847,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
 			errMsg := extractServerErrorText(res.Body)
 			require.Contains(t, errMsg, "certificate_authorities.custom_scep_proxy")
-			require.Contains(t, errMsg, "name is already used by another Custom SCEP Proxy certificate authority")
-
-			// try to create custom scep with same name as the digicert. Should not error
-			testCopy = goodCustomSCEPCA
-			testCopy.Name = goodDigiCertCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA, testCopy},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA},
-					EST:             []fleet.ESTProxyCA{goodESTCA},
-					Smallstep:       []fleet.SmallstepSCEPProxyCA{goodSmallstepCA},
-				},
-				DryRun: false,
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
-
-			// try to create custom scep with same name as the Hydrant CA. Should not error
-			testCopy = goodCustomSCEPCA
-			testCopy.Name = goodHydrantCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA, testCopy},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA},
-					EST:             []fleet.ESTProxyCA{goodESTCA},
-					Smallstep:       []fleet.SmallstepSCEPProxyCA{goodSmallstepCA},
-				},
-				DryRun: false,
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
-
-			// try to create custom scep with same name as the Smallstep CA. Should not error
-			testCopy = goodCustomSCEPCA
-			testCopy.Name = goodSmallstepCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA, testCopy},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA},
-					EST:             []fleet.ESTProxyCA{goodESTCA},
-					Smallstep:       []fleet.SmallstepSCEPProxyCA{goodSmallstepCA},
-				},
-				DryRun: false,
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 		})
 
 		t.Run("custom_scep challenge not set", func(t *testing.T) {
@@ -1082,53 +1027,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
 			errMsg := extractServerErrorText(res.Body)
 			require.Contains(t, errMsg, "certificate_authorities.smallstep")
-			require.Contains(t, errMsg, "name is already used by another Smallstep certificate authority")
-
-			// try to create smallstep with same name as another digicert
-			testCopy = goodSmallstepCA
-			testCopy.Name = goodDigiCertCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA},
-					EST:             []fleet.ESTProxyCA{goodESTCA},
-					Smallstep:       []fleet.SmallstepSCEPProxyCA{goodSmallstepCA, testCopy},
-				},
-				DryRun: false,
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
-
-			// try to create smallstep with same name as another hydrant
-			testCopy = goodSmallstepCA
-			testCopy.Name = goodHydrantCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA},
-					EST:             []fleet.ESTProxyCA{goodESTCA},
-					Smallstep:       []fleet.SmallstepSCEPProxyCA{goodSmallstepCA, testCopy},
-				},
-				DryRun: false,
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
-
-			// try to create smallstep with same name as another custom scep
-			testCopy = goodSmallstepCA
-			testCopy.Name = goodCustomSCEPCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA},
-					EST:             []fleet.ESTProxyCA{goodESTCA},
-					Smallstep:       []fleet.SmallstepSCEPProxyCA{goodSmallstepCA, testCopy},
-				},
-				DryRun: false,
-			}
-
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 		})
 
 		t.Run("smallstep url not set", func(t *testing.T) {
@@ -1343,52 +1242,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
 			errMsg := extractServerErrorText(res.Body)
 			require.Contains(t, errMsg, "certificate_authorities.hydrant")
-			require.Contains(t, errMsg, "name is already used by another Hydrant certificate authority")
-
-			// try to create hydrant with same name as another digicert
-			testCopy = goodHydrantCA
-			testCopy.Name = goodDigiCertCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA, testCopy},
-					EST:             []fleet.ESTProxyCA{goodESTCA},
-					Smallstep:       []fleet.SmallstepSCEPProxyCA{goodSmallstepCA},
-				},
-				DryRun: false,
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
-
-			// try to create hydrant with same name as another custom scep
-			testCopy = goodHydrantCA
-			testCopy.Name = goodCustomSCEPCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA, testCopy},
-					EST:             []fleet.ESTProxyCA{goodESTCA},
-					Smallstep:       []fleet.SmallstepSCEPProxyCA{goodSmallstepCA},
-				},
-				DryRun: false,
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
-
-			// try to create hydrant with same name as another smallstep
-			testCopy = goodHydrantCA
-			testCopy.Name = goodSmallstepCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA, testCopy},
-					EST:             []fleet.ESTProxyCA{goodESTCA},
-					Smallstep:       []fleet.SmallstepSCEPProxyCA{goodSmallstepCA},
-				},
-				DryRun: false,
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 		})
 
 		// TODO(hca): hydrant happy path and other specific tests
@@ -1450,19 +1304,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
 			errMsg := extractServerErrorText(res.Body)
 			require.Contains(t, errMsg, "certificate_authorities.google_cas")
-			require.Contains(t, errMsg, "name is already used by another Google CAS certificate authority")
-
-			// the same name as a CA of another type is fine
-			testCopy = goodGoogleCASCA
-			testCopy.Name = goodHydrantCA.Name
-			req := batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					Hydrant:   []fleet.HydrantCA{goodHydrantCA},
-					GoogleCAS: []fleet.GoogleCASCA{goodGoogleCASCA, testCopy},
-				},
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", req, http.StatusOK)
-			s.checkAppliedCAs(t, s.ds, req.CertificateAuthorities)
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 		})
 
 		t.Run("google cas happy path with activities add then modify then delete", func(t *testing.T) {
@@ -1605,52 +1447,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
 			errMsg := extractServerErrorText(res.Body)
 			require.Contains(t, errMsg, "certificate_authorities.custom_est_proxy")
-			require.Contains(t, errMsg, "name is already used by another Custom EST Proxy certificate authority")
-
-			// try to create a custom est ca with same name as another digicert
-			testCopy = goodESTCA
-			testCopy.Name = goodDigiCertCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA},
-					EST:             []fleet.ESTProxyCA{goodESTCA, testCopy},
-					Smallstep:       []fleet.SmallstepSCEPProxyCA{goodSmallstepCA},
-				},
-				DryRun: false,
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
-
-			// try to create est with same name as another custom scep
-			testCopy = goodESTCA
-			testCopy.Name = goodCustomSCEPCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA},
-					EST:             []fleet.ESTProxyCA{goodESTCA, testCopy},
-					Smallstep:       []fleet.SmallstepSCEPProxyCA{goodSmallstepCA},
-				},
-				DryRun: false,
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
-
-			// try to create eset ca with same name as another smallstep
-			testCopy = goodESTCA
-			testCopy.Name = goodSmallstepCA.Name
-			duplicateReq = batchApplyCertificateAuthoritiesRequest{
-				CertificateAuthorities: fleet.GroupedCertificateAuthorities{
-					DigiCert:        []fleet.DigiCertCA{goodDigiCertCA},
-					CustomScepProxy: []fleet.CustomSCEPProxyCA{goodCustomSCEPCA},
-					Hydrant:         []fleet.HydrantCA{goodHydrantCA},
-					EST:             []fleet.ESTProxyCA{goodESTCA, testCopy},
-					Smallstep:       []fleet.SmallstepSCEPProxyCA{goodSmallstepCA},
-				},
-				DryRun: false,
-			}
-			s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusOK)
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 		})
 	})
 
@@ -1670,11 +1467,19 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 				return nil
 			})
 		})
+		// Each type gets its own name, since names are unique across types, and the type suffix follows the case of the name.
 		named := func(names ...string) fleet.GroupedCertificateAuthorities {
 			var cas fleet.GroupedCertificateAuthorities
 			for _, name := range names {
+				typed := func(suffix string) string {
+					if name == strings.ToLower(name) {
+						suffix = strings.ToLower(suffix)
+					}
+					return name + "_" + suffix
+				}
 				digicert, customSCEP, hydrant, est, smallstep, googleCAS := goodDigiCertCA, goodCustomSCEPCA, goodHydrantCA, goodESTCA, goodSmallstepCA, goodGoogleCASCA
-				digicert.Name, customSCEP.Name, hydrant.Name, est.Name, smallstep.Name, googleCAS.Name = name, name, name, name, name, name
+				digicert.Name, customSCEP.Name, hydrant.Name = typed("DIGICERT"), typed("SCEP"), typed("HYDRANT")
+				est.Name, smallstep.Name, googleCAS.Name = typed("EST"), typed("SMALLSTEP"), typed("GOOGLE_CAS")
 				cas.DigiCert = append(cas.DigiCert, digicert)
 				cas.CustomScepProxy = append(cas.CustomScepProxy, customSCEP)
 				cas.Hydrant = append(cas.Hydrant, hydrant)
@@ -1692,7 +1497,16 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 		lastID := s.lastActivityMatches("", "", 0)
 
 		// Deletes are enabled, as the request doesn't set skip_deletes: each CA is renamed, not deleted.
-		apply(named("case_x"), http.StatusOK)
+		renamed := refs(
+			fleet.CertificateAuthorityRef{Type: string(fleet.CATypeCustomESTProxy), Name: "case_x_est"},
+			fleet.CertificateAuthorityRef{Type: string(fleet.CATypeCustomSCEPProxy), Name: "case_x_scep"},
+			fleet.CertificateAuthorityRef{Type: string(fleet.CATypeDigiCert), Name: "case_x_digicert"},
+			fleet.CertificateAuthorityRef{Type: string(fleet.CATypeGoogleCAS), Name: "case_x_google_cas"},
+			fleet.CertificateAuthorityRef{Type: string(fleet.CATypeHydrant), Name: "case_x_hydrant"},
+			fleet.CertificateAuthorityRef{Type: string(fleet.CATypeSmallstep), Name: "case_x_smallstep"},
+		)
+		require.Equal(t, fleet.CertificateAuthorityChanges{Added: refs(), Updated: renamed, Deleted: refs()},
+			applyChanges(batchApplyCertificateAuthoritiesRequest{CertificateAuthorities: named("case_x")}))
 		s.checkAppliedCAs(t, s.ds, named("case_x"))
 		var activities listActivitiesResponse
 		s.DoJSON("GET", "/api/latest/fleet/activities", nil, http.StatusOK, &activities, "order_key", "id", "order_direction", "desc", "per_page", "20")
@@ -1708,26 +1522,27 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			fleet.ActivityEditedSmallstep{}.ActivityName(), fleet.ActivityEditedGoogleCAS{}.ActivityName(),
 		}, newTypes)
 
-		// Applying the same CAs again changes nothing, so no activity is recorded.
+		// Applying the same CAs again changes nothing, so no activity is recorded and no change is listed.
 		lastID = s.lastActivityMatches("", "", 0)
-		apply(named("case_x"), http.StatusOK)
+		require.Equal(t, fleet.CertificateAuthorityChanges{Added: refs(), Updated: refs(), Deleted: refs()},
+			applyChanges(batchApplyCertificateAuthoritiesRequest{CertificateAuthorities: named("case_x")}))
 		s.lastActivityMatches("", "", lastID)
 
 		duplicates := named("DUP_X", "dup_x")
 		for _, tc := range []struct {
-			caType, displayType string
-			cas                 fleet.GroupedCertificateAuthorities
+			caType string
+			cas    fleet.GroupedCertificateAuthorities
 		}{
-			{"digicert", "DigiCert", fleet.GroupedCertificateAuthorities{DigiCert: duplicates.DigiCert}},
-			{"custom_scep_proxy", "Custom SCEP Proxy", fleet.GroupedCertificateAuthorities{CustomScepProxy: duplicates.CustomScepProxy}},
-			{"hydrant", "Hydrant", fleet.GroupedCertificateAuthorities{Hydrant: duplicates.Hydrant}},
-			{"custom_est_proxy", "Custom EST Proxy", fleet.GroupedCertificateAuthorities{EST: duplicates.EST}},
-			{"smallstep", "Smallstep", fleet.GroupedCertificateAuthorities{Smallstep: duplicates.Smallstep}},
-			{"google_cas", "Google CAS", fleet.GroupedCertificateAuthorities{GoogleCAS: duplicates.GoogleCAS}},
+			{"digicert", fleet.GroupedCertificateAuthorities{DigiCert: duplicates.DigiCert}},
+			{"custom_scep_proxy", fleet.GroupedCertificateAuthorities{CustomScepProxy: duplicates.CustomScepProxy}},
+			{"hydrant", fleet.GroupedCertificateAuthorities{Hydrant: duplicates.Hydrant}},
+			{"custom_est_proxy", fleet.GroupedCertificateAuthorities{EST: duplicates.EST}},
+			{"smallstep", fleet.GroupedCertificateAuthorities{Smallstep: duplicates.Smallstep}},
+			{"google_cas", fleet.GroupedCertificateAuthorities{GoogleCAS: duplicates.GoogleCAS}},
 		} {
 			errMsg := extractServerErrorText(apply(tc.cas, http.StatusUnprocessableEntity).Body)
 			require.Contains(t, errMsg, "certificate_authorities."+tc.caType)
-			require.Contains(t, errMsg, "name is already used by another "+tc.displayType+" certificate authority")
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 		}
 		s.checkAppliedCAs(t, s.ds, named("case_x"))
 	})
@@ -1883,8 +1698,9 @@ func (s *integrationMDMTestSuite) TestGoogleCASCertificateAuthorities() {
 	require.JSONEq(t, key, string(verified[0].APIKeyJSON))
 
 	// The same name is already used.
-	res := s.Do("POST", "/api/latest/fleet/certificate_authorities", createReq("GOOGLE_WIFI"), http.StatusBadRequest)
-	require.Contains(t, extractServerErrorText(res.Body), `"GOOGLE_WIFI" name is already used by another Google CAS certificate authority`)
+	res := s.Do("POST", "/api/latest/fleet/certificate_authorities", createReq("GOOGLE_WIFI"), http.StatusConflict)
+	require.Contains(t, extractServerErrorText(res.Body),
+		`Couldn't add certificate authority. "GOOGLE_WIFI" name is already used by another certificate authority. Please choose a different name and try again.`)
 
 	// A CA pool Google rejects is not stored.
 	verifyErr = errors.New("The service account can't access the CA pool.")
@@ -2978,7 +2794,7 @@ func (s *integrationMDMTestSuite) TestEJBCACertificateAuthorities() {
 	require.NotZero(t, createResp.ID)
 	require.Equal(t, fleet.CATypeEJBCA, createResp.Type)
 	s.lastActivityMatches(fleet.ActivityAddedEJBCA{}.ActivityName(), `{"name":"EJBCA_WIFI"}`, 0)
-	s.DoJSON("POST", "/api/latest/fleet/certificate_authorities", createReq("EJBCA_WIFI", trusted), http.StatusBadRequest,
+	s.DoJSON("POST", "/api/latest/fleet/certificate_authorities", createReq("EJBCA_WIFI", trusted), http.StatusConflict,
 		&createCertificateAuthorityResponse{})
 
 	// No response has a secret: not the PKCS#12 or its password, and not the stored key, in PEM or as the base64 of its body.
@@ -3057,10 +2873,10 @@ func (s *integrationMDMTestSuite) TestEJBCACertificateAuthorities() {
 	require.Error(t, err)
 }
 
-func (s *integrationMDMTestSuite) TestEJBCACertificateAuthorityNameCannotBeShared() {
+func (s *integrationMDMTestSuite) TestCertificateAuthorityNamesAreUnique() {
 	t := s.T()
 	ctx := t.Context()
-	// A name-only edit doesn't contact EJBCA, so the CAs can be set up directly, with the fields an edit validates.
+	// A name-only edit doesn't contact the CA, so the CAs can be set up directly, with the fields an edit validates.
 	ejbca, err := s.ds.NewCertificateAuthority(ctx, &fleet.CertificateAuthority{
 		Type: string(fleet.CATypeEJBCA), Name: new("EJBCA_WIFI"), URL: new("https://ejbca.example.com"), EJBCACAName: new("CA"),
 		EJBCACertificateProfileName: new("profile"), EJBCAEndEntityProfileName: new("entity"), CertificateCommonName: new("cn"),
@@ -3072,13 +2888,104 @@ func (s *integrationMDMTestSuite) TestEJBCACertificateAuthorityNameCannotBeShare
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = s.ds.DeleteCertificateAuthority(context.Background(), scep.ID) })
+	otherSCEP, err := s.ds.NewCertificateAuthority(ctx, &fleet.CertificateAuthority{
+		Type: string(fleet.CATypeCustomSCEPProxy), Name: new("SCEP_VPN"), URL: new("https://scep.example.com"), Challenge: new("c"),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = s.ds.DeleteCertificateAuthority(context.Background(), otherSCEP.ID) })
+	patch := func(id uint, body map[string]any, status int) string {
+		return extractServerErrorText(s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/certificate_authorities/%d", id), body, status).Body)
+	}
+	nameInUse := func(name string) string {
+		return fmt.Sprintf("%q name is already used by another certificate authority. Please choose a different name and try again.", name)
+	}
 
-	res := s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/certificate_authorities/%d", ejbca.ID),
-		map[string]any{"ejbca": map[string]any{"name": "SCEP_WIFI"}}, http.StatusBadRequest)
-	require.Contains(t, extractServerErrorText(res.Body), `"SCEP_WIFI" name is already used by another certificate authority`)
-	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/certificate_authorities/%d", scep.ID),
-		map[string]any{"custom_scep_proxy": map[string]any{"name": "EJBCA_WIFI"}}, http.StatusBadRequest)
-	require.Contains(t, extractServerErrorText(res.Body), `"EJBCA_WIFI" name is already used by another certificate authority`)
+	scepServer := scep_server.StartTestSCEPServer(t)
+	for _, name := range []string{"scep_wifi", "ejbca_wifi"} {
+		res := s.Do("POST", "/api/latest/fleet/certificate_authorities", map[string]any{"custom_scep_proxy": map[string]any{
+			"name": name, "url": scepServer.URL + "/scep", "challenge": "c",
+		}}, http.StatusConflict)
+		field, reason := extractServerErrorNameReason(res.Body)
+		require.Equal(t, "name", field)
+		require.Contains(t, reason, "Couldn't add certificate authority. "+nameInUse(name))
+	}
+
+	for _, tc := range []struct {
+		name    string
+		id      uint
+		body    map[string]any
+		status  int
+		wantErr string
+	}{
+		{"SCEP takes an EJBCA name in another case", scep.ID, map[string]any{"custom_scep_proxy": map[string]any{"name": "ejbca_wifi"}},
+			http.StatusConflict, "Couldn't edit certificate authority. " + nameInUse("ejbca_wifi")},
+		{"SCEP takes another SCEP name in another case", otherSCEP.ID, map[string]any{"custom_scep_proxy": map[string]any{"name": "scep_wifi"}},
+			http.StatusConflict, "Couldn't edit certificate authority. " + nameInUse("scep_wifi")},
+		{"SCEP takes the NDES name", scep.ID, map[string]any{"custom_scep_proxy": map[string]any{"name": "ndes"}},
+			http.StatusUnprocessableEntity, "Couldn't edit certificate authority. CA name cannot be NDES"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Contains(t, patch(tc.id, tc.body, tc.status), tc.wantErr)
+		})
+	}
+
+	t.Run("legacy shared name", func(t *testing.T) {
+		// Names didn't have to be unique across types before, so a CA can still share its name with another.
+		legacy, err := s.ds.NewCertificateAuthority(ctx, &fleet.CertificateAuthority{
+			Type: string(fleet.CATypeHydrant), Name: new("LEGACY_WIFI"), URL: new("https://hydrant.example.com"), ClientID: new("id"),
+			ClientSecret: new("secret"),
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _, _ = s.ds.DeleteCertificateAuthority(context.Background(), legacy.ID) })
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE certificate_authorities SET name = 'legacy_wifi' WHERE id = ?`, scep.ID)
+			return err
+		})
+
+		// Any edit of either CA fails, even one that doesn't change the name, until one of them is renamed.
+		require.Contains(t, patch(legacy.ID, map[string]any{"hydrant": map[string]any{"client_id": "other"}}, http.StatusConflict),
+			"Couldn't edit certificate authority. "+nameInUse("LEGACY_WIFI"))
+		patch(scep.ID, map[string]any{"custom_scep_proxy": map[string]any{"name": "RENAMED_WIFI"}}, http.StatusOK)
+		patch(legacy.ID, map[string]any{"hydrant": map[string]any{"client_id": "other"}}, http.StatusOK)
+	})
+
+	t.Run("legacy NDES name", func(t *testing.T) {
+		// NDES wasn't reserved in every case before, so a CA of another type can still be named ndes.
+		legacy, err := s.ds.NewCertificateAuthority(ctx, &fleet.CertificateAuthority{
+			Type: string(fleet.CATypeHydrant), Name: new("ndes"), URL: new("https://hydrant.example.com"), ClientID: new("id"),
+			ClientSecret: new("secret"),
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _, _ = s.ds.DeleteCertificateAuthority(context.Background(), legacy.ID) })
+
+		require.Contains(t, patch(legacy.ID, map[string]any{"hydrant": map[string]any{"client_id": "other"}}, http.StatusUnprocessableEntity),
+			"Couldn't edit certificate authority. CA name cannot be NDES")
+
+		// The NDES CA's name can't be changed, so adding or editing it isn't answered with a request for a different name.
+		const ndesNameInUse = `CertificateAuthority "NDES" already exists`
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `DELETE FROM certificate_authorities WHERE type = ?`, string(fleet.CATypeNDESSCEPProxy))
+			return err
+		})
+		ndesReq := fleet.CertificateAuthorityPayload{NDESSCEPProxy: &fleet.NDESSCEPProxyCA{
+			URL:      sceptest.NewTestSCEPServer(t).URL + "/scep",
+			AdminURL: sceptest.NewTestNDESAdminServer(t, "mscep_admin_password", http.StatusOK).URL + "/mscep_admin/",
+			Username: "username", Password: "password",
+		}}
+		res := s.Do("POST", "/api/latest/fleet/certificate_authorities", ndesReq, http.StatusConflict)
+		require.Contains(t, extractServerErrorText(res.Body), ndesNameInUse)
+
+		patch(legacy.ID, map[string]any{"hydrant": map[string]any{"name": "RENAMED_NDES", "client_id": "other"}}, http.StatusOK)
+		var ndes createCertificateAuthorityResponse
+		s.DoJSON("POST", "/api/latest/fleet/certificate_authorities", ndesReq, http.StatusOK, &ndes)
+		t.Cleanup(func() { _, _ = s.ds.DeleteCertificateAuthority(context.Background(), ndes.ID) })
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE certificate_authorities SET name = 'ndes' WHERE id = ?`, legacy.ID)
+			return err
+		})
+		require.Contains(t, patch(ndes.ID, map[string]any{"ndes_scep_proxy": map[string]any{"password": "other"}}, http.StatusConflict),
+			ndesNameInUse)
+	})
 }
 
 func (s *integrationMDMTestSuite) TestBatchApplyEJBCACertificateAuthorities() {
@@ -3184,8 +3091,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyEJBCACertificateAuthorities() {
 	require.Equal(t, storedCert, stored()[0].MTLSCertPEM)
 	require.Len(t, stored(), 1)
 
-	// Names are unique among the EJBCA CAs, ignoring case like the database does, and an EJBCA name can't be shared with a CA of another
-	// type. These fail in a dry run too.
+	// Names are unique across all CAs, ignoring case like the database does. These fail in a dry run too.
 	lowerCase := wifi
 	lowerCase.Name = "ejbca_wifi"
 	require.Contains(t, apply(false, http.StatusUnprocessableEntity, wifi, wifi), "already")
@@ -3209,30 +3115,65 @@ func (s *integrationMDMTestSuite) TestBatchApplyEJBCACertificateAuthorities() {
 					Name: tc.googleCASName, Project: "project", Location: "us-central1", CAPool: "pool", APIKeyJSON: `{"type":"service_account"}`,
 				}}
 			}
-			errText := applyCAs(batchApplyCertificateAuthoritiesRequest{CertificateAuthorities: grouped, DryRun: true}, http.StatusBadRequest)
-			require.Contains(t, errText, `"EJBCA_WIFI" name is already used by another certificate authority`)
+			errText := applyCAs(batchApplyCertificateAuthoritiesRequest{CertificateAuthorities: grouped, DryRun: true},
+				http.StatusUnprocessableEntity)
+			require.Contains(t, errText, fmt.Sprintf("%q name is already used by another certificate authority", tc.scepName+tc.googleCASName))
 		})
 	}
 	// The name of the NDES CA is reserved in any case, whether or not an NDES CA is configured.
 	for _, name := range []string{"NDES", "ndes"} {
 		require.Contains(t, apply(true, http.StatusUnprocessableEntity, ejbcaSpec(name, wifi.ClientP12)), "CA name cannot be NDES")
 	}
+	// Also for an unchanged CA that has had the name from before it was reserved in every case.
+	legacyNDESName, err := s.ds.NewCertificateAuthority(ctx, &fleet.CertificateAuthority{
+		Type: string(fleet.CATypeCustomSCEPProxy), Name: new("ndes"), URL: new(scepServer.URL + "/scep"), Challenge: new("challenge"),
+	})
+	require.NoError(t, err)
+	errText := applyCAs(batchApplyCertificateAuthoritiesRequest{
+		CertificateAuthorities: fleet.GroupedCertificateAuthorities{CustomScepProxy: []fleet.CustomSCEPProxyCA{scepSpec("ndes")}}, DryRun: true,
+	}, http.StatusUnprocessableEntity)
+	require.Contains(t, errText, "certificate_authorities.custom_scep_proxy.name: CA name cannot be NDES")
+	_, err = s.ds.DeleteCertificateAuthority(ctx, legacyNDESName.ID)
+	require.NoError(t, err)
 
 	// A rename that only changes the case updates the CA, it doesn't delete it.
 	apply(false, http.StatusOK, lowerCase)
 	require.Equal(t, []string{"ejbca:ejbca_wifi"}, caNames())
 
 	// GitOps applies the spec without deletes first and deletes later, after it cleans up the certificate templates. A CA that changes type
-	// and keeps its name has to be replaced in the first pass anyway, because the name can't be shared with an EJBCA CA, while the other
-	// CAs that aren't in the spec stay for the later pass.
-	_, err := s.ds.NewCertificateAuthority(ctx, &fleet.CertificateAuthority{
+	// and keeps its name has to be replaced in the first pass anyway, because names can't be shared, while the other CAs that aren't in
+	// the spec stay for the later pass.
+	_, err = s.ds.NewCertificateAuthority(ctx, &fleet.CertificateAuthority{
 		Type: string(fleet.CATypeCustomSCEPProxy), Name: new("NOT_IN_SPEC"), URL: new(scepServer.URL + "/scep"), Challenge: new("challenge"),
 	})
 	require.NoError(t, err)
-	applyCAs(batchApplyCertificateAuthoritiesRequest{
+	moveName := batchApplyCertificateAuthoritiesRequest{
 		CertificateAuthorities: fleet.GroupedCertificateAuthorities{CustomScepProxy: []fleet.CustomSCEPProxyCA{scepSpec("ejbca_wifi")}},
-		SkipDeletes:            true,
-	}, http.StatusOK)
+	}
+	changes := func(req batchApplyCertificateAuthoritiesRequest) fleet.CertificateAuthorityChanges {
+		var resp batchApplyCertificateAuthoritiesResponse
+		s.DoJSON("POST", "/api/v1/fleet/spec/certificate_authorities", req, http.StatusOK, &resp)
+		return resp.CertificateAuthorityChanges
+	}
+	movedTo := []fleet.CertificateAuthorityRef{{Type: string(fleet.CATypeCustomSCEPProxy), Name: "ejbca_wifi"}}
+	movedAway := fleet.CertificateAuthorityRef{Type: string(fleet.CATypeEJBCA), Name: "ejbca_wifi"}
+	// GitOps dry runs don't skip deletes, since they apply nothing, so they list the deletes that the real run defers too.
+	dryRun := moveName
+	dryRun.DryRun = true
+	require.Equal(t, fleet.CertificateAuthorityChanges{
+		Added: movedTo, Updated: []fleet.CertificateAuthorityRef{},
+		Deleted: []fleet.CertificateAuthorityRef{{Type: string(fleet.CATypeCustomSCEPProxy), Name: "NOT_IN_SPEC"}, movedAway},
+	}, changes(dryRun))
+	require.ElementsMatch(t, []string{"ejbca:ejbca_wifi", "custom_scep_proxy:NOT_IN_SPEC"}, caNames())
+	moveName.SkipDeletes = true
+	dryRun.SkipDeletes = true
+	require.Equal(t, fleet.CertificateAuthorityChanges{
+		Added: movedTo, Updated: []fleet.CertificateAuthorityRef{}, Deleted: []fleet.CertificateAuthorityRef{movedAway},
+	}, changes(dryRun))
+	require.ElementsMatch(t, []string{"ejbca:ejbca_wifi", "custom_scep_proxy:NOT_IN_SPEC"}, caNames())
+	require.Equal(t, fleet.CertificateAuthorityChanges{
+		Added: movedTo, Updated: []fleet.CertificateAuthorityRef{}, Deleted: []fleet.CertificateAuthorityRef{movedAway},
+	}, changes(moveName))
 	require.ElementsMatch(t, []string{"custom_scep_proxy:ejbca_wifi", "custom_scep_proxy:NOT_IN_SPEC"}, caNames())
 	s.lastActivityOfTypeMatches(fleet.ActivityDeletedEJBCA{}.ActivityName(), `{"name":"ejbca_wifi"}`, 0)
 	applyCAs(batchApplyCertificateAuthoritiesRequest{

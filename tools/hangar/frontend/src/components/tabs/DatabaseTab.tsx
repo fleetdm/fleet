@@ -8,10 +8,12 @@ import {
 import { noAutocorrect } from "../../lib/noAutocorrect";
 import { startServe, waitForExit } from "../../lib/orchestration";
 import {
+  apnsMockLiveUrl,
   dbBackupCommand,
   dbRestoreCommand,
   prepareDbArgsFor,
   procId,
+  serveEnvFor,
 } from "../../lib/servers";
 import type { DockerHealth, ServeStatus } from "../../lib/useSystemHealth";
 
@@ -357,7 +359,8 @@ function StatusHeader({
     setServeBusy("starting");
     setError(null);
     try {
-      await startServe(server);
+      // Pushes go to the server's mock APNs if it's running now.
+      await startServe(server, apnsMockLiveUrl(server, await api.listProcesses()));
     } catch (e) {
       setError(String(e));
       setServeBusy(null);
@@ -1420,6 +1423,7 @@ async function runReset(ctx: {
       cwd: repoPath,
       program: "./build/fleet",
       args: prepareDbArgsFor(server),
+      env: serveEnvFor(server).length > 0 ? serveEnvFor(server) : null,
     });
     const prepOk = await waitForExit(prepareId);
     if (!prepOk) {

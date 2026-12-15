@@ -2,9 +2,9 @@
 
 As your Fleet deployment grows, GitOps run times can start to creep up. Longer runs mean slower feedback loops, delayed deployments, and frustrated engineers waiting for configuration changes to land. The good news is there are several practical strategies you can use to dramatically reduce your GitOps run times. This guide covers three key optimizations: organizing configurations with paths, using Fleet-maintained apps, and leveraging ETag-based conditional downloads.
 
-## Use `include` with paths
+## Use `path:` references
 
-When you manage a large number of policies, queries, or software packages, defining everything inline in your fleet YAML file becomes unwieldy and slow. Instead, use the `include` directive to reference configurations via file paths.
+When you manage a large number of policies, reports, or software packages, defining everything inline in your fleet YAML file becomes unwieldy and slow. Instead, use `path:` (one file) or `paths:` (a glob pattern) to reference configurations in separate files.
 
 With path-based references, Fleet can process configurations more efficiently. Rather than parsing one massive YAML file, GitOps resolves each path independently, making it easier to manage at scale and faster to process.
 
@@ -29,7 +29,7 @@ policies:
 
 This approach also has organizational benefits. It makes your GitOps repository easier to navigate and allows teams to own specific configuration files without conflicts.
 
-> You can see how Fleet uses path-based references for patch policies in the [Fleet GitOps repository](https://github.com/fleetdm/fleet/blob/main).
+> You can see how Fleet uses path-based references for patch policies in [Fleet's own GitOps configuration](https://github.com/fleetdm/fleet/tree/main/it-and-security).
 
 ## Use Fleet-maintained apps instead of custom packages
 
@@ -43,11 +43,19 @@ With **Fleet-maintained apps**, packages are only downloaded when the app has be
 
 ### How to switch
 
-If you're currently using custom packages for software that Fleet maintains (common apps like Firefox, Chrome, Slack, Zoom, etc.), consider switching to the FMA equivalent. Check the [Fleet-maintained apps list](https://fleetdm.com/docs/using-fleet/fleet-maintained-apps) to see what's available.
+If you're currently using custom packages for software that Fleet maintains (common apps like Firefox, Chrome, Slack, Zoom, etc.), consider switching to the FMA equivalent. Check the [software catalog](https://fleetdm.com/software-catalog) to see what's available.
 
-### Current limitation
+### Organize FMAs with paths
 
-FMAs must be defined inline in the fleet file. You cannot reference them via a file path using `include`. This means the path-based organization strategy described above doesn't apply to FMAs yet. Keep this in mind when structuring your GitOps configuration.
+FMAs support `path:` and `paths:` references too, so you can define an app once and reference it from multiple fleets. A single file can define several apps:
+
+```yaml
+software:
+  fleet_maintained_apps:
+    - path: ../lib/software/communication-apps.fma.yml
+```
+
+See [`fleet_maintained_apps`](https://fleetdm.com/docs/configuration/yaml-files#fleet-maintained-apps) in the YAML reference for details.
 
 ## ETag-based conditional downloads for custom packages
 
@@ -89,7 +97,7 @@ If you see an `ETag` header in the response, conditional downloads will work for
 
 | Strategy | Impact | When to use |
 |----------|--------|-------------|
-| Path-based `include` | Better organization, faster parsing | Large configurations with many policies/queries |
+| `path:` references | Better organization, faster parsing | Large configurations with many policies, reports, or apps |
 | Fleet-maintained apps | Eliminates unnecessary downloads | Common software available in the FMA catalog |
 | ETag conditional downloads | Skips unchanged custom packages | Custom/proprietary packages you host yourself |
 

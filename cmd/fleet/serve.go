@@ -71,7 +71,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/errorstore"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/health"
-	"github.com/fleetdm/fleet/v4/server/launcher"
 	"github.com/fleetdm/fleet/v4/server/live_query"
 	"github.com/fleetdm/fleet/v4/server/mdm/acme"
 	acme_api "github.com/fleetdm/fleet/v4/server/mdm/acme/api"
@@ -111,13 +110,11 @@ import (
 	"github.com/go-kit/kit/endpoint"
 	kitprometheus "github.com/go-kit/kit/metrics/prometheus"
 	"github.com/google/uuid"
-	grpc_recovery "github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/recovery"
 	"github.com/ngrok/sqlmw"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/spf13/cobra"
 	"github.com/throttled/throttled/v2"
-	"google.golang.org/grpc"
 	_ "google.golang.org/grpc/encoding/gzip" // Because we use gzip compression for OTLP
 )
 
@@ -126,6 +123,9 @@ const (
 	// orbitConfigHostsBatchWindow merges the per-host orbit config wake-ups
 	// fired within it into one publish: datastore writers fire one per host.
 	orbitConfigHostsBatchWindow = 100 * time.Millisecond
+	// desktopHostsNotifyDelay delays the per-host desktop wake-ups past
+	// typical read replica lag, and batches them.
+	desktopHostsNotifyDelay = time.Second
 )
 
 type initializer interface {
@@ -269,25 +269,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	config.Server.NormalizeURLPrefix()
 	config.Server.ValidateURLPrefix(initFatal)
 
-	// Handle server private key configuration - either direct or via AWS Secrets Manager.
-	config.Server.Validate(initFatal)
-
-	// Retrieve private key from AWS Secrets Manager if specified
-	if config.Server.PrivateKeySecretArn != "" {
-		privateKey, err := configpkg.RetrieveSecretsManagerSecret(
-			context.Background(),
-			config.Server.PrivateKeySecretArn,
-			config.Server.PrivateKeySecretRegion,
-			config.Server.PrivateKeySecretSTSAssumeRoleArn,
-			config.Server.PrivateKeySecretSTSExternalID,
-		)
-		if err != nil {
-			initFatal(err, "retrieve private key from secrets manager")
-		}
-		config.Server.PrivateKey = privateKey
-	}
-
-	config.Server.ValidatePrivateKeyLength(initFatal)
+	config.Server.ResolvePrivateKey(cmd.Context(), initFatal)
 
 	// The embedded schema is checked by the generator and tests, so a failure here means a broken
 	// build; refuse to start rather than validate profiles against nothing. Tests start serve more
@@ -300,12 +282,6 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	pvVersion := profilevalidation.Current().Version
 	logger.InfoContext(cmd.Context(), "profile validation schema loaded",
 		"apple_release", pvVersion.Apple.Release, "windows_release", pvVersion.Windows.Release)
-
-	if len(config.Server.PrivateKey) > 0 {
-		// Truncate to 32 bytes because AES-256 requires a 32 byte (256 bit) PK;
-		// some infra setups generate keys that are longer than 32 bytes.
-		config.Server.PrivateKey = config.Server.PrivateKey[:32]
-	}
 
 	if config.MDM.CertificateProfilesLimit < 0 {
 		config.MDM.CertificateProfilesLimit = 0
@@ -330,7 +306,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		initFatal(errors.New("migration status was nil"), "retrieving migration status")
 		return
 	}
-	if evalMigrationStatus(migrationStatus, dev_mode.IsEnabled, config.Upgrades.AllowMissingMigrations) {
+	if evalMigrationStatus(migrationStatus, dev_mode.IsEnabled) {
 		os.Exit(1)
 	}
 
@@ -338,6 +314,10 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		if err := initializingDS.Initialize(); err != nil {
 			initFatal(err, "loading built in data")
 		}
+	}
+
+	if err := mds.EncryptConditionalAccessSecrets(cmd.Context()); err != nil {
+		initFatal(err, "encrypting conditional access secrets")
 	}
 
 	var redisPool fleet.RedisPool
@@ -377,6 +357,9 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 			// nudged inside the fence each do a full config build that can't
 			// be stored as an ETag.
 			OsqueryConfigScope: redis_config_etag.DefaultFenceTTL,
+			// The Fleet Desktop summary reads policy results from the read
+			// replica: wait out typical replica lag (1s).
+			DesktopHosts: desktopHostsNotifyDelay,
 		}, logger.With("component", "agent-notifier"))
 		if config.WebSocket.OrbitConfigEnabled {
 			mds.WithOrbitConfigNotifier(delayedAgentNotifier)
@@ -384,6 +367,9 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		}
 		if config.WebSocket.OsqueryConfigEnabled {
 			ds = osqueryconfig_notify.New(ds, delayedAgentNotifier, logger.With("component", "osqueryconfig-notify"))
+		}
+		if config.WebSocket.DesktopEnabled {
+			mds.WithDesktopNotifier(delayedAgentNotifier)
 		}
 	}
 
@@ -563,6 +549,8 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		initFatal(err, "new microsoft compliance proxy")
 	}
 
+	googleConditionalAccess := service.NewGoogleConditionalAccessClient(config.GoogleConditionalAccess.ProxyURI, logger)
+
 	eh := errorstore.NewHandler(ctx, redisPool, logger, config.Logging.ErrorRetentionPeriod)
 	scepConfigMgr := scep.NewSCEPConfigService(logger, nil)
 	digiCertService := digicert.NewService(digicert.WithLogger(logger))
@@ -588,6 +576,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		config.MDM.AndroidAgent,
 		redis_key_value.New(redisPool),
 		android_service.WithInstallReapTimeout(config.Server.VPPInstallReapTimeout),
+		android_service.WithOneTimeEnrollSecrets(config.MDM.AndroidOneTimeEnrollSecrets),
 	)
 	if err != nil {
 		initFatal(err, "initializing android service")
@@ -636,6 +625,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		scepConfigMgr,
 		digiCertService,
 		conditionalAccessMicrosoftProxy,
+		googleConditionalAccess,
 		redis_key_value.New(redisPool),
 		redis_install_attempts.New(redisPool, redis_install_attempts.SoftwareInstallerPrefix),
 		androidSvc,
@@ -780,7 +770,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 			switch {
 			case n.Scope != "":
 				agentWSHub.QueueScope(agentws.ScopedNotification{MsgType: n.Type, Reason: n.Reason, Scope: n.Scope})
-			case n.Type == fleet.AgentWSMessageTypeOrbitConfig, n.Type == fleet.AgentWSMessageTypeOsqueryConfig:
+			case n.Type == fleet.AgentWSMessageTypeOrbitConfig, n.Type == fleet.AgentWSMessageTypeOsqueryConfig, n.Type == fleet.AgentWSMessageTypeDesktop:
 				// Paced: a write can target thousands of hosts at once (e.g. a
 				// fleet-wide Windows MDM command, or hosts moved between fleets).
 				agentWSHub.NotifyPaced(n.Type, n.Reason, n.HostIDs)
@@ -840,6 +830,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		chartSvc:               chartSvc,
 		auditLogger:            auditLogger,
 		distributedLock:        distributedLock,
+		googleCAClients:        googleConditionalAccess,
 		initFatal:              initFatal,
 	})
 
@@ -910,14 +901,13 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		extra = append(extra, service.WithMCPConn(mcpConn))
 
 		apiHandler, err = service.MakeHandler(svc, config, httpLogger, limiterStore, redisPool, carveStore,
-			[]endpointer.HandlerRoutesFunc{android_service.GetRoutes(svc, eeAndroidSvc), activityRoutes, notificationsRoutes, acmeRoutes, chartRoutes}, extra...)
+			service.FeatureRoutes(android_service.GetRoutes(svc, eeAndroidSvc), activityRoutes, notificationsRoutes, acmeRoutes, chartRoutes), extra...)
 		if err != nil {
 			initFatal(err, "initializing the API handler")
 		}
 
-		// SCIM endpoints are served by a prefix-mounted handler (see
-		// scim.RegisterSCIM) that gorilla/mux can't introspect, so surface
-		// their routes to the validator explicitly.
+		// SCIM endpoints are served by a prefix-mounted handler (see scim.RegisterSCIM) that the API router's route
+		// table doesn't list, so surface their routes to the validator explicitly.
 		if err := apiendpoints.Validate(apiHandler, scim.RegisterValidationRoutes); err != nil {
 			panic(fmt.Sprintf("error initializing API endpoints: %v", err))
 		}
@@ -995,29 +985,21 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 
 	}
 
-	// Instantiate a gRPC service to handle launcher requests.
-	launcher := launcher.New(svc, logger, grpc.NewServer(
-		grpc.ChainUnaryInterceptor(
-			grpc_recovery.UnaryServerInterceptor(),
-		),
-		grpc.ChainStreamInterceptor(
-			grpc_recovery.StreamServerInterceptor(),
-		),
-	), healthCheckers)
-
 	// Set below, before the server starts serving.
 	var srv *http.Server
 	rootMux := http.NewServeMux()
 	// Infra paths (liveness, version, metrics) are platform owned and have zero diagnostic value as traces once their metric
 	// counterparts exist. Drop them unconditionally, even under ForceFull, since a 100% debug window should not flood SigNoz
 	// with probe spans. Register /metrics here even though its handler is mounted conditionally below. Registering a route
-	// whose handler isn't installed is a harmless lookup table entry and keeps the policy in one place.
+	// whose handler isn't installed is a harmless lookup table entry and keeps the policy in one place. /version is removed,
+	// but stale health checks may still probe it.
 	traceRegistry.Register(http.MethodGet, "/healthz", tracing.TierNever)
 	traceRegistry.Register(http.MethodGet, "/version", tracing.TierNever)
 	traceRegistry.Register(http.MethodGet, "/metrics", tracing.TierNever)
 	rootMux.Handle("/healthz", service.PrometheusMetricsHandler("healthz", otelmw.WrapHandler(health.Handler(httpLogger, healthCheckers), "/healthz", config)))
-	rootMux.Handle("/version", service.PrometheusMetricsHandler("version", otelmw.WrapHandler(version.Handler(), "/version", config)))
-	rootMux.Handle("/assets/", service.PrometheusMetricsHandler("static_assets", otelmw.WrapHandlerDynamic(service.ServeStaticAssets("/assets/", serveCSP), config)))
+	// Without its own handler, /version would fall through to the frontend.
+	rootMux.Handle("/version", service.PrometheusMetricsHandler("version", otelmw.WrapHandler(service.RemovedRootPathHandler("/version", httpLogger), "/version", config)))
+	rootMux.Handle("/assets/", service.PrometheusMetricsHandler("static_assets", otelmw.WrapHandlerDynamic(service.ServeStaticAssets("/assets/", serveCSP, frontendHandler), config)))
 
 	if len(config.Server.PrivateKey) > 0 {
 		mdmStorage.SetNewActivityFunc(svc.NewActivity)
@@ -1204,7 +1186,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		}
 	}
 
-	// The "GET /api/latest/fleet/queries/run" API requires
+	// The "GET /api/latest/fleet/reports/run" API requires
 	// WriteTimeout to be higher than the live query rest period
 	// (otherwise the response is not sent back to the client).
 	//
@@ -1212,13 +1194,11 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	// of the response.
 	liveQueryRestPeriod += 10 * time.Second
 
-	handler := launcher.Handler(rootMux)
-
-	srv = config.Server.DefaultHTTPServer(ctx, handler)
+	srv = config.Server.DefaultHTTPServer(ctx, rootMux)
 	if liveQueryRestPeriod > srv.WriteTimeout {
 		srv.WriteTimeout = liveQueryRestPeriod
 	}
-	mcpConn.Start(ctx, handler)
+	mcpConn.Start(ctx, rootMux)
 	srv.SetKeepAlivesEnabled(config.Server.Keepalive)
 	errs := make(chan error, 2)
 	go func() {
@@ -1255,7 +1235,6 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 				stopper.Stop()
 			}
 			cleanupCronStatsOnShutdown(ctx, ds, logger, instanceID)
-			launcher.GracefulStop()
 			// Flush any pending OTEL data before shutting down
 			if tracerProvider != nil {
 				if err := tracerProvider.Shutdown(ctx); err != nil {
@@ -1546,11 +1525,6 @@ func printMissingMigrationsWarning(w io.Writer, tables []int64) {
 		"#   Missing migrations: %s.\n"+
 		"#\n"+
 		"#   Run `%s prepare db` to perform migrations.\n"+
-		"#\n"+
-		"#   To run the server without performing migrations:\n"+
-		"#     - Set environment variable FLEET_UPGRADES_ALLOW_MISSING_MIGRATIONS=1, or,\n"+
-		"#     - Set config updates.allow_missing_migrations to true, or,\n"+
-		"#     - Use command line argument --upgrades_allow_missing_migrations=true\n"+
 		"################################################################################\n",
 		migrationsToString(tables), os.Args[0])
 }

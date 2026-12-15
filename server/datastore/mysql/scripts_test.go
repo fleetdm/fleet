@@ -66,6 +66,9 @@ func TestScripts(t *testing.T) {
 		{"CleanupHostScriptResults", testCleanupHostScriptResults},
 		{"CleanupHostScriptResultsQueryPlan", testCleanupHostScriptResultsQueryPlan},
 		{"BatchScriptCancelWithLateResults", testBatchScriptCancelWithLateResults},
+		{"BatchSetScriptsCancelsRunningScript", testBatchSetScriptsCancelsRunningScript},
+		{"BatchScriptQueuedRunCanceledByScriptEdit", testBatchScriptQueuedRunCanceledByScriptEdit},
+		{"BatchScriptCancelQueuedRun", testBatchScriptCancelQueuedRun},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -3965,4 +3968,284 @@ func testBatchScriptCancelWithLateResults(t *testing.T, ds *Datastore) {
 			listHostsCheckCount(t, ds, fleet.TeamFilter{User: test.UserAdmin}, fleet.HostListOptions{BatchScriptExecutionIDFilter: &execID, BatchScriptExecutionStatusFilter: fleet.BatchScriptExecutionErrored}, 0)
 		})
 	}
+}
+
+func testBatchSetScriptsCancelsRunningScript(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "user1", "user@example.com", true)
+	tm, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+
+	cases := []struct {
+		name   string
+		teamID *uint
+	}{
+		{"batch edit cancels script on unassigned", nil},
+		{"batch edit cancels script on fleet", &tm.ID},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			set, err := ds.BatchSetScripts(ctx, c.teamID, []*fleet.Script{{Name: "changed.sh", ScriptContents: "echo v1"}})
+			require.NoError(t, err)
+			hostFinished := test.NewHost(t, ds, fmt.Sprintf("finished%d", i), fmt.Sprintf("10.0.%d.1", i), fmt.Sprintf("finishedkey%d", i), fmt.Sprintf("finisheduuid%d", i), time.Now())
+			hostRunning := test.NewHost(t, ds, fmt.Sprintf("running%d", i), fmt.Sprintf("10.0.%d.2", i), fmt.Sprintf("runningkey%d", i), fmt.Sprintf("runninguuid%d", i), time.Now())
+
+			test.SetOrbitEnrollment(t, hostFinished, ds)
+			test.SetOrbitEnrollment(t, hostRunning, ds)
+			if c.teamID != nil {
+				err = ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(c.teamID, []uint{hostFinished.ID, hostRunning.ID}))
+				require.NoError(t, err)
+			}
+
+			// batch run the script on two hosts and report a result for the first one, the second one is still running
+			batchID, err := ds.NewBatchScriptExecution(ctx, &user.ID, set[0].ID, []uint{hostFinished.ID, hostRunning.ID})
+			require.NoError(t, err)
+			err = ds.RunScheduledBatchActivity(ctx, batchID)
+			require.NoError(t, err)
+			finishedUpcoming, err := ds.listUpcomingHostScriptExecutions(ctx, hostFinished.ID, false)
+			require.NoError(t, err)
+			require.Len(t, finishedUpcoming, 1)
+			runningUpcoming, err := ds.listUpcomingHostScriptExecutions(ctx, hostRunning.ID, false)
+			require.NoError(t, err)
+			require.Len(t, runningUpcoming, 1)
+			_, _, err = ds.SetHostScriptExecutionResult(ctx, &fleet.HostScriptResultPayload{HostID: hostFinished.ID, ExecutionID: finishedUpcoming[0].ExecutionID, ExitCode: 0}, nil)
+			require.NoError(t, err)
+
+			// batch set the script with new contents, the unfinished execution should be canceled and the finished execution should not change
+			_, err = ds.BatchSetScripts(ctx, c.teamID, []*fleet.Script{{Name: "changed.sh", ScriptContents: "echo v2"}})
+			require.NoError(t, err)
+			finishedResult, err := ds.getHostScriptExecutionResultDB(ctx, ds.reader(ctx), finishedUpcoming[0].ExecutionID, scriptExecutionSearchOpts{IncludeCanceled: true})
+			require.NoError(t, err)
+			require.NotNil(t, finishedResult.ExitCode)
+			require.Equal(t, int64(0), *finishedResult.ExitCode)
+			require.False(t, finishedResult.Canceled)
+			runningResult, err := ds.getHostScriptExecutionResultDB(ctx, ds.reader(ctx), runningUpcoming[0].ExecutionID, scriptExecutionSearchOpts{IncludeCanceled: true})
+			require.NoError(t, err)
+			require.Nil(t, runningResult.ExitCode)
+			require.True(t, runningResult.Canceled)
+
+			// get the batch summary and host lists, the running host should be canceled and no host should be pending
+			summary, err := ds.ListBatchScriptExecutions(ctx, fleet.BatchExecutionStatusFilter{ExecutionID: &batchID})
+			require.NoError(t, err)
+			require.Equal(t, uint(2), *summary[0].NumTargeted)
+			require.Equal(t, uint(0), *summary[0].NumPending)
+			require.Equal(t, uint(1), *summary[0].NumRan)
+			require.Equal(t, uint(0), *summary[0].NumErrored)
+			require.Equal(t, uint(1), *summary[0].NumCanceled)
+			canceledHosts := listHostsCheckCount(t, ds, fleet.TeamFilter{User: test.UserAdmin}, fleet.HostListOptions{
+				BatchScriptExecutionIDFilter:     &batchID,
+				BatchScriptExecutionStatusFilter: fleet.BatchScriptExecutionCanceled,
+			}, 1)
+			require.Equal(t, hostRunning.ID, canceledHosts[0].ID)
+			ranHosts := listHostsCheckCount(t, ds, fleet.TeamFilter{User: test.UserAdmin}, fleet.HostListOptions{
+				BatchScriptExecutionIDFilter:     &batchID,
+				BatchScriptExecutionStatusFilter: fleet.BatchScriptExecutionRan,
+			}, 1)
+			require.Equal(t, hostFinished.ID, ranHosts[0].ID)
+			listHostsCheckCount(t, ds, fleet.TeamFilter{User: test.UserAdmin}, fleet.HostListOptions{
+				BatchScriptExecutionIDFilter:     &batchID,
+				BatchScriptExecutionStatusFilter: fleet.BatchScriptExecutionPending,
+			}, 0)
+		})
+	}
+}
+
+func testBatchScriptQueuedRunCanceledByScriptEdit(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	user := test.NewUser(t, ds, "user1", "user@example.com", true)
+
+	host1 := test.NewHost(t, ds, "host1", "10.0.0.1", "host1key", "host1uuid", time.Now())
+	host2 := test.NewHost(t, ds, "host2", "10.0.0.2", "host2key", "host2uuid", time.Now())
+	host3 := test.NewHost(t, ds, "host3", "10.0.0.3", "host3key", "host3uuid", time.Now())
+	test.SetOrbitEnrollment(t, host1, ds)
+	test.SetOrbitEnrollment(t, host2, ds)
+	test.SetOrbitEnrollment(t, host3, ds)
+
+	scriptA, err := ds.NewScript(ctx, &fleet.Script{Name: "a.sh", ScriptContents: "echo a"})
+	require.NoError(t, err)
+	scriptB, err := ds.NewScript(ctx, &fleet.Script{Name: "b.sh", ScriptContents: "echo b"})
+	require.NoError(t, err)
+
+	// batch run script A on host2, the run on host2 should be activated
+	execIDA, err := ds.NewBatchScriptExecution(ctx, &user.ID, scriptA.ID, []uint{host2.ID})
+	require.NoError(t, err)
+	err = ds.RunScheduledBatchActivity(ctx, execIDA)
+	require.NoError(t, err)
+
+	// batch run script B on host1 and host2, the run on host1 should be activated and the run
+	// on host2 should be queued behind script A
+	execIDB, err := ds.NewBatchScriptExecution(ctx, &user.ID, scriptB.ID, []uint{host1.ID, host2.ID})
+	require.NoError(t, err)
+	err = ds.RunScheduledBatchActivity(ctx, execIDB)
+	require.NoError(t, err)
+
+	// schedule a batch run of script A on host3 for an hour from now, host3 should have no queued run
+	execIDScheduled, err := ds.BatchScheduleScript(ctx, &user.ID, scriptA.ID, []uint{host3.ID}, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+
+	host2Upcoming, err := ds.listUpcomingHostScriptExecutions(ctx, host2.ID, false)
+	require.NoError(t, err)
+	require.Len(t, host2Upcoming, 2)
+	require.Equal(t, scriptA.ID, *host2Upcoming[0].ScriptID)
+	require.Equal(t, scriptB.ID, *host2Upcoming[1].ScriptID)
+
+	// get the host counts and host lists for the batch run of script B before the edit, host1 and
+	// host2 should be pending
+	summaryList, err := ds.ListBatchScriptExecutions(ctx, fleet.BatchExecutionStatusFilter{ExecutionID: &execIDB})
+	require.NoError(t, err)
+	require.Len(t, summaryList, 1)
+	require.Equal(t, uint(2), *summaryList[0].NumTargeted)
+	require.Equal(t, uint(2), *summaryList[0].NumPending)
+	require.Equal(t, uint(0), *summaryList[0].NumCanceled)
+
+	pendingHosts, _, pendingCount, err := ds.ListBatchScriptHosts(ctx, execIDB, fleet.BatchScriptExecutionPending, fleet.ListOptions{})
+	require.NoError(t, err)
+	require.Equal(t, uint(2), pendingCount)
+	require.Len(t, pendingHosts, 2)
+	require.ElementsMatch(t, []uint{host1.ID, host2.ID}, []uint{pendingHosts[0].ID, pendingHosts[1].ID})
+
+	_, _, canceledCount, err := ds.ListBatchScriptHosts(ctx, execIDB, fleet.BatchScriptExecutionCanceled, fleet.ListOptions{})
+	require.NoError(t, err)
+	require.Equal(t, uint(0), canceledCount)
+
+	// edit script B, the activated run on host1 and the queued run on host2 should be canceled
+	_, err = ds.UpdateScriptContents(ctx, scriptB.ID, "echo b edited")
+	require.NoError(t, err)
+
+	host2Upcoming, err = ds.listUpcomingHostScriptExecutions(ctx, host2.ID, false)
+	require.NoError(t, err)
+	require.Len(t, host2Upcoming, 1)
+	require.Equal(t, scriptA.ID, *host2Upcoming[0].ScriptID)
+
+	// get the host counts and host lists for the batch run of script B after the edit, host1 and
+	// host2 should be canceled
+	summaryList, err = ds.ListBatchScriptExecutions(ctx, fleet.BatchExecutionStatusFilter{ExecutionID: &execIDB})
+	require.NoError(t, err)
+	require.Len(t, summaryList, 1)
+	require.Equal(t, uint(2), *summaryList[0].NumTargeted)
+	require.Equal(t, uint(0), *summaryList[0].NumPending)
+	require.Equal(t, uint(2), *summaryList[0].NumCanceled)
+
+	_, _, pendingCount, err = ds.ListBatchScriptHosts(ctx, execIDB, fleet.BatchScriptExecutionPending, fleet.ListOptions{})
+	require.NoError(t, err)
+	require.Equal(t, uint(0), pendingCount)
+
+	canceledHosts, _, canceledCount, err := ds.ListBatchScriptHosts(ctx, execIDB, fleet.BatchScriptExecutionCanceled, fleet.ListOptions{})
+	require.NoError(t, err)
+	require.Equal(t, uint(2), canceledCount)
+	require.Len(t, canceledHosts, 2)
+	require.ElementsMatch(t, []uint{host1.ID, host2.ID}, []uint{canceledHosts[0].ID, canceledHosts[1].ID})
+
+	// list the hosts in the scheduled batch run, host3 should be pending
+	scheduledPendingHosts, _, scheduledPendingCount, err := ds.ListBatchScriptHosts(ctx, execIDScheduled, fleet.BatchScriptExecutionPending, fleet.ListOptions{})
+	require.NoError(t, err)
+	require.Equal(t, uint(1), scheduledPendingCount)
+	require.Len(t, scheduledPendingHosts, 1)
+	require.Equal(t, host3.ID, scheduledPendingHosts[0].ID)
+
+	_, _, scheduledCanceledCount, err := ds.ListBatchScriptHosts(ctx, execIDScheduled, fleet.BatchScriptExecutionCanceled, fleet.ListOptions{})
+	require.NoError(t, err)
+	require.Equal(t, uint(0), scheduledCanceledCount)
+
+	// run the batch completion check, the batch for script B should be finished and the batch for
+	// script A should be started because host2 is still running script A
+	err = ds.MarkActivitiesAsCompleted(ctx)
+	require.NoError(t, err)
+
+	batchB, err := ds.GetBatchActivity(ctx, execIDB)
+	require.NoError(t, err)
+	require.Equal(t, fleet.ScheduledBatchExecutionFinished, batchB.Status)
+	require.Equal(t, uint(2), *batchB.NumCanceled)
+	require.Equal(t, uint(0), *batchB.NumPending)
+
+	batchA, err := ds.GetBatchActivity(ctx, execIDA)
+	require.NoError(t, err)
+	require.Equal(t, fleet.ScheduledBatchExecutionStarted, batchA.Status)
+}
+
+func testBatchScriptCancelQueuedRun(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "user1", "user@example.com", true)
+	host1 := test.NewHost(t, ds, "host1", "10.0.0.1", "host1key", "host1uuid", time.Now())
+	host2 := test.NewHost(t, ds, "host2", "10.0.0.2", "host2key", "host2uuid", time.Now())
+	host3 := test.NewHost(t, ds, "host3", "10.0.0.3", "host3key", "host3uuid", time.Now())
+	for _, host := range []*fleet.Host{host1, host2, host3} {
+		test.SetOrbitEnrollment(t, host, ds)
+	}
+	batchScript, err := ds.NewScript(ctx, &fleet.Script{Name: "batch.sh", ScriptContents: "echo batch"})
+	require.NoError(t, err)
+
+	// queue up an unrelated script on two of the hosts
+	unrelatedScript1, err := ds.NewHostScriptExecutionRequest(ctx, &fleet.HostScriptRequestPayload{HostID: host1.ID, ScriptContents: "echo unrelated", UserID: &user.ID})
+	require.NoError(t, err)
+	unrelatedScript2, err := ds.NewHostScriptExecutionRequest(ctx, &fleet.HostScriptRequestPayload{HostID: host2.ID, ScriptContents: "echo unrelated", UserID: &user.ID})
+	require.NoError(t, err)
+
+	// queue up a batch script run on all the hosts
+	batchExecutionID, err := ds.NewBatchScriptExecution(ctx, &user.ID, batchScript.ID, []uint{host1.ID, host2.ID, host3.ID})
+	require.NoError(t, err)
+	err = ds.RunScheduledBatchActivity(ctx, batchExecutionID)
+	require.NoError(t, err)
+
+	// cancel the batch run on one host
+	upcoming, err := ds.listUpcomingHostScriptExecutions(ctx, host2.ID, false)
+	require.NoError(t, err)
+	require.Len(t, upcoming, 2)
+	require.Equal(t, batchScript.ID, *upcoming[1].ScriptID)
+	_, err = ds.CancelHostUpcomingActivity(ctx, host2.ID, upcoming[1].ExecutionID)
+	require.NoError(t, err)
+
+	upcoming, err = ds.listUpcomingHostScriptExecutions(ctx, host3.ID, false)
+	require.NoError(t, err)
+	require.Len(t, upcoming, 1)
+	host3ExecutionID := upcoming[0].ExecutionID
+
+	// insert a host_script_results row for the batch run on host1 but don't set activated_at on its
+	// upcoming activity, this is what the batch cancel reads if host1 starts the run mid-cancel
+	upcoming, err = ds.listUpcomingHostScriptExecutions(ctx, host1.ID, false)
+	require.NoError(t, err)
+	require.Len(t, upcoming, 2)
+	require.Equal(t, batchScript.ID, *upcoming[1].ScriptID)
+	host1ExecutionID := upcoming[1].ExecutionID
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO host_script_results (host_id, execution_id, script_content_id, output, script_id) VALUES (?, ?, ?, '', ?)`,
+			host1.ID, host1ExecutionID, batchScript.ScriptContentID, batchScript.ID)
+		return err
+	})
+
+	// cancel the batch run, the upcoming activities of the batch should be deleted
+	err = ds.CancelBatchScript(ctx, batchExecutionID)
+	require.NoError(t, err)
+
+	upcoming, err = ds.listUpcomingHostScriptExecutions(ctx, host1.ID, false)
+	require.NoError(t, err)
+	require.Len(t, upcoming, 1)
+	require.Equal(t, unrelatedScript1.ExecutionID, upcoming[0].ExecutionID)
+
+	upcoming, err = ds.listUpcomingHostScriptExecutions(ctx, host2.ID, false)
+	require.NoError(t, err)
+	require.Len(t, upcoming, 1)
+	require.Equal(t, unrelatedScript2.ExecutionID, upcoming[0].ExecutionID)
+
+	upcoming, err = ds.listUpcomingHostScriptExecutions(ctx, host3.ID, false)
+	require.NoError(t, err)
+	require.Empty(t, upcoming)
+
+	summary, err := ds.ListBatchScriptExecutions(ctx, fleet.BatchExecutionStatusFilter{ExecutionID: &batchExecutionID})
+	require.NoError(t, err)
+	require.Len(t, summary, 1)
+	require.Equal(t, uint(0), *summary[0].NumPending)
+	require.Equal(t, uint(3), *summary[0].NumCanceled)
+
+	// the activated runs should be marked as canceled
+	var host3Canceled bool
+	err = sqlx.GetContext(ctx, ds.writer(ctx), &host3Canceled, `SELECT canceled FROM host_script_results WHERE execution_id = ?`, host3ExecutionID)
+	require.NoError(t, err)
+	require.True(t, host3Canceled)
+
+	var host1Canceled bool
+	err = sqlx.GetContext(ctx, ds.writer(ctx), &host1Canceled, `SELECT canceled FROM host_script_results WHERE execution_id = ?`, host1ExecutionID)
+	require.NoError(t, err)
+	require.True(t, host1Canceled)
 }

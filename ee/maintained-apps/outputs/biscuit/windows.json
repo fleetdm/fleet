@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.2.11",
+      "version": "2.2.13",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Biscuit %' AND publisher = 'Biscuit Project';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Biscuit %' AND publisher = 'Biscuit Project' AND version_compare(version, '2.2.11') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Biscuit %' AND publisher = 'Biscuit Project' AND version_compare(version, '2.2.13') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'biscuit.exe');"
       },
-      "installer_url": "https://github.com/agata/dl.biscuit/releases/download/2.2.11/Biscuit-2.2.11-setup.exe",
+      "installer_url": "https://github.com/agata/dl.biscuit/releases/download/2.2.13/Biscuit-2.2.13-setup.exe",
       "install_script_ref": "5376c4e0",
       "uninstall_script_ref": "0538ecc4",
-      "sha256": "3df0567735f02635f3aca559185c14d4b26df6b3227f50dcf4f73410808fe5d0",
+      "sha256": "dc7abcb583a138c69e967397bf3bdb416d56711fc89b894d4495fa20176e9be9",
       "default_categories": [
         "Productivity"
       ]

@@ -11,6 +11,7 @@ module.exports = {
     entraTenantId: {
       type: 'string',
       required: true,
+      regex: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     },
     fleetServerSecret: {
       type: 'string',
@@ -61,16 +62,24 @@ module.exports = {
     userNotFound: {description: 'No user matching the provided userPrincipalName was found in the tenant\'s Microsoft Entra directory.', responseType: 'notFound'},
     microsoftApiRequestFailed: {description: 'An error occurred when sending a request to the Microsoft API.'},
     microsoftApiError: {description: 'The Microsoft API returned an unexpected response.'},
+    setupNotCompleted: {description: 'This Microsoft complaince tenant has an incomplete setup.', responseType: 'badRequest'},
   },
 
 
   fn: async function ({entraTenantId, fleetServerSecret, deviceId, deviceManagementState, deviceName, os, osVersion, userPrincipalName, compliant, lastCheckInTime}) {
 
+    // Records are matched on the exact tenant ID string, so normalize its case.
+    entraTenantId = entraTenantId.toLowerCase();
 
     let informationAboutThisTenant = await MicrosoftComplianceTenant.findOne({entraTenantId: entraTenantId, fleetServerSecret: fleetServerSecret});
     if(!informationAboutThisTenant) {
       throw 'unauthorized';
     }
+
+    if(!informationAboutThisTenant.setupCompleted){
+      throw 'setupNotCompleted';
+    }
+
 
     if(os.toLowerCase() === 'windows') {
       // If this request is for a Windows device, get a graph API token for this tenant to send the compliance status update request.

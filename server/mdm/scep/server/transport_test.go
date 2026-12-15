@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"io/ioutil"
 	"log/slog"
@@ -15,6 +16,8 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/pkg/mdm/mdmtest"
+	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	"github.com/fleetdm/fleet/v4/server/mdm/scep/depot"
 	filedepot "github.com/fleetdm/fleet/v4/server/mdm/scep/depot/file"
 	scepserver "github.com/fleetdm/fleet/v4/server/mdm/scep/server"
@@ -285,6 +288,79 @@ func TestInvalidReqs(t *testing.T) {
 	}
 }
 
+// berGuardService rejects PKIOperation messages the way Fleet's SCEP services do, with a
+// fleet.BadRequestError.
+type berGuardService struct {
+	scepserver.Service
+}
+
+func (s berGuardService) PKIOperation(ctx context.Context, data []byte) ([]byte, error) {
+	if err := cryptoutil.ValidateBERDepth(data, cryptoutil.MaxBERDepth); err != nil {
+		return nil, &fleet.BadRequestError{
+			Message:     "invalid request body",
+			InternalErr: err,
+		}
+	}
+	return s.Service.PKIOperation(ctx, data)
+}
+
+func TestPKIOperationFleetBadRequestError(t *testing.T) {
+	_, svc, teardown := newServer(t)
+	defer teardown()
+
+	guarded := berGuardService{Service: svc}
+	var logBuf bytes.Buffer
+	slogLogger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	r := http.NewServeMux()
+	r.Handle("/scep", scepserver.MakeHTTPHandler(scepserver.MakeServerEndpoints(guarded), guarded, slogLogger))
+	server := httptest.NewServer(r)
+	defer server.Close()
+
+	// Each 0x30 0x80 opens an indefinite-length SEQUENCE, so this nests one level past MaxBERDepth.
+	body := bytes.Repeat([]byte{0x30, 0x80}, cryptoutil.MaxBERDepth+1)
+	resp, err := http.Post(server.URL+"/scep?operation=PKIOperation", "application/octet-stream", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected %d, got %d", http.StatusBadRequest, resp.StatusCode)
+	}
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(respBody)); got != "invalid request body" {
+		t.Errorf("expected body %q, got %q", "invalid request body", got)
+	}
+	// The response only carries the public message, so the BER depth error must reach the log.
+	if logs := logBuf.String(); !strings.Contains(logs, "SCEP request failed") || !strings.Contains(logs, "status=400") ||
+		!strings.Contains(logs, "internal=") || !strings.Contains(logs, "depth") {
+		t.Errorf("expected the internal error to be logged, got %q", logs)
+	}
+}
+
+func TestPKIOperationMalformedBody(t *testing.T) {
+	server, _, teardown := newServer(t)
+	defer teardown()
+
+	resp, err := http.Post(server.URL+"/scep?operation=PKIOperation", "application/octet-stream", strings.NewReader("hello")) //nolint:gosec
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected %d, got %d", http.StatusBadRequest, resp.StatusCode)
+	}
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(respBody)); got != "invalid request body" {
+		t.Errorf("expected body %q, got %q", "invalid request body", got)
+	}
+}
+
 func newServer(t *testing.T, opts ...scepserver.ServiceOption) (*httptest.Server, scepserver.Service, func()) {
 	var err error
 	var depot depot.Depot // cert storage
@@ -387,6 +463,79 @@ func TestHTTPHandlerWithIdentifierRouting(t *testing.T) {
 
 			require.Equal(t, c.wantStatus, resp.StatusCode)
 			require.Equal(t, c.wantIdentifier, svc.identifier)
+		})
+	}
+}
+
+// TestHTTPHandlerWithIdentifierAccessLog checks that the SCEP proxy access log keeps the fourth identifier field out of the
+// logged path, however the client encodes it, and logs everything else as before.
+func TestHTTPHandlerWithIdentifierAccessLog(t *testing.T) {
+	const secret = "secret-value"
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	svc := &identifierRecordingService{}
+	server := httptest.NewServer(scepserver.MakeHTTPHandlerWithIdentifier(scepserver.MakeServerEndpointsWithIdentifier(svc),
+		"/mdm/scep/proxy/", logger))
+	t.Cleanup(server.Close)
+
+	cases := []struct {
+		name     string
+		method   string
+		path     string
+		wantPath string
+	}{
+		{"escaped commas", http.MethodGet, "/mdm/scep/proxy/host%2Cprofile%2Cca%2C" + secret,
+			"/mdm/scep/proxy/host%2Cprofile%2Cca%2CREDACTED"},
+		{"literal commas", http.MethodGet, "/mdm/scep/proxy/host,profile,ca," + secret,
+			"/mdm/scep/proxy/host%2Cprofile%2Cca%2CREDACTED"},
+		{"pkiclient.exe suffix", http.MethodGet, "/mdm/scep/proxy/host%2Cprofile%2Cca%2C" + secret + "/pkiclient.exe",
+			"/mdm/scep/proxy/host%2Cprofile%2Cca%2CREDACTED/pkiclient.exe"},
+		{"post", http.MethodPost, "/mdm/scep/proxy/host%2Cprofile%2Cca%2C" + secret,
+			"/mdm/scep/proxy/host%2Cprofile%2Cca%2CREDACTED"},
+		{"post with pkiclient.exe suffix", http.MethodPost, "/mdm/scep/proxy/host%2Cprofile%2Cca%2C" + secret + "/pkiclient.exe",
+			"/mdm/scep/proxy/host%2Cprofile%2Cca%2CREDACTED/pkiclient.exe"},
+		{"double-encoded commas", http.MethodGet, "/mdm/scep/proxy/host%252Cprofile%252Cca%252C" + secret,
+			"/mdm/scep/proxy/host%2Cprofile%2Cca%2CREDACTED"},
+		{"fields after the fourth", http.MethodGet, "/mdm/scep/proxy/host%2Cprofile%2Cca%2C" + secret + "%2C" + secret,
+			"/mdm/scep/proxy/host%2Cprofile%2Cca%2CREDACTED"},
+		{"identifier the second unescape rejects", http.MethodGet, "/mdm/scep/proxy/host%2Cprofile%2Cca%2C" + secret + "%25zz",
+			"/mdm/scep/proxy/REDACTED"},
+		{"double-encoded commas the second unescape rejects", http.MethodGet,
+			"/mdm/scep/proxy/host%252Cprofile%252Cca%252C" + secret + "%25zz", "/mdm/scep/proxy/REDACTED"},
+		{"three fields the second unescape rejects", http.MethodGet, "/mdm/scep/proxy/host%2Cprofile%2CNDES%25zz",
+			"/mdm/scep/proxy/REDACTED"},
+		{"three fields with escaped commas", http.MethodGet, "/mdm/scep/proxy/host%2Cprofile%2CNDES",
+			"/mdm/scep/proxy/host%2Cprofile%2CNDES"},
+		{"three fields with literal commas", http.MethodGet, "/mdm/scep/proxy/host,profile,NDES/pkiclient.exe",
+			"/mdm/scep/proxy/host,profile,NDES/pkiclient.exe"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			logs.Reset()
+			const query = "?operation=GetCACaps&message=ca-name"
+			req, err := http.NewRequestWithContext(t.Context(), c.method, server.URL+c.path+query, nil)
+			require.NoError(t, err)
+			req.Header.Set("User-Agent", "scep-test-agent")
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			require.NotContains(t, logs.String(), secret)
+			var line map[string]any
+			require.NoError(t, json.Unmarshal(logs.Bytes(), &line))
+			delete(line, "time")
+			require.Equal(t, map[string]any{
+				"level":      "INFO",
+				"msg":        "",
+				"method":     c.method,
+				"status":     float64(http.StatusOK),
+				"proto":      "HTTP/1.1",
+				"host":       "127.0.0.1",
+				"user_agent": "scep-test-agent",
+				"path":       c.wantPath + query,
+			}, line)
 		})
 	}
 }

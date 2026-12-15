@@ -41,7 +41,7 @@ rules:
   #
   # Matching is by filename only (zizmor does not match on path), so keep these names unique.
   # NOTE: `action.yml` matches every composite-action manifest. Today only .github/actions/r2-upload
-  # carries findings; a future finding in another composite action (e.g. eng-metrics) would also be
+  # carries findings; a future finding in another composite action would also be
   # suppressed. Revisit if more composite actions are added.
   template-injection:
     ignore:

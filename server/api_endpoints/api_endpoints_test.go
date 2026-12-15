@@ -9,7 +9,6 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
-	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,8 +25,8 @@ func TestValidateAPIEndpoints(t *testing.T) {
 	}
 	apiEndpoints = endpoints
 
-	routerWithEndpoints := func(endpoints []fleet.APIEndpoint) *mux.Router {
-		r := mux.NewRouter()
+	routerWithEndpoints := func(endpoints []fleet.APIEndpoint) *endpointer.Router {
+		r := endpointer.NewRouter()
 		ep := &endpointer.CommonEndpointer[any]{Router: r, Versions: []string{"v1"}}
 		for _, e := range endpoints {
 			ep.HandleHTTPHandler(e.Path, http.NotFoundHandler(), e.Method)
@@ -46,18 +45,18 @@ func TestValidateAPIEndpoints(t *testing.T) {
 	})
 
 	t.Run("no routes registered returns error listing all missing", func(t *testing.T) {
-		err := Validate(mux.NewRouter())
+		err := Validate(endpointer.NewRouter())
 		require.ErrorContains(t, err, "the following API endpoints are unknown")
 	})
 
 	t.Run("non-mux handler returns error", func(t *testing.T) {
 		err := Validate(http.NewServeMux())
-		require.ErrorContains(t, err, "expected *mux.Router")
+		require.ErrorContains(t, err, "expected *endpointer.Router")
 	})
 
 	t.Run("empty endpoint list always passes", func(t *testing.T) {
 		apiEndpoints = nil
-		err := Validate(mux.NewRouter())
+		err := Validate(endpointer.NewRouter())
 		require.NoError(t, err)
 	})
 }
@@ -88,6 +87,8 @@ type catalogBlocklistRule struct {
 //     code change that loosens that check would expose this).
 //   - Invite creation/modification — same as user creation, mints a new
 //     account with a chosen role.
+//   - Endpoints that return a credential for routes the allowlist doesn't
+//     cover, such as a host's device token for the /device/:token routes.
 //
 // If you are intentionally exposing a new endpoint that matches one of these
 // patterns, justify the change in a security review and update the rules.
@@ -96,11 +97,23 @@ var catalogBlocklistRules = []catalogBlocklistRule{
 	{"PATCH", regexp.MustCompile(`^/api/v1/fleet/users(?:/.*)?$`), "user modification can change the api_endpoints allowlist"},
 	{"POST", regexp.MustCompile(`^/api/v1/fleet/invites(?:/.*)?$`), "invite creation = mint user with chosen role"},
 	{"PATCH", regexp.MustCompile(`^/api/v1/fleet/invites(?:/.*)?$`), "invite modification = change role on a pending user"},
+	{"GET", regexp.MustCompile(`^/api/v1/fleet/hosts/[^/]+/device_url$`), "returns the host's device token, which authenticates /device/:token routes outside the allowlist"},
+}
+
+// The rules match broadly so that new routes are blocked by default. These routes match a rule but can't be used to escape the
+// allowlist, so they may be granted.
+var catalogBlocklistExemptions = map[string]struct{}{
+	// Only forces another user to reset their password; creates no user or token. It returns the target user, so the grant
+	// also lets the holder read any user it can write, even without GET /users/:id.
+	"POST /api/v1/fleet/users/:id/require_password_reset": {},
 }
 
 func findBlocklistViolations(endpoints []fleet.APIEndpoint) []string {
 	var msgs []string
 	for _, ep := range endpoints {
+		if _, ok := catalogBlocklistExemptions[ep.Method+" "+ep.Path]; ok {
+			continue
+		}
 		for _, r := range catalogBlocklistRules {
 			if strings.EqualFold(ep.Method, r.method) && r.path.MatchString(ep.Path) {
 				msgs = append(msgs, "  "+ep.Method+" "+ep.Path+" — "+r.reason)
@@ -135,6 +148,7 @@ func TestCatalogBlocklist(t *testing.T) {
 			{Method: "PATCH", Path: "/api/v1/fleet/users/api_only/:id"},
 			{Method: "POST", Path: "/api/v1/fleet/invites"},
 			{Method: "PATCH", Path: "/api/v1/fleet/invites/:id"},
+			{Method: "GET", Path: "/api/v1/fleet/hosts/:id/device_url"},
 		}
 		for _, ex := range examples {
 			t.Run(ex.Method+" "+ex.Path, func(t *testing.T) {
@@ -145,12 +159,13 @@ func TestCatalogBlocklist(t *testing.T) {
 	})
 
 	t.Run("rules do not flag legitimate catalog entries", func(t *testing.T) {
-		// Sanity check: read-only entries on the same resources stay allowed.
+		// Entries on the same resources the rules must not flag, including exemptions.
 		ok := []fleet.APIEndpoint{
 			{Method: "GET", Path: "/api/v1/fleet/users"},
 			{Method: "GET", Path: "/api/v1/fleet/users/:id"},
 			{Method: "GET", Path: "/api/v1/fleet/sessions/:id"},
 			{Method: "DELETE", Path: "/api/v1/fleet/sessions/:id"},
+			{Method: "POST", Path: "/api/v1/fleet/users/:id/require_password_reset"},
 		}
 		violations := findBlocklistViolations(ok)
 		require.Empty(t, violations, "expected these entries to pass: %v", violations)
@@ -167,6 +182,11 @@ func TestCatalogHasNoRemovedPaths(t *testing.T) {
 		catalog[e.Fingerprint()] = struct{}{}
 	}
 
+	// A fingerprint ignores variable names, so it can't tell these removed paths from the live route with the same shape.
+	sameShapeAsLiveRoute := map[string]struct{}{
+		"DELETE /api/_version_/fleet/reports/{name}": {}, // DELETE /reports/{id}
+	}
+
 	allMethods := []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 	removedPaths := removednames.Filter(removednames.KindPath, removednames.ScopeRequest)
 	require.NotEmpty(t, removedPaths)
@@ -176,6 +196,9 @@ func TestCatalogHasNoRemovedPaths(t *testing.T) {
 			methods = []string{entry.Context}
 		}
 		for _, method := range methods {
+			if _, ok := sameShapeAsLiveRoute[method+" "+entry.Old]; ok {
+				continue
+			}
 			_, listed := catalog[fleet.NewAPIEndpointFromTpl(method, entry.Old).Fingerprint()]
 			assert.False(t, listed, "api_endpoints.yml lists %s %s, which was removed", method, entry.Old)
 		}

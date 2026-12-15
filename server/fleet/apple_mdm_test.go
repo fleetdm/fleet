@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/mdm/scep/depot"
@@ -1233,6 +1234,14 @@ func TestIsMacIdentifier(t *testing.T) {
 		{product: "iPad13,18", want: false},
 		{product: "iPodTouch9,1", want: false},
 
+		// --- Apple TV (managed over MDM, never a Mac) ---
+		// These must not error: callers treat an error as a hard failure, which
+		// would break Apple TV enrollment (see isMacACMESupported).
+		{product: "AppleTV5,3", want: false},
+		{product: "AppleTV6,2", want: false},
+		{product: "AppleTV11,1", want: false},
+		{product: "AppleTV14,1", want: false},
+
 		// --- Virtual Mac machines ---
 		{product: "VirtualMac2,1", want: true},
 
@@ -1493,4 +1502,62 @@ func rawActivation(declType, identifier string, standardConfigurations ...string
 	act.Identifier = identifier
 	act.Payload.StandardConfigurations = standardConfigurations
 	return act
+}
+
+func TestMDMAppleSetupPayloadValidateManagedLocalAccount(t *testing.T) {
+	stored := func(enabled bool, accountType string) *MacOSSetup {
+		return &MacOSSetup{EnableManagedLocalAccount: optjson.SetBool(enabled), EndUserLocalAccountType: optjson.SetString(accountType)}
+	}
+	for _, tc := range []struct {
+		name    string
+		payload MDMAppleSetupPayload
+		// the stored settings after the caller applied the payload's EnableManagedLocalAccount
+		config  *MacOSSetup
+		wantErr string
+	}{
+		{"turning the account off alone with standard", MDMAppleSetupPayload{EnableManagedLocalAccount: new(false)}, stored(false, "standard"), `"standard"`},
+		{"turning the account off alone with none", MDMAppleSetupPayload{EnableManagedLocalAccount: new(false)}, stored(false, "none"), `"none"`},
+		{"turning the account off alone with admin", MDMAppleSetupPayload{EnableManagedLocalAccount: new(false)}, stored(false, "admin"), ""},
+		{"turning the account off and the type to admin", MDMAppleSetupPayload{EnableManagedLocalAccount: new(false), EndUserLocalAccountType: new("admin")}, stored(false, "none"), ""},
+		{"standard with the account off", MDMAppleSetupPayload{EndUserLocalAccountType: new("standard")}, stored(false, "admin"), `"standard"`},
+		{"standard with the account on", MDMAppleSetupPayload{EndUserLocalAccountType: new("standard")}, stored(true, "admin"), ""},
+		{"unknown type", MDMAppleSetupPayload{EndUserLocalAccountType: new("root")}, stored(true, "admin"), "only"},
+		{"unrelated setting with an already invalid stored pair", MDMAppleSetupPayload{RequireAllSoftware: new(true)}, stored(false, "none"), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := tc.payload.Validate(tc.config)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestIsAttestationCapableAppleTV(t *testing.T) {
+	for _, tc := range []struct {
+		product string
+		want    bool
+		wantErr bool
+	}{
+		{product: "AppleTV5,3"},
+		{product: "AppleTV6,2"},
+		{product: "AppleTV11,1", want: true},
+		{product: "AppleTV14,1", want: true},
+		{product: "iPad13,18"},
+		{product: "MacBookPro18,4"},
+		{product: "AppleTV111", wantErr: true},
+		{product: "", wantErr: true},
+	} {
+		t.Run(tc.product, func(t *testing.T) {
+			got, err := IsAttestationCapableAppleTV(tc.product)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
 }

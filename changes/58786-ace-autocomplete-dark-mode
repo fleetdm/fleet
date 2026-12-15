@@ -1,0 +1,1 @@
+- Fixed the selected autocomplete suggestion in the SQL editor being unreadable in dark mode.

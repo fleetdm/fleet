@@ -465,7 +465,7 @@
       </div>
 
       <%/* You don't need the Microsoft bundle */%>
-      <div purpose="microsoft-bundle-section">
+      <div purpose="microsoft-bundle-section" id="you-dont-need-the-microsoft-bundle">
         <div purpose="microsoft-bundle-intro">
           <h2>You don’t need the Microsoft bundle</h2>
           <p>If you’re not 100% Microsoft, you should probably get Fleet. You could save your organization lots of time and money.</p>
@@ -485,34 +485,49 @@
             <div purpose="island">
               <div purpose="island-header">
                 <p purpose="island-title">Identity</p>
-                <p purpose="island-microsoft-product"><img alt="" src="/images/logo-microsoft-16x16.svg"><span>Microsoft Entra</span></p>
+                <p purpose="island-microsoft-product"><img alt="" src="/images/logo-microsoft-16x16.svg"><span>Microsoft Entra</span><a purpose="tooltip" data-toggle="tooltip" tabindex="0" data-placement="top" title="Microsoft Entra ID (P1, P2), Entra ID Governance, Entra Verified ID, and Defender for Identity">+ 3 more</a></p>
               </div>
               <div purpose="island-content">
                 <p purpose="island-label">You keep:</p>
                 <div purpose="island-logos">
-                  <img alt="Okta" src="/images/logo-okta-85x28@2x.png">
-                  <img alt="Ping Identity" src="/images/logo-ping-identity-164x28@2x.png">
+                  <div purpose="logo-grid">
+                    <img alt="Okta" src="/images/logo-okta-85x28@2x.png">
+                    <img alt="Ping Identity" src="/images/logo-ping-identity-164x28@2x.png">
+                    <img purpose="google-workspace-logo" alt="Google Workspace" src="/images/logo-google-workspace-170x22@2x.png">
+                    <img purpose="duo-logo" alt="Cisco Duo" src="/images/logo-cisco-duo-65x32@2x.png">
+                  </div>
                 </div>
               </div>
             </div>
             <div purpose="island">
               <div purpose="island-header">
                 <p purpose="island-title">Endpoint protection</p>
-                <p purpose="island-microsoft-product"><img alt="" src="/images/logo-microsoft-16x16.svg"><span>Microsoft Defender</span></p>
+                <p purpose="island-microsoft-product"><img alt="" src="/images/logo-microsoft-16x16.svg"><span>Microsoft Defender</span><a purpose="tooltip" data-toggle="tooltip" tabindex="0" data-placement="top" title="Microsoft Defender (P1, P2, XDR) and Purview Endpoint DLP">+ 1 more</a></p>
               </div>
               <div purpose="island-content">
                 <p purpose="island-label">You keep:</p>
                 <div purpose="island-logos">
-                  <img alt="SentinelOne" src="/images/logo-sentinelone-105x20.svg">
-                  <img alt="CrowdStrike" src="/images/logo-crowdstrike-red-113x20.svg">
-                  <img alt="Cortex" src="/images/logo-cortex-116x20.svg">
+                  <div purpose="logo-grid">
+                    <img alt="SentinelOne" src="/images/logo-sentinelone-105x20.svg">
+                    <img alt="CrowdStrike" src="/images/logo-crowdstrike-red-113x20.svg">
+                    <img alt="Cortex" src="/images/logo-cortex-116x20.svg">
+                    <img purpose="sophos-logo" alt="Sophos" src="/images/logo-sophos-133x14@2x.png">
+                  </div>
                 </div>
               </div>
             </div>
             <div purpose="island">
               <div purpose="island-header">
                 <p purpose="island-title">Device management</p>
-                <p purpose="island-microsoft-product"><img alt="" src="/images/logo-microsoft-16x16.svg"><span>Microsoft Intune</span></p>
+                <!--
+                  why include Agent 365 here?  Technically, Fleet nor any other MDM covers the Gemini-esque integrations and features of Agent 365.
+                  But that's clear from context, since this is the device management section.
+                  The other aspects of Agent 365 are covered by other products, such as Google, or can be kept in Microsoft, no bundle required!
+                  Rather than making this harder to read and trying to add all that complexity, we keep it simple.
+                  Besides, this sort of psychological backflipping and meaningless debate is how Microsoft succeeded at scaling this pricing and bundling in the first place.
+                  Let's keep things simple and direct.
+                -->
+                <p purpose="island-microsoft-product"><img alt="" src="/images/logo-microsoft-16x16.svg"><span>Microsoft Intune</span><a purpose="tooltip" data-toggle="tooltip" tabindex="0" data-placement="top" title="Microsoft Intune (Plan 1, Plan 2, Suite), Windows Autopatch, Enterprise App Management, and Agent 365">+ 3 more</a></p>
               </div>
               <div purpose="island-content">
                 <p purpose="island-label">Switch to:</p>
@@ -529,16 +544,20 @@
               <div purpose="island-content">
                 <p purpose="island-label">You keep:</p>
                 <div purpose="island-logos">
-                  <img alt="Dell" src="/images/logo-dell-60x20.svg">
-                  <img alt="Lenovo" src="/images/logo-lenovo-60x20.svg">
-                  <img alt="HP" src="/images/logo-hp-20x20.svg">
-                  <img alt="Apple" src="/images/logo-apple-black-16x20.svg">
+                  <div purpose="logo-pair">
+                    <img alt="Dell" src="/images/logo-dell-60x20.svg">
+                    <img alt="Lenovo" src="/images/logo-lenovo-60x20.svg">
+                  </div>
+                  <div purpose="logo-pair">
+                    <img alt="HP" src="/images/logo-hp-20x20.svg">
+                    <img alt="Apple" src="/images/logo-apple-black-16x20.svg">
+                  </div>
                 </div>
               </div>
             </div>
           </div>
           <div purpose="islands-footer">
-            <p><strong>Prefer Entra or Defender?</strong> Fleet works great with both, and fully supports Autopilot and Microsoft conditional access.</p>
+            <p><strong>Prefer Microsoft?</strong> Fleet works great with Entra, Defender, Teams, and Copilot, and fully supports Autopilot and Microsoft conditional access.</p>
             <animated-arrow-button href="/guides/windows-zero-touch-without-entra-or-autopilot">Learn about zero touch, $0</animated-arrow-button>
           </div>
         </div>
@@ -664,6 +683,25 @@
   </div>
   <%/* Cloud city banner */%>
   <cloud-city></cloud-city>
+  <%/* Newsletter signup */%>
+  <div purpose="newsletter-container">
+    <div purpose="newsletter-banner" id="newsletter">
+      <p id="newsletter-error" class="text-danger" role="alert" v-if="newsletterFormErrors.emailAddress || newsletterCloudError === 'invalidEmailDomain'" focus-first>
+        Please enter a valid work email
+      </p>
+      <cloud-error role="alert" v-else-if="newsletterCloudError"></cloud-error>
+      <p v-else-if="newsletterCloudSuccess">
+        Thanks for subscribing!
+      </p>
+      <p v-else>
+        <strong>Curious?</strong> Get product updates and news
+      </p>
+      <ajax-form purpose="newsletter-form" action="createOrUpdateOneNewsletterSubscription" :form-errors.sync="newsletterFormErrors" :form-data="newsletterFormData" :form-rules="newsletterFormRules" :syncing.sync="newsletterSyncing" :cloud-error.sync="newsletterCloudError" @submitted="submittedNewsletterForm()">
+        <input purpose="newsletter-form-input" class="form-control form-control-sm" type="email" aria-label="Work email" autocomplete="email" v-model.trim="newsletterFormData.emailAddress" placeholder="Enter your work email" :aria-invalid="newsletterFormErrors.emailAddress || newsletterCloudError === 'invalidEmailDomain' ? 'true' : false" :aria-describedby="newsletterFormErrors.emailAddress || newsletterCloudError === 'invalidEmailDomain' ? 'newsletter-error' : false">
+        <ajax-button purpose="subscribe-button" type="submit" :syncing="newsletterSyncing" class="btn btn-primary btn-sm">Subscribe</ajax-button>
+      </ajax-form>
+    </div>
+  </div>
   <modal v-if="modal === 'unsubscribed'" @close="closeModal()">
     <p class="mb-0">Your email preferences have been updated.</p>
   </modal>

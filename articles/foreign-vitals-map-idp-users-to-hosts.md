@@ -4,7 +4,7 @@
 
 _Available in Fleet Premium._
 
-Fleet can map an end user's IdP username, groups, and department to their host(s) in Fleet. Then, you can use these IdP host vitals as [variables in configuration profiles](https://fleetdm.com/guides/fleet-variables) or criteria for [labels](https://fleetdm.com/guides/managing-labels-in-fleet).
+Fleet can map an end user's IdP username, groups, department, and [custom attributes](#custom-attributes) to their host(s) in Fleet. Then, you can use these IdP host vitals as [variables in configuration profiles](https://fleetdm.com/guides/fleet-variables) or criteria for [labels](https://fleetdm.com/guides/managing-labels-in-fleet).
 
 > A Fleet user is someone who signs in to the Fleet UI to perform administrative tasks, while an end user is the person assigned to the host.
 
@@ -51,11 +51,10 @@ To map users from Okta to hosts in Fleet, we'll do the following steps:
 9. In Fleet, head to **Settings > Integrations > User mapping** and verify that Fleet successfully received the request from Okta.
 10. Back in Okta, select **Save**.
 11. Under the **Provisioning** tab, select **To App** and then select **Edit** in the **Provisioning to App** section. Enable **Create Users**, **Update User Attributes**, **Deactivate Users**, and then select **Save**.
-12. On the same page, make sure that `givenName` and `familyName` attributes have Okta values assigned to them. Currently, Fleet requires the `userName`, `givenName`, and `familyName` SCIM attributes. Fleet also supports the `department` attribute, but does not require it. Remove the mapping for the rest of the attributes.
+12. On the same page, make sure that `givenName` and `familyName` attributes have Okta values assigned to them. Currently, Fleet requires the `userName`, `givenName`, and `familyName` SCIM attributes. Fleet also supports the `department` attribute, but does not require it. Keep the mappings for any [custom attributes](#custom-attributes) you want in Fleet, like cost center or manager, and remove the rest.
 
 ![Okta SCIM attributes mapping](../website/assets/images/articles/okta-scim-attributes-mapping-402x181@2x.png)
 
-> If you use attributes other than the supported attributes above, the payload will be rejected by Fleet.
 
 
 #### Step 3: Map Okta users and groups to hosts in Fleet
@@ -108,7 +107,7 @@ To map users from Entra ID to hosts in Fleet, we'll do the following steps:
 1. From the side menu, select **Attribute mapping** and then select **Provision Microsoft Entra ID Groups**.
 ![Entra SCIM attributes mapping for groups](../website/assets/images/articles/entra-group-scim-attributes-504x134@2x.png)    
 2. Select **Provision Microsoft Entra ID Users**.
-3. Ensure that the attributes `userName`, `givenName`, `familyName`, `department`, `active`, and `externalId` are mapped to **Microsoft Entra ID Attribute**. Currently, Fleet requires the `userName` `givenName`, and `familyName` SCIM attributes. Delete the rest of the attributes. Then, elect **Save** and select the close icon in the top right corner.
+3. Ensure that the attributes `userName`, `givenName`, `familyName`, `department`, `active`, and `externalId` are mapped to **Microsoft Entra ID Attribute**. Currently, Fleet requires the `userName` `givenName`, and `familyName` SCIM attributes. Keep the mappings for any [custom attributes](#custom-attributes) you want in Fleet, like cost center or manager, and delete the rest. Then, elect **Save** and select the close icon in the top right corner.
 ![Entra SCIM attributes mapping for users](../website/assets/images/articles/entra-user-scim-attributes-480x160@2x.png)  
 4. Next, from the side menu, select **Users and groups** , **+ Add user/group**, and **None Selected**.
 5. Select the users and groups that you want to map to hosts in Fleet and then select **Assign**. 
@@ -139,7 +138,7 @@ Keep in mind:
 
 ## Google Workspace
 
-Google Workspace doesn't support the [SCIM](https://scim.cloud/) standard. Instead, Fleet connects directly to Google Workspace and pulls users, groups, and departments from the [Admin SDK Directory API](https://developers.google.com/workspace/admin/directory/reference/rest) on a schedule, using a Google Cloud service account with domain-wide delegation.
+Google Workspace doesn't support the [SCIM](https://scim.cloud/) standard. Instead, Fleet connects directly to Google Workspace and pulls users, groups, departments, and [custom attributes](#custom-attributes) from the [Admin SDK Directory API](https://developers.google.com/workspace/admin/directory/reference/rest) on a schedule, using a Google Cloud service account with domain-wide delegation.
 
 When a Google Workspace integration is configured, Fleet ignores SCIM requests from other identity providers. Configure either a SCIM integration (Okta, Entra ID, etc.) or Google Workspace, not both.
 
@@ -179,7 +178,7 @@ To map users from Google Workspace to hosts in Fleet, complete the following ste
 
 #### Step 3: Connect Google Workspace to Fleet
 
-1. In Fleet, head to **Settings > Integrations > Identity provider (IdP)**.
+1. In Fleet, head to **Settings > Integrations > User mapping**.
 2. In the **Google Workspace** section, paste the full contents of the JSON key file into **API key JSON**.
 3. For **Primary domain**, enter your Google Workspace primary domain.
 4. For **Admin email to impersonate**, enter a Google Workspace admin's email. The service account impersonates this user to read the directory.
@@ -193,7 +192,7 @@ Fleet maps each Google Workspace user to a host using the end user's IdP email c
 
 #### Troubleshooting
 
-If the sync fails, check the connection status in **Settings > Integrations > Identity provider (IdP)** and the Fleet server logs for the `google_workspace_sync` cron job.
+If the sync fails, check the connection status in **Settings > Integrations > User mapping** and the Fleet server logs for the `google_workspace_sync` cron job.
 
 - **"Admin SDK API has not been used in project ... or it is disabled" (403 `SERVICE_DISABLED`)**: enable the Admin SDK API in the Google Cloud project that owns the service account, not your Google Workspace organization. Open the activation link in the error (it includes the project ID) and select **Enable**. Wait a few minutes, then retry.
 - **"unauthorized_client" or "access_denied" (403)**: domain-wide delegation isn't authorized correctly. In the Google Admin console, confirm the **Client ID** matches the service account's unique ID and that all three OAuth scopes are present and spelled exactly as listed in Step 2. Changes can take a few minutes to propagate.
@@ -209,15 +208,28 @@ IdPs generally require a Fleet SCIM URL and API token:
 
 Fleet requires the `userName`, `givenName`, and `familyName` SCIM attributes. Make sure these attributes are correctly mapped in your IdP with `userName` as the unique identifier. Fleet uses the `userName` attribute to map to IdP groups and department.
 
-Fleet also supports the `department` attribute. Delete all other attributes.
+Fleet also supports the `department` attribute and any [custom attributes](#custom-attributes) you send.
 
 To map groups, configure your IdP to provision (push) them to Fleet.
 
+## Custom attributes
+
+Fleet collects every custom attribute your IdP sends, like cost center or manager. There's nothing to set up in Fleet. To choose which attributes Fleet gets, add or remove them in your IdP:
+
+- **Okta and Microsoft Entra ID:** map the attribute in the Fleet app's attribute mappings. Fleet uses the target attribute's name, without the schema URN (for example, `costCenter`).
+- **Google Workspace:** Fleet collects the fields in your users' custom schemas.
+
+To see a host's custom attributes, go to the host, and on the **User** card, select **View all**. Custom attributes are listed under **Custom**, separate from the built-in IdP fields. If you change a host's IdP username, Fleet shows that user's custom attributes.
+
+Use a custom attribute as `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>` in scripts and configuration profiles, where `<NAME>` is the attribute's name in uppercase (for example, `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_COSTCENTER`). Learn more in the [variables guide](https://fleetdm.com/guides/fleet-variables). You can also use it as criteria for a [host vitals label](https://fleetdm.com/guides/managing-labels-in-fleet).
+
+> Variables and labels are tied to the attribute's name. If you rename an attribute in your IdP (for example, the target attribute in the Fleet app's mapping in Okta), update the profiles, scripts, and labels that use it. Until you do, profiles and scripts that use it fail, with an error that names the attribute your IdP didn't send.
+
 ## Verify connection
 
-After following the steps above, you should be able to see the latest requests from your IdP to Fleet if you navigate to **Settings > Integrations > Identity Provider (IdP)**. 
+After following the steps above, you should be able to see the latest requests from your IdP to Fleet if you navigate to **Settings > Integrations > User mapping**. 
 
-To verify that user information is added to a host, go to the host that has an IdP username assigned and verify that **Full name (IdP)**, **Department (IdP)**, and **Groups (IdP)** are populated correctly.
+To verify that user information is added to a host, go to the host that has an IdP username assigned and verify that **Full name (IdP)**, **Department (IdP)**, **Groups (IdP)** are populated correctly. If your IdP sends custom attributes, select **View all** on the **User** card to verify them.
 
 <meta name="authorGitHubUsername" value="marko-lisica">
 <meta name="authorFullName" value="Marko Lisica">

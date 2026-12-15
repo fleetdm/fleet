@@ -230,6 +230,45 @@ func (s *integrationMDMTestSuite) TestEnrollmentNextToMDMHostUUIDStillAllowed() 
 		}
 	})
 
+	t.Run("a deleted Windows host comes back and enrolls in MDM again", func(t *testing.T) {
+		// A host first enrolled from another OS, such as Linux before a re-image, keeps that OS's lowercase UUID, and so does
+		// its MDM enrollment. Windows reports the UUID in uppercase when the host comes back.
+		for _, tc := range []struct {
+			name       string
+			returnUUID func(string) string
+		}{
+			{"same UUID", func(u string) string { return u }},
+			{"UUID in another case", strings.ToUpper},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				host, device := createWindowsHostThenEnrollMDM(s.ds, s.server.URL, t)
+				require.Equal(t, strings.ToLower(host.UUID), host.UUID)
+				s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d", host.ID), nil, http.StatusOK)
+
+				res := s.postNoAuth(t, "/api/fleet/orbit/enroll", fleet.EnrollOrbitRequest{
+					EnrollSecret:   secret,
+					HardwareUUID:   tc.returnUUID(host.UUID),
+					HardwareSerial: host.HardwareSerial,
+					Platform:       "windows",
+				}, http.StatusOK)
+				var enrollResp enrollOrbitResponse
+				require.NoError(t, json.NewDecoder(res.Body).Decode(&enrollResp))
+				returned, err := s.ds.LoadHostByOrbitNodeKey(ctx, enrollResp.OrbitNodeKey)
+				require.NoError(t, err)
+				require.Equal(t, tc.returnUUID(host.UUID), returned.UUID)
+
+				returnedDevice := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, enrollResp.OrbitNodeKey)
+				returnedDevice.HardwareID = device.HardwareID
+				require.NoError(t, returnedDevice.Enroll())
+
+				enrollment, err := s.ds.MDMWindowsGetEnrolledDeviceWithHardwareID(ctx, device.HardwareID)
+				require.NoError(t, err)
+				require.Equal(t, returnedDevice.DeviceID, enrollment.MDMDeviceID)
+				require.Equal(t, returned.UUID, enrollment.HostUUID)
+			})
+		}
+	})
+
 	t.Run("a host without a UUID reports one", func(t *testing.T) {
 		nodeKey := s.enrollOsqueryWithoutUUID(t, secret, uuid.NewString(), "darwin")
 		hostUUID := strings.ToUpper(uuid.NewString())

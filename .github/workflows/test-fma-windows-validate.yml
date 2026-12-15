@@ -26,16 +26,17 @@ env:
   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   LOG_LEVEL: ${{ inputs.log_level }}
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   validate:
+    permissions:
+      contents: read
     runs-on: ${{ inputs.runner }}
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:
           egress-policy: audit
 
@@ -110,6 +111,16 @@ jobs:
           $osqueryPath = (Get-ChildItem -Recurse osquery | Where-Object { $_.Name -eq "osqueryi.exe" }).Directory.FullName
           echo "Adding to PATH: $osqueryPath"
           echo $osqueryPath | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        shell: pwsh
+
+      - name: Enable the Storage Service
+        # The runner image disables StorSvc, which Windows 11 runs by default.
+        # Without it, staging an MSIX from a URL (the Microsoft 365 Copilot
+        # bootstrapper does this) fails with 0x800706D9.
+        run: |
+          Set-Service -Name StorSvc -StartupType Manual
+          Start-Service -Name StorSvc
+          Get-Service -Name StorSvc | Format-Table Name, Status, StartType -AutoSize
         shell: pwsh
 
       - name: Remove pre-installed google chrome
