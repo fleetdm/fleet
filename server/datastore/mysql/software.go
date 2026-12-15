@@ -2394,14 +2394,16 @@ func loadSoftwareListCVEs(ctx context.Context, q sqlx.QueryerContext, softwares 
 		CVE               string     `db:"cve"`
 		CreatedAt         *time.Time `db:"created_at"`
 		ResolvedInVersion *string    `db:"resolved_in_version"`
+		NVDPublished      *time.Time `db:"nvd_published"`
 	}
 	var rows []softwareCVERow
 	if err := common_mysql.BatchProcessSimple(ids, listSoftwareCVEsBatchSize, func(batch []uint) error {
 		stmt, args, err := sqlx.In(`
-			SELECT software_id, cve, created_at, resolved_in_version
-			FROM software_cve
-			WHERE software_id IN (?)
-			ORDER BY software_id, cve`, batch)
+			SELECT sc.software_id, sc.cve, sc.created_at, sc.resolved_in_version, cm.published AS nvd_published
+			FROM software_cve sc
+			LEFT JOIN cve_meta cm ON cm.cve = sc.cve
+			WHERE sc.software_id IN (?)
+			ORDER BY sc.software_id, sc.cve`, batch)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "build software CVEs query")
 		}
@@ -2426,17 +2428,11 @@ func loadSoftwareListCVEs(ctx context.Context, q sqlx.QueryerContext, softwares 
 		Published        *time.Time `db:"published"`
 		Description      *string    `db:"description"`
 	}
-	detailsLinks := make(map[string]string)
-	for _, r := range rows {
-		if _, ok := detailsLinks[r.CVE]; !ok {
-			detailsLinks[r.CVE] = "https://nvd.nist.gov/vuln/detail/" + r.CVE
-		}
-	}
 	var metaByCVE map[string]*cveMetaRow
 	// A CVE without metadata still gets its details, as nulls.
 	noMeta := &cveMetaRow{}
 	if withDetails {
-		metaByCVE = make(map[string]*cveMetaRow, len(detailsLinks))
+		metaByCVE = make(map[string]*cveMetaRow)
 		// The CVEs are already loaded, but MySQL takes longer to plan an IN list of thousands of
 		// CVE strings than to re-read software_cve by software ID and deduplicate.
 		if err := common_mysql.BatchProcessSimple(ids, listSoftwareCVEsBatchSize, func(batch []uint) error {
@@ -2465,7 +2461,7 @@ func loadSoftwareListCVEs(ctx context.Context, q sqlx.QueryerContext, softwares 
 	for i := range rows {
 		r := &rows[i]
 		idx := indexByID[r.SoftwareID]
-		cve := fleet.CVE{CVE: r.CVE, DetailsLink: detailsLinks[r.CVE]}
+		cve := fleet.CVE{CVE: r.CVE, DetailsLink: fleet.NVDDetailsLink(r.CVE, r.NVDPublished)}
 		if r.CreatedAt != nil {
 			cve.CreatedAt = *r.CreatedAt
 		}
@@ -2537,6 +2533,9 @@ type softwareCVE struct {
 
 	// CVEPublished is the CVE published date pulled from the NVD json (premium only)
 	CVEPublished *time.Time `db:"cve_published"`
+
+	// NVDPublished is the same date, read on every tier to build the NVD link
+	NVDPublished *time.Time `db:"nvd_published"`
 
 	// Description is the CVE description field pulled from the NVD json
 	Description *string `db:"description"`
@@ -3501,6 +3500,7 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 			"scv.cve",
 			"scv.created_at",
 			goqu.COALESCE(goqu.I("scp.cpe"), "").As("generated_cpe"),
+			goqu.I("c.published").As("nvd_published"),
 		).
 		LeftJoin(
 			goqu.I("software_cpe").As("scp"),
@@ -3511,6 +3511,10 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 		LeftJoin(
 			goqu.I("software_cve").As("scv"),
 			goqu.On(goqu.I("s.id").Eq(goqu.I("scv.software_id"))),
+		).
+		LeftJoin(
+			goqu.I("cve_meta").As("c"),
+			goqu.On(goqu.I("c.cve").Eq(goqu.I("scv.cve"))),
 		)
 
 	// join only on software_id as we'll need counts for all teams
@@ -3524,10 +3528,6 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 
 	if includeCVEScores {
 		q = q.
-			LeftJoin(
-				goqu.I("cve_meta").As("c"),
-				goqu.On(goqu.I("c.cve").Eq(goqu.I("scv.cve"))),
-			).
 			SelectAppend(
 				"c.cvss_score",
 				"c.epss_probability",
@@ -3597,7 +3597,7 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 			cveID := *result.CVE
 			cve := fleet.CVE{
 				CVE:         cveID,
-				DetailsLink: fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", cveID),
+				DetailsLink: fleet.NVDDetailsLink(cveID, result.NVDPublished),
 				CreatedAt:   *result.CreatedAt,
 			}
 			if includeCVEScores {
@@ -4003,44 +4003,6 @@ func (ds *Datastore) HostsByCVE(ctx context.Context, cve string) ([]fleet.HostVu
 	return result, nil
 }
 
-func (ds *Datastore) InsertCVEMeta(ctx context.Context, cveMeta []fleet.CVEMeta) error {
-	query := `
-INSERT INTO cve_meta (cve, cvss_score, epss_probability, cisa_known_exploit, published, description)
-VALUES %s
-ON DUPLICATE KEY UPDATE
-    cvss_score = VALUES(cvss_score),
-    epss_probability = VALUES(epss_probability),
-    cisa_known_exploit = VALUES(cisa_known_exploit),
-    published = VALUES(published),
-    description = VALUES(description)
-`
-
-	batchSize := 500
-	for i := 0; i < len(cveMeta); i += batchSize {
-		end := i + batchSize
-		if end > len(cveMeta) {
-			end = len(cveMeta)
-		}
-
-		batch := cveMeta[i:end]
-
-		valuesFrag := strings.TrimSuffix(strings.Repeat("(?, ?, ?, ?, ?, ?), ", len(batch)), ", ")
-		var args []interface{}
-		for _, meta := range batch {
-			args = append(args, meta.CVE, meta.CVSSScore, meta.EPSSProbability, meta.CISAKnownExploit, meta.Published, meta.Description)
-		}
-
-		query := fmt.Sprintf(query, valuesFrag)
-
-		_, err := ds.writer(ctx).ExecContext(ctx, query, args...)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "insert cve scores")
-		}
-	}
-
-	return nil
-}
-
 func (ds *Datastore) InsertSoftwareVulnerability(
 	ctx context.Context,
 	vuln fleet.SoftwareVulnerability,
@@ -4364,34 +4326,6 @@ func (ds *Datastore) ListSoftwareVulnerabilitiesBySoftwareIDs(
 		return nil
 	}); err != nil {
 		return nil, err
-	}
-
-	return result, nil
-}
-
-// ListCVEs returns all cve_meta rows published after 'maxAge'
-func (ds *Datastore) ListCVEs(ctx context.Context, maxAge time.Duration) ([]fleet.CVEMeta, error) {
-	var result []fleet.CVEMeta
-
-	maxAgeDate := time.Now().Add(-1 * maxAge)
-	stmt := dialect.From(goqu.T("cve_meta")).
-		Select(
-			goqu.C("cve"),
-			goqu.C("cvss_score"),
-			goqu.C("epss_probability"),
-			goqu.C("cisa_known_exploit"),
-			goqu.C("published"),
-			goqu.C("description"),
-		).
-		Where(goqu.C("published").Gte(maxAgeDate))
-
-	sql, args, err := stmt.ToSQL()
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "error generating SQL statement")
-	}
-
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &result, sql, args...); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "error executing SQL statement")
 	}
 
 	return result, nil
