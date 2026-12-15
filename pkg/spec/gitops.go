@@ -2963,9 +2963,9 @@ func validateAppStoreAppScripts(result *GitOps, item fleet.TeamSpecAppStoreApp) 
 			if asset.path == "" {
 				continue
 			}
-			switch platform {
-			case fleet.WindowsPlatform:
-			case fleet.MacOSPlatform, fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.AndroidPlatform:
+			switch {
+			case platform == fleet.WindowsPlatform:
+			case platform.SupportsAppStoreApps():
 				errs = append(errs, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID,
 					fleet.AppStoreAppScriptFieldUnsupportedMessage(asset.field, platform, true))))
 				continue
