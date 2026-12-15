@@ -3385,6 +3385,32 @@ func TestAddAppStoreAppMicrosoftStore(t *testing.T) {
 		}
 	})
 
+	t.Run("automatic_install on non-macOS platforms", func(t *testing.T) {
+		for _, tc := range []struct {
+			platform fleet.InstallableDevicePlatform
+			adamID   string
+			name     string
+		}{
+			{fleet.WindowsPlatform, "9plm9xgg6vks", "Microsoft Store"},
+			{fleet.IOSPlatform, "100", "iOS"},
+			{fleet.IPadOSPlatform, "100", "iPadOS"},
+			{fleet.AndroidPlatform, "com.example.app", "Android"},
+		} {
+			t.Run(string(tc.platform), func(t *testing.T) {
+				fx := setup(t, nil)
+				_, err := fx.svc.AddAppStoreApp(fx.ctx, nil, fleet.VPPAppTeam{
+					AdamID:               tc.adamID,
+					Platform:             tc.platform,
+					AddAutoInstallPolicy: true,
+				})
+				require.EqualError(t, err, "Couldn't add software. automatic_install isn't supported for "+tc.name+
+					" apps. To install it automatically, add the app, then create a policy with the install software automation.")
+				require.Equal(t, http.StatusBadRequest, vppErrStatus(err))
+				require.False(t, fx.ds.InsertVPPAppWithTeamFuncInvoked)
+			})
+		}
+	})
+
 	t.Run("token and configuration are rejected", func(t *testing.T) {
 		fx := setup(t, nil)
 		app := windowsApp()

@@ -1428,7 +1428,14 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 	}
 
 	if appID.AddAutoInstallPolicy && appID.Platform != fleet.MacOSPlatform {
-		return nil, fleet.NewUserMessageError(errors.New("Currently, automatic install is only supported on macOS, Windows, and Linux. Please add the app without automatic_install and manually install it on the Host details page."), http.StatusBadRequest)
+		platformName := appID.Platform.DisplayName()
+		switch appID.Platform {
+		case fleet.WindowsPlatform:
+			platformName = "Microsoft Store"
+		case fleet.AndroidPlatform:
+			platformName = "Android"
+		}
+		return nil, fleet.NewUserMessageError(fmt.Errorf("Couldn't add software. automatic_install isn't supported for %s apps. To install it automatically, add the app, then create a policy with the install software automation.", platformName), http.StatusBadRequest)
 	}
 
 	appID.VersionName = strings.TrimSpace(appID.VersionName)
