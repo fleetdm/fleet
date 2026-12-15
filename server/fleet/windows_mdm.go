@@ -44,17 +44,20 @@ const (
 type MDMWindowsConfigProfile struct {
 	// ProfileUUID is the unique identifier of the configuration profile in
 	// Fleet. For Windows profiles, it is the letter "w" followed by a uuid.
-	ProfileUUID      string                      `db:"profile_uuid" json:"profile_uuid"`
-	TeamID           *uint                       `db:"team_id" json:"fleet_id"`
-	Name             string                      `db:"name" json:"name"`
-	Description      string                      `db:"description" json:"description"`
-	SyncML           []byte                      `db:"syncml" json:"-"`
-	Hidden           bool                        `db:"hidden" json:"hidden"`
-	LabelsIncludeAll []ConfigurationProfileLabel `db:"-" json:"labels_include_all,omitempty"`
-	LabelsIncludeAny []ConfigurationProfileLabel `db:"-" json:"labels_include_any,omitempty"`
-	LabelsExcludeAny []ConfigurationProfileLabel `db:"-" json:"labels_exclude_any,omitempty"`
-	CreatedAt        time.Time                   `db:"created_at" json:"created_at"`
-	UploadedAt       time.Time                   `db:"uploaded_at" json:"updated_at"` // NOTE: JSON field is still `updated_at` for historical reasons, would be an API breaking change
+	ProfileUUID string `db:"profile_uuid" json:"profile_uuid"`
+	TeamID      *uint  `db:"team_id" json:"fleet_id"`
+	Name        string `db:"name" json:"name"`
+	Description string `db:"description" json:"description"`
+	SyncML      []byte `db:"syncml" json:"-"`
+	Hidden      bool   `db:"hidden" json:"hidden"`
+	// TargetsBitLockerCSP is whether any Add/Replace targets the BitLocker CSP, not whether it conflicts with Fleet's
+	// disk encryption: that's decided by the allowlist when a check runs.
+	TargetsBitLockerCSP bool                        `db:"targets_bitlocker_csp" json:"-"`
+	LabelsIncludeAll    []ConfigurationProfileLabel `db:"-" json:"labels_include_all,omitempty"`
+	LabelsIncludeAny    []ConfigurationProfileLabel `db:"-" json:"labels_include_any,omitempty"`
+	LabelsExcludeAny    []ConfigurationProfileLabel `db:"-" json:"labels_exclude_any,omitempty"`
+	CreatedAt           time.Time                   `db:"created_at" json:"created_at"`
+	UploadedAt          time.Time                   `db:"uploaded_at" json:"updated_at"` // NOTE: JSON field is still `updated_at` for historical reasons, would be an API breaking change
 }
 
 type windowsProfileValidator struct {
