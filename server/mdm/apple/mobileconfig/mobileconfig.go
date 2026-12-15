@@ -2,6 +2,7 @@ package mobileconfig
 
 import (
 	"bytes"
+	"encoding/asn1"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	"github.com/fleetdm/fleet/v4/server/variables"
 	"github.com/micromdm/plist"
+	"github.com/smallstep/pkcs7"
 )
 
 const (
@@ -27,6 +29,7 @@ const (
 	// payloads (com.apple.security.scep).
 	SCEPPayloadType                        = "com.apple.security.scep"
 	DiskEncryptionProfileRestrictionErrMsg = "Couldn't add. The configuration profile can't include FileVault settings."
+	NoXMLDeclarationErrMsg                 = `Configuration profiles must start with "<?xml". Make sure the XML declaration is the first line and the file isn't saved with a byte order mark (BOM).`
 
 	// FleetdConfigPayloadIdentifier is the value for the PayloadIdentifier used
 	// by fleetd to read configuration values from the system.
@@ -89,12 +92,37 @@ type Parsed struct {
 	PayloadScope       string
 }
 
-func (mc Mobileconfig) IsSignedProfile() bool {
-	trimmed := bytes.TrimSpace(mc)
-	if bytes.HasPrefix(trimmed, []byte("${FLEET_")) || bytes.HasPrefix(trimmed, []byte("$FLEET_")) {
-		return false // Not a signed profile since it only contains secret variable.
+// signedDataContentType is the DER encoding of the PKCS7 SignedData content type.
+var signedDataContentType = func() []byte {
+	b, err := asn1.Marshal(pkcs7.OIDSignedData)
+	if err != nil {
+		panic(err)
 	}
-	return !bytes.HasPrefix(bytes.TrimSpace(mc), []byte("<?xml"))
+	return b
+}()
+
+// IsSignedProfile reports whether the profile is a PKCS7 SignedData document, by its header only.
+func (mc Mobileconfig) IsSignedProfile() bool {
+	if len(mc) < 2 || mc[0] != 0x30 {
+		return false
+	}
+	// Skip the length: short form or indefinite (0x80) is one byte, long form (0x81 to 0x84) is 1 + n.
+	header := 2
+	if mc[1] > 0x80 {
+		n := int(mc[1] & 0x7f)
+		if n > 4 {
+			return false
+		}
+		header += n
+	}
+	return len(mc) >= header && bytes.HasPrefix(mc[header:], signedDataContentType)
+}
+
+// HasXMLDeclaration reports whether the profile starts with an XML declaration or is only a secret variable.
+func (mc Mobileconfig) HasXMLDeclaration() bool {
+	trimmed := bytes.TrimSpace(mc)
+	return bytes.HasPrefix(trimmed, []byte("<?xml")) ||
+		bytes.HasPrefix(trimmed, []byte("${FLEET_")) || bytes.HasPrefix(trimmed, []byte("$FLEET_"))
 }
 
 // ParseConfigProfile attempts to parse the Mobileconfig byte slice as a Fleet MDMAppleConfigProfile.
@@ -109,6 +137,9 @@ func (mc Mobileconfig) ParseConfigProfile() (*Parsed, error) {
 	mcBytes = variables.ProfileDataVariableRegex.ReplaceAll(mcBytes, []byte(""))
 	if mc.IsSignedProfile() {
 		return nil, errors.New("signed profiles are not supported")
+	}
+	if !mc.HasXMLDeclaration() {
+		return nil, errors.New(NoXMLDeclarationErrMsg)
 	}
 	var p Parsed
 	if err := plist.Unmarshal(mcBytes, &p); err != nil {
@@ -157,6 +188,9 @@ func (mc Mobileconfig) payloadSummary() ([]payloadSummary, error) {
 	mcBytes = variables.ProfileDataVariableRegex.ReplaceAll(mcBytes, []byte(""))
 	if mc.IsSignedProfile() {
 		return nil, errors.New("signed profiles are not supported")
+	}
+	if !mc.HasXMLDeclaration() {
+		return nil, errors.New(NoXMLDeclarationErrMsg)
 	}
 
 	// unmarshal the values we need from the top-level object
