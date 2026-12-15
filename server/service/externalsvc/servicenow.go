@@ -163,6 +163,9 @@ func (s *ServiceNow) doOnce(ctx context.Context, method, endpoint string, payloa
 			// ServiceNow rate limits count requests per hour and Retry-After says when
 			// the hour resets. A wait past the cap can't be shortened by retrying sooner.
 			worthRetrying := serviceNowRetryAfter(resp.Header.Get("Retry-After")) <= serviceNowMaxRetryWait
+			if readErr != nil {
+				worthRetrying = worthRetrying && serviceNowRetryable(ctx, readErr)
+			}
 			return resp.Header, worthRetrying, snErr
 		}
 		return nil, false, snErr

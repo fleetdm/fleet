@@ -911,6 +911,33 @@ func TestServiceNowRetries(t *testing.T) {
 		assert.Empty(t, fake.waits)
 	})
 
+	t.Run("a failed response that is too large isn't requested again", func(t *testing.T) {
+		client, fake := newServiceNowFake(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write(make([]byte, serviceNowMaxResponseSize+1))
+		}))
+
+		_, err := client.Query(t.Context(), "cmdb_ci_computer", "", "sys_id")
+
+		requireServiceNowStatus(t, err, http.StatusServiceUnavailable)
+		_, tooLarge := errors.AsType[*http.MaxBytesError](err)
+		require.True(t, tooLarge, "got %v", err)
+		assert.Len(t, fake.recorded(), 1)
+	})
+
+	t.Run("a failed response with its body cut short is still retried", func(t *testing.T) {
+		client, fake := newServiceNowFake(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "50")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":`))
+		}))
+
+		_, err := client.Query(t.Context(), "cmdb_ci_computer", "", "sys_id")
+
+		requireServiceNowStatus(t, err, http.StatusServiceUnavailable)
+		assert.Len(t, fake.recorded(), serviceNowMaxAttempts)
+	})
+
 	t.Run("re-sends the body of a retried POST", func(t *testing.T) {
 		client, fake := newServiceNowFake(t, serviceNowReplies(
 			serviceNowReply{status: http.StatusServiceUnavailable},
