@@ -10874,6 +10874,19 @@ software:
 			require.ErrorContains(t, err, strings.ReplaceAll(c.expected, "{missing}", filepath.Join(dir, "scripts", "missing.ps1")))
 		})
 	}
+
+	t.Run("scripts_on_tvos_report_each_field", func(t *testing.T) {
+		path, _ := writeFleet(t, `    - app_store_id: "1091189122"
+      platform: tvos
+      install_script:
+        path: ./scripts/install.ps1
+      uninstall_script:
+        path: ./scripts/install.ps1
+`)
+		_, err := runAppNoChecks([]string{"gitops", "-f", path, "--dry-run"})
+		require.ErrorContains(t, err, `Couldn't apply (app_store_id "1091189122"). install_script isn't supported for tvOS apps, because scripts aren't supported on Apple TV.`)
+		require.ErrorContains(t, err, `Couldn't apply (app_store_id "1091189122"). uninstall_script isn't supported for tvOS apps, because scripts aren't supported on Apple TV.`)
+	})
 }
 
 func TestGitOpsRedactsExpandedSecretsInOutput(t *testing.T) {
