@@ -620,9 +620,6 @@ func (svc *Service) validateAIProvider(ctx context.Context, invalid *fleet.Inval
 			if merged.HighModel == "" {
 				invalid.Append("ai_provider.high_model", aiProviderReasonModelRequired)
 			}
-			if newKeyProvided && svc.config.Server.PrivateKey == "" {
-				invalid.Append("ai_provider.api_key", missingServerPrivateKeyMessage)
-			}
 			// The stored key is only kept when the provider stays the same: a key for one provider is useless for the
 			// other.
 			if merged.Provider == old.Provider {
@@ -1006,7 +1003,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	// "the request changes it" is measured against that
 	legacyDiskEncryptionChanged := legacyDiskEncryption.Valid && legacyDiskEncryption.Value != oldAppConfig.MDM.DiskEncryptionSettingsAllEnabled()
 	anyDiskEncryptionSet := legacyDiskEncryption.Valid
-	enablingDiskEncryption := false
 	for _, f := range []struct {
 		incoming optjson.Bool
 		merged   *optjson.Bool
@@ -1038,11 +1034,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 			*f.merged = f.old
 		}
 		anyDiskEncryptionSet = anyDiskEncryptionSet || f.merged.Set
-		enablingDiskEncryption = enablingDiskEncryption || (f.merged.Valid && f.merged.Value && !f.old.Value)
-	}
-	if enablingDiskEncryption && svc.config.Server.PrivateKey == "" {
-		return nil, ctxerr.New(ctx,
-			"Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 	// the flat toggle is virtual (the AND of the four); recompute it so
 	// validation, activities, and the saved JSON see the effective value.
@@ -2259,6 +2250,18 @@ func (svc *Service) processSavedAppConfigChanges(
 		}
 	}
 
+	if oldAppConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment != appConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment {
+		var act fleet.ActivityDetails
+		if appConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment {
+			act = fleet.ActivityTypeEnabledAndroidZeroTouchOnlyEnrollment{}
+		} else {
+			act = fleet.ActivityTypeDisabledAndroidZeroTouchOnlyEnrollment{}
+		}
+		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), act); err != nil {
+			return ctxerr.Wrap(ctx, err, fmt.Sprintf("create activity %s", act.ActivityName()))
+		}
+	}
+
 	return nil
 }
 
@@ -2920,6 +2923,10 @@ func (svc *Service) validateMDM(
 
 	if mdm.OnlyAllowAppleBusinessEnrollment && !lic.IsPremium() {
 		invalid.Append("mdm.only_allow_apple_business_enrollment", ErrMissingLicense.Error())
+	}
+
+	if mdm.OnlyAllowAndroidZeroTouchEnrollment && !lic.IsPremium() {
+		invalid.Append("mdm.only_allow_android_zero_touch_enrollment", ErrMissingLicense.Error())
 	}
 
 	return nil

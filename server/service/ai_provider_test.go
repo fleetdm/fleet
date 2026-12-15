@@ -73,7 +73,6 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 		body       string
 		gitOps     bool
 		dryRun     bool
-		noPrivKey  bool
 		checkErr   error
 		problems   map[string]llm.Category
 		aiDisabled bool
@@ -210,12 +209,6 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 			want:   want{errContains: "connection refused"},
 		},
 		{
-			name:      "new key without a server private key",
-			noPrivKey: true,
-			body:      fmt.Sprintf(`{"ai_provider":{"provider":"anthropic","api_key":%q,"low_model":"claude-low","high_model":"claude-high"}}`, newKey),
-			want:      want{errs: map[string]string{"ai_provider.api_key": missingServerPrivateKeyMessage}},
-		},
-		{
 			name:   "empty provider clears the key and models",
 			stored: storedState{settings: anthropic},
 			body:   `{"ai_provider":{"provider":""}}`,
@@ -278,7 +271,6 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 			body       string
 			gitOps     bool
 			dryRun     bool
-			noPrivKey  bool
 			checkErr   error
 			problems   map[string]llm.Category
 			aiDisabled bool
@@ -296,9 +288,6 @@ func TestModifyAppConfigAIProvider(t *testing.T) {
 			ds := new(mock.Store)
 			cfg := config.TestConfig()
 			cfg.Server.PrivateKey = "test-private-key-not-used-by-mock"
-			if tc.noPrivKey {
-				cfg.Server.PrivateKey = ""
-			}
 			client := &fakeAIProviderClient{err: tc.checkErr, problems: tc.problems}
 			var clientProvider llm.Provider
 			var clientKey string

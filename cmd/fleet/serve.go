@@ -1583,6 +1583,8 @@ func getTLSConfig(profile string) *tls.Config {
 		cfg.MinVersion = tls.VersionTLS13
 		cfg.CurvePreferences = append(
 			cfg.CurvePreferences,
+			tls.X25519MLKEM768,     // hybrid post-quantum (widely deployed)
+			tls.SecP384r1MLKEM1024, // hybrid post-quantum (CNSA 2.0)
 			tls.X25519,
 			tls.CurveP256,
 			tls.CurveP384,
@@ -1602,6 +1604,8 @@ func getTLSConfig(profile string) *tls.Config {
 		cfg.MinVersion = tls.VersionTLS12
 		cfg.CurvePreferences = append(
 			cfg.CurvePreferences,
+			tls.X25519MLKEM768,     // hybrid post-quantum (widely deployed)
+			tls.SecP384r1MLKEM1024, // hybrid post-quantum (CNSA 2.0)
 			tls.X25519,
 			tls.CurveP256,
 			tls.CurveP384,

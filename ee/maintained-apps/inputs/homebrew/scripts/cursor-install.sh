@@ -211,6 +211,4 @@ fi
 sudo rm -rf "$APPDIR/Cursor.app"
 legacy_status=$?
 relaunch_application 'com.todesktop.230313mzl4w4u92' "$APPDIR/Grok Build.app"
-mkdir -p .
-/bin/ln -h -f -s -- "$APPDIR/Grok Build.app/Contents/Resources/app/bin/code" "cursor" || exit $?
 exit "$legacy_status"

@@ -113,7 +113,7 @@ Fleet marks company-owned iPhones, iPads, and Android hosts as managed in Google
 
 fleetdm.com:
 
-- Registers your Fleet server when you connect Google, and returns a per-server secret.
+- Registers your Fleet server when you connect Google, and returns a per-server secret. Before it does, it checks with Google that your Google Workspace delegated your service account.
 - Runs the end user's Google sign-in on iPhones and iPads. It starts when the end user opens the **Self-service** web clip. There's no button to find.
 - Uses the sign-in to find the device in Google and sends the result to your Fleet server. Fleet refuses a device that's already registered to another host, so a link copied to a personal device can't take over a company-owned host.
 
@@ -121,12 +121,12 @@ Android hosts don't use fleetdm.com for this. Your Fleet server finds each compa
 
 The [Chrome bookmark](https://fleetdm.com/guides/google-conditional-access-integration#register-hosts-with-a-chrome-bookmark) doesn't send device traffic to fleetdm.com either. Use it if you don't want device traffic going to fleetdm.com. Your Fleet server still contacts fleetdm.com once, when you connect Google. Learn [why the bookmark needs Google connected](https://fleetdm.com/guides/google-conditional-access-integration#register-hosts-with-a-chrome-bookmark).
 
-fleetdm.com doesn't mark devices as managed. Your Fleet server does that with a service account you create in your own Google Cloud project, with domain-wide delegation limited to the `cloud-identity.devices` scope. You own the credential. The Fleet server unmarks a device when its host is deleted or unenrolled, or when you remove the host's Google device ID. No Google service account credentials pass through fleetdm.com.
+fleetdm.com doesn't mark devices as managed. Your Fleet server does that with a service account you create in your own Google Cloud project, with domain-wide delegation limited to the `cloud-identity.devices` and `cloud-identity.devices.readonly` scopes. You own the credential. The Fleet server unmarks a device when its host is deleted or unenrolled, or when you remove the host's Google device ID. The service account key never leaves your Fleet server. When you connect Google, your Fleet server sends fleetdm.com a signed request, valid for 2 minutes, for a token that can only read your device list. fleetdm.com uses the token once, to check that Google lists devices for your customer ID, and revokes it. It doesn't read your devices, and it doesn't store or log the request or the token.
 
 Compared to Android MDM:
 
 - If you restrict inbound traffic, [allow the endpoint fleetdm.com calls](https://fleetdm.com/guides/what-api-endpoints-to-expose-to-the-public-internet#conditional-access-google).
-- New data passes through fleetdm.com: the Fleet server URL, your Google customer ID, and, for each iPhone or iPad that signs in, its host UUID, the end user's Google account, and the names of that account's device records in Google.
+- New data passes through fleetdm.com: the Fleet server URL, your Google customer ID, your service account's client ID, and, for each iPhone or iPad that signs in, its host UUID, the end user's Google account, and the names of that account's device records in Google.
 
 ## Further reading
 
