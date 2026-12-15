@@ -2,6 +2,9 @@ import { screen } from "@testing-library/react";
 import React from "react";
 
 import {
+  createMockAppStoreAppVersionAndroid,
+  createMockAppStoreAppVersionIos,
+  createMockAppStoreAppVersionMsStore,
   createMockSoftwarePackage,
   createMockSoftwareTitle,
 } from "__mocks__/softwareMock";
@@ -63,6 +66,52 @@ describe("SoftwareLibraryTableConfig", () => {
     expect(nonSortableKeys).toContain("Installed version");
     expect(nonSortableKeys).toContain("Library version");
     expect(nonSortableKeys).toContain("Type");
+  });
+
+  describe("Library version column", () => {
+    const render = createCustomRenderer({ withBackendMock: true });
+    // The Library version column is identified by `id` (not `accessor`), so
+    // its union-type doesn't expose `Cell` directly — cast through `unknown`
+    // to pull the render function out for a focused unit test.
+    const libraryVersionCol = (headers.find(
+      (h) => h.id === "library_version"
+    ) as unknown) as {
+      Cell: React.ComponentType<{
+        row: { original: ReturnType<typeof createMockSoftwareTitle> };
+      }>;
+    };
+    const LibraryVersionCell = libraryVersionCol.Cell;
+
+    it("renders 'Latest' for Microsoft Store (Windows) app store titles", () => {
+      const title = createMockSoftwareTitle({
+        packages: null,
+        app_store_apps: [
+          createMockAppStoreAppVersionMsStore({ version: "ignored-by-ui" }),
+        ],
+      });
+      render(<LibraryVersionCell row={{ original: title }} />);
+      expect(screen.getByText("Latest")).toBeInTheDocument();
+    });
+
+    it("renders the raw store version for Apple VPP titles", () => {
+      const title = createMockSoftwareTitle({
+        packages: null,
+        app_store_apps: [createMockAppStoreAppVersionIos({ version: "1.2.3" })],
+      });
+      render(<LibraryVersionCell row={{ original: title }} />);
+      expect(screen.getByText("1.2.3")).toBeInTheDocument();
+    });
+
+    it("renders the raw store version for Android Play Store titles", () => {
+      const title = createMockSoftwareTitle({
+        packages: null,
+        app_store_apps: [
+          createMockAppStoreAppVersionAndroid({ version: "7.8.9" }),
+        ],
+      });
+      render(<LibraryVersionCell row={{ original: title }} />);
+      expect(screen.getByText("7.8.9")).toBeInTheDocument();
+    });
   });
 
   it("shows the automatic install indicator when only a later package has automatic_install_policies", () => {

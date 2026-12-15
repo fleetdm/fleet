@@ -292,7 +292,7 @@ Fixing small inconsistencies quickly is worth it. When we tolerate and overlook 
 
 ## Why t-shirt size customer promises before committing? 
 
-[Customer promises](https://fleetdm.com/handbook/company/product-groups#new-customer-promise-s) are one of the ways we collaborate with our customers to improve Fleet. We [t-shirt size](https://fleetdm.com/handbook/company/product-groups#t-shirt-sizing-capacity-planning) all customer promises and place them on our [release planning project](https://github.com/orgs/fleetdm/projects/87) before committing to them. This allows us to make sure there is available product design and engineering capacity to deliver the promise before we commit to a delivery date.
+[Customer promises](https://fleetdm.com/handbook/company/product-groups#customer-promise-s) are one of the ways we collaborate with our customers to improve Fleet. We [t-shirt size](https://fleetdm.com/handbook/company/product-groups#t-shirt-sizing-capacity-planning) all customer promises and place them on our [release planning project](https://github.com/orgs/fleetdm/projects/87) before committing to them. This allows us to make sure there is available product design and engineering capacity to deliver the promise before we commit to a delivery date.
 
 
 ## Why make it obvious when stuff breaks?
@@ -509,6 +509,11 @@ Every internal meeting is inherently "optional" in the sense that if it's not a 
 ## Why think like a historian?
 
 When choosing a title for Google docs at Fleet, include enough context that someone in the future can understand not just _what_ is being discussed, but _why_ it matters and how it fits in.  This is especially important for meeting agendas.  A bare Google Doc title like "Write up scavenger hunt" is hard to find in search and can be difficult for other people to learn from or contribute to.  Compare that with "Write up scavenger hunt for SF party on May 12 celebrating announcement" — now anyone who finds the doc later knows the purpose of the meeting, without needing to ask.  This makes the Google doc more discoverable in search, more accessible, and more useful for everyone at the company — now and in the future.
+
+
+## Why do official contract templates live in git?
+
+Fleet's official contract templates, like the master services agreement (MSA), live in git so that anyone can look back at exactly what the terms said at any point in time, and why they changed.  Every change goes through a pull request, which means the reasons for a change are written down in the pull request discussion and commit history, where they can be referenced later.
 
 
 ## Why preserve large free blocks on calendars?

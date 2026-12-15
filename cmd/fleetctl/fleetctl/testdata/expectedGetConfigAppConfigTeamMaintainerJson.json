@@ -23,6 +23,12 @@
       "host_expiry_enabled": false,
       "host_expiry_window": 0
     },
+    "ai_provider": {
+      "provider": "",
+      "api_key": "",
+      "low_model": "",
+      "high_model": ""
+    },
     "activity_expiry_settings": {
       "activity_expiry_enabled": false,
       "activity_expiry_window": 0,
@@ -138,6 +144,7 @@
       "microsoft_graph_credential_invalid": false,
       "apple_require_hardware_attestation": false,
       "only_allow_apple_business_enrollment": false,
+      "only_allow_android_zero_touch_enrollment": false,
       "enable_profile_validation": false,
       "macos_migration": {
         "enable": false,

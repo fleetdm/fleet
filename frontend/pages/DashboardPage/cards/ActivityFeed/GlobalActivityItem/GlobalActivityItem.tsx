@@ -57,6 +57,7 @@ const ACTIVITIES_WITH_DETAILS = new Set([
   ActivityType.EditedActivityAutomations,
   ActivityType.LiveQuery,
   ActivityType.InstalledAppStoreApp,
+  ActivityType.UninstalledAppStoreApp,
   ActivityType.RanScriptBatch,
   ActivityType.CanceledScriptBatch,
   ActivityType.FailedEnrollmentProfileRenewal,
@@ -183,15 +184,21 @@ const eulaPlatformSuffix = (activity: IActivity) => {
   return platform ? ` for ${PLATFORM_DISPLAY_NAMES[platform]} hosts` : "";
 };
 
-// macOS activities carry version_name ("Default version") too; scope the
-// suffix to mobile so macOS copy stays unchanged.
+// macOS VPP activities carry version_name ("Default version") too; scope the
+// mobile suffix so macOS copy stays unchanged. Windows MS Store app activities
+// opt in via the flag: every version there is admin-named and belongs in copy.
 const makeVersionSuffix = (
   platform: string | undefined,
-  versionName: string | undefined
-): string =>
-  versionName && (isMobilePlatform(platform || "") || isAppleTV(platform || ""))
-    ? ` (${versionName})`
-    : "";
+  versionName: string | undefined,
+  isAppStoreAppActivity = false
+): string => {
+  if (!versionName) return "";
+  if (isMobilePlatform(platform || "") || isAppleTV(platform || ""))
+    return ` (${versionName})`;
+  if (isAppStoreAppActivity && platform === "windows")
+    return ` (${versionName})`;
+  return "";
+};
 
 const TAGGED_TEMPLATES = {
   liveQueryActivityTemplate: (activity: IActivity) => {
@@ -359,7 +366,7 @@ const TAGGED_TEMPLATES = {
               <>
                 The host expiry window configured in{" "}
                 <strong>
-                  Settings &gt; Organization settings &gt; Advanced options
+                  Settings &gt; Organization settings &gt; Advanced
                 </strong>
               </>
             }
@@ -1654,10 +1661,15 @@ const TAGGED_TEMPLATES = {
     );
   },
   addedSoftware: (activity: IActivity) => {
+    const { software_title, software_display_name } = activity.details || {};
+    const title = getDisplayedSoftwareName(
+      software_title,
+      software_display_name
+    );
     return (
       <>
         {" "}
-        added <b>{activity.details?.software_package}</b> to{" "}
+        added <b>{title}</b> to{" "}
         {activity.details?.fleet_name ? (
           <>
             the <b>{activity.details?.fleet_name}</b> fleet.
@@ -1669,10 +1681,15 @@ const TAGGED_TEMPLATES = {
     );
   },
   editedSoftware: (activity: IActivity) => {
+    const { software_title, software_display_name } = activity.details || {};
+    const title = getDisplayedSoftwareName(
+      software_title,
+      software_display_name
+    );
     return (
       <>
         {" "}
-        edited <b>{activity.details?.software_package}</b> on{" "}
+        edited <b>{title}</b> on{" "}
         {activity.details?.fleet_name ? (
           <>
             the <b>{activity.details?.fleet_name}</b> fleet.
@@ -1684,10 +1701,15 @@ const TAGGED_TEMPLATES = {
     );
   },
   deletedSoftware: (activity: IActivity) => {
+    const { software_title, software_display_name } = activity.details || {};
+    const title = getDisplayedSoftwareName(
+      software_title,
+      software_display_name
+    );
     return (
       <>
         {" "}
-        deleted <b>{activity.details?.software_package}</b> from{" "}
+        deleted <b>{title}</b> from{" "}
         {activity.details?.fleet_name ? (
           <>
             the <b>{activity.details?.fleet_name}</b> fleet.
@@ -1738,13 +1760,15 @@ const TAGGED_TEMPLATES = {
       activity.type === ActivityType.InstalledSoftware;
     const isScriptPackageSource = SCRIPT_PACKAGE_SOURCES.includes(source || "");
 
+    const isAppStoreAppActivity =
+      activity.type === ActivityType.InstalledAppStoreApp ||
+      activity.type === ActivityType.UninstalledAppStoreApp;
     // Install activities use host_platform (per-host); make/edit/delete use
     // platform (per-title). Both route through makeVersionSuffix for the same
-    // "mobile only, else empty" rule.
-    const versionSuffix =
-      activity.type === ActivityType.InstalledAppStoreApp
-        ? makeVersionSuffix(hostPlatform, versionName)
-        : "";
+    // mobile rule, extended to Windows when the activity is MS Store.
+    const versionSuffix = isAppStoreAppActivity
+      ? makeVersionSuffix(hostPlatform, versionName, true)
+      : "";
 
     if (skipped_install) {
       return (
@@ -1796,9 +1820,11 @@ const TAGGED_TEMPLATES = {
 
     const {
       host_display_name: hostName,
+      host_platform: hostPlatform,
       software_title,
       software_display_name,
       self_service,
+      version_name: versionName,
     } = details;
     const title = getDisplayedSoftwareName(
       software_title,
@@ -1811,13 +1837,18 @@ const TAGGED_TEMPLATES = {
       !!details.software_package &&
       activity.type === ActivityType.InstalledSoftware;
 
+    const versionSuffix =
+      activity.type === ActivityType.UninstalledAppStoreApp
+        ? makeVersionSuffix(hostPlatform, versionName, true)
+        : "";
+
     if (self_service) {
       return (
         <>
           {" "}
           <b>{title}</b>
-          {showSoftwarePackage && ` (${details.software_package})`}{" "}
-          {getInstallUninstallStatusPredicatePassive(status)} on{" "}
+          {showSoftwarePackage && ` (${details.software_package})`}
+          {versionSuffix} {getInstallUninstallStatusPredicatePassive(status)} on{" "}
           <b>{hostName}</b> (self service).
         </>
       );
@@ -1827,8 +1858,8 @@ const TAGGED_TEMPLATES = {
       <>
         {" "}
         {getInstallUninstallStatusPredicate(status)} software <b>{title}</b>
-        {showSoftwarePackage && ` (${details.software_package})`} from{" "}
-        <b>{hostName}</b>.
+        {showSoftwarePackage && ` (${details.software_package})`}
+        {versionSuffix} from <b>{hostName}</b>.
       </>
     );
   },
@@ -1907,15 +1938,20 @@ const TAGGED_TEMPLATES = {
   },
   addedAppStoreApp: (activity: IActivity) => {
     const {
-      software_title: swTitle,
+      software_title,
+      software_display_name,
       platform: swPlatform,
       version_name: versionName,
     } = activity.details || {};
+    const title = getDisplayedSoftwareName(
+      software_title,
+      software_display_name
+    );
     return (
       <>
         {" "}
-        added <b>{swTitle}</b>
-        {makeVersionSuffix(swPlatform, versionName)}{" "}
+        added <b>{title}</b>
+        {makeVersionSuffix(swPlatform, versionName, true)}{" "}
         {swPlatform ? `(${PLATFORM_DISPLAY_NAMES[swPlatform]}) ` : ""}
         to{" "}
         {activity.details?.fleet_name ? (
@@ -1944,7 +1980,7 @@ const TAGGED_TEMPLATES = {
       <>
         {" "}
         edited <b>{title}</b>
-        {makeVersionSuffix(platform, versionName)}{" "}
+        {makeVersionSuffix(platform, versionName, true)}{" "}
         {platform ? `(${PLATFORM_DISPLAY_NAMES[platform]}) ` : ""}
         on{" "}
         {activity.details?.fleet_name ? (
@@ -1973,7 +2009,7 @@ const TAGGED_TEMPLATES = {
       <>
         {" "}
         deleted <b>{title}</b>
-        {makeVersionSuffix(platform, versionName)}{" "}
+        {makeVersionSuffix(platform, versionName, true)}{" "}
         {platform ? `(${PLATFORM_DISPLAY_NAMES[platform]}) ` : ""}
         from{" "}
         {activity.details?.fleet_name ? (
@@ -2113,16 +2149,23 @@ const TAGGED_TEMPLATES = {
       software_title,
       software_display_name,
       host_display_name: hostName,
+      host_platform: hostPlatform,
+      version_name: versionName,
       from_setup_experience: fromSetupExperience,
     } = activity.details || {};
     const title = getDisplayedSoftwareName(
       software_title,
       software_display_name
     );
+    const versionSuffix =
+      activity.type === ActivityType.CanceledInstallAppStoreApp
+        ? makeVersionSuffix(hostPlatform, versionName, true)
+        : "";
     return (
       <>
         {" "}
-        canceled <b>{title}</b> install on <b>{hostName}</b>
+        canceled <b>{title}</b>
+        {versionSuffix} install on <b>{hostName}</b>
         {fromSetupExperience
           ? " during setup experience. End user was asked to restart"
           : ""}
@@ -2153,15 +2196,23 @@ const TAGGED_TEMPLATES = {
       software_title,
       software_display_name,
       host_display_name: hostName,
+      version_name: versionName,
     } = activity.details || {};
     const title = getDisplayedSoftwareName(
       software_title,
       software_display_name
     );
+    // canceled_uninstall_app_store_app is MS-Store-only, so the activity type
+    // alone gates platform.
+    const versionSuffix =
+      activity.type === ActivityType.CanceledUninstallAppStoreApp && versionName
+        ? ` (${versionName})`
+        : "";
     return (
       <>
         {" "}
-        canceled <b>{title}</b> uninstall on <b>{hostName}</b>.
+        canceled <b>{title}</b>
+        {versionSuffix} uninstall on <b>{hostName}</b>.
       </>
     );
   },
@@ -2753,6 +2804,12 @@ const TAGGED_TEMPLATES = {
   disabledOnlyAppleBusinessEnrollment: () => {
     return <>disabled Apple Business only enrollment for Apple hosts.</>;
   },
+  enabledOnlyAndroidZeroTouchEnrollment: () => {
+    return <>enabled zero-touch only enrollment for Android hosts.</>;
+  },
+  disabledOnlyAndroidZeroTouchEnrollment: () => {
+    return <>disabled zero-touch only enrollment for Android hosts.</>;
+  },
   editedPatchDeadlineSettings: (activity: IActivity) => {
     const { details } = activity;
     if (!details) {
@@ -3164,7 +3221,8 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     case ActivityType.InstalledAllSelfServiceSoftware: {
       return TAGGED_TEMPLATES.installedAllSelfServiceSoftware(activity);
     }
-    case ActivityType.UninstalledSoftware: {
+    case ActivityType.UninstalledSoftware:
+    case ActivityType.UninstalledAppStoreApp: {
       return TAGGED_TEMPLATES.uninstalledSoftware(activity);
     }
     case ActivityType.AddedAppStoreApp: {
@@ -3264,7 +3322,8 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     case ActivityType.CanceledInstallAppStoreApp: {
       return TAGGED_TEMPLATES.canceledInstallSoftware(activity);
     }
-    case ActivityType.CanceledUninstallSoftware: {
+    case ActivityType.CanceledUninstallSoftware:
+    case ActivityType.CanceledUninstallAppStoreApp: {
       return TAGGED_TEMPLATES.canceledUninstallSoftware(activity);
     }
     case ActivityType.CanceledSetupExperience: {
@@ -3402,6 +3461,12 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     case ActivityType.DisabledAppleBusinessOnlyEnrollment: {
       return TAGGED_TEMPLATES.disabledOnlyAppleBusinessEnrollment();
     }
+    case ActivityType.EnabledAndroidZeroTouchOnlyEnrollment: {
+      return TAGGED_TEMPLATES.enabledOnlyAndroidZeroTouchEnrollment();
+    }
+    case ActivityType.DisabledAndroidZeroTouchOnlyEnrollment: {
+      return TAGGED_TEMPLATES.disabledOnlyAndroidZeroTouchEnrollment();
+    }
     default: {
       return TAGGED_TEMPLATES.defaultActivityTemplate(activity);
     }
@@ -3446,6 +3511,7 @@ const GlobalActivityItem = ({
       case ActivityType.InstalledSoftware:
       case ActivityType.UninstalledSoftware:
       case ActivityType.InstalledAppStoreApp:
+      case ActivityType.UninstalledAppStoreApp:
         // Self-service activities render as a passive-voice sentence in the
         // template (e.g. "<title> was installed on <host> (self-service).")
         // without an actor prefix.

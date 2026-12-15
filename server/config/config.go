@@ -336,10 +336,7 @@ type OsqueryConfig struct {
 
 	// MaxLogWriteBodySize overrides the default request body size limit
 	// for the /api/osquery/log endpoint. A value of 0 means use the
-	// built-in default (DefaultMaxOsqueryLogWriteSize). This setting
-	// only takes effect when allow_body_auth_fallback is true (legacy
-	// body-auth mode). When allow_body_auth_fallback is false (header-
-	// auth mode) the route is not subject to any body size limit.
+	// built-in default (DefaultMaxOsqueryLogWriteSize).
 	MaxLogWriteBodySize int64 `yaml:"max_log_write_body_size"`
 	// MaxDistributedWriteBodySize is the equivalent of MaxLogWriteBodySize
 	// for /api/osquery/distributed/write.
@@ -1362,8 +1359,6 @@ type MDMConfig struct {
 	AppleSCEPStaticChallengeEnabled bool `yaml:"apple_scep_static_challenge_enabled"`
 }
 
-// IsCustomDiskEncryptionEnabled reports whether custom disk encryption configuration profiles are allowed. Any of the equivalent
-// (and deprecated) options enables the behavior.
 // OneTimeEnrollSecretsEnabled reports whether any platform mints one-time enroll secrets. An enrolling agent presents a
 // secret without saying which platform minted it, so the lookup has to run whenever any switch is on.
 func (m MDMConfig) OneTimeEnrollSecretsEnabled() bool {
@@ -1381,6 +1376,8 @@ func (m MDMConfig) OneTimeEnrollSecretsEnabledForPlatform(platform string) bool 
 	return m.AppleOneTimeEnrollSecrets
 }
 
+// IsCustomDiskEncryptionEnabled reports whether custom disk encryption configuration profiles are allowed. Any of the equivalent
+// (and deprecated) options enables the behavior.
 func (m MDMConfig) IsCustomDiskEncryptionEnabled() bool {
 	return m.EnableCustomOSUpdatesAndFileVault || m.EnableCustomFileVault || m.EnableCustomDiskEncryption
 }
@@ -2007,9 +2004,9 @@ func (man Manager) addConfigs() {
 	man.addConfigInt("osquery.ai_session_max_tool_calls_per_refresh", 0,
 		"Maximum number of new tool calls requested per host AI agent session at each detail refresh (0 for no limit)")
 	man.addConfigByteSize("osquery.max_log_write_body_size", "0",
-		"Maximum body size for the osquery/log endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (10MiB). Only applied when osquery.allow_body_auth_fallback is true. In header-auth mode (false) the route is not subject to any body size limit; this value is ignored.")
+		"Maximum body size for the osquery/log endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (10MiB).")
 	man.addConfigByteSize("osquery.max_distributed_write_body_size", "0",
-		"Maximum body size for the osquery/distributed/write endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (5MiB). Only applied when osquery.allow_body_auth_fallback is true. In header-auth mode (false) the route is not subject to any body size limit; this value is ignored.")
+		"Maximum body size for the osquery/distributed/write endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (5MiB).")
 	man.addConfigBool("osquery.config_etags", false,
 		"Enable conditional osquery config requests: agents that send an etag receive the minimal 'unchanged' body when their config is current. Off by default; while off, every response is the full config with no etag, identical to the behavior before this feature existed.")
 	man.addConfigBool("osquery.redis_config_etags", false,

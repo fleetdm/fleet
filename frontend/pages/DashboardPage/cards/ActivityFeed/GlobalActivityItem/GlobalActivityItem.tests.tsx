@@ -2241,11 +2241,12 @@ describe("Activity Feed", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders an 'added_software' type activity for a team", () => {
+  it("renders an 'added_software' type activity for a team, preferring the display-name override over the title", () => {
     const activity = createMockActivity({
       type: ActivityType.AddedSoftware,
       details: {
         software_title: "Foo bar",
+        software_display_name: "Foo (renamed)",
         software_package: "foobar.pkg",
         fleet_name: "Alphas",
       },
@@ -2253,9 +2254,8 @@ describe("Activity Feed", () => {
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
     expect(screen.getByText("added", { exact: false })).toBeInTheDocument();
-    expect(
-      screen.getByText("foobar.pkg", { exact: false })
-    ).toBeInTheDocument();
+    expect(screen.getByText("Foo (renamed)")).toBeInTheDocument();
+    expect(screen.queryByText("foobar.pkg")).toBeNull();
     expect(
       screen.getByText(" to the ", {
         exact: false,
@@ -2267,11 +2267,28 @@ describe("Activity Feed", () => {
     expect(withNoTeams).toBeNull();
   });
 
-  it("renders an 'edited_software' type activity for a team", () => {
+  it("renders an 'added_software' type activity for a team, falling back to the raw title when no display-name override is set", () => {
+    const activity = createMockActivity({
+      type: ActivityType.AddedSoftware,
+      details: {
+        software_title: "Foo bar",
+        software_display_name: "",
+        software_package: "foobar.pkg",
+        fleet_name: "Alphas",
+      },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(screen.getByText("Foo bar")).toBeInTheDocument();
+    expect(screen.queryByText("foobar.pkg")).toBeNull();
+  });
+
+  it("renders an 'edited_software' type activity for a team, preferring the display-name override over the title", () => {
     const activity = createMockActivity({
       type: ActivityType.EditedSoftware,
       details: {
         software_title: "Foo bar",
+        software_display_name: "Foo (renamed)",
         software_package: "foobar.pkg",
         fleet_name: "Alphas",
       },
@@ -2279,6 +2296,8 @@ describe("Activity Feed", () => {
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
     expect(screen.getByText("edited", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("Foo (renamed)")).toBeInTheDocument();
+    expect(screen.queryByText("foobar.pkg")).toBeNull();
     expect(
       screen.getByText(" on the ", {
         exact: false,
@@ -2290,11 +2309,12 @@ describe("Activity Feed", () => {
     expect(withNoTeams).toBeNull();
   });
 
-  it("renders a 'deleted_software' type activity for a team", () => {
+  it("renders a 'deleted_software' type activity for a team, preferring the display-name override over the title", () => {
     const activity = createMockActivity({
       type: ActivityType.DeletedSoftware,
       details: {
         software_title: "Foo bar",
+        software_display_name: "Foo (renamed)",
         software_package: "foobar.pkg",
         fleet_name: "Alphas",
       },
@@ -2302,9 +2322,8 @@ describe("Activity Feed", () => {
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
     expect(screen.getByText("deleted", { exact: false })).toBeInTheDocument();
-    expect(
-      screen.getByText("foobar.pkg", { exact: false })
-    ).toBeInTheDocument();
+    expect(screen.getByText("Foo (renamed)")).toBeInTheDocument();
+    expect(screen.queryByText("foobar.pkg")).toBeNull();
     expect(
       screen.getByText(" from the ", {
         exact: false,
@@ -2319,14 +2338,16 @@ describe("Activity Feed", () => {
   it("renders an 'added_software' type activity for hosts that are unassigned.", () => {
     const activity = createMockActivity({
       type: ActivityType.AddedSoftware,
-      details: { software_title: "Foo bar", software_package: "foobar.pkg" },
+      details: {
+        software_title: "Foo bar",
+        software_display_name: "",
+        software_package: "foobar.pkg",
+      },
     });
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
     expect(screen.getByText("added", { exact: false })).toBeInTheDocument();
-    expect(
-      screen.getByText("foobar.pkg", { exact: false })
-    ).toBeInTheDocument();
+    expect(screen.getByText("Foo bar")).toBeInTheDocument();
     expect(
       screen.getByText("to unassigned.", { exact: false })
     ).toBeInTheDocument();
@@ -2337,12 +2358,14 @@ describe("Activity Feed", () => {
       type: ActivityType.EditedSoftware,
       details: {
         software_title: "Foo bar",
+        software_display_name: "",
         software_package: "foobar.pkg",
       },
     });
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
     expect(screen.getByText("edited", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("Foo bar")).toBeInTheDocument();
     expect(
       screen.getByText("on unassigned", { exact: false })
     ).toBeInTheDocument();
@@ -2351,14 +2374,16 @@ describe("Activity Feed", () => {
   it("renders a 'deleted_software' type activity for hosts that are unassigned.", () => {
     const activity = createMockActivity({
       type: ActivityType.DeletedSoftware,
-      details: { software_title: "Foo bar", software_package: "foobar.pkg" },
+      details: {
+        software_title: "Foo bar",
+        software_display_name: "",
+        software_package: "foobar.pkg",
+      },
     });
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
     expect(screen.getByText("deleted", { exact: false })).toBeInTheDocument();
-    expect(
-      screen.getByText("foobar.pkg", { exact: false })
-    ).toBeInTheDocument();
+    expect(screen.getByText("Foo bar")).toBeInTheDocument();
     expect(
       screen.getByText("from unassigned.", { exact: false })
     ).toBeInTheDocument();
@@ -2607,6 +2632,48 @@ describe("Activity Feed", () => {
     expect(screen.queryByText(/\(Default version\)/)).toBeNull();
   });
 
+  // Microsoft Store (Windows) app_store_app activities opt into the version
+  // suffix. Windows custom-package installs share host_platform=windows but
+  // ride a different activity type and must stay suffix-free.
+  it.each([
+    [ActivityType.InstalledAppStoreApp, "installed"],
+    [ActivityType.UninstalledAppStoreApp, "uninstalled"],
+    [ActivityType.CanceledInstallAppStoreApp, "canceled install"],
+    [ActivityType.CanceledUninstallAppStoreApp, "canceled uninstall"],
+  ])("appends the version name on a Windows %s activity", (activityType) => {
+    const activity = createMockActivity({
+      type: activityType,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "ChatGPT",
+        host_display_name: "PC-01",
+        host_platform: "windows",
+        version_name: "v1.2.3",
+        status: "installed",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText(/\(v1\.2\.3\)/)).toBeInTheDocument();
+  });
+
+  it("omits the version name on a Windows custom-package install activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.InstalledSoftware,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "Firefox",
+        host_display_name: "PC-01",
+        host_platform: "windows",
+        version_name: "Default version",
+        status: "installed",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.queryByText(/\(Default version\)/)).toBeNull();
+  });
+
   // The self-service and skipped-install branches of installedSoftware both
   // weave in versionSuffix. Pin both so a future refactor can't drop the suffix
   // on either path silently.
@@ -2689,6 +2756,25 @@ describe("Activity Feed", () => {
     expect(screen.queryByText(/\(Default version\)/)).toBeNull();
   });
 
+  it.each([
+    ActivityType.AddedAppStoreApp,
+    ActivityType.EditedAppStoreApp,
+    ActivityType.DeletedAppStoreApp,
+  ])("appends the version name on a Windows %s activity", (activityType) => {
+    const activity = createMockActivity({
+      type: activityType,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "ChatGPT",
+        platform: "windows",
+        version_name: "Pilot",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText(/\(Pilot\)/)).toBeInTheDocument();
+  });
+
   it("shows software_display_name over software_title for installed_software", () => {
     const activity = createMockActivity({
       type: ActivityType.InstalledSoftware,
@@ -2747,6 +2833,23 @@ describe("Activity Feed", () => {
         software_display_name: "Logic Pro (approved)",
         host_display_name: "Foo Host",
         status: "installed",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText("Logic Pro (approved)")).toBeInTheDocument();
+    expect(screen.queryByText("Logic Pro")).toBeNull();
+  });
+
+  it("shows software_display_name over software_title for added_app_store_app", () => {
+    const activity = createMockActivity({
+      type: ActivityType.AddedAppStoreApp,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "Logic Pro",
+        software_display_name: "Logic Pro (approved)",
+        platform: "darwin",
+        fleet_name: "Workstations",
       },
     });
 
@@ -3787,6 +3890,36 @@ describe("Activity Feed", () => {
       screen.getByText("disabled Apple Business only enrollment", {
         exact: false,
       })
+    ).toBeInTheDocument();
+  });
+
+  it("renders enabled android zero-touch only enrollment activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.EnabledAndroidZeroTouchOnlyEnrollment,
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(
+      screen.getByText(
+        "enabled zero-touch only enrollment for Android hosts.",
+        {
+          exact: false,
+        }
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("renders disabled android zero-touch only enrollment activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.DisabledAndroidZeroTouchOnlyEnrollment,
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(
+      screen.getByText(
+        "disabled zero-touch only enrollment for Android hosts.",
+        { exact: false }
+      )
     ).toBeInTheDocument();
   });
 
