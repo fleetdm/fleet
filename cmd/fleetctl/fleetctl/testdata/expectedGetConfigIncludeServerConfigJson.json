@@ -205,6 +205,7 @@
       "jira": null,
       "zendesk": null,
       "google_calendar": null,
+      "servicenow": null,
       "certificates_idp_introspection_urls": null,
       "certificates_idp_client_ids": null,
       "certificates_disable_host_end_user_binding": null,

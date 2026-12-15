@@ -4395,6 +4395,9 @@ type Datastore interface {
 	// It will also cleanup all recorded compliance status of all hosts from the datastore.
 	ConditionalAccessMicrosoftDelete(ctx context.Context) error
 
+	ServiceNowAPIKey(ctx context.Context) (string, error)
+	SaveServiceNowAPIKey(ctx context.Context, apiKey string) error
+	DeleteServiceNowIntegration(ctx context.Context) error
 	SaveServiceNowHost(ctx context.Context, hostID uint, externalID string, checksum []byte, syncedAt time.Time) error
 
 	// GetGoogleConditionalAccessIntegration returns the Google conditional access integration.

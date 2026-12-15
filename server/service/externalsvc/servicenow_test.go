@@ -366,7 +366,10 @@ func TestServiceNowTestConnection(t *testing.T) {
 		client, fake := newServiceNowFake(t, oneChoice)
 		fake.srv.Close()
 
-		requireServiceNowStatus(t, client.TestConnection(t.Context()), 0)
+		err := client.TestConnection(t.Context())
+		requireServiceNowStatus(t, err, 0)
+		require.ErrorContains(t, err, "couldn't reach ServiceNow: dial tcp")
+		assert.NotContains(t, err.Error(), "/api/now", "the request URL isn't repeated in the message")
 	})
 }
 

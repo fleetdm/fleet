@@ -18,6 +18,7 @@ func TestServiceNow(t *testing.T) {
 		name string
 		fn   func(t *testing.T, ds *Datastore)
 	}{
+		{"APIKey", testServiceNowAPIKey},
 		{"SaveHost", testServiceNowSaveHost},
 	}
 	for _, c := range cases {
@@ -26,6 +27,60 @@ func TestServiceNow(t *testing.T) {
 			c.fn(t, ds)
 		})
 	}
+}
+
+func testServiceNowAPIKey(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	_, err := ds.ServiceNowAPIKey(ctx)
+	require.True(t, fleet.IsNotFound(err), "got %v", err)
+
+	require.NoError(t, ds.SaveServiceNowAPIKey(ctx, "first-key"))
+	apiKey, err := ds.ServiceNowAPIKey(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "first-key", apiKey)
+
+	var stored []byte
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &stored, `SELECT api_key FROM servicenow_integrations WHERE id = 1`)
+	})
+	require.NotEmpty(t, stored)
+	require.NotContains(t, string(stored), "first-key")
+
+	// A new key leaves what the sync recorded on the row alone.
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE servicenow_integrations SET url = 'https://example.service-now.com', state = 'failing'`)
+		return err
+	})
+	require.NoError(t, ds.SaveServiceNowAPIKey(ctx, "second-key"))
+	apiKey, err = ds.ServiceNowAPIKey(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "second-key", apiKey)
+	var row struct {
+		Count int    `db:"count"`
+		URL   string `db:"url"`
+		State string `db:"state"`
+	}
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &row, `SELECT COUNT(*) AS count, MAX(url) AS url, MAX(state) AS state FROM servicenow_integrations`)
+	})
+	require.Equal(t, 1, row.Count)
+	require.Equal(t, "https://example.service-now.com", row.URL)
+	require.Equal(t, "failing", row.State)
+
+	privateKey := ds.serverPrivateKey
+	ds.serverPrivateKey = ""
+	err = ds.SaveServiceNowAPIKey(ctx, "third-key")
+	ds.serverPrivateKey = privateKey
+	require.ErrorContains(t, err, "server private key is required")
+	apiKey, err = ds.ServiceNowAPIKey(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "second-key", apiKey)
+
+	require.NoError(t, ds.DeleteServiceNowIntegration(ctx))
+	_, err = ds.ServiceNowAPIKey(ctx)
+	require.True(t, fleet.IsNotFound(err), "got %v", err)
+	require.NoError(t, ds.DeleteServiceNowIntegration(ctx))
 }
 
 func testServiceNowSaveHost(t *testing.T, ds *Datastore) {

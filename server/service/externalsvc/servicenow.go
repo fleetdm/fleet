@@ -139,6 +139,10 @@ func (s *ServiceNow) doOnce(ctx context.Context, method, endpoint string, payloa
 
 	resp, err := s.client.Do(req)
 	if err != nil {
+		// url.Error repeats the whole request URL, which buries the cause in the message an admin sees.
+		if urlErr, ok := errors.AsType[*url.Error](err); ok {
+			err = urlErr.Err
+		}
 		return nil, serviceNowRetryable(ctx, err), &ServiceNowError{Err: fmt.Errorf("couldn't reach ServiceNow: %w", err)}
 	}
 	defer resp.Body.Close()
