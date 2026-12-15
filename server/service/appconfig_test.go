@@ -3469,9 +3469,7 @@ func newFakeServiceNow(t *testing.T, apiKey string) *fakeServiceNow {
 func TestModifyAppConfigServiceNow(t *testing.T) {
 	ds := new(mock.Store)
 	opts := &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}}
-	cfg := config.TestConfig()
-	cfg.Server.PrivateKey = "test-private-key-not-used-by-mock"
-	svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil, opts)
+	svc, ctx := newTestService(t, ds, nil, nil, opts)
 	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
 	var activities []fleet.ActivityDetails
@@ -3657,16 +3655,6 @@ func TestModifyAppConfigServiceNow(t *testing.T) {
 		require.NoError(t, err)
 		require.Nil(t, storedConnection())
 		require.Empty(t, storedKey)
-	})
-
-	t.Run("server without a private key can't store the key", func(t *testing.T) {
-		testSetEmptyPrivateKey = true
-		t.Cleanup(func() { testSetEmptyPrivateKey = false })
-
-		setup(nil)
-		_, err := svc.ModifyAppConfig(ctx, payload(instance.URL, apiKey), fleet.ApplySpecOptions{})
-		requireRejected(t, err, "Missing required private key", nil)
-		require.Zero(t, instance.requests.Load())
 	})
 
 	t.Run("connection whose key is missing needs the key again", func(t *testing.T) {

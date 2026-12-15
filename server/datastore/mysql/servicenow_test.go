@@ -68,15 +68,6 @@ func testServiceNowAPIKey(t *testing.T, ds *Datastore) {
 	require.Equal(t, "https://example.service-now.com", row.URL)
 	require.Equal(t, "failing", row.State)
 
-	privateKey := ds.serverPrivateKey
-	ds.serverPrivateKey = ""
-	err = ds.SaveServiceNowAPIKey(ctx, "third-key")
-	ds.serverPrivateKey = privateKey
-	require.ErrorContains(t, err, "server private key is required")
-	apiKey, err = ds.ServiceNowAPIKey(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "second-key", apiKey)
-
 	require.NoError(t, ds.DeleteServiceNowIntegration(ctx))
 	_, err = ds.ServiceNowAPIKey(ctx)
 	require.True(t, fleet.IsNotFound(err), "got %v", err)

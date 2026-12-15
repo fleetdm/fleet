@@ -830,10 +830,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 			invalid.Append("integrations.servicenow", ErrMissingLicense.Error())
 			return nil, ctxerr.Wrap(ctx, invalid)
 		}
-		if svc.config.Server.PrivateKey == "" || testSetEmptyPrivateKey {
-			invalid.Append("integrations.servicenow", missingServerPrivateKeyMessage)
-			return nil, ctxerr.Wrap(ctx, invalid)
-		}
 		if err := svc.loadServiceNowKey(ctx, oldServiceNow); err != nil {
 			return nil, err
 		}

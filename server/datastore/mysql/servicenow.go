@@ -29,9 +29,6 @@ func (ds *Datastore) ServiceNowAPIKey(ctx context.Context) (string, error) {
 }
 
 func (ds *Datastore) SaveServiceNowAPIKey(ctx context.Context, apiKey string) error {
-	if ds.serverPrivateKey == "" {
-		return ctxerr.New(ctx, "server private key is required to store the ServiceNow API key")
-	}
 	encrypted, err := fleetcrypto.Encrypt([]byte(apiKey), ds.serverPrivateKey)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "encrypt servicenow api key")

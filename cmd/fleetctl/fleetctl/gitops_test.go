@@ -496,13 +496,9 @@ func TestGitOpsGlobalServiceNow(t *testing.T) {
 	t.Cleanup(func() { http.DefaultTransport = origTransport })
 
 	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
-	// The API key is stored encrypted, which needs the server private key.
-	cfg := config.TestConfig()
-	cfg.Server.PrivateKey = "test-private-key-not-used-by-mock"
 	_, ds := testing_utils.RunServerWithMockedDS(t, &service.TestServerOpts{
 		License:       license,
 		KeyValueStore: testing_utils.NewMemKeyValueStore(),
-		FleetConfig:   &cfg,
 	})
 	setupEmptyGitOpsMocks(ds)
 
