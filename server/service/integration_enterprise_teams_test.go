@@ -1272,6 +1272,33 @@ func (s *integrationEnterpriseTestSuite) TestTeamEndpoints() {
 	errMsg := extractServerErrorText(res.Body)
 	assert.Contains(t, errMsg, `Couldn't update mdm.enable_disk_encryption because neither Apple MDM nor Windows MDM is turned on in Fleet.`)
 
+	// the per-platform macOS setting also needs MDM
+	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
+		MDM: &fleet.TeamPayloadMDM{
+			MacOSSettings: &fleet.TeamPayloadMacOSSettings{EnableDiskEncryption: optjson.SetBool(true)},
+		},
+	}, http.StatusUnprocessableEntity)
+	errMsg = extractServerErrorText(res.Body)
+	assert.Contains(t, errMsg, `neither Apple MDM nor Windows MDM is turned on in Fleet`)
+
+	// Linux key escrow goes through fleetd, so it doesn't need MDM (#61722)
+	tmResp.Team = nil
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
+		MDM: &fleet.TeamPayloadMDM{
+			LinuxSettings: &fleet.TeamPayloadLinuxSettings{EnableEscrowDiskEncryptionKey: optjson.SetBool(true)},
+		},
+	}, http.StatusOK, &tmResp)
+	require.NotNil(t, tmResp.Team)
+	assert.True(t, tmResp.Team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey.Value)
+	tmResp.Team = nil
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
+		MDM: &fleet.TeamPayloadMDM{
+			LinuxSettings: &fleet.TeamPayloadLinuxSettings{EnableEscrowDiskEncryptionKey: optjson.SetBool(false)},
+		},
+	}, http.StatusOK, &tmResp)
+	require.NotNil(t, tmResp.Team)
+	assert.False(t, tmResp.Team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey.Value)
+
 	// modify a team with a NULL config
 	defaultFeatures := fleet.Features{}
 	defaultFeatures.ApplyDefaultsForNewInstalls()
