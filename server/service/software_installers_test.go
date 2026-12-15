@@ -956,17 +956,17 @@ func TestSoftwareItemEndpointsSelectorAndDeprecationLog(t *testing.T) {
 	warning := func(deprecated, path string) []any {
 		return []any{
 			"deprecated_path", deprecated,
-			"deprecation_warning", "API `" + deprecated + "` is deprecated, use `" + path + "` instead",
+			"deprecation_warning", `The "` + deprecated + `" endpoint is deprecated. Use "` + path + `" instead.`,
 		}
 	}
 	const (
-		oldPatchPackage  = "PATCH /api/v1/fleet/software/titles/:id/package"
-		newPatchPackage  = "PATCH /api/v1/fleet/software/titles/:software_title_id/packages/:package_id"
-		oldPatchAppStore = "PATCH /api/v1/fleet/software/titles/:title_id/app_store_app"
-		newPatchAppStore = "PATCH /api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id"
-		oldDelete        = "DELETE /api/v1/fleet/software/titles/:software_title_id/available_for_install"
-		newDeletePackage = "DELETE /api/v1/fleet/software/titles/:software_title_id/packages/:package_id"
-		newDeleteVersion = "DELETE /api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id"
+		oldPatchPackage  = "PATCH /software/titles/:id/package"
+		newPatchPackage  = "PATCH /software/titles/:software_title_id/packages/:package_id"
+		oldPatchAppStore = "PATCH /software/titles/:title_id/app_store_app"
+		newPatchAppStore = "PATCH /software/titles/:software_title_id/app_store_apps/:version_id"
+		oldDelete        = "DELETE /software/titles/:software_title_id/available_for_install"
+		newDeletePackage = "DELETE /software/titles/:software_title_id/packages/:package_id"
+		newDeleteVersion = "DELETE /software/titles/:software_title_id/app_store_apps/:version_id"
 	)
 
 	for _, tc := range []struct {
