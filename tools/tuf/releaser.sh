@@ -440,6 +440,28 @@ release_windows_sign_in_to_stable () {
     popd
 }
 
+# Both archives pass the other checks when swapped, so read each binary's PE machine type.
+check_windows_sign_in_arch () {
+    local archive=$1 want=$2 arch=$3 dir file offset bytes
+    dir=$(mktemp -d)
+    if ! tar -xzf "$archive" -C "$dir" windows-sign-in/fleet_credential_provider.dll windows-sign-in/fleet-sign-in-view.exe; then
+        rm -rf "$dir"
+        echo "'$archive' must hold windows-sign-in/fleet_credential_provider.dll and windows-sign-in/fleet-sign-in-view.exe."
+        exit 1
+    fi
+    for file in fleet_credential_provider.dll fleet-sign-in-view.exe; do
+        # PE offset (little-endian) at 0x3C, then "PE\0\0" and the machine type: 64 86 for amd64, 64 aa for arm64.
+        read -r -a bytes <<< "$(od -An -tu1 -j60 -N4 "$dir/windows-sign-in/$file")"
+        offset=$(( ${bytes[0]:-0} + ${bytes[1]:-0} * 256 + ${bytes[2]:-0} * 65536 + ${bytes[3]:-0} * 16777216 ))
+        if [[ $(od -An -tx1 -j"$offset" -N6 "$dir/windows-sign-in/$file" | tr -d ' \n') != "50450000$want" ]]; then
+            rm -rf "$dir"
+            echo "$file in '$archive' isn't a Windows $arch binary."
+            exit 1
+        fi
+    done
+    rm -rf "$dir"
+}
+
 print_reminder
 
 if [[ $ACTION == "release-to-edge" ]]; then
@@ -493,6 +515,8 @@ elif [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
             exit 1
         fi
     done
+    check_windows_sign_in_arch "$WINDOWS_SIGN_IN_PATH" 6486 amd64
+    check_windows_sign_in_arch "$WINDOWS_SIGN_IN_ARM64_PATH" 64aa arm64
     prompt "Using $WINDOWS_SIGN_IN_PATH and $WINDOWS_SIGN_IN_ARM64_PATH"
 
     trap clean_up EXIT
