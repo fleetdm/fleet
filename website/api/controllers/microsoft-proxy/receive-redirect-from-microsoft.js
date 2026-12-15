@@ -395,10 +395,15 @@ module.exports = {
       }
 
       // Update the database record to show that setup was completed for this compliance tenant.
+      // Note: In production, a partial unique index allows only one completed record per Entra tenant, so this fails if another record for this tenant completed setup while this one was being provisioned.
       await MicrosoftComplianceTenant.updateOne({id: informationAboutThisTenant.id}).set({
         setupCompleted: true,
         adminConsented: true,
         stateTokenForAdminConsent: undefined,
+      })
+      .intercept('E_UNIQUE', async ()=>{
+        await MicrosoftComplianceTenant.updateOne({id: informationAboutThisTenant.id}).set({setupError: 'This Entra tenant is already connected to a Fleet instance.'});
+        return {redirect: fleetInstanceUrlToRedirectTo};
       });
 
       // Now that this record has completed setup, remove this tenant's other records that have not.
