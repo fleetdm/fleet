@@ -25,12 +25,9 @@ describe("DeleteFleetModal", () => {
     expect(defaultProps.onSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it("calls onSubmit once when the focused Delete button is activated with Enter", async () => {
+  it("calls onSubmit once when Enter is pressed", async () => {
     const { user } = renderWithSetup(<DeleteFleetModal {...defaultProps} />);
 
-    // Modal's initial focus lands on the header Close button; Tab to Delete
-    // so native Enter activation runs the destructive action.
-    screen.getByRole("button", { name: "Delete" }).focus();
     await user.keyboard("{Enter}");
 
     expect(defaultProps.onSubmit).toHaveBeenCalledTimes(1);
@@ -54,7 +51,6 @@ describe("DeleteFleetModal", () => {
       <DeleteFleetModal {...defaultProps} />
     );
 
-    screen.getByRole("button", { name: "Delete" }).focus();
     await user.keyboard("{Enter}");
     rerender(<DeleteFleetModal {...defaultProps} isUpdatingFleets />);
     await user.keyboard("{Enter}");
