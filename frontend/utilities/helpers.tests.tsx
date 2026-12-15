@@ -1,3 +1,7 @@
+import { render, screen } from "@testing-library/react";
+import React from "react";
+
+import createMockTeam from "__mocks__/teamMock";
 import type { IRegistrationFormData } from "interfaces/registration_form_data";
 import { getPastDate, getFutureDate } from "test/test-utils";
 
@@ -6,11 +10,45 @@ import helpers, {
   compareVersions,
   willExpireWithinXDays,
   humanLastSeen,
+  humanHostMemory,
   internationalTimeOnlyFormat,
   formatSelectedTargetsForApi,
+  formatFleet5RemovalMessage,
+  generateRole,
+  ROLE_VARIOUS,
 } from "./helpers";
 
 describe("helpers utilities", () => {
+  describe("generateRole function", () => {
+    it.each([
+      ["admin", "Admin"],
+      ["maintainer", "Maintainer"],
+      ["observer", "Observer"],
+      ["observer_plus", "Observer+"],
+      ["technician", "Technician"],
+      ["gitops", "GitOps"],
+    ] as const)(
+      "returns the shared role when a user is %s on every fleet",
+      (role, expected) => {
+        const teams = [
+          createMockTeam({ id: 1, role }),
+          createMockTeam({ id: 2, role }),
+        ];
+
+        expect(generateRole(teams, null)).toEqual(expected);
+      }
+    );
+
+    it("returns Various when a user has different roles across fleets", () => {
+      const teams = [
+        createMockTeam({ id: 1, role: "admin" }),
+        createMockTeam({ id: 2, role: "observer" }),
+      ];
+
+      expect(generateRole(teams, null)).toEqual(ROLE_VARIOUS);
+    });
+  });
+
   describe("getHostOSDisplayName function", () => {
     it.each([
       ["macOS", "14.1.2", "macOS 14.1.2"],
@@ -115,6 +153,18 @@ describe("helpers utilities", () => {
     });
   });
 
+  describe("humanHostMemory function", () => {
+    it("returns --- when the memory is unavailable", () => {
+      expect(humanHostMemory(-1)).toEqual("---");
+      expect(humanHostMemory(-1024)).toEqual("---");
+    });
+
+    it("formats bytes in GB", () => {
+      expect(humanHostMemory(8589934592)).toEqual("8.0 GB");
+      expect(humanHostMemory(0)).toEqual("0.0 GB");
+    });
+  });
+
   describe("setupData function", () => {
     it("excludes the org logo file from the JSON setup payload", () => {
       const formData: IRegistrationFormData = {
@@ -207,6 +257,31 @@ describe("helpers utilities", () => {
       setLanguage("en-US");
       expect(internationalTimeOnlyFormat("00:00")).toMatch(/12:00\s?AM/i);
       expect(internationalTimeOnlyFormat("23:59")).toMatch(/11:59\s?PM/i);
+    });
+  });
+
+  describe("formatFleet5RemovalMessage function", () => {
+    const guideURL = "https://fleetdm.com/learn-more-about/fleet-5-upgrade";
+
+    it("returns null for any other message", () => {
+      expect(formatFleet5RemovalMessage("Couldn't add. Learn more")).toBeNull();
+    });
+
+    it("ends with a Learn more link to the guide, after any trailing text", () => {
+      const { container } = render(
+        <div>
+          {formatFleet5RemovalMessage(
+            `The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: ${guideURL} Trailing note.`
+          )}
+        </div>
+      );
+
+      const link = screen.getByRole("link", { name: "Learn more" });
+      expect(link).toHaveAttribute("href", guideURL);
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(container).toHaveTextContent(
+        /^The "\$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore\. Trailing note\. Learn more$/
+      );
     });
   });
 });

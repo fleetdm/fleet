@@ -1,0 +1,1 @@
+- Fixed Apple hosts unlinking and relinking unchanged software on every software report when the app is shown under its Fleet-maintained app name (for example, Zoom reported as "zoom.us"), which added database writes on each check-in.

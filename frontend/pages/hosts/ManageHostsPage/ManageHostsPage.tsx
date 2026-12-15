@@ -1,3 +1,4 @@
+import { AxiosError } from "axios";
 import { format } from "date-fns";
 import FileSaver from "file-saver";
 import { find, isEmpty, isEqual, omit } from "lodash";
@@ -23,7 +24,7 @@ import DropdownWrapper from "components/forms/fields/DropdownWrapper";
 import { CustomOptionType } from "components/forms/fields/DropdownWrapper/DropdownWrapper";
 import InfoBanner from "components/InfoBanner/InfoBanner";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TableContainer from "components/TableContainer";
 import { IActionButtonProps } from "components/TableContainer/DataTable/ActionButton/ActionButton";
 import { ITableQueryData } from "components/TableContainer/TableContainer";
@@ -359,8 +360,7 @@ const ManageHostsPage = ({
   // ========= queryParams
   const policyId = queryParams?.policy_id;
   const policyResponse: PolicyResponse = queryParams?.policy_response;
-  const macSettingsStatus =
-    queryParams?.apple_settings ?? queryParams?.macos_settings;
+  const macSettingsStatus = queryParams?.apple_settings;
   const softwareVersionId =
     queryParams?.software_version_id !== undefined
       ? parseInt(queryParams.software_version_id, 10)
@@ -407,7 +407,7 @@ const ManageHostsPage = ({
   const diskEncryptionStatus: DiskEncryptionStatus | undefined =
     queryParams?.[PARAMS.DISK_ENCRYPTION];
   const bootstrapPackageStatus: BootstrapPackageStatus | undefined =
-    queryParams?.macos_bootstrap_package ?? queryParams?.bootstrap_package;
+    queryParams?.macos_bootstrap_package;
   const configProfileStatus = queryParams?.profile_status;
   const configProfileUUID = queryParams?.profile_uuid;
   const scriptBatchExecutionId =
@@ -614,14 +614,17 @@ const ManageHostsPage = ({
     data: policy,
     isLoading: isLoadingPolicy,
     error: errorPolicy,
-  } = useQuery<IStoredPolicyResponse, Error, IPolicy>(
+  } = useQuery<IStoredPolicyResponse, AxiosError, IPolicy>(
     ["policy", policyId],
     () => policiesAPI.load(policyId),
     {
       enabled: isRouteOk && !!policyId,
+      retry: (failureCount, error) => error.status !== 404 && failureCount < 3,
       select: (data) => data.policy,
     }
   );
+
+  const isPolicyNotFound = errorPolicy?.status === 404;
 
   const {
     data: scriptBatchSummary,
@@ -810,7 +813,7 @@ const ManageHostsPage = ({
   const hasErrors =
     !!errorHosts ||
     !!errorHostsCount ||
-    !!errorPolicy ||
+    (!!errorPolicy && !isPolicyNotFound) ||
     !!errorConfigProfile ||
     isErrorScriptBatchSummary;
 
@@ -934,6 +937,10 @@ const ManageHostsPage = ({
     ) {
       // Match the legacy `software_id` too so the one-frame overlap before the
       // software_id → software_version_id redirect doesn't stash a stale URL.
+      // Clear any earlier list's path so hosts opened from here don't return to it.
+      if (filteredHostsPath) {
+        setFilteredHostsPath("");
+      }
       return;
     }
     const path = location.pathname + location.search;
@@ -1982,7 +1989,7 @@ const ManageHostsPage = ({
 
   const renderTable = () => {
     if (!config || !currentUser || !isRouteOk) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (hasErrors) {
@@ -2054,7 +2061,11 @@ const ManageHostsPage = ({
           </Button>
         ) : undefined,
       };
-      if (isTrulyEmpty) {
+      if (isPolicyNotFound) {
+        emptyHosts.header = "This policy doesn't exist";
+        emptyHosts.info = "It was deleted.";
+        emptyHosts.primaryButton = undefined;
+      } else if (isTrulyEmpty) {
         emptyHosts.header = "No hosts";
         if (canEnrollHosts) {
           emptyHosts.info = (
@@ -2261,6 +2272,7 @@ const ManageHostsPage = ({
             policyResponse,
             policyId,
             policy,
+            isPolicyNotFound,
             macSettingsStatus,
             softwareTitleId,
             softwareVersionId,

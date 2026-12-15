@@ -222,15 +222,17 @@ func TestPushEnrollSecretToOrphanedEnrollment(t *testing.T) {
 			return alreadyPushed, nil
 		}
 		ds.QueueWindowsMDMEnrollSecretPushFunc = func(
-			ctx context.Context, enrollmentID uint, mdmDeviceID string, pushCmd, installCmd *fleet.MDMWindowsCommand,
+			ctx context.Context, enrollmentID uint, pushCmd, installCmd *fleet.MDMWindowsCommand,
 		) (bool, error) {
 			require.Equal(t, orphaned.ID, enrollmentID)
-			require.Equal(t, orphaned.MDMDeviceID, mdmDeviceID)
 			st.pushed, st.installed = pushCmd, installCmd
 			return true, nil
 		}
 		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 			return &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"}}, nil
+		}
+		ds.MDMWindowsFailInterruptedResetFunc = func(ctx context.Context, enrollmentID, hostID uint) (bool, error) {
+			return false, nil
 		}
 		cfg := config.TestConfig()
 		cfg.MDM.WindowsOneTimeEnrollSecrets = windowsOneTimeEnrollSecrets

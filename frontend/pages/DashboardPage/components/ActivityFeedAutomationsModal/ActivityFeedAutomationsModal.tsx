@@ -53,7 +53,7 @@ const ActivityFeedAutomationsModal = ({
       formData.enabled &&
       !isValidURL({ url: newUrl || "", protocols: ["http", "https"] })
     ) {
-      const errorPrefix = newUrl ? `${newUrl} is not` : "Please enter";
+      const errorPrefix = newUrl ? "Enter" : "Please enter";
       errors.url = `${errorPrefix} a valid destination URL`;
     }
 
@@ -110,7 +110,7 @@ const ActivityFeedAutomationsModal = ({
               actor_email: "anna.chao@example.com",
               type: "live_query",
               details: {
-                query_sql: "SELECT * FROM os_version",
+                query: "SELECT * FROM os_version",
                 targets_count: 1,
               },
             }),

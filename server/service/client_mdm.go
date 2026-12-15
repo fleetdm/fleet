@@ -58,7 +58,7 @@ func (c *Client) ListABTokens() ([]*fleet.ABMToken, error) {
 }
 
 // CountHosts returns the number of hosts matching the given raw query string
-// (e.g. "team_id=1&mdm_enrollment_status=pending").
+// (e.g. "fleet_id=1&mdm_enrollment_status=pending").
 func (c *Client) CountHosts(query string) (int, error) {
 	verb, path := "GET", "/api/latest/fleet/hosts/count"
 	var responseBody countHostsResponse
@@ -259,7 +259,8 @@ func (c *Client) ValidateBootstrapPackageFromURL(url string) (*fleet.MDMAppleBoo
 }
 
 func downloadRemoteMacosBootstrapPackage(pkgURL string) (*fleet.MDMAppleBootstrapPackage, error) {
-	resp, err := http.Get(pkgURL) // nolint:gosec // we want this URL to be provided by the user. It will run on their machine.
+	// No timeout: the package can be large and is downloaded in full.
+	resp, err := fleethttp.NewClient(fleethttp.WithNoTimeout(), fleethttp.WithMetadataBlocked()).Get(pkgURL)
 	if err != nil {
 		return nil, fmt.Errorf("downloading bootstrap package: %w", err)
 	}
@@ -480,18 +481,26 @@ func (c *Client) MDMLockHost(hostID uint) error {
 	return nil
 }
 
-func (c *Client) MDMUnlockHost(hostID uint) (string, error) {
+func (c *Client) MDMUnlockHost(hostID uint) (*fleet.UnlockHostResponse, error) {
 	var response fleet.UnlockHostResponse
 	if err := c.authenticatedRequest(nil, "POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/unlock", hostID), &response); err != nil {
-		return "", fmt.Errorf("lock host request: %w", err)
+		return nil, fmt.Errorf("unlock host request: %w", err)
 	}
-	return response.UnlockPIN, nil
+	return &response, nil
 }
 
 func (c *Client) MDMWipeHost(hostID uint) error {
 	var response fleet.WipeHostResponse
 	if err := c.authenticatedRequest(nil, "POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/wipe", hostID), &response); err != nil {
 		return fmt.Errorf("wipe host request: %w", err)
+	}
+	return nil
+}
+
+func (c *Client) MDMResetHost(hostID uint) error {
+	var response fleet.ResetHostResponse
+	if err := c.authenticatedRequest(nil, "POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/reset", hostID), &response); err != nil {
+		return fmt.Errorf("reset host request: %w", err)
 	}
 	return nil
 }

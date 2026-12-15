@@ -1,13 +1,3 @@
-.ace-fleet {
-  --code-blue: #2f6bd4;
-  --code-green: #24803a;
-}
-
-body.dark-mode .ace-fleet {
-  --code-blue: #7aa7ff;
-  --code-green: #6fcf87;
-}
-
 .ace_editor.ace-fleet {
   font-family: "SourceCodePro", monospace;
   font-size: 14px;
@@ -202,4 +192,18 @@ body.dark-mode .ace-fleet {
 /* Dark mode overrides — only for values without a matching CSS custom property */
 body.dark-mode .ace-fleet .ace_marker-layer .ace_selection {
   background: rgba(123, 121, 255, 0.2);
+}
+
+/* Ace only darkens the autocomplete popup for themes with isDark, which this one isn't. */
+body.dark-mode .ace-fleet.ace_autocomplete .ace_marker-layer .ace_active-line {
+  background-color: var(--ui-vibrant-blue-10);
+}
+
+body.dark-mode .ace-fleet.ace_autocomplete .ace_line-hover {
+  border-color: var(--ui-vibrant-blue-50);
+  background: var(--ui-fleet-black-5);
+}
+
+body.dark-mode .ace-fleet.ace_autocomplete .ace_completion-highlight {
+  color: var(--code-blue);
 }

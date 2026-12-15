@@ -34,6 +34,7 @@ import (
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/service/osquery_utils"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -78,7 +79,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 				"idp_name": "",
 				"metadata_url": ""
 			},
-			"macos_setup": {
+			"setup_experience": {
 				"enable_end_user_authentication": false
 			}
 		}
@@ -108,7 +109,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 				"idp_name": "",
 				"metadata_url": ""
 			},
-			"macos_setup": {
+			"setup_experience": {
 				"enable_end_user_authentication": false
 			}
 		}
@@ -131,7 +132,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 				"idp_name": "SimpleSAML",
 				"metadata_url": "%s"
 			},
-			"macos_setup": {
+			"setup_experience": {
 				"enable_end_user_authentication": true,
 				"lock_end_user_info": true
 			}
@@ -300,7 +301,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 	ac, err := s.ds.AppConfig(context.Background())
 	require.NoError(t, err)
 
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, ac, &ac.Features, osquery_utils.Integrations{}, nil)
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, ac, &ac.Features, nil)
 
 	// simulate osquery reporting mdm information
 	rows := []map[string]string{
@@ -480,7 +481,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 	// without end user authentication, enrolling with the automatic enrollment
 	// token (no account) removes the link
 	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{
-		"mdm": {"macos_setup": {"enable_end_user_authentication": false}}
+		"mdm": {"setup_experience": {"enable_end_user_authentication": false}}
 	}`), http.StatusOK, &appConfigResponse{})
 	s.downloadAndVerifyEnrollmentProfile(t, optsDownloadEnrollProf{
 		basePath: "/api/mdm/apple/enroll",
@@ -493,7 +494,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 	require.NoError(t, err)
 	require.Nil(t, unlinked)
 	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{
-		"mdm": {"macos_setup": {"enable_end_user_authentication": true}}
+		"mdm": {"setup_experience": {"enable_end_user_authentication": true}}
 	}`), http.StatusOK, &appConfigResponse{})
 
 	// changing the server URL also updates the remote DEP profile
@@ -1041,7 +1042,7 @@ func (s *integrationMDMTestSuite) TestSSOWithSCIM() {
 	ac, err := s.ds.AppConfig(context.Background())
 	require.NoError(t, err)
 
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, ac, &ac.Features, osquery_utils.Integrations{}, nil)
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, ac, &ac.Features, nil)
 
 	// simulate osquery reporting mdm information, doesn't change anything
 	rows := []map[string]string{
@@ -1406,7 +1407,7 @@ func (s *integrationMDMTestSuite) checkOneTimeDEPEnrollmentToken(t *testing.T, d
 	// expired
 	token = newToken()
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(t.Context(), `UPDATE mdm_apple_dep_enrollment_challenges SET expires_at = NOW(6) - INTERVAL 1 SECOND WHERE challenge = ?`, token)
+		_, err := q.ExecContext(t.Context(), `UPDATE mdm_apple_dep_enrollment_challenges SET expires_at = NOW(6) - INTERVAL 1 SECOND WHERE challenge_hash = ?`, fleetcrypto.HashToken(token))
 		return err
 	})
 	requireRefused(token, deviceInfo)

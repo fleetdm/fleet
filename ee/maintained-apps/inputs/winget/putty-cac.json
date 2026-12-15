@@ -1,0 +1,13 @@
+{
+  "name": "PuTTY CAC",
+  "slug": "putty-cac/windows",
+  "package_identifier": "NoMoreFood.PuTTY-CAC",
+  "unique_identifier": "PuTTY CAC",
+  "fuzzy_match_name": "PuTTY CAC % (64-bit)",
+  "open_process_names": ["putty.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/putty-cac_uninstall.ps1",
+  "default_categories": ["Utilities"]
+}

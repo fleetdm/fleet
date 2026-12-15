@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
 	"encoding/json"
@@ -59,12 +60,6 @@ func (t *CAConfigAssetType) Scan(value any) error {
 	}
 	*t = CAConfigAssetType(raw)
 	return nil
-}
-
-type CAConfigAsset struct {
-	Name  string            `db:"name"`
-	Value []byte            `db:"value"`
-	Type  CAConfigAssetType `db:"type"`
 }
 
 type CAType string
@@ -992,6 +987,36 @@ type CertificateAuthoritiesBatchOperations struct {
 	Delete []*CertificateAuthority
 	Add    []*CertificateAuthority
 	Update []*CertificateAuthority
+	// DeleteCertificateTemplates deletes the certificate templates that use the deleted CAs with them.
+	DeleteCertificateTemplates bool
+}
+
+// CertificateAuthorityChanges lists the CAs that a batch apply adds, updates and deletes, so that GitOps can report them.
+type CertificateAuthorityChanges struct {
+	Added   []CertificateAuthorityRef `json:"added"`
+	Updated []CertificateAuthorityRef `json:"updated"`
+	Deleted []CertificateAuthorityRef `json:"deleted"`
+}
+
+// CertificateAuthorityRef names a CA by its type and name.
+type CertificateAuthorityRef struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+}
+
+// Changes lists the operations' CAs, sorted by type and then name.
+func (ops *CertificateAuthoritiesBatchOperations) Changes() CertificateAuthorityChanges {
+	refs := func(cas []*CertificateAuthority) []CertificateAuthorityRef {
+		out := make([]CertificateAuthorityRef, 0, len(cas))
+		for _, ca := range cas {
+			out = append(out, CertificateAuthorityRef{Type: ca.Type, Name: ptr.ValOrZero(ca.Name)})
+		}
+		slices.SortFunc(out, func(a, b CertificateAuthorityRef) int {
+			return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Name, b.Name))
+		})
+		return out
+	}
+	return CertificateAuthorityChanges{Added: refs(ops.Add), Updated: refs(ops.Update), Deleted: refs(ops.Delete)}
 }
 
 type SmallstepSCEPProxyCA struct {

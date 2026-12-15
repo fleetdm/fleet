@@ -66,14 +66,13 @@ type Datastore struct {
 	// orbitConfigNotifier is nil unless orbit config nudges are enabled (see
 	// WithOrbitConfigNotifier).
 	orbitConfigNotifier fleet.AgentCheckInNotifier
+	// desktopNotifier is nil unless desktop nudges are enabled (see
+	// WithDesktopNotifier).
+	desktopNotifier fleet.AgentCheckInNotifier
 	android.Datastore
 
 	// nil if no read replica
 	readReplicaConfig *common_mysql.MysqlConfig
-
-	// minimum interval between software last_opened_at timestamp to update the
-	// database (see file software.go).
-	minLastOpenedAtDiff time.Duration
 
 	writeCh chan itemToWrite
 
@@ -91,6 +90,11 @@ type Datastore struct {
 	// for tests, run dispatchWindowsProfilesStatusRollupRefresh synchronously so tests can assert
 	// rollup state immediately after bulk operations.
 	testSynchronousWindowsRollupDispatch bool
+	// for tests, set to override the default page size of ReconcileAppleMDMStatusRollups.
+	testAppleStatusRollupReconcileBatchSize int
+	// for tests, run dispatchAppleStatusRollupRefresh synchronously so tests can assert
+	// rollup state immediately after bulk operations.
+	testSynchronousAppleRollupDispatch bool
 
 	// set this to the execution ids of activities that should be activated in
 	// the next call to activateNextUpcomingActivity, instead of picking the next
@@ -223,7 +227,6 @@ type entity struct {
 var (
 	hostsTable    = entity{"hosts"}
 	invitesTable  = entity{"invites"}
-	packsTable    = entity{"packs"}
 	queriesTable  = entity{"queries"}
 	sessionsTable = entity{"sessions"}
 	usersTable    = entity{"users"}
@@ -256,9 +259,8 @@ func (ds *Datastore) withReadTx(ctx context.Context, fn common_mysql.ReadTxFn) (
 // that share the same underlying database connections.
 func NewDBConnections(cfg config.MysqlConfig, opts ...DBOption) (*common_mysql.DBConnections, error) {
 	options := &common_mysql.DBOptions{
-		MinLastOpenedAtDiff: defaultMinLastOpenedAtDiff,
-		MaxAttempts:         defaultMaxAttempts,
-		Logger:              slog.New(slog.DiscardHandler),
+		MaxAttempts: defaultMaxAttempts,
+		Logger:      slog.New(slog.DiscardHandler),
 	}
 
 	for _, setOpt := range opts {
@@ -349,19 +351,18 @@ func newHealthCheckDB(conf config.MysqlConfig, opts common_mysql.DBOptions) (*sq
 // Use this when you need to share database connections with other bounded context datastores.
 func NewDatastore(conns *common_mysql.DBConnections, cfg config.MysqlConfig, c clock.Clock) (*Datastore, error) {
 	ds := &Datastore{
-		primary:             conns.Primary,
-		replica:             conns.Replica,
-		healthPrimary:       conns.HealthPrimary,
-		healthReplica:       conns.HealthReplica,
-		logger:              conns.Options.Logger,
-		clock:               c,
-		config:              cfg,
-		readReplicaConfig:   conns.Options.ReplicaConfig,
-		writeCh:             make(chan itemToWrite),
-		stmtCache:           make(map[string]*sqlx.Stmt),
-		minLastOpenedAtDiff: conns.Options.MinLastOpenedAtDiff,
-		serverPrivateKey:    conns.Options.PrivateKey,
-		Datastore:           NewAndroidDatastore(conns.Options.Logger, conns.Primary, conns.Replica),
+		primary:           conns.Primary,
+		replica:           conns.Replica,
+		healthPrimary:     conns.HealthPrimary,
+		healthReplica:     conns.HealthReplica,
+		logger:            conns.Options.Logger,
+		clock:             c,
+		config:            cfg,
+		readReplicaConfig: conns.Options.ReplicaConfig,
+		writeCh:           make(chan itemToWrite),
+		stmtCache:         make(map[string]*sqlx.Stmt),
+		serverPrivateKey:  conns.Options.PrivateKey,
+		Datastore:         NewAndroidDatastore(conns.Options.Logger, conns.Primary, conns.Replica),
 	}
 
 	go ds.writeChanLoop()
@@ -480,7 +481,6 @@ func toCommonLoggingConfig(conf *config.LoggingConfig) *common_mysql.LoggingConf
 	}
 	return &common_mysql.LoggingConfig{
 		TracingEnabled: conf.TracingEnabled,
-		TracingType:    conf.TracingType,
 	}
 }
 
@@ -558,6 +558,7 @@ func setupIAMAuthIfNeeded(conf *config.MysqlConfig, opts *common_mysql.DBOptions
 }
 
 func (ds *Datastore) MigrateTables(ctx context.Context) error {
+	tables.SetServerPrivateKey(ds.serverPrivateKey)
 	return tables.MigrationClient.Up(ds.writer(ctx).DB, "")
 }
 
@@ -873,7 +874,7 @@ func (ds *Datastore) whereFilterHostsByTeams(filter fleet.TeamFilter, hostKey st
 		// This is likely unintentional, however we would like to return no
 		// results rather than panicking or returning some other error. At least
 		// log.
-		ds.logger.InfoContext(context.TODO(), "team filter missing user")
+		ds.logger.InfoContext(context.TODO(), "fleet filter missing user")
 		return "FALSE"
 	}
 
@@ -962,7 +963,7 @@ func (ds *Datastore) whereFilterGlobalOrTeamIDByTeamsWithSqlFilter(
 		// This is likely unintentional, however we would like to return no
 		// results rather than panicking or returning some other error. At least
 		// log.
-		ds.logger.InfoContext(context.TODO(), "team filter missing user")
+		ds.logger.InfoContext(context.TODO(), "fleet filter missing user")
 		return "FALSE"
 	}
 
@@ -1027,7 +1028,7 @@ func (ds *Datastore) whereFilterTeams(filter fleet.TeamFilter, teamKey string) s
 		// This is likely unintentional, however we would like to return no
 		// results rather than panicking or returning some other error. At least
 		// log.
-		ds.logger.InfoContext(context.TODO(), "team filter missing user")
+		ds.logger.InfoContext(context.TODO(), "fleet filter missing user")
 		return "FALSE"
 	}
 

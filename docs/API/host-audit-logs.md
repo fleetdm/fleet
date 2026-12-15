@@ -75,7 +75,7 @@ This activity contains the following fields:
 - [mdm_enrolled](#mdm-enrolled)
 - [mdm_unenrolled](#mdm-unenrolled)
 - [read_host_disk_encryption_key](#read-host-disk-encryption-key)
-- [viewed_host_recovery_lock_password](#viewed-host-recovery-lock-password)
+- [read_host_recovery_lock_password](#read-host-recovery-lock-password)
 - [retrieved_host_my_device_url](#retrieved-host-my-device-url)
 - [set_host_recovery_lock_password](#set-host-recovery-lock-password)
 - [created_managed_local_account](#created-managed-local-account)
@@ -83,6 +83,7 @@ This activity contains the following fields:
 - [read_managed_local_account](#read-managed-local-account)
 - [locked_host](#locked-host)
 - [unlocked_host](#unlocked-host)
+- [viewed_host_unlock_pin](#viewed-host-unlock-pin)
 - [wiped_host](#wiped-host)
 - [failed_wipe](#failed-wipe)
 - [rotated_host_recovery_lock_password](#rotated-host-recovery-lock-password)
@@ -190,7 +191,7 @@ This activity contains the following fields:
 }
 ```
 
-### viewed_host_recovery_lock_password
+### read_host_recovery_lock_password
 
 Generated when a user views the Recovery Lock password for a host.
 
@@ -299,7 +300,7 @@ Generated when a user sends a request to lock a host.
 This activity contains the following fields:
 - "host_id": ID of the host.
 - "host_display_name": Display name of the host.
-- "view_pin": Whether lock PIN was viewed (for Apple devices).
+- "view_pin": Whether lock PIN was viewed (for Apple and Android devices).
 
 #### Example
 
@@ -313,7 +314,7 @@ This activity contains the following fields:
 
 ### unlocked_host
 
-Generated when a user sends a request to unlock a host.
+Generated when a user sends a request to unlock a host. For macOS hosts, Fleet doesn't send an unlock command, so this activity is generated when a user views the host's unlock PIN.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -327,6 +328,25 @@ This activity contains the following fields:
   "host_id": 1,
   "host_display_name": "Anna's MacBook Pro",
   "host_platform": "darwin"
+}
+```
+
+### viewed_host_unlock_pin
+
+Generated when a user views the unlock PIN for a locked Android host. Unlocking an Android host doesn't send a command to the host. Instead, Fleet returns the PIN set when the host was locked, and the end user enters it on the host to unlock.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+- "host_platform": Platform of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 1,
+  "host_display_name": "Anna's Pixel 9",
+  "host_platform": "android"
 }
 ```
 
@@ -983,7 +1003,7 @@ This activity contains the following fields:
 - "host_id": ID of the host.
 - "host_display_name": Display name of the host.
 - "patch_notification_uuid": ID of the patch notification.
-- "software_titles": Names of the software that will be patched.
+- "software": Software titles included in the notification. Each entry has `title` (raw name), `title_id`, and `display_name` (set only when an admin picked a per-team override).
 - "policy_ids": IDs of the patch policies that triggered the notification.
 - "time_before": Seconds between the notification and the scheduled install.
 - "install_at": When the install is scheduled to start. `null` if the notification wasn't displayed.
@@ -998,7 +1018,10 @@ This activity contains the following fields:
   "host_id": 1,
   "host_display_name": "Anna's MacBook Pro",
   "patch_notification_uuid": "ece8d99d-4313-446a-9af2-e152cd1bad1e",
-  "software_titles": ["Firefox.app"],
+  "software": [
+    { "title": "1Password", "title_id": 42, "display_name": "1Password 8" },
+    { "title": "Slack", "title_id": 57 }
+  ],
   "policy_ids": [1337],
   "time_before": 3600,
   "install_at": "2026-10-02T09:00:00Z",
@@ -1038,7 +1061,7 @@ This activity contains the following fields:
 
 ### installed_all_self_service_software
 
-Generated when an end user clicks **Install all** on the **My device > Self-service** page. A separate [`installed_software`](#installed_software) activity is also generated for each queued title.
+Generated when an end user clicks **Install all** on the **My device > Self-service** page. A separate [`installed_software`](#installed-software) activity is also generated for each queued title.
 
 This activity contains the following fields:
 - "host_id": ID of the host.

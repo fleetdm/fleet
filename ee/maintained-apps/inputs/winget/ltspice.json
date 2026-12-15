@@ -1,0 +1,11 @@
+{
+  "name": "LTspice",
+  "slug": "ltspice/windows",
+  "package_identifier": "AnalogDevices.LTspice",
+  "unique_identifier": "LTspice",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/ltspice_install.ps1",
+  "default_categories": ["Productivity"]
+}

@@ -255,7 +255,7 @@ policies:
       path: ../lib/socket-firewall/install-socket-firewall.ps1
 ```
 
-To do the same in the Fleet UI, go to **Policies**, select the fleet, click **Add policy**, and paste each query. Then click **Manage automations > Run script**, check each policy, and pick the matching install script.
+To do the same in the Fleet UI, go to **Policies**, select the fleet, click **Add policy**, and paste each query. For each policy, click the pencil icon in its **Automation** column, choose **Run script**, pick the matching install script, and click **Save**.
 
 > **Note:** The `run_script` automation fires when a policy is newly failing, and Fleet retries a failing script up to three times. If a script fails on several hosts, fix the script and use **Reset policy** on the policy's details page to try again. Policy automations require Fleet Premium and fleet-level policies.
 

@@ -23,6 +23,7 @@ import (
 	"github.com/WatchBeam/clock"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
@@ -105,6 +106,18 @@ type withServer struct {
 
 	notificationsSvc      notifications_api.Service
 	patchNotificationKind PatchNotificationKind
+
+	// aiProvider stands in for the customer's AI provider, and aiProviderCheckedKeys is the key each check used.
+	aiProvider            fakeAIProviderClient
+	aiProviderCheckedKeys []string
+}
+
+// aiProviderClientFactory gives the suite's server a fake AI provider, so saving ai_provider never reaches a real one.
+func (ts *withServer) aiProviderClientFactory() func(llm.Provider, string) (llm.Client, error) {
+	return func(_ llm.Provider, key string) (llm.Client, error) {
+		ts.aiProviderCheckedKeys = append(ts.aiProviderCheckedKeys, key)
+		return &ts.aiProvider, nil
+	}
 }
 
 func (ts *withServer) SetupSuite(dbName string) {
@@ -120,6 +133,8 @@ func (ts *withServer) SetupSuite(dbName string) {
 		FleetConfig: &cfg,
 		Pool:        redisPool,
 		DBConns:     ts.dbConns,
+
+		AIProviderClient: ts.aiProviderClientFactory(),
 	}
 	if os.Getenv("FLEET_INTEGRATION_TESTS_DISABLE_LOG") != "" {
 		opts.Logger = slog.New(slog.DiscardHandler)
@@ -212,7 +227,7 @@ func (ts *withServer) commonTearDownTest(t *testing.T) {
 				_, err := q.ExecContext(ctx, `UPDATE mdm_declaration_labels SET label_id = NULL WHERE label_id = ?`, lbl.ID)
 				return err
 			})
-			err := ts.ds.DeleteLabel(ctx, lbl.Name, filter)
+			err := ts.ds.DeleteLabel(ctx, lbl.ID)
 			require.NoError(t, err)
 		}
 	}
@@ -252,13 +267,6 @@ func (ts *withServer) commonTearDownTest(t *testing.T) {
 			globalPolicyIDs = append(globalPolicyIDs, gp.ID)
 		}
 		_, err = ts.ds.DeleteGlobalPolicies(ctx, globalPolicyIDs)
-		require.NoError(t, err)
-	}
-
-	packs, err := ts.ds.ListPacks(ctx, fleet.PackListOptions{})
-	require.NoError(t, err)
-	for _, pack := range packs {
-		err := ts.ds.DeletePack(ctx, pack.Name)
 		require.NoError(t, err)
 	}
 
@@ -968,7 +976,7 @@ func (ts *withServer) uploadSoftwareInstallerWithErrorNameReason(
 
 	// add the team_id field
 	if payload.TeamID != nil {
-		require.NoError(t, w.WriteField("team_id", fmt.Sprintf("%d", *payload.TeamID)))
+		require.NoError(t, w.WriteField("fleet_id", fmt.Sprintf("%d", *payload.TeamID)))
 	}
 	if payload.TitleID != nil {
 		require.NoError(t, w.WriteField("software_title_id", fmt.Sprintf("%d", *payload.TitleID)))
@@ -1054,7 +1062,7 @@ func (ts *withServer) updateSoftwareInstaller(
 	if payload.TeamID != nil {
 		tmID = *payload.TeamID
 	}
-	require.NoError(t, w.WriteField("team_id", fmt.Sprintf("%d", tmID)))
+	require.NoError(t, w.WriteField("fleet_id", fmt.Sprintf("%d", tmID)))
 	if payload.InstallerID != 0 {
 		require.NoError(t, w.WriteField("installer_id", fmt.Sprintf("%d", payload.InstallerID)))
 	}

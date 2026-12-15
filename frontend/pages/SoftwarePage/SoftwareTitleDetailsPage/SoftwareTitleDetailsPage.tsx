@@ -9,9 +9,10 @@ import { RouteComponentProps } from "react-router";
 import Button from "components/buttons/Button";
 import MainContent from "components/MainContent";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import PageDescription from "components/PageDescription";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import SectionHeader from "components/SectionHeader";
-import Spinner from "components/Spinner";
 import TeamsHeader from "components/TeamsHeader";
 import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
@@ -26,7 +27,8 @@ import {
   IAppStoreApp,
   IAppStoreAppVersion,
   isAndroidSoftwareSource,
-  isIpadOrIphoneSoftwareSource,
+  isAppleMdmOnlySoftwareSource,
+  isMsStoreApp,
   ISoftwareInstallPolicyUI,
   ISoftwarePackage,
   ISoftwareTitleDetails,
@@ -53,9 +55,12 @@ import { getPathWithQueryParams } from "utilities/url";
 import DetailsNoHosts from "../components/cards/DetailsNoHosts";
 import AndroidPlayStore from "../components/icons/AndroidPlayStore";
 import AppleAppStore from "../components/icons/AppleAppStore";
+import SoftwareIcon from "../components/icons/SoftwareIcon";
+import WindowsOS from "../components/icons/WindowsOS";
 import {
   getDefaultAutoUpdateFromVersions,
   getDisplayedSoftwareName,
+  isAndroidWebApp,
   mergePolicies,
 } from "../helpers";
 
@@ -138,6 +143,7 @@ const SoftwareTitleDetailsPage = ({
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showAddPackageModal, setShowAddPackageModal] = useState(false);
   const [showAddVersionModal, setShowAddVersionModal] = useState(false);
+  const [iconUploadedAt, setIconUploadedAt] = useState("");
   // When set, opens a PoliciesModal scoped to a single package's policies
   // (the auto-install icon on a custom-package row). Distinct from the
   // SoftwareSummaryCard's title-aggregate PoliciesModal — that one stays
@@ -148,14 +154,14 @@ const SoftwareTitleDetailsPage = ({
   // Per-installer target for the currently-open Edit or Delete modal on a
   // multi-package title. `null` means "fall back to first-added", which keeps
   // single-package back-compat callers (and the page-level header Edit)
-  // pointing at `software_package` without any extra wiring.
-  const [selectedInstallerId, setSelectedInstallerId] = useState<number | null>(
+  // pointing at `packages[0]` without any extra wiring.
+  const [selectedPackageId, setSelectedPackageId] = useState<number | null>(
     null
   );
   // Per-version target for the currently-open Edit or Delete modal on a
   // multi-version App Store app title (iOS/iPadOS/Android). `null` keeps the
-  // back-compat behavior (single `app_store_app` target). Parallel to
-  // `selectedInstallerId` for custom packages.
+  // back-compat single-version target. Parallel to `selectedPackageId` for
+  // custom packages.
   const [selectedVersionId, setSelectedVersionId] = useState<number | null>(
     null
   );
@@ -173,7 +179,7 @@ const SoftwareTitleDetailsPage = ({
     setShowAddVersionModal(false);
     setShowVersionsModal(false);
     setSelectedPackagePolicies(null);
-    setSelectedInstallerId(null);
+    setSelectedPackageId(null);
     setSelectedVersionId(null);
   }, [teamIdForApi]);
 
@@ -203,7 +209,7 @@ const SoftwareTitleDetailsPage = ({
   );
 
   const isAvailableForInstall =
-    !!softwareTitle?.software_package || !!softwareTitle?.app_store_app;
+    !!softwareTitle?.packages?.[0] || !!softwareTitle?.app_store_apps?.length;
 
   const installerResult = useSoftwareInstaller(
     softwareTitle ?? ({} as ISoftwareTitleDetails)
@@ -224,13 +230,23 @@ const SoftwareTitleDetailsPage = ({
     !installerResult.meta.isIosOrIpadosApp;
 
   // Canonical "this title can hold multiple App Store app versions" flag.
-  // True for iOS/iPadOS App Store (VPP) and Android (Google Play) titles.
-  // macOS VPP and in-house `.ipa` stay single-version. Premium-only.
+  // True for iOS/iPadOS App Store (VPP), Android (Google Play), and Microsoft
+  // Store (Windows) titles. macOS VPP and in-house `.ipa` stay single-version.
+  // Premium-only. Windows Store shares the "programs" source with uploaded
+  // .msi/.exe packages, so it keys off app_store_apps[].platform, not source.
   const canActivateMultipleVersions =
     !!isPremiumTier &&
-    !!softwareTitle?.app_store_app &&
-    (isIpadOrIphoneSoftwareSource(softwareTitle.source) ||
-      isAndroidSoftwareSource(softwareTitle.source));
+    !!softwareTitle?.app_store_apps?.length &&
+    (isAppleMdmOnlySoftwareSource(softwareTitle.source) ||
+      isAndroidSoftwareSource(softwareTitle.source) ||
+      isMsStoreApp(softwareTitle.app_store_apps[0]));
+
+  // Android web apps use the versions layout but can only ever hold one
+  // version, so version-specific affordances (name, config, Add version) are
+  // hidden.
+  const isWebApp = isAndroidWebApp(
+    softwareTitle?.app_store_apps?.[0]?.app_store_id
+  );
 
   const onDeleteInstaller = useCallback(
     (opts?: { siblingVersionsRemain?: boolean }) => {
@@ -266,20 +282,17 @@ const SoftwareTitleDetailsPage = ({
   // Mints a one-shot download token pinned to the clicked package and triggers
   // the browser download via a synthetic `<a download>` click. The token-based
   // URL is unauthenticated; we must build it client-side rather than
-  // redirecting. Falls back to the title's first-added `software_package` when
+  // redirecting. Falls back to the title's first-added package when
   // no per-row pkg is supplied (single-package titles / legacy callers).
   const onDownloadInstaller = useCallback(
     async (pkg?: ISoftwarePackage) => {
-      const target = resolveDownloadTarget(
-        pkg,
-        softwareTitle?.software_package
-      );
+      const target = resolveDownloadTarget(pkg, softwareTitle?.packages?.[0]);
       if (!target || typeof teamIdForApi !== "number") return;
       try {
         const resp = await softwareAPI.getSoftwarePackageToken(
           softwareId,
           teamIdForApi,
-          target.installer_id
+          target.id
         );
         if (!resp.token) {
           throw new Error("No download token returned");
@@ -312,6 +325,8 @@ const SoftwareTitleDetailsPage = ({
         router={router}
         refetchSoftwareTitle={refetchSoftwareTitle}
         onClickVersions={() => setShowVersionsModal(true)}
+        iconUploadedAt={iconUploadedAt}
+        setIconUploadedAt={setIconUploadedAt}
         canActivateMultiplePackages={canActivateMultiplePackages}
         canActivateMultipleVersions={canActivateMultipleVersions}
       />
@@ -332,30 +347,25 @@ const SoftwareTitleDetailsPage = ({
       return null;
     }
 
-    // `packages` is the source of truth. The `software_package` alias is
-    // still returned by the API (points at `packages[0]`, first-added) — the
-    // fallback here is defense against a title with no custom packages (e.g.
-    // FMA / app-store branch) so downstream code can treat this as an array.
-    const packages =
-      title.packages ??
-      (title.software_package ? [title.software_package] : []);
-    const appStore = title.app_store_app;
+    // `null` for a title with no custom packages (e.g. app-store branch).
+    const packages = title.packages ?? [];
+    const appStore = title.app_store_apps?.[0];
 
     // No installable to render at all.
     if (packages.length === 0 && !appStore) {
       return null;
     }
 
-    // Per-row callbacks set `selectedInstallerId` so the modals target the
+    // Per-row callbacks set `selectedPackageId` so the modals target the
     // right package on a multi-package title. Called without an id (e.g. from
     // the app-store branch or a back-compat single-package title), they fall
     // back to first-added — same as legacy behavior.
     const openEditModal = (id?: number) => {
-      setSelectedInstallerId(id ?? null);
+      setSelectedPackageId(id ?? null);
       setShowLibraryEditModal(true);
     };
     const openDeleteModal = (id?: number) => {
-      setSelectedInstallerId(id ?? null);
+      setSelectedPackageId(id ?? null);
       setShowDeleteModal(true);
     };
 
@@ -383,18 +393,27 @@ const SoftwareTitleDetailsPage = ({
       if (!appStore) return null;
       const { labels, kind } = pickLabels(appStore);
       const isAndroidPlayStoreApp = appStore.platform === "android";
-      const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(title.source);
+      const isIosOrIpadosApp = isAppleMdmOnlySoftwareSource(title.source);
       return (
         <LibraryItemAccordion
-          filename={appStore.name}
-          version={appStore.latest_version}
+          filename={getDisplayedSoftwareName(
+            title.name,
+            title.display_name,
+            title.bundle_identifier
+          )}
+          version={appStore.version}
           // Apple App Store apps' version updates automatically, so the time the
           // app was added to Fleet reads as the time this version was added.
-          addedAt={isAndroidPlayStoreApp ? appStore.created_at : undefined}
+          addedAt={
+            isAndroidPlayStoreApp || isMsStoreApp(appStore)
+              ? appStore.created_at
+              : undefined
+          }
           installerType="app-store"
           androidPlayStoreId={
             isAndroidPlayStoreApp ? appStore.app_store_id : undefined
           }
+          msStoreId={isMsStoreApp(appStore) ? appStore.app_store_id : undefined}
           isIosOrIpadosApp={isIosOrIpadosApp}
           isActive
           badgeState="latest"
@@ -422,19 +441,35 @@ const SoftwareTitleDetailsPage = ({
     const renderAppStoreVersionRow = (version: IAppStoreAppVersion) => {
       const { labels, kind } = pickLabels(version);
       const isAndroidPlayStoreApp = version.platform === "android";
-      const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(title.source);
+      const isIosOrIpadosApp = isAppleMdmOnlySoftwareSource(title.source);
       return (
         <LibraryItemAccordion
           key={version.id}
-          filename={version.name}
+          filename={
+            isWebApp
+              ? getDisplayedSoftwareName(title.name, title.display_name)
+              : version.name
+          }
           version={version.version}
           addedAt={version.created_at}
           installerType="app-store"
           androidPlayStoreId={
             isAndroidPlayStoreApp ? version.app_store_id : undefined
           }
+          msStoreId={isMsStoreApp(version) ? version.app_store_id : undefined}
           isIosOrIpadosApp={isIosOrIpadosApp}
-          graphicOverride="file-configuration-profile"
+          graphicOverride={isWebApp ? undefined : "file-configuration-profile"}
+          iconOverride={
+            isWebApp ? (
+              <SoftwareIcon
+                name={title.name}
+                source={title.source}
+                url={title.icon_url}
+                uploadedAt={iconUploadedAt}
+                size="medium"
+              />
+            ) : undefined
+          }
           hideVersion
           isActive
           labels={labels}
@@ -469,9 +504,29 @@ const SoftwareTitleDetailsPage = ({
     const renderAppStoreVersionsHeader = () => {
       if (!appStore) return null;
       const isAndroidPlayStoreApp = appStore.platform === "android";
-      const StoreIcon = isAndroidPlayStoreApp
-        ? AndroidPlayStore
-        : AppleAppStore;
+      const getStoreIcon = () => {
+        if (isAndroidPlayStoreApp) return AndroidPlayStore;
+        if (isMsStoreApp(appStore)) return WindowsOS;
+        return AppleAppStore;
+      };
+      const StoreIcon = getStoreIcon();
+      const renderHeaderVersion = () => {
+        if (isAndroidPlayStoreApp) {
+          return (
+            <AndroidLatestVersionWithTooltip
+              androidPlayStoreId={appStore.app_store_id}
+            />
+          );
+        }
+        if (isMsStoreApp(appStore)) {
+          return <MsStoreLatestVersionWithTooltip />;
+        }
+        return (
+          <TooltipWrapper tipContent={<span>Updated every hour.</span>}>
+            {appStore.version}
+          </TooltipWrapper>
+        );
+      };
       return (
         <div className={`${baseClass}__app-versions-header`}>
           <div className={`${baseClass}__app-versions-header-icon`}>
@@ -479,18 +534,14 @@ const SoftwareTitleDetailsPage = ({
           </div>
           <div className={`${baseClass}__app-versions-header-text`}>
             <span className={`${baseClass}__app-versions-header-name`}>
-              {appStore.name}
+              {getDisplayedSoftwareName(
+                title.name,
+                title.display_name,
+                title.bundle_identifier
+              )}
             </span>
             <span className={`${baseClass}__app-versions-header-version`}>
-              {isAndroidPlayStoreApp ? (
-                <AndroidLatestVersionWithTooltip
-                  androidPlayStoreId={appStore.app_store_id}
-                />
-              ) : (
-                <TooltipWrapper tipContent={<span>Updated every hour.</span>}>
-                  {appStore.latest_version}
-                </TooltipWrapper>
-              )}
+              {renderHeaderVersion()}
             </span>
           </div>
         </div>
@@ -511,7 +562,7 @@ const SoftwareTitleDetailsPage = ({
     // FMAs expand a single package into one badged "active" row plus dimmed
     // rollback rows for every cached version. Custom packages render exactly
     // one row each. With multi-package titles we run this per `pkg` so each
-    // top-level entry stays addressable by its own `installer_id`.
+    // top-level entry stays addressable by its own `id`.
     const renderPackageRows = (pkg: ISoftwarePackage) => {
       if (!pkg) return null;
       const { labels, kind } = pickLabels(pkg);
@@ -520,7 +571,7 @@ const SoftwareTitleDetailsPage = ({
         installerResult?.meta.isLatestFmaVersion ?? false;
       const isScriptPackage =
         installerResult?.cardInfo.isScriptPackage ?? false;
-      const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(title.source);
+      const isIosOrIpadosApp = isAppleMdmOnlySoftwareSource(title.source);
       const perPackagePolicies = mergePolicies({
         automaticInstallPolicies: pkg.automatic_install_policies,
         patchPolicy: pkg.patch_policy,
@@ -537,7 +588,7 @@ const SoftwareTitleDetailsPage = ({
       });
       return rows.map((row) => (
         <LibraryItemAccordion
-          key={`${pkg.installer_id}-${row.id}`}
+          key={`${pkg.id}-${row.id}`}
           filename={row.filename ?? pkg.name}
           version={row.version}
           addedAt={row.uploaded_at}
@@ -572,12 +623,12 @@ const SoftwareTitleDetailsPage = ({
               ? () => setShowVersionsModal(true)
               : undefined
           }
-          onLabelCountClick={() => openEditModal(pkg.installer_id)}
-          onLabelsClick={() => openEditModal(pkg.installer_id)}
-          onEditClick={() => openEditModal(pkg.installer_id)}
+          onLabelCountClick={() => openEditModal(pkg.id)}
+          onLabelsClick={() => openEditModal(pkg.id)}
+          onEditClick={() => openEditModal(pkg.id)}
           onDownloadClick={() => onDownloadInstaller(pkg)}
-          onTrashClick={() => openDeleteModal(pkg.installer_id)}
-          onSelfServiceClick={() => openEditModal(pkg.installer_id)}
+          onTrashClick={() => openDeleteModal(pkg.id)}
+          onSelfServiceClick={() => openEditModal(pkg.id)}
           onAutoInstallClick={() => {
             // Single linked policy: jump straight to it (mirrors the chip's
             // "Select to open policy" shortcut). Multiple: open the modal
@@ -620,7 +671,8 @@ const SoftwareTitleDetailsPage = ({
     // (iOS/iPadOS/Android). The 10-version limit mirrors the backend cap. In
     // GitOps mode the button stays clickable so admins can open the modal in
     // its disabled state; the lock is enforced inside the modal.
-    const showAddVersionAction = canActivateMultipleVersions && canEditSoftware;
+    const showAddVersionAction =
+      canActivateMultipleVersions && canEditSoftware && !isWebApp;
     const versionCount = title.app_store_apps?.length ?? (appStore ? 1 : 0);
     const atVersionLimit = versionCount >= MAX_APP_STORE_APP_VERSIONS_PER_TITLE;
     const addVersionButton = showAddVersionAction && (
@@ -700,15 +752,17 @@ const SoftwareTitleDetailsPage = ({
     return (
       <section className={`${baseClass}__section`}>
         <SectionHeader title="Library" />
-        <div className={`${baseClass}__library-description-row`}>
-          <PageDescription content={descriptionContent} />
-          {headerAction}
-        </div>
+        {!isWebApp && (
+          <div className={`${baseClass}__library-description-row`}>
+            <PageDescription content={descriptionContent} />
+            {headerAction}
+          </div>
+        )}
         <div className={`${baseClass}__library-list`}>
           {useVersionsLayout && renderAppStoreVersionsHeader()}
           <LibraryItemAccordionList>
             {/* Row order = API response order. The API returns `packages[]`
-                sorted by `installer_id` ascending, so the top row is the
+                sorted by `id` ascending, so the top row is the
                 first-added package (smallest id = collision fallback).
                 `app_store_apps[]` is returned in `created_at` order, so the
                 top version is first-added (collision fallback). The UI does
@@ -741,7 +795,7 @@ const SoftwareTitleDetailsPage = ({
           source={title.source}
           isLoading={isSoftwareTitleLoading}
           teamIdForApi={teamIdForApi}
-          isIPadOSOrIOSApp={isIpadOrIphoneSoftwareSource(title.source)}
+          isIPadOSOrIOSApp={isAppleMdmOnlySoftwareSource(title.source)}
           isAvailableForInstall={isAvailableForInstall}
           countsUpdatedAt={title.counts_updated_at}
         />
@@ -750,27 +804,24 @@ const SoftwareTitleDetailsPage = ({
   };
 
   // Resolves the targeted package on a multi-package title. Returns the
-  // package matching `selectedInstallerId`, or `null` if none matches — in
-  // which case the caller falls back to the legacy `software_package` flow.
+  // package matching `selectedPackageId`, or `null` if none matches — in
+  // which case the caller falls back to the first-added package.
   const findSelectedPackage = (
     title: ISoftwareTitleDetails
   ): ISoftwarePackage | null => {
-    if (selectedInstallerId === null) return null;
-    return (
-      title.packages?.find((p) => p.installer_id === selectedInstallerId) ??
-      null
-    );
+    if (selectedPackageId === null) return null;
+    return title.packages?.find((p) => p.id === selectedPackageId) ?? null;
   };
 
   const closeDeleteModal = () => {
     setShowDeleteModal(false);
-    setSelectedInstallerId(null);
+    setSelectedPackageId(null);
     setSelectedVersionId(null);
   };
 
   const closeLibraryEditModal = () => {
     setShowLibraryEditModal(false);
-    setSelectedInstallerId(null);
+    setSelectedPackageId(null);
     setSelectedVersionId(null);
   };
 
@@ -779,7 +830,12 @@ const SoftwareTitleDetailsPage = ({
     if (!showDeleteModal || typeof teamIdForApi !== "number") return null;
     const meta = installerResult?.meta;
     const isAndroidApp = !!meta?.isAndroidPlayStoreApp;
-    const isAppStoreApp = meta?.installerType === "app-store" && !isAndroidApp;
+    // Microsoft Store delete cancels pending installs like a package delete,
+    // so it gets the package copy rather than the Apple "won't be canceled" one.
+    const isAppleAppStoreApp =
+      meta?.installerType === "app-store" &&
+      !isAndroidApp &&
+      !isMsStoreApp(title.app_store_apps?.[0]);
     const selected = findSelectedPackage(title);
     // Multi-version delete: route the request by version id and compute
     // last-version so the modal can surface the icon/display-name side-effect.
@@ -792,11 +848,16 @@ const SoftwareTitleDetailsPage = ({
       <DeleteSoftwareModal
         softwareId={softwareId}
         teamId={teamIdForApi}
-        installerId={selected?.installer_id}
-        versionId={isVersionDelete ? selectedVersionId ?? undefined : undefined}
+        installerId={selected?.id}
+        versionId={
+          selected
+            ? undefined
+            : selectedVersionId ?? title.app_store_apps?.[0]?.id
+        }
+        isVersionDelete={isVersionDelete}
         isLastVersion={isLastVersion}
         gitOpsModeEnabled={gitOpsModeEnabled}
-        isAppStoreApp={isAppStoreApp}
+        isAppleAppStoreApp={isAppleAppStoreApp}
         isAndroidApp={isAndroidApp}
         canActivateMultiplePackages={canActivateMultiplePackages}
         packageName={selected?.name}
@@ -843,6 +904,7 @@ const SoftwareTitleDetailsPage = ({
             title.display_name
           )}
           siblingVersionNames={siblingVersionNames}
+          isWebApp={isWebApp}
           onExit={closeLibraryEditModal}
           onSuccess={() => {
             closeLibraryEditModal();
@@ -853,16 +915,18 @@ const SoftwareTitleDetailsPage = ({
     }
 
     const { meta } = installerResult;
-    // On a multi-package title, the row callback set `selectedInstallerId`;
+    // On a multi-package title, the row callback set `selectedPackageId`;
     // resolve it to the actual package so the modal edits the right one.
     // Otherwise (single-package back-compat or app-store), `meta.softwareInstaller`
     // already points at the only installer.
     const selected = findSelectedPackage(title);
+    // The selected package was removed while the modal was open. Falling back
+    // to the first package would send the edit to a different one.
+    if (selectedPackageId !== null && !selected) return null;
     return (
       <EditSoftwareModal
         softwareId={softwareId}
         teamId={currentTeamId ?? APP_CONTEXT_NO_TEAM_ID}
-        installerId={selected?.installer_id}
         softwareInstaller={selected ?? meta.softwareInstaller}
         refetchSoftwareTitle={refetchSoftwareTitle}
         onExit={closeLibraryEditModal}
@@ -892,11 +956,9 @@ const SoftwareTitleDetailsPage = ({
   const renderAddPackageModal = (title: ISoftwareTitleDetails) => {
     if (!showAddPackageModal || typeof teamIdForApi !== "number") return null;
     // First-added is the canonical source for the file-type restriction.
-    // Multi-package titles always have `packages[0]`; back-compat titles fall
-    // back to `software_package`. The "+ Add version" button is gated on the
-    // section being visible, so we always have a name here.
-    const existingPackageName =
-      title.packages?.[0]?.name ?? title.software_package?.name ?? "";
+    // The "+ Add version" button is gated on the section being visible, so we
+    // always have a name here.
+    const existingPackageName = title.packages?.[0]?.name ?? "";
     return (
       <AddPackageModal
         softwareTitleId={softwareId}
@@ -916,18 +978,18 @@ const SoftwareTitleDetailsPage = ({
   };
 
   const renderAddVersionModal = (title: ISoftwareTitleDetails) => {
+    const firstVersion = title.app_store_apps?.[0];
     if (
       !showAddVersionModal ||
-      !title.app_store_app ||
+      !firstVersion ||
       typeof teamIdForApi !== "number"
     ) {
       return null;
     }
     const existingVersionNames = title.app_store_apps?.map((v) => v.name) ?? [];
     // The Add version button only renders on titles that already have at
-    // least one version (an `app_store_app`), so every Add is a 2nd+ version.
-    // Default Target to Custom so the admin's label scope wins the
-    // first-added race.
+    // least one version, so every Add is a 2nd+ version. Default Target to
+    // Custom so the admin's label scope wins the first-added race.
     const defaultTargetCustom = true;
     const defaultAutoUpdate = getDefaultAutoUpdateFromVersions(
       title.app_store_apps
@@ -935,7 +997,11 @@ const SoftwareTitleDetailsPage = ({
     return (
       <AddVersionModal
         teamId={teamIdForApi}
-        appStore={title.app_store_app}
+        appStore={firstVersion}
+        titleDisplayName={getDisplayedSoftwareName(
+          title.name,
+          title.display_name
+        )}
         existingVersionNames={existingVersionNames}
         defaultTargetCustom={defaultTargetCustom}
         defaultAutoUpdate={defaultAutoUpdate}
@@ -953,7 +1019,7 @@ const SoftwareTitleDetailsPage = ({
     // -1 sentinel); guard so we never PATCH `fleet_id=-1`. Mirrors the delete modal.
     if (
       !showVersionsModal ||
-      !title.software_package ||
+      !title.packages?.[0] ||
       typeof teamIdForApi !== "number"
     ) {
       return null;
@@ -971,7 +1037,7 @@ const SoftwareTitleDetailsPage = ({
 
   const renderContent = () => {
     if (isSoftwareTitleLoading) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (isSoftwareTitleError) {

@@ -62,7 +62,6 @@ spec:
   os_version: ""
   osquery_version: ""
   pack_stats: null
-  packs: []
   patch_deadline_at: null
   percent_disk_space_available: 0
   platform: ""
@@ -79,6 +78,7 @@ spec:
     critical: false
     description: Some description
     fleet_id: 1
+    force_patch: false
     id: 1
     name: query1
     notify_before_patching: false
@@ -101,6 +101,7 @@ spec:
     critical: false
     description: ""
     fleet_id: null
+    force_patch: false
     id: 2
     name: query2
     notify_before_patching: false
@@ -122,8 +123,6 @@ spec:
   software: []
   software_updated_at: "0001-01-01T00:00:00Z"
   status: offline
-  team_id: null
-  team_name: null
   timezone: null
   updated_at: "0001-01-01T00:00:00Z"
   uptime: 0

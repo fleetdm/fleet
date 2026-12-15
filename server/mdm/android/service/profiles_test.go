@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -82,11 +83,18 @@ func TestReconcileProfiles(t *testing.T) {
 		{"HostsWithConflictProfile", testHostsWithConflictProfile},
 		{"HostsWithMultiOverrideProfile", testHostsWithMultiOverrideProfile},
 		{"HostsWithAPIFailures", testHostsWithAPIFailures},
+		{"PolicyPatchQuotaErrorsAreRetried", testPolicyPatchQuotaErrorsAreRetried},
+		{"DevicePatchQuotaErrorsAreRetried", testDevicePatchQuotaErrorsAreRetried},
+		{"QuotaErrorKeepsReconcileCursor", testQuotaErrorKeepsReconcileCursor},
+		{"QuotaErrorResumesAfterSentHosts", testQuotaErrorResumesAfterSentHosts},
 		{"HostsWithAddRemoveUpdateProfiles", testHostsWithAddRemoveUpdateProfiles},
 		{"HostsWithLabelProfiles", testHostsWithLabelProfiles},
 		{"CertificateTemplates", testCertificateTemplates},
 		{"BuildAndSendFleetAgentConfigForEnrollment", testBuildAndSendFleetAgentConfigForEnrollment},
 		{"BuildAndSendFleetAgentConfigSavesTheAgentInstall", testBuildAndSendFleetAgentConfigSavesTheAgentInstall},
+		{"BuildFleetAgentConfigWithOneTimeEnrollSecrets", testBuildFleetAgentConfigWithOneTimeEnrollSecrets},
+		{"ReconcilerSendsOneTimeEnrollSecrets", testReconcilerSendsOneTimeEnrollSecrets},
+		{"SendFleetAgentConfigReportsFailures", testSendFleetAgentConfigReportsFailures},
 		{"CertificateTemplatesIncludesExistingVerified", testCertificateTemplatesIncludesExistingVerified},
 		{"CertificateTemplatesHeldUntilHostPolicyApplied", testCertificateTemplatesHeldUntilHostPolicyApplied},
 		{"ONCWithheldUntilCertVerified", testONCWithheldUntilCertVerified},
@@ -96,6 +104,7 @@ func TestReconcileProfiles(t *testing.T) {
 		{"RejectedProfileRedeliveredAfterFixAndPolicyReset", testRejectedProfileRedeliveredAfterFixAndPolicyReset},
 		{"PolicyResetDuringBatchIsNotOverwritten", testPolicyResetDuringBatchIsNotOverwritten},
 		{"PolicyResetDuringFirstDeliveryIsNotOverwritten", testPolicyResetDuringFirstDeliveryIsNotOverwritten},
+		{"FleetDefaultPolicies", testFleetDefaultPolicies},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -427,6 +436,252 @@ func testHostsWithAPIFailures(t *testing.T, ds fleet.Datastore, client *mock.Cli
 		{HostUUID: h2.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: ptr.Int(1), RequestFailCount: 0, PolicyRequestUUID: ptr.String(""), DeviceRequestUUID: ptr.String("")},
 		{HostUUID: h2.UUID, ProfileUUID: p2.ProfileUUID, ProfileName: p2.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: ptr.Int(1), RequestFailCount: 0, PolicyRequestUUID: ptr.String(""), DeviceRequestUUID: ptr.String("")},
 	})
+}
+
+func testPolicyPatchQuotaErrorsAreRetried(t *testing.T, ds fleet.Datastore, client *mock.Client, reconciler *profileReconciler) {
+	ctx := t.Context()
+
+	var policyPatchCalls int
+	quotaExceeded := false
+	policyVersion := int64(1)
+	client.EnterprisesPoliciesPatchFunc = func(ctx context.Context, _ string, policy *androidmanagement.Policy, _ androidmgmt.PoliciesPatchOpts) (*androidmanagement.Policy, error) {
+		policyPatchCalls++
+		if quotaExceeded {
+			return nil, &googleapi.Error{Code: http.StatusTooManyRequests, Message: "Quota exceeded"}
+		}
+		policy.Version = policyVersion
+		return policy, nil
+	}
+	client.EnterprisesDevicesPatchFunc = func(ctx context.Context, _ string, device *androidmanagement.Device) (*androidmanagement.Device, error) {
+		return device, nil
+	}
+
+	h1 := createAndroidHost(t, ds, 1)
+	h2 := createAndroidHost(t, ds, 2)
+
+	p1, err := ds.NewMDMAndroidConfigProfile(ctx, *androidProfileForTest("p1"), nil)
+	require.NoError(t, err)
+	p1Checksum := getAndroidProfileChecksum(t, ds, p1.ProfileUUID)
+
+	_, err = reconciler.ReconcileProfiles(ctx, "", 0)
+	require.NoError(t, err)
+	require.Equal(t, 2, policyPatchCalls)
+	err = ds.BulkUpsertMDMAndroidHostProfiles(ctx, []*fleet.MDMAndroidProfilePayload{
+		{HostUUID: h1.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryVerified, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), Checksum: p1Checksum},
+		{HostUUID: h2.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryVerified, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), Checksum: p1Checksum},
+	})
+	require.NoError(t, err)
+	verifiedRows := []*fleet.MDMAndroidProfilePayload{
+		{HostUUID: h1.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryVerified, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1)},
+		{HostUUID: h2.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryVerified, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1)},
+	}
+	assertHostProfiles(t, ds, verifiedRows)
+
+	// a new profile is added while AMAPI returns quota errors
+	p2, err := ds.NewMDMAndroidConfigProfile(ctx, *androidProfileWithPayloadForTest("p2", `{"key1": "b"}`), nil)
+	require.NoError(t, err)
+	quotaExceeded = true
+
+	// more runs than maxRequestFailures: each run stops at its first 429 and
+	// leaves every row as it was
+	for range 5 {
+		policyPatchCalls = 0
+		_, err = reconciler.ReconcileProfiles(ctx, "", 0)
+		require.NoError(t, err)
+		require.Equal(t, 1, policyPatchCalls)
+		assertHostProfiles(t, ds, verifiedRows)
+	}
+
+	// once the quota recovers, both hosts get both profiles
+	quotaExceeded = false
+	policyVersion = 2
+	policyPatchCalls = 0
+	_, err = reconciler.ReconcileProfiles(ctx, "", 0)
+	require.NoError(t, err)
+	require.Equal(t, 2, policyPatchCalls)
+	assertHostProfiles(t, ds, []*fleet.MDMAndroidProfilePayload{
+		{HostUUID: h1.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(2), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+		{HostUUID: h1.UUID, ProfileUUID: p2.ProfileUUID, ProfileName: p2.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(2), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+		{HostUUID: h2.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(2), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+		{HostUUID: h2.UUID, ProfileUUID: p2.ProfileUUID, ProfileName: p2.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(2), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+	})
+}
+
+func testDevicePatchQuotaErrorsAreRetried(t *testing.T, ds fleet.Datastore, client *mock.Client, reconciler *profileReconciler) {
+	ctx := t.Context()
+
+	var policyPatchCalls, devicePatchCalls int
+	quotaExceeded := true
+	client.EnterprisesPoliciesPatchFunc = func(ctx context.Context, _ string, policy *androidmanagement.Policy, _ androidmgmt.PoliciesPatchOpts) (*androidmanagement.Policy, error) {
+		policyPatchCalls++
+		policy.Version = 1
+		return policy, nil
+	}
+	client.EnterprisesDevicesPatchFunc = func(ctx context.Context, _ string, device *androidmanagement.Device) (*androidmanagement.Device, error) {
+		devicePatchCalls++
+		if quotaExceeded {
+			return nil, &googleapi.Error{Code: http.StatusTooManyRequests, Message: "Quota exceeded"}
+		}
+		return device, nil
+	}
+
+	h1 := createAndroidHost(t, ds, 1)
+	h2 := createAndroidHost(t, ds, 2)
+	p1, err := ds.NewMDMAndroidConfigProfile(ctx, *androidProfileForTest("p1"), nil)
+	require.NoError(t, err)
+
+	for range 5 {
+		policyPatchCalls, devicePatchCalls = 0, 0
+		_, err = reconciler.ReconcileProfiles(ctx, "", 0)
+		require.NoError(t, err)
+		require.Equal(t, 1, policyPatchCalls)
+		require.Equal(t, 1, devicePatchCalls)
+		assertHostProfiles(t, ds, nil)
+	}
+
+	quotaExceeded = false
+	policyPatchCalls, devicePatchCalls = 0, 0
+	_, err = reconciler.ReconcileProfiles(ctx, "", 0)
+	require.NoError(t, err)
+	require.Equal(t, 2, policyPatchCalls)
+	require.Equal(t, 2, devicePatchCalls)
+	assertHostProfiles(t, ds, []*fleet.MDMAndroidProfilePayload{
+		{HostUUID: h1.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+		{HostUUID: h2.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+	})
+}
+
+func testQuotaErrorKeepsReconcileCursor(t *testing.T, ds fleet.Datastore, client *mock.Client, _ *profileReconciler) {
+	ctx := t.Context()
+
+	appConfig, err := ds.AppConfig(ctx)
+	require.NoError(t, err)
+	origAndroidEnabled := appConfig.MDM.AndroidEnabledAndConfigured
+	appConfig.MDM.AndroidEnabledAndConfigured = true
+	require.NoError(t, ds.SaveAppConfig(ctx, appConfig))
+	t.Cleanup(func() {
+		appConfig.MDM.AndroidEnabledAndConfigured = origAndroidEnabled
+		require.NoError(t, ds.SaveAppConfig(context.WithoutCancel(ctx), appConfig))
+	})
+
+	quotaExceeded := true
+	client.EnterprisesPoliciesPatchFunc = func(ctx context.Context, _ string, policy *androidmanagement.Policy, _ androidmgmt.PoliciesPatchOpts) (*androidmanagement.Policy, error) {
+		if quotaExceeded {
+			return nil, &googleapi.Error{Code: http.StatusTooManyRequests, Message: "Quota exceeded"}
+		}
+		policy.Version = 1
+		return policy, nil
+	}
+	client.EnterprisesDevicesPatchFunc = func(ctx context.Context, _ string, device *androidmanagement.Device) (*androidmanagement.Device, error) {
+		return device, nil
+	}
+
+	h1 := createAndroidHost(t, ds, 1)
+	h2 := createAndroidHost(t, ds, 2)
+	_, err = ds.NewMDMAndroidConfigProfile(ctx, *androidProfileForTest("p1"), nil)
+	require.NoError(t, err)
+
+	cursorDS := &reconcileCursorDatastore{Datastore: ds}
+	reconcile := func() {
+		err := ReconcileProfilesWithClient(ctx, cursorDS, slog.New(slog.DiscardHandler), "", client, config.AndroidAgentConfig{
+			Package:       "com.fleetdm.agent",
+			SigningSHA256: "abc123def456",
+		}, 1, nil)
+		require.NoError(t, err)
+	}
+
+	// the stopped batch is retried from the same cursor
+	reconcile()
+	require.Empty(t, cursorDS.cursor)
+
+	// once sent, the cursor moves past the batch
+	quotaExceeded = false
+	reconcile()
+	require.Equal(t, min(h1.UUID, h2.UUID), cursorDS.cursor)
+}
+
+func testQuotaErrorResumesAfterSentHosts(t *testing.T, ds fleet.Datastore, client *mock.Client, _ *profileReconciler) {
+	ctx := t.Context()
+
+	appConfig, err := ds.AppConfig(ctx)
+	require.NoError(t, err)
+	origAndroidEnabled := appConfig.MDM.AndroidEnabledAndConfigured
+	appConfig.MDM.AndroidEnabledAndConfigured = true
+	require.NoError(t, ds.SaveAppConfig(ctx, appConfig))
+	t.Cleanup(func() {
+		appConfig.MDM.AndroidEnabledAndConfigured = origAndroidEnabled
+		require.NoError(t, ds.SaveAppConfig(context.WithoutCancel(ctx), appConfig))
+	})
+
+	h1 := createAndroidHost(t, ds, 1)
+	h2 := createAndroidHost(t, ds, 2)
+	firstHost, secondHost := h1, h2
+	if secondHost.UUID < firstHost.UUID {
+		firstHost, secondHost = secondHost, firstHost
+	}
+
+	// only the second host in cursor order hits the quota
+	quotaExceeded := true
+	var patchedPolicyNames []string
+	client.EnterprisesPoliciesPatchFunc = func(ctx context.Context, policyName string, policy *androidmanagement.Policy, _ androidmgmt.PoliciesPatchOpts) (*androidmanagement.Policy, error) {
+		patchedPolicyNames = append(patchedPolicyNames, policyName)
+		if quotaExceeded && strings.HasSuffix(policyName, secondHost.UUID) {
+			return nil, &googleapi.Error{Code: http.StatusTooManyRequests, Message: "Quota exceeded"}
+		}
+		policy.Version = 1
+		return policy, nil
+	}
+	client.EnterprisesDevicesPatchFunc = func(ctx context.Context, _ string, device *androidmanagement.Device) (*androidmanagement.Device, error) {
+		return device, nil
+	}
+
+	p1, err := ds.NewMDMAndroidConfigProfile(ctx, *androidProfileForTest("p1"), nil)
+	require.NoError(t, err)
+
+	cursorDS := &reconcileCursorDatastore{Datastore: ds}
+	reconcile := func() {
+		err := ReconcileProfilesWithClient(ctx, cursorDS, slog.New(slog.DiscardHandler), "", client, config.AndroidAgentConfig{
+			Package:       "com.fleetdm.agent",
+			SigningSHA256: "abc123def456",
+		}, 0, nil)
+		require.NoError(t, err)
+	}
+
+	// the first host is sent and saved, the second is left as it was, and the
+	// next run resumes after the first host
+	reconcile()
+	require.Len(t, patchedPolicyNames, 2)
+	require.Equal(t, firstHost.UUID, cursorDS.cursor)
+	assertHostProfiles(t, ds, []*fleet.MDMAndroidProfilePayload{
+		{HostUUID: firstHost.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+	})
+
+	quotaExceeded = false
+	patchedPolicyNames = nil
+	reconcile()
+	require.Len(t, patchedPolicyNames, 1)
+	require.True(t, strings.HasSuffix(patchedPolicyNames[0], secondHost.UUID))
+	require.Empty(t, cursorDS.cursor)
+	assertHostProfiles(t, ds, []*fleet.MDMAndroidProfilePayload{
+		{HostUUID: firstHost.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+		{HostUUID: secondHost.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+	})
+}
+
+// reconcileCursorDatastore keeps the reconcile cursor in memory, since the
+// MySQL datastore leaves it to the Redis wrapper.
+type reconcileCursorDatastore struct {
+	fleet.Datastore
+	cursor string
+}
+
+func (d *reconcileCursorDatastore) GetMDMAndroidReconcileCursor(context.Context) (string, error) {
+	return d.cursor, nil
+}
+
+func (d *reconcileCursorDatastore) SetMDMAndroidReconcileCursor(_ context.Context, cursor string) error {
+	d.cursor = cursor
+	return nil
 }
 
 func testRejectedProfileRedeliveredAfterFixAndPolicyReset(t *testing.T, ds fleet.Datastore, client *mock.Client, reconciler *profileReconciler) {
@@ -902,9 +1157,9 @@ func testHostsWithLabelProfiles(t *testing.T, ds fleet.Datastore, client *mock.C
 	})
 
 	// make h1 member of inclany and h2 of inclall
-	_, _, err = ds.UpdateLabelMembershipByHostIDs(ctx, *linclAny, []uint{h1.Host.ID}, fleet.TeamFilter{})
+	_, _, err = ds.SaveLabel(ctx, linclAny, []uint{h1.Host.ID}, fleet.TeamFilter{})
 	require.NoError(t, err)
-	_, _, err = ds.UpdateLabelMembershipByHostIDs(ctx, *linclAll, []uint{h2.Host.ID}, fleet.TeamFilter{})
+	_, _, err = ds.SaveLabel(ctx, linclAll, []uint{h2.Host.ID}, fleet.TeamFilter{})
 	require.NoError(t, err)
 
 	// no-label, exclude any and the respective include profiles are applied
@@ -926,7 +1181,7 @@ func testHostsWithLabelProfiles(t *testing.T, ds fleet.Datastore, client *mock.C
 	})
 
 	// make h1 member of exclAny so it stops receiving this profile
-	_, _, err = ds.UpdateLabelMembershipByHostIDs(ctx, *lexclAny, []uint{h1.Host.ID}, fleet.TeamFilter{})
+	_, _, err = ds.SaveLabel(ctx, lexclAny, []uint{h1.Host.ID}, fleet.TeamFilter{})
 	require.NoError(t, err)
 
 	// this only affects h1, h2 version is unchanged
@@ -1147,10 +1402,10 @@ func testCertificateTemplates(t *testing.T, ds fleet.Datastore, client *mock.Cli
 
 		for _, certTemplateID := range certificateTemplateIDs {
 			_, err = q.ExecContext(ctx,
-				"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+				"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
 				host2.UUID,
 				certTemplateID,
-				"challenge",
+				mustEncryptChallenge(t, "challenge"),
 				fleet.CertificateTemplateDelivered,
 				fleet.MDMOperationTypeInstall,
 				fmt.Sprintf("Cert Template %d", certTemplateID),
@@ -1214,14 +1469,14 @@ func testCertificateTemplates(t *testing.T, ds fleet.Datastore, client *mock.Cli
 
 	// Verify that host_certificate_template records were created with delivered status
 	var host1CertTemplates []struct {
-		HostUUID              string  `db:"host_uuid"`
-		CertificateTemplateID uint    `db:"certificate_template_id"`
-		FleetChallenge        *string `db:"fleet_challenge"`
-		Status                string  `db:"status"`
+		HostUUID              string `db:"host_uuid"`
+		CertificateTemplateID uint   `db:"certificate_template_id"`
+		FleetChallenge        []byte `db:"fleet_challenge_encrypted"`
+		Status                string `db:"status"`
 	}
 	mysqltest.ExecAdhocSQL(t, ds.(*mysql.Datastore), func(q sqlx.ExtContext) error {
 		query := `
-			SELECT host_uuid, certificate_template_id, fleet_challenge, status
+			SELECT host_uuid, certificate_template_id, fleet_challenge_encrypted, status
 			FROM host_certificate_templates
 			WHERE host_uuid = ?
 			ORDER BY certificate_template_id
@@ -1446,6 +1701,174 @@ func testBuildAndSendFleetAgentConfigSavesTheAgentInstall(t *testing.T, ds fleet
 	require.Equal(t, new(int64(7)), agentInstall.InPolicyVersion)
 }
 
+func testBuildFleetAgentConfigWithOneTimeEnrollSecrets(t *testing.T, ds fleet.Datastore, client *mock.Client, reconciler *profileReconciler) {
+	ctx := t.Context()
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "one-time-secret-team"})
+	require.NoError(t, err)
+	require.NoError(t, ds.ApplyEnrollSecrets(ctx, &team.ID, []*fleet.EnrollSecret{{Secret: "shared-team-secret", TeamID: &team.ID}})) // nolint:gosec // test value
+	host := createAndroidHostInTeam(t, ds, 500, &team.ID)
+
+	var sentSecrets []string
+	client.EnterprisesPoliciesModifyPolicyApplicationsFunc = func(ctx context.Context, policyName string, policies []*androidmanagement.ApplicationPolicy) (*androidmanagement.Policy, error) {
+		require.Len(t, policies, 1)
+		var managedConfig android.AgentManagedConfiguration
+		require.NoError(t, json.Unmarshal(policies[0].ManagedConfiguration, &managedConfig))
+		sentSecrets = append(sentSecrets, managedConfig.EnrollSecret)
+		return &androidmanagement.Policy{}, nil
+	}
+	newSvc := func(oneTimeEnrollSecrets bool) *Service {
+		return &Service{
+			logger:           slog.New(slog.DiscardHandler),
+			fleetDS:          ds,
+			ds:               ds.(fleet.AndroidDatastore),
+			androidAPIClient: client,
+			androidAgentConfig: config.AndroidAgentConfig{
+				Package:       "com.fleetdm.agent",
+				SigningSHA256: "abc123def456",
+			},
+			oneTimeEnrollSecrets: oneTimeEnrollSecrets,
+		}
+	}
+	policySecret := func(svc *Service) string {
+		policy, err := svc.BuildFleetAgentApplicationPolicy(ctx, host.Host.UUID)
+		require.NoError(t, err)
+		require.NotNil(t, policy)
+		var managedConfig android.AgentManagedConfiguration
+		require.NoError(t, json.Unmarshal(policy.ManagedConfiguration, &managedConfig))
+		return managedConfig.EnrollSecret
+	}
+
+	svc := newSvc(true)
+	require.NoError(t, svc.BuildAndSendFleetAgentConfig(ctx, reconciler.Enterprise.Name(), []string{host.Host.UUID}, false))
+	require.Len(t, sentSecrets, 1)
+	secret := sentSecrets[0]
+	require.NotEqual(t, "shared-team-secret", secret)
+	row, err := ds.GetHostOneTimeEnrollSecret(ctx, secret)
+	require.NoError(t, err)
+	require.Equal(t, host.Host.ID, *row.HostID)
+	require.Equal(t, "android", row.Platform)
+
+	// Every path that builds the configuration carries the same secret until the agent uses it.
+	require.Equal(t, secret, policySecret(svc))
+
+	_, err = ds.EnrollOrbit(ctx,
+		fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: host.Host.UUID, HardwareSerial: host.Host.UUID, Platform: "android"}),
+		fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+		fleet.WithEnrollOrbitOneTimeEnrollSecret(row.ID),
+	)
+	require.NoError(t, err)
+	fresh := policySecret(svc)
+	require.NotEqual(t, secret, fresh)
+	require.NotEqual(t, "shared-team-secret", fresh)
+
+	// Switch off: the fleet's shared secret, as before.
+	require.Equal(t, "shared-team-secret", policySecret(newSvc(false)))
+}
+
+func testSendFleetAgentConfigReportsFailures(t *testing.T, ds fleet.Datastore, client *mock.Client, reconciler *profileReconciler) {
+	ctx := t.Context()
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "send-failure-team"})
+	require.NoError(t, err)
+	require.NoError(t, ds.ApplyEnrollSecrets(ctx, &team.ID, []*fleet.EnrollSecret{{Secret: "send-failure-secret", TeamID: &team.ID}})) // nolint:gosec // test value
+	host := createAndroidHostInTeam(t, ds, 700, &team.ID)
+	amapiErr := errors.New("amapi unavailable")
+	client.EnterprisesPoliciesModifyPolicyApplicationsFunc = func(ctx context.Context, policyName string, policies []*androidmanagement.ApplicationPolicy) (*androidmanagement.Policy, error) {
+		return nil, amapiErr
+	}
+	svc := reconciler.agentService()
+
+	// The enrollment path tolerates the failure; the resend path reports it so its job is retried.
+	require.NoError(t, svc.BuildAndSendFleetAgentConfig(ctx, reconciler.Enterprise.Name(), []string{host.Host.UUID}, false))
+	require.ErrorIs(t, svc.SendFleetAgentConfig(ctx, reconciler.Enterprise.Name(), host.Host.UUID), amapiErr)
+
+	ca, err := ds.NewCertificateAuthority(ctx, &fleet.CertificateAuthority{
+		Type: string(fleet.CATypeCustomSCEPProxy), Name: new("Send failure CA"),
+		URL: new("http://localhost:8080/scep"), Challenge: new("test-challenge"),
+	})
+	require.NoError(t, err)
+	template, err := ds.CreateCertificateTemplate(ctx, &fleet.CertificateTemplate{
+		Name: "send-failure-template", TeamID: team.ID, CertificateAuthorityID: ca.ID, SubjectName: "CN=Test",
+	})
+	require.NoError(t, err)
+	_, err = ds.CreatePendingCertificateTemplatesForExistingHosts(ctx, template.ID, team.ID)
+	require.NoError(t, err)
+	templateStatuses := func(t *testing.T) []string {
+		var statuses []string
+		mysqltest.ExecAdhocSQL(t, ds.(*mysql.Datastore), func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &statuses, `SELECT status FROM host_certificate_templates WHERE host_uuid = ?`, host.Host.UUID)
+		})
+		return statuses
+	}
+
+	t.Run("a failed send with certificate templates is reported and the templates go back to pending", func(t *testing.T) {
+		require.NoError(t, svc.BuildAndSendFleetAgentConfig(ctx, reconciler.Enterprise.Name(), []string{host.Host.UUID}, true))
+		require.Equal(t, []string{string(fleet.CertificateTemplatePending)}, templateStatuses(t))
+		require.ErrorIs(t, svc.SendFleetAgentConfig(ctx, reconciler.Enterprise.Name(), host.Host.UUID), amapiErr)
+		require.Equal(t, []string{string(fleet.CertificateTemplatePending)}, templateStatuses(t))
+	})
+
+	t.Run("templates go back to pending when the configuration can't be built", func(t *testing.T) {
+		// With one-time secrets on, building the configuration mints a secret, which fails for a host that isn't Android.
+		reconciler.OneTimeEnrollSecrets = true
+		mysqltest.ExecAdhocSQL(t, ds.(*mysql.Datastore), func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE hosts SET platform = 'darwin' WHERE id = ?`, host.Host.ID)
+			return err
+		})
+		require.Error(t, reconciler.agentService().BuildAndSendFleetAgentConfig(ctx, reconciler.Enterprise.Name(), []string{host.Host.UUID}, true))
+		require.Equal(t, []string{string(fleet.CertificateTemplatePending)}, templateStatuses(t))
+	})
+}
+
+// testReconcilerSendsOneTimeEnrollSecrets covers the reconciler's own paths that build the Fleet agent configuration, which
+// must not put the fleet's shared secret back after the Android service sent a one-time one.
+func testReconcilerSendsOneTimeEnrollSecrets(t *testing.T, ds fleet.Datastore, client *mock.Client, reconciler *profileReconciler) {
+	ctx := t.Context()
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "reconciler-one-time-team"})
+	require.NoError(t, err)
+	require.NoError(t, ds.ApplyEnrollSecrets(ctx, &team.ID, []*fleet.EnrollSecret{{Secret: "shared-team-secret", TeamID: &team.ID}})) // nolint:gosec // test value
+	ca, err := ds.NewCertificateAuthority(ctx, &fleet.CertificateAuthority{
+		Type:      string(fleet.CATypeCustomSCEPProxy),
+		Name:      new("Test SCEP CA"),
+		URL:       new("http://localhost:8080/scep"),
+		Challenge: new("test-challenge"),
+	})
+	require.NoError(t, err)
+	template, err := ds.CreateCertificateTemplate(ctx, &fleet.CertificateTemplate{
+		Name: "cert-template", TeamID: team.ID, CertificateAuthorityID: ca.ID, SubjectName: "CN=Test",
+	})
+	require.NoError(t, err)
+	host := createAndroidHostInTeam(t, ds, 600, &team.ID)
+	applyHostSpecificPolicy(t, ds, host)
+	_, err = ds.CreatePendingCertificateTemplatesForExistingHosts(ctx, template.ID, team.ID)
+	require.NoError(t, err)
+
+	var sentSecret string
+	client.EnterprisesPoliciesModifyPolicyApplicationsFunc = func(ctx context.Context, policyName string, policies []*androidmanagement.ApplicationPolicy) (*androidmanagement.Policy, error) {
+		require.Len(t, policies, 1)
+		var managedConfig android.AgentManagedConfiguration
+		require.NoError(t, json.Unmarshal(policies[0].ManagedConfiguration, &managedConfig))
+		sentSecret = managedConfig.EnrollSecret
+		return &androidmanagement.Policy{}, nil
+	}
+
+	WithReconcileOneTimeEnrollSecrets(true)(reconciler)
+	require.NoError(t, reconciler.reconcileCertificateTemplates(ctx))
+	require.True(t, client.EnterprisesPoliciesModifyPolicyApplicationsFuncInvoked)
+	require.NotEmpty(t, sentSecret)
+	require.NotEqual(t, "shared-team-secret", sentSecret)
+	row, err := ds.GetHostOneTimeEnrollSecret(ctx, sentSecret)
+	require.NoError(t, err)
+	require.Equal(t, host.Host.ID, *row.HostID)
+
+	// The app list the reconciler sends includes the agent built the same way, with the same secret.
+	applications, err := reconciler.buildApplicationsWithAgent(ctx, &androidAppList{host: host.Host})
+	require.NoError(t, err)
+	require.Len(t, applications, 1)
+	var managedConfig android.AgentManagedConfiguration
+	require.NoError(t, json.Unmarshal(applications[0].ManagedConfiguration, &managedConfig))
+	require.Equal(t, sentSecret, managedConfig.EnrollSecret)
+}
+
 // testCertificateTemplatesIncludesExistingVerified tests that when a host has existing
 // certificates in various statuses AND a new pending certificate, the agent config sent
 // to AMAPI includes ALL certificate templates, not just the new pending one.
@@ -1527,8 +1950,8 @@ func testCertificateTemplatesIncludesExistingVerified(t *testing.T, ds fleet.Dat
 	mysqltest.ExecAdhocSQL(t, ds.(*mysql.Datastore), func(q sqlx.ExtContext) error {
 		// Verified status
 		_, err := q.ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-			host.Host.UUID, verifiedCert.ID, "verified-challenge", fleet.CertificateTemplateVerified, fleet.MDMOperationTypeInstall, verifiedCert.Name,
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+			host.Host.UUID, verifiedCert.ID, mustEncryptChallenge(t, "verified-challenge"), fleet.CertificateTemplateVerified, fleet.MDMOperationTypeInstall, verifiedCert.Name,
 		)
 		if err != nil {
 			return err
@@ -1536,8 +1959,8 @@ func testCertificateTemplatesIncludesExistingVerified(t *testing.T, ds fleet.Dat
 
 		// Delivered status
 		_, err = q.ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-			host.Host.UUID, deliveredCert.ID, "delivered-challenge", fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, deliveredCert.Name,
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+			host.Host.UUID, deliveredCert.ID, mustEncryptChallenge(t, "delivered-challenge"), fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall, deliveredCert.Name,
 		)
 		if err != nil {
 			return err
@@ -1545,8 +1968,8 @@ func testCertificateTemplatesIncludesExistingVerified(t *testing.T, ds fleet.Dat
 
 		// Delivering status (from a previous failed run)
 		_, err = q.ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-			host.Host.UUID, deliveringCert.ID, "delivering-challenge", fleet.CertificateTemplateDelivering, fleet.MDMOperationTypeInstall, deliveringCert.Name,
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+			host.Host.UUID, deliveringCert.ID, mustEncryptChallenge(t, "delivering-challenge"), fleet.CertificateTemplateDelivering, fleet.MDMOperationTypeInstall, deliveringCert.Name,
 		)
 		if err != nil {
 			return err
@@ -1554,8 +1977,8 @@ func testCertificateTemplatesIncludesExistingVerified(t *testing.T, ds fleet.Dat
 
 		// Failed status
 		_, err = q.ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-			host.Host.UUID, failedCert.ID, "failed-challenge", fleet.CertificateTemplateFailed, fleet.MDMOperationTypeInstall, failedCert.Name,
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+			host.Host.UUID, failedCert.ID, mustEncryptChallenge(t, "failed-challenge"), fleet.CertificateTemplateFailed, fleet.MDMOperationTypeInstall, failedCert.Name,
 		)
 		if err != nil {
 			return err
@@ -1563,8 +1986,8 @@ func testCertificateTemplatesIncludesExistingVerified(t *testing.T, ds fleet.Dat
 
 		// Pending status (new certificate to be processed)
 		_, err = q.ExecContext(ctx,
-			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
-			host.Host.UUID, pendingCert.ID, "", fleet.CertificateTemplatePending, fleet.MDMOperationTypeInstall, pendingCert.Name,
+			"INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge_encrypted, status, operation_type, name) VALUES (?, ?, ?, ?, ?, ?)",
+			host.Host.UUID, pendingCert.ID, nil, fleet.CertificateTemplatePending, fleet.MDMOperationTypeInstall, pendingCert.Name,
 		)
 		return err
 	})
@@ -1964,4 +2387,103 @@ func TestSubstituteProfileVarsForHostCustomHostVitals(t *testing.T) {
 		require.True(t, ok)
 		require.Contains(t, detail, "no value set for this host")
 	})
+}
+
+// testFleetDefaultPolicies runs the default policy sync against the database: only label-less passcode
+// profiles count, a labels-only edit takes the passcode out, and a re-created enterprise gets the policies again.
+func testFleetDefaultPolicies(t *testing.T, ds fleet.Datastore, client *mock.Client, reconciler *profileReconciler) {
+	ctx := t.Context()
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "default-policy-team"})
+	require.NoError(t, err)
+	otherTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "default-policy-other-team"})
+	require.NoError(t, err)
+	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "default-policy-label", Query: "select 1"})
+	require.NoError(t, err)
+	labels := []fleet.ConfigurationProfileLabel{{LabelID: label.ID, LabelName: label.Name, RequireAll: true}}
+
+	newProfile := func(teamID uint, name string, minLength int, labels []fleet.ConfigurationProfileLabel) *fleet.MDMAndroidConfigProfile {
+		p := androidProfileWithPayloadForTest(name, fmt.Sprintf(`{"passwordPolicies": [{"passwordMinimumLength": %d}]}`, minLength))
+		p.TeamID = &teamID
+		p.LabelsIncludeAll = labels
+		created, err := ds.NewMDMAndroidConfigProfile(ctx, *p, nil)
+		require.NoError(t, err)
+		return created
+	}
+	pin := newProfile(team.ID, "a pin", 6, nil)
+	// Sorts last, so it would win if labeled profiles counted.
+	newProfile(team.ID, "z labeled pin", 12, labels)
+	newProfile(otherTeam.ID, "other pin", 8, nil)
+	unassignedPin := newProfile(0, "unassigned pin", 4, nil)
+
+	var patched map[string]*androidmanagement.Policy
+	client.EnterprisesPoliciesPatchFunc = func(_ context.Context, policyName string, policy *androidmanagement.Policy, _ androidmgmt.PoliciesPatchOpts) (*androidmanagement.Policy, error) {
+		patched[policyName] = policy
+		return policy, nil
+	}
+	// Through the whole reconcile, so the sync being wired into it is tested too.
+	run := func() {
+		patched = map[string]*androidmanagement.Policy{}
+		_, err := reconciler.ReconcileProfiles(ctx, "", 0)
+		require.NoError(t, err)
+	}
+	sent := func(teamID uint) *androidmanagement.Policy {
+		policyName := fmt.Sprintf("%s/policies/%s", reconciler.Enterprise.Name(), android.FleetDefaultPolicyID(teamID))
+		policy := patched[policyName]
+		if policy == nil {
+			t.Fatalf("%s wasn't sent", policyName)
+		}
+		return policy
+	}
+	minLength := func(teamID uint) int64 {
+		policy := sent(teamID)
+		require.Len(t, policy.PasswordPolicies, 1)
+		return policy.PasswordPolicies[0].PasswordMinimumLength
+	}
+
+	run()
+	require.Len(t, patched, 3)
+	assert.Equal(t, int64(6), minLength(team.ID))
+	assert.Equal(t, int64(8), minLength(otherTeam.ID))
+	assert.Equal(t, int64(4), minLength(0))
+
+	run()
+	require.Empty(t, patched, "nothing changed")
+
+	// Turning Android MDM off and on creates a new enterprise without the policies, so they're sent again.
+	require.NoError(t, ds.DeleteAllEnterprises(ctx))
+	run()
+	require.Len(t, patched, 3)
+	assert.Equal(t, int64(6), minLength(team.ID))
+	assert.Equal(t, int64(8), minLength(otherTeam.ID))
+	assert.Equal(t, int64(4), minLength(0))
+
+	// A labels-only edit makes the profile apply after setup only, and doesn't touch the other policies.
+	_, err = ds.UpdateMDMAndroidConfigProfile(ctx, fleet.MDMAndroidConfigProfile{
+		ProfileUUID: pin.ProfileUUID, Name: pin.Name, TeamID: &team.ID, LabelsIncludeAll: labels,
+	}, nil)
+	require.NoError(t, err)
+	run()
+	require.Len(t, patched, 1)
+	require.Empty(t, sent(team.ID).PasswordPolicies)
+	require.NotNil(t, sent(team.ID).StatusReportingSettings)
+
+	// A deleted fleet's zero-touch token enrolls hosts into Unassigned, so its policy takes Unassigned's
+	// passcode, and follows it.
+	require.NoError(t, ds.DeleteTeam(ctx, team.ID))
+	run()
+	require.Len(t, patched, 1)
+	assert.Equal(t, int64(4), minLength(team.ID))
+
+	require.NoError(t, ds.DeleteMDMAndroidConfigProfile(ctx, unassignedPin.ProfileUUID))
+	run()
+	require.Len(t, patched, 2)
+	assert.Empty(t, sent(0).PasswordPolicies)
+	assert.Empty(t, sent(team.ID).PasswordPolicies)
+}
+
+func mustEncryptChallenge(t *testing.T, challenge string) []byte {
+	t.Helper()
+	encrypted, err := fleetcrypto.Encrypt([]byte(challenge), config.TestConfig().Server.PrivateKey)
+	require.NoError(t, err)
+	return encrypted
 }

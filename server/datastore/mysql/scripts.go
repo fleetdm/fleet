@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -727,10 +729,15 @@ func (ds *Datastore) cleanupScriptContent(ctx context.Context, tx sqlx.ExtContex
 			SELECT 1 FROM script_upcoming_activities WHERE script_content_id = ?
 			UNION ALL
 			SELECT 1 FROM host_script_results WHERE script_content_id = ?
+			UNION ALL
+			SELECT 1 FROM vpp_apps_teams WHERE
+				install_script_content_id = ?
+				OR uninstall_script_content_id = ?
+				OR post_install_script_content_id = ?
 		) t
 	`
 	err := sqlx.GetContext(ctx, tx, &usageCount, stmt,
-		contentID, contentID, contentID, contentID, contentID, contentID, contentID)
+		contentID, contentID, contentID, contentID, contentID, contentID, contentID, contentID, contentID, contentID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "checking script content usage for cleanup")
 	}
@@ -1075,7 +1082,8 @@ WITH all_latest_activities AS (
 			host_script_results
 		WHERE
 			host_id = ? AND
-			canceled = 0
+			canceled = 0 AND
+			removed = 0
 	) completed_ranked
 	WHERE row_num = 1
 
@@ -1261,8 +1269,8 @@ ON DUPLICATE KEY UPDATE
   script_content_id = VALUES(script_content_id), id=LAST_INSERT_ID(id)
 `
 
-	const clearPendingExecutionsWithObsoleteScriptHSR = `DELETE FROM host_script_results WHERE
-		exit_code IS NULL AND (sync_request = 0 OR created_at >= NOW() - INTERVAL ? SECOND)
+	const cancelPendingExecutionsWithObsoleteScriptHSR = `UPDATE host_script_results SET canceled = 1 WHERE
+		exit_code IS NULL AND canceled = 0 AND (sync_request = 0 OR created_at >= NOW() - INTERVAL ? SECOND)
 		AND script_id = ? AND script_content_id != ?`
 
 	const loadAffectedHostsPendingExecutionsWithObsoleteScriptUA = `
@@ -1352,8 +1360,9 @@ ON DUPLICATE KEY UPDATE
 			}
 			scriptID, _ := insertRes.LastInsertId()
 
-			if _, err := tx.ExecContext(ctx, clearPendingExecutionsWithObsoleteScriptHSR, int(constants.MaxServerWaitTime.Seconds()), scriptID, contentID); err != nil {
-				return ctxerr.Wrapf(ctx, err, "clear obsolete pending script executions with name %q", s.Name)
+			// Cancel instead of delete so batch runs list the host as canceled.
+			if _, err := tx.ExecContext(ctx, cancelPendingExecutionsWithObsoleteScriptHSR, int(constants.MaxServerWaitTime.Seconds()), scriptID, contentID); err != nil {
+				return ctxerr.Wrapf(ctx, err, "cancel obsolete pending script executions with name %q", s.Name)
 			}
 
 			var affectedHosts []uint
@@ -1478,7 +1487,7 @@ func (ds *Datastore) GetHostLockWipeStatus(ctx context.Context, host *fleet.Host
 	}
 
 	switch hostPlatform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		if mdmActions.UnlockPIN != nil && hostPlatform == "darwin" {
 			// Unlock PIN is only available for macOS hosts
 			status.UnlockPIN = *mdmActions.UnlockPIN
@@ -1547,6 +1556,9 @@ func (ds *Datastore) GetHostLockWipeStatus(ctx context.Context, host *fleet.Host
 		}
 
 	case "android":
+		if mdmActions.UnlockPIN != nil {
+			status.UnlockPIN = *mdmActions.UnlockPIN
+		}
 		// Android lock/wipe/clear-passcode are AMAPI commands tracked in mdm_android_commands;
 		// lock_ref / wipe_ref / clear_passcode_ref store the Fleet-generated command_uuid (no
 		// unlock_ref on Android). All three fetch the same shape, so loop them.
@@ -1610,6 +1622,13 @@ func (ds *Datastore) GetHostLockWipeStatus(ctx context.Context, host *fleet.Host
 				}
 				status.WipeMDMCommand = cmd
 				status.WipeMDMCommandResult = cmdRes
+				if status.IsWiped() && status.IsReset() {
+					queued, err := windowsHostsWithPendingRemoteWipeDB(ctx, ds.reader(ctx), []string{host.UUID})
+					if err != nil {
+						return nil, ctxerr.Wrap(ctx, err, "get wipe queued after reset")
+					}
+					_, status.WipeQueuedAfterReset = queued[host.UUID]
+				}
 			} else {
 				hsr, err := ds.getHostScriptExecutionResultDB(ctx, ds.reader(ctx), *mdmActions.WipeRef, scriptExecutionSearchOpts{IncludeCanceled: true})
 				if err != nil && !fleet.IsNotFound(err) {
@@ -1720,8 +1739,9 @@ func (ds *Datastore) GetHostsLockWipeStatusBatch(ctx context.Context, hosts []*f
 
 		// Collect command/script references based on platform
 		switch fleetPlatform {
-		case "darwin", "ios", "ipados":
-			// Apple platforms use MDM commands for lock, unlock (ios/ipados only), and wipe
+		case "darwin", "ios", "ipados", "tvos":
+			// Apple platforms use MDM commands for lock, unlock (ios/ipados only), and wipe.
+			// Apple TVs support neither lock nor unlock, so only the wipe ref applies.
 			if mdmActions.LockRef != nil {
 				appleCommandRefs = append(appleCommandRefs, refKey{
 					uuid:     *mdmActions.LockRef,
@@ -2016,6 +2036,27 @@ func (ds *Datastore) GetHostsLockWipeStatusBatch(ctx context.Context, hosts []*f
 				status.WipeMDMCommandResult = cmdRes
 			}
 		}
+
+		resetHosts := make(map[string][]*fleet.HostLockWipeStatus)
+		for _, refs := range cmdUUIDMap {
+			for _, ref := range refs {
+				if status := statusMap[ref.hostID]; status != nil && status.IsWiped() && status.IsReset() {
+					resetHosts[ref.hostUUID] = append(resetHosts[ref.hostUUID], status)
+				}
+			}
+		}
+		if len(resetHosts) > 0 {
+			queued, err := windowsHostsWithPendingRemoteWipeDB(ctx, ds.reader(ctx), slices.Collect(maps.Keys(resetHosts)))
+			if err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "get wipes queued after reset")
+			}
+			for hostUUID, statuses := range resetHosts {
+				_, isQueued := queued[hostUUID]
+				for _, status := range statuses {
+					status.WipeQueuedAfterReset = isQueued
+				}
+			}
+		}
 	}
 
 	// Batch query Android MDM commands (lock/wipe via AMAPI). Pending rows leave the result nil
@@ -2170,6 +2211,7 @@ func (ds *Datastore) getHostMDMAndroidCommand(ctx context.Context, cmdUUID strin
 		CommandUUID: cmd.CommandUUID,
 		HostUUID:    cmd.HostUUID,
 		Status:      cmd.Status,
+		UpdatedAt:   cmd.UpdatedAt,
 	}, nil
 }
 
@@ -2651,6 +2693,10 @@ WHERE
   AND NOT EXISTS (
     SELECT 1 FROM script_upcoming_activities WHERE script_content_id = script_contents.id
 	)
+  AND NOT EXISTS (
+    SELECT 1 FROM vpp_apps_teams vat
+    WHERE script_contents.id IN (vat.install_script_content_id, vat.post_install_script_content_id, vat.uninstall_script_content_id)
+  )
 `
 	_, err := ds.writer(ctx).ExecContext(ctx, deleteStmt)
 	if err != nil {
@@ -3057,14 +3103,10 @@ SELECT
 	bahr.host_id
 FROM
 	batch_activity_host_results bahr
-LEFT JOIN
-	host_script_results hsr ON bahr.host_execution_id = hsr.execution_id -- I think?
+INNER JOIN
+	upcoming_activities ua ON bahr.host_execution_id = ua.execution_id
 WHERE
 	bahr.batch_execution_id = ?
-AND
-	hsr.canceled = 0
-AND
-	hsr.exit_code IS NULL
 AND
 	bahr.error IS NULL`
 
@@ -3078,6 +3120,20 @@ SET
 	num_canceled = (SELECT COUNT(*) FROM batch_activity_host_results WHERE batch_execution_id = ba.execution_id)
 WHERE
 	ba.execution_id = ?`
+
+	stmtCancelStartedRuns := `
+UPDATE
+	host_script_results hsr
+INNER JOIN
+	batch_activity_host_results bahr ON bahr.host_execution_id = hsr.execution_id
+SET
+	hsr.canceled = 1
+WHERE
+	bahr.batch_execution_id = ?
+AND
+	hsr.canceled = 0
+AND
+	hsr.exit_code IS NULL`
 
 	stmtCanceled := `
 UPDATE
@@ -3136,6 +3192,12 @@ WHERE
 				if _, err := ds.cancelHostUpcomingActivity(ctx, tx, host.HostID, host.HostExecutionID, true); err != nil {
 					return ctxerr.Wrap(ctx, err, "canceling upcoming activity")
 				}
+			}
+
+			// A host can start its batch script run while this loop runs, so set canceled on those too.
+			_, err = tx.ExecContext(ctx, stmtCancelStartedRuns, executionID)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "canceling started batch script runs")
 			}
 
 			if _, err := tx.ExecContext(ctx, stmtCanceled, executionID); err != nil {
@@ -3295,15 +3357,23 @@ FROM (
   SELECT
     COUNT(bahr.host_id)                     AS num_targeted,
     COUNT(bahr.error)                       AS num_incompatible,
-    COUNT(IF(hsr.exit_code = 0, 1, NULL))   AS num_ran,
-    COUNT(IF(hsr.exit_code <> 0, 1, NULL))   AS num_errored,
-    COUNT(IF((hsr.canceled = 1 AND hsr.exit_code IS NULL) OR (hsr.host_id IS NULL AND bahr.error is NULL AND ba.canceled = 1), 1, NULL)) AS num_cancelled,
+    COUNT(IF(hsr.exit_code = 0 AND hsr.canceled = 0, 1, NULL))   AS num_ran,
+    COUNT(IF(hsr.exit_code <> 0 AND hsr.canceled = 0, 1, NULL))   AS num_errored,
+    COUNT(CASE
+      WHEN hsr.canceled = 1 THEN 1
+      WHEN hsr.host_id IS NULL AND bahr.error IS NULL AND ba.canceled = 1 THEN 1
+      WHEN hsr.host_id IS NULL AND bahr.error IS NULL AND bahr.host_execution_id IS NOT NULL AND ua.id IS NULL THEN 1
+    END) AS num_cancelled,
     (
       COUNT(bahr.host_id)
       - COUNT(bahr.error)
-      - COUNT(IF(hsr.exit_code = 0, 1, NULL))
-      - COUNT(IF(hsr.exit_code <> 0, 1, NULL))
-      - COUNT(IF((hsr.canceled = 1 AND hsr.exit_code IS NULL) OR (hsr.host_id IS NULL AND bahr.error is NULL AND ba.canceled = 1), 1, NULL))
+      - COUNT(IF(hsr.exit_code = 0 AND hsr.canceled = 0, 1, NULL))
+      - COUNT(IF(hsr.exit_code <> 0 AND hsr.canceled = 0, 1, NULL))
+      - COUNT(CASE
+          WHEN hsr.canceled = 1 THEN 1
+          WHEN hsr.host_id IS NULL AND bahr.error IS NULL AND ba.canceled = 1 THEN 1
+          WHEN hsr.host_id IS NULL AND bahr.error IS NULL AND bahr.host_execution_id IS NOT NULL AND ua.id IS NULL THEN 1
+        END)
     ) AS num_pending,
     ba.execution_id,
     ba.script_id,
@@ -3321,6 +3391,11 @@ FROM (
          ON ba.execution_id = bahr.batch_execution_id
   LEFT JOIN host_script_results hsr
          ON bahr.host_execution_id = hsr.execution_id
+  -- If a script run was canceled while queued, such as by a script edit, it has no
+  -- host_script_results row and no upcoming_activities row. The missing upcoming_activities
+  -- row only matters if the host_script_results row doesn't exist.
+  LEFT JOIN upcoming_activities ua
+         ON ua.execution_id = bahr.host_execution_id
   JOIN scripts s
          ON ba.script_id = s.id
   LEFT JOIN jobs j
@@ -3432,14 +3507,23 @@ JOIN (
     ba2.id AS batch_id,
     COUNT(bahr.host_id)                                        AS num_targeted,
     COUNT(bahr.error)                                          AS num_incompatible,
-    COUNT(IF(hsr.exit_code = 0, 1, NULL))                      AS num_ran,
-    COUNT(IF(hsr.exit_code <> 0, 1, NULL))                     AS num_errored,
-	COUNT(IF((hsr.canceled = 1 AND hsr.exit_code IS NULL) OR (hsr.host_id IS NULL AND bahr.error is NULL AND ba2.canceled = 1), 1, NULL)) AS num_canceled
+    COUNT(IF(hsr.exit_code = 0 AND hsr.canceled = 0, 1, NULL))  AS num_ran,
+    COUNT(IF(hsr.exit_code <> 0 AND hsr.canceled = 0, 1, NULL)) AS num_errored,
+    COUNT(CASE
+      WHEN hsr.canceled = 1 THEN 1
+      WHEN hsr.host_id IS NULL AND bahr.error IS NULL AND ba2.canceled = 1 THEN 1
+      WHEN hsr.host_id IS NULL AND bahr.error IS NULL AND bahr.host_execution_id IS NOT NULL AND ua.id IS NULL THEN 1
+    END) AS num_canceled
   FROM batch_activities AS ba2
   LEFT JOIN batch_activity_host_results AS bahr
 	  ON ba2.execution_id = bahr.batch_execution_id
   LEFT JOIN host_script_results AS hsr
 	  ON bahr.host_execution_id = hsr.execution_id
+  -- If a script run was canceled while queued, such as by a script edit, it has no
+  -- host_script_results row and no upcoming_activities row. The missing upcoming_activities
+  -- row only matters if the host_script_results row doesn't exist.
+  LEFT JOIN upcoming_activities AS ua
+	  ON ua.execution_id = bahr.host_execution_id
   WHERE ba2.status = 'started'
   GROUP BY ba2.id
   HAVING (num_incompatible + num_ran + num_errored + num_canceled) >= num_targeted

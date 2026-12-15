@@ -19,7 +19,7 @@ import (
 //////////////////////////////////////////////////////////////////////////////
 
 type getAppStoreAppsRequest struct {
-	TeamID     uint  `query:"team_id" renameto:"fleet_id"`
+	TeamID     uint  `query:"fleet_id"`
 	VPPTokenID *uint `query:"vpp_token_id,optional"`
 }
 
@@ -53,7 +53,7 @@ func (svc *Service) GetAppStoreApps(ctx context.Context, _ *uint, _ *uint) ([]*f
 //////////////////////////////////////////////////////////////////////////////
 
 type addAppStoreAppRequest struct {
-	TeamID              *uint                           `json:"team_id" renameto:"fleet_id"`
+	TeamID              *uint                           `json:"fleet_id"`
 	AppStoreID          string                          `json:"app_store_id"`
 	Platform            fleet.InstallableDevicePlatform `json:"platform"`
 	SelfService         bool                            `json:"self_service"`
@@ -68,6 +68,10 @@ type addAppStoreAppRequest struct {
 	AutoUpdateStartTime *string                         `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string                         `json:"auto_update_window_end,omitempty"`
 	VPPTokenID          *uint                           `json:"vpp_token_id"`
+	InstallScript       *string                         `json:"install_script"`
+	UninstallScript     *string                         `json:"uninstall_script"`
+	PreInstallQuery     *string                         `json:"pre_install_query"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript   *string                         `json:"post_install_script"`
 }
 
 type addAppStoreAppResponse struct {
@@ -96,6 +100,10 @@ func addAppStoreAppEndpoint(ctx context.Context, request interface{}, svc fleet.
 		AutoUpdateStartTime:  req.AutoUpdateStartTime,
 		AutoUpdateEndTime:    req.AutoUpdateEndTime,
 		VPPTokenID:           req.VPPTokenID,
+		InstallScript:        req.InstallScript,
+		UninstallScript:      req.UninstallScript,
+		PreInstallQuery:      req.PreInstallQuery,
+		PostInstallScript:    req.PostInstallScript,
 	})
 	if err != nil {
 		return &addAppStoreAppResponse{Err: err}, nil
@@ -117,8 +125,11 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, _ *uint, _ fleet.VPPAppT
 //////////////////////////////////////////////////////////////////////////////
 
 type updateAppStoreAppRequest struct {
-	TitleID           uint            `url:"title_id"`
-	TeamID            *uint           `json:"team_id" renameto:"fleet_id"`
+	TitleID uint `url:"title_id"`
+	// PathVersionID is the version id from the per-item URL; nil on the deprecated route, which reads version_id from
+	// the body.
+	PathVersionID     *uint           `url:"version_id,optional" json:"-"`
+	TeamID            *uint           `json:"fleet_id"`
 	VersionID         *uint           `json:"version_id"`
 	Name              *string         `json:"name"`
 	SelfService       *bool           `json:"self_service"`
@@ -136,11 +147,15 @@ type updateAppStoreAppRequest struct {
 	// If the end time is less than the start time, the window wraps to the next day.
 	// This is only applicable when viewing a title in the context of a team.
 	AutoUpdateEndTime *string `json:"auto_update_window_end,omitempty"`
+	InstallScript     *string `json:"install_script"`
+	UninstallScript   *string `json:"uninstall_script"`
+	PreInstallQuery   *string `json:"pre_install_query"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript *string `json:"post_install_script"`
 }
 
 type updateAppStoreAppResponse struct {
-	AppStoreApp *fleet.AppStoreAppVersion `json:"app_store_app,omitempty"`
-	Err         error                     `json:"error,omitempty"`
+	AppStoreApp *fleet.VPPAppStoreApp `json:"app_store_app,omitempty"`
+	Err         error                 `json:"error,omitempty"`
 }
 
 func (r updateAppStoreAppResponse) Error() error { return r.Err }
@@ -148,8 +163,14 @@ func (r updateAppStoreAppResponse) Error() error { return r.Err }
 func updateAppStoreAppEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*updateAppStoreAppRequest)
 
+	versionID := req.PathVersionID
+	if versionID == nil {
+		versionID = req.VersionID
+		logDeprecatedSoftwarePath(ctx, "PATCH /api/v1/fleet/software/titles/:title_id/app_store_app",
+			"PATCH /api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id")
+	}
 	updatedApp, activity, err := svc.UpdateAppStoreApp(ctx, req.TitleID, req.TeamID, fleet.AppStoreAppUpdatePayload{
-		VersionID:        req.VersionID,
+		VersionID:        versionID,
 		VersionName:      req.Name,
 		SelfService:      req.SelfService,
 		LabelsIncludeAny: req.LabelsIncludeAny,
@@ -163,6 +184,10 @@ func updateAppStoreAppEndpoint(ctx context.Context, request interface{}, svc fle
 			AutoUpdateStartTime: req.AutoUpdateStartTime,
 			AutoUpdateEndTime:   req.AutoUpdateEndTime,
 		},
+		InstallScript:     req.InstallScript,
+		UninstallScript:   req.UninstallScript,
+		PreInstallQuery:   req.PreInstallQuery,
+		PostInstallScript: req.PostInstallScript,
 	})
 	if err != nil {
 		return updateAppStoreAppResponse{Err: err}, nil
@@ -172,8 +197,7 @@ func updateAppStoreAppEndpoint(ctx context.Context, request interface{}, svc fle
 		return updateAppStoreAppResponse{Err: err}, nil
 	}
 
-	updatedVersion := updatedApp.AppStoreAppVersion()
-	return updateAppStoreAppResponse{AppStoreApp: &updatedVersion}, nil
+	return updateAppStoreAppResponse{AppStoreApp: updatedApp}, nil
 }
 
 func (svc *Service) UpdateAppStoreApp(ctx context.Context, titleID uint, teamID *uint, payload fleet.AppStoreAppUpdatePayload) (*fleet.VPPAppStoreApp, *fleet.ActivityEditedAppStoreApp, error) {
@@ -324,13 +348,13 @@ func (svc *Service) UpdateVPPToken(ctx context.Context, tokenID uint, token io.R
 	return nil, fleet.ErrMissingLicense
 }
 
-////////////////////////////////////////////////////
-// PATCH /api/_version_/fleet/vpp_tokens/%d/teams //
-////////////////////////////////////////////////////
+/////////////////////////////////////////////////////
+// PATCH /api/_version_/fleet/vpp_tokens/%d/fleets //
+/////////////////////////////////////////////////////
 
 type patchVPPTokensTeamsRequest struct {
 	ID      uint   `url:"id"`
-	TeamIDs []uint `json:"teams" renameto:"fleets"`
+	TeamIDs []uint `json:"fleets"`
 }
 
 type patchVPPTokensTeamsResponse struct {

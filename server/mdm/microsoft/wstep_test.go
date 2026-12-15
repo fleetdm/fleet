@@ -1,6 +1,7 @@
 package microsoft_mdm
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1" //nolint:gosec
 	"crypto/x509"
@@ -493,4 +494,11 @@ func TestPopulateClientCertValidityAndNotBefore(t *testing.T) {
 	require.NoError(t, err)
 	expectedRenewalDays := fmt.Sprintf("%d", renewalSecs/(24*60*60))
 	require.Equal(t, expectedRenewalDays, syncml.WstepCertRenewalPeriodInDays)
+}
+
+func TestGetClientCSRRejectsDeepPKCS7Nesting(t *testing.T) {
+	// The PKCS7 decoder reads one child before checking for a terminator, so each empty SEQUENCE here nests one level deeper.
+	payload := append(bytes.Repeat([]byte{0x30, 0x80, 0x00, 0x00}, cryptoutil.MaxBERDepth+1), 0x02, 0x01, 0x01)
+	_, err := GetClientCSR(base64.StdEncoding.EncodeToString(payload), syncml.EnrollReqTypePKCS7)
+	require.ErrorIs(t, err, cryptoutil.ErrBERTooDeep)
 }

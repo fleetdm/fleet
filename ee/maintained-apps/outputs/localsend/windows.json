@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.18.2",
+      "version": "1.19.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'LocalSend %' AND publisher = 'Tien Do Nam';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'LocalSend %' AND publisher = 'Tien Do Nam' AND version_compare(version, '1.18.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'LocalSend %' AND publisher = 'Tien Do Nam' AND version_compare(version, '1.19.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'localsend_app.exe');"
       },
-      "installer_url": "https://github.com/localsend/localsend/releases/download/v1.18.2/LocalSend-1.18.2-windows-x86-64.exe",
+      "installer_url": "https://github.com/localsend/localsend/releases/download/v1.19.1/LocalSend-1.19.1-windows-x86-64.exe",
       "install_script_ref": "8129f7ed",
       "uninstall_script_ref": "5219aaf4",
-      "sha256": "122783e6abb4b0a1f1603d896f46a03aeda3004479ebd3175cab4ddac6b60919",
+      "sha256": "3769facc20090100b40b68836d8dee24fb4a7d5321124af6aad2281f483df98a",
       "default_categories": [
         "Productivity"
       ]

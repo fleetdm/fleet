@@ -10,14 +10,12 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
-	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 
 	"github.com/google/uuid"
-	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -28,7 +26,7 @@ func (s *integrationTestSuite) TestDeviceAuthenticatedEndpoints() {
 	hosts := s.createHosts(t)
 	ac, err := s.ds.AppConfig(context.Background())
 	require.NoError(t, err)
-	ac.OrgInfo.OrgLogoURL = "http://example.com/logo"
+	ac.OrgInfo.OrgLogoURLDarkMode = "http://example.com/logo"
 	ac.OrgInfo.ContactURL = "http://example.com/contact"
 	ac.Features.EnableSoftwareInventory = true
 	err = s.ds.SaveAppConfig(context.Background(), ac)
@@ -50,10 +48,7 @@ func (s *integrationTestSuite) TestDeviceAuthenticatedEndpoints() {
 
 	// create an auth token for hosts[0]
 	token := "much_valid"
-	mysqltest.ExecAdhocSQL(t, s.ds, func(db sqlx.ExtContext) error {
-		_, err := db.ExecContext(context.Background(), `INSERT INTO host_device_auth (host_id, token) VALUES (?, ?)`, hosts[0].ID, token)
-		return err
-	})
+	require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(t.Context(), hosts[0].ID, token))
 
 	// get host without token
 	res := s.DoRawNoAuth("GET", "/api/latest/fleet/device/", nil, http.StatusNotFound)
@@ -82,7 +77,7 @@ func (s *integrationTestSuite) TestDeviceAuthenticatedEndpoints() {
 	require.NoError(t, res.Body.Close())
 	require.Equal(t, hosts[0].ID, getHostResp.Host.ID)
 	require.False(t, getHostResp.Host.RefetchRequested)
-	require.Equal(t, "http://example.com/logo", getHostResp.OrgLogoURL)
+	require.Equal(t, "http://example.com/logo", getHostResp.OrgLogoURLDarkMode)
 	require.Equal(t, "http://example.com/contact", getHostResp.OrgContactURL)
 	require.Nil(t, getHostResp.Host.Policies)
 	require.NotNil(t, getHostResp.Host.Batteries)
@@ -233,10 +228,7 @@ func (s *integrationTestSuite) TestDefaultTransparencyURL() {
 
 	// create device token for host
 	token := "token_test_default_transparency_url"
-	mysqltest.ExecAdhocSQL(t, s.ds, func(db sqlx.ExtContext) error {
-		_, err := db.ExecContext(context.Background(), `INSERT INTO host_device_auth (host_id, token) VALUES (?, ?)`, host.ID, token)
-		return err
-	})
+	require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(t.Context(), host.ID, token))
 
 	// confirm initial default url
 	acResp := appConfigResponse{}
@@ -343,10 +335,7 @@ func (s *integrationTestSuite) TestErrorReporting() {
 
 	hosts := s.createHosts(t)
 	token := "much_valid"
-	mysqltest.ExecAdhocSQL(t, s.ds, func(db sqlx.ExtContext) error {
-		_, err := db.ExecContext(context.Background(), `INSERT INTO host_device_auth (host_id, token) VALUES (?, ?)`, hosts[0].ID, token)
-		return err
-	})
+	require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(t.Context(), hosts[0].ID, token))
 
 	// invalid token is unauthorized
 	res := s.DoRawNoAuth("POST", "/api/latest/fleet/device/no_such_token/debug/errors", []byte("{}"), http.StatusUnauthorized)
