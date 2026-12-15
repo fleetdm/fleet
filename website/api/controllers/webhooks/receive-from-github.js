@@ -334,6 +334,9 @@ ${issueSummary}`;
       if (action === 'edited' && pr.state !== 'open') {// PR edited ‡
         // This is an edit to an already-closed pull request.
         // (Do nothing.)
+      } else if (action === 'edited' && (!_.isObject(changes) || !changes.base)) {// PR title/body edited ‡
+        // Only the title and/or description changed, so the changed files are the same as the last time this ran.
+        // (Do nothing.)
       } else {// Either:
         // PR opened ‡  (Newly opened.)
         // PR reopened ‡   (This is a closed pull request, being reopened.  `action === 'reopened'`)
