@@ -796,6 +796,7 @@ func (oc *OrbitClient) enroll() (string, error) {
 		HardwareModel:     oc.hostInfo.HardwareModel,
 		EUAToken:          oc.euaToken,
 		AutopilotDeviceID: oc.hostInfo.AutopilotDeviceID,
+		WindowsZeroTouch:  oc.hostInfo.WindowsZeroTouch,
 	}
 	var resp fleet.EnrollOrbitResponse
 	err := oc.request(verb, path, params, &resp)
@@ -1245,6 +1246,20 @@ func (oc *OrbitClient) SendManagedLocalAccountPassword(password, clientError str
 		return err
 	}
 	return nil
+}
+
+// ReportWindowsMDMEnrollmentAccount tells Fleet which account fleetd moved this host's Windows MDM enrollment to.
+func (oc *OrbitClient) ReportWindowsMDMEnrollmentAccount(accountSID string) error {
+	verb, path := "POST", "/api/fleet/orbit/windows_mdm/enrollment_account"
+	var resp fleet.OrbitPostWindowsMDMEnrollmentAccountResponse
+	return oc.authenticatedRequest(verb, path, &fleet.OrbitPostWindowsMDMEnrollmentAccountRequest{AccountSID: accountSID}, &resp)
+}
+
+// ReportWindowsZeroTouchResult tells Fleet how Windows zero-touch setup ended on this host.
+func (oc *OrbitClient) ReportWindowsZeroTouchResult(status fleet.WindowsZeroTouchStatus) error {
+	verb, path := "POST", "/api/fleet/orbit/windows_zero_touch/result"
+	var resp fleet.OrbitPostWindowsZeroTouchResultResponse
+	return oc.authenticatedRequest(verb, path, &fleet.OrbitPostWindowsZeroTouchResultRequest{Status: status}, &resp)
 }
 
 func (oc *OrbitClient) InitiateSetupExperience() (fleet.SetupExperienceInitResult, error) {
