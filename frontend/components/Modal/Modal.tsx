@@ -6,9 +6,7 @@ import Button from "components/buttons/Button/Button";
 const baseClass = "modal";
 const CLOSE_ANIMATION_MS = 100;
 
-// Shared stack of visible modal containers. Only the topmost one handles Tab,
-// so stacked dialogs (two mounted at once, or one CSS-hidden under another)
-// don't fight each other for focus.
+// Shared stack of visible modal containers. Only the topmost handles Tab.
 const focusTrapStack: HTMLDivElement[] = [];
 
 type ModalWidth = "medium" | "large" | "xlarge" | "auto";
@@ -64,15 +62,12 @@ const FOCUSABLE_SELECTOR = [
 const getFocusable = (container: HTMLElement): HTMLElement[] => {
   const nodes = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
   return Array.from(nodes).filter((el) => {
-    // Native controls can opt out of Tab navigation via tabIndex=-1
-    // (e.g. react-select's hidden sentinel input).
     if (el.tabIndex < 0) return false;
-    // Catches disabled buttons/inputs with [tabindex=0] (which match the
-    // tabindex selector) and controls inside fieldset[disabled] (whose own
-    // disabled attribute isn't set but inherit disabled state).
+    // :disabled catches controls the attribute selector misses:
+    // [tabindex=0] on a disabled button, or inherited fieldset[disabled].
     if (el.matches(":disabled")) return false;
-    // Walk ancestors up to the container: display:none / visibility:hidden
-    // set higher up doesn't propagate into the element's own computed style.
+    // Ancestor display:none / visibility:hidden isn't in the descendant's
+    // computed style. Walk up.
     let node: HTMLElement | null = el;
     while (node) {
       const style = window.getComputedStyle(node);
@@ -170,11 +165,7 @@ const Modal = ({
         onEnter();
         return;
       }
-      // Fallback: close on Enter when the dialog container itself has focus
-      // (the initial focus target). Preserves pre-trap muscle memory, where
-      // Enter on the still-focused opener re-toggled a modal closed. Only
-      // when focus is on the container, so inputs and buttons keep normal
-      // Enter behavior.
+      // Fallback: close on Enter when only the container has focus (no CTA).
       if (
         !disableClosingModal &&
         document.activeElement === containerRef.current
@@ -226,11 +217,8 @@ const Modal = ({
   useEffect(() => {
     const trigger = triggerRef.current;
     return () => {
-      // A hidden-only modal (ScriptModalGroup siblings) never owned focus,
-      // so restoring would yank focus off the still-mounted visible dialog.
-      // A visible modal (even one stacked above another) owned focus and
-      // must restore to its own trigger (e.g. AutomationsModal "Preview
-      // calendar event" returns to the Preview button inside Automations).
+      // A hidden-only sibling never owned focus; restoring would yank focus
+      // off the still-mounted visible dialog.
       if (!wasVisibleRef.current) return;
       if (trigger && document.body.contains(trigger)) {
         trigger.focus();
@@ -238,25 +226,16 @@ const Modal = ({
     };
   }, []);
 
-  // Initial focus: skipped while hidden (ScriptModalGroup mounts multiple
-  // dialogs at once); re-applied when a hidden dialog becomes visible. Yields
-  // to any descendant that has already autofocused itself (InputField,
-  // Button autofocus, isContentDisabled close button).
+  // Initial focus. Yields to any descendant that autofocused itself.
   useEffect(() => {
     if (isHidden) return;
     const container = containerRef.current;
     if (!container) return;
     if (container.contains(document.activeElement)) return;
-    // Focus the dialog container itself (tabIndex=-1). SR announces the
-    // dialog via aria-labelledby. Keeps the document-level onEnter listener
-    // in charge of Enter: landing on an interactive child would let native
-    // Enter activation beat onEnter and, for the header Close button, close
-    // the dialog instead of running the caller's CTA.
+    // Focus the container, not a child. Landing on Close would let native
+    // Enter activation close the dialog before onEnter could fire.
     container.focus();
-    // isContentDisabled is a dep so a modal that mounts with it set still
-    // yields to the close button's autofocus prop (checked via the guard
-    // above), and so the effect re-evaluates if a caller ever drives the
-    // flag between renders.
+    // isContentDisabled dep: re-run if a caller drives the flag post-mount.
   }, [isHidden, isContentDisabled]);
 
   useEffect(() => {
@@ -269,33 +248,23 @@ const Modal = ({
 
     const trapFocus = (e: KeyboardEvent) => {
       if (e.key !== "Tab") return;
-      // Drop orphaned entries left by crashed renders or strict-mode remounts
-      // so a stale node at the top doesn't make every new modal think a
-      // higher dialog exists and silently stop trapping Tab.
+      // Drop orphans from crashed renders; a stale top silently breaks Tab.
       while (
         focusTrapStack.length > 0 &&
         !document.body.contains(focusTrapStack[focusTrapStack.length - 1])
       ) {
         focusTrapStack.pop();
       }
-      // Only the topmost visible modal handles Tab, so background dialogs
-      // don't pull focus out of a stacked dialog on top.
       if (focusTrapStack[focusTrapStack.length - 1] !== container) return;
 
       const active = document.activeElement as HTMLElement | null;
 
-      // Focus is outside our container: yield to higher dialogs or portaled
-      // menus, otherwise pull focus back in. Must run before the empty-
-      // focusables fallback so a childless modal (e.g. FileProgressModal)
-      // doesn't block Tab inside the command palette above it.
+      // Focus outside container: yield to higher dialogs or portaled menus,
+      // otherwise pull it back. Runs before the empty-focusables fallback
+      // so a childless modal doesn't block Tab in a palette above it.
       if (!container.contains(active)) {
-        // Another modal dialog above us (e.g. the command palette, which
-        // wraps Radix Dialog with aria-modal="true").
-        if (active?.closest('[aria-modal="true"]')) return;
-        // react-select menus (ActionsDropdown, DropdownWrapper,
-        // SingleSelectDropdown) portal their options to document.body when
-        // inside tables. Let the menu's own handlers manage Tab.
-        if (active?.closest('[role="listbox"], [role="option"]')) return;
+        if (active?.closest('[aria-modal="true"]')) return; // higher dialog
+        if (active?.closest('[role="listbox"], [role="option"]')) return; // portaled menu
         e.preventDefault();
         const focusables = getFocusable(container);
         (focusables[0] ?? container).focus();
@@ -312,12 +281,8 @@ const Modal = ({
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
 
-      // Container itself holds focus (initial focus target, tabIndex=-1):
-      // native Tab won't move off it, so pick a boundary explicitly.
-      // Descendants outside the Tab sequence (SR-announcement headings,
-      // Chrome's auto-focusable scrollable divs) fall through so native Tab
-      // advances to the next real tabbable; if that takes focus outside the
-      // container, the branch above pulls it back on the next keypress.
+      // Container itself (tabIndex=-1): native Tab stays put, pick a boundary.
+      // Other non-focusable descendants fall through to native Tab.
       if (active === container) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
