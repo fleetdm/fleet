@@ -32,6 +32,10 @@ const (
 	// base64 inflation, so 256 KiB leaves generous headroom for large
 	// enterprise IdP responses while keeping pre-auth attacks surface small.
 	MaxSSOCallbackSize int64 = 256 * units.KiB
+	// MaxOsqueryEnrollSize bounds the body of /api/osquery/enroll. osquery's
+	// host_details covers four small tables (a few KiB), and anyone holding an
+	// enroll secret, which ships in every fleetd package, can send this much.
+	MaxOsqueryEnrollSize int64 = 64 * units.KiB
 	// MaxAppleMDMRequestBodySize bounds Apple MDM check-in and command-result
 	// request bodies. Results are stored in a MEDIUMTEXT column (max 16,777,215
 	// bytes), so the limit must not exceed that boundary.

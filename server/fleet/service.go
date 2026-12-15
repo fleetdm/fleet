@@ -58,6 +58,10 @@ type OsqueryService interface {
 	EnrollOsquery(
 		ctx context.Context, enrollSecret, hostIdentifier string, hostDetails map[string](map[string]string),
 	) (nodeKey string, err error)
+	// PreAuthOsqueryEnroll verifies an osquery enroll secret before the rest of
+	// the enroll request body is decoded. It returns ctx carrying the result,
+	// which EnrollOsquery reuses for the same secret.
+	PreAuthOsqueryEnroll(ctx context.Context, enrollSecret string) (context.Context, error)
 	// AuthenticateHost loads host identified by nodeKey. Returns an error if the nodeKey doesn't exist.
 	AuthenticateHost(ctx context.Context, nodeKey string) (host *Host, debug bool, err error)
 	GetClientConfig(ctx context.Context) (config map[string]interface{}, err error)
@@ -284,7 +288,7 @@ type Service interface {
 	// session to a specific host. deviceInfo is the parsed deviceinfo of the
 	// device that started automatic enrollment, and is required for the
 	// mdm_sso initiator.
-	InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID string, deviceInfo *MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
+	InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID, signInToken string, deviceInfo *MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
 
 	// InitSSOCallback handles the IdP SAMLResponse and ensures the credentials are valid.
 	// The sessionID is used to identify the SSO session and samlResponse is the raw SAMLResponse.
@@ -521,6 +525,12 @@ type Service interface {
 	// creating the managed local admin account. When clientError is set no password is stored; the account is marked failed
 	// and the device-reported reason is recorded on it.
 	EscrowWindowsManagedLocalAccountPassword(ctx context.Context, password string, clientError string) error
+
+	// SetOrbitWindowsMDMEnrollmentAccount records the account that fleetd moved the host's Windows MDM enrollment to.
+	SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, accountSID string) error
+
+	// SetOrbitWindowsZeroTouchResult records how Windows zero-touch setup ended on the host: completed or failed.
+	SetOrbitWindowsZeroTouchResult(ctx context.Context, status WindowsZeroTouchStatus) error
 
 	// AddLabelsToHost adds the given label names to the host's label membership.
 	//
@@ -1550,6 +1560,10 @@ type Service interface {
 	MaybeCancelPendingSetupExperienceSteps(ctx context.Context, host *Host) error
 
 	IsAllSetupExperienceSoftwareRequired(ctx context.Context, host *Host) (bool, error)
+
+	// WindowsZeroTouchSetupProfiles returns the status of the device profiles that Windows zero-touch setup waits for, for a host
+	// signed in within the last WindowsZeroTouchSetupWindow. Profiles that aren't queued yet are queued first.
+	WindowsZeroTouchSetupProfiles(ctx context.Context, host *Host) ([]*SetupExperienceConfigurationProfileResult, error)
 
 	///////////////////////////////////////////////////////////////////////////////
 	// Fleet-maintained apps

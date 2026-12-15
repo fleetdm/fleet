@@ -206,6 +206,3 @@ if ! mv "$APPDIR/.GitHub Desktop.app.fleet-new" "$APPDIR/GitHub Desktop.app"; th
 fi
 
 relaunch_application 'com.github.GitHubClient' "$APPDIR/GitHub Desktop.app"
-
-mkdir -p .
-/bin/ln -h -f -s -- "$APPDIR/GitHub Desktop.app/Contents/Resources/app/static/github.sh" "github"

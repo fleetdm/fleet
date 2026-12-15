@@ -1086,16 +1086,35 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessGoogleMockServer()
 		return res, string(b)
 	}
 
-	// Connect: the delegation check and the registration go to the mock.
-	g.connect(googleTestCustomer, "admin@example.com", newGoogleCATestKey(t, "sa@example.iam.gserviceaccount.com"), http.StatusOK)
+	// Without the read-only scope in the delegation, connecting fails before fleetdm.com
+	// is called.
+	key := newGoogleCATestKey(t, "sa@example.iam.gserviceaccount.com")
+	mock.SetReadOnlyScope(false)
+	res := s.Do("POST", "/api/latest/fleet/conditional_access/google", connectGoogleConditionalAccessRequest{
+		CustomerID: googleTestCustomer, AdminEmail: "admin@example.com", ServiceAccountKey: json.RawMessage(key),
+	}, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), conditional_access_google.DevicesReadOnlyScope)
+	require.Empty(t, mock.State().Pending)
+	mock.SetReadOnlyScope(true)
+
+	// Connect: the delegation checks go to the mock's Google, and the relay checks the proof
+	// with it before it registers the server.
+	g.connect(googleTestCustomer, "admin@example.com", key, http.StatusOK)
 	require.Equal(t, fleet.ConditionalAccessGoogleStateConnected, g.status().State)
-	require.Len(t, mock.State().Registrations, 1)
+	st := mock.State()
+	require.Len(t, st.Registrations, 1)
+	require.Empty(t, st.Pending)
+	require.Regexp(t, `^[0-9]+$`, st.Registrations[0].ClientID)
+	row, err := s.ds.GetGoogleConditionalAccessIntegration(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, st.Registrations[0].Secret, row.ProxyServerSecret)
+	require.True(t, row.Registered())
 
 	// Status, the fake sign-in, the callback and the register call.
 	host := g.newIOSHost("ipados", true)
-	st := g.iosStatus(host)
-	require.True(t, strings.HasPrefix(st.SignInURL, srv.URL+"/"), st.SignInURL)
-	res, body := get(st.SignInURL)
+	ios := g.iosStatus(host)
+	require.True(t, strings.HasPrefix(ios.SignInURL, srv.URL+"/"), ios.SignInURL)
+	res, body := get(ios.SignInURL)
 	require.Equal(t, http.StatusOK, res.StatusCode, body)
 	m := regexp.MustCompile(`id="continue" href="([^"]+)"`).FindStringSubmatch(body)
 	require.Len(t, m, 2, body)
