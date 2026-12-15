@@ -44,7 +44,7 @@ You can skip step 2 of that guide (short name and full name mapping). `TokenToUs
 
 ## Step 2: Connect Fleet to Okta
 
-Follow [step 3 of the account provisioning guide](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet#step-3-connect-fleet-to-your-idp) to enter the token URL, client ID, and client secret in **Settings > Integrations > Account provisioning**. To use GitOps, add them under `controls.apple_account_provisioning` in `default.yml`.
+Follow [step 3 of the account provisioning guide](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet#step-3-connect-fleet-to-your-idp) to enter the token URL, client ID, and client secret in **Settings > Integrations > Account provisioning**. To use GitOps, add them under `controls.account_provisioning` in `default.yml`.
 
 > **Note:** These settings apply to "All fleets" and can't be set per fleet. Saving them doesn't change anything on your Macs. Nothing happens on a host until it has Fleet Desktop and the configuration profile from step 4. That's how you limit the rollout to test Macs.
 

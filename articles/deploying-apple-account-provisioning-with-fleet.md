@@ -93,11 +93,11 @@ You'll reference these claim names in the configuration profile's `TokenToUserMa
 
 2. Enter the **Token URL**, **Client ID**, and **Client secret** from step 1, then save.
 
-Alternatively, configure it with [GitOps](https://fleetdm.com/docs/configuration/yaml-files#apple-account-provisioning) in `default.yml`:
+Alternatively, configure it with [GitOps](https://fleetdm.com/docs/configuration/yaml-files#account-provisioning) in `default.yml`:
 
 ```yaml
 controls:
-  apple_account_provisioning:
+  account_provisioning:
     oauth_idp_token_url: https://example.okta.com/oauth2/default/v1/token
     oauth_idp_client_id: 0oa12345abcdeFGHI678
     oauth_idp_client_secret: # TODO: client secret (masked and non-exportable from the API)
