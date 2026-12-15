@@ -11,6 +11,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -45,14 +46,11 @@ const (
 	nerrUserExists   = 2224
 	errMemberInAlias = 1378
 
-	logon32LogonBatch   = 4
-	logon32ProviderDflt = 0
-	piNoUI              = 1
-	userPrivUser        = 1
-	specialAccountsKey  = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList`
-	// viewAccountComment marks the view account as fleetd's: an existing account with the same name and another comment
-	// isn't touched.
-	viewAccountComment   = "Fleet: shows the sign-in page at the Windows sign-in screen during setup"
+	logon32LogonBatch    = 4
+	logon32ProviderDflt  = 0
+	piNoUI               = 1
+	userPrivUser         = 1
+	specialAccountsKey   = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList`
 	profileListKeyPrefix = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\`
 )
 
@@ -136,13 +134,13 @@ func ensureViewAccount(password string) error {
 	flags := uint32(ufScript | ufPasswdCantChange | ufDontExpirePasswd)
 	info := userInfo1{
 		name: utf16Ptr(ViewAccountName), password: utf16Ptr(password), priv: userPrivUser,
-		comment: utf16Ptr(viewAccountComment), flags: flags,
+		comment: utf16Ptr(constant.WindowsSignInViewAccountComment), flags: flags,
 	}
 	switch r, _, _ := procNetUserAdd.Call(0, 1, uintptr(unsafe.Pointer(&info)), 0); r {
 	case nerrSuccess:
 		log.Info().Msg("windows zero-touch: view account created")
 	case nerrUserExists:
-		ours, err := isOwnAccount(ViewAccountName, viewAccountComment)
+		ours, err := isOwnAccount(ViewAccountName, constant.WindowsSignInViewAccountComment)
 		if err != nil {
 			return err
 		}
@@ -277,7 +275,7 @@ func prepareViewAccount() error {
 
 // deleteViewAccount deletes the view's account, its profile and its hiding entry.
 func deleteViewAccount() error {
-	return deleteOwnAccount(ViewAccountName, viewAccountComment)
+	return deleteOwnAccount(ViewAccountName, constant.WindowsSignInViewAccountComment)
 }
 
 // changeSetupAccountPassword sets a random password on the account from unattend.xml that nobody knows. It reports false
