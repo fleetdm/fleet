@@ -257,9 +257,12 @@ struct Live {
 thread_local! {
     static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
     static SHOWN: RefCell<State> = RefCell::new(State::default());
-    /// Whether LogonUI took the last field updates. A refused one is sent again on the next tick.
+    /// Whether LogonUI took the last field updates. A refused one is sent again on the next ticks, up to MAX_RESENDS.
     static DELIVERED: Cell<bool> = const { Cell::new(true) };
+    static RESENDS: Cell<u32> = const { Cell::new(0) };
 }
+
+const MAX_RESENDS: u32 = 5;
 
 fn field_visibility(ready: bool) -> CREDENTIAL_PROVIDER_FIELD_STATE {
     if ready { CPFS_DISPLAY_IN_SELECTED_TILE } else { CPFS_HIDDEN }
@@ -300,15 +303,25 @@ unsafe extern "system" fn on_timer(_: HWND, _: u32, _: usize, _: u32) {
                 for id in [FID_PASSWORD, FID_CONFIRM, FID_SUBMIT] {
                     ok &= events.SetFieldState(&cred, id, field_visibility(ready)).is_ok();
                 }
-                if ready {
-                    ok &= events.SetFieldInteractiveState(&cred, FID_PASSWORD, CPFIS_FOCUSED).is_ok();
-                }
+            }
+            // Only when the boxes appear: a resend mustn't pull the cursor out of the box the end user is typing in.
+            if ready && !was_ready {
+                let _ = events.SetFieldInteractiveState(&cred, FID_PASSWORD, CPFIS_FOCUSED);
             }
         }
-        if !ok && !resend {
+        let tries = if ok { 0 } else { RESENDS.get() + 1 };
+        if tries == 1 {
             log("LogonUI refused a field update: sending it again");
         }
-        DELIVERED.set(ok);
+        if tries > MAX_RESENDS {
+            // GetFieldState still gives LogonUI the right state whenever it asks.
+            log("LogonUI kept refusing field updates: stopped resending");
+            DELIVERED.set(true);
+            RESENDS.set(0);
+        } else {
+            DELIVERED.set(ok);
+            RESENDS.set(tries);
+        }
     });
 }
 
