@@ -86,6 +86,8 @@ type fakeManager struct {
 	codes    map[string]int
 	calls    []string
 	logs     []processes.LogEntry
+	// onRelease runs after a Release that dropped a hold.
+	onRelease func(slot, owner string)
 }
 
 func newFakeManager() *fakeManager {
@@ -192,9 +194,14 @@ func (m *fakeManager) Hold(h processes.HoldSpec) error {
 
 func (m *fakeManager) Release(slot, owner string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.holds[slot].Owner == owner {
+	released := m.holds[slot].Owner == owner
+	if released {
 		delete(m.holds, slot)
+	}
+	hook := m.onRelease
+	m.mu.Unlock()
+	if released && hook != nil {
+		hook(slot, owner)
 	}
 }
 
@@ -909,4 +916,60 @@ func TestReleaseFromGUI(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestJobReleasesHoldBeforeFinishing(t *testing.T) {
+	e := newEnv(t)
+	e.assignTask()
+	var stateAtRelease atomic.Value
+	e.mgr.onRelease = func(_, owner string) {
+		e.api.mu.Lock()
+		j := e.api.jobs[owner]
+		e.api.mu.Unlock()
+		if j != nil {
+			j.mu.Lock()
+			stateAtRelease.Store(j.State)
+			j.mu.Unlock()
+		}
+	}
+	_, out := e.act("s2", map[string]any{"action": "build"})
+	e.waitJob(out["id"].(string))
+	if got := stateAtRelease.Load(); got != stateRunning {
+		t.Fatalf("job state when its hold was released = %v, want %q", got, stateRunning)
+	}
+}
+
+func TestFinishedJobsAreCapped(t *testing.T) {
+	prev := maxFinishedJobs
+	maxFinishedJobs = 2
+	t.Cleanup(func() { maxFinishedJobs = prev })
+	e := newEnv(t)
+	e.assignTask()
+	var ids []string
+	for range 4 {
+		_, out := e.act("s2", map[string]any{"action": "build"})
+		id, _ := out["id"].(string)
+		if id == "" {
+			t.Fatalf("build: %v", out)
+		}
+		e.waitJob(id)
+		ids = append(ids, id)
+	}
+	if code, _ := e.do("GET", "/v1/jobs/"+ids[0], nil); code != http.StatusNotFound {
+		t.Fatalf("oldest job: %d, want 404", code)
+	}
+	for _, id := range ids[1:] {
+		if code, _ := e.do("GET", "/v1/jobs/"+id, nil); code != http.StatusOK {
+			t.Fatalf("job %s: %d, want 200", id, code)
+		}
+	}
+}
+
+func TestGitPrimaryCheckoutTimesOut(t *testing.T) {
+	prev := gitTimeout
+	gitTimeout = time.Nanosecond
+	t.Cleanup(func() { gitTimeout = prev })
+	if _, err := gitPrimaryCheckout(t.TempDir()); err == nil || !strings.Contains(err.Error(), "no answer after") {
+		t.Fatalf("err = %v", err)
+	}
 }

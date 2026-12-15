@@ -81,6 +81,13 @@ func (r *fakeRunner) Start(id string, a processes.StartArgs) (processes.Invocati
 	return processes.Invocation{ID: id, Seq: r.seq}, nil
 }
 
+func (r *fakeRunner) isLive(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.live[id]
+	return ok
+}
+
 func (r *fakeRunner) exit(id string, code int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -294,10 +301,15 @@ func TestExternallyStoppedStepFails(t *testing.T) {
 	h.r.block["s2:make-deps"] = true
 	errc := make(chan error, 1)
 	go func() { _, err := h.s.Run(t.Context(), ActionBuild, ""); errc <- err }()
-	waitFor(t, func() bool { return len(h.r.Calls()) == 1 })
+	waitFor(t, func() bool { return h.r.isLive("s2:make-deps") })
 	h.r.exit("s2:make-deps", -1) // the GUI stopped it; the Manager would call that "done"
-	if err := <-errc; err == nil || !strings.Contains(err.Error(), "code -1") {
-		t.Fatalf("err = %v", err)
+	select {
+	case err := <-errc:
+		if err == nil || !strings.Contains(err.Error(), "code -1") {
+			t.Fatalf("err = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("build didn't end after its step exited")
 	}
 }
 

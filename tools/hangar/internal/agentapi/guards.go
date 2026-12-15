@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/fleetdm/fleet/tools/hangar/internal/reservations"
 	"github.com/fleetdm/fleet/tools/hangar/internal/settings"
@@ -180,12 +181,22 @@ func samePath(a, b string) bool {
 	return errA == nil && errB == nil && ra == rb
 }
 
+// gitTimeout bounds rev-parse. reserve runs it under the settings lock, so a
+// hung git (a stalled disk, say) would block every GUI save.
+var gitTimeout = 10 * time.Second
+
 // gitPrimaryCheckout returns the main checkout of the worktree at dir, and
 // errors unless dir is a worktree's top level.
 func gitPrimaryCheckout(dir string) (string, error) {
-	cmd := shellpath.Command("git", "-C", dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	cmd := shellpath.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("git rev-parse in %s: no answer after %s", dir, gitTimeout)
+		}
 		return "", fmt.Errorf("git rev-parse: %w", err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")

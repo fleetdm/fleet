@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -32,6 +34,21 @@ func fakeDocker(t *testing.T, body string) string {
 	t.Setenv("SHELL", filepath.Join(dir, "login-shell"))
 	shellpath.Refresh()
 	return dir
+}
+
+// readPID reads a fixture's PID file. It fails the test on anything but a
+// positive PID: signaling PID 0 would hit the test's own process group.
+func readPID(t *testing.T, path string) int {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || pid <= 0 {
+		t.Fatalf("PID file %s = %q", path, b)
+	}
+	return pid
 }
 
 func waitForFile(t *testing.T, path string) {
@@ -343,17 +360,13 @@ func TestComposeDownEndsWithContextAndTimeout(t *testing.T) {
 	// down hangs with a child in its group holding the output pipe.
 	dir := fakeDocker(t, `d=$(dirname "$0")
 sleep 30 &
-echo $! > "$d/down-child.pid"
+echo $! > "$d/down-child.pid.tmp" && mv "$d/down-child.pid.tmp" "$d/down-child.pid"
 wait
 `)
 	m := New(t.TempDir(), t.TempDir(), &recorder{})
 	childGone := func() {
 		t.Helper()
-		b, err := os.ReadFile(filepath.Join(dir, "down-child.pid"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+		pid := readPID(t, filepath.Join(dir, "down-child.pid"))
 		t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 		deadline := time.Now().Add(2 * time.Second)
 		for syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
@@ -391,15 +404,11 @@ wait
 func TestComposeReturnsOnlyOnceItsGroupIsGone(t *testing.T) {
 	// down exits 0 but leaves a TERM-ignoring child holding its output pipe.
 	dir := fakeDocker(t, `(trap '' TERM; exec sleep 30) &
-echo $! > "$(dirname "$0")/child.pid"
+echo $! > "$(dirname "$0")/child.pid.tmp" && mv "$(dirname "$0")/child.pid.tmp" "$(dirname "$0")/child.pid"
 `)
 	m := New(t.TempDir(), t.TempDir(), &recorder{})
 	_, err := m.DockerComposeDown("s2:docker-compose-up", dir, "p2")
-	b, rerr := os.ReadFile(filepath.Join(dir, "child.pid"))
-	if rerr != nil {
-		t.Fatal(rerr)
-	}
-	child, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	child := readPID(t, filepath.Join(dir, "child.pid"))
 	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
 	if err != nil {
 		t.Errorf("down = %v, want success once its leftover child is killed", err)
@@ -411,7 +420,7 @@ echo $! > "$(dirname "$0")/child.pid"
 
 func TestComposeFailsClosedWithoutExitWait(t *testing.T) {
 	dir := fakeDocker(t, `sleep 30 &
-echo $! > "$(dirname "$0")/child.pid"
+echo $! > "$(dirname "$0")/child.pid.tmp" && mv "$(dirname "$0")/child.pid.tmp" "$(dirname "$0")/child.pid"
 wait
 `)
 	childFile := filepath.Join(dir, "child.pid")
@@ -444,13 +453,64 @@ wait
 		t.Errorf("group kills = %v, after reap = %v; want one before the CLI is reaped", kills, afterReap)
 	}
 	mu.Unlock()
-	b, err := os.ReadFile(childFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	child, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	child := readPID(t, childFile)
 	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
 	if syscall.Kill(child, 0) == nil {
 		t.Errorf("compose child %d outlived runCompose", child)
+	}
+}
+
+func TestComposeDoesNotStartWhenCancelled(t *testing.T) {
+	dir := fakeDocker(t, `exit 0`)
+	m := New(t.TempDir(), t.TempDir(), &recorder{})
+	// runCompose kills the CLI's group after every start, so a kill means it started.
+	var started atomic.Bool
+	m.kill = func(pid int, sig syscall.Signal) error {
+		started.Store(true)
+		return syscall.Kill(pid, sig)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, _, err := m.runCompose(ctx, dir, "p2", "down"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if started.Load() {
+		t.Fatal("docker started with a cancelled context")
+	}
+}
+
+func TestRestartStopsWhenDownFails(t *testing.T) {
+	dir := fakeDocker(t, `d=$(dirname "$0")
+case " $* " in
+*" up "*) echo up >> "$d/calls"; exec sleep 30 ;;
+*" down "*) echo down >> "$d/calls"; echo "network p2_default has active endpoints" >&2; exit 1 ;;
+esac
+`)
+	m := New(t.TempDir(), t.TempDir(), &recorder{})
+	if _, err := m.StartInvocation("s2:docker-compose-up", StartArgs{
+		Label: "docker compose up", Cwd: dir, Program: "docker", Args: []string{"compose", "-p", "p2", "up"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitForFile(t, filepath.Join(dir, "calls"))
+	if err := m.RestartAs("s2:docker-compose-up", ""); err == nil || !strings.Contains(err.Error(), "active endpoints") {
+		t.Fatalf("restart = %v, want the down error", err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "calls"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(strings.Fields(string(b)), " "); got != "up down" {
+		t.Fatalf("calls = %q, want up then down, with no second up", got)
+	}
+}
+
+func TestComposeErrFallsBackWithoutStderr(t *testing.T) {
+	err := exec.Command("sh", "-c", "exit 3").Run()
+	if got := composeErr(err, "  \n"); got == nil || got.Error() != "exit status 3" {
+		t.Fatalf("composeErr = %v, want the exit status", got)
+	}
+	if got := composeErr(err, "no such service\n"); got == nil || got.Error() != "no such service" {
+		t.Fatalf("composeErr = %v, want the stderr text", got)
 	}
 }

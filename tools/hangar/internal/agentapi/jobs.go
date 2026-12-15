@@ -65,6 +65,12 @@ func (j *job) step(id string, code *int) {
 	}
 }
 
+func (j *job) ended() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.EndedMS != nil
+}
+
 func (j *job) finish(res slots.Result, err error, cancelled bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()

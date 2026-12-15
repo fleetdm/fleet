@@ -40,6 +40,9 @@ func (m *Manager) runCompose(ctx context.Context, cwd, project string, rest ...s
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = time.Second // pipes held by something outside the group
+	if err := ctx.Err(); err != nil {
+		return "", "", nil, fmt.Errorf("docker compose %s: %w", strings.Join(rest, " "), err)
+	}
 	if err := cmd.Start(); err != nil {
 		return "", "", nil, err
 	}
@@ -78,8 +81,8 @@ func (m *Manager) killGroup(pgid int) {
 // composeErr reports a compose run that exited non-zero by its stderr.
 func composeErr(err error, stderr string) error {
 	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		return errors.New(stderr)
+	if msg := strings.TrimSpace(stderr); msg != "" && errors.As(err, &ee) {
+		return errors.New(msg)
 	}
 	return err
 }
@@ -249,14 +252,19 @@ func (m *Manager) setComposeState(id, state string, userStopped, stamp bool) {
 func (m *Manager) dockerComposeDownFor(id string, run *ProcInfo, cwd, project string) error {
 	stdout, stderr, exitCode, runErr := m.runCompose(context.Background(), cwd, project, "down")
 
+	// The error goes back even when the row was replaced, so RestartAs doesn't
+	// start an up on a stack that wasn't torn down.
+	var err error
 	final := "failed"
 	if runErr == nil {
 		final = "done"
+	} else {
+		err = fmt.Errorf("docker compose down: %w", composeErr(runErr, stderr))
 	}
 	m.stateMu.Lock()
 	if _, respawned := m.live[id]; respawned || m.procs[id] != run {
 		m.stateMu.Unlock()
-		return nil
+		return err
 	}
 	for _, line := range append(splitLines(stdout), splitLines(stderr)...) {
 		run.RecentLog = append(run.RecentLog, line)
@@ -271,7 +279,7 @@ func (m *Manager) dockerComposeDownFor(id string, run *ProcInfo, cwd, project st
 	run.WasUserStopped = true
 	m.stateMu.Unlock()
 	m.emitState(id, final, exitCode, nil)
-	return nil
+	return err
 }
 
 func splitLines(s string) []string {

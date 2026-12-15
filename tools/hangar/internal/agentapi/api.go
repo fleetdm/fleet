@@ -75,6 +75,7 @@ type API struct {
 	closed bool
 	seq    uint64
 	jobs   map[string]*job
+	order  []string // job ids, oldest first
 	wg     sync.WaitGroup
 }
 
@@ -539,7 +540,9 @@ func (a *API) startJob(slotID string, req actionRequest) (*job, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	j.cancel = cancel
 	a.mu.Lock()
+	a.pruneJobsLocked()
 	a.jobs[j.ID] = j
+	a.order = append(a.order, j.ID)
 	closed := a.closed
 	a.mu.Unlock()
 	if closed {
@@ -560,12 +563,40 @@ func (a *API) startJob(slotID string, req actionRequest) (*job, error) {
 		defer a.opts.Manager.Release(slotID, j.ID)
 		defer cancel()
 		res, err := seq.Run(ctx, req.Action, backupName)
-		j.finish(res, err, ctx.Err() != nil)
+		interrupted := ctx.Err() != nil
+		// Free the slot before the job reads as finished, so a client that
+		// polls for the end can start the next action without a 409.
+		a.opts.Manager.Release(slotID, j.ID)
+		j.finish(res, err, interrupted)
 		if err != nil {
 			slog.Info("agent api: job ended", "job", j.ID, "action", j.Action, "slot", slotID, "err", err)
 		}
 	}()
 	return j, nil
+}
+
+// maxFinishedJobs caps the finished jobs kept for GET /v1/jobs, since Hangar
+// stays open for days.
+var maxFinishedJobs = 100
+
+// pruneJobsLocked drops the oldest finished jobs beyond maxFinishedJobs.
+func (a *API) pruneJobsLocked() {
+	finished := 0
+	for _, id := range a.order {
+		if a.jobs[id].ended() {
+			finished++
+		}
+	}
+	keep := a.order[:0]
+	for _, id := range a.order {
+		if finished > maxFinishedJobs && a.jobs[id].ended() {
+			delete(a.jobs, id)
+			finished--
+			continue
+		}
+		keep = append(keep, id)
+	}
+	a.order = keep
 }
 
 // running lists the slot's running or stopping process ids.
