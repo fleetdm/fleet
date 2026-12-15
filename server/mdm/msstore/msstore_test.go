@@ -531,3 +531,13 @@ func TestSubstituteStoreVariables(t *testing.T) {
 		}
 	})
 }
+
+func TestDefaultUninstallScriptClosesAppBeforeRemoval(t *testing.T) {
+	closeIdx := strings.Index(DefaultUninstallScript, "Stop-Process")
+	removeIdx := strings.Index(DefaultUninstallScript, "Remove-AppxPackage ")
+	require.NotEqual(t, -1, closeIdx)
+	require.NotEqual(t, -1, removeIdx)
+	assert.Less(t, closeIdx, removeIdx)
+	assert.Contains(t, DefaultUninstallScript, "$_.SessionId -ne 0")
+	assert.Contains(t, DefaultUninstallScript, `Write-Output "Closed the open app."`)
+}
