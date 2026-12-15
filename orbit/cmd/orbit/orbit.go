@@ -1552,35 +1552,8 @@ func orbitAction(c *cli.Context) error {
 		},
 	)
 
-	// Windows zero-touch starts before the calls that wait on Fleet's answers (the update checks above give up offline): the
-	// sign-in screen's gate goes up and the setup account's password stops working also while Fleet is slow or unreachable.
-	// On every Windows device: the runner also resumes cleanup that a restart interrupted, even if fleetd was reinstalled
-	// without the zero-touch flag since. It does nothing on a device that never ran zero-touch.
-	if runtime.GOOS == "windows" {
-		setupPageURL := func() (string, error) {
-			token, err := trw.Read()
-			if err != nil {
-				return "", fmt.Errorf("read device token: %w", err)
-			}
-			// sign_in_screen hides the page's links, which do nothing in the sign-in screen's view.
-			return deviceClient.BrowserDeviceURL(token) + "?setup_only=1&sign_in_screen=1", nil
-		}
-		if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
-			func(r *zerotouch.Runner) {
-				zeroTouchRunner.Store(r)
-				registerConfigReceiver(orbitClient, &gate, "windows zero-touch runner", r, agentSelfManagement)
-				orbitClient.SetOnEndUserAuthRequired(r.FleetWontHold)
-				orbitClient.SetAsksForWindowsZeroTouchHold(r.AsksForHold)
-			}, setupPageURL, orbitClient.TriggerOrbitRestart,
-			c.Bool("disable-setup-experience")); err != nil {
-			log.Error().Err(err).Msg("start windows zero-touch")
-		}
-	}
-	if windowsZeroTouch {
-		if zr := zeroTouchRunner.Load(); zr != nil {
-			gate.ready = zr.FleetWorkMayRun
-		}
-	}
+	startZeroTouch(c, fleetURL, orbitClient, updateRunner, trw, deviceClient, &zeroTouchRunner, &gate)
+	gate.ready = zeroTouchGateReady(windowsZeroTouch, zeroTouchRunner.Load())
 
 	// If the server can't be reached, we want to fail quickly on any blocking network calls
 	// so that desktop can be launched as soon as possible.
@@ -2132,6 +2105,45 @@ func orbitAction(c *cli.Context) error {
 
 	close(appDoneCh) // Signal to indicate runners have just ended
 	return nil
+}
+
+// startZeroTouch starts Windows zero-touch before the calls that wait on Fleet's answers (the update checks give up offline): the
+// sign-in screen's gate goes up and the setup account's password stops working also while Fleet is slow or unreachable. It runs on
+// every Windows device: the runner also resumes cleanup that a restart interrupted, even if fleetd was reinstalled without the
+// zero-touch flag since. It does nothing on a device that never ran zero-touch.
+func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.OrbitClient, updateRunner *update.Runner,
+	trw *token.ReadWriter, deviceClient *fleetclient.DeviceClient, runner *atomic.Pointer[zerotouch.Runner], gate *hostManagementGate,
+) {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	setupPageURL := func() (string, error) {
+		token, err := trw.Read()
+		if err != nil {
+			return "", fmt.Errorf("read device token: %w", err)
+		}
+		// sign_in_screen hides the page's links, which do nothing in the sign-in screen's view.
+		return deviceClient.BrowserDeviceURL(token) + "?setup_only=1&sign_in_screen=1", nil
+	}
+	if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
+		func(r *zerotouch.Runner) {
+			runner.Store(r)
+			registerConfigReceiver(orbitClient, gate, "windows zero-touch runner", r, agentSelfManagement)
+			orbitClient.SetOnEndUserAuthRequired(r.FleetWontHold)
+			orbitClient.SetAsksForWindowsZeroTouchHold(r.AsksForHold)
+		}, setupPageURL, orbitClient.TriggerOrbitRestart,
+		c.Bool("disable-setup-experience")); err != nil {
+		log.Error().Err(err).Msg("start windows zero-touch")
+	}
+}
+
+// zeroTouchGateReady returns what opens the host management gate on a Windows zero-touch device: Fleet holding the host. It's nil,
+// so nothing waits, when zero-touch isn't active or didn't start.
+func zeroTouchGateReady(windowsZeroTouch bool, zr *zerotouch.Runner) func() bool {
+	if !windowsZeroTouch || zr == nil {
+		return nil
+	}
+	return zr.FleetWorkMayRun
 }
 
 type setupExperienceClient interface {
