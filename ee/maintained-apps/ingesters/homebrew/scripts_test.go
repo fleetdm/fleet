@@ -1960,12 +1960,11 @@ func TestInstallScriptNeutralizesCommandSubstitutionInBinaryTarget(t *testing.T)
 	require.NotContains(t, script, `"/usr/local/bin/foo$(id)"`)
 }
 
-// TestInstallScriptBinaryArtifactByteIdenticalForRealCasks pins the exact
-// historical output for the shapes every current binary-artifact cask uses
-// (zed/cursor-style bare target, surge-style $APPDIR target): any byte change
-// here reads as an admin customization to the auto-update job, which then pins
-// the stored script with its stale installer filename.
-func TestInstallScriptBinaryArtifactByteIdenticalForRealCasks(t *testing.T) {
+// TestInstallScriptBinaryArtifactRealCaskShapes covers the shapes current
+// binary-artifact casks use. A bare target (zed/cursor-style) is a
+// $HOMEBREW_PREFIX/bin link to brew, so it's skipped instead of linked into
+// fleetd's working directory; a $APPDIR target (surge-style) is linked.
+func TestInstallScriptBinaryArtifactRealCaskShapes(t *testing.T) {
 	cask := &brewCask{
 		Artifacts: []*brewArtifact{
 			{Binary: []optjson.StringOr[*brewBinaryTarget]{
@@ -1985,8 +1984,8 @@ func TestInstallScriptBinaryArtifactByteIdenticalForRealCasks(t *testing.T) {
 		InstallerFormat:  "zip",
 	}, cask)
 	require.NoError(t, err)
-	require.Contains(t, script, "\nmkdir -p .\n")
-	require.Contains(t, script, "\n"+`/bin/ln -h -f -s -- "$APPDIR/Zed.app/Contents/MacOS/cli" "zed"`+"\n")
+	require.NotContains(t, script, "mkdir -p .")
+	require.NotContains(t, script, "Zed.app")
 	require.Contains(t, script, "\nmkdir -p $APPDIR\n")
 	require.Contains(t, script, `/bin/ln -h -f -s -- "$APPDIR/Surge.app/Contents/Applications/Surge Dashboard.app" "$APPDIR/Surge Dashboard.app"`)
 }
@@ -2010,7 +2009,7 @@ func TestUninstallScriptBinaryArtifactAppDirTargetExpands(t *testing.T) {
 	}
 
 	script := uninstallScriptForApp(inputApp{Token: "foo", UniqueIdentifier: "com.example.Foo"}, cask)
-	require.Contains(t, script, "\nrm -rf 'zed'\n")
+	require.NotContains(t, script, "zed")
 	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Surge Dashboard.app"`+"\n")
 	require.NotContains(t, script, `'$APPDIR/Surge Dashboard.app'`)
 	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Foo\$(id).app"`+"\n")
@@ -2080,15 +2079,19 @@ func TestUninstallScriptFailsWhenAppBundleRemains(t *testing.T) {
 	require.NoDirExists(t, filepath.Join(dir, "Foo"))
 }
 
-// TestInstallScriptMkdirNotFooledByLeadingDash: a hostile target whose parent
-// directory starts with a dash must be treated as a pathname, not an option, so
-// the hardened branch adds `--`.
+// TestInstallScriptMkdirNotFooledByLeadingDash: a hostile target with a
+// dash-led component must be treated as a pathname, not an option. A relative
+// one is skipped outright; under $APPDIR the hardened branch adds `--`.
 func TestInstallScriptMkdirNotFooledByLeadingDash(t *testing.T) {
 	cask := &brewCask{
 		Artifacts: []*brewArtifact{
 			{Binary: []optjson.StringOr[*brewBinaryTarget]{
 				{String: "bin/foo"},
 				{IsOther: true, Other: &brewBinaryTarget{Target: "-v/foo"}},
+			}},
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "bin/bar"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "$APPDIR/-v/bar"}},
 			}},
 		},
 	}
@@ -2099,8 +2102,47 @@ func TestInstallScriptMkdirNotFooledByLeadingDash(t *testing.T) {
 		InstallerFormat:  "zip",
 	}, cask)
 	require.NoError(t, err)
-	require.Contains(t, script, `mkdir -p -- "-v"`)
-	require.Contains(t, script, `/bin/ln -h -f -s -- "bin/foo" "-v/foo"`)
+	require.NotContains(t, script, `"-v/foo"`)
+	require.Contains(t, script, `mkdir -p -- "$APPDIR/-v"`)
+	require.Contains(t, script, `/bin/ln -h -f -s -- "bin/bar" "$APPDIR/-v/bar"`)
+}
+
+// TestBinaryArtifactBareTargetSkipped: brew links a bare binary target into
+// $HOMEBREW_PREFIX/bin. Written as-is, install linked it into fleetd's working
+// directory (`mkdir -p .`) and uninstall removed that name from it.
+func TestBinaryArtifactBareTargetSkipped(t *testing.T) {
+	binary := func(source, target string) *brewArtifact {
+		return &brewArtifact{Binary: []optjson.StringOr[*brewBinaryTarget]{
+			{String: source},
+			{IsOther: true, Other: &brewBinaryTarget{Target: target}},
+		}}
+	}
+	cask := &brewCask{
+		Artifacts: []*brewArtifact{
+			{App: []optjson.StringOr[*brewAppTarget]{{String: "MacVim.app"}}},
+			binary("$APPDIR/MacVim.app/Contents/bin/mvim", "vim"),
+			binary("$APPDIR/MacVim.app/Contents/bin/mvim", "gvim"),
+			binary("$APPDIR/MacVim.app/Contents/bin/mvim", "$HOMEBREW_PREFIX/bin/mvim"),
+			binary("$APPDIR/MacVim.app/Contents/bin/mvim", "/usr/local/bin/mvimdiff"),
+		},
+	}
+	app := inputApp{Token: "foo", UniqueIdentifier: "org.vim.MacVim", InstallerFormat: "zip"}
+
+	install, err := installScriptForApp(app, cask)
+	require.NoError(t, err)
+	require.NotContains(t, install, "mkdir -p .")
+	require.NotContains(t, install, `"vim"`)
+	require.NotContains(t, install, `"gvim"`)
+	require.NotContains(t, install, "HOMEBREW_PREFIX")
+	require.Equal(t, 1, strings.Count(install, "/bin/ln "), install)
+	require.Contains(t, install, "\nmkdir -p /usr/local/bin\n")
+	require.Contains(t, install, "\n"+`/bin/ln -h -f -s -- "$APPDIR/MacVim.app/Contents/bin/mvim" "/usr/local/bin/mvimdiff"`+"\n")
+
+	uninstall := uninstallScriptForApp(app, cask)
+	require.NotContains(t, uninstall, "'vim'")
+	require.NotContains(t, uninstall, "'gvim'")
+	require.NotContains(t, uninstall, "HOMEBREW_PREFIX")
+	require.Contains(t, uninstall, "\nrm -rf '/usr/local/bin/mvimdiff'\n")
 }
 
 // TestUninstallScriptNeutralizesCommandSubstitutionInAppPath is the uninstall
@@ -3340,6 +3382,48 @@ func TestUninstallScriptEarlyScriptHonorsSudo(t *testing.T) {
 	script := uninstallScriptForApp(inputApp{}, cask)
 	require.Contains(t, script, `(cd "/Users/$LOGGED_IN_USER" 2>/dev/null || cd /; sudo '/Applications/Foo.app/Contents/MacOS/Foo' '--unload-system-extension')`)
 	require.NotContains(t, script, "|| true")
+}
+
+// TestUninstallScriptScriptDirectiveAppDirExpands: single quotes kept $APPDIR
+// in a script/early_script executable from expanding, so the vendor uninstaller
+// failed with "No such file or directory".
+func TestUninstallScriptScriptDirectiveAppDirExpands(t *testing.T) {
+	directive := func(executable string, args ...any) optjson.StringOr[map[string]any] {
+		return optjson.StringOr[map[string]any]{IsOther: true, Other: map[string]any{"executable": executable, "args": args}}
+	}
+	cask := &brewCask{Artifacts: []*brewArtifact{{Uninstall: []*brewUninstall{
+		{EarlyScript: directive("$APPDIR/Foo.app/Contents/MacOS/bin/fooctl", "_internal", "brew-uninstall")},
+		{Script: directive("$APPDIR/Foo$(id).app/uninstall", "$APPDIR/Foo.app")},
+	}}}}
+
+	script := uninstallScriptForApp(inputApp{}, cask)
+	require.Contains(t, script, "\n"+`APPDIR="/Applications/"`+"\n")
+	require.Contains(t, script, ` -H "$APPDIR/Foo.app/Contents/MacOS/bin/fooctl" '_internal' 'brew-uninstall')`)
+	require.Contains(t, script, ` -H "$APPDIR/Foo\$(id).app/uninstall" "$APPDIR/Foo.app")`)
+	require.NotContains(t, script, `-H '$APPDIR`)
+
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+	dir := t.TempDir()
+	tool := filepath.Join(dir, "Foo.app", "Contents", "MacOS", "bin", "fooctl")
+	require.NoError(t, os.MkdirAll(filepath.Dir(tool), 0o755))
+	require.NoError(t, os.WriteFile(tool, []byte("#!/bin/bash\necho \"ran fooctl $*\"\n"), 0o755)) //nolint:gosec // G306: the test executes it
+
+	cask.Artifacts[0].Uninstall = cask.Artifacts[0].Uninstall[:1]
+	script = uninstallScriptForApp(inputApp{}, cask)
+	script = strings.Replace(script, `APPDIR="/Applications/"`, "APPDIR="+shellSingleQuote(dir+"/"), 1)
+	// The tool runs as the console user, so stub one and a sudo that just runs it.
+	stubs := `scutil() { echo "  Name : alice"; }
+sudo() { [[ "$1" != -u ]] || shift 3; "$@"; }
+`
+	out, err := exec.Command(bash, "-c", stubs+script).CombinedOutput()
+	require.NoError(t, err, string(out))
+	require.Contains(t, string(out), "ran fooctl _internal brew-uninstall")
 }
 
 // TestUninstallScriptScriptDirectiveWithoutGUIUser runs generated script
