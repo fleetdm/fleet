@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/profiles"
-	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/windows/windowsmdm"
 	"github.com/rs/zerolog/log"
 )
 
@@ -40,7 +40,7 @@ func loadMDMDeliveredEnrollSecret(
 
 // newMDMSync returns the orbit client's hook for a rejected enroll attempt: a throttled MDM check-in.
 func newMDMSync() func() {
-	return throttledMDMSync(mdmSyncInterval, update.HasActiveFleetMDMEnrollment, update.TriggerWindowsMDMSync)
+	return throttledMDMSync(mdmSyncInterval, windowsmdm.HasActiveFleetEnrollment, windowsmdm.TriggerSync)
 }
 
 // mdmEnrollSecretRefresher returns the orbit client's pre-enroll hook. It loads a secret Fleet MDM delivered since startup, if one

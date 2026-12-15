@@ -1,7 +1,7 @@
 //go:build windows
 
 //nolint:gosec // G103: unsafe required for Windows API calls.
-package update
+package windowsmdm
 
 import (
 	"context"
@@ -34,32 +34,28 @@ var (
 	procUnregisterDeviceWithManagement *windows.LazyProc = dllMDMRegistration.NewProc("UnregisterDeviceWithManagement")
 )
 
-// Exported so that it can be used in tools/ (so that it can be built for
-// Windows and tested on a Windows machine). Otherwise not meant to be called
-// from outside this package.
-func RunWindowsMDMEnrollment(args WindowsMDMEnrollmentArgs) error {
+// Enroll enrolls the device in Fleet's Windows MDM.
+func Enroll(args EnrollmentArgs) error {
 	installType, err := readInstallationType()
 	if err != nil {
 		return err
 	}
 	if strings.ToLower(installType) == "server" {
 		// do not enroll, it is a server
-		return errIsWindowsServer
+		return ErrWindowsServer
 	}
 	return enrollHostToMDM(args)
 }
 
-// Exported so that it can be used in tools/ (so that it can be built for
-// Windows and tested on a Windows machine). Otherwise not meant to be called
-// from outside this package.
-func RunWindowsMDMUnenrollment(args WindowsMDMEnrollmentArgs) error {
+// Unenroll unenrolls the device from MDM.
+func Unenroll(args EnrollmentArgs) error {
 	installType, err := readInstallationType()
 	if err != nil {
 		return err
 	}
 	if strings.ToLower(installType) == "server" {
 		// do not unenroll, it is a server
-		return errIsWindowsServer
+		return ErrWindowsServer
 	}
 	return unenrollHostFromMDM()
 }
@@ -78,13 +74,9 @@ func readInstallationType() (string, error) {
 	return s, nil
 }
 
-// TODO(mna): refactor to a Windows-specific package to constrain usage of
-// unsafe to that package, once https://github.com/fleetdm/fleet/pull/12387
-// lands.
-
 // Perform the host MDM enrollment process using MS-MDE protocol:
 // https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-mde/5c841535-042e-489e-913c-9d783d741267
-func enrollHostToMDM(args WindowsMDMEnrollmentArgs) error {
+func enrollHostToMDM(args EnrollmentArgs) error {
 	discoveryURLPtr, err := syscall.UTF16PtrFromString(args.DiscoveryURL)
 	if err != nil {
 		return fmt.Errorf("discovery URL to UTF16 pointer: %w", err)
@@ -174,16 +166,16 @@ func improveWindowsAPIError(apiFunc, discoURL string, code uintptr, err error) e
 	return fmt.Errorf("%s failed: %s (%#x - %[3]d)", apiFunc, err, code)
 }
 
-func generateWindowsMDMAccessTokenPayload(args WindowsMDMEnrollmentArgs) ([]byte, error) {
+func generateWindowsMDMAccessTokenPayload(args EnrollmentArgs) ([]byte, error) {
 	var pld fleet.WindowsMDMAccessTokenPayload
 	pld.Type = fleet.WindowsMDMProgrammaticEnrollmentType // always programmatic for now
 	pld.Payload.OrbitNodeKey = args.OrbitNodeKey
 	return json.Marshal(pld)
 }
 
-// IsRunningOnWindowsServer determines if the process is running on a Windows
-// server. Exported so it can be used across packages.
-func IsRunningOnWindowsServer() (bool, error) {
+// IsWindowsServer determines if the process is running on a Windows
+// server.
+func IsWindowsServer() (bool, error) {
 	installType, err := readInstallationType()
 	if err != nil {
 		return false, err
@@ -201,7 +193,7 @@ func IsRunningOnWindowsServer() (bool, error) {
 // returns within seconds in practice; the timeout is a generous backstop, not the expected duration.
 const windowsMDMSyncTriggerTimeout = 2 * time.Minute
 
-// TriggerWindowsMDMSync starts an on-demand, client-initiated OMA-DM session with the Fleet MDM server so that queued Windows MDM commands
+// TriggerSync starts an on-demand, client-initiated OMA-DM session with the Fleet MDM server so that queued Windows MDM commands
 // are delivered without waiting for the device's next scheduled poll. It runs the OS deviceenroller for Fleet's enrollment in
 // client-initiated mode: `deviceenroller.exe /o <EnrollmentGUID> /c`.
 //
@@ -210,9 +202,7 @@ const windowsMDMSyncTriggerTimeout = 2 * time.Minute
 // device the same call can exit 0 without actually starting a session, so a nil return here is best-effort, not a guarantee of delivery.
 // Delivery is ultimately guaranteed by the server continuing to request a sync while the command is queued (orbit re-fires on the next
 // config poll) and by the relaxed scheduled poll as a floor.
-//
-// Exported so it can be built/tested for Windows from tools/. Not meant to be called from outside this package.
-func TriggerWindowsMDMSync() error {
+func TriggerSync() error {
 	guid, err := fleetMDMEnrollmentGUID()
 	if err != nil {
 		return fmt.Errorf("find Fleet MDM enrollment: %w", err)
@@ -242,10 +232,10 @@ func TriggerWindowsMDMSync() error {
 	return nil
 }
 
-// HasActiveFleetMDMEnrollment reports whether this host currently has an active Fleet Windows MDM enrollment. It answers "could
+// HasActiveFleetEnrollment reports whether this host currently has an active Fleet Windows MDM enrollment. It answers "could
 // Fleet deliver configuration to me?", which is what callers need before asking for something Fleet can only send over the MDM
 // channel.
-func HasActiveFleetMDMEnrollment() bool {
+func HasActiveFleetEnrollment() bool {
 	_, err := fleetMDMEnrollmentGUID()
 	return err == nil
 }
@@ -284,7 +274,7 @@ func fleetMDMEnrollmentGUID() (string, error) {
 
 var errNoFleetMDMEnrollment = errors.New("no active Fleet MDM enrollment found in registry")
 
-// BindFleetMDMEnrollmentToSystem moves Fleet's Windows MDM enrollment to the SYSTEM account. It returns the enrollment's ID, also
+// BindFleetEnrollmentToSystem moves Fleet's Windows MDM enrollment to the SYSTEM account. It returns the enrollment's ID, also
 // when it was already there, or "" if there's nothing to move.
 //
 // Without Entra ID, Windows ties an enrollment to one local account. Deleting that account's profile unenrolls the device and rolls
@@ -293,7 +283,7 @@ var errNoFleetMDMEnrollment = errors.New("no active Fleet MDM enrollment found i
 // Windows reads the account from the two registry values below, and changing them doesn't unenroll the device or resend anything.
 // Microsoft doesn't document this. It was established empirically on Windows 11 25H2. The caller must tell Fleet about the move,
 // because Windows then reports SYSTEM as a signed-in user.
-func BindFleetMDMEnrollmentToSystem() (string, error) {
+func BindFleetEnrollmentToSystem() (string, error) {
 	guid, err := fleetMDMEnrollmentGUID()
 	switch {
 	case errors.Is(err, errNoFleetMDMEnrollment):
