@@ -535,6 +535,7 @@ import Hot from "./png/Hot.png";
 import Houdahspot from "./png/Houdahspot.png";
 import HpEasyAdmin from "./png/HpEasyAdmin.png";
 import HpPrimeVirtualCalculator from "./png/HpPrimeVirtualCalculator.png";
+import HTTPToolkit from "./png/HTTPToolkit.png";
 import Hubstaff from "./png/Hubstaff.png";
 import Hwmonitor from "./png/Hwmonitor.png";
 import Hyper from "./png/Hyper.png";
@@ -1862,6 +1863,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   houdahspot: Houdahspot,
   "hp easy admin": HpEasyAdmin,
   "hp prime virtual calculator": HpPrimeVirtualCalculator,
+  "http toolkit": HTTPToolkit,
   hubstaff: Hubstaff,
   hwmonitor: Hwmonitor,
   hyper: Hyper,

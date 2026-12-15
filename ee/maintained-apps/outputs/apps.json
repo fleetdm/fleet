@@ -4706,6 +4706,20 @@
       "description": "HP Prime Virtual Calculator is a Windows simulator of the HP Prime graphing calculator."
     },
     {
+      "name": "HTTP Toolkit",
+      "slug": "http-toolkit/darwin",
+      "platform": "darwin",
+      "unique_identifier": "tech.httptoolkit.desktop",
+      "description": "HTTP Toolkit is a debugging tool for intercepting, inspecting, and mocking HTTP and HTTPS traffic."
+    },
+    {
+      "name": "HTTP Toolkit",
+      "slug": "http-toolkit/windows",
+      "platform": "windows",
+      "unique_identifier": "HTTP Toolkit",
+      "description": "HTTP Toolkit is a debugging tool for intercepting, inspecting, and mocking HTTP and HTTPS traffic."
+    },
+    {
       "name": "Hubstaff",
       "slug": "hubstaff/darwin",
       "platform": "darwin",
