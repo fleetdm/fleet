@@ -1,0 +1,1 @@
+* Fixed fleetd macOS packages built with `fleetctl package` so that they create `/usr/local/bin` before symlinking `orbit` there, allowing installation on macOS hosts that do not have that directory.

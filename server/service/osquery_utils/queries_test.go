@@ -463,7 +463,7 @@ func TestDetailQueryNetworkInterfaces(t *testing.T) {
 	var initialHost fleet.Host
 	host := initialHost
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["network_interface_unix"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["network_interface_unix"].IngestFunc
 
 	assert.NoError(t, ingest(t.Context(), slog.New(slog.DiscardHandler), &host, nil))
 	assert.Equal(t, initialHost, host)
@@ -508,7 +508,7 @@ func TestDetailQueryScheduledQueryStats(t *testing.T) {
 		return nil
 	}
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, nil, Integrations{}, nil)["scheduled_query_stats"].DirectIngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, nil, nil)["scheduled_query_stats"].DirectIngestFunc
 
 	ctx := t.Context()
 	require.NoError(t, ingest(ctx, slog.New(slog.DiscardHandler), &host, ds, nil))
@@ -687,7 +687,7 @@ func sortedKeysCompare(t *testing.T, m map[string]DetailQuery, expectedKeys []st
 }
 
 func TestGetDetailQueries(t *testing.T) {
-	queriesNoConfig := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)
+	queriesNoConfig := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)
 
 	baseQueries := []string{
 		"network_interface_unix",
@@ -729,7 +729,7 @@ func TestGetDetailQueries(t *testing.T) {
 	// the Entra join user query is premium only
 	premiumCtx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
 	withToolCalls := config.FleetConfig{Osquery: config.OsqueryConfig{AISessionMaxToolCalls: fleet.DefaultHostAISessionMaxEvents}}
-	queriesPremium := GetDetailQueries(premiumCtx, withToolCalls, nil, nil, Integrations{}, nil)
+	queriesPremium := GetDetailQueries(premiumCtx, withToolCalls, nil, nil, nil)
 	premiumQueries := append([]string{}, baseQueries...)
 	premiumQueries = append(premiumQueries, "entra_join_user_windows", "ai_agent_sessions", "ai_agent_session_events")
 	require.Len(t, queriesPremium, len(premiumQueries))
@@ -737,26 +737,26 @@ func TestGetDetailQueries(t *testing.T) {
 
 	// collecting AI sessions can be turned off in the org settings
 	aiSessionsOff := &fleet.AppConfig{ServerSettings: fleet.ServerSettings{AISessionsDisabled: true}}
-	queriesPremiumNoAISessions := GetDetailQueries(premiumCtx, withToolCalls, aiSessionsOff, nil, Integrations{}, nil)
+	queriesPremiumNoAISessions := GetDetailQueries(premiumCtx, withToolCalls, aiSessionsOff, nil, nil)
 	require.NotContains(t, queriesPremiumNoAISessions, "ai_agent_sessions")
 	require.NotContains(t, queriesPremiumNoAISessions, "ai_agent_session_events")
 	require.Contains(t, queriesPremiumNoAISessions, "entra_join_user_windows")
-	queriesPremiumAISessions := GetDetailQueries(premiumCtx, withToolCalls, &fleet.AppConfig{}, nil, Integrations{}, nil)
+	queriesPremiumAISessions := GetDetailQueries(premiumCtx, withToolCalls, &fleet.AppConfig{}, nil, nil)
 	require.Contains(t, queriesPremiumAISessions, "ai_agent_sessions")
 	require.Contains(t, queriesPremiumAISessions, "ai_agent_session_events")
 
 	// with no tool calls to store, only the sessions are collected
-	queriesPremiumNoToolCalls := GetDetailQueries(premiumCtx, config.FleetConfig{}, &fleet.AppConfig{}, nil, Integrations{}, nil)
+	queriesPremiumNoToolCalls := GetDetailQueries(premiumCtx, config.FleetConfig{}, &fleet.AppConfig{}, nil, nil)
 	require.Contains(t, queriesPremiumNoToolCalls, "ai_agent_sessions")
 	require.NotContains(t, queriesPremiumNoToolCalls, "ai_agent_session_events")
 
-	queriesWithUsers := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, &fleet.Features{EnableHostUsers: true}, Integrations{}, nil)
+	queriesWithUsers := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, &fleet.Features{EnableHostUsers: true}, nil)
 	qs := baseQueries
 	qs = append(qs, "users", "users_chrome", "scheduled_query_stats")
 	require.Len(t, queriesWithUsers, len(qs))
 	sortedKeysCompare(t, queriesWithUsers, qs)
 
-	queriesWithUsersAndSoftware := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, &fleet.Features{EnableHostUsers: true, EnableSoftwareInventory: true}, Integrations{}, nil)
+	queriesWithUsersAndSoftware := GetDetailQueries(t.Context(), config.FleetConfig{App: config.AppConfig{EnableScheduledQueryStats: true}}, nil, &fleet.Features{EnableHostUsers: true, EnableSoftwareInventory: true}, nil)
 	qs = baseQueries
 	qs = append(qs, "users", "users_chrome", "software_macos", "software_linux", "software_windows", "software_vscode_extensions", "software_jetbrains_plugins", "software_adobe_plugins", "software_linux_fleetd_pacman", "software_linux_fleetd_nix",
 		"software_chrome", "software_python_packages", "software_python_packages_with_users_dir", "scheduled_query_stats", "software_macos_firefox", "software_macos_codesign", "software_macos_executable_sha256", "software_macos_homebrew_executable_sha256", "software_windows_last_opened_at", "software_deb_last_opened_at", "software_rpm_last_opened_at", "software_windows_acrobat_dc", "software_go_binaries", "software_windows_program_files_scan")
@@ -764,7 +764,7 @@ func TestGetDetailQueries(t *testing.T) {
 	sortedKeysCompare(t, queriesWithUsersAndSoftware, qs)
 
 	// AI tools inventory is premium only
-	queriesPremiumWithSoftware := GetDetailQueries(premiumCtx, config.FleetConfig{}, nil, &fleet.Features{EnableSoftwareInventory: true}, Integrations{}, nil)
+	queriesPremiumWithSoftware := GetDetailQueries(premiumCtx, config.FleetConfig{}, nil, &fleet.Features{EnableSoftwareInventory: true}, nil)
 	require.Contains(t, queriesPremiumWithSoftware, "software_ai_tools")
 	require.NotContains(t, queriesPremium, "software_ai_tools")
 	require.NotContains(t, queriesWithUsersAndSoftware, "software_ai_tools")
@@ -782,14 +782,14 @@ func TestGetDetailQueries(t *testing.T) {
 	ac := fleet.AppConfig{}
 	ac.MDM.EnabledAndConfigured = true
 	// windows mdm is disabled by default, windows mdm queries should not be present
-	gotQueries := GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, Integrations{}, nil)
+	gotQueries := GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, nil)
 	wantQueries := baseQueries
 	wantQueries = append(wantQueries, mdmQueriesBase...)
 	require.Len(t, gotQueries, len(wantQueries))
 	sortedKeysCompare(t, gotQueries, wantQueries)
 	// enable windows mdm, windows mdm queries should be present
 	ac.MDM.WindowsEnabledAndConfigured = true
-	gotQueries = GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, Integrations{}, nil)
+	gotQueries = GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, nil)
 	wantQueries = append(wantQueries, mdmQueriesWindows...)
 	require.Len(t, gotQueries, len(wantQueries))
 	sortedKeysCompare(t, gotQueries, wantQueries)
@@ -861,7 +861,7 @@ func TestGetDetailQueries(t *testing.T) {
 
 	for _, tt := range testCases {
 		t.Run(tt.name, func(t *testing.T) {
-			got := GetDetailQueries(t.Context(), config.FleetConfig{}, &tt.ac, nil, Integrations{}, nil)
+			got := GetDetailQueries(t.Context(), config.FleetConfig{}, &tt.ac, nil, nil)
 			for _, name := range tt.want {
 				_, ok := got[name]
 				require.True(t, ok)
@@ -892,7 +892,7 @@ func TestLUKSVerifyQueryFollowsEffectiveLinuxEscrowSetting(t *testing.T) {
 		{"the team setting overrides global off", globalOff, teamOn, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := GetDetailQueries(t.Context(), config.FleetConfig{}, tc.ac, nil, Integrations{}, tc.team)
+			got := GetDetailQueries(t.Context(), config.FleetConfig{}, tc.ac, nil, tc.team)
 			_, ok := got["luks_verify"]
 			require.Equal(t, tc.want, ok)
 		})
@@ -900,7 +900,7 @@ func TestLUKSVerifyQueryFollowsEffectiveLinuxEscrowSetting(t *testing.T) {
 }
 
 func TestDiskSpaceDarwinLegacyQueryExcludesGigsAll(t *testing.T) {
-	queries := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)
+	queries := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)
 
 	// disk_space_darwin_legacy targets darwin where the `disk_space`` table is
 	// unavailable. gigs_all_disk_space is only ingested for Linux hosts, so the
@@ -919,7 +919,7 @@ func TestDetailQueriesOSVersionUnixLike(t *testing.T) {
 	var initialHost fleet.Host
 	host := initialHost
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["os_version"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["os_version"].IngestFunc
 
 	assert.NoError(t, ingest(t.Context(), slog.New(slog.DiscardHandler), &host, nil))
 	assert.Equal(t, initialHost, host)
@@ -1041,7 +1041,7 @@ func TestDetailQueriesOSVersionWindows(t *testing.T) {
 	var initialHost fleet.Host
 	host := initialHost
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["os_version_windows"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["os_version_windows"].IngestFunc
 
 	assert.NoError(t, ingest(t.Context(), slog.New(slog.DiscardHandler), &host, nil))
 	assert.Equal(t, initialHost, host)
@@ -1096,7 +1096,7 @@ func TestDetailQueriesOSVersionChrome(t *testing.T) {
 	var initialHost fleet.Host
 	host := initialHost
 
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["os_version"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["os_version"].IngestFunc
 
 	assert.NoError(t, ingest(t.Context(), slog.New(slog.DiscardHandler), &host, nil))
 	assert.Equal(t, initialHost, host)
@@ -1124,7 +1124,7 @@ func TestDetailQueriesOSVersionChrome(t *testing.T) {
 }
 
 func TestDetailQueriesSystemInfoUUID(t *testing.T) {
-	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["system_info"].IngestFunc
+	ingest := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["system_info"].IngestFunc
 
 	const storedUUID = "5B1D3C1E-0A5A-4E0B-9E1B-1D2C3B4A5F6E"
 	cases := []struct {
@@ -1157,7 +1157,7 @@ func TestDetailQueriesSystemInfoUUID(t *testing.T) {
 }
 
 func TestDetailQueriesUptimeChrome(t *testing.T) {
-	query := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, Integrations{}, nil)["uptime"]
+	query := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["uptime"]
 	assert.Contains(t, query.Platforms, "chrome")
 
 	var logs bytes.Buffer
@@ -1525,6 +1525,9 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 	ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
 		return nil, &notFoundErrorForTest{}
 	}
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, &notFoundErrorForTest{}
+	}
 	cases := []struct {
 		name                 string
 		data                 []map[string]string
@@ -1779,6 +1782,50 @@ func TestDirectIngestChromeProfiles(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, ds.ReplaceHostDeviceMappingFuncInvoked)
+
+	t.Run("over the per-host limit", func(t *testing.T) {
+		var got []*fleet.HostDeviceMapping
+		ds.ReplaceHostDeviceMappingFunc = func(ctx context.Context, hostID uint, mapping []*fleet.HostDeviceMapping, source string) error {
+			got = mapping
+			return nil
+		}
+
+		// Every email is reported twice, so the limit must count distinct emails.
+		var rows []map[string]string
+		for i := range maxChromeProfileEmailsPerHost + 50 {
+			email := fmt.Sprintf("user%04d@example.com", i)
+			rows = append(rows, map[string]string{"email": email}, map[string]string{"email": email})
+		}
+		require.NoError(t, directIngestChromeProfiles(t.Context(), slog.New(slog.DiscardHandler), &host, ds, rows))
+
+		require.Len(t, got, maxChromeProfileEmailsPerHost)
+		for i, m := range got {
+			assert.Equal(t, fmt.Sprintf("user%04d@example.com", i), m.Email)
+			assert.Equal(t, host.ID, m.HostID)
+			assert.Equal(t, fleet.DeviceMappingGoogleChromeProfiles, m.Source)
+		}
+	})
+
+	t.Run("over the email length limit", func(t *testing.T) {
+		var got []*fleet.HostDeviceMapping
+		ds.ReplaceHostDeviceMappingFunc = func(ctx context.Context, hostID uint, mapping []*fleet.HostDeviceMapping, source string) error {
+			got = mapping
+			return nil
+		}
+
+		// The column limit is in characters, so a multi-byte email of exactly 255 characters fits.
+		maxLengthMultiByte := strings.Repeat("é", maxHostEmailLength-len("@example.com")) + "@example.com"
+		tooLong := strings.Repeat("a", maxHostEmailLength+1-len("@example.com")) + "@example.com"
+		require.NoError(t, directIngestChromeProfiles(t.Context(), slog.New(slog.DiscardHandler), &host, ds, []map[string]string{
+			{"email": tooLong},
+			{"email": "test@example.com"},
+			{"email": maxLengthMultiByte},
+		}))
+
+		require.Len(t, got, 2)
+		assert.Equal(t, "test@example.com", got[0].Email)
+		assert.Equal(t, maxLengthMultiByte, got[1].Email)
+	})
 }
 
 func TestDirectIngestBattery(t *testing.T) {
@@ -2009,6 +2056,26 @@ func TestDirectIngestOSUnixLike(t *testing.T) {
 				Version:       "20.04.2 LTS",
 				Arch:          "x86_64",
 				KernelVersion: "5.10.76-linuxkit",
+			},
+		},
+		{
+			data: []map[string]string{
+				{
+					"name":           "Zorin OS",
+					"version":        "18.1",
+					"major":          "18",
+					"minor":          "0",
+					"patch":          "0",
+					"build":          "",
+					"arch":           "x86_64",
+					"kernel_version": "6.14.0-37-generic",
+				},
+			},
+			expected: fleet.OperatingSystem{
+				Name:          "Zorin OS",
+				Version:       "18.1",
+				Arch:          "x86_64",
+				KernelVersion: "6.14.0-37-generic",
 			},
 		},
 		{
@@ -2908,6 +2975,110 @@ func TestDirectIngestDiskEncryptionLinux(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, ds.SetOrUpdateHostDisksEncryptionFuncInvoked)
+
+	// composefs (bootc): "/" is an overlay with no row, and the root filesystem is at /sysroot.
+	for _, tc := range []struct {
+		name     string
+		rows     []map[string]string
+		expected bool
+	}{
+		{
+			name: "composefs, encrypted /sysroot",
+			rows: []map[string]string{
+				{"path": "/sysroot", "encrypted": "1"},
+				{"path": "/var", "encrypted": "1"},
+				{"path": "/boot", "encrypted": "0"},
+			},
+			expected: true,
+		},
+		{
+			name:     "composefs, unencrypted /sysroot",
+			rows:     []map[string]string{{"path": "/sysroot", "encrypted": "0"}},
+			expected: false,
+		},
+		{
+			name: "an unencrypted / wins over /sysroot",
+			rows: []map[string]string{
+				{"path": "/", "encrypted": "0"},
+				{"path": "/sysroot", "encrypted": "1"},
+			},
+			expected: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			var got *bool
+			ds.SetOrUpdateHostDisksEncryptionFunc = func(ctx context.Context, id uint, encrypted bool, bitlockerProtectionStatus *int) error {
+				got = &encrypted
+				return nil
+			}
+			err := directIngestDiskEncryptionLinux(t.Context(), slog.New(slog.DiscardHandler), &host, ds, tc.rows)
+			require.NoError(t, err)
+			require.NotNil(t, got)
+			require.Equal(t, tc.expected, *got)
+		})
+	}
+}
+
+// TestDiskSpaceUnixRootFilesystem runs disk_space_unix against sqlite, which osquery embeds, to check
+// which mount it reports: "/", unless "/" is a composefs overlay and the root filesystem is at /sysroot.
+func TestDiskSpaceUnixRootFilesystem(t *testing.T) {
+	query := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, nil, nil)["disk_space_unix"].Query
+
+	type mount struct {
+		path, typ, device                   string
+		blocks, blocksAvailable, blocksSize int64
+	}
+	for _, tc := range []struct {
+		name          string
+		mounts        []mount
+		expectedTotal string
+	}{
+		{
+			name:          "ext4 /",
+			mounts:        []mount{{"/", "ext4", "/dev/sda2", 25_000_000, 10_000_000, 4096}},
+			expectedTotal: "102.4",
+		},
+		{
+			name: "composefs / with the root filesystem at /sysroot",
+			mounts: []mount{
+				{"/", "overlay", "composefs:abc", 2_500, 0, 4096},
+				{"/sysroot", "ext4", "/dev/mapper/root", 10_000_000, 8_000_000, 4096},
+			},
+			expectedTotal: "40.96",
+		},
+		{
+			name:          "overlay / with no /sysroot, as in a container",
+			mounts:        []mount{{"/", "overlay", "overlay", 25_000_000, 10_000_000, 4096}},
+			expectedTotal: "102.4",
+		},
+		{
+			name: "ext4 / wins over /sysroot",
+			mounts: []mount{
+				{"/", "ext4", "/dev/sda2", 25_000_000, 10_000_000, 4096},
+				{"/sysroot", "ext4", "/dev/sdb1", 10_000_000, 8_000_000, 4096},
+			},
+			expectedTotal: "102.4",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := sql.Open("sqlite3", ":memory:")
+			require.NoError(t, err)
+			defer db.Close()
+
+			_, err = db.Exec(`CREATE TABLE mounts (path TEXT, type TEXT, device TEXT, blocks INTEGER, blocks_available INTEGER, blocks_size INTEGER)`)
+			require.NoError(t, err)
+			for _, m := range tc.mounts {
+				_, err = db.Exec(`INSERT INTO mounts VALUES (?, ?, ?, ?, ?, ?)`, m.path, m.typ, m.device, m.blocks, m.blocksAvailable, m.blocksSize)
+				require.NoError(t, err)
+			}
+
+			var percentAvailable, gigsAvailable, gigsTotal string
+			var gigsAll sql.NullString
+			require.NoError(t, db.QueryRow(query).Scan(&percentAvailable, &gigsAvailable, &gigsTotal, &gigsAll))
+			require.Equal(t, tc.expectedTotal, gigsTotal)
+		})
+	}
 }
 
 func TestDirectIngestDiskEncryptionKeyDarwinSameKeyNewEnvelope(t *testing.T) {
@@ -3377,7 +3548,7 @@ func TestDirectIngestMDMDeviceIDWindows(t *testing.T) {
 
 	returnEnrollmentsUpdated := true
 	ds.MDMWindowsClearDeletedHostTeamFunc = func(ctx context.Context, mdmDeviceID string) error { return nil }
-	ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, hostUUID string, deviceID string) (bool, error) {
+	ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, _ uint, hostUUID string, deviceID string) (bool, error) {
 		require.NotEmpty(t, deviceID)
 		require.Equal(t, host.UUID, hostUUID)
 		return returnEnrollmentsUpdated, nil
@@ -4812,20 +4983,70 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
 			},
 			fileScanResults: []map[string]string{
-				{"path": `C:\Program Files\Windows Defender\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.25030.2", "file_version": "4.18.25030.2"},
 				{"path": `C:\Program Files\Adobe\DNG Converter\DNGConverter.exe`, "filename": "DNGConverter.exe", "product_version": "16.1", "file_version": "16.1.0.0"},
 			},
 			expected: []map[string]string{
 				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
 				{
-					"name": "MsMpEng.exe", "version": "4.18.25030.2", "source": "programs",
-					"vendor": "", "installed_path": `C:\Program Files\Windows Defender`,
+					"name": "DNGConverter.exe", "version": "16.1", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Adobe\DNG Converter`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name:        "Windows Defender row from the WinDefend service is appended",
+			mainResults: []map[string]string{},
+			fileScanResults: []map[string]string{
+				{"path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.26100.4", "file_version": "4.18.26100.4"},
+				{"path": `C:\Program Files\SomeApp\app.exe`, "filename": "app.exe", "product_version": "1.0", "file_version": "1.0.0.0"},
+			},
+			expected: []map[string]string{
+				{
+					"name": "MsMpEng.exe", "version": "4.18.26100.4", "source": "programs",
+					"vendor": "", "installed_path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0`,
 					"extension_id": "", "extension_for": "", "upgrade_code": "",
 					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
 				},
 				{
-					"name": "DNGConverter.exe", "version": "16.1", "source": "programs",
-					"vendor": "", "installed_path": `C:\Program Files\Adobe\DNG Converter`,
+					"name": "app.exe", "version": "1.0", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\SomeApp`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name: "Windows Defender row is kept when programs entries are installed elsewhere",
+			mainResults: []map[string]string{
+				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
+				{"name": "Windows Tool", "source": "programs", "installed_path": `C:\ProgramData\Microsoft\Windows`},
+			},
+			fileScanResults: []map[string]string{
+				{"path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.26100.4", "file_version": "4.18.26100.4"},
+			},
+			expected: []map[string]string{
+				{"name": "Git", "source": "programs", "installed_path": `C:\Program Files\Git\`},
+				{"name": "Windows Tool", "source": "programs", "installed_path": `C:\ProgramData\Microsoft\Windows`},
+				{
+					"name": "MsMpEng.exe", "version": "4.18.26100.4", "source": "programs",
+					"vendor": "", "installed_path": `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name:        "Windows Defender in-box copy is reported when the service still runs it",
+			mainResults: []map[string]string{},
+			fileScanResults: []map[string]string{
+				{"path": `C:\Program Files\Windows Defender\MsMpEng.exe`, "filename": "MsMpEng.exe", "product_version": "4.18.1909.6", "file_version": "4.18.1909.6"},
+			},
+			expected: []map[string]string{
+				{
+					"name": "MsMpEng.exe", "version": "4.18.1909.6", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Windows Defender`,
 					"extension_id": "", "extension_for": "", "upgrade_code": "",
 					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
 				},
@@ -4925,6 +5146,109 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 				{
 					"name": "app.exe", "version": "2.0", "source": "programs",
 					"vendor": "", "installed_path": `C:\Program Files\SomeVendor`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name: "exe matched by folder name when the program has no install_location",
+			mainResults: []map[string]string{
+				{"name": "7-Zip 26.06 (x64 edition)", "source": "programs", "installed_path": ""},
+				{"name": "Node.js", "source": "programs", "installed_path": ""},
+				{"name": "Git", "source": "programs", "installed_path": ""},
+			},
+			fileScanResults: []map[string]string{
+				{"path": `C:\Program Files\7-Zip\7z.exe`, "filename": "7z.exe", "product_version": "26.06", "file_version": "26.6.0.0"},
+				{"path": `C:\Program Files\7-Zip\7zFM.exe`, "filename": "7zFM.exe", "product_version": "26.06", "file_version": "26.6.0.0"},
+				{"path": `C:\Program Files\nodejs\node.exe`, "filename": "node.exe", "product_version": "26.13.0", "file_version": "26.13.0.0"},
+				{"path": `C:\Program Files\Git\cmd\git.exe`, "filename": "git.exe", "product_version": "2.43.0", "file_version": "2.43.0"},
+			},
+			expected: []map[string]string{
+				{"name": "7-Zip 26.06 (x64 edition)", "source": "programs", "installed_path": ""},
+				{"name": "Node.js", "source": "programs", "installed_path": ""},
+				{"name": "Git", "source": "programs", "installed_path": ""},
+			},
+		},
+		{
+			name: "folder name must match the whole program name",
+			mainResults: []map[string]string{
+				{"name": "Adobe Acrobat (64-bit)", "source": "programs", "installed_path": ""},
+			},
+			fileScanResults: []map[string]string{
+				{"path": `C:\Program Files\Adobe\DNG Converter\DNGConverter.exe`, "filename": "DNGConverter.exe", "product_version": "16.1", "file_version": "16.1.0.0"},
+			},
+			expected: []map[string]string{
+				{"name": "Adobe Acrobat (64-bit)", "source": "programs", "installed_path": ""},
+				{
+					"name": "DNGConverter.exe", "version": "16.1", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Adobe\DNG Converter`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name: "only trailing versions, years and parenthesized parts are trimmed from program names",
+			mainResults: []map[string]string{
+				{"name": "7-Zip-26.06", "source": "programs", "installed_path": ""},
+				{"name": "Autodesk 3ds Max 2026", "source": "programs", "installed_path": ""},
+				{"name": "Microsoft 365 Apps for enterprise - en-us", "source": "programs", "installed_path": ""},
+				{"name": "Acme (CAD) Suite", "source": "programs", "installed_path": ""},
+			},
+			fileScanResults: []map[string]string{
+				{"path": `C:\Program Files\Acme Suite\viewer.exe`, "filename": "viewer.exe", "product_version": "3.0", "file_version": "3.0.0.0"},
+				{"path": `C:\Program Files\7-Zip\7z.exe`, "filename": "7z.exe", "product_version": "26.06", "file_version": "26.6.0.0"},
+				{"path": `C:\Program Files\Autodesk\AutoCAD 2026\acad.exe`, "filename": "acad.exe", "product_version": "25.1", "file_version": "25.1.0.0"},
+				{"path": `C:\Program Files\Microsoft\Tool\tool.exe`, "filename": "tool.exe", "product_version": "1.0", "file_version": "1.0"},
+			},
+			expected: []map[string]string{
+				{"name": "7-Zip-26.06", "source": "programs", "installed_path": ""},
+				{"name": "Autodesk 3ds Max 2026", "source": "programs", "installed_path": ""},
+				{"name": "Microsoft 365 Apps for enterprise - en-us", "source": "programs", "installed_path": ""},
+				{"name": "Acme (CAD) Suite", "source": "programs", "installed_path": ""},
+				{
+					"name": "viewer.exe", "version": "3.0", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Acme Suite`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+				{
+					"name": "acad.exe", "version": "25.1", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Autodesk\AutoCAD 2026`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+				{
+					"name": "tool.exe", "version": "1.0", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Microsoft\Tool`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+			},
+		},
+		{
+			name:        "Windows component folders and uninstallers are skipped",
+			mainResults: []map[string]string{},
+			fileScanResults: []map[string]string{
+				{"path": `C:\Program Files\Internet Explorer\iexplore.exe`, "filename": "iexplore.exe", "product_version": "11.0.26100.1", "file_version": "11.0.26100.1"},
+				{"path": `C:\Program Files\Windows Media Player\wmplayer.exe`, "filename": "wmplayer.exe", "product_version": "12.0.26100.1", "file_version": "12.0.26100.1"},
+				{"path": `C:\Program Files\Common Files\microsoft shared\helper.exe`, "filename": "helper.exe", "product_version": "1.0", "file_version": "1.0"},
+				{"path": `C:\Program Files\Common Files\Acme\updater.exe`, "filename": "updater.exe", "product_version": "3.1", "file_version": "3.1"},
+				{"path": `C:\Program Files\Windows Mail Sync\sync.exe`, "filename": "sync.exe", "product_version": "2.0", "file_version": "2.0"},
+				{"path": `C:\Program Files\SomeApp\unins000.exe`, "filename": "unins000.exe", "product_version": "1.0", "file_version": "1.0"},
+				{"path": `C:\Program Files\SomeApp\Uninstall.exe`, "filename": "Uninstall.exe", "product_version": "1.0", "file_version": "1.0"},
+			},
+			expected: []map[string]string{
+				{
+					"name": "updater.exe", "version": "3.1", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Common Files\Acme`,
+					"extension_id": "", "extension_for": "", "upgrade_code": "",
+					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+				},
+				{
+					"name": "sync.exe", "version": "2.0", "source": "programs",
+					"vendor": "", "installed_path": `C:\Program Files\Windows Mail Sync`,
 					"extension_id": "", "extension_for": "", "upgrade_code": "",
 					"release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
 				},
@@ -5673,7 +5997,7 @@ func (e *notFoundErrorForTest) IsNotFound() bool { return true }
 func newLinkWindowsHostMDMEnrollmentStore(device *fleet.MDMWindowsEnrolledDevice) *mock.Store {
 	ds := new(mock.Store)
 	ds.MDMWindowsClearDeletedHostTeamFunc = func(ctx context.Context, mdmDeviceID string) error { return nil }
-	ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, hostUUID, mdmDeviceID string) (bool, error) {
+	ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, _ uint, hostUUID, mdmDeviceID string) (bool, error) {
 		return true, nil
 	}
 	ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFunc = func(ctx context.Context, mdmDeviceID string) (*fleet.MDMWindowsEnrolledDevice, error) {
@@ -5761,6 +6085,22 @@ func TestLinkWindowsHostMDMEnrollmentDeletedHostReturns(t *testing.T) {
 	}
 }
 
+// A host sharing its UUID with the owner of the UUID's Windows MDM state links nothing, and callers can tell it from no change.
+func TestLinkWindowsHostMDMEnrollmentUUIDOwnedByOtherHost(t *testing.T) {
+	t.Parallel()
+
+	ds := newLinkWindowsHostMDMEnrollmentStore(&fleet.MDMWindowsEnrolledDevice{MDMEnrollUserID: "user@example.com"})
+	ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, _ uint, hostUUID, mdmDeviceID string) (bool, error) {
+		return false, &fleet.WindowsMDMUUIDOwnedByOtherHostError{HostUUID: hostUUID, OwnerHostID: 2}
+	}
+
+	linked, err := LinkWindowsHostMDMEnrollment(t.Context(), slog.New(slog.DiscardHandler), ds, 1, "host-uuid", "device-1", true)
+	require.True(t, IsWindowsMDMLinkRefused(err), "got %v", err)
+	require.False(t, linked)
+	require.False(t, ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFuncInvoked)
+	require.False(t, IsWindowsMDMLinkRefused(nil))
+}
+
 func TestLinkWindowsHostMDMEnrollmentReleasesUnusedInstallSecret(t *testing.T) {
 	t.Parallel()
 
@@ -5778,7 +6118,7 @@ func TestLinkWindowsHostMDMEnrollmentReleasesUnusedInstallSecret(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ds := newLinkWindowsHostMDMEnrollmentStore(&fleet.MDMWindowsEnrolledDevice{ID: 7, MDMEnrollUserID: tc.enrollUser})
-			ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, hostUUID, mdmDeviceID string) (bool, error) {
+			ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, _ uint, hostUUID, mdmDeviceID string) (bool, error) {
 				return !tc.alreadyLinked, nil
 			}
 			ds.DeleteUnusedWindowsMDMOneTimeEnrollSecretsFunc = func(ctx context.Context, enrollmentID uint) error {
@@ -5860,6 +6200,73 @@ func TestDirectIngestMDMWindowsKeepsAutopilotMarker(t *testing.T) {
 
 	assert.True(t, gotEnrolled)
 	assert.True(t, gotAutomatic, "an Autopilot host that re-enrolls out of OOBE must still read as automatic")
+}
+
+func TestDirectIngestMDMWindowsZeroTouchIsAutomatic(t *testing.T) {
+	t.Parallel()
+
+	fleetRow := map[string]string{
+		"discovery_service_url": "https://example.com/api/mdm/microsoft/discovery",
+		"provider_id":           fleet.WellKnownMDMFleet,
+		"installation_type":     "Client",
+	}
+	otherMDMRow := map[string]string{
+		"discovery_service_url": "https://other-mdm.example.com/discovery",
+		"provider_id":           "Some_ID",
+		"installation_type":     "Client",
+	}
+	cases := []struct {
+		name          string
+		row           map[string]string
+		zeroTouch     *fleet.WindowsZeroTouchHost
+		wantAutomatic bool
+	}{
+		{name: "held for its sign-in", row: fleetRow, zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchAwaitingSignIn},
+			wantAutomatic: true},
+		{name: "set up", row: fleetRow, zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchCompleted}, wantAutomatic: true},
+		{name: "not zero-touch", row: fleetRow},
+		{name: "zero-touch host enrolled in another MDM", row: otherMDMRow,
+			zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchCompleted}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
+				return nil, &notFoundErrorForTest{}
+			}
+			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				if c.zeroTouch == nil {
+					return nil, &notFoundErrorForTest{}
+				}
+				return c.zeroTouch, nil
+			}
+			var gotEnrolled, gotAutomatic bool
+			ds.SetOrUpdateMDMDataFunc = func(ctx context.Context, hostID uint, isServer, enrolled bool, serverURL string,
+				installedFromDep bool, name string, fleetEnrollmentRef string, personalType fleet.PersonalEnrollmentType,
+			) error {
+				gotEnrolled, gotAutomatic = enrolled, installedFromDep
+				return nil
+			}
+
+			host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "windows"}
+			require.NoError(t, directIngestMDMWindows(t.Context(), slog.New(slog.DiscardHandler), host, ds, []map[string]string{c.row}))
+			assert.True(t, gotEnrolled)
+			assert.Equal(t, c.wantAutomatic, gotAutomatic)
+		})
+	}
+
+	t.Run("a failed lookup fails the ingestion", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
+			return nil, &notFoundErrorForTest{}
+		}
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, errors.New("database is down")
+		}
+		host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "windows"}
+		require.Error(t, directIngestMDMWindows(t.Context(), slog.New(slog.DiscardHandler), host, ds, []map[string]string{fleetRow}))
+		require.False(t, ds.SetOrUpdateMDMDataFuncInvoked, "a wrong label must not be written")
+	})
 }
 
 // The Windows enrollment default fleet is assigned only to hosts created at or after their enrollment row.
@@ -6700,4 +7107,116 @@ func TestLuksVerifyQuerySelectsRootLUKSDevice(t *testing.T) {
 			require.Equal(t, []string{"salt-for-" + tc.want}, got)
 		})
 	}
+}
+
+// TestSoftwareWindowsApplicationID runs the Windows software query against sqlite, which osquery embeds.
+func TestSoftwareWindowsApplicationID(t *testing.T) {
+	newDB := func(t *testing.T, programsColumns string) *sql.DB {
+		db, err := sql.Open("sqlite3", ":memory:")
+		require.NoError(t, err)
+		t.Cleanup(func() { db.Close() })
+		for _, stmt := range []string{
+			`CREATE TABLE users (uid INTEGER, gid INTEGER, uuid TEXT, username TEXT, type TEXT, shell TEXT, directory TEXT)`,
+			`CREATE TABLE "groups" (gid INTEGER, groupname TEXT)`,
+			`CREATE TABLE programs (` + programsColumns + `)`,
+			`CREATE TABLE ie_extensions (name TEXT, version TEXT, path TEXT)`,
+			`CREATE TABLE chrome_extensions (uid INTEGER, name TEXT, version TEXT, identifier TEXT, browser_type TEXT, path TEXT)`,
+			`CREATE TABLE firefox_addons (uid INTEGER, name TEXT, version TEXT, identifier TEXT, path TEXT)`,
+			`CREATE TABLE chocolatey_packages (name TEXT, version TEXT, path TEXT)`,
+			`INSERT INTO users VALUES (1001, 1001, 'u1', 'alice', 'local', 'C:\Windows\system32\cmd.exe', 'C:\Users\alice')`,
+			`INSERT INTO chrome_extensions VALUES (1001, 'uBlock', '1.0', 'cjpalhdlnbpafiamejdnhcphjbkeiagm', 'chrome', 'C:\ext')`,
+		} {
+			_, err = db.Exec(stmt)
+			require.NoError(t, err, stmt)
+		}
+		return db
+	}
+
+	t.Run("osquery 5.17.0 programs columns", func(t *testing.T) {
+		db := newDB(t, `name TEXT, version TEXT, install_location TEXT, install_source TEXT, language TEXT, publisher TEXT,
+			uninstall_string TEXT, install_date TEXT, identifying_number TEXT, package_family_name TEXT, upgrade_code TEXT`)
+		_, err := db.Exec(`INSERT INTO programs (name, version, publisher, install_location, package_family_name, upgrade_code) VALUES
+			('Codex', '1.0.0.0', 'OpenAI', 'C:\Program Files\WindowsApps\OpenAI.Codex', 'OpenAI.Codex_2p2nqsd0c76g0', ''),
+			('7-Zip', '24.09', 'Igor Pavlov', 'C:\Program Files\7-Zip', '', '{23170F69-40C1-2702-0000-000004000000}')`)
+		require.NoError(t, err)
+
+		rows, err := db.Query(softwareWindows.Query)
+		require.NoError(t, err)
+		defer rows.Close()
+		cols, err := rows.Columns()
+		require.NoError(t, err)
+		require.Equal(t, "application_id", cols[len(cols)-1])
+
+		got := map[string][2]string{}
+		for rows.Next() {
+			var name, version, extensionID, extensionFor, source, vendor, installedPath, upgradeCode, applicationID string
+			require.NoError(t, rows.Scan(&name, &version, &extensionID, &extensionFor, &source, &vendor, &installedPath, &upgradeCode, &applicationID))
+			got[name] = [2]string{source, applicationID}
+		}
+		require.NoError(t, rows.Err())
+		require.Equal(t, map[string][2]string{
+			"Codex":  {"programs", "OpenAI.Codex_2p2nqsd0c76g0"},
+			"7-Zip":  {"programs", ""},
+			"uBlock": {"chrome_extensions", ""},
+		}, got)
+	})
+
+	t.Run("osquery 5.16.0 programs columns fail", func(t *testing.T) {
+		db := newDB(t, `name TEXT, version TEXT, install_location TEXT, install_source TEXT, language TEXT, publisher TEXT,
+			uninstall_string TEXT, install_date TEXT, identifying_number TEXT`)
+		_, err := db.Exec(softwareWindows.Query)
+		require.ErrorContains(t, err, "no such column")
+	})
+
+	t.Run("Fleet Free includes the query", func(t *testing.T) {
+		queries := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, &fleet.Features{EnableSoftwareInventory: true}, nil)
+		require.Contains(t, queries, "software_windows")
+		require.Equal(t, softwareWindows.Query, queries["software_windows"].Query)
+		require.Contains(t, queries["software_windows"].Query, "package_family_name AS application_id")
+	})
+}
+
+func TestDirectIngestSoftwareWindowsApplicationID(t *testing.T) {
+	ds := new(mock.Store)
+	host := &fleet.Host{ID: 1, Platform: "windows"}
+	var ingested []fleet.Software
+	ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
+		ingested = software
+		return nil, nil
+	}
+	ds.UpdateHostSoftwareInstalledPathsFunc = func(ctx context.Context, hostID uint, sPaths map[string]fleet.ExecutableHashes, result *fleet.UpdateHostSoftwareDBResult) error {
+		return nil
+	}
+
+	row := func(name, source, applicationID, upgradeCode string) map[string]string {
+		return map[string]string{
+			"name": name, "version": "1.0", "source": source, "vendor": "", "installed_path": "",
+			"extension_id": "", "extension_for": "", "upgrade_code": upgradeCode, "application_id": applicationID,
+		}
+	}
+	rows := []map[string]string{
+		row("Codex", "programs", "OpenAI.Codex_2p2nqsd0c76g0", ""),
+		row("Codex smart quote", "programs", "OpenAI.Codex\u2019_2p2nqsd0c76g0", ""),
+		row("Wildcard", "programs", "Microsoft.*_8wekyb3d8bbwe", ""),
+		row("Empty", "programs", "", ""),
+		row("Extension", "chrome_extensions", "OpenAI.Codex_2p2nqsd0c76g0", ""),
+		row("7-Zip", "programs", "", "{23170F69-40C1-2702-0000-000004000000}"),
+	}
+	rows[4]["extension_id"] = "cjpalhdlnbpafiamejdnhcphjbkeiagm"
+	rows[4]["extension_for"] = "chrome"
+
+	require.NoError(t, directIngestSoftware(t.Context(), slog.New(slog.DiscardHandler), host, ds, rows))
+	require.Len(t, ingested, len(rows))
+	byName := map[string]fleet.Software{}
+	for _, s := range ingested {
+		byName[s.Name] = s
+	}
+	require.Equal(t, new("OpenAI.Codex_2p2nqsd0c76g0"), byName["Codex"].ApplicationID)
+	for _, name := range []string{"Codex smart quote", "Wildcard", "Empty", "Extension", "7-Zip"} {
+		require.Nil(t, byName[name].ApplicationID, name)
+	}
+
+	want, err := fleet.SoftwareFromOsqueryRow("7-Zip", "1.0", "programs", "", "", "", "", "", "", "", "", "{23170F69-40C1-2702-0000-000004000000}", "")
+	require.NoError(t, err)
+	require.Equal(t, *want, byName["7-Zip"])
 }

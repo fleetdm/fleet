@@ -298,6 +298,85 @@ describe("Device User Page", () => {
 
       expect(screen.queryByText(REGULAR_DUP_MATCHER)).toBeNull();
     });
+    it.each([
+      [{ setup_only: "1" }, true],
+      [{ setup_only: "1", sign_in_screen: "1" }, false],
+    ])(
+      "shows the info button on a Windows setup page with query %o: %s",
+      async (query, showsInfo) => {
+        const host = createMockHost() as IHostDevice;
+        host.platform = "windows";
+
+        await setupTest(
+          { host },
+          {
+            setup_experience_results: {
+              software: [
+                {
+                  name: "step 1.msi",
+                  status: "pending",
+                  type: "software_installer",
+                },
+              ],
+              scripts: [],
+            },
+          },
+          { query }
+        );
+        await waitFor(() => {
+          expect(
+            screen.getByText(SETTING_UP_YOUR_DEVICE_MATCHER)
+          ).toBeInTheDocument();
+        });
+
+        expect(!!screen.queryByRole("button", { name: /Info/ })).toBe(
+          showsInfo
+        );
+      }
+    );
+    it("shows no links on the sign-in screen's setup page, even in a narrow window", async () => {
+      const originalMatchMedia = window.matchMedia;
+      window.matchMedia = jest.fn().mockImplementation((query) => ({
+        matches: true,
+        media: query,
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+        addListener: jest.fn(),
+        removeListener: jest.fn(),
+        onchange: null,
+        dispatchEvent: jest.fn(),
+      })) as typeof window.matchMedia;
+      try {
+        const host = createMockHost() as IHostDevice;
+        host.platform = "windows";
+
+        await setupTest(
+          { host },
+          {
+            setup_experience_results: {
+              software: [
+                {
+                  name: "step 1.msi",
+                  status: "pending",
+                  type: "software_installer",
+                },
+              ],
+              scripts: [],
+            },
+          },
+          { query: { setup_only: "1", sign_in_screen: "1" } }
+        );
+        await waitFor(() => {
+          expect(
+            screen.getByText(SETTING_UP_YOUR_DEVICE_MATCHER)
+          ).toBeInTheDocument();
+        });
+
+        expect(screen.queryAllByRole("link")).toHaveLength(0);
+      } finally {
+        window.matchMedia = originalMatchMedia;
+      }
+    });
     it("renders the regular setup experience page if some software failed and macos_require_all_software is not true", async () => {
       const host = createMockHost() as IHostDevice;
       host.platform = "darwin";
@@ -1688,12 +1767,11 @@ describe("Device User Page - Google conditional access sign-in", () => {
 
       const { container } = renderPage(platform);
 
-      expect(
-        await screen.findByText("Redirecting to Google sign-in...")
-      ).toBeInTheDocument();
       await waitFor(() =>
         expect(replaceLocation).toHaveBeenCalledWith(SIGN_IN_URL)
       );
+      expect(await screen.findByTestId("spinner")).toBeInTheDocument();
+      expect(screen.queryByText(/Redirecting to Google sign-in/)).toBeNull();
       expect(container.querySelector(".device-user-mobile")).toBeNull();
     }
   );
@@ -1705,7 +1783,6 @@ describe("Device User Page - Google conditional access sign-in", () => {
     const { container } = renderPage("ios");
 
     await expectSelfService(container);
-    expect(screen.queryByText("Redirecting to Google sign-in...")).toBeNull();
     expect(replaceLocation).not.toHaveBeenCalled();
   });
 
@@ -1730,7 +1807,6 @@ describe("Device User Page - Google conditional access sign-in", () => {
     });
 
     await expectSelfService(container);
-    expect(screen.queryByText("Redirecting to Google sign-in...")).toBeNull();
     expect(replaceLocation).toHaveBeenCalledTimes(1);
     // Each start mints a token and counts an attempt.
     expect(signInStarted).toHaveBeenCalledTimes(1);
@@ -1761,7 +1837,6 @@ describe("Device User Page - Google conditional access sign-in", () => {
     const { container } = renderPage("ios", false);
 
     await expectSelfService(container);
-    expect(screen.queryByText("Redirecting to Google sign-in...")).toBeNull();
     expect(statusCalled).not.toHaveBeenCalled();
     expect(replaceLocation).not.toHaveBeenCalled();
   });

@@ -1,6 +1,5 @@
 # Enable Okta Verify on Windows using a SCEP configuration profile
 
-## Introduction
 
 This guide explains how to enable Okta Verify on Windows using a SCEP client certificate delivered by the Windows ClientCertificateInstall CSP. Fleet supports Exec commands in configuration profiles, allowing you to deploy the SCEP configuration and trigger enrollment in a single profile.
 
@@ -78,7 +77,7 @@ Create these secrets in Fleet (**Controls** > **Variables**) or via GitOps:
 ### 2. Deploy the profile
 
 1. Download the profile XML (link above)
-2. Navigate to **Controls** > **OS settings** > **Custom settings** in Fleet
+2. Navigate to **Controls** > **OS settings** > **Configuration profiles** in Fleet, and select **Add profile** (then **Create manually**, if the AI profile builder opens)
 3. Upload the XML file (no editing required)
 
 Fleet automatically replaces `$FLEET_SECRET_OKTA_SCEP_URL`, `$FLEET_SECRET_OKTA_SCEP_CHALLENGE`, and `$FLEET_SECRET_OKTA_CA_THUMBPRINT` when deploying. The certificate ID is automatically managed by Fleet using `$FLEET_VAR_SCEP_WINDOWS_CERTIFICATE_ID`.

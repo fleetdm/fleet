@@ -20,6 +20,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/rawjson"
 	"github.com/fleetdm/fleet/v4/pkg/secure"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/ghodss/yaml"
 	kithttp "github.com/go-kit/kit/transport/http"
@@ -317,7 +318,7 @@ func getTeamSoftwareSpec(client *service.Client, teamID uint) (*fleet.SoftwareSp
 	// experience tables, exposed via the setup experience endpoint.
 	setupSoftwareByTitleID := make(map[uint]struct{})
 	setupAppsByName := make(map[string]struct{})
-	setupSoftware, err := client.GetSetupExperienceSoftware("macos,windows,linux,ios,ipados,android", teamID)
+	setupSoftware, err := client.GetSetupExperienceSoftware("macos,windows,linux,ios,ipados,tvos,android", teamID)
 	if err != nil {
 		return nil, fmt.Errorf("could not get setup experience software for fleet %d: %w", teamID, err)
 	}
@@ -762,7 +763,7 @@ func getLabelsCommand() *cli.Command {
 			debugFlag(),
 			&cli.UintFlag{
 				Name:  fleetFlagName,
-				Usage: "Return labels specific to this fleet ID; default global labels only when viewing multiple labels",
+				Usage: "Return labels specific to this fleet ID; default global labels only when viewing multiple labels. With a label name, look the name up among the global labels and this fleet's labels",
 				Value: 0,
 			},
 		},
@@ -810,13 +811,16 @@ func getLabelsCommand() *cli.Command {
 				printTable(c, columns, data)
 
 				return nil
-			} else if c.Uint(fleetFlagName) != 0 {
-				return errors.New("cannot provide both a fleet ID and a label name")
 			}
 
 			// Label name was specified
-			label, err := client.GetLabel(name)
+			fleetID := ptr.UintOrNilIfZero(c.Uint(fleetFlagName))
+			label, err := client.GetLabel(name, fleetID)
 			if err != nil {
+				var sce kithttp.StatusCoder
+				if fleetID == nil && errors.As(err, &sce) && sce.StatusCode() == http.StatusConflict {
+					return fmt.Errorf("To get one fleet's label, run `fleetctl get label --%s <fleet ID> %q`: %w", fleetFlagName, name, err)
+				}
 				return err
 			}
 
@@ -1574,6 +1578,7 @@ func runGetMDMAB(c *cli.Context) error {
 			{"macOS fleet:", fleetName(token.MacOSTeam)},
 			{"iOS fleet:", fleetName(token.IOSTeam)},
 			{"iPadOS fleet:", fleetName(token.IPadOSTeam)},
+			{"tvOS fleet:", fleetName(token.TvOSTeam)},
 			{"BYOD fleet:", fleetName(token.BYODTeam)},
 		})
 

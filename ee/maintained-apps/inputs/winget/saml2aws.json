@@ -1,0 +1,10 @@
+{
+  "name": "saml2aws",
+  "slug": "saml2aws/windows",
+  "package_identifier": "Versent.saml2aws",
+  "unique_identifier": "saml2aws",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Security"]
+}

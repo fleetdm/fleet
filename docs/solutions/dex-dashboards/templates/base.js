@@ -29,24 +29,37 @@ function mount(id, ...kids) {
   return el;
 }
 
-// On a big fleet the page's data is split into part files next to the page.
-// build.py wraps the page script in dexReady() only then, so it draws after they load.
+// A data file is gzip-compressed JSON, base64-encoded so the artifact serves it as text.
+async function dexDecode(text) {
+  const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(text) : Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  const json = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return JSON.parse(await new Response(json).text());
+}
+async function dexFetch(path) {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(`${path} returned ${r.status}`);
+  return dexDecode((await r.text()).trim());
+}
+
+// A dashboard's data lives in files under data/, which build.py lists in __parts__; a
+// large overview keeps its data in the page, compressed, as __gz__. build.py wraps the
+// page script in dexReady() so it draws after they load.
 function dexReady(draw) {
   const parts = DATA.__parts__ || [];
+  const inline = DATA.__gz__ ? [dexDecode(DATA.__gz__).then((value) => ({ merge: "head", value }))] : [];
   const wrap = document.querySelector(".wrap");
-  const note = h("p", { class: "hint", role: "status" }, `Loading ${parts.length} data files…`);
+  const note = h("p", { class: "hint", role: "status" }, "Loading data…");
   wrap.prepend(note);
-  Promise.all(parts.map((p) => fetch(p).then((r) => {
-    if (!r.ok) throw new Error(`${p} returned ${r.status}`);
-    return r.json();
-  }))).then((loaded) => {
+  Promise.all([...inline, ...parts.map(dexFetch)]).then((loaded) => {
     for (const part of loaded) {
       const { key, merge, value } = part;
-      if (merge === "list") DATA[key] = (DATA[key] || []).concat(value);
+      if (merge === "head") Object.assign(DATA, value);
+      else if (merge === "list") DATA[key] = (DATA[key] || []).concat(value);
       else if (merge === "dict") DATA[key] = Object.assign(DATA[key] || {}, value);
       else DATA[key] = value;
     }
     delete DATA.__parts__;
+    delete DATA.__gz__;
     note.remove();
     draw();
   }).catch((e) => {
@@ -103,26 +116,42 @@ function hostLink(id, name) {
   return h("a", { href: hostUrl(id), target: "_blank", rel: "noopener", class: "cell-main", onclick: (e) => e.stopPropagation() }, name);
 }
 
-// Artifact links are full claude.ai URLs. Each artifact runs in its own frame, so _top
-// replaces the whole tab instead of loading claude.ai inside the frame, which it refuses.
+// Links between dashboards are relative. A full claude.ai URL opens with _top, because
+// claude.ai refuses to load inside an artifact's frame.
 function pageLink(href, attrs, ...kids) {
   return h("a", { href, ...(/^https?:/i.test(href || "") ? { target: "_top" } : {}), ...attrs }, ...kids);
 }
-const NAV = [["overview", "Overview"], ["ai", "AI governance"], ["connectivity", "Connectivity"], ["lifecycle", "Hardware lifecycle"],
-  ["patch", "Patch velocity"], ["software", "Software usage"], ["sustainability", "Sustainability"], ["policies", "Policies"], ["analytics", "Analytics"]];
+// [page, tab label, page title when the label is shorter]. Short labels keep all ten tabs on one row from about 900px.
+// Same order as the overview's cards.
+const NAV = [["overview", "Overview"], ["ai", "AI", "AI governance"], ["connectivity", "Connectivity"],
+  ["lifecycle", "Hardware", "Hardware lifecycle"], ["patch", "Patching", "Patch velocity"], ["software", "Software", "Software usage"],
+  ["sustainability", "Sustainability"], ["experience", "Experience", "Experience score"], ["policies", "Policies"], ["analytics", "Analytics"]];
 function dashNav() {
   const links = DATA.links || {};
   const items = NAV.filter(([p]) => p === DATA.page || links[p]);
   if (items.length < 2) return null;
   // data-text reserves the bold width, so the current tab doesn't shift its neighbors.
-  const nav = h("nav", { class: "dash-nav", "aria-label": "DEX dashboards" }, items.map(([p, label]) => (p === DATA.page
-    ? h("a", { "aria-current": "page", "data-text": label }, label)
-    : pageLink(links[p], { "data-text": label }, label))));
-  requestAnimationFrame(() => {
+  const nav = h("nav", { class: "dash-nav", "aria-label": "Dashboards" }, items.map(([p, label, title]) => {
+    const attrs = { "data-text": label, title };
+    return p === DATA.page ? h("a", { "aria-current": "page", ...attrs }, label) : pageLink(links[p], attrs, label);
+  }));
+  // A row that doesn't fit slides sideways; the arrows are for mice, so keyboard and screen readers skip them.
+  const arrow = (dir) => h("button", {
+    type: "button", class: `nav-arrow ${dir}`, tabindex: "-1", "aria-hidden": "true",
+    onclick: () => nav.scrollBy({ left: (dir === "l" ? -0.7 : 0.7) * nav.clientWidth, behavior: "smooth" }),
+  }, h("span", {}, svg("svg", { viewBox: "0 0 16 16" }, svg("path", { d: dir === "l" ? "M10 3 5 8l5 5" : "M6 3l5 5-5 5" }))));
+  const wrap = h("div", { class: "dash-nav-wrap" }, nav, arrow("l"), arrow("r"));
+  const edges = () => {
+    wrap.classList.toggle("more-l", nav.scrollLeft > 2);
+    wrap.classList.toggle("more-r", nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 2);
+  };
+  nav.addEventListener("scroll", edges, { passive: true });
+  new ResizeObserver(() => {
     const cur = nav.querySelector("[aria-current]");
-    if (cur && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft - nav.offsetLeft - 16;
-  });
-  return nav;
+    if (cur && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
+    edges();
+  }).observe(nav);
+  return wrap;
 }
 
 // Fleet and platform filters, remembered per viewer.
@@ -242,6 +271,22 @@ function renderTop(fleets, onChange, counts = {}, unsupported = {}) {
       h("span", {}, `Updated ${fmt.date(DATA.generated_at)}, ${DATA.generated_at.slice(11, 16)} UTC · `, h("a", { href: DATA.fleet_url, target: "_blank", rel: "noopener" }, host))));
 }
 const inPlatform = (p) => !PLATFORM || p === PLATFORM;
+
+// Every page shares one artifact database, which holds at most 25,000 documents. A change
+// log adds one per saved change, so keep only its newest entries. logNote() says so on the page.
+const LOG_KEEP = 500;
+const LOG_SHOWN = 30;
+const logNote = () => h("p", { class: "cell-sub" }, `Shows the newest ${LOG_SHOWN} changes. The change log keeps the newest ${fmt.n(LOG_KEEP)}.`);
+async function addLogEntry(db, name, entry) {
+  // Its own ID, so trimming by "at" never deletes the entry just saved, even when
+  // other editors' clocks ran ahead of this one.
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  await db.doc(`${name}/${id}`).set(entry);
+  try {
+    const snap = await db.collection(name).orderBy("at", "desc").limit(LOG_KEEP + 50).get();
+    for (const d of snap.docs.slice(LOG_KEEP)) if (d.id !== id) await db.doc(`${name}/${d.id}`).delete();
+  } catch { /* trimming is best effort; the next save tries again */ }
+}
 
 // Light, dark, or the viewer's system setting. "System" leaves the theme to
 // the viewer's own setting and prefers-color-scheme. The viewer owns
@@ -454,14 +499,24 @@ function renderTrend(fields, panels) {
     p.note ? h("p", { class: "panel-note" }, p.note) : null)));
 }
 
-// One row per item; each row is a track of colored segments.
+// One row per item; each row is a track of colored segments. An item with onclick is a
+// toggle button, pressed when item.pressed is true.
 function barRows(items, max) {
   const top = max || Math.max(1, ...items.map((it) => it.segs.reduce((a, s) => a + s.value, 0)));
   return h("div", { class: "bars" }, items.map((it) => {
     const total = it.segs.reduce((a, s) => a + s.value, 0);
+    const segs = it.segs.filter((s) => s.value > 0);
+    // Widths leave room for the 2px gaps, so a full bar fills its track exactly.
+    const gaps = Math.max(0, segs.length - 1) * 2;
     const track = h("div", { class: "track", role: "img", "aria-label": `${it.label}: ${it.valueText ?? total}` },
-      it.segs.filter((s) => s.value > 0).map((s) => tip(h("div", { class: "seg", style: `width:${(100 * s.value) / top}%;background:${s.color}` }), s.tip)));
-    return h("div", { class: "bar-row" },
+      segs.map((s) => tip(h("div", { class: "seg", style: `width:calc((100% - ${gaps}px) * ${s.value / top});background:${s.color}` }), s.tip)));
+    const press = it.onclick ? (e) => {
+      if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      it.onclick();
+    } : null;
+    return h("div", { class: it.onclick ? "bar-row click" : "bar-row",
+      ...(press ? { role: "button", tabindex: "0", "aria-pressed": it.pressed ? "true" : "false", onclick: press, onkeydown: press } : {}) },
       h("span", { class: "lbl", title: it.label }, it.label), track, h("span", { class: "val" }, it.valueText ?? fmt.n(total)));
   }));
 }

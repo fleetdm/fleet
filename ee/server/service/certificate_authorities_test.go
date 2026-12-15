@@ -258,7 +258,7 @@ func TestCreatingCertificateAuthorities(t *testing.T) {
 		incoming := fleet.GroupedCertificateAuthorities{
 			DigiCert: []fleet.DigiCertCA{{Name: "DigicertWIFI", URL: digicertURL}},
 		}
-		err = svc.BatchApplyCertificateAuthorities(ctx, incoming, fleet.BatchApplyCertificateAuthoritiesOpts{ViaGitOps: true})
+		_, err = svc.BatchApplyCertificateAuthorities(ctx, incoming, fleet.BatchApplyCertificateAuthoritiesOpts{ViaGitOps: true})
 		require.EqualError(t, err, "Server private key must be configured. Learn more: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	})
 
@@ -283,7 +283,7 @@ func TestCreatingCertificateAuthorities(t *testing.T) {
 		svc.config.Server.PrivateKey = ""
 		ctx := viewer.NewContext(context.Background(), viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
-		err = svc.BatchApplyCertificateAuthorities(ctx, fleet.GroupedCertificateAuthorities{}, fleet.BatchApplyCertificateAuthoritiesOpts{ViaGitOps: true})
+		_, err = svc.BatchApplyCertificateAuthorities(ctx, fleet.GroupedCertificateAuthorities{}, fleet.BatchApplyCertificateAuthoritiesOpts{ViaGitOps: true})
 		require.NoError(t, err)
 		require.True(t, ds.BatchApplyCertificateAuthoritiesFuncInvoked)
 	})

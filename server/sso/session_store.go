@@ -73,6 +73,9 @@ type SSORequestData struct {
 	// RelayState instead of the handshake cookie, and answers with a one-time
 	// code instead of a session cookie.
 	NativeCallback bool `json:"native_callback,omitempty"`
+	// WindowsZeroTouchSignInToken is the sign-in token of a host held for Windows zero-touch setup, which the callback checks
+	// again before it ends the host's hold.
+	WindowsZeroTouchSignInToken string `json:"windows_zero_touch_sign_in_token,omitempty"`
 }
 
 // Session stores state for the lifetime of a single sign on session.

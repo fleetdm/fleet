@@ -29,10 +29,16 @@ controls:
     minimum_version: "15.1"
     update_new_hosts: true
   name_template: No team Mac $FLEET_VAR_HOST_UUID
+  only_allow_android_zero_touch_enrollment: false
   only_allow_apple_business_enrollment: false
   scripts:
   - path: ../lib/unassigned/scripts/Script Z.ps1
   setup_experience: 'TODO: update with your setup_experience configuration'
+  tvos_updates:
+    deadline:
+    deadline_days:
+    minimum_version:
+    update_new_hosts:
   windows_entra_client_ids:
   - 7c1de9aa-9b2c-4d3e-8f10-2233445566aa
   windows_entra_tenant_ids:
@@ -66,6 +72,7 @@ policies:
   critical: false
   description: This is a team patch policy
   fleet_maintained_app_slug: fma1/darwin
+  force_patch: false
   hidden: false
   name: Team patch policy
   notify_before_patching: false
@@ -81,6 +88,7 @@ policies:
   critical: false
   description: This is a team patch policy that notifies before patching
   fleet_maintained_app_slug: fma4/darwin
+  force_patch: false
   hidden: false
   name: My Notify FMA up to date
   notify_before_patching: true
@@ -96,6 +104,7 @@ policies:
   critical: false
   description: This is a team patch policy with a patch deadline
   fleet_maintained_app_slug: fma5/darwin
+  force_patch: false
   hidden: false
   name: My Deadline FMA up to date
   notify_before_patching: false

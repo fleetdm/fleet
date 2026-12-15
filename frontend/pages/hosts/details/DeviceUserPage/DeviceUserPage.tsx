@@ -148,6 +148,8 @@ interface IDeviceUserPageProps {
       order_key?: string;
       order_direction?: "asc" | "desc";
       setup_only?: string;
+      /** Set by fleetd when the page shows on the Windows sign-in screen, where links do nothing. */
+      sign_in_screen?: string;
       sso_error?: string;
       create_pin?: string;
       mobile?: string;
@@ -823,19 +825,16 @@ const DeviceUserPage = ({
             (isAppleHost && globalConfig?.mdm?.macos_require_all_software) ??
             false
           }
-          toggleInfoModal={toggleInfoModal}
+          toggleInfoModal={
+            location.query.sign_in_screen ? undefined : toggleInfoModal
+          }
           platform={host.platform}
         />
       );
     }
 
     if (isCheckingGoogleSignIn || isRedirectingToGoogle) {
-      return (
-        <div className={`${baseClass}__redirect`} role="status">
-          <Spinner variant="mobile" />
-          <span>Redirecting to Google sign-in...</span>
-        </div>
-      );
+      return <Spinner {...(isMobileView && { variant: "mobile" })} />;
     }
 
     // isIOSIPadOS: Fleet platform. isMobile: user agent or ?mobile=1.
@@ -980,6 +979,7 @@ const DeviceUserPage = ({
                   className={fullWidthCardClass}
                   vitalsData={vitalsData}
                   munki={deviceMacAdminsData?.munki}
+                  onMyDevicePage
                 />
                 <UserCard
                   className={fullWidthCardClass}
@@ -1238,7 +1238,7 @@ const DeviceUserPage = ({
               </div>
             </li>
           </ul>
-          {isMobileView && (
+          {isMobileView && !location.query.sign_in_screen && (
             <div className="site-nav-better-link">
               <CustomLink
                 url={PATHS.DEVICE_TRANSPARENCY(deviceAuthToken)}

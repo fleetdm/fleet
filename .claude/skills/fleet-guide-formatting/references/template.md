@@ -24,6 +24,10 @@ Check these before you start:
 
 [What just happened, in one sentence, only if it's not obvious from the command.]
 
+<!-- Configuration profiles and long scripts go in docs/solutions/<platform>/<kind>/, not inline.
+     Link to the file by its full URL and name the values the reader must change:
+     Download [`example-profile.mobileconfig`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/example-profile.mobileconfig). Replace `[value]` with [what]. -->
+
 ## [Second action]
 
 <!-- If this step has two execution paths (UI vs. GitOps, mode A vs. mode B), pick one:

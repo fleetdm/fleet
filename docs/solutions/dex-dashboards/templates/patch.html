@@ -271,8 +271,9 @@ function render() {
     ? (p90 > SLA ? `The first half lands in ${fmt.days(p50)}. The slowest tenth takes ${fmt.n(Math.round(p90 - p50))} more days, past the ${SLA}-day target.`
       : `Nine in ten updates land within ${fmt.days(p90)}, inside the ${SLA}-day target.`)
     : `${fmt.pct(pCur)} of app installs run the newest version. ${noun(laggards.filter((l) => l.ts.length >= 3).length)} ${laggards.filter((l) => l.ts.length >= 3).length === 1 ? "is" : "are"} behind on three or more apps.`;
+  const timedDays = DATA.timed_days || 90;
   const support = timed
-    ? `${fmt.pct(pCur)} of app installs run the newest version today. Timing covers ${fmt.plural(timing.n, "update")} on ${noun(Object.keys(timing.byHost).length)} in the last 90 days.`
+    ? `${fmt.pct(pCur)} of app installs run the newest version today. Timing covers ${fmt.plural(timing.n, "update")} on ${noun(Object.keys(timing.byHost).length)} in the last ${timedDays} days.`
     : `Timing starts with the next release. Since ${fmt.date(DATA.history_since)}, every new version Fleet sees is timed until each computer reports it. ${timing.n ? `${fmt.plural(timing.n, "update")} timed so far.` : `No new versions timed yet (${fmt.plural(daysSince, "day")} of history).`}`;
   const osTs = titles.filter((t) => t.type === "os").sort((a, b) => b.installs - a.installs);
   if (!titles.length) {
@@ -294,7 +295,7 @@ function render() {
   const hostMeans = Object.values(byHost).map(([cnt, total]) => total / cnt);
   const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   mount("stats",
-    stat("Updates timed", fmt.n(timing.n), "last 90 days"),
+    stat("Updates timed", fmt.n(timing.n), `last ${timedDays} days`),
     stat(`${Noun(true)} patched`, fmt.n(Object.keys(byHost).length), "at least one timed update"),
     stat("Apps updated", fmt.n(Object.keys(timing.byApp).length), "with a timed update"),
     stat("Within target", timing.n ? fmt.pct(share) : "---", mixed ? "each update's own target" : `${SLA} days or less`),
@@ -452,9 +453,9 @@ function render() {
       h("p", { class: "panel-note" }, `A Mac with an update queued for ${STUCK} days or more is likely stuck. A deadline in Fleet's OS updates settings makes the install mandatory.`)]);
 
   // Tail
-  mount("laggards", laggards.length ? h("div", { class: "bars" }, barRows(laggards.slice(0, 8).map((l) => ({
+  mount("laggards", laggards.length ? barRows(laggards.slice(0, 8).map((l) => ({
     label: DATA.hosts[l.hid].n, valueText: fmt.plural(l.ts.length, "app"),
-    segs: [{ value: l.ts.length, color: "var(--warn)", tip: `${DATA.hosts[l.hid].n} is behind on ${l.ts.slice(0, 8).map((t) => t.name).join(", ")}${l.ts.length > 8 ? "…" : ""}` }] }))))
+    segs: [{ value: l.ts.length, color: "var(--warn)", tip: `${DATA.hosts[l.hid].n} is behind on ${l.ts.slice(0, 8).map((t) => t.name).join(", ")}${l.ts.length > 8 ? "…" : ""}` }] })))
     : empty("Nothing is behind", ""));
   const slow = Object.entries(byHost).filter(([, [cnt]]) => cnt >= 2).map(([hid, [cnt, total]]) => ({ hid, m: total / cnt, n: cnt })).sort((a, b) => b.m - a.m).slice(0, 8);
   mount("slow", slow.length ? barRows(slow.map((s) => ({ label: DATA.hosts[s.hid]?.n ?? `Host ${s.hid}`, valueText: fmt.days(s.m),

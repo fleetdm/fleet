@@ -18,6 +18,9 @@
     <!-- Permission to receive the boot event -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Reads the device's private IP for Fleet. A normal permission, granted at install. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <application
         android:name=".AgentApplication"
         android:allowBackup="true"

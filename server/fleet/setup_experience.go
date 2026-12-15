@@ -88,7 +88,10 @@ func (s *SetupExperienceStatusResult) IsValid() error {
 	}
 	if s.VPPAppTeamID != nil {
 		colsSet++
-		if s.HostSoftwareInstallsExecutionID != nil || s.ScriptExecutionID != nil {
+		// Microsoft Store (Windows) versions install through fleetd and pair with the install execution ID; Apple and
+		// Android versions pair with the MDM command.
+		isWindows := s.VPPAppPlatform != nil && *s.VPPAppPlatform == string(WindowsPlatform)
+		if s.ScriptExecutionID != nil || (isWindows && s.NanoCommandUUID != nil) || (!isWindows && s.HostSoftwareInstallsExecutionID != nil) {
 			return fmt.Errorf("invalid setup experience status row, vpp_app_team set with incorrect secondary value column: %d", s.ID)
 		}
 	}
@@ -244,7 +247,7 @@ type SetupExperienceStatusPayload struct {
 // TODO: Setup Experience supports a wide range of platforms now but has a feature matrix where not all
 // platforms support all features. May be worth refactoring to check for supported features instead
 func IsSetupExperienceSupported(hostPlatform string) bool {
-	return hostPlatform == "darwin" || hostPlatform == "ios" || hostPlatform == "ipados" ||
+	return hostPlatform == "darwin" || IsAppleMDMOnlyPlatform(hostPlatform) ||
 		hostPlatform == "windows" || hostPlatform == "android" || IsLinux(hostPlatform)
 }
 
@@ -266,7 +269,7 @@ type DeviceSetupExperienceStatusPayload struct {
 // use the host.OsqueryHostID as UUID. For Windows/Linux devices, the "Setup experience" will be triggered after orbit
 // and osquery enrollment, thus host.OsqueryHostID will always be set and unique.
 func HostUUIDForSetupExperience(host *Host) (string, error) {
-	if host.Platform == string(MacOSPlatform) || host.Platform == string(IOSPlatform) || host.Platform == string(IPadOSPlatform) ||
+	if host.Platform == string(MacOSPlatform) || IsAppleMDMOnlyPlatform(host.Platform) ||
 		host.Platform == string(AndroidPlatform) {
 		return host.UUID, nil
 	}
@@ -339,6 +342,7 @@ var SetupExperienceSupportedPlatforms = []string{
 	"macos",
 	"ios",
 	"ipados",
+	"tvos",
 	"windows",
 	"linux",
 	"android",
