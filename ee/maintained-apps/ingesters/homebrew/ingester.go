@@ -616,6 +616,12 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('%s', '%s') AND a.bundle_executable != '');",
 			out.UniqueIdentifier, beaverNotesLegacyBundleID,
 		)
+	case "karabiner-elements":
+		// The pkg's postinstall kills the bundled EventViewer app too.
+		out.Queries.Open = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('%s', '%s') AND a.bundle_executable != '');",
+			out.UniqueIdentifier, karabinerEventViewerBundleID,
+		)
 	case "druva-insync", "druva-insync@govcloud":
 		// The app itself is a launch agent that's always running, so only the
 		// client window nested inside it counts as open.
@@ -645,6 +651,8 @@ const roboformLegacyBundleID = "com.SiberSystems.RoboForm"
 
 // beaverNotesLegacyBundleID is the bundle identifier Beaver Notes used before 5.0.
 const beaverNotesLegacyBundleID = "com.danielerolli.beaver-notes"
+
+const karabinerEventViewerBundleID = "org.pqrs.Karabiner-EventViewer"
 
 // druvaInSyncClientBundleID is the client app nested in Druva inSync.app.
 const druvaInSyncClientBundleID = "com.druva.inSyncClient"

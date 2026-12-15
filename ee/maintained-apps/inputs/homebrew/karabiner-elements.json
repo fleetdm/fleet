@@ -14,7 +14,9 @@
     "    (cd \"/Users/$LOGGED_IN_USER\"; launchctl asuser \"$(id -u \"$LOGGED_IN_USER\")\" sudo -u \"$LOGGED_IN_USER\" \"$karabiner_agents\" \"$action\") || true",
     "  done",
     "fi",
-    "[[ ! -x \"$karabiner_daemons\" ]] || \"$karabiner_daemons\" unregister-core-daemons || true"
+    "[[ ! -x \"$karabiner_daemons\" ]] || \"$karabiner_daemons\" unregister-core-daemons || true",
+    "# Karabiner's uninstaller deletes the EventViewer app without stopping it; stop it the way Karabiner's full uninstaller does.",
+    "killall -KILL Karabiner-EventViewer 2>/dev/null || true"
   ],
   "default_categories": [
     "Productivity"
