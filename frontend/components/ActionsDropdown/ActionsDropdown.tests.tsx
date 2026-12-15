@@ -75,7 +75,7 @@ describe("Actions dropdown", () => {
     expect(input).toHaveFocus();
 
     await user.keyboard("{ArrowDown}{Enter}");
-    expect(mockOnChange).toHaveBeenCalledWith("edit-query");
+    expect(mockOnChange).toHaveBeenCalledWith("show-query");
     expect(trigger).toHaveFocus();
   });
 
