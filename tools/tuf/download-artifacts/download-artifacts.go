@@ -87,7 +87,7 @@ func orbitCommand() *cli.Command {
 				"linux-arm64":   "orbit-linux-arm64",
 				"windows":       "orbit-windows",
 				"windows-arm64": "orbit-windows-arm64",
-			}, outputDirectory, githubUsername, githubAPIToken, retry)
+			}, runFilter{}, outputDirectory, githubUsername, githubAPIToken, retry)
 		},
 	}
 }
@@ -146,7 +146,7 @@ func desktopCommand() *cli.Command {
 				"linux-arm64":   "desktop-arm64.tar.gz",
 				"windows":       "fleet-desktop.exe",
 				"windows-arm64": "fleet-desktop-arm64.exe",
-			}, outputDirectory, githubUsername, githubAPIToken, retry)
+			}, runFilter{}, outputDirectory, githubUsername, githubAPIToken, retry)
 		},
 	}
 }
@@ -254,6 +254,7 @@ func extractZipFile(archiveReader *zip.File, destPath string) error {
 func windowsSignInCommand() *cli.Command {
 	var (
 		gitTag          string
+		gitCommit       string
 		outputDirectory string
 		githubUsername  string
 		githubAPIToken  string
@@ -269,6 +270,13 @@ func windowsSignInCommand() *cli.Command {
 				Required:    true,
 				Destination: &gitTag,
 				Usage:       "git tag generated for the windows-sign-in release",
+			},
+			&cli.StringFlag{
+				Name:        "git-commit",
+				EnvVars:     []string{"DOWNLOAD_ARTIFACTS_GIT_COMMIT"},
+				Required:    true,
+				Destination: &gitCommit,
+				Usage:       "commit the git tag points to",
 			},
 			&cli.StringFlag{
 				Name:        "output-directory",
@@ -299,8 +307,9 @@ func windowsSignInCommand() *cli.Command {
 			},
 		},
 		Action: func(c *cli.Context) error {
+			// The tag's own push run: pull request runs hold no signed archives.
 			return downloadComponents("build-windows-sign-in.yml", gitTag, windowsSignInArtifactNames,
-				outputDirectory, githubUsername, githubAPIToken, retry)
+				runFilter{event: "push", headSHA: gitCommit}, outputDirectory, githubUsername, githubAPIToken, retry)
 		},
 	}
 }
@@ -309,6 +318,24 @@ func windowsSignInCommand() *cli.Command {
 var windowsSignInArtifactNames = map[string]string{
 	"windows":       "windows-sign-in-amd64.tar.gz",
 	"windows-arm64": "windows-sign-in-arm64.tar.gz",
+}
+
+// runFilter narrows the run lookup beyond the head branch. Empty fields match any run.
+type runFilter struct {
+	event   string
+	headSHA string
+}
+
+// findRun returns the newest run for headBranch that matches filter.
+func findRun(runs []*github.WorkflowRun, headBranch string, filter runFilter) *github.WorkflowRun {
+	for _, wr := range runs {
+		if wr.GetHeadBranch() == headBranch &&
+			(filter.event == "" || wr.GetEvent() == filter.event) &&
+			(filter.headSHA == "" || wr.GetHeadSHA() == filter.headSHA) {
+			return wr
+		}
+	}
+	return nil
 }
 
 // artifactURLs maps each platform in artifactNames to the download URL of its artifact in a run.
@@ -329,7 +356,9 @@ func artifactURLs(artifacts []*github.Artifact, artifactNames map[string]string)
 	return urls
 }
 
-func downloadComponents(workflowName string, headBranch string, artifactNames map[string]string, outputDirectory string, githubUsername string, githubAPIToken string, retry bool) error {
+func downloadComponents(workflowName string, headBranch string, artifactNames map[string]string, filter runFilter, outputDirectory string,
+	githubUsername string, githubAPIToken string, retry bool,
+) error {
 	if err := os.RemoveAll(outputDirectory); err != nil {
 		return err
 	}
@@ -349,16 +378,16 @@ func downloadComponents(workflowName string, headBranch string, artifactNames ma
 		if err != nil {
 			return err
 		}
-		workflowRuns, _, err := gc.Actions.ListWorkflowRunsByID(ctx, "fleetdm", "fleet", *workflow.ID, nil)
+		var opts *github.ListWorkflowRunsOptions
+		if filter != (runFilter{}) {
+			// Also filter on the server, so the run isn't missed past the first page.
+			opts = &github.ListWorkflowRunsOptions{Event: filter.event, HeadSHA: filter.headSHA}
+		}
+		workflowRuns, _, err := gc.Actions.ListWorkflowRunsByID(ctx, "fleetdm", "fleet", *workflow.ID, opts)
 		if err != nil {
 			return err
 		}
-		for _, wr := range workflowRuns.WorkflowRuns {
-			if headBranch == *wr.HeadBranch {
-				workflowRun = wr
-				break
-			}
-		}
+		workflowRun = findRun(workflowRuns.WorkflowRuns, headBranch, filter)
 		if workflowRun != nil || !retry {
 			break
 		}
@@ -482,7 +511,7 @@ func osquerydCommand() *cli.Command {
 				"linux-arm64":   "osqueryd-arm64",
 				"windows":       "osqueryd.exe",
 				"windows-arm64": "osqueryd-arm64.exe",
-			}, outputDirectory, githubUsername, githubAPIToken, retry)
+			}, runFilter{}, outputDirectory, githubUsername, githubAPIToken, retry)
 		},
 	}
 }

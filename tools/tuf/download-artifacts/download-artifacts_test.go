@@ -45,3 +45,38 @@ func TestArtifactURLs(t *testing.T) {
 		})
 	}
 }
+
+func TestFindRun(t *testing.T) {
+	const tag, commit = "windows-sign-in-v1.2.3", "1111111111111111111111111111111111111111"
+	run := func(id int64, branch, event, sha string) *github.WorkflowRun {
+		return &github.WorkflowRun{ID: new(id), HeadBranch: new(branch), Event: new(event), HeadSHA: new(sha)}
+	}
+	// Newest first, as the API lists them.
+	runs := []*github.WorkflowRun{
+		run(5, tag, "pull_request", commit),
+		run(4, tag, "pull_request", "2222222222222222222222222222222222222222"),
+		run(3, "main", "push", commit),
+		run(2, tag, "push", commit),
+		run(1, tag, "push", "3333333333333333333333333333333333333333"),
+	}
+	for _, tc := range []struct {
+		name   string
+		filter runFilter
+		want   int64
+	}{
+		{"the tag's push run for its commit", runFilter{event: "push", headSHA: commit}, 2},
+		{"an older tag's push run", runFilter{event: "push", headSHA: "3333333333333333333333333333333333333333"}, 1},
+		{"no push run for the commit", runFilter{event: "push", headSHA: "2222222222222222222222222222222222222222"}, 0},
+		{"no filter takes the newest run for the name", runFilter{}, 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := findRun(runs, tag, tc.filter)
+			if tc.want == 0 {
+				require.Nil(t, got)
+				return
+			}
+			require.NotNil(t, got)
+			require.Equal(t, tc.want, got.GetID())
+		})
+	}
+}

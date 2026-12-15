@@ -430,7 +430,7 @@ release_swiftDialog_to_stable () {
 
 release_windows_sign_in_to_stable () {
     echo "Releasing windows-sign-in to stable..."
-    local tag="windows-sign-in-v$VERSION" dir amd64_path arm64_path
+    local tag="windows-sign-in-v$VERSION" commit dir amd64_path arm64_path
     if [[ "$SKIP_PR_AND_TAG_PUSH" != "1" ]]; then
         prompt "A tag will be pushed to trigger a Github Action to build and sign windows-sign-in."
         pushd "$GIT_REPOSITORY_DIRECTORY"
@@ -438,10 +438,15 @@ release_windows_sign_in_to_stable () {
         git push origin "$tag"
         popd
     fi
+    if ! commit=$(git -C "$GIT_REPOSITORY_DIRECTORY" rev-parse --verify "$tag^{commit}"); then
+        echo "Tag $tag isn't in $GIT_REPOSITORY_DIRECTORY, fetch it first."
+        exit 1
+    fi
     dir="$ARTIFACTS_DOWNLOAD_DIRECTORY/windows-sign-in"
     mkdir -p "$dir"
     "$GO_TOOLS_DIRECTORY/download-artifacts" windows-sign-in \
         --git-tag "$tag" \
+        --git-commit "$commit" \
         --output-directory "$dir" \
         --github-username "$GITHUB_USERNAME" --github-api-token "$GITHUB_TOKEN" \
         --retry
