@@ -1,22 +1,12 @@
 name: Build Windows sign-in components
 
-# Builds fleetd's Windows sign-in screen components (orbit/windows-sign-in): Fleet's credential provider DLL and the
-# sign-in view. Pull requests build and test them. A windows-sign-in-v* tag (or a manual run) also signs both binaries
-# and packages windows-sign-in.tar.gz per architecture for the windows-sign-in TUF target.
+# Releases fleetd's Windows sign-in screen components (orbit/windows-sign-in): Fleet's credential provider DLL and the
+# sign-in view. A windows-sign-in-v* tag builds and signs both binaries and packages windows-sign-in.tar.gz per architecture
+# for the windows-sign-in TUF target. test-windows-sign-in.yml lints and tests every change.
 on:
   push:
     tags:
       - "windows-sign-in-v*"
-    branches:
-      - main
-    paths:
-      - "orbit/windows-sign-in/**"
-      - ".github/workflows/build-windows-sign-in.yml"
-  pull_request:
-    paths:
-      - "orbit/windows-sign-in/**"
-      - ".github/workflows/build-windows-sign-in.yml"
-  workflow_dispatch:
 
 permissions: {}
 
@@ -52,17 +42,6 @@ jobs:
         # rust-toolchain.toml pins the version, components and targets.
         run: rustup show active-toolchain || rustup toolchain install
 
-      # Pull requests already ran these on the code a tag or a push to main builds.
-      - name: Check formatting and lints
-        if: github.event_name == 'pull_request' && matrix.arch == 'amd64'
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets --target ${{ matrix.target }} -- -D warnings
-
-      - name: Test
-        if: github.event_name == 'pull_request' && matrix.arch == 'amd64'
-        run: cargo test --locked --target ${{ matrix.target }}
-
       - name: Build
         run: cargo build --locked --release --target ${{ matrix.target }}
 
@@ -80,7 +59,6 @@ jobs:
 
   sign-dll-amd64:
     needs: build
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/windows-sign-in-v')
     uses: ./.github/workflows/code-sign-windows.yml
     permissions:
       id-token: write # required for code-sign-windows
@@ -99,7 +77,6 @@ jobs:
 
   sign-exe-amd64:
     needs: build
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/windows-sign-in-v')
     uses: ./.github/workflows/code-sign-windows.yml
     permissions:
       id-token: write # required for code-sign-windows
@@ -118,7 +95,6 @@ jobs:
 
   sign-dll-arm64:
     needs: build
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/windows-sign-in-v')
     uses: ./.github/workflows/code-sign-windows.yml
     permissions:
       id-token: write # required for code-sign-windows
@@ -137,7 +113,6 @@ jobs:
 
   sign-exe-arm64:
     needs: build
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/windows-sign-in-v')
     uses: ./.github/workflows/code-sign-windows.yml
     permissions:
       id-token: write # required for code-sign-windows

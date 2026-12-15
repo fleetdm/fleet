@@ -20,4 +20,4 @@ Unit tests run on Windows: `cargo test`.
 
 ## Release
 
-`.github/workflows/build-windows-sign-in.yml` builds both architectures, signs the DLL and the executable, and packages `windows-sign-in.tar.gz` for TUF.
+`.github/workflows/test-windows-sign-in.yml` lints, tests and builds both architectures on every change. `.github/workflows/build-windows-sign-in.yml` releases them from a `windows-sign-in-v*` tag: it builds both architectures, signs the DLL and the executable, and packages `windows-sign-in.tar.gz` for TUF.
