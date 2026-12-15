@@ -58,6 +58,9 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
+// Assumes visibility:hidden lives on the modal background, not the container.
+// Moving it to the container would make the walker below miss the hidden
+// state and report focusables as visible.
 const getFocusable = (container: HTMLElement): HTMLElement[] => {
   const nodes = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
   return Array.from(nodes).filter((el) => {
@@ -250,6 +253,10 @@ const Modal = ({
     // Enter activation beat onEnter and, for the header Close button, close
     // the dialog instead of running the caller's CTA.
     container.focus();
+    // isContentDisabled is a dep so a modal that mounts with it set still
+    // yields to the close button's autofocus prop (checked via the guard
+    // above), and so the effect re-evaluates if a caller ever drives the
+    // flag between renders.
   }, [isHidden, isContentDisabled]);
 
   useEffect(() => {
@@ -262,6 +269,15 @@ const Modal = ({
 
     const trapFocus = (e: KeyboardEvent) => {
       if (e.key !== "Tab") return;
+      // Drop orphaned entries left by crashed renders or strict-mode remounts
+      // so a stale node at the top doesn't make every new modal think a
+      // higher dialog exists and silently stop trapping Tab.
+      while (
+        focusTrapStack.length > 0 &&
+        !document.body.contains(focusTrapStack[focusTrapStack.length - 1])
+      ) {
+        focusTrapStack.pop();
+      }
       // Only the topmost visible modal handles Tab, so background dialogs
       // don't pull focus out of a stacked dialog on top.
       if (focusTrapStack[focusTrapStack.length - 1] !== container) return;

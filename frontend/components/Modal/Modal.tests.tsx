@@ -246,6 +246,27 @@ describe("Modal", () => {
     expect(onExit).not.toHaveBeenCalled();
   });
 
+  it("fires onExit exactly once when Enter presses the autofocused close button under isContentDisabled", async () => {
+    const onExit = jest.fn();
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    render(
+      <Modal title="Submitting" onExit={onExit} isContentDisabled>
+        <div>content</div>
+      </Modal>
+    );
+
+    // Close button autofocuses under isContentDisabled.
+    expect(screen.getByTestId("close-icon").closest("button")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    jest.advanceTimersByTime(200);
+
+    // Native button activation runs onClick → handleClose, the doc-level
+    // Enter fallback is skipped (focus is on the close button, not the
+    // container), and isClosingRef guards any re-entry inside the animation
+    // window. Net: one onExit.
+    expect(onExit).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores Enter while hidden and handles it once shown", () => {
     const onEnter = jest.fn();
     const { rerender } = render(
@@ -789,7 +810,7 @@ describe("Modal", () => {
         </Modal>
       );
 
-      // Simulate the command palette (cmdk wraps Radix Dialog) opening above.
+      // Simulate a higher aria-modal dialog (e.g. cmdk / Radix) opening above.
       // Its root sets role="dialog" and aria-modal="true" but doesn't join
       // Fleet Modal's focusTrapStack.
       const palette = document.createElement("div");
