@@ -169,7 +169,7 @@ This script reads both the 64-bit and 32-bit Uninstall registry hives, rebuilds 
 
 When any Windows host fails the McAfee policy, Fleet runs the uninstall script. The script runs up to 3 times total, retriggering each time it exits with a non-zero code. After removal, the next policy evaluation passes.
 
-> **Note:** Policy automations attach to policies scoped to a specific fleet (team), not global policies. If you organize hosts by fleet, create the policy at that level and attach the script there.
+> **Note:** Script automations attach to fleet-level policies (including "Unassigned"), not "All fleets" policies. If you organize hosts by fleet, create the policy at that level and attach the script there.
 
 ## Detect Store apps (MSIX) like the LG Monitor App
 
@@ -298,7 +298,8 @@ exit 0
 Fleet sends webhook notifications when a host transitions to a failing policy state. Webhooks fire once per day by default, not immediately. To send Slack notifications, you need a transform layer because Fleet's JSON payload doesn't match Slack's expected `{"text": "..."}` format:
 
 1. Set up an incoming webhook in Tines, Zapier, or a Lambda function that transforms Fleet's payload into Slack format.
-2. Navigate to **Policies > Manage automations**, enable the webhook workflow, select your policy, and enter your transform layer's URL.
+2. Navigate to **Policies**, select **Manage automations**, turn on the webhook under **Webhooks or tickets**, and enter your transform layer's URL.
+3. On a policy that has no other automation, select the pencil icon in its **Automation** column, choose **Send webhook** from the **Automation** dropdown, and select **Save**. Each policy has one automation, so a policy that runs the removal script can't also send a webhook. Use a separate detection policy for notifications.
 
 > **Note:** Webhook notifications are available on Fleet Free. Script automations require Fleet Premium.
 
@@ -317,7 +318,7 @@ The same pattern works for any unwanted software:
 1. Navigate to **Software** and search for "McAfee" in the software inventory.
 2. Confirm the number of affected hosts drops to zero as policies evaluate.
 
-You can also run a live query from **Queries**:
+You can also run a live report from **Reports**:
 
 ```sql
 SELECT name, version, publisher, install_date FROM programs WHERE name LIKE '%McAfee%';

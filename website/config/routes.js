@@ -961,6 +961,7 @@ module.exports.routes = {
   'GET /handbook/company/ceo-handbook': '/handbook/ceo',
   'GET /handbook/growth': '/handbook/marketing',
   'GET /handbook/community': '/handbook/marketing',
+  'GET /handbook/marketing': '/handbook/product-marketing',
   'GET /handbook/marketing/markdown-guide': '/handbook/company/writing',
   'GET /handbook/marketing/commonly-used-terms': '/handbook/company/communications#commonly-used-terms',
   'GET /handbook/marketing/content-style-guide': '/handbook/company/communications#writing',
@@ -1780,6 +1781,9 @@ module.exports.routes = {
   //  ║ ╦║ ║║ ║║ ╦║  ║╣   ╠═╝╠╦╝║ ║╔╩╦╝╚╦╝  ║╣ ║║║ ║║╠═╝║ ║║║║║ ║ ╚═╗
   //  ╚═╝╚═╝╚═╝╚═╝╩═╝╚═╝  ╩  ╩╚═╚═╝╩ ╚═ ╩   ╚═╝╝╚╝═╩╝╩  ╚═╝╩╝╚╝ ╩ ╚═╝
   'POST /api/v1/google-conditional-access': { action: 'google-proxy/create-google-conditional-access-customer', csrf: false },
+  'POST /api/v1/google-conditional-access/connect': { action: 'google-proxy/start-google-conditional-access-connection', csrf: false },
+  'POST /api/v1/google-conditional-access/connect/finish': { action: 'google-proxy/finish-google-conditional-access-connection', csrf: false },
+  'POST /api/v1/google-conditional-access/connect/status': { action: 'google-proxy/check-google-conditional-access-connection-status', csrf: false },
   'DELETE /api/v1/google-conditional-access': { action: 'google-proxy/remove-one-google-conditional-access-customer', csrf: false },
   'GET /api/v1/google-conditional-access/sign-in': { action: 'google-proxy/redirect-to-google-sign-in' },
   'GET /api/v1/google-conditional-access/callback': { action: 'google-proxy/receive-redirect-from-google' },

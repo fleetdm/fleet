@@ -86,7 +86,7 @@ You can use your tool of choice, like [Munki](https://www.munki.org/munki/) on m
 ### Enroll hosts to a fleet
 `Applies only to Fleet Premium`
 
-With hosts segmented into fleets, you can apply unique queries and give users access to only the hosts in specific fleet. [Learn more about fleet](https://fleetdm.com/docs/using-fleet/segment-hosts).
+With hosts segmented into fleets, you can apply unique reports and policies, and give users access to only the hosts in specific fleet. [Learn more about fleet](https://fleetdm.com/docs/using-fleet/segment-hosts).
 
 To enroll to a specific fleet: from the **Hosts** page, select the desired fleet from the menu at the top of the screen, then follow the instructions above for generating Fleet's agent (fleetd). The fleet's enroll secret will be included in the generated command or on the enrollment page for iOS, iPadOS, and Android hosts.
 
@@ -344,18 +344,18 @@ To enroll an rpm-ostree host:
 
 2. Download the script to the same folder and make it executable (`chmod +x repackage-fleetd-for-rpm-ostree.sh`).
 
-3. Run the script in a Fedora container. Replace the file name with the RPM from step 1.
+3. Run the script in a Fedora container. Replace the file name with the RPM from step 1. Its name can include the fleet name, for example `fleet-linux-amd64-workstations.rpm`.
 
    With Docker:
 
    ```sh
-   docker run --rm -v "$PWD:/work" -w /work registry.fedoraproject.org/fedora:43 sh -c 'dnf -y -q install rpm-build cpio && ./repackage-fleetd-for-rpm-ostree.sh fleet-osquery-1.63.0.x86_64.rpm'
+   docker run --rm -v "$PWD:/work" -w /work registry.fedoraproject.org/fedora:43 sh -c 'dnf -y -q install rpm-build cpio && ./repackage-fleetd-for-rpm-ostree.sh fleet-linux-amd64.rpm'
    ```
 
    With Apple's container tool, run `container system start` once, then:
 
    ```sh
-   container run --rm -v "$PWD:/work" -w /work registry.fedoraproject.org/fedora:43 sh -c 'dnf -y -q install rpm-build cpio && ./repackage-fleetd-for-rpm-ostree.sh fleet-osquery-1.63.0.x86_64.rpm'
+   container run --rm -v "$PWD:/work" -w /work registry.fedoraproject.org/fedora:43 sh -c 'dnf -y -q install rpm-build cpio && ./repackage-fleetd-for-rpm-ostree.sh fleet-linux-amd64.rpm'
    ```
 
    The script writes a new RPM with `ostree` in its name, for example `fleet-osquery-1.63.0-1.ostree.x86_64.rpm`.

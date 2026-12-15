@@ -171,7 +171,7 @@ Fleet API: pass the same fields to the [Create configuration profile endpoint](h
 
 ### Removal behavior
 
-When a configuration profile is removed from Fleet or a host changes teams, Fleet reverses the settings that were applied by the profile:
+When a configuration profile is removed from Fleet or a host changes fleets, Fleet reverses the settings that were applied by the profile:
 
 - **macOS, iOS, iPadOS, tvOS, and Android:** Removing a configuration profile removes enforcement of the OS setting on the host.
 

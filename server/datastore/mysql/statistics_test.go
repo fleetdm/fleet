@@ -122,6 +122,7 @@ func testStatisticsShouldSend(t *testing.T, ds *Datastore) {
 	assert.Equal(t, 0, stats.NumAppleAiGeneratedProfiles)
 	assert.Equal(t, 0, stats.NumWindowsAiGeneratedProfiles)
 	assert.Equal(t, 0, stats.NumAndroidAiGeneratedProfiles)
+	assert.Equal(t, "fleet", stats.AIProviderName)
 	assert.Empty(t, stats.ResultLogDestination)
 	assert.Empty(t, stats.StatusLogDestination)
 	assert.Empty(t, stats.AuditLogDestination)
@@ -1115,6 +1116,7 @@ func testGitOpsModeStatistics(t *testing.T, ds *Datastore) {
 	cfg.GitOpsConfig.Exceptions.Software = false
 	cfg.GitOpsConfig.Exceptions.Secrets = false
 	cfg.FleetDesktop.SSOEnabled = true
+	cfg.AIProvider = fleet.AIProviderSettings{Provider: fleet.AIProviderAnthropic}
 	require.NoError(t, ds.SaveAppConfig(ctx, cfg))
 
 	stats, shouldSend, err = ds.ShouldSendStatistics(license.NewContext(ctx, premiumLicense), time.Millisecond, fleetConfig)
@@ -1123,6 +1125,7 @@ func testGitOpsModeStatistics(t *testing.T, ds *Datastore) {
 	assert.False(t, stats.GitOpsModeEnabled)
 	assert.Equal(t, []string{}, stats.GitOpsModeExceptions)
 	assert.True(t, stats.FleetDesktopSSOEnabled)
+	assert.Equal(t, "anthropic", stats.AIProviderName)
 }
 
 func testStatisticsFleetMDMEnrolled(t *testing.T, ds *Datastore) {
