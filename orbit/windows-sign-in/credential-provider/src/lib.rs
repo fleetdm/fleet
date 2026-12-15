@@ -12,7 +12,7 @@
 #![allow(non_snake_case)]
 
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::io::Write;
 use std::path::PathBuf;
@@ -257,6 +257,8 @@ struct Live {
 thread_local! {
     static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
     static SHOWN: RefCell<State> = RefCell::new(State::default());
+    /// Whether LogonUI took the last field updates. A refused one is sent again on the next tick.
+    static DELIVERED: Cell<bool> = const { Cell::new(true) };
 }
 
 fn field_visibility(ready: bool) -> CREDENTIAL_PROVIDER_FIELD_STATE {
@@ -273,34 +275,54 @@ fn live_events() -> Option<(ICredentialProviderCredentialEvents, ICredentialProv
 unsafe extern "system" fn on_timer(_: HWND, _: u32, _: usize, _: u32) {
     let _ = std::panic::catch_unwind(|| {
         let now = State::read();
-        if SHOWN.with(|s| *s.borrow() == now) {
+        let changed = SHOWN.with(|s| *s.borrow() != now);
+        let resend = !DELIVERED.get();
+        if !changed && !resend {
             return;
         }
         let was_ready = SHOWN.with(|s| s.borrow().ready());
         let ready = now.ready();
         let text = wide(&now.status_text());
-        log(&format!("state: phase {}", now.phase));
+        if changed {
+            log(&format!("state: phase {}", now.phase));
+        }
         // Updated first: LogonUI reads the fields back through GetFieldState while it handles the events.
         SHOWN.with(|s| *s.borrow_mut() = now);
-        if let Some((events, cred)) = live_events() {
-            unsafe {
-                let _ = events.SetFieldString(&cred, FID_STATUS, PCWSTR(text.as_ptr()));
-                if ready != was_ready {
-                    for id in [FID_PASSWORD, FID_CONFIRM, FID_SUBMIT] {
-                        let _ = events.SetFieldState(&cred, id, field_visibility(ready));
-                    }
-                    if ready {
-                        let _ = events.SetFieldInteractiveState(&cred, FID_PASSWORD, CPFIS_FOCUSED);
-                    }
+        let Some((events, cred)) = live_events() else {
+            // A credential advised later reads the fields through GetFieldState.
+            DELIVERED.set(true);
+            return;
+        };
+        let mut ok = true;
+        unsafe {
+            ok &= events.SetFieldString(&cred, FID_STATUS, PCWSTR(text.as_ptr())).is_ok();
+            if ready != was_ready || resend {
+                for id in [FID_PASSWORD, FID_CONFIRM, FID_SUBMIT] {
+                    ok &= events.SetFieldState(&cred, id, field_visibility(ready)).is_ok();
+                }
+                if ready {
+                    ok &= events.SetFieldInteractiveState(&cred, FID_PASSWORD, CPFIS_FOCUSED).is_ok();
                 }
             }
         }
+        if !ok && !resend {
+            log("LogonUI refused a field update: sending it again");
+        }
+        DELIVERED.set(ok);
     });
+}
+
+/// Overwrites a buffer with volatile writes, which the compiler can't remove as dead stores before the memory is freed.
+fn zero<T: Copy + Default>(buf: &mut [T]) {
+    for x in buf.iter_mut() {
+        unsafe { std::ptr::write_volatile(x, T::default()) };
+    }
+    std::sync::atomic::compiler_fence(Ordering::SeqCst);
 }
 
 /// Overwrites a password before it's dropped or replaced, so it doesn't linger in freed memory.
 fn wipe(s: &mut String) {
-    unsafe { s.as_bytes_mut().fill(0) };
+    zero(unsafe { s.as_bytes_mut() });
     s.clear();
 }
 
@@ -310,6 +332,13 @@ struct Credential {
     confirm: RefCell<String>,
     /// The account of the last credential handed to LogonUI, until it reports the result.
     submitted: RefCell<String>,
+}
+
+// LogonUI can release a credential with text still in the boxes.
+impl Drop for Credential {
+    fn drop(&mut self) {
+        self.clear_passwords();
+    }
 }
 
 impl Credential {
@@ -459,7 +488,7 @@ struct Zeroed(Vec<u16>);
 
 impl Drop for Zeroed {
     fn drop(&mut self) {
-        self.0.fill(0);
+        zero(&mut self.0);
     }
 }
 
@@ -688,7 +717,7 @@ impl ICredentialProviderCredential_Impl for Credential_Impl {
             let user: Vec<u16> = state.username.encode_utf16().collect();
             let mut pass: Vec<u16> = password.encode_utf16().collect();
             let (buf, len) = unsafe { kerb_pack(&domain, &user, &pass) };
-            pass.fill(0);
+            zero(&mut pass);
             if buf.is_null() {
                 return Err("Out of memory.".into());
             }
