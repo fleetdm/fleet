@@ -19,7 +19,8 @@ const cacheLifetimeSeconds = uint(300) // in seconds (5 minutes)
 // identifies responses to Fleet-started logins.
 const requestIDPrefix = "fleet-"
 
-func getDestinationURL(idpMetadata *saml.EntityDescriptor) (string, error) {
+// DestinationURL returns the IdP endpoint that the sign-in sends the user to: the first one with the HTTP-Redirect binding.
+func DestinationURL(idpMetadata *saml.EntityDescriptor) (string, error) {
 	for _, ssoDescriptor := range idpMetadata.IDPSSODescriptors {
 		for _, ssos := range ssoDescriptor.SingleSignOnServices {
 			if ssos.Binding == saml.HTTPRedirectBinding {
@@ -43,7 +44,7 @@ func CreateAuthorizationRequest(
 	relayState fleet.SSORelayState,
 	requestData SSORequestData,
 ) (sessionID string, idpURL string, err error) {
-	idpURL, err = getDestinationURL(samlProvider.IDPMetadata)
+	idpURL, err = DestinationURL(samlProvider.IDPMetadata)
 	if err != nil {
 		return "", "", fmt.Errorf("get idp url: %w", err)
 	}

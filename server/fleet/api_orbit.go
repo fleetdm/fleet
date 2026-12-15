@@ -86,6 +86,17 @@ type OrbitGetConfigResponse struct {
 
 func (r OrbitGetConfigResponse) Error() error { return r.Err }
 
+// DebugLogValue is what debug logging records for the response: the sign-in URL carries the host's sign-in token.
+func (r OrbitGetConfigResponse) DebugLogValue() any {
+	if r.WindowsZeroTouch == nil || r.WindowsZeroTouch.SignInURL == "" {
+		return r
+	}
+	zt := *r.WindowsZeroTouch
+	zt.SignInURL = "<redacted>"
+	r.WindowsZeroTouch = &zt
+	return r
+}
+
 /////////////////////////////////////////////////////////////////////////////////
 // Enroll Orbit
 /////////////////////////////////////////////////////////////////////////////////
@@ -449,8 +460,8 @@ func (r OrbitPostWindowsMDMEnrollmentAccountResponse) Status() int  { return htt
 // Post Orbit Windows zero-touch result
 /////////////////////////////////////////////////////////////////////////////////
 
-// OrbitPostWindowsZeroTouchResultRequest is sent by fleetd when Windows zero-touch setup ends on the host. Fleet accepts only
-// WindowsZeroTouchCompleted for now: setup finished and the end user signed in to Windows.
+// OrbitPostWindowsZeroTouchResultRequest is sent by fleetd when Windows zero-touch setup ends on the host: WindowsZeroTouchCompleted
+// once the end user signed in to Windows, or WindowsZeroTouchFailed when setup couldn't finish.
 type OrbitPostWindowsZeroTouchResultRequest struct {
 	OrbitNodeKey string                 `json:"orbit_node_key"`
 	Status       WindowsZeroTouchStatus `json:"status"`
