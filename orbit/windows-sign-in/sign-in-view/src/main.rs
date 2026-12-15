@@ -3,7 +3,7 @@
 //! fleetd's broker runs it as a hidden low-privilege account on the sign-in desktop. It shows one full-screen page from
 //! the configuration file fleetd writes (Fleet's sign-in page, then the setup page) and nothing else: navigation is
 //! limited to Fleet's and the IdP's origins, and there are no new windows, downloads, file pickers, dialogs, context
-//! menus, developer tools or browser shortcuts.
+//! menus, PDF save or print buttons, developer tools or browser shortcuts.
 //!
 //!   fleet-sign-in-view --config <view.json>   show the configured page until the configuration says to close
 //!   fleet-sign-in-view --prewarm <url>        start WebView2 once and load url, then exit (during Windows setup)
@@ -39,10 +39,24 @@ const EXIT_PREWARM_PAGE_FAILED: i32 = 6;
 /// view loads it again. The end user has no reload key.
 const RETRY_DELAY: Duration = Duration::from_secs(10);
 
-/// Runs before any page script in every frame: no print dialog and no file pickers, either of which opens a file dialog,
-/// a way out of the sign-in screen. It also runs in about:blank frames; the contentWindow getters stay for runtimes that
-/// skip them. Shadow roots are made open, so the click listener sees a file input inside one that a page asked to be
-/// closed. Printing is also silent (--kiosk-printing), so there's no print dialog even if a page gets past this.
+/// Every PDF viewer toolbar item. Save, Save As and Print are the ones that matter; the rest (settings menus, bookmarks)
+/// serve no sign-in page and hide UI that later runtimes may extend.
+const PDF_TOOLBAR_HIDDEN: COREWEBVIEW2_PDF_TOOLBAR_ITEMS = COREWEBVIEW2_PDF_TOOLBAR_ITEMS(
+    COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE_AS.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_PRINT.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_MORE_SETTINGS.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_BOOKMARKS.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_FULL_SCREEN.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_PAGE_LAYOUT.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SEARCH.0,
+);
+
+/// Runs before any page script in every frame: no print dialog, no file pickers and no Windows share sheet, each of which
+/// opens a dialog or app that is a way out of the sign-in screen. It also runs in about:blank frames; the contentWindow
+/// getters stay for runtimes that skip them. Shadow roots are made open, so the click listener sees a file input inside
+/// one that a page asked to be closed. Printing is also silent (--kiosk-printing), so there's no print dialog even if a
+/// page gets past this.
 const GUARD_SCRIPT: &str = r#"(() => {
   const nothing = () => undefined;
   const guard = (w) => {
@@ -52,6 +66,9 @@ const GUARD_SCRIPT: &str = r#"(() => {
       w.print = nothing;
       for (const f of ['showOpenFilePicker', 'showSaveFilePicker', 'showDirectoryPicker']) {
         try { Object.defineProperty(w, f, { value: undefined }); } catch (e) {}
+      }
+      for (const f of ['share', 'canShare']) {
+        try { Object.defineProperty(w.Navigator.prototype, f, { value: undefined }); } catch (e) {}
       }
       w.HTMLInputElement.prototype.showPicker = nothing;
       const attachShadow = w.Element.prototype.attachShadow;
@@ -286,8 +303,8 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
             }),
             Box::new(move |error, environment| {
                 error?;
-                tx.send(environment.ok_or_else(|| windows_core::Error::from(E_POINTER)))
-                    .expect("send environment");
+                // The receiver waits below; a send fails only if it's gone, and then nobody needs the result.
+                let _ = tx.send(environment.ok_or_else(|| windows_core::Error::from(E_POINTER)));
                 Ok(())
             }),
         )?;
@@ -303,8 +320,7 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
             }),
             Box::new(move |error, controller| {
                 error?;
-                tx.send(controller.ok_or_else(|| windows_core::Error::from(E_POINTER)))
-                    .expect("send controller");
+                let _ = tx.send(controller.ok_or_else(|| windows_core::Error::from(E_POINTER)));
                 Ok(())
             }),
         )?;
@@ -320,9 +336,9 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
     let webview = unsafe { controller.CoreWebView2()? };
     lock_down(&webview, &controller)?;
 
-    let allowed = match &mode {
-        Mode::Prewarm(url) => vec![origin_of(url)],
-        Mode::Config(_) => Vec::new(),
+    let (allowed, prewarm_url) = match &mode {
+        Mode::Prewarm(url) => (vec![origin_of(url)], Some(url.clone())),
+        Mode::Config(_) => (Vec::new(), None),
     };
     VIEW.with(|v| {
         *v.borrow_mut() = Some(View {
@@ -343,11 +359,12 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
             failed_at: None,
         })
     });
-    if let Some(url) = VIEW.with(|v| match &v.borrow().as_ref().unwrap().mode {
-        Mode::Prewarm(url) => Some(url.clone()),
-        Mode::Config(_) => None,
-    }) {
-        VIEW.with(|v| v.borrow_mut().as_mut().unwrap().own_start = true);
+    if let Some(url) = prewarm_url {
+        VIEW.with(|v| {
+            if let Some(view) = v.borrow_mut().as_mut() {
+                view.own_start = true;
+            }
+        });
         unsafe { webview.Navigate(&HSTRING::from(url))? };
     } else {
         poll();
@@ -425,6 +442,14 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
         }
         if let Ok(s6) = settings.cast::<ICoreWebView2Settings6>() {
             s6.SetIsSwipeNavigationEnabled(false)?;
+        }
+        // Any https page can be a PDF, and the PDF viewer's Save button opens a native Save As dialog that the guard script
+        // can't reach: a file browser on the sign-in desktop. Its Print button would print without asking.
+        if let Ok(s7) = settings.cast::<ICoreWebView2Settings7>() {
+            s7.SetHiddenPdfToolbarItems(PDF_TOOLBAR_HIDDEN)?;
+        } else {
+            log("the PDF viewer's save and print buttons can't be hidden: WebView2 runtime too old");
+            return Err(webview2_com::Error::WindowsError(windows_core::Error::from(E_POINTER)));
         }
 
         let mut token = 0i64;
@@ -712,7 +737,7 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
         }),
         Box::new(move |error, _| {
             error?;
-            tx.send(()).expect("send guard registration");
+            let _ = tx.send(());
             Ok(())
         }),
     )?;
@@ -927,6 +952,17 @@ fn create_window() -> windows_core::Result<HWND> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pdf_viewer_cannot_save_or_print() {
+        for item in [
+            COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE,
+            COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE_AS,
+            COREWEBVIEW2_PDF_TOOLBAR_ITEMS_PRINT,
+        ] {
+            assert!(PDF_TOOLBAR_HIDDEN.contains(item), "{item:?}");
+        }
+    }
 
     #[test]
     fn allowed_navigation() {

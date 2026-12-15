@@ -14,7 +14,7 @@ cargo build --release --target x86_64-pc-windows-msvc
 cargo build --release --target aarch64-pc-windows-msvc
 ```
 
-For a quick check from Linux or macOS, `cargo check --target x86_64-pc-windows-gnu` and `cargo clippy --target x86_64-pc-windows-gnu --all-targets`. A GNU build of the view needs `WebView2Loader.dll` next to it at runtime, so it's only for development.
+Linting needs no Windows machine: `cargo clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings` works from Linux or macOS, as CI runs it (also for `aarch64-pc-windows-msvc`). The lint policy is in `Cargo.toml` (`[workspace.lints]`): production code doesn't unwrap, expect or panic, because both binaries run in or next to the Windows sign-in process. Dependencies are checked with [cargo-deny](https://github.com/EmbarkStudios/cargo-deny): `cargo deny --locked check` (configured in `deny.toml`).
 
 Unit tests run on Windows: `cargo test`.
 

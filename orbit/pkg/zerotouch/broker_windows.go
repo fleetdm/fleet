@@ -66,8 +66,9 @@ const (
 // error if it can't listen, so fleetd starts it again.
 func RunBroker(opts BrokerOptions) error {
 	runtime.LockOSThread() // window station, desktop and input calls act on this thread
+	// SeDebugPrivilege: the view guard opens the view's processes whatever access control they set on themselves.
 	enablePrivileges("SeAssignPrimaryTokenPrivilege", "SeIncreaseQuotaPrivilege", "SeBackupPrivilege", "SeRestorePrivilege",
-		"SeTcbPrivilege")
+		"SeTcbPrivilege", "SeDebugPrivilege")
 	dir := filepath.Join(opts.RootDir, dirName)
 
 	// A broker left from before fleetd restarted may still run the view; the new one waits for it rather than showing a
@@ -211,6 +212,11 @@ func runView(dir string, opts BrokerOptions, hotkey <-chan error) error {
 		return err
 	}
 	defer windows.CloseHandle(job) //nolint:errcheck // closing it ends every process of the view
+	guard, err := newViewGuard(job, token)
+	if err != nil {
+		return err
+	}
+	defer guard.close()
 
 	stderr := filepath.Join(dir, "view.log")
 	if fi, err := os.Stat(stderr); err == nil && fi.Size() > maxViewLogSize {
@@ -222,7 +228,7 @@ func runView(dir string, opts BrokerOptions, hotkey <-chan error) error {
 			return err
 		}
 		defer procCloseDesktop.Call(uintptr(desktop)) //nolint:errcheck
-		proc, err := launchView(token, env, `winsta0\`+prewarmDesktopName, job, stderr, opts.ViewPath, "--prewarm", opts.PrewarmURL)
+		proc, err := launchView(token, env, `winsta0\`+prewarmDesktopName, job, guard, stderr, opts.ViewPath, "--prewarm", opts.PrewarmURL)
 		if err != nil {
 			return err
 		}
@@ -268,7 +274,7 @@ func runView(dir string, opts BrokerOptions, hotkey <-chan error) error {
 
 	viewConfig := filepath.Join(viewDir, ViewConfigFile)
 	launch := func() (windows.Handle, error) {
-		return launchView(token, env, `winsta0\Winlogon`, job, stderr, opts.ViewPath, "--config", viewConfig)
+		return launchView(token, env, `winsta0\Winlogon`, job, guard, stderr, opts.ViewPath, "--config", viewConfig)
 	}
 	proc, err := launch()
 	if err != nil {
@@ -287,6 +293,7 @@ func runView(dir string, opts BrokerOptions, hotkey <-chan error) error {
 			return err
 		default:
 		}
+		guard.checkWindows()
 		if ev, _ := windows.WaitForSingleObject(proc, 500); ev != windows.WAIT_OBJECT_0 {
 			continue
 		}
@@ -586,7 +593,9 @@ func newViewJob(belowNormal bool) (windows.Handle, error) {
 	return j, nil
 }
 
-func launchView(token windows.Token, env *uint16, desktop string, job windows.Handle, stderrPath, viewPath string, args ...string) (windows.Handle, error) {
+func launchView(token windows.Token, env *uint16, desktop string, job windows.Handle, guard *viewGuard, stderrPath, viewPath string,
+	args ...string,
+) (windows.Handle, error) {
 	si := &windows.StartupInfo{Desktop: utf16Ptr(desktop)}
 	si.Cb = uint32(unsafe.Sizeof(*si))
 	// The view's output goes to a file only SYSTEM and Administrators can read.
@@ -606,6 +615,7 @@ func launchView(token windows.Token, env *uint16, desktop string, job windows.Ha
 		return 0, fmt.Errorf("start view: %w", err)
 	}
 	defer windows.CloseHandle(pi.Thread) //nolint:errcheck
+	guard.allowView(pi.ProcessId)
 	if err := windows.AssignProcessToJobObject(job, pi.Process); err != nil {
 		_ = windows.TerminateProcess(pi.Process, 1)
 		windows.CloseHandle(pi.Process) //nolint:errcheck
