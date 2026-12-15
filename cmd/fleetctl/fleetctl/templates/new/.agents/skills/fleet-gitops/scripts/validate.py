@@ -68,6 +68,8 @@ LABEL_RULES = {
 AUTOMATION_KEYS = ("install_software", "run_script", "resend_configuration_profile", "calendar_events_enabled",
                    "conditional_access_enabled", "webhooks_and_tickets_enabled")
 PATCH_OPTIONS = ("force_patch", "patch_when_closed", "notify_before_patching", "patch_deadline")
+SOFTWARE_KEYS = ("packages", "app_store_apps", "fleet_maintained_apps", "patch_deadline_settings")
+PATCH_DEADLINE_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 PATH_KEYS = {"path", "package_path", "apple_setup_assistant", "end_user_license_agreement", "activation"}
 GLOB_CHARS = set("*?[{")
 SCRIPT_EXTS = {".sh", ".ps1", ".py"}
@@ -824,9 +826,10 @@ def check_software(ctx, fs, software):
     if not isinstance(software, dict):
         ctx.fail(src, "'software' must be a mapping")
         return
-    unknown = set(software) - {"packages", "app_store_apps", "fleet_maintained_apps"}
+    unknown = set(software) - set(SOFTWARE_KEYS)
     if unknown:
-        ctx.fail(src, f"unknown software key(s) {sorted(unknown)}; allowed: packages, app_store_apps, fleet_maintained_apps")
+        ctx.fail(src, f"unknown software key(s) {sorted(unknown)}; allowed: {', '.join(SOFTWARE_KEYS)}")
+    check_patch_deadline_settings(ctx, src, software.get("patch_deadline_settings"))
 
     packages = software.get("packages")
     if isinstance(packages, list):
@@ -920,6 +923,61 @@ def check_software(ctx, fs, software):
         check_bool(ctx, isrc, merged, "setup_experience", what)
         check_categories(ctx, isrc, merged, what)
         walk_paths(ctx, isrc, {k: v for k, v in item.items() if k in ("install_script", "uninstall_script", "post_install_script", "pre_install_query", "icon")}, what)
+
+
+def unquoted_hhmm(value, backend):
+    """fleetctl reads an unquoted 17:00 as a string, but YAML 1.1 reads it as a base-60 int: 17*60 in PyYAML (only
+    with a nonzero first digit) and 17*3600 in Ruby. Return the H:MM it came from, or None for a plain number."""
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        return None
+    if backend == "ruby":
+        if value % 60:
+            return None
+        value //= 60
+    elif value < 60:
+        return None
+    h, m = divmod(value, 60)
+    return f"{h}:{m:02d}" if h <= 23 else None
+
+
+def patch_deadline_error(days, tm, backend):
+    """Return the first error fleet.ValidatePatchDeadlineSettings would report, or None."""
+    if days is None or days == []:
+        return '"days" must include at least one day.'
+    if not isinstance(days, list):
+        return '"days" must be a list of days, for example ["monday", "wednesday"].'
+    seen = set()
+    for day in days:
+        if not isinstance(day, str) or day not in PATCH_DEADLINE_DAYS:
+            options = ", ".join(f'"{d}"' for d in PATCH_DEADLINE_DAYS[:-1])
+            return (f'"days" includes an invalid value "{"null" if day is None else day}". '
+                    f'Options are {options}, and "{PATCH_DEADLINE_DAYS[-1]}".')
+        if day in seen:
+            return f'"days" includes "{day}" more than once.'
+        seen.add(day)
+    tm = unquoted_hhmm(tm, backend) or tm
+    if tm is None or tm == "":
+        return '"time" is required.'
+    if not isinstance(tm, str):
+        return '"time" must be wrapped in quotes, for example "17:00".'
+    hm = re.fullmatch(r"(\d{1,2}):(\d{2})", tm)
+    if not hm or int(hm.group(1)) > 23 or int(hm.group(2)) > 59:
+        return '"time" must be in HH:MM (24-hour) format, for example "17:00".'
+    return None
+
+
+def check_patch_deadline_settings(ctx, src, settings):
+    what = "software.patch_deadline_settings"
+    if settings is None:  # fleetctl reads null as unset
+        return
+    if not isinstance(settings, dict):
+        ctx.fail(src, f"{what} must be a mapping with 'days' and 'time'")
+        return
+    for k in sorted(set(settings) - {"days", "time"}):
+        ctx.fail(src, f"{what}: unknown key '{k}'")
+    err = patch_deadline_error(settings.get("days"), settings.get("time"), ctx.yaml_backend)
+    if err:
+        ctx.fail(src, f"{what}: {err}")
 
 
 def check_package(ctx, f, pkg, fs):
