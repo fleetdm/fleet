@@ -297,6 +297,85 @@ describe("Device User Page", () => {
 
       expect(screen.queryByText(REGULAR_DUP_MATCHER)).toBeNull();
     });
+    it.each([
+      [{ setup_only: "1" }, true],
+      [{ setup_only: "1", sign_in_screen: "1" }, false],
+    ])(
+      "shows the info button on a Windows setup page with query %o: %s",
+      async (query, showsInfo) => {
+        const host = createMockHost() as IHostDevice;
+        host.platform = "windows";
+
+        await setupTest(
+          { host },
+          {
+            setup_experience_results: {
+              software: [
+                {
+                  name: "step 1.msi",
+                  status: "pending",
+                  type: "software_installer",
+                },
+              ],
+              scripts: [],
+            },
+          },
+          { query }
+        );
+        await waitFor(() => {
+          expect(
+            screen.getByText(SETTING_UP_YOUR_DEVICE_MATCHER)
+          ).toBeInTheDocument();
+        });
+
+        expect(!!screen.queryByRole("button", { name: /Info/ })).toBe(
+          showsInfo
+        );
+      }
+    );
+    it("shows no links on the sign-in screen's setup page, even in a narrow window", async () => {
+      const originalMatchMedia = window.matchMedia;
+      window.matchMedia = jest.fn().mockImplementation((query) => ({
+        matches: true,
+        media: query,
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+        addListener: jest.fn(),
+        removeListener: jest.fn(),
+        onchange: null,
+        dispatchEvent: jest.fn(),
+      })) as typeof window.matchMedia;
+      try {
+        const host = createMockHost() as IHostDevice;
+        host.platform = "windows";
+
+        await setupTest(
+          { host },
+          {
+            setup_experience_results: {
+              software: [
+                {
+                  name: "step 1.msi",
+                  status: "pending",
+                  type: "software_installer",
+                },
+              ],
+              scripts: [],
+            },
+          },
+          { query: { setup_only: "1", sign_in_screen: "1" } }
+        );
+        await waitFor(() => {
+          expect(
+            screen.getByText(SETTING_UP_YOUR_DEVICE_MATCHER)
+          ).toBeInTheDocument();
+        });
+
+        expect(screen.queryAllByRole("link")).toHaveLength(0);
+      } finally {
+        window.matchMedia = originalMatchMedia;
+      }
+    });
     it("renders the regular setup experience page if some software failed and macos_require_all_software is not true", async () => {
       const host = createMockHost() as IHostDevice;
       host.platform = "darwin";

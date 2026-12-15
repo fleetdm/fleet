@@ -11,6 +11,7 @@ import {
   createMockRouter,
 } from "test/test-utils";
 
+import { getSignInScreenStart, rememberSignInScreenStart } from "./helpers";
 import DEPSSOLoginPage from "./MDMAppleSSOPage";
 
 const mdmSSOUrl = baseUrl("/mdm/sso");
@@ -18,6 +19,8 @@ const mdmSSOUrl = baseUrl("/mdm/sso");
 const render = createCustomRenderer({ withBackendMock: true });
 
 describe("MDMAppleSSOPage", () => {
+  beforeEach(() => sessionStorage.clear());
+
   const createMockLocation = (
     overrides?: Partial<HistoryLocation<IMDMSSOParams>>
   ): HistoryLocation<IMDMSSOParams> => {
@@ -34,6 +37,10 @@ describe("MDMAppleSSOPage", () => {
   };
 
   it("calls the SSO API with initiator from the query string when auto-triggered", async () => {
+    // An earlier Windows sign-in screen in this tab.
+    rememberSignInScreenStart(
+      "https://fleet.example.com/mdm/sso?sign_in_token=old"
+    );
     let requestBody: Record<string, unknown> = {};
 
     mockServer.use(
@@ -59,6 +66,7 @@ describe("MDMAppleSSOPage", () => {
       expect(requestBody.initiator).toBe("mdm_sso");
     });
     expect(requestBody.deviceinfo).toBe("testdeviceinfo");
+    expect(getSignInScreenStart()).toBeNull();
   });
 
   it("does not call the SSO API automatically for the setup_experience initiator", async () => {
@@ -92,6 +100,28 @@ describe("MDMAppleSSOPage", () => {
     });
 
     expect(postSpy).not.toHaveBeenCalled();
+    expect(getSignInScreenStart()).toBeNull();
+  });
+
+  it("remembers the start page when the Windows sign-in screen opens it", async () => {
+    render(
+      <DEPSSOLoginPage
+        location={createMockLocation({
+          pathname: "/mdm/sso",
+          query: {
+            initiator: "setup_experience",
+            deviceinfo: "",
+            sign_in_token: "the-token",
+          },
+        })}
+        params={{}}
+        router={createMockRouter()}
+        routes={[]}
+      />
+    );
+
+    expect(await screen.findByText("Sign in")).toBeInTheDocument();
+    expect(getSignInScreenStart()).toBe(window.location.href);
   });
 
   it("fallbacks to mdm_sso initiator when no initiator is provided", async () => {

@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import RevealButton from "components/buttons/RevealButton";
 import Card from "components/Card";
 import Icon from "components/Icon";
+import Spinner from "components/Spinner";
 import Textarea from "components/Textarea";
 import TooltipWrapper from "components/TooltipWrapper";
 import { ISetupStep } from "interfaces/setup";
@@ -19,24 +20,26 @@ import SetupStatusTable from "./SetupStatusTable";
 const baseClass = "setting-up-your-device";
 
 interface ISettingUpYourDevice {
-  setupSteps: ISetupStep[];
-  toggleInfoModal: () => void;
-  requireAllSoftware: boolean;
-  platform: string;
+  /** Undefined until the steps are known: the in-progress message shows with a spinner. */
+  setupSteps?: ISetupStep[];
+  toggleInfoModal?: () => void;
+  requireAllSoftware?: boolean;
+  platform?: string;
 }
 
 const SettingUpYourDevice = ({
   setupSteps,
   toggleInfoModal,
-  requireAllSoftware,
+  requireAllSoftware = false,
   platform,
 }: ISettingUpYourDevice) => {
   const [showError, setShowError] = useState(false);
   let title;
   let message;
-  const failedSoftware = requireAllSoftware
-    ? getFailedSoftwareInstall(setupSteps)
-    : null;
+  const failedSoftware =
+    setupSteps && requireAllSoftware
+      ? getFailedSoftwareInstall(setupSteps)
+      : null;
   if (failedSoftware) {
     title = "Device setup failed";
     message = (
@@ -63,7 +66,7 @@ const SettingUpYourDevice = ({
         </p>
       </>
     );
-  } else if (hasRemainingSetupSteps(setupSteps)) {
+  } else if (!setupSteps || hasRemainingSetupSteps(setupSteps)) {
     title = "Setting up your device...";
     message = (
       <p>
@@ -87,12 +90,15 @@ const SettingUpYourDevice = ({
       <Card paddingSize="xlarge">
         <div className={`${baseClass}__header`}>
           <h2>{title}</h2>
-          {!failedSoftware && platform !== "darwin" && (
+          {!failedSoftware && toggleInfoModal && platform !== "darwin" && (
             <InfoButton onClick={toggleInfoModal} />
           )}
         </div>
         {message}
-        {!failedSoftware && <SetupStatusTable statuses={setupSteps} />}
+        {!setupSteps && <Spinner delay={0} verticalPadding="small" />}
+        {setupSteps && !failedSoftware && (
+          <SetupStatusTable statuses={setupSteps} />
+        )}
         {failedSoftware && (
           <div className={`${baseClass}__failure-state`}>
             <RevealButton
