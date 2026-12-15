@@ -617,6 +617,12 @@ function Force-Remove-Orbit {
     #Stoping Orbit
     Stop-Orbit
 
+    #Unregister the zero-touch sign-in screen components: left registered without fleetd, they keep the sign-in screen locked
+    foreach ($key in @("Credential Providers", "Credential Provider Filters")) {
+      Remove-Item -LiteralPath ("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\" + $key + "\` + constant.WindowsCredentialProviderCLSID + `") -Recurse -Force -ErrorAction "SilentlyContinue"
+    }
+    Remove-Item -LiteralPath "HKLM:\SOFTWARE\Classes\CLSID\` + constant.WindowsCredentialProviderCLSID + `" -Recurse -Force -ErrorAction "SilentlyContinue"
+
     #Remove Service
     $service = Get-WmiObject -Class Win32_Service -Filter "Name='Fleet osquery'"
     if ($service) {

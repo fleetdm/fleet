@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -171,4 +172,31 @@ func TestWindowsInstallerUtilsSecretFileACL(t *testing.T) {
 	assert.Contains(t, fn, "[System.IO.File]::Create($targetSecretFile, 4096, [System.IO.FileOptions]::None, $secretFileSecurity)")
 	assert.NotContains(t, fn, "catch", "a failure to set the DACL must stop the install, not be swallowed")
 	assert.Contains(t, fn, "[System.IO.File]::Open($targetSecretFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)", "an existing file is restricted while held exclusively, without truncating it")
+}
+
+func TestWindowsInstallerUtilsUninstallUnregistersSignInComponents(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, windowsPSInstallerUtils.Execute(&buf, Options{}))
+	script := buf.String()
+
+	start := strings.Index(script, "function Force-Remove-Orbit {")
+	require.NotEqual(t, -1, start)
+	end := strings.Index(script[start:], "\n}\n")
+	require.NotEqual(t, -1, end)
+	fn := script[start : start+end]
+
+	stop := strings.Index(fn, "Stop-Orbit")
+	removeFiles := strings.Index(fn, "Remove-Item -LiteralPath $targetPath")
+	require.NotEqual(t, -1, stop)
+	require.NotEqual(t, -1, removeFiles)
+	for _, key := range []string{
+		`"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\" + $key + "\` + constant.WindowsCredentialProviderCLSID + `"`,
+		`"HKLM:\SOFTWARE\Classes\CLSID\` + constant.WindowsCredentialProviderCLSID + `"`,
+	} {
+		i := strings.Index(fn, key)
+		require.NotEqual(t, -1, i, key)
+		assert.Less(t, stop, i, "unregistered once fleetd stopped")
+		assert.Less(t, i, removeFiles, "unregistered before anything else can fail")
+	}
+	assert.Contains(t, fn, `foreach ($key in @("Credential Providers", "Credential Provider Filters"))`)
 }
