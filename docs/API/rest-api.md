@@ -16012,7 +16012,7 @@ Update a package to install on macOS, Windows, Linux, iOS, iPadOS, or tvOS hosts
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
 | software_title_id | integer | path | **Required.** The software title's ID. |
-| package_id | integer | path | **Required.** The package's ID. Use the package's `id` from the `packages` array in [Get software title](https://fleetdm.com/docs/rest-api/rest-api#get-software-title). |
+| package_id | integer | path | **Required.** The package's ID. Use the package's `id` from the `packages` array in [Get software title](https://fleetdm.com/docs/rest-api/rest-api#get-software-title). For Fleet-maintained apps, use this `id`. Other versions in `fleet_maintained_versions` are cached versions and return `404`. |
 | software        | file    | body | Installer package file or custom script file. Supported packages are `.pkg`, `.msi`, `.exe`, `.deb`, `.rpm`, `.tar.gz`, `.ipa`, `.sh`, `.py`, and `.ps1`.   |
 | upload_id       | string  | body | The `upload_id` from [Create staged upload](https://fleetdm.com/docs/rest-api/rest-api#create-staged-upload). Use instead of `software` to replace the package with one uploaded directly to GCS. |
 | filename        | string  | body | The package's file name, including its extension. Required with `upload_id`. |
@@ -16952,7 +16952,7 @@ Deletes one package from a software title. Use this endpoint for custom packages
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
 | software_title_id | integer | path | **Required.** The software title's ID. |
-| package_id | integer | path | **Required.** The package's ID. Use the package's `id` from the `packages` array in [Get software title](https://fleetdm.com/docs/rest-api/rest-api#get-software-title). |
+| package_id | integer | path | **Required.** The package's ID. Use the package's `id` from the `packages` array in [Get software title](https://fleetdm.com/docs/rest-api/rest-api#get-software-title). For Fleet-maintained apps, use this `id`. Other versions in `fleet_maintained_versions` are cached versions and return `404`. |
 | fleet_id | integer | query | **Required.** The fleet ID. |
 
 #### Example
@@ -16970,7 +16970,7 @@ Deletes one package from a software title. Use this endpoint for custom packages
 
 _Available in Fleet Premium._
 
-Deletes one Apple App Store (VPP), Google Play, or Microsoft Store app version from a software title. On Android hosts, Fleet also uninstalls the app. On all other hosts, the app stays installed.
+Deletes one Apple App Store (VPP), Google Play, or Microsoft Store app version from a software title. To delete every version, call this endpoint once per version. To delete a custom package or Fleet-maintained app, use [Delete package](https://fleetdm.com/docs/rest-api/rest-api#delete-package). On Android hosts, Fleet also uninstalls the app. On all other hosts, the app stays installed.
 
 `DELETE /api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id`
 
