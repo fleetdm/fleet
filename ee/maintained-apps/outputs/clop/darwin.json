@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.8.7",
+      "version": "3.8.8",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.lowtechguys.Clop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.lowtechguys.Clop' AND version_compare(bundle_short_version, '3.8.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.lowtechguys.Clop' AND version_compare(bundle_short_version, '3.8.8') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.lowtechguys.Clop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://files.lowtechguys.com/releases/Clop-3.8.7.dmg",
+      "installer_url": "https://files.lowtechguys.com/releases/Clop-3.8.8.dmg",
       "install_script_ref": "98d09b8e",
       "uninstall_script_ref": "1ef68f8f",
-      "sha256": "1f26922f4333f32b489f9a58c14c17cddd485da3aa2f8dedceb885b5318bbf39",
+      "sha256": "4f9435655f15b393f43e64f5efab3359ba0d4fcc7d78c50642144a2190c3b86c",
       "default_categories": [
         "Developer tools"
       ]

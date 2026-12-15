@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.53.0",
+      "version": "4.53.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'ch.shiftcrypto.wallet';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'ch.shiftcrypto.wallet' AND version_compare(bundle_short_version, '4.53.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'ch.shiftcrypto.wallet' AND version_compare(bundle_short_version, '4.53.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'ch.shiftcrypto.wallet' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/BitBoxSwiss/bitbox-wallet-app/releases/download/v4.53.0/BitBox-4.53.0-macOS.dmg",
+      "installer_url": "https://github.com/BitBoxSwiss/bitbox-wallet-app/releases/download/v4.53.2/BitBox-4.53.2-macOS.dmg",
       "install_script_ref": "197f34a2",
       "uninstall_script_ref": "4eb136e3",
-      "sha256": "add5933b807fde91b6d7a8c24f9cc7f176e5e64d8b4826b55715c9a26156443b",
+      "sha256": "356fe145aa9aadd4d7c20aad7a3c92448f45dbe9f31288cdd3afd09ac68249b6",
       "default_categories": [
         "Productivity"
       ]

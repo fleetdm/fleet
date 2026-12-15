@@ -16,6 +16,7 @@ import (
 	"github.com/WatchBeam/clock"
 	gocache "github.com/patrickmn/go-cache"
 
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -104,6 +105,9 @@ type Service struct {
 
 	// orgLogoStore stores the bytes of customer-uploaded org logos.
 	orgLogoStore fleet.OrgLogoStore
+
+	// newAIProviderClient makes the client for the customer's AI provider, llm.New unless a test replaces it.
+	newAIProviderClient func(llm.Provider, string) (llm.Client, error)
 
 	// notificationsSvc is the notifications bounded context service for write operations.
 	notificationsSvc fleet.NotificationsWriteService

@@ -556,7 +556,23 @@ type InsertSoftwareInstallRequestFunc func(ctx context.Context, hostID uint, sof
 
 type InsertSoftwareUninstallRequestFunc func(ctx context.Context, executionID string, hostID uint, softwareInstallerID uint, selfService bool) error
 
-type GetDetailsForUninstallFromExecutionIDFunc func(ctx context.Context, executionID string) (string, *string, bool, error)
+type InsertMicrosoftStoreAppInstallRequestFunc func(ctx context.Context, hostID uint, vppAppTeamID uint, opts fleet.HostSoftwareInstallOptions) (string, error)
+
+type InsertMicrosoftStoreAppUninstallRequestFunc func(ctx context.Context, executionID string, hostID uint, vppAppTeamID uint, selfService bool) error
+
+type HostHasActiveStoreAppInstallFunc func(ctx context.Context, hostID uint) (bool, error)
+
+type MapStoreAppTitlesPendingFunc func(ctx context.Context, hostID uint) (map[uint]struct{}, error)
+
+type MapStoreAppTitlesRecentlyInstalledFunc func(ctx context.Context, hostID uint, seconds int) (map[uint]struct{}, error)
+
+type CountHostStoreAppInstallAttemptsFunc func(ctx context.Context, hostID uint, vppAppTeamID uint, policyID uint) (int, error)
+
+type CountRecentPolicyStoreAppInstallAttemptsFunc func(ctx context.Context, hostID uint, vppAppTeamID uint, window time.Duration) (int, error)
+
+type ResetNonPolicyStoreAppInstallAttemptsFunc func(ctx context.Context, hostID uint, vppAppTeamID uint) error
+
+type GetDetailsForUninstallFromExecutionIDFunc func(ctx context.Context, executionID string) (string, *string, bool, *string, string, error)
 
 type PatchNotificationExistsForAppFunc func(ctx context.Context, hostID uint, softwareTitleID uint) (bool, error)
 
@@ -1854,6 +1870,8 @@ type ClearSoftwareInstallerAutoInstallPolicyStatusForHostsFunc func(ctx context.
 
 type GetSoftwareInstallDetailsFunc func(ctx context.Context, executionId string) (*fleet.SoftwareInstallDetails, error)
 
+type GetMicrosoftStoreAppForExecutionFunc func(ctx context.Context, executionID string) (storeID string, packageFamilyName string, err error)
+
 type ListReadyToExecuteSoftwareInstallsFunc func(ctx context.Context, hostID uint) ([]string, error)
 
 type GetHostLastInstallDataFunc func(ctx context.Context, hostID uint, installerID uint) (*fleet.HostLastInstallData, error)
@@ -2451,6 +2469,8 @@ type DeleteGoogleConditionalAccessDevicesExceptFunc func(ctx context.Context, cu
 type PurgeDeletedGoogleConditionalAccessIntegrationFunc func(ctx context.Context, deletedBefore time.Time, limit int) (bool, error)
 
 type SetGoogleConditionalAccessIntegrationStateFunc func(ctx context.Context, secret string, fromStates []fleet.ConditionalAccessGoogleState, toState fleet.ConditionalAccessGoogleState, errorMessage *string) (bool, error)
+
+type ClearGoogleConditionalAccessIntegrationSecretFunc func(ctx context.Context, secret string, fromStates []fleet.ConditionalAccessGoogleState, toState fleet.ConditionalAccessGoogleState, errorMessage *string) (bool, error)
 
 type GetGoogleConditionalAccessDeviceFunc func(ctx context.Context, hostUUID string, customerID string) (*fleet.GoogleConditionalAccessDevice, error)
 
@@ -3482,6 +3502,30 @@ type DataStore struct {
 
 	InsertSoftwareUninstallRequestFunc        InsertSoftwareUninstallRequestFunc
 	InsertSoftwareUninstallRequestFuncInvoked bool
+
+	InsertMicrosoftStoreAppInstallRequestFunc        InsertMicrosoftStoreAppInstallRequestFunc
+	InsertMicrosoftStoreAppInstallRequestFuncInvoked bool
+
+	InsertMicrosoftStoreAppUninstallRequestFunc        InsertMicrosoftStoreAppUninstallRequestFunc
+	InsertMicrosoftStoreAppUninstallRequestFuncInvoked bool
+
+	HostHasActiveStoreAppInstallFunc        HostHasActiveStoreAppInstallFunc
+	HostHasActiveStoreAppInstallFuncInvoked bool
+
+	MapStoreAppTitlesPendingFunc        MapStoreAppTitlesPendingFunc
+	MapStoreAppTitlesPendingFuncInvoked bool
+
+	MapStoreAppTitlesRecentlyInstalledFunc        MapStoreAppTitlesRecentlyInstalledFunc
+	MapStoreAppTitlesRecentlyInstalledFuncInvoked bool
+
+	CountHostStoreAppInstallAttemptsFunc        CountHostStoreAppInstallAttemptsFunc
+	CountHostStoreAppInstallAttemptsFuncInvoked bool
+
+	CountRecentPolicyStoreAppInstallAttemptsFunc        CountRecentPolicyStoreAppInstallAttemptsFunc
+	CountRecentPolicyStoreAppInstallAttemptsFuncInvoked bool
+
+	ResetNonPolicyStoreAppInstallAttemptsFunc        ResetNonPolicyStoreAppInstallAttemptsFunc
+	ResetNonPolicyStoreAppInstallAttemptsFuncInvoked bool
 
 	GetDetailsForUninstallFromExecutionIDFunc        GetDetailsForUninstallFromExecutionIDFunc
 	GetDetailsForUninstallFromExecutionIDFuncInvoked bool
@@ -5430,6 +5474,9 @@ type DataStore struct {
 	GetSoftwareInstallDetailsFunc        GetSoftwareInstallDetailsFunc
 	GetSoftwareInstallDetailsFuncInvoked bool
 
+	GetMicrosoftStoreAppForExecutionFunc        GetMicrosoftStoreAppForExecutionFunc
+	GetMicrosoftStoreAppForExecutionFuncInvoked bool
+
 	ListReadyToExecuteSoftwareInstallsFunc        ListReadyToExecuteSoftwareInstallsFunc
 	ListReadyToExecuteSoftwareInstallsFuncInvoked bool
 
@@ -6326,6 +6373,9 @@ type DataStore struct {
 
 	SetGoogleConditionalAccessIntegrationStateFunc        SetGoogleConditionalAccessIntegrationStateFunc
 	SetGoogleConditionalAccessIntegrationStateFuncInvoked bool
+
+	ClearGoogleConditionalAccessIntegrationSecretFunc        ClearGoogleConditionalAccessIntegrationSecretFunc
+	ClearGoogleConditionalAccessIntegrationSecretFuncInvoked bool
 
 	GetGoogleConditionalAccessDeviceFunc        GetGoogleConditionalAccessDeviceFunc
 	GetGoogleConditionalAccessDeviceFuncInvoked bool
@@ -8540,7 +8590,63 @@ func (s *DataStore) InsertSoftwareUninstallRequest(ctx context.Context, executio
 	return s.InsertSoftwareUninstallRequestFunc(ctx, executionID, hostID, softwareInstallerID, selfService)
 }
 
-func (s *DataStore) GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, error) {
+func (s *DataStore) InsertMicrosoftStoreAppInstallRequest(ctx context.Context, hostID uint, vppAppTeamID uint, opts fleet.HostSoftwareInstallOptions) (string, error) {
+	s.mu.Lock()
+	s.InsertMicrosoftStoreAppInstallRequestFuncInvoked = true
+	s.mu.Unlock()
+	return s.InsertMicrosoftStoreAppInstallRequestFunc(ctx, hostID, vppAppTeamID, opts)
+}
+
+func (s *DataStore) InsertMicrosoftStoreAppUninstallRequest(ctx context.Context, executionID string, hostID uint, vppAppTeamID uint, selfService bool) error {
+	s.mu.Lock()
+	s.InsertMicrosoftStoreAppUninstallRequestFuncInvoked = true
+	s.mu.Unlock()
+	return s.InsertMicrosoftStoreAppUninstallRequestFunc(ctx, executionID, hostID, vppAppTeamID, selfService)
+}
+
+func (s *DataStore) HostHasActiveStoreAppInstall(ctx context.Context, hostID uint) (bool, error) {
+	s.mu.Lock()
+	s.HostHasActiveStoreAppInstallFuncInvoked = true
+	s.mu.Unlock()
+	return s.HostHasActiveStoreAppInstallFunc(ctx, hostID)
+}
+
+func (s *DataStore) MapStoreAppTitlesPending(ctx context.Context, hostID uint) (map[uint]struct{}, error) {
+	s.mu.Lock()
+	s.MapStoreAppTitlesPendingFuncInvoked = true
+	s.mu.Unlock()
+	return s.MapStoreAppTitlesPendingFunc(ctx, hostID)
+}
+
+func (s *DataStore) MapStoreAppTitlesRecentlyInstalled(ctx context.Context, hostID uint, seconds int) (map[uint]struct{}, error) {
+	s.mu.Lock()
+	s.MapStoreAppTitlesRecentlyInstalledFuncInvoked = true
+	s.mu.Unlock()
+	return s.MapStoreAppTitlesRecentlyInstalledFunc(ctx, hostID, seconds)
+}
+
+func (s *DataStore) CountHostStoreAppInstallAttempts(ctx context.Context, hostID uint, vppAppTeamID uint, policyID uint) (int, error) {
+	s.mu.Lock()
+	s.CountHostStoreAppInstallAttemptsFuncInvoked = true
+	s.mu.Unlock()
+	return s.CountHostStoreAppInstallAttemptsFunc(ctx, hostID, vppAppTeamID, policyID)
+}
+
+func (s *DataStore) CountRecentPolicyStoreAppInstallAttempts(ctx context.Context, hostID uint, vppAppTeamID uint, window time.Duration) (int, error) {
+	s.mu.Lock()
+	s.CountRecentPolicyStoreAppInstallAttemptsFuncInvoked = true
+	s.mu.Unlock()
+	return s.CountRecentPolicyStoreAppInstallAttemptsFunc(ctx, hostID, vppAppTeamID, window)
+}
+
+func (s *DataStore) ResetNonPolicyStoreAppInstallAttempts(ctx context.Context, hostID uint, vppAppTeamID uint) error {
+	s.mu.Lock()
+	s.ResetNonPolicyStoreAppInstallAttemptsFuncInvoked = true
+	s.mu.Unlock()
+	return s.ResetNonPolicyStoreAppInstallAttemptsFunc(ctx, hostID, vppAppTeamID)
+}
+
+func (s *DataStore) GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, *string, string, error) {
 	s.mu.Lock()
 	s.GetDetailsForUninstallFromExecutionIDFuncInvoked = true
 	s.mu.Unlock()
@@ -13083,6 +13189,13 @@ func (s *DataStore) GetSoftwareInstallDetails(ctx context.Context, executionId s
 	return s.GetSoftwareInstallDetailsFunc(ctx, executionId)
 }
 
+func (s *DataStore) GetMicrosoftStoreAppForExecution(ctx context.Context, executionID string) (storeID string, packageFamilyName string, err error) {
+	s.mu.Lock()
+	s.GetMicrosoftStoreAppForExecutionFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetMicrosoftStoreAppForExecutionFunc(ctx, executionID)
+}
+
 func (s *DataStore) ListReadyToExecuteSoftwareInstalls(ctx context.Context, hostID uint) ([]string, error) {
 	s.mu.Lock()
 	s.ListReadyToExecuteSoftwareInstallsFuncInvoked = true
@@ -15174,6 +15287,13 @@ func (s *DataStore) SetGoogleConditionalAccessIntegrationState(ctx context.Conte
 	s.SetGoogleConditionalAccessIntegrationStateFuncInvoked = true
 	s.mu.Unlock()
 	return s.SetGoogleConditionalAccessIntegrationStateFunc(ctx, secret, fromStates, toState, errorMessage)
+}
+
+func (s *DataStore) ClearGoogleConditionalAccessIntegrationSecret(ctx context.Context, secret string, fromStates []fleet.ConditionalAccessGoogleState, toState fleet.ConditionalAccessGoogleState, errorMessage *string) (bool, error) {
+	s.mu.Lock()
+	s.ClearGoogleConditionalAccessIntegrationSecretFuncInvoked = true
+	s.mu.Unlock()
+	return s.ClearGoogleConditionalAccessIntegrationSecretFunc(ctx, secret, fromStates, toState, errorMessage)
 }
 
 func (s *DataStore) GetGoogleConditionalAccessDevice(ctx context.Context, hostUUID string, customerID string) (*fleet.GoogleConditionalAccessDevice, error) {

@@ -2630,7 +2630,7 @@ func (s *integrationMDMTestSuite) TestConfigProfileSchemaValidation() {
 	const pinLengthLocURI = "./Device/Vendor/MSFT/Policy/Config/DeviceLock/MinDevicePasswordLength"
 	badWin := func() []byte { return mkSyncML(pinLengthLocURI, "six") }
 
-	const hint = " To skip validation, an admin can turn it off in Organization settings > Advanced options."
+	const hint = " To skip validation, an admin can turn it off in Organization settings > Advanced."
 	const appleMsg = `"allowAirDrop" expects a boolean.` + hint
 	const declMsg = `"MinimumLength" expects a number.` + hint
 	const winMsg = `"` + pinLengthLocURI + `" expects a number.` + hint

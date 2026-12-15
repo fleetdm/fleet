@@ -358,7 +358,7 @@ describe("AddHostsModal", () => {
         screen.getByText("Allow only Android zero-touch enrollments")
       ).toBeInTheDocument();
       expect(
-        screen.getByText("Organization settings > Advanced options")
+        screen.getByText("Organization settings > Advanced")
       ).toBeInTheDocument();
       expect(
         screen.queryByText(

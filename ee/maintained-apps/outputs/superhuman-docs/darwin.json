@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.0.31",
+      "version": "1.0.35",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.superhuman.CodaApp.Desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.superhuman.CodaApp.Desktop' AND version_compare(bundle_short_version, '1.0.31') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.superhuman.CodaApp.Desktop' AND version_compare(bundle_short_version, '1.0.35') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.superhuman.CodaApp.Desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://docs-desktop.superhuman.com/releases/Superhuman-Docs-1.0.31-universal.dmg",
+      "installer_url": "https://docs-desktop.superhuman.com/releases/Superhuman-Docs-1.0.35-universal.dmg",
       "install_script_ref": "d413696d",
       "uninstall_script_ref": "0aa66add",
-      "sha256": "63a5722a4402bd01de5dd256a5a84fa907d036e600b72957a8f0596ac1ad3ffe",
+      "sha256": "019ee1a94e3e0b62fb9e6cd58863f028931922ef376cbb1389d92467f8b4228e",
       "default_categories": [
         "Productivity"
       ]

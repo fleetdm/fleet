@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "15.0",
+      "version": "16.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.icons8.Lunacy';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.icons8.Lunacy' AND version_compare(bundle_short_version, '15.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.icons8.Lunacy' AND version_compare(bundle_short_version, '16.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.icons8.Lunacy' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://lcdn.icons8.com/setup/Lunacy_15.0.dmg",
+      "installer_url": "https://lcdn.icons8.com/setup/Lunacy_16.0.dmg",
       "install_script_ref": "38a82882",
       "uninstall_script_ref": "0f8e8b8a",
-      "sha256": "a7e886fb5096521646b1c2f8ba4cee733fa58c17d866e6260eca78d90b58aab8",
+      "sha256": "28e57cdcd2942f7c0ea67a3e95c8cae209ce15675730015bf32772f4f0bff298",
       "default_categories": [
         "Productivity"
       ]
