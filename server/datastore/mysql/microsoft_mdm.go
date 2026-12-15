@@ -318,7 +318,17 @@ func (ds *Datastore) MDMWindowsGetEnrolledDeviceByID(ctx context.Context, enroll
 }
 
 func (ds *Datastore) MDMWindowsGetEnrolledDeviceWithHostUUID(ctx context.Context, hostUUID string) (*fleet.MDMWindowsEnrolledDevice, error) {
-	// Only fetch the most recently enrolled entry which matches the one we enqueue commands for
+	// No host owns a whitespace-only UUID, so it can't identify one.
+	if isBlankHostUUID(hostUUID) {
+		return nil, ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithMessage(hostUUID))
+	}
+	// use the writer because this is sometimes fetched soon after updating the host UUID
+	return mdmWindowsGetEnrolledDeviceWithHostUUIDDB(ctx, ds.writer(ctx), hostUUID)
+}
+
+// mdmWindowsGetEnrolledDeviceWithHostUUIDDB fetches only the most recently enrolled entry, which matches the one we enqueue commands
+// for. An unlinked enrollment has an empty host_uuid, which a blank UUID would otherwise match.
+func mdmWindowsGetEnrolledDeviceWithHostUUIDDB(ctx context.Context, q sqlx.QueryerContext, hostUUID string) (*fleet.MDMWindowsEnrolledDevice, error) {
 	stmt := `SELECT
 		id,
 		mdm_device_id,
@@ -344,11 +354,10 @@ func (ds *Datastore) MDMWindowsGetEnrolledDeviceWithHostUUID(ctx context.Context
 		created_at,
 		updated_at,
 		host_uuid
-		FROM mdm_windows_enrollments WHERE host_uuid = ? ORDER BY created_at DESC, id DESC LIMIT 1`
+		FROM mdm_windows_enrollments WHERE host_uuid = ? AND host_uuid <> '' ORDER BY created_at DESC, id DESC LIMIT 1`
 
 	var winMDMDevice fleet.MDMWindowsEnrolledDevice
-	// use the writer because this is sometimes fetched soon after updating the host UUID
-	if err := sqlx.GetContext(ctx, ds.writer(ctx), &winMDMDevice, stmt, hostUUID); err != nil {
+	if err := sqlx.GetContext(ctx, q, &winMDMDevice, stmt, hostUUID); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithMessage(hostUUID))
 		}
@@ -4466,6 +4475,7 @@ func (ds *Datastore) GetWindowsHostMDMCertificateProfile(ctx context.Context, ho
 		hmwp.host_uuid,
 		hmwp.profile_uuid,
 		hmwp.status,
+		hmwp.command_uuid,
 		hmmc.challenge_retrieved_at,
 		hmmc.not_valid_before,
 		hmmc.not_valid_after,

@@ -1,5 +1,3 @@
-import { format, parseISO } from "date-fns";
-import { isEqual } from "lodash";
 import React, { useContext, useEffect, useState, useMemo } from "react";
 import { useQuery } from "react-query";
 import { SingleValue } from "react-select-5";
@@ -9,7 +7,6 @@ import DataError from "components/DataError";
 import DropdownWrapper from "components/forms/fields/DropdownWrapper";
 import { CustomOptionType } from "components/forms/fields/DropdownWrapper/DropdownWrapper";
 import Icon from "components/Icon";
-import { severityFilters } from "components/SeverityFilter";
 import Spinner from "components/Spinner";
 import TooltipWrapper from "components/TooltipWrapper";
 import { AppContext } from "context/app";
@@ -19,7 +16,6 @@ import {
   DATASET_CONFIG_KEY,
   DATASET_LABEL,
   HistoricalDataConfigKey,
-  ALL_CVE_SOFTWARE_CATEGORY_VALUES,
   IVulnExposureFilterDefaults,
 } from "interfaces/charts";
 import chartsAPI, {
@@ -37,11 +33,15 @@ import CheckerboardViz from "./CheckerboardViz";
 import DataCollectionDisabledState from "./DataCollectionDisabledState";
 import {
   buildInitialChartFilters,
+  chartFilterParams,
+  chartFiltersEdited,
+  DAILY_RESOLUTION,
+  fillMissingDays,
+  formatChartPoints,
   hasActiveHostFilters,
   hasActiveSoftwareFilters,
   hostFilterLines,
   severityDefaultSentence,
-  severitySelection,
   softwareFilterLines,
 } from "./helpers";
 import LineChartViz from "./LineChartViz";
@@ -51,6 +51,11 @@ const baseClass = "chart-card";
 // All charts are currently fixed at a 30-day window. When the server supports
 // configurable ranges we'll add UI and request-param plumbing for this.
 const CHART_DAYS = 30;
+
+// Vulnerability exposure is drawn with one point per day. At this resolution
+// the server returns the days it has time to compute, spread over the range,
+// so on a large instance the chart can have fewer than CHART_DAYS points.
+const CVE_RESOLUTION_HOURS = 24;
 
 // A single consolidated tooltip summarizing every active filter, grouped into
 // "Hosts" and "Software" sections. Each section is omitted when it has no
@@ -200,7 +205,11 @@ const ChartCard = ({
   // A seeded default is how the chart always looks, so flagging it as
   // "Filtered" on load would say nothing. Once shown, the tooltip lists
   // everything narrowing the data, defaults included.
-  const filtersEdited = !isEqual(chartFilters, initialChartFilters);
+  const filtersEdited = chartFiltersEdited(
+    chartFilters,
+    initialChartFilters,
+    isCVE
+  );
   const anyFiltersActive =
     filtersEdited && (hostFiltersActive || softwareFiltersActive);
 
@@ -212,62 +221,18 @@ const ChartCard = ({
       ? true
       : historicalDataEnabled?.[datasetConfigKey] ?? true;
 
-  const queryParams: IChartApiParams = useMemo(() => {
-    // Only narrow categories when not all are selected; EPSS only narrows when
-    // min > 0 or max < 100. The Software tab enters EPSS as 0–100 %, but the
-    // API takes 0.0–1.0, so divide before sending.
-    const narrowsCategories =
-      isCVE &&
-      chartFilters.softwareFilters.length !==
-        ALL_CVE_SOFTWARE_CATEGORY_VALUES.length;
-    const epssMinActive =
-      isCVE && chartFilters.epssMin !== "" && Number(chartFilters.epssMin) > 0;
-    const epssMaxActive =
-      isCVE &&
-      chartFilters.epssMax !== "" &&
-      Number(chartFilters.epssMax) < 100;
-
-    // filterEmptyParams drops undefined/""/null, so a legitimate 0 survives.
-    const severityBounds = isCVE
-      ? severityFilters(severitySelection(chartFilters))
-      : {};
-
-    return {
-      // Add an extra day to ensure we get the full # of calendar days
-      // represented in the chart, regardless of timezone.
-      days: CHART_DAYS + 1,
+  const queryParams: IChartApiParams = useMemo(
+    () => ({
+      // Sub-daily points get an extra day to ensure we get the full # of
+      // calendar days represented in the chart, regardless of timezone.
+      days: isCVE ? CHART_DAYS : CHART_DAYS + 1,
+      resolution: isCVE ? CVE_RESOLUTION_HOURS : undefined,
       tz_offset: new Date().getTimezoneOffset(),
       fleet_id: currentTeamId,
-      label_ids: chartFilters.labelIDs.length
-        ? chartFilters.labelIDs.join(",")
-        : undefined,
-      platforms: chartFilters.platforms.length
-        ? chartFilters.platforms.join(",")
-        : undefined,
-      include_host_ids:
-        chartFilters.hostFilterMode === "include" &&
-        chartFilters.selectedHosts.length
-          ? chartFilters.selectedHosts.map((h) => h.id).join(",")
-          : undefined,
-      exclude_host_ids:
-        chartFilters.hostFilterMode === "exclude" &&
-        chartFilters.selectedHosts.length
-          ? chartFilters.selectedHosts.map((h) => h.id).join(",")
-          : undefined,
-      software_filters: narrowsCategories
-        ? chartFilters.softwareFilters.join(",")
-        : undefined,
-      has_known_exploit: isCVE && chartFilters.knownExploit ? true : undefined,
-      epss_min: epssMinActive ? Number(chartFilters.epssMin) / 100 : undefined,
-      epss_max: epssMaxActive ? Number(chartFilters.epssMax) / 100 : undefined,
-      severity_min: severityBounds.min,
-      severity_max: severityBounds.max,
-      exclude_vulnerabilities:
-        isCVE && chartFilters.excludeCVEs.length
-          ? chartFilters.excludeCVEs.join(",")
-          : undefined,
-    };
-  }, [chartFilters, currentTeamId, isCVE]);
+      ...chartFilterParams(chartFilters, isCVE),
+    }),
+    [chartFilters, currentTeamId, isCVE]
+  );
 
   const { data: chartData, isLoading, error } = useQuery<
     IChartResponse,
@@ -284,22 +249,10 @@ const ChartCard = ({
     }
   );
 
-  const formattedData: IFormattedDataPoint[] = useMemo(() => {
-    if (!chartData?.data) return [];
-    const totalHosts = chartData.total_hosts;
-    return chartData.data.map((point) => {
-      const date = parseISO(point.timestamp);
-      return {
-        timestamp: point.timestamp,
-        label: format(date, "MMM d, h:mm a"),
-        value: point.value,
-        percentage: totalHosts
-          ? Math.round((point.value / totalHosts) * 100)
-          : 0,
-        total: totalHosts,
-      };
-    });
-  }, [chartData]);
+  const formattedData: IFormattedDataPoint[] = useMemo(
+    () => formatChartPoints(chartData),
+    [chartData]
+  );
 
   const renderChart = () => {
     if (!datasetCollectionEnabled && datasetConfigKey !== undefined) {
@@ -340,7 +293,16 @@ const ChartCard = ({
         return <CheckerboardViz {...vizProps} />;
       case "line":
       default:
-        return <LineChartViz {...vizProps} />;
+        return (
+          <LineChartViz
+            {...vizProps}
+            data={
+              chartData?.resolution === DAILY_RESOLUTION
+                ? fillMissingDays(formattedData, chartData.days)
+                : formattedData
+            }
+          />
+        );
     }
   };
 

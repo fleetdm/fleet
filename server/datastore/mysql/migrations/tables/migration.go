@@ -3,6 +3,7 @@ package tables
 import (
 	"database/sql"
 	"encoding/json"
+	std_errors "errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,7 +24,26 @@ var MigrationClient = newMigrationClient()
 var _ = []any{
 	logger, basicMigrationStep, basicMigrationStepWithArgs, incrementalMigrationStep, withSteps,
 	fkExists, constraintExists, columnExists, columnsExists, tableExists, indexExists,
-	indexExistsTx, addIndexesTx, indexDef{}, updateAppConfigJSON,
+	indexExistsTx, addIndexesTx,
+	indexDef{},
+	updateAppConfigJSON, migrationServerPrivateKey,
+}
+
+// ponytail: package-level so migrations keep the goose func(*sql.Tx) signature;
+// thread it through goose if migrations ever need more config.
+var serverPrivateKey string
+
+// SetServerPrivateKey sets the resolved server private key for migrations that
+// encrypt existing values. The datastore calls it before running migrations.
+func SetServerPrivateKey(key string) { serverPrivateKey = key }
+
+// migrationServerPrivateKey returns the server private key, or an error when
+// it isn't set, so a migration never encrypts with an empty key.
+func migrationServerPrivateKey() (string, error) {
+	if serverPrivateKey == "" {
+		return "", std_errors.New("server private key is required to run this migration")
+	}
+	return serverPrivateKey, nil
 }
 
 func newMigrationClient() *goose.Client {

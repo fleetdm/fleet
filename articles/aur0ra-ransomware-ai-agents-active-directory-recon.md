@@ -5,7 +5,7 @@
 ## Key takeaways
 
 - **The playbook is old, but AI agents now run it.** Sophos says the operators gave AI agents VPN credentials and a goal, then let them work through password spraying, Kerberoasting, and NTLM relay. Gambit Security found that most commands failed on the first try, so the agents adjusted and tried again. If you know these techniques, you know what to look for.
-- **Domain admin came from credentials, not exploits.** In one case Sophos recovered, the actors used Cursor to go from stolen credentials to domain administrator. Reviewing who holds privileged access is still the highest-value fix.
+- **Domain admin came from credentials, not exploits.** In one case Sophos recovered, the actors used Cursor (now Grok Build) to go from stolen credentials to domain administrator. Reviewing who holds privileged access is still the highest-value fix.
 - **Host-level signals are where this shows up first.** Sophos points to process, file, and named pipe detections on endpoints. Knowing what runs on each device, and who is logged in, gives you something to compare against.
 - **AI tooling on a laptop is now part of your attack surface.** Sophos recovered Cursor artifacts tied to the operations. Fleet's agent can list every AI coding tool on your devices. Compare that list to the ones your team actually approved.
 - **Fleet is not your EDR, and it does not need to be.** Fleet gives IT and security teams a cross-platform view of processes, accounts, and software that sits next to your detection stack.
@@ -40,7 +40,7 @@ Two limits are worth stating plainly. Fleet is not a replacement for endpoint de
 
 ## Treat AI tooling as inventory
 
-Sophos recovered Cursor artifacts tied to Aur0ra's operations. Those were the attackers' tools, not a sign that Cursor is unsafe for your team. Still, the episode is a reminder that coding agents carry real capability and often run with the permissions of whoever installed them.
+Sophos recovered Cursor artifacts tied to Aur0ra's operations. Those were the attackers' tools, not a sign that Grok Build is unsafe for your team. Still, the episode is a reminder that coding agents carry real capability and often run with the permissions of whoever installed them.
 
 Start with a plain list of which AI coding tools run on which devices, and compare it to what your organization approved. Software inventory in Fleet answers that across operating systems. The list will not tell you whether an agent is being misused, but it tells you where to look.
 

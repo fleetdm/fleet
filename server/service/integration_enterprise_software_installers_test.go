@@ -325,7 +325,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 
 		// check activity
 		activityData := fmt.Sprintf(`{"software_title": "ruby", "software_package": "ruby.deb",
-		"fleet_name": null, "fleet_id": null, "self_service": false, "software_title_id": %d, "labels_include_any": [{"id": %d, "name": %q}]}`,
+		"fleet_name": null, "fleet_id": null, "self_service": false, "software_title_id": %d, "software_display_name": "", "labels_include_any": [{"id": %d, "name": %q}]}`,
 			titleID, lblA.ID, lblA.Name)
 		s.lastActivityMatches(fleet.ActivityTypeAddedSoftware{}.ActivityName(), activityData, 0)
 
@@ -432,7 +432,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 		// delete from team 0 succeeds
 		s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/software/titles/%d/available_for_install", titleID), nil, http.StatusNoContent, "fleet_id", "0")
 		activityData = fmt.Sprintf(`{"software_title": "ruby", "software_package": "ruby.deb", "software_icon_url": null,
-		"fleet_name": null, "fleet_id": null, "self_service": true, "labels_include_any": [{"id": %d, "name": %q}]}`,
+		"fleet_name": null, "fleet_id": null, "self_service": true, "software_display_name": "", "labels_include_any": [{"id": %d, "name": %q}]}`,
 			lblA.ID, lblA.Name)
 		s.lastActivityMatches(fleet.ActivityTypeDeletedSoftware{}.ActivityName(), activityData, 0)
 	})
@@ -464,7 +464,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 
 		// check that the added-software activity carries labels_include_all
 		activityData := fmt.Sprintf(`{"software_title": "ruby", "software_package": "ruby.deb",
-		"fleet_name": null, "fleet_id": null, "self_service": false, "software_title_id": %d, "labels_include_all": [{"id": %d, "name": %q}]}`,
+		"fleet_name": null, "fleet_id": null, "self_service": false, "software_title_id": %d, "software_display_name": "", "labels_include_all": [{"id": %d, "name": %q}]}`,
 			titleID, labelResp.Label.ID, t.Name())
 		s.lastActivityMatches(fleet.ActivityTypeAddedSoftware{}.ActivityName(), activityData, 0)
 
@@ -494,7 +494,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 		// delete the installer; the deleted-software activity should carry labels_include_all
 		s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/software/titles/%d/available_for_install", titleID), nil, http.StatusNoContent, "fleet_id", "0")
 		activityData = fmt.Sprintf(`{"software_title": "ruby", "software_package": "ruby.deb", "software_icon_url": null,
-		"fleet_name": null, "fleet_id": null, "self_service": true, "labels_include_all": [{"id": %d, "name": %q}]}`,
+		"fleet_name": null, "fleet_id": null, "self_service": true, "software_display_name": "", "labels_include_all": [{"id": %d, "name": %q}]}`,
 			labelResp.Label.ID, t.Name())
 		s.lastActivityMatches(fleet.ActivityTypeDeletedSoftware{}.ActivityName(), activityData, 0)
 	})
@@ -527,7 +527,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 
 		// check activity
 		activityData := fmt.Sprintf(
-			`{"software_title": "ruby", "software_package": "ruby.deb", "fleet_name": "%s", "fleet_id": %d, "self_service": true, "software_title_id": %d}`,
+			`{"software_title": "ruby", "software_package": "ruby.deb", "fleet_name": "%s", "fleet_id": %d, "self_service": true, "software_title_id": %d, "software_display_name": ""}`,
 			createTeamResp.Team.Name,
 			createTeamResp.Team.ID,
 			titleID,
@@ -623,7 +623,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 		s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/software/titles/%d/available_for_install", titleID), nil, http.StatusNoContent, "fleet_id", fmt.Sprintf("%d", *payload.TeamID))
 
 		// check activity
-		s.lastActivityOfTypeMatches(fleet.ActivityTypeDeletedSoftware{}.ActivityName(), fmt.Sprintf(`{"software_title": "ruby", "software_package": "ruby.deb", "software_icon_url": null, "fleet_name": "%s", "fleet_id": %d, "self_service": true}`, createTeamResp.Team.Name, createTeamResp.Team.ID), 0)
+		s.lastActivityOfTypeMatches(fleet.ActivityTypeDeletedSoftware{}.ActivityName(), fmt.Sprintf(`{"software_title": "ruby", "software_package": "ruby.deb", "software_icon_url": null, "fleet_name": "%s", "fleet_id": %d, "self_service": true, "software_display_name": ""}`, createTeamResp.Team.Name, createTeamResp.Team.ID), 0)
 
 		// the installed_software activity keeps its hash after the installer is deleted
 		var hostActivities listActivitiesResponse
@@ -666,7 +666,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 
 		// check activity
 		s.lastActivityOfTypeMatches(fleet.ActivityTypeAddedSoftware{}.ActivityName(),
-			fmt.Sprintf(`{"software_title": "ruby", "software_package": "ruby.deb", "fleet_name": null, "fleet_id": 0, "self_service": true, "software_title_id": %d}`, titleID), 0)
+			fmt.Sprintf(`{"software_title": "ruby", "software_package": "ruby.deb", "fleet_name": null, "fleet_id": 0, "self_service": true, "software_title_id": %d, "software_display_name": ""}`, titleID), 0)
 
 		// upload again fails: identical bytes on the same title are a hash duplicate
 		s.uploadSoftwareInstaller(t, payload, http.StatusConflict, "package is already added (same SHA-256 hash)")
@@ -742,7 +742,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 
 		// check activity
 		s.lastActivityOfTypeMatches(fleet.ActivityTypeDeletedSoftware{}.ActivityName(),
-			fmt.Sprintf(`{"software_title": "ruby", "software_package": "ruby.deb", "software_icon_url": "/api/latest/fleet/software/titles/%d/icon?fleet_id=0", "fleet_name": null, "fleet_id": null, "self_service": true}`, titleID), 0)
+			fmt.Sprintf(`{"software_title": "ruby", "software_package": "ruby.deb", "software_icon_url": "/api/latest/fleet/software/titles/%d/icon?fleet_id=0", "fleet_name": null, "fleet_id": null, "self_service": true, "software_display_name": ""}`, titleID), 0)
 
 		// download the installer, not found anymore
 		s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package?alt=media", titleID), nil, http.StatusNotFound, "fleet_id", fmt.Sprintf("%d", 0))
@@ -3690,6 +3690,49 @@ func (s *integrationEnterpriseTestSuite) TestEditInstallerCarriesStoredDisplayNa
 		team.Name, team.ID, titleID, override), 0)
 }
 
+// TestDeleteInstallerCarriesStoredDisplayName covers the parallel case for
+// deleted_software activities: deleting an installer should freeze the stored
+// display-name override on the activity row. The lookup has to happen before
+// the installer delete, which drops the override row when the title loses its
+// last installer; a post-delete lookup would read nil for the exact case that
+// matters most.
+func (s *integrationEnterpriseTestSuite) TestDeleteInstallerCarriesStoredDisplayName() {
+	t := s.T()
+	ctx := context.Background()
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "team"})
+	require.NoError(t, err)
+
+	payload := &fleet.UploadSoftwareInstallerPayload{
+		InstallScript: "install",
+		Filename:      "ruby.deb",
+		Title:         "ruby",
+		Version:       "1:2.5.1",
+		Source:        "deb_packages",
+		StorageID:     "df06d9ce9e2090d9cb2e8cd1f4d7754a803dc452bf93e3204e3acd3b95508628",
+		Platform:      "linux",
+		TeamID:        &team.ID,
+	}
+	s.uploadSoftwareInstaller(t, payload, http.StatusOK, "")
+	_, titleID := checkSoftwareInstaller(t, s.ds, payload)
+
+	const override = "Ruby (admin override)"
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, execErr := q.ExecContext(ctx,
+			`INSERT INTO software_title_display_names (team_id, software_title_id, display_name) VALUES (?, ?, ?)`,
+			team.ID, titleID, override)
+		return execErr
+	})
+
+	// Delete the installer. deleted_software must stamp the override even though
+	// the title's only installer is about to go and the override row with it.
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/software/titles/%d/available_for_install", titleID), nil, http.StatusNoContent,
+		"fleet_id", fmt.Sprintf("%d", team.ID))
+	s.lastActivityOfTypeMatches(fleet.ActivityTypeDeletedSoftware{}.ActivityName(), fmt.Sprintf(
+		`{"software_title": "ruby", "software_package": "ruby.deb", "software_icon_url": null, "fleet_name": %q, "fleet_id": %d, "self_service": false, "software_display_name": %q}`,
+		team.Name, team.ID, override), 0)
+}
+
 func (s *integrationEnterpriseTestSuite) TestSoftwareInstallersWithoutBundleIdentifier() {
 	t := s.T()
 	ctx := context.Background()
@@ -4539,7 +4582,7 @@ func (s *integrationEnterpriseTestSuite) TestInHouseAppCRUD() {
 
 		// check activity
 		activityData := fmt.Sprintf(
-			`{"software_title": "ipa_test", "software_package": "ipa_test2.ipa", "fleet_name": "%s", "fleet_id": %d, "self_service": true, "software_title_id": %d}`,
+			`{"software_title": "ipa_test", "software_package": "ipa_test2.ipa", "fleet_name": "%s", "fleet_id": %d, "self_service": true, "software_title_id": %d, "software_display_name": ""}`,
 			createTeamResp.Team.Name,
 			createTeamResp.Team.ID,
 			titleID+1, // iOS title is created first and returned, so the latest title is the iPadOS one
@@ -4602,7 +4645,7 @@ func (s *integrationEnterpriseTestSuite) TestInHouseAppCRUD() {
 
 		// check activity
 		s.lastActivityOfTypeMatches(fleet.ActivityTypeDeletedSoftware{}.ActivityName(),
-			fmt.Sprintf(`{"labels_exclude_any":  [{"id": %d, "name": "%s"}], "software_title": "ipa_test", "software_package": "ipa_test2.ipa", "software_icon_url": null, "fleet_name": "%s", "fleet_id": %d, "self_service": false}`,
+			fmt.Sprintf(`{"labels_exclude_any":  [{"id": %d, "name": "%s"}], "software_title": "ipa_test", "software_package": "ipa_test2.ipa", "software_icon_url": null, "fleet_name": "%s", "fleet_id": %d, "self_service": false, "software_display_name": ""}`,
 				labelResp.Label.ID, labelResp.Label.Name, createTeamResp.Team.Name, createTeamResp.Team.ID), 0)
 
 		// download the installer, not found anymore
@@ -4739,7 +4782,7 @@ func (s *integrationEnterpriseTestSuite) TestInHouseAppCRUD() {
 			StorageID:     uuid.New().String(),
 			Configuration: []byte("not actually a plist"),
 		}
-		s.uploadSoftwareInstaller(t, invalidPayload, http.StatusUnprocessableEntity, "invalid plist")
+		s.uploadSoftwareInstaller(t, invalidPayload, http.StatusUnprocessableEntity, "The configuration isn't valid XML.")
 	})
 }
 
@@ -5117,4 +5160,137 @@ func (s *integrationEnterpriseTestSuite) TestStagedUploadUnavailable() {
 
 	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{StagedUploadID: uuid.NewString(), Filename: "ruby.deb"},
 		http.StatusBadRequest, "Direct upload isn't available")
+}
+
+func (s *integrationEnterpriseTestSuite) TestPackageFieldNameAliases() {
+	t := s.T()
+	ctx := context.Background()
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "team"})
+	require.NoError(t, err)
+
+	content := "#!/bin/bash\necho 'alias test'\n"
+
+	rawMultipart := func(method, path, fileContent string) []byte {
+		fr, err := fleet.NewTempFileReader(strings.NewReader(fileContent), func() string { return t.TempDir() })
+		require.NoError(t, err)
+		defer fr.Close()
+		var body bytes.Buffer
+		w := multipart.NewWriter(&body)
+		fw, err := w.CreateFormFile("software", "alias.sh")
+		require.NoError(t, err)
+		_, err = io.Copy(fw, fr)
+		require.NoError(t, err)
+		require.NoError(t, w.WriteField("fleet_id", fmt.Sprintf("%d", team.ID)))
+		require.NoError(t, w.Close())
+		headers := map[string]string{
+			"Content-Type":  w.FormDataContentType(),
+			"Accept":        "application/json",
+			"Authorization": fmt.Sprintf("Bearer %s", s.token),
+		}
+		r := s.DoRawWithHeaders(method, path, body.Bytes(), http.StatusOK, headers)
+		defer r.Body.Close()
+		raw, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		return raw
+	}
+
+	// POST returns both `package` and `software_package` wrappers with the same
+	// installer, and the installer carries `id` alongside `installer_id`.
+	postBody := rawMultipart("POST", "/api/latest/fleet/software/package", content)
+	var postMap map[string]any
+	require.NoError(t, json.Unmarshal(postBody, &postMap))
+	pkg, ok := postMap["package"].(map[string]any)
+	require.True(t, ok, "POST response missing `package` wrapper")
+	legacyPkg, ok := postMap["software_package"].(map[string]any)
+	require.True(t, ok, "POST response missing deprecated `software_package` wrapper")
+	require.Equal(t, pkg["id"], pkg["installer_id"], "id alias should match installer_id inside package")
+	require.NotNil(t, pkg["id"])
+	require.Equal(t, pkg["id"], legacyPkg["id"], "both wrappers carry the same installer")
+	require.Equal(t, pkg["installer_id"], legacyPkg["installer_id"])
+
+	installerID := uint(pkg["installer_id"].(float64))
+	titleID := uint(pkg["title_id"].(float64))
+
+	// GET /software/titles/:id lists packages with both `id` and `installer_id`.
+	var titleResp getSoftwareTitleResponse
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), getSoftwareTitleRequest{},
+		http.StatusOK, &titleResp, "fleet_id", fmt.Sprintf("%d", team.ID))
+	require.Len(t, titleResp.SoftwareTitle.Packages, 1)
+	require.Equal(t, installerID, titleResp.SoftwareTitle.Packages[0].InstallerID)
+
+	// Round-trip the title response through JSON to confirm the wire shape.
+	rawTitle := s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil,
+		http.StatusOK, "fleet_id", fmt.Sprintf("%d", team.ID))
+	defer rawTitle.Body.Close()
+	rawTitleBody, err := io.ReadAll(rawTitle.Body)
+	require.NoError(t, err)
+	var titleMap map[string]any
+	require.NoError(t, json.Unmarshal(rawTitleBody, &titleMap))
+	titleObj := titleMap["software_title"].(map[string]any)
+	packages := titleObj["packages"].([]any)
+	require.Len(t, packages, 1)
+	first := packages[0].(map[string]any)
+	require.Equal(t, first["id"], first["installer_id"], "id alias should match installer_id in packages[]")
+
+	// Upload a second package to the same title so the list endpoint returns
+	// two packages. GET /software/titles must assign `id` for every row in
+	// GetSoftwarePackagesForTitles' slice-scan, not just the first.
+	secondContent := "#!/bin/bash\necho 'alias test 2'\n"
+	secondUpload := rawMultipart("POST", "/api/latest/fleet/software/package", secondContent)
+	var secondMap map[string]any
+	require.NoError(t, json.Unmarshal(secondUpload, &secondMap))
+	secondPkg := secondMap["package"].(map[string]any)
+	secondInstallerID := uint(secondPkg["installer_id"].(float64))
+	require.NotEqual(t, installerID, secondInstallerID, "second upload should produce a distinct package")
+
+	// GET /software/titles (list) exercises GetSoftwarePackagesForTitles and
+	// returns both packages. Every package must carry `id == installer_id`.
+	rawList := s.Do("GET", "/api/latest/fleet/software/titles", nil,
+		http.StatusOK, "fleet_id", fmt.Sprintf("%d", team.ID), "available_for_install", "true")
+	defer rawList.Body.Close()
+	rawListBody, err := io.ReadAll(rawList.Body)
+	require.NoError(t, err)
+	var listMap map[string]any
+	require.NoError(t, json.Unmarshal(rawListBody, &listMap))
+	listTitles := listMap["software_titles"].([]any)
+	var foundTitle map[string]any
+	for _, tt := range listTitles {
+		ttMap := tt.(map[string]any)
+		if uint(ttMap["id"].(float64)) == titleID {
+			foundTitle = ttMap
+			break
+		}
+	}
+	require.NotNil(t, foundTitle, "title should appear on GET /software/titles")
+	listPackages := foundTitle["packages"].([]any)
+	require.Len(t, listPackages, 2, "list endpoint should return both packages")
+	for i, p := range listPackages {
+		pmap := p.(map[string]any)
+		require.Equal(t, pmap["id"], pmap["installer_id"], "packages[%d] id alias should match installer_id on list endpoint", i)
+		require.NotEqual(t, float64(0), pmap["id"], "packages[%d] id should not be zero", i)
+	}
+
+	// PATCH returns both `package` and `software_installer` wrappers.
+	patchBody := rawMultipart("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", titleID, installerID), content)
+	var patchMap map[string]any
+	require.NoError(t, json.Unmarshal(patchBody, &patchMap))
+	patchPkg, ok := patchMap["package"].(map[string]any)
+	require.True(t, ok, "PATCH response missing `package` wrapper")
+	legacyInstaller, ok := patchMap["software_installer"].(map[string]any)
+	require.True(t, ok, "PATCH response missing deprecated `software_installer` wrapper")
+	require.Equal(t, patchPkg["id"], patchPkg["installer_id"], "id alias should match installer_id inside package")
+	require.Equal(t, patchPkg["id"], legacyInstaller["id"])
+
+	// Sending both `installer_id` and `package_id` to the download and token
+	// endpoints returns 400 through the full handler + authzcheck chain. The
+	// resolver unit test runs below the middleware, so dropping SetChecked
+	// would silently regress these to 500 without this coverage.
+	bothIDs := fmt.Sprintf("fleet_id=%d&alt=media&installer_id=%d&package_id=%d", team.ID, installerID, installerID)
+
+	downloadRes := s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package?%s", titleID, bothIDs), nil, http.StatusBadRequest)
+	downloadRes.Body.Close()
+
+	tokenRes := s.Do("POST", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token?%s", titleID, bothIDs), nil, http.StatusBadRequest)
+	tokenRes.Body.Close()
 }

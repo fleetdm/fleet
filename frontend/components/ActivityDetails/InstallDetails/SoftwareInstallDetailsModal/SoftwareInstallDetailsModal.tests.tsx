@@ -4,6 +4,7 @@ import { noop } from "lodash";
 import React from "react";
 
 import {
+  createMockHostAppStoreApp,
   createMockHostSoftware,
   createMockHostSoftwarePackage,
   DEFAULT_INSTALLED_VERSION,
@@ -735,6 +736,39 @@ describe("SoftwareInstallDetailsModal", () => {
       expect(
         await screen.findByRole("button", { name: /Details/i })
       ).toBeInTheDocument();
+    });
+
+    // Microsoft Store apps have no installer version, so the row can't tell
+    // inventory is current and reads "Failed"; the modal must match.
+    it("on admin, does not override a failed Microsoft Store install to 'is installed' when there's no installer version", async () => {
+      mockServer.use(getSoftwareInstallHandlerOnlyPreInstallOutput);
+      const renderWithServer = createCustomRenderer({ withBackendMock: true });
+
+      renderWithServer(
+        <SoftwareInstallDetailsModal
+          details={baseDetails}
+          hostSoftware={createMockHostSoftware({
+            id: 99,
+            name: "CoolApp",
+            source: "programs",
+            package: null,
+            app_store_app: createMockHostAppStoreApp({
+              app_store_id: "9NBLGGH4NNS1",
+              platform: "windows",
+              version: "",
+              last_install: {
+                install_uuid: "uuid-123",
+                installed_at: "2022-01-01T12:00:00Z",
+              },
+            }),
+            installed_versions: [DEFAULT_INSTALLED_VERSION],
+          })}
+          onCancel={noop}
+        />
+      );
+
+      expect(await screen.findByText(/failed to install/)).toBeInTheDocument();
+      expect(screen.queryByText(/is installed\./i)).not.toBeInTheDocument();
     });
 
     it("renders the patch-skipped message even when the host reports the app as installed (skip beats the installed-override)", async () => {

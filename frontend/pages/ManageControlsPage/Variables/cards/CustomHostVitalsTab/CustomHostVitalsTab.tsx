@@ -161,7 +161,6 @@ const CustomHostVitalsTab: React.FC<IVariablesCardProps> = ({
         renderChildren={(disableChildren) => (
           <Button
             variant={variant === "secondary" ? "secondary" : undefined}
-            size={variant === "secondary" ? "small" : undefined}
             onClick={onClickAdd}
             disabled={disableChildren}
             icon={variant === "secondary" ? "plus" : undefined}

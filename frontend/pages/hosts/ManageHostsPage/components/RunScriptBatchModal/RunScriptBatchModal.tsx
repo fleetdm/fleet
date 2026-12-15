@@ -264,8 +264,9 @@ const RunScriptBatchModal = ({
         </>
       );
     }
-    const platforms =
-      selectedScript.name.indexOf(".ps1") > 0 ? "Windows" : "macOS and Linux";
+    const platforms = selectedScript.name.toLowerCase().endsWith(".ps1")
+      ? "Windows"
+      : "macOS and Linux";
     return (
       <div className={`${baseClass}__script-schedule`}>
         <p>

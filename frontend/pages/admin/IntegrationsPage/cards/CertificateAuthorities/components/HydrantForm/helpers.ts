@@ -82,7 +82,7 @@ export const generateFormValidations = (
           isValid: (formData: IHydrantFormData) => {
             return isValidURL({ url: formData.url });
           },
-          message: "Must be a valid URL.",
+          message: "Enter a valid URL",
         },
       ],
     },
