@@ -1213,6 +1213,7 @@ import VirtualBuddy from "./png/VirtualBuddy.png";
 import Viscosity from "./png/Viscosity.png";
 import VisualParadigm from "./png/VisualParadigm.png";
 import VisualStudio2022 from "./png/VisualStudio2022.png";
+import VisualStudioCodeInsiders from "./png/VisualStudioCodeInsiders.png";
 import Vivaldi from "./png/Vivaldi.png";
 import VividApp from "./png/VividApp.png";
 import Viz from "./png/Viz.png";
@@ -1552,6 +1553,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   cmux: Cmux,
   coconutbattery: Coconutbattery,
   code: VisualStudioCode,
+  "code - insiders": VisualStudioCodeInsiders,
   codeedit: Codeedit,
   "codemeter runtime kit": CodemeterRuntimeKit,
   coderunner: Coderunner,
@@ -2054,6 +2056,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "microsoft teams": Teams,
   "microsoft visual c++": VcRedistX64,
   "microsoft visual studio code": VisualStudioCode,
+  "microsoft visual studio code insiders": VisualStudioCodeInsiders,
   "microsoft word": Word,
   "microsoft.companyportal": IntuneCompanyPortal,
   middle: Middle,
