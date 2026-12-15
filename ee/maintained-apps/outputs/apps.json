@@ -10831,6 +10831,27 @@
       "description": "Microsoft Visual Studio Code (VS Code) is an open-source, lightweight, and powerful code editor."
     },
     {
+      "name": "Microsoft Visual Studio Code Insiders (ARM64)",
+      "slug": "visual-studio-code@insiders-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft Visual Studio Code Insiders",
+      "description": "Microsoft Visual Studio Code Insiders (ARM64) is the native ARM64 build of Visual Studio Code Insiders, the daily preview build of the Visual Studio Code editor."
+    },
+    {
+      "name": "Microsoft Visual Studio Code Insiders",
+      "slug": "visual-studio-code@insiders/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.microsoft.VSCodeInsiders",
+      "description": "Microsoft Visual Studio Code Insiders is the daily preview build of the Visual Studio Code editor, with the newest features before they reach the stable release."
+    },
+    {
+      "name": "Microsoft Visual Studio Code Insiders",
+      "slug": "visual-studio-code@insiders/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft Visual Studio Code Insiders",
+      "description": "Microsoft Visual Studio Code Insiders is the daily preview build of the Visual Studio Code editor, with the newest features before they reach the stable release."
+    },
+    {
       "name": "Vivaldi",
       "slug": "vivaldi/darwin",
       "platform": "darwin",
