@@ -122,6 +122,12 @@ struct View {
     page: String,
     /// The top-level navigation under way, if any.
     navigation: Option<u64>,
+    /// Whether the end user started that navigation, rather than the view or a page's script.
+    navigation_by_user: bool,
+    /// The navigation under way when the view blocked its redirect: it ends canceled, and its page didn't load.
+    blocked: Option<u64>,
+    /// Whether the next retry loads the configured page again, rather than reloading the page shown.
+    renavigate: bool,
     waiting: bool,
     started: Instant,
     failed_at: Option<Instant>,
@@ -326,6 +332,9 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
             current: String::new(),
             page: String::new(),
             navigation: None,
+            navigation_by_user: false,
+            blocked: None,
+            renavigate: false,
             waiting: false,
             started: Instant::now(),
             failed_at: None,
@@ -449,7 +458,15 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                                     view.learned.push(origin);
                                 }
                                 if ok {
+                                    // A redirect keeps its navigation's ID and who started it.
+                                    if !redirected.as_bool() {
+                                        view.navigation_by_user = user_initiated.as_bool();
+                                    }
                                     view.navigation = Some(navigation);
+                                } else if redirected.as_bool() && view.navigation == Some(navigation) && !view.navigation_by_user {
+                                    // The view's own load, or a page's script, went somewhere it won't follow. A blocked link
+                                    // the end user clicked leaves the page shown as it was.
+                                    view.blocked = Some(navigation);
                                 }
                                 ok
                             })
@@ -603,10 +620,20 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                     })
                     .unwrap_or(false);
                 let canceled = status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
+                let mut navigation = 0u64;
+                let read = args.NavigationId(&mut navigation).is_ok();
+                let blocked = canceled
+                    && read
+                    && VIEW
+                        .try_with(|v| {
+                            v.try_borrow()
+                                .is_ok_and(|v| v.as_ref().is_some_and(|v| v.blocked == Some(navigation)))
+                        })
+                        .unwrap_or(false);
                 if prewarm {
                     // WebView2 started either way, which is what the prewarm is for; the exit code tells the broker how
                     // the page did. A page replacing its own navigation cancels the first one: wait for the second.
-                    if !success.as_bool() && canceled {
+                    if !success.as_bool() && canceled && !blocked {
                         return Ok(());
                     }
                     if success.as_bool() {
@@ -618,14 +645,12 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                     }
                     return Ok(());
                 }
-                // A canceled navigation is one the view blocked, or a page replacing its own navigation: the page
-                // shown is still fine.
-                let failed = !success.as_bool() && !canceled;
+                // A canceled navigation is a link the view blocked, or a page replacing its own navigation: the page
+                // shown is still fine. One whose redirect the view blocked didn't load.
+                let failed = !success.as_bool() && (!canceled || blocked);
                 if failed {
                     log(&format!("page failed to load: {}", status.0));
                 }
-                let mut navigation = 0u64;
-                let read = args.NavigationId(&mut navigation).is_ok();
                 let _ = VIEW.try_with(|v| {
                     if let Ok(mut v) = v.try_borrow_mut()
                         && let Some(view) = v.as_mut()
@@ -633,7 +658,12 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                         // An earlier navigation finishing late says nothing about the page now loading.
                         if !read || view.navigation.is_none() || view.navigation == Some(navigation) {
                             view.failed_at = failed.then(Instant::now);
+                            // Reloading would load the page before the blocked one again.
+                            view.renavigate = blocked;
                             view.navigation = None;
+                        }
+                        if blocked {
+                            view.blocked = None;
                         }
                     }
                 });
@@ -751,11 +781,16 @@ fn poll() {
                             Action::Navigate(url.to_string())
                         }
                     } else if view.failed_at.is_some_and(|t| t.elapsed() >= RETRY_DELAY) {
-                        // Reload, rather than navigate to the configured page again, so a failure partway through the
-                        // IdP's sign-in doesn't send the end user back to its start.
                         view.failed_at = None;
-                        log("loading the page again");
-                        Action::Reload
+                        if std::mem::take(&mut view.renavigate) && !view.current.is_empty() {
+                            log("loading the configured page again");
+                            Action::Navigate(view.current.clone())
+                        } else {
+                            // Reload, rather than navigate to the configured page again, so a failure partway through
+                            // the IdP's sign-in doesn't send the end user back to its start.
+                            log("loading the page again");
+                            Action::Reload
+                        }
                     } else {
                         Action::None
                     }
