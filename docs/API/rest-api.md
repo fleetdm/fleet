@@ -2456,6 +2456,10 @@ None.
       "admin_email": "fleet-admin@example.com",
       "api_key_json": "********"
     },
+    "servicenow": {
+      "url": "https://example.service-now.com",
+      "api_key": "********"
+    },
     "jira": [],
     "zendesk": [],
     "certificates_idp_introspection_urls": [],
@@ -2774,6 +2778,10 @@ Modifies the Fleet's configuration with the supplied information.
       "customer_id": "C01234abc",
       "admin_email": "fleet-admin@example.com",
       "api_key_json": "********"
+    },
+    "servicenow": {
+      "url": "https://example.service-now.com",
+      "api_key": "********"
     },
     "jira": [
       {
@@ -3143,6 +3151,7 @@ _Available in Fleet Premium._
 | google_calendar | array  | See [`integrations.google_calendar`](#integrations-google-calendar). |
 | google_workspace | array | See [`integrations.google_workspace`](#integrations-google-workspace). |
 | google_conditional_access | object | See [`integrations.google_conditional_access`](#integrations-google-conditional-access). |
+| servicenow | object | See [`integrations.servicenow`](#integrations-servicenow). |
 
 <br/>
 
@@ -3223,6 +3232,23 @@ The connection status is in the read-only `google` object in [`conditional_acces
 
 <br/>
 
+##### integrations.servicenow
+
+_Available in Fleet Premium._
+
+`integrations.servicenow` is an object with the following structure. It connects Fleet to your ServiceNow instance to sync host and software vitals. One connection applies to all fleets.
+
+| Name    | Type   | Description |
+| ------- | ------ | ----------- |
+| url     | string | The URL of your ServiceNow instance (for example, `https://example.service-now.com`). |
+| api_key | string | The ServiceNow API key. Write-only: responses always return `"********"`. If omitted or set to `"********"`, Fleet keeps the key that's already saved. Send the key again when `url` changes. |
+
+Fleet tests the connection when the URL or API key changes. If the test fails, nothing is saved. The ServiceNow instance must have a `Fleet` discovery source.
+
+If `integrations.servicenow` is omitted, the connection doesn't change. To disconnect, set it to `null`. Responses return `null` when ServiceNow isn't connected.
+
+<br/>
+
 ##### Example request body
 
 ```json
@@ -3256,6 +3282,10 @@ The connection status is in the read-only `google` object in [`conditional_acces
       "customer_id": "C01234abc",
       "admin_email": "fleet-admin@example.com",
       "api_key_json": "<API KEY JSON>"
+    },
+    "servicenow": {
+      "url": "https://example.service-now.com",
+      "api_key": "<API KEY>"
     }
   }
 }

@@ -1379,6 +1379,9 @@ org_settings:
       customer_id: C01234abc
       admin_email: fleet-admin@example.com
       api_key_json: $GOOGLE_CONDITIONAL_ACCESS_API_KEY_JSON
+    servicenow:
+      url: https://example.service-now.com
+      api_key: $SERVICENOW_API_KEY
     jira:
       - url: https://example.atlassian.net
         username: user1
@@ -1450,6 +1453,21 @@ If the connection fails, the run fails with the reason. What later runs with the
 - **fleetdm.com refused the connection for another reason:** Runs don't try again. Fix the cause, then select **Edit** and **Save** on the **Google** card. Trying again when the server's clock was wrong or the attempt expired is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
 
 To turn off Google conditional access, remove `google_conditional_access`. This deletes the key, so you need to set `api_key_json` to turn it back on. If Fleet can't reach fleetdm.com, the run fails and nothing changes. It doesn't unmark hosts in Google. Learn how to [disable Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration#disable).
+
+Can be configured for "All fleets" (`org_settings`).
+
+#### servicenow
+
+_Available in Fleet Premium._
+
+Connecting ServiceNow syncs host and software vitals to your ServiceNow instance. One connection applies to all fleets.
+
+- `url` is the URL of your ServiceNow instance (default: `""`).
+- `api_key` is the ServiceNow API key. Fleet never returns it, so `fleetctl generate-gitops` leaves a placeholder for you to replace with an environment variable. Set the key again when `url` changes (default: `""`).
+
+Fleet tests the connection when the URL or API key changes, and the run fails if the test fails. The ServiceNow instance must have a `Fleet` discovery source.
+
+To disconnect ServiceNow, remove `servicenow`.
 
 Can be configured for "All fleets" (`org_settings`).
 

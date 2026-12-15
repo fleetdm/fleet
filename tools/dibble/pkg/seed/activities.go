@@ -390,6 +390,7 @@ var activityTemplatesByCategory = map[string][]fleet.ActivityDetails{
 		fleet.ActivityTypeRotatedHostRecoveryLockPassword{},
 		fleet.ActivityTypeRotatedDiskEncryptionKey{},
 		fleet.ActivityTypeFailedToRotateDiskEncryptionKey{},
+		fleet.ActivityTypeFailedServiceNowSync{},
 		fleet.ActivityTypeCreatedManagedLocalAccount{},
 		fleet.ActivityTypeViewedManagedLocalAccount{},
 		fleet.ActivityTypeViewedHostUnlockPIN{},
