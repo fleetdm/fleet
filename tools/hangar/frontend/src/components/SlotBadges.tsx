@@ -8,7 +8,10 @@ function basename(p: string): string {
 /// job. Renders nothing for an unreserved slot.
 export function SlotBadges({ usage }: { usage?: SlotUsage }) {
   if (!usage?.reserved_by && !usage?.job) return null;
+  // inline-flex centers the text when a flex row stretches the chip to its neighbors' height.
   const chip = {
+    display: "inline-flex",
+    alignItems: "center",
     fontSize: "var(--fs-xxx-small)",
     padding: "1px 6px",
     borderRadius: 999,
