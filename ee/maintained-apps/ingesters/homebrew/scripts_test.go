@@ -3398,9 +3398,9 @@ func TestUninstallScriptScriptDirectiveAppDirExpands(t *testing.T) {
 
 	script := uninstallScriptForApp(inputApp{}, cask)
 	require.Contains(t, script, "\n"+`APPDIR="/Applications/"`+"\n")
-	require.Contains(t, script, `; "$APPDIR/Foo.app/Contents/MacOS/bin/fooctl" '_internal' 'brew-uninstall')`)
-	require.Contains(t, script, `; "$APPDIR/Foo\$(id).app/uninstall" "$APPDIR/Foo.app")`)
-	require.NotContains(t, script, `'$APPDIR`)
+	require.Contains(t, script, ` -H "$APPDIR/Foo.app/Contents/MacOS/bin/fooctl" '_internal' 'brew-uninstall')`)
+	require.Contains(t, script, ` -H "$APPDIR/Foo\$(id).app/uninstall" "$APPDIR/Foo.app")`)
+	require.NotContains(t, script, `-H '$APPDIR`)
 
 	if runtime.GOOS == "windows" {
 		t.Skip("requires bash")
@@ -3417,7 +3417,11 @@ func TestUninstallScriptScriptDirectiveAppDirExpands(t *testing.T) {
 	cask.Artifacts[0].Uninstall = cask.Artifacts[0].Uninstall[:1]
 	script = uninstallScriptForApp(inputApp{}, cask)
 	script = strings.Replace(script, `APPDIR="/Applications/"`, "APPDIR="+shellSingleQuote(dir+"/"), 1)
-	out, err := exec.Command(bash, "-c", script).CombinedOutput()
+	// The tool runs as the console user, so stub one and a sudo that just runs it.
+	stubs := `scutil() { echo "  Name : alice"; }
+sudo() { [[ "$1" != -u ]] || shift 3; "$@"; }
+`
+	out, err := exec.Command(bash, "-c", stubs+script).CombinedOutput()
 	require.NoError(t, err, string(out))
 	require.Contains(t, string(out), "ran fooctl _internal brew-uninstall")
 }
@@ -3528,6 +3532,73 @@ sudo() {
 		out, code = run(t, "alice", 3, userScript)
 		require.Contains(t, out, "ran user-tool in "+aliceHome+"\n")
 		require.Equal(t, 3, code, out)
+	})
+}
+
+// TestUninstallScriptAppBundleScript covers script directives whose executable
+// is the app's own tool ("$APPDIR/Foo.app/..."): $APPDIR has to expand, and
+// without sudo the tool runs as the console user with their HOME, like
+// Homebrew, so it reaches that user's state (Paseo's daemon).
+func TestUninstallScriptAppBundleScript(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+
+	directive := func(sudo, mustSucceed bool) *brewUninstall {
+		return &brewUninstall{Script: optjson.StringOr[map[string]any]{IsOther: true, Other: map[string]any{
+			"executable":   "$APPDIR/Foo Bar.app/Contents/Resources/bin/foo",
+			"args":         []any{"daemon", "stop"},
+			"sudo":         sudo,
+			"must_succeed": mustSucceed,
+		}}}
+	}
+	run := func(t *testing.T, consoleUser string, toolExit int, u *brewUninstall) (string, string, int) {
+		script := uninstallScriptForApp(inputApp{}, &brewCask{Artifacts: []*brewArtifact{{Uninstall: []*brewUninstall{u}}}})
+		stubs := `scutil() { [[ -z ` + shellSingleQuote(consoleUser) + ` ]] || echo "  Name : "` + shellSingleQuote(consoleUser) + `; }
+cd() { :; }
+sudo() { echo "sudo $*"; return "${TOOL_EXIT:-0}"; }
+`
+		cmd := exec.Command(bash, "-c", stubs+script)
+		cmd.Env = append(os.Environ(), "TOOL_EXIT="+strconv.Itoa(toolExit))
+		out, err := cmd.CombinedOutput()
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			return script, string(out), exitErr.ExitCode()
+		}
+		require.NoError(t, err, string(out))
+		return script, string(out), 0
+	}
+	const tool = "/Applications//Foo Bar.app/Contents/Resources/bin/foo daemon stop"
+
+	t.Run("runs as the console user", func(t *testing.T) {
+		script, out, code := run(t, "alice", 0, directive(false, false))
+		require.Zero(t, code, out)
+		require.Contains(t, script, `APPDIR="/Applications/"`)
+		require.NotContains(t, script, `-H '$APPDIR`)
+		require.Contains(t, out, "sudo -u alice -H "+tool+"\n")
+	})
+
+	t.Run("skipped without a GUI user", func(t *testing.T) {
+		for _, user := range []string{"", "root", "loginwindow"} {
+			_, out, code := run(t, user, 0, directive(false, false))
+			require.Zero(t, code, out)
+			require.NotContains(t, out, "sudo")
+			require.Contains(t, out, "Not logged into a non-root GUI; skipping $APPDIR/Foo Bar.app/Contents/Resources/bin/foo.\n")
+		}
+	})
+
+	t.Run("sudo runs as root", func(t *testing.T) {
+		_, out, code := run(t, "loginwindow", 0, directive(true, false))
+		require.Zero(t, code, out)
+		require.Contains(t, out, "sudo "+tool+"\n")
+		require.NotContains(t, out, "-u ")
+	})
+
+	t.Run("must_succeed", func(t *testing.T) {
+		_, out, code := run(t, "alice", 3, directive(false, true))
+		require.Equal(t, 3, code, out)
+		_, out, code = run(t, "alice", 3, directive(false, false))
+		require.Zero(t, code, out)
 	})
 }
 
