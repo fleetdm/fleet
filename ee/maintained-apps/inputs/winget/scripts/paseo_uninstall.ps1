@@ -50,9 +50,18 @@ Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
 
 Write-Host "Uninstall command: $exePath"
 Write-Host "Uninstall args: $uninstallArgs"
-$process = Start-Process -FilePath $exePath -ArgumentList $uninstallArgs -PassThru -Wait
+$process = Start-Process -FilePath $exePath -ArgumentList $uninstallArgs -PassThru
+# Without a cached handle, ExitCode is empty once the process has exited.
+$null = $process.Handle
+if (-not $process.WaitForExit($timeoutSeconds * 1000)) {
+    Write-Host "The uninstaller didn't finish within $timeoutSeconds seconds."
+    & taskkill.exe /PID $process.Id /T /F | Out-Null
+    Exit 1
+}
 $exitCode = $process.ExitCode
 Write-Host "Uninstall exit code: $exitCode"
+# 3010 and 1641 mean the uninstall succeeded and needs a restart.
+if ($exitCode -in @(1641, 3010)) { $exitCode = 0 }
 
 if ($exitCode -eq 0) {
     # The NSIS uninstaller relaunches itself from %TEMP% and exits before the

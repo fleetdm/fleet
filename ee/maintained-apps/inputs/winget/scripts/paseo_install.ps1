@@ -36,14 +36,16 @@ $getRunning = {
         return $false
     })
 }
-$running = & $getRunning
+# @() again: the call unrolls the array, and in Windows PowerShell 5.1 a lone
+# CimInstance has no Count.
+$running = @(& $getRunning)
 if ($running.Count) {
     Write-Host "Stopping Paseo ($($running.Count) processes) before installing."
     foreach ($proc in $running) {
         Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
     }
     $stopWatch = [Diagnostics.Stopwatch]::StartNew()
-    while (($running = & $getRunning).Count -and $stopWatch.Elapsed.TotalSeconds -lt 30) {
+    while (($running = @(& $getRunning)).Count -and $stopWatch.Elapsed.TotalSeconds -lt 30) {
         Start-Sleep -Seconds 1
     }
     if ($running.Count) {
@@ -63,7 +65,8 @@ if (-not $process.WaitForExit($timeoutSeconds * 1000)) {
 }
 $exitCode = $process.ExitCode
 Write-Host "Install exit code: $exitCode"
-if ($exitCode -ne 0) {
+# 3010 and 1641 mean the install succeeded and needs a restart.
+if ($exitCode -notin @(0, 1641, 3010)) {
     Exit $exitCode
 }
 

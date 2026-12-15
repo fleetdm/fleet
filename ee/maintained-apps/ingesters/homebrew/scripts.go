@@ -408,9 +408,15 @@ func processScript(script optjson.StringOr[map[string]any], sb *scriptBuilder, a
 			panic("executable not found or not a string in script")
 		}
 
-		// Build the command with arguments if present
+		// Single quotes would stop $APPDIR from expanding, so the tool would never run.
+		inAppBundle := strings.HasPrefix(executable, "$APPDIR/")
 		var cmdParts []string
-		cmdParts = append(cmdParts, shellSingleQuote(executable))
+		if inAppBundle {
+			sb.AddVariable("APPDIR", `"/Applications/"`)
+			cmdParts = append(cmdParts, `"`+escapeCaskPath(executable)+`"`)
+		} else {
+			cmdParts = append(cmdParts, shellSingleQuote(executable))
+		}
 
 		// Handle args if present
 		if argsVal, hasArgs := script.Other["args"]; hasArgs {
@@ -462,11 +468,22 @@ func processScript(script optjson.StringOr[map[string]any], sb *scriptBuilder, a
 		if needsSudo {
 			cmd = "sudo " + cmd
 		}
-		line := fmt.Sprintf(`(%s; %s)`, cdConsoleUserHome, cmd)
+		var orTrue string
 		if !mustSucceed {
-			line += " || true"
+			orTrue = " || true"
 		}
-		sb.Write(line)
+		// Homebrew runs a script without sudo as the user, and an app's own CLI
+		// acts on that user's state (e.g. a daemon under their home), so run it as
+		// the console user with their HOME rather than as root.
+		if inAppBundle && !needsSudo {
+			sb.Writef(`if [[ -n "$LOGGED_IN_USER" && "$LOGGED_IN_USER" != "root" && "$LOGGED_IN_USER" != "loginwindow" ]]; then
+  (%s; sudo -u "$LOGGED_IN_USER" -H %s)%s
+else
+  printf 'Not logged into a non-root GUI; skipping %%s.\n' %s
+fi`, cdConsoleUserHome, cmd, orTrue, shellSingleQuote(executable))
+			return
+		}
+		sb.Writef(`(%s; %s)%s`, cdConsoleUserHome, cmd, orTrue)
 	} else if len(script.String) > 0 {
 		if strings.Contains(script.String, "$HOMEBREW_PREFIX") {
 			return
