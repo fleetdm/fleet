@@ -349,6 +349,12 @@ describe("CommandPalette helpers", () => {
       expect(keywords).not.toContain("sso");
     });
 
+    it("finds the AI and MCP settings page when searching generative AI", () => {
+      const items = buildPaletteItems(BASE_CONTEXT);
+      const [best] = computeBestMatch(items, "generative ai");
+      expect(best?.sub?.id ?? best?.item.id).toBe("settings-org-ai-and-mcp");
+    });
+
     it("surfaces Add custom package when searching py / python (.py is an accepted upload type)", () => {
       const items = buildPaletteItems({
         ...BASE_CONTEXT,
