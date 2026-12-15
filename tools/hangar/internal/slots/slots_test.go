@@ -21,6 +21,7 @@ import (
 
 func TestMain(m *testing.M) {
 	pollInterval, portFreeWait, stopWait = 5*time.Millisecond, 50*time.Millisecond, 2*time.Second
+	mysqlReadyWait = 200 * time.Millisecond
 	os.Exit(m.Run())
 }
 
@@ -119,12 +120,19 @@ type fakeProbe struct {
 	tables     int
 	tablesErr  error
 	listening  atomic.Bool
+	// notReady fails that many table counts first, like MySQL still starting.
+	notReady   atomic.Int32
+	tableCalls atomic.Int32
 }
 
 func (p *fakeProbe) DockerInspect(context.Context, string) ([]byte, error) {
 	return p.inspect, p.inspectErr
 }
 func (p *fakeProbe) FleetTableCount(context.Context, string) (int, error) {
+	p.tableCalls.Add(1)
+	if p.notReady.Add(-1) >= 0 {
+		return 0, errors.New("ERROR 2003 (HY000): Can't connect to MySQL server")
+	}
 	return p.tables, p.tablesErr
 }
 func (p *fakeProbe) ProjectRunning(context.Context, string) (bool, error) { return false, nil }
@@ -349,6 +357,25 @@ func TestDockerUpDownsFirst(t *testing.T) {
 	}
 	if a := h.r.args["s2:docker-compose-up"]; a.Program != "docker" || len(a.Env) != 4 {
 		t.Fatalf("args = %+v", a)
+	}
+}
+
+func TestDockerUpWaitsForMySQL(t *testing.T) {
+	h := newHarness(t)
+	h.p.notReady.Store(3)
+	if _, err := h.s.Run(t.Context(), ActionDockerUp, ""); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.p.tableCalls.Load(); n != 4 {
+		t.Fatalf("probed MySQL %d times, want 4", n)
+	}
+}
+
+func TestDockerUpGivesUpOnMySQL(t *testing.T) {
+	h := newHarness(t)
+	h.p.tablesErr = errors.New("ERROR 2003 (HY000): Can't connect to MySQL server")
+	if _, err := h.s.Run(t.Context(), ActionDockerUp, ""); err == nil || !strings.Contains(err.Error(), "not ready after") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

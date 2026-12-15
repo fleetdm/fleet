@@ -645,6 +645,30 @@ function ServerCard({
   const [ref, setRef] = useState("");
   const [creating, setCreating] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmRelease, setConfirmRelease] = useState(false);
+  const [releasing, setReleasing] = useState(false);
+  const usage = slotUsage[server.id];
+  // A save keeps a reserved slot's worktree, ports and presence, so edits here
+  // would be reverted (and Create worktree would leave a stray checkout).
+  const locked = usage?.reserved_by ? "Reserved by an agent. Release the reservation first." : undefined;
+  // A button disabled while armed may never blur, so disarm both on any change.
+  const jobAction = usage?.job?.action;
+  useEffect(() => {
+    setConfirmRemove(false);
+    setConfirmRelease(false);
+  }, [locked, jobAction]);
+
+  async function release() {
+    setReleasing(true);
+    setError(null);
+    try {
+      await api.releaseSlot(server.id);
+    } catch (e) {
+      setError(String(e));
+    }
+    setReleasing(false);
+    setConfirmRelease(false);
+  }
 
   async function pickExisting() {
     const result = await api.pickFolder();
@@ -749,7 +773,8 @@ function ServerCard({
               onRemove();
             }}
             onBlur={() => setConfirmRemove(false)}
-            title="Remove this server profile (leaves the worktree on disk)"
+            disabled={!!locked}
+            title={locked ?? "Remove this server profile (leaves the worktree on disk)"}
             style={{ padding: "3px 10px", fontSize: "var(--fs-xx-small)" }}
           >
             {confirmRemove ? "Confirm" : "Remove"}
@@ -781,9 +806,32 @@ function ServerCard({
           >
             {server.worktree_path ?? "not set"}
           </div>
-          <button onClick={pickExisting}>📁 Pick existing</button>
+          <button onClick={pickExisting} disabled={!!locked} title={locked}>
+            📁 Pick existing
+          </button>
         </div>
-        <SlotReservedNote usage={slotUsage[server.id]} />
+        <SlotReservedNote usage={usage}>
+          <button
+            className={confirmRelease ? "danger" : undefined}
+            disabled={releasing || !!usage?.job}
+            onClick={() => {
+              if (!confirmRelease) {
+                setConfirmRelease(true);
+                return;
+              }
+              void release();
+            }}
+            onBlur={() => setConfirmRelease(false)}
+            title={
+              usage?.job
+                ? `Wait for the agent's ${usage.job.action} to finish`
+                : "Drop the agent's reservation. The worktree, containers and data stay as they are."
+            }
+            style={{ padding: "3px 10px", fontSize: "var(--fs-xx-small)", flexShrink: 0 }}
+          >
+            {releasing ? "releasing…" : confirmRelease ? "Confirm release" : "Release"}
+          </button>
+        </SlotReservedNote>
 
         {index > 0 && (
           <div
@@ -801,15 +849,17 @@ function ServerCard({
               {...noAutocorrect}
               className="mono"
               style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-xx-small)" }}
-              disabled={!primaryRepo}
+              disabled={!primaryRepo || !!locked}
+              title={locked}
             />
             <button
               onClick={createWorktree}
-              disabled={!primaryRepo || !ref.trim() || creating}
+              disabled={!primaryRepo || !ref.trim() || creating || !!locked}
               title={
-                primaryRepo
+                locked ??
+                (primaryRepo
                   ? `git worktree add ${pathBasename(primaryRepo)}-${server.id} ${ref || "<ref>"}`
-                  : "Configure server 1's clone first"
+                  : "Configure server 1's clone first")
               }
               style={{ padding: "4px 12px", fontSize: "var(--fs-xx-small)" }}
             >
@@ -837,6 +887,7 @@ function ServerCard({
               key={f.key}
               label={f.label}
               value={server.ports[f.key]}
+              disabledReason={locked}
               onCommit={(n) =>
                 onUpdate((s) => ({ ...s, ports: { ...s.ports, [f.key]: n } }))
               }
@@ -886,16 +937,18 @@ function ColorPicker({
 function PortField({
   label,
   value,
+  disabledReason,
   onCommit,
 }: {
   label: string;
   value: number;
+  disabledReason?: string;
   onCommit: (n: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
   useEffect(() => {
     setDraft(String(value));
-  }, [value]);
+  }, [value, disabledReason]);
   function commit() {
     const n = Number(draft);
     if (!Number.isInteger(n) || n < 1 || n > 65535) {
@@ -919,6 +972,8 @@ function PortField({
         onKeyDown={(e) => {
           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
         }}
+        disabled={!!disabledReason}
+        title={disabledReason}
         className="mono"
         style={{ width: 86, fontSize: "var(--fs-xx-small)" }}
       />

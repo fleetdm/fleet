@@ -43,10 +43,11 @@ var ErrBackupExists = errors.New("backup already exists")
 
 // Tunables, shortened by tests.
 var (
-	pollInterval = 500 * time.Millisecond
-	portFreeWait = 5 * time.Second
-	serveTimeout = 10 * time.Minute
-	stopWait     = 30 * time.Second
+	pollInterval   = 500 * time.Millisecond
+	portFreeWait   = 5 * time.Second
+	mysqlReadyWait = 2 * time.Minute
+	serveTimeout   = 10 * time.Minute
+	stopWait       = 30 * time.Second
 )
 
 // Result is what a finished action reports beyond its steps.
@@ -179,10 +180,32 @@ func (s *Sequencer) dockerUp(ctx context.Context) error {
 	if err := s.Runner.ComposeDown(id, s.worktree(), s.Slot.ComposeProject, s.Owner); err != nil {
 		return fmt.Errorf("compose down: %w", err)
 	}
-	return s.step(ctx, id, processes.StartArgs{
+	if err := s.step(ctx, id, processes.StartArgs{
 		Label: "docker compose up -d", Program: "docker",
 		Args: DockerUpArgs(s.Slot), Env: DockerEnv(s.Slot),
-	})
+	}); err != nil {
+		return err
+	}
+	return s.waitForMySQL(ctx)
+}
+
+// waitForMySQL returns once the slot's MySQL answers, so prepare-db can follow
+// docker-up directly. A fresh volume takes several seconds to initialize.
+func (s *Sequencer) waitForMySQL(ctx context.Context) error {
+	container := MySQLContainer(s.Slot.ComposeProject)
+	deadline := time.Now().Add(mysqlReadyWait)
+	for {
+		_, err := s.Probe.FleetTableCount(ctx, container)
+		if err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("MySQL in %s not ready after %s: %w", container, mysqlReadyWait, err)
+		}
+		if err := sleep(ctx, pollInterval); err != nil {
+			return err
+		}
+	}
 }
 
 func (s *Sequencer) prepareDB(ctx context.Context) (Result, error) {

@@ -302,6 +302,8 @@ export const api = {
 
   // Slot reservation and agent-job state, keyed by slot id.
   slotUsage: () => cast<Record<string, SlotUsage>>(AgentService.SlotUsage()),
+  // Drops a slot's reservation; its worktree, containers and data stay.
+  releaseSlot: (slotID: string) => AgentService.ReleaseSlot(slotID),
   // Local TUF server + fleetd package generation (tools/tuf/test).
   tufServerStatus: () => cast<TufServerStatus>(TufService.TufServerStatus()),
   tufStartBuild: (cfg: TufConfig) => TufService.TufStartBuild(cfg as never),

@@ -151,7 +151,7 @@ func main() {
 			application.NewService(&services.PerfConfigService{}),
 			application.NewService(&services.DepsService{}),
 			application.NewService(&services.DialogService{}),
-			application.NewService(&services.AgentService{Usage: agentAPI.SlotUsage}),
+			application.NewService(&services.AgentService{Usage: agentAPI.SlotUsage, Release: agentAPI.ReleaseFromGUI}),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

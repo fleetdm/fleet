@@ -414,6 +414,12 @@ func TestS1Guards(t *testing.T) {
 		code, out := e.act("s2", map[string]any{"action": "assign", "target": e.task})
 		expect(t, code, out, 403, "port 16379 collides with s1")
 	})
+	t.Run("mock APNs port collides with s1", func(t *testing.T) {
+		e := newEnv(t)
+		e.store.edit(func(p *settings.ServerProfile) { p.Ports.APNsMock = 8378 })
+		code, out := e.act("s2", map[string]any{"action": "assign", "target": e.task})
+		expect(t, code, out, 403, "port 8378 collides with s1")
+	})
 	t.Run("canonical default port", func(t *testing.T) {
 		e := newEnv(t)
 		e.store.edit(func(p *settings.ServerProfile) { p.Ports.S3Console = 9001 })
@@ -539,11 +545,46 @@ func TestAssign(t *testing.T) {
 		if code, out := e.act("s2", map[string]any{"action": "assign", "target": e.prev}); code != 200 {
 			t.Fatalf("restore: %d %v", code, out)
 		}
-		if s2, _ := findSlot(e.store.Snapshot(), "s2"); *s2.WorktreePath != e.prev {
-			t.Fatalf("s2 = %v", *s2.WorktreePath)
+		if s2, _ := findSlot(e.store.Snapshot(), "s2"); *s2.WorktreePath != e.prev || s2.FleetServe.ConfigPath != nil {
+			t.Fatalf("s2 = %v, config %s", *s2.WorktreePath, describe(s2.FleetServe.ConfigPath))
 		}
 		if _, held := e.mgr.HeldBy("s2"); held {
 			t.Fatal("assign left the slot held")
+		}
+	})
+	t.Run("a detected name follows after its file is gone", func(t *testing.T) {
+		e := newEnv(t)
+		cfg := filepath.Join(e.task, "fleet.yml")
+		if err := os.WriteFile(cfg, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		e.assignTask()
+		if err := os.Remove(cfg); err != nil {
+			t.Fatal(err)
+		}
+		if code, out := e.act("s2", map[string]any{"action": "assign", "target": e.prev}); code != 200 {
+			t.Fatalf("restore: %d %v", code, out)
+		}
+		if s2, _ := findSlot(e.store.Snapshot(), "s2"); s2.FleetServe.ConfigPath != nil {
+			t.Fatalf("config %s, want null", describe(s2.FleetServe.ConfigPath))
+		}
+	})
+	t.Run("a config path set by hand stays with the slot", func(t *testing.T) {
+		e := newEnv(t)
+		custom := "/elsewhere/fleet.yml"
+		e.store.edit(func(p *settings.ServerProfile) { p.FleetServe.ConfigPath = &custom })
+		if err := os.WriteFile(filepath.Join(e.task, "fleet.yml"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		e.assignTask()
+		if s2, _ := findSlot(e.store.Snapshot(), "s2"); describe(s2.FleetServe.ConfigPath) != custom {
+			t.Fatalf("on the task: config %s", describe(s2.FleetServe.ConfigPath))
+		}
+		if code, out := e.act("s2", map[string]any{"action": "assign", "target": e.prev}); code != 200 {
+			t.Fatalf("restore: %d %v", code, out)
+		}
+		if s2, _ := findSlot(e.store.Snapshot(), "s2"); describe(s2.FleetServe.ConfigPath) != custom {
+			t.Fatalf("back: config %s", describe(s2.FleetServe.ConfigPath))
 		}
 	})
 	t.Run("target outside the set", func(t *testing.T) {
@@ -825,4 +866,47 @@ func TestGitPrimaryCheckout(t *testing.T) {
 	if _, err := gitPrimaryCheckout(filepath.Join(root, "missing")); err == nil {
 		t.Fatal("missing dir accepted")
 	}
+}
+
+func TestReleaseFromGUI(t *testing.T) {
+	t.Run("works after the agent's worktree is gone", func(t *testing.T) {
+		e := newEnv(t)
+		if err := os.RemoveAll(e.task); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.api.ReleaseFromGUI("s2"); err != nil {
+			t.Fatal(err)
+		}
+		all, err := reservations.Read(e.resPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := all["s2"]; ok {
+			t.Fatal("s2 still reserved")
+		}
+		if e.slotEvents.Load() == 0 {
+			t.Fatal("no agent:slots event")
+		}
+		if s2, _ := findSlot(e.store.Snapshot(), "s2"); *s2.WorktreePath != e.prev {
+			t.Fatalf("worktree changed to %q", *s2.WorktreePath)
+		}
+	})
+	t.Run("refused while an agent action holds the slot", func(t *testing.T) {
+		e := newEnv(t)
+		if err := e.mgr.Hold(processes.HoldSpec{Slot: "s2", Owner: "assign:1"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.api.ReleaseFromGUI("s2"); err == nil || !strings.Contains(err.Error(), "agent assign is running") {
+			t.Fatalf("err = %v", err)
+		}
+		if all, _ := reservations.Read(e.resPath); all["s2"].Worktree != e.task {
+			t.Fatal("reservation dropped")
+		}
+	})
+	t.Run("unreserved slot", func(t *testing.T) {
+		e := newEnv(t)
+		if err := e.api.ReleaseFromGUI("s1"); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

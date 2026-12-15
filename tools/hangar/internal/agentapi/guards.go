@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/fleetdm/fleet/tools/hangar/internal/reservations"
@@ -163,8 +164,10 @@ func findSlot(s settings.Settings, id string) (settings.ServerProfile, bool) {
 	return settings.ServerProfile{}, false
 }
 
+// portList skips unset (0) ports, which can't collide.
 func portList(p settings.ServerPorts) []uint16 {
-	return []uint16{p.Server, p.MySQL, p.Redis, p.S3, p.S3Console}
+	all := []uint16{p.Server, p.MySQL, p.Redis, p.S3, p.S3Console, p.APNsMock}
+	return slices.DeleteFunc(all, func(port uint16) bool { return port == 0 })
 }
 
 func samePath(a, b string) bool {

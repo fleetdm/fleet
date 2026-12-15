@@ -15,6 +15,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as agentapi$0 from "../internal/agentapi/models.js";
 
 /**
+ * ReleaseSlot drops slotID's reservation, leaving its worktree, containers,
+ * and data as they are.
+ */
+export function ReleaseSlot(slotID: string): $CancellablePromise<void> {
+    return $Call.ByID(4225123142, slotID);
+}
+
+/**
  * SlotUsage returns usage per slot id, empty when nothing is wired.
  */
 export function SlotUsage(): $CancellablePromise<{ [_ in string]?: agentapi$0.SlotUsage }> {

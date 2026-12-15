@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { SlotUsage } from "../lib/ipc";
 
 function basename(p: string): string {
@@ -36,14 +37,32 @@ export function SlotBadges({ usage }: { usage?: SlotUsage }) {
   );
 }
 
-/// One-line note beside the worktree picker; a reserved slot reverts GUI picks.
-export function SlotReservedNote({ usage }: { usage?: SlotUsage }) {
+/// Note beside the worktree picker on a reserved slot; children (a Release
+/// button) sit at its end.
+export function SlotReservedNote({
+  usage,
+  children,
+}: {
+  usage?: SlotUsage;
+  children?: ReactNode;
+}) {
   if (!usage?.reserved_by) return null;
   return (
-    <div style={{ fontSize: "var(--fs-xx-small)", color: "var(--app-text-dim)" }}>
-      Reserved by {basename(usage.reserved_by)}
-      {usage.job ? ` (Agent: ${usage.job.action})` : ""}. Changes to this
-      worktree are reverted while the reservation is held.
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        fontSize: "var(--fs-xx-small)",
+        color: "var(--app-text-dim)",
+      }}
+    >
+      <span style={{ flex: 1, minWidth: 0 }}>
+        Reserved by {basename(usage.reserved_by)}
+        {usage.job ? ` (Agent: ${usage.job.action})` : ""}. Its worktree, ports
+        and profile are locked until the reservation is released.
+      </span>
+      {children}
     </div>
   );
 }

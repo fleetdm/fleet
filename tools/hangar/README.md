@@ -74,6 +74,8 @@ wails3 generate bindings -clean=true -ts
   — the same ID the original Rust app used, so settings written by it carry over untouched.
   Settings live under `~/Library/Application Support/<id>/` and logs under
   `~/Library/Logs/<id>/`; DB backups live in `<repo>/db-backups/`.
+- **settings.json.** While Hangar runs it's the only writer: hand edits are ignored, then
+  overwritten by its next save. Quit Hangar before editing the file.
 - **Distribution.** `task package` produces only an ad-hoc-signed `.app`; `task dist` zips
   whatever bundle is in `bin/` into `bin/Fleet Hangar.zip` (via `ditto`, so the signature
   survives) for handoff. Two paths:
@@ -175,8 +177,9 @@ curl -s --unix-socket "$sock" -X POST http://hangar/v1/slots/s2/actions \
 ```
 
 The usual flow is `reserve`, `assign`, then `build`, `docker-up`, `prepare-db`, and `serve`,
-polling each job. Cleanup is `stop`, `assign` back to the reservation's previous worktree, then
-`release`.
+polling each job. `docker-up` finishes once MySQL answers. Cleanup is `stop`, `assign` back to the
+reservation's previous worktree, then `release`. If the agent is gone, *Release* on the slot's
+card in Settings → Servers drops the reservation; the slot stays on its current worktree.
 
 Every mutating call is checked in Hangar:
 

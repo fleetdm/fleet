@@ -376,6 +376,40 @@ func (a *API) release(ctx context.Context, slotID, worktree string) error {
 	return nil
 }
 
+// ReleaseFromGUI drops slotID's reservation when the agent can't, e.g. its
+// worktree is gone. The slot's worktree, containers, and data stay as they are.
+func (a *API) ReleaseFromGUI(slotID string) error {
+	if owner, held := a.opts.Manager.HeldBy(slotID); held {
+		action := a.ownerAction(owner)
+		if action == "" {
+			action = "action"
+		}
+		return fmt.Errorf("an agent %s is running on %s; wait for it to finish", action, slotID)
+	}
+	all, err := reservations.Read(a.opts.ReservationsPath)
+	if err != nil {
+		return fmt.Errorf("reading reservations: %w", err)
+	}
+	res, ok := all[slotID]
+	if !ok {
+		return nil
+	}
+	if err := reservations.Release(a.opts.ReservationsPath, slotID, res.Worktree, res.CreatedAt); err != nil {
+		return fmt.Errorf("releasing %s: %w", slotID, err)
+	}
+	slog.Info("agent api: reservation released from Hangar", "slot", slotID, "worktree", res.Worktree)
+	a.emit("agent:slots")
+	return nil
+}
+
+// detectedConfig is the serve config Hangar finds in worktree, "" for none.
+func detectedConfig(worktree *string) string {
+	if worktree == nil {
+		return ""
+	}
+	return settings.DetectFleetConfig(*worktree)
+}
+
 func describe(p *string) string {
 	if p == nil {
 		return "null"
@@ -425,17 +459,18 @@ func (a *API) assign(ctx context.Context, slotID string, req actionRequest) (set
 		return settings.ServerProfile{}, err
 	}
 
-	var config *string
-	if target != nil {
-		if c := settings.DetectFleetConfig(*target); c != "" {
-			config = &c
-		}
-	}
 	next, err := a.opts.Store.Update(func(s *settings.Settings) error {
 		for i := range s.Servers {
-			if s.Servers[i].ID == slotID {
-				s.Servers[i].WorktreePath = target
-				s.Servers[i].FleetServe.ConfigPath = config
+			if srv := &s.Servers[i]; srv.ID == slotID {
+				// A detected config name follows the worktree; any other path was
+				// set by hand and stays with the slot, so assigning back keeps it.
+				if cur := srv.FleetServe.ConfigPath; cur == nil || *cur == "" || settings.IsDetectedFleetConfig(*cur) {
+					srv.FleetServe.ConfigPath = nil
+					if c := detectedConfig(target); c != "" {
+						srv.FleetServe.ConfigPath = &c
+					}
+				}
+				srv.WorktreePath = target
 				return nil
 			}
 		}

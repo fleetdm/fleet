@@ -60,8 +60,10 @@ func (p DockerProbe) DockerInspect(ctx context.Context, container string) ([]byt
 }
 
 func (p DockerProbe) FleetTableCount(ctx context.Context, container string) (int, error) {
+	// TCP, not the socket: a fresh volume's init server answers on the socket,
+	// then restarts. It never listens on TCP, so a TCP answer means MySQL is up.
 	out, err := p.run(ctx, "exec", "-e", "MYSQL_PWD=toor", container,
-		"mysql", "-uroot", "--batch", "--skip-column-names", "--execute",
+		"mysql", "-h127.0.0.1", "-uroot", "--batch", "--skip-column-names", "--execute",
 		"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'fleet'")
 	if err != nil {
 		return 0, err
