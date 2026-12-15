@@ -124,6 +124,8 @@ struct View {
     navigation: Option<u64>,
     /// Whether the end user started that navigation, rather than the view or a page's script.
     navigation_by_user: bool,
+    /// Set just before the view starts a load itself: WebView2 reports those as user initiated too.
+    own_start: bool,
     /// The navigation under way when the view blocked its redirect: it ends canceled, and its page didn't load.
     blocked: Option<u64>,
     /// Whether the next retry loads the configured page again, rather than reloading the page shown.
@@ -333,6 +335,7 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
             page: String::new(),
             navigation: None,
             navigation_by_user: false,
+            own_start: false,
             blocked: None,
             renavigate: false,
             waiting: false,
@@ -344,6 +347,7 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
         Mode::Prewarm(url) => Some(url.clone()),
         Mode::Config(_) => None,
     }) {
+        VIEW.with(|v| v.borrow_mut().as_mut().unwrap().own_start = true);
         unsafe { webview.Navigate(&HSTRING::from(url))? };
     } else {
         poll();
@@ -460,7 +464,7 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                                 if ok {
                                     // A redirect keeps its navigation's ID and who started it.
                                     if !redirected.as_bool() {
-                                        view.navigation_by_user = user_initiated.as_bool();
+                                        view.navigation_by_user = user_initiated.as_bool() && !std::mem::take(&mut view.own_start);
                                     }
                                     view.navigation = Some(navigation);
                                 } else if redirected.as_bool() && view.navigation == Some(navigation) && !view.navigation_by_user {
@@ -778,10 +782,12 @@ fn poll() {
                             view.current = url.to_string();
                             view.waiting = false;
                             view.failed_at = None;
+                            view.own_start = true;
                             Action::Navigate(url.to_string())
                         }
                     } else if view.failed_at.is_some_and(|t| t.elapsed() >= RETRY_DELAY) {
                         view.failed_at = None;
+                        view.own_start = true;
                         if std::mem::take(&mut view.renavigate) && !view.current.is_empty() {
                             log("loading the configured page again");
                             Action::Navigate(view.current.clone())
@@ -818,6 +824,7 @@ fn poll() {
             if let Ok(mut v) = v.try_borrow_mut()
                 && let Some(view) = v.as_mut()
             {
+                view.own_start = false;
                 if reload {
                     view.failed_at = Some(Instant::now());
                 } else {
