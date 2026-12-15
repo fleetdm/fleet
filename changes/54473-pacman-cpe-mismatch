@@ -1,0 +1,1 @@
+- Fixed Arch Linux (pacman) packages matching unrelated software that shares their name, such as `mesa`, `orc`, `libnotify` and `python` matching Python, Node.js, Apache or VS Code projects and reporting their vulnerabilities.

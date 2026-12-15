@@ -140,7 +140,7 @@ Hosts that automatically enroll are assigned to a default fleet. To configure th
 
 > If no default fleet is set for a host platform (macOS, iOS, or iPadOS), then newly enrolled hosts of that platform will be placed in "Unassigned".
 
- > A host can be transferred to a new (not default) fleet before it enrolls. In the Fleet UI, you can do this under **Settings** > **Fleets**.
+ > A host can be transferred to a new (not default) fleet before it enrolls. In the Fleet UI, go to **Hosts**, select the host's checkbox, and select **Transfer**.
 
 ### Default automatic enrollment profile
 
@@ -195,7 +195,7 @@ You can trigger policy automations right when MDM is turned on, because Fleet re
 
 2. Clicking **Turn on MDM** opens a new tab.
    - If [IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication) is enabled, the end user is prompted to sign in with your organization’s identity provider (IdP).
-   - If authentication is successful, or if IdP authentication is disabled, the end user is taken to a page with instructions to download the manual enrollment profile and install it on their macOS host.
+   - If authentication is successful, or if IdP authentication is disabled, the end user is taken to a page with instructions to download an enrollment profile and install it on their macOS host.
 
 ## Volume Purchasing Program (VPP)
 
@@ -329,7 +329,7 @@ If a host is restarted/shut down during macOS Setup Assistant, it will fail to e
 
 Failed enrollments also happen when the automatic enrollment profile isn't assigned in AB. Fleet surfaces failed automatic enrollment profile assignments on each host's **Host details** page:
 
-1. If there is an active issue assigning a profile, a vital called **AB issue** will be on the **Dashboard** page. This will take you to a filtered list of hosts with AB issues.
+1. If there is an active issue assigning a profile, the host's **MDM status** on the **Hosts** page shows an error icon. To list only hosts with AB issues, add `dep_profile_error=true` to the **Hosts** page URL.
 
 2. Select a host and click on the **MDM status** to view details.
 
@@ -352,7 +352,7 @@ unenrolls or wipes it.
 
 **Prerequisites:**
 - The host must be enrolled via Apple Business (DEP)
-- You must be a global admin or team admin
+- You must be a global admin or fleet admin
 
 **To release a host from Apple Business:**
 

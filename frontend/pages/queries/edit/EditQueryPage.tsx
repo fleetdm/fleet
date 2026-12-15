@@ -34,6 +34,7 @@ import {
 } from "utilities/constants";
 import debounce from "utilities/debounce";
 import deepDifference from "utilities/deep_difference";
+import { findOsqueryTable } from "utilities/osquery_tables";
 import { getPathWithQueryParams } from "utilities/url";
 
 import EditQueryForm from "./components/EditQueryForm";
@@ -82,7 +83,7 @@ const EditQueryPage = ({
   } = useContext(AppContext);
   const {
     editingExistingQuery,
-    selectedOsqueryTable,
+    selectedOsqueryTableName,
     setSelectedOsqueryTable,
     lastEditedQueryName,
     lastEditedQueryDescription,
@@ -457,7 +458,7 @@ const EditQueryPage = ({
           <SidePanelContent>
             <QuerySidePanel
               onOsqueryTableSelect={onOsqueryTableSelect}
-              selectedOsqueryTable={selectedOsqueryTable}
+              selectedOsqueryTable={findOsqueryTable(selectedOsqueryTableName)}
               onClose={onCloseSchemaSidebar}
             />
           </SidePanelContent>

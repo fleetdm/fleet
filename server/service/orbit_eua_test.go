@@ -399,6 +399,9 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 		inner.MDMWindowsClaimEnrolledActivityFunc = func(ctx context.Context, mdmHardwareID string, claimedAt time.Time) (bool, error) {
 			return true, nil
 		}
+		inner.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
+		}
 		// No incumbent holds the host by default; the conflict subtest overrides this.
 		inner.MDMWindowsConflictingEnrollmentHardwareIDFunc = func(ctx context.Context, hostUUID, mdmHardwareID string) (bool, string, error) {
 			return false, "", nil
@@ -703,7 +706,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 		},
 		{
 			// The captured platform is only compared when the host reports one, so the secret alone doesn't make the host Windows.
-			name: "one-time enroll secrets on and the enrollment's secret from a host reporting no platform: end user not signed in",
+			name:           "one-time enroll secrets on and the enrollment's secret from a host reporting no platform: end user not signed in",
 			oneTimeSecrets: true, oneTimeSecret: enrollmentSecret, enrollUser: "enrollee@example.com", withoutPlatform: true,
 		},
 	} {

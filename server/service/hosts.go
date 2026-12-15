@@ -51,7 +51,7 @@ import (
 
 func hostDetailResponseForHost(ctx context.Context, svc fleet.Service, host *fleet.HostDetail) (*fleet.HostDetailResponse, error) {
 	var isADEEnrolledIDevice bool
-	if host.Platform == "ipados" || host.Platform == "ios" {
+	if fleet.IsAppleMobilePlatform(host.Platform) {
 		ac, err := svc.AppConfigObfuscated(ctx)
 		if err != nil {
 			return nil, err
@@ -67,18 +67,19 @@ func hostDetailResponseForHost(ctx context.Context, svc fleet.Service, host *fle
 		}
 	}
 
-	// For ADE-enrolled iDevices, we get geolocation data via the MDM protocol
-	// and store it in Fleet.
-	var geoLoc *fleet.GeoLocation
-	if isADEEnrolledIDevice {
+	// For ADE-enrolled iDevices, we get a more precise location via the MDM protocol if in lost mode and location is queried
+	// and store it in Fleet, if not found use the known public ip
+	geoLoc := svc.LookupGeoIP(ctx, host.PublicIP)
+	if isADEEnrolledIDevice && (host.MDM.DeviceStatus == nil || *host.MDM.DeviceStatus == string(fleet.DeviceStatusLocked)) {
 		var err error
-		geoLoc, err = svc.GetHostLocationData(ctx, host.ID)
+		hostLocationData, err := svc.GetHostLocationData(ctx, host.ID)
 		if err != nil && !fleet.IsNotFound(err) {
 			return nil, err
 		}
-	} else {
-		// For other types of hosts, use the MaxMind geoIP data (if it's enabled)
-		geoLoc = svc.LookupGeoIP(ctx, host.PublicIP)
+
+		if hostLocationData != nil {
+			geoLoc = hostLocationData
+		}
 	}
 
 	return &fleet.HostDetailResponse{
@@ -100,8 +101,11 @@ func (svc *Service) GetHostLocationData(ctx context.Context, hostID uint) (*flee
 	}
 
 	ret.Geometry = &fleet.Geometry{
+		Type:        fleet.PointGeometryType,
 		Coordinates: []float64{locData.Latitude, locData.Longitude},
 	}
+
+	ret.Source = fleet.DeviceLocationSource
 
 	return &ret, nil
 }
@@ -2251,6 +2255,16 @@ func (svc *Service) getHostDetails(ctx context.Context, host *fleet.Host, opts f
 		}
 	}
 	host.MDM.MacOSSetup = macOSSetup
+
+	if host.Platform == "windows" {
+		zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+		if zt != nil {
+			host.MDM.ZeroTouchStatus = &zt.Status
+		}
+	}
 
 	mdmActions, err := svc.ds.GetHostLockWipeStatus(ctx, host)
 	if err != nil {

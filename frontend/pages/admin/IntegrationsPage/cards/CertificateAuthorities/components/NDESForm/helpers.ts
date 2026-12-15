@@ -40,7 +40,7 @@ const FORM_VALIDATIONS: Record<
         isValid: (formData: INDESFormData) => {
           return isValidURL({ url: formData.scepURL });
         },
-        message: "Must be a valid URL.",
+        message: "Enter a valid URL",
       },
     ],
   },
@@ -57,7 +57,7 @@ const FORM_VALIDATIONS: Record<
         isValid: (formData: INDESFormData) => {
           return isValidURL({ url: formData.adminURL });
         },
-        message: "Must be a valid URL",
+        message: "Enter a valid URL",
       },
     ],
   },

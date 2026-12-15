@@ -1,7 +1,7 @@
 {
   "versions": [
     {
-      "version": "2026.11.15.0",
+      "version": "26.11.15",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'NETworkManager %' AND publisher = 'BornToBeRoot';",
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'NETworkManager %' AND publisher = 'BornToBeRoot' AND version_compare(version, '26.11.15') < 0);",

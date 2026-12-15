@@ -7,7 +7,7 @@ The export only reads from Fleet. Nothing changes until you merge the repository
 ## Prerequisites
 
 - A Fleet user with the global admin role.
-- `fleetctl` 4.84.0 or later, ideally the same version as your Fleet server.
+- `fleetctl` 4.84.0 or later, with the same major version as your Fleet server (fleetctl 5 for Fleet 5), and ideally the same version.
 - Python 3.9 or later.
 - An AI coding agent that can run commands, such as Claude Code, Codex, Grok Build, GitHub Copilot, Gemini CLI, or Kilo Code.
 - A GitHub or GitLab account for the new repository.
@@ -24,7 +24,7 @@ If you skip this step, the agent walks you through it when you start the export.
    npm install -g fleetctl
    ```
 
-   To match your Fleet server's version, add it to the package name, for example `fleetctl@4.94.0`.
+   To match your Fleet server's version, add it to the package name, for example `fleetctl@5.0.0`.
 
 2. Point `fleetctl` at your Fleet server and log in:
 

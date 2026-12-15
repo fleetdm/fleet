@@ -285,7 +285,7 @@ quit_application 'com.macpaw.CleanMyMac5' || exit 1
 quit_application 'com.macpaw.CleanMyMac5.HealthMonitor'
 quit_application 'com.macpaw.CleanMyMac5.Menu'
 rm -rf '/Library/PrivilegedHelperTools/com.macpaw.CleanMyMac5.Agent'
-rm -rf "$APPDIR/CleanMyMac_5.app"
+rm -rf "$APPDIR/CleanMyMac_5.app" || exit 1
 trash "$LOGGED_IN_USER" '/Library/LaunchDaemons/com.macpaw.CleanMyMac5.Agent.plist'
 trash "$LOGGED_IN_USER" '/Library/PrivilegedHelperTools/com.macpaw.CleanMyMac5.Agent'
 trash "$LOGGED_IN_USER" '/Users/Shared/CleanMyMac_5'
