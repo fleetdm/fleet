@@ -1281,7 +1281,7 @@ type HostSoftwareInstalledVersion struct {
 	Release          string     `json:"release,omitempty" db:"release"`
 	BundleIdentifier string     `json:"bundle_identifier,omitempty" db:"bundle_identifier"`
 	LastOpenedAt     *time.Time `json:"last_opened_at,omitempty" db:"last_opened_at"`
-	InstalledAt      *time.Time `json:"-" db:"installed_at"`
+	LastInstalledAt  *time.Time `json:"-" db:"last_installed_at"`
 
 	Vulnerabilities      []string                   `json:"vulnerabilities" db:"vulnerabilities"`
 	InstalledPaths       []string                   `json:"installed_paths"`
@@ -1294,12 +1294,12 @@ func (hsv *HostSoftwareInstalledVersion) MarshalJSON() ([]byte, error) {
 	type Alias HostSoftwareInstalledVersion
 	return json.Marshal(&struct {
 		*Alias
-		LastOpenedAt any `json:"last_opened_at,omitempty"`
-		InstalledAt  any `json:"installed_at"`
+		LastOpenedAt    any `json:"last_opened_at,omitempty"`
+		LastInstalledAt any `json:"last_installed_at"`
 	}{
-		Alias:        (*Alias)(hsv),
-		LastOpenedAt: marshalLastOpenedAt(hsv.Source, hsv.LastOpenedAt),
-		InstalledAt:  marshalInstalledAt(hsv.InstalledAt),
+		Alias:           (*Alias)(hsv),
+		LastOpenedAt:    marshalLastOpenedAt(hsv.Source, hsv.LastOpenedAt),
+		LastInstalledAt: marshalLastInstalledAt(hsv.LastInstalledAt),
 	})
 }
 
@@ -1309,8 +1309,8 @@ func (hsv *HostSoftwareInstalledVersion) UnmarshalJSON(b []byte) error {
 	type Alias HostSoftwareInstalledVersion
 	aux := &struct {
 		*Alias
-		LastOpenedAt json.RawMessage `json:"last_opened_at"`
-		InstalledAt  json.RawMessage `json:"installed_at"`
+		LastOpenedAt    json.RawMessage `json:"last_opened_at"`
+		LastInstalledAt json.RawMessage `json:"last_installed_at"`
 	}{
 		Alias: (*Alias)(hsv),
 	}
@@ -1321,7 +1321,7 @@ func (hsv *HostSoftwareInstalledVersion) UnmarshalJSON(b []byte) error {
 	if hsv.LastOpenedAt, err = unmarshalLastOpenedAt(aux.LastOpenedAt); err != nil {
 		return err
 	}
-	hsv.InstalledAt, err = unmarshalLastOpenedAt(aux.InstalledAt)
+	hsv.LastInstalledAt, err = unmarshalLastOpenedAt(aux.LastInstalledAt)
 	return err
 }
 

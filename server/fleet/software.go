@@ -80,14 +80,14 @@ func marshalLastOpenedAt(source string, lastOpenedAt *time.Time) any {
 	return lastOpenedAt
 }
 
-func marshalInstalledAt(installedAt *time.Time) any {
-	if installedAt == nil {
+func marshalLastInstalledAt(lastInstalledAt *time.Time) any {
+	if lastInstalledAt == nil {
 		return ""
 	}
-	return installedAt
+	return lastInstalledAt
 }
 
-// unmarshalLastOpenedAt also reads installed_at, which uses the same "" for an unknown time.
+// unmarshalLastOpenedAt also reads last_installed_at, which uses the same "" for an unknown time.
 func unmarshalLastOpenedAt(data json.RawMessage) (*time.Time, error) {
 	if len(data) == 0 || string(data) == "null" || string(data) == `""` {
 		return nil, nil
@@ -150,9 +150,9 @@ type Software struct {
 	// corresponding host. Only filled when the software list is requested for
 	// a specific host (host_id is provided).
 	LastOpenedAt *time.Time `json:"last_opened_at,omitempty" db:"last_opened_at"`
-	// InstalledAt is only returned by host endpoints: software outside a host's
+	// LastInstalledAt is only returned by host endpoints: software outside a host's
 	// inventory has no install time.
-	InstalledAt *time.Time `json:"-" db:"installed_at"`
+	LastInstalledAt *time.Time `json:"-" db:"last_installed_at"`
 
 	// TitleID is the ID of the associated software title, representing a unique combination of name
 	// and source.
@@ -802,14 +802,14 @@ func (hse *HostSoftwareEntry) MarshalJSON() ([]byte, error) {
 	return json.Marshal(&struct {
 		*Alias
 		LastOpenedAt             any                        `json:"last_opened_at,omitempty"`
-		InstalledAt              any                        `json:"installed_at"`
+		LastInstalledAt          any                        `json:"last_installed_at"`
 		ExtensionID              string                     `json:"extension_id,omitempty"`
 		InstalledPaths           []string                   `json:"installed_paths"`
 		PathSignatureInformation []PathSignatureInformation `json:"signature_information"`
 	}{
 		Alias:                    (*Alias)(&hse.Software),
 		LastOpenedAt:             marshalLastOpenedAt(hse.Source, hse.LastOpenedAt),
-		InstalledAt:              marshalInstalledAt(hse.InstalledAt),
+		LastInstalledAt:          marshalLastInstalledAt(hse.LastInstalledAt),
 		ExtensionID:              marshalExtensionID(hse.Source, hse.ExtensionID),
 		InstalledPaths:           hse.InstalledPaths,
 		PathSignatureInformation: hse.PathSignatureInformation,
@@ -825,7 +825,7 @@ func (hse *HostSoftwareEntry) UnmarshalJSON(b []byte) error {
 		InstalledPaths           []string                   `json:"installed_paths"`
 		PathSignatureInformation []PathSignatureInformation `json:"signature_information"`
 		LastOpenedAt             json.RawMessage            `json:"last_opened_at"`
-		InstalledAt              json.RawMessage            `json:"installed_at"`
+		LastInstalledAt          json.RawMessage            `json:"last_installed_at"`
 	}{}
 	if err := json.Unmarshal(b, &aux); err != nil {
 		return err
@@ -838,7 +838,7 @@ func (hse *HostSoftwareEntry) UnmarshalJSON(b []byte) error {
 	if hse.LastOpenedAt, err = unmarshalLastOpenedAt(aux.LastOpenedAt); err != nil {
 		return err
 	}
-	hse.InstalledAt, err = unmarshalLastOpenedAt(aux.InstalledAt)
+	hse.LastInstalledAt, err = unmarshalLastOpenedAt(aux.LastInstalledAt)
 	return err
 }
 
