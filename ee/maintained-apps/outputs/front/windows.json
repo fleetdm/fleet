@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.83.1",
+      "version": "3.84.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Front %.%.%' AND publisher = 'Front';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Front %.%.%' AND publisher = 'Front' AND version_compare(version, '3.83.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Front %.%.%' AND publisher = 'Front' AND version_compare(version, '3.84.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'front.exe');"
       },
-      "installer_url": "https://dl.frontapp.com/desktop/builds/3.83.1/Front-user-3.83.1.exe",
+      "installer_url": "https://dl.frontapp.com/desktop/builds/3.84.1/Front-user-3.84.1.exe",
       "install_script_ref": "55744040",
       "uninstall_script_ref": "73554868",
-      "sha256": "5d5887f9dedcd735a37ddf9765f5783edf8c2d87c66481c67f7194a27316dfd4",
+      "sha256": "443c6e509edc0f56582ab1286d2d6e5380be1feefa0078b08e76a2e66a08f140",
       "default_categories": [
         "Communication"
       ]
