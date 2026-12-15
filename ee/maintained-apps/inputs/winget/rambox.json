@@ -1,0 +1,12 @@
+{
+  "name": "Rambox",
+  "slug": "rambox/windows",
+  "package_identifier": "Rambox.Rambox",
+  "unique_identifier": "Rambox",
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/rambox_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/rambox_uninstall.ps1",
+  "default_categories": ["Communication"]
+}

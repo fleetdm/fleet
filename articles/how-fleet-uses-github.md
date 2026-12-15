@@ -17,7 +17,7 @@ Issues generally fall into two categories: feature requests and bug reports.
 
 ## Feature requests
 
-New customer requests go to the Drafting inbox where they are [triaged](https://fleetdm.com/handbook/product-design#triage-new-requests) by the Head of Product Design, and assigned to the appropriate [product group](https://fleetdm.com/handbook/company/product-groups#current-product-groups). The product group's Product Designer reviews these requests and determines if they qualify to be "unpacked" in a process called [Unpacking the why](https://fleetdm.com/handbook/product-design#unpacking-the-why), where the request is reviewed with a former IT admin to get a better understanding of it. This is the most common time that the original comment on the request will be updated, to clarify the intent of the request.
+New customer requests go to the Drafting inbox where they are [triaged](https://fleetdm.com/handbook/product-design#unpacking-the-why) by the Head of Product Design, and assigned to the appropriate [product group](https://fleetdm.com/handbook/company/product-groups#current-product-groups). The product group's Product Designer reviews these requests and determines if they qualify to be "unpacked" in a process called [Unpacking the why](https://fleetdm.com/handbook/product-design#unpacking-the-why), where the request is reviewed with a former IT admin to get a better understanding of it. This is the most common time that the original comment on the request will be updated, to clarify the intent of the request.
 
 Features are then prioritized during [Feature fest](https://fleetdm.com/handbook/company/product-groups#feature-fest), which occurs approximately every three weeks. If a feature is selected for prioritization, it will move into the Product Design drafting process, where at least one [sub-issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/browsing-sub-issues) called a story will be created. This story will receive a milestone, and wireframes will be designed and reviewed before handing it off to Engineering. A milestone is a proposed release version along with a proposed release date, both of which are subject to change.
 
@@ -27,7 +27,7 @@ After wireframes have been approved, work will begin on implementing and testing
 
 You can learn more about [the statuses](https://fleetdm.com/handbook/company/product-groups#board-columns) of our GitHub projects and [how issues move](https://fleetdm.com/handbook/company/product-groups#how-issues-move) through them in our handbook.
 
-Feature requests from customers are left open until they have gone through [Confirm and celebrate](https://fleetdm.com/handbook/product-design#confirm-and-celebrate), and are confirmed as fulfilled by the Manager of Customer Support and Solutions Architecture. The account's CSM then informs the customer and closes out the request after verifying with the customer.
+Feature requests from customers are left open until they have gone through [Confirm and celebrate](https://fleetdm.com/handbook/product-design#confirm-and-celebrate). When a story ships, its Product Designer closes it with a comment that @ mentions the account's CSM on whether they think the entire request is fulfilled or still has some work left.
 
 Sometimes feature requests get converted to [quick wins](https://fleetdm.com/handbook/company/product-groups#work-items), which go through a simplified, quicker process than full feature requests that don't get unpacked and don't go through Feature fest.
 

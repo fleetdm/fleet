@@ -3,6 +3,7 @@ import React, { useCallback, useState, useMemo } from "react";
 import { InjectedRouter } from "react-router";
 
 import Button from "components/buttons/Button";
+import CustomLink from "components/CustomLink";
 import EmptyState from "components/EmptyState";
 import Checkbox from "components/forms/fields/Checkbox";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
@@ -31,8 +32,8 @@ const manuallyInstallTooltipText = (
 const initializeSelectedSoftwareIds = (softwareTitles: ISoftwareTitle[]) => {
   return softwareTitles.reduce<number[]>((acc, software) => {
     if (
-      software.software_package?.install_during_setup ||
-      software.app_store_app?.install_during_setup
+      software.packages?.some((p) => p.install_during_setup) ||
+      software.app_store_apps?.some((v) => v.install_during_setup)
     ) {
       acc.push(software.id);
     }
@@ -48,6 +49,7 @@ const getAddSoftwareUrl = (
   switch (platform) {
     case "ios":
     case "ipados":
+    case "tvos":
     case "android":
       path = PATHS.SOFTWARE_ADD_APP_STORE;
       break;
@@ -284,7 +286,7 @@ const InstallSoftwareForm = ({
         />
         {platform === "macos" && (
           <div className={`${baseClass}__macos_options`}>
-            {/* `require_all_software_macos` lives in MDM.MacOSSetup, which is
+            {/* `macos_require_all_software` lives in MDM.MacOSSetup, which is
                 applied unconditionally during gitops regardless of
                 exceptions.software — keep this checkbox globally gated. */}
             <GitOpsModeTooltipWrapper
@@ -311,29 +313,45 @@ const InstallSoftwareForm = ({
         )}
         {platform === "windows" && (
           <div className={`${baseClass}__windows_options`}>
-            {/* `require_all_software_windows` lives in MDM.MacOSSetup, which is
+            {/* `windows_require_all_software` lives in MDM.MacOSSetup, which is
                 applied unconditionally during gitops regardless of
                 exceptions.software — keep this checkbox globally gated. */}
             <GitOpsModeTooltipWrapper
               tipOffset={6}
               position="left"
               renderChildren={(disableChildren) => (
-                <Checkbox
-                  disabled={disableChildren || !isWindowsMdmEnabled}
-                  value={requireAllSoftwareWindows}
-                  onChange={handleChangeRequireAllWindows}
+                <TooltipWrapper
+                  tipContent={
+                    <span>
+                      Turn on{" "}
+                      <CustomLink
+                        url={PATHS.ADMIN_INTEGRATIONS_MDM_WINDOWS}
+                        text="Windows MDM"
+                        variant="tooltip-link"
+                      />{" "}
+                      to use this feature.
+                    </span>
+                  }
+                  disableTooltip={disableChildren || isWindowsMdmEnabled}
+                  position="left"
+                  tipOffset={8}
+                  showArrow
+                  underline={false}
+                  anchorChildSelector="[role='checkbox']"
                 >
-                  <TooltipWrapper
-                    tipContent={
-                      isWindowsMdmEnabled
-                        ? "For hosts that automatically enroll, if any software fails, the end user will be prompted to restart setup. Remaining software installs will be canceled."
-                        : "Turn on Windows MDM to use this option."
-                    }
-                    disableTooltip={disableChildren}
+                  <Checkbox
+                    disabled={disableChildren || !isWindowsMdmEnabled}
+                    value={requireAllSoftwareWindows}
+                    onChange={handleChangeRequireAllWindows}
                   >
-                    Cancel setup if software fails
-                  </TooltipWrapper>
-                </Checkbox>
+                    <TooltipWrapper
+                      tipContent="For hosts that automatically enroll, if any software fails, the end user will be prompted to restart setup. Remaining software installs will be canceled."
+                      disableTooltip={disableChildren || !isWindowsMdmEnabled}
+                    >
+                      Cancel setup if software fails
+                    </TooltipWrapper>
+                  </Checkbox>
+                </TooltipWrapper>
               )}
             />
           </div>

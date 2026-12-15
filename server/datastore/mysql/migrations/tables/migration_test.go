@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/go-sql-driver/mysql"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
 )
@@ -43,6 +44,9 @@ const (
 
 var testAddress = getTestAddress()
 
+// Test helpers for migrations added after the Fleet 5 baseline.
+var _ = []any{applyUpToPrev, indexColumns}
+
 func getTestAddress() string {
 	if port := os.Getenv("FLEET_MYSQL_TEST_PORT"); port != "" {
 		return "localhost:" + port
@@ -51,11 +55,15 @@ func getTestAddress() string {
 }
 
 func newDBConnForTests(t *testing.T) *sqlx.DB {
+	// Fleet requires a private key to run migrations; some of them encrypt with it.
+	SetServerPrivateKey(testMigrationServerPrivateKey)
+
 	db, err := sqlx.Open(
 		"mysql",
 		fmt.Sprintf("%s:%s@tcp(%s)/?charset=utf8mb4&parseTime=true&loc=UTC&multiStatements=true", testUsername, testPassword, testAddress),
 	)
 	require.NoError(t, err)
+	t.Cleanup(func() { db.Close() })
 
 	name := strings.ReplaceAll(strings.ReplaceAll(t.Name(), "/", "_"), " ", "_")
 	_, err = db.Exec(fmt.Sprintf("DROP DATABASE IF EXISTS %s; CREATE DATABASE %s; USE %s;", name, name, name))
@@ -88,6 +96,8 @@ func getMigrationVersion(t *testing.T) int64 {
 	require.NoError(t, err)
 	return int64(v)
 }
+
+const testMigrationServerPrivateKey = "0123456789abcdef0123456789abcdef"
 
 // applyUpToPrev will allocate a testing DB connection and apply
 // migrations up to, not including, the migration specified in the test name.
@@ -161,28 +171,24 @@ WHERE
 	exceptions := []collationData{
 		{"utf8mb4_bin", "acme_challenges", "token", "utf8mb4"},
 		{"utf8mb4_bin", "android_enterprises", "signup_token", "utf8mb4"},
-		{"utf8mb4_bin", "challenges", "challenge", "utf8mb4"},
 		{"utf8mb4_bin", "email_changes", "token", "utf8mb4"},
 		{"utf8mb4_bin", "enroll_secrets", "secret", "utf8mb4"},
 		{"utf8mb4_bin", "eulas", "token", "utf8mb4"},
-		{"utf8mb4_bin", "host_certificate_templates", "fleet_challenge", "utf8mb4"},
-		{"utf8mb4_bin", "host_device_auth", "previous_token", "utf8mb4"},
-		{"utf8mb4_bin", "host_device_auth", "token", "utf8mb4"},
 		{"utf8mb4_bin", "host_one_time_enroll_secrets", "secret", "utf8mb4"},
 		{"utf8mb4_bin", "hosts", "node_key", "utf8mb4"},
 		{"utf8mb4_bin", "hosts", "orbit_node_key", "utf8mb4"},
 		{"utf8mb4_bin", "in_house_app_install_tokens", "token", "utf8mb4"},
 		{"utf8mb4_bin", "invites", "token", "utf8mb4"},
 		{"utf8mb4_bin", "mdm_apple_bootstrap_packages", "token", "utf8mb4"},
-		{"utf8mb4_bin", "mdm_apple_dep_enrollment_challenges", "challenge", "utf8mb4"},
 		{"utf8mb4_bin", "mdm_apple_enrollment_profiles", "previous_token", "utf8mb4"},
 		{"utf8mb4_bin", "mdm_apple_enrollment_profiles", "token", "utf8mb4"},
-		{"utf8mb4_bin", "mdm_apple_installers", "url_token", "utf8mb4"},
 		{"utf8mb4_bin", "password_reset_requests", "token", "utf8mb4"},
 		{"utf8mb4_bin", "sessions", "key", "utf8mb4"},
 		{"utf8mb4_bin", "teams", "name_bin", "utf8mb4"},
-		{"utf8mb4_bin", "verification_tokens", "token", "utf8mb4"},
-		{"utf8mb4_bin", "mdm_apple_scep_challenges", "challenge", "utf8mb4"},
+		{"utf8mb4_bin", "google_conditional_access_device_users", "device_user_name", "utf8mb4"},
+		// Session IDs come from the host and compare exactly, trailing spaces included (NO PAD).
+		{"utf8mb4_0900_bin", "host_ai_sessions", "agent", "utf8mb4"},
+		{"utf8mb4_0900_bin", "host_ai_sessions", "agent_session_id", "utf8mb4"},
 	}
 
 	require.ElementsMatch(t, exceptions, nonStandardCollations)

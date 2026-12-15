@@ -241,9 +241,9 @@ For Windows hosts, Fleet deletes command history after 30 days by default. To ch
 
 ## Troubleshooting
 
-You can view a list of the 1000 most recent MDM commands executed in Fleet by running:
+You can view the MDM commands sent to a host by running the following, with the host's hostname, UUID, or serial number:
 
-`fleetctl get mdm-commands`
+`fleetctl get mdm-commands --host <host>`
 
 The output will be sorted by the "most recent first" column and will include timestamp, targeted hostname, command type, execution status and command ID values.
 
@@ -256,7 +256,7 @@ You can also get this list of MDM commands from the Fleet API with something lik
 --request GET \
 --header 'Accept: application/json' \
 --header "Authorization: Bearer $fleet_key" \
-"$fleet_url/api/v1/fleet/commands/results"
+"$fleet_url/api/v1/fleet/commands?host_identifier=$host_serial"
 ```
 
 <meta name="category" value="guides">

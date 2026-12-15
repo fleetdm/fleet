@@ -1,18 +1,22 @@
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
-const { SSEClientTransport } = require("@modelcontextprotocol/sdk/client/sse.js");
+const { StreamableHTTPClientTransport } = require("@modelcontextprotocol/sdk/client/streamableHttp.js");
 
 // Maximum characters to return from any single tool call.
 // Keeps tool results from blowing up the Claude context window.
 const MAX_TOOL_RESULT_CHARS = 20000;
 
-// Only these errors prove fleet-mcp never started the call, so retrying can't
-// run it twice (e.g. a second live query).
+// Cutting between the two halves of a surrogate pair (an emoji, say) leaves a
+// lone surrogate, and the Anthropic API rejects the request as invalid JSON.
+function truncate(text, maxChars) {
+  const last = text.charCodeAt(maxChars - 1);
+  const endsOnHighSurrogate = last >= 0xd800 && last <= 0xdbff;
+  return text.slice(0, endsOnHighSurrogate ? maxChars - 1 : maxChars);
+}
+
+// Only this error proves the MCP server never started the call, so retrying
+// can't run it twice (e.g. a second live query).
 function wasNeverAccepted(err) {
-  const message = err.message || "";
-  return (
-    message === "Not connected" ||
-    /^Error POSTing to endpoint \(HTTP 400\):.*Invalid session ID/.test(message)
-  );
+  return err.message === "Not connected";
 }
 
 class McpClient {
@@ -47,7 +51,7 @@ class McpClient {
     if (this.authToken) {
       headers.Authorization = `Bearer ${this.authToken}`;
     }
-    const transport = new SSEClientTransport(new URL(this.url), {
+    const transport = new StreamableHTTPClientTransport(new URL(this.url), {
       requestInit: { headers },
     });
 
@@ -125,7 +129,7 @@ class McpClient {
     let text = textParts.join("\n");
     if (text.length > MAX_TOOL_RESULT_CHARS) {
       console.warn(`[mcp] Tool ${name} returned ${text.length} chars, truncating to ${MAX_TOOL_RESULT_CHARS}`);
-      text = text.slice(0, MAX_TOOL_RESULT_CHARS) + `\n\n[… truncated from ${text.length} chars. Use filters or more specific queries to narrow results.]`;
+      text = truncate(text, MAX_TOOL_RESULT_CHARS) + `\n\n[… truncated from ${text.length} chars. Use filters or more specific queries to narrow results.]`;
     }
     console.log(`[mcp] Tool ${name} returned ${text.length} chars`);
     return text;

@@ -20,7 +20,19 @@ module.exports = {
   exits: {
     success: {
       description: 'A Stripe checkout session was successfully created for a new Fleet Premium subscription.'
-    }
+    },
+    notFound: {
+      description: 'The specified quote record could not be found.',
+      responseType: 'notFound'
+    },
+    quoteDoesNotBelongToUser: {
+      description: 'The specified quote was created by a different user.',
+      responseType: 'badRequest'
+    },
+    tooManyHosts: {
+      description: 'The specified quote is for more hosts than can be purchased with a self-service license.',
+      responseType: 'badRequest'
+    },
   },
 
 
@@ -36,7 +48,17 @@ module.exports = {
     // Find the quote record that was created.
     let quoteRecord = await Quote.findOne({id: inputs.quoteId});
     if(!quoteRecord) {
-      throw new Error(`Consistency violation: The specified quote (${inputs.quoteId}) no longer seems to exist.`);
+      sails.log.info(`Consistency violation: The specified quote (${inputs.quoteId}) no longer seems to exist.`);
+      throw 'notFound';
+    }
+
+    if(quoteRecord.user !== this.req.me.id) {
+      throw 'quoteDoesNotBelongToUser';
+    }
+
+    // Note: The /customers/new-license page only shows the checkout form for quotes with fewer than 500 hosts.
+    if(quoteRecord.numberOfHosts > 499) {
+      throw 'tooManyHosts';
     }
 
     let stripeCustomerId = this.req.me.stripeCustomerId;
@@ -74,7 +96,8 @@ module.exports = {
       tax_id_collection: {// eslint-disable-line camelcase
         enabled: true,
         required: 'if_supported'
-      }
+      },
+      automatic_tax: { enabled: true },// eslint-disable-line camelcase
     });
 
     // Return the url of the Stripe checkout session.

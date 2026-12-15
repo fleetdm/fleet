@@ -1,0 +1,13 @@
+{
+  "name": "WinMerge",
+  "slug": "winmerge/windows",
+  "package_identifier": "WinMerge.WinMerge",
+  "unique_identifier": "WinMerge x64",
+  "open_process_names": ["winmergeu.exe"],
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/winmerge_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/winmerge_uninstall.ps1",
+  "default_categories": ["Developer tools"]
+}

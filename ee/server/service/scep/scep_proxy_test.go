@@ -18,6 +18,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/ee/server/service/scep/sceptest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	scepserver "github.com/fleetdm/fleet/v4/server/mdm/scep/server"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/stretchr/testify/assert"
@@ -367,32 +368,52 @@ func TestValidateIdentifier(t *testing.T) {
 		assert.Contains(t, err.Error(), "profile status (verified) is not 'pending'")
 	})
 
-	t.Run("Windows profile skips status check", func(t *testing.T) {
-		ds := new(mock.DataStore)
-		ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
-			return &fleet.GroupedCertificateAuthorities{
-				CustomScepProxy: []fleet.CustomSCEPProxyCA{
-					{Name: "test-ca", URL: "https://scep.example.com/scep"},
-				},
-			}, nil
-		}
-		verifiedStatus := fleet.MDMDeliveryVerified
-		ds.GetWindowsHostMDMCertificateProfileFunc = func(ctx context.Context, hostUUID, profileUUID, caName string) (*fleet.HostMDMCertificateProfile, error) {
-			return &fleet.HostMDMCertificateProfile{
-				HostUUID:    hostUUID,
-				ProfileUUID: profileUUID,
-				Status:      &verifiedStatus, // Not pending, but should pass for Windows
-				Type:        fleet.CAConfigCustomSCEPProxy,
-				CAName:      "test-ca",
-			}, nil
-		}
-		svc := newTestService(ds)
+	// Windows rows go to verifying as soon as the device acknowledges the install, before the SCEP exchange is over.
+	t.Run("Windows profile status check", func(t *testing.T) {
+		for _, tc := range []struct {
+			status *fleet.MDMDeliveryStatus
+			ok     bool
+		}{
+			{status: new(fleet.MDMDeliveryPending), ok: true},
+			{status: new(fleet.MDMDeliveryVerifying), ok: true},
+			{status: nil},
+			{status: new(fleet.MDMDeliveryVerified)},
+			{status: new(fleet.MDMDeliveryFailed)},
+		} {
+			name := "null"
+			if tc.status != nil {
+				name = string(*tc.status)
+			}
+			t.Run(name, func(t *testing.T) {
+				ds := new(mock.DataStore)
+				ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+					return &fleet.GroupedCertificateAuthorities{
+						CustomScepProxy: []fleet.CustomSCEPProxyCA{
+							{Name: "test-ca", URL: "https://scep.example.com/scep"},
+						},
+					}, nil
+				}
+				ds.GetWindowsHostMDMCertificateProfileFunc = func(ctx context.Context, hostUUID, profileUUID, caName string) (*fleet.HostMDMCertificateProfile, error) {
+					return &fleet.HostMDMCertificateProfile{
+						HostUUID:    hostUUID,
+						ProfileUUID: profileUUID,
+						Status:      tc.status,
+						Type:        fleet.CAConfigCustomSCEPProxy,
+						CAName:      "test-ca",
+					}, nil
+				}
+				svc := newTestService(ds)
 
-		// Windows profiles skip status check
-		identifier := makeIdentifier("host-uuid", "w-profile-uuid", "test-ca", "")
-		scepURL, err := svc.validateIdentifier(ctx, identifier, false)
-		require.NoError(t, err)
-		assert.Equal(t, "https://scep.example.com/scep", scepURL)
+				scepURL, err := svc.validateIdentifier(ctx, makeIdentifier("host-uuid", "w-profile-uuid", "test-ca", ""), false)
+				if !tc.ok {
+					var badReq *scepserver.BadRequestError
+					require.ErrorAs(t, err, &badReq)
+					return
+				}
+				require.NoError(t, err)
+				assert.Equal(t, "https://scep.example.com/scep", scepURL)
+			})
+		}
 	})
 
 	t.Run("NDES CA not configured", func(t *testing.T) {
@@ -500,6 +521,7 @@ func TestValidateIdentifier(t *testing.T) {
 				Type:                 fleet.CAConfigNDES,
 				CAName:               "NDES",
 				ChallengeRetrievedAt: &expiredTime,
+				CommandUUID:          "command-uuid",
 			}, nil
 		}
 		ds.ResendWindowsHostCertificateProfileFunc = func(ctx context.Context, hostUUID, profileUUID string) error {
@@ -509,7 +531,7 @@ func TestValidateIdentifier(t *testing.T) {
 		}
 		svc := newTestService(ds)
 
-		identifier := makeIdentifier("host-uuid", "w-profile-uuid", "NDES", "")
+		identifier := makeIdentifier("host-uuid", "w-profile-uuid", "NDES", "command-uuid")
 		_, err := svc.validateIdentifier(ctx, identifier, true)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "challenge password has expired")
@@ -732,7 +754,7 @@ func TestValidateIdentifier(t *testing.T) {
 				CAName:      "my-custom-ca",
 			}, nil
 		}
-		ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string) error {
+		ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string, scope fleet.ChallengeScope) error {
 			assert.Equal(t, "valid-challenge", challenge)
 			return nil
 		}
@@ -765,7 +787,7 @@ func TestValidateIdentifier(t *testing.T) {
 				CAName:      "my-custom-ca",
 			}, nil
 		}
-		ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string) error {
+		ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string, scope fleet.ChallengeScope) error {
 			return sql.ErrNoRows // Challenge not found
 		}
 		ds.ResendHostCertificateProfileFunc = func(ctx context.Context, hostUUID, profileUUID string) error {
@@ -812,7 +834,7 @@ func TestValidateIdentifier(t *testing.T) {
 
 		t.Run("valid challenge is accepted and consumed", func(t *testing.T) {
 			ds := newDS()
-			ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string) error {
+			ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string, scope fleet.ChallengeScope) error {
 				assert.Equal(t, "valid-challenge", challenge)
 				return nil
 			}
@@ -834,7 +856,7 @@ func TestValidateIdentifier(t *testing.T) {
 		} {
 			t.Run(tc.name+" is rejected", func(t *testing.T) {
 				ds := newDS()
-				ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string) error {
+				ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string, scope fleet.ChallengeScope) error {
 					return sql.ErrNoRows // challenge not found
 				}
 				// Fleet turned this delivery away.
@@ -1022,7 +1044,6 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        ptr.String("test-challenge"),
 				Status:                &deliveredStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca",
@@ -1082,7 +1103,6 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        ptr.String("test-challenge"),
 				Status:                &verifiedStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca",
@@ -1108,7 +1128,6 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        ptr.String("test-challenge"),
 				Status:                &deliveredStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca",
@@ -1136,7 +1155,6 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        ptr.String("test-challenge"),
 				Status:                &deliveredStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca", // This CA is not configured
@@ -1164,13 +1182,12 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        ptr.String("valid-challenge"),
 				Status:                &deliveredStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca",
 			}, nil
 		}
-		ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string) error {
+		ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string, scope fleet.ChallengeScope) error {
 			assert.Equal(t, "valid-challenge", challenge)
 			return nil
 		}
@@ -1198,13 +1215,12 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        ptr.String("valid-challenge"),
 				Status:                &deliveredStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca",
 			}, nil
 		}
-		ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string) error {
+		ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string, scope fleet.ChallengeScope) error {
 			return sql.ErrNoRows // Challenge not found/expired
 		}
 		ds.ResendHostCertificateProfileFunc = func(ctx context.Context, hostUUID, profileUUID string) error {
@@ -1240,7 +1256,7 @@ func TestValidateIdentifier(t *testing.T) {
 		assert.Contains(t, err.Error(), "getting Android certificate template")
 	})
 
-	t.Run("Android uses challenge from template when not in identifier", func(t *testing.T) {
+	t.Run("Android without a challenge in the identifier is rejected", func(t *testing.T) {
 		ds := new(mock.DataStore)
 		ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
 			return &fleet.GroupedCertificateAuthorities{
@@ -1254,26 +1270,111 @@ func TestValidateIdentifier(t *testing.T) {
 			return &fleet.CertificateTemplateForHost{
 				HostUUID:              "host-uuid",
 				CertificateTemplateID: 1,
-				FleetChallenge:        ptr.String("template-challenge"), // Challenge from template
 				Status:                &deliveredStatus,
 				CAType:                fleet.CAConfigCustomSCEPProxy,
 				CAName:                "android-ca",
 			}, nil
 		}
-		ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string) error {
-			// Should use challenge from template since not provided in identifier
-			assert.Equal(t, "template-challenge", challenge)
+		// Only the challenge Fleet stored for the template would be accepted.
+		ds.ConsumeChallengeFunc = func(ctx context.Context, challenge string, scope fleet.ChallengeScope) error {
+			if challenge == "template-challenge" {
+				return nil
+			}
+			return sql.ErrNoRows
+		}
+		ds.ResendHostCertificateProfileFunc = func(ctx context.Context, hostUUID, profileUUID string) error {
 			return nil
 		}
 		svc := newTestService(ds)
 
-		// No challenge in identifier - should use one from template
 		identifier := makeIdentifier("host-uuid", "g1", "custom_scep_proxy", "")
-		scepURL, err := svc.validateIdentifier(ctx, identifier, true)
-		require.NoError(t, err)
-		assert.Equal(t, "https://scep.example.com/scep", scepURL)
-		assert.True(t, ds.ConsumeChallengeFuncInvoked)
-		ds.ConsumeChallengeFuncInvoked = false
+		_, err := svc.validateIdentifier(ctx, identifier, true)
+		require.ErrorContains(t, err, "custom scep challenge failed")
+	})
+
+	t.Run("Custom SCEP challenge is only accepted for the delivery it was created for", func(t *testing.T) {
+		const challenge = "valid-challenge"
+		for _, tc := range []struct {
+			name        string
+			profileUUID string
+			// identifierCA is the third field of the identifier: the CA name, or the CA type on Android.
+			identifierCA string
+			scope        fleet.ChallengeScope
+		}{
+			{
+				name: "Apple", profileUUID: "a-profile-uuid", identifierCA: "my-custom-ca",
+				scope: fleet.ChallengeScope{HostUUID: "host-uuid", ProfileUUID: "a-profile-uuid", CAName: "my-custom-ca"},
+			},
+			{
+				name: "Windows", profileUUID: "w-profile-uuid", identifierCA: "my-custom-ca",
+				scope: fleet.ChallengeScope{HostUUID: "host-uuid", ProfileUUID: "w-profile-uuid", CAName: "my-custom-ca"},
+			},
+			{
+				name: "Android", profileUUID: "g1", identifierCA: "custom_scep_proxy",
+				scope: fleet.ChallengeScope{HostUUID: "host-uuid", ProfileUUID: "g1"},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				newDS := func() *mock.DataStore {
+					ds := new(mock.DataStore)
+					ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+						return &fleet.GroupedCertificateAuthorities{
+							CustomScepProxy: []fleet.CustomSCEPProxyCA{
+								{Name: "my-custom-ca", URL: "https://custom-scep.example.com/scep"},
+								{Name: "other-ca", URL: "https://other-scep.example.com/scep"},
+							},
+						}, nil
+					}
+					pendingStatus := fleet.MDMDeliveryPending
+					getProfile := func(ctx context.Context, hostUUID, profileUUID, caName string) (*fleet.HostMDMCertificateProfile, error) {
+						return &fleet.HostMDMCertificateProfile{
+							HostUUID:    hostUUID,
+							ProfileUUID: profileUUID,
+							Status:      &pendingStatus,
+							Type:        fleet.CAConfigCustomSCEPProxy,
+							CAName:      caName,
+						}, nil
+					}
+					ds.GetAppleHostMDMCertificateProfileFunc = getProfile
+					ds.GetWindowsHostMDMCertificateProfileFunc = getProfile
+					deliveredStatus := fleet.CertificateTemplateDelivered
+					ds.GetCertificateTemplateForHostFunc = func(ctx context.Context, hostUUID string, certificateTemplateID uint) (*fleet.CertificateTemplateForHost, error) {
+						return &fleet.CertificateTemplateForHost{
+							HostUUID:              hostUUID,
+							CertificateTemplateID: certificateTemplateID,
+							Status:                &deliveredStatus,
+							CAType:                fleet.CAConfigCustomSCEPProxy,
+							CAName:                "my-custom-ca",
+						}, nil
+					}
+					// Stands in for the datastore, which only knows the challenge for the scope it was created with.
+					ds.ConsumeChallengeFunc = func(ctx context.Context, got string, scope fleet.ChallengeScope) error {
+						if got == challenge && scope == tc.scope {
+							return nil
+						}
+						return sql.ErrNoRows
+					}
+					resend := func(ctx context.Context, hostUUID, profileUUID string) error { return nil }
+					ds.ResendHostCertificateProfileFunc = resend
+					ds.ResendWindowsHostCertificateProfileFunc = resend
+					return ds
+				}
+
+				_, err := newTestService(newDS()).validateIdentifier(ctx,
+					makeIdentifier("host-uuid", tc.profileUUID, tc.identifierCA, challenge), true)
+				require.NoError(t, err)
+
+				_, err = newTestService(newDS()).validateIdentifier(ctx,
+					makeIdentifier("other-host-uuid", tc.profileUUID, tc.identifierCA, challenge), true)
+				require.ErrorContains(t, err, "custom scep challenge failed")
+
+				if tc.scope.CAName != "" {
+					_, err = newTestService(newDS()).validateIdentifier(ctx,
+						makeIdentifier("host-uuid", tc.profileUUID, "other-ca", challenge), true)
+					require.ErrorContains(t, err, "custom scep challenge failed")
+				}
+			})
+		}
 	})
 }
 
@@ -1310,32 +1411,45 @@ func TestRecordWindowsSCEPProxyFailure(t *testing.T) {
 	t.Run("records a real upstream error for a Windows profile", func(t *testing.T) {
 		ds := new(mock.DataStore)
 		var gotDetail string
-		ds.SetMDMWindowsHostProfileFailedOrRetryFunc = func(_ context.Context, hostUUID, profileUUID, detail string) (bool, error) {
+		ds.SetMDMWindowsHostProfileFailedOrRetryFunc = func(_ context.Context, hostUUID, profileUUID, detail string, _ bool) (bool, bool, error) {
 			assert.Equal(t, "host-uuid", hostUUID)
 			assert.Equal(t, "w-profile-uuid", profileUUID)
 			gotDetail = detail
-			return false, nil
+			return false, false, nil
 		}
-		newSvc(ds).recordWindowsSCEPProxyFailure(context.Background(), winID, "PKIOperation", upstreamErr)
+		newSvc(ds).recordWindowsSCEPProxyFailure(context.Background(), winID, "PKIOperation", false, upstreamErr)
 		require.True(t, ds.SetMDMWindowsHostProfileFailedOrRetryFuncInvoked)
 		assert.Equal(t, "SCEP PKIOperation failed: HTTP 500", gotDetail)
 	})
 
 	t.Run("records with a live context even when the request deadline is exceeded", func(t *testing.T) {
 		ds := new(mock.DataStore)
-		ds.SetMDMWindowsHostProfileFailedOrRetryFunc = func(ctx context.Context, _, _, _ string) (bool, error) {
+		ds.SetMDMWindowsHostProfileFailedOrRetryFunc = func(ctx context.Context, _, _, _ string, _ bool) (bool, bool, error) {
 			// The write must be detached from the expired request context (WithoutCancel), or it would fail to persist
 			// the failure we just observed. This assertion is what actually guards that detach.
 			assert.NoError(t, ctx.Err())
-			return false, nil
+			return false, false, nil
 		}
 		// Deadline already in the past (as after an upstream timeout): ctx.Err() is DeadlineExceeded, which must NOT
 		// skip recording - only true cancellation does.
 		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Hour))
 		defer cancel()
-		newSvc(ds).recordWindowsSCEPProxyFailure(ctx, winID, "PKIOperation", upstreamErr)
+		newSvc(ds).recordWindowsSCEPProxyFailure(ctx, winID, "PKIOperation", false, upstreamErr)
 		require.True(t, ds.SetMDMWindowsHostProfileFailedOrRetryFuncInvoked)
 	})
+
+	for _, changed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("logs the failure as recorded only if the profile changed (changed=%t)", changed), func(t *testing.T) {
+			ds := new(mock.DataStore)
+			ds.SetMDMWindowsHostProfileFailedOrRetryFunc = func(context.Context, string, string, string, bool) (bool, bool, error) {
+				return changed, false, nil
+			}
+			var logs bytes.Buffer
+			svc := &scepProxyService{ds: ds, debugLogger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+			svc.recordWindowsSCEPProxyFailure(t.Context(), winID, "PKIOperation", false, upstreamErr)
+			assert.Equal(t, changed, strings.Contains(logs.String(), "recorded Windows SCEP proxy failure"), logs.String())
+		})
+	}
 
 	// Cases where the failure must NOT be recorded. t.Fatal in the mock is the assertion.
 	canceledCtx, cancelFn := context.WithCancel(context.Background())
@@ -1353,13 +1467,147 @@ func TestRecordWindowsSCEPProxyFailure(t *testing.T) {
 	} {
 		t.Run("skips "+tc.name, func(t *testing.T) {
 			ds := new(mock.DataStore)
-			ds.SetMDMWindowsHostProfileFailedOrRetryFunc = func(context.Context, string, string, string) (bool, error) {
+			ds.SetMDMWindowsHostProfileFailedOrRetryFunc = func(context.Context, string, string, string, bool) (bool, bool, error) {
 				t.Fatalf("must not record a failure for %s", tc.name)
-				return false, nil
+				return false, false, nil
 			}
-			newSvc(ds).recordWindowsSCEPProxyFailure(tc.ctx, tc.id, "PKIOperation", tc.err)
+			newSvc(ds).recordWindowsSCEPProxyFailure(tc.ctx, tc.id, "PKIOperation", false, tc.err)
 		})
 	}
+}
+
+func TestGetCACert(t *testing.T) {
+	caCert := sceptest.CACertificate(t)
+	var gotQuery url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query()
+		w.Header().Set("Content-Type", "application/x-x509-ca-cert")
+		_, _ = w.Write(caCert.Raw)
+	}))
+	t.Cleanup(srv.Close)
+
+	ds := new(mock.DataStore)
+	ds.GetGroupedCertificateAuthoritiesFunc = func(context.Context, bool) (*fleet.GroupedCertificateAuthorities, error) {
+		return &fleet.GroupedCertificateAuthorities{
+			CustomScepProxy: []fleet.CustomSCEPProxyCA{{Name: "ca", URL: srv.URL + "/scep"}},
+		}, nil
+	}
+	certProfile := func(_ context.Context, hostUUID, profileUUID, caName string) (*fleet.HostMDMCertificateProfile, error) {
+		return &fleet.HostMDMCertificateProfile{
+			HostUUID:    hostUUID,
+			ProfileUUID: profileUUID,
+			Status:      new(fleet.MDMDeliveryPending),
+			Type:        fleet.CAConfigCustomSCEPProxy,
+			CAName:      caName,
+		}, nil
+	}
+	ds.GetAppleHostMDMCertificateProfileFunc = certProfile
+	ds.GetWindowsHostMDMCertificateProfileFunc = certProfile
+	svc := &scepProxyService{ds: ds, debugLogger: slog.New(slog.DiscardHandler)}
+
+	t.Run("Windows drops its hard-coded message", func(t *testing.T) {
+		_, _, err := svc.GetCACert(t.Context(), "default", "host-uuid,w-profile-uuid,ca")
+		require.NoError(t, err)
+		assert.NotContains(t, gotQuery, "message")
+	})
+
+	t.Run("Apple forwards the message", func(t *testing.T) {
+		_, _, err := svc.GetCACert(t.Context(), "MyCA", "host-uuid,a-profile-uuid,ca")
+		require.NoError(t, err)
+		assert.Equal(t, "MyCA", gotQuery.Get("message"))
+	})
+}
+
+func TestSCEPProxyRecordsWindowsFailure(t *testing.T) {
+	failingCA := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(failingCA.Close)
+	workingCA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ca-cert"))
+	}))
+	t.Cleanup(workingCA.Close)
+
+	newDS := func(caURL string) *mock.DataStore {
+		ds := new(mock.DataStore)
+		ds.GetGroupedCertificateAuthoritiesFunc = func(context.Context, bool) (*fleet.GroupedCertificateAuthorities, error) {
+			return &fleet.GroupedCertificateAuthorities{
+				CustomScepProxy: []fleet.CustomSCEPProxyCA{{Name: "my-custom-ca", URL: caURL}},
+			}, nil
+		}
+		profile := func(hostUUID, profileUUID string, status fleet.MDMDeliveryStatus) *fleet.HostMDMCertificateProfile {
+			return &fleet.HostMDMCertificateProfile{
+				HostUUID:    hostUUID,
+				ProfileUUID: profileUUID,
+				Status:      &status,
+				Type:        fleet.CAConfigCustomSCEPProxy,
+				CAName:      "my-custom-ca",
+			}
+		}
+		ds.GetWindowsHostMDMCertificateProfileFunc = func(_ context.Context, hostUUID, profileUUID, _ string) (*fleet.HostMDMCertificateProfile, error) {
+			return profile(hostUUID, profileUUID, fleet.MDMDeliveryVerifying), nil
+		}
+		ds.GetAppleHostMDMCertificateProfileFunc = func(_ context.Context, hostUUID, profileUUID, _ string) (*fleet.HostMDMCertificateProfile, error) {
+			return profile(hostUUID, profileUUID, fleet.MDMDeliveryPending), nil
+		}
+		return ds
+	}
+	logger := slog.New(slog.DiscardHandler)
+
+	t.Run("GetCACert on a Windows profile records the failure", func(t *testing.T) {
+		ds := newDS(failingCA.URL)
+		var gotHost, gotProfile, gotDetail string
+		var gotOnlyIfVerifying bool
+		ds.SetMDMWindowsHostProfileFailedOrRetryFunc = func(_ context.Context, hostUUID, profileUUID, detail string, onlyIfVerifying bool) (bool, bool, error) {
+			gotHost, gotProfile, gotDetail, gotOnlyIfVerifying = hostUUID, profileUUID, detail, onlyIfVerifying
+			return true, true, nil
+		}
+
+		_, _, err := NewSCEPProxyService(ds, logger, nil).GetCACert(t.Context(), "", "host-uuid,w-profile-uuid,my-custom-ca,challenge")
+		require.ErrorContains(t, err, "Could not GetCACert from SCEP server")
+		assert.Equal(t, "SCEP GetCACert failed: HTTP 404", gotDetail)
+		assert.Equal(t, "host-uuid", gotHost)
+		assert.Equal(t, "w-profile-uuid", gotProfile)
+		assert.True(t, gotOnlyIfVerifying, "GetCACert can't tell a replayed delivery from the current one")
+	})
+
+	t.Run("PKIOperation on a Windows profile records the failure", func(t *testing.T) {
+		ds := newDS(failingCA.URL)
+		ds.ConsumeChallengeFunc = func(context.Context, string, fleet.ChallengeScope) error { return nil }
+		var gotDetail string
+		gotOnlyIfVerifying := true
+		ds.SetMDMWindowsHostProfileFailedOrRetryFunc = func(_ context.Context, _, _, detail string, onlyIfVerifying bool) (bool, bool, error) {
+			gotDetail, gotOnlyIfVerifying = detail, onlyIfVerifying
+			return true, true, nil
+		}
+
+		_, err := NewSCEPProxyService(ds, logger, nil).PKIOperation(t.Context(), []byte("pki-message"),
+			"host-uuid,w-profile-uuid,my-custom-ca,challenge")
+		require.ErrorContains(t, err, "Could not do PKIOperation on SCEP server")
+		assert.Equal(t, "SCEP PKIOperation failed: HTTP 404", gotDetail)
+		assert.False(t, gotOnlyIfVerifying, "a PKIOperation that passed the challenge belongs to the current delivery")
+	})
+
+	t.Run("GetCACert on an Apple profile records nothing", func(t *testing.T) {
+		ds := newDS(failingCA.URL)
+		ds.SetMDMWindowsHostProfileFailedOrRetryFunc = func(context.Context, string, string, string, bool) (bool, bool, error) {
+			t.Fatal("must not record a Windows failure for an Apple profile")
+			return false, false, nil
+		}
+
+		_, _, err := NewSCEPProxyService(ds, logger, nil).GetCACert(t.Context(), "", "host-uuid,a-profile-uuid,my-custom-ca,challenge")
+		require.ErrorContains(t, err, "Could not GetCACert from SCEP server")
+	})
+
+	t.Run("successful GetCACert records nothing", func(t *testing.T) {
+		ds := newDS(workingCA.URL)
+		ds.SetMDMWindowsHostProfileFailedOrRetryFunc = func(context.Context, string, string, string, bool) (bool, bool, error) {
+			t.Fatal("must not record a failure when the CA answered")
+			return false, false, nil
+		}
+
+		res, _, err := NewSCEPProxyService(ds, logger, nil).GetCACert(t.Context(), "", "host-uuid,w-profile-uuid,my-custom-ca,challenge")
+		require.NoError(t, err)
+		assert.Equal(t, "ca-cert", string(res))
+	})
 }
 
 // The three classified failures need someone to act before Fleet could succeed, so they fail the profile against the
@@ -1466,4 +1714,142 @@ func TestGetNDESSCEPChallengeStatusClassification(t *testing.T) {
 			assert.Equal(t, tc.wantTerminal, IsTerminalNDESChallengeError(err))
 		})
 	}
+}
+
+// A Windows NDES request must carry the command UUID of the delivery the host is installing, because nothing else in
+// the URL is secret. A request that doesn't is turned away without touching the CA or the host's profile.
+func TestSCEPProxyWindowsNDESCommandBinding(t *testing.T) {
+	var ndesHits int
+	ndes := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ndesHits++
+		if r.URL.Query().Get("operation") == "PKIOperation" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte("ndes-response"))
+	}))
+	t.Cleanup(ndes.Close)
+
+	const commandUUID = "11111111-2222-4333-8444-555555555555"
+	newDS := func(t *testing.T, platformPrefix string, status fleet.MDMDeliveryStatus, rowCommandUUID string,
+		challengeRetrievedAt time.Time,
+	) *mock.DataStore {
+		ds := new(mock.DataStore)
+		ds.GetGroupedCertificateAuthoritiesFunc = func(context.Context, bool) (*fleet.GroupedCertificateAuthorities, error) {
+			return &fleet.GroupedCertificateAuthorities{NDESSCEP: &fleet.NDESSCEPProxyCA{URL: ndes.URL + "/scep"}}, nil
+		}
+		row := func(_ context.Context, hostUUID, profileUUID, caName string) (*fleet.HostMDMCertificateProfile, error) {
+			p := &fleet.HostMDMCertificateProfile{
+				HostUUID:             hostUUID,
+				ProfileUUID:          profileUUID,
+				Status:               &status,
+				Type:                 fleet.CAConfigNDES,
+				CAName:               caName,
+				ChallengeRetrievedAt: &challengeRetrievedAt,
+			}
+			if platformPrefix == fleet.MDMWindowsProfileUUIDPrefix {
+				p.CommandUUID = rowCommandUUID
+			}
+			return p, nil
+		}
+		ds.GetWindowsHostMDMCertificateProfileFunc = row
+		ds.GetAppleHostMDMCertificateProfileFunc = row
+		ds.SetMDMWindowsHostProfileFailedOrRetryFunc = func(context.Context, string, string, string, bool) (bool, bool, error) {
+			return true, true, nil
+		}
+		ds.ResendWindowsHostCertificateProfileFunc = func(context.Context, string, string) error { return nil }
+		ds.ResendHostCertificateProfileFunc = func(context.Context, string, string) error { return nil }
+		ndesHits = 0
+		return ds
+	}
+	recent := time.Now().Add(-time.Minute)
+	expired := time.Now().Add(-58 * time.Minute)
+	logger := slog.New(slog.DiscardHandler)
+
+	requireRefused := func(t *testing.T, ds *mock.DataStore, err error) {
+		t.Helper()
+		var badReq *scepserver.BadRequestError
+		require.ErrorAs(t, err, &badReq)
+		require.Zero(t, ndesHits, "the request must not reach NDES")
+		require.False(t, ds.SetMDMWindowsHostProfileFailedOrRetryFuncInvoked, "the request must not be charged to the host")
+		require.False(t, ds.ResendWindowsHostCertificateProfileFuncInvoked, "the request must not queue a redelivery")
+	}
+
+	for _, tc := range []struct {
+		name           string
+		rowCommandUUID string
+		identifier     string
+	}{
+		{name: "without a command UUID", rowCommandUUID: commandUUID, identifier: "host-uuid,w-profile-uuid,NDES"},
+		{name: "with an empty command UUID", rowCommandUUID: commandUUID, identifier: "host-uuid,w-profile-uuid,NDES,"},
+		{
+			name: "with another command UUID", rowCommandUUID: commandUUID,
+			identifier: "host-uuid,w-profile-uuid,NDES,99999999-2222-4333-8444-555555555555",
+		},
+		{name: "when the row has no command UUID", rowCommandUUID: "", identifier: "host-uuid,w-profile-uuid,NDES"},
+		{name: "when the row has no command UUID and the URL an empty one", rowCommandUUID: "", identifier: "host-uuid,w-profile-uuid,NDES,"},
+	} {
+		t.Run("PKIOperation "+tc.name+" is refused", func(t *testing.T) {
+			ds := newDS(t, fleet.MDMWindowsProfileUUIDPrefix, fleet.MDMDeliveryVerifying, tc.rowCommandUUID, recent)
+			_, err := NewSCEPProxyService(ds, logger, nil).PKIOperation(t.Context(), []byte("junk"), url.PathEscape(tc.identifier))
+			requireRefused(t, ds, err)
+		})
+		t.Run("GetCACaps "+tc.name+" is refused", func(t *testing.T) {
+			ds := newDS(t, fleet.MDMWindowsProfileUUIDPrefix, fleet.MDMDeliveryVerifying, tc.rowCommandUUID, recent)
+			_, err := NewSCEPProxyService(ds, logger, nil).GetCACaps(t.Context(), url.PathEscape(tc.identifier))
+			requireRefused(t, ds, err)
+		})
+		t.Run("GetCACert "+tc.name+" is refused", func(t *testing.T) {
+			ds := newDS(t, fleet.MDMWindowsProfileUUIDPrefix, fleet.MDMDeliveryVerifying, tc.rowCommandUUID, recent)
+			_, _, err := NewSCEPProxyService(ds, logger, nil).GetCACert(t.Context(), "default", url.PathEscape(tc.identifier))
+			requireRefused(t, ds, err)
+		})
+	}
+
+	matching := url.PathEscape("host-uuid,w-profile-uuid,NDES," + commandUUID)
+
+	t.Run("PKIOperation with the delivery's command UUID is forwarded and a CA failure is charged", func(t *testing.T) {
+		ds := newDS(t, fleet.MDMWindowsProfileUUIDPrefix, fleet.MDMDeliveryVerifying, commandUUID, recent)
+		var gotOnlyIfVerifying bool
+		ds.SetMDMWindowsHostProfileFailedOrRetryFunc = func(_ context.Context, _, _, _ string, onlyIfVerifying bool) (bool, bool, error) {
+			gotOnlyIfVerifying = onlyIfVerifying
+			return true, true, nil
+		}
+		_, err := NewSCEPProxyService(ds, logger, nil).PKIOperation(t.Context(), []byte("pki-message"), matching)
+		require.ErrorContains(t, err, "Could not do PKIOperation on SCEP server")
+		require.NotZero(t, ndesHits)
+		require.True(t, ds.SetMDMWindowsHostProfileFailedOrRetryFuncInvoked)
+		require.False(t, gotOnlyIfVerifying)
+	})
+
+	t.Run("GetCACaps and GetCACert with the delivery's command UUID are forwarded", func(t *testing.T) {
+		ds := newDS(t, fleet.MDMWindowsProfileUUIDPrefix, fleet.MDMDeliveryPending, commandUUID, recent)
+		svc := NewSCEPProxyService(ds, logger, nil)
+		res, err := svc.GetCACaps(t.Context(), matching)
+		require.NoError(t, err)
+		require.Equal(t, "ndes-response", string(res))
+		res, _, err = svc.GetCACert(t.Context(), "default", matching)
+		require.NoError(t, err)
+		require.Equal(t, "ndes-response", string(res))
+		require.Equal(t, 2, ndesHits)
+	})
+
+	t.Run("expired challenge is redelivered only for the delivery's command UUID", func(t *testing.T) {
+		ds := newDS(t, fleet.MDMWindowsProfileUUIDPrefix, fleet.MDMDeliveryVerifying, commandUUID, expired)
+		_, err := NewSCEPProxyService(ds, logger, nil).PKIOperation(t.Context(), []byte("junk"),
+			url.PathEscape("host-uuid,w-profile-uuid,NDES"))
+		requireRefused(t, ds, err)
+
+		_, err = NewSCEPProxyService(ds, logger, nil).PKIOperation(t.Context(), []byte("pki-message"), matching)
+		require.ErrorContains(t, err, "challenge password has expired")
+		require.True(t, ds.ResendWindowsHostCertificateProfileFuncInvoked)
+		require.Zero(t, ndesHits)
+	})
+
+	t.Run("Apple NDES keeps the three-field identifier", func(t *testing.T) {
+		ds := newDS(t, fleet.MDMAppleProfileUUIDPrefix, fleet.MDMDeliveryPending, "", recent)
+		res, err := NewSCEPProxyService(ds, logger, nil).GetCACaps(t.Context(), url.PathEscape("host-uuid,a-profile-uuid,NDES"))
+		require.NoError(t, err)
+		require.Equal(t, "ndes-response", string(res))
+	})
 }

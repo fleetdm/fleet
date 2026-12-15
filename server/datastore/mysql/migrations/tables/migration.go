@@ -3,6 +3,7 @@ package tables
 import (
 	"database/sql"
 	"encoding/json"
+	std_errors "errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,7 +17,51 @@ import (
 	"github.com/pkg/errors"
 )
 
-var MigrationClient = goose.New("migration_status_tables", goose.MySqlDialect{})
+var MigrationClient = newMigrationClient()
+
+// Helpers for migrations added after the Fleet 5 baseline. Referenced here so
+// the unused linter doesn't flag them while no migration uses them.
+var _ = []any{
+	logger, basicMigrationStep, basicMigrationStepWithArgs, incrementalMigrationStep, withSteps,
+	fkExists, constraintExists, columnExists, columnsExists, tableExists, indexExists,
+	indexExistsTx, addIndexesTx,
+	indexDef{},
+	updateAppConfigJSON, migrationServerPrivateKey,
+}
+
+// ponytail: package-level so migrations keep the goose func(*sql.Tx) signature;
+// thread it through goose if migrations ever need more config.
+var serverPrivateKey string
+
+// SetServerPrivateKey sets the resolved server private key for migrations that
+// encrypt existing values. The datastore calls it before running migrations.
+func SetServerPrivateKey(key string) { serverPrivateKey = key }
+
+// migrationServerPrivateKey returns the server private key, or an error when
+// it isn't set, so a migration never encrypts with an empty key.
+func migrationServerPrivateKey() (string, error) {
+	if serverPrivateKey == "" {
+		return "", std_errors.New("server private key is required to run this migration")
+	}
+	return serverPrivateKey, nil
+}
+
+func newMigrationClient() *goose.Client {
+	c := goose.New("migration_status_tables", goose.MySqlDialect{})
+	// NOTE FOR MIGRATION AUTHORS: because of out-of-order application (below),
+	// a migration cannot assume that later-numbered migrations haven't run yet
+	// — e.g. one shipped in a patch release runs after newer migrations on
+	// databases already upgraded past it. Migrations must be order-independent
+	// of concurrently in-flight migrations, and the guard helpers in this file
+	// (columnExists, indexExistsTx, ...) protect against reordering as well as
+	// retries.
+	// Every migration after the Fleet 5 baseline may be applied out of order,
+	// so a migration shipped in a patch release with a timestamp older than
+	// already-applied migrations is picked up on the next `fleet prepare db`
+	// instead of requiring renumbering.
+	c.MinOutOfOrderVersion = Fleet5BaselineVersion
+	return c
+}
 
 // can override in tests
 var (

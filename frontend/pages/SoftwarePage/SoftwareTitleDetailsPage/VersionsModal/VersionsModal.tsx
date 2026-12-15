@@ -35,7 +35,7 @@ const VersionsModal = ({
   refetchSoftwareTitle,
   onExit,
 }: IVersionsModalProps) => {
-  const pkg = softwareTitle.software_package;
+  const pkg = softwareTitle.packages?.[0];
   const initialValue = getPreselectedVersionValue(pkg?.pinned_version);
 
   const options = useMemo(() => {
@@ -59,11 +59,13 @@ const VersionsModal = ({
 
   const onSave = async (evt: React.MouseEvent<HTMLButtonElement>) => {
     evt.preventDefault();
+    if (!pkg) return;
     setIsSaving(true);
     try {
       await softwareAPI.editSoftwarePackage({
         data: { pinnedVersion: selectedValue },
         softwareId,
+        packageId: pkg.id,
         teamId,
       });
       notify.success(

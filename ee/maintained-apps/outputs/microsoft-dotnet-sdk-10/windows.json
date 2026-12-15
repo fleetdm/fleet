@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "10.0.403",
+      "version": "10.0.405",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Microsoft .NET SDK 10.%' AND name LIKE '%(x64)' AND publisher = 'Microsoft Corporation';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Microsoft .NET SDK 10.%' AND name LIKE '%(x64)' AND publisher = 'Microsoft Corporation' AND version_compare(version, '10.4.326.52412') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Microsoft .NET SDK 10.%' AND name LIKE '%(x64)' AND publisher = 'Microsoft Corporation' AND version_compare(version, '10.4.526.57119') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'microsoft .net sdk 10.exe');"
       },
-      "installer_url": "https://download.microsoft.com/download/4a85064e-5a0f-43c9-85ea-a5a9d78047c5/7a651622-ad57-4db0-8c1e-12771c93f513/dotnet-sdk-10.0.403-win-x64.exe",
+      "installer_url": "https://download.microsoft.com/download/d871daa4-5ee4-453a-b150-5375c0598960/2545a28a-0af9-4340-b2a6-b48af4523d7e/dotnet-sdk-10.0.405-win-x64.exe",
       "install_script_ref": "e7be17e2",
       "uninstall_script_ref": "a66843c1",
-      "sha256": "c71a1710bf3b931318e24a58c8414c1b4cc5d4fcac4510c07965c64083846332",
+      "sha256": "b639ee719d2131c4fcf14b6a23113274ea77dc314b6067ecfe605628bdc64047",
       "default_categories": [
         "Developer tools"
       ]

@@ -3,6 +3,7 @@ import React, { useMemo, useState } from "react";
 import Button from "components/buttons/Button";
 import ConfirmDataCollectionDisableModal from "components/ConfirmDataCollectionDisableModal";
 import { isValidURL } from "components/forms/validators";
+import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import { HistoricalDataConfigKey } from "interfaces/charts";
 import { IConfig } from "interfaces/config";
 import { IInputFieldParseTarget } from "interfaces/form_field";
@@ -26,12 +27,13 @@ interface IAdvancedConfigFormData {
   deleteActivities: boolean;
   activityExpiryWindow: number;
   disableLiveQuery: boolean;
-  disableScripts: boolean;
   disableAIFeatures: boolean;
   disableMCP: boolean;
   disableQueryReports: boolean;
+  disableAISessions: boolean;
   requireHardwareAttestation: boolean;
   onlyAllowAppleBusinessEnrollment: boolean;
+  onlyAllowAndroidZeroTouchEnrollment: boolean;
   preserveHostActivitiesOnReenrollment: boolean;
   disableHostsActive: boolean;
   disableVulnerabilities: boolean;
@@ -123,16 +125,19 @@ const Advanced = ({
       appConfig.activity_expiry_settings.activity_expiry_enabled || false,
     activityExpiryWindow:
       appConfig.activity_expiry_settings.activity_expiry_window || 30,
-    disableLiveQuery: appConfig.server_settings.live_query_disabled || false,
-    disableScripts: appConfig.server_settings.scripts_disabled || false,
+    disableLiveQuery:
+      appConfig.server_settings.live_reporting_disabled || false,
     disableAIFeatures: appConfig.server_settings.ai_features_disabled || false,
     disableMCP: appConfig.server_settings.mcp_disabled || false,
     disableQueryReports:
-      appConfig.server_settings.query_reports_disabled || false,
+      appConfig.server_settings.discard_reports_data || false,
+    disableAISessions: appConfig.server_settings.ai_sessions_disabled || false,
     requireHardwareAttestation:
       appConfig.mdm?.apple_require_hardware_attestation || false,
     onlyAllowAppleBusinessEnrollment:
       appConfig.mdm.only_allow_apple_business_enrollment,
+    onlyAllowAndroidZeroTouchEnrollment:
+      appConfig.mdm.only_allow_android_zero_touch_enrollment,
     preserveHostActivitiesOnReenrollment:
       appConfig.activity_expiry_settings
         .preserve_host_activities_on_reenrollment || false,
@@ -188,10 +193,10 @@ const Advanced = ({
       server_settings: {
         live_reporting_disabled: formData.disableLiveQuery,
         discard_reports_data: formData.disableQueryReports,
-        scripts_disabled: formData.disableScripts,
         deferred_save_host: appConfig.server_settings.deferred_save_host,
         ai_features_disabled: formData.disableAIFeatures,
         mcp_disabled: formData.disableMCP,
+        ai_sessions_disabled: formData.disableAISessions,
       },
       smtp_settings: {
         domain: formData.domain,
@@ -214,6 +219,8 @@ const Advanced = ({
         apple_require_hardware_attestation: formData.requireHardwareAttestation,
         only_allow_apple_business_enrollment:
           formData.onlyAllowAppleBusinessEnrollment,
+        only_allow_android_zero_touch_enrollment:
+          formData.onlyAllowAndroidZeroTouchEnrollment,
         enable_profile_validation: formData.enableProfileValidation,
       },
       sso_settings: {
@@ -264,6 +271,7 @@ const Advanced = ({
           formData={formData}
           formErrors={formErrors}
           isPremiumTier={isPremiumLicense}
+          appConfig={appConfig}
         />
         <ActivityDataRetentionSection
           formData={formData}
@@ -281,14 +289,18 @@ const Advanced = ({
           formErrors={formErrors}
           appConfig={appConfig}
         />
-        <Button
-          type="submit"
-          disabled={Object.keys(formErrors).length > 0}
-          className="save-loading button-wrap"
-          isLoading={isUpdatingSettings}
-        >
-          Save
-        </Button>
+        <GitOpsModeTooltipWrapper
+          renderChildren={(disableChildren) => (
+            <Button
+              type="submit"
+              disabled={Object.keys(formErrors).length > 0 || disableChildren}
+              className="save-loading button-wrap"
+              isLoading={isUpdatingSettings}
+            >
+              Save
+            </Button>
+          )}
+        />
       </form>
       {confirmModalOpen && (
         <ConfirmDataCollectionDisableModal

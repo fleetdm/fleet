@@ -2,7 +2,7 @@ package fleet
 
 type CertificateRequestSpec struct {
 	Name                   string `json:"name"`
-	Team                   string `json:"team,omitempty" renameto:"fleet"`
+	Team                   string `json:"fleet,omitempty"`
 	CertificateAuthorityId uint   `json:"certificate_authority_id"`
 	SubjectName            string `json:"subject_name"`
 	SubjectAlternativeName string `json:"subject_alternative_name,omitempty"`
@@ -10,7 +10,7 @@ type CertificateRequestSpec struct {
 
 type CertificateTemplate struct {
 	Name                   string `json:"name"`
-	TeamID                 uint   `json:"team_id" renameto:"fleet_id"`
+	TeamID                 uint   `json:"fleet_id"`
 	CertificateAuthorityID uint   `json:"certificate_authority_id"`
 	SubjectName            string `json:"subject_name"`
 	SubjectAlternativeName string `json:"subject_alternative_name,omitempty"`
@@ -44,8 +44,10 @@ type CertificateTemplateResponseForHost struct {
 	Status                 CertificateTemplateStatus `json:"status" db:"status"`
 	UUID                   string                    `json:"uuid" db:"uuid"`
 	SCEPChallenge          *string                   `json:"scep_challenge" db:"scep_challenge"`
-	FleetChallenge         *string                   `json:"fleet_challenge" db:"fleet_challenge"`
+	FleetChallenge         *string                   `json:"fleet_challenge" db:"-"`
 	SCEPChallengeEncrypted []byte                    `json:"-" db:"scep_challenge_encrypted"`
+	// FleetChallengeEncrypted is the stored form of FleetChallenge.
+	FleetChallengeEncrypted []byte `json:"-" db:"fleet_challenge_encrypted"`
 }
 
 type CertificateTemplateStatus string

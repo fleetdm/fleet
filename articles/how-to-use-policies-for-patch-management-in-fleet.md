@@ -65,7 +65,7 @@ For all available options, see the [GitOps reference documentation](https://flee
 
 ### Via the API
 
-Set `type` to `"patch"` and provide `patch_software_title_id` when [adding a fleet policy](https://fleetdm.com/docs/rest-api/rest-api#create-fleet-policy).
+Set `type` to `"patch"` and provide `fleet_id` and `software_title_id` when [creating a policy](https://fleetdm.com/docs/rest-api/rest-api#create-policy). To patch the app when hosts fail the policy, also set `automation_type` to `"software"`. Without it, the policy only reports hosts that aren't running the latest version.
 
 ## Manual policies for custom packages
 
@@ -91,9 +91,9 @@ Save and give it an intuitive name, we recommend something like:
 
 _macOS - Update Google Chrome to Latest_
 
-With the policy set, we can tie in the automation. Back on the main policy page, select **Manage automations > Install software**.
+With the policy set, we can tie in the automation. Back on the **Policies** page, select the pencil icon in the policy's **Automation** column.
 
-The module will show the policies available for that fleet. Check the box to turn on automation, and from the dropdown, select the software that will be installed on the failure. The dropdown will show all available software in that fleet - plus its supported OS and version.
+In the **Automation** dropdown, choose **Install software**, then select the software that will be installed on failure. The list shows all available software in that fleet, plus its supported OS and version. Select **Save**.
 
 And that’s it! Policies are evaluated across all online hosts every hour, or when a device is refetched manually. Any machine that fails this policy will install the Chrome version that was set in the policy.
 
@@ -125,16 +125,16 @@ would deploy Slack to your endpoints the moment it comes out of the box, ensurin
 
 Fleet Premium customers can leverage the REST API for both approaches:
 
-- **Patch policies**: Set `type` to `"patch"` with `patch_software_title_id` when [adding a fleet policy](https://fleetdm.com/docs/rest-api/rest-api#create-fleet-policy).
-- **Manual policies**: Use `software_title_id` to link a policy to software that installs on failure.
+- **Patch policies**: Set `type` to `"patch"` with `fleet_id` and `software_title_id` when [creating a policy](https://fleetdm.com/docs/rest-api/rest-api#create-policy). Set `automation_type` to `"software"` to patch the app.
+- **Manual policies**: Set `automation_type` to `"software"` and use `software_title_id` to pick the software that installs on failure.
 
-See the [Upload software](https://fleetdm.com/docs/rest-api/rest-api#add-package) and [Create fleet policy](https://fleetdm.com/docs/rest-api/rest-api#create-fleet-policy) API docs.
+See the [Upload software](https://fleetdm.com/docs/rest-api/rest-api#add-package) and [Create policy](https://fleetdm.com/docs/rest-api/rest-api#create-policy) API docs.
 
 ## Curious about GitOps?
 
 Fleet's flexible API and support for a GitOps life cycle means this entire process can be stored and managed in code, further unlocking audibility, collaboration, and security. Know who made changes, when, and why—without being tied to vendor-specific methods. 
 
-For manual policies, nest an **install_software** block in the policy you want to automate and ensure the path to the software matches the same path referenced in the fleet configuration file under the software block. For patch policies, set `type` to `patch` and specify `fleet_maintained_app_slug`. To enable the install automation, set `install_software` to `true`. Check out the [GitOps reference documentation](https://fleetdm.com/docs/configuration/yaml-files#policies) for more details.
+For manual policies, nest an **install_software** block in the policy you want to automate and ensure the path to the software matches the same path referenced in the fleet configuration file under the software block. For patch policies, set `type` to `patch` and specify `fleet_maintained_app_slug`. To enable the install automation, set one of `force_patch`, `patch_when_closed`, `notify_before_patching`, or `patch_deadline` to `true`. Check out the [GitOps reference documentation](https://fleetdm.com/docs/configuration/yaml-files#policies) for more details.
 
 ## Want to know more?
 

@@ -51,9 +51,9 @@ software:
     - path: ../lib/macos/scripts/floor2-laserjet.sh
       display_name: Floor 2 printer
       self_service: true
+      uninstall_script:
+        path: ../lib/macos/scripts/floor2-laserjet-uninstall.sh
 ```
-
-> **Note:** GitOps doesn't currently expose a field for an uninstall script on script-only packages. If you need one, set it once from the Fleet UI after the package exists; re-running GitOps won't remove it.
 
 > **Tip:** Deploying more than a few printers? Use [`generate-printer-install-scripts.sh`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/scripts/generate-printer-install-scripts.sh) to generate the install script and `packages.yml` entry above for each printer from a CSV (`name,location,uri,display_name` columns).
 
@@ -63,11 +63,11 @@ Use this when every host on a fleet needs the same printer, with no end user cho
 
 1. Build a Printing (`com.apple.mcxprinting`) payload in [iMazing Profile Creator](https://imazing.com/profile-editor), starting from this [example profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/printer.mobileconfig). For each printer, set the display name, connection URI, and PPD. Or skip the GUI and have an AI coding agent generate and validate the payload for you. See [Build and validate configuration profiles with AI instead of a GUI](https://fleetdm.com/guides/build-configuration-profiles-with-ai).
 2. In Fleet, go to **Controls > OS settings > Configuration profiles** and choose a fleet.
-3. Select **Add profile** and upload the `.mobileconfig` file.
+3. Select **Add profile**, select **Create manually**, and upload the `.mobileconfig` file.
 
 > **Warning:** [Apple allows only one Printing payload](https://support.apple.com/guide/deployment/printing-payload-settings-dep9514788c/web) per host. If you need more than one printer, add every printer to the same profile rather than uploading separate profiles, or the second upload replaces the first.
 
-> **Note:** Configuration profiles push to every targeted host today, so this option can't offer a choice of printer the way the self-service script above does. [Self-service configuration profiles](https://github.com/fleetdm/fleet/issues/46834) are planned for a future release of Fleet, after which end users will be able to opt in to a printer profile instead of having it pushed to them.
+> **Note:** To let end users opt in to the printer instead of pushing it, expand **Advanced options** when you add the profile and set **Deploy** to **End user initiated (manual)**. In GitOps, add `self_service: true` to the profile. End users then install it from **Fleet Desktop > Controls**. Because Apple allows only one Printing payload per host, use the self-service script above if end users need to choose among several printers.
 
 In GitOps:
 
