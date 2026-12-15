@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.5.452",
+      "version": "3.5.484",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.clickup.desktop-app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.clickup.desktop-app' AND version_compare(bundle_short_version, '3.5.452') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.clickup.desktop-app' AND version_compare(bundle_short_version, '3.5.484') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.clickup.desktop-app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.todesktop.com/221003ra4tebclw/ClickUp%203.5.452%20-%20Build%20261201b6psn2xzb-arm64.dmg",
+      "installer_url": "https://download.todesktop.com/221003ra4tebclw/ClickUp%203.5.484%20-%20Build%20261209ais40n9kx-arm64.dmg",
       "install_script_ref": "8fc8c94e",
       "uninstall_script_ref": "8d30f93b",
-      "sha256": "2cbb8856c963052b6cb71104edf6382bb6f1dfa20a45fe06c67f4e40e259c783",
+      "sha256": "1f894119e742d05a4a715a8c12cf9523319be19ffff52703dc5bfe53cad70115",
       "default_categories": [
         "Productivity"
       ]
