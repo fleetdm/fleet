@@ -124,7 +124,7 @@ func (mc Mobileconfig) ParseConfigProfile() (*Parsed, error) {
 		return nil, errors.New("empty PayloadIdentifier in profile")
 	}
 	if p.PayloadDisplayName == "" {
-		return nil, errors.New("empty PayloadDisplayName in profile")
+		return nil, ErrEmptyPayloadDisplayName
 	}
 	// PayloadScope is optional and according to
 	// Apple(https://developer.apple.com/business/documentation/Configuration-Profile-Reference.pdf
@@ -310,6 +310,7 @@ func (e ErrInvalidPayloadType) Error() string {
 var (
 	ErrEmptyPayloadContent     = errors.New("empty PayloadContent")
 	ErrEncryptedPayloadContent = errors.New("encrypted PayloadContent")
+	ErrEmptyPayloadDisplayName = errors.New("empty PayloadDisplayName in profile")
 )
 
 // XMLEscapeString returns the escaped XML equivalent of the plain text data s.
