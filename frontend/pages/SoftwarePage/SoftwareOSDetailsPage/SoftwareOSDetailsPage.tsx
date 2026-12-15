@@ -9,7 +9,7 @@ import { InjectedRouter, RouteComponentProps } from "react-router";
 import Card from "components/Card";
 import CardHeader from "components/CardHeader";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TeamsHeader from "components/TeamsHeader";
 import { AppContext } from "context/app";
 import useTeamIdParam from "hooks/useTeamIdParam";
@@ -227,7 +227,7 @@ const SoftwareOSDetailsPage = ({
 
   const renderContent = () => {
     if (isLoading) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (!osVersionDetails && !isOsVersionError) {

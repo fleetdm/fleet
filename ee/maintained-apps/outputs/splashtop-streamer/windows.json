@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.8.6.3",
+      "version": "3.8.6.5",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Splashtop Streamer' AND publisher = 'Splashtop Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Splashtop Streamer' AND publisher = 'Splashtop Inc.' AND version_compare(version, '3.8.6.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Splashtop Streamer' AND publisher = 'Splashtop Inc.' AND version_compare(version, '3.8.6.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'splashtop streamer.exe');"
       },
-      "installer_url": "https://download.splashtop.com/win/Splashtop_Streamer_Win_INSTALLER_v3.8.6.3.exe",
+      "installer_url": "https://download.splashtop.com/win/Splashtop_Streamer_Win_INSTALLER_v3.8.6.5.exe",
       "install_script_ref": "574847c1",
       "uninstall_script_ref": "b4da9e5f",
-      "sha256": "8a1e503ab9b8fd0519fd88246f7f2981cdacb3b06dff5a00b0724e32b8c34a0d",
+      "sha256": "0350b906ff61bfceb4a3aa5a61f379aaff2c4b7db42dbeae07b835bec3515758",
       "default_categories": [
         "Productivity"
       ]

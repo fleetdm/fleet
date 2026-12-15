@@ -154,24 +154,7 @@ Fleet uses AI tools extensively to accelerate code development. This means that 
 
 Because of this shift, the review effort for any change is the same regardless of who wrote the code. Every contribution receives the same depth of review that Fleet applies to its own work. Larger or more complex PRs may take longer to review as the team fits them into their planned work. Bug reports with clear reproduction steps, feature requests, and design feedback remain especially valuable.
 
-#### Review a community pull request
-
-The goal is to not go more than one business day without responding to the contributor and routing the PR to the right team. This applies to PRs from Fleeties, open source contributors, members of the Customer Success team, etc.
-
-1. **On-call triage**: All community PRs are first reviewed by the on-call engineer, who assigns the PR to the owning product group's Engineering Manager (EM). Fleeties who already know the owning team can assign the EM directly.
-
-2. **Classification** (EM): The Engineering Manager (EM) of the owning product group determines what type of change this is: bug fix, reliability improvement, product change, or something else. If it's a product change, the EM assigns the PR to the Product Designer (PD). Otherwise, the EM keeps it.
-
-3. **Decision gate**: Based on the type, the right person decides whether this is something we want to pursue:
-   - Product changes (UI, user-facing behavior, API responses or endpoints, configuration options, CLI commands, or significant documentation changes that alter the product definition or meaning): the Product Designer (PD) decides.
-   - Bug fixes, typo fixes, minor documentation improvements, and reliability issues: the Engineering Manager decides.
-
-If the PR is not something we want to pursue, thank the contributor, explain the reasoning, optionally invite them to file a [feature request](https://github.com/fleetdm/fleet/issues/new?assignees=&labels=%3Aproduct&projects=&template=feature-request.md&title=), and close the PR.
-
-4. **Track the work**: Create an issue using the relevant [work item](https://fleetdm.com/handbook/company/product-groups#work-items) issue template. The issue then moves across the relevant product group's board following the [standard process](https://fleetdm.com/handbook/company/product-groups#how-issues-move).
-
-5. **Testing locally**: For community PRs, reviewers should complete code review first, then check out the PR locally, run it, and verify expected behavior.
-
+To route and review a community PR, see [review a community pull request](https://fleetdm.com/handbook/company/product-groups#review-a-community-pull-request).
 
 #### Merge a community pull request
 
@@ -181,7 +164,7 @@ When merging a pull request from a community contributor:
 - Verify that all necessary reviews have been approved.
 - Merge the PR.
 - Thank and congratulate the contributor.
-- Share the merged PR with the team in the [#help-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) of Fleet Slack to be publicized on social media. Those who contribute to Fleet and are recognized for their contributions often become great champions for the project.
+- Share the merged PR with the team in the [#help-product-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) of Fleet Slack to be publicized on social media. Those who contribute to Fleet and are recognized for their contributions often become great champions for the project.
 
 
 #### Close a stale community issue
@@ -330,13 +313,7 @@ Sometimes automated tests fail intermittently, causing PRs to become blocked and
 - Implementing an attempted fix to the test (or the related code, if there's an actual bug).
 - Running the test multiple times to try and verify that the test no longer fails.
 
-To aid in this process, we have the Stress Test Go Test action (aka the RandoKiller™).  This is a Github Actions workflow that can be used to run one or more Go tests repeatedly until they fail (or until they pass a certain number of times).  To use the RandoKiller:
-
-- Create a branch whose name ends with `-randokiller` (for example `sgress454/enqueue-mdm-command-randokiller`).
-- Modify the [.github/workflows/config/randokiller.json](https://github.com/fleetdm/fleet/blob/main/.github/workflows/config/randokiller.json) file to your specifications (choosing the packages and tests to run, the mysql matrix, and the number of runs to do).
-- Push up the branch with whatever logs/changes you need to help diagnose or fix the flaky test.
-- Monitor the [Stress Test Go Test](https://github.com/fleetdm/fleet/actions/workflows/randokiller-go.yml) workflow for your branch.
-- Repeat until the stress test passes!  Every push to your branch will trigger a new run of the workflow.
+To run a test repeatedly, use `go test`'s `-count` flag (for example, `go test -run '^TestName$' -count=50 ./server/service/`).
 
 
 #### Create and use Architectural Decision Records (ADRs)
@@ -493,9 +470,9 @@ Step-by-step guides for handling specific situations engineers encounter. Add ne
 
 The following stubs are included only to make links backward compatible.
 
-##### Provide same-day support for major version macOS releases
+##### Provide same-day support for major OS releases
 
-Please see [Fleet supports Apple’s latest operating systems: macOS Tahoe 26, iOS 26, and iPadOS 26](https://fleetdm.com/announcements/fleet-supports-macos-26-tahoe-ios-26-and-ipados-26)
+Please see [Validate support for major OS releases](https://fleetdm.com/handbook/engineering/releases#validate-support-for-major-os-releases).
 
 ##### Draft an engineering-initiated story
 
@@ -616,6 +593,10 @@ Please see [Change the "Integrations admin" Salesforce account password](https:/
 ##### Re-run the "Deploy Fleet Website" action
 
 Please see [Re-run the "Deploy Fleet Website" action](https://fleetdm.com/handbook/engineering/website#re-run-the-deploy-fleet-website-action).
+
+##### Review a community pull request
+
+Please see [Review a community pull request](https://fleetdm.com/handbook/company/product-groups#review-a-community-pull-request).
 
 ##### Enable merge commits to allow large features branches with multiple contributors to retain git history
 

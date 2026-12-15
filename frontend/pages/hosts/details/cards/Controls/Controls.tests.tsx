@@ -349,6 +349,26 @@ describe("Controls card", () => {
         screen.queryByRole("button", { name: "Add controls" })
       ).not.toBeInTheDocument();
     });
+
+    it("says no items match when a search filters out every control", async () => {
+      const { user } = renderControls({
+        controls: [control({ name: "FileVault" })],
+        canAddControls: true,
+        isConnectedToFleetMdm: true,
+      });
+
+      await user.type(screen.getByPlaceholderText("Search by name"), "zzz");
+
+      await waitFor(() =>
+        expect(
+          screen.getByText("No items match the current search criteria")
+        ).toBeInTheDocument()
+      );
+      expect(screen.queryByText("No controls")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Add controls" })
+      ).not.toBeInTheDocument();
+    });
   });
 
   it("paginates after 20 controls", () => {

@@ -6,9 +6,9 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/fleetdm/fleet/v4/server"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleethttp "github.com/fleetdm/fleet/v4/server/platform/http"
 )
 
 // TriggerVulnerabilitiesWebhook performs the webhook requests for vulnerabilities.
@@ -68,8 +68,8 @@ func sendVulnerabilityHostBatch(ctx context.Context, targetURL string, vuln Webh
 		"vulnerability": vuln,
 	}
 
-	if err := server.PostJSONWithTimeout(ctx, targetURL, &payload, logger); err != nil {
-		return ctxerr.Wrapf(ctx, err, "posting to %s", targetURL)
+	if err := fleethttp.PostJSONWithTimeout(ctx, targetURL, &payload, logger); err != nil {
+		return ctxerr.Wrap(ctx, err, "posting vulnerabilities webhook")
 	}
 	return nil
 }

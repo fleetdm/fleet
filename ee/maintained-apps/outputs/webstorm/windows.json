@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.0.1",
+      "version": "2026.3.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'WebStorm %' AND publisher = 'JetBrains s.r.o.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'WebStorm %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.7307.348') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'WebStorm %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.8311.213') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('webstorm.exe','webstorm64.exe'));"
       },
-      "installer_url": "https://download.jetbrains.com/webstorm/WebStorm-2026.3.0.1.exe",
+      "installer_url": "https://download.jetbrains.com/webstorm/WebStorm-2026.3.1.exe",
       "install_script_ref": "e1069fe5",
       "uninstall_script_ref": "c2646a7f",
-      "sha256": "417ed8f105d0f083456a9a26b38d7527e6f63722dd0f368ae9e16c5a3ee19cce",
+      "sha256": "48551dc76a1b01903e9fadb0f079dbe82118b97bdc43c15b2a5fd27bcfaa2c09",
       "default_categories": [
         "Developer tools"
       ]

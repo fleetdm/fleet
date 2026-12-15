@@ -74,6 +74,7 @@ export const LEARN_MORE_ABOUT_BASE_LINK = `${FLEET_WEBSITE_URL}/learn-more-about
 export const FLEET_GUIDES_BASE_LINK = `${FLEET_WEBSITE_URL}/guides`;
 export const ANDROID_PLAY_STORE_URL =
   "https://play.google.com/store/apps/details";
+export const MICROSOFT_STORE_APP_URL = "https://apps.microsoft.com/detail/";
 
 /**  July 28, 2016 is the date of the initial commit to fleet/fleet. */
 export const INITIAL_FLEET_DATE = "2016-07-28T00:00:00Z";
@@ -248,6 +249,7 @@ const PLATFORM_LABEL_NAMES_FROM_API = [
   "chrome",
   "iOS",
   "iPadOS",
+  "tvOS",
   "Android",
 ] as const;
 
@@ -270,6 +272,8 @@ export const PLATFORM_DISPLAY_NAMES: Record<string, DisplayPlatform> = {
   ChromeOS: "ChromeOS",
   ios: "iOS",
   ipados: "iPadOS",
+  tvos: "tvOS",
+  tvOS: "tvOS",
   android: "Android",
   Android: "Android",
 } as const;
@@ -289,6 +293,7 @@ export const PLATFORM_LABEL_DISPLAY_NAMES: Record<
   chrome: "ChromeOS",
   iOS: "iOS",
   iPadOS: "iPadOS",
+  tvOS: "tvOS",
   Android: "Android",
 } as const;
 
@@ -306,6 +311,7 @@ export const PLATFORM_LABEL_DISPLAY_TYPES: Record<
   chrome: "platform",
   iOS: "platform",
   iPadOS: "platform",
+  tvOS: "platform",
   Android: "platform",
 } as const;
 
@@ -326,6 +332,7 @@ export const PLATFORM_TYPE_ICONS = {
   chrome: "chrome",
   iOS: "iOS",
   iPadOS: "iPadOS",
+  tvOS: "tvOS",
   Android: "android",
 } as const;
 
@@ -339,7 +346,7 @@ export type PlatformLabelOptions = DisplayPlatform | "All";
 
 export type PlatformValueOptions = Platform | "all";
 
-/** Scheduled queries do not support ChromeOS, iOS, iPadOS, or Android */
+/** Scheduled queries do not support ChromeOS, iOS, iPadOS, tvOS, or Android */
 export const SCHEDULE_PLATFORM_DROPDOWN_OPTIONS = [
   { label: "All", value: "" }, // API empty string runs on all platforms
   { label: "macOS", value: "darwin" },
@@ -444,7 +451,7 @@ export const BATTERY_TOOLTIP: Record<string, string | React.ReactNode> = {
   ),
 };
 
-export const PRIMO_TOOLTIP = "Fleets are disabled while using Primo";
+export const PRIMO_TOOLTIP = "Fleets are disabled while using Primo.";
 
 /** Must pass agent options config as empty object */
 export const EMPTY_AGENT_OPTIONS = {
@@ -511,6 +518,8 @@ export const HOST_VITALS_DATA = [
   "google_device_id",
   // Android-only vitals. Absent for every other platform, so they're simply
   // dropped by the pick rather than needing a platform check here.
+  "is_roaming",
+  "carrier",
   "adb_enabled",
   "passcode_protected",
   "play_protect_enabled",

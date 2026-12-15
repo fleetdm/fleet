@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -181,6 +182,9 @@ func (svc *Service) NewCertificateAuthority(ctx context.Context, p fleet.Certifi
 
 	createdCA, err := svc.ds.NewCertificateAuthority(ctx, caToCreate)
 	if err != nil {
+		if _, ok := errors.AsType[fleet.AlreadyExistsError](err); ok && caToCreate.Type != string(fleet.CATypeNDESSCEPProxy) {
+			return nil, caNameInUseError(errPrefix, *caToCreate.Name)
+		}
 		return nil, err
 	}
 
@@ -522,31 +526,31 @@ func (svc *Service) DeleteCertificateAuthority(ctx context.Context, certificateA
 	return nil
 }
 
-func (svc *Service) BatchApplyCertificateAuthorities(ctx context.Context, incoming fleet.GroupedCertificateAuthorities, opts fleet.BatchApplyCertificateAuthoritiesOpts) error {
+func (svc *Service) BatchApplyCertificateAuthorities(ctx context.Context, incoming fleet.GroupedCertificateAuthorities, opts fleet.BatchApplyCertificateAuthoritiesOpts) (fleet.CertificateAuthorityChanges, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.CertificateAuthority{}, fleet.ActionWrite); err != nil {
-		return err
+		return fleet.CertificateAuthorityChanges{}, err
 	}
 
 	if !opts.ViaGitOps {
 		// Note: This check is here primarily for future reference to help make the usage intent
 		// clear and to differentiate behavior from dual-use endpoints that support patch semantics (e.g., app config)
-		return fleet.NewInvalidArgumentError("gitops", "certificate_authorities: batch apply is intended only for use with gitops")
+		return fleet.CertificateAuthorityChanges{}, fleet.NewInvalidArgumentError("gitops", "certificate_authorities: batch apply is intended only for use with gitops")
 	}
 
 	// The private key is only needed to encrypt CA secrets, so don't require it when
 	// no CAs are configured (the common case for GitOps users without CAs).
 	if !incoming.IsEmpty() && len(svc.config.Server.PrivateKey) == 0 {
-		return &fleet.BadRequestError{Message: "Server private key must be configured. Learn more: https://fleetdm.com/learn-more-about/fleet-server-private-key"}
+		return fleet.CertificateAuthorityChanges{}, &fleet.BadRequestError{Message: "Server private key must be configured. Learn more: https://fleetdm.com/learn-more-about/fleet-server-private-key"}
 	}
 
 	ops, err := svc.getCertificateAuthoritiesBatchOperations(ctx, incoming)
 	if err != nil {
-		return err
+		return fleet.CertificateAuthorityChanges{}, err
 	}
 
 	if ops == nil {
 		svc.logger.DebugContext(ctx, "batch apply certificate authorities: no certificate authority changes to apply")
-		return nil
+		return fleet.CertificateAuthorityChanges{}, nil
 	}
 
 	if opts.SkipDeletes {
@@ -557,17 +561,17 @@ func (svc *Service) BatchApplyCertificateAuthorities(ctx context.Context, incomi
 	}
 
 	if opts.DryRun {
-		svc.logger.DebugContext(ctx, "batch apply certificate authorities: no certificate authority changes to apply")
-		return nil
+		svc.logger.DebugContext(ctx, "batch apply certificate authorities: dry run, no certificate authority changes applied")
+		return ops.Changes(), nil
 	}
 
 	templateFleetIDs, err := svc.ds.BatchApplyCertificateAuthorities(ctx, *ops)
 	if err != nil {
-		return err
+		return fleet.CertificateAuthorityChanges{}, err
 	}
 
 	if err := svc.recordActivitiesBatchApplyCAs(ctx, ops); err != nil {
-		return err
+		return fleet.CertificateAuthorityChanges{}, err
 	}
 
 	// The fleet configs won't find these templates to remove, so the edit is recorded here, like it is when a fleet config removes one.
@@ -576,16 +580,16 @@ func (svc *Service) BatchApplyCertificateAuthorities(ctx context.Context, incomi
 		if fleetID != 0 {
 			team, err := svc.ds.TeamLite(ctx, fleetID)
 			if err != nil {
-				return ctxerr.Wrap(ctx, err, "getting fleet for edited android certificate activity")
+				return fleet.CertificateAuthorityChanges{}, ctxerr.Wrap(ctx, err, "getting fleet for edited android certificate activity")
 			}
 			activity.TeamID, activity.TeamName = &team.ID, &team.Name
 		}
 		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), activity); err != nil {
-			return ctxerr.Wrap(ctx, err, "create activity for edited android certificate")
+			return fleet.CertificateAuthorityChanges{}, ctxerr.Wrap(ctx, err, "create activity for edited android certificate")
 		}
 	}
 
-	return nil
+	return ops.Changes(), nil
 }
 
 // deletesFreeingNames returns the deletes that have to run together with the adds and updates, because a CA can't share its name with
@@ -625,8 +629,7 @@ func (svc *Service) getCertificateAuthoritiesBatchOperations(ctx context.Context
 		}
 		key := caNameKey(name)
 		if _, seen := allNames[key]; seen {
-			return fleet.NewInvalidArgumentError("name",
-				fmt.Sprintf("certificate_authorities.%s.name: CertificateAuthority %q already exists", caType, name))
+			return fleet.NewInvalidArgumentError("name", fmt.Sprintf("certificate_authorities.%s.name: %s", caType, caNameInUseMessage(name)))
 		}
 		allNames[key] = struct{}{}
 		return nil
@@ -784,6 +787,16 @@ func (svc *Service) processNDESSCEP(ctx context.Context, batchOps *fleet.Certifi
 	})
 
 	return nil
+}
+
+func caNameInUseMessage(name string) string {
+	return fmt.Sprintf("%q name is already used by another certificate authority. Please choose a different name and try again.", name)
+}
+
+// caNameInUseError is the 409 for a name that a stored CA already has, on the name field so the UI can show it there. Not for the
+// NDES CA: its name is fixed, so asking for a different one doesn't apply.
+func caNameInUseError(errPrefix, name string) error {
+	return fleet.NewInvalidArgumentError("name", errPrefix+caNameInUseMessage(name)).WithStatus(http.StatusConflict)
 }
 
 // caNameKey is how batch planning compares CA names. Names are ASCII (see validateCAName) and the
@@ -1480,6 +1493,9 @@ func (svc *Service) UpdateCertificateAuthority(ctx context.Context, id uint, p f
 	}
 
 	if err := svc.ds.UpdateCertificateAuthorityByID(ctx, id, &caToUpdate); err != nil {
+		if _, ok := errors.AsType[fleet.AlreadyExistsError](err); ok && oldCA.Type != string(fleet.CATypeNDESSCEPProxy) {
+			return caNameInUseError(errPrefix, cmp.Or(ptr.ValOrZero(caToUpdate.Name), ptr.ValOrZero(oldCA.Name)))
+		}
 		return err
 	}
 

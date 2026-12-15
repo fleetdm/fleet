@@ -61,6 +61,12 @@ func testCreateCustomHostVital(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.NotZero(t, vital.ID)
 	require.Equal(t, "Asset tag", vital.Name)
+	require.NotEmpty(t, vital.CreatedAt)
+	require.NotEmpty(t, vital.UpdatedAt)
+
+	stored, err := ds.GetCustomHostVitals(ctx, []uint{vital.ID})
+	require.NoError(t, err)
+	require.Equal(t, []fleet.CustomHostVital{vital}, stored)
 
 	// Duplicate name surfaces AlreadyExistsError.
 	dup, err := ds.CreateCustomHostVital(ctx, "Asset tag")
@@ -212,14 +218,16 @@ func testUpdateCustomHostVital(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, id, updated.ID)
 	require.Equal(t, "Role", updated.Name)
-	vitals, err := ds.GetCustomHostVitals(ctx, []uint{id})
+	require.NotEmpty(t, updated.CreatedAt)
+	require.NotEmpty(t, updated.UpdatedAt)
+	stored, err := ds.GetCustomHostVitals(ctx, []uint{id})
 	require.NoError(t, err)
-	require.Len(t, vitals, 1)
-	require.Equal(t, "Role", vitals[0].Name)
+	require.Equal(t, []fleet.CustomHostVital{updated}, stored)
 
 	// No-op rename (same name) is not treated as NotFound.
-	_, err = ds.UpdateCustomHostVital(ctx, id, "Role")
+	unchanged, err := ds.UpdateCustomHostVital(ctx, id, "Role")
 	require.NoError(t, err)
+	assert.Equal(t, updated, unchanged)
 
 	// Renaming to an existing name surfaces AlreadyExistsError.
 	_, err = ds.UpdateCustomHostVital(ctx, id, "Other")
@@ -671,7 +679,7 @@ func testDeleteUsedCustomHostVital(t *testing.T, ds *Datastore) {
 		require.Equal(t, "FUNCTION", useErr.CustomHostVitalName)
 		require.Equal(t, fleet.CustomHostVitalEntityLabel, useErr.Entity.Type)
 		require.Equal(t, "chv-del-label", useErr.Entity.Name)
-		require.Equal(t, "Unassigned", useErr.Entity.FleetName)
+		require.Empty(t, useErr.Entity.FleetName) // global label
 
 		require.NoError(t, ds.DeleteLabel(ctx, label.ID))
 	})

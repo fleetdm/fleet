@@ -1,6 +1,25 @@
 #!/usr/bin/env node
 /* eslint-disable @typescript-eslint/no-var-requires */
 
+// Check before loading dependencies: they use syntax and APIs that older Node.js versions can't
+// load, which would otherwise surface as an unrelated-looking crash.
+const minNodeMajor = 22;
+if (Number(process.versions.node.split(".")[0]) < minNodeMajor) {
+  console.error(
+    `Error: fleetctl installed with npm requires Node.js ${minNodeMajor} or later (found ${process.versions.node}).`
+  );
+  console.error(
+    "Upgrade Node.js, or install fleetctl without Node.js on macOS or Linux:"
+  );
+  console.error(
+    "  curl -sSL https://fleetdm.com/resources/install-fleetctl.sh | bash"
+  );
+  console.error(
+    "On Windows, download fleetctl from https://fleetdm.com/download"
+  );
+  process.exit(1);
+}
+
 const { spawnSync } = require("child_process");
 const {
   chmodSync,
@@ -14,7 +33,6 @@ const {
 const { constants: osConstants, type } = require("os");
 const { join } = require("path");
 const { arch } = require("process");
-const { pipeline } = require("stream/promises");
 
 const axios = require("axios");
 const { extract } = require("tar");
@@ -72,9 +90,9 @@ const install = async () => {
       throw err;
     }
 
-    // Unlike stream.pipe(), pipeline() rejects on errors and premature close from either side.
+    // Iterating the response stream rejects on errors and premature close.
     // Strip the outer directory when extracting. Just get the binary.
-    await pipeline(response.data, extract({ strip: 1, cwd: tmpDir }));
+    await extract({ input: response.data, strip: 1, cwd: tmpDir });
 
     // Validate before caching: a bad entry here would otherwise be reused on every later run.
     const extracted = join(tmpDir, binName);

@@ -446,6 +446,9 @@ func ParseMachineInfoFromPKCS7(buf []byte) (info *fleet.MDMAppleMachineInfo, p7 
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not decode pkcs7: %w", err)
 	}
+	if err = cryptoutil.ValidateCertPublicKeys(p7.Certificates); err != nil {
+		return nil, nil, fmt.Errorf("invalid pkcs7: %w", err)
+	}
 
 	info = new(fleet.MDMAppleMachineInfo)
 	if err = plist.Unmarshal(p7.Content, info); err != nil {
