@@ -538,6 +538,6 @@ func TestDefaultUninstallScriptClosesAppBeforeRemoval(t *testing.T) {
 	require.NotEqual(t, -1, closeIdx)
 	require.NotEqual(t, -1, removeIdx)
 	assert.Less(t, closeIdx, removeIdx)
-	assert.Contains(t, DefaultUninstallScript, "$_.SessionId -ne 0")
+	assert.NotContains(t, DefaultUninstallScript, "SessionId", "uninstall closes background processes too")
 	assert.Contains(t, DefaultUninstallScript, `Write-Output "Closed the open app."`)
 }
