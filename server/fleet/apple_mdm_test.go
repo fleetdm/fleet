@@ -232,6 +232,16 @@ func TestMDMAppleConfigProfileAllowCustomFileVault(t *testing.T) {
 	}
 }
 
+func TestMDMAppleConfigProfileUnsupportedPayloadTypesError(t *testing.T) {
+	mc := MobileconfigForTest("ValidName", "ValidIdentifier", uuid.NewString(),
+		mcPayloadContentForTest([]string{"com.apple.MCX.FileVault2", "com.apple.security.FDERecoveryRedirect"}))
+	parsed, err := NewMDMAppleConfigProfile(mc, nil)
+	require.NoError(t, err)
+
+	err = parsed.ValidateUserProvided(true)
+	require.EqualError(t, err, "unsupported PayloadType(s): com.apple.security.FDERecoveryRedirect")
+}
+
 func TestMDMAppleRawDeclarationValidateUserProvided(t *testing.T) {
 	cases := []struct {
 		name        string

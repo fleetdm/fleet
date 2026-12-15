@@ -526,6 +526,8 @@ describe('configuration profile generation pipeline', function() {
       ['Use the [Edge ADMX templates](https://learn.microsoft.com/deployedge) instead.', 'Use the Edge ADMX templates instead.'],
       ['No such setting (www.example.com).', 'No such setting.'],
       ['No such setting.', 'No such setting.'],
+      ['Installing Chrome takes a software package, not a .mobileconfig payload.', 'Installing Chrome takes a software package, not a .mobileconfig payload.'],
+      ['Deploy a .pkg (https://fleetdm.com/docs) , not a .plist file.', 'Deploy a .pkg, not a .plist file.'],
     ]) {
       it(JSON.stringify(reason), async function() {
         generationOutcomes = [{ couldNotGenerateProfile: true, reasonWhyAProfileCouldNotBeGenerated: reason }];

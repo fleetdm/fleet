@@ -1,0 +1,421 @@
+[
+ {
+  "name": "1527c705-839a-4832-9118-54d4Bd6a0c89",
+  "version": "10.0.19640.1000",
+  "package_family_name": "1527c705-839a-4832-9118-54d4Bd6a0c89_cw5n1h2txyewy"
+ },
+ {
+  "name": "c5e2524a-ea46-4f67-841f-6a9465d9d515",
+  "version": "10.0.26100.1",
+  "package_family_name": "c5e2524a-ea46-4f67-841f-6a9465d9d515_cw5n1h2txyewy"
+ },
+ {
+  "name": "E2A4F912-2574-4A75-9BB0-0D023378592B",
+  "version": "10.0.19640.1000",
+  "package_family_name": "E2A4F912-2574-4A75-9BB0-0D023378592B_cw5n1h2txyewy"
+ },
+ {
+  "name": "F46D4000-FD22-4DB4-AC8E-4E1DDDE828FE",
+  "version": "10.0.26100.1",
+  "package_family_name": "F46D4000-FD22-4DB4-AC8E-4E1DDDE828FE_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.AAD.BrokerPlugin",
+  "version": "1000.19580.1000.2",
+  "package_family_name": "Microsoft.AAD.BrokerPlugin_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.AccountsControl",
+  "version": "10.0.26100.1",
+  "package_family_name": "Microsoft.AccountsControl_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.AIFabric.CBS.1.6",
+  "version": "1.6.951.100",
+  "package_family_name": "Microsoft.AIFabric.CBS.1.6_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.ApplicationCompatibilityEnhancements",
+  "version": "1.2511.9.0",
+  "package_family_name": "Microsoft.ApplicationCompatibilityEnhancements_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.AsyncTextService",
+  "version": "10.0.26100.1",
+  "package_family_name": "Microsoft.AsyncTextService_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.AV1VideoExtension",
+  "version": "2.0.35.0",
+  "package_family_name": "Microsoft.AV1VideoExtension_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.AVCEncoderVideoExtension",
+  "version": "1.1.57.0",
+  "package_family_name": "Microsoft.AVCEncoderVideoExtension_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.BingSearch",
+  "version": "1.2.162.0",
+  "package_family_name": "Microsoft.BingSearch_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.BioEnrollment",
+  "version": "10.0.19587.1000",
+  "package_family_name": "Microsoft.BioEnrollment_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.CredDialogHost",
+  "version": "10.0.19595.1001",
+  "package_family_name": "Microsoft.CredDialogHost_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.DesktopAppInstaller",
+  "version": "1.30.309.0",
+  "package_family_name": "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.ECApp",
+  "version": "10.0.26100.9549",
+  "package_family_name": "Microsoft.ECApp_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.Edge.GameAssist",
+  "version": "1.0.4019.0",
+  "package_family_name": "Microsoft.Edge.GameAssist_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.HEIFImageExtension",
+  "version": "1.2.65.0",
+  "package_family_name": "Microsoft.HEIFImageExtension_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.HEVCVideoExtension",
+  "version": "2.4.149.0",
+  "package_family_name": "Microsoft.HEVCVideoExtension_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.LockApp",
+  "version": "10.0.26100.9711",
+  "package_family_name": "Microsoft.LockApp_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.MicrosoftEdgeDevToolsClient",
+  "version": "1000.25128.1000.0",
+  "package_family_name": "Microsoft.MicrosoftEdgeDevToolsClient_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.MPEG2VideoExtension",
+  "version": "1.2.32.0",
+  "package_family_name": "Microsoft.MPEG2VideoExtension_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Outlook for Windows",
+  "version": "1.0.0.0",
+  "package_family_name": "Microsoft.OutlookForWindows_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.RawImageExtension",
+  "version": "2.5.42.0",
+  "package_family_name": "Microsoft.RawImageExtension_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.SecHealthUI",
+  "version": "1000.29680.1000.0",
+  "package_family_name": "Microsoft.SecHealthUI_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.StorePurchaseApp",
+  "version": "22609.1401.1.0",
+  "package_family_name": "Microsoft.StorePurchaseApp_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.UI.Xaml.2.8",
+  "version": "8.2501.31001.0",
+  "package_family_name": "Microsoft.UI.Xaml.2.8_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.UI.Xaml.CBS",
+  "version": "9.2603.18001.0",
+  "package_family_name": "Microsoft.UI.Xaml.CBS_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft Visual C++ 2015 UWP Desktop Runtime Package",
+  "version": "14.0.33728.0",
+  "package_family_name": "Microsoft.VCLibs.140.00.UWPDesktop_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft Visual C++ 2015 UWP Runtime Package",
+  "version": "14.0.33519.0",
+  "package_family_name": "Microsoft.VCLibs.140.00_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.VP9VideoExtensions",
+  "version": "1.2.20.0",
+  "package_family_name": "Microsoft.VP9VideoExtensions_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.WebMediaExtensions",
+  "version": "2.1.51.0",
+  "package_family_name": "Microsoft.WebMediaExtensions_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.WebpImageExtension",
+  "version": "1.2.47.0",
+  "package_family_name": "Microsoft.WebpImageExtension_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.Win32WebViewHost",
+  "version": "10.0.26100.1",
+  "package_family_name": "Microsoft.Win32WebViewHost_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.Apprep.ChxApp",
+  "version": "1000.25128.1000.0",
+  "package_family_name": "Microsoft.Windows.Apprep.ChxApp_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.AssignedAccessLockApp",
+  "version": "1000.25128.1000.0",
+  "package_family_name": "Microsoft.Windows.AssignedAccessLockApp_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.AugLoop.CBS",
+  "version": "1.1126.2131.0",
+  "package_family_name": "Microsoft.Windows.AugLoop.CBS_8wekyb3d8bbwe"
+ },
+ {
+  "name": "CapturePicker",
+  "version": "10.0.19580.1000",
+  "package_family_name": "Microsoft.Windows.CapturePicker_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.CloudExperienceHost",
+  "version": "10.0.26100.1",
+  "package_family_name": "Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.ContentDeliveryManager",
+  "version": "10.0.26100.1",
+  "package_family_name": "Microsoft.Windows.ContentDeliveryManager_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.DevHome",
+  "version": "0.0.0.0",
+  "package_family_name": "Microsoft.Windows.DevHome_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.Windows.NarratorQuickStart",
+  "version": "10.0.26100.1",
+  "package_family_name": "Microsoft.Windows.NarratorQuickStart_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.Windows.OOBENetworkCaptivePortal",
+  "version": "10.0.26569.1000",
+  "package_family_name": "Microsoft.Windows.OOBENetworkCaptivePortal_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.OOBENetworkConnectionFlow",
+  "version": "10.0.26569.1000",
+  "package_family_name": "Microsoft.Windows.OOBENetworkConnectionFlow_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.ParentalControls",
+  "version": "1000.25128.1000.0",
+  "package_family_name": "Microsoft.Windows.ParentalControls_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.PeopleExperienceHost",
+  "version": "10.0.26100.1",
+  "package_family_name": "Microsoft.Windows.PeopleExperienceHost_cw5n1h2txyewy"
+ },
+ {
+  "name": "PinningConfirmationDialog",
+  "version": "1000.25140.1001.0",
+  "package_family_name": "Microsoft.Windows.PinningConfirmationDialog_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.PrintQueueActionCenter",
+  "version": "1.0.2.0",
+  "package_family_name": "Microsoft.Windows.PrintQueueActionCenter_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.SecureAssessmentBrowser",
+  "version": "10.0.26100.1",
+  "package_family_name": "Microsoft.Windows.SecureAssessmentBrowser_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.ShellExperienceHost",
+  "version": "10.0.26100.8115",
+  "package_family_name": "Microsoft.Windows.ShellExperienceHost_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.StartMenuExperienceHost",
+  "version": "10.0.26100.4768",
+  "package_family_name": "Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft.Windows.XGpuEjectDialog",
+  "version": "10.0.26100.1",
+  "package_family_name": "Microsoft.Windows.XGpuEjectDialog_cw5n1h2txyewy"
+ },
+ {
+  "name": "WindowsAppRuntime.1.8",
+  "version": "8000.994.2142.0",
+  "package_family_name": "Microsoft.WindowsAppRuntime.1.8_8wekyb3d8bbwe"
+ },
+ {
+  "name": "WindowsAppRuntime.2",
+  "version": "2.7.0.0",
+  "package_family_name": "Microsoft.WindowsAppRuntime.2_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.WindowsAppRuntime.CBS.1.6",
+  "version": "6000.900.156.100",
+  "package_family_name": "Microsoft.WindowsAppRuntime.CBS.1.6_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.WindowsAppRuntime.CBS.2",
+  "version": "2.4.1.100",
+  "package_family_name": "Microsoft.WindowsAppRuntime.CBS.2_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft Store",
+  "version": "22610.1401.10.0",
+  "package_family_name": "Microsoft.WindowsStore_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.WindowsTerminal",
+  "version": "1.25.3131.0",
+  "package_family_name": "Microsoft.WindowsTerminal_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Microsoft.XboxGameCallableUI",
+  "version": "1000.25128.1000.0",
+  "package_family_name": "Microsoft.XboxGameCallableUI_cw5n1h2txyewy"
+ },
+ {
+  "name": "MicrosoftWindows.60909653.Filons",
+  "version": "1000.26100.9549.0",
+  "package_family_name": "MicrosoftWindows.60909653.Filons_cw5n1h2txyewy"
+ },
+ {
+  "name": "MicrosoftWindows.61869720.Voiess",
+  "version": "1000.26100.9549.0",
+  "package_family_name": "MicrosoftWindows.61869720.Voiess_cw5n1h2txyewy"
+ },
+ {
+  "name": "MicrosoftWindows.61869721.Livtop",
+  "version": "1000.26100.9549.0",
+  "package_family_name": "MicrosoftWindows.61869721.Livtop_cw5n1h2txyewy"
+ },
+ {
+  "name": "MicrosoftWindows.61869722.Speion",
+  "version": "1000.26100.9549.0",
+  "package_family_name": "MicrosoftWindows.61869722.Speion_cw5n1h2txyewy"
+ },
+ {
+  "name": "MicrosoftWindows.61869836.InpApp",
+  "version": "1000.26100.9549.0",
+  "package_family_name": "MicrosoftWindows.61869836.InpApp_cw5n1h2txyewy"
+ },
+ {
+  "name": "MicrosoftWindows.Client.CBS",
+  "version": "1000.26100.372.0",
+  "package_family_name": "MicrosoftWindows.Client.CBS_cw5n1h2txyewy"
+ },
+ {
+  "name": "MicrosoftWindows.Client.CoreAI",
+  "version": "1000.26100.9711.0",
+  "package_family_name": "MicrosoftWindows.Client.CoreAI_cw5n1h2txyewy"
+ },
+ {
+  "name": "MicrosoftWindows.Client.Core",
+  "version": "1000.26100.134.0",
+  "package_family_name": "MicrosoftWindows.Client.Core_cw5n1h2txyewy"
+ },
+ {
+  "name": "MicrosoftWindows.Client.FileExp",
+  "version": "1000.26100.10.0",
+  "package_family_name": "MicrosoftWindows.Client.FileExp_cw5n1h2txyewy"
+ },
+ {
+  "name": "MicrosoftWindows.Client.OOBE",
+  "version": "1000.26100.60.0",
+  "package_family_name": "MicrosoftWindows.Client.OOBE_cw5n1h2txyewy"
+ },
+ {
+  "name": "MicrosoftWindows.Client.Photon",
+  "version": "1000.26100.10.0",
+  "package_family_name": "MicrosoftWindows.Client.Photon_cw5n1h2txyewy"
+ },
+ {
+  "name": "Windows Web Experience Pack",
+  "version": "526.28801.60.0",
+  "package_family_name": "MicrosoftWindows.Client.WebExperience_cw5n1h2txyewy"
+ },
+ {
+  "name": "MicrosoftWindows.CrossDevice",
+  "version": "0.26102.73.0",
+  "package_family_name": "MicrosoftWindows.CrossDevice_cw5n1h2txyewy"
+ },
+ {
+  "name": "UDK Package",
+  "version": "10.0.26100.1",
+  "package_family_name": "MicrosoftWindows.UndockedDevKit_cw5n1h2txyewy"
+ },
+ {
+  "name": "Microsoft Teams",
+  "version": "26304.1207.5384.858",
+  "package_family_name": "MSTeams_8wekyb3d8bbwe"
+ },
+ {
+  "name": "Windows.CBSPreview",
+  "version": "10.0.19580.1000",
+  "package_family_name": "Windows.CBSPreview_cw5n1h2txyewy"
+ },
+ {
+  "name": "windows.immersivecontrolpanel",
+  "version": "10.0.8.1000",
+  "package_family_name": "windows.immersivecontrolpanel_cw5n1h2txyewy"
+ },
+ {
+  "name": "Windows.PrintDialog",
+  "version": "6.2.3.0",
+  "package_family_name": "Windows.PrintDialog_cw5n1h2txyewy"
+ },
+ {
+  "name": "ZDF - Streaming und Live-TV",
+  "version": "6.0.1.0",
+  "package_family_name": "ZDFGemeinntzigeAnstaltdes.ZDFmediathek_h3zwtz978ayka"
+ },
+ {
+  "name": "Microsoft.Windows.Apprep.ChxApp",
+  "version": "1000.25128.1000.0",
+  "package_family_name": "Microsoft.Windows.AppRep.ChxApp_cw5n1h2txyewy"
+ },
+ {
+  "name": "ChatGPT",
+  "version": "26.311.1520.0",
+  "package_family_name": "OpenAI.Codex_2p2nqsd0c76g0",
+  "core": true
+ },
+ {
+  "name": "Microsoft To Do",
+  "version": "2.138.1952.0",
+  "package_family_name": "Microsoft.Todos_8wekyb3d8bbwe",
+  "core": true
+ },
+ {
+  "name": "WhatsApp",
+  "version": "2.2606.101.0",
+  "package_family_name": "5319275A.WhatsAppDesktop_cv1g1gvanyjgm",
+  "core": true
+ },
+ {
+  "name": "Spotify",
+  "version": "1.2.74.477",
+  "package_family_name": "SpotifyAB.SpotifyMusic_zpdnekdrzrea0",
+  "core": true
+ }
+]

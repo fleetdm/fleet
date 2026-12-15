@@ -42,7 +42,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/platform/middleware/ratelimit"
 	"github.com/fleetdm/fleet/v4/server/platform/tracing"
-	"github.com/fleetdm/fleet/v4/server/service/contract"
 	"github.com/fleetdm/fleet/v4/server/service/middleware/auth"
 	"github.com/fleetdm/fleet/v4/server/service/middleware/log"
 	"github.com/fleetdm/fleet/v4/server/service/middleware/mdmconfigured"
@@ -886,31 +885,22 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	}
 	heHeader.WithAltPaths("/api/v1/osquery/distributed/read").
 		POST("/api/osquery/distributed/read", distReadEndpoint, getDistributedQueriesRequest{})
-		// /distributed/write and /log accept large payloads. The body-size
-		// policy depends on which auth scheme is in effect:
-		//   - body-auth mode: per-route limit (operator-tunable via
-		//     MaxLogWriteBodySize / MaxDistributedWriteBodySize, defaulting to
-		//     the historical DefaultMaxOsquery* constants).
-		//   - header-auth mode: no per-route limit. Once pre-auth accepts the
-		//     request via Authorization: NodeKey, the agent is authenticated
-		//     and the body can be any size.
-	distWriteReg, logWriteReg := heHeader, heHeader
-	if config.Osquery.AllowBodyAuthFallback {
-		distLimit := config.Osquery.MaxDistributedWriteBodySize
-		if distLimit == 0 {
-			distLimit = fleet.DefaultMaxOsqueryDistributedWriteSize
-		}
-		distWriteReg = heHeader.WithRequestBodySizeLimit(distLimit)
-
-		logLimit := config.Osquery.MaxLogWriteBodySize
-		if logLimit == 0 {
-			logLimit = fleet.DefaultMaxOsqueryLogWriteSize
-		}
-		logWriteReg = heHeader.WithRequestBodySizeLimit(logLimit)
-	} else {
-		distWriteReg = heHeader.SkipRequestBodySizeLimit()
-		logWriteReg = heHeader.SkipRequestBodySizeLimit()
+	// /distributed/write and /log accept large payloads, so they get their own
+	// operator-tunable limits. These apply in header-auth mode too: the limit
+	// also caps gzip decompression, and an enrolled host is not trusted to
+	// send unbounded bodies.
+	distLimit := config.Osquery.MaxDistributedWriteBodySize
+	if distLimit == 0 {
+		distLimit = fleet.DefaultMaxOsqueryDistributedWriteSize
 	}
+	distWriteReg := heHeader.WithRequestBodySizeLimit(distLimit)
+
+	logLimit := config.Osquery.MaxLogWriteBodySize
+	if logLimit == 0 {
+		logLimit = fleet.DefaultMaxOsqueryLogWriteSize
+	}
+	logWriteReg := heHeader.WithRequestBodySizeLimit(logLimit)
+
 	distWriteReg.WithAltPaths("/api/v1/osquery/distributed/write").
 		POST("/api/osquery/distributed/write", submitDistributedQueryResultsEndpoint, submitDistributedQueryResultsRequestShim{})
 	heHeader.WithAltPaths("/api/v1/osquery/carve/begin").
@@ -927,6 +917,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	androidEndpoints := androidAuthenticatedEndpointer(svc, logger, opts, r, apiVersions...)
 	androidEndpoints.GET("/api/fleetd/certificates/{id:[0-9]+}", getDeviceCertificateTemplateEndpoint, getDeviceCertificateTemplateRequest{})
 	androidEndpoints.PUT("/api/fleetd/certificates/{id:[0-9]+}/status", updateCertificateStatusEndpoint, updateCertificateStatusRequest{})
+	androidEndpoints.PUT("/api/fleetd/vitals", setAndroidAgentVitalsEndpoint, setAndroidAgentVitalsRequest{})
 
 	// orbit authenticated endpoints
 	oe := newOrbitAuthenticatedEndpointer(svc, logger, opts, r, apiVersions...)
@@ -963,8 +954,9 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// one-time authentication by verifying that a valid secret token is provided
 	// with the request.
 	ne := newNoAuthEndpointer(svc, opts, r, apiVersions...)
-	ne.WithAltPaths("/api/v1/osquery/enroll").
-		POST("/api/osquery/enroll", enrollAgentEndpoint, contract.EnrollOsqueryAgentRequest{})
+	ne.WithRequestBodySizeLimit(fleet.MaxOsqueryEnrollSize).
+		WithAltPaths("/api/v1/osquery/enroll").
+		POST("/api/osquery/enroll", enrollAgentEndpoint, enrollOsqueryAgentRequest{})
 
 	// These endpoint are token authenticated.
 	// NOTE: remember to update
@@ -1437,7 +1429,7 @@ func registerMDM(
 	// the HTTP handler actually returns to the device. See abOnlyEnrollmentCheckinService's
 	// doc comment for why this can't live inside checkinAndCommandService itself.
 	mdmService = newABOnlyEnrollmentCheckinService(mdmService, ds, logger.With("component", "http-mdm-apple-mdm", "handler", "ab-only-enrollment"))
-	mdmService = newEnrolledSerialCheckinService(mdmService, ds, logger.With("component", "http-mdm-apple-mdm", "handler", "enrolled-serial"))
+	mdmService = newEnrolledSerialCheckinService(mdmService, ds)
 	mdmService = newPersonalEnrollmentCheckinService(mdmService, ds, logger.With("component", "http-mdm-apple-mdm", "handler", "personal-enrollment"))
 	mdmService = newCertVerifierEnrollmentCheckinService(mdmService, ds, mdmStorage, fleetConfig.MDM, logger.With("component", "http-mdm-apple-mdm", "handler", "cert-verifier"))
 	var mdmHandler http.Handler = httpmdm.CheckinAndCommandHandler(mdmService, mdmLogger.With("handler", "checkin-command"))

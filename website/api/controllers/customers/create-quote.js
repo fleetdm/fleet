@@ -55,6 +55,9 @@ module.exports = {
 
 
   fn: async function (inputs) {
+    if(!_.every(_.values(inputs), (numberOfHostsForPlatform)=>{ return Number.isInteger(numberOfHostsForPlatform) && numberOfHostsForPlatform >= 0; })) {
+      throw 'invalidNumberOfHosts';
+    }
     let numberOfHosts = _.sum(_.values(inputs));
     if(numberOfHosts < 1) {
       throw 'invalidNumberOfHosts';

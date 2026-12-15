@@ -217,14 +217,18 @@ if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.superset.desktop' || exit 1
-if [ -d "$APPDIR/Paradev.app" ]; then
-	sudo mv "$APPDIR/Paradev.app" "$TMPDIR/Paradev.app.bkp" || exit $?
+sudo rm -rf "$APPDIR/.Paradev.app.fleet-new" || exit 1
+if ! sudo cp -R "$TMPDIR/Paradev.app" "$APPDIR/.Paradev.app.fleet-new"; then
+	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/Paradev.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Paradev.app"
+quit_and_track_application 'com.superset.desktop' || { sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/Paradev.app" ] && ! sudo mv "$APPDIR/Paradev.app" "$TMPDIR/Paradev.app.bkp"; then
+	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
+	exit 1
+fi
+if ! sudo mv "$APPDIR/.Paradev.app.fleet-new" "$APPDIR/Paradev.app"; then
+	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
 	if [ -d "$TMPDIR/Paradev.app.bkp" ]; then
 		sudo mv "$TMPDIR/Paradev.app.bkp" "$APPDIR/Paradev.app"
 	fi

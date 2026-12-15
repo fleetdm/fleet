@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.20.4",
+      "version": "2.20.5",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.adguard.mac.adguard';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.adguard.mac.adguard' AND version_compare(bundle_short_version, '2.20.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.adguard.mac.adguard' AND version_compare(bundle_short_version, '2.20.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.adguard.mac.adguard' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://static.adguard.com/mac/release/AdGuard-2.20.4.2641.dmg",
+      "installer_url": "https://static.adguard.com/mac/release/AdGuard-2.20.5.2645.dmg",
       "install_script_ref": "b6cca5dc",
       "uninstall_script_ref": "3e74f1b6",
-      "sha256": "f9aafce65f3ab326ce28dc8da93954188d474beac49d51473e0303de769db935",
+      "sha256": "02cd43799de07c8133a050c33b49a93adbf5659e512f9aa0f447794c4ed04af5",
       "default_categories": [
         "Productivity"
       ]

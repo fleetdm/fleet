@@ -84,7 +84,7 @@ controls:
 
 > **Note:** The account provisioning guide says not to scope this profile with labels. That advice is for new Macs, where a labeled profile may arrive too late for Setup Assistant. Macs that are already set up don't have that timing problem.
 
-> **Warning:** The profile also turns on account creation for any Mac that enrolls through ADE into the same fleet. If you use a dedicated test fleet, new Macs won't land in it. For new Macs, keep **Controls > Setup experience > Users** set to **Admin** or **Standard**. If **None** is selected, macOS doesn't create an account, the user's credentials don't sync, and the user can't sign in. Macs that are already set up aren't affected by this setting.
+> **Warning:** The profile also turns on account creation for any Mac that enrolls through ADE into the same fleet. If you use a dedicated test fleet, new Macs won't land in it. For new Macs, keep **Controls > Setup experience > Users** set to **Admin** or **Standard**. If **Skip (no account)** is selected, macOS doesn't create an account, the user's credentials don't sync, and the user can't sign in. Macs that are already set up aren't affected by this setting.
 
 ## What end users see
 

@@ -297,6 +297,7 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
         orderKey: SOFTWARE_DEFAULT_SORT_HEADER,
         teamId: teamIdForApi,
         vulnerable: isViewingVulnerableSoftware,
+        without_vulnerability_details: true,
       },
     ],
     ({ queryKey }) =>

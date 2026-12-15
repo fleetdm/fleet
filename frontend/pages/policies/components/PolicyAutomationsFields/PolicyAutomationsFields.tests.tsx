@@ -94,7 +94,7 @@ const singlePackageTitle: ISoftwareTitle = createMockSoftwareTitle({
   source: "apps",
   packages: [
     createMockSoftwarePackage({
-      installer_id: 100,
+      id: 100,
       name: "single-app.pkg",
       version: "1.0.0",
       uploaded_at: "2026-06-01T00:00:00Z",
@@ -108,20 +108,20 @@ const multiPackageTitle: ISoftwareTitle = createMockSoftwareTitle({
   source: "apps",
   packages: [
     createMockSoftwarePackage({
-      installer_id: 201,
+      id: 201,
       name: "multi-app-2.0.0.pkg",
       version: "2.0.0",
       uploaded_at: "2026-06-15T00:00:00Z",
     }),
     // Out of order to prove `findFirstAddedPackage` picks by smallest id.
     createMockSoftwarePackage({
-      installer_id: 200,
+      id: 200,
       name: "multi-app-1.0.0.pkg",
       version: "1.0.0",
       uploaded_at: "2026-06-01T00:00:00Z",
     }),
     createMockSoftwarePackage({
-      installer_id: 202,
+      id: 202,
       name: "multi-app-3.0.0.pkg",
       version: "3.0.0",
       uploaded_at: "2026-06-20T00:00:00Z",
@@ -220,7 +220,7 @@ describe("PolicyAutomationsFields — Install software row", () => {
     expect(screen.queryByText("Select software")).not.toBeInTheDocument();
   });
 
-  it("surfaces the Select package dropdown for a multi-package title and auto-selects the first-added (smallest installer_id)", () => {
+  it("surfaces the Select package dropdown for a multi-package title and auto-selects the first-added (smallest id)", () => {
     renderWithHandle({
       automation_type: "software",
       install_software: {
@@ -230,8 +230,8 @@ describe("PolicyAutomationsFields — Install software row", () => {
     });
 
     // Multi-package title has 3 packages — second dropdown must render, and
-    // its selected option should be `multi-app-1.0.0.pkg` (installer_id 200 —
-    // smallest even though it's not first in the packages[] array).
+    // its selected option should be `multi-app-1.0.0.pkg` (id 200, smallest
+    // even though it's not first in the packages[] array).
     const selectPackage = screen.getByRole("combobox", {
       name: /Select package/i,
     });
@@ -273,24 +273,24 @@ describe("PolicyAutomationsFields — Install software row", () => {
     // future refactor accidentally moving the boundary to `>= 2` (same
     // effective behavior) but also against `> 2` (which would silently
     // hide the picker on the smallest multi-package title). Also confirms
-    // the auto-select effect preselects the first-added (smallest
-    // installer_id) — order-independent regardless of packages[] order.
+    // the auto-select effect preselects the first-added (smallest id),
+    // order-independent regardless of packages[] order.
     setSoftwareTitles([
       createMockSoftwareTitle({
         id: 40,
         name: "Duo App",
         source: "apps",
         packages: [
-          // Out of order to prove first-added is picked by installer_id,
+          // Out of order to prove first-added is picked by id,
           // not by array position.
           createMockSoftwarePackage({
-            installer_id: 401,
+            id: 401,
             name: "duo-app-2.0.0.pkg",
             version: "2.0.0",
             uploaded_at: "2026-06-15T00:00:00Z",
           }),
           createMockSoftwarePackage({
-            installer_id: 400,
+            id: 400,
             name: "duo-app-1.0.0.pkg",
             version: "1.0.0",
             uploaded_at: "2026-06-01T00:00:00Z",
@@ -348,7 +348,7 @@ describe("PolicyAutomationsFields — payload", () => {
 
     const payload = handleRef.current?.getAutomationsPayload();
     expect(payload?.isValid).toBe(true);
-    // First-added by smallest installer_id = 200
+    // First-added by smallest id = 200
     expect(payload?.policyUpdate?.software_package_id).toBe(200);
     expect(payload?.policyUpdate?.software_title_id).toBe(20);
   });

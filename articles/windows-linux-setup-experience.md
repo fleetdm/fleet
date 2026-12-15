@@ -30,7 +30,7 @@ The sign-in page only works for a host that Fleet is currently waiting on. If th
 
 Fleet records every link between a host and an IdP account in the [audit log](https://fleetdm.com/docs/using-fleet/audit-logs#bound-host-to-idp-account), including any account it replaced, and records a separate [audit log entry](https://fleetdm.com/docs/using-fleet/audit-logs#refused-host-idp-account-change) when a sign-in that arrives after enrollment is not applied.
 
-Until the end user logs in, Fleet opens a new browser tab with the login page every 5 minutes. If your IdP settings in **Settings > Integrations > Identity provider (IdP)** are wrong, the end user can't log in, and new tabs keep opening. Fleet doesn't show a clear error yet: the **Sign in** button may spin forever, or the end user sees a generic "Something's gone wrong" page. This is a [known bug](https://github.com/fleetdm/fleet/issues/54343).
+Until the end user logs in, Fleet opens a new browser tab with the login page every 5 minutes. If your IdP settings in **Settings > Integrations > Authentication (SSO) > End users** are wrong, the end user can't log in, and new tabs keep opening. Fleet doesn't show a clear error yet: the **Sign in** button may spin forever, or the end user sees a generic "Something's gone wrong" page. This is a [known bug](https://github.com/fleetdm/fleet/issues/54343).
 
 If the end user enrolls through **Settings > Access work or school**, Fleet's authentication window will be skipped because the user already authenticated.
 
@@ -74,7 +74,7 @@ To replace the Fleet logo with your organization's logo:
 
 1. Go to **Settings** > **Organization settings** > **Organization info**
 
-2. Add URLs to your logos in the **Organization avatar URL (for dark backgrounds)** and **Organization avatar URL (for light backgrounds)** fields
+2. Upload your logos in the **Organization logo (light mode)** and **Organization logo (dark mode)** fields
 
 3. Press **Save**
 
@@ -128,7 +128,7 @@ On Autopilot or Entra-OOBE, the device shows "Working on it..." for roughly a mi
 
 Add setup experience software setup experience:
 
-1. Click on the **Controls** tab in the main navigation bar,  then **Setup experience** > **3. Install software**.
+1. Click on the **Controls** tab in the main navigation bar,  then **Setup experience** > **Install software**.
 
 2. Click on the tab corresponding to the operating system (e.g. Linux).
 
@@ -161,8 +161,8 @@ running an earlier fleetd are skipped, and no error is reported for them.
 
 4. Press **Save**.
 
-You can also turn it on with Fleet's [REST API](https://fleetdm.com/docs/rest-api/rest-api#modify-configuration) or
-[GitOps](https://fleetdm.com/docs/configuration/yaml-files), using `windows_settings.enable_managed_local_account`.
+You can also turn it on with Fleet's [REST API](https://fleetdm.com/docs/rest-api/rest-api#update-setup-experience) or
+[GitOps](https://fleetdm.com/docs/configuration/yaml-files#setup-experience), using `windows_managed_local_account_enabled`.
 
 Hosts create their account on their next check-in, usually within a couple of minutes. Fleet stops asking a host once it has
 reported the password back.

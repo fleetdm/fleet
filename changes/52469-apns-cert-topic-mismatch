@@ -1,0 +1,1 @@
+- Fleet now rejects an uploaded Apple Push Notification service (APNs) certificate whose push topic differs from the current one, so a certificate created with "Create a Certificate" instead of "Renew" in Apple Push Certificate Portal no longer silently stops MDM commands from reaching enrolled hosts.

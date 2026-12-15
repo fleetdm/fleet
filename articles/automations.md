@@ -89,18 +89,18 @@ destination. Data is sent according to a report's interval.
 
 ### Webhook
 
-Results from scheduled queries can be written to an arbitrary external webhook of your choosing.
+Results from scheduled reports can be written to an arbitrary external webhook of your choosing.
 First, follow the [configuration docs](https://fleetdm.com/docs/deploying/configuration#webhook).
 Then in the UI:
 
-1. Navigate to the **Queries** page, select the relevant fleet, and click **Manage automations**
+1. Navigate to the **Reports** page, select the relevant fleet, and click **Manage automations**
 2. In the modal that opens, confirm that you see "Log destination: Webhook", and when you hover over
    "Webhook", you see "Each time a report runs, the data is sent via webhook to:
    [target_result_url]"
 3. Select the reports that you want to send data to this webhook
 4. Click **Save**
 
-Results from the selected scheduled queries will be sent to the configured results URL. *Not configurable per-report.*
+Results from the selected scheduled reports will be sent to the configured results URL. *Not configurable per-report.*
 
 ### Amazon Kinesis Data Firehose
 

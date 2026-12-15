@@ -1,0 +1,13 @@
+{
+  "name": "foobar2000",
+  "slug": "foobar2000/windows",
+  "package_identifier": "PeterPawlowski.foobar2000",
+  "unique_identifier": "foobar2000",
+  "fuzzy_match_name": "foobar2000 v% (x64)",
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/foobar2000_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/foobar2000_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}
