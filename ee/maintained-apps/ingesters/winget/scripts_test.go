@@ -54,7 +54,7 @@ func TestGlobalVPNClientUninstallRemovesDriverService(t *testing.T) {
 	require.Contains(t, script, fnSignature)
 	bodyStart := strings.Index(script, fnSignature)
 	bodyEnd := strings.Index(script[bodyStart:], "\n}\n")
-	require.Greater(t, bodyEnd, 0, "could not find the end of Remove-GvcDriverService")
+	require.Positive(t, bodyEnd, "could not find the end of Remove-GvcDriverService")
 	fnBody := script[bodyStart : bodyStart+bodyEnd]
 
 	require.Contains(t, fnBody, `$serviceName = 'SWVNIC'`, "the cleanup must target the SWVNIC service")
@@ -64,7 +64,7 @@ func TestGlobalVPNClientUninstallRemovesDriverService(t *testing.T) {
 
 	stopIdx := strings.Index(fnBody, "& sc.exe stop $serviceName")
 	deleteIdx := strings.Index(fnBody, "& sc.exe delete $serviceName")
-	require.Greater(t, stopIdx, 0, "the cleanup must stop the driver service")
+	require.Positive(t, stopIdx, "the cleanup must stop the driver service")
 	require.Greater(t, deleteIdx, stopIdx, "the cleanup must delete the service after stopping it")
 	// The gate has to be checked before the service is touched.
 	require.Less(t, strings.Index(fnBody, "-notmatch"), stopIdx, "the ImagePath gate must run before the service is stopped")
