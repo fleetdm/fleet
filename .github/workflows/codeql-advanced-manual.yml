@@ -118,3 +118,19 @@ jobs:
       uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
       with:
         category: "/language:${{matrix.language}}"
+
+  # The analyze job names vary with the languages a PR changes, so this gives branch
+  # protection one fixed check name to require.
+  codeql-result:
+    needs: [check-changes, analyze]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+    - name: Check analysis result
+      env:
+        CHECK_CHANGES_RESULT: ${{ needs.check-changes.result }}
+        ANALYZE_RESULT: ${{ needs.analyze.result }}
+      run: |
+        echo "check-changes: $CHECK_CHANGES_RESULT, analyze: $ANALYZE_RESULT"
+        [[ "$CHECK_CHANGES_RESULT" == success && "$ANALYZE_RESULT" == success ]]
