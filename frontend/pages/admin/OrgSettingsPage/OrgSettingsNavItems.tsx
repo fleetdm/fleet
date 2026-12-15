@@ -25,7 +25,7 @@ const ORG_SETTINGS_NAV_ITEMS: ISideNavItem<IAppConfigFormProps>[] = [
     Card: WebAddress,
   },
   {
-    title: "SMTP options",
+    title: "Mail (SMTP)",
     urlSection: "smtp",
     path: PATHS.ADMIN_ORGANIZATION_SMTP,
     Card: Smtp,
@@ -50,7 +50,7 @@ const ORG_SETTINGS_NAV_ITEMS: ISideNavItem<IAppConfigFormProps>[] = [
     Card: FleetDesktop,
   },
   {
-    title: "Advanced options",
+    title: "Advanced",
     urlSection: "advanced",
     path: PATHS.ADMIN_ORGANIZATION_ADVANCED,
     Card: Advanced,
