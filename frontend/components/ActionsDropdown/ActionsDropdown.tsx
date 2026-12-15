@@ -159,6 +159,8 @@ const ActionsDropdown = ({
   // ourselves — same approach as UserMenu.tsx — so the focus ring only
   // shows up for keyboard tabbing.
   const [isKeyboardFocus, setIsKeyboardFocus] = useState(false);
+  const wasMenuOpen = useRef(false);
+  const restoreFocusOnClose = useRef(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -179,6 +181,42 @@ const ActionsDropdown = ({
       document.removeEventListener("mousedown", handleMouseDown);
     };
   }, []);
+
+  // Move keyboard focus into the menu when it opens, and return focus to
+  // the trigger after Escape. Mouse interactions keep their normal focus.
+  useEffect(() => {
+    if (menuIsOpen) {
+      wasMenuOpen.current = true;
+      if (isKeyboardFocus) {
+        selectRef.current?.focus();
+      }
+      return;
+    }
+
+    if (wasMenuOpen.current) {
+      wasMenuOpen.current = false;
+      if (restoreFocusOnClose.current) {
+        restoreFocusOnClose.current = false;
+        wrapperRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      }
+    }
+  }, [menuIsOpen, isKeyboardFocus]);
+
+  useEffect(() => {
+    if (!menuIsOpen) return undefined;
+
+    const handleMenuKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        restoreFocusOnClose.current = true;
+      } else if (event.key === "Tab") {
+        // Let Tab move focus naturally instead of pulling it back to the trigger.
+        restoreFocusOnClose.current = false;
+      }
+    };
+
+    document.addEventListener("keydown", handleMenuKeyDown, true);
+    return () => document.removeEventListener("keydown", handleMenuKeyDown, true);
+  }, [menuIsOpen]);
 
   // Close on outside click
   useEffect(() => {
@@ -261,6 +299,9 @@ const ActionsDropdown = ({
 
   const handleChange = (newValue: IDropdownOption | null) => {
     if (newValue) {
+      if (isKeyboardFocus) {
+        restoreFocusOnClose.current = true;
+      }
       onChange(newValue.value.toString());
       setMenuIsOpen(false); // close menu on select
     }
