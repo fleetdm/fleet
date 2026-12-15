@@ -1053,7 +1053,7 @@ const ManagePolicyPage = ({
                     : currentTeamSummary?.name ?? ""
                 }
                 isGlobalPolicy={isInheritedGlobal}
-                teamIdForApi={teamIdForApi}
+                teamIdForApi={isInheritedGlobal ? undefined : teamIdForApi}
                 automationsConfig={modalAutomationsConfig}
                 globalConfig={globalConfig}
                 refetchPolicies={() => refetchPolicies(teamIdForApi)}

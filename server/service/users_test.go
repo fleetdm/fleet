@@ -93,6 +93,9 @@ func TestUserAuth(t *testing.T) {
 	ds.SaveUserFunc = func(ctx context.Context, user *fleet.User) error {
 		return nil
 	}
+	ds.SetUserAdminForcedPasswordResetFunc = func(ctx context.Context, userID uint, required bool) error {
+		return nil
+	}
 	ds.ListUsersFunc = func(ctx context.Context, opts fleet.UserListOptions) ([]*fleet.User, error) {
 		return nil, nil
 	}
@@ -852,6 +855,63 @@ func testUsersChangePassword(t *testing.T, ds *mysql.Datastore) {
 			require.Nil(t, err, "should be able to login with new password")
 		})
 	}
+}
+
+// The user RequirePasswordReset loads may be stale (read from a replica), and saving it back could restore an old role.
+func TestRequirePasswordResetDoesNotSaveLoadedUser(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil)
+
+	ds.UserByIDFunc = func(ctx context.Context, id uint) (*fleet.User, error) {
+		return &fleet.User{ID: id, GlobalRole: new(fleet.RoleAdmin)}, nil
+	}
+	ds.SaveUserFunc = func(ctx context.Context, user *fleet.User) error {
+		t.Error("SaveUser must not be called")
+		return nil
+	}
+	var gotID uint
+	var gotRequired bool
+	ds.SetUserAdminForcedPasswordResetFunc = func(ctx context.Context, userID uint, required bool) error {
+		gotID, gotRequired = userID, required
+		return nil
+	}
+	ds.DestroyAllSessionsForUserFunc = func(ctx context.Context, id uint) error { return nil }
+	ds.DeletePasswordResetRequestsForUserFunc = func(ctx context.Context, userID uint) error { return nil }
+	ds.DeletePendingEmailChangesFunc = func(ctx context.Context, userID uint) error { return nil }
+
+	for _, required := range []bool{true, false} {
+		user, err := svc.RequirePasswordReset(test.UserContext(ctx, test.UserAdmin), 42, required)
+		require.NoError(t, err)
+		assert.Equal(t, required, user.AdminForcedPasswordReset)
+		assert.Equal(t, uint(42), gotID)
+		assert.Equal(t, required, gotRequired)
+	}
+	assert.False(t, ds.SaveUserFuncInvoked)
+}
+
+func TestRequirePasswordResetRejectsAPIOnlyUser(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil)
+	ds.UserByIDFunc = func(ctx context.Context, id uint) (*fleet.User, error) {
+		return &fleet.User{ID: id, APIOnly: true, GlobalRole: new(fleet.RoleAdmin)}, nil
+	}
+
+	var setTo []bool
+	ds.SetUserAdminForcedPasswordResetFunc = func(ctx context.Context, userID uint, required bool) error {
+		setTo = append(setTo, required)
+		return nil
+	}
+	adminCtx := test.UserContext(ctx, test.UserAdmin)
+
+	_, err := svc.RequirePasswordReset(adminCtx, 42, true)
+	var invalid *fleet.InvalidArgumentError
+	require.ErrorAs(t, err, &invalid)
+	assert.Empty(t, setTo)
+
+	user, err := svc.RequirePasswordReset(adminCtx, 42, false)
+	require.NoError(t, err)
+	assert.False(t, user.AdminForcedPasswordReset)
+	assert.Equal(t, []bool{false}, setTo)
 }
 
 func testUsersRequirePasswordReset(t *testing.T, ds *mysql.Datastore) {

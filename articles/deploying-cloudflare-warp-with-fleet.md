@@ -12,7 +12,7 @@ Cloudflare WARP is a secure VPN-like service that encrypts internet traffic and 
    a. In the Fleet admin console, navigate to **Controls**
    b. Select the fleet that requires Cloudflare WARP
    c. Select **OS settings** > **Configuration profiles**
-   d. Select **Add profile** and upload the `.mobileconfig` from step 1
+   d. Select **Add profile**, select **Create manually**, and upload the `.mobileconfig` from step 1
    e. Select the hosts which require Cloudflare WARP:
       - **All hosts:** Deploys WARP to all hosts in selected fleet
       - **Custom:** Deploys WARP to a subset of the hosts in the fleet using [labels](https://fleetdm.com/guides/managing-labels-in-fleet)
@@ -65,8 +65,8 @@ Cloudflare WARP is a secure VPN-like service that encrypts internet traffic and 
 4. Install WARP on hosts
    a. In the Fleet admin console, navigate to **Hosts**
    b. Select the host that requires the WARP client
-   c. Go to **Software** and search for **Cloudflare WARP**
-   d. Select **Actions** > **Install**
+   c. Go to **Software > Library** and search for **Cloudflare WARP**
+   d. Select **Install**
    
 > Learn more about ways to deploy software via the UI, API or GitOps from this [article.](https://fleetdm.com/guides/deploy-software-packages)
 

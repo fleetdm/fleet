@@ -502,7 +502,7 @@ export const getErrorMessage = (
     return generateGenericLearnMoreErrMsg(apiReason);
   }
 
-  const advancedOptions = "Organization settings > Advanced options";
+  const advancedOptions = "Organization settings > Advanced";
   if (apiReason.includes(advancedOptions)) {
     const [before, ...rest] = apiReason.split(advancedOptions);
     return (

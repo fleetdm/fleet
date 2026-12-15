@@ -96,7 +96,7 @@ There are three policies, one per platform:
 
 ## Investigation queries
 
-When a device fails one of these policies, run the investigation queries in Fleet's live query mode to see what's installed.
+When a device fails one of these policies, run the investigation queries as live reports in Fleet to see what's installed.
 
 Find running processes:
 

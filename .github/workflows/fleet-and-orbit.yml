@@ -135,6 +135,7 @@ jobs:
           FLEET_SERVER_ADDRESS: 0.0.0.0:1337
           FLEET_SERVER_TLS: false
           FLEET_LOGGING_DEBUG: true
+          FLEET_SERVER_PRIVATE_KEY: insecure-ci-only-dummy-key-00000
           # Re-run host detail queries frequently (default is 1h). orbit_version comes
           # from the discovery-gated orbit_info detail query, whose discovery misses on
           # the first cycle because orbit's osquery extension registers a moment after

@@ -66,7 +66,7 @@ curl -X POST https://<your_fleet_server_url>/api/v1/fleet/software/web_apps \
 
 2. Search for the app you want to remove and select the app to head to its **Software details** page.
 
-3. To edit the app icon and display name, click **Edit**.
+3. To edit the app icon and display name, click **Edit appearance**.
 
 4. To configure the app's self-service categories or change which hosts can install the app, expand the app's version and click the pencil (edit) icon.
 
@@ -113,7 +113,7 @@ Company-owned Android hosts come with Google apps, like Chrome, already installe
 
 1. Add each app to the fleet as a [Google Play app](#google-play-android), using its application ID from the table below.
 2. On the app's **Software details** page, expand the version, click the pencil (edit) icon, and add the high-priority configuration above.
-3. Go to **Controls > Setup experience > 4. Install software**, select the **Android** tab, and add the apps.
+3. Go to **Controls > Setup experience > Install software**, select the **Android** tab, and add the apps.
 
 | App | Application ID |
 |---|---|
@@ -272,7 +272,7 @@ Currently, Apple App Store (VPP) apps can't be uninstalled via Fleet. If the app
 
 If an end user already installed an app from the App Store, you can take over management by installing the same app through Fleet. Managing the app lets you apply [managed configuration](#managed-configuration) and makes sure the app is removed when the host is unenrolled.
 
-On company-owned hosts (enrolled automatically via Apple Business Manager), the app becomes managed silently. On BYOD hosts and hosts that are manually enrolled, the end user is prompted to allow management. If the end user declines, the app stays unmanaged.
+On company-owned hosts (enrolled automatically via Apple Business (AB)), the app becomes managed silently. On BYOD hosts and hosts that are manually enrolled, the end user is prompted to allow management. If the end user declines, the app stays unmanaged.
 
 > **Warning:** Fleet can't currently tell that the end user declined. Apple returns the app in the `InstalledApplicationList` MDM command as if it were managed, so Fleet reports the install as successful and lists the app in the host's software inventory. The app may drop out of inventory within minutes, or stay for up to 24 hours. In the meantime, managed configuration isn't applied and the app won't be removed when the host is unenrolled. Fleet plans to use the app's real management status to report these installs as failed. Follow [this issue](https://github.com/fleetdm/fleet/issues/52923) for progress.
 

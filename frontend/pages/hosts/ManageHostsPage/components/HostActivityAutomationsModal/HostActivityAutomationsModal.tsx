@@ -58,7 +58,7 @@ const HostActivityAutomationsModal = ({
   const validateForm = (data: IHostActivityAutomationsFormData) => {
     const errors: Record<string, string> = {};
     if (data.enabled && !isValidDestinationURL(data.url)) {
-      const errorPrefix = data.url ? `${data.url} is not` : "Please enter";
+      const errorPrefix = data.url ? "Enter" : "Please enter";
       errors.url = `${errorPrefix} a valid destination URL`;
     }
 
