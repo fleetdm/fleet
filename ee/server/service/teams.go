@@ -364,7 +364,8 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 		legacyDiskEncryptionChanged := legacyDiskEncryption.Valid &&
 			legacyDiskEncryption.Value != oldDiskEncryption.AllEnabled()
 		// mdmDiskEncryptionUpdated only counts the settings that MDM applies;
-		// Linux key escrow goes through fleetd, so it doesn't need MDM
+		// Linux key escrow goes through fleetd, so it doesn't need MDM unless
+		// the deprecated flat toggle changed it (that toggle requires MDM)
 		var mdmDiskEncryptionUpdated, enablingDiskEncryption bool
 		for _, f := range []struct {
 			incoming optjson.Bool
@@ -378,6 +379,7 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 			{incomingLinuxEscrow, &team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey, oldDiskEncryption.LinuxEscrowEnabled, false},
 		} {
 			incomingChanged := f.incoming.Valid && f.incoming.Value != f.old
+			needsMDM := f.viaMDM
 			switch {
 			case incomingChanged && legacyDiskEncryptionChanged && f.incoming.Value != legacyDiskEncryption.Value:
 				// both the deprecated toggle and this per-platform setting are
@@ -391,10 +393,11 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 				// the request carries but does not change (the common
 				// GET-modify-PATCH round-trip) and fills in absent ones
 				*f.target = optjson.SetBool(legacyDiskEncryption.Value)
+				needsMDM = true
 			case f.incoming.Valid:
 				*f.target = f.incoming
 			}
-			mdmDiskEncryptionUpdated = mdmDiskEncryptionUpdated || (f.viaMDM && f.target.Value != f.old)
+			mdmDiskEncryptionUpdated = mdmDiskEncryptionUpdated || (needsMDM && f.target.Value != f.old)
 			enablingDiskEncryption = enablingDiskEncryption || (f.target.Value && !f.old)
 		}
 

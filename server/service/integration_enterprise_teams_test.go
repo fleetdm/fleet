@@ -1290,6 +1290,12 @@ func (s *integrationEnterpriseTestSuite) TestTeamEndpoints() {
 	}, http.StatusOK, &tmResp)
 	require.NotNil(t, tmResp.Team)
 	assert.True(t, tmResp.Team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey.Value)
+	// the deprecated flat toggle still needs MDM, even when only Linux would change
+	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
+		MDM: &fleet.TeamPayloadMDM{EnableDiskEncryption: optjson.SetBool(false)},
+	}, http.StatusUnprocessableEntity)
+	errMsg = extractServerErrorText(res.Body)
+	assert.Contains(t, errMsg, `neither Apple MDM nor Windows MDM is turned on in Fleet`)
 	tmResp.Team = nil
 	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
 		MDM: &fleet.TeamPayloadMDM{
