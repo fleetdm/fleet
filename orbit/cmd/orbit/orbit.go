@@ -854,11 +854,6 @@ func orbitAction(c *cli.Context) error {
 	if updateClientCrt != nil {
 		log.Info().Msg("Found TLS client certificate and key. Using them to authenticate to the update server.")
 		opt.ClientCertificate = &updateClientCrt.Crt
-		for _, p := range []string{updateClientCrtPath, updateClientKeyPath} {
-			if err := platform.ChmodRestrictFile(p); err != nil {
-				log.Error().Err(err).Str("path", p).Msg("restricting update TLS client file permissions")
-			}
-		}
 	}
 
 	// NOTE: When running in dev-mode, even if `disable-updates` is set,
@@ -866,15 +861,28 @@ func orbitAction(c *cli.Context) error {
 	var updater *update.Updater
 	var updateRunner *update.Runner
 	var osqueryVersion string
-	// Each branch below calls this: after the early update check where there is one, and before anything that can retry forever.
+	// Each branch below calls these: after the early update check where there is one, and before anything that can retry forever.
 	restrictWindowsEnrollSecretFile := func() {
 		if runtime.GOOS == "windows" && enrollSecretPath != "" {
 			restrictEnrollSecretFile(enrollSecretPath)
 		}
 	}
+	// Restrict TLS key files so that hosts upgraded via auto-update
+	// (without an MSI redeploy) get corrected permissions.
+	restrictTLSClientFiles := func() {
+		for _, p := range []string{updateClientCrtPath, updateClientKeyPath} {
+			if _, err := os.Stat(p); err != nil {
+				continue
+			}
+			if err := platform.ChmodRestrictFile(p); err != nil {
+				log.Error().Err(err).Str("path", p).Msg("restricting TLS client file permissions")
+			}
+		}
+	}
 	switch {
 	case externalOsquerydPath != "":
 		restrictWindowsEnrollSecretFile()
+		restrictTLSClientFiles()
 		log.Info().Msgf("orbit version: %s", build.Version)
 		log.Info().Msgf("running with externally managed osqueryd: %s", externalOsquerydPath)
 		if _, err := os.Stat(externalOsquerydPath); err != nil {
@@ -954,6 +962,7 @@ func orbitAction(c *cli.Context) error {
 		addSubsystem(&g, "update runner", updateRunner)
 
 		restrictWindowsEnrollSecretFile()
+		restrictTLSClientFiles()
 
 		// if getting any of the targets fails, keep on
 		// retrying, the `updater.Get` method has built-in backoff functionality.
@@ -983,6 +992,7 @@ func orbitAction(c *cli.Context) error {
 	default:
 		log.Info().Msg("running with auto updates disabled")
 		restrictWindowsEnrollSecretFile()
+		restrictTLSClientFiles()
 		updater = update.NewDisabled(opt)
 		osquerydPath, err = updater.ExecutableLocalPath(constant.OsqueryTUFTargetName)
 		if err != nil {
@@ -1295,12 +1305,10 @@ func orbitAction(c *cli.Context) error {
 		return fmt.Errorf("error loading fleet client certificate: %w", err)
 	}
 
-	// Restrict TLS key files on every startup so that hosts upgraded via
-	// auto-update (without an MSI redeploy) get corrected permissions.
 	if fleetClientCrt != nil {
 		for _, p := range []string{fleetClientCertPath, fleetClientKeyPath} {
 			if err := platform.ChmodRestrictFile(p); err != nil {
-				log.Error().Err(err).Str("path", p).Msg("restricting TLS client file permissions")
+				log.Error().Err(err).Str("path", p).Msg("restricting fleet TLS client file permissions")
 			}
 		}
 	}
