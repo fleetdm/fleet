@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sync"
 	"testing"
 	"time"
 
@@ -173,36 +172,6 @@ type fakeClient struct {
 	accountReportErr error
 	// resultErr fails result reports, which are still recorded in results.
 	resultErr error
-	// caps are the capabilities the Fleet server sent with its last answer, none before it answered. A ping answers with
-	// pingCaps, unless pingErr is set. The runner pings in the background.
-	capsMu   sync.Mutex
-	caps     fleet.CapabilityMap
-	pingCaps fleet.CapabilityMap
-	pingErr  error
-	pings    int
-}
-
-func (c *fakeClient) GetServerCapabilities() fleet.CapabilityMap {
-	c.capsMu.Lock()
-	defer c.capsMu.Unlock()
-	return c.caps
-}
-
-func (c *fakeClient) Ping() error {
-	c.capsMu.Lock()
-	defer c.capsMu.Unlock()
-	c.pings++
-	if c.pingErr != nil {
-		return c.pingErr
-	}
-	c.caps = c.pingCaps
-	return nil
-}
-
-func (c *fakeClient) pingCount() int {
-	c.capsMu.Lock()
-	defer c.capsMu.Unlock()
-	return c.pings
 }
 
 func (c *fakeClient) InitiateSetupExperience() (fleet.SetupExperienceInitResult, error) {
@@ -579,8 +548,8 @@ func TestRunnerCanceled(t *testing.T) {
 	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: signInURL})
 	h.step()
 
-	// Before the IdP sign-in, nobody could sign in without the gate, so it waits until the hold resumes: Windows MDM turned
-	// back on, or Premium again, in a fleet that requires end user authentication.
+	// Before the IdP sign-in, nobody could sign in without the gate, so it waits while Fleet holds the host with Windows MDM off
+	// or without Premium, until both are back.
 	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
 	h.step()
 	require.Equal(t, PhaseSignIn, h.phase())
@@ -591,32 +560,44 @@ func TestRunnerCanceled(t *testing.T) {
 	h.step()
 	require.Equal(t, signInURL, h.viewConfig().URL)
 
-	// After it, setup ends.
-	h.config(&fleet.OrbitWindowsZeroTouch{
+	// After it, Fleet sends canceled only to a host it holds again because IT deleted it. The end user's account doesn't exist
+	// yet, so setup starts over at the waiting page.
+	settingUp := &fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
-	})
+	}
+	h.config(settingUp)
 	h.step()
 	require.Equal(t, PhaseSetup, h.phase())
 	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
 	h.step()
+	require.Equal(t, PhaseSignIn, h.phase())
+	h.step()
+	require.Empty(t, h.viewConfig().URL, "the waiting page")
+	require.True(t, h.viewConfig().Waiting)
+	require.False(t, h.runner.SignInScreenReleased())
+	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: signInURL})
+	h.step()
+	require.Equal(t, signInURL, h.viewConfig().URL)
+
+	// A host deleted after the sign-in that Fleet doesn't hold again can't go on, so setup ends.
+	h.config(settingUp)
+	h.step()
+	require.Equal(t, PhaseSetup, h.phase())
+	require.NoError(t, h.runner.Run(&fleet.OrbitConfig{}))
+	h.step()
 	require.Equal(t, PhaseDone, h.phase())
 	require.True(t, h.viewConfig().Close)
 
-	// The gate comes down. With no MDM enrollment yet, fleetd keeps checking so it can move one to SYSTEM later, without
-	// keeping the removed components updated.
-	require.False(t, h.step())
+	// The gate comes down. Fleet refuses SYSTEM from a host it doesn't hold, so fleetd doesn't wait for an MDM enrollment to
+	// move.
+	require.True(t, h.step())
 	require.True(t, h.sys.removed)
-	restarted := h.newRunner()
-	require.NotNil(t, restarted)
-	require.False(t, restarted.ComponentsNeeded())
 	require.Equal(t, 1, h.componentsRemoved)
 	require.NoDirExists(t, filepath.Join(h.root, dirName, ViewDir))
-	require.Empty(t, h.client.results, "a canceled setup isn't reported as completed")
+	require.Empty(t, h.client.results, "a setup that ended early isn't reported as completed")
 	require.Equal(t, statusEndedEarly, h.signInState().Status)
-	h.sys.enrollmentID = "ENROLLMENT-2"
-	require.True(t, h.step())
-	require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports)
+	require.Empty(t, h.client.accountReports)
 	require.Nil(t, h.newRunner())
 }
 
@@ -891,9 +872,11 @@ func TestRunnerRequiredInstallFailed(t *testing.T) {
 	require.Equal(t, PhaseSetupFailed, h.phase())
 	require.Len(t, h.client.results, 2)
 
+	// Fleet holds the host again while nobody can sign in: setup starts over at the waiting page.
 	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
 	h.step()
-	require.Equal(t, PhaseDone, h.phase())
+	require.Equal(t, PhaseSignIn, h.phase())
+	require.False(t, h.runner.SignInScreenReleased())
 }
 
 func TestUsernameFromIdPUsername(t *testing.T) {
@@ -1619,8 +1602,8 @@ func TestRunnerEndEarlyRestartsFleetd(t *testing.T) {
 		wantSignIn    SignInState
 		wantCompleted int
 	}{
-		{name: "canceled before the setup experience", wantRestarts: 1, wantSignIn: SignInState{Phase: PhaseDone, Status: statusEndedEarly}},
-		{name: "canceled during the setup experience", setupStarted: true, wantSignIn: SignInState{Phase: PhaseDone, Status: statusEndedEarly}},
+		{name: "deleted before the setup experience", wantRestarts: 1, wantSignIn: SignInState{Phase: PhaseDone, Status: statusEndedEarly}},
+		{name: "deleted during the setup experience", setupStarted: true, wantSignIn: SignInState{Phase: PhaseDone, Status: statusEndedEarly}},
 		{name: "break-out before the setup experience", breakOut: true, wantSignIn: SignInState{Phase: PhaseDone, Status: statusBrokeOut}},
 		{name: "break-out during the setup experience", setupStarted: true, breakOut: true,
 			wantSignIn: SignInState{Phase: PhaseDone, Status: statusBrokeOut}},
@@ -1644,7 +1627,7 @@ func TestRunnerEndEarlyRestartsFleetd(t *testing.T) {
 				h.step()
 				require.Equal(t, PhaseSetup, h.phase())
 			case !tc.breakOut:
-				// Canceled before the IdP sign-in waits (TestRunnerCanceled), so this is right after it.
+				// Not held before the IdP sign-in waits (TestRunnerCanceled), so this is right after it.
 				h.config(&fleet.OrbitWindowsZeroTouch{
 					Status:  fleet.WindowsZeroTouchSettingUp,
 					EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -1657,7 +1640,8 @@ func TestRunnerEndEarlyRestartsFleetd(t *testing.T) {
 			if tc.breakOut {
 				h.breakOut()
 			} else {
-				h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
+				// IT deleted the host, and Fleet doesn't hold it again.
+				require.NoError(t, h.runner.Run(&fleet.OrbitConfig{}))
 			}
 			h.step()
 			require.Equal(t, PhaseDone, h.phase())
@@ -2021,65 +2005,6 @@ func TestRunnerHeldAgainAfterSignIn(t *testing.T) {
 		require.Equal(t, PhaseReady, h.phase())
 		require.Equal(t, PhaseReady, h.signInState().Phase)
 	})
-}
-
-func TestRunnerServerWithoutZeroTouch(t *testing.T) {
-	older := fleet.CapabilityMap{fleet.CapabilityOrbitEndpoints: {}}
-	current := fleet.CapabilityMap{fleet.CapabilityOrbitEndpoints: {}, fleet.CapabilityWindowsZeroTouch: {}}
-	for _, tc := range []struct {
-		name     string
-		caps     fleet.CapabilityMap
-		pingCaps fleet.CapabilityMap
-		held     bool
-		ends     bool
-	}{
-		// Its config never has zero-touch, and it ignores the hold request.
-		{name: "server too old", caps: older, ends: true},
-		// Its enrollments were refused for end user authentication, which brings no capabilities, but a ping does.
-		{name: "server too old, known from a ping", pingCaps: older, ends: true},
-		// No answer yet, so nothing is known about the server: unreachable isn't a reason to give up the gate.
-		{name: "no answer from the server", caps: nil},
-		{name: "server that didn't hold this host", caps: current},
-		// Fleet already held this install, so the server was downgraded since: the setup account is gone and the end user
-		// hasn't signed in yet.
-		{name: "server downgraded after the hold", caps: older, held: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h := newHarness(t)
-			h.toSignIn()
-			if tc.held {
-				h.held()
-			}
-			h.client.caps, h.client.pingCaps = tc.caps, tc.pingCaps
-			if tc.caps == nil && tc.pingCaps == nil {
-				h.client.pingErr = errors.New("no route to host")
-			}
-			require.NoError(t, h.runner.Run(&fleet.OrbitConfig{}))
-			h.step()
-			require.Eventually(t, func() bool { return !h.runner.pinging.Load() }, 5*time.Second, 10*time.Millisecond)
-			h.step()
-			if tc.caps == nil {
-				require.Equal(t, 1, h.client.pingCount())
-			} else {
-				require.Zero(t, h.client.pingCount(), "the capabilities are known")
-			}
-			if tc.ends {
-				require.Equal(t, PhaseDone, h.phase())
-				require.True(t, h.runner.SignInScreenReleased())
-				return
-			}
-			require.Equal(t, PhaseSignIn, h.phase())
-			require.True(t, h.viewConfig().Waiting)
-			require.False(t, h.runner.SignInScreenReleased())
-			if h.client.pingErr != nil {
-				for range 11 {
-					h.step()
-				}
-				require.Eventually(t, func() bool { return !h.runner.pinging.Load() }, 5*time.Second, 10*time.Millisecond)
-				require.Equal(t, 2, h.client.pingCount(), "once a minute")
-			}
-		})
-	}
 }
 
 // Ctrl+Shift+X keeps working while fleetd can't write the files the sign-in screen reads, without showing a sign-in link from

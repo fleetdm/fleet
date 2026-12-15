@@ -74,7 +74,6 @@ const (
 	loopInterval        = 2 * time.Second
 	waitingLoopInterval = time.Minute
 	statusCheckInterval = 5 * time.Second
-	serverPingInterval  = time.Minute
 	// setupItemsWait is how long after starting the setup experience an empty status still means its steps aren't visible
 	// yet (a read replica behind the write that queued them), not that there's nothing to do.
 	setupItemsWait = time.Minute
@@ -165,9 +164,6 @@ type Client interface {
 	GetSetupExperienceStatus(resetFailedSetupSteps bool) (*fleet.SetupExperienceStatusPayload, error)
 	ReportWindowsMDMEnrollmentAccount(accountSID string) error
 	ReportWindowsZeroTouchResult(status fleet.WindowsZeroTouchStatus) error
-	GetServerCapabilities() fleet.CapabilityMap
-	// Ping asks the server for its capabilities. It needs no node key, so it answers when enrollments are refused.
-	Ping() error
 }
 
 // System is what zero-touch needs from Windows.
@@ -297,10 +293,6 @@ type Runner struct {
 	shiftF10Allowed  bool
 	// webViewChecked is set once this run looked for the WebView2 runtime: a registry read failing later mustn't end zero-touch.
 	webViewChecked, webViewAbsent bool
-	// lastPing is when this run last asked Fleet for its capabilities while waiting for a hold, and pinging is set while it waits
-	// for the answer.
-	lastPing time.Time
-	pinging  atomic.Bool
 	// reportDelay and reportNextAttempt pace reports of the MDM enrollment's account that Fleet refused or didn't get.
 	reportDelay       time.Duration
 	reportNextAttempt time.Time
@@ -471,25 +463,6 @@ func (r *Runner) FleetWontHold() {
 	r.config, r.configReceived = nil, true
 }
 
-// serverWithoutZeroTouch reports whether the Fleet server answered without zero-touch support: it ignores the hold request, so
-// the hold can't come. Unknown until the server answers, so Fleet being unreachable doesn't end zero-touch.
-func (r *Runner) serverWithoutZeroTouch(now time.Time) bool {
-	caps := r.client.GetServerCapabilities()
-	if !caps.Has(fleet.CapabilityOrbitEndpoints) && !r.pinging.Load() && now.Sub(r.lastPing) >= serverPingInterval {
-		// Enrollments refused for end user authentication bring no capabilities, so without this an older server that
-		// fleetd couldn't reach at startup stays unknown. In the background: an unreachable server takes a request timeout.
-		r.lastPing = now
-		r.pinging.Store(true)
-		go func() {
-			defer r.pinging.Store(false)
-			if err := r.client.Ping(); err != nil {
-				log.Debug().Err(err).Msg("windows zero-touch: ask Fleet for its capabilities")
-			}
-		}()
-	}
-	return caps.Has(fleet.CapabilityOrbitEndpoints) && !caps.Has(fleet.CapabilityWindowsZeroTouch)
-}
-
 // webViewMissing reports whether the WebView2 runtime is missing, looking once per fleetd start. The answer is kept, so a step
 // that ends zero-touch for it and fails is retried.
 func (r *Runner) webViewMissing() bool {
@@ -567,20 +540,23 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		case r.breakOutRequested() && !r.endUserSignedIn():
 			log.Info().Msg("windows zero-touch: Ctrl+Shift+X pressed, taking the sign-in screen gate down")
 			return false, r.breakOut()
-		case cfg != nil && cfg.Status == fleet.WindowsZeroTouchAwaitingSignIn && r.heldAgain():
+		case cfg != nil && (cfg.Status == fleet.WindowsZeroTouchAwaitingSignIn || canceled) && r.heldAgain():
+			// Fleet sends canceled only to a host it holds, so this is a hold again, while nobody can sign in. The sign-in step
+			// waits for it to come back.
 			if err := r.signInAgain(); err != nil {
 				return false, err
 			}
-		case notHeld && !r.state.FleetHeld && r.serverWithoutZeroTouch(now):
-			log.Info().Msg("windows zero-touch: the Fleet server doesn't support zero-touch, taking the sign-in screen gate down")
-			return false, r.endEarly()
+			if canceled {
+				cfg = nil
+			}
 		case notHeld:
 			// Fleet doesn't hold the host (for example one it knows from an earlier install, maybe with that install's status),
-			// or canceled the hold (Windows MDM turned off, or Premium ended). The setup account is already retired, so taking
-			// the gate down would leave no account to sign in with. The sign-in comes back once Fleet holds the host: after
-			// IT deletes a host it never held, or turns MDM back on in a fleet that requires end user authentication.
+			// or holds it while nobody can sign in (Windows MDM turned off, or Premium ended). The setup account is already
+			// retired, so taking the gate down would leave no account to sign in with. The sign-in comes back once Fleet holds
+			// the host and Windows MDM and Premium are on: for a host it never held, after IT deletes it.
 			cfg = nil
 		case canceled:
+			// Someone has an account already: signed in during Windows setup, or the end user's from the password step.
 			log.Info().Msg("windows zero-touch: canceled in Fleet")
 			return false, r.endEarly()
 		case received && cfg == nil:
@@ -602,8 +578,8 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	case PhaseSetup:
 		return false, r.setup(now)
 	case PhaseSetupFailed:
-		// The end user is told to contact IT. It stays until someone presses Ctrl+Shift+X, or the hold ends in Fleet (Windows
-		// MDM turned off, or Premium ended), which the checks above handle.
+		// The end user is told to contact IT. It stays until someone presses Ctrl+Shift+X, or IT deletes the host in Fleet and
+		// Fleet holds it again, which the checks above handle.
 		r.reportSetupFailed(now)
 		return false, r.keepBroker()
 	case PhaseReady:
