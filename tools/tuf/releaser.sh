@@ -8,6 +8,7 @@ set -e
 
 clean_up () {
     local status=$? # Read first, so cleanup can't turn a failed release into a success.
+    set +e # Attempt every removal even if one fails.
     echo "Cleaning up directories..."
 
     # Make sure (best effort) to remove the keys after we are done.
@@ -484,6 +485,11 @@ elif [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
         fi
         if [[ ! -f ${!path_var} ]]; then
             echo "Path $path_var='${!path_var}' does not exist or is not accessible."
+            exit 1
+        fi
+        # fleetctl names the target after the file's extension, and fleetd looks for windows-sign-in.tar.gz.
+        if [[ ${!path_var} != *.tar.gz ]]; then
+            echo "Path $path_var='${!path_var}' must be a .tar.gz archive."
             exit 1
         fi
     done
