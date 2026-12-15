@@ -10,9 +10,11 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/pkg/mdm/mdmtest"
+	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -483,6 +485,12 @@ func (s *integrationMDMTestSuite) TestWindowsUserScopedProfilesMovedToSystem() {
 		return d
 	}
 	d := enroll()
+	// Only a zero-touch host moves its enrollment to SYSTEM.
+	report(fleet.WindowsSystemAccountSID, http.StatusBadRequest)
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO windows_zero_touch_hosts (host_id, status) VALUES (?, ?)`, host.ID, fleet.WindowsZeroTouchCompleted)
+		return err
+	})
 	report(fleet.WindowsSystemAccountSID, http.StatusNoContent)
 
 	s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
