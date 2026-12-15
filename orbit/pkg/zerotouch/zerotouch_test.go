@@ -48,6 +48,10 @@ type fakeSystem struct {
 	setupInProgressE error
 	emulated         bool
 	emulatedErr      error
+	resetPending     bool
+	resetPendingErr  error
+	keptUser         bool
+	keptUserErr      error
 	prepareViewErr   error
 	// prewarmRunning keeps the prewarm running until the test sets it to exited.
 	prewarmRunning bool
@@ -63,6 +67,8 @@ type fakeSystem struct {
 
 func (s *fakeSystem) SetupInProgress() (bool, error) { return s.inSetup, s.setupInProgressE }
 func (s *fakeSystem) RunsEmulated() (bool, error)    { return s.emulated, s.emulatedErr }
+func (s *fakeSystem) ResetPending() (bool, error)    { return s.resetPending, s.resetPendingErr }
+func (s *fakeSystem) KeptUser() (bool, error)        { return s.keptUser, s.keptUserErr }
 func (s *fakeSystem) SignInScreenUp() bool           { return s.signInScreenUp }
 func (s *fakeSystem) ConsoleUser() string            { return s.consoleUser }
 func (s *fakeSystem) InstallCredentialProvider(componentsDir, dir string) error {
@@ -355,6 +361,40 @@ func TestDecide(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, active, "the sign-in screen can't load the x64 components")
 		require.True(t, sys.shiftF10Allowed, "no zero-touch run will remove the package's Shift+F10 file")
+	})
+
+	t.Run("reset device installs after windows setup ended", func(t *testing.T) {
+		active, err := Decide(t.TempDir(), true, &fakeSystem{resetPending: true})
+		require.NoError(t, err)
+		require.True(t, active)
+
+		_, err = Decide(t.TempDir(), true, &fakeSystem{resetPendingErr: errors.New("access denied")})
+		require.ErrorContains(t, err, "access denied")
+	})
+
+	t.Run("reset kept the device's accounts", func(t *testing.T) {
+		for name, sys := range map[string]*fakeSystem{
+			"in windows setup":         {inSetup: true, keptUser: true},
+			"after windows setup ends": {resetPending: true, keptUser: true},
+		} {
+			t.Run(name, func(t *testing.T) {
+				root := t.TempDir()
+				active, err := Decide(root, true, sys)
+				require.NoError(t, err)
+				require.False(t, active)
+				require.True(t, sys.shiftF10Allowed)
+				r, err := NewRunner(Options{RootDir: root}, &fakeClient{}, sys)
+				require.NoError(t, err)
+				require.NotNil(t, r, "the setup account the reset's answer file creates must go")
+				require.True(t, r.SignInScreenReleased())
+				require.True(t, r.FleetWorkMayRun())
+				require.False(t, r.AsksForHold())
+				require.False(t, r.ComponentsNeeded())
+			})
+		}
+
+		_, err := Decide(t.TempDir(), true, &fakeSystem{inSetup: true, keptUserErr: errors.New("access denied")})
+		require.ErrorContains(t, err, "access denied")
 	})
 
 	t.Run("processor check fails", func(t *testing.T) {
@@ -839,6 +879,66 @@ func TestRunnerNoWebViewRuntime(t *testing.T) {
 	})
 }
 
+func TestRunnerResetKeptAccounts(t *testing.T) {
+	t.Run("seen at the first start", func(t *testing.T) {
+		root := t.TempDir()
+		sys := &fakeSystem{inSetup: true, keptUser: true, setupAccount: true, accounts: map[string]bool{}}
+		active, err := Decide(root, true, sys)
+		require.NoError(t, err)
+		require.False(t, active)
+		h := &harness{t: t, root: root, sys: sys, client: &fakeClient{}, now: time.Now()}
+		h.runner = h.newRunner()
+		require.False(t, h.step())
+		require.Equal(t, 1, sys.setupAccountPasswordChanges())
+		require.Empty(t, sys.brokers)
+		require.False(t, sys.installed)
+
+		// Fleet's config doesn't change anything: it doesn't hold a device that never asked, and a hold from before the reset
+		// isn't this one's.
+		sys.enrollmentID = "ENROLLMENT-1"
+		h.runner.FleetWontHold()
+		require.False(t, h.step())
+		h.config(&fleet.OrbitWindowsZeroTouch{
+			Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso",
+		})
+		require.False(t, h.step())
+		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
+		require.False(t, h.step())
+		require.Zero(t, sys.bindCalls, "the device's MDM enrollment is left as it is")
+		require.Zero(t, h.restarts)
+		st, err := readState(filepath.Join(root, dirName))
+		require.NoError(t, err)
+		require.Equal(t, PhaseInactive, st.Phase)
+
+		sys.inSetup = false
+		require.True(t, h.step())
+		require.Equal(t, []string{"password", "deleted"}, sys.setupAccountEvents)
+		require.Empty(t, h.client.results, "Fleet isn't told")
+		require.Nil(t, h.newRunner())
+	})
+
+	t.Run("seen only before the gate goes up", func(t *testing.T) {
+		h := newHarness(t)
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.keptUser = true
+		h.step()
+		st, err := readState(filepath.Join(h.root, dirName))
+		require.NoError(t, err)
+		require.Equal(t, PhaseInactive, st.Phase)
+		require.True(t, st.KeptUser)
+		require.False(t, h.sys.installed, "no gate")
+		require.True(t, h.runner.SignInScreenReleased())
+		require.False(t, h.runner.AsksForHold())
+		require.Equal(t, 1, h.restarts, "so fleetd's regular setup experience starts")
+
+		require.False(t, h.step())
+		require.True(t, h.sys.shiftF10Allowed, "as for a device that doesn't run zero-touch")
+		h.sys.inSetup = false
+		require.True(t, h.step())
+		require.False(t, h.sys.setupAccount)
+	})
+}
+
 func TestRunnerRequiredInstallFailed(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
@@ -883,6 +983,51 @@ func TestRunnerRequiredInstallFailed(t *testing.T) {
 	h.step()
 	require.Equal(t, PhaseSignIn, h.phase())
 	require.False(t, h.runner.SignInScreenReleased())
+}
+
+func TestKeptProfile(t *testing.T) {
+	const machine = "S-1-5-21-1-2-3"
+	accounts := map[string]struct {
+		name    string
+		enabled bool
+	}{
+		machine + "-1001": {"jane", true},
+		machine + "-1002": {"old.user", false},
+		machine + "-1003": {"_fleetsetup", true},
+		machine + "-1004": {"_fleetsignin", true},
+		machine + "-1005": {"defaultuser0", true},
+		machine + "-1006": {"_fleetadmin", true},
+	}
+	lookup := func(sid string) (string, bool, error) {
+		a := accounts[sid]
+		return a.name, a.enabled, nil
+	}
+	for sid, want := range map[string]bool{
+		"S-1-5-18":                 false,
+		"S-1-5-19":                 false,
+		"S-1-12-1-11-22-33-44":     true,
+		"S-1-12-1-11-22-33-44.bak": false,
+		"S-1-5-21-9-9-9-1105":      true,
+		machine + "-500":           false,
+		machine + "-1001":          true,
+		machine + "-1001.bak":      false,
+		machine + "-1002":          false,
+		machine + "-1003":          false,
+		machine + "-1004":          false,
+		machine + "-1005":          false,
+		machine + "-1006":          true,
+		machine + "-1007":          false,
+		machine + "1-1001":         true,
+		"S-1-5-21-1-2-30-1001":     true,
+		machine + "-1001-extra":    false,
+	} {
+		got, err := keptProfile(sid, machine, lookup)
+		require.NoError(t, err)
+		require.Equal(t, want, got, sid)
+	}
+
+	_, err := keptProfile(machine+"-1001", machine, func(string) (string, bool, error) { return "", false, errors.New("rpc") })
+	require.ErrorContains(t, err, "rpc")
 }
 
 func TestUsernameFromIdPUsername(t *testing.T) {

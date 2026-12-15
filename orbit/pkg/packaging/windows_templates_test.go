@@ -278,4 +278,14 @@ func TestWindowsInstallerUtilsUninstallUnregistersSignInComponents(t *testing.T)
 		assert.Contains(t, branch, removal)
 		assert.Equal(t, 1, strings.Count(fn, removal), removal)
 	}
+
+	// The reset files: the answer file only if it's fleetd's, and it goes before the MSI it installs.
+	assert.NotContains(t, constant.WindowsZeroTouchResetMarker, "'", "single-quoted in the script")
+	answer := strings.Index(fn, `-Pattern '`+constant.WindowsZeroTouchResetMarker+`'`)
+	msi := strings.Index(fn, `"zt-fleetd.msi"`)
+	require.NotEqual(t, -1, answer)
+	require.NotEqual(t, -1, msi)
+	assert.Less(t, answer, msi)
+	assert.Less(t, msi, removeFiles)
+	assert.Contains(t, fn, `if (-not (Test-Path -LiteralPath $resetAnswer)) {`, "the MSI stays while an answer file is there")
 }

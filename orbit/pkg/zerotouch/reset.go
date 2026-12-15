@@ -1,0 +1,334 @@
+package zerotouch
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
+	"github.com/rs/zerolog/log"
+)
+
+// Windows copies an answer file in C:\Recovery\AutoApply into its setup again after a reset, and runs its specialize pass. fleetd
+// writes one there, with two scripts and its own MSI, so a reset device goes through zero-touch again.
+const (
+	resetDir           = `C:\Recovery\AutoApply`
+	resetAnswerName    = "unattend.xml"
+	resetScriptName    = "zt-reset.ps1"
+	resetInstallerName = "zt-install.ps1"
+	resetMSIName       = "zt-fleetd.msi"
+	// resetMarker identifies the answer file fleetd wrote, so it never replaces or removes one IT put there.
+	resetMarker = "<!-- " + constant.WindowsZeroTouchResetMarker + " -->"
+	// maxRunSynchronousPath is Windows setup's limit on a RunSynchronous command. A longer one makes the answer file invalid, and
+	// a reset with an invalid answer file fails for good.
+	maxRunSynchronousPath = 259
+)
+
+// ResetSystem is what ArmReset needs from Windows.
+type ResetSystem interface {
+	// RunsEmulated reports whether fleetd is an x64 build running on an Arm device.
+	RunsEmulated() (bool, error)
+	// InstallerPackage returns the MSI that installed fleetd, as Windows Installer keeps it.
+	InstallerPackage() (string, error)
+	// ProtectDir limits dir to SYSTEM and Administrators.
+	ProtectDir(dir string) error
+}
+
+// ArmReset runs at each fleetd start. A zero-touch fleetd keeps the files that bring the device back to zero-touch after a
+// reset, also once setup is over. Otherwise fleetd's files are removed: a regular fleetd, or an x64 package on Arm, which
+// wouldn't run zero-touch after the reset either and would leave nobody able to sign in.
+func ArmReset(requested bool, sys ResetSystem) error {
+	return armResetIn(resetDir, requested, sys)
+}
+
+func armResetIn(dir string, requested bool, sys ResetSystem) error {
+	existing, err := os.ReadFile(filepath.Join(dir, resetAnswerName))
+	switch {
+	case err == nil && !bytes.Contains(existing, []byte(resetMarker)):
+		if requested {
+			log.Info().Str("dir", dir).Msg("windows zero-touch: IT's answer file is there, so a reset won't run zero-touch")
+		}
+		return nil
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("read the reset answer file: %w", err)
+	}
+	if !requested {
+		return disarmReset(dir)
+	}
+	// As in Decide: only Windows on Arm emulates x64, and it always has the API behind this check.
+	emulated, err := sys.RunsEmulated()
+	if err != nil {
+		log.Warn().Err(err).Msg("windows zero-touch: check the device's processor")
+	}
+	if emulated {
+		return disarmReset(dir)
+	}
+	if err := armReset(dir, sys); err != nil {
+		// Files from an earlier start still install fleetd after a reset; a write is a rename, so each one is whole. The answer
+		// file still gets a new password: it needs nothing that failed.
+		if armed(dir) {
+			return errors.Join(fmt.Errorf("update the files for a reset: %w", err), writeResetAnswerFile(dir))
+		}
+		// A reset must never find the answer file without the MSI it installs.
+		return errors.Join(err, disarmReset(dir))
+	}
+	return nil
+}
+
+// armed reports whether dir holds fleetd's answer file with everything it runs.
+func armed(dir string) bool {
+	answer, err := os.ReadFile(filepath.Join(dir, resetAnswerName))
+	if err != nil || !bytes.Contains(answer, []byte(resetMarker)) {
+		return false
+	}
+	for _, name := range []string{resetScriptName, resetInstallerName, resetMSIName} {
+		if fi, err := os.Stat(filepath.Join(dir, name)); err != nil || fi.Size() == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func armReset(dir string, sys ResetSystem) error {
+	msi, err := sys.InstallerPackage()
+	if err != nil {
+		return fmt.Errorf("find the MSI that installed fleetd: %w", err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := sys.ProtectDir(dir); err != nil {
+		return fmt.Errorf("protect %s: %w", dir, err)
+	}
+	if err := copyIfChanged(msi, filepath.Join(dir, resetMSIName)); err != nil {
+		return fmt.Errorf("keep fleetd's MSI: %w", err)
+	}
+	if err := writeIfChanged(filepath.Join(dir, resetScriptName), []byte(resetScript)); err != nil {
+		return err
+	}
+	if err := writeIfChanged(filepath.Join(dir, resetInstallerName), []byte(resetInstaller)); err != nil {
+		return err
+	}
+	// Last: until it's there, a reset goes through Windows' own setup pages.
+	return writeResetAnswerFile(dir)
+}
+
+// writeResetAnswerFile writes the answer file with a new password.
+func writeResetAnswerFile(dir string) error {
+	password, err := newResetPassword()
+	if err != nil {
+		return err
+	}
+	answerFile, err := resetAnswerFile(runtime.GOARCH, password)
+	if err != nil {
+		return err
+	}
+	return writeIfChanged(filepath.Join(dir, resetAnswerName), answerFile)
+}
+
+// disarmReset removes fleetd's files, the answer file first.
+func disarmReset(dir string) error {
+	answer := filepath.Join(dir, resetAnswerName)
+	existing, err := os.ReadFile(answer)
+	switch {
+	case err == nil && !bytes.Contains(existing, []byte(resetMarker)):
+		return nil
+	case err == nil:
+		if err := os.Remove(answer); err != nil {
+			return fmt.Errorf("remove the reset answer file: %w", err)
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		// Keep the MSI while an answer file may still be there.
+		return fmt.Errorf("read the reset answer file: %w", err)
+	}
+	var errs []error
+	for _, name := range []string{resetScriptName, resetInstallerName, resetMSIName, resetAnswerName + ".tmp", resetScriptName + ".tmp",
+		resetInstallerName + ".tmp", resetMSIName + ".tmp"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// copyIfChanged copies src to dst unless dst has src's size and modification time.
+func copyIfChanged(src, dst string) error {
+	si, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if di, err := os.Stat(dst); err == nil && di.Size() == si.Size() && di.ModTime().Equal(si.ModTime()) {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".tmp"
+	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if err == nil {
+		// The rename is journaled and the data isn't: after a power cut, the MSI's name must not hold zeros.
+		err = out.Sync()
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chtimes(tmp, si.ModTime(), si.ModTime())
+	}
+	if err == nil {
+		err = os.Rename(tmp, dst)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
+}
+
+// writeIfChanged replaces path with data, unless it already holds it.
+func writeIfChanged(path string, data []byte) error {
+	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
+		return nil
+	}
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+var (
+	resetPasswordCharacters = regexp.MustCompile(`^[A-Za-z0-9+/=-]+$`)
+)
+
+// newResetPassword returns a random password for the setup account. Windows asks for an account in setup unless the answer file has
+// one, so the password is stored there, where only SYSTEM and Administrators can read it. Each fleetd start writes a new one:
+// Windows keeps the copy of the answer file a reset used where every user can read it. fleetd changes the account's password as
+// soon as it starts after the reset, and deletes the account once Windows setup ended.
+func newResetPassword() (string, error) {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	// The suffix meets Windows' complexity rule whatever the random part holds.
+	return base64.StdEncoding.EncodeToString(b) + "aA1-", nil
+}
+
+// resetAnswerFile returns the answer file for a device of this architecture. It's fixed, apart from the password: the guide's
+// answer file without IT's changes, plus specialize commands that make an encrypted C: boot after a reset and install fleetd.
+func resetAnswerFile(arch, password string) ([]byte, error) {
+	if arch != "amd64" && arch != "arm64" {
+		return nil, fmt.Errorf("no answer file for architecture %q", arch)
+	}
+	if !resetPasswordCharacters.MatchString(password) {
+		return nil, errors.New("the setup account's password must be base64")
+	}
+	return []byte(strings.NewReplacer("{{arch}}", arch, "{{password}}", password).Replace(resetAnswerFileTemplate)), nil
+}
+
+const resetAnswerFileTemplate = `<?xml version="1.0" encoding="utf-8"?>
+` + resetMarker + `
+<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+  <settings pass="specialize">
+    <component name="Microsoft-Windows-Deployment" processorArchitecture="{{arch}}" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <RunSynchronous>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>1</Order>
+          <Path>cmd /c bcdedit /set {current} device partition=C: &gt;&gt; C:\Windows\Temp\zt-bcd.log 2&gt;&amp;1</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>2</Order>
+          <Path>cmd /c bcdedit /set {current} osdevice partition=C: &gt;&gt; C:\Windows\Temp\zt-bcd.log 2&gt;&amp;1</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>3</Order>
+          <Path>cmd /c for /f "tokens=2" %i in ('bcdedit /enum {current} ^| find "resumeobject"') do bcdedit /set %i device partition=C: &gt;&gt; C:\Windows\Temp\zt-bcd.log 2&gt;&amp;1</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>4</Order>
+          <Path>cmd /c powershell -NoProfile -ExecutionPolicy Bypass -File C:\Recovery\AutoApply\zt-reset.ps1 &gt;&gt; C:\Windows\Temp\zt-reset.log 2&gt;&amp;1</Path>
+        </RunSynchronousCommand>
+      </RunSynchronous>
+    </component>
+  </settings>
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="{{arch}}" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideLocalAccountScreen>true</HideLocalAccountScreen>
+        <ProtectYourPC>3</ProtectYourPC>
+      </OOBE>
+      <UserAccounts>
+        <LocalAccounts>
+          <LocalAccount wcm:action="add"><Name>` + SetupAccountName + `</Name><Description>` + SetupAccountDescription + `</Description><Group>Administrators</Group><Password><Value>{{password}}</Value><PlainText>true</PlainText></Password></LocalAccount>
+        </LocalAccounts>
+      </UserAccounts>
+    </component>
+  </settings>
+</unattend>
+`
+
+// resetScript runs in specialize and makes the next boot install fleetd. Only "sc create" has worked there: the Task Scheduler
+// service doesn't start in time. The service isn't a real one, so SCM reports a failed start, but it has started the installer every
+// time.
+const resetScript = `$ErrorActionPreference = 'Continue'
+"$((Get-Date).ToUniversalTime().ToString('o')) zt-reset"
+$out = sc.exe create ZTInstall binPath= "cmd /c start powershell.exe -NoProfile -ExecutionPolicy Bypass -File ` + resetDir + `\` + resetInstallerName + `" start= auto obj= LocalSystem 2>&1
+"sc create exit $LASTEXITCODE $out"
+`
+
+// resetInstaller runs at each boot after a reset, as SYSTEM, until it installs fleetd from the MSI fleetd kept. An install after
+// Windows setup ended still runs zero-touch (see ResetPending).
+const resetInstaller = `$log = 'C:\Windows\Temp\zt-install.log'
+function L($m) { ((Get-Date).ToUniversalTime().ToString('o') + ' ' + $m) | Add-Content $log }
+L 'start'
+$code = -1
+for ($i = 1; $i -le 10; $i++) {
+  try {
+    $p = Start-Process msiexec.exe -ArgumentList '/i', '` + resetDir + `\` + resetMSIName + `', '/qn', '/norestart', '/l*v!', 'C:\Windows\Temp\zt-msi.log' -Wait -PassThru
+    $code = $p.ExitCode
+  } catch { L "msiexec error $_" }
+  L "msiexec exit $code"
+  # 1618: another install is running, for example the package Fleet's Reset reapplies.
+  if ($code -ne 1618) { break }
+  Start-Sleep 30
+}
+# 1638: another version of fleetd is installed already.
+if ($code -eq 0 -or $code -eq 3010 -or $code -eq 1638) {
+  sc.exe delete ZTInstall 2>&1 | Out-Null
+  L 'installed'
+} else {
+  L 'will retry at the next boot'
+}
+`

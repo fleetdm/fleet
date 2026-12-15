@@ -39,7 +39,7 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
     Language="1033"
     Version="{{.Version}}"
     Manufacturer="` + constant.AgentPublisher + `"
-    UpgradeCode="B681CB20-107E-428A-9B14-2D3C1AFED244" >
+    UpgradeCode="` + constant.WindowsMSIUpgradeCode + `" >
 
     <Package
       Keywords='Fleet osquery'
@@ -654,6 +654,20 @@ function Force-Remove-Orbit {
       }
       catch {
         Write-Host "Couldn't remove the zero-touch sign-in account: $_"
+      }
+    }
+
+    #Remove the files fleetd keeps so a reset runs zero-touch again, the answer file first: without fleetd's MSI next to it a reset
+    #would leave nobody able to sign in. An answer file fleetd didn't write is left alone.
+    $resetAnswer = "C:\Recovery\AutoApply\unattend.xml"
+    if ((Test-Path -LiteralPath $resetAnswer) -and (Select-String -LiteralPath $resetAnswer -SimpleMatch -Quiet -Pattern '` + constant.WindowsZeroTouchResetMarker + `')) {
+      Remove-Item -LiteralPath $resetAnswer -Force -ErrorAction "SilentlyContinue"
+    }
+    if (-not (Test-Path -LiteralPath $resetAnswer)) {
+      $resetFiles = @("zt-reset.ps1", "zt-install.ps1", "zt-fleetd.msi",
+        "unattend.xml.tmp", "zt-reset.ps1.tmp", "zt-install.ps1.tmp", "zt-fleetd.msi.tmp")
+      foreach ($name in $resetFiles) {
+        Remove-Item -LiteralPath ("C:\Recovery\AutoApply\" + $name) -Force -ErrorAction "SilentlyContinue"
       }
     }
 

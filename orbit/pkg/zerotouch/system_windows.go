@@ -4,16 +4,19 @@
 package zerotouch
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"debug/pe"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -58,6 +61,9 @@ type WindowsSystem struct {
 	PrewarmURL string
 }
 
+// profilesLogged is per process: fleetd's start decides and runs with separate WindowsSystem values.
+var profilesLogged atomic.Bool
+
 var _ System = (*WindowsSystem)(nil)
 
 // webView2ClientKey is the WebView2 runtime's EdgeUpdate registration (Microsoft's documented way to detect it).
@@ -88,6 +94,25 @@ func (s *WindowsSystem) RunsEmulated() (bool, error) {
 		return false, fmt.Errorf("IsWow64Process2: %w", err)
 	}
 	return nativeMachine == pe.IMAGE_FILE_MACHINE_ARM64, nil
+}
+
+func (s *WindowsSystem) KeptUser() (bool, error) {
+	return keptUser(!profilesLogged.Swap(true))
+}
+
+func (s *WindowsSystem) ResetPending() (bool, error) {
+	b, err := os.ReadFile(filepath.Join(resetDir, resetAnswerName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !bytes.Contains(b, []byte(resetMarker)) {
+		return false, err
+	}
+	exists, err := localAccountExists(SetupAccountName)
+	if err != nil || !exists {
+		return false, err
+	}
+	return isOwnAccount(SetupAccountName, SetupAccountDescription)
 }
 
 func (s *WindowsSystem) SetupInProgress() (bool, error) {
@@ -419,4 +444,61 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	return os.Rename(tmp, dst)
+}
+
+var (
+	msiDLL                      = windows.NewLazySystemDLL("msi.dll")
+	procMsiEnumRelatedProductsW = msiDLL.NewProc("MsiEnumRelatedProductsW")
+	procMsiGetProductInfoW      = msiDLL.NewProc("MsiGetProductInfoW")
+)
+
+// InstallerPackage returns the copy of fleetd's MSI that Windows Installer keeps (LocalPackage). It's the whole package, the same
+// bytes as the MSI that installed fleetd.
+func (s *WindowsSystem) InstallerPackage() (string, error) {
+	upgradeCode, err := windows.UTF16PtrFromString("{" + constant.WindowsMSIUpgradeCode + "}")
+	if err != nil {
+		return "", err
+	}
+	var product [39]uint16
+	if rc, _, _ := procMsiEnumRelatedProductsW.Call(uintptr(unsafe.Pointer(upgradeCode)), 0, 0,
+		uintptr(unsafe.Pointer(&product[0]))); rc != 0 {
+		return "", fmt.Errorf("find fleetd's product: %w", windows.Errno(rc))
+	}
+	attr, err := windows.UTF16PtrFromString("LocalPackage")
+	if err != nil {
+		return "", err
+	}
+	size := uint32(windows.MAX_PATH)
+	for range 2 {
+		buf := make([]uint16, size+1)
+		n := size + 1
+		rc, _, _ := procMsiGetProductInfoW.Call(uintptr(unsafe.Pointer(&product[0])), uintptr(unsafe.Pointer(attr)),
+			uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)))
+		switch windows.Errno(rc) {
+		case 0:
+			path := windows.UTF16ToString(buf[:n])
+			if path == "" {
+				return "", errors.New("windows installer keeps no copy of fleetd's MSI")
+			}
+			return path, nil
+		case windows.ERROR_MORE_DATA:
+			size = n
+		default:
+			return "", fmt.Errorf("read fleetd's installer package: %w", windows.Errno(rc))
+		}
+	}
+	return "", errors.New("read fleetd's installer package: path kept growing")
+}
+
+func (s *WindowsSystem) ProtectDir(dir string) error {
+	sd, err := windows.SecurityDescriptorFromString("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	if err != nil {
+		return err
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return err
+	}
+	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 }

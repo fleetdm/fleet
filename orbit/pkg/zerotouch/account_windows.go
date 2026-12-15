@@ -26,6 +26,8 @@ var (
 	procLsaOpenPolicy           = modadvapi32.NewProc("LsaOpenPolicy")
 	procLsaAddAccountRights     = modadvapi32.NewProc("LsaAddAccountRights")
 	procLsaClose                = modadvapi32.NewProc("LsaClose")
+	procLsaQueryInformation     = modadvapi32.NewProc("LsaQueryInformationPolicy")
+	procLsaFreeMemory           = modadvapi32.NewProc("LsaFreeMemory")
 	procNetUserAdd              = modnetapi32.NewProc("NetUserAdd")
 	procNetUserSetInfo          = modnetapi32.NewProc("NetUserSetInfo")
 	procNetUserDel              = modnetapi32.NewProc("NetUserDel")
@@ -113,6 +115,80 @@ func setPassword(name, password string) error {
 		return fmt.Errorf("NetUserSetInfo(1003): %d", r)
 	}
 	return nil
+}
+
+// machineSID returns the SID of the device's local accounts' domain, from the LSA.
+func machineSID() (string, error) {
+	var attrs [48]byte // LSA_OBJECT_ATTRIBUTES, zeroed except its length
+	*(*uint32)(unsafe.Pointer(&attrs[0])) = uint32(len(attrs))
+	var policy uintptr
+	const policyViewLocalInformation = 0x1
+	st, _, _ := procLsaOpenPolicy.Call(0, uintptr(unsafe.Pointer(&attrs)), policyViewLocalInformation, uintptr(unsafe.Pointer(&policy)))
+	if st != 0 {
+		return "", fmt.Errorf("LsaOpenPolicy: 0x%x", st)
+	}
+	defer procLsaClose.Call(policy) //nolint:errcheck
+	const policyAccountDomainInformation = 5
+	var info *struct {
+		name lsaUnicodeString
+		sid  *windows.SID
+	}
+	if st, _, _ := procLsaQueryInformation.Call(policy, policyAccountDomainInformation, uintptr(unsafe.Pointer(&info))); st != 0 {
+		return "", fmt.Errorf("LsaQueryInformationPolicy: 0x%x", st)
+	}
+	defer procLsaFreeMemory.Call(uintptr(unsafe.Pointer(info))) //nolint:errcheck
+	if info == nil || info.sid == nil {
+		return "", errors.New("no account domain SID")
+	}
+	return info.sid.String(), nil
+}
+
+// keptUser reports whether a profile on the device belongs to an account someone can sign in with (see keptProfile). With
+// logAll it logs each profile's verdict.
+func keptUser(logAll bool) (bool, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList`,
+		registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return false, fmt.Errorf("open the profile list: %w", err)
+	}
+	defer k.Close()
+	sids, err := k.ReadSubKeyNames(-1)
+	if err != nil {
+		return false, fmt.Errorf("read the profile list: %w", err)
+	}
+	machine, err := machineSID()
+	if err != nil {
+		return false, fmt.Errorf("get the machine SID: %w", err)
+	}
+	found := false
+	for _, sid := range sids {
+		kept, err := keptProfile(sid, machine, localAccountBySID)
+		if err != nil {
+			return false, err
+		}
+		if logAll || kept {
+			log.Info().Str("sid", sid).Str("machine_sid", machine).Bool("kept", kept).Msg("windows zero-touch: user profile")
+		}
+		found = found || kept
+	}
+	return found, nil
+}
+
+// localAccountBySID returns a local account's name, "" if it's gone, and whether it's enabled.
+func localAccountBySID(s string) (string, bool, error) {
+	sid, err := windows.StringToSid(s)
+	if err != nil {
+		return "", false, fmt.Errorf("parse %s: %w", s, err)
+	}
+	name, _, _, err := sid.LookupAccount("")
+	if errors.Is(err, windows.ERROR_NONE_MAPPED) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("look up %s: %w", s, err)
+	}
+	enabled, err := localAccountEnabled(name)
+	return name, enabled, err
 }
 
 // localAccountEnabled reports whether a local account exists and is enabled.

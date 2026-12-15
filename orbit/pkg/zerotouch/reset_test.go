@@ -1,0 +1,214 @@
+package zerotouch
+
+import (
+	"encoding/xml"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+var resetPasswordRegexp = regexp.MustCompile(`<Value>([A-Za-z0-9+/=-]+)</Value>`)
+
+func TestResetAnswerFile(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			b, err := resetAnswerFile(arch, "c2VjcmV0+/=aA1-")
+			require.NoError(t, err)
+			s := string(b)
+			require.Contains(t, s, resetMarker)
+			require.NotContains(t, s, "{{")
+			require.Equal(t, 2, strings.Count(s, `processorArchitecture="`+arch+`"`))
+			// fleetd finds and retires the setup account by its name and description.
+			require.Contains(t, s, "<Name>"+SetupAccountName+"</Name><Description>"+SetupAccountDescription+"</Description>"+
+				"<Group>Administrators</Group><Password><Value>c2VjcmV0+/=aA1-</Value>")
+
+			var doc struct {
+				Settings []struct {
+					Pass       string `xml:"pass,attr"`
+					Components []struct {
+						Commands []struct {
+							Order int    `xml:"Order"`
+							Path  string `xml:"Path"`
+						} `xml:"RunSynchronous>RunSynchronousCommand"`
+					} `xml:"component"`
+				} `xml:"settings"`
+			}
+			require.NoError(t, xml.Unmarshal(b, &doc))
+			require.Len(t, doc.Settings, 2)
+			require.Equal(t, "specialize", doc.Settings[0].Pass)
+			require.Equal(t, "oobeSystem", doc.Settings[1].Pass)
+			commands := doc.Settings[0].Components[0].Commands
+			require.Len(t, commands, 4)
+			for i, c := range commands {
+				require.Equal(t, i+1, c.Order)
+				// Windows checks the decoded command, and a longer one makes the reset fail for good.
+				require.LessOrEqual(t, len(c.Path), maxRunSynchronousPath, c.Path)
+			}
+			require.Contains(t, commands[3].Path, resetDir+`\`+resetScriptName)
+		})
+	}
+
+	_, err := resetAnswerFile("386", "c2VjcmV0aA1-")
+	require.Error(t, err)
+	_, err = resetAnswerFile("amd64", "a</Value><x>")
+	require.Error(t, err, "not escaped, so only base64 goes in")
+}
+
+func TestResetScripts(t *testing.T) {
+	require.Contains(t, resetScript, resetDir+`\`+resetInstallerName)
+	require.Contains(t, resetInstaller, resetDir+`\`+resetMSIName)
+	// Only "sc create" starts the installer in specialize. The installer keeps retrying, and keeps the answer file, whose password
+	// is the way in if fleetd never comes back.
+	require.NotContains(t, resetScript, "schtasks")
+	require.Contains(t, resetInstaller, "$code -eq 0 -or $code -eq 3010")
+	require.NotContains(t, resetInstaller, resetAnswerName)
+	// They go in the answer file unescaped.
+	require.NotContains(t, SetupAccountName+SetupAccountDescription, "<")
+	require.NotContains(t, SetupAccountName+SetupAccountDescription, "&")
+}
+
+type fakeResetSystem struct {
+	emulated    bool
+	emulatedErr error
+	msi         string
+	msiErr      error
+	protected   []string
+}
+
+func (s *fakeResetSystem) RunsEmulated() (bool, error)       { return s.emulated, s.emulatedErr }
+func (s *fakeResetSystem) InstallerPackage() (string, error) { return s.msi, s.msiErr }
+func (s *fakeResetSystem) ProtectDir(dir string) error {
+	s.protected = append(s.protected, dir)
+	return nil
+}
+
+func TestArmReset(t *testing.T) {
+	newMSI := func(t *testing.T) string {
+		msi := filepath.Join(t.TempDir(), "2c33.msi")
+		require.NoError(t, os.WriteFile(msi, []byte("msi v1"), 0o600))
+		return msi
+	}
+	msi := newMSI(t)
+	armedWith := func(t *testing.T, got map[string]string, msiContent string) string {
+		m := resetPasswordRegexp.FindStringSubmatch(got[resetAnswerName])
+		require.NotNil(t, m)
+		answerFile, err := resetAnswerFile(runtime.GOARCH, m[1])
+		require.NoError(t, err)
+		require.Equal(t, map[string]string{
+			resetAnswerName:    string(answerFile),
+			resetScriptName:    resetScript,
+			resetInstallerName: resetInstaller,
+			resetMSIName:       msiContent,
+		}, got)
+		return m[1]
+	}
+	files := func(dir string) map[string]string {
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return map[string]string{}
+		}
+		require.NoError(t, err)
+		got := map[string]string{}
+		for _, e := range entries {
+			b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+			require.NoError(t, err)
+			got[e.Name()] = string(b)
+		}
+		return got
+	}
+
+	t.Run("arms then follows a new MSI then disarms", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "AutoApply")
+		sys := &fakeResetSystem{msi: msi}
+		require.NoError(t, armResetIn(dir, true, sys))
+		password := armedWith(t, files(dir), "msi v1")
+		require.Equal(t, []string{dir}, sys.protected)
+
+		// IT deployed a newer zero-touch MSI. Each start writes a new password.
+		require.NoError(t, os.WriteFile(msi, []byte("msi v2"), 0o600))
+		require.NoError(t, armResetIn(dir, true, sys))
+		require.NotEqual(t, password, armedWith(t, files(dir), "msi v2"))
+
+		// Each device gets its own password.
+		other := filepath.Join(t.TempDir(), "AutoApply")
+		require.NoError(t, armResetIn(other, true, sys))
+		require.NotEqual(t, password, armedWith(t, files(other), "msi v2"))
+
+		// A regular fleetd installed over it.
+		require.NoError(t, armResetIn(dir, false, sys))
+		require.Empty(t, files(dir))
+	})
+
+	t.Run("never leaves the answer file without the MSI", func(t *testing.T) {
+		for name, sys := range map[string]*fakeResetSystem{
+			"no installer package":   {msiErr: errors.New("product not found")},
+			"installer package gone": {msi: filepath.Join(t.TempDir(), "missing.msi")},
+		} {
+			t.Run(name, func(t *testing.T) {
+				msi := newMSI(t)
+				dir := filepath.Join(t.TempDir(), "AutoApply")
+				require.Error(t, armResetIn(dir, true, sys))
+				require.Empty(t, files(dir))
+
+				// Files from an earlier start are whole, so they stay, with a new password.
+				require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi}))
+				password := armedWith(t, files(dir), "msi v1")
+				require.Error(t, armResetIn(dir, true, sys))
+				require.NotEqual(t, password, armedWith(t, files(dir), "msi v1"))
+			})
+		}
+	})
+
+	t.Run("x64 package on Arm", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "AutoApply")
+		require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi}))
+		require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi, emulated: true}))
+		require.Empty(t, files(dir))
+	})
+
+	t.Run("processor check failed", func(t *testing.T) {
+		// As in Decide, which goes on with zero-touch.
+		msi := newMSI(t)
+		dir := filepath.Join(t.TempDir(), "AutoApply")
+		require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi, emulatedErr: errors.New("no api")}))
+		armedWith(t, files(dir), "msi v1")
+	})
+
+	t.Run("keeps the MSI while the answer file can't be read", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "AutoApply")
+		require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi}))
+		answer := filepath.Join(dir, resetAnswerName)
+		require.NoError(t, os.Remove(answer))
+		require.NoError(t, os.Mkdir(answer, 0o700))
+		require.Error(t, armResetIn(dir, false, &fakeResetSystem{msi: msi}))
+		require.Error(t, disarmReset(dir))
+		require.FileExists(t, filepath.Join(dir, resetMSIName))
+	})
+
+	t.Run("disarming removes unfinished writes", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "AutoApply")
+		require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi}))
+		for _, name := range []string{resetAnswerName, resetMSIName} {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, name+".tmp"), nil, 0o600))
+		}
+		require.NoError(t, armResetIn(dir, false, &fakeResetSystem{msi: msi}))
+		require.Empty(t, files(dir))
+	})
+
+	t.Run("leaves an answer file it didn't write alone", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "AutoApply")
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, resetAnswerName), []byte("<unattend/>"), 0o600))
+		for _, requested := range []bool{true, false} {
+			require.NoError(t, armResetIn(dir, requested, &fakeResetSystem{msi: msi}))
+			require.Equal(t, map[string]string{resetAnswerName: "<unattend/>"}, files(dir))
+		}
+	})
+}
