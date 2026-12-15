@@ -78,13 +78,17 @@ export type PortMove = {
 
 /// Resolves each port claimed more than once: the first claim keeps it, and
 /// each later one moves to its server's default port for that field, or the
-/// next number up that no server is configured with.
-export function portConflictFixes(servers: ServerProfile[]): PortMove[] {
+/// next number up that no server is configured with. Servers in `fixed`
+/// (reserved by an agent, so saving restores their ports) claim first and
+/// never move.
+export function portConflictFixes(servers: ServerProfile[], fixed: ReadonlySet<string> = new Set()): PortMove[] {
   const taken = new Set<number>();
   for (const s of servers) for (const f of PORT_FIELDS) taken.add(s.ports[f.key]);
   const claimed = new Set<number>();
+  for (const s of servers) if (fixed.has(s.id)) for (const f of PORT_FIELDS) claimed.add(s.ports[f.key]);
   const moves: PortMove[] = [];
   servers.forEach((s, i) => {
+    if (fixed.has(s.id)) return;
     for (const { key } of PORT_FIELDS) {
       const port = s.ports[key];
       if (!claimed.has(port)) {

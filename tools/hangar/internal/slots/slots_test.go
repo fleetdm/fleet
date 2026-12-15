@@ -445,6 +445,9 @@ func TestPrepareDBCheckpoint(t *testing.T) {
 		if got := h.r.Calls(); !slices.Equal(got, []string{"start s2:fleet-prepare-db"}) {
 			t.Fatalf("calls = %v", got)
 		}
+		if got := h.r.args["s2:fleet-prepare-db"].Env; !slices.Equal(got, ServeEnv(h.s.Slot)) || len(got) == 0 {
+			t.Fatalf("prepare-db env = %v, want serve's", got)
+		}
 	})
 	t.Run("checkpoint failure aborts", func(t *testing.T) {
 		h := newHarness(t)

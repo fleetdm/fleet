@@ -227,7 +227,8 @@ func (s *Sequencer) prepareDB(ctx context.Context) (Result, error) {
 		res.BackupPath = path
 	}
 	return res, s.step(ctx, ProcID(s.Slot.ID, "fleet-prepare-db"), processes.StartArgs{
-		Label: "fleet prepare db --dev", Program: "./build/fleet", Args: PrepareDBArgs(s.Slot),
+		// Same env as serve, so migrations use the same server private key.
+		Label: "fleet prepare db --dev", Program: "./build/fleet", Args: PrepareDBArgs(s.Slot), Env: ServeEnv(s.Slot),
 	})
 }
 

@@ -219,6 +219,22 @@ func TestStopIsGracefulDone(t *testing.T) {
 	}
 }
 
+func TestStartRightAfterKilledStop(t *testing.T) {
+	m := New(t.TempDir(), t.TempDir(), &recorder{})
+	ready := filepath.Join(t.TempDir(), "ready")
+	if err := m.Start("s", StartArgs{Program: "sh", Args: []string{"-c", `trap '' TERM; touch "$1"; exec sleep 30`, "sh", ready}}); err != nil {
+		t.Fatal(err)
+	}
+	waitForFile(t, ready)
+	if err := m.Stop("s"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Start("s", StartArgs{Program: "sleep", Args: []string{"30"}}); err != nil {
+		t.Fatalf("start after a stop that needed SIGKILL: %v", err)
+	}
+	_ = m.Stop("s")
+}
+
 func TestStopReturnsPromptlyOnFastExit(t *testing.T) {
 	m := New(t.TempDir(), t.TempDir(), &recorder{})
 	if err := m.Start("s", StartArgs{Program: "sleep", Args: []string{"60"}}); err != nil {

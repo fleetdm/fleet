@@ -182,7 +182,7 @@ func main() {
 			return false
 		},
 	})
-	emitter.app = app
+	emitter.app.Store(app)
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:   mainWindowName,

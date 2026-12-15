@@ -32,6 +32,12 @@ test("applying the fixes leaves every port distinct", () => {
   assert.equal(servers[1].ports.apns_mock, 8080);
 });
 
+test("a reserved server keeps its port and the other one moves", () => {
+  const servers = [server("s1", { server: 8090 }), server("s2", {}, 1)];
+  assert.deepEqual(portConflictFixes(servers), [{ serverId: "s2", field: "server", to: 8091 }]);
+  assert.deepEqual(portConflictFixes(servers, new Set(["s2"])), [{ serverId: "s1", field: "server", to: 8080 }]);
+});
+
 test("no conflicts, no moves", () => {
   assert.deepEqual(portConflictFixes([server("s1", {}), server("s2", {}, 1)]), []);
 });

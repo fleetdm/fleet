@@ -484,7 +484,7 @@ func (m *Manager) signalStop(id, owner string, bypass bool) error {
 
 	if inv != nil {
 		m.emitState(id, "stopping", nil, nil)
-		m.terminate(inv, compose)
+		m.terminate(inv)
 	}
 	if compose {
 		defer endOp()
@@ -497,17 +497,16 @@ func (m *Manager) signalStop(id, owner string, bypass bool) error {
 }
 
 // terminate SIGTERMs inv's group and SIGKILLs it if inv hasn't finalized
-// within 800ms. With waitDone it also waits for the finalizer, which kills
-// what's left of a stopped group.
-func (m *Manager) terminate(inv *invocation, waitDone bool) {
+// within 800ms, then waits for the finalizer, which kills what's left of a
+// stopped group. Until it runs, inv is still live, so a start of the same id
+// would fail.
+func (m *Manager) terminate(inv *invocation) {
 	m.signal(inv, syscall.SIGTERM)
 	select {
 	case <-inv.done:
+		return
 	case <-time.After(800 * time.Millisecond):
 		m.signal(inv, syscall.SIGKILL)
-	}
-	if !waitDone {
-		return
 	}
 	select {
 	case <-inv.done:

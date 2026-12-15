@@ -540,8 +540,10 @@ function ServersSection({
     commit({ ...settings, servers, active_server_id });
   }
 
+  const slotUsage = useSlotUsage();
   const conflicts = portConflicts(settings.servers);
-  const fixes = portConflictFixes(settings.servers);
+  const reserved = new Set(Object.keys(slotUsage).filter((id) => slotUsage[id]?.reserved_by));
+  const fixes = portConflictFixes(settings.servers, reserved);
   const describeMove = (m: (typeof fixes)[number]) =>
     `${settings.servers.find((s) => s.id === m.serverId)?.name} ${PORT_FIELDS.find((f) => f.key === m.field)?.label} → ${m.to}`;
   const primaryRepo = settings.servers[0]?.worktree_path ?? null;
@@ -562,13 +564,13 @@ function ServersSection({
         <WarningBanner
           action={{
             label: fixes.length === 1 ? `Use ${fixes[0].to}` : "Use suggested ports",
-            disabled: false,
+            disabled: fixes.length === 0,
             onClick: () => commit(applyPortMoves(settings, fixes)),
           }}
         >
           ⚠ Port conflict: {Array.from(conflicts.entries()).map(([port, who]) => `${port} (${who.join(" + ")})`).join("; ")}.
           Give each server a distinct port or the second stack will fail to bind.
-          Suggested: {fixes.map(describeMove).join(", ")}.
+          {fixes.length > 0 && <> Suggested: {fixes.map(describeMove).join(", ")}.</>}
         </WarningBanner>
       )}
 
