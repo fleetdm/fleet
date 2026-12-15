@@ -37,7 +37,8 @@ interface ICategoryOption {
 interface ICategoriesSelector {
   onSelectCategory: ({ name, value }: { name: string; value: boolean }) => void;
   selectedCategories: string[];
-  onClickPreviewEndUserExperience: () => void;
+  /** When omitted, the preview button isn't shown. */
+  onClickPreviewEndUserExperience?: () => void;
   /** When provided, categories are fetched from the self-service categories API
    * for this fleet. When undefined, the hardcoded list is used. */
   teamId?: number;
@@ -53,14 +54,14 @@ interface ICategoriesSelector {
 
 export const AndroidOptionsDescription = () => (
   <p>
-    Currently, Android apps can only be added as self-service and the end user
-    can install them from the <strong>Play Store</strong> in their work profile.
-    Additionally, you can install it when hosts enroll on the{" "}
+    Currently, Android apps are always available in self-service (Google Play
+    Store) in their work profile. You can automatically install it when hosts
+    enroll via{" "}
     <CustomLink
       url={paths.CONTROLS_INSTALL_SOFTWARE("android")}
-      text="Setup experience"
-    />{" "}
-    page.
+      text="setup experience"
+    />
+    .
   </p>
 );
 
@@ -129,9 +130,10 @@ export const CategoriesSelector = ({
       return (
         <div className={`${baseClass}__categories-empty`}>
           <CustomLink
-            url={getPathWithQueryParams(paths.SOFTWARE_LIBRARY_CATEGORIES, {
-              fleet_id: teamId,
-            })}
+            url={getPathWithQueryParams(
+              paths.SOFTWARE_LIBRARY_SETTINGS_CATEGORIES,
+              { fleet_id: teamId }
+            )}
             text="Add category"
           />
           <span>to assign software to it.</span>
@@ -165,14 +167,16 @@ export const CategoriesSelector = ({
       label={
         <div className={`${baseClass}__categories-header`}>
           <span>{label}</span>
-          <Button
-            variant="subdued"
-            size="small"
-            onClick={onClickPreviewEndUserExperience}
-            className={`${baseClass}__preview-button`}
-          >
-            {previewButtonLabel}
-          </Button>
+          {onClickPreviewEndUserExperience && (
+            <Button
+              variant="subdued"
+              size="small"
+              onClick={onClickPreviewEndUserExperience}
+              className={`${baseClass}__preview-button`}
+            >
+              {previewButtonLabel}
+            </Button>
+          )}
         </div>
       }
     >

@@ -9,10 +9,12 @@ import { notify } from "components/ToastNotification";
 import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import { ILabelSummary } from "interfaces/label";
-import { IAppStoreApp } from "interfaces/software";
+import { isIPadOrIPhone } from "interfaces/platform";
+import { IAppStoreAppVersion } from "interfaces/software";
 import CategoriesEndUserExperienceModal from "pages/SoftwarePage/components/modals/CategoriesEndUserExperienceModal";
 import {
   buildLabelsForPayload,
+  routeConfigurationError,
   routeVersionNameError,
 } from "pages/SoftwarePage/helpers";
 import labelsAPI, { getCustomLabels } from "services/entities/labels";
@@ -30,9 +32,11 @@ const baseClass = "add-version-modal";
 
 interface IAddVersionModalProps {
   teamId: number;
-  /** The title's back-compat `app_store_app` envelope. The new version
-   * inherits `app_store_id` and `platform` from this. */
-  appStore: IAppStoreApp;
+  /** The title's first `app_store_apps` entry. The new version inherits
+   * `app_store_id`, `platform`, and `vpp_token` from this. */
+  appStore: IAppStoreAppVersion;
+  /** Title name / display name, shown in form microcopy. */
+  titleDisplayName: string;
   /** Existing version names on this title, used for client-side uniqueness
    * validation before the request hits the backend. */
   existingVersionNames: string[];
@@ -55,6 +59,7 @@ interface IAddVersionModalProps {
 const AddVersionModal = ({
   teamId,
   appStore,
+  titleDisplayName,
   existingVersionNames,
   defaultTargetCustom = false,
   defaultAutoUpdate,
@@ -89,6 +94,7 @@ const AddVersionModal = ({
     getTextFieldProps,
     commitFields,
     getError,
+    setFieldError,
     handleSubmit,
     isSubmitting,
   } = useFormValidation<IVersionFormData>({
@@ -161,11 +167,20 @@ const AddVersionModal = ({
       });
       onSuccess();
     } catch (e) {
-      routeVersionNameError(
-        e,
-        setServerErrors,
-        "Couldn't add. Please try again."
-      );
+      if (
+        !routeConfigurationError(
+          e,
+          "Couldn't add.",
+          isIPadOrIPhone(appStore.platform),
+          (msg) => setFieldError("configuration", msg, { fromServer: true })
+        )
+      ) {
+        routeVersionNameError(
+          e,
+          setServerErrors,
+          "Couldn't add. Please try again."
+        );
+      }
     }
   };
 
@@ -192,7 +207,7 @@ const AddVersionModal = ({
               commitFields={commitFields}
               getError={getError}
               platform={appStore.platform}
-              appDisplayName={appStore.display_name || appStore.name}
+              appDisplayName={titleDisplayName}
               labels={labels ?? []}
               teamId={teamId}
               onClickPreviewEndUserExperience={() =>

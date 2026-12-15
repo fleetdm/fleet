@@ -48,6 +48,10 @@ const platformSubNav: IPlatformSubNav[] = [
     type: "ios-ipados",
   },
   {
+    name: "tvOS",
+    type: "tvos",
+  },
+  {
     name: "Android",
     type: "android",
   },
@@ -222,12 +226,10 @@ const PlatformWrapper = ({
 
   const renderInstallerString = (packageType: string) => {
     return packageType === "advanced"
-      ? `fleetctl package --type=YOUR_TYPE --fleet-url=${config?.server_settings.server_url} --enroll-secret=${enrollSecret} --fleet-certificate=PATH_TO_YOUR_CERTIFICATE/fleet.pem`
-      : `fleetctl package --type=${packageType} ${
-          config && !config.server_settings.scripts_disabled
-            ? "--enable-scripts "
-            : ""
-        }${hostType === "workstation" ? "--fleet-desktop " : ""}--fleet-url=${
+      ? `fleetctl package --type=YOUR_TYPE --enable-scripts --fleet-url=${config?.server_settings.server_url} --enroll-secret=${enrollSecret} --fleet-certificate=PATH_TO_YOUR_CERTIFICATE/fleet.pem`
+      : `fleetctl package --type=${packageType} --enable-scripts ${
+          hostType === "workstation" ? "--fleet-desktop " : ""
+        }--fleet-url=${
           config?.server_settings.server_url
         } --enroll-secret=${enrollSecret}`;
   };
@@ -348,8 +350,19 @@ const PlatformWrapper = ({
       );
     }
 
+    if (packageType === "tvos") {
+      return <p>Only tvOS hosts in Apple Business can enroll.</p>;
+    }
+
     if (packageType === "android") {
-      return <AndroidPanel enrollSecret={enrollSecret} />;
+      return (
+        <AndroidPanel
+          enrollSecret={enrollSecret}
+          isZeroTouchOnly={
+            config?.mdm.only_allow_android_zero_touch_enrollment || false
+          }
+        />
+      );
     }
 
     if (packageType === "pkg") {
@@ -486,7 +499,7 @@ const PlatformWrapper = ({
               id="workstation-host"
               checked={hostType === "workstation"}
               value="workstation"
-              name="host-typ"
+              name="host-type"
               onChange={() => setHostType("workstation")}
             />
             <Radio

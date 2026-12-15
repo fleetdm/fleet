@@ -2,15 +2,37 @@
 
 ![Windows MDM setup](../website/assets/images/articles/windows-mdm-fleet-1600x900@2x.png)
 
+To set up zero-touch enrollment on Windows, we recommend an OEM service like Dell ReadyImage or Lenovo RTP, described [below](#zero-touch-enrollment-with-an-oem-service).
+
 To control OS settings, updates, and more on Windows hosts, follow the manual enrollment instructions.
 
-To use automatic enrollment (aka zero-touch) features on Windows, follow the instructions to connect Fleet to Microsoft Entra ID. You can further customize zero-touch with Windows Autopilot.
+If you'd rather enroll hosts through Microsoft Entra ID, follow the instructions to connect Fleet to Microsoft Entra ID. You can further customize that with Windows Autopilot.
 
 To migrate Windows hosts from your current MDM solution to Fleet, follow the [Automatic Windows MDM migration](#automatic-windows-mdm-migration) instructions.
 
 > Fleet supports two ways to enroll Windows hosts: installing Fleet's agent (fleetd), and enrolling through Microsoft Entra ID. End users authenticate through Entra during enrollment, so you can use a third-party identity provider (IdP) if it's federated with Entra. Enrolling against an IdP that isn't federated with Entra isn't currently supported.
 
+## Zero-touch enrollment with an OEM service
+
+You don't need Windows Autopilot, Microsoft Entra ID P1, or Intune to manage Windows hosts with Fleet. We recommend using a service like Dell ReadyImage, Lenovo RTP, or the equivalent from your hardware provider. This works at any scale. It works best for customers with at least 500 PCs, since you can get a better deal from your hardware provider. Fleet is designed to make this easy:
+
+1. [Turn on Windows MDM](#turn-on-windows-mdm) in Fleet.
+
+2. Forward the order email from Fleet to your hardware provider, such as Dell, Lenovo, or HP.
+
+3. The provider installs Fleet's agent (fleetd) on your new PCs before they ship. The enroll secret in the agent's package sets the fleet that new hosts join.
+
+4. When an end user turns on a new PC and it comes online, it enrolls in Fleet. Windows turns MDM on after the end user signs in. See [Manual enrollment](#manual-enrollment) for details.
+
+Fleet's agent (fleetd) enrolls the device into Fleet MDM directly, so you don't connect Fleet to Entra or join hosts to Entra ID. Learn more on the [Windows page](https://fleetdm.com/windows), or see [Autopilot without Autopilot](https://fleetdm.com/articles/autopilot-without-autopilot).
+
+You only need Microsoft Entra ID P1 if you choose Entra automatic enrollment or Autopilot. In that case, each end user needs a P1 license. See [Microsoft licenses you need](#microsoft-licenses-you-need).
+
+For Fleet customers moving from Intune with more than 500 devices who have negotiated a discounted price for these OEM services, Fleet will cover that one-time cost for new PCs during the term of the Fleet Premium subscription.
+
 ## Turn on Windows MDM
+
+> Fleet Cloud customers don't need to complete the steps below. Fleet manages the certificate and key for you. Just turn on Windows MDM in **Integrations** > **MDM**.
 
 ### Step 1: Generate your certificate and key
 
@@ -37,9 +59,9 @@ Restart the Fleet server.
 
 ### Step 3: Turn on Windows MDM
 
-1. Navigate to **Organization settings > Integrations > MDM** page.
+1. Navigate to **Settings > Integrations > MDM** page.
 
-2. Next to **Turn on Windows MDM** select **Turn on** to navigate to the **Manage Windows MDM** page.
+2. Next to **Turn on Windows MDM** select **Turn on** to navigate to the **Windows MDM** page.
 
 3. Toggle Windows MDM on. The best practice is to leave **Turn on MDM programmatically** enabled. If you want end users to have to take action to turn MDM on, disable it.
 
@@ -49,6 +71,8 @@ With Windows MDM turned on, enroll a Windows host to Fleet by installing [Fleet'
 
 Windows MDM turns on after an end user signs in to the host. Windows completes MDM enrollment in the context of a signed-in user, so a host with no interactive user session (for example, a freshly imaged, kiosk, or shared device waiting at the lock screen) reports MDM as "Off", and any pending commands, configuration profiles, and disk encryption stay queued. Fleet retries enrollment automatically and finishes within about 30 seconds of the next sign-in.
 
+Windows ties the MDM enrollment to the user who is signed in when MDM turns on. That user is the only one who receives [user-scoped configuration profiles](https://fleetdm.com/guides/custom-os-settings#device-and-user-scope). If you install fleetd while signed in as an IT admin, MDM turns on for the IT admin's account. Deleting that user's account and profile removes the host from MDM, and Fleet still shows MDM as "On" for the host.
+
 > Windows [tamper protection](https://learn.microsoft.com/en-us/defender-endpoint/prevent-changes-to-security-settings-with-tamper-protection) is disabled on a host when MDM is turned on.
 
 ### Where Windows stores the MDM certificate
@@ -57,7 +81,7 @@ Fleet's MDM identity certificate isn't in `LocalMachine\My`. Windows chooses the
 
 `C:\Windows\System32\config\systemprofile\AppData\Roaming\Microsoft\SystemCertificates\My`
 
-A copy also appears in the personal store of the user who was signed in during enrollment. That copy has no private key. Both locations are expected. The private key is stored machine-wide, so removing a user profile doesn't affect MDM.
+A copy also appears in the personal store of the user who was signed in during enrollment. That copy has no private key. Both locations are expected. The private key is stored machine-wide, but the enrollment itself is tied to that user. Removing other users' profiles doesn't affect MDM. Deleting the account and profile of the user who was signed in during enrollment removes the host from MDM. Learn more in [Manual enrollment](#manual-enrollment).
 
 Hosts that enroll through Microsoft Entra ID or Autopilot use a device enrollment instead. Windows files their certificate in `LocalMachine\My`.
 
@@ -80,11 +104,15 @@ Learn how to [run scripts in Fleet](https://fleetdm.com/guides/scripts#manually-
 
 **Conflicting RMM or management agents:** Third-party RMM agents (such as N-able/SolarWinds, ConnectWise, or Kaseya) installed alongside the previous MDM solution can interfere with Fleet's MDM enrollment and may cause Windows Update to stop functioning. Check for and remove any RMM agents that are no longer needed before or after migrating to Fleet.
 
+**Disconnect button is missing:** If end users can't disconnect from the previous MDM in **Settings > Accounts > Access work or school**, the previous MDM probably blocks manual unenrollment with the [`AllowManualMDMUnenrollment`](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience#allowmanualmdmunenrollment) setting. Remove that setting in the previous MDM before you migrate. In Intune, it's **Manual unenrollment** under **General** in a device restrictions configuration profile.
+
 ## Automatic enrollment
 
 _Available in Fleet Premium_
 
-To automatically enroll Windows workstations when they’re first unboxed and set up by your end users, we will connect Fleet to Microsoft Entra ID.
+Connecting Fleet to Microsoft Entra ID is optional. The recommended way to automatically enroll Windows workstations is an [OEM service](#zero-touch-enrollment-with-an-oem-service), which doesn't use Entra. Follow the steps in this section only if you want to enroll hosts through Entra ID. Each end user needs a Microsoft Entra ID P1 license.
+
+To automatically enroll Windows workstations through Entra ID when they’re first unboxed and set up by your end users, we will connect Fleet to Microsoft Entra ID.
 
 Connecting Fleet to Entra also enables end users to manually turn on MDM via the [Settings > Access work or school workflow](https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-your-work-or-school-network-ef4d6adb-5095-4e51-829e-5457430f3973#:~:text=If%20you%27ve%20had%20your%20device%20for%20a%20while%20and%20it%27s%20already%20been%20set%20up%2C%20you%20can%20follow%20these%20steps%20to%20join%20your%20device%20to%20the%20network.). Fleet will collect the email and store it as the IdP [username](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts).
 
@@ -166,7 +194,7 @@ In Intune, select **Devices**, and under **Device onboarding**, open the **Enrol
 
 **In Fleet:**
 
-1. Navigate to **Organization settings** > **Integrations** > **MDM** under **Microsoft Entra**. Next to **Windows enrollment**, select **Connect**.
+1. Navigate to **Settings** > **Integrations** > **MDM** under **Microsoft Entra**. Next to **Windows enrollment**, select **Connect**.
 
 2. Copy the **MDM URLs** to paste into Entra later.
 
@@ -178,9 +206,11 @@ In Intune, select **Devices**, and under **Device onboarding**, open the **Enrol
 
 > To set up a new tenant, [follow the Microsoft Entra instructions](https://learn.microsoft.com/en-us/entra/fundamentals/create-new-tenant?tabs=workforce).
 
+> Entra requires a verified domain to set the **Application ID URI** in step 13. If your Fleet URL's parent domain (e.g. acme.com for fleet.acme.com) is already listed as **Verified** in **Domain names**, skip steps 5 and 6.
+
 5. At the top of the page, search "Domain names" and select **Domain names**. Select **+ Add custom domain**, type your Fleet URL (e.g. fleet.acme.com), and select **Add domain**.
 
-6. Use the information presented in Entra to create a new TXT/MX record with your domain registrar, then select **Verify**. If you're a managed-cloud customer, please reach out to Fleet to create a TXT/MX record for you.
+6. Use the information presented in Entra to create a new TXT/MX record with your domain registrar, then select **Verify**. If you're a managed-cloud customer, contact Fleet to create a TXT/MX record for you.
 
 7. At the top of the page, search for "Mobility" and select **Mobility (MDM and WIP)**.
 
@@ -226,11 +256,11 @@ In Intune, select **Devices**, and under **Device onboarding**, open the **Enrol
     }
     ```
 
-    This adds the host's Entra device ID to the access token Windows sends when it enrolls. Fleet uses it to make sure an enrollment matches the device where the end used logged in. The **Token configuration** page doesn't list `deviceid`, so add it in the manifest. Applications that use v1.0 access tokens already include `deviceid`, and adding it to the manifest doesn't change that. Without it, end users can still enroll, but Fleet can't verify which host an enrollment comes from and logs an error on each enrollment.
+    This adds the host's Entra device ID to the access token Windows sends when it enrolls. Fleet uses it to make sure an enrollment matches the device where the end user logged in. The **Token configuration** page doesn't list `deviceid`, so add it in the manifest. Applications that use v1.0 access tokens already include `deviceid`, and adding it to the manifest doesn't change that. Without it, end users can still enroll new devices, but Fleet can't verify which host an enrollment comes from. Fleet logs a warning on each enrollment, and a host has to be deleted or wiped in Fleet before it can enroll again.
 
 **Back in Fleet:**
 
-21. Navigate to **Organization settings** > **Integrations** > **MDM** under **Microsoft Entra** select **Edit** next to "Microsoft Entra tenant ID added". Under **Entra tenants**, select **Add**, paste the tenant ID you copied in step 4, and select **Add**. If you don't add the Entra Tenant ID, end users will see the "Device management could not be enabled" error, and won't be able to enroll their host.
+21. Navigate to **Settings** > **Integrations** > **MDM** under **Microsoft Entra** select **Edit** next to "Microsoft Entra tenant ID added". Under **Entra tenants**, select **Add**, paste the tenant ID you copied in step 4, and select **Add**. If you don't add the Entra Tenant ID, end users will see the "Device management could not be enabled" error, and won't be able to enroll their host.
 
 22. Under **Entra application client IDs**, select **Add**, paste the client ID you copied in step 14, and select **Add**. Microsoft Entra issues v2 access tokens whose audience is the application's client ID, so the client ID is required. If you don't add it, end users will see the "Device management could not be enabled" error, and won't be able to enroll their host.
 
@@ -263,6 +293,8 @@ If you created and licensed a test user in Step 1b, skip to step 6.
 9. On the **My device** page, below **My device** confirm that your workstation has a **Status** of "Online."
 
 ## Windows Autopilot
+
+Windows Autopilot requires Microsoft Entra ID P1. You don't need Autopilot to enroll Windows hosts. For the recommended path, see [Zero-touch enrollment with an OEM service](#zero-touch-enrollment-with-an-oem-service). For the subscriptions that qualify, see [Microsoft licenses you need](#microsoft-licenses-you-need).
 
 ### Step 1: Create an Autopilot profile
 
@@ -338,7 +370,7 @@ By default, Windows hosts enrolled via Autopilot are added to "Unassigned". You 
 
 1. Head to **Settings > Integrations > MDM > Windows MDM** and select **Edit**.
 
-2. Under **User driven enrollment**, use the **Default fleet** dropdown to select the fleet that new hosts enrolled into MDM should be assigned to.
+2. On the **Windows MDM** page, use the **Default fleet** dropdown to select the fleet that new hosts enrolled into MDM should be assigned to.
 
 > **Note:** The **Default fleet** dropdown is disabled until Fleet is connected to Microsoft Entra. Connect Entra first using the steps above.
 
@@ -346,11 +378,12 @@ By default, Windows hosts enrolled via Autopilot are added to "Unassigned". You 
 
 #### Via GitOps (YAML)
 
-Add the `windows_enrollment` key under `mdm` in your global (org) settings YAML file:
+Add the `windows_automatic_enrollment` key under `mdm` in your `default.yml` file:
 
 ```yaml
+org_settings:
   mdm:
-    windows_enrollment:
+    windows_automatic_enrollment:
       default_fleet: "💻 Workstations"
 ```
 
@@ -433,7 +466,7 @@ Fleet syncs every 5 minutes, so give it a cycle before your devices appear. To c
 
 > **Note:** Fleet matches Autopilot devices to hosts by hardware serial number. It skips any device whose serial is a factory placeholder, such as `Default string` or `To be filled by O.E.M.`. Those devices stay visible in Intune but won't appear in Fleet. Support for them is [planned](https://github.com/fleetdm/fleet/issues/51180).
 
-New pending hosts land in the fleet set as **Default fleet** in **Settings** > **Integrations** > **MDM** > **Windows MDM**. If you haven't set one, they land in **No team**. Enrolling the device doesn't move it, so a fleet you assign now survives enrollment.
+New pending hosts land in the fleet set as **Default fleet** in **Settings** > **Integrations** > **MDM** > **Windows MDM**. If you haven't set one, they land in "Unassigned". Enrolling the device doesn't move it, so a fleet you assign now survives enrollment.
 
 ## Automatic Windows MDM migration
 
@@ -451,11 +484,11 @@ Follow the [steps above](#turn-on-windows-mdm) to turn on Windows MDM in Fleet.
 
 ### Step 3: Enable automatic migration
 
-1. Head back to the **Settings > Integrations > Mobile device management (MDM)** page.
+1. Head back to the **Settings > Integrations > MDM** page.
 
-2. Next to **Windows MDM turned on (servers excluded)** select **Edit** to navigate to the **Manage Windows MDM** page.
+2. Next to **Windows MDM turned on (servers excluded)** select **Edit** to navigate to the **Windows MDM** page.
 
-3. On the **Manage Windows MDM** page, select **Automatically migrate hosts connected to another MDM solution**. Click **Save** to save the change.
+3. On the **Windows MDM** page, select **Automatically migrate hosts connected to another MDM solution**. Click **Save** to save the change.
 
 ### Step 4: Monitor your hosts as they migrate to Fleet
 
@@ -504,15 +537,37 @@ If you turn the setting off, hosts that enrolled with a one-time enroll secret c
 Windows identifies a device by its hardware ID when it enrolls. Fleet keeps one enrollment per hardware ID, and a new enrollment can replace it only if it comes from the same host:
 
 - Hosts that enroll by installing Fleet's agent are matched by the host the agent is enrolled as.
-- Hosts that enroll through Microsoft Entra are matched by their Entra device ID, which comes from the `deviceid` claim you added in [step 20](#step-2-connect-fleet-to-microsoft-entra-id). If the earlier enrollment came from Fleet's agent and the host is registered in Autopilot, Fleet uses the Entra device ID from its Autopilot registration.
+- Hosts that enroll through Microsoft Entra are matched by their Entra device ID, which comes from the `deviceid` claim you added in [step 20](#step-2-connect-fleet-to-microsoft-entra-id). An earlier enrollment from Fleet's agent, from Entra before Fleet 4.94.0, or from Entra without the claim has no Entra device ID. For these hosts, Fleet uses the Entra device ID from the host's Autopilot registration, which Fleet reads through [Microsoft Graph](#connect-fleet-to-microsoft-graph). A host that isn't registered in Autopilot, or that Fleet doesn't sync through Microsoft Graph, has no Entra device ID to match.
 
 When an enrollment comes from a different host, Fleet refuses it and the device shows an enrollment error. Find the cause below:
 
-- Windows was reinstalled and the device joined Entra again. Rejoining gives the device a new Entra device ID, unless it's registered in Autopilot. Delete the old host in Fleet (**Host details > Actions > Delete**), then enroll the device again. If Fleet wiped the device before the reinstall, it enrolls without this step.
+- Windows was reinstalled and the device joined Entra again. Rejoining gives the device a new Entra device ID, unless it's registered in Autopilot. A host whose earlier enrollment has no Entra device ID can't be matched either, unless Fleet syncs its Autopilot registration. Delete the old host in Fleet (**Host details > Actions > Delete**), then enroll the device again. If Fleet wiped the device before the reinstall, it enrolls without this step.
 - The device was cloned from an image of a computer that was already enrolled. Clones share the original's hardware ID, and Microsoft doesn't support cloning an enrolled image. Reinstall the clone from an image that was never enrolled. Don't delete the original's host, or the clone takes over its enrollment.
-- The `deviceid` claim was removed from the Fleet application in Entra. Add it back as described in [step 20](#step-2-connect-fleet-to-microsoft-entra-id), then enroll the device again.
+- The `deviceid` claim is missing from the Fleet application in Entra. Add it as described in [step 20](#step-2-connect-fleet-to-microsoft-entra-id). If the host's earlier enrollment came without the claim, delete the host in Fleet too, unless Fleet syncs its Autopilot registration. Then enroll the device again.
 
 If the earlier enrollment never appeared as a host, for example because the device was reset before it finished enrolling, there's no host to delete. Fleet removes that enrollment automatically after 30 days without activity, and the device can enroll after that. To change how long Fleet waits, set [`mdm.windows_enrollment_retention`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-windows-enrollment-retention).
+
+## Hosts that share a hardware UUID
+
+Windows MDM settings, like configuration profiles and disk encryption, belong to a device's hardware UUID. Several hosts in Fleet can share one UUID, for example:
+
+- A stale host that stayed in Fleet after fleetd was reinstalled with `--host-identifier=instance`.
+- Virtual machines (VMs) cloned with the same SMBIOS UUID.
+- Computers whose manufacturer gave them all the same placeholder UUID.
+
+Fleet treats one of these hosts as the device's MDM host: the host that turned on MDM for the device. Only the MDM host:
+
+- Shows as connected to Fleet MDM and is counted in the OS settings and disk encryption summaries.
+- Gets configuration profiles, from its fleet.
+- Can be wiped.
+
+Fleet doesn't ask the other hosts to turn on MDM or to migrate from another MDM solution.
+
+Fleet never moves MDM to another host on its own. To move it, delete the MDM host (**Host details > Actions > Delete**). The remaining host becomes the MDM host the next time it reports its MDM status, within an hour. To make it happen sooner, select **Refetch** on that host.
+
+Deleting a host that isn't the MDM host is safe. The device keeps its MDM enrollment and configuration profiles, and Fleet doesn't resend them.
+
+If fleetd is reinstalled with `--host-identifier=instance` on a device that has MDM turned on, Fleet refuses the new host and records a `host_enrollment_rejected` activity. The activity names the existing host. Delete the existing host, and the device enrolls again.
 
 ## Troubleshooting
 

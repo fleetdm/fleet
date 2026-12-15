@@ -1,0 +1,11 @@
+{
+  "name": "CMake (ARM64)",
+  "slug": "cmake-app-arm64/windows",
+  "package_identifier": "Kitware.CMake",
+  "unique_identifier": "CMake",
+  "open_process_names": ["cmake.exe", "cmake-gui.exe"],
+  "installer_arch": "arm64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Productivity"]
+}

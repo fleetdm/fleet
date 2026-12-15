@@ -1,0 +1,269 @@
+name: OpenSSF Scorecard PR Check
+
+on:
+  pull_request:
+    branches: [ main ]
+
+permissions: {}
+
+jobs:
+  scorecard-analysis:
+    name: Run Scorecard on PR
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Create results directory
+        run: mkdir -p /tmp/scorecard-results
+
+      - name: Install Scorecard
+        run: |
+          SCORECARD_VERSION=$(curl -s https://api.github.com/repos/ossf/scorecard/releases/latest | jq -r '.tag_name')
+          echo "Installing Scorecard $SCORECARD_VERSION"
+          SCORECARD_URL="https://github.com/ossf/scorecard/releases/download/${SCORECARD_VERSION}/scorecard_${SCORECARD_VERSION#v}_linux_amd64.tar.gz"
+          echo "Downloading from: $SCORECARD_URL"
+          mkdir -p /tmp/scorecard-install
+          curl -sSfL "$SCORECARD_URL" -o /tmp/scorecard-install/scorecard.tar.gz
+          tar -xz -C /tmp/scorecard-install -f /tmp/scorecard-install/scorecard.tar.gz
+          chmod +x /tmp/scorecard-install/scorecard
+          ln -s /tmp/scorecard-install/scorecard /usr/local/bin/scorecard
+          scorecard version
+
+      - name: Checkout PR branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Scorecard on PR branch
+        run: |
+          scorecard --local . --show-details --checks Token-Permissions,Dangerous-Workflow,Pinned-Dependencies,Vulnerabilities,Binary-Artifacts --format json > /tmp/scorecard-results/results_pr_full.json
+          jq '.checks[] |= if .name == "Token-Permissions" then
+            .details |= map(select((startswith("Warn:") | not) or startswith("Warn: topLevel")))
+            else . end' /tmp/scorecard-results/results_pr_full.json > /tmp/scorecard-results/results_pr.json
+          cat /tmp/scorecard-results/results_pr.json | jq
+
+      - name: Checkout base branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.base_ref }}
+          persist-credentials: false
+
+      - name: Run Scorecard on base branch
+        run: |
+          scorecard --local . --show-details --checks Token-Permissions,Dangerous-Workflow,Pinned-Dependencies,Vulnerabilities,Binary-Artifacts --format json > /tmp/scorecard-results/results_base_full.json
+          jq '.checks[] |= if .name == "Token-Permissions" then
+            .details |= map(select((startswith("Warn:") | not) or startswith("Warn: topLevel")))
+            else . end' /tmp/scorecard-results/results_base_full.json > /tmp/scorecard-results/results_base.json
+          cat /tmp/scorecard-results/results_base.json | jq
+
+      - name: Compare Scorecard results
+        id: compare
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+
+            // Check if files exist
+            if (!fs.existsSync('/tmp/scorecard-results/results_pr.json')) {
+              console.error('ERROR: /tmp/scorecard-results/results_pr.json not found');
+              process.exit(1);
+            }
+
+            if (!fs.existsSync('/tmp/scorecard-results/results_base.json')) {
+              console.error('ERROR: /tmp/scorecard-results/results_base.json not found');
+              process.exit(1);
+            }
+
+            // Parse JSON results
+            const prResults = JSON.parse(fs.readFileSync('/tmp/scorecard-results/results_pr.json', 'utf8'));
+            const baseResults = JSON.parse(fs.readFileSync('/tmp/scorecard-results/results_base.json', 'utf8'));
+
+            // Extract checks and their scores
+            const prChecks = new Map();
+            const baseChecks = new Map();
+
+            if (prResults.checks) {
+              prResults.checks.forEach(check => {
+                prChecks.set(check.name, {
+                  score: check.score,
+                  reason: check.reason || '',
+                  details: check.details || []
+                });
+              });
+            }
+
+            if (baseResults.checks) {
+              baseResults.checks.forEach(check => {
+                baseChecks.set(check.name, {
+                  score: check.score,
+                  reason: check.reason || '',
+                  details: check.details || []
+                });
+              });
+            }
+
+            // Helper function to find details that were added in the PR
+            function findNewDetails(prDetails, baseDetails) {
+              const baseSet = new Set(baseDetails);
+              return prDetails.filter(detail => !baseSet.has(detail));
+            }
+
+            // Helper function to filter out Info-level details
+            function filterInfoDetails(details) {
+              return details.filter(detail => !detail.startsWith('Info:'));
+            }
+
+            // Find new or regressed issues (score decreased)
+            const newIssues = [];
+
+            prChecks.forEach((prCheck, checkName) => {
+              const baseCheck = baseChecks.get(checkName);
+              
+              // If the check didn't exist in base, it's new
+              if (!baseCheck) {
+                const significantDetails = filterInfoDetails(prCheck.details);
+                newIssues.push({
+                  name: checkName,
+                  prScore: prCheck.score,
+                  baseScore: null,
+                  prDetailCount: significantDetails.length,
+                  baseDetailCount: null,
+                  reason: prCheck.reason,
+                  prDetails: significantDetails
+                });
+              }
+              // If the score decreased, it's a regression
+              else if (prCheck.score < baseCheck.score) {
+                const significantDetails = filterInfoDetails(prCheck.details);
+                const baseDetailsSignificant = filterInfoDetails(baseCheck.details);
+                const newDetails = findNewDetails(significantDetails, baseDetailsSignificant);
+                newIssues.push({
+                  name: checkName,
+                  prScore: prCheck.score,
+                  baseScore: baseCheck.score,
+                  prDetailCount: significantDetails.length,
+                  baseDetailCount: baseDetailsSignificant.length,
+                  reason: prCheck.reason,
+                  prDetails: newDetails
+                });
+              }
+              // For checks with details (like Vulnerabilities), compare non-Info details
+              // independently to catch cases where details change even if score stays the same
+              else if (prCheck.details && baseCheck.details) {
+                // Filter out Info-level details before comparing
+                const prDetailsSignificant = filterInfoDetails(prCheck.details);
+                const baseDetailsSignificant = filterInfoDetails(baseCheck.details);
+                
+                // Check if any new non-Info findings were added
+                const newDetails = findNewDetails(prDetailsSignificant, baseDetailsSignificant);
+                if (newDetails.length > 0) {
+                  newIssues.push({
+                    name: checkName,
+                    prScore: prCheck.score,
+                    baseScore: baseCheck.score,
+                    prDetails: newDetails,
+                    prDetailCount: prDetailsSignificant.length,
+                    baseDetailCount: baseDetailsSignificant.length,
+                    reason: prCheck.reason
+                  });
+                }
+              }
+            });
+
+            // Store results for summary step
+            core.setOutput('newIssuesJson', JSON.stringify(newIssues));
+            
+            if (newIssues.length > 0) {
+              console.log(`Found ${newIssues.length} new or regressed Scorecard checks`);
+              newIssues.forEach(issue => {
+                console.log(`  - ${issue.name}`);
+                console.log(`    Score: ${issue.baseScore ?? 'N/A'} → ${issue.prScore}`);
+                console.log(`    Non-Info detail count: ${issue.baseDetailCount ?? 'N/A'} → ${issue.prDetailCount}`);
+                console.log(`    Reason: ${issue.reason}`);
+                if (issue.prDetails.length > 0) {
+                  console.log('    Relevant details:');
+                  issue.prDetails.forEach(detail => {
+                    console.log(`      • ${detail}`);
+                  });
+                }
+              });
+            } else {
+              console.log('No new or regressed Scorecard checks found');
+            }
+
+      - name: Summary
+        if: always()
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          NEW_ISSUES_JSON: ${{ steps.compare.outputs.newIssuesJson }}
+          COMPARE_OUTCOME: ${{ steps.compare.outcome }}
+        with:
+          script: |
+            if (process.env.COMPARE_OUTCOME !== 'success') {
+              const summary = '## 🔒 OpenSSF Scorecard\n\nScorecard comparison did not complete successfully.\n';
+              await core.summary.addRaw(summary).write();
+              console.log(summary);
+              core.setFailed('Scorecard comparison did not complete successfully');
+              return;
+            }
+
+            const newIssues = JSON.parse(process.env.NEW_ISSUES_JSON || '[]');
+            if (newIssues.length === 0) {
+              const summary = '## 🔒 OpenSSF Scorecard\n\n✓ No new or regressed Scorecard checks found.\n';
+              await core.summary.addRaw(summary).write();
+              console.log(summary);
+              return;
+            }
+
+            let summary = '## 🔒 OpenSSF Scorecard Changes Detected\n\n';
+            summary += `This PR introduces ${newIssues.length} new or regressed security/quality check(s):\n\n`;
+
+            newIssues.forEach((issue, index) => {
+              summary += `### ${index + 1}. ${issue.name}\n`;
+
+              const details = issue.prDetails || [];
+              details.forEach(detail => {
+                const location = detail.match(/: ([^:\n]+):(\d+)(?:-\d+)?(?::|$)/);
+                if (!location) {
+                  return;
+                }
+
+                const file = location[1].trim();
+                if (!file || file.startsWith('/') || file.split('/').includes('..')) {
+                  return;
+                }
+
+                core.error(detail, {
+                  file,
+                  startLine: Number(location[2]),
+                  title: `Scorecard issue: ${issue.name}`
+                });
+              });
+
+              summary += `**Status**: ⚠️ NEW OR REGRESSED\n`;
+              summary += `**Score**: ${issue.baseScore ?? 'N/A'} → ${issue.prScore}\n`;
+              summary += `**Non-Info detail count**: ${issue.baseDetailCount ?? 'N/A'} → ${issue.prDetailCount}\n`;
+              summary += `**Reason**: ${issue.reason}\n`;
+
+              if (details.length > 0) {
+                summary += '\n**Relevant details**:\n';
+                details.forEach(detail => {
+                  summary += `- ${detail}\n`;
+                });
+              }
+              
+              summary += '\n';
+            });
+
+            summary += '\n---\n';
+            summary += 'See the [OpenSSF Scorecard documentation](https://github.com/ossf/scorecard/blob/main/docs/checks.md) for details on each check.\n';
+
+            await core.summary.addRaw(summary).write();
+            console.log(summary);
+            core.setFailed(`Scorecard found ${newIssues.length} new or regressed security checks in this PR`);

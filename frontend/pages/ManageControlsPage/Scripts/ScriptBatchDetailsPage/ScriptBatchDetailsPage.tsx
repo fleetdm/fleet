@@ -9,8 +9,8 @@ import ActionButtons from "components/buttons/ActionButtons/ActionButtons";
 import DataError from "components/DataError";
 import EmptyState from "components/EmptyState";
 import MainContent from "components/MainContent";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import SectionHeader from "components/SectionHeader";
-import Spinner from "components/Spinner";
 import TabNav from "components/TabNav";
 import TabText from "components/TabText";
 import { notify } from "components/ToastNotification";
@@ -117,11 +117,11 @@ const ScriptBatchDetailsPage = ({
   const pathToProgress = useMemo(() => {
     const params = buildQueryStringFromParams({
       status: batchDetails?.status,
-      fleet_id: batchDetails?.team_id,
+      fleet_id: batchDetails?.fleet_id,
     });
 
     return paths.CONTROLS_SCRIPTS_BATCH_PROGRESS + (params ? `?${params}` : "");
-  }, [batchDetails?.status, batchDetails?.team_id]);
+  }, [batchDetails?.status, batchDetails?.fleet_id]);
 
   const onCancelBatch = useCallback(async () => {
     setIsCanceling(true);
@@ -203,7 +203,7 @@ const ScriptBatchDetailsPage = ({
             queryParams={{
               script_batch_execution_status: selectedHostStatus, // refers to script batch host status, may update pending conv w Rachael
               script_batch_execution_id: batchExecutionId,
-              fleet_id: batchDetails?.team_id,
+              fleet_id: batchDetails?.fleet_id,
             }}
           />
         </span>
@@ -222,11 +222,14 @@ const ScriptBatchDetailsPage = ({
   };
 
   const renderContent = () => {
-    if (isLoading || !batchDetails) {
-      return <Spinner />;
-    }
+    // Check the error first: a failed request (e.g. 404 for a batch that no
+    // longer exists) leaves batchDetails undefined, which would otherwise keep
+    // the spinner up forever.
     if (isError) {
       return <DataError description="Could not load script batch details." />;
+    }
+    if (isLoading || !batchDetails) {
+      return <PageLoadingSpinner />;
     }
     const {
       script_name,

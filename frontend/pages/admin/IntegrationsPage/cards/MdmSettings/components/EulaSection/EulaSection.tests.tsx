@@ -134,7 +134,7 @@ describe("EulaSection", () => {
 
     expect(
       screen.getByText(
-        "To require a EULA on macOS hosts, first turn on Apple (macOS, iOS, iPadOS) MDM and add an Apple Business Manager token."
+        "To require a EULA on macOS hosts, first turn on Apple (macOS, iOS, iPadOS, tvOS) MDM and add an Apple Business Manager token."
       )
     ).toBeInTheDocument();
   });
@@ -168,7 +168,7 @@ describe("EulaSection", () => {
     await user.click(screen.getByRole("button", { name: "Example EULA" }));
     expect(screen.getByText("Example Windows EULA")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByText("Close"));
     expect(screen.queryByText("Example Windows EULA")).not.toBeInTheDocument();
   });
 

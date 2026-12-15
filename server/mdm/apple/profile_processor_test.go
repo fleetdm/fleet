@@ -14,6 +14,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/ee/server/service/digicert"
 	"github.com/fleetdm/fleet/v4/ee/server/service/scep"
+	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm"
@@ -115,6 +116,19 @@ func TestPreprocessProfileContents(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, updatedPayload)
 	assert.Contains(t, updatedPayload.Detail, "FLEET_VAR_BOZO")
+	assert.Empty(t, targets)
+
+	// A profile saved before the upgrade that still uses a removed variable
+	profileContents = map[string]mobileconfig.Mobileconfig{
+		"p1": []byte("${FLEET_VAR_HOST_END_USER_EMAIL_IDP}"),
+	}
+	updatedPayload = nil
+	populateTargets()
+	err = preprocessProfileContents(ctx, appCfg, ds, svc, digiCertService, noEJBCAService, logger, targets, profileContents, hostProfilesToInstallMap, userEnrollmentsToHostUUIDsMap, nil)
+	require.NoError(t, err)
+	require.NotNil(t, updatedPayload)
+	assert.Equal(t, `The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. `+
+		`What to use instead: `+removednames.GuideURL, updatedPayload.Detail)
 	assert.Empty(t, targets)
 
 	ndesPassword := "test-password"
@@ -273,41 +287,6 @@ func TestPreprocessProfileContents(t *testing.T) {
 		assert.Equal(t, expectedURL, string(profileContents[profUUID]))
 	}
 
-	// No IdP email found
-	ds.GetHostEmailsFunc = func(ctx context.Context, hostUUID string, source string) ([]string, error) {
-		return nil, nil
-	}
-	profileContents = map[string]mobileconfig.Mobileconfig{
-		"p1": []byte("$FLEET_VAR_" + fleet.FleetVarHostEndUserEmailIDP),
-	}
-	updatedProfile = nil
-	populateTargets()
-	err = preprocessProfileContents(ctx, appCfg, ds, scepConfig, digiCertService, noEJBCAService, logger, targets, profileContents, hostProfilesToInstallMap, userEnrollmentsToHostUUIDsMap, groupedCAs)
-	require.NoError(t, err)
-	require.NotNil(t, updatedProfile)
-	assert.Contains(t, updatedProfile.Detail, "FLEET_VAR_"+fleet.FleetVarHostEndUserEmailIDP)
-	assert.Contains(t, updatedProfile.Detail, "no IdP email")
-	assert.Empty(t, targets)
-
-	// IdP email found
-	email := "user@example.com"
-	ds.GetHostEmailsFunc = func(ctx context.Context, hostUUID string, source string) ([]string, error) {
-		return []string{email}, nil
-	}
-	updatedProfile = nil
-	populateTargets()
-	err = preprocessProfileContents(ctx, appCfg, ds, scepConfig, digiCertService, noEJBCAService, logger, targets, profileContents, hostProfilesToInstallMap, userEnrollmentsToHostUUIDsMap, groupedCAs)
-	require.NoError(t, err)
-	assert.Nil(t, updatedProfile)
-	require.NotEmpty(t, targets)
-	assert.Len(t, targets, 1)
-	for profUUID, target := range targets {
-		assert.NotEqual(t, profUUID, "p1") // new temporary UUID generated for specific host
-		assert.NotEqual(t, cmdUUID, target.CmdUUID)
-		assert.Equal(t, []string{hostUUID}, target.EnrollmentIDs)
-		assert.Equal(t, email, string(profileContents[profUUID]))
-	}
-
 	// Hardware serial
 	ds.ListHostsLiteByUUIDsFunc = func(ctx context.Context, _ fleet.TeamFilter, uuids []string) ([]*fleet.Host, error) {
 		assert.Equal(t, []string{hostUUID}, uuids)
@@ -357,7 +336,7 @@ func TestPreprocessProfileContents(t *testing.T) {
 	groupedCAs.NDESSCEP = nil
 	profileContents = map[string]mobileconfig.Mobileconfig{
 		"p1": []byte("$FLEET_VAR_" + fleet.FleetVarNDESSCEPProxyURL),
-		"p2": []byte("$FLEET_VAR_" + fleet.FleetVarHostEndUserEmailIDP),
+		"p2": []byte("$FLEET_VAR_" + fleet.FleetVarHostUUID),
 		"p3": []byte("no variables"),
 	}
 	addProfileToInstall := func(hostUUID, profileUUID, profileIdentifier string) {
@@ -416,7 +395,7 @@ func TestPreprocessProfileContents(t *testing.T) {
 		} else {
 			assert.NotEqual(t, cmdUUID, target.CmdUUID)
 		}
-		assert.Contains(t, []string{email, "no variables"}, string(profileContents[profUUID]))
+		assert.Contains(t, []string{hostUUID, "host-3", "no variables"}, string(profileContents[profUUID]))
 	}
 }
 
@@ -543,8 +522,8 @@ func TestPreprocessProfileContentsDigiCertUPNIsUniqueForMultipleHosts(t *testing
 	ds.HostIDsByIdentifierFunc = func(ctx context.Context, _ fleet.TeamFilter, identifiers []string) ([]uint, error) {
 		return []uint{hostsByUUID[identifiers[0]].ID}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-		return &fleet.ScimUser{UserName: fmt.Sprintf("user%d@example.com", hostID)}, nil
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+		return &fleet.HostScimUser{UserName: fmt.Sprintf("user%d@example.com", hostID)}, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostDeviceMapping, error) {
 		return nil, nil
@@ -579,14 +558,13 @@ func TestReplaceFleetVarInDigiCertItem(t *testing.T) {
 	ds.GetHostEmailsFunc = func(ctx context.Context, hostUUID string, source string) ([]string, error) {
 		return []string{"o'brien@example.com"}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-		return &fleet.ScimUser{
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+		return &fleet.HostScimUser{
 			UserName:   "user@example.com",
 			GivenName:  new("R&D"),
 			FamilyName: new("User"),
 			Department: new("Engineering & IT"),
-			Groups:     []fleet.ScimUserGroup{{DisplayName: "Engineering"}, {DisplayName: "IT"}},
-		}, nil
+			Groups:     []fleet.ScimUserGroup{{DisplayName: "Engineering"}, {DisplayName: "IT"}}}, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostDeviceMapping, error) {
 		return []*fleet.HostDeviceMapping{{Email: "o'brien@example.com"}}, nil
@@ -596,7 +574,6 @@ func TestReplaceFleetVarInDigiCertItem(t *testing.T) {
 		item     string
 		expected string
 	}{
-		{fleet.FleetVarHostEndUserEmailIDP.WithBraces(), "o'brien@example.com"},
 		{fleet.FleetVarHostHardwareSerial.WithBraces(), "serial"},
 		{fleet.FleetVarHostUUID.WithBraces(), "host"},
 		{fleet.FleetVarHostPlatform.WithBraces(), "macos"},
@@ -619,11 +596,8 @@ func TestReplaceFleetVarInDigiCertItem(t *testing.T) {
 	}
 
 	// Failures mention the CA, since the variable lives in its fields and not in the profile.
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-		return &fleet.ScimUser{UserName: "user@example.com"}, nil
-	}
-	ds.GetHostEmailsFunc = func(ctx context.Context, hostUUID string, source string) ([]string, error) {
-		return nil, nil
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+		return &fleet.HostScimUser{UserName: "user@example.com"}, nil
 	}
 	var failureDetail string
 	ds.UpdateOrDeleteHostMDMAppleProfileFunc = func(ctx context.Context, profile *fleet.HostMDMAppleProfile) error {
@@ -635,7 +609,9 @@ func TestReplaceFleetVarInDigiCertItem(t *testing.T) {
 		detail   string
 	}{
 		{fleet.FleetVarHostEndUserIDPDepartment, "Fleet couldn't populate $FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT."},
-		{fleet.FleetVarHostEndUserEmailIDP, "Fleet couldn't populate $FLEET_VAR_HOST_END_USER_EMAIL_IDP."},
+		// A CA saved before the upgrade fails instead of sending the variable to the CA as literal text.
+		{"HOST_END_USER_EMAIL_IDP", `The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore.`},
+		{"BOZO", "Unknown Fleet variable $FLEET_VAR_BOZO."},
 	}
 	for _, ca := range []struct{ name, hint string }{{"DigiCert", digiCertVarHint}, {"EJBCA", ejbcaVarHint}} {
 		for _, tt := range failures {
@@ -729,11 +705,10 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPUsername),
 			expectedStatus: fleet.MDMDeliveryPending,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
-						UserName: "user1@example.com",
-					}, nil
+					return &fleet.HostScimUser{
+						UserName: "user1@example.com"}, nil
 				}
 			},
 			assert: func(output string) {
@@ -747,11 +722,10 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPUsernameLocalPart),
 			expectedStatus: fleet.MDMDeliveryPending,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
-						UserName: "user1@example.com",
-					}, nil
+					return &fleet.HostScimUser{
+						UserName: "user1@example.com"}, nil
 				}
 			},
 			assert: func(output string) {
@@ -765,12 +739,11 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPGroups),
 			expectedStatus: fleet.MDMDeliveryPending,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
+					return &fleet.HostScimUser{
 						UserName: "user1@example.com",
-						Groups:   []fleet.ScimUserGroup{{DisplayName: "a"}, {DisplayName: "b"}},
-					}, nil
+						Groups:   []fleet.ScimUserGroup{{DisplayName: "a"}, {DisplayName: "b"}}}, nil
 				}
 			},
 			assert: func(output string) {
@@ -784,11 +757,10 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: strings.Repeat("${FLEET_VAR_"+string(fleet.FleetVarHostEndUserIDPUsername)+"}", 3),
 			expectedStatus: fleet.MDMDeliveryPending,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
-						UserName: "user1@example.com",
-					}, nil
+					return &fleet.HostScimUser{
+						UserName: "user1@example.com"}, nil
 				}
 			},
 			assert: func(output string) {
@@ -802,12 +774,11 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "${FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPUsername) + "}${FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPUsernameLocalPart) + "}${FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPGroups) + "}",
 			expectedStatus: fleet.MDMDeliveryPending,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
+					return &fleet.HostScimUser{
 						UserName: "user1@example.com",
-						Groups:   []fleet.ScimUserGroup{{DisplayName: "a"}, {DisplayName: "b"}},
-					}, nil
+						Groups:   []fleet.ScimUserGroup{{DisplayName: "a"}, {DisplayName: "b"}}}, nil
 				}
 			},
 			assert: func(output string) {
@@ -821,12 +792,11 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPUsername),
 			expectedStatus: fleet.MDMDeliveryPending,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
+					return &fleet.HostScimUser{
 						UserName: "idp@example.com",
-						Groups:   []fleet.ScimUserGroup{{DisplayName: "a"}, {DisplayName: "b"}},
-					}, nil
+						Groups:   []fleet.ScimUserGroup{{DisplayName: "a"}, {DisplayName: "b"}}}, nil
 				}
 				ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
 					return []*fleet.HostDeviceMapping{
@@ -847,11 +817,10 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPUsername),
 			expectedStatus: fleet.MDMDeliveryPending,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
-						UserName: "user1@example.com",
-					}, nil
+					return &fleet.HostScimUser{
+						UserName: "user1@example.com"}, nil
 				}
 				ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
 					return []*fleet.HostDeviceMapping{
@@ -872,9 +841,9 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPUsername),
 			expectedStatus: fleet.MDMDeliveryFailed,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{}, nil
+					return &fleet.HostScimUser{ScimUser: fleet.ScimUser{}}, nil
 				}
 				ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
 					return []*fleet.HostDeviceMapping{
@@ -894,9 +863,9 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPUsernameLocalPart),
 			expectedStatus: fleet.MDMDeliveryFailed,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{}, nil
+					return &fleet.HostScimUser{ScimUser: fleet.ScimUser{}}, nil
 				}
 				ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
 					return []*fleet.HostDeviceMapping{
@@ -916,9 +885,9 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPGroups),
 			expectedStatus: fleet.MDMDeliveryFailed,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{}, nil
+					return &fleet.HostScimUser{ScimUser: fleet.ScimUser{}}, nil
 				}
 			},
 			assert: func(output string) {
@@ -931,9 +900,9 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPDepartment),
 			expectedStatus: fleet.MDMDeliveryFailed,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{}, nil
+					return &fleet.HostScimUser{ScimUser: fleet.ScimUser{}}, nil
 				}
 			},
 			assert: func(output string) {
@@ -946,11 +915,10 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPGroups),
 			expectedStatus: fleet.MDMDeliveryFailed,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
-						UserName: "user1@example.com",
-					}, nil
+					return &fleet.HostScimUser{
+						UserName: "user1@example.com"}, nil
 				}
 			},
 			assert: func(output string) {
@@ -963,12 +931,11 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPDepartment),
 			expectedStatus: fleet.MDMDeliveryPending,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
+					return &fleet.HostScimUser{
 						UserName:   "user1@example.com",
-						Department: ptr.String("Engineering"),
-					}, nil
+						Department: new("Engineering")}, nil
 				}
 			},
 			assert: func(output string) {
@@ -982,11 +949,10 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPDepartment),
 			expectedStatus: fleet.MDMDeliveryFailed,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
-						UserName: "user1@example.com",
-					}, nil
+					return &fleet.HostScimUser{
+						UserName: "user1@example.com"}, nil
 				}
 			},
 			assert: func(output string) {
@@ -999,13 +965,12 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPFullname),
 			expectedStatus: fleet.MDMDeliveryPending,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
+					return &fleet.HostScimUser{
 						UserName:   "user1@example.com",
 						GivenName:  ptr.String("First"),
-						FamilyName: ptr.String("Last"),
-					}, nil
+						FamilyName: new("Last")}, nil
 				}
 			},
 			assert: func(output string) {
@@ -1019,12 +984,11 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPFullname),
 			expectedStatus: fleet.MDMDeliveryPending,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
+					return &fleet.HostScimUser{
 						UserName:  "user1@example.com",
-						GivenName: ptr.String("First"),
-					}, nil
+						GivenName: new("First")}, nil
 				}
 			},
 			assert: func(output string) {
@@ -1038,12 +1002,11 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPFullname),
 			expectedStatus: fleet.MDMDeliveryPending,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
+					return &fleet.HostScimUser{
 						UserName:   "user1@example.com",
-						FamilyName: ptr.String("Last"),
-					}, nil
+						FamilyName: new("Last")}, nil
 				}
 			},
 			assert: func(output string) {
@@ -1057,11 +1020,10 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPFullname),
 			expectedStatus: fleet.MDMDeliveryFailed,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
-						UserName: "user1@example.com",
-					}, nil
+					return &fleet.HostScimUser{
+						UserName: "user1@example.com"}, nil
 				}
 			},
 			assert: func(output string) {
@@ -1074,12 +1036,11 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPExternalID),
 			expectedStatus: fleet.MDMDeliveryPending,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
+					return &fleet.HostScimUser{
 						UserName:   "user1@example.com",
-						ExternalID: new("00u1abcd2EFGH3ijk4x7"),
-					}, nil
+						ExternalID: new("00u1abcd2EFGH3ijk4x7")}, nil
 				}
 			},
 			assert: func(output string) {
@@ -1093,11 +1054,10 @@ func TestPreprocessProfileContentsEndUserIDP(t *testing.T) {
 			profileContent: "$FLEET_VAR_" + string(fleet.FleetVarHostEndUserIDPExternalID),
 			expectedStatus: fleet.MDMDeliveryFailed,
 			setup: func() {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 					require.EqualValues(t, 1, hostID)
-					return &fleet.ScimUser{
-						UserName: "user1@example.com",
-					}, nil
+					return &fleet.HostScimUser{
+						UserName: "user1@example.com"}, nil
 				}
 			},
 			assert: func(output string) {
@@ -1270,6 +1230,53 @@ func TestPreprocessProfileContentsPSSORegistrationToken(t *testing.T) {
 	})
 }
 
+func TestPreprocessProfileContentsConditionalAccess(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	appCfg := &fleet.AppConfig{}
+	appCfg.ServerSettings.ServerURL = "https://test.example.com"
+	appCfg.MDM.EnabledAndConfigured = true
+	svc := scep.NewSCEPConfigService(logger, nil)
+	digiCertService := digicert.NewService(digicert.WithLogger(logger))
+
+	const hostUUID = "host-1"
+	const cmdUUID = "cmd-1"
+	ds := new(mock.Store)
+	ds.BulkUpsertMDMAppleHostProfilesFunc = func(context.Context, []*fleet.MDMAppleBulkUpsertHostProfilePayload) error { return nil }
+	targets := map[string]*fleet.CmdTarget{
+		"p1": {CmdUUID: cmdUUID, ProfileIdentifier: fleet.ConditionalAccessOktaProfileIdentifier, EnrollmentIDs: []string{hostUUID}},
+	}
+	profileContents := map[string]mobileconfig.Mobileconfig{
+		"p1": []byte("<key>URL</key><string>" + fleet.FleetVarConditionalAccessSCEPURL.WithPrefix() + "</string>" +
+			"<key>Challenge</key><string>${FLEET_VAR_" + string(fleet.FleetVarConditionalAccessSCEPChallenge) + "}</string>" +
+			"<string>OU</string><string>" + fleet.FleetVarCertificateRenewalID.WithPrefix() + "</string>"),
+	}
+	hostProfiles := map[fleet.HostProfileUUID]*fleet.MDMAppleBulkUpsertHostProfilePayload{
+		{HostUUID: hostUUID, ProfileUUID: "p1"}: {
+			ProfileUUID:       "p1",
+			ProfileIdentifier: fleet.ConditionalAccessOktaProfileIdentifier,
+			HostUUID:          hostUUID,
+			OperationType:     fleet.MDMOperationTypeInstall,
+			Status:            &fleet.MDMDeliveryPending,
+			CommandUUID:       cmdUUID,
+			Scope:             fleet.PayloadScopeUser,
+		},
+	}
+
+	err := preprocessProfileContents(t.Context(), appCfg, ds, svc, digiCertService, noEJBCAService, logger, targets, profileContents,
+		hostProfiles, make(map[string]string), &fleet.GroupedCertificateAuthorities{})
+	require.NoError(t, err)
+	// The per-host profile keeps the challenge placeholder, which is expanded when the command is sent.
+	require.NotContains(t, targets, "p1")
+	require.Len(t, targets, 1)
+	for tempUUID := range targets {
+		hostContents := string(profileContents[tempUUID])
+		require.Contains(t, hostContents, "<string>https://test.example.com/api/fleet/conditional_access/scep</string>")
+		require.Contains(t, hostContents, "<string>"+fleet.HostSecretPlaceholder(fleet.HostSecretConditionalAccessSCEPChallenge)+"</string>")
+		require.Contains(t, hostContents, "<string>fleet-p1</string>")
+		require.NotContains(t, hostContents, "FLEET_VAR_")
+	}
+}
+
 func TestPreprocessProfileContentsEJBCA(t *testing.T) {
 	t.Parallel()
 	hostsByUUID := map[string]*fleet.Host{
@@ -1320,8 +1327,6 @@ func TestPreprocessProfileContentsEJBCA(t *testing.T) {
 		ds.ListHostsLiteByUUIDsFunc = func(_ context.Context, _ fleet.TeamFilter, uuids []string) ([]*fleet.Host, error) {
 			return []*fleet.Host{hostsByUUID[uuids[0]]}, nil
 		}
-		// No host has an IdP email, which is what the test of a variable that can't be filled in needs.
-		ds.GetHostEmailsFunc = func(context.Context, string, string) ([]string, error) { return nil, nil }
 		ds.BulkUpsertMDMAppleHostProfilesFunc = func(context.Context, []*fleet.MDMAppleBulkUpsertHostProfilePayload) error { return nil }
 		ds.BulkUpsertMDMManagedCertificatesFunc = func(_ context.Context, payload []*fleet.MDMManagedCertificate) error {
 			res.managed = append(res.managed, payload...)
@@ -1451,14 +1456,14 @@ func TestPreprocessProfileContentsEJBCA(t *testing.T) {
 		}, res.failures)
 	})
 
-	t.Run("a variable that can't be filled in says it is in the CA", func(t *testing.T) {
+	t.Run("a removed variable saved in the CA fails the profile without asking EJBCA", func(t *testing.T) {
 		ca := ejbcaCA("myCA")
-		ca.CertificateCommonName = fleet.FleetVarHostEndUserEmailIDP.WithPrefix()
+		ca.CertificateCommonName = "$FLEET_VAR_HOST_END_USER_EMAIL_IDP"
 		res := run(t, premium(), profileFor("myCA"), []fleet.EJBCA{ca}, opts{})
 		assert.Empty(t, res.enrolls)
 		require.Len(t, res.failures, 2)
 		for _, detail := range res.failures {
-			assert.Contains(t, detail, "There is no IdP email for this host")
+			assert.Contains(t, detail, `The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore.`)
 			assert.Contains(t, detail, "EJBCA certificate authority")
 		}
 	})

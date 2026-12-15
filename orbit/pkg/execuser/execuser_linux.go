@@ -89,7 +89,7 @@ func run(path string, opts eopts) (lastLogs string, err error) {
 
 	cmd.Stderr = os.Stderr
 	cmd.Stdout = os.Stdout
-	log.Info().Str("cmd", cmd.String()).Msg("running command")
+	log.Info().Str("program", path).Str("user", opts.user).Msg("running command")
 
 	if err := cmd.Start(); err != nil {
 		return "", fmt.Errorf("open path %q: %w", path, err)
@@ -301,24 +301,31 @@ func getConfigForCommand(user string, path string, xdgSessionEnv bool) (args []s
 	}
 	env = make([]string, 0)
 
-	// sudo resets the environment. Without XDG_RUNTIME_DIR a relative WAYLAND_DISPLAY
-	// can't be resolved to a socket, and without XDG_SESSION_TYPE Chromium-based
-	// browsers fall back to X11, which Xwayland rejects without the session's
-	// XAUTHORITY ("Missing X server or $DISPLAY").
+	// sudo resets the environment. Without XDG_SESSION_TYPE Chromium-based browsers
+	// fall back to X11 on Wayland sessions.
 	if xdgSessionEnv {
-		env = append(env,
-			"XDG_RUNTIME_DIR=/run/user/"+userID,
-			"XDG_SESSION_TYPE="+userDisplaySession.Type.String(),
-		)
+		env = append(env, "XDG_SESSION_TYPE="+userDisplaySession.Type.String())
 	}
 
+	x11Display := display
 	if userDisplaySession.Type == userpkg.GuiSessionTypeWayland {
 		env = append(env, "WAYLAND_DISPLAY="+display)
 		// For xdg-open to work on a Wayland session we still need to set the DISPLAY variable.
-		x11Display := ":" + strings.TrimPrefix(display, "wayland-")
-		env = append(env, "DISPLAY="+x11Display)
-	} else {
-		env = append(env, "DISPLAY="+display)
+		x11Display = ":" + strings.TrimPrefix(display, "wayland-")
+	}
+	env = append(env, "DISPLAY="+x11Display)
+
+	// X servers (and Xwayland) reject clients without the session's auth cookie
+	// ("Authorization required, but no authorization protocol specified"). Display
+	// managers such as SDDM and GDM keep it at a random per-login path that sudo's
+	// env_reset drops, so it's recovered from the user's own processes.
+	if xdgSessionEnv {
+		xauthority, err := getUserXAuthority("/proc", userID, x11Display)
+		if err != nil {
+			log.Debug().Err(err).Str("id", userID).Msg("XAUTHORITY not found, not setting it")
+		} else {
+			env = append(env, "XAUTHORITY="+xauthority)
+		}
 	}
 
 	env = append(env,
@@ -329,6 +336,11 @@ func getConfigForCommand(user string, path string, xdgSessionEnv bool) (args []s
 		// This is required for Ubuntu 18, and not required for Ubuntu 21/22
 		// (because it's already part of the user).
 		fmt.Sprintf("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%s/bus", userID),
+		// sudo's env_reset drops XDG_RUNTIME_DIR, and libwayland resolves a relative
+		// WAYLAND_DISPLAY against it. On compositors whose socket isn't wayland-0
+		// (Hyprland uses wayland-1) GTK and Qt then fall back to an X11 display that
+		// doesn't exist, so zenity and kdialog fail with "Failed to open display".
+		"XDG_RUNTIME_DIR=/run/user/"+userID,
 	)
 
 	return args, env, nil
@@ -431,6 +443,67 @@ func getUserX11Display(userID string) (string, error) {
 	}
 
 	return "", fmt.Errorf("DISPLAY not found in any process for user %s", userID)
+}
+
+// getUserXAuthority returns the XAUTHORITY of a process owned by the given user
+// whose DISPLAY is display. procRoot is /proc outside of tests.
+//
+// Processes on other displays are not used: their cookie can belong to a different
+// X server, and passing it would override a working default (~/.Xauthority).
+func getUserXAuthority(procRoot string, userID string, display string) (string, error) {
+	uid, err := strconv.ParseUint(userID, 10, 32)
+	if err != nil {
+		return "", fmt.Errorf("parse user ID %q: %w", userID, err)
+	}
+
+	entries, err := os.ReadDir(procRoot)
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", procRoot, err)
+	}
+
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		if _, err := strconv.Atoi(entry.Name()); err != nil {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || stat.Uid != uint32(uid) {
+			continue
+		}
+
+		environPath := filepath.Join(procRoot, entry.Name(), "environ")
+		processDisplay, err := readEnvFromProcFile(environPath, "DISPLAY")
+		if err != nil || processDisplay != display {
+			continue
+		}
+		xauthority, err := readEnvFromProcFile(environPath, "XAUTHORITY")
+		if err != nil || !isUsableXAuthority(xauthority) {
+			continue
+		}
+		return xauthority, nil
+	}
+
+	return "", fmt.Errorf("XAUTHORITY not found in any process for user %s on display %q", userID, display)
+}
+
+// isUsableXAuthority reports whether path, read from a user-controlled process
+// environment, is an existing absolute file path. Stale values are common: a
+// long-lived process can outlive the login whose cookie file it points to.
+func isUsableXAuthority(path string) bool {
+	if path == "" || !filepath.IsAbs(path) {
+		return false
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	return info.Mode().IsRegular()
 }
 
 // readEnvFromProc reads a specific environment variable from /proc/<pid>/environ.

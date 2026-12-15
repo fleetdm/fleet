@@ -1,26 +1,29 @@
-import { isEmpty, pullAllBy } from "lodash";
-import React, { useRef, useEffect, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { Row } from "react-table";
 
+import Button from "components/buttons/Button";
 import DataError from "components/DataError";
 import EmptyState from "components/EmptyState";
-// @ts-ignore
-import InputFieldWithIcon from "components/forms/fields/InputFieldWithIcon/InputFieldWithIcon";
+import InputFieldWithIcon from "components/forms/fields/InputFieldWithIcon";
 import TableContainer from "components/TableContainer";
+import { ITableQueryData } from "components/TableContainer/TableContainer";
 import { IHost } from "interfaces/host";
 import { HOSTS_SEARCH_BOX_PLACEHOLDER } from "utilities/constants";
 
+import { hostSearchMatcher } from "./helpers";
 import { ITargestInputHostTableConfig } from "./TargetsInputHostsTableConfig";
 
 interface ITargetsInputProps {
   searchText: string;
+  /** Matching hosts that aren't selected yet. Selected hosts that match the
+   * search are found in `targetedHosts`. */
   searchResults: IHost[];
   isTargetsLoading: boolean;
   hasFetchError: boolean;
   targetedHosts: IHost[];
-  searchResultsTableConfig: ITargestInputHostTableConfig[];
-  selectedHostsTableConifg: ITargestInputHostTableConfig[];
-  /** disabled pagination for the results table. The pagination is currently
+  /** Host columns; the remove column is added here. */
+  tableConfig: ITargestInputHostTableConfig[];
+  /** disabled pagination for the hosts table. The pagination is currently
    * client side pagination. Defaults to `false` */
   disablePagination?: boolean;
   label?: string;
@@ -28,6 +31,7 @@ interface ITargetsInputProps {
   autofocus?: boolean;
   setSearchText: (value: string) => void;
   handleRowSelect: (value: Row<IHost>) => void;
+  handleRowRemove: (value: Row<IHost>) => void;
 }
 
 const baseClass = "targets-input";
@@ -40,95 +44,81 @@ const TargetsInput = ({
   isTargetsLoading,
   hasFetchError,
   targetedHosts,
-  searchResultsTableConfig,
-  selectedHostsTableConifg,
+  tableConfig,
   disablePagination = false,
   label = DEFAULT_LABEL,
   placeholder = HOSTS_SEARCH_BOX_PLACEHOLDER,
   autofocus = false,
   handleRowSelect,
+  handleRowRemove,
   setSearchText,
 }: ITargetsInputProps): JSX.Element => {
-  const dropdownRef = useRef<HTMLDivElement | null>(null);
-  const dropdownHosts =
-    searchResults && pullAllBy(searchResults, targetedHosts, "id");
+  const searchInputId = useId();
+  const isSearching = searchText !== "";
+  const selectedHostIds = useMemo(
+    () => new Set(targetedHosts.map((host) => host.id)),
+    [targetedHosts]
+  );
+  const isSelected = (row: Row<IHost>) => selectedHostIds.has(row.original.id);
 
-  const [isActiveSearch, setIsActiveSearch] = useState(false);
+  // The selected hosts' table remounts after each search, so its sort is kept
+  // here, as it was when it stayed mounted under the search results.
+  const [selectedSortHeader, setSelectedSortHeader] = useState<string>();
+  const [selectedSortDirection, setSelectedSortDirection] = useState<string>();
+  const onSelectedHostsQueryChange = ({
+    sortHeader,
+    sortDirection,
+  }: ITableQueryData) => {
+    setSelectedSortHeader(sortHeader);
+    setSelectedSortDirection(sortDirection);
+  };
 
-  const isSearchError = !isEmpty(searchText) && hasFetchError;
+  // Shown in reverse (react-table's fallback, since the default sort column
+  // "name" isn't one of these), so hosts that can be added come first. Memoized
+  // because a new array resets the table to its first page.
+  const searchRows = useMemo(
+    () =>
+      isSearching
+        ? [
+            ...targetedHosts.filter(hostSearchMatcher(searchText)),
+            // The previous results stay while a search loads, and can hold a
+            // host selected since.
+            ...searchResults.filter((host) => !selectedHostIds.has(host.id)),
+          ]
+        : [],
+    [isSearching, searchResults, selectedHostIds, targetedHosts, searchText]
+  );
 
-  // Closes target search results when clicking outside of results
-  // But not during API loading state as it will reopen on API return
-  useEffect(() => {
-    if (!isTargetsLoading) {
-      const handleClickOutside = (event: MouseEvent) => {
-        if (
-          dropdownRef.current &&
-          !dropdownRef.current.contains(event.target as Node)
-        ) {
-          setIsActiveSearch(false);
-        }
-      };
+  const columnConfigs: ITargestInputHostTableConfig[] = [
+    ...tableConfig,
+    {
+      id: "delete",
+      Header: "",
+      Cell: ({ row }: { row: Row<IHost> }) =>
+        isSelected(row) ? (
+          <Button
+            onClick={() => handleRowRemove(row)}
+            variant="subdued"
+            icon="close"
+            ariaLabel="Remove"
+          />
+        ) : null,
+    },
+  ];
 
-      document.addEventListener("mousedown", handleClickOutside);
-      return () => {
-        document.removeEventListener("mousedown", handleClickOutside);
-      };
-    }
-    return undefined;
-  }, [isTargetsLoading]);
-
-  useEffect(() => {
-    setIsActiveSearch(
-      !isEmpty(searchText) && (!hasFetchError || isTargetsLoading)
-    );
-  }, [searchText, hasFetchError, isTargetsLoading]);
-  return (
-    <div>
-      <div className={baseClass}>
-        <InputFieldWithIcon
-          autofocus={autofocus}
-          type="search"
-          iconSvg="search"
-          value={searchText}
-          label={label}
-          placeholder={placeholder}
-          onChange={setSearchText}
-        />
-        {isActiveSearch && (
-          <div
-            className={`${baseClass}__hosts-search-dropdown`}
-            ref={dropdownRef}
-          >
-            <TableContainer<Row<IHost>>
-              columnConfigs={searchResultsTableConfig}
-              data={dropdownHosts}
-              isLoading={isTargetsLoading}
-              emptyComponent={() => (
-                <EmptyState
-                  header="No matching hosts"
-                  info="Expecting to see hosts? Try again in a few seconds as the system catches up."
-                />
-              )}
-              showMarkAllPages={false}
-              isAllPagesSelected={false}
-              disableCount
-              disablePagination
-              disableMultiRowSelect
-              onClickRow={handleRowSelect}
-              keyboardSelectableRows
-            />
-          </div>
-        )}
-        {isSearchError && (
-          <div className={`${baseClass}__hosts-search-dropdown`}>
-            <DataError />
-          </div>
-        )}
-        <div className={`${baseClass}__hosts-selected-table`}>
+  const renderTable = () => {
+    if (!isSearching) {
+      return (
+        !!targetedHosts.length && (
           <TableContainer
-            columnConfigs={selectedHostsTableConifg}
+            // A key per mode, so a column sort doesn't carry over into the
+            // search results and mix selected hosts in with the others.
+            key="selected-hosts"
+            columnConfigs={columnConfigs}
             data={targetedHosts}
+            defaultSortHeader={selectedSortHeader}
+            defaultSortDirection={selectedSortDirection}
+            onQueryChange={onSelectedHostsQueryChange}
             isLoading={false}
             showMarkAllPages={false}
             isAllPagesSelected={false}
@@ -137,8 +127,58 @@ const TargetsInput = ({
             isClientSidePagination={!disablePagination}
             emptyComponent={() => <></>}
           />
-        </div>
-      </div>
+        )
+      );
+    }
+
+    // Hidden while a new search loads, so it doesn't flash between keystrokes.
+    if (hasFetchError && !isTargetsLoading) {
+      return <DataError />;
+    }
+
+    return (
+      <TableContainer<Row<IHost>>
+        key="search-results"
+        columnConfigs={columnConfigs}
+        data={searchRows}
+        isLoading={isTargetsLoading}
+        emptyComponent={() => (
+          <EmptyState
+            header="No matching hosts"
+            info="Expecting to see hosts? Try again in a few seconds as the system catches up."
+          />
+        )}
+        showMarkAllPages={false}
+        isAllPagesSelected={false}
+        disableCount
+        disablePagination={disablePagination}
+        isClientSidePagination={!disablePagination}
+        disableMultiRowSelect
+        onClickRow={handleRowSelect}
+        // Rows kept from the previous search stay under the overlay while the
+        // next one loads, so they can't be added from the keyboard either.
+        canClickRow={(row) => !isTargetsLoading && !isSelected(row)}
+        keyboardSelectableRows
+      />
+    );
+  };
+
+  const table = renderTable();
+
+  return (
+    <div className={baseClass}>
+      <InputFieldWithIcon
+        autofocus={autofocus}
+        type="search"
+        iconSvg="search"
+        value={searchText}
+        label={label}
+        name={searchInputId}
+        placeholder={placeholder}
+        onChange={setSearchText}
+        inputOptions={{ autoComplete: "off" }}
+      />
+      {table && <div className={`${baseClass}__hosts-table`}>{table}</div>}
     </div>
   );
 };

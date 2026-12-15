@@ -19,6 +19,7 @@ const ActivityDataRetentionSection = ({
 
   const {
     disableQueryReports,
+    disableAISessions,
     deleteActivities,
     activityExpiryWindow,
     preserveHostActivitiesOnReenrollment,
@@ -54,8 +55,9 @@ const ActivityDataRetentionSection = ({
             labelTooltipContent={
               !disableChildren && (
                 <>
-                  When enabled, allows automatic cleanup of audit logs older
-                  than the number of days specified.
+                  When enabled, allows automatic cleanup of activities older
+                  than the number of days specified, except those linked to an
+                  existing host.
                   <br />
                   <i>
                     (Default: <strong>Off</strong>)
@@ -149,6 +151,37 @@ const ActivityDataRetentionSection = ({
           </Checkbox>
         )}
       />
+      {isPremiumTier && (
+        <GitOpsModeTooltipWrapper
+          position="left"
+          renderChildren={(disableChildren) => (
+            <Checkbox
+              disabled={disableChildren}
+              onChange={() =>
+                onInputChange({
+                  name: "disableAISessions",
+                  value: !disableAISessions,
+                })
+              }
+              name="disableAISessions"
+              value={!disableAISessions}
+              labelTooltipContent={
+                !disableChildren && (
+                  <>
+                    When disabled, Fleet stops collecting host AI session data.
+                    <br />
+                    <i>
+                      (Default: <strong>On</strong>)
+                    </i>
+                  </>
+                )
+              }
+            >
+              Store host AI sessions
+            </Checkbox>
+          )}
+        />
+      )}
       <GitOpsModeTooltipWrapper
         position="left"
         renderChildren={(disableChildren) => (

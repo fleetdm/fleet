@@ -16,7 +16,9 @@ func TestBatchApplyCertificateAuthoritiesFree(t *testing.T) {
 	opts := fleet.BatchApplyCertificateAuthoritiesOpts{ViaGitOps: true}
 
 	// No CAs is what most Free GitOps repos send, and must keep working.
-	require.NoError(t, svc.BatchApplyCertificateAuthorities(ctx, fleet.GroupedCertificateAuthorities{}, opts))
+	changes, err := svc.BatchApplyCertificateAuthorities(ctx, fleet.GroupedCertificateAuthorities{}, opts)
+	require.NoError(t, err)
+	require.Zero(t, changes)
 
 	// Any CA type needs Premium, including the ones the Free check used to miss.
 	for name, cas := range map[string]fleet.GroupedCertificateAuthorities{
@@ -25,7 +27,8 @@ func TestBatchApplyCertificateAuthoritiesFree(t *testing.T) {
 		"google cas": {GoogleCAS: []fleet.GoogleCASCA{{Name: "G"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.ErrorIs(t, svc.BatchApplyCertificateAuthorities(ctx, cas, opts), fleet.ErrMissingLicense)
+			_, err := svc.BatchApplyCertificateAuthorities(ctx, cas, opts)
+			require.ErrorIs(t, err, fleet.ErrMissingLicense)
 		})
 	}
 }

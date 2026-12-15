@@ -1,4 +1,4 @@
-FROM alpine:3.23.4@sha256:5b10f432ef3da1b8d4c7eb6c487f2f5a8f096bc91145e68878dd4a5019afde11
+FROM alpine:3.23.8@sha256:5c216c9767869f6ec7c4718977601d52f087c5c7bf2fdfb198e403f6b48ec40d
 ARG FLEET_VERSION=unknown
 LABEL maintainer="Fleet Developers"
 LABEL org.opencontainers.image.version="${FLEET_VERSION}"
@@ -9,7 +9,7 @@ LABEL org.opencontainers.image.url="https://fleetdm.com"
 LABEL org.opencontainers.image.documentation="https://fleetdm.com/docs"
 
 RUN apk --update add ca-certificates
-RUN apk --no-cache upgrade openssl libcrypto3 libssl3
+RUN apk --no-cache upgrade openssl libcrypto3 libssl3 zlib
 
 # Create fleet group and user
 RUN addgroup -S fleet && adduser -S fleet -G fleet

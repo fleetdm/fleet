@@ -19,12 +19,19 @@ disable_autologin() {
 # Disable automatic login first
 disable_autologin
 
+# Record which accounts this lock changes, so unlock restores exactly those. Only appended to, so a repeated lock keeps the record.
+LOCKED_USERS=/etc/fleet.locked-users
+(umask 077 && touch "$LOCKED_USERS")
+
 # Loop through all users in /etc/passwd
 awk -F':' '{ if ($3 >= 1000 && $3 < 60000) print $1 }' /etc/passwd | while read user
 do
     if [ "$user" != "root" ]; then
         echo "Logging out $user"
         pkill -KILL -u "$user" # Kill user processes. This will log out logged-in users.
+        # A password starting with "!" is already locked or was never set, so passwd -l leaves it alone and unlock must too.
+        state=$(awk -F':' -v u="$user" '$1 == u { if ($2 == "") print "NP"; else if ($2 !~ /^!/) print "P"; exit }' /etc/shadow)
+        [ -n "$state" ] && echo "$user $state" >> "$LOCKED_USERS"
         passwd -l "$user"      # Lock the user account
     fi
 done

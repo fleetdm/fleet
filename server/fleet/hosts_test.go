@@ -33,12 +33,12 @@ func TestIsLUKSSupported(t *testing.T) {
 	}{
 		{platform: "ubuntu", expected: true},
 		{platform: "zorin", expected: true},
+		{platform: "omarchy", expected: true},
 		// Fedora hosts report their platform as "rhel", so they are identified by OS version.
 		{platform: "rhel", osVersion: "Fedora Linux 41", expected: true},
 		{platform: "rhel", osVersion: "CentOS Linux 7.9.2009", expected: false},
 		// Linux platforms without LUKS support, and non-Linux platforms.
 		{platform: "arch", expected: false},
-		{platform: "omarchy", expected: false},
 		{platform: "archarm", expected: false},
 		{platform: "manjaro", expected: false},
 		{platform: "manjaro-arm", expected: false},
@@ -116,6 +116,16 @@ func TestHostStatusMobile(t *testing.T) {
 		{
 			name: "ios offline when MDM signal is stale and nothing else",
 			h:    Host{Platform: "ios", LabelUpdatedAt: neverTS, LastMDMCheckedInAt: &stale},
+			want: StatusOffline,
+		},
+		{
+			name: "tvos online via a recent MDM check-in",
+			h:    Host{Platform: "tvos", LabelUpdatedAt: neverTS, LastMDMCheckedInAt: &recent},
+			want: StatusOnline,
+		},
+		{
+			name: "tvos ignores SeenTime",
+			h:    Host{Platform: "tvos", LabelUpdatedAt: neverTS, SeenTime: recent},
 			want: StatusOffline,
 		},
 		{
@@ -279,6 +289,10 @@ func TestPlatformFromHost(t *testing.T) {
 		},
 		{
 			host:        "amd-ryzen-ai-developer-platform",
+			expPlatform: "linux",
+		},
+		{
+			host:        "chainguard",
 			expPlatform: "linux",
 		},
 		{
@@ -709,6 +723,36 @@ func TestHostMDMHostNameSettingJSON(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Contains(t, string(b), `"host_name":{"status":"failed","detail":"boom"}`)
+}
+
+func TestApplePlatformPredicates(t *testing.T) {
+	for _, tc := range []struct {
+		platform      string
+		apple         bool
+		mobile        bool
+		appleTV       bool
+		mdmOnly       bool
+		supportsOsq   bool
+		fleetPlatform string
+	}{
+		{platform: "darwin", apple: true, supportsOsq: true, fleetPlatform: "darwin"},
+		{platform: "ios", apple: true, mobile: true, mdmOnly: true, fleetPlatform: "ios"},
+		{platform: "ipados", apple: true, mobile: true, mdmOnly: true, fleetPlatform: "ipados"},
+		{platform: "tvos", apple: true, appleTV: true, mdmOnly: true, fleetPlatform: "tvos"},
+		{platform: "android", supportsOsq: false, fleetPlatform: "android"},
+		{platform: "windows", supportsOsq: true, fleetPlatform: "windows"},
+		{platform: "ubuntu", supportsOsq: true, fleetPlatform: "linux"},
+		{platform: "watchos", supportsOsq: true},
+	} {
+		t.Run(tc.platform, func(t *testing.T) {
+			assert.Equal(t, tc.apple, IsApplePlatform(tc.platform), "IsApplePlatform")
+			assert.Equal(t, tc.mobile, IsAppleMobilePlatform(tc.platform), "IsAppleMobilePlatform")
+			assert.Equal(t, tc.appleTV, IsAppleTVPlatform(tc.platform), "IsAppleTVPlatform")
+			assert.Equal(t, tc.mdmOnly, IsAppleMDMOnlyPlatform(tc.platform), "IsAppleMDMOnlyPlatform")
+			assert.Equal(t, tc.supportsOsq, PlatformSupportsOsquery(tc.platform), "PlatformSupportsOsquery")
+			assert.Equal(t, tc.fleetPlatform, PlatformFromHost(tc.platform), "PlatformFromHost")
+		})
+	}
 }
 
 func TestPopulateOSSettingsAndMacOSSettingsMatrix(t *testing.T) {

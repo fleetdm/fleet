@@ -1,0 +1,11 @@
+{
+  "name": "CMTrace Open",
+  "slug": "cmtrace-open/windows",
+  "package_identifier": "AdamGell.CMTraceOpen",
+  "unique_identifier": "CMTrace Open",
+  "open_process_names": ["cmtrace-open.exe", "cmtrace-open-lite.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Utilities"]
+}
