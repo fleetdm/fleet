@@ -338,6 +338,6 @@ Check the TOML syntax. Gemini CLI shows policy file errors when it starts. Every
 <meta name="articleTitle" value="Manage Gemini CLI settings with Fleet">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-12-14">
+<meta name="publishedOn" value="2026-12-15">
 <meta name="category" value="guides">
 <meta name="description" value="Deploy Gemini CLI system settings and admin policies with Fleet, keep them in line, and review MCP servers and sign-ins on your hosts.">
