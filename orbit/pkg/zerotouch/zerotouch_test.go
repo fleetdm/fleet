@@ -220,9 +220,15 @@ func newHarness(t *testing.T) *harness {
 	require.NoError(t, err)
 	require.True(t, active)
 	h := &harness{t: t, root: root, components: components, sys: sys, client: &fakeClient{}, now: time.Now()}
-	h.runner = h.newRunner()
-	require.NotNil(t, h.runner)
+	h.runner = h.mustNewRunner()
 	return h
+}
+
+// mustNewRunner is newRunner for a device where zero-touch is still active, which NewRunner returns nil for otherwise.
+func (h *harness) mustNewRunner() *Runner {
+	r := h.newRunner()
+	require.NotNil(h.t, r)
+	return r
 }
 
 func (h *harness) newRunner() *Runner {
@@ -693,7 +699,7 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 				require.Equal(t, statusSignIn, h.signInState().Status)
 				require.False(t, h.viewConfig().Waiting)
 				require.True(t, h.runner.FleetWorkMayRun())
-				require.True(t, h.newRunner().FleetWorkMayRun(), "after a restart too")
+				require.True(t, h.mustNewRunner().FleetWorkMayRun(), "after a restart too")
 			})
 
 			t.Run("Ctrl+Shift+X", func(t *testing.T) {
@@ -725,7 +731,7 @@ func TestRunnerUnknownPhase(t *testing.T) {
 	require.NoError(t, err)
 	st.Phase = "from_the_future"
 	require.NoError(t, h.runner.writeState(st))
-	h.runner = h.newRunner()
+	h.runner = h.mustNewRunner()
 	require.NotNil(t, h.runner)
 
 	require.False(t, h.step())
@@ -751,7 +757,7 @@ func TestRunnerUnreadableState(t *testing.T) {
 			active, err := Decide(h.root, true, h.sys)
 			require.NoError(t, err)
 			require.False(t, active, "fleetd doesn't ask Fleet to hold the host again")
-			h.runner = h.newRunner()
+			h.runner = h.mustNewRunner()
 			require.NotNil(t, h.runner, "but it takes the gate down")
 			h.step()
 			require.Equal(t, PhaseDone, h.phase())
@@ -777,7 +783,7 @@ func TestRunnerNoWebViewRuntime(t *testing.T) {
 		h.toSignIn()
 		h.held()
 		h.sys.noWebView = true
-		h.runner = h.newRunner()
+		h.runner = h.mustNewRunner()
 		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"})
 		h.step()
 		require.Equal(t, PhaseDone, h.phase())
@@ -846,7 +852,7 @@ func TestRunnerRequiredInstallFailed(t *testing.T) {
 	require.Equal(t, []fleet.WindowsZeroTouchStatus{failed, failed}, h.client.results, "reported once it got through")
 
 	// A restart resumes where it was, without reporting again.
-	h.runner = h.newRunner()
+	h.runner = h.mustNewRunner()
 	h.step()
 	require.Equal(t, PhaseSetupFailed, h.phase())
 	require.Len(t, h.client.results, 2)
@@ -1002,7 +1008,7 @@ func TestRunnerSetupStepsNotVisibleYet(t *testing.T) {
 	require.Equal(t, PhaseSetup, h.phase())
 
 	// Also after a restart: the new run doesn't take the empty status as finished.
-	h.runner = h.newRunner()
+	h.runner = h.mustNewRunner()
 	h.config(&fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -1039,7 +1045,7 @@ func TestRunnerSetupExperienceDisabled(t *testing.T) {
 	st := h.runner.state
 	st.Phase = PhaseSetup
 	require.NoError(t, h.runner.writeState(st))
-	h.runner = h.newRunner()
+	h.runner = h.mustNewRunner()
 	require.NotNil(t, h.runner)
 	h.runner.disableSetupExperience = true
 	h.client.statusErr = errors.New("fleet unreachable")
@@ -1284,7 +1290,7 @@ func TestRunnerReportsEnrollmentAccount(t *testing.T) {
 			h.client.accountReportErr = errors.New("offline")
 			require.False(t, h.step())
 
-			h.runner = h.newRunner()
+			h.runner = h.mustNewRunner()
 			h.client.accountReportErr = nil
 			h.sys.bindErr = errors.New("registry unreadable")
 			require.False(t, h.step())
@@ -1300,7 +1306,7 @@ func TestRunnerReportsEnrollmentAccount(t *testing.T) {
 		h.toSignIn()
 		h.config(awaiting)
 		h.step()
-		h.runner = h.newRunner()
+		h.runner = h.mustNewRunner()
 		h.sys.enrollmentID = "ENROLLMENT-1"
 		h.client.accountReportErr = errors.New("offline")
 		h.step()
@@ -1319,7 +1325,7 @@ func TestRunnerSetupAccount(t *testing.T) {
 		require.Equal(t, 1, h.sys.setupAccountPasswordChanges())
 
 		// Windows can apply unattend.xml again after a restart.
-		h.runner = h.newRunner()
+		h.runner = h.mustNewRunner()
 		_, _ = h.runner.step(h.now)
 		require.Equal(t, 2, h.sys.setupAccountPasswordChanges())
 		require.True(t, h.sys.setupAccount, "not deleted during windows setup")
@@ -1362,7 +1368,7 @@ func TestRunnerSetupAccount(t *testing.T) {
 		h.sys.inSetup = false
 		h.sys.setupAccountDeleteErr = errors.New("profile in use")
 		require.False(t, h.step())
-		h.runner = h.newRunner()
+		h.runner = h.mustNewRunner()
 		require.NotNil(t, h.runner)
 		require.False(t, h.step())
 		require.True(t, h.sys.setupAccount)
@@ -1414,7 +1420,7 @@ func TestRunnerRestartResumes(t *testing.T) {
 			for _, b := range h.sys.brokers {
 				b.exited = true
 			}
-			h.runner = h.newRunner()
+			h.runner = h.mustNewRunner()
 			require.NotNil(t, h.runner)
 			h.config(tc.config)
 			h.step()
@@ -1434,7 +1440,7 @@ func TestRunnerRestartResumes(t *testing.T) {
 		for _, b := range h.sys.brokers {
 			b.exited = true
 		}
-		h.runner = h.newRunner()
+		h.runner = h.mustNewRunner()
 		require.NotNil(t, h.runner)
 		// The saved hold is what tells this install's setting_up from an earlier install's.
 		h.config(settingUp)
@@ -1453,7 +1459,7 @@ func TestRunnerRestartResumes(t *testing.T) {
 		active, err := Decide(h.root, true, h.sys)
 		require.NoError(t, err)
 		require.True(t, active, "still held after a restart")
-		h.runner = h.newRunner()
+		h.runner = h.mustNewRunner()
 		h.step()
 		require.Equal(t, PhasePreparing, h.phase())
 		require.Equal(t, 2, h.sys.setupAccountPasswordChanges())
@@ -1627,7 +1633,7 @@ func TestRunnerEndEarlyRestartsFleetd(t *testing.T) {
 			require.True(t, h.runner.SignInScreenReleased())
 
 			// A restart before the cleanup keeps the reason, and Fleet still isn't told setup completed.
-			h.runner = h.newRunner()
+			h.runner = h.mustNewRunner()
 			require.NotNil(t, h.runner)
 			require.True(t, h.runner.SignInScreenReleased(), "before its first step")
 			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn})
@@ -1664,7 +1670,7 @@ func TestRunnerStateCantBeAccessed(t *testing.T) {
 		active, err := Decide(h.root, true, h.sys)
 		require.NoError(t, err)
 		require.False(t, active)
-		h.runner = h.newRunner()
+		h.runner = h.mustNewRunner()
 		require.NotNil(t, h.runner, "the runner starts, to take the gate down")
 	})
 
@@ -1781,7 +1787,7 @@ func TestRunnerSetupTimeAcrossRestarts(t *testing.T) {
 	require.Equal(t, PhaseSetup, h.phase())
 
 	// fleetd restarts, and the wall clock jumped meanwhile (a new device's first time sync): that isn't setup time.
-	h.runner = h.newRunner()
+	h.runner = h.mustNewRunner()
 	h.config(settingUp)
 	h.now = h.now.Add(10 * time.Hour)
 	h.step()
@@ -1825,7 +1831,7 @@ func TestRunnerFleetUnreachableAfterSetup(t *testing.T) {
 	require.True(t, h.sys.shiftF10Allowed)
 
 	// The completion is reported once Fleet is back, also after a restart.
-	h.runner = h.newRunner()
+	h.runner = h.mustNewRunner()
 	require.NotNil(t, h.runner)
 	_, err = h.runner.step(h.now)
 	require.Error(t, err)
@@ -2057,7 +2063,7 @@ func TestRunnerSignInFilesUnwritable(t *testing.T) {
 				b.exited = true
 			}
 			tc.block(t, filepath.Join(h.root, dirName))
-			h.runner = h.newRunner()
+			h.runner = h.mustNewRunner()
 			h.config(cfg)
 			_, err := h.runner.step(h.now.Add(statusCheckInterval))
 			require.Error(t, err)
