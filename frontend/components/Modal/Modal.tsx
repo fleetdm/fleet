@@ -152,6 +152,10 @@ const Modal = ({
     if (isHidden) return undefined;
     const closeOrSaveWithEnterKey = (event: KeyboardEvent) => {
       if (event.code !== "Enter" && event.code !== "NumpadEnter") return;
+      // Topmost owns Enter so a lower modal's onEnter doesn't steal it.
+      if (focusTrapStack[focusTrapStack.length - 1] !== containerRef.current) {
+        return;
+      }
       // Holding Enter on the opener would otherwise confirm on auto-repeat.
       // A control such as react-select already handled this Enter.
       if (event.repeat || event.defaultPrevented) return;

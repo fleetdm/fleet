@@ -1023,6 +1023,29 @@ describe("Modal", () => {
       document.body.removeChild(trigger);
     });
 
+    it("only the topmost of two stacked modals handles Enter", () => {
+      const lowerOnEnter = jest.fn();
+      const upperOnEnter = jest.fn();
+      render(
+        <>
+          <Modal title="Lower" onExit={noop} onEnter={lowerOnEnter}>
+            <input type="text" aria-label="lower-input" />
+          </Modal>
+          <Modal title="Upper" onExit={noop} onEnter={upperOnEnter}>
+            <input type="text" aria-label="upper-input" />
+          </Modal>
+        </>
+      );
+
+      fireEvent.keyDown(document, { code: "Enter" });
+      jest.advanceTimersByTime(200);
+
+      // Lower's listener would otherwise fire first and preventDefault,
+      // starving the upper's onEnter.
+      expect(upperOnEnter).toHaveBeenCalledTimes(1);
+      expect(lowerOnEnter).not.toHaveBeenCalled();
+    });
+
     it("only the topmost of two stacked modals handles Tab", () => {
       render(
         <>
