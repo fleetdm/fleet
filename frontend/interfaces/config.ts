@@ -183,6 +183,16 @@ export interface IConfigServerSettings {
   ai_sessions_disabled: boolean;
 }
 
+/** An empty provider means Fleet's native AI. A saved api_key reads back masked. */
+export type AIProviderName = "" | "anthropic" | "openai";
+
+export interface IConfigAIProvider {
+  provider: AIProviderName;
+  api_key: string;
+  low_model: string;
+  high_model: string;
+}
+
 export interface IConfig {
   org_info: {
     org_name: string;
@@ -192,6 +202,7 @@ export interface IConfig {
   };
   sandbox_enabled: boolean;
   server_settings: IConfigServerSettings;
+  ai_provider?: IConfigAIProvider;
   smtp_settings?: {
     enable_smtp: boolean;
     configured?: boolean;
