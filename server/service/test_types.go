@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/WatchBeam/clock"
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
 	android_mock "github.com/fleetdm/fleet/v4/server/mdm/android/mock"
 	nanodep_storage "github.com/fleetdm/fleet/v4/server/mdm/nanodep/storage"
 	nanomdm_push "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
@@ -105,7 +106,9 @@ type TestServerOpts struct {
 	AndroidMockClient             *android_mock.Client
 	AndroidModule                 android.Service
 	ConditionalAccess             *ConditionalAccess
-	DBConns                       *common_mysql.DBConnections
+	// AIProviderClient replaces the customer's AI provider.
+	AIProviderClient func(llm.Provider, string) (llm.Client, error)
+	DBConns          *common_mysql.DBConnections
 
 	// ActivityMock is populated automatically when a test service is built.
 	// After setup, tests can use it to intercept or assert on activity creation.
@@ -330,3 +333,9 @@ func (c immediatePolicyMembershipCleanup) Name() string {
 }
 
 func (c immediatePolicyMembershipCleanup) Start() {}
+
+// SetAIProviderClientForTests replaces how a service made by NewService creates the client for the customer's AI
+// provider.
+func SetAIProviderClientForTests(svc fleet.Service, newClient func(llm.Provider, string) (llm.Client, error)) {
+	svc.(validationMiddleware).Service.(*Service).newAIProviderClient = newClient
+}
