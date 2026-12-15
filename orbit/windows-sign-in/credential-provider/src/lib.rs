@@ -294,6 +294,7 @@ unsafe extern "system" fn on_timer(_: HWND, _: u32, _: usize, _: u32) {
         let Some((events, cred)) = live_events() else {
             // A credential advised later reads the fields through GetFieldState.
             DELIVERED.set(true);
+            RESENDS.set(0);
             return;
         };
         let mut ok = true;
@@ -309,7 +310,11 @@ unsafe extern "system" fn on_timer(_: HWND, _: u32, _: usize, _: u32) {
                 let _ = events.SetFieldInteractiveState(&cred, FID_PASSWORD, CPFIS_FOCUSED);
             }
         }
-        let tries = if ok { 0 } else { RESENDS.get() + 1 };
+        let tries = match (ok, changed) {
+            (true, _) => 0,
+            (false, true) => 1,
+            (false, false) => RESENDS.get() + 1,
+        };
         if tries == 1 {
             log("LogonUI refused a field update: sending it again");
         }

@@ -455,6 +455,8 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                                     view.navigation = Some(navigation);
                                     return true;
                                 }
+                                // Taken at every new start, so a load of the view's own that's blocked can't mark the next one.
+                                let own_start = !redirected.as_bool() && std::mem::take(&mut view.own_start);
                                 let ok = may_navigate(&view.allowed, &view.learned, &uri, user_initiated.as_bool(), redirected.as_bool());
                                 let origin = origin_of(&uri);
                                 if ok && !is_allowed(&view.allowed, &uri) && !view.learned.contains(&origin) {
@@ -464,7 +466,7 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                                 if ok {
                                     // A redirect keeps its navigation's ID and who started it.
                                     if !redirected.as_bool() {
-                                        view.navigation_by_user = user_initiated.as_bool() && !std::mem::take(&mut view.own_start);
+                                        view.navigation_by_user = user_initiated.as_bool() && !own_start;
                                     }
                                     view.navigation = Some(navigation);
                                 } else if redirected.as_bool() && view.navigation == Some(navigation) && !view.navigation_by_user {
