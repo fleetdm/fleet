@@ -2046,6 +2046,20 @@
       "description": "CodeMeter Runtime Kit is WIBU-SYSTEMS software licensing runtime required by CodeMeter-protected applications."
     },
     {
+      "name": "Coder Desktop (ARM64)",
+      "slug": "coder-desktop-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Coder Desktop",
+      "description": "Coder Desktop is a client that connects your computer to Coder workspaces over a secure VPN tunnel and syncs files between them."
+    },
+    {
+      "name": "Coder Desktop",
+      "slug": "coder-desktop/windows",
+      "platform": "windows",
+      "unique_identifier": "Coder Desktop",
+      "description": "Coder Desktop is a client that connects your computer to Coder workspaces over a secure VPN tunnel and syncs files between them."
+    },
+    {
       "name": "CodeRunner",
       "slug": "coderunner/darwin",
       "platform": "darwin",
