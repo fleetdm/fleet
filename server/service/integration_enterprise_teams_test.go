@@ -2812,8 +2812,8 @@ func (s *integrationEnterpriseTestSuite) TestServiceNowIntegrationConfig() {
 
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 		var encryptedKey, appConfigJSON []byte
-		require.NoError(t, sqlx.GetContext(t.Context(), q, &encryptedKey, `SELECT api_key FROM servicenow_integrations`))
-		require.NoError(t, sqlx.GetContext(t.Context(), q, &appConfigJSON, `SELECT json_value FROM app_config_json`))
+		require.NoError(t, sqlx.GetContext(t.Context(), q, &encryptedKey, `SELECT api_key FROM servicenow_integrations WHERE id = 1`))
+		require.NoError(t, sqlx.GetContext(t.Context(), q, &appConfigJSON, `SELECT json_value FROM app_config_json WHERE id = 1`))
 		require.NotEmpty(t, encryptedKey)
 		require.NotContains(t, string(encryptedKey), apiKey)
 		require.NotContains(t, string(appConfigJSON), apiKey)
