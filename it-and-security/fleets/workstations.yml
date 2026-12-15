@@ -150,7 +150,7 @@ controls:
       - path: ../lib/windows/configuration-profiles/Removable storage read-only.xml
         labels_exclude_any:
           - "Windows hosts excluded from external storage restrictions"
-      - path: ../lib/windows/configuration-profiles/Google Chrome managed bookmarks.xml
+      - path: ../lib/windows/configuration-profiles/Google Chrome managed bookmarks (Windows).xml
       - path: ../lib/windows/configuration-profiles/Limit ad tracking (User).xml
       - path: ../lib/windows/configuration-profiles/Limit ad tracking (Device).xml
   windows_updates:
