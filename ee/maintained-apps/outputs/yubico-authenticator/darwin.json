@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.5.0",
+      "version": "7.5.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.yubico.yubioath';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.yubico.yubioath' AND version_compare(bundle_short_version, '7.5.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.yubico.yubioath' AND version_compare(bundle_short_version, '7.5.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.yubico.yubioath' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://developers.yubico.com/yubioath-flutter/Releases/yubico-authenticator-7.5.0-macos.dmg",
+      "installer_url": "https://developers.yubico.com/yubioath-flutter/Releases/yubico-authenticator-7.5.2-macos.dmg",
       "install_script_ref": "a0d000ca",
       "uninstall_script_ref": "6d62afbe",
-      "sha256": "551fdf19e17a7848ad45837b90896327c7fd0449d569e781db8627fc06a1540b",
+      "sha256": "004f3109c618be8ed667f7006354b3cdaec3772e7970d27abf7bfd7453a8a24e",
       "default_categories": [
         "Productivity"
       ]
