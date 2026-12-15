@@ -2231,6 +2231,7 @@ const HostDetailsPage = ({
                       fleetDiskEncryptionSettings
                     )}
                     router={router}
+                    location={location}
                   />
                 </TabPanel>
               )}

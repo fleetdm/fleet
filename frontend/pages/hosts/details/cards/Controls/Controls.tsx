@@ -1,4 +1,5 @@
 import classnames from "classnames";
+import { omit } from "lodash";
 import React, { useCallback, useContext, useMemo, useState } from "react";
 import { InjectedRouter } from "react-router";
 import { Row } from "react-table";
@@ -58,6 +59,12 @@ interface IControlsProps {
   installRequest?: (profileUUID: string) => Promise<void>;
   uninstallRequest?: (profileUUID: string) => Promise<void>;
   router: InjectedRouter;
+  /** When set, the search is kept in the URL's `query` param so the filtered
+   * view can be shared. My device leaves it out and keeps the search local. */
+  location?: {
+    pathname: string;
+    query: Record<string, string | undefined>;
+  };
   className?: string;
 }
 
@@ -83,6 +90,7 @@ const Controls = ({
   uninstallRequest,
   isPremiumTier = false,
   router,
+  location,
   className,
 }: IControlsProps) => {
   const [
@@ -90,7 +98,8 @@ const Controls = ({
     setSelectedControl,
   ] = useState<IHostMdmProfileWithAddedStatus | null>(null);
   const [typeFilter, setTypeFilter] = useState<string>("all_available");
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [localSearchQuery, setLocalSearchQuery] = useState<string>("");
+  const searchQuery = location ? location.query.query ?? "" : localSearchQuery;
   const [showHiddenProfiles, setShowHiddenProfiles] = useState(false);
   const [
     profileToUninstall,
@@ -211,6 +220,22 @@ const Controls = ({
     );
   }, [router, teamId]);
 
+  const onQueryChange = useCallback(
+    ({ searchQuery: newQuery }: { searchQuery: string }) => {
+      if (!location) {
+        setLocalSearchQuery(newQuery);
+        return;
+      }
+      if (newQuery === searchQuery) return;
+      const rest = omit(location.query, "query");
+      router.replace({
+        pathname: location.pathname,
+        query: newQuery ? { ...rest, query: newQuery } : rest,
+      });
+    },
+    [location, router, searchQuery]
+  );
+
   const filteredControls = useMemo(() => {
     let filtered = controls;
     if (isDeviceUser && !showHiddenProfiles) {
@@ -220,8 +245,11 @@ const Controls = ({
       filtered = filtered.filter((control) => control.self_service);
     }
     if (searchQuery) {
-      filtered = filtered.filter((control) =>
-        control.name.toLowerCase().includes(searchQuery.toLowerCase())
+      const q = searchQuery.toLowerCase();
+      filtered = filtered.filter(
+        (control) =>
+          control.name.toLowerCase().includes(q) ||
+          control.profile_uuid.toLowerCase().includes(q)
       );
     }
     return filtered;
@@ -329,13 +357,12 @@ const Controls = ({
         onClickRow={(row: Row<IHostMdmProfileWithAddedStatus>) => {
           setSelectedControl(row.original);
         }}
-        inputPlaceHolder="Search by name"
+        inputPlaceHolder="Search by name or UUID"
         // My device only gets the hidden-profiles toggle.
         searchable={!isDeviceUser}
+        defaultSearchQuery={searchQuery}
         searchQuery={searchQuery}
-        onQueryChange={(data) => {
-          setSearchQuery(data.searchQuery);
-        }}
+        onQueryChange={onQueryChange}
         isClientSideFilter
         customControl={tableCustomFilters}
         keyboardSelectableRows

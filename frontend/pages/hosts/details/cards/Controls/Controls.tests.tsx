@@ -357,7 +357,10 @@ describe("Controls card", () => {
         isConnectedToFleetMdm: true,
       });
 
-      await user.type(screen.getByPlaceholderText("Search by name"), "zzz");
+      await user.type(
+        screen.getByPlaceholderText("Search by name or UUID"),
+        "zzz"
+      );
 
       await waitFor(() =>
         expect(
@@ -541,7 +544,7 @@ describe("Controls card", () => {
         controls: [installed],
       });
       expect(
-        screen.queryByPlaceholderText("Search by name")
+        screen.queryByPlaceholderText("Search by name or UUID")
       ).not.toBeInTheDocument();
     });
 
@@ -658,5 +661,74 @@ describe("Controls card", () => {
     expect(
       screen.queryByRole("switch", { name: "Show hidden profiles" })
     ).not.toBeInTheDocument();
+  });
+  describe("search", () => {
+    const controls = [
+      control({ profile_uuid: "uuid-filevault", name: "FileVault" }),
+      control({ profile_uuid: "uuid-wifi", name: "Wi-Fi" }),
+    ];
+    const location = (query: Record<string, string> = {}) => ({
+      pathname: "/hosts/1/controls",
+      query: { fleet_id: "2", ...query },
+    });
+
+    it("prefills the search and filters the list from the URL", () => {
+      renderControls({ controls, location: location({ query: "wi-fi" }) });
+
+      expect(screen.getByPlaceholderText("Search by name or UUID")).toHaveValue(
+        "wi-fi"
+      );
+      expect(rowCount()).toBe(1);
+      expect(screen.queryAllByText("FileVault")).toHaveLength(0);
+    });
+
+    it("matches profile UUIDs", () => {
+      renderControls({
+        controls,
+        location: location({ query: "uuid-filevault" }),
+      });
+
+      expect(rowCount()).toBe(1);
+      expect(screen.queryAllByText("Wi-Fi")).toHaveLength(0);
+    });
+
+    it("writes the search to the URL, keeping other params", async () => {
+      const router = createMockRouter();
+      const { user } = renderControls({
+        controls,
+        router,
+        location: location(),
+      });
+
+      await user.type(
+        screen.getByPlaceholderText("Search by name or UUID"),
+        "w"
+      );
+
+      await waitFor(() =>
+        expect(router.replace).toHaveBeenLastCalledWith({
+          pathname: "/hosts/1/controls",
+          query: { fleet_id: "2", query: "w" },
+        })
+      );
+    });
+
+    it("removes the param from the URL when the search is cleared", async () => {
+      const router = createMockRouter();
+      const { user } = renderControls({
+        controls,
+        router,
+        location: location({ query: "wi-fi" }),
+      });
+
+      await user.clear(screen.getByPlaceholderText("Search by name or UUID"));
+
+      await waitFor(() =>
+        expect(router.replace).toHaveBeenLastCalledWith({
+          pathname: "/hosts/1/controls",
+          query: { fleet_id: "2" },
+        })
+      );
+    });
   });
 });
