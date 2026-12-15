@@ -46,11 +46,6 @@ func (svc *Service) ConditionalAccessMicrosoftCreateIntegration(ctx context.Cont
 		return "", fleet.ErrMissingLicense
 	}
 
-	// Check that server private key is configured (required for encrypting the proxy secret).
-	if len(svc.config.Server.PrivateKey) == 0 {
-		return "", &fleet.BadRequestError{Message: "Fleet server private key is not configured. Learn more: https://fleetdm.com/learn-more-about/fleet-server-private-key"}
-	}
-
 	// The tenant ID is later sent to the proxy in query strings, so only accept the canonical GUID format Entra uses.
 	if _, err := uuid.Parse(tenantID); len(tenantID) != 36 || err != nil {
 		return "", fleet.NewInvalidArgumentError("microsoft_tenant_id", "must be a valid Microsoft Entra tenant ID (GUID)")
