@@ -620,9 +620,6 @@ func (svc *Service) validateAIProvider(ctx context.Context, invalid *fleet.Inval
 			if merged.HighModel == "" {
 				invalid.Append("ai_provider.high_model", aiProviderReasonModelRequired)
 			}
-			if newKeyProvided && svc.config.Server.PrivateKey == "" {
-				invalid.Append("ai_provider.api_key", missingServerPrivateKeyMessage)
-			}
 			// The stored key is only kept when the provider stays the same: a key for one provider is useless for the
 			// other.
 			if merged.Provider == old.Provider {
