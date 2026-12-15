@@ -6,9 +6,8 @@ import InputField from "components/forms/fields/InputField";
 import Modal from "components/Modal";
 import { notify } from "components/ToastNotification";
 import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
-import { IApiError } from "interfaces/errors";
+import { IApiError, getErrorReason } from "interfaces/errors";
 import conditionalAccessAPI from "services/entities/conditional_access";
-import { getErrorReason } from "interfaces/errors";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
 
 import { getConditionalAccessErrorMessage } from "../../helpers";
