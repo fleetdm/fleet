@@ -3488,6 +3488,7 @@ CREATE TABLE `servicenow_hosts` (
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `servicenow_integrations` (
   `id` int unsigned NOT NULL DEFAULT '1',
+  `api_key` blob NOT NULL,
   `url` varchar(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `state` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'syncing',
   `error_message` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,

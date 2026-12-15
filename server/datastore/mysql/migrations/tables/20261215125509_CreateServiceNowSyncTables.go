@@ -13,6 +13,7 @@ func Up_20261215125509(tx *sql.Tx) error {
 	if _, err := tx.Exec(`
 CREATE TABLE IF NOT EXISTS servicenow_integrations (
 	id                INT UNSIGNED NOT NULL DEFAULT 1,
+	api_key           BLOB NOT NULL,
 	url               VARCHAR(2048) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
 	state             VARCHAR(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'syncing',
 	error_message     TEXT COLLATE utf8mb4_unicode_ci,
