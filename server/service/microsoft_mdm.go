@@ -3092,7 +3092,7 @@ func (svc *Service) handleESPRelease(ctx context.Context, device *fleet.MDMWindo
 		}
 		// A user-scoped profile held for a missing user context is deliberately pending and cannot reach a terminal
 		// state until a user signs in, which cannot happen until the ESP releases the device.
-		heldForUserContext := microsoft_mdm.WindowsUserContextStateFromDevice(device) == fleet.WindowsUserContextCanArrive
+		heldForUserContext := microsoft_mdm.WindowsUserContextStateFromDevice(device).HoldsUserScope()
 		for _, p := range profiles {
 			if p.OperationType != fleet.MDMOperationTypeInstall {
 				continue
@@ -4912,7 +4912,11 @@ func applyWindowsUserScopeGate(
 		if !ok {
 			return false
 		}
-		return microsoft_mdm.WindowsUserContextStateFor(uc.EnrollUserID, uc.LastLoginStatus) == fleet.WindowsUserContextCanArrive
+		return microsoft_mdm.WindowsUserContextStateFor(uc).HoldsUserScope()
+	}
+	holdDetail := func(hostUUID string, op fleet.MDMOperationType) string {
+		uc := userContexts[hostUUID]
+		return fleet.WindowsUserScopeHoldDetailFor(op, microsoft_mdm.WindowsUserContextStateFor(uc), microsoft_mdm.IsValidUPN(uc.EnrollUserID))
 	}
 
 	var held, unchanged int
@@ -4931,8 +4935,7 @@ func applyWindowsUserScopeGate(
 			// No command is enqueued for this host, so the row must not point at one.
 			payload.CommandUUID = ""
 			payload.Status = nil
-			payload.Detail = fleet.WindowsUserScopeHoldDetailFor(fleet.MDMOperationTypeInstall,
-				microsoft_mdm.IsValidUPN(userContexts[hostUUID].EnrollUserID))
+			payload.Detail = holdDetail(hostUUID, fleet.MDMOperationTypeInstall)
 
 			// A held row must keep recording the version the device actually has, not the version that was never sent.
 			current := currentProfileRow(currentByHost, hostUUID, profUUID)
@@ -5000,13 +5003,12 @@ func applyWindowsUserScopeGate(
 			// stays at a NULL status, which is how the reconciler re-derives a pending removal, so the hold retries itself
 			// every tick with no further bookkeeping.
 			heldRow := &fleet.MDMWindowsBulkUpsertHostProfilePayload{
-				ProfileUUID:   profUUID,
-				HostUUID:      hostUUID,
-				ProfileName:   row.ProfileName,
-				OperationType: fleet.MDMOperationTypeRemove,
-				Status:        nil,
-				Detail: fleet.WindowsUserScopeHoldDetailFor(fleet.MDMOperationTypeRemove,
-					microsoft_mdm.IsValidUPN(userContexts[hostUUID].EnrollUserID)),
+				ProfileUUID:        profUUID,
+				HostUUID:           hostUUID,
+				ProfileName:        row.ProfileName,
+				OperationType:      fleet.MDMOperationTypeRemove,
+				Status:             nil,
+				Detail:             holdDetail(hostUUID, fleet.MDMOperationTypeRemove),
 				Checksum:           row.Checksum,
 				CommandUUID:        "", // no command is enqueued for this host, so the row must not point at one
 				HeldForUserContext: true,
