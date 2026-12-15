@@ -488,7 +488,7 @@ elif [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
             exit 1
         fi
         # fleetctl names the target after the file's extension, and fleetd looks for windows-sign-in.tar.gz.
-        if [[ ${!path_var} != *.tar.gz ]]; then
+        if [[ ${!path_var} != *.tar.gz || ${!path_var} == *.app.tar.gz ]]; then
             echo "Path $path_var='${!path_var}' must be a .tar.gz archive."
             exit 1
         fi
