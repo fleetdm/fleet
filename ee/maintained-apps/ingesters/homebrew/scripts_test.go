@@ -3077,15 +3077,15 @@ kill() { [[ -n "$ignored" ]] || running=${running/ com.example.Foo / }; }
 	const remove = "rm -rf /Applications//Foo.app"
 
 	for name, uninstall := range map[string]*brewUninstall{
-		"quit and signal": {Quit: strs("com.example.Foo"), Signal: strs("KILL", "com.example.Foo")},
-		"signal only":     {Signal: strs("TERM", "com.example.Foo")},
+		"quit and signal": {Quit: strs("com.example.Foo"), Signal: brewSignals{{"KILL", "com.example.Foo"}}},
+		"signal only":     {Signal: brewSignals{{"TERM", "com.example.Foo"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			script := uninstallScriptForApp(inputApp{UniqueIdentifier: "com.example.Foo"}, &brewCask{Artifacts: []*brewArtifact{
 				{Uninstall: []*brewUninstall{uninstall}},
 				{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}},
 			}})
-			signaled := "Successfully signaled PID 123 with signal " + uninstall.Signal.Other[0] + "."
+			signaled := "Successfully signaled PID 123 with signal " + uninstall.Signal[0][0] + "."
 
 			out, code := runStubbedUninstallScript(t, stubs+script, "com.example.Foo", "com.example.Foo", "")
 			require.Zero(t, code, out)
@@ -3120,7 +3120,7 @@ kill() { [[ -n "$ignored" ]] || running=${running/ com.example.Foo / }; }
 		require.NoError(t, os.WriteFile(pkill, []byte("#!/bin/bash\necho \"pkill $*\"\ntouch "+shellSingleQuote(stopped)+"\n"), 0o755)) //nolint:gosec // G306: the test executes it
 		script := uninstallScriptForApp(inputApp{UniqueIdentifier: "com.example.Foo"}, &brewCask{Artifacts: []*brewArtifact{
 			{Uninstall: []*brewUninstall{{
-				Signal: strs("TERM", "com.example.Foo"),
+				Signal: brewSignals{{"TERM", "com.example.Foo"}},
 				Script: optjson.StringOr[map[string]any]{IsOther: true, Other: map[string]any{
 					"executable": pkill, "args": []any{"-TERM", "Foo"}, "must_succeed": false,
 				}},
@@ -3217,7 +3217,7 @@ func TestUninstallScriptQuitsAppOnce(t *testing.T) {
 			{Uninstall: []*brewUninstall{{EarlyScript: optjson.StringOr[map[string]any]{IsOther: true, Other: map[string]any{
 				"executable": "/usr/bin/chflags", "args": []any{"-RL", "noschg", "/Applications/Foo.app"},
 			}}}}},
-			{Uninstall: []*brewUninstall{{Signal: strs("TERM", "com.example.Foo")}}},
+			{Uninstall: []*brewUninstall{{Signal: brewSignals{{"TERM", "com.example.Foo"}}}}},
 			appArtifact,
 		}})
 		require.Len(t, stoppingQuit.FindAllString(script, -1), 1, script)
@@ -3236,7 +3236,7 @@ func TestUninstallScriptQuitsAppOnce(t *testing.T) {
 	t.Run("cask signals the app and runs a script", func(t *testing.T) {
 		script := uninstallScriptForApp(app, &brewCask{Artifacts: []*brewArtifact{
 			{Uninstall: []*brewUninstall{{
-				Signal: strs("TERM", "com.example.Foo"),
+				Signal: brewSignals{{"TERM", "com.example.Foo"}},
 				Script: optjson.StringOr[map[string]any]{IsOther: true, Other: map[string]any{
 					"executable": "/usr/bin/pkill", "args": []any{"-TERM", "Foo"}, "must_succeed": false,
 				}},
@@ -3258,7 +3258,7 @@ func TestUninstallScriptQuitsAppOnce(t *testing.T) {
 	// Like busycontacts: the signal is the fallback for a quit that fails.
 	t.Run("cask quits and signals the app", func(t *testing.T) {
 		script := uninstallScriptForApp(app, &brewCask{Artifacts: []*brewArtifact{
-			{Uninstall: []*brewUninstall{{Quit: strs("com.example.Foo"), Signal: strs("KILL", "com.example.Foo")}}},
+			{Uninstall: []*brewUninstall{{Quit: strs("com.example.Foo"), Signal: brewSignals{{"KILL", "com.example.Foo"}}}}},
 			appArtifact,
 		}})
 		require.Len(t, stoppingQuit.FindAllString(script, -1), 1, script)
@@ -3274,7 +3274,7 @@ func TestUninstallScriptQuitsAppOnce(t *testing.T) {
 
 	t.Run("cask signals something else", func(t *testing.T) {
 		script := uninstallScriptForApp(app, &brewCask{Artifacts: []*brewArtifact{
-			{Uninstall: []*brewUninstall{{Signal: strs("TERM", "com.example.Updater")}}},
+			{Uninstall: []*brewUninstall{{Signal: brewSignals{{"TERM", "com.example.Updater"}}}}},
 			appArtifact,
 		}})
 		require.Contains(t, script, quit)
@@ -4016,4 +4016,33 @@ forget_pkg() { echo "forget_pkg $1"; }
 			require.Contains(t, out, want)
 		}
 	})
+}
+
+func TestBrewSignalsUnmarshal(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in   string
+		want brewSignals
+	}{
+		"single pair": {`{"signal": ["TERM", "com.example.Foo"]}`, brewSignals{{"TERM", "com.example.Foo"}}},
+		"array of pairs": {
+			`{"signal": [["TERM", "com.example.Foo"], ["KILL", "com.example.Bar"]]}`,
+			brewSignals{{"TERM", "com.example.Foo"}, {"KILL", "com.example.Bar"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var u brewUninstall
+			require.NoError(t, json.Unmarshal([]byte(tc.in), &u))
+			require.Equal(t, tc.want, u.Signal)
+		})
+	}
+
+	script := uninstallScriptForApp(inputApp{UniqueIdentifier: "com.example.Foo"}, &brewCask{Artifacts: []*brewArtifact{
+		{Uninstall: []*brewUninstall{{Signal: brewSignals{{"TERM", "com.example.Helper"}, {"KILL", "com.example.Foo"}}}}},
+		{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}},
+	}})
+	require.Contains(t, script, `send_signal 'TERM' 'com.example.Helper' "$LOGGED_IN_USER"`)
+	require.Contains(t, script, `send_signal 'KILL' 'com.example.Foo' "$LOGGED_IN_USER"`)
+	require.True(t, uninstallSignalsApp(&brewCask{Artifacts: []*brewArtifact{
+		{Uninstall: []*brewUninstall{{Signal: brewSignals{{"TERM", "com.example.Helper"}, {"KILL", "com.example.Foo"}}}}},
+	}}, "com.example.Foo"))
 }
