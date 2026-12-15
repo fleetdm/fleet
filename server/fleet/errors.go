@@ -66,6 +66,7 @@ var (
 	AppStoreAppAlreadyAddedMessage        = "Couldn't add. %s already has %s on the %s fleet. To add another version, go to the software's details page and select Add version."
 	MicrosoftStorePlatformRequiredMessage = "Couldn't add software. platform is required for Microsoft Store apps."
 	MicrosoftStoreNoListingMessage        = "Couldn't add. This app isn't available in the Microsoft Store. Check the application ID and try again."
+	MicrosoftStoreInvalidIDMessage        = "Couldn't add. That doesn't look like a Microsoft Store ID. Store IDs are 12 to 14 letters and numbers, like 9NBLGGH4NNS1."
 	MicrosoftStoreNoPackageMessage        = "Couldn't add. Microsoft doesn't provide a package for this app, so Fleet can't install it. This is common for games."
 	MicrosoftStoreUnreachableMessage      = "Couldn't add. Fleet couldn't reach the Microsoft Store. Please try again."
 	// Args: the app name from the Microsoft Store.

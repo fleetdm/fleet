@@ -3401,6 +3401,18 @@ func TestAddAppStoreAppMicrosoftStore(t *testing.T) {
 		require.False(t, fx.ds.InsertVPPAppWithTeamFuncInvoked)
 	})
 
+	t.Run("malformed ID is rejected before any lookup", func(t *testing.T) {
+		fx := newAddAppStoreAppFixture(t)
+		stubMicrosoftStore(t, func(context.Context, string) (*msstore.StoreApp, error) {
+			t.Fatal("unexpected Store lookup")
+			return nil, nil
+		})
+		_, err := fx.svc.AddAppStoreApp(fx.ctx, nil, fleet.VPPAppTeam{AdamID: "not_a_valid_app_lowercase", Platform: fleet.WindowsPlatform})
+		require.ErrorContains(t, err, fleet.MicrosoftStoreInvalidIDMessage)
+		require.Equal(t, http.StatusUnprocessableEntity, vppErrStatus(err))
+		require.False(t, fx.ds.InsertVPPAppWithTeamFuncInvoked)
+	})
+
 	t.Run("lookup errors", func(t *testing.T) {
 		for _, tc := range []struct {
 			name       string
@@ -3744,6 +3756,66 @@ func TestBatchAssociateVPPAppsMicrosoftStore(t *testing.T) {
 		}
 	})
 
+	t.Run("malformed ID fails as written before any lookup", func(t *testing.T) {
+		for _, mode := range modes {
+			t.Run(mode.name, func(t *testing.T) {
+				fx, lookups := setup(t, mode.newFleet, nil)
+				err := fx.apply(mode.dryRun, windows("not_a_valid_app_lowercase", ""))
+				require.ErrorContains(t, err, `Couldn't apply (app_store_id "not_a_valid_app_lowercase"). That doesn't look like a Microsoft Store ID. Store IDs are 12 to 14 letters and numbers, like 9NBLGGH4NNS1.`)
+				require.Equal(t, http.StatusUnprocessableEntity, vppErrStatus(err))
+				require.Empty(t, *lookups)
+				requireNothingWritten(t, fx)
+			})
+		}
+	})
+
+	t.Run("valid lowercase ID is looked up uppercase and stored uppercase", func(t *testing.T) {
+		fx, lookups := setup(t, false, nil)
+		require.NoError(t, fx.apply(false, windows("9plm9xgg6vks", "")))
+		require.Equal(t, []string{"9PLM9XGG6VKS"}, *lookups)
+		require.Len(t, fx.inserted, 1)
+		require.Equal(t, windowsAppID, fx.inserted[0].VPPAppID)
+	})
+
+	t.Run("not-in-Store error quotes the ID as written", func(t *testing.T) {
+		for _, mode := range modes {
+			t.Run(mode.name, func(t *testing.T) {
+				fx, _ := setup(t, mode.newFleet, msstore.ErrNoListing)
+				err := fx.apply(mode.dryRun, windows("9plm9xgg6vks", ""))
+				require.ErrorContains(t, err, `Couldn't apply (app_store_id "9plm9xgg6vks"). This app isn't available in the Microsoft Store.`)
+			})
+		}
+	})
+
+	t.Run("payload validation errors quote the ID as written", func(t *testing.T) {
+		withConfig := windows("9plm9xgg6vks", "")
+		withConfig.Configuration = []byte(`{}`)
+		withLocation := windows("9plm9xgg6vks", "")
+		withLocation.Location = "Some token"
+		for _, tc := range []struct {
+			name     string
+			payloads []fleet.VPPBatchPayload
+			want     string
+		}{
+			{"configuration", []fleet.VPPBatchPayload{withConfig},
+				`Couldn't apply (app_store_id "9plm9xgg6vks"). Microsoft Store apps don't support configurations.`},
+			{"location", []fleet.VPPBatchPayload{withLocation},
+				`Couldn't apply (app_store_id "9plm9xgg6vks"). location isn't supported for Microsoft Store apps.`},
+			{"versions", []fleet.VPPBatchPayload{windows("9plm9xgg6vks", ""), windows("9plm9xgg6vks", "Beta")},
+				`Couldn't edit app store app (9plm9xgg6vks). The app has an entry without versions and an entry with versions. Use one entry with versions.`},
+		} {
+			for _, mode := range modes {
+				t.Run(tc.name+"/"+mode.name, func(t *testing.T) {
+					fx, lookups := setup(t, mode.newFleet, nil)
+					err := fx.apply(mode.dryRun, tc.payloads...)
+					require.ErrorContains(t, err, tc.want)
+					require.Empty(t, *lookups)
+					requireNothingWritten(t, fx)
+				})
+			}
+		}
+	})
+
 	t.Run("version names compare under the Store's ID", func(t *testing.T) {
 		for _, mode := range modes {
 			t.Run(mode.name, func(t *testing.T) {
@@ -3752,7 +3824,7 @@ func TestBatchAssociateVPPAppsMicrosoftStore(t *testing.T) {
 					return []fleet.DuplicateStringGroup{{Indices: []int{0, 1}}}, nil
 				}
 				err := fx.apply(mode.dryRun, windows("9plm9xgg6vks", "Stable"), windows("9PLM9XGG6VKS", "stable"))
-				require.ErrorContains(t, err, `Couldn't edit app store app (9PLM9XGG6VKS). More than one version is named "stable".`)
+				require.ErrorContains(t, err, `Couldn't edit app store app (9plm9xgg6vks). More than one version is named "stable".`)
 				requireNothingWritten(t, fx)
 			})
 		}
@@ -3872,16 +3944,16 @@ func TestBatchAssociateVPPAppsMicrosoftStore(t *testing.T) {
 			wantStatus int
 		}{
 			{"no listing", msstore.ErrNoListing,
-				`Couldn't apply (app_store_id "9PLM9XGG6VKS"). This app isn't available in the Microsoft Store. Check the application ID and try again.`,
+				`Couldn't apply (app_store_id "9plm9xgg6vks"). This app isn't available in the Microsoft Store. Check the application ID and try again.`,
 				http.StatusUnprocessableEntity},
 			{"no package", msstore.ErrNoPackage,
-				`Couldn't apply (app_store_id "9PLM9XGG6VKS"). Microsoft doesn't provide a package for this app, so Fleet can't install it. This is common for games.`,
+				`Couldn't apply (app_store_id "9plm9xgg6vks"). Microsoft doesn't provide a package for this app, so Fleet can't install it. This is common for games.`,
 				http.StatusUnprocessableEntity},
 			{"classic app", &msstore.ClassicAppError{Name: "Zoom Workplace"},
-				`Couldn't apply (app_store_id "9PLM9XGG6VKS"). Fleet doesn't support Zoom Workplace as a Microsoft Store app. Add it as a Fleet-maintained app or a custom package instead.`,
+				`Couldn't apply (app_store_id "9plm9xgg6vks"). Fleet doesn't support Zoom Workplace as a Microsoft Store app. Add it as a Fleet-maintained app or a custom package instead.`,
 				http.StatusUnprocessableEntity},
 			{"unreachable", fmt.Errorf("%w: dial tcp 10.0.0.1:443: timeout", msstore.ErrUnreachable),
-				`Couldn't apply (app_store_id "9PLM9XGG6VKS"). Fleet couldn't reach the Microsoft Store. Please try again.`,
+				`Couldn't apply (app_store_id "9plm9xgg6vks"). Fleet couldn't reach the Microsoft Store. Please try again.`,
 				http.StatusBadGateway},
 		} {
 			for _, mode := range modes {
@@ -3900,7 +3972,7 @@ func TestBatchAssociateVPPAppsMicrosoftStore(t *testing.T) {
 
 	t.Run("a real apply checks secrets in Windows scripts per app", func(t *testing.T) {
 		ok := windows("9NBLGGH4Z5TX", "")
-		missing := windows("9PLM9XGG6VKS", "")
+		missing := windows("9plm9xgg6vks", "")
 		missing.InstallScript = new("install $FLEET_SECRET_MISSING")
 		missing.PostInstallScript = new("post")
 
@@ -3925,7 +3997,7 @@ func TestBatchAssociateVPPAppsMicrosoftStore(t *testing.T) {
 					require.False(t, fx.ds.ValidateEmbeddedSecretsFuncInvoked)
 					return
 				}
-				require.Equal(t, `Couldn't apply (app_store_id "9PLM9XGG6VKS"). Secret variable "$FLEET_SECRET_MISSING" missing from database`, vppErrMessage(t, err))
+				require.Equal(t, `Couldn't apply (app_store_id "9plm9xgg6vks"). Secret variable "$FLEET_SECRET_MISSING" missing from database`, vppErrMessage(t, err))
 				require.Equal(t, http.StatusUnprocessableEntity, vppErrStatus(err))
 				require.Equal(t, [][]string{
 					{msstore.DefaultInstallScript, msstore.DefaultUninstallScript, ""},
