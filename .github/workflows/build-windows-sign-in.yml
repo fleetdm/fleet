@@ -52,14 +52,15 @@ jobs:
         # rust-toolchain.toml pins the version, components and targets.
         run: rustup show active-toolchain || rustup toolchain install
 
+      # Pull requests already ran these on the code a tag or a push to main builds.
       - name: Check formatting and lints
-        if: matrix.arch == 'amd64'
+        if: github.event_name == 'pull_request' && matrix.arch == 'amd64'
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets --target ${{ matrix.target }} -- -D warnings
 
       - name: Test
-        if: matrix.arch == 'amd64'
+        if: github.event_name == 'pull_request' && matrix.arch == 'amd64'
         run: cargo test --locked --target ${{ matrix.target }}
 
       - name: Build

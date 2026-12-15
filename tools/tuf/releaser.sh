@@ -429,10 +429,26 @@ release_swiftDialog_to_stable () {
 }
 
 release_windows_sign_in_to_stable () {
-    # Absolute, because fleetctl runs from the TUF directory.
-    local amd64_path arm64_path
-    amd64_path="$(cd "$(dirname "$WINDOWS_SIGN_IN_PATH")" && pwd)/$(basename "$WINDOWS_SIGN_IN_PATH")"
-    arm64_path="$(cd "$(dirname "$WINDOWS_SIGN_IN_ARM64_PATH")" && pwd)/$(basename "$WINDOWS_SIGN_IN_ARM64_PATH")"
+    echo "Releasing windows-sign-in to stable..."
+    local tag="windows-sign-in-v$VERSION" dir amd64_path arm64_path
+    if [[ "$SKIP_PR_AND_TAG_PUSH" != "1" ]]; then
+        prompt "A tag will be pushed to trigger a Github Action to build and sign windows-sign-in."
+        pushd "$GIT_REPOSITORY_DIRECTORY"
+        git tag "$tag"
+        git push origin "$tag"
+        popd
+    fi
+    dir="$ARTIFACTS_DOWNLOAD_DIRECTORY/windows-sign-in"
+    mkdir -p "$dir"
+    "$GO_TOOLS_DIRECTORY/download-artifacts" windows-sign-in \
+        --git-tag "$tag" \
+        --output-directory "$dir" \
+        --github-username "$GITHUB_USERNAME" --github-api-token "$GITHUB_TOKEN" \
+        --retry
+    amd64_path="$dir/windows/windows-sign-in.tar.gz"
+    arm64_path="$dir/windows-arm64/windows-sign-in.tar.gz"
+    check_windows_sign_in_arch "$amd64_path" 6486 amd64
+    check_windows_sign_in_arch "$arm64_path" 64aa arm64
     pushd "$TUF_DIRECTORY"
     "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$amd64_path" --platform windows --name windows-sign-in --version "$VERSION" -t stable
     "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$arm64_path" --platform windows-arm64 --name windows-sign-in --version "$VERSION" -t stable
@@ -495,28 +511,12 @@ elif [[ $ACTION == "release-swiftDialog-to-stable" ]]; then
     release_swiftDialog_to_stable
     push_to_staging
 elif [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
-    if [[ -z $VERSION ]]; then
-        echo "Missing VERSION"
-        exit 1
-    fi
-    for path_var in WINDOWS_SIGN_IN_PATH WINDOWS_SIGN_IN_ARM64_PATH; do
-        if [[ -z ${!path_var} ]]; then
-            echo "Missing $path_var"
-            exit 1
-        fi
-        if [[ ! -f ${!path_var} ]]; then
-            echo "Path $path_var='${!path_var}' does not exist or is not accessible."
-            exit 1
-        fi
-        # fleetctl names the target after the file's extension, and fleetd looks for windows-sign-in.tar.gz.
-        if [[ ${!path_var} != *.tar.gz || ${!path_var} == *.app.tar.gz ]]; then
-            echo "Path $path_var='${!path_var}' must be a .tar.gz archive."
+    for var in VERSION GITHUB_USERNAME GITHUB_TOKEN_1PASSWORD_PATH; do
+        if [[ -z ${!var} ]]; then
+            echo "Missing $var"
             exit 1
         fi
     done
-    check_windows_sign_in_arch "$WINDOWS_SIGN_IN_PATH" 6486 amd64
-    check_windows_sign_in_arch "$WINDOWS_SIGN_IN_ARM64_PATH" 64aa arm64
-    prompt "Using $WINDOWS_SIGN_IN_PATH and $WINDOWS_SIGN_IN_ARM64_PATH"
 
     trap clean_up EXIT
     setup

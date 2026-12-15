@@ -25,6 +25,7 @@ func main() {
 		orbitCommand(),
 		desktopCommand(),
 		osquerydCommand(),
+		windowsSignInCommand(),
 	}
 	if err := app.Run(os.Args); err != nil {
 		fmt.Fprintf(os.Stdout, "Error: %+v\n", err)
@@ -250,11 +251,89 @@ func extractZipFile(archiveReader *zip.File, destPath string) error {
 	return nil
 }
 
+func windowsSignInCommand() *cli.Command {
+	var (
+		gitTag          string
+		outputDirectory string
+		githubUsername  string
+		githubAPIToken  string
+		retry           bool
+	)
+	return &cli.Command{
+		Name:  "windows-sign-in",
+		Usage: "Fetch the windows-sign-in archives from the build-windows-sign-in.yml action",
+		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:        "git-tag",
+				EnvVars:     []string{"DOWNLOAD_ARTIFACTS_GIT_TAG"},
+				Required:    true,
+				Destination: &gitTag,
+				Usage:       "git tag generated for the windows-sign-in release",
+			},
+			&cli.StringFlag{
+				Name:        "output-directory",
+				EnvVars:     []string{"DOWNLOAD_ARTIFACTS_OUTPUT_DIRECTORY"},
+				Required:    true,
+				Destination: &outputDirectory,
+				Usage:       "name of the output directory to create and download the windows-sign-in archives",
+			},
+			&cli.StringFlag{
+				Name:        "github-username",
+				EnvVars:     []string{"DOWNLOAD_ARTIFACTS_GITHUB_USERNAME"},
+				Required:    true,
+				Destination: &githubUsername,
+				Usage:       "Github username",
+			},
+			&cli.StringFlag{
+				Name:        "github-api-token",
+				EnvVars:     []string{"DOWNLOAD_ARTIFACTS_GITHUB_API_TOKEN"},
+				Required:    true,
+				Destination: &githubAPIToken,
+				Usage:       "Github API token (https://github.com/settings/tokens)",
+			},
+			&cli.BoolFlag{
+				Name:        "retry",
+				EnvVars:     []string{"DOWNLOAD_ARTIFACTS_RETRY"},
+				Destination: &retry,
+				Usage:       "Whether to retry if the artifact doesn't exist yet",
+			},
+		},
+		Action: func(c *cli.Context) error {
+			return downloadComponents("build-windows-sign-in.yml", gitTag, windowsSignInArtifactNames,
+				outputDirectory, githubUsername, githubAPIToken, retry)
+		},
+	}
+}
+
+// windowsSignInArtifactNames are the signed archives the workflow's package job uploads; a run also holds unsigned binaries.
+var windowsSignInArtifactNames = map[string]string{
+	"windows":       "windows-sign-in-amd64.tar.gz",
+	"windows-arm64": "windows-sign-in-arm64.tar.gz",
+}
+
+// artifactURLs maps each platform in artifactNames to the download URL of its artifact in a run.
+func artifactURLs(artifacts []*github.Artifact, artifactNames map[string]string) map[string]string {
+	urls := make(map[string]string)
+	for _, artifact := range artifacts {
+		found := false
+		for platform, name := range artifactNames {
+			if artifact.GetName() == name {
+				urls[platform] = artifact.GetArchiveDownloadURL()
+				found = true
+			}
+		}
+		if !found {
+			fmt.Printf("skipping artifact name: %q\n", artifact.GetName())
+		}
+	}
+	return urls
+}
+
 func downloadComponents(workflowName string, headBranch string, artifactNames map[string]string, outputDirectory string, githubUsername string, githubAPIToken string, retry bool) error {
 	if err := os.RemoveAll(outputDirectory); err != nil {
 		return err
 	}
-	for _, osPath := range []string{"macos", "windows", "windows-arm64", "linux", "linux-arm64"} {
+	for osPath := range artifactNames {
 		if err := os.MkdirAll(filepath.Join(outputDirectory, osPath), constant.DefaultDirMode); err != nil {
 			return err
 		}
@@ -311,30 +390,14 @@ func downloadComponents(workflowName string, headBranch string, artifactNames ma
 		if err != nil {
 			return err
 		}
-		urls = make(map[string]string)
-		for _, artifact := range artifactList.Artifacts {
-			switch {
-			case *artifact.Name == artifactNames["linux"]:
-				urls["linux"] = *artifact.ArchiveDownloadURL
-			case *artifact.Name == artifactNames["linux-arm64"]:
-				urls["linux-arm64"] = *artifact.ArchiveDownloadURL
-			case *artifact.Name == artifactNames["macos"]:
-				urls["macos"] = *artifact.ArchiveDownloadURL
-			case *artifact.Name == artifactNames["windows"]:
-				urls["windows"] = *artifact.ArchiveDownloadURL
-			case *artifact.Name == artifactNames["windows-arm64"]:
-				urls["windows-arm64"] = *artifact.ArchiveDownloadURL
-			default:
-				fmt.Printf("skipping artifact name: %q\n", *artifact.Name)
-			}
-		}
-		if len(urls) == 5 || !retry {
+		urls = artifactURLs(artifactList.Artifacts, artifactNames)
+		if len(urls) == len(artifactNames) || !retry {
 			break
 		}
 		fmt.Printf("All artifacts are not available yet, the workflow might still be running, retrying in 60s...\n")
 		fmt.Printf("Workflow Run ID: %d\n", *workflowRun.ID)
 		fmt.Printf("Workflow Run URL: %s\n", *workflowRun.HTMLURL)
-		fmt.Printf("Artifacts found (%d/5):\n", len(urls))
+		fmt.Printf("Artifacts found (%d/%d):\n", len(urls), len(artifactNames))
 		for platform := range urls {
 			fmt.Printf("  ✓ %s (%s)\n", platform, artifactNames[platform])
 		}
@@ -352,7 +415,7 @@ func downloadComponents(workflowName string, headBranch string, artifactNames ma
 		}
 		time.Sleep(60 * time.Second)
 	}
-	if len(urls) != 5 {
+	if len(urls) != len(artifactNames) {
 		return fmt.Errorf("missing some artifact: %+v", urls)
 	}
 	for osName, downloadURL := range urls {
