@@ -20,3 +20,9 @@
 - This stops the end user from using one lock for both the work profile and the host.
 - Until the end user sets a work profile lock, Android reports `passwordPolicies` with a reason of `USER_ACTION`, and Fleet shows the profile as "Failed" on **Host > OS settings**. The profile moves to "Verified" after the end user sets the lock.
 - `unifiedLockSettings` requires Android 9 or later, and Android rejects the policy unless `passwordScope` is `SCOPE_PROFILE`.
+
+
+## [Set default browser to Chrome](set-default-browser-to-chrome.json)
+
+- Google rejects this profile, and every other profile on the host, unless Fleet has added Chrome to the host's policy. Add Google Chrome in Fleet, and install it during setup experience or make it available in self-service for the host. Chrome coming with the host as a system app isn't enough.
+- Learn more in [Profiles that reference an app](https://fleetdm.com/guides/custom-os-settings#profiles-that-reference-an-app).
