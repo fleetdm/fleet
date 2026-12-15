@@ -1,0 +1,1 @@
+- Updated `github.com/gorilla/websocket` and `golang.org/x/crypto` to fix vulnerabilities GO-2026-6278 and GO-2026-5932.

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.101.0",
+      "version": "4.102.0",
       "queries": {
         "exists": "SELECT 1 WHERE EXISTS (SELECT 1 FROM programs WHERE name = 'Docker Desktop' AND publisher = 'Docker Inc.') OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
-        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Docker Desktop' AND publisher = 'Docker Inc.' AND version_compare(version, '4.101.0') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
+        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Docker Desktop' AND publisher = 'Docker Inc.' AND version_compare(version, '4.102.0') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'docker desktop.exe');"
       },
-      "installer_url": "https://desktop.docker.com/win/main/arm64/247714/Docker%20Desktop%20Installer.exe",
+      "installer_url": "https://desktop.docker.com/win/main/arm64/247973/Docker%20Desktop%20Installer.exe",
       "install_script_ref": "158b8eaf",
       "uninstall_script_ref": "0b74af50",
-      "sha256": "ab91b0382c25451b33ed029ab353d8f5198ede739728b16ebeeb5eb3a383a0c1",
+      "sha256": "14cb80505684673c3e64e755dbed08cd834311486048fc00deef80ffb427c126",
       "default_categories": [
         "Developer tools"
       ]

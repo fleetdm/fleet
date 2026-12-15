@@ -330,7 +330,7 @@ const PolicyAutomationsFields = forwardRef<
       () =>
         (selectedTitlePackages ?? []).map((pkg) => ({
           label: pkg.name,
-          value: String(pkg.installer_id),
+          value: String(pkg.id),
           helpText: generateSoftwarePackageOptionHelpText(pkg),
         })),
       [selectedTitlePackages]
@@ -351,10 +351,10 @@ const PolicyAutomationsFields = forwardRef<
       if (!selectedTitlePackages || selectedTitlePackages.length === 0) return;
       const stillValid =
         softwarePackageId !== null &&
-        selectedTitlePackages.some((p) => p.installer_id === softwarePackageId);
+        selectedTitlePackages.some((p) => p.id === softwarePackageId);
       if (stillValid) return;
       const first = findFirstAddedPackage(selectedTitlePackages);
-      if (first) setSoftwarePackageId(first.installer_id);
+      if (first) setSoftwarePackageId(first.id);
     }, [selectedTitlePackages, softwarePackageId]);
 
     const scriptOptions: CustomOptionType[] = useMemo(

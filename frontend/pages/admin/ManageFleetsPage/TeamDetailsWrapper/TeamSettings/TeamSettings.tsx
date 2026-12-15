@@ -76,7 +76,7 @@ const validateTeamSettingsFormData = (
   if (curFormData.teamHostStatusWebhookEnabled) {
     if (!isValidURL({ url: curFormData.teamHostStatusWebhookDestinationUrl })) {
       const errorPrefix = curFormData.teamHostStatusWebhookDestinationUrl
-        ? `${curFormData.teamHostStatusWebhookDestinationUrl} is not`
+        ? "Enter"
         : "Please enter";
       errors.host_status_webhook_destination_url = `${errorPrefix} a valid webhook destination URL`;
     }

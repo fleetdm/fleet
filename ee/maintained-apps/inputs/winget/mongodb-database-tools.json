@@ -1,0 +1,12 @@
+{
+  "name": "MongoDB Database Tools",
+  "slug": "mongodb-database-tools/windows",
+  "package_identifier": "MongoDB.DatabaseTools",
+  "unique_identifier": "MongoDB Tools",
+  "fuzzy_match_name": true,
+  "open_process_names": ["bsondump.exe", "mongodump.exe", "mongoexport.exe", "mongofiles.exe", "mongoimport.exe", "mongorestore.exe", "mongostat.exe", "mongotop.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}

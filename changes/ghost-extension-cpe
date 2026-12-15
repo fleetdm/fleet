@@ -1,0 +1,1 @@
+- Fixed false-positive Ghost CMS vulnerabilities being reported for the Ghost theme-development extension in VS Code and its forks.
