@@ -1,1 +1,0 @@
-- Fixed the `fleet-gitops` skill validator that `fleetctl new` adds to GitOps repos (`scripts/validate.py`) failing every fleet file that sets `software.patch_deadline_settings`. It now accepts the key and checks `days` and `time` the same way `fleetctl gitops` does.
