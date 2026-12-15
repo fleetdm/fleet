@@ -223,7 +223,12 @@ if [[ ! "$NEW_BUNDLE_ID" =~ ^com\.mindjet\.mindmanager\.[0-9]+$ ]]; then
 	exit 1
 fi
 # copy to the applications folder
-quit_and_track_application "$NEW_BUNDLE_ID" || exit 1
+rm -rf "$APPDIR/.MindManager.app.fleet-new" || exit 1
+if ! cp -R "$TMPDIR/MindManager.app" "$APPDIR/.MindManager.app.fleet-new"; then
+	rm -rf "$APPDIR/.MindManager.app.fleet-new"
+	exit 1
+fi
+quit_and_track_application "$NEW_BUNDLE_ID" || { rm -rf "$APPDIR/.MindManager.app.fleet-new"; exit 1; }
 NEW_WAS_RUNNING_VAR="APP_WAS_RUNNING_${NEW_BUNDLE_ID//[^[:alnum:]_]/_}"
 NEW_WAS_RUNNING="${!NEW_WAS_RUNNING_VAR}"
 OLD_BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APPDIR/MindManager.app/Contents/Info.plist" 2>/dev/null)
@@ -232,6 +237,7 @@ if [[ ! "$OLD_BUNDLE_ID" =~ ^com\.mindjet\.mindmanager\.[0-9]+$ ]]; then
 fi
 if [[ -n "$OLD_BUNDLE_ID" && "$OLD_BUNDLE_ID" != "$NEW_BUNDLE_ID" ]]; then
 	if ! quit_and_track_application "$OLD_BUNDLE_ID"; then
+		rm -rf "$APPDIR/.MindManager.app.fleet-new"
 		# reopen the new version if it was running from elsewhere and quit above
 		relaunch_application "$NEW_BUNDLE_ID"
 		exit 1
@@ -253,16 +259,13 @@ reopen_quit_apps() {
 		relaunch_application "$OLD_BUNDLE_ID"
 	fi
 }
-if [ -d "$APPDIR/MindManager.app" ]; then
-	if ! mv "$APPDIR/MindManager.app" "$TMPDIR/MindManager.app.bkp"; then
-		reopen_quit_apps 1
-		exit 1
-	fi
+if [ -d "$APPDIR/MindManager.app" ] && ! mv "$APPDIR/MindManager.app" "$TMPDIR/MindManager.app.bkp"; then
+	rm -rf "$APPDIR/.MindManager.app.fleet-new"
+	reopen_quit_apps 1
+	exit 1
 fi
-if ! cp -R "$TMPDIR/MindManager.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/MindManager.app"
+if ! mv "$APPDIR/.MindManager.app.fleet-new" "$APPDIR/MindManager.app"; then
+	rm -rf "$APPDIR/.MindManager.app.fleet-new"
 	restored=0
 	if [ -d "$TMPDIR/MindManager.app.bkp" ] && mv "$TMPDIR/MindManager.app.bkp" "$APPDIR/MindManager.app"; then
 		restored=1

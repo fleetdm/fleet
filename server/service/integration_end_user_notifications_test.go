@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -443,14 +444,16 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 
 		dispatch(t)
 		second = getTestNotification(t, s.ds, secondUUID)
-		require.Nil(t, second.ExecutionID, "the first notification is now on the host's screen")
+		require.NotNil(t, second.ExecutionID, "the first notification is now on the host's screen")
 
-		// stand in for the toast's ten minutes elapsing
-		expireTestToast(t, firstUUID)
+		// the first toast is on screen, so the second script exits 50 and the notification is retried
+		postScriptResult(host, *second.ExecutionID, 50)
 
-		dispatch(t)
 		second = getTestNotification(t, s.ds, secondUUID)
-		require.NotNil(t, second.ExecutionID, "the second notification should dispatch once the first is off the screen")
+		require.Equal(t, notifications_api.EndUserNotificationPending, second.Status)
+		require.NotNil(t, second.LastReason)
+		require.Equal(t, notifications_api.EndUserNotificationReasonAnotherDisplayed, *second.LastReason)
+		require.NotNil(t, second.NextAttemptAt)
 	})
 
 	t.Run("canceling the notify script frees both the host and the software title for a new notification", func(t *testing.T) {
@@ -1210,8 +1213,6 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 			"a skip from the second policy run's install must not open a second notification")
 	})
 
-	// Fleet Desktop closes a toast ten minutes after displaying it, so a notification is on the end user's screen for the ten minutes after its displayed_at, whatever the end user pressed.
-
 	notifyTeamAndHost := func(t *testing.T, suffix string) (*fleet.Host, uint) {
 		host := newNotifiableHost(t, suffix)
 		team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: suffix + "-team"})
@@ -1384,16 +1385,21 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 
 		dispatch(t)
 		second := getTestNotification(t, s.ds, secondUUID)
-		require.Equal(t, notifications_api.EndUserNotificationPending, second.Status)
-		require.Nil(t, second.ExecutionID, "the second notification waits behind a toast displayed seconds ago")
-
-		// the first toast closes itself, which is what lets the second notification display
-		expireTestToast(t, firstUUID)
-
-		dispatch(t)
-		second = getTestNotification(t, s.ds, secondUUID)
 		require.Equal(t, notifications_api.EndUserNotificationDispatched, second.Status)
 		require.NotNil(t, second.ExecutionID)
+
+		// the first toast is on screen, so the second script exits 50 and the notification is retried
+		postScriptResult(host, *second.ExecutionID, 50)
+		second = getTestNotification(t, s.ds, secondUUID)
+		require.Equal(t, notifications_api.EndUserNotificationPending, second.Status)
+		require.NotNil(t, second.LastReason)
+		require.Equal(t, notifications_api.EndUserNotificationReasonAnotherDisplayed, *second.LastReason)
+		require.NotNil(t, second.NextAttemptAt)
+
+		// queue the notification again now, as if its 1 minute retry wait is over
+		require.NoError(t, s.notificationsSvc.DelayNotification(ctx, secondUUID, time.Now().UTC(), nil))
+		dispatch(t)
+		second = getTestNotification(t, s.ds, secondUUID)
 
 		postScriptResult(host, *second.ExecutionID, 0)
 		require.NotNil(t, getTestNotification(t, s.ds, secondUUID).DisplayedAt)
@@ -1452,20 +1458,20 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 		require.Len(t, uuids, 2)
 		secondUUID := uuids[1]
 
-		// acted ends the countdown but leaves the toast displayed polling each app's install status, so it
-		// still blocks a new notification
+		// acted ends the countdown but leaves the toast displayed polling each app's install status
 		dispatch(t)
 		second := getTestNotification(t, s.ds, secondUUID)
-		require.Equal(t, notifications_api.EndUserNotificationPending, second.Status)
-		require.Nil(t, second.ExecutionID, "the second notification waits behind the Installing view")
+		require.Equal(t, notifications_api.EndUserNotificationDispatched, second.Status)
+		require.NotNil(t, second.ExecutionID)
 		require.Equal(t, notifications_api.EndUserNotificationActed, getTestNotification(t, s.ds, firstUUID).Status)
 
-		expireTestToast(t, firstUUID)
-
-		dispatch(t)
+		// the Installing view is on screen, so the second script exits 50 and the notification is retried
+		postScriptResult(host, *second.ExecutionID, 50)
 		second = getTestNotification(t, s.ds, secondUUID)
-		require.Equal(t, notifications_api.EndUserNotificationDispatched, second.Status)
-		require.NotNil(t, second.ExecutionID, "an acted notification stops blocking once its toast closes")
+		require.Equal(t, notifications_api.EndUserNotificationPending, second.Status)
+		require.NotNil(t, second.LastReason)
+		require.Equal(t, notifications_api.EndUserNotificationReasonAnotherDisplayed, *second.LastReason)
+		require.NotNil(t, second.NextAttemptAt)
 	})
 
 	t.Run("two reminders on the same host are displayed in sequence rather than replacing each other", func(t *testing.T) {
@@ -1514,19 +1520,24 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 		firstShown := getTestNotification(t, s.ds, firstUUID)
 		require.NotNil(t, firstShown.DisplayedAt)
 
-		// the first reminder is on the end user's screen, so the second reminder keeps waiting rather than replacing it
-		dispatch(t)
-		require.Equal(t, notifications_api.EndUserNotificationPending,
-			getTestNotification(t, s.ds, secondUUID).Status,
-			"the second reminder waits while the first reminder is on screen")
-
-		expireTestToast(t, firstUUID)
-
 		dispatch(t)
 		secondDispatched := getTestNotification(t, s.ds, secondUUID)
 		require.Equal(t, notifications_api.EndUserNotificationDispatched, secondDispatched.Status,
-			"the second reminder is sent once the first reminder's toast has closed")
+			"the second reminder is sent while the first reminder is on screen")
 		require.NotNil(t, secondDispatched.ExecutionID)
+
+		// the first reminder is on screen, so the second script exits 50 and the notification is retried
+		postScriptResult(host, *secondDispatched.ExecutionID, 50)
+		secondDispatched = getTestNotification(t, s.ds, secondUUID)
+		require.Equal(t, notifications_api.EndUserNotificationPending, secondDispatched.Status)
+		require.NotNil(t, secondDispatched.LastReason)
+		require.Equal(t, notifications_api.EndUserNotificationReasonAnotherDisplayed, *secondDispatched.LastReason)
+		require.NotNil(t, secondDispatched.NextAttemptAt)
+
+		// queue the notification again now, as if its 1 minute retry wait is over
+		require.NoError(t, s.notificationsSvc.DelayNotification(ctx, secondUUID, time.Now().UTC(), nil))
+		dispatch(t)
+		secondDispatched = getTestNotification(t, s.ds, secondUUID)
 		fetchScript(t, host, *secondDispatched.ExecutionID)
 		postScriptResult(host, *secondDispatched.ExecutionID, 0)
 		secondShown := getTestNotification(t, s.ds, secondUUID)
@@ -2097,4 +2108,267 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 			require.Empty(t, notificationsForHost(t, host.ID))
 		})
 	})
+}
+
+// Each scenario is a list of steps on a host with two apps, A and B, where the host returns exit 50 for a
+// notification script while another toast is on screen.
+func (s *integrationTestSuite) TestEndUserNotificationsAnotherDisplayed() {
+	t := s.T()
+	ctx := context.Background()
+
+	type twoAppsHost struct {
+		t                 *testing.T
+		host              *fleet.Host
+		policyIDs         map[string]uint
+		notificationUUIDs map[string]string
+	}
+
+	policyFailed := func(h *twoAppsHost, app string) {
+		results := map[uint]*bool{}
+		for name, policyID := range h.policyIDs {
+			results[policyID] = new(name != app)
+		}
+		var distributedResp submitDistributedQueryResultsResponse
+		s.DoJSON("POST", "/api/osquery/distributed/write",
+			genDistributedReqWithPolicyResults(h.host, results), http.StatusOK, &distributedResp)
+	}
+
+	installSkippedBecauseAppWasOpen := func(h *twoAppsHost, app string) {
+		var upcoming listHostUpcomingActivitiesResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/activities/upcoming", h.host.ID), nil, http.StatusOK, &upcoming)
+		require.Len(h.t, upcoming.Activities, 1)
+		s.Do("POST", "/api/fleet/orbit/software_install/result", fleet.OrbitPostSoftwareInstallResultRequest{
+			OrbitNodeKey: *h.host.OrbitNodeKey,
+			HostSoftwareInstallResultPayload: &fleet.HostSoftwareInstallResultPayload{
+				HostID:                    h.host.ID,
+				InstallUUID:               upcoming.Activities[0].UUID,
+				PreInstallConditionOutput: new(""),
+			},
+		}, http.StatusNoContent)
+		awaiting, err := s.notificationsSvc.NotificationAwaitingDisplay(ctx, h.host.ID, fleet.PatchNotificationKind)
+		require.NoError(h.t, err)
+		require.NotNil(h.t, awaiting)
+		h.notificationUUIDs[app] = awaiting.UUID
+	}
+
+	notificationDispatchCronRan := func(h *twoAppsHost, _ string) {
+		require.NoError(h.t, s.notificationsSvc.ExpireAndQueueNotifications(ctx))
+	}
+
+	patchDeadlineCronRan := func(h *twoAppsHost, _ string) {
+		require.NoError(h.t, s.patchNotificationKind.RemindAndInstallDuePatches(ctx))
+	}
+
+	hostCheckedIn := func(h *twoAppsHost, _ string) {
+		markTestHostSeen(h.t, s.ds, h.host.ID)
+	}
+
+	hostRanNotificationScript := func(h *twoAppsHost, app string, exitCode int) {
+		notification := getTestNotification(h.t, s.ds, h.notificationUUIDs[app])
+		require.Equal(h.t, notifications_api.EndUserNotificationDispatched, notification.Status)
+		require.NotNil(h.t, notification.ExecutionID)
+		var resp fleet.OrbitGetScriptResponse
+		s.DoJSON("POST", "/api/fleet/orbit/scripts/request",
+			json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q, "execution_id": %q}`, *h.host.OrbitNodeKey, *notification.ExecutionID)),
+			http.StatusOK, &resp)
+		s.Do("POST", "/api/fleet/orbit/scripts/result",
+			json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q, "execution_id": %q, "exit_code": %d, "output": "test", "runtime": 1}`,
+				*h.host.OrbitNodeKey, *notification.ExecutionID, exitCode)),
+			http.StatusOK)
+	}
+
+	hostDisplayedNotification := func(h *twoAppsHost, app string) {
+		hostRanNotificationScript(h, app, 0)
+	}
+
+	hostReturnedExit50BecauseAnotherToastWasOnScreen := func(h *twoAppsHost, app string) {
+		hostRanNotificationScript(h, app, fleet.FleetDesktopExitCodeAnotherToastDisplayed)
+	}
+
+	// move every deadline and retry time on the host 1 minute closer
+	oneMinutePassed := func(h *twoAppsHost, _ string) {
+		for _, notificationUUID := range h.notificationUUIDs {
+			setTestInstallAt(h.t, s.ds, notificationUUID, "install_at - INTERVAL 1 MINUTE")
+		}
+		mysqltest.ExecAdhocSQL(h.t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx,
+				`UPDATE notifications_end_user SET next_attempt_at = next_attempt_at - INTERVAL 1 MINUTE WHERE host_id = ?`, h.host.ID)
+			return err
+		})
+	}
+
+	clockMovedToFourMinutesBeforeDeadline := func(h *twoAppsHost, app string) {
+		setTestInstallAt(h.t, s.ds, h.notificationUUIDs[app], "NOW(6) + INTERVAL 4 MINUTE")
+	}
+
+	clockMovedToOneMinuteAfterDeadline := func(h *twoAppsHost, app string) {
+		setTestInstallAt(h.t, s.ds, h.notificationUUIDs[app], "NOW(6) - INTERVAL 1 MINUTE")
+	}
+
+	type step struct {
+		app                  string
+		event                func(*twoAppsHost, string)
+		wantStatus           string
+		wantReason           string
+		wantNotice           string        // text in the toast the host displays for the app
+		wantInstallAtFromNow time.Duration // how far from now the app's deadline should be
+	}
+
+	scenarios := []struct {
+		name  string
+		steps []step
+	}{
+		{
+			name: "A's 5 minute reminder is due while B's 1 hour toast is on screen and B's toast is dismissed a minute later",
+			steps: []step{
+				{app: "A", event: policyFailed},
+				{app: "A", event: installSkippedBecauseAppWasOpen},
+				{event: notificationDispatchCronRan},
+				{app: "A", event: hostDisplayedNotification, wantNotice: "**1 hour**"},
+				{app: "B", event: policyFailed},
+				{app: "B", event: installSkippedBecauseAppWasOpen},
+				{event: notificationDispatchCronRan},
+				{app: "B", event: hostDisplayedNotification, wantNotice: "**1 hour**"},
+				{app: "A", event: clockMovedToFourMinutesBeforeDeadline},
+				{app: "A", event: patchDeadlineCronRan, wantStatus: notifications_api.EndUserNotificationPending},
+				{event: notificationDispatchCronRan},
+				{app: "A", event: hostReturnedExit50BecauseAnotherToastWasOnScreen, wantStatus: notifications_api.EndUserNotificationPending, wantReason: notifications_api.EndUserNotificationReasonAnotherDisplayed, wantInstallAtFromNow: 5 * time.Minute},
+				{event: oneMinutePassed},
+				{event: notificationDispatchCronRan},
+				{app: "A", event: hostDisplayedNotification, wantNotice: "**5 minutes**", wantInstallAtFromNow: 5 * time.Minute},
+				{event: hostCheckedIn},
+				{app: "A", event: clockMovedToOneMinuteAfterDeadline},
+				{app: "A", event: patchDeadlineCronRan, wantStatus: notifications_api.EndUserNotificationActed},
+			},
+		},
+		{
+			name: "A's 5 minute reminder is due while B's 1 hour toast is on screen and B's toast closes on its own 10 minutes later",
+			steps: slices.Concat(
+				[]step{
+					{app: "A", event: policyFailed},
+					{app: "A", event: installSkippedBecauseAppWasOpen},
+					{event: notificationDispatchCronRan},
+					{app: "A", event: hostDisplayedNotification, wantNotice: "**1 hour**"},
+					{app: "B", event: policyFailed},
+					{app: "B", event: installSkippedBecauseAppWasOpen},
+					{event: notificationDispatchCronRan},
+					{app: "B", event: hostDisplayedNotification, wantNotice: "**1 hour**"},
+					{app: "A", event: clockMovedToFourMinutesBeforeDeadline},
+					{app: "A", event: patchDeadlineCronRan, wantStatus: notifications_api.EndUserNotificationPending},
+					{event: notificationDispatchCronRan},
+					{app: "A", event: hostReturnedExit50BecauseAnotherToastWasOnScreen, wantStatus: notifications_api.EndUserNotificationPending, wantReason: notifications_api.EndUserNotificationReasonAnotherDisplayed, wantInstallAtFromNow: 5 * time.Minute},
+				},
+				// B's toast is still on screen for 10 minutes
+				slices.Repeat([]step{
+					{event: oneMinutePassed},
+					{event: hostCheckedIn},
+					{event: patchDeadlineCronRan},
+					{event: notificationDispatchCronRan},
+					{app: "A", event: hostReturnedExit50BecauseAnotherToastWasOnScreen, wantStatus: notifications_api.EndUserNotificationPending, wantReason: notifications_api.EndUserNotificationReasonAnotherDisplayed, wantInstallAtFromNow: 5 * time.Minute},
+				}, 10),
+				[]step{
+					{event: oneMinutePassed},
+					{event: notificationDispatchCronRan},
+					{app: "A", event: hostDisplayedNotification, wantNotice: "**5 minutes**", wantInstallAtFromNow: 5 * time.Minute},
+					{event: hostCheckedIn},
+					{app: "A", event: clockMovedToOneMinuteAfterDeadline},
+					{app: "A", event: patchDeadlineCronRan, wantStatus: notifications_api.EndUserNotificationActed},
+				},
+			),
+		},
+		{
+			name: "A's deadline passes while A's 5 minute reminder is on screen and B's 1 hour notice is waiting to retry after exit 50",
+			steps: []step{
+				{app: "A", event: policyFailed},
+				{app: "A", event: installSkippedBecauseAppWasOpen},
+				{event: notificationDispatchCronRan},
+				{app: "A", event: hostDisplayedNotification, wantNotice: "**1 hour**"},
+				{app: "A", event: clockMovedToFourMinutesBeforeDeadline},
+				{app: "A", event: patchDeadlineCronRan, wantStatus: notifications_api.EndUserNotificationPending},
+				{event: notificationDispatchCronRan},
+				{app: "A", event: hostDisplayedNotification, wantNotice: "**5 minutes**", wantInstallAtFromNow: 5 * time.Minute},
+				{app: "B", event: policyFailed},
+				{app: "B", event: installSkippedBecauseAppWasOpen},
+				{event: notificationDispatchCronRan},
+				{app: "B", event: hostReturnedExit50BecauseAnotherToastWasOnScreen, wantStatus: notifications_api.EndUserNotificationPending, wantReason: notifications_api.EndUserNotificationReasonAnotherDisplayed},
+				{event: hostCheckedIn},
+				{app: "A", event: clockMovedToOneMinuteAfterDeadline},
+				{app: "A", event: patchDeadlineCronRan, wantStatus: notifications_api.EndUserNotificationActed},
+				{event: oneMinutePassed},
+				{event: notificationDispatchCronRan},
+				{app: "B", event: hostDisplayedNotification, wantStatus: notifications_api.EndUserNotificationDispatched, wantNotice: "**1 hour**", wantInstallAtFromNow: time.Hour},
+			},
+		},
+	}
+
+	for i, scenario := range scenarios {
+		t.Run(scenario.name, func(t *testing.T) {
+			suffix := fmt.Sprintf("notif-two-apps-%d", i)
+			host := createOrbitEnrolledHost(t, "darwin", suffix, s.ds)
+			require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(ctx, host.ID, "token-"+suffix))
+			team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: suffix + "-team"})
+			require.NoError(t, err)
+			require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team.ID, []uint{host.ID})))
+
+			twoApps := &twoAppsHost{
+				t:                 t,
+				host:              host,
+				policyIDs:         map[string]uint{},
+				notificationUUIDs: map[string]string{},
+			}
+			for _, app := range []string{"A", "B"} {
+				installerID, _, err := s.ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+					InstallScript:   "echo",
+					Filename:        app + suffix + ".pkg",
+					StorageID:       uuid.NewString(),
+					Title:           "Two Apps " + app + suffix,
+					Version:         "2.0.0",
+					Source:          "apps",
+					Platform:        "darwin",
+					UserID:          s.users["admin1@example.com"].ID,
+					TeamID:          &team.ID,
+					ValidatedLabels: &fleet.LabelIdentsWithScope{},
+					AppOpenQuery:    "SELECT 1 FROM processes WHERE name = 'app'",
+				})
+				require.NoError(t, err)
+				policy, err := s.ds.NewTeamPolicy(ctx, team.ID, nil, fleet.PolicyPayload{
+					Name:                         app + " up to date " + suffix,
+					Query:                        "SELECT 1;",
+					SoftwareInstallerID:          &installerID,
+					ContinuousAutomationsEnabled: true,
+					NotifyBeforePatching:         true,
+				})
+				require.NoError(t, err)
+				twoApps.policyIDs[app] = policy.ID
+			}
+
+			for stepNumber, scenarioStep := range scenario.steps {
+				scenarioStep.event(twoApps, scenarioStep.app)
+
+				if scenarioStep.wantStatus != "" {
+					notification := getTestNotification(t, s.ds, twoApps.notificationUUIDs[scenarioStep.app])
+					require.Equal(t, scenarioStep.wantStatus, notification.Status, "step %d for app %s", stepNumber, scenarioStep.app)
+				}
+				if scenarioStep.wantReason != "" {
+					notification := getTestNotification(t, s.ds, twoApps.notificationUUIDs[scenarioStep.app])
+					require.NotNil(t, notification.LastReason, "step %d for app %s", stepNumber, scenarioStep.app)
+					require.Equal(t, scenarioStep.wantReason, *notification.LastReason, "step %d for app %s", stepNumber, scenarioStep.app)
+				}
+				if scenarioStep.wantNotice != "" {
+					token, err := s.ds.GetDeviceAuthTokenIfFresh(ctx, host.ID, time.Hour)
+					require.NoError(t, err)
+					var view notifications_api.NotificationView
+					s.DoJSONWithoutAuth("GET", fmt.Sprintf("/api/latest/fleet/device/%s/notifications/%s", token, twoApps.notificationUUIDs[scenarioStep.app]),
+						nil, http.StatusOK, &view)
+					require.Contains(t, view.Description, scenarioStep.wantNotice, "step %d for app %s", stepNumber, scenarioStep.app)
+				}
+				if scenarioStep.wantInstallAtFromNow != 0 {
+					wantInstallAt := time.Now().UTC().Add(scenarioStep.wantInstallAtFromNow)
+					installAt := getTestInstallAt(t, s.ds, twoApps.notificationUUIDs[scenarioStep.app])
+					require.NotNil(t, installAt, "step %d for app %s", stepNumber, scenarioStep.app)
+					require.WithinDuration(t, wantInstallAt, *installAt, 5*time.Second, "step %d for app %s", stepNumber, scenarioStep.app)
+				}
+			}
+		})
+	}
 }

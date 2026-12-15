@@ -96,6 +96,7 @@ function runChainFor(server: ServerProfile): ChainStep[] {
       label: "fleet prepare db --dev",
       program: "./build/fleet",
       args: prepareDbArgsFor(server),
+      env: serveEnvFor(server),
     },
     {
       id: procId(server.id, "fleet-serve"),

@@ -62,6 +62,7 @@ jobs:
           $packages = @(
             "./client/..."
             "./orbit/pkg/bitlocker/..."
+            "./orbit/pkg/entratoken/..."
             "./orbit/pkg/keystore/..."
             "./orbit/pkg/platform/..."
             "./orbit/pkg/profiles/..."

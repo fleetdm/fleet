@@ -1,0 +1,1 @@
+- query: SELECT 1 FROM os_version WHERE platform = 'windows';
