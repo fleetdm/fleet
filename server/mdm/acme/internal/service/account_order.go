@@ -3,12 +3,15 @@ package service
 import (
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -200,19 +203,27 @@ func (s *Service) FinalizeOrder(ctx context.Context, enrollment *types.Enrollmen
 	if err != nil {
 		return nil, types.BadCSRError("CSR signature is invalid")
 	}
-	// Only the attested key may be certified, otherwise one attestation could certify any key.
-	// Fails closed when no key is on record (challenge validated before keys were recorded).
-	if len(attestedPublicKey) == 0 {
+	switch {
+	case len(attestedPublicKey) > 0:
+		// Only the attested key may be certified, otherwise one attestation could certify any key.
+		// Compared as keys, not DER bytes, so an encoding difference can't reject a genuine device.
+		attestedKey, err := x509.ParsePKIXPublicKey(attestedPublicKey)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "parsing attested public key")
+		}
+		if k, ok := attestedKey.(interface{ Equal(crypto.PublicKey) bool }); !ok || !k.Equal(parsedCSR.PublicKey) {
+			return nil, types.BadCSRError("CSR public key does not match the attested device key")
+		}
+	case enrollment.AllowUnattested:
+		// Nothing vouches for the key, so require a strong one.
+		if k, ok := parsedCSR.PublicKey.(*ecdsa.PublicKey); !ok || (k.Curve != elliptic.P256() && k.Curve != elliptic.P384()) {
+			return nil, types.BadCSRError("CSR public key must be an ECDSA P-256 or P-384 key")
+		}
+	default:
+		// Fails closed when no key is on record (challenge validated before keys were recorded).
 		return nil, types.BadCSRError("CSR public key does not match the attested device key")
 	}
-	// Compared as keys, not DER bytes, so an encoding difference can't reject a genuine device.
-	attestedKey, err := x509.ParsePKIXPublicKey(attestedPublicKey)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "parsing attested public key")
-	}
-	if k, ok := attestedKey.(interface{ Equal(crypto.PublicKey) bool }); !ok || !k.Equal(parsedCSR.PublicKey) {
-		return nil, types.BadCSRError("CSR public key does not match the attested device key")
-	}
+
 	// Normalize the common name and OU to match Fleet-issued SCEP certs. Preserve Fleet's
 	// new-enrollment marker OU when the device presents it: it rides the enrollment profile's ACME
 	// Subject and lets the MDM checkin handler tell a fresh enrollment from a SCEP renewal (see
@@ -228,13 +239,34 @@ func (s *Service) FinalizeOrder(ctx context.Context, enrollment *types.Enrollmen
 	switch fleet.AppleMDMCertPurpose(enrollment.Purpose) {
 	case fleet.AppleMDMCertPurposeACME:
 		extension.Serial = &enrollment.HostIdentifier
+	case fleet.AppleMDMCertPurposeACMEOTAPhaseOne, fleet.AppleMDMCertPurposeACMEOTA:
+		if enrollment.EnrollmentID == nil || *enrollment.EnrollmentID == "" {
+			return nil, ctxerr.New(ctx, fmt.Sprintf("%s enrollment has no UDID", enrollment.Purpose))
+		}
+		// bound like the SCEP OTA identities they replace, so check-in treats them the same
+		extension.Purpose = fleet.AppleMDMCertPurposeOTAPhaseOne
+		if enrollment.Purpose == string(fleet.AppleMDMCertPurposeACMEOTA) {
+			extension.Purpose = fleet.AppleMDMCertPurposeOTAPhaseTwo
+		}
+		extension.Serial = &enrollment.HostIdentifier
+		extension.UDID = enrollment.EnrollmentID
 	case fleet.AppleMDMCertPurposeACMERenewal:
 		// Authenticate would reject the certificate anyway; fail here so the error points at the enrollment
 		if enrollment.EnrollmentID == nil || *enrollment.EnrollmentID == "" {
 			return nil, ctxerr.New(ctx, "acme_renewal enrollment has no enrollment ID")
 		}
 		extension.EnrollmentID = enrollment.EnrollmentID
-		extension.Serial = &enrollment.HostIdentifier
+		// a User Enrollment has no serial: its host identifier is the enrollment ID
+		if *enrollment.EnrollmentID != enrollment.HostIdentifier {
+			extension.Serial = &enrollment.HostIdentifier
+		}
+	case fleet.AppleMDMCertPurposeACMEADUE:
+		if enrollment.EnrollmentID == nil || *enrollment.EnrollmentID == "" {
+			return nil, ctxerr.New(ctx, "acme_adue enrollment has no IdP account")
+		}
+		// bound like the adue SCEP identity it replaces, so check-in treats it the same
+		extension.Purpose = fleet.AppleMDMCertPurposeADUE
+		extension.IDPAccountUUID = enrollment.EnrollmentID
 	default:
 		return nil, ctxerr.New(ctx, fmt.Sprintf("unsupported ACME purpose: %s", enrollment.Purpose))
 	}
@@ -244,13 +276,26 @@ func (s *Service) FinalizeOrder(ctx context.Context, enrollment *types.Enrollmen
 		return nil, ctxerr.Wrap(ctx, err, "failed to build Apple MDM certificate binding extension")
 	}
 
+	// Each enrollment certifies one key, so a second order (a copied profile or a concurrent finalize) gets nothing.
+	// Claimed last, so a CSR refused above or a failure before signing doesn't use the enrollment up.
+	claimed, err := s.store.ClaimOrderForFinalization(ctx, enrollment.ID, orderID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "claiming order for finalization")
+	}
+	if !claimed {
+		return nil, types.UnauthorizedError("This enrollment has already issued a certificate")
+	}
+
 	cert, err := signer.SignX509CSRWithCallback(parsedCSR, apple_mdm.AppleMDMAcmeCertificateSubject(newEnrollment), func(tmpl *x509.Certificate) {
 		tmpl.ExtraExtensions = append(tmpl.ExtraExtensions, ext)
 	})
 	if err != nil {
+		// No certificate exists, so give the order back for the device to finalize again.
+		s.releaseOrderClaim(ctx, orderID)
 		return nil, ctxerr.Wrap(ctx, err, "signing CSR")
 	}
 
+	// A certificate exists now, so a failure here keeps the claim: the enrollment can't issue a second one.
 	err = s.store.FinalizeOrder(ctx, orderID, csr, cert.SerialNumber.Int64())
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "finalizing order")
@@ -345,4 +390,16 @@ func (s *Service) GetCertificate(ctx context.Context, accountID, orderID uint) (
 	rootPEM := string(pem.EncodeToMemory(block))
 
 	return certPEM + rootPEM, nil
+}
+
+// releaseOrderClaimTimeout bounds giving an order back after a signing failure.
+const releaseOrderClaimTimeout = 10 * time.Second
+
+// releaseOrderClaim returns a claimed order to ready after a signing failure. It's detached from the request, since signing may have failed because the request was canceled, but bounded, so it can't hold the response indefinitely.
+func (s *Service) releaseOrderClaim(ctx context.Context, orderID uint) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseOrderClaimTimeout)
+	defer cancel()
+	if err := s.store.ReleaseOrderClaim(ctx, orderID); err != nil {
+		s.logger.ErrorContext(ctx, "releasing ACME order claim after a signing failure", "order_id", orderID, "err", err)
+	}
 }

@@ -21,7 +21,7 @@ func ACMEOnlyEnrollmentMiddleware(appCfgGetter fleet.GetsAppConfig) endpoint.Mid
 				return nil, fmt.Errorf("loading app config for SCEP enrollment policy: %w", err)
 			}
 			if cfg.MDM.IsAppleMDMSCEPBlocked() {
-				return nil, &fleet.ABOnlyEnrollmentForbiddenError{}
+				return nil, cfg.MDM.AppleMDMSCEPBlockedError()
 			}
 			return next(ctx, request)
 		}

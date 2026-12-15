@@ -30,6 +30,7 @@ func TestACMEChallenge(t *testing.T) {
 		{"UpdateChallengeInvalidStatus", testUpdateChallengeInvalidStatus},
 		{"UpdateChallengeNilChallenge", testUpdateChallengeNilChallenge},
 		{"UpdateChallengeNonExistentID", testUpdateChallengeNonExistentID},
+		{"UpdateChallengeOnlyOnce", testUpdateChallengeOnlyOnce},
 	}
 
 	for _, c := range cases {
@@ -175,4 +176,41 @@ func testUpdateChallengeNonExistentID(t *testing.T, env *testEnv) {
 	updatedChallenge, err := env.ds.UpdateChallenge(t.Context(), challenge)
 	require.Error(t, err)
 	require.Nil(t, updatedChallenge)
+}
+
+// A challenge leaves pending once, so a later answer can't replace the key a certificate may have been issued for.
+func testUpdateChallengeOnlyOnce(t *testing.T, env *testEnv) {
+	account, _ := createTestAccountForOrder(t, env)
+	order, _, challenge := createTestOrderForAccount(t, account, env)
+
+	// an empty answer validates the challenge with no attested key
+	challenge.Status = types.ChallengeStatusValid
+	challenge.AttestedPublicKey = nil
+	_, err := env.ds.UpdateChallenge(t.Context(), challenge)
+	require.NoError(t, err)
+
+	late := *challenge
+	late.Status = types.ChallengeStatusValid
+	late.AttestedPublicKey = []byte("attested-key")
+	updatedChallenge, err := env.ds.UpdateChallenge(t.Context(), &late)
+	require.Error(t, err)
+	var acmeErr *types.ACMEError
+	require.ErrorAs(t, err, &acmeErr)
+	require.Contains(t, acmeErr.Type, "error/invalidChallengeStatus") //nolint:nilaway // cannot be null due to previous require
+	require.Nil(t, updatedChallenge)
+
+	invalid := *challenge
+	invalid.Status = types.ChallengeStatusInvalid
+	_, err = env.ds.UpdateChallenge(t.Context(), &invalid)
+	require.Error(t, err)
+
+	stored, err := env.ds.GetChallengeByID(t.Context(), account.ID, challenge.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.ChallengeStatusValid, stored.Status)
+	require.Empty(t, stored.AttestedPublicKey)
+
+	// the order the first answer made ready stays ready
+	order, _, err = env.ds.GetOrderByID(t.Context(), account.ID, order.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.OrderStatusReady, order.Status)
 }

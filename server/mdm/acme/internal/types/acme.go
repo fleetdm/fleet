@@ -49,6 +49,8 @@ type Enrollment struct {
 	Revoked        bool       `db:"revoked"`
 	Purpose        string     `db:"purpose"`
 	EnrollmentID   *string    `db:"enrollment_id"`
+	// AllowUnattested lets a device that can't attest answer device-attest-01 with an empty object.
+	AllowUnattested bool `db:"allow_unattested"`
 }
 
 // IsValid returns true if the enrollment is still valid
@@ -256,8 +258,11 @@ type Identifier struct {
 
 // Datastore is the datastore interface for the ACME service module.
 type Datastore interface {
-	NewEnrollment(ctx context.Context, hostIdentifier, purpose string, enrollmentID *string) (string, error)
+	// NewEnrollment makes an enrollment. With a nil notValidAfter it starts expiring when its first account is made.
+	NewEnrollment(ctx context.Context, hostIdentifier, purpose string, enrollmentID *string, allowUnattested bool, notValidAfter *time.Time) (string, error)
 	GetACMEEnrollment(ctx context.Context, pathIdentifier string) (*Enrollment, error)
+	// GetEnrollmentByIssuedCertificate returns the enrollment one of whose orders issued the unrevoked certificate with serial and certPEM, from the primary.
+	GetEnrollmentByIssuedCertificate(ctx context.Context, serial int64, certPEM string) (*Enrollment, error)
 	GetAccountByID(ctx context.Context, enrollmentID uint, accountID uint) (*Account, error)
 	CreateAccount(ctx context.Context, account *Account, onlyReturnExisting bool) (*Account, bool, error)
 	CreateOrder(ctx context.Context, order *Order, authorization *Authorization, challenge *Challenge) (*Order, error)
@@ -265,6 +270,11 @@ type Datastore interface {
 	ListAccountOrderIDs(ctx context.Context, accountID uint) ([]uint, error)
 	GetAuthorizationByID(ctx context.Context, accountID uint, authorizationID uint) (*Authorization, error)
 	FinalizeOrder(ctx context.Context, orderID uint, csrPEM string, certSerial int64) error
+	// ClaimOrderForFinalization marks a ready order of the enrollment as processing, reporting whether it did. It
+	// refuses once any order of the enrollment, on any of its accounts, was claimed or finalized.
+	ClaimOrderForFinalization(ctx context.Context, enrollmentID, orderID uint) (bool, error)
+	// ReleaseOrderClaim returns a claimed order that was never finalized to ready, so it can be finalized again.
+	ReleaseOrderClaim(ctx context.Context, orderID uint) error
 	GetChallengesByAuthorizationID(ctx context.Context, authorizationID uint) ([]*Challenge, error)
 	GetCertificatePEMByOrderID(ctx context.Context, accountID, orderID uint) (string, error)
 	GetChallengeByID(ctx context.Context, accountID, challengeID uint) (*Challenge, error)

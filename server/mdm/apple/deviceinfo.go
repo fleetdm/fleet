@@ -125,7 +125,22 @@ func VerifyMachineInfoSignature(p7 *pkcs7.PKCS7) error {
 // NB: This is deliberately the device-identity issuing CA, NOT an Apple root. It
 // will however chain up to Apple root
 func appleDeviceIdentityCAs() []*x509.Certificate {
+	if cas := testDeviceIdentityCAs.Load(); cas != nil {
+		return *cas
+	}
 	return []*x509.Certificate{appleIphoneDeviceCA}
+}
+
+// testDeviceIdentityCAs replaces the pinned device CAs in tests that sign device attributes themselves.
+var testDeviceIdentityCAs atomic.Pointer[[]*x509.Certificate]
+
+// SetAppleDeviceIdentityCAsForTest makes VerifyMachineInfoSignature accept signers issued by cas instead of Apple's
+// device CA for the duration of a test, restoring the pinned CA on cleanup.
+func SetAppleDeviceIdentityCAsForTest(t tbCleanup, cas ...*x509.Certificate) {
+	prev := testDeviceIdentityCAs.Swap(&cas)
+	t.Cleanup(func() {
+		testDeviceIdentityCAs.Store(prev)
+	})
 }
 
 // authenticatedAttribute mirrors the CMS Attribute encoding used by the pkcs7

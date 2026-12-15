@@ -43,6 +43,11 @@ func TestIntegration(t *testing.T) {
 		{"GetAuthorization", testGetAuthorization},
 		{"FinalizeOrder", testFinalizeOrder},
 		{"DoChallengeDeviceAttestation", testDoChallengeDeviceAttestation},
+		{"UnattestedEnrollment", testUnattestedEnrollment},
+		{"ADUEEnrollment", testADUEEnrollment},
+		{"OTAEnrollment", testOTAEnrollment},
+		{"RenewalEnrollment", testRenewalEnrollment},
+		{"EnrollmentIssuesOneCertificate", testEnrollmentIssuesOneCertificate},
 		{"InvalidPathIDs", testInvalidPathIDs},
 		{"JWSBodyBeforeEnrollment", testJWSBodyBeforeEnrollment},
 	}
@@ -1630,19 +1635,41 @@ func testNewACMEEnrollment(t *testing.T, s *integrationTestSuite) {
 		return enroll
 	}
 
-	ident, err := s.svc.NewACMEEnrollment(ctx, "serial-1", fleet.AppleMDMCertPurposeACME, nil)
+	ident, err := s.svc.NewACMEEnrollment(ctx, "serial-1", fleet.AppleMDMCertPurposeACME, nil, false)
 	require.NoError(t, err)
 	enroll := stored(t, ident)
 	require.Equal(t, "serial-1", enroll.HostIdentifier)
 	require.Equal(t, "acme", enroll.Purpose)
 	require.Nil(t, enroll.EnrollmentID)
+	require.False(t, enroll.AllowUnattested)
 
-	ident, err = s.svc.NewACMEEnrollment(ctx, "serial-2", fleet.AppleMDMCertPurposeACMERenewal, new("device-channel-id"))
+	ident, err = s.svc.NewACMEEnrollment(ctx, "serial-2", fleet.AppleMDMCertPurposeACMERenewal, new("device-channel-id"), true)
 	require.NoError(t, err)
 	enroll = stored(t, ident)
 	require.Equal(t, "serial-2", enroll.HostIdentifier)
 	require.Equal(t, "acme_renewal", enroll.Purpose)
 	require.Equal(t, new("device-channel-id"), enroll.EnrollmentID)
+	require.True(t, enroll.AllowUnattested)
+
+	// Enrollments made when a device asks for its profile are used right away, so they expire like a SCEP challenge even if never used. Others only start expiring when their first account is made.
+	require.Nil(t, stored(t, ident).NotValidAfter)
+	for _, c := range []struct {
+		purpose      fleet.AppleMDMCertPurpose
+		enrollmentID *string
+	}{
+		{fleet.AppleMDMCertPurposeACMEOTA, new("OTA-DEVICE-UDID")},
+		{fleet.AppleMDMCertPurposeACMEOTAPhaseOne, new("OTA-DEVICE-UDID")},
+		{fleet.AppleMDMCertPurposeACMEADUE, new("idp-account-uuid")},
+	} {
+		before := time.Now().Add(-time.Second)
+		ident, err := s.svc.NewACMEEnrollment(ctx, "serial-4", c.purpose, c.enrollmentID, false)
+		require.NoError(t, err)
+		enroll := stored(t, ident)
+		require.Equal(t, string(c.purpose), enroll.Purpose)
+		require.Equal(t, c.enrollmentID, enroll.EnrollmentID)
+		require.NotNil(t, enroll.NotValidAfter, c.purpose)
+		require.WithinRange(t, *enroll.NotValidAfter, before.Add(fleet.AppleSCEPEnrollmentChallengeTTL), time.Now().Add(fleet.AppleSCEPEnrollmentChallengeTTL+time.Second))
+	}
 
 	for _, c := range []struct {
 		name         string
@@ -1650,12 +1677,14 @@ func testNewACMEEnrollment(t *testing.T, s *integrationTestSuite) {
 		enrollmentID *string
 	}{
 		{"acme with an enrollment ID", fleet.AppleMDMCertPurposeACME, new("device-channel-id")},
+		{"acme_ota without the UDID", fleet.AppleMDMCertPurposeACMEOTA, nil},
+		{"acme_ota_phase1 without the UDID", fleet.AppleMDMCertPurposeACMEOTAPhaseOne, nil},
 		{"acme renewal without an enrollment ID", fleet.AppleMDMCertPurposeACMERenewal, nil},
 		{"acme renewal with an empty enrollment ID", fleet.AppleMDMCertPurposeACMERenewal, new("")},
 		{"a SCEP purpose", fleet.AppleMDMCertPurposeADE, nil},
 	} {
 		t.Run("rejects "+c.name, func(t *testing.T) {
-			_, err := s.svc.NewACMEEnrollment(ctx, "serial-3", c.purpose, c.enrollmentID)
+			_, err := s.svc.NewACMEEnrollment(ctx, "serial-3", c.purpose, c.enrollmentID, false)
 			require.Error(t, err)
 		})
 	}

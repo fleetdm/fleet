@@ -1721,6 +1721,9 @@ func (svc *Service) GetMDMManualEnrollmentProfile(ctx context.Context, personal 
 	if appConfig.MDM.OnlyAllowAppleBusinessEnrollment {
 		return nil, &fleet.BadRequestError{Message: fleet.AdminOnlyEnrollmentForbiddenErrMsg}
 	}
+	if appConfig.MDM.IsAppleMDMSCEPBlocked() {
+		return nil, &fleet.BadRequestError{Message: fleet.ManualEnrollmentACMEOnlyErrMsg}
+	}
 	// the manual profile isn't tied to a device, so it can only carry the static challenge
 	if !svc.config.MDM.AppleSCEPStaticChallengeEnabled {
 		return nil, &fleet.NotAllowedByDefaultDeprecationError{Method: "GET", Endpoint: "/enrollment_profiles/manual"}

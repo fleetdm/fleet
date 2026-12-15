@@ -1,6 +1,7 @@
 package types
 
 import (
+	"errors"
 	"net/http"
 )
 
@@ -43,6 +44,12 @@ func (e *ACMEError) ShouldReturnNonce() bool {
 	default:
 		return true
 	}
+}
+
+// IsEnrollmentNotFound reports whether err is an EnrollmentNotFoundError.
+func IsEnrollmentNotFound(err error) bool {
+	var acmeErr *ACMEError
+	return errors.As(err, &acmeErr) && acmeErr.Type == enrollmentNotFound.Type
 }
 
 func EnrollmentNotFoundError(detail string) *ACMEError {

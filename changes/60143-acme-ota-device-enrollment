@@ -1,0 +1,1 @@
+- With `apple_require_acme` on, over-the-air (OTA) enrollment of devices that can attest now gets ACME MDM identities in two phases, as SCEP OTA enrollment does, instead of being refused.

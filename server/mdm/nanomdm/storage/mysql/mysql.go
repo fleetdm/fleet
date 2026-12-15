@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -236,9 +237,12 @@ func (s *MySQLStorage) StoreTokenUpdate(r *mdm.Request, msg *mdm.TokenUpdate) er
 // let the device's retry over-count it. The seen time is written here, synchronously, rather than
 // through the async batch because a freshly enrolled host must report a check-in time right away.
 func (s *MySQLStorage) storeEnrollment(r *mdm.Request, tx sqlx.ExtContext, msg *mdm.TokenUpdate, deviceId, userId string) error {
+	// Hardware attested only if an ACME order issued this very certificate after a verified attestation, which is the only answer that records an attested key. Issued serials are int64.
 	var certSerial int64
-	if r.Certificate != nil {
+	var certPEM string
+	if r.Certificate != nil && r.Certificate.SerialNumber != nil && r.Certificate.SerialNumber.IsInt64() {
 		certSerial = r.Certificate.SerialNumber.Int64()
+		certPEM = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: r.Certificate.Raw}))
 	}
 	_, err := tx.ExecContext(
 		r.Context, `
@@ -246,7 +250,12 @@ INSERT INTO nano_enrollments
 	(id, device_id, user_id, type, topic, push_magic, token_hex, token_update_tally, hardware_attested)
 VALUES
 	(?, ?, ?, ?, ?, ?, ?, 1,
-	 EXISTS(SELECT 1 FROM acme_orders WHERE issued_certificate_serial = ?))
+	 EXISTS(SELECT 1 FROM acme_orders o
+	 JOIN identity_certificates ic ON ic.serial = o.issued_certificate_serial
+	 JOIN acme_authorizations az ON az.acme_order_id = o.id
+	 JOIN acme_challenges c ON c.acme_authorization_id = az.id
+	 WHERE o.issued_certificate_serial = ? AND ic.certificate_pem = ? AND ic.revoked = 0
+	 AND c.status = 'valid' AND c.attested_public_key <> ''))
 ON DUPLICATE KEY
 UPDATE
     device_id = VALUES(device_id),
@@ -266,6 +275,7 @@ UPDATE
 		msg.PushMagic,
 		msg.Token.String(),
 		certSerial,
+		certPEM,
 	)
 	if err != nil {
 		return err

@@ -23,7 +23,8 @@ SELECT
 	not_valid_after,
 	revoked,
 	purpose,
-	enrollment_id
+	enrollment_id,
+	allow_unattested
 FROM
 	acme_enrollments
 WHERE

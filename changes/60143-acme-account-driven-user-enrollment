@@ -1,0 +1,1 @@
+- With `apple_require_acme` on, account-driven user enrollment (BYOD) of iPhones and iPads that can attest now gets an attested ACME MDM identity bound to the end user's IdP account, instead of being refused.

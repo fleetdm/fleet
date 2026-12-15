@@ -256,10 +256,11 @@ func (s *certVerifierEnrollmentCheckinService) Authenticate(r *mdm.Request, m *m
 			return s.reject(r, m, data, "serial does not match certificate binding")
 		}
 	case fleet.AppleMDMCertPurposeACMERenewal:
-		if resolved.Type != mdm.Device {
+		// a User Enrollment has no serial: its certificate is bound to the enrollment only
+		if resolved.Type != mdm.Device && resolved.Type != mdm.UserEnrollmentDevice {
 			return s.reject(r, m, data, "enrollment type does not match certificate purpose")
 		}
-		if !boundMatches(data.Serial, m.SerialNumber) || !boundMatches(data.EnrollmentID, resolved.DeviceChannelID) {
+		if (resolved.Type == mdm.Device && !boundMatches(data.Serial, m.SerialNumber)) || !boundMatches(data.EnrollmentID, resolved.DeviceChannelID) {
 			return s.reject(r, m, data, "serial or enrollment ID does not match certificate binding")
 		}
 	case fleet.AppleMDMCertPurposeSCEPRenewal:

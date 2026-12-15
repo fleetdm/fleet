@@ -6765,15 +6765,21 @@ func testGetDeviceInfoForACMERenewal(t *testing.T, ds *Datastore) {
 	macOS := newHost("mac", "MacBookPro18,1", "macOS", "14.5.0", true)
 	iOS := newHost("ios", "iPhone14,2", "iOS", "17.5.1", true)
 	iPadOS := newHost("ipad", "iPad13,1", "iPadOS", "17.5.1", true)
-	// not eligible: no DEP assignment
+	// renewed with ACME too, when SCEP is blocked
 	noDEP := newHost("nodep", "MacBookPro18,1", "macOS", "14.5.0", false)
 	// not eligible: DEP-assigned but no operating system recorded
 	noOS := newHost("noos", "MacBookPro18,1", "", "", true)
 	// not eligible: DEP-assigned but not an Apple OS
 	otherOS := newHost("other", "ThinkPad", "Ubuntu", "22.04 LTS", true)
-	// not eligible: DEP assignment was deleted
+	// DEP assignment was deleted
 	deletedDEP := newHost("deleted", "MacBookPro18,1", "macOS", "14.5.0", true)
 	require.NoError(t, ds.DeleteHostDEPAssignments(ctx, abmToken.ID, []string{deletedDEP.HardwareSerial}))
+
+	// the macOS host's identity is attested, the iOS host's isn't, and the iPadOS host has no enrollment
+	nanoEnroll(t, ds, macOS, false)
+	nanoEnroll(t, ds, iOS, false)
+	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE nano_enrollments SET hardware_attested = 1 WHERE id = ?`, macOS.UUID)
+	require.NoError(t, err)
 
 	// no host UUIDs returns an empty result without hitting the DB
 	got, err := ds.GetDeviceInfoForACMERenewal(ctx, nil)
@@ -6785,15 +6791,17 @@ func testGetDeviceInfoForACMERenewal(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Empty(t, got)
 
-	// only the eligible hosts are returned, with their device info
+	// only Apple hosts with an OS are returned, with their device info, in Apple Business or not
 	got, err = ds.GetDeviceInfoForACMERenewal(ctx, []string{
 		macOS.UUID, iOS.UUID, iPadOS.UUID, noDEP.UUID, noOS.UUID, otherOS.UUID, deletedDEP.UUID,
 	})
 	require.NoError(t, err)
 	require.ElementsMatch(t, []fleet.DeviceInfoForACMERenewal{
-		{HostUUID: macOS.UUID, HardwareSerial: macOS.HardwareSerial, HardwareModel: "MacBookPro18,1", OSVersion: "14.5.0"},
+		{HostUUID: macOS.UUID, HardwareSerial: macOS.HardwareSerial, HardwareModel: "MacBookPro18,1", OSVersion: "14.5.0", HardwareAttested: true},
 		{HostUUID: iOS.UUID, HardwareSerial: iOS.HardwareSerial, HardwareModel: "iPhone14,2", OSVersion: "17.5.1"},
 		{HostUUID: iPadOS.UUID, HardwareSerial: iPadOS.HardwareSerial, HardwareModel: "iPad13,1", OSVersion: "17.5.1"},
+		{HostUUID: noDEP.UUID, HardwareSerial: noDEP.HardwareSerial, HardwareModel: "MacBookPro18,1", OSVersion: "14.5.0"},
+		{HostUUID: deletedDEP.UUID, HardwareSerial: deletedDEP.HardwareSerial, HardwareModel: "MacBookPro18,1", OSVersion: "14.5.0"},
 	}, got)
 }
 

@@ -1,0 +1,1 @@
+- Added the `apple_require_acme` setting, which refuses SCEP MDM identities for every Apple enrollment, like `only_allow_apple_business_enrollment` with `apple_require_hardware_attestation`, without restricting enrollment to Apple Business. Enrollments that would get a SCEP identity are refused with a clear error instead of failing at the SCEP endpoint.
