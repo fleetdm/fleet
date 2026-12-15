@@ -1,0 +1,13 @@
+{
+  "name": "Coder Desktop (ARM64)",
+  "slug": "coder-desktop-arm64/windows",
+  "package_identifier": "Coder.CoderDesktop",
+  "unique_identifier": "Coder Desktop",
+  "open_process_names": ["coder desktop.exe"],
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/coder-desktop_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/coder-desktop_uninstall.ps1",
+  "installer_arch": "arm64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}

@@ -240,6 +240,7 @@ import Cmux from "./png/Cmux.png";
 import Coconutbattery from "./png/Coconutbattery.png";
 import Codeedit from "./png/Codeedit.png";
 import CodemeterRuntimeKit from "./png/CodemeterRuntimeKit.png";
+import CoderDesktop from "./png/CoderDesktop.png";
 import Coderunner from "./png/Coderunner.png";
 import CodexApp from "./png/CodexApp.png";
 import Codexbar from "./png/Codexbar.png";
@@ -849,6 +850,7 @@ import Pandoc from "./png/Pandoc.png";
 import ParallelsClient from "./png/ParallelsClient.png";
 import ParallelsDesktop from "./png/ParallelsDesktop.png";
 import Parsec from "./png/Parsec.png";
+import Paseo from "./png/Paseo.png";
 import PasswordSafe from "./png/PasswordSafe.png";
 import Pastebot from "./png/Pastebot.png";
 import Pcoipclient from "./png/Pcoipclient.png";
@@ -1558,6 +1560,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "code - insiders": VisualStudioCodeInsiders,
   codeedit: Codeedit,
   "codemeter runtime kit": CodemeterRuntimeKit,
+  "coder desktop": CoderDesktop,
   coderunner: Coderunner,
   codex: CodexApp,
   codexbar: Codexbar,
@@ -2203,6 +2206,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "parallels client": ParallelsClient,
   "parallels desktop": ParallelsDesktop,
   parsec: Parsec,
+  paseo: Paseo,
   "password safe": PasswordSafe,
   pastebot: Pastebot,
   pd: Pd,

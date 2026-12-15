@@ -2046,6 +2046,20 @@
       "description": "CodeMeter Runtime Kit is WIBU-SYSTEMS software licensing runtime required by CodeMeter-protected applications."
     },
     {
+      "name": "Coder Desktop (ARM64)",
+      "slug": "coder-desktop-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Coder Desktop",
+      "description": "Coder Desktop is a client that connects your computer to Coder workspaces over a secure VPN tunnel and syncs files between them."
+    },
+    {
+      "name": "Coder Desktop",
+      "slug": "coder-desktop/windows",
+      "platform": "windows",
+      "unique_identifier": "Coder Desktop",
+      "description": "Coder Desktop is a client that connects your computer to Coder workspaces over a secure VPN tunnel and syncs files between them."
+    },
+    {
       "name": "CodeRunner",
       "slug": "coderunner/darwin",
       "platform": "darwin",
@@ -7518,6 +7532,27 @@
       "platform": "darwin",
       "unique_identifier": "tv.parsec.www",
       "description": "Parsec is a remote desktop app for low-latency streaming and remote access to computers."
+    },
+    {
+      "name": "Paseo (ARM64)",
+      "slug": "paseo-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Paseo",
+      "description": "Paseo (ARM64) is the native ARM64 build of Paseo, a desktop app for running and orchestrating multiple coding agents."
+    },
+    {
+      "name": "Paseo",
+      "slug": "paseo/darwin",
+      "platform": "darwin",
+      "unique_identifier": "sh.paseo.desktop",
+      "description": "Paseo is a desktop app for running and orchestrating multiple coding agents from desktop and mobile."
+    },
+    {
+      "name": "Paseo",
+      "slug": "paseo/windows",
+      "platform": "windows",
+      "unique_identifier": "Paseo",
+      "description": "Paseo is a desktop app for running and orchestrating multiple coding agents from desktop and mobile."
     },
     {
       "name": "Password Safe",
