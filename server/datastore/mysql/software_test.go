@@ -75,7 +75,6 @@ func TestSoftware(t *testing.T) {
 		{"ListSoftwareVulnerabilitiesByHostIDsSource", testListSoftwareVulnerabilitiesByHostIDsSource},
 		{"InsertSoftwareVulnerability", testInsertSoftwareVulnerability},
 		{"InsertSoftwareVulnerabilities", testInsertSoftwareVulnerabilities},
-		{"ListCVEs", testListCVEs},
 		{"ListSoftwareForVulnDetection", testListSoftwareForVulnDetection},
 		{"ListSoftwareForVulnDetectionByOSVersion", testListSoftwareForVulnDetectionByOSVersion},
 		{"UpdateHostSoftwareMetadata", testUpdateHostSoftwareMetadata},
@@ -349,6 +348,12 @@ func testSoftwareLoadVulnerabilities(t *testing.T, ds *Datastore) {
 		_, err = ds.InsertSoftwareVulnerability(context.Background(), v, fleet.NVDSource)
 		require.NoError(t, err)
 	}
+	// Only CVE-2022-0001 is published by NVD, so only it links to NVD.
+	published := time.Now().UTC().Truncate(time.Second)
+	require.NoError(t, ds.InsertCVEMeta(context.Background(), []fleet.CVEMeta{
+		{CVE: "CVE-2022-0001", Published: &published},
+		{CVE: "CVE-2022-0002"},
+	}))
 	require.NoError(t, ds.LoadHostSoftware(context.Background(), host, false))
 
 	softByID, err := ds.SoftwareByID(context.Background(), host.HostSoftware.Software[0].ID, nil, false, nil)
@@ -356,6 +361,14 @@ func testSoftwareLoadVulnerabilities(t *testing.T, ds *Datastore) {
 	require.NotNil(t, softByID)
 	require.Len(t, softByID.Vulnerabilities, 2)
 	assert.GreaterOrEqual(t, softByID.Vulnerabilities[0].CreatedAt, time.Now().Add(-time.Minute))
+	softByIDLinks := map[string]string{}
+	for _, v := range softByID.Vulnerabilities {
+		softByIDLinks[v.CVE] = v.DetailsLink
+	}
+	assert.Equal(t, map[string]string{
+		"CVE-2022-0001": "https://nvd.nist.gov/vuln/detail/CVE-2022-0001",
+		"CVE-2022-0002": "",
+	}, softByIDLinks)
 
 	assert.Equal(t, "somecpe", host.Software[0].GenerateCPE)
 	require.Len(t, host.Software[0].Vulnerabilities, 2)
@@ -368,8 +381,7 @@ func testSoftwareLoadVulnerabilities(t *testing.T, ds *Datastore) {
 	assert.Equal(t,
 		"https://nvd.nist.gov/vuln/detail/CVE-2022-0001", host.Software[0].Vulnerabilities[0].DetailsLink)
 	assert.Equal(t, "CVE-2022-0002", host.Software[0].Vulnerabilities[1].CVE)
-	assert.Equal(t,
-		"https://nvd.nist.gov/vuln/detail/CVE-2022-0002", host.Software[0].Vulnerabilities[1].DetailsLink)
+	assert.Empty(t, host.Software[0].Vulnerabilities[1].DetailsLink)
 	assert.Equal(t, "someothercpewithoutvulns", host.Software[1].GenerateCPE)
 	require.Len(t, host.Software[1].Vulnerabilities, 0)
 }
@@ -545,11 +557,13 @@ func generateCVEMeta(n int) fleet.CVEMeta {
 	cvssScore := ptr.Float64(rand.Float64() * 10)
 	epssProbability := ptr.Float64(rand.Float64())
 	cisaKnownExploit := ptr.Bool(rand.Intn(2) == 1)
+	published := time.Now().UTC().Truncate(time.Second)
 	return fleet.CVEMeta{
 		CVE:              CVEID,
 		CVSSScore:        cvssScore,
 		EPSSProbability:  epssProbability,
 		CISAKnownExploit: cisaKnownExploit,
+		Published:        &published,
 	}
 }
 
@@ -3239,36 +3253,6 @@ func testInsertSoftwareVulnerabilities(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		assert.True(t, afterTS.After(pastTime), "updated_at should be refreshed on upsert")
 	})
-}
-
-func testListCVEs(t *testing.T, ds *Datastore) {
-	ctx := context.Background()
-
-	now := time.Now().UTC()
-	threeDaysAgo := now.Add(-3 * 24 * time.Hour)
-	twoWeeksAgo := now.Add(-14 * 24 * time.Hour)
-	twoMonthsAgo := now.Add(-60 * 24 * time.Hour)
-
-	testCases := []fleet.CVEMeta{
-		{CVE: "cve-1", Published: &threeDaysAgo, Description: "cve-1 description"},
-		{CVE: "cve-2", Published: &twoWeeksAgo, Description: "cve-2 description"},
-		{CVE: "cve-3", Published: &twoMonthsAgo}, // past maxAge
-		{CVE: "cve-4"},                           // no published date
-	}
-
-	err := ds.InsertCVEMeta(ctx, testCases)
-	require.NoError(t, err)
-
-	result, err := ds.ListCVEs(ctx, 30*24*time.Hour)
-	require.NoError(t, err)
-
-	expected := []string{"cve-1", "cve-1 description", "cve-2", "cve-2 description"}
-	var actual []string
-	for _, r := range result {
-		actual = append(actual, r.CVE)
-		actual = append(actual, r.Description)
-	}
-	require.ElementsMatch(t, expected, actual)
 }
 
 func testListSoftwareForVulnDetection(t *testing.T, ds *Datastore) {
