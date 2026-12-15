@@ -2145,7 +2145,8 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 				Name:   "Microsoft Teams.app",
 				Source: "apps",
 				// Should not be mutated
-				Version: "25016.1904.3401.2239",
+				Version:          "25016.1904.3401.2239",
+				BundleIdentifier: "com.microsoft.teams2",
 			},
 			cpe: "cpe:2.3:a:microsoft:teams:25016.1904.3401.2239:*:*:*:*:macos:*:*",
 		},
@@ -2154,7 +2155,8 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 				Name:   "Microsoft Teams.app",
 				Source: "apps",
 				// Should be mutated
-				Version: "1.00.622155",
+				Version:          "1.00.622155",
+				BundleIdentifier: "com.microsoft.teams",
 			},
 			cpe: "cpe:2.3:a:microsoft:teams:1.6.00.22155:*:*:*:*:macos:*:*",
 		},
