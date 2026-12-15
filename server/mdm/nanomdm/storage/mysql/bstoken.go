@@ -1,7 +1,6 @@
 package mysql
 
 import (
-	"database/sql"
 	"fmt"
 
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
@@ -46,7 +45,7 @@ func (s *MySQLStorage) StoreBootstrapToken(r *mdm.Request, msg *mdm.SetBootstrap
 }
 
 func (s *MySQLStorage) RetrieveBootstrapToken(r *mdm.Request, _ *mdm.GetBootstrapToken) (*mdm.BootstrapToken, error) {
-	var tokenRaw sql.RawBytes
+	var tokenRaw []byte
 	err := s.db.QueryRowContext(
 		r.Context,
 		`SELECT bootstrap_token_b64 FROM nano_devices WHERE id = ?;`,
