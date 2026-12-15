@@ -120,7 +120,7 @@ func (ds *Datastore) ShouldSendStatistics(ctx context.Context, frequency time.Du
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "fleet maintained apps")
 		}
-		numHostsFleetMDMEnrolledMacOS, numHostsFleetMDMEnrolledWindows, err := numHostsFleetMDMEnrolledDB(ctx, ds.reader(ctx))
+		numHostsFleetMDMEnrolledMacOS, numHostsFleetMDMEnrolledWindows, numHostsFleetMDMEnrolledIOS, numHostsFleetMDMEnrolledIpadOS, err := numHostsFleetMDMEnrolledDB(ctx, ds.reader(ctx))
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "number of hosts enrolled in Fleet MDM")
 		}
@@ -177,6 +177,7 @@ func (ds *Datastore) ShouldSendStatistics(ctx context.Context, frequency time.Du
 			stats.Organization = lic.GetOrganization()
 		}
 		stats.AIFeaturesDisabled = appConfig.ServerSettings.AIFeaturesDisabled
+		stats.AIProviderName = appConfig.AIProvider.Name()
 		stats.MaintenanceWindowsConfigured = len(appConfig.Integrations.GoogleCalendar) > 0 && appConfig.Integrations.GoogleCalendar[0].Domain != "" && !appConfig.Integrations.GoogleCalendar[0].ApiKey.IsEmpty()
 		stats.IDPGoogleWorkspaceConfigured = appConfig.Integrations.IsGoogleWorkspaceConfigured()
 
@@ -222,6 +223,8 @@ func (ds *Datastore) ShouldSendStatistics(ctx context.Context, frequency time.Du
 		stats.FleetMaintainedAppsWindows = fleetMaintainedAppsWindows
 		stats.NumHostsFleetMDMEnrolledMacOS = numHostsFleetMDMEnrolledMacOS
 		stats.NumHostsFleetMDMEnrolledWindows = numHostsFleetMDMEnrolledWindows
+		stats.NumHostsFleetMDMEnrolledIOS = numHostsFleetMDMEnrolledIOS
+		stats.NumHostsFleetMDMEnrolledIpadOS = numHostsFleetMDMEnrolledIpadOS
 		stats.NumMDMAppleProfiles = numMDMAppleProfiles
 		stats.NumMDMWindowsProfiles = numMDMWindowsProfiles
 		stats.NumMDMAppleDeclarations = numMDMAppleDeclarations

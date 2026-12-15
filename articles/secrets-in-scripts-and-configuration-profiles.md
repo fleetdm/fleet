@@ -18,7 +18,7 @@ For macOS and Linux scripts, if a variable doesn't have the `$FLEET_SECRET_` pre
 
 ### UI
 
-To add or delete a variable in the UI, go to `Controls` > `Variables` and click `+ Add custom variable`:
+To add or delete a variable in the UI, go to **Controls > Variables > Global variables** and select **Add variable**:
 
 ![Add variable](../website/assets/images/articles/controls-add-variable-337x209@2x.png)
 

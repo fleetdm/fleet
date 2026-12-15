@@ -6,6 +6,7 @@ import CustomLink from "components/CustomLink";
 import IOSUpdateScreenshot from "../../../../../assets/images/ios-updates-preview.png";
 import IPadOSUpdateScreenshot from "../../../../../assets/images/ipados-updates-preview.png";
 import MacOSUpdateScreenshot from "../../../../../assets/images/macos-updates-preview.png";
+import TvOSUpdateScreenshot from "../../../../../assets/images/tvos-updates-preview.png";
 import WindowsUpdateScreenshot from "../../../../../assets/images/windows-nudge-screenshot.png";
 import { OSUpdatesSupportedPlatform } from "../../OSUpdates";
 
@@ -52,6 +53,7 @@ const OSRequirementDescription = ({
       );
     case "ios":
     case "ipados":
+    case "tvos":
       return (
         <>
           <h3>End user experience</h3>
@@ -81,6 +83,8 @@ const OSRequirementImage = ({
         return IOSUpdateScreenshot;
       case "ipados":
         return IPadOSUpdateScreenshot;
+      case "tvos":
+        return TvOSUpdateScreenshot;
       default:
         return MacOSUpdateScreenshot;
     }

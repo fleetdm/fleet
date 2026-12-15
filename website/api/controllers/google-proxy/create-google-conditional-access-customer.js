@@ -20,6 +20,7 @@ module.exports = {
     connectionAlreadyExists: { description: 'The provided Google customer ID is already registered from another Origin.', statusCode: 409 },
     missingOriginHeader: { description: 'No Origin header set', responseType: 'badRequest' },
     invalidOriginHeader: { description: 'The Origin header is not an HTTPS URL.', responseType: 'badRequest' },
+    fleetInstanceNotOnAllowlist: {description: 'This Fleet instance is not on the allowlist.', responseType: 'unauthorized' }
   },
 
 
@@ -54,9 +55,14 @@ module.exports = {
       }
     }
 
+    // Return a fleetInstanceNotOnAllowlist response if this server url has not been added to sails.config.custom.googleConditionalAccessAllowedOrigins
+    if(!sails.config.custom.googleConditionalAccessAllowedOrigins.includes(this.req.get('origin'))) {
+      throw 'fleetInstanceNotOnAllowlist';
+    }
+
     let fleetServerSecret = require('node:crypto').randomBytes(15).toString('hex');
 
-    let existingRegistration = await GoogleConditionalAccessServer.findOne({googleCustomerId});
+    let existingRegistration = await GoogleConditionalAccessServer.findOne({googleCustomerId, status: 'connected'});
     if(existingRegistration) {
       // Only the Fleet server that registered this customer ID can re-create its registration, which replaces the secret.
       if(existingRegistration.fleetInstanceUrl !== this.req.get('origin')) {

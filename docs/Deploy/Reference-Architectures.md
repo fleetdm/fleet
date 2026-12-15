@@ -193,6 +193,9 @@ Learn more about [conditional access](https://fleetdm.com/guides/conditional-acc
 | Route | Reason |
 |---|---|
 | `fleetdm.com/api/v1/microsoft-compliance-partner*` | [Microsoft Entra conditional access](https://fleetdm.com/guides/entra-conditional-access-integration). Fleet reaches Entra through fleetdm.com. |
+| `fleetdm.com/api/v1/google-conditional-access*` | [Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration). Connect and disconnect your Fleet server. The end user's Google sign-in on iPhones and iPads goes through fleetdm.com. |
+| `oauth2.googleapis.com` | Google conditional access. Sign in to Google with your service account. |
+| `cloudidentity.googleapis.com` | Google conditional access. Find devices in Google and mark them as managed. |
 
 ### Vulnerability processing
 
@@ -420,7 +423,7 @@ Some AWS services used in the provider reference architecture are billed as pay-
 
 ###### S3 configuration for AWS deployments
 
-When using IAM Roles for Service Accounts (IRSA) with Amazon Elastic Kubernetes Service (EKS) or Elastic Container Service (ECS) task roles, do not set any `endpoint_url` S3 configuration. It overrides all AWS API calls (not just S3) and breaks token-based authentication. Use `region` instead. Also set `region` explicitly; if omitted, Fleet defaults to `us-east-1` for region discovery. See the [S3 configuration reference](https://fleetdm.com/docs/configuration/fleet-server-configuration#s3_software_installers_endpoint_url) for details.
+When using IAM Roles for Service Accounts (IRSA) with Amazon Elastic Kubernetes Service (EKS) or Elastic Container Service (ECS) task roles, do not set any `endpoint_url` S3 configuration. It overrides all AWS API calls (not just S3) and breaks token-based authentication. Use `region` instead. Also set `region` explicitly; if omitted, Fleet defaults to `us-east-1` for region discovery. See the [S3 configuration reference](https://fleetdm.com/docs/configuration/fleet-server-configuration#s-3-software-installers-endpoint-url) for details.
 
 ###### AWS Terraform CI/CD IAM permissions
 The following permissions are the minimum required to apply AWS terraform resources:
@@ -473,6 +476,8 @@ GCP reference architecture can be found in [the Fleet repository](https://github
 - Cloud Run (Fleet backend)
 - Cloud SQL MySQL 8.0 (Fleet database)
 - Memorystore Redis (Fleet cache & live report orchestrator)
+
+As a best practice, store temporary files on disk. See [Deploy Fleet on GCP](https://fleetdm.com/guides/deploy-fleet-on-gcp#store-temporary-files-on-disk).
 
 GCP support for add/install software and file carve features is coming soon. Get [community support](https://chat.osquery.io/c/fleet).
 
@@ -703,7 +708,7 @@ Tracing every request on a large fleet would emit an unsustainable volume of spa
 
 | Tier | Default sample rate | Routes |
 | ---- | ------------------- | ------ |
-| Never | 0% | Liveness and infrastructure paths (`/healthz`, `/version`, `/metrics`). |
+| Never | 0% | Liveness and infrastructure paths (`/healthz`, `/metrics`). |
 | High volume | 0.1% | Agent endpoints (osquery distributed read/write, config, log uploads; orbit config and pings; device ping and desktop). |
 | Standard | 2% | Admin and UI read endpoints (hosts, software, policies, dashboard, etc.). |
 | Always | 100% | Everything else: enrollment, MDM command flows, SCEP, GitOps applies, and cron jobs. These are low-volume and load-bearing, so they are never down-sampled. |

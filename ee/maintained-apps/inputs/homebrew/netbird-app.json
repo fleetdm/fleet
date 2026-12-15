@@ -1,0 +1,8 @@
+{
+  "name": "NetBird",
+  "unique_identifier": "io.netbird.client",
+  "token": "netbird-app",
+  "installer_format": "pkg",
+  "slug": "netbird-app/darwin",
+  "default_categories": ["Productivity"]
+}

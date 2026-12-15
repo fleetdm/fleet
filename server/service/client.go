@@ -128,10 +128,14 @@ func WithCustomHeaders(headers map[string]string) ClientOption {
 }
 
 func (c *Client) doContextWithBodyAndHeaders(ctx context.Context, verb, path, rawQuery string, bodyBytes []byte, headers map[string]string) (*http.Response, error) {
+	requestURL, err := c.RequestURL(path, rawQuery)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "building request URL")
+	}
 	request, err := http.NewRequestWithContext(
 		ctx,
 		verb,
-		c.URL(path, rawQuery).String(),
+		requestURL,
 		bytes.NewBuffer(bodyBytes),
 	)
 	if err != nil {
@@ -684,15 +688,16 @@ func (c *Client) ApplyGroup(
 
 	if specs.CertificateAuthorities != nil {
 		// In GitOps, skip deletes here. CA deletions are deferred to a post-op so that team configs
-		// can clean up certificate templates (which have FK references to CAs) first.
-		if err := c.ApplyCertificateAuthoritiesSpec(*specs.CertificateAuthorities, opts.ApplySpecOptions, fleet.BatchApplyCertificateAuthoritiesOpts{SkipDeletes: viaGitOps}); err != nil {
+		// can clean up certificate templates (which have FK references to CAs) first. A dry run
+		// applies nothing and has no post-op, so it asks for every delete, to list them.
+		skipDeletes := viaGitOps && !opts.DryRun
+		if err := c.ApplyCertificateAuthoritiesSpec(*specs.CertificateAuthorities, opts.ApplySpecOptions, fleet.BatchApplyCertificateAuthoritiesOpts{SkipDeletes: skipDeletes}, logfn); err != nil {
 			// only do this custom message for gitops as we reference the applying filename which only makes sense in gitops
 			if err.Error() == "missing or invalid license" && viaGitOps && filename != nil {
 				return nil, nil, nil, nil, fmt.Errorf("Couldn't edit \"%s\" at \"certificate_authorities\": Missing or invalid license. Certificate authorities are available in Fleet Premium only.", *filename)
 			}
 			return nil, nil, nil, nil, fmt.Errorf("applying certificate authorities: %w", err)
 		}
-		// TODO(hca): is more detailed logging a hard requirement or can it be a follow up improvement?
 		if opts.DryRun {
 			logfn("[+] would've applied certificate authorities\n")
 		} else {
@@ -1121,6 +1126,9 @@ func (c *Client) ApplyGroup(
 					if appConfig != nil {
 						payload.Configuration = appConfig
 					}
+					if err := setAppStoreAppScripts(&payload, version); err != nil {
+						return nil, nil, nil, nil, err
+					}
 					appPayloads = append(appPayloads, payload)
 				}
 
@@ -1452,6 +1460,115 @@ func validateTeamOrNoTeamMacOSSetupSoftware(teamName string, macOSSetupSoftware 
 	return nil
 }
 
+type softwareScriptContents struct {
+	installScript     []byte
+	uninstallScript   []byte
+	postInstallScript []byte
+	preInstallQuery   string
+}
+
+func readSoftwareScriptFiles(softwareID, installPath, uninstallPath, preInstallQueryPath, postInstallPath string) (softwareScriptContents, error) {
+	var out softwareScriptContents
+	var err error
+
+	if preInstallQueryPath != "" {
+		queryFile := preInstallQueryPath
+		rawSpec, err := os.ReadFile(queryFile)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to read pre-install query file %s: %w", softwareID, queryFile, err)
+		}
+
+		rawSpecExpanded, err := spec.ExpandEnvBytes(rawSpec)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to expand environment variable in YAML file %s: %w", softwareID, queryFile, err)
+		}
+
+		var top any
+
+		if err := yaml.Unmarshal(rawSpecExpanded, &top); err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install query YAML file %s: %w", softwareID, queryFile, err)
+		}
+
+		if _, ok := top.(map[any]any); ok {
+			// Old apply format
+			group, err := spec.GroupFromBytes(rawSpecExpanded)
+			if err != nil {
+				return out, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install apply format query YAML file %s: %w", softwareID, queryFile, err)
+			}
+
+			if len(group.Queries) > 1 {
+				return out, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s should have only one query.", softwareID, queryFile)
+			}
+
+			if len(group.Queries) == 0 {
+				return out, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s doesn't have a query defined.", softwareID, queryFile)
+			}
+
+			out.preInstallQuery = group.Queries[0].Query
+		} else {
+			// Gitops format
+			var querySpecs []fleet.QuerySpec
+			if err := yaml.Unmarshal(rawSpecExpanded, &querySpecs); err != nil {
+				return out, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install query YAML file %s: %w", softwareID, queryFile, err)
+			}
+
+			if len(querySpecs) > 1 {
+				return out, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s should have only one query.", softwareID, queryFile)
+			}
+
+			if len(querySpecs) == 0 {
+				return out, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s doesn't have a query defined.", softwareID, queryFile)
+			}
+
+			out.preInstallQuery = querySpecs[0].Query
+		}
+	}
+
+	if installPath != "" {
+		out.installScript, err = os.ReadFile(installPath)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to read install script file %s: %w", softwareID, installPath, err)
+		}
+	}
+
+	if postInstallPath != "" {
+		out.postInstallScript, err = os.ReadFile(postInstallPath)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to read post-install script file %s: %w", softwareID, postInstallPath, err)
+		}
+	}
+
+	if uninstallPath != "" {
+		out.uninstallScript, err = os.ReadFile(uninstallPath)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to read uninstall script file %s: %w", softwareID, uninstallPath, err)
+		}
+	}
+
+	return out, nil
+}
+
+func setAppStoreAppScripts(payload *fleet.VPPBatchPayload, version fleet.TeamSpecAppStoreAppVersion) error {
+	scripts, err := readSoftwareScriptFiles(payload.AppStoreID, version.InstallScript.Path, version.UninstallScript.Path,
+		version.PreInstallQuery.Path, version.PostInstallScript.Path)
+	if err != nil {
+		return err
+	}
+	if version.InstallScript.Path != "" {
+		payload.InstallScript = new(string(scripts.installScript))
+	}
+	if version.UninstallScript.Path != "" {
+		payload.UninstallScript = new(string(scripts.uninstallScript))
+	}
+	if version.PreInstallQuery.Path != "" {
+		payload.PreInstallQuery = new(scripts.preInstallQuery)
+	}
+	if version.PostInstallScript.Path != "" {
+		payload.PostInstallScript = new(string(scripts.postInstallScript))
+	}
+	return nil
+}
+
 func buildSoftwarePackagesPayload(specs []fleet.SoftwarePackageSpec, installDuringSetupKeys map[fleet.MacOSSetupSoftware]struct{}) ([]fleet.SoftwareInstallerPayload, error) {
 	softwarePayloads := make([]fleet.SoftwareInstallerPayload, len(specs))
 	for i, si := range specs {
@@ -1459,93 +1576,15 @@ func buildSoftwarePackagesPayload(specs []fleet.SoftwarePackageSpec, installDuri
 			return nil, errors.New("Couldn't edit software. The 'always_download' option cannot be used with 'hash_sha256'.")
 		}
 
-		var qc string
-		var err error
-
-		if si.PreInstallQuery.Path != "" {
-			queryFile := si.PreInstallQuery.Path
-			rawSpec, err := os.ReadFile(queryFile)
-			if err != nil {
-				return nil, fmt.Errorf("reading pre-install query: %w", err)
-			}
-
-			rawSpecExpanded, err := spec.ExpandEnvBytes(rawSpec)
-			if err != nil {
-				return nil, fmt.Errorf("Couldn't exit software (%s). Unable to expand environment variable in YAML file %s: %w", si.URL, queryFile, err)
-			}
-
-			var top any
-
-			if err := yaml.Unmarshal(rawSpecExpanded, &top); err != nil {
-				return nil, fmt.Errorf("Couldn't exit software (%s). Unable to expand environment variable in YAML file %s: %w", si.URL, queryFile, err)
-			}
-
-			if _, ok := top.(map[any]any); ok {
-				// Old apply format
-				group, err := spec.GroupFromBytes(rawSpecExpanded)
-				if err != nil {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install apply format query YAML file %s: %w", si.URL, queryFile, err)
-				}
-
-				if len(group.Queries) > 1 {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s should have only one query.", si.URL, queryFile)
-				}
-
-				if len(group.Queries) == 0 {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s doesn't have a query defined.", si.URL, queryFile)
-				}
-
-				qc = group.Queries[0].Query
-			} else {
-				// Gitops format
-				var querySpecs []fleet.QuerySpec
-				if err := yaml.Unmarshal(rawSpecExpanded, &querySpecs); err != nil {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install query YAML file %s: %w", si.URL, queryFile, err)
-				}
-
-				if len(querySpecs) > 1 {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s should have only one query.", si.URL, queryFile)
-				}
-
-				if len(querySpecs) == 0 {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s doesn't have a query defined.", si.URL, queryFile)
-				}
-
-				qc = querySpecs[0].Query
-			}
+		scripts, err := readSoftwareScriptFiles(si.URL, si.InstallScript.Path, si.UninstallScript.Path, si.PreInstallQuery.Path, si.PostInstallScript.Path)
+		if err != nil {
+			return nil, err
 		}
+		qc, ic, pc, us := scripts.preInstallQuery, scripts.installScript, scripts.postInstallScript, scripts.uninstallScript
 
 		iconHash, err := getIconHashIfValid(si.Icon.Path)
 		if err != nil {
 			return nil, fmt.Errorf("Couldn't edit software (%s). Invalid icon file %s: %w", si.URL, si.Icon.Path, err)
-		}
-
-		var ic []byte
-		if si.InstallScript.Path != "" {
-			installScriptFile := si.InstallScript.Path
-			ic, err = os.ReadFile(installScriptFile)
-			if err != nil {
-				return nil, fmt.Errorf("Couldn't edit software (%s). Unable to read install script file %s: %w", si.URL, si.InstallScript.Path, err)
-			}
-		}
-
-		var pc []byte
-		if si.PostInstallScript.Path != "" {
-			postInstallScriptFile := si.PostInstallScript.Path
-			pc, err = os.ReadFile(postInstallScriptFile)
-			if err != nil {
-				return nil, fmt.Errorf("Couldn't edit software (%s). Unable to read post-install script file %s: %w", si.URL, si.PostInstallScript.Path, err)
-			}
-		}
-
-		var us []byte
-		if si.UninstallScript.Path != "" {
-			uninstallScriptFile := si.UninstallScript.Path
-			us, err = os.ReadFile(uninstallScriptFile)
-			if err != nil {
-				return nil, fmt.Errorf("Couldn't edit software (%s). Unable to read uninstall script file %s: %w", si.URL,
-					si.UninstallScript.Path, err)
-			}
 		}
 
 		var installDuringSetup *bool
@@ -1665,6 +1704,9 @@ func getAppStoreAppConfig(platform, path string) (json.RawMessage, error) {
 	if path == "" {
 		return nil, nil
 	}
+	if platform == string(fleet.WindowsPlatform) {
+		return nil, errors.New("Microsoft Store apps don't support configurations.")
+	}
 
 	contents, err := os.ReadFile(path)
 	if err != nil {
@@ -1678,7 +1720,7 @@ func getAppStoreAppConfig(platform, path string) (json.RawMessage, error) {
 			return nil, err
 		}
 		return config, nil
-	case string(fleet.IOSPlatform), string(fleet.IPadOSPlatform):
+	case string(fleet.IOSPlatform), string(fleet.IPadOSPlatform), string(fleet.TVOSPlatform):
 		if err := fleet.ValidateAppleAppConfiguration(contents); err != nil {
 			return nil, err
 		}
@@ -2889,6 +2931,11 @@ func (c *Client) DoGitOps(
 			mdmAppConfig["only_allow_apple_business_enrollment"] = false
 		}
 
+		mdmAppConfig["only_allow_android_zero_touch_enrollment"] = incoming.Controls.OnlyAllowAndroidZeroTouchEnrollment
+		if incoming.Controls.OnlyAllowAndroidZeroTouchEnrollment == nil {
+			mdmAppConfig["only_allow_android_zero_touch_enrollment"] = false
+		}
+
 		// unlike the other controls booleans, omitted means true
 		mdmAppConfig["enable_profile_validation"] = incoming.Controls.EnableProfileValidation
 		if incoming.Controls.EnableProfileValidation == nil {
@@ -3166,6 +3213,25 @@ func (c *Client) DoGitOps(
 		}
 		// update_new_hosts is only used for macOS so ignore any values posted for iPadOS
 		iPadOSUpdates["update_new_hosts"] = nil
+
+		// Put in default values for tvos_updates
+		if incoming.Controls.TvOSUpdates != nil {
+			mdmAppConfig["tvos_updates"] = incoming.Controls.TvOSUpdates
+		} else {
+			mdmAppConfig["tvos_updates"] = map[string]any{}
+		}
+		tvOSUpdates := mdmAppConfig["tvos_updates"].(map[string]any)
+		if minimumVersion, ok := tvOSUpdates["minimum_version"]; !ok || minimumVersion == nil {
+			tvOSUpdates["minimum_version"] = ""
+		}
+		if deadline, ok := tvOSUpdates["deadline"]; !ok || deadline == nil {
+			tvOSUpdates["deadline"] = ""
+		}
+		if _, ok := tvOSUpdates["deadline_days"]; !ok {
+			tvOSUpdates["deadline_days"] = nil
+		}
+		// update_new_hosts is only used for macOS so ignore any values posted for tvOS
+		tvOSUpdates["update_new_hosts"] = nil
 
 		// Put in default values for setup_experience
 		if incoming.Controls.MacOSSetup != nil {
@@ -3642,6 +3708,9 @@ func (c *Client) doGitOpsNoTeamSetupAndSoftware(
 				if appConfig != nil {
 					payload.Configuration = appConfig
 				}
+				if err := setAppStoreAppScripts(&payload, version); err != nil {
+					return nil, nil, err
+				}
 				appsPayload = append(appsPayload, payload)
 			}
 		}
@@ -3998,6 +4067,12 @@ func resolvePolicySoftwareTitleID(
 	return 0, nil, false
 }
 
+// unresolvedPolicyFMAError is returned when a policy's Fleet-maintained app has no
+// software title after the fleet's software was applied in the same run.
+func unresolvedPolicyFMAError(policyName, slug string) error {
+	return fmt.Errorf("policy %q: could not resolve software title ID for fleet_maintained_app_slug %q", policyName, slug)
+}
+
 func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []fleet.SoftwarePackageResponse, teamVPPApps []fleet.VPPAppResponse, teamScripts []fleet.ScriptResponse, logFn func(format string, args ...interface{}), dryRun bool) error {
 	var teamID *uint // Global policies (nil)
 	switch {
@@ -4064,8 +4139,8 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 			}
 		}
 		for _, vppApp := range teamVPPApps {
-			if vppApp.Platform != fleet.MacOSPlatform {
-				continue // ignore iPad/iPhone VPP apps as they aren't relevant for policies
+			if vppApp.Platform != fleet.MacOSPlatform && vppApp.Platform != fleet.WindowsPlatform {
+				continue // ignore mobile apps as they aren't relevant for policies
 			}
 			if vppApp.TitleID == nil {
 				// Should not happen, but to not panic we just log a warning.
@@ -4090,12 +4165,14 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 			// validation or silently pin the wrong package. Reset before resolve.
 			config.Policies[i].SoftwarePackageID = nil
 
-			if config.Policies[i].Type == fleet.PolicyTypePatch && !config.Policies[i].InstallSoftware.IsOther && config.Policies[i].InstallSoftware.Bool {
+			if config.Policies[i].Type == fleet.PolicyTypePatch && (config.Policies[i].ForcePatch || config.Policies[i].PatchWhenClosed ||
+				config.Policies[i].NotifyBeforePatching || config.Policies[i].PatchDeadline) {
 				softwareTitleID, ok := softwareTitleIDsBySlug[config.Policies[i].FleetMaintainedAppSlug]
 				if !ok {
-					// Should not happen because FMAs are uploaded first.
+					// Should not happen because FMAs are uploaded first. Fail rather than
+					// apply the policy without its automation.
 					if !dryRun {
-						logFn("[!] fleet-maintained app slug without software title ID: %s\n", config.Policies[i].FleetMaintainedAppSlug)
+						return unresolvedPolicyFMAError(config.Policies[i].Name, config.Policies[i].FleetMaintainedAppSlug)
 					}
 					continue
 				}
@@ -4138,6 +4215,9 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 				}
 			} else {
 				if !dryRun {
+					if slug := config.Policies[i].InstallSoftware.Other.FleetMaintainedAppSlug; slug != "" {
+						return unresolvedPolicyFMAError(config.Policies[i].Name, slug)
+					}
 					logFn("[!] policy %q: could not resolve software title ID (url=%q, hash=%q)\n",
 						config.Policies[i].Name, config.Policies[i].InstallSoftwareURL,
 						config.Policies[i].InstallSoftware.Other.HashSHA256)

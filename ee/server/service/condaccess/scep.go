@@ -19,6 +19,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/assets"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	scepdepot "github.com/fleetdm/fleet/v4/server/mdm/scep/depot"
+	"github.com/fleetdm/fleet/v4/server/mdm/scep/envelope"
 	"github.com/fleetdm/fleet/v4/server/mdm/scep/kitlogadapter"
 	scepserver "github.com/fleetdm/fleet/v4/server/mdm/scep/server"
 	"github.com/fleetdm/fleet/v4/server/service/middleware/otel"
@@ -97,7 +98,7 @@ type csrCallbackSigner interface {
 // challengeMiddleware checks that ChallengePassword is a one-time challenge Fleet created for the host in the CSR's
 // device URI, or a global enroll secret, which profiles written before one-time challenges carry, and signs the CSR
 // with that device URI as the certificate's only SAN, rather than every SAN the requester asked for. The global enroll
-// secret isn't accepted for hosts whose platform gets one-time enroll secrets.
+// secret is only accepted for a host enrolled in Fleet MDM whose platform doesn't get one-time enroll secrets.
 // Unlike host identity SCEP, this does NOT support renewal (no renewal extension check).
 func challengeMiddleware(ds fleet.Datastore, logger *slog.Logger, mdmConfig config.MDMConfig, next csrCallbackSigner) scepserver.CSRSignerContextFunc {
 	return func(ctx context.Context, m *scep.CSRReqMessage) (*x509.Certificate, error) {
@@ -109,7 +110,7 @@ func challengeMiddleware(ds fleet.Datastore, logger *slog.Logger, mdmConfig conf
 			return nil, errors.New("no device UUID found in CSR SAN URI")
 		}
 		// Looked up before any challenge is used, so a request for a host that doesn't exist doesn't use one up.
-		host, err := ds.HostByUUID(ctx, hostUUID)
+		_, err := ds.HostByUUID(ctx, hostUUID)
 		switch {
 		case fleet.IsNotFound(err):
 			return nil, errors.New("unknown host")
@@ -123,22 +124,27 @@ func challengeMiddleware(ds fleet.Datastore, logger *slog.Logger, mdmConfig conf
 			})
 		}
 
-		if mdmConfig.GlobalEnrollSecretAllowed(host.Platform) {
-			secret, err := ds.VerifyEnrollSecret(ctx, m.ChallengePassword)
-			switch {
-			case err == nil:
-				// Only global enroll secrets (team_id IS NULL) are valid for
-				// conditional-access SCEP. Reject team-scoped secrets.
-				if secret.TeamID != nil {
-					return nil, errors.New("invalid challenge")
-				}
-				// Anyone holding the secret can get a certificate for any host, so admins need to find who still uses it.
-				logger.WarnContext(ctx, "conditional access certificate requested with a global enroll secret, redeploy the Okta profile to use one-time challenges",
-					"host_uuid", hostUUID)
-				return sign()
-			case !fleet.IsNotFound(err):
-				return nil, fmt.Errorf("verifying enrollment secret: %w", err)
+		secret, err := ds.VerifyEnrollSecret(ctx, m.ChallengePassword)
+		switch {
+		case err == nil:
+			// Only global enroll secrets (team_id IS NULL) are valid for
+			// conditional-access SCEP. Reject team-scoped secrets.
+			if secret.TeamID != nil {
+				return nil, errors.New("invalid challenge")
 			}
+			allowed, err := globalEnrollSecretAllowed(ctx, ds, mdmConfig, hostUUID)
+			if err != nil {
+				return nil, err
+			}
+			if !allowed {
+				return nil, errors.New("invalid challenge")
+			}
+			// Anyone holding the secret can get a certificate for any host, so admins need to find who still uses it.
+			logger.WarnContext(ctx, "conditional access certificate requested with a global enroll secret, redeploy the Okta profile to use one-time challenges",
+				"host_uuid", hostUUID)
+			return sign()
+		case !fleet.IsNotFound(err):
+			return nil, fmt.Errorf("verifying enrollment secret: %w", err)
 		}
 
 		err = ds.ConsumeConditionalAccessSCEPChallenge(ctx, m.ChallengePassword, hostUUID)
@@ -150,6 +156,24 @@ func challengeMiddleware(ds fleet.Datastore, logger *slog.Logger, mdmConfig conf
 		}
 		return sign()
 	}
+}
+
+// globalEnrollSecretAllowed reports whether the global enroll secret is accepted for the host. The Okta profile only
+// reaches a host through Fleet MDM, so Fleet's own enrollment records decide, not the platform the host reports.
+func globalEnrollSecretAllowed(ctx context.Context, ds fleet.Datastore, mdmConfig config.MDMConfig, hostUUID string) (bool, error) {
+	enrollment, err := ds.GetNanoMDMEnrollment(ctx, hostUUID)
+	if err != nil {
+		return false, fmt.Errorf("looking up Apple MDM enrollment: %w", err)
+	}
+	apple := enrollment != nil && enrollment.Enabled
+	_, err = ds.MDMWindowsGetEnrolledDeviceWithHostUUID(ctx, hostUUID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return false, fmt.Errorf("looking up Windows MDM enrollment: %w", err)
+	}
+	windows := err == nil
+	return (apple || windows) &&
+		!(apple && mdmConfig.AppleOneTimeEnrollSecrets) &&
+		!(windows && mdmConfig.WindowsOneTimeEnrollSecrets), nil
 }
 
 var _ scepserver.Service = (*service)(nil)
@@ -212,6 +236,10 @@ func (svc *service) PKIOperation(ctx context.Context, data []byte) ([]byte, erro
 		}
 	}
 
+	if err := cryptoutil.ValidatePKCS7CertPublicKeys(data); err != nil {
+		return nil, &fleet.BadRequestError{Message: "invalid request body", InternalErr: err}
+	}
+
 	msg, err := scep.ParsePKIMessage(data, scep.WithLogger(kitlogadapter.NewLogger(svc.logger)))
 	if err != nil {
 		// The body is not a valid SCEP pkiMessage, which is a client error.
@@ -231,7 +259,7 @@ func (svc *service) PKIOperation(ctx context.Context, data []byte) ([]byte, erro
 		return nil, errors.New("private key not in RSA format")
 	}
 
-	if err := msg.DecryptPKIEnvelope(cert.Leaf, pk); err != nil {
+	if err := envelope.Decrypt(msg, cert.Leaf, pk); err != nil {
 		svc.logger.ErrorContext(ctx, "failed to decrypt PKI envelope", "err", err)
 		certRep, err := msg.Fail(cert.Leaf, pk, scep.BadRequest)
 		if certRep == nil {

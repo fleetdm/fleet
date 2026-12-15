@@ -45,10 +45,10 @@ const ScriptUploadModal = ({
     if (!selectedFile) {
       return undefined;
     }
-    if (selectedFile.name.match(/\.sh$/)) {
+    if (selectedFile.name.match(/\.sh$/i)) {
       return 'On macOS and Linux, script will run according to the interpreter specified in the first line: "#!/bin/sh", "#!/bin/zsh", or "#!/bin/bash"';
     }
-    if (selectedFile.name.match(/\.py$/)) {
+    if (selectedFile.name.match(/\.py$/i)) {
       return 'On macOS and Linux, Python scripts must start with a python shebang in the first line (for example, "#!/usr/bin/env python3" or "#!/usr/bin/python3").';
     }
     return undefined;

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "17.14.45",
+      "version": "17.14.47",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE (name = 'Visual Studio Community 2022' OR name LIKE 'Visual Studio Community 2022 (%') AND publisher = 'Microsoft Corporation';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name = 'Visual Studio Community 2022' OR name LIKE 'Visual Studio Community 2022 (%') AND publisher = 'Microsoft Corporation') AND version_compare(version, '17.14.45') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name = 'Visual Studio Community 2022' OR name LIKE 'Visual Studio Community 2022 (%') AND publisher = 'Microsoft Corporation') AND version_compare(version, '17.14.47') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'devenv.exe');"
       },
-      "installer_url": "https://download.visualstudio.microsoft.com/download/pr/95995f57-8355-4ff5-8d90-a7e1669fb3b3/b21b79a605c527c2a4e7d93676e0ec4aab84e51bc16229092d1626b6d47926c4/vs_Community.exe",
+      "installer_url": "https://download.microsoft.com/download/8a6bab7a-9b95-4f2e-a959-007365cb3d37/4ca89b7c-c5a9-4751-837e-08ff09bd54c5/vs_Community.exe",
       "install_script_ref": "66bd6953",
       "uninstall_script_ref": "e8264c65",
-      "sha256": "b21b79a605c527c2a4e7d93676e0ec4aab84e51bc16229092d1626b6d47926c4",
+      "sha256": "7f6253726f1dd2fd1210cf749ac679d34aaef34d1fd6e2abd3b1e1177e858b44",
       "default_categories": [
         "Developer tools"
       ]
