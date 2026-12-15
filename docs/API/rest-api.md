@@ -16943,7 +16943,7 @@ When an install attempt was skipped because a patch policy has `patch_when_close
 
 _Available in Fleet Premium._
 
-Deletes one package from a software title. Fleet doesn't uninstall the software from hosts.
+Deletes one package from a software title. Use this endpoint for custom packages and Fleet-maintained apps. To delete an App Store app, use [Delete app store app](https://fleetdm.com/docs/rest-api/rest-api#delete-app-store-app). Fleet doesn't uninstall the software from hosts.
 
 `DELETE /api/v1/fleet/software/titles/:software_title_id/packages/:package_id`
 
