@@ -1466,14 +1466,16 @@ func orbitAction(c *cli.Context) error {
 	// Set the function that will be called to open the SSO window if an enroll
 	// request returns an "end user authentication required" error.
 	orbitClient.SetOpenSSOWindowFunc(func() error {
-		var released func() bool
-		if r := zeroTouchRunner.Load(); r != nil {
-			released = r.SignInScreenReleased
-		}
-		// The end user signs in on the sign-in screen instead, and a browser would open over Windows setup.
-		if zeroTouchHoldsSignInScreen(windowsZeroTouch, released) {
-			log.Debug().Msg("windows zero-touch holds the sign-in screen, not opening a browser for end user authentication")
-			return fleetclient.ErrSSOWindowNotOpened
+		if windowsZeroTouch {
+			var released func() bool
+			if r := zeroTouchRunner.Load(); r != nil {
+				released = r.SignInScreenReleased
+			}
+			// The end user signs in on the sign-in screen instead, and a browser would open over Windows setup.
+			if zeroTouchHoldsSignInScreen(windowsZeroTouch, released) {
+				log.Debug().Msg("windows zero-touch holds the sign-in screen, not opening a browser for end user authentication")
+				return fleetclient.ErrSSOWindowNotOpened
+			}
 		}
 		if err := openBrowserWindow(fleetURL + "/mdm/sso?initiator=" + fleet.SSOInitiatorOrbitSetupExperience + "&host_uuid=" +
 			orbitHostInfo.HardwareUUID); err != nil {
@@ -1551,9 +1553,11 @@ func orbitAction(c *cli.Context) error {
 	// Until Fleet holds the host, nobody has signed in, and Fleet may be sending the work of a host it knew from an earlier
 	// install. So MDM enrollment (and with it profiles), BitLocker, the managed local account, scripts and installs wait.
 	gateZeroTouch := func(_ string, r fleet.OrbitConfigReceiver) fleet.OrbitConfigReceiver { return r }
-	if zr := zeroTouchRunner.Load(); windowsZeroTouch && zr != nil {
-		gateZeroTouch = func(name string, r fleet.OrbitConfigReceiver) fleet.OrbitConfigReceiver {
-			return &gatedReceiver{name: name, r: r, ready: zr.FleetWorkMayRun}
+	if windowsZeroTouch {
+		if zr := zeroTouchRunner.Load(); zr != nil {
+			gateZeroTouch = func(name string, r fleet.OrbitConfigReceiver) fleet.OrbitConfigReceiver {
+				return &gatedReceiver{name: name, r: r, ready: zr.FleetWorkMayRun}
+			}
 		}
 	}
 
@@ -1818,9 +1822,11 @@ func orbitAction(c *cli.Context) error {
 	// as already set up, so Fleet wouldn't hold it. A network that comes up during Windows setup lets both race, and a host Fleet
 	// doesn't hold yet enrolls again once IT deletes it there.
 	gateOsquery := func(_ string, s subSystem) subSystem { return s }
-	if zr := zeroTouchRunner.Load(); windowsZeroTouch && zr != nil {
-		gateOsquery = func(name string, s subSystem) subSystem {
-			return newGatedSubsystem(name, s, zr.FleetWorkMayRun, time.Second)
+	if windowsZeroTouch {
+		if zr := zeroTouchRunner.Load(); zr != nil {
+			gateOsquery = func(name string, s subSystem) subSystem {
+				return newGatedSubsystem(name, s, zr.FleetWorkMayRun, time.Second)
+			}
 		}
 	}
 	addSubsystem(&g, "osqueryd runner", gateOsquery("osqueryd runner", r))
