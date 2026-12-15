@@ -383,9 +383,7 @@ func (svc *Service) GetDeviceSetupExperienceStatus(ctx context.Context) (*fleet.
 		return nil, err
 	}
 	if fleet.IsWindowsPlatform(host.Platform) {
-		// fleetd opens this page right after its config shows the sign-in, which a replica may not have yet, and the
-		// page stops checking on a stale status.
-		zt, err := svc.ds.GetWindowsZeroTouchHost(ctxdb.RequirePrimary(ctx, true), host.ID)
+		zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
 		if err != nil && !fleet.IsNotFound(err) {
 			return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 		}

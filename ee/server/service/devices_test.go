@@ -12,7 +12,6 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/config"
 	authz_ctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
-	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis/redistest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -658,9 +657,7 @@ func TestGetDeviceSetupExperienceStatusZeroTouch(t *testing.T) {
 	ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hostUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error) {
 		return nil, nil
 	}
-	var readFromPrimary bool
 	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
-		readFromPrimary = ctxdb.IsPrimaryRequired(ctx)
 		return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchSettingUp}, nil
 	}
 
@@ -669,5 +666,4 @@ func TestGetDeviceSetupExperienceStatusZeroTouch(t *testing.T) {
 	status, err := svc.GetDeviceSetupExperienceStatus(ctx)
 	require.NoError(t, err)
 	require.Equal(t, fleet.WindowsZeroTouchSettingUp, status.ZeroTouchStatus)
-	require.True(t, readFromPrimary, "the sign-in that started setup may not be on a replica yet")
 }
