@@ -1602,7 +1602,7 @@ func orbitAction(c *cli.Context) error {
 	case "darwin":
 		registerConfigReceiver(orbitClient, &gate, "renew enrollment profile receiver",
 			update.ApplyRenewEnrollmentProfileConfigFetcherMiddleware(orbitClient, renewEnrollmentProfileCommandFrequency, fleetURL),
-			agentSelfManagement)
+			hostManagement)
 		setupExperiencer := setupexperience.NewSetupExperiencer(orbitClient, deviceClient, c.String("root-dir"), trw)
 		// Use the legacy UI if the server indicates so via capabilities.
 		setupExperiencer.UseLegacyUI = !orbitClient.GetServerCapabilities().Has(fleet.CapabilityMacOSWebSetupExperience)
@@ -1634,7 +1634,7 @@ func orbitAction(c *cli.Context) error {
 		registerConfigReceiver(orbitClient, &gate, "managed local account receiver",
 			managedaccount.New(orbitClient, windowsManagedAccountRetryFrequency), hostManagement)
 	case "linux":
-		registerConfigReceiver(orbitClient, &gate, "luks receiver", luks.New(orbitClient), agentSelfManagement)
+		registerConfigReceiver(orbitClient, &gate, "luks receiver", luks.New(orbitClient), hostManagement)
 	}
 
 	flagUpdateReceiver := update.NewFlagReceiver(orbitClient.TriggerOrbitRestart, update.FlagUpdateOptions{
@@ -2042,14 +2042,14 @@ func orbitAction(c *cli.Context) error {
 	if runtime.GOOS == "darwin" {
 		log.Info().Msgf("orbitClient.GetServerCapabilities() %+v", orbitClient.GetServerCapabilities())
 		if orbitClient.GetServerCapabilities().Has(fleet.CapabilityEscrowBuddy) {
-			registerConfigReceiver(orbitClient, &gate, "escrow buddy receiver", update.NewEscrowBuddyRunner(updateRunner, 5*time.Minute), agentSelfManagement)
+			registerConfigReceiver(orbitClient, &gate, "escrow buddy receiver", update.NewEscrowBuddyRunner(updateRunner, 5*time.Minute), hostManagement)
 		} else {
 			registerConfigReceiver(orbitClient, &gate, "disk encryption receiver",
 				update.ApplyDiskEncryptionRunnerMiddleware(
 					orbitClient.GetServerCapabilities,
 					orbitClient.TriggerOrbitRestart,
 				),
-				agentSelfManagement,
+				hostManagement,
 			)
 		}
 	}
