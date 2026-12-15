@@ -6,6 +6,7 @@ package zerotouch
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -33,8 +34,8 @@ type viewGuard struct {
 	webViewRoots []string
 	done         chan struct{}
 
-	mu    sync.Mutex
-	views map[uint32]struct{} // the view processes the broker started
+	mu        sync.Mutex
+	viewImage string // the view executable the broker starts
 }
 
 // newViewGuard watches job, which runs the view as the account token belongs to. It must be called before a process joins
@@ -66,7 +67,7 @@ func newViewGuard(job windows.Handle, token windows.Token) (*viewGuard, error) {
 		windows.CloseHandle(port) //nolint:errcheck
 		return nil, fmt.Errorf("watch view job: %w", err)
 	}
-	g := &viewGuard{job: job, port: port, viewUser: viewUser, webViewRoots: roots, done: make(chan struct{}), views: map[uint32]struct{}{}}
+	g := &viewGuard{job: job, port: port, viewUser: viewUser, webViewRoots: roots, done: make(chan struct{})}
 	go g.watchProcesses()
 	return g, nil
 }
@@ -85,11 +86,34 @@ func webViewRuntimeRoots() ([]string, error) {
 	return roots, nil
 }
 
-// allowView marks a view process the broker starts; it must be called before the process joins the job.
-func (g *viewGuard) allowView(pid uint32) {
+// allowView allows the executable of a view process the broker started, before the process joins the job. It's allowed by
+// image rather than by process ID, which Windows reuses.
+func (g *viewGuard) allowView(proc windows.Handle) error {
+	image := processImage(proc)
+	if image == "" {
+		return errors.New("get view executable path")
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.views[pid] = struct{}{}
+	g.viewImage = image
+	return nil
+}
+
+// checkProcesses vets every process in the view's job: Windows doesn't guarantee the new-process notifications.
+func (g *viewGuard) checkProcesses() {
+	// JOBOBJECT_BASIC_PROCESS_ID_LIST (winnt.h), with room for far more processes than the view runs.
+	var list struct {
+		assigned, listed uint32
+		ids              [1024]uintptr
+	}
+	if err := windows.QueryInformationJobObject(g.job, windows.JobObjectBasicProcessIdList, uintptr(unsafe.Pointer(&list)),
+		uint32(unsafe.Sizeof(list)), nil); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: list the sign-in view's programs")
+		return
+	}
+	for _, pid := range list.ids[:min(list.listed, uint32(len(list.ids)))] {
+		g.vetProcess(uint32(pid))
+	}
 }
 
 // close stops watching the job's new processes.
@@ -123,14 +147,8 @@ func (g *viewGuard) watchProcesses() {
 	}
 }
 
-// vetProcess ends a process that joined the view's job if it's neither a view the broker started nor WebView2.
+// vetProcess ends a process in the view's job unless it's the view or WebView2.
 func (g *viewGuard) vetProcess(pid uint32) {
-	g.mu.Lock()
-	_, view := g.views[pid]
-	g.mu.Unlock()
-	if view {
-		return
-	}
 	h, err := g.openProcess(pid)
 	if err != nil {
 		return
@@ -141,7 +159,10 @@ func (g *viewGuard) vetProcess(pid uint32) {
 		return
 	}
 	image := processImage(h)
-	if allowedViewProcess(image, g.webViewRoots) {
+	g.mu.Lock()
+	viewImage := g.viewImage
+	g.mu.Unlock()
+	if (image != "" && strings.EqualFold(image, viewImage)) || allowedViewProcess(image, g.webViewRoots) {
 		return
 	}
 	err = windows.TerminateProcess(h, 1)

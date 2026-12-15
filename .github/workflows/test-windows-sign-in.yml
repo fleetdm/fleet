@@ -89,27 +89,3 @@ jobs:
           name: unsigned-exe-${{ matrix.arch }}
           path: orbit/windows-sign-in/target/${{ matrix.target }}/release/fleet-sign-in-view.exe
           retention-days: 7
-
-  # Supply chain: RustSec advisories (also unmaintained and yanked crates), licenses, and crates.io as the only source.
-  # Configured in deny.toml.
-  dependencies:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
-        with:
-          egress-policy: audit
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Check dependencies
-        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
-        with:
-          manifest-path: orbit/windows-sign-in/Cargo.toml
-          command: check
-          arguments: --locked

@@ -237,6 +237,7 @@ func runView(dir string, opts BrokerOptions, hotkey <-chan error) error {
 		var hotkeyErr error
 		for deadline := time.Now().Add(prewarmTimeout); ; {
 			ev, _ = windows.WaitForSingleObject(proc, 500)
+			guard.checkProcesses()
 			// Also once fleetd took the gate down: it stops a broker that doesn't exit, and that skips the cleanup.
 			if ev != uint32(windows.WAIT_TIMEOUT) || time.Now().After(deadline) || readSignInPhase(dir) == PhaseDone {
 				break
@@ -293,6 +294,7 @@ func runView(dir string, opts BrokerOptions, hotkey <-chan error) error {
 			return err
 		default:
 		}
+		guard.checkProcesses()
 		guard.checkWindows()
 		if ev, _ := windows.WaitForSingleObject(proc, 500); ev != windows.WAIT_OBJECT_0 {
 			continue
@@ -615,7 +617,11 @@ func launchView(token windows.Token, env *uint16, desktop string, job windows.Ha
 		return 0, fmt.Errorf("start view: %w", err)
 	}
 	defer windows.CloseHandle(pi.Thread) //nolint:errcheck
-	guard.allowView(pi.ProcessId)
+	if err := guard.allowView(pi.Process); err != nil {
+		_ = windows.TerminateProcess(pi.Process, 1)
+		windows.CloseHandle(pi.Process) //nolint:errcheck
+		return 0, err
+	}
 	if err := windows.AssignProcessToJobObject(job, pi.Process); err != nil {
 		_ = windows.TerminateProcess(pi.Process, 1)
 		windows.CloseHandle(pi.Process) //nolint:errcheck

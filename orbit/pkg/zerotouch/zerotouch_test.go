@@ -1038,6 +1038,7 @@ func TestForbiddenViewWindow(t *testing.T) {
 		{class: "Chrome_WidgetWin_1", inViewJob: true, want: false},
 		{class: "FleetSignInView", inViewJob: true, want: false},
 		{class: dialogWindowClass, inViewJob: true, want: true},
+		{class: dialogWindowClass, inViewJob: false, want: true},
 		{class: "ApplicationFrameWindow", inViewJob: false, want: true},
 		{class: "Chrome_WidgetWin_1", inViewJob: false, want: true},
 	} {
