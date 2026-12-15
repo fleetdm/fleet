@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import React from "react";
 
 import createMockConfig from "__mocks__/configMock";
@@ -126,6 +126,37 @@ describe("AI and MCP settings — layout", () => {
       mcp.compareDocumentPosition(generativeAI) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
+  });
+});
+
+describe("AI and MCP settings — while saving", () => {
+  it("disables the form and ignores a second submit until the save settles", async () => {
+    let settle: (saved: boolean) => void = () => undefined;
+    const handleSubmit = jest.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          settle = resolve;
+        })
+    );
+    const { user, container } = renderAiAndMcp({ handleSubmit });
+    const save = container.querySelector("button[type='submit']");
+    const form = container.querySelector("form");
+    if (!save || !form) {
+      throw new Error("form not rendered");
+    }
+
+    await user.click(save);
+    expect(screen.getByLabelText(/Generative AI/)).toBeDisabled();
+    expect(screen.getByLabelText(/MCP server/)).toBeDisabled();
+    expect(save).toBeDisabled();
+
+    fireEvent.submit(form);
+    expect(handleSubmit).toHaveBeenCalledTimes(1);
+
+    await act(async () => settle(true));
+    expect(screen.getByLabelText(/Generative AI/)).toBeEnabled();
+    expect(screen.getByLabelText(/MCP server/)).toBeEnabled();
+    expect(save).toBeEnabled();
   });
 });
 

@@ -1,9 +1,10 @@
-import React, { useState } from "react";
+import React from "react";
 
 import Button from "components/buttons/Button";
 import CustomLink from "components/CustomLink";
 import Checkbox from "components/forms/fields/Checkbox";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
+import useFormValidation from "hooks/useFormValidation";
 import SettingsSection from "pages/admin/components/SettingsSection";
 
 import { IAppConfigFormProps } from "../constants";
@@ -19,35 +20,40 @@ const AiAndMcp = ({
   isPremiumTier,
   isUpdatingSettings,
 }: IAppConfigFormProps): JSX.Element => {
-  const [formData, setFormData] = useState<IAiAndMcpFormData>({
-    disableAIFeatures: appConfig.server_settings.ai_features_disabled || false,
-    disableMCP: appConfig.server_settings.mcp_disabled || false,
+  const {
+    formData,
+    commitFields,
+    handleSubmit: onSubmit,
+    isSubmitting,
+  } = useFormValidation<IAiAndMcpFormData>({
+    initialFormData: {
+      disableAIFeatures:
+        appConfig.server_settings.ai_features_disabled || false,
+      disableMCP: appConfig.server_settings.mcp_disabled || false,
+    },
+    validate: () => ({}),
+    isSubmitting: isUpdatingSettings,
   });
 
-  const onFormSubmit = (evt: React.MouseEvent<HTMLFormElement>) => {
-    evt.preventDefault();
+  const onValidSubmit = (data: IAiAndMcpFormData) =>
     handleSubmit({
       server_settings: {
-        ai_features_disabled: formData.disableAIFeatures,
-        mcp_disabled: formData.disableMCP,
+        ai_features_disabled: data.disableAIFeatures,
+        mcp_disabled: data.disableMCP,
       },
     });
-  };
 
   return (
     <SettingsSection title="AI and MCP">
-      <form onSubmit={onFormSubmit} autoComplete="off">
+      <form onSubmit={onSubmit(onValidSubmit)} autoComplete="off">
         {isPremiumTier && (
           <GitOpsModeTooltipWrapper
             position="left"
             renderChildren={(disableChildren) => (
               <Checkbox
-                disabled={disableChildren}
+                disabled={disableChildren || isSubmitting}
                 onChange={() =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    disableMCP: !prev.disableMCP,
-                  }))
+                  commitFields({ disableMCP: !formData.disableMCP })
                 }
                 name="disableMCP"
                 value={!formData.disableMCP}
@@ -85,12 +91,9 @@ const AiAndMcp = ({
           position="left"
           renderChildren={(disableChildren) => (
             <Checkbox
-              disabled={disableChildren}
+              disabled={disableChildren || isSubmitting}
               onChange={() =>
-                setFormData((prev) => ({
-                  ...prev,
-                  disableAIFeatures: !prev.disableAIFeatures,
-                }))
+                commitFields({ disableAIFeatures: !formData.disableAIFeatures })
               }
               name="disableAIFeatures"
               value={!formData.disableAIFeatures}
@@ -117,9 +120,9 @@ const AiAndMcp = ({
           renderChildren={(disableChildren) => (
             <Button
               type="submit"
-              disabled={disableChildren}
+              disabled={disableChildren || isSubmitting}
               className="button-wrap"
-              isLoading={isUpdatingSettings}
+              isLoading={isSubmitting}
             >
               Save
             </Button>
