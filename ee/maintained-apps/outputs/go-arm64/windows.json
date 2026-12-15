@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.27.4",
+      "version": "1.27.5",
       "queries": {
         "exists": "SELECT 1 WHERE EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Go Programming Language%' AND publisher = 'https://go.dev') OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
-        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Go Programming Language%' AND publisher = 'https://go.dev' AND version_compare(version, '1.27.4') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
+        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Go Programming Language%' AND publisher = 'https://go.dev' AND version_compare(version, '1.27.5') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'go.exe');"
       },
-      "installer_url": "https://go.dev/dl/go1.27.4.windows-arm64.msi",
+      "installer_url": "https://go.dev/dl/go1.27.5.windows-arm64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "fb10b14a",
-      "sha256": "1c265543d177c5415c13b77d46a827a86247e6f9854265e04d528f1c7bffd634",
+      "sha256": "85f7cddee657510afec1bc9f2988c1cc3ddf968fee9a8cdb8e22d7f7d237a295",
       "default_categories": [
         "Developer tools"
       ],

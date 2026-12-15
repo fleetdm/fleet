@@ -44,6 +44,9 @@ const renderAdvanced = (
           gitops: {
             ...config.gitops,
             gitops_mode_enabled: !!overrides.gitOpsModeEnabled,
+            repository_url: overrides.gitOpsModeEnabled
+              ? "https://github.com/example/fleet-gitops"
+              : config.gitops.repository_url,
           },
         },
       },
@@ -199,6 +202,114 @@ describe("Advanced settings — Allow only Apple Business enrollments", () => {
   });
 });
 
+describe("Advanced settings — Allow only Android zero-touch enrollments", () => {
+  const LABEL = "Allow only Android zero-touch enrollments";
+  const getCheckbox = () => screen.getByLabelText(new RegExp(LABEL));
+
+  it("is enabled with help text when Android MDM is on", () => {
+    renderAdvanced({ mdm: { android_enabled_and_configured: true } });
+
+    expect(getCheckbox()).toBeEnabled();
+    expect(getCheckbox()).not.toBeChecked();
+    expect(
+      screen.getByText(
+        "Only allow Android hosts to enroll via Android zero-touch."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("starts checked when the setting is on in config", () => {
+    renderAdvanced({
+      mdm: {
+        android_enabled_and_configured: true,
+        only_allow_android_zero_touch_enrollment: true,
+      },
+    });
+
+    expect(getCheckbox()).toBeChecked();
+  });
+
+  it("sends only_allow_android_zero_touch_enrollment after checking it", async () => {
+    const { user, handleSubmit } = renderAdvanced({
+      mdm: { android_enabled_and_configured: true },
+    });
+
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "onlyAllowAndroidZeroTouchEnrollment",
+      })
+    );
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    expect(
+      handleSubmit.mock.calls[0][0].mdm.only_allow_android_zero_touch_enrollment
+    ).toBe(true);
+  });
+
+  it("is disabled with a tooltip linking to Android MDM when Android MDM is off", async () => {
+    const { user } = renderAdvanced({
+      mdm: { android_enabled_and_configured: false },
+    });
+
+    expect(getCheckbox()).toBeDisabled();
+
+    await user.hover(screen.getByText(LABEL));
+
+    expect(
+      await screen.findByRole("link", { name: "Android MDM" })
+    ).toHaveAttribute("href", "/settings/integrations/mdm/android");
+    expect(screen.getByText(/to use this feature/)).toBeInTheDocument();
+  });
+
+  it("stays checked but disabled when Android MDM is off after it was turned on", () => {
+    renderAdvanced({
+      mdm: {
+        android_enabled_and_configured: false,
+        only_allow_android_zero_touch_enrollment: true,
+      },
+    });
+
+    expect(getCheckbox()).toBeDisabled();
+    expect(getCheckbox()).toBeChecked();
+  });
+
+  it("is disabled without the Android MDM tooltip in GitOps mode", async () => {
+    const { user } = renderAdvanced({
+      gitOpsModeEnabled: true,
+      mdm: { android_enabled_and_configured: false },
+    });
+
+    expect(getCheckbox()).toBeDisabled();
+
+    await user.hover(screen.getByText(LABEL));
+
+    expect(await screen.findByRole("link", { name: "YAML" })).toBeVisible();
+    // Both wrappers open on a 250ms group-hover timer, so let the inner one fire too.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(
+      screen.queryByRole("link", { name: "Android MDM" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("is disabled in GitOps mode even when Android MDM is on", () => {
+    renderAdvanced({
+      gitOpsModeEnabled: true,
+      mdm: { android_enabled_and_configured: true },
+    });
+
+    expect(getCheckbox()).toBeDisabled();
+  });
+
+  it("is hidden on Fleet Free", () => {
+    renderAdvanced({
+      tier: "free",
+      mdm: { android_enabled_and_configured: true },
+    });
+
+    expect(screen.queryByText(LABEL)).not.toBeInTheDocument();
+  });
+});
+
 describe("Advanced settings — Features", () => {
   it("disables the Profile validation checkbox in GitOps mode", () => {
     renderAdvanced({ gitOpsModeEnabled: true });
@@ -227,41 +338,19 @@ describe("Advanced settings — Server & authentication", () => {
   });
 });
 
-describe("Advanced settings — MCP server", () => {
-  it("shows the MCP server checkbox checked by default on Premium", () => {
+describe("Advanced settings — Generative AI and MCP server", () => {
+  it("leaves both checkboxes to the AI and MCP page", () => {
     renderAdvanced();
-    expect(screen.getByLabelText(/MCP server/)).toBeChecked();
-  });
-
-  it("links the MCP server help text to the guide", () => {
-    renderAdvanced();
-    expect(screen.getByText(/ask questions about your fleet/)).toBeVisible();
-    const guideLinks = screen
-      .getAllByRole("link", { name: /learn more/i })
-      .filter(
-        (link) =>
-          link.getAttribute("href") === "https://fleetdm.com/guides/fleet-mcp"
-      );
-    expect(guideLinks).toHaveLength(1);
-  });
-
-  it("sends mcp_disabled true after unchecking it", async () => {
-    const { user, handleSubmit } = renderAdvanced();
-    await user.click(screen.getByRole("checkbox", { name: "disableMCP" }));
-    await user.click(screen.getByRole("button", { name: /^save$/i }));
-    expect(handleSubmit.mock.calls[0][0].server_settings.mcp_disabled).toBe(
-      true
-    );
-  });
-
-  it("starts unchecked when the MCP server is disabled in config", () => {
-    renderAdvanced({ mcpDisabled: true });
-    expect(screen.getByLabelText(/MCP server/)).not.toBeChecked();
-  });
-
-  it("hides the MCP server checkbox on Fleet Free", () => {
-    renderAdvanced({ tier: "free" });
+    expect(screen.queryByLabelText(/Generative AI/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/MCP server/)).not.toBeInTheDocument();
+  });
+
+  it("doesn't send their settings on save", async () => {
+    const { user, handleSubmit } = renderAdvanced();
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    const serverSettings = handleSubmit.mock.calls[0][0].server_settings;
+    expect(serverSettings).not.toHaveProperty("ai_features_disabled");
+    expect(serverSettings).not.toHaveProperty("mcp_disabled");
   });
 });
 

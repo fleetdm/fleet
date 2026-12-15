@@ -1254,6 +1254,9 @@ const (
 	// secret for the macOS account provisioning / Platform SSO feature. Stored
 	// here (encrypted) rather than in the AppConfig JSON so the API never returns it.
 	MDMAssetAppleAccountProvisioningIdPClientSecret MDMAssetName = "apple_account_provisioning_idp_client_secret" //nolint:gosec // stored credential, name is not itself a secret
+	// MDMAssetAIProviderAPIKey is the API key for the customer's own AI provider, stored here (encrypted) rather than in
+	// the AppConfig JSON so the API never returns it.
+	MDMAssetAIProviderAPIKey MDMAssetName = "ai_provider_api_key" //nolint:gosec // stored credential, name is not itself a secret
 	// MDMAssetGoogleConditionalAccessServiceAccountKey is the customer's Google
 	// service account key JSON, delegated for the cloud-identity.devices scope.
 	MDMAssetGoogleConditionalAccessServiceAccountKey MDMAssetName = "google_conditional_access_service_account_key" //nolint:gosec // stored credential, name is not itself a secret
@@ -1516,9 +1519,10 @@ const (
 	IPadOSPlatform  InstallableDevicePlatform = "ipados"
 	TVOSPlatform    InstallableDevicePlatform = "tvos"
 	AndroidPlatform InstallableDevicePlatform = "android"
+	WindowsPlatform InstallableDevicePlatform = "windows"
 )
 
-var AppStoreAppsPlatforms = []InstallableDevicePlatform{IOSPlatform, IPadOSPlatform, TVOSPlatform, MacOSPlatform, AndroidPlatform}
+var AppStoreAppsPlatforms = []InstallableDevicePlatform{IOSPlatform, IPadOSPlatform, TVOSPlatform, MacOSPlatform, AndroidPlatform, WindowsPlatform}
 
 var ApplePlatforms = []InstallableDevicePlatform{IOSPlatform, IPadOSPlatform, TVOSPlatform, MacOSPlatform}
 

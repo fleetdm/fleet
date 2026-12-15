@@ -1142,8 +1142,8 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		Scope:              string(fleet.PayloadScopeSystem),
 		// labels are ordered by name
 		LabelsExcludeAny: []fleet.ConfigurationProfileLabel{
+			{LabelID: 0, Broken: true},
 			{LabelID: lblBar.ID, LabelName: lblBar.Name},
-			{LabelID: 0, LabelName: lblFoo.Name, Broken: true},
 		},
 	}, listResp.Profiles[0])
 	require.Equal(t, &fleet.MDMConfigProfilePayload{
@@ -1153,8 +1153,8 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		Platform:    "windows",
 		// labels are ordered by name
 		LabelsIncludeAll: []fleet.ConfigurationProfileLabel{
+			{LabelID: 0, Broken: true},
 			{LabelID: lblBar.ID, LabelName: lblBar.Name},
-			{LabelID: 0, LabelName: lblFoo.Name, Broken: true},
 		},
 	}, listResp.Profiles[1])
 	require.Equal(t, &fleet.MDMConfigProfilePayload{
@@ -1207,8 +1207,8 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		Platform:    "windows",
 		// labels are ordered by name
 		LabelsIncludeAll: []fleet.ConfigurationProfileLabel{
+			{LabelID: 0, Broken: true},
 			{LabelID: lblBar.ID, LabelName: lblBar.Name},
-			{LabelID: 0, LabelName: lblFoo.Name, Broken: true},
 		},
 	}, getProfResp.MDMConfigProfilePayload)
 
@@ -1227,8 +1227,8 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		Scope:              string(fleet.PayloadScopeSystem),
 		// labels are ordered by name
 		LabelsExcludeAny: []fleet.ConfigurationProfileLabel{
+			{LabelID: 0, Broken: true},
 			{LabelID: lblBar.ID, LabelName: lblBar.Name},
-			{LabelID: 0, LabelName: lblFoo.Name, Broken: true},
 		},
 	}, getProfResp.MDMConfigProfilePayload)
 
@@ -2630,7 +2630,7 @@ func (s *integrationMDMTestSuite) TestConfigProfileSchemaValidation() {
 	const pinLengthLocURI = "./Device/Vendor/MSFT/Policy/Config/DeviceLock/MinDevicePasswordLength"
 	badWin := func() []byte { return mkSyncML(pinLengthLocURI, "six") }
 
-	const hint = " To skip validation, an admin can turn it off in Organization settings > Advanced options."
+	const hint = " To skip validation, an admin can turn it off in Organization settings > Advanced."
 	const appleMsg = `"allowAirDrop" expects a boolean.` + hint
 	const declMsg = `"MinimumLength" expects a number.` + hint
 	const winMsg = `"` + pinLengthLocURI + `" expects a number.` + hint

@@ -23,7 +23,7 @@ On your Fleet server, select the fleet you want to deploy Platform SSO to. Navig
 
 Select the `CompanyPortal-Installer.pkg` file on your computer, then click the **Add software** button.
 
-Choose if you want to manually install the Company Portal app on your hosts or have Fleet automatically do it. If you select **Automatic**, Fleet will create a policy to detect which hosts do not have the Company Portal app and install it. If you select **Manual**, you'll need to trigger the install from the **Software** tab on individual hosts from the host's details page .
+To have Fleet install it automatically, turn on **Deploy**. Fleet creates a policy that detects hosts without the Company Portal app and installs it. Otherwise, install it from the **Software** tab on a host's details page.
 
 Next, let’s build the configuration profile that enables the Company Portal Platform SSO extension.
 

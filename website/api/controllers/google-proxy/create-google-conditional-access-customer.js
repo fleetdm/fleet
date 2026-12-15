@@ -62,7 +62,7 @@ module.exports = {
 
     let fleetServerSecret = require('node:crypto').randomBytes(15).toString('hex');
 
-    let existingRegistration = await GoogleConditionalAccessServer.findOne({googleCustomerId});
+    let existingRegistration = await GoogleConditionalAccessServer.findOne({googleCustomerId, status: 'connected'});
     if(existingRegistration) {
       // Only the Fleet server that registered this customer ID can re-create its registration, which replaces the secret.
       if(existingRegistration.fleetInstanceUrl !== this.req.get('origin')) {

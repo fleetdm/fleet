@@ -83,7 +83,7 @@ func profileValidationSentence(f profilevalidation.Finding, windows bool) string
 	}
 }
 
-const profileValidationUIHint = " To skip validation, an admin can turn it off in Organization settings > Advanced options."
+const profileValidationUIHint = " To skip validation, an admin can turn it off in Organization settings > Advanced."
 
 // profileValidationAddMessage and profileValidationEditMessage are the single
 // add/edit endpoint errors; the UI shows them verbatim as the toast.

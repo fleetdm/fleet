@@ -302,7 +302,7 @@ Once notified, People takes the following steps:
     - Term of consultancy (time period)
     - Hours/capacity expected (hours per week or month)
     - Confirm hourly rate
-2. Once details are confirmed, use the information given to create the consulting agreement for the Fleetie (either in DocuSign (US-based) or via Plane (international)), and send to their personal email for signature. Once signed, save in Fleetie's [employee file](https://drive.google.com/drive/folders/1UL7o3BzkTKnpvIS4hm_RtbOilSABo3oG?usp=drive_link).
+2. Once details are confirmed, use the information given to create the consulting agreement for the Fleetie (either in DocuSign (US-based) or via Plane (international)), and send to their personal email for signature. Once signed, save in the Fleetie's [employee file](https://drive.google.com/drive/folders/1UL7o3BzkTKnpvIS4hm_RtbOilSABo3oG?usp=drive_link).
 3. Schedule the Fleetie's final day in HRIS (Gusto or Remote).
 4. Update final day in ["🧑‍🚀 Fleeties"](https://docs.google.com/spreadsheets/d/1OSLn-ZCbGSjPusHPiR5dwQhheH1K8-xqyZdsOe9y7qc/edit#gid=0) spreadsheet.
 5. Create an [offboarding issue](https://github.com/fleetdm/classified/blob/main/.github/ISSUE_TEMPLATE/%F0%9F%9A%AA-offboarding-____________.md) for the Fleetie converting to a consultant, and confirm with their manager if there is a need to retain any tools or access while they are a consultant (default to removing all access from Fleet email, and migrating to personal email for Slack and other tools unless there is a business case to retain the Fleet email and associated tool access).
@@ -362,7 +362,7 @@ Every Friday, e-group members [report their KPIs for the week](https://docs.goog
   
 1. Navigate to the current weeks row in the [KPIs Google Sheet](https://docs.google.com/spreadsheets/d/1Hso0LxqwrRVINCyW_n436bNHmoqhoLhC8bcbvLPOs9A/edit#gid=0).
 2. Check the KPI sheet at 5pm US central time to ensure all departments have updated their KPIs on time.  If any departments are delinquent, notify the department head and the Head of People.
-3. Copy the entire formula in this weeks "Weekly update" update cell and paste without formatting (CMD+⇧+V) back into the same cell. The formula will now look like this:
+3. Copy the entire formula in this week's "Weekly update" update cell and paste without formatting (CMD+⇧+V) back into the same cell. The formula will now look like this:
 4. Paste the newly formatted message in the [#general Slack channel](https://fleetdm.slack.com/archives/C019FNQPA23) and delete the double quotes around the message and any links that unfurl from links in the weekly update message.
 5. Use the drop-down next to the send button and select "Custom time" and schedule the message to send "Today" at 18:00 or 6pm CT.
 

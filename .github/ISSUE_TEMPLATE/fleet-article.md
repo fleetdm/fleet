@@ -2,7 +2,7 @@
 name: 📝 Article
 about: Propose a new article.
 title: 'Article: _________________'
-labels: ':help-marketing'
+labels: ':help-product-marketing'
 assignees: ''
 ---
 

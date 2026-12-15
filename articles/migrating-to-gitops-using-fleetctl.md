@@ -2,7 +2,7 @@
 
 ## Introduction
 
-At Fleet, we are strong proponents of using [GitOps](https://fleetdm.com/guides/sysadmin-diaries-gitops-a-strategic-advantage#basic-article) to manage your configuration, as it [improves reliability, reduces errors, and enables consistent, auditable management of your device infrastructure](https://fleetdm.com/guides/preventing-mistakes-with-gitops). But what if you already have a Fleet instance with complex configuration or a large numbers of labels, policies, queries or software installers? How can you migrate your configuration management to GitOps while ensuring that nothing is lost in the shuffle?
+At Fleet, we are strong proponents of using [GitOps](https://fleetdm.com/guides/sysadmin-diaries-gitops-a-strategic-advantage#basic-article) to manage your configuration, as it [improves reliability, reduces errors, and enables consistent, auditable management of your device infrastructure](https://fleetdm.com/guides/preventing-mistakes-with-gitops). But what if you already have a Fleet instance with complex configuration or a large numbers of labels, policies, reports, or software installers? How can you migrate your configuration management to GitOps while ensuring that nothing is lost in the shuffle?
 
 Enter `fleetctl generate-gitops`.
 
@@ -40,14 +40,13 @@ To include some of these items in plaintext, use the `--insecure` option. It add
 The `generate-gitops` tool includes a few other options to make migrating to GitOps easier:
 
 - `--print` : Print the configuration to `stdout` rather than to files.
-- `--fleet` : **Available in Fleet Premium.** Only output the configuration files of the fleet with the specified name. Global or "Unassigned" configuration can be output using `--fleet global`.
+- `--fleet` : **Available in Fleet Premium.** Only output the configuration files of the fleet with the specified name. Output the global configuration with `--fleet global`, or Unassigned with `--fleet unassigned`.
 - `--key` : Display the value of a specific, dot-delimited key, e.g. `agent_options.config.decorators`. Searches for the given key in the global configuration by default; use in conjunction with `--fleet` to output config from a specific fleet.
 
 See `fleetctl generate-gitops --help` for all options.
 
 ## Known issues
 
-- GitOps cannot currently sync Fleet-maintained app installers. If your current configuration includes FMA-based installers, the migration tool will output a placeholder for them which will cause GitOps to fail (ensuring that your current configuration is not overwritten).
 - The migration tool does not output YARA rules at this time. If you have previously used GitOps to apply YARA rules, you will need to manually add them to any output from the tool to ensure that your existing rules are maintained.
 - The migration tool does not output the `setup_experience` key configuration at this time. If you have customized configuration for hosts during enrollment such as installing a bootstrap package or software, or running a script, the tool will output a placeholder for you to replace with the correct details. See [the GitOps reference](https://fleetdm.com/docs/configuration/yaml-files#setup-experience) for more information on `setup_experience`.
 

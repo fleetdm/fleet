@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.2.11",
+      "version": "1.2.12",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Double Commander' AND publisher = 'Alexander Koblov';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Double Commander' AND publisher = 'Alexander Koblov' AND version_compare(version, '1.2.11') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Double Commander' AND publisher = 'Alexander Koblov' AND version_compare(version, '1.2.12') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'doublecmd.exe');"
       },
-      "installer_url": "https://github.com/doublecmd/doublecmd/releases/download/v1.2.11/doublecmd-1.2.11.x86_64-win64.msi",
+      "installer_url": "https://github.com/doublecmd/doublecmd/releases/download/v1.2.12/doublecmd-1.2.12.x86_64-win64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "dd69a49b",
-      "sha256": "1e78d98898cbbc6355de40462cc800cf755ce90326d1b01094463e65ca3a33ee",
+      "sha256": "10821fac37c7f816dee555286d358fe5aee37e90a91339b067cd9693c947e2be",
       "default_categories": [
         "Utilities"
       ],
