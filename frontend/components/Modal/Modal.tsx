@@ -312,11 +312,13 @@ const Modal = ({
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
 
-      // Focus is in the container but outside the Tab sequence: the container
-      // itself (tabIndex=-1), or a descendant like a heading given tabIndex=-1
-      // for a screen-reader announcement. Treat as a boundary so Tab doesn't
-      // escape to the page behind.
-      if (active && !focusables.includes(active)) {
+      // Container itself holds focus (initial focus target, tabIndex=-1):
+      // native Tab won't move off it, so pick a boundary explicitly.
+      // Descendants outside the Tab sequence (SR-announcement headings,
+      // Chrome's auto-focusable scrollable divs) fall through so native Tab
+      // advances to the next real tabbable; if that takes focus outside the
+      // container, the branch above pulls it back on the next keypress.
+      if (active === container) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
         return;

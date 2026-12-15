@@ -913,8 +913,13 @@ describe("Modal", () => {
       expect(screen.getByTestId("close-icon").closest("button")).toHaveFocus();
     });
 
-    it("contains Tab when focus is on a tabIndex=-1 descendant used for SR announcement", () => {
-      render(
+    it("lets native Tab handle a tabIndex=-1 descendant so Chrome's scrollable-div focus and SR headings don't cycle back", () => {
+      // The trap must NOT preventDefault on Tab from a non-focusable
+      // descendant: Chrome auto-focuses scrollable divs for keyboard
+      // scrolling, and intercepting Tab trapped focus in a loop between the
+      // close button and the scrollable content (ScriptDetailsModal). The
+      // outside-container branch catches any accidental escape.
+      const { container: root } = render(
         <Modal title="Trap" onExit={noop}>
           <h2 tabIndex={-1} aria-label="announce">
             announce
@@ -927,8 +932,13 @@ describe("Modal", () => {
       heading.focus();
       fireEvent.keyDown(document, { key: "Tab" });
 
-      // Must wrap to a focusable inside the modal, not escape to the page.
-      expect(screen.getByTestId("close-icon").closest("button")).toHaveFocus();
+      // Trap must not preventDefault here; it lets native Tab advance.
+      // In jsdom, native Tab is a no-op, so focus stays on the heading;
+      // the key assertion is that focus hasn't been yanked elsewhere by
+      // the trap and the dialog still contains it.
+      const dialog = root.querySelector('[role="dialog"]');
+      expect(heading).toHaveFocus();
+      expect(dialog?.contains(document.activeElement)).toBe(true);
     });
 
     it("focuses plain-text content under isContentDisabled + disableClosingModal (no close button)", () => {
