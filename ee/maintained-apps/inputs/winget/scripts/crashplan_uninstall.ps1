@@ -33,32 +33,33 @@ if (@($inst.RelatedProducts($upgradeCode)).Count) {
 
 $ErrorActionPreference = 'Continue'
 
-$runKeys = @(
-    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
-    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'
-)
-$exitCode = 0
-foreach ($key in $runKeys) {
-    $command = [string](Get-ItemProperty -LiteralPath $key -Name $valueName -ErrorAction SilentlyContinue).$valueName
-    if (-not $command) { continue }
-    if ($command -notmatch '(?i)\\CrashPlanDesktop\.exe\b') {
-        Write-Output "Leaving the $valueName startup entry in $key`: it runs '$command'."
-        continue
-    }
-    Write-Output "Removing the $valueName startup entry from $key."
-    Remove-ItemProperty -LiteralPath $key -Name $valueName -ErrorAction SilentlyContinue
-    if ((Get-ItemProperty -LiteralPath $key -Name $valueName -ErrorAction SilentlyContinue).$valueName) {
-        Write-Output "Error: couldn't remove the $valueName startup entry from $key."
-        $exitCode = 1
-    }
+# Task Manager's Startup apps on/off state lives in StartupApproved, in Run for
+# the 64-bit Run key and Run32 for the WOW6432Node one.
+$runKeys = [ordered]@{
+    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run' = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32'
 }
-
-# Set when someone turns the entry off or on in Task Manager's Startup apps.
-foreach ($key in @(
-    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run',
-    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32')) {
-    if ($null -ne (Get-ItemProperty -LiteralPath $key -Name $valueName -ErrorAction SilentlyContinue)) {
+$exitCode = 0
+foreach ($key in $runKeys.Keys) {
+    $command = [string](Get-ItemProperty -LiteralPath $key -Name $valueName -ErrorAction SilentlyContinue).$valueName
+    if ($command) {
+        if ($command -notmatch '(?i)\\CrashPlanDesktop\.exe\b') {
+            Write-Output "Leaving the $valueName startup entry in $key`: it runs '$command'."
+            continue
+        }
+        Write-Output "Removing the $valueName startup entry from $key."
         Remove-ItemProperty -LiteralPath $key -Name $valueName -ErrorAction SilentlyContinue
+        if ((Get-ItemProperty -LiteralPath $key -Name $valueName -ErrorAction SilentlyContinue).$valueName) {
+            Write-Output "Error: couldn't remove the $valueName startup entry from $key."
+            $exitCode = 1
+            continue
+        }
+    }
+
+    # Removing the on/off state of an entry that's kept would turn it back on.
+    $approvedKey = $runKeys[$key]
+    if ($null -ne (Get-ItemProperty -LiteralPath $approvedKey -Name $valueName -ErrorAction SilentlyContinue)) {
+        Remove-ItemProperty -LiteralPath $approvedKey -Name $valueName -ErrorAction SilentlyContinue
     }
 }
 

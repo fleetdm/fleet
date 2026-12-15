@@ -37,10 +37,11 @@ function Invoke-Uninstaller {
 }
 
 # The uninstaller removes the GVC virtual adapter but leaves its driver
-# package, the SWVNIC kernel service and SWVNIC.sys. Returns $false if the
-# service is still registered and not marked for deletion.
+# package, the SWVNIC kernel service and SWVNIC.sys. Returns $false if any of
+# them couldn't be removed or scheduled for removal.
 function Remove-SwvnicDriver {
     $serviceName = 'SWVNIC'
+    $ok = $true
     $packages = @(Get-WindowsDriver -Online -ErrorAction SilentlyContinue | Where-Object {
         (Split-Path -Leaf $_.OriginalFileName) -eq 'swvnic.inf' -and $_.ProviderName -like '*SonicWall*'
     })
@@ -48,6 +49,10 @@ function Remove-SwvnicDriver {
         Write-Host "Removing driver package $($package.Driver) (swvnic.inf $($package.Version))."
         & pnputil.exe /delete-driver $package.Driver /uninstall /force | Out-Null
         Write-Host "pnputil exited $LASTEXITCODE."
+        if (@(0, 3010) -notcontains $LASTEXITCODE) {
+            Write-Host "Error: couldn't remove driver package $($package.Driver)."
+            $ok = $false
+        }
     }
 
     $serviceKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName"
@@ -56,7 +61,7 @@ function Remove-SwvnicDriver {
         $imagePath = [string](Get-ItemProperty -LiteralPath $serviceKey -ErrorAction SilentlyContinue).ImagePath
         if ($imagePath -notmatch '(?i)(^|\\)drivers\\SWVNIC\.sys$') {
             Write-Host "Leaving the $serviceName service: its ImagePath is '$imagePath'."
-            return $true
+            return $ok
         }
         Write-Host "Deleting the $serviceName service."
         & sc.exe stop $serviceName 2>&1 | Out-Null
@@ -67,10 +72,12 @@ function Remove-SwvnicDriver {
     }
     if (Test-Path -LiteralPath $driverFile) {
         Add-Type -Namespace FleetGvc -Name Native -MemberDefinition '[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern bool MoveFileEx(string existing, string replacement, int flags);'
-        if ([FleetGvc.Native]::MoveFileEx($driverFile, $null, 4)) {  # MOVEFILE_DELAY_UNTIL_REBOOT
+        # $null would be passed as an empty string, which MoveFileEx rejects.
+        if ([FleetGvc.Native]::MoveFileEx($driverFile, [NullString]::Value, 4)) {  # MOVEFILE_DELAY_UNTIL_REBOOT
             Write-Host "$driverFile is in use; it will be deleted at the next restart."
         } else {
-            Write-Host "Couldn't delete $driverFile."
+            Write-Host "Error: couldn't delete $driverFile."
+            $ok = $false
         }
     }
 
@@ -78,9 +85,9 @@ function Remove-SwvnicDriver {
         -not (Get-ItemProperty -LiteralPath $serviceKey -Name DeleteFlag -ErrorAction SilentlyContinue)
     if ($serviceLeft) {
         Write-Host "Error: the $serviceName service is still registered."
-        return $false
+        $ok = $false
     }
-    return $true
+    return $ok
 }
 
 try {
