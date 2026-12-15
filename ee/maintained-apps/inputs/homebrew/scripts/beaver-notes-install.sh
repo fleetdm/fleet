@@ -217,15 +217,16 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.beavernotes.beaver-notes' || exit 1
-# Beaver Notes 4.x reports com.danielerolli.beaver-notes from the same path.
-if ! quit_and_track_application 'com.danielerolli.beaver-notes'; then
-	relaunch_application 'com.beavernotes.beaver-notes' "$APPDIR/Beaver Notes.app"
-	exit 1
-fi
 rm -rf "$APPDIR/.Beaver Notes.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/Beaver Notes.app" "$APPDIR/.Beaver Notes.app.fleet-new"; then
 	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
+	exit 1
+fi
+quit_and_track_application 'com.beavernotes.beaver-notes' || { rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"; exit 1; }
+# Beaver Notes 4.x reports com.danielerolli.beaver-notes from the same path.
+if ! quit_and_track_application 'com.danielerolli.beaver-notes'; then
+	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
+	relaunch_application 'com.beavernotes.beaver-notes' "$APPDIR/Beaver Notes.app"
 	exit 1
 fi
 if [ -d "$APPDIR/Beaver Notes.app" ] && ! mv "$APPDIR/Beaver Notes.app" "$TMPDIR/Beaver Notes.app.bkp"; then

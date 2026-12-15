@@ -2611,7 +2611,7 @@ func TestMDMAuthenticateManualEnrollment(t *testing.T) {
 	ctx := context.Background()
 	uuid, serial, model := "ABC-DEF-GHI", "XYZABC", "MacBookPro 16,1"
 
-	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 		require.Equal(t, uuid, mdmHost.UUID)
 		require.Equal(t, serial, mdmHost.HardwareSerial)
 		require.Equal(t, model, mdmHost.HardwareModel)
@@ -2701,7 +2701,7 @@ func TestMDMAuthenticatePersonalEnrollmentFlag(t *testing.T) {
 				require.Equal(t, serial, s)
 				return tc.depAssignments, tc.depErr
 			}
-			ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+			ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 				require.Equal(t, wantType, personalType)
 				return nil
 			}
@@ -2744,7 +2744,7 @@ func TestMDMAuthenticateAccountDrivenUserEnrollment(t *testing.T) {
 	ctx := t.Context()
 	enrollID, productName := "B24CC50B-75F5-4FF2-8D2C-25B4CD900703", "iPad15,7"
 
-	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 		require.Equal(t, enrollID, mdmHost.UUID)
 		require.Equal(t, fleet.PersonalEnrollmentTypeAccountDriven, personalType)
 		return nil
@@ -2788,7 +2788,7 @@ func TestMDMAuthenticateADE(t *testing.T) {
 	ctx := context.Background()
 	uuid, serial, model := "ABC-DEF-GHI", "XYZABC", "MacBookPro 16,1"
 
-	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 		require.Equal(t, uuid, mdmHost.UUID)
 		require.Equal(t, serial, mdmHost.HardwareSerial)
 		require.Equal(t, model, mdmHost.HardwareModel)
@@ -2863,7 +2863,7 @@ func TestMDMAuthenticateSCEPRenewal(t *testing.T) {
 		require.True(t, scepRenewalInProgress)
 		return nil
 	}
-	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 		require.Equal(t, uuid, mdmHost.UUID)
 		require.Equal(t, serial, mdmHost.HardwareSerial)
 		require.Equal(t, model, mdmHost.HardwareModel)
@@ -2933,7 +2933,7 @@ func TestMDMAuthenticateSCEPRenewalWithNewEnrollmentCert(t *testing.T) {
 		require.False(t, scepRenewalInProgress)
 		return nil
 	}
-	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+	ds.MDMAppleUpsertHostFunc = func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption) error {
 		require.Equal(t, uuid, mdmHost.UUID)
 		return nil
 	}
@@ -11047,7 +11047,7 @@ func TestInitiateMDMSSOEndpointDeviceInfo(t *testing.T) {
 
 	newSvc := func(t *testing.T, wantDeviceInfo *fleet.MDMAppleMachineInfo) *svcmock.Service {
 		svc := &svcmock.Service{}
-		svc.InitiateMDMSSOFunc = func(ctx context.Context, initiator, customOriginalURL, hostUUID string, deviceInfo *fleet.MDMAppleMachineInfo) (string, int, string, error) {
+		svc.InitiateMDMSSOFunc = func(ctx context.Context, initiator, customOriginalURL, hostUUID, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (string, int, string, error) {
 			if wantDeviceInfo == nil {
 				require.Nil(t, deviceInfo)
 			} else {

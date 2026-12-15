@@ -23,6 +23,51 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The Ghost theme-development extension shares its publisher/product tokens with
+// Ghost CMS, but does not contain the CMS server or its vulnerable endpoints.
+func TestGhostExtensionDoesNotMatchCMS(t *testing.T) {
+	const ghostEntries = `
+  <cpe-item name="cpe:/a:ghost:ghost:1.6.0">
+    <title xml:lang="en-US">Ghost CMS 1.6.0</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:ghost:ghost:1.6.0:*:*:*:*:*:*:*"/>
+  </cpe-item>
+  <cpe-item name="cpe:/a:ghost:ghost:1.6.0:~~~node.js~~">
+    <title xml:lang="en-US">Ghost CMS 1.6.0 for Node.js</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:ghost:ghost:1.6.0:*:*:*:*:node.js:*:*"/>
+  </cpe-item>
+`
+	items, err := cpedict.Decode(strings.NewReader(strings.Replace(XmlCPETestDict, "</cpe-list>", ghostEntries+"</cpe-list>", 1)))
+	require.NoError(t, err)
+	dbPath := filepath.Join(t.TempDir(), "cpe.sqlite")
+	require.NoError(t, GenerateCPEDB(dbPath, items.Items))
+	db, err := sqliteDB(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	translations, err := loadCPETranslations(cpeTranslationsFilename)
+	require.NoError(t, err)
+	logger := slog.New(slog.DiscardHandler)
+
+	for _, editor := range []string{"vscode", "vscode_insiders", "cursor", "windsurf", "vscodium"} {
+		for _, version := range []string{"1.5.1", "1.6.0"} {
+			t.Run(editor+"/"+version, func(t *testing.T) {
+				cpe, err := CPEFromSoftware(t.Context(), logger, db, &fleet.Software{
+					Name: "tryghost.ghost", Source: "vscode_extensions",
+					Version: version, Vendor: "Ghost", ExtensionFor: editor,
+				}, translations, newRegexpCache(), nil)
+				require.NoError(t, err)
+				require.Empty(t, cpe, "the editor extension must not inherit Ghost CMS CVEs")
+			})
+		}
+	}
+
+	// The exception must not suppress real Ghost CMS installations.
+	cpe, err := CPEFromSoftware(t.Context(), logger, db, &fleet.Software{
+		Name: "ghost", Source: "npm_packages", Version: "1.6.0", Vendor: "Ghost",
+	}, translations, newRegexpCache(), nil)
+	require.NoError(t, err)
+	require.Equal(t, "cpe:2.3:a:ghost:ghost:1.6.0:*:*:*:*:node.js:*:*", cpe)
+}
+
 func TestCPEFromSoftware(t *testing.T) {
 	tempDir := t.TempDir()
 
@@ -173,6 +218,23 @@ func TestCPEFromSoftware(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "cpe:2.3:a:debian:duplicity:0.8.0:*:*:*:*:*:*:*", cpe,
 		"deb_packages duplicity should prefer debian:duplicity (vendor contains 'debian')")
+
+	// pacman packages have no vendor and no target_sw of their own, so candidates built for
+	// another platform (python, visual_studio_code, ...) lose to platform-neutral ones.
+	for _, tc := range []struct {
+		name, version, cpe string
+	}{
+		{"mesa", "25.3.1", "cpe:2.3:a:mesa3d:mesa:25.3.1:*:*:*:*:*:*:*"},
+		{"python", "3.13.7", "cpe:2.3:a:python:python:3.13.7:-:*:*:*:*:*:*"},
+		// A platform-specific candidate still matches when it is the only one.
+		{"uv", "0.9.0", "cpe:2.3:a:astral:uv:0.9.0:*:*:*:*:*:*:*"},
+	} {
+		cpe, err = CPEFromSoftware(t.Context(), slog.New(slog.DiscardHandler), db, &fleet.Software{
+			Name: tc.name, Version: tc.version, Release: "1", Source: "pacman_packages",
+		}, nil, reCache, nil)
+		require.NoError(t, err)
+		require.Equal(t, tc.cpe, cpe, tc.name)
+	}
 }
 
 func TestCPETranslations(t *testing.T) {
@@ -2154,6 +2216,30 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 		},
 		{
 			software: fleet.Software{
+				Name:    "@anthropic-ai/claude-code",
+				Source:  "npm_packages",
+				Version: "1.0.61",
+			},
+			cpe: "cpe:2.3:a:anthropic:claude_code:1.0.61:*:*:*:*:node.js:*:*",
+		},
+		{
+			software: fleet.Software{
+				Name:    "claude-code",
+				Source:  "homebrew_packages",
+				Version: "2.0.0",
+			},
+			cpe: "cpe:2.3:a:anthropic:claude_code:2.0.0:*:*:*:*:macos:*:*",
+		},
+		{
+			software: fleet.Software{
+				Name:    "cline",
+				Source:  "npm_packages",
+				Version: "3.0.29",
+			},
+			cpe: "cpe:2.3:a:cline:cline:3.0.29:*:*:*:*:node.js:*:*",
+		},
+		{
+			software: fleet.Software{
 				Name:             "iTerm2",
 				Source:           "apps",
 				Version:          "3.5.14",
@@ -2378,6 +2464,53 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 		{
 			software: fleet.Software{Name: "go", Source: "pacman_packages", Version: "1.24.9", Release: "1"},
 			cpe:      "",
+		},
+		// pacman packages that share a name with a Python, Node.js or VS Code project.
+		{
+			software: fleet.Software{Name: "mesa", Source: "pacman_packages", Version: "25.3.1", Release: "1"},
+			cpe:      "cpe:2.3:a:mesa3d:mesa:25.3.1:*:*:*:*:*:*:*",
+		},
+		{
+			// GStreamer's ORC compiler, not Apache ORC.
+			software: fleet.Software{Name: "orc", Source: "pacman_packages", Version: "0.4.41", Release: "1"},
+			cpe:      "cpe:2.3:a:gstreamer:orc:0.4.41:*:*:*:*:*:*:*",
+		},
+		{
+			// GNOME libnotify has no CPE; the only libnotify entry is the Node.js module.
+			software: fleet.Software{Name: "libnotify", Source: "pacman_packages", Version: "0.8.7", Release: "1"},
+			cpe:      "",
+		},
+		{
+			software: fleet.Software{Name: "python", Source: "pacman_packages", Version: "3.13.7", Release: "1"},
+			cpe:      "cpe:2.3:a:python:python:3.13.7:-:*:*:*:*:*:*",
+		},
+		{
+			software: fleet.Software{Name: "vim", Source: "pacman_packages", Version: "9.1.1000", Release: "1"},
+			cpe:      "cpe:2.3:a:vim:vim:9.1.1000:*:*:*:*:*:*:*",
+		},
+		{
+			software: fleet.Software{Name: "uv", Source: "pacman_packages", Version: "0.9.0", Release: "1"},
+			cpe:      "cpe:2.3:a:astral:uv:0.9.0:*:*:*:*:*:*:*",
+		},
+		{
+			software: fleet.Software{Name: "python-requests", Source: "pacman_packages", Version: "2.32.5", Release: "1"},
+			cpe:      "cpe:2.3:a:python:requests:2.32.5:*:*:*:*:*:*:*",
+		},
+		{
+			// Google's compression library, not the Java port (dain) or the PHP library (knplabs).
+			software: fleet.Software{Name: "snappy", Source: "pacman_packages", Version: "1.2.2", Release: "1"},
+			cpe:      "cpe:2.3:a:google:snappy:1.2.2:*:*:*:*:*:*:*",
+		},
+		{
+			// The Unicorn CPU emulator, whose CPE product is unicorn_engine; by name it matched
+			// the W3C Unicorn validator.
+			software: fleet.Software{Name: "unicorn", Source: "pacman_packages", Version: "2.1.4", Release: "2"},
+			cpe:      "cpe:2.3:a:unicorn-engine:unicorn_engine:2.1.4:*:*:*:*:*:*:*",
+		},
+		{
+			// Cloudflare's CLI, whose only CPE entries are node.js-targeted.
+			software: fleet.Software{Name: "wrangler", Source: "pacman_packages", Version: "4.156.0", Release: "1"},
+			cpe:      "cpe:2.3:a:cloudflare:wrangler:4.156.0:*:*:*:*:*:*:*",
 		},
 	}
 

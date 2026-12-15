@@ -232,11 +232,12 @@ if ! rm -rf "$APPDIR/.$APP_NAME.fleet-new"; then
   detach_dmg "$MOUNT_POINT"
   exit 1
 fi
-if ! quit_and_track_application 'info.puredata.pd.pd-gui'; then
+if ! cp -R "$APP_BUNDLE" "$APPDIR/.$APP_NAME.fleet-new"; then
+  rm -rf "$APPDIR/.$APP_NAME.fleet-new"
   detach_dmg "$MOUNT_POINT"
   exit 1
 fi
-if ! cp -R "$APP_BUNDLE" "$APPDIR/.$APP_NAME.fleet-new"; then
+if ! quit_and_track_application 'info.puredata.pd.pd-gui'; then
   rm -rf "$APPDIR/.$APP_NAME.fleet-new"
   detach_dmg "$MOUNT_POINT"
   exit 1

@@ -218,11 +218,11 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 rm -rf "$APPDIR/.Max.app.fleet-new" || exit 1
-quit_and_track_application 'com.cycling74.Max' || exit 1
 if ! cp -R "$TMPDIR/Max.app" "$APPDIR/.Max.app.fleet-new"; then
 	rm -rf "$APPDIR/.Max.app.fleet-new"
 	exit 1
 fi
+quit_and_track_application 'com.cycling74.Max' || { rm -rf "$APPDIR/.Max.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/Max.app" ] && ! mv "$APPDIR/Max.app" "$TMPDIR/Max.app.bkp"; then
 	rm -rf "$APPDIR/.Max.app.fleet-new"
 	exit 1

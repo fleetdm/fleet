@@ -179,7 +179,7 @@ To map users from Google Workspace to hosts in Fleet, complete the following ste
 
 #### Step 3: Connect Google Workspace to Fleet
 
-1. In Fleet, head to **Settings > Integrations > Identity provider (IdP)**.
+1. In Fleet, head to **Settings > Integrations > User mapping**.
 2. In the **Google Workspace** section, paste the full contents of the JSON key file into **API key JSON**.
 3. For **Primary domain**, enter your Google Workspace primary domain.
 4. For **Admin email to impersonate**, enter a Google Workspace admin's email. The service account impersonates this user to read the directory.
@@ -193,7 +193,7 @@ Fleet maps each Google Workspace user to a host using the end user's IdP email c
 
 #### Troubleshooting
 
-If the sync fails, check the connection status in **Settings > Integrations > Identity provider (IdP)** and the Fleet server logs for the `google_workspace_sync` cron job.
+If the sync fails, check the connection status in **Settings > Integrations > User mapping** and the Fleet server logs for the `google_workspace_sync` cron job.
 
 - **"Admin SDK API has not been used in project ... or it is disabled" (403 `SERVICE_DISABLED`)**: enable the Admin SDK API in the Google Cloud project that owns the service account, not your Google Workspace organization. Open the activation link in the error (it includes the project ID) and select **Enable**. Wait a few minutes, then retry.
 - **"unauthorized_client" or "access_denied" (403)**: domain-wide delegation isn't authorized correctly. In the Google Admin console, confirm the **Client ID** matches the service account's unique ID and that all three OAuth scopes are present and spelled exactly as listed in Step 2. Changes can take a few minutes to propagate.
@@ -215,7 +215,7 @@ To map groups, configure your IdP to provision (push) them to Fleet.
 
 ## Verify connection
 
-After following the steps above, you should be able to see the latest requests from your IdP to Fleet if you navigate to **Settings > Integrations > Identity Provider (IdP)**. 
+After following the steps above, you should be able to see the latest requests from your IdP to Fleet if you navigate to **Settings > Integrations > User mapping**. 
 
 To verify that user information is added to a host, go to the host that has an IdP username assigned and verify that **Full name (IdP)**, **Department (IdP)**, and **Groups (IdP)** are populated correctly.
 

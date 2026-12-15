@@ -217,12 +217,12 @@ if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.superset.desktop' || exit 1
 sudo rm -rf "$APPDIR/.Paradev.app.fleet-new" || exit 1
 if ! sudo cp -R "$TMPDIR/Paradev.app" "$APPDIR/.Paradev.app.fleet-new"; then
 	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
 	exit 1
 fi
+quit_and_track_application 'com.superset.desktop' || { sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/Paradev.app" ] && ! sudo mv "$APPDIR/Paradev.app" "$TMPDIR/Paradev.app.bkp"; then
 	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
 	exit 1

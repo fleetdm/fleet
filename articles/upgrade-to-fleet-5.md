@@ -2,8 +2,6 @@
 
 Fleet 5 introduces a cleaner, more consistent API and GitOps (YAML) by removing deprecated API endpoints and parameters, YAML (GitOps) keys, and more. This guide lists [every breaking change](#breaking-changes) and what you need to do.
 
-> **Note:** Fleet 5 is coming in [early December](https://github.com/fleetdm/fleet/milestone/295). This guide is published early so you can plan your upgrade.
-
 Fleet will support Fleet 4.96 with security fixes through June 30, 2027.
 
 #### How to upgrade
@@ -1755,6 +1753,29 @@ GitHub issue: [#53897](https://github.com/fleetdm/fleet/issues/53897)
 Update bookmarks, wiki pages, and runbooks that link to `/settings/teams` or use `team_id` in a Fleet UI link.
 
 GitHub issue: [#52795](https://github.com/fleetdm/fleet/issues/52795)
+
+### Munki card removed from the dashboard
+
+| Fleet 4 | Fleet 5 |
+|:--|:--|
+| **Munki** card on the **Dashboard** (macOS) lists Munki errors and warnings and how many hosts have each one | Removed. A host's Munki issues are still on its **Host details** page. |
+
+#### What to do
+
+To see Munki issues across all your macOS hosts, create a [report](https://fleetdm.com/guides/reports#create-a-report) on the [`munki_info`](https://fleetdm.com/tables/munki_info) table:
+
+1. In the top navigation, select **Reports** and **Add report**.
+2. In the **Query** field, enter:
+   ```sql
+   SELECT version, errors, warnings, problem_installs, end_time
+   FROM munki_info
+   WHERE errors != '' OR warnings != '' OR problem_installs != '';
+   ```
+3. Select **Save**, enter a name (e.g. "Munki issues"), select an interval (e.g. every hour), and select **Save**.
+
+The report lists each host with a Munki issue. To see how many hosts have a specific error, search the report's results for the error's text.
+
+GitHub issue: [#60235](https://github.com/fleetdm/fleet/issues/60235)
 
 
 ## Deprecated

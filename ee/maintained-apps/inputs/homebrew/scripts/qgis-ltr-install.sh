@@ -125,12 +125,12 @@ if [[ ! -d "$MOUNT_POINT/QGIS.app" ]]; then
 fi
 
 rm -rf "$TMPDIR/QGIS-LTR.app.bkp" "$APPDIR/.QGIS-LTR.app.fleet-new" || exit 1
-quit_app_at_path "$APP_PATH"
 
 if ! cp -R "$MOUNT_POINT/QGIS.app" "$APPDIR/.QGIS-LTR.app.fleet-new"; then
   rm -rf "$APPDIR/.QGIS-LTR.app.fleet-new"
   exit 1
 fi
+quit_app_at_path "$APP_PATH"
 if [[ -d "$APP_PATH" ]] && ! mv "$APP_PATH" "$TMPDIR/QGIS-LTR.app.bkp"; then
   rm -rf "$APPDIR/.QGIS-LTR.app.fleet-new"
   exit 1

@@ -194,15 +194,6 @@ is_app_owner() {
 ditto -x -k "$INSTALLER_PATH" "$TMPDIR" || exit 1
 # copy to the applications folder
 rm -rf "$APPDIR/.ChatGPT.app.fleet-new" || exit 1
-# ChatGPT reports com.openai.codex since OpenAI rebuilt it on the Codex app;
-# older installs report com.openai.chat. Quit only the app being replaced, so a
-# running ChatGPT Classic or Codex.app with the other ID stays open.
-CURRENT_BUNDLE_ID=$(defaults read "${APPDIR}ChatGPT.app/Contents/Info" CFBundleIdentifier 2>/dev/null)
-if [[ "$CURRENT_BUNDLE_ID" == "com.openai.codex" ]]; then
-	quit_and_track_application 'com.openai.codex' || exit 1
-elif [[ "$CURRENT_BUNDLE_ID" == "com.openai.chat" ]]; then
-	quit_and_track_application 'com.openai.chat' || exit 1
-fi
 # Preserve the existing user owner when updating a shared Mac.
 target_user=$(stat -f "%Su" "$APPDIR/ChatGPT.app" 2>/dev/null)
 if ! is_app_owner "$target_user"; then
@@ -214,6 +205,15 @@ fi
 if ! cp -R "$TMPDIR/ChatGPT.app" "$APPDIR/.ChatGPT.app.fleet-new"; then
 	rm -rf "$APPDIR/.ChatGPT.app.fleet-new"
 	exit 1
+fi
+# ChatGPT reports com.openai.codex since OpenAI rebuilt it on the Codex app;
+# older installs report com.openai.chat. Quit only the app being replaced, so a
+# running ChatGPT Classic or Codex.app with the other ID stays open.
+CURRENT_BUNDLE_ID=$(defaults read "${APPDIR}ChatGPT.app/Contents/Info" CFBundleIdentifier 2>/dev/null)
+if [[ "$CURRENT_BUNDLE_ID" == "com.openai.codex" ]]; then
+	quit_and_track_application 'com.openai.codex' || { rm -rf "$APPDIR/.ChatGPT.app.fleet-new"; exit 1; }
+elif [[ "$CURRENT_BUNDLE_ID" == "com.openai.chat" ]]; then
+	quit_and_track_application 'com.openai.chat' || { rm -rf "$APPDIR/.ChatGPT.app.fleet-new"; exit 1; }
 fi
 if [ -d "$APPDIR/ChatGPT.app" ] && ! mv "$APPDIR/ChatGPT.app" "$TMPDIR/ChatGPT.app.bkp"; then
 	rm -rf "$APPDIR/.ChatGPT.app.fleet-new"
