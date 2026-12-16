@@ -137,5 +137,6 @@ custom_host_vitals:
   - name: Warehouse status
   # Set daily from the Apple Business API by a scheduled routine.
   - name: AppleCare warranty expiration
-  # "Suspected" is set daily on iPhones and iPads by a scheduled routine. Only a person sets "Cleared".
+  # Set hourly on iPhones and iPads by a scheduled routine: "Suspected" when a jailbreak app is
+  # installed, "Cleared" when every check passes. Only a person changes "Suspected" to "Cleared".
   - name: Jailbreak status
