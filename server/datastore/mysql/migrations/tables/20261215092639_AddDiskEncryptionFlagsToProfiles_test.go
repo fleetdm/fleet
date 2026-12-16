@@ -32,6 +32,8 @@ func TestUp_20261215092639(t *testing.T) {
 	}
 	addSecret("FV_TYPE", mobileconfig.FleetFileVaultPayloadType)
 	addSecret("BL_NODE", "./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption")
+	// Unreadable secrets, one unused and one used: neither may block the upgrade.
+	execNoErr(t, db, `INSERT INTO secret_variables (name, value) VALUES ('UNUSED_BROKEN', 'not encrypted'), ('USED_BROKEN', 'not encrypted')`)
 
 	prev := profileBatchSize20261215092639
 	profileBatchSize20261215092639 = 2 // exercise the batching
@@ -91,6 +93,7 @@ func TestUp_20261215092639(t *testing.T) {
 		</Replace>`, true},
 		{"w-cdata", "CDATA", windows("./Device/Vendor/MSFT/Bit<![CDATA[Locker]]>/RequireDeviceEncryption"), true},
 		{"w-secret", "Secret", windows("$FLEET_SECRET_BL_NODE"), true},
+		{"w-broken-secret", "Broken secret", windows("$FLEET_SECRET_USED_BROKEN"), false},
 		{"w-data-locuri", "LocURI in Data", `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera</LocURI></Target><Data><LocURI>./Device/Vendor/MSFT/BitLocker/X</LocURI></Data></Item></Replace>`, false},
 		{"w-fleet", mdm.FleetWindowsOSUpdatesProfileName, windows("./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption"), false},
 	}

@@ -1072,6 +1072,7 @@ func TestSyncMLTargetsBitLockerCSP(t *testing.T) {
 		{"unrelated", `<Replace>` + item(camera) + `</Replace>`, false},
 		{"lookalike node", `<Replace>` + item("./Device/Vendor/MSFT/BitLockerFoo/Bar") + `</Replace>`, false},
 		{"BitLocker LocURI in Data", `<Replace><Item><Target><LocURI>` + camera + `</LocURI></Target><Data><LocURI>./Device/Vendor/MSFT/BitLocker/X</LocURI></Data></Item></Replace>`, false},
+		{"BitLocker Target nested in Data", `<Replace><Item><Target><LocURI>` + camera + `</LocURI></Target><Data><Target><LocURI>./Device/Vendor/MSFT/BitLocker/X</LocURI></Target></Data></Item></Replace>`, false},
 		{"BitLocker LocURI in Source", `<Replace><Item><Source><LocURI>./Device/Vendor/MSFT/BitLocker/X</LocURI></Source><Target><LocURI>` + camera + `</LocURI></Target></Item></Replace>`, false},
 		{"BitLocker only in Data", `<Replace><Item><Target><LocURI>` + camera + `</LocURI></Target><Data>./Device/Vendor/MSFT/BitLocker/X</Data></Item></Replace>`, false},
 		{"malformed after the target", `<Replace>` + item(bitLocker) + `</Replace><Replace>`, true},

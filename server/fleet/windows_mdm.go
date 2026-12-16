@@ -155,7 +155,7 @@ func (m *MDMWindowsConfigProfile) ValidateUserProvided(isPremium bool) error {
 func SyncMLTargetsBitLockerCSP(syncML []byte) bool {
 	dec := xml.NewDecoder(bytes.NewReader(syncML))
 	dec.Strict = true
-	var targetDepth int // >0 while inside a <Target>
+	var path []string // open elements
 	var inLocURI bool
 	var locURI strings.Builder
 	for {
@@ -165,10 +165,10 @@ func SyncMLTargetsBitLockerCSP(syncML []byte) bool {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			switch {
-			case t.Name.Local == "Target":
-				targetDepth++
-			case t.Name.Local == "LocURI" && targetDepth > 0:
+			path = append(path, t.Name.Local)
+			// Only an Item's own Target counts: raw XML inside <Data> is a value, not a target.
+			n := len(path)
+			if t.Name.Local == "LocURI" && n >= 3 && path[n-2] == "Target" && path[n-3] == "Item" && !slices.Contains(path, "Data") {
 				inLocURI = true
 				locURI.Reset()
 			}
@@ -177,8 +177,8 @@ func SyncMLTargetsBitLockerCSP(syncML []byte) bool {
 				locURI.Write(t)
 			}
 		case xml.EndElement:
-			if t.Name.Local == "Target" && targetDepth > 0 {
-				targetDepth--
+			if len(path) > 0 {
+				path = path[:len(path)-1]
 			}
 			if t.Name.Local == "LocURI" && inLocURI {
 				inLocURI = false
