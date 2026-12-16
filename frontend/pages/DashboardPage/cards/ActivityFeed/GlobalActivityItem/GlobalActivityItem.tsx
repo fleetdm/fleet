@@ -2814,6 +2814,18 @@ const TAGGED_TEMPLATES = {
       </>
     );
   },
+  addedServiceNowIntegration: (activity: IActivity) => {
+    const url = activity.details?.url;
+    return <> added the ServiceNow integration{url ? ` (${url})` : ""}.</>;
+  },
+  editedServiceNowIntegration: (activity: IActivity) => {
+    const url = activity.details?.url;
+    return <> edited the ServiceNow integration{url ? ` (${url})` : ""}.</>;
+  },
+  deletedServiceNowIntegration: (activity: IActivity) => {
+    const url = activity.details?.url;
+    return <> deleted the ServiceNow integration{url ? ` (${url})` : ""}.</>;
+  },
 };
 
 const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
@@ -3442,6 +3454,15 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.DisabledAndroidZeroTouchOnlyEnrollment: {
       return TAGGED_TEMPLATES.disabledOnlyAndroidZeroTouchEnrollment();
+    }
+    case ActivityType.AddedServiceNowIntegration: {
+      return TAGGED_TEMPLATES.addedServiceNowIntegration(activity);
+    }
+    case ActivityType.EditedServiceNowIntegration: {
+      return TAGGED_TEMPLATES.editedServiceNowIntegration(activity);
+    }
+    case ActivityType.DeletedServiceNowIntegration: {
+      return TAGGED_TEMPLATES.deletedServiceNowIntegration(activity);
     }
     default: {
       return TAGGED_TEMPLATES.defaultActivityTemplate(activity);
