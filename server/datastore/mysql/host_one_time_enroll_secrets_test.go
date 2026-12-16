@@ -548,13 +548,17 @@ func testOneTimeEnrollSecretRejectShared(t *testing.T, ds *Datastore) {
 					require.NoError(t, err)
 				}
 
+				// osquery waits for orbit, whose enrollment clears the wipe status.
+				_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(h, nil, rejectWindowsOsquery)...)
+				requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &h.ID)
+
 				_, err = ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, rejectWindows)...)
 				if !tc.wantAccepted {
 					requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &h.ID)
 					return
 				}
 				require.NoError(t, err)
-				// orbit's enrollment cleared the wipe status, and osquery enrolls later, after the sign-in for zero-touch.
+				// osquery can enroll hours later, after the sign-in for zero-touch.
 				_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(h, nil, rejectWindowsOsquery)...)
 				require.NoError(t, err)
 

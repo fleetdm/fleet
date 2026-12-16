@@ -763,9 +763,10 @@ func rejectSharedSecretForMDMManagedAppleSerial(ctx context.Context, tx sqlx.Ext
 // rejectSharedSecretForMDMManagedWindowsHost refuses a shared enroll secret for a matched Windows host that is enrolled in Fleet MDM,
 // so that another machine cannot take the host over by presenting its identifiers. Such a host gets a one-time secret through the
 // Fleetd enroll secret profile, which an admin resends when fleetd has to enroll again. An enrollment row linked to the host is the
-// signal: an unenroll alert or a re-enrollment of the device deletes it. A wipe or reset that the host acknowledged lifts the refusal,
-// since the device comes back without fleetd or its MDM enrollment, as from a provisioning package with a shared secret. A host
-// that would be inserted instead is checked by rejectSharedSecretForMDMLinkedWindowsUUID.
+// signal: an unenroll alert or a re-enrollment of the device deletes it. A wipe or reset that the host acknowledged lets orbit in,
+// since the device comes back without fleetd or its MDM enrollment, as from a provisioning package with a shared secret. osquery
+// waits for orbit, whose enrollment clears that status. A host that would be inserted instead is checked by
+// rejectSharedSecretForMDMLinkedWindowsUUID.
 func rejectSharedSecretForMDMManagedWindowsHost(
 	ctx context.Context, tx sqlx.ExtContext, hostID uint, platform string, plane fleet.EnrollmentPlane,
 ) error {
@@ -794,7 +795,8 @@ func rejectSharedSecretForMDMManagedWindowsHost(
 		return ctxerr.Wrap(ctx, err, "check Windows MDM management of matched host")
 	}
 	firstOsqueryEnrollment := plane == fleet.EnrollmentPlaneOsquery && s.FirstOsqueryAfterOrbit
-	if s.Autopilot || (s.Linked && !s.Wiped && !firstOsqueryEnrollment) {
+	orbitBackFromWipe := plane == fleet.EnrollmentPlaneOrbit && s.Wiped
+	if s.Autopilot || (s.Linked && !orbitBackFromWipe && !firstOsqueryEnrollment) {
 		return ctxerr.Wrap(ctx, &fleet.EnrollmentRejectedError{Reason: fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, HostID: &hostID},
 			"shared enroll secret presented for MDM-managed Windows host")
 	}
