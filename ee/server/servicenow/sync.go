@@ -78,10 +78,13 @@ func (s *Syncer) Sync(ctx context.Context) error {
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "get servicenow api key")
 	}
+	// Also true for the first run after a connection is saved, when the
+	// stored URL is still empty.
 	if status.URL != conn.URL {
-		// What was sent belongs to another instance. The URL is saved last: if
-		// the delete stops halfway, the next run still sees the old URL and
-		// deletes again.
+		// What was sent belongs to another instance. An empty stored URL can
+		// still have rows (a connection removed and saved again before a run),
+		// so the delete always runs. The URL is saved last: if the delete
+		// stops halfway, the next run still sees the old URL and deletes again.
 		if err := s.ds.DeleteServiceNowHosts(ctx); err != nil {
 			return ctxerr.Wrap(ctx, err, "delete servicenow hosts")
 		}

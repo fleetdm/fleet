@@ -508,6 +508,16 @@ func testConnectionChange(t *testing.T, e *env) {
 	e.sync()
 	assert.Equal(t, [][]string{{"host-a"}}, other.written())
 	require.Len(t, other.cis(), 1)
+
+	// Removed and connected again before a run: the stored URL is empty, but
+	// what was sent before is still there.
+	other.resetLog()
+	e.connect("", "")
+	e.connect(other.URL, fakeAPIKey)
+	require.Len(t, e.linked(), 1)
+	e.sync()
+	assert.Equal(t, [][]string{{"host-a"}}, other.written())
+	require.Len(t, other.cis(), 1)
 }
 
 func testConnectionChangeMidRun(t *testing.T, e *env) {
