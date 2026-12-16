@@ -4,14 +4,14 @@ _Available in Fleet Premium_
 
 Fleet's built-in disk encryption enforcement covers the most common FileVault and BitLocker setups. If your organization needs settings Fleet doesn't manage directly, such as a specific FileVault deferral policy or a BitLocker encryption method, you can upload your own configuration profile instead.
 
-Custom disk encryption profiles are allowed by default for macOS and Windows. To prevent conflicts, Fleet won't let a fleet use both a custom disk encryption profile and Fleet's disk encryption enforcement on the same platform.
+Custom disk encryption profiles are always allowed in Fleet Premium for macOS and Windows. To prevent conflicts, Fleet won't let a fleet use both a custom disk encryption profile and Fleet's disk encryption enforcement on the same platform.
 
 ## Prerequisites
 
 - Fleet Premium.
 - macOS or Windows MDM [turned on](https://fleetdm.com/guides/macos-mdm-setup).
 
-## Turn on custom disk encryption profiles
+## Conflicts with Fleet's disk encryption enforcement
 
 Fleet checks for conflicts per platform and per fleet. A custom FileVault profile conflicts only with **Enable disk encryption (FileVault)**, and a custom BitLocker profile conflicts only with **Enable disk encryption (BitLocker) and escrow recovery key**.
 
@@ -45,34 +45,15 @@ You can upload a Windows configuration profile that targets any [BitLocker CSP](
 
 For the full upload workflow, including the API and GitOps, see [Configuration profiles](https://fleetdm.com/guides/custom-os-settings).
 
-## Turn off custom disk encryption profiles
+## Server configuration
 
-To block FileVault and BitLocker settings in custom configuration profiles on all fleets, set the `mdm.enable_custom_disk_encryption` server configuration option to `false`:
-
-```yaml
-mdm:
-  enable_custom_disk_encryption: false
-```
-
-Or with the environment variable:
-
-```
-FLEET_MDM_ENABLE_CUSTOM_DISK_ENCRYPTION=false
-```
-
-This applies to both macOS and Windows. If you still set one of the deprecated options, `mdm.enable_custom_filevault` or `mdm.enable_custom_os_updates_and_filevault`, setting it to `false` also turns off custom disk encryption profiles. Only self-managed deployments can change this setting. If you're a Fleet managed cloud customer, contact Fleet to have it turned off for you.
-
-See the [server configuration reference](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-enable-custom-disk-encryption) for more on applying server configuration changes.
+The `mdm.enable_custom_disk_encryption` server configuration option and its deprecated aliases, `mdm.enable_custom_filevault` and `mdm.enable_custom_os_updates_and_filevault`, no longer have any effect. Fleet still accepts them, so servers that set them keep starting. You can remove them from your configuration.
 
 ## Troubleshoot
 
 **"Couldn't add profile. Disk encryption is already enforced. Turn off disk encryption enforcement first."** Fleet's disk encryption enforcement is on for this profile's platform in the selected fleet. Turn off **Enable disk encryption** for that platform, or remove the FileVault or BitLocker settings from the profile.
 
 **"Couldn't update disk encryption settings. A custom disk encryption profile already exists. Remove the custom profile first."** The fleet has a custom FileVault or BitLocker profile for the platform you're turning on enforcement for. Remove the custom profile, then turn on disk encryption.
-
-**"Couldn't add. The configuration profile can't include FileVault settings."** The profile includes a FileVault payload, and `mdm.enable_custom_disk_encryption` is set to `false`. Set it to `true` or remove the setting, then try again.
-
-**"Couldn't add. The configuration profile can't include BitLocker settings."** The profile targets a BitLocker CSP, and `mdm.enable_custom_disk_encryption` is set to `false`. Set it to `true` or remove the setting, then try again.
 
 ## Further reading
 
