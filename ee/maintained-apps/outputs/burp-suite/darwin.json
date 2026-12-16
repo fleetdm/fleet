@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.12.2",
+      "version": "2026.12.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.install4j.6592-1155-2163-3973.70';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.install4j.6592-1155-2163-3973.70' AND version_compare(bundle_short_version, '2026.12.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.install4j.6592-1155-2163-3973.70' AND version_compare(bundle_short_version, '2026.12.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.install4j.6592-1155-2163-3973.70' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://portswigger-cdn.net/burp/releases/download?product=desktop&version=2026.12.2&type=MacOsArm64",
+      "installer_url": "https://portswigger-cdn.net/burp/releases/download?product=desktop&version=2026.12.3&type=MacOsArm64",
       "install_script_ref": "2b78a077",
       "uninstall_script_ref": "5b985745",
-      "sha256": "ccd7f1e338271a65669e5150d42b4ab46ca445f7c2471f6908fe7e0a50614f0e",
+      "sha256": "aef212ba8f68e184860df1fcc5bb5228f01d8d8eca17c6a51ff899c0b12b5ee4",
       "default_categories": [
         "Developer tools"
       ]

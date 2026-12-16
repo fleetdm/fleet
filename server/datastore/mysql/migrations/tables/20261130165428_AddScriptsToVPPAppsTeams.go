@@ -7,7 +7,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Add scripts and a pre-install query to App Store app versions", Up_20261130165428, Down_20261130165428)
+	MigrationClient.AddMigration("Add scripts and a pre-install query to App Store app versions", Up_20261130165428)
 }
 
 func Up_20261130165428(tx *sql.Tx) error {
@@ -40,9 +40,5 @@ func Up_20261130165428(tx *sql.Tx) error {
 	if _, err := tx.Exec("ALTER TABLE vpp_apps_teams " + strings.Join(clauses, ", ")); err != nil {
 		return fmt.Errorf("add scripts to vpp_apps_teams: %w", err)
 	}
-	return nil
-}
-
-func Down_20261130165428(tx *sql.Tx) error {
 	return nil
 }

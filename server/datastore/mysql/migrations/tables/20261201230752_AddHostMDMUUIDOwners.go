@@ -8,7 +8,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Record which host owns the Windows MDM state of each hardware UUID", Up_20261201230752, Down_20261201230752)
+	MigrationClient.AddMigration("Record which host owns the Windows MDM state of each hardware UUID", Up_20261201230752)
 }
 
 // Up_20261125230914 adds the record of which host owns a hardware UUID's MDM state, and gives every UUID linked to a Windows MDM
@@ -105,8 +105,4 @@ func listWindowsHostsSharingOwnedUUID20261125230914(tx *sql.Tx) ([]windowsShared
 		return nil, fmt.Errorf("iterating windows hosts sharing an owned uuid: %w", err)
 	}
 	return shared, nil
-}
-
-func Down_20261201230752(tx *sql.Tx) error {
-	return nil
 }

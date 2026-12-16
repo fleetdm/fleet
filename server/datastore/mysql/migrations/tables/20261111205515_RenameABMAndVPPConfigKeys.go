@@ -8,7 +8,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Rename team keys in Apple Business and VPP settings to fleet keys", Up_20261111205515, Down_20261111205515)
+	MigrationClient.AddMigration("Rename team keys in Apple Business and VPP settings to fleet keys", Up_20261111205515)
 }
 
 // abmVPPConfigKeyRenames are the keys, by the config list they are in, that move from "team" to "fleet" naming.
@@ -86,9 +86,5 @@ func Up_20261111205515(tx *sql.Tx) error {
 	if _, err := tx.Exec(`UPDATE app_config_json SET json_value = ? WHERE id = 1`, out); err != nil {
 		return fmt.Errorf("update app_config_json: %w", err)
 	}
-	return nil
-}
-
-func Down_20261111205515(tx *sql.Tx) error {
 	return nil
 }
