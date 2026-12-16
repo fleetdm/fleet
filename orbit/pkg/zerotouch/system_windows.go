@@ -115,12 +115,16 @@ func (s *WindowsSystem) KeptUser() (bool, error) {
 	return keptUser(!profilesLogged.Swap(true))
 }
 
-func (s *WindowsSystem) ResetPending() (bool, error) {
+func (s *WindowsSystem) ResetArmed() (bool, error) {
 	b, err := os.ReadFile(filepath.Join(resetDir, resetAnswerName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
-	if err != nil || !bytes.Contains(b, []byte(resetMarker)) {
+	return err == nil && bytes.Contains(b, []byte(resetMarker)), err
+}
+
+func (s *WindowsSystem) ResetPending() (bool, error) {
+	if armed, err := s.ResetArmed(); err != nil || !armed {
 		return false, err
 	}
 	exists, err := localAccountExists(SetupAccountName)

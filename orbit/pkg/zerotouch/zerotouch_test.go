@@ -51,6 +51,8 @@ type fakeSystem struct {
 	emulatedErr      error
 	resetPending     bool
 	resetPendingErr  error
+	resetArmed       bool
+	resetArmedErr    error
 	keptUser         bool
 	keptUserErr      error
 	prepareViewErr   error
@@ -73,9 +75,12 @@ type fakeSystem struct {
 func (s *fakeSystem) SetupInProgress() (bool, error) { return s.inSetup, s.setupInProgressE }
 func (s *fakeSystem) RunsEmulated() (bool, error)    { return s.emulated, s.emulatedErr }
 func (s *fakeSystem) ResetPending() (bool, error)    { return s.resetPending, s.resetPendingErr }
-func (s *fakeSystem) KeptUser() (bool, error)        { return s.keptUser, s.keptUserErr }
-func (s *fakeSystem) SignInScreenUp() bool           { return s.signInScreenUp }
-func (s *fakeSystem) ConsoleUser() string            { return s.consoleUser }
+func (s *fakeSystem) ResetArmed() (bool, error) {
+	return s.resetArmed || s.resetPending, s.resetArmedErr
+}
+func (s *fakeSystem) KeptUser() (bool, error) { return s.keptUser, s.keptUserErr }
+func (s *fakeSystem) SignInScreenUp() bool    { return s.signInScreenUp }
+func (s *fakeSystem) ConsoleUser() string     { return s.consoleUser }
 func (s *fakeSystem) InstallCredentialProvider(componentsDir, dir string) error {
 	if s.installErr != nil {
 		return s.installErr
@@ -396,7 +401,7 @@ func TestDecide(t *testing.T) {
 
 	t.Run("reset kept the device's accounts", func(t *testing.T) {
 		for name, sys := range map[string]*fakeSystem{
-			"in windows setup":         {inSetup: true, keptUser: true},
+			"in windows setup":         {inSetup: true, resetArmed: true, keptUser: true},
 			"after windows setup ends": {resetPending: true, keptUser: true},
 		} {
 			t.Run(name, func(t *testing.T) {
@@ -415,13 +420,20 @@ func TestDecide(t *testing.T) {
 			})
 		}
 
-		root := t.TempDir()
-		active, err := Decide(root, true, &fakeSystem{inSetup: true, keptUserErr: errors.New("access denied")})
-		require.NoError(t, err)
-		require.True(t, active, "a failed check goes on with zero-touch")
-		st, err := readState(filepath.Join(root, dirName))
-		require.NoError(t, err)
-		require.Equal(t, PhasePreparing, st.Phase, "decided for good")
+		for name, sys := range map[string]*fakeSystem{
+			"first deployment, image with accounts": {inSetup: true, keptUser: true},
+			"reset check fails":                     {inSetup: true, keptUser: true, resetArmedErr: errors.New("denied")},
+			"kept accounts check fails":             {inSetup: true, resetArmed: true, keptUserErr: errors.New("denied")},
+		} {
+			root := t.TempDir()
+			active, err := Decide(root, true, sys)
+			require.NoError(t, err, name)
+			require.True(t, active, name)
+			st, err := readState(filepath.Join(root, dirName))
+			require.NoError(t, err, name)
+			require.Equal(t, PhasePreparing, st.Phase, name)
+			require.False(t, st.KeptUser, name)
+		}
 	})
 
 	t.Run("processor check fails", func(t *testing.T) {
@@ -448,6 +460,44 @@ func TestDecide(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, active)
 		require.True(t, sys.shiftF10Allowed, "the reinstalled package's Shift+F10 file goes")
+	})
+
+	t.Run("only a device zero-touch set up keeps the reset files", func(t *testing.T) {
+		for _, c := range []struct {
+			name string
+			sys  *fakeSystem
+			want bool
+		}{
+			{"in windows setup", &fakeSystem{inSetup: true}, true},
+			{"after a reset", &fakeSystem{resetPending: true}, true},
+			{"after a reset that kept accounts", &fakeSystem{resetPending: true, keptUser: true}, true},
+			{"image with IT's accounts", &fakeSystem{inSetup: true, keptUser: true}, true},
+			{"installed after windows setup", &fakeSystem{}, false},
+			{"x64 package on Arm", &fakeSystem{inSetup: true, emulated: true}, false},
+		} {
+			root := t.TempDir()
+			_, err := Decide(root, true, c.sys)
+			require.NoError(t, err, c.name)
+			setUp, known := SetUpWithZeroTouch(root)
+			require.True(t, known, c.name)
+			require.Equal(t, c.want, setUp, c.name)
+		}
+		for name, st := range map[string]State{
+			"finished":    {Phase: PhaseDone, SetupAccountDeleted: true, Finished: true},
+			"ended early": {Phase: PhaseDone},
+		} {
+			root := t.TempDir()
+			require.NoError(t, writeJSON(filepath.Join(root, dirName, stateFile), st))
+			setUp, known := SetUpWithZeroTouch(root)
+			require.True(t, setUp && known, name)
+		}
+		root := t.TempDir()
+		_, known := SetUpWithZeroTouch(root)
+		require.False(t, known, "no decision yet")
+		require.NoError(t, os.MkdirAll(filepath.Join(root, dirName), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(root, dirName, stateFile), []byte("{"), 0o600))
+		_, known = SetUpWithZeroTouch(root)
+		require.False(t, known, "unreadable state")
 	})
 
 	t.Run("windows setup check fails", func(t *testing.T) {
@@ -959,7 +1009,7 @@ func TestRunnerNoWebViewRuntime(t *testing.T) {
 func TestRunnerResetKeptAccounts(t *testing.T) {
 	t.Run("seen at the first start", func(t *testing.T) {
 		root := t.TempDir()
-		sys := &fakeSystem{inSetup: true, keptUser: true, setupAccount: true, accounts: map[string]bool{}}
+		sys := &fakeSystem{inSetup: true, resetArmed: true, keptUser: true, setupAccount: true, accounts: map[string]bool{}}
 		active, err := Decide(root, true, sys)
 		require.NoError(t, err)
 		require.False(t, active)
@@ -994,8 +1044,26 @@ func TestRunnerResetKeptAccounts(t *testing.T) {
 		require.Nil(t, h.newRunner())
 	})
 
+	t.Run("not checked again without a reset", func(t *testing.T) {
+		h := newHarness(t)
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.keptUser = true
+		h.sys.resetArmed = true // this start's answer file, written while prepare is retried
+		h.step()
+		st, err := readState(filepath.Join(h.root, dirName))
+		require.NoError(t, err)
+		require.Equal(t, PhasePreparing, st.Phase, "zero-touch goes on")
+		require.False(t, st.KeptUser)
+		require.True(t, h.sys.installed, "the gate is up")
+		require.Zero(t, h.restarts)
+	})
+
 	t.Run("seen only before the gate goes up", func(t *testing.T) {
 		h := newHarness(t)
+		st := h.runner.state
+		st.AfterReset = true
+		require.NoError(t, writeJSON(filepath.Join(h.root, dirName, stateFile), st))
+		h.runner = h.mustNewRunner()
 		require.NoError(t, os.MkdirAll(h.components, 0o700))
 		h.sys.keptUser = true
 		h.step()

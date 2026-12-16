@@ -45,11 +45,21 @@ type ResetSystem interface {
 	RemoveResetInstaller() error
 }
 
-// ArmReset runs at each fleetd start. A zero-touch fleetd keeps the files that bring the device back to zero-touch after a
-// reset, also once setup is over. Otherwise fleetd's files are removed: a regular fleetd, or an x64 package on Arm, which
-// wouldn't run zero-touch after the reset either and would leave nobody able to sign in.
-func ArmReset(requested bool, sys ResetSystem) error {
-	return armResetIn(resetDir, requested, sys)
+// ArmReset runs at each fleetd start. A zero-touch fleetd on a device zero-touch set up keeps the files that bring it back to
+// zero-touch after a reset, also once setup is over. Otherwise fleetd's files are removed: a regular fleetd, or an x64 package on
+// Arm, which wouldn't run zero-touch after the reset either and would leave nobody able to sign in. Without a saved decision, as
+// after a failed first start, the files stay as they are: the next start decides again, and may need the ones a reset left.
+func ArmReset(rootDir string, requested bool, sys ResetSystem) error {
+	return armResetFor(rootDir, resetDir, requested, sys)
+}
+
+func armResetFor(rootDir, dir string, requested bool, sys ResetSystem) error {
+	setUp, known := SetUpWithZeroTouch(rootDir)
+	if !known {
+		log.Info().Msg("windows zero-touch: no decision saved, leaving the reset files as they are")
+		return nil
+	}
+	return armResetIn(dir, requested && setUp, sys)
 }
 
 func armResetIn(dir string, requested bool, sys ResetSystem) error {

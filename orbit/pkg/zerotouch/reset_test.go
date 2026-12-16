@@ -262,6 +262,38 @@ func TestArmReset(t *testing.T) {
 		require.Equal(t, 2, sys.installerRemovals)
 	})
 
+	t.Run("follows the saved decision", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "AutoApply")
+		sys := &fakeResetSystem{msi: msi}
+		require.NoError(t, armResetIn(dir, true, sys))
+		armed := files(dir)
+		require.NotEmpty(t, armed)
+
+		root := t.TempDir()
+		require.NoError(t, armResetFor(root, dir, true, sys))
+		require.Equal(t, armed, files(dir), "no decision yet")
+		require.NoError(t, os.MkdirAll(filepath.Join(root, dirName), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(root, dirName, stateFile), []byte("{"), 0o600))
+		require.NoError(t, armResetFor(root, dir, true, sys))
+		require.Equal(t, armed, files(dir), "unreadable decision")
+		require.Zero(t, sys.installerRemovals)
+
+		require.NoError(t, writeJSON(filepath.Join(root, dirName, stateFile), State{Phase: PhaseDone, Finished: true}))
+		require.NoError(t, armResetFor(root, dir, true, sys))
+		rearmed := files(dir)
+		require.Len(t, rearmed, len(armed), "set up with zero-touch")
+		for name := range armed {
+			require.Contains(t, rearmed, name)
+		}
+		require.NoError(t, armResetFor(root, dir, false, sys))
+		require.Empty(t, files(dir), "a regular fleetd")
+
+		require.NoError(t, armResetIn(dir, true, sys))
+		require.NoError(t, writeJSON(filepath.Join(root, dirName, stateFile), State{Phase: PhaseInactive}))
+		require.NoError(t, armResetFor(root, dir, true, sys))
+		require.Empty(t, files(dir), "not set up with zero-touch")
+	})
+
 	t.Run("leaves an answer file it didn't write alone", func(t *testing.T) {
 		for _, requested := range []bool{true, false} {
 			dir := filepath.Join(t.TempDir(), "AutoApply")

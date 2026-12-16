@@ -127,6 +127,9 @@ type State struct {
 	// KeptUser is set, with the inactive phase, when a reset kept the device's accounts: zero-touch doesn't run, and only the
 	// setup account the reset's answer file creates is retired.
 	KeptUser bool `json:"kept_user,omitempty"`
+	// AfterReset is set at the first start when fleetd's answer file was already in the reset folder: only then can accounts
+	// on the device be ones a reset kept.
+	AfterReset bool `json:"after_reset,omitempty"`
 	// FleetHeld is set once Fleet holds this install for the sign-in, so the MDM enrollment is moved to SYSTEM also while
 	// Fleet can't be reached, and osquery starts.
 	FleetHeld bool `json:"fleet_held,omitempty"`
@@ -190,6 +193,9 @@ type System interface {
 	SetupInProgress() (bool, error)
 	// ResetPending reports whether the device was reset with fleetd's answer file and its setup account is still there.
 	ResetPending() (bool, error)
+	// ResetArmed reports whether fleetd's answer file is in the reset folder: an earlier fleetd set this device up, so this
+	// start follows a reset.
+	ResetArmed() (bool, error)
 	// KeptUser reports whether an account someone can sign in with has a profile on the device, other than Windows' own and
 	// zero-touch's: a reset that kept the user's files kept their accounts too.
 	KeptUser() (bool, error)
@@ -377,11 +383,19 @@ func Decide(rootDir string, requested bool, sys System) (bool, error) {
 				}
 			}
 			if inSetup {
-				// A failed check goes on with zero-touch: a regular install would leave a reset device that kept no
-				// accounts with nobody able to sign in, while a kept account still gets in after Ctrl+Shift+X.
-				if st.KeptUser, err = sys.KeptUser(); err != nil {
-					log.Error().Err(err).Msg("windows zero-touch: check for kept accounts, going on with zero-touch")
-					st.KeptUser = false
+				// Only after a reset: a first deployment's image may hold IT's own accounts. A failed check goes on
+				// with zero-touch: a regular install would leave a reset device that kept no accounts with nobody able
+				// to sign in, while a kept account still gets in after Ctrl+Shift+X.
+				if st.AfterReset, err = sys.ResetArmed(); err != nil {
+					log.Error().Err(err).Msg("windows zero-touch: check for a reset, going on with zero-touch")
+					st.AfterReset = false
+				}
+				if st.AfterReset {
+					if st.KeptUser, err = sys.KeptUser(); err != nil {
+						log.Error().Err(err).Msg("windows zero-touch: check for kept accounts, " +
+							"going on with zero-touch")
+						st.KeptUser = false
+					}
 				}
 			}
 		}
@@ -643,22 +657,25 @@ func (r *Runner) step(now time.Time) (bool, error) {
 }
 
 func (r *Runner) prepare() error {
-	// Again here, in case the kept accounts' profiles show up only after fleetd's first start: before the gate goes up.
-	if kept, err := r.sys.KeptUser(); err != nil {
-		log.Error().Err(err).Msg("windows zero-touch: check for kept accounts")
-	} else if kept {
-		log.Info().Msg("windows zero-touch: a reset kept this device's accounts, so zero-touch doesn't run")
-		st := r.state
-		st.Phase, st.KeptUser = PhaseInactive, true
-		if err := r.writeState(st); err != nil {
-			return err
+	// Again here after a reset, in case the kept accounts' profiles show up only after fleetd's first start: before the gate goes
+	// up. Not a live check for fleetd's answer file: this start writes it while prepare is still retried.
+	if r.state.AfterReset {
+		if kept, err := r.sys.KeptUser(); err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: check for kept accounts")
+		} else if kept {
+			log.Info().Msg("windows zero-touch: a reset kept this device's accounts, so zero-touch doesn't run")
+			st := r.state
+			st.Phase, st.KeptUser = PhaseInactive, true
+			if err := r.writeState(st); err != nil {
+				return err
+			}
+			r.state = st
+			// As after ending early: fleetd's regular setup experience only starts at fleetd's start.
+			if r.restart != nil {
+				r.restart("windows zero-touch doesn't run on a device whose reset kept its accounts")
+			}
+			return nil
 		}
-		r.state = st
-		// As after ending early: fleetd's regular setup experience only starts at fleetd's start.
-		if r.restart != nil {
-			r.restart("windows zero-touch doesn't run on a device whose reset kept its accounts")
-		}
-		return nil
 	}
 	componentsDir, err := r.componentsDir()
 	if err != nil {
@@ -1385,6 +1402,24 @@ func (r *Runner) setPhase(p Phase) error {
 	log.Info().Str("from", string(r.state.Phase)).Str("to", string(p)).Msg("windows zero-touch: phase")
 	r.state = st
 	return nil
+}
+
+// SetUpWithZeroTouch reports whether zero-touch set this device up: this fleetd ran it, or found that a reset kept the accounts of
+// a device it had set up. Not a zero-touch package installed after Windows setup, or an x64 one on Arm. known is false while
+// no decision is saved, as after a failed first start.
+func SetUpWithZeroTouch(rootDir string) (setUp, known bool) {
+	st, err := readState(filepath.Join(rootDir, dirName))
+	if err != nil {
+		return false, false
+	}
+	switch st.Phase {
+	case "", phaseUnreadable:
+		return false, false
+	case PhaseInactive:
+		return st.KeptUser, true
+	default:
+		return true, true
+	}
 }
 
 func readState(dir string) (State, error) {

@@ -76,7 +76,7 @@ func startWindowsZeroTouch(rootDir, fleetURL string, requested bool, client zero
 	}, client, sys)
 	// Also once setup is over, so a reset device goes through zero-touch again. Copying the MSI mustn't delay the sign-in screen.
 	go func() {
-		if err := zerotouch.ArmReset(requested, sys); err != nil {
+		if err := zerotouch.ArmReset(rootDir, requested, sys); err != nil {
 			log.Error().Err(err).Msg("windows zero-touch: keep the files for a reset")
 		}
 	}()
