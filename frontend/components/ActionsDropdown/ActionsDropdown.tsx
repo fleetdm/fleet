@@ -187,7 +187,7 @@ const ActionsDropdown = ({
   }, []);
 
   // Move keyboard focus into the menu when it opens, and return focus to
-  // the trigger after Escape. Mouse interactions keep their normal focus.
+  // the trigger after Escape or a trigger click.
   useEffect(() => {
     if (menuIsOpen) {
       wasMenuOpen.current = true;
@@ -232,7 +232,15 @@ const ActionsDropdown = ({
       // Trigger button (wrapper) or portaled menu both count as "inside" —
       // since menuPortalTarget renders the menu in document.body, a contains()
       // check on wrapperRef alone would treat option clicks as outside.
-      if (wrapperRef.current.contains(target)) return;
+      if (wrapperRef.current.contains(target)) {
+        // Keep the select input focused until the trigger click. Otherwise
+        // blur closes the menu first and the click opens it again.
+        const trigger = wrapperRef.current.querySelector(":scope > button");
+        if (event.button === 0 && trigger?.contains(target)) {
+          event.preventDefault();
+        }
+        return;
+      }
       if (
         target instanceof Element &&
         target.closest(`.${baseClass}-select__menu-portal`)
@@ -252,6 +260,7 @@ const ActionsDropdown = ({
 
   const toggleMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
     keyboardActivation.current = event.detail === 0;
+    restoreFocusOnClose.current = menuIsOpen;
     setMenuIsOpen((isOpen) => !isOpen);
   };
 

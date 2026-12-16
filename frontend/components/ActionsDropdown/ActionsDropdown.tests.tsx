@@ -55,6 +55,36 @@ describe("Actions dropdown", () => {
     expect(screen.queryByText(/show query/i)).toBeInTheDocument();
   });
 
+  it.each(["icon", "primary"])(
+    "closes the keyboard-opened %s menu on one trigger click",
+    async (triggerType) => {
+      const onChange = jest.fn();
+      const { user } = renderWithSetup(
+        <ActionsDropdown
+          options={DROPDOWN_OPTIONS}
+          placeholder={PLACEHOLDER}
+          onChange={onChange}
+          variant={triggerType === "primary" ? "primary" : undefined}
+          triggerIcon={triggerType === "icon" ? "settings" : undefined}
+        />
+      );
+
+      const trigger = screen.getByRole("button", { name: PLACEHOLDER });
+      await user.tab();
+      expect(trigger).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByRole("combobox")).toHaveFocus();
+      expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+      await user.click(trigger);
+
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByText("Show query")).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+      expect(onChange).not.toHaveBeenCalled();
+    }
+  );
+
   it("supports keyboard selection with the primary trigger", async () => {
     const mockOnChange = jest.fn();
 
