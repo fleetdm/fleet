@@ -287,13 +287,12 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		return nil, ctxerr.Wrap(ctx, err, "creating patch policy")
 	}
 	if input.Token == "docker-desktop" {
-		// Docker's updater can leave Docker.app.back, which reports the same bundle
-		// identifier as the real app at its old version; do not treat it as the installed
-		// app for patch status. Match ".back" anywhere in the path (not just as a suffix)
-		// because the stale bundle also surfaces as a nested app, e.g.
-		// "/Applications/Docker.app.back/Contents/MacOS/Docker Desktop.app".
+		// Docker's updater renames Docker.app to Docker.app.back while it applies an
+		// update, and moves a backup it can't delete to Docker.app.back.orphaned-<ns>.
+		// Both carry the old version; exclude them (and anything nested in them) from
+		// patch status. The install and uninstall scripts delete them.
 		out.Queries.Patched = fmt.Sprintf(
-			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%.back%%' AND version_compare(bundle_short_version, '%s') < 0);",
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '/Applications/Docker.app.back' AND path NOT LIKE '/Applications/Docker.app.back/%%' AND path NOT LIKE '/Applications/Docker.app.back.orphaned-%%' AND version_compare(bundle_short_version, '%s') < 0);",
 			out.UniqueIdentifier, out.Version,
 		)
 	}
