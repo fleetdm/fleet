@@ -481,6 +481,17 @@ The device management industry has long suffered under the "cross platform" myth
 While Fleet aims to normalize across platforms where possible, there are inevitably times you need to go deeper.  In Fleet, rather than pretend that the world is truly "cross-platform", by using the phrase "multi-platform", we can communicate how Fleet supports the best in breed functionality for each platform, all the way down to the bare metal.
   
 
+## Why do patch policies check every copy of an app?
+
+Fleet's patch policies check every copy of an app that osquery finds on a host, not only the copy in `/Applications` on macOS or `Program Files` on Windows. An old copy in Downloads, on the Desktop, or installed for only one user is still out of date. It can still be opened, and its vulnerabilities can still be exploited, no matter which folder it's in.
+
+Scoping a patch policy to one folder would make it pass while vulnerable software is still on the device. That gives IT and security teams a false sense of security. An honest failing policy is more useful than a passing policy that hides a vulnerable copy.
+
+When a patch policy keeps failing because of an extra copy, the fix is to remove the copy, not to hide it. To find and remove extra copies, see [Fix patch policies that keep failing because of duplicate app copies](https://fleetdm.com/guides/fix-patch-policies-failing-from-duplicate-app-copies).
+
+Fleet-maintained apps make one narrow exception. A few of them skip a specific folder that the vendor's own updater uses for staging or rollback copies, such as Microsoft Edge's updater folder. Each exception names one vendor's folder, so copies anywhere else still count.
+
+
 ## Why Claude Teams?
 
 Fleet uses the Claude Team plan with automatic overages enabled instead of individual Max plans ($200/month per person).

@@ -204,6 +204,7 @@ policies:
   - path: ../lib/macos/policies/screen-lock-inactivity.yml
   - path: ../lib/macos/policies/local-admin-count-reasonable.yml
   - path: ../lib/macos/policies/cli-trust-store-excludes-emudhra-roots.yml
+  - path: ../lib/macos/policies/no-duplicate-app-copies.yml
   # Windows policies
   - path: ../lib/windows/policies/antivirus-signatures-up-to-date.yml
   - path: ../lib/windows/policies/all-windows-updates-installed.yml
@@ -216,6 +217,7 @@ policies:
   - path: ../lib/windows/policies/secure-boot-enabled.yml
   - path: ../lib/windows/policies/remote-desktop-disabled.yml
   - path: ../lib/windows/policies/screen-lock-timeout-configured.yml
+  - path: ../lib/windows/policies/no-duplicate-app-copies.yml
   # Linux policies
   - path: ../lib/linux/policies/latest-linux.yml
   - path: ../lib/linux/policies/disk-encryption-check.yml
