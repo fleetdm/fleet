@@ -432,15 +432,17 @@ func (a *API) assign(ctx context.Context, slotID string, req actionRequest) (set
 	if len(req.Target) == 0 {
 		return settings.ServerProfile{}, refuse(http.StatusBadRequest, "assign needs target (a worktree path or null)")
 	}
-	var target *string
-	if err := json.Unmarshal(req.Target, &target); err != nil {
+	var requested *string
+	if err := json.Unmarshal(req.Target, &requested); err != nil {
 		return settings.ServerProfile{}, refuse(http.StatusBadRequest, "target: %v", err)
 	}
 	adm, err := a.check(slotID, req.Worktree, false, "")
 	if err != nil {
 		return settings.ServerProfile{}, err
 	}
-	if target, err = a.checkTarget(a.opts.Store.Snapshot(), adm, target); err != nil {
+	// target is the reservation's own path for what was requested.
+	target, err := a.checkTarget(a.opts.Store.Snapshot(), adm, requested)
+	if err != nil {
 		return settings.ServerProfile{}, err
 	}
 
