@@ -1595,6 +1595,8 @@ func TestMDMAppleConfigProfileFreeFileVaultOptions(t *testing.T) {
 				require.ErrorIs(t, err, ErrMissingLicense)
 			} else {
 				require.NoError(t, err)
+				// accepted on Free, but still flagged for the conflict checks
+				require.Equal(t, key == "dontAllowFDEEnable", cp.HasFileVaultPayload)
 			}
 		})
 	}
