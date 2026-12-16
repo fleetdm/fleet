@@ -4,12 +4,17 @@ import { CellProps, Column } from "react-table";
 import Checkbox from "components/forms/fields/Checkbox";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import SoftwareNameCell from "components/TableContainer/DataTable/SoftwareNameCell";
 import TextCell from "components/TableContainer/DataTable/TextCell";
 import TooltipWrapper from "components/TooltipWrapper";
 import { IStringCellProps } from "interfaces/datatable_config";
 import { SetupExperiencePlatform } from "interfaces/platform";
-import { ISoftwareTitle, SoftwareSource } from "interfaces/software";
+import {
+  ISoftwareTitle,
+  isMsStoreApp,
+  SoftwareSource,
+} from "interfaces/software";
 import {
   getDisplayedSoftwareName,
   getSoftwareListName,
@@ -83,7 +88,7 @@ const generateTableConfig = (
           [
             getDisplayedSoftwareName(original.name, original.display_name),
             original.name,
-            original.software_package?.name,
+            original.packages?.[0]?.name,
           ].some((field) => field?.toLowerCase().includes(q))
         );
       },
@@ -134,8 +139,14 @@ const generateTableConfig = (
         }
 
         const title = cellProps.row.original;
+        if (platform === "windows" && isMsStoreApp(title.app_store_apps?.[0])) {
+          // Skip TextCell wrapping so the tooltip's 1px border-bottom underline
+          // isn't clipped by .text-cell { overflow: hidden }.
+          return <MsStoreLatestVersionWithTooltip />;
+        }
+
         let displayedVersion =
-          title.software_package?.version || title.app_store_apps?.[0]?.version;
+          title.packages?.[0]?.version || title.app_store_apps?.[0]?.version;
 
         if (platform === "linux") {
           const packageTypeCopy = getSetupExperienceLinuxPackageCopy(

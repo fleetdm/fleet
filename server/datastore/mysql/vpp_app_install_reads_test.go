@@ -111,6 +111,7 @@ func TestVPPAppInstallHotAppReads(t *testing.T) {
 			"software_status_installed": fleet.SoftwareInstalled, "software_status_failed": fleet.SoftwareInstallFailed,
 			"software_status_pending": fleet.SoftwareInstallPending, "status": softwareStatus, "vpp_app_team_id": app.AppTeamID,
 			"mdm_status_error": fleet.MDMAppleStatusError, "mdm_status_format_error": fleet.MDMAppleStatusCommandFormatError,
+			"global_or_team_id": uint(0),
 		})
 		require.NoError(t, err)
 		query, args, err = sqlx.In(query, args...)
@@ -159,8 +160,9 @@ func TestVPPAppInstallHotAppReads(t *testing.T) {
 					current, currentArgs = named(tc.current, tc.status)
 				}
 				want, legacyReads := measure(legacy, legacyArgs)
+				// Installs with a NULL version (every tenth host) belong to no fleet, so the title filters skip them.
 				require.Len(t, want, map[string]int{
-					"summary": 1, "failed": 1000, "installed": 3500, "failed count": 1, "version failed": 1000, "reconcile": 700,
+					"summary": 1, "failed": 1000, "installed": 3000, "failed count": 1, "version failed": 1000, "reconcile": 700,
 				}[tc.name])
 				got, currentReads := measure(current, currentArgs)
 				require.Equal(t, want, got, tc.name)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/cmd/osquery-perf/osquery_perf"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/android"
 	"github.com/stretchr/testify/assert"
@@ -117,6 +119,65 @@ func testState() proxyDeviceState {
 		PolicyVersion: 12,
 		PolicyName:    "enterprises/LC01/policies/host-uuid",
 	}
+}
+
+// TestOrbitEnrollUsesAgentEnrollSecret checks orbit enrolls with the enroll secret from the agent's managed configuration
+// once the proxy reports one, like the real agent, and with the shared secret before that.
+func TestOrbitEnrollUsesAgentEnrollSecret(t *testing.T) {
+	var presented []string
+	fleetMux := http.NewServeMux()
+	fleetMux.HandleFunc("POST /api/fleet/orbit/enroll", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			EnrollSecret string `json:"enroll_secret"`
+			Platform     string `json:"platform"`
+		}
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		assert.Equal(t, "android", body.Platform)
+		presented = append(presented, body.EnrollSecret)
+		_ = json.NewEncoder(w).Encode(map[string]string{"orbit_node_key": "node-key"})
+	})
+	fleetSrv := httptest.NewServer(fleetMux)
+	t.Cleanup(fleetSrv.Close)
+
+	proxy := &fakeProxy{registered: true, state: testState()}
+	agent := newTestAndroidAgent(proxy.server(t).URL)
+	agent.serverAddress = fleetSrv.URL
+	agent.enrollSecret = "shared-secret"
+
+	agent.refreshAgentEnrollSecret()
+	require.NoError(t, agent.orbitEnroll())
+
+	proxy.set(func(p *fakeProxy) { p.state.AgentEnrollSecret = new("one-time-secret") })
+	agent.refreshAgentEnrollSecret()
+	require.NoError(t, agent.orbitEnroll())
+
+	assert.Equal(t, []string{"shared-secret", "one-time-secret"}, presented)
+	assert.Equal(t, "node-key", agent.orbitNodeKey)
+}
+
+func TestShouldOrbitEnroll(t *testing.T) {
+	secret := func(v string) *proxyDeviceState { return &proxyDeviceState{AgentEnrollSecret: &v} }
+
+	t.Run("proxy reporting the secret", func(t *testing.T) {
+		agent := newTestAndroidAgent("http://proxy.invalid")
+		agent.noteAgentEnrollSecret(secret(""))
+		// Waits for the managed configuration's secret instead of presenting the shared one.
+		assert.False(t, agent.shouldOrbitEnroll())
+		agent.noteAgentEnrollSecret(secret("one-time"))
+		assert.True(t, agent.shouldOrbitEnroll())
+		assert.Equal(t, "one-time", agent.agentEnrollSecret)
+		// A later state without one keeps the last secret.
+		agent.noteAgentEnrollSecret(secret(""))
+		assert.Equal(t, "one-time", agent.agentEnrollSecret)
+		agent.orbitNodeKey = "node-key"
+		assert.False(t, agent.shouldOrbitEnroll())
+	})
+
+	t.Run("proxy too old to report it", func(t *testing.T) {
+		agent := newTestAndroidAgent("http://proxy.invalid")
+		agent.noteAgentEnrollSecret(&proxyDeviceState{})
+		assert.True(t, agent.shouldOrbitEnroll())
+	})
 }
 
 // TestCurrentStateRecoversLostRegistration covers the load-testing bug where a proxy that
@@ -428,7 +489,8 @@ func (f *fakeFleet) captured() []capturedMessage {
 // newVitalsTestAgent builds a fully generated agent pointed at fleetAddress, using
 // the real constructor so the generated vitals are the ones a load test would send.
 func newVitalsTestAgent(fleetAddress string) *androidAgent {
-	return newAndroidAgent(1, fleetAddress, "secret", "token", "http://proxy.invalid", "LC01", time.Minute, 5, 0, defaultVitalsChurnProb, nil)
+	return newAndroidAgent(1, fleetAddress, "secret", "token", "http://proxy.invalid", "LC01", time.Minute, 5, 0, defaultVitalsChurnProb,
+		15*time.Minute, defaultRoamingChangeProb, nil)
 }
 
 // newFullVitalsTestAgent is newVitalsTestAgent pinned to the case where every
@@ -1129,5 +1191,153 @@ func TestWeightedChoice(t *testing.T) {
 			seen[weightedChoice([]weightedValue{{"a", 0.4}, {"b", 0.4}, {"c", 0.2}})] = true
 		}
 		assert.Equal(t, map[string]bool{"a": true, "b": true, "c": true}, seen)
+	})
+}
+
+// fakeAgentVitalsFleet records the agent vitals reports Fleet receives and answers each with status.
+type fakeAgentVitalsFleet struct {
+	mu      sync.Mutex
+	status  int
+	reports []agentVitalsReport
+}
+
+type agentVitalsReport struct {
+	authorization string
+	body          string
+}
+
+func (f *fakeAgentVitalsFleet) server(t *testing.T) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/fleetd/vitals", func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		f.mu.Lock()
+		f.reports = append(f.reports, agentVitalsReport{authorization: r.Header.Get("Authorization"), body: string(body)})
+		status := f.status
+		f.mu.Unlock()
+		if status == 0 {
+			status = http.StatusOK
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte("{}"))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func (f *fakeAgentVitalsFleet) received() []agentVitalsReport {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]agentVitalsReport(nil), f.reports...)
+}
+
+func newAgentVitalsTestAgent(t *testing.T, fleet *fakeAgentVitalsFleet) *androidAgent {
+	agent := newTestAndroidAgent("http://proxy.invalid")
+	agent.serverAddress = fleet.server(t).URL
+	agent.stats = &osquery_perf.Stats{}
+	agent.orbitNodeKey = "node-key"
+	agent.agentVitalsInterval = 15 * time.Minute
+	agent.telephonyInfos = []*androidmanagement.TelephonyInfo{{CarrierName: "Verizon"}, {CarrierName: "T-Mobile"}}
+	agent.privateIP = "10.1.2.3"
+	return agent
+}
+
+func TestNewAndroidAgentAgentVitalsSettings(t *testing.T) {
+	agent := newAndroidAgent(1, "http://fleet.invalid", "secret", "token", "http://proxy.invalid", "LC01", time.Minute, 5, 0,
+		defaultVitalsChurnProb, 10*time.Minute, 0.5, nil)
+	assert.Equal(t, 10*time.Minute, agent.agentVitalsInterval)
+	assert.InDelta(t, 0.5, agent.roamingChangeProb, 0)
+	assert.NotNil(t, net.ParseIP(agent.privateIP), "private IP %q", agent.privateIP)
+}
+
+func TestReportAgentVitals(t *testing.T) {
+	fleet := &fakeAgentVitalsFleet{}
+	agent := newAgentVitalsTestAgent(t, fleet)
+	agent.isRoaming = true
+
+	agent.reportAgentVitals()
+
+	require.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"is_roaming":true,"carrier":"Verizon","private_ip":"10.1.2.3"}`}}, fleet.received())
+}
+
+func TestReportAgentVitalsWithoutSIM(t *testing.T) {
+	fleet := &fakeAgentVitalsFleet{}
+	agent := newAgentVitalsTestAgent(t, fleet)
+	agent.telephonyInfos = nil
+
+	agent.reportAgentVitals()
+
+	require.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"is_roaming":false,"carrier":"","private_ip":"10.1.2.3"}`}}, fleet.received())
+}
+
+func TestReportAgentVitalsWaitsForOrbitEnrollment(t *testing.T) {
+	fleet := &fakeAgentVitalsFleet{}
+	agent := newAgentVitalsTestAgent(t, fleet)
+	agent.orbitNodeKey = ""
+
+	agent.reportAgentVitals()
+
+	assert.Empty(t, fleet.received())
+}
+
+func TestReportAgentVitalsFailures(t *testing.T) {
+	cases := []struct {
+		name            string
+		status          int
+		wantNodeKey     string
+		wantUnsupported bool
+	}{
+		// An older Fleet server has no vitals endpoint, so the agent stops asking.
+		{name: "not found", status: http.StatusNotFound, wantNodeKey: "node-key", wantUnsupported: true},
+		// The real agent enrolls again; clearing the node key makes the status loop do that.
+		{name: "unauthorized", status: http.StatusUnauthorized, wantNodeKey: ""},
+		{name: "server error", status: http.StatusInternalServerError, wantNodeKey: "node-key"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fleet := &fakeAgentVitalsFleet{status: tc.status}
+			agent := newAgentVitalsTestAgent(t, fleet)
+
+			agent.reportAgentVitals()
+			require.Len(t, fleet.received(), 1)
+			assert.Equal(t, tc.wantNodeKey, agent.orbitNodeKey)
+			assert.Equal(t, tc.wantUnsupported, agent.agentVitalsUnsupported)
+
+			agent.orbitNodeKey = "node-key"
+			agent.reportAgentVitals()
+			wantReports := 2
+			if tc.wantUnsupported {
+				wantReports = 1
+			}
+			assert.Len(t, fleet.received(), wantReports)
+		})
+	}
+}
+
+func TestAgentVitalsTick(t *testing.T) {
+	t.Run("roaming unchanged sends the periodic report", func(t *testing.T) {
+		fleet := &fakeAgentVitalsFleet{}
+		agent := newAgentVitalsTestAgent(t, fleet)
+		agent.roamingChangeProb = 0
+
+		agent.agentVitalsTick()
+
+		assert.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"is_roaming":false,"carrier":"Verizon","private_ip":"10.1.2.3"}`}}, fleet.received())
+	})
+
+	t.Run("a roaming change sends an extra report", func(t *testing.T) {
+		fleet := &fakeAgentVitalsFleet{}
+		agent := newAgentVitalsTestAgent(t, fleet)
+		agent.roamingChangeProb = 1
+
+		agent.agentVitalsTick()
+
+		assert.True(t, agent.isRoaming)
+		assert.Equal(t, []agentVitalsReport{
+			{authorization: "Node key node-key", body: `{"is_roaming":true,"carrier":"Verizon","private_ip":"10.1.2.3"}`},
+			{authorization: "Node key node-key", body: `{"is_roaming":true,"carrier":"Verizon","private_ip":"10.1.2.3"}`},
+		}, fleet.received())
 	})
 }

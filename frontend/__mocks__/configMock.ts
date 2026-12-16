@@ -16,6 +16,7 @@ const DEFAULT_CONFIG_MDM_MOCK: IMdmConfig = {
   android_enabled_and_configured: false,
   apple_require_hardware_attestation: false,
   only_allow_apple_business_enrollment: false,
+  only_allow_android_zero_touch_enrollment: false,
   macos_updates: {
     minimum_version: "",
     deadline: "",
@@ -27,6 +28,11 @@ const DEFAULT_CONFIG_MDM_MOCK: IMdmConfig = {
     deadline_days: null,
   },
   ipados_updates: {
+    minimum_version: "",
+    deadline: "",
+    deadline_days: null,
+  },
+  tvos_updates: {
     minimum_version: "",
     deadline: "",
     deadline_days: null,
@@ -99,12 +105,19 @@ const DEFAULT_CONFIG_MOCK: IConfig = {
   },
   server_settings: {
     server_url: "https://localhost:8080",
-    live_query_disabled: false,
+    live_reporting_disabled: false,
     enable_analytics: true,
     deferred_save_host: false,
-    query_reports_disabled: false,
+    discard_reports_data: false,
     ai_features_disabled: false,
     mcp_disabled: false,
+    ai_sessions_disabled: false,
+  },
+  ai_provider: {
+    provider: "",
+    api_key: "",
+    low_model: "",
+    high_model: "",
   },
   smtp_settings: {
     enable_smtp: false,
@@ -162,7 +175,6 @@ const DEFAULT_CONFIG_MOCK: IConfig = {
     failing_policies_webhook: {
       enable_failing_policies_webhook: true,
       destination_url: "https://server.com",
-      policy_ids: [1, 2, 3],
       host_batch_size: 1000,
     },
     vulnerabilities_webhook: {

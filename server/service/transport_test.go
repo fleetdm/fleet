@@ -2,11 +2,13 @@ package service
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/logging"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -156,9 +158,9 @@ func TestHostListOptionsFromRequest(t *testing.T) {
 		"all params defined": {
 			url: "/foo?order_key=foo&order_direction=asc&page=10&per_page=1&device_mapping=T&additional_info_filters" +
 				"=filter1,filter2&status=new&fleet_id=2&policy_id=3&policy_response=passing&software_version_id=4&os_id=5" +
-				"&os_name=osName&os_version=osVersion&os_version_id=5&disable_failing_policies=0&disable_issues=1&macos_settings=verified" +
+				"&os_name=osName&os_version=osVersion&os_version_id=5&disable_failing_policies=0&disable_issues=1&apple_settings=verified" +
 				"&macos_settings_disk_encryption=enforcing&os_settings=pending&os_settings_disk_encryption=failed" +
-				"&bootstrap_package=installed&mdm_id=6&mdm_name=mdmName&mdm_enrollment_status=automatic" +
+				"&macos_bootstrap_package=installed&mdm_id=6&mdm_name=mdmName&mdm_enrollment_status=automatic" +
 				"&munki_issue_id=7&low_disk_space=99&vulnerability=CVE-2023-42887&populate_policies=true&populate_end_users=true&profile_uuid=123-abc&profile_status=verified" +
 				"&script_batch_execution_id=some-cool-batch-script-execution-id&script_batch_execution_status=pending" +
 				"&dep_profile_error=true&dep_assign_profile_response=FAILED",
@@ -205,9 +207,9 @@ func TestHostListOptionsFromRequest(t *testing.T) {
 		"all params defined (deprecated)": {
 			url: "/foo?order_key=foo&order_direction=asc&page=10&per_page=1&device_mapping=T&additional_info_filters" +
 				"=filter1,filter2&status=new&fleet_id=2&policy_id=3&policy_response=passing&software_version_id=4&os_id=5" +
-				"&os_name=osName&os_version=osVersion&os_version_id=5&disable_failing_policies=0&disable_issues=1&macos_settings=verified" +
+				"&os_name=osName&os_version=osVersion&os_version_id=5&disable_failing_policies=0&disable_issues=1&apple_settings=verified" +
 				"&macos_settings_disk_encryption=enforcing&os_settings=pending&os_settings_disk_encryption=failed" +
-				"&bootstrap_package=installed&mdm_id=6&mdm_name=mdmName&mdm_enrollment_status=automatic" +
+				"&macos_bootstrap_package=installed&mdm_id=6&mdm_name=mdmName&mdm_enrollment_status=automatic" +
 				"&munki_issue_id=7&low_disk_space=99&vulnerability=CVE-2023-42887&populate_policies=true&profile_uuid=123-abc&profile_status=verified" +
 				"&script_batch_execution_id=some-cool-batch-script-execution-id&script_batch_execution_status=pending" +
 				"&dep_profile_error=true&dep_assign_profile_response=FAILED",
@@ -358,10 +360,6 @@ func TestHostListOptionsFromRequest(t *testing.T) {
 			url:          "/foo?mdm_enrollment_status=foo",
 			errorMessage: "Invalid mdm_enrollment_status",
 		},
-		"error in macos_settings (invalid option)": {
-			url:          "/foo?macos_settings=foo",
-			errorMessage: "Invalid apple_settings",
-		},
 		"error in macos_settings_disk_encryption (invalid option)": {
 			url:          "/foo?macos_settings_disk_encryption=foo",
 			errorMessage: "Invalid macos_settings_disk_encryption",
@@ -373,10 +371,6 @@ func TestHostListOptionsFromRequest(t *testing.T) {
 		"error in os_settings_disk_encryption (invalid option)": {
 			url:          "/foo?os_settings_disk_encryption=foo",
 			errorMessage: "Invalid os_settings_disk_encryption",
-		},
-		"error in bootstrap_package (invalid option)": {
-			url:          "/foo?bootstrap_package=foo",
-			errorMessage: "Invalid macos_bootstrap_package",
 		},
 		"error in munki_issue_id": {
 			url:          "/foo?munki_issue_id=foo",
@@ -509,13 +503,13 @@ func TestHostListOptionsFromRequest(t *testing.T) {
 				TeamFilter: ptr.Uint(5),
 			},
 		},
-		"apple_settings (new name for macos_settings)": {
+		"apple_settings": {
 			url: "/foo?apple_settings=pending",
 			hostListOptions: fleet.HostListOptions{
 				MacOSSettingsFilter: fleet.OSSettingsPending,
 			},
 		},
-		"macos_bootstrap_package (new name for bootstrap_package)": {
+		"macos_bootstrap_package": {
 			url: "/foo?macos_bootstrap_package=installed",
 			hostListOptions: fleet.HostListOptions{
 				MDMBootstrapPackageFilter: (*fleet.MDMBootstrapPackageStatus)(ptr.String(string(fleet.MDMBootstrapPackageInstalled))),
@@ -532,15 +526,6 @@ func TestHostListOptionsFromRequest(t *testing.T) {
 		"error in macos_bootstrap_package (invalid option)": {
 			url:          "/foo?macos_bootstrap_package=foo",
 			errorMessage: "Invalid macos_bootstrap_package",
-		},
-		// Conflict: both old and new param names specified
-		"error when both macos_settings and apple_settings specified": {
-			url:          "/foo?macos_settings=pending&apple_settings=verified",
-			errorMessage: "Cannot specify both macos_settings and apple_settings",
-		},
-		"error when both bootstrap_package and macos_bootstrap_package specified": {
-			url:          "/foo?bootstrap_package=installed&macos_bootstrap_package=pending",
-			errorMessage: "Cannot specify both bootstrap_package and macos_bootstrap_package",
 		},
 		"good software_installer_id with required software_title_id": {
 			url: "/foo?software_title_id=1&software_installer_id=5",
@@ -591,7 +576,7 @@ func TestHostListOptionsFromRequest(t *testing.T) {
 	}
 
 	removedSoftwareIDMessage := `The "software_id" parameter is not available anymore. ` +
-		`What to use instead: https://fleetdm.com/learn-more-about/fleet-5-migration`
+		`What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`
 
 	// send software_id alone, the request should be rejected with the Fleet 5 message
 	softwareIDURL, err := url.Parse("/foo?software_id=1")
@@ -616,6 +601,22 @@ func TestHostListOptionsFromRequest(t *testing.T) {
 	_, err = hostListOptionsFromRequest(&http.Request{URL: emptySoftwareIDURL})
 	require.ErrorAs(t, err, &invalidArgumentErr)
 	require.Equal(t, removedSoftwareIDMessage, invalidArgumentErr.Invalid()[0]["reason"])
+
+	for _, c := range []struct{ name, query string }{
+		{"bootstrap_package", "bootstrap_package=installed"},
+		{"bootstrap_package", "bootstrap_package=installed&macos_bootstrap_package=pending"},
+		{"macos_settings", "macos_settings=pending"},
+		{"macos_settings", "macos_settings=pending&apple_settings=verified"},
+	} {
+		u, err := url.Parse("/foo?" + c.query)
+		require.NoError(t, err)
+		_, err = hostListOptionsFromRequest(&http.Request{URL: u})
+		require.ErrorAs(t, err, &invalidArgumentErr, c.query)
+		require.Len(t, invalidArgumentErr.Invalid(), 1, c.query)
+		require.Equal(t, c.name, invalidArgumentErr.Invalid()[0]["name"], c.query)
+		require.Equal(t, `The "`+c.name+`" parameter is not available anymore. `+
+			`What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`, invalidArgumentErr.Invalid()[0]["reason"], c.query)
+	}
 }
 
 func TestCarveListOptionsFromRequest(t *testing.T) {
@@ -760,4 +761,93 @@ func TestUserListOptionsFromRequest(t *testing.T) {
 			},
 		)
 	}
+}
+
+func TestHostListOptionsSoftwarePackageIDAlias(t *testing.T) {
+	cases := []struct {
+		name    string
+		query   string
+		wantID  *uint
+		wantErr string
+	}{
+		{
+			name:   "software_package_id alone",
+			query:  "software_title_id=5&software_package_id=7",
+			wantID: new(uint(7)),
+		},
+		{
+			name:   "software_installer_id alone still works",
+			query:  "software_title_id=5&software_installer_id=7",
+			wantID: new(uint(7)),
+		},
+		{
+			name:    "both names in one request",
+			query:   "software_title_id=5&software_package_id=7&software_installer_id=7",
+			wantErr: "Conflicting parameters: cannot specify both `software_installer_id` (deprecated) and `software_package_id`",
+		},
+		{
+			name:    "both keys present with empty new value",
+			query:   "software_title_id=5&software_installer_id=7&software_package_id=",
+			wantErr: "Conflicting parameters: cannot specify both `software_installer_id` (deprecated) and `software_package_id`",
+		},
+		{
+			name:    "both keys present with empty old value",
+			query:   "software_title_id=5&software_installer_id=&software_package_id=7",
+			wantErr: "Conflicting parameters: cannot specify both `software_installer_id` (deprecated) and `software_package_id`",
+		},
+		{
+			name:    "software_package_id without software_title_id",
+			query:   "software_package_id=7",
+			wantErr: "Missing software_title_id (it must be present when software_package_id is specified)",
+		},
+		{
+			name:    "software_installer_id without software_title_id keeps its own error",
+			query:   "software_installer_id=7",
+			wantErr: "Missing software_title_id (it must be present when software_installer_id is specified)",
+		},
+		{
+			name:    "invalid software_package_id",
+			query:   "software_title_id=5&software_package_id=abc",
+			wantErr: "Invalid software_package_id: abc",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			u, err := url.Parse("/foo?" + c.query)
+			require.NoError(t, err)
+			opt, err := hostListOptionsFromRequest(&http.Request{URL: u})
+			if c.wantErr != "" {
+				require.Error(t, err)
+				require.Contains(t, err.Error(), c.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, c.wantID, opt.SoftwareInstallerIDFilter)
+		})
+	}
+}
+
+func TestHostListOptionsDeprecationWarningFires(t *testing.T) {
+	// The decoder helpers only receive *http.Request, so the deprecation
+	// warning goes out through r.Context(). This test asserts that MakeDecoder
+	// aligning r.Context() with the enriched ctx is actually load-bearing:
+	// without it, logging.WithExtras silently drops the attach and nothing
+	// logs for the hosts-filter deprecated name.
+	u, err := url.Parse("/foo?software_title_id=5&software_installer_id=7")
+	require.NoError(t, err)
+
+	lc := &logging.LoggingContext{}
+	ctx := logging.NewContext(t.Context(), lc)
+	r := (&http.Request{URL: u}).WithContext(ctx)
+
+	_, err = hostListOptionsFromRequest(r)
+	require.NoError(t, err)
+
+	require.Equal(t, []any{
+		"deprecated_parameter", "software_installer_id",
+		"deprecation_warning", `The "software_installer_id" parameter is deprecated. Use "software_package_id" instead.`,
+	}, lc.Extras)
+	require.NotNil(t, lc.ForceLevel)
+	require.Equal(t, slog.LevelWarn, *lc.ForceLevel)
 }

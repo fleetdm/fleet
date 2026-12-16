@@ -6,10 +6,10 @@ import { InjectedRouter, Params } from "react-router/lib/Router";
 import CustomLink from "components/CustomLink";
 import InfoBanner from "components/InfoBanner/InfoBanner";
 import MainContent from "components/MainContent";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import QuerySidePanel from "components/side_panels/QuerySidePanel";
 import SidePanelContent from "components/SidePanelContent";
 import SidePanelPage from "components/SidePanelPage";
-import Spinner from "components/Spinner/Spinner";
 import { AppContext } from "context/app";
 import { PolicyContext } from "context/policy";
 import useTeamIdParam from "hooks/useTeamIdParam";
@@ -22,11 +22,10 @@ import { API_ALL_TEAMS_ID, APP_CONTEXT_ALL_TEAMS_ID } from "interfaces/team";
 import { DEFAULT_POLICY } from "pages/policies/constants";
 import QueryEditor from "pages/policies/edit/screens/QueryEditor";
 import PATHS from "router/paths";
-import globalPoliciesAPI from "services/entities/global_policies";
 import policiesAPI from "services/entities/policies";
 import statusAPI from "services/entities/status";
-import teamPoliciesAPI from "services/entities/team_policies";
 import { DOCUMENT_TITLE_SUFFIX } from "utilities/constants";
+import { findOsqueryTable } from "utilities/osquery_tables";
 import { getPathWithQueryParams } from "utilities/url";
 
 interface IPolicyPageProps {
@@ -58,7 +57,7 @@ const PolicyPage = ({
   const {
     lastEditedQueryBody,
     policyTeamId,
-    selectedOsqueryTable,
+    selectedOsqueryTableName,
     setSelectedOsqueryTable,
     setLastEditedQueryId,
     setLastEditedQueryName,
@@ -213,13 +212,9 @@ const PolicyPage = ({
   }
 
   // this function is passed way down, wrapped and ultimately called by SaveNewPolicyModal
-  const { mutateAsync: createPolicy } = useMutation(
-    (formData: IPolicyFormData) => {
-      return formData.fleet_id !== undefined
-        ? teamPoliciesAPI.create(formData)
-        : globalPoliciesAPI.create(formData);
-    }
-  );
+  const {
+    mutateAsync: createPolicy,
+  } = useMutation((formData: IPolicyFormData) => policiesAPI.create(formData));
 
   const detectIsFleetQueryRunnable = () => {
     statusAPI.live_query().catch(() => {
@@ -258,7 +253,10 @@ const PolicyPage = ({
   };
 
   const renderLiveQueryWarning = (): JSX.Element | null => {
-    if (isLiveQueryRunnable || config?.server_settings.live_query_disabled) {
+    if (
+      isLiveQueryRunnable ||
+      config?.server_settings.live_reporting_disabled
+    ) {
       return null;
     }
 
@@ -311,7 +309,7 @@ const PolicyPage = ({
     (isGlobalAdmin || isGlobalMaintainer || isAnyTeamMaintainerOrTeamAdmin);
 
   if (!isRouteOk) {
-    return <Spinner />;
+    return <PageLoadingSpinner />;
   }
 
   return (
@@ -322,7 +320,7 @@ const PolicyPage = ({
           <SidePanelContent>
             <QuerySidePanel
               onOsqueryTableSelect={onOsqueryTableSelect}
-              selectedOsqueryTable={selectedOsqueryTable}
+              selectedOsqueryTable={findOsqueryTable(selectedOsqueryTableName)}
               onClose={onCloseSchemaSidebar}
             />
           </SidePanelContent>

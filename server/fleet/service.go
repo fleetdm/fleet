@@ -58,6 +58,10 @@ type OsqueryService interface {
 	EnrollOsquery(
 		ctx context.Context, enrollSecret, hostIdentifier string, hostDetails map[string](map[string]string),
 	) (nodeKey string, err error)
+	// PreAuthOsqueryEnroll verifies an osquery enroll secret before the rest of
+	// the enroll request body is decoded. It returns ctx carrying the result,
+	// which EnrollOsquery reuses for the same secret.
+	PreAuthOsqueryEnroll(ctx context.Context, enrollSecret string) (context.Context, error)
 	// AuthenticateHost loads host identified by nodeKey. Returns an error if the nodeKey doesn't exist.
 	AuthenticateHost(ctx context.Context, nodeKey string) (host *Host, debug bool, err error)
 	GetClientConfig(ctx context.Context) (config map[string]interface{}, err error)
@@ -126,6 +130,10 @@ type UserLookupService interface {
 type HostLookupService interface {
 	// GetHostLite returns basic host information not requiring table joins.
 	GetHostLite(ctx context.Context, id uint) (host *Host, err error)
+	// HostIDByIDOrIdentifier returns the ID of the host that the :id path parameter of a host endpoint names: a host ID first, then the
+	// hardware_serial, UUID or hostname of the newest matching host. It only checks that the caller can list hosts; the caller must still
+	// authorize the host.
+	HostIDByIDOrIdentifier(ctx context.Context, identifier string) (uint, error)
 }
 
 // LookupService combines UserLookupService and HostLookupService for components
@@ -165,6 +173,10 @@ type Service interface {
 	//	- If an entry for the host exists (osquery enrolled first) then it will update the host's orbit node key and team.
 	//	- If an entry for the host doesn't exist (osquery enrolls later) then it will create a new entry in the hosts table.
 	EnrollOrbit(ctx context.Context, hostInfo OrbitHostInfo, enrollSecret string, euaToken string) (orbitNodeKey string, err error)
+	// PreAuthOrbitEnroll verifies an orbit enroll secret before the rest of the
+	// enroll request body is decoded. It returns ctx carrying the result, which
+	// EnrollOrbit reuses for the same secret.
+	PreAuthOrbitEnroll(ctx context.Context, enrollSecret string) (context.Context, error)
 	// GetOrbitConfig returns team specific flags and extensions in agent options
 	// if the team id is not nil for host, otherwise it returns flags from global
 	// agent options. It also returns any notifications that fleet wants to surface
@@ -280,7 +292,7 @@ type Service interface {
 	// session to a specific host. deviceInfo is the parsed deviceinfo of the
 	// device that started automatic enrollment, and is required for the
 	// mdm_sso initiator.
-	InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID string, deviceInfo *MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
+	InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID, signInToken string, deviceInfo *MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
 
 	// InitSSOCallback handles the IdP SAMLResponse and ensures the credentials are valid.
 	// The sessionID is used to identify the SSO session and samlResponse is the raw SAMLResponse.
@@ -328,8 +340,9 @@ type Service interface {
 	// GetLabelSpecs returns either all labels a user can see (no team ID), global labels only (team ID 0),
 	// or team-specific labels
 	GetLabelSpecs(ctx context.Context, teamID *uint) ([]*LabelSpec, error)
-	// GetLabelSpec gets the spec for the label with the given name.
-	GetLabelSpec(ctx context.Context, name string) (*LabelSpec, error)
+	// GetLabelSpec gets the spec for the label with the given name. A non-nil fleetID limits the lookup to the
+	// global labels and that fleet's labels.
+	GetLabelSpec(ctx context.Context, name string, fleetID *uint) (*LabelSpec, error)
 
 	NewLabel(ctx context.Context, p LabelPayload) (label *Label, hostIDs []uint, err error)
 	ModifyLabel(ctx context.Context, id uint, payload ModifyLabelPayload) (*LabelWithTeamName, []uint, error)
@@ -477,13 +490,13 @@ type Service interface {
 	// mappings or DeviceMappingIDP for identity provider mappings.
 	SetHostDeviceMapping(ctx context.Context, id uint, email, source string) ([]*HostDeviceMapping, error)
 	DeleteHostIDP(ctx context.Context, id uint) error
-	// SetHostGoogleDeviceID binds an iOS, iPadOS or Android host to its device ID in Google. A different
+	// SetHostGoogleDeviceID binds a company-owned iOS, iPadOS or Android host to its device ID in Google
+	// and marks the device's users as managed there. It needs Google conditional access connected. A different
 	// value than the stored one, or one bound to another host, is refused with a 409. Only
-	// DeleteHostGoogleDeviceID removes it.
+	// DeleteHostGoogleDeviceID removes it, which also queues the unmark in Google.
 	SetHostGoogleDeviceID(ctx context.Context, hostID uint, googleDeviceID string) error
 	DeleteHostGoogleDeviceID(ctx context.Context, hostID uint) error
-	HostLiteByIdentifier(ctx context.Context, identifier string) (*HostLite, error)
-	// HostLiteByIdentifier returns a host and a subset of its fields from its id.
+	// HostLiteByID returns a host and a subset of its fields from its id.
 	HostLiteByID(ctx context.Context, id uint) (*HostLite, error)
 
 	// ListDevicePolicies lists all policies for the given host in their
@@ -516,6 +529,12 @@ type Service interface {
 	// creating the managed local admin account. When clientError is set no password is stored; the account is marked failed
 	// and the device-reported reason is recorded on it.
 	EscrowWindowsManagedLocalAccountPassword(ctx context.Context, password string, clientError string) error
+
+	// SetOrbitWindowsMDMEnrollmentAccount records the account that fleetd moved the host's Windows MDM enrollment to.
+	SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, accountSID string) error
+
+	// SetOrbitWindowsZeroTouchResult records how Windows zero-touch setup ended on the host: completed or failed.
+	SetOrbitWindowsZeroTouchResult(ctx context.Context, status WindowsZeroTouchStatus) error
 
 	// AddLabelsToHost adds the given label names to the host's label membership.
 	//
@@ -550,6 +569,13 @@ type Service interface {
 
 	// ListHostCertificates lists the certificates installed on the specified host.
 	ListHostCertificates(ctx context.Context, hostID uint, opts ListOptions) ([]*HostCertificatePayload, *PaginationMetadata, error)
+
+	// ListHostAISessions lists the AI agent sessions on the specified host.
+	ListHostAISessions(ctx context.Context, hostID uint, opts HostAISessionListOptions) ([]*HostAISession, *PaginationMetadata, error)
+	// GetHostAISession returns an AI agent session on the specified host.
+	GetHostAISession(ctx context.Context, hostID, aiSessionID uint) (*HostAISession, error)
+	// ListHostAISessionEvents lists the events of an AI agent session on the specified host.
+	ListHostAISessionEvents(ctx context.Context, hostID, aiSessionID uint, opts HostAISessionEventListOptions) ([]*HostAISessionEvent, *PaginationMetadata, error)
 
 	// GetHostRecoveryLockPassword retrieves the recovery lock password for the specified host.
 	// Requires admin or maintainer role and MDM to be enabled.
@@ -729,6 +755,10 @@ type Service interface {
 	// service creation when the transport is enabled.
 	SetAgentCheckInNotifier(notifier AgentCheckInNotifier)
 
+	// SetAIProfileGenerator sets how the service generates with the customer's AI provider.  The Fleet server calls it
+	// after creating the service; without it, a configured provider fails generation.
+	SetAIProfileGenerator(newGenerator NewAIProfileGeneratorFunc)
+
 	// NewACMEEnrollment forwards to the ACME service module (see ACMEWriteService). Production wires the module into
 	// the renewal cron directly; integration tests reach it through the Fleet service.
 	NewACMEEnrollment(ctx context.Context, hostIdentifier string, purpose AppleMDMCertPurpose, enrollmentID *string) (string, error)
@@ -763,13 +793,11 @@ type Service interface {
 	UpdateCertificateStatus(ctx context.Context, update *CertificateStatusUpdate) error
 	ResendHostCertificateTemplate(ctx context.Context, hostID uint, templateID uint) error
 
-	// /////////////////////////////////////////////////////////////////////////////
-	// GlobalScheduleService
-
-	GlobalScheduleQuery(ctx context.Context, sq *ScheduledQuery) (*ScheduledQuery, error)
-	GetGlobalScheduledQueries(ctx context.Context, opts ListOptions) ([]*ScheduledQuery, error)
-	ModifyGlobalScheduledQueries(ctx context.Context, id uint, q ScheduledQueryPayload) (*ScheduledQuery, error)
-	DeleteGlobalScheduledQueries(ctx context.Context, id uint) error
+	// SetAndroidAgentVitals records vitals the Fleet Android agent collects on
+	// the device itself, for the Android host authenticated by its orbit node
+	// key, along with the device's private IP and the public IP its request
+	// came from.
+	SetAndroidAgentVitals(ctx context.Context, vitals AndroidAgentVitals, privateIP string) error
 
 	// /////////////////////////////////////////////////////////////////////////////
 	// TranslatorService
@@ -777,20 +805,21 @@ type Service interface {
 	Translate(ctx context.Context, payloads []TranslatePayload) ([]TranslatePayload, error)
 
 	// /////////////////////////////////////////////////////////////////////////////
-	// TeamScheduleService
-
-	TeamScheduleQuery(ctx context.Context, teamID uint, sq *ScheduledQuery) (*ScheduledQuery, error)
-	GetTeamScheduledQueries(ctx context.Context, teamID uint, opts ListOptions) ([]*ScheduledQuery, error)
-	ModifyTeamScheduledQueries(
-		ctx context.Context, teamID uint, scheduledQueryID uint, q ScheduledQueryPayload,
-	) (*ScheduledQuery, error)
-	DeleteTeamScheduledQueries(ctx context.Context, teamID uint, id uint) error
-
-	// /////////////////////////////////////////////////////////////////////////////
 	// GlobalPolicyService
 
 	NewGlobalPolicy(ctx context.Context, p PolicyPayload) (*Policy, error)
 	ListGlobalPolicies(ctx context.Context, opts ListOptions, platform string) ([]*Policy, error)
+	// ListPolicies lists the policies of a scope: a nil teamID is "All fleets", 0 is "Unassigned". With mergeInherited, a
+	// fleet's list also has the "All fleets" policies.
+	ListPolicies(ctx context.Context, teamID *uint, mergeInherited bool, opts ListOptions, filter PolicyListFilter) ([]*Policy, error)
+	// CountPolicies counts the policies ListPolicies returns.
+	CountPolicies(ctx context.Context, teamID *uint, mergeInherited bool, matchQuery string, filter PolicyListFilter) (int, error)
+	// NewPolicy creates a policy in the scope of the request's fleet_id.
+	NewPolicy(ctx context.Context, req CreatePolicyRequest) (*Policy, error)
+	// ModifyPolicy updates a policy in any scope.
+	ModifyPolicy(ctx context.Context, id uint, p ModifyPolicyPayload) (*Policy, error)
+	// DeletePolicies deletes policies from any scopes, or none if the user can't delete one of them.
+	DeletePolicies(ctx context.Context, ids []uint) ([]uint, error)
 	DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]uint, error)
 	ModifyGlobalPolicy(ctx context.Context, id uint, p ModifyPolicyPayload) (*Policy, error)
 	GetPolicyByID(ctx context.Context, policyID uint) (*Policy, error)
@@ -1031,29 +1060,6 @@ type Service interface {
 	// profile for the currently authenticated device.
 	GetDeviceMDMAppleEnrollmentProfile(ctx context.Context) (*url.URL, error)
 
-	// UploadMDMAppleInstaller uploads an Apple installer to Fleet.
-	UploadMDMAppleInstaller(ctx context.Context, name string, size int64, installer io.Reader) (*MDMAppleInstaller, error)
-
-	// GetMDMAppleInstallerByID returns the installer details of an installer, all fields except its content,
-	// (MDMAppleInstaller.Installer is nil).
-	GetMDMAppleInstallerByID(ctx context.Context, id uint) (*MDMAppleInstaller, error)
-
-	// DeleteMDMAppleInstaller deletes an Apple installer from Fleet.
-	DeleteMDMAppleInstaller(ctx context.Context, id uint) error
-
-	// GetMDMAppleInstallerByToken returns the installer with its contents included (MDMAppleInstaller.Installer) from its secret token.
-	GetMDMAppleInstallerByToken(ctx context.Context, token string) (*MDMAppleInstaller, error)
-
-	// GetMDMAppleInstallerDetailsByToken loads the installer details, all fields except its content,
-	// (MDMAppleInstaller.Installer is nil) from its secret token.
-	GetMDMAppleInstallerDetailsByToken(ctx context.Context, token string) (*MDMAppleInstaller, error)
-
-	// ListMDMAppleInstallers lists all the uploaded installers.
-	ListMDMAppleInstallers(ctx context.Context) ([]MDMAppleInstaller, error)
-
-	// ListMDMAppleDevices lists all the MDM enrolled Apple devices.
-	ListMDMAppleDevices(ctx context.Context) ([]MDMAppleDevice, error)
-
 	// GenerateABMKeyPair generates and stores in the database public and
 	// private keys to use in ABM to generate an encrypted auth token.
 	GenerateABMKeyPair(ctx context.Context) (*MDMAppleDEPKeyPair, error)
@@ -1068,8 +1074,8 @@ type Service interface {
 	// CountABMTokens counts the ABM tokens in Fleet.
 	CountABMTokens(ctx context.Context) (int, error)
 
-	// UpdateABMTokenTeams updates the default macOS, iOS, iPadOS, and BYOD team IDs for a given ABM token.
-	UpdateABMTokenTeams(ctx context.Context, tokenID uint, macOSTeamID, iOSTeamID, iPadOSTeamID, byodTeamID *uint) (*ABMToken, error)
+	// UpdateABMTokenTeams updates the per-platform default team IDs for a given Apple Business token.
+	UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs ABTokenTeamIDs) (*ABMToken, error)
 
 	// SetABMTokenDefault marks the given ABM token as the default one used to
 	// sign GetToken responses for devices not enrolled through ABM, or unsets
@@ -1083,6 +1089,10 @@ type Service interface {
 	RenewABMToken(ctx context.Context, token io.Reader, tokenID uint) (*ABMToken, error)
 
 	// MDMListHostConfigurationProfiles returns configuration profiles for a given host
+	//
+	// Deprecated: This returns a list of all known Apple configuration profiles on the fleet the host is assigned to, not the individual host profiles
+	// to get that, use the platform respective datastore method.
+	// To list config profiles on a given fleet use ListMDMConfigProfiles
 	MDMListHostConfigurationProfiles(ctx context.Context, hostID uint) ([]*MDMAppleConfigProfile, error)
 
 	// MDMAppleReconcileFileVaultProfile brings the FileVault configuration
@@ -1206,6 +1216,10 @@ type Service interface {
 	// TriggerCronSchedule attempts to trigger an ad-hoc run of the named cron schedule.
 	TriggerCronSchedule(ctx context.Context, name string) error
 
+	// TriggerPolicyMembershipCleanup starts the cleanup of the policy results that a policy change or delete invalidated. It
+	// is for internal use after such a change, so it does no authorization, and only logs a failure.
+	TriggerPolicyMembershipCleanup(ctx context.Context)
+
 	// ResetAutomation sets the policies and all policies of the listed teams to fire again
 	// for all hosts that are already marked as failing.
 	ResetAutomation(ctx context.Context, teamIDs, policyIDs []uint) error
@@ -1313,7 +1327,7 @@ type Service interface {
 	UpdateMDMConfigProfile(ctx context.Context, profileUUID string, profileName string, profile []byte, labelsInclude []string, labelsMembershipMode MDMLabelsMode, labelsExcludeAny []string, activation optjson.Slice[byte], description *string, selfService, hidden *bool) error
 
 	// ListMDMConfigProfiles returns a list of paginated configuration profiles.
-	ListMDMConfigProfiles(ctx context.Context, teamID *uint, opt ListOptions) ([]*MDMConfigProfilePayload, *PaginationMetadata, error)
+	ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter MDMConfigProfileLabelFilter, opt ListOptions) ([]*MDMConfigProfilePayload, *PaginationMetadata, error)
 
 	// BatchSetMDMProfiles replaces the custom Windows/macOS/Android profiles for a specified
 	// team or for hosts with no team.
@@ -1440,8 +1454,10 @@ type Service interface {
 
 	// Script-based methods (at least for some platforms, MDM-based for others)
 	LockHost(ctx context.Context, hostID uint, viewPIN bool) (unlockPIN string, err error)
-	UnlockHost(ctx context.Context, hostID uint) (unlockPIN string, err error)
-	WipeHost(ctx context.Context, hostID uint, metadata *MDMWipeMetadata) error
+	UnlockHost(ctx context.Context, hostID uint) (*HostUnlockResult, error)
+	WipeHost(ctx context.Context, hostID uint) error
+	// ResetHost erases a Windows host but keeps its provisioning packages, so a host set up with one can re-enroll itself.
+	ResetHost(ctx context.Context, hostID uint) error
 
 	// ClearPasscode is a method that clears the passcode on a host, primarily mobile devices.
 	// Not script based, only MDM based.
@@ -1553,6 +1569,10 @@ type Service interface {
 
 	IsAllSetupExperienceSoftwareRequired(ctx context.Context, host *Host) (bool, error)
 
+	// WindowsZeroTouchSetupProfiles returns the status of the device profiles that Windows zero-touch setup waits for, for a host
+	// signed in within the last WindowsZeroTouchSetupWindow. Profiles that aren't queued yet are queued first.
+	WindowsZeroTouchSetupProfiles(ctx context.Context, host *Host) ([]*SetupExperienceConfigurationProfileResult, error)
+
 	///////////////////////////////////////////////////////////////////////////////
 	// Fleet-maintained apps
 
@@ -1617,6 +1637,30 @@ type Service interface {
 	// ConditionalAccessMicrosoftDelete deletes the integration and deprovisions the tenant on Entra.
 	ConditionalAccessMicrosoftDelete(ctx context.Context) error
 
+	// ConnectGoogleConditionalAccess verifies the key with Google, registers with
+	// fleetdm.com, and turns the integration on.
+	ConnectGoogleConditionalAccess(ctx context.Context, customerID, adminEmail string, serviceAccountKey json.RawMessage) error
+	// GetGoogleConditionalAccess returns the settings from the app config (nil when not
+	// configured) and the connection status. Both are nil on Fleet Free.
+	GetGoogleConditionalAccess(ctx context.Context) (*GoogleConditionalAccessIntegration, *ConditionalAccessGoogleStatus, error)
+	// UpdateGoogleConditionalAccess edits the configured integration. A nil customerID or
+	// adminEmail and an empty serviceAccountKey keep the stored value.
+	UpdateGoogleConditionalAccess(ctx context.Context, customerID, adminEmail *string, serviceAccountKey json.RawMessage) error
+	// DeleteGoogleConditionalAccess drops the fleetdm.com registration, turns the
+	// integration off and deletes the key. Nothing is unmarked in Google, and the device
+	// rows are kept for a re-add for the same customer.
+	DeleteGoogleConditionalAccess(ctx context.Context) error
+	// GetGoogleConditionalAccessDeviceStatus returns the Google sign-in URL of the
+	// authenticated host, counting an attempt when it hands out a sign-in.
+	GetGoogleConditionalAccessDeviceStatus(ctx context.Context, host *Host) (*GoogleConditionalAccessDeviceStatus, error)
+	// GoogleConditionalAccessSignInRequired reports whether the Self-service web clip of
+	// the authenticated host should ask the status route for a sign-in. It only reads,
+	// so it counts no attempt.
+	GoogleConditionalAccessSignInRequired(ctx context.Context, host *Host) (bool, error)
+	// RegisterGoogleConditionalAccessDevice stores and marks the DeviceUsers fleetdm.com
+	// looked up for an iOS or iPadOS host. secret is the bearer token fleetdm.com sent.
+	RegisterGoogleConditionalAccessDevice(ctx context.Context, secret string, reg GoogleConditionalAccessRegistration) (GoogleConditionalAccessRegisterResult, error)
+
 	// /////////////////////////////////////////////////////////////////////////////
 	// Okta conditional access
 
@@ -1647,8 +1691,9 @@ type Service interface {
 	UpdateCertificateAuthority(ctx context.Context, id uint, p CertificateAuthorityUpdatePayload) error
 	RequestCertificate(ctx context.Context, p RequestCertificatePayload) (*string, error)
 
-	// BatchApplyCertificateAuthorities applies the given certificate authorities spec
-	BatchApplyCertificateAuthorities(ctx context.Context, groupedCAs GroupedCertificateAuthorities, opts BatchApplyCertificateAuthoritiesOpts) error
+	// BatchApplyCertificateAuthorities applies the given certificate authorities spec and returns the CAs it changed, or
+	// would change in a dry run.
+	BatchApplyCertificateAuthorities(ctx context.Context, groupedCAs GroupedCertificateAuthorities, opts BatchApplyCertificateAuthoritiesOpts) (CertificateAuthorityChanges, error)
 	// GetGroupedCertificateAuthorities retrieves the grouped certificate authorities
 	GetGroupedCertificateAuthorities(ctx context.Context, includeSecrets bool) (*GroupedCertificateAuthorities, error)
 
@@ -1835,6 +1880,18 @@ func (s ConfigETagLabelScopes) Any() bool {
 	return s.Global || len(s.TeamIDs) > 0
 }
 
+// ConfigETagLookup is the result of ConfigETagStore.LookupETag.
+type ConfigETagLookup struct {
+	// LabelScopesCached is false when the label-scope state was not cached;
+	// every other field is then zero and the caller must use LabelScopes.
+	LabelScopesCached bool
+	LabelScopes       ConfigETagLabelScopes
+	// ETag and Valid are for the shared or per-host record, whichever
+	// LabelScopes selects for the host.
+	ETag  string
+	Valid bool
+}
+
 // ErrConfigETagGateLoading is returned by ConfigETagStore.LabelScopes when
 // another request on this Fleet instance is already loading the missing gate
 // state. It signals NORMAL contention, not a fault: callers must treat the
@@ -1890,10 +1947,9 @@ type ConfigETagStore interface {
 	// InvalidateHost atomically deletes the host's PER-HOST record and arms
 	// its 30-second publish quarantine (one Lua script — a pipeline is not
 	// atomic and would let a straddling build republish stale membership
-	// between the DEL and the quarantine SET). Called conservatively after
-	// every successful persistence of the host's label results — no value
-	// diff required — and from manual membership paths where the affected
-	// host IDs are known.
+	// between the DEL and the quarantine SET). Called after every
+	// persistence of the host's label results that changed its membership,
+	// and from manual membership paths where the affected host IDs are known.
 	InvalidateHost(ctx context.Context, hostID uint) error
 
 	// LabelScopes returns the cached set of scopes containing label-scoped
@@ -1908,6 +1964,10 @@ type ConfigETagStore interface {
 	// invalidation hooks, where the answer may have just changed in either
 	// direction.
 	ResetLabelScopes(ctx context.Context) error
+
+	// LookupETag reads the cached label-scope state and the host's current
+	// record for the mode it selects.
+	LookupETag(ctx context.Context, hostID uint, fleetID *uint, scope, platform string) (ConfigETagLookup, error)
 }
 
 const (

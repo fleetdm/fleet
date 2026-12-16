@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "17.12-1",
+      "version": "17.12-4",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE TRIM(name) = 'PostgreSQL 17' AND publisher = 'PostgreSQL Global Development Group';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE TRIM(name) = 'PostgreSQL 17' AND publisher = 'PostgreSQL Global Development Group' AND version_compare(version, '17.12-1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE TRIM(name) = 'PostgreSQL 17' AND publisher = 'PostgreSQL Global Development Group' AND version_compare(version, '17.12-4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'postgresql 17.exe');"
       },
-      "installer_url": "https://get.enterprisedb.com/postgresql/postgresql-17.12-1-windows-x64.exe",
+      "installer_url": "https://get.enterprisedb.com/postgresql/postgresql-17.12-4-windows-x64.exe",
       "install_script_ref": "7881712d",
       "uninstall_script_ref": "71eaa635",
-      "sha256": "23bc416a9fee380f0d9ba1969647e374b43c4f37ce8ae5762f2ea59350f49fbc",
+      "sha256": "26f260324a9e78330f8d7b2d5cac2e2aab32c6662cf38a9f11bb78f1e20315e2",
       "default_categories": [
         "Developer tools"
       ]

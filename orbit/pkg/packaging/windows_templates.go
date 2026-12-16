@@ -1,6 +1,10 @@
 package packaging
 
-import "text/template"
+import (
+	"text/template"
+
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
+)
 
 // Adapted from
 // https://github.com/josephspurrier/goversioninfo/blob/master/testdata/resource/goversioninfo.exe.manifest
@@ -34,7 +38,7 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
     Name="Fleet osquery"
     Language="1033"
     Version="{{.Version}}"
-    Manufacturer="Fleet Device Management (fleetdm.com)"
+    Manufacturer="` + constant.AgentPublisher + `"
     UpgradeCode="B681CB20-107E-428A-9B14-2D3C1AFED244" >
 
     <Package
@@ -113,6 +117,7 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
                   {{ if .UpdateURL }}<MultiStringValue>ORBIT_UPDATE_URL={{ .UpdateURL }}</MultiStringValue>{{ end }}
                   {{ if .UpdateTLSServerCertificate }}<MultiStringValue>ORBIT_UPDATE_TLS_CERTIFICATE=[ORBITROOT]update.pem</MultiStringValue>{{ end }}
                   {{ if .DisableUpdates }}<MultiStringValue>ORBIT_DISABLE_UPDATES=true</MultiStringValue>{{ end }}
+                  {{ if .DisableKeystore }}<MultiStringValue>ORBIT_DISABLE_KEYSTORE=true</MultiStringValue>{{ end }}
                   <MultiStringValue>ORBIT_UPDATE_INTERVAL={{ .OrbitUpdateInterval }}</MultiStringValue>
                   <MultiStringValue>ORBIT_FLEET_DESKTOP=[FLEET_DESKTOP]</MultiStringValue>
                   <MultiStringValue>ORBIT_DESKTOP_CHANNEL={{ .DesktopChannel }}</MultiStringValue>
@@ -126,6 +131,7 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
                   {{ if .OsqueryDB }}<MultiStringValue>ORBIT_OSQUERY_DB={{ .OsqueryDB }}</MultiStringValue>{{ end }}
                   {{ if .DisableSetupExperience }}<MultiStringValue>ORBIT_DISABLE_SETUP_EXPERIENCE=true</MultiStringValue>{{ end }}
                   <MultiStringValue>ORBIT_BYPASS_END_USER_AUTH=[BYPASS_END_USER_AUTH]</MultiStringValue>
+                  {{ if .WindowsZeroTouch }}<MultiStringValue>ORBIT_WINDOWS_ZERO_TOUCH=true</MultiStringValue>{{ end }}
                 </RegistryValue>
                 <!--
                   ##############################################################################################
@@ -160,6 +166,21 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
           </Directory>
         </Directory>
       </Directory>
+      {{ if .WindowsZeroTouch }}
+      <!--
+        Windows zero-touch: while this file exists, Windows setup doesn't open a command prompt for Shift+F10, which
+        would get around the sign-in screen. fleetd deletes it once setup is done; uninstalling removes it too.
+        -->
+      <Directory Id="WindowsFolder">
+        <Directory Id="WINDOWSSETUP" Name="Setup">
+          <Directory Id="WINDOWSSETUPSCRIPTS" Name="Scripts">
+            <Component Id="C_DISABLE_CMD_REQUEST" Guid="18468C1A-72BE-4123-8D09-600F7B64AFB7">
+              <File Id="DisableCMDRequestTag" Name="DisableCMDRequest.TAG" Source="zero-touch\DisableCMDRequest.TAG" KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      {{ end }}
     </Directory>
 
     <SetProperty Id="CA_UninstallOsquery"
@@ -235,6 +256,7 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
       <ComponentGroupRef Id="OrbitFiles" />
       <ComponentRef Id="C_ORBITBIN" />
       <ComponentRef Id="C_ORBITROOT" />
+      {{ if .WindowsZeroTouch }}<ComponentRef Id="C_DISABLE_CMD_REQUEST" />{{ end }}
     </Feature>
 
   </Product>
@@ -570,6 +592,7 @@ function Stop-Orbit {
   Get-Process -Name "orbit" -ErrorAction "SilentlyContinue" | Stop-Process -Force
   Get-Process -Name "osqueryd" -ErrorAction "SilentlyContinue" | Stop-Process -Force
   Get-Process -Name "fleet-desktop" -ErrorAction "SilentlyContinue" | Stop-Process -Force
+  Get-Process -Name "fleet-sign-in-view" -ErrorAction "SilentlyContinue" | Stop-Process -Force
   Start-Sleep -Milliseconds 1000
 }
 
@@ -581,6 +604,22 @@ function Update-OrbitSecret {
   {
     Write-Host "Updating secret"
     $targetSecretFile = $Env:Programfiles + "\\Orbit\\secret.txt"
+
+    # Same DACL a secret.txt bundled in the package gets (see wix/transform.go), set before writing. A new file is created
+    # with it. An existing one is opened exclusively, without truncating it, while its DACL is replaced, so the change
+    # covers every open of the file. If any step throws, the install fails and the file keeps its contents.
+    $secretFileSecurity = New-Object System.Security.AccessControl.FileSecurity
+    $secretFileSecurity.SetSecurityDescriptorSddlForm("D:PAI(A;;FA;;;SY)(A;;FA;;;BA)", [System.Security.AccessControl.AccessControlSections]::Access)
+    if (Test-Path -LiteralPath $targetSecretFile) {
+      $existingSecretFile = [System.IO.File]::Open($targetSecretFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
+      try {
+        [System.IO.File]::SetAccessControl($targetSecretFile, $secretFileSecurity)
+      } finally {
+        $existingSecretFile.Dispose()
+      }
+    } else {
+      [System.IO.File]::Create($targetSecretFile, 4096, [System.IO.FileOptions]::None, $secretFileSecurity).Dispose()
+    }
     Set-Content -NoNewline -Path $targetSecretFile -Value $updateSecret
 
     Start-Sleep -Milliseconds 1000
@@ -596,6 +635,28 @@ function Force-Remove-Orbit {
     #Stoping Orbit
     Stop-Orbit
 
+    #Unregister the zero-touch sign-in screen components: left registered without fleetd, they keep the sign-in screen locked
+    foreach ($key in @("Credential Providers", "Credential Provider Filters")) {
+      Remove-Item -LiteralPath ("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\" + $key + "\` + constant.WindowsCredentialProviderCLSID + `") -Recurse -Force -ErrorAction "SilentlyContinue"
+    }
+    Remove-Item -LiteralPath "HKLM:\SOFTWARE\Classes\CLSID\` + constant.WindowsCredentialProviderCLSID + `" -Recurse -Force -ErrorAction "SilentlyContinue"
+
+    #Remove the hidden account that shows the zero-touch sign-in page, if fleetd created it. Best effort: Get-LocalUser isn't
+    #on every supported Windows version, and the uninstall mustn't fail over it. An account that stays also stays hidden.
+    if (Get-Command Get-LocalUser -ErrorAction "SilentlyContinue") {
+      try {
+        $viewAccount = Get-LocalUser -Name '` + constant.WindowsSignInViewAccountName + `' -ErrorAction "SilentlyContinue"
+        if ($viewAccount -and $viewAccount.Description -ceq '` + constant.WindowsSignInViewAccountComment + `') {
+          Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '$($viewAccount.SID.Value)'" -ErrorAction "SilentlyContinue" | Remove-CimInstance -ErrorAction "SilentlyContinue"
+          Remove-LocalUser -SID $viewAccount.SID -ErrorAction "Stop"
+          Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name '` + constant.WindowsSignInViewAccountName + `' -ErrorAction "SilentlyContinue"
+        }
+      }
+      catch {
+        Write-Host "Couldn't remove the zero-touch sign-in account: $_"
+      }
+    }
+
     #Remove Service
     $service = Get-WmiObject -Class Win32_Service -Filter "Name='Fleet osquery'"
     if ($service) {
@@ -609,9 +670,9 @@ function Force-Remove-Orbit {
     #Remove HKLM registry entries
     Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" -Recurse  -ErrorAction "SilentlyContinue" |  Where-Object {($_.ValueCount -gt 0)} | ForEach-Object {
 
-      # Filter for osquery entries
+      # fleetd's entry, also after fleetd renames it "Fleet" (other apps use that name, hence the publisher)
       $entryPath = $_.PSPath
-      $properties = try { Get-ItemProperty -LiteralPath $entryPath -ErrorAction "SilentlyContinue" | Where-Object {($_.DisplayName -eq "Fleet osquery")} } catch { Write-Host "Skipping invalid registry entry at ${entryPath}: $_"; $null }
+      $properties = try { Get-ItemProperty -LiteralPath $entryPath -ErrorAction "SilentlyContinue" | Where-Object {($_.DisplayName -eq "Fleet osquery") -or (($_.DisplayName -eq "Fleet") -and ($_.Publisher -eq "` + constant.AgentPublisher + `"))} } catch { Write-Host "Skipping invalid registry entry at ${entryPath}: $_"; $null }
       if ($properties) {
 
         #Remove Registry Entries

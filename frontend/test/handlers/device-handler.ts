@@ -11,6 +11,7 @@ import createMockLicense from "__mocks__/licenseMock";
 import createMockMacAdmins from "__mocks__/macAdminsMock";
 import { IDUPDetails } from "interfaces/host";
 import {
+  IGetDeviceGoogleConditionalAccessResponse,
   IGetDeviceSoftwareResponse,
   IGetSetupExperienceStatusesResponse,
 } from "services/entities/device_user";
@@ -28,6 +29,7 @@ export const createDefaultDeviceResponse = (): IDUPDetails => ({
     mdm: {
       enabled_and_configured: false,
       macos_require_all_software: false,
+      windows_require_all_software: false,
       only_allow_apple_business_enrollment: false,
     },
     features: {
@@ -144,3 +146,12 @@ export const getDeviceVppCommandResultHandler = http.get(
     });
   }
 );
+
+export const googleConditionalAccessHandler = (
+  overrides?: Partial<IGetDeviceGoogleConditionalAccessResponse>
+) =>
+  http.post(baseUrl("/device/:token/conditional_access/google"), () =>
+    HttpResponse.json<IGetDeviceGoogleConditionalAccessResponse>({
+      ...overrides,
+    })
+  );

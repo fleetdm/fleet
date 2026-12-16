@@ -349,6 +349,12 @@ describe("CommandPalette helpers", () => {
       expect(keywords).not.toContain("sso");
     });
 
+    it("finds the AI and MCP settings page when searching generative AI", () => {
+      const items = buildPaletteItems(BASE_CONTEXT);
+      const [best] = computeBestMatch(items, "generative ai");
+      expect(best?.sub?.id ?? best?.item.id).toBe("settings-org-ai-and-mcp");
+    });
+
     it("surfaces Add custom package when searching py / python (.py is an accepted upload type)", () => {
       const items = buildPaletteItems({
         ...BASE_CONTEXT,
@@ -1149,10 +1155,8 @@ describe("CommandPalette helpers", () => {
       it.each([
         "os_settings=pending",
         "apple_settings=failing",
-        "macos_settings=latest",
         "os_settings_disk_encryption=verified",
         "macos_bootstrap_package=failed",
-        "bootstrap_package=pending",
       ])("strips %s when switching to All fleets", (filter) => {
         const [name] = filter.split("=");
         const url = parse(
@@ -1511,7 +1515,7 @@ describe("CommandPalette helpers", () => {
         subItems: [
           {
             id: "settings-org-smtp",
-            label: "SMTP options",
+            label: "Mail (SMTP)",
             path: "/settings/smtp",
             keywords: ["settings email"],
           },

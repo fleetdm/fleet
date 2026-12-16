@@ -9,24 +9,26 @@ import {
   type EnvVar,
   type GitopsDirScan,
   type NgrokYamlInfo,
-  type ServerPorts,
   type ServerProfile,
   type Settings,
   type ThemePreference,
 } from "../../lib/ipc";
 import {
   activeServer,
-  APNS_PUSH_URL_ENV,
-  apnsMockEnvConflict,
-  apnsMockUrl,
+  applyPortMoves,
   canAddServer,
   MAX_SERVERS,
+  PORT_FIELDS,
+  portConflictFixes,
   serverColorVar,
   updateActiveServer,
   updateServer,
 } from "../../lib/servers";
 import { staleNgrokTunnels } from "../../lib/orchestration";
 import { noAutocorrect } from "../../lib/noAutocorrect";
+import { useSlotUsage } from "../../lib/useSlotUsage";
+import { SlotReservedNote } from "../SlotBadges";
+import { WarningBanner } from "../WarningBanner";
 
 export type SettingsSection =
   | "servers"
@@ -468,15 +470,6 @@ function pathBasename(p: string): string {
   return i < 0 ? t : t.slice(i + 1);
 }
 
-const PORT_FIELDS: { key: keyof ServerPorts; label: string }[] = [
-  { key: "server", label: "fleet serve" },
-  { key: "mysql", label: "MySQL" },
-  { key: "redis", label: "Redis" },
-  { key: "s3", label: "S3" },
-  { key: "s3_console", label: "S3 console" },
-  { key: "apns_mock", label: "Mock APNs" },
-];
-
 const COLOR_KEYS = ["green", "purple", "blue"];
 
 /// Finds host ports used by more than one server. Each entry is "two servers
@@ -547,7 +540,12 @@ function ServersSection({
     commit({ ...settings, servers, active_server_id });
   }
 
+  const slotUsage = useSlotUsage();
   const conflicts = portConflicts(settings.servers);
+  const reserved = new Set(Object.keys(slotUsage).filter((id) => slotUsage[id]?.reserved_by));
+  const fixes = portConflictFixes(settings.servers, reserved);
+  const describeMove = (m: (typeof fixes)[number]) =>
+    `${settings.servers.find((s) => s.id === m.serverId)?.name} ${PORT_FIELDS.find((f) => f.key === m.field)?.label} → ${m.to}`;
   const primaryRepo = settings.servers[0]?.worktree_path ?? null;
 
   return (
@@ -563,19 +561,17 @@ function ServersSection({
       </div>
 
       {conflicts.size > 0 && (
-        <div
-          style={{
-            background: "var(--tint-warning-soft)",
-            border: "1px solid var(--ui-warning)",
-            borderRadius: "var(--radius-md)",
-            padding: "8px 12px",
-            fontSize: "var(--fs-xx-small)",
-            color: "var(--ui-on-warning)",
+        <WarningBanner
+          action={{
+            label: fixes.length === 1 ? `Use ${fixes[0].to}` : "Use suggested ports",
+            disabled: fixes.length === 0,
+            onClick: () => commit(applyPortMoves(settings, fixes)),
           }}
         >
           ⚠ Port conflict: {Array.from(conflicts.entries()).map(([port, who]) => `${port} (${who.join(" + ")})`).join("; ")}.
           Give each server a distinct port or the second stack will fail to bind.
-        </div>
+          {fixes.length > 0 && <> Suggested: {fixes.map(describeMove).join(", ")}.</>}
+        </WarningBanner>
       )}
 
       {settings.servers.map((s, i) => (
@@ -646,10 +642,35 @@ function ServerCard({
   onRemove: () => void;
   setError: (e: string | null) => void;
 }) {
+  const slotUsage = useSlotUsage();
   const accent = serverColorVar(server.color);
   const [ref, setRef] = useState("");
   const [creating, setCreating] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmRelease, setConfirmRelease] = useState(false);
+  const [releasing, setReleasing] = useState(false);
+  const usage = slotUsage[server.id];
+  // A save keeps a reserved slot's worktree, ports and presence, so edits here
+  // would be reverted (and Create worktree would leave a stray checkout).
+  const locked = usage?.reserved_by ? "Reserved by an agent. Release the reservation first." : undefined;
+  // A button disabled while armed may never blur, so disarm both on any change.
+  const jobAction = usage?.job?.action;
+  useEffect(() => {
+    setConfirmRemove(false);
+    setConfirmRelease(false);
+  }, [locked, jobAction, usage?.reserved_by]);
+
+  async function release() {
+    setReleasing(true);
+    setError(null);
+    try {
+      await api.releaseSlot(server.id);
+    } catch (e) {
+      setError(String(e));
+    }
+    setReleasing(false);
+    setConfirmRelease(false);
+  }
 
   async function pickExisting() {
     const result = await api.pickFolder();
@@ -754,7 +775,8 @@ function ServerCard({
               onRemove();
             }}
             onBlur={() => setConfirmRemove(false)}
-            title="Remove this server profile (leaves the worktree on disk)"
+            disabled={!!locked}
+            title={locked ?? "Remove this server profile (leaves the worktree on disk)"}
             style={{ padding: "3px 10px", fontSize: "var(--fs-xx-small)" }}
           >
             {confirmRemove ? "Confirm" : "Remove"}
@@ -786,8 +808,32 @@ function ServerCard({
           >
             {server.worktree_path ?? "not set"}
           </div>
-          <button onClick={pickExisting}>📁 Pick existing</button>
+          <button onClick={pickExisting} disabled={!!locked} title={locked}>
+            📁 Pick existing
+          </button>
         </div>
+        <SlotReservedNote usage={usage}>
+          <button
+            className={confirmRelease ? "danger" : undefined}
+            disabled={releasing || !!usage?.job}
+            onClick={() => {
+              if (!confirmRelease) {
+                setConfirmRelease(true);
+                return;
+              }
+              void release();
+            }}
+            onBlur={() => setConfirmRelease(false)}
+            title={
+              usage?.job
+                ? `Wait for the agent's ${usage.job.action} to finish`
+                : "Drop the agent's reservation. The worktree, containers and data stay as they are."
+            }
+            style={{ padding: "3px 10px", fontSize: "var(--fs-xx-small)", flexShrink: 0 }}
+          >
+            {releasing ? "releasing…" : confirmRelease ? "Confirm release" : "Release"}
+          </button>
+        </SlotReservedNote>
 
         {index > 0 && (
           <div
@@ -805,15 +851,17 @@ function ServerCard({
               {...noAutocorrect}
               className="mono"
               style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-xx-small)" }}
-              disabled={!primaryRepo}
+              disabled={!primaryRepo || !!locked}
+              title={locked}
             />
             <button
               onClick={createWorktree}
-              disabled={!primaryRepo || !ref.trim() || creating}
+              disabled={!primaryRepo || !ref.trim() || creating || !!locked}
               title={
-                primaryRepo
+                locked ??
+                (primaryRepo
                   ? `git worktree add ${pathBasename(primaryRepo)}-${server.id} ${ref || "<ref>"}`
-                  : "Configure server 1's clone first"
+                  : "Configure server 1's clone first")
               }
               style={{ padding: "4px 12px", fontSize: "var(--fs-xx-small)" }}
             >
@@ -841,6 +889,7 @@ function ServerCard({
               key={f.key}
               label={f.label}
               value={server.ports[f.key]}
+              disabledReason={locked}
               onCommit={(n) =>
                 onUpdate((s) => ({ ...s, ports: { ...s.ports, [f.key]: n } }))
               }
@@ -890,16 +939,18 @@ function ColorPicker({
 function PortField({
   label,
   value,
+  disabledReason,
   onCommit,
 }: {
   label: string;
   value: number;
+  disabledReason?: string;
   onCommit: (n: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
   useEffect(() => {
     setDraft(String(value));
-  }, [value]);
+  }, [value, disabledReason]);
   function commit() {
     const n = Number(draft);
     if (!Number.isInteger(n) || n < 1 || n > 65535) {
@@ -923,6 +974,8 @@ function PortField({
         onKeyDown={(e) => {
           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
         }}
+        disabled={!!disabledReason}
+        title={disabledReason}
         className="mono"
         style={{ width: 86, fontSize: "var(--fs-xx-small)" }}
       />
@@ -1232,19 +1285,6 @@ function FleetServerSection({
     await save({ config_path: null });
   }
 
-  async function setMockApns(on: boolean) {
-    setBusy(true);
-    setError(null);
-    try {
-      const next = updateActiveServer(settings, (s) => ({ ...s, mock_apns: on }));
-      await api.saveSettings(next);
-      onChange(next);
-    } catch (e) {
-      setError(String(e));
-    }
-    setBusy(false);
-  }
-  const apnsConflict = server.mock_apns ? apnsMockEnvConflict(server) : null;
 
   // Env-var rows. Tracked as local state so a draft row with an empty
   // key isn't persisted until the user types a key. Persisting onChange
@@ -1330,17 +1370,6 @@ function FleetServerSection({
             checked={cfg.logging_debug}
             onChange={(v) => save({ logging_debug: v })}
           />
-          <CheckboxRow
-            label="Mock APNs"
-            description={`Runs a mock Apple push server (cmd/apple-apns-mock) on ${apnsMockUrl(server)} with this server's stack and sets ${APNS_PUSH_URL_ENV} to it, so osquery-perf's simulated macOS, iOS and iPadOS hosts can enroll in MDM. Real Apple devices enrolled in this server get no pushes while it's on. fleet serve picks it up on its next start; the Server tab offers a restart if it's already running.`}
-            checked={server.mock_apns}
-            onChange={setMockApns}
-          />
-          {apnsConflict && (
-            <div style={{ color: "var(--ui-warning)", fontSize: "var(--fs-xxx-small)" }}>
-              {apnsConflict}
-            </div>
-          )}
         </div>
 
         {error && (

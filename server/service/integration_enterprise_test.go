@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,7 +29,9 @@ import (
 	"github.com/fleetdm/fleet/v4/server/live_query/live_query_mock"
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	fleetmock "github.com/fleetdm/fleet/v4/server/mock"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/pubsub"
+	"github.com/fleetdm/fleet/v4/server/service/conditional_access_google"
 	"github.com/fleetdm/fleet/v4/server/service/conditional_access_microsoft_proxy"
 	"github.com/fleetdm/fleet/v4/server/service/redis_install_attempts"
 	"github.com/fleetdm/fleet/v4/server/service/redis_lock"
@@ -119,6 +125,7 @@ func (s *integrationEnterpriseTestSuite) SetupSuite() {
 		},
 		Pool:                  s.redisPool,
 		InstallAttemptCounter: s.attemptCounter,
+		AIProviderClient:      s.aiProviderClientFactory(),
 		Rs:                    pubsub.NewInmemQueryResults(),
 		Lq:                    s.lq,
 		Logger:                slog.New(slog.NewTextHandler(os.Stdout, nil)),
@@ -143,8 +150,12 @@ func (s *integrationEnterpriseTestSuite) SetupSuite() {
 		SoftwareInstallStore:            softwareInstallStore,
 		SoftwareTitleIconStore:          softwareTitleIconStore,
 		ConditionalAccessMicrosoftProxy: mockedConditionalAccessMicrosoftProxyInstance,
-		DBConns:                         s.dbConns,
-		FleetConfig:                     &fleetCfg,
+		ConditionalAccessGoogleClient: &GoogleConditionalAccessClient{
+			Relay:         mockedGoogleConditionalAccessClientInstance,
+			CloudIdentity: mockedGoogleConditionalAccessClientInstance.cloudIdentity,
+		},
+		DBConns:     s.dbConns,
+		FleetConfig: &fleetCfg,
 	}
 	if os.Getenv("FLEET_INTEGRATION_TESTS_DISABLE_LOG") != "" {
 		config.Logger = slog.New(slog.DiscardHandler)
@@ -170,11 +181,9 @@ func (s *integrationEnterpriseTestSuite) TearDownTest() {
 }
 
 // defaultExpectedWindowsSettings returns the WindowsSettings shape produced by a team config
-// save/load round trip with nothing configured: an empty custom settings slice.
+// save/load round trip with nothing configured.
 func defaultExpectedWindowsSettings() fleet.WindowsSettings {
-	return fleet.WindowsSettings{
-		CustomSettings: optjson.Slice[fleet.MDMProfileSpec]{Set: true, Value: []fleet.MDMProfileSpec{}},
-	}
+	return fleet.WindowsSettings{}
 }
 
 func createHostAndDeviceToken(t *testing.T, ds *mysql.Datastore, token string) *fleet.Host {
@@ -197,18 +206,20 @@ func createHostAndDeviceToken(t *testing.T, ds *mysql.Datastore, token string) *
 	return host
 }
 
+// updateDeviceTokenForHost replaces the host's token in place, without keeping the old one as the
+// previous token the way SetOrUpdateDeviceAuthToken does.
 func updateDeviceTokenForHost(t *testing.T, ds *mysql.Datastore, hostID uint, token string) {
+	encrypted, err := fleetcrypto.Encrypt([]byte(token), config.TestConfig().Server.PrivateKey)
+	require.NoError(t, err)
 	mysqltest.ExecAdhocSQL(t, ds, func(db sqlx.ExtContext) error {
-		_, err := db.ExecContext(context.Background(), `UPDATE host_device_auth SET token = ? WHERE host_id = ?`, token, hostID)
+		_, err := db.ExecContext(context.Background(), `UPDATE host_device_auth SET token_hash = ?, token_encrypted = ? WHERE host_id = ?`,
+			fleetcrypto.HashToken(token), encrypted, hostID)
 		return err
 	})
 }
 
 func createDeviceTokenForHost(t *testing.T, ds *mysql.Datastore, hostID uint, token string) {
-	mysqltest.ExecAdhocSQL(t, ds, func(db sqlx.ExtContext) error {
-		_, err := db.ExecContext(context.Background(), `INSERT INTO host_device_auth (host_id, token) VALUES (?, ?)`, hostID, token)
-		return err
-	})
+	require.NoError(t, ds.SetOrUpdateDeviceAuthToken(t.Context(), hostID, token))
 }
 
 // generates the body and headers part of a multipart request ready to be
@@ -537,6 +548,329 @@ func (m *mockedConditionalAccessMicrosoftProxy) GetMessageStatus(
 }
 
 var mockedConditionalAccessMicrosoftProxyInstance = &mockedConditionalAccessMicrosoftProxy{}
+
+// mockedGoogleConditionalAccessClient stands in for fleetdm.com and Google and records
+// the calls the service makes.
+type mockedGoogleConditionalAccessClient struct {
+	mu              sync.Mutex
+	registers       []string // customer ID of each StartConnection
+	finishes        []string // customer ID of each FinishConnection
+	statusChecks    []string // secret of each ConnectionStatus
+	deregisters     []string
+	relayOrigins    []string // server URL passed to each StartConnection and Deregister
+	checkDelegation []string // "adminEmail/customerID" per call
+	readOnlyChecks  []string // "adminEmail/customerID" per read-only delegation check
+	checkKeys       [][]byte // service account key used by each delegation check
+	unmanaged       []string
+	registerErr     error  // fails StartConnection
+	registerSecret  string // secret returned by StartConnection; "secret-<customer ID>" when empty
+	finishErr       error
+	// connectionStatus is what ConnectionStatus answers; empty is fleetdm.com not knowing
+	// the secret.
+	connectionStatus conditional_access_google.ConnectionState
+	statusErr        error
+	deregisterErr    error
+	deregSecrets     []string // secret passed to each Deregister
+	checkErr         error
+	readOnlyCheckErr error
+	dev              googleDeviceMock
+	// real, when set, takes every call instead, so a test can run the real clients.
+	real *GoogleConditionalAccessClient
+}
+
+// passThrough sends every call to real until the test ends.
+func (m *mockedGoogleConditionalAccessClient) passThrough(t *testing.T, rc *GoogleConditionalAccessClient) {
+	m.mu.Lock()
+	m.real = rc
+	m.mu.Unlock()
+	t.Cleanup(func() {
+		m.mu.Lock()
+		m.real = nil
+		m.mu.Unlock()
+	})
+}
+
+func (m *mockedGoogleConditionalAccessClient) realClient() *GoogleConditionalAccessClient {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.real
+}
+
+// googleDeviceMock is the device side of the mock: the DeviceUsers in Google.
+type googleDeviceMock struct {
+	managed    []string         // "name hostUUID" per successful SetManaged
+	markErrs   map[string]error // by DeviceUser name
+	unmarkErrs map[string]error // by DeviceUser name
+	// onUnmark runs inside each successful UNMANAGED write, under the mock's lock.
+	onUnmark    func(name string)
+	deviceUsers map[string][]string // DeviceUser names by device ID
+	goneDevices map[string]bool     // by device ID
+	leftDevices map[string]bool     // by device ID, no longer in the customer's Workspace
+	googleCalls int
+	listErr     error
+	signInErr   error
+	// androidRecords holds the Google device IDs of the records whose deviceId is the
+	// Android Management API device ID.
+	androidRecords map[string][]string
+	finds          []string // Android Management API device ID of each device search
+}
+
+// googleResourceError is Google's 404 on a device or DeviceUser it no longer has, or its
+// 403 on one that left the customer's Workspace.
+type googleResourceError struct{ status int }
+
+func (e googleResourceError) Error() string {
+	if e.status == http.StatusNotFound {
+		return "Requested entity was not found."
+	}
+	return "The caller does not have permission"
+}
+func (e googleResourceError) IsNotFound() bool { return e.status == http.StatusNotFound }
+func (googleResourceError) IsStale() bool      { return true }
+
+func (m *mockedGoogleConditionalAccessClient) SignInURL(customerID, hostUUID, token string) (string, error) {
+	if err := m.devCalls().signInErr; err != nil {
+		return "", err
+	}
+	if rc := m.realClient(); rc != nil {
+		return rc.Relay.SignInURL(customerID, hostUUID, token)
+	}
+	return conditional_access_google.NewRelay("https://fleetdm.example.com").SignInURL(customerID, hostUUID, token)
+}
+
+// googleAuthError is Google refusing the delegated token.
+type googleAuthError struct{}
+
+func (googleAuthError) Error() string     { return "unauthorized_client: Client is unauthorized" }
+func (googleAuthError) IsAuthError() bool { return true }
+
+// googleUnavailableError is Google failing on its side, such as a 503 or a 429.
+type googleUnavailableError struct{}
+
+func (googleUnavailableError) Error() string       { return "Google returned HTTP 503" }
+func (googleUnavailableError) IsUnavailable() bool { return true }
+
+func (m *mockedGoogleConditionalAccessClient) StartConnection(ctx context.Context, serverURL, customerID string) (*conditional_access_google.Connection, error) {
+	if rc := m.realClient(); rc != nil {
+		return rc.Relay.StartConnection(ctx, serverURL, customerID)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.registers = append(m.registers, customerID)
+	m.relayOrigins = append(m.relayOrigins, serverURL)
+	if m.registerErr != nil {
+		return nil, m.registerErr
+	}
+	secret := m.registerSecret
+	if secret == "" {
+		secret = "secret-" + customerID
+	}
+	return &conditional_access_google.Connection{FleetServerSecret: secret, Nonce: "nonce-" + secret}, nil
+}
+
+// FinishConnection refuses a proof that isn't for the read-only scope and the
+// connection's nonce, as fleetdm.com does.
+func (m *mockedGoogleConditionalAccessClient) FinishConnection(ctx context.Context, serverURL, customerID, secret, assertion string) error {
+	if rc := m.realClient(); rc != nil {
+		return rc.Relay.FinishConnection(ctx, serverURL, customerID, secret, assertion)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.finishes = append(m.finishes, customerID)
+	if m.finishErr != nil {
+		return m.finishErr
+	}
+	var claims struct {
+		Scope string `json:"scope"`
+		Jti   string `json:"jti"`
+	}
+	if parts := strings.Split(assertion, "."); len(parts) == 3 {
+		if b, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
+			_ = json.Unmarshal(b, &claims)
+		}
+	}
+	if claims.Jti != "nonce-"+secret || claims.Scope != conditional_access_google.DevicesReadOnlyScope {
+		return &conditional_access_google.RelayStatusError{Code: http.StatusBadRequest, ErrorCode: conditional_access_google.RelayErrorProofInvalid}
+	}
+	return nil
+}
+
+func (m *mockedGoogleConditionalAccessClient) ConnectionStatus(ctx context.Context, serverURL, secret string) (conditional_access_google.ConnectionState, error) {
+	if rc := m.realClient(); rc != nil {
+		return rc.Relay.ConnectionStatus(ctx, serverURL, secret)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.statusChecks = append(m.statusChecks, secret)
+	if m.statusErr != nil {
+		return "", m.statusErr
+	}
+	if m.connectionStatus == "" {
+		return "", &notFoundError{}
+	}
+	return m.connectionStatus, nil
+}
+
+func (m *mockedGoogleConditionalAccessClient) Deregister(ctx context.Context, serverURL, customerID, secret string) error {
+	if rc := m.realClient(); rc != nil {
+		return rc.Relay.Deregister(ctx, serverURL, customerID, secret)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.deregisters = append(m.deregisters, customerID)
+	m.deregSecrets = append(m.deregSecrets, secret)
+	m.relayOrigins = append(m.relayOrigins, serverURL)
+	return m.deregisterErr
+}
+
+// cloudIdentity is the mock's CloudIdentityFactory: each client records its calls with
+// the credentials it was built for.
+func (m *mockedGoogleConditionalAccessClient) cloudIdentity(ctx context.Context, creds conditional_access_google.Credentials) (conditional_access_google.CloudIdentity, error) {
+	if rc := m.realClient(); rc != nil {
+		return rc.CloudIdentity(ctx, creds)
+	}
+	return &mockedGoogleCloudIdentity{m: m, creds: creds}, nil
+}
+
+type mockedGoogleCloudIdentity struct {
+	m     *mockedGoogleConditionalAccessClient
+	creds conditional_access_google.Credentials
+}
+
+func (c *mockedGoogleCloudIdentity) CheckDelegation(_ context.Context) error {
+	c.m.mu.Lock()
+	defer c.m.mu.Unlock()
+	if c.creds.ReadOnly {
+		c.m.readOnlyChecks = append(c.m.readOnlyChecks, c.creds.AdminEmail+"/"+c.creds.CustomerID)
+		return c.m.readOnlyCheckErr
+	}
+	c.m.checkDelegation = append(c.m.checkDelegation, c.creds.AdminEmail+"/"+c.creds.CustomerID)
+	c.m.checkKeys = append(c.m.checkKeys, c.creds.ServiceAccountKey)
+	return c.m.checkErr
+}
+
+func (c *mockedGoogleCloudIdentity) SetClientState(_ context.Context, name string, state fleet.GoogleConditionalAccessClientState) error {
+	c.m.mu.Lock()
+	defer c.m.mu.Unlock()
+	c.m.dev.googleCalls++
+	if state.Managed != nil && !*state.Managed {
+		if err := c.m.dev.unmarkErrs[name]; err != nil {
+			return err
+		}
+		c.m.unmanaged = append(c.m.unmanaged, name)
+		if c.m.dev.onUnmark != nil {
+			c.m.dev.onUnmark(name)
+		}
+		return nil
+	}
+	if err := c.m.dev.markErrs[name]; err != nil {
+		return err
+	}
+	customID := ""
+	if state.CustomID != nil {
+		customID = *state.CustomID
+	}
+	c.m.dev.managed = append(c.m.dev.managed, name+" "+customID)
+	return nil
+}
+
+func (c *mockedGoogleCloudIdentity) FindDeviceIDs(_ context.Context, androidDeviceID string) ([]string, error) {
+	c.m.mu.Lock()
+	defer c.m.mu.Unlock()
+	c.m.dev.googleCalls++
+	c.m.dev.finds = append(c.m.dev.finds, androidDeviceID)
+	if c.m.dev.listErr != nil {
+		return nil, c.m.dev.listErr
+	}
+	return slices.Clone(c.m.dev.androidRecords[androidDeviceID]), nil
+}
+
+func (c *mockedGoogleCloudIdentity) ListDeviceUserNames(_ context.Context, deviceID string) ([]string, error) {
+	c.m.mu.Lock()
+	defer c.m.mu.Unlock()
+	c.m.dev.googleCalls++
+	if c.m.dev.listErr != nil {
+		return nil, c.m.dev.listErr
+	}
+	if c.m.dev.goneDevices[deviceID] {
+		return nil, googleResourceError{status: http.StatusNotFound}
+	}
+	return slices.Clone(c.m.dev.deviceUsers[deviceID]), nil
+}
+
+func (c *mockedGoogleCloudIdentity) DeviceExists(_ context.Context, deviceID string) (bool, error) {
+	c.m.mu.Lock()
+	defer c.m.mu.Unlock()
+	c.m.dev.googleCalls++
+	if c.m.dev.leftDevices[deviceID] {
+		return false, googleResourceError{status: http.StatusForbidden}
+	}
+	return !c.m.dev.goneDevices[deviceID], nil
+}
+
+// devCalls returns the device side's recorded calls.
+func (m *mockedGoogleConditionalAccessClient) devCalls() googleDeviceMock {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.dev
+	d.managed = slices.Clone(d.managed)
+	d.finds = slices.Clone(d.finds)
+	return d
+}
+
+// setDev changes the device side of the mock under its lock.
+func (m *mockedGoogleConditionalAccessClient) setDev(fn func(d *googleDeviceMock)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	fn(&m.dev)
+}
+
+// delegationCheckKeys returns the service account key each delegation check used.
+func (m *mockedGoogleConditionalAccessClient) delegationCheckKeys() [][]byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.checkKeys)
+}
+
+// deregisterSecrets returns the secret passed to each Deregister.
+func (m *mockedGoogleConditionalAccessClient) deregisterSecrets() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.deregSecrets)
+}
+
+// serverURLs returns the server URL passed to each relay call.
+func (m *mockedGoogleConditionalAccessClient) serverURLs() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.relayOrigins)
+}
+
+func (m *mockedGoogleConditionalAccessClient) reset() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.registers, m.deregisters, m.deregSecrets, m.relayOrigins, m.checkDelegation, m.unmanaged = nil, nil, nil, nil, nil, nil
+	m.finishes, m.statusChecks, m.readOnlyChecks, m.checkKeys = nil, nil, nil, nil
+	m.registerErr, m.finishErr, m.statusErr, m.deregisterErr, m.checkErr, m.readOnlyCheckErr = nil, nil, nil, nil, nil, nil
+	m.registerSecret, m.connectionStatus = "", ""
+	m.dev = googleDeviceMock{}
+}
+
+// connectCalls returns the customer ID of each finish, the secret of each status check,
+// and each read-only delegation check.
+func (m *mockedGoogleConditionalAccessClient) connectCalls() (finishes, statusChecks, readOnlyChecks []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.finishes), slices.Clone(m.statusChecks), slices.Clone(m.readOnlyChecks)
+}
+
+func (m *mockedGoogleConditionalAccessClient) calls() (checks, registers, deregisters, unmanaged []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.checkDelegation), slices.Clone(m.registers), slices.Clone(m.deregisters), slices.Clone(m.unmanaged)
+}
+
+var mockedGoogleConditionalAccessClientInstance = &mockedGoogleConditionalAccessClient{}
 
 func genDistributedReqWithLabelResults(host *fleet.Host, labelResults map[uint]*bool) submitDistributedQueryResultsRequestShim {
 	var (

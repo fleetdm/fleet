@@ -4,18 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
-	"github.com/fleetdm/fleet/v4/server/contexts/logging"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
-	platform_logging "github.com/fleetdm/fleet/v4/server/platform/logging"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 )
 
@@ -217,15 +214,33 @@ func hostListOptionsFromRequest(r *http.Request) (fleet.HostListOptions, error) 
 		hopt.SoftwareTitleIDFilter = &sid
 	}
 
-	softwareInstallerID := r.URL.Query().Get("software_installer_id")
+	q := r.URL.Query()
+	softwareInstallerID := q.Get("software_installer_id")
+	softwarePackageID := q.Get("software_package_id")
+	// Both keys present is a conflict even when one value is empty, so an
+	// explicit `software_installer_id=X&software_package_id=` still returns
+	// 400 instead of silently falling through to the legacy path.
+	if q.Has("software_installer_id") && q.Has("software_package_id") {
+		return hopt, ctxerr.Wrap(r.Context(), badRequest(
+			"Conflicting parameters: cannot specify both `software_installer_id` (deprecated) and `software_package_id` in the same request"))
+	}
 	if softwareInstallerID != "" {
-		id, err := strconv.ParseUint(softwareInstallerID, 10, 32)
+		logDeprecatedQueryParam(r.Context(), "software_installer_id", "software_package_id")
+	}
+	rawPackageID := softwarePackageID
+	paramName := "software_package_id"
+	if rawPackageID == "" && softwareInstallerID != "" {
+		rawPackageID = softwareInstallerID
+		paramName = "software_installer_id"
+	}
+	if rawPackageID != "" {
+		id, err := strconv.ParseUint(rawPackageID, 10, 32)
 		if err != nil {
-			return hopt, ctxerr.Wrap(r.Context(), badRequest(fmt.Sprintf("Invalid software_installer_id: %s", softwareInstallerID)))
+			return hopt, ctxerr.Wrap(r.Context(), badRequest(fmt.Sprintf("Invalid %s: %s", paramName, rawPackageID)))
 		}
 		if hopt.SoftwareTitleIDFilter == nil {
 			return hopt, ctxerr.Wrap(r.Context(), badRequest(
-				"Missing software_title_id (it must be present when software_installer_id is specified)"))
+				fmt.Sprintf("Missing software_title_id (it must be present when %s is specified)", paramName)))
 		}
 		sid := uint(id)
 		hopt.SoftwareInstallerIDFilter = &sid
@@ -433,10 +448,12 @@ func hostListOptionsFromRequest(r *http.Request) (fleet.HostListOptions, error) 
 		hopt.ConnectedToFleetFilter = ptr.Bool(true)
 	}
 
-	macOSSettingsStatus, err := handleDeprecatedParams(r, "macos_settings", "apple_settings")
-	if err != nil {
-		return hopt, err
+	if r.URL.Query().Has("macos_settings") {
+		if removedEntry, ok := removednames.Find(removednames.KindQueryParam, "macos_settings", ""); ok {
+			return hopt, ctxerr.Wrap(r.Context(), fleet.NewInvalidArgumentError("macos_settings", removedEntry.Message()))
+		}
 	}
+	macOSSettingsStatus := r.URL.Query().Get("apple_settings")
 	switch fleet.OSSettingsStatus(macOSSettingsStatus) {
 	case fleet.OSSettingsFailed, fleet.OSSettingsPending, fleet.OSSettingsVerifying, fleet.OSSettingsVerified:
 		hopt.MacOSSettingsFilter = fleet.OSSettingsStatus(macOSSettingsStatus)
@@ -498,10 +515,12 @@ func hostListOptionsFromRequest(r *http.Request) (fleet.HostListOptions, error) 
 		)
 	}
 
-	mdmBootstrapPackageStatus, err := handleDeprecatedParams(r, "bootstrap_package", "macos_bootstrap_package")
-	if err != nil {
-		return hopt, err
+	if r.URL.Query().Has("bootstrap_package") {
+		if removedEntry, ok := removednames.Find(removednames.KindQueryParam, "bootstrap_package", ""); ok {
+			return hopt, ctxerr.Wrap(r.Context(), fleet.NewInvalidArgumentError("bootstrap_package", removedEntry.Message()))
+		}
 	}
+	mdmBootstrapPackageStatus := r.URL.Query().Get("macos_bootstrap_package")
 	switch fleet.MDMBootstrapPackageStatus(mdmBootstrapPackageStatus) {
 	case fleet.MDMBootstrapPackageFailed, fleet.MDMBootstrapPackagePending, fleet.MDMBootstrapPackageInstalled:
 		bpf := fleet.MDMBootstrapPackageStatus(mdmBootstrapPackageStatus)
@@ -752,33 +771,4 @@ func userListOptionsFromRequest(r *http.Request) (fleet.UserListOptions, error) 
 	}
 
 	return userOpts, nil
-}
-
-type getGenericSpecRequest struct {
-	Name string `url:"name"`
-}
-
-func handleDeprecatedParams(r *http.Request, deprecatedParam, newParam string) (string, error) {
-	ctx := r.Context()
-	query := r.URL.Query()
-	hasOld := query.Has(deprecatedParam)
-	hasNew := query.Has(newParam)
-
-	if hasOld && hasNew {
-		return "", ctxerr.Wrap(
-			ctx,
-			badRequest(fmt.Sprintf("Cannot specify both %s and %s parameters", deprecatedParam, newParam)),
-		)
-	}
-	if hasOld {
-		if platform_logging.TopicEnabled(platform_logging.DeprecatedFieldTopic) {
-			logging.WithLevel(ctx, slog.LevelWarn)
-			logging.WithExtras(ctx,
-				"deprecated_param", deprecatedParam,
-				"deprecation_warning", fmt.Sprintf("'%s' is deprecated, use '%s' instead", deprecatedParam, newParam),
-			)
-		}
-		return query.Get(deprecatedParam), nil
-	}
-	return query.Get(newParam), nil
 }

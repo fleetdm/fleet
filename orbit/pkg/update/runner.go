@@ -85,6 +85,11 @@ func (r *Runner) RemoveRunnerOptTarget(target string) {
 	r.opt.Targets = targets
 }
 
+// SetTargetInfo sets how the updater downloads and checks a target added with AddRunnerOptTarget.
+func (r *Runner) SetTargetInfo(target string, info TargetInfo) {
+	r.updater.SetTargetInfo(target, info)
+}
+
 func (r *Runner) HasRunnerOptTarget(target string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -397,7 +402,7 @@ func (r *Runner) updateTarget(target string) error {
 		return fmt.Errorf("symlink current: %w", err)
 	}
 
-	// oVC == 1 if upgrading or -1 if downgrading, 0 if the same version
+	// oVC == 1 if downgrading or -1 if upgrading, 0 if the same version
 	if oVC != nil && *oVC != 0 && runtime.GOOS == "windows" {
 		if err := updateUninstallFleetdRegistryVersion(newVersion); err != nil {
 			return fmt.Errorf("update orbit version in Windows registry: %w", err)

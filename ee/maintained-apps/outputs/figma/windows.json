@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "126.11.9",
+      "version": "126.13.5",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Figma' AND publisher = 'Figma, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Figma' AND publisher = 'Figma, Inc.' AND version_compare(version, '126.11.9') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Figma' AND publisher = 'Figma, Inc.' AND version_compare(version, '126.13.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'figma.exe');"
       },
-      "installer_url": "https://desktop.figma.com/win/build/Figma-126.11.9.exe",
+      "installer_url": "https://desktop.figma.com/win/build/Figma-126.13.5.exe",
       "install_script_ref": "1ef1759e",
       "uninstall_script_ref": "8434ee67",
-      "sha256": "31e76caebe19797fffdd1e79ca0fb42f7c9321c400601e29d703995fdba55e49",
+      "sha256": "14202dcfefce591254f6baa00cfc210979ec208b22e1ed5d7b4752f378caea08",
       "default_categories": [
         "Productivity"
       ]

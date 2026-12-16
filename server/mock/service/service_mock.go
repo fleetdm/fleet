@@ -23,6 +23,8 @@ var _ fleet.Service = (*Service)(nil)
 
 type EnrollOsqueryFunc func(ctx context.Context, enrollSecret string, hostIdentifier string, hostDetails map[string](map[string]string)) (nodeKey string, err error)
 
+type PreAuthOsqueryEnrollFunc func(ctx context.Context, enrollSecret string) (context.Context, error)
+
 type AuthenticateHostFunc func(ctx context.Context, nodeKey string) (host *fleet.Host, debug bool, err error)
 
 type GetClientConfigFunc func(ctx context.Context) (config map[string]interface{}, err error)
@@ -47,6 +49,8 @@ type UsersByIDsFunc func(ctx context.Context, ids []uint) ([]*fleet.UserSummary,
 
 type GetHostLiteFunc func(ctx context.Context, id uint) (host *fleet.Host, err error)
 
+type HostIDByIDOrIdentifierFunc func(ctx context.Context, identifier string) (uint, error)
+
 type GetActivitiesWebhookSettingsFunc func(ctx context.Context) (fleet.ActivitiesWebhookSettings, error)
 
 type GetHostActivitiesWebhookSettingsFunc func(ctx context.Context, hostIDs []uint) ([]fleet.HostActivitiesWebhookDelivery, error)
@@ -58,6 +62,8 @@ type GetTransparencyURLFunc func(ctx context.Context) (string, error)
 type AuthenticateOrbitHostFunc func(ctx context.Context, nodeKey string) (host *fleet.Host, debug bool, err error)
 
 type EnrollOrbitFunc func(ctx context.Context, hostInfo fleet.OrbitHostInfo, enrollSecret string, euaToken string) (orbitNodeKey string, err error)
+
+type PreAuthOrbitEnrollFunc func(ctx context.Context, enrollSecret string) (context.Context, error)
 
 type GetOrbitConfigFunc func(ctx context.Context) (fleet.OrbitConfig, error)
 
@@ -111,7 +117,7 @@ type GetUserSettingsFunc func(ctx context.Context, id uint) (settings *fleet.Use
 
 type InitiateSSOFunc func(ctx context.Context, redirectURL string) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
 
-type InitiateMDMSSOFunc func(ctx context.Context, initiator string, customOriginalURL string, hostUUID string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
+type InitiateMDMSSOFunc func(ctx context.Context, initiator string, customOriginalURL string, hostUUID string, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
 
 type InitSSOCallbackFunc func(ctx context.Context, sessionID string, samlResponse []byte) (auth fleet.Auth, redirectURL string, err error)
 
@@ -149,7 +155,7 @@ type ApplyLabelSpecsFunc func(ctx context.Context, specs []*fleet.LabelSpec, tea
 
 type GetLabelSpecsFunc func(ctx context.Context, teamID *uint) ([]*fleet.LabelSpec, error)
 
-type GetLabelSpecFunc func(ctx context.Context, name string) (*fleet.LabelSpec, error)
+type GetLabelSpecFunc func(ctx context.Context, name string, fleetID *uint) (*fleet.LabelSpec, error)
 
 type NewLabelFunc func(ctx context.Context, p fleet.LabelPayload) (label *fleet.Label, hostIDs []uint, err error)
 
@@ -251,8 +257,6 @@ type SetHostGoogleDeviceIDFunc func(ctx context.Context, hostID uint, googleDevi
 
 type DeleteHostGoogleDeviceIDFunc func(ctx context.Context, hostID uint) error
 
-type HostLiteByIdentifierFunc func(ctx context.Context, identifier string) (*fleet.HostLite, error)
-
 type HostLiteByIDFunc func(ctx context.Context, id uint) (*fleet.HostLite, error)
 
 type ListDevicePoliciesFunc func(ctx context.Context, host *fleet.Host, includeHidden bool) ([]*fleet.DevicePolicy, error)
@@ -281,6 +285,10 @@ type EscrowLUKSDataFunc func(ctx context.Context, passphrase string, salt string
 
 type EscrowWindowsManagedLocalAccountPasswordFunc func(ctx context.Context, password string, clientError string) error
 
+type SetOrbitWindowsMDMEnrollmentAccountFunc func(ctx context.Context, accountSID string) error
+
+type SetOrbitWindowsZeroTouchResultFunc func(ctx context.Context, status fleet.WindowsZeroTouchStatus) error
+
 type AddLabelsToHostFunc func(ctx context.Context, id uint, labels []string) error
 
 type RemoveLabelsFromHostFunc func(ctx context.Context, id uint, labels []string) error
@@ -294,6 +302,12 @@ type ListHostSoftwareFunc func(ctx context.Context, hostID uint, opts fleet.Host
 type UpdateSoftwareNameFunc func(ctx context.Context, titleID uint, name string) error
 
 type ListHostCertificatesFunc func(ctx context.Context, hostID uint, opts fleet.ListOptions) ([]*fleet.HostCertificatePayload, *fleet.PaginationMetadata, error)
+
+type ListHostAISessionsFunc func(ctx context.Context, hostID uint, opts fleet.HostAISessionListOptions) ([]*fleet.HostAISession, *fleet.PaginationMetadata, error)
+
+type GetHostAISessionFunc func(ctx context.Context, hostID uint, aiSessionID uint) (*fleet.HostAISession, error)
+
+type ListHostAISessionEventsFunc func(ctx context.Context, hostID uint, aiSessionID uint, opts fleet.HostAISessionEventListOptions) ([]*fleet.HostAISessionEvent, *fleet.PaginationMetadata, error)
 
 type GetHostRecoveryLockPasswordFunc func(ctx context.Context, hostID uint) (*fleet.HostRecoveryLockPassword, error)
 
@@ -401,6 +415,8 @@ type SetACMEServiceFunc func(acmeSvc fleet.ACMEWriteService)
 
 type SetAgentCheckInNotifierFunc func(notifier fleet.AgentCheckInNotifier)
 
+type SetAIProfileGeneratorFunc func(newGenerator fleet.NewAIProfileGeneratorFunc)
+
 type NewACMEEnrollmentFunc func(ctx context.Context, hostIdentifier string, purpose fleet.AppleMDMCertPurpose, enrollmentID *string) (string, error)
 
 type NewActivityFunc func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error
@@ -427,27 +443,23 @@ type UpdateCertificateStatusFunc func(ctx context.Context, update *fleet.Certifi
 
 type ResendHostCertificateTemplateFunc func(ctx context.Context, hostID uint, templateID uint) error
 
-type GlobalScheduleQueryFunc func(ctx context.Context, sq *fleet.ScheduledQuery) (*fleet.ScheduledQuery, error)
-
-type GetGlobalScheduledQueriesFunc func(ctx context.Context, opts fleet.ListOptions) ([]*fleet.ScheduledQuery, error)
-
-type ModifyGlobalScheduledQueriesFunc func(ctx context.Context, id uint, q fleet.ScheduledQueryPayload) (*fleet.ScheduledQuery, error)
-
-type DeleteGlobalScheduledQueriesFunc func(ctx context.Context, id uint) error
+type SetAndroidAgentVitalsFunc func(ctx context.Context, vitals fleet.AndroidAgentVitals, privateIP string) error
 
 type TranslateFunc func(ctx context.Context, payloads []fleet.TranslatePayload) ([]fleet.TranslatePayload, error)
-
-type TeamScheduleQueryFunc func(ctx context.Context, teamID uint, sq *fleet.ScheduledQuery) (*fleet.ScheduledQuery, error)
-
-type GetTeamScheduledQueriesFunc func(ctx context.Context, teamID uint, opts fleet.ListOptions) ([]*fleet.ScheduledQuery, error)
-
-type ModifyTeamScheduledQueriesFunc func(ctx context.Context, teamID uint, scheduledQueryID uint, q fleet.ScheduledQueryPayload) (*fleet.ScheduledQuery, error)
-
-type DeleteTeamScheduledQueriesFunc func(ctx context.Context, teamID uint, id uint) error
 
 type NewGlobalPolicyFunc func(ctx context.Context, p fleet.PolicyPayload) (*fleet.Policy, error)
 
 type ListGlobalPoliciesFunc func(ctx context.Context, opts fleet.ListOptions, platform string) ([]*fleet.Policy, error)
+
+type ListPoliciesFunc func(ctx context.Context, teamID *uint, mergeInherited bool, opts fleet.ListOptions, filter fleet.PolicyListFilter) ([]*fleet.Policy, error)
+
+type CountPoliciesFunc func(ctx context.Context, teamID *uint, mergeInherited bool, matchQuery string, filter fleet.PolicyListFilter) (int, error)
+
+type NewPolicyFunc func(ctx context.Context, req fleet.CreatePolicyRequest) (*fleet.Policy, error)
+
+type ModifyPolicyFunc func(ctx context.Context, id uint, p fleet.ModifyPolicyPayload) (*fleet.Policy, error)
+
+type DeletePoliciesFunc func(ctx context.Context, ids []uint) ([]uint, error)
 
 type DeleteGlobalPoliciesFunc func(ctx context.Context, ids []uint) ([]uint, error)
 
@@ -597,20 +609,6 @@ type ReconcileMDMAppleEnrollRefFunc func(ctx context.Context, enrollRef string, 
 
 type GetDeviceMDMAppleEnrollmentProfileFunc func(ctx context.Context) (*url.URL, error)
 
-type UploadMDMAppleInstallerFunc func(ctx context.Context, name string, size int64, installer io.Reader) (*fleet.MDMAppleInstaller, error)
-
-type GetMDMAppleInstallerByIDFunc func(ctx context.Context, id uint) (*fleet.MDMAppleInstaller, error)
-
-type DeleteMDMAppleInstallerFunc func(ctx context.Context, id uint) error
-
-type GetMDMAppleInstallerByTokenFunc func(ctx context.Context, token string) (*fleet.MDMAppleInstaller, error)
-
-type GetMDMAppleInstallerDetailsByTokenFunc func(ctx context.Context, token string) (*fleet.MDMAppleInstaller, error)
-
-type ListMDMAppleInstallersFunc func(ctx context.Context) ([]fleet.MDMAppleInstaller, error)
-
-type ListMDMAppleDevicesFunc func(ctx context.Context) ([]fleet.MDMAppleDevice, error)
-
 type GenerateABMKeyPairFunc func(ctx context.Context) (*fleet.MDMAppleDEPKeyPair, error)
 
 type UploadABMTokenFunc func(ctx context.Context, token io.Reader) (*fleet.ABMToken, error)
@@ -619,7 +617,7 @@ type ListABMTokensFunc func(ctx context.Context) ([]*fleet.ABMToken, error)
 
 type CountABMTokensFunc func(ctx context.Context) (int, error)
 
-type UpdateABMTokenTeamsFunc func(ctx context.Context, tokenID uint, macOSTeamID *uint, iOSTeamID *uint, iPadOSTeamID *uint, byodTeamID *uint) (*fleet.ABMToken, error)
+type UpdateABMTokenTeamsFunc func(ctx context.Context, tokenID uint, teamIDs fleet.ABTokenTeamIDs) (*fleet.ABMToken, error)
 
 type SetABMTokenDefaultFunc func(ctx context.Context, tokenID uint, isDefault *bool) (*fleet.ABMToken, error)
 
@@ -693,6 +691,8 @@ type GetOTAProfileFunc func(ctx context.Context, enrollSecret string, idpSession
 
 type TriggerCronScheduleFunc func(ctx context.Context, name string) error
 
+type TriggerPolicyMembershipCleanupFunc func(ctx context.Context)
+
 type ResetAutomationFunc func(ctx context.Context, teamIDs []uint, policyIDs []uint) error
 
 type ProcessMDMMicrosoftDiscoveryFunc func(ctx context.Context, req *fleet.SoapRequest) (*fleet.SoapResponse, error)
@@ -745,7 +745,7 @@ type AutofillConfigProfileContentFunc func(ctx context.Context, instructions str
 
 type UpdateMDMConfigProfileFunc func(ctx context.Context, profileUUID string, profileName string, profile []byte, labelsInclude []string, labelsMembershipMode fleet.MDMLabelsMode, labelsExcludeAny []string, activation optjson.Slice[byte], description *string, selfService *bool, hidden *bool) error
 
-type ListMDMConfigProfilesFunc func(ctx context.Context, teamID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error)
+type ListMDMConfigProfilesFunc func(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error)
 
 type BatchSetMDMProfilesFunc func(ctx context.Context, teamID *uint, teamName *string, profiles []fleet.MDMProfileBatchPayload, dryRun bool, skipBulkPending bool, assumeEnabled *bool, assumeProfileValidation *bool, noCache bool) error
 
@@ -811,9 +811,11 @@ type BatchScriptCancelFunc func(ctx context.Context, batchExecutionID string) er
 
 type LockHostFunc func(ctx context.Context, hostID uint, viewPIN bool) (unlockPIN string, err error)
 
-type UnlockHostFunc func(ctx context.Context, hostID uint) (unlockPIN string, err error)
+type UnlockHostFunc func(ctx context.Context, hostID uint) (*fleet.HostUnlockResult, error)
 
-type WipeHostFunc func(ctx context.Context, hostID uint, metadata *fleet.MDMWipeMetadata) error
+type WipeHostFunc func(ctx context.Context, hostID uint) error
+
+type ResetHostFunc func(ctx context.Context, hostID uint) error
 
 type ClearPasscodeFunc func(ctx context.Context, hostID uint) (*fleet.CommandEnqueueResult, error)
 
@@ -893,6 +895,8 @@ type MaybeCancelPendingSetupExperienceStepsFunc func(ctx context.Context, host *
 
 type IsAllSetupExperienceSoftwareRequiredFunc func(ctx context.Context, host *fleet.Host) (bool, error)
 
+type WindowsZeroTouchSetupProfilesFunc func(ctx context.Context, host *fleet.Host) ([]*fleet.SetupExperienceConfigurationProfileResult, error)
+
 type AddFleetMaintainedAppFunc func(ctx context.Context, teamID *uint, appID uint, installScript string, preInstallQuery string, postInstallScript string, uninstallScript string, selfService bool, automaticInstall bool, labelsIncludeAny []string, labelsExcludeAny []string, labelsIncludeAll []string) (uint, error)
 
 type ListFleetMaintainedAppsFunc func(ctx context.Context, teamID *uint, opts fleet.MaintainedAppListOptions) ([]fleet.MaintainedApp, *fleet.PaginationMetadata, error)
@@ -933,6 +937,20 @@ type ConditionalAccessMicrosoftConfirmFunc func(ctx context.Context) (configurat
 
 type ConditionalAccessMicrosoftDeleteFunc func(ctx context.Context) error
 
+type ConnectGoogleConditionalAccessFunc func(ctx context.Context, customerID string, adminEmail string, serviceAccountKey json.RawMessage) error
+
+type GetGoogleConditionalAccessFunc func(ctx context.Context) (*fleet.GoogleConditionalAccessIntegration, *fleet.ConditionalAccessGoogleStatus, error)
+
+type UpdateGoogleConditionalAccessFunc func(ctx context.Context, customerID *string, adminEmail *string, serviceAccountKey json.RawMessage) error
+
+type DeleteGoogleConditionalAccessFunc func(ctx context.Context) error
+
+type GetGoogleConditionalAccessDeviceStatusFunc func(ctx context.Context, host *fleet.Host) (*fleet.GoogleConditionalAccessDeviceStatus, error)
+
+type GoogleConditionalAccessSignInRequiredFunc func(ctx context.Context, host *fleet.Host) (bool, error)
+
+type RegisterGoogleConditionalAccessDeviceFunc func(ctx context.Context, secret string, reg fleet.GoogleConditionalAccessRegistration) (fleet.GoogleConditionalAccessRegisterResult, error)
+
 type ConditionalAccessGetIdPSigningCertFunc func(ctx context.Context) (certPEM []byte, err error)
 
 type ConditionalAccessGetIdPAppleProfileFunc func(ctx context.Context) (profileData []byte, err error)
@@ -951,7 +969,7 @@ type UpdateCertificateAuthorityFunc func(ctx context.Context, id uint, p fleet.C
 
 type RequestCertificateFunc func(ctx context.Context, p fleet.RequestCertificatePayload) (*string, error)
 
-type BatchApplyCertificateAuthoritiesFunc func(ctx context.Context, groupedCAs fleet.GroupedCertificateAuthorities, opts fleet.BatchApplyCertificateAuthoritiesOpts) error
+type BatchApplyCertificateAuthoritiesFunc func(ctx context.Context, groupedCAs fleet.GroupedCertificateAuthorities, opts fleet.BatchApplyCertificateAuthoritiesOpts) (fleet.CertificateAuthorityChanges, error)
 
 type GetGroupedCertificateAuthoritiesFunc func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error)
 
@@ -1001,6 +1019,9 @@ type Service struct {
 	EnrollOsqueryFunc        EnrollOsqueryFunc
 	EnrollOsqueryFuncInvoked bool
 
+	PreAuthOsqueryEnrollFunc        PreAuthOsqueryEnrollFunc
+	PreAuthOsqueryEnrollFuncInvoked bool
+
 	AuthenticateHostFunc        AuthenticateHostFunc
 	AuthenticateHostFuncInvoked bool
 
@@ -1037,6 +1058,9 @@ type Service struct {
 	GetHostLiteFunc        GetHostLiteFunc
 	GetHostLiteFuncInvoked bool
 
+	HostIDByIDOrIdentifierFunc        HostIDByIDOrIdentifierFunc
+	HostIDByIDOrIdentifierFuncInvoked bool
+
 	GetActivitiesWebhookSettingsFunc        GetActivitiesWebhookSettingsFunc
 	GetActivitiesWebhookSettingsFuncInvoked bool
 
@@ -1054,6 +1078,9 @@ type Service struct {
 
 	EnrollOrbitFunc        EnrollOrbitFunc
 	EnrollOrbitFuncInvoked bool
+
+	PreAuthOrbitEnrollFunc        PreAuthOrbitEnrollFunc
+	PreAuthOrbitEnrollFuncInvoked bool
 
 	GetOrbitConfigFunc        GetOrbitConfigFunc
 	GetOrbitConfigFuncInvoked bool
@@ -1343,9 +1370,6 @@ type Service struct {
 	DeleteHostGoogleDeviceIDFunc        DeleteHostGoogleDeviceIDFunc
 	DeleteHostGoogleDeviceIDFuncInvoked bool
 
-	HostLiteByIdentifierFunc        HostLiteByIdentifierFunc
-	HostLiteByIdentifierFuncInvoked bool
-
 	HostLiteByIDFunc        HostLiteByIDFunc
 	HostLiteByIDFuncInvoked bool
 
@@ -1388,6 +1412,12 @@ type Service struct {
 	EscrowWindowsManagedLocalAccountPasswordFunc        EscrowWindowsManagedLocalAccountPasswordFunc
 	EscrowWindowsManagedLocalAccountPasswordFuncInvoked bool
 
+	SetOrbitWindowsMDMEnrollmentAccountFunc        SetOrbitWindowsMDMEnrollmentAccountFunc
+	SetOrbitWindowsMDMEnrollmentAccountFuncInvoked bool
+
+	SetOrbitWindowsZeroTouchResultFunc        SetOrbitWindowsZeroTouchResultFunc
+	SetOrbitWindowsZeroTouchResultFuncInvoked bool
+
 	AddLabelsToHostFunc        AddLabelsToHostFunc
 	AddLabelsToHostFuncInvoked bool
 
@@ -1408,6 +1438,15 @@ type Service struct {
 
 	ListHostCertificatesFunc        ListHostCertificatesFunc
 	ListHostCertificatesFuncInvoked bool
+
+	ListHostAISessionsFunc        ListHostAISessionsFunc
+	ListHostAISessionsFuncInvoked bool
+
+	GetHostAISessionFunc        GetHostAISessionFunc
+	GetHostAISessionFuncInvoked bool
+
+	ListHostAISessionEventsFunc        ListHostAISessionEventsFunc
+	ListHostAISessionEventsFuncInvoked bool
 
 	GetHostRecoveryLockPasswordFunc        GetHostRecoveryLockPasswordFunc
 	GetHostRecoveryLockPasswordFuncInvoked bool
@@ -1568,6 +1607,9 @@ type Service struct {
 	SetAgentCheckInNotifierFunc        SetAgentCheckInNotifierFunc
 	SetAgentCheckInNotifierFuncInvoked bool
 
+	SetAIProfileGeneratorFunc        SetAIProfileGeneratorFunc
+	SetAIProfileGeneratorFuncInvoked bool
+
 	NewACMEEnrollmentFunc        NewACMEEnrollmentFunc
 	NewACMEEnrollmentFuncInvoked bool
 
@@ -1607,38 +1649,32 @@ type Service struct {
 	ResendHostCertificateTemplateFunc        ResendHostCertificateTemplateFunc
 	ResendHostCertificateTemplateFuncInvoked bool
 
-	GlobalScheduleQueryFunc        GlobalScheduleQueryFunc
-	GlobalScheduleQueryFuncInvoked bool
-
-	GetGlobalScheduledQueriesFunc        GetGlobalScheduledQueriesFunc
-	GetGlobalScheduledQueriesFuncInvoked bool
-
-	ModifyGlobalScheduledQueriesFunc        ModifyGlobalScheduledQueriesFunc
-	ModifyGlobalScheduledQueriesFuncInvoked bool
-
-	DeleteGlobalScheduledQueriesFunc        DeleteGlobalScheduledQueriesFunc
-	DeleteGlobalScheduledQueriesFuncInvoked bool
+	SetAndroidAgentVitalsFunc        SetAndroidAgentVitalsFunc
+	SetAndroidAgentVitalsFuncInvoked bool
 
 	TranslateFunc        TranslateFunc
 	TranslateFuncInvoked bool
-
-	TeamScheduleQueryFunc        TeamScheduleQueryFunc
-	TeamScheduleQueryFuncInvoked bool
-
-	GetTeamScheduledQueriesFunc        GetTeamScheduledQueriesFunc
-	GetTeamScheduledQueriesFuncInvoked bool
-
-	ModifyTeamScheduledQueriesFunc        ModifyTeamScheduledQueriesFunc
-	ModifyTeamScheduledQueriesFuncInvoked bool
-
-	DeleteTeamScheduledQueriesFunc        DeleteTeamScheduledQueriesFunc
-	DeleteTeamScheduledQueriesFuncInvoked bool
 
 	NewGlobalPolicyFunc        NewGlobalPolicyFunc
 	NewGlobalPolicyFuncInvoked bool
 
 	ListGlobalPoliciesFunc        ListGlobalPoliciesFunc
 	ListGlobalPoliciesFuncInvoked bool
+
+	ListPoliciesFunc        ListPoliciesFunc
+	ListPoliciesFuncInvoked bool
+
+	CountPoliciesFunc        CountPoliciesFunc
+	CountPoliciesFuncInvoked bool
+
+	NewPolicyFunc        NewPolicyFunc
+	NewPolicyFuncInvoked bool
+
+	ModifyPolicyFunc        ModifyPolicyFunc
+	ModifyPolicyFuncInvoked bool
+
+	DeletePoliciesFunc        DeletePoliciesFunc
+	DeletePoliciesFuncInvoked bool
 
 	DeleteGlobalPoliciesFunc        DeleteGlobalPoliciesFunc
 	DeleteGlobalPoliciesFuncInvoked bool
@@ -1862,27 +1898,6 @@ type Service struct {
 	GetDeviceMDMAppleEnrollmentProfileFunc        GetDeviceMDMAppleEnrollmentProfileFunc
 	GetDeviceMDMAppleEnrollmentProfileFuncInvoked bool
 
-	UploadMDMAppleInstallerFunc        UploadMDMAppleInstallerFunc
-	UploadMDMAppleInstallerFuncInvoked bool
-
-	GetMDMAppleInstallerByIDFunc        GetMDMAppleInstallerByIDFunc
-	GetMDMAppleInstallerByIDFuncInvoked bool
-
-	DeleteMDMAppleInstallerFunc        DeleteMDMAppleInstallerFunc
-	DeleteMDMAppleInstallerFuncInvoked bool
-
-	GetMDMAppleInstallerByTokenFunc        GetMDMAppleInstallerByTokenFunc
-	GetMDMAppleInstallerByTokenFuncInvoked bool
-
-	GetMDMAppleInstallerDetailsByTokenFunc        GetMDMAppleInstallerDetailsByTokenFunc
-	GetMDMAppleInstallerDetailsByTokenFuncInvoked bool
-
-	ListMDMAppleInstallersFunc        ListMDMAppleInstallersFunc
-	ListMDMAppleInstallersFuncInvoked bool
-
-	ListMDMAppleDevicesFunc        ListMDMAppleDevicesFunc
-	ListMDMAppleDevicesFuncInvoked bool
-
 	GenerateABMKeyPairFunc        GenerateABMKeyPairFunc
 	GenerateABMKeyPairFuncInvoked bool
 
@@ -2005,6 +2020,9 @@ type Service struct {
 
 	TriggerCronScheduleFunc        TriggerCronScheduleFunc
 	TriggerCronScheduleFuncInvoked bool
+
+	TriggerPolicyMembershipCleanupFunc        TriggerPolicyMembershipCleanupFunc
+	TriggerPolicyMembershipCleanupFuncInvoked bool
 
 	ResetAutomationFunc        ResetAutomationFunc
 	ResetAutomationFuncInvoked bool
@@ -2189,6 +2207,9 @@ type Service struct {
 	WipeHostFunc        WipeHostFunc
 	WipeHostFuncInvoked bool
 
+	ResetHostFunc        ResetHostFunc
+	ResetHostFuncInvoked bool
+
 	ClearPasscodeFunc        ClearPasscodeFunc
 	ClearPasscodeFuncInvoked bool
 
@@ -2306,6 +2327,9 @@ type Service struct {
 	IsAllSetupExperienceSoftwareRequiredFunc        IsAllSetupExperienceSoftwareRequiredFunc
 	IsAllSetupExperienceSoftwareRequiredFuncInvoked bool
 
+	WindowsZeroTouchSetupProfilesFunc        WindowsZeroTouchSetupProfilesFunc
+	WindowsZeroTouchSetupProfilesFuncInvoked bool
+
 	AddFleetMaintainedAppFunc        AddFleetMaintainedAppFunc
 	AddFleetMaintainedAppFuncInvoked bool
 
@@ -2365,6 +2389,27 @@ type Service struct {
 
 	ConditionalAccessMicrosoftDeleteFunc        ConditionalAccessMicrosoftDeleteFunc
 	ConditionalAccessMicrosoftDeleteFuncInvoked bool
+
+	ConnectGoogleConditionalAccessFunc        ConnectGoogleConditionalAccessFunc
+	ConnectGoogleConditionalAccessFuncInvoked bool
+
+	GetGoogleConditionalAccessFunc        GetGoogleConditionalAccessFunc
+	GetGoogleConditionalAccessFuncInvoked bool
+
+	UpdateGoogleConditionalAccessFunc        UpdateGoogleConditionalAccessFunc
+	UpdateGoogleConditionalAccessFuncInvoked bool
+
+	DeleteGoogleConditionalAccessFunc        DeleteGoogleConditionalAccessFunc
+	DeleteGoogleConditionalAccessFuncInvoked bool
+
+	GetGoogleConditionalAccessDeviceStatusFunc        GetGoogleConditionalAccessDeviceStatusFunc
+	GetGoogleConditionalAccessDeviceStatusFuncInvoked bool
+
+	GoogleConditionalAccessSignInRequiredFunc        GoogleConditionalAccessSignInRequiredFunc
+	GoogleConditionalAccessSignInRequiredFuncInvoked bool
+
+	RegisterGoogleConditionalAccessDeviceFunc        RegisterGoogleConditionalAccessDeviceFunc
+	RegisterGoogleConditionalAccessDeviceFuncInvoked bool
 
 	ConditionalAccessGetIdPSigningCertFunc        ConditionalAccessGetIdPSigningCertFunc
 	ConditionalAccessGetIdPSigningCertFuncInvoked bool
@@ -2472,6 +2517,13 @@ func (s *Service) EnrollOsquery(ctx context.Context, enrollSecret string, hostId
 	return s.EnrollOsqueryFunc(ctx, enrollSecret, hostIdentifier, hostDetails)
 }
 
+func (s *Service) PreAuthOsqueryEnroll(ctx context.Context, enrollSecret string) (context.Context, error) {
+	s.mu.Lock()
+	s.PreAuthOsqueryEnrollFuncInvoked = true
+	s.mu.Unlock()
+	return s.PreAuthOsqueryEnrollFunc(ctx, enrollSecret)
+}
+
 func (s *Service) AuthenticateHost(ctx context.Context, nodeKey string) (host *fleet.Host, debug bool, err error) {
 	s.mu.Lock()
 	s.AuthenticateHostFuncInvoked = true
@@ -2556,6 +2608,13 @@ func (s *Service) GetHostLite(ctx context.Context, id uint) (host *fleet.Host, e
 	return s.GetHostLiteFunc(ctx, id)
 }
 
+func (s *Service) HostIDByIDOrIdentifier(ctx context.Context, identifier string) (uint, error) {
+	s.mu.Lock()
+	s.HostIDByIDOrIdentifierFuncInvoked = true
+	s.mu.Unlock()
+	return s.HostIDByIDOrIdentifierFunc(ctx, identifier)
+}
+
 func (s *Service) GetActivitiesWebhookSettings(ctx context.Context) (fleet.ActivitiesWebhookSettings, error) {
 	s.mu.Lock()
 	s.GetActivitiesWebhookSettingsFuncInvoked = true
@@ -2596,6 +2655,13 @@ func (s *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInfo,
 	s.EnrollOrbitFuncInvoked = true
 	s.mu.Unlock()
 	return s.EnrollOrbitFunc(ctx, hostInfo, enrollSecret, euaToken)
+}
+
+func (s *Service) PreAuthOrbitEnroll(ctx context.Context, enrollSecret string) (context.Context, error) {
+	s.mu.Lock()
+	s.PreAuthOrbitEnrollFuncInvoked = true
+	s.mu.Unlock()
+	return s.PreAuthOrbitEnrollFunc(ctx, enrollSecret)
 }
 
 func (s *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, error) {
@@ -2780,11 +2846,11 @@ func (s *Service) InitiateSSO(ctx context.Context, redirectURL string) (sessionI
 	return s.InitiateSSOFunc(ctx, redirectURL)
 }
 
-func (s *Service) InitiateMDMSSO(ctx context.Context, initiator string, customOriginalURL string, hostUUID string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
+func (s *Service) InitiateMDMSSO(ctx context.Context, initiator string, customOriginalURL string, hostUUID string, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
 	s.mu.Lock()
 	s.InitiateMDMSSOFuncInvoked = true
 	s.mu.Unlock()
-	return s.InitiateMDMSSOFunc(ctx, initiator, customOriginalURL, hostUUID, deviceInfo)
+	return s.InitiateMDMSSOFunc(ctx, initiator, customOriginalURL, hostUUID, signInToken, deviceInfo)
 }
 
 func (s *Service) InitSSOCallback(ctx context.Context, sessionID string, samlResponse []byte) (auth fleet.Auth, redirectURL string, err error) {
@@ -2913,11 +2979,11 @@ func (s *Service) GetLabelSpecs(ctx context.Context, teamID *uint) ([]*fleet.Lab
 	return s.GetLabelSpecsFunc(ctx, teamID)
 }
 
-func (s *Service) GetLabelSpec(ctx context.Context, name string) (*fleet.LabelSpec, error) {
+func (s *Service) GetLabelSpec(ctx context.Context, name string, fleetID *uint) (*fleet.LabelSpec, error) {
 	s.mu.Lock()
 	s.GetLabelSpecFuncInvoked = true
 	s.mu.Unlock()
-	return s.GetLabelSpecFunc(ctx, name)
+	return s.GetLabelSpecFunc(ctx, name, fleetID)
 }
 
 func (s *Service) NewLabel(ctx context.Context, p fleet.LabelPayload) (label *fleet.Label, hostIDs []uint, err error) {
@@ -3270,13 +3336,6 @@ func (s *Service) DeleteHostGoogleDeviceID(ctx context.Context, hostID uint) err
 	return s.DeleteHostGoogleDeviceIDFunc(ctx, hostID)
 }
 
-func (s *Service) HostLiteByIdentifier(ctx context.Context, identifier string) (*fleet.HostLite, error) {
-	s.mu.Lock()
-	s.HostLiteByIdentifierFuncInvoked = true
-	s.mu.Unlock()
-	return s.HostLiteByIdentifierFunc(ctx, identifier)
-}
-
 func (s *Service) HostLiteByID(ctx context.Context, id uint) (*fleet.HostLite, error) {
 	s.mu.Lock()
 	s.HostLiteByIDFuncInvoked = true
@@ -3375,6 +3434,20 @@ func (s *Service) EscrowWindowsManagedLocalAccountPassword(ctx context.Context, 
 	return s.EscrowWindowsManagedLocalAccountPasswordFunc(ctx, password, clientError)
 }
 
+func (s *Service) SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, accountSID string) error {
+	s.mu.Lock()
+	s.SetOrbitWindowsMDMEnrollmentAccountFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetOrbitWindowsMDMEnrollmentAccountFunc(ctx, accountSID)
+}
+
+func (s *Service) SetOrbitWindowsZeroTouchResult(ctx context.Context, status fleet.WindowsZeroTouchStatus) error {
+	s.mu.Lock()
+	s.SetOrbitWindowsZeroTouchResultFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetOrbitWindowsZeroTouchResultFunc(ctx, status)
+}
+
 func (s *Service) AddLabelsToHost(ctx context.Context, id uint, labels []string) error {
 	s.mu.Lock()
 	s.AddLabelsToHostFuncInvoked = true
@@ -3422,6 +3495,27 @@ func (s *Service) ListHostCertificates(ctx context.Context, hostID uint, opts fl
 	s.ListHostCertificatesFuncInvoked = true
 	s.mu.Unlock()
 	return s.ListHostCertificatesFunc(ctx, hostID, opts)
+}
+
+func (s *Service) ListHostAISessions(ctx context.Context, hostID uint, opts fleet.HostAISessionListOptions) ([]*fleet.HostAISession, *fleet.PaginationMetadata, error) {
+	s.mu.Lock()
+	s.ListHostAISessionsFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListHostAISessionsFunc(ctx, hostID, opts)
+}
+
+func (s *Service) GetHostAISession(ctx context.Context, hostID uint, aiSessionID uint) (*fleet.HostAISession, error) {
+	s.mu.Lock()
+	s.GetHostAISessionFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetHostAISessionFunc(ctx, hostID, aiSessionID)
+}
+
+func (s *Service) ListHostAISessionEvents(ctx context.Context, hostID uint, aiSessionID uint, opts fleet.HostAISessionEventListOptions) ([]*fleet.HostAISessionEvent, *fleet.PaginationMetadata, error) {
+	s.mu.Lock()
+	s.ListHostAISessionEventsFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListHostAISessionEventsFunc(ctx, hostID, aiSessionID, opts)
 }
 
 func (s *Service) GetHostRecoveryLockPassword(ctx context.Context, hostID uint) (*fleet.HostRecoveryLockPassword, error) {
@@ -3795,6 +3889,13 @@ func (s *Service) SetAgentCheckInNotifier(notifier fleet.AgentCheckInNotifier) {
 	s.SetAgentCheckInNotifierFunc(notifier)
 }
 
+func (s *Service) SetAIProfileGenerator(newGenerator fleet.NewAIProfileGeneratorFunc) {
+	s.mu.Lock()
+	s.SetAIProfileGeneratorFuncInvoked = true
+	s.mu.Unlock()
+	s.SetAIProfileGeneratorFunc(newGenerator)
+}
+
 func (s *Service) NewACMEEnrollment(ctx context.Context, hostIdentifier string, purpose fleet.AppleMDMCertPurpose, enrollmentID *string) (string, error) {
 	s.mu.Lock()
 	s.NewACMEEnrollmentFuncInvoked = true
@@ -3886,32 +3987,11 @@ func (s *Service) ResendHostCertificateTemplate(ctx context.Context, hostID uint
 	return s.ResendHostCertificateTemplateFunc(ctx, hostID, templateID)
 }
 
-func (s *Service) GlobalScheduleQuery(ctx context.Context, sq *fleet.ScheduledQuery) (*fleet.ScheduledQuery, error) {
+func (s *Service) SetAndroidAgentVitals(ctx context.Context, vitals fleet.AndroidAgentVitals, privateIP string) error {
 	s.mu.Lock()
-	s.GlobalScheduleQueryFuncInvoked = true
+	s.SetAndroidAgentVitalsFuncInvoked = true
 	s.mu.Unlock()
-	return s.GlobalScheduleQueryFunc(ctx, sq)
-}
-
-func (s *Service) GetGlobalScheduledQueries(ctx context.Context, opts fleet.ListOptions) ([]*fleet.ScheduledQuery, error) {
-	s.mu.Lock()
-	s.GetGlobalScheduledQueriesFuncInvoked = true
-	s.mu.Unlock()
-	return s.GetGlobalScheduledQueriesFunc(ctx, opts)
-}
-
-func (s *Service) ModifyGlobalScheduledQueries(ctx context.Context, id uint, q fleet.ScheduledQueryPayload) (*fleet.ScheduledQuery, error) {
-	s.mu.Lock()
-	s.ModifyGlobalScheduledQueriesFuncInvoked = true
-	s.mu.Unlock()
-	return s.ModifyGlobalScheduledQueriesFunc(ctx, id, q)
-}
-
-func (s *Service) DeleteGlobalScheduledQueries(ctx context.Context, id uint) error {
-	s.mu.Lock()
-	s.DeleteGlobalScheduledQueriesFuncInvoked = true
-	s.mu.Unlock()
-	return s.DeleteGlobalScheduledQueriesFunc(ctx, id)
+	return s.SetAndroidAgentVitalsFunc(ctx, vitals, privateIP)
 }
 
 func (s *Service) Translate(ctx context.Context, payloads []fleet.TranslatePayload) ([]fleet.TranslatePayload, error) {
@@ -3919,34 +3999,6 @@ func (s *Service) Translate(ctx context.Context, payloads []fleet.TranslatePaylo
 	s.TranslateFuncInvoked = true
 	s.mu.Unlock()
 	return s.TranslateFunc(ctx, payloads)
-}
-
-func (s *Service) TeamScheduleQuery(ctx context.Context, teamID uint, sq *fleet.ScheduledQuery) (*fleet.ScheduledQuery, error) {
-	s.mu.Lock()
-	s.TeamScheduleQueryFuncInvoked = true
-	s.mu.Unlock()
-	return s.TeamScheduleQueryFunc(ctx, teamID, sq)
-}
-
-func (s *Service) GetTeamScheduledQueries(ctx context.Context, teamID uint, opts fleet.ListOptions) ([]*fleet.ScheduledQuery, error) {
-	s.mu.Lock()
-	s.GetTeamScheduledQueriesFuncInvoked = true
-	s.mu.Unlock()
-	return s.GetTeamScheduledQueriesFunc(ctx, teamID, opts)
-}
-
-func (s *Service) ModifyTeamScheduledQueries(ctx context.Context, teamID uint, scheduledQueryID uint, q fleet.ScheduledQueryPayload) (*fleet.ScheduledQuery, error) {
-	s.mu.Lock()
-	s.ModifyTeamScheduledQueriesFuncInvoked = true
-	s.mu.Unlock()
-	return s.ModifyTeamScheduledQueriesFunc(ctx, teamID, scheduledQueryID, q)
-}
-
-func (s *Service) DeleteTeamScheduledQueries(ctx context.Context, teamID uint, id uint) error {
-	s.mu.Lock()
-	s.DeleteTeamScheduledQueriesFuncInvoked = true
-	s.mu.Unlock()
-	return s.DeleteTeamScheduledQueriesFunc(ctx, teamID, id)
 }
 
 func (s *Service) NewGlobalPolicy(ctx context.Context, p fleet.PolicyPayload) (*fleet.Policy, error) {
@@ -3961,6 +4013,41 @@ func (s *Service) ListGlobalPolicies(ctx context.Context, opts fleet.ListOptions
 	s.ListGlobalPoliciesFuncInvoked = true
 	s.mu.Unlock()
 	return s.ListGlobalPoliciesFunc(ctx, opts, platform)
+}
+
+func (s *Service) ListPolicies(ctx context.Context, teamID *uint, mergeInherited bool, opts fleet.ListOptions, filter fleet.PolicyListFilter) ([]*fleet.Policy, error) {
+	s.mu.Lock()
+	s.ListPoliciesFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListPoliciesFunc(ctx, teamID, mergeInherited, opts, filter)
+}
+
+func (s *Service) CountPolicies(ctx context.Context, teamID *uint, mergeInherited bool, matchQuery string, filter fleet.PolicyListFilter) (int, error) {
+	s.mu.Lock()
+	s.CountPoliciesFuncInvoked = true
+	s.mu.Unlock()
+	return s.CountPoliciesFunc(ctx, teamID, mergeInherited, matchQuery, filter)
+}
+
+func (s *Service) NewPolicy(ctx context.Context, req fleet.CreatePolicyRequest) (*fleet.Policy, error) {
+	s.mu.Lock()
+	s.NewPolicyFuncInvoked = true
+	s.mu.Unlock()
+	return s.NewPolicyFunc(ctx, req)
+}
+
+func (s *Service) ModifyPolicy(ctx context.Context, id uint, p fleet.ModifyPolicyPayload) (*fleet.Policy, error) {
+	s.mu.Lock()
+	s.ModifyPolicyFuncInvoked = true
+	s.mu.Unlock()
+	return s.ModifyPolicyFunc(ctx, id, p)
+}
+
+func (s *Service) DeletePolicies(ctx context.Context, ids []uint) ([]uint, error) {
+	s.mu.Lock()
+	s.DeletePoliciesFuncInvoked = true
+	s.mu.Unlock()
+	return s.DeletePoliciesFunc(ctx, ids)
 }
 
 func (s *Service) DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]uint, error) {
@@ -4481,55 +4568,6 @@ func (s *Service) GetDeviceMDMAppleEnrollmentProfile(ctx context.Context) (*url.
 	return s.GetDeviceMDMAppleEnrollmentProfileFunc(ctx)
 }
 
-func (s *Service) UploadMDMAppleInstaller(ctx context.Context, name string, size int64, installer io.Reader) (*fleet.MDMAppleInstaller, error) {
-	s.mu.Lock()
-	s.UploadMDMAppleInstallerFuncInvoked = true
-	s.mu.Unlock()
-	return s.UploadMDMAppleInstallerFunc(ctx, name, size, installer)
-}
-
-func (s *Service) GetMDMAppleInstallerByID(ctx context.Context, id uint) (*fleet.MDMAppleInstaller, error) {
-	s.mu.Lock()
-	s.GetMDMAppleInstallerByIDFuncInvoked = true
-	s.mu.Unlock()
-	return s.GetMDMAppleInstallerByIDFunc(ctx, id)
-}
-
-func (s *Service) DeleteMDMAppleInstaller(ctx context.Context, id uint) error {
-	s.mu.Lock()
-	s.DeleteMDMAppleInstallerFuncInvoked = true
-	s.mu.Unlock()
-	return s.DeleteMDMAppleInstallerFunc(ctx, id)
-}
-
-func (s *Service) GetMDMAppleInstallerByToken(ctx context.Context, token string) (*fleet.MDMAppleInstaller, error) {
-	s.mu.Lock()
-	s.GetMDMAppleInstallerByTokenFuncInvoked = true
-	s.mu.Unlock()
-	return s.GetMDMAppleInstallerByTokenFunc(ctx, token)
-}
-
-func (s *Service) GetMDMAppleInstallerDetailsByToken(ctx context.Context, token string) (*fleet.MDMAppleInstaller, error) {
-	s.mu.Lock()
-	s.GetMDMAppleInstallerDetailsByTokenFuncInvoked = true
-	s.mu.Unlock()
-	return s.GetMDMAppleInstallerDetailsByTokenFunc(ctx, token)
-}
-
-func (s *Service) ListMDMAppleInstallers(ctx context.Context) ([]fleet.MDMAppleInstaller, error) {
-	s.mu.Lock()
-	s.ListMDMAppleInstallersFuncInvoked = true
-	s.mu.Unlock()
-	return s.ListMDMAppleInstallersFunc(ctx)
-}
-
-func (s *Service) ListMDMAppleDevices(ctx context.Context) ([]fleet.MDMAppleDevice, error) {
-	s.mu.Lock()
-	s.ListMDMAppleDevicesFuncInvoked = true
-	s.mu.Unlock()
-	return s.ListMDMAppleDevicesFunc(ctx)
-}
-
 func (s *Service) GenerateABMKeyPair(ctx context.Context) (*fleet.MDMAppleDEPKeyPair, error) {
 	s.mu.Lock()
 	s.GenerateABMKeyPairFuncInvoked = true
@@ -4558,11 +4596,11 @@ func (s *Service) CountABMTokens(ctx context.Context) (int, error) {
 	return s.CountABMTokensFunc(ctx)
 }
 
-func (s *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, macOSTeamID *uint, iOSTeamID *uint, iPadOSTeamID *uint, byodTeamID *uint) (*fleet.ABMToken, error) {
+func (s *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs fleet.ABTokenTeamIDs) (*fleet.ABMToken, error) {
 	s.mu.Lock()
 	s.UpdateABMTokenTeamsFuncInvoked = true
 	s.mu.Unlock()
-	return s.UpdateABMTokenTeamsFunc(ctx, tokenID, macOSTeamID, iOSTeamID, iPadOSTeamID, byodTeamID)
+	return s.UpdateABMTokenTeamsFunc(ctx, tokenID, teamIDs)
 }
 
 func (s *Service) SetABMTokenDefault(ctx context.Context, tokenID uint, isDefault *bool) (*fleet.ABMToken, error) {
@@ -4817,6 +4855,13 @@ func (s *Service) TriggerCronSchedule(ctx context.Context, name string) error {
 	return s.TriggerCronScheduleFunc(ctx, name)
 }
 
+func (s *Service) TriggerPolicyMembershipCleanup(ctx context.Context) {
+	s.mu.Lock()
+	s.TriggerPolicyMembershipCleanupFuncInvoked = true
+	s.mu.Unlock()
+	s.TriggerPolicyMembershipCleanupFunc(ctx)
+}
+
 func (s *Service) ResetAutomation(ctx context.Context, teamIDs []uint, policyIDs []uint) error {
 	s.mu.Lock()
 	s.ResetAutomationFuncInvoked = true
@@ -4999,11 +5044,11 @@ func (s *Service) UpdateMDMConfigProfile(ctx context.Context, profileUUID string
 	return s.UpdateMDMConfigProfileFunc(ctx, profileUUID, profileName, profile, labelsInclude, labelsMembershipMode, labelsExcludeAny, activation, description, selfService, hidden)
 }
 
-func (s *Service) ListMDMConfigProfiles(ctx context.Context, teamID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
+func (s *Service) ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 	s.mu.Lock()
 	s.ListMDMConfigProfilesFuncInvoked = true
 	s.mu.Unlock()
-	return s.ListMDMConfigProfilesFunc(ctx, teamID, opt)
+	return s.ListMDMConfigProfilesFunc(ctx, teamID, labelFilter, opt)
 }
 
 func (s *Service) BatchSetMDMProfiles(ctx context.Context, teamID *uint, teamName *string, profiles []fleet.MDMProfileBatchPayload, dryRun bool, skipBulkPending bool, assumeEnabled *bool, assumeProfileValidation *bool, noCache bool) error {
@@ -5230,18 +5275,25 @@ func (s *Service) LockHost(ctx context.Context, hostID uint, viewPIN bool) (unlo
 	return s.LockHostFunc(ctx, hostID, viewPIN)
 }
 
-func (s *Service) UnlockHost(ctx context.Context, hostID uint) (unlockPIN string, err error) {
+func (s *Service) UnlockHost(ctx context.Context, hostID uint) (*fleet.HostUnlockResult, error) {
 	s.mu.Lock()
 	s.UnlockHostFuncInvoked = true
 	s.mu.Unlock()
 	return s.UnlockHostFunc(ctx, hostID)
 }
 
-func (s *Service) WipeHost(ctx context.Context, hostID uint, metadata *fleet.MDMWipeMetadata) error {
+func (s *Service) WipeHost(ctx context.Context, hostID uint) error {
 	s.mu.Lock()
 	s.WipeHostFuncInvoked = true
 	s.mu.Unlock()
-	return s.WipeHostFunc(ctx, hostID, metadata)
+	return s.WipeHostFunc(ctx, hostID)
+}
+
+func (s *Service) ResetHost(ctx context.Context, hostID uint) error {
+	s.mu.Lock()
+	s.ResetHostFuncInvoked = true
+	s.mu.Unlock()
+	return s.ResetHostFunc(ctx, hostID)
 }
 
 func (s *Service) ClearPasscode(ctx context.Context, hostID uint) (*fleet.CommandEnqueueResult, error) {
@@ -5517,6 +5569,13 @@ func (s *Service) IsAllSetupExperienceSoftwareRequired(ctx context.Context, host
 	return s.IsAllSetupExperienceSoftwareRequiredFunc(ctx, host)
 }
 
+func (s *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fleet.Host) ([]*fleet.SetupExperienceConfigurationProfileResult, error) {
+	s.mu.Lock()
+	s.WindowsZeroTouchSetupProfilesFuncInvoked = true
+	s.mu.Unlock()
+	return s.WindowsZeroTouchSetupProfilesFunc(ctx, host)
+}
+
 func (s *Service) AddFleetMaintainedApp(ctx context.Context, teamID *uint, appID uint, installScript string, preInstallQuery string, postInstallScript string, uninstallScript string, selfService bool, automaticInstall bool, labelsIncludeAny []string, labelsExcludeAny []string, labelsIncludeAll []string) (uint, error) {
 	s.mu.Lock()
 	s.AddFleetMaintainedAppFuncInvoked = true
@@ -5657,6 +5716,55 @@ func (s *Service) ConditionalAccessMicrosoftDelete(ctx context.Context) error {
 	return s.ConditionalAccessMicrosoftDeleteFunc(ctx)
 }
 
+func (s *Service) ConnectGoogleConditionalAccess(ctx context.Context, customerID string, adminEmail string, serviceAccountKey json.RawMessage) error {
+	s.mu.Lock()
+	s.ConnectGoogleConditionalAccessFuncInvoked = true
+	s.mu.Unlock()
+	return s.ConnectGoogleConditionalAccessFunc(ctx, customerID, adminEmail, serviceAccountKey)
+}
+
+func (s *Service) GetGoogleConditionalAccess(ctx context.Context) (*fleet.GoogleConditionalAccessIntegration, *fleet.ConditionalAccessGoogleStatus, error) {
+	s.mu.Lock()
+	s.GetGoogleConditionalAccessFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetGoogleConditionalAccessFunc(ctx)
+}
+
+func (s *Service) UpdateGoogleConditionalAccess(ctx context.Context, customerID *string, adminEmail *string, serviceAccountKey json.RawMessage) error {
+	s.mu.Lock()
+	s.UpdateGoogleConditionalAccessFuncInvoked = true
+	s.mu.Unlock()
+	return s.UpdateGoogleConditionalAccessFunc(ctx, customerID, adminEmail, serviceAccountKey)
+}
+
+func (s *Service) DeleteGoogleConditionalAccess(ctx context.Context) error {
+	s.mu.Lock()
+	s.DeleteGoogleConditionalAccessFuncInvoked = true
+	s.mu.Unlock()
+	return s.DeleteGoogleConditionalAccessFunc(ctx)
+}
+
+func (s *Service) GetGoogleConditionalAccessDeviceStatus(ctx context.Context, host *fleet.Host) (*fleet.GoogleConditionalAccessDeviceStatus, error) {
+	s.mu.Lock()
+	s.GetGoogleConditionalAccessDeviceStatusFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetGoogleConditionalAccessDeviceStatusFunc(ctx, host)
+}
+
+func (s *Service) GoogleConditionalAccessSignInRequired(ctx context.Context, host *fleet.Host) (bool, error) {
+	s.mu.Lock()
+	s.GoogleConditionalAccessSignInRequiredFuncInvoked = true
+	s.mu.Unlock()
+	return s.GoogleConditionalAccessSignInRequiredFunc(ctx, host)
+}
+
+func (s *Service) RegisterGoogleConditionalAccessDevice(ctx context.Context, secret string, reg fleet.GoogleConditionalAccessRegistration) (fleet.GoogleConditionalAccessRegisterResult, error) {
+	s.mu.Lock()
+	s.RegisterGoogleConditionalAccessDeviceFuncInvoked = true
+	s.mu.Unlock()
+	return s.RegisterGoogleConditionalAccessDeviceFunc(ctx, secret, reg)
+}
+
 func (s *Service) ConditionalAccessGetIdPSigningCert(ctx context.Context) (certPEM []byte, err error) {
 	s.mu.Lock()
 	s.ConditionalAccessGetIdPSigningCertFuncInvoked = true
@@ -5720,7 +5828,7 @@ func (s *Service) RequestCertificate(ctx context.Context, p fleet.RequestCertifi
 	return s.RequestCertificateFunc(ctx, p)
 }
 
-func (s *Service) BatchApplyCertificateAuthorities(ctx context.Context, groupedCAs fleet.GroupedCertificateAuthorities, opts fleet.BatchApplyCertificateAuthoritiesOpts) error {
+func (s *Service) BatchApplyCertificateAuthorities(ctx context.Context, groupedCAs fleet.GroupedCertificateAuthorities, opts fleet.BatchApplyCertificateAuthoritiesOpts) (fleet.CertificateAuthorityChanges, error) {
 	s.mu.Lock()
 	s.BatchApplyCertificateAuthoritiesFuncInvoked = true
 	s.mu.Unlock()

@@ -3,6 +3,7 @@ package packaging
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
@@ -27,4 +28,20 @@ func TestWriteMacOSSecret(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "mysecret", string(contents))
 	})
+}
+
+func TestWriteScriptsPostinstallCreatesUsrLocalBin(t *testing.T) {
+	// Hosts without /usr/local/bin would otherwise fail to symlink orbit.
+	rootPath := t.TempDir()
+	require.NoError(t, writeScripts(Options{OrbitChannel: "stable", StartService: true}, rootPath))
+
+	contents, err := os.ReadFile(filepath.Join(rootPath, "scripts", "postinstall"))
+	require.NoError(t, err)
+	script := string(contents)
+
+	const mkdirCmd = "mkdir -p /usr/local/bin\n"
+	const symlinkCmd = "ln -sf /opt/orbit/bin/orbit/orbit /usr/local/bin/orbit\n"
+	require.Contains(t, script, mkdirCmd)
+	require.Contains(t, script, symlinkCmd)
+	require.Less(t, strings.Index(script, mkdirCmd), strings.Index(script, symlinkCmd))
 }

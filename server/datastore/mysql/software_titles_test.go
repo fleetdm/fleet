@@ -40,6 +40,7 @@ func TestSoftwareTitles(t *testing.T) {
 		{"ListSoftwareTitlesOverflow", testListSoftwareTitlesOverflow},
 		{"ListSoftwareTitlesAllTeams", testListSoftwareTitlesAllTeams},
 		{"ListSoftwareTitlesVulnerabilityFilters", testListSoftwareTitlesVulnerabilityFilters},
+		{"ListSoftwareTitlesVulnerableFilterFleetScope", testListSoftwareTitlesVulnerableFilterFleetScope},
 		{"ListSoftwareTitlesTypeFilter", testListSoftwareTitlesTypeFilter},
 		{"ListSoftwareTitlesAIToolFilter", testListSoftwareTitlesAIToolFilter},
 		{"UpdateSoftwareTitleName", testUpdateSoftwareTitleName},
@@ -952,6 +953,18 @@ func testListSoftwareTitlesMultiplePackages(t *testing.T, ds *Datastore) {
 	title, err := ds.SoftwareTitleByID(ctx, titleID, &team.ID, adminFilter)
 	require.NoError(t, err)
 	require.Equal(t, 2, title.SoftwareInstallersCount)
+
+	// list available for install, the title with two active packages should appear once
+	titles, count, _, err := ds.ListSoftwareTitles(ctx, fleet.SoftwareTitleListOptions{TeamID: &team.ID, AvailableForInstall: true}, adminFilter)
+	require.NoError(t, err)
+	require.Len(t, titles, 1)
+	require.Equal(t, 1, count)
+	require.Equal(t, "Multi App", titles[0].Name)
+	require.Len(t, titles[0].Packages, 2)
+
+	// each package carries its own hash
+	require.Equal(t, "multi-a", titles[0].Packages[0].HashSHA256)
+	require.Equal(t, "multi-b", titles[0].Packages[1].HashSHA256)
 }
 
 // Regression guard for the per-installer policy dispatch loop in
@@ -1253,7 +1266,7 @@ func testListSoftwareTitlesPackages(t *testing.T, ds *Datastore) {
 		require.Equal(t, policy.ID, customTitle.Packages[0].AutomaticInstallPolicies[0].ID)
 		require.Nil(t, customTitle.Packages[0].FleetMaintainedAppID)
 		require.Nil(t, customTitle.Packages[0].FleetMaintainedVersions)
-		require.Equal(t, new(false), customTitle.Packages[0].InstallDuringSetup)
+		require.Nil(t, customTitle.Packages[0].InstallDuringSetup)
 
 		// read the Fleet-maintained app package, it should have the Fleet-maintained app id
 		maintainedAppTitle := titlesByID[maintainedAppTitleID]
@@ -1277,7 +1290,7 @@ func testListSoftwareTitlesPackages(t *testing.T, ds *Datastore) {
 		require.Equal(t, "3.0", iosInHouseTitle.Packages[0].Version)
 		require.Equal(t, new(true), iosInHouseTitle.Packages[0].SelfService)
 		require.Nil(t, iosInHouseTitle.Packages[0].FleetMaintainedAppID)
-		require.Equal(t, new(false), iosInHouseTitle.Packages[0].InstallDuringSetup)
+		require.Nil(t, iosInHouseTitle.Packages[0].InstallDuringSetup)
 		require.Equal(t, "in-house.ipa", iosInHouseTitle.SoftwarePackage.Name)
 
 		// select the custom package and the Linux script for macOS setup, both should have install_during_setup on macOS
@@ -2145,6 +2158,87 @@ func testListSoftwareTitlesVulnerabilityFilters(t *testing.T, ds *Datastore) {
 	}
 }
 
+func testListSoftwareTitlesVulnerableFilterFleetScope(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	fleet1, err := ds.NewTeam(ctx, &fleet.Team{Name: "fleet1"})
+	require.NoError(t, err)
+	fleet2, err := ds.NewTeam(ctx, &fleet.Team{Name: "fleet2"})
+	require.NoError(t, err)
+
+	host1 := test.NewHost(t, ds, "host1", "", "host1key", "host1uuid", time.Now())
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&fleet1.ID, []uint{host1.ID})))
+	host2 := test.NewHost(t, ds, "host2", "", "host2key", "host2uuid", time.Now())
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&fleet2.ID, []uint{host2.ID})))
+	host3 := test.NewHost(t, ds, "host3", "", "host3key", "host3uuid", time.Now())
+
+	// Same title everywhere, but only the version installed in fleet2 is vulnerable.
+	foo := func(version string) []fleet.Software {
+		return []fleet.Software{{Name: "foo", Version: version, Source: "apps", BundleIdentifier: "com.example.foo"}}
+	}
+	_, err = ds.UpdateHostSoftware(ctx, host1.ID, foo("1.0"))
+	require.NoError(t, err)
+	sw, err := ds.UpdateHostSoftware(ctx, host2.ID, foo("2.0"))
+	require.NoError(t, err)
+	require.Len(t, sw.Inserted, 1)
+	_, err = ds.UpdateHostSoftware(ctx, host3.ID, foo("1.0"))
+	require.NoError(t, err)
+
+	const cve = "CVE-2024-9999"
+	_, err = ds.InsertSoftwareVulnerability(ctx, fleet.SoftwareVulnerability{
+		SoftwareID: sw.Inserted[0].ID,
+		CVE:        cve,
+	}, fleet.NVDSource)
+	require.NoError(t, err)
+	require.NoError(t, ds.InsertCVEMeta(ctx, []fleet.CVEMeta{
+		{CVE: cve, CVSSScore: new(9.0), CISAKnownExploit: new(true)},
+	}))
+
+	require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+	require.NoError(t, ds.CleanupSoftwareTitles(ctx))
+	require.NoError(t, ds.SyncHostsSoftwareTitles(ctx, time.Now()))
+
+	globalUser := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+
+	cases := []struct {
+		name    string
+		fleetID *uint
+		want    []string
+	}{
+		{"all fleets", nil, []string{"foo"}},
+		{"unassigned", new(uint(0)), nil},
+		{"fleet without the vulnerable version", &fleet1.ID, nil},
+		{"fleet with the vulnerable version", &fleet2.ID, []string{"foo"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			checks := []struct {
+				name string
+				opts fleet.SoftwareTitleListOptions
+				want []string
+			}{
+				{"vulnerable", fleet.SoftwareTitleListOptions{VulnerableOnly: true}, c.want},
+				{"known exploit", fleet.SoftwareTitleListOptions{VulnerableOnly: true, KnownExploit: true}, c.want},
+				{"CVSS range", fleet.SoftwareTitleListOptions{VulnerableOnly: true, MinimumCVSS: 8, MaximumCVSS: 10}, c.want},
+				{"CVE search", fleet.SoftwareTitleListOptions{ListOptions: fleet.ListOptions{MatchQuery: cve}}, c.want},
+				// A search by name still finds the title where its vulnerable version isn't installed.
+				{"name search", fleet.SoftwareTitleListOptions{ListOptions: fleet.ListOptions{MatchQuery: "foo"}}, []string{"foo"}},
+			}
+			for _, check := range checks {
+				check.opts.TeamID = c.fleetID
+				titles, count, _, err := ds.ListSoftwareTitles(ctx, check.opts, fleet.TeamFilter{User: globalUser})
+				require.NoError(t, err)
+				names := make([]string, 0, len(titles))
+				for _, title := range titles {
+					names = append(names, title.Name)
+				}
+				require.ElementsMatch(t, check.want, names, check.name)
+				require.Equal(t, len(check.want), count, check.name)
+			}
+		})
+	}
+}
+
 func testUpdateSoftwareTitleName(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 
@@ -2624,7 +2718,7 @@ func testSoftwareTitlesPackagesOnly(t *testing.T, ds *Datastore) {
 			PackagesOnly: true,
 		}, fleet.TeamFilter{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "packages_only can only be provided with team_id")
+		require.Contains(t, err.Error(), "packages_only can only be provided with fleet_id")
 	})
 
 	t.Run("packages_only=false with team_id", func(t *testing.T) {
@@ -2918,6 +3012,7 @@ func testListSoftwareTitlesInHouseApps(t *testing.T, ds *Datastore) {
 	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
 		Title:            "in-house1",
 		Filename:         "in-house1.ipa",
+		StorageID:        "in-house1-storage-id",
 		BundleIdentifier: "in-house1",
 		Extension:        "ipa",
 		UserID:           user.ID,
@@ -2929,6 +3024,7 @@ func testListSoftwareTitlesInHouseApps(t *testing.T, ds *Datastore) {
 	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
 		Title:            "in-house2",
 		Filename:         "in-house2.ipa",
+		StorageID:        "in-house2-storage-id",
 		BundleIdentifier: "in-house2",
 		Extension:        "ipa",
 		UserID:           user.ID,
@@ -2967,6 +3063,9 @@ func testListSoftwareTitlesInHouseApps(t *testing.T, ds *Datastore) {
 				require.Nil(t, sw.AppStoreApps)
 				require.NotNil(t, sw.SoftwarePackage)
 				require.Equal(t, want[i], sw.SoftwarePackage)
+				// the package carries the same hash as the title, including for in-house apps
+				require.Len(t, sw.Packages, 1)
+				require.Equal(t, ptr.ValOrZero(sw.HashSHA256), sw.Packages[0].HashSHA256)
 			}
 		}
 	}

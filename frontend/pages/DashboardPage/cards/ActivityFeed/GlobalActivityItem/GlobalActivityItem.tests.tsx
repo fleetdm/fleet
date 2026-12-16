@@ -109,8 +109,8 @@ describe("Activity Feed", () => {
     const activity = createMockActivity({
       type: ActivityType.LiveQuery,
       details: {
-        query_name: "Test Query",
-        query_sql: "SELECT * FROM users",
+        report_name: "Test Query",
+        query: "SELECT * FROM users",
       },
     });
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
@@ -122,8 +122,8 @@ describe("Activity Feed", () => {
     const activity = createMockActivity({
       type: ActivityType.LiveQuery,
       details: {
-        query_name: "Test Query",
-        query_sql: "SELECT * FROM users",
+        report_name: "Test Query",
+        query: "SELECT * FROM users",
         targets_count: 10,
         stats: {
           system_time_p50: 0,
@@ -146,8 +146,8 @@ describe("Activity Feed", () => {
     const activity = createMockActivity({
       type: ActivityType.LiveQuery,
       details: {
-        query_name: "Test Query",
-        query_sql: "SELECT * FROM users",
+        report_name: "Test Query",
+        query: "SELECT * FROM users",
         targets_count: 10,
         stats: {
           system_time_p50: 0,
@@ -273,6 +273,24 @@ describe("Activity Feed", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("14.6.1")).toBeInTheDocument();
     expect(screen.getByText(/deadline: 2026-09-01/)).toBeInTheDocument();
+  });
+
+  it("renders an edited_tvos_min_version activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.EditedTvosMinVersion,
+      details: {
+        fleet_id: 1,
+        fleet_name: "Conference rooms",
+        minimum_version: "26.4",
+        deadline: "2026-12-01",
+      },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(
+      screen.getByText(/updated the minimum tvOS version/)
+    ).toBeInTheDocument();
+    expect(screen.getByText("26.4")).toBeInTheDocument();
   });
 
   it("renders an edited_macos_min_version activity for the latest target", () => {
@@ -891,6 +909,47 @@ describe("Activity Feed", () => {
     expect(screen.queryByText(/unmarked/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    [
+      ActivityType.AddedConditionalAccessGoogle,
+      "configured Google conditional access.",
+    ],
+    [
+      ActivityType.EditedConditionalAccessGoogle,
+      "edited Google conditional access configuration.",
+    ],
+    [
+      ActivityType.DeletedConditionalAccessGoogle,
+      "deleted Google conditional access configuration.",
+    ],
+  ])("renders a '%s' activity", (type, text) => {
+    const activity = createMockActivity({ type });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(screen.getByText(text, { exact: false })).toBeInTheDocument();
+  });
+
+  it("renders a 'set_host_google_device_id' activity from a Google sign-in as Fleet with the account", () => {
+    const activity = createMockActivity({
+      type: ActivityType.SetHostGoogleDeviceId,
+      actor_full_name: undefined,
+      fleet_initiated: true,
+      details: {
+        host_display_name: "Anna's iPhone",
+        google_device_id: "c3d1a9e2-7b4f-4e8a-9f1d-2a6b8c0e4f12",
+        google_email: "anna@example.com",
+      },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(screen.getByText("Fleet")).toBeInTheDocument();
+    expect(screen.getByText("Anna's iPhone")).toBeInTheDocument();
+    expect(screen.getByText("anna@example.com")).toBeInTheDocument();
+    expect(
+      screen.getByText("signed in.", { exact: false })
+    ).toBeInTheDocument();
+  });
+
   it("renders a 'deleted_host_google_device_id' type activity", () => {
     const activity = createMockActivity({
       type: ActivityType.DeletedHostGoogleDeviceId,
@@ -1225,7 +1284,7 @@ describe("Activity Feed", () => {
       screen.getByText((content, node) => {
         return (
           node?.innerHTML ===
-          "<b>Test User </b> edited the configuration profile <b>Test Profile</b> for macOS, iOS, and iPadOS hosts assigned to the <b>Workstations</b> fleet."
+          "<b>Test User </b> edited the configuration profile <b>Test Profile</b> for macOS, iOS, iPadOS, and tvOS hosts assigned to the <b>Workstations</b> fleet."
         );
       })
     ).toBeInTheDocument();
@@ -1244,7 +1303,7 @@ describe("Activity Feed", () => {
       screen.getByText((content, node) => {
         return (
           node?.innerHTML ===
-          "<b>Test User </b> edited configuration profiles for macOS, iOS, and iPadOS hosts assigned to the <b>Workstations</b> fleet via fleetctl."
+          "<b>Test User </b> edited configuration profiles for macOS, iOS, iPadOS, and tvOS hosts assigned to the <b>Workstations</b> fleet via fleetctl."
         );
       })
     ).toBeInTheDocument();
@@ -1304,7 +1363,7 @@ describe("Activity Feed", () => {
       screen.getByText((content, node) => {
         return (
           node?.innerHTML ===
-          "<b>Test User </b> edited the declaration (DDM) profile <b>Test Declaration</b> for macOS, iOS, and iPadOS hosts assigned to the <b>Workstations</b> fleet."
+          "<b>Test User </b> edited the declaration (DDM) profile <b>Test Declaration</b> for macOS, iOS, iPadOS, and tvOS hosts assigned to the <b>Workstations</b> fleet."
         );
       })
     ).toBeInTheDocument();
@@ -2140,11 +2199,12 @@ describe("Activity Feed", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders an 'added_software' type activity for a team", () => {
+  it("renders an 'added_software' type activity for a team, preferring the display-name override over the title", () => {
     const activity = createMockActivity({
       type: ActivityType.AddedSoftware,
       details: {
         software_title: "Foo bar",
+        software_display_name: "Foo (renamed)",
         software_package: "foobar.pkg",
         fleet_name: "Alphas",
       },
@@ -2152,9 +2212,8 @@ describe("Activity Feed", () => {
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
     expect(screen.getByText("added", { exact: false })).toBeInTheDocument();
-    expect(
-      screen.getByText("foobar.pkg", { exact: false })
-    ).toBeInTheDocument();
+    expect(screen.getByText("Foo (renamed)")).toBeInTheDocument();
+    expect(screen.queryByText("foobar.pkg")).toBeNull();
     expect(
       screen.getByText(" to the ", {
         exact: false,
@@ -2166,11 +2225,28 @@ describe("Activity Feed", () => {
     expect(withNoTeams).toBeNull();
   });
 
-  it("renders an 'edited_software' type activity for a team", () => {
+  it("renders an 'added_software' type activity for a team, falling back to the raw title when no display-name override is set", () => {
+    const activity = createMockActivity({
+      type: ActivityType.AddedSoftware,
+      details: {
+        software_title: "Foo bar",
+        software_display_name: "",
+        software_package: "foobar.pkg",
+        fleet_name: "Alphas",
+      },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(screen.getByText("Foo bar")).toBeInTheDocument();
+    expect(screen.queryByText("foobar.pkg")).toBeNull();
+  });
+
+  it("renders an 'edited_software' type activity for a team, preferring the display-name override over the title", () => {
     const activity = createMockActivity({
       type: ActivityType.EditedSoftware,
       details: {
         software_title: "Foo bar",
+        software_display_name: "Foo (renamed)",
         software_package: "foobar.pkg",
         fleet_name: "Alphas",
       },
@@ -2178,6 +2254,8 @@ describe("Activity Feed", () => {
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
     expect(screen.getByText("edited", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("Foo (renamed)")).toBeInTheDocument();
+    expect(screen.queryByText("foobar.pkg")).toBeNull();
     expect(
       screen.getByText(" on the ", {
         exact: false,
@@ -2189,11 +2267,12 @@ describe("Activity Feed", () => {
     expect(withNoTeams).toBeNull();
   });
 
-  it("renders a 'deleted_software' type activity for a team", () => {
+  it("renders a 'deleted_software' type activity for a team, preferring the display-name override over the title", () => {
     const activity = createMockActivity({
       type: ActivityType.DeletedSoftware,
       details: {
         software_title: "Foo bar",
+        software_display_name: "Foo (renamed)",
         software_package: "foobar.pkg",
         fleet_name: "Alphas",
       },
@@ -2201,9 +2280,8 @@ describe("Activity Feed", () => {
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
     expect(screen.getByText("deleted", { exact: false })).toBeInTheDocument();
-    expect(
-      screen.getByText("foobar.pkg", { exact: false })
-    ).toBeInTheDocument();
+    expect(screen.getByText("Foo (renamed)")).toBeInTheDocument();
+    expect(screen.queryByText("foobar.pkg")).toBeNull();
     expect(
       screen.getByText(" from the ", {
         exact: false,
@@ -2218,14 +2296,16 @@ describe("Activity Feed", () => {
   it("renders an 'added_software' type activity for hosts that are unassigned.", () => {
     const activity = createMockActivity({
       type: ActivityType.AddedSoftware,
-      details: { software_title: "Foo bar", software_package: "foobar.pkg" },
+      details: {
+        software_title: "Foo bar",
+        software_display_name: "",
+        software_package: "foobar.pkg",
+      },
     });
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
     expect(screen.getByText("added", { exact: false })).toBeInTheDocument();
-    expect(
-      screen.getByText("foobar.pkg", { exact: false })
-    ).toBeInTheDocument();
+    expect(screen.getByText("Foo bar")).toBeInTheDocument();
     expect(
       screen.getByText("to unassigned.", { exact: false })
     ).toBeInTheDocument();
@@ -2236,12 +2316,14 @@ describe("Activity Feed", () => {
       type: ActivityType.EditedSoftware,
       details: {
         software_title: "Foo bar",
+        software_display_name: "",
         software_package: "foobar.pkg",
       },
     });
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
     expect(screen.getByText("edited", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("Foo bar")).toBeInTheDocument();
     expect(
       screen.getByText("on unassigned", { exact: false })
     ).toBeInTheDocument();
@@ -2250,14 +2332,16 @@ describe("Activity Feed", () => {
   it("renders a 'deleted_software' type activity for hosts that are unassigned.", () => {
     const activity = createMockActivity({
       type: ActivityType.DeletedSoftware,
-      details: { software_title: "Foo bar", software_package: "foobar.pkg" },
+      details: {
+        software_title: "Foo bar",
+        software_display_name: "",
+        software_package: "foobar.pkg",
+      },
     });
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
     expect(screen.getByText("deleted", { exact: false })).toBeInTheDocument();
-    expect(
-      screen.getByText("foobar.pkg", { exact: false })
-    ).toBeInTheDocument();
+    expect(screen.getByText("Foo bar")).toBeInTheDocument();
     expect(
       screen.getByText("from unassigned.", { exact: false })
     ).toBeInTheDocument();
@@ -2267,7 +2351,7 @@ describe("Activity Feed", () => {
     const activity = createMockActivity({
       type: ActivityType.DeletedMultipleSavedQuery,
       details: {
-        query_ids: [1, 2, 3],
+        report_ids: [1, 2, 3],
       },
     });
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
@@ -2276,19 +2360,41 @@ describe("Activity Feed", () => {
       screen.getByText("deleted multiple reports", { exact: false })
     ).toBeInTheDocument();
   });
-  // test for wipe activity
-  it("renders a 'wiped_host' type activity for a team", () => {
+  it.each([
+    [ActivityType.WipedHost, "wiped"],
+    [ActivityType.ResetHost, "reset"],
+    [ActivityType.FailedReset, "Reset failed on"],
+  ])("renders a '%s' type activity", (type, verb) => {
     const activity = createMockActivity({
-      type: ActivityType.WipedHost,
+      type,
       details: {
         host_display_name: "Foo Host",
       },
     });
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
-    expect(screen.getByText("wiped", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(verb, { exact: false })).toBeInTheDocument();
     expect(screen.getByText("Foo Host", { exact: false })).toBeInTheDocument();
   });
+
+  it.each([ActivityType.FailedWipe, ActivityType.FailedReset])(
+    "renders a '%s' type activity without the Fleet actor",
+    (type) => {
+      const activity = createMockActivity({
+        type,
+        fleet_initiated: true,
+        details: {
+          host_display_name: "Foo Host",
+        },
+      });
+      render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+      expect(screen.queryByText("Fleet")).not.toBeInTheDocument();
+      expect(
+        screen.getByText("failed on", { exact: false })
+      ).toBeInTheDocument();
+    }
+  );
 
   it("renders a 'deleted_host' type activity for manual deletion", () => {
     const activity = createMockActivity({
@@ -2484,6 +2590,48 @@ describe("Activity Feed", () => {
     expect(screen.queryByText(/\(Default version\)/)).toBeNull();
   });
 
+  // Microsoft Store (Windows) app_store_app activities opt into the version
+  // suffix. Windows custom-package installs share host_platform=windows but
+  // ride a different activity type and must stay suffix-free.
+  it.each([
+    [ActivityType.InstalledAppStoreApp, "installed"],
+    [ActivityType.UninstalledAppStoreApp, "uninstalled"],
+    [ActivityType.CanceledInstallAppStoreApp, "canceled install"],
+    [ActivityType.CanceledUninstallAppStoreApp, "canceled uninstall"],
+  ])("appends the version name on a Windows %s activity", (activityType) => {
+    const activity = createMockActivity({
+      type: activityType,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "ChatGPT",
+        host_display_name: "PC-01",
+        host_platform: "windows",
+        version_name: "v1.2.3",
+        status: "installed",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText(/\(v1\.2\.3\)/)).toBeInTheDocument();
+  });
+
+  it("omits the version name on a Windows custom-package install activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.InstalledSoftware,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "Firefox",
+        host_display_name: "PC-01",
+        host_platform: "windows",
+        version_name: "Default version",
+        status: "installed",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.queryByText(/\(Default version\)/)).toBeNull();
+  });
+
   // The self-service and skipped-install branches of installedSoftware both
   // weave in versionSuffix. Pin both so a future refactor can't drop the suffix
   // on either path silently.
@@ -2566,6 +2714,25 @@ describe("Activity Feed", () => {
     expect(screen.queryByText(/\(Default version\)/)).toBeNull();
   });
 
+  it.each([
+    ActivityType.AddedAppStoreApp,
+    ActivityType.EditedAppStoreApp,
+    ActivityType.DeletedAppStoreApp,
+  ])("appends the version name on a Windows %s activity", (activityType) => {
+    const activity = createMockActivity({
+      type: activityType,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "ChatGPT",
+        platform: "windows",
+        version_name: "Pilot",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText(/\(Pilot\)/)).toBeInTheDocument();
+  });
+
   it("shows software_display_name over software_title for installed_software", () => {
     const activity = createMockActivity({
       type: ActivityType.InstalledSoftware,
@@ -2624,6 +2791,23 @@ describe("Activity Feed", () => {
         software_display_name: "Logic Pro (approved)",
         host_display_name: "Foo Host",
         status: "installed",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText("Logic Pro (approved)")).toBeInTheDocument();
+    expect(screen.queryByText("Logic Pro")).toBeNull();
+  });
+
+  it("shows software_display_name over software_title for added_app_store_app", () => {
+    const activity = createMockActivity({
+      type: ActivityType.AddedAppStoreApp,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "Logic Pro",
+        software_display_name: "Logic Pro (approved)",
+        platform: "darwin",
+        fleet_name: "Workstations",
       },
     });
 
@@ -3266,6 +3450,38 @@ describe("Activity Feed", () => {
     expect(screen.getByText("Workstations")).toBeInTheDocument();
   });
 
+  it("renders an added_label_to_host activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.AddedLabelToHost,
+      details: {
+        host_id: 1,
+        host_display_name: "Anna's MacBook Pro",
+        label_id: 2,
+        label_name: "Workstations",
+      },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText("added the label to .")).toBeInTheDocument();
+    expect(screen.getByText("Workstations")).toBeInTheDocument();
+    expect(screen.getByText("Anna's MacBook Pro")).toBeInTheDocument();
+  });
+
+  it("renders a removed_label_from_host activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.RemovedLabelFromHost,
+      details: {
+        host_id: 1,
+        host_display_name: "Anna's MacBook Pro",
+        label_id: 2,
+        label_name: "Workstations",
+      },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText("removed the label from .")).toBeInTheDocument();
+    expect(screen.getByText("Workstations")).toBeInTheDocument();
+    expect(screen.getByText("Anna's MacBook Pro")).toBeInTheDocument();
+  });
+
   it.each([
     [ActivityType.AddedSelfServiceCategory, "added", "to"],
     [ActivityType.EditedSelfServiceCategory, "edited", "in"],
@@ -3381,6 +3597,32 @@ describe("Activity Feed", () => {
       screen.getByText("edited custom host vital", { exact: false })
     ).toBeInTheDocument();
     expect(screen.getByText("Asset tag")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["fleet", "changed the AI provider to Fleet's built-in AI."],
+    ["anthropic", "changed the AI provider to Anthropic."],
+    ["openai", "changed the AI provider to OpenAI."],
+  ])("renders a changed_ai_provider activity for %s", (provider, want) => {
+    const activity = createMockActivity({
+      type: ActivityType.ChangedAIProvider,
+      details: { provider },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(screen.getByText(want, { exact: false })).toBeInTheDocument();
+  });
+
+  it("renders an edited_custom_ai_provider activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.EditedCustomAIProvider,
+      details: { provider: "anthropic" },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(
+      screen.getByText("edited custom AI settings.", { exact: false })
+    ).toBeInTheDocument();
   });
 
   it("renders a deleted_custom_host_vital activity", () => {
@@ -3635,6 +3877,36 @@ describe("Activity Feed", () => {
     ).toBeInTheDocument();
   });
 
+  it("renders enabled android zero-touch only enrollment activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.EnabledAndroidZeroTouchOnlyEnrollment,
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(
+      screen.getByText(
+        "enabled zero-touch only enrollment for Android hosts.",
+        {
+          exact: false,
+        }
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("renders disabled android zero-touch only enrollment activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.DisabledAndroidZeroTouchOnlyEnrollment,
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(
+      screen.getByText(
+        "disabled zero-touch only enrollment for Android hosts.",
+        { exact: false }
+      )
+    ).toBeInTheDocument();
+  });
+
   it("renders an 'unbound_host_from_idp_account' type activity", () => {
     const activity = createMockActivity({
       type: ActivityType.UnboundHostFromIdpAccount,
@@ -3789,5 +4061,22 @@ describe("opt-in configuration profile activities", () => {
       expect(container).toHaveTextContent("to Monday and Friday at 17:00.");
       expect(container).not.toHaveTextContent("Fooday");
     });
+  });
+});
+
+describe("viewed_host_unlock_pin activity", () => {
+  it("renders the actor and the host display name", () => {
+    const activity = createMockActivity({
+      type: ActivityType.ViewedHostUnlockPin,
+      actor_full_name: "Test User",
+      details: { host_display_name: "Test Samsung" },
+    });
+    const { container } = render(
+      <GlobalActivityItem activity={activity} isPremiumTier />
+    );
+
+    expect(container).toHaveTextContent(
+      "Test User viewed the unlock PIN for Test Samsung."
+    );
   });
 });

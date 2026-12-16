@@ -11,10 +11,12 @@ describe("generateSoftwareOptionHelpText", () => {
     const title = createMockSoftwareTitle({
       source: "programs",
       app_store_apps: null,
-      software_package: createMockSoftwarePackage({
-        name: "Notepad++.exe",
-        version: "8.9.6.4",
-      }),
+      packages: [
+        createMockSoftwarePackage({
+          name: "Notepad++.exe",
+          version: "8.9.6.4",
+        }),
+      ],
     });
 
     expect(generateSoftwareOptionHelpText(title)).toBe(
@@ -26,10 +28,12 @@ describe("generateSoftwareOptionHelpText", () => {
     const title = createMockSoftwareTitle({
       source: "apps",
       app_store_apps: null,
-      software_package: createMockSoftwarePackage({
-        name: "TestPackage-1.2.3.pkg",
-        version: "1.2.3",
-      }),
+      packages: [
+        createMockSoftwarePackage({
+          name: "TestPackage-1.2.3.pkg",
+          version: "1.2.3",
+        }),
+      ],
     });
 
     expect(generateSoftwareOptionHelpText(title)).toBe("macOS (.pkg) • 1.2.3");
@@ -42,23 +46,19 @@ describe("generateSoftwareOptionHelpText", () => {
     const title = createMockSoftwareTitle({
       source: "apps",
       app_store_apps: null,
-      software_package: createMockSoftwarePackage({
-        name: "TestPackage-1.2.3.pkg",
-        version: "1.2.3",
-      }),
       packages: [
         createMockSoftwarePackage({
-          installer_id: 1,
+          id: 1,
           name: "TestPackage-1.2.3.pkg",
           version: "1.2.3",
         }),
         createMockSoftwarePackage({
-          installer_id: 2,
+          id: 2,
           name: "TestPackage-2.0.0.pkg",
           version: "2.0.0",
         }),
         createMockSoftwarePackage({
-          installer_id: 3,
+          id: 3,
           name: "TestPackage-3.0.0.pkg",
           version: "3.0.0",
         }),
@@ -74,13 +74,9 @@ describe("generateSoftwareOptionHelpText", () => {
     const title = createMockSoftwareTitle({
       source: "apps",
       app_store_apps: null,
-      software_package: createMockSoftwarePackage({
-        name: "TestPackage-1.2.3.pkg",
-        version: "1.2.3",
-      }),
       packages: [
         createMockSoftwarePackage({
-          installer_id: 1,
+          id: 1,
           name: "TestPackage-1.2.3.pkg",
           version: "1.2.3",
         }),
@@ -110,14 +106,30 @@ describe("generateSoftwareOptionHelpText", () => {
     expect(generateSoftwareOptionHelpText(title)).toBe("macOS (App Store)");
   });
 
+  it("reads 'Windows (Microsoft Store)' for a Microsoft Store app", () => {
+    const title = createMockSoftwareTitle({
+      source: "programs",
+      app_store_apps: [
+        createMockAppStoreAppVersion({ platform: "windows", version: "" }),
+      ],
+      packages: null,
+    });
+
+    expect(generateSoftwareOptionHelpText(title)).toBe(
+      "Windows (Microsoft Store)"
+    );
+  });
+
   it("omits the version when the package has none", () => {
     const title = createMockSoftwareTitle({
       source: "programs",
       app_store_apps: null,
-      software_package: createMockSoftwarePackage({
-        name: "MyApp.exe",
-        version: "",
-      }),
+      packages: [
+        createMockSoftwarePackage({
+          name: "MyApp.exe",
+          version: "",
+        }),
+      ],
     });
 
     expect(generateSoftwareOptionHelpText(title)).toBe("Windows (.exe)");
@@ -128,10 +140,12 @@ describe("generateSoftwareOptionHelpText", () => {
       // null-platform source -> empty platform string, but the package has a version
       source: "go_binaries",
       app_store_apps: null,
-      software_package: createMockSoftwarePackage({
-        name: "mytool",
-        version: "1.2.3",
-      }),
+      packages: [
+        createMockSoftwarePackage({
+          name: "mytool",
+          version: "1.2.3",
+        }),
+      ],
     });
 
     expect(generateSoftwareOptionHelpText(title)).toBe("1.2.3");
@@ -141,7 +155,7 @@ describe("generateSoftwareOptionHelpText", () => {
     const title = createMockSoftwareTitle({
       source: "programs",
       app_store_apps: null,
-      software_package: null,
+      packages: null,
     });
 
     expect(generateSoftwareOptionHelpText(title)).toBe("");

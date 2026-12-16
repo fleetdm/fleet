@@ -240,3 +240,84 @@ func TestPlanAndStripOrgLogos(t *testing.T) {
 		assert.Contains(t, joined, "would upload org logo (dark)")
 	})
 }
+
+func TestPlanAndStripOrgLogosOmittedOrgInfo(t *testing.T) {
+	t.Parallel()
+
+	for name, orgSettings := range map[string]map[string]any{
+		"omitted": {},
+		"blank":   {"org_info": nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			actions, err := (&Client{}).planAndStripOrgLogos(orgSettings, t.TempDir(), false, func(string, ...any) {})
+			require.NoError(t, err)
+			require.Empty(t, actions)
+			require.Equal(t, map[string]any{"org_logo_url_light_mode": "", "org_logo_url_dark_mode": ""}, orgSettings["org_info"])
+		})
+	}
+}
+
+func TestApplyGitOpsOrgSettingsDefaultsSMTPPassword(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name     string
+		smtp     map[string]any
+		expected any
+	}{
+		{"omitted is not sent", map[string]any{}, nil},
+		{"blank is not sent", map[string]any{"password": nil}, nil},
+		{"empty is not sent", map[string]any{"password": ""}, nil},
+		{"string is sent", map[string]any{"password": "secret"}, "secret"},
+		{"non-string is sent", map[string]any{"password": 123456}, 123456},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			orgSettings := map[string]any{"smtp_settings": c.smtp}
+			_, err := applyGitOpsOrgSettingsDefaults(orgSettings, nil)
+			require.NoError(t, err)
+			password, present := c.smtp["password"]
+			require.Equal(t, c.expected != nil, present)
+			require.Equal(t, c.expected, password)
+		})
+	}
+}
+
+func TestApplyGitOpsOrgSettingsDefaultsAIProvider(t *testing.T) {
+	t.Parallel()
+
+	current := &fleet.EnrichedAppConfig{}
+	current.AIProvider = fleet.AIProviderSettings{
+		Provider: fleet.AIProviderAnthropic,
+		APIKey:   fleet.MaskedPassword,
+		LowModel: "claude-low", HighModel: "claude-high",
+	}
+
+	t.Run("omitted clears it and warns", func(t *testing.T) {
+		orgSettings := map[string]any{}
+		resets, err := applyGitOpsOrgSettingsDefaults(orgSettings, current)
+		require.NoError(t, err)
+		require.Equal(t, map[string]any{"provider": "", "api_key": "", "low_model": "", "high_model": ""}, orgSettings["ai_provider"])
+		require.Equal(t, []string{"api_key", "high_model", "low_model", "provider"}, resets["ai_provider"])
+	})
+
+	t.Run("a blank key is sent", func(t *testing.T) {
+		// The server requires the key on every GitOps run, so a blank one isn't dropped to keep the stored key.
+		aiProvider := map[string]any{"provider": "anthropic", "low_model": "claude-low", "high_model": "claude-high"}
+		resets, err := applyGitOpsOrgSettingsDefaults(map[string]any{"ai_provider": aiProvider}, current)
+		require.NoError(t, err)
+		require.Contains(t, aiProvider, "api_key")
+		require.Empty(t, aiProvider["api_key"])
+		require.Equal(t, []string{"api_key"}, resets["ai_provider"])
+	})
+
+	t.Run("not configured", func(t *testing.T) {
+		// Not sent, so a server that predates ai_provider doesn't reject the run.
+		for _, current := range []*fleet.EnrichedAppConfig{nil, {}} {
+			orgSettings := map[string]any{}
+			resets, err := applyGitOpsOrgSettingsDefaults(orgSettings, current)
+			require.NoError(t, err)
+			require.NotContains(t, orgSettings, "ai_provider")
+			require.NotContains(t, resets, "ai_provider")
+		}
+	})
+}

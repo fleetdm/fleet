@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261116203124, Down_20261116203124)
+	MigrationClient.AddMigration("Add tables for App Store app install state and attempt history", Up_20261116203124)
 }
 
 // VPPAppInstallStateQuery computes every host_vpp_app_installs row from host_vpp_software_installs. Each pointer is the
@@ -148,9 +148,5 @@ ON DUPLICATE KEY UPDATE
 		return fmt.Errorf("backfill host_vpp_app_installs: %w", err)
 	}
 
-	return nil
-}
-
-func Down_20261116203124(tx *sql.Tx) error {
 	return nil
 }

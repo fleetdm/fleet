@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -347,10 +348,10 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 					return true, nil
 				}
 				ds.MaybeUpdateSetupExperienceScriptStatusFuncInvoked = false
-				ds.HostByIdentifierFunc = func(ctx context.Context, uuid string) (*fleet.Host, error) {
+				mockHostBySetupExperienceUUID(&ds.DataStore, func(ctx context.Context, uuid string) (*fleet.Host, error) {
 					require.Equal(t, hostUUID, uuid)
 					return &fleet.Host{ID: 1, UUID: uuid, Platform: "linux"}, nil
-				}
+				})
 
 				result := fleet.SetupExperienceScriptResult{
 					HostUUID:    hostUUID,
@@ -403,10 +404,10 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 					return true, nil
 				}
 				ds.MaybeUpdateSetupExperienceSoftwareInstallStatusFuncInvoked = false
-				ds.HostByIdentifierFunc = func(ctx context.Context, uuid string) (*fleet.Host, error) {
+				mockHostBySetupExperienceUUID(&ds.DataStore, func(ctx context.Context, uuid string) (*fleet.Host, error) {
 					require.Equal(t, hostUUID, uuid)
 					return &fleet.Host{ID: 1, UUID: uuid, Platform: "linux"}, nil
-				}
+				})
 
 				result := fleet.SetupExperienceSoftwareInstallResult{
 					HostUUID:        hostUUID,
@@ -470,10 +471,10 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 					return true, nil
 				}
 				ds.MaybeUpdateSetupExperienceVPPStatusFuncInvoked = false
-				ds.HostByIdentifierFunc = func(ctx context.Context, uuid string) (*fleet.Host, error) {
+				mockHostBySetupExperienceUUID(&ds.DataStore, func(ctx context.Context, uuid string) (*fleet.Host, error) {
 					require.Equal(t, hostUUID, uuid)
 					return &fleet.Host{ID: 1, UUID: uuid, Platform: "linux"}, nil
-				}
+				})
 
 				result := fleet.SetupExperienceVPPInstallResult{
 					HostUUID:      hostUUID,
@@ -506,14 +507,14 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 			require.Equal(t, fleet.SetupExperienceStatusFailure, status)
 			return true, nil
 		}
-		ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+		mockHostBySetupExperienceUUID(&ds.DataStore, func(ctx context.Context, identifier string) (*fleet.Host, error) {
 			return &fleet.Host{
 				ID:       1,
 				UUID:     hostUUID,
 				Platform: "darwin",
 				TeamID:   &teamID,
 			}, nil
-		}
+		})
 		ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
 			require.Equal(t, teamID, tid)
 			return &fleet.TeamLite{
@@ -611,14 +612,14 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 		}
 		ds.MaybeUpdateSetupExperienceSoftwareInstallStatusFuncInvoked = false
 
-		ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+		mockHostBySetupExperienceUUID(&ds.DataStore, func(ctx context.Context, identifier string) (*fleet.Host, error) {
 			return &fleet.Host{
 				ID:       1,
 				UUID:     hostUUID,
 				Platform: "darwin",
 				TeamID:   &teamID,
 			}, nil
-		}
+		})
 		ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
 			return &fleet.TeamLite{
 				ID: teamID,
@@ -728,12 +729,12 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 		// (see fleet.HostUUIDForSetupExperience). Set it so the cancel
 		// helper can locate setup-experience rows.
 		osqueryHostID := "windows-osquery-id"
-		ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+		mockHostBySetupExperienceUUID(&ds.DataStore, func(ctx context.Context, identifier string) (*fleet.Host, error) {
 			return &fleet.Host{
 				ID: 2, UUID: hostUUID, Platform: "windows",
 				TeamID: &teamID, OsqueryHostID: &osqueryHostID,
 			}, nil
-		}
+		})
 		ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
 			require.Equal(t, teamID, tid)
 			return &fleet.TeamLite{
@@ -850,6 +851,7 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 			name                 string
 			primary              func(context.Context, string) (*fleet.MDMWindowsHostConfigState, error)
 			fallbackDevice       *fleet.MDMWindowsEnrolledDevice // nil = fallback also returns notFound
+			zeroTouch            fleet.WindowsZeroTouchStatus
 			expectCancel         bool
 			expectFallbackLookup bool
 		}{
@@ -871,6 +873,18 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 			{
 				name:         "case 4: post-OOBE manual orbit + auto-Windows-MDM (Programmatic -> None)",
 				primary:      returns(fleet.WindowsMDMAwaitingConfigurationNone),
+				expectCancel: false,
+			},
+			{
+				name:         "case 4, Windows zero-touch setup after the sign-in",
+				primary:      returns(fleet.WindowsMDMAwaitingConfigurationNone),
+				zeroTouch:    fleet.WindowsZeroTouchSettingUp,
+				expectCancel: true,
+			},
+			{
+				name:         "case 4, Windows zero-touch setup that already failed",
+				primary:      returns(fleet.WindowsMDMAwaitingConfigurationNone),
+				zeroTouch:    fleet.WindowsZeroTouchFailed,
 				expectCancel: false,
 			},
 			{
@@ -913,12 +927,12 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 				ds.MaybeUpdateSetupExperienceSoftwareInstallStatusFunc = func(ctx context.Context, hUUID string, executionID string, status fleet.SetupExperienceStatusResultStatus) (bool, error) {
 					return true, nil
 				}
-				ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+				mockHostBySetupExperienceUUID(&ds.DataStore, func(ctx context.Context, identifier string) (*fleet.Host, error) {
 					return &fleet.Host{
 						ID: 7, UUID: hostUUID, Platform: "windows", ComputerName: computerName,
 						TeamID: &teamID, OsqueryHostID: &osqueryHostID,
 					}, nil
-				}
+				})
 				ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
 					return &fleet.TeamLite{
 						ID: teamID,
@@ -930,6 +944,13 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 					}, nil
 				}
 				ds.GetMDMWindowsHostConfigStateFunc = tc.primary
+				ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+					require.True(t, ctxdb.IsPrimaryRequired(ctx), "the sign-in may not be on a replica yet")
+					if tc.zeroTouch == "" {
+						return nil, &notFoundError{}
+					}
+					return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: tc.zeroTouch}, nil
+				}
 				ds.MDMWindowsGetUnlinkedEnrolledDeviceWithDeviceNameFunc = func(ctx context.Context, deviceName string) (*fleet.MDMWindowsEnrolledDevice, error) {
 					require.Equal(t, computerName, deviceName)
 					if tc.fallbackDevice == nil {
@@ -938,6 +959,7 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 					return tc.fallbackDevice, nil
 				}
 				ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hUUID string, tID uint) ([]*fleet.SetupExperienceStatusResult, error) {
+					require.True(t, ctxdb.IsPrimaryRequired(ctx), "the failed result may not be on a replica yet")
 					return []*fleet.SetupExperienceStatusResult{
 						{
 							ID:                              5,
@@ -1018,12 +1040,12 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 		// it does NOT reach that path because of the require_all=false
 		// early-return.
 		osqueryHostID := "windows-osquery-id-noreq"
-		ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+		mockHostBySetupExperienceUUID(&ds.DataStore, func(ctx context.Context, identifier string) (*fleet.Host, error) {
 			return &fleet.Host{
 				ID: 3, UUID: hostUUID, Platform: "windows",
 				TeamID: &teamID, OsqueryHostID: &osqueryHostID,
 			}, nil
-		}
+		})
 		ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
 			return &fleet.TeamLite{
 				ID: teamID,
@@ -1064,4 +1086,20 @@ func TestMaybeUpdateSetupExperience(t *testing.T) {
 		require.False(t, ds.ListSetupExperienceResultsByHostUUIDFuncInvoked,
 			"require_all=false should early-return before listing setup-experience results")
 	})
+}
+
+// mockHostBySetupExperienceUUID has HostIDBySetupExperienceUUID and Host return the host that get gives for a setup experience UUID.
+func mockHostBySetupExperienceUUID(ds *mock.DataStore, get func(ctx context.Context, uuid string) (*fleet.Host, error)) {
+	hosts := make(map[uint]*fleet.Host)
+	ds.HostIDBySetupExperienceUUIDFunc = func(ctx context.Context, uuid string) (uint, error) {
+		host, err := get(ctx, uuid)
+		if err != nil {
+			return 0, err
+		}
+		hosts[host.ID] = host
+		return host.ID, nil
+	}
+	ds.HostFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
+		return hosts[id], nil
+	}
 }

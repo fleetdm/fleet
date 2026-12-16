@@ -4,6 +4,10 @@ The best way to do [Autopilot without Autopilot](https://fleetdm.com/articles/au
 
 You can do zero touch today with a [provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package): a partner preinstalls Fleet's agent (fleetd), and new computers enroll in Fleet the first time they're online.
 
+<div purpose="embedded-content">
+   <iframe src="https://www.youtube.com/embed/QJNpKB2yNmE" allowfullscreen></iframe>
+</div>
+
 ## What's new
 
 With a [provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package), the end user creates their own Windows account during setup, and software installs after they sign in. With a Fleet factory image, all of that happens first:
@@ -24,7 +28,7 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 ## Prerequisites
 
 - Fleet Premium 5.2.0 (January 2027) or later, with [Windows MDM turned on](https://fleetdm.com/guides/windows-mdm-setup).
-- Your IdP connected in **Settings > Integrations > Identity provider (IdP)**.
+- Your IdP connected in **Settings > Integrations > Authentication (SSO) > End users**.
 - Windows 11 Pro computers ordered through your OEM's custom factory image program.
 
 ## Step 1: Set up the fleet for new computers
@@ -32,7 +36,7 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 Choose the fleet new computers should join, then set up what happens on first boot.
 
 1. Select the fleet from the fleet dropdown.
-2. Go to **Controls > Setup experience > End user authentication** and turn on end user authentication.
+2. Go to **Controls > Setup experience > Users** and, under **End user authentication**, check **Require IdP authentication**.
 3. Go to **Controls > Setup experience > Install software**, select the **Windows** tab, and add the software every end user should have on day one.
 4. Optional: go to **Controls > OS settings > Disk encryption** and turn on disk encryption. Fleet turns on BitLocker during setup and stores the recovery key.
 
@@ -60,6 +64,8 @@ Changes you make to the fleet in Step 1, like adding software, apply to every ne
 6. Windows signs them out. They sign in with their new password.
 7. Windows offers to set up a Windows Hello PIN.
 
+> **Note:** A Windows password that matches the end user's IdP password is coming soon. Today, the end user chooses a new password at point 5 above.
+
 Setup takes a few minutes, depending on how much software you add.
 
 ## Further reading
@@ -67,6 +73,7 @@ Setup takes a few minutes, depending on how much software you add.
 - [Autopilot without Autopilot: zero-touch Windows deployment with Fleet](https://fleetdm.com/articles/autopilot-without-autopilot)
 - [Preinstall Fleet's agent on Windows with a provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package)
 - [Windows and Linux setup experience](https://fleetdm.com/guides/windows-linux-setup-experience)
+- [Provision Windows devices with Fleet, Okta, and a partner](https://fleetdm.com/guides/provision-windows-devices-with-fleet-okta-and-a-partner)
 
 <meta name="articleTitle" value="Windows zero touch without Entra or Autopilot">
 <meta name="authorFullName" value="Luke Heath">

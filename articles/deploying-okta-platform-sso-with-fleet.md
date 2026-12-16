@@ -62,7 +62,7 @@ The recommended approach is to use Fleet as a SCEP proxy with Okta's dynamic cha
 
 #### Step 2: Add Okta as a CA in Fleet
 
-In Fleet, go to **Settings** → **Integrations** → **Certificate enrollment** and click **Add CA**. Select **Okta CA or Microsoft Device Enrollment service (NDES)** and enter the values from step 7:
+In Fleet, go to **Settings** → **Integrations** → **Certificate authorities** and click **Add CA**. Select **Dynamic SCEP - Okta CA or Microsoft Network Device Enrollment Service (NDES)** and enter the values from step 7:
 
 - **SCEP URL:** The SCEP URL from Okta
 - **Admin URL:** The Challenge URL from Okta
@@ -94,13 +94,13 @@ Open [iMazing Profile Editor](https://imazing.com/profile-editor), create a new 
 **Under SCEP:**
 - **URL:** `$FLEET_VAR_NDES_SCEP_PROXY_URL`
 - **Challenge:** `$FLEET_VAR_NDES_SCEP_CHALLENGE`
-- **Subject:** `CN=managementAttestation %HardwareUUID%`, plus an OU field with value `$FLEET_VAR_CERTIFICATE_RENEWAL_ID`
+- **Subject:** `CN=managementAttestation %HardwareUUID% $FLEET_VAR_CERTIFICATE_RENEWAL_ID`
 - **Key Size:** 2048
 - **Key Usage:** Signing
 - **Key is Extractable:** Unchecked
 - **Allow All Apps Access:** Checked
 
-**Important:** The Subject must include both the CN and an OU field with `$FLEET_VAR_CERTIFICATE_RENEWAL_ID`. In raw XML, the Subject array should look like this:
+**Important:** The Subject CN must include `$FLEET_VAR_CERTIFICATE_RENEWAL_ID`. For most certificate authorities, this variable goes in the OU. Okta is different: it keeps only the CN from the certificate request and drops the OU, so the variable must go in the CN. In raw XML, the Subject array should look like this:
 
 ```xml
 <key>Subject</key>
@@ -108,13 +108,7 @@ Open [iMazing Profile Editor](https://imazing.com/profile-editor), create a new 
     <array>
         <array>
             <string>CN</string>
-            <string>managementAttestation %HardwareUUID%</string>
-        </array>
-    </array>
-    <array>
-        <array>
-            <string>OU</string>
-            <string>$FLEET_VAR_CERTIFICATE_RENEWAL_ID</string>
+            <string>managementAttestation %HardwareUUID% $FLEET_VAR_CERTIFICATE_RENEWAL_ID</string>
         </array>
     </array>
 </array>
@@ -122,7 +116,7 @@ Open [iMazing Profile Editor](https://imazing.com/profile-editor), create a new 
 
 Fleet replaces `$FLEET_VAR_NDES_SCEP_PROXY_URL`, `$FLEET_VAR_NDES_SCEP_CHALLENGE`, and `$FLEET_VAR_CERTIFICATE_RENEWAL_ID` with the appropriate values each time the profile is delivered to a host. Each host receives a unique, short-lived challenge rather than a shared static secret.
 
-> **Important:** Fleet automatically renews this certificate when `$FLEET_VAR_CERTIFICATE_RENEWAL_ID` is in the OU field (already included above). Use the osquery policy below to monitor certificate expiry across your fleet.
+> **Important:** Fleet automatically renews this certificate when `$FLEET_VAR_CERTIFICATE_RENEWAL_ID` is in the CN (already included above). Fleet only reads the first 255 characters of the CN, so keep the text before the variable short. Use the osquery policy below to monitor certificate expiry across your fleet.
 
 ```sql
 -- Returns 1 if all Okta certs are valid for >30 days (PASSING)
@@ -209,7 +203,7 @@ On your Fleet server, select the fleet you want to deploy Platform SSO to. Navig
 
 Select the `OktaVerify-Installer.pkg` file on your computer, then click the **Add software** button.
 
-Choose if you want to manually install the Okta Verify app on your hosts or have Fleet automatically do it. If you select **Automatic**, Fleet will create a policy to detect which hosts do not have the Okta Verify app and install it. If you select **Manual**, you'll need to trigger the install from the Software tab on individual hosts from the host's details page.
+Turn on **Deploy** to have Fleet create a policy that installs Okta Verify on hosts that don't have it. Leave it off to install manually from each host's **Software** tab.
 
 ## Build the Platform SSO Configuration Profiles
 

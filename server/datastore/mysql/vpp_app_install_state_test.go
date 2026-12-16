@@ -375,7 +375,7 @@ func testVPPAppInstallStateReadCutover(t *testing.T, ds *Datastore) {
 		name    string
 		version *uint
 	}{{"S45", new(app.AppTeamID)}, {"S47", nil}} {
-		join, args, err := ds.vppAppJoin(ctx, app.VPPAppID, read.version, fleet.SoftwareInstalled)
+		join, args, err := ds.vppAppJoin(ctx, app.VPPAppID, read.version, 0, fleet.SoftwareInstalled)
 		require.NoError(t, err)
 		explain(read.name, `SELECT h.id FROM hosts h `+join, args...)
 	}
@@ -412,6 +412,23 @@ func refreshVPPAppInstallStateForTest(t *testing.T, ds *Datastore) {
 		`SELECT DISTINCT host_id, adam_id, platform FROM host_vpp_software_installs
 		UNION SELECT DISTINCT host_id, adam_id, platform FROM host_vpp_app_installs`))
 	lockAndRefreshVPPAppInstallState(t, ds, keys...)
+}
+
+// refreshVPPAppInstallStateOnConnForTest refreshes every key on conn, for tests that disable foreign key checks on one
+// connection.
+func refreshVPPAppInstallStateOnConnForTest(t *testing.T, conn *sqlx.Conn) {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := conn.BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	var keys []hostVPPAppKey
+	require.NoError(t, sqlx.SelectContext(ctx, tx, &keys,
+		`SELECT DISTINCT host_id, adam_id, platform FROM host_vpp_software_installs
+		UNION SELECT DISTINCT host_id, adam_id, platform FROM host_vpp_app_installs`))
+	require.NoError(t, lockVPPAppInstallKeys(ctx, tx, keys))
+	require.NoError(t, refreshVPPAppInstallState(ctx, tx, keys))
+	require.NoError(t, tx.Commit())
 }
 
 func testVPPAppInstallStateSerialization(t *testing.T, ds *Datastore) {
@@ -1032,7 +1049,9 @@ func assertVPPAppInstallReadsMatchRequests(t *testing.T, ds *Datastore) {
 		AdamID   string `db:"adam_id"`
 		Platform string `db:"platform"`
 	}
-	require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &versions, `SELECT id, adam_id, platform FROM vpp_apps_teams ORDER BY id`))
+	// Microsoft Store installs live in the package install tables, not host_vpp_software_installs.
+	require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &versions,
+		`SELECT id, adam_id, platform FROM vpp_apps_teams WHERE platform <> 'windows' ORDER BY id`))
 	var allVersions []uint
 	byApp := make(map[fleet.VPPAppID][]uint)
 	for _, v := range versions {
@@ -1069,18 +1088,24 @@ func assertVPPAppInstallReadsMatchRequests(t *testing.T, ds *Datastore) {
 	}
 
 	var apps []fleet.VPPAppID
-	require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &apps, `SELECT adam_id, platform FROM vpp_apps`))
+	require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &apps, `SELECT adam_id, platform FROM vpp_apps WHERE platform <> 'windows'`))
 	for _, app := range apps {
 		params["adam_id"], params["platform"] = app.AdamID, app.Platform
-		for _, status := range []fleet.SoftwareInstallerStatus{fleet.SoftwareInstalled, fleet.SoftwareInstallFailed, fleet.SoftwareFailed} {
-			params["status"] = status
-			if status == fleet.SoftwareFailed {
-				params["status"] = fleet.SoftwareInstallFailed
+		var appFleetIDs []uint
+		require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &appFleetIDs,
+			`SELECT DISTINCT global_or_team_id FROM vpp_apps_teams WHERE adam_id = ? AND platform = ?`, app.AdamID, app.Platform))
+		for _, fleetID := range appFleetIDs {
+			params["global_or_team_id"] = fleetID
+			for _, status := range []fleet.SoftwareInstallerStatus{fleet.SoftwareInstalled, fleet.SoftwareInstallFailed, fleet.SoftwareFailed} {
+				params["status"] = status
+				if status == fleet.SoftwareFailed {
+					params["status"] = fleet.SoftwareInstallFailed
+				}
+				join, args, err := ds.vppAppJoin(ctx, app, nil, fleetID, status)
+				require.NoError(t, err)
+				legacyStmt, legacyArgs := named(`SELECT h.id FROM hosts h ` + fmt.Sprintf(legacyVPPAppTerminalJoinQuery, vppAppHostStatusNamedQuery("ranked", "ncr", "")))
+				require.Equal(t, vppInstallReadRows(t, ds, legacyStmt, legacyArgs...), vppInstallReadRows(t, ds, `SELECT h.id FROM hosts h `+join, args...), "title status filter %v fleet %d %s", app, fleetID, status)
 			}
-			join, args, err := ds.vppAppJoin(ctx, app, nil, status)
-			require.NoError(t, err)
-			legacyStmt, legacyArgs := named(`SELECT h.id FROM hosts h ` + fmt.Sprintf(legacyVPPAppTerminalJoinQuery, vppAppHostStatusNamedQuery("ranked", "ncr", "")))
-			require.Equal(t, vppInstallReadRows(t, ds, legacyStmt, legacyArgs...), vppInstallReadRows(t, ds, `SELECT h.id FROM hosts h `+join, args...), "title status filter %v %s", app, status)
 		}
 	}
 
@@ -1091,7 +1116,7 @@ func assertVPPAppInstallReadsMatchRequests(t *testing.T, ds *Datastore) {
 		params["version_ids"] = versionIDs
 		for _, status := range []fleet.SoftwareInstallerStatus{fleet.SoftwareInstalled, fleet.SoftwareInstallFailed, fleet.SoftwareInstallPending} {
 			params["status"] = status
-			join, args, err := ds.vppAppJoin(ctx, fleet.VPPAppID{AdamID: version.AdamID, Platform: fleet.InstallableDevicePlatform(version.Platform)}, new(version.ID), status)
+			join, args, err := ds.vppAppJoin(ctx, fleet.VPPAppID{AdamID: version.AdamID, Platform: fleet.InstallableDevicePlatform(version.Platform)}, new(version.ID), 0, status)
 			require.NoError(t, err)
 			legacyStmt, legacyArgs := named(fmt.Sprintf(`SELECT h.id FROM hosts h JOIN (%s) hss ON hss.host_id = h.id AND hss.vpp_app_team_id = :vpp_app_team_id AND hss.status = :status`, legacyVPPAppVersionHostStatusesQuery))
 			require.Equal(t, vppInstallReadRows(t, ds, legacyStmt, legacyArgs...), vppInstallReadRows(t, ds, `SELECT h.id FROM hosts h `+join, args...), "version status filter %d %s", version.ID, status)
@@ -1351,9 +1376,11 @@ FROM (
 		) AS rn
 	FROM
 		host_vpp_software_installs hvsi
+		JOIN vpp_apps_teams vat ON vat.id = hvsi.vpp_app_team_id
 	WHERE
 		hvsi.adam_id = :adam_id
 		AND hvsi.platform = :platform
+		AND vat.global_or_team_id = :global_or_team_id
 		AND hvsi.canceled = 0
 ) ranked
 LEFT JOIN
@@ -1373,9 +1400,11 @@ WHERE
 		FROM
 			upcoming_activities ua
 			JOIN vpp_app_upcoming_activities vaua ON ua.id = vaua.upcoming_activity_id
+			JOIN vpp_apps_teams vat ON vat.id = vaua.vpp_app_team_id
 		WHERE
 			vaua.adam_id = :adam_id
 			AND vaua.platform = :platform
+			AND vat.global_or_team_id = :global_or_team_id
 			AND ua.activity_type = 'vpp_app_install'
 	)
 ) hss ON hss.host_id = h.id

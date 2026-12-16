@@ -38,6 +38,20 @@ const (
 	// SystemServiceName is the name of Orbit system service
 	// The service name is used by the OS service management framework
 	SystemServiceName = "Fleet osquery"
+	// AgentDisplayName is the name end users see for the agent: the Windows Task Manager and Installed apps names.
+	AgentDisplayName = "Fleet"
+	// AgentLinuxProcessName is the agent's process name on Linux, lowercase like other Linux process names.
+	AgentLinuxProcessName = "fleet"
+	// AgentPublisher is the Manufacturer of fleetd's MSI and the company name of its Windows executables. Installed apps
+	// shows it as the publisher, which tells fleetd's "Fleet" entry apart from other apps with that name.
+	AgentPublisher = "Fleet Device Management (fleetdm.com)"
+	// WindowsCredentialProviderCLSID is the COM class of the credential provider and filter that Windows zero-touch setup
+	// registers. fleetd's uninstall unregisters it too: left registered without fleetd, it keeps the sign-in screen locked.
+	WindowsCredentialProviderCLSID = "{1432F3C6-8A31-4495-B9CB-18FF99EBC971}" //nolint:gosec // G101 false positive: a class ID
+	// WindowsSignInViewAccountName is the hidden local account that shows the sign-in page at the Windows sign-in screen
+	// during zero-touch setup. Its comment marks it as fleetd's: fleetd and its uninstall leave other accounts alone.
+	WindowsSignInViewAccountName    = "_fleetsignin"
+	WindowsSignInViewAccountComment = "Fleet: shows the sign-in page at the Windows sign-in screen during setup"
 	// FleetTLSClientCertificateFileName is the name of the TLS client certificate file
 	// used when connecting to the Fleet server.
 	FleetTLSClientCertificateFileName = "fleet_client.crt"

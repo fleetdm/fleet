@@ -139,17 +139,17 @@ func TestMDMAppleConfigProfileScreenPayloadContent(t *testing.T) {
 		{
 			testName:     "AllFileVaultScreened",
 			payloadTypes: []string{"com.apple.security.FDERecoveryKeyEscrow", "com.apple.MCX.FileVault2", "com.apple.security.FDERecoveryRedirect"},
-			shouldFail:   []string{mobileconfig.DiskEncryptionProfileRestrictionErrMsg},
+			shouldFail:   []string{ErrMissingLicense.Error()},
 		},
 		{
 			testName:     "FileVault2Screened",
 			payloadTypes: []string{"com.apple.security.firewall", "com.apple.MCX.FileVault2"},
-			shouldFail:   []string{mobileconfig.DiskEncryptionProfileRestrictionErrMsg},
+			shouldFail:   []string{ErrMissingLicense.Error()},
 		},
 		{
 			testName:     "FDERecoveryKeyEscrowScreened",
 			payloadTypes: []string{"com.apple.security.FDERecoveryKeyEscrow"},
-			shouldFail:   []string{mobileconfig.DiskEncryptionProfileRestrictionErrMsg},
+			shouldFail:   []string{ErrMissingLicense.Error()},
 		},
 		{
 			testName:     "FDERecoveryRedirectScreened",
@@ -164,7 +164,7 @@ func TestMDMAppleConfigProfileScreenPayloadContent(t *testing.T) {
 		{
 			testName:     "FileVaultMixedWithOtherPayloadTypes",
 			payloadTypes: []string{"com.apple.MCX.FileVault2", "com.apple.security.firewall", "com.apple.security.FDERecoveryKeyEscrow", "com.apple.MCX"},
-			shouldFail:   []string{mobileconfig.DiskEncryptionProfileRestrictionErrMsg},
+			shouldFail:   []string{ErrMissingLicense.Error()},
 		},
 		{
 			testName:     "NoPayloadContent",
@@ -181,7 +181,7 @@ func TestMDMAppleConfigProfileScreenPayloadContent(t *testing.T) {
 			require.Equal(t, "ValidName", parsed.Name)
 			require.Equal(t, "ValidIdentifier", parsed.Identifier)
 
-			// Test with allowCustomOSUpdatesAndFileVault = false (default behavior)
+			// Fleet Free
 			err = parsed.ValidateUserProvided(false)
 			for _, pt := range c.shouldFail {
 				require.Error(t, err)
@@ -225,11 +225,21 @@ func TestMDMAppleConfigProfileAllowCustomFileVault(t *testing.T) {
 			require.Equal(t, "ValidName", parsed.Name)
 			require.Equal(t, "ValidIdentifier", parsed.Identifier)
 
-			// When allowCustomFileVault = true, these profiles should be allowed
+			// Fleet Premium allows them
 			err = parsed.ValidateUserProvided(true)
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestMDMAppleConfigProfileUnsupportedPayloadTypesError(t *testing.T) {
+	mc := MobileconfigForTest("ValidName", "ValidIdentifier", uuid.NewString(),
+		mcPayloadContentForTest([]string{"com.apple.MCX.FileVault2", "com.apple.security.FDERecoveryRedirect"}))
+	parsed, err := NewMDMAppleConfigProfile(mc, nil)
+	require.NoError(t, err)
+
+	err = parsed.ValidateUserProvided(true)
+	require.EqualError(t, err, "unsupported PayloadType(s): com.apple.security.FDERecoveryRedirect")
 }
 
 func TestMDMAppleRawDeclarationValidateUserProvided(t *testing.T) {
@@ -1234,6 +1244,14 @@ func TestIsMacIdentifier(t *testing.T) {
 		{product: "iPad13,18", want: false},
 		{product: "iPodTouch9,1", want: false},
 
+		// --- Apple TV (managed over MDM, never a Mac) ---
+		// These must not error: callers treat an error as a hard failure, which
+		// would break Apple TV enrollment (see isMacACMESupported).
+		{product: "AppleTV5,3", want: false},
+		{product: "AppleTV6,2", want: false},
+		{product: "AppleTV11,1", want: false},
+		{product: "AppleTV14,1", want: false},
+
 		// --- Virtual Mac machines ---
 		{product: "VirtualMac2,1", want: true},
 
@@ -1523,6 +1541,33 @@ func TestMDMAppleSetupPayloadValidateManagedLocalAccount(t *testing.T) {
 				return
 			}
 			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestIsAttestationCapableAppleTV(t *testing.T) {
+	for _, tc := range []struct {
+		product string
+		want    bool
+		wantErr bool
+	}{
+		{product: "AppleTV5,3"},
+		{product: "AppleTV6,2"},
+		{product: "AppleTV11,1", want: true},
+		{product: "AppleTV14,1", want: true},
+		{product: "iPad13,18"},
+		{product: "MacBookPro18,4"},
+		{product: "AppleTV111", wantErr: true},
+		{product: "", wantErr: true},
+	} {
+		t.Run(tc.product, func(t *testing.T) {
+			got, err := IsAttestationCapableAppleTV(tc.product)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
 		})
 	}
 }

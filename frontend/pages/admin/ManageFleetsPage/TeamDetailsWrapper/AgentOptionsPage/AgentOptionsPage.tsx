@@ -9,7 +9,7 @@ import CustomLink from "components/CustomLink";
 import { validateYaml } from "components/forms/validators";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import PageDescription from "components/PageDescription";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { notify } from "components/ToastNotification";
 // @ts-ignore
 import YamlAce from "components/YamlAce";
@@ -108,7 +108,7 @@ const AgentOptionsPage = ({
     setIsUpdatingAgentOptions(true);
 
     // Formatting of API not UI and allows empty agent options
-    const formDataToSubmit = agentOptions
+    const formDataToSubmit = agentOptions?.trim()
       ? yaml.load(agentOptions)
       : EMPTY_AGENT_OPTIONS;
 
@@ -173,7 +173,7 @@ const AgentOptionsPage = ({
       />
 
       {isFetchingTeamOptions ? (
-        <Spinner />
+        <PageLoadingSpinner />
       ) : (
         <form
           className={`${baseClass}__form`}

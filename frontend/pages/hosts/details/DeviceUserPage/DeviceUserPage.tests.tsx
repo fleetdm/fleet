@@ -1,4 +1,5 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import React from "react";
 
@@ -12,6 +13,7 @@ import {
 } from "interfaces/host";
 import { HostPlatform } from "interfaces/platform";
 import { IHostPolicy } from "interfaces/policy";
+import { SetupStepStatus, WindowsZeroTouchStatus } from "interfaces/setup";
 import PATHS from "router/paths";
 import deviceUserAPI, {
   IGetSetupExperienceStatusesResponse,
@@ -22,12 +24,15 @@ import {
   customDeviceHandler,
   defaultDeviceCertificatesHandler,
   defaultDeviceHandler,
+  defaultMacAdminsHandler,
   deviceSetupExperienceHandler,
   emptySetupExperienceHandler,
+  googleConditionalAccessHandler,
   ssoRequiredDeviceCertificatesHandler,
   ssoRequiredDeviceHandler,
   unauthorizedDeviceHandler,
 } from "test/handlers/device-handler";
+import { emptyDeviceSelfServiceCategoriesHandler } from "test/handlers/self-service-categories-handlers";
 import mockServer from "test/mock-server";
 import {
   baseUrl,
@@ -38,6 +43,12 @@ import {
 import PolicyDetailsModal from "../cards/Policies/HostPoliciesTable/PolicyDetailsModal";
 
 import DeviceUserPage from "./DeviceUserPage";
+import { replaceLocation } from "./helpers";
+
+jest.mock("./helpers", () => ({
+  ...jest.requireActual("./helpers"),
+  replaceLocation: jest.fn(),
+}));
 
 jest.mock("components/ToastNotification", () => ({
   notify: {
@@ -62,6 +73,14 @@ const mockLocation = {
   },
   search: undefined,
 };
+
+// The page loads both of these alongside the device details.
+beforeEach(() => {
+  mockServer.use(
+    defaultMacAdminsHandler,
+    emptyDeviceSelfServiceCategoriesHandler
+  );
+});
 
 describe("Device User Page", () => {
   it("hides the software tab if the device has no software", async () => {
@@ -198,6 +217,62 @@ describe("Device User Page", () => {
       return user;
     };
 
+    const setupInstall = ({
+      platform,
+      mdm,
+      signInScreen,
+      stepStatus = "failure",
+      zeroTouchStatus,
+    }: {
+      platform: HostPlatform;
+      mdm: Partial<IDUPDetails["global_config"]["mdm"]>;
+      signInScreen: boolean;
+      stepStatus?: SetupStepStatus;
+      zeroTouchStatus?: WindowsZeroTouchStatus;
+    }) => {
+      const host = createMockHost() as IHostDevice;
+      host.platform = platform;
+
+      return setupTest(
+        {
+          host,
+          global_config: {
+            features: {
+              enable_software_inventory: true,
+              enable_conditional_access: false,
+              enable_conditional_access_bypass: false,
+            },
+            mdm: {
+              enabled_and_configured: true,
+              macos_require_all_software: false,
+              windows_require_all_software: false,
+              only_allow_apple_business_enrollment: false,
+              ...mdm,
+            },
+          },
+        },
+        {
+          setup_experience_results: {
+            software: [
+              {
+                type: "software_installer",
+                name: "step 1",
+                status: stepStatus,
+                error: "error message",
+              },
+            ],
+            scripts: [],
+            zero_touch_status: zeroTouchStatus,
+          },
+        },
+        {
+          query: signInScreen
+            ? { setup_only: "1", sign_in_screen: "1" }
+            : { setup_only: "1" },
+        }
+      );
+    };
+
     it("does not check for setup experience software on Fleet Free", async () => {
       const host = createMockHost() as IHostDevice;
       host.platform = "linux";
@@ -279,6 +354,85 @@ describe("Device User Page", () => {
 
       expect(screen.queryByText(REGULAR_DUP_MATCHER)).toBeNull();
     });
+    it.each([
+      [{ setup_only: "1" }, true],
+      [{ setup_only: "1", sign_in_screen: "1" }, false],
+    ])(
+      "shows the info button on a Windows setup page with query %o: %s",
+      async (query, showsInfo) => {
+        const host = createMockHost() as IHostDevice;
+        host.platform = "windows";
+
+        await setupTest(
+          { host },
+          {
+            setup_experience_results: {
+              software: [
+                {
+                  name: "step 1.msi",
+                  status: "pending",
+                  type: "software_installer",
+                },
+              ],
+              scripts: [],
+            },
+          },
+          { query }
+        );
+        await waitFor(() => {
+          expect(
+            screen.getByText(SETTING_UP_YOUR_DEVICE_MATCHER)
+          ).toBeInTheDocument();
+        });
+
+        expect(!!screen.queryByRole("button", { name: /Info/ })).toBe(
+          showsInfo
+        );
+      }
+    );
+    it("shows no links on the sign-in screen's setup page, even in a narrow window", async () => {
+      const originalMatchMedia = window.matchMedia;
+      window.matchMedia = jest.fn().mockImplementation((query) => ({
+        matches: true,
+        media: query,
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+        addListener: jest.fn(),
+        removeListener: jest.fn(),
+        onchange: null,
+        dispatchEvent: jest.fn(),
+      })) as typeof window.matchMedia;
+      try {
+        const host = createMockHost() as IHostDevice;
+        host.platform = "windows";
+
+        await setupTest(
+          { host },
+          {
+            setup_experience_results: {
+              software: [
+                {
+                  name: "step 1.msi",
+                  status: "pending",
+                  type: "software_installer",
+                },
+              ],
+              scripts: [],
+            },
+          },
+          { query: { setup_only: "1", sign_in_screen: "1" } }
+        );
+        await waitFor(() => {
+          expect(
+            screen.getByText(SETTING_UP_YOUR_DEVICE_MATCHER)
+          ).toBeInTheDocument();
+        });
+
+        expect(screen.queryAllByRole("link")).toHaveLength(0);
+      } finally {
+        window.matchMedia = originalMatchMedia;
+      }
+    });
     it("renders the regular setup experience page if some software failed and macos_require_all_software is not true", async () => {
       const host = createMockHost() as IHostDevice;
       host.platform = "darwin";
@@ -333,6 +487,7 @@ describe("Device User Page", () => {
             mdm: {
               enabled_and_configured: true,
               macos_require_all_software: true,
+              windows_require_all_software: false,
               only_allow_apple_business_enrollment: false,
             },
           },
@@ -385,6 +540,7 @@ describe("Device User Page", () => {
             mdm: {
               enabled_and_configured: true,
               macos_require_all_software: true,
+              windows_require_all_software: false,
               only_allow_apple_business_enrollment: false,
             },
           },
@@ -423,6 +579,155 @@ describe("Device User Page", () => {
       });
 
       expect(screen.queryByText(REGULAR_DUP_MATCHER)).toBeNull();
+    });
+    it.each([
+      {
+        platform: "windows" as HostPlatform,
+        mdm: { windows_require_all_software: true },
+        signInScreen: true,
+        title: SETUP_FAILED_MATCHER,
+        shows: /Please contact your IT admin/i,
+        hides: /Restart your device/i,
+      },
+      {
+        platform: "windows" as HostPlatform,
+        mdm: { windows_require_all_software: true },
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        shows: /successfully configured/i,
+        hides: SETUP_FAILED_MATCHER,
+      },
+      {
+        platform: "windows" as HostPlatform,
+        mdm: { macos_require_all_software: true },
+        signInScreen: true,
+        title: CONFIG_COMPLETE_MATCHER,
+        shows: /successfully configured/i,
+        hides: SETUP_FAILED_MATCHER,
+      },
+      {
+        platform: "darwin" as HostPlatform,
+        mdm: { windows_require_all_software: true },
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        shows: /successfully configured/i,
+        hides: SETUP_FAILED_MATCHER,
+      },
+      {
+        platform: "darwin" as HostPlatform,
+        mdm: { macos_require_all_software: true },
+        signInScreen: true,
+        title: SETUP_FAILED_MATCHER,
+        shows: /Restart your device/i,
+        hides: CONFIG_COMPLETE_MATCHER,
+      },
+      {
+        platform: "ubuntu" as HostPlatform,
+        mdm: { windows_require_all_software: true },
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        shows: /successfully configured/i,
+        hides: SETUP_FAILED_MATCHER,
+      },
+    ])(
+      "renders $title for a failed install on $platform with $mdm, sign-in screen $signInScreen",
+      async ({ platform, mdm, signInScreen, title, shows, hides }) => {
+        await setupInstall({ platform, mdm, signInScreen });
+
+        await waitFor(() => {
+          expect(screen.getByText(title)).toBeInTheDocument();
+        });
+        expect(screen.getByText(shows)).toBeInTheDocument();
+        expect(screen.queryByText(hides)).toBeNull();
+      }
+    );
+
+    it.each([
+      {
+        zeroTouchStatus: "failed" as const,
+        signInScreen: true,
+        title: SETUP_FAILED_MATCHER,
+        hides: CONFIG_COMPLETE_MATCHER,
+      },
+      {
+        zeroTouchStatus: "failed" as const,
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        hides: SETUP_FAILED_MATCHER,
+      },
+      {
+        zeroTouchStatus: "setting_up" as const,
+        signInScreen: true,
+        title: SETTING_UP_YOUR_DEVICE_MATCHER,
+        hides: CONFIG_COMPLETE_MATCHER,
+      },
+      {
+        zeroTouchStatus: "setting_up" as const,
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        hides: SETTING_UP_YOUR_DEVICE_MATCHER,
+      },
+    ])(
+      "renders $title on Windows when zero-touch is $zeroTouchStatus with every step done, sign-in screen $signInScreen",
+      async ({ zeroTouchStatus, signInScreen, title, hides }) => {
+        await setupInstall({
+          platform: "windows",
+          mdm: { windows_require_all_software: true },
+          signInScreen,
+          stepStatus: "success",
+          zeroTouchStatus,
+        });
+
+        await waitFor(() => {
+          expect(screen.getByText(title)).toBeInTheDocument();
+        });
+        expect(screen.queryByText(hides)).toBeNull();
+      }
+    );
+
+    describe("on the Windows sign-in screen", () => {
+      beforeEach(() => {
+        // Fake from before the render, since the setup status poll is scheduled on first load.
+        jest.useFakeTimers({ doNotFake: ["Date"] });
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it("keeps checking after the steps finish until zero-touch setup ends", async () => {
+        await setupInstall({
+          platform: "windows",
+          mdm: { windows_require_all_software: true },
+          signInScreen: true,
+          stepStatus: "success",
+          zeroTouchStatus: "setting_up",
+        });
+        await waitFor(() => {
+          expect(
+            screen.getByText(SETTING_UP_YOUR_DEVICE_MATCHER)
+          ).toBeInTheDocument();
+        });
+
+        mockServer.use(
+          deviceSetupExperienceHandler({
+            setup_experience_results: {
+              software: [
+                { type: "software_install", name: "step 1", status: "success" },
+              ],
+              scripts: [],
+              zero_touch_status: "failed",
+            },
+          })
+        );
+        act(() => {
+          jest.advanceTimersByTime(5000);
+        });
+
+        await waitFor(() => {
+          expect(screen.getByText(SETUP_FAILED_MATCHER)).toBeInTheDocument();
+        });
+      });
     });
   });
 
@@ -634,6 +939,7 @@ describe("Device User Page", () => {
           mdm: {
             enabled_and_configured: true,
             macos_require_all_software: false,
+            windows_require_all_software: false,
             only_allow_apple_business_enrollment: false,
           },
           features: {
@@ -659,6 +965,7 @@ describe("Device User Page", () => {
           mdm: {
             enabled_and_configured: true,
             macos_require_all_software: false,
+            windows_require_all_software: false,
             only_allow_apple_business_enrollment: false,
           },
           features: {
@@ -684,6 +991,7 @@ describe("Device User Page", () => {
           mdm: {
             enabled_and_configured: false,
             macos_require_all_software: false,
+            windows_require_all_software: false,
             only_allow_apple_business_enrollment: false,
           },
           features: {
@@ -710,6 +1018,7 @@ describe("Device User Page", () => {
           mdm: {
             enabled_and_configured: true,
             macos_require_all_software: false,
+            windows_require_all_software: false,
             only_allow_apple_business_enrollment: false,
           },
           features: {
@@ -827,6 +1136,9 @@ describe("Device User Page", () => {
     let refetchSpy: jest.SpyInstance;
 
     beforeEach(() => {
+      // Fake from before the render, since the refetch poll is scheduled on
+      // first load. Date stays real: these tests move the clock through the spy.
+      jest.useFakeTimers({ doNotFake: ["Date"] });
       mockNow = REAL_NOW;
       dateNowSpy = jest.spyOn(Date, "now").mockImplementation(() => mockNow);
       refetchSpy = jest.spyOn(deviceUserAPI, "refetch").mockResolvedValue({});
@@ -835,6 +1147,7 @@ describe("Device User Page", () => {
     });
 
     afterEach(() => {
+      jest.useRealTimers();
       dateNowSpy.mockRestore();
       refetchSpy.mockRestore();
     });
@@ -888,31 +1201,27 @@ describe("Device User Page", () => {
         detailUpdatedAt: NEVER_REPORTED,
         expectedErrors: [],
       },
-    ])(
-      "$name",
-      async ({ detailUpdatedAt, expectedErrors }) => {
-        renderWithHost(
-          mockHost({
-            refetch_requested: true,
-            status: "online",
-            detail_updated_at: detailUpdatedAt,
-          })
-        );
-        // The first load starts the refetch timer and schedules the next poll via a real setTimeout.
-        await screen.findByText(/refetching\.\.\./i);
-        // Jump past the 3-minute give-up window before that poll re-evaluates elapsed time.
-        mockNow += 200000;
-        await waitFor(
-          () =>
-            expect(
-              screen.queryByText(/refetching\.\.\./i)
-            ).not.toBeInTheDocument(),
-          { timeout: 4000 }
-        );
-        expect((notify.error as jest.Mock).mock.calls).toEqual(expectedErrors);
-      },
-      10000
-    );
+    ])("$name", async ({ detailUpdatedAt, expectedErrors }) => {
+      renderWithHost(
+        mockHost({
+          refetch_requested: true,
+          status: "online",
+          detail_updated_at: detailUpdatedAt,
+        })
+      );
+      // The first load starts the refetch timer and schedules the next poll.
+      await screen.findByText(/refetching\.\.\./i);
+      // Jump past the 3-minute give-up window before that poll re-evaluates elapsed time.
+      mockNow += 200000;
+      await waitFor(
+        () =>
+          expect(
+            screen.queryByText(/refetching\.\.\./i)
+          ).not.toBeInTheDocument(),
+        { timeout: 4000 }
+      );
+      expect((notify.error as jest.Mock).mock.calls).toEqual(expectedErrors);
+    });
 
     it.each([
       { status: "offline" as const, elapsed: 0, message: OFFLINE_MESSAGE },
@@ -920,9 +1229,12 @@ describe("Device User Page", () => {
     ])(
       "shows '$message' for a refetch the user asked for",
       async ({ status, elapsed, message }) => {
-        const { user } = renderWithHost(
+        renderWithHost(
           mockHost({ status: "online", detail_updated_at: NEVER_REPORTED })
         );
+        const user = userEvent.setup({
+          advanceTimers: jest.advanceTimersByTime,
+        });
 
         await user.click(
           await screen.findByRole("button", { name: /refetch/i })
@@ -945,8 +1257,7 @@ describe("Device User Page", () => {
           () => expect(notify.error).toHaveBeenCalledWith(message),
           { timeout: 5000 }
         );
-      },
-      10000
+      }
     );
   });
 });
@@ -1493,5 +1804,127 @@ describe("Mobile UI gating", () => {
     );
 
     expect(container.querySelector(".device-user-mobile")).not.toBeNull();
+  });
+});
+
+describe("Device User Page - Google conditional access sign-in", () => {
+  const SIGN_IN_URL =
+    "https://fleetdm.com/api/v1/google-conditional-access/sign-in?token=abc";
+  const SIGN_IN_STATUS = { sign_in_url: SIGN_IN_URL };
+
+  const renderPage = (platform: HostPlatform, isSignInRequired = true) => {
+    const host = createMockHost() as IHostDevice;
+    host.platform = platform;
+    mockServer.use(
+      customDeviceHandler({
+        host,
+        self_service: true,
+        google_conditional_access_sign_in_required: isSignInRequired,
+      })
+    );
+    mockServer.use(defaultDeviceCertificatesHandler);
+    mockServer.use(emptySetupExperienceHandler);
+
+    const render = createCustomRenderer({ withBackendMock: true });
+    return render(
+      <DeviceUserPage
+        router={mockRouter}
+        params={{ device_auth_token: "testToken" }}
+        location={{
+          ...mockLocation,
+          pathname: PATHS.DEVICE_USER_DETAILS_SELF_SERVICE("testToken"),
+        }}
+      />
+    );
+  };
+
+  const expectSelfService = async (container: HTMLElement) =>
+    waitFor(() => {
+      expect(container.querySelector(".device-user-mobile")).not.toBeNull();
+    });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it.each<HostPlatform>(["ios", "ipados"])(
+    "redirects an %s host that should sign in and never renders Self-service",
+    async (platform) => {
+      mockServer.use(googleConditionalAccessHandler(SIGN_IN_STATUS));
+
+      const { container } = renderPage(platform);
+
+      await waitFor(() =>
+        expect(replaceLocation).toHaveBeenCalledWith(SIGN_IN_URL)
+      );
+      expect(await screen.findByTestId("spinner")).toBeInTheDocument();
+      expect(screen.queryByText(/Redirecting to Google sign-in/)).toBeNull();
+      expect(container.querySelector(".device-user-mobile")).toBeNull();
+    }
+  );
+
+  it("renders Self-service for an iOS host that gets no sign-in URL", async () => {
+    // Registered in the meantime, or too many sign-ins started.
+    mockServer.use(googleConditionalAccessHandler());
+
+    const { container } = renderPage("ios");
+
+    await expectSelfService(container);
+    expect(replaceLocation).not.toHaveBeenCalled();
+  });
+
+  it("renders Self-service when the page is shown again after the redirect", async () => {
+    const signInStarted = jest.fn();
+    mockServer.use(
+      http.post(baseUrl("/device/:token/conditional_access/google"), () => {
+        signInStarted();
+        return HttpResponse.json(SIGN_IN_STATUS);
+      })
+    );
+
+    const { container } = renderPage("ios");
+
+    await waitFor(() =>
+      expect(replaceLocation).toHaveBeenCalledWith(SIGN_IN_URL)
+    );
+    act(() => {
+      window.dispatchEvent(
+        Object.assign(new Event("pageshow"), { persisted: true })
+      );
+    });
+
+    await expectSelfService(container);
+    expect(replaceLocation).toHaveBeenCalledTimes(1);
+    // Each start mints a token and counts an attempt.
+    expect(signInStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders Self-service when the status request fails", async () => {
+    mockServer.use(
+      http.post(baseUrl("/device/:token/conditional_access/google"), () =>
+        HttpResponse.json({ message: "nope" }, { status: 500 })
+      )
+    );
+
+    const { container } = renderPage("ios");
+
+    await expectSelfService(container);
+    expect(replaceLocation).not.toHaveBeenCalled();
+  });
+
+  it("never calls the status route when the device details don't ask for a sign-in", async () => {
+    const statusCalled = jest.fn();
+    mockServer.use(
+      http.post(baseUrl("/device/:token/conditional_access/google"), () => {
+        statusCalled();
+        return HttpResponse.json(SIGN_IN_STATUS);
+      })
+    );
+
+    const { container } = renderPage("ios", false);
+
+    await expectSelfService(container);
+    expect(statusCalled).not.toHaveBeenCalled();
+    expect(replaceLocation).not.toHaveBeenCalled();
   });
 });

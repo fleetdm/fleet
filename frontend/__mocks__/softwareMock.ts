@@ -113,9 +113,8 @@ export const createMockSoftwareVersionsResponse = (
 
 const DEFAULT_OS_VERSION_MOCK = {
   os_version_id: 1,
-  name: "macOS 14.6.1",
-  name_only: "macOS",
-  version: "14.6.1",
+  os_name: "macOS",
+  os_version: "14.6.1",
   platform: "darwin",
   hosts_count: 42,
   generated_cpes: [],
@@ -149,6 +148,7 @@ export const createMockOSVersionsResponse = (
 };
 
 const DEFAULT_APP_STORE_APP_MOCK: IAppStoreApp = {
+  id: 1,
   name: "test app",
   app_store_id: "1",
   created_at: "2020-01-01T00:00:00.000Z",
@@ -171,6 +171,7 @@ export const createMockAppStoreApp = (overrides?: Partial<IAppStoreApp>) => {
 };
 
 const DEFAULT_APP_STORE_APP_ANDROID_MOCK: IAppStoreApp = {
+  id: 1,
   name: "test app",
   display_name: "Test App",
   app_store_id: "com.test.app",
@@ -198,6 +199,7 @@ export const createMockAppStoreAppAndroid = (
 };
 
 const DEFAULT_APP_STORE_APP_IOS_MOCK: IAppStoreApp = {
+  id: 1,
   name: "Zoom",
   display_name: "Zoom Workplace",
   app_store_id: "546505307",
@@ -285,11 +287,35 @@ export const createMockAppStoreAppVersionAndroid = (
   ...overrides,
 });
 
+const DEFAULT_APP_STORE_APP_VERSION_MS_STORE_MOCK: IAppStoreAppVersion = {
+  id: 1,
+  name: "Default version",
+  app_store_id: "9NBHCS1LX4R0",
+  platform: "windows",
+  version: "Latest",
+  self_service: false,
+  status: {
+    installed: 0,
+    pending: 0,
+    failed: 0,
+  },
+  labels_include_any: null,
+  labels_include_all: null,
+  labels_exclude_any: null,
+  created_at: "2020-01-01T00:00:00.000Z",
+};
+
+export const createMockAppStoreAppVersionMsStore = (
+  overrides?: Partial<IAppStoreAppVersion>
+): IAppStoreAppVersion => ({
+  ...DEFAULT_APP_STORE_APP_VERSION_MS_STORE_MOCK,
+  ...overrides,
+});
+
 const DEFAULT_SOFTWARE_TITLE_DETAILS_MOCK: ISoftwareTitleDetails = {
   id: 1,
   name: "test.app",
   icon_url: null,
-  software_package: null,
   packages: null,
   app_store_apps: null,
   source: "apps",
@@ -327,7 +353,7 @@ export const createMockSoftwareVersionResponse = (
 };
 
 const DEFAULT_SOFTWARE_PACKAGE_MOCK: ISoftwarePackage = {
-  installer_id: 1,
+  id: 1,
   name: "TestPackage-1.2.3.pkg",
   title_id: 2,
   version: "1.2.3",
@@ -363,7 +389,7 @@ export const createMockSoftwarePackage = (
 };
 
 const DEFAULT_SOFTWARE_PACKAGE_IOS_MOCK: ISoftwarePackage = {
-  installer_id: 2,
+  id: 2,
   name: "MyApp-2.0.0.ipa",
   title_id: 10,
   version: "2.0.0",
@@ -404,8 +430,7 @@ const DEFAULT_SOFTWARE_TITLE_MOCK: ISoftwareTitle = {
   hosts_count: 1,
   extension_for: "",
   versions: [createMockSoftwareTitleVersion()],
-  software_package: createMockSoftwarePackage(),
-  packages: null,
+  packages: [createMockSoftwarePackage()],
   app_store_apps: null,
 };
 

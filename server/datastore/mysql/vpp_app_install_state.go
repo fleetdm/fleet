@@ -299,6 +299,26 @@ func lockVPPAppInstallRequests(ctx context.Context, tx sqlx.ExtContext, keys []h
 	return ids, keys, nil
 }
 
+// hideHostVPPAppInstalls marks every visible App Store install of a host removed and refreshes the host's install
+// state, so current statuses stop showing them while past activities keep their rows.
+func hideHostVPPAppInstalls(ctx context.Context, tx sqlx.ExtContext, hostID uint) error {
+	const selectStmt = `
+SELECT hvsi.id, hvsi.host_id, hvsi.adam_id, hvsi.platform
+FROM host_vpp_software_installs hvsi
+WHERE hvsi.host_id = ? AND hvsi.removed = 0`
+	keys, err := discoverVPPAppInstallKeys(ctx, tx, selectStmt, hostID)
+	if err != nil || len(keys) == 0 {
+		return err
+	}
+	if _, _, err := lockVPPAppInstallRequests(ctx, tx, keys, selectStmt, hostID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE host_vpp_software_installs SET removed = 1 WHERE host_id = ? AND removed = 0`, hostID); err != nil {
+		return ctxerr.Wrap(ctx, err, "mark host vpp software installs removed")
+	}
+	return refreshVPPAppInstallState(ctx, tx, keys)
+}
+
 // vppAppInstallAttemptIDs captures append eligibility before the transition changes it.
 // The caller holds the request keys, so retention cannot make a replay eligible again.
 func vppAppInstallAttemptIDs(ctx context.Context, tx sqlx.ExtContext, ids []uint, condition string) ([]uint, error) {
