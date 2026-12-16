@@ -14,10 +14,9 @@ describe('profile generator credentials and limits for Fleet servers', function(
   const PROFILE_URL = '/api/profile-generator/v1/profile';
   const NAME_AND_DESCRIPTION_URL = '/api/profile-generator/v1/name-and-description';
 
-  let originalGenerationHelper;
-  let originalPromptHelper;
+  let originalRunCliHelper;
   let originalLicensePublicKey;
-  // What the stubbed generation or model call does: a result, or a function that throws or returns one.
+  // What the stubbed CLI run does: a result, or a function that throws or returns one.
   let stubbedOutcome;
   let stubCalls;
   let createdRegistrationIds = [];
@@ -27,7 +26,7 @@ describe('profile generator credentials and limits for Fleet servers', function(
     return {
       with(inputs) {
         stubCalls.push(inputs);
-        let outcome = Promise.resolve().then(()=>{ return _.isFunction(stubbedOutcome) ? stubbedOutcome() : stubbedOutcome; });
+        let outcome = Promise.resolve().then(()=>{ return _.isFunction(stubbedOutcome) ? stubbedOutcome(inputs) : stubbedOutcome; });
         outcome.intercept = (handler)=>{ return outcome.catch((err)=>{ throw handler(err); }); };
         outcome.tolerate = (exitName, handler)=>{
           return outcome.catch((err)=>{
@@ -55,8 +54,8 @@ describe('profile generator credentials and limits for Fleet servers', function(
   };
   let expiredLicenseKey = licenseKey({ exp: Math.floor(Date.now() / 1000) - 60 });
 
-  let generatedResult = { profileType: 'csp', couldNotGenerateProfile: false, generatedProfile: { profile: '<Replace/>', profileFilename: 'x.xml', deliveryNotes: '', items: [], additionalProfiles: [] } };
-  let namedResult = { name: 'Block removable storage', description: 'Stops writes to USB drives.' };
+  let generatedResult = { outcome: 'generated', modelAnswered: true, result: { profileType: 'csp', profile: '<Replace/>', profileFilename: 'x.xml', deliveryNotes: '', items: [], additionalProfiles: [] } };
+  let namedResult = { outcome: 'generated', modelAnswered: true, result: { name: 'Block removable storage', description: 'Stops writes to USB drives.' } };
   let thisMonth = ()=>{ return new Date().toISOString().slice(0, 7); };
   let firstOfNextMonth = ()=>{
     let now = new Date();
@@ -64,17 +63,14 @@ describe('profile generator credentials and limits for Fleet servers', function(
   };
 
   before(function() {
-    originalGenerationHelper = sails.helpers.generateConfigurationProfile;
-    originalPromptHelper = sails.helpers.ai.prompt;
-    sails.helpers.generateConfigurationProfile = stubbedHelper();
-    sails.helpers.ai.prompt = stubbedHelper();
+    originalRunCliHelper = sails.helpers.profileGenerator.runCli;
+    sails.helpers.profileGenerator.runCli = stubbedHelper();
     originalLicensePublicKey = sails.config.custom.licenseKeyGeneratorPublicKey;
     sails.config.custom.licenseKeyGeneratorPublicKey = licenseSigningKeys.publicKey.export({ type: 'spki', format: 'pem' });
   });
 
   after(async function() {
-    sails.helpers.generateConfigurationProfile = originalGenerationHelper;
-    sails.helpers.ai.prompt = originalPromptHelper;
+    sails.helpers.profileGenerator.runCli = originalRunCliHelper;
     sails.config.custom.licenseKeyGeneratorPublicKey = originalLicensePublicKey;
     let registrationIds = _.pluck(await ProfileGeneratorRegistration.find({ tier: 'premium', organization: LICENSE_ORGANIZATION }), 'id').concat(createdRegistrationIds);
     if(registrationIds.length > 0) {
@@ -140,8 +136,17 @@ describe('profile generator credentials and limits for Fleet servers', function(
     let licenseUsage = await ProfileGeneratorRegistration.findOne({ tier: 'premium', credentialHash: licenseKeyHashOf(fleetLicenseKey) });
     return licenseUsage && _.pick(licenseUsage, 'usageMonth', 'profileGenerationsThisMonth', 'nameAndDescriptionRequestsThisMonth');
   };
-  // What the prompt helper throws when the AI service gives no answer.
-  let aiServiceDown = ()=>{ throw _.extend(new Error('overloaded'), { statusCode: 529, llmDidNotAnswer: true }); };
+  // A fake CLI: a shell script with this body, for checks that run the real CLI helper.
+  let writeFakeCli = (body)=>{
+    let fs = require('fs');
+    let os = require('os');
+    let path = require('path');
+    let cliPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fake-profile-generator-')), 'profile-generator');
+    fs.writeFileSync(cliPath, `#!/bin/sh\ncat > /dev/null\n${body}\n`, { mode: 0o755 });
+    return cliPath;
+  };
+  // What the CLI reports when the AI service gives no answer.
+  let aiServiceDown = { outcome: 'failed', errorCategory: 'unreachable', modelAnswered: false };
 
   describe('credentials', function() {
 
@@ -275,11 +280,11 @@ describe('profile generator credentials and limits for Fleet servers', function(
 
     it('counts a decline and an answer it could not use, but not a request rejected for bad input', async function() {
       let registration = await createRegistration();
-      stubbedOutcome = { couldNotGenerateProfile: true, reasonWhyAProfileCouldNotBeGenerated: 'This request needs two profiles.' };
+      stubbedOutcome = { outcome: 'couldNotGenerate', reason: 'This request needs two profiles.', modelAnswered: true };
       assert.strictEqual((await requestProfile(registration.fleetServerSecret)).status, 400);
-      stubbedOutcome = ()=>{ throw new Error('Expecting JSON result from LLM, but it could not be parsed.'); };
+      stubbedOutcome = { outcome: 'failed', errorCategory: 'unreadable', modelAnswered: true };
       assert.strictEqual((await requestProfile(registration.fleetServerSecret)).status, 500);
-      stubbedOutcome = { profileType: 'mobileconfig', couldNotGenerateProfile: true, contentDidNotMatchProfileType: true };
+      stubbedOutcome = { outcome: 'failed', errorCategory: 'wrong_profile_type', modelAnswered: true };
       assert.strictEqual((await requestProfile(registration.fleetServerSecret, { platform: 'apple' })).status, 500);
       assert.deepStrictEqual(await usageOf(registration), usedThisMonth(3, 0));
 
@@ -317,46 +322,53 @@ describe('profile generator credentials and limits for Fleet servers', function(
       assert.deepStrictEqual(await usageOf(registration), usedThisMonth(1, 0));
     });
 
-    it('tells a failure with no answer from one with an unusable answer through the real generation and prompt helpers', async function() {
-      // Only the call to the AI service is faked, so this checks the flag the prompt helper sets survives
-      // the generation helper on its way to the route.
-      let originalHttpPost = sails.helpers.http.post;
+    it('tells a failure with no answer from one with an unusable answer through the real CLI helper', async function() {
+      // Only the CLI is faked, so this checks that what it reports reaches the route the way the route needs it.
+      let originalCliPath = sails.config.custom.profileGeneratorCliPath;
       let originalAnthropicSecret = sails.config.custom.anthropicSecret;
-      let fakeAnthropic;
-      sails.helpers.generateConfigurationProfile = originalGenerationHelper;
-      sails.helpers.ai.prompt = originalPromptHelper;
+      sails.helpers.profileGenerator.runCli = originalRunCliHelper;
       sails.config.custom.anthropicSecret = 'not-a-real-secret';
-      sails.helpers.http.post = function() {
-        let outcome = Promise.resolve().then(fakeAnthropic);
-        let interceptors = [];
-        let deferred = outcome.catch((err)=>{
-          let interceptor = _.find(interceptors, (candidate)=>{ return !candidate.exitName || candidate.exitName === err.exit; });
-          throw interceptor ? interceptor.handler(err) : err;
-        });
-        deferred.intercept = (exitName, handler)=>{
-          interceptors.push(handler ? { exitName, handler } : { handler: exitName });
-          return deferred;
-        };
-        return deferred;
-      };
       try {
         let registration = await createRegistration();
-        // A 400 rather than a 429 or 5xx, so the generation helper does not wait a second to retry it.
-        fakeAnthropic = ()=>{ throw { exit: 'non200Response', raw: { statusCode: 400, body: '{"type":"error"}' } }; };
+        sails.config.custom.profileGeneratorCliPath = writeFakeCli('echo \'{"outcome":"failed","errorCategory":"unreachable","modelAnswered":false}\'; exit 1');
         assert.strictEqual((await requestProfile(registration.fleetServerSecret)).status, 500);
         assert.deepStrictEqual(await usageOf(registration), usedThisMonth(0, 0));
-        fakeAnthropic = ()=>{ throw new Error('ECONNRESET'); };
+        sails.config.custom.profileGeneratorCliPath = writeFakeCli('exit 1');
         assert.strictEqual((await requestProfile(registration.fleetServerSecret)).status, 500);
-        assert.deepStrictEqual(await usageOf(registration), usedThisMonth(0, 0));
-        fakeAnthropic = ()=>{ return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Not JSON at all.' }] }; };// eslint-disable-line camelcase
+        assert.deepStrictEqual(await usageOf(registration), usedThisMonth(0, 0), 'a CLI that wrote nothing is given back');
+        sails.config.custom.profileGeneratorCliPath = writeFakeCli('echo \'{"outcome":"failed","errorCategory":"unreadable","modelAnswered":true}\'; exit 1');
         assert.strictEqual((await requestProfile(registration.fleetServerSecret)).status, 500);
         assert.deepStrictEqual(await usageOf(registration), usedThisMonth(1, 0));
       } finally {
-        sails.helpers.http.post = originalHttpPost;
+        sails.config.custom.profileGeneratorCliPath = originalCliPath;
         sails.config.custom.anthropicSecret = originalAnthropicSecret;
-        sails.helpers.generateConfigurationProfile = stubbedHelper();
-        sails.helpers.ai.prompt = stubbedHelper();
+        sails.helpers.profileGenerator.runCli = stubbedHelper();
       }
+    });
+
+    it('is a 503 that counts nothing when the server is at capacity', async function() {
+      let registration = await createRegistration({ usageMonth: thisMonth(), profileGenerationsThisMonth: 14 });
+      stubbedOutcome = ()=>{ throw { exit: 'atCapacity' }; };
+      let response = await requestProfile(registration.fleetServerSecret);
+      assert.strictEqual(response.status, 503);
+      assert.deepStrictEqual(await usageOf(registration), usedThisMonth(14, 0));
+    });
+
+    it('gives the CLI until 9 seconds after the request arrived', async function() {
+      let registration = await createRegistration();
+      stubbedOutcome = generatedResult;
+      let startedAt = Date.now();
+      assert.strictEqual((await requestProfile(registration.fleetServerSecret)).status, 200);
+      let deadline = stubCalls[0].deadline;
+      assert.ok(deadline >= startedAt + 9000 && deadline <= Date.now() + 9000, `deadline ${deadline - startedAt}ms after the request`);
+      assert.deepStrictEqual(stubCalls[0].request, { kind: 'profile', platform: 'windows', instructions: 'Block removable storage' });
+    });
+
+    it('gives a timed-out request back', async function() {
+      let registration = await createRegistration();
+      stubbedOutcome = { outcome: 'failed', errorCategory: 'timeout', modelAnswered: false };
+      assert.strictEqual((await requestProfile(registration.fleetServerSecret)).status, 500);
+      assert.deepStrictEqual(await usageOf(registration), usedThisMonth(0, 0));
     });
 
     it('never moves a row back to an earlier month, as a request read just before midnight UTC would', async function() {
@@ -412,39 +424,42 @@ describe('profile generator credentials and limits for Fleet servers', function(
       assert.deepStrictEqual(await usageOf(registration), usedThisMonth(1, 45));
     });
 
-    it('times out 8 seconds after the request arrived, including the time spent counting it', async function() {
-      this.timeout(15000);
+    it('gives the CLI until 8 seconds after the request arrived, including the time spent counting it', async function() {
       let registration = await createRegistration();
       let originalCountOneRequest = sails.helpers.profileGenerator.countOneRequest;
       sails.helpers.profileGenerator.countOneRequest = {
         with(inputs) {
-          let counted = new Promise((resolve)=>{ setTimeout(resolve, 2000); }).then(()=>{ return originalCountOneRequest.with(inputs); });
+          let counted = new Promise((resolve)=>{ setTimeout(resolve, 500); }).then(()=>{ return originalCountOneRequest.with(inputs); });
           counted.intercept = (exitName, handler)=>{ return counted.catch((err)=>{ throw err.exit === exitName ? handler(err) : err; }); };
           return counted;
         },
       };
-      stubbedOutcome = ()=>{ return new Promise(()=>{}); };
+      stubbedOutcome = namedResult;
       let startedAt = Date.now();
-      let response;
+      let answeredAt;
       try {
-        response = await requestNameAndDescription(registration.fleetServerSecret);
+        assert.strictEqual((await requestNameAndDescription(registration.fleetServerSecret)).status, 200);
+        answeredAt = Date.now();
       } finally {
         sails.helpers.profileGenerator.countOneRequest = originalCountOneRequest;
       }
-      assert.strictEqual(response.status, 500);
-      assert.ok(Date.now() - startedAt < 9000, `answered after ${Date.now() - startedAt}ms`);
+      // The 500ms spent counting comes out of the 8 seconds rather than adding to them.
+      let deadline = stubCalls[0].deadline;
+      assert.ok(deadline >= startedAt + 8000 && deadline <= answeredAt + 8000 - 500, `deadline ${deadline - startedAt}ms after the request`);
+      assert.strictEqual(stubCalls[0].request.kind, 'nameAndDescription');
     });
 
-    it('gives a timed-out request back if the AI service then fails without answering', async function() {
-      this.timeout(15000);
+    it('gives a timed-out request back', async function() {
       let registration = await createRegistration();
-      // Fails after the route has stopped waiting at 8 seconds.
-      stubbedOutcome = ()=>{
-        return new Promise((resolve, reject)=>{ setTimeout(()=>{ reject(_.extend(new Error('overloaded'), { statusCode: 529, llmDidNotAnswer: true })); }, 8500); });
-      };
+      stubbedOutcome = { outcome: 'failed', errorCategory: 'timeout', modelAnswered: false };
       assert.strictEqual((await requestNameAndDescription(registration.fleetServerSecret)).status, 500);
-      assert.deepStrictEqual(await usageOf(registration), usedThisMonth(0, 1), 'counted while the AI service might still answer');
-      await new Promise((resolve)=>{ setTimeout(resolve, 1000); });
+      assert.deepStrictEqual(await usageOf(registration), usedThisMonth(0, 0));
+    });
+
+    it('is a 503 that counts nothing when the server is at capacity', async function() {
+      let registration = await createRegistration();
+      stubbedOutcome = ()=>{ throw { exit: 'atCapacity' }; };
+      assert.strictEqual((await requestNameAndDescription(registration.fleetServerSecret)).status, 503);
       assert.deepStrictEqual(await usageOf(registration), usedThisMonth(0, 0));
     });
 
@@ -453,7 +468,7 @@ describe('profile generator credentials and limits for Fleet servers', function(
       stubbedOutcome = aiServiceDown;
       assert.strictEqual((await requestNameAndDescription(registration.fleetServerSecret)).status, 500);
       assert.deepStrictEqual(await usageOf(registration), usedThisMonth(0, 0));
-      stubbedOutcome = ()=>{ throw { exit: 'refused' }; };
+      stubbedOutcome = { outcome: 'refused', modelAnswered: true };
       assert.strictEqual((await requestNameAndDescription(registration.fleetServerSecret)).status, 400);
       assert.deepStrictEqual(await usageOf(registration), usedThisMonth(0, 1));
     });
@@ -512,7 +527,7 @@ describe('profile generator credentials and limits for Fleet servers', function(
 
     it('counts a decline, but not a request rejected for bad input or one the AI service never answers', async function() {
       let fleetLicenseKey = licenseKey({});
-      stubbedOutcome = { couldNotGenerateProfile: true, reasonWhyAProfileCouldNotBeGenerated: 'This request needs two profiles.' };
+      stubbedOutcome = { outcome: 'couldNotGenerate', reason: 'This request needs two profiles.', modelAnswered: true };
       assert.strictEqual((await requestProfile(undefined, { fleetLicenseKey })).status, 400);
       assert.strictEqual((await requestProfile(undefined, { fleetLicenseKey, naturalLanguageInstructions: 'a'.repeat(2001) })).status, 400);
       stubbedOutcome = aiServiceDown;
@@ -532,21 +547,13 @@ describe('profile generator credentials and limits for Fleet servers', function(
 
     it('answers two concurrent first requests for a license and keeps one usage row', async function() {
       let fleetLicenseKey = licenseKey({});
-      // Fleet asks for a profile and for its name and description at the same time, so the two stubs answer
-      // differently here.
-      stubbedOutcome = generatedResult;
-      let originalPrompt = sails.helpers.ai.prompt;
-      sails.helpers.ai.prompt = { with() { let named = Promise.resolve(namedResult); named.tolerate = ()=>{ return named; }; return named; } };
-      let responses;
-      try {
-        responses = await Promise.all([
-          requestProfile(undefined, { fleetLicenseKey }),
-          requestNameAndDescription(undefined, { fleetLicenseKey }),
-          requestProfile(undefined, { fleetLicenseKey }),
-        ]);
-      } finally {
-        sails.helpers.ai.prompt = originalPrompt;
-      }
+      // Fleet asks for a profile and for its name and description at the same time.
+      stubbedOutcome = (inputs)=>{ return inputs.request.kind === 'nameAndDescription' ? namedResult : generatedResult; };
+      let responses = await Promise.all([
+        requestProfile(undefined, { fleetLicenseKey }),
+        requestNameAndDescription(undefined, { fleetLicenseKey }),
+        requestProfile(undefined, { fleetLicenseKey }),
+      ]);
       assert.deepStrictEqual(_.pluck(responses, 'status'), [200, 200, 200]);
       assert.strictEqual(await ProfileGeneratorRegistration.count({ tier: 'premium', credentialHash: licenseKeyHashOf(fleetLicenseKey) }), 1);
       assert.deepStrictEqual(await licenseUsageOf(fleetLicenseKey), usedThisMonth(2, 1));
