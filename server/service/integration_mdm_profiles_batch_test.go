@@ -120,17 +120,18 @@ func (s *integrationMDMTestSuite) TestBatchSetMDMProfiles() {
 			// FileVault options in the custom settings payload are checked in file_vault_options_test.go
 			continue
 		}
+		status := http.StatusUnprocessableEntity
+		if p == mobileconfig.FleetFileVaultPayloadType || p == mobileconfig.FleetRecoveryKeyEscrowPayloadType {
+			// Premium accepts custom disk encryption profiles; dry run keeps them out of later steps
+			status = http.StatusNoContent
+		}
 		res := s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
 			{Name: "N1", Contents: mobileconfigForTestWithContent("N1", "I1", "II1", p, "")},
 			{Name: "N3", Contents: syncMLForTest("./Foo/Bar")},
 			{Name: "N4", Contents: declarationForTest("D1")},
-		}}, http.StatusUnprocessableEntity, "fleet_id", fmt.Sprint(tm.ID))
-		errMsg := extractServerErrorText(res.Body)
-		switch p {
-		case mobileconfig.FleetFileVaultPayloadType, mobileconfig.FleetRecoveryKeyEscrowPayloadType:
-			assert.Contains(t, errMsg, mobileconfig.DiskEncryptionProfileRestrictionErrMsg)
-		default:
-			assert.Contains(t, errMsg, fmt.Sprintf("Validation Failed: unsupported PayloadType(s): %s", p))
+		}}, status, "fleet_id", fmt.Sprint(tm.ID), "dry_run", "true")
+		if status == http.StatusUnprocessableEntity {
+			assert.Contains(t, extractServerErrorText(res.Body), fmt.Sprintf("Validation Failed: unsupported PayloadType(s): %s", p))
 		}
 	}
 
@@ -175,13 +176,12 @@ func (s *integrationMDMTestSuite) TestBatchSetMDMProfiles() {
 
 	// profiles with reserved Windows location URIs
 	// bitlocker
-	res = s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
+	// Premium accepts custom BitLocker profiles; dry run keeps them out of later steps
+	s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
 		{Name: "N1", Contents: mobileconfigForTest("N1", "I1")},
-		{Name: syncml.FleetBitLockerTargetLocURI, Contents: syncMLForTest(fmt.Sprintf("%s/Foo", syncml.FleetBitLockerTargetLocURI))},
+		{Name: syncml.FleetBitLockerTargetLocURI, Contents: syncMLForTest(fmt.Sprintf(".%s/Foo", syncml.FleetBitLockerTargetLocURI))},
 		{Name: "N3", Contents: syncMLForTest("./Foo/Bar")},
-	}}, http.StatusUnprocessableEntity, "fleet_id", fmt.Sprint(tm.ID))
-	errMsg = extractServerErrorText(res.Body)
-	assert.Contains(t, errMsg, syncml.DiskEncryptionProfileRestrictionErrMsg)
+	}}, http.StatusNoContent, "fleet_id", fmt.Sprint(tm.ID), "dry_run", "true")
 
 	// os updates
 	s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
@@ -430,17 +430,18 @@ func (s *integrationMDMTestSuite) TestBatchModifyMDMProfiles() {
 			// FileVault options in the custom settings payload are checked in file_vault_options_test.go
 			continue
 		}
+		status := http.StatusUnprocessableEntity
+		if p == mobileconfig.FleetFileVaultPayloadType || p == mobileconfig.FleetRecoveryKeyEscrowPayloadType {
+			// Premium accepts custom disk encryption profiles; dry run keeps them out of later steps
+			status = http.StatusNoContent
+		}
 		res := s.Do("POST", "/api/latest/fleet/configuration_profiles/batch", batchModifyMDMConfigProfilesRequest{ConfigurationProfiles: []fleet.BatchModifyMDMConfigProfilePayload{
 			{DisplayName: "N1", Profile: mobileconfigForTestWithContent("N1", "I1", "II1", p, "")},
 			{DisplayName: "N3", Profile: syncMLForTest("./Foo/Bar")},
 			{DisplayName: "N4", Profile: declarationForTest("D1")},
-		}}, http.StatusUnprocessableEntity, "fleet_id", fmt.Sprint(tm.ID))
-		errMsg := extractServerErrorText(res.Body)
-		switch p {
-		case mobileconfig.FleetFileVaultPayloadType, mobileconfig.FleetRecoveryKeyEscrowPayloadType:
-			assert.Contains(t, errMsg, mobileconfig.DiskEncryptionProfileRestrictionErrMsg)
-		default:
-			assert.Contains(t, errMsg, fmt.Sprintf("Validation Failed: unsupported PayloadType(s): %s", p))
+		}}, status, "fleet_id", fmt.Sprint(tm.ID), "dry_run", "true")
+		if status == http.StatusUnprocessableEntity {
+			assert.Contains(t, extractServerErrorText(res.Body), fmt.Sprintf("Validation Failed: unsupported PayloadType(s): %s", p))
 		}
 	}
 
@@ -486,13 +487,12 @@ func (s *integrationMDMTestSuite) TestBatchModifyMDMProfiles() {
 
 	// profiles with reserved Windows location URIs
 	// bitlocker
-	res = s.Do("POST", "/api/latest/fleet/configuration_profiles/batch", batchModifyMDMConfigProfilesRequest{ConfigurationProfiles: []fleet.BatchModifyMDMConfigProfilePayload{
+	// Premium accepts custom BitLocker profiles; dry run keeps them out of later steps
+	s.Do("POST", "/api/latest/fleet/configuration_profiles/batch", batchModifyMDMConfigProfilesRequest{ConfigurationProfiles: []fleet.BatchModifyMDMConfigProfilePayload{
 		{DisplayName: "N1", Profile: mobileconfigForTest("N1", "I1")},
-		{DisplayName: syncml.FleetBitLockerTargetLocURI, Profile: syncMLForTest(fmt.Sprintf("%s/Foo", syncml.FleetBitLockerTargetLocURI))},
+		{DisplayName: syncml.FleetBitLockerTargetLocURI, Profile: syncMLForTest(fmt.Sprintf(".%s/Foo", syncml.FleetBitLockerTargetLocURI))},
 		{DisplayName: "N3", Profile: syncMLForTest("./Foo/Bar")},
-	}}, http.StatusUnprocessableEntity, "fleet_id", fmt.Sprint(tm.ID))
-	errMsg = extractServerErrorText(res.Body)
-	assert.Contains(t, errMsg, syncml.DiskEncryptionProfileRestrictionErrMsg)
+	}}, http.StatusNoContent, "fleet_id", fmt.Sprint(tm.ID), "dry_run", "true")
 
 	// os updates
 	s.Do("POST", "/api/latest/fleet/configuration_profiles/batch", batchModifyMDMConfigProfilesRequest{ConfigurationProfiles: []fleet.BatchModifyMDMConfigProfilePayload{
@@ -807,16 +807,17 @@ func (s *integrationMDMTestSuite) TestBatchSetMDMProfilesBackwardsCompat() {
 			// FileVault options in the custom settings payload are checked in file_vault_options_test.go
 			continue
 		}
+		status := http.StatusUnprocessableEntity
+		if p == mobileconfig.FleetFileVaultPayloadType || p == mobileconfig.FleetRecoveryKeyEscrowPayloadType {
+			// Premium accepts custom disk encryption profiles; dry run keeps them out of later steps
+			status = http.StatusNoContent
+		}
 		res := s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", map[string]any{"profiles": map[string][]byte{
 			"N1": mobileconfigForTestWithContent("N1", "I1", "II1", p, ""),
 			"N3": syncMLForTest("./Foo/Bar"),
-		}}, http.StatusUnprocessableEntity, "fleet_id", fmt.Sprint(tm.ID))
-		errMsg := extractServerErrorText(res.Body)
-		switch p {
-		case mobileconfig.FleetFileVaultPayloadType, mobileconfig.FleetRecoveryKeyEscrowPayloadType:
-			assert.Contains(t, errMsg, mobileconfig.DiskEncryptionProfileRestrictionErrMsg)
-		default:
-			assert.Contains(t, errMsg, fmt.Sprintf("Validation Failed: unsupported PayloadType(s): %s", p))
+		}}, status, "fleet_id", fmt.Sprint(tm.ID), "dry_run", "true")
+		if status == http.StatusUnprocessableEntity {
+			assert.Contains(t, extractServerErrorText(res.Body), fmt.Sprintf("Validation Failed: unsupported PayloadType(s): %s", p))
 		}
 	}
 
@@ -832,13 +833,12 @@ func (s *integrationMDMTestSuite) TestBatchSetMDMProfilesBackwardsCompat() {
 
 	// profiles with reserved Windows location URIs
 	// bitlocker
-	res := s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", map[string]any{"profiles": map[string][]byte{
+	// Premium accepts custom BitLocker profiles; dry run keeps them out of later steps
+	s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", map[string]any{"profiles": map[string][]byte{
 		"N1":                              mobileconfigForTest("N1", "I1"),
-		syncml.FleetBitLockerTargetLocURI: syncMLForTest(fmt.Sprintf("%s/Foo", syncml.FleetBitLockerTargetLocURI)),
+		syncml.FleetBitLockerTargetLocURI: syncMLForTest(fmt.Sprintf(".%s/Foo", syncml.FleetBitLockerTargetLocURI)),
 		"N3":                              syncMLForTest("./Foo/Bar"),
-	}}, http.StatusUnprocessableEntity, "fleet_id", fmt.Sprint(tm.ID))
-	errMsg := extractServerErrorText(res.Body)
-	assert.Contains(t, errMsg, syncml.DiskEncryptionProfileRestrictionErrMsg)
+	}}, http.StatusNoContent, "fleet_id", fmt.Sprint(tm.ID), "dry_run", "true")
 
 	// os updates
 	s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", map[string]any{"profiles": map[string][]byte{
@@ -851,10 +851,10 @@ func (s *integrationMDMTestSuite) TestBatchSetMDMProfilesBackwardsCompat() {
 	s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{}}, http.StatusNoContent, "fleet_id", fmt.Sprint(tm.ID))
 
 	// invalid windows tag
-	res = s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", map[string]any{"profiles": map[string][]byte{
+	res := s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", map[string]any{"profiles": map[string][]byte{
 		"N3": []byte(`<Exec></Exec>`),
 	}}, http.StatusUnprocessableEntity, "fleet_id", fmt.Sprint(tm.ID))
-	errMsg = extractServerErrorText(res.Body)
+	errMsg := extractServerErrorText(res.Body)
 	require.Contains(t, errMsg, "Windows configuration profiles can only have <Replace> or <Add> top level elements.")
 
 	// invalid xml

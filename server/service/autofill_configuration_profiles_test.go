@@ -14,6 +14,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -775,4 +776,14 @@ func autofillErrorOf(t *testing.T, err error) *fleet.AutofillConfigProfileError 
 	var autofillErr *fleet.AutofillConfigProfileError
 	require.ErrorAs(t, err, &autofillErr)
 	return autofillErr
+}
+
+func TestAutofillCheckErrorLicenseIsADecline(t *testing.T) {
+	ctx := t.Context()
+	err := autofillCheckError(ctx, ctxerr.Wrap(ctx, fleet.NewLicenseErrorWithCause(`Profile "FileVault"`)))
+	autofillErr, ok := errors.AsType[*fleet.AutofillConfigProfileError](err)
+	require.True(t, ok)
+	require.NotNil(t, autofillErr)
+	assert.Equal(t, "natural_language_instructions", autofillErr.Field)
+	assert.Contains(t, autofillErr.Reason, "requires Fleet Premium license")
 }
