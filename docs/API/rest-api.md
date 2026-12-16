@@ -15552,7 +15552,16 @@ For Fleet-maintained apps, software package objects include three additional fie
         "version": "148.0.7794.0",
         "uploaded_at": "2026-05-21T11:02:55Z"
       }
-    ]
+    ],
+    "patch_policy": {
+      "id": 101,
+      "name": "macOS - Google Chrome up to date",
+      "patch_when_closed": false,
+      "notify_before_patching": false,
+      "patch_deadline": false,
+      "force_patch": true,
+      "continuous_automations_enabled": true
+    }
   }
 ]
 ```
