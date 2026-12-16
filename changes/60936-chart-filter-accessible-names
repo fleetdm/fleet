@@ -1,0 +1,1 @@
+- Added accessible names to the Labels and Platforms dropdowns and the host checkboxes in the dashboard chart settings modal so screen readers announce them.

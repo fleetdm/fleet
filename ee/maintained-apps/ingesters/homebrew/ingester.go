@@ -169,7 +169,6 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		)
 	}
 	if pathFilter, ok := qgisPathFilters[input.Token]; ok {
-		// The patch policy generated below inherits this filter.
 		out.Queries.Exists = fmt.Sprintf("SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND %s;", out.UniqueIdentifier, pathFilter)
 	}
 	if input.Token == "chatgpt" {
@@ -186,13 +185,6 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			"SELECT 1 FROM apps WHERE bundle_identifier = '%s' OR (bundle_identifier = 'com.adobe.Acrobat.Pro' AND EXISTS (SELECT 1 FROM plist WHERE path = '%s' AND key = 'bIsSingleClientApp' AND value IN ('1', 'true')));",
 			out.UniqueIdentifier, adobeSingleAppInstallerPlist,
 		)
-	}
-	if input.Token == "syncovery" {
-		// Syncovery.app/Contents/MacOS/BackgroundScheduler.app shares the app's
-		// bundle identifier but has its own version ("9"), which always sorts below
-		// the cask version. Count only top-level bundles, as software inventory
-		// does. The patch policy generated below inherits this filter.
-		out.Queries.Exists = fmt.Sprintf("SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%.app/Contents/%%';", out.UniqueIdentifier)
 	}
 	out.Slug = input.Slug
 	out.DefaultCategories = input.DefaultCategories
@@ -268,45 +260,72 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		out.Version = version
 	}
 
+	if input.Token == "cisco-jabber" {
+		version, err := external_refs.CiscoJabberPackageVersion(ctx, out.InstallerURL)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "reading Cisco Jabber version from installer")
+		}
+		out.Version = version
+	}
+
+	patchedScope := out.Queries.Exists
+	switch input.Token {
+	case "qgis":
+		// QGIS LTR is a separate FMA that installs the same bundle identifier at
+		// this path. It's always an older release series than QGIS, and its own
+		// patch policy checks it.
+		patchedScope = fmt.Sprintf("SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path != '%s';", out.UniqueIdentifier, qgisLTRAppPath)
+	case "qgis@ltr":
+		// Every QGIS release series is at or above LTR's, so any older copy is stale.
+		patchedScope = fmt.Sprintf("SELECT 1 FROM apps WHERE bundle_identifier = '%s';", out.UniqueIdentifier)
+	}
+
 	// create patch policy
 	out.Queries.Patched, err = patch_policy.GenerateQueryForManifest(patch_policy.PolicyData{
 		Platform:           "darwin",
 		Version:            out.Version,
-		ExistsQuery:        out.Queries.Exists,
+		ExistsQuery:        patchedScope,
 		ParenthesizedBuild: input.ParenthesizedBuildVersion,
 	})
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating patch policy")
 	}
 	if input.Token == "docker-desktop" {
-		// Docker's updater can leave Docker.app.back, which reports the same bundle
-		// identifier as the real app at its old version; do not treat it as the installed
-		// app for patch status. Match ".back" anywhere in the path (not just as a suffix)
-		// because the stale bundle also surfaces as a nested app, e.g.
-		// "/Applications/Docker.app.back/Contents/MacOS/Docker Desktop.app".
+		// Docker's updater renames Docker.app to Docker.app.back while it applies an
+		// update, and moves a backup it can't delete to Docker.app.back.orphaned-<ns>.
+		// Both carry the old version; exclude them (and anything nested in them) from
+		// patch status. The install and uninstall scripts delete them.
 		out.Queries.Patched = fmt.Sprintf(
-			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%.back%%' AND version_compare(bundle_short_version, '%s') < 0);",
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '/Applications/Docker.app.back' AND path NOT LIKE '/Applications/Docker.app.back/%%' AND path NOT LIKE '/Applications/Docker.app.back.orphaned-%%' AND version_compare(bundle_short_version, '%s') < 0);",
 			out.UniqueIdentifier, out.Version,
 		)
 	}
 	if input.Token == "microsoft-edge" {
-		// Edge's auto-updater stages downloaded builds under
-		// "<root>/Library/Application Support/Microsoft/EdgeUpdater/" (system-wide
-		// or per-user) and leaves older Microsoft Edge.app bundles there after
-		// applying them; they carry the same bundle identifier at the old version.
-		// The install script removes them, but hosts updated by Edge itself never
-		// run it, so exclude that tree from patch status too.
+		// Edge's auto-updater keeps a Microsoft Edge.app per version under
+		// "<root>/Library/Application Support/Microsoft/EdgeUpdater/apps/msedge-*/"
+		// (system-wide and per-user), older ones included. That's the vendor's own
+		// update folder, so it's skipped here; the install and uninstall scripts
+		// delete the copies in it.
 		out.Queries.Patched = fmt.Sprintf(
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%/Library/Application Support/Microsoft/EdgeUpdater/%%' AND version_compare(bundle_short_version, '%s') < 0);",
 			out.UniqueIdentifier, out.Version,
 		)
 	}
+	if input.Token == "microsoft-copilot" {
+		// EdgeUpdater keeps a Copilot.app for each version it applies under
+		// "/Library/Application Support/Microsoft/EdgeUpdater/apps/mscopilot-<channel>/<version>/"
+		// and never removes older ones. That's EdgeUpdater's own update folder, so
+		// exclude it; the install and uninstall scripts delete the old versions there.
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '/Library/Application Support/Microsoft/EdgeUpdater/apps/mscopilot-%%' AND version_compare(bundle_short_version, '%s') < 0);",
+			out.UniqueIdentifier, out.Version,
+		)
+	}
 	if input.Token == "webex" {
-		// Webex's auto-updater stages fully formed Webex.app bundles under
+		// Webex's auto-updater stages full Webex.app bundles under
 		// "~/Library/Application Support/Cisco Spark/Webexteams_upgrades_*" and can
-		// leave older ones behind (or re-download them between FMA installs). They
-		// share the real app's bundle identifier at a stale version, so exclude
-		// them from patch status rather than relying on the install script's cleanup.
+		// leave older ones behind. That's the vendor's own update folder, so it's
+		// skipped here; the install and uninstall scripts delete the copies in it.
 		// Match from /Library so any home directory location works; ESCAPE keeps the
 		// underscores literal (they are single-character wildcards in LIKE).
 		out.Queries.Patched = fmt.Sprintf(
@@ -315,10 +334,14 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		)
 	}
 	if input.Token == "teleport-suite" {
-		// Teleport's client-tools auto-updater caches older tsh.app bundles under
+		// Teleport's client-tools auto-updater caches tsh.app bundles under
 		// ~/.tsh/bin/<uuid>-update-pkg-v2/*.pkg/Payload/; they report the same bundle
-		// identifier as /Applications/tsh.app at their old version. Only the default
-		// tools dir is excluded; TELEPORT_HOME/TELEPORT_TOOLS_DIR overrides are not.
+		// identifier as /Applications/tsh.app. tsh downloads whatever version the
+		// cluster's tools_version names, even an older one, and runs it, so the
+		// install script's cleanup can't keep it away: counting it would reinstall
+		// Teleport after every tsh run on such clusters. Only raising tools_version
+		// fixes it. Only the default tools dir is excluded; TELEPORT_HOME and
+		// TELEPORT_TOOLS_DIR overrides are not.
 		out.Queries.Patched = fmt.Sprintf(
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%/.tsh/bin/%%' AND version_compare(bundle_short_version, '%s') < 0);",
 			out.UniqueIdentifier, out.Version,
@@ -326,8 +349,9 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 	}
 	if input.Token == "fluidvoice" {
 		// FluidVoice's updater keeps copies of the versions it replaced under
-		// "~/Library/Application Support/Fluid/RollbackBackups/"; Spotlight indexes
-		// them, so they report the app's bundle identifier at an old version.
+		// "~/Library/Application Support/Fluid/RollbackBackups/". That's the vendor's
+		// own rollback folder, so it's skipped here; the install and uninstall
+		// scripts delete the copies in it.
 		out.Queries.Patched = fmt.Sprintf(
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%/Library/Application Support/Fluid/RollbackBackups/%%' AND version_compare(bundle_short_version, '%s') < 0);",
 			out.UniqueIdentifier, out.Version,
@@ -608,6 +632,12 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('%s', '%s') AND a.bundle_executable != '');",
 			out.UniqueIdentifier, beaverNotesLegacyBundleID,
 		)
+	case "karabiner-elements":
+		// The pkg's postinstall kills the bundled EventViewer app too.
+		out.Queries.Open = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('%s', '%s') AND a.bundle_executable != '');",
+			out.UniqueIdentifier, karabinerEventViewerBundleID,
+		)
 	case "druva-insync", "druva-insync@govcloud":
 		// The app itself is a launch agent that's always running, so only the
 		// client window nested inside it counts as open.
@@ -638,6 +668,8 @@ const roboformLegacyBundleID = "com.SiberSystems.RoboForm"
 // beaverNotesLegacyBundleID is the bundle identifier Beaver Notes used before 5.0.
 const beaverNotesLegacyBundleID = "com.danielerolli.beaver-notes"
 
+const karabinerEventViewerBundleID = "org.pqrs.Karabiner-EventViewer"
+
 // druvaInSyncClientBundleID is the client app nested in Druva inSync.app.
 const druvaInSyncClientBundleID = "com.druva.inSyncClient"
 
@@ -648,11 +680,15 @@ const zenChannelLetters = "abcdefghijklmnopqrstuvwxyz"
 // (bIsSingleClientApp) that Acrobat replaced Reader. Reader's preinstall reads it.
 const adobeSingleAppInstallerPlist = "/Library/Application Support/Adobe/Acrobat/DC/SupportFiles/Preferences/com.adobe.acrobat.scainstaller.plist"
 
-// qgisPathFilters tells QGIS and QGIS LTR apart by where their casks install them:
-// both report the org.qgis.qgis3 bundle identifier.
+// qgisLTRAppPath is where the QGIS LTR FMA installs. The QGIS LTR disk image
+// names the app QGIS.app, so a copy installed by hand isn't at this path.
+const qgisLTRAppPath = "/Applications/QGIS-LTR.app"
+
+// qgisPathFilters tells QGIS and QGIS LTR apart in the exists and open queries
+// by where their casks install them: both report the org.qgis.qgis3 bundle identifier.
 var qgisPathFilters = map[string]string{
 	"qgis":     "path LIKE '/Applications/QGIS-final-%.app'",
-	"qgis@ltr": "path = '/Applications/QGIS-LTR.app'",
+	"qgis@ltr": "path = '" + qgisLTRAppPath + "'",
 }
 
 // Wave Link 2's bundle identifier, and the path both Wave Link 2 and 3 install to.
@@ -1047,6 +1083,24 @@ type brewAppTarget struct {
 	Target string `json:"target"`
 }
 
+// brewSignals is a cask's uninstall signal directive: [signal, process name]
+// pairs. Casks write a single pair either flat or nested in an array.
+type brewSignals [][]string
+
+func (s *brewSignals) UnmarshalJSON(b []byte) error {
+	var pair []string
+	if err := json.Unmarshal(b, &pair); err == nil {
+		*s = brewSignals{pair}
+		return nil
+	}
+	var pairs [][]string
+	if err := json.Unmarshal(b, &pairs); err != nil {
+		return err
+	}
+	*s = pairs
+	return nil
+}
+
 // unlike brewArtifact, a single brewUninstall can have many fields set.
 // All fields can have one or multiple strings (string or []string).
 type brewUninstall struct {
@@ -1059,10 +1113,8 @@ type brewUninstall struct {
 	// it's what casks use to make the rest of the removal possible (unloading a
 	// system extension, clearing an immutable flag).
 	EarlyScript optjson.StringOr[map[string]any] `json:"early_script"`
-	// format: [0]=signal, [1]=process name (although the brew documentation says
-	// it's an array of arrays, it's not like that in our single case that uses
-	// it).
-	Signal    optjson.StringOr[[]string] `json:"signal"`
+	// signal is the exception: [signal, process name] pairs.
+	Signal    brewSignals                `json:"signal"`
 	Delete    optjson.StringOr[[]string] `json:"delete"`
 	RmDir     optjson.StringOr[[]string] `json:"rmdir"`
 	Trash     optjson.StringOr[[]string] `json:"trash"`

@@ -29,6 +29,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -420,7 +421,7 @@ func (s *integrationMDMTestSuite) TestTurnOnLifecycleEventsWindows() {
 					require.Error(t, device.Enroll())
 				}
 			},
-			true, // action does not re-enroll, so consume the enroll-time backlog before recording
+			true, // a programmatic enrollment does not re-enroll, so consume the enroll-time backlog before recording
 		},
 		{
 			"host is deleted then osquery enrolls then turns on MDM",
@@ -509,9 +510,8 @@ func (s *integrationMDMTestSuite) TestTurnOnLifecycleEventsWindows() {
 				err = s.ds.SetOrUpdateMDMData(context.Background(), host.ID, false, true, s.server.URL, false, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone)
 				require.NoError(t, err)
 
-				if tt.DrainEnrollBacklog {
-					s.recordWindowsHostStatus(host, device)
-				}
+				// No DrainEnrollBacklog here: every action re-enrolls the device, so both recorded sessions get the enroll-time
+				// commands.
 				assertAction(t, host, device, tt.Action)
 			})
 		})
@@ -1084,7 +1084,7 @@ func (s *integrationMDMTestSuite) TestLifecycleSCEPCertExpiration() {
 		var bound fleet.AppleSCEPChallengeInfo
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			return sqlx.GetContext(ctx, q, &bound, `SELECT purpose, host_uuid, hardware_serial, idp_account_uuid
-				FROM mdm_apple_scep_challenges WHERE challenge = ?`, info.SCEPChallenge)
+				FROM mdm_apple_scep_challenges WHERE challenge_hash = ?`, fleetcrypto.HashToken(info.SCEPChallenge))
 		})
 		require.Equal(t, fleet.AppleSCEPChallengeInfo{Purpose: fleet.AppleMDMCertPurposeSCEPRenewal, UUID: &deviceChannelID}, bound)
 

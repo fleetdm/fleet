@@ -284,7 +284,7 @@ remove_launchctl_service 'com.binarynights.ForkLiftMini'
 quit_application 'com.binarynights.ForkLift' || exit 1
 quit_application 'com.binarynights.ForkLiftMini'
 rm -rf '/Library/PrivilegedHelperTools/com.binarynights.ForkLiftHelper'
-rm -rf "$APPDIR/ForkLift.app"
+rm -rf "$APPDIR/ForkLift.app" || exit 1
 trash "$LOGGED_IN_USER" '~/Library/Application Support/ForkLift'
 trash "$LOGGED_IN_USER" '~/Library/Caches/com.binarynights.ForkLift'
 trash "$LOGGED_IN_USER" '~/Library/Cookies/com.binarynights.ForkLift.binarycookies'

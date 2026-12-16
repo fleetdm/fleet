@@ -42,7 +42,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/platform/middleware/ratelimit"
 	"github.com/fleetdm/fleet/v4/server/platform/tracing"
-	"github.com/fleetdm/fleet/v4/server/service/contract"
 	"github.com/fleetdm/fleet/v4/server/service/middleware/auth"
 	"github.com/fleetdm/fleet/v4/server/service/middleware/log"
 	"github.com/fleetdm/fleet/v4/server/service/middleware/mdmconfigured"
@@ -220,18 +219,20 @@ func useRouteMiddleware(r *endpointer.Router, cfg config.FleetConfig, ipStrategy
 	if cfg.Server.GzipResponses {
 		r.Use(func(_ endpointer.Route, next http.Handler) http.Handler { return gzhttp.GzipHandler(next) })
 	}
-	r.Use(func(_ endpointer.Route, next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			ip := ipStrategy.ClientIP(req.Header, req.RemoteAddr)
-			if ip != "" {
-				req.RemoteAddr = ip
-			}
-			next.ServeHTTP(w, req.WithContext(publicip.NewContext(req.Context(), ip)))
-		})
-	})
+	r.Use(func(_ endpointer.Route, next http.Handler) http.Handler { return publicIPMiddleware(ipStrategy, next) })
 	if httpSigVerifier != nil {
 		r.Use(func(_ endpointer.Route, next http.Handler) http.Handler { return httpSigVerifier(next) })
 	}
+}
+
+func publicIPMiddleware(ipStrategy realclientip.Strategy, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		ip := ipStrategy.ClientIP(req.Header, req.RemoteAddr)
+		if ip != "" {
+			req.RemoteAddr = ip
+		}
+		next.ServeHTTP(w, req.WithContext(publicip.NewContext(req.Context(), ip)))
+	})
 }
 
 // PrometheusMetricsHandler wraps the provided handler with prometheus metrics
@@ -884,31 +885,22 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	}
 	heHeader.WithAltPaths("/api/v1/osquery/distributed/read").
 		POST("/api/osquery/distributed/read", distReadEndpoint, getDistributedQueriesRequest{})
-		// /distributed/write and /log accept large payloads. The body-size
-		// policy depends on which auth scheme is in effect:
-		//   - body-auth mode: per-route limit (operator-tunable via
-		//     MaxLogWriteBodySize / MaxDistributedWriteBodySize, defaulting to
-		//     the historical DefaultMaxOsquery* constants).
-		//   - header-auth mode: no per-route limit. Once pre-auth accepts the
-		//     request via Authorization: NodeKey, the agent is authenticated
-		//     and the body can be any size.
-	distWriteReg, logWriteReg := heHeader, heHeader
-	if config.Osquery.AllowBodyAuthFallback {
-		distLimit := config.Osquery.MaxDistributedWriteBodySize
-		if distLimit == 0 {
-			distLimit = fleet.DefaultMaxOsqueryDistributedWriteSize
-		}
-		distWriteReg = heHeader.WithRequestBodySizeLimit(distLimit)
-
-		logLimit := config.Osquery.MaxLogWriteBodySize
-		if logLimit == 0 {
-			logLimit = fleet.DefaultMaxOsqueryLogWriteSize
-		}
-		logWriteReg = heHeader.WithRequestBodySizeLimit(logLimit)
-	} else {
-		distWriteReg = heHeader.SkipRequestBodySizeLimit()
-		logWriteReg = heHeader.SkipRequestBodySizeLimit()
+	// /distributed/write and /log accept large payloads, so they get their own
+	// operator-tunable limits. These apply in header-auth mode too: the limit
+	// also caps gzip decompression, and an enrolled host is not trusted to
+	// send unbounded bodies.
+	distLimit := config.Osquery.MaxDistributedWriteBodySize
+	if distLimit == 0 {
+		distLimit = fleet.DefaultMaxOsqueryDistributedWriteSize
 	}
+	distWriteReg := heHeader.WithRequestBodySizeLimit(distLimit)
+
+	logLimit := config.Osquery.MaxLogWriteBodySize
+	if logLimit == 0 {
+		logLimit = fleet.DefaultMaxOsqueryLogWriteSize
+	}
+	logWriteReg := heHeader.WithRequestBodySizeLimit(logLimit)
+
 	distWriteReg.WithAltPaths("/api/v1/osquery/distributed/write").
 		POST("/api/osquery/distributed/write", submitDistributedQueryResultsEndpoint, submitDistributedQueryResultsRequestShim{})
 	heHeader.WithAltPaths("/api/v1/osquery/carve/begin").
@@ -925,6 +917,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	androidEndpoints := androidAuthenticatedEndpointer(svc, logger, opts, r, apiVersions...)
 	androidEndpoints.GET("/api/fleetd/certificates/{id:[0-9]+}", getDeviceCertificateTemplateEndpoint, getDeviceCertificateTemplateRequest{})
 	androidEndpoints.PUT("/api/fleetd/certificates/{id:[0-9]+}/status", updateCertificateStatusEndpoint, updateCertificateStatusRequest{})
+	androidEndpoints.PUT("/api/fleetd/vitals", setAndroidAgentVitalsEndpoint, setAndroidAgentVitalsRequest{})
 
 	// orbit authenticated endpoints
 	oe := newOrbitAuthenticatedEndpointer(svc, logger, opts, r, apiVersions...)
@@ -952,7 +945,11 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	oeWindowsMDM.POST("/api/fleet/orbit/disk_encryption_pin/result", postOrbitDiskEncryptionPINResultEndpoint, fleet.OrbitPostDiskEncryptionPINResultRequest{})
 	// managed local account escrow is Windows-MDM-specific, so it fails fast when Windows MDM is off.
 	oeWindowsMDM.POST("/api/fleet/orbit/managed_local_account", postOrbitManagedLocalAccountEndpoint, fleet.OrbitPostManagedLocalAccountRequest{})
+	oeWindowsMDM.POST("/api/fleet/orbit/windows_mdm/enrollment_account", postOrbitWindowsMDMEnrollmentAccountEndpoint, fleet.OrbitPostWindowsMDMEnrollmentAccountRequest{})
 
+	// Not gated on Windows MDM: setup can finish after Windows MDM was turned off.
+	oe.POST("/api/fleet/orbit/windows_zero_touch/result", postOrbitWindowsZeroTouchResultEndpoint,
+		fleet.OrbitPostWindowsZeroTouchResultRequest{})
 	oe.POST("/api/fleet/orbit/luks_data", postOrbitLUKSEndpoint, fleet.OrbitPostLUKSRequest{})
 	oe.POST("/api/fleet/orbit/entra_device_token", postOrbitEntraDeviceTokenEndpoint, fleet.OrbitPostEntraDeviceTokenRequest{})
 
@@ -961,8 +958,9 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// one-time authentication by verifying that a valid secret token is provided
 	// with the request.
 	ne := newNoAuthEndpointer(svc, opts, r, apiVersions...)
-	ne.WithAltPaths("/api/v1/osquery/enroll").
-		POST("/api/osquery/enroll", enrollAgentEndpoint, contract.EnrollOsqueryAgentRequest{})
+	ne.WithRequestBodySizeLimit(fleet.MaxOsqueryEnrollSize).
+		WithAltPaths("/api/v1/osquery/enroll").
+		POST("/api/osquery/enroll", enrollAgentEndpoint, enrollOsqueryAgentRequest{})
 
 	// These endpoint are token authenticated.
 	// NOTE: remember to update
@@ -1028,7 +1026,8 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 
 	// These endpoints are unauthenticated and made from orbit, and add the orbit capabilities header.
 	neOrbit := newOrbitNoAuthEndpointer(svc, opts, r, apiVersions...)
-	neOrbit.POST("/api/fleet/orbit/enroll", enrollOrbitEndpoint, fleet.EnrollOrbitRequest{})
+	neOrbit.WithRequestBodySizeLimit(fleet.MaxOrbitEnrollSize).
+		POST("/api/fleet/orbit/enroll", enrollOrbitEndpoint, enrollOrbitRequest{})
 
 	// Token regex rejects non-hex garbage at the router; further length and
 	// existence checks happen in the service layer.
@@ -1123,7 +1122,12 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// This is a callback endpoint for calendar integration -- it is called to notify an event change in a user calendar
 	ne.POST("/api/_version_/fleet/calendar/webhook/{event_uuid}", calendarWebhookEndpoint, calendarWebhookRequest{})
 
-	neAppleMDM.WithCustomMiddleware(mdmSsoLimiter).
+	// Other initiators don't need Apple MDM, for example end user authentication on Linux and Windows. A Windows zero-touch sign-in,
+	// which carries a sign-in token, needs Windows MDM.
+	ne.WithCustomMiddleware(mdmConfiguredMiddleware.VerifyWindowsMDMFor(func(req any) bool {
+		r, ok := req.(*initiateMDMSSORequest)
+		return ok && r.SignInToken != ""
+	}), mdmSsoLimiter).
 		POST("/api/_version_/fleet/mdm/sso", initiateMDMSSOEndpoint, initiateMDMSSORequest{})
 	// Same posture as the regular SSO callback: rate-limited (already) plus a
 	// tight body cap to keep pre-auth attacks surface small.
@@ -1435,7 +1439,7 @@ func registerMDM(
 	// the HTTP handler actually returns to the device. See abOnlyEnrollmentCheckinService's
 	// doc comment for why this can't live inside checkinAndCommandService itself.
 	mdmService = newABOnlyEnrollmentCheckinService(mdmService, ds, logger.With("component", "http-mdm-apple-mdm", "handler", "ab-only-enrollment"))
-	mdmService = newEnrolledSerialCheckinService(mdmService, ds, logger.With("component", "http-mdm-apple-mdm", "handler", "enrolled-serial"))
+	mdmService = newEnrolledSerialCheckinService(mdmService, ds)
 	mdmService = newPersonalEnrollmentCheckinService(mdmService, ds, logger.With("component", "http-mdm-apple-mdm", "handler", "personal-enrollment"))
 	mdmService = newCertVerifierEnrollmentCheckinService(mdmService, ds, mdmStorage, fleetConfig.MDM, logger.With("component", "http-mdm-apple-mdm", "handler", "cert-verifier"))
 	var mdmHandler http.Handler = httpmdm.CheckinAndCommandHandler(mdmService, mdmLogger.With("handler", "checkin-command"))
@@ -1450,6 +1454,12 @@ func registerMDM(
 		httpmdm.SigLogWithLogger(mdmLogger.With("handler", "cert-extract")))
 	// Bound the request body before any middleware reads it.
 	mdmHandler = http.MaxBytesHandler(mdmHandler, fleet.MaxAppleMDMRequestBodySize)
+	ipStrategy, err := endpointer.NewClientIPStrategy(fleetConfig.Server.TrustedProxies)
+	if err != nil {
+		return fmt.Errorf("invalid server.trusted_proxies configuration: %w", err)
+	}
+	// The MDM route is mounted on the root mux, outside the API router's middleware.
+	mdmHandler = publicIPMiddleware(ipStrategy, mdmHandler)
 	mux.Handle(apple_mdm.MDMPath, otel.WrapHandler(mdmHandler, apple_mdm.MDMPath, fleetConfig))
 	return nil
 }

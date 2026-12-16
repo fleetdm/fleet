@@ -67,7 +67,8 @@ func TestCreateAuthorizationRequest(t *testing.T) {
 	assert.Equal(t, "issuer", authReq.Issuer.Value)
 	assert.Equal(t, "Fleet", authReq.ProviderName)
 	assert.Equal(t, string(saml.EmailAddressNameIDFormat), authReq.NameIDPolicy.Element().Attr[0].Value)
-	assert.True(t, strings.HasPrefix(authReq.ID, "id"), authReq.ID)
+	assert.True(t, strings.HasPrefix(authReq.ID, requestIDPrefix), authReq.ID)
+	assert.Equal(t, authReq.ID, store.session.RequestID)
 
 	ssn := store.session
 	require.NotNil(t, ssn)

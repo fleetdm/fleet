@@ -47,7 +47,7 @@ import EnrollmentAttemptDetailsModal, {
 import FailedEnrollmentProfileModal, {
   IFailedEnrollmentProfileModalProps,
 } from "components/modals/FailedEnrollmentProfileModal";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TabNav from "components/TabNav";
 import TabText from "components/TabText";
 import { notify } from "components/ToastNotification";
@@ -172,7 +172,6 @@ import CertificateDetailsModal from "../modals/CertificateDetailsModal";
 import EditHostVitalModal from "../modals/EditHostVitalModal";
 import HostOnlineHistoryModal from "../modals/HostOnlineHistoryModal";
 import InventoryVersionsModal from "../modals/InventoryVersionsModal";
-import LocationModal from "../modals/LocationModal";
 import MDMStatusModal from "../modals/MDMStatusModal";
 import VitalsModal from "../modals/VitalsModal";
 
@@ -389,10 +388,6 @@ const HostDetailsPage = ({
   const [showWipeModal, setShowWipeModal] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
   const [showUpdateEndUserModal, setShowUpdateEndUserModal] = useState(false);
-  // Undefined used to return to true after closing the lock modal
-  const [showLocationModal, setShowLocationModal] = useState<
-    boolean | undefined
-  >(false);
   const [showMDMStatusModal, setShowMDMStatusModal] = useState(
     location.query.show_mdm_status === "true"
   );
@@ -1024,10 +1019,6 @@ const HostDetailsPage = ({
     setShowBootstrapPackageModal(!showBootstrapPackageModal);
   }, [showBootstrapPackageModal, setShowBootstrapPackageModal]);
 
-  const toggleLocationModal = useCallback(() => {
-    setShowLocationModal(!showLocationModal);
-  }, [showLocationModal, setShowLocationModal]);
-
   const toggleVitalsModal = useCallback(() => {
     setShowVitalsModal(!showVitalsModal);
   }, [showVitalsModal, setShowVitalsModal]);
@@ -1252,7 +1243,10 @@ const HostDetailsPage = ({
             });
           }
           break;
+        // Microsoft Store uninstalls carry the same shape (script_execution_id
+        // for the fleetd-run uninstall script) and open the same modal.
         case "uninstalled_software":
+        case "uninstalled_app_store_app":
           setPackageUninstallDetails({
             ...details,
             softwareName: getDisplayedSoftwareName(
@@ -1265,27 +1259,41 @@ const HostDetailsPage = ({
           });
           break;
         case "installed_app_store_app":
-          setActivityVPPInstallDetails({
-            appName: getDisplayedSoftwareName(
-              details?.software_title,
-              details?.software_display_name
-            ),
-            fleetInstallStatus: (details?.status ||
-              "pending_install") as SoftwareInstallUninstallStatus,
-            commandUuid: details?.command_uuid || "",
-            // FIXME: It seems like the backend is not using the correct display name when it returns
-            // upcoming install activities. As a workaround, we'll prefer the display name from
-            // the host object if it's available.
-            hostDisplayName:
-              host?.display_name || details?.host_display_name || "",
-            platform: details?.host_platform || host?.platform,
-            failureReason: details?.failure_reason,
-            actorFullName: actor_full_name,
-            fleetInitiated: fleet_initiated,
-            selfService: details?.self_service,
-            vppTokenLocation: details?.vpp_token?.location,
-            activityCreatedAt: created_at,
-          });
+          // Microsoft Store installs ride through the script-run path, so they
+          // carry install_uuid instead of command_uuid and belong in the
+          // standard install details modal (which renders pre/install/post
+          // script output). VPP keeps the command_uuid branch for its own
+          // MDM-flavored modal.
+          if (details?.install_uuid) {
+            setPackageInstallDetails({
+              ...details,
+              host_display_name:
+                host?.display_name || details?.host_display_name || "",
+              activity_created_at: created_at,
+            });
+          } else {
+            setActivityVPPInstallDetails({
+              appName: getDisplayedSoftwareName(
+                details?.software_title,
+                details?.software_display_name
+              ),
+              fleetInstallStatus: (details?.status ||
+                "pending_install") as SoftwareInstallUninstallStatus,
+              commandUuid: details?.command_uuid || "",
+              // FIXME: It seems like the backend is not using the correct display name when it returns
+              // upcoming install activities. As a workaround, we'll prefer the display name from
+              // the host object if it's available.
+              hostDisplayName:
+                host?.display_name || details?.host_display_name || "",
+              platform: details?.host_platform || host?.platform,
+              failureReason: details?.failure_reason,
+              actorFullName: actor_full_name,
+              fleetInitiated: fleet_initiated,
+              selfService: details?.self_service,
+              vppTokenLocation: details?.vpp_token?.location,
+              activityCreatedAt: created_at,
+            });
+          }
           break;
         case "installed_certificate":
           setCertificateInstallDetails({
@@ -1667,7 +1675,7 @@ const HostDetailsPage = ({
     pastMDMCommandsIsLoading ||
     upcomingMDMCommandsIsLoading
   ) {
-    return <Spinner />;
+    return <PageLoadingSpinner />;
   }
   const failingPoliciesCount = host?.issues.failing_policies_count || 0;
 
@@ -2045,7 +2053,6 @@ const HostDetailsPage = ({
                   mdm={host?.mdm}
                   osUpdateMinimumVersion={host.os_update_minimum_version}
                   osUpdateDeadline={host.os_update_deadline}
-                  toggleLocationModal={toggleLocationModal}
                   toggleMDMStatusModal={toggleMDMStatusModal}
                   toggleVitalsModal={toggleVitalsModal}
                   customHostVitals={host.custom_host_vitals}
@@ -2054,6 +2061,7 @@ const HostDetailsPage = ({
                       ? setEditingCustomHostVital
                       : undefined
                   }
+                  onMyDevicePage={false}
                 />
                 <ActivityCard
                   className={
@@ -2569,12 +2577,10 @@ const HostDetailsPage = ({
               hostMdmEnrollmentStatus={host.mdm.enrollment_status}
               onSuccess={() => {
                 setHostMdmDeviceState("locking");
-                setShowLocationModal(false);
                 setShowLockHostModal(false);
               }}
               onClose={() => {
                 setShowLockHostModal(false);
-                showLocationModal === undefined && setShowLocationModal(true);
               }}
             />
           )}
@@ -2672,17 +2678,6 @@ const HostDetailsPage = ({
             onExit={() => setShowUpdateEndUserModal(false)}
           />
         )}
-        {showLocationModal && (
-          <LocationModal
-            hostGeolocation={host.geolocation}
-            onExit={toggleLocationModal}
-            iosOrIpadosDetails={{
-              isIosOrIpadosHost,
-              hostMdmDeviceStatus,
-            }}
-            detailsUpdatedAt={host.detail_updated_at}
-          />
-        )}
         {showVitalsModal && (
           <VitalsModal
             host={host}
@@ -2691,12 +2686,12 @@ const HostDetailsPage = ({
             mdm={host?.mdm}
             osUpdateMinimumVersion={host.os_update_minimum_version}
             osUpdateDeadline={host.os_update_deadline}
-            toggleLocationModal={toggleLocationModal}
             toggleMDMStatusModal={toggleMDMStatusModal}
             customHostVitals={host.custom_host_vitals}
             onEditCustomHostVital={
               canEditCustomHostVitals ? setEditingCustomHostVital : undefined
             }
+            onMyDevicePage={false}
             onExit={toggleVitalsModal}
           />
         )}

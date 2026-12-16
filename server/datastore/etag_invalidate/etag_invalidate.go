@@ -311,18 +311,6 @@ func (d *Datastore) SaveLabel(ctx context.Context, label *fleet.Label, hostIDs [
 	return l, ids, nil
 }
 
-// UpdateLabelMembershipByHostIDs replaces a manual label's membership with
-// the given host list — same removal blindness as SaveLabel, same
-// deployment-wide answer.
-func (d *Datastore) UpdateLabelMembershipByHostIDs(ctx context.Context, label fleet.Label, hostIds []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
-	l, ids, err := d.Datastore.UpdateLabelMembershipByHostIDs(ctx, label, hostIds, teamFilter)
-	if err != nil {
-		return nil, nil, err
-	}
-	d.invalidate(ctx, "UpdateLabelMembershipByHostIDs")
-	return l, ids, nil
-}
-
 // UpdateLabelMembershipByHostCriteria recomputes a host-vitals label's
 // membership. It runs from a 5-MINUTE CRON for every host-vitals label, so
 // it must follow the HARD RULE like the routine osquery paths: never the

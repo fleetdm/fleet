@@ -591,8 +591,8 @@ func TestReplaceCertificateVariables(t *testing.T) {
 	familyName := "Doe"
 	dept := "Engineering"
 
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-		return &fleet.ScimUser{
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+		return &fleet.HostScimUser{
 			UserName:   "jane@example.com",
 			GivenName:  &givenName,
 			FamilyName: &familyName,
@@ -601,8 +601,7 @@ func TestReplaceCertificateVariables(t *testing.T) {
 			Groups: []fleet.ScimUserGroup{
 				{DisplayName: "admins"},
 				{DisplayName: "devs"},
-			},
-		}, nil
+			}}, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostDeviceMapping, error) {
 		return nil, nil
@@ -693,7 +692,7 @@ func TestReplaceCertificateVariables(t *testing.T) {
 	})
 
 	t.Run("missing IDP user returns error", func(t *testing.T) {
-		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			return nil, &notFoundError{}
 		}
 		_, err := svc.replaceCertificateVariables(t.Context(), "CN=$FLEET_VAR_HOST_END_USER_IDP_USERNAME", host, nil, escapeDNValue)
@@ -701,9 +700,18 @@ func TestReplaceCertificateVariables(t *testing.T) {
 		require.Contains(t, err.Error(), "does not have an IDP user")
 	})
 
+	t.Run("device-reported IDP user returns error", func(t *testing.T) {
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+			return &fleet.HostScimUser{UserName: "jane@example.com", DeviceReportedHostLink: true}, nil
+		}
+		_, err := svc.replaceCertificateVariables(t.Context(), "CN=$FLEET_VAR_HOST_END_USER_IDP_USERNAME", host, nil, escapeDNValue)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "does not have an IDP user")
+	})
+
 	t.Run("missing groups returns error", func(t *testing.T) {
-		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-			return &fleet.ScimUser{UserName: "jane@example.com"}, nil
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+			return &fleet.HostScimUser{UserName: "jane@example.com"}, nil
 		}
 		_, err := svc.replaceCertificateVariables(t.Context(), "OU=$FLEET_VAR_HOST_END_USER_IDP_GROUPS", host, nil, escapeDNValue)
 		require.Error(t, err)
@@ -711,8 +719,8 @@ func TestReplaceCertificateVariables(t *testing.T) {
 	})
 
 	t.Run("missing department returns error", func(t *testing.T) {
-		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-			return &fleet.ScimUser{UserName: "jane@example.com"}, nil
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+			return &fleet.HostScimUser{UserName: "jane@example.com"}, nil
 		}
 		_, err := svc.replaceCertificateVariables(t.Context(), "OU=$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT", host, nil, escapeDNValue)
 		require.Error(t, err)
@@ -720,8 +728,8 @@ func TestReplaceCertificateVariables(t *testing.T) {
 	})
 
 	t.Run("missing full name returns error", func(t *testing.T) {
-		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-			return &fleet.ScimUser{UserName: "jane@example.com"}, nil
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+			return &fleet.HostScimUser{UserName: "jane@example.com"}, nil
 		}
 		_, err := svc.replaceCertificateVariables(t.Context(), "CN=$FLEET_VAR_HOST_END_USER_IDP_FULL_NAME", host, nil, escapeDNValue)
 		require.Error(t, err)
@@ -729,8 +737,8 @@ func TestReplaceCertificateVariables(t *testing.T) {
 	})
 
 	t.Run("missing external ID returns error", func(t *testing.T) {
-		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-			return &fleet.ScimUser{UserName: "jane@example.com"}, nil
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+			return &fleet.HostScimUser{UserName: "jane@example.com"}, nil
 		}
 		_, err := svc.replaceCertificateVariables(t.Context(), "UID=$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID", host, nil, escapeDNValue)
 		require.Error(t, err)
@@ -750,12 +758,11 @@ func TestReplaceCertificateVariables(t *testing.T) {
 	})
 
 	t.Run("dollar signs in values are substituted literally", func(t *testing.T) {
-		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-			return &fleet.ScimUser{
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+			return &fleet.HostScimUser{
 				UserName:   "jane@example.com",
 				Department: new("R$1D"),
-				ExternalID: new("tenant$1"),
-			}, nil
+				ExternalID: new("tenant$1")}, nil
 		}
 		result, err := svc.replaceCertificateVariables(t.Context(),
 			"UID=$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID,OU=$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT", host, nil, escapeDNValue)
@@ -765,8 +772,8 @@ func TestReplaceCertificateVariables(t *testing.T) {
 
 	t.Run("special characters are RFC 4514 escaped", func(t *testing.T) {
 		dept := "Sales, Marketing + Ops"
-		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-			return &fleet.ScimUser{
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+			return &fleet.HostScimUser{
 				UserName:   "jane@example.com",
 				GivenName:  &givenName,
 				FamilyName: &familyName,
@@ -774,8 +781,7 @@ func TestReplaceCertificateVariables(t *testing.T) {
 				Groups: []fleet.ScimUserGroup{
 					{DisplayName: "group<A>"},
 					{DisplayName: `group"B"`},
-				},
-			}, nil
+				}}, nil
 		}
 		result, err := svc.replaceCertificateVariables(t.Context(), "OU=$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT", host, nil, escapeDNValue)
 		require.NoError(t, err)
@@ -841,8 +847,8 @@ func TestReplaceCertificateVariables(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-					return &tc.user, nil
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+					return &fleet.HostScimUser{ScimUser: tc.user}, nil
 				}
 				result, err := svc.replaceCertificateVariables(t.Context(), tc.template, host, nil, escapeSANValue)
 				require.NoError(t, err)
@@ -955,17 +961,12 @@ func TestResendHostCertificateTemplate(t *testing.T) {
 		}, nil
 	}
 
-	ds.GetCertificateTemplateByIdForHostFunc = func(ctx context.Context, id uint, hostUUID string) (*fleet.CertificateTemplateResponseForHost, error) {
-		return &fleet.CertificateTemplateResponseForHost{
-			CertificateTemplateResponse: fleet.CertificateTemplateResponse{
-				CertificateTemplateResponseSummary: fleet.CertificateTemplateResponseSummary{
-					ID:   id,
-					Name: templateName,
-				},
-			},
-			Status: fleet.CertificateTemplateDelivered,
-		}, nil
+	recordWithStatus := func(status fleet.CertificateTemplateStatus, op fleet.MDMOperationType) func(context.Context, string, uint) (*fleet.HostCertificateTemplate, error) {
+		return func(_ context.Context, hostUUID string, id uint) (*fleet.HostCertificateTemplate, error) {
+			return &fleet.HostCertificateTemplate{HostUUID: hostUUID, CertificateTemplateID: id, Status: status, OperationType: op}, nil
+		}
 	}
+	ds.GetHostCertificateTemplateRecordFunc = recordWithStatus(fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall)
 
 	t.Run("succeeds and creates activity", func(t *testing.T) {
 		ds.ResendHostCertificateTemplateFunc = func(ctx context.Context, hID uint, tID uint) error {
@@ -1012,17 +1013,7 @@ func TestResendHostCertificateTemplate(t *testing.T) {
 	})
 
 	t.Run("returns 400 when template is pending for host", func(t *testing.T) {
-		ds.GetCertificateTemplateByIdForHostFunc = func(ctx context.Context, id uint, hostUUID string) (*fleet.CertificateTemplateResponseForHost, error) {
-			return &fleet.CertificateTemplateResponseForHost{
-				CertificateTemplateResponse: fleet.CertificateTemplateResponse{
-					CertificateTemplateResponseSummary: fleet.CertificateTemplateResponseSummary{
-						ID:   id,
-						Name: templateName,
-					},
-				},
-				Status: fleet.CertificateTemplatePending,
-			}, nil
-		}
+		ds.GetHostCertificateTemplateRecordFunc = recordWithStatus(fleet.CertificateTemplatePending, fleet.MDMOperationTypeInstall)
 		ds.ResendHostCertificateTemplateFuncInvoked = false
 
 		err := svc.ResendHostCertificateTemplate(ctx, hostID, templateID)
@@ -1033,6 +1024,15 @@ func TestResendHostCertificateTemplate(t *testing.T) {
 		require.Equal(t, 400, umErr.StatusCode())
 		require.False(t, ds.ResendHostCertificateTemplateFuncInvoked)
 		require.False(t, opts.ActivityMock.NewActivityFuncInvoked)
+	})
+
+	t.Run("returns not found when the host's template is being removed", func(t *testing.T) {
+		ds.GetHostCertificateTemplateRecordFunc = recordWithStatus(fleet.CertificateTemplateVerified, fleet.MDMOperationTypeRemove)
+		ds.ResendHostCertificateTemplateFuncInvoked = false
+
+		err := svc.ResendHostCertificateTemplate(ctx, hostID, templateID)
+		require.True(t, fleet.IsNotFound(err))
+		require.False(t, ds.ResendHostCertificateTemplateFuncInvoked)
 	})
 }
 

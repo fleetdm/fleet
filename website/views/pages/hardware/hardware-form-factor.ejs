@@ -1,0 +1,91 @@
+<div id="hardware-form-factor" v-cloak>
+  <div purpose="hero-band">
+    <div purpose="hero">
+      <p purpose="breadcrumbs"><a href="/hardware">Hardware</a>&nbsp;&nbsp;/&nbsp;&nbsp;<%= formFactor.name %></p>
+      <div purpose="hero-row">
+        <div purpose="hero-text">
+          <h1><%= formFactor.name %></h1>
+          <% if (formFactor.description) { %><p purpose="hero-intro"><%= formFactor.description %></p><% } %>
+        </div>
+        <div purpose="drawing-card">
+          <% if (drawingUrl) { %><img purpose="hero-drawing" src="<%= drawingUrl %>" alt=""><% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div purpose="page-container">
+    <div purpose="page-content">
+
+      <div purpose="section">
+        <h2><%= productLinesHeading %></h2>
+        <div purpose="section-body">
+          <div purpose="cards">
+            <% productLineCards.forEach((productLineCard, cardIndex)=>{ %>
+            <a purpose="card" href="<%= productLineCard.url %>" v-if="showAllProductLines || <%= cardIndex %> < 12">
+              <div purpose="card-frame"><% if (productLineCard.drawingUrl) { %><img purpose="card-drawing" src="<%= productLineCard.drawingUrl %>" alt=""><% } %></div>
+              <span purpose="card-text">
+                <span purpose="card-name"><%= productLineCard.name %></span>
+                <% if (productLineCard.models.length) { %><span purpose="card-meta"><%= productLineCard.models.length > 3 ? productLineCard.models.length + ' models' : productLineCard.models.join(', ') %></span><% } %>
+                <span purpose="card-meta"><%= productLineCard.operatingSystems.join(', ') %></span>
+              </span>
+            </a>
+            <% }) %>
+          </div>
+          <% if (productLineCards.length > 12) { %><button purpose="show-all" v-if="!showAllProductLines" @click="showAllProductLines = true"><span>Show all <%= productLineCards.length %> <%= formFactor.nameInSentence %></span><img src="/images/chevron-down-75-16x16@2x.png" alt=""></button><% } %>
+        </div>
+      </div>
+
+      <% if (subSegments.length) { %>
+      <div purpose="section">
+        <h2>Where you’ll find them</h2>
+        <div purpose="places">
+          <% subSegments.forEach((subSegment)=>{ %>
+          <div purpose="place">
+            <div purpose="place-names"><p purpose="place-segment"><%= subSegment.segmentName %></p><h3 purpose="place-name"><%= subSegment.name %></h3></div>
+            <% if (subSegment.plain) { %><p purpose="place-description"><%= subSegment.plain %></p><% } %>
+            <% if (subSegment.situation) { %><p purpose="place-example"><%= subSegment.situation %></p><% } %>
+          </div>
+          <% }) %>
+        </div>
+      </div>
+      <% } %>
+
+      <% if (managementTools.length) { %>
+      <div purpose="section">
+        <div purpose="section-heading">
+          <h2>How <%= formFactor.nameInSentence %> are managed</h2>
+          <p>These device management tools work with <%= formFactor.nameInSentence %>.</p>
+        </div>
+        <div purpose="tiles-group">
+          <%- partial('../../partials/hardware-tools.partial.ejs', { managementTools, makerTools: [] }) %>
+        </div>
+      </div>
+      <% } %>
+
+      <% if (otherFormFactorsInThisClass.length) { %>
+      <div purpose="section">
+        <h3>Other <%= formFactorClassName.toLowerCase() %></h3>
+        <div purpose="related">
+          <% for (let otherFormFactor of otherFormFactorsInThisClass) { %>
+          <a href="<%= otherFormFactor.url %>"><%= otherFormFactor.name %></a>
+          <% } %>
+        </div>
+      </div>
+      <% } %>
+
+      <% if (fleetCanManageThisFormFactor) { %>
+      <div purpose="bottom-cta">
+        <div purpose="section-heading">
+          <h2>Manage <%= formFactor.nameInSentence %> with Fleet</h2>
+          <p>Fleet is open-source device management for macOS, Windows, Linux, ChromeOS, iOS, iPadOS, and Android.</p>
+        </div>
+        <a class="btn btn-primary" href="/contact?talkToUs">Get a demo</a>
+      </div>
+      <% } %>
+
+    </div>
+  </div>
+  <cloud-city></cloud-city>
+</div>
+<%- /* Expose server-rendered data as window.SAILS_LOCALS :: */ exposeLocalsToBrowser() %>

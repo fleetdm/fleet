@@ -187,18 +187,6 @@ var deploymentHookCases = []deploymentHookCase{
 			}
 		},
 	},
-	{
-		"UpdateLabelMembershipByHostIDs", resetsNothing,
-		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
-			ds.UpdateLabelMembershipByHostIDsFunc = func(ctx context.Context, label fleet.Label, hostIds []uint, tf fleet.TeamFilter) (*fleet.Label, []uint, error) {
-				return &fleet.Label{}, nil, nil
-			}
-			return &ds.UpdateLabelMembershipByHostIDsFuncInvoked, func() error {
-				_, _, err := d.UpdateLabelMembershipByHostIDs(hookTestCtx, fleet.Label{}, []uint{1}, fleet.TeamFilter{})
-				return err
-			}
-		},
-	},
 }
 
 type perHostHookCase struct {

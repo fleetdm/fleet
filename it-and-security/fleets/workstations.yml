@@ -150,6 +150,9 @@ controls:
       - path: ../lib/windows/configuration-profiles/Removable storage read-only.xml
         labels_exclude_any:
           - "Windows hosts excluded from external storage restrictions"
+      - path: ../lib/windows/configuration-profiles/Google Chrome managed bookmarks (Windows).xml
+      - path: ../lib/windows/configuration-profiles/Limit ad tracking (User).xml
+      - path: ../lib/windows/configuration-profiles/Limit ad tracking (Device).xml
   windows_updates:
     deadline_days: 7
     grace_period_days: 2
@@ -201,6 +204,7 @@ policies:
   - path: ../lib/macos/policies/screen-lock-inactivity.yml
   - path: ../lib/macos/policies/local-admin-count-reasonable.yml
   - path: ../lib/macos/policies/cli-trust-store-excludes-emudhra-roots.yml
+  - path: ../lib/macos/policies/no-duplicate-app-copies.yml
   # Windows policies
   - path: ../lib/windows/policies/antivirus-signatures-up-to-date.yml
   - path: ../lib/windows/policies/all-windows-updates-installed.yml
@@ -213,6 +217,7 @@ policies:
   - path: ../lib/windows/policies/secure-boot-enabled.yml
   - path: ../lib/windows/policies/remote-desktop-disabled.yml
   - path: ../lib/windows/policies/screen-lock-timeout-configured.yml
+  - path: ../lib/windows/policies/no-duplicate-app-copies.yml
   # Linux policies
   - path: ../lib/linux/policies/latest-linux.yml
   - path: ../lib/linux/policies/disk-encryption-check.yml
@@ -355,6 +360,12 @@ software:
       self_service: true
       categories:
         - Productivity
+    - app_store_id: "6834086025" # Spot Pointer
+      display_name: "Spot Pointer"
+      platform: darwin
+      self_service: true
+      categories:
+        - Utilities
   fleet_maintained_apps:
     # macOS apps
     - slug: 1password/darwin # 1Password for macOS
@@ -549,6 +560,24 @@ software:
         - Macs with Adobe Acrobat Pro installed
       categories:
         - Productivity
+    - slug: imazing/darwin # iMazing for macOS
+      self_service: true
+      labels_include_any:
+        - Macs with iMazing installed
+      categories:
+        - Utilities
+    - slug: imazing-profile-editor/darwin # iMazing Profile Editor for macOS
+      self_service: false
+      labels_include_any:
+        - Macs with iMazing Profile Editor installed
+    - slug: suspicious-package/darwin # Suspicious Package for macOS
+      self_service: false
+      labels_include_any:
+        - Macs with Suspicious Package installed
+    - slug: windows-app/darwin # Windows App for macOS
+      self_service: false
+      labels_include_any:
+        - Macs with Windows App installed
     # Windows apps
     - slug: 1password/windows # 1Password for Windows
       self_service: true
