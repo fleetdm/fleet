@@ -173,6 +173,10 @@ type Service interface {
 	//	- If an entry for the host exists (osquery enrolled first) then it will update the host's orbit node key and team.
 	//	- If an entry for the host doesn't exist (osquery enrolls later) then it will create a new entry in the hosts table.
 	EnrollOrbit(ctx context.Context, hostInfo OrbitHostInfo, enrollSecret string, euaToken string) (orbitNodeKey string, err error)
+	// PreAuthOrbitEnroll verifies an orbit enroll secret before the rest of the
+	// enroll request body is decoded. It returns ctx carrying the result, which
+	// EnrollOrbit reuses for the same secret.
+	PreAuthOrbitEnroll(ctx context.Context, enrollSecret string) (context.Context, error)
 	// GetOrbitConfig returns team specific flags and extensions in agent options
 	// if the team id is not nil for host, otherwise it returns flags from global
 	// agent options. It also returns any notifications that fleet wants to surface
@@ -750,6 +754,10 @@ type Service interface {
 	// connected over the WebSocket transport. This should be called after
 	// service creation when the transport is enabled.
 	SetAgentCheckInNotifier(notifier AgentCheckInNotifier)
+
+	// SetAIProfileGenerator sets how the service generates with the customer's AI provider.  The Fleet server calls it
+	// after creating the service; without it, a configured provider fails generation.
+	SetAIProfileGenerator(newGenerator NewAIProfileGeneratorFunc)
 
 	// NewACMEEnrollment forwards to the ACME service module (see ACMEWriteService). Production wires the module into
 	// the renewal cron directly; integration tests reach it through the Fleet service.

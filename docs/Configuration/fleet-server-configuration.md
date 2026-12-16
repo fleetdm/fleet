@@ -4102,6 +4102,8 @@ When `true` (default), Fleet skips sign-in for hosts whose fleetd can't prompt f
 
 When `false`, Fleet blocks those hosts with `END_USER_AUTH_REQUIRED`. Linux and Windows hosts need fleetd 1.50.0 or later. macOS hosts can only enroll by turning on MDM through automatic enrollment (ADE) or the `/enroll` link, which both require sign-in.
 
+When `false`, osquery can also only enroll into a host that fleetd already enrolled, so hosts that run osquery without fleetd, including ChromeOS hosts, can't enroll into a fleet that requires end user authentication.
+
 Either way, hosts that already enrolled, and Windows hosts that signed in during MDM enrollment, aren't prompted again. A Windows host's Microsoft Entra sign-in counts as end user authentication. Fleet verifies it with the host's one-time enroll secret when [`mdm.windows_one_time_enroll_secrets`](#mdm-windows-one-time-enroll-secrets) is on, and with an end user authentication token when it's off.
 
 - Default value: `true`

@@ -2,6 +2,7 @@ package cryptoutil
 
 import (
 	"bytes"
+	"encoding/asn1"
 	"encoding/base64"
 	"errors"
 	"testing"
@@ -115,13 +116,13 @@ func TestValidateBERDepth_FlatPrimitivesUnaffected(t *testing.T) {
 }
 
 func TestValidateBERDepth_MixedDefiniteAndIndefinite(t *testing.T) {
-	// SEQUENCE (definite, 6 bytes content) {
+	// SEQUENCE (definite, 7 bytes content) {
 	//   SEQUENCE (indefinite) {
 	//     INTEGER 0x01
 	//   } EOC
 	// }
 	payload := []byte{
-		0x30, 0x06,
+		0x30, 0x07,
 		0x30, 0x80,
 		0x02, 0x01, 0x01,
 		0x00, 0x00,
@@ -132,5 +133,97 @@ func TestValidateBERDepth_MixedDefiniteAndIndefinite(t *testing.T) {
 	// Same shape, two levels deep, with cap=1 -> should reject.
 	if err := ValidateBERDepth(payload, 1); !errors.Is(err, ErrBERTooDeep) {
 		t.Fatalf("expected ErrBERTooDeep with cap=1, got: %v", err)
+	}
+}
+
+// buildIndefiniteSequence returns an indefinite-length SEQUENCE holding n INTEGERs.
+func buildIndefiniteSequence(n int) []byte {
+	out := append([]byte{0x30, 0x80}, bytes.Repeat([]byte{0x02, 0x01, 0x00}, n)...)
+	return append(out, eoc...)
+}
+
+func TestValidateBERDepth_IndefiniteChildren(t *testing.T) {
+	if err := ValidateBERDepth(buildIndefiniteSequence(maxBERIndefiniteChildren), MaxBERDepth); err != nil {
+		t.Fatalf("%d children should be accepted, got: %v", maxBERIndefiniteChildren, err)
+	}
+	if err := ValidateBERDepth(buildIndefiniteSequence(maxBERIndefiniteChildren+1), MaxBERDepth); !errors.Is(err, ErrBERTooWide) {
+		t.Fatalf("%d children should be rejected with ErrBERTooWide, got: %v", maxBERIndefiniteChildren+1, err)
+	}
+
+	half := buildIndefiniteSequence(maxBERIndefiniteChildren/2 + 1)
+	if err := ValidateBERDepth(append(append([]byte{}, half...), half...), MaxBERDepth); !errors.Is(err, ErrBERTooWide) {
+		t.Fatalf("children of separate containers should count together, got: %v", err)
+	}
+
+	definite, err := asn1.Marshal(asn1.RawValue{
+		Tag:        asn1.TagSequence,
+		IsCompound: true,
+		Bytes:      bytes.Repeat([]byte{0x02, 0x01, 0x00}, 10_000),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateBERDepth(definite, MaxBERDepth); err != nil {
+		t.Fatalf("definite-length SEQUENCE rejected: %v", err)
+	}
+}
+
+func TestValidateBERDepth_RejectsWidePayloadFast(t *testing.T) {
+	payload := buildIndefiniteSequence(700_000)
+	start := time.Now()
+	err := ValidateBERDepth(payload, MaxBERDepth)
+	elapsed := time.Since(start)
+	if !errors.Is(err, ErrBERTooWide) {
+		t.Fatalf("expected ErrBERTooWide, got: %v", err)
+	}
+	if elapsed > 50*time.Millisecond {
+		t.Fatalf("walker too slow: %v (expected <50ms)", elapsed)
+	}
+}
+
+// buildSequencesPastParent returns n SEQUENCEs, each declaring only the header of a child SEQUENCE whose content is the
+// rest of the input.
+func buildSequencesPastParent(t *testing.T, n int) []byte {
+	out := []byte{0x05, 0x00}
+	for range n {
+		child, err := asn1.Marshal(asn1.RawValue{Tag: asn1.TagSequence, IsCompound: true, Bytes: out})
+		if err != nil {
+			t.Fatal(err)
+		}
+		parent, err := asn1.Marshal(asn1.RawValue{Tag: asn1.TagSequence, IsCompound: true, Bytes: child[:len(child)-len(out)]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(parent, out...)
+	}
+	return out
+}
+
+func TestValidateBERDepth_ElementExceedsParent(t *testing.T) {
+	wide := buildIndefiniteSequence(maxBERIndefiniteChildren + 1)
+	octets, err := asn1.Marshal(wide)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := asn1.Marshal(asn1.RawValue{Tag: asn1.TagSequence, IsCompound: true, Bytes: octets[:len(octets)-len(wide)]})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := map[string][]byte{
+		"primitive":                           {0x30, 0x02, 0x04, 0x03, 0x01, 0x02, 0x03},
+		"constructed":                         {0x30, 0x02, 0x30, 0x03, 0x02, 0x01, 0x01},
+		"header":                              {0x30, 0x01, 0x02, 0x01, 0x01},
+		"end-of-contents":                     {0x30, 0x06, 0x30, 0x80, 0x02, 0x01, 0x01, 0x00, 0x00},
+		"primitive inside indefinite-length":  {0x30, 0x04, 0x30, 0x80, 0x04, 0x03, 0x01, 0x02, 0x03, 0x00, 0x00},
+		"nested SEQUENCEs":                    buildSequencesPastParent(t, 32),
+		"primitive holding indefinite-length": append(parent, wide...),
+	}
+	for name, payload := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := ValidateBERDepth(payload, MaxBERDepth); !errors.Is(err, ErrBERExceedsParent) {
+				t.Fatalf("expected ErrBERExceedsParent, got: %v", err)
+			}
+		})
 	}
 }

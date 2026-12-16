@@ -18,7 +18,7 @@ import (
 	"unsafe"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
-	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/windows/windowsmdm"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -247,7 +247,7 @@ func (s *WindowsSystem) NameTaken(name string) (bool, error) {
 }
 
 func (s *WindowsSystem) BindMDMEnrollmentToSystem() (string, error) {
-	return update.BindFleetMDMEnrollmentToSystem()
+	return windowsmdm.BindFleetEnrollmentToSystem()
 }
 
 func (s *WindowsSystem) AllowShiftF10() error {

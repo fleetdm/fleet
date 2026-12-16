@@ -49,7 +49,16 @@ if (-not $provisioned -and -not $installed) {
 foreach ($p in $provisioned) {
     Remove-AppxProvisionedPackage -Online -PackageName $p.PackageName -AllUsers | Out-Null
 }
-# Then remove it for every user. If the app is open, its window can stay open until the user closes it.
+# Close the app and its background processes, so nothing keeps running from removed files.
+foreach ($p in $installed) {
+    $root = $p.InstallLocation.TrimEnd('\') + '\'
+    $open = @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase) })
+    if ($open) {
+        $open | Stop-Process -Force -ErrorAction SilentlyContinue
+        Write-Output "Closed the open app."
+    }
+}
+# Then remove it for every user.
 foreach ($p in $installed) {
     Remove-AppxPackage -Package $p.PackageFullName -AllUsers
 }

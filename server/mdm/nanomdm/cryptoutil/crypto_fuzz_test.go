@@ -26,7 +26,7 @@ func FuzzValidateBERDepth(f *testing.F) {
 		}
 		limit, depth := int(limitByte)%96+1, int(depthByte)%128+1
 		err := ValidateBERDepth(raw, limit)
-		require.True(t, err == nil || errors.Is(err, ErrBERTooDeep))
+		require.True(t, err == nil || errors.Is(err, ErrBERTooDeep) || errors.Is(err, ErrBERTooWide) || errors.Is(err, ErrBERExceedsParent))
 		require.NoError(t, ValidateBERDepth(raw, 0))
 		require.NoError(t, ValidateBERDepth(raw, -1))
 

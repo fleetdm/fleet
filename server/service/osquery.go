@@ -258,7 +258,7 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 		enrollTeamID *uint
 		secretOpts   []fleet.DatastoreEnrollOsqueryOption
 	)
-	resolved, err := svc.lookupOsqueryEnrollSecret(ctx, enrollSecret)
+	resolved, err := svc.lookupEnrollSecret(ctx, enrollSecret)
 	if err != nil {
 		recordErrorDetail(ctx, err)
 		return "", newOsqueryErrorWithInvalidNode("enroll failed")
@@ -323,6 +323,21 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 		return "", newOsqueryErrorWithInvalidNode("app config load failed")
 	}
 
+	// osquery can't prompt for end user authentication, so under strict mode it only enrolls into the host that orbit
+	// enrolled after passing that check. Otherwise anyone with the enroll secret could run osquery alone to skip it.
+	var requireOrbitEnrolledHost bool
+	if !svc.config.MDM.AllowOrbitEndUserAuthBypass {
+		requireOrbitEnrolledHost = appConfig.MDM.MacOSSetup.EnableEndUserAuthentication
+		if enrollTeamID != nil {
+			team, err := svc.ds.TeamLite(ctx, *enrollTeamID)
+			if err != nil {
+				recordErrorDetail(ctx, err)
+				return "", newOsqueryErrorWithInvalidNode("fleet config load failed")
+			}
+			requireOrbitEnrolledHost = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
+		}
+	}
+
 	var hostCreated bool
 	enrollOpts := append([]fleet.DatastoreEnrollOsqueryOption{
 		fleet.WithEnrollOsqueryMDMEnabled(appConfig.MDM.EnabledAndConfigured),
@@ -336,9 +351,24 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 		fleet.WithEnrollOsqueryCreated(&hostCreated),
 		fleet.WithEnrollOsqueryRejectSharedSecretForWindowsMDMHosts(rejectSharedSecretForWindowsMDMHosts(svc.config.MDM, appConfig)),
 		fleet.WithEnrollOsqueryRejectSharedSecretForAndroidMDMHosts(rejectSharedSecretForAndroidMDMHosts(svc.config.MDM, appConfig)),
+		fleet.WithEnrollOsqueryRequireOrbitEnrolledHost(requireOrbitEnrolledHost),
 	}, secretOpts...)
 	host, err := svc.ds.EnrollOsquery(ctx, enrollOpts...)
 	if err != nil {
+		if errors.Is(err, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost) {
+			var teamID any
+			if enrollTeamID != nil {
+				teamID = *enrollTeamID
+			}
+			svc.logger.WarnContext(ctx, "blocking osquery enrollment: end-user authentication required but host not enrolled by orbit",
+				"host_identifier", hostIdentifier,
+				"host_uuid", hardwareUUID,
+				"hardware_serial", hardwareSerial,
+				"platform", hostPlatform,
+				"fleet_id", teamID,
+			)
+			return "", newOsqueryErrorWithInvalidNode("enroll failed: end user authentication required")
+		}
 		if rejected, ok := errors.AsType[*fleet.EnrollmentRejectedError](err); ok {
 			svc.recordEnrollmentRejected(ctx, rejected.Reason, rejectedHostID(rejected, resolved.oneTime), attempt)
 			return "", newOsqueryErrorWithInvalidNode("enroll failed")
