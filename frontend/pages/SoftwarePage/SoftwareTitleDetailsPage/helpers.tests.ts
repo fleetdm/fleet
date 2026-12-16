@@ -127,6 +127,7 @@ describe("SoftwareTitleDetailsPage helpers", () => {
         ],
         app_store_apps: null,
         source: "apps",
+        vendor: "",
         hosts_count: 10,
       };
       const packageCardInfo = getInstallerCardInfo(softwareTitle);
@@ -182,6 +183,7 @@ describe("SoftwareTitleDetailsPage helpers", () => {
         ],
         app_store_apps: null,
         source: "py_packages",
+        vendor: "",
         hosts_count: 0,
       };
       const packageCardInfo = getInstallerCardInfo(softwareTitle);
@@ -217,6 +219,7 @@ describe("SoftwareTitleDetailsPage helpers", () => {
           },
         ],
         source: "apps",
+        vendor: "",
         hosts_count: 10,
       };
       const packageCardInfo = getInstallerCardInfo(softwareTitle);
