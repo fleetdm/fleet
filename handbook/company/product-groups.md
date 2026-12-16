@@ -492,7 +492,7 @@ When a user story completes the review process, it is assigned to the product gr
 
 User story issues contain an optional section called "Context".
 
-This section is optional and hidden by default.  It can be included or omitted, as time allows.  As Fleet grows as an all-remote company with more asynchronous processes across timezones, we will rely on this section more and more.
+This section is optional and hidden by default.  It can be included or omitted, as time allows.  As Fleet grows as an all-remote company with more asynchronous processes across time zones, we will rely on this section more and more.
 
 Here are some examples of questions that might be helpful to answer:
 - Why does this change matter more than you might think?
