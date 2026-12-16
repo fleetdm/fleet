@@ -19,8 +19,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
-	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
-	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	platform_errors "github.com/fleetdm/fleet/v4/server/platform/errors"
 	"golang.org/x/sync/singleflight"
 )
@@ -650,7 +648,5 @@ func rejectsRequestedSetting(cause error, reason string) bool {
 		reason == fleet.OSUpdatesAlreadyConfiguredErrorMessage ||
 		strings.HasSuffix(reason, fleet.MDMAppleDeclarationForbiddenTypeErrMsgSuffix) ||
 		reason == fleet.MDMAppleDeclarationStatusSubscriptionErrMsg ||
-		reason == fleet.MDMAppleDeclarationSoftwareManagementErrMsg ||
-		strings.Contains(reason, mobileconfig.DiskEncryptionProfileRestrictionErrMsg) ||
-		strings.Contains(reason, syncml.DiskEncryptionProfileRestrictionErrMsg)
+		reason == fleet.MDMAppleDeclarationSoftwareManagementErrMsg
 }
