@@ -1087,6 +1087,14 @@ FLEET_DEV_AI_AUTOFILL_BASE_URL="http://localhost:2024" ./build/fleet serve --dev
 
 The variable is ignored without `--dev`. Pointing it at an unreachable URL exercises the AI service failure path.
 
+The website generates with the profile generator CLI. Build it from whichever checkout you want to test (a release candidate branch, a PR branch, or `main`) before you start the website:
+
+```sh
+go build -o website/.tools/profile-generator ./cmd/profile-generator
+```
+
+The website runs whatever CLI is at that path, with the Anthropic key from `sails_custom__anthropicSecret`. The binary is ignored by git.
+
 ## MDM setup and testing
 
 To run your local server with the MDM features enabled, you need to get certificates and keys.
