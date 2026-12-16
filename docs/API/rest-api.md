@@ -7316,9 +7316,7 @@ On macOS hosts, `last_opened_at` is supported for software from the `apps` sourc
 
 On Windows hosts, `last_opened_at` is supported for software from the `programs` source. On Linux hosts, `last_opened_at` is supported for software from the `deb_packages` and `rpm_packages` sources. On Windows and Linux hosts, it represents the last open time of any version.
 
-`last_installed_at` is when Fleet first saw this version of the software on the host, not necessarily when it was installed. For software that was already on the host when it enrolled, it's when Fleet first collected the host's software after enrollment. If the software is updated, or uninstalled and reinstalled, `last_installed_at` changes to when Fleet saw the new version. It's empty (`""`) when Fleet doesn't know when it first saw the software.
-
-`last_installed_at` isn't the same as `last_install.installed_at`. `last_install.installed_at` is when Fleet finished installing a package or App Store app, so it's usually a little earlier.
+`last_installed_at` is when Fleet first saw this version of the software on the host. For software that was already there at enrollment, it's when Fleet first collected the host's software. It resets after an update or reinstall. It's empty (`""`) when Fleet doesn't know. It's different from `last_install.installed_at`, which is when Fleet finished installing the software.
 
 `signature_information` is returned for macOS software from the `apps` and `homebrew_packages` sources.
 
@@ -7539,9 +7537,7 @@ On macOS hosts, `last_opened_at` is supported for software from the `apps` sourc
 
 On Windows hosts, `last_opened_at` is supported for software from the `programs` source. On Linux hosts, `last_opened_at` is supported for software from the `deb_packages` and `rpm_packages` sources. On Windows and Linux hosts, it represents the last open time of any version.
 
-`last_installed_at` is when Fleet first saw this version of the software on the host, not necessarily when it was installed. For software that was already on the host when it enrolled, it's when Fleet first collected the host's software after enrollment. If the software is updated, or uninstalled and reinstalled, `last_installed_at` changes to when Fleet saw the new version. It's empty (`""`) when Fleet doesn't know when it first saw the software.
-
-`last_installed_at` isn't the same as `last_install.installed_at`. `last_install.installed_at` is when Fleet finished installing a package or App Store app, so it's usually a little earlier.
+`last_installed_at` is when Fleet first saw this version of the software on the host. For software that was already there at enrollment, it's when Fleet first collected the host's software. It resets after an update or reinstall. It's empty (`""`) when Fleet doesn't know. It's different from `last_install.installed_at`, which is when Fleet finished installing the software.
 
 `signature_information` is returned for macOS software from the `apps` and `homebrew_packages` sources.
 
