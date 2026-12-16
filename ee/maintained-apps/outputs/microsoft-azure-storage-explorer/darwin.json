@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.47.1",
+      "version": "1.48.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.StorageExplorer';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.StorageExplorer' AND version_compare(bundle_short_version, '1.47.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.StorageExplorer' AND version_compare(bundle_short_version, '1.48.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.microsoft.StorageExplorer' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/microsoft/AzureStorageExplorer/releases/download/v1.47.1/StorageExplorer-darwin-arm64.zip",
+      "installer_url": "https://github.com/microsoft/AzureStorageExplorer/releases/download/v1.48.0/StorageExplorer-darwin-arm64.zip",
       "install_script_ref": "6553f1a7",
       "uninstall_script_ref": "d1c2cc37",
-      "sha256": "bee06b5d49a281b7ddc11846925cdc1849358752732ee17af7806d02b6125f87",
+      "sha256": "9a1c2c729e6ac43546d9dc2381de01736a4fe6adae17cb2e8480f59db82ce794",
       "default_categories": [
         "Productivity"
       ]

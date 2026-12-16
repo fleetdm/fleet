@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.6.1843",
+      "version": "1.6.1850",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Wispr Flow' AND publisher = 'Wispr Flow';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Wispr Flow' AND publisher = 'Wispr Flow' AND version_compare(version, '1.6.1843') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Wispr Flow' AND publisher = 'Wispr Flow' AND version_compare(version, '1.6.1850') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'wispr flow.exe');"
       },
-      "installer_url": "https://dl.wisprflow.com/wispr-flow/win32/x64/Wispr%20Flow%20Setup-v1.6.1843.exe",
+      "installer_url": "https://dl.wisprflow.com/wispr-flow/win32/x64/Wispr%20Flow%20Setup-v1.6.1850.exe",
       "install_script_ref": "64aef5b7",
       "uninstall_script_ref": "f28d0ed2",
-      "sha256": "8eaed6c9e58fb38a3057241bd763dd52d7683a501e2fa24119e3c6ab8b99c7d8",
+      "sha256": "fa792a6ca0a9c0244ac90a4131eaa3ac844d0066a4f944efc473d54b2c880b49",
       "default_categories": [
         "Productivity"
       ]
