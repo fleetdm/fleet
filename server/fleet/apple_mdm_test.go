@@ -1630,3 +1630,25 @@ func TestMDMAppleConfigProfileValidateUserProvidedSetsDiskEncryptionFlags(t *tes
 		})
 	}
 }
+
+func TestMDMAppleConfigProfileValidateUserProvidedDiskEncryptionParseErrors(t *testing.T) {
+	t.Run("non-boolean FileVault option is rejected on Premium", func(t *testing.T) {
+		mcx := fmt.Sprintf(`<dict>
+		<key>PayloadType</key><string>%s</string>
+		<key>PayloadIdentifier</key><string>com.example.mcx</string>
+		<key>PayloadUUID</key><string>00000000-0000-0000-0000-000000000001</string>
+		<key>PayloadVersion</key><integer>1</integer>
+		<key>dontAllowFDEEnable</key><integer>1</integer>
+	</dict>`, mobileconfig.FleetCustomSettingsPayloadType)
+		cp, err := NewMDMAppleConfigProfile(MobileconfigForTest("P", "com.example", "uuid", mcx), nil)
+		require.NoError(t, err)
+		require.ErrorContains(t, cp.ValidateUserProvided(true), "checking for disk encryption payloads")
+	})
+
+	t.Run("empty payload content is accepted unflagged", func(t *testing.T) {
+		cp, err := NewMDMAppleConfigProfile(MobileconfigForTest("P", "com.example", "uuid", ""), nil)
+		require.NoError(t, err)
+		require.NoError(t, cp.ValidateUserProvided(true))
+		require.False(t, cp.HasFileVaultPayload)
+	})
+}

@@ -397,8 +397,13 @@ func (cp *MDMAppleConfigProfile) ValidateUserProvided(isPremium bool) error {
 		return err
 	}
 
-	// Content ScreenPayloads can't inspect (empty or encrypted) stays unflagged, as in the backfill migration.
-	cp.HasFileVaultPayload, cp.HasFDERecoveryKeyEscrowPayload, _ = cp.Mobileconfig.DiskEncryptionPayloads()
+	var err error
+	cp.HasFileVaultPayload, cp.HasFDERecoveryKeyEscrowPayload, err = cp.Mobileconfig.DiskEncryptionPayloads()
+	// Content ScreenPayloads accepts without inspecting (empty or encrypted) stays unflagged; any other parse error, like a
+	// non-boolean FileVault option, rejects the profile rather than storing a wrong flag.
+	if err != nil && !errors.Is(err, mobileconfig.ErrEmptyPayloadContent) && !errors.Is(err, mobileconfig.ErrEncryptedPayloadContent) {
+		return fmt.Errorf("checking for disk encryption payloads: %w", err)
+	}
 	return nil
 }
 
