@@ -2311,6 +2311,18 @@ func (a ActivityTypeDeletedServiceNowIntegration) ActivityName() string {
 	return "deleted_servicenow_integration"
 }
 
+type ActivityTypeFailedServiceNowSync struct {
+	Error string `json:"error"`
+}
+
+func (a ActivityTypeFailedServiceNowSync) ActivityName() string {
+	return "failed_servicenow_sync"
+}
+
+func (a ActivityTypeFailedServiceNowSync) WasFromAutomation() bool {
+	return true
+}
+
 type ActivityTypeEnabledConditionalAccessAutomations struct {
 	TeamID   *uint  `json:"fleet_id"`
 	TeamName string `json:"fleet_name"`
