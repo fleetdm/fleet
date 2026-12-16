@@ -76,7 +76,8 @@ pub fn page_rect(display: RECT, scale: f64) -> RECT {
 }
 
 /// The background of a screen, `BACKGROUND_STEP` pixels per value, as 0x00RRGGBB values row by row from the top. The
-/// blobs sit around the page as in the design, and the page casts a soft shadow.
+/// blobs sit around the page as in the design, and the page casts a soft shadow. The page itself is white, like WebView2
+/// before it loads anything, so the screen looks right before WebView2 starts.
 pub fn background(screen_width: i32, screen_height: i32, display: RECT, page: RECT, scale: f64) -> (i32, i32, Vec<u32>) {
     let width = (screen_width / BACKGROUND_STEP).max(1);
     let height = (screen_height / BACKGROUND_STEP).max(1);
@@ -117,11 +118,22 @@ pub fn background(screen_width: i32, screen_height: i32, display: RECT, page: RE
         })
         .collect();
 
+    let in_page_columns: Vec<bool> = (0..width)
+        .map(|x| (f64::from(page.left)..f64::from(page.right)).contains(&to_screen(x)))
+        .collect();
+    let in_page_rows: Vec<bool> = (0..height)
+        .map(|y| (f64::from(page.top)..f64::from(page.bottom)).contains(&to_screen(y)))
+        .collect();
+
     let mut pixels = Vec::with_capacity((width * height) as usize);
     for (y, &v) in down.iter().enumerate() {
         let t = v.clamp(0.0, 1.0);
         let base: [f64; 3] = std::array::from_fn(|c| BASE_TOP[c] + (BASE_BOTTOM[c] - BASE_TOP[c]) * t);
         for (x, &shadow_column) in shadow_columns.iter().enumerate() {
+            if in_page_rows[y] && in_page_columns[x] {
+                pixels.push(0x00FF_FFFF);
+                continue;
+            }
             let mut color = base;
             for (b, blob) in BLOBS.iter().enumerate() {
                 let weight = blob.strength * blob_columns[b][x] * blob_rows[b][y];
@@ -178,5 +190,19 @@ mod tests {
         // Light everywhere: no blob or shadow turns it dark.
         let min_green = pixels.iter().map(|p| (p >> 8) & 0xff).min().unwrap_or(0);
         assert!(min_green > 150, "{min_green}");
+        // The page is white, and the background starts right outside it. Corners are inset a step: values sample the
+        // middle of their pixels.
+        let at = |x: i32, y: i32| pixels[((y / BACKGROUND_STEP) * width + x / BACKGROUND_STEP) as usize];
+        let (center_x, center_y) = ((page.left + page.right) / 2, (page.top + page.bottom) / 2);
+        for (x, y) in [
+            (center_x, center_y),
+            (page.left + BACKGROUND_STEP, page.top + BACKGROUND_STEP),
+            (page.right - BACKGROUND_STEP, page.bottom - BACKGROUND_STEP),
+        ] {
+            assert_eq!(at(x, y), 0x00FF_FFFF, "{x},{y}");
+        }
+        for (x, y) in [(page.left - 4, center_y), (center_x, page.bottom + 4), (5, 5), (3000, center_y)] {
+            assert_ne!(at(x, y), 0x00FF_FFFF, "{x},{y}");
+        }
     }
 }

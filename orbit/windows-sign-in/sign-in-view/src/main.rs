@@ -9,7 +9,7 @@
 //!   fleet-sign-in-view --prewarm <url>        start WebView2 once and load url, then exit (during Windows setup)
 #![windows_subsystem = "windows"]
 
-mod backdrop;
+mod layout;
 mod sign_in_page;
 
 use sign_in_page::{canonical_url, next_page};
@@ -46,8 +46,8 @@ const EXIT_PREWARM_PAGE_FAILED: i32 = 6;
 /// view loads it again. The end user has no reload key.
 const RETRY_DELAY: Duration = Duration::from_secs(10);
 
-/// Every PDF viewer toolbar item. Save, Save As and Print are the ones that matter; the rest (settings menus, bookmarks)
-/// serve no sign-in page and hide UI that later runtimes may extend.
+/// The PDF viewer toolbar items the sign-in view hides. Save, Save As and Print are the ones that matter; the menus, search
+/// and full screen serve no sign-in page. Zoom, rotate, fit page and the page selector stay: they only change how it shows.
 const PDF_TOOLBAR_HIDDEN: COREWEBVIEW2_PDF_TOOLBAR_ITEMS = COREWEBVIEW2_PDF_TOOLBAR_ITEMS(
     COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE.0
         | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE_AS.0
@@ -970,8 +970,8 @@ fn lay_out(hwnd: HWND) {
             right: display.right - left,
             bottom: display.bottom - top,
         };
-        let page = backdrop::page_rect(display, scale);
-        let (background_width, background_height, background) = backdrop::background(width, height, display, page, scale);
+        let page = layout::page_rect(display, scale);
+        let (background_width, background_height, background) = layout::background(width, height, display, page, scale);
         let _ = LAYOUT.try_with(|l| {
             if let Ok(mut l) = l.try_borrow_mut() {
                 *l = Some(Layout {
