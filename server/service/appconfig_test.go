@@ -4420,6 +4420,22 @@ func TestModifyAppConfigAndroidZeroTouchOnlyEnrollment(t *testing.T) {
 			expectErr:         "mdm.only_allow_android_zero_touch_enrollment",
 		},
 		{
+			name:              "free keeps it on an unrelated change",
+			tier:              fleet.TierFree,
+			oldZeroTouchOnly:  true,
+			androidConfigured: true,
+			payload:           `{"org_info":{"org_name":"Test2"}}`,
+			expectStored:      true,
+		},
+		{
+			name:              "free can re-save the stored value",
+			tier:              fleet.TierFree,
+			oldZeroTouchOnly:  true,
+			androidConfigured: true,
+			payload:           `{"mdm":{"only_allow_android_zero_touch_enrollment":true}}`,
+			expectStored:      true,
+		},
+		{
 			name:              "free can turn it off",
 			tier:              fleet.TierFree,
 			oldZeroTouchOnly:  true,
