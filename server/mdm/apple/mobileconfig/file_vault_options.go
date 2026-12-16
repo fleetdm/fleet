@@ -1,13 +1,12 @@
 package mobileconfig
 
 import (
+	"fmt"
+
 	"github.com/fleetdm/fleet/v4/server/variables"
 	"github.com/micromdm/plist"
 )
 
-type FDEFileVaultOptionsProfileContent struct {
-	PayloadContent []FDEFileVaultOptionsPayload `plist:"PayloadContent"`
-}
 type FDEFileVaultOptionsPayload struct {
 	PayloadType           string `plist:"PayloadType"`
 	DestroyFVKeyOnStandby *bool  `plist:"DestroyFVKeyOnStandby"`
@@ -30,18 +29,42 @@ func fileVaultOptions(contents []byte) (destroyFVKey, dontAllowFDEEnable bool, e
 	}
 	// Certificate data variables in <data> aren't valid base64 until expanded; remove them as payloadSummary does.
 	contents = variables.ProfileDataVariableRegex.ReplaceAll(contents, nil)
-	var prof FDEFileVaultOptionsProfileContent
+	// Payloads decode untyped: other payload types may use these keys with other value types, and only MCX values must
+	// be booleans.
+	var prof struct {
+		PayloadContent []map[string]any `plist:"PayloadContent"`
+	}
 	if err := plist.Unmarshal(contents, &prof); err != nil {
 		return false, false, err
 	}
 	for _, p := range prof.PayloadContent {
-		if p.PayloadType != FleetCustomSettingsPayloadType {
+		if p["PayloadType"] != FleetCustomSettingsPayloadType {
 			continue
 		}
-		destroyFVKey = destroyFVKey || p.DestroyFVKeyOnStandby != nil
-		dontAllowFDEEnable = dontAllowFDEEnable || p.DontAllowFDEEnable != nil
+		hasDestroy, err := mcxBoolOption(p, "DestroyFVKeyOnStandby")
+		if err != nil {
+			return false, false, err
+		}
+		hasDontAllow, err := mcxBoolOption(p, "dontAllowFDEEnable")
+		if err != nil {
+			return false, false, err
+		}
+		destroyFVKey = destroyFVKey || hasDestroy
+		dontAllowFDEEnable = dontAllowFDEEnable || hasDontAllow
 	}
 	return destroyFVKey, dontAllowFDEEnable, nil
+}
+
+// mcxBoolOption reports whether an MCX payload sets key, which must then be a boolean.
+func mcxBoolOption(payload map[string]any, key string) (bool, error) {
+	v, ok := payload[key]
+	if !ok {
+		return false, nil
+	}
+	if _, ok := v.(bool); !ok {
+		return false, fmt.Errorf("%s payload: %s must be a boolean", FleetCustomSettingsPayloadType, key)
+	}
+	return true, nil
 }
 
 // DiskEncryptionPayloads classifies the profile for the disk encryption conflict checks. diskEncryption is true for

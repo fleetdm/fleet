@@ -32,6 +32,9 @@ func TestUp_20261215092639(t *testing.T) {
 	}
 	addSecret("FV_TYPE", mobileconfig.FleetFileVaultPayloadType)
 	addSecret("BL_NODE", "./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption")
+	// Whole-profile secrets: the datastore substitutes these unescaped, since the document doesn't start with markup.
+	addSecret("BL_PROFILE", `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption</LocURI></Target></Item></Replace>`)
+	addSecret("CAMERA_PROFILE", `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera</LocURI></Target></Item></Replace>`)
 	// Unreadable secrets, one unused and one used: neither may block the upgrade.
 	execNoErr(t, db, `INSERT INTO secret_variables (name, value) VALUES ('UNUSED_BROKEN', 'not encrypted'), ('USED_BROKEN', 'not encrypted')`)
 
@@ -56,6 +59,7 @@ func TestUp_20261215092639(t *testing.T) {
 	<key>PayloadVersion</key><integer>1</integer>
 </dict></plist>`, payloadType, extra)
 	}
+	addSecret("FV_PROFILE", apple(mobileconfig.FleetFileVaultPayloadType, ""))
 	windows := func(locURI string) string {
 		return fmt.Sprintf(`<Replace><Item><Target><LocURI>%s</LocURI></Target><Data>1</Data></Item></Replace>`, locURI)
 	}
@@ -74,6 +78,7 @@ func TestUp_20261215092639(t *testing.T) {
 		{"a-garbage", "Garbage", "not a plist", false, false},
 		{"a-secret", "Secret", apple("$FLEET_SECRET_FV_TYPE", ""), true, false},
 		{"a-missing-secret", "Missing secret", apple("${FLEET_SECRET_NOPE}", ""), false, false},
+		{"a-whole-secret", "Whole-profile secret", "$FLEET_SECRET_FV_PROFILE", true, false},
 	}
 	for i, r := range appleRows {
 		execNoErr(t, db, `INSERT INTO mdm_apple_configuration_profiles (profile_uuid, identifier, name, mobileconfig, checksum, uploaded_at)
@@ -94,6 +99,8 @@ func TestUp_20261215092639(t *testing.T) {
 		{"w-cdata", "CDATA", windows("./Device/Vendor/MSFT/Bit<![CDATA[Locker]]>/RequireDeviceEncryption"), true},
 		{"w-secret", "Secret", windows("$FLEET_SECRET_BL_NODE"), true},
 		{"w-broken-secret", "Broken secret", windows("$FLEET_SECRET_USED_BROKEN"), false},
+		{"w-whole-secret", "Whole-profile secret", "${FLEET_SECRET_BL_PROFILE}", true},
+		{"w-whole-secret-other", "Whole-profile secret, other CSP", " $FLEET_SECRET_CAMERA_PROFILE\n", false},
 		{"w-data-locuri", "LocURI in Data", `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera</LocURI></Target><Data><LocURI>./Device/Vendor/MSFT/BitLocker/X</LocURI></Data></Item></Replace>`, false},
 		{"w-fleet", mdm.FleetWindowsOSUpdatesProfileName, windows("./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption"), false},
 	}
