@@ -1,5 +1,3 @@
-# custom_host_vital_id 9 is "Jailbroken" in default.yml. If that vital is
-# ever deleted and recreated, it gets a new ID and this must be updated.
 - name: Jailbreak suspected
   description: iPhones and iPads with a known jailbreak app installed (Jailbroken is "Suspected")
   label_membership_type: host_vitals
