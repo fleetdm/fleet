@@ -1,6 +1,9 @@
 package mobileconfig
 
-import "github.com/micromdm/plist"
+import (
+	"github.com/fleetdm/fleet/v4/server/variables"
+	"github.com/micromdm/plist"
+)
 
 type FDEFileVaultOptionsProfileContent struct {
 	PayloadContent []FDEFileVaultOptionsPayload `plist:"PayloadContent"`
@@ -25,6 +28,8 @@ func fileVaultOptions(contents []byte) (destroyFVKey, dontAllowFDEEnable bool, e
 	if len(contents) == 0 {
 		return false, false, nil
 	}
+	// Certificate data variables in <data> aren't valid base64 until expanded; remove them as payloadSummary does.
+	contents = variables.ProfileDataVariableRegex.ReplaceAll(contents, nil)
 	var prof FDEFileVaultOptionsProfileContent
 	if err := plist.Unmarshal(contents, &prof); err != nil {
 		return false, false, err

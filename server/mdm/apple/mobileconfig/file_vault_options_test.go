@@ -2,6 +2,7 @@ package mobileconfig
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/ptr"
@@ -154,4 +155,21 @@ func TestDiskEncryptionPayloads(t *testing.T) {
 
 	_, _, err := Mobileconfig("").DiskEncryptionPayloads()
 	require.Error(t, err)
+}
+
+// A certificate data variable in another payload's <data> isn't valid base64 until it's expanded, so it must not stop the
+// FileVault options from being read.
+func TestDiskEncryptionPayloadsWithCertificateDataVariable(t *testing.T) {
+	for _, variable := range []string{"$FLEET_VAR_DIGICERT_DATA_myCA", "${FLEET_VAR_EJBCA_DATA_myCA}"} {
+		t.Run(variable, func(t *testing.T) {
+			profile := getFileVaultOptionsPayload(FDEFileVaultOptionsPayload{PayloadType: FleetCustomSettingsPayloadType, DontAllowFDEEnable: new(true)})
+			require.Contains(t, profile, "<data>bozo</data>")
+			mc := Mobileconfig(strings.Replace(profile, "<data>bozo</data>", "<data>"+variable+"</data>", 1))
+
+			diskEncryption, _, err := mc.DiskEncryptionPayloads()
+			require.NoError(t, err)
+			require.True(t, diskEncryption)
+			require.NoError(t, mc.ScreenPayloads(false)) // Free still accepts dontAllowFDEEnable
+		})
+	}
 }
