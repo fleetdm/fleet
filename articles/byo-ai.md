@@ -62,48 +62,77 @@ If your account doesn't have billing set up, OpenAI might not let you create or 
 
 1. In Fleet, go to **Organization settings** > **AI and MCP**.
 
-2. Select your provider: **Anthropic** or **OpenAI**.
+2. Under **AI models**, select **Custom**. **Generative AI** must be on. If it's off, **AI models** is disabled.
 
-3. Enter your API key.
+3. Select your provider: **Anthropic** or **OpenAI**.
 
-4. Enter a model ID for each task level, like claude-opus-5-5. Use the **model ID**, not the model’s display name. Find current model IDs on the [Anthropic models page](https://platform.claude.com/docs/en/models/overview) or the [OpenAI models page](https://developers.openai.com/api/docs/models).
+4. Enter your API key.
 
-5. Select **Save**.
+5. Enter a model ID for each task level, like `claude-sonnet-5-5` for **High**. Use the **model ID**, not the model's display name. Find current model IDs on the [Anthropic models page](https://platform.claude.com/docs/en/models/overview) or the [OpenAI models page](https://developers.openai.com/api/docs/models).
 
-> OpenAI’s models page also lists image, video, and audio models, and models meant for ChatGPT. These won’t work with Fleet. Use a text model, such as a GPT-6 model.
+6. Select **Save**.
 
-Fleet checks your model IDs when you save. If a model isn't found, the field is shown in red with an error.
+> **Note:** OpenAI's models page also lists image, video, and audio models, and models meant for ChatGPT. These won't work with Fleet. Use a text model, such as a GPT-6 model.
+
+When you save, Fleet checks your API key and model IDs without spending tokens. It also rejects common OpenAI models that can't generate text, such as embedding models. If a model isn't found or isn't a text model, Fleet shows an error that names the model.
+
+Saving doesn't check whether your account has credits. For a restricted OpenAI key, it also doesn't check whether the key can generate text. A restricted OpenAI key needs permission to list models and to generate.
 
 After you save, the API key is hidden. To change it, enter a new key.
+
+Global admins and GitOps users can change the AI provider.
+
+> **Note:** Fleet admins, maintainers, and GitOps users can generate profiles and autofill policies, so they all use your organization's key. Their prompts and policy SQL go to your provider.
 
 ## Models
 
 Fleet uses a different model depending on how complex the request is:
 
-- **Low**: configuration profile names and descriptions, lookups during configuration profile generation, and policy autofill. Support for Android profiles is [coming soon](https://github.com/fleetdm/fleet/issues/54801).
+- **Low**: configuration profile names and descriptions, schema lookups during configuration profile generation, and policy autofill.
 - **High**: Windows and macOS profile generation.
 
-Fleet sends the matching effort level to your provider with each request. Models that don't support effort are used without it. These models support effort:
+Fleet sends low effort to your provider for both models. Models that don't support effort are used without it. These models support effort:
 
 - **Anthropic**: Most current models. See [Anthropic's effort docs](https://platform.claude.com/docs/en/build-with-claude/effort) for supported models.
 - **OpenAI**: Reasoning models. See [OpenAI's reasoning guide](https://developers.openai.com/api/docs/guides/reasoning) for supported models.
+
+In our testing, Anthropic models responded consistently. OpenAI models were usually as fast, but their response times sometimes spiked, with one request taking about 25 seconds. When generation takes too long, Fleet shows a timeout error, and you can create the profile manually instead. A "think harder" mode that sends higher effort is [coming soon](https://github.com/fleetdm/fleet/issues/61948).
+
+> **Note:** For some Claude models, Anthropic may re-run a declined request on another model it chooses. That request is billed to your key.
+
+## Pricing and spending limits
+
+Bring your own AI is available on Fleet Free. When you use your own provider, Fleet doesn't apply a monthly limit to AI requests. To control costs, set spending limits with your provider.
+
+## Proxies
+
+Fleet sends provider requests through the proxy set in `HTTPS_PROXY`. If the proxy is on a private network address, set [`server_allow_private_network_integrations`](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-allow-private-network-integrations) to `true`. A proxy on a loopback address, like `127.0.0.1`, doesn't work.
 
 ## GitOps
 
 To configure your provider in GitOps, use the [`ai_provider`](https://fleetdm.com/docs/configuration/yaml-files#ai-provider) section in your `default.yml`. Store your API key as an environment variable, not in plain text.
 
+When the provider, API key, or a model changes, `fleetctl gitops` checks them with the provider, including with `--dry-run`.
+
 ## Switch back to Fleet's built-in AI
 
-To stop using your custom AI provider, go to **Organization settings** > **AI and MCP** and select **Fleet's native AI** under **AI models**. Fleet uses its built-in AI for all new requests.
+1. Go to **Organization settings** > **AI and MCP**.
+
+2. Under **AI models**, select **Fleet's native AI**.
+
+3. Select **Save**.
+
+Fleet clears the API key and model IDs and uses its built-in AI for all new requests.
 
 ## Troubleshooting
 
-If profile generation fails, Fleet shows an error explaining why:
+If saving or profile generation fails, Fleet shows an error explaining why:
 
-- **API key isn't valid**: The key was revoked, expired, or entered incorrectly. Create a new key and update it in Fleet.
+- **API key isn't valid**: The key was revoked, expired, or entered incorrectly. Create a new key and update it in Fleet. Fleet encrypts the key with the Fleet server's private key, so if the [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) changes, the key stops working. Enter the key again.
+- **API key doesn't have access or is restricted**: The key can't list models or generate text. For a restricted OpenAI key, allow both in the OpenAI Platform.
 - **No available credits**: Add credits or update billing in your provider's console.
-- **Model wasn't found**: The provider may have retired the model. Update the model ID in Fleet.
-- **Couldn't connect** or **rate limiting requests**: The provider is temporarily unavailable. Try again later.
+- **Model not found**: The provider may have retired the model. Update the model ID in Fleet.
+- **Couldn't connect** or **rate limiting requests**: The provider is temporarily unavailable. Try again later. If Fleet connects through a proxy, see [Proxies](#proxies).
 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="melpike">
