@@ -74,21 +74,21 @@ Bring the signals together in Fleet so you can see suspect devices in one place 
 ### Create the custom host vital
 
 1. Go to **Controls > Variables > Custom host vitals** and click **Add vital**.
-2. Name it `Jailbreak status` and click **Save**.
+2. Name it `Jailbroken` and click **Save**.
 3. Note the vital's ID from the **Variable** column. For example, `$FLEET_HOST_VITAL_21` has an ID of `21`.
 
 ### Create the label
 
 1. Select your avatar in the top navigation, then select **Labels**.
 2. Click **Add label** and select **Host vitals**.
-3. Choose `Jailbreak status` as the criteria and enter `Suspected` as the value.
+3. Choose `Jailbroken` as the criteria and enter `Suspected` as the value.
 4. Name the label `Jailbreak suspected` and click **Save**.
 
 To create these with GitOps, see [`custom_host_vitals`](https://fleetdm.com/docs/configuration/yaml-files#custom-host-vitals) and [labels](https://fleetdm.com/docs/configuration/yaml-files#labels).
 
 ### Set the value on suspect hosts
 
-When a signal from steps 2-4 flags a host, set its `Jailbreak status` to `Suspected`. To do it by hand, go to the host's **Details > Vitals**, click the pencil icon next to **Jailbreak status**, and enter the value.
+When a signal from steps 2-4 flags a host, set its `Jailbroken` value to `Suspected`. To do it by hand, go to the host's **Details > Vitals**, click the pencil icon next to **Jailbroken**, and enter the value.
 
 To set it from a script or from your MTD vendor's alerts, use the API:
 
@@ -99,7 +99,9 @@ curl -X PUT "https://<your-fleet-url>/api/v1/fleet/hosts/<host_id>/custom_host_v
   -d '{"value": "Suspected"}'
 ```
 
-Set the value to `Cleared` after you investigate a host and rule out a jailbreak. The host leaves the label because it no longer matches.
+Set the value to `No` after you investigate a host and rule out a jailbreak. The host leaves the label because it no longer matches.
+
+To give every host a value, set `No` on iPhones and iPads with no jailbreak signals and `N/A` on all other hosts. A script that runs on a schedule can do this with the same API call.
 
 ## Step 6: Respond to a suspected jailbreak
 
