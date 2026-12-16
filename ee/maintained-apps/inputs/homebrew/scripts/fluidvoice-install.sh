@@ -1,7 +1,9 @@
 #!/bin/bash
 
 # FluidVoice updates itself in place as the logged-in user, which fails when
-# the app is owned by root, so the installed app is owned by that user.
+# the app is owned by root, so the installed app is owned by that user. The
+# older versions FluidVoice's updater keeps for rollback are removed for every
+# user: they're full copies of the app.
 
 # variables
 APPDIR="/Applications/"
@@ -209,6 +211,21 @@ relaunch_application() {
   echo "Failed to relaunch application '$bundle_id'."
 }
 
+# Root removes the rollback folder from a pinned working directory after
+# checking its real path: the user owns this tree and could swap a symlink in.
+remove_rollback_backups() { # remove_rollback_backups <home directory>
+  local parent="Library/Application Support/Fluid/RollbackBackups" real_home
+  real_home=$(cd "$1" && /bin/pwd -P) || return 1
+  (
+    cd "$1/$parent" || exit 1
+    if [[ "$(/bin/pwd -P)" != "$real_home/$parent" ]]; then
+      echo "refusing to remove $1/$parent/FluidVoice: $1/$parent resolves to $(/bin/pwd -P)"
+      exit 1
+    fi
+    rm -rf FluidVoice
+  )
+}
+
 
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
@@ -251,4 +268,15 @@ else
   echo "No logged-in (or last logged-in) user found; FluidVoice.app stays owned by root and FluidVoice's in-app updates will fail."
 fi
 
+backups_failed=false
+for home in /Users/*; do
+  [[ -e "$home/Library/Application Support/Fluid/RollbackBackups/FluidVoice" ]] || continue
+  echo "Removing FluidVoice rollback copies from '$home'."
+  if ! remove_rollback_backups "$home"; then
+    echo "Failed to remove FluidVoice rollback copies from '$home'."
+    backups_failed=true
+  fi
+done
+
 relaunch_application 'com.FluidApp.app' "$APPDIR/FluidVoice.app"
+[[ "$backups_failed" = false ]] || exit 1
