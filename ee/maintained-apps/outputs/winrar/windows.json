@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.23.0",
+      "version": "7.30.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'WinRAR %' AND publisher = 'win.rar GmbH';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'WinRAR %' AND publisher = 'win.rar GmbH' AND version_compare(version, '7.23.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'WinRAR %' AND publisher = 'win.rar GmbH' AND version_compare(version, '7.30.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'winrar.exe');"
       },
-      "installer_url": "https://www.rarlab.com/rar/winrar-x64-723.exe",
+      "installer_url": "https://www.rarlab.com/rar/winrar-x64-730.exe",
       "install_script_ref": "638a0f90",
       "uninstall_script_ref": "48a0291b",
-      "sha256": "8ff0daf3ed564cc743c0e23ff2e253997ffc74460f9673f0b6dd037b2db4ce7b",
+      "sha256": "fd96b506f92e06f5875734f7804ac8352058b892e547f6809f5c9946b83730b5",
       "default_categories": [
         "Productivity"
       ]
