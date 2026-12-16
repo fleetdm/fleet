@@ -7,6 +7,12 @@
     gap: $pad-large;
   }
 
+  &__ai-model-options {
+    display: flex;
+    flex-direction: column;
+    gap: $pad-medium;
+  }
+
   &__models {
     padding: $pad-large;
     border: 1px solid $ui-fleet-black-10;

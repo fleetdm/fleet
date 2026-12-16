@@ -1,5 +1,6 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import React from "react";
+import { QueryClient, QueryClientProvider } from "react-query";
 
 import createMockConfig from "__mocks__/configMock";
 import { notify } from "components/ToastNotification";
@@ -34,6 +35,7 @@ const renderAiAndMcp = (
     mcpDisabled?: boolean;
     aiFeaturesDisabled?: boolean;
     aiProvider?: IConfigAIProvider;
+    client?: QueryClient;
   } = {}
 ) => {
   const baseConfig = createMockConfig();
@@ -59,7 +61,7 @@ const renderAiAndMcp = (
     withBackendMock: true,
     context: { app: { isPremiumTier, config } },
   });
-  return render(
+  const page = (
     <AiAndMcp
       appConfig={config}
       handleSubmit={jest.fn()}
@@ -67,6 +69,16 @@ const renderAiAndMcp = (
       isUpdatingSettings={false}
       router={createMockRouter()}
     />
+  );
+  // The renderer makes its own query client, so a test that inspects the cache passes one in.
+  return render(
+    overrides.client ? (
+      <QueryClientProvider client={overrides.client}>
+        {page}
+      </QueryClientProvider>
+    ) : (
+      page
+    )
   );
 };
 
@@ -254,11 +266,13 @@ describe("AI and MCP settings — AI models", () => {
     });
   });
 
-  it("empties the key and uses OpenAI placeholders when the provider changes", async () => {
+  it("empties the key and models and uses OpenAI placeholders when the provider changes", async () => {
     const { user } = renderAiAndMcp({ aiProvider: savedAnthropic });
     await user.click(screen.getByText("Anthropic"));
     await user.click(screen.getByText("OpenAI"));
     expect(screen.getByLabelText("API key")).toHaveValue("");
+    expect(screen.getByLabelText("Low")).toHaveValue("");
+    expect(screen.getByLabelText("High")).toHaveValue("");
     expect(screen.getByLabelText("Low")).toHaveAttribute(
       "placeholder",
       "gpt-6-luna"
@@ -270,7 +284,23 @@ describe("AI and MCP settings — AI models", () => {
 
     await user.click(saveButton());
     expect(screen.getByText("Enter API key")).toBeInTheDocument();
+    expect(screen.getByText("Enter a model ID for Low")).toBeInTheDocument();
+    expect(screen.getByText("Enter a model ID for High")).toBeInTheDocument();
     expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it("puts the saved config in the config query instead of refetching it", async () => {
+    const savedConfig = createMockConfig({ ai_provider: savedAnthropic });
+    updateMock.mockResolvedValue(savedConfig);
+    const client = new QueryClient();
+    client.setQueryData(["config"], createMockConfig());
+    const invalidate = jest.spyOn(client, "invalidateQueries");
+    const { user } = renderAiAndMcp({ client, aiProvider: savedAnthropic });
+    await user.click(saveButton());
+    await waitFor(() =>
+      expect(client.getQueryData(["config"])).toEqual(savedConfig)
+    );
+    expect(invalidate).not.toHaveBeenCalled();
   });
 
   it("shows the label errors for empty fields and doesn't save", async () => {

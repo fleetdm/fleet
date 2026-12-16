@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useContext } from "react";
 import { useQueryClient } from "react-query";
 
 import Button from "components/buttons/Button";
@@ -10,6 +10,7 @@ import Radio from "components/forms/fields/Radio";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
+import { AppContext } from "context/app";
 import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
 import { AIProviderName, IConfig } from "interfaces/config";
 import SettingsSection from "pages/admin/components/SettingsSection";
@@ -84,6 +85,7 @@ const AiAndMcp = ({
   isPremiumTier,
 }: IAppConfigFormProps): JSX.Element => {
   const queryClient = useQueryClient();
+  const { setConfig } = useContext(AppContext);
 
   const {
     formData,
@@ -122,7 +124,10 @@ const AiAndMcp = ({
       const updatedConfig = await configAPI.update(updates);
       notify.success("Successfully updated AI model settings.");
       reset(formDataFromConfig(updatedConfig));
-      queryClient.invalidateQueries(["config"]);
+      // Set from the response, not a refetch: another server instance's
+      // cache can still hold the old config.
+      queryClient.setQueryData(["config"], updatedConfig);
+      setConfig(updatedConfig);
     } catch (response) {
       notify.error(getSaveErrorMessage(response, data), { response });
     }
@@ -195,13 +200,16 @@ const AiAndMcp = ({
           value={formData.provider}
           isSearchable={false}
           isDisabled={disabled}
-          // A key for one provider doesn't work with the other, so switching needs a new key.
+          // A key or model for one provider doesn't work with the other, so
+          // switching clears them.
           onChange={(option) =>
             option &&
             option.value !== formData.provider &&
             commitFields({
               provider: option.value as CustomProvider,
               apiKey: "",
+              lowModel: "",
+              highModel: "",
             })
           }
         />
@@ -340,7 +348,7 @@ const AiAndMcp = ({
           <GitOpsModeTooltipWrapper
             position="left"
             renderChildren={(disableChildren) => (
-              <div className={`${baseClass}__ai-models`}>
+              <div className={`${baseClass}__ai-model-options`}>
                 {renderAiModelOption(false, disableChildren)}
                 {renderAiModelOption(true, disableChildren)}
               </div>
