@@ -404,15 +404,16 @@ func TestArmReset(t *testing.T) {
 			kept = replaced
 		}
 
-		// Without the installer package, such files aren't kept as they are.
-		sys := &fakeResetSystem{msiErr: errors.New("product not found")}
+		// Without the installer package, such files aren't kept as they are, any one of them.
 		for _, name := range names {
-			sys.untrusted = append(sys.untrusted, filepath.Join(dir, name))
+			dir := filepath.Join(t.TempDir(), "AutoApply")
+			require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi}))
+			sys := &fakeResetSystem{msiErr: errors.New("product not found"), untrusted: []string{filepath.Join(dir, name)}}
+			require.Error(t, armResetIn(dir, true, sys))
+			require.Empty(t, files(dir), name)
+			require.Empty(t, sys.protected, name)
+			require.Equal(t, 1, sys.installerRemovals, name)
 		}
-		require.Error(t, armResetIn(dir, true, sys))
-		require.Empty(t, files(dir))
-		require.Empty(t, sys.protected)
-		require.Equal(t, 1, sys.installerRemovals)
 	})
 
 	t.Run("writes temporary files new", func(t *testing.T) {
