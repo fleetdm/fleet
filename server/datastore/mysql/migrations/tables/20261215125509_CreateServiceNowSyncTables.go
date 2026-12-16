@@ -33,22 +33,21 @@ CREATE TABLE IF NOT EXISTS servicenow_integrations (
 	if _, err := tx.Exec(`
 CREATE TABLE IF NOT EXISTS servicenow_hosts (
 	-- hosts.id. No foreign key: the row is removed when the host is deleted.
-	host_id               INT UNSIGNED NOT NULL,
+	host_id                  INT UNSIGNED NOT NULL,
 	-- The sys_id of the host's computer record in ServiceNow. The host's software
 	-- records are linked to it.
-	external_id           VARCHAR(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+	external_id              VARCHAR(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
 	-- SHA-256 of the host data last sent, so a host that hasn't changed isn't sent again.
-	checksum              BINARY(32) NULL,
+	host_data_checksum       BINARY(32) NULL,
 	-- SHA-256 of the software list last sent, so software that hasn't changed isn't
 	-- sent again.
-	software_checksum     BINARY(32) NULL,
+	host_software_checksum   BINARY(32) NULL,
 	-- When the computer record was last sent.
-	synced_at             DATETIME(6) NULL,
-	-- The time of the host's software report that the sync last looked at, so its
-	-- software is only compared again after the host reports.
-	software_reported_at  DATETIME(6) NULL,
-	created_at            DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-	updated_at            DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+	host_data_synced_at      DATETIME(6) NULL,
+	-- When the host's software was last sent.
+	host_software_synced_at  DATETIME(6) NULL,
+	created_at               DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+	updated_at               DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
 	PRIMARY KEY (host_id),
 	KEY idx_servicenow_hosts_external_id (external_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`); err != nil {

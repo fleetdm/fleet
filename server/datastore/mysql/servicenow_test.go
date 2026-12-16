@@ -84,7 +84,7 @@ func testServiceNowSaveHost(t *testing.T, ds *Datastore) {
 		var hosts []fleet.ServiceNowHost
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			return sqlx.SelectContext(ctx, q, &hosts, `
-				SELECT host_id, external_id, checksum, software_checksum, synced_at, software_reported_at
+				SELECT host_id, external_id, host_data_checksum, host_software_checksum, host_data_synced_at, host_software_synced_at
 				FROM servicenow_hosts
 				ORDER BY host_id`)
 		})
@@ -98,20 +98,20 @@ func testServiceNowSaveHost(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.SaveServiceNowHost(ctx, host.ID, ci, checksum, now))
 	require.NoError(t, ds.SaveServiceNowHost(ctx, other.ID, otherCI, nil, now))
 	require.Equal(t, []fleet.ServiceNowHost{
-		{HostID: host.ID, ExternalID: ci, Checksum: checksum, SyncedAt: &now},
-		{HostID: other.ID, ExternalID: otherCI, SyncedAt: &now},
+		{HostID: host.ID, ExternalID: ci, DataChecksum: checksum, DataSyncedAt: &now},
+		{HostID: other.ID, ExternalID: otherCI, DataSyncedAt: &now},
 	}, stored())
 
 	later := now.Add(time.Hour)
 	movedCI := strings.Repeat("c", 32)
 	require.NoError(t, ds.SaveServiceNowHost(ctx, host.ID, movedCI, newChecksum, later))
 	require.Equal(t, []fleet.ServiceNowHost{
-		{HostID: host.ID, ExternalID: movedCI, Checksum: newChecksum, SyncedAt: &later},
-		{HostID: other.ID, ExternalID: otherCI, SyncedAt: &now},
+		{HostID: host.ID, ExternalID: movedCI, DataChecksum: newChecksum, DataSyncedAt: &later},
+		{HostID: other.ID, ExternalID: otherCI, DataSyncedAt: &now},
 	}, stored())
 
 	require.NoError(t, ds.DeleteHost(ctx, host.ID))
 	require.Equal(t, []fleet.ServiceNowHost{
-		{HostID: other.ID, ExternalID: otherCI, SyncedAt: &now},
+		{HostID: other.ID, ExternalID: otherCI, DataSyncedAt: &now},
 	}, stored())
 }
