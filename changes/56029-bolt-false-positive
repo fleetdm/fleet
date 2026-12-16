@@ -1,0 +1,1 @@
+- Fixed false positive vulnerabilities reported for the Thunderbolt device daemon installed with Nix or pacman (`bolt`), which was incorrectly matched to the CPE of Bolt CMS.

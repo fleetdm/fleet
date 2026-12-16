@@ -482,6 +482,15 @@
   },
   {
     "software": {
+      "name": ["bolt"],
+      "source": ["nix_packages", "pacman_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["omni"],
       "source": ["homebrew_packages"]
     },
