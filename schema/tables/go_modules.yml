@@ -8,7 +8,9 @@ notes: |-
 
   - Returns diagnostic rows (with `scan_complete` = `0` and a `warning`) for anything it couldn't read, such as a malformed `go.mod`, a file reached through a symbolic link, or a project in a cloud-synced folder (which isn't read, so files aren't downloaded). Use `WHERE scan_complete = 1` to return only fully read projects.
 
-  - Differs from the `go_binaries` table, which reports the main module of binaries installed with `go install`.
+  - Differs from the `go_binaries` table, which reports the main module of binaries installed with `go install`. Use `go_modules` to find which projects depend on a module, and `go_binaries` to find installed Go tools.
+
+  - Fleet's software inventory doesn't use this table. Go binaries in software inventory (`source`: `go_binaries`) come from the `go_binaries` table.
 
   - See the [table's README](https://github.com/macadmins/osquery-extension/blob/main/tables/go_modules/README.md) for details.
 description: Go module dependencies of the Go projects that users opened in their editors or coding agents, from each project's `go.mod` and `go.sum`.
