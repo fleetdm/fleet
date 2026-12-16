@@ -41,6 +41,10 @@ type AppleRoute struct {
 	// ApplePayloadTypes is the payload types a .mobileconfig is shown in detail, empty for the whole schema.
 	ApplePayloadTypes []string
 	Duration          time.Duration
+
+	// routerErr is why the router didn't answer, when the route is the fallback.  Generation falls back; RouteApple,
+	// which exists to test the router, reports it.
+	routerErr error
 }
 
 // RoutedSetting is one setting the request asks for, and the key in each format that does it, when there is one.
@@ -202,6 +206,25 @@ func lastJSONObjectIn(text string) (jsjson.Value, bool) {
 	return jsjson.Value{}, false
 }
 
+// RouteApple routes an Apple request without generating it, for an eval of the router alone.
+func (g *Generator) RouteApple(ctx context.Context, instructions string) (*AppleRoute, error) {
+	if err := checkInstructions(ctx, instructions); err != nil {
+		return nil, err
+	}
+	schemas, err := loadAppleSchemas()
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "reading the Apple schemas")
+	}
+	route, err := g.routeApple(ctx, schemas, instructions)
+	if err != nil {
+		return nil, err
+	}
+	if route.routerErr != nil {
+		return nil, route.routerErr
+	}
+	return route, nil
+}
+
 // routeApple decides whether an Apple request is a declaration or a .mobileconfig, or can't be one profile at all.  A
 // router that fails or is slow leaves the request a .mobileconfig shown the whole schema, which every request got
 // before routing existed.
@@ -211,7 +234,8 @@ func (g *Generator) routeApple(ctx context.Context, schemas *appleSchemas, instr
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "building the Apple router prompt")
 	}
-	routerCtx, cancel := context.WithTimeout(ctx, appleRouterTimeout)
+	routerTimeout := g.deadline(appleRouterTimeout)
+	routerCtx, cancel := context.WithTimeout(ctx, routerTimeout)
 	defer cancel()
 	settings := g.models.AppleRouter
 	resp, err := g.client.Prompt(routerCtx, llm.Request{
@@ -224,15 +248,21 @@ func (g *Generator) routeApple(ctx context.Context, schemas *appleSchemas, instr
 	})
 	var mapping jsjson.Value
 	switch {
-	case err != nil && errors.Is(routerCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil:
-		g.logger.WarnContext(ctx, "routing an Apple configuration profile request took too long, so it is generated as a .mobileconfig from the full schema", "timeout", appleRouterTimeout)
+	case err != nil && ctx.Err() != nil:
+		// The request is over, so a fallback would only start a generation that can't finish.
+		return nil, ctxerr.Wrap(ctx, err, "routing an Apple configuration profile request")
+	case err != nil && errors.Is(routerCtx.Err(), context.DeadlineExceeded):
+		g.logger.WarnContext(ctx, "routing an Apple configuration profile request took too long, so it is generated as a .mobileconfig from the full schema", "timeout", routerTimeout)
+		err = ctxerr.Wrapf(ctx, err, "routing an Apple configuration profile request took longer than %s", routerTimeout)
 	case err != nil:
 		g.logger.WarnContext(ctx, "routing an Apple configuration profile request failed, so it is generated as a .mobileconfig from the full schema", "err", err)
+		err = ctxerr.Wrap(ctx, err, "routing an Apple configuration profile request")
 	default:
 		mapping, _ = lastJSONObjectIn(resp.Text)
 	}
 	route := decideAppleRoute(schemas, instructions, mapping)
 	route.Duration = time.Since(startedAt)
+	route.routerErr = err
 	return route, nil
 }
 
@@ -318,15 +348,67 @@ func decideAppleRoute(schemas *appleSchemas, instructions string, mapping jsjson
 		return route
 	}
 
-	// The two payload types the payload-type lookup always adds, for the reason it gives: Restrictions and Software
-	// Update hold keys whose payload type's name sounds unrelated to the request.
 	route.ProfileType = ProfileTypeMobileconfig
-	route.ApplePayloadTypes = uniqueStrings(append(payloadTypes, "com.apple.applicationaccess", "com.apple.SoftwareUpdate"))
+	route.ApplePayloadTypes = payloadTypesToProvide(schemas, route.Settings, payloadTypes)
 	route.DecidedBecause = "not every setting has a declaration that can be used"
 	if len(declarationTypeNames) > 1 {
 		route.DecidedBecause = "more than one declaration type would be needed"
 	}
 	return route
+}
+
+// payloadTypesToProvide is the payload types a .mobileconfig is generated from.  When every setting has a key, those
+// keys' payload types are enough, and any other payload type the router named only offers the model a key other than
+// the one the router found, unless one of those payload types refers to another by its UUID, as a per-app VPN mapping
+// does to its VPN: only the router's list names that companion.  The certificate payload types come too when one of the
+// payload types refers to a certificate, since no setting maps to them.
+//
+// When a setting has no key, the router named payload types for it, and Restrictions and Software Update are added
+// too: they hold keys whose payload type's name sounds unrelated to the request.
+func payloadTypesToProvide(schemas *appleSchemas, settings []RoutedSetting, named []string) []string {
+	var payloadTypes []string
+	if slices.ContainsFunc(settings, func(s RoutedSetting) bool { return s.Payload == nil }) {
+		payloadTypes = slices.Concat(named, []string{"com.apple.applicationaccess", "com.apple.SoftwareUpdate"})
+	} else {
+		for _, setting := range settings {
+			payloadTypes = append(payloadTypes, setting.Payload.TypeName)
+		}
+		if anyPayloadTypeHasAKey(schemas, payloadTypes, refersToAnotherPayload) {
+			payloadTypes = append(payloadTypes, named...)
+		}
+	}
+	if anyPayloadTypeHasAKey(schemas, payloadTypes, refersToACertificate) {
+		payloadTypes = append(payloadTypes, certificatePayloadTypes...)
+	}
+	return uniqueStrings(payloadTypes)
+}
+
+// certificatePayloadTypes leaves out PKCS #12, an identity, which Fleet installs through its certificate authority
+// integrations instead.
+var (
+	certificatePayloadTypes = []string{"com.apple.security.pem", "com.apple.security.pkcs1", "com.apple.security.root"}
+	certificateReference    = regexp.MustCompile(`(?i)cert.*uuid`)
+)
+
+func anyPayloadTypeHasAKey(schemas *appleSchemas, payloadTypes []string, matches func(key string) bool) bool {
+	return slices.ContainsFunc(schemas.entries(ProfileTypeMobileconfig), func(entry appleEntry) bool {
+		return slices.Contains(payloadTypes, entry.Name) && hasAKey(entry.Keys, matches)
+	})
+}
+
+func hasAKey(keys []appleKey, matches func(key string) bool) bool {
+	return slices.ContainsFunc(keys, func(key appleKey) bool {
+		return matches(key.Key) || hasAKey(key.Subkeys, matches)
+	})
+}
+
+func refersToACertificate(key string) bool {
+	return certificateReference.MatchString(key)
+}
+
+// refersToAnotherPayload is whether a key holds another payload's UUID, such as VPNUUID or RelayUUID.
+func refersToAnotherPayload(key string) bool {
+	return strings.HasSuffix(key, "UUID") && key != "PayloadUUID" && !refersToACertificate(key)
 }
 
 func reasonItNeedsMoreThanOneProfile(onlyADeclaration, forTheMobileconfig []RoutedSetting) string {

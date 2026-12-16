@@ -247,9 +247,9 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 
 	// Screens the PayloadDisplayName too, so a reserved payload can't be
 	// smuggled in under a custom name.
-	if err := cp.ValidateUserProvided(svc.config.MDM.IsCustomDiskEncryptionEnabled()); err != nil {
-		if strings.Contains(err.Error(), mobileconfig.DiskEncryptionProfileRestrictionErrMsg) {
-			return nil, nil, "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: err.Error() + ` To control these settings use disk encryption endpoint.`})
+	if err := cp.ValidateUserProvided(license.IsPremium(ctx)); err != nil {
+		if errors.Is(err, fleet.ErrMissingLicense) {
+			return nil, nil, "", ctxerr.Wrap(ctx, err)
 		}
 		return nil, nil, "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: err.Error()})
 	}
@@ -3134,12 +3134,10 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 
 	oldWindowsDiskEncryption := ac.MDM.WindowsSettings.EnableDiskEncryption.Value
 
-	enabling := false
 	apply := func(dst *optjson.Bool, v *bool) bool {
 		if v == nil || dst.Value == *v {
 			return false
 		}
-		enabling = enabling || *v
 		*dst = optjson.SetBool(*v)
 		return true
 	}
@@ -3147,8 +3145,6 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 	macOSChanged = apply(&ac.MDM.MacOSSettings.EnableEscrowDiskEncryptionKey, changes.MacOSEscrow) || macOSChanged
 	windowsChanged := apply(&ac.MDM.WindowsSettings.EnableDiskEncryption, changes.WindowsEnable)
 	linuxChanged := apply(&ac.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey, changes.LinuxEscrow)
-	// the PIN is updated outside of apply: it doesn't enable key escrow, so it
-	// must not trigger the private-key requirement (mirrors the team path)
 	if requireBitLockerPIN != nil {
 		if ac.MDM.BitLockerPINRequired() != *requireBitLockerPIN {
 			windowsChanged = true
@@ -3161,10 +3157,6 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 
 	if !macOSChanged && !windowsChanged && !linuxChanged {
 		return nil
-	}
-
-	if enabling && svc.config.Server.PrivateKey == "" {
-		return ctxerr.New(ctx, "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 
 	// the BitLocker PIN requires the Windows disk encryption setting
@@ -3678,6 +3670,8 @@ type initiateMDMSSORequest struct {
 	UserIdentifier string `json:"user_identifier,omitempty"` // optional, passed by Apple for account-driven enrollment
 	HostUUID       string `json:"host_uuid,omitempty"`       // optional, passed by Orbit for non-Apple IdP auth
 	DeviceInfo     string `json:"deviceinfo,omitempty"`      // required for mdm_sso, passed by the UI from the Setup Assistant web view
+	// SignInToken is passed by the UI from the Windows zero-touch sign-in URL that fleetd got in its config.
+	SignInToken string `json:"sign_in_token,omitempty"`
 }
 
 type initiateMDMSSOResponse struct {
@@ -3708,7 +3702,7 @@ func initiateMDMSSOEndpoint(ctx context.Context, request any, svc fleet.Service)
 		}
 	}
 
-	sessionID, sessionDurationSeconds, idpProviderURL, err := svc.InitiateMDMSSO(ctx, req.Initiator, "", req.HostUUID, deviceInfo)
+	sessionID, sessionDurationSeconds, idpProviderURL, err := svc.InitiateMDMSSO(ctx, req.Initiator, "", req.HostUUID, req.SignInToken, deviceInfo)
 	if err != nil {
 		return initiateMDMSSOResponse{Err: err}, nil
 	}
@@ -3740,7 +3734,7 @@ func parseMDMSSODeviceInfo(ctx context.Context, di string) (*fleet.MDMAppleMachi
 	return parsed, nil
 }
 
-func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
+func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
 	// skipauth: No authorization check needed due to implementation
 	// returning only license error.
 	svc.authz.SkipAuthorization(ctx)

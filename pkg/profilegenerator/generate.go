@@ -35,6 +35,12 @@ type Models struct {
 	Mobileconfig ModelSettings
 	// DDM generates a declaration.
 	DDM ModelSettings
+	// Android generates an Android policy.
+	Android ModelSettings
+	// NameAndDescription names and describes a profile while it is generated.
+	NameAndDescription ModelSettings
+	// PolicyAutofill describes an osquery policy from its SQL.
+	PolicyAutofill ModelSettings
 }
 
 // FleetdmComModels is the settings tuned against the test suite.
@@ -52,6 +58,35 @@ var FleetdmComModels = Models{
 	AppleRouter:       ModelSettings{Model: "claude-sonnet-5-5", DisableThinking: true},
 	Mobileconfig:      ModelSettings{Model: "claude-sonnet-5-5", Effort: llm.EffortLow, DisableThinking: true},
 	DDM:               ModelSettings{Model: "claude-sonnet-5-5", Effort: llm.EffortLow},
+	Android:           ModelSettings{Model: "claude-sonnet-5-5", Effort: llm.EffortLow, DisableThinking: true},
+	// Naming has to finish well inside Fleet's 10 seconds, so it uses the small model.
+	NameAndDescription: ModelSettings{Model: "claude-haiku-5-5", Effort: llm.EffortLow, DisableThinking: true},
+	// Policy autofill's model, which isn't one the profile generator's models were chosen with.
+	PolicyAutofill: ModelSettings{Model: "claude-haiku-4-5"},
+}
+
+// BYOModels is the settings for a customer's own models: low for naming, lookups, and policy autofill, and high for
+// the Apple router and every generation, all at low effort, with thinking on or off as in FleetdmComModels.
+func BYOModels(low, high string) Models {
+	models := FleetdmComModels
+	for _, settings := range models.LowModelCalls() {
+		settings.Model, settings.Effort = low, llm.EffortLow
+	}
+	for _, settings := range models.HighModelCalls() {
+		settings.Model, settings.Effort = high, llm.EffortLow
+	}
+	return models
+}
+
+// LowModelCalls is the calls a customer's low model makes, as pointers into m, so call it on a copy of
+// FleetdmComModels rather than on the variable itself.
+func (m *Models) LowModelCalls() []*ModelSettings {
+	return []*ModelSettings{&m.WindowsAreaLookup, &m.NameAndDescription, &m.PolicyAutofill}
+}
+
+// HighModelCalls is the calls a customer's high model makes.
+func (m *Models) HighModelCalls() []*ModelSettings {
+	return []*ModelSettings{&m.Windows, &m.AppleRouter, &m.Mobileconfig, &m.DDM, &m.Android}
 }
 
 // Generator generates profiles with one provider's models.
@@ -63,11 +98,27 @@ type Generator struct {
 	// unique.  Tests replace them.
 	newUUID  func() string
 	newToken func() string
+	// deadlineScale stretches the Apple router's and naming's deadlines; see SetLatencyBudget.
+	deadlineScale float64
 }
 
 // New returns a generator that sends its requests with client.
 func New(client llm.Client, models Models, logger *slog.Logger) *Generator {
-	return &Generator{client: client, models: models, logger: logger, newUUID: uuid.NewString, newToken: randomToken}
+	return &Generator{client: client, models: models, logger: logger, newUUID: uuid.NewString, newToken: randomToken, deadlineScale: 1}
+}
+
+// fleetWait is how long Fleet waits for a profile, which the Apple router's and naming's deadlines are set to fit.
+const fleetWait = 10 * time.Second
+
+// SetLatencyBudget stretches the Apple router's and naming's deadlines in proportion to how long the caller waits for a
+// profile, when that's longer than Fleet's 10 seconds, so models too slow for Fleet's deadlines can still be measured.
+// A shorter budget leaves them as they are.  Call it before the generator is used.
+func (g *Generator) SetLatencyBudget(budget time.Duration) {
+	g.deadlineScale = max(1, float64(budget)/float64(fleetWait))
+}
+
+func (g *Generator) deadline(d time.Duration) time.Duration {
+	return time.Duration(float64(d) * g.deadlineScale)
 }
 
 // randomToken is 4 random bytes in hex.
@@ -128,17 +179,20 @@ const (
 	retryDelay  = time.Second
 )
 
-// Generate generates a profile for a platform from an IT admin's instructions.  An error is a failed request to the
-// model, or a bug; an *llm.Error says whether the model answered.
+// Generate generates a profile for a platform from an IT admin's instructions.  An error is instructions that are
+// empty or longer than MaxInstructionsLength (ErrInstructionsTooLong), a failed request to the model, or a bug; an
+// *llm.Error says whether the model answered.
 func (g *Generator) Generate(ctx context.Context, platform Platform, instructions string) (*Result, error) {
-	if instructions == "" {
-		return nil, ctxerr.New(ctx, "instructions are required")
+	if err := checkInstructions(ctx, instructions); err != nil {
+		return nil, err
 	}
 	switch platform {
 	case PlatformApple:
 		return g.generateApple(ctx, instructions)
 	case PlatformWindows:
 		return g.generateWindows(ctx, instructions)
+	case PlatformAndroid:
+		return g.generateAndroid(ctx, instructions)
 	}
 	return nil, ctxerr.Errorf(ctx, "unsupported platform %q", platform)
 }
@@ -154,9 +208,12 @@ func (g *Generator) generateWindows(ctx context.Context, instructions string) (*
 	cached, uncached, lookupPrompt := index.lookupPrompts(instructions)
 	lookupAnswer, err := g.prompt(ctx, g.models.WindowsAreaLookup, llm.Request{CachedSystemPrompt: cached, SystemPrompt: uncached, Prompt: lookupPrompt})
 	if err != nil {
-		// Not fatal: the model writes the profile without the node reference, which is worse but still generates.
-		// Failing here would turn a degraded profile into no profile.
-		g.logger.WarnContext(ctx, "looking up the Windows CSP areas a request touches failed, so the profile is generated without the node reference", "err", err)
+		if ctx.Err() != nil {
+			return nil, ctxerr.Wrap(ctx, err, "looking up the Windows CSP areas a request touches")
+		}
+		// Not fatal: the areas then come from the keyword search alone, which is worse but still generates.  Failing
+		// here would turn a degraded profile into no profile.
+		g.logger.WarnContext(ctx, "looking up the Windows CSP areas a request touches failed, so the areas come from the keyword search alone", "err", err)
 		lookupAnswer = nil
 	}
 	areas := index.areasToProvide(lookupAnswer, instructions)
@@ -207,7 +264,7 @@ func (g *Generator) generateWindows(ctx context.Context, instructions string) (*
 	generated.DeliveryNotes = joinNotes(append([]string{generated.DeliveryNotes}, withInstalls.DeliveryNotes...)...)
 	generated.DeliveryNotes = withChromeHomepageNote(generated.Profile, generated.DeliveryNotes)
 	generated.DeliveryNotes = joinNotes(generated.DeliveryNotes, windowsPasswordPolicyNote(generated.Profile, instructions), windowsHelloTenantNote(generated.Profile))
-	generated.DeliveryNotes = joinNotes(generated.DeliveryNotes, wallpaperNote(generated.Profile))
+	generated.DeliveryNotes = joinNotes(generated.DeliveryNotes, removableStorageNote(generated.Profile), wallpaperNote(generated.Profile))
 	generated.DeliveryNotes = joinNotes(append([]string{generated.DeliveryNotes}, accountLockoutNotes(generated.Profile)...)...)
 	// First, since it locks everyone out of the device rather than one account.
 	generated.DeliveryNotes = joinNotes(bitLockerRecoveryNote(generated.Profile), generated.DeliveryNotes)

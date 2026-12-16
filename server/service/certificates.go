@@ -862,22 +862,26 @@ func (svc *Service) ResendHostCertificateTemplate(ctx context.Context, hostID ui
 		return ctxerr.Wrap(ctx, err)
 	}
 
-	template, err := svc.ds.GetCertificateTemplateByIdForHost(ctx, templateID, host.UUID)
+	certificate, err := svc.ds.GetCertificateTemplateById(ctx, templateID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "getting certificate details")
+	}
+
+	// Read the record without its challenge: a stored challenge that won't decrypt mustn't block the resend that replaces it.
+	record, err := svc.ds.GetHostCertificateTemplateRecord(ctx, host.UUID, templateID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "checking host certificate template")
 	}
+	if record.OperationType != fleet.MDMOperationTypeInstall {
+		return ctxerr.Wrap(ctx, newNotFoundError(), "checking host certificate template")
+	}
 
-	if template.Status == fleet.CertificateTemplatePending {
+	if record.Status == fleet.CertificateTemplatePending {
 		return fleet.NewUserMessageError(errors.New("Couldn't resend pending certificate template."), http.StatusBadRequest)
 	}
 
 	if err := svc.ds.ResendHostCertificateTemplate(ctx, hostID, templateID); err != nil {
 		return ctxerr.Wrap(ctx, err, "resending certificate template")
-	}
-
-	certificate, err := svc.ds.GetCertificateTemplateById(ctx, templateID)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "getting certificate details")
 	}
 
 	if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), fleet.ActivityTypeResentCertificate{

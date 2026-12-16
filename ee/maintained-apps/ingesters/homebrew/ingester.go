@@ -287,13 +287,12 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		return nil, ctxerr.Wrap(ctx, err, "creating patch policy")
 	}
 	if input.Token == "docker-desktop" {
-		// Docker's updater can leave Docker.app.back, which reports the same bundle
-		// identifier as the real app at its old version; do not treat it as the installed
-		// app for patch status. Match ".back" anywhere in the path (not just as a suffix)
-		// because the stale bundle also surfaces as a nested app, e.g.
-		// "/Applications/Docker.app.back/Contents/MacOS/Docker Desktop.app".
+		// Docker's updater renames Docker.app to Docker.app.back while it applies an
+		// update, and moves a backup it can't delete to Docker.app.back.orphaned-<ns>.
+		// Both carry the old version; exclude them (and anything nested in them) from
+		// patch status. The install and uninstall scripts delete them.
 		out.Queries.Patched = fmt.Sprintf(
-			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%.back%%' AND version_compare(bundle_short_version, '%s') < 0);",
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '/Applications/Docker.app.back' AND path NOT LIKE '/Applications/Docker.app.back/%%' AND path NOT LIKE '/Applications/Docker.app.back.orphaned-%%' AND version_compare(bundle_short_version, '%s') < 0);",
 			out.UniqueIdentifier, out.Version,
 		)
 	}
@@ -616,6 +615,12 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('%s', '%s') AND a.bundle_executable != '');",
 			out.UniqueIdentifier, beaverNotesLegacyBundleID,
 		)
+	case "karabiner-elements":
+		// The pkg's postinstall kills the bundled EventViewer app too.
+		out.Queries.Open = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('%s', '%s') AND a.bundle_executable != '');",
+			out.UniqueIdentifier, karabinerEventViewerBundleID,
+		)
 	case "druva-insync", "druva-insync@govcloud":
 		// The app itself is a launch agent that's always running, so only the
 		// client window nested inside it counts as open.
@@ -645,6 +650,8 @@ const roboformLegacyBundleID = "com.SiberSystems.RoboForm"
 
 // beaverNotesLegacyBundleID is the bundle identifier Beaver Notes used before 5.0.
 const beaverNotesLegacyBundleID = "com.danielerolli.beaver-notes"
+
+const karabinerEventViewerBundleID = "org.pqrs.Karabiner-EventViewer"
 
 // druvaInSyncClientBundleID is the client app nested in Druva inSync.app.
 const druvaInSyncClientBundleID = "com.druva.inSyncClient"
@@ -1055,6 +1062,24 @@ type brewAppTarget struct {
 	Target string `json:"target"`
 }
 
+// brewSignals is a cask's uninstall signal directive: [signal, process name]
+// pairs. Casks write a single pair either flat or nested in an array.
+type brewSignals [][]string
+
+func (s *brewSignals) UnmarshalJSON(b []byte) error {
+	var pair []string
+	if err := json.Unmarshal(b, &pair); err == nil {
+		*s = brewSignals{pair}
+		return nil
+	}
+	var pairs [][]string
+	if err := json.Unmarshal(b, &pairs); err != nil {
+		return err
+	}
+	*s = pairs
+	return nil
+}
+
 // unlike brewArtifact, a single brewUninstall can have many fields set.
 // All fields can have one or multiple strings (string or []string).
 type brewUninstall struct {
@@ -1067,10 +1092,8 @@ type brewUninstall struct {
 	// it's what casks use to make the rest of the removal possible (unloading a
 	// system extension, clearing an immutable flag).
 	EarlyScript optjson.StringOr[map[string]any] `json:"early_script"`
-	// format: [0]=signal, [1]=process name (although the brew documentation says
-	// it's an array of arrays, it's not like that in our single case that uses
-	// it).
-	Signal    optjson.StringOr[[]string] `json:"signal"`
+	// signal is the exception: [signal, process name] pairs.
+	Signal    brewSignals                `json:"signal"`
 	Delete    optjson.StringOr[[]string] `json:"delete"`
 	RmDir     optjson.StringOr[[]string] `json:"rmdir"`
 	Trash     optjson.StringOr[[]string] `json:"trash"`

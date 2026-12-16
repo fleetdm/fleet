@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/capabilities"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -421,14 +423,19 @@ func TestOrbitLUKSDataSave(t *testing.T) {
 }
 
 func TestGetOrbitConfigWebSocketTransport(t *testing.T) {
-	setupCtx := func(wsEnabled, orbitConfigEnabled bool, osqueryConfigEnabled ...bool) (fleet.Service, context.Context) {
+	withOsqueryConfig := func(c *config.WebSocketConfig) { c.OsqueryConfigEnabled = true }
+	withDesktop := func(c *config.WebSocketConfig) { c.DesktopEnabled = true }
+	setupCtx := func(wsEnabled, orbitConfigEnabled bool, opts ...func(*config.WebSocketConfig)) (fleet.Service, context.Context) {
 		ds := new(mock.Store)
 		cfg := config.TestConfig()
 		cfg.WebSocket.TransportEnabled = wsEnabled
 		cfg.WebSocket.OrbitConfigEnabled = orbitConfigEnabled
 		cfg.WebSocket.OrbitConfigPollInterval = 5 * time.Minute
-		cfg.WebSocket.OsqueryConfigEnabled = len(osqueryConfigEnabled) > 0 && osqueryConfigEnabled[0]
 		cfg.WebSocket.OsqueryConfigPollInterval = 10 * time.Minute
+		cfg.WebSocket.DesktopPollInterval = 15 * time.Minute
+		for _, opt := range opts {
+			opt(&cfg.WebSocket)
+		}
 		license := &fleet.LicenseInfo{Tier: fleet.TierPremium}
 		svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil, &TestServerOpts{License: license, SkipCreateTestUsers: true})
 
@@ -488,10 +495,32 @@ func TestGetOrbitConfigWebSocketTransport(t *testing.T) {
 		// No orbit config nudges, so orbit keeps its default poll interval.
 		require.Nil(t, cfg.WebSocketTransport.OrbitConfigPollInterval)
 		require.Nil(t, cfg.WebSocketTransport.OsqueryConfigPollInterval)
+		require.Nil(t, cfg.WebSocketTransport.DesktopPollInterval)
+	})
+
+	t.Run("desktop nudges send the poll interval, also to onboarding hosts", func(t *testing.T) {
+		svc, ctx := setupCtx(true, false, withDesktop)
+		cfg, err := svc.GetOrbitConfig(ctx)
+		require.NoError(t, err)
+		require.NotNil(t, cfg.WebSocketTransport)
+		require.Equal(t, new(900), cfg.WebSocketTransport.DesktopPollInterval)
+		require.Nil(t, cfg.WebSocketTransport.OrbitConfigPollInterval)
+		require.Nil(t, cfg.WebSocketTransport.OsqueryConfigPollInterval)
+
+		host, _ := hostctx.FromContext(ctx)
+		setOrbitEnrolled(host)
+		cfg, err = svc.GetOrbitConfig(ctx)
+		require.NoError(t, err)
+		require.Equal(t, new(900), cfg.WebSocketTransport.DesktopPollInterval)
+
+		host.TeamID = nil
+		cfg, err = svc.GetOrbitConfig(ctx)
+		require.NoError(t, err)
+		require.Equal(t, new(900), cfg.WebSocketTransport.DesktopPollInterval)
 	})
 
 	t.Run("osquery config nudges send the poll interval", func(t *testing.T) {
-		svc, ctx := setupCtx(true, false, true)
+		svc, ctx := setupCtx(true, false, withOsqueryConfig)
 		cfg, err := svc.GetOrbitConfig(ctx)
 		require.NoError(t, err)
 		require.NotNil(t, cfg.WebSocketTransport)
@@ -500,7 +529,7 @@ func TestGetOrbitConfigWebSocketTransport(t *testing.T) {
 	})
 
 	t.Run("onboarding hosts keep osquery's config plugin", func(t *testing.T) {
-		svc, ctx := setupCtx(true, false, true)
+		svc, ctx := setupCtx(true, false, withOsqueryConfig)
 		host, _ := hostctx.FromContext(ctx)
 		host.LastEnrolledAt = time.Now().Add(-time.Minute)
 		cfg, err := svc.GetOrbitConfig(ctx)
@@ -1613,6 +1642,9 @@ func TestSaveHostSoftwareInstallResultAppOpenSkip(t *testing.T) {
 func TestGetOrbitConfigWindowsSetupExperience(t *testing.T) {
 	setupSvc := func(t *testing.T) (*mock.Store, fleet.Service, context.Context, *fleet.Host) {
 		ds := new(mock.Store)
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
+		}
 		license := &fleet.LicenseInfo{Tier: fleet.TierPremium}
 		svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: license, SkipCreateTestUsers: true})
 
@@ -2087,6 +2119,9 @@ func TestGetOrbitConfigWindowsManagedLocalAccount(t *testing.T) {
 		alreadyEscrowed bool,
 	) (*mock.Store, fleet.Service, context.Context) {
 		ds := new(mock.Store)
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
+		}
 		svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: tier}, SkipCreateTestUsers: true})
 
 		host := &fleet.Host{ID: 1, OsqueryHostID: new("test"), UUID: "host-uuid-1", Platform: "windows"}
@@ -2118,17 +2153,26 @@ func TestGetOrbitConfigWindowsManagedLocalAccount(t *testing.T) {
 	}
 
 	// Enabling the setting provisions the whole fleet: a host long past its ESP is asked to create the account just like
-	// one that just enrolled. This guards against the notification being re-scoped to the ESP.
-	t.Run("set regardless of setup experience state", func(t *testing.T) {
+	// one that just enrolled. This guards against the notification being re-scoped to the ESP. A host held for Windows
+	// zero-touch setup gets it too: the hold covers profiles, scripts and software.
+	t.Run("set regardless of setup experience state or a zero-touch hold", func(t *testing.T) {
 		for _, awaiting := range []fleet.WindowsMDMAwaitingConfiguration{
 			fleet.WindowsMDMAwaitingConfigurationPending,
 			fleet.WindowsMDMAwaitingConfigurationActive,
 			fleet.WindowsMDMAwaitingConfigurationNone,
 		} {
-			_, svc, ctx := setupSvc(t, fleet.TierPremium, true, awaiting, false)
-			cfg, err := svc.GetOrbitConfig(withMLACapability(ctx))
-			require.NoError(t, err)
-			assert.True(t, cfg.Notifications.CreateWindowsManagedLocalAccount, "awaiting_configuration=%v", awaiting)
+			for _, held := range []bool{false, true} {
+				ds, svc, ctx := setupSvc(t, fleet.TierPremium, true, awaiting, false)
+				if held {
+					ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+						return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInToken: new("token")}, nil
+					}
+				}
+				cfg, err := svc.GetOrbitConfig(withMLACapability(ctx))
+				require.NoError(t, err)
+				require.Equal(t, held, cfg.WindowsZeroTouch != nil)
+				assert.True(t, cfg.Notifications.CreateWindowsManagedLocalAccount, "awaiting_configuration=%v held=%v", awaiting, held)
+			}
 		}
 	})
 
@@ -2210,6 +2254,121 @@ func TestGetOrbitConfigWindowsManagedLocalAccount(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, cfg.Notifications.CreateWindowsManagedLocalAccount)
 	})
+}
+
+func TestSetOrbitWindowsMDMEnrollmentAccount(t *testing.T) {
+	const (
+		systemSID = fleet.WindowsSystemAccountSID
+		userSID   = "S-1-5-21-3465137791-141957962-587370870-1001"
+		entraSID  = "S-1-12-1-85815709-1155633605-3274422454-2494856917"
+	)
+	// The largest identifier authority (2^48-1) and 15 of the largest sub-authority (2^32-1): as long as account_sid allows.
+	longestSID := "S-1-281474976710655" + strings.Repeat("-4294967295", 15)
+	require.Len(t, longestSID, 184)
+
+	for _, tc := range []struct {
+		name          string
+		platform      string
+		accountSID    string
+		ownerID       uint
+		enrollUserID  string
+		enrollmentErr error
+		datastoreErr  error
+		// zeroTouchErr is what reading the host's zero-touch record returns. Only a zero-touch host moves its enrollment to SYSTEM.
+		zeroTouchErr   error
+		wantStored     bool
+		wantBadRequest bool
+		wantErr        bool
+	}{
+		{name: "SYSTEM", platform: "windows", accountSID: systemSID, wantStored: true},
+		{
+			name: "SYSTEM from a host that isn't zero-touch", platform: "windows", accountSID: systemSID, zeroTouchErr: newNotFoundError(),
+			wantBadRequest: true, wantErr: true,
+		},
+		{
+			name: "failure to read the zero-touch record", platform: "windows", accountSID: systemSID, zeroTouchErr: errors.New("boom"),
+			wantErr: true,
+		},
+		{name: "local user", platform: "windows", accountSID: userSID, wantStored: true},
+		{name: "local user from a host that isn't zero-touch", platform: "windows", accountSID: userSID, zeroTouchErr: newNotFoundError(), wantStored: true},
+		{name: "owner of the hardware UUID", platform: "windows", accountSID: systemSID, ownerID: 1, wantStored: true},
+		{
+			name: "hardware UUID owned by another host", platform: "windows", accountSID: systemSID, ownerID: 2,
+			wantBadRequest: true, wantErr: true,
+		},
+		{name: "Entra ID user", platform: "windows", accountSID: entraSID, wantStored: true},
+		{
+			name: "Windows host that isn't enrolled", platform: "windows", accountSID: systemSID, enrollmentErr: newNotFoundError(),
+			wantBadRequest: true, wantErr: true,
+		},
+		{
+			name: "failure to read the enrollment", platform: "windows", accountSID: systemSID, enrollmentErr: errors.New("boom"),
+			wantErr: true,
+		},
+		{
+			name: "Entra ID enrollment", platform: "windows", accountSID: systemSID, enrollUserID: "jane@example.com",
+			wantBadRequest: true, wantErr: true,
+		},
+		{
+			name: "datastore failure", platform: "windows", accountSID: systemSID, datastoreErr: errors.New("boom"),
+			wantStored: true, wantErr: true,
+		},
+		{name: "macOS host", platform: "darwin", accountSID: systemSID, wantBadRequest: true, wantErr: true},
+		{name: "Linux host", platform: "ubuntu", accountSID: systemSID, wantBadRequest: true, wantErr: true},
+		{name: "no SID", platform: "windows", wantBadRequest: true, wantErr: true},
+		{name: "account name", platform: "windows", accountSID: `NT AUTHORITY\SYSTEM`, wantBadRequest: true, wantErr: true},
+		{name: "SID with a suffix", platform: "windows", accountSID: systemSID + "\n", wantBadRequest: true, wantErr: true},
+		{name: "longest SID", platform: "windows", accountSID: longestSID, wantStored: true},
+		{
+			name: "SID with too many sub-authorities", platform: "windows", accountSID: "S-1-5" + strings.Repeat("-1", 16),
+			wantBadRequest: true, wantErr: true,
+		},
+		{
+			name: "identifier authority with too many digits", platform: "windows", accountSID: "S-1-1234567890123456-18",
+			wantBadRequest: true, wantErr: true,
+		},
+		{
+			name: "sub-authority with too many digits", platform: "windows", accountSID: "S-1-5-12345678901",
+			wantBadRequest: true, wantErr: true,
+		},
+		{name: "identifier authority in hex", platform: "windows", accountSID: "S-1-0x0000000000FF-18", wantBadRequest: true, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				require.Equal(t, uint(1), hostID)
+				if tc.zeroTouchErr != nil {
+					return nil, tc.zeroTouchErr
+				}
+				return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchSettingUp}, nil
+			}
+			svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{SkipCreateTestUsers: true})
+			ctx = test.HostContext(ctx, &fleet.Host{ID: 1, UUID: "host-uuid", Platform: tc.platform})
+			ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) { return tc.ownerID, nil }
+			ds.MDMWindowsGetEnrolledDeviceWithHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMWindowsEnrolledDevice, error) {
+				if tc.enrollmentErr != nil {
+					return nil, tc.enrollmentErr
+				}
+				return &fleet.MDMWindowsEnrolledDevice{ID: 7, HostUUID: hostUUID, MDMEnrollUserID: tc.enrollUserID}, nil
+			}
+			ds.SetMDMWindowsEnrollmentAccountSIDFunc = func(ctx context.Context, enrollmentID uint, enrollUserID, accountSID string) error {
+				require.Equal(t, uint(7), enrollmentID)
+				require.Equal(t, tc.enrollUserID, enrollUserID)
+				require.Equal(t, tc.accountSID, accountSID)
+				return tc.datastoreErr
+			}
+
+			err := svc.SetOrbitWindowsMDMEnrollmentAccount(ctx, tc.accountSID)
+			require.Equal(t, tc.wantStored, ds.SetMDMWindowsEnrollmentAccountSIDFuncInvoked)
+			if !tc.wantErr {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			var badRequest *fleet.BadRequestError
+			require.Equal(t, tc.wantBadRequest, errors.As(err, &badRequest))
+		})
+	}
 }
 
 // TestEscrowWindowsManagedLocalAccountPassword covers the orbit escrow endpoint: eligibility via Windows MDM enrollment,
@@ -2952,6 +3111,80 @@ func TestEnrollOrbitChecksResetWhateverPlatformReported(t *testing.T) {
 	_, err := f.svc.EnrollOrbit(f.ctx, info, "shared-secret", "")
 	require.NoError(t, err)
 	require.Equal(t, []string{info.HardwareUUID}, checked)
+}
+
+func TestEnrollOrbitWindowsZeroTouchHold(t *testing.T) {
+	cases := []struct {
+		name          string
+		platform      string
+		windowsMDM    bool
+		premium       bool
+		reset         bool
+		noUUID        bool
+		refusal       string
+		wantHold      fleet.WindowsZeroTouchEnrollHold
+		checksAllowed bool
+	}{
+		{name: "held", platform: "windows", windowsMDM: true, premium: true, wantHold: fleet.WindowsZeroTouchEnrollHoldNew, checksAllowed: true},
+		{name: "not in Windows setup", platform: "windows", windowsMDM: true, premium: true,
+			refusal: fleet.WindowsZeroTouchRefusedEnrolledBefore, checksAllowed: true},
+		{name: "back from a reset", platform: "windows", windowsMDM: true, premium: true, reset: true,
+			wantHold: fleet.WindowsZeroTouchEnrollHoldAfterReset, checksAllowed: true},
+		{name: "back from a reset, not allowed", platform: "windows", windowsMDM: true, premium: true, reset: true,
+			refusal: fleet.WindowsZeroTouchRefusedUUID, checksAllowed: true},
+		{name: "Windows MDM off", platform: "windows", premium: true, refusal: fleet.WindowsZeroTouchRefusedMDMOff},
+		{name: "Fleet Free", platform: "windows", windowsMDM: true, refusal: fleet.WindowsZeroTouchRefusedNotPremium},
+		{name: "not Windows", platform: "darwin", windowsMDM: true, premium: true,
+			refusal: fleet.WindowsZeroTouchRefusedNotWindows},
+		{name: "no hardware UUID", platform: "windows", windowsMDM: true, premium: true, noUUID: true,
+			refusal: fleet.WindowsZeroTouchRefusedNoUUID},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newOneTimeEnrollFixture(t, false)
+			f.ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				ac := &fleet.AppConfig{}
+				ac.MDM.EnabledAndConfigured = true
+				ac.MDM.WindowsEnabledAndConfigured = c.windowsMDM
+				return ac, nil
+			}
+			f.ds.ClearEndUserAfterWindowsResetFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (bool, error) {
+				return c.reset, nil
+			}
+			f.ds.WindowsZeroTouchHoldAllowedFunc = func(ctx context.Context, hostInfo fleet.OrbitHostInfo, mdmEnabled, afterReset bool) (bool,
+				string, error,
+			) {
+				assert.Equal(t, c.reset, afterReset)
+				return c.refusal == "", c.refusal, nil
+			}
+			f.ds.MaybeAssociateHostWithScimUserFunc = func(ctx context.Context, hostID uint) error { return nil }
+			var gotHold fleet.WindowsZeroTouchEnrollHold
+			f.ds.EnrollOrbitFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (*fleet.Host, error) {
+				gotHold = orbitEnrollConfig(opts).WindowsZeroTouchHold
+				return &fleet.Host{ID: 42, UUID: f.row.HardwareUUID, Platform: c.platform}, nil
+			}
+			ctx := f.ctx
+			if c.premium {
+				ctx = license.NewContext(ctx, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+			}
+			info := f.orbitInfo()
+			info.Platform = c.platform
+			info.WindowsZeroTouch = true
+			if c.noUUID {
+				info.HardwareUUID = " "
+			}
+
+			_, err := f.svc.EnrollOrbit(ctx, info, "shared-secret", "")
+			require.NoError(t, err)
+			assert.Equal(t, c.wantHold, gotHold)
+			assert.Equal(t, c.checksAllowed, f.ds.WindowsZeroTouchHoldAllowedFuncInvoked)
+			if c.refusal == "" {
+				assert.NotContains(t, f.logs.String(), "not holding windows zero-touch host")
+			} else {
+				assert.Contains(t, f.logs.String(), fmt.Sprintf("reason=%q", c.refusal))
+			}
+		})
+	}
 }
 
 func TestRecordOrbitConfigFallbackChanges(t *testing.T) {

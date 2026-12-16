@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.11.0.478.6",
+      "version": "6.11.0.479",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.adobe.acc.AdobeCreativeCloud';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.adobe.acc.AdobeCreativeCloud' AND version_compare(bundle_short_version, '6.11.0.478.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.adobe.acc.AdobeCreativeCloud' AND version_compare(bundle_short_version, '6.11.0.479') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.adobe.acc.AdobeCreativeCloud' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://ccmdls.adobe.com/AdobeProducts/StandaloneBuilds/ACCC/ESD/6.11.0/478.6/macarm64/ACCCx6_11_0_478_6.dmg",
+      "installer_url": "https://ccmdls.adobe.com/AdobeProducts/StandaloneBuilds/ACCC/ESD/6.11.1/1.9/macarm64/ACCCx6_11_1_1_9.dmg",
       "install_script_ref": "1a93db35",
       "uninstall_script_ref": "30aa6bce",
-      "sha256": "724c1e76ff4886cb135988d1bf46d28bf33e784840e9b160b3c6932cac62c541",
+      "sha256": "b863dd8bedf952e8bea7b4dbf7c8414aa81e8c5dfe17d154e0fec97f17af2280",
       "default_categories": [
         "Productivity"
       ]

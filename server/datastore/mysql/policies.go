@@ -56,9 +56,10 @@ const (
 	`
 	// The (host_id, policy_id) index, so this never locks entries of the (host_id, software_installer_id) index,
 	// which deleting an installer rewrites through its SET NULL cascade after locking the rows.
+	// Microsoft Store rows keep updated_at so an old success doesn't look recent to the policy cooldown.
 	resetInstallAttemptsStmt = `
 		UPDATE host_software_installs FORCE INDEX (idx_host_software_installs_host_policy)
-		SET attempt_number = 0
+		SET attempt_number = 0, updated_at = IF(vpp_app_team_id IS NULL, CURRENT_TIMESTAMP(6), updated_at)
 		WHERE host_id = ? AND policy_id IN (?) AND (attempt_number > 0 OR attempt_number IS NULL)
 	`
 )
@@ -399,9 +400,10 @@ func (ds *Datastore) ResetPolicy(ctx context.Context, policyID uint) error {
 // policy_stats makes the policy's counts read as not yet run.
 func requestPolicyMembershipCleanup(ctx context.Context, tx sqlx.ExecerContext, policyID uint, removeAll, removeStats bool) error {
 	// Always bumping updated_at lets the hourly policy_membership reconcile see a label-only
-	// change, which doesn't otherwise update the policies row.
+	// change, which doesn't otherwise update the policies row. Only a partial request bumps the partial generation, so
+	// one made during a full cleanup doesn't restart it.
 	stmt := `UPDATE policies SET needs_partial_membership_cleanup = 1, membership_cleanup_generation = membership_cleanup_generation + 1,
-		updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+		partial_membership_cleanup_generation = partial_membership_cleanup_generation + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
 	if removeAll {
 		stmt = `UPDATE policies SET needs_full_membership_cleanup = 1, membership_cleanup_generation = membership_cleanup_generation + 1,
 			updated_at = CURRENT_TIMESTAMP WHERE id = ?`
@@ -810,7 +812,7 @@ func (ds *Datastore) RecordPolicyQueryExecutions(ctx context.Context, host *flee
 	// change" rather than "last reported"; hosts.policy_updated_at remains the
 	// per-host "last reported" signal and is updated below regardless. The same
 	// read yields the stale policy IDs returned to the caller.
-	needsWrite, stalePolicyIDs, err := ds.policiesNeedingMembershipWrite(ctx, host.ID, results)
+	needsWrite, stalePolicyIDs, failingChanged, err := ds.policiesNeedingMembershipWrite(ctx, host.ID, results)
 	if err != nil {
 		return nil, err
 	}
@@ -887,6 +889,10 @@ func (ds *Datastore) RecordPolicyQueryExecutions(ctx context.Context, host *flee
 		return nil, err
 	}
 
+	if failingChanged {
+		ds.notifyDesktop(ctx, fleet.AgentWSReasonPolicy, host.ID)
+	}
+
 	if deferredSaveHost {
 		errCh := make(chan error, 1)
 		defer close(errCh)
@@ -915,6 +921,11 @@ func (ds *Datastore) RecordPolicyQueryExecutions(ctx context.Context, host *flee
 //   - Existing row matches incoming (both NULL or same bool): skip (no-op).
 //   - Existing row differs from incoming (incl. transitions to/from NULL): write.
 //
+// failingChanged reports whether the host's failing policies count changes:
+// a policy goes from failing to not failing (passing, or NULL for "didn't
+// run") or back. Stale rows don't count: the caller may keep them, and
+// ClearHostPolicyMembershipForPolicies notifies when it deletes a failing one.
+//
 // It also returns the host's stale policy IDs: policies with a stored
 // policy_membership row but no incoming result. When incoming is the complete
 // set of policy results for the host's reporting cycle, those policies are no
@@ -923,7 +934,7 @@ func (ds *Datastore) RecordPolicyQueryExecutions(ctx context.Context, host *flee
 //
 // The read is an indexed lookup on host_id and is cheap relative to the
 // writes it lets us avoid; this is the optimization #44191 is about.
-func (ds *Datastore) policiesNeedingMembershipWrite(ctx context.Context, hostID uint, incoming map[uint]*bool) (needsWrite map[uint]struct{}, stalePolicyIDs []uint, err error) {
+func (ds *Datastore) policiesNeedingMembershipWrite(ctx context.Context, hostID uint, incoming map[uint]*bool) (needsWrite map[uint]struct{}, stalePolicyIDs []uint, failingChanged bool, err error) {
 	needsWrite = make(map[uint]struct{}, len(incoming))
 
 	type membershipRow struct {
@@ -933,7 +944,7 @@ func (ds *Datastore) policiesNeedingMembershipWrite(ctx context.Context, hostID 
 	var stored []membershipRow
 	selectQuery := `SELECT policy_id, passes FROM policy_membership WHERE host_id = ?`
 	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &stored, selectQuery, hostID); err != nil {
-		return nil, nil, ctxerr.Wrap(ctx, err, "select policy_membership for delta")
+		return nil, nil, false, ctxerr.Wrap(ctx, err, "select policy_membership for delta")
 	}
 	storedByID := make(map[uint]sql.NullBool, len(stored))
 	for _, r := range stored {
@@ -945,6 +956,10 @@ func (ds *Datastore) policiesNeedingMembershipWrite(ctx context.Context, hostID 
 
 	for policyID, incomingValue := range incoming {
 		storedValue, hasRow := storedByID[policyID]
+		wasFailing := hasRow && storedValue.Valid && !storedValue.Bool
+		if isFailing := incomingValue != nil && !*incomingValue; isFailing != wasFailing {
+			failingChanged = true
+		}
 		switch {
 		case !hasRow && incomingValue != nil:
 			// First-run anything → write.
@@ -961,7 +976,7 @@ func (ds *Datastore) policiesNeedingMembershipWrite(ctx context.Context, hostID 
 			needsWrite[policyID] = struct{}{}
 		}
 	}
-	return needsWrite, stalePolicyIDs, nil
+	return needsWrite, stalePolicyIDs, failingChanged, nil
 }
 
 func (ds *Datastore) ClearSoftwareInstallerAutoInstallPolicyStatusForHosts(ctx context.Context, installerID uint, hostIDs []uint) error {
@@ -1552,12 +1567,24 @@ func (ds *Datastore) ClearHostPolicyMembershipForPolicies(ctx context.Context, h
 	if len(policyIDs) == 0 {
 		return nil
 	}
-	stmt, args, err := sqlx.In(`DELETE FROM policy_membership WHERE host_id = ? AND policy_id IN (?)`, hostID, policyIDs)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "build clear host policy membership statement")
-	}
-	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, args...); err != nil {
-		return ctxerr.Wrap(ctx, err, "clear host policy membership for policies")
+	// Failing rows first, to tell Fleet Desktop when its count drops: they're
+	// gone even if the second delete fails.
+	for _, failingOnly := range []bool{true, false} {
+		query := `DELETE FROM policy_membership WHERE host_id = ? AND policy_id IN (?)`
+		if failingOnly {
+			query += ` AND passes = 0`
+		}
+		stmt, args, err := sqlx.In(query, hostID, policyIDs)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build clear host policy membership statement")
+		}
+		res, err := ds.writer(ctx).ExecContext(ctx, stmt, args...)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "clear host policy membership for policies")
+		}
+		if n, _ := res.RowsAffected(); failingOnly && n > 0 {
+			ds.notifyDesktop(ctx, fleet.AgentWSReasonPolicy, hostID)
+		}
 	}
 	return nil
 }
@@ -2805,6 +2832,7 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 	db := ds.writer(ctx)
 	failed := make(map[uint]struct{})
 	failedDeletions := make(map[uint]struct{})
+	fullyCleaned := make(map[uint]struct{})
 	var errs []error
 	for {
 		if err := ctx.Err(); err != nil {
@@ -2837,13 +2865,14 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 
 			// Read right before the cleanup, so it uses the policy's current scope even if it changed earlier in this pass.
 			var p struct {
-				ID         uint   `db:"id"`
-				Platforms  string `db:"platforms"`
-				RemoveAll  bool   `db:"needs_full_membership_cleanup"`
-				Generation uint   `db:"membership_cleanup_generation"`
+				ID                uint   `db:"id"`
+				Platforms         string `db:"platforms"`
+				RemoveAll         bool   `db:"needs_full_membership_cleanup"`
+				Generation        uint   `db:"membership_cleanup_generation"`
+				PartialGeneration uint   `db:"partial_membership_cleanup_generation"`
 			}
 			err := sqlx.GetContext(ctx, db, &p, `
-				SELECT id, platforms, needs_full_membership_cleanup, membership_cleanup_generation
+				SELECT id, platforms, needs_full_membership_cleanup, membership_cleanup_generation, partial_membership_cleanup_generation
 				FROM policies
 				WHERE id = ? AND (needs_full_membership_cleanup = 1 OR needs_partial_membership_cleanup = 1) AND pending_deletion = 0`, id)
 			if errors.Is(err, sql.ErrNoRows) {
@@ -2860,11 +2889,15 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 			if err == nil {
 				// A full cleanup also covers a pending partial one. A request made during this cleanup changed the
 				// generation, so its flags stay set and the next pass runs it, since this cleanup may have already
-				// passed hosts that reported results afterwards.
+				// passed hosts that reported results afterwards. The full flag clears if every request since the read
+				// was partial. Requests from older servers count as full.
 				_, err = db.ExecContext(ctx, `
 					UPDATE policies
-					SET needs_full_membership_cleanup = 0, needs_partial_membership_cleanup = 0, updated_at = updated_at
-					WHERE id = ? AND membership_cleanup_generation = ?`, p.ID, p.Generation)
+					SET needs_full_membership_cleanup = IF(
+							membership_cleanup_generation - ? = partial_membership_cleanup_generation - ?, 0, needs_full_membership_cleanup),
+						needs_partial_membership_cleanup = IF(membership_cleanup_generation = ?, 0, needs_partial_membership_cleanup),
+						updated_at = updated_at
+					WHERE id = ?`, p.Generation, p.PartialGeneration, p.Generation, p.ID)
 			}
 			if err != nil {
 				// Skip a failed policy for the rest of this run, so it doesn't stop the others or repeat every pass, but
@@ -2876,8 +2909,10 @@ func (ds *Datastore) CleanupPendingPolicyMembership(ctx context.Context) error {
 			// The results left by a partial cleanup are still valid, so their counts come back now instead of at the next
 			// hourly aggregation. A full cleanup leaves none, and counts of zero would read as "0 hosts" instead of not yet
 			// run. It writes nothing while a newer request keeps the flags set, and a failure only leaves the counts to the
-			// aggregation.
-			if !p.RemoveAll {
+			// aggregation. A partial cleanup that follows a full one in this run skips the refresh too.
+			if p.RemoveAll {
+				fullyCleaned[p.ID] = struct{}{}
+			} else if _, ok := fullyCleaned[p.ID]; !ok {
 				if err := ds.refreshPolicyCounts(ctx, p.ID); err != nil {
 					ds.logger.ErrorContext(ctx, "refresh policy counts after membership cleanup", "policy_id", p.ID, "err", err)
 				}

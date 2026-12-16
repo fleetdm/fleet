@@ -292,7 +292,7 @@ Fixing small inconsistencies quickly is worth it. When we tolerate and overlook 
 
 ## Why t-shirt size customer promises before committing? 
 
-[Customer promises](https://fleetdm.com/handbook/company/product-groups#new-customer-promise-s) are one of the ways we collaborate with our customers to improve Fleet. We [t-shirt size](https://fleetdm.com/handbook/company/product-groups#t-shirt-sizing-capacity-planning) all customer promises and place them on our [release planning project](https://github.com/orgs/fleetdm/projects/87) before committing to them. This allows us to make sure there is available product design and engineering capacity to deliver the promise before we commit to a delivery date.
+[Customer promises](https://fleetdm.com/handbook/company/product-groups#customer-promise-s) are one of the ways we collaborate with our customers to improve Fleet. We [t-shirt size](https://fleetdm.com/handbook/company/product-groups#t-shirt-sizing-capacity-planning) all customer promises and place them on our [release planning project](https://github.com/orgs/fleetdm/projects/87) before committing to them. This allows us to make sure there is available product design and engineering capacity to deliver the promise before we commit to a delivery date.
 
 
 ## Why make it obvious when stuff breaks?
@@ -481,6 +481,17 @@ The device management industry has long suffered under the "cross platform" myth
 While Fleet aims to normalize across platforms where possible, there are inevitably times you need to go deeper.  In Fleet, rather than pretend that the world is truly "cross-platform", by using the phrase "multi-platform", we can communicate how Fleet supports the best in breed functionality for each platform, all the way down to the bare metal.
   
 
+## Why do patch policies check every copy of an app?
+
+Fleet's patch policies check every copy of an app that osquery finds on a host, not only the copy in `/Applications` on macOS or `Program Files` on Windows. An old copy in Downloads, on the Desktop, or installed for only one user is still out of date. It can still be opened, and its vulnerabilities can still be exploited, no matter which folder it's in.
+
+Scoping a patch policy to one folder would make it pass while vulnerable software is still on the device. That gives IT and security teams a false sense of security. An honest failing policy is more useful than a passing policy that hides a vulnerable copy.
+
+When a patch policy keeps failing because of an extra copy, the fix is to remove the copy, not to hide it. To find and remove extra copies, see [Fix patch policies that keep failing because of duplicate app copies](https://fleetdm.com/guides/fix-patch-policies-failing-from-duplicate-app-copies).
+
+Fleet-maintained apps make one narrow exception. A few of them skip a specific folder that the vendor's own updater uses for staging or rollback copies, such as Microsoft Edge's updater folder. Each exception names one vendor's folder, so copies anywhere else still count.
+
+
 ## Why Claude Teams?
 
 Fleet uses the Claude Team plan with automatic overages enabled instead of individual Max plans ($200/month per person).
@@ -509,6 +520,11 @@ Every internal meeting is inherently "optional" in the sense that if it's not a 
 ## Why think like a historian?
 
 When choosing a title for Google docs at Fleet, include enough context that someone in the future can understand not just _what_ is being discussed, but _why_ it matters and how it fits in.  This is especially important for meeting agendas.  A bare Google Doc title like "Write up scavenger hunt" is hard to find in search and can be difficult for other people to learn from or contribute to.  Compare that with "Write up scavenger hunt for SF party on May 12 celebrating announcement" — now anyone who finds the doc later knows the purpose of the meeting, without needing to ask.  This makes the Google doc more discoverable in search, more accessible, and more useful for everyone at the company — now and in the future.
+
+
+## Why do official contract templates live in git?
+
+Fleet's official contract templates, like the master services agreement (MSA), live in git so that anyone can look back at exactly what the terms said at any point in time, and why they changed.  Every change goes through a pull request, which means the reasons for a change are written down in the pull request discussion and commit history, where they can be referenced later.
 
 
 ## Why preserve large free blocks on calendars?

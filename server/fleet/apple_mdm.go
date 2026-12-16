@@ -373,7 +373,7 @@ func validateNoSecretsInProfileKey(xmlContent []byte, key string, topLevelOnly b
 	}
 }
 
-func (cp MDMAppleConfigProfile) ValidateUserProvided(allowCustomFileVault bool) error {
+func (cp MDMAppleConfigProfile) ValidateUserProvided(isPremium bool) error {
 	// first screen the top-level object for reserved identifiers and names
 	if _, ok := mobileconfig.FleetPayloadIdentifiers()[cp.Identifier]; ok {
 		return fmt.Errorf("payload identifier %s is not allowed", cp.Identifier)
@@ -384,7 +384,13 @@ func (cp MDMAppleConfigProfile) ValidateUserProvided(allowCustomFileVault bool) 
 	}
 
 	// then screen the payload content for reserved identifiers, names, and types
-	return cp.Mobileconfig.ScreenPayloads(allowCustomFileVault)
+	if err := cp.Mobileconfig.ScreenPayloads(isPremium); err != nil {
+		if !isPremium && errors.Is(err, mobileconfig.ErrDiskEncryptionPayload) {
+			return ErrMissingLicense
+		}
+		return err
+	}
+	return nil
 }
 
 // HostMDMAppleProfile represents the status of an Apple MDM profile in a host.
@@ -438,6 +444,8 @@ type HostMDMCertificateProfile struct {
 	Type                 CAConfigAssetType  `db:"type"`
 	CAName               string             `db:"ca_name"`
 	Serial               *string            `db:"serial"`
+	// CommandUUID is the install command that delivered the profile. Only set for Windows profiles.
+	CommandUUID string `db:"command_uuid"`
 }
 
 type HostMDMProfileDetail string

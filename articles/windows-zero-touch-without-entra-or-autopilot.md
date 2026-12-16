@@ -28,15 +28,17 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 ## Prerequisites
 
 - Fleet Premium 5.2.0 (January 2027) or later, with [Windows MDM turned on](https://fleetdm.com/guides/windows-mdm-setup).
-- Your IdP connected in **Settings > Integrations > Identity provider (IdP)**.
+- Your IdP connected in **Settings > Integrations > Authentication (SSO) > End users**.
 - Windows 11 Pro computers ordered through your OEM's custom factory image program.
+
+> **Note:** Make sure computers aren't registered in Windows Autopilot, including by your OEM at purchase, because Windows can start the Autopilot sign-in instead of Fleet's setup after a wipe. This can also be prevented by using **Actions > Reset** instead, which wipes the host and keeps the zero-touch files in place.
 
 ## Step 1: Set up the fleet for new computers
 
 Choose the fleet new computers should join, then set up what happens on first boot.
 
 1. Select the fleet from the fleet dropdown.
-2. Go to **Controls > Setup experience > End user authentication** and turn on end user authentication.
+2. Go to **Controls > Setup experience > Users** and, under **End user authentication**, check **Require IdP authentication**.
 3. Go to **Controls > Setup experience > Install software**, select the **Windows** tab, and add the software every end user should have on day one.
 4. Optional: go to **Controls > OS settings > Disk encryption** and turn on disk encryption. Fleet turns on BitLocker during setup and stores the recovery key.
 

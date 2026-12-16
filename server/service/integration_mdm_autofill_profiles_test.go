@@ -18,7 +18,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
-	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -419,7 +418,7 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 	})
 
 	t.Run("checks run against the requested fleet", func(t *testing.T) {
-		// FileVault is reserved while custom disk encryption is off.
+		// Premium accepts custom FileVault profiles.
 		generate("mobileconfig", fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 	<key>PayloadContent</key><array><dict>
@@ -436,16 +435,13 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 	<key>PayloadUUID</key><string>3B2C3D4E-5F60-4718-8293-A4B5C6D7E8F9</string>
 	<key>PayloadVersion</key><integer>1</integer>
 </dict></plist>`, mobileconfig.FleetFileVaultPayloadType))
-		// The upload's "Couldn't add." is dropped, since the builder hasn't added anything.
-		requireContentError(t, map[string]any{"natural_language_instructions": "Turn on FileVault", "platform": "apple"},
-			"natural_language_instructions", strings.TrimPrefix(mobileconfig.DiskEncryptionProfileRestrictionErrMsg, "Couldn't add. "))
-		requireContentErrorWithout(t, map[string]any{"natural_language_instructions": "Turn on FileVault", "platform": "apple"}, "Couldn't add")
+		s.Do("POST", "/api/latest/fleet/autofill/configuration_profile/content",
+			map[string]any{"natural_language_instructions": "Turn on FileVault", "platform": "apple"}, http.StatusOK)
 
-		// BitLocker is reserved the same way on Windows.
+		// And custom BitLocker profiles.
 		generate("csp", `<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption</LocURI></Target><Data>1</Data></Item></Replace>`)
-		requireContentError(t, map[string]any{"natural_language_instructions": "Require BitLocker", "platform": "windows"},
-			"natural_language_instructions", strings.TrimPrefix(syncml.DiskEncryptionProfileRestrictionErrMsg, "Couldn't add. "))
-		requireContentErrorWithout(t, map[string]any{"natural_language_instructions": "Require BitLocker", "platform": "windows"}, "Couldn't add")
+		s.Do("POST", "/api/latest/fleet/autofill/configuration_profile/content",
+			map[string]any{"natural_language_instructions": "Require BitLocker", "platform": "windows"}, http.StatusOK)
 
 		// OS updates configured on one fleet: the same declaration passes for the other fleet and fails for this one.
 		// Compared across two fleets rather than against Unassigned, whose OS updates other tests in the suite set.

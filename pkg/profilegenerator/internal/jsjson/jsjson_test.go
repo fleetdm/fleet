@@ -194,3 +194,11 @@ func TestJSONCompatible(t *testing.T) {
 	assert.Equal(t, want, Stringify(JSONCompatible(v), ""))
 	assert.True(t, math.IsInf(v.Items[0].Fields["a"].Number, 1), "the original is unchanged")
 }
+
+func TestCodePointWidth(t *testing.T) {
+	loneSurrogate, err := Parse([]byte(`"\ud800x"`))
+	require.NoError(t, err)
+	for s, want := range map[string]int{"": 0, "a": 1, "é": 2, "😀": 4, loneSurrogate.String: 3, "\xff": 1} {
+		assert.Equal(t, want, CodePointWidth(s), "%q", s)
+	}
+}

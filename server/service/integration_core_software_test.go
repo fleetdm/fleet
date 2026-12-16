@@ -132,8 +132,9 @@ func (s *integrationTestSuite) TestVulnerableSoftware() {
 		GenerateCPE:  "somecpe",
 		Vulnerabilities: fleet.Vulnerabilities{
 			{
+				// No cve_meta row: NVD hasn't published it, so there's no NVD link.
 				CVE:         "cve-123-123-132",
-				DetailsLink: "https://nvd.nist.gov/vuln/detail/cve-123-123-132",
+				DetailsLink: "",
 			},
 		},
 	}
@@ -998,7 +999,7 @@ func (s *integrationTestSuite) TestDirectIngestSoftwareWithLongFields() {
 			"installed_path": "C:\\Program Files\\Wireshark",
 		},
 	}
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, appConfig, &appConfig.Features, nil)
 	err = detailQueries["software_windows"].DirectIngestFunc(
 		context.Background(),
 		slog.New(slog.DiscardHandler),
@@ -1134,7 +1135,7 @@ func (s *integrationTestSuite) TestDirectIngestSoftwareWithInvalidFields() {
 	}
 	handler1 := logtestutils.NewTestHandler()
 	logger1 := slog.New(handler1)
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, appConfig, &appConfig.Features, nil)
 	err = detailQueries["software_windows"].DirectIngestFunc(
 		context.Background(),
 		logger1,
@@ -1182,7 +1183,7 @@ func (s *integrationTestSuite) TestDirectIngestSoftwareWithInvalidFields() {
 			"last_opened_at": "foobar",
 		},
 	}
-	detailQueries = osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	detailQueries = osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, appConfig, &appConfig.Features, nil)
 	handler2 := logtestutils.NewTestHandler()
 	logger2 := slog.New(handler2)
 	err = detailQueries["software_windows"].DirectIngestFunc(
@@ -1233,7 +1234,7 @@ func (s *integrationTestSuite) TestDirectIngestSoftwareWithInvalidFields() {
 	}
 	handler3 := logtestutils.NewTestHandler()
 	logger3 := slog.New(handler3)
-	detailQueries = osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
+	detailQueries = osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, appConfig, &appConfig.Features, nil)
 	err = detailQueries["software_windows"].DirectIngestFunc(
 		context.Background(),
 		logger3,

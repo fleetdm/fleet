@@ -40,6 +40,7 @@ import (
 	"github.com/fleetdm/fleet/v4/ee/server/service/scep"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/pkg/mdm/profilevalidation"
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
 	"github.com/fleetdm/fleet/v4/pkg/str"
 	"github.com/fleetdm/fleet/v4/server"
 	"github.com/fleetdm/fleet/v4/server/acl/acmeacl"
@@ -49,6 +50,7 @@ import (
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	activity_bootstrap "github.com/fleetdm/fleet/v4/server/activity/bootstrap"
 	"github.com/fleetdm/fleet/v4/server/agentws"
+	"github.com/fleetdm/fleet/v4/server/aiprofilegenerator"
 	apiendpoints "github.com/fleetdm/fleet/v4/server/api_endpoints"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/chart"
@@ -123,6 +125,9 @@ const (
 	// orbitConfigHostsBatchWindow merges the per-host orbit config wake-ups
 	// fired within it into one publish: datastore writers fire one per host.
 	orbitConfigHostsBatchWindow = 100 * time.Millisecond
+	// desktopHostsNotifyDelay delays the per-host desktop wake-ups past
+	// typical read replica lag, and batches them.
+	desktopHostsNotifyDelay = time.Second
 )
 
 type initializer interface {
@@ -266,25 +271,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	config.Server.NormalizeURLPrefix()
 	config.Server.ValidateURLPrefix(initFatal)
 
-	// Handle server private key configuration - either direct or via AWS Secrets Manager.
-	config.Server.Validate(initFatal)
-
-	// Retrieve private key from AWS Secrets Manager if specified
-	if config.Server.PrivateKeySecretArn != "" {
-		privateKey, err := configpkg.RetrieveSecretsManagerSecret(
-			context.Background(),
-			config.Server.PrivateKeySecretArn,
-			config.Server.PrivateKeySecretRegion,
-			config.Server.PrivateKeySecretSTSAssumeRoleArn,
-			config.Server.PrivateKeySecretSTSExternalID,
-		)
-		if err != nil {
-			initFatal(err, "retrieve private key from secrets manager")
-		}
-		config.Server.PrivateKey = privateKey
-	}
-
-	config.Server.ValidatePrivateKeyLength(initFatal)
+	config.Server.ResolvePrivateKey(cmd.Context(), initFatal)
 
 	// The embedded schema is checked by the generator and tests, so a failure here means a broken
 	// build; refuse to start rather than validate profiles against nothing. Tests start serve more
@@ -297,12 +284,6 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	pvVersion := profilevalidation.Current().Version
 	logger.InfoContext(cmd.Context(), "profile validation schema loaded",
 		"apple_release", pvVersion.Apple.Release, "windows_release", pvVersion.Windows.Release)
-
-	if len(config.Server.PrivateKey) > 0 {
-		// Truncate to 32 bytes because AES-256 requires a 32 byte (256 bit) PK;
-		// some infra setups generate keys that are longer than 32 bytes.
-		config.Server.PrivateKey = config.Server.PrivateKey[:32]
-	}
 
 	if config.MDM.CertificateProfilesLimit < 0 {
 		config.MDM.CertificateProfilesLimit = 0
@@ -378,6 +359,9 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 			// nudged inside the fence each do a full config build that can't
 			// be stored as an ETag.
 			OsqueryConfigScope: redis_config_etag.DefaultFenceTTL,
+			// The Fleet Desktop summary reads policy results from the read
+			// replica: wait out typical replica lag (1s).
+			DesktopHosts: desktopHostsNotifyDelay,
 		}, logger.With("component", "agent-notifier"))
 		if config.WebSocket.OrbitConfigEnabled {
 			mds.WithOrbitConfigNotifier(delayedAgentNotifier)
@@ -385,6 +369,9 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		}
 		if config.WebSocket.OsqueryConfigEnabled {
 			ds = osqueryconfig_notify.New(ds, delayedAgentNotifier, logger.With("component", "osqueryconfig-notify"))
+		}
+		if config.WebSocket.DesktopEnabled {
+			mds.WithDesktopNotifier(delayedAgentNotifier)
 		}
 	}
 
@@ -422,21 +409,6 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	}
 
 	geoIP := initGeoIP(cmd.Context(), config, logger)
-
-	if config.MDM.EnableCustomOSUpdatesAndFileVault && !license.IsPremium() {
-		config.MDM.EnableCustomOSUpdatesAndFileVault = false
-		logger.WarnContext(cmd.Context(), "Disabling custom OS updates and FileVault management because Fleet Premium license is not present")
-	}
-
-	if config.MDM.EnableCustomFileVault && !license.IsPremium() {
-		config.MDM.EnableCustomFileVault = false
-		logger.WarnContext(cmd.Context(), "Disabling custom FileVault management because Fleet Premium license is not present")
-	}
-
-	if config.MDM.EnableCustomDiskEncryption && !license.IsPremium() {
-		config.MDM.EnableCustomDiskEncryption = false
-		logger.WarnContext(cmd.Context(), "Disabling custom disk encryption management because Fleet Premium license is not present")
-	}
 
 	apple_mdm.SetMachineInfoVerification(config.MDM.AppleMachineInfoVerify)
 	if !apple_mdm.MachineInfoVerificationEnabled() {
@@ -763,6 +735,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	acmeSvc, acmeRoutes := createACMEServiceModule(ds, dbConns, redisPool, logger, acmeSigner)
 	// Inject the ACME service module into the main service
 	svc.SetACMEService(acmeSvc)
+	svc.SetAIProfileGenerator(aiprofilegenerator.New(llm.New, logger.With("component", "ai-profile-generator")))
 
 	// Bootstrap chart bounded context
 	chartSvc, chartRoutes := createChartBoundedContext(dbConns, svc, logger)
@@ -785,7 +758,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 			switch {
 			case n.Scope != "":
 				agentWSHub.QueueScope(agentws.ScopedNotification{MsgType: n.Type, Reason: n.Reason, Scope: n.Scope})
-			case n.Type == fleet.AgentWSMessageTypeOrbitConfig, n.Type == fleet.AgentWSMessageTypeOsqueryConfig:
+			case n.Type == fleet.AgentWSMessageTypeOrbitConfig, n.Type == fleet.AgentWSMessageTypeOsqueryConfig, n.Type == fleet.AgentWSMessageTypeDesktop:
 				// Paced: a write can target thousands of hosts at once (e.g. a
 				// fleet-wide Windows MDM command, or hosts moved between fleets).
 				agentWSHub.NotifyPaced(n.Type, n.Reason, n.HostIDs)
@@ -1595,6 +1568,8 @@ func getTLSConfig(profile string) *tls.Config {
 		cfg.MinVersion = tls.VersionTLS13
 		cfg.CurvePreferences = append(
 			cfg.CurvePreferences,
+			tls.X25519MLKEM768,     // hybrid post-quantum (widely deployed)
+			tls.SecP384r1MLKEM1024, // hybrid post-quantum (CNSA 2.0)
 			tls.X25519,
 			tls.CurveP256,
 			tls.CurveP384,
@@ -1614,6 +1589,8 @@ func getTLSConfig(profile string) *tls.Config {
 		cfg.MinVersion = tls.VersionTLS12
 		cfg.CurvePreferences = append(
 			cfg.CurvePreferences,
+			tls.X25519MLKEM768,     // hybrid post-quantum (widely deployed)
+			tls.SecP384r1MLKEM1024, // hybrid post-quantum (CNSA 2.0)
 			tls.X25519,
 			tls.CurveP256,
 			tls.CurveP384,
