@@ -159,6 +159,10 @@
         gap: 64px;
       }
 
+      .content-with-sidebar--sidebar-hidden {
+        justify-content: center;
+      }
+
       .mobile-enroll-sidebar p {
         max-width: 208px;
         font-weight: bold;
@@ -785,7 +789,12 @@
         if (HIDE_MOBILE_ENROLL_QR_CODE) {
           document
             .querySelectorAll("#main-content .mobile-enroll-sidebar")
-            .forEach((el) => el.remove());
+            .forEach((el) => {
+              el.parentElement.classList.add(
+                "content-with-sidebar--sidebar-hidden"
+              );
+              el.remove();
+            });
         }
       };
 
