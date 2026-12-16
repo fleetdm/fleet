@@ -343,9 +343,9 @@ func TestIngestValidations(t *testing.T) {
 					out.Queries.Patched,
 				)
 			case "syncovery":
-				require.Equal(t, "SELECT 1 FROM apps WHERE bundle_identifier = 'com.company.Syncovery' AND path NOT LIKE '%.app/Contents/%';", out.Queries.Exists)
+				require.Equal(t, "SELECT 1 FROM apps WHERE bundle_identifier = 'com.company.Syncovery';", out.Queries.Exists)
 				require.Equal(t,
-					"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.company.Syncovery' AND path NOT LIKE '%.app/Contents/%' AND version_compare(bundle_short_version, '1.0') < 0);",
+					"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.company.Syncovery' AND version_compare(bundle_short_version, '1.0') < 0);",
 					out.Queries.Patched,
 				)
 			case "firefox@developer-edition":
@@ -478,16 +478,17 @@ func TestIngestValidations(t *testing.T) {
 					out.Queries.Patched,
 				)
 			case "qgis":
-				// QGIS and QGIS LTR share a bundle identifier, so each is scoped to its install path.
+				// QGIS and QGIS LTR share a bundle identifier, so exists is scoped to each
+				// one's install path. QGIS's patch policy skips only QGIS LTR's FMA copy.
 				require.Equal(t, "SELECT 1 FROM apps WHERE bundle_identifier = 'org.qgis.qgis3' AND path LIKE '/Applications/QGIS-final-%.app';", out.Queries.Exists)
 				require.Equal(t,
-					"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.qgis.qgis3' AND path LIKE '/Applications/QGIS-final-%.app' AND version_compare(bundle_short_version, '1.0') < 0);",
+					"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.qgis.qgis3' AND path != '/Applications/QGIS-LTR.app' AND version_compare(bundle_short_version, '1.0') < 0);",
 					out.Queries.Patched,
 				)
 			case "qgis@ltr":
 				require.Equal(t, "SELECT 1 FROM apps WHERE bundle_identifier = 'org.qgis.qgis3' AND path = '/Applications/QGIS-LTR.app';", out.Queries.Exists)
 				require.Equal(t,
-					"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.qgis.qgis3' AND path = '/Applications/QGIS-LTR.app' AND version_compare(bundle_short_version, '1.0') < 0);",
+					"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.qgis.qgis3' AND version_compare(bundle_short_version, '1.0') < 0);",
 					out.Queries.Patched,
 				)
 			case "chatgpt":
