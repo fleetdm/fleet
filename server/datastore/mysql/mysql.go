@@ -66,6 +66,9 @@ type Datastore struct {
 	// orbitConfigNotifier is nil unless orbit config nudges are enabled (see
 	// WithOrbitConfigNotifier).
 	orbitConfigNotifier fleet.AgentCheckInNotifier
+	// desktopNotifier is nil unless desktop nudges are enabled (see
+	// WithDesktopNotifier).
+	desktopNotifier fleet.AgentCheckInNotifier
 	android.Datastore
 
 	// nil if no read replica
@@ -555,6 +558,7 @@ func setupIAMAuthIfNeeded(conf *config.MysqlConfig, opts *common_mysql.DBOptions
 }
 
 func (ds *Datastore) MigrateTables(ctx context.Context) error {
+	tables.SetServerPrivateKey(ds.serverPrivateKey)
 	return tables.MigrationClient.Up(ds.writer(ctx).DB, "")
 }
 

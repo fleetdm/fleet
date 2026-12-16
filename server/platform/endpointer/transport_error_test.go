@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
@@ -384,4 +386,29 @@ func TestEncodeErrorRedactsExpandedSecrets(t *testing.T) {
 			require.Contains(t, recorder.Body.String(), "invalid PayloadType: "+redact.Placeholder)
 		})
 	}
+}
+
+func TestEncodeErrorHidesNetOpErrorAddress(t *testing.T) {
+	t.Parallel()
+
+	opErr := &net.OpError{
+		Op:     "read",
+		Net:    "tcp",
+		Source: &net.TCPAddr{IP: net.ParseIP("10.20.30.40"), Port: 8080},
+		Addr:   &net.TCPAddr{IP: net.ParseIP("203.0.113.9"), Port: 64180},
+		Err:    os.ErrDeadlineExceeded,
+	}
+	recorder := httptest.NewRecorder()
+	EncodeError(t.Context(), ctxerr.Wrap(t.Context(), opErr, "decode request"), recorder, nil)
+
+	require.Equal(t, http.StatusRequestTimeout, recorder.Code)
+	body := recorder.Body.String()
+	for _, leaked := range []string{"10.20.30.40", "203.0.113.9", "read tcp", "i/o timeout"} {
+		require.NotContains(t, body, leaked)
+	}
+
+	var got JsonError
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &got))
+	require.Equal(t, "Request Timeout", got.Message)
+	require.Equal(t, "The request timed out.", got.Errors[0]["reason"])
 }

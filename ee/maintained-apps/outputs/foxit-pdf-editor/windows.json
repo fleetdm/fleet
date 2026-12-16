@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "14.0.8.33807",
+      "version": "14.0.9.33828",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Foxit PDF Editor' AND publisher = 'Foxit Software Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Foxit PDF Editor' AND publisher = 'Foxit Software Inc.' AND version_compare(version, '14.0.8.33807') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Foxit PDF Editor' AND publisher = 'Foxit Software Inc.' AND version_compare(version, '14.0.9.33828') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'foxit pdf editor.exe');"
       },
-      "installer_url": "https://cdn01.foxitsoftware.com/product/Editor/desktop/win/14.0.8/FoxitPDFEditor1408_L10N_Setup_x64.exe",
+      "installer_url": "https://cdn01.foxitsoftware.com/product/Editor/desktop/win/14.0.9/FoxitPDFEditor1409_L10N_Setup_x64.exe",
       "install_script_ref": "a6208245",
       "uninstall_script_ref": "d251a8a9",
-      "sha256": "7ef46aef7bbc2dede0981e6c39fd683b2824c89a1076c9ccb0faf16e46d8cb70",
+      "sha256": "71e5261c96d57c637893e8fc2fa3f35b9cdbe053c4b2f67dd83a2af39d0912bf",
       "default_categories": [
         "Productivity"
       ]

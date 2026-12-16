@@ -1,3 +1,4 @@
 - `hello-world-installer.exe` is an installer with a text file. It was created using [Inno Setup](https://jrsoftware.org/isinfo.php) on Windows.
 - `ipa_test.ipa` is an in-house app installer for a hello world app.
 - `msix_test.msix` is a minimal MSIX package (`TestWindows.msix`) from Microsoft's MIT-licensed [msix-packaging](https://github.com/microsoft/msix-packaging) SDK test data.
+- `zstd_control_test.deb` is a minimal Debian package (`zstd-control-test` 1.2.3) whose `control.tar` and `data.tar` are zstd-compressed. It was built on Ubuntu 24.04 with `dpkg-deb --root-owner-group -Zzstd --build`.

@@ -1,0 +1,10 @@
+{
+  "name": "RVTools",
+  "slug": "rvtools/windows",
+  "package_identifier": "Robware.RVTools",
+  "unique_identifier": "RVTools",
+  "installer_arch": "neutral",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Utilities"]
+}

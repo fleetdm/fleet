@@ -39,9 +39,9 @@ func setupExperienceStoreOnlyPlatform(platform string) bool {
 }
 
 // setupExperienceSupportsStoreApps reports whether a platform can have store
-// apps in its setup experience at all. macOS additionally supports installers.
+// apps in its setup experience at all. macOS and Windows additionally support installers.
 func setupExperienceSupportsStoreApps(platform string) bool {
-	return platform == string(fleet.MacOSPlatform) || setupExperienceStoreOnlyPlatform(platform)
+	return platform == string(fleet.MacOSPlatform) || platform == string(fleet.WindowsPlatform) || setupExperienceStoreOnlyPlatform(platform)
 }
 
 func (ds *Datastore) EnqueueSetupExperienceItems(ctx context.Context, hostPlatform, hostPlatformLike, hostUUID string, teamID uint) (bool, error) {
@@ -177,7 +177,20 @@ func (ds *Datastore) enqueueSetupExperienceItems(ctx context.Context, hostPlatfo
 						found = true
 					}
 				}
-				if found && (mdmState.AwaitingConfiguration != fleet.WindowsMDMAwaitingConfigurationNone || time.Since(mdmState.CreatedAt) < windowsFreshEnrollmentWindow) {
+				// A zero-touch host enrolls during Windows setup and can wait days at the sign-in screen. Its setup experience starts
+				// when the hold ends.
+				var windowsZeroTouchHoldEnded bool
+				if err := sqlx.GetContext(ctx, ds.reader(ctx), &windowsZeroTouchHoldEnded, `
+					SELECT EXISTS (
+						SELECT 1 FROM windows_zero_touch_hosts wzt JOIN hosts h ON h.id = wzt.host_id
+						WHERE (h.osquery_host_id = ? OR h.uuid = ?) AND h.platform = 'windows'
+							AND wzt.status = ? AND wzt.hold_ended_at > NOW(6) - INTERVAL ? SECOND
+					)`, hostUUID, hostUUID, fleet.WindowsZeroTouchSettingUp,
+					int(fleet.WindowsZeroTouchSetupWindow.Seconds())); err != nil {
+					return false, ctxerr.Wrap(ctx, err, "checking windows zero-touch hold end for setup experience age guard")
+				}
+				if windowsZeroTouchHoldEnded || (found && (mdmState.AwaitingConfiguration != fleet.WindowsMDMAwaitingConfigurationNone ||
+					time.Since(mdmState.CreatedAt) < windowsFreshEnrollmentWindow)) {
 					ds.logger.DebugContext(ctx, "Windows host enrolled >24h ago but has fresh MDM enrollment state; running setup experience for re-enrollment",
 						"host_uuid", hostUUID,
 						"awaiting_configuration", mdmState.AwaitingConfiguration,
@@ -216,7 +229,7 @@ WHERE host_uuid = ? AND %s`
 	var softwareArgs []any
 
 	includeSoftwareInstallers := !setupExperienceStoreOnlyPlatform(fleetPlatform)
-	includeVPPApps := fleetPlatform == "darwin" || fleet.IsAppleMDMOnlyPlatform(fleetPlatform)
+	includeVPPApps := fleetPlatform == "darwin" || fleetPlatform == "windows" || fleet.IsAppleMDMOnlyPlatform(fleetPlatform)
 
 	if includeSoftwareInstallers {
 		installerSelect := `
@@ -357,11 +370,11 @@ AND %s`
 		}
 	}
 
-	// In-house apps (.ipa) install during setup on iOS/iPadOS only. Deliberately
+	// In-house apps (.ipa) install during setup on iOS, iPadOS and tvOS only. Deliberately
 	// no in_house_app_labels join: labels don't apply during setup (see the
 	// comment on the INSERT below), and a freshly-enrolled host has no computed
 	// label membership yet anyway.
-	if fleetPlatform == "ios" || fleetPlatform == "ipados" {
+	if fleet.IsAppleMDMOnlyPlatform(fleetPlatform) {
 		inHouseSelect := `
 SELECT
 	? AS host_uuid,
@@ -542,7 +555,7 @@ WHERE
 	vat.global_or_team_id = ?
 AND
 	st.id IN (%s)
-AND va.platform IN ('darwin', 'ios', 'ipados', 'tvos', 'android')
+AND va.platform IN ('darwin', 'ios', 'ipados', 'tvos', 'android', 'windows')
 `, titleIDQuestionMarks)
 
 	stmtSelectInHouseAppIDs := fmt.Sprintf(`
@@ -667,8 +680,8 @@ VALUES %s`
 			}
 		}
 
-		// Select requested in-house apps; setup experience only supports them on iOS/iPadOS.
-		if platform == string(fleet.IOSPlatform) || platform == string(fleet.IPadOSPlatform) {
+		// Select requested in-house apps; setup experience only supports them on iOS, iPadOS and tvOS.
+		if fleet.IsAppleMDMOnlyPlatform(platform) {
 			if len(titleIDs) > 0 {
 				if err := sqlx.SelectContext(ctx, tx, &inHouseIDPlatforms, stmtSelectInHouseAppIDs, titleIDAndTeam...); err != nil {
 					return ctxerr.Wrap(ctx, err, "selecting in-house app IDs using title IDs")
@@ -742,7 +755,7 @@ VALUES %s`
 			}
 		}
 
-		if platform == string(fleet.IOSPlatform) || platform == string(fleet.IPadOSPlatform) {
+		if fleet.IsAppleMDMOnlyPlatform(platform) {
 			if _, err := tx.ExecContext(ctx, stmtUnsetInHouseApps, platform, teamID); err != nil {
 				return ctxerr.Wrap(ctx, err, "unsetting in-house apps")
 			}

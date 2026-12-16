@@ -663,6 +663,47 @@ func TestResolveSlugPath(t *testing.T) {
 	}
 }
 
+func TestResolveSlugPathWindowsDrive(t *testing.T) {
+	for _, tc := range []struct {
+		root string
+		slug string
+		want string
+	}{
+		{
+			root: `C:\`,
+			slug: "c-Users-marcus-qa-ai-sessions",
+			want: filepath.Join(`C:\`, "Users", "marcus", "qa", "ai", "sessions"),
+		},
+		{
+			root: `C:\`,
+			slug: "C-Users-marcus-project",
+			want: filepath.Join(`C:\`, "Users", "marcus", "project"),
+		},
+		{
+			root: `C:\`,
+			slug: "d-work-my-app",
+			want: filepath.Join(`D:\`, "work", "my", "app"),
+		},
+		{
+			root: `C:\`,
+			slug: "c",
+			want: `C:\`,
+		},
+		{
+			root: `C:\`,
+			slug: "Users-marcus-project",
+			want: filepath.Join(`C:\`, "Users", "marcus", "project"),
+		},
+		{
+			root: "/",
+			slug: "c-Users-marcus",
+			want: filepath.Join("/", "c", "Users", "marcus"),
+		},
+	} {
+		require.Equal(t, tc.want, resolveSlugPath(tc.root, tc.slug), tc.slug)
+	}
+}
+
 func TestDurationSeconds(t *testing.T) {
 	start := time.Date(2026, 8, 13, 10, 0, 0, 0, time.UTC)
 	require.EqualValues(t, 90, Session{StartedAt: start, EndedAt: start.Add(90 * time.Second)}.durationSeconds())

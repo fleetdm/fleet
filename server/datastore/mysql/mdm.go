@@ -18,7 +18,6 @@ import (
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
-	"github.com/google/go-cmp/cmp"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -273,7 +272,10 @@ WHERE ` + whereTeam
 		case fleet.ClassicMDMPlatform(h.Platform) == "darwin":
 			appleUUIDs = append(appleUUIDs, h.UUID)
 		case fleet.ClassicMDMPlatform(h.Platform) == "windows":
-			winUUIDs = append(winUUIDs, h.UUID)
+			// An unlinked Windows enrollment has host_uuid = '', which a blank UUID matches.
+			if !isBlankHostUUID(h.UUID) {
+				winUUIDs = append(winUUIDs, h.UUID)
+			}
 		case fleet.IsAndroidPlatform(h.Platform):
 			androidUUIDs = append(androidUUIDs, h.UUID)
 		}
@@ -445,7 +447,11 @@ WHERE c.host_uuid IN (?)`
 		params = append(params, androidParams...)
 	}
 	if len(branches) == 0 {
-		return []*fleet.MDMCommand{}, nil, nil, nil
+		var metaData *fleet.PaginationMetadata
+		if listOpts.IncludeMetadata {
+			metaData = &fleet.PaginationMetadata{HasPreviousResults: listOpts.Page > 0}
+		}
+		return []*fleet.MDMCommand{}, nil, metaData, nil
 	}
 
 	unionAll := strings.Join(branches, " UNION ALL ")
@@ -698,7 +704,7 @@ func batchTrackUpdateConfigProfilesDB(ctx context.Context, tx sqlx.ExtContext, t
 	return nil
 }
 
-func (ds *Datastore) ListMDMConfigProfiles(ctx context.Context, teamID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
+func (ds *Datastore) ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 	// this lists custom profiles, it explicitly filters out the fleet-reserved
 	// ones (reserved identifiers for Apple profiles, reserved names for Windows).
 
@@ -816,7 +822,32 @@ FROM (
 	}
 
 	args := []any{globalOrTeamID, fleetIdentifiers, globalOrTeamID, fleetNames, globalOrTeamID, fleetNames, globalOrTeamID, fleetNames}
-	stmt, args, err := appendListOptionsWithCursorToSQLSecure(selectStmt, args, &opt, mdmConfigProfilesAllowedOrderKeys)
+	stmt := selectStmt + " WHERE TRUE"
+	stmt, args = searchLike(stmt, args, opt.MatchQuery, "name")
+	// Profile UUIDs are unique across platforms, so matching profile_uuid
+	// covers every profile table.
+	const labelTargetFilter = `
+	AND (
+		profile_uuid IN (
+			SELECT COALESCE(apple_profile_uuid, windows_profile_uuid, android_profile_uuid)
+			FROM mdm_configuration_profile_labels
+			WHERE label_id IN (?) AND exclude = ?
+		)
+		OR profile_uuid IN (
+			SELECT apple_declaration_uuid
+			FROM mdm_declaration_labels
+			WHERE label_id IN (?) AND exclude = ?
+		)
+	)`
+	if len(labelFilter.LabelIDs) > 0 {
+		stmt += labelTargetFilter
+		args = append(args, labelFilter.LabelIDs, false, labelFilter.LabelIDs, false)
+	}
+	if len(labelFilter.ExcludeLabelIDs) > 0 {
+		stmt += labelTargetFilter
+		args = append(args, labelFilter.ExcludeLabelIDs, true, labelFilter.ExcludeLabelIDs, true)
+	}
+	stmt, args, err := appendListOptionsWithCursorToSQLSecure(stmt, args, &opt, mdmConfigProfilesAllowedOrderKeys)
 	if err != nil {
 		return nil, nil, ctxerr.Wrap(ctx, err, "list MDM config profiles")
 	}
@@ -960,28 +991,30 @@ func (ds *Datastore) listProfileLabelsForProfiles(ctx context.Context, winProfUU
 	// load the labels associated with those profiles
 	const labelsStmt = `
 SELECT
-	COALESCE(apple_profile_uuid, windows_profile_uuid, android_profile_uuid) as profile_uuid,
-	label_name,
-	COALESCE(label_id, 0) as label_id,
-	IF(label_id IS NULL, 1, 0) as broken,
-	exclude,
-	require_all
+	COALESCE(mcpl.apple_profile_uuid, mcpl.windows_profile_uuid, mcpl.android_profile_uuid) as profile_uuid,
+	COALESCE(l.name, '') as label_name,
+	COALESCE(mcpl.label_id, 0) as label_id,
+	IF(mcpl.label_id IS NULL, 1, 0) as broken,
+	mcpl.exclude,
+	mcpl.require_all
 FROM
 	mdm_configuration_profile_labels mcpl
+	LEFT JOIN labels l ON l.id = mcpl.label_id
 WHERE
 	mcpl.apple_profile_uuid IN (?) OR
 	mcpl.windows_profile_uuid IN (?) OR
 	mcpl.android_profile_uuid IN (?)
 UNION ALL
 SELECT
-	apple_declaration_uuid as profile_uuid,
-	label_name,
-	COALESCE(label_id, 0) as label_id,
-	IF(label_id IS NULL, 1, 0) as broken,
-	exclude,
-	require_all
+	mdl.apple_declaration_uuid as profile_uuid,
+	COALESCE(l.name, '') as label_name,
+	COALESCE(mdl.label_id, 0) as label_id,
+	IF(mdl.label_id IS NULL, 1, 0) as broken,
+	mdl.exclude,
+	mdl.require_all
 FROM
 	mdm_declaration_labels mdl
+	LEFT JOIN labels l ON l.id = mdl.label_id
 WHERE
 	mdl.apple_declaration_uuid IN (?)
 ORDER BY
@@ -2032,18 +2065,17 @@ func batchSetProfileLabelAssociationsDB(
 
 	upsertStmt := `
 	  INSERT INTO mdm_configuration_profile_labels
-              (%s_profile_uuid, label_id, label_name, exclude, require_all)
+              (%s_profile_uuid, label_id, exclude, require_all)
           VALUES
               %s
           ON DUPLICATE KEY UPDATE
-              label_id = VALUES(label_id),
               exclude = VALUES(exclude),
 			  require_all = VALUES(require_all)
 	`
 
 	selectStmt := `
-		SELECT %s_profile_uuid as profile_uuid, COALESCE(label_id, 0) as label_id, label_name, exclude, require_all FROM mdm_configuration_profile_labels
-		WHERE (%s_profile_uuid, label_name) IN (%s)
+		SELECT %s_profile_uuid as profile_uuid, label_id, exclude, require_all FROM mdm_configuration_profile_labels
+		WHERE (%s_profile_uuid, label_id) IN (%s)
 	`
 
 	if len(profileLabels) == 0 {
@@ -2076,15 +2108,15 @@ func batchSetProfileLabelAssociationsDB(
 
 	labelsToInsert := make(map[string]*fleet.ConfigurationProfileLabel, len(profileLabels))
 	for i, pl := range profileLabels {
-		labelsToInsert[fmt.Sprintf("%s\n%s", pl.ProfileUUID, pl.LabelName)] = &profileLabels[i]
+		labelsToInsert[fmt.Sprintf("%s\n%d", pl.ProfileUUID, pl.LabelID)] = &profileLabels[i]
 		if i > 0 {
 			insertBuilder.WriteString(",")
 			selectOrDeleteBuilder.WriteString(",")
 		}
-		insertBuilder.WriteString("(?, ?, ?, ?, ?)")
+		insertBuilder.WriteString("(?, ?, ?, ?)")
 		selectOrDeleteBuilder.WriteString("(?, ?)")
-		selectParams = append(selectParams, pl.ProfileUUID, pl.LabelName)
-		insertParams = append(insertParams, pl.ProfileUUID, pl.LabelID, pl.LabelName, pl.Exclude, pl.RequireAll)
+		selectParams = append(selectParams, pl.ProfileUUID, pl.LabelID)
+		insertParams = append(insertParams, pl.ProfileUUID, pl.LabelID, pl.Exclude, pl.RequireAll)
 		deleteParams = append(deleteParams, pl.ProfileUUID, pl.LabelID)
 
 		setProfileUUIDs[pl.ProfileUUID] = struct{}{}
@@ -2101,9 +2133,8 @@ func batchSetProfileLabelAssociationsDB(
 	updateNeeded := false
 	if len(existingProfileLabels) == len(labelsToInsert) {
 		for _, existing := range existingProfileLabels {
-			toInsert, ok := labelsToInsert[fmt.Sprintf("%s\n%s", existing.ProfileUUID, existing.LabelName)]
-			// The fleet.ConfigurationProfileLabel struct has no pointers, so we can use standard cmp.Equal
-			if !ok || !cmp.Equal(existing, *toInsert) {
+			toInsert, ok := labelsToInsert[fmt.Sprintf("%s\n%d", existing.ProfileUUID, existing.LabelID)]
+			if !ok || existing.Exclude != toInsert.Exclude || existing.RequireAll != toInsert.RequireAll {
 				updateNeeded = true
 				break
 			}
@@ -2543,8 +2574,10 @@ func (ds *Datastore) AreHostsConnectedToFleetMDM(ctx context.Context, hosts []*f
 	    JOIN hosts h ON h.uuid = mwe.host_uuid
 	    JOIN host_mdm hm ON hm.host_id = h.id
 	  WHERE mwe.host_uuid IN (?)
+	    AND mwe.host_uuid != ''
 	    AND mwe.device_state = '` + microsoft_mdm.MDMDeviceStateEnrolled + `'
 	    AND hm.enrolled = 1
+	    AND ` + hostIsWindowsMDMOwner + `
 	`
 	if err := setConnectedUUIDs(winStmt, winUUIDs, res); err != nil {
 		return nil, err
@@ -2889,7 +2922,7 @@ WHERE
 	mwe.device_state = :device_state_enrolled AND
 	h.platform = 'windows' AND
 	hmdm.is_server = 0 AND
-	hmdm.enrolled = 1 AND
+	hmdm.enrolled = 1 AND ` + hostIsWindowsMDMOwner + ` AND
 	hmwp.profile_uuid = :profile_uuid
 GROUP BY
 	final_status`
@@ -3346,6 +3379,18 @@ func reconcileHostEmailsFromMdmIdpAccountsDB(ctx context.Context, tx sqlx.ExtCon
 		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "delete host_emails")
 		}
+	}
+	// The rows above come from this transaction's snapshot. A device report committed since then left an Entra join row
+	// they don't include, so delete by source too, a current read, or that row and its link would survive next to the
+	// authenticated mapping, which stops the Entra ingest from ever cleaning them up.
+	entraDelRes, err := tx.ExecContext(ctx, `DELETE FROM host_emails WHERE host_id = ? AND source = ?`, hostID, fleet.DeviceMappingEntraJoin)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "delete entra join host_emails")
+	}
+	if n, err := entraDelRes.RowsAffected(); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "delete entra join host_emails rows affected")
+	} else if n > 0 {
+		removingEntraJoin = true
 	}
 	if removingEntraJoin {
 		// Drop the SCIM link that came with the device-reported mapping so the

@@ -22,7 +22,7 @@ func (c *Client) Up(db *sql.DB, dir string) error {
 	}
 
 	for _, m := range pending {
-		if err := c.runMigration(db, m, migrateUp); err != nil {
+		if err := c.runMigration(db, m); err != nil {
 			return err
 		}
 	}
@@ -45,7 +45,7 @@ func (c *Client) UpByOne(db *sql.DB, dir string) error {
 		return ErrNoNextVersion
 	}
 
-	return c.runMigration(db, pending[0], migrateUp)
+	return c.runMigration(db, pending[0])
 }
 
 // pendingMigrations returns the migrations Up would apply, in ascending

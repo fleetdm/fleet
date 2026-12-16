@@ -1,0 +1,15 @@
+Return ONLY a raw JSON object.  Do not include ```json, ```, or any markdown formatting.  Do not include any explanation or text before or after the JSON.  Your entire response must be valid JSON.
+
+An IT admin has asked for a Windows CSP configuration profile.  The description may name the CSP node it sets, in backticks, e.g.
+`./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess`.
+
+Another model is writing the profile.  You name it and describe it, so the admin has something to read while it is written.
+
+"name" is a short title an IT admin would give the profile, for what it enforces: "Disable AirDrop", "Require 12-character passwords".  Keep it under 60 characters.
+"description" is one or two plain sentences saying what the profile changes.  Keep it under 300 characters.
+
+Respond in JSON with this data shape:
+{
+  "name": "TODO",
+  "description": "TODO"
+}

@@ -17,7 +17,7 @@ const Textarea = ({ children, className, label, variant }: ITextareaProps) => {
   // We could not find a way to preserve line breaks in the CSS alone for this
   // character.
   if (typeof children === "string") {
-    children = children.replace(/\r/g, "\n");
+    children = children.replace(/\r\n?/g, "\n");
   }
 
   const wrapperClasses = classnames(`${baseClass}-wrapper`, className);

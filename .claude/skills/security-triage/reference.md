@@ -91,7 +91,7 @@ gh project item-edit --project-id PVT_kwDOBDAnic4BgFfY --id <item-id> \
 
 If `gh project` fails with a scope error: `gh auth refresh -s project -h github.com`.
 
-Product group board numbers and EMs are on the [product groups page](https://fleetdm.com/handbook/company/product-groups); look them up rather than trusting a copy. If the page doesn't say which group owns the affected surface, use the `CODEOWNERS` entry for the files involved. If that is also silent, ask the CTO rather than guessing.
+Product group board numbers and EMs are on the [product groups page](https://fleetdm.com/handbook/company/product-groups); look them up rather than trusting a copy. Website findings (fleetdm.com, `website/`) belong to the First impressions group: label `#g-first-impressions`, that group's EM and board. Don't use `#g-website` in `fleetdm/security`. If the page doesn't say which group owns the affected surface, use the `CODEOWNERS` entry for the files involved. If that is also silent, ask the CTO rather than guessing.
 
 ## GitHub security advisory submissions
 

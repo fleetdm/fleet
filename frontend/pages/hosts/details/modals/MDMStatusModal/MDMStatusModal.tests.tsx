@@ -759,17 +759,21 @@ describe("MDMStatusModal - MDM check-in", () => {
     expect(screen.getByText("Never")).toBeInTheDocument();
   });
 
-  it("does not render the check-in button for a non-Apple host", async () => {
-    renderModal(renderAsAdmin, { platform: "windows" });
+  it.each(["windows", "android"] as const)(
+    "does not render the last MDM check-in row for a %s host",
+    async (platform) => {
+      renderModal(renderAsAdmin, { platform, lastMDMCheckIn: null });
 
-    // "MDM status" is also the modal title, so settle on the status row's
-    // value instead to know the list rendered.
-    expect(await screen.findByText(/On \(manual\)/i)).toBeInTheDocument();
-    expect(screen.queryByText("Last MDM check-in")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /check in now/i })
-    ).not.toBeInTheDocument();
-  });
+      // "MDM status" is also the modal title, so settle on the status row's
+      // value instead to know the list rendered.
+      expect(await screen.findByText(/On \(manual\)/i)).toBeInTheDocument();
+      expect(screen.queryByText("Last MDM check-in")).not.toBeInTheDocument();
+      expect(screen.queryByText("Never")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /check in now/i })
+      ).not.toBeInTheDocument();
+    }
+  );
 
   it("pings the host and refreshes host details when 'Check in now' is clicked", async () => {
     (hostAPI.apnsPing as jest.Mock).mockResolvedValue({});

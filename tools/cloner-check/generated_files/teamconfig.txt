@@ -109,6 +109,7 @@ github.com/fleetdm/fleet/v4/server/fleet/Features	AdditionalQueries	*jsontext.Va
 github.com/fleetdm/fleet/v4/server/fleet/Features	HistoricalData	fleet.HistoricalDataSettings
 github.com/fleetdm/fleet/v4/server/fleet/HistoricalDataSettings	Uptime	bool
 github.com/fleetdm/fleet/v4/server/fleet/HistoricalDataSettings	Vulnerabilities	bool
+github.com/fleetdm/fleet/v4/server/fleet/Features	_	struct {}
 github.com/fleetdm/fleet/v4/server/fleet/Features	VulnerabilityExposureHistoricalReporting	*fleet.VulnExposureFilterSettings
 github.com/fleetdm/fleet/v4/server/fleet/VulnExposureFilterSettings	SoftwareFilters	*[]string
 github.com/fleetdm/fleet/v4/server/fleet/VulnExposureFilterSettings	CVSSMin	*float64
@@ -195,3 +196,11 @@ github.com/fleetdm/fleet/v4/server/fleet/TeamSpecAppStoreAppVersion	Configuratio
 github.com/fleetdm/fleet/v4/server/fleet/TeamSpecAppStoreAppVersion	AutoUpdateEnabled	*bool
 github.com/fleetdm/fleet/v4/server/fleet/TeamSpecAppStoreAppVersion	AutoUpdateStartTime	*string
 github.com/fleetdm/fleet/v4/server/fleet/TeamSpecAppStoreAppVersion	AutoUpdateEndTime	*string
+github.com/fleetdm/fleet/v4/server/fleet/TeamSpecAppStoreAppVersion	InstallScript	fleet.TeamSpecSoftwareAsset
+github.com/fleetdm/fleet/v4/server/fleet/TeamSpecAppStoreAppVersion	UninstallScript	fleet.TeamSpecSoftwareAsset
+github.com/fleetdm/fleet/v4/server/fleet/TeamSpecAppStoreAppVersion	PreInstallQuery	fleet.TeamSpecSoftwareAsset
+github.com/fleetdm/fleet/v4/server/fleet/TeamSpecAppStoreAppVersion	PostInstallScript	fleet.TeamSpecSoftwareAsset
+github.com/fleetdm/fleet/v4/server/fleet/TeamSpecAppStoreApp	InstallScript	fleet.TeamSpecSoftwareAsset
+github.com/fleetdm/fleet/v4/server/fleet/TeamSpecAppStoreApp	UninstallScript	fleet.TeamSpecSoftwareAsset
+github.com/fleetdm/fleet/v4/server/fleet/TeamSpecAppStoreApp	PreInstallQuery	fleet.TeamSpecSoftwareAsset
+github.com/fleetdm/fleet/v4/server/fleet/TeamSpecAppStoreApp	PostInstallScript	fleet.TeamSpecSoftwareAsset

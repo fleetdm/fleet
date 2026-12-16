@@ -1,0 +1,11 @@
+{
+  "name": "Level Screen Recorder",
+  "slug": "level-screen-recorder/windows",
+  "package_identifier": "LevelAI.LevelScreenRecorder",
+  "unique_identifier": "Level Screen Recorder (Machine - MSI)",
+  "program_publisher": "levelAI",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Productivity"]
+}

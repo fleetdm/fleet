@@ -121,12 +121,14 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               windowsH.UUID,
+		LinkedHostID:           &windowsH.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 	require.NoError(t, err)
 	windowsEnrollment.ID = mdmWindowsEnrollmentIDByHardwareID(ctx, t, ds, windowsEnrollment.MDMHardwareID)
 	_, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(
 		ctx,
+		windowsH.ID,
 		windowsEnrollment.HostUUID,
 		windowsEnrollment.MDMDeviceID,
 	)
@@ -167,7 +169,7 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		RawCommand:   []byte("<Exec></Exec>"),
 		TargetLocURI: "./test/uri",
 	}
-	err = ds.MDMWindowsInsertCommandForHosts(ctx, []string{windowsEnrollment.MDMDeviceID}, winCmd)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, winCmd, windowsEnrollment)
 	require.NoError(t, err)
 
 	// we get one result
@@ -197,8 +199,12 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		ctx,
 		fleet.TeamFilter{User: test.UserAdmin},
 		&fleet.MDMCommandListOptions{
-			ListOptions: fleet.ListOptions{OrderKey: "hostname", PerPage: 100},
-			Filters:     fleet.MDMCommandFilters{HostIdentifier: "test-host"},
+			// Both hosts are named "test-host"; break the tie so the order is defined.
+			OrderKey:                    "hostname",
+			PerPage:                     100,
+			TestSecondaryOrderKey:       "request_type",
+			TestSecondaryOrderDirection: fleet.OrderDescending,
+			Filters:                     fleet.MDMCommandFilters{HostIdentifier: "test-host"},
 		},
 	)
 	require.NoError(t, err)
@@ -238,8 +244,12 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		ctx,
 		fleet.TeamFilter{User: test.UserAdmin},
 		&fleet.MDMCommandListOptions{
-			ListOptions: fleet.ListOptions{OrderKey: "hostname", PerPage: 100},
-			Filters:     fleet.MDMCommandFilters{HostIdentifier: "test-host"},
+			// Both hosts are named "test-host"; break the tie so the order is defined.
+			OrderKey:                    "hostname",
+			PerPage:                     100,
+			TestSecondaryOrderKey:       "request_type",
+			TestSecondaryOrderDirection: fleet.OrderDescending,
+			Filters:                     fleet.MDMCommandFilters{HostIdentifier: "test-host"},
 		},
 	)
 	require.NoError(t, err)
@@ -263,9 +273,9 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		RawCommand:   []byte("<Exec></Exec>"),
 		TargetLocURI: "./test/uri3",
 	}
-	err = ds.MDMWindowsInsertCommandForHosts(ctx, []string{windowsEnrollment.MDMDeviceID}, winCmd2)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, winCmd2, windowsEnrollment)
 	require.NoError(t, err)
-	err = ds.MDMWindowsInsertCommandForHosts(ctx, []string{windowsEnrollment.MDMDeviceID}, winCmd3)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, winCmd3, windowsEnrollment)
 	require.NoError(t, err)
 
 	// add more macos commands
@@ -1278,10 +1288,12 @@ func testBatchSetMDMProfilesSoftwareUpdateTracking(t *testing.T, ds *Datastore) 
 func simulateBrokenLabel(t *testing.T, ds *Datastore, ctx context.Context, labelName string) {
 	t.Helper()
 	ExecAdhocSQL(t, ds, func(tx sqlx.ExtContext) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE mdm_configuration_profile_labels SET label_id = NULL WHERE label_name = ?`, labelName); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE mdm_configuration_profile_labels mcpl JOIN labels l ON l.id = mcpl.label_id
+			SET mcpl.label_id = NULL WHERE l.name = ?`, labelName); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE mdm_declaration_labels SET label_id = NULL WHERE label_name = ?`, labelName)
+		_, err := tx.ExecContext(ctx, `UPDATE mdm_declaration_labels mdl JOIN labels l ON l.id = mdl.label_id
+			SET mdl.label_id = NULL WHERE l.name = ?`, labelName)
 		return err
 	})
 }
@@ -1297,7 +1309,7 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// both profile tables are empty
-	profs, meta, err := ds.ListMDMConfigProfiles(ctx, nil, opts)
+	profs, meta, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 0)
 	require.Equal(t, *meta, fleet.PaginationMetadata{})
@@ -1311,12 +1323,12 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 	}
 
 	// still returns no result
-	profs, meta, err = ds.ListMDMConfigProfiles(ctx, nil, opts)
+	profs, meta, err = ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 0)
 	require.Equal(t, *meta, fleet.PaginationMetadata{})
 
-	profs, meta, err = ds.ListMDMConfigProfiles(ctx, &team.ID, opts)
+	profs, meta, err = ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 0)
 	require.Equal(t, *meta, fleet.PaginationMetadata{})
@@ -1338,12 +1350,12 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 	}
 
 	// still returns no result
-	profs, meta, err = ds.ListMDMConfigProfiles(ctx, nil, opts)
+	profs, meta, err = ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 0)
 	require.Equal(t, *meta, fleet.PaginationMetadata{})
 
-	profs, meta, err = ds.ListMDMConfigProfiles(ctx, &team.ID, opts)
+	profs, meta, err = ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 0)
 	require.Equal(t, *meta, fleet.PaginationMetadata{})
@@ -1359,14 +1371,14 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// get global profiles returns the mac one
-	profs, meta, err = ds.ListMDMConfigProfiles(ctx, nil, opts)
+	profs, meta, err = ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 1)
 	require.Equal(t, profA.Name, profs[0].Name)
 	require.Equal(t, *meta, fleet.PaginationMetadata{})
 
 	// get team profiles returns the Windows one
-	profs, meta, err = ds.ListMDMConfigProfiles(ctx, &team.ID, opts)
+	profs, meta, err = ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 1)
 	require.Equal(t, profB.Name, profs[0].Name)
@@ -1476,10 +1488,10 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 		},
 		"D": {
 			{LabelName: labels[2].Name, LabelID: labels[2].ID, RequireAll: true},
-			{LabelName: labels[3].Name, LabelID: 0, Broken: true, RequireAll: true},
+			{LabelID: 0, Broken: true, RequireAll: true},
 		},
 		"E": {
-			{LabelName: labels[4].Name, LabelID: 0, Broken: true, RequireAll: true},
+			{LabelID: 0, Broken: true, RequireAll: true},
 			{LabelName: labels[5].Name, LabelID: labels[5].ID, RequireAll: true},
 		},
 		"F": {
@@ -1487,7 +1499,7 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 			{LabelName: labels[7].Name, LabelID: labels[7].ID, RequireAll: true},
 		},
 		"G": {
-			{LabelName: labels[8].Name, Broken: true, RequireAll: true},
+			{Broken: true, RequireAll: true},
 			{LabelName: labels[9].Name, LabelID: labels[9].ID, RequireAll: true},
 		},
 		"H": {
@@ -1691,7 +1703,7 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 	}
 	for _, c := range cases {
 		t.Run(c.desc, func(t *testing.T) {
-			profs, meta, err := ds.ListMDMConfigProfiles(ctx, c.tmID, c.opts)
+			profs, meta, err := ds.ListMDMConfigProfiles(ctx, c.tmID, fleet.MDMConfigProfileLabelFilter{}, c.opts)
 			require.NoError(t, err)
 			require.Len(t, profs, len(c.wantNames))
 
@@ -1720,8 +1732,62 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 		})
 	}
 
+	t.Run("filters by query and labels", func(t *testing.T) {
+		excludeLbl, err := ds.NewLabel(ctx, &fleet.Label{Name: "exclude-filter", Query: "select 1"})
+		require.NoError(t, err)
+		// A global DDM declaration that includes label 9 (shared with Android
+		// profile G) and excludes excludeLbl.
+		_, err = ds.NewMDMAppleDeclaration(ctx, declForTest("Z", "Z", "Z", labels[9], excludeLbl), nil)
+		require.NoError(t, err)
+		// A global Apple profile that excludes label 0, which C includes.
+		acp := *generateAppleCP("Y", "Y", 0)
+		acp.LabelsExcludeAny = []fleet.ConfigurationProfileLabel{{LabelName: labels[0].Name, LabelID: labels[0].ID}}
+		_, err = ds.NewMDMAppleConfigProfile(ctx, acp, nil)
+		require.NoError(t, err)
+
+		type labelFilter = fleet.MDMConfigProfileLabelFilter
+		filterCases := []struct {
+			desc      string
+			tmID      *uint
+			filter    labelFilter
+			opts      fleet.ListOptions
+			wantNames []string
+			wantMeta  fleet.PaginationMetadata
+		}{
+			{"query matches name", nil, labelFilter{}, fleet.ListOptions{MatchQuery: "c"}, []string{"C"}, fleet.PaginationMetadata{}},
+			{"query no match", nil, labelFilter{}, fleet.ListOptions{MatchQuery: "nope"}, []string{}, fleet.PaginationMetadata{}},
+			{"query wrong fleet", &team.ID, labelFilter{}, fleet.ListOptions{MatchQuery: "C"}, []string{}, fleet.PaginationMetadata{}},
+			{"include apple label", nil, labelFilter{LabelIDs: []uint{labels[0].ID}}, fleet.ListOptions{}, []string{"C"}, fleet.PaginationMetadata{}},
+			{"include windows label", nil, labelFilter{LabelIDs: []uint{labels[5].ID}}, fleet.ListOptions{}, []string{"E"}, fleet.PaginationMetadata{}},
+			{"include any of several labels", nil, labelFilter{LabelIDs: []uint{labels[0].ID, labels[5].ID}}, fleet.ListOptions{}, []string{"C", "E"}, fleet.PaginationMetadata{}},
+			{"include android and declaration label", nil, labelFilter{LabelIDs: []uint{labels[9].ID}}, fleet.ListOptions{}, []string{"G", "Z"}, fleet.PaginationMetadata{}},
+			{"include doesn't match excluded label", nil, labelFilter{LabelIDs: []uint{excludeLbl.ID}}, fleet.ListOptions{}, []string{}, fleet.PaginationMetadata{}},
+			{"exclude apple label", nil, labelFilter{ExcludeLabelIDs: []uint{labels[0].ID}}, fleet.ListOptions{}, []string{"Y"}, fleet.PaginationMetadata{}},
+			{"exclude declaration label", nil, labelFilter{ExcludeLabelIDs: []uint{excludeLbl.ID}}, fleet.ListOptions{}, []string{"Z"}, fleet.PaginationMetadata{}},
+			{"include and exclude", nil, labelFilter{LabelIDs: []uint{labels[9].ID}, ExcludeLabelIDs: []uint{excludeLbl.ID}}, fleet.ListOptions{}, []string{"Z"}, fleet.PaginationMetadata{}},
+			{"include wrong fleet", &team.ID, labelFilter{LabelIDs: []uint{labels[0].ID}}, fleet.ListOptions{}, []string{}, fleet.PaginationMetadata{}},
+			{"include and query", &team.ID, labelFilter{LabelIDs: []uint{labels[6].ID}}, fleet.ListOptions{MatchQuery: "F"}, []string{"F"}, fleet.PaginationMetadata{}},
+			{"include and non-matching query", &team.ID, labelFilter{LabelIDs: []uint{labels[6].ID}}, fleet.ListOptions{MatchQuery: "R"}, []string{}, fleet.PaginationMetadata{}},
+			{"include paginated", nil, labelFilter{LabelIDs: []uint{labels[9].ID}}, fleet.ListOptions{PerPage: 1}, []string{"G"}, fleet.PaginationMetadata{HasNextResults: true}},
+		}
+		for _, c := range filterCases {
+			t.Run(c.desc, func(t *testing.T) {
+				c.opts.OrderKey = "name"
+				c.opts.IncludeMetadata = true
+				profs, meta, err := ds.ListMDMConfigProfiles(ctx, c.tmID, c.filter, c.opts)
+				require.NoError(t, err)
+				got := make([]string, 0, len(profs))
+				for _, p := range profs {
+					got = append(got, p.Name)
+				}
+				require.Equal(t, c.wantNames, got)
+				require.Equal(t, c.wantMeta, *meta)
+			})
+		}
+	})
+
 	t.Run("rejects_unknown_order_key", func(t *testing.T) {
-		_, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.ListOptions{OrderKey: "h.node_key"})
+		_, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{OrderKey: "h.node_key"})
 		require.Error(t, err)
 	})
 }
@@ -1796,7 +1862,7 @@ func testMDMConfigProfilesDescription(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, "apple desc", byIdent.Description)
 
-	listed, _, err := ds.ListMDMConfigProfiles(ctx, nil, opts)
+	listed, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, listed, 4)
 	descByName := make(map[string]string, len(listed))
@@ -1957,7 +2023,7 @@ func testMDMConfigProfilesDescription(t *testing.T, ds *Datastore) {
 		[]*fleet.MDMAppleDeclaration{bDecl}, []*fleet.MDMAndroidConfigProfile{bAndroid}, nil)
 	require.NoError(t, err)
 
-	listed, _, err = ds.ListMDMConfigProfiles(ctx, nil, opts)
+	listed, _, err = ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, listed, 4)
 	descByName = make(map[string]string, len(listed))
@@ -1981,7 +2047,7 @@ func testMDMConfigProfilesDescription(t *testing.T, ds *Datastore) {
 		[]*fleet.MDMAppleDeclaration{bDecl}, []*fleet.MDMAndroidConfigProfile{bAndroid}, nil)
 	require.NoError(t, err)
 
-	listed, _, err = ds.ListMDMConfigProfiles(ctx, nil, opts)
+	listed, _, err = ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, listed, 4)
 	for _, p := range listed {
@@ -2172,7 +2238,7 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 		assert.False(t, updates.WindowsConfigProfile)
 		assert.False(t, updates.AppleDeclaration)
 
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 2)
 
@@ -2242,16 +2308,15 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			t, ds, func(db sqlx.ExtContext) error {
 				_, err := db.ExecContext(
 					context.Background(),
-					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
+					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
 					uid,
-					label.Name,
 					label.ID,
 				)
 				return err
 			},
 		)
 
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 3)
 
@@ -2324,9 +2389,8 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			t, ds, func(db sqlx.ExtContext) error {
 				_, err := db.ExecContext(
 					context.Background(),
-					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
+					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
 					uid,
-					testLabel2.Name,
 					testLabel2.ID,
 				)
 				return err
@@ -2338,16 +2402,15 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			t, ds, func(db sqlx.ExtContext) error {
 				_, err := db.ExecContext(
 					context.Background(),
-					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
+					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
 					uid,
-					testLabel3.Name,
 					testLabel3.ID,
 				)
 				return err
 			},
 		)
 
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 3)
 
@@ -2417,16 +2480,15 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			t, ds, func(db sqlx.ExtContext) error {
 				_, err := db.ExecContext(
 					context.Background(),
-					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
+					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
 					uid,
-					testLabel4.Name,
 					testLabel4.ID,
 				)
 				return err
 			},
 		)
 
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 3)
 
@@ -2474,7 +2536,7 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 		assert.False(t, updates.WindowsConfigProfile)
 		assert.False(t, updates.AppleDeclaration)
 
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 3)
 
@@ -2648,7 +2710,7 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			},
 		)
 
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 15)
 
@@ -2928,7 +2990,7 @@ func testBatchSetProfileLabelAssociations(t *testing.T, ds *Datastore) {
 			}
 
 			query := fmt.Sprintf(
-				"SELECT %s_profile_uuid as profile_uuid, label_id, label_name, exclude FROM mdm_configuration_profile_labels WHERE %s_profile_uuid = ?",
+				"SELECT mcpl.%s_profile_uuid as profile_uuid, mcpl.label_id, l.name as label_name, mcpl.exclude FROM mdm_configuration_profile_labels mcpl JOIN labels l ON l.id = mcpl.label_id WHERE mcpl.%s_profile_uuid = ?",
 				p,
 				p,
 			)
@@ -3115,8 +3177,8 @@ func testBatchSetProfileLabelAssociations(t *testing.T, ds *Datastore) {
 			}
 			ExecAdhocSQL(t, ds, func(tx sqlx.ExtContext) error {
 				_, err := tx.ExecContext(ctx,
-					fmt.Sprintf(`UPDATE mdm_configuration_profile_labels SET label_id = NULL WHERE %s_profile_uuid = ? AND label_name = ?`, p),
-					uuid, startingLabel.Name)
+					fmt.Sprintf(`UPDATE mdm_configuration_profile_labels SET label_id = NULL WHERE %s_profile_uuid = ? AND label_id = ?`, p),
+					uuid, startingLabel.ID)
 				return err
 			})
 
@@ -4068,6 +4130,7 @@ func testMDMProfilesSummaryAndHostFilters(t *testing.T, ds *Datastore) {
 				MDMEnrollClientVersion: "10.0.19045.2965",
 				MDMNotInOOBE:           false,
 				HostUUID:               h.UUID,
+				LinkedHostID:           &h.ID,
 			}
 			err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 			require.NoError(t, err)
@@ -4330,6 +4393,7 @@ func testAreHostsConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               connectedWin.UUID,
+		LinkedHostID:           &connectedWin.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 	require.NoError(t, err)
@@ -4356,6 +4420,7 @@ func testAreHostsConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               disconnectedWithoutCheckoutWin.UUID,
+		LinkedHostID:           &disconnectedWithoutCheckoutWin.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollmentDisconnectedWithoutCheckout)
 	require.NoError(t, err)
@@ -4555,6 +4620,7 @@ func testIsHostConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               windowsH.UUID,
+		LinkedHostID:           &windowsH.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 	require.NoError(t, err)
@@ -4630,7 +4696,7 @@ func testBulkSetPendingMDMHostProfilesExcludeAny(t *testing.T, ds *Datastore) {
 	getProfs := func(teamID *uint) []*fleet.MDMConfigProfilePayload {
 		// TODO(roberto): the docs says that you can pass a comma separated
 		// list of columns to OrderKey, but that doesn't seem to work
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, teamID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, teamID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		sort.Slice(profs, func(i, j int) bool {
 			l, r := profs[i], profs[j]
@@ -5168,12 +5234,12 @@ func testGetMDMConfigProfileStatus(t *testing.T, ds *Datastore) {
 
 	// collect the profiles in a lookup table by name
 	profNameToProf := make(map[string]*fleet.MDMConfigProfilePayload)
-	profs, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.ListOptions{})
+	profs, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	for _, prof := range profs {
 		profNameToProf[prof.Name] = prof
 	}
-	profs, _, err = ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+	profs, _, err = ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	for _, prof := range profs {
 		profNameToProf[prof.Name] = prof
@@ -5447,7 +5513,7 @@ func testDeleteMDMProfilesCancelsInstalls(t *testing.T, ds *Datastore) {
 
 	// collect the profiles in a lookup table by name
 	profNameToProf := make(map[string]*fleet.MDMConfigProfilePayload)
-	profs, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.ListOptions{})
+	profs, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	for _, prof := range profs {
 		profNameToProf[prof.Name] = prof
@@ -5701,7 +5767,7 @@ func testDeleteTeamCancelsWindowsProfileInstalls(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Collect profile UUIDs.
-	profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+	profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, profs, 2)
 	profUUIDs := make([]string, len(profs))
@@ -5749,7 +5815,7 @@ func testDeleteTeamCancelsWindowsProfileInstalls(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Config profiles should be gone.
-	teamProfs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+	teamProfs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, teamProfs, 0)
 
