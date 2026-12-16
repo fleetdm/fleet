@@ -9,14 +9,13 @@ import (
 	"github.com/docker/go-units"
 )
 
-// MaxFileSize caps how much of a source file is read. Files are often
-// writable by unprivileged users, and parsing happens in root orbit.
+// MaxFileSize caps how much of a source file is read.
 const MaxFileSize = 10 * units.MiB
 
 // ReadFileLimited reads path, failing if it isn't a regular file or holds more
-// than max bytes. Both checks use the opened file, not the path, which an
-// attacker could swap between a check and the read. O_NONBLOCK keeps a FIFO
-// from blocking the open until a writer appears.
+// than max bytes. Both checks use the opened file, so the file checked is the
+// file read. O_NONBLOCK keeps a FIFO from blocking the open until a writer
+// appears.
 func ReadFileLimited(path string, maxSize int64) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -50,6 +49,9 @@ const MaxFlattenDepth = 128
 // one path. Each layer keeps a copy of the layers inside it, so memory grows
 // quadratically with the chain length.
 const MaxNestedPlists = 4
+
+// MaxFlattenRows caps the rows one Flatten call produces.
+const MaxFlattenRows = 1_000_000
 
 // MaxJSONNodes and MaxINILines bound what a decoder builds in memory before
 // flattening: 10 MiB of tiny elements would otherwise decode to millions of

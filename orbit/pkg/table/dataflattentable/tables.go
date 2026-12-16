@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/docker/go-units"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/dataflatten"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/tablehelpers"
 	"github.com/osquery/osquery-go"
@@ -41,9 +42,9 @@ type Table struct {
 	maxOutputBytes int // 0 means defaultMaxOutputBytes
 }
 
-// defaultMaxOutputBytes caps the result rows of one query, counted as value
-// bytes. A path glob can match many files.
-const defaultMaxOutputBytes = 100 << 20
+// defaultMaxOutputBytes caps the estimated heap of one query's result rows. A
+// path glob can match many files.
+const defaultMaxOutputBytes = 100 * units.MiB
 
 // AllTablePlugins is a helper to return all the expected flattening tables.
 func AllTablePlugins(logger zerolog.Logger) []osquery.OsqueryPlugin {
@@ -99,7 +100,6 @@ func (t *Table) generate(ctx context.Context, queryContext table.QueryContext) (
 		return results, fmt.Errorf("The %s table requires that you specify a single constraint for path", t.tableName)
 	}
 
-paths:
 	for _, requestedPath := range requestedPaths {
 
 		// We take globs in via the sql %, but glob needs *. So convert.
@@ -118,9 +118,9 @@ paths:
 
 				rowData := map[string]string{"path": filePath}
 				size := outputSize(rows, dataQuery, rowData)
+				// Fail rather than return a partial result a policy could misread.
 				if outputBytes+size > maxOutputBytes {
-					t.logger.Warn().Str("path", filePath).Int("limit_bytes", maxOutputBytes).Msg("output limit reached, skipping remaining files")
-					break paths
+					return nil, fmt.Errorf("output exceeds maximum of %d bytes at %s", maxOutputBytes, filePath)
 				}
 				outputBytes += size
 				results = append(results, ToMap(rows, dataQuery, rowData)...)

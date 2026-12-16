@@ -22,7 +22,7 @@ func TestOutputSizeMatchesToMap(t *testing.T) {
 	}
 	rowData := map[string]string{"path": "/some/file", "extra": "e"}
 
-	want := 0
+	want := len(rows) * rowOverheadBytes
 	for _, r := range ToMap(rows, "a/*", rowData) {
 		for _, v := range r {
 			want += len(v)
@@ -42,15 +42,18 @@ func TestGenerateOutputLimit(t *testing.T) {
 		map[string]string{"path": filepath.Join(dir, "1.json")})
 
 	tbl := Table{logger: zerolog.Nop(), flattenFileFunc: dataflatten.JsonFile, maxOutputBytes: 2*perFile + 1}
+	_, err := tbl.generate(t.Context(), qc)
+	require.ErrorContains(t, err, "output exceeds maximum")
+
+	tbl.maxOutputBytes = 3 * perFile
 	rows, err := tbl.generate(t.Context(), qc)
 	require.NoError(t, err)
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 3)
 
 	// ~100 KB of input that flattens to ~200 MB of output.
 	amplifying := `{"` + strings.Repeat("k", 100_000) + `":[` + strings.Repeat("1,", 999) + `1]}`
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.json"), []byte(amplifying), 0o600))
 	tbl.maxOutputBytes = 0
-	rows, err = tbl.generate(t.Context(), qc)
-	require.NoError(t, err)
-	require.Empty(t, rows)
+	_, err = tbl.generate(t.Context(), qc)
+	require.ErrorContains(t, err, "output exceeds maximum")
 }

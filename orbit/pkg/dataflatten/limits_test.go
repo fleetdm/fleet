@@ -1,6 +1,8 @@
 package dataflatten
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/xml"
 	"os"
 	"path/filepath"
@@ -162,4 +164,37 @@ func TestINILineLimit(t *testing.T) {
 
 	_, err = Ini([]byte(lines(MaxINILines + 1)))
 	require.ErrorContains(t, err, "ini exceeds maximum of")
+}
+
+// sharedArrayPlist is a binary plist whose root array holds n references to
+// one object.
+func sharedArrayPlist(object []byte, n int) []byte {
+	var b bytes.Buffer
+	b.WriteString("bplist00")
+	b.Write(object)
+	arr := b.Len()
+	b.Write([]byte{0xaf, 0x11, byte(n >> 8), byte(n)}) //nolint:gosec // test sizes are small
+	b.Write(bytes.Repeat([]byte{0, 0}, n))
+	table := b.Len()
+	_ = binary.Write(&b, binary.BigEndian, uint32(8))
+	_ = binary.Write(&b, binary.BigEndian, uint32(arr)) //nolint:gosec // test sizes are small
+	b.Write([]byte{0, 0, 0, 0, 0, 0, 4, 2})
+	_ = binary.Write(&b, binary.BigEndian, uint64(2))
+	_ = binary.Write(&b, binary.BigEndian, uint64(1))
+	_ = binary.Write(&b, binary.BigEndian, uint64(table)) //nolint:gosec // test sizes are small
+	return b.Bytes()
+}
+
+func TestFlattenRowLimit(t *testing.T) {
+	t.Parallel()
+	inner := sharedArrayPlist([]byte{0x09}, 1024)
+	data := append([]byte{0x4f, 0x11, byte(len(inner) >> 8), byte(len(inner))}, inner...) //nolint:gosec // test sizes are small
+	outer := sharedArrayPlist(data, 1024)
+
+	_, err := Plist(outer, WithNestedPlist())
+	require.ErrorContains(t, err, "exceeds maximum of 1000000 rows")
+
+	rows, err := Plist(sharedArrayPlist(data, 8), WithNestedPlist())
+	require.NoError(t, err)
+	require.Len(t, rows, 8*1024)
 }

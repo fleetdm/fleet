@@ -31,11 +31,15 @@ func ToMap(rows []dataflatten.Row, query string, rowData map[string]string) []ma
 	return results
 }
 
-// outputSize returns the value bytes ToMap would produce for rows, without
-// building them: every row repeats its full path, so a small input can flatten
-// to a huge output.
+// rowOverheadBytes is the measured heap of one ToMap row besides its strings:
+// the map and its entries.
+const rowOverheadBytes = 340
+
+// outputSize estimates the heap ToMap would use for rows, without building
+// them: every row repeats its full path, so a small input can flatten to a huge
+// output.
 func outputSize(rows []dataflatten.Row, query string, rowData map[string]string) int {
-	perRow := len(query)
+	perRow := rowOverheadBytes + len(query)
 	for _, v := range rowData {
 		perRow += len(v)
 	}

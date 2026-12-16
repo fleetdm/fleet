@@ -251,7 +251,7 @@ func (fl *Flattener) descend(path []string, data any, depth, level int) error {
 			logger.Debug().Msg("query not matched")
 			return nil
 		}
-		fl.rows = append(fl.rows, NewRow(path, ""))
+		return fl.addRow(path, "")
 	case string:
 		return fl.descendMaybePlist(path, []byte(v), depth, level)
 	case []byte:
@@ -281,7 +281,16 @@ func (fl *Flattener) handleStringLike(logger zerolog.Logger, path []string, v in
 		return nil
 	}
 
-	fl.rows = append(fl.rows, NewRow(path, stringValue))
+	return fl.addRow(path, stringValue)
+}
+
+// addRow fails once the rows would exceed MaxFlattenRows: nested plists
+// expanded side by side multiply rows beyond what any single limit bounds.
+func (fl *Flattener) addRow(path []string, value string) error {
+	if len(fl.rows) >= MaxFlattenRows {
+		return fmt.Errorf("flattening exceeds maximum of %d rows", MaxFlattenRows)
+	}
+	fl.rows = append(fl.rows, NewRow(path, value))
 	return nil
 }
 
