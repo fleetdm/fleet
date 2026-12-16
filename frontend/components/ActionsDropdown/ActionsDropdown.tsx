@@ -264,6 +264,33 @@ const ActionsDropdown = ({
     setMenuIsOpen((isOpen) => !isOpen);
   };
 
+  const handleTriggerKeyDown = (event: React.KeyboardEvent) => {
+    if (!menuIsOpen) return;
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      // A mouse-opened menu leaves focus on the button. Hand the first
+      // navigation key to react-select without waiting for another keypress.
+      event.preventDefault();
+      keyboardActivation.current = true;
+      selectRef.current?.focus();
+      selectRef.current?.focusOption(event.key === "ArrowDown" ? "down" : "up");
+    } else if (event.key === "Escape" || event.key === "Tab") {
+      restoreFocusOnClose.current = event.key === "Escape";
+      setMenuIsOpen(false);
+    }
+  };
+
+  const handleSelectKeyDown = (event: React.KeyboardEvent) => {
+    if (
+      (isPrimary || hasIconTrigger) &&
+      menuIsOpen &&
+      (event.key === "Enter" || event.key === " ")
+    ) {
+      // The input can receive focus from a mouse-opened menu as well.
+      keyboardActivation.current = true;
+    }
+  };
+
   // Same Control-replacement approach as the primary variant: the trigger is a
   // real Button so it gets Fleet's button styles — including the square
   // icon-only treatment for a lone Icon child — and focus handling for free.
@@ -272,6 +299,7 @@ const ActionsDropdown = ({
       type="button"
       variant="secondary"
       onClick={toggleMenu}
+      customOnKeyDown={handleTriggerKeyDown}
       className={`${baseClass}__icon-trigger`}
       disabled={disabled}
       ariaHasPopup="listbox"
@@ -288,6 +316,7 @@ const ActionsDropdown = ({
     <Button
       type="button"
       onClick={toggleMenu}
+      customOnKeyDown={handleTriggerKeyDown}
       className={`${baseClass}__button`}
       disabled={disabled}
       ariaHasPopup="listbox"
@@ -507,6 +536,7 @@ const ActionsDropdown = ({
         options={options}
         placeholder={isPrimary || hasIconTrigger ? "" : placeholder}
         onChange={handleChange}
+        onKeyDown={handleSelectKeyDown}
         isDisabled={disabled}
         isSearchable={isSearchable}
         tabIndex={isPrimary || hasIconTrigger ? -1 : undefined}
