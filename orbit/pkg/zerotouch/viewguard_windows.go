@@ -166,6 +166,10 @@ func (g *viewGuard) vetProcess(pid uint32) {
 		return
 	}
 	err = windows.TerminateProcess(h, 1)
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		// The handle has PROCESS_TERMINATE, so the process is already exiting (STATUS_PROCESS_IS_TERMINATING).
+		return
+	}
 	log.Error().Err(err).Uint32("pid", pid).Str("image", image).Msg("windows zero-touch: ended a program the sign-in view started")
 }
 
