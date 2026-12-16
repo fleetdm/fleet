@@ -510,6 +510,10 @@ func testOneTimeEnrollSecretRejectShared(t *testing.T, ds *Datastore) {
 		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &recreated.ID)
 		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(h, nil, rejectWindowsOsquery)...)
 		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &recreated.ID)
+
+		// A blank UUID is no UUID, so it doesn't match an unlinked enrollment.
+		insertWindowsEnrollment(t, ds, "hw-unlinked-"+h.UUID, "")
+		require.NoError(t, rejectSharedSecretForMDMLinkedWindowsUUID(ctx, ds.writer(ctx), "  ", fleet.EnrollmentPlaneOsquery))
 	})
 
 	t.Run("a Windows host back from an acknowledged wipe or reset enrolls with a shared secret", func(t *testing.T) {

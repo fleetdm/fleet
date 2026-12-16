@@ -603,7 +603,8 @@ func (ds *Datastore) windowsEnrollSecretBatchResendTargetsDB(
 func rejectSharedSecretForMDMLinkedWindowsUUID(
 	ctx context.Context, tx sqlx.ExtContext, hardwareUUID string, plane fleet.EnrollmentPlane,
 ) error {
-	if hardwareUUID == "" {
+	// MySQL ignores trailing spaces, so a blank UUID would match the empty UUID of every unlinked enrollment.
+	if strings.TrimSpace(hardwareUUID) == "" {
 		return nil
 	}
 	liveHost := ""
