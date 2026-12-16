@@ -7,7 +7,7 @@ This guide is for devices that don't join Microsoft Entra ID during setup. If yo
 ## Prerequisites
 
 - A Fleet server and the enroll secret for the fleet you want new devices to join. Find it on the **Hosts** page: select the fleet, then select **Add hosts**.
-- Fleet Premium 5.1.0 or later, with [Windows MDM turned on](https://fleetdm.com/guides/windows-mdm-setup), your IdP connected, and end user authentication turned on for the fleet. See [Step 1 of the Windows zero touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot#step-1-set-up-the-fleet-for-new-computers).
+- Fleet Premium 5.1.0 or later, with [Windows MDM turned on](https://fleetdm.com/guides/windows-mdm-setup) and your IdP connected. See the [Windows zero touch guide's prerequisites](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot#prerequisites).
 - [`fleetctl`](https://fleetdm.com/guides/fleetctl#installing-fleetctl) installed. Building an MSI on macOS or Linux also requires [Docker](https://docs.docker.com/get-docker).
 - A Windows 10 or 11 computer with [Windows Configuration Designer](https://www.microsoft.com/store/apps/9nblggh4tx22) installed from the Microsoft Store.
 - A USB drive.

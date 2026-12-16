@@ -64,6 +64,7 @@ If you use the [Windows zero-touch setup](https://fleetdm.com/guides/windows-zer
 
 - `/mdm/sso`, `/api/*/fleet/mdm/sso`, `/mdm/sso/callback`, `/api/*/fleet/mdm/sso/callback`, and `/assets/*`: Allows end users to authenticate with your IdP at the Windows sign-in screen.
 - `/api/fleet/orbit/*`: Allows fleetd to get its zero-touch setup instructions and report when setup is complete.
+- `/device/*` and `/api/*/fleet/device/*`: Allows the setup progress screen (the **My device** page) to load.
 
 ### iOS and iPadOS
 
