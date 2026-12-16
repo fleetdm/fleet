@@ -3180,3 +3180,33 @@ func TestCitrixWorkspaceLTSR(t *testing.T) {
 		})
 	}
 }
+
+func TestBoltDaemonDoesNotMatchBoltCMS(t *testing.T) {
+	const boltEntries = `
+  <cpe-item name="cpe:/a:boltcms:bolt:0.9.8">
+    <title xml:lang="en-US">Bolt CMS 0.9.8</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:boltcms:bolt:0.9.8:*:*:*:*:*:*:*"/>
+  </cpe-item>
+`
+	items, err := cpedict.Decode(strings.NewReader(strings.Replace(XmlCPETestDict, "</cpe-list>", boltEntries+"</cpe-list>", 1)))
+	require.NoError(t, err)
+	dbPath := filepath.Join(t.TempDir(), "cpe.sqlite")
+	require.NoError(t, GenerateCPEDB(dbPath, items.Items))
+	db, err := sqliteDB(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	translations, err := loadCPETranslations(cpeTranslationsFilename)
+	require.NoError(t, err)
+
+	// On NixOS and Arch Linux, the "bolt" package is the Thunderbolt device daemon, which has
+	// no CPE of its own. By name it matched boltcms:bolt and inherited the Bolt CMS CVEs.
+	for _, source := range []string{"nix_packages", "pacman_packages"} {
+		t.Run(source, func(t *testing.T) {
+			cpe, err := CPEFromSoftware(t.Context(), slog.New(slog.DiscardHandler), db, &fleet.Software{
+				Name: "bolt", Source: source, Version: "0.9.8",
+			}, translations, newRegexpCache(), nil)
+			require.NoError(t, err)
+			require.Empty(t, cpe, "the Thunderbolt daemon must not inherit Bolt CMS CVEs")
+		})
+	}
+}
