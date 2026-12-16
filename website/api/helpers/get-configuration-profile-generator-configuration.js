@@ -1179,6 +1179,12 @@ ${naturalLanguageInstructions}
         windowsCspAreasProvided.push('DeviceLock');
       }
 
+      // The Bluetooth area covers discovery and pairing. The switch for the radio lives in Connectivity.
+      let needsBluetoothReference = _.contains(windowsCspAreasProvided, 'Bluetooth') || /\bbluetooth\b|\bbt\s*:\s*off\b/i.test(naturalLanguageInstructions);
+      if(needsBluetoothReference && !_.contains(windowsCspAreasProvided, 'Connectivity')) {
+        windowsCspAreasProvided.push('Connectivity');
+      }
+
       // Record which templates' policies the model is being shown, for the caller.
       admxTemplatesProvided = _.uniq(_.compact(_.map(windowsCspAreasProvided, (areaName)=>{ return _.first(nodesByArea[areaName]).admxTemplate; })));
 
@@ -1397,6 +1403,9 @@ to the profile automatically after you return it.`;
         promptConfig.rules = promptConfig.rules.concat(generalCspRules);
 
         // Node specific instructions
+        if (needsBluetoothReference) {
+          promptConfig.rules = promptConfig.rules.concat('To turn off Bluetooth itself (including "bt:off"), set ./Device/Vendor/MSFT/Policy/Config/Connectivity/AllowBluetooth to 0 (int).  Discovery and pairing restrictions leave already paired devices working.  Do not turn off the radio when only discovery or pairing is restricted.');
+        }
         if (_.contains(windowsCspAreasProvided, 'DeviceLock')) {
           // Both sets sit in one area under lookalike names, and only one of them is the account password policy.
           let deviceLockRules = ['The DeviceLock area holds two separate sets of password nodes, and they are not interchangeable.  MinimumPasswordLength, PasswordComplexity, PasswordHistorySize, MaximumPasswordAge and MinimumPasswordAge are Windows\' own password policy for user accounts.  Use them for any request about what a password must be -- its length, complexity, history or age -- however it names the password: "password", "account password", "login password" and "device password" all mean this.  They do not depend on DevicePasswordEnabled, so set them without it.  The one node they can need is RelaxMinimumPasswordLengthLimits: Windows holds MinimumPasswordLength to 14 unless that node is also set to 1, so set it when the requested length is above 14 and leave it out otherwise.  Say in "caveats" that they apply only from Windows 11, version 22H2 or 23H2 with KB5053657, and version 24H2.  DevicePasswordEnabled and the nodes that need it (MinDevicePasswordLength, AlphanumericDevicePasswordRequired, MinDevicePasswordComplexCharacters and the rest) are the device lock, whose rules apply to a PIN as well as a password.  Use them for password requirements only when the request names a PIN, the device lock, or Windows 10, which the account nodes do not reach.  A request for something only the device lock has -- requiring a password to unlock the device at all, locking after idle time, wiping the device or forcing BitLocker recovery after failed attempts -- still uses its nodes.  Never set nodes from both sets for the same requirement.  A note saying which set the profile used, and how to ask for the other, is added to "deliveryNotes" for you, so do not write one.'];
