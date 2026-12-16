@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.48.0",
+      "version": "2.49.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.tidal.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tidal.desktop' AND version_compare(bundle_short_version, '2.48.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tidal.desktop' AND version_compare(bundle_short_version, '2.49.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.tidal.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.tidal.com/desktop/mac/TIDAL.arm64.2.48.0.zip",
+      "installer_url": "https://download.tidal.com/desktop/mac/TIDAL.arm64.2.49.0.zip",
       "install_script_ref": "f086abf9",
       "uninstall_script_ref": "25292122",
-      "sha256": "771fdb0f007d11685228212f04afe9ac03ce6a1bbc02df41cf00864191354103",
+      "sha256": "87034ab2494ff420ae5694bf3f41e2221ed29867d378d25bd26a3f028eccf088",
       "default_categories": [
         "Productivity"
       ]

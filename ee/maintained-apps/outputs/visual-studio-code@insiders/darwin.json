@@ -7,10 +7,10 @@
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.VSCodeInsiders' AND version_compare(bundle_short_version, '1.152.0-insider') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.microsoft.VSCodeInsiders' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://vscode.download.prss.microsoft.com/dbazure/download/insider/f264d4e47f8fb017364ec6a1d0ec07d2b72f60fd/VSCode-darwin-arm64.zip",
+      "installer_url": "https://vscode.download.prss.microsoft.com/dbazure/download/insider/5c6958af0a7f476e35087488e2eb2f1e61f4c89f/VSCode-darwin-arm64.zip",
       "install_script_ref": "eb38abba",
       "uninstall_script_ref": "499b3ea9",
-      "sha256": "18c8b37358a3d16fd3e9467e40f177bb8a7388a5aa7a755b09ce40bae6ba9311",
+      "sha256": "413b052fb12799e02c6b9a24e0c5443eed7e833d9c74d29cb1bb7f5b5e447fef",
       "default_categories": [
         "Developer tools"
       ]
