@@ -17,13 +17,16 @@ import java.time.Instant
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -46,6 +49,7 @@ class CertificateOrchestrator(
     private val apiClient: CertificateApiClient = ApiClient,
     private val scepClient: ScepClient = ScepClientImpl(),
     private val deviceKeystoreManager: DeviceKeystoreManager? = null,
+    private val keystoreReadTimeoutMs: Long = 5_000L,
 ) {
     companion object {
         private const val TAG = "fleet-CertificateOrchestrator"
@@ -235,22 +239,36 @@ class CertificateOrchestrator(
      * @return IDs of the certificates that were filled in
      */
     suspend fun backfillCertificateDetails(context: Context): List<Int> {
-        val missing = getCertificateStates(context).filterValues { state ->
-            (state.status == CertificateStatus.INSTALLED || state.status == CertificateStatus.INSTALLED_UNREPORTED) &&
-                !state.hasIssuedDetails()
-        }
+        val installed = getCertificateStates(context).filterValues { it.isInstalled() }
+        // An alias held by two installed entries (e.g. a failed removal before an install over it) can't be
+        // attributed to either one.
+        val sharedAliases = installed.values.groupingBy { it.alias }.eachCount().filterValues { it > 1 }.keys
+        val missing = installed.filterValues { !it.hasIssuedDetails() && it.alias !in sharedAliases }
         if (missing.isEmpty()) return emptyList()
 
         val keystore = getDeviceKeystoreManager(context)
         val filled = mutableListOf<Int>()
         for ((certificateId, state) in missing) {
-            val leaf = withContext(Dispatchers.IO) { keystore.getCertificateChain(state.alias) }?.firstOrNull()
+            // KeyChain binds to another process and can block; never let that hold up the worker.
+            val leaf = withContext(Dispatchers.IO) {
+                withTimeoutOrNull(keystoreReadTimeoutMs) {
+                    runInterruptible { keystore.getCertificateChain(state.alias) }
+                }
+            }?.firstOrNull()
             if (leaf == null) {
                 Log.d(TAG, "No readable certificate for ID $certificateId (alias: ${state.alias}), skipping details backfill")
                 continue
             }
             val details = IssuedCertificateDetails.from(leaf, csrSignatureAlgorithm = null)
-            val stored = updateCertificateStateIf(context, certificateId, { it.uuid == state.uuid && !it.hasIssuedDetails() }) {
+            if (details.keyAlgorithm == null && details.keySize == null && details.signatureAlgorithm == null &&
+                details.subject == null && details.issuer == null
+            ) {
+                continue
+            }
+            val unchanged = { current: CertificateState ->
+                current.isInstalled() && current.alias == state.alias && current.uuid == state.uuid && !current.hasIssuedDetails()
+            }
+            val stored = updateCertificateStateIf(context, certificateId, unchanged) {
                 it.copy(
                     keyAlgorithm = details.keyAlgorithm,
                     keySize = details.keySize,
@@ -281,6 +299,8 @@ class CertificateOrchestrator(
                 preferences[INSTALLED_CERTIFICATES_KEY] = json.encodeToString(existingMap + (certificateId to transform(current)))
                 updated = true
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             FleetLog.e(TAG, "Failed to update certificate state for ID $certificateId: ${e.message}", e)
         }
@@ -1031,6 +1051,8 @@ data class CertificateState(
     @SerialName("issuer")
     val issuer: String? = null,
 ) {
+    fun isInstalled(): Boolean = status == CertificateStatus.INSTALLED || status == CertificateStatus.INSTALLED_UNREPORTED
+
     fun hasIssuedDetails(): Boolean =
         keyAlgorithm != null || keySize != null || signatureAlgorithm != null || subject != null || issuer != null
 

@@ -51,8 +51,10 @@ class AndroidDeviceKeystoreManager(private val context: Context) : DeviceKeystor
     // Works because installKeyPair is called with requestAccess = true, which grants this app access to the alias.
     override fun getCertificateChain(alias: String): List<X509Certificate>? = try {
         KeyChain.getCertificateChain(context, alias)?.toList()
+    } catch (e: InterruptedException) {
+        throw e
     } catch (e: Exception) {
-        Log.w(TAG, "Couldn't read certificate chain for '$alias': ${e.message}")
+        Log.d(TAG, "Couldn't read certificate chain for '$alias': ${e.message}")
         null
     }
 
