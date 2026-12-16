@@ -146,7 +146,7 @@ func writeResetAnswerFile(dir string) error {
 func disarmReset(dir string, sys ResetSystem) error {
 	answer := filepath.Join(dir, resetAnswerName)
 	existing, err := os.ReadFile(answer)
-	removed := false
+	fleetdFiles := false
 	switch {
 	case err == nil && !bytes.Contains(existing, []byte(resetMarker)):
 		// IT's answer file stays.
@@ -154,25 +154,29 @@ func disarmReset(dir string, sys ResetSystem) error {
 		if err := os.Remove(answer); err != nil {
 			return fmt.Errorf("remove the reset answer file: %w", err)
 		}
-		removed = true
+		fleetdFiles = true
 	case !errors.Is(err, fs.ErrNotExist):
 		// Keep the MSI while an answer file may still be there.
 		return fmt.Errorf("read the reset answer file: %w", err)
 	}
-	var errs []error
-	for _, name := range []string{resetScriptName, resetInstallerName, resetMSIName, resetAnswerName + ".tmp", resetScriptName + ".tmp",
-		resetInstallerName + ".tmp", resetMSIName + ".tmp"} {
-		switch err := os.Remove(filepath.Join(dir, name)); {
-		case err == nil:
-			removed = true
-		case !errors.Is(err, fs.ErrNotExist):
-			errs = append(errs, err)
+	names := []string{resetScriptName, resetInstallerName, resetMSIName, resetAnswerName + ".tmp", resetScriptName + ".tmp",
+		resetInstallerName + ".tmp", resetMSIName + ".tmp"}
+	for _, name := range names {
+		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, fs.ErrNotExist) {
+			fleetdFiles = true
 		}
 	}
-	// Only where fleetd's files were: a regular fleetd runs this at every start.
-	if removed {
+	// Only where fleetd's files were: a regular fleetd runs this at every start. The service goes first: the files it runs stay
+	// until it's gone, so the next start tries again.
+	if fleetdFiles {
 		if err := sys.RemoveResetInstaller(); err != nil {
-			errs = append(errs, fmt.Errorf("remove the reset installer service: %w", err))
+			return fmt.Errorf("remove the reset installer service: %w", err)
+		}
+	}
+	var errs []error
+	for _, name := range names {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)

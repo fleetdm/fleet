@@ -105,6 +105,7 @@ type fakeResetSystem struct {
 	protectErr  error
 	// installerRemovals counts the calls to RemoveResetInstaller.
 	installerRemovals int
+	removeErr         error
 }
 
 func (s *fakeResetSystem) RunsEmulated() (bool, error)       { return s.emulated, s.emulatedErr }
@@ -115,7 +116,7 @@ func (s *fakeResetSystem) ProtectDir(dir string) error {
 }
 func (s *fakeResetSystem) RemoveResetInstaller() error {
 	s.installerRemovals++
-	return nil
+	return s.removeErr
 }
 
 func TestArmReset(t *testing.T) {
@@ -244,6 +245,21 @@ func TestArmReset(t *testing.T) {
 		}
 		require.NoError(t, armResetIn(dir, false, &fakeResetSystem{msi: msi}))
 		require.Empty(t, files(dir))
+	})
+
+	t.Run("removes the installer service before its files", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "AutoApply")
+		sys := &fakeResetSystem{msi: msi}
+		require.NoError(t, armResetIn(dir, true, sys))
+		sys.removeErr = errors.New("access denied")
+		require.Error(t, armResetIn(dir, false, sys))
+		got := files(dir)
+		require.NotContains(t, got, resetAnswerName)
+		require.Contains(t, got, resetInstallerName)
+		sys.removeErr = nil
+		require.NoError(t, armResetIn(dir, false, sys))
+		require.Empty(t, files(dir))
+		require.Equal(t, 2, sys.installerRemovals)
 	})
 
 	t.Run("leaves an answer file it didn't write alone", func(t *testing.T) {
