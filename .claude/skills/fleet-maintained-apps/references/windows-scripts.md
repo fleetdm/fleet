@@ -10,6 +10,7 @@ Fleet runs install and uninstall scripts as **SYSTEM**, through orbit, in 64-bit
 - [Install scripts](#install-scripts)
 - [Uninstall scripts](#uninstall-scripts)
 - [MSIX](#msix)
+- [Portable apps and CLI tools](#portable-apps-and-cli-tools)
 - [Testing as SYSTEM](#testing-as-system)
 - [PowerShell traps](#powershell-traps)
 
@@ -137,6 +138,19 @@ if ($u -match '^\s*"([^"]+)"\s*(.*)$') {            # quoted
 - Presence for the uninstall's success check: provisioned, or registered for a loaded-hive SID (that's what osquery's `programs` reads). Add `-ErrorAction Stop` to every `Get-Appx*` call: a non-terminating error returns nothing, and the script reports success with the app still installed. Prove it fails closed by shadowing the cmdlet with a function that writes an error.
 - `Get-AppxProvisionedPackage -Online` objects have no `PackageFamilyName` property; filter on `DisplayName` or `PackageName`.
 - An MSI whose custom action installs a per-user MSIX fails as SYSTEM (eM Client 11: `0x80070057` → 1603). The shipped design builds an MSI transform that drops that action, installs as SYSTEM, then runs the vendor's per-user step in a task per signed-in user.
+
+## Portable apps and CLI tools
+
+A winget `zip` with `NestedInstallerType: portable` (most CLI tools) has no installer, so nothing writes the ARP entry that `programs` reads. The install script is the installer: it extracts to `Program Files\<App>`, adds that folder to the system PATH, and writes an HKLM Uninstall key (`DisplayName`, `DisplayVersion`, `Publisher`, `InstallLocation`). The generated exists and patched queries then work unchanged. Copy `1password-cli_install.ps1` and `1password-cli_uninstall.ps1`.
+
+- **`$version = $PACKAGE_VERSION`.** The ingester substitutes the version the patched query compares, so the registered version can't drift from the policy. Never hardcode it, and don't read it from the binary: many have no VERSIONINFO (`op.exe`), and `--version` output isn't the manifest version for every tool. The install script's ref changes with every release; that's expected.
+- **Stage inside `Program Files`, then swap.** Extract to `<dir>.new`, rename `<dir>` to `<dir>.old`, rename `<dir>.new` to `<dir>`. A folder moved in from a temp directory keeps that directory's ACL instead of inheriting `Program Files`', and a folder on the system PATH must be writable only by administrators. Renaming is also all-or-nothing, so a file in use fails the script before the old copy is touched. The uninstall renames before deleting for the same reason: deleting in place removed `op.exe`, failed on a locked file, and left the app registered with no binary.
+- **Edit PATH through the registry with `DoNotExpandEnvironmentNames`**, and keep the value's kind. `[Environment]::SetEnvironmentVariable(..., 'Machine')` expands every `%SystemRoot%` entry and rewrites the value. Check after uninstall that PATH is byte-identical to what it was before install.
+- **Running programs keep their old PATH.** A script in session 0 can't broadcast the change to the user's desktop, so the tool shows up in terminals opened after the next sign-in. Say so in the script header.
+- **Use your own key name** (`Fleet.<PackageIdentifier>`), not winget's `<id>_Microsoft.Winget.Source_8wekyb3d8bbwe`. The uninstall removes only that key and folder.
+- **A winget-installed copy shares the DisplayName and Publisher**, usually per-user (`%LOCALAPPDATA%\Microsoft\WinGet\Packages`). The scope-blind queries see it, so an outdated one keeps the patch policy failing after Fleet installs its own copy. Flag it in the PR.
+- No `UninstallString` is written (there's no uninstaller to point it at). osquery reports the entry without one; whether Settings lists it hasn't been checked.
+- Stop processes by install directory before the swap, and set `open_process_names` to the tool's exe.
 
 ## Testing as SYSTEM
 
