@@ -84,7 +84,8 @@ func TestResetScripts(t *testing.T) {
 	require.Less(t, removal, firstLog, "the log is created by the first line it gets, so the cleanup comes before it")
 	require.Contains(t, resetInstaller, `$copy = 'C:\Windows\Logs\PBR\Panther\Unattend.xml'`)
 	require.Contains(t, resetInstaller, "if ($first) {")
-	require.Contains(t, resetInstaller, ".Attributes -band [IO.FileAttributes]::ReparsePoint }")
+	require.Contains(t, resetInstaller,
+		"(Get-Item -LiteralPath $_ -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint }")
 	require.Contains(t, resetInstaller, `$cleanup = "kept, $($links -join ', ') is a link"`)
 	require.Less(t, removal, strings.Index(resetInstaller, "msiexec"))
 	require.NotContains(t, resetInstaller, "-Recurse")

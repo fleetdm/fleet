@@ -348,7 +348,7 @@ if ($first) {
       $cleanup = 'not found'
     } else {
       $links = @('C:\Windows\Logs\PBR', 'C:\Windows\Logs\PBR\Panther', $copy) |
-        Where-Object { (Get-Item -LiteralPath $_ -Force).Attributes -band [IO.FileAttributes]::ReparsePoint }
+        Where-Object { (Get-Item -LiteralPath $_ -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint }
       if ($links) {
         $cleanup = "kept, $($links -join ', ') is a link"
       } elseif (Select-String -LiteralPath $copy -SimpleMatch -CaseSensitive -Quiet -ErrorAction Stop -Pattern $fleetdText) {
