@@ -3156,6 +3156,9 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 		case err != nil && !errors.Is(err, sql.ErrNoRows):
 			return ctxerr.Wrap(ctx, err, "check existing")
 		case errors.Is(err, sql.ErrNoRows):
+			if enrollConfig.RequireOrbitEnrolledHost {
+				return ctxerr.Wrap(ctx, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost, "no matching host")
+			}
 			// We do not support duplicate host identifiers when using TPM-backed host identity certificates.
 			if enrollConfig.IdentityCert != nil && enrollConfig.IdentityCert.HostID != nil {
 				return ctxerr.New(ctx, fmt.Sprintf("host identity cert with identifier %s already belongs to another host with host id: %d",
@@ -3200,6 +3203,10 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 			}
 		default:
 			hostID = enrolledHostInfo.ID
+
+			if enrollConfig.RequireOrbitEnrolledHost && !enrolledHostInfo.OrbitEnrolled {
+				return ctxerr.Wrap(ctx, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost, "matched host not enrolled by orbit")
+			}
 
 			// Prevent hosts from enrolling too often with the same identifier.
 			// Prior to adding this we saw many hosts (probably VMs) with the
