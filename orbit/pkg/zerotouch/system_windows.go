@@ -224,11 +224,17 @@ func (s *WindowsSystem) InstallCredentialProvider(componentsDir, dir string) err
 		return err
 	}
 	s.staleLogonUI = make(map[uint32]*staleLogonUI)
+	var startErr error
 	for _, pid := range processesInSession("LogonUI.exe", activeConsoleSession()) {
-		if created, err := processStartTime(pid); err == nil {
-			s.staleLogonUI[pid] = &staleLogonUI{created: created}
+		created, err := processStartTime(pid)
+		if err != nil {
+			startErr = err
+			continue
 		}
+		s.staleLogonUI[pid] = &staleLogonUI{created: created}
 	}
+	log.Info().Int("running", len(s.staleLogonUI)).Err(startErr).
+		Msg("windows zero-touch: registered the credential provider, noted the sign-in screens already running")
 	return nil
 }
 
@@ -245,7 +251,7 @@ func (s *WindowsSystem) ReloadSignInScreen() (SignInScreenCheck, error) {
 			continue
 		}
 		check, err := reloadLogonUI(pid, session, stale)
-		log.Debug().Uint32("pid", pid).Int("not_loaded", stale.notLoaded).Int("check", int(check)).Err(err).
+		log.Info().Uint32("pid", pid).Int("not_loaded", stale.notLoaded).Int("check", int(check)).Err(err).
 			Msg("windows zero-touch: checked a sign-in screen that started before the credential provider was registered")
 		if err != nil {
 			return result, err
