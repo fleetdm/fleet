@@ -3,6 +3,7 @@ package settings
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -130,15 +131,21 @@ func discoverFleetRepos(home string, roots []string) []RepoProbe {
 	return results
 }
 
+var fleetConfigNames = []string{"fleet.yml", "fleet.yaml"}
+
 // DetectFleetConfig returns the relative name (fleet.yml / fleet.yaml) of a
 // serve config in the repo root, or "" if none exists. Relative because
 // serve always runs with the repo as cwd.
 func DetectFleetConfig(repo string) string {
 	root := paths.Expand(repo)
-	for _, name := range []string{"fleet.yml", "fleet.yaml"} {
+	for _, name := range fleetConfigNames {
 		if fi, err := os.Stat(filepath.Join(root, name)); err == nil && fi.Mode().IsRegular() {
 			return name
 		}
 	}
 	return ""
 }
+
+// IsDetectedFleetConfig reports whether p is a name DetectFleetConfig returns.
+// Such a path is relative to the slot's worktree, so it follows the worktree.
+func IsDetectedFleetConfig(p string) bool { return slices.Contains(fleetConfigNames, p) }

@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Rename report server settings", Up_20261117174518, Down_20261117174518)
+	MigrationClient.AddMigration("Rename report server settings", Up_20261117174518)
 }
 
 // reportServerSettingsKeyRenames are the stored server settings renamed from "query" to "report".
@@ -31,9 +31,5 @@ func Up_20261117174518(tx *sql.Tx) error {
 			return fmt.Errorf("rename %s in app_config_json: %w", oldPath, err)
 		}
 	}
-	return nil
-}
-
-func Down_20261117174518(tx *sql.Tx) error {
 	return nil
 }

@@ -145,3 +145,32 @@ func TestZeroTouchHoldsSignInScreen(t *testing.T) {
 	require.True(t, zeroTouchHoldsSignInScreen(true, no))
 	require.False(t, zeroTouchHoldsSignInScreen(true, yes), "zero-touch released the sign-in screen")
 }
+
+type receiverList []fleet.OrbitConfigReceiver
+
+func (l *receiverList) RegisterConfigReceiver(cr fleet.OrbitConfigReceiver) { *l = append(*l, cr) }
+
+func TestHostManagementGate(t *testing.T) {
+	holding := func() bool { return false }
+	cases := []struct {
+		name  string
+		gate  *hostManagementGate
+		scope workScope
+		gated bool
+	}{
+		{"host management waits while the gate is closed", &hostManagementGate{ready: holding}, hostManagement, true},
+		{"agent self-management runs while the gate is closed", &hostManagementGate{ready: holding}, agentSelfManagement, false},
+		{"gate not set", &hostManagementGate{}, hostManagement, false},
+		{"no gate", nil, hostManagement, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var receivers receiverList
+			inner := fleet.OrbitConfigReceiverFunc(func(*fleet.OrbitConfig) error { return nil })
+			registerConfigReceiver(&receivers, tc.gate, "test receiver", inner, tc.scope)
+			require.Len(t, receivers, 1)
+			_, gated := receivers[0].(*gatedReceiver)
+			require.Equal(t, tc.gated, gated)
+		})
+	}
+}

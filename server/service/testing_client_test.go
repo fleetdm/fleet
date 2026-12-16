@@ -110,6 +110,10 @@ type withServer struct {
 	// aiProvider stands in for the customer's AI provider, and aiProviderCheckedKeys is the key each check used.
 	aiProvider            fakeAIProviderClient
 	aiProviderCheckedKeys []string
+	// aiProfileGenerator stands in for generation with the customer's AI provider, and aiProfileGeneratorKeys is the
+	// key each generator was made with.
+	aiProfileGenerator     fakeAIProfileGenerator
+	aiProfileGeneratorKeys []string
 }
 
 // aiProviderClientFactory gives the suite's server a fake AI provider, so saving ai_provider never reaches a real one.
@@ -117,6 +121,13 @@ func (ts *withServer) aiProviderClientFactory() func(llm.Provider, string) (llm.
 	return func(_ llm.Provider, key string) (llm.Client, error) {
 		ts.aiProviderCheckedKeys = append(ts.aiProviderCheckedKeys, key)
 		return &ts.aiProvider, nil
+	}
+}
+
+func (ts *withServer) aiProfileGeneratorFactory() func(fleet.AIProviderSettings, string) (fleet.AIProfileGenerator, error) {
+	return func(_ fleet.AIProviderSettings, key string) (fleet.AIProfileGenerator, error) {
+		ts.aiProfileGeneratorKeys = append(ts.aiProfileGeneratorKeys, key)
+		return &ts.aiProfileGenerator, nil
 	}
 }
 
@@ -134,7 +145,8 @@ func (ts *withServer) SetupSuite(dbName string) {
 		Pool:        redisPool,
 		DBConns:     ts.dbConns,
 
-		AIProviderClient: ts.aiProviderClientFactory(),
+		AIProviderClient:   ts.aiProviderClientFactory(),
+		AIProfileGenerator: ts.aiProfileGeneratorFactory(),
 	}
 	if os.Getenv("FLEET_INTEGRATION_TESTS_DISABLE_LOG") != "" {
 		opts.Logger = slog.New(slog.DiscardHandler)
