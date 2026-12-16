@@ -379,7 +379,7 @@ To avoid unexpected results, make sure each setting is in only one profile that 
 ### Special Android behavior
 
 On Android, if some settings from the profile fail (e.g. incompatible device), other settings from the profile will still be applied. Failed settings will be surfaced on **Host > OS settings**.
-If multiple profiles include the same setting, Fleet applies them in alphabetical order by name, so the profile whose name sorts last wins. To avoid this, make sure each setting is in only one profile that applies to a host, or use [labels](#target-hosts-with-labels) to target each profile.
+If multiple profiles include the same setting, Fleet applies them in alphabetical order by name, so the profile whose name sorts last wins. To avoid conflicts, put each setting in only one profile per host. Use [labels](#target-hosts-with-labels) to target different hosts.
 
 The error message will provide the reason from the Android Management API (AMAPI) for why certain settings are not applied. Possible reasons are listed in the [AMAPI docs](https://developers.google.com/android/management/reference/rest/v1/NonComplianceReason).
 
