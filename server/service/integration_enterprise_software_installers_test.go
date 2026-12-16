@@ -3196,6 +3196,97 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareMultiplePackagesPerTitle() 
 	require.Equal(t, installerA, title.Packages[0].InstallerID)
 	require.Equal(t, installerB, title.Packages[1].InstallerID)
 
+	// --- Per-package download URLs: the package id is in the path ---
+	teamFleetID := fmt.Sprint(team.ID)
+	downloadByURL := func(t *testing.T, pkgID uint, args ...string) *http.Response {
+		t.Helper()
+		return s.Do("GET", pkgURL(titleID, pkgID)+"?alt=media", nil, http.StatusOK, append([]string{"fleet_id", teamFleetID}, args...)...)
+	}
+	tokenDownloadByURL := func(t *testing.T, pkgID uint, args ...string) []byte {
+		t.Helper()
+		var tok getSoftwareInstallerTokenResponse
+		s.DoJSON("POST", pkgURL(titleID, pkgID)+"/token?alt=media", nil, http.StatusOK, &tok,
+			append([]string{"fleet_id", teamFleetID}, args...)...)
+		require.NotEmpty(t, tok.Token)
+		r := s.DoRawNoAuth("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token/%s", titleID, tok.Token), nil, http.StatusOK)
+		return readAllAndClose(t, r)
+	}
+
+	// Download A and B by their own URLs, each response should carry that package and its file name.
+	// B's file was replaced with contentC above.
+	res := downloadByURL(t, installerA)
+	require.Equal(t, `attachment;filename="deploy.sh"`, res.Header.Get("Content-Disposition"))
+	require.Equal(t, contentA, string(readAllAndClose(t, res)))
+	res = downloadByURL(t, installerB)
+	require.Equal(t, `attachment;filename="deploy.sh"`, res.Header.Get("Content-Disposition"))
+	require.Equal(t, contentC, string(readAllAndClose(t, res)))
+	require.Equal(t, contentA, string(tokenDownloadByURL(t, installerA)))
+	require.Equal(t, contentC, string(tokenDownloadByURL(t, installerB)))
+
+	// Send installer_id and package_id naming B to A's URLs, the download should be A.
+	installerBID := fmt.Sprint(installerB)
+	for _, stray := range [][]string{
+		{"installer_id", installerBID},
+		{"package_id", installerBID},
+		{"installer_id", installerBID, "package_id", installerBID},
+	} {
+		res = downloadByURL(t, installerA, stray...)
+		require.Equal(t, contentA, string(readAllAndClose(t, res)))
+		require.Equal(t, contentA, string(tokenDownloadByURL(t, installerA, stray...)))
+	}
+
+	// Request a package that isn't on the title on that fleet, both new URLs should return 404.
+	for _, tc := range []struct {
+		name    string
+		titleID uint
+		pkgID   uint
+		fleetID uint
+	}{
+		{"wrong title", otherTitleID, installerA, team.ID},
+		{"wrong fleet", titleID, installerA, team2.ID},
+		{"deleted package", titleID, installerD, team.ID},
+		{"zero id", titleID, 0, team.ID},
+	} {
+		s.Do("GET", pkgURL(tc.titleID, tc.pkgID)+"?alt=media", nil, http.StatusNotFound, "fleet_id", fmt.Sprint(tc.fleetID))
+		s.Do("POST", pkgURL(tc.titleID, tc.pkgID)+"/token?alt=media", nil, http.StatusNotFound, "fleet_id", fmt.Sprint(tc.fleetID))
+	}
+
+	// Request a token for id 0 and for the deleted package on the old token URL, the response should be 404.
+	for _, id := range []uint{0, installerD} {
+		s.Do("POST", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token?alt=media", titleID), nil, http.StatusNotFound,
+			"fleet_id", teamFleetID, "package_id", fmt.Sprint(id))
+	}
+
+	// Leave out alt or fleet_id on the new URLs, the errors should match the old URLs.
+	s.Do("GET", pkgURL(titleID, installerA), nil, http.StatusUnprocessableEntity, "fleet_id", teamFleetID)
+	s.Do("POST", pkgURL(titleID, installerA)+"/token", nil, http.StatusUnprocessableEntity, "fleet_id", teamFleetID)
+	s.Do("GET", pkgURL(titleID, installerA)+"?alt=media", nil, http.StatusBadRequest)
+	s.Do("POST", pkgURL(titleID, installerA)+"/token?alt=media", nil, http.StatusBadRequest)
+
+	// Download as a maintainer of another fleet, both new URLs should return 403 before any id lookup.
+	s.token = s.getTestToken(team2Maintainer.Email, test.GoodPassword)
+	for _, id := range []uint{installerA, 999999, 0} {
+		s.Do("GET", pkgURL(titleID, id)+"?alt=media", nil, http.StatusForbidden, "fleet_id", teamFleetID)
+		s.Do("POST", pkgURL(titleID, id)+"/token?alt=media", nil, http.StatusForbidden, "fleet_id", teamFleetID)
+	}
+
+	// Download as each fleet role allowed to download, both new URLs should return B's file.
+	for _, role := range []string{fleet.RoleAdmin, fleet.RoleMaintainer, fleet.RoleGitOps, fleet.RoleTechnician} {
+		roleUser := &fleet.User{
+			Name:  t.Name() + "_team_" + role,
+			Email: t.Name() + "_team_" + role + "@example.com",
+			Teams: []fleet.UserTeam{{Team: *team, Role: role}},
+		}
+		require.NoError(t, roleUser.SetPassword(test.GoodPassword, 10, 10))
+		_, err = s.ds.NewUser(ctx, roleUser)
+		require.NoError(t, err)
+		s.token = s.getTestToken(roleUser.Email, test.GoodPassword)
+		res = downloadByURL(t, installerB)
+		require.Equal(t, contentC, string(readAllAndClose(t, res)), role)
+		require.Equal(t, contentC, string(tokenDownloadByURL(t, installerB)), role)
+	}
+	s.token = s.getTestAdminToken()
+
 	// A title-level display name is shared across sibling packages; deleting one must not wipe it.
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(ctx,
@@ -4693,6 +4784,32 @@ func (s *integrationEnterpriseTestSuite) TestInHouseAppCRUD() {
 		meta, err = s.ds.GetInHouseAppMetadataByTeamAndTitleID(ctx, &teamID, titleID)
 		require.NoError(t, err)
 		require.False(t, meta.SelfService)
+
+		// Download the in-house app by its id on the new URLs and the old URLs, each should return the .ipa file.
+		fleetID := fmt.Sprint(teamID)
+		res := s.Do("GET", pkgURL(installerID)+"?alt=media", nil, http.StatusOK, "fleet_id", fleetID)
+		require.Equal(t, `attachment;filename="ipa_test2.ipa"`, res.Header.Get("Content-Disposition"))
+		require.NotZero(t, res.ContentLength)
+		res.Body.Close()
+		var tokenResp getSoftwareInstallerTokenResponse
+		s.DoJSON("POST", pkgURL(installerID)+"/token?alt=media", nil, http.StatusOK, &tokenResp, "fleet_id", fleetID)
+		res = s.DoRawNoAuth("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token/%s", titleID, tokenResp.Token), nil, http.StatusOK)
+		require.Equal(t, `attachment;filename="ipa_test2.ipa"`, res.Header.Get("Content-Disposition"))
+		require.NotZero(t, res.ContentLength)
+		res.Body.Close()
+		res = s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package?alt=media", titleID), nil, http.StatusOK,
+			"fleet_id", fleetID, "package_id", fmt.Sprint(installerID))
+		require.Equal(t, `attachment;filename="ipa_test2.ipa"`, res.Header.Get("Content-Disposition"))
+		require.NotZero(t, res.ContentLength)
+		res.Body.Close()
+		s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token?alt=media", titleID), nil, http.StatusOK,
+			&tokenResp, "fleet_id", fleetID, "package_id", fmt.Sprint(installerID))
+		res = s.DoRawNoAuth("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token/%s", titleID, tokenResp.Token), nil, http.StatusOK)
+		require.Equal(t, `attachment;filename="ipa_test2.ipa"`, res.Header.Get("Content-Disposition"))
+		require.NotZero(t, res.ContentLength)
+		res.Body.Close()
+		s.Do("GET", pkgURL(installerID+999999)+"?alt=media", nil, http.StatusNotFound, "fleet_id", fleetID)
+		s.Do("POST", pkgURL(installerID+999999)+"/token?alt=media", nil, http.StatusNotFound, "fleet_id", fleetID)
 
 		s.Do("DELETE", pkgURL(installerID+999999), nil, http.StatusNotFound, "fleet_id", fmt.Sprint(teamID))
 		s.Do("DELETE", pkgURL(installerID), nil, http.StatusNoContent, "fleet_id", fmt.Sprint(teamID))

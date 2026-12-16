@@ -724,6 +724,9 @@ type getSoftwareInstallerRequest struct {
 	InstallerID *uint `query:"installer_id,optional"`
 	// PackageID is the new name for InstallerID. One of them (not both) may be set.
 	PackageID *uint `query:"package_id,optional"`
+	// PathPackageID is the package id from the per-package URL and overrides the query selectors. nil on the
+	// deprecated route.
+	PathPackageID *uint `url:"package_id,optional"`
 }
 
 // resolvePackageID picks between the installer_id and package_id aliases. Both
@@ -752,13 +755,19 @@ type downloadSoftwareInstallerRequest struct {
 func getSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwareInstallerRequest)
 
-	installerID, err := req.resolvePackageID(ctx)
-	if err != nil {
-		// skipauth: request-shape conflict is a 400 before an authz check is applicable.
-		if az, ok := authzctx.FromContext(ctx); ok {
-			az.SetChecked()
+	installerID := req.PathPackageID
+	if installerID == nil {
+		logDeprecatedSoftwarePath(ctx, "GET /software/titles/:id/package",
+			"GET /software/titles/:software_title_id/packages/:package_id")
+		var err error
+		installerID, err = req.resolvePackageID(ctx)
+		if err != nil {
+			// skipauth: request-shape conflict is a 400 before an authz check is applicable.
+			if az, ok := authzctx.FromContext(ctx); ok {
+				az.SetChecked()
+			}
+			return orbitDownloadSoftwareInstallerResponse{Err: err}, nil
 		}
-		return orbitDownloadSoftwareInstallerResponse{Err: err}, nil
 	}
 	payload, err := svc.DownloadSoftwareInstaller(ctx, false, req.Alt, req.TitleID, req.TeamID, installerID)
 	if err != nil {
@@ -771,13 +780,19 @@ func getSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc 
 func getSoftwareInstallerTokenEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwareInstallerRequest)
 
-	installerID, err := req.resolvePackageID(ctx)
-	if err != nil {
-		// skipauth: request-shape conflict is a 400 before an authz check is applicable.
-		if az, ok := authzctx.FromContext(ctx); ok {
-			az.SetChecked()
+	installerID := req.PathPackageID
+	if installerID == nil {
+		logDeprecatedSoftwarePath(ctx, "POST /software/titles/:software_title_id/package/token",
+			"POST /software/titles/:software_title_id/packages/:package_id/token")
+		var err error
+		installerID, err = req.resolvePackageID(ctx)
+		if err != nil {
+			// skipauth: request-shape conflict is a 400 before an authz check is applicable.
+			if az, ok := authzctx.FromContext(ctx); ok {
+				az.SetChecked()
+			}
+			return getSoftwareInstallerTokenResponse{Err: err}, nil
 		}
-		return getSoftwareInstallerTokenResponse{Err: err}, nil
 	}
 	token, err := svc.GenerateSoftwareInstallerToken(ctx, req.Alt, req.TitleID, req.TeamID, installerID)
 	if err != nil {

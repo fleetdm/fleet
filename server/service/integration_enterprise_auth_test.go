@@ -1246,6 +1246,17 @@ func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserPerItemSoftwareURLs() {
 	s.Do("PATCH", newAppStore, map[string]any{"fleet_id": 0, "self_service": true}, http.StatusNotFound)
 	s.Do("DELETE", newAppStore, nil, http.StatusNotFound, "fleet_id", "0")
 	requireRestrictionDenied(patchPackage(oldPackage, http.StatusForbidden))
+
+	// Grant only the old download entry, the old download URL should pass and the new one should be denied.
+	s.token = createAPIOnlyMaintainer("api-only-old-download-package",
+		map[string]any{"method": "GET", "path": "/api/v1/fleet/software/titles/:id/package"})
+	s.Do("GET", oldPackage, nil, http.StatusNotFound, "fleet_id", "0", "alt", "media")
+	requireRestrictionDenied(s.Do("GET", newPackage, nil, http.StatusForbidden, "fleet_id", "0", "alt", "media"))
+
+	// Grant the new download entry, the new download URL should pass.
+	s.token = createAPIOnlyMaintainer("api-only-new-download-package",
+		map[string]any{"method": "GET", "path": "/api/v1/fleet/software/titles/:software_title_id/packages/:package_id"})
+	s.Do("GET", newPackage, nil, http.StatusNotFound, "fleet_id", "0", "alt", "media")
 }
 
 // TestAPIOnlyUserCanReachGitOpsEndpoints verifies that the API endpoint

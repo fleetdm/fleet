@@ -952,6 +952,16 @@ func (s *softwareItemService) DeleteSoftwareInstaller(_ context.Context, _ uint,
 	return errSoftwareItemRecorded
 }
 
+func (s *softwareItemService) DownloadSoftwareInstaller(_ context.Context, _ bool, _ string, _ uint, _ *uint, installerID *uint) (*fleet.DownloadSoftwareInstallerPayload, error) {
+	s.installerID = installerID
+	return nil, errSoftwareItemRecorded
+}
+
+func (s *softwareItemService) GenerateSoftwareInstallerToken(_ context.Context, _ string, _ uint, _ *uint, installerID *uint) (string, error) {
+	s.installerID = installerID
+	return "", errSoftwareItemRecorded
+}
+
 func TestSoftwareItemEndpointsSelectorAndDeprecationLog(t *testing.T) {
 	warning := func(deprecated, path string) []any {
 		return []any{
@@ -960,12 +970,16 @@ func TestSoftwareItemEndpointsSelectorAndDeprecationLog(t *testing.T) {
 		}
 	}
 	const (
-		oldPatchPackage  = "PATCH /software/titles/:id/package"
-		newPatchPackage  = "PATCH /software/titles/:software_title_id/packages/:package_id"
-		oldPatchAppStore = "PATCH /software/titles/:title_id/app_store_app"
-		newPatchAppStore = "PATCH /software/titles/:software_title_id/app_store_apps/:version_id"
-		oldDelete        = "DELETE /software/titles/:software_title_id/available_for_install"
-		newDeleteVersion = "DELETE /software/titles/:software_title_id/app_store_apps/:version_id"
+		oldPatchPackage    = "PATCH /software/titles/:id/package"
+		newPatchPackage    = "PATCH /software/titles/:software_title_id/packages/:package_id"
+		oldPatchAppStore   = "PATCH /software/titles/:title_id/app_store_app"
+		newPatchAppStore   = "PATCH /software/titles/:software_title_id/app_store_apps/:version_id"
+		oldDelete          = "DELETE /software/titles/:software_title_id/available_for_install"
+		newDeleteVersion   = "DELETE /software/titles/:software_title_id/app_store_apps/:version_id"
+		oldDownloadPackage = "GET /software/titles/:id/package"
+		newDownloadPackage = "GET /software/titles/:software_title_id/packages/:package_id"
+		oldPackageToken    = "POST /software/titles/:software_title_id/package/token"
+		newPackageToken    = "POST /software/titles/:software_title_id/packages/:package_id/token"
 	)
 
 	for _, tc := range []struct {
@@ -1038,6 +1052,36 @@ func TestSoftwareItemEndpointsSelectorAndDeprecationLog(t *testing.T) {
 					`Use "DELETE /software/titles/:software_title_id/packages/:package_id" for Fleet-maintained apps, custom packages, and in-house apps, ` +
 					`or "DELETE /software/titles/:software_title_id/app_store_apps/:version_id" for App Store apps.`,
 			},
+		},
+		{
+			name: "package download URL with installer_id and package_id query parameters",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return getSoftwareInstallerEndpoint(ctx, &getSoftwareInstallerRequest{PathPackageID: new(uint(10)), InstallerID: new(uint(11)), PackageID: new(uint(12))}, svc)
+			},
+			wantInstallerID: new(uint(10)),
+		},
+		{
+			name: "deprecated package download with package_id",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return getSoftwareInstallerEndpoint(ctx, &getSoftwareInstallerRequest{PackageID: new(uint(12))}, svc)
+			},
+			wantInstallerID: new(uint(12)),
+			wantExtras:      warning(oldDownloadPackage, newDownloadPackage),
+		},
+		{
+			name: "package token URL with installer_id and package_id query parameters",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return getSoftwareInstallerTokenEndpoint(ctx, &getSoftwareInstallerRequest{PathPackageID: new(uint(10)), InstallerID: new(uint(11)), PackageID: new(uint(12))}, svc)
+			},
+			wantInstallerID: new(uint(10)),
+		},
+		{
+			name: "deprecated package token with package_id",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return getSoftwareInstallerTokenEndpoint(ctx, &getSoftwareInstallerRequest{PackageID: new(uint(12))}, svc)
+			},
+			wantInstallerID: new(uint(12)),
+			wantExtras:      warning(oldPackageToken, newPackageToken),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

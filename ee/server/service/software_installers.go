@@ -1568,6 +1568,10 @@ func (svc *Service) GenerateSoftwareInstallerToken(ctx context.Context, alt stri
 	// Nil installerID means "no per-package pin" — the token consumer falls
 	// back to the first-added package. Preserves single-package back-compat.
 	if installerID != nil {
+		_, err := svc.getTitlePackageByID(ctx, teamID, titleID, *installerID)
+		if err != nil {
+			return "", err
+		}
 		meta.InstallerID = *installerID
 	}
 	metaByte, err := json.Marshal(meta)
@@ -1647,11 +1651,9 @@ func (svc *Service) DownloadSoftwareInstaller(ctx context.Context, skipAuthz boo
 				return nil, err
 			}
 		}
-		// withScriptContents=false: only StorageID and Name are used below, so
-		// skip the script_contents join.
-		meta, err = svc.ds.GetSoftwareInstallerMetadataByTeamTitleAndInstallerID(ctx, teamID, titleID, *installerID, false)
+		meta, err = svc.getTitlePackageByID(ctx, teamID, titleID, *installerID)
 		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "getting pinned software installer metadata")
+			return nil, err
 		}
 	} else {
 		meta, err = svc.GetSoftwareInstallerMetadata(ctx, skipAuthz, titleID, teamID)
@@ -1661,6 +1663,28 @@ func (svc *Service) DownloadSoftwareInstaller(ctx context.Context, skipAuthz boo
 	}
 
 	return svc.getSoftwareInstallerBinary(ctx, meta.StorageID, meta.Name)
+}
+
+// getTitlePackageByID returns the software installer or in-house app with this id on the title and team,
+// or a not found error.
+func (svc *Service) getTitlePackageByID(ctx context.Context, teamID *uint, titleID uint, installerID uint) (*fleet.SoftwareInstaller, error) {
+	// withScriptContents=false: callers only use StorageID and Name, so skip the script_contents join.
+	installer, err := svc.ds.GetSoftwareInstallerMetadataByTeamTitleAndInstallerID(ctx, teamID, titleID, installerID, false)
+	if err == nil {
+		return installer, nil
+	}
+	if !fleet.IsNotFound(err) {
+		return nil, ctxerr.Wrap(ctx, err, "getting pinned software installer metadata")
+	}
+
+	inHouseApp, err := svc.ds.GetInHouseAppMetadataByTeamAndTitleID(ctx, teamID, titleID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return nil, ctxerr.Wrap(ctx, err, "getting in-house app metadata")
+	}
+	if inHouseApp != nil && inHouseApp.InstallerID == installerID {
+		return inHouseApp, nil
+	}
+	return nil, ctxerr.Wrapf(ctx, &notFoundError{}, "package %d does not belong to this title and team", installerID)
 }
 
 func (svc *Service) GetSoftwareInstallDetails(ctx context.Context, installUUID string) (*fleet.SoftwareInstallDetails, error) {
