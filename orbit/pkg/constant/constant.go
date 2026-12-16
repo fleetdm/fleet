@@ -50,6 +50,8 @@ const (
 	// WindowsZeroTouchResetMarker is in the answer file fleetd keeps for a zero-touch reset, so only that one is ever replaced or
 	// removed.
 	WindowsZeroTouchResetMarker = "Written by fleetd for Windows zero-touch after a reset."
+	// WindowsZeroTouchResetService is the service a zero-touch reset creates to install fleetd at boot, until it succeeds.
+	WindowsZeroTouchResetService = "ZTInstall"
 	// WindowsCredentialProviderCLSID is the COM class of the credential provider and filter that Windows zero-touch setup
 	// registers. fleetd's uninstall unregisters it too: left registered without fleetd, it keeps the sign-in screen locked.
 	WindowsCredentialProviderCLSID = "{1432F3C6-8A31-4495-B9CB-18FF99EBC971}" //nolint:gosec // G101 false positive: a class ID

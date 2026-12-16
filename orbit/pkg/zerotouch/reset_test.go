@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/stretchr/testify/require"
 )
 
@@ -69,6 +70,17 @@ func TestResetScripts(t *testing.T) {
 	require.NotContains(t, resetScript, "schtasks")
 	require.Contains(t, resetInstaller, "$code -eq 0 -or $code -eq 3010")
 	require.NotContains(t, resetInstaller, resetAnswerName)
+	// The log copy goes at the first boot after the reset, before the install, which may fail until a later boot while someone
+	// can already sign in. Only the one known file.
+	first := strings.Index(resetInstaller, "$first = -not (Test-Path -LiteralPath $log)")
+	require.NotEqual(t, -1, first)
+	require.Less(t, first, strings.Index(resetInstaller, "L 'start'"), "the log is created by the first line it gets")
+	require.Contains(t, resetInstaller, `$copy = 'C:\Windows\Logs\PBR\Panther\Unattend.xml'`)
+	require.Contains(t, resetInstaller, "if ($first -and (Test-Path -LiteralPath $copy -PathType Leaf)) {")
+	require.Less(t, strings.Index(resetInstaller, "Remove-Item -LiteralPath $copy"), strings.Index(resetInstaller, "msiexec"))
+	require.NotContains(t, resetInstaller, "-Recurse")
+	// Single-quoted in the installer.
+	require.NotContains(t, constant.WindowsZeroTouchResetMarker+SetupAccountDescription, "'")
 	// They go in the answer file unescaped.
 	require.NotContains(t, SetupAccountName+SetupAccountDescription, "<")
 	require.NotContains(t, SetupAccountName+SetupAccountDescription, "&")
@@ -80,12 +92,19 @@ type fakeResetSystem struct {
 	msi         string
 	msiErr      error
 	protected   []string
+	protectErr  error
+	// installerRemovals counts the calls to RemoveResetInstaller.
+	installerRemovals int
 }
 
 func (s *fakeResetSystem) RunsEmulated() (bool, error)       { return s.emulated, s.emulatedErr }
 func (s *fakeResetSystem) InstallerPackage() (string, error) { return s.msi, s.msiErr }
 func (s *fakeResetSystem) ProtectDir(dir string) error {
 	s.protected = append(s.protected, dir)
+	return s.protectErr
+}
+func (s *fakeResetSystem) RemoveResetInstaller() error {
+	s.installerRemovals++
 	return nil
 }
 
@@ -141,15 +160,21 @@ func TestArmReset(t *testing.T) {
 		require.NoError(t, armResetIn(other, true, sys))
 		require.NotEqual(t, password, armedWith(t, files(other), "msi v2"))
 
-		// A regular fleetd installed over it.
+		// A regular fleetd installed over it. The service a reset may have left goes too, but only where fleetd's files were.
 		require.NoError(t, armResetIn(dir, false, sys))
 		require.Empty(t, files(dir))
+		require.Equal(t, 1, sys.installerRemovals)
+		require.NoError(t, armResetIn(dir, false, sys))
+		require.Equal(t, 1, sys.installerRemovals)
 	})
 
 	t.Run("never leaves the answer file without the MSI", func(t *testing.T) {
+		empty := filepath.Join(t.TempDir(), "empty.msi")
+		require.NoError(t, os.WriteFile(empty, nil, 0o600))
 		for name, sys := range map[string]*fakeResetSystem{
-			"no installer package":   {msiErr: errors.New("product not found")},
-			"installer package gone": {msi: filepath.Join(t.TempDir(), "missing.msi")},
+			"no installer package":    {msiErr: errors.New("product not found")},
+			"installer package gone":  {msi: filepath.Join(t.TempDir(), "missing.msi")},
+			"installer package empty": {msi: empty},
 		} {
 			t.Run(name, func(t *testing.T) {
 				msi := newMSI(t)
@@ -164,6 +189,15 @@ func TestArmReset(t *testing.T) {
 				require.NotEqual(t, password, armedWith(t, files(dir), "msi v1"))
 			})
 		}
+	})
+
+	t.Run("no new password where the directory can't be protected", func(t *testing.T) {
+		msi := newMSI(t)
+		dir := filepath.Join(t.TempDir(), "AutoApply")
+		require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi}))
+		password := armedWith(t, files(dir), "msi v1")
+		require.Error(t, armResetIn(dir, true, &fakeResetSystem{msi: msi, protectErr: errors.New("access denied")}))
+		require.Equal(t, password, armedWith(t, files(dir), "msi v1"))
 	})
 
 	t.Run("x64 package on Arm", func(t *testing.T) {
@@ -188,7 +222,7 @@ func TestArmReset(t *testing.T) {
 		require.NoError(t, os.Remove(answer))
 		require.NoError(t, os.Mkdir(answer, 0o700))
 		require.Error(t, armResetIn(dir, false, &fakeResetSystem{msi: msi}))
-		require.Error(t, disarmReset(dir))
+		require.Error(t, disarmReset(dir, &fakeResetSystem{}))
 		require.FileExists(t, filepath.Join(dir, resetMSIName))
 	})
 

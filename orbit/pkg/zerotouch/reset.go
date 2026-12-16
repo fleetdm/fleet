@@ -41,6 +41,8 @@ type ResetSystem interface {
 	InstallerPackage() (string, error)
 	// ProtectDir limits dir to SYSTEM and Administrators.
 	ProtectDir(dir string) error
+	// RemoveResetInstaller deletes the service a reset creates to install fleetd, if it's there.
+	RemoveResetInstaller() error
 }
 
 // ArmReset runs at each fleetd start. A zero-touch fleetd keeps the files that bring the device back to zero-touch after a
@@ -62,7 +64,7 @@ func armResetIn(dir string, requested bool, sys ResetSystem) error {
 		return fmt.Errorf("read the reset answer file: %w", err)
 	}
 	if !requested {
-		return disarmReset(dir)
+		return disarmReset(dir, sys)
 	}
 	// As in Decide: only Windows on Arm emulates x64, and it always has the API behind this check.
 	emulated, err := sys.RunsEmulated()
@@ -70,16 +72,20 @@ func armResetIn(dir string, requested bool, sys ResetSystem) error {
 		log.Warn().Err(err).Msg("windows zero-touch: check the device's processor")
 	}
 	if emulated {
-		return disarmReset(dir)
+		return disarmReset(dir, sys)
 	}
 	if err := armReset(dir, sys); err != nil {
 		// Files from an earlier start still install fleetd after a reset; a write is a rename, so each one is whole. The answer
-		// file still gets a new password: it needs nothing that failed.
+		// file still gets a new password, only into a directory that's still protected.
 		if armed(dir) {
-			return errors.Join(fmt.Errorf("update the files for a reset: %w", err), writeResetAnswerFile(dir))
+			err = fmt.Errorf("update the files for a reset: %w", err)
+			if perr := sys.ProtectDir(dir); perr != nil {
+				return errors.Join(err, fmt.Errorf("protect %s: %w", dir, perr))
+			}
+			return errors.Join(err, writeResetAnswerFile(dir))
 		}
 		// A reset must never find the answer file without the MSI it installs.
-		return errors.Join(err, disarmReset(dir))
+		return errors.Join(err, disarmReset(dir, sys))
 	}
 	return nil
 }
@@ -135,8 +141,9 @@ func writeResetAnswerFile(dir string) error {
 	return writeIfChanged(filepath.Join(dir, resetAnswerName), answerFile)
 }
 
-// disarmReset removes fleetd's files, the answer file first.
-func disarmReset(dir string) error {
+// disarmReset removes fleetd's files, the answer file first, and the service a reset created to install fleetd: it would run the
+// removed installer at every boot.
+func disarmReset(dir string, sys ResetSystem) error {
 	answer := filepath.Join(dir, resetAnswerName)
 	existing, err := os.ReadFile(answer)
 	switch {
@@ -150,11 +157,21 @@ func disarmReset(dir string) error {
 		// Keep the MSI while an answer file may still be there.
 		return fmt.Errorf("read the reset answer file: %w", err)
 	}
+	removed := err == nil
 	var errs []error
 	for _, name := range []string{resetScriptName, resetInstallerName, resetMSIName, resetAnswerName + ".tmp", resetScriptName + ".tmp",
 		resetInstallerName + ".tmp", resetMSIName + ".tmp"} {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		switch err := os.Remove(filepath.Join(dir, name)); {
+		case err == nil:
+			removed = true
+		case !errors.Is(err, fs.ErrNotExist):
 			errs = append(errs, err)
+		}
+	}
+	// Only where fleetd's files were: a regular fleetd runs this at every start.
+	if removed {
+		if err := sys.RemoveResetInstaller(); err != nil {
+			errs = append(errs, fmt.Errorf("remove the reset installer service: %w", err))
 		}
 	}
 	return errors.Join(errs...)
@@ -165,6 +182,9 @@ func copyIfChanged(src, dst string) error {
 	si, err := os.Stat(src)
 	if err != nil {
 		return err
+	}
+	if si.Size() == 0 {
+		return fmt.Errorf("%s is empty", src)
 	}
 	if di, err := os.Stat(dst); err == nil && di.Size() == si.Size() && di.ModTime().Equal(si.ModTime()) {
 		return nil
@@ -179,7 +199,10 @@ func copyIfChanged(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(out, in)
+	n, err := io.Copy(out, in)
+	if err == nil && n != si.Size() {
+		err = fmt.Errorf("copied %d of %d bytes of %s", n, si.Size(), src)
+	}
 	if err == nil {
 		// The rename is journaled and the data isn't: after a power cut, the MSI's name must not hold zeros.
 		err = out.Sync()
@@ -304,15 +327,28 @@ const resetAnswerFileTemplate = `<?xml version="1.0" encoding="utf-8"?>
 // time.
 const resetScript = `$ErrorActionPreference = 'Continue'
 "$((Get-Date).ToUniversalTime().ToString('o')) zt-reset"
-$out = sc.exe create ZTInstall binPath= "cmd /c start powershell.exe -NoProfile -ExecutionPolicy Bypass -File ` + resetDir + `\` + resetInstallerName + `" start= auto obj= LocalSystem 2>&1
+$out = sc.exe create ` + constant.WindowsZeroTouchResetService + ` binPath= "cmd /c start powershell.exe -NoProfile -ExecutionPolicy Bypass -File ` + resetDir + `\` + resetInstallerName + `" start= auto obj= LocalSystem 2>&1
 "sc create exit $LASTEXITCODE $out"
 `
 
-// resetInstaller runs at each boot after a reset, as SYSTEM, until it installs fleetd from the MSI fleetd kept. An install after
-// Windows setup ended still runs zero-touch (see ResetPending).
+// resetInstaller runs at each full boot after a reset (a Fast Startup power-on skips it), as SYSTEM, until it installs fleetd from
+// the MSI fleetd kept. An install after Windows setup ended still runs zero-touch (see ResetPending).
 const resetInstaller = `$log = 'C:\Windows\Temp\zt-install.log'
 function L($m) { ((Get-Date).ToUniversalTime().ToString('o') + ' ' + $m) | Add-Content $log }
+# Windows is new after a reset, and so is this log: without it, this is the first boot after the reset, before anyone can sign in.
+$first = -not (Test-Path -LiteralPath $log)
 L 'start'
+# Windows keeps a copy of the answer file in its reset log. Only that copy goes, at that first boot, before the install.
+$copy = 'C:\Windows\Logs\PBR\Panther\Unattend.xml'
+if ($first -and (Test-Path -LiteralPath $copy -PathType Leaf)) {
+  $links = @('C:\Windows\Logs\PBR', 'C:\Windows\Logs\PBR\Panther', $copy) |
+    Where-Object { (Get-Item -LiteralPath $_ -Force).Attributes -band [IO.FileAttributes]::ReparsePoint }
+  if ($links) {
+    L "kept ${copy}: $($links -join ', ') is a link"
+  } elseif (Select-String -LiteralPath $copy -SimpleMatch -CaseSensitive -Quiet -Pattern '` + resetMarker + `', '` + SetupAccountDescription + `') {
+    try { Remove-Item -LiteralPath $copy -Force -ErrorAction Stop; L "removed $copy" } catch { L "remove ${copy}: $_" }
+  }
+}
 $code = -1
 for ($i = 1; $i -le 10; $i++) {
   try {
@@ -326,7 +362,7 @@ for ($i = 1; $i -le 10; $i++) {
 }
 # 1638: another version of fleetd is installed already.
 if ($code -eq 0 -or $code -eq 3010 -or $code -eq 1638) {
-  sc.exe delete ZTInstall 2>&1 | Out-Null
+  sc.exe delete ` + constant.WindowsZeroTouchResetService + ` 2>&1 | Out-Null
   L 'installed'
 } else {
   L 'will retry at the next boot'

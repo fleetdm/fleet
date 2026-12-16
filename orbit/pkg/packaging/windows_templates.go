@@ -658,12 +658,24 @@ function Force-Remove-Orbit {
     }
 
     #Remove the files fleetd keeps so a reset runs zero-touch again, the answer file first: without fleetd's MSI next to it a reset
-    #would leave nobody able to sign in. An answer file fleetd didn't write is left alone.
+    #would leave nobody able to sign in. An answer file fleetd didn't write is left alone, and one that can't be read keeps the MSI.
+    #The service that installs fleetd after a reset goes in any case, or it would install fleetd again at the next boot.
+    sc.exe delete ` + constant.WindowsZeroTouchResetService + ` 2>&1 | Out-Null
     $resetAnswer = "C:\Recovery\AutoApply\unattend.xml"
-    if ((Test-Path -LiteralPath $resetAnswer) -and (Select-String -LiteralPath $resetAnswer -SimpleMatch -Quiet -Pattern '` + constant.WindowsZeroTouchResetMarker + `')) {
-      Remove-Item -LiteralPath $resetAnswer -Force -ErrorAction "SilentlyContinue"
+    $removeResetFiles = -not (Test-Path -LiteralPath $resetAnswer)
+    if (-not $removeResetFiles) {
+      try {
+        if ([System.IO.File]::ReadAllText($resetAnswer).Contains('<!-- ` + constant.WindowsZeroTouchResetMarker + ` -->')) {
+          Remove-Item -LiteralPath $resetAnswer -Force -ErrorAction "SilentlyContinue"
+          $removeResetFiles = -not (Test-Path -LiteralPath $resetAnswer)
+        } else {
+          $removeResetFiles = $true
+        }
+      } catch {
+        Write-Host "Couldn't read the reset answer file: $_"
+      }
     }
-    if (-not (Test-Path -LiteralPath $resetAnswer)) {
+    if ($removeResetFiles) {
       $resetFiles = @("zt-reset.ps1", "zt-install.ps1", "zt-fleetd.msi",
         "unattend.xml.tmp", "zt-reset.ps1.tmp", "zt-install.ps1.tmp", "zt-fleetd.msi.tmp")
       foreach ($name in $resetFiles) {

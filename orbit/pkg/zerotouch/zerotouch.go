@@ -377,8 +377,11 @@ func Decide(rootDir string, requested bool, sys System) (bool, error) {
 				}
 			}
 			if inSetup {
+				// A failed check goes on with zero-touch: a regular install would leave a reset device that kept no
+				// accounts with nobody able to sign in, while a kept account still gets in after Ctrl+Shift+X.
 				if st.KeptUser, err = sys.KeptUser(); err != nil {
-					return false, fmt.Errorf("check for kept accounts: %w", err)
+					log.Error().Err(err).Msg("windows zero-touch: check for kept accounts, going on with zero-touch")
+					st.KeptUser = false
 				}
 			}
 		}

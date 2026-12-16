@@ -132,8 +132,14 @@ func keptProfile(sid, machineSID string, localAccount func(sid string) (name str
 		return false, err
 	}
 	// _fleetadmin counts: IT can sign in with it.
-	return !strings.HasPrefix(strings.ToLower(name), "defaultuser") && !sameAccount(name, SetupAccountName) &&
+	return !oobeAccount(name) && !sameAccount(name, SetupAccountName) &&
 		!sameAccount(name, ViewAccountName), nil
+}
+
+// oobeAccount reports whether name is one of the accounts Windows setup runs as: defaultuser0, or defaultuser100000 and up.
+func oobeAccount(name string) bool {
+	digits, ok := strings.CutPrefix(strings.ToLower(name), "defaultuser")
+	return ok && digits != "" && strings.Trim(digits, "0123456789") == ""
 }
 
 // sameAccount compares a signed-in user name, which may be DOMAIN\name, with a local account name.

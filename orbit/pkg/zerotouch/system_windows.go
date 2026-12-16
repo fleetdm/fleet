@@ -25,6 +25,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+	"golang.org/x/sys/windows/svc/mgr"
 )
 
 // CredentialProviderCLSID is the COM class of Fleet's credential provider and its filter (one class, both interfaces).
@@ -223,13 +224,17 @@ func (s *WindowsSystem) InstallCredentialProvider(componentsDir, dir string) err
 	if err := setDefaultValue(credentialProvidersKey+CredentialProviderCLSID, credentialProviderName); err != nil {
 		return err
 	}
+	pids, err := processesInSession("LogonUI.exe", activeConsoleSession())
+	if err != nil {
+		return err // registered again on the next step, which lists them again
+	}
 	s.staleLogonUI = make(map[uint32]*staleLogonUI)
 	var startErr error
-	for _, pid := range processesInSession("LogonUI.exe", activeConsoleSession()) {
+	for _, pid := range pids {
+		// Without its start time it's still checked: a LogonUI that reused its process ID loads the provider anyway.
 		created, err := processStartTime(pid)
 		if err != nil {
 			startErr = err
-			continue
 		}
 		s.staleLogonUI[pid] = &staleLogonUI{created: created}
 	}
@@ -243,8 +248,12 @@ func (s *WindowsSystem) ReloadSignInScreen() (SignInScreenCheck, error) {
 	if sessionUser(session) != "" {
 		return SignInScreenReady, nil
 	}
+	pids, err := processesInSession("LogonUI.exe", session)
+	if err != nil {
+		return SignInScreenReady, err
+	}
 	result := SignInScreenReady
-	for _, pid := range processesInSession("LogonUI.exe", session) {
+	for _, pid := range pids {
 		stale := s.staleLogonUI[pid]
 		if stale == nil {
 			// It started after the credential provider was registered, so it loads it.
@@ -254,6 +263,7 @@ func (s *WindowsSystem) ReloadSignInScreen() (SignInScreenCheck, error) {
 		log.Info().Uint32("pid", pid).Int("not_loaded", stale.notLoaded).Int("check", int(check)).Err(err).
 			Msg("windows zero-touch: checked a sign-in screen that started before the credential provider was registered")
 		if err != nil {
+			stale.notLoaded = 0 // only checks in a row count
 			return result, err
 		}
 		if check != SignInScreenStarting {
@@ -294,13 +304,16 @@ func reloadLogonUI(pid, session uint32, stale *staleLogonUI) (SignInScreenCheck,
 	if err := windows.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
 		return SignInScreenReady, fmt.Errorf("read LogonUI start time: %w", err)
 	}
-	if created != stale.created {
+	if stale.created != (windows.Filetime{}) && created != stale.created {
 		// The process ID was reused by a LogonUI that started after the credential provider was registered.
 		return SignInScreenReady, nil
 	}
 	loaded, err := moduleLoaded(pid, strings.TrimSuffix(CredentialProviderDLL, ".dll"))
-	if err != nil || loaded {
+	if err != nil {
 		return SignInScreenReady, err
+	}
+	if loaded {
+		return SignInScreenReady, nil
 	}
 	if stale.notLoaded++; stale.notLoaded < staleLogonUIChecks {
 		return SignInScreenStarting, nil
@@ -499,13 +512,14 @@ func sessionUser(session uint32) string {
 
 // processInSession reports whether a process with this image name runs in the session.
 func processInSession(image string, session uint32) bool {
-	return len(processesInSession(image, session)) > 0
+	pids, err := processesInSession(image, session)
+	return err == nil && len(pids) > 0
 }
 
-func processesInSession(image string, session uint32) []uint32 {
+func processesInSession(image string, session uint32) ([]uint32, error) {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("list processes: %w", err)
 	}
 	defer windows.CloseHandle(snap) //nolint:errcheck
 	var pids []uint32
@@ -519,7 +533,10 @@ func processesInSession(image string, session uint32) []uint32 {
 			}
 		}
 	}
-	return pids
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return nil, fmt.Errorf("list processes: %w", err)
+	}
+	return pids, nil
 }
 
 // moduleLoaded reports whether process pid has a module whose file name starts with prefix.
@@ -543,6 +560,9 @@ func moduleLoaded(pid uint32, prefix string) (bool, error) {
 		if strings.HasPrefix(strings.ToLower(windows.UTF16ToString(me.Module[:])), strings.ToLower(prefix)) {
 			return true, nil
 		}
+	}
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return false, fmt.Errorf("list modules of process %d: %w", pid, err)
 	}
 	return false, nil
 }
@@ -632,6 +652,26 @@ func (s *WindowsSystem) InstallerPackage() (string, error) {
 		}
 	}
 	return "", errors.New("read fleetd's installer package: path kept growing")
+}
+
+func (s *WindowsSystem) RemoveResetInstaller() error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return fmt.Errorf("connect to the service manager: %w", err)
+	}
+	defer m.Disconnect() //nolint:errcheck
+	svc, err := m.OpenService(constant.WindowsZeroTouchResetService)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer svc.Close() //nolint:errcheck
+	if err := svc.Delete(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
+		return err
+	}
+	return nil
 }
 
 func (s *WindowsSystem) ProtectDir(dir string) error {

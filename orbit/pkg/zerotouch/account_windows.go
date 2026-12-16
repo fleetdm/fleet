@@ -144,7 +144,7 @@ func machineSID() (string, error) {
 }
 
 // keptUser reports whether a profile on the device belongs to an account someone can sign in with (see keptProfile). With
-// logAll it logs each profile's verdict.
+// logAll it logs the counts even when nothing was kept.
 func keptUser(logAll bool) (bool, error) {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList`,
 		registry.ENUMERATE_SUB_KEYS)
@@ -160,18 +160,28 @@ func keptUser(logAll bool) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("get the machine SID: %w", err)
 	}
-	found := false
+	var kept, skipped int
 	for _, sid := range sids {
-		kept, err := keptProfile(sid, machine, localAccountBySID)
+		// SIDs identify the device, so they're logged at debug level only.
+		k, err := keptProfile(sid, machine, localAccountBySID)
 		if err != nil {
-			return false, err
+			skipped++
+			log.Debug().Err(err).Str("sid", sid).Msg("windows zero-touch: user profile check failed, skipping it")
+			continue
 		}
-		if logAll || kept {
-			log.Info().Str("sid", sid).Str("machine_sid", machine).Bool("kept", kept).Msg("windows zero-touch: user profile")
+		if k {
+			kept++
 		}
-		found = found || kept
+		log.Debug().Str("sid", sid).Str("machine_sid", machine).Bool("kept", k).Msg("windows zero-touch: user profile")
 	}
-	return found, nil
+	switch {
+	case skipped > 0:
+		log.Warn().Int("profiles", len(sids)).Int("kept", kept).Int("skipped", skipped).
+			Msg("windows zero-touch: checked user profiles, some couldn't be checked")
+	case logAll || kept > 0:
+		log.Info().Int("profiles", len(sids)).Int("kept", kept).Msg("windows zero-touch: checked user profiles")
+	}
+	return kept > 0, nil
 }
 
 // localAccountBySID returns a local account's name, "" if it's gone, and whether it's enabled.

@@ -415,8 +415,13 @@ func TestDecide(t *testing.T) {
 			})
 		}
 
-		_, err := Decide(t.TempDir(), true, &fakeSystem{inSetup: true, keptUserErr: errors.New("access denied")})
-		require.ErrorContains(t, err, "access denied")
+		root := t.TempDir()
+		active, err := Decide(root, true, &fakeSystem{inSetup: true, keptUserErr: errors.New("access denied")})
+		require.NoError(t, err)
+		require.True(t, active, "a failed check goes on with zero-touch")
+		st, err := readState(filepath.Join(root, dirName))
+		require.NoError(t, err)
+		require.Equal(t, PhasePreparing, st.Phase, "decided for good")
 	})
 
 	t.Run("processor check fails", func(t *testing.T) {
@@ -1069,6 +1074,8 @@ func TestKeptProfile(t *testing.T) {
 		machine + "-1004": {"_fleetsignin", true},
 		machine + "-1005": {"defaultuser0", true},
 		machine + "-1006": {"_fleetadmin", true},
+		machine + "-1008": {"defaultuser100000", true},
+		machine + "-1009": {"defaultuser.jane", true},
 	}
 	lookup := func(sid string) (string, bool, error) {
 		a := accounts[sid]
@@ -1089,6 +1096,8 @@ func TestKeptProfile(t *testing.T) {
 		machine + "-1005":          false,
 		machine + "-1006":          true,
 		machine + "-1007":          false,
+		machine + "-1008":          false,
+		machine + "-1009":          true,
 		machine + "1-1001":         true,
 		"S-1-5-21-1-2-30-1001":     true,
 		machine + "-1001-extra":    false,
