@@ -4853,7 +4853,7 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
           "ai_tool": false,
           "generated_cpe": "cpe:2.3:a:gnu:glibc:2.12:*:*:*:*:*:*:*",
           "last_opened_at": "2021-08-18T21:14:00Z",
-          "installed_at": "2021-06-01T15:02:11Z",
+          "last_installed_at": "2021-06-01T15:02:11Z",
           "vulnerabilities": [
             {
               "cve": "CVE-2009-5155",
@@ -5459,7 +5459,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
         "ai_tool": false,
         "bundle_identifier": "com.some.app",
         "last_opened_at": "2021-08-18T21:14:00Z",
-        "installed_at": "2021-06-01T15:02:11Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/usr/lib/some-path-2"]
@@ -5472,7 +5472,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
         "ai_tool": false,
         "upgrade_code": "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}",
         "last_opened_at": "2021-08-18T21:14:00Z",
-        "installed_at": "2021-06-01T15:02:11Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/usr/lib/some-path-2"]
@@ -5833,7 +5833,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         "ai_tool": false,
         "bundle_identifier": "com.google.Gmail",
         "last_opened_at": "2021-08-18T21:14:00Z",
-        "installed_at": "2021-06-01T15:02:11Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/var/containers/Bundle/Application/"]
@@ -5846,7 +5846,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         "ai_tool": false,
         "bundle_identifier": "com.tinyspeck.chatlyio",
         "last_opened_at": "2021-08-18T21:14:00Z",
-        "installed_at": "2021-06-01T15:02:11Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/var/containers/Bundle/Application/"]
@@ -6330,7 +6330,7 @@ For iOS/iPadOS hosts, Fleet omits identifying details from the response: `uuid`,
         "extension_for": "",
         "bundle_identifier": "com.some.app",
         "last_opened_at": "2021-08-18T21:14:00Z",
-        "installed_at": "2021-06-01T15:02:11Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null
       }
@@ -7316,7 +7316,7 @@ On macOS hosts, `last_opened_at` is supported for software from the `apps` sourc
 
 On Windows hosts, `last_opened_at` is supported for software from the `programs` source. On Linux hosts, `last_opened_at` is supported for software from the `deb_packages` and `rpm_packages` sources. On Windows and Linux hosts, it represents the last open time of any version.
 
-`installed_at` is when Fleet first saw this version of the software on the host, not necessarily when it was installed. For software that was already on the host when it enrolled, it's when Fleet first collected the host's software after enrollment. If the software is updated, or uninstalled and reinstalled, `installed_at` changes to when Fleet saw the new version. It's empty (`""`) when Fleet doesn't know when it first saw the software.
+`last_installed_at` is when Fleet first saw this version of the software on the host. For software that was already there at enrollment, it's when Fleet first collected the host's software. It resets after an update or reinstall. It's empty (`""`) when Fleet doesn't know. It's different from `last_install.installed_at`, which is when Fleet finished installing the software.
 
 `signature_information` is returned for macOS software from the `apps` and `homebrew_packages` sources.
 
@@ -7393,7 +7393,7 @@ For App Store apps, `app_store_app.version_id` is the ID of the version of the a
             }
           ],
           "last_opened_at": "2026-06-04T15:22:36Z",
-          "installed_at": "2026-03-10T17:41:09Z"
+          "last_installed_at": "2026-03-10T17:41:09Z"
         }
       ],
       "display_name": "",
@@ -7445,7 +7445,7 @@ For App Store apps, `app_store_app.version_id` is the ID of the version of the a
             }
           ],
           "last_opened_at": "",
-          "installed_at": ""
+          "last_installed_at": ""
         }
       ],
       "display_name": "",
@@ -7537,7 +7537,7 @@ On macOS hosts, `last_opened_at` is supported for software from the `apps` sourc
 
 On Windows hosts, `last_opened_at` is supported for software from the `programs` source. On Linux hosts, `last_opened_at` is supported for software from the `deb_packages` and `rpm_packages` sources. On Windows and Linux hosts, it represents the last open time of any version.
 
-`installed_at` is when Fleet first saw this version of the software on the host, not necessarily when it was installed. For software that was already on the host when it enrolled, it's when Fleet first collected the host's software after enrollment. If the software is updated, or uninstalled and reinstalled, `installed_at` changes to when Fleet saw the new version. It's empty (`""`) when Fleet doesn't know when it first saw the software.
+`last_installed_at` is when Fleet first saw this version of the software on the host. For software that was already there at enrollment, it's when Fleet first collected the host's software. It resets after an update or reinstall. It's empty (`""`) when Fleet doesn't know. It's different from `last_install.installed_at`, which is when Fleet finished installing the software.
 
 `signature_information` is returned for macOS software from the `apps` and `homebrew_packages` sources.
 
@@ -7612,7 +7612,7 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
             }
           ],
           "last_opened_at": "2026-06-04T15:22:36Z",
-          "installed_at": "2026-03-10T17:41:09Z"
+          "last_installed_at": "2026-03-10T17:41:09Z"
         }
       ],
       "display_name": "",
@@ -7664,7 +7664,7 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
             }
           ],
           "last_opened_at": "",
-          "installed_at": ""
+          "last_installed_at": ""
         }
       ],
       "display_name": "",
