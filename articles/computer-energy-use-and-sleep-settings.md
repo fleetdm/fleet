@@ -5,7 +5,7 @@
 ## Key takeaways
 
 - **Measured energy, not spec-sheet guesses.** Apple silicon Macs keep a running total of the energy they use, and the Sustainability dashboard turns it into kWh per day.
-- **A carbon number you can explain.** Carbon is kWh times the grid intensity of each computer's country, clearly labeled as an estimate.
+- **A carbon number you can explain.** Carbon is kWh times the grid intensity of each computer's country.
 - **See what keeps computers awake.** The dashboard shows which settings and which apps stop computers from sleeping.
 - **Fix sleep settings in a few clicks.** Pick the timeouts you want and copy a ready-made configuration profile or script into Fleet.
 - **Repair batteries instead of replacing laptops.** Battery health shows which laptops need a new battery, not a new computer.
@@ -18,7 +18,7 @@ Fleet's agent already collects what the computers actually report. The Sustainab
 
 ## Measured, not modeled
 
-Apple silicon Macs, laptops and desktops alike, keep a running total of the energy the whole system has used since boot. A DEX report reads it every hour, and each refresh turns the difference since the last reading into kWh, spread over the days it covers.
+Apple silicon Macs keep a running total of the energy the whole system has used since boot. A DEX report reads it every hour, and each refresh turns the difference since the last reading into kWh, spread over the days it covers.
 
 <!-- Numbers and screenshots come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. Over-time charts are captured with All fleets selected, because the Dec 3 to 6 history recorded every computer as Unassigned and the Workstations view has gaps on those days. -->
 ![Energy used per day across Fleet's Macs](../website/assets/images/articles/12-days-of-dex-sustainability-energy-per-day-746x504@2x.png)
