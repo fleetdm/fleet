@@ -1,0 +1,41 @@
+- name: Collect hosts with low disk space (macOS and Linux)
+  description: |-
+    Returns a row for hosts with less than 20% of disk space available on the root volume. Hosts with 20% or more available return no rows.
+  query: |-
+    SELECT
+      path,
+      device,
+      ROUND(CAST(blocks_available AS REAL) / blocks * 100, 1) AS percent_free,
+      ROUND(CAST(blocks_available AS REAL) * blocks_size / 1073741824, 1) AS gb_free,
+      ROUND(CAST(blocks AS REAL) * blocks_size / 1073741824, 1) AS gb_total
+    FROM mounts
+    WHERE path = '/'
+      AND blocks > 0
+      AND CAST(blocks_available AS REAL) / blocks < 0.20;
+  interval: 3600
+  observer_can_run: true
+  automations_enabled: false
+  logging: snapshot
+  platform: darwin,linux
+- name: Collect hosts with low disk space (Windows)
+  description: |-
+    Returns a row for hosts with less than 20% of disk space available across NTFS drives. Hosts with 20% or more available return no rows.
+  query: |-
+    SELECT
+      percent_free,
+      gb_free,
+      gb_total
+    FROM (
+      SELECT
+        ROUND(CAST(SUM(free_space) AS REAL) / SUM(size) * 100, 1) AS percent_free,
+        ROUND(CAST(SUM(free_space) AS REAL) / 1073741824, 1) AS gb_free,
+        ROUND(CAST(SUM(size) AS REAL) / 1073741824, 1) AS gb_total
+      FROM logical_drives
+      WHERE file_system = 'NTFS'
+    )
+    WHERE percent_free < 20;
+  interval: 3600
+  observer_can_run: true
+  automations_enabled: false
+  logging: snapshot
+  platform: windows
