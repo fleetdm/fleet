@@ -86,7 +86,8 @@ func androidSoftwareKeyErrFree(key string) string {
 // AndroidPremiumOnlyJSONKeys are keys that may not be included in user-provided Android
 // configuration profiles for non-Premium licenses and associated error messages when they are included
 var AndroidPremiumOnlyJSONKeys = map[string]string{
-	"systemUpdate": `Android OS updates ("systemUpdate") is Fleet Premium only.`,
+	"systemUpdate":        `Android OS updates ("systemUpdate") is Fleet Premium only.`,
+	"unifiedUpdatePolicy": `Android updates ("unifiedUpdatePolicy") is Fleet Premium only.`,
 }
 
 func (m *MDMAndroidConfigProfile) ValidateUserProvided(isPremium bool) error {
@@ -135,6 +136,13 @@ func (m *MDMAndroidConfigProfile) ValidateUserProvided(isPremium bool) error {
 	// This only checks that every value has the right type.
 	if err := jsondecode.Unmarshal(m.RawJSON, &androidmanagement.Policy{}); err != nil {
 		return parseAndroidProfileValidationError(err)
+	}
+
+	// Google removed systemUpdate.allowedDaysWithoutUpdate, so the Go client would drop it at delivery.
+	if systemUpdate, ok := profileKeyMap["systemUpdate"].(map[string]any); ok {
+		if _, ok := systemUpdate["allowedDaysWithoutUpdate"]; ok {
+			return errors.New(`Invalid JSON payload. "systemUpdate.allowedDaysWithoutUpdate" is no longer supported by Android.`)
+		}
 	}
 
 	if err := validateAndroidProfileFleetVariables(m.RawJSON, profileKeyMap); err != nil {
@@ -441,7 +449,7 @@ var androidAppPolicyEnums = map[string][]string{
 	"alwaysOnVpnLockdownExemption": {"ALWAYS_ON_VPN_LOCKDOWN_EXEMPTION_UNSPECIFIED", "VPN_LOCKDOWN_ENFORCED", "VPN_LOCKDOWN_EXEMPTION"},
 	"autoUpdateMode":               {"AUTO_UPDATE_MODE_UNSPECIFIED", "AUTO_UPDATE_DEFAULT", "AUTO_UPDATE_POSTPONED", "AUTO_UPDATE_HIGH_PRIORITY"},
 	"connectedWorkAndPersonalApp":  {"CONNECTED_WORK_AND_PERSONAL_APP_UNSPECIFIED", "CONNECTED_WORK_AND_PERSONAL_APP_DISALLOWED", "CONNECTED_WORK_AND_PERSONAL_APP_ALLOWED"},
-	"credentialProviderPolicy":     {"CREDENTIAL_PROVIDER_POLICY_UNSPECIFIED", "CREDENTIAL_PROVIDER_ALLOWED"},
+	"credentialProviderPolicy":     {"CREDENTIAL_PROVIDER_POLICY_UNSPECIFIED", "CREDENTIAL_PROVIDER_ALLOWED", "CREDENTIAL_PROVIDER_DISALLOWED"},
 	"customAppConfig.userUninstallSettings": {
 		"USER_UNINSTALL_SETTINGS_UNSPECIFIED", "DISALLOW_UNINSTALL_BY_USER", "ALLOW_UNINSTALL_BY_USER",
 	},
@@ -464,6 +472,9 @@ var androidAppPolicyEnums = map[string][]string{
 		"PREFERENTIAL_NETWORK_ID_UNSPECIFIED", "NO_PREFERENTIAL_NETWORK", "PREFERENTIAL_NETWORK_ID_ONE",
 		"PREFERENTIAL_NETWORK_ID_TWO", "PREFERENTIAL_NETWORK_ID_THREE", "PREFERENTIAL_NETWORK_ID_FOUR",
 		"PREFERENTIAL_NETWORK_ID_FIVE",
+	},
+	"roles.extraCapabilities.localDeviceWipeCommand": {
+		"LOCAL_DEVICE_WIPE_COMMAND_UNSPECIFIED", "LOCAL_DEVICE_WIPE_COMMAND_DISALLOWED", "LOCAL_DEVICE_WIPE_COMMAND_ALLOWED",
 	},
 	"roles.roleType": {
 		"ROLE_TYPE_UNSPECIFIED", "COMPANION_APP", "KIOSK", "MOBILE_THREAT_DEFENSE_ENDPOINT_DETECTION_RESPONSE",
@@ -567,6 +578,17 @@ func validateAndroidAppPolicyValues(cfg *androidmanagement.ApplicationPolicy) er
 		fieldPath := fmt.Sprintf("roles.%d.roleType", i)
 		if err := checkEnum("roles.roleType", fieldPath, role.RoleType); err != nil {
 			return err
+		}
+		if role.ExtraCapabilities != nil {
+			wipePath := fmt.Sprintf("roles.%d.extraCapabilities.localDeviceWipeCommand", i)
+			wipe := role.ExtraCapabilities.LocalDeviceWipeCommand
+			if err := checkEnum("roles.extraCapabilities.localDeviceWipeCommand", wipePath, wipe); err != nil {
+				return err
+			}
+			// Google allows local wipe only for the COMPANION_APP role, which is reserved for Fleet's agent.
+			if wipe == "LOCAL_DEVICE_WIPE_COMMAND_ALLOWED" {
+				return &BadRequestError{Message: fmt.Sprintf(`Couldn't update configuration. %q isn't supported for %q.`, wipe, wipePath)}
+			}
 		}
 		// Google rejects a role without a type, which an omitted roleType also is.
 		if role.RoleType == "" || role.RoleType == "ROLE_TYPE_UNSPECIFIED" {

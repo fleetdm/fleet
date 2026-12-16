@@ -77,10 +77,15 @@ func TestValidateAndroidAppConfiguration(t *testing.T) {
 			expectError: false,
 		},
 		{
-			name:        "invalid - credentialProviderPolicy bad value",
+			name:        "valid - credentialProviderPolicy disallowed",
 			config:      json.RawMessage(`{"credentialProviderPolicy": "CREDENTIAL_PROVIDER_DISALLOWED"}`),
+			expectError: false,
+		},
+		{
+			name:        "invalid - credentialProviderPolicy bad value",
+			config:      json.RawMessage(`{"credentialProviderPolicy": "CREDENTIAL_PROVIDER_BLOCKED"}`),
 			expectError: true,
-			errorMsg:    `Couldn't update configuration. "CREDENTIAL_PROVIDER_DISALLOWED" is not a supported value for "credentialProviderPolicy".`,
+			errorMsg:    `Couldn't update configuration. "CREDENTIAL_PROVIDER_BLOCKED" is not a supported value for "credentialProviderPolicy".`,
 		},
 		{
 			name:        "invalid - credentialProviderPolicy bad type",
@@ -468,6 +473,17 @@ func TestValidateAndroidAppConfiguration(t *testing.T) {
 			config:      json.RawMessage(`{"roles": [{"roleType": "SYSTEM_HEALTH_MONITORING"}, {"roleType": "SYSTEM_HEALTH_MONITORING"}]}`),
 			expectError: true,
 			errorMsg:    `Couldn't update configuration. "SYSTEM_HEALTH_MONITORING" is listed more than once in "roles".`,
+		},
+		{
+			name:        "invalid - roles localDeviceWipeCommand allowed",
+			config:      json.RawMessage(`{"roles": [{"roleType": "SYSTEM_HEALTH_MONITORING", "extraCapabilities": {"localDeviceWipeCommand": "LOCAL_DEVICE_WIPE_COMMAND_ALLOWED"}}]}`),
+			expectError: true,
+			errorMsg:    `Couldn't update configuration. "LOCAL_DEVICE_WIPE_COMMAND_ALLOWED" isn't supported for "roles.0.extraCapabilities.localDeviceWipeCommand".`,
+		},
+		{
+			name:        "valid - roles localDeviceWipeCommand disallowed",
+			config:      json.RawMessage(`{"roles": [{"roleType": "SYSTEM_HEALTH_MONITORING", "extraCapabilities": {"localDeviceWipeCommand": "LOCAL_DEVICE_WIPE_COMMAND_DISALLOWED"}}]}`),
+			expectError: false,
 		},
 		{
 			name:        "invalid - KIOSK role",
@@ -884,6 +900,38 @@ func TestValidateUserProvided_SoftwareKeys(t *testing.T) {
 		err = prof.ValidateUserProvided(false)
 		require.EqualError(t, err, AndroidSoftwareJSONKeysFree[key])
 		require.Contains(t, err.Error(), "Fleet Premium only")
+	}
+}
+
+func TestValidateUserProvided_NewerPolicyFields(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		json    string
+		premium bool
+		wantErr string
+	}{
+		{"backupService", `{"backupService": "BACKUP_SERVICE_DISABLED"}`, false, ""},
+		{"crossDevicePolicies", `{"crossDevicePolicies": {}}`, false, ""},
+		{"autofillPolicy", `{"autofillPolicy": "AUTOFILL_DISABLED"}`, false, ""},
+		{"deviceWidePolicies", `{"deviceWidePolicies": {}}`, false, ""},
+		{"unifiedUpdatePolicy free", `{"unifiedUpdatePolicy": {}}`, false, `Android updates ("unifiedUpdatePolicy") is Fleet Premium only.`},
+		{"unifiedUpdatePolicy premium", `{"unifiedUpdatePolicy": {}, "systemUpdate": {"type": "AUTOMATIC"}}`, true, ""},
+		{"wrong type", `{"backupService": {"x": 1}}`, false, `Invalid JSON payload. "backupService" format is wrong.`},
+		{"unknown key", `{"notAPolicyField": true}`, false, `Invalid JSON payload. Unknown key "notAPolicyField"`},
+		{
+			"removed allowedDaysWithoutUpdate", `{"systemUpdate": {"type": "AUTOMATIC", "allowedDaysWithoutUpdate": 5}}`, true,
+			`Invalid JSON payload. "systemUpdate.allowedDaysWithoutUpdate" is no longer supported by Android.`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			prof := MDMAndroidConfigProfile{Name: "p", RawJSON: []byte(tt.json)}
+			err := prof.ValidateUserProvided(tt.premium)
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.EqualError(t, err, tt.wantErr)
+		})
 	}
 }
 

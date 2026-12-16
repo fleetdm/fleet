@@ -91,7 +91,7 @@ ANDROID_FORBIDDEN = {"statusReportingSettings", "applications", "appFunctions", 
                      "uninstallAppsDisabled", "blockApplicationsEnabled", "appAutoUpdatePolicy",
                      "kioskCustomLauncherEnabled", "kioskCustomization", "persistentPreferredActivities",
                      "setupActions", "encryptionPolicy"}
-ANDROID_PREMIUM = {"systemUpdate"}
+ANDROID_PREMIUM = {"systemUpdate", "unifiedUpdatePolicy"}
 SQL_ALIAS_STOPWORDS = {"where", "on", "join", "left", "right", "inner", "cross", "natural", "outer", "group", "order",
                        "limit", "union", "using", "having", "and", "or", "not", "as", "set", "when", "then", "else",
                        "end", "select", "from", "values", "intersect", "except", "with"}
