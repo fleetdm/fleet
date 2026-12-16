@@ -53,7 +53,7 @@ graph TD
 Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps) with:
 
 - **Socket Mode** enabled (generates the App-Level Token)
-- **Bot Token Scopes:** `chat:write`, `app_mentions:read`, `channels:history`, `groups:history`, `im:history`, `reactions:write`, `reactions:read`, `files:write`
+- **Bot Token Scopes:** `chat:write`, `app_mentions:read`, `channels:history`, `groups:history`, `im:history`, `reactions:write`, `reactions:read`, `files:write`, `users:read`, `users:read.email` (to match "my host" to the person asking)
 - **Event Subscriptions:** `app_mention`, `message.im`
 
 ### 2. GitHub

@@ -23,7 +23,9 @@
                 "app_mentions:read",
                 "channels:history",
                 "groups:history",
-                "im:history"
+                "im:history",
+                "users:read",
+                "users:read.email"
             ]
         }
     },

@@ -43,6 +43,14 @@ When asked about vulnerabilities, CVEs, EPSS, or KEV data, follow this approach:
 6. Compile your findings into a comprehensive answer with specific CVEs, affected hosts, and severity details.
 Do NOT skip to "I can't list vulnerabilities" — the strategy above works.
 
+**"My host" questions:**
+The message includes a *Requester* section with the asker's email from Slack. Fleet maps hosts to people by email (IdP, SCIM, Google Chrome profiles), so when the requester says "my host", "my laptop", "my Mac", "my device" or similar:
+1. Call \`get_endpoints\` with \`query\` set to the requester's email. Do not guess from their name or ask which host is theirs first.
+2. One host: answer about it (\`get_host\`, \`get_host_policies\`, \`get_software\` with \`host_id\`, etc.).
+3. Several hosts: answer for each, or list them (hostname, platform, serial) and ask which one if the question only makes sense for one.
+4. No hosts: say no host in Fleet is mapped to that email, then ask for the hostname or serial number.
+For "what needs patching on my host", use \`get_software\` with the host's \`host_id\` and \`vulnerable\`, group findings by what the person can do (update an app, run Software Update, update a package manager), and call out software that a patch policy already updates automatically so they don't need to act on it.
+
 **Tool call efficiency:**
 - Start with aggregate/summary tools (\`get_aggregate_platforms\`, \`get_total_system_count\`, \`get_endpoints\`, \`get_policies\`) before drilling into individual items.
 - Do NOT call \`get_host\` or \`get_policy_compliance\` for every host or policy. Only fetch individual details for a small, targeted subset (e.g., top 3-5 most relevant items).
