@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -402,30 +401,25 @@ func OrbitDefaultTables(opts PluginOpts) []osquery.OsqueryPlugin {
 		// sentinelone: local SentinelOne agent state, from `sentinelctl status`.
 		// Registered on every platform: hosts without the agent report no rows.
 		table.NewPlugin("sentinelone", sentinelone.Columns(), sentinelone.Generate),
-	}
 
-	// Upstream only registers these where its symlink-refusing file scanner has a
-	// backend; on other platforms they would only report "unsupported". They rely on
-	// RecoverPanics at registration (as upstream's main.go does): osquery-go doesn't
-	// recover, so a panic in a generate func would otherwise crash orbit.
-	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" || runtime.GOOS == "windows" {
-		plugins = append(plugins,
-			table.NewPlugin("mcp_servers", mcpservers.MCPServersColumns(),
-				macadminsutils.RecoverPanics("mcp_servers", func(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
-					return mcpservers.MCPServersGenerate(ctx, queryContext, opts.Socket)
-				}),
-			),
-			table.NewPlugin("go_modules", gomodules.GoModulesColumns(),
-				macadminsutils.RecoverPanics("go_modules", func(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
-					return gomodules.GoModulesGenerate(ctx, queryContext, opts.Socket)
-				}),
-			),
-			table.NewPlugin("terraform_providers", terraformproviders.TerraformProvidersColumns(),
-				macadminsutils.RecoverPanics("terraform_providers", func(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
-					return terraformproviders.TerraformProvidersGenerate(ctx, queryContext, opts.Socket)
-				}),
-			),
-		)
+		// From the Mac Admins extension, which relies on RecoverPanics at registration
+		// (as upstream's main.go does): osquery-go doesn't recover, so a panic in a
+		// generate func would otherwise crash orbit.
+		table.NewPlugin("mcp_servers", mcpservers.MCPServersColumns(),
+			macadminsutils.RecoverPanics("mcp_servers", func(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
+				return mcpservers.MCPServersGenerate(ctx, queryContext, opts.Socket)
+			}),
+		),
+		table.NewPlugin("go_modules", gomodules.GoModulesColumns(),
+			macadminsutils.RecoverPanics("go_modules", func(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
+				return gomodules.GoModulesGenerate(ctx, queryContext, opts.Socket)
+			}),
+		),
+		table.NewPlugin("terraform_providers", terraformproviders.TerraformProvidersColumns(),
+			macadminsutils.RecoverPanics("terraform_providers", func(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
+				return terraformproviders.TerraformProvidersGenerate(ctx, queryContext, opts.Socket)
+			}),
+		),
 	}
 	return plugins
 }
