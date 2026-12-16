@@ -64,7 +64,29 @@ try {
     $exitCode = $process.ExitCode
     Write-Host "Install exit code: $exitCode"
     if ($null -eq $exitCode -or $exitCode -gt [int]::MaxValue) { $exitCode = 1 }
-    Exit $exitCode
+    if ($exitCode -ne 0) { Exit $exitCode }
+
+    # Setup exits while the Uninstall.exe it starts is still registering WinRAR
+    # in Add/Remove Programs, which is what Fleet reads to detect it.
+    Get-Process -Name Uninstall -ErrorAction SilentlyContinue | Where-Object {
+        $path = $_.Path
+        $path -and ($installDirs | Where-Object { $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) })
+    } | Wait-Process -Timeout 60 -ErrorAction SilentlyContinue
+
+    $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+    while ($stopwatch.Elapsed.TotalSeconds -lt 60) {
+        $entry = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -like "WinRAR *" -and $_.Publisher -like "win.rar GmbH*" -and $_.DisplayVersion } |
+            Select-Object -First 1
+        if ($entry) {
+            Write-Host "Registered $($entry.DisplayName) $($entry.DisplayVersion)."
+            Exit 0
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    Write-Host "Error: WinRAR Setup finished, but WinRAR wasn't registered in Add/Remove Programs within 60 seconds."
+    Exit 1
 
 } catch {
     Write-Host "Error: $_"
