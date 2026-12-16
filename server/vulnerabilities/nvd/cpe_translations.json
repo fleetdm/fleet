@@ -37,6 +37,16 @@
   },
   {
     "software": {
+      "name": ["Microsoft Teams.app", "Microsoft Teams classic.app"],
+      "source": ["apps"]
+    },
+    "filter": {
+      "product": ["teams"],
+      "vendor": ["microsoft"]
+    }
+  },
+  {
+    "software": {
       "bundle_identifier": ["us.zoom.xos"],
       "source": ["apps"]
     },
