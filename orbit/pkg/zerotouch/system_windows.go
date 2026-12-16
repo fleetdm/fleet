@@ -687,7 +687,7 @@ const protectedDirSDDL = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 // trustedInstallerSID is NT SERVICE\TrustedInstaller, which owns most of the folders Windows installs.
 const trustedInstallerSID = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 
-// ProtectDir also makes Administrators the owner, so the DACL stays as it set it.
+// ProtectDir sets protectedDirSDDL's owner and DACL on dir.
 func (s *WindowsSystem) ProtectDir(dir string) error {
 	sd, err := windows.SecurityDescriptorFromString(protectedDirSDDL)
 	if err != nil {

@@ -66,12 +66,24 @@ func armResetFor(rootDir, dir string, requested bool, sys ResetSystem) error {
 	return armResetIn(dir, requested && setUp, sys)
 }
 
+// errResetDirRefused marks a folder fleetd doesn't use: nothing in it is protected, written or removed.
+var errResetDirRefused = errors.New("not using it")
+
 func armResetIn(dir string, requested bool, sys ResetSystem) error {
-	// The folder and its parent have to be real directories.
-	for _, d := range []string{filepath.Dir(dir), dir} {
-		if fi, err := os.Lstat(d); err == nil && fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
-			return fmt.Errorf("%s is a link, not using it", d)
+	if requested {
+		// As in Decide: only Windows on Arm emulates x64, and it always has the API behind this check.
+		emulated, err := sys.RunsEmulated()
+		if err != nil {
+			log.Warn().Err(err).Msg("windows zero-touch: check the device's processor")
 		}
+		requested = !emulated
+	}
+	if err := checkResetDirs(dir, sys); err != nil {
+		// A fleetd that keeps no files has nothing to do in a folder it doesn't use.
+		if !requested && errors.Is(err, errResetDirRefused) {
+			return nil
+		}
+		return err
 	}
 	existing, err := os.ReadFile(filepath.Join(dir, resetAnswerName))
 	switch {
@@ -86,15 +98,10 @@ func armResetIn(dir string, requested bool, sys ResetSystem) error {
 	if !requested {
 		return disarmReset(dir, sys)
 	}
-	// As in Decide: only Windows on Arm emulates x64, and it always has the API behind this check.
-	emulated, err := sys.RunsEmulated()
-	if err != nil {
-		log.Warn().Err(err).Msg("windows zero-touch: check the device's processor")
-	}
-	if emulated {
-		return disarmReset(dir, sys)
-	}
 	if err := armReset(dir, sys); err != nil {
+		if errors.Is(err, errResetDirRefused) {
+			return err
+		}
 		// Files from an earlier start still install fleetd after a reset; a write is a rename, so each one is whole. The answer
 		// file still gets a new password, only into a directory that's still protected.
 		if armed(dir) {
@@ -148,6 +155,37 @@ func armReset(dir string, sys ResetSystem) error {
 	return writeResetAnswerFile(dir)
 }
 
+// checkResetDirs checks the folder and its parent where they exist: each has to be a real directory that belongs to SYSTEM,
+// Administrators or TrustedInstaller.
+func checkResetDirs(dir string, sys ResetSystem) error {
+	for _, d := range []string{filepath.Dir(dir), dir} {
+		fi, err := os.Lstat(d)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
+			return err
+		case fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0:
+			return fmt.Errorf("%s is a link, %w", d, errResetDirRefused)
+		}
+		if err := checkResetDirOwner(d, sys); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkResetDirOwner(dir string, sys ResetSystem) error {
+	trusted, err := sys.TrustedOwner(dir)
+	if err != nil {
+		return fmt.Errorf("check the owner of %s: %w", dir, err)
+	}
+	if !trusted {
+		return fmt.Errorf("%s doesn't belong to SYSTEM, Administrators or TrustedInstaller, %w", dir, errResetDirRefused)
+	}
+	return nil
+}
+
 // useResetDir creates dir limited to SYSTEM and Administrators, or uses the one there if it belongs to SYSTEM, Administrators or
 // TrustedInstaller. fleetd's own folder is limited again at each start; its parent keeps its permissions.
 func useResetDir(dir string, own bool, sys ResetSystem) error {
@@ -161,12 +199,8 @@ func useResetDir(dir string, own bool, sys ResetSystem) error {
 	case err != nil:
 		return err
 	}
-	trusted, err := sys.TrustedOwner(dir)
-	if err != nil {
-		return fmt.Errorf("check the owner of %s: %w", dir, err)
-	}
-	if !trusted {
-		return fmt.Errorf("%s doesn't belong to SYSTEM, Administrators or TrustedInstaller, not using it", dir)
+	if err := checkResetDirOwner(dir, sys); err != nil {
+		return err
 	}
 	if own {
 		if err := sys.ProtectDir(dir); err != nil {
@@ -176,7 +210,7 @@ func useResetDir(dir string, own bool, sys ResetSystem) error {
 	return nil
 }
 
-// createTemp creates path's temporary file new, so it starts with the folder's permissions.
+// createTemp creates path's temporary file new, removing one left from an earlier start.
 func createTemp(path string) (string, *os.File, error) {
 	tmp := path + ".tmp"
 	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {

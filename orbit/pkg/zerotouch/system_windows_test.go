@@ -95,8 +95,8 @@ func TestArmResetNeedsRealDirectories(t *testing.T) {
 		out, err := exec.Command("cmd", "/c", "mklink", "/J", junction, target).CombinedOutput()
 		require.NoError(t, err, string(out))
 		sys := &fakeResetSystem{msi: msi}
-		require.Error(t, armResetIn(dir, true, sys))
-		require.Error(t, armResetIn(dir, false, sys))
+		require.ErrorIs(t, armResetIn(dir, true, sys), errResetDirRefused)
+		require.NoError(t, armResetIn(dir, false, sys))
 		entries, err := os.ReadDir(target)
 		require.NoError(t, err)
 		require.Empty(t, entries)

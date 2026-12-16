@@ -106,6 +106,9 @@ type fakeResetSystem struct {
 	protectErr  error
 	created     []string
 	untrusted   []string
+	// untrustedLater are trusted at their first owner check only.
+	untrustedLater []string
+	ownerChecks    map[string]int
 	// installerRemovals counts the calls to RemoveResetInstaller.
 	installerRemovals int
 	removeErr         error
@@ -113,8 +116,13 @@ type fakeResetSystem struct {
 
 func (s *fakeResetSystem) RunsEmulated() (bool, error)       { return s.emulated, s.emulatedErr }
 func (s *fakeResetSystem) InstallerPackage() (string, error) { return s.msi, s.msiErr }
+
+// ProtectDir makes Administrators the owner, as on Windows.
 func (s *fakeResetSystem) ProtectDir(dir string) error {
 	s.protected = append(s.protected, dir)
+	if s.protectErr == nil {
+		s.untrusted = slices.DeleteFunc(s.untrusted, func(d string) bool { return d == dir })
+	}
 	return s.protectErr
 }
 func (s *fakeResetSystem) CreateProtectedDir(dir string) error {
@@ -122,6 +130,13 @@ func (s *fakeResetSystem) CreateProtectedDir(dir string) error {
 	return os.Mkdir(dir, 0o700)
 }
 func (s *fakeResetSystem) TrustedOwner(path string) (bool, error) {
+	if s.ownerChecks == nil {
+		s.ownerChecks = map[string]int{}
+	}
+	s.ownerChecks[path]++
+	if slices.Contains(s.untrustedLater, path) && s.ownerChecks[path] > 1 {
+		return false, nil
+	}
 	return !slices.Contains(s.untrusted, path), nil
 }
 func (s *fakeResetSystem) RemoveResetInstaller() error {
@@ -283,9 +298,9 @@ func TestArmReset(t *testing.T) {
 				require.NoError(t, os.Symlink(target, dir))
 			}
 			sys := &fakeResetSystem{msi: msi}
-			for _, requested := range []bool{true, false} {
-				require.Error(t, armResetIn(dir, requested, sys))
-			}
+			require.ErrorIs(t, armResetIn(dir, true, sys), errResetDirRefused)
+			require.NoError(t, armResetIn(dir, false, sys))
+			require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi, emulated: true}), "x64 package on Arm")
 			require.Empty(t, files(target))
 			require.Empty(t, sys.protected)
 		}
@@ -305,17 +320,38 @@ func TestArmReset(t *testing.T) {
 
 	t.Run("uses existing directories only with a trusted owner", func(t *testing.T) {
 		for _, untrustedParent := range []bool{true, false} {
-			parent := filepath.Join(t.TempDir(), "Recovery")
-			dir := filepath.Join(parent, "AutoApply")
-			require.NoError(t, os.MkdirAll(dir, 0o700))
-			sys := &fakeResetSystem{msi: msi, untrusted: []string{dir}}
-			if untrustedParent {
-				sys.untrusted = []string{parent}
+			for _, noPackage := range []bool{false, true} {
+				parent := filepath.Join(t.TempDir(), "Recovery")
+				dir := filepath.Join(parent, "AutoApply")
+				require.NoError(t, os.MkdirAll(dir, 0o700))
+				require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi}))
+				before := files(dir)
+
+				sys := &fakeResetSystem{msi: msi, untrusted: []string{dir}}
+				if untrustedParent {
+					sys.untrusted = []string{parent}
+				}
+				if noPackage {
+					sys.msiErr = errors.New("product not found")
+				}
+				// Twice: nothing may change who owns the folder in between.
+				for range 2 {
+					require.ErrorIs(t, armResetIn(dir, true, sys), errResetDirRefused)
+					require.NoError(t, armResetIn(dir, false, sys))
+				}
+				require.Equal(t, before, files(dir))
+				require.Empty(t, sys.protected)
+				require.Zero(t, sys.installerRemovals)
 			}
-			require.Error(t, armResetIn(dir, true, sys))
-			require.Empty(t, files(dir))
-			require.Empty(t, sys.protected)
 		}
+
+		dir := filepath.Join(t.TempDir(), "AutoApply")
+		require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi}))
+		before := files(dir)
+		sys := &fakeResetSystem{msi: msi, untrustedLater: []string{dir}}
+		require.ErrorIs(t, armResetIn(dir, true, sys), errResetDirRefused, "owner changed after the first look")
+		require.Equal(t, before, files(dir))
+		require.Empty(t, sys.protected)
 	})
 
 	t.Run("writes temporary files new", func(t *testing.T) {
