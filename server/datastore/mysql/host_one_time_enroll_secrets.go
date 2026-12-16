@@ -597,16 +597,22 @@ func (ds *Datastore) windowsEnrollSecretBatchResendTargetsDB(
 
 // rejectSharedSecretForMDMLinkedWindowsUUID refuses a shared enroll secret that would insert a host with the UUID of a Windows MDM
 // enrollment Fleet has linked. Enrollment matches hosts by osquery identifier, not by UUID, so a host with this UUID can still exist
-// (for example, osquery's instance identifier changed). An enrollment whose host IT deleted doesn't count: the device may have lost
-// it, as when reset outside Fleet, and then only fleetd can enroll it in MDM again.
-func rejectSharedSecretForMDMLinkedWindowsUUID(ctx context.Context, tx sqlx.ExtContext, hardwareUUID string) error {
+// (for example, osquery's instance identifier changed). For orbit, an enrollment whose host IT deleted doesn't count: the device may
+// have lost it, as when reset outside Fleet, and then only fleetd can enroll it in MDM again. osquery waits for orbit to recreate the
+// host, even when it re-enrolls first because fleetd was running, so its first enrollment after orbit is the one let in.
+func rejectSharedSecretForMDMLinkedWindowsUUID(
+	ctx context.Context, tx sqlx.ExtContext, hardwareUUID string, plane fleet.EnrollmentPlane,
+) error {
 	if hardwareUUID == "" {
 		return nil
 	}
+	liveHost := ""
+	if plane == fleet.EnrollmentPlaneOrbit {
+		liveHost = ` AND EXISTS (SELECT 1 FROM hosts h WHERE h.uuid = mwe.host_uuid)`
+	}
 	var linked bool
-	if err := sqlx.GetContext(ctx, tx, &linked, `
-		SELECT EXISTS (SELECT 1 FROM mdm_windows_enrollments mwe JOIN hosts h ON h.uuid = mwe.host_uuid WHERE mwe.host_uuid = ?)`,
-		hardwareUUID); err != nil {
+	if err := sqlx.GetContext(ctx, tx, &linked,
+		`SELECT EXISTS (SELECT 1 FROM mdm_windows_enrollments mwe WHERE mwe.host_uuid = ?`+liveHost+`)`, hardwareUUID); err != nil {
 		return ctxerr.Wrap(ctx, err, "check windows mdm enrollment linked to enrolling uuid")
 	}
 	if linked {

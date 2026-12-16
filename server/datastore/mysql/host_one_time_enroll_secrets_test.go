@@ -496,6 +496,9 @@ func testOneTimeEnrollSecretRejectShared(t *testing.T, ds *Datastore) {
 		device := insertWindowsEnrollment(t, ds, "hw-"+h.UUID, h.UUID)
 		require.NoError(t, ds.DeleteHost(ctx, h.ID))
 
+		// osquery waits for orbit, even when it re-enrolls first because fleetd was running.
+		_, err := ds.EnrollOsquery(ctx, osqueryEnrollOpts(h, nil, rejectWindowsOsquery)...)
+		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, nil)
 		recreated, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, rejectWindows)...)
 		require.NoError(t, err)
 		require.NotEqual(t, h.ID, recreated.ID)
