@@ -67,8 +67,8 @@ The declaration type is `com.apple.configuration.migration-assistant.settings`. 
 
 `ShouldDoManagedMigration` set to `true` is the baseline that makes migration safe for a managed Mac. `ShouldMigrateSecurityPrivacySettings` must also be present:
 
-- set to `true` to transfer the user's privacy and security settings
-- set to `false` to prevent privacy and security settings transfer 
+- Set to `true` to transfer the user's privacy and security settings
+- Set to `false` to prevent privacy and security settings transfer
 
 `RequiredPaths` and `ExcludedPaths` are optional and only shape which folders move. A profile with just the two boolean keys is a valid, complete configuration. `ExcludedAccounts` is also optional. It lists the short names of user accounts that aren't offered for migration, for example `["admin"]`.
 
