@@ -167,7 +167,7 @@ If you're creating an API-only user for an AI agent, such as one that uses [Flee
 fleetctl user create --name 'AI agent' --api-only --global-role 'observer_plus'
 ```
 
-Observer+ can read data, run live reports, and generate configuration profiles with AI, but can't change anything in Fleet. Changes still go through your GitOps repo.
+Observer+ can generate configuration profiles with AI but can't save them to Fleet. Add them to your GitOps repo instead.
 
 #### Changing permissions
 
