@@ -6,10 +6,10 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Add last installed at to host software", Up_20261214171634, Down_20261214171634)
+	MigrationClient.AddMigration("Add last installed at to host software", Up_20261216005544)
 }
 
-func Up_20261214171634(tx *sql.Tx) error {
+func Up_20261216005544(tx *sql.Tx) error {
 	if columnExists(tx, "host_software", "last_installed_at") {
 		return nil
 	}
@@ -20,9 +20,5 @@ func Up_20261214171634(tx *sql.Tx) error {
 	if _, err := tx.Exec(`ALTER TABLE host_software ADD COLUMN last_installed_at TIMESTAMP NULL DEFAULT NULL, ALGORITHM=INSTANT`); err != nil {
 		return fmt.Errorf("adding last_installed_at to host_software: %w", err)
 	}
-	return nil
-}
-
-func Down_20261214171634(tx *sql.Tx) error {
 	return nil
 }
