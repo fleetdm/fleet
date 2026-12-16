@@ -21,7 +21,7 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 ## Prerequisites
 
 - Fleet Premium 5.1.0 or later, with [Windows MDM turned on](https://fleetdm.com/guides/windows-mdm-setup).
-- Your IdP connected in **Settings > Integrations > Identity provider (IdP)**. If you haven't connected an IdP, end users see an error during setup.
+- Your IdP connected in **Settings > Integrations > Authentication (SSO) > End users**. If you haven't connected an IdP, end users see an error during setup.
 - Windows 11 Pro or Enterprise.
 - Everything in the provisioning package guide's [prerequisites](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#prerequisites).
 
@@ -30,7 +30,8 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 Choose the fleet new computers should join, then set up what happens on first boot.
 
 1. Select the fleet from the fleet dropdown.
-2. Go to **Controls > Setup experience > Users** and, under **End user authentication**, check **Require IdP authentication**.
+2. Optional: go to **Controls > Setup experience > Users** and, under **End user authentication**, check **Require IdP authentication**.
+   > **Note:** Computers set up with this guide always require end users to sign in with your IdP, whether or not **Require IdP authentication** is checked.
 3. Go to **Controls > Setup experience > Install software**, select the **Windows** tab, and add the software every end user should have on day one.
 4. Optional: go to **Controls > OS settings > Disk encryption** and turn on disk encryption. Fleet turns on BitLocker during setup and stores the recovery key.
 
@@ -76,6 +77,8 @@ This example hides five Windows setup pages.
 </unattend>
 ```
 
+> **Note:** For Arm computers, change `processorArchitecture="amd64"` to `processorArchitecture="arm64"`. Windows skips the component on Arm computers if the architecture doesn't match.
+
 See Microsoft's [OOBE settings](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-shell-setup-oobe) for every page you can hide and the other values each setting accepts.
 
 > **Note:** Don't hide the Join Wireless Network page (`HideWirelessSetupInOOBE`) unless the computers connect with Ethernet. End users need a network connection to sign in.
@@ -96,12 +99,10 @@ After you place the files on a computer, you can capture it as an image to keep 
 ## What end users see
 
 1. They turn on the computer and connect to Wi-Fi.
-2. Windows shows **Setting up your device** and opens your IdP's sign-in page.
+2. Windows shows **Setting up your device** and Fleet's **Authentication required** page. They select **Sign in**, which opens your IdP's sign-in page.
 3. They sign in with their work account.
 4. Fleet installs their software and shows progress on screen.
-5. They choose a password for their new Windows account.
-6. Windows signs them out. They sign in with their new password.
-7. Windows offers to set up a Windows Hello PIN.
+5. They choose a password for their new Windows account. Windows signs them in.
 
 > **Note:** A Windows password that matches the end user's IdP password is coming soon. Today, the end user chooses a new password at point 5 above.
 
