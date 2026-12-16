@@ -14,6 +14,7 @@ import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
 import { IConfig } from "interfaces/config";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
+import { isPremiumTier } from "utilities/permissions/permissions";
 
 import { isValidPemCertificate } from "../../../pages/hosts/ManageHostsPage/helpers";
 
@@ -359,7 +360,9 @@ const PlatformWrapper = ({
         <AndroidPanel
           enrollSecret={enrollSecret}
           isZeroTouchOnly={
-            config?.mdm.only_allow_android_zero_touch_enrollment || false
+            // The server ignores the setting on Fleet Free.
+            !!config?.mdm.only_allow_android_zero_touch_enrollment &&
+            isPremiumTier(config)
           }
         />
       );
