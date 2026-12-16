@@ -38,6 +38,7 @@ func DownloadInstaller(ctx context.Context, installerURL string, client *http.Cl
 	// (downloads.tableau.com) 403s any User-Agent without a known HTTP library
 	// token. Leading with fleet/<version> and keeping the Go token satisfies both.
 	req.Header.Set("User-Agent", installerUserAgent())
+	AuthorizeInstallerRequest(req)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -68,6 +69,46 @@ func DownloadInstaller(ctx context.Context, installerURL string, client *http.Cl
 	return tfr, FilenameFromResponse(resp), nil
 }
 
+// Homebrew serves formula bottles from GitHub's container registry, which answers
+// 401 to a request with no token. This is the anonymous token brew itself sends.
+const (
+	homebrewBottleHost  = "ghcr.io"
+	homebrewBottlePath  = "/v2/homebrew/"
+	homebrewBottleBlob  = "/blobs/sha256:"
+	homebrewBottleToken = "QQ=="
+)
+
+func isHomebrewBottle(u *url.URL) bool {
+	return u != nil && u.Scheme == "https" && u.Host == homebrewBottleHost &&
+		strings.HasPrefix(u.Path, homebrewBottlePath) && strings.Contains(u.Path, homebrewBottleBlob)
+}
+
+// AuthorizeInstallerRequest adds the token a Homebrew bottle download needs. Go's
+// HTTP client doesn't forward it when the registry redirects to its blob storage.
+func AuthorizeInstallerRequest(req *http.Request) {
+	if isHomebrewBottle(req.URL) {
+		req.Header.Set("Authorization", "Bearer "+homebrewBottleToken)
+	}
+}
+
+// homebrewBottleFilename names a bottle after its formula. Its URL ends in a
+// digest ("sha256:ed8b..."), which says nothing to an admin reading the file name.
+// The name doesn't end in .tar.gz, which fleetd would extract before the install
+// script runs.
+func homebrewBottleFilename(u *url.URL) string {
+	if !isHomebrewBottle(u) {
+		return ""
+	}
+	repo, digest, _ := strings.Cut(strings.TrimPrefix(u.Path, homebrewBottlePath), homebrewBottleBlob)
+	// The repository is "<tap>/<formula>", or "<tap>/<formula>/<version>" for a
+	// versioned formula such as node@22.
+	_, formula, _ := strings.Cut(repo, "/")
+	if formula == "" || len(digest) < 12 {
+		return ""
+	}
+	return strings.ReplaceAll(formula, "/", "@") + "-" + digest[:12] + ".bottle"
+}
+
 func installerUserAgent() string {
 	return "fleet/" + version.Version().Version + " Go-http-client/1.1"
 }
@@ -89,6 +130,17 @@ func FilenameFromResponse(resp *http.Response) string {
 					filename = unescapedFilename
 				}
 			}
+		}
+	}
+
+	if filename == "" {
+		// The request that got this response can be one a redirect created.
+		original := resp.Request
+		for original != nil && original.Response != nil && original.Response.Request != nil {
+			original = original.Response.Request
+		}
+		if original != nil {
+			filename = homebrewBottleFilename(original.URL)
 		}
 	}
 

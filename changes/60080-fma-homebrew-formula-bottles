@@ -1,0 +1,1 @@
+* Added support for downloading Homebrew formula bottles as Fleet-maintained app installers, so that command-line tools from Homebrew formulae can be Fleet-maintained apps on macOS.
