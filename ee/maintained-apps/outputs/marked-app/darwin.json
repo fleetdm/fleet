@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.2.43",
+      "version": "3.2.44",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.brettterpstra.marked';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.brettterpstra.marked' AND version_compare(bundle_short_version, '3.2.43') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.brettterpstra.marked' AND version_compare(bundle_short_version, '3.2.44') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.brettterpstra.marked' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://updates.markedapp.com/updates/Marked%203.2.43-1271.zip",
+      "installer_url": "https://updates.markedapp.com/updates/Marked%203.2.44-1272.zip",
       "install_script_ref": "626c1b41",
       "uninstall_script_ref": "786fce7a",
-      "sha256": "9eb48c3188c7867578c25df77c405f62cb5f74eeff87a152659936cb1b4793e2",
+      "sha256": "ed42efda3677f92ad321c4c15fd1d4970a79b86420ae5505b42e1a572f66e4d4",
       "default_categories": [
         "Productivity"
       ]

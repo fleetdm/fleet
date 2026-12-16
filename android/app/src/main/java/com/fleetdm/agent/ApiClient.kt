@@ -476,6 +476,7 @@ object ApiClient : CertificateApiClient {
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable
 data class EnrollRequest(
+    // ⚠️ Keep enrollSecret first: Fleet rejects enroll requests that don't start with enroll_secret.
     @SerialName("enroll_secret")
     val enrollSecret: String,
     @SerialName("hardware_uuid")

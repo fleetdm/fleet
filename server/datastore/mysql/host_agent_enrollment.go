@@ -84,6 +84,12 @@ func rejectAgentEnrollmentOverHostDB(ctx context.Context, tx sqlx.ExtContext, e 
 			return err
 		}
 	}
+	// Only orbit's config carries a held host's zero-touch sign-in token.
+	if e.Plane == fleet.EnrollmentPlaneOrbit && e.sharedSecret() && matched.OrbitEnrolled {
+		if err := rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx, tx, matched.ID); err != nil {
+			return err
+		}
+	}
 	if !e.AndroidSecret && e.RejectSharedSecretForAndroidMDMHosts {
 		if err := rejectAndroidDeviceIdentifiers(ctx, tx, e.androidDeviceIDReason(), e.HardwareUUID, e.OsqueryIdentifier); err != nil {
 			return err
