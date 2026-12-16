@@ -1210,6 +1210,39 @@ describe("ProfileFormPage", () => {
       ).not.toBeInTheDocument();
     });
 
+    it("offers Generate with AI at the manual view's URL, which opens the AI view", async () => {
+      const router = createMockRouter();
+      const props = ({
+        router,
+        location: createMockLocation({ pathname: MANUAL_PATH }),
+        routeParams: {},
+      } as unknown) as React.ComponentProps<typeof ProfileFormPage>;
+      const { user } = render(<ProfileFormPage {...props} />);
+
+      await user.click(
+        screen.getByRole("button", { name: "Generate with AI" })
+      );
+      expect(router.push).toHaveBeenCalledWith(NEW_PATH);
+    });
+
+    it("doesn't offer Generate with AI when Generative AI is off", () => {
+      renderAt(
+        MANUAL_PATH,
+        makeRenderer({
+          config: createMockConfig({
+            mdm: mdmConfig,
+            server_settings: {
+              ...createMockConfig().server_settings,
+              ai_features_disabled: true,
+            },
+          }),
+        })
+      );
+      expect(
+        screen.queryByRole("button", { name: "Generate with AI" })
+      ).not.toBeInTheDocument();
+    });
+
     it("shows the timeout banner when the AI view sent the admin there", () => {
       renderAt(MANUAL_PATH, render, { aiTimedOut: true });
       expect(
@@ -1260,6 +1293,9 @@ describe("ProfileFormPage", () => {
         expect(screen.getByLabelText("Name")).toHaveValue("Existing Windows")
       );
       expect(isAIView()).toBe(false);
+      expect(
+        screen.queryByRole("button", { name: "Generate with AI" })
+      ).not.toBeInTheDocument();
     });
   });
 });
