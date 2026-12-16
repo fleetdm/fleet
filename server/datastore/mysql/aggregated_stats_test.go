@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/rand"
@@ -172,6 +173,80 @@ func TestAggregatedStatsSkipsDeletedQueries(t *testing.T) {
 	require.NoError(t, ds.writer(ctx).SelectContext(ctx, &ids,
 		`SELECT id FROM aggregated_stats WHERE type = ?`, fleet.AggregatedStatsTypeScheduledQuery))
 	require.Equal(t, []uint{live.ID}, ids)
+}
+
+func TestCalculateAggregatedPerfStatsPercentiles(t *testing.T) {
+	ds := CreateMySQLDS(t)
+	ctx := t.Context()
+
+	type statRow struct {
+		hostID, queryType                int
+		userTime, systemTime, executions uint
+	}
+
+	// 20 hosts averaging 1..20 user time and 2..40 system time, so p50 is row 11 and p95 is row 20.
+	// The host with no executions must not count.
+	twentyHosts := []statRow{{hostID: 21, userTime: 1000, systemTime: 1000}}
+	for i := uint(1); i <= 20; i++ {
+		twentyHosts = append(twentyHosts, statRow{hostID: int(i), userTime: 2 * i, systemTime: 4 * i, executions: 2})
+	}
+
+	cases := []struct {
+		name string
+		rows []statRow
+		want map[string]any
+	}{
+		{
+			name: "no executions",
+			rows: []statRow{{hostID: 1, userTime: 5, systemTime: 5}},
+			want: map[string]any{"total_executions": 0.0},
+		},
+		{
+			name: "single host",
+			rows: []statRow{{hostID: 1, userTime: 50, systemTime: 30, executions: 10}},
+			want: map[string]any{
+				"user_time_p50": 5.0, "user_time_p95": 5.0, "system_time_p50": 3.0, "system_time_p95": 3.0, "total_executions": 10.0,
+			},
+		},
+		{
+			name: "host with scheduled and live rows",
+			rows: []statRow{
+				{hostID: 1, queryType: 0, userTime: 10, systemTime: 4, executions: 1},
+				{hostID: 1, queryType: 1, userTime: 30, systemTime: 8, executions: 1},
+			},
+			want: map[string]any{
+				"user_time_p50": 20.0, "user_time_p95": 20.0, "system_time_p50": 6.0, "system_time_p95": 6.0, "total_executions": 2.0,
+			},
+		},
+		{
+			name: "twenty hosts",
+			rows: twentyHosts,
+			want: map[string]any{
+				"user_time_p50": 11.0, "user_time_p95": 20.0, "system_time_p50": 22.0, "system_time_p95": 40.0, "total_executions": 40.0,
+			},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			q := test.NewQuery(t, ds, nil, c.name, "select 1", 0, true)
+			for _, r := range c.rows {
+				_, err := ds.writer(ctx).ExecContext(ctx, `INSERT INTO scheduled_query_stats
+					(host_id, scheduled_query_id, query_type, average_memory, executions, output_size, system_time, user_time, wall_time)
+					VALUES (?, ?, ?, 0, ?, 0, ?, ?, 0)`, r.hostID, q.ID, r.queryType, r.executions, r.systemTime, r.userTime)
+				require.NoError(t, err)
+			}
+
+			require.NoError(t, ds.CalculateAggregatedPerfStatsPercentiles(ctx, fleet.AggregatedStatsTypeScheduledQuery, q.ID))
+
+			var raw []byte
+			require.NoError(t, ds.writer(ctx).GetContext(ctx, &raw,
+				`SELECT json_value FROM aggregated_stats WHERE id = ? AND type = ? AND global_stats = 0`,
+				q.ID, fleet.AggregatedStatsTypeScheduledQuery))
+			var got map[string]any
+			require.NoError(t, json.Unmarshal(raw, &got))
+			require.Equal(t, c.want, got)
+		})
+	}
 }
 
 var deleteQueryStatsBatchSizeMu sync.Mutex

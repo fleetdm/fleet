@@ -1,0 +1,1 @@
+- Sped up the hourly report stats job by calculating each report's user and system time percentiles and total executions in one database query instead of five.
