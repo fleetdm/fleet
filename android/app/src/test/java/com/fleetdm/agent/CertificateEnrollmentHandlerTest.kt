@@ -192,6 +192,28 @@ class CertificateEnrollmentHandlerTest {
     }
 
     @Test
+    fun `handler returns details of the issued certificate`() = runTest {
+        val template = TestCertificateTemplateFactory.create(subjectName = "CN=device-42,O=FleetDM")
+
+        val result = handler.handleEnrollment(template, TestCertificateTemplateFactory.DEFAULT_SCEP_URL)
+
+        assertTrue(result is CertificateEnrollmentHandler.EnrollmentResult.Success)
+        val details = (result as CertificateEnrollmentHandler.EnrollmentResult.Success).details
+        assertNotNull(details)
+        // The template asks for 4096 bits, but MockScepClient issues a 2048-bit certificate:
+        // the key size must come from the issued certificate.
+        assertEquals("RSA", details!!.keyAlgorithm)
+        assertEquals(2048, details.keySize)
+        assertEquals("SHA256withRSA", details.csrSignatureAlgorithm)
+        assertTrue(
+            "signatureAlgorithm was ${details.signatureAlgorithm}",
+            "SHA256withRSA".equals(details.signatureAlgorithm, ignoreCase = true),
+        )
+        assertEquals("CN=device-42,O=FleetDM", details.subject)
+        assertEquals("CN=device-42,O=FleetDM", details.issuer)
+    }
+
+    @Test
     fun `handler forwards subjectAlternativeName to SCEP client`() = runTest {
         val san = "DNS=host.example.com, UPN=marko@corp.example.com"
         val template = TestCertificateTemplateFactory.create(subjectAlternativeName = san)
