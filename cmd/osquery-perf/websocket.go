@@ -350,7 +350,7 @@ func (a *agent) distributedNodeKey() string {
 	if a.wsTransportActive() && a.orbitNodeKey != nil {
 		return *a.orbitNodeKey
 	}
-	return a.nodeKey
+	return a.osqueryNodeKey()
 }
 
 // distributedAPIPrefix is the URL prefix for distributed read/write calls.

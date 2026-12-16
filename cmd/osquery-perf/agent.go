@@ -611,6 +611,10 @@ type agent struct {
 	wsMu        sync.Mutex
 	ws          *wsTransport
 	wsSupported bool
+
+	// nodeKeyMu guards nodeKey, which reenrollOnNodeInvalid replaces while the osquery threads run.
+	nodeKeyMu  sync.RWMutex
+	reenrollMu sync.Mutex
 	// Like orbit, each WebSocket event has its own channel (size 1, merging
 	// events arriving before it is served), so a pending connect can't
 	// swallow a nudge. orbitConfigNudge carries when the first pending
@@ -1632,26 +1636,10 @@ func (a *agent) runOrbitLoop() {
 		a.syncWSTransport(cfg.WebSocketTransport)
 	}
 
-	tokenRotationEnabled := false
+	// A failed registration leaves tokenSetAt zero, so the local check below retries it.
 	var tokenSetAt time.Time
 	if !a.disableFleetDesktop {
-		tokenRotationEnabled = orbitClient.GetServerCapabilities().Has(fleet.CapabilityOrbitEndpoints) &&
-			orbitClient.GetServerCapabilities().Has(fleet.CapabilityTokenRotation)
-
-		// it also writes and checks the device token
-		if tokenRotationEnabled {
-			if err := orbitClient.SetOrUpdateDeviceToken(*a.deviceAuthToken); err != nil {
-				a.stats.IncrementOrbitErrors()
-				log.Println("orbitClient.SetOrUpdateDeviceToken: ", err)
-			} else {
-				tokenSetAt = time.Now()
-			}
-
-			if err := deviceClient.CheckToken(*a.deviceAuthToken); err != nil {
-				a.stats.IncrementOrbitErrors()
-				log.Println("deviceClient.CheckToken: ", err)
-			}
-		}
+		tokenSetAt = a.registerDeviceToken(orbitClient, deviceClient)
 	}
 
 	// checkToken is used to simulate Fleet Desktop polling until a token is
@@ -1791,7 +1779,7 @@ func (a *agent) runOrbitLoop() {
 			if !a.online(time.Now()) {
 				continue
 			}
-			if !a.disableFleetDesktop && tokenRotationEnabled {
+			if !a.disableFleetDesktop {
 				if err := deviceClient.CheckToken(*a.deviceAuthToken); err != nil {
 					a.stats.IncrementOrbitErrors()
 					log.Println("deviceClient.CheckToken: ", err)
@@ -1800,7 +1788,7 @@ func (a *agent) runOrbitLoop() {
 			}
 		case <-orbitTokenLocalCheck.C:
 			next := deviceTokenLocalCheckInterval
-			if a.online(time.Now()) && !a.disableFleetDesktop && tokenRotationEnabled {
+			if a.online(time.Now()) && !a.disableFleetDesktop {
 				var rotate bool
 				rotate, next = nextTokenCheck(time.Since(tokenSetAt))
 				if rotate {
@@ -1825,6 +1813,25 @@ func (a *agent) runOrbitLoop() {
 			}
 		}
 	}
+}
+
+// registerDeviceToken writes the device token to the server and checks it, returning when it was written (zero on
+// failure). Like orbit, it doesn't check the server's capabilities first: a failed startup config request leaves none
+// recorded.
+func (a *agent) registerDeviceToken(orbitClient *fleetclient.OrbitClient, deviceClient *fleetclient.DeviceClient) time.Time {
+	var setAt time.Time
+	if err := orbitClient.SetOrUpdateDeviceToken(*a.deviceAuthToken); err != nil {
+		a.stats.IncrementOrbitErrors()
+		log.Println("orbitClient.SetOrUpdateDeviceToken: ", err)
+	} else {
+		setAt = time.Now()
+	}
+
+	if err := deviceClient.CheckToken(*a.deviceAuthToken); err != nil {
+		a.stats.IncrementOrbitErrors()
+		log.Println("deviceClient.CheckToken: ", err)
+	}
+	return setAt
 }
 
 // handleOrbitConfig acts on a fetched orbit config, like fleetd's config
@@ -2956,8 +2963,8 @@ func (a *agent) orbitEnroll() error {
 
 // This is an osquery enroll as opposed to an orbit enroll
 func (a *agent) enroll(i int, onlyAlreadyEnrolled bool) error {
-	a.nodeKey = a.nodeKeyManager.Get(i)
-	if a.nodeKey != "" {
+	if key := a.nodeKeyManager.Get(i); key != "" {
+		a.setNodeKey(key)
 		a.stats.IncrementEnrollments()
 		return nil
 	}
@@ -2966,6 +2973,60 @@ func (a *agent) enroll(i int, onlyAlreadyEnrolled bool) error {
 		return errors.New("not enrolled")
 	}
 
+	key, err := a.requestNodeKey()
+	if err != nil {
+		return err
+	}
+	a.setNodeKey(key)
+	a.stats.IncrementEnrollments()
+
+	a.nodeKeyManager.Add(key)
+
+	return nil
+}
+
+func (a *agent) osqueryNodeKey() string {
+	a.nodeKeyMu.RLock()
+	defer a.nodeKeyMu.RUnlock()
+	return a.nodeKey
+}
+
+func (a *agent) setNodeKey(key string) {
+	a.nodeKeyMu.Lock()
+	defer a.nodeKeyMu.Unlock()
+	a.nodeKey = key
+}
+
+// reenrollOnNodeInvalid re-enrolls osquery when the server rejected sentKey with node_invalid, as osquery does: it
+// drops its node key and enrolls again before its next request. Threads rejected with the same key share one
+// re-enroll, and a rejected orbit key (sent on osquery's behalf with the WebSocket transport) is ignored. The new key
+// isn't written to --node_key_file; a restart with the old one re-enrolls the same way.
+func (a *agent) reenrollOnNodeInvalid(response *http.Response, sentKey string) {
+	if response.StatusCode != http.StatusUnauthorized {
+		return
+	}
+	var body struct {
+		NodeInvalid bool `json:"node_invalid"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&body); err != nil || !body.NodeInvalid {
+		return
+	}
+
+	a.reenrollMu.Lock()
+	defer a.reenrollMu.Unlock()
+	if sentKey == "" || sentKey != a.osqueryNodeKey() {
+		return
+	}
+	key, err := a.requestNodeKey()
+	if err != nil {
+		return
+	}
+	a.setNodeKey(key)
+	a.stats.IncrementOsqueryReenrollments()
+}
+
+// requestNodeKey enrolls osquery with the server, retrying until the server accepts.
+func (a *agent) requestNodeKey() (string, error) {
 	response := a.waitingDo(func() *http.Request {
 		var body bytes.Buffer
 		if err := a.templates.ExecuteTemplate(&body, "enroll", a); err != nil {
@@ -2982,21 +3043,18 @@ func (a *agent) enroll(i int, onlyAlreadyEnrolled bool) error {
 
 	if response.StatusCode != http.StatusOK {
 		log.Println("enroll status:", response.StatusCode)
-		return fmt.Errorf("status code: %d", response.StatusCode)
+		return "", fmt.Errorf("status code: %d", response.StatusCode)
 	}
 
 	var parsedResp enrollResponse
 	if err := json.NewDecoder(response.Body).Decode(&parsedResp); err != nil {
 		log.Println("json parse:", err)
-		return err
+		return "", err
 	}
-
-	a.nodeKey = parsedResp.NodeKey
-	a.stats.IncrementEnrollments()
-
-	a.nodeKeyManager.Add(a.nodeKey)
-
-	return nil
+	if parsedResp.NodeKey == "" {
+		return "", errors.New("enroll response has no node key")
+	}
+	return parsedResp.NodeKey, nil
 }
 
 func (a *agent) config() error {
@@ -3015,7 +3073,7 @@ func (a *agent) fetchConfig(fallback bool) error {
 	viaOrbit := a.osqueryConfigViaOrbit()
 	conditional := a.configTLSETag || viaOrbit
 	sentConditional := conditional && a.configETag != ""
-	nodeKey := a.nodeKey
+	nodeKey := a.osqueryNodeKey()
 	if viaOrbit {
 		nodeKey = *a.orbitNodeKey
 	}
@@ -3049,6 +3107,7 @@ func (a *agent) fetchConfig(fallback bool) error {
 
 	if response.StatusCode != http.StatusOK {
 		a.stats.IncrementConfigErrors()
+		a.reenrollOnNodeInvalid(response, nodeKey)
 		return fmt.Errorf("config request failed: %d", response.StatusCode)
 	}
 
@@ -3287,7 +3346,7 @@ func (a *agent) hostUsers() []map[string]string {
 // --node_key_file, and its UUID with the same --seed.
 func (a *agent) msixKey() string {
 	if a.nodeKeyManager != nil && a.nodeKeyManager.filepath != "" {
-		return a.nodeKey
+		return a.osqueryNodeKey()
 	}
 	return a.UUID
 }
@@ -4075,7 +4134,8 @@ func selectKernels(rng *randv2.Rand, kernelList []map[string]string) []map[strin
 }
 
 func (a *agent) DistributedRead() (*distributedReadResponse, error) {
-	request, err := http.NewRequest("POST", a.serverAddress+a.distributedAPIPrefix()+"/distributed/read", bytes.NewReader([]byte(`{"node_key": "`+a.distributedNodeKey()+`"}`)))
+	nodeKey := a.distributedNodeKey()
+	request, err := http.NewRequest("POST", a.serverAddress+a.distributedAPIPrefix()+"/distributed/read", bytes.NewReader([]byte(`{"node_key": "`+nodeKey+`"}`)))
 	if err != nil {
 		return nil, err
 	}
@@ -4092,6 +4152,7 @@ func (a *agent) DistributedRead() (*distributedReadResponse, error) {
 	statusCode := response.StatusCode
 	if statusCode != http.StatusOK {
 		a.stats.IncrementDistributedReadErrors()
+		a.reenrollOnNodeInvalid(response, nodeKey)
 		return nil, fmt.Errorf("distributed/read request failed: %d", statusCode)
 	}
 
@@ -4554,7 +4615,7 @@ func (a *agent) runLiveYaraQuery(query string) (results []map[string]string, sta
 	}
 
 	// Make the request.
-	body := []byte(`{"node_key": "` + a.nodeKey + `"}`)
+	body := []byte(`{"node_key": "` + a.osqueryNodeKey() + `"}`)
 	request, err := http.NewRequest("POST", url, bytes.NewReader(body))
 	if err != nil {
 		ss := fleet.OsqueryStatus(1)
@@ -5192,6 +5253,7 @@ func (a *agent) DistributedWrite(queries map[string]string) error {
 	statusCode := response.StatusCode
 	if statusCode != http.StatusOK {
 		a.stats.IncrementDistributedWriteErrors()
+		a.reenrollOnNodeInvalid(response, r.NodeKey)
 		return fmt.Errorf("distributed/write request failed: %d", statusCode)
 	}
 
@@ -5227,7 +5289,8 @@ func (a *agent) submitLogs(results []resultLog) error {
 		resultLogs = append(resultLogs, result.emit()...)
 	}
 
-	body := []byte(`{"node_key": "` + a.nodeKey + `", "log_type": "result", "data": [` + string(resultLogs) + `]}`)
+	nodeKey := a.osqueryNodeKey()
+	body := []byte(`{"node_key": "` + nodeKey + `", "log_type": "result", "data": [` + string(resultLogs) + `]}`)
 	request, err := http.NewRequest("POST", a.serverAddress+"/api/osquery/log", bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -5245,6 +5308,7 @@ func (a *agent) submitLogs(results []resultLog) error {
 	statusCode := response.StatusCode
 	if statusCode != http.StatusOK {
 		a.stats.IncrementResultLogErrors()
+		a.reenrollOnNodeInvalid(response, nodeKey)
 		return fmt.Errorf("log request failed: %d", statusCode)
 	}
 
