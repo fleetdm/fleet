@@ -250,6 +250,9 @@ func (s *WindowsSystem) ReloadSignInScreen() (SignInScreenCheck, error) {
 	}
 	pids, err := processesInSession("LogonUI.exe", session)
 	if err != nil {
+		for _, stale := range s.staleLogonUI {
+			stale.notLoaded = 0 // only checks in a row count
+		}
 		return SignInScreenReady, err
 	}
 	result := SignInScreenReady
