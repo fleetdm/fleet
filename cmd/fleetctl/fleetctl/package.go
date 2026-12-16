@@ -357,6 +357,11 @@ func packageCommand() *cli.Command {
 			if opt.WindowsZeroTouch && opt.DisableSetupExperience {
 				return errors.New("--zero-touch and --disable-setup-experience may not be provided together")
 			}
+			// A reset reinstalls the MSI without install-time properties,
+			// so it has to carry its URL and secret.
+			if opt.WindowsZeroTouch && (opt.FleetURL == "" || opt.EnrollSecret == "") {
+				return errors.New("--zero-touch requires --fleet-url and --enroll-secret")
+			}
 
 			if runtime.GOOS == "windows" && c.String("type") != "msi" {
 				return errors.New("Windows can only build MSI packages.")

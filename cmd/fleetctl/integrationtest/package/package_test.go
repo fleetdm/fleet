@@ -131,6 +131,14 @@ func TestPackage(t *testing.T) {
 		}
 	})
 
+	t.Run("--zero-touch requires --fleet-url and --enroll-secret", func(t *testing.T) {
+		fleetctltest.RunAppCheckErr(
+			t,
+			[]string{"package", "--type=msi", "--zero-touch"},
+			"--zero-touch requires --fleet-url and --enroll-secret",
+		)
+	})
+
 	// fleet-windows-amd64.msi
 	// runAppForTest(t, []string{"package", "--type=msi", "--insecure"}) TODO: this is currently failing on Github runners due to permission issues
 	// info, err = os.Stat("orbit-osquery_0.0.3.msi")
