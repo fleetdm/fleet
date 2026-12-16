@@ -12,7 +12,6 @@ class FakeDeviceKeystoreManager : DeviceKeystoreManager {
     var removeKeyPairShouldSucceed = true
     val certificateChains = mutableMapOf<String, List<X509Certificate>>()
     var getCertificateChainCalls = 0
-    var onGetCertificateChain: (String) -> Unit = {}
 
     override fun hasKeyPair(alias: String): Boolean = alias in installedCerts
 
@@ -24,7 +23,6 @@ class FakeDeviceKeystoreManager : DeviceKeystoreManager {
 
     override fun getCertificateChain(alias: String): List<X509Certificate>? {
         getCertificateChainCalls++
-        onGetCertificateChain(alias)
         return certificateChains[alias]
     }
 
@@ -37,6 +35,5 @@ class FakeDeviceKeystoreManager : DeviceKeystoreManager {
         removeKeyPairShouldSucceed = true
         certificateChains.clear()
         getCertificateChainCalls = 0
-        onGetCertificateChain = {}
     }
 }

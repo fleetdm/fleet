@@ -5,7 +5,6 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 
 /**
@@ -42,24 +41,9 @@ class CertificateEnrollmentWorker(context: Context, workerParams: WorkerParamete
         }
         return try {
             Log.d(TAG, "Starting certificate enrollment worker (attempt $attempt)")
-            doEnrollment().also { backfillCertificateDetails() }
+            doEnrollment()
         } finally {
             enrollmentMutex.unlock()
-        }
-    }
-
-    // Runs after installs and removals so it never delays or fails them; the details are informational only.
-    private suspend fun backfillCertificateDetails() {
-        try {
-            val orchestrator = AgentApplication.getCertificateOrchestrator(applicationContext)
-            val backfilled = orchestrator.backfillCertificateDetails(applicationContext)
-            if (backfilled.isNotEmpty()) {
-                Log.i(TAG, "Filled in certificate details from the keystore for certificates $backfilled")
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Certificate details backfill failed: ${e.message}")
         }
     }
 
@@ -76,6 +60,11 @@ class CertificateEnrollmentWorker(context: Context, workerParams: WorkerParamete
                 } else {
                     Log.w(TAG, "Failed to report unreported status for certificate $certId, will retry next run")
                 }
+            }
+
+            val backfilled = orchestrator.backfillCertificateDetails(applicationContext)
+            if (backfilled.isNotEmpty()) {
+                Log.i(TAG, "Filled in certificate details from the keystore for certificates $backfilled")
             }
 
             val hostCertificates = orchestrator.getHostCertificates(applicationContext) ?: emptyList()
