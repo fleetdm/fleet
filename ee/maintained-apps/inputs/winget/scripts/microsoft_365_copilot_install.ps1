@@ -10,6 +10,38 @@ $taskName = "fleet-install-microsoft-365-copilot"
 $installTimeoutSeconds = 900
 $expectedExitCodes = @(0, 1641, 3010)
 
+function Write-Diag {
+  Write-Host "=== DIAG (temporary)"
+  Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq $packageName } | ForEach-Object {
+    Write-Host "provisioned: $($_.PackageName) at $($_.InstallLocation)"
+    try {
+      [xml]$m = Get-Content -LiteralPath ([Environment]::ExpandEnvironmentVariables("$($_.InstallLocation)")) -Raw
+      $m.Bundle.Packages.Package | Where-Object { $_.Type -eq 'application' } | ForEach-Object { Write-Host "  bundle entry: $($_.Type) $($_.Architecture) $($_.Version) $($_.FileName)" }
+    } catch { Write-Host "  manifest read failed: $_" }
+  }
+  Write-Host "whoami: $(whoami); console user: $userName"
+  Get-AppxPackage -AllUsers -Name $packageName | ForEach-Object {
+    Write-Host "package: $($_.PackageFullName) sig=$($_.SignatureKind) nonremovable=$($_.NonRemovable)"
+    $_.PackageUserInformation | ForEach-Object { Write-Host "  user: $($_.UserSecurityId.Username) $($_.InstallState)" }
+    try {
+      $x = [xml](Get-Content (Join-Path $_.InstallLocation 'AppxManifest.xml') -Raw)
+      Write-Host "  DisplayName: $($x.Package.Properties.DisplayName) | PublisherDisplayName: $($x.Package.Properties.PublisherDisplayName)"
+    } catch { Write-Host "  manifest read failed: $_" }
+  }
+  $osq = Get-Command osqueryi, 'C:\Program Files\osquery\osqueryi.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($osq) {
+    Write-Host "osqueryi: $($osq.Source)"
+    & $osq.Source --json "SELECT name, version, publisher, install_location FROM programs WHERE install_location LIKE '%MicrosoftOfficeHub%' OR name LIKE '%OfficeHub%' OR name LIKE '%Microsoft 365%';" | ForEach-Object { Write-Host "  $_" }
+  } else { Write-Host "osqueryi not on PATH" }
+  $log = Get-ChildItem "$env:TEMP", "$env:SystemRoot\Temp", "$env:SystemRoot\SystemTemp" -Filter "xpd_M365CopilotDesktopInstaller_*.log" -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  if ($log) {
+    Select-String -Path $log.FullName -Pattern 'HighestVersion|VersionDifference|InstallType|Sentinel_|Ring|Skipp|already' |
+      Select-Object -Last 12 | ForEach-Object { Write-Host "  log: $($_.Line.Substring(0, [Math]::Min(400, $_.Line.Length)))" }
+  }
+  Exit 1
+}
+
 try {
 
   # Uninstalling for all users leaves that version marked for removal at each user's
@@ -79,7 +111,7 @@ try {
   }
   if (& $registered) {
     Write-Host "Registered for '$userName'."
-    Exit 0
+    Write-Diag
   }
 
   Write-Host "Registering $packageFamilyName $provisionedVersion for '$userName' via scheduled task..."
@@ -106,7 +138,7 @@ try {
     Start-Sleep -Seconds 2
   }
   Write-Host "Registered for '$userName'."
-  Exit 0
+  Write-Diag
 
 } catch {
   Write-Host "Error: $_"
