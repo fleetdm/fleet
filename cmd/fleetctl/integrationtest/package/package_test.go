@@ -111,6 +111,16 @@ func TestPackage(t *testing.T) {
 		fleetctltest.RunAppCheckErr(t, []string{"package", "--type=deb", "--cpu-quota=0"}, "--cpu-quota must be greater than 0")
 	})
 
+	t.Run("--zero-touch is only available for msi packages", func(t *testing.T) {
+		for _, p := range []string{"pkg", "deb", "rpm"} {
+			fleetctltest.RunAppCheckErr(
+				t,
+				[]string{"package", fmt.Sprintf("--type=%s", p), "--zero-touch"},
+				"--zero-touch is only supported for msi packages",
+			)
+		}
+	})
+
 	// fleet-windows-amd64.msi
 	// runAppForTest(t, []string{"package", "--type=msi", "--insecure"}) TODO: this is currently failing on Github runners due to permission issues
 	// info, err = os.Stat("orbit-osquery_0.0.3.msi")

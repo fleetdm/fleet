@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.0.0",
+      "version": "7.1.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.primatelabs.parkdale';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.primatelabs.parkdale' AND version_compare(bundle_short_version, '7.0.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.primatelabs.parkdale' AND version_compare(bundle_short_version, '7.1.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.primatelabs.parkdale' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.geekbench.com/Geekbench-7.0.0-Mac.zip",
+      "installer_url": "https://cdn.geekbench.com/Geekbench-7.1.2-Mac.zip",
       "install_script_ref": "28e7a6e9",
       "uninstall_script_ref": "62c9a564",
-      "sha256": "68e8e3821aa65f1b5d7e3b3e307c9f002c0f1efc02b3e62b96244a9e54bf1933",
+      "sha256": "7d667fad2c30cf762daa93d933f34881f6f171e77f40a8deb14ba9c5a692d52f",
       "default_categories": [
         "Productivity"
       ]

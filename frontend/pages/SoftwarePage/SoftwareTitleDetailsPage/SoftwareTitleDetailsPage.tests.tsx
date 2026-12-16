@@ -3,6 +3,7 @@ import React from "react";
 
 import createMockConfig from "__mocks__/configMock";
 import {
+  createMockAppStoreApp,
   createMockSoftwarePackage,
   createMockSoftwareTitleDetails,
 } from "__mocks__/softwareMock";
@@ -54,6 +55,34 @@ describe("SoftwareTitleDetailsPage", () => {
   });
 
   afterEach(() => jest.restoreAllMocks());
+
+  it("shows the Microsoft Store icon in the Library header of a Store app", async () => {
+    jest.spyOn(softwareAPI, "getSoftwareTitle").mockResolvedValue({
+      software_title: createMockSoftwareTitleDetails({
+        id: 5,
+        source: "programs",
+        packages: null,
+        app_store_apps: [
+          {
+            ...createMockAppStoreApp({
+              platform: "windows",
+              app_store_id: "9NBLGGH4NNS1",
+            }),
+            version: "1.0.0",
+          },
+        ],
+      }),
+    });
+    const { container } = renderPage(5);
+
+    await waitFor(() =>
+      expect(
+        container.querySelector(
+          '.software-title-details-page__app-versions-header-icon path[fill="#f25022"]'
+        )
+      ).toBeInTheDocument()
+    );
+  });
 
   it("deletes the in-house app of an iOS title by its package id", async () => {
     const inHouseApp = createMockSoftwarePackage({

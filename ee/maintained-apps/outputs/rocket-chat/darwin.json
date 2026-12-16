@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.19.5",
+      "version": "4.20.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'chat.rocket';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'chat.rocket' AND version_compare(bundle_short_version, '4.19.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'chat.rocket' AND version_compare(bundle_short_version, '4.20.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'chat.rocket' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/RocketChat/Rocket.Chat.Electron/releases/download/4.19.5/rocketchat-4.19.5-mac.dmg",
+      "installer_url": "https://github.com/RocketChat/Rocket.Chat.Electron/releases/download/4.20.0/rocketchat-4.20.0-mac.dmg",
       "install_script_ref": "ca5530b8",
       "uninstall_script_ref": "296c9b8f",
-      "sha256": "c09ef76d952017a2230c11cdcbbf72acd09025ccf810a6b9155a239e8af4fb6f",
+      "sha256": "6490789c850525c6051b351b0257dee044dab0aa04399e2ddbb17c55eaf34b28",
       "default_categories": [
         "Communication"
       ]

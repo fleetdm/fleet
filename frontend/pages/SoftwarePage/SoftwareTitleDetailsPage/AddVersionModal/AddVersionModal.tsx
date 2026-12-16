@@ -10,7 +10,7 @@ import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import { ILabelSummary } from "interfaces/label";
 import { isIPadOrIPhone } from "interfaces/platform";
-import { IAppStoreAppVersion } from "interfaces/software";
+import { IAppStoreAppVersion, isMsStoreApp } from "interfaces/software";
 import CategoriesEndUserExperienceModal from "pages/SoftwarePage/components/modals/CategoriesEndUserExperienceModal";
 import {
   buildLabelsForPayload,
@@ -22,8 +22,10 @@ import softwareAPI from "services/entities/software";
 import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
 
 import VersionFormFields, {
+  buildMsStoreVersionPayload,
   DEFAULT_VERSION_FORM_DATA,
   getEmptyConfigScaffold,
+  getMsStoreVersionDefaults,
   IVersionFormData,
   validateVersionForm,
 } from "../VersionFormFields";
@@ -104,6 +106,7 @@ const AddVersionModal = ({
       selfService: appStore.platform === "android",
       configuration: emptyScaffold,
       targetType: defaultTargetCustom ? "Custom" : "All hosts",
+      ...(isMsStoreApp(appStore) && getMsStoreVersionDefaults()),
       ...(defaultAutoUpdate && {
         autoUpdateEnabled: defaultAutoUpdate.enabled,
         autoUpdateWindowStart: defaultAutoUpdate.windowStart,
@@ -143,15 +146,20 @@ const AddVersionModal = ({
         categories: data.categories.length ? data.categories : undefined,
         configuration: configurationPayload,
         ...buildLabelsForPayload(data, "noChange"),
-        auto_update_enabled: data.autoUpdateEnabled || undefined,
-        auto_update_window_start:
-          data.autoUpdateEnabled && data.autoUpdateWindowStart
-            ? data.autoUpdateWindowStart
-            : undefined,
-        auto_update_window_end:
-          data.autoUpdateEnabled && data.autoUpdateWindowEnd
-            ? data.autoUpdateWindowEnd
-            : undefined,
+        // Microsoft Store versions don't expose an Auto updates UI; omit the
+        // auto-update fields entirely for Windows.
+        ...(!isMsStoreApp(appStore) && {
+          auto_update_enabled: data.autoUpdateEnabled || undefined,
+          auto_update_window_start:
+            data.autoUpdateEnabled && data.autoUpdateWindowStart
+              ? data.autoUpdateWindowStart
+              : undefined,
+          auto_update_window_end:
+            data.autoUpdateEnabled && data.autoUpdateWindowEnd
+              ? data.autoUpdateWindowEnd
+              : undefined,
+        }),
+        ...(isMsStoreApp(appStore) && buildMsStoreVersionPayload(data)),
       });
 
       notify.success(
@@ -246,8 +254,7 @@ const AddVersionModal = ({
         <CategoriesEndUserExperienceModal
           onCancel={() => setShowPreviewEndUserExperience(false)}
           teamId={teamId}
-          // Button that opens this is iOS/iPadOS-only (gated in VersionFormFields).
-          isIosOrIpadosApp
+          isIosOrIpadosApp={isIPadOrIPhone(appStore.platform)}
         />
       )}
     </>

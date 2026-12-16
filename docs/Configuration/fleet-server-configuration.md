@@ -4037,25 +4037,13 @@ If you have an [Apple Developer account that is enabled as an MDM vendor](https:
 
 ### mdm.enable_custom_disk_encryption
 
-> `mdm.enable_custom_filevault` is deprecated as of Fleet 4.90.0 and `mdm.enable_custom_os_updates_and_filevault` is deprecated as of Fleet 4.87.0. Both are maintained for backwards compatibility. Please use `mdm.enable_custom_disk_encryption` instead. As of Fleet 4.87.0, custom OS updates are enabled by default.
+> This setting is deprecated as of Fleet 5.2.0 and has no effect. So are `mdm.enable_custom_filevault` and `mdm.enable_custom_os_updates_and_filevault`. Fleet still accepts all three, so existing configurations keep working.
 
 *Available in Fleet Premium.*
 
-For macOS, allows users to add custom macOS [configuration profiles](https://fleetdm.com/guides/custom-os-settings) for FileVault, including [FDEFileVault](https://developer.apple.com/documentation/devicemanagement/fdefilevault), [FDEFileVaultOptions](https://developer.apple.com/documentation/devicemanagement/fdefilevaultoptions), and [FDERecoveryKeyEscrow](https://developer.apple.com/documentation/devicemanagement/fderecoverykeyescrow) configuration profiles.
+Fleet Premium always allows custom macOS [configuration profiles](https://fleetdm.com/guides/custom-os-settings) for FileVault, including [FDEFileVault](https://developer.apple.com/documentation/devicemanagement/fdefilevault), [FDEFileVaultOptions](https://developer.apple.com/documentation/devicemanagement/fdefilevaultoptions), and [FDERecoveryKeyEscrow](https://developer.apple.com/documentation/devicemanagement/fderecoverykeyescrow) configuration profiles, and custom Windows profiles for BitLocker. Fleet Free rejects them.
 
-For Windows, allows users to add custom Windows profiles for BitLocker.
-
-> Enabling this option may cause conflicts between your custom disk encryption configuration profiles and the profiles Fleet manages under the hood when [Fleet's disk encryption](https://fleetdm.com/guides/enforce-disk-encryption) is enabled.
-
-See the [Custom disk encryption profiles guide](https://fleetdm.com/guides/custom-disk-encryption-profiles) for step-by-step instructions.
-
-- Default value: `false`
-- Environment variable: `FLEET_MDM_ENABLE_CUSTOM_DISK_ENCRYPTION`
-- Config file format:
-  ```yaml
-  mdm:
-    enable_custom_disk_encryption: false
-  ```
+A custom disk encryption profile can't be used together with [Fleet's disk encryption](https://fleetdm.com/guides/enforce-disk-encryption) on the same platform. Fleet won't add a custom profile to a fleet that enforces disk encryption, and won't turn on disk encryption for a fleet that has a custom profile. Some profiles are exceptions. Learn more in the [Custom disk encryption profiles guide](https://fleetdm.com/guides/custom-disk-encryption-profiles).
 
 ### mdm.allow_all_declarations
 
@@ -4100,6 +4088,8 @@ Controls whether fleetd can enroll a host into a fleet that requires [end user a
 When `true` (default), Fleet skips sign-in for hosts whose fleetd can't prompt for it: fleetd older than 1.50.0, installers built with `fleetctl package --bypass-end-user-auth`, and macOS hosts. Anyone with the fleet's enroll secret can use this to skip sign-in.
 
 When `false`, Fleet blocks those hosts with `END_USER_AUTH_REQUIRED`. Linux and Windows hosts need fleetd 1.50.0 or later. macOS hosts can only enroll by turning on MDM through automatic enrollment (ADE) or the `/enroll` link, which both require sign-in.
+
+When `false`, osquery can also only enroll into a host that fleetd already enrolled, so hosts that run osquery without fleetd, including ChromeOS hosts, can't enroll into a fleet that requires end user authentication.
 
 Either way, hosts that already enrolled, and Windows hosts that signed in during MDM enrollment, aren't prompted again.
 

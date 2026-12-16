@@ -40,6 +40,7 @@ import (
 	"github.com/fleetdm/fleet/v4/ee/server/service/scep"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/pkg/mdm/profilevalidation"
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
 	"github.com/fleetdm/fleet/v4/pkg/str"
 	"github.com/fleetdm/fleet/v4/server"
 	"github.com/fleetdm/fleet/v4/server/acl/acmeacl"
@@ -49,6 +50,7 @@ import (
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	activity_bootstrap "github.com/fleetdm/fleet/v4/server/activity/bootstrap"
 	"github.com/fleetdm/fleet/v4/server/agentws"
+	"github.com/fleetdm/fleet/v4/server/aiprofilegenerator"
 	apiendpoints "github.com/fleetdm/fleet/v4/server/api_endpoints"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/chart"
@@ -408,21 +410,6 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 
 	geoIP := initGeoIP(cmd.Context(), config, logger)
 
-	if config.MDM.EnableCustomOSUpdatesAndFileVault && !license.IsPremium() {
-		config.MDM.EnableCustomOSUpdatesAndFileVault = false
-		logger.WarnContext(cmd.Context(), "Disabling custom OS updates and FileVault management because Fleet Premium license is not present")
-	}
-
-	if config.MDM.EnableCustomFileVault && !license.IsPremium() {
-		config.MDM.EnableCustomFileVault = false
-		logger.WarnContext(cmd.Context(), "Disabling custom FileVault management because Fleet Premium license is not present")
-	}
-
-	if config.MDM.EnableCustomDiskEncryption && !license.IsPremium() {
-		config.MDM.EnableCustomDiskEncryption = false
-		logger.WarnContext(cmd.Context(), "Disabling custom disk encryption management because Fleet Premium license is not present")
-	}
-
 	apple_mdm.SetMachineInfoVerification(config.MDM.AppleMachineInfoVerify)
 	if !apple_mdm.MachineInfoVerificationEnabled() {
 		logger.WarnContext(cmd.Context(), "Apple MDM MachineInfo (deviceinfo) signature verification is disabled via "+
@@ -748,6 +735,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	acmeSvc, acmeRoutes := createACMEServiceModule(ds, dbConns, redisPool, logger, acmeSigner)
 	// Inject the ACME service module into the main service
 	svc.SetACMEService(acmeSvc)
+	svc.SetAIProfileGenerator(aiprofilegenerator.New(llm.New, logger.With("component", "ai-profile-generator")))
 
 	// Bootstrap chart bounded context
 	chartSvc, chartRoutes := createChartBoundedContext(dbConns, svc, logger)
@@ -1580,6 +1568,8 @@ func getTLSConfig(profile string) *tls.Config {
 		cfg.MinVersion = tls.VersionTLS13
 		cfg.CurvePreferences = append(
 			cfg.CurvePreferences,
+			tls.X25519MLKEM768,     // hybrid post-quantum (widely deployed)
+			tls.SecP384r1MLKEM1024, // hybrid post-quantum (CNSA 2.0)
 			tls.X25519,
 			tls.CurveP256,
 			tls.CurveP384,
@@ -1599,6 +1589,8 @@ func getTLSConfig(profile string) *tls.Config {
 		cfg.MinVersion = tls.VersionTLS12
 		cfg.CurvePreferences = append(
 			cfg.CurvePreferences,
+			tls.X25519MLKEM768,     // hybrid post-quantum (widely deployed)
+			tls.SecP384r1MLKEM1024, // hybrid post-quantum (CNSA 2.0)
 			tls.X25519,
 			tls.CurveP256,
 			tls.CurveP384,

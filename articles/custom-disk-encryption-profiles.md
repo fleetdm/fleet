@@ -55,6 +55,8 @@ The BitLocker startup PIN isn't an exception. A custom profile that sets it conf
 
 If a fleet had both enforcement and a custom disk encryption profile before you upgraded Fleet, both stay in place. The conflict errors appear the next time you edit the profile or change the disk encryption settings.
 
+> **Warning:** Custom disk encryption configuration profiles can conflict with the profiles Fleet manages when [Fleet's disk encryption enforcement](https://fleetdm.com/guides/enforce-disk-encryption) is also turned on for the same hosts. Test your profile on a fleet with Fleet's disk encryption enforcement turned off before rolling it out more broadly.
+
 ## Upload a custom FileVault profile
 
 You can upload a `.mobileconfig` profile that configures FileVault directly, including [FDEFileVault](https://developer.apple.com/documentation/devicemanagement/fdefilevault), [FDEFileVaultOptions](https://developer.apple.com/documentation/devicemanagement/fdefilevaultoptions), and [FDERecoveryKeyEscrow](https://developer.apple.com/documentation/devicemanagement/fderecoverykeyescrow) payloads.
@@ -73,6 +75,8 @@ You can upload a Windows configuration profile that targets any [BitLocker CSP](
 
 2. Select the fleet you want to add the profile to.
 3. Select **Add profile**, select **Create manually**, and choose your Windows configuration profile XML file.
+
+To enforce used space only or full disk encryption, see [Enforce BitLocker encryption type with a custom profile](https://fleetdm.com/guides/enforce-bitlocker-encryption-type).
 
 For the full upload workflow, including the API and GitOps, see [Configuration profiles](https://fleetdm.com/guides/custom-os-settings).
 

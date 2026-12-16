@@ -1780,7 +1780,7 @@ If Google is already connected, this replaces the settings and the key. To chang
 | ------------------- | ------ | ---- | --------------------------------------------------------------------------- |
 | customer_id         | string | body | **Required**. Your Google customer ID, with its leading `C` (for example, `C01234abc`). Find it in the Google Admin console under **Account > Account settings**. |
 | admin_email         | string | body | **Required**. The email of the Google Workspace admin Fleet uses to mark hosts as managed. |
-| service_account_key | object | body | **Required**. The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` scope. Fleet stores it encrypted and never returns it. |
+| service_account_key | object | body | **Required**. The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` and `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scopes. Fleet stores it encrypted and never returns it. |
 
 #### Example
 
@@ -1821,7 +1821,7 @@ If Google is already connected, this replaces the settings and the key. To chang
 
 ##### Google refused the service account
 
-Nothing is saved.
+Nothing is saved. When the delegation is missing the `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scope, the reason starts with `Couldn't connect to Google with the read-only devices scope`.
 
 `Status: 422`
 
@@ -1837,9 +1837,9 @@ Nothing is saved.
 }
 ```
 
-##### fleetdm.com is unreachable
+##### fleetdm.com is unreachable or refuses the connection
 
-The settings and the key are saved, and `state` is `"registration_failed"`. To try again, send the same request, or [Update Google](#update-google) with an empty body.
+The settings and the key are saved. `state` is `"registration_failed"`, or `"pending"` when fleetdm.com started the connection and then stopped answering. `error_message` has the reason. To try again, send the same request, or [Update Google](#update-google) with an empty body.
 
 `Status: 502`
 
@@ -1878,10 +1878,10 @@ None.
 `state` is one of:
 
 - `""`: Google isn't configured. `customer_id` and `admin_email` are `""`.
-- `"pending"`: Fleet is connecting.
+- `"pending"`: Fleet is connecting, or fleetdm.com stopped answering during the last attempt.
 - `"connected"`: Fleet marks hosts as managed in Google.
 - `"delegation_failed"`: Google refused the service account. Fleet only calls Google when it marks or unmarks a host, so this shows up the next time a host registers, or is deleted, unenrolled, or has its Google device ID removed. Fleet then checks again every 5 minutes, and `error_message` has Google's reason. Hosts that are already marked stay marked.
-- `"registration_failed"`: Fleet couldn't register with fleetdm.com. `error_message` has the reason.
+- `"registration_failed"`: Fleet couldn't reach fleetdm.com, or fleetdm.com refused the connection. `error_message` has the reason.
 - `"deleted"`: A delete didn't finish. [Delete Google](#delete-google) again.
 
 ### Update Google
@@ -1892,7 +1892,7 @@ _Available in Fleet Premium._
 
 Changes the Google conditional access settings. Fields you leave out keep their value, so you can change the admin email without sending the key, or replace the key on its own. Fleet checks the result with Google before saving anything.
 
-Changing `admin_email` or `service_account_key` doesn't change which hosts are marked. Changing `customer_id` connects Fleet to a different Google Workspace: hosts register again there, and hosts stay marked in the previous Google Workspace.
+Changing `admin_email` or `service_account_key` doesn't change which hosts are marked. Changing `customer_id` connects Fleet to a different Google Workspace: hosts register again there, and hosts stay marked in the previous Google Workspace. Fleet first removes the previous Google Workspace's connection on fleetdm.com. If it can't reach fleetdm.com, nothing changes and the response is `Status: 502`.
 
 An empty request body tries a connection that didn't complete again.
 
@@ -3276,7 +3276,7 @@ _Available in Fleet Premium._
 | ------------ | ------ | ----------- |
 | customer_id  | string | Your Google customer ID (for example, `C01234abc`). Find it in the Google Admin console under **Account > Account settings**. |
 | admin_email  | string | The email of the Google Workspace admin Fleet uses to mark hosts as managed. |
-| api_key_json | object | The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` scope. If omitted, Fleet keeps the key that's already uploaded. Returned as `"********"` when a key is uploaded. |
+| api_key_json | object | The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` and `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scopes. If omitted, Fleet keeps the key that's already uploaded. Returned as `"********"` when a key is uploaded. |
 
 If `integrations.google_conditional_access` is omitted or `null`, the settings don't change. To turn it off, use [Delete Google](#delete-google). You can also set it with [Connect Google](#connect-google) and [Update Google](#update-google).
 
@@ -3497,6 +3497,8 @@ _Available in Fleet Premium._
 | -------------------------------------- | ------- | ------------- |
 | enable_disk_encryption                 | boolean | Windows hosts that are "Unassigned" will have disk encryption enabled if set to true. |
 | require_bitlocker_pin                  | boolean | End users on Windows hosts that are "Unassigned" will be required to set a BitLocker PIN if set to true. `windows_settings.enable_disk_encryption` must be set to true. When the PIN is set, it's required to unlock Windows host during startup. |
+
+Turning on `apple_settings.enable_disk_encryption`, `apple_settings.enable_escrow_disk_encryption_key`, or `windows_settings.enable_disk_encryption` (or the deprecated `enable_disk_encryption`) fails if a custom disk encryption profile already exists for "Unassigned" hosts. Learn more in [Update disk encryption](#update-disk-encryption).
 
 <br/>
 
@@ -4637,6 +4639,8 @@ the `software` table.
 - `detail_updated_at`: the last time Fleet updated host data (this includes updates to host associated tables, e.g. `host_users`). This only changes when the host's detail queries run, which is less frequent than policy queries, so it lags behind events (like a policy automation) that were triggered by a policy check alone.
 - `label_updated_at`: the last time Fleet updated the label membership for the host
 - `last_enrolled_at`: the last time the host enrolled to Fleet.
+- `last_mdm_checked_in_at`: the last time the host sent an MDM check-in to Fleet. Only Apple hosts.
+- `last_mdm_enrolled_at`: the last time the host turned on MDM. Only Apple hosts.
 - `policy_updated_at`: the last time we updated the policy results for the host. Policies can be checked, and policy automations triggered, much more often than the policy update interval ([learn more](https://fleetdm.com/guides/automations#policy-automations)).
 - `seen_time`: the last time the host contacted the fleet server, regardless of what operation it was for.
 - `software_updated_at`: the last time software changed for the host in any way.
@@ -4753,6 +4757,8 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
       "label_updated_at": "2020-11-05T05:14:51Z",
       "policy_updated_at": "2023-06-26T18:33:15Z",
       "last_enrolled_at": "2023-02-26T22:33:12Z",
+      "last_mdm_checked_in_at": "2023-02-26T22:33:12Z",
+      "last_mdm_enrolled_at": "2023-02-26T22:33:12Z",
       "seen_time": "2020-11-05T06:03:39Z",
       "hostname": "Annas-MacBook-Pro.local",
       "uuid": "392547dc-0000-0000-a87a-d701ff75bc65",
@@ -4853,7 +4859,7 @@ To filter hosts by platform (macOS, Windows, Linux), use the ["List label's host
           "ai_tool": false,
           "generated_cpe": "cpe:2.3:a:gnu:glibc:2.12:*:*:*:*:*:*:*",
           "last_opened_at": "2021-08-18T21:14:00Z",
-          "installed_at": "2021-06-01T15:02:11Z",
+          "last_installed_at": "2021-06-01T15:02:11Z",
           "vulnerabilities": [
             {
               "cve": "CVE-2009-5155",
@@ -5459,7 +5465,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
         "ai_tool": false,
         "bundle_identifier": "com.some.app",
         "last_opened_at": "2021-08-18T21:14:00Z",
-        "installed_at": "2021-06-01T15:02:11Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/usr/lib/some-path-2"]
@@ -5472,7 +5478,7 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
         "ai_tool": false,
         "upgrade_code": "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}",
         "last_opened_at": "2021-08-18T21:14:00Z",
-        "installed_at": "2021-06-01T15:02:11Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/usr/lib/some-path-2"]
@@ -5833,7 +5839,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         "ai_tool": false,
         "bundle_identifier": "com.google.Gmail",
         "last_opened_at": "2021-08-18T21:14:00Z",
-        "installed_at": "2021-06-01T15:02:11Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/var/containers/Bundle/Application/"]
@@ -5846,7 +5852,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         "ai_tool": false,
         "bundle_identifier": "com.tinyspeck.chatlyio",
         "last_opened_at": "2021-08-18T21:14:00Z",
-        "installed_at": "2021-06-01T15:02:11Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/var/containers/Bundle/Application/"]
@@ -6330,7 +6336,7 @@ For iOS/iPadOS hosts, Fleet omits identifying details from the response: `uuid`,
         "extension_for": "",
         "bundle_identifier": "com.some.app",
         "last_opened_at": "2021-08-18T21:14:00Z",
-        "installed_at": "2021-06-01T15:02:11Z",
+        "last_installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null
       }
@@ -7316,7 +7322,7 @@ On macOS hosts, `last_opened_at` is supported for software from the `apps` sourc
 
 On Windows hosts, `last_opened_at` is supported for software from the `programs` source. On Linux hosts, `last_opened_at` is supported for software from the `deb_packages` and `rpm_packages` sources. On Windows and Linux hosts, it represents the last open time of any version.
 
-`installed_at` is when Fleet first saw this version of the software on the host, not necessarily when it was installed. For software that was already on the host when it enrolled, it's when Fleet first collected the host's software after enrollment. If the software is updated, or uninstalled and reinstalled, `installed_at` changes to when Fleet saw the new version. It's empty (`""`) when Fleet doesn't know when it first saw the software.
+`last_installed_at` is when Fleet first saw this version of the software on the host. For software that was already there at enrollment, it's when Fleet first collected the host's software. It resets after an update or reinstall. It's empty (`""`) when Fleet doesn't know. It's different from `last_install.installed_at`, which is when Fleet finished installing the software.
 
 `signature_information` is returned for macOS software from the `apps` and `homebrew_packages` sources.
 
@@ -7393,7 +7399,7 @@ For App Store apps, `app_store_app.version_id` is the ID of the version of the a
             }
           ],
           "last_opened_at": "2026-06-04T15:22:36Z",
-          "installed_at": "2026-03-10T17:41:09Z"
+          "last_installed_at": "2026-03-10T17:41:09Z"
         }
       ],
       "display_name": "",
@@ -7445,7 +7451,7 @@ For App Store apps, `app_store_app.version_id` is the ID of the version of the a
             }
           ],
           "last_opened_at": "",
-          "installed_at": ""
+          "last_installed_at": ""
         }
       ],
       "display_name": "",
@@ -7537,7 +7543,7 @@ On macOS hosts, `last_opened_at` is supported for software from the `apps` sourc
 
 On Windows hosts, `last_opened_at` is supported for software from the `programs` source. On Linux hosts, `last_opened_at` is supported for software from the `deb_packages` and `rpm_packages` sources. On Windows and Linux hosts, it represents the last open time of any version.
 
-`installed_at` is when Fleet first saw this version of the software on the host, not necessarily when it was installed. For software that was already on the host when it enrolled, it's when Fleet first collected the host's software after enrollment. If the software is updated, or uninstalled and reinstalled, `installed_at` changes to when Fleet saw the new version. It's empty (`""`) when Fleet doesn't know when it first saw the software.
+`last_installed_at` is when Fleet first saw this version of the software on the host. For software that was already there at enrollment, it's when Fleet first collected the host's software. It resets after an update or reinstall. It's empty (`""`) when Fleet doesn't know. It's different from `last_install.installed_at`, which is when Fleet finished installing the software.
 
 `signature_information` is returned for macOS software from the `apps` and `homebrew_packages` sources.
 
@@ -7612,7 +7618,7 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
             }
           ],
           "last_opened_at": "2026-06-04T15:22:36Z",
-          "installed_at": "2026-03-10T17:41:09Z"
+          "last_installed_at": "2026-03-10T17:41:09Z"
         }
       ],
       "display_name": "",
@@ -7664,7 +7670,7 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
             }
           ],
           "last_opened_at": "",
-          "installed_at": ""
+          "last_installed_at": ""
         }
       ],
       "display_name": "",
@@ -9382,6 +9388,8 @@ If `mdm_id`, `mdm_name`, `mdm_enrollment_status`, `os_settings`, or `os_settings
       "label_updated_at": "2021-02-03T21:58:10Z",
       "policy_updated_at": "2023-06-26T18:33:15Z",
       "last_enrolled_at": "2021-02-03T16:11:43Z",
+      "last_mdm_checked_in_at": "2021-02-03T16:11:43Z",
+      "last_mdm_enrolled_at": "2021-02-03T16:11:43Z",
       "software_updated_at": "2020-11-05T05:09:44Z",
       "seen_time": "2021-02-03T21:58:20Z",
       "refetch_requested": false,
@@ -9588,6 +9596,14 @@ For a self-service profile, labels decide which hosts can see the profile. The p
 
 If the response is `Status: 409 Conflict`, the body may include additional error details in the case
 of duplicate payload display name or duplicate payload identifier (macOS profiles).
+
+A profile with disk encryption settings (FileVault payloads for macOS, BitLocker settings for Windows) can't be added to a fleet that enforces disk encryption on that platform. The response is `Status: 400` with "Couldn't add profile. Disk encryption is already enforced. Turn off disk encryption enforcement first." There are three exceptions:
+
+- For macOS, a `com.apple.MCX` payload only conflicts if it sets `DestroyFVKeyOnStandby` or `dontAllowFDEEnable`.
+- For macOS, if the fleet only escrows the recovery key (`enable_escrow_disk_encryption_key` without `enable_disk_encryption`), only profiles with an `FDERecoveryKeyEscrow` payload conflict.
+- For Windows, profiles that only include these [BitLocker CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp) settings for removable drives and fixed data drives don't conflict: `RemovableDrivesRequireEncryption`, `RemovableDrivesConfigureBDE`, `RemovableDrivesEncryptionType`, `RemovableDrivesExcludedFromEncryption`, `FixedDrivesRequireEncryption`, `FixedDrivesRecoveryOptions`, and `FixedDrivesEncryptionType`.
+
+In Fleet Free, profiles with disk encryption settings are rejected with `Status: 402`.
 
 #### Example
 
@@ -9843,6 +9859,8 @@ You can upload a new profile file to replace the contents of the existing profil
 - **Android profiles** (`.json`): There's no identifier to match, so the new file's settings can differ completely from the ones it replaces.
 
 If a `.mobileconfig` or DDM profile doesn't have the required identifier, the request is rejected.
+
+If the new file includes disk encryption settings, the same rules as [Create configuration profile](#create-configuration-profile) apply.
 
 Renaming a profile doesn't change its `profile_uuid` or which hosts it targets, and doesn't reinstall it on hosts unless the contents changed too. If another configuration profile in the same fleet already uses the new name, the request is rejected with a `409` status.
 
@@ -10269,6 +10287,8 @@ For requests with 100+ profiles, requests will take 5+ seconds.
 
 For each `profile`, `labels_exclude_any` can be combined with either `labels_include_all` or `labels_include_any`, but `labels_include_all` and `labels_include_any` cannot be combined with each other. If neither is set, all hosts on the specified platform are targeted.
 
+Profiles with disk encryption settings follow the same rules as [Create configuration profile](#create-configuration-profile), checked against the fleet's current disk encryption settings.
+
 > `display_name` is deprecated. Please use `name` instead.
 
 #### Example
@@ -10654,6 +10674,14 @@ _Available in Fleet Premium_
 | ---------------------             | ------- | -------------------------------------------------------------------------------------------------------- |
 | enable_escrow_disk_encryption_key | boolean | Specifies whether Fleet stores the disk encryption recovery key without prompting users to turn on disk encryption. Set to true when a third-party tool handles enforcement. |
 
+Turning on disk encryption for a platform fails if the fleet already has a custom disk encryption profile for that platform. The response is `Status: 400` with "Couldn't update disk encryption settings. A custom disk encryption profile already exists. Remove the custom profile first."
+
+- `macos_settings.enable_disk_encryption` conflicts with any profile with FileVault payloads. A `com.apple.MCX` payload only counts if it sets `DestroyFVKeyOnStandby` or `dontAllowFDEEnable`.
+- `macos_settings.enable_escrow_disk_encryption_key` only conflicts with profiles with an `FDERecoveryKeyEscrow` payload.
+- `windows_settings.enable_disk_encryption` conflicts with any profile with BitLocker settings, except profiles that only include removable drive and fixed data drive settings.
+- The deprecated `enable_disk_encryption` turns on all of these, so it conflicts with any of these profiles.
+
+Settings that are already on aren't checked again.
 
 #### Example
 
@@ -18762,6 +18790,9 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
 | ---------------------                   | ------- | -------------------------------------------------------------------------------------------------------|
 | enable_disk_encryption                  | boolean | Hosts that belong to this fleet will have disk encryption enabled if set to true. |
 | require_bitlocker_pin                   | boolean | End users on Windows hosts that are "Unassigned" will be required to set a BitLocker PIN if set to true. `windows_settings.enable_disk_encryption` must be set to true. When the PIN is set, it's required to unlock Windows host during startup. |
+
+Turning on `apple_settings.enable_disk_encryption`, `apple_settings.enable_escrow_disk_encryption_key`, or `windows_settings.enable_disk_encryption` (or the deprecated `enable_disk_encryption`) fails if the fleet already has a custom disk encryption profile. Learn more in [Update disk encryption](#update-disk-encryption).
+
 <br/>
 
 ##### mdm.linux_settings
