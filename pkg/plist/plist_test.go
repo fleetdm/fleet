@@ -66,7 +66,7 @@ func bdict(kv ...int) []byte {
 }
 
 // shared builds levels of arrays, each holding refs references to the one
-// below, over a leaf: the leaf is expanded refs^levels times.
+// below, over a leaf: the leaf is reached refs^levels times.
 func shared(leaf []byte, refs, levels int) []byte {
 	objs := [][]byte{leaf}
 	for i := 1; i <= levels; i++ {
@@ -132,15 +132,15 @@ func TestUnmarshalNodes(t *testing.T) {
 	require.ErrorContains(t, Unmarshal(keys, &v, l), "more than 100 nodes")
 }
 
-// The #265 payloads: tiny binary plists that expand when decoded.
-func TestUnmarshalRejectsAmplificationCheaply(t *testing.T) {
+// Small binary plists that reference shared objects.
+func TestUnmarshalSharedReferenceLimits(t *testing.T) {
 	for name, tc := range map[string]struct {
 		data []byte
 		err  string
 	}{
-		"issue payload": {shared([]byte{0x09}, 2, 40), "nesting deeper than 16"},
-		"nodes":         {shared([]byte{0x09}, 2, 16), "more than 65536 nodes"},
-		"bytes":         {shared(bstr(strings.Repeat("A", 9000)), 4, 7), "more than 1048576 bytes"},
+		"depth": {shared([]byte{0x09}, 2, 40), "nesting deeper than 16"},
+		"nodes": {shared([]byte{0x09}, 2, 16), "more than 65536 nodes"},
+		"bytes": {shared(bstr(strings.Repeat("A", 9000)), 4, 7), "more than 1048576 bytes"},
 	} {
 		var m0, m1 runtime.MemStats
 		runtime.GC()

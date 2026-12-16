@@ -25,8 +25,7 @@ import (
 )
 
 // sharedBplist builds levels of binary plist arrays, each referencing the one
-// below refs times, over leaf: a small input that expands to refs^levels
-// copies of leaf when decoded.
+// below refs times, over leaf: leaf is reached refs^levels times.
 func sharedBplist(leaf []byte, refs, levels int) []byte {
 	var b bytes.Buffer
 	b.WriteString("bplist00")
@@ -64,8 +63,7 @@ func selfSignedPKCS7(t *testing.T, content []byte) []byte {
 	return blob
 }
 
-// Device info is decoded before its signature is checked, so an unsigned
-// expanding plist must be rejected cheaply at every enrollment entry point.
+// Every enrollment entry point applies DeviceInfoPlistLimits.
 func TestEnrollmentDeviceInfoPlistLimits(t *testing.T) {
 	payloads := map[string][]byte{
 		"depth": sharedBplist([]byte{0x09}, 2, 40),

@@ -431,8 +431,8 @@ func ParseDeviceinfo(b64 string) (*fleet.MDMAppleMachineInfo, *pkcs7.PKCS7, erro
 	return ParseMachineInfoFromPKCS7(buf)
 }
 
-// DeviceInfoPlistLimits bound the device info plist that enrollment decodes
-// before the signature is checked. It is a single flat dictionary.
+// DeviceInfoPlistLimits bound the enrollment device info plist, a single flat
+// dictionary.
 var DeviceInfoPlistLimits = plist.Limits{MaxDepth: 16, MaxNodes: 65_536, MaxBytes: units.MiB}
 
 // ParseMachineInfoFromPKCS7 parses a MachineInfo plist from a PKCS7 payload without verifying
