@@ -1137,6 +1137,86 @@ class CertificateOrchestratorTest {
         assertNull(state.issuer)
     }
 
+    @Test
+    fun `backfill fills in details for installed certificates read from the keystore`() = runTest {
+        storeTestCertificateInDataStore(1, "wifi-cert", CertificateStatus.INSTALLED, uuid = "uuid-1")
+        storeTestCertificateInDataStore(2, "vpn-cert", CertificateStatus.INSTALLED_UNREPORTED, uuid = "uuid-2")
+        fakeDeviceKeystoreManager.certificateChains["wifi-cert"] =
+            listOf(MockScepClient.issueCertificate("CN=host-1,O=Acme", "CN=Acme Issuing CA"))
+        fakeDeviceKeystoreManager.certificateChains["vpn-cert"] =
+            listOf(MockScepClient.issueCertificate("CN=host-2,O=Acme", "CN=Acme VPN CA"))
+
+        val filled = orchestrator.backfillCertificateDetails(context)
+
+        assertEquals(listOf(1, 2), filled.sorted())
+        val stored = getStoredCertificates()
+        for ((id, subject, issuer) in listOf(
+            Triple(1, "CN=host-1,O=Acme", "CN=Acme Issuing CA"),
+            Triple(2, "CN=host-2,O=Acme", "CN=Acme VPN CA"),
+        )) {
+            val state = stored[id]!!
+            assertEquals("$id: keyAlgorithm", "RSA", state.keyAlgorithm)
+            assertEquals("$id: keySize", 2048, state.keySize)
+            assertTrue("$id: signatureAlgorithm", "SHA256withRSA".equals(state.signatureAlgorithm, ignoreCase = true))
+            assertEquals("$id: subject", subject, state.subject)
+            assertEquals("$id: issuer", issuer, state.issuer)
+            assertNull("$id: csrSignatureAlgorithm isn't knowable from the keystore", state.csrSignatureAlgorithm)
+        }
+        assertEquals(CertificateStatus.INSTALLED, stored[1]!!.status)
+        assertEquals(CertificateStatus.INSTALLED_UNREPORTED, stored[2]!!.status)
+        assertEquals("uuid-2", stored[2]!!.uuid)
+
+        // A second run has nothing left to read.
+        val callsAfterFirstRun = fakeDeviceKeystoreManager.getCertificateChainCalls
+        assertTrue(orchestrator.backfillCertificateDetails(context).isEmpty())
+        assertEquals(callsAfterFirstRun, fakeDeviceKeystoreManager.getCertificateChainCalls)
+    }
+
+    @Test
+    fun `backfill skips certificates it should not or cannot read`() = runTest {
+        val leaf = MockScepClient.issueCertificate("CN=host,O=Acme", "CN=Acme Issuing CA")
+        val skippedStatuses = listOf(
+            CertificateStatus.FAILED,
+            CertificateStatus.RETRY,
+            CertificateStatus.REMOVED,
+            CertificateStatus.REMOVED_UNREPORTED,
+        )
+        skippedStatuses.forEachIndexed { index, status ->
+            storeTestCertificateInDataStore(index + 1, "cert-$status", status)
+            fakeDeviceKeystoreManager.certificateChains["cert-$status"] = listOf(leaf)
+        }
+        // Installed but the keystore won't return its chain (access revoked or credentials cleared).
+        storeTestCertificateInDataStore(10, "unreadable-cert", CertificateStatus.INSTALLED)
+
+        val filled = orchestrator.backfillCertificateDetails(context)
+
+        assertTrue(filled.isEmpty())
+        assertEquals("only the installed certificate is read", 1, fakeDeviceKeystoreManager.getCertificateChainCalls)
+        getStoredCertificates().values.forEach { assertFalse("${it.alias} unchanged", it.hasIssuedDetails()) }
+    }
+
+    @Test
+    fun `backfill leaves certificates that already have details alone`() = runTest {
+        val existing = CertificateState(
+            alias = "wifi-cert",
+            status = CertificateStatus.INSTALLED,
+            uuid = "uuid-1",
+            keyAlgorithm = "RSA",
+            keySize = 4096,
+            csrSignatureAlgorithm = "SHA256withRSA",
+            signatureAlgorithm = "SHA256WITHRSA",
+            subject = "CN=host-1",
+            issuer = "CN=Acme Issuing CA",
+        )
+        orchestrator.storeCertificateState(context, 1, existing)
+        fakeDeviceKeystoreManager.certificateChains["wifi-cert"] =
+            listOf(MockScepClient.issueCertificate("CN=other", "CN=Other CA"))
+
+        assertTrue(orchestrator.backfillCertificateDetails(context).isEmpty())
+        assertEquals(0, fakeDeviceKeystoreManager.getCertificateChainCalls)
+        assertEquals(existing, getStoredCertificates()[1])
+    }
+
     // ========== Test category: Status report retry logic ==========
 
     @Test

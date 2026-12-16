@@ -2,7 +2,9 @@ package com.fleetdm.agent
 
 import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.security.KeyChain
 import android.util.Log
+import java.security.cert.X509Certificate
 
 /**
  * Interface for device keystore operations (certificate management via DevicePolicyManager).
@@ -19,6 +21,11 @@ interface DeviceKeystoreManager {
      * @return True if removal was successful or keypair doesn't exist
      */
     fun removeKeyPair(alias: String): Boolean
+
+    /**
+     * Reads the installed certificate chain for the alias, or null if it isn't readable. Blocking: call off the main thread.
+     */
+    fun getCertificateChain(alias: String): List<X509Certificate>?
 }
 
 /**
@@ -39,6 +46,14 @@ class AndroidDeviceKeystoreManager(private val context: Context) : DeviceKeystor
     } catch (e: Exception) {
         FleetLog.e(TAG, "Error checking if certificate '$alias' exists: ${e.message}", e)
         false
+    }
+
+    // Works because installKeyPair is called with requestAccess = true, which grants this app access to the alias.
+    override fun getCertificateChain(alias: String): List<X509Certificate>? = try {
+        KeyChain.getCertificateChain(context, alias)?.toList()
+    } catch (e: Exception) {
+        Log.w(TAG, "Couldn't read certificate chain for '$alias': ${e.message}")
+        null
     }
 
     override fun removeKeyPair(alias: String): Boolean = try {

@@ -1,6 +1,7 @@
 package com.fleetdm.agent.testutil
 
 import com.fleetdm.agent.DeviceKeystoreManager
+import java.security.cert.X509Certificate
 
 /**
  * Fake implementation of DeviceKeystoreManager for testing.
@@ -9,6 +10,8 @@ import com.fleetdm.agent.DeviceKeystoreManager
 class FakeDeviceKeystoreManager : DeviceKeystoreManager {
     val installedCerts = mutableSetOf<String>()
     var removeKeyPairShouldSucceed = true
+    val certificateChains = mutableMapOf<String, List<X509Certificate>>()
+    var getCertificateChainCalls = 0
 
     override fun hasKeyPair(alias: String): Boolean = alias in installedCerts
 
@@ -18,6 +21,11 @@ class FakeDeviceKeystoreManager : DeviceKeystoreManager {
         return true
     }
 
+    override fun getCertificateChain(alias: String): List<X509Certificate>? {
+        getCertificateChainCalls++
+        return certificateChains[alias]
+    }
+
     fun installCert(alias: String) {
         installedCerts.add(alias)
     }
@@ -25,5 +33,7 @@ class FakeDeviceKeystoreManager : DeviceKeystoreManager {
     fun reset() {
         installedCerts.clear()
         removeKeyPairShouldSucceed = true
+        certificateChains.clear()
+        getCertificateChainCalls = 0
     }
 }

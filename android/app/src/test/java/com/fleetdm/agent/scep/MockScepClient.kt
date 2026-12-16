@@ -90,23 +90,31 @@ class MockScepClient : ScepClient {
     private fun generateSelfSignedCertificate(keyPair: KeyPair, subject: String): Certificate =
         generateCertificate(keyPair.public, subject, keyPair, subject)
 
-    private fun generateCertificate(publicKey: PublicKey, subject: String, signer: KeyPair, issuer: String): Certificate {
-        val now = System.currentTimeMillis()
-        val validityEnd = now + (1000L * 60 * 60 * 24 * 365)
+    companion object {
+        /** Issues a 2048-bit RSA certificate for [subject], signed by a throwaway CA named [issuer]. */
+        fun issueCertificate(subject: String, issuer: String): X509Certificate {
+            val keyPairGen = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }
+            return generateCertificate(keyPairGen.genKeyPair().public, subject, keyPairGen.genKeyPair(), issuer) as X509Certificate
+        }
 
-        val certBuilder = JcaX509v3CertificateBuilder(
-            X500Name(issuer),
-            BigInteger.valueOf(System.currentTimeMillis()),
-            Date(now),
-            Date(validityEnd),
-            X500Name(subject),
-            publicKey,
-        )
+        private fun generateCertificate(publicKey: PublicKey, subject: String, signer: KeyPair, issuer: String): Certificate {
+            val now = System.currentTimeMillis()
+            val validityEnd = now + (1000L * 60 * 60 * 24 * 365)
 
-        val contentSigner = JcaContentSignerBuilder("SHA256withRSA").build(signer.private)
-        val certHolder = certBuilder.build(contentSigner)
+            val certBuilder = JcaX509v3CertificateBuilder(
+                X500Name(issuer),
+                BigInteger.valueOf(System.currentTimeMillis()),
+                Date(now),
+                Date(validityEnd),
+                X500Name(subject),
+                publicKey,
+            )
 
-        return JcaX509CertificateConverter().getCertificate(certHolder)
+            val contentSigner = JcaContentSignerBuilder("SHA256withRSA").build(signer.private)
+            val certHolder = certBuilder.build(contentSigner)
+
+            return JcaX509CertificateConverter().getCertificate(certHolder)
+        }
     }
 
     fun reset() {
