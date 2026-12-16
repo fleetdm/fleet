@@ -1076,6 +1076,10 @@ func TestKeptProfile(t *testing.T) {
 		machine + "-1006": {"_fleetadmin", true},
 		machine + "-1008": {"defaultuser100000", true},
 		machine + "-1009": {"defaultuser.jane", true},
+		machine + "-1010": {"defaultuser1", true},
+		machine + "-1011": {"defaultuser99999", true},
+		machine + "-1012": {"defaultuser100001", true},
+		machine + "-1013": {"defaultuser0100000", true},
 	}
 	lookup := func(sid string) (string, bool, error) {
 		a := accounts[sid]
@@ -1098,6 +1102,10 @@ func TestKeptProfile(t *testing.T) {
 		machine + "-1007":          false,
 		machine + "-1008":          false,
 		machine + "-1009":          true,
+		machine + "-1010":          true,
+		machine + "-1011":          true,
+		machine + "-1012":          false,
+		machine + "-1013":          true,
 		machine + "1-1001":         true,
 		"S-1-5-21-1-2-30-1001":     true,
 		machine + "-1001-extra":    false,

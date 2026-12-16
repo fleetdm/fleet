@@ -139,7 +139,11 @@ func keptProfile(sid, machineSID string, localAccount func(sid string) (name str
 // oobeAccount reports whether name is one of the accounts Windows setup runs as: defaultuser0, or defaultuser100000 and up.
 func oobeAccount(name string) bool {
 	digits, ok := strings.CutPrefix(strings.ToLower(name), "defaultuser")
-	return ok && digits != "" && strings.Trim(digits, "0123456789") == ""
+	if !ok || digits == "0" {
+		return ok
+	}
+	n, err := strconv.ParseUint(digits, 10, 64)
+	return err == nil && digits[0] != '0' && n >= 100000
 }
 
 // sameAccount compares a signed-in user name, which may be DOMAIN\name, with a local account name.
