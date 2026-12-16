@@ -1,6 +1,9 @@
 package tables
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
 	"fmt"
 	"testing"
 	"time"
@@ -12,6 +15,23 @@ import (
 
 func TestUp_20261215092639(t *testing.T) {
 	db := applyUpToPrev(t)
+
+	const key = "0123456789abcdef0123456789abcdef"
+	SetServerPrivateKey(key)
+	t.Cleanup(func() { SetServerPrivateKey("") })
+	// Same format as the datastore's encrypt: AES-GCM nonce||ciphertext.
+	addSecret := func(name, value string) {
+		block, err := aes.NewCipher([]byte(key))
+		require.NoError(t, err)
+		gcm, err := cipher.NewGCM(block)
+		require.NoError(t, err)
+		nonce := make([]byte, gcm.NonceSize())
+		_, err = rand.Read(nonce)
+		require.NoError(t, err)
+		execNoErr(t, db, `INSERT INTO secret_variables (name, value) VALUES (?, ?)`, name, gcm.Seal(nonce, nonce, []byte(value), nil))
+	}
+	addSecret("FV_TYPE", mobileconfig.FleetFileVaultPayloadType)
+	addSecret("BL_NODE", "./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption")
 
 	prev := profileBatchSize20261215092639
 	profileBatchSize20261215092639 = 2 // exercise the batching
@@ -50,6 +70,8 @@ func TestUp_20261215092639(t *testing.T) {
 		{"a-other", "Other", apple("com.apple.security.scep", ""), false, false},
 		{"a-fleet", mdm.FleetFileVaultProfileName, apple(mobileconfig.FleetFileVaultPayloadType, ""), false, false},
 		{"a-garbage", "Garbage", "not a plist", false, false},
+		{"a-secret", "Secret", apple("$FLEET_SECRET_FV_TYPE", ""), true, false},
+		{"a-missing-secret", "Missing secret", apple("${FLEET_SECRET_NOPE}", ""), false, false},
 	}
 	for i, r := range appleRows {
 		execNoErr(t, db, `INSERT INTO mdm_apple_configuration_profiles (profile_uuid, identifier, name, mobileconfig, checksum, uploaded_at)
@@ -68,6 +90,8 @@ func TestUp_20261215092639(t *testing.T) {
 			<Item><Target><LocURI>./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption</LocURI></Target><Data>1</Data></Item>
 		</Replace>`, true},
 		{"w-cdata", "CDATA", windows("./Device/Vendor/MSFT/Bit<![CDATA[Locker]]>/RequireDeviceEncryption"), true},
+		{"w-secret", "Secret", windows("$FLEET_SECRET_BL_NODE"), true},
+		{"w-data-locuri", "LocURI in Data", `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera</LocURI></Target><Data><LocURI>./Device/Vendor/MSFT/BitLocker/X</LocURI></Data></Item></Replace>`, false},
 		{"w-fleet", mdm.FleetWindowsOSUpdatesProfileName, windows("./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption"), false},
 	}
 	for _, r := range winRows {
