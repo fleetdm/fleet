@@ -21,7 +21,7 @@ Lock works differently on each platform:
 
 - **macOS**: If you unlock the host within 1 minute of locking it, it shows **Locked** until its next MDM check-in.
 - **iOS and iPadOS**: Only available for company-owned ([supervised](https://support.apple.com/en-gb/guide/deployment/dep1d89f0bff/web)) hosts. Fleet collects the host's location as part of locking it, and doesn't show it as locked until it has the location. If you unlock the host within 1 minute of locking it, it shows **Locked** until its next MDM check-in.
-- **Windows**: Fleet signs out all users, blocks all sign-ins, and restarts the host.
+- **Windows**: Fleet signs out all users, disables local accounts, blocks all sign-ins, and restarts the host. If an Active Directory group policy sets "Deny log on locally" or "Deny log on through Remote Desktop Services", that policy can replace Fleet's sign-in block when Windows next re-applies security policy (when the policy changes, or at least every 16 hours). Domain users can then sign in even though Fleet still shows the host as locked. On these hosts, also disable the end user's account in Active Directory when you lock the host in Fleet.
 - **Linux**: The host may reboot about 10 seconds after it locks.
 - **Android**: Available on company-owned and BYOD hosts. Fleet sets a PIN or password that it generates. On company-owned hosts, the whole device locks. On BYOD hosts, only the work profile locks, and the personal unlock doesn't change. There's no **Locked** badge. To get the PIN, see [Unlock a host](#unlock-a-host).
 
