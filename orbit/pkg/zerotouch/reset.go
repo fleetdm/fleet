@@ -104,7 +104,7 @@ func armResetIn(dir string, requested bool, sys ResetSystem) error {
 		}
 		// Files from an earlier start still install fleetd after a reset; a write is a rename, so each one is whole. The answer
 		// file still gets a new password, only into a directory that's still protected.
-		if armed(dir) {
+		if armed(dir, sys) {
 			err = fmt.Errorf("update the files for a reset: %w", err)
 			if perr := sys.ProtectDir(dir); perr != nil {
 				return errors.Join(err, fmt.Errorf("protect %s: %w", dir, perr))
@@ -117,14 +117,15 @@ func armResetIn(dir string, requested bool, sys ResetSystem) error {
 	return nil
 }
 
-// armed reports whether dir holds fleetd's answer file with everything it runs.
-func armed(dir string) bool {
+// armed reports whether dir holds fleetd's answer file with everything it runs, each with a trusted owner.
+func armed(dir string, sys ResetSystem) bool {
 	answer, err := os.ReadFile(filepath.Join(dir, resetAnswerName))
 	if err != nil || !bytes.Contains(answer, []byte(resetMarker)) {
 		return false
 	}
 	for _, name := range []string{resetScriptName, resetInstallerName, resetMSIName} {
-		if fi, err := os.Stat(filepath.Join(dir, name)); err != nil || fi.Size() == 0 {
+		path := filepath.Join(dir, name)
+		if fi, err := os.Stat(path); err != nil || fi.Size() == 0 || !trustedFile(path, sys) {
 			return false
 		}
 	}
@@ -178,7 +179,7 @@ func checkResetDirs(dir string, sys ResetSystem) error {
 func checkResetDirOwner(dir string, sys ResetSystem) error {
 	trusted, err := sys.TrustedOwner(dir)
 	if err != nil {
-		return fmt.Errorf("check the owner of %s: %w", dir, err)
+		return fmt.Errorf("check the owner of %s: %w, %w", dir, err, errResetDirRefused)
 	}
 	if !trusted {
 		return fmt.Errorf("%s doesn't belong to SYSTEM, Administrators or TrustedInstaller, %w", dir, errResetDirRefused)

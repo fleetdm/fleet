@@ -356,6 +356,13 @@ func TestArmReset(t *testing.T) {
 		require.ErrorIs(t, armResetIn(dir, true, sys), errResetDirRefused, "owner changed after the first look")
 		require.Equal(t, before, files(dir))
 		require.Empty(t, sys.protected)
+
+		sys = &fakeResetSystem{msi: msi, ownerUnreadable: []string{filepath.Dir(dir)}}
+		require.ErrorIs(t, armResetIn(dir, true, sys), errResetDirRefused, "parent's owner can't be read")
+		require.NoError(t, armResetIn(dir, false, sys))
+		require.Equal(t, before, files(dir))
+		require.Empty(t, sys.protected)
+		require.Zero(t, sys.installerRemovals)
 	})
 
 	t.Run("replaces matching files only without a trusted owner", func(t *testing.T) {
@@ -396,6 +403,16 @@ func TestArmReset(t *testing.T) {
 			}
 			kept = replaced
 		}
+
+		// Without the installer package, such files aren't kept as they are.
+		sys := &fakeResetSystem{msiErr: errors.New("product not found")}
+		for _, name := range names {
+			sys.untrusted = append(sys.untrusted, filepath.Join(dir, name))
+		}
+		require.Error(t, armResetIn(dir, true, sys))
+		require.Empty(t, files(dir))
+		require.Empty(t, sys.protected)
+		require.Equal(t, 1, sys.installerRemovals)
 	})
 
 	t.Run("writes temporary files new", func(t *testing.T) {
