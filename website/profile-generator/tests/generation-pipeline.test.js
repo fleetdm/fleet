@@ -326,6 +326,14 @@ describe('configuration profile generation pipeline', function() {
       assert.match(configuration.systemPrompt, /Connectivity\/AllowBluetooth to 0/);
     });
 
+    it('keeps the unrestricted fallback and radio guidance when no Windows areas are found', async function() {
+      windowsAreasTheLookupNames = [];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Disable Bluetooth and require a PIN to unlock the device' });
+      assert.deepStrictEqual(configuration.windowsCspAreasProvided, []);
+      assert.match(configuration.systemPrompt, /Connectivity\/AllowBluetooth to 0/);
+      assert.doesNotMatch(configuration.systemPrompt, /the nodes for this request are provided below/);
+    });
+
     it('recognizes bt:off even when the lookup only finds the other settings', async function() {
       windowsAreasTheLookupNames = ['DeviceLock'];
       let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'firewall:on; bt:off; idle-lock:600s' });
