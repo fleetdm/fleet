@@ -4,7 +4,7 @@ _Available in Fleet Premium_
 
 Fleet's built-in disk encryption enforcement covers the most common FileVault and BitLocker setups. If your organization needs settings Fleet doesn't manage directly, such as a specific FileVault deferral policy or a BitLocker encryption method, you can upload your own configuration profile instead.
 
-Custom disk encryption profiles are always allowed in Fleet Premium for macOS and Windows. To prevent conflicts, Fleet won't let a fleet use both a custom disk encryption profile and Fleet's disk encryption enforcement on the same platform.
+Custom disk encryption profiles are always allowed in Fleet Premium for macOS and Windows. To prevent conflicts, Fleet won't let a fleet use both a custom disk encryption profile and Fleet's disk encryption enforcement on the same platform, with a few exceptions listed under [Profiles that work alongside Fleet's enforcement](#profiles-that-work-alongside-fleets-enforcement).
 
 ## Prerequisites
 
@@ -20,7 +20,38 @@ Fleet checks for conflicts per platform and per fleet. A custom FileVault profil
 
 This applies in the UI, the API, and GitOps. With GitOps, if a fleet's YAML turns on disk encryption enforcement and includes a custom disk encryption profile for the same platform, the run fails and Fleet applies none of the changes.
 
+### Switch with GitOps
+
+With GitOps, switching between a custom disk encryption profile and Fleet's disk encryption takes two steps:
+
+1. Remove the one you're replacing from the fleet's YAML (the custom profile, or the disk encryption setting) and run `fleetctl gitops`.
+2. Add the other one and run `fleetctl gitops` again.
+
+If you make both changes at once, the run fails, and `fleetctl gitops --dry-run` reports the conflict.
+
 On macOS, you can turn on **Escrow recovery key** on its own and still use a custom FileVault profile. Fleet's escrow-only profile already includes an FDERecoveryKeyEscrow payload, so leave that payload out of your custom profile.
+
+### Profiles that work alongside Fleet's enforcement
+
+These profiles don't conflict with Fleet's disk encryption enforcement, so you can use them while it's on.
+
+**macOS:** A profile whose only FileVault setting is `dontAllowFDEDisable` in a `com.apple.MCX` payload, like the one Fleet's [CIS policies](https://fleetdm.com/guides/cis-benchmarks) recommend. Fleet's own FileVault profile sets the same key.
+
+**Windows:** A profile that only targets these [BitLocker CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp) settings for removable and fixed data drives:
+
+- `RemovableDrivesRequireEncryption`
+- `RemovableDrivesConfigureBDE`
+- `RemovableDrivesEncryptionType`
+- `RemovableDrivesExcludedFromEncryption`
+- `FixedDrivesRequireEncryption`
+- `FixedDrivesRecoveryOptions`
+- `FixedDrivesEncryptionType`
+
+Fleet only escrows BitLocker recovery keys when it enforces disk encryption. These settings let you encrypt other drives while keeping Fleet's enforcement and key escrow for the OS drive. A profile that includes any other BitLocker setting, alongside these or on its own, conflicts.
+
+The BitLocker startup PIN isn't an exception. A custom profile that sets it conflicts with Fleet's enforcement. To require a PIN, check **Require BitLocker PIN** in Fleet's disk encryption settings instead. See [Enforce disk encryption](https://fleetdm.com/guides/enforce-disk-encryption).
+
+### Upgrading from an earlier version
 
 If a fleet had both enforcement and a custom disk encryption profile before you upgraded Fleet, both stay in place. The conflict errors appear the next time you edit the profile or change the disk encryption settings.
 
