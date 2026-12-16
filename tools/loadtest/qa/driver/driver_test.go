@@ -806,3 +806,69 @@ software:
 		assert.False(t, strings.HasPrefix(it.name(), poolPolicy), it.name())
 	}
 }
+
+func TestAPIReadPagesAndWholeList(t *testing.T) {
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.Path+"?"+r.URL.RawQuery)
+		n := 3
+		if r.URL.Query().Get("page") == "1" {
+			n = 1
+		}
+		if r.URL.Query().Get("per_page") == "" {
+			n = 7
+		}
+		rows := make([]map[string]any, n)
+		for i := range rows {
+			rows[i] = map[string]any{"cve": fmt.Sprintf("CVE-2026-%04d", i), "nested": []int{1, 2}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"count": n, "vulnerabilities": rows, "meta": map[string]any{"has_next_results": false}})
+	}))
+	defer srv.Close()
+	e := &env{api: newAPI(srv.URL, "", false, 5*time.Second)}
+
+	paged, err := newAPIRead(newParams(map[string]any{
+		"paths": map[string]any{"/api/latest/fleet/vulnerabilities": "vulnerabilities"}, "per_page": 3,
+	}))
+	require.NoError(t, err)
+	for _, want := range []struct{ page, rows int }{{0, 3}, {1, 1}, {0, 3}} {
+		r := paged.run(t.Context(), e)
+		require.NoError(t, r.err)
+		assert.Equal(t, want.page, r.detail["page"])
+		assert.Equal(t, want.rows, r.detail["rows"])
+		assert.Positive(t, r.detail["bytes"])
+	}
+	assert.Equal(t, "/api/latest/fleet/vulnerabilities?page=0&per_page=3", queries[0])
+
+	busy := filepath.Join(t.TempDir(), "gitops.busy")
+	t.Setenv("TEST_BUSY_FILE", busy)
+	whole, err := newAPIRead(newParams(map[string]any{
+		"paths":    map[string]any{"/api/latest/fleet/vulnerabilities": "vulnerabilities"},
+		"per_page": 0, "skip_while": "${TEST_BUSY_FILE}",
+	}))
+	require.NoError(t, err)
+	r := whole.run(t.Context(), e)
+	require.NoError(t, r.err)
+	assert.Equal(t, 7, r.detail["rows"])
+	assert.NotContains(t, r.detail, "page")
+	assert.Equal(t, "/api/latest/fleet/vulnerabilities?", queries[len(queries)-1])
+
+	require.NoError(t, os.WriteFile(busy, nil, 0o600))
+	assert.Equal(t, "gitops.busy is there (skip_while)", whole.run(t.Context(), e).skip)
+}
+
+func TestCountArray(t *testing.T) {
+	for in, want := range map[string]int{
+		`{"a":{"x":[1]},"rows":[{"b":[1,2]},{},"s",null],"z":1}`: 4,
+		`{"rows":null}`: 0,
+		`{"rows":[]}`:   0,
+	} {
+		n, err := countArray(json.NewDecoder(strings.NewReader(in)), "rows")
+		require.NoError(t, err, in)
+		assert.Equal(t, want, n, in)
+	}
+	for _, bad := range []string{`{"other":[1]}`, `[1]`, `{"rows":{}}`, `{"rows":[1,`} {
+		_, err := countArray(json.NewDecoder(strings.NewReader(bad)), "rows")
+		assert.Error(t, err, bad)
+	}
+}

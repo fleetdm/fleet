@@ -53,13 +53,31 @@ func (a *api) doAs(ctx context.Context, token, method, path string, query url.Va
 		}
 		rd = bytes.NewReader(b)
 	}
+	resp, err := a.send(ctx, token, method, path, query, rd)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return resp.StatusCode, statusError(method, path, resp)
+	}
+	if out != nil {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			return resp.StatusCode, fmt.Errorf("%s %s: decode: %w", method, path, err)
+		}
+	}
+	return resp.StatusCode, nil
+}
+
+// send makes one request; a JSON body is set by the caller.
+func (a *api) send(ctx context.Context, token, method, path string, query url.Values, body io.Reader) (*http.Response, error) {
 	u := a.base + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u, rd) //nolint:gosec // the operator chooses the Fleet URL
+	req, err := http.NewRequestWithContext(ctx, method, u, body) //nolint:gosec // the operator chooses the Fleet URL
 	if err != nil {
-		return 0, fmt.Errorf("%s %s: %w", method, path, err)
+		return nil, fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -69,19 +87,95 @@ func (a *api) doAs(ctx context.Context, token, method, path string, query url.Va
 	}
 	resp, err := a.client.Do(req) //nolint:gosec // the operator chooses the Fleet URL
 	if err != nil {
-		return 0, fmt.Errorf("%s %s: %w", method, path, err)
+		return nil, fmt.Errorf("%s %s: %w", method, path, err)
+	}
+	return resp, nil
+}
+
+func statusError(method, path string, resp *http.Response) error {
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	return fmt.Errorf("%s %s: %d %s", method, path, resp.StatusCode, strings.TrimSpace(string(b)))
+}
+
+// countRows GETs a list and counts the rows in the response's top-level array field as they stream in, without
+// keeping them: a whole list in one response can be tens of MB. size is the body's length as read.
+func (a *api) countRows(ctx context.Context, path string, query url.Values, field string) (status, rows int, size int64, err error) {
+	resp, err := a.send(ctx, a.token, http.MethodGet, path, query, nil)
+	if err != nil {
+		return 0, 0, 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return resp.StatusCode, fmt.Errorf("%s %s: %d %s", method, path, resp.StatusCode, strings.TrimSpace(string(b)))
+		return resp.StatusCode, 0, 0, statusError(http.MethodGet, path, resp)
 	}
-	if out != nil {
-		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-			return resp.StatusCode, fmt.Errorf("%s %s: decode: %w", method, path, err)
+	body := &countingReader{r: resp.Body}
+	rows, err = countArray(json.NewDecoder(body), field)
+	if err == nil {
+		_, err = io.Copy(io.Discard, body)
+	}
+	if err != nil {
+		return resp.StatusCode, rows, body.n, fmt.Errorf("GET %s: %w", path, err)
+	}
+	return resp.StatusCode, rows, body.n, nil
+}
+
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// countArray reads a JSON object and counts the elements of its field, one element at a time. A null field counts
+// as no rows; a missing one is an error.
+func countArray(dec *json.Decoder, field string) (int, error) {
+	if t, err := dec.Token(); err != nil {
+		return 0, err
+	} else if t != json.Delim('{') {
+		return 0, fmt.Errorf("want a JSON object, got %v", t)
+	}
+	rows, found := 0, false
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return rows, err
+		}
+		if key, _ := t.(string); key != field {
+			var skip json.RawMessage
+			if err := dec.Decode(&skip); err != nil {
+				return rows, err
+			}
+			continue
+		}
+		found = true
+		t, err = dec.Token()
+		switch {
+		case err != nil:
+			return rows, err
+		case t == nil:
+			continue
+		case t != json.Delim('['):
+			return rows, fmt.Errorf("%s: want an array, got %v", field, t)
+		}
+		for dec.More() {
+			var row json.RawMessage
+			if err := dec.Decode(&row); err != nil {
+				return rows, err
+			}
+			rows++
+		}
+		if _, err := dec.Token(); err != nil {
+			return rows, err
 		}
 	}
-	return resp.StatusCode, nil
+	if !found {
+		return 0, fmt.Errorf("no %q in the response", field)
+	}
+	return rows, nil
 }
 
 type hostInfo struct {

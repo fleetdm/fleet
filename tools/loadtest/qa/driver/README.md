@@ -78,6 +78,7 @@ curve:
 | `software.install` | Pushes a package that's available and not installed on an online host to it and to other online hosts of its fleet, one install request per host (a host that refuses it is counted, not an error) | `hosts: 1-20`, `tries: 10` |
 | `scripts.run` | Runs one of a fleet's saved scripts in a batch (`POST /scripts/run/batch`): on a few online hosts that can run it, or with `target: label` on every host of the fleet in the platform's built-in label (macOS for `.sh`, MS Windows for `.ps1`) | `target: hosts\|label`, `hosts: 1-20` |
 | `hosts.refetch` | Asks an online host to refetch its vitals | |
+| `api.read` | Reads list endpoints as an integration polls them, one path per run in turn: the next page at `per_page`, or with `per_page: 0` the whole list in one response. Rows and bytes are counted as the body streams in | `paths: {path: rows field}`, `per_page: 100`, `skip_while` (a marker file to wait out), `skip_for: 45m` |
 | `gitops.apply` | A CI run on a GitOps repo: a small real change, then the repo's apply command (see below) | `repo`, `command`, `pause_file`, `busy_file`, `timeout: 45m`, `scripts: 3`, `profiles`, `profiles_glob`, `agent_options`, `agent_option`, `agent_option_values: 3,4`, `global_agent_options_file`, `labels`, `labels_file`, `label_hosts: 200`, `label_change: 2` |
 
 Verdicts per action: `ok`, `slow` (over `check.request.took`, or a late outcome such as a live query that some

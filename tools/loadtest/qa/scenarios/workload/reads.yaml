@@ -1,0 +1,34 @@
+# Integrations reading the inventory through the API around the clock: a SIEM, BI or asset tool walking the host,
+# software and vulnerability lists a page at a time, and an export that pulls the whole CVE list in one call.
+kind: action
+id: W-READ-01
+feature: reading
+title: An integration polls the host, software and vulnerability lists a page at a time
+verb: api.read
+with:
+  paths:
+    /api/latest/fleet/hosts: hosts
+    /api/latest/fleet/software/titles: software_titles
+    /api/latest/fleet/vulnerabilities: vulnerabilities
+  per_page: 100
+rate: {start: 288/day}                # each list every 15 minutes
+curve: flat
+check:
+  request: {status: ok, took: "<= 5s"}
+---
+# Leaves per_page out, which returns every row (fleetdm/fleet#62039). The time and size are the trend to watch; the
+# unbounded response itself is judged by the READ-03 storm.
+kind: action
+id: W-READ-02
+feature: reading
+title: An export integration pulls the whole vulnerability list without per_page
+verb: api.read
+with:
+  paths: {/api/latest/fleet/vulnerabilities: vulnerabilities}
+  per_page: 0
+  # Not during a GitOps apply, whose slow window (#61339) would blur the export's time.
+  skip_while: ${DRIVER_GITOPS_BUSY_FILE}
+rate: {start: 2/day}
+curve: flat
+check:
+  request: {status: ok, took: "<= 60s"}
