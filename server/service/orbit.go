@@ -1987,10 +1987,6 @@ func (svc *Service) SetOrUpdateDiskEncryptionKey(ctx context.Context, encryption
 
 	// only set the encryption key if there was no client error
 	if clientError == "" && encryptionKey != "" {
-		// Disk encryption cannot be turned on without the server private key, so a missing one is a deployment error.
-		if svc.config.Server.PrivateKey == "" {
-			return ctxerr.New(ctx, "server private key is required to store the disk encryption key")
-		}
 		enc, err := mdm.EncryptAndEncode(encryptionKey, svc.config.Server.PrivateKey)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "encrypt the key with the server private key")
@@ -2346,10 +2342,6 @@ func (svc *Service) validateAndEncrypt(ctx context.Context, passphrase string, s
 	case !recoveryKey && (passphrase == "" || salt == "" || keySlot == nil):
 		return "", "", nil, badRequest("passphrase, salt, and key_slot must be provided to escrow LUKS data")
 	}
-	if svc.config.Server.PrivateKey == "" {
-		return "", "", nil, newOsqueryError("internal error: missing server private key")
-	}
-
 	encryptedPassphrase, err = mdm.EncryptAndEncode(passphrase, svc.config.Server.PrivateKey)
 	if err != nil {
 		return "", "", nil, ctxerr.Wrap(ctx, err, "internal error: could not encrypt LUKS data")

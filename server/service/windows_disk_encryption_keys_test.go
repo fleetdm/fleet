@@ -182,14 +182,6 @@ func TestReencryptWSTEPDiskEncryptionKeys(t *testing.T) {
 		require.False(t, ds.ListWSTEPEncryptedDiskEncryptionKeysFuncInvoked)
 	})
 
-	t.Run("without a server private key nothing runs", func(t *testing.T) {
-		noPrivateKey := newConfig(t)
-		noPrivateKey.Server.PrivateKey = ""
-		ds, _ := newStore(t, []fleet.HostDiskEncryptionKey{{HostID: 1, Base64Encrypted: readable, WSTEPEncrypted: true}}, nil)
-		require.NoError(t, ReencryptWSTEPDiskEncryptionKeys(ctx, logger, ds, &noPrivateKey))
-		require.False(t, ds.ListWSTEPEncryptedDiskEncryptionKeysFuncInvoked)
-	})
-
 	t.Run("a server private key that cannot encrypt stops the run before any write", func(t *testing.T) {
 		badPrivateKey := newConfig(t)
 		badPrivateKey.Server.PrivateKey = "too short for AES"

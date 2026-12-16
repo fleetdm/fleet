@@ -178,7 +178,7 @@ func TestAMAPICallsLoadCurrentSecret(t *testing.T) {
 			fleetDS.DataStore.GetAndTransitionCertificateTemplatesToDeliveringFunc = func(_ context.Context, _ string) (*fleet.HostCertificateTemplatesForDelivery, error) {
 				return &fleet.HostCertificateTemplatesForDelivery{}, nil
 			}
-			svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), fleetDS, &client, "test-private-key", &fleetDS.DataStore, noopNewActivity,
+			svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), fleetDS, &client, &fleetDS.DataStore, noopNewActivity,
 				config.AndroidAgentConfig{Package: agentPackage, SigningSHA256: "abc123"})
 			require.NoError(t, err)
 			require.Equal(t, []string{"auth "}, calls)
