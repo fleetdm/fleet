@@ -373,8 +373,14 @@ for ($i = 1; $i -le 10; $i++) {
   if ($code -ne 1618) { break }
   Start-Sleep 30
 }
-# 1638: another version of fleetd is installed already.
-if ($code -eq 0 -or $code -eq 3010 -or $code -eq 1638) {
+# 1638: another version of fleetd is installed already. With another code but fleetd's service there, the package Fleet's Reset
+# reapplies installed fleetd first, and msiexec failed to repair it.
+$installed = $code -eq 0 -or $code -eq 3010 -or $code -eq 1638
+if (-not $installed -and $code -ne 1618 -and (Get-Service -Name '` + constant.SystemServiceName + `' -ErrorAction SilentlyContinue)) {
+  $installed = $true
+  L 'fleetd was already installed'
+}
+if ($installed) {
   sc.exe delete ` + constant.WindowsZeroTouchResetService + ` 2>&1 | Out-Null
   L 'installed'
 } else {

@@ -68,7 +68,11 @@ func TestResetScripts(t *testing.T) {
 	// Only "sc create" starts the installer in specialize. The installer keeps retrying, and keeps the answer file, whose password
 	// is the way in if fleetd never comes back.
 	require.NotContains(t, resetScript, "schtasks")
-	require.Contains(t, resetInstaller, "$code -eq 0 -or $code -eq 3010")
+	require.Contains(t, resetInstaller, "$installed = $code -eq 0 -or $code -eq 3010 -or $code -eq 1638")
+	// fleetd installed by the package Fleet's Reset reapplies makes msiexec's repair fail, which must not keep the installer.
+	require.Contains(t, resetInstaller,
+		"if (-not $installed -and $code -ne 1618 -and (Get-Service -Name '"+constant.SystemServiceName+"' -ErrorAction SilentlyContinue)) {")
+	require.Less(t, strings.Index(resetInstaller, "Get-Service -Name"), strings.Index(resetInstaller, "if ($installed) {"))
 	require.NotContains(t, resetInstaller, resetAnswerName)
 	// The log copy goes at the first boot after the reset, before the install, which may fail until a later boot while someone
 	// can already sign in. Only the one known file.
