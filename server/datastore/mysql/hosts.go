@@ -2922,6 +2922,12 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			}
 			host.ID = enrolledHostInfo.ID
 
+			if enrolledHostInfo.Platform == "windows" && enrollConfig.OneTimeEnrollSecretID == nil {
+				if err := forgetOsqueryAfterWindowsWipeDB(ctx, tx, enrolledHostInfo.ID); err != nil {
+					return err
+				}
+			}
+
 			// clear any host_mdm_actions following re-enrollment here
 			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_actions WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
 				return ctxerr.Wrap(ctx, err, "orbit enroll error clearing host_mdm_actions")
@@ -5099,7 +5105,7 @@ type windowsResetAck struct {
 }
 
 // windowsResetAckDB returns when the host first acknowledged the reset in host_mdm_actions.wipe_ref, and whether there is one.
-// Only results from the host's own enrollments count.
+// Only results from the host's own enrollments count. A wipe counts too, since it also puts the device back in Windows setup.
 func windowsResetAckDB(ctx context.Context, q sqlx.QueryerContext, hostID uint) (windowsResetAck, bool, error) {
 	var ack windowsResetAck
 	err := sqlx.GetContext(ctx, q, &ack, `
@@ -5109,9 +5115,10 @@ func windowsResetAckDB(ctx context.Context, q sqlx.QueryerContext, hostID uint) 
 		JOIN windows_mdm_commands wmc ON wmc.command_uuid = hma.wipe_ref
 		JOIN windows_mdm_command_results wmcr ON wmcr.command_uuid = hma.wipe_ref
 		JOIN mdm_windows_enrollments mwe ON mwe.id = wmcr.enrollment_id AND mwe.host_uuid = h.uuid
-		WHERE h.id = ? AND wmc.target_loc_uri = ? AND wmcr.status_code LIKE '2%'
+		WHERE h.id = ? AND wmc.target_loc_uri IN (?, ?) AND wmcr.status_code LIKE '2%'
 		ORDER BY wmcr.created_at ASC
-		LIMIT 1`, hostID, fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData))
+		LIMIT 1`, hostID, fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData),
+		fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return ack, false, nil

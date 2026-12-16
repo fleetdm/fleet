@@ -657,23 +657,27 @@ func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datas
 		require.Equal(t, token, holdTokenOf(t, ds, host.ID))
 	})
 
-	t.Run("a device back from an acknowledged reset enrolls", func(t *testing.T) {
+	t.Run("a device back from an acknowledged reset or wipe enrolls", func(t *testing.T) {
 		enrolled, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, windowsEnroll(t, ds, host))
 		require.NoError(t, err)
-		resetUUID := uuid.NewString()
-		require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, host, &fleet.MDMWindowsCommand{
-			CommandUUID: resetUUID, RawCommand: []byte(`<Exec></Exec>`),
-			TargetLocURI: fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData),
-		}))
-		_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset)
-		requireRefused(t, err)
+		for _, locURI := range []string{
+			fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData),
+			fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected),
+		} {
+			cmdUUID := uuid.NewString()
+			require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, host, &fleet.MDMWindowsCommand{
+				CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`), TargetLocURI: locURI,
+			}))
+			_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset)
+			requireRefused(t, err)
 
-		_, err = ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, resetUUID, "200"), []string{})
-		require.NoError(t, err)
-		again, err := enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset)
-		require.NoError(t, err)
-		require.Equal(t, host.ID, again.ID)
-		require.Equal(t, token, holdTokenOf(t, ds, host.ID), "a reset during setup keeps the hold")
+			_, err = ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, cmdUUID, "200"), []string{})
+			require.NoError(t, err)
+			again, err := enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset)
+			require.NoError(t, err, locURI)
+			require.Equal(t, host.ID, again.ID)
+			require.Equal(t, token, holdTokenOf(t, ds, host.ID), "a reset or wipe during setup keeps the hold")
+		}
 	})
 
 	t.Run("a host that's setting up isn't refused", func(t *testing.T) {
