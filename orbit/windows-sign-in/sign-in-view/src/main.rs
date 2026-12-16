@@ -1,14 +1,15 @@
 //! Fleet's web view on the Windows sign-in screen, for Windows zero-touch setup.
 //!
-//! fleetd's broker runs it as a hidden low-privilege account on the sign-in desktop. It shows one full-screen page from
-//! the configuration file fleetd writes (Fleet's sign-in page, then the setup page) and nothing else: navigation is
-//! limited to Fleet's and the IdP's origins, and there are no new windows, downloads, file pickers, dialogs, context
-//! menus, PDF save or print buttons, developer tools or browser shortcuts.
+//! fleetd's broker runs it as a hidden low-privilege account on the sign-in desktop. It shows one page from the
+//! configuration file fleetd writes (Fleet's sign-in page, then the setup page), centered over a background that covers
+//! every display, and nothing else: navigation is limited to Fleet's and the IdP's origins, and there are no new windows,
+//! downloads, file pickers, dialogs, context menus, PDF save or print buttons, developer tools or browser shortcuts.
 //!
 //!   fleet-sign-in-view --config <view.json>   show the configured page until the configuration says to close
 //!   fleet-sign-in-view --prewarm <url>        start WebView2 once and load url, then exit (during Windows setup)
 #![windows_subsystem = "windows"]
 
+mod layout;
 mod sign_in_page;
 
 use sign_in_page::{canonical_url, next_page};
@@ -21,10 +22,16 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::*;
-use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, DIB_RGB_COLORS, EndPaint, GetMonitorInfoW, HALFTONE, HDC, InvalidateRect,
+    MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, PAINTSTRUCT, SRCCOPY, SetBrushOrgEx, SetStretchBltMode, StretchDIBits,
+};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, SetFocus, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_MENU, VK_RMENU, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_core::{HSTRING, Interface, PCWSTR, w};
@@ -39,8 +46,8 @@ const EXIT_PREWARM_PAGE_FAILED: i32 = 6;
 /// view loads it again. The end user has no reload key.
 const RETRY_DELAY: Duration = Duration::from_secs(10);
 
-/// Every PDF viewer toolbar item. Save, Save As and Print are the ones that matter; the rest (settings menus, bookmarks)
-/// serve no sign-in page and hide UI that later runtimes may extend.
+/// The PDF viewer toolbar items the sign-in view hides. Save, Save As and Print are the ones that matter; the menus, search
+/// and full screen serve no sign-in page. Zoom, rotate, fit page and the page selector stay: they only change how it shows.
 const PDF_TOOLBAR_HIDDEN: COREWEBVIEW2_PDF_TOOLBAR_ITEMS = COREWEBVIEW2_PDF_TOOLBAR_ITEMS(
     COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE.0
         | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE_AS.0
@@ -154,6 +161,16 @@ struct View {
 
 thread_local! {
     static VIEW: RefCell<Option<View>> = const { RefCell::new(None) };
+    static LAYOUT: RefCell<Option<Layout>> = const { RefCell::new(None) };
+}
+
+/// The page's place in the window and the background around it, for the current displays.
+struct Layout {
+    page: RECT,
+    scale: f64,
+    background_width: i32,
+    background_height: i32,
+    background: Vec<u32>,
 }
 
 fn log(msg: &str) {
@@ -327,12 +344,8 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
         rx.recv().map_err(|_| webview2_com::Error::SendError)??
     };
 
-    unsafe {
-        let mut rect = RECT::default();
-        GetClientRect(hwnd, &mut rect)?;
-        controller.SetBounds(rect)?;
-        controller.SetIsVisible(true)?;
-    }
+    place_page(&controller)?;
+    unsafe { controller.SetIsVisible(true)? };
     let webview = unsafe { controller.CoreWebView2()? };
     lock_down(&webview, &controller)?;
 
@@ -872,22 +885,32 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             poll();
             LRESULT(0)
         }
-        // A display driver installed during setup, or a monitor plugged in: the view keeps covering the whole screen.
+        // A display driver installed during setup, or a monitor plugged in: the view keeps covering every display.
         WM_DISPLAYCHANGE | WM_DPICHANGED => {
-            unsafe {
-                let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, w, h, SWP_NOACTIVATE);
-            }
+            lay_out(hwnd);
             LRESULT(0)
         }
         WM_SIZE => {
             if let Some(controller) = controller() {
-                let mut rect = RECT::default();
-                unsafe {
-                    if GetClientRect(hwnd, &mut rect).is_ok() {
-                        let _ = controller.SetBounds(rect);
-                    }
-                }
+                let _ = place_page(&controller);
+            }
+            LRESULT(0)
+        }
+        // WebView2 places its popups (select lists, IME) in screen coordinates; a display left of or above the main one moves
+        // the window.
+        WM_MOVE => {
+            if let Some(controller) = controller() {
+                let _ = unsafe { controller.NotifyParentWindowPositionChanged() };
+            }
+            LRESULT(0)
+        }
+        WM_ERASEBKGND => LRESULT(1),
+        WM_PAINT => {
+            unsafe {
+                let mut paint = PAINTSTRUCT::default();
+                let hdc = BeginPaint(hwnd, &mut paint);
+                paint_background(hwnd, hdc);
+                let _ = EndPaint(hwnd, &paint);
             }
             LRESULT(0)
         }
@@ -913,6 +936,123 @@ fn controller() -> Option<ICoreWebView2Controller> {
         .flatten()
 }
 
+/// Sizes the window to cover every display, places the page on the main display, and draws the background around it.
+fn lay_out(hwnd: HWND) {
+    unsafe {
+        let left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        let (width, height) = (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+        let screen = RECT {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        };
+        let main = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let display = if GetMonitorInfoW(main, &mut info).as_bool() {
+            info.rcMonitor
+        } else {
+            screen
+        };
+        let (mut dpi_x, mut dpi_y) = (0, 0);
+        let scale = match GetDpiForMonitor(main, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) {
+            Ok(()) if dpi_x > 0 => f64::from(dpi_x) / 96.0,
+            _ => 1.0,
+        };
+        // In the window's coordinates, which start at the screen's top left corner.
+        let display = RECT {
+            left: display.left - left,
+            top: display.top - top,
+            right: display.right - left,
+            bottom: display.bottom - top,
+        };
+        let page = layout::page_rect(display, scale);
+        let (background_width, background_height, background) = layout::background(width, height, display, page, scale);
+        let _ = LAYOUT.try_with(|l| {
+            if let Ok(mut l) = l.try_borrow_mut() {
+                *l = Some(Layout {
+                    page,
+                    scale,
+                    background_width,
+                    background_height,
+                    background,
+                });
+            }
+        });
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), left, top, width, height, SWP_NOACTIVATE);
+        if let Some(controller) = controller() {
+            let _ = place_page(&controller);
+        }
+        let _ = InvalidateRect(Some(hwnd), None, false);
+    }
+}
+
+/// Puts the page where the layout says, rendered at the main display's scaling: the window spans every display, so
+/// WebView2 would otherwise pick the scaling of whichever display holds most of it.
+fn place_page(controller: &ICoreWebView2Controller) -> windows_core::Result<()> {
+    let Some((page, scale)) = LAYOUT
+        .try_with(|l| l.try_borrow().ok()?.as_ref().map(|l| (l.page, l.scale)))
+        .ok()
+        .flatten()
+    else {
+        return Ok(());
+    };
+    unsafe {
+        if let Ok(scaled) = controller.cast::<ICoreWebView2Controller3>() {
+            let _ = scaled.SetShouldDetectMonitorScaleChanges(false);
+            let _ = scaled.SetRasterizationScale(scale);
+        }
+        controller.SetBounds(page)
+    }
+}
+
+fn paint_background(hwnd: HWND, hdc: HDC) {
+    let _ = LAYOUT.try_with(|l| {
+        let Ok(l) = l.try_borrow() else { return };
+        let Some(l) = l.as_ref() else { return };
+        let mut client = RECT::default();
+        unsafe {
+            if GetClientRect(hwnd, &mut client).is_err() {
+                return;
+            }
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: l.background_width,
+                    // Negative: rows from the top.
+                    biHeight: -l.background_height,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            SetStretchBltMode(hdc, HALFTONE);
+            let _ = SetBrushOrgEx(hdc, 0, 0, None);
+            StretchDIBits(
+                hdc,
+                0,
+                0,
+                client.right,
+                client.bottom,
+                0,
+                0,
+                l.background_width,
+                l.background_height,
+                Some(l.background.as_ptr().cast()),
+                &info,
+                DIB_RGB_COLORS,
+                SRCCOPY,
+            );
+        }
+    });
+}
+
 fn create_window() -> windows_core::Result<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
@@ -928,21 +1068,22 @@ fn create_window() -> windows_core::Result<HWND> {
         if RegisterClassExW(&wc) == 0 {
             return Err(windows_core::Error::from_thread());
         }
-        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST,
             class,
             w!("Fleet"),
-            WS_POPUP | WS_VISIBLE,
+            WS_POPUP | WS_CLIPCHILDREN,
             0,
             0,
-            w,
-            h,
+            0,
+            0,
             None,
             None,
             Some(instance.into()),
             None,
         )?;
+        lay_out(hwnd);
+        let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(hwnd));
         Ok(hwnd)

@@ -137,3 +137,5 @@ custom_host_vitals:
   - name: Warehouse status
   # Set daily from the Apple Business API by a scheduled routine.
   - name: AppleCare warranty expiration
+  # Set hourly on iPhones and iPads by a scheduled routine.
+  - name: Jailbreak status
