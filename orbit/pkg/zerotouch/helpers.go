@@ -213,3 +213,28 @@ func readSignInPhase(dir string) Phase {
 	}
 	return st.Phase
 }
+
+// dialogWindowClass is the window class of Windows' dialog boxes: file, print and color dialogs, message boxes. The view
+// never needs one, and a file dialog is a file browser on the sign-in desktop.
+const dialogWindowClass = "#32770"
+
+// forbiddenViewWindow reports whether a window of the view account may not stay on the sign-in desktop: a dialog, or any
+// window of a program outside the view's job (an app started through the shell rather than by the view).
+func forbiddenViewWindow(class string, inViewJob bool) bool {
+	return !inViewJob || class == dialogWindowClass
+}
+
+// allowedViewProcess reports whether a process that joined the view's job is WebView2's: msedgewebview2.exe from the
+// per-machine runtime under one of webViewRoots. image is the process's full path; an unknown path is not allowed.
+func allowedViewProcess(image string, webViewRoots []string) bool {
+	lower := strings.ToLower(image)
+	if !strings.HasSuffix(lower, `\msedgewebview2.exe`) || strings.Contains(lower, `\..\`) {
+		return false
+	}
+	for _, root := range webViewRoots {
+		if root != "" && strings.HasPrefix(lower, strings.ToLower(strings.TrimRight(root, `\`))+`\`) {
+			return true
+		}
+	}
+	return false
+}
