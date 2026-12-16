@@ -9788,6 +9788,13 @@
       "description": "Stretchly is a break time reminder app."
     },
     {
+      "name": "StrictLLM Chat",
+      "slug": "strictllm/windows",
+      "platform": "windows",
+      "unique_identifier": "StrictLLM Chat",
+      "description": "StrictLLM Chat is a local-first desktop chat application for large language models."
+    },
+    {
       "name": "Stylus Labs Write",
       "slug": "stylus-labs-write/windows",
       "platform": "windows",

@@ -1099,6 +1099,7 @@ import Stellarium from "./png/Stellarium.png";
 import Stillcolor from "./png/Stillcolor.png";
 import StirlingPdf from "./png/StirlingPdf.png";
 import Stretchly from "./png/Stretchly.png";
+import StrictLLM from "./png/StrictLLM.png";
 import StylusLabsWrite from "./png/StylusLabsWrite.png";
 import SublimeMerge from "./png/SublimeMerge.png";
 import SublimeText from "./png/SublimeText.png";
@@ -2471,6 +2472,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "stirling pdf": StirlingPdf,
   "stream deck": ElgatoStreamDeck,
   stretchly: Stretchly,
+  "strictllm chat": StrictLLM,
   "stylus labs write": StylusLabsWrite,
   "sublime merge": SublimeMerge,
   "sublime text": SublimeText,
