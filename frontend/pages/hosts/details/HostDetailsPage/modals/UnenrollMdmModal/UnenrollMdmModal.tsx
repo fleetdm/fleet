@@ -4,14 +4,19 @@ import Button from "components/buttons/Button";
 import DataError from "components/DataError";
 import Modal from "components/Modal";
 import { notify } from "components/ToastNotification";
-import { hasStatusKey } from "interfaces/errors";
+import { getErrorReason, hasStatusKey } from "interfaces/errors";
 import {
   isAutomaticDeviceEnrollment,
   isBYODAccountDrivenUserEnrollment,
   isBYODManualEnrollment,
   MdmEnrollmentStatus,
 } from "interfaces/mdm";
-import { isAndroid, isIPadOrIPhone, isMacOS } from "interfaces/platform";
+import {
+  isAndroid,
+  isAppleMdmOnlyPlatform,
+  isIPadOrIPhone,
+  isMacOS,
+} from "interfaces/platform";
 import mdmAPI from "services/entities/mdm";
 
 const baseClass = "unenroll-mdm-modal";
@@ -60,12 +65,14 @@ const UnenrollMdmModal = ({
       onSuccess();
       onClose();
     } catch (unenrollMdmError: unknown) {
-      // A 409 means MDM is already off for this host, so "please try again"
-      // would send the user in a loop. It also means this page was working from
-      // stale data, so refresh it to drop the action.
+      // A 409 means MDM is already off for this host (or, on Android, an
+      // unenroll is already pending), so "please try again" would send the
+      // user in a loop. It also means this page was working from stale data,
+      // so refresh it to drop the action.
       if (hasStatusKey(unenrollMdmError) && unenrollMdmError.status === 409) {
         notify.error(
-          "Couldn't turn off MDM. This host already has MDM turned off.",
+          (isAndroid(hostPlatform) && getErrorReason(unenrollMdmError)) ||
+            "Couldn't turn off MDM. This host already has MDM turned off.",
           { response: unenrollMdmError }
         );
         onSuccess();
@@ -134,7 +141,7 @@ const UnenrollMdmModal = ({
   };
 
   const generateDescription = () => {
-    if (isIPadOrIPhone(hostPlatform)) {
+    if (isAppleMdmOnlyPlatform(hostPlatform)) {
       return (
         <>
           <p>Settings and apps added by Fleet will be removed.</p>

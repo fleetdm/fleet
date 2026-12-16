@@ -6,9 +6,9 @@
   ],
   "desc": "Endpoint data backup and recovery client",
   "homepage": "https://www.druva.com/",
-  "url": "https://downloads.druva.com/downloads/inSync/MAC/8.1.4/inSync-8.1.4-r110973.dmg",
+  "url": "https://downloads.druva.com/downloads/inSync/MAC/8.2.1/inSync-8.2.1-r111006.dmg",
   "url_specs": {},
-  "version": "8.1.4,110973",
+  "version": "8.2.1,111006",
   "autobump": true,
   "no_autobump_message": null,
   "skip_livecheck": true,
@@ -16,7 +16,7 @@
   "bundle_short_version": null,
   "pinned": false,
   "pinned_version": null,
-  "sha256": "c705eeea0ceb7b3022fed577da7dc4725751dd3c383efbb3850e049b5abc137a",
+  "sha256": "2ef80d94ab158a097d9d8c3eeb02b7cfc7a17dfa68ced3109d4ea6a06bc5200f",
   "artifacts": [
     {
       "uninstall": [
@@ -48,6 +48,7 @@
         {
           "trash": [
             "~/Library/Application Support/Druva",
+            "~/Library/Application Support/inSync",
             "~/Library/Caches/com.druva.inSyncClient",
             "~/Library/Logs/Druva",
             "~/Library/Preferences/com.druva.inSyncClient.plist",
@@ -85,6 +86,6 @@
   "languages": [],
   "ruby_source_path": "Casks/druva-insync.rb",
   "ruby_source_checksum": {
-    "sha256": "9027964291f94dc483b7df533f39ccf4a3831d7b16c7883ccbd6876b1654e4de"
+    "sha256": "3748b06ca00d03427f9f8c2a8979b0a3cc3f005bda476b74327e8542bd9bdd41"
   }
 }

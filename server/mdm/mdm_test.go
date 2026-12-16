@@ -1,11 +1,20 @@
 package mdm
 
 import (
+	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/asn1"
+	"encoding/base64"
+	"math/big"
 	"strings"
 	"testing"
 
+	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/tokenpki"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
+	"github.com/smallstep/pkcs7"
 	"github.com/stretchr/testify/require"
 	"github.com/tj/assert"
 )
@@ -366,4 +375,143 @@ func TestDetermineJSONConfigType(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDecryptBase64CMSValidatesStructure(t *testing.T) {
+	cert, err := tls.X509KeyPair(testSCEPCert, testSCEPKey)
+	require.NoError(t, err)
+	parsed, err := x509.ParseCertificate(cert.Certificate[0])
+	require.NoError(t, err)
+
+	nested := append(bytes.Repeat([]byte{0x30, 0x80}, cryptoutil.MaxBERDepth+1), 0x02, 0x01, 0x01)
+	nested = append(nested, bytes.Repeat([]byte{0x00, 0x00}, cryptoutil.MaxBERDepth+1)...)
+	repeated := append([]byte{0x30, 0x80}, bytes.Repeat([]byte{0x02, 0x01, 0x00}, 1000)...)
+	repeated = append(repeated, 0x00, 0x00)
+
+	for name, c := range map[string]struct {
+		in   []byte
+		want error
+	}{
+		"nested":   {nested, cryptoutil.ErrBERTooDeep},
+		"repeated": {repeated, cryptoutil.ErrBERTooWide},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b64 := base64.StdEncoding.EncodeToString(c.in)
+			_, err := DecryptBase64CMS(b64, parsed, cert.PrivateKey)
+			require.ErrorIs(t, err, c.want)
+			_, err = DecryptBase64CMSWithCerts(b64, cert.PrivateKey, []*x509.Certificate{parsed})
+			require.ErrorIs(t, err, c.want)
+		})
+	}
+}
+
+func TestDecryptBase64CMSSizeLimit(t *testing.T) {
+	cert, err := tls.X509KeyPair(testSCEPCert, testSCEPKey)
+	require.NoError(t, err)
+	parsed, err := x509.ParseCertificate(cert.Certificate[0])
+	require.NoError(t, err)
+
+	decrypters := map[string]func(string) ([]byte, error){
+		"DecryptBase64CMS": func(b64 string) ([]byte, error) { return DecryptBase64CMS(b64, parsed, cert.PrivateKey) },
+		"DecryptBase64CMSWithCerts": func(b64 string) ([]byte, error) {
+			return DecryptBase64CMSWithCerts(b64, cert.PrivateKey, []*x509.Certificate{parsed})
+		},
+		"DecryptBase64CMSWithKey": func(b64 string) ([]byte, error) { return DecryptBase64CMSWithKey(b64, cert.PrivateKey) },
+	}
+	encrypt := func(plain []byte) []byte {
+		encrypted, err := pkcs7.Encrypt(plain, []*x509.Certificate{parsed})
+		require.NoError(t, err)
+		return encrypted
+	}
+
+	plain := bytes.Repeat([]byte("a"), 60<<10)
+	underLimit := encrypt(plain)
+	require.LessOrEqual(t, len(underLimit), maxCMSMessageSize)
+	overLimit := encrypt(bytes.Repeat([]byte("a"), maxCMSMessageSize))
+	require.Greater(t, len(overLimit), maxCMSMessageSize)
+
+	for name, decrypt := range decrypters {
+		t.Run(name, func(t *testing.T) {
+			got, err := decrypt(base64.StdEncoding.EncodeToString(underLimit))
+			require.NoError(t, err)
+			require.Equal(t, plain, got)
+
+			_, err = decrypt(base64.StdEncoding.EncodeToString(overLimit))
+			require.ErrorIs(t, err, errCMSMessageTooLarge)
+		})
+	}
+}
+
+func TestDecryptBase64CMSWithKey(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	original, err := tokenpki.SelfSignedCertForKey(key, "Fleet WSTEP test", 1)
+	require.NoError(t, err)
+	renewed, err := tokenpki.SelfSignedCertForKey(key, "Fleet WSTEP test", 2)
+	require.NoError(t, err)
+
+	const recoveryKey = "123456-123456-123456-123456-123456-123456-123456-123456"
+	encrypted, err := pkcs7.Encrypt([]byte(recoveryKey), []*x509.Certificate{original})
+	require.NoError(t, err)
+	b64 := base64.StdEncoding.EncodeToString(encrypted)
+
+	// The certificate-matched decrypt is what breaks on renewal: same key, new serial, no recipient match.
+	_, err = DecryptBase64CMS(b64, renewed, key)
+	require.ErrorContains(t, err, "no enveloped recipient")
+
+	plain, err := DecryptBase64CMSWithKey(b64, key)
+	require.NoError(t, err)
+	require.Equal(t, recoveryKey, string(plain))
+
+	_, err = DecryptBase64CMSWithKey(b64, otherKey)
+	require.Error(t, err)
+
+	_, err = DecryptBase64CMSWithKey("not base64", key)
+	require.Error(t, err)
+
+	_, err = DecryptBase64CMSWithKey(base64.StdEncoding.EncodeToString(append(encrypted, 0x00)), key)
+	require.ErrorContains(t, err, "trailing data")
+
+	_, err = DecryptBase64CMSWithKey(base64.StdEncoding.EncodeToString(encrypted[:len(encrypted)/2]), key)
+	require.Error(t, err)
+
+	notEnveloped, err := asn1.Marshal(cmsContentInfo{ContentType: pkcs7.OIDData})
+	require.NoError(t, err)
+	_, err = DecryptBase64CMSWithKey(base64.StdEncoding.EncodeToString(notEnveloped), key)
+	require.ErrorIs(t, err, pkcs7.ErrNotEncryptedContent)
+
+	// Trailing elements of the enveloped data are not parsed here, and a truncated one makes the pkcs7 package panic
+	// instead of failing. The helper turns that into an error.
+	type craftedEnvelopedData struct {
+		Version        int
+		RecipientInfos []cmsRecipientInfo `asn1:"set"`
+		Extra          asn1.RawValue
+	}
+	issuer, err := asn1.Marshal(asn1.RawValue{Class: 0, Tag: 16, IsCompound: true, Bytes: make([]byte, 300)})
+	require.NoError(t, err)
+	crafted, err := asn1.Marshal(craftedEnvelopedData{
+		RecipientInfos: []cmsRecipientInfo{{IssuerAndSerialNumber: cmsIssuerAndSerial{IssuerName: asn1.RawValue{FullBytes: issuer}, SerialNumber: big.NewInt(1)}}},
+		Extra:          asn1.RawValue{FullBytes: []byte{0x3F, 0x81}},
+	})
+	require.NoError(t, err)
+	craftedMsg, err := asn1.Marshal(cmsContentInfo{ContentType: pkcs7.OIDEnvelopedData, Content: asn1.RawValue{Class: 2, Tag: 0, IsCompound: true, Bytes: crafted}})
+	require.NoError(t, err)
+	_, err = DecryptBase64CMSWithKey(base64.StdEncoding.EncodeToString(craftedMsg), key)
+	require.ErrorContains(t, err, "end of ber data reached")
+
+	// A message with two recipients does not identify which one the key belongs to.
+	other, err := tokenpki.SelfSignedCertForKey(otherKey, "Fleet WSTEP test", 3)
+	require.NoError(t, err)
+	two, err := pkcs7.Encrypt([]byte(recoveryKey), []*x509.Certificate{original, other})
+	require.NoError(t, err)
+	_, err = DecryptBase64CMSWithKey(base64.StdEncoding.EncodeToString(two), key)
+	require.ErrorContains(t, err, "expected 1")
+}
+
+func TestDecodeAndDecryptRejectsShortInput(t *testing.T) {
+	const serverKey = "0123456789abcdef0123456789abcdef"
+	_, err := DecodeAndDecrypt(base64.StdEncoding.EncodeToString([]byte{0x30, 0x82, 0x00}), serverKey)
+	require.ErrorContains(t, err, "shorter than the nonce")
 }

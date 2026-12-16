@@ -119,11 +119,17 @@ type validationErrResp struct {
 
 func setOrbitEnrollment(t *testing.T, h *fleet.Host, ds fleet.Datastore) string {
 	orbitKey := uuid.New().String()
+	// Like fleetd: it reports the device's hardware UUID, and the osquery identifier it was set up with.
+	hardwareUUID := h.UUID
+	if hardwareUUID == "" {
+		hardwareUUID = *h.OsqueryHostID
+	}
 	_, err := ds.EnrollOrbit(
 		context.Background(),
 		fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{
-			HardwareUUID:   *h.OsqueryHostID,
-			HardwareSerial: h.HardwareSerial,
+			HardwareUUID:      hardwareUUID,
+			OsqueryIdentifier: *h.OsqueryHostID,
+			HardwareSerial:    h.HardwareSerial,
 		}),
 		fleet.WithEnrollOrbitNodeKey(orbitKey),
 		fleet.WithEnrollOrbitTeamID(h.TeamID),
@@ -168,7 +174,7 @@ func createSession(t *testing.T, uid uint, ds fleet.Datastore) *fleet.Session {
 
 func (s *integrationTestSuite) cleanupQuery(queryID uint) {
 	var delResp fleet.DeleteQueryByIDResponse
-	s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/queries/id/%d", queryID), nil, http.StatusOK, &delResp)
+	s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/reports/%d", queryID), nil, http.StatusOK, &delResp)
 }
 
 func jsonMustMarshal(t testing.TB, v any) []byte {

@@ -12,15 +12,16 @@ settings:
 agent_options:
 controls:
   ios_updates:
-    deadline: "2025-06-01"
-    minimum_version: "18.5"
+    minimum_version: "latest"
+    deadline_days: 21
   ipados_updates:
-    deadline: "2025-06-01"
-    minimum_version: "18.5"
+    minimum_version: "latest"
+    deadline_days: 21
   apple_settings:
     configuration_profiles:
       - path: ../lib/ios/declaration-profiles/Passcode settings.json
       - path: ../lib/ios/configuration-profiles/self-service.mobileconfig
+      - path: ../lib/all/declaration-profiles/Inter font.json
   setup_experience:
     enable_end_user_authentication: true
   scripts:
@@ -93,6 +94,8 @@ software:
       auto_update_window_end: "05:00"
       categories:
         - "Security"
+      configuration:
+        path: ../lib/ios/managed-app-configurations/okta-verify.xml
     - app_store_id: "1511601750" # 1Password
       display_name: "1Password"
       self_service: true

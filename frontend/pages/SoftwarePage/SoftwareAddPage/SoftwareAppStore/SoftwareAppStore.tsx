@@ -8,12 +8,14 @@ import PATHS from "router/paths";
 import { getPathWithQueryParams } from "utilities/url";
 
 import SoftwareAppStoreAndroid from "./SoftwareAppStoreAndroid";
+import SoftwareAppStoreMsStore from "./SoftwareAppStoreMsStore";
 import SoftwareAppStoreVpp from "./SoftwareAppStoreVpp";
 
 const baseClass = "software-app-store";
 
 interface ISoftwareAppStoreProps {
   currentTeamId: number;
+  currentTeamName?: string;
   router: InjectedRouter;
   location: {
     pathname: string;
@@ -26,12 +28,14 @@ interface ISoftwareAppStoreProps {
 }
 
 const platformOptions = [
-  { label: "Apple (macOS, iOS, and iPadOS)", value: "apple" },
+  { label: "Apple (macOS, iOS, iPadOS, and tvOS)", value: "apple" },
   { label: "Android", value: "android" },
+  { label: "Windows", value: "windows" },
 ];
 
 const SoftwareAppStore = ({
   currentTeamId,
+  currentTeamName,
   router,
   location,
 }: ISoftwareAppStoreProps) => {
@@ -61,12 +65,28 @@ const SoftwareAppStore = ({
     />
   );
 
-  const renderContent = () =>
-    platform === "apple" ? (
-      <SoftwareAppStoreVpp currentTeamId={currentTeamId} router={router} />
-    ) : (
+  const renderContent = () => {
+    if (platform === "apple") {
+      return (
+        <SoftwareAppStoreVpp
+          currentTeamId={currentTeamId}
+          currentTeamName={currentTeamName}
+          router={router}
+        />
+      );
+    }
+    if (platform === "windows") {
+      return (
+        <SoftwareAppStoreMsStore
+          currentTeamId={currentTeamId}
+          router={router}
+        />
+      );
+    }
+    return (
       <SoftwareAppStoreAndroid currentTeamId={currentTeamId} router={router} />
     );
+  };
 
   return (
     <div className={baseClass}>

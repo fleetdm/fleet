@@ -11,6 +11,7 @@ module.exports = {
     entraTenantId: {
       type: 'string',
       required: true,
+      regex: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     },
   },
 
@@ -24,6 +25,9 @@ module.exports = {
 
   fn: async function ({entraTenantId}) {
 
+    // Records are matched on the exact tenant ID string, so normalize its case.
+    entraTenantId = entraTenantId.toLowerCase();
+
     // Return a badRequest response if the origin header is missing.
     if(!this.req.get('origin')) {// Note: req.get() is case insensitive.
       throw 'missingOriginHeader';
@@ -31,14 +35,9 @@ module.exports = {
 
     // Look for an existing microsoftComplianceTenant record using the provided entraTenantId.
     let existingComplianceTenant = await MicrosoftComplianceTenant.findOne({entraTenantId});
+    // If we have a record for this entra tenant ID, return a 409 response. (The user will need to delete the existing integration in the Fleet UI before creating a new one.)
     if(existingComplianceTenant) {
-      // If we found one with the provided tenant ID, and setup was not completed, delete the incomplete compliance tenant and create a new one.
-      if(!existingComplianceTenant.setupCompleted) {
-        await MicrosoftComplianceTenant.destroyOne({id: existingComplianceTenant.id});
-      } else {
-        // If setup was already completed for the existing tenant, return a 409 response. (The user will need to delete the existing integration in the Fleet UI before creating a new one.)
-        throw 'connectionAlreadyExists';
-      }
+      throw 'connectionAlreadyExists';
     }
 
     // Create a new database record for this tenant.

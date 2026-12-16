@@ -32,7 +32,7 @@
   }
 
   &__error {
-    border-color: $core-vibrant-red;
+    border-color: $ui-error;
   }
 
   &__drag-active {
@@ -47,7 +47,7 @@
   }
 
   &__internal-error {
-    color: $core-vibrant-red;
+    color: $ui-error;
   }
 
   &__graphics {
@@ -74,6 +74,12 @@
     .file-uploader__additional-info {
       color: $ui-fleet-black-50;
     }
+  }
+
+  // The label sits outside the Card (where --disabled lives), so grey it from
+  // the wrapper's disabled modifier instead.
+  &__wrapper--disabled .file-uploader__label {
+    color: $ui-fleet-black-50;
   }
 
   &__upload-button {

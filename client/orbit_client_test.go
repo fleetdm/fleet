@@ -197,23 +197,20 @@ func TestExecuteConfigReceiversInterrupt(t *testing.T) {
 	}
 }
 
-func TestExecuteConfigReceiversBackoffOnError(t *testing.T) {
+func TestExecuteConfigReceiversNoBackoffOnError(t *testing.T) {
 	client := clientWithConfig(t, &fleet.OrbitConfig{})
-	client.DefaultConfigPollInterval = 1 * time.Second
+	client.DefaultConfigPollInterval = 500 * time.Millisecond
 
 	var callTimes []time.Time
-	callCount := 0
-	// 3 failures then cancel: intervals should be ~1s (base tick), ~2s, ~4s.
 	targetCalls := 4
 
 	rfunc := fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
 		callTimes = append(callTimes, time.Now())
-		callCount++
-		if callCount >= targetCalls {
+		if len(callTimes) >= targetCalls {
 			client.receiverUpdateCancelFunc()
 			return nil
 		}
-		return errors.New("server error")
+		return errors.New("receiver failed")
 	})
 
 	client.RegisterConfigReceiver(rfunc)
@@ -226,61 +223,36 @@ func TestExecuteConfigReceiversBackoffOnError(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("test timed out waiting for ExecuteConfigReceivers")
 	}
-	require.Equal(t, targetCalls, callCount)
+	require.Len(t, callTimes, targetCalls)
 
-	// Verify each successive interval is strictly longer than the previous.
-	// Call 0->1 is the base tick (~1s), 1->2 should be ~2s, 2->3 should be ~4s.
-	require.GreaterOrEqual(t, len(callTimes), 3, "need at least 3 calls to verify growth")
-	for i := 1; i < len(callTimes)-1; i++ {
-		prev := callTimes[i].Sub(callTimes[i-1])
-		curr := callTimes[i+1].Sub(callTimes[i])
-		assert.Greater(t, curr, prev,
-			"interval %d->%d (%v) should be greater than %d->%d (%v)",
-			i, i+1, curr, i-1, i, prev)
+	// Errors don't grow the interval: every run is a default interval after the previous one.
+	for i := 1; i < len(callTimes); i++ {
+		assert.Less(t, callTimes[i].Sub(callTimes[i-1]), 900*time.Millisecond, "interval %d->%d", i-1, i)
 	}
 }
 
-func TestExecuteConfigReceiversResetOnSuccess(t *testing.T) {
-	client := clientWithConfig(t, &fleet.OrbitConfig{})
-	client.DefaultConfigPollInterval = 1 * time.Second
+func TestOpenSSOWindowIfDue(t *testing.T) {
+	oc := &OrbitClient{}
+	require.False(t, oc.openSSOWindowIfDue(), "no function set")
 
-	callCount := 0
-	var intervalAfterRecovery time.Duration
-	var recoveryStart time.Time
+	var opened int
+	var result error
+	oc.SetOpenSSOWindowFunc(func() error { opened++; return result })
 
-	rfunc := fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
-		callCount++
-		switch {
-		case callCount <= 2:
-			// First 2 calls fail -- build up backoff
-			return errors.New("server error")
-		case callCount == 3:
-			// Success -- should reset backoff
-			recoveryStart = time.Now()
-			return nil
-		case callCount == 4:
-			// Next call should be at base interval (~1s), not backed off
-			intervalAfterRecovery = time.Since(recoveryStart)
-			client.receiverUpdateCancelFunc()
-			return nil
-		}
-		return nil
-	})
+	result = ErrSSOWindowNotOpened
+	require.True(t, oc.openSSOWindowIfDue())
+	require.True(t, oc.openSSOWindowIfDue())
+	require.Equal(t, 2, opened, "asked again at the next retry")
 
-	client.RegisterConfigReceiver(rfunc)
+	result = errors.New("no browser")
+	require.False(t, oc.openSSOWindowIfDue())
+	require.Equal(t, 3, opened)
 
-	done := make(chan error, 1)
-	go func() { done <- client.ExecuteConfigReceivers() }()
-	select {
-	case err := <-done:
-		require.NoError(t, err)
-	case <-time.After(30 * time.Second):
-		t.Fatal("test timed out waiting for ExecuteConfigReceivers")
-	}
-	require.Equal(t, 4, callCount)
-
-	// After recovery, interval should be close to base (1s), not backed off.
-	// Use 2s as the upper bound: base (1s) + jitter (up to 10%) + scheduling slack.
-	assert.Less(t, intervalAfterRecovery, 2*time.Second,
-		"after success, interval should reset near base, got %v", intervalAfterRecovery)
+	result = nil
+	require.True(t, oc.openSSOWindowIfDue())
+	require.True(t, oc.openSSOWindowIfDue())
+	require.Equal(t, 4, opened, "not opened again within the interval")
+	oc.lastSSOWindowOpen = time.Now().Add(-ssoWindowReopenInterval)
+	require.True(t, oc.openSSOWindowIfDue())
+	require.Equal(t, 5, opened)
 }

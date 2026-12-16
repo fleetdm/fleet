@@ -8,6 +8,7 @@
 // across the port to Wails so callers were untouched — hence it long outlived
 // the name `tauri.ts`.)
 import {
+  AgentService,
   SettingsService,
   ProcessService,
   GitService,
@@ -23,7 +24,11 @@ import {
   ScepService,
   MdmAssetsService,
   TufService,
+  InstallersService,
+  ApnsMockService,
 } from "../../bindings/github.com/fleetdm/fleet/tools/hangar/services";
+
+import { createSettingsSync } from "./settingsSync";
 
 import type * as buildinfoM from "../../bindings/github.com/fleetdm/fleet/tools/hangar/internal/buildinfo/models";
 import type * as settingsM from "../../bindings/github.com/fleetdm/fleet/tools/hangar/internal/settings/models";
@@ -39,7 +44,11 @@ import type * as traymenuM from "../../bindings/github.com/fleetdm/fleet/tools/h
 import type * as troubleshootM from "../../bindings/github.com/fleetdm/fleet/tools/hangar/internal/troubleshoot/models";
 import type * as scepM from "../../bindings/github.com/fleetdm/fleet/tools/hangar/internal/scep/models";
 import type * as mdmassetsM from "../../bindings/github.com/fleetdm/fleet/tools/hangar/internal/mdmassets/models";
+import type * as agentM from "../../bindings/github.com/fleetdm/fleet/tools/hangar/internal/agentapi/models";
 import type * as tufM from "../../bindings/github.com/fleetdm/fleet/tools/hangar/internal/tuf/models";
+import type * as installersM from "../../bindings/github.com/fleetdm/fleet/tools/hangar/internal/installers/models";
+import type * as servicesM from "../../bindings/github.com/fleetdm/fleet/tools/hangar/services/models";
+import type * as apnsmockM from "../../bindings/github.com/fleetdm/fleet/tools/hangar/internal/apnsmock/models";
 
 // cast narrows a binding's $CancellablePromise<GeneratedModel> to the alias
 // type. Safe: the underlying value is the same JSON.
@@ -112,6 +121,7 @@ export type CapturedRun = fleetctlM.CapturedRun;
 
 export type DetectedProcess = troubleshootM.DetectedProcess;
 export type KillOutcome = troubleshootM.KillOutcome;
+export type DockerContainer = troubleshootM.Container;
 
 export type ScepProfile = settingsM.ScepProfile;
 export type ScepBinaryInfo = scepM.BinaryInfo;
@@ -123,7 +133,22 @@ export type MdmAssetsExportResult = mdmassetsM.ExportResult;
 export type MdmAssetsFile = mdmassetsM.AssetFile;
 
 export type TufConfig = settingsM.TufConfig;
+export type SlotUsage = agentM.SlotUsage;
 export type TufServerStatus = tufM.ServerStatus;
+export type ApnsMockStatus = apnsmockM.Status;
+export type ApnsMockPreflight = apnsmockM.Preflight;
+
+export type InstallersConfig = settingsM.InstallersConfig;
+export type InstallerTarget = settingsM.InstallerTarget;
+export type InstallerOptions = settingsM.InstallerOptions;
+export type InstallersScanResult = installersM.ScanResult;
+export type InstallersTeam = installersM.Team;
+export type InstallersChannels = installersM.Channels;
+export type InstallersOutputFile = installersM.OutputFile;
+export type InstallersManifestEntry = installersM.ManifestEntry;
+export type InstallersContextInfo = servicesM.InstallersContextInfo;
+export type InstallersLocalTUF = servicesM.InstallersLocalTUF;
+export type InstallersSharedFile = installersM.SharedFile;
 
 export type DepCheck = depsM.DepCheck;
 export type DepReport = depsM.DepReport;
@@ -168,15 +193,22 @@ export const DEFAULT_FLEET_SERVE_CONFIG: FleetServeConfig = {
   env: [],
 };
 
+export const settingsSync = createSettingsSync<Settings>(() =>
+  api.getSettings(),
+);
+
 export const api = {
   buildInfo: () => cast<BuildInfo>(SettingsService.BuildInfo()),
   // The host's LAN address, for anywhere we show something another device has
   // to dial. It changes with the network, so read it when it's shown rather
   // than holding on to it.
   lanIp: () => cast<string>(SettingsService.LanIP()),
+  expandPath: (p: string) => cast<string>(SettingsService.ExpandPath(p)),
   getSettings: () => cast<Settings>(SettingsService.GetSettings()),
+  // Saves, then asks the app to reload settings from the store, which may have
+  // kept a reserved slot's identity.
   saveSettings: (settings: Settings) =>
-    SettingsService.SaveSettings(settings as never),
+    settingsSync.afterSave(() => SettingsService.SaveSettings(settings as never)),
   probeFleetRepo: (path?: string) =>
     cast<RepoProbe[]>(SettingsService.ProbeFleetRepo(path ?? "")),
   detectFleetConfig: (repo: string) =>
@@ -268,6 +300,10 @@ export const api = {
   mdmAssetsReadFile: (path: string) =>
     cast<string>(MdmAssetsService.MdmAssetsReadFile(path)),
 
+  // Slot reservation and agent-job state, keyed by slot id.
+  slotUsage: () => cast<Record<string, SlotUsage>>(AgentService.SlotUsage()),
+  // Drops a slot's reservation; its worktree, containers and data stay.
+  releaseSlot: (slotID: string) => AgentService.ReleaseSlot(slotID),
   // Local TUF server + fleetd package generation (tools/tuf/test).
   tufServerStatus: () => cast<TufServerStatus>(TufService.TufServerStatus()),
   tufStartBuild: (cfg: TufConfig) => TufService.TufStartBuild(cfg as never),
@@ -276,6 +312,37 @@ export const api = {
   tufKillServer: () => cast<KillOutcome[]>(TufService.TufKillServer()),
   tufDeleteAssets: () => TufService.TufDeleteAssets(),
   tufAssetsExist: () => cast<boolean>(TufService.TufAssetsExist()),
+
+  // fleetd packages for a fleetctl context's server (or a typed-in URL and
+  // secret when manual is true).
+  installersOfficialChannels: () =>
+    cast<InstallersChannels>(InstallersService.InstallersOfficialChannels()),
+  installersLocalTuf: () =>
+    cast<InstallersLocalTUF>(InstallersService.InstallersLocalTUF()),
+  installersContextInfo: (contextName: string, manual: boolean) =>
+    cast<InstallersContextInfo>(InstallersService.InstallersContextInfo(contextName, manual)),
+  installersPackagesRoot: () => cast<string>(InstallersService.InstallersPackagesRoot()),
+  installersFleetSecret: (contextName: string, teamId: number | null) =>
+    InstallersService.InstallersFleetSecret(contextName, teamId),
+  installersCheckExtraFlags: (flags: string) => InstallersService.InstallersCheckExtraFlags(flags),
+  installersScan: (contextName: string) =>
+    cast<InstallersScanResult>(InstallersService.InstallersScan(contextName)),
+  installersPlannedFiles: (target: InstallerTarget, opts: InstallerOptions) =>
+    cast<Record<string, string>>(InstallersService.InstallersPlannedFiles(target as never, opts as never)),
+  installersStartBuild: (contextName: string, manual: boolean, target: InstallerTarget, opts: InstallerOptions) =>
+    InstallersService.InstallersStartBuild(contextName, manual, target as never, opts as never),
+  installersStopBuild: () => InstallersService.InstallersStopBuild(),
+  installersListOutputs: (contextName: string, manual: boolean) =>
+    cast<InstallersOutputFile[]>(InstallersService.InstallersListOutputs(contextName, manual)),
+  // Where python http.server serves the packages folder, or "".
+  installersShareURL: () => cast<string>(InstallersService.InstallersShareURL()),
+  installersSharedFiles: () =>
+    cast<InstallersSharedFile[]>(InstallersService.InstallersSharedFiles()),
+  // Per-server mock APNs (cmd/apple-apns-mock); started via startProcess.
+  apnsMockStatus: (port: number) =>
+    cast<ApnsMockStatus>(ApnsMockService.ApnsMockStatus(port)),
+  apnsMockPreflight: (repo: string, redisPort: number, port: number) =>
+    cast<ApnsMockPreflight>(ApnsMockService.ApnsMockPreflight(repo, redisPort, port)),
 
   listProcesses: () => cast<ProcInfo[]>(ProcessService.ListProcesses()),
   startProcess: (args: {
@@ -286,6 +353,8 @@ export const api = {
     args: string[];
     log_channel?: string | null;
     env?: Array<[string, string]> | null;
+    /// Non-secret detail returned in ProcInfo.meta.
+    meta?: Record<string, string> | null;
   }) =>
     ProcessService.StartProcess(
       args.id,
@@ -295,6 +364,7 @@ export const api = {
       args.args,
       args.log_channel ?? "",
       (args.env ?? []).map(([key, value]) => ({ key, value })) as never,
+      args.meta ?? {},
     ),
   stopProcess: (id: string) => ProcessService.StopProcess(id),
   restartProcess: (id: string) => ProcessService.RestartProcess(id),
@@ -354,6 +424,10 @@ export const api = {
     ),
   troubleshootKillPid: (pid: number) =>
     cast<KillOutcome>(TroubleshootService.TroubleshootKillPid(pid)),
+  troubleshootScanDocker: () =>
+    cast<DockerContainer[]>(TroubleshootService.TroubleshootScanDocker()),
+  troubleshootStopContainers: (ids: string[]) =>
+    TroubleshootService.TroubleshootStopContainers(ids),
   fleetctlRunCapture: (args: {
     program: string;
     cwd?: string | null;

@@ -1,6 +1,6 @@
 /* eslint-disable  @typescript-eslint/explicit-module-boundary-types */
 
-import { HostStatus } from "interfaces/host";
+import { HostStatusFilter } from "interfaces/host";
 import {
   DiskEncryptionStatus,
   BootstrapPackageStatus,
@@ -35,15 +35,15 @@ export interface IHostCountLoadOptions {
   perPage?: number;
   selectedLabels?: string[];
   globalFilter?: string;
-  status?: HostStatus;
+  status?: Exclude<HostStatusFilter, "pending">;
   teamId?: number;
   policyId?: number;
   policyResponse?: string;
   macSettingsStatus?: MacSettingsStatusQueryParam;
-  softwareId?: number;
   softwareTitleId?: number;
   softwareVersionId?: number;
   softwareStatus?: string;
+  appStoreAppVersionId?: number;
   lowDiskSpaceHosts?: number;
   mdmId?: number;
   mdmEnrollmentStatus?: string;
@@ -72,10 +72,10 @@ export default {
     const policyResponse = options?.policyResponse;
     const globalFilter = options?.globalFilter || "";
     const teamId = options?.teamId;
-    const softwareId = options?.softwareId;
     const softwareTitleId = options?.softwareTitleId;
     const softwareVersionId = options?.softwareVersionId;
     const softwareStatus = options?.softwareStatus;
+    const appStoreAppVersionId = options?.appStoreAppVersionId;
     const macSettingsStatus = options?.macSettingsStatus;
     const status = options?.status;
     const mdmId = options?.mdmId;
@@ -114,9 +114,9 @@ export default {
         mdmId,
         mdmEnrollmentStatus,
         munkiIssueId,
-        softwareId,
         softwareTitleId,
         softwareStatus,
+        appStoreAppVersionId,
         softwareVersionId,
         lowDiskSpaceHosts,
         osName,

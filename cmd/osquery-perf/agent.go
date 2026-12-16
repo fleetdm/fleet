@@ -16,6 +16,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"log"
 	"maps"
@@ -77,10 +78,13 @@ var (
 	windowsSoftwareFS embed.FS
 	//go:embed macos_26x-software.json.bz2
 	macOSSoftwareFS embed.FS
+	//go:embed windows_msix-software.json
+	windowsMSIXSoftwareFS embed.FS
 
 	macosVulnerableSoftware            []fleet.Software
 	vsCodeExtensionsVulnerableSoftware []fleet.Software
 	windowsSoftware                    []map[string]string
+	windowsMSIXSoftware                []windowsMSIXApp
 	ubuntuSoftware                     []map[string]string
 	macOSSoftware                      []map[string]string
 	ubuntuKernels                      []map[string]string
@@ -261,8 +265,8 @@ func rpmSliceToMaps(pool []softwaredb.UbuntuSoftware, indices []uint32, epochPer
 }
 
 // rpmEpoch returns "1" or "2" for percent of package names, and "" (no epoch) for the rest. It's
-// derived from the name so that all agents agree on a package's epoch, as real hosts do; it's shared
-// software metadata, so disagreeing agents would rewrite it constantly.
+// derived from the name so that all agents agree on a package's epoch, as real hosts do; it's part
+// of the software's identity, so disagreeing agents would each get their own software row.
 func rpmEpoch(name string, percent int) string {
 	if stablePercentile("epoch", name) >= percent {
 		return ""
@@ -309,8 +313,60 @@ func loadRPMKernelList(fs embed.FS, path string) []map[string]string {
 	return kernels
 }
 
+// reportWindowsPackageFamilyNames is set from -windows_package_family_names.
+var reportWindowsPackageFamilyNames = true
+
+type windowsMSIXApp struct {
+	Name              string `json:"name"`
+	Version           string `json:"version"`
+	PackageFamilyName string `json:"package_family_name"`
+	// Core apps are reported by every host.
+	Core bool `json:"core"`
+}
+
+func loadWindowsMSIXSoftware() []windowsMSIXApp {
+	b, err := windowsMSIXSoftwareFS.ReadFile("windows_msix-software.json")
+	if err != nil {
+		panic(err)
+	}
+	var apps []windowsMSIXApp
+	if err := json.Unmarshal(b, &apps); err != nil {
+		panic(err)
+	}
+	return apps
+}
+
+// windowsMSIXRows returns the MSIX rows for one host: all core apps plus a
+// stable ~95% subset of the rest, keyed on the node key so hosts differ a little.
+// The node key survives restarts with -node_key_file; the host UUID doesn't.
+func windowsMSIXRows(nodeKey string, withPackageFamilyName bool) []map[string]string {
+	rows := make([]map[string]string, 0, len(windowsMSIXSoftware))
+	for _, app := range windowsMSIXSoftware {
+		if !app.Core {
+			h := fnv.New32a()
+			_, _ = h.Write([]byte(nodeKey + "|" + app.PackageFamilyName))
+			if h.Sum32()%100 < 5 {
+				continue
+			}
+		}
+		applicationID := ""
+		if withPackageFamilyName {
+			applicationID = app.PackageFamilyName
+		}
+		rows = append(rows, map[string]string{
+			"name":           app.Name,
+			"source":         "programs",
+			"version":        app.Version,
+			"upgrade_code":   "",
+			"application_id": applicationID,
+		})
+	}
+	return rows
+}
+
 func init() {
 	loadMacOSVulnerableSoftware()
+	windowsMSIXSoftware = loadWindowsMSIXSoftware()
 	loadExtraVulnerableSoftware()
 	windowsSoftware = loadSoftwareItems(windowsSoftwareFS, "windows_11-software.json.bz2", "programs")
 	ubuntuSoftware = loadSoftwareItems(ubuntuSoftwareFS, "ubuntu_2204-software.json.bz2", "deb_packages")
@@ -390,7 +446,13 @@ type mdmAgent struct {
 	supplementalOSVersionExtra string
 	isPersonalEnrollment       bool
 	apnsPushURL                string
+	apnsTopic                  string
 }
+
+// defaultMDMAPNSTopic is what simulated Apple devices send as their APNs topic when
+// -mdm_apns_topic isn't set. Fleet loads its one APNs certificate whatever the topic, so a
+// shared placeholder is enough to keep it at a single push provider, like production.
+const defaultMDMAPNSTopic = "com.apple.mgmt.External.osquery-perf"
 
 // delayCancelableMDMAck holds the fetch→acknowledge window open for
 // cancelable MDM commands (lock, wipe, clear passcode, enable lost mode) so
@@ -491,6 +553,7 @@ type agent struct {
 	softwareVSCodeExtensionsCount softwareExtraEntityCount
 	softwareAdobePluginsCount     softwareExtraEntityCount
 	softwareGoBinariesCount       entityCount
+	softwareAIToolsCount          softwareAIToolsCount
 	userCount                     entityCount
 	policyPassProb                float64
 	munkiIssueProb                float64
@@ -542,6 +605,21 @@ type agent struct {
 	orbitConfigNudge        chan time.Time
 	orbitConfigConnected    chan struct{}
 	orbitConfigDisconnected chan struct{}
+	// osqueryConfigNudge reports a pending osquery/config nudge.
+	osqueryConfigNudge chan struct{}
+	// osqueryConfigPollInterval is the server-directed fallback osquery config
+	// poll interval while orbit serves osquery its config (0 when it doesn't,
+	// see syncWSTransport).
+	osqueryConfigPollInterval atomic.Int64
+	// desktopPollInterval is the server-directed fallback Fleet Desktop
+	// summary poll interval while orbit relays desktop nudges (0 when it
+	// doesn't, see syncWSTransport). desktopGeneration changes on every
+	// desktop nudge, like orbit's desktop state file.
+	desktopPollInterval atomic.Int64
+	desktopGeneration   atomic.Int64
+	// osqueryConfigFallbackChange is set when a fallback poll found the
+	// config changed, reported on the next fetch as orbit does.
+	osqueryConfigFallbackChange bool
 
 	// isEnrolledToMDM is true when the mdmDevice has enrolled.
 	isEnrolledToMDM bool
@@ -595,6 +673,10 @@ type agent struct {
 
 	disableScriptExec   bool
 	disableFleetDesktop bool
+	// desktopPingInterval is Fleet Desktop's ping interval while it doesn't
+	// rely on orbit (1m; 10s simulates fleetd before Fleet Desktop relied on
+	// orbit).
+	desktopPingInterval time.Duration
 	loggerTLSMaxLines   int
 
 	// atomic boolean is set to true when executing scripts, so that only a
@@ -605,8 +687,12 @@ type agent struct {
 	softwareVSCodeExtensionsFailProb float64
 	softwareAdobePluginsFailProb     float64
 	softwareGoBinariesFailProb       float64
+	softwareAIToolsFailProb          float64
 
 	softwareInstaller softwareInstaller
+
+	// aiSessions is nil when the host reports no AI agent sessions.
+	aiSessions *aiSessionsSim
 
 	linuxUniqueSoftwareVersion bool
 	linuxUniqueSoftwareTitle   bool
@@ -719,6 +805,13 @@ type softwareEntityCount struct {
 	homebrewLargeKegPercent           int
 	rpmEpochPercent                   int
 }
+type softwareAIToolsCount struct {
+	entityCount
+	// markedApps is the number of the host's apps also reported by ai_tools, which Fleet flags
+	// as AI tools instead of adding new titles.
+	markedApps int
+}
+
 type softwareExtraEntityCount struct {
 	entityCount
 	commonSoftwareUninstallCount int
@@ -767,24 +860,30 @@ func newAgent(
 	softwareVSCodeExtensionsQueryFailureProb float64,
 	softwareAdobePluginsQueryFailureProb float64,
 	softwareGoBinariesQueryFailureProb float64,
+	softwareAIToolsQueryFailureProb float64,
 	softwareInstaller softwareInstaller,
 	softwareCount softwareEntityCount,
 	softwareVSCodeExtensionsCount softwareExtraEntityCount,
 	softwareAdobePluginsCount softwareExtraEntityCount,
 	softwareGoBinariesCount entityCount,
+	softwareAIToolsCount softwareAIToolsCount,
+	aiSessions aiSessionsConfig,
 	userCount entityCount,
 	policyPassProb float64,
 	orbitProb float64,
 	munkiIssueProb float64, munkiIssueCount int,
 	emptySerialProb float64,
 	defaultSerialProb float64,
-	mdmProb float64,
+	mdmProbMacOS float64,
+	mdmProbWindows float64,
 	mdmUserProb float64,
 	mdmSCEPChallenge string,
+	mdmAPNSTopic string,
 	liveQueryFailProb float64,
 	liveQueryNoResultsProb float64,
 	disableScriptExec bool,
 	disableFleetDesktop bool,
+	desktopPingInterval time.Duration,
 	loggerTLSMaxLines int,
 	linuxUniqueSoftwareVersion bool,
 	linuxUniqueSoftwareTitle bool,
@@ -821,30 +920,29 @@ func newAgent(
 		macMDMClient *mdmtest.TestAppleMDMClient
 		winMDMClient *mdmtest.TestWindowsMDMClient
 	)
-	if rand.Float64() < mdmProb {
-		switch agentOS {
-		case "macos":
-			macMDMClient = mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
-				SCEPChallenge: mdmSCEPChallenge,
-				SCEPURL:       serverAddress + apple_mdm.SCEPPath,
-				MDMURL:        serverAddress + apple_mdm.MDMPath,
-			}, "MacBookPro16,1")
-			// Have the osquery agent match the MDM device serial number and UUID.
-			serialNumber = macMDMClient.SerialNumber
-			hostUUID = macMDMClient.UUID
+	mdmRoll := rand.Float64() // nolint:gosec // ignore weak randomizer
+	switch {
+	case agentOS == "macos" && mdmRoll < mdmProbMacOS:
+		macMDMClient = mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
+			SCEPChallenge: mdmSCEPChallenge,
+			SCEPURL:       serverAddress + apple_mdm.SCEPPath,
+			MDMURL:        serverAddress + apple_mdm.MDMPath,
+		}, "MacBookPro16,1", mdmtest.WithPushTopic(mdmAPNSTopic))
+		// Have the osquery agent match the MDM device serial number and UUID.
+		serialNumber = macMDMClient.SerialNumber
+		hostUUID = macMDMClient.UUID
 
-		case "windows":
-			// windows MDM enrollment requires orbit enrollment
-			if deviceAuthToken == nil {
-				deviceAuthToken = ptr.String(uuid.NewString())
-			}
-			// creating the Windows MDM client requires the orbit node key, but we
-			// only get it after orbit enrollment. So here we just set the value to a
-			// placeholder (non-nil) client, the actual usable client will be created
-			// after orbit enrollment, and after receiving the enrollment
-			// notification.
-			winMDMClient = new(mdmtest.TestWindowsMDMClient)
+	case agentOS == "windows" && mdmRoll < mdmProbWindows:
+		// windows MDM enrollment requires orbit enrollment
+		if deviceAuthToken == nil {
+			deviceAuthToken = new(uuid.NewString())
 		}
+		// creating the Windows MDM client requires the orbit node key, but we
+		// only get it after orbit enrollment. So here we just set the value to a
+		// placeholder (non-nil) client, the actual usable client will be created
+		// after orbit enrollment, and after receiving the enrollment
+		// notification.
+		winMDMClient = new(mdmtest.TestWindowsMDMClient)
 	}
 
 	// Determine if this agent should use HTTP message signatures
@@ -860,6 +958,7 @@ func newAgent(
 		softwareVSCodeExtensionsCount: softwareVSCodeExtensionsCount,
 		softwareAdobePluginsCount:     softwareAdobePluginsCount,
 		softwareGoBinariesCount:       softwareGoBinariesCount,
+		softwareAIToolsCount:          softwareAIToolsCount,
 		userCount:                     userCount,
 		strings:                       make(map[string]string),
 		policyPassProb:                policyPassProb,
@@ -884,6 +983,7 @@ func newAgent(
 		softwareVSCodeExtensionsFailProb: softwareVSCodeExtensionsQueryFailureProb,
 		softwareAdobePluginsFailProb:     softwareAdobePluginsQueryFailureProb,
 		softwareGoBinariesFailProb:       softwareGoBinariesQueryFailureProb,
+		softwareAIToolsFailProb:          softwareAIToolsQueryFailureProb,
 		softwareInstaller:                softwareInstaller,
 
 		linuxUniqueSoftwareVersion: linuxUniqueSoftwareVersion,
@@ -899,9 +999,11 @@ func newAgent(
 		orbitConfigNudge:        make(chan time.Time, 1),
 		orbitConfigConnected:    make(chan struct{}, 1),
 		orbitConfigDisconnected: make(chan struct{}, 1),
+		osqueryConfigNudge:      make(chan struct{}, 1),
 
 		disableScriptExec:        disableScriptExec,
 		disableFleetDesktop:      disableFleetDesktop,
+		desktopPingInterval:      desktopPingInterval,
 		loggerTLSMaxLines:        loggerTLSMaxLines,
 		bufferedResults:          make(map[resultLog]int),
 		scheduledQueryData:       new(sync.Map),
@@ -916,6 +1018,11 @@ func newAgent(
 		entraIDDeviceID:          uuid.NewString(),
 		entraIDUserPrincipalName: fmt.Sprintf("fake-%s@example.com", randomString(5)),
 		configTLSETag:            configTLSETag,
+	}
+
+	// AI agent sessions come from fleetd tables, so only fleetd hosts report them.
+	if deviceAuthToken != nil && rand.Float64() < aiSessions.prob { //nolint:gosec // ignore weak randomizer
+		agent.aiSessions = newAISessionsSim(aiSessions, agentOS, rand.Int63(), time.Now()) //nolint:gosec // ignore weak randomizer
 	}
 
 	// Windows MDM agents can be woken on demand by the server, so give them a wake channel for the MDM loop.
@@ -1015,7 +1122,7 @@ func (a *agent) runLoop(i int, onlyAlreadyEnrolled bool) {
 		return
 	}
 
-	_ = a.config()
+	initialConfigErr := a.config()
 
 	// This startup read runs before runOrbitLoop, so it cannot race with the
 	// WebSocket transport (started only from that loop's config checks).
@@ -1080,9 +1187,47 @@ func (a *agent) runLoop(i int, onlyAlreadyEnrolled bool) {
 	go func() {
 		configTicker := time.NewTicker(a.ConfigInterval)
 		defer configTicker.Stop()
+		// The fallback poll is checked at osquery's local config refresh
+		// against orbit (wstransport.LocalConfigRefresh), not at the
+		// config interval, which would round its deadline up.
+		fallbackTicker := time.NewTicker(min(a.ConfigInterval, 10*time.Second))
+		defer fallbackTicker.Stop()
 
-		for range configTicker.C {
-			_ = a.config()
+		// A failed fetch is retried at the config interval, also while
+		// connected, as orbit does.
+		lastAttempt, lastFailed := time.Now(), initialConfigErr != nil
+		// jitter randomizes each fallback poll interval by ±50%, as orbit
+		// does (see wstransport.fallbackPollInterval).
+		jitter := rand.Float64() //nolint:gosec // jitter does not need cryptographic randomness
+		for {
+			fallback := false
+			select {
+			case <-configTicker.C:
+				// With orbit serving the config over a connected WebSocket,
+				// the fallback ticker polls instead.
+				if a.osqueryConfigFallbackInterval() > 0 {
+					continue
+				}
+			case <-fallbackTicker.C:
+				poll := a.osqueryConfigFallbackInterval()
+				if poll == 0 {
+					continue
+				}
+				wait := a.ConfigInterval
+				if !lastFailed {
+					d := max(a.ConfigInterval, poll)
+					lo := max(a.ConfigInterval, d/2)
+					wait = lo + time.Duration(float64(d+d/2-lo)*jitter)
+					fallback = true
+				}
+				if time.Since(lastAttempt) < wait {
+					continue
+				}
+			case <-a.osqueryConfigNudge:
+			}
+			lastFailed = a.fetchConfig(fallback) != nil
+			lastAttempt = time.Now()
+			jitter = rand.Float64() //nolint:gosec // jitter does not need cryptographic randomness
 		}
 	}()
 
@@ -1322,10 +1467,12 @@ func (a *agent) runOrbitLoop() {
 	// orbit polls the /orbit/ping endpoint every 5 minutes to check if the
 	// server capabilities have changed
 	capabilitiesCheckerTicker := time.Tick(5 * time.Minute)
-	// fleet desktop polls for policy compliance every 5 minutes
-	fleetDesktopPolicyTicker := time.Tick(5 * time.Minute)
-	// fleet desktop pings every 10s for connectivity check.
-	fleetDesktopConnectivityCheck := time.Tick(10 * time.Second)
+	// fleet desktop checks every 10s whether to ping the server or fetch its
+	// summary (see desktopTick)
+	fleetDesktopTicker := time.Tick(10 * time.Second)
+	// The summary fetched by Fleet Desktop's token check at startup counts as
+	// the first one.
+	desktop := desktopSim{lastSummary: time.Now(), jitter: 0.5 + rand.Float64()} //nolint:gosec // ignore weak randomizer
 
 	var lastEnrollAttempt time.Time
 
@@ -1410,21 +1557,9 @@ func (a *agent) runOrbitLoop() {
 				a.stats.IncrementOrbitErrors()
 				continue
 			}
-		case <-fleetDesktopPolicyTicker:
+		case <-fleetDesktopTicker:
 			if !a.disableFleetDesktop {
-				if _, err := deviceClient.DesktopSummary(*a.deviceAuthToken); err != nil {
-					a.stats.IncrementDesktopErrors()
-					log.Println("deviceClient.NumberOfFailingPolicies: ", err)
-					continue
-				}
-			}
-		case <-fleetDesktopConnectivityCheck:
-			if !a.disableFleetDesktop {
-				if err := deviceClient.Ping(); err != nil {
-					a.stats.IncrementDesktopErrors()
-					log.Println("deviceClient.Ping: ", err)
-					continue
-				}
+				a.desktopTick(&desktop, deviceClient)
 			}
 		}
 	}
@@ -2543,15 +2678,30 @@ func (a *agent) enroll(i int, onlyAlreadyEnrolled bool) error {
 }
 
 func (a *agent) config() error {
+	return a.fetchConfig(false)
+}
+
+// fetchConfig fetches the osquery config; fallback reports whether it is
+// orbit's fallback poll.
+func (a *agent) fetchConfig(fallback bool) error {
 	// The presence of the "etag" field — even empty — is the opt-in to
 	// conditional responses; its value is the etag from the last config
 	// response received (see the configETag field docs).
-	sentConditional := a.configTLSETag && a.configETag != ""
-	requestBody := []byte(`{"node_key": "` + a.nodeKey + `"}`)
-	if a.configTLSETag {
+	//
+	// Orbit serving osquery its config always opts in, and authenticates with
+	// the orbit node key (see wstransport.ConfigFetcher).
+	viaOrbit := a.osqueryConfigViaOrbit()
+	conditional := a.configTLSETag || viaOrbit
+	sentConditional := conditional && a.configETag != ""
+	nodeKey := a.nodeKey
+	if viaOrbit {
+		nodeKey = *a.orbitNodeKey
+	}
+	requestBody := []byte(`{"node_key": "` + nodeKey + `"}`)
+	if conditional {
 		var err error
 		requestBody, err = json.Marshal(map[string]string{
-			"node_key": a.nodeKey,
+			"node_key": nodeKey,
 			"etag":     a.configETag,
 		})
 		if err != nil {
@@ -2563,6 +2713,9 @@ func (a *agent) config() error {
 		return err
 	}
 	request.Header.Add("Content-type", "application/json")
+	if viaOrbit && a.osqueryConfigFallbackChange {
+		request.Header.Set(fleet.OsqueryConfigFallbackChangeHeader, "1")
+	}
 
 	response, err := http.DefaultClient.Do(a.sign(request))
 	if err != nil {
@@ -2593,6 +2746,11 @@ func (a *agent) config() error {
 		return fmt.Errorf("json parse at config: %w", err)
 	}
 
+	if viaOrbit {
+		a.osqueryConfigFallbackChange = fallback && envelope.ETag != nil && *envelope.ETag != "ok" &&
+			a.configETag != "" && *envelope.ETag != a.configETag
+	}
+
 	// The reserved value "ok" means the config is unchanged. The server may
 	// only say this to an agent that echoed one of its validators.
 	if envelope.ETag != nil && *envelope.ETag == "ok" {
@@ -2604,7 +2762,7 @@ func (a *agent) config() error {
 		return nil
 	}
 
-	if a.configTLSETag {
+	if conditional {
 		if envelope.ETag != nil {
 			serverETag := *envelope.ETag
 			// Drift diagnostic only: the validator should be the SHA-256 of
@@ -3247,7 +3405,7 @@ func (a *agent) goBinDir() string {
 	switch a.os {
 	case "windows":
 		return `C:\Users\fleet\go\bin\`
-	case "darwin":
+	case "macos":
 		return "/Users/fleet/go/bin/"
 	default:
 		return "/home/fleet/go/bin/"
@@ -3300,6 +3458,92 @@ func (a *agent) softwareGoBinaries() []map[string]string {
 	}
 
 	return binaries
+}
+
+// aiHomeDir returns the simulated user's home directory, with a trailing separator.
+func (a *agent) aiHomeDir() string {
+	switch a.os {
+	case "windows":
+		return `C:\Users\fleet\`
+	case "macos":
+		return "/Users/fleet/"
+	default:
+		return "/home/fleet/"
+	}
+}
+
+func aiToolRow(name, version, source, installedPath, aiType, installMethod string) map[string]string {
+	return map[string]string{
+		"name":              name,
+		"version":           version,
+		"bundle_identifier": "",
+		"extension_id":      "",
+		"extension_for":     "",
+		"source":            source,
+		"vendor":            "",
+		"last_opened_at":    "",
+		"installed_path":    installedPath,
+		"ai_type":           aiType,
+		"ai_install_method": installMethod,
+	}
+}
+
+// softwareAITools generates the rows of the software_ai_tools detail query, covering the shapes
+// the ingestion handles: MCP servers declared in a shared config file and in a second client,
+// one instruction file name at several paths, agent CLIs installed natively (one with a catalog
+// slug that gets a display name), and marker rows at the path of apps the host already reports.
+func (a *agent) softwareAITools() []map[string]string {
+	c := a.softwareAIToolsCount
+	if c.common == 0 && c.unique == 0 && c.markedApps == 0 {
+		return nil
+	}
+
+	home := a.aiHomeDir()
+	sep := "/"
+	if a.os == "windows" {
+		sep = `\`
+	}
+	cursorConfig := home + ".cursor" + sep + "mcp.json"
+	claudeConfig := home + ".claude.json"
+	localBin := home + ".local" + sep + "bin" + sep
+
+	var rows []map[string]string
+	for i := range c.common {
+		name := fmt.Sprintf("common-mcp-server-%d", i)
+		rows = append(rows, aiToolRow(name, "", "mcp_servers", cursorConfig, "mcp_server", "cursor"))
+		if i == 0 {
+			rows = append(rows, aiToolRow(name, "", "mcp_servers", claudeConfig, "mcp_server", "claude"))
+		}
+		cli := fmt.Sprintf("common-ai-cli-%d", i)
+		rows = append(rows, aiToolRow(cli, a.selectSoftwareVersion(cli, "1.0.0", "1.0.1"), "ai_clis", localBin+cli, "agents", "native"))
+	}
+	for i := range c.unique {
+		name := fmt.Sprintf("unique-mcp-server-%s-%d", a.CachedString("hostname"), i)
+		rows = append(rows, aiToolRow(name, "", "mcp_servers", cursorConfig, "mcp_server", "cursor"))
+	}
+	if c.common > 0 || c.unique > 0 {
+		rows = append(rows, aiToolRow("claude-code", a.selectSoftwareVersion("claude-code", "2.0.14", "2.0.15"), "ai_clis", localBin+"claude", "agents", "native"))
+		for _, repo := range []string{"api", "web", "infra"} {
+			rows = append(rows, aiToolRow("CLAUDE.md", "", "ai_skills", home+"src"+sep+repo+sep+"CLAUDE.md", "agent_instruction", "claude"))
+		}
+	}
+
+	// Template apps are reported identically by every simulated Mac, so their paths always match.
+	if a.os == "macos" {
+		marked := 0
+		for _, app := range macOSSoftware {
+			if marked >= c.markedApps {
+				break
+			}
+			if app["source"] != "apps" || app["installed_path"] == "" {
+				continue
+			}
+			rows = append(rows, aiToolRow(app["name"], app["version"], "ai_tools", app["installed_path"], "apps", "apps"))
+			marked++
+		}
+	}
+
+	return rows
 }
 
 func selectKernels(kernelList []map[string]string) []map[string]string {
@@ -4041,6 +4285,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 					results = append(results, m)
 				}
 			}
+			results = append(results, windowsMSIXRows(a.nodeKey, reportWindowsPackageFamilyNames)...)
 			a.installedSoftware.Range(func(key, value interface{}) bool {
 				results = append(results, value.(map[string]string))
 				return true
@@ -4085,7 +4330,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 			// Add unique entries that won't be deduplicated
 			results = append(results,
 				map[string]string{
-					"path":            `C:\Program Files\Windows Defender\MsMpEng.exe`,
+					"path":            `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.25030.2-0\MsMpEng.exe`,
 					"filename":        "MsMpEng.exe",
 					"file_version":    "4.18.25030.2",
 					"product_version": "4.18.25030.2",
@@ -4221,6 +4466,28 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 			results = a.softwareGoBinaries()
 		}
 		return true, results, &ss, nil, nil
+	case name == hostDetailQueryPrefix+"software_ai_tools":
+		ss := fleet.StatusOK
+		if a.softwareAIToolsFailProb > 0.0 && rand.Float64() <= a.softwareAIToolsFailProb { //nolint:gosec // ignore weak randomizer
+			ss = fleet.OsqueryStatus(1)
+		}
+		if ss == fleet.StatusOK {
+			results = a.softwareAITools()
+		}
+		return true, results, &ss, nil, nil
+	case name == hostDetailQueryPrefix+"ai_agent_sessions" || name == hostDetailQueryPrefix+"ai_agent_session_events":
+		if a.deviceAuthToken == nil {
+			// Plain osquery has no fleetd tables, so the query's discovery fails.
+			return true, nil, nil, nil, nil
+		}
+		if a.aiSessions != nil {
+			if name == hostDetailQueryPrefix+"ai_agent_sessions" {
+				results = a.aiSessions.sessionsRows(time.Now())
+			} else {
+				results = a.aiSessions.eventsRows(query, time.Now())
+			}
+		}
+		return true, results, &statusOK, nil, nil
 	case name == hostDetailQueryPrefix+"disk_space_unix" || name == hostDetailQueryPrefix+"disk_space_windows":
 		ss := fleet.OsqueryStatus(rand.Intn(2))
 		if ss == fleet.StatusOK {
@@ -4387,28 +4654,7 @@ func scheduledQueryResults(packName, queryName string, numResults int) []byte {
 }`)
 }
 
-func (a *agent) connCheck() error {
-	request, err := http.NewRequest("GET", a.serverAddress+"/version", nil)
-	if err != nil {
-		panic(err)
-	}
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return errors.New(http.StatusText(response.StatusCode))
-	}
-	return nil
-}
-
 func (a *agent) submitLogs(results []resultLog) error {
-	// Connection check to prevent unnecessary JSON marshaling when the server is down.
-	if err := a.connCheck(); err != nil {
-		return fmt.Errorf("/version check failed: %w", err)
-	}
-
 	var resultLogs []byte
 	for i, result := range results {
 		if i > 0 {
@@ -4448,7 +4694,7 @@ func (a *mdmAgent) runAppleIDeviceMDMLoop(mdmSCEPChallenge string) {
 		SCEPChallenge: mdmSCEPChallenge,
 		SCEPURL:       a.serverAddress + apple_mdm.SCEPPath,
 		MDMURL:        a.serverAddress + apple_mdm.MDMPath,
-	}, a.model)
+	}, a.model, mdmtest.WithPushTopic(a.apnsTopic))
 	mdmClient.UUID = udid
 	mdmClient.SerialNumber = mdmtest.RandSerialNumber()
 	deviceName := fmt.Sprintf("%s-%d", a.model, a.agentIndex)
@@ -4627,6 +4873,7 @@ func main() {
 		softwareVSCodeExtensionsQueryFailureProb = flag.Float64("software_vscode_extensions_query_fail_prob", 0.0, "Probability of the software vscode_extensions query failing")
 		softwareAdobePluginsQueryFailureProb     = flag.Float64("software_adobe_plugins_query_fail_prob", 0.0, "Probability of the software adobe_plugins query failing")
 		softwareGoBinariesQueryFailureProb       = flag.Float64("software_go_binaries_query_fail_prob", 0.0, "Probability of the software go_binaries query failing")
+		softwareAIToolsQueryFailureProb          = flag.Float64("software_ai_tools_query_fail_prob", 0.0, "Probability of the software ai_tools query failing (Fleet Premium only sends it)")
 
 		softwareInstallerPreInstallFailureProb = flag.Float64("software_installer_pre_install_fail_prob", 0.05,
 			"Probability of the pre-install query failing")
@@ -4641,21 +4888,32 @@ func main() {
 		commonAdobePluginsSoftwareUninstallCount     = flag.Int("common_adobe_plugins_software_uninstall_count", 1, "Number of common adobe_plugins plugins to uninstall")
 		commonAdobePluginsSoftwareUninstallProb      = flag.Float64("common_adobe_plugins_software_uninstall_prob", 0.1, "Probability of uninstalling common_adobe_plugins_software_uninstall_count common plugin/s")
 		commonGoBinariesSoftwareCount                = flag.Int("common_go_binaries_software_count", 5, "Number of common go_binaries binaries reported to fleet")
+		commonAIToolsCount                           = flag.Int("common_ai_tools_count", 3, "Number of common MCP servers and AI CLIs reported by ai_tools")
+		aiToolsMarkedAppsCount                       = flag.Int("ai_tools_marked_apps_count", 2, "Number of macOS template apps also reported by ai_tools, flagged as AI tools")
 		commonSoftwareUninstallCount                 = flag.Int("common_software_uninstall_count", 1, "Number of common software to uninstall")
 		commonVSCodeExtensionsSoftwareUninstallCount = flag.Int("common_vscode_extensions_software_uninstall_count", 1, "Number of common vscode_extensions software to uninstall")
 		commonSoftwareUninstallProb                  = flag.Float64("common_software_uninstall_prob", 0.1, "Probability of uninstalling common_software_uninstall_count unique software/s")
 		commonVSCodeExtensionsSoftwareUninstallProb  = flag.Float64("common_vscode_extensions_software_uninstall_prob", 0.1, "Probability of uninstalling vscode_extensions common_software_uninstall_count unique software/s")
 
+		windowsPackageFamilyNames                    = flag.Bool("windows_package_family_names", true, "Report the package family name (application_id) for Windows MSIX rows. Set to false to send it empty, as Fleet stored these rows before it read the column")
 		uniqueSoftwareCount                          = flag.Int("unique_software_count", 1, "Number of unique software installed on each host")
 		uniqueVSCodeExtensionsSoftwareCount          = flag.Int("unique_vscode_extensions_software_count", 1, "Number of unique vscode_extensions software installed on each host")
 		uniqueAdobePluginsSoftwareCount              = flag.Int("unique_adobe_plugins_software_count", 1, "Number of unique adobe_plugins plugins installed on each host")
 		uniqueAdobePluginsSoftwareUninstallCount     = flag.Int("unique_adobe_plugins_software_uninstall_count", 1, "Number of unique adobe_plugins plugins to uninstall")
 		uniqueAdobePluginsSoftwareUninstallProb      = flag.Float64("unique_adobe_plugins_software_uninstall_prob", 0.1, "Probability of uninstalling unique_adobe_plugins_software_uninstall_count unique plugin/s")
 		uniqueGoBinariesSoftwareCount                = flag.Int("unique_go_binaries_software_count", 1, "Number of unique go_binaries binaries installed on each host")
+		uniqueAIToolsCount                           = flag.Int("unique_ai_tools_count", 1, "Number of unique MCP servers reported by ai_tools on each host")
 		uniqueSoftwareUninstallCount                 = flag.Int("unique_software_uninstall_count", 1, "Number of unique software to uninstall")
 		uniqueVSCodeExtensionsSoftwareUninstallCount = flag.Int("unique_vscode_extensions_software_uninstall_count", 1, "Number of unique vscode_extensions software to uninstall")
 		uniqueSoftwareUninstallProb                  = flag.Float64("unique_software_uninstall_prob", 0.1, "Probability of uninstalling unique_software_uninstall_count common software/s")
 		uniqueVSCodeExtensionsSoftwareUninstallProb  = flag.Float64("unique_vscode_extensions_software_uninstall_prob", 0.1, "Probability of uninstalling unique_vscode_extensions_software_uninstall_count common software/s")
+
+		aiSessionsProb          = flag.Float64("ai_sessions_prob", 0.0, "Probability of a fleetd host reporting AI agent sessions (Fleet Premium only asks for them)")
+		aiSessionsInitialCount  = flag.Int("ai_sessions_initial_count", 100, "Number of AI agent sessions, from the last 7 days, a host reporting them has when it starts")
+		aiSessionsPerDay        = flag.Float64("ai_sessions_per_day", 10, "Number of new AI agent sessions a host reporting them gets each day")
+		aiSessionsLongProb      = flag.Float64("ai_sessions_long_prob", 0.02, "Probability of an AI agent session having thousands of tool calls, which take several detail refreshes to collect")
+		aiSessionsDeletedProb   = flag.Float64("ai_sessions_deleted_prob", 0.02, "Probability of an AI agent session's transcript being deleted from the host after Fleet collected the session")
+		aiSessionsUncountedProb = flag.Float64("ai_sessions_uncounted_prob", 0.02, "Probability of an AI agent session counting tool calls fleetd doesn't return")
 
 		homebrewKegPercent = flag.Int("software_homebrew_keg_percent", 80,
 			"Percentage of a macOS host's Homebrew packages that are kegs reporting executable hashes (0-100); the rest report none, as a cask does")
@@ -4698,9 +4956,12 @@ func main() {
 			"Probability of osquery returning a default (-1) serial number. See: #19789")
 
 		mdmProb                      = flag.Float64("mdm_prob", 0.0, "Probability of a host enrolling via Fleet MDM (applies for macOS and Windows hosts, implies orbit enrollment on Windows) [0, 1]")
+		mdmProbMacOS                 = flag.Float64("mdm_prob_macos", -1, "Probability of a macOS host enrolling via Fleet MDM, overriding mdm_prob for macOS (defaults to mdm_prob) [0, 1]")
+		mdmProbWindows               = flag.Float64("mdm_prob_windows", -1, "Probability of a Windows host enrolling via Fleet MDM, overriding mdm_prob for Windows (defaults to mdm_prob) [0, 1]")
 		mdmUserProb                  = flag.Float64("mdm_user_prob", 0.0, "Probability of a host having an MDM user enrollment (compounds on mdm_prob) [0, 1]")
 		mdmAPNSURL                   = flag.String("mdm_apns_url", "", "APNS URL to check for MDM push notifications (e.g., http://localhost:8378) - required for Apple (macOS/iOS/iPadOS) MDM enrollments.")
 		mdmSCEPChallenge             = flag.String("mdm_scep_challenge", "", "SCEP challenge to use when running macOS MDM enroll")
+		mdmAPNSTopic                 = flag.String("mdm_apns_topic", defaultMDMAPNSTopic, "APNs topic simulated Apple MDM devices send at check-in. Set it to the UID of Fleet's APNs certificate (com.apple.mgmt.External.<uuid>) to match real devices. The default is a placeholder shared by all simulated devices; an empty value gives each device its own topic (and Fleet one push provider per device)")
 		mdmProfileFailureProb        = flag.Float64("mdm_profile_failure_prob", 0.0, "Probability of an MDM profile to fail install [0, 1]")
 		mdmCancelableCommandAckDelay = flag.Duration("mdm_cancelable_command_ack_delay", 0, "Delay between fetching a cancelable MDM command (lock, wipe, clear passcode, enable lost mode) and acknowledging it, opening a window to test command cancellation")
 		mdmIOSBYODProb               = flag.Float64("mdm_ios_byod_prob", 0.0, "Probability of a simulated iOS/iPadOS device (os_templates iphone_14.6/ipad_13.18/iphone_17) reporting as a personal (BYOD) enrollment, which omits the newer device vitals fields from its DeviceInformation ack [0, 1]")
@@ -4719,6 +4980,7 @@ func main() {
 		disableScriptExec = flag.Bool("disable_script_exec", false, "Disable script execution support")
 
 		disableFleetDesktop = flag.Bool("disable_fleet_desktop", false, "Disable Fleet Desktop")
+		desktopPingInterval = flag.Duration("desktop_ping_interval", time.Minute, "Fleet Desktop ping interval while it doesn't rely on orbit's WebSocket (10s simulates older fleetd)")
 		// logger_tls_max_lines is simulating the osquery setting with the same name.
 		loggerTLSMaxLines = flag.Int("logger_tls_max_lines", 1024,
 			"Maximum number of buffered result log lines to send on every log request")
@@ -4730,16 +4992,19 @@ func main() {
 			"Enable native osquery conditional config requests (sends an \"etag\" field in the request body, treats the {\"etag\":\"ok\"} response as unchanged). Default false — opt in to measure bandwidth savings.")
 
 		// Android load testing flags
-		androidPubSubToken       = flag.String("android_pubsub_token", "", "PubSub token for authenticating fake Android device messages to Fleet")
-		androidProxyAddress      = flag.String("android_proxy_address", "", "Address of the mock AMAPI proxy (e.g., http://localhost:9999)")
-		androidEnterpriseID      = flag.String("android_enterprise_id", "", "Android enterprise ID (e.g., LC03k6enk8)")
-		androidStatusInterval    = flag.Duration("android_status_interval", 5*time.Minute, "Interval between Android STATUS_REPORT messages (real devices report ~every 24h; lower values stress test Fleet harder)")
-		androidAppCount          = flag.Int("android_app_count", 50, "Number of installed apps each Android device reports")
-		androidNonComplianceProb = flag.Float64("android_non_compliance_prob", 0.05, "Probability of an Android STATUS_REPORT including non-compliance details [0, 1]")
-		androidVitalsChurnProb   = flag.Float64("android_vitals_churn_prob", defaultVitalsChurnProb, "Probability of an Android STATUS_REPORT reporting changed host vitals; 0 reports identical vitals forever, which MySQL stores without writing a row [0, 1]")
+		androidPubSubToken         = flag.String("android_pubsub_token", "", "PubSub token for authenticating fake Android device messages to Fleet")
+		androidProxyAddress        = flag.String("android_proxy_address", "", "Address of the mock AMAPI proxy (e.g., http://localhost:9999)")
+		androidEnterpriseID        = flag.String("android_enterprise_id", "", "Android enterprise ID (e.g., LC03k6enk8)")
+		androidStatusInterval      = flag.Duration("android_status_interval", 5*time.Minute, "Interval between Android STATUS_REPORT messages (real devices report ~every 24h; lower values stress test Fleet harder)")
+		androidAppCount            = flag.Int("android_app_count", 50, "Number of installed apps each Android device reports")
+		androidNonComplianceProb   = flag.Float64("android_non_compliance_prob", 0.05, "Probability of an Android STATUS_REPORT including non-compliance details [0, 1]")
+		androidVitalsChurnProb     = flag.Float64("android_vitals_churn_prob", defaultVitalsChurnProb, "Probability of an Android STATUS_REPORT reporting changed host vitals; 0 reports identical vitals forever, which MySQL stores without writing a row [0, 1]")
+		androidAgentVitalsInterval = flag.Duration("android_agent_vitals_interval", 15*time.Minute, "Interval between the Fleet Android agent's vitals reports to PUT /api/fleetd/vitals (the real agent reports every 15m); 0 turns them off")
+		androidRoamingChangeProb   = flag.Float64("android_roaming_change_prob", defaultRoamingChangeProb, "Probability per agent vitals interval of an Android device starting or stopping roaming, which sends an extra vitals report right away like the real agent [0, 1]")
 	)
 
 	flag.Parse()
+	reportWindowsPackageFamilyNames = *windowsPackageFamilyNames
 	rand.Seed(*randSeed)
 
 	// Load software from database if path provided. macOS / Windows / Ubuntu
@@ -4802,18 +5067,48 @@ func main() {
 	if *uniqueGoBinariesSoftwareCount < 0 {
 		log.Fatalf("Argument unique_go_binaries_software_count cannot be negative, got %d", *uniqueGoBinariesSoftwareCount)
 	}
+	if *commonAIToolsCount < 0 || *uniqueAIToolsCount < 0 || *aiToolsMarkedAppsCount < 0 {
+		log.Fatalf("Arguments common_ai_tools_count, unique_ai_tools_count and ai_tools_marked_apps_count cannot be negative")
+	}
+	aiSessions := aiSessionsConfig{
+		prob:          *aiSessionsProb,
+		initialCount:  *aiSessionsInitialCount,
+		perDay:        *aiSessionsPerDay,
+		longProb:      *aiSessionsLongProb,
+		deletedProb:   *aiSessionsDeletedProb,
+		uncountedProb: *aiSessionsUncountedProb,
+	}
+	if err := aiSessions.validate(); err != nil {
+		log.Fatal(err)
+	}
 	if *androidNonComplianceProb < 0 || *androidNonComplianceProb > 1 {
 		log.Fatalf("Argument android_non_compliance_prob must be between 0 and 1, got %f", *androidNonComplianceProb)
 	}
 	if *androidVitalsChurnProb < 0 || *androidVitalsChurnProb > 1 {
 		log.Fatalf("Argument android_vitals_churn_prob must be between 0 and 1, got %f", *androidVitalsChurnProb)
 	}
+	if *androidAgentVitalsInterval < 0 {
+		log.Fatalf("Argument android_agent_vitals_interval must not be negative, got %s", *androidAgentVitalsInterval)
+	}
+	if *androidRoamingChangeProb < 0 || *androidRoamingChangeProb > 1 {
+		log.Fatalf("Argument android_roaming_change_prob must be between 0 and 1, got %f", *androidRoamingChangeProb)
+	}
+
+	if *mdmProbMacOS < 0 {
+		*mdmProbMacOS = *mdmProb
+	}
+	if *mdmProbWindows < 0 {
+		*mdmProbWindows = *mdmProb
+	}
+	if *mdmAPNSTopic != "" && !strings.HasPrefix(*mdmAPNSTopic, "com.apple.mgmt.") {
+		log.Fatalf("Argument mdm_apns_topic must be an APNs MDM topic (com.apple.mgmt.External.<uuid>), got %q", *mdmAPNSTopic)
+	}
 
 	// only fail if mdm is turned on for macOS devices and the mdm_apns_url is not specified.
-	if *mdmProb > 0 &&
+	if *mdmProbMacOS > 0 &&
 		strings.Contains(*osTemplates, "macos") &&
 		*mdmAPNSURL == "" {
-		log.Fatalf("Argument mdm_apns_url must be specified when mdm_prob is greater than 0")
+		log.Fatalf("Argument mdm_apns_url must be specified when mdm_prob or mdm_prob_macos is greater than 0 for macOS hosts")
 	}
 
 	tmplsm := make(map[*template.Template]int)
@@ -4925,6 +5220,7 @@ func main() {
 				mdmProfileFailureProb: *mdmProfileFailureProb,
 				cancelableCmdAckDelay: *mdmCancelableCommandAckDelay,
 				apnsPushURL:           *mdmAPNSURL,
+				apnsTopic:             *mdmAPNSTopic,
 			}
 			go mobileDevice.runAppleIDeviceMDMLoop(*mdmSCEPChallenge)
 			time.Sleep(sleepTime)
@@ -4946,6 +5242,8 @@ func main() {
 				*androidAppCount,
 				*androidNonComplianceProb,
 				*androidVitalsChurnProb,
+				*androidAgentVitalsInterval,
+				*androidRoamingChangeProb,
 				stats,
 			)
 			go androidDevice.runLoop()
@@ -4968,6 +5266,7 @@ func main() {
 			*softwareVSCodeExtensionsQueryFailureProb,
 			*softwareAdobePluginsQueryFailureProb,
 			*softwareGoBinariesQueryFailureProb,
+			*softwareAIToolsQueryFailureProb,
 			softwareInstaller{
 				preInstallFailureProb:  *softwareInstallerPreInstallFailureProb,
 				installFailureProb:     *softwareInstallerInstallFailureProb,
@@ -5017,6 +5316,12 @@ func main() {
 				common: *commonGoBinariesSoftwareCount,
 				unique: *uniqueGoBinariesSoftwareCount,
 			},
+			softwareAIToolsCount{
+				common:     *commonAIToolsCount,
+				unique:     *uniqueAIToolsCount,
+				markedApps: *aiToolsMarkedAppsCount,
+			},
+			aiSessions,
 			entityCount{
 				common: *commonUserCount,
 				unique: *uniqueUserCount,
@@ -5027,13 +5332,16 @@ func main() {
 			*munkiIssueCount,
 			*emptySerialProb,
 			*defaultSerialProb,
-			*mdmProb,
+			*mdmProbMacOS,
+			*mdmProbWindows,
 			*mdmUserProb,
 			*mdmSCEPChallenge,
+			*mdmAPNSTopic,
 			*liveQueryFailProb,
 			*liveQueryNoResultsProb,
 			*disableScriptExec,
 			*disableFleetDesktop,
+			*desktopPingInterval,
 			*loggerTLSMaxLines,
 			*linuxUniqueSoftwareVersion,
 			*linuxUniqueSoftwareTitle,

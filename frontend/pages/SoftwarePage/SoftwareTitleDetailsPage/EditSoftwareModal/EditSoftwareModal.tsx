@@ -22,7 +22,6 @@ import CategoriesEndUserExperienceModal from "pages/SoftwarePage/components/moda
 import {
   generateSelectedLabels,
   getCustomTarget,
-  getInstallType,
   getTargetType,
 } from "pages/SoftwarePage/helpers";
 import labelsAPI, { getCustomLabels } from "services/entities/labels";
@@ -33,7 +32,7 @@ import { getFileDetails } from "utilities/file/fileUtils";
 
 import ConfirmSaveChangesModal from "../ConfirmSaveChangesModal";
 
-import { getErrorMessage } from "./helpers";
+import { getErrorMessage, hasChangeSideEffects } from "./helpers";
 
 const baseClass = "edit-software-modal";
 
@@ -43,10 +42,6 @@ export type IEditPackageFormData = Omit<IPackageFormData, "installType">;
 interface IEditSoftwareModalProps {
   softwareId: number;
   teamId: number;
-  /** Per-installer id on a multi-package title. When set, the PATCH targets
-   * this specific package; otherwise the request edits the legacy
-   * single-package row. */
-  installerId?: number;
   softwareInstaller: ISoftwarePackage | IAppStoreApp;
   refetchSoftwareTitle: () => void;
   onExit: () => void;
@@ -57,7 +52,7 @@ interface IEditSoftwareModalProps {
   displayName: string;
   source?: string;
   iconUrl?: string | null;
-  /** When true, the modal title reads "Edit package" instead of "Edit
+  /** When true, the modal title reads "Edit version" instead of "Edit
    * software" — we're editing one specific installer on a title that has
    * several, not the title's only package. */
   canActivateMultiplePackages?: boolean;
@@ -67,7 +62,6 @@ interface IEditSoftwareModalProps {
 const EditSoftwareModal = ({
   softwareId,
   teamId,
-  installerId,
   softwareInstaller,
   onExit,
   refetchSoftwareTitle,
@@ -90,26 +84,27 @@ const EditSoftwareModal = ({
   const isGitOpsCompatible =
     gitOpsModeEnabled && (isFleetMaintainedApp || canActivateMultiplePackages);
 
-  // Backend rejects pre_install_query on save when patch_when_closed or
-  // notify_before_patching is on, so the field must be read-only and
-  // omitted. Derived from the installer's own patch policy so a caller
-  // can't forget; explicit prop can still force it.
+  // Backend rejects pre_install_query on save when patch_when_closed,
+  // notify_before_patching, or patch_deadline is on, so the field must be
+  // read-only and omitted. Derived from the installer's own patch policy so
+  // a caller can't forget; explicit prop can still force it.
   const notifyLocksPreInstallQuery =
     "patch_policy" in softwareInstaller &&
     !!softwareInstaller.patch_policy?.notify_before_patching;
+  const deadlineLocksPreInstallQuery =
+    "patch_policy" in softwareInstaller &&
+    !!softwareInstaller.patch_policy?.patch_deadline;
   const effectivePreInstallQueryLocked =
     preInstallQueryLocked ||
     ("patch_policy" in softwareInstaller &&
       !!softwareInstaller.patch_policy?.patch_when_closed) ||
-    notifyLocksPreInstallQuery;
+    notifyLocksPreInstallQuery ||
+    deadlineLocksPreInstallQuery;
 
   const formClassNames = classnames(`${baseClass}__package-form`, {
     [`${baseClass}__package-form--disabled`]: isGitOpsCompatible,
   });
 
-  const [editSoftwareModalClasses, setEditSoftwareModalClasses] = useState(
-    baseClass
-  );
   const [isUpdatingSoftware, setIsUpdatingSoftware] = useState(false);
   const [
     showConfirmSaveChangesModal,
@@ -156,23 +151,18 @@ const EditSoftwareModal = ({
     }
   );
 
-  // Work around to not lose Edit Software modal data when Save changes modal opens
-  // by using CSS to hide Edit Software modal when Save changes modal is open
-  useEffect(() => {
-    setEditSoftwareModalClasses(
-      classnames(baseClass, {
-        [`${baseClass}--hidden`]:
-          showConfirmSaveChangesModal ||
-          showPreviewEndUserExperienceModal ||
-          (!!pendingPackageUpdates.software && isUpdatingSoftware),
-      })
-    );
-  }, [
-    showConfirmSaveChangesModal,
-    showPreviewEndUserExperienceModal,
-    pendingPackageUpdates.software,
-    isUpdatingSoftware,
-  ]);
+  // Keep this modal mounted (so unsaved form data survives) but hide it while
+  // Save changes / Preview / File progress is on top. The --hidden CSS class
+  // (display: none) drives the instant snap behavior; the isHidden prop lets
+  // Modal's initial-focus effect re-fire on the hidden→visible transition so
+  // focus comes back into this dialog when the stacked one closes.
+  const isHidden =
+    showConfirmSaveChangesModal ||
+    showPreviewEndUserExperienceModal ||
+    (!!pendingPackageUpdates.software && isUpdatingSoftware);
+  const editSoftwareModalClasses = classnames(baseClass, {
+    [`${baseClass}--hidden`]: isHidden,
+  });
 
   // Block tab close / hard navigation while the PATCH is in flight.
   useBlockNavigation(isUpdatingSoftware);
@@ -226,7 +216,7 @@ const EditSoftwareModal = ({
         data: formData,
         orignalPackage: softwareInstaller as ISoftwarePackage,
         softwareId,
-        installerId,
+        packageId: (softwareInstaller as ISoftwarePackage).id,
         teamId,
         directUpload: config?.staged_upload_available,
         onUploadProgress: (progressEvent) => {
@@ -240,7 +230,8 @@ const EditSoftwareModal = ({
 
       notify.success(
         <>
-          Successfully edited <b>{formData.software?.name}</b>.
+          Successfully edited <b>{formData.software?.name}</b>
+          {canActivateMultiplePackages ? " version." : "."}
           {formData.selfService
             ? " The end user can install from Fleet Desktop."
             : ""}
@@ -264,24 +255,22 @@ const EditSoftwareModal = ({
     setIsUpdatingSoftware(false);
   };
 
-  const isOnlySelfServiceUpdated = (updates: Record<string, unknown>) => {
-    return Object.keys(updates).length === 1 && "selfService" in updates;
-  };
-
   const onClickSavePackage = (formData: IPackageFormData) => {
     const softwarePackage = softwareInstaller as ISoftwarePackage;
 
+    // Mirror IPackageFormData init in PackageForm.tsx so deepDifference only reports real changes.
     const currentData = {
-      software: null,
+      software: (softwarePackage as unknown) as File | null,
       installScript: softwarePackage.install_script || "",
       preInstallQuery: softwarePackage.pre_install_query || "",
       postInstallScript: softwarePackage.post_install_script || "",
       uninstallScript: softwarePackage.uninstall_script || "",
       selfService: softwarePackage.self_service || false,
-      installType: getInstallType(softwarePackage),
       targetType: getTargetType(softwarePackage),
       customTarget: getCustomTarget(softwarePackage),
       labelTargets: generateSelectedLabels(softwarePackage),
+      automaticInstall: false,
+      categories: softwarePackage.categories || [],
     };
 
     setPendingPackageUpdates(formData);
@@ -295,10 +284,10 @@ const EditSoftwareModal = ({
       formData.categories = [""];
     }
 
-    if (isOnlySelfServiceUpdated(updates)) {
-      onEditPackage(formData);
-    } else {
+    if (hasChangeSideEffects(updates)) {
       setShowConfirmSaveChangesModal(true);
+    } else {
+      onEditPackage(formData);
     }
   };
 
@@ -307,7 +296,12 @@ const EditSoftwareModal = ({
     setIsUpdatingSoftware(true);
 
     try {
-      await softwareAPI.editAppStoreApp(softwareId, teamId, formData);
+      await softwareAPI.editAppStoreApp(
+        softwareId,
+        teamId,
+        (softwareInstaller as IAppStoreApp).id,
+        formData
+      );
 
       notify.success(
         <>
@@ -342,16 +336,17 @@ const EditSoftwareModal = ({
       targetType: getTargetType(softwareInstaller),
       customTarget: getCustomTarget(softwareInstaller),
       labelTargets: generateSelectedLabels(softwareInstaller),
+      categories: softwareInstaller.categories || [],
     };
 
     setPendingVppUpdates(formData);
 
     const updates = deepDifference(formData, currentData);
 
-    if (isOnlySelfServiceUpdated(updates)) {
-      onEditVpp(formData);
-    } else {
+    if (hasChangeSideEffects(updates)) {
       setShowConfirmSaveChangesModal(true);
+    } else {
+      onEditVpp(formData);
     }
   };
 
@@ -406,9 +401,10 @@ const EditSoftwareModal = ({
     <>
       <Modal
         className={editSoftwareModalClasses}
-        title={canActivateMultiplePackages ? "Edit package" : "Edit software"}
+        title={canActivateMultiplePackages ? "Edit version" : "Edit software"}
         onExit={onExit}
         width="large"
+        isHidden={isHidden}
       >
         {renderForm()}
       </Modal>

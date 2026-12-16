@@ -11,13 +11,12 @@ import ActionsDropdown from "components/ActionsDropdown";
 import Button from "components/buttons/Button";
 import CustomLink from "components/CustomLink";
 import DataSet from "components/DataSet";
-import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import LastUpdatedHostCount from "components/LastUpdatedHostCount";
 import TooltipTruncatedText from "components/TooltipTruncatedText";
 import TooltipWrapper from "components/TooltipWrapper";
 import TooltipWrapperArchLinuxRolling from "components/TooltipWrapperArchLinuxRolling";
-import useGitOpsMode from "hooks/useGitOpsMode";
-import { IDropdownOption, TooltipContent } from "interfaces/dropdownOption";
+import { IDropdownOption } from "interfaces/dropdownOption";
+import { formatVppTokenLabel, IVppTokenSummary } from "interfaces/mdm";
 import {
   NO_VERSION_OR_HOST_DATA_SOURCES,
   ROLLING_ARCH_LINUX_VERSIONS,
@@ -27,7 +26,7 @@ import {
   isSafeImagePreviewUrl,
 } from "pages/SoftwarePage/helpers";
 import paths from "router/paths";
-import { getGitOpsModeTipContent } from "utilities/helpers";
+import { MICROSOFT_STORE_APP_URL } from "utilities/constants";
 import { getPathWithQueryParams, QueryParams } from "utilities/url";
 
 import OSIcon from "../../icons/OSIcon";
@@ -42,15 +41,6 @@ export const ACTION_EDIT_AUTO_UPDATE_CONFIGURATION =
   "edit_auto_update_configuration";
 
 export interface BuildActionOptionsArgs {
-  gitOpsModeEnabled?: boolean;
-  repoURL?: string;
-  /** Apple VPP titles (App Store / iOS / iPadOS, not Android Play Store). VPP
-   * apps are GitOps-managed, so Edit software is locked behind the gitops
-   * tooltip when `gitOpsModeEnabled`. Compute as
-   * `installerType === "app-store" && !isAndroidPlayStoreApp` at the call
-   * site — `source` strings alone don't disambiguate, since both Apple VPP
-   * and Android Play Store use `apps`-family sources. */
-  isAppleVpp?: boolean;
   canEditSoftware: boolean;
   canEditConfiguration: boolean;
   canDeploySoftware: boolean;
@@ -58,50 +48,29 @@ export interface BuildActionOptionsArgs {
   canConfigureAutoUpdate: boolean;
 }
 
+// Edit options stay clickable in gitops mode; each modal self-disables and
+// gates Save.
 export const buildActionOptions = ({
-  gitOpsModeEnabled,
-  repoURL,
-  isAppleVpp = false,
   canEditSoftware,
   canEditConfiguration,
   canDeploySoftware,
   canManageVersions,
   canConfigureAutoUpdate,
 }: BuildActionOptionsArgs): IDropdownOption[] => {
-  let disableEditAppearanceTooltipContent: TooltipContent | undefined;
-  let disableEditSoftwareTooltipContent: TooltipContent | undefined;
-
-  // Disable state is keyed off `gitOpsModeEnabled` directly (see each option
-  // below); the tooltip is only populated when `repoURL` is also available,
-  // since the copy depends on it. Without that split, an empty `repoURL`
-  // would leave the options clickable in gitops mode.
-  if (gitOpsModeEnabled) {
-    const gitOpsModeTooltipContent =
-      repoURL && getGitOpsModeTipContent(repoURL);
-
-    disableEditAppearanceTooltipContent = gitOpsModeTooltipContent;
-
-    if (isAppleVpp) {
-      disableEditSoftwareTooltipContent = gitOpsModeTooltipContent;
-    }
-  }
-
   const options: IDropdownOption[] = [
     {
       label: "Edit appearance",
       value: ACTION_EDIT_APPEARANCE,
-      disabled: gitOpsModeEnabled,
-      tooltipContent: disableEditAppearanceTooltipContent,
     },
   ];
 
-  // Hides edit software option only for Android installers (Playstore and Web apps), as they are currently non-editable
+  // Hides edit software option only for Android installers (Playstore and Web apps), as they are currently non-editable.
+  // Stays clickable in gitops mode so admins can open the modal to view
+  // applied settings; the modal disables its own fields and Save button.
   if (canEditSoftware) {
     options.push({
       label: "Edit software",
       value: ACTION_EDIT_SOFTWARE,
-      disabled: !!gitOpsModeEnabled && isAppleVpp,
-      tooltipContent: disableEditSoftwareTooltipContent,
     });
   }
 
@@ -185,16 +154,17 @@ interface ISoftwareDetailsSummaryProps {
   /** Optional pill row rendered between the title and the Actions dropdown
    * (e.g. Fleet-maintained, Self-service, Auto install). */
   headerPills?: React.ReactNode;
-  /** Apple VPP — gates Edit software behind the gitops tooltip. See
-   * `BuildActionOptionsArgs.isAppleVpp` for the canonical computation. */
-  isAppleVpp?: boolean;
   /** Custom non-FMA packages collapse the Actions dropdown into a single
    * pencil-icon "Edit" button that opens the Edit Appearance modal directly.
    * Per-installer Edit lives on the Library accordion row. */
   useSingleEditAppearanceButton?: boolean;
   fleetMaintainedAppSlug?: string;
   appStoreId?: string;
+  /** Set when the title response carries a VPP token (fleet view of an Apple
+   * App Store app). */
+  vppToken?: IVppTokenSummary;
   googlePlayId?: string;
+  msStoreId?: string;
 }
 
 const SoftwareDetailsSummary = ({
@@ -218,15 +188,15 @@ const SoftwareDetailsSummary = ({
   iconPreviewUrl,
   iconUploadedAt,
   headerPills,
-  isAppleVpp = false,
   useSingleEditAppearanceButton = false,
   fleetMaintainedAppSlug,
   appStoreId,
+  vppToken,
   googlePlayId,
+  msStoreId,
 }: ISoftwareDetailsSummaryProps) => {
   const hostCountPath = getPathWithQueryParams(paths.MANAGE_HOSTS, queryParams);
 
-  const { gitOpsModeEnabled, repoURL } = useGitOpsMode("software");
   const isRollingArch = ROLLING_ARCH_LINUX_VERSIONS.includes(displayName);
 
   const onSelectSoftwareAction = (value: string) => {
@@ -267,7 +237,8 @@ const SoftwareDetailsSummary = ({
         <img
           src={iconPreviewUrl}
           alt="Uploaded icon preview"
-          style={{ width: 96, height: 96 }}
+          // App Store icons for tvOS are 5:3; letterbox instead of stretching.
+          style={{ width: 96, height: 96, objectFit: "contain" }}
         />
       );
     }
@@ -283,7 +254,7 @@ const SoftwareDetailsSummary = ({
     );
   };
 
-  const renderGitOpsIdDataSet = (title: string, value?: string) =>
+  const renderGitOpsIdDataSet = (title: string, value?: string, url?: string) =>
     !!value && (
       <DataSet
         title={
@@ -291,14 +262,20 @@ const SoftwareDetailsSummary = ({
             {title}
           </TooltipWrapper>
         }
-        value={value}
+        value={url ? <CustomLink url={url} text={value} newTab /> : value}
       />
     );
 
+  // Without a country, Apple redirects to the viewer's storefront.
+  const appStoreUrl = `https://apps.apple.com/${
+    vppToken?.country_code ? `${vppToken.country_code.toLowerCase()}/` : ""
+  }app/id${appStoreId}`;
+
+  const msStoreUrl = msStoreId
+    ? `${MICROSOFT_STORE_APP_URL}${msStoreId}`
+    : undefined;
+
   const actionOptions = buildActionOptions({
-    gitOpsModeEnabled,
-    repoURL,
-    isAppleVpp,
     canEditSoftware: !!onClickEditSoftware,
     canEditConfiguration: !!onClickEditConfiguration,
     canDeploySoftware: !!onClickDeploy,
@@ -321,14 +298,11 @@ const SoftwareDetailsSummary = ({
           )}
         </div>
         <div className={`${baseClass}__info`}>
-          <h1
-            aria-label="software display name"
-            className={`${baseClass}__title`}
-          >
+          <h1 className={`${baseClass}__title`}>
             {isRollingArch ? (
               // wrap a tooltip around the "rolling" suffix
               <>
-                {displayName.slice(0, -8)}
+                {displayName.slice(0, -8)}&nbsp;
                 <TooltipWrapperArchLinuxRolling />
               </>
             ) : (
@@ -338,24 +312,18 @@ const SoftwareDetailsSummary = ({
           {canManageSoftware && (
             <div className={`${baseClass}__actions-wrapper`}>
               {useSingleEditAppearanceButton ? (
-                // GitOps mode wraps the button so hover surfaces the
-                // "Managed by GitOps" tooltip + repo link, mirroring how the
-                // Actions dropdown's items are disabled with the same tip.
-                <GitOpsModeTooltipWrapper
-                  entityType="software"
-                  position="top"
-                  renderChildren={(disableChildren) => (
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      onClick={onClickEditAppearance}
-                      disabled={disableChildren || !onClickEditAppearance}
-                      icon="pencil"
-                    >
-                      Edit
-                    </Button>
-                  )}
-                />
+                // Clickable in gitops mode so admins can open the modal to
+                // view the applied icon and display name; the modal disables
+                // its own fields and Save button.
+                <Button
+                  variant="secondary"
+                  size="small"
+                  onClick={onClickEditAppearance}
+                  disabled={!onClickEditAppearance}
+                  icon="pencil"
+                >
+                  Edit appearance
+                </Button>
               ) : (
                 <ActionsDropdown
                   className={`${baseClass}__actions-dropdown`}
@@ -394,8 +362,19 @@ const SoftwareDetailsSummary = ({
               "Fleet-maintained app slug",
               fleetMaintainedAppSlug
             )}
-            {renderGitOpsIdDataSet("App Store ID", appStoreId)}
+            {renderGitOpsIdDataSet("App Store ID", appStoreId, appStoreUrl)}
+            {vppToken && (
+              <DataSet
+                title={
+                  <TooltipWrapper tipContent="This is an organization unit in your Apple Business account, and licenses will be assigned from it.">
+                    VPP token
+                  </TooltipWrapper>
+                }
+                value={formatVppTokenLabel(vppToken)}
+              />
+            )}
             {renderGitOpsIdDataSet("Google Play ID", googlePlayId)}
+            {renderGitOpsIdDataSet("Microsoft Store ID", msStoreId, msStoreUrl)}
           </dl>
           {headerPills && (
             <div className={`${baseClass}__header-pills`}>{headerPills}</div>

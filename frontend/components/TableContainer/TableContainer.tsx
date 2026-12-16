@@ -72,6 +72,8 @@ interface ITableContainerProps<T = any> {
    */
   disableNextPage?: boolean;
   disableCount?: boolean;
+  /** Shows page numbers and a range label in server-side pagination. Needs totalCount. */
+  numberedPagination?: boolean;
   /** Main button after selecting a row */
   primarySelectAction?: IActionButtonProps;
   /** Secondary button/s after selecting a row */
@@ -162,6 +164,7 @@ const TableContainer = <T,>({
   disablePagination,
   disableNextPage,
   disableCount,
+  numberedPagination = false,
   primarySelectAction,
   secondarySelectActions,
   searchToolTipText,
@@ -346,10 +349,20 @@ const TableContainer = <T,>({
         hidePagination={
           (disableNextPage || data.length < pageSize) && pageIndex === 0
         }
+        {...(numberedPagination && totalCount !== undefined
+          ? {
+              pageIndex,
+              pageSize,
+              totalCount,
+              onPageChange: onPaginationChange,
+            }
+          : {})}
       />
     );
   }, [
     data,
+    numberedPagination,
+    totalCount,
     disablePagination,
     isClientSidePagination,
     disableNextPage,
@@ -379,7 +392,6 @@ const TableContainer = <T,>({
               <Icon
                 name={actionButton.iconSvg}
                 color={actionButton.iconColor || "ui-fleet-black-75"}
-                size="small"
               />
             )}
             {resolvedButtonText}
@@ -387,7 +399,6 @@ const TableContainer = <T,>({
               <Icon
                 name={actionButton.iconSvg}
                 color={actionButton.iconColor || "ui-fleet-black-75"}
-                size="small"
               />
             )}
           </>

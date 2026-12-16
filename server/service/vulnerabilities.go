@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"regexp"
 	"time"
@@ -103,10 +102,6 @@ func (svc *Service) ListVulnerabilities(ctx context.Context, opt fleet.VulnListO
 		return nil, nil, err
 	}
 
-	for i, vuln := range vulns {
-		vulns[i].DetailsLink = fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", vuln.CVE.CVE)
-	}
-
 	return vulns, meta, nil
 }
 
@@ -126,7 +121,7 @@ func (svc *Service) IsCVEKnownToFleet(ctx context.Context, cve string) (bool, er
 
 type getVulnerabilityRequest struct {
 	CVE    string `url:"cve"`
-	TeamID *uint  `query:"team_id,optional" renameto:"fleet_id"`
+	TeamID *uint  `query:"fleet_id,optional"`
 }
 
 type getVulnerabilityResponse struct {
@@ -158,11 +153,12 @@ func getVulnerabilityEndpoint(ctx context.Context, req interface{}, svc fleet.Se
 		return getVulnerabilityResponse{statusCode: http.StatusNoContent}, nil
 	}
 
-	vuln.DetailsLink = fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", vuln.CVE.CVE)
-
 	osVersions, _, err := svc.ListOSVersionsByCVE(ctx, vuln.CVE.CVE, request.TeamID)
 	if err != nil {
 		return getVulnerabilityResponse{Err: err}, nil
+	}
+	for _, osVersion := range osVersions {
+		osVersion.UseAPINames()
 	}
 
 	software, _, err := svc.ListSoftwareByCVE(ctx, vuln.CVE.CVE, request.TeamID)

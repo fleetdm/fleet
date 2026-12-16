@@ -11,6 +11,8 @@ package service
 // arrive over this protocol (integration_core_queries_test.go).
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -21,7 +23,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/WatchBeam/clock"
 	"github.com/docker/go-units"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -29,7 +30,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
-	"github.com/fleetdm/fleet/v4/server/service/async"
 	"github.com/fleetdm/fleet/v4/server/service/contract"
 	"github.com/fleetdm/fleet/v4/server/service/osquery_utils"
 	"github.com/google/uuid"
@@ -61,69 +61,41 @@ func (s *integrationTestSuite) TestSlowOsqueryHost() {
 
 	resp, err := client.Do(req)
 	require.NoError(t, err)
+	defer resp.Body.Close()
 
 	assert.Equal(t, http.StatusRequestTimeout, resp.StatusCode)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "127.0.0.1")
+	assert.NotContains(t, string(body), "read tcp")
 }
 
-func (s *integrationTestSuite) TestDistributedReadWithChangedQueries() {
+func (s *integrationTestSuite) TestSlowRequestBodyHidesServerAddress() {
 	t := s.T()
+	_, server := RunServerForTestsWithDS(
+		t,
+		s.ds,
+		&TestServerOpts{
+			SkipCreateTestUsers: true,
+			//nolint:gosec // G112: server is just run for testing this explicit config.
+			HTTPServerConfig: &http.Server{ReadTimeout: 2 * time.Second},
+		},
+	)
+	defer server.Close()
 
-	spec := []byte(`
-  features:
-    enable_software_inventory: true
-    enable_host_users: true
-    detail_query_overrides:
-      users: null
-      software_macos: "SELECT * FROM foo;"
-      unknown_query: "SELECT * FROM bar;"
-`)
-	s.applyConfig(spec)
-
-	host, err := s.ds.NewHost(context.Background(), &fleet.Host{
-		DetailUpdatedAt: time.Now(),
-		LabelUpdatedAt:  time.Now(),
-		PolicyUpdatedAt: time.Now(),
-		SeenTime:        time.Now().Add(-1 * time.Minute),
-		OsqueryHostID:   new(t.Name()),
-		NodeKey:         new(t.Name()),
-		UUID:            uuid.New().String(),
-		Hostname:        fmt.Sprintf("%sfoo.local", t.Name()),
-		Platform:        "darwin",
-	})
+	req, err := http.NewRequest("POST", server.URL+"/api/latest/fleet/login", &slowReader{})
 	require.NoError(t, err)
 
-	s.lq.On("QueriesForHost", host.ID).Return(map[string]string{fmt.Sprintf("%d", host.ID): "SELECT 1 FROM osquery;"}, nil)
-
-	// Ensure we can read distributed queries for the host.
-	err = s.ds.UpdateHostRefetchRequested(context.Background(), host.ID, true)
+	resp, err := fleethttp.NewClient().Do(req)
 	require.NoError(t, err)
+	defer resp.Body.Close()
 
-	// Get distributed queries for the host.
-	req := getDistributedQueriesRequest{NodeKey: *host.NodeKey}
-	var dqResp getDistributedQueriesResponse
-	s.DoJSON("POST", "/api/osquery/distributed/read", req, http.StatusOK, &dqResp)
-	require.NotContains(t, dqResp.Queries, "fleet_detail_query_users")
-	require.Contains(t, dqResp.Queries, "fleet_detail_query_software_macos")
-	require.Equal(t, "SELECT * FROM foo;", dqResp.Queries["fleet_detail_query_software_macos"])
-
-	err = s.ds.UpdateHostRefetchRequested(context.Background(), host.ID, true)
+	require.Equal(t, http.StatusRequestTimeout, resp.StatusCode)
+	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
-
-	spec = []byte(`
-  features:
-    enable_software_inventory: true
-    enable_host_users: true
-    detail_query_overrides:
-`)
-	s.applyConfig(spec)
-
-	// Get distributed queries for the host.
-	req = getDistributedQueriesRequest{NodeKey: *host.NodeKey}
-	s.DoJSON("POST", "/api/osquery/distributed/read", req, http.StatusOK, &dqResp)
-	require.Contains(t, dqResp.Queries, "fleet_detail_query_users")
-	require.Contains(t, dqResp.Queries, "fleet_detail_query_software_macos")
-	require.Contains(t, dqResp.Queries["fleet_detail_query_software_macos"], "FROM apps")
-	require.Contains(t, dqResp.Queries["fleet_detail_query_users"], "FROM users")
+	assert.NotContains(t, string(body), "127.0.0.1")
+	assert.NotContains(t, string(body), "read tcp")
+	assert.Contains(t, string(body), "The request timed out.")
 }
 
 func (s *integrationTestSuite) TestOsqueryConfig() {
@@ -308,6 +280,30 @@ func (s *integrationTestSuite) TestEnrollOsquery() {
 	require.NoError(t, json.NewDecoder(hres.Body).Decode(&resp))
 	require.NotEmpty(t, resp.NodeKey)
 
+	// A body over the enroll size limit is rejected even with a valid secret.
+	tooBig := map[string]map[string]string{"system_info": {"uuid": "u", "padding": strings.Repeat("a", int(fleet.MaxOsqueryEnrollSize))}}
+	j, err = json.Marshal(&contract.EnrollOsqueryAgentRequest{
+		EnrollSecret:   t.Name(),
+		HostIdentifier: t.Name() + "too-big",
+		HostDetails:    tooBig,
+	})
+	require.NoError(t, err)
+	s.DoRawNoAuth("POST", "/api/osquery/enroll", j, http.StatusRequestEntityTooLarge)
+
+	// The enroll secret must be the first JSON member.
+	s.DoRawNoAuth("POST", "/api/osquery/enroll",
+		[]byte(`{"host_identifier":"`+t.Name()+`-reordered","enroll_secret":"`+t.Name()+`"}`), http.StatusUnauthorized)
+
+	// A maximal secret of control characters is escaped as 6 bytes each and must still enroll.
+	escapedSecret := "x" + strings.Repeat("\x01", 254)
+	escapedTeam, err := s.ds.NewTeam(context.Background(), &fleet.Team{Name: t.Name() + "escaped"})
+	require.NoError(t, err)
+	require.NoError(t, s.ds.ApplyEnrollSecrets(context.Background(), &escapedTeam.ID, []*fleet.EnrollSecret{{Secret: escapedSecret, TeamID: &escapedTeam.ID}}))
+	j, err = json.Marshal(&contract.EnrollOsqueryAgentRequest{EnrollSecret: escapedSecret, HostIdentifier: t.Name() + "-escaped"})
+	require.NoError(t, err)
+	require.Contains(t, string(j), `\u0001`)
+	s.DoRawNoAuth("POST", "/api/osquery/enroll", j, http.StatusOK).Body.Close()
+
 	// A team may retain an empty enroll secret created before the create/update
 	// validation existed. Simulate that by writing an empty secret directly via
 	// the datastore, bypassing the service-layer validation.
@@ -403,7 +399,7 @@ func (s *integrationTestSuite) TestDirectIngestScheduledQueryStats() {
 		Saved:              true,
 	})
 	require.NoError(t, err)
-	nonScheduledGlobalQuery, err := s.ds.NewQuery(context.Background(), &fleet.Query{
+	_, err = s.ds.NewQuery(context.Background(), &fleet.Query{
 		Name:               "non-scheduled-global-query",
 		TeamID:             nil,
 		Interval:           0,
@@ -467,24 +463,6 @@ func (s *integrationTestSuite) TestDirectIngestScheduledQueryStats() {
 		Saved:              true,
 	})
 	require.NoError(t, err)
-	// Create a legacy 2017 user pack with one query.
-	userPack1TargetTeam1, err := s.ds.NewPack(context.Background(), &fleet.Pack{
-		Name:    "2017 Pack",
-		Type:    nil,
-		Teams:   []fleet.Target{{TargetID: team1.ID, Type: fleet.TargetTeam}},
-		TeamIDs: []uint{team1.ID},
-	})
-	require.NoError(t, err)
-	scheduledQueryOnPack1, err := s.ds.NewScheduledQuery(context.Background(), &fleet.ScheduledQuery{
-		Name:     "scheduled-query-pack1",
-		PackID:   userPack1TargetTeam1.ID,
-		QueryID:  nonScheduledGlobalQuery.ID,
-		Interval: 60,
-		Snapshot: new(true),
-		Removed:  new(true),
-	})
-	require.NoError(t, err)
-
 	// Simulate the osquery instance of the global host calling the osquery/config endpoint
 	// and test the returned scheduled queries.
 	req := getClientConfigRequest{NodeKey: *globalHost.NodeKey}
@@ -502,7 +480,7 @@ func (s *integrationTestSuite) TestDirectIngestScheduledQueryStats() {
 	resp = getClientConfigResponse{}
 	s.DoJSON("POST", "/api/osquery/config", req, http.StatusOK, &resp)
 	packs = resp.Config["packs"].(map[string]any)
-	require.Len(t, packs, 3)
+	require.Len(t, packs, 2)
 	globalQueries = packs["Global"].(map[string]any)["queries"].(map[string]any)
 	require.Len(t, globalQueries, 1)
 	require.Contains(t, globalQueries, scheduledGlobalQuery.Name)
@@ -510,9 +488,6 @@ func (s *integrationTestSuite) TestDirectIngestScheduledQueryStats() {
 	require.Len(t, team1Queries, 2)
 	require.Contains(t, team1Queries, scheduledTeam1Query1.Name)
 	require.Contains(t, team1Queries, scheduledTeam1Query2.Name)
-	userPack1Queries := packs[userPack1TargetTeam1.Name].(map[string]any)["queries"].(map[string]any)
-	require.Len(t, userPack1Queries, 1)
-	require.Contains(t, userPack1Queries, scheduledQueryOnPack1.Name)
 
 	// Now let's simulate a osquery instance running in the team host returning the
 	// stats in the distributed/write (osquery_schedule table)
@@ -534,25 +509,6 @@ func (s *integrationTestSuite) TestDirectIngestScheduledQueryStats() {
 			"last_system_time":  "7",
 			"average_memory":    "8",
 			"last_memory":       "9",
-			"delimiter":         "/",
-		},
-		{
-			"name":              "pack/2017 Pack/scheduled-query-pack1",
-			"query":             "SELECT * FROM osquery_info;",
-			"interval":          "60",
-			"executions":        "20",
-			"last_executed":     "1693476842",
-			"denylisted":        "0",
-			"output_size":       "9620",
-			"wall_time":         "9",
-			"wall_time_ms":      "8",
-			"last_wall_time_ms": "7",
-			"user_time":         "6",
-			"last_user_time":    "5",
-			"system_time":       "4",
-			"last_system_time":  "3",
-			"average_memory":    "2",
-			"last_memory":       "1",
 			"delimiter":         "/",
 		},
 		{
@@ -597,17 +553,16 @@ func (s *integrationTestSuite) TestDirectIngestScheduledQueryStats() {
 
 	appConfig, err := s.ds.AppConfig(context.Background())
 	require.NoError(t, err)
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{
 		App: config.AppConfig{
 			EnableScheduledQueryStats: true,
 		},
-	}, appConfig, &appConfig.Features, osquery_utils.Integrations{}, nil)
-	task := async.NewTask(s.ds, nil, clock.C, nil)
-	err = detailQueries["scheduled_query_stats"].DirectTaskIngestFunc(
+	}, appConfig, &appConfig.Features, nil)
+	err = detailQueries["scheduled_query_stats"].DirectIngestFunc(
 		context.Background(),
 		slog.New(slog.DiscardHandler),
 		team1Host,
-		task,
+		s.ds,
 		rows,
 	)
 	require.NoError(t, err)
@@ -627,27 +582,18 @@ func (s *integrationTestSuite) TestDirectIngestScheduledQueryStats() {
 			team1Host.ID,
 		)
 	})
-	require.Len(t, scheduledQueriesStats, 4)
+	require.Len(t, scheduledQueriesStats, 3)
 	rowsMap := make(map[string]map[string]string)
 	for _, row := range rows {
 		parts := strings.Split(row["name"], "/")
-		queryName := parts[len(parts)-1]
-		// we need to map this because 2017 packs send the name of the schedule and not
-		// the name of the query.
-		if queryName == "scheduled-query-pack1" {
-			queryName = "non-scheduled-global-query"
-		}
-		rowsMap[queryName] = row
+		rowsMap[parts[len(parts)-1]] = row
 	}
 	for _, sqs := range scheduledQueriesStats {
-		row := rowsMap[sqs.ScheduledQueryName]
+		row, ok := rowsMap[sqs.ScheduledQueryName]
+		require.True(t, ok, sqs.ScheduledQueryName)
 		require.Equal(t, fmt.Sprint(sqs.AverageMemory), row["average_memory"])
 		require.Equal(t, fmt.Sprint(sqs.Executions), row["executions"])
-		interval := row["interval"]
-		if sqs.ScheduledQueryName == "non-scheduled-global-query" {
-			interval = "0" // this query has metrics because it runs on a pack.
-		}
-		require.Equal(t, strconv.FormatInt(int64(sqs.Interval), 10), interval)
+		require.Equal(t, strconv.FormatInt(int64(sqs.Interval), 10), row["interval"])
 		lastExecuted, err := strconv.ParseInt(row["last_executed"], 10, 64)
 		require.NoError(t, err)
 		require.WithinDuration(t, sqs.LastExecuted, time.Unix(lastExecuted, 0), 1*time.Second)
@@ -681,11 +627,11 @@ func (s *integrationTestSuite) TestDirectIngestScheduledQueryStats() {
 		},
 	}
 
-	err = detailQueries["scheduled_query_stats"].DirectTaskIngestFunc(
+	err = detailQueries["scheduled_query_stats"].DirectIngestFunc(
 		context.Background(),
 		slog.New(slog.DiscardHandler),
 		globalHost,
-		task,
+		s.ds,
 		rows,
 	)
 	require.NoError(t, err)
@@ -721,6 +667,41 @@ func (s *integrationTestSuite) TestDirectIngestScheduledQueryStats() {
 	require.Equal(t, fmt.Sprint(sqs.SystemTime), row["system_time"])
 	require.Equal(t, fmt.Sprint(sqs.UserTime), row["user_time"])
 	require.Equal(t, fmt.Sprint(sqs.WallTime), row["wall_time_ms"])
+
+	// pack_stats on host details and My device still has the report entries.
+	requireReportPackStats := func(body io.ReadCloser) {
+		defer body.Close()
+		var resp struct {
+			Host struct {
+				PackStats json.RawMessage `json:"pack_stats"`
+			} `json:"host"`
+		}
+		require.NoError(t, json.NewDecoder(body).Decode(&resp))
+		var packStats []fleet.PackStats
+		require.NoError(t, json.Unmarshal(resp.Host.PackStats, &packStats))
+		names := make([]string, 0, len(packStats))
+		for _, ps := range packStats {
+			names = append(names, ps.PackName)
+			require.NotEmpty(t, ps.QueryStats)
+		}
+		require.ElementsMatch(t, []string{"Global", "Team: " + team1.Name}, names)
+
+		raw := string(resp.Host.PackStats)
+		for _, key := range []string{"report_stats", "scheduled_report_name", "scheduled_report_id", "report_name"} {
+			require.Contains(t, raw, `"`+key+`":`)
+		}
+		for _, key := range []string{"query_stats", "scheduled_query_name", "scheduled_query_id", "query_name"} {
+			require.NotContains(t, raw, `"`+key+`":`)
+		}
+	}
+
+	res := s.Do("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", team1Host.ID), nil, http.StatusOK)
+	requireReportPackStats(res.Body)
+
+	token := "token-" + team1Host.UUID
+	require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(context.Background(), team1Host.ID, token))
+	res = s.DoRawNoAuth("GET", "/api/latest/fleet/device/"+token, nil, http.StatusOK)
+	requireReportPackStats(res.Body)
 }
 
 func (s *integrationTestSuite) TestOsqueryBodySizeLimit() {
@@ -814,15 +795,13 @@ func (s *integrationTestSuite) TestOsqueryBodySizeLimit() {
 		ts.DoRawNoAuth("POST", "/api/osquery/distributed/write", withinLimitDist, http.StatusOK)
 	})
 
-	s.Run("header-auth mode imposes no body size limit", func() {
-		// In header-auth mode the per-route configs are intentionally
-		// ignored AND no body size limit applies. A body well above the
-		// global default (and well above any per-route default) must
-		// succeed when authenticated via header.
+	s.Run("header-auth mode applies per-route limits", func() {
+		const customLimit = 2 * units.MiB
+
 		cfg := config.TestConfig()
 		cfg.Osquery.AllowBodyAuthFallback = false
-		cfg.Osquery.MaxLogWriteBodySize = 1 * units.MiB         // ignored
-		cfg.Osquery.MaxDistributedWriteBodySize = 1 * units.MiB // ignored
+		cfg.Osquery.MaxLogWriteBodySize = customLimit
+		cfg.Osquery.MaxDistributedWriteBodySize = customLimit
 
 		_, customServer := RunServerForTestsWithDS(s.T(), s.ds, &TestServerOpts{
 			FleetConfig:         &cfg,
@@ -831,19 +810,41 @@ func (s *integrationTestSuite) TestOsqueryBodySizeLimit() {
 		s.T().Cleanup(customServer.Close)
 		ts := withServer{server: customServer}
 		ts.s = &s.Suite
+		authHeader := map[string]string{"Authorization": "NodeKey " + *host.NodeKey}
 
-		// 12 MiB body — over both the global limit (1 MiB) and any
-		// per-route default. Must succeed because header-auth mode
-		// applies no body size constraint.
-		oversizedLog, err := json.Marshal(submitLogsRequest{
-			NodeKey: *host.NodeKey,
-			LogType: "status",
-			Data:    []json.RawMessage{json.RawMessage(`"` + strings.Repeat("x", 12*1024*1024) + `"`)},
-		})
+		pad := customLimit + 1 - len(logPrefix) - len(logSuffix)
+		s.Require().Positive(pad)
+		overLimit := []byte(logPrefix + strings.Repeat("x", pad) + logSuffix)
+		ts.DoRawWithHeaders("POST", "/api/osquery/log", overLimit, http.StatusRequestEntityTooLarge, authHeader)
+		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", overLimit, http.StatusRequestEntityTooLarge, authHeader)
+		ts.DoRawWithHeaders("POST", "/api/osquery/log", withinLimitLog, http.StatusOK, authHeader)
+		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", withinLimitDist, http.StatusOK, authHeader)
+
+		// Far past the limit, so the reader is cut off inside a value rather than at the last byte,
+		// where the JSON decoder reports the read failure as a syntax error.
+		entry := `{"message":"` + strings.Repeat("x", 1000) + `"}`
+		var midValue strings.Builder
+		midValue.WriteString(`{"log_type":"status","data":[` + entry)
+		for midValue.Len() < 2*customLimit {
+			midValue.WriteString("," + entry)
+		}
+		midValue.WriteString("]}")
+		ts.DoRawWithHeaders("POST", "/api/osquery/log", []byte(midValue.String()), http.StatusRequestEntityTooLarge, authHeader)
+		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", []byte(midValue.String()), http.StatusRequestEntityTooLarge, authHeader)
+
+		// A small gzip body that decompresses past the limit must be rejected.
+		var gz bytes.Buffer
+		gzw := gzip.NewWriter(&gz)
+		_, err := gzw.Write(overLimit)
 		s.Require().NoError(err)
-		ts.DoRawWithHeaders("POST", "/api/osquery/log", oversizedLog,
-			http.StatusOK,
-			map[string]string{"Authorization": "NodeKey " + *host.NodeKey})
+		s.Require().NoError(gzw.Close())
+		s.Require().Less(gz.Len(), int(customLimit))
+		gzHeaders := map[string]string{
+			"Authorization":    "NodeKey " + *host.NodeKey,
+			"Content-Encoding": "gzip",
+		}
+		ts.DoRawWithHeaders("POST", "/api/osquery/log", gz.Bytes(), http.StatusRequestEntityTooLarge, gzHeaders)
+		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", gz.Bytes(), http.StatusRequestEntityTooLarge, gzHeaders)
 	})
 
 	s.Run("endpoint_request_size_overrides wins over the osquery per-route default in body-auth mode", func() {
@@ -980,10 +981,8 @@ func (s *integrationTestSuite) TestOsqueryBodySizeLimit() {
 			http.StatusRequestEntityTooLarge)
 	})
 
-	s.Run("endpoint_request_size_overrides does not apply in header-auth mode", func() {
-		// Header-auth routes opt out of the size-limiting mechanism entirely (SkipRequestBodySizeLimit),
-		// so a configured override for the same path must not reintroduce a limit there.
-		const overrideLimit = 2 * units.MiB // well below the 12MiB body sent below
+	s.Run("endpoint_request_size_overrides applies in header-auth mode", func() {
+		const overrideLimit = 15 * units.MiB
 
 		oldOverrides := platform_http.EndpointRequestSizeOverrides
 		s.T().Cleanup(func() { platform_http.EndpointRequestSizeOverrides = oldOverrides })
@@ -1002,18 +1001,17 @@ func (s *integrationTestSuite) TestOsqueryBodySizeLimit() {
 		s.T().Cleanup(customServer.Close)
 		ts := withServer{server: customServer}
 		ts.s = &s.Suite
+		authHeader := map[string]string{"Authorization": "NodeKey " + *host.NodeKey}
 
-		oversizedLog, err := json.Marshal(submitLogsRequest{
-			NodeKey: *host.NodeKey,
-			LogType: "status",
-			Data:    []json.RawMessage{json.RawMessage(`"` + strings.Repeat("x", 12*1024*1024) + `"`)},
-		})
-		s.Require().NoError(err)
-		ts.DoRawWithHeaders("POST", "/api/osquery/log", oversizedLog,
-			http.StatusOK,
-			map[string]string{"Authorization": "NodeKey " + *host.NodeKey})
-		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", oversizedLog,
-			http.StatusOK,
-			map[string]string{"Authorization": "NodeKey " + *host.NodeKey})
+		// Above the route default (10MiB) but within the override (15MiB).
+		betweenPad := logLimit + 2*int(units.MiB) + 1 - len(logPrefix) - len(logSuffix)
+		between := []byte(logPrefix + strings.Repeat("x", betweenPad) + logSuffix)
+		ts.DoRawWithHeaders("POST", "/api/osquery/log", between, http.StatusOK, authHeader)
+		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", between, http.StatusOK, authHeader)
+
+		aboveOverridePad := int(overrideLimit) + 1 - len(logPrefix) - len(logSuffix)
+		aboveOverride := []byte(logPrefix + strings.Repeat("x", aboveOverridePad) + logSuffix)
+		ts.DoRawWithHeaders("POST", "/api/osquery/log", aboveOverride, http.StatusRequestEntityTooLarge, authHeader)
+		ts.DoRawWithHeaders("POST", "/api/osquery/distributed/write", aboveOverride, http.StatusRequestEntityTooLarge, authHeader)
 	})
 }

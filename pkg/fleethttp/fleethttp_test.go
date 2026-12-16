@@ -1,6 +1,7 @@
 package fleethttp
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -60,6 +62,14 @@ func TestClient(t *testing.T) {
 			assert.Equal(t, c.timeout, cli.Timeout)
 		})
 	}
+}
+
+func TestNewClientWithoutOTEL(t *testing.T) {
+	cli := NewClient(WithoutOTEL())
+	assert.IsType(t, &http.Transport{}, cli.Transport) //nolint:gocritic
+
+	cli = NewClient(WithoutOTEL(), WithMaxResponseSize(1))
+	assert.IsType(t, &SizeLimitTransport{}, cli.Transport)
 }
 
 func TestTransport(t *testing.T) {
@@ -150,6 +160,11 @@ func TestAlwaysBlockedIPs(t *testing.T) {
 		{"8.8.8.8", false},     // public
 		{"10.0.0.1", false},    // RFC 1918 -- not in always-blocked
 		{"192.168.1.1", false}, // RFC 1918 -- not in always-blocked
+
+		{"fd00:ec2::254", true},  // AWS IMDS over IPv6
+		{"fd20:ce::254", true},   // GCP metadata server over IPv6
+		{"fd00:ec2::253", false}, // IPv6 unique local -- private tier only
+		{"fd20:ce::253", false},  // IPv6 unique local -- private tier only
 	}
 	for _, c := range cases {
 		t.Run(c.ip, func(t *testing.T) {
@@ -243,6 +258,67 @@ func setBlockingMode(t *testing.T, mode NetworkBlockingMode) {
 	t.Cleanup(func() { SetNetworkBlockingMode(BlockingDisabled) })
 }
 
+func TestMetadataBlocked(t *testing.T) {
+	t.Run("connection addresses", func(t *testing.T) {
+		cases := []struct {
+			address string
+			blocked bool
+		}{
+			{"169.254.169.254:80", true},
+			{"169.254.0.1:443", true},
+			{"[::ffff:169.254.169.254]:80", true}, // IPv4-mapped
+			{"[fe80::1%en0]:80", true},
+			{"[fd00:ec2::254]:80", true},
+			{"[fd20:ce::254]:80", true},
+			{"[64:ff9b::a9fe:a9fe]:80", true}, // NAT64 for 169.254.169.254
+			{"[::169.254.169.254]:80", true},  // IPv4-compatible
+			{"127.0.0.1:8080", false},
+			{"[::1]:8080", false},
+			{"10.0.0.1:80", false},
+			{"[fd00:ec2::253]:80", false},
+			{"8.8.8.8:443", false},
+		}
+		for _, c := range cases {
+			t.Run(c.address, func(t *testing.T) {
+				err := blockMetadata("tcp", c.address, nil)
+				if c.blocked {
+					require.ErrorIs(t, err, ErrPrivateNetworkBlocked)
+					return
+				}
+				require.NoError(t, err)
+			})
+		}
+	})
+
+	// No blocking mode set.
+	client := NewClient(WithTimeout(5*time.Second), WithMetadataBlocked())
+
+	t.Run("metadata address is refused", func(t *testing.T) {
+		_, err := client.Get("http://169.254.169.254/latest/meta-data/")
+		require.ErrorIs(t, err, ErrPrivateNetworkBlocked)
+	})
+
+	t.Run("redirect to a metadata address is refused", func(t *testing.T) {
+		ts := httptest.NewServer(http.RedirectHandler("http://169.254.169.254/latest/meta-data/", http.StatusFound))
+		defer ts.Close()
+
+		_, err := client.Get(ts.URL)
+		require.ErrorIs(t, err, ErrPrivateNetworkBlocked)
+	})
+
+	t.Run("loopback stays reachable", func(t *testing.T) {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer ts.Close()
+
+		resp, err := client.Get(ts.URL)
+		require.NoError(t, err)
+		resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+	})
+}
+
 func TestPrivateNetworkBlockingDialContext(t *testing.T) {
 	// Start a test server on localhost (always-blocked: loopback).
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -264,6 +340,16 @@ func TestPrivateNetworkBlockingDialContext(t *testing.T) {
 		client := NewClient(WithTimeout(5 * time.Second))
 		_, err := client.Get(ts.URL)
 		require.ErrorIs(t, err, ErrPrivateNetworkBlocked)
+	})
+
+	t.Run("cloud metadata addresses blocked regardless of private network flag", func(t *testing.T) {
+		for _, target := range []string{"http://[fd00:ec2::254]/", "http://[fd20:ce::254]/"} {
+			for _, mode := range []NetworkBlockingMode{BlockingFull, BlockingPrivateAllowed} {
+				setBlockingMode(t, mode)
+				_, err := NewClient(WithTimeout(3 * time.Second)).Get(target)
+				require.ErrorIs(t, err, ErrPrivateNetworkBlocked, "%s in mode %v", target, mode)
+			}
+		}
 	})
 
 	t.Run("unspecified address cannot reach a loopback-only service", func(t *testing.T) {
@@ -716,4 +802,110 @@ func TestNewGithubClientAuthorization(t *testing.T) {
 		require.Equal(t, "Bearer tok", gotAuth)
 		require.Nil(t, req.Header, "the caller's request must not be modified")
 	})
+}
+
+// blackholeProxy forwards TCP connections to target until blackhole is called,
+// after which the connections open at that point silently discard all traffic
+// in both directions, like a network change that drops flows without sending a
+// reset. Connections accepted afterwards forward normally.
+type blackholeProxy struct {
+	ln     net.Listener
+	target string
+
+	mu    sync.Mutex
+	conns []*atomic.Bool
+}
+
+func newBlackholeProxy(t *testing.T, target string) *blackholeProxy {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { ln.Close() })
+	p := &blackholeProxy{ln: ln, target: target}
+	go p.serve()
+	return p
+}
+
+func (p *blackholeProxy) serve() {
+	for {
+		in, err := p.ln.Accept()
+		if err != nil {
+			return
+		}
+		out, err := net.Dial("tcp", p.target)
+		if err != nil {
+			in.Close()
+			continue
+		}
+		dead := new(atomic.Bool)
+		p.mu.Lock()
+		p.conns = append(p.conns, dead)
+		p.mu.Unlock()
+		pipe := func(dst, src net.Conn) {
+			defer dst.Close()
+			buf := make([]byte, 32*1024)
+			for {
+				n, err := src.Read(buf)
+				if err != nil {
+					return
+				}
+				if dead.Load() {
+					continue
+				}
+				if _, err := dst.Write(buf[:n]); err != nil {
+					return
+				}
+			}
+		}
+		go pipe(out, in)
+		go pipe(in, out)
+	}
+}
+
+func (p *blackholeProxy) blackhole() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, dead := range p.conns {
+		dead.Store(true)
+	}
+}
+
+func TestTransportHTTP2HealthCheck(t *testing.T) {
+	tr := NewTransport()
+	require.NotNil(t, tr.HTTP2)
+	assert.Equal(t, http2SendPingTimeout, tr.HTTP2.SendPingTimeout)
+	assert.Equal(t, http2PingTimeout, tr.HTTP2.PingTimeout)
+
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	proxy := newBlackholeProxy(t, srv.Listener.Addr().String())
+
+	tr = NewTransport(WithTLSConfig(srv.Client().Transport.(*http.Transport).TLSClientConfig))
+	// Shortened so the test doesn't wait for the production timeouts.
+	tr.HTTP2.SendPingTimeout = 200 * time.Millisecond
+	tr.HTTP2.PingTimeout = 200 * time.Millisecond
+	t.Cleanup(tr.CloseIdleConnections)
+	cli := &http.Client{Transport: tr} //nolint:gocritic // needs the transport with shortened timeouts
+	proxyURL := "https://" + proxy.ln.Addr().String()
+
+	get := func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, proxyURL, nil)
+		require.NoError(t, err)
+		resp, err := cli.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		require.Equal(t, 2, resp.ProtoMajor)
+		return nil
+	}
+	require.NoError(t, get())
+
+	proxy.blackhole()
+	// Without the health check, the dead connection would stay pooled and every
+	// request would keep timing out until the OS gave up on the socket.
+	require.Eventually(t, func() bool { return get() == nil }, 5*time.Second, 50*time.Millisecond)
 }

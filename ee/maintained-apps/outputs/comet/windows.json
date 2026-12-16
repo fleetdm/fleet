@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "154.0.8037.181",
+      "version": "158.0.8127.333",
       "queries": {
-        "exists": "SELECT 1 FROM programs WHERE name = 'Comet' AND publisher = 'PERPLEXITY AI, INC.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Comet' AND publisher = 'PERPLEXITY AI, INC.' AND version_compare(version, '154.0.8037.181') < 0);",
+        "exists": "SELECT 1 FROM programs WHERE name = 'Comet' AND publisher LIKE '%Comet%';",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Comet' AND publisher LIKE '%Comet%' AND version_compare(version, '158.0.8127.333') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'comet.exe');"
       },
       "installer_url": "https://www.perplexity.ai/rest/browser/download?platform=win_x64&channel=stable",
       "install_script_ref": "9f163ee3",
       "uninstall_script_ref": "faa38912",
-      "sha256": "7480f952cc4faf92a6c3a42509bc50a67d194fd397f2806a3c55a1393f9fbde1",
+      "sha256": "ea4b6dda3ae305a4451c9b8a25c4abed46c4ecdcfec37cd27cce24ba802f37f5",
       "default_categories": [
         "Browsers"
       ]

@@ -9,8 +9,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	"github.com/fleetdm/fleet/v4/server/variables"
-
-	"howett.net/plist"
+	"github.com/micromdm/plist"
 )
 
 const (
@@ -26,8 +25,7 @@ const (
 	ACMEPayloadType = "com.apple.security.acme"
 	// SCEPPayloadType is the Apple-defined PayloadType for SCEP certificate
 	// payloads (com.apple.security.scep).
-	SCEPPayloadType                        = "com.apple.security.scep"
-	DiskEncryptionProfileRestrictionErrMsg = "Couldn't add. The configuration profile can't include FileVault settings."
+	SCEPPayloadType = "com.apple.security.scep"
 
 	// FleetdConfigPayloadIdentifier is the value for the PayloadIdentifier used
 	// by fleetd to read configuration values from the system.
@@ -112,7 +110,7 @@ func (mc Mobileconfig) ParseConfigProfile() (*Parsed, error) {
 		return nil, errors.New("signed profiles are not supported")
 	}
 	var p Parsed
-	if _, err := plist.Unmarshal(mcBytes, &p); err != nil {
+	if err := plist.Unmarshal(mcBytes, &p); err != nil {
 		if strings.Contains(err.Error(), "illegal base64 data") || strings.Contains(err.Error(), "invalid character entity") || strings.Contains(err.Error(), "expected attribute name in element") {
 			return nil, errors.New("The configuration profile contains special characters (&, <, >, ', \") that must be XML-escaped. Please escape them (e.g. & → &amp;, < → &lt;) and try again.")
 		}
@@ -166,7 +164,7 @@ func (mc Mobileconfig) payloadSummary() ([]payloadSummary, error) {
 		PayloadContent []map[string]interface{}
 		PayloadType    string
 	}
-	_, err := plist.Unmarshal(mcBytes, &tlo)
+	err := plist.Unmarshal(mcBytes, &tlo)
 	if err != nil {
 		if strings.Contains(err.Error(), "illegal base64 data") || strings.Contains(err.Error(), "invalid character entity") || strings.Contains(err.Error(), "expected attribute name in element") {
 			return nil, errors.New("The configuration profile contains special characters (&, <, >, ', \") that must be XML-escaped. Please escape them (e.g. & → &amp;, < → &lt;) and try again.")
@@ -237,7 +235,7 @@ func (mc Mobileconfig) HasPayloadType(payloadType string) (bool, error) {
 	return false, nil
 }
 
-func (mc *Mobileconfig) ScreenPayloads(allowCustomFileVault bool) error {
+func (mc *Mobileconfig) ScreenPayloads(allowDiskEncryption bool) error {
 	pct, err := mc.payloadSummary()
 	if err != nil {
 		// don't error if there's nothing for us to screen.
@@ -269,23 +267,23 @@ func (mc *Mobileconfig) ScreenPayloads(allowCustomFileVault bool) error {
 		for _, t := range screenedTypes {
 			switch t {
 			case FleetFileVaultPayloadType, FleetRecoveryKeyEscrowPayloadType:
-				if !allowCustomFileVault {
-					return errors.New(DiskEncryptionProfileRestrictionErrMsg)
+				if !allowDiskEncryption {
+					return ErrDiskEncryptionPayload
 				}
 			case FleetCustomSettingsPayloadType:
 				contains, err := ContainsFDEFileVaultOptionsPayload(*mc)
 				if err != nil {
 					return fmt.Errorf("checking for FDEVileVaultOptions payload: %w", err)
 				}
-				if contains && !allowCustomFileVault {
-					return errors.New(DiskEncryptionProfileRestrictionErrMsg)
+				if contains && !allowDiskEncryption {
+					return ErrDiskEncryptionPayload
 				}
 			default:
 				unsupportedTypes = append(unsupportedTypes, t)
 			}
 		}
 		if len(unsupportedTypes) > 0 {
-			return fmt.Errorf("unsupported PayloadType(s): %s", strings.Join(screenedTypes, ", "))
+			return fmt.Errorf("unsupported PayloadType(s): %s", strings.Join(unsupportedTypes, ", "))
 		}
 	}
 
@@ -311,14 +309,14 @@ func (e ErrInvalidPayloadType) Error() string {
 var (
 	ErrEmptyPayloadContent     = errors.New("empty PayloadContent")
 	ErrEncryptedPayloadContent = errors.New("encrypted PayloadContent")
+	// ErrDiskEncryptionPayload is returned by ScreenPayloads for FileVault payloads when they aren't allowed.
+	ErrDiskEncryptionPayload = errors.New("the configuration profile can't include FileVault settings")
 )
 
 // XMLEscapeString returns the escaped XML equivalent of the plain text data s.
 func XMLEscapeString(s string) (string, error) {
-	// avoid allocation if we can.
-	if !strings.ContainsAny(s, "'\"&<>\t\n\r") {
-		return s, nil
-	}
+	// No fast path: xml.EscapeText also replaces runes outside the XML character
+	// range (e.g. control bytes), which a ContainsAny check would let through raw.
 	var b strings.Builder
 	if err := xml.EscapeText(&b, []byte(s)); err != nil {
 		return "", err

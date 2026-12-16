@@ -1,0 +1,8 @@
+{
+  "name": "Microsoft Visual Studio Code Insiders",
+  "slug": "visual-studio-code@insiders/darwin",
+  "unique_identifier": "com.microsoft.VSCodeInsiders",
+  "token": "visual-studio-code@insiders",
+  "installer_format": "zip",
+  "default_categories": ["Developer tools"]
+}

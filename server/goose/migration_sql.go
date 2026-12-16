@@ -40,18 +40,16 @@ func endsWithSemicolon(line string) bool {
 // within a statement. For these cases, we provide the explicit annotations
 // 'StatementBegin' and 'StatementEnd' to allow the script to
 // tell us to ignore semicolons.
-func splitSQLStatements(r io.Reader, direction bool) (stmts []string) {
+func splitSQLStatements(r io.Reader) (stmts []string) {
 	var buf bytes.Buffer
 	scanner := bufio.NewScanner(r)
 
-	// track the count of each section
-	// so we can diagnose scripts with no annotations
+	// track the count of Up sections so we can diagnose scripts with no annotations
 	upSections := 0
-	downSections := 0
 
 	statementEnded := false
 	ignoreSemicolons := false
-	directionIsActive := false
+	upIsActive := false
 
 	for scanner.Scan() {
 
@@ -62,27 +60,26 @@ func splitSQLStatements(r io.Reader, direction bool) (stmts []string) {
 			cmd := strings.TrimSpace(line[len(sqlCmdPrefix):])
 			switch cmd {
 			case "Up":
-				directionIsActive = direction
+				upIsActive = true
 				upSections++
 
 			case "Down":
-				directionIsActive = !direction
-				downSections++
+				log.Fatal("ERROR: '-- +goose Down' sections are not supported, migrations are forward-only")
 
 			case "StatementBegin":
-				if directionIsActive {
+				if upIsActive {
 					ignoreSemicolons = true
 				}
 
 			case "StatementEnd":
-				if directionIsActive {
+				if upIsActive {
 					statementEnded = ignoreSemicolons
 					ignoreSemicolons = false
 				}
 			}
 		}
 
-		if !directionIsActive {
+		if !upIsActive {
 			continue
 		}
 
@@ -113,8 +110,8 @@ func splitSQLStatements(r io.Reader, direction bool) (stmts []string) {
 		log.Printf("WARNING: Unexpected unfinished SQL query: %s. Missing a semicolon?\n", bufferRemaining)
 	}
 
-	if upSections == 0 && downSections == 0 {
-		log.Fatalf(`ERROR: no Up/Down annotations found, so no statements were executed.
+	if upSections == 0 {
+		log.Fatalf(`ERROR: no Up annotations found, so no statements were executed.
 			See https://bitbucket.org/liamstask/goose/overview for details.`)
 	}
 
@@ -123,13 +120,8 @@ func splitSQLStatements(r io.Reader, direction bool) (stmts []string) {
 
 // Run a migration specified in raw SQL.
 //
-// Sections of the script can be annotated with a special comment,
-// starting with "-- +goose" to specify whether the section should
-// be applied during an Up or Down migration
-//
-// All statements following an Up or Down directive are grouped together
-// until another direction directive is found.
-func (c *Client) runSQLMigration(db *sql.DB, scriptFile string, v int64, direction bool) error {
+// Statements to apply must follow a "-- +goose Up" annotation.
+func (c *Client) runSQLMigration(db *sql.DB, scriptFile string, v int64) error {
 	tx, err := db.Begin()
 	if err != nil {
 		log.Fatal("db.Begin:", err)
@@ -140,20 +132,20 @@ func (c *Client) runSQLMigration(db *sql.DB, scriptFile string, v int64, directi
 		log.Fatal(err)
 	}
 
-	// find each statement, checking annotations for up/down direction
+	// find each statement in the Up sections
 	// and execute each of them in the current transaction.
 	// Commits the transaction if successfully applied each statement and
 	// records the version into the version table or returns an error and
 	// rolls back the transaction.
-	for _, query := range splitSQLStatements(f, direction) {
+	for _, query := range splitSQLStatements(f) {
 		if _, err = tx.Exec(query); err != nil {
 			tx.Rollback() //nolint:errcheck
-			log.Fatalf("FAIL %s (%v), quitting migration.", filepath.Base(scriptFile), err)
+			log.Fatalf("FAIL %s: %v", filepath.Base(scriptFile), err)
 			return err
 		}
 	}
 
-	if err = c.FinalizeMigration(tx, direction, v); err != nil {
+	if err = c.FinalizeMigration(tx, v); err != nil {
 		log.Fatalf("error finalizing migration %s, quitting. (%v)", filepath.Base(scriptFile), err)
 	}
 

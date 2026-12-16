@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	"github.com/fleetdm/fleet/v4/server/contexts/redact"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/psso/regtoken"
@@ -142,7 +143,7 @@ func (ds *Datastore) GetSecretVariables(ctx context.Context, names []string) ([]
 	}
 
 	stmt, args, err := sqlx.In(`
-		SELECT name, value, updated_at
+		SELECT id, name, value, updated_at
 		FROM secret_variables
 		WHERE name IN (?)`, names)
 	if err != nil {
@@ -211,7 +212,8 @@ func (ds *Datastore) ListSecretVariables(ctx context.Context, opt fleet.ListOpti
 
 func (ds *Datastore) DeleteSecretVariable(ctx context.Context, id uint) (secretName string, err error) {
 	type entity struct {
-		// Type is the entity type, "script", "apple_profile", "apple_declaration", or "windows_profile".
+		// Type is the entity type, "script", "apple_profile", "apple_declaration",
+		// "windows_profile", "software_package", or "host_name_template".
 		Type string `db:"entity"`
 		// Name is the name of the entity.
 		Name string `db:"name"`
@@ -235,7 +237,7 @@ func (ds *Datastore) DeleteSecretVariable(ctx context.Context, id uint) (secretN
 		if err := sqlx.SelectContext(ctx, tx,
 			&scriptContents,
 			`SELECT 'script' AS entity, s.name,
-			COALESCE(t.name, 'No team') AS team_name, sc.contents
+			COALESCE(t.name, 'Unassigned') AS team_name, sc.contents
 			FROM script_contents sc
 			JOIN scripts s ON s.script_content_id = sc.id
 			LEFT JOIN teams t ON t.id = s.team_id;`,
@@ -260,7 +262,7 @@ func (ds *Datastore) DeleteSecretVariable(ctx context.Context, id uint) (secretN
 		if err := sqlx.SelectContext(ctx, tx,
 			&appleConfigurationProfileContents,
 			`SELECT 'apple_profile' AS entity, p.name,
-			COALESCE(t.name, 'No team') AS team_name, p.mobileconfig AS contents
+			COALESCE(t.name, 'Unassigned') AS team_name, p.mobileconfig AS contents
 			FROM mdm_apple_configuration_profiles p
 			LEFT JOIN teams t ON t.id = p.team_id;`,
 		); err != nil {
@@ -284,7 +286,7 @@ func (ds *Datastore) DeleteSecretVariable(ctx context.Context, id uint) (secretN
 		if err := sqlx.SelectContext(ctx, tx,
 			&appleDeclarationContents,
 			`SELECT 'apple_declaration' AS entity, d.name,
-			COALESCE(t.name, 'No team') AS team_name, d.raw_json AS contents
+			COALESCE(t.name, 'Unassigned') AS team_name, d.raw_json AS contents
 			FROM mdm_apple_declarations d
 			LEFT JOIN teams t ON t.id = d.team_id;`,
 		); err != nil {
@@ -308,7 +310,7 @@ func (ds *Datastore) DeleteSecretVariable(ctx context.Context, id uint) (secretN
 		if err := sqlx.SelectContext(ctx, tx,
 			&windowsProfileContents,
 			`SELECT 'windows_profile' AS entity, p.name,
-			COALESCE(t.name, 'No team') AS team_name, p.syncml AS contents
+			COALESCE(t.name, 'Unassigned') AS team_name, p.syncml AS contents
 			FROM mdm_windows_configuration_profiles p
 			LEFT JOIN teams t ON t.id = p.team_id;`,
 		); err != nil {
@@ -327,7 +329,40 @@ func (ds *Datastore) DeleteSecretVariable(ctx context.Context, id uint) (secretN
 			}
 		}
 
-		// 5. Check if the secret variable is used in a host name template, on a
+		// 5. Check if the secret variable is used in a software installer's
+		// install, uninstall, or post-install script. Covers both custom
+		// packages and script-only packages (which are software_installers rows
+		// whose scripts live in script_contents just like custom packages).
+		var softwareInstallerScriptContents []entity
+		if err := sqlx.SelectContext(ctx, tx,
+			&softwareInstallerScriptContents,
+			`SELECT 'software_package' AS entity,
+			COALESCE(st.name, si.filename) AS name,
+			COALESCE(t.name, 'Unassigned') AS team_name, sc.contents
+			FROM software_installers si
+			JOIN script_contents sc ON sc.id IN (
+				si.install_script_content_id,
+				si.uninstall_script_content_id,
+				si.post_install_script_content_id)
+			LEFT JOIN software_titles st ON st.id = si.title_id
+			LEFT JOIN teams t ON t.id = si.team_id;`,
+		); err != nil {
+			return ctxerr.Wrap(ctx, err, "get software installer script contents")
+		}
+		for _, c := range softwareInstallerScriptContents {
+			if fleet.ContainsVar(c.Contents, fleet.ServerSecretPrefix+secretName) {
+				return ctxerr.Wrap(ctx, &fleet.SecretUsedError{
+					SecretName: secretName,
+					Entity: fleet.EntityUsingSecret{
+						Type:     c.Type,
+						Name:     c.Name,
+						TeamName: c.TeamName,
+					},
+				}, "found secret in use")
+			}
+		}
+
+		// 6. Check if the secret variable is used in a host name template, on a
 		// team or on "No team" (the global app config). The template is stored as
 		// the unexpanded $FLEET_SECRET_* placeholder in the config JSON.
 		var nameTemplateContents []entity
@@ -408,13 +443,20 @@ func (ds *Datastore) expandEmbeddedSecrets(ctx context.Context, document string)
 		return "", nil, fleet.MissingSecretsError{MissingSecrets: missingSecrets}
 	}
 
-	expanded := expandDocumentVars(document, func(s string) (string, bool) {
+	expanded, substituted := expandDocumentVars(document, func(s string) (string, bool) {
 		if !strings.HasPrefix(s, fleet.ServerSecretPrefix) {
 			return "", false
 		}
 		val, ok := secretMap[strings.TrimPrefix(s, fleet.ServerSecretPrefix)]
 		return val, ok
 	})
+
+	// Callers validate the expanded document, and their errors can quote it. Both
+	// forms are recorded: parsers quote the unescaped value, others the bytes as written.
+	for _, secret := range secrets {
+		redact.Record(ctx, secret.Value)
+	}
+	redact.Record(ctx, substituted...)
 
 	return expanded, secrets, nil
 }
@@ -426,13 +468,15 @@ func (ds *Datastore) expandEmbeddedSecrets(ctx context.Context, document string)
 // variable was handled; unhandled variables are left in place. Shared by
 // ExpandEmbeddedSecrets ($FLEET_SECRET_) and ExpandCustomHostVitals
 // ($FLEET_HOST_VITAL_) so the format escaping has a single implementation.
-func expandDocumentVars(document string, resolve func(name string) (string, bool)) string {
+// It also returns the escaped values it substituted.
+func expandDocumentVars(document string, resolve func(name string) (string, bool)) (string, []string) {
 	// XML detection is aggressive because Windows profiles do not begin with <?xml.
 	trimmed := strings.TrimSpace(document)
 	documentIsXML := strings.HasPrefix(trimmed, "<")
 	documentIsJSON := strings.HasPrefix(trimmed, "{")
 
-	return fleet.MaybeExpand(document, func(s string, _, _ int) (string, bool) {
+	var substituted []string
+	expanded := fleet.MaybeExpand(document, func(s string, _, _ int) (string, bool) {
 		val, ok := resolve(s)
 		if !ok {
 			return "", false
@@ -447,8 +491,10 @@ func expandDocumentVars(document string, resolve func(name string) (string, bool
 			}
 			val = b.String()
 		}
+		substituted = append(substituted, val)
 		return val, true
 	})
+	return expanded, substituted
 }
 
 // jsonEscapeString returns the JSON-escaped interior of a string value
@@ -569,9 +615,18 @@ func (ds *Datastore) ExpandHostSecrets(ctx context.Context, document string, enr
 			}
 			secretValues[secretType] = token
 		case fleet.HostSecretSCEPChallenge:
-			challenge, err := ds.findOrCreateAppleSCEPRenewalChallenge(ctx, enrollmentID)
+			challenge, err := ds.findOrCreateAppleEnrollmentSCEPChallenge(ctx, enrollmentID, fleet.AppleMDMCertPurposeSCEPRenewal,
+				fleet.AppleSCEPRenewalChallengeTTL, fleet.GenerateRandom32ByteEntropyURLSafeToken)
 			if err != nil {
 				return "", ctxerr.Wrapf(ctx, err, "getting scep renewal challenge for enrollment %s", enrollmentID)
+			}
+			secretValues[secretType] = challenge
+		case fleet.HostSecretConditionalAccessSCEPChallenge:
+			// The device channel ID is the UDID, which the Okta profile's SAN carries as %HardwareUUID%.
+			challenge, err := ds.findOrCreateAppleEnrollmentSCEPChallenge(ctx, enrollmentID, fleet.ConditionalAccessSCEPChallengePurpose,
+				fleet.ConditionalAccessSCEPChallengeTTL, newConditionalAccessSCEPChallengeToken)
+			if err != nil {
+				return "", ctxerr.Wrapf(ctx, err, "getting conditional access scep challenge for enrollment %s", enrollmentID)
 			}
 			secretValues[secretType] = challenge
 		case fleet.HostSecretFileVaultKey:
@@ -627,7 +682,7 @@ func (ds *Datastore) ExpandHostSecrets(ctx context.Context, document string, enr
 // mintPSSODeviceRegistrationToken mints a Fleet-signed Platform SSO device
 // registration token bound to hostUUID, using the PSSO signing key asset. The
 // token is not stored: it is minted fresh for the requesting host each time the
-// profile is delivered, so it never lands in the database or on /mdm/commands.
+// profile is delivered, so it never lands in the database or on /commands.
 func (ds *Datastore) mintPSSODeviceRegistrationToken(ctx context.Context, hostUUID string) (string, error) {
 	assets, err := ds.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{fleet.MDMAssetPSSOSigningKey}, nil)
 	if err != nil {

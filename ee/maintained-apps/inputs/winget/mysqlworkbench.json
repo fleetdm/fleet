@@ -3,9 +3,9 @@
   "slug": "mysqlworkbench/windows",
   "package_identifier": "Oracle.MySQLWorkbench",
   "unique_identifier": "MySQL Workbench",
-  "fuzzy_match_name": true,
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",
+  "use_display_version_when_listed": true,
   "default_categories": ["Developer tools"]
 }

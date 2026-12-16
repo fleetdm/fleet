@@ -228,8 +228,6 @@ func (svc *Service) GetFleetDesktopSummary(ctx context.Context) (fleet.DesktopSu
 
 	// organization information
 	sum.Config.OrgInfo.OrgName = appCfg.OrgInfo.OrgName
-	sum.Config.OrgInfo.OrgLogoURL = appCfg.OrgInfo.OrgLogoURL
-	sum.Config.OrgInfo.OrgLogoURLLightBackground = appCfg.OrgInfo.OrgLogoURLLightBackground
 	sum.Config.OrgInfo.OrgLogoURLDarkMode = appCfg.OrgInfo.OrgLogoURLDarkMode
 	sum.Config.OrgInfo.OrgLogoURLLightMode = appCfg.OrgInfo.OrgLogoURLLightMode
 	sum.Config.OrgInfo.ContactURL = appCfg.OrgInfo.ContactURL
@@ -329,7 +327,11 @@ func (svc *Service) validateReadyForLinuxEscrow(ctx context.Context, host *fleet
 		return err
 	}
 
-	if orbitInfo == nil || !fleet.IsAtLeastVersion(orbitInfo.Version, fleet.MinOrbitLUKSVersion) {
+	minOrbitVersion := fleet.MinOrbitLUKSVersion
+	if host.Platform == "omarchy" {
+		minOrbitVersion = fleet.MinOrbitOmarchyLUKSVersion
+	}
+	if orbitInfo == nil || !fleet.IsAtLeastVersion(orbitInfo.Version, minOrbitVersion) {
 		return &fleet.BadRequestError{Message: "Your version of fleetd does not support creating disk encryption keys on Linux. Please upgrade fleetd, then click Refetch, then try again."}
 	}
 
@@ -376,7 +378,20 @@ func (svc *Service) GetDeviceSetupExperienceStatus(ctx context.Context) (*fleet.
 		return nil, ctxerr.New(ctx, "internal error: missing host from request context")
 	}
 
-	return svc.getHostSetupExperienceStatus(ctx, host)
+	status, err := svc.getHostSetupExperienceStatus(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if fleet.IsWindowsPlatform(host.Platform) {
+		zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+		if zt != nil {
+			status.ZeroTouchStatus = zt.Status
+		}
+	}
+	return status, nil
 }
 
 func (svc *Service) getHostSetupExperienceStatus(ctx context.Context, host *fleet.Host) (*fleet.DeviceSetupExperienceStatusPayload, error) {
@@ -392,7 +407,7 @@ func (svc *Service) getHostSetupExperienceStatus(ctx context.Context, host *flee
 	}
 
 	// Add activities for canceled installs + setup experience run
-	err = svc.recordCanceledSetupExperienceSoftwareActivities(ctx, host.ID, hostUUID, host.DisplayName(), host.TeamID, results)
+	err = svc.recordCanceledSetupExperienceSoftwareActivities(ctx, host.ID, hostUUID, host.DisplayName(), host.Platform, host.TeamID, results)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "recording cancelled setup experience installs")
 	}

@@ -32,6 +32,7 @@ func enrollWindowsHostInMDMForTest(t *testing.T, ds fleet.Datastore, host *fleet
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               host.UUID,
+		LinkedHostID:           &host.ID,
 	}
 	require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, dev))
 	require.NoError(t, ds.SetOrUpdateMDMData(ctx, host.ID, false, true,
@@ -153,6 +154,10 @@ func TestReconcileWindowsProfilesForEnrollingHost(t *testing.T) {
 	cmds, err := ds.MDMWindowsGetPendingCommands(ctx, dev.ID)
 	require.NoError(t, err)
 	require.Len(t, cmds, 1, "the install command must be queued for the host's enrollment")
+
+	summary, err := ds.GetMDMWindowsProfilesSummary(ctx, &team.ID)
+	require.NoError(t, err)
+	assert.Equal(t, uint(1), summary.Pending, "the profile status summary must include the host right after the per-host reconcile")
 
 	// Idempotent: a second run queues nothing new, neither rows nor commands.
 	require.NoError(t, ReconcileWindowsProfilesForEnrollingHost(ctx, ds, logger, host.UUID))

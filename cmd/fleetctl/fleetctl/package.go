@@ -34,6 +34,7 @@ func packageCommand() *cli.Command {
 		Usage:       "Create a fleetd agent",
 		Description: "An easy way to create fully boot-strapped installer packages for Windows, macOS, or Linux",
 		Flags: []cli.Flag{
+			configFlag(),
 			&cli.StringFlag{
 				Name:     "type",
 				Usage:    "Type of package to build",
@@ -134,6 +135,11 @@ func packageCommand() *cli.Command {
 				Name:        "bypass-end-user-auth",
 				Usage:       "Skip the end-user authentication prompt during fleetd enrollment (applies to Linux and Windows hosts; macOS only handles end-user auth during MDM enrollment)",
 				Destination: &opt.BypassEndUserAuth,
+			},
+			&cli.BoolFlag{
+				Name:        "zero-touch",
+				Usage:       "Bundles components for Windows zero-touch",
+				Destination: &opt.WindowsZeroTouch,
 			},
 			&cli.StringFlag{
 				Name:        "update-url",
@@ -268,7 +274,7 @@ func packageCommand() *cli.Command {
 			},
 			&cli.StringFlag{
 				Name:        "outfile",
-				Usage:       "Output file for the generated package",
+				Usage:       "Output file for the generated package (default: named after the platform, architecture and, if fleetctl is logged in to --fleet-url, the fleet)",
 				Value:       "",
 				Destination: &opt.CustomOutfile,
 			},
@@ -340,6 +346,10 @@ func packageCommand() *cli.Command {
 				if opt.CPUQuota == 0 {
 					return errors.New("--cpu-quota must be greater than 0")
 				}
+			}
+
+			if opt.WindowsZeroTouch && c.String("type") != "msi" {
+				return errors.New("--zero-touch is only supported for msi packages")
 			}
 
 			if runtime.GOOS == "windows" && c.String("type") != "msi" {
@@ -472,6 +482,12 @@ func packageCommand() *cli.Command {
 			}
 
 			fmt.Println("Generating your fleetd agent...")
+			// opt is package-level, so reset what no flag sets.
+			opt.FleetName, opt.FleetID, opt.OtherFleets = "", 0, nil
+			if opt.CustomOutfile == "" {
+				f := fleetForPackage(c.String("config"), opt.FleetURL, opt.EnrollSecret, c.App.ErrWriter)
+				opt.FleetName, opt.FleetID, opt.OtherFleets = f.Name, f.ID, f.Others
+			}
 			path, err := buildFunc(opt)
 			if err != nil {
 				return err

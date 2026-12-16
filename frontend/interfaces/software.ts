@@ -5,6 +5,7 @@ import { IconNames } from "components/icons";
 
 import { ICommandResult } from "./command";
 import { ILabelSoftwareTitle } from "./label";
+import { IVppTokenSummary } from "./mdm";
 import { HOST_APPLE_PLATFORMS, isLinuxLike, Platform } from "./platform";
 import vulnerabilityInterface from "./vulnerability";
 
@@ -16,15 +17,6 @@ export default PropTypes.shape({
   id: PropTypes.number,
   vulnerabilities: PropTypes.arrayOf(vulnerabilityInterface),
 });
-
-export interface ISoftwareResponse {
-  counts_updated_at: string;
-  software: ISoftware[];
-}
-
-export interface ISoftwareCountResponse {
-  count: number;
-}
 
 export interface IGetSoftwareByIdResponse {
   software: ISoftware;
@@ -51,6 +43,8 @@ export interface ISoftware {
   vendor?: string;
   release?: string;
   icon_url: string | null; // Only available on team view if an admin uploaded an icon to a team's software
+  /** Fleet marked this software as an AI tool (Premium; always false on Free). */
+  ai_tool?: boolean;
 }
 
 export type IVulnerabilitySoftware = Omit<
@@ -74,6 +68,7 @@ export interface ISoftwarePatchPolicy {
   patch_when_closed: boolean;
   continuous_automations_enabled: boolean;
   notify_before_patching?: boolean;
+  patch_deadline?: boolean;
 }
 
 export type SoftwareInstallPolicyType = "dynamic" | "patch";
@@ -129,12 +124,12 @@ export interface IFleetMaintainedVersion {
 }
 
 export interface ISoftwarePackage {
-  /** Per-installer id — distinct from `title_id`. Used by per-package edit
-   * and delete endpoints so the request targets one specific package on a
-   * title that may have several. */
-  installer_id: number;
+  /** Per-package id, distinct from `title_id`. Used by per-package edit and
+   * delete endpoints so the request targets one specific package on a title
+   * that may have several. */
+  id: number;
   name: string;
-  /** Not included in SoftwareTitle software.software_package response, hoisted up one level
+  /** Not included in SoftwareTitle software.packages response, hoisted up one level
    * Custom name set per team by admin
    */
   display_name?: string;
@@ -164,11 +159,16 @@ export interface ISoftwarePackage {
    * ("^149") = major-version pin. */
   pinned_version?: string | null;
   hash_sha256?: string | null;
-  /** XML plist string for iOS/iPadOS in-house .ipa managed app configuration. */
+  /** XML plist string for an in-house .ipa managed app configuration. */
   configuration?: string;
+  /** The platform the package installs on. An .ipa is "ios", "ipados" or "tvos". */
+  platform?: string;
 }
 
 export interface IAppStoreApp {
+  /** Id of the App Store app version this shape was adapted from. Targets the
+   * per-version PATCH and DELETE URLs. */
+  id: number;
   name: string;
   /** Not included in SoftwareTitle software.app_store_app response, hoisted up one level
    * Custom name set per team by admin
@@ -179,7 +179,7 @@ export interface IAppStoreApp {
   created_at: string;
   icon_url: string;
   self_service: boolean;
-  platform: typeof HOST_APPLE_PLATFORMS[number] | "android";
+  platform: typeof HOST_APPLE_PLATFORMS[number] | "android" | "windows";
   status: ISoftwareAppStoreAppStatus;
   install_during_setup?: boolean;
   automatic_install_policies?: ISoftwareInstallPolicy[] | null;
@@ -197,6 +197,14 @@ export interface IAppStoreApp {
   /** iOS/iPadOS: XML plist string. Android: parsed JSON object (BE sends
    * json.RawMessage which Axios auto-parses). */
   configuration?: string | Record<string, unknown>;
+  /** The token the app was added from on this fleet. Null for Google Play
+   * apps and when the title isn't fetched for a fleet. */
+  vpp_token?: IVppTokenSummary | null;
+  /** Microsoft Store apps only. Null on other platforms. */
+  install_script?: string | null;
+  uninstall_script?: string | null;
+  pre_install_query?: string | null;
+  post_install_script?: string | null;
 }
 
 /** One App Store app version on a software title. iOS/iPadOS/Android titles
@@ -213,11 +221,12 @@ export interface IAppStoreAppVersion {
   /** Admin-provided version name, unique per title per fleet. */
   name: string;
   app_store_id: string;
-  platform: typeof HOST_APPLE_PLATFORMS[number] | "android";
+  platform: typeof HOST_APPLE_PLATFORMS[number] | "android" | "windows";
   /** Latest Store version. All versions on a title share this value. */
   version: string;
   status: ISoftwareAppStoreAppStatus;
   self_service: boolean;
+  install_during_setup?: boolean;
   automatic_install_policies?: ISoftwareInstallPolicy[] | null;
   labels_include_any: ILabelSoftwareTitle[] | null;
   labels_include_all: ILabelSoftwareTitle[] | null;
@@ -232,10 +241,18 @@ export interface IAppStoreAppVersion {
   /** iOS/iPadOS: XML plist string. Android: parsed JSON object (BE sends
    * json.RawMessage which Axios auto-parses). */
   configuration?: string | Record<string, unknown>;
+  /** The token the app was added from on this fleet. Null for Google Play
+   * apps and when the title isn't fetched for a fleet. */
+  vpp_token?: IVppTokenSummary | null;
+  /** Microsoft Store apps only. Null on other platforms. */
+  install_script?: string | null;
+  uninstall_script?: string | null;
+  pre_install_query?: string | null;
+  post_install_script?: string | null;
 }
 
 /**
- * package: includes FMA, custom packages, and are defined under software_package
+ * package: includes FMA, custom packages, and are defined under packages
  * app-store: includes VPP, Google Play Store apps and are defined under app_store_app
  */
 export type InstallerType = "package" | "app-store";
@@ -258,12 +275,9 @@ export interface ISoftwareTitle {
   extension_for?: SoftwareExtensionFor;
   hosts_count: number;
   versions: ISoftwareTitleVersion[] | null;
-  /** First-added; mirrors packages[0]. Retained for back-compat. */
-  software_package: ISoftwarePackage | null;
-  /** All custom packages on this title (trimmed shape on list responses).
-   * `null` when the title has no custom packages. */
+  /** All custom packages on this title, including in-house apps (trimmed
+   * shape on list responses). `null` when the title has no custom packages. */
   packages: ISoftwarePackage[] | null;
-  app_store_app: IAppStoreApp | null;
   /** All App Store app versions on this title, in `created_at` order.
    * `null` when the title has no App Store app. See
    * [[ISoftwareTitleDetails.app_store_apps]]. */
@@ -271,8 +285,8 @@ export interface ISoftwareTitle {
   auto_update_enabled?: boolean;
   auto_update_window_start?: string;
   auto_update_window_end?: string;
-  /** @deprecated Use extension_for instead */
-  browser?: string;
+  /** Fleet marked this software as an AI tool (Premium; always false on Free). */
+  ai_tool?: boolean;
 }
 
 export interface ISoftwareTitleDetails {
@@ -282,19 +296,14 @@ export interface ISoftwareTitleDetails {
   /** Custom name set per team by admin */
   display_name?: string;
   icon_url: string | null;
-  /** First-added; mirrors packages[0]. Retained for back-compat. */
-  software_package: ISoftwarePackage | null;
-  /** All custom packages on this title, in first-added order (smallest
-   * `installer_id` first). `null` when the title has no custom packages.
-   * When present, treat as the source of truth; `software_package` is a
-   * convenience alias to `packages[0]`. */
+  /** All custom packages on this title, including in-house apps, in
+   * first-added order (smallest `id` first). `null` when the title
+   * has no custom packages. */
   packages: ISoftwarePackage[] | null;
-  app_store_app: IAppStoreApp | null;
   /** All App Store app versions on this title, in `created_at` order
    * (first-added precedence). `null` when the title has no App Store app.
    * iOS/iPadOS/Android titles may have up to 10 versions; macOS VPP has at
-   * most one entry. When present, treat as the source of truth;
-   * `app_store_app` is a convenience alias to `app_store_apps[0]`. */
+   * most one entry. */
   app_store_apps: IAppStoreAppVersion[] | null;
   source: SoftwareSource;
   extension_for?: SoftwareExtensionFor;
@@ -306,8 +315,8 @@ export interface ISoftwareTitleDetails {
   auto_update_enabled?: boolean;
   auto_update_window_start?: string;
   auto_update_window_end?: string;
-  /** @deprecated Use extension_for instead */
-  browser?: string;
+  /** Fleet marked this software as an AI tool (Premium; always false on Free). */
+  ai_tool?: boolean;
 }
 
 export interface ISoftwareVulnerability {
@@ -339,8 +348,8 @@ export interface ISoftwareVersion {
   generated_cpe: string;
   vulnerabilities: ISoftwareVulnerability[] | null;
   hosts_count?: number;
-  /** @deprecated Use extension_for instead */
-  browser?: string;
+  /** Fleet marked this software as an AI tool (Premium; always false on Free). */
+  ai_tool?: boolean;
 }
 
 export type SoftwareTypePlatform =
@@ -350,6 +359,7 @@ export type SoftwareTypePlatform =
   | "chrome"
   | "ios"
   | "ipados"
+  | "tvos"
   | "android";
 
 const DESKTOP = ["darwin", "windows", "linux"] as const;
@@ -362,250 +372,271 @@ export const MACOS_APP_SOFTWARE_TYPE = "macos_app";
 const SOFTWARE_TYPE_VARIANTS = [
   {
     key: "adobe_plugin",
-    displayName: "Adobe plugin",
+    displayName: "Plugin (Adobe)",
     source: "adobe_plugins",
     platforms: ["darwin", "windows"],
   },
   {
+    key: "ai_cli_tool",
+    displayName: "AI CLI tool",
+    source: "ai_clis",
+    platforms: DESKTOP,
+    premiumOnly: true,
+  },
+  {
+    key: "ai_skill",
+    displayName: "AI skill",
+    source: "ai_skills",
+    platforms: DESKTOP,
+    premiumOnly: true,
+  },
+  {
     key: "android_app",
-    displayName: "Android app",
+    displayName: "App (Android)",
     source: "android_apps",
     platforms: ["android"],
   },
   {
     key: "brave_extension",
-    displayName: "Brave extension",
+    displayName: "Browser extension (Brave)",
     source: "chrome_extensions",
     extensionFor: "brave",
     platforms: DESKTOP,
   },
   {
     key: "chocolatey_package",
-    displayName: "Chocolatey package",
+    displayName: "Package (Chocolatey)",
     source: "chocolatey_packages",
     platforms: ["windows"],
   },
   {
     key: "chrome_extension",
-    displayName: "Chrome extension",
+    displayName: "Browser extension (Chrome)",
     source: "chrome_extensions",
     extensionFor: "chrome",
     platforms: [...DESKTOP, "chrome"],
   },
   {
     key: "chromium_extension",
-    displayName: "Chromium extension",
+    displayName: "Browser extension (Chromium)",
     source: "chrome_extensions",
     extensionFor: "chromium",
     platforms: DESKTOP,
   },
   {
     key: "clion_extension",
-    displayName: "CLion extension",
+    displayName: "IDE extension (CLion)",
     source: "jetbrains_plugins",
     extensionFor: "clion",
     platforms: DESKTOP,
   },
   {
     key: "cursor_extension",
-    displayName: "Cursor extension",
+    displayName: "IDE extension (Cursor)",
     source: "vscode_extensions",
     extensionFor: "cursor",
     platforms: DESKTOP,
   },
   {
     key: "datagrip_extension",
-    displayName: "DataGrip extension",
+    displayName: "IDE extension (DataGrip)",
     source: "jetbrains_plugins",
     extensionFor: "datagrip",
     platforms: DESKTOP,
   },
   {
     key: "deb_package",
-    displayName: "deb package",
+    displayName: "Package (deb)",
     source: "deb_packages",
     platforms: ["linux"],
   },
   {
     key: "edge_beta_extension",
-    displayName: "Edge Beta extension",
+    displayName: "Browser extension (Edge Beta)",
     source: "chrome_extensions",
     extensionFor: "edge_beta",
     platforms: DESKTOP,
   },
   {
     key: "edge_extension",
-    displayName: "Edge extension",
+    displayName: "Browser extension (Edge)",
     source: "chrome_extensions",
     extensionFor: "edge",
     platforms: DESKTOP,
   },
   {
     key: "firefox_extension",
-    displayName: "Firefox extension",
+    displayName: "Browser extension (Firefox)",
     source: "firefox_addons",
     extensionFor: "firefox",
     platforms: DESKTOP,
   },
   {
     key: "go_binary",
-    displayName: "Go binary",
+    displayName: "Binary (Go)",
     source: "go_binaries",
     platforms: DESKTOP,
   },
   {
     key: "goland_extension",
-    displayName: "GoLand extension",
+    displayName: "IDE extension (GoLand)",
     source: "jetbrains_plugins",
     extensionFor: "goland",
     platforms: DESKTOP,
   },
   {
     key: "homebrew_package",
-    displayName: "Homebrew package",
+    displayName: "Package (Homebrew)",
     source: "homebrew_packages",
     platforms: ["darwin"],
   },
   {
     key: "intellij_idea_community_edition_extension",
-    displayName: "IntelliJ IDEA Community Edition extension",
+    displayName: "IDE extension (IntelliJ IDEA Community Edition)",
     source: "jetbrains_plugins",
     extensionFor: "intellij_idea_community_edition",
     platforms: DESKTOP,
   },
   {
     key: "intellij_idea_extension",
-    displayName: "IntelliJ IDEA extension",
+    displayName: "IDE extension (IntelliJ IDEA)",
     source: "jetbrains_plugins",
     extensionFor: "intellij_idea",
     platforms: DESKTOP,
   },
   {
     key: "internet_explorer_extension",
-    displayName: "Internet Explorer extension",
+    displayName: "Browser extension (Internet Explorer)",
     source: "ie_extensions",
     platforms: ["windows"],
   },
   {
     key: "ios_app",
-    displayName: "iOS app",
+    displayName: "App (iOS)",
     source: "ios_apps",
     platforms: ["ios"],
   },
   {
     key: "ipados_app",
-    displayName: "iPadOS app",
+    displayName: "App (iPadOS)",
     source: "ipados_apps",
     platforms: ["ipados"],
   },
   {
     key: MACOS_APP_SOFTWARE_TYPE,
-    displayName: "macOS app",
+    displayName: "App (macOS)",
     source: "apps",
     platforms: ["darwin"],
   },
   {
     key: "macos_package_pkg",
-    displayName: "macOS package (.pkg)",
+    displayName: "Package (.pkg)",
     source: "pkg_packages",
     platforms: ["darwin"],
     installerOnly: true,
   },
   {
+    key: "mcp_server",
+    displayName: "MCP server",
+    source: "mcp_servers",
+    platforms: DESKTOP,
+    premiumOnly: true,
+  },
+  {
     key: "nix_package",
-    displayName: "Nix package",
+    displayName: "Package (Nix)",
     source: "nix_packages",
     platforms: ["linux"],
   },
   {
     key: "npm_package",
-    displayName: "npm package",
+    displayName: "Package (npm)",
     source: "npm_packages",
     platforms: ["darwin", "linux"],
   },
   {
     key: "opera_extension",
-    displayName: "Opera extension",
+    displayName: "Browser extension (Opera)",
     source: "chrome_extensions",
     extensionFor: "opera",
     platforms: DESKTOP,
   },
   {
     key: "pacman_package",
-    displayName: "pacman package",
+    displayName: "Package (pacman)",
     source: "pacman_packages",
     platforms: ["linux"],
   },
   {
     key: "phpstorm_extension",
-    displayName: "PhpStorm extension",
+    displayName: "IDE extension (PhpStorm)",
     source: "jetbrains_plugins",
     extensionFor: "phpstorm",
     platforms: DESKTOP,
   },
   {
     key: "portage_package",
-    displayName: "Portage package",
+    displayName: "Package (Portage)",
     source: "portage_packages",
     platforms: ["linux"],
   },
   {
     key: "pycharm_extension",
-    displayName: "PyCharm extension",
+    displayName: "IDE extension (PyCharm)",
     source: "jetbrains_plugins",
     extensionFor: "pycharm",
     platforms: DESKTOP,
   },
   {
     key: "pycharm_community_edition_extension",
-    displayName: "PyCharm Community Edition extension",
+    displayName: "IDE extension (PyCharm Community Edition)",
     source: "jetbrains_plugins",
     extensionFor: "pycharm_community_edition",
     platforms: DESKTOP,
   },
   {
     key: "python_package",
-    displayName: "Python package",
+    displayName: "Package (Python)",
     source: "python_packages",
     platforms: DESKTOP,
   },
   {
     key: "resharper_extension",
-    displayName: "ReSharper extension",
+    displayName: "IDE extension (ReSharper)",
     source: "jetbrains_plugins",
     extensionFor: "resharper",
     platforms: DESKTOP,
   },
   {
     key: "rider_extension",
-    displayName: "Rider extension",
+    displayName: "IDE extension (Rider)",
     source: "jetbrains_plugins",
     extensionFor: "rider",
     platforms: DESKTOP,
   },
   {
     key: "rpm_package",
-    displayName: "RPM package",
+    displayName: "Package (RPM)",
     source: "rpm_packages",
     platforms: ["linux"],
   },
   {
     key: "rubymine_extension",
-    displayName: "RubyMine extension",
+    displayName: "IDE extension (RubyMine)",
     source: "jetbrains_plugins",
     extensionFor: "rubymine",
     platforms: DESKTOP,
   },
   {
     key: "rustrover_extension",
-    displayName: "RustRover extension",
+    displayName: "IDE extension (RustRover)",
     source: "jetbrains_plugins",
     extensionFor: "rust_rov",
     platforms: DESKTOP,
   },
   {
     key: "safari_extension",
-    displayName: "Safari extension",
+    displayName: "Browser extension (Safari)",
     source: "safari_extensions",
     platforms: ["darwin"],
   },
@@ -632,69 +663,75 @@ const SOFTWARE_TYPE_VARIANTS = [
   },
   {
     key: "tarball_tar_gz",
-    displayName: "Tarball (.tar.gz)",
+    displayName: "Package (.tar.gz)",
     source: "tgz_packages",
     platforms: ["linux"],
     installerOnly: true,
   },
   {
     key: "trae_extension",
-    displayName: "Trae extension",
+    displayName: "IDE extension (Trae)",
     source: "vscode_extensions",
     extensionFor: "trae",
     platforms: DESKTOP,
   },
   {
+    key: "tvos_app",
+    displayName: "App (tvOS)",
+    source: "tvos_apps",
+    platforms: ["tvos"],
+  },
+  {
     key: "vs_code_extension",
-    displayName: "VS Code extension",
+    displayName: "IDE extension (VS Code)",
     source: "vscode_extensions",
     extensionFor: "vscode",
     platforms: DESKTOP,
   },
   {
     key: "vs_code_insiders_extension",
-    displayName: "VS Code Insiders extension",
+    displayName: "IDE extension (VS Code Insiders)",
     source: "vscode_extensions",
     extensionFor: "vscode_insiders",
     platforms: DESKTOP,
   },
   {
     key: "vscodium_extension",
-    displayName: "VSCodium extension",
+    displayName: "IDE extension (VSCodium)",
     source: "vscode_extensions",
     extensionFor: "vscodium",
     platforms: DESKTOP,
   },
   {
     key: "vscodium_insiders_extension",
-    displayName: "VSCodium Insiders extension",
+    displayName: "IDE extension (VSCodium Insiders)",
     source: "vscode_extensions",
     extensionFor: "vscodium_insiders",
     platforms: DESKTOP,
   },
   {
     key: "webstorm_extension",
-    displayName: "WebStorm extension",
+    displayName: "IDE extension (WebStorm)",
     source: "jetbrains_plugins",
     extensionFor: "webstorm",
     platforms: DESKTOP,
   },
   {
     key: "windows_app",
-    displayName: "Windows app",
+    displayName: "App (Windows)",
     source: "programs",
     platforms: ["windows"],
   },
   {
     key: "windsurf_extension",
-    displayName: "Windsurf extension",
+    displayName: "IDE extension (Windsurf)",
     source: "vscode_extensions",
     extensionFor: "windsurf",
     platforms: DESKTOP,
   },
   {
     key: "yandex_extension",
-    displayName: "Yandex extension",
+    displayName: "Browser extension (Yandex)",
     source: "chrome_extensions",
     extensionFor: "yandex",
     platforms: DESKTOP,
@@ -703,9 +740,9 @@ const SOFTWARE_TYPE_VARIANTS = [
 
 // Sources Fleet no longer collects; their labels are kept for historical rows.
 const LEGACY_SOURCE_TYPES = {
-  apt_sources: "APT package",
-  yum_sources: "YUM package",
-  atom_packages: "Atom package",
+  apt_sources: "Package (APT)",
+  yum_sources: "Package (YUM)",
+  atom_packages: "Package (Atom)",
 } as const;
 
 export type SoftwareSource =
@@ -728,6 +765,8 @@ export interface ISoftwareType {
   platforms: readonly SoftwareTypePlatform[];
   /** Installer-only sources never appear in a host's inventory. */
   installerOnly?: boolean;
+  /** Hidden on Fleet Free, where the API rejects the source. */
+  premiumOnly?: boolean;
 }
 
 const compareDisplayNames = (a: ISoftwareType, b: ISoftwareType) =>
@@ -770,6 +809,7 @@ const getSoftwareTypePlatform = (
     case "chrome":
     case "ios":
     case "ipados":
+    case "tvos":
     case "android":
       return platform;
     default:
@@ -777,15 +817,21 @@ const getSoftwareTypePlatform = (
   }
 };
 
+/** Software types available on the license tier, sorted by display name. */
+export const getSoftwareTypes = (opts?: {
+  premium?: boolean;
+}): ISoftwareType[] =>
+  SOFTWARE_TYPES.filter((t) => opts?.premium || !t.premiumOnly);
+
 /** Software types that apply to a host platform, sorted by display name.
  * Host pages hide installer-only types because hosts never report them. */
 export const getSoftwareTypesForPlatform = (
   platform: string,
-  opts?: { hostPage?: boolean }
+  opts?: { hostPage?: boolean; premium?: boolean }
 ): ISoftwareType[] => {
   const typePlatform = getSoftwareTypePlatform(platform);
   if (!typePlatform) return [];
-  return SOFTWARE_TYPES.filter(
+  return getSoftwareTypes(opts).filter(
     (t) =>
       t.platforms.includes(typePlatform) && !(opts?.hostPage && t.installerOnly)
   );
@@ -838,6 +884,7 @@ export const INSTALLABLE_SOURCE_PLATFORM_CONVERSION = {
   apps: "darwin",
   ios_apps: "ios",
   ipados_apps: "ipados",
+  tvos_apps: "tvos",
   android_apps: "android", // 4.76 Currently hidden upstream as not installable
   chrome_extensions: null,
   firefox_addons: null,
@@ -854,6 +901,9 @@ export const INSTALLABLE_SOURCE_PLATFORM_CONVERSION = {
   jetbrains_plugins: null,
   go_binaries: null,
   adobe_plugins: null,
+  ai_clis: null,
+  ai_skills: null,
+  mcp_servers: null,
 } as const;
 
 /** Look up an installable source's platform, normalizing the mapping's
@@ -874,7 +924,7 @@ export const SCRIPT_PACKAGE_SOURCES = [
 
 /** Mirrors `fleet.MaxPackagesPerTitle` in `server/fleet/software_installer.go`.
  * The backend rejects the upload past this cap with the `SoftwarePackageLimitMessage`
- * conflict error — the UI uses this constant to disable "+ Add package" and
+ * conflict error — the UI uses this constant to disable "+ Add version" and
  * surface a matching tooltip before the user hits the API. Keep in sync if
  * the backend limit changes. */
 export const MAX_PACKAGES_PER_TITLE = 10;
@@ -893,6 +943,25 @@ export const NO_VERSION_OR_HOST_DATA_SOURCES = [
   "tgz_packages",
   ...SCRIPT_PACKAGE_SOURCES,
 ];
+
+/** Sources that never report a version, with the reason shown on the "---" cell. */
+export const NO_VERSION_TOOLTIP_BY_SOURCE: Partial<
+  Record<SoftwareSource, string>
+> = {
+  mcp_servers:
+    "Fleet doesn't detect MCP server versions yet. Most MCP servers run with npx or uvx, which pick the version at launch unless it's pinned.",
+  ai_skills: "AI skills are markdown files, so they don't have versions.",
+};
+
+/** Sources Fleet never scans for vulnerabilities, with the reason shown on the "---" cell. */
+export const NO_VULNERABILITIES_TOOLTIP_BY_SOURCE: Partial<
+  Record<SoftwareSource, string>
+> = {
+  mcp_servers:
+    "Currently, Fleet doesn't detect vulnerabilities for MCP servers.",
+  ai_skills:
+    "AI skills are markdown files, so they don't have vulnerabilities.",
+};
 
 export type InstallableSoftwareSource = keyof typeof INSTALLABLE_SOURCE_PLATFORM_CONVERSION;
 
@@ -924,7 +993,9 @@ export const formatSoftwareType = ({
   );
   if (match) return match.displayName;
   if (extensionFallback) {
-    return extension_for ? `${extension_for} extension` : extensionFallback;
+    return extension_for
+      ? `${extensionFallback} (${extension_for})`
+      : extensionFallback;
   }
   return (
     LEGACY_SOURCE_TYPES[source as keyof typeof LEGACY_SOURCE_TYPES] ?? "Unknown"
@@ -1084,8 +1155,13 @@ export interface ISoftwareLastInstall {
   installed_at: string;
 }
 
+/** VPP/Apple App Store installs carry `command_uuid` (MDM command). Microsoft
+ * Store installs carry `install_uuid` (fleetd script run) and leave command_uuid
+ * empty. BE serializes both on `HostSoftwareInstall` with `omitempty`, so FE
+ * must read whichever is set rather than assume one. */
 export interface IAppLastInstall {
-  command_uuid: string;
+  command_uuid?: string;
+  install_uuid?: string;
   installed_at: string;
 }
 
@@ -1134,6 +1210,9 @@ export interface IHostAppStoreApp {
   icon_url: string;
   version: string;
   last_install: IAppLastInstall | null;
+  /** Populated only for Microsoft Store apps, which uninstall via a fleetd
+   * script. VPP/Apple App Store apps leave this null. */
+  last_uninstall?: ISoftwareLastUninstall | null;
   categories?: SoftwareCategory[] | null;
   automatic_install_policies?: ISoftwareInstallPolicy[] | null;
   /** Id of the admin version this host received; null when none delivered. Backend emits as `version_id` on `SoftwarePackageOrApp`. */
@@ -1149,7 +1228,7 @@ export interface IHostSoftware {
   /** Custom name set per team by admin */
   display_name?: string; // e.g. "Mock Software"
   icon_url: string | null;
-  software_package: IHostSoftwarePackage | null;
+  package: IHostSoftwarePackage | null;
   app_store_app: IHostAppStoreApp | null;
   source: SoftwareSource;
   extension_for?: SoftwareExtensionFor;
@@ -1165,6 +1244,8 @@ export interface IHostSoftware {
   auto_update_enabled?: boolean;
   auto_update_window_start?: string;
   auto_update_window_end?: string;
+  /** Fleet marked this software as an AI tool (Premium; always false on Free). */
+  ai_tool?: boolean;
 }
 
 /**
@@ -1395,17 +1476,17 @@ export const INSTALL_STATUS_ICONS: Record<
   EnhancedSoftwareInstallUninstallStatus | "pending" | "failed",
   IconNames
 > = {
-  pending: "pending-outline",
-  pending_install: "pending-outline",
-  installed: "success-outline",
-  uninstalled: "success-outline",
-  failed: "error-outline",
-  failed_install: "error-outline",
-  pending_uninstall: "pending-outline",
-  failed_uninstall: "error-outline",
-  ran_script: "success-outline", // Script-only software
-  failed_script: "error-outline", // Script-only software
-  pending_script: "pending-outline", // Script-only software
+  pending: "pending",
+  pending_install: "pending",
+  installed: "success",
+  uninstalled: "success",
+  failed: "error",
+  failed_install: "error",
+  pending_uninstall: "pending",
+  failed_uninstall: "error",
+  ran_script: "success", // Script-only software
+  failed_script: "error", // Script-only software
+  pending_script: "pending", // Script-only software
 } as const;
 
 type IHostSoftwarePackageWithLastInstall = IHostSoftwarePackage & {
@@ -1415,9 +1496,9 @@ type IHostSoftwarePackageWithLastInstall = IHostSoftwarePackage & {
 export const hasHostSoftwarePackageLastInstall = (
   software: IHostSoftware
 ): software is IHostSoftware & {
-  software_package: IHostSoftwarePackageWithLastInstall;
+  package: IHostSoftwarePackageWithLastInstall;
 } => {
-  return !!software.software_package?.last_install;
+  return !!software.package?.last_install;
 };
 
 type IHostAppWithLastInstall = IHostAppStoreApp & {
@@ -1432,21 +1513,40 @@ export const hasHostSoftwareAppLastInstall = (
   return !!software.app_store_app?.last_install;
 };
 
-export const isIpadOrIphoneSoftwareSource = (source: string) =>
-  ["ios_apps", "ipados_apps"].includes(source);
+/**
+ * Software delivered to an Apple platform Fleet manages purely over MDM
+ * (iOS, iPadOS, tvOS). These apps install via MDM rather than a package, can't
+ * be uninstalled, and have no osquery-reported install path.
+ */
+export const isAppleMdmOnlySoftwareSource = (source: string) =>
+  ["ios_apps", "ipados_apps", "tvos_apps"].includes(source);
 
-export const isIpadOrIphoneSoftware = (platform: string) =>
-  ["ios", "ipados"].includes(platform);
+export const isAppleMdmOnlySoftware = (platform: string) =>
+  ["ios", "ipados", "tvos"].includes(platform);
 
 export const isAndroidSoftwareSource = (source: string) =>
   source === "android_apps";
+
+/** Microsoft Store apps share the generic "programs" source with uploaded
+ * .msi/.exe packages, so a title is a Microsoft Store app only when an
+ * `app_store_apps[]` row carries `platform: "windows"`. Pass the first row
+ * (or any row — all versions on one title share the platform). Callers that
+ * receive a union of `IAppStoreApp | ISoftwarePackage` (e.g. the installer-
+ * meta hook) should narrow with `"app_store_id" in softwareInstaller` first,
+ * since `ISoftwarePackage` has no `platform` field today but could gain one
+ * in the future; the helper itself only checks platform so callers that
+ * receive trimmed Library-list rows (which can omit `app_store_id`) still
+ * resolve correctly. */
+export const isMsStoreApp = (
+  candidate?: { platform?: string } | null
+): boolean => candidate?.platform === "windows";
 
 export interface IFleetMaintainedApp {
   id: number;
   name: string;
   version: string;
   platform: FleetMaintainedAppPlatform;
-  slug: string; // "<app-token>/<platform>", e.g. "figma/darwin"; the token uniquely identifies an app across its platform entries
+  slug: string; // "<app-token>/<platform>", e.g. "figma/darwin"
   software_title_id?: number; // null unless the team already has the software added (as a Fleet-maintained app, App Store (app), or custom package)
 }
 
@@ -1456,7 +1556,10 @@ export type FleetMaintainedAppPlatform = Extract<
 >;
 
 export interface ICombinedFMA {
+  /** Raw name, used to match the app's icon */
   name: string;
+  /** Name shown in the table, without a platform suffix like " for macOS" */
+  displayName: string;
   macos: Omit<IFleetMaintainedApp, "name"> | null;
   windows: Omit<IFleetMaintainedApp, "name"> | null;
 }

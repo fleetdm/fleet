@@ -9,10 +9,12 @@ import { notify } from "components/ToastNotification";
 import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import { ILabelSummary } from "interfaces/label";
-import { IAppStoreApp } from "interfaces/software";
+import { isIPadOrIPhone } from "interfaces/platform";
+import { IAppStoreAppVersion, isMsStoreApp } from "interfaces/software";
 import CategoriesEndUserExperienceModal from "pages/SoftwarePage/components/modals/CategoriesEndUserExperienceModal";
 import {
   buildLabelsForPayload,
+  routeConfigurationError,
   routeVersionNameError,
 } from "pages/SoftwarePage/helpers";
 import labelsAPI, { getCustomLabels } from "services/entities/labels";
@@ -20,8 +22,10 @@ import softwareAPI from "services/entities/software";
 import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
 
 import VersionFormFields, {
+  buildMsStoreVersionPayload,
   DEFAULT_VERSION_FORM_DATA,
   getEmptyConfigScaffold,
+  getMsStoreVersionDefaults,
   IVersionFormData,
   validateVersionForm,
 } from "../VersionFormFields";
@@ -30,9 +34,11 @@ const baseClass = "add-version-modal";
 
 interface IAddVersionModalProps {
   teamId: number;
-  /** The title's back-compat `app_store_app` envelope. The new version
-   * inherits `app_store_id` and `platform` from this. */
-  appStore: IAppStoreApp;
+  /** The title's first `app_store_apps` entry. The new version inherits
+   * `app_store_id`, `platform`, and `vpp_token` from this. */
+  appStore: IAppStoreAppVersion;
+  /** Title name / display name, shown in form microcopy. */
+  titleDisplayName: string;
   /** Existing version names on this title, used for client-side uniqueness
    * validation before the request hits the backend. */
   existingVersionNames: string[];
@@ -55,6 +61,7 @@ interface IAddVersionModalProps {
 const AddVersionModal = ({
   teamId,
   appStore,
+  titleDisplayName,
   existingVersionNames,
   defaultTargetCustom = false,
   defaultAutoUpdate,
@@ -89,6 +96,7 @@ const AddVersionModal = ({
     getTextFieldProps,
     commitFields,
     getError,
+    setFieldError,
     handleSubmit,
     isSubmitting,
   } = useFormValidation<IVersionFormData>({
@@ -98,6 +106,7 @@ const AddVersionModal = ({
       selfService: appStore.platform === "android",
       configuration: emptyScaffold,
       targetType: defaultTargetCustom ? "Custom" : "All hosts",
+      ...(isMsStoreApp(appStore) && getMsStoreVersionDefaults()),
       ...(defaultAutoUpdate && {
         autoUpdateEnabled: defaultAutoUpdate.enabled,
         autoUpdateWindowStart: defaultAutoUpdate.windowStart,
@@ -131,20 +140,26 @@ const AddVersionModal = ({
       await softwareAPI.addAppStoreAppVersion(teamId, {
         app_store_id: appStore.app_store_id,
         platform: appStore.platform,
+        vpp_token_id: appStore.vpp_token?.id,
         name: data.name,
         self_service: data.selfService,
         categories: data.categories.length ? data.categories : undefined,
         configuration: configurationPayload,
         ...buildLabelsForPayload(data, "noChange"),
-        auto_update_enabled: data.autoUpdateEnabled || undefined,
-        auto_update_window_start:
-          data.autoUpdateEnabled && data.autoUpdateWindowStart
-            ? data.autoUpdateWindowStart
-            : undefined,
-        auto_update_window_end:
-          data.autoUpdateEnabled && data.autoUpdateWindowEnd
-            ? data.autoUpdateWindowEnd
-            : undefined,
+        // Microsoft Store versions don't expose an Auto updates UI; omit the
+        // auto-update fields entirely for Windows.
+        ...(!isMsStoreApp(appStore) && {
+          auto_update_enabled: data.autoUpdateEnabled || undefined,
+          auto_update_window_start:
+            data.autoUpdateEnabled && data.autoUpdateWindowStart
+              ? data.autoUpdateWindowStart
+              : undefined,
+          auto_update_window_end:
+            data.autoUpdateEnabled && data.autoUpdateWindowEnd
+              ? data.autoUpdateWindowEnd
+              : undefined,
+        }),
+        ...(isMsStoreApp(appStore) && buildMsStoreVersionPayload(data)),
       });
 
       notify.success(
@@ -160,11 +175,20 @@ const AddVersionModal = ({
       });
       onSuccess();
     } catch (e) {
-      routeVersionNameError(
-        e,
-        setServerErrors,
-        "Couldn't add. Please try again."
-      );
+      if (
+        !routeConfigurationError(
+          e,
+          "Couldn't add.",
+          isIPadOrIPhone(appStore.platform),
+          (msg) => setFieldError("configuration", msg, { fromServer: true })
+        )
+      ) {
+        routeVersionNameError(
+          e,
+          setServerErrors,
+          "Couldn't add. Please try again."
+        );
+      }
     }
   };
 
@@ -191,7 +215,7 @@ const AddVersionModal = ({
               commitFields={commitFields}
               getError={getError}
               platform={appStore.platform}
-              appDisplayName={appStore.display_name || appStore.name}
+              appDisplayName={titleDisplayName}
               labels={labels ?? []}
               teamId={teamId}
               onClickPreviewEndUserExperience={() =>
@@ -230,8 +254,7 @@ const AddVersionModal = ({
         <CategoriesEndUserExperienceModal
           onCancel={() => setShowPreviewEndUserExperience(false)}
           teamId={teamId}
-          // Button that opens this is iOS/iPadOS-only (gated in VersionFormFields).
-          isIosOrIpadosApp
+          isIosOrIpadosApp={isIPadOrIPhone(appStore.platform)}
         />
       )}
     </>
