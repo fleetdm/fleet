@@ -285,7 +285,7 @@ ACTION=release-to-production ./tools/tuf/releaser.sh
 
 > Windows only component: the sign-in screen components for Windows zero-touch setup (`orbit/windows-sign-in`).
 
-1. Set the version and check out what you're releasing. In `orbit/windows-sign-in/Cargo.toml`, set `version` under `[workspace.package]` to the version you're releasing, and run `cargo update --workspace` in `orbit/windows-sign-in` so `Cargo.lock` matches (CI builds with `--locked`). The script tags the commit checked out in `GIT_REPOSITORY_DIRECTORY`, so check out the commit to release there, with that version: usually `main`, or for a fix to an earlier release, a branch from its `windows-sign-in-v*` tag. The TUF version, the tag and the crates' version then all match.
+1. Check out the release branch in `GIT_REPOSITORY_DIRECTORY`: usually `main`, or for a fix to an earlier release, a branch from its `windows-sign-in-v*` tag. In that checkout's `orbit/windows-sign-in/Cargo.toml`, set `version` under `[workspace.package]` to the version you're releasing. Run `cargo update --workspace` in `orbit/windows-sign-in` so `Cargo.lock` matches (CI builds with `--locked`). Commit both files before running the releaser. The script tags the checked-out commit, not uncommitted changes, so the TUF version, the tag, and the crates' version must all match.
 2. Push to staging. The script pushes a `windows-sign-in-v1.0.0` tag, which runs https://github.com/fleetdm/fleet/actions/workflows/build-windows-sign-in.yml to build and sign both binaries for each architecture. It then waits for that run, downloads both `windows-sign-in.tar.gz` archives and checks each one's architecture:
 ```sh
 TUF_DIRECTORY=/Users/foobar/updates-staging.fleetdm.com \
