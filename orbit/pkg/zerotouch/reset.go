@@ -337,18 +337,31 @@ const resetInstaller = `$log = 'C:\Windows\Temp\zt-install.log'
 function L($m) { ((Get-Date).ToUniversalTime().ToString('o') + ' ' + $m) | Add-Content $log }
 # Windows is new after a reset, and so is this log: without it, this is the first boot after the reset, before anyone can sign in.
 $first = -not (Test-Path -LiteralPath $log)
-L 'start'
-# Windows keeps a copy of the answer file in its reset log. Only that copy goes, at that first boot, before the install.
+# Windows keeps a copy of the answer file in its reset log. Only that copy goes, at that first boot, before the install. It's
+# done before the first log line, so a run that stops halfway leaves the next boot as the first.
 $copy = 'C:\Windows\Logs\PBR\Panther\Unattend.xml'
-if ($first -and (Test-Path -LiteralPath $copy -PathType Leaf)) {
-  $links = @('C:\Windows\Logs\PBR', 'C:\Windows\Logs\PBR\Panther', $copy) |
-    Where-Object { (Get-Item -LiteralPath $_ -Force).Attributes -band [IO.FileAttributes]::ReparsePoint }
-  if ($links) {
-    L "kept ${copy}: $($links -join ', ') is a link"
-  } elseif (Select-String -LiteralPath $copy -SimpleMatch -CaseSensitive -Quiet -Pattern '` + resetMarker + `', '` + SetupAccountDescription + `') {
-    try { Remove-Item -LiteralPath $copy -Force -ErrorAction Stop; L "removed $copy" } catch { L "remove ${copy}: $_" }
-  }
+$fleetdText = '` + resetMarker + `', '` + SetupAccountDescription + `'
+$cleanup = 'not the first run'
+if ($first) {
+  try {
+    if (-not (Test-Path -LiteralPath $copy -PathType Leaf)) {
+      $cleanup = 'not found'
+    } else {
+      $links = @('C:\Windows\Logs\PBR', 'C:\Windows\Logs\PBR\Panther', $copy) |
+        Where-Object { (Get-Item -LiteralPath $_ -Force).Attributes -band [IO.FileAttributes]::ReparsePoint }
+      if ($links) {
+        $cleanup = "kept, $($links -join ', ') is a link"
+      } elseif (Select-String -LiteralPath $copy -SimpleMatch -CaseSensitive -Quiet -ErrorAction Stop -Pattern $fleetdText) {
+        Remove-Item -LiteralPath $copy -Force -ErrorAction Stop
+        $cleanup = 'removed'
+      } else {
+        $cleanup = 'kept, not from fleetd'
+      }
+    }
+  } catch { $cleanup = "failed: $_" }
 }
+L "start, first run: $first"
+L "${copy}: $cleanup"
 $code = -1
 for ($i = 1; $i -le 10; $i++) {
   try {

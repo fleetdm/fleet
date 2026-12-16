@@ -74,10 +74,15 @@ func TestResetScripts(t *testing.T) {
 	// can already sign in. Only the one known file.
 	first := strings.Index(resetInstaller, "$first = -not (Test-Path -LiteralPath $log)")
 	require.NotEqual(t, -1, first)
-	require.Less(t, first, strings.Index(resetInstaller, "L 'start'"), "the log is created by the first line it gets")
+	removal := strings.Index(resetInstaller, "Remove-Item -LiteralPath $copy")
+	firstLog := strings.Index(resetInstaller, "\nL ")
+	require.Less(t, first, removal)
+	require.Less(t, removal, firstLog, "the log is created by the first line it gets, so the cleanup comes before it")
 	require.Contains(t, resetInstaller, `$copy = 'C:\Windows\Logs\PBR\Panther\Unattend.xml'`)
-	require.Contains(t, resetInstaller, "if ($first -and (Test-Path -LiteralPath $copy -PathType Leaf)) {")
-	require.Less(t, strings.Index(resetInstaller, "Remove-Item -LiteralPath $copy"), strings.Index(resetInstaller, "msiexec"))
+	require.Contains(t, resetInstaller, "if ($first) {")
+	require.Contains(t, resetInstaller, ".Attributes -band [IO.FileAttributes]::ReparsePoint }")
+	require.Contains(t, resetInstaller, `$cleanup = "kept, $($links -join ', ') is a link"`)
+	require.Less(t, removal, strings.Index(resetInstaller, "msiexec"))
 	require.NotContains(t, resetInstaller, "-Recurse")
 	// Single-quoted in the installer.
 	require.NotContains(t, constant.WindowsZeroTouchResetMarker+SetupAccountDescription, "'")
