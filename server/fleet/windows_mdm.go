@@ -143,13 +143,14 @@ func (m *MDMWindowsConfigProfile) ValidateUserProvided(isPremium bool) error {
 	return validator.validate()
 }
 
-// SyncMLTargetsBitLockerCSP reports whether any <LocURI> in the profile targets the BitLocker CSP. It reads LocURIs the
-// way the upload validator does (every item and command, CDATA and split text joined), but applies none of its rules,
-// so stored profiles that predate a rule are still classified. Malformed XML is classified by the LocURIs read before
-// the error.
+// SyncMLTargetsBitLockerCSP reports whether any <Target><LocURI> in the profile targets the BitLocker CSP. It reads every
+// item and command, joins CDATA- and comment-split text, and ignores LocURIs elsewhere (e.g. in <Data> or <Source>). It
+// applies none of the validator's rules, so stored profiles that predate a rule are still classified. Malformed XML is
+// classified by the LocURIs read before the error.
 func SyncMLTargetsBitLockerCSP(syncML []byte) bool {
 	dec := xml.NewDecoder(bytes.NewReader(syncML))
 	dec.Strict = true
+	var targetDepth int // >0 while inside a <Target>
 	var inLocURI bool
 	var locURI strings.Builder
 	for {
@@ -159,7 +160,10 @@ func SyncMLTargetsBitLockerCSP(syncML []byte) bool {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			if t.Name.Local == "LocURI" {
+			switch {
+			case t.Name.Local == "Target":
+				targetDepth++
+			case t.Name.Local == "LocURI" && targetDepth > 0:
 				inLocURI = true
 				locURI.Reset()
 			}
@@ -168,7 +172,10 @@ func SyncMLTargetsBitLockerCSP(syncML []byte) bool {
 				locURI.Write(t)
 			}
 		case xml.EndElement:
-			if t.Name.Local == "LocURI" {
+			if t.Name.Local == "Target" && targetDepth > 0 {
+				targetDepth--
+			}
+			if t.Name.Local == "LocURI" && inLocURI {
 				inLocURI = false
 				if LocURITargetsReservedNode(locURI.String(), syncml.FleetBitLockerTargetLocURI) {
 					return true
