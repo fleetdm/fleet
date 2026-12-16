@@ -1072,6 +1072,7 @@ class CertificateOrchestratorTest {
             TestCase("status report failed", reportSucceeds = false, CertificateStatus.INSTALLED_UNREPORTED),
         )
 
+        mockScepClient.issuerName = "CN=Acme Issuing CA"
         for (case in testCases) {
             clearDataStore()
             fakeApiClient.getCertificateTemplateHandler = { certId ->
@@ -1111,7 +1112,7 @@ class CertificateOrchestratorTest {
                 "SHA256withRSA".equals(stored.signatureAlgorithm, ignoreCase = true),
             )
             assertEquals("${case.name}: subject", "CN=host-123,O=Acme", stored.subject)
-            assertEquals("${case.name}: issuer", "CN=host-123,O=Acme", stored.issuer)
+            assertEquals("${case.name}: issuer", "CN=Acme Issuing CA", stored.issuer)
         }
     }
 

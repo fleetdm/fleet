@@ -158,7 +158,7 @@ fun DebugScreen(onNavigateBack: () -> Unit, onNavigateToLogs: () -> Unit) {
                             delegatedScopes = delegatedScopes,
                             serverUrl = baseUrl,
                             hostUuidMasked = enrollmentSpecificID,
-                            certificateStatus = installedCerts,
+                            certificateStatus = installedCerts.withoutDistinguishedNames(),
                             permissionList = permissionsList,
                             lastError = lastError,
                             vitalsReport = vitalsStatus,
@@ -249,6 +249,11 @@ fun LastErrorSection(modifier: Modifier = Modifier, lastError: LastError?) {
         }
     }
 }
+
+// Copied debug info gets pasted into tickets and chat. Subject and issuer names often carry the host UUID
+// (masked above) or the end user's email, so they stay on screen only.
+internal fun CertificateStateMap.withoutDistinguishedNames(): CertificateStateMap =
+    mapValues { (_, state) -> state.copy(subject = null, issuer = null) }
 
 @Composable
 fun DebugCertificateList(modifier: Modifier = Modifier, certificates: CertificateStateMap) {

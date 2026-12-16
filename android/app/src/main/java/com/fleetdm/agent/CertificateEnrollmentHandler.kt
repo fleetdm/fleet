@@ -107,7 +107,8 @@ class CertificateEnrollmentHandler(private val scepClient: ScepClient, private v
 
 /**
  * Key and signature details of an issued certificate. Key details come from the certificate the CA
- * returned rather than the template, so they show what actually landed on the host.
+ * returned rather than the template, so they show what actually landed on the host. Each field is
+ * best-effort: these details are informational and must never fail an install that succeeded.
  */
 data class IssuedCertificateDetails(
     val keyAlgorithm: String?,
@@ -119,12 +120,12 @@ data class IssuedCertificateDetails(
 ) {
     companion object {
         fun from(leaf: X509Certificate?, csrSignatureAlgorithm: String) = IssuedCertificateDetails(
-            keyAlgorithm = leaf?.publicKey?.algorithm,
-            keySize = leaf?.publicKey?.sizeInBits(),
+            keyAlgorithm = runCatching { leaf?.publicKey?.algorithm }.getOrNull(),
+            keySize = runCatching { leaf?.publicKey?.sizeInBits() }.getOrNull(),
             csrSignatureAlgorithm = csrSignatureAlgorithm,
-            signatureAlgorithm = leaf?.sigAlgName,
-            subject = leaf?.subjectX500Principal?.toTemplateOrder(),
-            issuer = leaf?.issuerX500Principal?.toTemplateOrder(),
+            signatureAlgorithm = runCatching { leaf?.sigAlgName }.getOrNull(),
+            subject = runCatching { leaf?.subjectX500Principal?.toTemplateOrder() }.getOrNull(),
+            issuer = runCatching { leaf?.issuerX500Principal?.toTemplateOrder() }.getOrNull(),
         )
 
         // X500Principal.getName() prints RFC 2253 order (last RDN first), the reverse of how admins write

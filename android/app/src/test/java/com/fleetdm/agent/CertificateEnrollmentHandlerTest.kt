@@ -193,6 +193,7 @@ class CertificateEnrollmentHandlerTest {
 
     @Test
     fun `handler returns details of the issued certificate`() = runTest {
+        mockScepClient.issuerName = "CN=Acme Issuing CA,O=Acme"
         val template = TestCertificateTemplateFactory.create(subjectName = "CN=device-42,O=FleetDM")
 
         val result = handler.handleEnrollment(template, TestCertificateTemplateFactory.DEFAULT_SCEP_URL)
@@ -210,7 +211,19 @@ class CertificateEnrollmentHandlerTest {
             "SHA256withRSA".equals(details.signatureAlgorithm, ignoreCase = true),
         )
         assertEquals("CN=device-42,O=FleetDM", details.subject)
-        assertEquals("CN=device-42,O=FleetDM", details.issuer)
+        assertEquals("CN=Acme Issuing CA,O=Acme", details.issuer)
+    }
+
+    @Test
+    fun `issued certificate details without a certificate keep only the CSR algorithm`() {
+        val details = IssuedCertificateDetails.from(null, "SHA256withRSA")
+
+        assertEquals("SHA256withRSA", details.csrSignatureAlgorithm)
+        assertNull(details.keyAlgorithm)
+        assertNull(details.keySize)
+        assertNull(details.signatureAlgorithm)
+        assertNull(details.subject)
+        assertNull(details.issuer)
     }
 
     @Test
