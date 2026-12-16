@@ -1001,6 +1001,7 @@ type HostSoftwareWithInstaller struct {
 	IconUrl          *string                  `json:"icon_url" db:"-"`
 	Source           string                   `json:"source" db:"source"`
 	ExtensionFor     string                   `json:"extension_for" db:"extension_for"`
+	Vendor           string                   `json:"vendor" db:"-"`
 	Status           *SoftwareInstallerStatus `json:"status" db:"status"`
 	// SkippedInstall is set when the last install was a patch-when-closed skip
 	// (the target app was open); Status is then "failed_install". The UI keys on
@@ -1028,6 +1029,19 @@ type HostSoftwareWithInstaller struct {
 	// Populated post-pagination from vpp_apps_teams keyed on the host's
 	// team + title ID. Nil for hosts with no team (matches list-titles semantics).
 	SoftwareAutoUpdateConfig
+}
+
+// InstalledVendor returns the vendor of the software installed on the host. When the host has
+// several versions of the title, the most recently added version with a vendor wins.
+func (h *HostSoftwareWithInstaller) InstalledVendor() string {
+	var vendor string
+	var softwareID uint
+	for _, v := range h.InstalledVersions {
+		if v != nil && v.Vendor != "" && v.SoftwareID >= softwareID {
+			vendor, softwareID = v.Vendor, v.SoftwareID
+		}
+	}
+	return vendor
 }
 
 func (h *HostSoftwareWithInstaller) IsPackage() bool {
@@ -1279,6 +1293,7 @@ type HostSoftwareInstalledVersion struct {
 	Source           string     `json:"-" db:"source"`
 	Version          string     `json:"version" db:"version"`
 	Release          string     `json:"release,omitempty" db:"release"`
+	Vendor           string     `json:"-" db:"vendor"`
 	BundleIdentifier string     `json:"bundle_identifier,omitempty" db:"bundle_identifier"`
 	LastOpenedAt     *time.Time `json:"last_opened_at,omitempty" db:"last_opened_at"`
 

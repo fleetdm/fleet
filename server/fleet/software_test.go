@@ -1511,3 +1511,74 @@ func TestSoftwareAIToolNotPartOfIdentity(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, got)
 }
+
+func TestTitleVendor(t *testing.T) {
+	cases := []struct {
+		name     string
+		versions []SoftwareVersion
+		want     string
+	}{
+		{name: "no versions", want: ""},
+		{
+			name:     "no hosts",
+			versions: []SoftwareVersion{{ID: 1, Vendor: "Acme"}},
+			want:     "",
+		},
+		{
+			name: "most hosts wins",
+			versions: []SoftwareVersion{
+				{ID: 1, Vendor: "Acme", VendorHostsCount: 2},
+				{ID: 2, Vendor: "Acme Inc.", VendorHostsCount: 5},
+				{ID: 3, Vendor: "", VendorHostsCount: 1},
+			},
+			want: "Acme Inc.",
+		},
+		{
+			name: "tie goes to the most recently added version",
+			versions: []SoftwareVersion{
+				{ID: 4, Vendor: "Newer", VendorHostsCount: 3},
+				{ID: 2, Vendor: "Older", VendorHostsCount: 3},
+			},
+			want: "Newer",
+		},
+		{
+			name: "most used version has no vendor",
+			versions: []SoftwareVersion{
+				{ID: 1, Vendor: "Acme", VendorHostsCount: 1},
+				{ID: 2, Vendor: "", VendorHostsCount: 9},
+			},
+			want: "",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			require.Equal(t, c.want, TitleVendor(c.versions))
+		})
+	}
+}
+
+func TestHostSoftwareInstalledVendor(t *testing.T) {
+	require.Empty(t, (&HostSoftwareWithInstaller{}).InstalledVendor())
+
+	hs := &HostSoftwareWithInstaller{InstalledVersions: []*HostSoftwareInstalledVersion{
+		{SoftwareID: 7, Vendor: "Newer"},
+		{SoftwareID: 3, Vendor: "Older"},
+		{SoftwareID: 9, Vendor: ""},
+	}}
+	require.Equal(t, "Newer", hs.InstalledVendor())
+}
+
+func TestSoftwareVendorAlwaysInJSON(t *testing.T) {
+	for _, v := range []any{Software{}, SoftwareTitle{}, SoftwareTitleListResult{}, HostSoftwareWithInstaller{}} {
+		b, err := json.Marshal(v)
+		require.NoError(t, err)
+		require.Contains(t, string(b), `"vendor":""`, "%T", v)
+	}
+
+	b, err := json.Marshal(SoftwareVersion{Vendor: "Acme"})
+	require.NoError(t, err)
+	require.NotContains(t, string(b), "vendor")
+	b, err = json.Marshal(&HostSoftwareInstalledVersion{Vendor: "Acme"})
+	require.NoError(t, err)
+	require.NotContains(t, string(b), "vendor")
+}
