@@ -107,8 +107,9 @@ type fakeResetSystem struct {
 	created     []string
 	untrusted   []string
 	// untrustedLater are trusted at their first owner check only.
-	untrustedLater []string
-	ownerChecks    map[string]int
+	untrustedLater  []string
+	ownerChecks     map[string]int
+	ownerUnreadable []string
 	// installerRemovals counts the calls to RemoveResetInstaller.
 	installerRemovals int
 	removeErr         error
@@ -134,6 +135,9 @@ func (s *fakeResetSystem) TrustedOwner(path string) (bool, error) {
 		s.ownerChecks = map[string]int{}
 	}
 	s.ownerChecks[path]++
+	if slices.Contains(s.ownerUnreadable, path) {
+		return false, errors.New("access denied")
+	}
 	if slices.Contains(s.untrustedLater, path) && s.ownerChecks[path] > 1 {
 		return false, nil
 	}
@@ -352,6 +356,46 @@ func TestArmReset(t *testing.T) {
 		require.ErrorIs(t, armResetIn(dir, true, sys), errResetDirRefused, "owner changed after the first look")
 		require.Equal(t, before, files(dir))
 		require.Empty(t, sys.protected)
+	})
+
+	t.Run("replaces matching files only without a trusted owner", func(t *testing.T) {
+		msi := newMSI(t)
+		dir := filepath.Join(t.TempDir(), "AutoApply")
+		require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi}))
+		names := []string{resetMSIName, resetScriptName, resetInstallerName}
+		stat := func() map[string]os.FileInfo {
+			got := map[string]os.FileInfo{}
+			for _, name := range names {
+				fi, err := os.Stat(filepath.Join(dir, name))
+				require.NoError(t, err)
+				got[name] = fi
+			}
+			return got
+		}
+		before := stat()
+		require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi}))
+		kept := stat()
+		for _, name := range names {
+			require.True(t, os.SameFile(before[name], kept[name]), name)
+		}
+
+		for _, owner := range []string{"untrusted", "unreadable"} {
+			sys := &fakeResetSystem{msi: msi}
+			for _, name := range names {
+				if owner == "untrusted" {
+					sys.untrusted = append(sys.untrusted, filepath.Join(dir, name))
+				} else {
+					sys.ownerUnreadable = append(sys.ownerUnreadable, filepath.Join(dir, name))
+				}
+			}
+			require.NoError(t, armResetIn(dir, true, sys))
+			armedWith(t, files(dir), "msi v1")
+			replaced := stat()
+			for _, name := range names {
+				require.False(t, os.SameFile(kept[name], replaced[name]), owner+" "+name)
+			}
+			kept = replaced
+		}
 	})
 
 	t.Run("writes temporary files new", func(t *testing.T) {

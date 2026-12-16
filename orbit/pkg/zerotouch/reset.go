@@ -109,7 +109,7 @@ func armResetIn(dir string, requested bool, sys ResetSystem) error {
 			if perr := sys.ProtectDir(dir); perr != nil {
 				return errors.Join(err, fmt.Errorf("protect %s: %w", dir, perr))
 			}
-			return errors.Join(err, writeResetAnswerFile(dir))
+			return errors.Join(err, writeResetAnswerFile(dir, sys))
 		}
 		// A reset must never find the answer file without the MSI it installs.
 		return errors.Join(err, disarmReset(dir, sys))
@@ -142,17 +142,17 @@ func armReset(dir string, sys ResetSystem) error {
 	if err := useResetDir(dir, true, sys); err != nil {
 		return err
 	}
-	if err := copyIfChanged(msi, filepath.Join(dir, resetMSIName)); err != nil {
+	if err := copyIfChanged(msi, filepath.Join(dir, resetMSIName), sys); err != nil {
 		return fmt.Errorf("keep fleetd's MSI: %w", err)
 	}
-	if err := writeIfChanged(filepath.Join(dir, resetScriptName), []byte(resetScript)); err != nil {
+	if err := writeIfChanged(filepath.Join(dir, resetScriptName), []byte(resetScript), sys); err != nil {
 		return err
 	}
-	if err := writeIfChanged(filepath.Join(dir, resetInstallerName), []byte(resetInstaller)); err != nil {
+	if err := writeIfChanged(filepath.Join(dir, resetInstallerName), []byte(resetInstaller), sys); err != nil {
 		return err
 	}
 	// Last: until it's there, a reset goes through Windows' own setup pages.
-	return writeResetAnswerFile(dir)
+	return writeResetAnswerFile(dir, sys)
 }
 
 // checkResetDirs checks the folder and its parent where they exist: each has to be a real directory that belongs to SYSTEM,
@@ -210,6 +210,12 @@ func useResetDir(dir string, own bool, sys ResetSystem) error {
 	return nil
 }
 
+// trustedFile reports whether path belongs to SYSTEM, Administrators or TrustedInstaller. If that can't be read, it doesn't.
+func trustedFile(path string, sys ResetSystem) bool {
+	trusted, err := sys.TrustedOwner(path)
+	return err == nil && trusted
+}
+
 // createTemp creates path's temporary file new, removing one left from an earlier start.
 func createTemp(path string) (string, *os.File, error) {
 	tmp := path + ".tmp"
@@ -221,7 +227,7 @@ func createTemp(path string) (string, *os.File, error) {
 }
 
 // writeResetAnswerFile writes the answer file with a new password.
-func writeResetAnswerFile(dir string) error {
+func writeResetAnswerFile(dir string, sys ResetSystem) error {
 	password, err := newResetPassword()
 	if err != nil {
 		return err
@@ -230,7 +236,7 @@ func writeResetAnswerFile(dir string) error {
 	if err != nil {
 		return err
 	}
-	return writeIfChanged(filepath.Join(dir, resetAnswerName), answerFile)
+	return writeIfChanged(filepath.Join(dir, resetAnswerName), answerFile, sys)
 }
 
 // disarmReset removes fleetd's files, the answer file first, and the service a reset created to install fleetd: it would run the
@@ -274,8 +280,8 @@ func disarmReset(dir string, sys ResetSystem) error {
 	return errors.Join(errs...)
 }
 
-// copyIfChanged copies src to dst unless dst has src's size and modification time.
-func copyIfChanged(src, dst string) error {
+// copyIfChanged copies src to dst unless dst has src's size and modification time and a trusted owner.
+func copyIfChanged(src, dst string, sys ResetSystem) error {
 	si, err := os.Stat(src)
 	if err != nil {
 		return err
@@ -283,7 +289,7 @@ func copyIfChanged(src, dst string) error {
 	if si.Size() == 0 {
 		return fmt.Errorf("%s is empty", src)
 	}
-	if di, err := os.Stat(dst); err == nil && di.Size() == si.Size() && di.ModTime().Equal(si.ModTime()) {
+	if di, err := os.Stat(dst); err == nil && di.Size() == si.Size() && di.ModTime().Equal(si.ModTime()) && trustedFile(dst, sys) {
 		return nil
 	}
 	in, err := os.Open(src)
@@ -318,9 +324,9 @@ func copyIfChanged(src, dst string) error {
 	return err
 }
 
-// writeIfChanged replaces path with data, unless it already holds it.
-func writeIfChanged(path string, data []byte) error {
-	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
+// writeIfChanged replaces path with data, unless it already holds it and has a trusted owner.
+func writeIfChanged(path string, data []byte, sys ResetSystem) error {
+	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) && trustedFile(path, sys) {
 		return nil
 	}
 	tmp, f, err := createTemp(path)
