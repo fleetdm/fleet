@@ -446,7 +446,7 @@ When a run starts, follow these steps:
 5. **Change the defaults.** Move defaults to the new standard after testing against every supported client, with an upgrade path that doesn't require re-enrolling hosts. If a default can't move yet, record why and when to check again.
 6. **Write the mitigation plan.** File it as a sub-issue. Give each vendor-controlled item a row: the vendor, the algorithm, an owner, the question sent to the vendor, and a date to check again.
 7. **Publish.** Update the cryptographic readiness document in our vendor collateral drive and share with the customer or prospect.
-8. **Close the run.** Close the story when every Fleet-controlled item meets the new standard or has a dated plan, and every other item is in the mitigation plan. Review open mitigation plan rows on their check-again dates.
+8. **Close the run.** Close the story when every Fleet-controlled item meets the new standard or has a dated plan, and every other item is in the mitigation plan. Book calendar reminders to check open mitigation plan rows on their check-again dates.
 
 
 ### Hiring
