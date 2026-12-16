@@ -169,7 +169,6 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		)
 	}
 	if pathFilter, ok := qgisPathFilters[input.Token]; ok {
-		// The patch policy generated below inherits this filter.
 		out.Queries.Exists = fmt.Sprintf("SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND %s;", out.UniqueIdentifier, pathFilter)
 	}
 	if input.Token == "chatgpt" {
@@ -186,13 +185,6 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			"SELECT 1 FROM apps WHERE bundle_identifier = '%s' OR (bundle_identifier = 'com.adobe.Acrobat.Pro' AND EXISTS (SELECT 1 FROM plist WHERE path = '%s' AND key = 'bIsSingleClientApp' AND value IN ('1', 'true')));",
 			out.UniqueIdentifier, adobeSingleAppInstallerPlist,
 		)
-	}
-	if input.Token == "syncovery" {
-		// Syncovery.app/Contents/MacOS/BackgroundScheduler.app shares the app's
-		// bundle identifier but has its own version ("9"), which always sorts below
-		// the cask version. Count only top-level bundles, as software inventory
-		// does. The patch policy generated below inherits this filter.
-		out.Queries.Exists = fmt.Sprintf("SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%.app/Contents/%%';", out.UniqueIdentifier)
 	}
 	out.Slug = input.Slug
 	out.DefaultCategories = input.DefaultCategories
@@ -276,11 +268,23 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		out.Version = version
 	}
 
+	patchedScope := out.Queries.Exists
+	switch input.Token {
+	case "qgis":
+		// QGIS LTR is a separate FMA that installs the same bundle identifier at
+		// this path. It's always an older release series than QGIS, and its own
+		// patch policy checks it.
+		patchedScope = fmt.Sprintf("SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path != '%s';", out.UniqueIdentifier, qgisLTRAppPath)
+	case "qgis@ltr":
+		// Every QGIS release series is at or above LTR's, so any older copy is stale.
+		patchedScope = fmt.Sprintf("SELECT 1 FROM apps WHERE bundle_identifier = '%s';", out.UniqueIdentifier)
+	}
+
 	// create patch policy
 	out.Queries.Patched, err = patch_policy.GenerateQueryForManifest(patch_policy.PolicyData{
 		Platform:           "darwin",
 		Version:            out.Version,
-		ExistsQuery:        out.Queries.Exists,
+		ExistsQuery:        patchedScope,
 		ParenthesizedBuild: input.ParenthesizedBuildVersion,
 	})
 	if err != nil {
@@ -297,31 +301,6 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			out.UniqueIdentifier, out.Version,
 		)
 	}
-	if input.Token == "microsoft-edge" {
-		// Edge's auto-updater stages downloaded builds under
-		// "<root>/Library/Application Support/Microsoft/EdgeUpdater/" (system-wide
-		// or per-user) and leaves older Microsoft Edge.app bundles there after
-		// applying them; they carry the same bundle identifier at the old version.
-		// The install script removes them, but hosts updated by Edge itself never
-		// run it, so exclude that tree from patch status too.
-		out.Queries.Patched = fmt.Sprintf(
-			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%/Library/Application Support/Microsoft/EdgeUpdater/%%' AND version_compare(bundle_short_version, '%s') < 0);",
-			out.UniqueIdentifier, out.Version,
-		)
-	}
-	if input.Token == "webex" {
-		// Webex's auto-updater stages fully formed Webex.app bundles under
-		// "~/Library/Application Support/Cisco Spark/Webexteams_upgrades_*" and can
-		// leave older ones behind (or re-download them between FMA installs). They
-		// share the real app's bundle identifier at a stale version, so exclude
-		// them from patch status rather than relying on the install script's cleanup.
-		// Match from /Library so any home directory location works; ESCAPE keeps the
-		// underscores literal (they are single-character wildcards in LIKE).
-		out.Queries.Patched = fmt.Sprintf(
-			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%/Library/Application Support/Cisco Spark/Webexteams\\_upgrades\\_%%' ESCAPE '\\' AND version_compare(bundle_short_version, '%s') < 0);",
-			out.UniqueIdentifier, out.Version,
-		)
-	}
 	if input.Token == "teleport-suite" {
 		// Teleport's client-tools auto-updater caches older tsh.app bundles under
 		// ~/.tsh/bin/<uuid>-update-pkg-v2/*.pkg/Payload/; they report the same bundle
@@ -329,15 +308,6 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		// tools dir is excluded; TELEPORT_HOME/TELEPORT_TOOLS_DIR overrides are not.
 		out.Queries.Patched = fmt.Sprintf(
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%/.tsh/bin/%%' AND version_compare(bundle_short_version, '%s') < 0);",
-			out.UniqueIdentifier, out.Version,
-		)
-	}
-	if input.Token == "fluidvoice" {
-		// FluidVoice's updater keeps copies of the versions it replaced under
-		// "~/Library/Application Support/Fluid/RollbackBackups/"; Spotlight indexes
-		// them, so they report the app's bundle identifier at an old version.
-		out.Queries.Patched = fmt.Sprintf(
-			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%/Library/Application Support/Fluid/RollbackBackups/%%' AND version_compare(bundle_short_version, '%s') < 0);",
 			out.UniqueIdentifier, out.Version,
 		)
 	}
@@ -664,11 +634,15 @@ const zenChannelLetters = "abcdefghijklmnopqrstuvwxyz"
 // (bIsSingleClientApp) that Acrobat replaced Reader. Reader's preinstall reads it.
 const adobeSingleAppInstallerPlist = "/Library/Application Support/Adobe/Acrobat/DC/SupportFiles/Preferences/com.adobe.acrobat.scainstaller.plist"
 
-// qgisPathFilters tells QGIS and QGIS LTR apart by where their casks install them:
-// both report the org.qgis.qgis3 bundle identifier.
+// qgisLTRAppPath is where the QGIS LTR FMA installs. The QGIS LTR disk image
+// names the app QGIS.app, so a copy installed by hand isn't at this path.
+const qgisLTRAppPath = "/Applications/QGIS-LTR.app"
+
+// qgisPathFilters tells QGIS and QGIS LTR apart in the exists and open queries
+// by where their casks install them: both report the org.qgis.qgis3 bundle identifier.
 var qgisPathFilters = map[string]string{
 	"qgis":     "path LIKE '/Applications/QGIS-final-%.app'",
-	"qgis@ltr": "path = '/Applications/QGIS-LTR.app'",
+	"qgis@ltr": "path = '" + qgisLTRAppPath + "'",
 }
 
 // Wave Link 2's bundle identifier, and the path both Wave Link 2 and 3 install to.
