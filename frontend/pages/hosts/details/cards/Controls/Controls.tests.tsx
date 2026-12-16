@@ -682,6 +682,22 @@ describe("Controls card", () => {
       expect(screen.queryAllByText("FileVault")).toHaveLength(0);
     });
 
+    it("uses the first value when the query param is repeated", () => {
+      renderControls({
+        controls,
+        location: {
+          pathname: "/hosts/1/controls",
+          query: { query: ["wi-fi", "filevault"] },
+        },
+      });
+
+      expect(screen.getByPlaceholderText("Search by name or UUID")).toHaveValue(
+        "wi-fi"
+      );
+      expect(rowCount()).toBe(1);
+      expect(screen.queryAllByText("FileVault")).toHaveLength(0);
+    });
+
     it("matches profile UUIDs", () => {
       renderControls({
         controls,

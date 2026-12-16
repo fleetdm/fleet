@@ -28,6 +28,10 @@ const profileStatusKey = (profile: IHostMdmProfileWithAddedStatus) =>
 const HIDDEN_PROFILES_TOOLTIP =
   "Some of the profiles on this device have been hidden by your IT admin. These include automatically installed profiles that don't require action from you.";
 
+// A repeated param (`?query=a&query=b`) parses to an array.
+const firstQueryValue = (value: string | string[] | undefined) =>
+  (Array.isArray(value) ? value[0] : value) ?? "";
+
 interface IControlsProps {
   /** Rows derived from the host's MDM data by `generateTableData`. */
   controls: IHostMdmProfileWithAddedStatus[];
@@ -63,7 +67,7 @@ interface IControlsProps {
    * view can be shared. My device leaves it out and keeps the search local. */
   location?: {
     pathname: string;
-    query: Record<string, string | undefined>;
+    query: Record<string, string | string[] | undefined>;
   };
   className?: string;
 }
@@ -99,7 +103,9 @@ const Controls = ({
   ] = useState<IHostMdmProfileWithAddedStatus | null>(null);
   const [typeFilter, setTypeFilter] = useState<string>("all_available");
   const [localSearchQuery, setLocalSearchQuery] = useState<string>("");
-  const searchQuery = location ? location.query.query ?? "" : localSearchQuery;
+  const searchQuery = location
+    ? firstQueryValue(location.query.query)
+    : localSearchQuery;
   const [showHiddenProfiles, setShowHiddenProfiles] = useState(false);
   const [
     profileToUninstall,
