@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -632,10 +633,10 @@ func TestRunnerSignInScreenCheck(t *testing.T) {
 		},
 		{name: "fails once", results: []reloadResult{failed}, phases: []Phase{PhasePreparing, PhaseSignIn}, checks: 2},
 		{
-			name:    "keeps failing: the end user can still sign in",
-			results: []reloadResult{failed, failed, failed, failed, failed, failed},
-			phases:  []Phase{PhasePreparing, PhasePreparing, PhasePreparing, PhasePreparing, PhaseSignIn, PhaseSignIn},
-			checks:  signInScreenCheckMaxErrors,
+			name:    "can't tell, then fails: waits are bounded and the end user can still sign in",
+			results: append(slices.Repeat([]reloadResult{{check: SignInScreenStarting}}, 5), slices.Repeat([]reloadResult{failed}, 10)...),
+			phases:  append(slices.Repeat([]Phase{PhasePreparing}, signInScreenCheckMaxWaits-1), PhaseSignIn, PhaseSignIn),
+			checks:  signInScreenCheckMaxWaits,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

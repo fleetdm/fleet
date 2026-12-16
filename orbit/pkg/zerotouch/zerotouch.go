@@ -77,8 +77,8 @@ const (
 	// setupItemsWait is how long after starting the setup experience an empty status still means its steps aren't visible
 	// yet (a read replica behind the write that queued them), not that there's nothing to do.
 	setupItemsWait = time.Minute
-	// signInScreenCheckMaxErrors is how many steps a failing sign-in screen check may hold the sign-in step back.
-	signInScreenCheckMaxErrors = 5
+	// signInScreenCheckMaxWaits is how many steps the sign-in screen check may hold the sign-in step back.
+	signInScreenCheckMaxWaits = 10
 	// setupElapsedSaveInterval is how often the time setup has run is saved, for the next run after a restart.
 	setupElapsedSaveInterval = time.Minute
 
@@ -304,9 +304,9 @@ type Runner struct {
 	// providerInstalled is set once this run installed the credential provider, and cleared when it's removed.
 	providerInstalled bool
 	// signInScreenChecked is set once this run checked that the sign-in screen has the credential provider, and
-	// signInScreenCheckErrors counts the checks that failed.
-	signInScreenChecked     bool
-	signInScreenCheckErrors int
+	// signInScreenCheckWaits counts the steps the check held the sign-in step back.
+	signInScreenChecked    bool
+	signInScreenCheckWaits int
 	// waitingForFleetLogged is set once this run logged that Fleet's status doesn't let the sign-in step go on yet.
 	waitingForFleetLogged bool
 	// notHeld is set while Fleet doesn't hold this host before the IdP sign-in, so the change is logged once.
@@ -711,18 +711,16 @@ func (r *Runner) prepare() error {
 		// LogonUI loads credential providers only when it starts. When fleetd is installed after Windows setup, as after a reset
 		// or when Windows applies a provisioning package again, LogonUI was already up and would offer Windows' own sign-in.
 		check, err := r.sys.ReloadSignInScreen()
+		if err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: check the sign-in screen loaded the credential provider")
+		}
 		switch {
-		case err != nil:
-			r.signInScreenCheckErrors++
-			log.Error().Err(err).Int("attempt", r.signInScreenCheckErrors).
-				Msg("windows zero-touch: check the sign-in screen loaded the credential provider")
-			// Bounded, so a check that keeps failing doesn't keep the end user from signing in.
-			if r.signInScreenCheckErrors < signInScreenCheckMaxErrors {
+		case err != nil || check == SignInScreenStarting:
+			// Bounded, so a check that keeps failing or can't tell doesn't keep the end user from signing in.
+			if r.signInScreenCheckWaits++; r.signInScreenCheckWaits < signInScreenCheckMaxWaits {
 				return nil
 			}
 			r.signInScreenChecked = true
-		case check == SignInScreenStarting:
-			return nil
 		case check == SignInScreenReloaded:
 			log.Info().Msg("windows zero-touch: restarted the sign-in screen so it loads the credential provider")
 			r.signInScreenChecked = true

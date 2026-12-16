@@ -60,12 +60,20 @@ type WindowsSystem struct {
 	// PrewarmURL is loaded once by the view during Windows setup.
 	PrewarmURL string
 
-	// providerRegisteredAt is when this process registered the credential provider.
-	providerRegisteredAt time.Time
+	// staleLogonUI holds the console's LogonUI processes that were already running when this process registered the credential
+	// provider. Only they may have missed it. Kept by process ID and start time, so no clock is compared.
+	staleLogonUI map[uint32]*staleLogonUI
 }
 
-// signInScreenMinAge is how long a LogonUI that started before the credential provider was registered gets to load it.
-const signInScreenMinAge = 10 * time.Second
+type staleLogonUI struct {
+	created windows.Filetime
+	// notLoaded counts the checks in a row that found the credential provider not loaded.
+	notLoaded int
+}
+
+// staleLogonUIChecks is how many checks in a row must find the credential provider not loaded before LogonUI is ended: one that
+// started just before the provider was registered may still load it.
+const staleLogonUIChecks = 3
 
 // profilesLogged is per process: fleetd's start decides and runs with separate WindowsSystem values.
 var profilesLogged atomic.Bool
@@ -215,27 +223,53 @@ func (s *WindowsSystem) InstallCredentialProvider(componentsDir, dir string) err
 	if err := setDefaultValue(credentialProvidersKey+CredentialProviderCLSID, credentialProviderName); err != nil {
 		return err
 	}
-	s.providerRegisteredAt = time.Now()
+	s.staleLogonUI = make(map[uint32]*staleLogonUI)
+	for _, pid := range processesInSession("LogonUI.exe", activeConsoleSession()) {
+		if created, err := processStartTime(pid); err == nil {
+			s.staleLogonUI[pid] = &staleLogonUI{created: created}
+		}
+	}
 	return nil
 }
 
 func (s *WindowsSystem) ReloadSignInScreen() (SignInScreenCheck, error) {
 	session := activeConsoleSession()
-	if s.providerRegisteredAt.IsZero() || sessionUser(session) != "" {
+	if sessionUser(session) != "" {
 		return SignInScreenReady, nil
 	}
 	result := SignInScreenReady
 	for _, pid := range processesInSession("LogonUI.exe", session) {
-		check, err := s.reloadLogonUI(pid, session)
+		stale := s.staleLogonUI[pid]
+		if stale == nil {
+			// It started after the credential provider was registered, so it loads it.
+			continue
+		}
+		check, err := reloadLogonUI(pid, session, stale)
+		log.Debug().Uint32("pid", pid).Int("not_loaded", stale.notLoaded).Int("check", int(check)).Err(err).
+			Msg("windows zero-touch: checked a sign-in screen that started before the credential provider was registered")
 		if err != nil {
 			return result, err
+		}
+		if check != SignInScreenStarting {
+			delete(s.staleLogonUI, pid)
 		}
 		result = max(result, check)
 	}
 	return result, nil
 }
 
-func (s *WindowsSystem) reloadLogonUI(pid, session uint32) (SignInScreenCheck, error) {
+func processStartTime(pid uint32) (windows.Filetime, error) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return windows.Filetime{}, err
+	}
+	defer windows.CloseHandle(h) //nolint:errcheck
+	var created, exited, kernel, user windows.Filetime
+	err = windows.GetProcessTimes(h, &created, &exited, &kernel, &user)
+	return created, err
+}
+
+func reloadLogonUI(pid, session uint32, stale *staleLogonUI) (SignInScreenCheck, error) {
 	// The handle keeps the process ID from being reused until the checks below are done.
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE, false, pid)
 	if err != nil {
@@ -254,16 +288,16 @@ func (s *WindowsSystem) reloadLogonUI(pid, session uint32) (SignInScreenCheck, e
 	if err := windows.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
 		return SignInScreenReady, fmt.Errorf("read LogonUI start time: %w", err)
 	}
-	started := time.Unix(0, created.Nanoseconds())
-	if started.After(s.providerRegisteredAt) {
+	if created != stale.created {
+		// The process ID was reused by a LogonUI that started after the credential provider was registered.
 		return SignInScreenReady, nil
-	}
-	if time.Since(started) < signInScreenMinAge {
-		return SignInScreenStarting, nil
 	}
 	loaded, err := moduleLoaded(pid, strings.TrimSuffix(CredentialProviderDLL, ".dll"))
 	if err != nil || loaded {
 		return SignInScreenReady, err
+	}
+	if stale.notLoaded++; stale.notLoaded < staleLogonUIChecks {
+		return SignInScreenStarting, nil
 	}
 	if sessionUser(session) != "" {
 		return SignInScreenReady, nil
