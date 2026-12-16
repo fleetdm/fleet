@@ -28,6 +28,7 @@ import iPadOS from "./iPadOS";
 import LinuxOS from "./LinuxOS";
 import MacOS from "./MacOS";
 import { TMatchedIcon } from "./MatchedIcon";
+import MicrosoftStore from "./MicrosoftStore";
 import OnePassword from "./OnePassword";
 import Package from "./Package";
 import ZeroOneZeroEditor from "./png/010Editor.png";
@@ -583,6 +584,7 @@ import Jami from "./png/Jami.png";
 import Jamovi from "./png/Jamovi.png";
 import Jasp from "./png/Jasp.png";
 import Jellyfin from "./png/Jellyfin.png";
+import JetBrainsGateway from "./png/JetBrainsGateway.png";
 import JetBrainsToolbox from "./png/JetBrainsToolbox.png";
 import Jiggler from "./png/Jiggler.png";
 import JitsiMeet from "./png/JitsiMeet.png";
@@ -1919,6 +1921,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   jamovi: Jamovi,
   jasp: Jasp,
   jellyfin: Jellyfin,
+  "jetbrains gateway": JetBrainsGateway,
   "jetbrains toolbox": JetBrainsToolbox,
   jiggler: Jiggler,
   "jitsi meet": JitsiMeet,
@@ -2037,6 +2040,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "menubar stats": MenubarStats,
   menubarx: Menubarx,
   "merlin project": MerlinProject,
+  microsoftStore: MicrosoftStore,
   "microsoft .net desktop runtime": MicrosoftDotnetRuntime,
   "microsoft .net runtime": MicrosoftDotnetRuntime,
   "microsoft .net sdk": MicrosoftDotnetRuntime,

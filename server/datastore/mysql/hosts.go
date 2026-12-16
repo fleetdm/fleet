@@ -438,6 +438,7 @@ var hostRefs = []string{
 	"notifications_end_user",
 	"host_policy_automation_run_counts",
 	"host_mdm_uuid_owners",
+	"windows_zero_touch_hosts",
 }
 
 // NOTE: The following tables are explicity excluded from hostRefs list and accordingly are not
@@ -2932,6 +2933,10 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
 					return ctxerr.Wrap(ctx, err, "orbit enroll error clearing host_mdm entry on platform change re-enrollment")
 				}
+				// The sign-in screen that would end the hold is gone with Windows.
+				if _, err := tx.ExecContext(ctx, `DELETE FROM windows_zero_touch_hosts WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
+					return ctxerr.Wrap(ctx, err, "orbit enroll error clearing windows zero-touch hold on platform change re-enrollment")
+				}
 			}
 
 		case errors.Is(err, sql.ErrNoRows):
@@ -3017,6 +3022,12 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 		if enrollConfig.OneTimeEnrollSecretID != nil {
 			if err := consumeHostOneTimeEnrollSecret(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOrbit, host.ID,
 				agentEnrolled); err != nil {
+				return err
+			}
+		}
+
+		if enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone {
+			if err := holdWindowsZeroTouchHostDB(ctx, tx, host.ID, enrollConfig.WindowsZeroTouchHold); err != nil {
 				return err
 			}
 		}
@@ -3145,6 +3156,9 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 		case err != nil && !errors.Is(err, sql.ErrNoRows):
 			return ctxerr.Wrap(ctx, err, "check existing")
 		case errors.Is(err, sql.ErrNoRows):
+			if enrollConfig.RequireOrbitEnrolledHost {
+				return ctxerr.Wrap(ctx, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost, "no matching host")
+			}
 			// We do not support duplicate host identifiers when using TPM-backed host identity certificates.
 			if enrollConfig.IdentityCert != nil && enrollConfig.IdentityCert.HostID != nil {
 				return ctxerr.New(ctx, fmt.Sprintf("host identity cert with identifier %s already belongs to another host with host id: %d",
@@ -3189,6 +3203,10 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 			}
 		default:
 			hostID = enrolledHostInfo.ID
+
+			if enrollConfig.RequireOrbitEnrolledHost && !enrolledHostInfo.OrbitEnrolled {
+				return ctxerr.Wrap(ctx, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost, "matched host not enrolled by orbit")
+			}
 
 			// Prevent hosts from enrolling too often with the same identifier.
 			// Prior to adding this we saw many hosts (probably VMs) with the

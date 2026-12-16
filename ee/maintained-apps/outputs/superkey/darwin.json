@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.70",
+      "version": "1.71",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.knollsoft.Superkey';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.knollsoft.Superkey' AND version_compare(bundle_short_version, '1.70') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.knollsoft.Superkey' AND version_compare(bundle_short_version, '1.71') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.knollsoft.Superkey' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://superkey.app/downloads/Superkey1.70.dmg",
+      "installer_url": "https://superkey.app/downloads/Superkey1.71.dmg",
       "install_script_ref": "071e4ee9",
       "uninstall_script_ref": "2c2e0847",
-      "sha256": "e488ba92fa5fc02e2ac973c64cb0a1e33bf4510f83df7fe93c9fc5676361385c",
+      "sha256": "e7d638e06bb8b61b7fb776c33a336ff2fefcb092533789801200c33d5e645d40",
       "default_categories": [
         "Productivity"
       ]

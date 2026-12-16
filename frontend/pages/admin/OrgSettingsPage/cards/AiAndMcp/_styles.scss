@@ -1,0 +1,31 @@
+.ai-and-mcp {
+  &__ai-models,
+  &__custom,
+  &__models {
+    display: flex;
+    flex-direction: column;
+    gap: $pad-large;
+  }
+
+  &__ai-model-options {
+    display: flex;
+    flex-direction: column;
+    gap: $pad-medium;
+  }
+
+  &__models {
+    padding: $pad-large;
+    border: 1px solid $ui-fleet-black-10;
+    border-radius: $border-radius-large;
+  }
+
+  &__models-title,
+  &__models-description {
+    margin: 0;
+    font-size: $x-small;
+  }
+
+  &__models-title {
+    font-weight: $bold;
+  }
+}
