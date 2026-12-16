@@ -46,12 +46,12 @@ func (ds *Datastore) DeleteServiceNowIntegration(ctx context.Context) error {
 
 func (ds *Datastore) SaveServiceNowHost(ctx context.Context, hostID uint, externalID string, checksum []byte, syncedAt time.Time) error {
 	_, err := ds.writer(ctx).ExecContext(ctx, `
-		INSERT INTO servicenow_hosts (host_id, external_id, checksum, synced_at)
+		INSERT INTO servicenow_hosts (host_id, external_id, host_data_checksum, host_data_synced_at)
 		VALUES (?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
 			external_id = VALUES(external_id),
-			checksum = VALUES(checksum),
-			synced_at = VALUES(synced_at)`,
+			host_data_checksum = VALUES(host_data_checksum),
+			host_data_synced_at = VALUES(host_data_synced_at)`,
 		hostID, externalID, checksum, syncedAt)
 	return ctxerr.Wrap(ctx, err, "save servicenow host")
 }
