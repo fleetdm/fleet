@@ -14,7 +14,7 @@
 
 Sustainability reports for IT usually start with a spreadsheet: device counts times a published power figure. It's a reasonable guess, but it's still a guess, and it can't tell you which computers to change.
 
-Fleet's agent can read what the computers actually report. The Sustainability dashboard shows that data, then gives you the settings to act on it.
+Fleet's agent already collects what the computers actually report. The Sustainability dashboard shows that data, then gives you the settings to act on it.
 
 ## Measured, not modeled
 
@@ -31,7 +31,6 @@ Carbon is kWh times the carbon intensity of electricity in each computer's count
 
 ## What keeps computers awake
 
-<!-- TODO: add a customer quote here if Customer Success finds one with sustainability or ESG reporting goals. -->
 The easiest energy savings come from computers that never sleep. On Fleet's own work computers, 18 had sleep turned off entirely. The dashboard shows the settings behind that, by platform.
 
 ![Settings that keep computers awake, by platform](../website/assets/images/articles/12-days-of-dex-sustainability-sleep-settings-746x642@2x.png)
@@ -44,7 +43,7 @@ It also shows which apps are holding computers awake. On our Macs, the most comm
 
 Seeing the problem is the easy part. The "Fix sleep settings" panel lets you pick timeouts in minutes, then copy a macOS configuration profile, a Windows profile, or a Linux script for GNOME. Add it in Fleet, test it on one computer, then roll it out.
 
-John Marcante, CIO in residence at Deloitte, summed up what most IT leaders want from any new tool: "Find me a solution that pays for itself." Sleep settings are one of the rare changes that save energy and money from the first night.
+John Marcante, US CIO at Deloitte, summed up what most IT leaders want from any new tool: "Find me a solution that pays for itself." Sleep settings are one of the rare changes that save energy and money from the first night.
 
 ## Repair the battery, not the computer
 
@@ -54,13 +53,15 @@ Making a new computer is where most of its lifetime carbon comes from. That's wh
 
 A battery needs service when it's under 80% of its design capacity or past 1,000 cycles, and counts as worn from 80% to 89%. Of the 77 Mac laptops in our snapshot, 59 were normal, 15 were worn, and 3 needed service.
 
+The dashboard tracks the trend. When someone reports a laptop that dies by lunch, ask Fleet in Teams or Slack through [Fleet's MCP server](/guides/claude-in-slack-and-teams), for example "Which laptops have a battery that needs service?", or open the computer in Fleet to see its battery health and cycle count.
+
 ## Small settings, real savings
 
 Sustainability doesn't have to start with a big program. It can start with a list of computers that never sleep, a profile that fixes them, and a short list of batteries to replace before anyone orders a new laptop.
 
 ## See it live
 
-- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Sustainability and the other eight dashboards.
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Sustainability and the other eight dashboards. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow instead.
 - **Get a demo:** [Talk to us](/contact) about managing settings across macOS, Windows, and Linux.
 
 *This is day 8 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: your policy pass rate on any past day.*
