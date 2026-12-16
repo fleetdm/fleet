@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Store Apple SCEP challenges as a SHA-256 hash and an encrypted copy", Up_20261210082846, Down_20261210082846)
+	MigrationClient.AddMigration("Store Apple SCEP challenges as a SHA-256 hash and an encrypted copy", Up_20261210082846)
 }
 
 const scepChallengeBackfillBatchSize20261210082846 = 1000
@@ -93,8 +93,4 @@ func backfillSCEPChallenges20261210082846(tx *sql.Tx, key string, increment incr
 			increment()
 		}
 	}
-}
-
-func Down_20261210082846(tx *sql.Tx) error {
-	return nil
 }
