@@ -142,6 +142,7 @@ Some winget packages, mostly command-line tools, are a zip of the app's files wi
 - The install script extracts the zip into a folder under `Program Files`, adds that folder to the system `PATH`, and creates a key under `HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall` with `DisplayName`, `DisplayVersion`, and `Publisher`. Set `DisplayVersion` from `$PACKAGE_VERSION` so that it's always the version the patch policy compares against. Use the `DisplayName` as the `unique_identifier`, and the `Publisher` from the winget locale manifest (or set `program_publisher`).
 - Extract into a new folder next to the install folder and then swap the two. Don't extract into a temp folder and move it: a moved folder keeps the temp folder's permissions, and a folder on the system `PATH` must be writable only by administrators.
 - The uninstall script removes the folder, the `PATH` entry, and the registry key. Rename the folder before deleting it, so that a file in use fails the uninstall before anything is removed.
+- Fleet detects the app by its registry key, so a script must never leave the key and the files out of step. Use `-ErrorAction Stop` on the cmdlets that write them, and when a step fails, put back what was there before (the install script) or fail in a state that running the script again finishes (the uninstall script).
 - Set `open_process_names` to the tool's executable (e.g., `["op.exe"]`).
 
 With the registry entry in place, the generated `exists` and `patched` queries work as they do for any other Windows app.

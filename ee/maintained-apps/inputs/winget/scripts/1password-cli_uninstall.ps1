@@ -1,6 +1,6 @@
 # Removes the 1Password CLI that Fleet installed: its Program Files folder, its system
 # PATH entry, and its registry entry. A copy installed another way (for example, with
-# winget) is left alone.
+# winget) is left alone. If something can't be removed, the script fails and can be run again.
 
 $installDir = Join-Path $env:ProgramFiles '1Password CLI'
 $uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Fleet.AgileBits.1Password.CLI'
@@ -29,16 +29,26 @@ function Move-Folder($from, $to) {
     throw "Couldn't move $from to ${to}: $lastError"
 }
 
-function Remove-MachinePath($dir) {
+# Adds $dir to the system PATH, or removes it. Returns $true if PATH changed.
+function Set-MachinePathEntry($dir, [bool]$present) {
     $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($environmentKey, $true)
+    if (-not $key) { throw "Couldn't open the system environment settings." }
     try {
-        if ($key.GetValueNames() -notcontains 'Path') { return }
         $current = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-        $kept = @($current -split ';' | Where-Object {
+        $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+        if ($key.GetValueNames() -contains 'Path') { $kind = $key.GetValueKind('Path') }
+        $entries = @($current -split ';')
+        $others = @($entries | Where-Object {
                 [Environment]::ExpandEnvironmentVariables($_).Trim().TrimEnd('\') -ine $dir
             })
-        $updated = $kept -join ';'
-        if ($updated -ne $current) { $key.SetValue('Path', $updated, $key.GetValueKind('Path')) }
+        if ($present -eq ($others.Count -ne $entries.Count)) { return $false }
+        if ($present) {
+            $updated = (@($current.TrimEnd(';'), $dir) | Where-Object { $_ }) -join ';'
+        } else {
+            $updated = $others -join ';'
+        }
+        $key.SetValue('Path', $updated, $kind)
+        return $true
     } finally {
         $key.Close()
     }
@@ -58,11 +68,21 @@ try {
     Remove-Folder "$installDir.new"
     Remove-Folder $removedDir
     # Renaming the folder fails if any file in it is in use, before anything is deleted.
-    if (Test-Path -LiteralPath $installDir) { Move-Folder $installDir $removedDir }
+    $moved = Test-Path -LiteralPath $installDir
+    if ($moved) { Move-Folder $installDir $removedDir }
+    try {
+        if (Test-Path -LiteralPath $uninstallKey) { Remove-Item -LiteralPath $uninstallKey -Recurse -Force -ErrorAction Stop }
+    } catch {
+        $failure = $_
+        # Fleet still detects the app, so put its files back.
+        if ($moved) { try { Move-Folder $removedDir $installDir } catch { Write-Host "Warning: $_" } }
+        throw $failure
+    }
 
-    Remove-MachinePath $installDir
-    if (Test-Path -LiteralPath $uninstallKey) { Remove-Item -LiteralPath $uninstallKey -Recurse -Force -ErrorAction Stop }
-    try { Remove-Folder $removedDir } catch { Write-Host "Warning: $_" }
+    $leftovers = @()
+    try { Set-MachinePathEntry $installDir $false | Out-Null } catch { $leftovers += "$_" }
+    try { Remove-Folder $removedDir } catch { $leftovers += "$_" }
+    if ($leftovers.Count -gt 0) { throw ($leftovers -join ' ') }
 
     if ($wasInstalled) {
         Write-Host "Removed 1Password CLI from $installDir."

@@ -1263,7 +1263,7 @@ func TestIngestNestedInstallerType(t *testing.T) {
 }
 
 func TestIngestPortableZip(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	tempDir := t.TempDir()
 	installScript := path.Join(tempDir, "install_script.ps1")
 	uninstallScript := path.Join(tempDir, "uninstall_script.ps1")
@@ -1380,6 +1380,8 @@ func TestPreProcessInstallScript(t *testing.T) {
 		{name: "braces", script: "$version = ${PACKAGE_VERSION}", version: "2.43.0", want: "$version = '2.43.0'"},
 		{name: "double quoted", script: `$version = "$PACKAGE_VERSION"`, version: "2.43.0", want: "$version = '2.43.0'"},
 		{name: "double quoted braces", script: `$version = "${PACKAGE_VERSION}"`, version: "2.43.0", want: "$version = '2.43.0'"},
+		{name: "single quoted", script: "$version = '$PACKAGE_VERSION'", version: "2.43.0", want: "$version = '2.43.0'"},
+		{name: "single quoted braces", script: "$version = '${PACKAGE_VERSION}'", version: "2.43.0", want: "$version = '2.43.0'"},
 		{name: "every occurrence", script: "$a = $PACKAGE_VERSION; $b = $PACKAGE_VERSION", version: "1.2", want: "$a = '1.2'; $b = '1.2'"},
 		{name: "longer variable name is left alone", script: "$PACKAGE_VERSION_FILE", version: "1.2", want: "$PACKAGE_VERSION_FILE"},
 		{name: "build metadata", script: "$PACKAGE_VERSION", version: "1.2.3-rc.1+b7_x", want: "'1.2.3-rc.1+b7_x'"},

@@ -674,8 +674,8 @@ func preProcessUninstallScript(uninstallScript, productCode string) (string, err
 }
 
 // packageVersionRegex matches the $PACKAGE_VERSION placeholder in a custom install script,
-// with or without surrounding double quotes.
-var packageVersionRegex = regexp.MustCompile(`"\$PACKAGE_VERSION"|"\$\{PACKAGE_VERSION\}"|\$\{PACKAGE_VERSION\}|\$PACKAGE_VERSION\b`)
+// along with any quotes around it: the replacement brings its own.
+var packageVersionRegex = regexp.MustCompile(`"\$PACKAGE_VERSION"|"\$\{PACKAGE_VERSION\}"|'\$PACKAGE_VERSION'|'\$\{PACKAGE_VERSION\}'|\$\{PACKAGE_VERSION\}|\$PACKAGE_VERSION\b`)
 
 // embeddableVersionRegex is what a version must look like to be written into a script
 // that runs as SYSTEM: nothing that could close the quoted string it's placed in.
