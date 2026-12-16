@@ -442,3 +442,36 @@ func TestWindowsMSIXOmissionsSurviveRestart(t *testing.T) {
 	require.Equal(t, omitted(seeded), omitted(seededRestarted))
 	require.NotEqual(t, omitted(seeded), omitted(start(1, 3)))
 }
+
+func TestNextTokenCheck(t *testing.T) {
+	for _, tc := range []struct {
+		age        time.Duration
+		wantRotate bool
+		wantNext   time.Duration
+	}{
+		{0, false, deviceTokenLocalCheckInterval},
+		{59 * time.Minute, false, deviceTokenLocalCheckInterval},
+		{deviceTokenTTL - 20*time.Second, false, 20 * time.Second},
+		{deviceTokenTTL - 500*time.Millisecond, true, deviceTokenLocalCheckInterval},
+		{deviceTokenTTL, true, deviceTokenLocalCheckInterval},
+		{3 * time.Hour, true, deviceTokenLocalCheckInterval},
+	} {
+		rotate, next := nextTokenCheck(tc.age)
+		assert.Equal(t, tc.wantRotate, rotate, tc.age)
+		assert.Equal(t, tc.wantNext, next, tc.age)
+	}
+
+	// Whatever the first check's phase, the token rotates within a second of its TTL, never after it.
+	for first := time.Second; first <= deviceTokenLocalCheckInterval; first += 7 * time.Second {
+		age := first
+		for {
+			rotate, next := nextTokenCheck(age)
+			if rotate {
+				break
+			}
+			age += next
+		}
+		assert.GreaterOrEqual(t, age, deviceTokenTTL-time.Second, first)
+		assert.LessOrEqual(t, age, deviceTokenTTL, first)
+	}
+}

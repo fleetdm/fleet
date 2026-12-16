@@ -1555,8 +1555,27 @@ func (a *agent) removeBuffered(batchSize int) {
 	}
 }
 
-// deviceTokenTTL is how long the server accepts a device token; orbit rotates it at this age.
-const deviceTokenTTL = time.Hour
+const (
+	// deviceTokenTTL is how long the server accepts a device token; orbit rotates it at this age.
+	deviceTokenTTL = time.Hour
+	// deviceTokenLocalCheckInterval is how often orbit checks the token's age.
+	deviceTokenLocalCheckInterval = 30 * time.Second
+)
+
+// nextTokenCheck mirrors orbit's local token check (orbit/pkg/token/readwriter.go): rotate once the token is
+// within a second of the TTL, and when it would expire before the next check, check again when it expires.
+// A plain 30-second check would rotate up to 30 seconds after the server stops accepting the token.
+func nextTokenCheck(age time.Duration) (rotate bool, next time.Duration) {
+	remain := deviceTokenTTL - age
+	switch {
+	case remain <= time.Second:
+		return true, deviceTokenLocalCheckInterval
+	case remain < deviceTokenLocalCheckInterval:
+		return false, remain
+	default:
+		return false, deviceTokenLocalCheckInterval
+	}
+}
 
 func (a *agent) runOrbitLoop() {
 	// Create signerWrapper if HTTP signatures are enabled
@@ -1688,7 +1707,8 @@ func (a *agent) runOrbitLoop() {
 	orbitTokenRemoteCheckTicker := time.Tick(5 * time.Minute)
 	// orbit checks the token's age every 30 seconds and rotates it at the
 	// server's 1-hour TTL, so a host back from offline doesn't keep an expired token
-	orbitTokenLocalCheckTicker := time.Tick(30 * time.Second)
+	orbitTokenLocalCheck := time.NewTimer(deviceTokenLocalCheckInterval)
+	defer orbitTokenLocalCheck.Stop()
 	// orbit polls the /orbit/ping endpoint every 5 minutes to check if the
 	// server capabilities have changed
 	capabilitiesCheckerTicker := time.Tick(5 * time.Minute)
@@ -1778,13 +1798,16 @@ func (a *agent) runOrbitLoop() {
 					rotateToken()
 				}
 			}
-		case <-orbitTokenLocalCheckTicker:
-			if !a.online(time.Now()) {
-				continue
+		case <-orbitTokenLocalCheck.C:
+			next := deviceTokenLocalCheckInterval
+			if a.online(time.Now()) && !a.disableFleetDesktop && tokenRotationEnabled {
+				var rotate bool
+				rotate, next = nextTokenCheck(time.Since(tokenSetAt))
+				if rotate {
+					rotateToken()
+				}
 			}
-			if !a.disableFleetDesktop && tokenRotationEnabled && time.Since(tokenSetAt) >= deviceTokenTTL {
-				rotateToken()
-			}
+			orbitTokenLocalCheck.Reset(next)
 		case <-capabilitiesCheckerTicker:
 			if !a.online(time.Now()) {
 				continue
