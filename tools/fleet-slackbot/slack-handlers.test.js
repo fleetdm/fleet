@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { ActivityLog, cleanName, formatRequesterLine, describeRequester } = require("./slack-handlers");
+const { ActivityLog, cleanName, formatRequesterLine, describeRequester, formatPrCreatedText } = require("./slack-handlers");
 
 test("activity log fits in a chat.update message", () => {
   const log = new ActivityLog();
@@ -122,4 +122,18 @@ test("requester name cannot carry markdown or an @mention", () => {
   assert.equal(cleanName("@octocat [x](https://example.com)\n# hi"), "octocat xhttpsexample.com hi");
   assert.equal(cleanName("  Zoë  O'Brien-Smith Jr. "), "Zoë O'Brien-Smith Jr.");
   assert.equal(cleanName(undefined), "");
+});
+
+test("PR link still works when the title has characters Slack treats as markup", () => {
+  const text = formatPrCreatedText("https://github.com/fleetdm/fleet/pull/1", {
+    prTitle: "Add low disk space (<20% free) reports to Workstations",
+    summary: "Returns hosts with <20% free & >80% used.",
+    changes: [{ filePath: "lib/all/reports/low-disk.yml", changeDescription: "New report for <20% free" }],
+  });
+  assert.equal(
+    text,
+    ":white_check_mark: *<https://github.com/fleetdm/fleet/pull/1|Add low disk space (&lt;20% free) reports to Workstations>*\n\n" +
+      "Returns hosts with &lt;20% free &amp; &gt;80% used.\n\n" +
+      "*Files changed:*\n• `lib/all/reports/low-disk.yml` — New report for &lt;20% free"
+  );
 });
