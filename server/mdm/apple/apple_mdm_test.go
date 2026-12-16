@@ -1519,35 +1519,47 @@ func TestSendManagedLocalAccountRotationCommands(t *testing.T) {
 		require.NoError(t, sendManagedLocalAccountRotationCommandsWithCommander(ctx, ds, mockCommander, logger, nil))
 	})
 
-	t.Run("APNs error keeps pending state and still logs activity", func(t *testing.T) {
-		ds := new(mock.Store)
-		ds.GetManagedLocalAccountsForAutoRotationFunc = func(ctx context.Context) ([]fleet.HostManagedLocalAccountAutoRotationInfo, error) {
-			return []fleet.HostManagedLocalAccountAutoRotationInfo{
-				{HostUUID: "uuid-4", HostID: 4, DisplayName: "host-4", AccountUUID: "acct-4", InitiatedByFleet: true},
-			}, nil
-		}
-		ds.InitiateManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID, plaintextPassword, cmdUUID string) error {
-			return nil
-		}
-		var clearCalled bool
-		ds.ClearManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID string) error {
-			clearCalled = true
-			return nil
-		}
-		mockCommander := &mockManagedLocalAccountCommander{
-			setAutoAdminPasswordFn: func(ctx context.Context, hostUUID, guid string, passwordHashPlist []byte, cmdUUID string) error {
-				return &APNSDeliveryError{errorsByUUID: map[string]error{hostUUID: errors.New("push failed")}}
-			},
-		}
-		var loggedActivities []fleet.ActivityDetails
-		newActivityFn := func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
-			loggedActivities = append(loggedActivities, activity)
-			return nil
-		}
-		require.NoError(t, sendManagedLocalAccountRotationCommandsWithCommander(ctx, ds, mockCommander, logger, newActivityFn))
-		require.False(t, clearCalled, "APNs failures must not roll back pending rotation — the command is persisted")
-		require.Len(t, loggedActivities, 1)
-	})
+	pushErrs := map[string]func(hostUUID string) error{
+		"per device": func(hostUUID string) error {
+			return ctxerr.Wrap(ctx, &NotificationFailedError{
+				err: &APNSDeliveryError{errorsByUUID: map[string]error{hostUUID: errors.New("push failed")}},
+			}, "sending notifications")
+		},
+		"not per device": func(string) error {
+			return ctxerr.Wrap(ctx, &NotificationFailedError{err: errors.New("push certificate expired")}, "sending notifications")
+		},
+	}
+	for name, pushErr := range pushErrs {
+		t.Run("APNs error keeps pending state and still logs activity: "+name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetManagedLocalAccountsForAutoRotationFunc = func(ctx context.Context) ([]fleet.HostManagedLocalAccountAutoRotationInfo, error) {
+				return []fleet.HostManagedLocalAccountAutoRotationInfo{
+					{HostUUID: "uuid-4", HostID: 4, DisplayName: "host-4", AccountUUID: "acct-4", InitiatedByFleet: true},
+				}, nil
+			}
+			ds.InitiateManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID, plaintextPassword, cmdUUID string) error {
+				return nil
+			}
+			var clearCalled bool
+			ds.ClearManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID string) error {
+				clearCalled = true
+				return nil
+			}
+			mockCommander := &mockManagedLocalAccountCommander{
+				setAutoAdminPasswordFn: func(ctx context.Context, hostUUID, guid string, passwordHashPlist []byte, cmdUUID string) error {
+					return pushErr(hostUUID)
+				},
+			}
+			var loggedActivities []fleet.ActivityDetails
+			newActivityFn := func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
+				loggedActivities = append(loggedActivities, activity)
+				return nil
+			}
+			require.NoError(t, sendManagedLocalAccountRotationCommandsWithCommander(ctx, ds, mockCommander, logger, newActivityFn))
+			require.False(t, clearCalled, "APNs failures must not roll back pending rotation — the command is persisted")
+			require.Len(t, loggedActivities, 1)
+		})
+	}
 
 	t.Run("persistence error rolls back pending rotation and skips activity", func(t *testing.T) {
 		ds := new(mock.Store)

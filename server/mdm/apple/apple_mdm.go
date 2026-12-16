@@ -2678,7 +2678,7 @@ type ManagedLocalAccountRotationStore interface {
 //
 // Outcomes:
 //   - err == nil: command persisted in nano AND APNs push succeeded.
-//   - errors.As(err, &APNSDeliveryError{}): command persisted, APNs push failed.
+//   - err is a *NotificationFailedError: command persisted, APNs push failed.
 //     Pending state is preserved; caller should still log the rotation activity.
 //   - any other err: pending state has been (or never was) unwound so the caller
 //     can retry cleanly. If the rollback itself failed, rollbackErr is non-nil.
@@ -2702,8 +2702,9 @@ func EnqueueManagedLocalAccountRotation(
 	}
 
 	if sendErr := commander.SetAutoAdminPassword(ctx, hostUUID, accountUUID, hashPlist, cmdUUID); sendErr != nil {
-		var apnsErr *APNSDeliveryError
-		if errors.As(sendErr, &apnsErr) {
+		// The new password's hash is in the queued command, so rolling back here would
+		// leave Fleet holding a password the device no longer has.
+		if _, pushFailed := errors.AsType[*NotificationFailedError](sendErr); pushFailed {
 			return cmdUUID, sendErr, nil
 		}
 		if clearErr := ds.ClearManagedLocalAccountRotation(ctx, hostUUID); clearErr != nil {
@@ -2765,8 +2766,7 @@ func sendManagedLocalAccountRotationCommandsWithCommander(
 					"host_uuid", host.HostUUID, "err", sendErr)
 				continue
 			}
-			var apnsErr *APNSDeliveryError
-			if errors.As(sendErr, &apnsErr) {
+			if _, pushFailed := errors.AsType[*NotificationFailedError](sendErr); pushFailed {
 				// Command persisted but push failed — pending state is preserved
 				// so the device picks it up on next checkin. Still log activity
 				// if the row was view-driven.
