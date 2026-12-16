@@ -81,7 +81,7 @@ func newReplacer(patterns []string) *strings.Replacer {
 		return nil
 	}
 	slices.SortFunc(unique, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
-	oldnew := make([]string, 0, len(unique)*2)
+	var oldnew []string
 	for _, p := range unique {
 		oldnew = append(oldnew, p, Placeholder)
 	}
