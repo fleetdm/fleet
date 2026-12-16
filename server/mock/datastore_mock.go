@@ -2460,6 +2460,12 @@ type ConditionalAccessMicrosoftMarkSetupDoneFunc func(ctx context.Context) error
 
 type ConditionalAccessMicrosoftDeleteFunc func(ctx context.Context) error
 
+type ServiceNowAPIKeyFunc func(ctx context.Context) (string, error)
+
+type SaveServiceNowAPIKeyFunc func(ctx context.Context, apiKey string) error
+
+type DeleteServiceNowIntegrationFunc func(ctx context.Context) error
+
 type SaveServiceNowHostFunc func(ctx context.Context, hostID uint, externalID string, checksum []byte, syncedAt time.Time) error
 
 type GetGoogleConditionalAccessIntegrationFunc func(ctx context.Context) (*fleet.ConditionalAccessGoogleIntegration, error)
@@ -6358,6 +6364,15 @@ type DataStore struct {
 
 	ConditionalAccessMicrosoftDeleteFunc        ConditionalAccessMicrosoftDeleteFunc
 	ConditionalAccessMicrosoftDeleteFuncInvoked bool
+
+	ServiceNowAPIKeyFunc        ServiceNowAPIKeyFunc
+	ServiceNowAPIKeyFuncInvoked bool
+
+	SaveServiceNowAPIKeyFunc        SaveServiceNowAPIKeyFunc
+	SaveServiceNowAPIKeyFuncInvoked bool
+
+	DeleteServiceNowIntegrationFunc        DeleteServiceNowIntegrationFunc
+	DeleteServiceNowIntegrationFuncInvoked bool
 
 	SaveServiceNowHostFunc        SaveServiceNowHostFunc
 	SaveServiceNowHostFuncInvoked bool
@@ -15252,6 +15267,27 @@ func (s *DataStore) ConditionalAccessMicrosoftDelete(ctx context.Context) error 
 	s.ConditionalAccessMicrosoftDeleteFuncInvoked = true
 	s.mu.Unlock()
 	return s.ConditionalAccessMicrosoftDeleteFunc(ctx)
+}
+
+func (s *DataStore) ServiceNowAPIKey(ctx context.Context) (string, error) {
+	s.mu.Lock()
+	s.ServiceNowAPIKeyFuncInvoked = true
+	s.mu.Unlock()
+	return s.ServiceNowAPIKeyFunc(ctx)
+}
+
+func (s *DataStore) SaveServiceNowAPIKey(ctx context.Context, apiKey string) error {
+	s.mu.Lock()
+	s.SaveServiceNowAPIKeyFuncInvoked = true
+	s.mu.Unlock()
+	return s.SaveServiceNowAPIKeyFunc(ctx, apiKey)
+}
+
+func (s *DataStore) DeleteServiceNowIntegration(ctx context.Context) error {
+	s.mu.Lock()
+	s.DeleteServiceNowIntegrationFuncInvoked = true
+	s.mu.Unlock()
+	return s.DeleteServiceNowIntegrationFunc(ctx)
 }
 
 func (s *DataStore) SaveServiceNowHost(ctx context.Context, hostID uint, externalID string, checksum []byte, syncedAt time.Time) error {

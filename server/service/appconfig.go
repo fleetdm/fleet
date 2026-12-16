@@ -19,6 +19,7 @@ import (
 	"slices"
 	strconv "strconv"
 	"strings"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/pkg/rawjson"
@@ -33,6 +34,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/platform/logging"
 	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/service/externalsvc"
 	"github.com/fleetdm/fleet/v4/server/version"
 	"golang.org/x/text/unicode/norm"
 )
@@ -820,6 +822,20 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return nil, ctxerr.Wrap(ctx, invalid)
 	}
 
+	oldServiceNow := oldAppConfig.Integrations.ServiceNow.Copy()
+	var serviceNowClient *externalsvc.ServiceNow
+	// The decode already kept the stored connection for an absent key and removed it for a null one.
+	if given := newAppConfig.Integrations.ServiceNow; given != nil {
+		if !lic.IsPremium() {
+			invalid.Append("integrations.servicenow", ErrMissingLicense.Error())
+			return nil, ctxerr.Wrap(ctx, invalid)
+		}
+		if err := svc.loadServiceNowKey(ctx, oldServiceNow); err != nil {
+			return nil, err
+		}
+		serviceNowClient = mergeServiceNowIntegration(appConfig, oldServiceNow, given, invalid)
+	}
+
 	// Handle Google Workspace API key preservation/replacement (same masking
 	// semantics as Google Calendar): a masked or omitted api_key_json means
 	// "keep the existing service account credentials".
@@ -1276,6 +1292,11 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return obfuscatedAppConfig, nil
 	}
 
+	// Tested before the steps below, which delete integrations from fleets ahead of the save.
+	if err := testServiceNowConnection(ctx, serviceNowClient); err != nil {
+		return nil, err
+	}
+
 	// Perform validation of the applied SMTP settings.
 	if newAppConfig.SMTPSettings != nil {
 		// Ignore the values for SMTPEnabled and SMTPConfigured.
@@ -1418,6 +1439,13 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	}
 	dropGoogleConditionalAccessStatus(appConfig)
 
+	// Before the app config: the other order could leave a new URL paired with
+	// the old key, or the key of a removed connection behind with no way to retry.
+	newServiceNow, err := svc.takeServiceNowKey(ctx, appConfig, oldServiceNow)
+	if err != nil {
+		return nil, err
+	}
+
 	if err := svc.ds.SaveAppConfig(ctx, appConfig); err != nil {
 		return nil, err
 	}
@@ -1525,6 +1553,12 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	if act := googleWorkspaceActivity(oldAppConfig.Integrations.GoogleWorkspace, appConfig.Integrations.GoogleWorkspace); act != nil {
 		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), act); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "create activity for google workspace integration change")
+		}
+	}
+
+	if act := serviceNowActivity(oldServiceNow, newServiceNow); act != nil {
+		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), act); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "create activity for ServiceNow integration change")
 		}
 	}
 
@@ -2167,6 +2201,111 @@ func validateSMTPPasswordForNewDestination(incoming *fleet.SMTPSettings, old fle
 		merged.SMTPUserName != old.SMTPUserName || merged.SMTPAuthenticationType != old.SMTPAuthenticationType {
 		invalid.Append("smtp_settings.password", "smtp_settings.password must be provided when changing server, port, user_name, or authentication_type")
 	}
+}
+
+// A hung instance must fail the request before the server's 40-second write
+// timeout drops the connection. A var so tests can shorten it.
+var serviceNowConnectionTestTimeout = 30 * time.Second
+
+// Returns a client only when the URL or key changed, so an unchanged connection isn't tested again.
+func mergeServiceNowIntegration(
+	appConfig *fleet.AppConfig, old, given *fleet.ServiceNowIntegration, invalid *fleet.InvalidArgumentError,
+) *externalsvc.ServiceNow {
+	merged := fleet.ServiceNowIntegration{
+		URL:    strings.TrimRight(strings.TrimSpace(given.URL), "/"),
+		APIKey: strings.TrimSpace(given.APIKey),
+	}
+	if merged.URL == "" {
+		invalid.Append("integrations.servicenow", "ServiceNow URL is required")
+		return nil
+	}
+	if merged.APIKey == "" || merged.APIKey == fleet.MaskedPassword {
+		switch {
+		case old == nil || old.APIKey == "":
+			invalid.Append("integrations.servicenow", "ServiceNow API key is required")
+			return nil
+		case merged.URL != old.URL:
+			// The connection test would send the stored key to a host picked by someone who doesn't know it.
+			invalid.Append("integrations.servicenow", "ServiceNow API key is required when the URL changes")
+			return nil
+		}
+		merged.APIKey = old.APIKey
+	}
+	appConfig.Integrations.ServiceNow = &merged
+	if old != nil && *old == merged {
+		return nil
+	}
+
+	client, err := externalsvc.NewServiceNowClient(merged.URL, merged.APIKey)
+	if err != nil {
+		invalid.Append("integrations.servicenow", err.Error())
+		return nil
+	}
+	return client
+}
+
+// The app config holds the URL only. Without the stored key, a request that
+// sends the same key again would count as a change.
+func (svc *Service) loadServiceNowKey(ctx context.Context, stored *fleet.ServiceNowIntegration) error {
+	if stored == nil {
+		return nil
+	}
+	apiKey, err := svc.ds.ServiceNowAPIKey(ctx)
+	if err != nil && !fleet.IsNotFound(err) {
+		return ctxerr.Wrap(ctx, err, "get ServiceNow API key")
+	}
+	stored.APIKey = apiKey
+	return nil
+}
+
+// takeServiceNowKey clears the key from the app config, since it is stored encrypted in
+// servicenow_integrations and never with the app config. It saves the key when it changed
+// and deletes it when the connection was removed. It returns the connection with its key.
+func (svc *Service) takeServiceNowKey(ctx context.Context, appConfig *fleet.AppConfig, old *fleet.ServiceNowIntegration) (*fleet.ServiceNowIntegration, error) {
+	current := appConfig.Integrations.ServiceNow.Copy()
+	if current == nil {
+		if old == nil {
+			return nil, nil
+		}
+		return nil, ctxerr.Wrap(ctx, svc.ds.DeleteServiceNowIntegration(ctx), "delete ServiceNow integration")
+	}
+	appConfig.Integrations.ServiceNow.APIKey = ""
+	if current.APIKey != "" && (old == nil || current.APIKey != old.APIKey) {
+		if err := svc.ds.SaveServiceNowAPIKey(ctx, current.APIKey); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "save ServiceNow API key")
+		}
+	}
+	return current, nil
+}
+
+// A new key counts as an edit, so a key rotation shows up in the audit log.
+func serviceNowActivity(old, current *fleet.ServiceNowIntegration) fleet.ActivityDetails {
+	switch {
+	case old == nil && current != nil:
+		return fleet.ActivityTypeAddedServiceNowIntegration{URL: current.URL}
+	case old != nil && current == nil:
+		return fleet.ActivityTypeDeletedServiceNowIntegration{URL: old.URL}
+	case old != nil && current != nil && *old != *current:
+		return fleet.ActivityTypeEditedServiceNowIntegration{URL: current.URL}
+	}
+	return nil
+}
+
+func testServiceNowConnection(ctx context.Context, client *externalsvc.ServiceNow) error {
+	if client == nil {
+		return nil
+	}
+	testCtx, cancel := context.WithTimeout(ctx, serviceNowConnectionTestTimeout)
+	defer cancel()
+	err := client.TestConnection(testCtx)
+	if err == nil {
+		return nil
+	}
+	reason := err.Error()
+	if testCtx.Err() != nil && ctx.Err() == nil {
+		reason = "ServiceNow didn't respond in time. Check the URL, and that Fleet can reach the instance"
+	}
+	return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("integrations.servicenow", reason))
 }
 
 // validateCertificateRequestIdentityControlsLicense premium-gates the request_certificate IdP

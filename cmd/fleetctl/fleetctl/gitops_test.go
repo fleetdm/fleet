@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -443,6 +444,159 @@ org_settings:
 			require.Nil(t, savedAppConfig.Integrations.GoogleConditionalAccess)
 		})
 	}
+}
+
+func writeServiceNowGitOpsFile(t *testing.T, integrations string) string {
+	tmpFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	require.NoError(t, err)
+	_, err = fmt.Fprintf(tmpFile, `
+controls:
+queries:
+policies:
+agent_options:
+org_settings:
+  server_settings:
+    server_url: $FLEET_SERVER_URL
+  org_info:
+    contact_url: https://example.com/contact
+    org_name: GitOps ServiceNow Test
+%s
+  secrets:
+`, integrations)
+	require.NoError(t, err)
+	require.NoError(t, tmpFile.Close())
+	return tmpFile.Name()
+}
+
+func TestGitOpsGlobalServiceNow(t *testing.T) {
+	// Cannot run t.Parallel() because it sets environment variables.
+	const apiKey = "servicenow-api-key"
+	var requests atomic.Int32
+	instance := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Header.Get("x-sn-apikey") != apiKey:
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"message":"User is not authenticated","detail":"Required to provide Auth information"},"status":"failure"}`))
+		case r.URL.Path == "/api/now/table/sys_choice":
+			_, _ = w.Write([]byte(`{"result":[{"label":"Fleet"}]}`))
+		case r.URL.Path == "/api/now/identifyreconcile/query":
+			_, _ = w.Write([]byte(`{"result":{"items":[]}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(instance.Close)
+
+	// The Fleet server's HTTP clients are built on http.DefaultTransport, so
+	// that's where the test certificate has to be trusted.
+	origTransport := http.DefaultTransport
+	http.DefaultTransport = instance.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = origTransport })
+
+	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	_, ds := testing_utils.RunServerWithMockedDS(t, &service.TestServerOpts{
+		License:       license,
+		KeyValueStore: testing_utils.NewMemKeyValueStore(),
+	})
+	setupEmptyGitOpsMocks(ds)
+
+	stored := &fleet.AppConfig{}
+	storedKey := ""
+	ds.ServiceNowAPIKeyFunc = func(ctx context.Context) (string, error) {
+		if storedKey == "" {
+			return "", &notFoundError{}
+		}
+		return storedKey, nil
+	}
+	ds.SaveServiceNowAPIKeyFunc = func(ctx context.Context, apiKey string) error {
+		storedKey = apiKey
+		return nil
+	}
+	ds.DeleteServiceNowIntegrationFunc = func(ctx context.Context) error {
+		storedKey = ""
+		return nil
+	}
+	saves := 0
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return stored.Copy(), nil
+	}
+	ds.SaveAppConfigFunc = func(ctx context.Context, config *fleet.AppConfig) error {
+		saves++
+		stored = config.Copy()
+		return nil
+	}
+	ds.ApplyEnrollSecretsFunc = func(ctx context.Context, teamID *uint, secrets []*fleet.EnrollSecret) error {
+		return nil
+	}
+
+	t.Setenv("FLEET_SERVER_URL", "https://fleet.example.com")
+	t.Setenv("SERVICENOW_URL", instance.URL)
+	t.Setenv("SERVICENOW_API_KEY", apiKey)
+	connected := writeServiceNowGitOpsFile(t,
+		"  integrations:\n    servicenow:\n      url: $SERVICENOW_URL\n      api_key: $SERVICENOW_API_KEY")
+
+	_ = runAppForTest(t, []string{"gitops", "-f", connected, "--dry-run"})
+	require.Zero(t, saves)
+	require.Zero(t, requests.Load())
+
+	_ = runAppForTest(t, []string{"gitops", "-f", connected})
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: instance.URL}, stored.Integrations.ServiceNow)
+	require.Equal(t, apiKey, storedKey)
+	require.EqualValues(t, 2, requests.Load())
+
+	_ = runAppForTest(t, []string{"gitops", "-f", connected})
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: instance.URL}, stored.Integrations.ServiceNow)
+	require.Equal(t, apiKey, storedKey)
+	require.EqualValues(t, 2, requests.Load(), "an unchanged connection is not tested again")
+
+	t.Setenv("SERVICENOW_API_KEY", "wrong-key")
+	savesBefore := saves
+	_, err := runAppNoChecks([]string{"gitops", "-f", connected})
+	require.ErrorContains(t, err, "ServiceNow rejected the API key")
+	require.Equal(t, savesBefore, saves)
+	require.Equal(t, apiKey, storedKey)
+
+	for _, integrations := range []string{"  integrations:\n    servicenow:", "  integrations:"} {
+		stored.Integrations.ServiceNow, storedKey = &fleet.ServiceNowIntegration{URL: instance.URL}, apiKey
+		_ = runAppForTest(t, []string{"gitops", "-f", writeServiceNowGitOpsFile(t, integrations)})
+		require.Nil(t, stored.Integrations.ServiceNow, integrations)
+		require.Empty(t, storedKey, integrations)
+	}
+}
+
+func TestGitOpsGlobalServiceNowRequiresPremium(t *testing.T) {
+	// Cannot run t.Parallel() because it sets environment variables.
+	_, ds := testing_utils.RunServerWithMockedDS(t)
+	setupEmptyGitOpsMocks(ds)
+
+	stored := &fleet.AppConfig{}
+	saveCalled := false
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return stored.Copy(), nil
+	}
+	ds.SaveAppConfigFunc = func(ctx context.Context, config *fleet.AppConfig) error {
+		saveCalled = true
+		stored = config.Copy()
+		return nil
+	}
+	ds.ApplyEnrollSecretsFunc = func(ctx context.Context, teamID *uint, secrets []*fleet.EnrollSecret) error {
+		return nil
+	}
+
+	t.Setenv("FLEET_SERVER_URL", "https://fleet.example.com")
+	_, err := runAppNoChecks([]string{"gitops", "-f", writeServiceNowGitOpsFile(t,
+		"  integrations:\n    servicenow:\n      url: https://example.service-now.com\n      api_key: key")})
+	require.ErrorContains(t, err, "missing or invalid license")
+	require.False(t, saveCalled)
+
+	// Left over from before a license downgrade.
+	stored.Integrations.ServiceNow = &fleet.ServiceNowIntegration{URL: "https://example.service-now.com"}
+	ds.DeleteServiceNowIntegrationFunc = func(ctx context.Context) error { return nil }
+	_ = runAppForTest(t, []string{"gitops", "-f", writeServiceNowGitOpsFile(t, "  integrations:")})
+	require.Nil(t, stored.Integrations.ServiceNow)
+	require.True(t, ds.DeleteServiceNowIntegrationFuncInvoked)
 }
 
 func TestGitOpsQueryLabelsIncludeAnyRequiresPremium(t *testing.T) {

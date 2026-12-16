@@ -217,6 +217,10 @@
       "customer_id": "C02cajzvg",
       "admin_email": "admin@fleetdm.com",
       "api_key_json": "********"
+    },
+    "servicenow": {
+      "url": "https://example.service-now.com",
+      "api_key": "********"
     }
   },
   "mdm": {

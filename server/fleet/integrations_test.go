@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -124,6 +125,33 @@ func TestGoogleWorkspaceObfuscateAndClone(t *testing.T) {
 	b, err := ac.Integrations.GoogleWorkspace[0].ApiKey.MarshalJSON()
 	require.NoError(t, err)
 	assert.JSONEq(t, `"`+MaskedPassword+`"`, string(b))
+}
+
+func TestServiceNowObfuscateAndClone(t *testing.T) {
+	ac := &AppConfig{}
+	b, err := json.Marshal(ac.Integrations)
+	require.NoError(t, err)
+	assert.Contains(t, string(b), `"servicenow":null`)
+
+	cloned, err := ac.Clone()
+	require.NoError(t, err)
+	assert.Nil(t, cloned.(*AppConfig).Integrations.ServiceNow)
+	ac.Obfuscate()
+	assert.Nil(t, ac.Integrations.ServiceNow)
+
+	ac.Integrations.ServiceNow = &ServiceNowIntegration{URL: "https://example.service-now.com", APIKey: "secret"}
+	cloned, err = ac.Clone()
+	require.NoError(t, err)
+	clonedAC := cloned.(*AppConfig)
+	require.Equal(t, ac.Integrations.ServiceNow, clonedAC.Integrations.ServiceNow)
+	clonedAC.Integrations.ServiceNow.APIKey = "mutated"
+	assert.Equal(t, "secret", ac.Integrations.ServiceNow.APIKey)
+
+	ac.Obfuscate()
+	b, err = json.Marshal(ac.Integrations)
+	require.NoError(t, err)
+	assert.Contains(t, string(b), `"servicenow":{"url":"https://example.service-now.com","api_key":"`+MaskedPassword+`"}`)
+	assert.NotContains(t, string(b), "secret")
 }
 
 func TestIntegrationsIsGoogleWorkspaceConfigured(t *testing.T) {

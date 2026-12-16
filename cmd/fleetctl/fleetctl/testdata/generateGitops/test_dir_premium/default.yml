@@ -143,6 +143,9 @@ org_settings:
       project_key: some-jira-project-key
       url: https://some-jira-url.com
       username: some-jira-username
+    servicenow:
+      api_key: # TODO: Add your ServiceNow API key here
+      url: https://example.service-now.com
     zendesk:
     - api_token: # TODO: Add your Zendesk API token here
       email: some-zendesk-email@example.com

@@ -24,6 +24,7 @@ import (
 
 	"github.com/docker/go-units"
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	mdmtest "github.com/fleetdm/fleet/v4/server/mdm/testing_utils"
@@ -2766,6 +2767,105 @@ func (s *integrationEnterpriseTestSuite) TestExternalIntegrationsTeamConfig() {
 	}`), http.StatusOK, &appCfgResp)
 	require.Empty(t, appCfgResp.Integrations.Jira)
 	require.Empty(t, appCfgResp.Integrations.Zendesk)
+}
+
+func (s *integrationEnterpriseTestSuite) TestServiceNowIntegrationConfig() {
+	t := s.T()
+
+	const apiKey = "servicenow-api-key"
+	instance := newFakeServiceNow(t, apiKey)
+	otherInstance := newFakeServiceNow(t, apiKey)
+	t.Cleanup(func() {
+		s.DoRaw("PATCH", "/api/latest/fleet/config", []byte(`{"integrations": {"servicenow": null}}`), http.StatusOK)
+	})
+	patch := func(url, key string, status int) *http.Response {
+		return s.DoRaw("PATCH", "/api/latest/fleet/config",
+			fmt.Appendf(nil, `{"integrations": {"servicenow": {"url": %q, "api_key": %q}}}`, url, key), status)
+	}
+	stored := func() *fleet.ServiceNowIntegration {
+		ctx := ctxdb.RequirePrimary(t.Context(), true)
+		ac, err := s.ds.AppConfig(ctx)
+		require.NoError(t, err)
+		apiKey, err := s.ds.ServiceNowAPIKey(ctx)
+		if ac.Integrations.ServiceNow == nil {
+			require.True(t, fleet.IsNotFound(err), "got %v", err)
+			return nil
+		}
+		require.NoError(t, err)
+		require.Empty(t, ac.Integrations.ServiceNow.APIKey, "the API key must not be saved with the app config")
+		return &fleet.ServiceNowIntegration{URL: ac.Integrations.ServiceNow.URL, APIKey: apiKey}
+	}
+
+	require.Nil(t, s.getConfig().Integrations.ServiceNow)
+
+	res := patch(instance.URL, "wrong-key", http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), "ServiceNow rejected the API key")
+	require.Nil(t, stored())
+
+	var resp appConfigResponse
+	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(fmt.Appendf(nil,
+		`{"integrations": {"servicenow": {"url": %q, "api_key": %q}}}`, instance.URL+"/", apiKey)), http.StatusOK, &resp)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: instance.URL, APIKey: fleet.MaskedPassword}, resp.Integrations.ServiceNow)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: instance.URL, APIKey: fleet.MaskedPassword}, s.getConfig().Integrations.ServiceNow)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: instance.URL, APIKey: apiKey}, stored())
+	added := s.lastActivityOfTypeMatches(fleet.ActivityTypeAddedServiceNowIntegration{}.ActivityName(), fmt.Sprintf(`{"url": %q}`, instance.URL), 0)
+
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		var encryptedKey, appConfigJSON []byte
+		require.NoError(t, sqlx.GetContext(t.Context(), q, &encryptedKey, `SELECT api_key FROM servicenow_integrations WHERE id = 1`))
+		require.NoError(t, sqlx.GetContext(t.Context(), q, &appConfigJSON, `SELECT json_value FROM app_config_json WHERE id = 1`))
+		require.NotEmpty(t, encryptedKey)
+		require.NotContains(t, string(encryptedKey), apiKey)
+		require.NotContains(t, string(appConfigJSON), apiKey)
+		var saved struct {
+			Integrations struct {
+				ServiceNow map[string]any `json:"servicenow"`
+			} `json:"integrations"`
+		}
+		require.NoError(t, json.Unmarshal(appConfigJSON, &saved))
+		require.Equal(t, map[string]any{"url": instance.URL}, saved.Integrations.ServiceNow)
+		return nil
+	})
+
+	// What the other integration cards send.
+	s.DoRaw("PATCH", "/api/latest/fleet/config", []byte(`{"integrations": {"jira": [], "zendesk": []}}`), http.StatusOK)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: instance.URL, APIKey: apiKey}, stored())
+
+	instance.requests.Store(0)
+	res = patch(otherInstance.URL, fleet.MaskedPassword, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), "ServiceNow API key is required when the URL changes")
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: instance.URL, APIKey: apiKey}, stored())
+	require.Zero(t, instance.requests.Load())
+	require.Zero(t, otherInstance.requests.Load())
+
+	patch(otherInstance.URL, apiKey, http.StatusOK)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: otherInstance.URL, APIKey: apiKey}, stored())
+	require.EqualValues(t, 2, otherInstance.requests.Load())
+	require.Zero(t, instance.requests.Load())
+	edited := s.lastActivityOfTypeMatches(fleet.ActivityTypeEditedServiceNowIntegration{}.ActivityName(), fmt.Sprintf(`{"url": %q}`, otherInstance.URL), 0)
+
+	otherInstance.noDiscoverySource.Store(true)
+	otherInstance.requests.Store(0)
+	patch(otherInstance.URL+"/", fleet.MaskedPassword, http.StatusOK)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: otherInstance.URL, APIKey: apiKey}, stored())
+	require.Zero(t, otherInstance.requests.Load())
+
+	instance.noDiscoverySource.Store(true)
+	res = patch(instance.URL, apiKey, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), `ServiceNow has no "Fleet" discovery source`)
+	require.Equal(t, &fleet.ServiceNowIntegration{URL: otherInstance.URL, APIKey: apiKey}, stored())
+
+	// The saves in between that changed nothing, and the rejected ones, recorded nothing.
+	s.lastActivityOfTypeMatches(fleet.ActivityTypeAddedServiceNowIntegration{}.ActivityName(), "", added)
+	s.lastActivityOfTypeMatches(fleet.ActivityTypeEditedServiceNowIntegration{}.ActivityName(), "", edited)
+
+	s.DoRaw("PATCH", "/api/latest/fleet/config", []byte(`{"integrations": {"servicenow": null}}`), http.StatusOK)
+	require.Nil(t, stored())
+	require.Nil(t, s.getConfig().Integrations.ServiceNow)
+	s.lastActivityOfTypeMatches(fleet.ActivityTypeDeletedServiceNowIntegration{}.ActivityName(), fmt.Sprintf(`{"url": %q}`, otherInstance.URL), 0)
+
+	res = patch(instance.URL, fleet.MaskedPassword, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), "ServiceNow API key is required")
 }
 
 func (s *integrationEnterpriseTestSuite) TestNoTeamWebhookConfig() {

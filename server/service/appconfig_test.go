@@ -13,7 +13,9 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
@@ -837,6 +839,7 @@ func TestAppConfigSecretsObfuscated(t *testing.T) {
 						"universe_domain":              "googleapis.com",
 					}}},
 				},
+				ServiceNow: &fleet.ServiceNowIntegration{URL: "https://example.service-now.com", APIKey: "servicenowkey"},
 			},
 		}, nil
 	}
@@ -916,6 +919,8 @@ func TestAppConfigSecretsObfuscated(t *testing.T) {
 				require.Equal(t, ac.Integrations.Zendesk[0].APIToken, fleet.MaskedPassword)
 				// Verify Google Calendar API key is masked (will serialize to "********")
 				require.True(t, ac.Integrations.GoogleCalendar[0].ApiKey.IsMasked())
+				require.Equal(t, "https://example.service-now.com", ac.Integrations.ServiceNow.URL)
+				require.Equal(t, fleet.MaskedPassword, ac.Integrations.ServiceNow.APIKey)
 			}
 		})
 	}
@@ -3414,6 +3419,444 @@ func TestModifyAppConfigGoogleWorkspaceRequiresPremium(t *testing.T) {
 	require.Contains(t, err.Error(), "integrations.google_workspace")
 	require.Contains(t, err.Error(), "missing or invalid license")
 	require.False(t, saveCalled, "config must not be saved when the premium gate rejects google_workspace")
+}
+
+type fakeServiceNow struct {
+	*httptest.Server
+	apiKey            string
+	noDiscoverySource atomic.Bool
+	hangs             atomic.Bool
+	requests          atomic.Int32
+}
+
+func newFakeServiceNow(t *testing.T, apiKey string) *fakeServiceNow {
+	sn := &fakeServiceNow{apiKey: apiKey}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/now/table/sys_choice", func(w http.ResponseWriter, r *http.Request) {
+		if sn.noDiscoverySource.Load() {
+			_, _ = w.Write([]byte(`{"result":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"result":[{"label":"Fleet"}]}`))
+	})
+	mux.HandleFunc("POST /api/now/identifyreconcile/query", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"result":{"items":[]}}`))
+	})
+	sn.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sn.requests.Add(1)
+		if sn.hangs.Load() {
+			<-r.Context().Done()
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("x-sn-apikey") != sn.apiKey {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"message":"User is not authenticated","detail":"Required to provide Auth information"},"status":"failure"}`))
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
+	t.Cleanup(sn.Close)
+
+	// Fleet's HTTP clients are built on http.DefaultTransport, so that's where the
+	// test certificate (shared by all httptest TLS servers) has to be trusted.
+	origTransport := http.DefaultTransport
+	http.DefaultTransport = sn.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = origTransport })
+	return sn
+}
+
+func TestModifyAppConfigServiceNow(t *testing.T) {
+	ds := new(mock.Store)
+	opts := &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}}
+	svc, ctx := newTestService(t, ds, nil, nil, opts)
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+
+	var activities []fleet.ActivityDetails
+	opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, act activity_api.ActivityDetails) error {
+		// An overwrite that leaves other settings out resets them, which records their own activities.
+		if strings.HasSuffix(act.ActivityName(), "_servicenow_integration") {
+			activities = append(activities, act)
+		}
+		return nil
+	}
+
+	const apiKey = "servicenow-api-key"
+	instance := newFakeServiceNow(t, apiKey)
+	otherInstance := newFakeServiceNow(t, apiKey)
+
+	dsAppConfig := &fleet.AppConfig{
+		OrgInfo:        fleet.OrgInfo{OrgName: "Test"},
+		ServerSettings: fleet.ServerSettings{ServerURL: "https://example.org"},
+	}
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return dsAppConfig.Copy(), nil
+	}
+	ds.SaveAppConfigFunc = func(ctx context.Context, conf *fleet.AppConfig) error {
+		if conf.Integrations.ServiceNow != nil {
+			assert.Empty(t, conf.Integrations.ServiceNow.APIKey, "the API key must not be saved with the app config")
+		}
+		*dsAppConfig = *conf
+		return nil
+	}
+	var storedKey string
+	ds.ServiceNowAPIKeyFunc = func(ctx context.Context) (string, error) {
+		if storedKey == "" {
+			return "", &notFoundError{}
+		}
+		return storedKey, nil
+	}
+	ds.SaveServiceNowAPIKeyFunc = func(ctx context.Context, apiKey string) error {
+		storedKey = apiKey
+		return nil
+	}
+	ds.DeleteServiceNowIntegrationFunc = func(ctx context.Context) error {
+		storedKey = ""
+		return nil
+	}
+	ds.SaveABMTokenFunc = func(ctx context.Context, tok *fleet.ABMToken) error { return nil }
+	ds.ListVPPTokensFunc = func(ctx context.Context) ([]*fleet.VPPTokenDB, error) { return nil, nil }
+	ds.ListABMTokensFunc = func(ctx context.Context) ([]*fleet.ABMToken, error) { return nil, nil }
+
+	// The URL is stored in the app config and the key next to it, encrypted.
+	storedConnection := func() *fleet.ServiceNowIntegration {
+		if dsAppConfig.Integrations.ServiceNow == nil {
+			return nil
+		}
+		return &fleet.ServiceNowIntegration{URL: dsAppConfig.Integrations.ServiceNow.URL, APIKey: storedKey}
+	}
+	setup := func(stored *fleet.ServiceNowIntegration) {
+		dsAppConfig.Integrations.ServiceNow, storedKey = nil, ""
+		if stored != nil {
+			dsAppConfig.Integrations.ServiceNow = &fleet.ServiceNowIntegration{URL: stored.URL}
+			storedKey = stored.APIKey
+		}
+		ds.SaveAppConfigFuncInvoked = false
+		ds.SaveServiceNowAPIKeyFuncInvoked = false
+		ds.DeleteServiceNowIntegrationFuncInvoked = false
+		activities = nil
+		instance.requests.Store(0)
+		instance.noDiscoverySource.Store(false)
+		instance.hangs.Store(false)
+		otherInstance.requests.Store(0)
+	}
+	connected := func() *fleet.ServiceNowIntegration {
+		return &fleet.ServiceNowIntegration{URL: instance.URL, APIKey: apiKey}
+	}
+	payload := func(url, key string) []byte {
+		return fmt.Appendf(nil, `{"integrations": {"servicenow": {"url": %q, "api_key": %q}}}`, url, key)
+	}
+	requireRejected := func(t *testing.T, err error, reason string, stored *fleet.ServiceNowIntegration) {
+		var invalid *fleet.InvalidArgumentError
+		require.ErrorAs(t, err, &invalid)
+		require.ErrorContains(t, err, "integrations.servicenow")
+		require.ErrorContains(t, err, reason)
+		require.False(t, ds.SaveAppConfigFuncInvoked)
+		require.False(t, ds.SaveServiceNowAPIKeyFuncInvoked)
+		require.Equal(t, stored, storedConnection())
+	}
+
+	t.Run("connect tests the connection and stores a trimmed URL", func(t *testing.T) {
+		setup(nil)
+		updated, err := svc.ModifyAppConfig(ctx, payload("  "+instance.URL+"/ ", apiKey), fleet.ApplySpecOptions{})
+		require.NoError(t, err)
+		require.Equal(t, connected(), storedConnection())
+		require.Equal(t, &fleet.ServiceNowIntegration{URL: instance.URL}, dsAppConfig.Integrations.ServiceNow)
+		require.EqualValues(t, 2, instance.requests.Load())
+		require.Equal(t, instance.URL, updated.Integrations.ServiceNow.URL)
+		require.Equal(t, fleet.MaskedPassword, updated.Integrations.ServiceNow.APIKey)
+	})
+
+	t.Run("absent keeps the connection", func(t *testing.T) {
+		for _, body := range []string{
+			`{"integrations": {"jira": [], "zendesk": []}}`,
+			`{"integrations": {}}`,
+			`{"org_info": {"org_name": "Renamed"}}`,
+		} {
+			setup(connected())
+			updated, err := svc.ModifyAppConfig(ctx, []byte(body), fleet.ApplySpecOptions{})
+			require.NoError(t, err, body)
+			require.True(t, ds.SaveAppConfigFuncInvoked, body)
+			require.Equal(t, connected(), storedConnection(), body)
+			require.Zero(t, instance.requests.Load(), body)
+			require.Equal(t, fleet.MaskedPassword, updated.Integrations.ServiceNow.APIKey, body)
+		}
+	})
+
+	t.Run("null disconnects", func(t *testing.T) {
+		setup(connected())
+		updated, err := svc.ModifyAppConfig(ctx, []byte(`{"integrations": {"servicenow": null}}`), fleet.ApplySpecOptions{})
+		require.NoError(t, err)
+		require.Nil(t, storedConnection())
+		require.Empty(t, storedKey)
+		require.Nil(t, updated.Integrations.ServiceNow)
+		require.Zero(t, instance.requests.Load())
+	})
+
+	t.Run("masked or omitted key is rejected when the URL changes", func(t *testing.T) {
+		for _, body := range [][]byte{
+			payload(otherInstance.URL, fleet.MaskedPassword),
+			payload(otherInstance.URL, ""),
+			fmt.Appendf(nil, `{"integrations": {"servicenow": {"url": %q}}}`, otherInstance.URL),
+		} {
+			for _, opts := range []fleet.ApplySpecOptions{{}, {DryRun: true}, {Overwrite: true}} {
+				setup(connected())
+				_, err := svc.ModifyAppConfig(ctx, body, opts)
+				requireRejected(t, err, "ServiceNow API key is required when the URL changes", connected())
+				require.Zero(t, otherInstance.requests.Load())
+				require.Zero(t, instance.requests.Load())
+			}
+		}
+	})
+
+	t.Run("new URL with its key is tested", func(t *testing.T) {
+		setup(connected())
+		_, err := svc.ModifyAppConfig(ctx, payload(otherInstance.URL, apiKey), fleet.ApplySpecOptions{})
+		require.NoError(t, err)
+		require.Equal(t, &fleet.ServiceNowIntegration{URL: otherInstance.URL, APIKey: apiKey}, storedConnection())
+		require.EqualValues(t, 2, otherInstance.requests.Load())
+		require.Zero(t, instance.requests.Load())
+	})
+
+	t.Run("masked key without a stored key is rejected", func(t *testing.T) {
+		setup(nil)
+		_, err := svc.ModifyAppConfig(ctx, payload(instance.URL, fleet.MaskedPassword), fleet.ApplySpecOptions{})
+		requireRejected(t, err, "ServiceNow API key is required", nil)
+		require.NotContains(t, err.Error(), "when the URL changes")
+		require.Zero(t, instance.requests.Load())
+	})
+
+	t.Run("unchanged connection is not tested again", func(t *testing.T) {
+		for _, key := range []string{fleet.MaskedPassword, apiKey} {
+			setup(connected())
+			_, err := svc.ModifyAppConfig(ctx, payload(instance.URL+"/", key), fleet.ApplySpecOptions{})
+			require.NoError(t, err)
+			require.True(t, ds.SaveAppConfigFuncInvoked)
+			require.False(t, ds.SaveServiceNowAPIKeyFuncInvoked)
+			require.Equal(t, connected(), storedConnection())
+			require.Zero(t, instance.requests.Load())
+		}
+	})
+
+	t.Run("a failed key delete keeps the connection, and the removal can be sent again", func(t *testing.T) {
+		setup(connected())
+		deleteKey := ds.DeleteServiceNowIntegrationFunc
+		t.Cleanup(func() { ds.DeleteServiceNowIntegrationFunc = deleteKey })
+		ds.DeleteServiceNowIntegrationFunc = func(ctx context.Context) error { return errors.New("delete failed") }
+
+		disconnect := []byte(`{"integrations": {"servicenow": null}}`)
+		_, err := svc.ModifyAppConfig(ctx, disconnect, fleet.ApplySpecOptions{})
+		require.ErrorContains(t, err, "delete failed")
+		require.False(t, ds.SaveAppConfigFuncInvoked)
+		require.Equal(t, connected(), storedConnection())
+
+		ds.DeleteServiceNowIntegrationFunc = deleteKey
+		_, err = svc.ModifyAppConfig(ctx, disconnect, fleet.ApplySpecOptions{})
+		require.NoError(t, err)
+		require.Nil(t, storedConnection())
+		require.Empty(t, storedKey)
+	})
+
+	t.Run("connection whose key is missing needs the key again", func(t *testing.T) {
+		setup(&fleet.ServiceNowIntegration{URL: instance.URL})
+		_, err := svc.ModifyAppConfig(ctx, payload(instance.URL, fleet.MaskedPassword), fleet.ApplySpecOptions{})
+		requireRejected(t, err, "ServiceNow API key is required", &fleet.ServiceNowIntegration{URL: instance.URL})
+
+		_, err = svc.ModifyAppConfig(ctx, payload(instance.URL, apiKey), fleet.ApplySpecOptions{})
+		require.NoError(t, err)
+		require.Equal(t, connected(), storedConnection())
+	})
+
+	t.Run("new key is tested and a rejected one is not saved", func(t *testing.T) {
+		setup(connected())
+		_, err := svc.ModifyAppConfig(ctx, payload(instance.URL, "wrong-key"), fleet.ApplySpecOptions{})
+		requireRejected(t, err, "ServiceNow rejected the API key", connected())
+		require.EqualValues(t, 1, instance.requests.Load())
+	})
+
+	t.Run("instance without the Fleet discovery source is rejected", func(t *testing.T) {
+		setup(nil)
+		instance.noDiscoverySource.Store(true)
+		_, err := svc.ModifyAppConfig(ctx, payload(instance.URL, apiKey), fleet.ApplySpecOptions{})
+		requireRejected(t, err, `ServiceNow has no "Fleet" discovery source`, nil)
+	})
+
+	t.Run("instance that doesn't answer is rejected", func(t *testing.T) {
+		origTimeout := serviceNowConnectionTestTimeout
+		serviceNowConnectionTestTimeout = 200 * time.Millisecond
+		t.Cleanup(func() { serviceNowConnectionTestTimeout = origTimeout })
+
+		setup(connected())
+		instance.hangs.Store(true)
+		_, err := svc.ModifyAppConfig(ctx, payload(instance.URL, "new-key"), fleet.ApplySpecOptions{})
+		requireRejected(t, err, "ServiceNow didn't respond in time", connected())
+		require.NotContains(t, err.Error(), instance.URL)
+	})
+
+	t.Run("malformed URL is rejected", func(t *testing.T) {
+		setup(nil)
+		_, err := svc.ModifyAppConfig(ctx, payload("example.service-now.com", apiKey), fleet.ApplySpecOptions{})
+		requireRejected(t, err, "ServiceNow URL", nil)
+	})
+
+	t.Run("URL is required even when one is stored", func(t *testing.T) {
+		for _, body := range []string{
+			`{"integrations": {"servicenow": {}}}`,
+			`{"integrations": {"servicenow": {"url": " "}}}`,
+			`{"integrations": {"servicenow": {"api_key": "new-key"}}}`,
+		} {
+			setup(connected())
+			_, err := svc.ModifyAppConfig(ctx, []byte(body), fleet.ApplySpecOptions{})
+			requireRejected(t, err, "ServiceNow URL is required", connected())
+			require.Zero(t, instance.requests.Load(), body)
+		}
+	})
+
+	t.Run("key is stored trimmed", func(t *testing.T) {
+		setup(nil)
+		_, err := svc.ModifyAppConfig(ctx, payload(instance.URL, " "+apiKey+"\n"), fleet.ApplySpecOptions{})
+		require.NoError(t, err)
+		require.Equal(t, connected(), storedConnection())
+
+		instance.requests.Store(0)
+		_, err = svc.ModifyAppConfig(ctx, payload(instance.URL, apiKey+"\n"), fleet.ApplySpecOptions{})
+		require.NoError(t, err)
+		require.Zero(t, instance.requests.Load(), "the same key with a trailing newline isn't a change")
+	})
+
+	t.Run("plain HTTP URL is rejected", func(t *testing.T) {
+		for _, opts := range []fleet.ApplySpecOptions{{}, {DryRun: true}, {Overwrite: true}} {
+			setup(nil)
+			_, err := svc.ModifyAppConfig(ctx, payload("http://example.service-now.com", apiKey), opts)
+			requireRejected(t, err, "ServiceNow URL must be an HTTPS URL", nil)
+		}
+	})
+
+	t.Run("activity is recorded when the connection is added, edited or deleted", func(t *testing.T) {
+		modify := func(body []byte, o fleet.ApplySpecOptions) {
+			activities = nil
+			_, _ = svc.ModifyAppConfig(ctx, body, o)
+		}
+
+		setup(nil)
+		modify(payload(instance.URL, apiKey), fleet.ApplySpecOptions{DryRun: true})
+		require.Empty(t, activities)
+		modify(payload(instance.URL, "wrong-key"), fleet.ApplySpecOptions{})
+		require.Empty(t, activities)
+
+		modify(payload(instance.URL, apiKey), fleet.ApplySpecOptions{})
+		require.Equal(t, []fleet.ActivityDetails{fleet.ActivityTypeAddedServiceNowIntegration{URL: instance.URL}}, activities)
+
+		for _, unchanged := range [][]byte{
+			payload(instance.URL, apiKey),
+			payload(instance.URL+"/", fleet.MaskedPassword),
+			[]byte(`{"org_info": {"org_name": "Renamed"}}`),
+			payload(otherInstance.URL, "wrong-key"),
+		} {
+			modify(unchanged, fleet.ApplySpecOptions{})
+			require.Empty(t, activities, string(unchanged))
+		}
+
+		modify(payload(otherInstance.URL, apiKey), fleet.ApplySpecOptions{})
+		require.Equal(t, []fleet.ActivityDetails{fleet.ActivityTypeEditedServiceNowIntegration{URL: otherInstance.URL}}, activities)
+
+		modify([]byte(`{"integrations": {"servicenow": null}}`), fleet.ApplySpecOptions{Overwrite: true})
+		require.Equal(t, []fleet.ActivityDetails{fleet.ActivityTypeDeletedServiceNowIntegration{URL: otherInstance.URL}}, activities)
+		modify([]byte(`{"integrations": {"servicenow": null}}`), fleet.ApplySpecOptions{Overwrite: true})
+		require.Empty(t, activities)
+
+		setup(&fleet.ServiceNowIntegration{URL: instance.URL, APIKey: "rotated-out-key"})
+		modify(payload(instance.URL, apiKey), fleet.ApplySpecOptions{})
+		require.Equal(t, []fleet.ActivityDetails{fleet.ActivityTypeEditedServiceNowIntegration{URL: instance.URL}}, activities)
+	})
+
+	t.Run("dry run validates without testing the connection or saving", func(t *testing.T) {
+		setup(nil)
+		instance.noDiscoverySource.Store(true)
+		_, err := svc.ModifyAppConfig(ctx, payload(instance.URL, apiKey), fleet.ApplySpecOptions{DryRun: true})
+		require.NoError(t, err)
+		require.False(t, ds.SaveAppConfigFuncInvoked)
+		require.Nil(t, storedConnection())
+		require.Zero(t, instance.requests.Load())
+
+		_, err = svc.ModifyAppConfig(ctx, payload("example.service-now.com", apiKey), fleet.ApplySpecOptions{DryRun: true})
+		requireRejected(t, err, "ServiceNow URL", nil)
+	})
+
+	t.Run("overwrite", func(t *testing.T) {
+		gitOps := fleet.ApplySpecOptions{Overwrite: true}
+
+		setup(nil)
+		_, err := svc.ModifyAppConfig(ctx, payload(instance.URL, apiKey), gitOps)
+		require.NoError(t, err)
+		require.Equal(t, connected(), storedConnection())
+		require.EqualValues(t, 2, instance.requests.Load())
+
+		instance.requests.Store(0)
+		_, err = svc.ModifyAppConfig(ctx, payload(instance.URL, apiKey), gitOps)
+		require.NoError(t, err)
+		require.Equal(t, connected(), storedConnection())
+		require.Zero(t, instance.requests.Load())
+
+		// A fleetctl that predates the setting doesn't send the key.
+		_, err = svc.ModifyAppConfig(ctx, []byte(`{"integrations": {"jira": [], "zendesk": []}}`), gitOps)
+		require.NoError(t, err)
+		require.Equal(t, connected(), storedConnection())
+
+		_, err = svc.ModifyAppConfig(ctx, []byte(`{"integrations": {"servicenow": null}}`), gitOps)
+		require.NoError(t, err)
+		require.Nil(t, storedConnection())
+	})
+}
+
+func TestModifyAppConfigServiceNowRequiresPremium(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierFree}})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+
+	instance := newFakeServiceNow(t, "servicenow-api-key")
+	// Left over from before a license downgrade. Its key is in servicenow_integrations.
+	stored := fleet.ServiceNowIntegration{URL: instance.URL}
+
+	dsAppConfig := &fleet.AppConfig{
+		OrgInfo:        fleet.OrgInfo{OrgName: "Test"},
+		ServerSettings: fleet.ServerSettings{ServerURL: "https://example.org"},
+	}
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return dsAppConfig.Copy(), nil
+	}
+	ds.SaveAppConfigFunc = func(ctx context.Context, conf *fleet.AppConfig) error {
+		*dsAppConfig = *conf
+		return nil
+	}
+	ds.SaveABMTokenFunc = func(ctx context.Context, tok *fleet.ABMToken) error { return nil }
+	ds.ListVPPTokensFunc = func(ctx context.Context) ([]*fleet.VPPTokenDB, error) { return nil, nil }
+	ds.ListABMTokensFunc = func(ctx context.Context) ([]*fleet.ABMToken, error) { return nil, nil }
+
+	for _, key := range []string{"servicenow-api-key", fleet.MaskedPassword} {
+		dsAppConfig.Integrations.ServiceNow = new(stored)
+		_, err := svc.ModifyAppConfig(ctx,
+			fmt.Appendf(nil, `{"integrations": {"servicenow": {"url": "https://other.service-now.com", "api_key": %q}}}`, key),
+			fleet.ApplySpecOptions{})
+		var invalid *fleet.InvalidArgumentError
+		require.ErrorAs(t, err, &invalid)
+		require.ErrorContains(t, err, "integrations.servicenow")
+		require.ErrorContains(t, err, ErrMissingLicense.Error())
+		require.False(t, ds.SaveAppConfigFuncInvoked)
+		require.Equal(t, &stored, dsAppConfig.Integrations.ServiceNow)
+		require.Zero(t, instance.requests.Load())
+	}
+
+	_, err := svc.ModifyAppConfig(ctx, []byte(`{"integrations": {"jira": [], "zendesk": []}}`), fleet.ApplySpecOptions{})
+	require.NoError(t, err)
+	require.Equal(t, &stored, dsAppConfig.Integrations.ServiceNow)
+
+	ds.DeleteServiceNowIntegrationFunc = func(ctx context.Context) error { return nil }
+	_, err = svc.ModifyAppConfig(ctx, []byte(`{"integrations": {"servicenow": null}}`), fleet.ApplySpecOptions{})
+	require.NoError(t, err)
+	require.Nil(t, dsAppConfig.Integrations.ServiceNow)
+	require.True(t, ds.DeleteServiceNowIntegrationFuncInvoked)
+	require.Zero(t, instance.requests.Load())
 }
 
 func TestModifyAppConfigGitOpsExceptionActivities(t *testing.T) {

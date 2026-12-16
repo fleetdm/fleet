@@ -2287,6 +2287,30 @@ func (a ActivityTypeDeletedGoogleWorkspaceIntegration) ActivityName() string {
 	return "deleted_google_workspace_integration"
 }
 
+type ActivityTypeAddedServiceNowIntegration struct {
+	URL string `json:"url"`
+}
+
+func (a ActivityTypeAddedServiceNowIntegration) ActivityName() string {
+	return "added_servicenow_integration"
+}
+
+type ActivityTypeEditedServiceNowIntegration struct {
+	URL string `json:"url"`
+}
+
+func (a ActivityTypeEditedServiceNowIntegration) ActivityName() string {
+	return "edited_servicenow_integration"
+}
+
+type ActivityTypeDeletedServiceNowIntegration struct {
+	URL string `json:"url"`
+}
+
+func (a ActivityTypeDeletedServiceNowIntegration) ActivityName() string {
+	return "deleted_servicenow_integration"
+}
+
 type ActivityTypeEnabledConditionalAccessAutomations struct {
 	TeamID   *uint  `json:"fleet_id"`
 	TeamName string `json:"fleet_name"`
