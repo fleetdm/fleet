@@ -55,7 +55,7 @@ The BitLocker startup PIN isn't an exception. A custom profile that sets it conf
 
 If a fleet had both enforcement and a custom disk encryption profile before you upgraded Fleet, both stay in place. The conflict errors appear the next time you edit the profile or change the disk encryption settings.
 
-> **Warning:** Custom disk encryption configuration profiles can conflict with the profiles Fleet manages when [Fleet's disk encryption enforcement](https://fleetdm.com/guides/enforce-disk-encryption) is also turned on for the same hosts. Test your profile on a fleet with Fleet's disk encryption enforcement turned off before rolling it out more broadly.
+> **Warning:** A custom disk encryption profile and Fleet's enforcement can set conflicting FileVault or BitLocker settings on the same hosts. If a fleet has both, remove the custom profile or turn off Fleet's disk encryption for that platform.
 
 ## Upload a custom FileVault profile
 
@@ -72,7 +72,6 @@ For the full upload workflow, including the API and GitOps, see [Configuration p
 You can upload a Windows configuration profile that targets any [BitLocker CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp), for example `./Device/Vendor/MSFT/BitLocker/AllowStandardUserEncryption`.
 
 1. In the Fleet UI, head to **Controls > OS settings > Configuration profiles**.
-
 2. Select the fleet you want to add the profile to.
 3. Select **Add profile**, select **Create manually**, and choose your Windows configuration profile XML file.
 
