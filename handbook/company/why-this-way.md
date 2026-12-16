@@ -489,7 +489,7 @@ Scoping a patch policy to one folder would make it pass while vulnerable softwar
 
 When a patch policy keeps failing because of an extra copy, the fix is to remove the copy, not to hide it. To find and remove extra copies, see [Fix patch policies that keep failing because of duplicate app copies](https://fleetdm.com/guides/fix-patch-policies-failing-from-duplicate-app-copies).
 
-Fleet-maintained apps make one narrow exception. A few of them skip a specific folder that the vendor's own updater uses for staging or rollback copies, such as Microsoft Edge's updater folder. Each exception names one vendor's folder, so copies anywhere else still count.
+Fleet-maintained apps make one narrow exception. A few of them skip a specific folder that the vendor's own updater uses for update or rollback copies, such as Microsoft Edge's updater folder. Each exception names one vendor's folder, so copies anywhere else still count. Fleet's install and uninstall scripts for those apps still delete the old copies in that folder, so every Fleet install, update, and uninstall cleans it up.
 
 
 ## Why Claude Teams?
