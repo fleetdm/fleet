@@ -50,36 +50,23 @@ func TestSemicolons(t *testing.T) {
 func TestSplitStatements(t *testing.T) {
 
 	type testData struct {
-		sql       string
-		direction bool
-		count     int
+		sql   string
+		count int
 	}
 
 	tests := []testData{
 		{
-			sql:       functxt,
-			direction: true,
-			count:     2,
+			sql:   functxt,
+			count: 2,
 		},
 		{
-			sql:       functxt,
-			direction: false,
-			count:     2,
-		},
-		{
-			sql:       multitxt,
-			direction: true,
-			count:     2,
-		},
-		{
-			sql:       multitxt,
-			direction: false,
-			count:     2,
+			sql:   multitxt,
+			count: 2,
 		},
 	}
 
 	for _, test := range tests {
-		stmts := splitSQLStatements(strings.NewReader(test.sql), test.direction)
+		stmts := splitSQLStatements(strings.NewReader(test.sql))
 		if len(stmts) != test.count {
 			t.Errorf("incorrect number of stmts. got %v, want %v", len(stmts), test.count)
 		}
@@ -115,13 +102,9 @@ END;         -- FUNCTION END
 $$
 language plpgsql;
 -- +goose StatementEnd
-
--- +goose Down
-drop function histories_partition_creation(DATE, DATE);
-drop TABLE histories;
 `
 
-// test multiple up/down transitions in a single script
+// test multiple Up sections in a single script
 var multitxt = `-- +goose Up
 CREATE TABLE post (
     id int NOT NULL,
@@ -129,9 +112,6 @@ CREATE TABLE post (
     body text,
     PRIMARY KEY(id)
 );
-
--- +goose Down
-DROP TABLE post;
 
 -- +goose Up
 CREATE TABLE fancier_post (
@@ -141,7 +121,4 @@ CREATE TABLE fancier_post (
     created_on timestamp without time zone,
     PRIMARY KEY(id)
 );
-
--- +goose Down
-DROP TABLE fancier_post;
 `

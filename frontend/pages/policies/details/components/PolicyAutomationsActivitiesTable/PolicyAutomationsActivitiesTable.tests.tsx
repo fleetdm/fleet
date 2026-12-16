@@ -192,6 +192,85 @@ describe("getAutomationRunDisplayName", () => {
     ).toBe("Notified end user (Slack)");
   });
 
+  it("prefers details.software[i].display_name over the paired software_titles[i]", () => {
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          type: ActivityType.NotifiedEndUserBeforePatching,
+          status: "success",
+          details: {
+            software: [
+              {
+                title: "1Password",
+                display_name: "1Password (renamed by admin)",
+              },
+            ],
+            software_titles: ["1Password"],
+            policy_ids: [123],
+          },
+        }),
+        123
+      )
+    ).toBe("Notified end user (1Password (renamed by admin))");
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          type: ActivityType.NotifiedEndUserBeforePatching,
+          status: "error",
+          details: {
+            software: [
+              {
+                title: "1Password",
+                display_name: "1Password (renamed by admin)",
+              },
+            ],
+            software_titles: ["1Password"],
+            policy_ids: [123],
+          },
+        }),
+        123
+      )
+    ).toBe("Failed to notify (1Password (renamed by admin))");
+  });
+
+  it("picks the display_name paired with currentPolicyId on a multi-title notify", () => {
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          type: ActivityType.NotifiedEndUserBeforePatching,
+          status: "success",
+          details: {
+            software: [
+              {
+                title: "1Password",
+                display_name: "1Password (renamed by admin)",
+              },
+              { title: "Slack", display_name: "Slack (renamed by admin)" },
+            ],
+            policy_ids: [222, 123],
+          },
+        }),
+        123
+      )
+    ).toBe("Notified end user (Slack (renamed by admin))");
+  });
+
+  it("falls back to the raw title when software[i].display_name is empty", () => {
+    expect(
+      getAutomationRunDisplayName(
+        mockActivity({
+          type: ActivityType.NotifiedEndUserBeforePatching,
+          status: "success",
+          details: {
+            software: [{ title: "1Password" }],
+            policy_ids: [123],
+          },
+        }),
+        123
+      )
+    ).toBe("Notified end user (1Password)");
+  });
+
   it("falls back to the first title when policy_ids and software_titles are desynced", () => {
     // A deleted policy leaves patch_notification_apps.policy_id NULL, so the
     // BE emits fewer policy_ids than software_titles and index-alignment is

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.2",
+      "version": "2.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.brassmonkery.Multitouch';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.brassmonkery.Multitouch' AND version_compare(bundle_short_version, '2.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.brassmonkery.Multitouch' AND version_compare(bundle_short_version, '2.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.brassmonkery.Multitouch' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://multitouch.app/downloads/multitouch2.2.dmg",
+      "installer_url": "https://multitouch.app/downloads/multitouch2.4.dmg",
       "install_script_ref": "ed70ac80",
       "uninstall_script_ref": "f9fc17c2",
-      "sha256": "6c735aa65e8139fb4fad6733c3237fdddb37fd081fde04be297f92c5d5a38668",
+      "sha256": "1b9f09e462dd0ce3b25a958406e582abaac771635e9c1f350d49cf87755e6ac6",
       "default_categories": [
         "Productivity"
       ]

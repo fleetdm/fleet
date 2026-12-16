@@ -822,6 +822,50 @@ func TestNewMDMAppleConfigProfile(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestNewMDMAppleConfigProfileDiskEncryptionLicense(t *testing.T) {
+	cases := []struct {
+		name          string
+		tier          string
+		payloadType   string
+		legacySetting bool // the server setting has no effect either way
+		wantLicense   bool
+	}{
+		{name: "FileVault allowed on Premium", tier: fleet.TierPremium, payloadType: mobileconfig.FleetFileVaultPayloadType},
+		{name: "escrow allowed on Premium", tier: fleet.TierPremium, payloadType: mobileconfig.FleetRecoveryKeyEscrowPayloadType},
+		{name: "FileVault license error on Free", tier: fleet.TierFree, payloadType: mobileconfig.FleetFileVaultPayloadType, wantLicense: true},
+		{name: "escrow license error on Free", tier: fleet.TierFree, payloadType: mobileconfig.FleetRecoveryKeyEscrowPayloadType, wantLicense: true},
+		{name: "license error on Free with the legacy setting on", tier: fleet.TierFree, payloadType: mobileconfig.FleetFileVaultPayloadType, legacySetting: true, wantLicense: true},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			svc, ctx, ds, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: c.tier}, func(cfg *config.FleetConfig) {
+				cfg.MDM.EnableCustomDiskEncryption = c.legacySetting //nolint:staticcheck // proves the deprecated setting has no effect
+			})
+			ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+			ds.NewMDMAppleConfigProfileFunc = func(ctx context.Context, cp fleet.MDMAppleConfigProfile, usesVars []fleet.FleetVarName) (*fleet.MDMAppleConfigProfile, error) {
+				return &cp, nil
+			}
+			ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hids, tids []uint, puuids, uuids []string) (fleet.MDMProfilesUpdates, error) {
+				return fleet.MDMProfilesUpdates{}, nil
+			}
+			ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+				return &fleet.GroupedCertificateAuthorities{}, nil
+			}
+
+			mc := mobileconfigForTestWithContent("Disk", "com.example.disk", "com.example.disk.payload", c.payloadType, "Disk payload")
+			_, err := svc.NewMDMAppleConfigProfile(ctx, 0, mc, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
+			if c.wantLicense {
+				require.ErrorIs(t, err, fleet.ErrMissingLicense)
+				require.False(t, ds.NewMDMAppleConfigProfileFuncInvoked)
+			} else {
+				require.NoError(t, err)
+				require.True(t, ds.NewMDMAppleConfigProfileFuncInvoked)
+			}
+		})
+	}
+}
+
 func TestNewMDMAppleConfigProfileCustomHostVitalErrors(t *testing.T) {
 	svc, ctx, ds, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
 	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})

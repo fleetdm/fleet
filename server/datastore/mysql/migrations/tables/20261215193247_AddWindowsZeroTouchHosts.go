@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Add a table that holds Windows zero-touch hosts until the IdP sign-in", Up_20261215193247, Down_20261215193247)
+	MigrationClient.AddMigration("Add a table that holds Windows zero-touch hosts until the IdP sign-in", Up_20261215193247)
 }
 
 func Up_20261215193247(tx *sql.Tx) error {
@@ -23,9 +23,5 @@ CREATE TABLE IF NOT EXISTS windows_zero_touch_hosts (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`); err != nil {
 		return fmt.Errorf("creating windows_zero_touch_hosts: %w", err)
 	}
-	return nil
-}
-
-func Down_20261215193247(_ *sql.Tx) error {
 	return nil
 }

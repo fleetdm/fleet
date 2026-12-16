@@ -1,4 +1,4 @@
-package update
+package windowsmdm
 
 import (
 	"testing"

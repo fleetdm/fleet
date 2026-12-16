@@ -1,6 +1,7 @@
 package mdm
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/tokenpki"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	"github.com/smallstep/pkcs7"
 	"github.com/stretchr/testify/require"
 	"github.com/tj/assert"
@@ -371,6 +373,71 @@ func TestDetermineJSONConfigType(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
+		})
+	}
+}
+
+func TestDecryptBase64CMSValidatesStructure(t *testing.T) {
+	cert, err := tls.X509KeyPair(testSCEPCert, testSCEPKey)
+	require.NoError(t, err)
+	parsed, err := x509.ParseCertificate(cert.Certificate[0])
+	require.NoError(t, err)
+
+	nested := append(bytes.Repeat([]byte{0x30, 0x80}, cryptoutil.MaxBERDepth+1), 0x02, 0x01, 0x01)
+	nested = append(nested, bytes.Repeat([]byte{0x00, 0x00}, cryptoutil.MaxBERDepth+1)...)
+	repeated := append([]byte{0x30, 0x80}, bytes.Repeat([]byte{0x02, 0x01, 0x00}, 1000)...)
+	repeated = append(repeated, 0x00, 0x00)
+
+	for name, c := range map[string]struct {
+		in   []byte
+		want error
+	}{
+		"nested":   {nested, cryptoutil.ErrBERTooDeep},
+		"repeated": {repeated, cryptoutil.ErrBERTooWide},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b64 := base64.StdEncoding.EncodeToString(c.in)
+			_, err := DecryptBase64CMS(b64, parsed, cert.PrivateKey)
+			require.ErrorIs(t, err, c.want)
+			_, err = DecryptBase64CMSWithCerts(b64, cert.PrivateKey, []*x509.Certificate{parsed})
+			require.ErrorIs(t, err, c.want)
+		})
+	}
+}
+
+func TestDecryptBase64CMSSizeLimit(t *testing.T) {
+	cert, err := tls.X509KeyPair(testSCEPCert, testSCEPKey)
+	require.NoError(t, err)
+	parsed, err := x509.ParseCertificate(cert.Certificate[0])
+	require.NoError(t, err)
+
+	decrypters := map[string]func(string) ([]byte, error){
+		"DecryptBase64CMS": func(b64 string) ([]byte, error) { return DecryptBase64CMS(b64, parsed, cert.PrivateKey) },
+		"DecryptBase64CMSWithCerts": func(b64 string) ([]byte, error) {
+			return DecryptBase64CMSWithCerts(b64, cert.PrivateKey, []*x509.Certificate{parsed})
+		},
+		"DecryptBase64CMSWithKey": func(b64 string) ([]byte, error) { return DecryptBase64CMSWithKey(b64, cert.PrivateKey) },
+	}
+	encrypt := func(plain []byte) []byte {
+		encrypted, err := pkcs7.Encrypt(plain, []*x509.Certificate{parsed})
+		require.NoError(t, err)
+		return encrypted
+	}
+
+	plain := bytes.Repeat([]byte("a"), 60<<10)
+	underLimit := encrypt(plain)
+	require.LessOrEqual(t, len(underLimit), maxCMSMessageSize)
+	overLimit := encrypt(bytes.Repeat([]byte("a"), maxCMSMessageSize))
+	require.Greater(t, len(overLimit), maxCMSMessageSize)
+
+	for name, decrypt := range decrypters {
+		t.Run(name, func(t *testing.T) {
+			got, err := decrypt(base64.StdEncoding.EncodeToString(underLimit))
+			require.NoError(t, err)
+			require.Equal(t, plain, got)
+
+			_, err = decrypt(base64.StdEncoding.EncodeToString(overLimit))
+			require.ErrorIs(t, err, errCMSMessageTooLarge)
 		})
 	}
 }
