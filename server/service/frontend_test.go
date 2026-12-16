@@ -187,13 +187,13 @@ func TestServeEndUserEnrollOTA(t *testing.T) {
 	}{
 		{name: "MDM enabled", enabled: true, tier: fleet.TierPremium},
 		{name: "MDM disabled, zero-touch only", zeroTouchOnly: true, tier: fleet.TierPremium, wantBlocked: true},
+		{name: "MDM enabled, zero-touch only", enabled: true, zeroTouchOnly: true, tier: fleet.TierPremium, wantBlocked: true},
 		{name: "zero-touch only left on after downgrade to free", enabled: true, zeroTouchOnly: true, tier: fleet.TierFree},
 	}
 	for _, c := range cases {
-		enabled := c.enabled
 		t.Run(c.name, func(t *testing.T) {
-			appCfg.MDM.EnabledAndConfigured = enabled
-			appCfg.MDM.AndroidEnabledAndConfigured = enabled
+			appCfg.MDM.EnabledAndConfigured = c.enabled
+			appCfg.MDM.AndroidEnabledAndConfigured = c.enabled
 			appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment = c.zeroTouchOnly
 
 			logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -221,8 +221,8 @@ func TestServeEndUserEnrollOTA(t *testing.T) {
 			bodyString := string(bodyBytes)
 			require.Contains(t, bodyString, "api/v1/fleet/enrollment_profiles/ota?enroll_secret=foo")
 			require.Contains(t, bodyString, "/api/v1/fleet/android_enterprise/enrollment_token")
-			require.Contains(t, bodyString, fmt.Sprintf(`const ANDROID_MDM_ENABLED = "%t" === "true";`, enabled))
-			require.Contains(t, bodyString, fmt.Sprintf(`const MAC_MDM_ENABLED = "%t" == "true";`, enabled))
+			require.Contains(t, bodyString, fmt.Sprintf(`const ANDROID_MDM_ENABLED = "%t" === "true";`, c.enabled))
+			require.Contains(t, bodyString, fmt.Sprintf(`const MAC_MDM_ENABLED = "%t" == "true";`, c.enabled))
 			require.Contains(t, bodyString, fmt.Sprintf(`const IS_ANDROID_MANUAL_ENROLLMENT_BLOCKED = "%t" == "true";`, c.wantBlocked))
 		})
 	}

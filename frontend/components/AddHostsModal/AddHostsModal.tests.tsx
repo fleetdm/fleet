@@ -415,6 +415,17 @@ describe("AddHostsModal", () => {
       ).not.toBeInTheDocument();
     });
 
+    it("keeps the empty state on a trial license", async () => {
+      await renderAndroidTab({ tier: "trial" });
+
+      expect(
+        screen.getByText(
+          "Android hosts can only enroll with zero-touch enrollment."
+        )
+      ).toBeInTheDocument();
+      expectNoEnrollLink();
+    });
+
     it("shows the enroll link when the setting is off", async () => {
       await renderAndroidTab({ zeroTouchOnly: false });
 
