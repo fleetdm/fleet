@@ -64,7 +64,7 @@ func IngestApps(ctx context.Context, logger *slog.Logger, inputsPath, slugFilter
 			return nil, ctxerr.WrapWithData(ctx, err, "unmarshal app input file", map[string]any{"fileName": f.Name()})
 		}
 
-		if input.Token == "" {
+		if input.Token == "" && input.Formula == "" {
 			return nil, ctxerr.NewWithData(ctx, "missing token for app", map[string]any{"fileName": f.Name()})
 		}
 
@@ -124,7 +124,15 @@ func (e *transientErr) Error() string { return e.err.Error() }
 func (e *transientErr) Unwrap() error { return e.err }
 
 func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintained_apps.FMAManifestApp, error) {
-	cask, err := i.fetchCask(ctx, input)
+	if err := validateCLIInput(input); err != nil {
+		return nil, ctxerr.Wrapf(ctx, err, "invalid input for %s", input.Slug)
+	}
+
+	fetch := i.fetchCask
+	if input.Formula != "" {
+		fetch = i.fetchFormula
+	}
+	cask, err := fetch(ctx, input)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +201,11 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 
 	switch input.InstallScriptPath {
 	case "":
-		installScript, err = installScriptForApp(input, &cask)
+		if len(input.Binaries) > 0 {
+			installScript, err = cliInstallScript(input, &cask, out.Version)
+		} else {
+			installScript, err = installScriptForApp(input, &cask)
+		}
 		if err != nil {
 			return nil, ctxerr.WrapWithData(ctx, err, "generating install script for maintained app", map[string]any{"unique_identifier": input.UniqueIdentifier})
 		}
@@ -656,6 +668,17 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		)
 	}
 
+	if input.isCLI() {
+		// The install script registers the version it was generated with.
+		if out.Version != caskVersion {
+			return nil, ctxerr.Errorf(ctx, "version transformers aren't supported for command-line tools (%s)", input.Slug)
+		}
+		out.Queries, err = cliQueries(input, out.Version)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "creating queries for command-line tool")
+		}
+	}
+
 	return out, nil
 }
 
@@ -892,8 +915,19 @@ func (i *brewIngester) fetchCask(ctx context.Context, input inputApp) (brewCask,
 		return cask, nil
 	}
 
-	apiURL := fmt.Sprintf("%scask/%s.json", i.baseURL, input.Token)
+	body, err := i.fetchBrewAPI(ctx, fmt.Sprintf("%scask/%s.json", i.baseURL, input.Token), input.Token)
+	if err != nil {
+		return cask, err
+	}
+	if err := json.Unmarshal(body, &cask); err != nil {
+		return cask, ctxerr.Wrapf(ctx, err, "unmarshal brew cask for %s", input.Token)
+	}
+	return cask, nil
+}
 
+// fetchBrewAPI gets a cask's or formula's JSON from the brew API, retrying
+// transient failures.
+func (i *brewIngester) fetchBrewAPI(ctx context.Context, apiURL, token string) ([]byte, error) {
 	interval := i.retryInterval
 	if interval <= 0 {
 		interval = 2 * time.Second
@@ -924,7 +958,7 @@ func (i *brewIngester) fetchCask(ctx context.Context, input inputApp) (brewCask,
 				return ctxErr
 			}
 			// Network-level failures are transient; retry.
-			i.logger.WarnContext(ctx, "brew API request failed, retrying", "token", input.Token, "attempt", attempt, "err", err.Error())
+			i.logger.WarnContext(ctx, "brew API request failed, retrying", "token", token, "attempt", attempt, "err", err.Error())
 			return &transientErr{ctxerr.Wrap(ctx, err, "execute http request")}
 		}
 		defer res.Body.Close()
@@ -936,7 +970,7 @@ func (i *brewIngester) fetchCask(ctx context.Context, input inputApp) (brewCask,
 				return ctxErr
 			}
 			// A truncated/interrupted read is transient; retry.
-			i.logger.WarnContext(ctx, "reading brew API response failed, retrying", "token", input.Token, "attempt", attempt, "err", err.Error())
+			i.logger.WarnContext(ctx, "reading brew API response failed, retrying", "token", token, "attempt", attempt, "err", err.Error())
 			return &transientErr{ctxerr.Wrap(ctx, err, "read http response body")}
 		}
 
@@ -952,7 +986,7 @@ func (i *brewIngester) fetchCask(ctx context.Context, input inputApp) (brewCask,
 			http.StatusGatewayTimeout:
 			// formulae.brew.sh (GitHub Pages) intermittently returns these;
 			// retry before giving up.
-			i.logger.WarnContext(ctx, "brew API returned transient error, retrying", "token", input.Token, "attempt", attempt, "status", res.StatusCode)
+			i.logger.WarnContext(ctx, "brew API returned transient error, retrying", "token", token, "attempt", attempt, "status", res.StatusCode)
 			return &transientErr{ctxerr.Errorf(ctx, "brew API returned status %d: %s", res.StatusCode, truncateBody(body))}
 		default:
 			return ctxerr.Errorf(ctx, "brew API returned status %d: %s", res.StatusCode, truncateBody(body))
@@ -969,13 +1003,9 @@ func (i *brewIngester) fetchCask(ctx context.Context, input inputApp) (brewCask,
 		}),
 	)
 	if err != nil {
-		return cask, err
+		return nil, err
 	}
-
-	if err := json.Unmarshal(body, &cask); err != nil {
-		return cask, ctxerr.Wrapf(ctx, err, "unmarshal brew cask for %s", input.Token)
-	}
-	return cask, nil
+	return body, nil
 }
 
 // truncateBody limits an error-response body to a sane length for log/error output.
@@ -1015,6 +1045,24 @@ type inputApp struct {
 	// the build in parentheses (e.g. "18.7 (2743)") and whose CFBundleVersion doesn't
 	// match the cask version, so the patch policy compares the release before it.
 	ParenthesizedBuildVersion bool `json:"parenthesized_build_version"`
+	// Formula is a homebrew/core formula to ingest instead of a cask (Token), for a
+	// command-line tool that has no cask. Its arm64 bottle is the installer, so the
+	// formula must have no dependencies and a bottle that needs no relocation.
+	Formula string `json:"formula"`
+	// Binaries are the command-line executables to install to /usr/local/bin, for an
+	// app that's a bare executable (installer_format "binary") or a formula. Nothing
+	// registers a bare executable, so the install script wraps them in a package
+	// whose receipt (UniqueIdentifier, at the manifest's version) is what Fleet detects.
+	Binaries []string `json:"binaries"`
+	// ReceiptID is the package receipt that shows the app is installed, for an app
+	// with no .app bundle whose own pkg writes it. A "%" makes it a LIKE pattern.
+	ReceiptID string `json:"receipt_id"`
+	// SideBySideVersions marks an app whose versions install next to each other
+	// (each with its own receipt), so it's patched once any copy is current.
+	SideBySideVersions bool `json:"side_by_side_versions"`
+	// OpenProcessPaths are the executables the "app is open" query matches for an
+	// app detected by ReceiptID. Apps with Binaries match their installed paths.
+	OpenProcessPaths []string `json:"open_process_paths"`
 }
 
 type brewCask struct {
@@ -1029,6 +1077,8 @@ type brewCask struct {
 	Artifacts            []*brewArtifact `json:"artifacts"`
 	PreUninstallScripts  []string        `json:"-"`
 	PostUninstallScripts []string        `json:"-"`
+	// KegPath is the "<formula>/<version>" folder inside a formula's bottle.
+	KegPath string `json:"-"`
 }
 
 // brew artifacts are objects that have one and only one of their fields set.

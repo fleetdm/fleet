@@ -1829,6 +1829,13 @@
       "description": "Claude (ARM64) is the native ARM64 build of Anthropic's official Claude AI desktop app."
     },
     {
+      "name": "Claude Code",
+      "slug": "claude-code/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.fleetdm.cli.claude-code",
+      "description": "Claude Code is a command-line AI coding assistant from Anthropic."
+    },
+    {
       "name": "Claude DevTools",
       "slug": "claude-devtools/darwin",
       "platform": "darwin",
@@ -4112,6 +4119,13 @@
     },
     {
       "name": "GitHub CLI",
+      "slug": "github-cli/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.fleetdm.cli.github-cli",
+      "description": "GitHub CLI is a command-line tool that brings pull requests, issues, and other GitHub features to the terminal."
+    },
+    {
+      "name": "GitHub CLI",
       "slug": "github-cli/windows",
       "platform": "windows",
       "unique_identifier": "GitHub CLI",
@@ -6223,6 +6237,13 @@
       "platform": "windows",
       "unique_identifier": "Microsoft .NET SDK 9",
       "description": "Microsoft .NET SDK 9 is the software development kit for building, testing, and publishing .NET 9 apps, including the dotnet CLI and the .NET 9 runtimes."
+    },
+    {
+      "name": "Microsoft .NET SDK",
+      "slug": "microsoft-dotnet-sdk/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.microsoft.dotnet.dev",
+      "description": "Microsoft .NET SDK is a set of tools and libraries for building and running .NET applications."
     },
     {
       "name": "Microsoft Edge",

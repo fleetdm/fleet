@@ -1,0 +1,8 @@
+{
+  "name": "GitHub CLI",
+  "unique_identifier": "com.fleetdm.cli.github-cli",
+  "formula": "gh",
+  "slug": "github-cli/darwin",
+  "binaries": ["gh"],
+  "default_categories": ["Developer tools"]
+}

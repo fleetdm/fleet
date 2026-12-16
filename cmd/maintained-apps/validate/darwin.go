@@ -72,6 +72,13 @@ func removeAppQuarantine(appPath string) (bool, error) {
 // matches com.openai.codex. The new /Applications entry can't be used: it can
 // be a companion app, or missing when the app installs elsewhere.
 func assessGatekeeper(ctx context.Context, appLogger *slog.Logger, bundleIdentifier, existsQuery string) error {
+	// Gatekeeper assesses app bundles. spctl rejects a bare executable as "not an
+	// app" whatever its signature, and one that Fleet installs isn't quarantined.
+	if receiptsExistsWhereClause(existsQuery) != "" {
+		appLogger.InfoContext(ctx, "Skipping the Gatekeeper assessment: the app is detected by package receipt and has no app bundle")
+		return nil
+	}
+
 	// The WHERE clause comes from the manifest, so it isn't run through
 	// validateSqlInput.
 	var query string
@@ -271,10 +278,15 @@ const patchedQueryFixHint = "Compare the Found app lines above with the version.
 // appExists reports whether the app is installed at the expected version. It
 // logs every row it finds, so a failing patched query can be traced to the copy
 // that fails it. The second value is always empty because the app is always
-// found in apps, the table the exists query reads.
-func appExists(ctx context.Context, logger *slog.Logger, appName, uniqueAppIdentifier, appVersion, _, appPath, _ string) (bool, string, error) {
+// found in the table the exists query reads.
+func appExists(ctx context.Context, logger *slog.Logger, appName, uniqueAppIdentifier, appVersion, _, appPath, existsQuery string) (bool, string, error) {
 	execTimeout, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+
+	if clause := receiptsExistsWhereClause(existsQuery); clause != "" {
+		found, err := receiptExists(execTimeout, logger, appName, appVersion, clause)
+		return found, "", err
+	}
 
 	if err := validateSqlInput(appName); err != nil {
 		return false, "", fmt.Errorf("Invalid character found in appName: '%w'. Not executing query...", err)
@@ -431,6 +443,35 @@ func appExists(ctx context.Context, logger *slog.Logger, appName, uniqueAppIdent
 	}
 
 	return found, "", nil
+}
+
+// receiptExists reports whether a package receipt the exists query matches is at
+// the expected version. An app with no .app bundle, such as a command-line tool,
+// isn't in apps, so its receipt is the only record of what's installed. The WHERE
+// clause comes from the manifest, so it isn't run through validateSqlInput.
+func receiptExists(ctx context.Context, logger *slog.Logger, appName, appVersion, whereClause string) (bool, error) {
+	logger.InfoContext(ctx, fmt.Sprintf("Looking for package receipt of: %s, version: %s", appName, appVersion))
+	output, err := runOsqueryi(ctx, "SELECT package_id, version, location FROM package_receipts WHERE "+whereClause+";")
+	if err != nil {
+		return false, fmt.Errorf("executing osquery command: %w", err)
+	}
+	var receipts []struct {
+		PackageID string `json:"package_id"`
+		Version   string `json:"version"`
+		Location  string `json:"location"`
+	}
+	if err := json.Unmarshal(output, &receipts); err != nil {
+		return false, fmt.Errorf("parsing osquery JSON output: %w", err)
+	}
+
+	found := false
+	for _, receipt := range receipts {
+		logger.InfoContext(ctx, fmt.Sprintf("Found package receipt: '%s' at /%s, Version: %s", receipt.PackageID, strings.TrimPrefix(receipt.Location, "/"), receipt.Version))
+		if receipt.Version == appVersion {
+			found = true
+		}
+	}
+	return found, nil
 }
 
 func executeScript(cfg *Config, scriptContents string) (string, error) {

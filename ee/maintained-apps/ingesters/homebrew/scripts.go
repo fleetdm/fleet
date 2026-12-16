@@ -17,14 +17,18 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 	sb := newScriptBuilder()
 
 	sb.AddVariable("TMPDIR", `$(dirname "$(realpath "$INSTALLER_PATH")")`)
-	sb.AddVariable("APPDIR", `"/Applications/"`)
+	// A command-line tool's pkg installs no app to copy, quit or relaunch.
+	cli := app.isCLI()
+	if !cli {
+		sb.AddVariable("APPDIR", `"/Applications/"`)
+	}
 
 	sb.Extract(app.InstallerFormat)
 
 	// Add quit/relaunch functions if we have App or Pkg artifacts
 	var needsQuitRelaunch bool
 	for _, artifact := range cask.Artifacts {
-		if len(artifact.App) > 0 || len(artifact.Pkg) > 0 {
+		if !cli && (len(artifact.App) > 0 || len(artifact.Pkg) > 0) {
 			needsQuitRelaunch = true
 			break
 		}
@@ -119,7 +123,9 @@ fi`, appBase, removeStaged)
 		case len(artifact.Pkg) > 0:
 			sb.Write("# install pkg files")
 			// Quit the app before installing if it's running, and track state for relaunch
-			sb.Writef("quit_and_track_application '%s' || exit 1", app.UniqueIdentifier)
+			if !cli {
+				sb.Writef("quit_and_track_application '%s' || exit 1", app.UniqueIdentifier)
+			}
 			switch len(artifact.Pkg) {
 			case 1:
 				if err := sb.InstallPkg(artifact.Pkg[0].String); err != nil {
@@ -133,7 +139,9 @@ fi`, appBase, removeStaged)
 				return "", fmt.Errorf("application %s has unknown directive format for pkg", app.Token)
 			}
 			// Relaunch the app if it was running before installation
-			sb.Writef("relaunch_application '%s'", app.UniqueIdentifier)
+			if !cli {
+				sb.Writef("relaunch_application '%s'", app.UniqueIdentifier)
+			}
 
 		case len(artifact.Binary) > 0:
 			if len(artifact.Binary) == 2 {
@@ -153,11 +161,25 @@ fi`, appBase, removeStaged)
 
 func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 	sb := newScriptBuilder()
+	// A command-line tool has no app bundle to quit.
+	bundleID := app.UniqueIdentifier
+	if app.isCLI() {
+		bundleID = ""
+	}
+	if len(app.Binaries) > 0 {
+		// The install script installed the executables as a package named by the
+		// unique identifier. Remove it the way a cask's own pkgutil directive would.
+		withPkg := *cask
+		withPkg.Artifacts = append([]*brewArtifact{{Uninstall: []*brewUninstall{{
+			PkgUtil: optjson.StringOr[[]string]{String: app.UniqueIdentifier},
+		}}}}, cask.Artifacts...)
+		cask = &withPkg
+	}
 	// Most casks don't name the app in uninstall quit, so quit it at the stanza's
 	// quit step, or else before the app artifact, which brew lists after it.
-	appQuit := uninstallQuitsApp(cask, app.UniqueIdentifier)
-	appSignaled := uninstallSignalsApp(cask, app.UniqueIdentifier)
-	appStopped := app.UniqueIdentifier == "" || appQuit || appSignaled
+	appQuit := uninstallQuitsApp(cask, bundleID)
+	appSignaled := uninstallSignalsApp(cask, bundleID)
+	appStopped := bundleID == "" || appQuit || appSignaled
 
 	// The input's pre/post-uninstall scripts wrap the cask's uninstall stanzas,
 	// once around all of them. A cask without one still gets them, around the
@@ -197,7 +219,7 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 					}
 				}
 			}
-			quitAppBeforeRemoval(sb, app.UniqueIdentifier, &appStopped)
+			quitAppBeforeRemoval(sb, bundleID, &appStopped)
 			// Remove all collected app paths. appPath is cask-controlled and lands
 			// inside a double-quoted `rm -rf` argument, so escape it to stop
 			// $(...)/backtick command substitution. The later steps usually exit 0,
@@ -219,7 +241,7 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 				sb.Write(strings.Join(cask.PreUninstallScripts, "\n"))
 			}
 			for _, u := range artifact.Uninstall {
-				processUninstallArtifact(u, sb, app.UniqueIdentifier, &appStopped, appSignaled)
+				processUninstallArtifact(u, sb, bundleID, &appStopped, appSignaled)
 				rmDirs = append(rmDirs, stanzaNames(u.RmDir)...)
 			}
 			if i == lastUninstall && len(cask.PostUninstallScripts) > 0 {
@@ -228,7 +250,7 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 		case len(artifact.Zap) > 0:
 			sortUninstall(artifact.Zap)
 			for _, z := range artifact.Zap {
-				processUninstallArtifact(z, sb, app.UniqueIdentifier, nil, appSignaled)
+				processUninstallArtifact(z, sb, bundleID, nil, appSignaled)
 				rmDirs = append(rmDirs, stanzaNames(z.RmDir)...)
 			}
 		}
@@ -237,6 +259,14 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 		sb.Write(strings.Join(cask.PostUninstallScripts, "\n"))
 	}
 	removeEmptyDirs(sb, rmDirs)
+
+	if len(app.Binaries) > 0 {
+		// The receipt is what Fleet detects, so the tool is uninstalled once it's gone.
+		sb.Writef(`if pkgutil --pkg-info %[1]s > /dev/null 2>&1; then
+	echo %[1]s" is still installed."
+	exit 1
+fi`, shellSingleQuote(app.UniqueIdentifier))
+	}
 
 	return sb.String()
 }
@@ -550,6 +580,9 @@ func processUninstallArtifact(u *brewUninstall, sb *scriptBuilder, bundleID stri
 	quitIDs := map[string]struct{}{}
 	process(u.Quit, func(appName string) {
 		appName = caskQuitID(appName, bundleID)
+		if appName == "" {
+			return
+		}
 		if _, ok := quitIDs[appName]; ok {
 			return
 		}
