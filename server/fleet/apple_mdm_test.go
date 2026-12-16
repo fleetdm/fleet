@@ -1599,3 +1599,32 @@ func TestMDMAppleConfigProfileFreeFileVaultOptions(t *testing.T) {
 		})
 	}
 }
+
+func TestMDMAppleConfigProfileValidateUserProvidedSetsDiskEncryptionFlags(t *testing.T) {
+	payload := func(payloadType string) string {
+		return fmt.Sprintf(`<dict>
+		<key>PayloadType</key><string>%s</string>
+		<key>PayloadIdentifier</key><string>com.example.p</string>
+		<key>PayloadUUID</key><string>00000000-0000-0000-0000-000000000001</string>
+		<key>PayloadVersion</key><integer>1</integer>
+	</dict>`, payloadType)
+	}
+	cases := []struct {
+		name                      string
+		payloadType               string
+		wantFileVault, wantEscrow bool
+	}{
+		{"FileVault", mobileconfig.FleetFileVaultPayloadType, true, false},
+		{"escrow", mobileconfig.FleetRecoveryKeyEscrowPayloadType, true, true},
+		{"other", "com.apple.security.scep", false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cp, err := NewMDMAppleConfigProfile(MobileconfigForTest("P", "com.example", "uuid", payload(c.payloadType)), nil)
+			require.NoError(t, err)
+			require.NoError(t, cp.ValidateUserProvided(true))
+			require.Equal(t, c.wantFileVault, cp.HasFileVaultPayload)
+			require.Equal(t, c.wantEscrow, cp.HasFDERecoveryKeyEscrowPayload)
+		})
+	}
+}
