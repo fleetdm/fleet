@@ -64,7 +64,8 @@ try {
     $exitCode = $process.ExitCode
     Write-Host "Install exit code: $exitCode"
     if ($null -eq $exitCode -or $exitCode -gt [int]::MaxValue) { $exitCode = 1 }
-    if ($exitCode -ne 0) { Exit $exitCode }
+    # 3010 and 1641 mean installed, with a restart required or started.
+    if (@(0, 3010, 1641) -notcontains $exitCode) { Exit $exitCode }
 
     # Setup exits while the Uninstall.exe it starts is still registering WinRAR
     # in Add/Remove Programs, which is what Fleet reads to detect it.
