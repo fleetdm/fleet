@@ -59,7 +59,13 @@ type WindowsSystem struct {
 	ComponentsDir func() (string, error)
 	// PrewarmURL is loaded once by the view during Windows setup.
 	PrewarmURL string
+
+	// providerRegisteredAt is when this process registered the credential provider.
+	providerRegisteredAt time.Time
 }
+
+// signInScreenMinAge is how long a LogonUI that started before the credential provider was registered gets to load it.
+const signInScreenMinAge = 10 * time.Second
 
 // profilesLogged is per process: fleetd's start decides and runs with separate WindowsSystem values.
 var profilesLogged atomic.Bool
@@ -206,36 +212,75 @@ func (s *WindowsSystem) InstallCredentialProvider(componentsDir, dir string) err
 	if err := setDefaultValue(credentialProviderFiltersKey+CredentialProviderCLSID, credentialProviderName); err != nil {
 		return err
 	}
-	return setDefaultValue(credentialProvidersKey+CredentialProviderCLSID, credentialProviderName)
+	if err := setDefaultValue(credentialProvidersKey+CredentialProviderCLSID, credentialProviderName); err != nil {
+		return err
+	}
+	s.providerRegisteredAt = time.Now()
+	return nil
 }
 
-func (s *WindowsSystem) ReloadSignInScreen() (bool, error) {
+func (s *WindowsSystem) ReloadSignInScreen() (SignInScreenCheck, error) {
 	session := activeConsoleSession()
-	if sessionUser(session) != "" {
-		return false, nil
+	if s.providerRegisteredAt.IsZero() || sessionUser(session) != "" {
+		return SignInScreenReady, nil
 	}
-	prefix := strings.TrimSuffix(CredentialProviderDLL, ".dll")
-	reloaded := false
+	result := SignInScreenReady
 	for _, pid := range processesInSession("LogonUI.exe", session) {
-		loaded, err := moduleLoaded(pid, prefix)
+		check, err := s.reloadLogonUI(pid, session)
 		if err != nil {
-			return reloaded, err
+			return result, err
 		}
-		if loaded {
-			continue
-		}
-		h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pid)
-		if err != nil {
-			return reloaded, fmt.Errorf("open LogonUI: %w", err)
-		}
-		err = windows.TerminateProcess(h, 1)
-		windows.CloseHandle(h) //nolint:errcheck
-		if err != nil {
-			return reloaded, fmt.Errorf("end LogonUI: %w", err)
-		}
-		reloaded = true
+		result = max(result, check)
 	}
-	return reloaded, nil
+	return result, nil
+}
+
+func (s *WindowsSystem) reloadLogonUI(pid, session uint32) (SignInScreenCheck, error) {
+	// The handle keeps the process ID from being reused until the checks below are done.
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE, false, pid)
+	if err != nil {
+		return SignInScreenReady, fmt.Errorf("open LogonUI: %w", err)
+	}
+	defer windows.CloseHandle(h) //nolint:errcheck
+	name, err := processImageName(h)
+	if err != nil {
+		return SignInScreenReady, err
+	}
+	var sid uint32
+	if !strings.EqualFold(filepath.Base(name), "LogonUI.exe") || windows.ProcessIdToSessionId(pid, &sid) != nil || sid != session {
+		return SignInScreenReady, nil
+	}
+	var created, exited, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
+		return SignInScreenReady, fmt.Errorf("read LogonUI start time: %w", err)
+	}
+	started := time.Unix(0, created.Nanoseconds())
+	if started.After(s.providerRegisteredAt) {
+		return SignInScreenReady, nil
+	}
+	if time.Since(started) < signInScreenMinAge {
+		return SignInScreenStarting, nil
+	}
+	loaded, err := moduleLoaded(pid, strings.TrimSuffix(CredentialProviderDLL, ".dll"))
+	if err != nil || loaded {
+		return SignInScreenReady, err
+	}
+	if sessionUser(session) != "" {
+		return SignInScreenReady, nil
+	}
+	if err := windows.TerminateProcess(h, 1); err != nil {
+		return SignInScreenReady, fmt.Errorf("end LogonUI: %w", err)
+	}
+	return SignInScreenReloaded, nil
+}
+
+func processImageName(h windows.Handle) (string, error) {
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
+		return "", fmt.Errorf("read process image name: %w", err)
+	}
+	return windows.UTF16ToString(buf[:n]), nil
 }
 
 func (s *WindowsSystem) RemoveCredentialProvider() error {
@@ -439,7 +484,15 @@ func processesInSession(image string, session uint32) []uint32 {
 
 // moduleLoaded reports whether process pid has a module whose file name starts with prefix.
 func moduleLoaded(pid uint32, prefix string) (bool, error) {
-	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPMODULE|windows.TH32CS_SNAPMODULE32, pid)
+	var snap windows.Handle
+	var err error
+	// Microsoft documents ERROR_BAD_LENGTH from a module snapshot as "call again".
+	for range 3 {
+		if snap, err = windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPMODULE|windows.TH32CS_SNAPMODULE32, pid); !errors.Is(err,
+			windows.ERROR_BAD_LENGTH) {
+			break
+		}
+	}
 	if err != nil {
 		return false, fmt.Errorf("list modules of process %d: %w", pid, err)
 	}

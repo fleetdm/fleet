@@ -77,6 +77,8 @@ const (
 	// setupItemsWait is how long after starting the setup experience an empty status still means its steps aren't visible
 	// yet (a read replica behind the write that queued them), not that there's nothing to do.
 	setupItemsWait = time.Minute
+	// signInScreenCheckMaxErrors is how many steps a failing sign-in screen check may hold the sign-in step back.
+	signInScreenCheckMaxErrors = 5
 	// setupElapsedSaveInterval is how often the time setup has run is saved, for the next run after a restart.
 	setupElapsedSaveInterval = time.Minute
 
@@ -137,6 +139,19 @@ func (st State) ended() bool {
 	return st.EndedEarly || st.BrokeOut
 }
 
+// SignInScreenCheck is what System.ReloadSignInScreen found.
+type SignInScreenCheck int
+
+const (
+	// SignInScreenReady means the sign-in screen has the credential provider, or started after it was registered and loads it.
+	SignInScreenReady SignInScreenCheck = iota
+	// SignInScreenStarting means the sign-in screen started too recently to tell.
+	SignInScreenStarting
+	// SignInScreenReloaded means the sign-in screen didn't load the credential provider and was ended, for Winlogon to start one
+	// that does.
+	SignInScreenReloaded
+)
+
 // SignInState is what the credential provider reads.
 type SignInState struct {
 	Phase    Phase  `json:"phase"`
@@ -192,9 +207,9 @@ type System interface {
 	InstallCredentialProvider(componentsDir, dir string) error
 	// RemoveCredentialProvider unregisters the credential provider and its filter.
 	RemoveCredentialProvider() error
-	// ReloadSignInScreen ends the sign-in screen's LogonUI if it doesn't have the credential provider loaded and nobody is
-	// signed in, so Winlogon starts one that loads it. It reports whether it ended one.
-	ReloadSignInScreen() (bool, error)
+	// ReloadSignInScreen ends the console's LogonUI if it started before this run registered the credential provider, didn't load
+	// it, and nobody is signed in, so Winlogon starts one that loads it.
+	ReloadSignInScreen() (SignInScreenCheck, error)
 	// PrepareViewAccount creates the hidden account that runs the view, and its profile.
 	PrepareViewAccount() error
 	// DeleteViewAccount deletes the view's account and its profile.
@@ -288,8 +303,10 @@ type Runner struct {
 	viewAccountReady bool
 	// providerInstalled is set once this run installed the credential provider, and cleared when it's removed.
 	providerInstalled bool
-	// signInScreenChecked is set once this run checked that the sign-in screen loaded the credential provider.
-	signInScreenChecked bool
+	// signInScreenChecked is set once this run checked that the sign-in screen has the credential provider, and
+	// signInScreenCheckErrors counts the checks that failed.
+	signInScreenChecked     bool
+	signInScreenCheckErrors int
 	// waitingForFleetLogged is set once this run logged that Fleet's status doesn't let the sign-in step go on yet.
 	waitingForFleetLogged bool
 	// notHeld is set while Fleet doesn't hold this host before the IdP sign-in, so the change is logged once.
@@ -693,11 +710,26 @@ func (r *Runner) prepare() error {
 	if !r.signInScreenChecked {
 		// LogonUI loads credential providers only when it starts. When fleetd is installed after Windows setup, as after a reset
 		// or when Windows applies a provisioning package again, LogonUI was already up and would offer Windows' own sign-in.
-		r.signInScreenChecked = true
-		if reloaded, err := r.sys.ReloadSignInScreen(); err != nil {
-			log.Error().Err(err).Msg("windows zero-touch: check the sign-in screen loaded the credential provider")
-		} else if reloaded {
+		check, err := r.sys.ReloadSignInScreen()
+		switch {
+		case err != nil:
+			r.signInScreenCheckErrors++
+			log.Error().Err(err).Int("attempt", r.signInScreenCheckErrors).
+				Msg("windows zero-touch: check the sign-in screen loaded the credential provider")
+			// Bounded, so a check that keeps failing doesn't keep the end user from signing in.
+			if r.signInScreenCheckErrors < signInScreenCheckMaxErrors {
+				return nil
+			}
+			r.signInScreenChecked = true
+		case check == SignInScreenStarting:
+			return nil
+		case check == SignInScreenReloaded:
 			log.Info().Msg("windows zero-touch: restarted the sign-in screen so it loads the credential provider")
+			r.signInScreenChecked = true
+			// The next steps wait for the new LogonUI, so the view comes up after it, as on a normal setup.
+			return nil
+		default:
+			r.signInScreenChecked = true
 		}
 	}
 	if r.prewarm != nil && !r.prewarm.Exited() {

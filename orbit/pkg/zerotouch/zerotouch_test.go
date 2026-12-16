@@ -45,8 +45,6 @@ type fakeSystem struct {
 	bindErr          error
 	installErr       error
 	removeErr        error
-	reloads          int
-	reloadErr        error
 	setupInProgressE error
 	emulated         bool
 	emulatedErr      error
@@ -65,6 +63,10 @@ type fakeSystem struct {
 	setupAccountDeleteErr   error
 	// setupAccountEvents records each change to the setup account, in order.
 	setupAccountEvents []string
+
+	reloads int
+	// reloadResults are the results of the next sign-in screen checks, in order. Then the sign-in screen is ready.
+	reloadResults []reloadResult
 }
 
 func (s *fakeSystem) SetupInProgress() (bool, error) { return s.inSetup, s.setupInProgressE }
@@ -82,9 +84,19 @@ func (s *fakeSystem) InstallCredentialProvider(componentsDir, dir string) error 
 	return nil
 }
 
-func (s *fakeSystem) ReloadSignInScreen() (bool, error) {
+type reloadResult struct {
+	check SignInScreenCheck
+	err   error
+}
+
+func (s *fakeSystem) ReloadSignInScreen() (SignInScreenCheck, error) {
 	s.reloads++
-	return s.reloadErr == nil, s.reloadErr
+	if len(s.reloadResults) == 0 {
+		return SignInScreenReady, nil
+	}
+	r := s.reloadResults[0]
+	s.reloadResults = s.reloadResults[1:]
+	return r.check, r.err
 }
 
 func (s *fakeSystem) RemoveCredentialProvider() error {
@@ -596,13 +608,52 @@ func TestRunnerSignInPageKeptWhenOnlyTheErrorChanges(t *testing.T) {
 	}
 }
 
-func TestRunnerSignInScreenReloadFails(t *testing.T) {
-	h := newHarness(t)
-	h.sys.reloadErr = errors.New("access denied")
-	h.toSignIn()
-	h.step()
-	require.Equal(t, PhaseSignIn, h.phase(), "a failed check doesn't keep the end user from signing in")
-	require.Equal(t, 1, h.sys.reloads)
+func TestRunnerSignInScreenCheck(t *testing.T) {
+	failed := reloadResult{err: errors.New("access denied")}
+	for _, tc := range []struct {
+		name    string
+		results []reloadResult
+		// phases after each step once the sign-in screen is up.
+		phases []Phase
+		checks int
+	}{
+		{name: "ready", phases: []Phase{PhaseSignIn}, checks: 1},
+		{
+			name:    "reloaded: waits for the new sign-in screen",
+			results: []reloadResult{{check: SignInScreenReloaded}},
+			phases:  []Phase{PhasePreparing, PhaseSignIn},
+			checks:  1,
+		},
+		{
+			name:    "too recent to tell",
+			results: []reloadResult{{check: SignInScreenStarting}, {check: SignInScreenStarting}},
+			phases:  []Phase{PhasePreparing, PhasePreparing, PhaseSignIn},
+			checks:  3,
+		},
+		{name: "fails once", results: []reloadResult{failed}, phases: []Phase{PhasePreparing, PhaseSignIn}, checks: 2},
+		{
+			name:    "keeps failing: the end user can still sign in",
+			results: []reloadResult{failed, failed, failed, failed, failed, failed},
+			phases:  []Phase{PhasePreparing, PhasePreparing, PhasePreparing, PhasePreparing, PhaseSignIn, PhaseSignIn},
+			checks:  signInScreenCheckMaxErrors,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.sys.reloadResults = tc.results
+			require.NoError(t, os.MkdirAll(h.components, 0o700))
+			h.step()
+			require.Equal(t, PhasePreparing, h.phase())
+			require.Zero(t, h.sys.reloads, "LogonUI isn't touched during Windows setup")
+
+			h.sys.inSetup, h.sys.signInScreenUp = false, true
+			for i, want := range tc.phases {
+				h.step()
+				require.Equal(t, want, h.phase(), "step %d", i+1)
+			}
+			require.Equal(t, tc.checks, h.sys.reloads, "checked until it's settled, then never again")
+		})
+	}
 }
 
 func TestRunnerCanceled(t *testing.T) {
