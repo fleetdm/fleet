@@ -121,6 +121,16 @@ func TestPackage(t *testing.T) {
 		}
 	})
 
+	t.Run("--zero-touch can't be combined with --bypass-end-user-auth or --disable-setup-experience", func(t *testing.T) {
+		for _, flag := range []string{"--bypass-end-user-auth", "--disable-setup-experience"} {
+			fleetctltest.RunAppCheckErr(
+				t,
+				[]string{"package", "--type=msi", "--zero-touch", flag},
+				fmt.Sprintf("--zero-touch and %s may not be provided together", flag),
+			)
+		}
+	})
+
 	// fleet-windows-amd64.msi
 	// runAppForTest(t, []string{"package", "--type=msi", "--insecure"}) TODO: this is currently failing on Github runners due to permission issues
 	// info, err = os.Stat("orbit-osquery_0.0.3.msi")
