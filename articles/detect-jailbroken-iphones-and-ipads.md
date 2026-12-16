@@ -1,6 +1,6 @@
 # Detect jailbroken iPhones and iPads with Fleet
 
-Apple doesn't report whether an iPhone or iPad is jailbroken, and no MDM command asks for it. Jailbreak status is a conclusion you reach from signals: the OS version, the hardware, the apps on the device, and the verdict of a security app running on it. This guide shows you how to collect each signal with features Fleet has today. You'll then group suspect devices under one label and respond. A built-in jailbreak status in Fleet is [coming soon](https://github.com/fleetdm/fleet/issues/62046).
+Apple doesn't report whether an iPhone or iPad is jailbroken, and no MDM command asks for it. Jailbreak status is a conclusion you reach from signals: the OS version, the hardware, the apps on the device, or the verdict of a security app running on it. This guide shows you how to collect each signal with features Fleet has today. You'll then group suspect devices under one label and respond. A built-in jailbreak status in Fleet is [coming soon](https://github.com/fleetdm/fleet/issues/62046).
 
 ## Prerequisites
 
