@@ -26,7 +26,7 @@ Managed Migration Assistant works within the user's Home folder. Here's what it 
 - Visible folders in the Home folder
 - Hidden folders and files (`.ssh`, `.bash_history`, and similar)
 - Folder aliases and symlinks inside the Home folder (originals outside the Home folder won't transfer)
-- Privacy and security settings
+- Privacy and security settings (when `ShouldMigrateSecurityPrivacySettings` is `true`)
 
 The following are not available for migration:
 
@@ -65,7 +65,12 @@ The declaration type is `com.apple.configuration.migration-assistant.settings`. 
 }
 ```
 
-`ShouldDoManagedMigration` and `ShouldMigrateSecurityPrivacySettings` set to `true` are the baseline that makes migration safe for a managed Mac; the two must both be present. `RequiredPaths` and `ExcludedPaths` are optional and only shape which folders move. A profile with just the two boolean keys is a valid, complete configuration.
+`ShouldDoManagedMigration` set to `true` is the baseline that makes migration safe for a managed Mac. `ShouldMigrateSecurityPrivacySettings` must also be present:
+
+- set to `true` to transfer the user's privacy and security settings
+- set to `false` to prevent privacy and security settings transfer 
+
+`RequiredPaths` and `ExcludedPaths` are optional and only shape which folders move. A profile with just the two boolean keys is a valid, complete configuration. `ExcludedAccounts` is also optional. It lists the short names of user accounts that aren't offered for migration, for example `["admin"]`.
 
 A few things to know about paths before you customize:
 
