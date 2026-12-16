@@ -7838,6 +7838,20 @@ policies:
 			expected: []string{`Couldn't apply (app_store_id "1091189122"). install_script isn't supported for iOS apps, because scripts aren't supported on mobile.`},
 		},
 		{
+			name: "install_and_uninstall_script_on_tvos",
+			software: `    - app_store_id: "1091189122"
+      platform: tvos
+      install_script:
+        path: ./scripts/install.ps1
+      uninstall_script:
+        path: ./scripts/uninstall.ps1
+`,
+			expected: []string{
+				`Couldn't apply (app_store_id "1091189122"). install_script isn't supported for tvOS apps, because scripts aren't supported on Apple TV.`,
+				`Couldn't apply (app_store_id "1091189122"). uninstall_script isn't supported for tvOS apps, because scripts aren't supported on Apple TV.`,
+			},
+		},
+		{
 			name: "pre_install_query_on_ipados",
 			software: `    - app_store_id: "1091189122"
       platform: ipados

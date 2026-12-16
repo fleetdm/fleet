@@ -888,9 +888,13 @@ func AppStoreAppScriptFieldUnsupportedMessage(field string, platform Installable
 	if platform == AndroidPlatform {
 		platformName = "Android"
 	}
-	reason := "scripts aren't supported on mobile"
+	device := "mobile"
+	if platform == TVOSPlatform {
+		device = "Apple TV"
+	}
+	reason := "scripts aren't supported on " + device
 	if field == "pre_install_query" {
-		reason = "queries aren't supported on mobile"
+		reason = "queries aren't supported on " + device
 	}
 	return fmt.Sprintf("%s isn't supported for %s apps, because %s.", field, platformName, reason)
 }
