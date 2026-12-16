@@ -266,15 +266,20 @@ func (mc *Mobileconfig) ScreenPayloads(allowDiskEncryption bool) error {
 		var unsupportedTypes []string
 		for _, t := range screenedTypes {
 			switch t {
-			case FleetFileVaultPayloadType, FleetRecoveryKeyEscrowPayloadType, FleetCustomSettingsPayloadType:
+			case FleetFileVaultPayloadType, FleetRecoveryKeyEscrowPayloadType:
+				if !allowDiskEncryption {
+					return ErrDiskEncryptionPayload
+				}
+			case FleetCustomSettingsPayloadType:
 				if allowDiskEncryption {
 					continue
 				}
-				diskEncryption, _, err := mc.DiskEncryptionPayloads()
+				// Not DiskEncryptionPayloads: Free keeps accepting dontAllowFDEEnable, which only the conflict checks count.
+				contains, err := ContainsFDEFileVaultOptionsPayload(*mc)
 				if err != nil {
-					return fmt.Errorf("checking for disk encryption payloads: %w", err)
+					return fmt.Errorf("checking for FDEFileVaultOptions payload: %w", err)
 				}
-				if diskEncryption {
+				if contains {
 					return ErrDiskEncryptionPayload
 				}
 			default:

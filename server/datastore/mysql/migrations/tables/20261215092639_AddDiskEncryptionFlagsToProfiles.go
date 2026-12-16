@@ -7,7 +7,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
-	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 )
 
 func init() {
@@ -55,7 +54,7 @@ ALTER TABLE mdm_windows_configuration_profiles
 	if err := forEachCustomProfile20261215092639(tx,
 		`SELECT auto_increment, name, syncml FROM mdm_windows_configuration_profiles WHERE auto_increment > ? ORDER BY auto_increment LIMIT ?`,
 		func(id uint64, content []byte) error {
-			if !fleet.ProfileTargetsReservedLocURI(content, syncml.FleetBitLockerTargetLocURI) {
+			if !fleet.SyncMLTargetsBitLockerCSP(content) {
 				return nil
 			}
 			_, err := tx.Exec(`UPDATE mdm_windows_configuration_profiles SET targets_bitlocker_csp = 1 WHERE auto_increment = ?`, id)

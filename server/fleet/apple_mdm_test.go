@@ -1571,3 +1571,31 @@ func TestIsAttestationCapableAppleTV(t *testing.T) {
 		})
 	}
 }
+
+func TestMDMAppleConfigProfileFreeFileVaultOptions(t *testing.T) {
+	mcx := func(key string) string {
+		return fmt.Sprintf(`<dict>
+		<key>PayloadType</key><string>%s</string>
+		<key>PayloadIdentifier</key><string>com.example.mcx</string>
+		<key>PayloadUUID</key><string>00000000-0000-0000-0000-000000000001</string>
+		<key>PayloadVersion</key><integer>1</integer>
+		<key>%s</key><true/>
+	</dict>`, mobileconfig.FleetCustomSettingsPayloadType, key)
+	}
+	for key, wantLicense := range map[string]bool{
+		"dontAllowFDEEnable":    false, // Free has accepted it since 4.67; only the conflict checks count it
+		"dontAllowFDEDisable":   false,
+		"DestroyFVKeyOnStandby": true,
+	} {
+		t.Run(key, func(t *testing.T) {
+			cp, err := NewMDMAppleConfigProfile(MobileconfigForTest("P", "com.example", "uuid", mcx(key)), nil)
+			require.NoError(t, err)
+			err = cp.ValidateUserProvided(false)
+			if wantLicense {
+				require.ErrorIs(t, err, ErrMissingLicense)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}

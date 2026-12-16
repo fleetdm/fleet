@@ -63,6 +63,11 @@ func TestUp_20261215092639(t *testing.T) {
 		{"w-bitlocker", "BitLocker", windows("./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption"), true},
 		{"w-allowlisted", "Allowlisted", windows("./Device/Vendor/MSFT/BitLocker/FixedDrivesRequireEncryption"), true},
 		{"w-other", "Other", windows("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera"), false},
+		{"w-second-item", "Second item", `<Replace>
+			<Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera</LocURI></Target><Data>1</Data></Item>
+			<Item><Target><LocURI>./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption</LocURI></Target><Data>1</Data></Item>
+		</Replace>`, true},
+		{"w-cdata", "CDATA", windows("./Device/Vendor/MSFT/Bit<![CDATA[Locker]]>/RequireDeviceEncryption"), true},
 		{"w-fleet", mdm.FleetWindowsOSUpdatesProfileName, windows("./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption"), false},
 	}
 	for _, r := range winRows {

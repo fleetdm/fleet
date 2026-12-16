@@ -11,29 +11,38 @@ type FDEFileVaultOptionsPayload struct {
 	DontAllowFDEEnable    *bool  `plist:"dontAllowFDEEnable"`
 }
 
-// ContainsFDEFileVaultOptionsPayload returns true if a com.apple.MCX payload sets DestroyFVKeyOnStandby or
-// dontAllowFDEEnable, to any value. dontAllowFDEDisable doesn't count: it can't conflict with Fleet's enforcement.
+// ContainsFDEFileVaultOptionsPayload returns true if a com.apple.MCX payload sets DestroyFVKeyOnStandby, to any value.
+// This is the set Fleet Free rejects; DiskEncryptionPayloads also counts dontAllowFDEEnable, for the conflict checks.
 // https://developer.apple.com/documentation/devicemanagement/fdefilevaultoptions
 func ContainsFDEFileVaultOptionsPayload(contents []byte) (bool, error) {
-	if len(contents) == 0 {
-		return false, nil
-	}
-	var prof FDEFileVaultOptionsProfileContent
-	err := plist.Unmarshal(contents, &prof)
-	if err != nil {
-		return false, err
-	}
-	for _, p := range prof.PayloadContent {
-		if p.PayloadType == FleetCustomSettingsPayloadType && (p.DestroyFVKeyOnStandby != nil || p.DontAllowFDEEnable != nil) {
-			return true, nil
-		}
-	}
-	return false, nil
+	destroyFVKey, _, err := fileVaultOptions(contents)
+	return destroyFVKey, err
 }
 
-// DiskEncryptionPayloads reports whether the profile is a custom disk encryption profile (FileVault2,
-// FDERecoveryKeyEscrow, or FileVault options in com.apple.MCX) and, separately, whether it has an
-// FDERecoveryKeyEscrow payload.
+// fileVaultOptions reports whether a com.apple.MCX payload sets DestroyFVKeyOnStandby or dontAllowFDEEnable, to any
+// value. dontAllowFDEDisable never counts: it can't conflict with Fleet's enforcement.
+func fileVaultOptions(contents []byte) (destroyFVKey, dontAllowFDEEnable bool, err error) {
+	if len(contents) == 0 {
+		return false, false, nil
+	}
+	var prof FDEFileVaultOptionsProfileContent
+	if err := plist.Unmarshal(contents, &prof); err != nil {
+		return false, false, err
+	}
+	for _, p := range prof.PayloadContent {
+		if p.PayloadType != FleetCustomSettingsPayloadType {
+			continue
+		}
+		destroyFVKey = destroyFVKey || p.DestroyFVKeyOnStandby != nil
+		dontAllowFDEEnable = dontAllowFDEEnable || p.DontAllowFDEEnable != nil
+	}
+	return destroyFVKey, dontAllowFDEEnable, nil
+}
+
+// DiskEncryptionPayloads classifies the profile for the disk encryption conflict checks. diskEncryption is true for
+// FileVault2, FDERecoveryKeyEscrow, or a com.apple.MCX payload setting DestroyFVKeyOnStandby or dontAllowFDEEnable;
+// escrow is true for FDERecoveryKeyEscrow. This is wider than what Fleet Free rejects (see ScreenPayloads), which still
+// accepts dontAllowFDEEnable.
 func (mc Mobileconfig) DiskEncryptionPayloads() (diskEncryption, escrow bool, err error) {
 	summaries, err := mc.payloadSummary()
 	if err != nil {
@@ -51,7 +60,8 @@ func (mc Mobileconfig) DiskEncryptionPayloads() (diskEncryption, escrow bool, er
 		}
 	}
 	if !diskEncryption && mcx {
-		diskEncryption, err = ContainsFDEFileVaultOptionsPayload(mc)
+		destroyFVKey, dontAllowFDEEnable, err := fileVaultOptions(mc)
+		return destroyFVKey || dontAllowFDEEnable, escrow, err
 	}
-	return diskEncryption, escrow, err
+	return diskEncryption, escrow, nil
 }

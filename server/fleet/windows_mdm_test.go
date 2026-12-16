@@ -1048,3 +1048,36 @@ func TestValidateUserProvidedProfileName(t *testing.T) {
 		})
 	}
 }
+
+func TestSyncMLTargetsBitLockerCSP(t *testing.T) {
+	item := func(locURI string) string {
+		return `<Item><Target><LocURI>` + locURI + `</LocURI></Target><Data>1</Data></Item>`
+	}
+	const camera = "./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera"
+	const bitLocker = "./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption"
+	cases := []struct {
+		name   string
+		syncML string
+		want   bool
+	}{
+		{"single item", `<Replace>` + item(bitLocker) + `</Replace>`, true},
+		{"scope-less form", `<Replace>` + item("./Vendor/MSFT/BitLocker/RequireDeviceEncryption") + `</Replace>`, true},
+		{"allowlisted setting still targets the CSP", `<Add>` + item("./Device/Vendor/MSFT/BitLocker/FixedDrivesRequireEncryption") + `</Add>`, true},
+		{"second item of a command", `<Replace>` + item(camera) + item(bitLocker) + `</Replace>`, true},
+		{"second item inside Atomic", `<Atomic><Replace>` + item(camera) + item(bitLocker) + `</Replace></Atomic>`, true},
+		{"second command", `<Replace>` + item(camera) + `</Replace><Add>` + item(bitLocker) + `</Add>`, true},
+		{"split with CDATA", `<Replace>` + item("./Device/Vendor/MSFT/Bit<![CDATA[Locker]]>/RequireDeviceEncryption") + `</Replace>`, true},
+		{"split with a comment", `<Replace>` + item("./Device/Vendor/MSFT/Bit<!-- x -->Locker/RequireDeviceEncryption") + `</Replace>`, true},
+		{"Exec", `<Exec>` + item(bitLocker) + `</Exec>`, true},
+		{"unrelated", `<Replace>` + item(camera) + `</Replace>`, false},
+		{"lookalike node", `<Replace>` + item("./Device/Vendor/MSFT/BitLockerFoo/Bar") + `</Replace>`, false},
+		{"BitLocker only in Data", `<Replace><Item><Target><LocURI>` + camera + `</LocURI></Target><Data>./Device/Vendor/MSFT/BitLocker/X</Data></Item></Replace>`, false},
+		{"malformed after the target", `<Replace>` + item(bitLocker) + `</Replace><Replace>`, true},
+		{"empty", ``, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			require.Equal(t, c.want, SyncMLTargetsBitLockerCSP([]byte(c.syncML)))
+		})
+	}
+}

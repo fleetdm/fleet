@@ -143,6 +143,41 @@ func (m *MDMWindowsConfigProfile) ValidateUserProvided(isPremium bool) error {
 	return validator.validate()
 }
 
+// SyncMLTargetsBitLockerCSP reports whether any <LocURI> in the profile targets the BitLocker CSP. It reads LocURIs the
+// way the upload validator does (every item and command, CDATA and split text joined), but applies none of its rules,
+// so stored profiles that predate a rule are still classified. Malformed XML is classified by the LocURIs read before
+// the error.
+func SyncMLTargetsBitLockerCSP(syncML []byte) bool {
+	dec := xml.NewDecoder(bytes.NewReader(syncML))
+	dec.Strict = true
+	var inLocURI bool
+	var locURI strings.Builder
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if t.Name.Local == "LocURI" {
+				inLocURI = true
+				locURI.Reset()
+			}
+		case xml.CharData:
+			if inLocURI {
+				locURI.Write(t)
+			}
+		case xml.EndElement:
+			if t.Name.Local == "LocURI" {
+				inLocURI = false
+				if LocURITargetsReservedNode(locURI.String(), syncml.FleetBitLockerTargetLocURI) {
+					return true
+				}
+			}
+		}
+	}
+}
+
 func newWindowsProfileValidator(syncML []byte, isPremium bool) *windowsProfileValidator {
 	dec := xml.NewDecoder(bytes.NewReader(syncML))
 	// use strict mode to check for a variety of common mistakes like
