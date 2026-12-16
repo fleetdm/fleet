@@ -896,6 +896,14 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             }
             LRESULT(0)
         }
+        // WebView2 places its popups (select lists, IME) in screen coordinates; a display left of or above the main one moves
+        // the window.
+        WM_MOVE => {
+            if let Some(controller) = controller() {
+                let _ = unsafe { controller.NotifyParentWindowPositionChanged() };
+            }
+            LRESULT(0)
+        }
         WM_ERASEBKGND => LRESULT(1),
         WM_PAINT => {
             unsafe {
