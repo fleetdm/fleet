@@ -94,6 +94,9 @@ func (s *Sequencer) Run(ctx context.Context, action, backupName string) (Result,
 	case ActionStop:
 		return Result{}, s.stop(ctx)
 	case ActionBackup:
+		if err := CheckMount(ctx, s.Probe, s.worktree(), s.Slot.ComposeProject); err != nil {
+			return Result{}, err
+		}
 		path, err := s.backup(ctx, backupName, nil)
 		return Result{BackupPath: path}, err
 	}

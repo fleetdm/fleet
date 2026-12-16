@@ -232,6 +232,10 @@ func (a *API) postAction(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, refuse(http.StatusBadRequest, "decoding body: %v", err))
 		return
 	}
+	if dec.More() {
+		writeErr(w, refuse(http.StatusBadRequest, "decoding body: trailing data after the JSON object"))
+		return
+	}
 	if !filepath.IsAbs(req.Worktree) {
 		writeErr(w, refuse(http.StatusBadRequest, "worktree must be an absolute path"))
 		return
@@ -463,6 +467,12 @@ func (a *API) assign(ctx context.Context, slotID string, req actionRequest) (set
 	next, err := a.opts.Store.Update(func(s *settings.Settings) error {
 		for i := range s.Servers {
 			if srv := &s.Servers[i]; srv.ID == slotID {
+				// s1 may have moved onto the target since checkTarget.
+				if target != nil {
+					if err := a.checkS1(*s, *srv, *target); err != nil {
+						return err
+					}
+				}
 				// A detected config name follows the worktree; any other path was
 				// set by hand and stays with the slot, so assigning back keeps it.
 				if cur := srv.FleetServe.ConfigPath; cur == nil || *cur == "" || settings.IsDetectedFleetConfig(*cur) {
@@ -477,6 +487,10 @@ func (a *API) assign(ctx context.Context, slotID string, req actionRequest) (set
 		}
 		return fmt.Errorf("slot %s vanished", slotID)
 	})
+	var he *httpError
+	if errors.As(err, &he) {
+		return settings.ServerProfile{}, err
+	}
 	if err != nil {
 		return settings.ServerProfile{}, refuse(http.StatusInternalServerError, "saving settings: %v", err)
 	}
@@ -548,6 +562,7 @@ func (a *API) startJob(slotID string, req actionRequest) (*job, error) {
 	if closed {
 		cancel() // Close ran between admit and here; the job records interrupted.
 	}
+	a.emit("agent:slots")
 
 	seq := &slots.Sequencer{
 		Runner: jobRunner{a.opts.Manager, ctx}, Probe: a.opts.Probe, Slot: adm.slot, Owner: j.ID, BackupsDir: dir,
@@ -568,6 +583,7 @@ func (a *API) startJob(slotID string, req actionRequest) (*job, error) {
 		// polls for the end can start the next action without a 409.
 		a.opts.Manager.Release(slotID, j.ID)
 		j.finish(res, err, interrupted)
+		a.emit("agent:slots")
 		if err != nil {
 			slog.Info("agent api: job ended", "job", j.ID, "action", j.Action, "slot", slotID, "err", err)
 		}

@@ -658,7 +658,7 @@ function ServerCard({
   useEffect(() => {
     setConfirmRemove(false);
     setConfirmRelease(false);
-  }, [locked, jobAction]);
+  }, [locked, jobAction, usage?.reserved_by]);
 
   async function release() {
     setReleasing(true);

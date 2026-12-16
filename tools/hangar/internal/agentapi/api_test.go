@@ -21,6 +21,7 @@ import (
 	"github.com/fleetdm/fleet/tools/hangar/internal/processes"
 	"github.com/fleetdm/fleet/tools/hangar/internal/reservations"
 	"github.com/fleetdm/fleet/tools/hangar/internal/settings"
+	"github.com/fleetdm/fleet/tools/hangar/internal/slots"
 )
 
 type fakeStore struct {
@@ -255,13 +256,18 @@ type fakeProbe struct {
 	mu         sync.Mutex
 	running    bool
 	runningErr error
+	// onRunning runs on each ProjectRunning call, before it answers.
+	onRunning func()
 }
 
 func (p *fakeProbe) DockerInspect(context.Context, string) ([]byte, error) {
-	return nil, errors.New("no docker in tests")
+	return nil, fmt.Errorf("%w: no docker in tests", slots.ErrNoContainer)
 }
 func (p *fakeProbe) FleetTableCount(context.Context, string) (int, error) { return 0, nil }
 func (p *fakeProbe) ProjectRunning(context.Context, string) (bool, error) {
+	if p.onRunning != nil {
+		p.onRunning()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.running, p.runningErr
@@ -971,5 +977,36 @@ func TestGitPrimaryCheckoutTimesOut(t *testing.T) {
 	t.Cleanup(func() { gitTimeout = prev })
 	if _, err := gitPrimaryCheckout(t.TempDir()); err == nil || !strings.Contains(err.Error(), "no answer after") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAssignRechecksS1WhenSaving(t *testing.T) {
+	e := newEnv(t)
+	e.assignTask()
+	// The GUI moves s1 onto previous_worktree between the target check and the save.
+	e.probe.onRunning = func() {
+		e.store.mu.Lock()
+		e.store.s.Servers[0].WorktreePath = &e.prev
+		e.store.mu.Unlock()
+	}
+	code, out := e.act("s2", map[string]any{"action": "assign", "target": e.prev})
+	if code != http.StatusForbidden {
+		t.Fatalf("assign back: %d %v, want 403", code, out)
+	}
+	if got := e.store.Snapshot().Servers[1].WorktreePath; got == nil || *got != e.task {
+		t.Fatalf("s2 worktree = %v, want it left on %s", got, e.task)
+	}
+}
+
+func TestActionRejectsTrailingData(t *testing.T) {
+	e := newEnv(t)
+	body := fmt.Sprintf(`{"action":"build","worktree":%q} {"action":"stop"}`, e.task)
+	resp, err := e.srv.Client().Post(e.srv.URL+"/v1/slots/s2/actions", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
 	}
 }

@@ -427,7 +427,12 @@ wait
 	m := New(t.TempDir(), t.TempDir(), &recorder{})
 	// As when kqueue can't be set up, once the CLI has started a child.
 	m.waitExit = func(int) bool {
-		waitForFile(t, childFile)
+		// Runs on the manager's goroutine, where t.Fatal isn't allowed.
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(childFile); err == nil {
+				break
+			}
+		}
 		return false
 	}
 	var mu sync.Mutex

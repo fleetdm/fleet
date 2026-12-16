@@ -588,6 +588,16 @@ func TestBackup(t *testing.T) {
 			t.Fatalf("dir = %v", got)
 		}
 	})
+	t.Run("mount check refuses", func(t *testing.T) {
+		h := newHarness(t)
+		h.p.inspectErr = errors.New("no such container")
+		if _, err := h.s.Run(t.Context(), ActionBackup, "mine.sql.gz"); err == nil {
+			t.Fatal("expected error")
+		}
+		if got := h.r.Calls(); len(got) != 0 {
+			t.Fatalf("calls = %v", got)
+		}
+	})
 	t.Run("dump failure publishes nothing", func(t *testing.T) {
 		h := newHarness(t)
 		h.r.codes["s2:db-backup"] = 1

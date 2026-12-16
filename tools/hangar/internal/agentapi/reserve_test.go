@@ -41,8 +41,9 @@ func TestReserveLifecycle(t *testing.T) {
 	if res, _ := reservations.Read(e.resPath); len(res) != 0 {
 		t.Fatalf("reservations after release = %v", res)
 	}
-	if n := e.slotEvents.Load(); n != 2 {
-		t.Fatalf("agent:slots emitted %d times, want 2", n)
+	// reserve, the stop job's start and end, release.
+	if n := e.slotEvents.Load(); n != 4 {
+		t.Fatalf("agent:slots emitted %d times, want 4", n)
 	}
 	if _, held := e.mgr.HeldBy("s2"); held {
 		t.Fatal("release left the slot held")

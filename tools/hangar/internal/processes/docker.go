@@ -217,8 +217,12 @@ func (m *Manager) DockerComposeDownContext(ctx context.Context, id, cwd, project
 
 	stdout, stderr, _, runErr := m.runCompose(ctx, cwd, project, "down")
 
-	m.setComposeState(id, "done", false, true)
-	m.emitState(id, "done", nil, nil)
+	final := "done"
+	if runErr != nil {
+		final = "failed"
+	}
+	m.setComposeState(id, final, false, true)
+	m.emitState(id, final, nil, nil)
 
 	if runErr != nil {
 		return "", composeErr(runErr, stderr)
