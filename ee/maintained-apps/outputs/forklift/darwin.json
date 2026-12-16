@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.7.8",
+      "version": "4.7.9",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.binarynights.ForkLift';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.binarynights.ForkLift' AND version_compare(bundle_short_version, '4.7.8') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.binarynights.ForkLift' AND version_compare(bundle_short_version, '4.7.9') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.binarynights.ForkLift' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.binarynights.com/ForkLift/ForkLift4.7.8.zip",
+      "installer_url": "https://download.binarynights.com/ForkLift/ForkLift4.7.9.zip",
       "install_script_ref": "80c50cf2",
       "uninstall_script_ref": "c5301d69",
-      "sha256": "0d494caf9209e59a4a40f4108a3a10b4cfaad5d038ad465cc001b230e9f0fe12",
+      "sha256": "d0abe18a613be855b2f991f4e985bdf706bdf6b7ed34d89e873b2e954c8d144d",
       "default_categories": [
         "Productivity"
       ]
