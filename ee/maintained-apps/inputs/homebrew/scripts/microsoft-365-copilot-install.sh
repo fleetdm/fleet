@@ -194,5 +194,33 @@ if [[ -d "/Applications/Copilot.app" && -d "$legacy_app" && ! -L "$legacy_app" ]
   echo "Removing $legacy_app."
   rm -rf "$legacy_app" || legacy_status=$?
 fi
+
+version_lt() {
+  local a b i x y
+  IFS=. read -ra a <<< "$1"
+  IFS=. read -ra b <<< "$2"
+  for ((i = 0; i < ${#a[@]} || i < ${#b[@]}; i++)); do
+    x=${a[i]:-0} y=${b[i]:-0}
+    [[ "$x" =~ ^[0-9]+$ && "$y" =~ ^[0-9]+$ ]] || return 1
+    ((10#$x < 10#$y)) && return 0
+    ((10#$x > 10#$y)) && return 1
+  done
+  return 1
+}
+
+# EdgeUpdater keeps a Copilot.app for every version it applies and never
+# removes the older ones, which keeps the old versions on the host.
+installed_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "/Applications/Copilot.app/Contents/Info.plist" 2>/dev/null)
+if [[ -n "$installed_version" ]]; then
+  for copy in "/Library/Application Support/Microsoft/EdgeUpdater/apps"/mscopilot-*/*/Copilot.app; do
+    [[ -d "$copy" && ! -L "$copy" ]] || continue
+    [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$copy/Contents/Info.plist" 2>/dev/null)" == "com.microsoft.m365copilot" ]] || continue
+    if version_lt "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$copy/Contents/Info.plist" 2>/dev/null)" "$installed_version"; then
+      echo "Removing $copy."
+      rm -rf "$copy" || echo "Failed to remove $copy."
+    fi
+  done
+fi
+
 relaunch_application 'com.microsoft.m365copilot' "/Applications/Copilot.app"
 exit "$legacy_status"

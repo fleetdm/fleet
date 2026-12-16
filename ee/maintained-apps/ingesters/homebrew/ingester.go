@@ -309,6 +309,17 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			out.UniqueIdentifier, out.Version,
 		)
 	}
+	if input.Token == "microsoft-copilot" {
+		// EdgeUpdater, which updates Copilot after install, keeps a Copilot.app for
+		// each version it applies under
+		// "/Library/Application Support/Microsoft/EdgeUpdater/apps/mscopilot-<channel>/<version>/"
+		// and never removes older ones. The install script removes old copies, but
+		// hosts updated by EdgeUpdater itself never run it, so exclude that tree.
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '/Library/Application Support/Microsoft/EdgeUpdater/apps/mscopilot-%%' AND version_compare(bundle_short_version, '%s') < 0);",
+			out.UniqueIdentifier, out.Version,
+		)
+	}
 	if input.Token == "webex" {
 		// Webex's auto-updater stages fully formed Webex.app bundles under
 		// "~/Library/Application Support/Cisco Spark/Webexteams_upgrades_*" and can
