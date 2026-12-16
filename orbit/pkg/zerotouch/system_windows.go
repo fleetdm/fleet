@@ -681,8 +681,19 @@ func (s *WindowsSystem) RemoveResetInstaller() error {
 	return nil
 }
 
+// protectedDirSDDL is owned by Administrators, with full access for SYSTEM and Administrators only, not inherited from the parent.
+const protectedDirSDDL = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+
+// trustedInstallerSID is NT SERVICE\TrustedInstaller, which owns most of the folders Windows installs.
+const trustedInstallerSID = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+
+// ProtectDir also makes Administrators the owner, so the DACL stays as it set it.
 func (s *WindowsSystem) ProtectDir(dir string) error {
-	sd, err := windows.SecurityDescriptorFromString("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	sd, err := windows.SecurityDescriptorFromString(protectedDirSDDL)
+	if err != nil {
+		return err
+	}
+	owner, _, err := sd.Owner()
 	if err != nil {
 		return err
 	}
@@ -691,5 +702,44 @@ func (s *WindowsSystem) ProtectDir(dir string) error {
 		return err
 	}
 	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		owner, nil, dacl, nil)
+}
+
+func (s *WindowsSystem) CreateProtectedDir(dir string) error {
+	sd, err := windows.SecurityDescriptorFromString(protectedDirSDDL)
+	if err != nil {
+		return err
+	}
+	p, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return err
+	}
+	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
+	return windows.CreateDirectory(p, &sa)
+}
+
+func (s *WindowsSystem) TrustedOwner(path string) (bool, error) {
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return false, err
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return false, err
+	}
+	for _, known := range []windows.WELL_KNOWN_SID_TYPE{windows.WinLocalSystemSid, windows.WinBuiltinAdministratorsSid} {
+		sid, err := windows.CreateWellKnownSid(known)
+		if err != nil {
+			return false, err
+		}
+		if owner.Equals(sid) {
+			return true, nil
+		}
+	}
+	trustedInstaller, err := windows.StringToSid(trustedInstallerSID)
+	if err != nil {
+		return false, err
+	}
+	return owner.Equals(trustedInstaller), nil
 }

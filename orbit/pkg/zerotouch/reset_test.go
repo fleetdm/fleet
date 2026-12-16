@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,6 +104,8 @@ type fakeResetSystem struct {
 	msiErr      error
 	protected   []string
 	protectErr  error
+	created     []string
+	untrusted   []string
 	// installerRemovals counts the calls to RemoveResetInstaller.
 	installerRemovals int
 	removeErr         error
@@ -113,6 +116,13 @@ func (s *fakeResetSystem) InstallerPackage() (string, error) { return s.msi, s.m
 func (s *fakeResetSystem) ProtectDir(dir string) error {
 	s.protected = append(s.protected, dir)
 	return s.protectErr
+}
+func (s *fakeResetSystem) CreateProtectedDir(dir string) error {
+	s.created = append(s.created, dir)
+	return os.Mkdir(dir, 0o700)
+}
+func (s *fakeResetSystem) TrustedOwner(path string) (bool, error) {
+	return !slices.Contains(s.untrusted, path), nil
 }
 func (s *fakeResetSystem) RemoveResetInstaller() error {
 	s.installerRemovals++
@@ -159,7 +169,7 @@ func TestArmReset(t *testing.T) {
 		sys := &fakeResetSystem{msi: msi}
 		require.NoError(t, armResetIn(dir, true, sys))
 		password := armedWith(t, files(dir), "msi v1")
-		require.Equal(t, []string{dir}, sys.protected)
+		require.Equal(t, []string{dir}, sys.created)
 
 		// IT deployed a newer zero-touch MSI. Each start writes a new password.
 		require.NoError(t, os.WriteFile(msi, []byte("msi v2"), 0o600))
@@ -260,6 +270,69 @@ func TestArmReset(t *testing.T) {
 		require.NoError(t, armResetIn(dir, false, sys))
 		require.Empty(t, files(dir))
 		require.Equal(t, 2, sys.installerRemovals)
+	})
+
+	t.Run("needs real directories", func(t *testing.T) {
+		for _, linkParent := range []bool{false, true} {
+			root, target := t.TempDir(), t.TempDir()
+			dir := filepath.Join(root, "Recovery", "AutoApply")
+			if linkParent {
+				require.NoError(t, os.Symlink(target, filepath.Dir(dir)))
+			} else {
+				require.NoError(t, os.MkdirAll(filepath.Dir(dir), 0o700))
+				require.NoError(t, os.Symlink(target, dir))
+			}
+			sys := &fakeResetSystem{msi: msi}
+			for _, requested := range []bool{true, false} {
+				require.Error(t, armResetIn(dir, requested, sys))
+			}
+			require.Empty(t, files(target))
+			require.Empty(t, sys.protected)
+		}
+	})
+
+	t.Run("creates missing directories protected", func(t *testing.T) {
+		parent := filepath.Join(t.TempDir(), "Recovery")
+		dir := filepath.Join(parent, "AutoApply")
+		sys := &fakeResetSystem{msi: msi}
+		require.NoError(t, armResetIn(dir, true, sys))
+		require.Equal(t, []string{parent, dir}, sys.created)
+		require.Empty(t, sys.protected)
+		require.NotEmpty(t, files(dir))
+		require.NoError(t, armResetIn(dir, true, sys))
+		require.Equal(t, []string{dir}, sys.protected, "only fleetd's own directory is limited again")
+	})
+
+	t.Run("uses existing directories only with a trusted owner", func(t *testing.T) {
+		for _, untrustedParent := range []bool{true, false} {
+			parent := filepath.Join(t.TempDir(), "Recovery")
+			dir := filepath.Join(parent, "AutoApply")
+			require.NoError(t, os.MkdirAll(dir, 0o700))
+			sys := &fakeResetSystem{msi: msi, untrusted: []string{dir}}
+			if untrustedParent {
+				sys.untrusted = []string{parent}
+			}
+			require.Error(t, armResetIn(dir, true, sys))
+			require.Empty(t, files(dir))
+			require.Empty(t, sys.protected)
+		}
+	})
+
+	t.Run("writes temporary files new", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "AutoApply")
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+		// Read-only, so reusing it fails; Windows doesn't let os.Remove delete a read-only file.
+		mode := os.FileMode(0o400)
+		if runtime.GOOS == "windows" {
+			mode = 0o600
+		}
+		for _, name := range []string{resetMSIName, resetScriptName, resetInstallerName, resetAnswerName} {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, name+".tmp"), []byte("old"), mode))
+		}
+		require.NoError(t, armResetIn(dir, true, &fakeResetSystem{msi: msi}))
+		for name := range files(dir) {
+			require.NotEqual(t, ".tmp", filepath.Ext(name))
+		}
 	})
 
 	t.Run("follows the saved decision", func(t *testing.T) {

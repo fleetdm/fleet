@@ -41,6 +41,10 @@ type ResetSystem interface {
 	InstallerPackage() (string, error)
 	// ProtectDir limits dir to SYSTEM and Administrators.
 	ProtectDir(dir string) error
+	// CreateProtectedDir creates dir already limited to SYSTEM and Administrators. It fails if dir exists.
+	CreateProtectedDir(dir string) error
+	// TrustedOwner reports whether path belongs to SYSTEM, Administrators or TrustedInstaller.
+	TrustedOwner(path string) (bool, error)
 	// RemoveResetInstaller deletes the service a reset creates to install fleetd, if it's there.
 	RemoveResetInstaller() error
 }
@@ -63,6 +67,12 @@ func armResetFor(rootDir, dir string, requested bool, sys ResetSystem) error {
 }
 
 func armResetIn(dir string, requested bool, sys ResetSystem) error {
+	// The folder and its parent have to be real directories.
+	for _, d := range []string{filepath.Dir(dir), dir} {
+		if fi, err := os.Lstat(d); err == nil && fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+			return fmt.Errorf("%s is a link, not using it", d)
+		}
+	}
 	existing, err := os.ReadFile(filepath.Join(dir, resetAnswerName))
 	switch {
 	case err == nil && !bytes.Contains(existing, []byte(resetMarker)):
@@ -119,11 +129,11 @@ func armReset(dir string, sys ResetSystem) error {
 	if err != nil {
 		return fmt.Errorf("find the MSI that installed fleetd: %w", err)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := useResetDir(filepath.Dir(dir), false, sys); err != nil {
 		return err
 	}
-	if err := sys.ProtectDir(dir); err != nil {
-		return fmt.Errorf("protect %s: %w", dir, err)
+	if err := useResetDir(dir, true, sys); err != nil {
+		return err
 	}
 	if err := copyIfChanged(msi, filepath.Join(dir, resetMSIName)); err != nil {
 		return fmt.Errorf("keep fleetd's MSI: %w", err)
@@ -136,6 +146,44 @@ func armReset(dir string, sys ResetSystem) error {
 	}
 	// Last: until it's there, a reset goes through Windows' own setup pages.
 	return writeResetAnswerFile(dir)
+}
+
+// useResetDir creates dir limited to SYSTEM and Administrators, or uses the one there if it belongs to SYSTEM, Administrators or
+// TrustedInstaller. fleetd's own folder is limited again at each start; its parent keeps its permissions.
+func useResetDir(dir string, own bool, sys ResetSystem) error {
+	_, err := os.Lstat(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if err := sys.CreateProtectedDir(dir); err != nil {
+			return fmt.Errorf("create %s: %w", dir, err)
+		}
+		return nil
+	case err != nil:
+		return err
+	}
+	trusted, err := sys.TrustedOwner(dir)
+	if err != nil {
+		return fmt.Errorf("check the owner of %s: %w", dir, err)
+	}
+	if !trusted {
+		return fmt.Errorf("%s doesn't belong to SYSTEM, Administrators or TrustedInstaller, not using it", dir)
+	}
+	if own {
+		if err := sys.ProtectDir(dir); err != nil {
+			return fmt.Errorf("protect %s: %w", dir, err)
+		}
+	}
+	return nil
+}
+
+// createTemp creates path's temporary file new, so it starts with the folder's permissions.
+func createTemp(path string) (string, *os.File, error) {
+	tmp := path + ".tmp"
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", nil, err
+	}
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	return tmp, f, err
 }
 
 // writeResetAnswerFile writes the answer file with a new password.
@@ -209,8 +257,7 @@ func copyIfChanged(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	tmp := dst + ".tmp"
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	tmp, out, err := createTemp(dst)
 	if err != nil {
 		return err
 	}
@@ -242,8 +289,7 @@ func writeIfChanged(path string, data []byte) error {
 	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
 		return nil
 	}
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	tmp, f, err := createTemp(path)
 	if err != nil {
 		return err
 	}
