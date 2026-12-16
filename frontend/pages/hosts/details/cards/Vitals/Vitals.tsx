@@ -753,6 +753,35 @@ export const buildHostVitals = ({
     });
   }
 
+  if (!isMdmOnlyAppleHost) {
+    vitals.push({
+      sortKey: "Processor",
+      element: (
+        <DataSet
+          key="processor"
+          title="Processor"
+          value={<TooltipTruncatedText value={vitalsData.cpu_brand} />}
+        />
+      ),
+    });
+
+    // normalizeEmptyValues turns a missing or 0 core count into
+    // DEFAULT_EMPTY_CELL_VALUE, so only render counts that are real numbers.
+    const physicalCores = vitalsData.cpu_physical_cores;
+    const logicalCores = vitalsData.cpu_logical_cores;
+    let cpuCores = DEFAULT_EMPTY_CELL_VALUE;
+    if (typeof physicalCores === "number") {
+      cpuCores =
+        typeof logicalCores === "number" && logicalCores !== physicalCores
+          ? `${physicalCores} physical / ${logicalCores} logical`
+          : `${physicalCores}`;
+    }
+    vitals.push({
+      sortKey: "CPU cores",
+      element: <DataSet key="cpu-cores" title="CPU cores" value={cpuCores} />,
+    });
+  }
+
   const hasValidTimezone =
     !!vitalsData?.timezone && vitalsData.timezone !== DEFAULT_EMPTY_CELL_VALUE;
   // Android and Chrome don't report a timezone. iOS/iPadOS/tvOS report one

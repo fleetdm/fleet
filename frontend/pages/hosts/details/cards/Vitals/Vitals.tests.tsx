@@ -1155,6 +1155,8 @@ describe("Agent data", () => {
       "Agent",
       "Memory",
       "Processor type",
+      "Processor",
+      "CPU cores",
       "Private IP address",
       "MAC address",
       "Last restarted",
@@ -2193,5 +2195,58 @@ describe("Google device ID vital", () => {
     );
 
     expect(screen.queryByText("Google device ID")).not.toBeInTheDocument();
+  });
+});
+
+describe("Processor and CPU cores vitals", () => {
+  const renderMac = (overrides: Partial<IHost>) =>
+    render(
+      <Vitals
+        vitalsData={normalizeEmptyValues(
+          pick(
+            createMockHost({ platform: "darwin", ...overrides }),
+            HOST_VITALS_DATA
+          )
+        )}
+      />
+    );
+
+  const valueFor = (title: string) =>
+    screen
+      .getByText(title)
+      .closest(".data-set")
+      ?.textContent?.replace(title, "");
+
+  it("shows the processor name and a single core count when physical and logical cores match", () => {
+    renderMac({
+      cpu_type: "arm64e",
+      cpu_brand: "Apple M1 Pro",
+      cpu_physical_cores: 10,
+      cpu_logical_cores: 10,
+    });
+
+    expect(screen.getByText("Processor")).toBeInTheDocument();
+    expect(screen.getByText("Apple M1 Pro")).toBeInTheDocument();
+    expect(valueFor("CPU cores")).toBe("10");
+    // The existing architecture row stays as it was.
+    expect(screen.getByText("Processor type")).toBeInTheDocument();
+    expect(screen.getByText("arm64e")).toBeInTheDocument();
+  });
+
+  it("shows physical and logical cores when they differ", () => {
+    renderMac({
+      cpu_brand: "Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz",
+      cpu_physical_cores: 8,
+      cpu_logical_cores: 16,
+    });
+
+    expect(valueFor("CPU cores")).toBe("8 physical / 16 logical");
+  });
+
+  it("shows the empty value when the host hasn't reported processor details", () => {
+    renderMac({ cpu_brand: "", cpu_physical_cores: 0, cpu_logical_cores: 0 });
+
+    expect(valueFor("Processor")).toBe(DEFAULT_EMPTY_CELL_VALUE);
+    expect(valueFor("CPU cores")).toBe(DEFAULT_EMPTY_CELL_VALUE);
   });
 });
