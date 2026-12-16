@@ -17,13 +17,11 @@ import java.time.Instant
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -225,66 +223,6 @@ class CertificateOrchestrator(
                 // Non-fatal error - enrollment was successful, just tracking failed
             }
         }
-    }
-
-    /**
-     * Fills in issued certificate details for installed certificates that don't have them yet (installed by an
-     * older app version), by reading the certificate back from the keystore. Never changes status or reports to
-     * Fleet. Certificates that can't be read are skipped and tried again on the next run.
-     *
-     * @return IDs of the certificates that were filled in
-     */
-    suspend fun backfillCertificateDetails(context: Context): List<Int> {
-        val missing = getCertificateStates(context).filterValues { state ->
-            (state.status == CertificateStatus.INSTALLED || state.status == CertificateStatus.INSTALLED_UNREPORTED) &&
-                !state.hasIssuedDetails()
-        }
-        if (missing.isEmpty()) return emptyList()
-
-        val keystore = getDeviceKeystoreManager(context)
-        val filled = mutableListOf<Int>()
-        for ((certificateId, state) in missing) {
-            val leaf = withContext(Dispatchers.IO) { keystore.getCertificateChain(state.alias) }?.firstOrNull()
-            if (leaf == null) {
-                Log.d(TAG, "No readable certificate for ID $certificateId (alias: ${state.alias}), skipping details backfill")
-                continue
-            }
-            val details = IssuedCertificateDetails.from(leaf, csrSignatureAlgorithm = null)
-            val stored = updateCertificateStateIf(context, certificateId, { it.uuid == state.uuid && !it.hasIssuedDetails() }) {
-                it.copy(
-                    keyAlgorithm = details.keyAlgorithm,
-                    keySize = details.keySize,
-                    signatureAlgorithm = details.signatureAlgorithm,
-                    subject = details.subject,
-                    issuer = details.issuer,
-                )
-            }
-            if (stored) filled.add(certificateId)
-        }
-        return filled
-    }
-
-    // Read-modify-write of one entry under the storage lock, so a concurrent state change isn't overwritten.
-    private suspend fun updateCertificateStateIf(
-        context: Context,
-        certificateId: Int,
-        condition: (CertificateState) -> Boolean,
-        transform: (CertificateState) -> CertificateState,
-    ): Boolean = certificateStorageMutex.withLock {
-        var updated = false
-        try {
-            context.prefDataStore.edit { preferences ->
-                val existingMap = preferences[INSTALLED_CERTIFICATES_KEY]
-                    ?.let { json.decodeFromString<CertificateStateMap>(it) }
-                    ?: return@edit
-                val current = existingMap[certificateId]?.takeIf(condition) ?: return@edit
-                preferences[INSTALLED_CERTIFICATES_KEY] = json.encodeToString(existingMap + (certificateId to transform(current)))
-                updated = true
-            }
-        } catch (e: Exception) {
-            FleetLog.e(TAG, "Failed to update certificate state for ID $certificateId: ${e.message}", e)
-        }
-        updated
     }
 
     /**
@@ -1031,9 +969,6 @@ data class CertificateState(
     @SerialName("issuer")
     val issuer: String? = null,
 ) {
-    fun hasIssuedDetails(): Boolean =
-        keyAlgorithm != null || keySize != null || signatureAlgorithm != null || subject != null || issuer != null
-
     fun shouldRetry(): Boolean = status == CertificateStatus.RETRY && retries < (MAX_CERT_INSTALL_RETRIES)
     fun shouldRetryStatusReport(): Boolean = statusReportRetries < MAX_STATUS_REPORT_RETRIES
 }

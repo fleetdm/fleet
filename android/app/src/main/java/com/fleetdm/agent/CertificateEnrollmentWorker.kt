@@ -62,11 +62,6 @@ class CertificateEnrollmentWorker(context: Context, workerParams: WorkerParamete
                 }
             }
 
-            val backfilled = orchestrator.backfillCertificateDetails(applicationContext)
-            if (backfilled.isNotEmpty()) {
-                Log.i(TAG, "Filled in certificate details from the keystore for certificates $backfilled")
-            }
-
             val hostCertificates = orchestrator.getHostCertificates(applicationContext) ?: emptyList()
 
             // STEP 1: Cleanup certificates marked for removal and orphaned certificates

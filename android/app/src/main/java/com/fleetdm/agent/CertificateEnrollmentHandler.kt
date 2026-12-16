@@ -113,14 +113,13 @@ class CertificateEnrollmentHandler(private val scepClient: ScepClient, private v
 data class IssuedCertificateDetails(
     val keyAlgorithm: String?,
     val keySize: Int?,
-    // Null when read back from the keystore, where the CSR is no longer available.
-    val csrSignatureAlgorithm: String?,
+    val csrSignatureAlgorithm: String,
     val signatureAlgorithm: String?,
     val subject: String?,
     val issuer: String?,
 ) {
     companion object {
-        fun from(leaf: X509Certificate?, csrSignatureAlgorithm: String?) = IssuedCertificateDetails(
+        fun from(leaf: X509Certificate?, csrSignatureAlgorithm: String) = IssuedCertificateDetails(
             keyAlgorithm = runCatching { leaf?.publicKey?.algorithm }.getOrNull(),
             keySize = runCatching { leaf?.publicKey?.sizeInBits() }.getOrNull(),
             csrSignatureAlgorithm = csrSignatureAlgorithm,
