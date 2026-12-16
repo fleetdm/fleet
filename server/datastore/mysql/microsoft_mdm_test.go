@@ -6568,7 +6568,6 @@ func testMDMWindowsReset(t *testing.T, ds *Datastore) {
 			return err
 		})
 		for name, opts := range map[string][]fleet.DatastoreEnrollOrbitOption{
-			"shared secret for an MDM host":        orbitOpts(fleet.WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(true)),
 			"another enrollment's one-time secret": orbitOpts(fleet.WithEnrollOrbitOneTimeEnrollSecret(otherSecretRow.ID)),
 			"another host's identity certificate": orbitOpts(fleet.WithEnrollOrbitIdentityCert(
 				&types.HostIdentityCertificate{SerialNumber: 1, HostID: &otherHost.ID},
@@ -6583,7 +6582,8 @@ func testMDMWindowsReset(t *testing.T, ds *Datastore) {
 		emails, idpAccounts, scim = endUserRows(t)
 		assert.Equal(t, []int{2, 1, 1}, []int{emails, idpAccounts, scim})
 
-		reset, err = ds.ClearEndUserAfterWindowsReset(ctx, orbitOpts()...)
+		// The device comes back with a shared secret, which the acknowledged reset lets in.
+		reset, err = ds.ClearEndUserAfterWindowsReset(ctx, orbitOpts(fleet.WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(true))...)
 		require.NoError(t, err)
 		assert.True(t, reset)
 		emails, idpAccounts, scim = endUserRows(t)

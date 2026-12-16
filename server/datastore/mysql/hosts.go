@@ -2922,6 +2922,12 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			}
 			host.ID = enrolledHostInfo.ID
 
+			if enrolledHostInfo.Platform == "windows" && enrollConfig.OneTimeEnrollSecretID == nil {
+				if err := forgetOsqueryAfterWindowsWipeDB(ctx, tx, enrolledHostInfo.ID); err != nil {
+					return err
+				}
+			}
+
 			// clear any host_mdm_actions following re-enrollment here
 			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_actions WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
 				return ctxerr.Wrap(ctx, err, "orbit enroll error clearing host_mdm_actions")
