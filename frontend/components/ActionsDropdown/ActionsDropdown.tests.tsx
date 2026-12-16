@@ -140,6 +140,112 @@ describe("Actions dropdown", () => {
     expect(trigger).toHaveFocus();
   });
 
+  it.each(["icon", "primary"])(
+    "supports keyboard navigation after mouse-opening the %s menu",
+    async (triggerType) => {
+      const onChange = jest.fn();
+      const { user } = renderWithSetup(
+        <ActionsDropdown
+          options={DROPDOWN_OPTIONS}
+          placeholder={PLACEHOLDER}
+          onChange={onChange}
+          variant={triggerType === "primary" ? "primary" : undefined}
+          triggerIcon={triggerType === "icon" ? "settings" : undefined}
+        />
+      );
+      const trigger = screen.getByRole("button", { name: PLACEHOLDER });
+
+      await user.click(trigger);
+      expect(trigger).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      expect(screen.getByRole("combobox")).toHaveFocus();
+      await user.keyboard("{Enter}");
+
+      expect(onChange).toHaveBeenCalledWith("show-query");
+      expect(trigger).toHaveFocus();
+    }
+  );
+
+  it.each(["icon", "primary"])(
+    "closes a mouse-opened %s menu on Escape or Tab from its trigger",
+    async (triggerType) => {
+      const { user } = renderWithSetup(
+        <>
+          <ActionsDropdown
+            options={DROPDOWN_OPTIONS}
+            placeholder={PLACEHOLDER}
+            onChange={ON_CHANGE}
+            variant={triggerType === "primary" ? "primary" : undefined}
+            triggerIcon={triggerType === "icon" ? "settings" : undefined}
+          />
+          <button type="button">Next control</button>
+        </>
+      );
+      const trigger = screen.getByRole("button", { name: PLACEHOLDER });
+      await user.click(trigger);
+      await user.keyboard("{Escape}");
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      expect(trigger).toHaveFocus();
+
+      await user.click(trigger);
+      await user.tab();
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      expect(
+        screen.getByRole("button", { name: "Next control" })
+      ).toHaveFocus();
+    }
+  );
+
+  it.each(["icon", "primary"])(
+    "moves focus into a mouse-opened %s menu on ArrowUp",
+    async (triggerType) => {
+      const { user } = renderWithSetup(
+        <ActionsDropdown
+          options={DROPDOWN_OPTIONS}
+          placeholder={PLACEHOLDER}
+          onChange={ON_CHANGE}
+          variant={triggerType === "primary" ? "primary" : undefined}
+          triggerIcon={triggerType === "icon" ? "settings" : undefined}
+        />
+      );
+      const trigger = screen.getByRole("button", { name: PLACEHOLDER });
+      await user.click(trigger);
+      await user.keyboard("{ArrowUp}");
+      expect(screen.getByRole("combobox")).toHaveFocus();
+      await user.keyboard("{Escape}");
+      expect(trigger).toHaveFocus();
+    }
+  );
+
+  it.each(["icon", "primary"])(
+    "restores focus after keyboard selection in a mouse-opened %s menu",
+    async (triggerType) => {
+      const onChange = jest.fn();
+      const { user } = renderWithSetup(
+        <ActionsDropdown
+          options={DROPDOWN_OPTIONS}
+          placeholder={PLACEHOLDER}
+          onChange={onChange}
+          variant={triggerType === "primary" ? "primary" : undefined}
+          triggerIcon={triggerType === "icon" ? "settings" : undefined}
+        />
+      );
+      const trigger = screen.getByRole("button", { name: PLACEHOLDER });
+      await user.click(trigger);
+      const menu = screen
+        .getByText("Show query")
+        .closest(".actions-dropdown-select__menu");
+      expect(menu).not.toBeNull();
+      await user.click(menu as HTMLElement);
+      expect(screen.getByRole("combobox")).toHaveFocus();
+
+      await user.keyboard("{ArrowDown}{Enter}");
+
+      expect(onChange).toHaveBeenCalledWith("show-query");
+      expect(trigger).toHaveFocus();
+    }
+  );
+
   it("allows Tab to exit without selecting an action", async () => {
     const mockOnChange = jest.fn();
 
