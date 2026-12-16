@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 
@@ -73,20 +74,31 @@ func DownloadInstaller(ctx context.Context, installerURL string, client *http.Cl
 // 401 to a request with no token. This is the anonymous token brew itself sends.
 const (
 	homebrewBottleHost  = "ghcr.io"
-	homebrewBottlePath  = "/v2/homebrew/"
-	homebrewBottleBlob  = "/blobs/sha256:"
 	homebrewBottleToken = "QQ=="
 )
 
-func isHomebrewBottle(u *url.URL) bool {
-	return u != nil && u.Scheme == "https" && u.Host == homebrewBottleHost &&
-		strings.HasPrefix(u.Path, homebrewBottlePath) && strings.Contains(u.Path, homebrewBottleBlob)
+// homebrewBottlePath matches a bottle's URL path and captures its formula and
+// digest. The formula is "<name>", or "<name>/<version>" for a versioned formula
+// such as node@22.
+var homebrewBottlePath = regexp.MustCompile(
+	`^/v2/homebrew/[a-z0-9][a-z0-9._-]*/([a-z0-9][a-z0-9._+-]*(?:/[a-z0-9][a-z0-9._+-]*)?)/blobs/sha256:([0-9a-f]{64})$`)
+
+// homebrewBottle returns the formula and digest of a Homebrew bottle URL.
+func homebrewBottle(u *url.URL) (formula, digest string, ok bool) {
+	if u == nil || u.Scheme != "https" || u.Host != homebrewBottleHost {
+		return "", "", false
+	}
+	m := homebrewBottlePath.FindStringSubmatch(u.Path)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
 }
 
 // AuthorizeInstallerRequest adds the token a Homebrew bottle download needs. Go's
 // HTTP client doesn't forward it when the registry redirects to its blob storage.
 func AuthorizeInstallerRequest(req *http.Request) {
-	if isHomebrewBottle(req.URL) {
+	if _, _, ok := homebrewBottle(req.URL); ok {
 		req.Header.Set("Authorization", "Bearer "+homebrewBottleToken)
 	}
 }
@@ -96,14 +108,8 @@ func AuthorizeInstallerRequest(req *http.Request) {
 // The name doesn't end in .tar.gz, which fleetd would extract before the install
 // script runs.
 func homebrewBottleFilename(u *url.URL) string {
-	if !isHomebrewBottle(u) {
-		return ""
-	}
-	repo, digest, _ := strings.Cut(strings.TrimPrefix(u.Path, homebrewBottlePath), homebrewBottleBlob)
-	// The repository is "<tap>/<formula>", or "<tap>/<formula>/<version>" for a
-	// versioned formula such as node@22.
-	_, formula, _ := strings.Cut(repo, "/")
-	if formula == "" || len(digest) < 12 {
+	formula, digest, ok := homebrewBottle(u)
+	if !ok {
 		return ""
 	}
 	return strings.ReplaceAll(formula, "/", "@") + "-" + digest[:12] + ".bottle"

@@ -63,6 +63,9 @@ func validateCLIInput(input inputApp) error {
 		if input.SideBySideVersions || len(input.OpenProcessPaths) > 0 {
 			return errors.New("side_by_side_versions and open_process_paths need receipt_id")
 		}
+		if input.InstallerFormat == installerFormatBinary {
+			return fmt.Errorf("installer_format %q needs binaries: the name to install the executable as", installerFormatBinary)
+		}
 		return nil
 	}
 
@@ -137,8 +140,8 @@ type brewBottle struct {
 }
 
 // arm64BottleTags are Homebrew's arm64 macOS bottle tags, oldest macOS first. A
-// bottle runs on the macOS it was built for and anything newer, so the oldest one
-// a formula has covers the most hosts. "all" is a bottle with no compiled code.
+// bottle runs on the macOS it was built for and anything newer, so the oldest
+// usable one covers the most hosts. "all" is a bottle with no compiled code.
 var arm64BottleTags = []string{
 	"arm64_big_sur", "arm64_monterey", "arm64_ventura", "arm64_sonoma",
 	"arm64_sequoia", "arm64_tahoe", "arm64_golden_gate", "all",
@@ -187,19 +190,26 @@ func (i *brewIngester) fetchFormula(ctx context.Context, input inputApp) (brewCa
 	}
 
 	var bottle brewBottle
-	var tag string
-	for _, t := range arm64BottleTags {
-		if b, ok := formula.Bottle.Stable.Files[t]; ok {
-			bottle, tag = b, t
-			break
+	var found bool
+	var needRelocation []string
+	for _, tag := range arm64BottleTags {
+		b, ok := formula.Bottle.Stable.Files[tag]
+		if !ok {
+			continue
 		}
+		if b.Cellar != bottleSkipsRelocation {
+			needRelocation = append(needRelocation, tag)
+			continue
+		}
+		bottle, found = b, true
+		break
 	}
-	if tag == "" {
+	if !found && len(needRelocation) > 0 {
+		return cask, ctxerr.Errorf(ctx, "formula %s's arm64 bottles (%s) need Homebrew to relocate them",
+			input.Formula, strings.Join(needRelocation, ", "))
+	}
+	if !found {
 		return cask, ctxerr.Errorf(ctx, "formula %s has no arm64 macOS bottle", input.Formula)
-	}
-	if bottle.Cellar != bottleSkipsRelocation {
-		return cask, ctxerr.Errorf(ctx, "formula %s's %s bottle has cellar %q: it needs Homebrew to relocate it",
-			input.Formula, tag, bottle.Cellar)
 	}
 
 	kegVersion := formula.Versions.Stable
@@ -233,7 +243,12 @@ func cliQueries(input inputApp, version string) (maintained_apps.FMAQueries, err
 	if input.ReceiptID != "" {
 		match = fmt.Sprintf("package_id = '%s'", input.ReceiptID)
 		if strings.Contains(input.ReceiptID, "%") {
-			match = fmt.Sprintf("package_id LIKE '%s'", input.ReceiptID)
+			// "_" is a LIKE wildcard as well, and only "%" is meant as one.
+			pattern := strings.ReplaceAll(input.ReceiptID, "_", `\_`)
+			match = fmt.Sprintf("package_id LIKE '%s'", pattern)
+			if pattern != input.ReceiptID {
+				match += ` ESCAPE '\'`
+			}
 		}
 		paths = input.OpenProcessPaths
 	}
@@ -283,7 +298,6 @@ mkdir -p "$PKG_ROOT" || exit 1`)
 
 	switch {
 	case app.Formula != "":
-		// Only the executables are read from the bottle.
 		members := make([]string, 0, len(app.Binaries))
 		for _, name := range app.Binaries {
 			members = append(members, shellSingleQuote(cask.KegPath+"/bin/"+name))
@@ -308,14 +322,16 @@ mkdir -p "$BOTTLE_DIR" || exit 1`)
 }
 
 // stageCLIBinaryFunc copies one executable into the folder the package is built
-// from, and stops if it can't run on this Mac's processor.
+// from, and stops if it can't run on this Mac's processor. It refuses a link:
+// cp would copy the file the link points to, which could be one only root can
+// read, into a package that installs it for everyone to read.
 const stageCLIBinaryFunc = `stage_cli_binary() {
   local source="$1"
   local name="$2"
   local kind
 
-  if [ ! -f "$source" ]; then
-    echo "$name wasn't found in the installer."
+  if [ -L "$source" ] || [ ! -f "$source" ]; then
+    echo "$name wasn't found in the installer as a regular file."
     return 1
   fi
   kind=$(/usr/bin/file -b "$source")

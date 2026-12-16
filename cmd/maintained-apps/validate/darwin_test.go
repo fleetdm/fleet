@@ -260,7 +260,9 @@ func TestAppExistsReadsPackageReceipts(t *testing.T) {
 		{name: "receipt at the version", rows: []string{receipt("com.example.sdk.2", "2.1.0")}, wantExists: true},
 		{name: "older receipt next to the version", rows: []string{receipt("com.example.sdk.1", "1.9.0"), receipt("com.example.sdk.2", "2.1.0")}, wantExists: true},
 		{name: "only an older receipt", rows: []string{receipt("com.example.sdk.1", "1.9.0")}},
+		{name: "longer form of the version", rows: []string{receipt("com.example.sdk.2", "2.1.0.0")}, wantExists: true},
 		{name: "shorter version isn't a match", rows: []string{receipt("com.example.sdk.2", "2.1")}},
+		{name: "another version with the same prefix", rows: []string{receipt("com.example.sdk.2", "2.1.01")}},
 		{name: "no receipt"},
 	}
 	for _, tc := range testCases {

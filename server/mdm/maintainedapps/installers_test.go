@@ -71,7 +71,8 @@ func TestDownloadInstallerUserAgent(t *testing.T) {
 }
 
 func TestHomebrewBottleRequests(t *testing.T) {
-	const bottle = "https://ghcr.io/v2/homebrew/core/gh/blobs/sha256:ed8b2fab5b94c52c191cad13df7ac941137b2cf58e69e0184692fc7a2acf3c35"
+	const digest = "ed8b2fab5b94c52c191cad13df7ac941137b2cf58e69e0184692fc7a2acf3c35"
+	const bottle = "https://ghcr.io/v2/homebrew/core/gh/blobs/sha256:" + digest
 
 	cases := []struct {
 		name         string
@@ -80,11 +81,17 @@ func TestHomebrewBottleRequests(t *testing.T) {
 		wantFilename string
 	}{
 		{name: "bottle", url: bottle, wantToken: true, wantFilename: "gh-ed8b2fab5b94.bottle"},
-		{name: "versioned formula", url: "https://ghcr.io/v2/homebrew/core/node/22/blobs/sha256:0123456789abcdef", wantToken: true, wantFilename: "node@22-0123456789ab.bottle"},
-		{name: "another registry path", url: "https://ghcr.io/v2/someone/image/blobs/sha256:0123456789abcdef"},
+		{name: "versioned formula", url: "https://ghcr.io/v2/homebrew/core/node/22/blobs/sha256:" + digest, wantToken: true, wantFilename: "node@22-ed8b2fab5b94.bottle"},
+		{name: "another registry path", url: "https://ghcr.io/v2/someone/image/blobs/sha256:" + digest},
 		{name: "registry manifest, not a blob", url: "https://ghcr.io/v2/homebrew/core/gh/manifests/2.107.0"},
-		{name: "plain http", url: "http://ghcr.io/v2/homebrew/core/gh/blobs/sha256:0123456789abcdef"},
-		{name: "lookalike host", url: "https://ghcr.io.example.com/v2/homebrew/core/gh/blobs/sha256:0123456789abcdef"},
+		{name: "plain http", url: "http://ghcr.io/v2/homebrew/core/gh/blobs/sha256:" + digest},
+		{name: "lookalike host", url: "https://ghcr.io.example.com/v2/homebrew/core/gh/blobs/sha256:" + digest},
+		{name: "host in the user part", url: "https://ghcr.io@example.com/v2/homebrew/core/gh/blobs/sha256:" + digest},
+		{name: "explicit port", url: "https://ghcr.io:443/v2/homebrew/core/gh/blobs/sha256:" + digest},
+		{name: "parent folder in the path", url: "https://ghcr.io/v2/homebrew/core/../../gh/blobs/sha256:" + digest},
+		{name: "encoded slash in the digest", url: "https://ghcr.io/v2/homebrew/core/gh/blobs/sha256:..%2F..%2F" + digest},
+		{name: "digest that isn't a SHA-256", url: "https://ghcr.io/v2/homebrew/core/gh/blobs/sha256:0123456789abcdef"},
+		{name: "extra path after the digest", url: "https://ghcr.io/v2/homebrew/core/gh/blobs/sha256:" + digest + "/x"},
 		{name: "vendor installer", url: "https://downloads.example.com/app-1.0.pkg"},
 	}
 	for _, tt := range cases {

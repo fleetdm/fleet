@@ -2,6 +2,7 @@ package homebrew
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -136,25 +137,34 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 	if err != nil {
 		return nil, err
 	}
+	source := cmp.Or(input.Token, input.Formula)
+	if input.isCLI() {
+		// The scripts for an app detected by receipt don't copy, quit or relaunch a bundle.
+		for _, artifact := range cask.Artifacts {
+			if len(artifact.App) > 0 {
+				return nil, ctxerr.Errorf(ctx, "cask %s installs an app bundle, so it can't be detected by package receipt", source)
+			}
+		}
+	}
 
 	out := &maintained_apps.FMAManifestApp{}
 
 	// validate required fields
 	if len(cask.Name) == 0 || cask.Name[0] == "" {
-		return nil, ctxerr.Errorf(ctx, "missing name for cask %s", input.Token)
+		return nil, ctxerr.Errorf(ctx, "missing name for cask %s", source)
 	}
 	if cask.Token == "" {
-		return nil, ctxerr.Errorf(ctx, "missing token for cask %s", input.Token)
+		return nil, ctxerr.Errorf(ctx, "missing token for cask %s", source)
 	}
 	if cask.Version == "" {
-		return nil, ctxerr.Errorf(ctx, "missing version for cask %s", input.Token)
+		return nil, ctxerr.Errorf(ctx, "missing version for cask %s", source)
 	}
 	if cask.URL == "" {
-		return nil, ctxerr.Errorf(ctx, "missing URL for cask %s", input.Token)
+		return nil, ctxerr.Errorf(ctx, "missing URL for cask %s", source)
 	}
 	_, err = url.Parse(cask.URL)
 	if err != nil {
-		return nil, ctxerr.Wrapf(ctx, err, "parse URL for cask %s", input.Token)
+		return nil, ctxerr.Wrapf(ctx, err, "parse URL for cask %s", source)
 	}
 
 	out.Name = input.Name
@@ -1045,23 +1055,21 @@ type inputApp struct {
 	// the build in parentheses (e.g. "18.7 (2743)") and whose CFBundleVersion doesn't
 	// match the cask version, so the patch policy compares the release before it.
 	ParenthesizedBuildVersion bool `json:"parenthesized_build_version"`
-	// Formula is a homebrew/core formula to ingest instead of a cask (Token), for a
-	// command-line tool that has no cask. Its arm64 bottle is the installer, so the
-	// formula must have no dependencies and a bottle that needs no relocation.
+	// Formula is a homebrew/core formula to ingest instead of a cask (Token). Its
+	// bottle is the installer.
 	Formula string `json:"formula"`
-	// Binaries are the command-line executables to install to /usr/local/bin, for an
-	// app that's a bare executable (installer_format "binary") or a formula. Nothing
-	// registers a bare executable, so the install script wraps them in a package
-	// whose receipt (UniqueIdentifier, at the manifest's version) is what Fleet detects.
+	// Binaries are the executables to install to /usr/local/bin, for a formula or
+	// installer_format "binary". The install script wraps them in a package, and
+	// UniqueIdentifier is that package's identifier. See cli.go.
 	Binaries []string `json:"binaries"`
-	// ReceiptID is the package receipt that shows the app is installed, for an app
-	// with no .app bundle whose own pkg writes it. A "%" makes it a LIKE pattern.
+	// ReceiptID is the receipt an app's own pkg writes, for a pkg that installs no
+	// .app bundle. A "%" makes it a LIKE pattern.
 	ReceiptID string `json:"receipt_id"`
-	// SideBySideVersions marks an app whose versions install next to each other
-	// (each with its own receipt), so it's patched once any copy is current.
+	// SideBySideVersions marks a ReceiptID app whose versions each keep their own
+	// receipt, so it's patched once any copy is current.
 	SideBySideVersions bool `json:"side_by_side_versions"`
-	// OpenProcessPaths are the executables the "app is open" query matches for an
-	// app detected by ReceiptID. Apps with Binaries match their installed paths.
+	// OpenProcessPaths are the executables the "app is open" query matches for a
+	// ReceiptID app.
 	OpenProcessPaths []string `json:"open_process_paths"`
 }
 

@@ -467,7 +467,8 @@ func receiptExists(ctx context.Context, logger *slog.Logger, appName, appVersion
 	found := false
 	for _, receipt := range receipts {
 		logger.InfoContext(ctx, fmt.Sprintf("Found package receipt: '%s' at /%s, Version: %s", receipt.PackageID, strings.TrimPrefix(receipt.Location, "/"), receipt.Version))
-		if receipt.Version == appVersion {
+		// The patched query accepts a longer form of the version ("11.0.101.0").
+		if receipt.Version == appVersion || strings.HasPrefix(receipt.Version, appVersion+".") {
 			found = true
 		}
 	}

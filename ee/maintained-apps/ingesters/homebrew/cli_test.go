@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
+	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/stretchr/testify/require"
 )
 
@@ -176,7 +177,8 @@ installer -pkg "$TMPDIR/dotnet-sdk-11.0.101-osx-arm64.pkg" -target / || exit $?
 
 	require.Contains(t, out.UninstallScript, "remove_pkg_files 'com.microsoft.dotnet.*'\nforget_pkg 'com.microsoft.dotnet.*'\n")
 	require.NotContains(t, out.UninstallScript, "quit_application")
-	require.NotContains(t, out.UninstallScript, "pkgutil --pkg-info 'com.microsoft.dotnet.dev'")
+	// Only a package the install script built gets the closing receipt check.
+	require.NotContains(t, out.UninstallScript, "is still installed")
 
 	// Without side_by_side_versions, any older receipt fails the policy.
 	single := dotnetSDKInput
@@ -188,6 +190,18 @@ installer -pkg "$TMPDIR/dotnet-sdk-11.0.101-osx-arm64.pkg" -target / || exit $?
 	require.Equal(t,
 		"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM package_receipts WHERE package_id = 'com.example.tool' AND version_compare(version, '11.0.101') < 0);",
 		out.Queries.Patched)
+
+	underscore := dotnetSDKInput
+	underscore.ReceiptID = "com.example.my_tool.%"
+	out, err = i.ingestOne(t.Context(), underscore)
+	require.NoError(t, err)
+	require.Equal(t, `SELECT 1 FROM package_receipts WHERE package_id LIKE 'com.example.my\_tool.%' ESCAPE '\';`, out.Queries.Exists)
+	require.Contains(t, out.Queries.Patched, `LIKE 'com.example.my\_tool.%' ESCAPE '\' AND version_compare(version, '11.0.101') >= 0`)
+	underscore.ReceiptID = "com.example.my_tool"
+	underscore.SideBySideVersions = false
+	out, err = i.ingestOne(t.Context(), underscore)
+	require.NoError(t, err)
+	require.Equal(t, "SELECT 1 FROM package_receipts WHERE package_id = 'com.example.my_tool';", out.Queries.Exists)
 
 	multi := dotnetSDKInput
 	multi.OpenProcessPaths = []string{"/usr/local/share/dotnet/dotnet", "/usr/local/share/dotnet/dnx"}
@@ -240,6 +254,27 @@ fi
 `, statements)
 	})
 
+	t.Run("oldest bottle needs relocation", func(t *testing.T) {
+		// The next macOS up has one that runs without Homebrew, so that one is used.
+		i := newCLITestIngester(t, map[string]string{"formula/gh.json": ghFormulaJSON("0", "[]", ":any")})
+
+		out, err := i.ingestOne(t.Context(), githubCLIInput)
+		require.NoError(t, err)
+		require.Equal(t, "https://ghcr.io/v2/homebrew/core/gh/blobs/sha256:bbbb", out.InstallerURL)
+		require.Equal(t, "bbbb", out.SHA256)
+	})
+
+	t.Run("bottle with no compiled code", func(t *testing.T) {
+		response := strings.ReplaceAll(ghFormulaJSON("0", "[]", skipsRelocation), `"arm64_`, `"x86_64_`)
+		response = strings.Replace(response, `"x86_64_linux": {"cellar": ":any", "url": "https://ghcr.io/v2/homebrew/core/gh/blobs/sha256:eeee", "sha256": "eeee"}`,
+			`"all": {"cellar": ":any_skip_relocation", "url": "https://ghcr.io/v2/homebrew/core/gh/blobs/sha256:ffff", "sha256": "ffff"}`, 1)
+		i := newCLITestIngester(t, map[string]string{"formula/gh.json": response})
+
+		out, err := i.ingestOne(t.Context(), githubCLIInput)
+		require.NoError(t, err)
+		require.Equal(t, "ffff", out.SHA256)
+	})
+
 	t.Run("revision", func(t *testing.T) {
 		// A revision rebuilds the same version: the bottle's folder is renamed, the app's version isn't.
 		i := newCLITestIngester(t, map[string]string{"formula/gh.json": ghFormulaJSON("2", "[]", skipsRelocation)})
@@ -263,9 +298,14 @@ fi
 			wantErr:  "depends on oniguruma, pcre2, so its bottle doesn't run without Homebrew",
 		},
 		{
-			name:     "bottle needs relocation",
-			response: ghFormulaJSON("0", "[]", ":any"),
-			wantErr:  `arm64_sequoia bottle has cellar ":any"`,
+			name:     "every arm64 bottle needs relocation",
+			response: strings.ReplaceAll(ghFormulaJSON("0", "[]", ":any"), skipsRelocation, ":any"),
+			wantErr:  "arm64 bottles (arm64_sequoia, arm64_tahoe, arm64_golden_gate) need Homebrew to relocate them",
+		},
+		{
+			name:     "formula named differently from the input",
+			response: strings.Replace(ghFormulaJSON("0", "[]", skipsRelocation), `"name": "gh"`, `"name": "hub"`, 1),
+			wantErr:  `brew formula name "hub" does not match input formula "gh"`,
 		},
 		{
 			name:     "no arm64 macOS bottle",
@@ -345,6 +385,16 @@ func TestValidateCLIInput(t *testing.T) {
 			wantErr: "installer_format doesn't apply to a formula",
 		},
 		{
+			name:    "formula with a local cask file",
+			input:   with(githubCLIInput, func(a *inputApp) { a.CaskPath = "custom-tap/api/gh.json" }),
+			wantErr: "formula can't be combined with token or cask_path",
+		},
+		{
+			name:    "bare executable without a name",
+			input:   inputApp{Token: "claude-code", UniqueIdentifier: "com.fleetdm.cli.claude-code", InstallerFormat: "binary"},
+			wantErr: `installer_format "binary" needs binaries`,
+		},
+		{
 			name:    "binaries in a disk image",
 			input:   with(claudeCodeInput, func(a *inputApp) { a.InstallerFormat = "dmg" }),
 			wantErr: `binaries needs installer_format "binary" or a formula`,
@@ -422,4 +472,33 @@ func TestValidateCLIInput(t *testing.T) {
 			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}
+}
+
+func TestIngestCLIRejectsAppBundle(t *testing.T) {
+	// A cask that installs an app is detected through the apps table, and the scripts
+	// for a receipt-detected app don't handle a bundle.
+	withApp := strings.Replace(dotnetSDKCaskJSON, `{"pkg": ["dotnet-sdk-11.0.101-osx-arm64.pkg"]},`,
+		`{"pkg": ["dotnet-sdk-11.0.101-osx-arm64.pkg"]}, {"app": ["Dotnet.app"]},`, 1)
+	i := newCLITestIngester(t, map[string]string{"cask/dotnet-sdk.json": withApp})
+
+	_, err := i.ingestOne(t.Context(), dotnetSDKInput)
+	require.ErrorContains(t, err, "cask dotnet-sdk installs an app bundle")
+}
+
+func TestCLIUninstallScript(t *testing.T) {
+	cask := &brewCask{
+		Token: "example",
+		Artifacts: []*brewArtifact{
+			// A quit entry that names the app, not a bundle ID, has nothing to resolve to.
+			{Zap: []*brewUninstall{{Quit: optjson.StringOr[[]string]{String: "Example"}}}},
+		},
+	}
+	app := inputApp{Token: "example", UniqueIdentifier: "com.fleetdm.cli.example", InstallerFormat: "binary", Binaries: []string{"example"}}
+
+	script := uninstallScriptForApp(app, cask)
+	require.Contains(t, script, "remove_pkg_files 'com.fleetdm.cli.example'\nforget_pkg 'com.fleetdm.cli.example'\n")
+	require.NotContains(t, script, "quit_application")
+	// The package removal is added to a copy: the caller's cask is left as it was.
+	require.Len(t, cask.Artifacts, 1)
+	require.Equal(t, script, uninstallScriptForApp(app, cask))
 }
