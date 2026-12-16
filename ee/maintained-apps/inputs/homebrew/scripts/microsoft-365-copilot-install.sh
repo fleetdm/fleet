@@ -187,12 +187,12 @@ installer -pkg "$INSTALLER_PATH" -target / || exit $?
 # Copilot.app replaces "Microsoft 365 Copilot.app" (same bundle ID). Microsoft's
 # postinstall keeps the old app if it can't register Copilot with EdgeUpdater,
 # which leaves the old version on the host and the patch policy failing.
-legacy_status=0
+cleanup_status=0
 legacy_app="/Applications/Microsoft 365 Copilot.app"
 if [[ -d "/Applications/Copilot.app" && -d "$legacy_app" && ! -L "$legacy_app" ]] &&
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$legacy_app/Contents/Info.plist" 2>/dev/null)" == "com.microsoft.m365copilot" ]]; then
   echo "Removing $legacy_app."
-  rm -rf "$legacy_app" || legacy_status=$?
+  rm -rf "$legacy_app" || cleanup_status=$?
 fi
 
 version_lt() {
@@ -208,19 +208,21 @@ version_lt() {
   return 1
 }
 
-# EdgeUpdater keeps a Copilot.app for every version it applies and never
-# removes the older ones, which keeps the old versions on the host.
+# EdgeUpdater keeps a version folder with a full Copilot.app for every update
+# it applies and never removes the older ones. Remove folders older than the
+# installed app; the current one, and any newer one EdgeUpdater is applying, stay.
 installed_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "/Applications/Copilot.app/Contents/Info.plist" 2>/dev/null)
 if [[ -n "$installed_version" ]]; then
   for copy in "/Library/Application Support/Microsoft/EdgeUpdater/apps"/mscopilot-*/*/Copilot.app; do
-    [[ -d "$copy" && ! -L "$copy" ]] || continue
+    version_dir="${copy%/Copilot.app}"
+    [[ -d "$version_dir" && ! -L "$version_dir" && -d "$copy" && ! -L "$copy" ]] || continue
     [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$copy/Contents/Info.plist" 2>/dev/null)" == "com.microsoft.m365copilot" ]] || continue
     if version_lt "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$copy/Contents/Info.plist" 2>/dev/null)" "$installed_version"; then
-      echo "Removing $copy."
-      rm -rf "$copy" || echo "Failed to remove $copy."
+      echo "Removing $version_dir."
+      rm -rf "$version_dir" || { cleanup_status=1; echo "Failed to remove $version_dir."; }
     fi
   done
 fi
 
 relaunch_application 'com.microsoft.m365copilot' "/Applications/Copilot.app"
-exit "$legacy_status"
+exit "$cleanup_status"

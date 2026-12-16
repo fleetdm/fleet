@@ -13,9 +13,10 @@
     "  rm -rf \"$legacy_app\"",
     "fi",
     "for copy in \"/Library/Application Support/Microsoft/EdgeUpdater/apps\"/mscopilot-*/*/Copilot.app; do",
-    "  if [[ -d \"$copy\" && ! -L \"$copy\" ]] &&",
+    "  version_dir=\"${copy%/Copilot.app}\"",
+    "  if [[ -d \"$version_dir\" && ! -L \"$version_dir\" && -d \"$copy\" && ! -L \"$copy\" ]] &&",
     "    [[ \"$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \"$copy/Contents/Info.plist\" 2>/dev/null)\" == \"com.microsoft.m365copilot\" ]]; then",
-    "    rm -rf \"$copy\"",
+    "    rm -rf \"$version_dir\"",
     "  fi",
     "done"
   ]
