@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "11.11.0",
+      "version": "11.12.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.lwouis.alt-tab-macos';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.lwouis.alt-tab-macos' AND version_compare(bundle_short_version, '11.11.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.lwouis.alt-tab-macos' AND version_compare(bundle_short_version, '11.12.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.lwouis.alt-tab-macos' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/lwouis/alt-tab-macos/releases/download/v11.11.0/AltTab-11.11.0.zip",
+      "installer_url": "https://github.com/lwouis/alt-tab-macos/releases/download/v11.12.0/AltTab-11.12.0.zip",
       "install_script_ref": "1668a45b",
       "uninstall_script_ref": "2ba20355",
-      "sha256": "deebb047acfdddba0a7c2e4e395a2436ef7025ef1ef32bee0307103099844b0d",
+      "sha256": "9df3000ad4e423267c3207f7cee51f4d09b13626d11231ae9578dcb609def26e",
       "default_categories": [
         "Productivity"
       ]

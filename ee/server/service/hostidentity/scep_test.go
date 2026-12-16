@@ -283,6 +283,17 @@ func TestPKIOperationRejectsDeeplyNestedBER(t *testing.T) {
 	require.ErrorIs(t, err, cryptoutil.ErrBERTooDeep)
 }
 
+func TestPKIOperationRejectsManyIndefiniteLengthElements(t *testing.T) {
+	svc := NewSCEPService(nil, nil, slog.New(slog.DiscardHandler))
+
+	body := append([]byte{0x30, 0x80}, bytes.Repeat([]byte{0x02, 0x01, 0x00}, 1000)...)
+	_, err := svc.PKIOperation(t.Context(), append(body, 0x00, 0x00))
+
+	var badReq *fleet.BadRequestError
+	require.ErrorAs(t, err, &badReq)
+	require.ErrorIs(t, err, cryptoutil.ErrBERTooWide)
+}
+
 func TestPKIOperationRejectsMalformedBody(t *testing.T) {
 	svc := NewSCEPService(nil, nil, slog.New(slog.DiscardHandler))
 

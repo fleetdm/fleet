@@ -12,13 +12,15 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	"github.com/smallstep/pkcs7"
 	"github.com/smallstep/scep"
 )
 
 var (
-	errMalformed         = errors.New("malformed PKI envelope")
-	errUnsupportedCipher = errors.New("unsupported content cipher in PKI envelope")
+	errMalformed             = errors.New("malformed PKI envelope")
+	errUnsupportedCipher     = errors.New("unsupported content cipher in PKI envelope")
+	errNotCertificateRequest = errors.New("PKI message is not a certificate request")
 )
 
 // Decrypt decrypts the pkiEnvelope of msg with key, like msg.DecryptPKIEnvelope, except that when key can't unwrap the
@@ -31,9 +33,18 @@ func Decrypt(msg *scep.PKIMessage, cert *x509.Certificate, key *rsa.PrivateKey) 
 		}
 	}()
 
+	switch msg.MessageType {
+	case scep.PKCSReq, scep.UpdateReq, scep.RenewalReq:
+	default:
+		return errNotCertificateRequest
+	}
+
 	// PKIMessage doesn't export the envelope, so it is read again the way msg.DecryptPKIEnvelope reads it.
 	signed, err := pkcs7.Parse(msg.Raw)
 	if err != nil {
+		return err
+	}
+	if err := cryptoutil.ValidateBERDepth(signed.Content, cryptoutil.MaxBERDepth); err != nil {
 		return err
 	}
 	keyLen, err := contentKeyLen(signed.Content)

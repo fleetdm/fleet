@@ -5126,6 +5126,20 @@
       "description": "Jellyfin is a media system."
     },
     {
+      "name": "JetBrains Gateway",
+      "slug": "jetbrains-gateway/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.jetbrains.gateway",
+      "description": "JetBrains Gateway is a remote development launcher that connects to IDEs running on remote machines."
+    },
+    {
+      "name": "JetBrains Gateway",
+      "slug": "jetbrains-gateway/windows",
+      "platform": "windows",
+      "unique_identifier": "JetBrains Gateway",
+      "description": "JetBrains Gateway is a remote development launcher that connects to IDEs running on remote machines."
+    },
+    {
       "name": "JetBrains Toolbox",
       "slug": "jetbrains-toolbox/darwin",
       "platform": "darwin",
