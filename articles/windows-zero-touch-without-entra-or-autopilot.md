@@ -69,7 +69,7 @@ This example hides five Windows setup pages.
       </OOBE>
       <UserAccounts>
         <LocalAccounts>
-          <LocalAccount wcm:action="add"><Name>_fleetsetup</Name><Description>Temporary account for Fleet zero-touch setup</Description><Group>Administrators</Group><Password><Value>CHANGE_ME</Value><PlainText>true</PlainText></Password></LocalAccount>
+          <LocalAccount wcm:action="add"><Name>_fleetsetup</Name><Description>Temporary account for Fleet zero-touch setup</Description><Group>Administrators</Group><Password><Value>PLACEHOLDER</Value><PlainText>true</PlainText></Password></LocalAccount>
         </LocalAccounts>
       </UserAccounts>
     </component>
@@ -79,16 +79,26 @@ This example hides five Windows setup pages.
 
 > **Note:** For Arm computers, change `processorArchitecture="amd64"` to `processorArchitecture="arm64"`. Windows skips the component on Arm computers if the architecture doesn't match.
 
+> **Note:** Leave the `_fleetsetup` password as `PLACEHOLDER`. Early in setup, fleetd replaces it with a random password, and it deletes the account when setup ends.
+
 See Microsoft's [OOBE settings](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-shell-setup-oobe) for every page you can hide and the other values each setting accepts.
 
 > **Note:** Don't hide the Join Wireless Network page (`HideWirelessSetupInOOBE`) unless the computers connect with Ethernet. End users need a network connection to sign in.
 
 ## Step 4: Put the files on the computers
 
-Copy the files to each computer before the end user turns it on:
+Windows reads `Unattend.xml` before the first setup screen, so copy both files to each computer before anyone turns Windows on for the first time. To do this, start the computer in Windows PE (WinPE), a small version of Windows that runs from a USB drive.
 
-1. Copy the `.ppkg` file to `C:\ProgramData\Microsoft\Provisioning\`.
-2. Copy `Unattend.xml` to `C:\Windows\Panther\Unattend\`.
+1. Create a bootable WinPE USB drive by following Microsoft's [WinPE: Create USB bootable drive](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/winpe-create-usb-bootable-drive).
+2. Copy the `.ppkg` file and `Unattend.xml` to the USB drive.
+3. Turn on the computer and start it from the USB drive.
+4. In WinPE, find the drive letter of the drive that has the `Windows` folder. [WinPE changes drive letters](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/winpe-identify-drive-letters) each time it starts, so the Windows drive isn't always `C:`.
+5. Copy the files to these locations on that drive:
+   - The `.ppkg` file to `\ProgramData\Microsoft\Provisioning\`.
+   - `Unattend.xml` to `\Windows\Panther\Unattend\`.
+6. Shut down the computer by running `wpeutil shutdown`.
+
+> **Note:** Don't turn the computer on again after you shut it down. The end user turns it on for the first time.
 
 If your OEM or partner prepares the computers, give them both files and these locations.
 
