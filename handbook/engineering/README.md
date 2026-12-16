@@ -425,6 +425,28 @@ Steps to renew the certificate:
 11. Adjust calendar event to be between 2-4 weeks before the next expiration.
 
 
+### Respond to changes in cryptographic standards
+
+Cryptographic standards change. Standards bodies retire algorithms, platform vendors raise their requirements, and customers bring new compliance needs. Fleet responds the same way each time, so that a new standard becomes a configuration choice instead of a rewrite. The CTO is the DRI for this process.
+
+A run starts when any of these changes a cryptographic requirement that applies to Fleet or its customers:
+
+- A standards body publishes or updates a standard or advisory (for example, NIST or the NSA's CNSA suite).
+- Apple, Microsoft, Google, or another platform vendor changes the algorithms its protocols require or accept.
+- A customer or prospect brings a cryptographic requirement Fleet doesn't meet.
+
+When a run starts, follow these steps:
+
+1. **Open a tracking issue.** Create a story in the [confidential repo](https://github.com/fleetdm/confidential) that names the standard, the dates it sets, and who it applies to. The inventory lists unfixed gaps, so it stays out of the public repo.
+2. **Update the cryptographic inventory.** List every place Fleet uses cryptography: the product, fleetd, Fleet's managed cloud, and the release pipeline. For each, record the algorithm in use today, what the new standard requires, and who controls the choice.
+3. **Classify each item.** An item is Fleet-controlled, vendor-controlled (a platform vendor, identity provider, or cloud provider dictates it), or customer-configured.
+4. **Offer the approved option.** For Fleet-controlled items, ship a way to opt in to the new standard first. Don't change a default in the same release.
+5. **Change the defaults.** Move defaults to the new standard after testing against every supported client, with an upgrade path that doesn't require re-enrolling hosts. If a default can't move yet, record why and when to check again.
+6. **Write the mitigation plan.** Give each vendor-controlled item a row: the vendor, the algorithm, an owner, the question sent to the vendor, and a date to check again.
+7. **Publish.** Update the customer-facing readiness statement and tell customer-facing teams where it lives. The statement never claims more than the code does.
+8. **Close the run.** Close the tracking issue when every Fleet-controlled item meets the new standard or has a dated plan, and every other item is in the mitigation plan. Review open mitigation plan rows on their check-again dates.
+
+
 ### Hiring
 
 #### Interview a developer candidate
