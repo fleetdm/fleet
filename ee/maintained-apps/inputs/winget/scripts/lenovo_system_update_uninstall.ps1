@@ -28,8 +28,16 @@ function Stop-SystemUpdate {
     Get-CimInstance Win32_Service -ErrorAction SilentlyContinue |
         Where-Object { Test-UnderInstallDir $_.PathName } |
         ForEach-Object {
-            Write-Host "Stopping service $($_.Name)."
-            Stop-Service -Name $_.Name -Force -ErrorAction SilentlyContinue
+            $name = $_.Name
+            Write-Host "Stopping service $name."
+            # Stop-Service can wait forever on a hung stop; the process kill below covers that.
+            try {
+                $svc = Get-Service -Name $name -ErrorAction Stop
+                if ($svc.Status -ne 'Stopped') {
+                    $svc.Stop()
+                    $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+                }
+            } catch { Write-Host "Service $name did not stop cleanly: $($_.Exception.Message)" }
         }
     for ($i = 0; $i -lt 10; $i++) {
         $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
@@ -48,7 +56,11 @@ try {
         ForEach-Object { Get-ItemProperty -Path $_ -ErrorAction SilentlyContinue } |
         Select-Object -First 1
 
-    if ($key -and $key.InstallLocation) { $installDirs += $key.InstallLocation.Trim('"') }
+    if ($key -and $key.InstallLocation) {
+        $registeredDir = $key.InstallLocation.Trim('"').TrimEnd('\')
+        # Never widen the process match beyond this app's own folder.
+        if ((Split-Path $registeredDir -Leaf) -eq 'System Update') { $installDirs += $registeredDir }
+    }
 
     Stop-SystemUpdate
 
@@ -67,20 +79,20 @@ try {
         if ($uninstallArgs -ne '') { $processOptions.ArgumentList = $uninstallArgs }
         $process = Start-Process @processOptions
         $exitCode = $process.ExitCode; Write-Host "Uninstall exit code: $exitCode"
+        if ($exitCode -in @(3010, 1641)) { $exitCode = 0 }
     } else {
         Write-Host "Uninstall entry not found for '$packageId'."
     }
 
     if ($exitCode -eq 0) {
         Stop-SystemUpdate
-        foreach ($dir in ($installDirs | Select-Object -Unique)) {
-            # Only remove a folder that is clearly this app's own.
-            if ((Split-Path $dir.TrimEnd('\') -Leaf) -ne 'System Update') { continue }
-            if (Test-Path -LiteralPath $dir) {
-                Write-Host "Removing leftover folder $dir."
+        foreach ($dir in ($installDirs | Sort-Object -Unique)) {
+            for ($i = 0; ($i -lt 5) -and (Test-Path -LiteralPath $dir); $i++) {
+                if ($i -eq 0) { Write-Host "Removing leftover folder $dir." } else { Start-Sleep -Seconds 3 }
                 Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
-                if (Test-Path -LiteralPath $dir) { Write-Host "Could not fully remove $dir." }
             }
+            # Files left here would block the next install, so report the uninstall as failed.
+            if (Test-Path -LiteralPath $dir) { Write-Host "Could not fully remove $dir."; $exitCode = 1 }
         }
     }
 } catch { Write-Host "Error: $_"; Exit 1 }

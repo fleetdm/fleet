@@ -36,8 +36,16 @@ function Stop-SystemUpdate {
     Get-CimInstance Win32_Service -ErrorAction SilentlyContinue |
         Where-Object { Test-UnderInstallDir $_.PathName } |
         ForEach-Object {
-            Write-Host "Stopping service $($_.Name)."
-            Stop-Service -Name $_.Name -Force -ErrorAction SilentlyContinue
+            $name = $_.Name
+            Write-Host "Stopping service $name."
+            # Stop-Service can wait forever on a hung stop; the process kill below covers that.
+            try {
+                $svc = Get-Service -Name $name -ErrorAction Stop
+                if ($svc.Status -ne 'Stopped') {
+                    $svc.Stop()
+                    $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+                }
+            } catch { Write-Host "Service $name did not stop cleanly: $($_.Exception.Message)" }
         }
     for ($i = 0; $i -lt 10; $i++) {
         $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
@@ -54,7 +62,11 @@ function Stop-SystemUpdate {
 try {
 
 $existing = Get-LenovoSystemUpdateEntry
-if ($existing -and $existing.InstallLocation) { $installDirs += $existing.InstallLocation.Trim('"') }
+if ($existing -and $existing.InstallLocation) {
+    $registeredDir = $existing.InstallLocation.Trim('"').TrimEnd('\')
+    # Never widen the process match beyond this app's own folder.
+    if ((Split-Path $registeredDir -Leaf) -eq 'System Update') { $installDirs += $registeredDir }
+}
 Stop-SystemUpdate
 
 # -Wait also waits on descendants, so wait on the installer process alone.
