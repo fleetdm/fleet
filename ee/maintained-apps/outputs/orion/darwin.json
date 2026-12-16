@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.1.4",
+      "version": "1.1.5",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.kagi.kagimacOS';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.kagi.kagimacOS' AND version_compare(bundle_short_version, '1.1.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.kagi.kagimacOS' AND version_compare(bundle_short_version, '1.1.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.kagi.kagimacOS' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.kagi.com/updates/26_0/153.zip",
+      "installer_url": "https://cdn.kagi.com/updates/26_0/154.zip",
       "install_script_ref": "cad0e722",
       "uninstall_script_ref": "2c419f3b",
-      "sha256": "ae1575787cd9d1bb1fb1e9c0069e601aad92ae2b9adc02a8e1dee9e7dd6a88ce",
+      "sha256": "c81e81386e8fc7c6a96c911c59d01a2de68ea36c1a80f4ea6d4be795aecc441f",
       "default_categories": [
         "Browsers"
       ]

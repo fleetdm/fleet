@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.0.0",
+      "version": "1.0.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.superlogical.rex';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.superlogical.rex' AND version_compare(bundle_short_version, '1.0.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.superlogical.rex' AND version_compare(bundle_short_version, '1.0.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.superlogical.rex' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://blob.superlogical.com/public/rex-app/stable-arm64/Rex-1.0.0-2275.dmg",
+      "installer_url": "https://blob.superlogical.com/public/rex-app/stable-arm64/Rex-1.0.1-2429.dmg",
       "install_script_ref": "e793d3f6",
       "uninstall_script_ref": "9918b152",
-      "sha256": "c34b74e98ccdbeb318945534f23cb49330d9a45a3ec4d7e5d71f5db12479ab62",
+      "sha256": "cc238bab7283b756937d3af2b960f61fd894b4ac36c20d9b585e3a0cc0c07f05",
       "default_categories": [
         "Developer tools"
       ]
