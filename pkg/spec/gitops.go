@@ -2743,7 +2743,6 @@ func parsePolicyInstallSoftware(baseDir string, teamName *string, policy *Policy
 		for _, app := range appStoreApps {
 			if app.AppStoreID == policy.InstallSoftware.Other.AppStoreID ||
 				(app.Platform == string(fleet.WindowsPlatform) && strings.EqualFold(app.AppStoreID, policy.InstallSoftware.Other.AppStoreID)) {
-				// Store IDs are uppercased while parsing, so the client's lookup by ID matches.
 				policy.InstallSoftware.Other.AppStoreID = app.AppStoreID
 				appOnTeamFound = true
 				break
@@ -2870,10 +2869,6 @@ func validateAppStoreApp(item fleet.TeamSpecAppStoreApp, resolveDir string) (fle
 	}
 	if item.Platform == "" && msstore.LooksLikeStoreID(item.AppStoreID) {
 		return item, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID, "platform is required for Microsoft Store apps."))
-	}
-	// The Microsoft Store returns uppercase IDs, so match its stored form.
-	if item.Platform == string(fleet.WindowsPlatform) {
-		item.AppStoreID = strings.ToUpper(item.AppStoreID)
 	}
 
 	if len(item.Versions) > 0 {
