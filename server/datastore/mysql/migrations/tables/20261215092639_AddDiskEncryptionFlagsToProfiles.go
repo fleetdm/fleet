@@ -17,7 +17,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Add disk encryption flags to configuration profiles", Up_20261215092639, Down_20261215092639)
+	MigrationClient.AddMigration("Add disk encryption flags to configuration profiles", Up_20261215092639)
 }
 
 // Var so tests can lower it to exercise the batching.
@@ -198,8 +198,4 @@ func forEachCustomProfile20261215092639(tx *sqlx.Tx, selectStmt string, fn func(
 			return nil
 		}
 	}
-}
-
-func Down_20261215092639(tx *sql.Tx) error {
-	return nil
 }
