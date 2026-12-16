@@ -173,3 +173,67 @@ func TestDiskEncryptionPayloadsWithCertificateDataVariable(t *testing.T) {
 		})
 	}
 }
+
+// The FileVault options are only read from com.apple.MCX payloads: another payload type using the same keys with other
+// value types must neither be counted nor fail parsing, whether or not the profile also has an MCX payload.
+func TestFileVaultOptionsOnlyReadFromMCXPayloads(t *testing.T) {
+	payload := func(payloadType, uuid, keys string) string {
+		return fmt.Sprintf(`<dict>
+			<key>PayloadIdentifier</key><string>com.example.%[2]s</string>
+			<key>PayloadType</key><string>%[1]s</string>
+			<key>PayloadUUID</key><string>%[2]s</string>
+			<key>PayloadVersion</key><integer>1</integer>
+			%[3]s
+		</dict>`, payloadType, uuid, keys)
+	}
+	profile := func(payloads ...string) Mobileconfig {
+		return Mobileconfig(fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key><array>%s</array>
+	<key>PayloadIdentifier</key><string>com.example.profile</string>
+	<key>PayloadType</key><string>Configuration</string>
+	<key>PayloadUUID</key><string>92821df0-7c04-4366-b805-eb51ed87541b</string>
+	<key>PayloadVersion</key><integer>1</integer>
+</dict>
+</plist>`, strings.Join(payloads, "")))
+	}
+	const otherType = "com.example.settings"
+	stringOptions := `<key>dontAllowFDEEnable</key><string>true</string><key>DestroyFVKeyOnStandby</key><string>true</string>`
+	other := payload(otherType, "11111111-1111-1111-1111-111111111111", stringOptions)
+
+	cases := []struct {
+		name           string
+		mc             Mobileconfig
+		diskEncryption bool
+	}{
+		{"only a non-MCX payload", profile(other), false},
+		{"non-MCX payload next to an MCX payload without options", profile(
+			payload(FleetCustomSettingsPayloadType, "22222222-2222-2222-2222-222222222222", ""), other), false},
+		{"non-MCX payload next to an MCX payload with dontAllowFDEEnable", profile(
+			payload(FleetCustomSettingsPayloadType, "22222222-2222-2222-2222-222222222222", `<key>dontAllowFDEEnable</key><true/>`), other), true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			diskEncryption, escrow, err := tc.mc.DiskEncryptionPayloads()
+			require.NoError(t, err)
+			assert.Equal(t, tc.diskEncryption, diskEncryption)
+			assert.False(t, escrow)
+
+			destroyFVKey, err := ContainsFDEFileVaultOptionsPayload(tc.mc)
+			require.NoError(t, err)
+			assert.False(t, destroyFVKey)
+
+			require.NoError(t, tc.mc.ScreenPayloads(false))
+			require.NoError(t, tc.mc.ScreenPayloads(true))
+		})
+	}
+
+	t.Run("non-boolean value in an MCX payload is a parse error", func(t *testing.T) {
+		mc := profile(payload(FleetCustomSettingsPayloadType, "22222222-2222-2222-2222-222222222222", stringOptions))
+		_, _, err := mc.DiskEncryptionPayloads()
+		require.Error(t, err)
+		require.Error(t, mc.ScreenPayloads(false))
+	})
+}

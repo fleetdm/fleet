@@ -84,8 +84,8 @@ ALTER TABLE mdm_windows_configuration_profiles
 	return nil
 }
 
-// secretExpander20261215092639 expands $FLEET_SECRET_* like the datastore's ExpandEmbeddedSecrets, XML-escaping values,
-// since both profile formats are XML. Like the datastore, it only reads and decrypts the secrets a profile names, so an
+// secretExpander20261215092639 expands $FLEET_SECRET_* like the datastore's ExpandEmbeddedSecrets: values are XML-escaped
+// only when the document starts with markup, so a secret holding the whole profile keeps its XML. Like the datastore, it only reads and decrypts the secrets a profile names, so an
 // unrelated unreadable secret can't block the upgrade. A secret that's missing or can't be decrypted stays a placeholder.
 type secretExpander20261215092639 struct {
 	tx     *sqlx.Tx
@@ -103,6 +103,7 @@ func (e *secretExpander20261215092639) expand(content []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
+	escape := strings.HasPrefix(strings.TrimSpace(string(content)), "<")
 	return []byte(fleet.MaybeExpand(string(content), func(name string, _, _ int) (string, bool) {
 		if !strings.HasPrefix(name, fleet.ServerSecretPrefix) {
 			return "", false
@@ -110,6 +111,9 @@ func (e *secretExpander20261215092639) expand(content []byte) ([]byte, error) {
 		val := e.values[strings.TrimPrefix(name, fleet.ServerSecretPrefix)]
 		if val == nil {
 			return "", false
+		}
+		if !escape {
+			return *val, true
 		}
 		var b strings.Builder
 		if err := xml.EscapeText(&b, []byte(*val)); err != nil {
