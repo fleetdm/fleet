@@ -108,6 +108,13 @@ software:
       auto_update_window_end: "05:00"
       categories:
         - "Security"
+    - app_store_id: "6476261995" # Age of Empires Mobile
+      display_name: "Age of Empires Mobile"
+      self_service: true
+      platform: ios
+      auto_update_enabled: true
+      auto_update_window_start: "21:00"
+      auto_update_window_end: "05:00"
     # iPadOS apps
     - app_store_id: "618783545" # Slack
       display_name: "Slack"
@@ -174,6 +181,13 @@ software:
       auto_update_window_end: "05:00"
       categories:
         - "Productivity"
+    - app_store_id: "6476261995" # Age of Empires Mobile
+      display_name: "Age of Empires Mobile"
+      self_service: true
+      platform: ipados
+      auto_update_enabled: true
+      auto_update_window_start: "21:00"
+      auto_update_window_end: "05:00"
     # Android apps
     - app_store_id: "us.zoom.videomeetings" # Zoom
       platform: android
@@ -217,3 +231,7 @@ software:
       display_name: "Okta Verify"
       self_service: true
       setup_experience: true
+    - app_store_id: "com.proximabeta.aoemobile" # Age of Empires Mobile
+      platform: android
+      display_name: "Age of Empires Mobile"
+      self_service: true
