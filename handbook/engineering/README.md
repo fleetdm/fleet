@@ -443,7 +443,7 @@ When a run starts, follow these steps:
 4. **Offer the approved option.** For Fleet-controlled items, ship a way to opt in to the new standard first. Don't change a default in the same release.
 5. **Change the defaults.** Move defaults to the new standard after testing against every supported client, with an upgrade path that doesn't require re-enrolling hosts. If a default can't move yet, record why and when to check again.
 6. **Write the mitigation plan.** Give each vendor-controlled item a row: the vendor, the algorithm, an owner, the question sent to the vendor, and a date to check again.
-7. **Publish.** Update the customer-facing readiness statement and tell customer-facing teams where it lives. The statement never claims more than the code does.
+7. **Publish.** Update the cryptographic readiness document in our vendor collateral drive and share with the customer or prospect.
 8. **Close the run.** Close the tracking issue when every Fleet-controlled item meets the new standard or has a dated plan, and every other item is in the mitigation plan. Review open mitigation plan rows on their check-again dates.
 
 
