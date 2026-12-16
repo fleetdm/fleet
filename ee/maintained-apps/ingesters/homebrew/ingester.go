@@ -301,17 +301,50 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			out.UniqueIdentifier, out.Version,
 		)
 	}
+	if input.Token == "microsoft-edge" {
+		// Edge's auto-updater keeps a Microsoft Edge.app per version under
+		// "<root>/Library/Application Support/Microsoft/EdgeUpdater/apps/msedge-*/"
+		// (system-wide and per-user), older ones included. That's the vendor's own
+		// update folder, so it's skipped here; the install and uninstall scripts
+		// delete the copies in it.
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%/Library/Application Support/Microsoft/EdgeUpdater/%%' AND version_compare(bundle_short_version, '%s') < 0);",
+			out.UniqueIdentifier, out.Version,
+		)
+	}
+	if input.Token == "webex" {
+		// Webex's auto-updater stages full Webex.app bundles under
+		// "~/Library/Application Support/Cisco Spark/Webexteams_upgrades_*" and can
+		// leave older ones behind. That's the vendor's own update folder, so it's
+		// skipped here; the install and uninstall scripts delete the copies in it.
+		// Match from /Library so any home directory location works; ESCAPE keeps the
+		// underscores literal (they are single-character wildcards in LIKE).
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%/Library/Application Support/Cisco Spark/Webexteams\\_upgrades\\_%%' ESCAPE '\\' AND version_compare(bundle_short_version, '%s') < 0);",
+			out.UniqueIdentifier, out.Version,
+		)
+	}
 	if input.Token == "teleport-suite" {
 		// Teleport's client-tools auto-updater caches tsh.app bundles under
 		// ~/.tsh/bin/<uuid>-update-pkg-v2/*.pkg/Payload/; they report the same bundle
-		// identifier as /Applications/tsh.app. Unlike other updater copies, this one
-		// stays excluded on purpose: tsh downloads whatever version the cluster's
-		// tools_version names, even an older one, and runs it. The install script's
-		// cleanup can't keep it away, so counting it would reinstall Teleport after
-		// every tsh run on such clusters; only raising tools_version fixes it. Only the
-		// default tools dir is excluded; TELEPORT_HOME/TELEPORT_TOOLS_DIR overrides are not.
+		// identifier as /Applications/tsh.app. tsh downloads whatever version the
+		// cluster's tools_version names, even an older one, and runs it, so the
+		// install script's cleanup can't keep it away: counting it would reinstall
+		// Teleport after every tsh run on such clusters. Only raising tools_version
+		// fixes it. Only the default tools dir is excluded; TELEPORT_HOME and
+		// TELEPORT_TOOLS_DIR overrides are not.
 		out.Queries.Patched = fmt.Sprintf(
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%/.tsh/bin/%%' AND version_compare(bundle_short_version, '%s') < 0);",
+			out.UniqueIdentifier, out.Version,
+		)
+	}
+	if input.Token == "fluidvoice" {
+		// FluidVoice's updater keeps copies of the versions it replaced under
+		// "~/Library/Application Support/Fluid/RollbackBackups/". That's the vendor's
+		// own rollback folder, so it's skipped here; the install and uninstall
+		// scripts delete the copies in it.
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND path NOT LIKE '%%/Library/Application Support/Fluid/RollbackBackups/%%' AND version_compare(bundle_short_version, '%s') < 0);",
 			out.UniqueIdentifier, out.Version,
 		)
 	}
