@@ -209,6 +209,35 @@ func (s *WindowsSystem) InstallCredentialProvider(componentsDir, dir string) err
 	return setDefaultValue(credentialProvidersKey+CredentialProviderCLSID, credentialProviderName)
 }
 
+func (s *WindowsSystem) ReloadSignInScreen() (bool, error) {
+	session := activeConsoleSession()
+	if sessionUser(session) != "" {
+		return false, nil
+	}
+	prefix := strings.TrimSuffix(CredentialProviderDLL, ".dll")
+	reloaded := false
+	for _, pid := range processesInSession("LogonUI.exe", session) {
+		loaded, err := moduleLoaded(pid, prefix)
+		if err != nil {
+			return reloaded, err
+		}
+		if loaded {
+			continue
+		}
+		h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pid)
+		if err != nil {
+			return reloaded, fmt.Errorf("open LogonUI: %w", err)
+		}
+		err = windows.TerminateProcess(h, 1)
+		windows.CloseHandle(h) //nolint:errcheck
+		if err != nil {
+			return reloaded, fmt.Errorf("end LogonUI: %w", err)
+		}
+		reloaded = true
+	}
+	return reloaded, nil
+}
+
 func (s *WindowsSystem) RemoveCredentialProvider() error {
 	// The provider goes first: with it gone, the filter has nothing to keep the sign-in screen for.
 	for _, path := range []string{
@@ -385,22 +414,44 @@ func sessionUser(session uint32) string {
 
 // processInSession reports whether a process with this image name runs in the session.
 func processInSession(image string, session uint32) bool {
+	return len(processesInSession(image, session)) > 0
+}
+
+func processesInSession(image string, session uint32) []uint32 {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return false
+		return nil
 	}
 	defer windows.CloseHandle(snap) //nolint:errcheck
+	var pids []uint32
 	var pe windows.ProcessEntry32
 	pe.Size = uint32(unsafe.Sizeof(pe))
 	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
 		if strings.EqualFold(windows.UTF16ToString(pe.ExeFile[:]), image) {
 			var sid uint32
 			if windows.ProcessIdToSessionId(pe.ProcessID, &sid) == nil && sid == session {
-				return true
+				pids = append(pids, pe.ProcessID)
 			}
 		}
 	}
-	return false
+	return pids
+}
+
+// moduleLoaded reports whether process pid has a module whose file name starts with prefix.
+func moduleLoaded(pid uint32, prefix string) (bool, error) {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPMODULE|windows.TH32CS_SNAPMODULE32, pid)
+	if err != nil {
+		return false, fmt.Errorf("list modules of process %d: %w", pid, err)
+	}
+	defer windows.CloseHandle(snap) //nolint:errcheck
+	var me windows.ModuleEntry32
+	me.Size = uint32(unsafe.Sizeof(me))
+	for err = windows.Module32First(snap, &me); err == nil; err = windows.Module32Next(snap, &me) {
+		if strings.HasPrefix(strings.ToLower(windows.UTF16ToString(me.Module[:])), strings.ToLower(prefix)) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func setDefaultValue(path, value string) error {

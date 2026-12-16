@@ -45,6 +45,8 @@ type fakeSystem struct {
 	bindErr          error
 	installErr       error
 	removeErr        error
+	reloads          int
+	reloadErr        error
 	setupInProgressE error
 	emulated         bool
 	emulatedErr      error
@@ -78,6 +80,11 @@ func (s *fakeSystem) InstallCredentialProvider(componentsDir, dir string) error 
 	s.installed, s.installedFrom = true, componentsDir
 	s.installs++
 	return nil
+}
+
+func (s *fakeSystem) ReloadSignInScreen() (bool, error) {
+	s.reloads++
+	return s.reloadErr == nil, s.reloadErr
 }
 
 func (s *fakeSystem) RemoveCredentialProvider() error {
@@ -320,10 +327,12 @@ func (h *harness) toSignIn() {
 	require.Equal(h.t, 1, h.sys.prewarms)
 	require.Equal(h.t, PhasePreparing, h.phase(), "still in Windows setup")
 	require.Equal(h.t, PhasePreparing, h.signInState().Phase, "the password fields stay hidden")
+	require.Zero(h.t, h.sys.reloads, "LogonUI isn't touched during Windows setup")
 
 	h.sys.inSetup, h.sys.signInScreenUp = false, true
 	h.step()
 	require.Equal(h.t, PhaseSignIn, h.phase())
+	require.Equal(h.t, 1, h.sys.reloads, "the sign-in screen is checked for the credential provider once it's up")
 }
 
 func TestDecide(t *testing.T) {
@@ -451,6 +460,8 @@ func TestRunnerFullSetup(t *testing.T) {
 
 	h.toSignIn()
 	require.Equal(t, 1, h.sys.installs, "installed once per run: installing again resets the view's access to its directory")
+	h.step()
+	require.Equal(t, 1, h.sys.reloads, "checked once per run")
 
 	// Fleet's config isn't there yet: the view waits on Fleet's origin, and the gate is up.
 	h.step()
@@ -583,6 +594,15 @@ func TestRunnerSignInPageKeptWhenOnlyTheErrorChanges(t *testing.T) {
 		require.Equal(t, tc.wantViewURL, h.viewConfig().URL, tc.signInURL)
 		require.Equal(t, tc.signInURL, h.viewConfig().LatestURL)
 	}
+}
+
+func TestRunnerSignInScreenReloadFails(t *testing.T) {
+	h := newHarness(t)
+	h.sys.reloadErr = errors.New("access denied")
+	h.toSignIn()
+	h.step()
+	require.Equal(t, PhaseSignIn, h.phase(), "a failed check doesn't keep the end user from signing in")
+	require.Equal(t, 1, h.sys.reloads)
 }
 
 func TestRunnerCanceled(t *testing.T) {

@@ -192,6 +192,9 @@ type System interface {
 	InstallCredentialProvider(componentsDir, dir string) error
 	// RemoveCredentialProvider unregisters the credential provider and its filter.
 	RemoveCredentialProvider() error
+	// ReloadSignInScreen ends the sign-in screen's LogonUI if it doesn't have the credential provider loaded and nobody is
+	// signed in, so Winlogon starts one that loads it. It reports whether it ended one.
+	ReloadSignInScreen() (bool, error)
 	// PrepareViewAccount creates the hidden account that runs the view, and its profile.
 	PrepareViewAccount() error
 	// DeleteViewAccount deletes the view's account and its profile.
@@ -285,6 +288,8 @@ type Runner struct {
 	viewAccountReady bool
 	// providerInstalled is set once this run installed the credential provider, and cleared when it's removed.
 	providerInstalled bool
+	// signInScreenChecked is set once this run checked that the sign-in screen loaded the credential provider.
+	signInScreenChecked bool
 	// waitingForFleetLogged is set once this run logged that Fleet's status doesn't let the sign-in step go on yet.
 	waitingForFleetLogged bool
 	// notHeld is set while Fleet doesn't hold this host before the IdP sign-in, so the change is logged once.
@@ -684,6 +689,16 @@ func (r *Runner) prepare() error {
 	}
 	if !r.sys.SignInScreenUp() {
 		return nil
+	}
+	if !r.signInScreenChecked {
+		// LogonUI loads credential providers only when it starts. When fleetd is installed after Windows setup, as after a reset
+		// or when Windows applies a provisioning package again, LogonUI was already up and would offer Windows' own sign-in.
+		r.signInScreenChecked = true
+		if reloaded, err := r.sys.ReloadSignInScreen(); err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: check the sign-in screen loaded the credential provider")
+		} else if reloaded {
+			log.Info().Msg("windows zero-touch: restarted the sign-in screen so it loads the credential provider")
+		}
 	}
 	if r.prewarm != nil && !r.prewarm.Exited() {
 		// The prewarm's browser holds the view's profile until it exits.
