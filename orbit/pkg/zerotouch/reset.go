@@ -59,7 +59,7 @@ func armResetIn(dir string, requested bool, sys ResetSystem) error {
 		if requested {
 			log.Info().Str("dir", dir).Msg("windows zero-touch: IT's answer file is there, so a reset won't run zero-touch")
 		}
-		return nil
+		return disarmReset(dir, sys)
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return fmt.Errorf("read the reset answer file: %w", err)
 	}
@@ -142,22 +142,23 @@ func writeResetAnswerFile(dir string) error {
 }
 
 // disarmReset removes fleetd's files, the answer file first, and the service a reset created to install fleetd: it would run the
-// removed installer at every boot.
+// removed installer at every boot. An answer file IT put there stays; only fleetd's own runs fleetd's other files.
 func disarmReset(dir string, sys ResetSystem) error {
 	answer := filepath.Join(dir, resetAnswerName)
 	existing, err := os.ReadFile(answer)
+	removed := false
 	switch {
 	case err == nil && !bytes.Contains(existing, []byte(resetMarker)):
-		return nil
+		// IT's answer file stays.
 	case err == nil:
 		if err := os.Remove(answer); err != nil {
 			return fmt.Errorf("remove the reset answer file: %w", err)
 		}
+		removed = true
 	case !errors.Is(err, fs.ErrNotExist):
 		// Keep the MSI while an answer file may still be there.
 		return fmt.Errorf("read the reset answer file: %w", err)
 	}
-	removed := err == nil
 	var errs []error
 	for _, name := range []string{resetScriptName, resetInstallerName, resetMSIName, resetAnswerName + ".tmp", resetScriptName + ".tmp",
 		resetInstallerName + ".tmp", resetMSIName + ".tmp"} {

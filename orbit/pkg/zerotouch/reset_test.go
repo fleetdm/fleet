@@ -247,12 +247,17 @@ func TestArmReset(t *testing.T) {
 	})
 
 	t.Run("leaves an answer file it didn't write alone", func(t *testing.T) {
-		dir := filepath.Join(t.TempDir(), "AutoApply")
-		require.NoError(t, os.MkdirAll(dir, 0o700))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, resetAnswerName), []byte("<unattend/>"), 0o600))
 		for _, requested := range []bool{true, false} {
-			require.NoError(t, armResetIn(dir, requested, &fakeResetSystem{msi: msi}))
-			require.Equal(t, map[string]string{resetAnswerName: "<unattend/>"}, files(dir))
+			dir := filepath.Join(t.TempDir(), "AutoApply")
+			sys := &fakeResetSystem{msi: msi}
+			require.NoError(t, armResetIn(dir, true, sys))
+			// IT replaced fleetd's answer file: fleetd's other files go, once.
+			require.NoError(t, os.WriteFile(filepath.Join(dir, resetAnswerName), []byte("<unattend/>"), 0o600))
+			for range 2 {
+				require.NoError(t, armResetIn(dir, requested, sys))
+				require.Equal(t, map[string]string{resetAnswerName: "<unattend/>"}, files(dir))
+			}
+			require.Equal(t, 1, sys.installerRemovals)
 		}
 	})
 }
