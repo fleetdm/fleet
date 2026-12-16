@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.5.7",
+      "version": "9.6.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Beats winlogbeat % (x86_64)' AND publisher = 'Elastic';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Beats winlogbeat % (x86_64)' AND publisher = 'Elastic' AND version_compare(version, '9.5.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Beats winlogbeat % (x86_64)' AND publisher = 'Elastic' AND version_compare(version, '9.6.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'winlogbeat.exe');"
       },
-      "installer_url": "https://artifacts.elastic.co/downloads/beats/winlogbeat/winlogbeat-9.5.7-windows-x86_64.msi",
+      "installer_url": "https://artifacts.elastic.co/downloads/beats/winlogbeat/winlogbeat-9.6.0-windows-x86_64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "7dba5f47",
-      "sha256": "81cd29a703914cd514542186bad6f1766c211143bee0f5e6dd5a4fa24d12e160",
+      "sha256": "bd251f27453a90d4a0941d7ff385fe5f6a2da96ea982beb6afd46626d0d7f28a",
       "default_categories": [
         "Security"
       ],

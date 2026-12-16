@@ -45,13 +45,17 @@ const FeedListItem = ({
     [`${baseClass}__no-details`]: !allowShowDetails,
   });
 
+  // Gravatar answers 404 for people without a Gravatar, so the built-in
+  // default avatar shows instead of Gravatar's heavier fallback image.
+  const avatarURL = gravatarURL?.replace(/([?&]d=)[^&]*/, "$1404");
+
   return (
     <div className={classNames}>
       <div className={`${baseClass}__avatar-wrapper`}>
         <div className={`${baseClass}__avatar-upper-dash`} />
         <Avatar
           className={`${baseClass}__avatar-image`}
-          user={{ gravatar_url: gravatarURL }}
+          user={{ gravatar_url: avatarURL }}
           size="small"
           hasWhiteBackground
           useFleetAvatar={useFleetAvatar}

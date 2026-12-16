@@ -62,7 +62,7 @@ describe("AddCertAuthorityModal helpers", () => {
         screen.getByText(/variable is not available anymore/)
       ).toBeInTheDocument();
       expect(
-        screen.getByRole("link", { name: /fleet-5-upgrade/ })
+        screen.getByRole("link", { name: "Learn more" })
       ).toBeInTheDocument();
     });
 

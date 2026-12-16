@@ -95,7 +95,7 @@ const AUTOMATION_ICON_RENDERERS: Record<
   ),
   script: ({ name }) => (
     <Graphic
-      name={name.endsWith(".sh") ? "file-sh" : "file-ps1"}
+      name={name.toLowerCase().endsWith(".sh") ? "file-sh" : "file-ps1"}
       className="scale-40-24"
     />
   ),

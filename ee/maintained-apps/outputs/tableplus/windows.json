@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "27.4.1",
+      "version": "27.5.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'TablePlus%' AND publisher = 'TablePlus, Inc';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'TablePlus%' AND publisher = 'TablePlus, Inc' AND version_compare(version, '27.4.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'TablePlus%' AND publisher = 'TablePlus, Inc' AND version_compare(version, '27.5.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'tableplus.exe');"
       },
-      "installer_url": "https://files.tableplus.com/windows/27.4.1/TablePlusSetup.exe",
+      "installer_url": "https://files.tableplus.com/windows/27.5.0/TablePlusSetup.exe",
       "install_script_ref": "ee22d3fe",
       "uninstall_script_ref": "8bfcecd6",
-      "sha256": "64c821450f2ef6da119abb2200742c49c67a5fcae9c2bd1516dffd1e8839140a",
+      "sha256": "8ef07511ef09a3f41e56f863cd629f8807d63c587bb5ebe2b0beeb7d0a8e7246",
       "default_categories": [
         "Developer tools"
       ]

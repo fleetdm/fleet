@@ -26,6 +26,7 @@ import local from "utilities/local";
 import HostDetailsPage, {
   getMDMCommandsToggleLocalState,
   REFETCH_HOST_DETAILS_POLLING_INTERVAL,
+  REFETCH_HOST_DETAILS_TIMEOUT,
   setMDMCommandsToggleLocalState,
 } from "./HostDetailsPage";
 
@@ -178,6 +179,8 @@ const renderHostDetails = (overrides?: {
 };
 
 beforeEach(() => {
+  sessionStorage.clear();
+
   class MockResizeObserver {
     observe = jest.fn();
     unobserve = jest.fn();
@@ -390,7 +393,11 @@ describe("HostDetailsPage - hosts that haven't reported vitals", () => {
       laterStatus: "offline",
       pollMs: 0,
     },
-    { name: "outlasts the poll window", laterStatus: "online", pollMs: 61000 },
+    {
+      name: "outlasts the poll window",
+      laterStatus: "online",
+      pollMs: REFETCH_HOST_DETAILS_TIMEOUT + 1000,
+    },
   ] as const)(
     "doesn't show a refetch error when the host $name",
     async ({ laterStatus, pollMs }) => {
@@ -645,9 +652,11 @@ describe("HostDetailsPage - refetch cycle on tab switch", () => {
 
     // One polling interval. With the fix, exactly one scheduled poll fires in
     // this window. Without it, each stacked timer fires an extra request.
-    now += 2000;
+    now += REFETCH_HOST_DETAILS_POLLING_INTERVAL;
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(2000);
+      await jest.advanceTimersByTimeAsync(
+        REFETCH_HOST_DETAILS_POLLING_INTERVAL
+      );
     });
 
     const pollsInOneInterval =
@@ -674,9 +683,11 @@ describe("HostDetailsPage - refetch cycle on tab switch", () => {
     await screen.findByText("Vitals");
 
     // Advance past the 60s give-up window so the next polling tick fires the toast.
-    now += 61000;
+    now += REFETCH_HOST_DETAILS_TIMEOUT + 1000;
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(2000);
+      await jest.advanceTimersByTimeAsync(
+        REFETCH_HOST_DETAILS_POLLING_INTERVAL
+      );
     });
 
     await waitFor(() => {
@@ -694,12 +705,134 @@ describe("HostDetailsPage - refetch cycle on tab switch", () => {
       window.dispatchEvent(new Event("visibilitychange"));
       await jest.advanceTimersByTimeAsync(0);
     });
-    now += 65000;
+    now += REFETCH_HOST_DETAILS_TIMEOUT + 5000;
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(2000);
+      await jest.advanceTimersByTimeAsync(
+        REFETCH_HOST_DETAILS_POLLING_INTERVAL
+      );
     });
 
     expect(notify.error).toHaveBeenCalledTimes(1);
+  });
+
+  describe("after leaving the page and coming back", () => {
+    const TIMEOUT_MESSAGE =
+      "Refetch sent but vitals are taking longer than expected to load. You’ll see an update when the host responds.";
+    let now: number;
+
+    const timeOutRefetch = async () => {
+      const view = renderHostDetails();
+      await screen.findByText("Vitals");
+      // The timeout is only checked on the next poll.
+      now += REFETCH_HOST_DETAILS_TIMEOUT + 1000;
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(
+          REFETCH_HOST_DETAILS_POLLING_INTERVAL
+        );
+      });
+      await waitFor(() => {
+        expect(notify.error).toHaveBeenCalledWith(TIMEOUT_MESSAGE);
+      });
+      view.unmount();
+    };
+
+    const waitOutPollWindow = async () => {
+      now += REFETCH_HOST_DETAILS_TIMEOUT + 5000;
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(
+          REFETCH_HOST_DETAILS_POLLING_INTERVAL
+        );
+      });
+    };
+
+    beforeEach(() => {
+      jest.useFakeTimers({ doNotFake: ["queueMicrotask"] });
+      now = 1_700_000_000_000;
+      jest.spyOn(Date, "now").mockImplementation(() => now);
+      stubQueries(mockOnlineStuckHost());
+      (hostAPI.loadHostDetails as jest.Mock).mockResolvedValue({
+        host: mockOnlineStuckHost(),
+      });
+    });
+
+    it("doesn't restart a timed-out refetch while the server still reports it pending", async () => {
+      await timeOutRefetch();
+
+      renderHostDetails();
+      await screen.findByText("Vitals");
+      await waitOutPollWindow();
+
+      expect(screen.queryByText(/refetching\.\.\./i)).not.toBeInTheDocument();
+      expect(notify.error).toHaveBeenCalledTimes(1);
+    });
+
+    it("starts a new refetch when the user clicks Refetch", async () => {
+      await timeOutRefetch();
+
+      renderHostDetails();
+      const user = userEvent.setup({
+        advanceTimers: jest.advanceTimersByTime,
+      });
+      await user.click(await screen.findByRole("button", { name: /refetch/i }));
+      await waitFor(() => {
+        expect(hostAPI.refetch).toHaveBeenCalled();
+      });
+      // Let the click's handler record when its refetch started.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      await waitOutPollWindow();
+
+      await waitFor(() => {
+        expect(notify.error).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it("follows a later refetch once the host has responded", async () => {
+      await timeOutRefetch();
+
+      (hostAPI.loadHostDetails as jest.Mock).mockResolvedValueOnce({
+        host: { ...mockOnlineStuckHost(), refetch_requested: false },
+      });
+      const respondedView = renderHostDetails();
+      await screen.findByText("Vitals");
+      respondedView.unmount();
+
+      renderHostDetails();
+      expect(await screen.findByText(/refetching\.\.\./i)).toBeInTheDocument();
+    });
+
+    it("still refetches when session storage is unavailable", async () => {
+      const throwStorageError = () => {
+        throw new Error("SecurityError");
+      };
+      jest.spyOn(window, "sessionStorage", "get").mockReturnValue(({
+        getItem: throwStorageError,
+        setItem: throwStorageError,
+        removeItem: throwStorageError,
+      } as unknown) as Storage);
+
+      renderHostDetails();
+      await screen.findByText("Vitals");
+      now += REFETCH_HOST_DETAILS_TIMEOUT + 1000;
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(
+          REFETCH_HOST_DETAILS_POLLING_INTERVAL
+        );
+      });
+      await waitFor(() => {
+        expect(notify.error).toHaveBeenCalledWith(TIMEOUT_MESSAGE);
+      });
+
+      const user = userEvent.setup({
+        advanceTimers: jest.advanceTimersByTime,
+      });
+      await user.click(await screen.findByRole("button", { name: /refetch/i }));
+      await waitFor(() => {
+        expect(hostAPI.refetch).toHaveBeenCalled();
+      });
+      expect(await screen.findByText(/refetching\.\.\./i)).toBeInTheDocument();
+    });
   });
 });
 
