@@ -84,6 +84,10 @@ func (ds *Datastore) ResetPassword(ctx context.Context, token string, user *flee
 			return ctxerr.Wrap(ctx, err, "deleting password reset requests after password change")
 		}
 
+		if err := deletePendingEmailChanges(ctx, tx, user.ID); err != nil {
+			return err
+		}
+
 		// Force the user to log in again by destroying all of their sessions.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, user.ID); err != nil {
 			return ctxerr.Wrap(ctx, err, "deleting sessions after password change")

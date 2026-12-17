@@ -23,7 +23,7 @@ On your Fleet server, select the fleet you want to deploy Platform SSO to. Navig
 
 Select the `CompanyPortal-Installer.pkg` file on your computer, then click the **Add software** button.
 
-Choose if you want to manually install the Company Portal app on your hosts or have Fleet automatically do it. If you select **Automatic**, Fleet will create a policy to detect which hosts do not have the Company Portal app and install it. If you select **Manual**, you'll need to trigger the install from the **Software** tab on individual hosts from the host's details page .
+To have Fleet install it automatically, turn on **Deploy**. Fleet creates a policy that detects hosts without the Company Portal app and installs it. Otherwise, install it from the **Software** tab on a host's details page.
 
 Next, let’s build the configuration profile that enables the Company Portal Platform SSO extension.
 
@@ -121,7 +121,7 @@ Save the profile to your computer so you can upload it to Fleet in the next sect
 ### Deploy the configuration profile to your hosts
 Now that we have a configuration profile with our desired settings, we can upload it to Fleet to deploy it to our hosts and activate the Platform SSO extension.
 
-On your Fleet server, select the fleet you want to deploy Platform SSO to. Navigate to **Controls** > **OS Settings** > **Configuration profiles**. Click the Add profile button, then find the `platform-sso-settings.mobileconfig` profile on your computer and upload it to Fleet.
+On your Fleet server, select the fleet you want to deploy Platform SSO to. Navigate to **Controls** > **OS Settings** > **Configuration profiles**. Select **Add profile**, select **Create manually**, then find the `platform-sso-settings.mobileconfig` profile on your computer and upload it to Fleet.
 
 Uploading the profile to a fleet will automatically deliver it to all macOS hosts enrolled in that fleet. If you wish to have more control over which hosts on the fleet receive the profile, you can use labels to target or exclude specific hosts.
 

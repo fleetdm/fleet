@@ -50,8 +50,7 @@ const validate = (rawFormData: IFormData): IFormErrors => {
   if (!formData.tokenUrl) {
     errors.tokenUrl = "Token URL is required.";
   } else if (!isValidURL({ url: formData.tokenUrl, protocols: ["https"] })) {
-    errors.tokenUrl =
-      "Must be a valid https URL (e.g. https://yourdomain.okta.com/oauth2/v1/token)";
+    errors.tokenUrl = "Enter a valid https URL";
   }
 
   if (!formData.clientId) {

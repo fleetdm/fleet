@@ -34,3 +34,26 @@ describe("startup timestamp", () => {
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({ lastRebootTimestamp: 1800000100000 });
   });
 });
+describe("authenticatedRequest", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  test("sends the node key in the Authorization header and the body", async () => {
+    (globalThis as any).FLEET_URL = "https://fleet.example.com";
+    chrome.storage = {
+      managed: { get: jest.fn().mockResolvedValue({ fleet_url: "https://fleet.example.com" }) },
+      local: { get: jest.fn().mockResolvedValue({ node_key: "abc123" }) },
+    } as unknown as typeof chrome.storage;
+    jest.spyOn(console, "debug").mockImplementation(() => {});
+    const fetchMock = jest.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ queries: {} }), { status: 200 })
+    );
+
+    const { authenticatedRequest } = await import("./background");
+    await authenticatedRequest({ path: "/api/v1/osquery/distributed/read" });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const options = fetchMock.mock.calls[0][1];
+    expect((options.headers as Record<string, string>)["Authorization"]).toBe("NodeKey abc123");
+    expect(JSON.parse(options.body as string)).toEqual({ node_key: "abc123" });
+  });
+});

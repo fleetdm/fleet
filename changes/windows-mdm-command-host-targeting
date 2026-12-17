@@ -1,0 +1,1 @@
+- Fixed Windows MDM commands, including wipe, being delivered to a different enrollment than the targeted host's.

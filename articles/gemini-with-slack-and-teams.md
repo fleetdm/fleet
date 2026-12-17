@@ -16,7 +16,7 @@ Google doesn't have a Gemini agent you can mention in Slack or Teams that change
 - An owner of the GitHub organization that owns the repository, to create and install a GitHub App.
 - For Slack: a Slack workspace admin to install the GitHub app.
 - For Microsoft Teams: a Teams admin, if your organization restricts third-party apps.
-- To connect Fleet's MCP server: Fleet Premium 4.95 or later, and a Fleet admin account. Fleet 4.95 is [coming soon](https://github.com/fleetdm/fleet/issues/44448).
+- To connect Fleet's MCP server: Fleet Premium 4.95 or later, and a Fleet admin account.
 - To use Gemini on your computer: Antigravity CLI, with a Google account, a Gemini Enterprise plan, or a Gemini API key.
 
 ## Add the fleet-gitops skill to your repository

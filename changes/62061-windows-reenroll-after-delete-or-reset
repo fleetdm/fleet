@@ -1,0 +1,2 @@
+- With `mdm.windows_one_time_enroll_secrets` on, Windows hosts that IT deleted, reset, or wiped in Fleet can now enroll fleetd again with a global or fleet enroll secret, for example from a provisioning package or during Windows zero-touch setup. Before, Fleet refused these enrollments, even after the host was deleted.
+- A Windows host back from a wipe is now handled like one back from a reset: Fleet clears its previous end user, and Windows zero-touch setup holds it for the IdP sign-in again.

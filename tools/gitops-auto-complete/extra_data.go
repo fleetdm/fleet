@@ -115,7 +115,7 @@ var requiredKeys = []requiredKeyRule{
 		validKeyCombinations: [][]string{{"days", "time"}},
 	},
 	{
-		definition:           "YaraRule",
+		definition:           "YaraRuleSpec",
 		message:              "A yara_rules entry must set path.",
 		validKeyCombinations: [][]string{{"path"}},
 	},
