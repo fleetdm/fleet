@@ -123,6 +123,14 @@ func (r loginMfaResponse) Status() int { return http.StatusAccepted }
 
 func (r loginMfaResponse) Error() error { return r.Err }
 
+func loginRequestEmail(request any) string {
+	req, ok := request.(*fleet.LoginRequest)
+	if !ok {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(req.Email))
+}
+
 func loginEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*fleet.LoginRequest)
 	req.Email = strings.ToLower(req.Email)

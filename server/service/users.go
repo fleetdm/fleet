@@ -1649,6 +1649,14 @@ type forgotPasswordResponse struct {
 func (r forgotPasswordResponse) Error() error { return r.Err }
 func (r forgotPasswordResponse) Status() int  { return http.StatusAccepted }
 
+func forgotPasswordRequestEmail(request any) string {
+	req, ok := request.(*forgotPasswordRequest)
+	if !ok {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(req.Email))
+}
+
 func forgotPasswordEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*forgotPasswordRequest)
 	// Any error returned by the service should not be returned to the

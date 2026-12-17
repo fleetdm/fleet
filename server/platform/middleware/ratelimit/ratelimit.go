@@ -2,6 +2,8 @@ package ratelimit
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -28,39 +30,86 @@ func NewMiddleware(store throttled.GCRAStore) *Middleware {
 	return &Middleware{store: store}
 }
 
+type limitKeys struct {
+	perClientIP bool
+	accountKey  func(req any) string
+}
+
+// LimitOption changes how Limit keys its buckets. Without options, every request shares one bucket.
+type LimitOption func(*limitKeys)
+
+// PerClientIP keeps a bucket per client IP instead of one shared bucket, so one client can't use up the quota of
+// every other client.
+func PerClientIP() LimitOption {
+	return func(k *limitKeys) { k.perClientIP = true }
+}
+
+// PerAccount adds a bucket per account when accountKey returns a value, which still caps attempts against an account
+// from clients that rotate IPs.
+func PerAccount(accountKey func(req any) string) LimitOption {
+	return func(k *limitKeys) { k.accountKey = accountKey }
+}
+
 // Limit returns a new middleware function enforcing the provided quota.
-func (m *Middleware) Limit(keyName string, quota throttled.RateQuota) endpoint.Middleware {
+func (m *Middleware) Limit(keyName string, quota throttled.RateQuota, opts ...LimitOption) endpoint.Middleware {
+	var keys limitKeys
+	for _, opt := range opts {
+		opt(&keys)
+	}
 	return func(next endpoint.Endpoint) endpoint.Endpoint {
-		limiter, err := throttled.NewGCRARateLimiter(m.store, quota)
-		if err != nil {
-			panic(err)
-		}
-
-		return func(ctx context.Context, req interface{}) (response interface{}, err error) {
-			limited, result, err := limiter.RateLimit(keyName, 1)
-			if err != nil {
-				// This can happen if the limit store (e.g. Redis) is unavailable.
-				//
-				// We need to set authentication as checked, otherwise we end up returning HTTP 500
-				// errors.
-				if az, ok := authz_ctx.FromContext(ctx); ok {
-					az.SetChecked()
-				}
-				return nil, ctxerr.Wrap(ctx, err, "rate limit Middleware: failed to increase rate limit")
+		limiter := m.newLimiter(quota)
+		return func(ctx context.Context, req any) (any, error) {
+			key := keyName
+			if keys.perClientIP {
+				key += ":ip:" + publicip.FromContext(ctx)
 			}
-
-			if limited {
-				// We need to set authentication as checked, otherwise we end up returning HTTP 500
-				// errors.
-				if az, ok := authz_ctx.FromContext(ctx); ok {
-					az.SetChecked()
-				}
-				return nil, ctxerr.Wrap(ctx, &rateLimitError{result: result})
+			if err := rateLimit(ctx, limiter, key); err != nil {
+				return nil, err
 			}
-
+			if keys.accountKey != nil {
+				if account := keys.accountKey(req); account != "" {
+					// Hashed so account identifiers like emails don't show up as store keys.
+					sum := sha256.Sum256([]byte(account))
+					if err := rateLimit(ctx, limiter, keyName+":account:"+hex.EncodeToString(sum[:])); err != nil {
+						return nil, err
+					}
+				}
+			}
 			return next(ctx, req)
 		}
 	}
+}
+
+func (m *Middleware) newLimiter(quota throttled.RateQuota) *throttled.GCRARateLimiter {
+	limiter, err := throttled.NewGCRARateLimiter(m.store, quota)
+	if err != nil {
+		panic(err)
+	}
+	return limiter
+}
+
+func rateLimit(ctx context.Context, limiter *throttled.GCRARateLimiter, key string) error {
+	limited, result, err := limiter.RateLimit(key, 1)
+	if err != nil {
+		// This can happen if the limit store (e.g. Redis) is unavailable.
+		//
+		// We need to set authentication as checked, otherwise we end up returning HTTP 500
+		// errors.
+		if az, ok := authz_ctx.FromContext(ctx); ok {
+			az.SetChecked()
+		}
+		return ctxerr.Wrap(ctx, err, "rate limit Middleware: failed to increase rate limit")
+	}
+
+	if limited {
+		// We need to set authentication as checked, otherwise we end up returning HTTP 500
+		// errors.
+		if az, ok := authz_ctx.FromContext(ctx); ok {
+			az.SetChecked()
+		}
+		return ctxerr.Wrap(ctx, &rateLimitError{result: result})
+	}
+	return nil
 }
 
 // ErrorMiddleware is a rate limiter that performs limits only when there is an error in the request

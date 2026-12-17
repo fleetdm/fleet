@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	authz_ctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
+	"github.com/fleetdm/fleet/v4/server/contexts/publicip"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/throttled/throttled/v2"
@@ -82,4 +83,31 @@ func TestNewErrorMiddlewarePanics(t *testing.T) {
 	}()
 
 	NewErrorMiddleware(nil)
+}
+
+func TestLimitPerClientIPAndAccount(t *testing.T) {
+	t.Parallel()
+
+	store, err := memstore.New(0)
+	require.NoError(t, err)
+	type accountRequest struct{ account string }
+	wrapped := NewMiddleware(store).Limit(
+		"per_client",
+		throttled.RateQuota{MaxRate: throttled.PerHour(1), MaxBurst: 0},
+		PerClientIP(),
+		PerAccount(func(req any) string { return req.(accountRequest).account }),
+	)(func(context.Context, any) (any, error) { return struct{}{}, nil })
+
+	call := func(ip, account string) error {
+		ctx := authz_ctx.NewContext(publicip.NewContext(t.Context(), ip), &authz_ctx.AuthorizationContext{})
+		_, err := wrapped(ctx, accountRequest{account: account})
+		return err
+	}
+	var rle Error
+
+	require.NoError(t, call("10.0.0.1", "alice"))
+	require.ErrorAs(t, call("10.0.0.1", "bob"), &rle, "same IP shares a bucket")
+	require.NoError(t, call("10.0.0.2", "bob"), "another IP isn't limited by the first")
+	require.ErrorAs(t, call("10.0.0.3", "alice"), &rle, "same account shares a bucket across IPs")
+	require.NoError(t, call("10.0.0.4", ""), "no account key means only the IP bucket applies")
 }
