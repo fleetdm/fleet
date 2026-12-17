@@ -388,8 +388,10 @@ func modifyAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet
 
 // validateConditionalAccessIntegrations returns whether the Unassigned desktop
 // automation changed. The mobile settings apply to the whole organization.
-func (svc *Service) validateConditionalAccessIntegrations(ctx context.Context, previous, cfg *fleet.AppConfig, incoming *fleet.Integrations) (bool, error) {
-	if previous.Integrations.EntraConditionalAccess != cfg.Integrations.EntraConditionalAccess {
+func (svc *Service) validateConditionalAccessIntegrations(
+	ctx context.Context, cfg *fleet.AppConfig, enabled optjson.Bool, oldEnabled bool, oldEntra fleet.EntraConditionalAccessSettings,
+) (bool, error) {
+	if oldEntra != cfg.Integrations.EntraConditionalAccess {
 		if !license.IsPremium(ctx) {
 			return false, fleet.ErrMissingLicense
 		}
@@ -402,11 +404,9 @@ func (svc *Service) validateConditionalAccessIntegrations(ctx context.Context, p
 		}
 	}
 
-	enabled := incoming.ConditionalAccessEnabled
 	if !enabled.Set {
 		return false, nil
 	}
-	oldEnabled := previous.Integrations.ConditionalAccessEnabled.Value
 	if err := fleet.ValidateConditionalAccessIntegration(ctx, svc, cfg.ConditionalAccess, oldEnabled, enabled.Value); err != nil {
 		return false, err
 	}
@@ -899,6 +899,8 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 
 	// Copied before the merge below, which writes into the same struct. Read from
 	// appConfig rather than oldAppConfig, which nilaway can't prove non-nil.
+	oldConditionalAccessEnabled := appConfig.Integrations.ConditionalAccessEnabled.Value
+	oldEntra := appConfig.Integrations.EntraConditionalAccess
 	oldGoogleConditionalAccess := copyGoogleConditionalAccessSettings(appConfig.Integrations.GoogleConditionalAccess)
 	oldServerURL := appConfig.ServerSettings.ServerURL
 
@@ -1319,7 +1321,9 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return nil, err
 	}
 
-	conditionalAccessNoTeamUpdated, err := svc.validateConditionalAccessIntegrations(ctx, oldAppConfig, appConfig, &newAppConfig.Integrations)
+	conditionalAccessNoTeamUpdated, err := svc.validateConditionalAccessIntegrations(
+		ctx, appConfig, newAppConfig.Integrations.ConditionalAccessEnabled, oldConditionalAccessEnabled, oldEntra,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1579,7 +1583,7 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	mobileTargetChanged := oldAppConfig.MDM.IOSUpdates.MinimumVersion.Value != appConfig.MDM.IOSUpdates.MinimumVersion.Value ||
 		oldAppConfig.MDM.IPadOSUpdates.MinimumVersion.Value != appConfig.MDM.IPadOSUpdates.MinimumVersion.Value
 	entra := appConfig.Integrations.EntraConditionalAccess
-	if entra.EnableIOSIPadOS && (entra != oldAppConfig.Integrations.EntraConditionalAccess || (entra.RequireAdditionalChecks && mobileTargetChanged)) {
+	if entra.EnableIOSIPadOS && (entra != oldEntra || (entra.RequireAdditionalChecks && mobileTargetChanged)) {
 		svc.TriggerAppleMobileConditionalAccess(ctx)
 	}
 
