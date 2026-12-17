@@ -41,7 +41,9 @@ module.exports = {
     let numberOfPovRecordsReadyForAssignment = await RenderProofOfValue.count({status: 'ready for assignment', user: undefined});
     // Find any RenderProofOfValue records that have been created, but don't have any render services created for them.
     let numberOfPovRecordsWithNoRenderServices = await RenderProofOfValue.count({status: 'record created', user: undefined});
-    let numberOfRenderPovToCreate = RENDER_POV_POOL_SIZE - numberOfPovRecordsReadyForAssignment - numberOfPovRecordsWithNoRenderServices;
+    // Suspended instances are the ones that can be assigned to users, so they count toward the pool.
+    let numberOfSuspendedPovRecords = await RenderProofOfValue.count({status: 'suspended', user: undefined});
+    let numberOfRenderPovToCreate = RENDER_POV_POOL_SIZE - numberOfPovRecordsReadyForAssignment - numberOfSuspendedPovRecords - numberOfPovRecordsWithNoRenderServices;
 
     //
     //   ██████╗██████╗ ███████╗ █████╗ ████████╗███████╗
@@ -65,8 +67,8 @@ module.exports = {
     //  ██║  ██║███████╗╚██████╗╚██████╔╝██║  ██║██████╔╝███████║
     //  ╚═╝  ╚═╝╚══════╝ ╚═════╝ ╚═════╝ ╚═╝  ╚═╝╚═════╝ ╚══════╝
     //
-    sails.log(`${numberOfPovRecordsReadyForAssignment} ready for assignment`);
-    if(numberOfPovRecordsReadyForAssignment < RENDER_POV_POOL_SIZE) {
+    sails.log(`${numberOfSuspendedPovRecords} suspended and ready for assignment, ${numberOfPovRecordsReadyForAssignment} waiting to be suspended`);
+    if((numberOfPovRecordsReadyForAssignment + numberOfSuspendedPovRecords) < RENDER_POV_POOL_SIZE) {
       sails.log(`Provisioning ${numberOfRenderPovToCreate} Render instance(s)`);
       // Create an array with empty objects for each Render POV we need to create.
       // Note: We're using this approach so we can simultaneously generate the slugs for each new record that we need to create.
@@ -543,6 +545,7 @@ module.exports = {
     //  ╚═╝╚═╝╚═╝╩  ╚═╝╝╚╝═╩╝  ╚═╝╝╚╝╩ ╩╚═╝╚═╝╩╚═╝╝╚╝╚═╝═╩╝  ╩╝╚╝╚═╝ ╩ ╩ ╩╝╚╝╚═╝╚═╝╚═╝
     //
     // Suspend the Fleet service of any unassigned instances that have finished deploying. It is resumed when the instance is assigned to a user (see api/controllers/entrance/signup.js).
+    // Signup only assigns instances with a 'suspended' status, so it can never assign (and resume) an instance while this loop is suspending it.
     // Note: Instances provisioned during this run will not be live yet, so they will be suspended on a later run.
     let unassignedInstances = await RenderProofOfValue.find({status: 'ready for assignment', user: null});
     for(let unassignedInstance of unassignedInstances) {
@@ -554,7 +557,12 @@ module.exports = {
       }).tolerate((err)=>{
         sails.log.warn(`When checking whether the Fleet service (id: ${unassignedInstance.renderFleetServiceId}) of an unassigned Render POV is suspended, the Render API returned an error. Error from Render API: ${util.inspect(err)}`);
       });
-      if(!fleetService || fleetService.suspended === 'suspended') {
+      if(!fleetService) {
+        continue;
+      }
+      if(fleetService.suspended === 'suspended') {
+        // This happens if a previous run suspended the service but stopped before updating this record.
+        await RenderProofOfValue.updateOne({id: unassignedInstance.id}).set({status: 'suspended'});
         continue;
       }
 
@@ -582,6 +590,7 @@ module.exports = {
         sails.log.warn(`When suspending the Fleet service (id: ${unassignedInstance.renderFleetServiceId}) of an unassigned Render POV, the Render API returned an error. Error from Render API: ${util.inspect(err)}`);
       });
       if(!suspendFailed) {
+        await RenderProofOfValue.updateOne({id: unassignedInstance.id}).set({status: 'suspended'});
         sails.log(`(id: ${unassignedInstance.id}) Suspended the Fleet service for ${unassignedInstance.slug}.`);
       }
     }//∞
