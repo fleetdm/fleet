@@ -52,7 +52,7 @@ type CreateResponse struct {
 // Create creates the integration on the MS proxy and returns the consent URL.
 func (p *Proxy) Create(ctx context.Context, tenantID string) (*CreateResponse, error) {
 	var createResponse CreateResponse
-	if err := p.post(
+	if err := p.post(ctx,
 		"/api/v1/microsoft-compliance-partner",
 		createRequest{TenantID: tenantID},
 		&createResponse,
@@ -73,7 +73,7 @@ type GetResponse struct {
 // Get returns the integration settings.
 func (p *Proxy) Get(ctx context.Context, tenantID string, secret string) (*GetResponse, error) {
 	var getResponse GetResponse
-	if err := p.get(
+	if err := p.get(ctx,
 		"/api/v1/microsoft-compliance-partner/settings",
 		url.Values{"entraTenantId": {tenantID}, "fleetServerSecret": {secret}},
 		&getResponse,
@@ -136,7 +136,7 @@ func (p *Proxy) SetComplianceStatus(
 	lastCheckInTime time.Time,
 ) (*SetComplianceStatusResponse, error) {
 	var setComplianceStatusResponse SetComplianceStatusResponse
-	if err := p.post(
+	if err := p.post(ctx,
 		"/api/v1/microsoft-compliance-partner/device",
 		setComplianceStatusRequest{
 			TenantID: tenantID,
@@ -179,7 +179,7 @@ func (p *Proxy) GetMessageStatus(
 	messageID string,
 ) (*GetMessageStatusResponse, error) {
 	var getMessageStatusResponse GetMessageStatusResponse
-	if err := p.get(
+	if err := p.get(ctx,
 		"/api/v1/microsoft-compliance-partner/device/message",
 		url.Values{"entraTenantId": {tenantID}, "fleetServerSecret": {secret}, "messageId": {messageID}},
 		&getMessageStatusResponse,
@@ -189,12 +189,12 @@ func (p *Proxy) GetMessageStatus(
 	return &getMessageStatusResponse, nil
 }
 
-func (p *Proxy) post(path string, request interface{}, response interface{}) error {
+func (p *Proxy) post(ctx context.Context, path string, request interface{}, response interface{}) error {
 	b, err := json.Marshal(request)
 	if err != nil {
 		return fmt.Errorf("marshal request: %w", err)
 	}
-	postRequest, err := http.NewRequest("POST", p.uri+path, nil)
+	postRequest, err := http.NewRequestWithContext(ctx, "POST", p.uri+path, nil)
 	if err != nil {
 		return fmt.Errorf("post create request: %w", err)
 	}
@@ -221,12 +221,12 @@ func (p *Proxy) post(path string, request interface{}, response interface{}) err
 	return nil
 }
 
-func (p *Proxy) get(path string, query url.Values, response any) error {
+func (p *Proxy) get(ctx context.Context, path string, query url.Values, response any) error {
 	getURL := p.uri + path
 	if len(query) > 0 {
 		getURL += "?" + query.Encode()
 	}
-	getRequest, err := http.NewRequest("GET", getURL, nil)
+	getRequest, err := http.NewRequestWithContext(ctx, "GET", getURL, nil)
 	if err != nil {
 		return fmt.Errorf("get create request: %w", platformhttp.MaskURLError(err))
 	}

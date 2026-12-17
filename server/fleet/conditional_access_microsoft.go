@@ -1,5 +1,7 @@
 package fleet
 
+import "time"
+
 // ConditionalAccessMicrosoftIntegrations holds settings for a "Conditional access" integration.
 type ConditionalAccessMicrosoftIntegration struct {
 	// TenantID is the Entra's tenant ID.
@@ -43,4 +45,14 @@ type HostConditionalAccessStatus struct {
 
 	// UpdateCreateTimestamps holds the timestamps of the entry.
 	UpdateCreateTimestamps
+}
+
+// AppleMobileConditionalAccessHost combines the last reported Microsoft status
+// with the current MDM enrollment of an iPhone or iPad.
+type AppleMobileConditionalAccessHost struct {
+	HostConditionalAccessStatus
+	Platform         string    `db:"platform"`
+	TeamID           *uint     `db:"team_id"`
+	ConnectedToFleet bool      `db:"connected_to_fleet"`
+	LastCheckInTime  time.Time `db:"last_check_in_time"`
 }

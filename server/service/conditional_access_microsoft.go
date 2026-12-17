@@ -3,13 +3,70 @@ package service
 import (
 	"context"
 	"errors"
+	"time"
 	"uuid"
 
 	"github.com/fleetdm/fleet/v4/server/authz"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"golang.org/x/sync/errgroup"
 )
+
+// SyncAppleMobileConditionalAccess runs from the premium scheduler. iPhones and
+// iPads don't run fleetd, so no osquery policy report triggers their first sync.
+func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error {
+	if !license.IsPremium(ctx) {
+		return nil
+	}
+	ctx = ctxdb.RequirePrimary(ctx, true)
+	const batchSize = 100
+	var after uint
+	var firstErr error
+	for {
+		hosts, err := svc.ds.ListPendingAppleMobileConditionalAccessHosts(ctx, after, batchSize)
+		if err != nil {
+			return err
+		}
+		// Wait for the asynchronous Microsoft receipts before releasing the
+		// schedule lock. One failure must not prevent other hosts from syncing.
+		var uploads errgroup.Group
+		uploads.SetLimit(10)
+		for i := range hosts {
+			h := &hosts[i]
+			uploads.Go(func() error {
+				if err := svc.syncAppleMobileConditionalAccessHost(ctx, h); err != nil {
+					svc.logger.ErrorContext(ctx, "sync Microsoft conditional access", "host_id", h.HostID, "err", err)
+					return err
+				}
+				return nil
+			})
+		}
+		if err := uploads.Wait(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if len(hosts) < batchSize {
+			return firstErr
+		}
+		after = hosts[len(hosts)-1].HostID
+	}
+}
+
+func (svc *Service) syncAppleMobileConditionalAccessHost(ctx context.Context, h *fleet.AppleMobileConditionalAccessHost) error {
+	integration, enabled, err := svc.conditionalAccessConfiguredAndEnabledForTeam(ctx, h.TeamID)
+	if err != nil || !enabled || integration == nil {
+		return err
+	}
+	// For iOS and iPadOS, active Fleet MDM enrollment is the sole compliance check.
+	managed := h.ConnectedToFleet
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	return svc.setHostConditionalAccess(ctx, integration, h.Platform, &h.HostConditionalAccessStatus, managed, managed, h.LastCheckInTime, nil)
+}
 
 type conditionalAccessMicrosoftCreateRequest struct {
 	// MicrosoftTenantID holds the Entra tenant ID.
