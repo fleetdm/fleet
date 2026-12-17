@@ -14,7 +14,7 @@ import CustomLink from "components/CustomLink";
 import TableDataError from "components/DataError";
 import EmptyState from "components/EmptyState";
 import PageDescription from "components/PageDescription";
-import TableContainer from "components/TableContainer";
+import { Table } from "components/Table";
 import TableCount from "components/TableContainer/TableCount";
 import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
@@ -25,13 +25,18 @@ import teamsAPI, {
   ITeamFormData as IFleetFormData,
 } from "services/entities/teams";
 import usersAPI, { IGetMeResponse } from "services/entities/users";
+import PATHS from "router/paths";
 import { LEARN_MORE_ABOUT_BASE_LINK, PRIMO_TOOLTIP } from "utilities/constants";
 import { getGitOpsModeTipContent } from "utilities/helpers";
 
 import CreateFleetModal from "./components/CreateFleetModal";
 import DeleteFleetModal from "./components/DeleteFleetModal";
 import RenameFleetModal from "./components/RenameFleetModal";
-import { generateTableHeaders, generateDataSet } from "./FleetTableConfig";
+import {
+  generateFleetsColumns,
+  generateDataSet,
+  IFleetTableData,
+} from "./FleetTableConfig";
 import { getFleetNameError } from "./helpers";
 
 const baseClass = "manage-fleets";
@@ -262,7 +267,7 @@ const ManageFleetsPage = ({
     [toggleRenameFleetModal, toggleDeleteFleetModal]
   );
 
-  const tableHeaders = useMemo(() => generateTableHeaders(onActionSelection), [
+  const tableColumns = useMemo(() => generateFleetsColumns(onActionSelection), [
     onActionSelection,
   ]);
   const tableData = useMemo(() => (fleets ? generateDataSet(fleets) : []), [
@@ -297,61 +302,84 @@ const ManageFleetsPage = ({
           </>
         }
       />
-      {loadingFleetsError ? (
-        <TableDataError />
-      ) : (
-        <TableContainer
-          columnConfigs={tableHeaders}
-          data={tableData}
-          isLoading={isFetchingFleets}
-          defaultSortHeader="name"
-          defaultSortDirection="asc"
-          actionButton={{
-            name: "create fleet",
-            buttonText: "Add fleet",
-            variant: "default",
-            onClick: toggleCreateFleetModal,
-            hideButton: false,
-            disabledTooltipContent: disabledPrimaryActionTooltip,
-          }}
-          resultsTitle="fleets"
-          emptyComponent={() => {
-            const rawButton = (
-              <Button
-                disabled={!!disabledPrimaryActionTooltip}
-                onClick={toggleCreateFleetModal}
-                className={`${noFleetsClass}__create-button`}
-              >
-                Add fleet
-              </Button>
-            );
-            const primaryButton = disabledPrimaryActionTooltip ? (
-              <TooltipWrapper
-                tipContent={disabledPrimaryActionTooltip}
-                position="top"
-                underline={false}
-                showArrow
-                tipOffset={8}
-              >
-                {rawButton}
-              </TooltipWrapper>
-            ) : (
-              rawButton
-            );
-            return (
-              <EmptyState
-                header="No fleets yet"
-                info="Add a fleet to add hosts and assign users."
-                primaryButton={primaryButton}
-              />
-            );
-          }}
-          showMarkAllPages={false}
-          isAllPagesSelected={false}
-          isClientSidePagination
-          renderCount={renderFleetCount}
-        />
-      )}
+      {loadingFleetsError && <TableDataError />}
+      {!loadingFleetsError && (() => {
+        // "Add fleet" moves OUT of the table (per migration playbook) so the
+        // Table doesn't need to carry actionButton anymore. Rendered in a
+        // header row above the Table, plus inside the empty-state.
+        const rawAddButton = (
+          <Button
+            disabled={!!disabledPrimaryActionTooltip}
+            onClick={toggleCreateFleetModal}
+          >
+            Add fleet
+          </Button>
+        );
+        const addFleetButton = disabledPrimaryActionTooltip ? (
+          <TooltipWrapper
+            tipContent={disabledPrimaryActionTooltip}
+            position="top"
+            underline={false}
+            showArrow
+            tipOffset={8}
+          >
+            {rawAddButton}
+          </TooltipWrapper>
+        ) : (
+          rawAddButton
+        );
+
+        const emptyStatePrimaryButton = disabledPrimaryActionTooltip ? (
+          <TooltipWrapper
+            tipContent={disabledPrimaryActionTooltip}
+            position="top"
+            underline={false}
+            showArrow
+            tipOffset={8}
+          >
+            <Button
+              disabled
+              onClick={toggleCreateFleetModal}
+              className={`${noFleetsClass}__create-button`}
+            >
+              Add fleet
+            </Button>
+          </TooltipWrapper>
+        ) : (
+          <Button
+            onClick={toggleCreateFleetModal}
+            className={`${noFleetsClass}__create-button`}
+          >
+            Add fleet
+          </Button>
+        );
+
+        return (
+          <>
+            <div className={`${baseClass}__add-fleet-row`}>{addFleetButton}</div>
+            <Table<IFleetTableData>
+              ariaLabel="Fleets"
+              columns={tableColumns}
+              data={tableData}
+              getRowId={(fleet) => String(fleet.id)}
+              isLoading={isFetchingFleets}
+              // Client-side paging, uncontrolled. All columns are unsortable
+              // today (sort bundle omitted entirely).
+              pagination={{ defaultValue: { pageIndex: 0, pageSize: 20 } }}
+              rowLinkTo={(fleet) => PATHS.FLEET_DETAILS_USERS(fleet.id)}
+              router={router}
+              countContent={renderFleetCount()}
+              emptyContent={
+                <EmptyState
+                  header="No fleets yet"
+                  info="Add a fleet to add hosts and assign users."
+                  primaryButton={emptyStatePrimaryButton}
+                />
+              }
+            />
+          </>
+        );
+      })()}
       {showCreateFleetModal && (
         <CreateFleetModal
           onCancel={toggleCreateFleetModal}
