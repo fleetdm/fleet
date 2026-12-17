@@ -211,7 +211,7 @@ func (s *integrationTestSuite) TestPasswordReset() {
 
 	// Clear any previous usage of forgot_password in the test suite to start from scatch.
 	clearKeys := func() {
-		clearRedisKey(t, s.redisPool, "ratelimit::forgot_password")
+		clearRedisKeys(t, s.redisPool, "ratelimit::forgot_password:*")
 	}
 	clearKeys()
 	s.T().Cleanup(func() {
