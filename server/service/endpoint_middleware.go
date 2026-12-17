@@ -39,14 +39,11 @@ func logJSON(ctx context.Context, logger *slog.Logger, v any, key string) {
 	if r, ok := v.(interface{ DebugLogValue() any }); ok {
 		v = r.DebugLogValue()
 	}
-	jsonV, err := marshalForDebugLog(v)
+	jsonV, err := marshalForDebugLog(ctx, v)
 	if err != nil {
 		logger.DebugContext(ctx, "error marshaling for debug", "key", key, "err", err)
 		return
 	}
-	// Also replaces any $FLEET_SECRET_ value this request expanded, wherever it
-	// appears.
-	jsonV = redact.ScrubJSON(ctx, jsonV)
 	logger.DebugContext(ctx, "debug JSON", key, string(jsonV))
 }
 
@@ -88,7 +85,7 @@ var debugLogDevicePath = regexp.MustCompile(`(/device/)[^/?#\s"]+`)
 
 // marshalForDebugLog marshals v and masks sensitive values in the result. It
 // works on the marshaled copy, so the value being served is never modified.
-func marshalForDebugLog(v any) ([]byte, error) {
+func marshalForDebugLog(ctx context.Context, v any) ([]byte, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
@@ -99,25 +96,28 @@ func marshalForDebugLog(v any) ([]byte, error) {
 	if err := dec.Decode(&decoded); err != nil {
 		return nil, err
 	}
-	return json.Marshal(maskForDebugLog(decoded))
+	return json.Marshal(maskForDebugLog(ctx, decoded))
 }
 
-func maskForDebugLog(v any) any {
+func maskForDebugLog(ctx context.Context, v any) any {
 	switch v := v.(type) {
 	case map[string]any:
 		for k, val := range v {
 			if debugLogValueIsSensitive(k, val) {
 				v[k] = fleet.MaskedPassword
 			} else {
-				v[k] = maskForDebugLog(val)
+				v[k] = maskForDebugLog(ctx, val)
 			}
 		}
 	case []any:
 		for i, val := range v {
-			v[i] = maskForDebugLog(val)
+			v[i] = maskForDebugLog(ctx, val)
 		}
 	case string:
-		return debugLogDevicePath.ReplaceAllString(v, "${1}"+fleet.MaskedPassword)
+		v = debugLogDevicePath.ReplaceAllString(v, "${1}"+fleet.MaskedPassword)
+		// Also replaces any $FLEET_SECRET_ value this request expanded. Done per
+		// string, so a secret such as "true" can't rewrite the JSON around it.
+		return string(redact.ScrubJSON(ctx, []byte(v)))
 	}
 	return v
 }

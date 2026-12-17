@@ -320,7 +320,7 @@ func TestHostRequestDebugLogMasksSensitiveFields(t *testing.T) {
 		request := reflect.New(indirect(rt.Request))
 		var sentinels []debugLogSentinel
 		fillDebugLogSentinels(request.Elem(), "", "", &sentinels, make(map[reflect.Type]bool))
-		got, err := marshalForDebugLog(request.Interface())
+		got, err := marshalForDebugLog(t.Context(), request.Interface())
 		require.NoErrorf(t, err, "%v %s", rt.Methods, rt.Path)
 		for _, s := range sentinels {
 			if !debugLogNameLooksSensitive(s.name) || reviewed[s.owner+"."+s.name] != "" {

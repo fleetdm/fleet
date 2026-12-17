@@ -588,7 +588,7 @@ func TestLogJSONMasksSensitiveValues(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := marshalForDebugLog(c.value)
+			got, err := marshalForDebugLog(t.Context(), c.value)
 			require.NoError(t, err)
 			for _, s := range c.masked {
 				assert.NotContains(t, string(got), s)
@@ -607,14 +607,21 @@ func TestLogJSONMasksSensitiveValues(t *testing.T) {
 }
 
 func TestLogJSONScrubsExpandedSecrets(t *testing.T) {
-	var logs bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	ctx := redact.NewContext(t.Context())
-	redact.Record(ctx, "expanded-secret-value")
+	for name, secret := range map[string]string{"plain": "expanded-secret-value", "json literal": "true", "quote": `"`} {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			ctx := redact.NewContext(t.Context())
+			redact.Record(ctx, secret)
 
-	logJSON(ctx, logger, map[string]string{"output": "echo expanded-secret-value"}, "response")
-	assert.Contains(t, logs.String(), "echo "+redact.Placeholder)
-	assert.NotContains(t, logs.String(), "expanded-secret-value")
+			logJSON(ctx, logger, map[string]any{"output": "echo " + secret, "success": true}, "response")
+			var line struct{ Response string }
+			require.NoError(t, json.Unmarshal(logs.Bytes(), &line))
+			var logged map[string]any
+			require.NoError(t, json.Unmarshal([]byte(line.Response), &logged), line.Response)
+			assert.Equal(t, map[string]any{"output": "echo " + redact.Placeholder, "success": true}, logged)
+		})
+	}
 }
 
 func TestAuthenticatedOrbitHostDebugLogMasksSensitiveValues(t *testing.T) {
