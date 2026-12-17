@@ -30,9 +30,13 @@ $hasGrant = (Test-Path $GrantsKey) -and ((Get-Item $GrantsKey).Property -contain
 if ($isAdmin -and -not $hasGrant) { Write-Output "$name is already a permanent admin. Nothing to do."; exit 0 }
 
 # The task removes only this user. It stops before deleting the record if the removal fails,
-# so the policy still finds the grant. It's inline, so no file a user could change runs as SYSTEM.
-$demote = "`$ErrorActionPreference = 'Stop'; ([ADSI]'WinNT://./$adminsName,group').Remove('WinNT://$sid'); " +
-    "Remove-ItemProperty '$GrantsKey' '$sid'; Unregister-ScheduledTask -TaskName 'TempAdmin $sid' -Confirm:`$false"
+# so the policy still finds the grant. It exits if a new grant moved the expiry while it ran,
+# so it never deletes the new grant's record or task. It's inline, so no file a user could
+# change runs as SYSTEM.
+$demote = "`$ErrorActionPreference = 'Stop'; `$k = '$GrantsKey'; " +
+    "function Renewed { [long](Get-ItemProperty `$k).'$sid' -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }; " +
+    "if (Renewed) { exit }; ([ADSI]'WinNT://./$adminsName,group').Remove('WinNT://$sid'); " +
+    "if (Renewed) { exit }; Remove-ItemProperty `$k '$sid'; Unregister-ScheduledTask -TaskName 'TempAdmin $sid' -Confirm:`$false"
 $expires = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + $AdminMinutes * 60
 try {
     # Record the grant before adding the user, so the policy never sees an admin without one.
