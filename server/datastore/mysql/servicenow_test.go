@@ -254,4 +254,11 @@ func testServiceNowListLinkedHosts(t *testing.T, ds *Datastore) {
 	linked, err = ds.ListServiceNowLinkedHosts(ctx, []string{ci, strings.Repeat("c", 32)})
 	require.NoError(t, err)
 	require.Equal(t, []*fleet.ServiceNowLinkedHost{{HostID: host.ID, ExternalID: ci}}, linked)
+
+	// A write that finishes after its host was deleted saves the row again.
+	require.NoError(t, ds.DeleteHost(ctx, host.ID))
+	require.NoError(t, ds.SaveServiceNowHost(ctx, host.ID, ci, nil, now))
+	linked, err = ds.ListServiceNowLinkedHosts(ctx, []string{ci})
+	require.NoError(t, err)
+	require.Empty(t, linked)
 }

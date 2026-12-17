@@ -288,12 +288,12 @@ func testSameName(t *testing.T, e *env) {
 
 func testSameNameAcrossBatches(t *testing.T, e *env) {
 	first := e.host("localhost", "", "uuid-first", "ubuntu")
-	e.hosts("filler", 2*batchSize-1)
+	e.hosts("filler", batchSize-1)
 	second := e.host("localhost", "", "uuid-second", "ubuntu")
 
-	// The first batch's response is held back while ServiceNow already has
-	// its computers. The last batch then finds the first host's computer
-	// before Fleet has saved which host it belongs to.
+	// The two hosts are in batches that run at the same time. Whichever is
+	// written first is held back once ServiceNow has its computer, so the
+	// other batch gets to its host before Fleet has saved the link.
 	var (
 		once sync.Once
 		held atomic.Bool
@@ -304,20 +304,22 @@ func testSameNameAcrossBatches(t *testing.T, e *env) {
 				return
 			}
 			once.Do(func() {
-				for deadline := time.Now().Add(5 * time.Second); e.sn.dryRunCount() < 3 && time.Now().Before(deadline); {
+				for deadline := time.Now().Add(5 * time.Second); e.sn.dryRunCount() < 2 && time.Now().Before(deadline); {
 					time.Sleep(5 * time.Millisecond)
 				}
-				held.Store(e.sn.dryRunCount() == 3)
+				held.Store(e.sn.dryRunCount() == 2)
 				time.Sleep(200 * time.Millisecond)
 			})
 		}
 	})
 	e.sync()
 
-	require.True(t, held.Load(), "the last batch asked ServiceNow about the second host while the first batch was held")
-	assert.Contains(t, e.linked(), first.ID)
-	assert.NotContains(t, e.linked(), second.ID)
-	assert.Len(t, e.linked(), 2*batchSize)
+	require.True(t, held.Load(), "both batches asked ServiceNow about their hosts before the first link was saved")
+	linked := e.linked()
+	_, firstLinked := linked[first.ID]
+	_, secondLinked := linked[second.ID]
+	assert.NotEqual(t, firstLinked, secondLinked, "only one of the two is synced, whichever batch got there first")
+	assert.Len(t, linked, batchSize)
 }
 
 func testUnreadableComputer(t *testing.T, e *env) {

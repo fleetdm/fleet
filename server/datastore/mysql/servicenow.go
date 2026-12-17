@@ -152,7 +152,13 @@ func (ds *Datastore) ListServiceNowLinkedHosts(ctx context.Context, externalIDs 
 	if len(externalIDs) == 0 {
 		return nil, nil
 	}
-	stmt, args, err := sqlx.In(`SELECT host_id, external_id FROM servicenow_hosts WHERE external_id IN (?)`, externalIDs)
+	// The join leaves out a row whose host is gone: a host deleted while its
+	// write was in flight gets its row saved again afterwards.
+	stmt, args, err := sqlx.In(`
+		SELECT sh.host_id, sh.external_id
+		FROM servicenow_hosts sh
+		JOIN hosts h ON h.id = sh.host_id
+		WHERE sh.external_id IN (?)`, externalIDs)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "build list servicenow linked hosts")
 	}
