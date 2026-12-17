@@ -982,6 +982,8 @@ type GetConfigEnableDiskEncryptionFunc func(ctx context.Context, teamID *uint) (
 
 type SetOrUpdateHostDiskBitLockerProtectorsFunc func(ctx context.Context, hostID uint, bootProtectorSet bool, tpmPINSet bool) error
 
+type GetHostDiskBitLockerProtectorsFunc func(ctx context.Context, hostID uint) (bootProtectorSet *bool, tpmPINSet bool, err error)
+
 type SetOrUpdateHostDisksEncryptionFunc func(ctx context.Context, hostID uint, encrypted bool, bitlockerProtectionStatus *int) error
 
 type SetOrUpdateHostDiskEncryptionKeyFunc func(ctx context.Context, host *fleet.Host, encryptedBase64Key string, clientError string, decryptable *bool) (bool, error)
@@ -4155,6 +4157,9 @@ type DataStore struct {
 
 	SetOrUpdateHostDiskBitLockerProtectorsFunc        SetOrUpdateHostDiskBitLockerProtectorsFunc
 	SetOrUpdateHostDiskBitLockerProtectorsFuncInvoked bool
+
+	GetHostDiskBitLockerProtectorsFunc        GetHostDiskBitLockerProtectorsFunc
+	GetHostDiskBitLockerProtectorsFuncInvoked bool
 
 	SetOrUpdateHostDisksEncryptionFunc        SetOrUpdateHostDisksEncryptionFunc
 	SetOrUpdateHostDisksEncryptionFuncInvoked bool
@@ -10114,6 +10119,13 @@ func (s *DataStore) SetOrUpdateHostDiskBitLockerProtectors(ctx context.Context, 
 	s.SetOrUpdateHostDiskBitLockerProtectorsFuncInvoked = true
 	s.mu.Unlock()
 	return s.SetOrUpdateHostDiskBitLockerProtectorsFunc(ctx, hostID, bootProtectorSet, tpmPINSet)
+}
+
+func (s *DataStore) GetHostDiskBitLockerProtectors(ctx context.Context, hostID uint) (bootProtectorSet *bool, tpmPINSet bool, err error) {
+	s.mu.Lock()
+	s.GetHostDiskBitLockerProtectorsFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetHostDiskBitLockerProtectorsFunc(ctx, hostID)
 }
 
 func (s *DataStore) SetOrUpdateHostDisksEncryption(ctx context.Context, hostID uint, encrypted bool, bitlockerProtectionStatus *int) error {

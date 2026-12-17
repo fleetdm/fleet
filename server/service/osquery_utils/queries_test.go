@@ -870,6 +870,22 @@ func TestGetDetailQueries(t *testing.T) {
 	}
 }
 
+// A failing discovery query makes osquery drop the host's whole distributed batch, so discovery must not use tables backed by
+// external commands, which fail for reasons the host controls (e.g. PowerShell Constrained Language Mode).
+func TestDiscoveryAvoidsCommandBackedTables(t *testing.T) {
+	ac := fleet.AppConfig{MDM: fleet.MDM{
+		EnabledAndConfigured:        true,
+		WindowsEnabledAndConfigured: true,
+		WindowsSettings:             fleet.WindowsSettings{EnableDiskEncryption: optjson.SetBool(true)},
+		RequireBitLockerPIN:         optjson.SetBool(true),
+	}}
+	queries := GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, nil)
+	require.Contains(t, queries, "tpm_pin_config_verify")
+	for name, q := range queries {
+		assert.NotContains(t, q.Discovery, "bitlocker_key_protectors", name)
+	}
+}
+
 func TestLUKSVerifyQueryFollowsEffectiveLinuxEscrowSetting(t *testing.T) {
 	globalOn := &fleet.AppConfig{MDM: fleet.MDM{
 		LinuxSettings: fleet.LinuxSettings{EnableEscrowDiskEncryptionKey: optjson.SetBool(true)},
@@ -5309,10 +5325,13 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 	}
 
 	tests := []struct {
-		name    string
-		host    *fleet.Host
-		rows    []map[string]string
-		wantCmd bool
+		name string
+		host *fleet.Host
+		rows []map[string]string
+		// The protectors bitlocker_key_protectors_verify last stored: a boot protector without a PIN unless set.
+		protectorsUnreported bool
+		pinSet               bool
+		wantCmd              bool
 	}{
 		{
 			name: "nil host",
@@ -5327,6 +5346,18 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 			host:    testHost,
 			rows:    []map[string]string{},
 			wantCmd: true,
+		},
+		{
+			name:   "a PIN already set needs no policy",
+			host:   testHost,
+			rows:   []map[string]string{},
+			pinSet: true,
+		},
+		{
+			name:                 "protectors not reported yet",
+			host:                 testHost,
+			rows:                 []map[string]string{},
+			protectorsUnreported: true,
 		},
 		{
 			name: "everything already configured",
@@ -5412,6 +5443,12 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ds := new(mock.Store)
+			ds.GetHostDiskBitLockerProtectorsFunc = func(ctx context.Context, hostID uint) (*bool, bool, error) {
+				if tt.protectorsUnreported {
+					return nil, false, nil
+				}
+				return new(true), tt.pinSet, nil
+			}
 
 			var inserted []*fleet.MDMWindowsCommand
 			if tt.wantCmd {
@@ -5448,8 +5485,21 @@ func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 		})
 	}
 
+	t.Run("a failed protectors read is returned", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.GetHostDiskBitLockerProtectorsFunc = func(ctx context.Context, hostID uint) (*bool, bool, error) {
+			return nil, false, errors.New("read failed")
+		}
+		ingestFunc := tpmPINQueries["tpm_pin_config_verify"].DirectIngestFunc
+		require.ErrorContains(t, ingestFunc(ctx, logger, testHost, ds, []map[string]string{}), "read failed")
+		require.False(t, ds.MDMWindowsInsertCommandForHostsFuncInvoked)
+	})
+
 	t.Run("a failed insert is returned", func(t *testing.T) {
 		ds := new(mock.Store)
+		ds.GetHostDiskBitLockerProtectorsFunc = func(ctx context.Context, hostID uint) (*bool, bool, error) {
+			return new(true), false, nil
+		}
 		ds.MDMWindowsInsertCommandForHostsFunc = func(ctx context.Context, hostUUIDs []string, cmd *fleet.MDMWindowsCommand) error {
 			return errors.New("insert failed")
 		}
@@ -5470,11 +5520,13 @@ func TestBitlockerStartupPolicyRelaxDirectIngest(t *testing.T) {
 	}
 
 	tests := []struct {
-		name      string
-		host      *fleet.Host
-		rows      []map[string]string
-		wantCmd   bool
-		wantError bool
+		name string
+		host *fleet.Host
+		rows []map[string]string
+		// What bitlocker_key_protectors_verify last stored: nil when unreported. Tests that reach the lookup set it.
+		bootProtectorSet *bool
+		wantCmd          bool
+		wantError        bool
 	}{
 		{
 			name: "nil host",
@@ -5492,10 +5544,22 @@ func TestBitlockerStartupPolicyRelaxDirectIngest(t *testing.T) {
 		},
 		{
 			// The deadlock: policy forbids the only protector Fleet can add without the end user.
-			name:    "a banned TPM-only protector is permitted so protection can be restored",
-			host:    testHost,
-			rows:    row(microsoft_mdm.PolicyOptDropdownDisallowed),
-			wantCmd: true,
+			name:             "a banned TPM-only protector is permitted so protection can be restored",
+			host:             testHost,
+			rows:             row(microsoft_mdm.PolicyOptDropdownDisallowed),
+			bootProtectorSet: new(false),
+			wantCmd:          true,
+		},
+		{
+			name:             "a banned TPM-only protector is left alone while a boot protector exists",
+			host:             testHost,
+			rows:             row(microsoft_mdm.PolicyOptDropdownDisallowed),
+			bootProtectorSet: new(true),
+		},
+		{
+			name: "a banned TPM-only protector is left alone until protectors are reported",
+			host: testHost,
+			rows: row(microsoft_mdm.PolicyOptDropdownDisallowed),
 		},
 		{
 			name: "an already permitted TPM-only protector needs no command",
@@ -5518,6 +5582,9 @@ func TestBitlockerStartupPolicyRelaxDirectIngest(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ds := new(mock.Store)
+			ds.GetHostDiskBitLockerProtectorsFunc = func(ctx context.Context, hostID uint) (*bool, bool, error) {
+				return tt.bootProtectorSet, false, nil
+			}
 
 			cmdInserted := false
 			if tt.wantCmd {

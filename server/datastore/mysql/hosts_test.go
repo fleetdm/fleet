@@ -15744,10 +15744,25 @@ func testSetOrUpdateHostDiskBitLockerProtectors(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	host := test.NewHost(t, ds, "foo.local", "192.168.1.1", "1", "1", time.Now())
 
+	// Unreported both without a host_disks row and with one written by another ingestion.
+	bootProtectorSet, tpmPINSet, err := ds.GetHostDiskBitLockerProtectors(ctx, host.ID)
+	require.NoError(t, err)
+	require.Nil(t, bootProtectorSet)
+	require.False(t, tpmPINSet)
+	otherHost := test.NewHost(t, ds, "bar.local", "192.168.1.2", "2", "2", time.Now())
+	require.NoError(t, ds.SetOrUpdateHostDisksSpace(ctx, otherHost.ID, 1, 2, 3, nil))
+	bootProtectorSet, _, err = ds.GetHostDiskBitLockerProtectors(ctx, otherHost.ID)
+	require.NoError(t, err)
+	require.Nil(t, bootProtectorSet)
+
 	// The first write inserts the host_disks row and the second updates it. The columns always differ and both flip, so a
-	// write that swaps or drops either one fails.
+	// write or read that swaps or drops either one fails.
 	for _, want := range []struct{ bootProtectorSet, tpmPINSet bool }{{true, false}, {false, true}} {
 		require.NoError(t, ds.SetOrUpdateHostDiskBitLockerProtectors(ctx, host.ID, want.bootProtectorSet, want.tpmPINSet))
+		bootProtectorSet, tpmPINSet, err := ds.GetHostDiskBitLockerProtectors(ctx, host.ID)
+		require.NoError(t, err)
+		require.Equal(t, &want.bootProtectorSet, bootProtectorSet)
+		require.Equal(t, want.tpmPINSet, tpmPINSet)
 		var got struct {
 			BootProtectorSet bool `db:"bitlocker_boot_protector_set"`
 			TPMPINSet        bool `db:"tpm_pin_set"`
