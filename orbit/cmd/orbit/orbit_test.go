@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"testing"
 
 	fleetclient "github.com/fleetdm/fleet/v4/client"
@@ -521,4 +522,88 @@ func TestProcessSetupExperience(t *testing.T) {
 			}
 		})
 	}
+}
+
+type fakeDeviceToken struct {
+	token     string
+	readErr   error
+	rotateErr error
+	rotations int
+}
+
+func (f *fakeDeviceToken) Read() (string, error) { return f.token, f.readErr }
+
+func (f *fakeDeviceToken) Rotate() error {
+	if f.rotateErr != nil {
+		return f.rotateErr
+	}
+	f.rotations++
+	f.token = "rotated-" + strconv.Itoa(f.rotations)
+	return nil
+}
+
+func TestZeroTouchSetupPageURL(t *testing.T) {
+	browserURL := func(token string) string { return "https://fleet.example.com/device/" + token }
+	const pageQuery = "?setup_only=1&sign_in_screen=1"
+
+	for _, tc := range []struct {
+		name          string
+		checkErr      error
+		wantToken     string
+		wantChecks    int
+		wantRotations int
+	}{
+		{name: "known token", wantToken: "sent", wantChecks: 1},
+		{
+			name: "unknown token is registered once", checkErr: fleetclient.ErrUnauthenticated,
+			wantToken: "rotated-1", wantChecks: 1, wantRotations: 1,
+		},
+		{
+			name: "unreachable Fleet is checked again", checkErr: errors.New("HEAD /device/sent/ping: i/o timeout"),
+			wantToken: "sent", wantChecks: 2,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			trw := &fakeDeviceToken{token: "sent"}
+			var checks int
+			pageURL := zeroTouchSetupPageURL(trw, func(token string) error {
+				checks++
+				if token == "sent" {
+					return tc.checkErr
+				}
+				return nil
+			}, browserURL)
+			for range 2 {
+				got, err := pageURL()
+				require.NoError(t, err)
+				assert.Equal(t, browserURL(tc.wantToken)+pageQuery, got)
+			}
+			assert.Equal(t, tc.wantChecks, checks)
+			assert.Equal(t, tc.wantRotations, trw.rotations)
+		})
+	}
+
+	t.Run("failed registration is retried", func(t *testing.T) {
+		trw := &fakeDeviceToken{token: "sent", rotateErr: errors.New("fleet unreachable")}
+		pageURL := zeroTouchSetupPageURL(trw, func(token string) error {
+			if token == "sent" {
+				return fleetclient.ErrUnauthenticated
+			}
+			return nil
+		}, browserURL)
+		_, err := pageURL()
+		require.ErrorContains(t, err, "register device token")
+		assert.NotContains(t, err.Error(), "sent")
+
+		trw.rotateErr = nil
+		got, err := pageURL()
+		require.NoError(t, err)
+		assert.Equal(t, browserURL("rotated-1")+pageQuery, got)
+	})
+
+	t.Run("unreadable token", func(t *testing.T) {
+		trw := &fakeDeviceToken{readErr: os.ErrNotExist}
+		_, err := zeroTouchSetupPageURL(trw, func(string) error { return nil }, browserURL)()
+		require.ErrorIs(t, err, os.ErrNotExist)
+	})
 }

@@ -2121,14 +2121,7 @@ func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.Or
 	if runtime.GOOS != "windows" {
 		return
 	}
-	setupPageURL := func() (string, error) {
-		token, err := trw.Read()
-		if err != nil {
-			return "", fmt.Errorf("read device token: %w", err)
-		}
-		// sign_in_screen hides the page's links, which do nothing in the sign-in screen's view.
-		return deviceClient.BrowserDeviceURL(token) + "?setup_only=1&sign_in_screen=1", nil
-	}
+	setupPageURL := zeroTouchSetupPageURL(trw, deviceClient.CheckToken, deviceClient.BrowserDeviceURL)
 	if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
 		func(r *zerotouch.Runner) {
 			runner.Store(r)
@@ -2138,6 +2131,49 @@ func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.Or
 		}, setupPageURL, orbitClient.TriggerOrbitRestart,
 		c.Bool("disable-setup-experience")); err != nil {
 		log.Error().Err(err).Msg("start windows zero-touch")
+	}
+}
+
+// deviceTokenRotator is the part of the device token read/writer the zero-touch setup page uses.
+type deviceTokenRotator interface {
+	Read() (string, error)
+	Rotate() error
+}
+
+// zeroTouchSetupPageURL returns the function that builds the zero-touch setup page's URL from the device token. Fleet may
+// not know that token yet: fleetd registers it at startup only when Fleet answers, so a device that joined Wi-Fi during
+// Windows setup gets it registered by the periodic check minutes later, and the page would say its URL is invalid until
+// then. So the token is checked until Fleet answers, and a new one is registered if Fleet rejects it. The zero-touch
+// runner calls it from its one loop.
+func zeroTouchSetupPageURL(
+	trw deviceTokenRotator, checkToken func(string) error, browserURL func(string) string,
+) func() (string, error) {
+	var checked atomic.Bool
+	return func() (string, error) {
+		token, err := trw.Read()
+		if err != nil {
+			return "", fmt.Errorf("read device token: %w", err)
+		}
+		if !checked.Load() {
+			// The check's error text holds the token, so it isn't logged.
+			switch err := checkToken(token); {
+			case err == nil:
+				checked.Store(true)
+			case errors.Is(err, fleetclient.ErrUnauthenticated):
+				log.Info().Msg("windows zero-touch: Fleet doesn't know the device token, registering a new one")
+				if err := trw.Rotate(); err != nil {
+					return "", fmt.Errorf("register device token: %w", err)
+				}
+				if token, err = trw.Read(); err != nil {
+					return "", fmt.Errorf("read device token: %w", err)
+				}
+				checked.Store(true)
+			default:
+				log.Debug().Msg("windows zero-touch: couldn't check the device token, checking again on the next update")
+			}
+		}
+		// sign_in_screen hides the page's links, which do nothing in the sign-in screen's view.
+		return browserURL(token) + "?setup_only=1&sign_in_screen=1", nil
 	}
 }
 
