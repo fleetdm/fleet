@@ -123,6 +123,6 @@ Learn more in [lock and wipe hosts](https://fleetdm.com/guides/lock-wipe-hosts).
 <meta name="articleTitle" value="Detect jailbroken iPhones and iPads with Fleet">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
-<meta name="publishedOn" value="2026-12-16">
+<meta name="publishedOn" value="2026-12-17">
 <meta name="category" value="guides">
 <meta name="description" value="Use OS version, hardware model, app inventory, and on-device checks to find jailbroken iPhones and iPads with Fleet.">
