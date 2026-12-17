@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.3.2",
+      "version": "3.3.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.c-command.SpamSieve';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.c-command.SpamSieve' AND version_compare(bundle_short_version, '3.3.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.c-command.SpamSieve' AND version_compare(bundle_short_version, '3.3.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.c-command.SpamSieve' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://c-command.com/downloads/SpamSieve-3.3.2.dmg",
+      "installer_url": "https://c-command.com/downloads/SpamSieve-3.3.3.dmg",
       "install_script_ref": "0b978875",
       "uninstall_script_ref": "b7f065b4",
-      "sha256": "aee0d32e4b5a7c3c8fd955cf9682ab554af03104da557b3bdccea404bf6e51f6",
+      "sha256": "25fd3dcbea3448ba4bfd2185c474091dc06a94d6942d6affddaa11f1196520ab",
       "default_categories": [
         "Productivity"
       ]

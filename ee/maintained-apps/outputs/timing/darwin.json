@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.7",
+      "version": "2026.8.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'info.eurocomp.Timing2';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'info.eurocomp.Timing2' AND version_compare(bundle_short_version, '2026.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'info.eurocomp.Timing2' AND version_compare(bundle_short_version, '2026.8.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'info.eurocomp.Timing2' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://updates.timingapp.com/download/Timing-2026.7.dmg",
+      "installer_url": "https://updates.timingapp.com/download/Timing-2026.8.1.dmg",
       "install_script_ref": "28348e5e",
       "uninstall_script_ref": "914da6ad",
-      "sha256": "951fade2150fe3ac38f370e36caa4e33f14accdeb42405d3ce77c3a0b3b39897",
+      "sha256": "d2e866ac3ea53edf9b53a97994157ece6a9fb2def2b684f99ed7f7233f4f9497",
       "default_categories": [
         "Productivity"
       ]

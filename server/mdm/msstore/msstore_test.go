@@ -544,9 +544,14 @@ func TestSubstituteStoreVariables(t *testing.T) {
 func TestDefaultUninstallScriptClosesAppBeforeRemoval(t *testing.T) {
 	closeIdx := strings.Index(DefaultUninstallScript, "Stop-Process")
 	removeIdx := strings.Index(DefaultUninstallScript, "Remove-AppxPackage ")
+	deprovisionIdx := strings.Index(DefaultUninstallScript, "Remove-AppxProvisionedPackage ")
 	require.NotEqual(t, -1, closeIdx)
 	require.NotEqual(t, -1, removeIdx)
+	require.NotEqual(t, -1, deprovisionIdx)
 	assert.Less(t, closeIdx, removeIdx)
+	// Removing the all-users setup can clear InstallLocation, and an empty location matches every process.
+	assert.Less(t, closeIdx, deprovisionIdx)
+	assert.Contains(t, DefaultUninstallScript, "if (-not $p.InstallLocation) { continue }")
 	assert.NotContains(t, DefaultUninstallScript, "SessionId", "uninstall closes background processes too")
 	assert.Contains(t, DefaultUninstallScript, `Write-Output "Closed the open app."`)
 }

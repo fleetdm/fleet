@@ -351,6 +351,12 @@ func packageCommand() *cli.Command {
 			if opt.WindowsZeroTouch && c.String("type") != "msi" {
 				return errors.New("--zero-touch is only supported for msi packages")
 			}
+			if opt.WindowsZeroTouch && opt.BypassEndUserAuth {
+				return errors.New("--zero-touch and --bypass-end-user-auth may not be provided together")
+			}
+			if opt.WindowsZeroTouch && opt.DisableSetupExperience {
+				return errors.New("--zero-touch and --disable-setup-experience may not be provided together")
+			}
 
 			if runtime.GOOS == "windows" && c.String("type") != "msi" {
 				return errors.New("Windows can only build MSI packages.")

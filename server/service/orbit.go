@@ -53,7 +53,14 @@ func (r enrollOrbitResponse) HijackRender(ctx context.Context, w http.ResponseWr
 }
 
 func enrollOrbitEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
-	req := request.(*fleet.EnrollOrbitRequest)
+	req := request.(*enrollOrbitRequest)
+	ctx, err := svc.PreAuthOrbitEnroll(ctx, req.EnrollSecret)
+	if err != nil {
+		return enrollOrbitResponse{fleet.EnrollOrbitResponse{Err: err}}, nil
+	}
+	if err := decodeEnrollRest(req.rest, &req.EnrollOrbitRequest); err != nil {
+		return enrollOrbitResponse{fleet.EnrollOrbitResponse{Err: err}}, nil
+	}
 	nodeKey, err := svc.EnrollOrbit(ctx, fleet.OrbitHostInfo{
 		HardwareUUID:      req.HardwareUUID,
 		HardwareSerial:    req.HardwareSerial,
@@ -376,15 +383,11 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		enrollTeamID *uint
 		secretOpts   []fleet.DatastoreEnrollOrbitOption
 	)
-	var oneTime *fleet.HostOneTimeEnrollSecret
-	if svc.config.MDM.OneTimeEnrollSecretsEnabled() {
-		var err error
-		oneTime, err = svc.lookupOneTimeEnrollSecret(ctx, enrollSecret)
-		if err != nil {
-			recordErrorDetail(ctx, err)
-			return "", fleet.OrbitError{Message: "enroll failed"}
-		}
+	resolved, err := svc.lookupEnrollSecret(ctx, enrollSecret)
+	if err != nil {
+		return "", orbitEnrollSecretError(ctx, err)
 	}
+	oneTime := resolved.oneTime
 	if oneTime != nil {
 		if !oneTime.MatchesHost(hostInfo.Platform, hostInfo.HardwareUUID, hostInfo.HardwareSerial) {
 			svc.recordEnrollmentRejected(ctx, fleet.EnrollmentRejectedOneTimeSecretIdentifierMismatch, oneTime.HostID, attempt)
@@ -408,19 +411,7 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 			hostInfo.AutopilotDeviceID = autopilotDeviceID
 		}
 	} else {
-		secret, err := svc.ds.VerifyEnrollSecret(ctx, enrollSecret)
-		if err != nil {
-			if fleet.IsNotFound(err) {
-				// OK - This can happen if the following sequence of events take place:
-				// 	1. User deletes global/team enroll secret.
-				// 	2. User deletes the host in Fleet.
-				// 	3. Orbit tries to re-enroll using old secret.
-				return "", fleet.NewAuthFailedError("invalid secret")
-			}
-			recordErrorDetail(ctx, err)
-			return "", fleet.OrbitError{Message: "enroll failed"}
-		}
-		enrollTeamID = secret.TeamID
+		enrollTeamID = resolved.shared.TeamID
 		secretOpts = append(secretOpts, fleet.WithEnrollOrbitRejectSharedSecretForAppleMDMHosts(svc.config.MDM.AppleOneTimeEnrollSecrets))
 	}
 
@@ -1987,10 +1978,6 @@ func (svc *Service) SetOrUpdateDiskEncryptionKey(ctx context.Context, encryption
 
 	// only set the encryption key if there was no client error
 	if clientError == "" && encryptionKey != "" {
-		// Disk encryption cannot be turned on without the server private key, so a missing one is a deployment error.
-		if svc.config.Server.PrivateKey == "" {
-			return ctxerr.New(ctx, "server private key is required to store the disk encryption key")
-		}
 		enc, err := mdm.EncryptAndEncode(encryptionKey, svc.config.Server.PrivateKey)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "encrypt the key with the server private key")
@@ -2346,10 +2333,6 @@ func (svc *Service) validateAndEncrypt(ctx context.Context, passphrase string, s
 	case !recoveryKey && (passphrase == "" || salt == "" || keySlot == nil):
 		return "", "", nil, badRequest("passphrase, salt, and key_slot must be provided to escrow LUKS data")
 	}
-	if svc.config.Server.PrivateKey == "" {
-		return "", "", nil, newOsqueryError("internal error: missing server private key")
-	}
-
 	encryptedPassphrase, err = mdm.EncryptAndEncode(passphrase, svc.config.Server.PrivateKey)
 	if err != nil {
 		return "", "", nil, ctxerr.Wrap(ctx, err, "internal error: could not encrypt LUKS data")

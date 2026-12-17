@@ -14,6 +14,9 @@ import (
 // EnrollOrbitRequest is the request Orbit instances use to enroll to Fleet.
 type EnrollOrbitRequest struct {
 	// EnrollSecret is the secret to authenticate the enroll request.
+	//
+	// ⚠️ Keep it the first field: Fleet rejects enroll requests that don't
+	// start with enroll_secret.
 	EnrollSecret string `json:"enroll_secret"`
 	// HardwareUUID is the device's hardware UUID.
 	HardwareUUID string `json:"hardware_uuid"`

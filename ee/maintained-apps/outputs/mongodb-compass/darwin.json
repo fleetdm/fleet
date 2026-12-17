@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.53.4",
+      "version": "1.54.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.mongodb.compass';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.mongodb.compass' AND version_compare(bundle_short_version, '1.53.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.mongodb.compass' AND version_compare(bundle_short_version, '1.54.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.mongodb.compass' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://downloads.mongodb.com/compass/mongodb-compass-1.53.4-darwin-arm64.dmg",
+      "installer_url": "https://downloads.mongodb.com/compass/mongodb-compass-1.54.1-darwin-arm64.dmg",
       "install_script_ref": "830ed75c",
       "uninstall_script_ref": "8f7a50ab",
-      "sha256": "c270ec7d8f8bc960fa750469d5d6dccf2cf08ac4161b07604741b653a0c97819",
+      "sha256": "adb27d0c46810c670e634a6c8547cdbe89486b95dbda75d53a7bf00db8ce8c9b",
       "default_categories": [
         "Developer tools"
       ]

@@ -1012,6 +1012,40 @@ func TestCanonicalOrigin(t *testing.T) {
 	}
 }
 
+func TestAllowedViewProcess(t *testing.T) {
+	roots := []string{`C:\Program Files (x86)\Microsoft\EdgeWebView\Application`, `C:\Program Files\Microsoft\EdgeWebView\Application\`}
+	for image, want := range map[string]bool{
+		`C:\Program Files (x86)\Microsoft\EdgeWebView\Application\131.0.2903.70\msedgewebview2.exe`: true,
+		`c:\program files\microsoft\edgewebview\application\131.0.2903.70\MSEdgeWebView2.exe`:       true,
+		`C:\Program Files (x86)\Microsoft\EdgeWebView\Application\..\..\..\Temp\msedgewebview2.exe`: false,
+		`C:\Users\_fleetsignin\Downloads\msedgewebview2.exe`:                                        false,
+		`C:\Program Files (x86)\Microsoft\EdgeWebView\Application\131.0.2903.70\cmd.exe`:            false,
+		`C:\Program Files (x86)\Microsoft\EdgeWebView\ApplicationX\msedgewebview2.exe`:              false,
+		`C:\Windows\System32\cmd.exe`: false,
+		"":                            false,
+	} {
+		assert.Equal(t, want, allowedViewProcess(image, roots), image)
+	}
+	assert.False(t, allowedViewProcess(`C:\x\msedgewebview2.exe`, []string{""}), "an empty root allows nothing")
+}
+
+func TestForbiddenViewWindow(t *testing.T) {
+	for _, tc := range []struct {
+		class     string
+		inViewJob bool
+		want      bool
+	}{
+		{class: "Chrome_WidgetWin_1", inViewJob: true, want: false},
+		{class: "FleetSignInView", inViewJob: true, want: false},
+		{class: dialogWindowClass, inViewJob: true, want: true},
+		{class: dialogWindowClass, inViewJob: false, want: true},
+		{class: "ApplicationFrameWindow", inViewJob: false, want: true},
+		{class: "Chrome_WidgetWin_1", inViewJob: false, want: true},
+	} {
+		assert.Equal(t, tc.want, forbiddenViewWindow(tc.class, tc.inViewJob), "%s in view job %t", tc.class, tc.inViewJob)
+	}
+}
+
 func TestRunnerSetupStepsNotVisibleYet(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()

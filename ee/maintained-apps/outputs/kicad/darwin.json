@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "10.0.8",
+      "version": "10.0.9",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.kicad.kicad';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.kicad.kicad' AND version_compare(bundle_short_version, '10.0.8') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.kicad.kicad' AND version_compare(bundle_short_version, '10.0.9') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON (p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) OR p.path LIKE concat(a.path, '/Contents/Applications/%.app/Contents/MacOS/%')) WHERE a.bundle_identifier = 'org.kicad.kicad' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/KiCad/kicad-source-mirror/releases/download/10.0.8/kicad-unified-universal-10.0.8.dmg",
+      "installer_url": "https://github.com/KiCad/kicad-source-mirror/releases/download/10.0.9/kicad-unified-universal-10.0.9.dmg",
       "install_script_ref": "128d6e93",
       "uninstall_script_ref": "80996adb",
-      "sha256": "501d3e2933a385f1833497469f55326662df7e5d40401239826c40d6fa583f16",
+      "sha256": "1d4ee0a26649559b257616255f1efbfbf4094ebd3fe493bb72cf7a5a6a8ec742",
       "default_categories": [
         "Developer tools"
       ]

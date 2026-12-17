@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.6.5",
+      "version": "5.6.6",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.figure53.QLab.5';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.figure53.QLab.5' AND version_compare(bundle_short_version, '5.6.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.figure53.QLab.5' AND version_compare(bundle_short_version, '5.6.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.figure53.QLab.5' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://qlab.app/downloads/archive/QLab-5.6.5.zip",
+      "installer_url": "https://qlab.app/downloads/archive/QLab-5.6.6.zip",
       "install_script_ref": "5e53dd80",
       "uninstall_script_ref": "67149bb1",
-      "sha256": "0e3a2c894f03fdcd29588fa0ac3f632c061f304a83b56fc1971c167c57733a98",
+      "sha256": "9fd6bf4696b840755fe12a7e6da93820fc451f5a5eaf2e1f6c03a93cc77b4f03",
       "default_categories": [
         "Developer tools"
       ]
