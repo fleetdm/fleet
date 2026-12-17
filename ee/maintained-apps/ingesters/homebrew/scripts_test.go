@@ -258,7 +258,9 @@ func TestInstallScriptPkgWithChoicesPropagatesExitCode(t *testing.T) {
 // done so it can't be reopened during it, and every failure must exit
 // non-zero, leave the previous version in place, and remove the staged copy,
 // so a failed install neither reports success nor leaves the host without a
-// working app.
+// working app. An app that's back at its path when the new copy is moved in
+// (its own updater installed a pending update when it quit) must be left as it
+// is, with nothing nested inside it, and fail the install.
 func TestInstallScriptAppSwapKeepsAppInPlace(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires bash")
@@ -281,11 +283,12 @@ func TestInstallScriptAppSwapKeepsAppInPlace(t *testing.T) {
 	require.Less(t, strings.Index(block, "cp -R"), strings.Index(block, "quit_and_track_application '"))
 	require.Less(t, strings.Index(block, "quit_and_track_application '"), strings.Index(block, `mv "$APPDIR/Foo Bar.app"`))
 
-	// fail names the command (rm, cp, quit, aside or swap) that fails. cp
+	// fail names the command (rm, mkdir, cp, quit, aside or swap) that fails. cp
 	// records whether the installed app was still in place when the copy ran, a
 	// failing cp leaves a partial copy behind, as an interrupted copy would, and
 	// a failing rm leaves the staged copy it couldn't remove. quit records
-	// whether the copy was already staged.
+	// whether the copy was already staged. "reappears" puts an app back at the
+	// path just before the staged copy is moved in.
 	run := func(t *testing.T, installed, leftover bool, fail string) (appDir, tmpDir, out string, err error) {
 		dir := t.TempDir()
 		appDir = filepath.Join(dir, "Applications")
@@ -320,10 +323,20 @@ rm() {
   fi
   command rm "$@"
 }
+mkdir() {
+  if [[ "$FAIL" == mkdir && "$1" == *.fleet-new ]]; then
+    echo "mkdir: $1: Operation not permitted" >&2
+    return 1
+  fi
+  command mkdir "$@"
+}
 mv() {
-  if [[ "$FAIL" == aside && "$1" == "$APPDIR/Foo Bar.app" ]] || [[ "$FAIL" == swap && "$1" == *.fleet-new ]]; then
+  if [[ "$FAIL" == aside && "$1" == "$APPDIR/Foo Bar.app" ]] || [[ "$FAIL" == swap && "$1" == *.fleet-new/* ]]; then
     echo "mv: rename $1 to $2: Operation not permitted" >&2
     return 1
+  fi
+  if [[ "$FAIL" == reappears && "$1" == *.fleet-new/* ]]; then
+    command mkdir "$APPDIR/Foo Bar.app" && echo -n updater > "$APPDIR/Foo Bar.app/version"
   fi
   command mv "$@"
 }
@@ -366,7 +379,7 @@ mv() {
 				require.Equal(t, "old", string(b))
 			}
 
-			for _, fail := range []string{"cp", "quit", "aside", "swap"} {
+			for _, fail := range []string{"mkdir", "cp", "quit", "aside", "swap"} {
 				if fail == "aside" && !installed {
 					continue
 				}
@@ -381,6 +394,19 @@ mv() {
 				} else {
 					require.Empty(t, entries(t, appDir), fail)
 				}
+			}
+
+			appDir, tmpDir, out, err = run(t, installed, false, "reappears")
+			var reappearedErr *exec.ExitError
+			require.ErrorAs(t, err, &reappearedErr, out)
+			require.Equal(t, 1, reappearedErr.ExitCode(), out)
+			require.Contains(t, out, "Foo Bar.app was put back while it was being replaced")
+			require.NotContains(t, out, "relaunched")
+			require.Equal(t, "updater", version(t, appDir))
+			require.Equal(t, []string{"Foo Bar.app"}, entries(t, appDir))
+			require.Equal(t, []string{"version"}, entries(t, filepath.Join(appDir, "Foo Bar.app")), "nothing is nested in the app")
+			if installed {
+				require.DirExists(t, filepath.Join(tmpDir, "Foo Bar.app.bkp"), "the previous version isn't moved into the app either")
 			}
 
 			// A leftover that can't be removed must stop the install before the
@@ -2843,6 +2869,7 @@ func TestQuitHelpersPassBundleIDAsData(t *testing.T) {
 const rootCommandStubs = `cp() { echo "cp $*"; }
 mv() { echo "mv $*"; }
 rm() { echo "rm $*"; }
+mkdir() { echo "mkdir $*"; }
 rmdir() { echo "rmdir $*"; }
 installer() { echo "installer $*"; }
 pkgutil() { :; }
@@ -3398,9 +3425,9 @@ func TestUninstallScriptScriptDirectiveAppDirExpands(t *testing.T) {
 
 	script := uninstallScriptForApp(inputApp{}, cask)
 	require.Contains(t, script, "\n"+`APPDIR="/Applications/"`+"\n")
-	require.Contains(t, script, `; "$APPDIR/Foo.app/Contents/MacOS/bin/fooctl" '_internal' 'brew-uninstall')`)
-	require.Contains(t, script, `; "$APPDIR/Foo\$(id).app/uninstall" "$APPDIR/Foo.app")`)
-	require.NotContains(t, script, `'$APPDIR`)
+	require.Contains(t, script, ` -H "$APPDIR/Foo.app/Contents/MacOS/bin/fooctl" '_internal' 'brew-uninstall')`)
+	require.Contains(t, script, ` -H "$APPDIR/Foo\$(id).app/uninstall" "$APPDIR/Foo.app")`)
+	require.NotContains(t, script, `-H '$APPDIR`)
 
 	if runtime.GOOS == "windows" {
 		t.Skip("requires bash")
@@ -3417,7 +3444,11 @@ func TestUninstallScriptScriptDirectiveAppDirExpands(t *testing.T) {
 	cask.Artifacts[0].Uninstall = cask.Artifacts[0].Uninstall[:1]
 	script = uninstallScriptForApp(inputApp{}, cask)
 	script = strings.Replace(script, `APPDIR="/Applications/"`, "APPDIR="+shellSingleQuote(dir+"/"), 1)
-	out, err := exec.Command(bash, "-c", script).CombinedOutput()
+	// The tool runs as the console user, so stub one and a sudo that just runs it.
+	stubs := `scutil() { echo "  Name : alice"; }
+sudo() { [[ "$1" != -u ]] || shift 3; "$@"; }
+`
+	out, err := exec.Command(bash, "-c", stubs+script).CombinedOutput()
 	require.NoError(t, err, string(out))
 	require.Contains(t, string(out), "ran fooctl _internal brew-uninstall")
 }
@@ -3528,6 +3559,73 @@ sudo() {
 		out, code = run(t, "alice", 3, userScript)
 		require.Contains(t, out, "ran user-tool in "+aliceHome+"\n")
 		require.Equal(t, 3, code, out)
+	})
+}
+
+// TestUninstallScriptAppBundleScript covers script directives whose executable
+// is the app's own tool ("$APPDIR/Foo.app/..."): $APPDIR has to expand, and
+// without sudo the tool runs as the console user with their HOME, like
+// Homebrew, so it reaches that user's state (Paseo's daemon).
+func TestUninstallScriptAppBundleScript(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+
+	directive := func(sudo, mustSucceed bool) *brewUninstall {
+		return &brewUninstall{Script: optjson.StringOr[map[string]any]{IsOther: true, Other: map[string]any{
+			"executable":   "$APPDIR/Foo Bar.app/Contents/Resources/bin/foo",
+			"args":         []any{"daemon", "stop"},
+			"sudo":         sudo,
+			"must_succeed": mustSucceed,
+		}}}
+	}
+	run := func(t *testing.T, consoleUser string, toolExit int, u *brewUninstall) (string, string, int) {
+		script := uninstallScriptForApp(inputApp{}, &brewCask{Artifacts: []*brewArtifact{{Uninstall: []*brewUninstall{u}}}})
+		stubs := `scutil() { [[ -z ` + shellSingleQuote(consoleUser) + ` ]] || echo "  Name : "` + shellSingleQuote(consoleUser) + `; }
+cd() { :; }
+sudo() { echo "sudo $*"; return "${TOOL_EXIT:-0}"; }
+`
+		cmd := exec.Command(bash, "-c", stubs+script)
+		cmd.Env = append(os.Environ(), "TOOL_EXIT="+strconv.Itoa(toolExit))
+		out, err := cmd.CombinedOutput()
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			return script, string(out), exitErr.ExitCode()
+		}
+		require.NoError(t, err, string(out))
+		return script, string(out), 0
+	}
+	const tool = "/Applications//Foo Bar.app/Contents/Resources/bin/foo daemon stop"
+
+	t.Run("runs as the console user", func(t *testing.T) {
+		script, out, code := run(t, "alice", 0, directive(false, false))
+		require.Zero(t, code, out)
+		require.Contains(t, script, `APPDIR="/Applications/"`)
+		require.NotContains(t, script, `-H '$APPDIR`)
+		require.Contains(t, out, "sudo -u alice -H "+tool+"\n")
+	})
+
+	t.Run("skipped without a GUI user", func(t *testing.T) {
+		for _, user := range []string{"", "root", "loginwindow"} {
+			_, out, code := run(t, user, 0, directive(false, false))
+			require.Zero(t, code, out)
+			require.NotContains(t, out, "sudo")
+			require.Contains(t, out, "Not logged into a non-root GUI; skipping $APPDIR/Foo Bar.app/Contents/Resources/bin/foo.\n")
+		}
+	})
+
+	t.Run("sudo runs as root", func(t *testing.T) {
+		_, out, code := run(t, "loginwindow", 0, directive(true, false))
+		require.Zero(t, code, out)
+		require.Contains(t, out, "sudo "+tool+"\n")
+		require.NotContains(t, out, "-u ")
+	})
+
+	t.Run("must_succeed", func(t *testing.T) {
+		_, out, code := run(t, "alice", 3, directive(false, true))
+		require.Equal(t, 3, code, out)
+		_, out, code = run(t, "alice", 3, directive(false, false))
+		require.Zero(t, code, out)
 	})
 }
 

@@ -217,6 +217,13 @@ All leads generated as a result of the CEO and Fleetie requests must be logged i
 - Outcome and notes
 - Follow-up date (if applicable)
 
+### Invite prospects to a workshop
+
+All Solutions Specialists are responsible for driving attendance to every workshop, regardless of territory. Use the following guidelines when inviting prospects:
+1. Directly invite, and take credit for, only prospects whose company headquarters is in your territory. The contact's own location doesn't decide this.
+2. Invite local contacts to the workshops in your own territory.
+3. If you have a prospect who is a fit for Fleet or a workshop but whose company is headquartered in another Specialist's territory, hand them off to the territory-owning Specialist through #help-solutions-specialist. Don't reach out yourself. This prevents double outreach and territory overstepping.
+
 ### Submit a contract for legal review
 
 When needing a contract to undergo legal review, we use the following processes for different types of agreements.

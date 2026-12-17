@@ -18,8 +18,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/service/conditional_access_google"
 )
 
-const missingServerPrivateKeyMessage = "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key"
-
 ////////////////////////////////////////////////////////////////////////////////
 // POST /api/_version_/fleet/conditional_access/google
 ////////////////////////////////////////////////////////////////////////////////
@@ -86,9 +84,6 @@ func (svc *Service) ConnectGoogleConditionalAccess(ctx context.Context, customer
 	}
 	if invalid.HasErrors() {
 		return ctxerr.Wrap(ctx, invalid)
-	}
-	if svc.config.Server.PrivateKey == "" || testSetEmptyPrivateKey {
-		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("service_account_key", missingServerPrivateKeyMessage))
 	}
 
 	ctx = ctxdb.RequirePrimary(ctx, true)
@@ -242,9 +237,6 @@ func (svc *Service) UpdateGoogleConditionalAccess(ctx context.Context, customerI
 	settings.Validate(invalid)
 	if invalid.HasErrors() {
 		return ctxerr.Wrap(ctx, invalid)
-	}
-	if svc.config.Server.PrivateKey == "" || testSetEmptyPrivateKey {
-		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("service_account_key", missingServerPrivateKeyMessage))
 	}
 
 	storedKey, err := svc.googleConditionalAccessKey(ctx)
@@ -704,9 +696,6 @@ func (svc *Service) takeGoogleConditionalAccessKey(gca *fleet.GoogleConditionalA
 	gca.APIKeyJSON = ""
 	if !key.Provided() {
 		return nil
-	}
-	if svc.config.Server.PrivateKey == "" || testSetEmptyPrivateKey {
-		invalid.Append("integrations.google_conditional_access.api_key_json", missingServerPrivateKeyMessage)
 	}
 	return []byte(key)
 }

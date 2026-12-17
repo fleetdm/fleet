@@ -1780,7 +1780,7 @@ If Google is already connected, this replaces the settings and the key. To chang
 | ------------------- | ------ | ---- | --------------------------------------------------------------------------- |
 | customer_id         | string | body | **Required**. Your Google customer ID, with its leading `C` (for example, `C01234abc`). Find it in the Google Admin console under **Account > Account settings**. |
 | admin_email         | string | body | **Required**. The email of the Google Workspace admin Fleet uses to mark hosts as managed. |
-| service_account_key | object | body | **Required**. The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` and `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scopes. Fleet stores it encrypted and never returns it. |
+| service_account_key | object | body | **Required**. The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` scope. Fleet stores it encrypted and never returns it. |
 
 #### Example
 
@@ -1821,7 +1821,7 @@ If Google is already connected, this replaces the settings and the key. To chang
 
 ##### Google refused the service account
 
-Nothing is saved. When the delegation is missing the `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scope, the reason starts with `Couldn't connect to Google with the read-only devices scope`.
+Nothing is saved.
 
 `Status: 422`
 
@@ -1837,9 +1837,9 @@ Nothing is saved. When the delegation is missing the `https://www.googleapis.com
 }
 ```
 
-##### fleetdm.com is unreachable or refuses the connection
+##### fleetdm.com is unreachable
 
-The settings and the key are saved. `state` is `"registration_failed"`, or `"pending"` when fleetdm.com started the connection and then stopped answering. `error_message` has the reason. To try again, send the same request, or [Update Google](#update-google) with an empty body.
+The settings and the key are saved, and `state` is `"registration_failed"`. To try again, send the same request, or [Update Google](#update-google) with an empty body.
 
 `Status: 502`
 
@@ -1878,10 +1878,10 @@ None.
 `state` is one of:
 
 - `""`: Google isn't configured. `customer_id` and `admin_email` are `""`.
-- `"pending"`: Fleet is connecting, or fleetdm.com stopped answering during the last attempt.
+- `"pending"`: Fleet is connecting.
 - `"connected"`: Fleet marks hosts as managed in Google.
 - `"delegation_failed"`: Google refused the service account. Fleet only calls Google when it marks or unmarks a host, so this shows up the next time a host registers, or is deleted, unenrolled, or has its Google device ID removed. Fleet then checks again every 5 minutes, and `error_message` has Google's reason. Hosts that are already marked stay marked.
-- `"registration_failed"`: Fleet couldn't reach fleetdm.com, or fleetdm.com refused the connection. `error_message` has the reason.
+- `"registration_failed"`: Fleet couldn't register with fleetdm.com. `error_message` has the reason.
 - `"deleted"`: A delete didn't finish. [Delete Google](#delete-google) again.
 
 ### Update Google
@@ -1892,7 +1892,7 @@ _Available in Fleet Premium._
 
 Changes the Google conditional access settings. Fields you leave out keep their value, so you can change the admin email without sending the key, or replace the key on its own. Fleet checks the result with Google before saving anything.
 
-Changing `admin_email` or `service_account_key` doesn't change which hosts are marked. Changing `customer_id` connects Fleet to a different Google Workspace: hosts register again there, and hosts stay marked in the previous Google Workspace. Fleet first removes the previous Google Workspace's connection on fleetdm.com. If it can't reach fleetdm.com, nothing changes and the response is `Status: 502`.
+Changing `admin_email` or `service_account_key` doesn't change which hosts are marked. Changing `customer_id` connects Fleet to a different Google Workspace: hosts register again there, and hosts stay marked in the previous Google Workspace.
 
 An empty request body tries a connection that didn't complete again.
 
@@ -3215,7 +3215,7 @@ _Available in Fleet Premium._
 | ------------ | ------ | ----------- |
 | customer_id  | string | Your Google customer ID (for example, `C01234abc`). Find it in the Google Admin console under **Account > Account settings**. |
 | admin_email  | string | The email of the Google Workspace admin Fleet uses to mark hosts as managed. |
-| api_key_json | object | The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` and `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scopes. If omitted, Fleet keeps the key that's already uploaded. Returned as `"********"` when a key is uploaded. |
+| api_key_json | object | The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` scope. If omitted, Fleet keeps the key that's already uploaded. Returned as `"********"` when a key is uploaded. |
 
 If `integrations.google_conditional_access` is omitted or `null`, the settings don't change. To turn it off, use [Delete Google](#delete-google). You can also set it with [Connect Google](#connect-google) and [Update Google](#update-google).
 
@@ -12807,7 +12807,7 @@ Setting `patch_when_closed`, `notify_before_patching`, or `patch_deadline` to `f
 | patch_deadline | boolean | body | _Available in Fleet Premium_. Only applies to existing patch policies (`type` is `patch`) with `automation_type` set to `"software"`. If `true`, Fleet patches the app right away when it isn't open. If the app is open, Fleet waits for the next deadline in the fleet's [patch deadline settings](#update-patch-deadline-settings). 1 hour before the deadline, Fleet shows the end user a notification listing the apps that will close and update. A reminder is shown 5 minutes before the install. Setting this to `true` also sets `continuous_automations_enabled` to `true`. Only supported for macOS apps, on hosts with Fleet Desktop installed. |
 | automation_type | string | body | The automation to run when a host fails this policy. Each policy can have one automation, so setting a new value replaces the policy's current automation. For global ("All fleets") policies, this can be set to `"webhook_or_ticket"`. For fleet-level policies (_available in Fleet Premium_), there are additional options: `"calendar"`, `"configuration_profile"`, `"conditional_access"`, `"software"`, and `"script"`. `"calendar"` isn't supported for "Unassigned" policies. Set this to `null` to remove the policy's automation. |
 | software_title_id | integer | body | _Available in Fleet Premium_. ID of software title to install if the policy fails. **Required when setting `automation_type` to `"software"`**, except on a patch policy (`type` is `patch`), where it's the app the policy checks and can't be changed. |
-| software_package_id | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. Set to `null` to clear the pinned package. |
+| software_package_id | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. To go back to installing the title's first-added package, set `software_package_id` to `null` (or leave it out), and also send `automation_type: "software"` and `software_title_id`. |
 | software_installer_id | integer | body | _Available in Fleet Premium_. ID of a specific package of `software_title_id` to install on failure. If omitted, defaults to the title's first-added package. |
 | script_id         | integer | body | _Available in Fleet Premium_. ID of script to run if the policy fails. **Required when setting `automation_type` to `"script"`.** |
 | profile_uuid      | string  | body | _Available in Fleet Premium_. UUID of the configuration profile to resend if the policy fails. The profile must belong to the same fleet. **Required when setting `automation_type` to `"configuration_profile"`.** |

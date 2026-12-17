@@ -1090,10 +1090,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		if aapProvided && !lic.IsPremium() {
 			invalid.Append("mdm.apple_account_provisioning", ErrMissingLicense.Error())
 		}
-		if newAAPSecretProvided && svc.config.Server.PrivateKey == "" {
-			invalid.Append("mdm.apple_account_provisioning",
-				"Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-		}
 		if u, err := url.Parse(mergedAAP.OAuthIdPTokenURL.Value); err != nil || u.Host == "" || u.Scheme != "https" {
 			invalid.Append("mdm.apple_account_provisioning.oauth_idp_token_url", "must be a valid https URL")
 		}

@@ -232,7 +232,7 @@ if ! rm -rf "$APPDIR/.$APP_NAME.fleet-new"; then
   detach_dmg "$MOUNT_POINT"
   exit 1
 fi
-if ! cp -R "$APP_BUNDLE" "$APPDIR/.$APP_NAME.fleet-new"; then
+if ! mkdir "$APPDIR/.$APP_NAME.fleet-new" || ! cp -R "$APP_BUNDLE" "$APPDIR/.$APP_NAME.fleet-new/$APP_NAME"; then
   rm -rf "$APPDIR/.$APP_NAME.fleet-new"
   detach_dmg "$MOUNT_POINT"
   exit 1
@@ -247,13 +247,16 @@ if [ -d "$APPDIR/$APP_NAME" ] && ! mv "$APPDIR/$APP_NAME" "$TMPDIR/$APP_NAME.bkp
   detach_dmg "$MOUNT_POINT"
   exit 1
 fi
-if ! mv "$APPDIR/.$APP_NAME.fleet-new" "$APPDIR/$APP_NAME"; then
+if ! mv "$APPDIR/.$APP_NAME.fleet-new/$APP_NAME" "$APPDIR"; then
   rm -rf "$APPDIR/.$APP_NAME.fleet-new"
-  if [ -d "$TMPDIR/$APP_NAME.bkp" ]; then
+  if [ -e "$APPDIR/$APP_NAME" ]; then
+    echo "$APP_NAME was put back while it was being replaced, likely by its own updater. Leaving it in place."
+  elif [ -d "$TMPDIR/$APP_NAME.bkp" ]; then
     mv "$TMPDIR/$APP_NAME.bkp" "$APPDIR/$APP_NAME"
   fi
   detach_dmg "$MOUNT_POINT"
   exit 1
 fi
+rmdir "$APPDIR/.$APP_NAME.fleet-new"
 detach_dmg "$MOUNT_POINT"
 relaunch_application 'info.puredata.pd.pd-gui'

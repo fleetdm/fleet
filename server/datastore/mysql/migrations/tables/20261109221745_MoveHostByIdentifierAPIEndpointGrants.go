@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Move get host by identifier API endpoint grants to the get host endpoint", Up_20261109221745, Down_20261109221745)
+	MigrationClient.AddMigration("Move get host by identifier API endpoint grants to the get host endpoint", Up_20261109221745)
 }
 
 // Up_20261106154955 moves the API-only user grants of the removed GET /hosts/identifier/:identifier to GET /hosts/:id, which now takes
@@ -24,9 +24,5 @@ func Up_20261109221745(tx *sql.Tx) error {
 	if _, err := tx.Exec(`DELETE FROM user_api_endpoints WHERE path = ? AND method = 'GET'`, oldPath); err != nil {
 		return fmt.Errorf("removing the grants of %s: %w", oldPath, err)
 	}
-	return nil
-}
-
-func Down_20261109221745(tx *sql.Tx) error {
 	return nil
 }

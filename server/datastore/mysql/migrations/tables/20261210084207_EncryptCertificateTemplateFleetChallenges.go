@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Encrypt the challenges stored for host certificate templates", Up_20261210084207, Down_20261210084207)
+	MigrationClient.AddMigration("Encrypt the challenges stored for host certificate templates", Up_20261210084207)
 }
 
 const fleetChallengeBackfillBatchSize20261210084207 = 1000
@@ -83,8 +83,4 @@ func backfillFleetChallenges20261210084207(tx *sql.Tx, key string, increment inc
 			increment()
 		}
 	}
-}
-
-func Down_20261210084207(tx *sql.Tx) error {
-	return nil
 }
