@@ -117,7 +117,7 @@ func rejectAgentEnrollmentAsNewHostDB(ctx context.Context, tx sqlx.ExtContext, e
 		}
 	}
 	if e.sharedSecret() && e.RejectSharedSecretForWindowsMDMHosts {
-		if err := rejectSharedSecretForMDMLinkedWindowsUUID(ctx, tx, e.HardwareUUID); err != nil {
+		if err := rejectSharedSecretForMDMLinkedWindowsUUID(ctx, tx, e.HardwareUUID, e.Plane); err != nil {
 			return err
 		}
 	}

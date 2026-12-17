@@ -1,0 +1,19 @@
+- name: No duplicate app copies (Windows)
+  query: |-
+    SELECT 1 WHERE NOT EXISTS (
+      SELECT 1 FROM (
+        SELECT DISTINCT name, version, install_location, uninstall_string
+        FROM programs
+        WHERE name != ''
+          AND package_family_name = ''
+          AND uninstall_string NOT LIKE '%\Package Cache\%'
+      )
+      GROUP BY name
+      HAVING COUNT(*) > 1
+    );
+  critical: false
+  description: |-
+    Your computer has more than one copy of the same app, often one installed for everyone and another installed only for your account. Fleet can only update one copy, so the other copy stays out of date and the app's update policy keeps failing. Microsoft Store apps don't count.
+  resolution: |-
+    Open Settings > Apps > Installed apps and look for an app listed more than once. Uninstall the older copy. If both copies show the same version, or Windows asks for an administrator password, contact IT.
+  platform: windows

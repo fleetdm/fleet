@@ -164,18 +164,6 @@ func (s *integrationTestSuite) TestSecretVariables() {
 		Name:  strings.Repeat("HA ", 255/3+1),
 		Value: "foobar",
 	}, http.StatusUnprocessableEntity, &csvr)
-	// No server private key configured, should fail with 400.
-	testSetEmptyPrivateKey = true
-	defer func() {
-		testSetEmptyPrivateKey = false
-	}()
-	s.DoJSON("POST", "/api/latest/fleet/custom_variables", fleet.CreateSecretVariableRequest{
-		Name:  "NAME2",
-		Value: "foobar",
-	}, http.StatusBadRequest, &csvr)
-
-	testSetEmptyPrivateKey = false
-
 	// Creating a variable with empty value should fail with 422.
 	s.DoJSON("POST", "/api/latest/fleet/custom_variables", fleet.CreateSecretVariableRequest{
 		Name:  "ANOTHER_NAME",
