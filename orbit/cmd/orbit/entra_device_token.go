@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/entratoken"
 	"github.com/urfave/cli/v2"
@@ -21,7 +22,7 @@ var entraDeviceTokenCommand = &cli.Command{
 		&cli.StringFlag{Name: "redirect-uri", Value: entratoken.DefaultRedirectURI},
 	},
 	Action: func(c *cli.Context) error {
-		ctx, cancel := context.WithTimeout(c.Context, entratoken.TokenTimeout)
+		ctx, cancel := context.WithTimeout(c.Context, 30*time.Second)
 		defer cancel()
 		token, err := entratoken.GetIDToken(ctx, entratoken.Request{
 			TenantID:    c.String("tenant-id"),

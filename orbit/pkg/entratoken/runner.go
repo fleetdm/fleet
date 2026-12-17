@@ -13,7 +13,7 @@ import (
 const (
 	// refreshInterval re-reports the token so device ID and user changes reach Fleet.
 	refreshInterval = time.Hour
-	reportTimeout   = TokenTimeout + 30*time.Second
+	reportTimeout   = time.Minute
 )
 
 // ErrNoUserLoggedIn is returned when no user is logged in to request the token for.

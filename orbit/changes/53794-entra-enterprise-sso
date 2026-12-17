@@ -1,1 +1,1 @@
-- Added an optional Microsoft sign-in prompt to fleetd for Entra-registered Macs without Platform SSO.
+- Updated fleetd on macOS to retry silently when Microsoft Entra returns a token without a device ID.

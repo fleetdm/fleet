@@ -41,34 +41,6 @@
 				<string>https://login-us.microsoftonline.com</string>
 			</array>
 		</dict>
-		<dict>
-			<key>PayloadContent</key>
-			<dict>
-				<key>com.fleetdm.orbit</key>
-				<dict>
-					<key>Forced</key>
-					<array>
-						<dict>
-							<key>mcx_preference_settings</key>
-							<dict>
-								<key>EnableEntraInteractiveSignIn</key>
-								<true/>
-							</dict>
-						</dict>
-					</array>
-				</dict>
-			</dict>
-			<key>PayloadDisplayName</key>
-			<string>Allow Fleet to offer Microsoft sign-in</string>
-			<key>PayloadIdentifier</key>
-			<string>com.apple.ManagedClient.preferences.E3CD47A2-F3B3-435D-A849-048DBE88AB13</string>
-			<key>PayloadType</key>
-			<string>com.apple.ManagedClient.preferences</string>
-			<key>PayloadUUID</key>
-			<string>E3CD47A2-F3B3-435D-A849-048DBE88AB13</string>
-			<key>PayloadVersion</key>
-			<integer>1</integer>
-		</dict>
 	</array>
 	<key>PayloadDisplayName</key>
 	<string>Microsoft Entra Enterprise SSO</string>

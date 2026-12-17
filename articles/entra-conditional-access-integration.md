@@ -93,8 +93,6 @@ For a new profile, head to **Controls > OS settings > Configuration profiles > A
 
 Upload [entra-enterprise-sso.mobileconfig](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/entra-enterprise-sso.mobileconfig). This redirect profile lets fleetd use Company Portal's [Enterprise SSO extension](https://learn.microsoft.com/en-us/entra/identity-platform/apple-sso-plugin#device-identity-key-storage) without configuring Platform SSO. It doesn't register a new device with Entra or change the user's Mac login.
 
-The example also allows fleetd to offer Microsoft sign-in when silent sign-in needs user interaction or returns a token without a device ID. If you manage your own profile, set `browser_sso_interaction_enabled` to the integer `1` in the extension's `ExtensionData` and deploy the example's managed preferences payload separately. The payload sets `EnableEntraInteractiveSignIn` to `true` in the `com.fleetdm.orbit` domain. Omit that payload to keep fleetd silent.
-
 #### Platform SSO
 
 To configure [Platform SSO](https://learn.microsoft.com/en-us/intune/intune-service/configuration/platform-sso-macos#step-3---deploy-the-company-portal-app-for-macos), save the following as `company-portal-single-signon-extension.mobileconfig` and upload it.
@@ -205,7 +203,7 @@ To see the underlying error, check the Fleet server logs for `setup is not done`
 
 Fleet reports a Mac's compliance only after fleetd sends the Mac's Entra device ID. Check that:
 
-- The Mac has fleetd 1.64.0 or later for silent reporting. To offer sign-in, the Mac also needs a fleetd build that supports `EnableEntraInteractiveSignIn`.
+- The Mac has fleetd 1.64.0 or later.
 - The SSO profile from [step 4](https://fleetdm.com/guides/entra-conditional-access-integration#step-4-deploy-company-portal-and-an-sso-configuration-profile) allows `com.fleetdm.orbit` in `AppAllowList`.
 - The Mac is registered in the same Entra tenant configured in Fleet. A user sign-in alone doesn't establish device identity.
 - The end user has signed in to Platform SSO or [initialized Enterprise SSO](https://learn.microsoft.com/en-us/entra/identity-platform/apple-sso-plugin#allow-users-to-sign-in-from-applications-that-dont-use-msal-and-the-safari-browser) in their current Mac session.
@@ -219,9 +217,7 @@ If you want to unblock all end users, you can disable conditional access by head
 
 ### macOS
 
-**Enterprise SSO without Platform SSO** tries to verify the registered Mac silently. If fleetd asks you to sign in, select **Sign in** and use your Microsoft work account. Select **Not now** to dismiss the prompt. Fleet offers sign-in at most once per user on the Mac every 24 hours. Silent retries continue at intervals of up to 10 minutes.
-
-If you dismissed the prompt, you can also sign in to a Microsoft work app in Safari to [initialize the extension](https://learn.microsoft.com/en-us/entra/identity-platform/apple-sso-plugin#allow-users-to-sign-in-from-applications-that-dont-use-msal-and-the-safari-browser). Check that the device ID on the Entra sign-in matches the Mac before testing compliance.
+**Enterprise SSO without Platform SSO** uses the registered user's existing Microsoft SSO session. Fleetd never opens a sign-in window. If Microsoft requires interaction or the token has no device ID, fleetd retries silently at intervals of up to 10 minutes. A retry can succeed once the extension has a session that identifies the Mac. Check the device ID on the corresponding Entra sign-in before testing compliance.
 
 **Platform SSO** prompts users to register with Entra after the profile is deployed.
 
