@@ -1247,13 +1247,14 @@ func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserPerItemSoftwareURLs() {
 	s.Do("DELETE", newAppStore, nil, http.StatusNotFound, "fleet_id", "0")
 	requireRestrictionDenied(patchPackage(oldPackage, http.StatusForbidden))
 
-	// Grant only the old download entry, the old download URL should pass and the new one should be denied.
+	// Create an API-only user that has access to the old download endpoint but not the new one,
+	// the old URL should work and the new URL should return 403.
 	s.token = createAPIOnlyMaintainer("api-only-old-download-package",
 		map[string]any{"method": "GET", "path": "/api/v1/fleet/software/titles/:id/package"})
 	s.Do("GET", oldPackage, nil, http.StatusNotFound, "fleet_id", "0", "alt", "media")
 	requireRestrictionDenied(s.Do("GET", newPackage, nil, http.StatusForbidden, "fleet_id", "0", "alt", "media"))
 
-	// Grant the new download entry, the new download URL should pass.
+	// Create an API-only user that has access to the new download endpoint, the new URL should work.
 	s.token = createAPIOnlyMaintainer("api-only-new-download-package",
 		map[string]any{"method": "GET", "path": "/api/v1/fleet/software/titles/:software_title_id/packages/:package_id"})
 	s.Do("GET", newPackage, nil, http.StatusNotFound, "fleet_id", "0", "alt", "media")

@@ -724,9 +724,6 @@ type getSoftwareInstallerRequest struct {
 	InstallerID *uint `query:"installer_id,optional"`
 	// PackageID is the new name for InstallerID. One of them (not both) may be set.
 	PackageID *uint `query:"package_id,optional"`
-	// PathPackageID is the package id from the per-package URL and overrides the query selectors. nil on the
-	// deprecated route.
-	PathPackageID *uint `url:"package_id,optional"`
 }
 
 // resolvePackageID picks between the installer_id and package_id aliases. Both
@@ -755,19 +752,14 @@ type downloadSoftwareInstallerRequest struct {
 func getSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwareInstallerRequest)
 
-	installerID := req.PathPackageID
-	if installerID == nil {
-		logDeprecatedSoftwarePath(ctx, "GET /software/titles/:id/package",
-			"GET /software/titles/:software_title_id/packages/:package_id")
-		var err error
-		installerID, err = req.resolvePackageID(ctx)
-		if err != nil {
-			// skipauth: request-shape conflict is a 400 before an authz check is applicable.
-			if az, ok := authzctx.FromContext(ctx); ok {
-				az.SetChecked()
-			}
-			return orbitDownloadSoftwareInstallerResponse{Err: err}, nil
+	logDeprecatedSoftwarePath(ctx, "GET /software/titles/:id/package", "GET /software/titles/:software_title_id/packages/:package_id")
+	installerID, err := req.resolvePackageID(ctx)
+	if err != nil {
+		// skipauth: request-shape conflict is a 400 before an authz check is applicable.
+		if az, ok := authzctx.FromContext(ctx); ok {
+			az.SetChecked()
 		}
+		return orbitDownloadSoftwareInstallerResponse{Err: err}, nil
 	}
 	payload, err := svc.DownloadSoftwareInstaller(ctx, false, req.Alt, req.TitleID, req.TeamID, installerID)
 	if err != nil {
@@ -780,21 +772,43 @@ func getSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc 
 func getSoftwareInstallerTokenEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwareInstallerRequest)
 
-	installerID := req.PathPackageID
-	if installerID == nil {
-		logDeprecatedSoftwarePath(ctx, "POST /software/titles/:software_title_id/package/token",
-			"POST /software/titles/:software_title_id/packages/:package_id/token")
-		var err error
-		installerID, err = req.resolvePackageID(ctx)
-		if err != nil {
-			// skipauth: request-shape conflict is a 400 before an authz check is applicable.
-			if az, ok := authzctx.FromContext(ctx); ok {
-				az.SetChecked()
-			}
-			return getSoftwareInstallerTokenResponse{Err: err}, nil
+	logDeprecatedSoftwarePath(ctx, "POST /software/titles/:software_title_id/package/token", "POST /software/titles/:software_title_id/packages/:package_id/token")
+	installerID, err := req.resolvePackageID(ctx)
+	if err != nil {
+		// skipauth: request-shape conflict is a 400 before an authz check is applicable.
+		if az, ok := authzctx.FromContext(ctx); ok {
+			az.SetChecked()
 		}
+		return getSoftwareInstallerTokenResponse{Err: err}, nil
 	}
 	token, err := svc.GenerateSoftwareInstallerToken(ctx, req.Alt, req.TitleID, req.TeamID, installerID)
+	if err != nil {
+		return getSoftwareInstallerTokenResponse{Err: err}, nil
+	}
+	return getSoftwareInstallerTokenResponse{Token: token}, nil
+}
+
+// getSoftwarePackageRequest has no installer_id or package_id query fields, so the per-package URLs
+// ignore them, including malformed values.
+type getSoftwarePackageRequest struct {
+	Alt       string `query:"alt,optional"`
+	TeamID    *uint  `query:"fleet_id"`
+	TitleID   uint   `url:"title_id"`
+	PackageID uint   `url:"package_id"`
+}
+
+func getSoftwarePackageEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+	req := request.(*getSoftwarePackageRequest)
+	payload, err := svc.DownloadSoftwareInstaller(ctx, false, req.Alt, req.TitleID, req.TeamID, &req.PackageID)
+	if err != nil {
+		return orbitDownloadSoftwareInstallerResponse{Err: err}, nil
+	}
+	return orbitDownloadSoftwareInstallerResponse{payload: payload}, nil
+}
+
+func getSoftwarePackageTokenEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+	req := request.(*getSoftwarePackageRequest)
+	token, err := svc.GenerateSoftwareInstallerToken(ctx, req.Alt, req.TitleID, req.TeamID, &req.PackageID)
 	if err != nil {
 		return getSoftwareInstallerTokenResponse{Err: err}, nil
 	}

@@ -1568,7 +1568,7 @@ func (svc *Service) GenerateSoftwareInstallerToken(ctx context.Context, alt stri
 	// Nil installerID means "no per-package pin" — the token consumer falls
 	// back to the first-added package. Preserves single-package back-compat.
 	if installerID != nil {
-		_, err := svc.getTitlePackageByID(ctx, teamID, titleID, *installerID)
+		_, err := svc.getSoftwareInstallerOrInHouseApp(ctx, teamID, titleID, *installerID)
 		if err != nil {
 			return "", err
 		}
@@ -1651,7 +1651,7 @@ func (svc *Service) DownloadSoftwareInstaller(ctx context.Context, skipAuthz boo
 				return nil, err
 			}
 		}
-		meta, err = svc.getTitlePackageByID(ctx, teamID, titleID, *installerID)
+		meta, err = svc.getSoftwareInstallerOrInHouseApp(ctx, teamID, titleID, *installerID)
 		if err != nil {
 			return nil, err
 		}
@@ -1665,16 +1665,16 @@ func (svc *Service) DownloadSoftwareInstaller(ctx context.Context, skipAuthz boo
 	return svc.getSoftwareInstallerBinary(ctx, meta.StorageID, meta.Name)
 }
 
-// getTitlePackageByID returns the software installer or in-house app with this id on the title and team,
-// or a not found error.
-func (svc *Service) getTitlePackageByID(ctx context.Context, teamID *uint, titleID uint, installerID uint) (*fleet.SoftwareInstaller, error) {
-	// withScriptContents=false: callers only use StorageID and Name, so skip the script_contents join.
-	installer, err := svc.ds.GetSoftwareInstallerMetadataByTeamTitleAndInstallerID(ctx, teamID, titleID, installerID, false)
-	if err == nil {
-		return installer, nil
+func (svc *Service) getSoftwareInstallerOrInHouseApp(ctx context.Context, teamID *uint, titleID uint, installerID uint) (*fleet.SoftwareInstaller, error) {
+	// Only active packages count, so an inactive Fleet-maintained app version returns not found.
+	packages, err := svc.ds.GetSoftwarePackagesByTeamAndTitleID(ctx, teamID, titleID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "getting title packages")
 	}
-	if !fleet.IsNotFound(err) {
-		return nil, ctxerr.Wrap(ctx, err, "getting pinned software installer metadata")
+	for _, softwarePackage := range packages {
+		if softwarePackage.InstallerID == installerID {
+			return softwarePackage, nil
+		}
 	}
 
 	inHouseApp, err := svc.ds.GetInHouseAppMetadataByTeamAndTitleID(ctx, teamID, titleID)
