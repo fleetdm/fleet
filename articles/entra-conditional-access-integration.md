@@ -179,7 +179,20 @@ The `AppAllowList` entry lets fleetd ask Entra for a token that proves the host'
 
 > `UserSecureEnclaveKey` will be mandatory starting in Q3 2025. See [Microsoft's documentation](https://learn.microsoft.com/en-us/entra/identity-platform/apple-sso-plugin#upcoming-changes-to-device-identity-key-storage)
 
-## Step 5: Set up iOS and iPadOS hosts
+## Step 5: Add Fleet policies
+
+> For iOS and iPadOS, you can skip this step. Fleet uses built-in checks instead ([step 6](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts)).
+
+Next, add policies in Fleet that will determine whether a device is marked as "compliant" or "not compliant" in Entra.
+
+Head to **Policies** and select the fleet that you want to enable conditional access for.
+
+1. Click **Manage automations**, turn on **Conditional access**, and click **Save**.
+2. For each policy you want to enforce conditional access with, click its **Automation** column, select **Conditional access** from the **Automation** dropdown, and click **Save**.
+
+To enforce conditional access only on Windows hosts, select only Windows policies. To enforce it only on macOS hosts, select only macOS policies.
+
+## Step 6: Set up iOS and iPadOS hosts
 
 > For macOS and Windows, you can skip this step.
 
@@ -212,18 +225,7 @@ To see why a host isn't compliant, head to **Hosts**, select the host, and check
 - **Lost Mode off:** In **Vitals**, select **View all** and find **Lost mode**. Fleet turns on Lost Mode when you lock an iOS or iPadOS host. To turn it off, select **Actions > Unlock**. Learn more about [locking hosts](https://fleetdm.com/guides/lock-wipe-hosts).
 - **Minimum OS version:** In **Vitals**, **Operating system** shows the host's version. Compare it to the fleet's minimum version in **Controls > OS updates**. Ask the end user to head to **Settings > General > Software Update** on the device and install the update. Fleet also prompts the end user to update when the deadline in **Controls > OS updates** is near. Learn more about [OS updates](https://fleetdm.com/guides/enforce-os-updates).
 
-To create custom checks for macOS and Windows hosts, use [Fleet policies](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-add-fleet-policies).
-
-## Step 6: Add Fleet policies
-
-Next, add policies in Fleet that will determine whether a device is marked as "compliant" or "not compliant" in Entra.
-
-Head to **Policies** and select the fleet that you want to enable conditional access for.
-
-1. Click **Manage automations**, turn on **Conditional access**, and click **Save**.
-2. For each policy you want to enforce conditional access with, click its **Automation** column, select **Conditional access** from the **Automation** dropdown, and click **Save**.
-
-To enforce conditional access only on Windows hosts, select only Windows policies. To enforce it only on macOS hosts, select only macOS policies.
+To create custom checks for macOS and Windows hosts, use [Fleet policies](https://fleetdm.com/guides/entra-conditional-access-integration#step-5-add-fleet-policies).
 
 ## Step 7: Add Entra policies
 
@@ -258,7 +260,7 @@ Fleet reports an iPhone or iPad's compliance only after the end user signs in to
 
 - **Enable for iOS/iPadOS** is checked in **Settings > Integrations > Conditional access > Microsoft Entra > Settings**.
 - Fleet is a compliance partner for **iOS/iPadOS** in Intune ([step 2](https://fleetdm.com/guides/entra-conditional-access-integration#step-2-configure-fleet-in-intune)).
-- Microsoft Authenticator is installed and the Enterprise SSO plug-in profile is on the host ([step 5](https://fleetdm.com/guides/entra-conditional-access-integration#step-5-set-up-ios-and-ipados-hosts)).
+- Microsoft Authenticator is installed and the Enterprise SSO plug-in profile is on the host ([step 6](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts)).
 
 ## Disable
 
@@ -288,6 +290,14 @@ https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-you
 ### iOS and iPadOS
 
 The end user opens the **Self-service** web clip and signs in to Microsoft once. Microsoft Authenticator registers the device with Entra. After that, Fleet updates Entra on its own.
+
+If the iPhone or iPad isn't compliant, the **Self-service** web clip shows a red banner that tells the end user what to do:
+
+- **Not checked in within 24 hours:** Connect to Wi-Fi or cellular data and keep the device unlocked for a few minutes.
+- **Lost Mode on:** Contact your IT department. An admin turns off Lost Mode with **Actions > Unlock** on the host's **Host details** page.
+- **OS version below the minimum:** Head to **Settings > General > Software Update** and install the latest update.
+
+After the end user fixes the issue, Fleet updates Entra and the end user can sign in again.
 
 ### Access blocked experience
 
