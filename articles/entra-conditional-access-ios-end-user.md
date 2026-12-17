@@ -1,6 +1,6 @@
 # Get access to work apps on your iPhone or iPad
 
-> This guide is for end users. Your IT department uses Fleet to check that your iPhone or iPad meets your organization's requirements before it can access work apps.
+This guide is for end users. Your IT department uses Fleet to check that your iPhone or iPad meets your organization's requirements before it can access work apps.
 
 ## Sign in once
 
