@@ -4,7 +4,7 @@ module.exports = {
   friendlyName: 'Manage Fleet Premium trial instances',
 
 
-  description: 'Provisions and sets up a configurable number of Fleet Premium instances in Render to be used by eligable users signing up for a fleetdm.com account, and suspends them until they are assigned.',
+  description: 'Provisions and sets up a configurable number of Fleet Premium instances in Render to be used by eligable users signing up for a fleetdm.com account.',
 
 
   fn: async function () {
@@ -41,9 +41,7 @@ module.exports = {
     let numberOfPovRecordsReadyForAssignment = await RenderProofOfValue.count({status: 'ready for assignment', user: undefined});
     // Find any RenderProofOfValue records that have been created, but don't have any render services created for them.
     let numberOfPovRecordsWithNoRenderServices = await RenderProofOfValue.count({status: 'record created', user: undefined});
-    // Suspended instances are the ones that can be assigned to users, so they count toward the pool.
-    let numberOfSuspendedPovRecords = await RenderProofOfValue.count({status: 'suspended', user: undefined});
-    let numberOfRenderPovToCreate = RENDER_POV_POOL_SIZE - numberOfPovRecordsReadyForAssignment - numberOfSuspendedPovRecords - numberOfPovRecordsWithNoRenderServices;
+    let numberOfRenderPovToCreate = RENDER_POV_POOL_SIZE - numberOfPovRecordsReadyForAssignment - numberOfPovRecordsWithNoRenderServices;
 
     //
     //   ██████╗██████╗ ███████╗ █████╗ ████████╗███████╗
@@ -67,8 +65,8 @@ module.exports = {
     //  ██║  ██║███████╗╚██████╗╚██████╔╝██║  ██║██████╔╝███████║
     //  ╚═╝  ╚═╝╚══════╝ ╚═════╝ ╚═════╝ ╚═╝  ╚═╝╚═════╝ ╚══════╝
     //
-    sails.log(`${numberOfSuspendedPovRecords} suspended and ready for assignment, ${numberOfPovRecordsReadyForAssignment} waiting to be suspended`);
-    if((numberOfPovRecordsReadyForAssignment + numberOfSuspendedPovRecords) < RENDER_POV_POOL_SIZE) {
+    sails.log(`${numberOfPovRecordsReadyForAssignment} ready for assignment`);
+    if(numberOfPovRecordsReadyForAssignment < RENDER_POV_POOL_SIZE) {
       sails.log(`Provisioning ${numberOfRenderPovToCreate} Render instance(s)`);
       // Create an array with empty objects for each Render POV we need to create.
       // Note: We're using this approach so we can simultaneously generate the slugs for each new record that we need to create.
@@ -485,6 +483,33 @@ module.exports = {
         });
 
         //
+        //  ╔═╗╔╗╔╔═╗╔╗ ╦  ╔═╗  ╔╦╗╔═╗╦╔╗╔╔╦╗╔═╗╔╗╔╔═╗╔╗╔╔═╗╔═╗  ╔╦╗╔═╗╔╦╗╔═╗
+        //  ║╣ ║║║╠═╣╠╩╗║  ║╣   ║║║╠═╣║║║║ ║ ║╣ ║║║╠═╣║║║║  ║╣   ║║║║ ║ ║║║╣
+        //  ╚═╝╝╚╝╩ ╩╚═╝╩═╝╚═╝  ╩ ╩╩ ╩╩╝╚╝ ╩ ╚═╝╝╚╝╩ ╩╝╚╝╚═╝╚═╝  ╩ ╩╚═╝═╩╝╚═╝
+        // Put the Fleet service in maintenance mode so Render blocks all public requests to it (including requests to Fleet's unauthenticated setup endpoint) until it is assigned to a user.
+        // Maintenance mode is disabled when this instance is assigned (see api/controllers/entrance/signup.js).
+        await sails.helpers.http.patch.with({
+          url: `https://api.render.com/v1/services/${renderFleetServiceId}`,
+          data: {
+            serviceDetails: {
+              maintenanceMode: {
+                enabled: true,
+                uri: '',
+              }
+            }
+          },
+          headers: {
+            authorization: `Bearer ${sails.config.custom.renderApiToken}`
+          },
+        }).timeout(10000).tolerate((err)=>{
+          errorReportById[instanceIdAsString] = new Error(`Could not enable maintenance mode on the Fleet service created for a new Render POV. Error from Render API: ${util.inspect(err)}`);
+        });
+
+        if(errorReportById[instanceIdAsString]){
+          return;
+        }
+
+        //
         //  ╔═╗╔╦╗╔╦╗  ╔═╗╦ ╦╔═╗╔╦╗╔═╗╔╦╗  ╔╦╗╔═╗╔╦╗╔═╗╦╔╗╔
         //  ╠═╣ ║║ ║║  ║  ║ ║╚═╗ ║ ║ ║║║║   ║║║ ║║║║╠═╣║║║║
         //  ╩ ╩═╩╝═╩╝  ╚═╝╚═╝╚═╝ ╩ ╚═╝╩ ╩  ═╩╝╚═╝╩ ╩╩ ╩╩╝╚╝
@@ -537,63 +562,6 @@ module.exports = {
       });// End of simultaneouslyForEach(renderInstancesToCreate)
 
     }//ﬁ
-
-
-    //
-    //  ╔═╗╦ ╦╔═╗╔═╗╔═╗╔╗╔╔╦╗  ╦ ╦╔╗╔╔═╗╔═╗╔═╗╦╔═╗╔╗╔╔═╗╔╦╗  ╦╔╗╔╔═╗╔╦╗╔═╗╔╗╔╔═╗╔═╗╔═╗
-    //  ╚═╗║ ║╚═╗╠═╝║╣ ║║║ ║║  ║ ║║║║╠═╣╚═╗╚═╗║║ ╦║║║║╣  ║║  ║║║║╚═╗ ║ ╠═╣║║║║  ║╣ ╚═╗
-    //  ╚═╝╚═╝╚═╝╩  ╚═╝╝╚╝═╩╝  ╚═╝╝╚╝╩ ╩╚═╝╚═╝╩╚═╝╝╚╝╚═╝═╩╝  ╩╝╚╝╚═╝ ╩ ╩ ╩╝╚╝╚═╝╚═╝╚═╝
-    //
-    // Suspend the Fleet service of any unassigned instances that have finished deploying. It is resumed when the instance is assigned to a user (see api/controllers/entrance/signup.js).
-    // Signup only assigns instances with a 'suspended' status, so it can never assign (and resume) an instance while this loop is suspending it.
-    // Note: Instances provisioned during this run will not be live yet, so they will be suspended on a later run.
-    let unassignedInstances = await RenderProofOfValue.find({status: 'ready for assignment', user: null});
-    for(let unassignedInstance of unassignedInstances) {
-      let fleetService = await sails.helpers.http.get.with({
-        url: `https://api.render.com/v1/services/${unassignedInstance.renderFleetServiceId}`,
-        headers: {
-          authorization: `Bearer ${sails.config.custom.renderApiToken}`
-        },
-      }).timeout(10000).tolerate((err)=>{
-        sails.log.warn(`When checking whether the Fleet service (id: ${unassignedInstance.renderFleetServiceId}) of an unassigned Render POV is suspended, the Render API returned an error. Error from Render API: ${util.inspect(err)}`);
-      });
-      if(!fleetService) {
-        continue;
-      }
-      if(fleetService.suspended === 'suspended') {
-        // This happens if a previous run suspended the service but stopped before updating this record.
-        await RenderProofOfValue.updateOne({id: unassignedInstance.id}).set({status: 'suspended'});
-        continue;
-      }
-
-      // Only suspend this instance if the Fleet service's first deploy (which runs the database migrations) is live.
-      let latestFleetDeploys = await sails.helpers.http.get.with({
-        url: `https://api.render.com/v1/services/${unassignedInstance.renderFleetServiceId}/deploys?limit=1`,
-        headers: {
-          authorization: `Bearer ${sails.config.custom.renderApiToken}`
-        },
-      }).timeout(10000).tolerate((err)=>{
-        sails.log.warn(`When checking the latest deploy of the Fleet service (id: ${unassignedInstance.renderFleetServiceId}) of an unassigned Render POV, the Render API returned an error. Error from Render API: ${util.inspect(err)}`);
-      });
-      if(!latestFleetDeploys || !latestFleetDeploys[0] || latestFleetDeploys[0].deploy.status !== 'live') {
-        continue;
-      }
-
-      let suspendFailed = false;
-      await sails.helpers.http.post.with({
-        url: `https://api.render.com/v1/services/${unassignedInstance.renderFleetServiceId}/suspend`,
-        headers: {
-          authorization: `Bearer ${sails.config.custom.renderApiToken}`
-        },
-      }).timeout(10000).tolerate((err)=>{
-        suspendFailed = true;
-        sails.log.warn(`When suspending the Fleet service (id: ${unassignedInstance.renderFleetServiceId}) of an unassigned Render POV, the Render API returned an error. Error from Render API: ${util.inspect(err)}`);
-      });
-      if(!suspendFailed) {
-        await RenderProofOfValue.updateOne({id: unassignedInstance.id}).set({status: 'suspended'});
-        sails.log(`(id: ${unassignedInstance.id}) Suspended the Fleet service for ${unassignedInstance.slug}.`);
-      }
-    }//∞
 
 
     //
