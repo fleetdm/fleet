@@ -19,7 +19,6 @@ module.exports = {
         'record created',
         'provisioning',
         'ready for assignment',
-        'suspended',
         'in use',
         'expired',
       ],
