@@ -965,7 +965,6 @@ func TestSoftwareItemEndpointsSelectorAndDeprecationLog(t *testing.T) {
 		oldPatchAppStore = "PATCH /software/titles/:title_id/app_store_app"
 		newPatchAppStore = "PATCH /software/titles/:software_title_id/app_store_apps/:version_id"
 		oldDelete        = "DELETE /software/titles/:software_title_id/available_for_install"
-		newDeletePackage = "DELETE /software/titles/:software_title_id/packages/:package_id"
 		newDeleteVersion = "DELETE /software/titles/:software_title_id/app_store_apps/:version_id"
 	)
 
@@ -1029,11 +1028,16 @@ func TestSoftwareItemEndpointsSelectorAndDeprecationLog(t *testing.T) {
 			wantExtras:    warning(oldDelete, newDeleteVersion),
 		},
 		{
-			name: "deprecated DELETE without a selector deletes all and names the package URL",
+			name: "deprecated DELETE without a selector deletes all and names the package and App Store URLs",
 			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
 				return deleteSoftwareInstallerEndpoint(ctx, &deleteSoftwareInstallerRequest{}, svc)
 			},
-			wantExtras: warning(oldDelete, newDeletePackage),
+			wantExtras: []any{
+				"deprecated_path", oldDelete,
+				"deprecation_warning", `The "DELETE /software/titles/:software_title_id/available_for_install" endpoint is deprecated. ` +
+					`Use "DELETE /software/titles/:software_title_id/packages/:package_id" for Fleet-maintained apps, custom packages, and in-house apps, ` +
+					`or "DELETE /software/titles/:software_title_id/app_store_apps/:version_id" for App Store apps.`,
+			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

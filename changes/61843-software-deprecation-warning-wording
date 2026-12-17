@@ -1,1 +1,0 @@
-- The deprecation warning logged by the deprecated software title URLs (`PATCH .../titles/:id/package`, `PATCH .../titles/:title_id/app_store_app`, and `DELETE .../titles/:software_title_id/available_for_install`) now uses the specified wording.
