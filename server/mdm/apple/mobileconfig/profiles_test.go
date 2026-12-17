@@ -63,7 +63,7 @@ func TestEntraEnterpriseSSOProfile(t *testing.T) {
 	}
 	_, err = plist.Unmarshal(data, &config)
 	require.NoError(t, err)
-	require.Len(t, config.PayloadContent, 1)
+	require.Len(t, config.PayloadContent, 2)
 	payload := config.PayloadContent[0]
 	require.Equal(t, "com.apple.extensiblesso", payload["PayloadType"])
 	require.Equal(t, "com.microsoft.CompanyPortalMac.ssoextension", payload["ExtensionIdentifier"])
@@ -78,4 +78,14 @@ func TestEntraEnterpriseSSOProfile(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "com.fleetdm.orbit", extension["AppAllowList"])
 	require.EqualValues(t, 1, extension["browser_sso_interaction_enabled"])
+
+	prefs := config.PayloadContent[1]
+	require.Equal(t, "com.apple.ManagedClient.preferences", prefs["PayloadType"])
+	require.Equal(t, map[string]any{
+		"com.fleetdm.orbit": map[string]any{
+			"Forced": []any{map[string]any{
+				"mcx_preference_settings": map[string]any{"EnableEntraInteractiveSignIn": true},
+			}},
+		},
+	}, prefs["PayloadContent"])
 }

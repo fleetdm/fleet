@@ -24,7 +24,7 @@ import (
 )
 
 // DefaultRedirectURI must be registered on the Entra app under the "iOS / macOS" platform; Entra
-// accepts it from Windows too. Nothing opens it: the authorization code is read from the response.
+// accepts it from Windows too. The macOS authentication session also checks this exact callback.
 const DefaultRedirectURI = "msauth.com.fleetdm.orbit://auth"
 
 const (
@@ -45,7 +45,10 @@ type Request struct {
 
 var nonceRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,256}$`)
 
-var errNonceForAnotherHost = errors.New("nonce was not generated for this host")
+var (
+	errNonceForAnotherHost = errors.New("nonce was not generated for this host")
+	errInteractionRequired = errors.New("Entra requires user interaction")
+)
 
 // nonceIsForHost reports whether Fleet generated the nonce for the host with the given hardware
 // UUID; Fleet prefixes each host's nonce with its UUID.
@@ -79,26 +82,36 @@ func GetIDToken(ctx context.Context, r Request) (string, error) {
 	if err := checkNonceHost(r.Nonce); err != nil {
 		return "", err
 	}
-	return getIDToken(ctx, r, authorize)
+	return getPlatformIDToken(ctx, r)
 }
 
-// getIDToken gets an authorization code with authorizeFn and redeems it for the ID token.
-func getIDToken(ctx context.Context, r Request, authorizeFn func(context.Context, string) (*authorizeResponse, error)) (string, error) {
+func (r Request) authorizeParams() url.Values {
 	q := url.Values{}
 	q.Set("client_id", r.ClientID)
 	q.Set("response_type", "code")
 	q.Set("redirect_uri", r.RedirectURI)
 	q.Set("scope", scope)
 	q.Set("claims", claims)
-	q.Set("prompt", "none")
 	q.Set("response_mode", "query")
 	q.Set("nonce", r.Nonce)
-	authorizeURL := fmt.Sprintf("%s/%s/oauth2/v2.0/authorize?%s", authority, r.TenantID, q.Encode())
+	return q
+}
+
+func (r Request) authorizeURL(params url.Values) string {
+	return fmt.Sprintf("%s/%s/oauth2/v2.0/authorize?%s", authority, r.TenantID, params.Encode())
+}
+
+type authorizeFunc func(context.Context, string) (*authorizeResponse, error)
+
+// getIDToken first tries a silent request in the logged-in user's session.
+func getIDToken(ctx context.Context, r Request, authorizeFn authorizeFunc) (string, error) {
+	q := r.authorizeParams()
+	q.Set("prompt", "none")
 
 	// Leave time for redeeming the code if the authorize request is slow.
 	authorizeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	resp, err := authorizeFn(authorizeCtx, authorizeURL)
+	resp, err := authorizeFn(authorizeCtx, r.authorizeURL(q))
 	if err != nil {
 		return "", err
 	}
@@ -106,7 +119,7 @@ func getIDToken(ctx context.Context, r Request, authorizeFn func(context.Context
 	if err != nil {
 		return "", err
 	}
-	return redeemCode(ctx, r, code)
+	return redeemCode(ctx, r, code, "")
 }
 
 type authorizeResponse struct {
@@ -133,7 +146,7 @@ func extractCode(resp *authorizeResponse, redirectURI string) (string, error) {
 			return code, nil
 		}
 		if e := q.Get("error"); e != "" {
-			return "", fmt.Errorf("authorize: %s: %s", e, q.Get("error_description"))
+			return "", entraError("authorize", e, q.Get("error_description"))
 		}
 		return "", errors.New("authorize: redirect without code")
 	}
@@ -144,16 +157,37 @@ func extractCode(resp *authorizeResponse, redirectURI string) (string, error) {
 		}
 	}
 	if m := aadErrorRe.FindString(body); m != "" {
+		if m == "AADSTS50058" { // No signed-in user for prompt=none.
+			return "", fmt.Errorf("authorize: %s: %w", m, errInteractionRequired)
+		}
 		return "", fmt.Errorf("authorize: %s", m)
 	}
 	return "", errors.New("authorize: no code in response")
 }
 
-func redeemCode(ctx context.Context, r Request, code string) (string, error) {
+// Only explicit interaction challenges can initiate a browser session. Keep
+// the diagnostic code without logging personal data from error_description.
+func entraError(step, code, description string) error {
+	msg := step + ": " + code
+	if detail := aadErrorRe.FindString(description); detail != "" {
+		msg += ": " + detail
+	}
+	switch code {
+	case "login_required", "interaction_required", "account_selection_required":
+		return fmt.Errorf("%s: %w", msg, errInteractionRequired)
+	default:
+		return errors.New(msg)
+	}
+}
+
+func redeemCode(ctx context.Context, r Request, code, verifier string) (string, error) {
 	form := url.Values{}
 	form.Set("client_id", r.ClientID)
 	form.Set("grant_type", "authorization_code")
 	form.Set("code", code)
+	if verifier != "" {
+		form.Set("code_verifier", verifier)
+	}
 	form.Set("redirect_uri", r.RedirectURI)
 	form.Set("scope", scope)
 	form.Set("claims", claims)
@@ -184,7 +218,7 @@ func redeemCode(ctx context.Context, r Request, code string) (string, error) {
 		return "", fmt.Errorf("decode token response (status %d): %w", resp.StatusCode, err)
 	}
 	if tok.Error != "" {
-		return "", fmt.Errorf("token: %s: %s", tok.Error, tok.ErrorDescription)
+		return "", entraError("token", tok.Error, tok.ErrorDescription)
 	}
 	if tok.IDToken == "" {
 		return "", errors.New("token response without id_token")
