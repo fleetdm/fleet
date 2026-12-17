@@ -2121,7 +2121,7 @@ func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.Or
 	if runtime.GOOS != "windows" {
 		return
 	}
-	setupPageURL := zeroTouchSetupPageURL(trw, deviceClient.CheckToken, deviceClient.BrowserDeviceURL)
+	setupPageURL := zeroTouchSetupPageURL(trw, deviceClient.CheckToken, deviceClient.BrowserDeviceURL, 10*time.Second)
 	if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
 		func(r *zerotouch.Runner) {
 			runner.Store(r)
@@ -2143,37 +2143,63 @@ type deviceTokenRotator interface {
 // zeroTouchSetupPageURL returns the function that builds the zero-touch setup page's URL from the device token. Fleet may
 // not know that token yet: fleetd registers it at startup only when Fleet answers, so a device that joined Wi-Fi during
 // Windows setup gets it registered by the periodic check minutes later, and the page would say its URL is invalid until
-// then. So the token is checked until Fleet answers, and a new one is registered if Fleet rejects it. The zero-touch
-// runner calls it from its one loop.
+// then. So the token is checked until Fleet answers, and a new one is registered if Fleet rejects it. The check runs on
+// its own, and the caller waits for it at most wait, so a Fleet that doesn't answer doesn't hold up the zero-touch runner,
+// which calls this from its one loop.
 func zeroTouchSetupPageURL(
-	trw deviceTokenRotator, checkToken func(string) error, browserURL func(string) string,
+	trw deviceTokenRotator, checkToken func(string) error, browserURL func(string) string, wait time.Duration,
 ) func() (string, error) {
-	var checked atomic.Bool
+	var checked bool
+	// running receives whether Fleet knows the token on disk, once the check that's running ends.
+	var running chan bool
 	return func() (string, error) {
+		if !checked {
+			if running == nil {
+				token, err := trw.Read()
+				if err != nil {
+					return "", fmt.Errorf("read device token: %w", err)
+				}
+				running = make(chan bool, 1)
+				go func(done chan<- bool) { done <- registerDeviceToken(trw, checkToken, token) }(running)
+				select {
+				case checked = <-running:
+					running = nil
+				case <-time.After(wait):
+				}
+			} else {
+				select {
+				case checked = <-running:
+					running = nil
+				default:
+				}
+			}
+		}
 		token, err := trw.Read()
 		if err != nil {
 			return "", fmt.Errorf("read device token: %w", err)
 		}
-		if !checked.Load() {
-			// The check's error text holds the token, so it isn't logged.
-			switch err := checkToken(token); {
-			case err == nil:
-				checked.Store(true)
-			case errors.Is(err, fleetclient.ErrUnauthenticated):
-				log.Info().Msg("windows zero-touch: Fleet doesn't know the device token, registering a new one")
-				if err := trw.Rotate(); err != nil {
-					return "", fmt.Errorf("register device token: %w", err)
-				}
-				if token, err = trw.Read(); err != nil {
-					return "", fmt.Errorf("read device token: %w", err)
-				}
-				checked.Store(true)
-			default:
-				log.Debug().Msg("windows zero-touch: couldn't check the device token, checking again on the next update")
-			}
-		}
 		// sign_in_screen hides the page's links, which do nothing in the sign-in screen's view.
 		return browserURL(token) + "?setup_only=1&sign_in_screen=1", nil
+	}
+}
+
+// registerDeviceToken checks token with Fleet and registers a new one if Fleet rejects it. It reports whether Fleet knows
+// the token on disk now.
+func registerDeviceToken(trw deviceTokenRotator, checkToken func(string) error, token string) bool {
+	// The check's error text holds the token, so it isn't logged.
+	switch err := checkToken(token); {
+	case err == nil:
+		return true
+	case errors.Is(err, fleetclient.ErrUnauthenticated):
+		log.Info().Msg("windows zero-touch: Fleet doesn't know the device token, registering a new one")
+		if err := trw.Rotate(); err != nil {
+			log.Info().Err(err).Msg("windows zero-touch: register the device token, trying again on the next update")
+			return false
+		}
+		return true
+	default:
+		log.Debug().Msg("windows zero-touch: couldn't check the device token, checking again on the next update")
+		return false
 	}
 }
 

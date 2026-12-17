@@ -6,7 +6,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	fleetclient "github.com/fleetdm/fleet/v4/client"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
@@ -525,15 +528,22 @@ func TestProcessSetupExperience(t *testing.T) {
 }
 
 type fakeDeviceToken struct {
+	mu        sync.Mutex
 	token     string
 	readErr   error
 	rotateErr error
 	rotations int
 }
 
-func (f *fakeDeviceToken) Read() (string, error) { return f.token, f.readErr }
+func (f *fakeDeviceToken) Read() (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.token, f.readErr
+}
 
 func (f *fakeDeviceToken) Rotate() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.rotateErr != nil {
 		return f.rotateErr
 	}
@@ -542,15 +552,37 @@ func (f *fakeDeviceToken) Rotate() error {
 	return nil
 }
 
+func (f *fakeDeviceToken) setRotateErr(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rotateErr = err
+}
+
+func (f *fakeDeviceToken) rotationCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.rotations
+}
+
 func TestZeroTouchSetupPageURL(t *testing.T) {
 	browserURL := func(token string) string { return "https://fleet.example.com/device/" + token }
-	const pageQuery = "?setup_only=1&sign_in_screen=1"
+	pageURLFor := func(token string) string { return browserURL(token) + "?setup_only=1&sign_in_screen=1" }
+	// checkToken answers like Fleet: known for a registered token, checkErr for the one fleetd sent at first.
+	checkToken := func(checks *atomic.Int32, checkErr error) func(string) error {
+		return func(token string) error {
+			checks.Add(1)
+			if token == "sent" {
+				return checkErr
+			}
+			return nil
+		}
+	}
 
 	for _, tc := range []struct {
 		name          string
 		checkErr      error
 		wantToken     string
-		wantChecks    int
+		wantChecks    int32
 		wantRotations int
 	}{
 		{name: "known token", wantToken: "sent", wantChecks: 1},
@@ -565,45 +597,87 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			trw := &fakeDeviceToken{token: "sent"}
-			var checks int
-			pageURL := zeroTouchSetupPageURL(trw, func(token string) error {
-				checks++
-				if token == "sent" {
-					return tc.checkErr
-				}
-				return nil
-			}, browserURL)
+			var checks atomic.Int32
+			pageURL := zeroTouchSetupPageURL(trw, checkToken(&checks, tc.checkErr), browserURL, time.Minute)
 			for range 2 {
 				got, err := pageURL()
 				require.NoError(t, err)
-				assert.Equal(t, browserURL(tc.wantToken)+pageQuery, got)
+				assert.Equal(t, pageURLFor(tc.wantToken), got)
 			}
-			assert.Equal(t, tc.wantChecks, checks)
-			assert.Equal(t, tc.wantRotations, trw.rotations)
+			assert.Equal(t, tc.wantChecks, checks.Load())
+			assert.Equal(t, tc.wantRotations, trw.rotationCount())
 		})
 	}
 
 	t.Run("failed registration is retried", func(t *testing.T) {
 		trw := &fakeDeviceToken{token: "sent", rotateErr: errors.New("fleet unreachable")}
-		pageURL := zeroTouchSetupPageURL(trw, func(token string) error {
-			if token == "sent" {
-				return fleetclient.ErrUnauthenticated
-			}
-			return nil
-		}, browserURL)
-		_, err := pageURL()
-		require.ErrorContains(t, err, "register device token")
-		assert.NotContains(t, err.Error(), "sent")
-
-		trw.rotateErr = nil
+		var checks atomic.Int32
+		pageURL := zeroTouchSetupPageURL(trw, checkToken(&checks, fleetclient.ErrUnauthenticated), browserURL, time.Minute)
 		got, err := pageURL()
 		require.NoError(t, err)
-		assert.Equal(t, browserURL("rotated-1")+pageQuery, got)
+		assert.Equal(t, pageURLFor("sent"), got)
+
+		trw.setRotateErr(nil)
+		got, err = pageURL()
+		require.NoError(t, err)
+		assert.Equal(t, pageURLFor("rotated-1"), got)
+		assert.EqualValues(t, 2, checks.Load())
+	})
+
+	t.Run("a check Fleet doesn't answer doesn't hold up the caller", func(t *testing.T) {
+		trw := &fakeDeviceToken{token: "sent"}
+		var checks atomic.Int32
+		answer := make(chan struct{})
+		check := checkToken(&checks, fleetclient.ErrUnauthenticated)
+		pageURL := zeroTouchSetupPageURL(trw, func(token string) error {
+			<-answer
+			return check(token)
+		}, browserURL, 10*time.Millisecond)
+		for range 2 {
+			got, err := pageURL()
+			require.NoError(t, err)
+			assert.Equal(t, pageURLFor("sent"), got)
+		}
+
+		// Once Fleet answers, the registered token is used, and no second check started meanwhile.
+		close(answer)
+		require.Eventually(t, func() bool {
+			got, err := pageURL()
+			return err == nil && got == pageURLFor("rotated-1")
+		}, 5*time.Second, 10*time.Millisecond)
+		assert.EqualValues(t, 1, checks.Load())
+		assert.Equal(t, 1, trw.rotationCount())
+	})
+
+	t.Run("a check that fails after the caller stopped waiting is started again", func(t *testing.T) {
+		trw := &fakeDeviceToken{token: "sent"}
+		var checks atomic.Int32
+		answer := make(chan struct{})
+		check := checkToken(&checks, fleetclient.ErrUnauthenticated)
+		pageURL := zeroTouchSetupPageURL(trw, func(token string) error {
+			if checks.Load() == 0 {
+				<-answer
+				checks.Add(1)
+				return errors.New("500 Internal Server Error")
+			}
+			return check(token)
+		}, browserURL, 10*time.Millisecond)
+		got, err := pageURL()
+		require.NoError(t, err)
+		assert.Equal(t, pageURLFor("sent"), got)
+
+		close(answer)
+		require.Eventually(t, func() bool {
+			got, err := pageURL()
+			return err == nil && got == pageURLFor("rotated-1")
+		}, 5*time.Second, 10*time.Millisecond)
+		assert.EqualValues(t, 2, checks.Load())
+		assert.Equal(t, 1, trw.rotationCount())
 	})
 
 	t.Run("unreadable token", func(t *testing.T) {
 		trw := &fakeDeviceToken{readErr: os.ErrNotExist}
-		_, err := zeroTouchSetupPageURL(trw, func(string) error { return nil }, browserURL)()
+		_, err := zeroTouchSetupPageURL(trw, func(string) error { return nil }, browserURL, time.Minute)()
 		require.ErrorIs(t, err, os.ErrNotExist)
 	})
 }
