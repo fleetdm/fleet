@@ -5,8 +5,8 @@
       WHERE bundle_identifier != ''
         AND (path LIKE '/Applications/%' OR path LIKE '/Users/%' OR path LIKE '/Volumes/%')
         AND path NOT LIKE '%/Contents/%'
-        AND path NOT LIKE '/Users/%/Library/%'
-        AND path NOT LIKE '/Users/%/.%'
+        AND path NOT LIKE '%/Library/%'
+        AND path NOT LIKE '%/.%'
       GROUP BY bundle_identifier
       HAVING COUNT(*) > 1
     );
