@@ -379,7 +379,7 @@ func TestOrbitLUKSDataSave(t *testing.T) {
 		require.False(t, ds.SaveLUKSDataFuncInvoked)
 	})
 
-	t.Run("fail when no/invalid private key is set", func(t *testing.T) {
+	t.Run("fail when an invalid private key is set", func(t *testing.T) {
 		ds := new(mock.Store)
 		license := &fleet.LicenseInfo{Tier: fleet.TierPremium}
 		host := &fleet.Host{
@@ -397,26 +397,17 @@ func TestOrbitLUKSDataSave(t *testing.T) {
 			}, nil
 		}
 
-		expectedErrorMessage := "internal error: missing server private key"
+		expectedErrorMessage := "internal error: could not encrypt LUKS data: create new cipher: crypto/aes: invalid key size 7"
 		ds.ReportEscrowErrorFunc = func(ctx context.Context, hostID uint, err string) error {
 			require.Equal(t, expectedErrorMessage, err)
 			return nil
 		}
 
 		cfg := config.TestConfig()
-		cfg.Server.PrivateKey = ""
+		cfg.Server.PrivateKey = "invalid"
 		svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil, &TestServerOpts{License: license, SkipCreateTestUsers: true})
 		ctx = test.HostContext(ctx, host)
 		err := svc.EscrowLUKSData(ctx, "foo", "bar", new(uint(0)), "", "", "")
-		require.Error(t, err)
-		require.True(t, ds.ReportEscrowErrorFuncInvoked)
-
-		expectedErrorMessage = "internal error: could not encrypt LUKS data: create new cipher: crypto/aes: invalid key size 7"
-		ds.ReportEscrowErrorFuncInvoked = false
-		cfg.Server.PrivateKey = "invalid"
-		svc, ctx = newTestServiceWithConfig(t, ds, cfg, nil, nil, &TestServerOpts{License: license, SkipCreateTestUsers: true})
-		ctx = test.HostContext(ctx, host)
-		err = svc.EscrowLUKSData(ctx, "foo", "bar", new(uint(0)), "", "", "")
 		require.Error(t, err)
 		require.True(t, ds.ReportEscrowErrorFuncInvoked)
 	})

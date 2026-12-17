@@ -5759,7 +5759,7 @@
       "name": "Loom",
       "slug": "loom/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.loom.desktop",
+      "unique_identifier": "com.loom.desktop.native",
       "description": "Loom is screen and video recording software."
     },
     {

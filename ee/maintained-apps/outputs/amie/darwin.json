@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "261214.0.0",
+      "version": "261216.0.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'so.amie.electron-app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'so.amie.electron-app' AND version_compare(bundle_short_version, '261214.0.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'so.amie.electron-app' AND version_compare(bundle_short_version, '261216.0.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'so.amie.electron-app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/amieso/electron-releases/releases/download/v261214.0.0/Amie-261214.0.0-arm64-mac.zip",
+      "installer_url": "https://github.com/amieso/electron-releases/releases/download/v261216.0.0/Amie-261216.0.0-arm64-mac.zip",
       "install_script_ref": "fef1c48c",
       "uninstall_script_ref": "ad11f1b5",
-      "sha256": "449aa8abea5294e7b631226e1ce5f8d26e5cad76a914ba521fea264cb50e1a17",
+      "sha256": "d474e2692e2dd901f341921e37375b1fbd01e197c952b38a5a97cfeb5f0e8735",
       "default_categories": [
         "Productivity"
       ]

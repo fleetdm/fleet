@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.6.29",
+      "version": "26.12.16",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'io.requestly.beta';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.requestly.beta' AND version_compare(bundle_short_version, '26.6.29') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.requestly.beta' AND version_compare(bundle_short_version, '26.12.16') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'io.requestly.beta' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/requestly/requestly-desktop-app/releases/download/v26.6.29/Requestly-26.6.29-arm64.dmg",
+      "installer_url": "https://github.com/requestly/requestly-desktop-app/releases/download/v26.12.16/Requestly-26.12.16-arm64.dmg",
       "install_script_ref": "f247b075",
       "uninstall_script_ref": "eb69f4b3",
-      "sha256": "e8eebb6db725b079306973f74a453c2b707924d8a44c641b3a531eac83758bfc",
+      "sha256": "f93d1d954717d8433c2c429454a88293fe99fb61961905a2f1e4bc618f539865",
       "default_categories": [
         "Productivity"
       ]

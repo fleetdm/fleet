@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.40.22",
+      "version": "0.40.23",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.ollama';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.ollama' AND version_compare(bundle_short_version, '0.40.22') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.ollama' AND version_compare(bundle_short_version, '0.40.23') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.electron.ollama' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/ollama/ollama/releases/download/v0.40.22/Ollama-darwin.zip",
+      "installer_url": "https://github.com/ollama/ollama/releases/download/v0.40.23/Ollama-darwin.zip",
       "install_script_ref": "29d0c2ef",
       "uninstall_script_ref": "bc9f3e94",
-      "sha256": "5e6a73767627f0acf6df31e3b53382507d334ef070b7ddce8a21ab1c8508f14f",
+      "sha256": "71f42a24f409284e9ed0e5c6820e61177e63249884bb15a53abacb701a5b4338",
       "default_categories": [
         "Developer tools"
       ]

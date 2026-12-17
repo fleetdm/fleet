@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "v2.0.12",
+      "version": "v2.1.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.raspberrypi.rpi-imager';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.raspberrypi.rpi-imager' AND version_compare(bundle_short_version, 'v2.0.12') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.raspberrypi.rpi-imager' AND version_compare(bundle_short_version, 'v2.1.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.raspberrypi.rpi-imager' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/raspberrypi/rpi-imager/releases/download/v2.0.12/rpi-imager-v2.0.12.dmg",
+      "installer_url": "https://github.com/raspberrypi/rpi-imager/releases/download/v2.1.0/imager_2.1.0.dmg",
       "install_script_ref": "783cecb4",
       "uninstall_script_ref": "f609ad5f",
-      "sha256": "15b1a94c712c0032750855653c2bf129dceb401329fbce0a83d7cf05dc58a421",
+      "sha256": "3632c03a55bf31a3d061ce344a70f4bdd5a86104e01605fae4ec2e6a8001a8b8",
       "default_categories": [
         "Developer tools"
       ]

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.5.2",
+      "version": "2.5.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.flexibits.cardhop.mac';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.flexibits.cardhop.mac' AND version_compare(bundle_short_version, '2.5.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.flexibits.cardhop.mac' AND version_compare(bundle_short_version, '2.5.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.flexibits.cardhop.mac' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.flexibits.com/Cardhop_2.5.2.zip",
+      "installer_url": "https://cdn.flexibits.com/Cardhop_2.5.3_1435.zip",
       "install_script_ref": "69463303",
       "uninstall_script_ref": "769d1c92",
-      "sha256": "d753304b878e7beca04c3c5252ea1b524dc243c2a1e97a39f95f4c8c14b8c301",
+      "sha256": "7fe23cf4a0073804ae72c3b4fcd35b14111de0ff7dba35de06b72f7a1b15fa9c",
       "default_categories": [
         "Productivity"
       ]
