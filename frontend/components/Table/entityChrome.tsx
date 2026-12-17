@@ -2,7 +2,6 @@ import React, { ReactNode } from "react";
 
 import EmptyState from "components/EmptyState";
 import TableCount from "components/TableContainer/TableCount";
-
 import stringUtils from "utilities/strings/stringUtils";
 
 const { capitalize } = stringUtils;

@@ -46,7 +46,9 @@ const CustomHostVitalsTab: React.FC<IVariablesCardProps> = ({
   });
 
   const [showAddModal, setShowAddModal] = useState(false);
-  const [vitalToEdit, setVitalToEdit] = useState<ICustomHostVital | undefined>();
+  const [vitalToEdit, setVitalToEdit] = useState<
+    ICustomHostVital | undefined
+  >();
   const [vitalToDelete, setVitalToDelete] = useState<
     ICustomHostVital | undefined
   >();

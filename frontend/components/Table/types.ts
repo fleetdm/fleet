@@ -1,6 +1,6 @@
+import type { RowData } from "@tanstack/table-core";
 import type { ReactNode } from "react";
 import type { InjectedRouter } from "react-router";
-import type { RowData } from "@tanstack/table-core";
 
 import type { IconNames } from "components/icons";
 

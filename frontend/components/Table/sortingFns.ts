@@ -1,17 +1,9 @@
-import type {
-  Row,
-  RowData,
-  SortFn,
-  TableFeatures,
-} from "@tanstack/table-core";
+import type { Row, RowData, SortFn, TableFeatures } from "@tanstack/table-core";
 
 // Wraps any SortFn so tied values resolve deterministically by row id. Used in
 // features.ts to wrap Fleet's default sort fn; prevents v7-vs-v9 row-order
 // drift under descending sort on tables with tied values. Design doc §8.
-export const withTieBreaker = <
-  TFeatures extends TableFeatures,
-  TData extends RowData
->(
+const withTieBreaker = <TFeatures extends TableFeatures, TData extends RowData>(
   primary: SortFn<TFeatures, TData>,
   getRowId: (row: Row<TFeatures, TData>) => string
 ): SortFn<TFeatures, TData> => {
@@ -30,3 +22,5 @@ export const withTieBreaker = <
   }) as SortFn<TFeatures, TData>;
   return wrapped;
 };
+
+export default withTieBreaker;
