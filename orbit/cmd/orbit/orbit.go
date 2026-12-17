@@ -2146,7 +2146,8 @@ type deviceTokenRotator interface {
 // then. So the token is checked until Fleet answers, and a new one is registered if Fleet rejects it. The check runs on
 // its own, and the caller waits for it at most wait, so a Fleet that doesn't answer doesn't hold up the zero-touch runner,
 // which calls this from its one loop. The device client has no request timeout, so a check still running after giveUp is
-// left behind and a new one starts.
+// left behind and a new one starts. A check left behind before Fleet answered it registers no token; one already
+// registering finishes.
 func zeroTouchSetupPageURL(
 	trw deviceTokenRotator, checkToken func(string) error, browserURL func(string) string, wait, giveUp time.Duration,
 ) func() (string, error) {
@@ -2154,9 +2155,11 @@ func zeroTouchSetupPageURL(
 	// running receives whether Fleet knows the token on disk, once the check that's running ends.
 	var running chan bool
 	var started time.Time
+	var leftBehind *atomic.Bool
 	return func() (string, error) {
 		if !checked && running != nil && time.Since(started) > giveUp {
 			log.Debug().Msg("windows zero-touch: the device token check got no answer, starting another")
+			leftBehind.Store(true)
 			running = nil
 		}
 		if !checked {
@@ -2165,8 +2168,10 @@ func zeroTouchSetupPageURL(
 				if err != nil {
 					return "", fmt.Errorf("read device token: %w", err)
 				}
-				running, started = make(chan bool, 1), time.Now()
-				go func(done chan<- bool) { done <- registerDeviceToken(trw, checkToken, token) }(running)
+				running, started, leftBehind = make(chan bool, 1), time.Now(), new(atomic.Bool)
+				go func(done chan<- bool, leftBehind *atomic.Bool) {
+					done <- registerDeviceToken(trw, checkToken, token, leftBehind)
+				}(running, leftBehind)
 				select {
 				case checked = <-running:
 					running = nil
@@ -2189,14 +2194,17 @@ func zeroTouchSetupPageURL(
 	}
 }
 
-// registerDeviceToken checks token with Fleet and registers a new one if Fleet rejects it. It reports whether Fleet knows
-// the token on disk now.
-func registerDeviceToken(trw deviceTokenRotator, checkToken func(string) error, token string) bool {
+// registerDeviceToken checks token with Fleet and registers a new one if Fleet rejects it, unless the check was left
+// behind meanwhile. It reports whether Fleet knows the token on disk now.
+func registerDeviceToken(trw deviceTokenRotator, checkToken func(string) error, token string, leftBehind *atomic.Bool) bool {
 	// The check's error text holds the token, so it isn't logged.
 	switch err := checkToken(token); {
 	case err == nil:
 		return true
 	case errors.Is(err, fleetclient.ErrUnauthenticated):
+		if leftBehind.Load() {
+			return false
+		}
 		log.Info().Msg("windows zero-touch: Fleet doesn't know the device token, registering a new one")
 		if err := trw.Rotate(); err != nil {
 			log.Info().Err(err).Msg("windows zero-touch: register the device token, trying again on the next update")

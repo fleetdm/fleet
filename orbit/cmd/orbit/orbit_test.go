@@ -728,6 +728,28 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 		assert.Equal(t, 1, trw.rotationCount())
 	})
 
+	t.Run("a check left behind registers no token", func(t *testing.T) {
+		trw := &fakeDeviceToken{token: "sent"}
+		var checks, calls atomic.Int32
+		answer := make(chan struct{})
+		check := checkToken(&checks, fleetclient.ErrUnauthenticated)
+		pageURL := zeroTouchSetupPageURL(trw, func(token string) error {
+			if calls.Add(1) == 1 {
+				<-answer
+			}
+			return check(token)
+		}, browserURL, 10*time.Millisecond, 50*time.Millisecond)
+		require.Eventually(t, func() bool {
+			got, err := pageURL()
+			return err == nil && got == pageURLFor("rotated-1")
+		}, 5*time.Second, 10*time.Millisecond)
+
+		// Fleet answers the check that was left behind: it rejects the token that check sent.
+		close(answer)
+		assert.Never(t, func() bool { return trw.rotationCount() > 1 }, 200*time.Millisecond, 10*time.Millisecond)
+		assert.EqualValues(t, 2, checks.Load())
+	})
+
 	t.Run("unreadable token", func(t *testing.T) {
 		trw := &fakeDeviceToken{readErr: os.ErrNotExist}
 		_, err := zeroTouchSetupPageURL(trw, func(string) error { return nil }, browserURL, time.Minute, time.Hour)()
