@@ -165,10 +165,9 @@ the account verification message.)`,
 
 
     if(fleetPremiumTrialType === 'render trial') {
-      // If this user is eligable for a Render POV, we'll assign them a suspended instance from the pool.
-      // Note: Only instances with a 'suspended' status are assigned. The manage-fleet-premium-trial-instances script is still working on instances that are 'ready for assignment'.
+      // If this user is eligable for a Render POV, we'll assign them an instance from the pool.
       let renderInstancesThatCanBeAssignedToThisUser = await RenderProofOfValue.find({
-        where: {status: 'suspended', user: null},
+        where: {status: 'ready for assignment', user: null},
         sort: 'createdAt ASC',
         limit: 5,
       });
@@ -176,7 +175,7 @@ the account verification message.)`,
       let instanceToAssign;
       for(let instance of renderInstancesThatCanBeAssignedToThisUser) {
         // The status and user are included in the criteria so two simultaneous signups can't both claim the same instance. (This will be undefined if another signup claimed it first.)
-        instanceToAssign = await RenderProofOfValue.updateOne({id: instance.id, status: 'suspended', user: null}).set({
+        instanceToAssign = await RenderProofOfValue.updateOne({id: instance.id, status: 'ready for assignment', user: null}).set({
           status: 'in use',
           renderTrialEndsAt: thirtyDaysFromNowAt,
           user: newUserRecord.id,
@@ -190,17 +189,25 @@ the account verification message.)`,
         throw new Error(`When a new user (email: ${newEmailAddress}) signed up, no Fleet premium trial instances in Render were available to assign to the user.`);
       } else {
 
-        // The Fleet service of an unassigned instance is suspended by the manage-fleet-premium-trial-instances script, so resume it.
+        // Unassigned instances are kept in maintenance mode by the manage-fleet-premium-trial-instances script, so disable it to make this instance reachable.
         // Note: When every retry fails, .retry() throws a UsageError from inside its own handler, so the request is wrapped in build() to tolerate that error here.
         await sails.helpers.flow.build(async ()=>{
-          await sails.helpers.http.post.with({
-            url: `https://api.render.com/v1/services/${instanceToAssign.renderFleetServiceId}/resume`,
+          await sails.helpers.http.patch.with({
+            url: `https://api.render.com/v1/services/${instanceToAssign.renderFleetServiceId}`,
+            data: {
+              serviceDetails: {
+                maintenanceMode: {
+                  enabled: false,
+                  uri: '',
+                }
+              }
+            },
             headers: {
               authorization: `Bearer ${sails.config.custom.renderApiToken}`
             },
-          }).retry();
+          }).timeout(5000).retry();
         }).tolerate((err)=>{
-          sails.log.warn(`p1: When a user (email: ${newEmailAddress}) signed up and was assigned a Render trial instance (slug: ${instanceToAssign.slug}), the Fleet service (id: ${instanceToAssign.renderFleetServiceId}) could not be resumed. It will need to be resumed manually in the Render dashboard. Full error: ${require('util').inspect(err)}`);
+          sails.log.warn(`p1: When a user (email: ${newEmailAddress}) signed up and was assigned a Render trial instance (slug: ${instanceToAssign.slug}), maintenance mode could not be disabled on the Fleet service (id: ${instanceToAssign.renderFleetServiceId}). It will need to be disabled manually in the Render dashboard. Full error: ${require('util').inspect(err)}`);
         });
 
         await sails.helpers.sendTemplateEmail.with({
