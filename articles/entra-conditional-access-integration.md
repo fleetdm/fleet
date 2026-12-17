@@ -289,17 +289,7 @@ https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-you
 
 ### iOS and iPadOS
 
-> This section is for end users. The red banner in the **Self-service** web clip links here.
-
-To use work apps on your iPhone or iPad, open the **Self-service** web clip and sign in to Microsoft. You only need to do this once.
-
-If **Self-service** shows a red banner that says your device can't access work apps:
-
-1. Connect to Wi-Fi or cellular data, unlock your device, and keep it unlocked for a few minutes.
-2. Head to **Settings > General > Software Update** and install any available update.
-3. If you still can't access work apps, contact your IT department.
-
-After your device meets your organization's requirements, you can sign in to work apps again. This can take a few minutes.
+End users sign in to Microsoft once from the **Self-service** web clip. If an iPhone or iPad isn't compliant, the web clip shows a red banner that links to [this step-by-step guide](https://fleetdm.com/learn-more-about/entra-conditional-access-ios-blocked) for end users. You can also share it with end users before you turn on blocking.
 
 ### Access blocked experience
 
