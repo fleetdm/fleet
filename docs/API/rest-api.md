@@ -3228,7 +3228,7 @@ The connection status is in the read-only `google` object in [`conditional_acces
 
 _Available in Fleet Premium._
 
-`integrations.entra_conditional_access` is an object with the following structure. It reports iOS and iPadOS hosts' compliance to Microsoft Entra. Microsoft Entra must be connected. Only global admins and GitOps users can set it. Learn more in the [Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration#step-5-set-up-ios-and-ipados-hosts) guide.
+`integrations.entra_conditional_access` is an object with the following structure. It reports iOS and iPadOS hosts' compliance to Microsoft Entra. Microsoft Entra must be connected. Only global admins and GitOps users can set it. Learn more in the [Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts) guide.
 
 | Name                      | Type    | Description |
 | ------------------------- | ------- | ----------- |

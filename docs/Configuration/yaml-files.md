@@ -1454,7 +1454,7 @@ Can be configured for "All fleets" (`org_settings`).
 
 _Available in Fleet Premium._
 
-Reports iOS and iPadOS hosts' compliance to Microsoft Entra. Microsoft Entra must be connected in **Settings > Integrations > Conditional access**. Learn more in the [Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration#step-5-set-up-ios-and-ipados-hosts) guide.
+Reports iOS and iPadOS hosts' compliance to Microsoft Entra. Microsoft Entra must be connected in **Settings > Integrations > Conditional access**. Learn more in the [Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts) guide.
 
 - `enable_ios_ipados` reports iOS and iPadOS hosts that are enrolled to Fleet as compliant (default: `false`).
 - `require_additional_checks` also requires an MDM check-in in the last 24 hours, Lost Mode turned off, and at least the fleet's minimum OS version in [`ios_updates`](#ios-updates) or [`ipados_updates`](#ipados-updates). Only applies when `enable_ios_ipados` is `true` (default: `false`).
