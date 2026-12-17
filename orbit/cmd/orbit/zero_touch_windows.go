@@ -27,7 +27,7 @@ func decideWindowsZeroTouch(rootDir string, requested bool) bool {
 
 // startWindowsZeroTouch starts zero-touch setup and registers it for the orbit config. The sign-in screen components come
 // from their TUF target, which zero-touch packages also bundle, so they're there before the device is online.
-func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, updateRunner *update.Runner,
+func startWindowsZeroTouch(rootDir, fleetURL string, requested bool, client zerotouch.Client, updateRunner *update.Runner,
 	registerReceiver func(*zerotouch.Runner), setupPageURL func() (string, error), restart func(reason string),
 	disableSetupExperience bool,
 ) error {
@@ -79,6 +79,12 @@ func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, up
 			return os.RemoveAll(dir)
 		},
 	}, client, sys)
+	// Also once setup is over, so a reset device goes through zero-touch again. Copying the MSI mustn't delay the sign-in screen.
+	go func() {
+		if err := zerotouch.ArmReset(rootDir, requested, sys); err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: keep the files for a reset")
+		}
+	}()
 	if err != nil {
 		return err
 	}

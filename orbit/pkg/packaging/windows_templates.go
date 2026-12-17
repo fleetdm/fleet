@@ -39,7 +39,7 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
     Language="1033"
     Version="{{.Version}}"
     Manufacturer="` + constant.AgentPublisher + `"
-    UpgradeCode="B681CB20-107E-428A-9B14-2D3C1AFED244" >
+    UpgradeCode="` + constant.WindowsMSIUpgradeCode + `" >
 
     <Package
       Keywords='Fleet osquery'
@@ -655,6 +655,34 @@ function Force-Remove-Orbit {
       catch {
         Write-Host "Couldn't remove the zero-touch sign-in account: $_"
       }
+    }
+
+    #Remove the files fleetd keeps so a reset runs zero-touch again, the answer file first: without fleetd's MSI next to it a reset
+    #would leave nobody able to sign in. An answer file fleetd didn't write is left alone, and one that can't be read keeps the MSI.
+    #The service that installs fleetd after a reset goes in any case, or it would install fleetd again at the next boot.
+    sc.exe delete ` + constant.WindowsZeroTouchResetService + ` 2>&1 | Out-Null
+    $resetAnswer = "C:\Recovery\AutoApply\unattend.xml"
+    $removeResetFiles = -not (Test-Path -LiteralPath $resetAnswer)
+    if (-not $removeResetFiles) {
+      try {
+        if ([System.IO.File]::ReadAllText($resetAnswer).Contains('<!-- ` + constant.WindowsZeroTouchResetMarker + ` -->')) {
+          Remove-Item -LiteralPath $resetAnswer -Force -ErrorAction "SilentlyContinue"
+          $removeResetFiles = -not (Test-Path -LiteralPath $resetAnswer)
+        } else {
+          $removeResetFiles = $true
+        }
+      } catch {
+        Write-Host "Couldn't read the reset answer file: $_"
+      }
+    }
+    if ($removeResetFiles) {
+      $resetFiles = @("zt-reset.ps1", "zt-install.ps1", "zt-fleetd.msi",
+        "unattend.xml.tmp", "zt-reset.ps1.tmp", "zt-install.ps1.tmp", "zt-fleetd.msi.tmp")
+      foreach ($name in $resetFiles) {
+        Remove-Item -LiteralPath ("C:\Recovery\AutoApply\" + $name) -Force -ErrorAction "SilentlyContinue"
+      }
+    } else {
+      Write-Host "Kept fleetd's reset files: if C:\Recovery\AutoApply\unattend.xml is fleetd's, remove it, or a reset installs fleetd again"
     }
 
     #Remove Service
