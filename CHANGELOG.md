@@ -1,3 +1,13 @@
+## Fleet 5.0.1 (Dec 17, 2026)
+
+### Bug fixes
+
+- Made macOS recovery lock password viewable when the current password is known and confirmed on the device.
+- Improved ACME endpoints handling
+- Updated Google conditional access so a Fleet server connects once Google confirms that the Workspace's super admin delegated the server's service account, without Fleet approving the server first. Connecting now also needs the `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scope in the service account's domain-wide delegation. Integrations that are already connected don't need the new scope until they connect again.
+- Fleet now logs an activity when it sets a new Recovery Lock password after a Mac re-enrolls in MDM.
+- Improved logging of malformed/invalid SCEP requests
+
 ## Fleet 5.0.0 (Dec 08, 2026)
 
 > Fleet 5 includes breaking changes. Review [Upgrade to Fleet 5](https://fleetdm.com/guides/upgrade-to-fleet-5) before you upgrade.
