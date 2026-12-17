@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.29.0",
+      "version": "2.30.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.izual.Easydict';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.izual.Easydict' AND version_compare(bundle_short_version, '2.29.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.izual.Easydict' AND version_compare(bundle_short_version, '2.30.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.izual.Easydict' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/tisfeng/Easydict/releases/download/2.29.0/Easydict.dmg",
+      "installer_url": "https://github.com/tisfeng/Easydict/releases/download/2.30.0/Easydict.dmg",
       "install_script_ref": "1b0137e6",
       "uninstall_script_ref": "ab94408e",
-      "sha256": "f6c05ad537c6260a7785c45c44c18637bcdb4d1ecb972bb097071f847cf1b690",
+      "sha256": "05ad6460b9439e0059ece752584509627c31d6fa7125c5aff271e0b1b3ab8ce8",
       "default_categories": [
         "Productivity"
       ]
