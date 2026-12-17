@@ -2655,6 +2655,13 @@
       "description": "Dell Display and Peripheral Manager sets up and configures Dell monitors and peripherals such as keyboards, mice, webcams, audio devices, and active pens."
     },
     {
+      "name": "Dell Optimizer",
+      "slug": "dell-optimizer/windows",
+      "platform": "windows",
+      "unique_identifier": "Dell Optimizer",
+      "description": "Dell Optimizer is an application that tunes power, battery, display, and collaboration settings on Dell computers."
+    },
+    {
       "name": "Descript",
       "slug": "descript/darwin",
       "platform": "darwin",

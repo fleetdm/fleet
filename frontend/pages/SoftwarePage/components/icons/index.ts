@@ -304,6 +304,7 @@ import DefaultFolderX from "./png/DefaultFolderX.png";
 import DelineaConnectionManager from "./png/DelineaConnectionManager.png";
 import DellCommandUpdate from "./png/DellCommandUpdate.png";
 import DellDisplayAndPeripheralManager from "./png/DellDisplayAndPeripheralManager.png";
+import DellOptimizer from "./png/DellOptimizer.png";
 import Descript from "./png/Descript.png";
 import Deskflow from "./png/Deskflow.png";
 import Deskpad from "./png/Deskpad.png";
@@ -1629,6 +1630,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "delinea connection manager": DelineaConnectionManager,
   "dell command update": DellCommandUpdate,
   "dell display and peripheral manager": DellDisplayAndPeripheralManager,
+  "dell optimizer": DellOptimizer,
   descript: Descript,
   deskflow: Deskflow,
   deskpad: Deskpad,
