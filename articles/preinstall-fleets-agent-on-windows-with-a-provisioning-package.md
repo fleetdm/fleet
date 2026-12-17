@@ -1,30 +1,68 @@
 # Preinstall Fleet's agent on Windows with a provisioning package
 
-When you ship a new Windows laptop straight to an end user, you want it enrolled in Fleet from the first boot, not after someone remembers to run an installer. A Windows provisioning package (`.ppkg`) handles this. You apply it once at the first Windows setup screen, it installs Fleet's agent (fleetd), and you power the device off and ship it. When the end user opens the box and finishes Windows setup, fleetd is already running.
+When you ship a new Windows laptop straight to an end user, you want it enrolled in Fleet from the first boot, not after someone remembers to run an installer. A Windows provisioning package (`.ppkg`) handles this. You copy it to the device before its first boot. The first time the end user turns the device on, the package installs Fleet's agent (fleetd), so it's already running when they reach the desktop.
 
 This guide is for devices that don't join Microsoft Entra ID during setup. If yours do, use [automatic enrollment or Windows Autopilot](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) instead, and Fleet installs fleetd for you.
 
 ## Prerequisites
 
 - A Fleet server and the enroll secret for the fleet you want new devices to join. Find it on the **Hosts** page: select the fleet, then select **Add hosts**.
+- Fleet Premium 5.1.0 or later, with [Windows MDM turned on](https://fleetdm.com/guides/windows-mdm-setup) and your IdP connected. Computers set up with the zero-touch guide always require end users to sign in with your IdP, whether or not end user authentication is turned on for the fleet. See the [Windows zero touch guide's prerequisites](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot#prerequisites).
 - [`fleetctl`](https://fleetdm.com/guides/fleetctl#installing-fleetctl) installed. Building an MSI on macOS or Linux also requires [Docker](https://docs.docker.com/get-docker).
 - A Windows 10 or 11 computer with [Windows Configuration Designer](https://www.microsoft.com/store/apps/9nblggh4tx22) installed from the Microsoft Store.
 - A USB drive.
-- Target devices running Windows 10 or 11 Pro, Enterprise, or Education, still at the first Windows setup screen (region selection). Windows Home can't turn on MDM.
+- Target devices running Windows 10 or 11 Pro or Enterprise, before their first boot.
 
 > **Warning:** The fleetd MSI contains your enroll secret, and so does any package built from it. Encrypt the package (covered below), keep the USB drive with IT, and rotate the enroll secret if the package leaves your control.
 
+
+## Set up devices with the zero-touch folder
+
+<!-- TODO: Once `fleetctl package --zero-touch` writes this folder (Fleet 5.2.0), replace "Build fleetd", "Create the provisioning package", and "Export the package" with this section. The `.ppkg` vs MSI decision is still open. -->
+
+Run the command in [Build fleetd](#build-fleetd). `fleetctl` writes a folder. Use `--outfile` to set the folder's name. The folder has these files:
+
+- `fleet-zero-touch.ppkg`: a bundle with the fleetd MSI (including the sign-in components) and the WebView2 runtime.
+- `Unattend.xml`: creates the temporary local account Windows requires to finish setup, and skips some setup pages. Each folder gets a random password for the account, and fleetd deletes the account once the sign-in screen appears.
+- `easy-install.cmd`: copies the files where they need to go and powers off the device.
+
+
+### Before you start
+
+Working with a vendor? You don't need to follow these instructions. Learn more: TODO
+If a vendor prepares your computers, give them the folder. They don't need the steps below.
+
+Follow these steps before the device boots into Windows for the first time. Copy the folder onto a USB drive to insert into the computer.
+Start the device in Windows PE (WinPE). Create a bootable drive by following Microsoft's [WinPE: Create USB bootable drive](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/winpe-create-usb-bootable-drive).
+
+To skip more enrollment screens, edit `Unattend.xml`. Learn more in Microsoft's [OOBE settings](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-shell-setup-oobe).
+
+
+### Easy mode
+
+1. Find the drive letter of the USB drive that has the folder. [WinPE changes drive letters](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/winpe-identify-drive-letters) each time it starts.
+2. Run `easy-install.cmd` to copy the files where they need to go and power off the device.
+
+<!-- TODO: Add the exact command to run `easy-install.cmd`, and any parameters it takes. -->
+
+
+### Manual mode
+
+1. Find the drive letter of the drive that has the `Windows` folder. [WinPE changes drive letters](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/winpe-identify-drive-letters) each time it starts, so the Windows drive isn't always `C:`.
+2. Copy `fleet-zero-touch.ppkg` to `\ProgramData\Microsoft\Provisioning\` on that drive.
+3. Copy `Unattend.xml` to `\Windows\Panther\Unattend\` on that drive.
+4. Shut down the device by running `wpeutil shutdown`, and send it to the end user.
+
+> **Note:** Don't turn the device on again after you shut it down. The end user turns it on for the first time.
+
+
 ## Build fleetd
 
-On the **Hosts** page, select the fleet, select **Add hosts**, then select the **Windows** tab. Leave **Type** set to **Workstation** and copy the command. Add `--disable-setup-experience` and `--bypass-end-user-auth` to it, then run it:
+On the **Hosts** page, select the fleet, select **Add hosts**, then select the **Windows** tab. Leave **Type** set to **Workstation** and copy the command, then run it:
 
 ```bash
-fleetctl package --type=msi --enable-scripts --fleet-desktop --disable-setup-experience --bypass-end-user-auth --fleet-url=https://fleet.example.com --enroll-secret=YOUR_ENROLL_SECRET
+fleetctl package --type=msi --zero-touch --enable-scripts --fleet-desktop --fleet-url=https://fleet.example.com --enroll-secret=YOUR_ENROLL_SECRET
 ```
-
-No web browser is available while Windows applies the package, so fleetd can't open web pages during setup. `--disable-setup-experience` stops fleetd from opening the setup experience page, and `--bypass-end-user-auth` lets it enroll without the end user authentication page.
-
-> **Note:** `--bypass-end-user-auth` works when the Fleet server's [`mdm.allow_orbit_end_user_auth_bypass`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-allow-orbit-end-user-auth-bypass) option is `true`, the default.
 
 `fleetctl` writes the package to the current directory as `fleet-windows-amd64.msi`. If you're logged in to `fleetctl` and the enroll secret belongs to a fleet, the name includes the fleet's name, like `fleet-windows-amd64-workstations.msi`. To get the fixed name used below, add `--outfile=fleet-windows-amd64.msi` to the command. Copy the package to the Windows computer that runs Windows Configuration Designer, into an otherwise empty folder.
 
@@ -56,49 +94,24 @@ No web browser is available while Windows applies the package, so fleetd can't o
 3. Select **Encrypt package** and enter a password in **Encryption password**. Save it somewhere secure, since you'll type it on every device. Select **Next**.
 4. Choose where to save the package and select **Next**. By default, it's saved in the project folder.
 5. Select **Build**. When you see **All done!**, select **Finish**.
-6. Copy the `.ppkg` file to the root of the USB drive. Put only one package on the drive.
+6. Keep the `.ppkg` file where you can reach it. You copy it to each device in the next section.
 
 > **Note:** Only the `.ppkg` file is encrypted. The MSI stays in the folder you copied it to, and the project folder records its path. Delete the MSI and the project folder after you build, or store them somewhere secure.
 
 ## Apply the package and ship the device
 
-Do this for each new device:
+Windows reads `Unattend.xml` before the first setup screen, so copy the package and an `Unattend.xml` file to each device before anyone turns Windows on, instead of applying the package at the setup screen.
 
-1. Power on the device and stop at the first setup screen. If the device has moved past it, reset the device and start again.
-2. To verify enrollment before you ship, connect the device to your network with Ethernet. If you only have Wi-Fi, apply the package first, then continue to the network screen and connect there.
-3. Insert the USB drive. If nothing happens, press the Windows key five times.
-4. When prompted, enter the package password and confirm that you trust the package.
-5. When you see "You can remove your removable media now!", remove the USB drive. Windows finishes applying the package and installs fleetd.
-6. If you have access to Fleet, wait 2-3 minutes after the package finishes installing. Then confirm the host has enrolled and completed a refetch (see [Verify](#verify)).
-7. Shut down the device without creating a user account. Do either of the following:
-   - Press Shift+F10 to open a command prompt (Fn+Shift+F10 on some laptops) and run `shutdown /s /t 0`.
-   - Hold the power button until the device turns off. A quick press may put the device to sleep instead.
+1. If you haven't already, [create an `Unattend.xml` file](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot#step-3-create-an-unattend-xml-file).
+2. For each new device, follow [Step 4 of the Windows zero touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot#step-4-put-the-files-on-the-computers) to copy both files with Windows PE (WinPE) and shut the device down.
 
-The device is ready to ship. When the end user powers it on, they finish Windows setup as usual, and fleetd is already installed.
+After the device is powered off, do not turn it back on yourself. The device is ready to ship. When the end user powers it on, they sign in with your identity provider (IdP), and Fleet sets up the device before they reach the desktop. Learn more in the [Windows zero touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot).
 
-> **Note:** If you can't verify enrollment before you ship, for example because you don't have access to Fleet, the device still enrolls on its own. As soon as the end user connects it to Wi-Fi, fleetd checks in and completes enrollment, and anything you've set to install or configure automatically starts then.
+> **Note:** The device enrolls on its own. As soon as the end user connects it to Wi-Fi, fleetd checks in and completes enrollment, and anything you've set to install or configure automatically starts then.
 
 > **Note:** Windows MDM [turns on after an end user signs in](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment). Until then, the host reports MDM as "Off", and configuration profiles stay queued.
 
-## Verify
-
-If you have access to Fleet, confirm that fleetd is running and the host has enrolled before you shut down each device:
-
-1. On the device, press Shift+F10 at the setup screen and run `sc query "Fleet osquery"`. The service's `STATE` should be `RUNNING`.
-2. In Fleet, go to **Hosts**, select the fleet, and search for the device's serial number.
-3. Select the host and confirm its details, such as the operating system, have loaded. If the host shows **Refetching... This can take up to 1 minute.**, wait for it to finish.
-
-A Hyper-V virtual machine is a fast way to repeat these steps while you test, without resetting real hardware.
-
 ## Troubleshoot
-
-**"Get an app to open this 'https' link" appears during setup**
-
-fleetd tried to open a web page, and no browser is available yet. Build fleetd again with `--disable-setup-experience` and `--bypass-end-user-auth` (see [Build fleetd](#build-fleetd)), build a new package, and apply it again.
-
-**Nothing happens when you insert the USB drive**
-
-Press the Windows key five times. If Windows still doesn't find the package, check that the `.ppkg` file is at the root of the drive, not in a folder, and that the device is still on the first setup screen.
 
 **The package applies, but the Fleet osquery service doesn't exist**
 
@@ -112,7 +125,7 @@ The most common cause is a **CommandLine** that doesn't match the MSI's file nam
 
 **fleetd is running, but the host doesn't appear in Fleet**
 
-Check that the device can reach your Fleet server, and that the MSI was built with the enroll secret for the fleet you expect. From another computer, `fleetctl debug connection https://fleet.example.com` tests the TLS connection fleetd uses. If the fleet requires end user authentication, check that you built fleetd with `--bypass-end-user-auth` and that the server's `mdm.allow_orbit_end_user_auth_bypass` option is `true`.
+Check that the device can reach your Fleet server, and that the MSI was built with the enroll secret for the fleet you expect. From another computer, `fleetctl debug connection https://fleet.example.com` tests the TLS connection fleetd uses.
 
 ## Further reading
 
