@@ -2662,7 +2662,7 @@ func (ds *Datastore) InsertAndroidSetupExperienceSoftwareInstall(ctx context.Con
 				vpp_app_team_id
 			)
 		VALUES
-			(?, ?, ?, ?, ?, ?, ?)`
+			(?, ?, ?, ?, NULLIF(?, ''), ?, ?)`
 
 	_, err := ds.writer(ctx).ExecContext(
 		ctx, stmt,
@@ -2722,7 +2722,7 @@ FROM (
 		hvsi.host_id,
 		hvsi.adam_id,
 		hvsi.command_uuid,
-		hvsi.associated_event_id,
+		COALESCE(hvsi.associated_event_id, '') AS associated_event_id,
 		hvsi.created_at,
 		hvsi.verification_failed_at,
 		ROW_NUMBER() OVER (

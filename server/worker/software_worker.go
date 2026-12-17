@@ -432,8 +432,13 @@ func (v *SoftwareWorker) runAndroidSetupExperience(ctx context.Context,
 			return ctxerr.Wrap(ctx, err, "upsert host android software installs for setup experience")
 		}
 
-		// Insert a setup experience install for the skipped apps too, so the app reconciler keeps them PREINSTALLED
+		// Insert a setup experience install for the skipped apps too, so the app reconciler keeps them PREINSTALLED.
+		// A skipped app gets no policy version, so status reports don't fail it before the reconciler sends it.
 		for _, app := range setupApps {
+			eventID := associatedEventID
+			if _, skipped := skippedAppIDs[app.AdamID]; skipped {
+				eventID = ""
+			}
 			// NOTE: there is a unique index on the command uuid, so we cannot use the
 			// Android request's UUID for this, as we currently add many apps in the same request
 			// per host. For the moment, this is fine as we don't store any response of the request
@@ -447,7 +452,7 @@ func (v *SoftwareWorker) runAndroidSetupExperience(ctx context.Context,
 				HostID:            host.Host.ID,
 				AdamID:            app.AdamID,
 				CommandUUID:       uuid.NewString(),
-				AssociatedEventID: associatedEventID,
+				AssociatedEventID: eventID,
 				VPPAppTeamID:      app.AppTeamID,
 			})
 			if err != nil {

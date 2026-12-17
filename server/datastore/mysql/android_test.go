@@ -82,6 +82,7 @@ func TestAndroid(t *testing.T) {
 		{"GetAndroidDeviceLastTeamID", testGetAndroidDeviceLastTeamID},
 		{"AndroidResetOnReenrollment", testAndroidResetOnReenrollment},
 		{"ListAndroidHostsForAppReconcile", testListAndroidHostsForAppReconcile},
+		{"SkippedAndroidSetupAppWaitsUntilSent", testSkippedAndroidSetupAppWaitsUntilSent},
 		{"HostAndroidSoftwareInstallsLifecycle", testHostAndroidSoftwareInstallsLifecycle},
 		{"UpdateAndroidAppConfigurationSetsConfigurationUpdatedAt", testUpdateAndroidAppConfigurationSetsConfigurationUpdatedAt},
 		{"GetAndroidAppStoreAppVersionsByID", testGetAndroidAppStoreAppVersionsByID},
@@ -4212,6 +4213,58 @@ func testBulkSetAndroidHostsUnenrolled(t *testing.T, ds *Datastore) {
 }
 
 // setupTestApp creates a test Android app in vpp_apps table
+// A setup experience app skipped because the host couldn't supply a value its configuration uses has no policy
+// version, so status reports must not verify or fail it, but it must still count as a setup experience app.
+func testSkippedAndroidSetupAppWaitsUntilSent(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	setupTestApp(t, ds, "com.example.skipped")
+	appTeamID := setupTestAppInFleet(t, ds, "com.example.skipped", fleet.AndroidPlatform, 0)
+
+	host := createAndroidHost("skipped-setup-app")
+	host.Device.AppliedPolicyID = new("skipped-setup-app")
+	host, err := ds.NewAndroidHost(ctx, host, false)
+	require.NoError(t, err)
+
+	err = ds.InsertAndroidSetupExperienceSoftwareInstall(ctx, &fleet.HostAndroidVPPSoftwareInstall{
+		HostID:       host.Host.ID,
+		AdamID:       "com.example.skipped",
+		CommandUUID:  "setup-skipped",
+		VPPAppTeamID: appTeamID,
+	})
+	require.NoError(t, err)
+
+	var eventID *string
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &eventID, `SELECT associated_event_id FROM host_vpp_software_installs WHERE command_uuid = 'setup-skipped'`)
+	})
+	require.Nil(t, eventID)
+
+	// a status report for any policy version shouldn't pick it up, so it can't be failed for going unreported
+	pending, err := ds.ListHostMDMAndroidVPPAppsPendingInstallWithVersion(ctx, host.Host.UUID, 1000)
+	require.NoError(t, err)
+	require.Empty(t, pending)
+	failed, err := ds.ListHostMDMAndroidVPPAppsLatestFailedInstall(ctx, host.Host.ID)
+	require.NoError(t, err)
+	require.Empty(t, failed)
+
+	// the app reconciler should still see it as a setup experience app
+	setupAppsByHostID, err := ds.ListHostMDMAndroidVPPAppsFromSetupExperience(ctx, []uint{host.Host.ID})
+	require.NoError(t, err)
+	require.Len(t, setupAppsByHostID[host.Host.ID], 1)
+	require.Equal(t, "com.example.skipped", setupAppsByHostID[host.Host.ID][0].AdamID)
+
+	// once the reconciler sends it, the next status report for that version should pick it up
+	err = ds.SetAndroidAppInstallPendingApplyConfig(ctx, host.Host.UUID, "com.example.skipped", 7)
+	require.NoError(t, err)
+	pending, err = ds.ListHostMDMAndroidVPPAppsPendingInstallWithVersion(ctx, host.Host.UUID, 6)
+	require.NoError(t, err)
+	require.Empty(t, pending)
+	pending, err = ds.ListHostMDMAndroidVPPAppsPendingInstallWithVersion(ctx, host.Host.UUID, 7)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.Equal(t, "7", pending[0].AssociatedEventID)
+}
+
 func testListAndroidHostsForAppReconcile(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "list-on-host-policy"})

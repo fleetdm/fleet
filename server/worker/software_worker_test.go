@@ -396,29 +396,26 @@ func TestRunAndroidSetupExperienceSkipsUnresolvableAppConfig(t *testing.T) {
 	)
 
 	cases := []struct {
-		name          string
-		setupApps     []fleet.VPPAppTeam
-		idpErr        error
-		wantErr       bool
-		wantSent      []string
-		wantFailed    []string
-		wantEventID   string
-		wantSetupRows []string
+		name         string
+		setupApps    []fleet.VPPAppTeam
+		idpErr       error
+		wantErr      bool
+		wantSent     []string
+		wantFailed   []string
+		wantEventIDs map[string]string
 	}{
 		{
-			name:          "missing idp username",
-			setupApps:     []fleet.VPPAppTeam{{AdamID: idpApp, AppTeamID: 1}, {AdamID: noConfigApp, AppTeamID: 2}},
-			wantSent:      []string{noConfigApp},
-			wantFailed:    []string{idpApp},
-			wantEventID:   "5",
-			wantSetupRows: []string{idpApp, noConfigApp},
+			name:         "missing idp username",
+			setupApps:    []fleet.VPPAppTeam{{AdamID: idpApp, AppTeamID: 1}, {AdamID: noConfigApp, AppTeamID: 2}},
+			wantSent:     []string{noConfigApp},
+			wantFailed:   []string{idpApp},
+			wantEventIDs: map[string]string{idpApp: "", noConfigApp: "5"},
 		},
 		{
-			name:          "every setup app unresolvable",
-			setupApps:     []fleet.VPPAppTeam{{AdamID: idpApp, AppTeamID: 1}},
-			wantFailed:    []string{idpApp},
-			wantEventID:   "0",
-			wantSetupRows: []string{idpApp},
+			name:         "every setup app unresolvable",
+			setupApps:    []fleet.VPPAppTeam{{AdamID: idpApp, AppTeamID: 1}},
+			wantFailed:   []string{idpApp},
+			wantEventIDs: map[string]string{idpApp: ""},
 		},
 		{
 			name:      "other substitution error",
@@ -463,11 +460,9 @@ func TestRunAndroidSetupExperienceSkipsUnresolvableAppConfig(t *testing.T) {
 				}
 				return nil
 			}
-			var setupRows []string
-			var eventIDs []string
+			eventIDsByApp := make(map[string]string)
 			ds.InsertAndroidSetupExperienceSoftwareInstallFunc = func(ctx context.Context, payload *fleet.HostAndroidVPPSoftwareInstall) error {
-				setupRows = append(setupRows, payload.AdamID)
-				eventIDs = append(eventIDs, payload.AssociatedEventID)
+				eventIDsByApp[payload.AdamID] = payload.AssociatedEventID
 				return nil
 			}
 
@@ -489,7 +484,7 @@ func TestRunAndroidSetupExperienceSkipsUnresolvableAppConfig(t *testing.T) {
 				require.Error(t, err)
 				require.Zero(t, addCalls)
 				require.Empty(t, upsertedByApp)
-				require.Empty(t, setupRows)
+				require.Empty(t, eventIDsByApp)
 				return
 			}
 			require.NoError(t, err)
@@ -512,10 +507,8 @@ func TestRunAndroidSetupExperienceSkipsUnresolvableAppConfig(t *testing.T) {
 				assert.Nil(t, install.InPolicyVersion, appID)
 			}
 
-			require.ElementsMatch(t, c.wantSetupRows, setupRows)
-			for _, eventID := range eventIDs {
-				assert.Equal(t, c.wantEventID, eventID)
-			}
+			// A skipped app's setup experience install has no policy version, so status reports don't fail it
+			require.Equal(t, c.wantEventIDs, eventIDsByApp)
 		})
 	}
 }
