@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2027.1.6.0",
+      "version": "2027.1.7.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Remote Desktop Manager' AND publisher = 'Devolutions inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Remote Desktop Manager' AND publisher = 'Devolutions inc.' AND version_compare(version, '2027.1.6.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Remote Desktop Manager' AND publisher = 'Devolutions inc.' AND version_compare(version, '2027.1.7.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'remote desktop manager.exe');"
       },
-      "installer_url": "https://cdn.devolutions.net/download/Setup.RemoteDesktopManager.win-x64.2027.1.6.0.msi",
+      "installer_url": "https://cdn.devolutions.net/download/Setup.RemoteDesktopManager.win-x64.2027.1.7.0.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "ef3c2240",
-      "sha256": "f8d0048135b00d59b0e1f8ed1dedbca81e39e47f1101af82bf3d365ae5e6d113",
+      "sha256": "c77029259705c4f83b1b3e4e5864957f1843e62076357d05cd2c5679b3322f20",
       "default_categories": [
         "Productivity"
       ],
