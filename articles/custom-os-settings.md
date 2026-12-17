@@ -36,7 +36,7 @@ To allow them, set [`mdm.allow_all_declarations`](https://fleetdm.com/docs/confi
 > `com.apple.configuration.app.managed` is supported:
 > - **App Store apps:** Install the app with Fleet first so the host has a license.
 > - **In-house iOS/iPadOS apps (.ipa):** Host the app and its manifest yourself and set `ManifestURL` in the declaration.
-> - **In-house macOS apps (macOS 26+):** Set `AppComposedIdentifier` to `bundle-id (TEAMID)`. The Mac manages the app however it was installed, as long as the code signature matches. See Apple's [app.managed schema](https://github.com/apple/device-management/blob/release/declarative/declarations/configurations/app.managed.yaml).
+> - **In-house macOS apps (macOS 26+):** Set `AppComposedIdentifier` to `bundle-id (TEAMID)`. The Mac manages the app however it was installed, as long as the code signature matches. See Apple's [AppManaged reference](https://developer.apple.com/documentation/devicemanagement/appmanaged).
 
 #### Activations (`com.apple.activation.simple`)
 
