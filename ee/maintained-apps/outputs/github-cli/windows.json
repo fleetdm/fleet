@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.106.1",
+      "version": "2.107.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'GitHub CLI' AND publisher = 'GitHub, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'GitHub CLI' AND publisher = 'GitHub, Inc.' AND version_compare(version, '2.106.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'GitHub CLI' AND publisher = 'GitHub, Inc.' AND version_compare(version, '2.107.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'gh.exe');"
       },
-      "installer_url": "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_windows_amd64.msi",
+      "installer_url": "https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_windows_amd64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "a763bca7",
-      "sha256": "0be401e485c1be981fc0c01fda32f2582efeb0d002e5598b297b5ebb948482ed",
+      "sha256": "39d8cbd398495afdd6bf9308709e5cc0ca5b7d1d6972092b95fb094adfb190ca",
       "default_categories": [
         "Developer tools"
       ],
