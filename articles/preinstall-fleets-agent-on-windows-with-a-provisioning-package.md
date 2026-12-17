@@ -4,6 +4,7 @@ When you ship a new Windows laptop straight to an end user, you want it enrolled
 
 This guide is for devices that don't join Microsoft Entra ID during setup. If yours do, use [automatic enrollment or Windows Autopilot](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) instead, and Fleet installs fleetd for you.
 
+
 ## Prerequisites
 
 - A Fleet server and the enroll secret for the fleet you want new devices to join. Find it on the **Hosts** page: select the fleet, then select **Add hosts**.
@@ -37,6 +38,7 @@ The folder has these files:
 
 ## Copy the files to the device
 
+
 ### Before you start
 
 If a vendor prepares your computers, give them the folder. They don't need to follow these steps.
@@ -46,6 +48,7 @@ To set which enrollment screens are skipped, edit `Unattend.xml`. Learn more in 
 > **Note:** Don't hide the Join Wireless Network page (`HideWirelessSetupInOOBE`) unless the computers connect with Ethernet. End users need a network connection to sign in.
 
 Follow these steps before the device boots into Windows for the first time.
+
 
 ### Boot into WinPE
 
@@ -58,7 +61,14 @@ Follow these steps before the device boots into Windows for the first time.
 
 ### Easy mode
 
-1. Run `easy-install.cmd` to copy the files where they need to go and power off the device.
+1. Switch to the drive that has the folder, and open the folder. For example, if the drive is `D:` and the folder is `fleet-windows-amd64`, run:
+
+```
+D:
+cd fleet-windows-amd64
+```
+
+2. Run `easy-install.cmd` to copy the files where they need to go and power off the device.
 
 
 ### Manual mode
@@ -77,6 +87,7 @@ After the device is powered off, don't turn it back on yourself. The device is r
 
 > **Note:** Windows MDM [turns on after an end user signs in](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment). Until then, the host reports MDM as "Off", and configuration profiles stay queued.
 
+
 ## Troubleshoot
 
 **The package applies, but the Fleet osquery service doesn't exist**
@@ -90,6 +101,7 @@ Install-ProvisioningPackage -PackagePath D:\fleet-zero-touch.ppkg -LogsDirectory
 **fleetd is running, but the host doesn't appear in Fleet**
 
 Check that the device can reach your Fleet server, and that the MSI was built with the enroll secret for the fleet you expect. From another computer, `fleetctl debug connection https://fleet.example.com` tests the TLS connection fleetd uses.
+
 
 ## Further reading
 

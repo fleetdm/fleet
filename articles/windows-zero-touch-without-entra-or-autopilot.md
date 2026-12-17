@@ -8,15 +8,18 @@ You generate a folder with `fleetctl` that has a [provisioning package](https://
    <iframe src="https://www.youtube.com/embed/QJNpKB2yNmE" allowfullscreen></iframe>
 </div>
 
+
 ## What's new
 
 Before Fleet 5.1.0, a provisioning package only installed Fleet's agent (fleetd). The end user created their own Windows account during setup, and software installed after they signed in. Now the package also signs the end user in with your IdP and installs their software before they reach the desktop.
+
 
 ## Still no Entra ID
 
 Zero touch with Fleet doesn't use Windows Autopilot, so it doesn't need Microsoft Entra ID.
 
 With Fleet, the computer arrives with fleetd already on it, so it knows where to enroll. Your IdP confirms who the end user is, whether that's Okta, Google Workspace, Microsoft Entra ID, or another IdP Fleet supports.
+
 
 ## Prerequisites
 
@@ -26,6 +29,7 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 - Everything in the provisioning package guide's [prerequisites](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#prerequisites).
 
 > **Note:** Make sure computers aren't registered in Windows Autopilot, including by your OEM at purchase, because Windows can start the Autopilot sign-in instead of Fleet's setup after a wipe. This can also be prevented by using **Actions > Reset** instead, which wipes the host and keeps the zero-touch files in place.
+
 
 ## Step 1: Set up the fleet for new computers
 
@@ -39,22 +43,25 @@ Choose the fleet new computers should join, then set up what happens on first bo
 
 Learn more in the [Windows and Linux setup experience guide](https://fleetdm.com/guides/windows-linux-setup-experience).
 
+
 ## Step 2: Build the zero-touch folder
 
-Follow the provisioning package guide's [Build the zero-touch folder](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#build-the-zero-touch-folder).
+Follow the provisioning package guide's [Build the zero-touch package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#build-the-zero-touch-package).
 
 
 ## Step 3: Put the files on the computers
 
 If your OEM or partner prepares the computers, give them the folder.
 
-Windows reads `Unattend.xml` before the first setup screen, so copy the files to each computer before anyone turns Windows on for the first time. Follow the provisioning package guide's [Copy the files to each device](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#copy-the-files-to-each-device).
+Windows reads `Unattend.xml` before the first setup screen, so copy the files to each computer before anyone turns Windows on for the first time. Follow the provisioning package guide's [Copy the files to the device](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#copy-the-files-to-the-device).
 
 > **Note:** Don't turn the computer on again after you shut it down. The end user turns it on for the first time.
+
 
 ## Optional: Make an image
 
 After you place the files on a computer, you can capture it as an image to keep deploying the same setup. Your OEM can also load the image at the factory to flash computers quickly. Changes you make to the fleet in Step 1, like adding software, apply to every new computer that enrolls right away. You don't need a new image.
+
 
 ## What end users see
 
@@ -67,6 +74,7 @@ After you place the files on a computer, you can capture it as an image to keep 
 > **Note:** A Windows password that matches the end user's IdP password is [coming soon](https://github.com/fleetdm/fleet/issues/57799).
 
 Setup takes a few minutes, depending on how much software you add.
+
 
 ## Further reading
 
