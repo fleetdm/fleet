@@ -202,7 +202,7 @@ fi
 if ! is_app_owner "$target_user"; then
 	target_user=$(defaults read /Library/Preferences/com.apple.loginwindow lastUserName 2>/dev/null)
 fi
-if ! cp -R "$TMPDIR/ChatGPT.app" "$APPDIR/.ChatGPT.app.fleet-new"; then
+if ! mkdir "$APPDIR/.ChatGPT.app.fleet-new" || ! cp -R "$TMPDIR/ChatGPT.app" "$APPDIR/.ChatGPT.app.fleet-new/ChatGPT.app"; then
 	rm -rf "$APPDIR/.ChatGPT.app.fleet-new"
 	exit 1
 fi
@@ -219,13 +219,16 @@ if [ -d "$APPDIR/ChatGPT.app" ] && ! mv "$APPDIR/ChatGPT.app" "$TMPDIR/ChatGPT.a
 	rm -rf "$APPDIR/.ChatGPT.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.ChatGPT.app.fleet-new" "$APPDIR/ChatGPT.app"; then
+if ! mv "$APPDIR/.ChatGPT.app.fleet-new/ChatGPT.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.ChatGPT.app.fleet-new"
-	if [ -d "$TMPDIR/ChatGPT.app.bkp" ]; then
+	if [ -e "$APPDIR/ChatGPT.app" ]; then
+		echo "ChatGPT.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/ChatGPT.app.bkp" ]; then
 		mv "$TMPDIR/ChatGPT.app.bkp" "$APPDIR/ChatGPT.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.ChatGPT.app.fleet-new"
 # Sparkle must be able to preserve bundle ownership, not just write its files.
 if is_app_owner "$target_user"; then
 	if ! chown -R "$target_user":staff "$APPDIR/ChatGPT.app"; then
