@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.0.0",
+      "version": "5.0.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.wireshark.Wireshark';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.wireshark.Wireshark' AND version_compare(bundle_short_version, '5.0.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.wireshark.Wireshark' AND version_compare(bundle_short_version, '5.0.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.wireshark.Wireshark' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.wireshark.org/download/osx/all-versions/Wireshark%205.0.0.dmg",
+      "installer_url": "https://www.wireshark.org/download/osx/all-versions/Wireshark%205.0.1.dmg",
       "install_script_ref": "6644f8b2",
       "uninstall_script_ref": "827602d6",
-      "sha256": "a4545aa5d53239ffe5ade902ccb016fe178bd7f80bf917e60482b0c23168bb4a",
+      "sha256": "9f2eb88e41793003f82b72774d0bfaa5626a37b0a740175722559d054cc2e53b",
       "default_categories": [
         "Developer tools"
       ]

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.0.6",
+      "version": "4.0.7",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.realmacsoftware.squash3';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.realmacsoftware.squash3' AND version_compare(bundle_short_version, '4.0.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.realmacsoftware.squash3' AND version_compare(bundle_short_version, '4.0.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.realmacsoftware.squash3' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dl.devant-cdn.io/v1/app/4ad73d1f-7ab7-4f7f-b9df-8d2d906ef718/Squash-1132.zip/Squash.zip",
+      "installer_url": "https://dl.devant-cdn.io/v1/app/4ad73d1f-7ab7-4f7f-b9df-8d2d906ef718/Squash-1133.zip/Squash.zip",
       "install_script_ref": "343200be",
       "uninstall_script_ref": "37fafbf0",
-      "sha256": "6f0cab54739a4e375f746c0bbd97805a71b5e22768660a7a6b0be2aee4796d75",
+      "sha256": "7a5cb4bb7445cdbd9bfdac74a033f01111a52c65deb265f2bd4816a36e599b3a",
       "default_categories": [
         "Productivity"
       ]
