@@ -1,0 +1,1 @@
+- Fixed the Android setup experience installing no apps when one app's managed configuration used a Fleet variable the host couldn't supply yet, like an IdP username. Fleet now installs the other apps, and installs the skipped app once the value is set.

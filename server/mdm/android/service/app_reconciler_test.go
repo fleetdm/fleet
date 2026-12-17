@@ -637,6 +637,37 @@ func TestReconcileAndroidApps(t *testing.T) {
 		require.Zero(t, state.recordedRetries)
 	})
 
+	t.Run("a host whose setup experience app was skipped for a missing value gets it preinstalled once flagged for resend", func(t *testing.T) {
+		setupAppInstall := func(needsResend bool) *fleet.HostAndroidSoftwareInstall {
+			install := appOneInstall(hostA.ID, fleet.AndroidSoftwareInstallStatusFailed, needsResend, time.Now())
+			install.InstallType = android.AppStatusPreinstalled
+			return install
+		}
+		*state = androidAppReconcileState{
+			hosts: []*fleet.Host{hostA},
+			installs: []*fleet.HostAndroidSoftwareInstall{
+				setupAppInstall(false),
+				agentInstall(hostA.ID, fleet.AndroidSoftwareInstallStatusVerified, false),
+			},
+			appsInScopeByHostID: map[uint][]fleet.VPPAppTeam{hostA.ID: {appOne}},
+			setupApps:           []*fleet.HostAndroidVPPSoftwareInstall{{HostID: hostA.ID, AdamID: appOne.AdamID, VPPAppTeamID: firstVersionID}},
+		}
+
+		// run the cron before the value is set, host A should get no request
+		err := reconcile(0)
+		require.NoError(t, err)
+		require.Empty(t, state.sent)
+
+		// flag the app for resend, as setting the missing value does, host A should get it preinstalled and its
+		// setup experience install should be set back to pending
+		state.installs[0] = setupAppInstall(true)
+		err = reconcile(0)
+		require.NoError(t, err)
+		require.Equal(t, []androidAppReconcileSentList{{hostUUID: "host-a", packages: []string{"com.example.one", "com.fleetdm.agent"}}}, state.sent)
+		require.Equal(t, android.AppStatusPreinstalled, state.sentInstallTypesByHostUUID["host-a"]["com.example.one"])
+		require.Equal(t, []string{"com.example.one"}, state.pendingApplyConfigAppIDs)
+	})
+
 	t.Run("a host whose request failed less than an hour ago gets a configuration edit right away", func(t *testing.T) {
 		*state = androidAppReconcileState{
 			hosts: []*fleet.Host{hostA},
