@@ -1236,7 +1236,6 @@ func RegisterAppleMDMProtocolServices(
 	ddmService nanomdm_service.DeclarativeManagement,
 	profileService nanomdm_service.ProfileService,
 	getTokenService nanomdm_service.GetToken,
-	serverURLPrefix string,
 	fleetConfig config.FleetConfig,
 	svc fleet.Service,
 	ds fleet.Datastore,
@@ -1247,7 +1246,7 @@ func RegisterAppleMDMProtocolServices(
 	if err := registerMDM(mux, mdmStorage, checkinAndCommandService, ddmService, profileService, getTokenService, logger, fleetConfig, ds); err != nil {
 		return fmt.Errorf("mdm: %w", err)
 	}
-	if err := registerMDMServiceDiscovery(mux, logger, serverURLPrefix, fleetConfig, ds); err != nil {
+	if err := registerMDMServiceDiscovery(mux, logger, fleetConfig, ds); err != nil {
 		return fmt.Errorf("service discovery: %w", err)
 	}
 	if err := registerPSSO(mux, svc, logger, fleetConfig); err != nil {
@@ -1259,7 +1258,6 @@ func RegisterAppleMDMProtocolServices(
 func registerMDMServiceDiscovery(
 	mux *http.ServeMux,
 	logger *slog.Logger,
-	serverURLPrefix string,
 	fleetConfig config.FleetConfig,
 	appCfgGetter fleet.GetsAppConfig,
 ) error {
@@ -1279,9 +1277,9 @@ func registerMDMServiceDiscovery(
 		token := r.PathValue("token")
 		if token != "" {
 			tokenPath := strings.Replace(apple_mdm.AccountDrivenEnrollTokenPath, "{token}", url.PathEscape(token), 1)
-			mdmEnrollmentURL = serverURLPrefix + tokenPath
+			mdmEnrollmentURL = appCfg.MDMUrl() + tokenPath
 		} else {
-			mdmEnrollmentURL = serverURLPrefix + apple_mdm.AccountDrivenEnrollPath // nolint:staticcheck // deprecated path, kept for backwards compatibility
+			mdmEnrollmentURL = appCfg.MDMUrl() + apple_mdm.AccountDrivenEnrollPath // nolint:staticcheck // deprecated path, kept for backwards compatibility
 		}
 
 		ctx := r.Context()
