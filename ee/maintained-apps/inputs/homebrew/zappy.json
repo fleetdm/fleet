@@ -6,5 +6,6 @@
   "slug": "zappy/darwin",
   "default_categories": [
     "Productivity"
-  ]
+  ],
+  "frozen": true
 }
