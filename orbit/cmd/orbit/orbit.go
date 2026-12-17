@@ -2157,37 +2157,40 @@ func zeroTouchSetupPageURL(
 	var started time.Time
 	var leftBehind *atomic.Bool
 	return func() (string, error) {
-		if !checked && running != nil && time.Since(started) > giveUp {
-			log.Debug().Msg("windows zero-touch: the device token check got no answer, starting another")
-			leftBehind.Store(true)
-			running = nil
+		if !checked && running != nil {
+			select {
+			case checked = <-running:
+				running = nil
+			default:
+				if time.Since(started) > giveUp {
+					log.Debug().Msg("windows zero-touch: the device token check got no answer, starting another")
+					leftBehind.Store(true)
+					running = nil
+				}
+			}
 		}
-		if !checked {
-			if running == nil {
-				token, err := trw.Read()
-				if err != nil {
-					return "", fmt.Errorf("read device token: %w", err)
-				}
-				running, started, leftBehind = make(chan bool, 1), time.Now(), new(atomic.Bool)
-				go func(done chan<- bool, leftBehind *atomic.Bool) {
-					done <- registerDeviceToken(trw, checkToken, token, leftBehind)
-				}(running, leftBehind)
-				select {
-				case checked = <-running:
-					running = nil
-				case <-time.After(wait):
-				}
-			} else {
-				select {
-				case checked = <-running:
-					running = nil
-				default:
-				}
+		if !checked && running == nil {
+			token, err := trw.Read()
+			if err != nil {
+				return "", fmt.Errorf("read device token: %w", err)
+			}
+			running, started, leftBehind = make(chan bool, 1), time.Now(), new(atomic.Bool)
+			go func(done chan<- bool, leftBehind *atomic.Bool) {
+				done <- registerDeviceToken(trw, checkToken, token, leftBehind)
+			}(running, leftBehind)
+			select {
+			case checked = <-running:
+				running = nil
+			case <-time.After(wait):
 			}
 		}
 		token, err := trw.Read()
 		if err != nil {
 			return "", fmt.Errorf("read device token: %w", err)
+		}
+		// A read while a new token is being written can find the file empty.
+		if token == "" {
+			return "", errors.New("read device token: empty")
 		}
 		// sign_in_screen hides the page's links, which do nothing in the sign-in screen's view.
 		return browserURL(token) + "?setup_only=1&sign_in_screen=1", nil

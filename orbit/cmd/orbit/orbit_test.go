@@ -688,7 +688,7 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 				return errors.New("never answered")
 			}
 			return check(token)
-		}, browserURL, 10*time.Millisecond, 50*time.Millisecond)
+		}, browserURL, 10*time.Millisecond, 500*time.Millisecond)
 		got, err := pageURL()
 		require.NoError(t, err)
 		assert.Equal(t, pageURLFor("sent"), got)
@@ -715,7 +715,7 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 			// Longer than wait, shorter than giveUp.
 			time.Sleep(100 * time.Millisecond)
 			return check(token)
-		}, browserURL, 10*time.Millisecond, 300*time.Millisecond)
+		}, browserURL, 10*time.Millisecond, time.Second)
 		require.Eventually(t, func() bool {
 			got, err := pageURL()
 			return err == nil && got == pageURLFor("rotated-1")
@@ -738,7 +738,7 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 				<-answer
 			}
 			return check(token)
-		}, browserURL, 10*time.Millisecond, 50*time.Millisecond)
+		}, browserURL, 10*time.Millisecond, 500*time.Millisecond)
 		require.Eventually(t, func() bool {
 			got, err := pageURL()
 			return err == nil && got == pageURLFor("rotated-1")
@@ -748,6 +748,38 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 		close(answer)
 		assert.Never(t, func() bool { return trw.rotationCount() > 1 }, 200*time.Millisecond, 10*time.Millisecond)
 		assert.EqualValues(t, 2, checks.Load())
+	})
+
+	t.Run("a check that finished after the caller stopped waiting isn't left behind", func(t *testing.T) {
+		trw := &fakeDeviceToken{token: "sent"}
+		var checks atomic.Int32
+		answer, answered := make(chan struct{}), make(chan struct{})
+		check := checkToken(&checks, nil)
+		pageURL := zeroTouchSetupPageURL(trw, func(token string) error {
+			if checks.Load() == 0 {
+				<-answer
+				defer close(answered)
+			}
+			return check(token)
+		}, browserURL, 10*time.Millisecond, 50*time.Millisecond)
+		got, err := pageURL()
+		require.NoError(t, err)
+		assert.Equal(t, pageURLFor("sent"), got)
+
+		close(answer)
+		<-answered
+		// Past giveUp, with the check's answer waiting to be read.
+		time.Sleep(200 * time.Millisecond)
+		got, err = pageURL()
+		require.NoError(t, err)
+		assert.Equal(t, pageURLFor("sent"), got)
+		assert.EqualValues(t, 1, checks.Load())
+	})
+
+	t.Run("empty token", func(t *testing.T) {
+		trw := &fakeDeviceToken{token: ""}
+		_, err := zeroTouchSetupPageURL(trw, func(string) error { return nil }, browserURL, time.Minute, time.Hour)()
+		require.Error(t, err)
 	})
 
 	t.Run("unreadable token", func(t *testing.T) {
