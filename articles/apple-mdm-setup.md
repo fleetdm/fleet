@@ -105,7 +105,7 @@ On manually enrolled hosts, Apple blocks Managed Apple Account sign-in if:
 
 > - Only turn on these restrictions if you're just starting to roll out Managed Apple Account sign-in. If your end users already sign in with Managed Apple Accounts, leave them off for now. Hosts enrolled before Fleet 4.93 can't sign in to Managed Apple Accounts while these restrictions are on, until their next enrollment profile renewal (approximately every 6 months). Hosts that enroll on Fleet 4.93 or later support them right away.
 > - If end users on these hosts try to sign in, they see a **Verification Failed** dialog: "You can't sign into this device using this Apple ID. Contact your organization's administrator for assistance." On hosts enrolled with a Managed Apple Account (ADUE), they see **Sign-in Failed** with `AKAuthenticationError error -7013`.
-> - If you want to turn it on sooner, follow [these instructions](https://docs.google.com/document/d/1f3OZaC9lhN58esD3cXzqEePx2kq_tHX7b1KgwSEOQ3c/edit?tab=t.0).
+> - If you want to turn it on sooner, [renew the hosts' MDM certificates](#renew-mdm-certificates).
 > - Virtual machines (VMs) don't support Managed Apple Accounts and never have. After going through the SSO flow, the VM shows a sign-in verification failure (verified on macOS 26 and macOS 15).
 
 ### Renew AB:
@@ -320,6 +320,27 @@ Fleet uses SCEP certificates (1 year expiry) to authenticate the requests hosts 
 renews each host's SCEP certificates automatically every 180 days.
 
 For manually enrolled devices, if SCEP certificate renewal fails, MDM will be turned off on the host. The user will need to re-enroll the device to restore MDM management.
+
+### Renew MDM certificates
+
+To renew hosts' certificates before the automatic renewal, for example to move hosts from SCEP to ACME or to use a new Apple MDM feature:
+
+- **One host:** Go to the host's **Host details** page and select **Actions > Renew MDM certificate**.
+- **Many hosts:** Use `fleetctl` or the [Renew hosts' MDM certificates](https://fleetdm.com/docs/api/rest-api#renew-hosts-mdm-certificates) API endpoint.
+
+```sh
+fleetctl mdm renew-certificate --hosts=C02XL0GSJG5J,C02ZP1ABMD6R
+```
+
+```sh
+fleetctl mdm renew-certificate --fleet=2 --label="Engineering Macs"
+```
+
+To check whether hosts renewed, see each host's `last_mdm_enrolled_at` in the [List hosts](https://fleetdm.com/docs/api/rest-api#list-hosts) API endpoint, or the **Host details** page.
+
+> - Fleet renews about 100 hosts per hour. For example, 5,000 hosts take a little over 2 days.
+> - Offline hosts renew the next time they come online.
+> - For manually enrolled hosts, if renewal fails, MDM is turned off. Start with a small batch of hosts before renewing a whole fleet.
 
 ## Troubleshooting
 
