@@ -598,7 +598,7 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			trw := &fakeDeviceToken{token: "sent"}
 			var checks atomic.Int32
-			pageURL := zeroTouchSetupPageURL(trw, checkToken(&checks, tc.checkErr), browserURL, time.Minute)
+			pageURL := zeroTouchSetupPageURL(trw, checkToken(&checks, tc.checkErr), browserURL, time.Minute, time.Hour)
 			for range 2 {
 				got, err := pageURL()
 				require.NoError(t, err)
@@ -612,7 +612,8 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 	t.Run("failed registration is retried", func(t *testing.T) {
 		trw := &fakeDeviceToken{token: "sent", rotateErr: errors.New("fleet unreachable")}
 		var checks atomic.Int32
-		pageURL := zeroTouchSetupPageURL(trw, checkToken(&checks, fleetclient.ErrUnauthenticated), browserURL, time.Minute)
+		check := checkToken(&checks, fleetclient.ErrUnauthenticated)
+		pageURL := zeroTouchSetupPageURL(trw, check, browserURL, time.Minute, time.Hour)
 		got, err := pageURL()
 		require.NoError(t, err)
 		assert.Equal(t, pageURLFor("sent"), got)
@@ -632,7 +633,7 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 		pageURL := zeroTouchSetupPageURL(trw, func(token string) error {
 			<-answer
 			return check(token)
-		}, browserURL, 10*time.Millisecond)
+		}, browserURL, 10*time.Millisecond, time.Hour)
 		for range 2 {
 			got, err := pageURL()
 			require.NoError(t, err)
@@ -661,7 +662,7 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 				return errors.New("500 Internal Server Error")
 			}
 			return check(token)
-		}, browserURL, 10*time.Millisecond)
+		}, browserURL, 10*time.Millisecond, time.Hour)
 		got, err := pageURL()
 		require.NoError(t, err)
 		assert.Equal(t, pageURLFor("sent"), got)
@@ -675,9 +676,61 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 		assert.Equal(t, 1, trw.rotationCount())
 	})
 
+	t.Run("a check that never ends is left behind", func(t *testing.T) {
+		trw := &fakeDeviceToken{token: "sent"}
+		var checks, calls atomic.Int32
+		hang := make(chan struct{})
+		t.Cleanup(func() { close(hang) })
+		check := checkToken(&checks, fleetclient.ErrUnauthenticated)
+		pageURL := zeroTouchSetupPageURL(trw, func(token string) error {
+			if calls.Add(1) == 1 {
+				<-hang
+				return errors.New("never answered")
+			}
+			return check(token)
+		}, browserURL, 10*time.Millisecond, 50*time.Millisecond)
+		got, err := pageURL()
+		require.NoError(t, err)
+		assert.Equal(t, pageURLFor("sent"), got)
+
+		require.Eventually(t, func() bool {
+			got, err := pageURL()
+			return err == nil && got == pageURLFor("rotated-1")
+		}, 5*time.Second, 10*time.Millisecond)
+		assert.EqualValues(t, 2, calls.Load())
+		assert.Equal(t, 1, trw.rotationCount())
+	})
+
+	t.Run("a slow check that starts after one was left behind isn't left behind too", func(t *testing.T) {
+		trw := &fakeDeviceToken{token: "sent"}
+		var checks, calls atomic.Int32
+		hang := make(chan struct{})
+		t.Cleanup(func() { close(hang) })
+		check := checkToken(&checks, fleetclient.ErrUnauthenticated)
+		pageURL := zeroTouchSetupPageURL(trw, func(token string) error {
+			if calls.Add(1) == 1 {
+				<-hang
+				return errors.New("never answered")
+			}
+			// Longer than wait, shorter than giveUp.
+			time.Sleep(100 * time.Millisecond)
+			return check(token)
+		}, browserURL, 10*time.Millisecond, 300*time.Millisecond)
+		require.Eventually(t, func() bool {
+			got, err := pageURL()
+			return err == nil && got == pageURLFor("rotated-1")
+		}, 5*time.Second, 10*time.Millisecond)
+		for range 3 {
+			_, err := pageURL()
+			require.NoError(t, err)
+		}
+		assert.EqualValues(t, 2, calls.Load())
+		assert.Equal(t, 1, trw.rotationCount())
+	})
+
 	t.Run("unreadable token", func(t *testing.T) {
 		trw := &fakeDeviceToken{readErr: os.ErrNotExist}
-		_, err := zeroTouchSetupPageURL(trw, func(string) error { return nil }, browserURL, time.Minute)()
+		_, err := zeroTouchSetupPageURL(trw, func(string) error { return nil }, browserURL, time.Minute, time.Hour)()
 		require.ErrorIs(t, err, os.ErrNotExist)
 	})
 }

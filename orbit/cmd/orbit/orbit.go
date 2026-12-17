@@ -2121,7 +2121,7 @@ func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.Or
 	if runtime.GOOS != "windows" {
 		return
 	}
-	setupPageURL := zeroTouchSetupPageURL(trw, deviceClient.CheckToken, deviceClient.BrowserDeviceURL, 10*time.Second)
+	setupPageURL := zeroTouchSetupPageURL(trw, deviceClient.CheckToken, deviceClient.BrowserDeviceURL, 10*time.Second, 2*time.Minute)
 	if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
 		func(r *zerotouch.Runner) {
 			runner.Store(r)
@@ -2145,21 +2145,27 @@ type deviceTokenRotator interface {
 // Windows setup gets it registered by the periodic check minutes later, and the page would say its URL is invalid until
 // then. So the token is checked until Fleet answers, and a new one is registered if Fleet rejects it. The check runs on
 // its own, and the caller waits for it at most wait, so a Fleet that doesn't answer doesn't hold up the zero-touch runner,
-// which calls this from its one loop.
+// which calls this from its one loop. The device client has no request timeout, so a check still running after giveUp is
+// left behind and a new one starts.
 func zeroTouchSetupPageURL(
-	trw deviceTokenRotator, checkToken func(string) error, browserURL func(string) string, wait time.Duration,
+	trw deviceTokenRotator, checkToken func(string) error, browserURL func(string) string, wait, giveUp time.Duration,
 ) func() (string, error) {
 	var checked bool
 	// running receives whether Fleet knows the token on disk, once the check that's running ends.
 	var running chan bool
+	var started time.Time
 	return func() (string, error) {
+		if !checked && running != nil && time.Since(started) > giveUp {
+			log.Debug().Msg("windows zero-touch: the device token check got no answer, starting another")
+			running = nil
+		}
 		if !checked {
 			if running == nil {
 				token, err := trw.Read()
 				if err != nil {
 					return "", fmt.Errorf("read device token: %w", err)
 				}
-				running = make(chan bool, 1)
+				running, started = make(chan bool, 1), time.Now()
 				go func(done chan<- bool) { done <- registerDeviceToken(trw, checkToken, token) }(running)
 				select {
 				case checked = <-running:
