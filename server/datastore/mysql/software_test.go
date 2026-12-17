@@ -60,6 +60,7 @@ func TestSoftware(t *testing.T) {
 		{"GoBinaries", testSoftwareGoBinaries},
 		{"AITool", testSoftwareAITool},
 		{"DisplayOnlyVendor", testSoftwareDisplayOnlyVendor},
+		{"CodesignVendor", testSoftwareCodesignVendor},
 		{"UpdateHostSoftwarePreserveSources", testUpdateHostSoftwarePreserveSources},
 		{"UpdateHostSoftwareDeadlock", testUpdateHostSoftwareDeadlock},
 		{"UpdateHostSoftwareUpdatesSoftware", testUpdateHostSoftwareUpdatesSoftware},
@@ -17700,4 +17701,113 @@ func testSoftwareDisplayOnlyVendor(t *testing.T, ds *Datastore) {
 	var rpmVendors []string
 	require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &rpmVendors, `SELECT vendor FROM software WHERE source = 'rpm_packages' ORDER BY id`))
 	require.Equal(t, []string{"Red Hat, Inc.", "Rocky Enterprise Software Foundation"}, rpmVendors)
+}
+
+// testSoftwareCodesignVendor covers macOS apps and Safari extensions, whose vendor comes from the
+// code signature: it fills software already in inventory without new rows, an App Store app's
+// vendor from one host shows on every host, and a refresh without vendors, as when the signature
+// query fails, leaves them alone.
+func testSoftwareCodesignVendor(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	mac1 := test.NewHost(t, ds, "codesign-mac1", "", "codesignmac1key", "codesignmac1uuid", time.Now(), test.WithPlatform("darwin"))
+	mac2 := test.NewHost(t, ds, "codesign-mac2", "", "codesignmac2key", "codesignmac2uuid", time.Now(), test.WithPlatform("darwin"))
+
+	type row struct{ name, bundleID, source, vendor string }
+	fromRows := func(rows []row, withVendors bool) []fleet.Software {
+		out := make([]fleet.Software, 0, len(rows))
+		for _, r := range rows {
+			vendor := ""
+			if withVendors {
+				vendor = r.vendor
+			}
+			sw, err := fleet.SoftwareFromOsqueryRow(r.name, "1.0", r.source, vendor, "", "", "", r.bundleID, "", "", "", "", "")
+			require.NoError(t, err)
+			out = append(out, *sw)
+		}
+		return out
+	}
+	mac1Rows := []row{
+		{"Google Chrome", "com.google.Chrome", "apps", "Google LLC"},
+		{"Safari", "com.apple.Safari", "apps", "Apple"},
+		// Mac App Store app, named after the host's Developer ID-signed Microsoft Teams.
+		{"Microsoft Word", "com.microsoft.Word", "apps", "Microsoft Corporation"},
+		{"Microsoft Teams", "com.microsoft.teams2", "apps", "Microsoft Corporation"},
+		{"Xcode", "com.apple.dt.Xcode", "apps", ""},
+		{"Bitwarden for Safari", "", "safari_extensions", "Bitwarden Inc."},
+	}
+	// mac2 has no Developer ID-signed Microsoft app, so it reports Word without a vendor.
+	mac2Rows := []row{
+		{"Microsoft Word", "com.microsoft.Word", "apps", ""},
+		{"Safari", "com.apple.Safari", "apps", "Apple"},
+	}
+
+	type softwareRow struct {
+		ID       uint   `db:"id"`
+		Checksum []byte `db:"checksum"`
+		Name     string `db:"name"`
+		Vendor   string `db:"vendor"`
+	}
+	listSoftware := func(t *testing.T) []softwareRow {
+		var rows []softwareRow
+		require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &rows, `SELECT id, checksum, name, vendor FROM software ORDER BY id`))
+		return rows
+	}
+	vendors := func(t *testing.T) map[string]string {
+		out := map[string]string{}
+		for _, r := range listSoftware(t) {
+			out[r.Name] = r.Vendor
+		}
+		return out
+	}
+
+	// Inventory from before Fleet read the code signature, or from fleetd older than 1.66.0.
+	_, err := ds.UpdateHostSoftware(ctx, mac1.ID, fromRows(mac1Rows, false))
+	require.NoError(t, err)
+	_, err = ds.UpdateHostSoftware(ctx, mac2.ID, fromRows(mac2Rows, false))
+	require.NoError(t, err)
+	before := listSoftware(t)
+	require.Len(t, before, 6)
+
+	for _, tc := range []struct {
+		host *fleet.Host
+		rows []row
+	}{{mac2, mac2Rows}, {mac1, mac1Rows}} {
+		result, err := ds.UpdateHostSoftware(ctx, tc.host.ID, fromRows(tc.rows, true))
+		require.NoError(t, err)
+		require.Empty(t, result.Inserted)
+		require.Empty(t, result.Deleted)
+	}
+	after := listSoftware(t)
+	require.Len(t, after, len(before))
+	for i := range before {
+		require.Equal(t, before[i].ID, after[i].ID)
+		require.Equal(t, before[i].Checksum, after[i].Checksum)
+	}
+	wantVendors := map[string]string{
+		"Google Chrome":        "Google LLC",
+		"Safari":               "Apple",
+		"Microsoft Word":       "Microsoft Corporation",
+		"Microsoft Teams":      "Microsoft Corporation",
+		"Xcode":                "",
+		"Bitwarden for Safari": "Bitwarden Inc.",
+	}
+	require.Equal(t, wantVendors, vendors(t))
+
+	// mac2 shows the vendor mac1 found for Word.
+	require.NoError(t, ds.LoadHostSoftware(ctx, mac2, false))
+	for _, sw := range mac2.Software {
+		require.Equal(t, wantVendors[sw.Name], sw.Vendor, sw.Name)
+	}
+
+	// The signature query failed, so the host reports no vendors.
+	for _, tc := range []struct {
+		host *fleet.Host
+		rows []row
+	}{{mac1, mac1Rows}, {mac2, mac2Rows}} {
+		result, err := ds.UpdateHostSoftware(ctx, tc.host.ID, fromRows(tc.rows, false))
+		require.NoError(t, err)
+		require.Empty(t, result.Inserted)
+		require.Empty(t, result.Deleted)
+	}
+	require.Equal(t, after, listSoftware(t))
 }

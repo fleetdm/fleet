@@ -8246,3 +8246,113 @@ func TestProcessScriptsForNewlyFailingPoliciesScriptPlatform(t *testing.T) {
 		})
 	}
 }
+
+func TestOverrideMergeOrder(t *testing.T) {
+	order := overrideMergeOrder(osquery_utils.SoftwareOverrideQueries)
+	require.Len(t, order, len(osquery_utils.SoftwareOverrideQueries))
+	require.Less(t, slices.Index(order, "macos_firefox"), slices.Index(order, "macos_codesign"))
+	require.Less(t, slices.Index(order, "macos_firefox"), slices.Index(order, "macos_executable_sha256"))
+	for i := 1; i < len(order); i++ {
+		prev, cur := osquery_utils.SoftwareOverrideQueries[order[i-1]], osquery_utils.SoftwareOverrideQueries[order[i]]
+		if (prev.SoftwareProcessResults == nil) == (cur.SoftwareProcessResults == nil) {
+			require.Less(t, order[i-1], order[i])
+		} else {
+			require.Nil(t, prev.SoftwareProcessResults, "overrides that replace rows run first")
+		}
+	}
+}
+
+// TestPreProcessSoftwareResultsCodesign runs the macOS software queries through all the overrides,
+// as a host reports them.
+func TestPreProcessSoftwareResultsCodesign(t *testing.T) {
+	const (
+		macos    = hostDetailQueryPrefix + "software_macos"
+		firefox  = hostDetailQueryPrefix + "software_macos_firefox"
+		codesign = hostDetailQueryPrefix + "software_macos_codesign"
+		exec     = hostDetailQueryPrefix + "software_macos_executable_sha256"
+	)
+	host := &fleet.Host{ID: 1, Platform: "darwin"}
+	app := func(name, bundleID, path string) map[string]string {
+		return map[string]string{
+			"name": name, "version": "1.0", "bundle_identifier": bundleID, "extension_id": "", "extension_for": "",
+			"source": "apps", "vendor": "", "last_opened_at": "0", "installed_path": path,
+		}
+	}
+	report := func(codesignRows []map[string]string, codesignStatus fleet.OsqueryStatus) (fleet.OsqueryDistributedQueryResults, map[string]fleet.OsqueryStatus) {
+		results := fleet.OsqueryDistributedQueryResults{
+			macos: {
+				app("Firefox", "org.mozilla.firefox", "/Applications/Firefox.app"),
+				app("Google Chrome", "com.google.Chrome", "/Applications/Google Chrome.app"),
+				app("Safari", "com.apple.Safari", "/Applications/Safari.app"),
+				{"name": "Bitwarden for Safari", "version": "2.25.0", "source": "safari_extensions", "vendor": "", "installed_path": "/Applications/Bitwarden.app/Contents/PlugIns/safari.appex"},
+			},
+			firefox:  {app("Firefox ESR", "org.mozilla.firefox", "/Applications/Firefox.app")},
+			codesign: codesignRows,
+			exec:     {{"path": "/Applications/Firefox.app", "executable_sha256": "ff00", "executable_path": "/Applications/Firefox.app/Contents/MacOS/firefox"}},
+		}
+		statuses := map[string]fleet.OsqueryStatus{macos: fleet.StatusOK, firefox: fleet.StatusOK, codesign: codesignStatus, exec: fleet.StatusOK}
+		return results, statuses
+	}
+	codesignRows := func(withAuthority bool) []map[string]string {
+		rows := []map[string]string{
+			{"path": "/Applications/Firefox.app", "team_identifier": "43AQ936H96", "cdhash_sha256": "aa", "authority": "Developer ID Application: Mozilla Corporation (43AQ936H96)"},
+			{"path": "/Applications/Google Chrome.app", "team_identifier": "EQHXZ8M8AV", "cdhash_sha256": "bb", "authority": "Developer ID Application: Google LLC (EQHXZ8M8AV)"},
+			{"path": "/Applications/Safari.app", "team_identifier": "", "cdhash_sha256": "cc", "authority": "Software Signing"},
+			{"path": "/Applications/Bitwarden.app/Contents/PlugIns/safari.appex", "team_identifier": "2BUA8C4S2C", "cdhash_sha256": "dd", "authority": "Developer ID Application: Bitwarden Inc. (2BUA8C4S2C)"},
+		}
+		if !withAuthority {
+			for _, r := range rows {
+				delete(r, "authority")
+			}
+		}
+		return rows
+	}
+	byName := func(rows []map[string]string) map[string]map[string]string {
+		out := map[string]map[string]string{}
+		for _, r := range rows {
+			out[r["name"]] = r
+		}
+		return out
+	}
+
+	t.Run("firefox keeps its signature on every refresh", func(t *testing.T) {
+		for range 20 {
+			results, statuses := report(codesignRows(true), fleet.StatusOK)
+			preProcessSoftwareResults(t.Context(), host, results, statuses, nil, osquery_utils.SoftwareOverrideQueries, slog.New(slog.DiscardHandler))
+			rows := byName(results[macos])
+			require.Len(t, rows, 4)
+			require.NotContains(t, rows, "Firefox")
+			ff := rows["Firefox ESR"]
+			require.Equal(t, "Mozilla Corporation", ff["vendor"])
+			require.Equal(t, "43AQ936H96", ff["team_identifier"])
+			require.Equal(t, "aa", ff["cdhash_sha256"])
+			require.Equal(t, "ff00", ff["executable_sha256"])
+			require.Equal(t, "Google LLC", rows["Google Chrome"]["vendor"])
+			require.Equal(t, "Apple", rows["Safari"]["vendor"])
+			require.Equal(t, "Bitwarden Inc.", rows["Bitwarden for Safari"]["vendor"])
+		}
+	})
+
+	t.Run("fleetd without the authority column", func(t *testing.T) {
+		results, statuses := report(codesignRows(false), fleet.StatusOK)
+		preProcessSoftwareResults(t.Context(), host, results, statuses, nil, osquery_utils.SoftwareOverrideQueries, slog.New(slog.DiscardHandler))
+		rows := byName(results[macos])
+		require.Len(t, rows, 4)
+		for name, r := range rows {
+			require.Empty(t, r["vendor"], name)
+		}
+		require.Equal(t, "EQHXZ8M8AV", rows["Google Chrome"]["team_identifier"])
+	})
+
+	t.Run("failed signature query", func(t *testing.T) {
+		results, statuses := report(nil, fleet.OsqueryStatus(1))
+		skipped := preProcessSoftwareResults(t.Context(), host, results, statuses, map[string]string{codesign: "error"}, osquery_utils.SoftwareOverrideQueries, slog.New(slog.DiscardHandler))
+		require.Contains(t, skipped, "software_macos_codesign")
+		rows := byName(results[macos])
+		require.Len(t, rows, 4)
+		for name, r := range rows {
+			require.Empty(t, r["vendor"], name)
+			require.NotContains(t, r, "team_identifier", name)
+		}
+	})
+}

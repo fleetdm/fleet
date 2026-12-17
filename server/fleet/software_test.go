@@ -1623,18 +1623,23 @@ func TestSoftwareIdentityVendor(t *testing.T) {
 			"830aa458f745ec4ded4831880d1b35a5",
 			"Adobe Color Themes\x007.0.0\x00adobe_plugins\x00\x00\x00Adobe\x00\x00com.adobe.colorthemes\x00",
 		},
+		// Display-only sources. The vendor below is left out of the identity, so these are the
+		// checksums the rows already have, from when no vendor was collected.
 		{
-			Software{Name: "Safari", Version: "18.1", Source: "apps", BundleIdentifier: "com.apple.Safari"},
+			Software{Name: "Safari", Version: "18.1", Source: "apps", BundleIdentifier: "com.apple.Safari", Vendor: "Apple"},
 			"fc4bb06eb6acf89182760c1e275d0b71",
 			"Safari\x0018.1\x00apps\x00com.apple.Safari",
 		},
 		{
-			Software{Name: "1Password for Safari", Version: "2.25.0", Source: "safari_extensions"},
+			Software{Name: "Google Chrome", Version: "131.0.6778.86", Source: "apps", BundleIdentifier: "com.google.Chrome", Vendor: "Google LLC"},
+			"dcaca66bdc9af76ee916d7a92f56a12e",
+			"Google Chrome\x00131.0.6778.86\x00apps\x00com.google.Chrome",
+		},
+		{
+			Software{Name: "1Password for Safari", Version: "2.25.0", Source: "safari_extensions", Vendor: "AgileBits Inc."},
 			"5abca3e8c80cf5b6d5c5c2a6bfa1fb2e",
 			"1Password for Safari\x002.25.0\x00safari_extensions\x00",
 		},
-		// Display-only sources. The vendor below is left out of the identity, so these are the
-		// checksums the rows already have, from when no vendor was collected.
 		{
 			Software{Name: "express", Version: "4.21.1", Source: "npm_packages", Vendor: "TJ Holowaychuk"},
 			"cebd85d2662c4a7346f4f766dc4e2a14",
@@ -1694,10 +1699,10 @@ func TestSoftwareIdentityVendor(t *testing.T) {
 }
 
 func TestSoftwareVendorIsDisplayOnly(t *testing.T) {
-	for _, source := range []string{"npm_packages", "python_packages", "chocolatey_packages", "chrome_extensions", "firefox_addons", "deb_packages", "pacman_packages"} {
+	for _, source := range []string{"npm_packages", "python_packages", "chocolatey_packages", "chrome_extensions", "firefox_addons", "deb_packages", "pacman_packages", "apps", "safari_extensions"} {
 		assert.True(t, SoftwareVendorIsDisplayOnly(source), source)
 	}
-	for _, source := range []string{"programs", "rpm_packages", "vscode_extensions", "jetbrains_plugins", "adobe_plugins", "apps", "safari_extensions", "homebrew_packages", ""} {
+	for _, source := range []string{"programs", "rpm_packages", "vscode_extensions", "jetbrains_plugins", "adobe_plugins", "homebrew_packages", ""} {
 		assert.False(t, SoftwareVendorIsDisplayOnly(source), source)
 	}
 }
@@ -1734,7 +1739,7 @@ func TestSoftwareFromOsqueryRowVendor(t *testing.T) {
 	}
 
 	// Display-only sources lose the email.
-	for _, source := range []string{"npm_packages", "python_packages", "chocolatey_packages", "chrome_extensions", "firefox_addons", "deb_packages", "pacman_packages"} {
+	for _, source := range []string{"npm_packages", "python_packages", "chocolatey_packages", "chrome_extensions", "firefox_addons", "deb_packages", "pacman_packages", "apps", "safari_extensions"} {
 		assert.Equal(t, "Anthropic", fromRow(source, "Anthropic <support@anthropic.com>").Vendor, source)
 	}
 	// Other sources keep the value as reported, since it's part of their identity.

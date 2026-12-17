@@ -345,6 +345,10 @@ func withAuthorVendors(rows []map[string]string) []map[string]string {
 		if r["vendor"] != "" || !fleet.SoftwareVendorIsDisplayOnly(r["source"]) {
 			continue
 		}
+		if r["source"] == "apps" || r["source"] == "safari_extensions" {
+			// Their vendor comes from the code signature, see codesignAuthority.
+			continue
+		}
 		pick := stablePercentile("vendor", r["source"]+"\x00"+r["name"])
 		vendor := authorVendors[pick%len(authorVendors)]
 		if r["source"] == "deb_packages" {
@@ -3286,6 +3290,21 @@ func stablePercentile(property, name string) int {
 	return (int(sum[0])<<8 | int(sum[1])) % 100
 }
 
+// codesignAuthority simulates the authority column of fleetd's codesign table. It's derived from
+// the name, so all agents report the same authority for an app, as real hosts do.
+func codesignAuthority(name, teamIdentifier string) string {
+	switch pick := stablePercentile("authority", name); {
+	case pick < 70:
+		return fmt.Sprintf("Developer ID Application: %s Developer (%s)", name, teamIdentifier)
+	case pick < 80:
+		return "Apple Mac OS Application Signing"
+	case pick < 90:
+		return "macOS Software Signing"
+	default:
+		return ""
+	}
+}
+
 // homebrewExecutableHashes simulates the macos_homebrew_executable_sha256 software override
 // query: one row per Mach-O executable a Homebrew formula installs under its keg, hashed by the
 // fleetd executable_hashes table. That fan-out, not the number of formulae, is what sizes a macOS
@@ -4242,7 +4261,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 		if ss == fleet.StatusOK {
 			if len(cachedResults.software) > 0 {
 				for _, s := range cachedResults.software {
-					if s["source"] != "apps" {
+					if s["source"] != "apps" && s["source"] != "safari_extensions" {
 						continue
 					}
 					installedPath := s["installed_path"]
@@ -4255,6 +4274,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 						"path":            installedPath,
 						"team_identifier": teamIdentifier,
 						"cdhash_sha256":   cdhashSHA256,
+						"authority":       codesignAuthority(s["name"], teamIdentifier),
 					})
 				}
 			}
