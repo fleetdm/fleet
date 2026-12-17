@@ -321,22 +321,29 @@ type Runner struct {
 	// failedReportDelay and failedReportNextAttempt pace reports of a failed setup that Fleet refused or didn't get.
 	failedReportDelay       time.Duration
 	failedReportNextAttempt time.Time
-	// updateChecked is set once this run of fleetd knows it's the latest version, or gave up finding out.
-	updateChecked bool
+	// update is how far this run of fleetd is with its update check before the sign-in page.
+	update updateState
 	// updateCheck is the update check under way, if any, and updateCheckNext when the next one may start.
 	updateCheck     chan updateCheckResult
 	updateCheckNext time.Time
-	// updateRestarting is set once an update asked for fleetd's restart: the sign-in page waits for the new version.
-	updateRestarting bool
 	// updateGateStarted is when Fleet first answered in this run: the sign-in page's wait for the update check counts from it.
 	updateGateStarted time.Time
-	updateGateLogged  bool
 	// signInPageShown is set while the view has Fleet's sign-in page.
 	signInPageShown bool
-	// updateHeldFor is how long this run has held fleetd's updates back, counted up to updateHoldLast, the last step that did.
-	updateHeldFor  time.Duration
-	updateHoldLast time.Time
+	// updateHoldUntil is when this run stops holding fleetd's updates back. It's set when the hold first begins and never
+	// moved: a hold that lapses for a moment mustn't start the limit again.
+	updateHoldUntil time.Time
 }
+
+type updateState int
+
+const (
+	updateChecking updateState = iota
+	// updateSettled: this run of fleetd knows it's the latest version, or gave up finding out.
+	updateSettled
+	// updateRestarting: an update asked for fleetd's restart, and the sign-in page waits for the new version.
+	updateRestarting
+)
 
 type updateCheckResult struct {
 	updated bool
@@ -427,7 +434,9 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 		disableSetupExperience:     opts.DisableSetupExperience,
 		removeDownloadedComponents: opts.RemoveDownloadedComponents,
 		checkForUpdates:            opts.CheckForUpdates,
-		updateChecked:              opts.CheckForUpdates == nil,
+	}
+	if opts.CheckForUpdates == nil {
+		r.update = updateSettled
 	}
 	st, err := readState(r.dir)
 	if err != nil {
@@ -439,7 +448,7 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 	r.state = st
 	// A fleetd that restarted while the end user had the sign-in page doesn't take the page away to check for updates.
 	if view, err := r.readViewConfig(); err == nil && st.Phase == PhaseSignIn && view.URL != "" {
-		r.updateChecked, r.signInPageShown = true, true
+		r.update, r.signInPageShown = updateSettled, true
 	}
 	r.held.Store(st.FleetHeld)
 	r.released.Store(st.Phase == PhaseDone)
@@ -627,9 +636,12 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	// The sign-in page's wait for the update check counts from Fleet's first answer, also during Windows setup.
 	if cfg != nil && r.updateGateStarted.IsZero() {
 		r.updateGateStarted = now
+		if r.update == updateChecking {
+			log.Info().Dur("limit", updateGateLimit).Msg("windows zero-touch: the sign-in page waits for fleetd's update check")
+		}
 	}
 	r.updateBeforeSignIn(now)
-	if r.updateRestarting {
+	if r.update == updateRestarting {
 		// fleetd is about to restart on its new version, which goes on from here.
 		return false, nil
 	}
@@ -730,10 +742,10 @@ func (r *Runner) updateBeforeSignIn(now time.Time) {
 			case res.updated && r.updatesHeldNow():
 				// The sign-in page stopped waiting. The new version starts with fleetd's next start.
 				log.Info().Msg("windows zero-touch: fleetd updated after the sign-in page showed, not restarting during setup")
-				r.updateChecked = true
+				r.update = updateSettled
 			case res.updated:
 				log.Info().Msg("windows zero-touch: fleetd updated before the sign-in page, restarting")
-				r.updateChecked, r.updateRestarting = true, true
+				r.update = updateRestarting
 				// The next run prepares again, which registers the updated credential provider. The sign-in screen loads it at
 				// its next start.
 				if r.state.Phase == PhaseSignIn {
@@ -747,13 +759,13 @@ func (r *Runner) updateBeforeSignIn(now time.Time) {
 				r.updateCheckNext = now.Add(updateCheckInterval)
 			default:
 				log.Info().Msg("windows zero-touch: fleetd is up to date")
-				r.updateChecked = true
+				r.update = updateSettled
 			}
 		default:
 		}
 		return
 	}
-	if r.updateChecked || (r.state.Phase != PhasePreparing && r.state.Phase != PhaseSignIn) || now.Before(r.updateCheckNext) {
+	if r.update != updateChecking || (r.state.Phase != PhasePreparing && r.state.Phase != PhaseSignIn) || now.Before(r.updateCheckNext) {
 		return
 	}
 	results := make(chan updateCheckResult, 1)
@@ -766,21 +778,14 @@ func (r *Runner) updateBeforeSignIn(now time.Time) {
 
 // waitsForUpdate reports whether the sign-in page waits for fleetd's update check, for updateGateLimit at most.
 func (r *Runner) waitsForUpdate(now time.Time) bool {
-	if r.updateRestarting {
-		return true
-	}
-	if r.updateChecked {
-		return false
+	if r.update != updateChecking {
+		return r.update == updateRestarting
 	}
 	if now.Sub(r.updateGateStarted) < updateGateLimit {
-		if !r.updateGateLogged {
-			log.Info().Msg("windows zero-touch: checking for fleetd's update before the sign-in page")
-			r.updateGateLogged = true
-		}
 		return true
 	}
 	log.Warn().Msg("windows zero-touch: fleetd's update check didn't finish in time, setting up with this version")
-	r.updateChecked = true
+	r.update = updateSettled
 	return false
 }
 
@@ -791,15 +796,12 @@ func (r *Runner) updatesHeldNow() bool {
 // wantsUpdatesHeld reports whether fleetd's updates wait for setup, see HoldsUpdates.
 func (r *Runner) wantsUpdatesHeld(now time.Time) bool {
 	if !r.updatesHeldNow() {
-		r.updateHoldLast = time.Time{}
 		return false
 	}
-	// Added up over the run: a hold that lapses for a moment mustn't start the limit again.
-	if !r.updateHoldLast.IsZero() {
-		r.updateHeldFor += now.Sub(r.updateHoldLast)
+	if r.updateHoldUntil.IsZero() {
+		r.updateHoldUntil = now.Add(updateHoldLimit)
 	}
-	r.updateHoldLast = now
-	return r.updateHeldFor < updateHoldLimit
+	return now.Before(r.updateHoldUntil)
 }
 
 func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
