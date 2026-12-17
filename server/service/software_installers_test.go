@@ -205,19 +205,21 @@ func TestSoftwareInstallersAuth(t *testing.T) {
 			// Download and request a token for a package id that doesn't exist, users without read access
 			// should get a permission error and the others a not found error.
 			_, err = svc.DownloadSoftwareInstaller(ctx, false, "media", 1, tt.teamID, new(uint(2)))
-			if tt.teamID == nil {
+			switch {
+			case tt.teamID == nil:
 				require.Error(t, err)
-			} else if tt.shouldFailRead {
+			case tt.shouldFailRead:
 				checkAuthErr(t, true, err)
-			} else {
+			default:
 				require.True(t, fleet.IsNotFound(err))
 			}
 			_, err = svc.GenerateSoftwareInstallerToken(ctx, "media", 1, tt.teamID, new(uint(2)))
-			if tt.teamID == nil {
+			switch {
+			case tt.teamID == nil:
 				require.Error(t, err)
-			} else if tt.shouldFailRead {
+			case tt.shouldFailRead:
 				checkAuthErr(t, true, err)
-			} else {
+			default:
 				require.True(t, fleet.IsNotFound(err))
 			}
 
