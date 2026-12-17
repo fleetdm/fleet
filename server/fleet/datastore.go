@@ -4399,6 +4399,12 @@ type Datastore interface {
 	SaveServiceNowAPIKey(ctx context.Context, apiKey string) error
 	DeleteServiceNowIntegration(ctx context.Context) error
 	SaveServiceNowHost(ctx context.Context, hostID uint, externalID string, checksum []byte, syncedAt time.Time) error
+	ServiceNowSyncStatus(ctx context.Context) (*ServiceNowSyncStatus, error)
+	DeleteServiceNowHosts(ctx context.Context) error
+	SetServiceNowSyncURL(ctx context.Context, url string) error
+	SetServiceNowSyncResult(ctx context.Context, state ServiceNowState, errorMessage string, at time.Time) error
+	ListServiceNowHostVitals(ctx context.Context, afterID uint, limit int) ([]*ServiceNowHostVitals, error)
+	ListServiceNowLinkedHosts(ctx context.Context, externalIDs []string) ([]*ServiceNowLinkedHost, error)
 
 	// GetGoogleConditionalAccessIntegration returns the Google conditional access integration.
 	// Returns a NotFoundError error if there's none.
