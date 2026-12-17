@@ -268,7 +268,7 @@ When sharing access to a Google Doc outside of the company, first prefix the nam
 
 ### Collaborating on Keynote presentations
 
-Keynote collaboration works in real time, like Google Slides. Everyone in the presentation sees changes as they happen, and each person's selection shows in a different color. Every Fleetie has a Managed Apple Account (formerly called a managed Apple ID) for work. Your Fleet-issued Mac should be signed in to iCloud with your Managed Apple Account, and a policy in Fleet Desktop tells you if it isn't.
+Keynote collaboration works in real time, like Google Slides. Everyone in the presentation sees changes as they happen, and each person's selection shows in a different color. Every Fleetie has a Managed Apple Account (formerly called a managed Apple ID) for work. Your Fleet-issued Mac should be signed in to iCloud with your Managed Apple Account, and a policy in Fleet Desktop tells you if it isn't. Fleet installs Keynote on your Mac and keeps it up to date.
 
 #### Sign in to your Managed Apple Account
 

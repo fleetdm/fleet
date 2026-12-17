@@ -189,6 +189,7 @@ policies:
   - path: ../lib/macos/policies/1password-installed.yml
   - path: ../lib/macos/policies/nudge-removed.yml
   - path: ../lib/macos/policies/fleet-desktop-installed.yml
+  - path: ../lib/macos/policies/keynote-installed.yml
   - path: ../lib/macos/policies/install-fleet-desktop-launch-agent.yml
   - path: ../lib/macos/policies/fleet-desktop-menu-bar-hidden.yml
   - path: ../lib/macos/policies/santa-endpoint-security-extension-active.yml
@@ -353,6 +354,7 @@ software:
       display_name: "Keynote"
       platform: darwin
       self_service: true
+      setup_experience: true
       categories:
         - Productivity
   fleet_maintained_apps:
