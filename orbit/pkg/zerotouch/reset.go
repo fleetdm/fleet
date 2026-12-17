@@ -227,9 +227,12 @@ func createTemp(path string) (string, *os.File, error) {
 	return tmp, f, err
 }
 
-// writeResetAnswerFile writes the answer file with a new password.
+// writeResetAnswerFile writes the answer file with a new password for the setup account. Windows asks for an account in setup
+// unless the answer file has one, so the password is stored there, where only SYSTEM and Administrators can read it. Each
+// fleetd start writes a new one: Windows keeps the copy of the answer file a reset used where every user can read it. fleetd
+// changes the account's password as soon as it starts after the reset, and deletes the account once Windows setup ended.
 func writeResetAnswerFile(dir string, sys ResetSystem) error {
-	password, err := newResetPassword()
+	password, err := newRandomPassword()
 	if err != nil {
 		return err
 	}
@@ -352,20 +355,16 @@ func writeIfChanged(path string, data []byte, sys ResetSystem) error {
 }
 
 var (
-	resetPasswordCharacters = regexp.MustCompile(`^[A-Za-z0-9+/=-]+$`)
+	resetPasswordCharacters = regexp.MustCompile(`^[A-Za-z0-9_!-]+$`)
 )
 
-// newResetPassword returns a random password for the setup account. Windows asks for an account in setup unless the answer file has
-// one, so the password is stored there, where only SYSTEM and Administrators can read it. Each fleetd start writes a new one:
-// Windows keeps the copy of the answer file a reset used where every user can read it. fleetd changes the account's password as
-// soon as it starts after the reset, and deletes the account once Windows setup ended.
-func newResetPassword() (string, error) {
+// newRandomPassword returns a random password that meets Windows' complexity rules whatever the random part holds.
+func newRandomPassword() (string, error) {
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	// The suffix meets Windows' complexity rule whatever the random part holds.
-	return base64.StdEncoding.EncodeToString(b) + "aA1-", nil
+	return base64.RawURLEncoding.EncodeToString(b) + "aA1!", nil
 }
 
 // resetAnswerFile returns the answer file for a device of this architecture. It's fixed, apart from the password: the guide's
@@ -375,7 +374,7 @@ func resetAnswerFile(arch, password string) ([]byte, error) {
 		return nil, fmt.Errorf("no answer file for architecture %q", arch)
 	}
 	if !resetPasswordCharacters.MatchString(password) {
-		return nil, errors.New("the setup account's password must be base64")
+		return nil, errors.New("the setup account's password may hold only letters, digits, -, _ and !")
 	}
 	return []byte(strings.NewReplacer("{{arch}}", arch, "{{password}}", password).Replace(resetAnswerFileTemplate)), nil
 }
@@ -467,7 +466,11 @@ L "${copy}: $cleanup"
 $code = -1
 for ($i = 1; $i -le 10; $i++) {
   try {
-    $p = Start-Process msiexec.exe -ArgumentList '/i', '` + resetDir + `\` + resetMSIName + `', '/qn', '/norestart', '/l*v!', 'C:\Windows\Temp\zt-msi.log' -Wait -PassThru
+    # -Wait would also wait for any process msiexec leaves running. Without -Wait the process object may hold no handle yet, and
+    # ExitCode can't be read if msiexec exits before one is opened.
+    $p = Start-Process msiexec.exe -ArgumentList '/i', '` + resetDir + `\` + resetMSIName + `', '/qn', '/norestart', '/l*v!', 'C:\Windows\Temp\zt-msi.log' -PassThru
+    $null = $p.Handle
+    $p.WaitForExit()
     $code = $p.ExitCode
   } catch { L "msiexec error $_" }
   L "msiexec exit $code"

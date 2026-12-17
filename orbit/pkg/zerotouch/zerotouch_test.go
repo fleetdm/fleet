@@ -1470,6 +1470,19 @@ func TestRunnerWaitsForDeviceProfiles(t *testing.T) {
 }
 
 func TestRunnerBreakOut(t *testing.T) {
+	// Zero-touch still set the device up, so the files that bring a reset back to zero-touch stay.
+	requireResetArmed := func(t *testing.T, h *harness) {
+		t.Helper()
+		setUp, known := SetUpWithZeroTouch(h.root)
+		require.True(t, setUp)
+		require.True(t, known)
+		msi := filepath.Join(t.TempDir(), "2c33.msi")
+		require.NoError(t, os.WriteFile(msi, []byte("msi"), 0o600))
+		dir := filepath.Join(t.TempDir(), "AutoApply")
+		require.NoError(t, armResetFor(h.root, dir, true, &fakeResetSystem{msi: msi}))
+		require.FileExists(t, filepath.Join(dir, resetAnswerName))
+		require.FileExists(t, filepath.Join(dir, resetMSIName))
+	}
 	settingUp := &fleet.OrbitWindowsZeroTouch{
 		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
@@ -1533,6 +1546,8 @@ func TestRunnerBreakOut(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, active)
 			require.Nil(t, h.newRunner())
+
+			requireResetArmed(t, h)
 		})
 	}
 
@@ -1553,6 +1568,7 @@ func TestRunnerBreakOut(t *testing.T) {
 		require.True(t, h.step())
 		require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports)
 		require.Empty(t, h.client.results)
+		requireResetArmed(t, h)
 	})
 }
 

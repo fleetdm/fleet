@@ -4,8 +4,6 @@
 package zerotouch
 
 import (
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"unicode/utf16"
@@ -72,16 +70,6 @@ func utf16Ptr(s string) *uint16 {
 		panic(err)
 	}
 	return p
-}
-
-// newRandomPassword returns a random password that meets Windows' complexity rules. Nobody stores it: the view account
-// gets a new one at every logon, and the setup account's is never used again.
-func newRandomPassword() (string, error) {
-	b := make([]byte, 24)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(b) + "aA1!", nil
 }
 
 // localAccountExists reports whether a local account exists.

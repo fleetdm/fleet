@@ -16,12 +16,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var resetPasswordRegexp = regexp.MustCompile(`<Value>([A-Za-z0-9+/=-]+)</Value>`)
+var resetPasswordRegexp = regexp.MustCompile(`<Value>([A-Za-z0-9_!-]+)</Value>`)
 
 func TestResetAnswerFile(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
-			b, err := resetAnswerFile(arch, "c2VjcmV0+/=aA1-")
+			b, err := resetAnswerFile(arch, "c2VjcmV0_-aA1!")
 			require.NoError(t, err)
 			s := string(b)
 			require.Contains(t, s, resetMarker)
@@ -29,7 +29,7 @@ func TestResetAnswerFile(t *testing.T) {
 			require.Equal(t, 2, strings.Count(s, `processorArchitecture="`+arch+`"`))
 			// fleetd finds and retires the setup account by its name and description.
 			require.Contains(t, s, "<Name>"+SetupAccountName+"</Name><Description>"+SetupAccountDescription+"</Description>"+
-				"<Group>Administrators</Group><Password><Value>c2VjcmV0+/=aA1-</Value>")
+				"<Group>Administrators</Group><Password><Value>c2VjcmV0_-aA1!</Value>")
 
 			var doc struct {
 				Settings []struct {
