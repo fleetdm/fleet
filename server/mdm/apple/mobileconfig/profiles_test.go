@@ -2,6 +2,7 @@ package mobileconfig
 
 import (
 	"bytes"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -47,4 +48,34 @@ func TestFleetdProfileTemplate(t *testing.T) {
 		require.True(t, enableScripts)
 
 	}
+}
+
+func TestEntraEnterpriseSSOProfile(t *testing.T) {
+	data, err := os.ReadFile("../../../../docs/solutions/macos/configuration-profiles/entra-enterprise-sso.mobileconfig")
+	require.NoError(t, err)
+	profile := Mobileconfig(data)
+	_, err = profile.ParseConfigProfile()
+	require.NoError(t, err)
+	require.NoError(t, profile.ScreenPayloads(false))
+
+	var config struct {
+		PayloadContent []map[string]any
+	}
+	_, err = plist.Unmarshal(data, &config)
+	require.NoError(t, err)
+	require.Len(t, config.PayloadContent, 1)
+	payload := config.PayloadContent[0]
+	require.Equal(t, "com.apple.extensiblesso", payload["PayloadType"])
+	require.Equal(t, "com.microsoft.CompanyPortalMac.ssoextension", payload["ExtensionIdentifier"])
+	require.Equal(t, "UBF8T346G9", payload["TeamIdentifier"])
+	require.Equal(t, "Redirect", payload["Type"])
+	require.Contains(t, payload["URLs"], "https://login.microsoftonline.com")
+
+	// Both the legacy and current Platform SSO settings must be absent.
+	require.NotContains(t, payload, "AuthenticationMethod")
+	require.NotContains(t, payload, "PlatformSSO")
+	extension, ok := payload["ExtensionData"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "com.fleetdm.orbit", extension["AppAllowList"])
+	require.EqualValues(t, 1, extension["browser_sso_interaction_enabled"])
 }

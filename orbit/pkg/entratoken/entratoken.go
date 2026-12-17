@@ -1,11 +1,10 @@
 // Package entratoken gets an Entra ID token carrying the device's Entra device ID.
 //
 // On macOS the authorize request goes through Apple's URL loading system so the Microsoft
-// Enterprise SSO extension (Company Portal) can attach the device's Platform SSO
-// credentials. The extension only does so for processes whose signing identifier is in
-// its AppAllowList, and only in the session of the user that registered the device, so
-// the resulting token proves the request came from that device. On Windows it carries the
-// logged-in user's PRT SSO cookies, which Windows binds to the device.
+// Enterprise SSO extension (Company Portal) can authenticate the registered device
+// with or without Platform SSO. Orbit must be in the extension's AppAllowList and run
+// in the registered user's session. On Windows the request carries the logged-in
+// user's PRT SSO cookies, which Windows binds to the device.
 package entratoken
 
 import (
@@ -32,7 +31,7 @@ const (
 	authority = "https://login.microsoftonline.com"
 	// No offline_access: the token is only used to prove the device ID, so no refresh token is requested.
 	scope = "openid profile"
-	// essential makes Entra fail the request instead of omitting the device ID.
+	// Request the device ID. Fleet rejects tokens that omit it.
 	claims = `{"id_token":{"deviceid":{"essential":true}}}`
 )
 
