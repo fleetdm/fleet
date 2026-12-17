@@ -80,7 +80,7 @@ func TestDecryptUndecryptable(t *testing.T) {
 	msg, err := scep.ParsePKIMessage(req.Raw)
 	require.NoError(t, err)
 
-	require.ErrorIs(t, msg.DecryptPKIEnvelope(caCert, caKey), rsa.ErrDecryption)
+	require.ErrorAs(t, msg.DecryptPKIEnvelope(caCert, caKey), new(*pkcs7.DecryptError))
 	err = envelope.Decrypt(msg, caCert, caKey)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, rsa.ErrDecryption)
@@ -290,6 +290,33 @@ func TestDecryptCASerialNumber(t *testing.T) {
 	}
 }
 
+func TestDecryptLargeCSRKey(t *testing.T) {
+	caCert, caKey, err := depot.NewSCEPCACertKey()
+	require.NoError(t, err)
+	r := newRequester(t)
+	n := new(big.Int).Lsh(big.NewInt(1), cryptoutil.MaxRSAKeyBits)
+	r.csr = withPublicKey(t, r.csr, &rsa.PublicKey{N: n.Add(n, big.NewInt(1)), E: 65537})
+	msg := r.pkcsReq(t, caCert, nil)
+
+	err = envelope.Decrypt(msg, caCert, caKey)
+	require.ErrorContains(t, err, "larger than supported")
+	require.NotErrorAs(t, err, new(*scep.PKIEnvelopeError))
+	require.Nil(t, msg.CSRReqMessage)
+}
+
+func TestDecryptInvalidCSRSignature(t *testing.T) {
+	caCert, caKey, err := depot.NewSCEPCACertKey()
+	require.NoError(t, err)
+	r := newRequester(t)
+	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	r.csr = withPublicKey(t, r.csr, otherKey.Public())
+
+	err = envelope.Decrypt(r.pkcsReq(t, caCert, nil), caCert, caKey)
+	require.ErrorAs(t, err, new(*scep.PKIEnvelopeError))
+	require.ErrorContains(t, err, "invalid CSR signature")
+}
+
 type issuerAndSerial struct {
 	IssuerName   asn1.RawValue
 	SerialNumber *big.Int
@@ -384,6 +411,31 @@ func (r requester) signAs(t *testing.T, envelope []byte, messageType scep.Messag
 	raw, err := sd.Finish()
 	require.NoError(t, err)
 	return raw
+}
+
+// withPublicKey returns csr with its public key replaced by pub and its signature left as it is.
+func withPublicKey(t *testing.T, csr *x509.CertificateRequest, pub crypto.PublicKey) *x509.CertificateRequest {
+	t.Helper()
+	var req struct {
+		Info struct {
+			Version    int
+			Subject    asn1.RawValue
+			PublicKey  asn1.RawValue
+			Attributes asn1.RawValue
+		}
+		SignatureAlgorithm asn1.RawValue
+		Signature          asn1.RawValue
+	}
+	_, err := asn1.Unmarshal(csr.Raw, &req)
+	require.NoError(t, err)
+	spki, err := x509.MarshalPKIXPublicKey(pub)
+	require.NoError(t, err)
+	req.Info.PublicKey = asn1.RawValue{FullBytes: spki}
+	der, err := asn1.Marshal(req)
+	require.NoError(t, err)
+	modified, err := x509.ParseCertificateRequest(der)
+	require.NoError(t, err)
+	return modified
 }
 
 // scepOID returns the object identifier of a SCEP attribute: 2 messageType, 3 pkiStatus, 5 senderNonce,

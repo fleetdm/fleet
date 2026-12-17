@@ -24,8 +24,8 @@ require (
 	github.com/gorilla/mux v1.8.1 // indirect
 	github.com/groob/plist v0.0.0-20220217120414-63fa881b19a5 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
-	github.com/smallstep/pkcs7 v0.2.3 // indirect
-	github.com/smallstep/scep v0.0.0-20241223071629-a37a330173bc // indirect
+	github.com/smallstep/pkcs7 v0.3.0 // indirect
+	github.com/smallstep/scep v0.2.0 // indirect
 	go.mozilla.org/pkcs7 v0.9.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
