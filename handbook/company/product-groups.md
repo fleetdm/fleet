@@ -69,7 +69,7 @@ At Fleet, [anyone can contribute](https://fleetdm.com/handbook/company#openness)
 - GitOps engine
 - MCP server
 
-> The [Slack channel](https://fleetdm.slack.com/archives/C084F4MKYSJ), [kanban release board](https://github.com/orgs/fleetdm/projects/71), and [GitHub label](https://github.com/fleetdm/fleet/labels/%23g-orchestration) for this product group is `#g-orchestration`.
+> The [Slack channel](https://fleetdm.slack.com/archives/C084F4MKYSJ), [kanban release board](https://github.com/orgs/fleetdm/projects/71), and [GitHub label](https://github.com/fleetdm/fleet/labels?q=%23g-ai-native) for this product group is `#g-ai-native`.
 
 
 ### Supply Chain group
@@ -208,6 +208,8 @@ The goal of the First impressions product group is to put Fleet's best foot forw
 - Self-service
 - WebRTC
 
+> The Slack channel (TODO: link), kanban board (TODO: link), and [GitHub label](https://github.com/fleetdm/fleet/labels?q=%23g-cowork) for this product group is `#g-cowork`.
+
 
 ### Agent and employee analytics (DEX) group
 
@@ -221,6 +223,8 @@ The goal of the First impressions product group is to put Fleet's best foot forw
 
 **Areas of expertise**:
 - Software usage
+
+> The Slack channel (TODO: link), kanban board (TODO: link), and [GitHub label](https://github.com/fleetdm/fleet/labels?q=%23g-dex) for this product group is `#g-dex`.
 
 
 ### Ultra rugged group
@@ -240,6 +244,8 @@ The goal of the First impressions product group is to put Fleet's best foot forw
 - Zebra StageNow
 - OEMConfig
 - Honeywell (now Brady) Enterprise Provisioner
+
+> The Slack channel (TODO: link), kanban board (TODO: link), and [GitHub label](https://github.com/fleetdm/fleet/labels?q=%23g-rugged) for this product group is `#g-rugged`.
 
 
 <!--
