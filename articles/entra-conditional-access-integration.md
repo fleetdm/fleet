@@ -291,7 +291,7 @@ https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-you
 
 The end user opens the **Self-service** web clip and signs in to Microsoft once. Microsoft Authenticator registers the device with Entra. After that, Fleet updates Entra on its own.
 
-If the iPhone or iPad isn't compliant, the **Self-service** web clip shows a red banner that tells the end user what to do:
+If the iPhone or iPad isn't compliant, the **Self-service** web clip shows a red banner with a link to these steps. Depending on the check it fails, the end user should:
 
 - **Not checked in within 24 hours:** Connect to Wi-Fi or cellular data and keep the device unlocked for a few minutes.
 - **Lost Mode on:** Contact your IT department. An admin turns off Lost Mode with **Actions > Unlock** on the host's **Host details** page.
