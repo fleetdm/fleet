@@ -27,7 +27,7 @@ func Ini(rawdata []byte, opts ...FlattenOpts) ([]Row, error) {
 		lines++
 	}
 	if lines > MaxINILines {
-		return nil, fmt.Errorf("ini exceeds maximum of %d lines", MaxINILines)
+		return nil, fmt.Errorf("ini exceeds maximum of %d lines: %w", MaxINILines, ErrLimit)
 	}
 	return flattenIni(rawdata, opts...)
 }

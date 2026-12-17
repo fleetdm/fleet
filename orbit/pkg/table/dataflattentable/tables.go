@@ -3,6 +3,7 @@ package dataflattentable
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -111,6 +112,11 @@ func (t *Table) generate(ctx context.Context, queryContext table.QueryContext) (
 		for _, filePath := range filePaths {
 			for _, dataQuery := range tablehelpers.GetConstraints(queryContext, "query", tablehelpers.WithDefaults("*")) {
 				rows, err := t.generatePath(filePath, dataQuery)
+				// A file over a limit fails the query: skipping it would look like
+				// a complete scan to a policy.
+				if errors.Is(err, dataflatten.ErrLimit) {
+					return nil, fmt.Errorf("%s: %w", filePath, err)
+				}
 				if err != nil {
 					t.logger.Info().Err(err).Str("path", filePath).Msg("failed to get data for path")
 					continue

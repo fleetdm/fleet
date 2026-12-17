@@ -151,7 +151,7 @@ func Flatten(data interface{}, opts ...FlattenOpts) ([]Row, error) {
 // also counts nested plists, so it can't be used to index the query.
 func (fl *Flattener) descend(path []string, data any, depth, level int) error {
 	if level > MaxFlattenDepth {
-		return fmt.Errorf("nesting exceeds maximum depth of %d", MaxFlattenDepth)
+		return fmt.Errorf("nesting exceeds maximum depth of %d: %w", MaxFlattenDepth, ErrLimit)
 	}
 
 	queryTerm, isQueryMatched := fl.queryAtDepth(depth)
@@ -288,7 +288,7 @@ func (fl *Flattener) handleStringLike(logger zerolog.Logger, path []string, v in
 // expanded side by side multiply rows beyond what any single limit bounds.
 func (fl *Flattener) addRow(path []string, value string) error {
 	if len(fl.rows) >= MaxFlattenRows {
-		return fmt.Errorf("flattening exceeds maximum of %d rows", MaxFlattenRows)
+		return fmt.Errorf("flattening exceeds maximum of %d rows: %w", MaxFlattenRows, ErrLimit)
 	}
 	fl.rows = append(fl.rows, NewRow(path, value))
 	return nil

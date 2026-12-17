@@ -54,10 +54,10 @@ func checkXML(data []byte) error {
 			depth++
 			nodes++
 			if depth > MaxXMLDepth {
-				return fmt.Errorf("xml nesting exceeds maximum depth of %d", MaxXMLDepth)
+				return fmt.Errorf("xml nesting exceeds maximum depth of %d: %w", MaxXMLDepth, ErrLimit)
 			}
 			if nodes > MaxXMLNodes {
-				return fmt.Errorf("xml exceeds maximum of %d elements", MaxXMLNodes)
+				return fmt.Errorf("xml exceeds maximum of %d elements: %w", MaxXMLNodes, ErrLimit)
 			}
 		case xml.EndElement:
 			depth--

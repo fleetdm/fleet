@@ -1,6 +1,7 @@
 package dataflatten
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -8,6 +9,9 @@ import (
 
 	"github.com/docker/go-units"
 )
+
+// ErrLimit is wrapped by every error for input over one of the limits below.
+var ErrLimit = errors.New("limit exceeded")
 
 // MaxFileSize caps how much of a source file is read.
 const MaxFileSize = 10 * units.MiB
@@ -36,7 +40,7 @@ func ReadFileLimited(path string, maxSize int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(data)) > maxSize {
-		return nil, fmt.Errorf("file %s exceeds maximum size of %d bytes", path, maxSize)
+		return nil, fmt.Errorf("file %s exceeds maximum size of %d bytes: %w", path, maxSize, ErrLimit)
 	}
 	return data, nil
 }

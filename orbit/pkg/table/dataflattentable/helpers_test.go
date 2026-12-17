@@ -57,3 +57,31 @@ func TestGenerateOutputLimit(t *testing.T) {
 	_, err = tbl.generate(t.Context(), qc)
 	require.ErrorContains(t, err, "output exceeds maximum")
 }
+
+func TestGenerateFailsOnlyOnLimits(t *testing.T) {
+	t.Parallel()
+	tbl := Table{logger: zerolog.Nop(), flattenFileFunc: dataflatten.JsonFile}
+	deep := strings.Repeat("[", dataflatten.MaxFlattenDepth+1) + "1" + strings.Repeat("]", dataflatten.MaxFlattenDepth+1)
+	for name, tc := range map[string]struct {
+		add  func(dir string) error
+		fail bool
+	}{
+		"malformed":  {func(dir string) error { return os.WriteFile(filepath.Join(dir, "b.json"), []byte(`{"k":`), 0o600) }, false},
+		"directory":  {func(dir string) error { return os.Mkdir(filepath.Join(dir, "b.json"), 0o700) }, false},
+		"over limit": {func(dir string) error { return os.WriteFile(filepath.Join(dir, "b.json"), []byte(deep), 0o600) }, true},
+	} {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.json"), []byte(`{"k":"v"}`), 0o600))
+		require.NoError(t, tc.add(dir), name)
+		qc := tablehelpers.MockQueryContext(map[string][]string{"path": {filepath.Join(dir, "%.json")}})
+
+		rows, err := tbl.generate(t.Context(), qc)
+		if tc.fail {
+			require.ErrorIs(t, err, dataflatten.ErrLimit, name)
+			require.ErrorContains(t, err, filepath.Join(dir, "b.json"), name)
+			continue
+		}
+		require.NoError(t, err, name)
+		require.Len(t, rows, 1, name)
+	}
+}

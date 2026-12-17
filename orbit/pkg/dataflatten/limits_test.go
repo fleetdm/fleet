@@ -198,3 +198,39 @@ func TestFlattenRowLimit(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 8*1024)
 }
+
+func TestLimitErrorsWrapErrLimit(t *testing.T) {
+	t.Parallel()
+	big := filepath.Join(t.TempDir(), "big")
+	f, err := os.Create(big)
+	require.NoError(t, err)
+	require.NoError(t, f.Truncate(MaxFileSize+1))
+	require.NoError(t, f.Close())
+
+	deep := strings.Repeat("[", MaxFlattenDepth+1) + "1" + strings.Repeat("]", MaxFlattenDepth+1)
+	rows := make([]any, MaxFlattenRows+1)
+	for i := range rows {
+		rows[i] = true
+	}
+	for name, fn := range map[string]func() error{
+		"file size":     func() error { _, err := JsonFile(big); return err },
+		"xml depth":     func() error { _, err := Xml([]byte(strings.Repeat("<a>", MaxXMLDepth+1))); return err },
+		"xml elements":  func() error { _, err := Xml([]byte("<r>" + strings.Repeat("<a/>", MaxXMLNodes) + "</r>")); return err },
+		"json nodes":    func() error { _, err := Json([]byte("[" + strings.Repeat("1,", MaxJSONNodes) + "1]")); return err },
+		"ini lines":     func() error { _, err := Ini([]byte(strings.Repeat("a=1\n", MaxINILines+1))); return err },
+		"flatten depth": func() error { _, err := Json([]byte(deep)); return err },
+		"json depth": func() error {
+			_, err := Json([]byte(strings.Repeat("[", 10_001) + strings.Repeat("]", 10_001)))
+			return err
+		},
+		"jsonl depth": func() error {
+			p := filepath.Join(t.TempDir(), "deep.jsonl")
+			require.NoError(t, os.WriteFile(p, []byte(strings.Repeat("[", 10_001)+strings.Repeat("]", 10_001)), 0o600))
+			_, err := JsonlFile(p)
+			return err
+		},
+		"flatten rows": func() error { _, err := Flatten(rows); return err },
+	} {
+		require.ErrorIs(t, fn(), ErrLimit, name)
+	}
+}
