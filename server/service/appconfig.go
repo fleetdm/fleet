@@ -1562,6 +1562,11 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	if err := svc.ds.SaveAppConfig(ctx, appConfig); err != nil {
 		return nil, err
 	}
+	mobileTargetChanged := oldAppConfig.MDM.IOSUpdates.MinimumVersion.Value != appConfig.MDM.IOSUpdates.MinimumVersion.Value ||
+		oldAppConfig.MDM.IPadOSUpdates.MinimumVersion.Value != appConfig.MDM.IPadOSUpdates.MinimumVersion.Value
+	if appConfig.Integrations.AppleMobileCompliance.NeedsSync(oldAppConfig.Integrations.AppleMobileCompliance, mobileTargetChanged) {
+		svc.TriggerAppleMobileConditionalAccess(ctx)
+	}
 
 	// Returned once the rest of the update is done: the config is already saved.
 	gcaErr := svc.finishGoogleConditionalAccessPlan(ctx, gcaPlan)

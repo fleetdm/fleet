@@ -97,21 +97,21 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 			ds.ListAppleMobileConditionalAccessHostsFunc = func(ctx context.Context, after uint, limit int) ([]fleet.AppleMobileConditionalAccessHost, error) {
 				return []fleet.AppleMobileConditionalAccessHost{h}, nil
 			}
-			setup, enabled := false, false
+			setup, desktopEnabled := false, true
 			var checks *fleet.AppleMobileCompliance
 			ds.ConditionalAccessMicrosoftGetFunc = func(context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
 				return &fleet.ConditionalAccessMicrosoftIntegration{SetupDone: setup, TenantID: "test-tenant", ProxyServerSecret: "test-only"}, nil
 			}
 			ds.AppConfigFunc = func(context.Context) (*fleet.AppConfig, error) {
 				cfg := &fleet.AppConfig{}
-				cfg.Integrations.ConditionalAccessEnabled = optjson.SetBool(enabled)
+				cfg.Integrations.ConditionalAccessEnabled = optjson.SetBool(desktopEnabled)
 				cfg.Integrations.AppleMobileCompliance = checks
 				return cfg, nil
 			}
 			ds.TeamLitesByIDsFunc = func(_ context.Context, ids []uint) ([]*fleet.TeamLite, error) {
 				require.Equal(t, []uint{*tc.team}, ids)
 				team := &fleet.TeamLite{ID: ids[0]}
-				team.Config.Integrations.ConditionalAccessEnabled = optjson.SetBool(enabled)
+				team.Config.Integrations.ConditionalAccessEnabled = optjson.SetBool(desktopEnabled)
 				team.Config.Integrations.AppleMobileCompliance = checks
 				return []*fleet.TeamLite{team}, nil
 			}
@@ -171,7 +171,12 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 			setup = true
 			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
 			require.Zero(t, uploads.Load())
-			enabled = true
+			// Desktop can be on without reporting any mobile devices, and vice versa.
+			checks = &fleet.AppleMobileCompliance{Enabled: false}
+			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
+			require.Zero(t, uploads.Load())
+			desktopEnabled = false
+			checks.Enabled = true
 			require.Error(t, svc.SyncAppleMobileConditionalAccess(ctx))
 			require.Zero(t, confirms.Load())
 			require.ErrorContains(t, svc.SyncAppleMobileConditionalAccess(ctx), "unexpected Microsoft compliance message ID")
@@ -183,7 +188,7 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 			// Only checks change. The enrollment and registration are unchanged.
 			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
 			require.Equal(t, int32(3), uploads.Load())
-			checks = &fleet.AppleMobileCompliance{RequireLostModeDisabled: true}
+			checks.RequireLostModeDisabled = true
 			expectedCompliant.Store(false)
 			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
 			require.False(t, *h.Compliant, "missing Lost Mode evidence")
@@ -191,6 +196,10 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 			expectedCompliant.Store(true)
 			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
 			require.True(t, *h.Compliant)
+			require.Equal(t, int32(5), uploads.Load())
+			checks.Enabled = false
+			h.LostModeEnabled = new(true)
+			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
 			require.Equal(t, int32(5), uploads.Load())
 		})
 	}

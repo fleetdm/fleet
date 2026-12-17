@@ -293,18 +293,18 @@ func (s *integrationEnterpriseTestSuite) TestAppleMobileComplianceSettings() {
 		return res.Team.Config.Integrations.AppleMobileCompliance
 	}
 
-	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"apple_mobile_compliance":{"max_mdm_check_in_hours":12}}}`), http.StatusOK)
-	s.DoRaw("PATCH", teamURL, []byte(`{"integrations":{"apple_mobile_compliance":{"require_lost_mode_disabled":true}}}`), http.StatusOK)
-	require.Equal(t, &fleet.AppleMobileCompliance{MaxMDMCheckInHours: 12}, getChecks(configURL))
-	require.Equal(t, &fleet.AppleMobileCompliance{RequireLostModeDisabled: true}, getChecks(teamURL))
+	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"apple_mobile_compliance":{"enabled":true,"max_mdm_check_in_hours":12}}}`), http.StatusOK)
+	s.DoRaw("PATCH", teamURL, []byte(`{"integrations":{"apple_mobile_compliance":{"enabled":true,"require_lost_mode_disabled":true}}}`), http.StatusOK)
+	require.Equal(t, &fleet.AppleMobileCompliance{Enabled: true, MaxMDMCheckInHours: 12}, getChecks(configURL))
+	require.Equal(t, &fleet.AppleMobileCompliance{Enabled: true, RequireLostModeDisabled: true}, getChecks(teamURL))
 
 	for _, url := range []string{teamURL, configURL} {
 		// Omitting the object on PATCH leaves existing checks intact.
 		previous := getChecks(url)
 		s.DoRaw("PATCH", url, []byte(`{"integrations":{"conditional_access_enabled":false}}`), http.StatusOK)
 		require.Equal(t, previous, getChecks(url))
-		s.DoRaw("PATCH", url, []byte(`{"integrations":{"apple_mobile_compliance":{"require_minimum_os_version":true}}}`), http.StatusOK)
-		require.Equal(t, &fleet.AppleMobileCompliance{RequireMinimumOSVersion: true}, getChecks(url))
+		s.DoRaw("PATCH", url, []byte(`{"integrations":{"apple_mobile_compliance":{"enabled":true,"require_minimum_os_version":true}}}`), http.StatusOK)
+		require.Equal(t, &fleet.AppleMobileCompliance{Enabled: true, RequireMinimumOSVersion: true}, getChecks(url))
 		s.DoRaw("PATCH", url, []byte(`{"integrations":{"apple_mobile_compliance":{}}}`), http.StatusOK)
 		require.Equal(t, &fleet.AppleMobileCompliance{}, getChecks(url))
 	}

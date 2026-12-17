@@ -369,10 +369,12 @@ describe("ManagePoliciesPage - fleet's own policies", () => {
     await waitFor(() => expect(button()).toBeEnabled());
     await user.click(button());
     await user.click(
-      await screen.findByRole("switch", { name: "Conditional access" })
+      await screen.findByRole("switch", {
+        name: "iOS and iPadOS conditional access",
+      })
     );
     expect(
-      await screen.findByText("iOS and iPadOS compliance checks")
+      await screen.findByRole("checkbox", { name: /minimum OS version/ })
     ).toBeVisible();
   });
 

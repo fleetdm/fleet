@@ -40,11 +40,13 @@ func testAppleMobileConditionalAccessTransfer(t *testing.T, ds *Datastore) {
 	cfg, err := ds.AppConfig(ctx)
 	require.NoError(t, err)
 	cfg.ServerSettings.ServerURL = "https://fleet.example.com"
-	cfg.Integrations.ConditionalAccessEnabled = optjson.SetBool(true)
+	cfg.Integrations.AppleMobileCompliance = &fleet.AppleMobileCompliance{Enabled: true}
 	require.NoError(t, ds.SaveAppConfig(ctx, cfg))
 	newTeam := func(name string, enabled bool) *uint {
 		team := &fleet.Team{Name: name}
-		team.Config.Integrations.ConditionalAccessEnabled = optjson.SetBool(enabled)
+		// A desktop-only fleet must not retain a mobile registration.
+		team.Config.Integrations.ConditionalAccessEnabled = optjson.SetBool(!enabled)
+		team.Config.Integrations.AppleMobileCompliance = &fleet.AppleMobileCompliance{Enabled: enabled}
 		team, err := ds.NewTeam(ctx, team)
 		require.NoError(t, err)
 		return &team.ID

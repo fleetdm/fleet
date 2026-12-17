@@ -49,6 +49,9 @@ const ConditionalAccessModal = forwardRef<
     const { isGlobalAdmin } = useContext(AppContext);
 
     const [formEnabled, setFormEnabled] = useState(enabled);
+    const [mobileEnabled, setMobileEnabled] = useState(
+      checks?.enabled ?? false
+    );
     const [requireOS, setRequireOS] = useState(
       checks?.require_minimum_os_version ?? false
     );
@@ -67,21 +70,25 @@ const ConditionalAccessModal = forwardRef<
       requireOS !== !!checks?.require_minimum_os_version ||
       requireLostModeDisabled !== !!checks?.require_lost_mode_disabled ||
       checkInHours !== (checks?.max_mdm_check_in_hours ?? 0);
-    const showChecks = configured && entraConfigured && formEnabled;
+    const showChecks = entraConfigured && mobileEnabled;
+    const mobileChanged =
+      entraConfigured &&
+      (mobileEnabled !== !!checks?.enabled || (mobileEnabled && checksChanged));
+    const mobileSettings = mobileEnabled
+      ? {
+          enabled: true,
+          require_minimum_os_version: requireOS,
+          max_mdm_check_in_hours: checkInHours,
+          require_lost_mode_disabled: requireLostModeDisabled,
+        }
+      : checks && { ...checks, enabled: false };
 
     useImperativeHandle(ref, () => ({
       getFormData: () =>
         configured
           ? {
               enabled: formEnabled,
-              checks:
-                showChecks && checksChanged
-                  ? {
-                      require_minimum_os_version: requireOS,
-                      max_mdm_check_in_hours: checkInHours,
-                      require_lost_mode_disabled: requireLostModeDisabled,
-                    }
-                  : undefined,
+              checks: mobileChanged ? mobileSettings : undefined,
             }
           : null,
       validate: () => {
@@ -97,13 +104,12 @@ const ConditionalAccessModal = forwardRef<
         }
         return true;
       },
-      isDirty: () =>
-        configured &&
-        (formEnabled !== enabled || (showChecks && checksChanged)),
+      isDirty: () => configured && (formEnabled !== enabled || mobileChanged),
     }));
 
     return (
       <div className="form">
+        {entraConfigured && <h3>Desktop policies</h3>}
         <p>
           Block single sign-on for end users failing policies.{" "}
           <CustomLink
@@ -132,7 +138,11 @@ const ConditionalAccessModal = forwardRef<
         )}
         {configured && (
           <Slider
-            ariaLabel="Conditional access"
+            ariaLabel={
+              entraConfigured
+                ? "Desktop conditional access"
+                : "Conditional access"
+            }
             value={formEnabled}
             onChange={() => setFormEnabled(!formEnabled)}
             inactiveText="Disabled"
@@ -140,57 +150,73 @@ const ConditionalAccessModal = forwardRef<
             disabled={gitOpsModeEnabled}
           />
         )}
-        {showChecks && (
+        {entraConfigured && (
           <div className="automations-modal__mobile-checks">
-            <h3>iOS and iPadOS compliance checks</h3>
+            <h3>iOS and iPadOS</h3>
             <p>
-              Fleet reports MDM enrollment separately. With no checks selected,
-              Microsoft Entra receives a compliant status even for unenrolled
-              devices. A device must pass every selected check.
+              Report verified iPhones and iPads to Microsoft Entra separately
+              from desktop policies. Turning this off stops new reports.
             </p>
-            <Checkbox
-              name="require_minimum_os_version"
-              ariaLabel="Require the minimum OS version"
-              value={requireOS}
-              onChange={setRequireOS}
+            <Slider
+              ariaLabel="iOS and iPadOS conditional access"
+              value={mobileEnabled}
+              onChange={() => setMobileEnabled(!mobileEnabled)}
+              inactiveText="Disabled"
+              activeText="Enabled"
               disabled={gitOpsModeEnabled}
-              helpText="Uses the OS update target for this fleet immediately, even before the update deadline. A missing target fails this check."
-            >
-              Require the minimum OS version
-            </Checkbox>
-            <Checkbox
-              name="require_lost_mode_disabled"
-              ariaLabel="Require Lost Mode to be off"
-              value={requireLostModeDisabled}
-              onChange={setRequireLostModeDisabled}
-              disabled={gitOpsModeEnabled}
-            >
-              Require Lost Mode to be off
-            </Checkbox>
-            <Checkbox
-              name="require_recent_mdm_check_in"
-              ariaLabel="Require a recent MDM check-in"
-              value={requireCheckIn}
-              onChange={setRequireCheckIn}
-              disabled={gitOpsModeEnabled}
-            >
-              Require a recent MDM check-in
-            </Checkbox>
-            {requireCheckIn && (
-              <InputField
-                name="max_mdm_check_in_hours"
-                label="Maximum hours since last MDM check-in"
-                type="number"
-                value={hours}
-                onChange={(value: string) => {
-                  setHours(value);
-                  setHoursError("");
-                }}
-                disabled={gitOpsModeEnabled}
-                error={hoursError}
-                min={1}
-                max={65535}
-              />
+            />
+            {showChecks && (
+              <>
+                <p>
+                  Devices must pass every selected check. With no checks
+                  selected, Fleet reports even unenrolled devices as compliant.
+                  Fleet reports MDM enrollment separately.
+                </p>
+                <Checkbox
+                  name="require_minimum_os_version"
+                  ariaLabel="Require the minimum OS version"
+                  value={requireOS}
+                  onChange={setRequireOS}
+                  disabled={gitOpsModeEnabled}
+                  helpText="Uses the OS update target for this fleet immediately, even before the update deadline. A missing target fails this check."
+                >
+                  Require the minimum OS version
+                </Checkbox>
+                <Checkbox
+                  name="require_lost_mode_disabled"
+                  ariaLabel="Require Lost Mode to be off"
+                  value={requireLostModeDisabled}
+                  onChange={setRequireLostModeDisabled}
+                  disabled={gitOpsModeEnabled}
+                >
+                  Require Lost Mode to be off
+                </Checkbox>
+                <Checkbox
+                  name="require_recent_mdm_check_in"
+                  ariaLabel="Require a recent MDM check-in"
+                  value={requireCheckIn}
+                  onChange={setRequireCheckIn}
+                  disabled={gitOpsModeEnabled}
+                >
+                  Require a recent MDM check-in
+                </Checkbox>
+                {requireCheckIn && (
+                  <InputField
+                    name="max_mdm_check_in_hours"
+                    label="Maximum hours since last MDM check-in"
+                    type="number"
+                    value={hours}
+                    onChange={(value: string) => {
+                      setHours(value);
+                      setHoursError("");
+                    }}
+                    disabled={gitOpsModeEnabled}
+                    error={hoursError}
+                    min={1}
+                    max={65535}
+                  />
+                )}
+              </>
             )}
           </div>
         )}

@@ -2568,8 +2568,8 @@ func cleanupConditionalAccessOnTeamChange(ctx context.Context, tx sqlx.ExtContex
 		` + appleMobileEnrollmentJoins + `
 		WHERE s.host_id IN (?) AND NOT COALESCE(
 			` + appleMobileRegistration + ` AND ` + appleMobileEnrolled + `
-			AND JSON_EXTRACT(IF(h.team_id IS NULL, ac.json_value, src.config), '$.integrations.conditional_access_enabled') = true
-			AND JSON_EXTRACT(IF(? IS NULL, ac.json_value, dst.config), '$.integrations.conditional_access_enabled') = true,
+			AND JSON_EXTRACT(IF(h.team_id IS NULL, ac.json_value, src.config), '$.integrations.apple_mobile_compliance.enabled') = true
+			AND JSON_EXTRACT(IF(? IS NULL, ac.json_value, dst.config), '$.integrations.apple_mobile_compliance.enabled') = true,
 			FALSE)`
 	query, args, err := sqlx.In(cleanupQuery, teamID, fleet.MDMAppleStatusAcknowledged, hostIDs, teamID)
 	if err != nil {

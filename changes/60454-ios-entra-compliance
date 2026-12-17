@@ -1,1 +1,1 @@
-- Added optional Microsoft Entra compliance checks for registered iPhones and iPads in Policies > Automations and GitOps. Fleet reports MDM enrollment separately. With all checks off, Fleet reports registered devices as compliant even after unenrollment.
+- Added opt-in Microsoft Entra reporting for iPhones and iPads in Policies > Manage automations and GitOps. Fleet reports MDM enrollment separately. With mobile reporting enabled and all checks off, Fleet reports registered devices as compliant even after unenrollment.

@@ -3149,15 +3149,16 @@ _Available in Fleet Premium._
 
 ##### integrations.apple_mobile_compliance
 
-**Available in Fleet Premium.** Microsoft Entra conditional access uses these checks for registered iPhones and iPads. Set this object on a fleet or in the global config for Unassigned. On PATCH, omit the object to preserve the existing checks, or send `{}` to turn all checks off.
+**Available in Fleet Premium.** Microsoft Entra conditional access uses these checks for registered iPhones and iPads. Set this object on a fleet or in the global config for Unassigned. On PATCH, omit the object to preserve it, or send `{}` to disable mobile reporting and clear the checks.
 
 | Name | Type | Description |
 |---|---|---|
+| enabled | boolean | Enable iOS and iPadOS reporting separately from desktop policies. Defaults to `false`. Turning it off stops new reports. |
 | require_minimum_os_version | boolean | Check the fleet's iOS or iPadOS update target immediately. Defaults to `false`. |
 | require_lost_mode_disabled | boolean | Require Lost Mode to be off. Defaults to `false`. |
 | max_mdm_check_in_hours | integer | Maximum age of an MDM check-in in hours (1–65535). Defaults to `0` (disabled). |
 
-Missing data fails the corresponding enabled check. With no checks enabled, Fleet reports compliant even if the device is unenrolled. Fleet reports MDM management separately.
+Missing data fails the corresponding enabled check. When mobile reporting is on with no checks selected, Fleet reports compliant even if the device is unenrolled. Fleet reports MDM management separately.
 
 ##### integrations.jira
 

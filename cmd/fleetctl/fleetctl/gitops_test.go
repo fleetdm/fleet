@@ -3092,13 +3092,28 @@ software:
 	}
 }
 
+type mobileSyncCounter struct{ calls atomic.Int32 }
+
+func (*mobileSyncCounter) Name() string { return string(fleet.CronMicrosoftConditionalAccess) }
+func (*mobileSyncCounter) Start()       {}
+func (c *mobileSyncCounter) Trigger(context.Context) (*fleet.CronStats, bool, error) {
+	c.calls.Add(1)
+	return nil, true, nil
+}
+
 func TestGitOpsBasicGlobalAndTeam(t *testing.T) {
 	// Cannot run t.Parallel() because it sets environment variables
 	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	syncs := &mobileSyncCounter{}
 	_, ds := testing_utils.RunServerWithMockedDS(
 		t, &service.TestServerOpts{
 			License:       license,
 			KeyValueStore: testing_utils.NewMemKeyValueStore(),
+			StartCronSchedules: []service.TestNewScheduleFunc{
+				func(context.Context, fleet.Datastore) fleet.NewCronScheduleFunc {
+					return func() (fleet.CronSchedule, error) { return syncs, nil }
+				},
+			},
 		},
 	)
 	setupEmptyGitOpsMocks(ds)
@@ -3311,6 +3326,7 @@ agent_options:
 org_settings:
   integrations:
     apple_mobile_compliance:
+      enabled: true
       max_mdm_check_in_hours: 24
   server_settings:
     server_url: $FLEET_SERVER_URL
@@ -3347,6 +3363,7 @@ name: ${TEST_TEAM_NAME}
 settings:
   integrations:
     apple_mobile_compliance:
+      enabled: true
       require_minimum_os_version: true
       require_lost_mode_disabled: true
   secrets:
@@ -3412,14 +3429,17 @@ software:
 	assert.True(t, ds.ListTeamsFuncInvoked)
 
 	// Real run
+	require.Zero(t, syncs.calls.Load(), "dry runs must not trigger mobile sync")
 	_ = runAppForTest(t, []string{"gitops", "-f", globalFile.Name(), "-f", teamFile.Name()})
+	require.Equal(t, int32(2), syncs.calls.Load(), "one trigger each for Unassigned and the new fleet")
 	assert.Equal(t, orgName, savedAppConfig.OrgInfo.OrgName)
 	assert.Equal(t, fleetServerURL, savedAppConfig.ServerSettings.ServerURL)
 	assert.Len(t, enrolledSecrets, 1)
 	require.NotNil(t, savedTeam)
 	assert.Equal(t, teamName, savedTeam.Name)
-	require.Equal(t, &fleet.AppleMobileCompliance{MaxMDMCheckInHours: 24}, savedAppConfig.Integrations.AppleMobileCompliance)
+	require.Equal(t, &fleet.AppleMobileCompliance{Enabled: true, MaxMDMCheckInHours: 24}, savedAppConfig.Integrations.AppleMobileCompliance)
 	require.Equal(t, &fleet.AppleMobileCompliance{
+		Enabled:                 true,
 		RequireMinimumOSVersion: true,
 		RequireLostModeDisabled: true,
 	}, savedTeam.Config.Integrations.AppleMobileCompliance)
@@ -3478,6 +3498,7 @@ software:
 	_ = runAppForTest(t, []string{"gitops", "-f", globalFile.Name(), "-f", teamFile.Name(), "--delete-other-fleets"})
 	require.Equal(t, &fleet.AppleMobileCompliance{}, savedAppConfig.Integrations.AppleMobileCompliance)
 	require.Equal(t, &fleet.AppleMobileCompliance{}, savedTeam.Config.Integrations.AppleMobileCompliance)
+	require.Equal(t, int32(2), syncs.calls.Load(), "disabling mobile reporting should not trigger an upload")
 	assert.True(t, ds.ListTeamsFuncInvoked)
 	assert.True(t, ds.DeleteTeamFuncInvoked)
 }

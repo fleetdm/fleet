@@ -90,6 +90,7 @@ export interface IGlobalGoogleWorkspaceIntegration {
 }
 
 export interface IAppleMobileCompliance {
+  enabled: boolean;
   require_minimum_os_version: boolean;
   max_mdm_check_in_hours: number;
   require_lost_mode_disabled: boolean;

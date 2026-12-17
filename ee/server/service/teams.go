@@ -184,6 +184,7 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 	if err != nil {
 		return nil, err
 	}
+	oldMobileCompliance := team.Config.Integrations.AppleMobileCompliance
 	var oldName string
 	if payload.Name != nil {
 		*payload.Name = strings.TrimSpace(*payload.Name)
@@ -652,6 +653,9 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 	team, err = svc.ds.SaveTeam(ctx, team)
 	if err != nil {
 		return nil, err
+	}
+	if team.Config.Integrations.AppleMobileCompliance.NeedsSync(oldMobileCompliance, iOSMinVersionUpdated || iPadOSMinVersionUpdated) {
+		svc.TriggerAppleMobileConditionalAccess(ctx)
 	}
 
 	// oldName is only set when the payload carried a name.
@@ -2047,6 +2051,9 @@ func (svc *Service) createTeamFromSpec(
 	if err != nil {
 		return nil, err
 	}
+	if tm.Config.Integrations.AppleMobileCompliance.NeedsSync(nil, false) {
+		svc.TriggerAppleMobileConditionalAccess(ctx)
+	}
 
 	if tm.Config.MDM.WindowsUpdates.DeadlineDays.Valid {
 		if err := svc.mdmWindowsEnableOSUpdates(ctx, &tm.ID, tm.Config.MDM.WindowsUpdates); err != nil {
@@ -2510,6 +2517,7 @@ func (svc *Service) editTeamFromSpec(
 	}
 
 	oldConditionalAccessEnabled := team.Config.Integrations.ConditionalAccessEnabled.Value
+	oldMobileCompliance := team.Config.Integrations.AppleMobileCompliance
 	if checks := spec.Integrations.AppleMobileCompliance; checks != nil {
 		team.Config.Integrations.AppleMobileCompliance = checks
 	}
@@ -2547,6 +2555,9 @@ func (svc *Service) editTeamFromSpec(
 
 	if _, err := svc.ds.SaveTeam(ctx, team); err != nil {
 		return err
+	}
+	if team.Config.Integrations.AppleMobileCompliance.NeedsSync(oldMobileCompliance, mdmIOSUpdatesEdited || mdmIPadOSUpdatesEdited) {
+		svc.TriggerAppleMobileConditionalAccess(ctx)
 	}
 
 	if !opts.DryRun {

@@ -94,7 +94,7 @@ const (
 	// CronAppStoreAppConfigurationReconciler installs iOS and iPadOS App Store apps again on hosts whose latest install didn't send
 	// the configuration of the version they should have. Runs every 1 minute.
 	CronAppStoreAppConfigurationReconciler CronScheduleName = "app_store_app_configuration_reconciler"
-	// CronMicrosoftConditionalAccess reports MDM state for registered iPhones and iPads.
+	// CronMicrosoftConditionalAccess reports management and compliance for registered iPhones and iPads.
 	CronMicrosoftConditionalAccess CronScheduleName = "microsoft_conditional_access"
 	// CronGoogleConditionalAccess unmarks, retries marks, migrates bookmark-era hosts,
 	// registers new Android hosts, and deletes the rows of a previous customer or of an
