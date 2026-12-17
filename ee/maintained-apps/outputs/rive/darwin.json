@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.9.1088",
+      "version": "0.9.1224",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'app.rive.editor';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.rive.editor' AND version_compare(bundle_short_version, '0.9.1088') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.rive.editor' AND version_compare(bundle_short_version, '0.9.1224') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'app.rive.editor' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://releases.rive.app/macos/0.9.1088/Rive.dmg",
+      "installer_url": "https://releases.rive.app/macos/0.9.1224/Rive.dmg",
       "install_script_ref": "5841be24",
       "uninstall_script_ref": "acced732",
-      "sha256": "2b765236e9e7f2f532c394600d00b07097737a381bc19f7094448d077a8b881e",
+      "sha256": "ec25cdcede317d02d5438637515cf97f6607a6d50b8e1e7476188a1415084771",
       "default_categories": [
         "Productivity"
       ]
