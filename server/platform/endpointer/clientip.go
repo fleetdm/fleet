@@ -70,6 +70,15 @@ func NewClientIPStrategy(trustedProxies string) (realclientip.Strategy, error) {
 	return realclientip.NewChainStrategy(strategy, realclientip.RemoteAddrStrategy{}), nil
 }
 
+// RateLimitIPStrategy uses the connecting address in place of the legacy strategy, which trusts forwarding headers from
+// any client and so would let a client pick its own rate-limit bucket.
+func RateLimitIPStrategy(strategy realclientip.Strategy) realclientip.Strategy {
+	if _, ok := strategy.(*legacyStrategy); ok {
+		return realclientip.RemoteAddrStrategy{}
+	}
+	return strategy
+}
+
 // legacyStrategy implements the original ExtractIP behavior for backwards compatibility.
 // This is deprecated; if your server is exposed directly to the internet, switch to
 // the "none" strategy.

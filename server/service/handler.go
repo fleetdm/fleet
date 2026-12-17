@@ -226,12 +226,15 @@ func useRouteMiddleware(r *endpointer.Router, cfg config.FleetConfig, ipStrategy
 }
 
 func publicIPMiddleware(ipStrategy realclientip.Strategy, next http.Handler) http.Handler {
+	rateLimitStrategy := endpointer.RateLimitIPStrategy(ipStrategy)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		rateLimitIP := rateLimitStrategy.ClientIP(req.Header, req.RemoteAddr)
 		ip := ipStrategy.ClientIP(req.Header, req.RemoteAddr)
 		if ip != "" {
 			req.RemoteAddr = ip
 		}
-		next.ServeHTTP(w, req.WithContext(publicip.NewContext(req.Context(), ip)))
+		ctx := ratelimit.WithClientIP(publicip.NewContext(req.Context(), ip), rateLimitIP)
+		next.ServeHTTP(w, req.WithContext(ctx))
 	})
 }
 

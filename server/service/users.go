@@ -1654,7 +1654,7 @@ func forgotPasswordRequestEmail(request any) string {
 	if !ok {
 		return ""
 	}
-	return strings.ToLower(strings.TrimSpace(req.Email))
+	return emailRateLimitKey(req.Email)
 }
 
 func forgotPasswordEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {

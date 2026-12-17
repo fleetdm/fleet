@@ -30,6 +30,13 @@ func NewMiddleware(store throttled.GCRAStore) *Middleware {
 	return &Middleware{store: store}
 }
 
+type clientIPKey struct{}
+
+// WithClientIP sets the client IP that PerClientIP buckets are keyed on. Without it, those requests share one bucket.
+func WithClientIP(ctx context.Context, ip string) context.Context {
+	return context.WithValue(ctx, clientIPKey{}, ip)
+}
+
 type limitKeys struct {
 	perClientIP bool
 	accountKey  func(req any) string
@@ -61,7 +68,8 @@ func (m *Middleware) Limit(keyName string, quota throttled.RateQuota, opts ...Li
 		return func(ctx context.Context, req any) (any, error) {
 			key := keyName
 			if keys.perClientIP {
-				key += ":ip:" + publicip.FromContext(ctx)
+				ip, _ := ctx.Value(clientIPKey{}).(string)
+				key += ":ip:" + ip
 			}
 			if err := rateLimit(ctx, limiter, key); err != nil {
 				return nil, err

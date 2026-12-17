@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	authz_ctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
-	"github.com/fleetdm/fleet/v4/server/contexts/publicip"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/throttled/throttled/v2"
@@ -99,7 +98,7 @@ func TestLimitPerClientIPAndAccount(t *testing.T) {
 	)(func(context.Context, any) (any, error) { return struct{}{}, nil })
 
 	call := func(ip, account string) error {
-		ctx := authz_ctx.NewContext(publicip.NewContext(t.Context(), ip), &authz_ctx.AuthorizationContext{})
+		ctx := authz_ctx.NewContext(WithClientIP(t.Context(), ip), &authz_ctx.AuthorizationContext{})
 		_, err := wrapped(ctx, accountRequest{account: account})
 		return err
 	}
