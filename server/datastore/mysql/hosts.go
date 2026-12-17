@@ -3460,6 +3460,8 @@ func (ds *Datastore) LoadHostByNodeKey(ctx context.Context, nodeKey string) (*fl
       COALESCE(hd.gigs_disk_space_available, 0) as gigs_disk_space_available,
       COALESCE(hd.gigs_total_disk_space, 0) as gigs_total_disk_space,
       COALESCE(hd.percent_disk_space_available, 0) as percent_disk_space_available,
+      hd.bitlocker_boot_protector_set,
+      COALESCE(hd.tpm_pin_set, false) as tpm_pin_set,
       ` + hostHasIdentityCertSQL + ` as has_host_identity_cert
     FROM
       hosts h
@@ -6212,22 +6214,6 @@ func (ds *Datastore) SetOrUpdateHostDiskBitLockerProtectors(ctx context.Context,
 		`INSERT INTO host_disks (bitlocker_boot_protector_set, tpm_pin_set, host_id) VALUES (?, ?, ?)`,
 		bootProtectorSet, tpmPINSet, hostID,
 	)
-}
-
-func (ds *Datastore) GetHostDiskBitLockerProtectors(ctx context.Context, hostID uint) (*bool, bool, error) {
-	var dest struct {
-		BootProtectorSet *bool `db:"bitlocker_boot_protector_set"`
-		TPMPINSet        bool  `db:"tpm_pin_set"`
-	}
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &dest,
-		`SELECT bitlocker_boot_protector_set, COALESCE(tpm_pin_set, false) AS tpm_pin_set FROM host_disks WHERE host_id = ?`, hostID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, false, nil
-		}
-		return nil, false, ctxerr.Wrap(ctx, err, "get host disk bitlocker protectors")
-	}
-	return dest.BootProtectorSet, dest.TPMPINSet, nil
 }
 
 func (ds *Datastore) SetOrUpdateHostOrbitInfo(

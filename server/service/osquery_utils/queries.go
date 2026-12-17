@@ -4334,7 +4334,8 @@ var bitLockerPresentDiscovery = fmt.Sprintf(`
 // bitLockerDiscovery is the discovery clause for a query that needs BitLocker to be usable and the given conditions to hold.
 // The conditions sit behind CASE because osquery's SQLite evaluates every operand of AND, and BitLocker tables can error where
 // BitLocker is absent. A failing discovery query makes osquery drop the host's whole distributed batch, so discovery must not use
-// bitlocker_key_protectors, which runs PowerShell: queries rely on what bitlocker_key_protectors_verify last stored instead.
+// bitlocker_key_protectors, which runs PowerShell: queries that depend on protectors are only sent, through QueryFunc, based on
+// what bitlocker_key_protectors_verify last stored.
 func bitLockerDiscovery(conditions string) string {
 	return fmt.Sprintf(`
 			WITH should_run(yes) AS (
@@ -4352,12 +4353,17 @@ var bitlockerPolicyQueries = map[string]DetailQuery{
 	"bitlocker_startup_policy_relax": {
 		Platforms: []string{"windows"},
 		// We only want to run this query iff:
-		// - BitLocker is not an optional component (is built in) OR is an optional component and enabled.
+		// - No protector that can release the volume master key at boot was reported, so the agent has to create one.
+		// - And BitLocker is not an optional component (is built in) OR is an optional component and enabled.
 		// - And the volume is fully encrypted, whether or not protection is currently on.
-		// Ingestion acts only where no protector that can release the volume master key at boot exists.
+		QueryFunc: func(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore) (string, bool) {
+			if host.BitLockerBootProtectorSet == nil || *host.BitLockerBootProtectorSet {
+				return "", false
+			}
+			return "SELECT data FROM registry WHERE path='HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE\\UseTPM'", true
+		},
 		Discovery: bitLockerDiscovery(`
 				EXISTS(SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND conversion_status = 1)`),
-		Query: "SELECT data FROM registry WHERE path='HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE\\UseTPM'",
 		DirectIngestFunc: func(
 			ctx context.Context,
 			logger *slog.Logger,
@@ -4380,14 +4386,6 @@ var bitlockerPolicyQueries = map[string]DetailQuery{
 			// Only an explicit "disallowed" blocks the agent. Any other value, including an unset dropdown, already
 			// permits a TPM-only protector, so there is nothing to clear and no command worth sending.
 			if len(rows) == 0 || rows[0]["data"] != fmt.Sprintf("%d", microsoft_mdm.PolicyOptDropdownDisallowed) {
-				return nil
-			}
-			// Unknown protectors leave the policy alone.
-			bootProtectorSet, _, err := ds.GetHostDiskBitLockerProtectors(ctx, host.ID)
-			if err != nil {
-				return ctxerr.Wrap(ctx, err, "get bitlocker protectors")
-			}
-			if bootProtectorSet == nil || *bootProtectorSet {
 				return nil
 			}
 
@@ -4452,13 +4450,18 @@ var tpmPINQueries = map[string]DetailQuery{
 	"tpm_pin_config_verify": {
 		Platforms: []string{"windows"},
 		// We only want to run this query iff:
-		// - BitLocker is not an optional component (is built in) OR is an optional component and enabled.
+		// - The host reported its protectors and a TPM PIN is not yet set. Once it is, the current config doesn't need enforcing.
+		// - And BitLocker is not an optional component (is built in) OR is an optional component and enabled.
 		// - And the volume is encrypted (to avoid errors while trying to apply the policy).
-		// Ingestion acts only where a TPM PIN is not yet set: once it is, the current config does not need enforcing.
+		QueryFunc: func(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore) (string, bool) {
+			if host.BitLockerBootProtectorSet == nil || host.TPMPINSet {
+				return "", false
+			}
+			// Every value under the policy key, matched by name in Go because registry value names are case-insensitive.
+			return "SELECT name, data FROM registry WHERE key = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE'", true
+		},
 		Discovery: bitLockerDiscovery(`
 				EXISTS(SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND protection_status = 1)`),
-		// Every value under the policy key, matched by name in Go because registry value names are case-insensitive.
-		Query: "SELECT name, data FROM registry WHERE key = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE'",
 		DirectIngestFunc: func(
 			ctx context.Context,
 			logger *slog.Logger,
@@ -4481,37 +4484,28 @@ var tpmPINQueries = map[string]DetailQuery{
 
 			// Only a required or optional UseTPMPIN permits a PIN protector. An unset UseEnhancedPin does not permit enhanced characters. An
 			// unset MinimumPIN or DisallowStandardUserPINReset is Windows' default, which is already what Fleet wants.
-			if (useTPMPIN == strconv.Itoa(microsoft_mdm.PolicyOptDropdownRequired) ||
-				useTPMPIN == strconv.Itoa(microsoft_mdm.PolicyOptDropdownOptional)) &&
-				values["useenhancedpin"] == "1" &&
-				(!minimumPINSet || minimumPIN == strconv.Itoa(microsoft_mdm.BitLockerPINMinLength)) &&
-				(!disallowPINChangeSet || disallowPINChange == "0") {
-				return nil
+			if (useTPMPIN != strconv.Itoa(microsoft_mdm.PolicyOptDropdownRequired) &&
+				useTPMPIN != strconv.Itoa(microsoft_mdm.PolicyOptDropdownOptional)) ||
+				values["useenhancedpin"] != "1" ||
+				(minimumPINSet && minimumPIN != strconv.Itoa(microsoft_mdm.BitLockerPINMinLength)) ||
+				(disallowPINChangeSet && disallowPINChange != "0") {
+				logger.InfoContext(ctx, "Updating TPM PIN protector configuration via MDM",
+					"query", "tpm_pin_config_verify",
+					"host_id", host.ID)
+				cmd, err := microsoft_mdm.SystemDriveRequiresStartupAuthCmd(
+					microsoft_mdm.SystemDriveRequiresStartupAuthSpec{
+						CmdUUID:              uuid.NewString(),
+						Enabled:              true,
+						ConfigurePIN:         new(uint(microsoft_mdm.PolicyOptDropdownOptional)),
+						ConfigurePINPolicies: true,
+					},
+				)
+				if err != nil {
+					return err
+				}
+				return ds.MDMWindowsInsertCommandForHosts(ctx, []string{host.UUID}, cmd)
 			}
-			// A PIN already set needs no policy, and unknown protectors leave the policy alone.
-			bootProtectorSet, tpmPINSet, err := ds.GetHostDiskBitLockerProtectors(ctx, host.ID)
-			if err != nil {
-				return ctxerr.Wrap(ctx, err, "get bitlocker protectors")
-			}
-			if bootProtectorSet == nil || tpmPINSet {
-				return nil
-			}
-
-			logger.InfoContext(ctx, "Updating TPM PIN protector configuration via MDM",
-				"query", "tpm_pin_config_verify",
-				"host_id", host.ID)
-			cmd, err := microsoft_mdm.SystemDriveRequiresStartupAuthCmd(
-				microsoft_mdm.SystemDriveRequiresStartupAuthSpec{
-					CmdUUID:              uuid.NewString(),
-					Enabled:              true,
-					ConfigurePIN:         new(uint(microsoft_mdm.PolicyOptDropdownOptional)),
-					ConfigurePINPolicies: true,
-				},
-			)
-			if err != nil {
-				return err
-			}
-			return ds.MDMWindowsInsertCommandForHosts(ctx, []string{host.UUID}, cmd)
+			return nil
 		},
 	},
 }
