@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.7.2",
+      "version": "3.7.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.c-command.DropDMG';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.c-command.DropDMG' AND version_compare(bundle_short_version, '3.7.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.c-command.DropDMG' AND version_compare(bundle_short_version, '3.7.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.c-command.DropDMG' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://c-command.com/downloads/DropDMG-3.7.2.dmg",
+      "installer_url": "https://c-command.com/downloads/DropDMG-3.7.3.dmg",
       "install_script_ref": "dbf24815",
       "uninstall_script_ref": "6a05757d",
-      "sha256": "909dd48743423465505038ddfe631f0c1216afc4c5ba021e74d9ff9fc91ddddb",
+      "sha256": "811e7029e4de21837536d2e2a8d5511e63600bb4c1a2b11d985014a203f95811",
       "default_categories": [
         "Productivity"
       ]

@@ -422,7 +422,10 @@ Apps can be installed manually on each host's **Host details** page. For macOS a
 
 > VPP app installs are automatically attempted up to 4 times (1 initial attempt + 3 retries) to handle intermittent issues.
 
-Currently, Apple App Store (VPP) apps can't be uninstalled via Fleet. If the app is uninstalled by the end user, or when the host is unenrolled, the license won't be revoked. You can revoke the license by running [this script](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/scripts/revoke-vpp-licenses.sh).
+Currently, Fleet doesn't have a built-in way to uninstall Apple App Store (VPP) apps. If the app is uninstalled by the end user, or when the host is unenrolled, the license won't be revoked. To uninstall an app and get its license back:
+
+1. Uninstall the app by sending the [RemoveApplication](https://fleetdm.com/mdm-commands/apple-remove-application) command as a [custom MDM command](https://fleetdm.com/guides/mdm-commands). Set `Identifier` to the app's bundle ID.
+2. Revoke the license by running [this script](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/scripts/revoke-vpp-licenses.sh). Before you run it, replace the placeholders (`{vpp_token}`, `adamId`, and the serial numbers) with your own values. The comments at the top of the script explain where to find each one.
 
 > VPP apps on iOS/iPadOS hosts will be uninstalled when the host has MDM features turned off.
 

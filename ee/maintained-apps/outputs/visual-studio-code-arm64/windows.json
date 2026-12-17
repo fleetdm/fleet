@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.149.1",
+      "version": "1.151.0",
       "queries": {
         "exists": "SELECT 1 WHERE EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft Visual Studio Code' AND publisher = 'Microsoft Corporation') OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
-        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft Visual Studio Code' AND publisher = 'Microsoft Corporation' AND version_compare(version, '1.149.1') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
+        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft Visual Studio Code' AND publisher = 'Microsoft Corporation' AND version_compare(version, '1.151.0') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'code.exe');"
       },
-      "installer_url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/b26542a094470aaf60ce086474e7ff20588b3d0f/VSCodeSetup-arm64-1.149.1.exe",
+      "installer_url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97/VSCodeSetup-arm64-1.151.0.exe",
       "install_script_ref": "81869397",
       "uninstall_script_ref": "ea0b3c36",
-      "sha256": "39db2912ac81bcec9ac4a770d6518100d30021fc02f869b7b5e0833c1a5b71c0",
+      "sha256": "491a25aba1f30e70f6d7625d5b8c08f01dca6a46f1b631486c5e9b39bb57d140",
       "default_categories": [
         "Developer tools"
       ]

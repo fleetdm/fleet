@@ -23,7 +23,8 @@ const windowsZeroTouchHostColumns = `host_id, status, sign_in_token, hold_ended_
 
 // rejectSharedSecretOverWindowsZeroTouchHoldDB refuses a shared enroll secret for a host that's waiting for its end user's IdP sign-in
 // once its fleetd has enrolled. The host's orbit config carries its sign-in token, so anyone else with the shared secret and the host's
-// UUID could otherwise enroll as the host and sign in first. A device back from an acknowledged reset lost its fleetd, so it's let in.
+// UUID could otherwise enroll as the host and sign in first. A device back from an acknowledged wipe or reset lost its fleetd, so it's
+// let in.
 func rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx context.Context, tx sqlx.ExtContext, hostID uint) error {
 	var held bool
 	if err := sqlx.GetContext(ctx, tx, &held, `SELECT EXISTS (SELECT 1 FROM windows_zero_touch_hosts WHERE host_id = ? AND status = ?)`,

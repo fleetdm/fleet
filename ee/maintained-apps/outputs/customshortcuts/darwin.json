@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.0",
+      "version": "2.0.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.houdah.CustomShortcuts';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.houdah.CustomShortcuts' AND version_compare(bundle_short_version, '2.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.houdah.CustomShortcuts' AND version_compare(bundle_short_version, '2.0.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.houdah.CustomShortcuts' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.houdah.com/customShortcuts/download_assets/CustomShortcuts_2.0.dmg",
+      "installer_url": "https://www.houdah.com/customShortcuts/download_assets/CustomShortcuts_2.0.1.dmg",
       "install_script_ref": "49456a7c",
       "uninstall_script_ref": "76a9f6ea",
-      "sha256": "57e3cef4012cc7466a571cce82aa4b8064123f19ea16835c872a9b72ecffe45d",
+      "sha256": "6877492a194b0f19512f38dc9ec478fbd2f4e46401422bd61610b355f6aaacf3",
       "default_categories": [
         "Productivity"
       ]

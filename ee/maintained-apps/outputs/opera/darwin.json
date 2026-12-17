@@ -7,10 +7,10 @@
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.operasoftware.Opera' AND version_compare(bundle_short_version, '142.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON (p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) OR p.path LIKE concat('%/', a.bundle_identifier, '.code_sign_clone/%/Contents/MacOS/', a.bundle_executable)) WHERE a.bundle_identifier = 'com.operasoftware.Opera' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://get.geo.opera.com/pub/opera/desktop/142.0.6098.32/mac/Opera_142.0.6098.32_Setup.dmg",
+      "installer_url": "https://get.geo.opera.com/pub/opera/desktop/142.0.6098.45/mac/Opera_142.0.6098.45_Setup.dmg",
       "install_script_ref": "e71faa49",
       "uninstall_script_ref": "bafda6da",
-      "sha256": "8ccba3b1cf16e0068272d06e2cba449d06685e92d6431b722618571b7ab2faa3",
+      "sha256": "ed156d04fe7e2af74dc6f84233b596ef5a4f6a926a65f729b03303c6f68c17f9",
       "default_categories": [
         "Browsers"
       ]
