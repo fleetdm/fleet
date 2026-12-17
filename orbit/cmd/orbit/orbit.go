@@ -2136,7 +2136,7 @@ func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.Or
 			orbitClient.SetOnEndUserAuthRequired(r.FleetWontHold)
 			orbitClient.SetAsksForWindowsZeroTouchHold(r.AsksForHold)
 		}, setupPageURL, orbitClient.TriggerOrbitRestart,
-		c.Bool("disable-setup-experience"), c.Bool("dev-mode")); err != nil {
+		c.Bool("disable-setup-experience")); err != nil {
 		log.Error().Err(err).Msg("start windows zero-touch")
 	}
 }
