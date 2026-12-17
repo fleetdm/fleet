@@ -2638,7 +2638,7 @@ type HasAppleUpdateConfigProfileConfiguredFunc func(ctx context.Context, teamID 
 
 type HasWindowsUpdateConfigProfileConfiguredFunc func(ctx context.Context, teamID uint) (bool, error)
 
-type GetCustomDiskEncryptionProfilesFunc func(ctx context.Context, teamID uint) (*fleet.CustomDiskEncryptionProfiles, error)
+type GetCustomDiskEncryptionProfilesFunc func(ctx context.Context, fleetID uint) (*fleet.CustomDiskEncryptionProfiles, error)
 
 type GetTraceSamplerSettingsFunc func(ctx context.Context) (*tracing.Settings, error)
 
@@ -15917,11 +15917,11 @@ func (s *DataStore) HasWindowsUpdateConfigProfileConfigured(ctx context.Context,
 	return s.HasWindowsUpdateConfigProfileConfiguredFunc(ctx, teamID)
 }
 
-func (s *DataStore) GetCustomDiskEncryptionProfiles(ctx context.Context, teamID uint) (*fleet.CustomDiskEncryptionProfiles, error) {
+func (s *DataStore) GetCustomDiskEncryptionProfiles(ctx context.Context, fleetID uint) (*fleet.CustomDiskEncryptionProfiles, error) {
 	s.mu.Lock()
 	s.GetCustomDiskEncryptionProfilesFuncInvoked = true
 	s.mu.Unlock()
-	return s.GetCustomDiskEncryptionProfilesFunc(ctx, teamID)
+	return s.GetCustomDiskEncryptionProfilesFunc(ctx, fleetID)
 }
 
 func (s *DataStore) GetTraceSamplerSettings(ctx context.Context) (*tracing.Settings, error) {
