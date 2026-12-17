@@ -289,15 +289,17 @@ https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-you
 
 ### iOS and iPadOS
 
-The end user opens the **Self-service** web clip and signs in to Microsoft once. Microsoft Authenticator registers the device with Entra. After that, Fleet updates Entra on its own.
+> This section is for end users. The red banner in the **Self-service** web clip links here.
 
-If the iPhone or iPad isn't compliant, the **Self-service** web clip shows a red banner with a link to these steps. Depending on the check it fails, the end user should:
+To use work apps on your iPhone or iPad, open the **Self-service** web clip and sign in to Microsoft. You only need to do this once.
 
-- **Not checked in within 24 hours:** Connect to Wi-Fi or cellular data and keep the device unlocked for a few minutes.
-- **Lost Mode on:** Contact your IT department. An admin turns off Lost Mode with **Actions > Unlock** on the host's **Host details** page.
-- **OS version below the minimum:** Head to **Settings > General > Software Update** and install the latest update.
+If **Self-service** shows a red banner that says your device can't access work apps:
 
-After the end user fixes the issue, Fleet updates Entra and the end user can sign in again.
+1. Connect to Wi-Fi or cellular data, unlock your device, and keep it unlocked for a few minutes.
+2. Head to **Settings > General > Software Update** and install any available update.
+3. If you still can't access work apps, contact your IT department.
+
+After your device meets your organization's requirements, you can sign in to work apps again. This can take a few minutes.
 
 ### Access blocked experience
 
