@@ -796,7 +796,7 @@ func getSoftwareInstallerTokenEndpoint(ctx context.Context, request interface{},
 	return getSoftwareInstallerTokenResponse{Token: token}, nil
 }
 
-func getSoftwarePackageEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func getSoftwarePackageEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwarePackageRequest)
 	payload, err := svc.DownloadSoftwareInstaller(ctx, false, req.Alt, req.TitleID, req.TeamID, &req.PackageID)
 	if err != nil {
@@ -805,7 +805,7 @@ func getSoftwarePackageEndpoint(ctx context.Context, request interface{}, svc fl
 	return orbitDownloadSoftwareInstallerResponse{payload: payload}, nil
 }
 
-func getSoftwarePackageTokenEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
+func getSoftwarePackageTokenEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwarePackageRequest)
 	token, err := svc.GenerateSoftwareInstallerToken(ctx, req.Alt, req.TitleID, req.TeamID, &req.PackageID)
 	if err != nil {

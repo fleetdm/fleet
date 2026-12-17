@@ -105,8 +105,8 @@ func TestSoftwareInstallersAuth(t *testing.T) {
 		{"global gitops team 0", test.UserGitOps, ptr.Uint(0), false, false},
 		{"global gitops team", test.UserGitOps, ptr.Uint(1), false, false},
 		{"global technician no team", test.UserTechnician, nil, false, true},
-		{"global technician team 0", test.UserTechnician, ptr.Uint(0), false, true},
-		{"global technician team", test.UserTechnician, ptr.Uint(1), false, true},
+		{"global technician team 0", test.UserTechnician, new(uint(0)), false, true},
+		{"global technician team", test.UserTechnician, new(uint(1)), false, true},
 		{"team admin no team", test.UserTeamAdminTeam1, nil, true, true},
 		{"team admin team 0", test.UserTeamAdminTeam1, ptr.Uint(0), true, true},
 		{"team admin team", test.UserTeamAdminTeam1, ptr.Uint(1), false, false},
@@ -128,9 +128,9 @@ func TestSoftwareInstallersAuth(t *testing.T) {
 		{"team gitops team", test.UserTeamGitOpsTeam1, ptr.Uint(1), false, false},
 		{"team gitops other team", test.UserTeamGitOpsTeam2, ptr.Uint(1), true, true},
 		{"team technician no team", test.UserTeamTechnicianTeam1, nil, true, true},
-		{"team technician team 0", test.UserTeamTechnicianTeam1, ptr.Uint(0), true, true},
-		{"team technician team", test.UserTeamTechnicianTeam1, ptr.Uint(1), false, true},
-		{"team technician other team", test.UserTeamTechnicianTeam2, ptr.Uint(1), true, true},
+		{"team technician team 0", test.UserTeamTechnicianTeam1, new(uint(0)), true, true},
+		{"team technician team", test.UserTeamTechnicianTeam1, new(uint(1)), false, true},
+		{"team technician other team", test.UserTeamTechnicianTeam2, new(uint(1)), true, true},
 	}
 
 	for _, tt := range testCases {
@@ -1007,8 +1007,8 @@ func TestSoftwareItemEndpointsSelectorAndDeprecationLog(t *testing.T) {
 		newDeleteVersion   = "DELETE /software/titles/:software_title_id/app_store_apps/:version_id"
 		oldDownloadPackage = "GET /software/titles/:id/package"
 		newDownloadPackage = "GET /software/titles/:software_title_id/packages/:package_id"
-		oldPackageToken    = "POST /software/titles/:software_title_id/package/token"
-		newPackageToken    = "POST /software/titles/:software_title_id/packages/:package_id/token"
+		oldPackageToken    = "POST /software/titles/:software_title_id/package/token"              //nolint:gosec // G101: endpoint path, not a credential
+		newPackageToken    = "POST /software/titles/:software_title_id/packages/:package_id/token" //nolint:gosec // G101: endpoint path, not a credential
 	)
 
 	for _, tc := range []struct {
