@@ -29,7 +29,7 @@ func decideWindowsZeroTouch(rootDir string, requested bool) bool {
 // from their TUF target, which zero-touch packages also bundle, so they're there before the device is online.
 func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, updateRunner *update.Runner,
 	registerReceiver func(*zerotouch.Runner), setupPageURL func() (string, error), restart func(reason string),
-	disableSetupExperience, updateChecked, devMode bool,
+	disableSetupExperience, devMode bool,
 ) error {
 	target := update.WindowsSignInTarget
 	if runtime.GOARCH == "arm64" {
@@ -71,7 +71,6 @@ func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, up
 
 		DisableSetupExperience: disableSetupExperience,
 		CheckForUpdates:        checkForUpdates,
-		UpdateChecked:          updateChecked,
 		RemoveDownloadedComponents: func() error {
 			if updateRunner != nil {
 				updateRunner.RemoveRunnerOptTarget(update.WindowsSignInTargetName)

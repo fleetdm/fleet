@@ -327,12 +327,14 @@ type Runner struct {
 	updateCheckNext time.Time
 	// updateRestarting is set once an update asked for fleetd's restart: the sign-in page waits for the new version.
 	updateRestarting bool
-	// updateGateStarted is when the sign-in page started waiting for the update check.
+	// updateGateStarted is when Fleet first answered in this run: the sign-in page's wait for the update check counts from it.
 	updateGateStarted time.Time
+	updateGateLogged  bool
 	// signInPageShown is set while the view has Fleet's sign-in page.
 	signInPageShown bool
-	// updateHoldStarted is when this run started holding fleetd's updates back.
-	updateHoldStarted time.Time
+	// updateHeldFor is how long this run has held fleetd's updates back, counted up to updateHoldLast, the last step that did.
+	updateHeldFor  time.Duration
+	updateHoldLast time.Time
 }
 
 type updateCheckResult struct {
@@ -358,10 +360,9 @@ type Options struct {
 	// RemoveDownloadedComponents deletes the sign-in screen components' TUF target and stops its updates, once setup is over.
 	RemoveDownloadedComponents func() error
 	// CheckForUpdates checks for fleetd's updates and installs them, and reports whether it installed any. Nil if fleetd
-	// doesn't update itself.
+	// doesn't update itself. The check at fleetd's start doesn't count: it runs before the sign-in screen components are
+	// registered for updates.
 	CheckForUpdates func() (bool, error)
-	// UpdateChecked is whether fleetd's update check at its start got through.
-	UpdateChecked bool
 }
 
 // Decide reports whether zero-touch setup runs on this device: fleetd was built for it (requested) and Windows setup
@@ -425,7 +426,7 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 		disableSetupExperience:     opts.DisableSetupExperience,
 		removeDownloadedComponents: opts.RemoveDownloadedComponents,
 		checkForUpdates:            opts.CheckForUpdates,
-		updateChecked:              opts.UpdateChecked || opts.CheckForUpdates == nil,
+		updateChecked:              opts.CheckForUpdates == nil,
 	}
 	st, err := readState(r.dir)
 	if err != nil {
@@ -437,7 +438,7 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 	r.state = st
 	// A fleetd that restarted while the end user had the sign-in page doesn't take the page away to check for updates.
 	if view, err := r.readViewConfig(); err == nil && st.Phase == PhaseSignIn && view.URL != "" {
-		r.updateChecked = true
+		r.updateChecked, r.signInPageShown = true, true
 	}
 	r.held.Store(st.FleetHeld)
 	r.released.Store(st.Phase == PhaseDone)
@@ -622,7 +623,15 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		r.bindMDMEnrollment(cfg, received, now)
 	}
 
+	// The sign-in page's wait for the update check counts from Fleet's first answer, also during Windows setup.
+	if cfg != nil && r.updateGateStarted.IsZero() {
+		r.updateGateStarted = now
+	}
 	r.updateBeforeSignIn(now)
+	if r.updateRestarting {
+		// fleetd is about to restart on its new version, which goes on from here.
+		return false, nil
+	}
 
 	switch r.state.Phase {
 	case PhasePreparing:
@@ -724,6 +733,13 @@ func (r *Runner) updateBeforeSignIn(now time.Time) {
 			case res.updated:
 				log.Info().Msg("windows zero-touch: fleetd updated before the sign-in page, restarting")
 				r.updateChecked, r.updateRestarting = true, true
+				// The next run prepares again, which registers the updated credential provider. The sign-in screen loads it at
+				// its next start.
+				if r.state.Phase == PhaseSignIn {
+					if err := r.setPhase(PhasePreparing); err != nil {
+						log.Error().Err(err).Msg("windows zero-touch: prepare again after the update")
+					}
+				}
 				r.restart("windows zero-touch: updated before the sign-in page")
 			case res.err != nil:
 				log.Debug().Err(res.err).Msg("windows zero-touch: update check before the sign-in page")
@@ -755,11 +771,11 @@ func (r *Runner) waitsForUpdate(now time.Time) bool {
 	if r.updateChecked {
 		return false
 	}
-	if r.updateGateStarted.IsZero() {
-		log.Info().Msg("windows zero-touch: checking for fleetd's update before the sign-in page")
-		r.updateGateStarted = now
-	}
 	if now.Sub(r.updateGateStarted) < updateGateLimit {
+		if !r.updateGateLogged {
+			log.Info().Msg("windows zero-touch: checking for fleetd's update before the sign-in page")
+			r.updateGateLogged = true
+		}
 		return true
 	}
 	log.Warn().Msg("windows zero-touch: fleetd's update check didn't finish in time, setting up with this version")
@@ -774,13 +790,15 @@ func (r *Runner) updatesHeldNow() bool {
 // wantsUpdatesHeld reports whether fleetd's updates wait for setup, see HoldsUpdates.
 func (r *Runner) wantsUpdatesHeld(now time.Time) bool {
 	if !r.updatesHeldNow() {
-		r.updateHoldStarted = time.Time{}
+		r.updateHoldLast = time.Time{}
 		return false
 	}
-	if r.updateHoldStarted.IsZero() {
-		r.updateHoldStarted = now
+	// Added up over the run: a hold that lapses for a moment mustn't start the limit again.
+	if !r.updateHoldLast.IsZero() {
+		r.updateHeldFor += now.Sub(r.updateHoldLast)
 	}
-	return now.Sub(r.updateHoldStarted) < updateHoldLimit
+	r.updateHoldLast = now
+	return r.updateHeldFor < updateHoldLimit
 }
 
 func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
@@ -809,7 +827,10 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
 		if err := r.writeViewConfig(view); err != nil {
 			return errors.Join(err, r.keepBrokerWithoutViewConfig())
 		}
-		r.signInPageShown = view.URL != ""
+		// A view keeps its page while it gets no other: after a restart at the sign-in page, until Fleet answers.
+		if view.URL != "" || view.Waiting || view.Updating {
+			r.signInPageShown = view.URL != ""
+		}
 		if err := r.writeSignInState(SignInState{Phase: PhaseSignIn, Status: status}); err != nil {
 			return errors.Join(err, r.keepBroker())
 		}
@@ -1505,7 +1526,7 @@ var brokerExitWait = 15 * time.Second
 const (
 	// The view's waiting page says the same.
 	statusWaiting     = "Getting this computer ready. If this takes more than a few minutes, contact your IT team."
-	statusUpdating    = "Checking for updates. This can take a few minutes."
+	statusUpdating    = "Checking for updates."
 	statusSignIn      = "Sign in with your company account to set up this computer."
 	statusSetup       = "Setting up this computer. This can take a few minutes."
 	statusSetupFailed = "Setup couldn't finish. Contact your IT team."

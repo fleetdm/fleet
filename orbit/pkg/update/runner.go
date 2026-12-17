@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -254,6 +255,11 @@ func (r *Runner) Execute() error {
 			if err != nil {
 				log.Info().Err(err).Msg("update failed")
 			}
+			if didUpdate && r.updatesHeld() {
+				// The hold started while this check ran. The next check after the hold finds the update again and exits.
+				log.Info().Msg("updated, not exiting while updates are held")
+				continue
+			}
 			if didUpdate {
 				log.Info().Msg("exiting due to successful update")
 				return nil
@@ -282,7 +288,11 @@ func (r *Runner) UpdateAction() (bool, error) {
 	// used to signal that orbit should restart. Does that make sense when we are dealing with more
 	// loosely coupled components such as swiftDialog?
 	var didUpdate bool
-	for _, target := range r.opt.Targets {
+	// Targets and their hashes are registered from other goroutines.
+	r.mu.Lock()
+	targets := slices.Clone(r.opt.Targets)
+	r.mu.Unlock()
+	for _, target := range targets {
 		meta, err := r.updater.Lookup(target)
 		if err != nil {
 			return didUpdate, fmt.Errorf("lookup failed: %w", err)
@@ -303,7 +313,10 @@ func (r *Runner) UpdateAction() (bool, error) {
 		}
 
 		// Check whether the hash of the repository is different than that of the target local file
-		localBinaryOutdated := !bytes.Equal(r.localHashes[target], metaHash)
+		r.mu.Lock()
+		localHash := r.localHashes[target]
+		r.mu.Unlock()
+		localBinaryOutdated := !bytes.Equal(localHash, metaHash)
 
 		if targetNeedsUpdate(localBinaryOutdated, symlinkStatus, runtime.GOOS) {
 			log.Info().Str("target", target).Msg("update detected")

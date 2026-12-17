@@ -119,8 +119,8 @@ a few minutes, contact your IT team.</p></div></body></html>"#;
 const UPDATING_PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>Fleet</title></head>
 <body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font:16px 'Segoe UI',sans-serif;
 background:#fff;color:#192147"><div style="max-width:32em;text-align:center"><p style="font-size:24px">Checking for
-updates</p><p>Getting the latest setup software for this computer. This can take a few minutes. Keep this computer on and
-connected to the internet.</p></div></body></html>"#;
+updates</p><p>Getting the latest setup software for this computer. Keep this computer on and connected to the
+internet.</p></div></body></html>"#;
 
 /// fleetd's view configuration (orbit/pkg/zerotouch ViewConfig).
 #[derive(Deserialize, Default, Clone, PartialEq, Debug)]

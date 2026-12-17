@@ -205,9 +205,8 @@ type harness struct {
 	componentsRemoved   int
 	componentsRemoveErr error
 	setupPageErr        error
-	// checkForUpdates and updateChecked are fleetd's update check and whether the one at its start got through.
+	// checkForUpdates is fleetd's update check.
 	checkForUpdates func() (bool, error)
-	updateChecked   bool
 }
 
 func (s *fakeSystem) WebViewRuntimeInstalled() bool { return !s.noWebView }
@@ -253,7 +252,6 @@ func (h *harness) newRunner() *Runner {
 		},
 		Restart:         func(string) { h.restarts++ },
 		CheckForUpdates: h.checkForUpdates,
-		UpdateChecked:   h.updateChecked,
 		RemoveDownloadedComponents: func() error {
 			if h.componentsRemoveErr != nil {
 				return h.componentsRemoveErr
@@ -2214,7 +2212,8 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 		h.checkForUpdates = updateCheck.check
 		h.runner = h.mustNewRunner()
 		h.toSignIn()
-		require.NotZero(t, updateCheck.count(), "checked from fleetd's start, during Windows setup")
+		require.Eventually(t, func() bool { return updateCheck.count() > 0 }, 5*time.Second, time.Millisecond,
+			"checked from fleetd's start, during Windows setup")
 		return h
 	}
 	requireUpdatingPage := func(t *testing.T, h *harness) {
@@ -2232,15 +2231,13 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 		require.True(t, h.runner.HoldsUpdates())
 	}
 
-	t.Run("the early check got through", func(t *testing.T) {
+	t.Run("up to date", func(t *testing.T) {
 		updateCheck := &fakeUpdateCheck{}
-		h := newHarness(t)
-		h.checkForUpdates, h.updateChecked = updateCheck.check, true
-		h.runner = h.mustNewRunner()
-		h.toSignIn()
+		h := start(t, updateCheck)
+		h.stepAfterUpdateCheck()
 		h.held()
 		requireSignInPage(t, h)
-		require.Zero(t, updateCheck.count())
+		require.Equal(t, 1, updateCheck.count())
 	})
 
 	t.Run("offline, then up to date", func(t *testing.T) {
@@ -2251,23 +2248,20 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 
 		h.held()
 		requireUpdatingPage(t, h)
-		for range 4 {
-			h.step()
-		}
-		require.Greater(t, updateCheck.count(), 1, "tried again")
+		require.Eventually(t, func() bool {
+			h.stepAfterUpdateCheck()
+			return updateCheck.count() > 1
+		}, 5*time.Second, time.Millisecond, "tried again")
 		requireUpdatingPage(t, h)
 
 		updateCheck.answer(false, nil)
-		calls := updateCheck.count()
 		require.Eventually(t, func() bool {
-			h.step()
-			return updateCheck.count() > calls && len(h.runner.updateCheck) == 1
+			h.stepAfterUpdateCheck()
+			return h.viewConfig().URL == signInURL
 		}, 5*time.Second, time.Millisecond)
-		h.step()
-		h.step()
 		requireSignInPage(t, h)
 		require.Zero(t, h.restarts)
-		calls = updateCheck.count()
+		calls := updateCheck.count()
 		h.step()
 		h.step()
 		h.step()
@@ -2275,20 +2269,38 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 	})
 
 	t.Run("an update restarts fleetd before the sign-in page", func(t *testing.T) {
-		updateCheck := &fakeUpdateCheck{updated: true}
+		// The update lands once the device is at the sign-in screen.
+		updateCheck := &fakeUpdateCheck{updated: true, block: make(chan struct{})}
 		h := start(t, updateCheck)
 		h.held()
+		requireUpdatingPage(t, h)
+		close(updateCheck.block)
 		h.stepAfterUpdateCheck()
 		require.Equal(t, 1, h.restarts)
-		h.step()
-		requireUpdatingPage(t, h)
-		require.Equal(t, 1, h.restarts)
 		require.Equal(t, 1, updateCheck.count())
+		require.False(t, h.runner.HoldsUpdates())
+		require.Equal(t, PhasePreparing, h.phase(), "the next run registers the updated credential provider")
+
+		// The updated fleetd prepares again, finds nothing newer, and shows the sign-in page.
+		updateCheck.mu.Lock()
+		updateCheck.updated, updateCheck.block = false, nil
+		updateCheck.mu.Unlock()
+		installs := h.sys.installs
+		h.runner = h.mustNewRunner()
+		h.held()
+		require.Eventually(t, func() bool {
+			h.stepAfterUpdateCheck()
+			return h.viewConfig().URL == signInURL
+		}, 5*time.Second, time.Millisecond)
+		require.Equal(t, installs+1, h.sys.installs)
+		requireSignInPage(t, h)
+		require.Equal(t, 1, h.restarts)
 	})
 
 	t.Run("an update that also failed in part restarts fleetd", func(t *testing.T) {
-		updateCheck := &fakeUpdateCheck{updated: true, err: errors.New("update desktop: timeout")}
+		updateCheck := &fakeUpdateCheck{updated: true, err: errors.New("update desktop: timeout"), block: make(chan struct{})}
 		h := start(t, updateCheck)
+		close(updateCheck.block)
 		h.stepAfterUpdateCheck()
 		require.Equal(t, 1, h.restarts)
 	})
@@ -2311,6 +2323,23 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 		require.Equal(t, calls, updateCheck.count(), "no check during the sign-in")
 	})
 
+	t.Run("the time limit counts from Fleet's first answer during Windows setup", func(t *testing.T) {
+		updateCheck := &fakeUpdateCheck{err: offline}
+		h := newHarness(t)
+		h.checkForUpdates = updateCheck.check
+		h.runner = h.mustNewRunner()
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.held()
+		require.Equal(t, PhasePreparing, h.phase())
+
+		h.now = h.now.Add(updateGateLimit)
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.step()
+		require.Equal(t, PhaseSignIn, h.phase())
+		h.step()
+		requireSignInPage(t, h)
+	})
+
 	t.Run("an update that lands after the time limit doesn't restart fleetd", func(t *testing.T) {
 		updateCheck := &fakeUpdateCheck{updated: true, block: make(chan struct{})}
 		h := start(t, updateCheck)
@@ -2329,14 +2358,14 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 	t.Run("a restart at the sign-in page keeps the page", func(t *testing.T) {
 		updateCheck := &fakeUpdateCheck{err: offline}
 		h := newHarness(t)
-		h.updateChecked = true
-		h.runner = h.mustNewRunner()
 		h.toSignIn()
 		h.held()
 		require.Equal(t, signInURL, h.viewConfig().URL)
 
-		h.checkForUpdates, h.updateChecked = updateCheck.check, false
+		h.checkForUpdates = updateCheck.check
 		h.runner = h.mustNewRunner()
+		h.step()
+		require.True(t, h.runner.HoldsUpdates(), "the view keeps its page until Fleet answers")
 		h.held()
 		h.step()
 		requireSignInPage(t, h)
@@ -2363,7 +2392,15 @@ func TestRunnerHoldsUpdates(t *testing.T) {
 	h.held()
 	require.True(t, h.runner.HoldsUpdates(), "at the sign-in page")
 
-	h.now = h.now.Add(updateHoldLimit)
+	h.now = h.now.Add(updateHoldLimit / 2)
+	h.step()
+	require.True(t, h.runner.HoldsUpdates())
+	// The hold lapses for a moment: the limit doesn't start again.
+	h.runner.signInPageShown = false
+	require.False(t, h.runner.wantsUpdatesHeld(h.now))
+	h.step()
+	require.True(t, h.runner.HoldsUpdates())
+	h.now = h.now.Add(updateHoldLimit / 2)
 	h.step()
 	require.False(t, h.runner.HoldsUpdates(), "a device left at the sign-in page takes updates again")
 
