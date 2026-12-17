@@ -1160,9 +1160,6 @@ func TeamSpecFromTeam(t *Team) (*TeamSpec, error) {
 
 	var integrations TeamSpecIntegrations
 	integrations.AppleMobileCompliance = t.Config.Integrations.AppleMobileCompliance
-	if t.Config.Integrations.ConditionalAccessEnabled.Set {
-		integrations.ConditionalAccessEnabled = new(t.Config.Integrations.ConditionalAccessEnabled.Value)
-	}
 	if t.Config.Integrations.GoogleCalendar != nil {
 		integrations.GoogleCalendar = t.Config.Integrations.GoogleCalendar
 	}

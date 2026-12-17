@@ -693,6 +693,8 @@ type TriggerCronScheduleFunc func(ctx context.Context, name string) error
 
 type TriggerPolicyMembershipCleanupFunc func(ctx context.Context)
 
+type TriggerAppleMobileConditionalAccessFunc func(ctx context.Context)
+
 type ResetAutomationFunc func(ctx context.Context, teamIDs []uint, policyIDs []uint) error
 
 type ProcessMDMMicrosoftDiscoveryFunc func(ctx context.Context, req *fleet.SoapRequest) (*fleet.SoapResponse, error)
@@ -2025,6 +2027,9 @@ type Service struct {
 
 	TriggerPolicyMembershipCleanupFunc        TriggerPolicyMembershipCleanupFunc
 	TriggerPolicyMembershipCleanupFuncInvoked bool
+
+	TriggerAppleMobileConditionalAccessFunc        TriggerAppleMobileConditionalAccessFunc
+	TriggerAppleMobileConditionalAccessFuncInvoked bool
 
 	ResetAutomationFunc        ResetAutomationFunc
 	ResetAutomationFuncInvoked bool
@@ -4865,6 +4870,13 @@ func (s *Service) TriggerPolicyMembershipCleanup(ctx context.Context) {
 	s.TriggerPolicyMembershipCleanupFuncInvoked = true
 	s.mu.Unlock()
 	s.TriggerPolicyMembershipCleanupFunc(ctx)
+}
+
+func (s *Service) TriggerAppleMobileConditionalAccess(ctx context.Context) {
+	s.mu.Lock()
+	s.TriggerAppleMobileConditionalAccessFuncInvoked = true
+	s.mu.Unlock()
+	s.TriggerAppleMobileConditionalAccessFunc(ctx)
 }
 
 func (s *Service) ResetAutomation(ctx context.Context, teamIDs []uint, policyIDs []uint) error {

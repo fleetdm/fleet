@@ -80,6 +80,7 @@ const renderModal = (
 
 describe("Microsoft Entra mobile checks", () => {
   const enabled = {
+    enabled: true,
     require_minimum_os_version: true,
     require_lost_mode_disabled: true,
     max_mdm_check_in_hours: 12,
@@ -87,11 +88,18 @@ describe("Microsoft Entra mobile checks", () => {
   const os = () => screen.getByRole("checkbox", { name: /minimum OS version/ });
   const lost = () => screen.getByRole("checkbox", { name: /Lost Mode/ });
   const recent = () => screen.getByRole("checkbox", { name: /recent MDM/ });
+  const mobile = () => screen.getByRole("switch", { name: /iOS and iPadOS/ });
+  const desktop = () =>
+    screen.getByRole("switch", { name: /Desktop conditional access/ });
 
   it.each([1, 0])(
     "defaults to no checks and saves the selected checks for fleet %i",
     async (id) => {
       const { user, save, onExit } = renderModal(id);
+      expect(desktop()).toBeChecked();
+      expect(mobile()).not.toBeChecked();
+      expect(screen.queryByRole("checkbox", { name: /minimum OS/ })).toBeNull();
+      await user.click(mobile());
       [os(), lost(), recent()].forEach((checkbox) => {
         expect(checkbox).not.toBeChecked();
       });
@@ -116,6 +124,42 @@ describe("Microsoft Entra mobile checks", () => {
     }
   );
 
+  it("enables mobile with no checks while desktop is off", async () => {
+    const { user, save, onExit } = renderModal(1);
+    await user.click(desktop());
+    await user.click(mobile());
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onExit).toHaveBeenCalled());
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        integrations: expect.objectContaining({
+          conditional_access_enabled: false,
+          apple_mobile_compliance: {
+            enabled: true,
+            require_minimum_os_version: false,
+            require_lost_mode_disabled: false,
+            max_mdm_check_in_hours: 0,
+          },
+        }),
+      })
+    );
+  });
+
+  it("turns off mobile without losing checks or changing desktop", async () => {
+    const { user, save, onExit } = renderModal(1, enabled);
+    await user.click(mobile());
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onExit).toHaveBeenCalled());
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        integrations: expect.objectContaining({
+          conditional_access_enabled: true,
+          apple_mobile_compliance: { ...enabled, enabled: false },
+        }),
+      })
+    );
+  });
+
   it("clears all checks without disabling conditional access", async () => {
     const { user, save, onExit } = renderModal(1, enabled);
     [os(), lost(), recent()].forEach((checkbox) => {
@@ -131,6 +175,7 @@ describe("Microsoft Entra mobile checks", () => {
         integrations: expect.objectContaining({
           conditional_access_enabled: true,
           apple_mobile_compliance: {
+            enabled: true,
             require_minimum_os_version: false,
             require_lost_mode_disabled: false,
             max_mdm_check_in_hours: 0,
@@ -142,6 +187,7 @@ describe("Microsoft Entra mobile checks", () => {
 
   it("shows saved settings as read-only in GitOps mode", () => {
     renderModal(0, enabled, true);
+    expect(mobile()).toBeDisabled();
     [os(), lost(), recent()].forEach((checkbox) => {
       expect(checkbox).toBeChecked();
       expect(checkbox).toHaveAttribute("aria-disabled", "true");
@@ -151,6 +197,6 @@ describe("Microsoft Entra mobile checks", () => {
 
   it("hides the checks without Entra", () => {
     renderModal(1, undefined, false, false);
-    expect(screen.queryByText(/iOS and iPadOS compliance checks/)).toBeNull();
+    expect(screen.queryByRole("switch", { name: /iOS and iPadOS/ })).toBeNull();
   });
 });

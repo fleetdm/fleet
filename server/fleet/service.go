@@ -1219,6 +1219,8 @@ type Service interface {
 	// TriggerPolicyMembershipCleanup starts the cleanup of the policy results that a policy change or delete invalidated. It
 	// is for internal use after such a change, so it does no authorization, and only logs a failure.
 	TriggerPolicyMembershipCleanup(ctx context.Context)
+	// TriggerAppleMobileConditionalAccess requests a sync after a mobile setting is saved.
+	TriggerAppleMobileConditionalAccess(ctx context.Context)
 
 	// ResetAutomation sets the policies and all policies of the listed teams to fire again
 	// for all hosts that are already marked as failing.

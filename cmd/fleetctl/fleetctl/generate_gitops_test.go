@@ -1495,7 +1495,7 @@ func TestGenerateGitopsAppleMobileCompliance(t *testing.T) {
 	cfg, err := (&MockClient{}).GetAppConfig()
 	require.NoError(t, err)
 	cmd := &GenerateGitopsCommand{AppConfig: cfg}
-	checks := &fleet.AppleMobileCompliance{MaxMDMCheckInHours: 24, RequireMinimumOSVersion: true}
+	checks := &fleet.AppleMobileCompliance{Enabled: true, MaxMDMCheckInHours: 24, RequireMinimumOSVersion: true}
 	for _, integrations := range []*GlobalOrTeamIntegrations{
 		{GlobalIntegrations: &fleet.Integrations{AppleMobileCompliance: checks}},
 		{TeamIntegrations: &fleet.TeamIntegrations{AppleMobileCompliance: checks}},
@@ -1503,6 +1503,7 @@ func TestGenerateGitopsAppleMobileCompliance(t *testing.T) {
 		result, err := cmd.generateIntegrations("example.yml", integrations)
 		require.NoError(t, err)
 		require.Equal(t, map[string]any{
+			"enabled":                    true,
 			"require_minimum_os_version": true,
 			"max_mdm_check_in_hours":     float64(24),
 			"require_lost_mode_disabled": false,

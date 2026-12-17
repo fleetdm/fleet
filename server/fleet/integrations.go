@@ -21,8 +21,9 @@ type TeamIntegrations struct {
 	Zendesk        []*TeamZendeskIntegration      `json:"zendesk"`
 	GoogleCalendar *TeamGoogleCalendarIntegration `json:"google_calendar"`
 	// ConditionalAccessEnabled indicates whether the conditional access feature is enabled on this team.
-	ConditionalAccessEnabled optjson.Bool           `json:"conditional_access_enabled,omitempty"`
-	AppleMobileCompliance    *AppleMobileCompliance `json:"apple_mobile_compliance,omitempty"`
+	ConditionalAccessEnabled optjson.Bool `json:"conditional_access_enabled,omitempty"`
+	// AppleMobileCompliance controls Microsoft reporting independently of desktop policies.
+	AppleMobileCompliance *AppleMobileCompliance `json:"apple_mobile_compliance,omitempty"`
 }
 
 // Copy returns a deep copy of TeamIntegrations

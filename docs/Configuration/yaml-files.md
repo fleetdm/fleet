@@ -1411,25 +1411,25 @@ integrations:
 
 _Available in Fleet Premium._
 
-For Microsoft Entra, configure the same iOS and iPadOS checks in **Policies > Automations > Conditional access** or in `settings.integrations` for a fleet. Use `org_settings.integrations` for Unassigned.
+With Microsoft Entra connected, configure **Policies > Manage automations > Conditional access > iOS and iPadOS** or use `settings.integrations` for a fleet. Use `org_settings.integrations` for Unassigned. Mobile reporting defaults to off and works independently of `conditional_access_enabled` for desktop policies.
 
 ```yaml
 settings:
   integrations:
-    conditional_access_enabled: true
     apple_mobile_compliance:
+      enabled: false
       require_minimum_os_version: false
       require_lost_mode_disabled: false
       max_mdm_check_in_hours: 0
 ```
 
-All checks default to off. With conditional access enabled and a verified Entra registration, Fleet reports the device as compliant when all selected checks pass. With no checks selected, this includes unenrolled devices. Fleet reports MDM enrollment separately as the management state.
+Set `enabled: true` to start reporting verified Entra registrations. Fleet reports a device as compliant when all selected checks pass. All checks default to off, so even unenrolled devices are compliant by default. Fleet reports MDM enrollment separately as the management state. Disabling mobile reporting stops future uploads and leaves prior reports in Microsoft unchanged.
 
 - `require_minimum_os_version` checks the fleet's iOS or iPadOS update target immediately, even before its deadline. For `latest`, Fleet uses the target for that device.
 - `require_lost_mode_disabled` checks that Lost Mode is off.
 - `max_mdm_check_in_hours` accepts a whole number of hours from 1 to 65535. Set it to 0 to disable this check.
 
-Missing data fails the corresponding enabled check. Fleet evaluates the latest available data every five minutes and sends changes to Microsoft. Device inventory can take longer to refresh.
+Missing data fails the corresponding enabled check. Enabling reporting or changing the checks requests an immediate evaluation using the latest available data. Fleet also evaluates every five minutes to catch missed runs, inventory changes and expired check-ins. Only changes are sent to Microsoft. Device inventory can take longer to refresh.
 
 #### google_calendar
 

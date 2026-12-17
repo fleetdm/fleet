@@ -71,7 +71,7 @@ func appleMobileCompliant(h *fleet.AppleMobileConditionalAccessHost, cfg *fleet.
 	return true
 }
 
-// Load settings once per page. Unassigned stores both its conditional access
+// Load settings once per page. Unassigned stores both its mobile compliance
 // and OS update settings in the global configuration.
 func (svc *Service) appleMobileComplianceConfigs(ctx context.Context, hosts []fleet.AppleMobileConditionalAccessHost) (map[uint]*fleet.TeamConfigLite, error) {
 	configs := make(map[uint]*fleet.TeamConfigLite)
@@ -88,8 +88,7 @@ func (svc *Service) appleMobileComplianceConfigs(ctx context.Context, hosts []fl
 			}
 			configs[0] = &fleet.TeamConfigLite{
 				Integrations: fleet.TeamIntegrations{
-					ConditionalAccessEnabled: ac.Integrations.ConditionalAccessEnabled,
-					AppleMobileCompliance:    ac.Integrations.AppleMobileCompliance,
+					AppleMobileCompliance: ac.Integrations.AppleMobileCompliance,
 				},
 				MDM: fleet.TeamMDM{IOSUpdates: ac.MDM.IOSUpdates, IPadOSUpdates: ac.MDM.IPadOSUpdates},
 			}
@@ -141,7 +140,7 @@ func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error 
 				teamID = *h.TeamID
 			}
 			cfg := configs[teamID]
-			if cfg == nil || !cfg.Integrations.ConditionalAccessEnabled.Value {
+			if cfg == nil || cfg.Integrations.AppleMobileCompliance == nil || !cfg.Integrations.AppleMobileCompliance.Enabled {
 				continue
 			}
 			managed := h.ConnectedToFleet
