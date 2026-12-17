@@ -9052,6 +9052,29 @@ func (ds *Datastore) HasAppleUpdateConfigProfileConfigured(ctx context.Context, 
 	return configured, nil
 }
 
+func (ds *Datastore) GetCustomDiskEncryptionProfiles(ctx context.Context, fleetID uint) (*fleet.CustomDiskEncryptionProfiles, error) {
+	// Fleet's own FileVault profile shares the table but never has the flags set.
+	const appleStmt = `
+	SELECT
+		COALESCE(MAX(has_filevault_payload), 0) AS file_vault,
+		COALESCE(MAX(has_fde_recovery_key_escrow_payload), 0) AS escrow
+	FROM mdm_apple_configuration_profiles
+	WHERE team_id = ? AND (has_filevault_payload = 1 OR has_fde_recovery_key_escrow_payload = 1)`
+	var apple struct {
+		FileVault bool `db:"file_vault"`
+		Escrow    bool `db:"escrow"`
+	}
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &apple, appleStmt, fleetID); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get apple disk encryption profiles")
+	}
+	var windows [][]byte
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &windows,
+		`SELECT syncml FROM mdm_windows_configuration_profiles WHERE team_id = ? AND targets_bitlocker_csp = 1`, fleetID); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get windows disk encryption profiles")
+	}
+	return &fleet.CustomDiskEncryptionProfiles{AppleFileVault: apple.FileVault, AppleEscrow: apple.Escrow, WindowsBitLocker: windows}, nil
+}
+
 // trackAppleUpdateConfigProfileDB records declUUID as the team's OS-update
 // declaration within the caller's transaction
 func trackAppleUpdateConfigProfileDB(ctx context.Context, tx sqlx.ExtContext, teamID uint, declUUID string) error {

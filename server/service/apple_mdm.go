@@ -3157,7 +3157,8 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 		return err
 	}
 
-	oldWindowsDiskEncryption := ac.MDM.WindowsSettings.EnableDiskEncryption.Value
+	oldDiskEncryption := ac.MDM.DiskEncryptionConfig()
+	oldWindowsDiskEncryption := oldDiskEncryption.WindowsEnabled
 
 	apply := func(dst *optjson.Bool, v *bool) bool {
 		if v == nil || dst.Value == *v {
@@ -3187,6 +3188,11 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 	// the BitLocker PIN requires the Windows disk encryption setting
 	if field, msg := fleet.BitLockerPINRequirementError(oldWindowsDiskEncryption, ac.MDM.DiskEncryptionConfig()); msg != "" {
 		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(field, msg))
+	}
+	if _, msg, err := fleet.DiskEncryptionSettingsConflict(ctx, svc.ds, 0, oldDiskEncryption, ac.MDM.DiskEncryptionConfig()); err != nil {
+		return ctxerr.Wrap(ctx, err, "check custom disk encryption profiles")
+	} else if msg != "" {
+		return ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: msg})
 	}
 
 	// the flat toggle is virtual: keep the stored value consistent

@@ -3314,13 +3314,15 @@ func (s *integrationMDMTestSuite) TestAppleProfileDiskEncryptionConflict() {
 		body, headers := generateNewProfileMultipartRequest(t, fileName, content, s.token, fields)
 		return s.DoRawWithHeaders("PATCH", "/api/latest/fleet/configuration_profiles/"+uuid, body.Bytes(), wantStatus, headers)
 	}
+	// Saved directly: the API won't turn enforcement on over a stored conflicting profile, which is the
+	// pre-upgrade state these profile-side checks start from.
 	setMacOS := func(enforce, escrow bool) {
-		s.Do("POST", "/api/latest/fleet/disk_encryption", updateDiskEncryptionRequest{
-			TeamID: &tm.ID,
-			MacOSSettings: &fleet.MacOSDiskEncryptionSettingsPayload{
-				EnableDiskEncryption: &enforce, EnableEscrowDiskEncryptionKey: &escrow,
-			},
-		}, http.StatusNoContent)
+		team, err := s.ds.TeamWithExtras(ctx, tm.ID)
+		require.NoError(t, err)
+		team.Config.MDM.MacOSSettings.EnableDiskEncryption = optjson.SetBool(enforce)
+		team.Config.MDM.MacOSSettings.EnableEscrowDiskEncryptionKey = optjson.SetBool(escrow)
+		_, err = s.ds.SaveTeam(ctx, team)
+		require.NoError(t, err)
 	}
 	requireConflict := func(res *http.Response, msg string) {
 		var body struct {
@@ -3330,7 +3332,7 @@ func (s *integrationMDMTestSuite) TestAppleProfileDiskEncryptionConflict() {
 		require.Equal(t, []map[string]string{{"name": "base", "reason": msg}}, body.Errors)
 	}
 
-	// a fleet with both from before enforcement keeps working (settings-side checks aren't in this change)
+	// a fleet with both from before the upgrade keeps working
 	var created newMDMConfigProfileResponse
 	require.NoError(t, json.NewDecoder(add(tm.ID, fileVault("de.pre-existing"), http.StatusOK).Body).Decode(&created))
 	preExisting := fileVault("de.pre-existing")
@@ -3435,11 +3437,14 @@ func (s *integrationMDMTestSuite) TestWindowsProfileDiskEncryptionConflict() {
 		body, headers := generateNewProfileMultipartRequest(t, "pre-existing.xml", content, s.token, nil)
 		return s.DoRawWithHeaders("PATCH", "/api/latest/fleet/configuration_profiles/"+uuid, body.Bytes(), wantStatus, headers)
 	}
+	// Saved directly, as in TestAppleProfileDiskEncryptionConflict.
 	setWindows := func(enforce, pin bool) {
-		s.Do("POST", "/api/latest/fleet/disk_encryption", updateDiskEncryptionRequest{
-			TeamID:          &tm.ID,
-			WindowsSettings: &fleet.WindowsDiskEncryptionSettingsPayload{EnableDiskEncryption: &enforce, RequireBitLockerPIN: &pin},
-		}, http.StatusNoContent)
+		team, err := s.ds.TeamWithExtras(ctx, tm.ID)
+		require.NoError(t, err)
+		team.Config.MDM.WindowsSettings.EnableDiskEncryption = optjson.SetBool(enforce)
+		team.Config.MDM.WindowsSettings.RequireBitLockerPIN = optjson.SetBool(pin)
+		_, err = s.ds.SaveTeam(ctx, team)
+		require.NoError(t, err)
 	}
 	requireConflict := func(res *http.Response, msg string) {
 		var body struct {
@@ -3515,4 +3520,165 @@ func (s *integrationMDMTestSuite) TestUnassignedProfileDiskEncryptionConflict() 
 		{Name: "de-unassigned", Contents: bitLocker},
 	}}, http.StatusUnprocessableEntity)
 	require.Contains(t, extractServerErrorText(res.Body), `"de-unassigned": `+fleet.DiskEncryptionAlreadyEnforcedReason)
+}
+
+func (s *integrationMDMTestSuite) TestDiskEncryptionSettingsConflict() {
+	t := s.T()
+	ctx := t.Context()
+
+	tm, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	fleetPath := fmt.Sprintf("/api/latest/fleet/fleets/%d", tm.ID)
+
+	fileVault := func(ident string) []byte {
+		return mobileconfigForTestWithContent(ident, ident, ident+".payload", mobileconfig.FleetFileVaultPayloadType, "")
+	}
+	escrow := func(ident string) []byte {
+		return mobileconfigForTestWithContent(ident, ident, ident+".payload", mobileconfig.FleetRecoveryKeyEscrowPayloadType, "")
+	}
+	bitLocker := func(setting string) []byte {
+		return fmt.Appendf(nil, `<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/BitLocker/%s</LocURI></Target><Data>1</Data></Item></Replace>`, setting)
+	}
+	add := func(teamID uint, name string, content []byte) string {
+		fields := map[string][]string{}
+		if teamID > 0 {
+			fields["fleet_id"] = []string{fmt.Sprint(teamID)}
+		}
+		body, headers := generateNewProfileMultipartRequest(t, name, content, s.token, fields)
+		var resp newMDMConfigProfileResponse
+		res := s.DoRawWithHeaders("POST", "/api/latest/fleet/configuration_profiles", body.Bytes(), http.StatusOK, headers)
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&resp))
+		return resp.ProfileUUID
+	}
+	del := func(uuid string) {
+		s.Do("DELETE", "/api/latest/fleet/configuration_profiles/"+uuid, nil, http.StatusOK)
+	}
+	setDE := func(teamID *uint, macOS, escrow, windows bool, wantStatus int) *http.Response {
+		return s.Do("POST", "/api/latest/fleet/disk_encryption", updateDiskEncryptionRequest{
+			TeamID:          teamID,
+			MacOSSettings:   &fleet.MacOSDiskEncryptionSettingsPayload{EnableDiskEncryption: &macOS, EnableEscrowDiskEncryptionKey: &escrow},
+			WindowsSettings: &fleet.WindowsDiskEncryptionSettingsPayload{EnableDiskEncryption: &windows},
+		}, wantStatus)
+	}
+	requireErr := func(res *http.Response, field string) {
+		var body struct {
+			Errors []map[string]string `json:"errors"`
+		}
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&body))
+		require.Equal(t, []map[string]string{{"name": field, "reason": fleet.DiskEncryptionProfileExistsErrorMessage}}, body.Errors)
+	}
+	teamDE := func() fleet.DiskEncryptionConfig {
+		got, err := s.ds.TeamWithExtras(ctx, tm.ID)
+		require.NoError(t, err)
+		return got.Config.MDM.DiskEncryptionConfig()
+	}
+	patchFleet := func(body string, wantStatus int) *http.Response {
+		return s.Do("PATCH", fleetPath, json.RawMessage(body), wantStatus)
+	}
+	applySpec := func(mdm fleet.TeamSpecMDM, wantStatus int) *http.Response {
+		return s.Do("POST", "/api/latest/fleet/spec/fleets", applyTeamSpecsRequest{Specs: []*fleet.TeamSpec{{Name: tm.Name, MDM: mdm}}}, wantStatus)
+	}
+	const (
+		macOSField   = "mdm.apple_settings.enable_disk_encryption"
+		escrowField  = "mdm.apple_settings.enable_escrow_disk_encryption_key"
+		windowsField = "mdm.windows_settings.enable_disk_encryption"
+	)
+
+	// macOS enforcement, with a FileVault profile, through every fleet entry point
+	fv := add(tm.ID, "fv.mobileconfig", fileVault("de.settings.fv"))
+	requireErr(setDE(&tm.ID, true, false, false, http.StatusBadRequest), "base")
+	requireErr(patchFleet(`{"mdm":{"apple_settings":{"enable_disk_encryption":true}}}`, http.StatusUnprocessableEntity), macOSField)
+	requireErr(patchFleet(`{"mdm":{"enable_disk_encryption":true}}`, http.StatusUnprocessableEntity), macOSField) // deprecated flat toggle
+	requireErr(applySpec(fleet.TeamSpecMDM{MacOSSettings: map[string]any{"enable_disk_encryption": true}}, http.StatusUnprocessableEntity), macOSField)
+	require.Equal(t, fleet.DiskEncryptionConfig{}, teamDE(), "nothing saved")
+	s.assertConfigProfilesByIdentifier(new(tm.ID), mobileconfig.FleetFileVaultPayloadIdentifier, false)
+	// escrow only doesn't conflict with a FileVault-only profile
+	setDE(&tm.ID, false, true, false, http.StatusNoContent)
+	setDE(&tm.ID, false, false, false, http.StatusNoContent)
+	del(fv)
+
+	// escrow only, with an escrow profile
+	esc := add(tm.ID, "esc.mobileconfig", escrow("de.settings.esc"))
+	requireErr(setDE(&tm.ID, false, true, false, http.StatusBadRequest), "base")
+	requireErr(patchFleet(`{"mdm":{"apple_settings":{"enable_escrow_disk_encryption_key":true}}}`, http.StatusUnprocessableEntity), escrowField)
+	del(esc)
+
+	// Windows: allowlisted settings don't conflict; others do, through every entry point
+	allowed := add(tm.ID, "allowed.xml", bitLocker("FixedDrivesRequireEncryption"))
+	setDE(&tm.ID, false, false, true, http.StatusNoContent)
+	setDE(&tm.ID, false, false, false, http.StatusNoContent)
+	blocked := add(tm.ID, "blocked.xml", bitLocker("SystemDrivesRequireStartupAuthentication"))
+	requireErr(setDE(&tm.ID, false, false, true, http.StatusBadRequest), "base")
+	requireErr(patchFleet(`{"mdm":{"windows_settings":{"enable_disk_encryption":true}}}`, http.StatusUnprocessableEntity), windowsField)
+	requireErr(applySpec(fleet.TeamSpecMDM{WindowsSettings: fleet.WindowsSettings{EnableDiskEncryption: optjson.SetBool(true)}}, http.StatusUnprocessableEntity), windowsField)
+	// the allowlist is applied to secret-expanded content
+	s.DoJSON("PUT", "/api/latest/fleet/spec/secret_variables", fleet.CreateSecretVariablesRequest{
+		SecretVariables: []fleet.SecretVariable{{Name: "FLEET_SECRET_DE_SETTINGS_BL", Value: "./Device/Vendor/MSFT/BitLocker/SystemDrivesRequireStartupAuthentication"}},
+	}, http.StatusOK, &fleet.CreateSecretVariablesResponse{})
+	del(blocked)
+	fromSecret := add(tm.ID, "from-secret.xml", []byte(`<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>$FLEET_SECRET_DE_SETTINGS_BL</LocURI></Target><Data>1</Data></Item></Replace>`))
+	requireErr(setDE(&tm.ID, false, false, true, http.StatusBadRequest), "base")
+	del(fromSecret)
+	blocked = add(tm.ID, "blocked.xml", bitLocker("SystemDrivesRequireStartupAuthentication"))
+
+	// a Windows profile doesn't block macOS, and other fleets aren't affected
+	setDE(&tm.ID, true, true, false, http.StatusNoContent)
+	other, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "-other"})
+	require.NoError(t, err)
+	setDE(&other.ID, true, true, true, http.StatusNoContent)
+
+	// settings already on aren't checked again: a fleet with both from before the upgrade can save unrelated changes
+	_, err = s.ds.NewMDMAppleConfigProfile(ctx, fleet.MDMAppleConfigProfile{
+		Name: "pre-upgrade", Identifier: "de.settings.pre", TeamID: &tm.ID, Mobileconfig: fileVault("de.settings.pre"),
+		HasFileVaultPayload: true,
+	}, nil)
+	require.NoError(t, err)
+	s.Do("POST", "/api/latest/fleet/disk_encryption", updateDiskEncryptionRequest{
+		TeamID:        &tm.ID,
+		LinuxSettings: &fleet.LinuxDiskEncryptionSettingsPayload{EnableEscrowDiskEncryptionKey: new(true)},
+	}, http.StatusNoContent)
+	patchFleet(`{"mdm":{"linux_settings":{"enable_escrow_disk_encryption_key":true}}}`, http.StatusOK)
+	applySpec(fleet.TeamSpecMDM{MacOSSettings: map[string]any{"enable_disk_encryption": true, "enable_escrow_disk_encryption_key": true}}, http.StatusOK)
+	// turning Windows on still checks Windows
+	requireErr(setDE(&tm.ID, true, true, true, http.StatusBadRequest), "base")
+	del(blocked)
+	del(allowed)
+
+	// Fleet's own FileVault profile never conflicts, including escrow off and back on
+	require.NoError(t, s.ds.DeleteMDMAppleConfigProfileByTeamAndIdentifier(ctx, &tm.ID, "de.settings.pre"))
+	setDE(&tm.ID, false, true, false, http.StatusNoContent)
+	s.assertConfigProfilesByIdentifier(new(tm.ID), mobileconfig.FleetFileVaultPayloadIdentifier, true)
+	setDE(&tm.ID, false, false, false, http.StatusNoContent)
+	setDE(&tm.ID, true, true, true, http.StatusNoContent)
+	setDE(&tm.ID, false, false, false, http.StatusNoContent)
+
+	// a new fleet from a spec has no profiles to check; the profiles GitOps sends next are checked against its settings
+	newName := t.Name() + "-new"
+	s.Do("POST", "/api/latest/fleet/spec/fleets", applyTeamSpecsRequest{Specs: []*fleet.TeamSpec{{Name: newName, MDM: fleet.TeamSpecMDM{
+		MacOSSettings:   map[string]any{"enable_disk_encryption": true},
+		WindowsSettings: fleet.WindowsSettings{EnableDiskEncryption: optjson.SetBool(true)},
+	}}}}, http.StatusOK)
+	newTeam, err := s.ds.TeamByName(ctx, newName)
+	require.NoError(t, err)
+	for name, content := range map[string][]byte{
+		"new-fv": fileVault("de.settings.new"), "new-bl": bitLocker("SystemDrivesRequireStartupAuthentication"),
+	} {
+		res := s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{{Name: name, Contents: content}}},
+			http.StatusUnprocessableEntity, "fleet_id", fmt.Sprint(newTeam.ID))
+		require.Contains(t, extractServerErrorText(res.Body), fmt.Sprintf("%q: %s", name, fleet.DiskEncryptionAlreadyEnforcedReason))
+	}
+
+	// Unassigned: POST /disk_encryption and PATCH /config
+	unassigned := add(0, "unassigned.mobileconfig", fileVault("de.settings.unassigned"))
+	requireErr(setDE(nil, true, false, false, http.StatusBadRequest), "base")
+	requireErr(s.Do("PATCH", "/api/latest/fleet/config", json.RawMessage(`{"mdm":{"apple_settings":{"enable_disk_encryption":true}}}`), http.StatusUnprocessableEntity), macOSField)
+	requireErr(s.Do("PATCH", "/api/latest/fleet/config", json.RawMessage(`{"mdm":{"enable_disk_encryption":true}}`), http.StatusUnprocessableEntity), macOSField)
+	var cfg fleet.AppConfig
+	s.DoJSON("GET", "/api/latest/fleet/config", nil, http.StatusOK, &cfg)
+	require.False(t, cfg.MDM.MacOSSettings.EnableDiskEncryption.Value)
+	del(unassigned)
+	unassignedBL := add(0, "unassigned.xml", bitLocker("SystemDrivesRequireStartupAuthentication"))
+	requireErr(s.Do("PATCH", "/api/latest/fleet/config", json.RawMessage(`{"mdm":{"windows_settings":{"enable_disk_encryption":true}}}`), http.StatusUnprocessableEntity), windowsField)
+	requireErr(setDE(nil, false, false, true, http.StatusBadRequest), "base")
+	del(unassignedBL)
 }

@@ -4557,6 +4557,9 @@ func TestDiskEncryptionPrecedence(t *testing.T) {
 				ServerSettings: fleet.ServerSettings{ServerURL: "https://example.org"},
 				MDM:            tc.stored,
 			}
+			ds.GetCustomDiskEncryptionProfilesFunc = func(context.Context, uint) (*fleet.CustomDiskEncryptionProfiles, error) {
+				return &fleet.CustomDiskEncryptionProfiles{}, nil
+			}
 			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 				return dsAppConfig, nil
 			}
