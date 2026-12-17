@@ -21,37 +21,39 @@ import (
 
 func TestAppleMobileCompliant(t *testing.T) {
 	now := time.Now()
-	cfg := &fleet.TeamConfigLite{}
 	h := &fleet.AppleMobileConditionalAccessHost{Platform: "ios", LastCheckInTime: now}
-	require.True(t, appleMobileCompliant(h, cfg, now), "no checks configured")
-	checks := &fleet.AppleMobileCompliance{}
-	cfg.Integrations.AppleMobileCompliance = checks
-	require.True(t, appleMobileCompliant(h, cfg, now), "all checks disabled")
-
-	checks.RequireMinimumOSVersion = true
+	require.False(t, appleMobileCompliant(h, false, nil, now), "unenrolled")
+	h.ConnectedToFleet = true
+	require.True(t, appleMobileCompliant(h, false, nil, now), "enrollment alone")
 	h.OSVersion = "iOS 18.10"
-	require.False(t, appleMobileCompliant(h, cfg, now), "no minimum configured")
-	cfg.MDM.IOSUpdates.MinimumVersion = optjson.SetString("18.9")
-	cfg.MDM.IPadOSUpdates.MinimumVersion = optjson.SetString("18.11")
-	require.True(t, appleMobileCompliant(h, cfg, now))
+	h.LostModeEnabled = new(false)
+	h.LastMDMCheckIn = &now
+	require.False(t, appleMobileCompliant(h, true, nil, now), "missing fleet")
+	mdm := &fleet.TeamMDM{}
+	require.False(t, appleMobileCompliant(h, true, mdm, now), "no minimum configured")
+	mdm.IOSUpdates.MinimumVersion = optjson.SetString("18.9")
+	mdm.IPadOSUpdates.MinimumVersion = optjson.SetString("18.11")
+	require.True(t, appleMobileCompliant(h, true, mdm, now))
 	h.Platform, h.OSVersion = "ipados", "iPadOS 18.10"
-	require.False(t, appleMobileCompliant(h, cfg, now), "use the iPadOS target")
-	cfg.MDM.IPadOSUpdates.MinimumVersion = optjson.SetString(fleet.AppleOSUpdateLatestVersion)
-	require.False(t, appleMobileCompliant(h, cfg, now), "latest target not yet resolved")
+	require.False(t, appleMobileCompliant(h, true, mdm, now), "use the iPadOS target")
+	mdm.IPadOSUpdates.MinimumVersion = optjson.SetString(fleet.AppleOSUpdateLatestVersion)
+	require.False(t, appleMobileCompliant(h, true, mdm, now), "latest target not yet resolved")
 	h.TargetOSVersion = "18.10"
-	require.True(t, appleMobileCompliant(h, cfg, now))
+	require.True(t, appleMobileCompliant(h, true, mdm, now))
 	h.OSVersion = ""
-	require.False(t, appleMobileCompliant(h, cfg, now), "missing OS version")
+	require.False(t, appleMobileCompliant(h, true, mdm, now), "missing OS version")
 	h.OSVersion = "iPadOS 18.10"
 
-	checks.RequireLostModeDisabled = true
-	require.False(t, appleMobileCompliant(h, cfg, now), "unknown Lost Mode")
+	h.LostModeEnabled = nil
+	require.False(t, appleMobileCompliant(h, true, mdm, now), "unknown Lost Mode")
 	h.LostModeEnabled = new(true)
-	require.False(t, appleMobileCompliant(h, cfg, now), "Lost Mode is enabled")
+	require.False(t, appleMobileCompliant(h, true, mdm, now), "Lost Mode is enabled")
 	h.LostModeEnabled = new(false)
-	require.True(t, appleMobileCompliant(h, cfg, now))
+	require.True(t, appleMobileCompliant(h, true, mdm, now))
 
-	checks.MaxMDMCheckInHours = 24
+	h.ConnectedToFleet = false
+	require.False(t, appleMobileCompliant(h, true, mdm, now), "unenrolled even when all checks pass")
+	h.ConnectedToFleet = true
 	for _, tc := range []struct {
 		name    string
 		checkIn *time.Time
@@ -65,7 +67,7 @@ func TestAppleMobileCompliant(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h.LastMDMCheckIn = tc.checkIn
-			require.Equal(t, tc.want, appleMobileCompliant(h, cfg, now))
+			require.Equal(t, tc.want, appleMobileCompliant(h, true, mdm, now))
 		})
 	}
 }
@@ -84,6 +86,7 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 		team     *uint
 	}{
 		{"managed iPhone", "ios", "iOS 18.2", true, nil},
+		{"managed iPad", "ipados", "iPadOS 18.2", true, new(uint(12))},
 		{"disconnected iPad", "ipados", "iPadOS 18.2", false, new(uint(12))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -98,27 +101,28 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 				return []fleet.AppleMobileConditionalAccessHost{h}, nil
 			}
 			setup, desktopEnabled := false, true
-			var checks *fleet.AppleMobileCompliance
+			var settings fleet.EntraConditionalAccessSettings
 			ds.ConditionalAccessMicrosoftGetFunc = func(context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
 				return &fleet.ConditionalAccessMicrosoftIntegration{SetupDone: setup, TenantID: "test-tenant", ProxyServerSecret: "test-only"}, nil
 			}
 			ds.AppConfigFunc = func(context.Context) (*fleet.AppConfig, error) {
 				cfg := &fleet.AppConfig{}
 				cfg.Integrations.ConditionalAccessEnabled = optjson.SetBool(desktopEnabled)
-				cfg.Integrations.AppleMobileCompliance = checks
+				cfg.Integrations.EntraConditionalAccess = settings
+				cfg.MDM.IOSUpdates.MinimumVersion = optjson.SetString("18.2")
 				return cfg, nil
 			}
 			ds.TeamLitesByIDsFunc = func(_ context.Context, ids []uint) ([]*fleet.TeamLite, error) {
 				require.Equal(t, []uint{*tc.team}, ids)
 				team := &fleet.TeamLite{ID: ids[0]}
 				team.Config.Integrations.ConditionalAccessEnabled = optjson.SetBool(desktopEnabled)
-				team.Config.Integrations.AppleMobileCompliance = checks
+				team.Config.MDM.IPadOSUpdates.MinimumVersion = optjson.SetString("18.2")
 				return []*fleet.TeamLite{team}, nil
 			}
 
 			var uploads, polls, confirms atomic.Int32
 			var expectedCompliant atomic.Bool
-			expectedCompliant.Store(true)
+			expectedCompliant.Store(tc.managed)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				switch req.Method + " " + req.URL.Path {
 				case "POST /api/v1/microsoft-compliance-partner/device":
@@ -172,11 +176,9 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
 			require.Zero(t, uploads.Load())
 			// Desktop can be on without reporting any mobile devices, and vice versa.
-			checks = &fleet.AppleMobileCompliance{Enabled: false}
-			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
-			require.Zero(t, uploads.Load())
+			require.False(t, ds.ListAppleMobileConditionalAccessHostsFuncInvoked)
 			desktopEnabled = false
-			checks.Enabled = true
+			settings.EnableIOSIPadOS = true
 			require.Error(t, svc.SyncAppleMobileConditionalAccess(ctx))
 			require.Zero(t, confirms.Load())
 			require.ErrorContains(t, svc.SyncAppleMobileConditionalAccess(ctx), "unexpected Microsoft compliance message ID")
@@ -184,23 +186,26 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
 			require.Equal(t, int32(3), uploads.Load())
 			require.Equal(t, int32(1), confirms.Load())
-			require.True(t, *h.Compliant)
-			// Only checks change. The enrollment and registration are unchanged.
+			require.Equal(t, tc.managed, *h.Compliant)
+			require.False(t, ds.TeamLitesByIDsFuncInvoked)
 			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
 			require.Equal(t, int32(3), uploads.Load())
-			checks.RequireLostModeDisabled = true
+
+			settings.RequireAdditionalChecks = true
 			expectedCompliant.Store(false)
 			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
-			require.False(t, *h.Compliant, "missing Lost Mode evidence")
+			require.False(t, *h.Compliant, "missing evidence")
 			h.LostModeEnabled = new(false)
-			expectedCompliant.Store(true)
+			h.LastMDMCheckIn = &h.LastCheckInTime
+			expectedCompliant.Store(tc.managed)
 			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
-			require.True(t, *h.Compliant)
-			require.Equal(t, int32(5), uploads.Load())
-			checks.Enabled = false
+			require.Equal(t, tc.managed, *h.Compliant)
+			require.Equal(t, tc.team != nil, ds.TeamLitesByIDsFuncInvoked)
+			before := uploads.Load()
+			settings.EnableIOSIPadOS = false
 			h.LostModeEnabled = new(true)
 			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
-			require.Equal(t, int32(5), uploads.Load())
+			require.Equal(t, before, uploads.Load())
 		})
 	}
 }

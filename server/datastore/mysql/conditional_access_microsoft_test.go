@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
@@ -40,18 +39,14 @@ func testAppleMobileConditionalAccessTransfer(t *testing.T, ds *Datastore) {
 	cfg, err := ds.AppConfig(ctx)
 	require.NoError(t, err)
 	cfg.ServerSettings.ServerURL = "https://fleet.example.com"
-	cfg.Integrations.AppleMobileCompliance = &fleet.AppleMobileCompliance{Enabled: true}
+	cfg.Integrations.EntraConditionalAccess.EnableIOSIPadOS = true
 	require.NoError(t, ds.SaveAppConfig(ctx, cfg))
-	newTeam := func(name string, enabled bool) *uint {
-		team := &fleet.Team{Name: name}
-		// A desktop-only fleet must not retain a mobile registration.
-		team.Config.Integrations.ConditionalAccessEnabled = optjson.SetBool(!enabled)
-		team.Config.Integrations.AppleMobileCompliance = &fleet.AppleMobileCompliance{Enabled: enabled}
-		team, err := ds.NewTeam(ctx, team)
+	newTeam := func(name string) *uint {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: name})
 		require.NoError(t, err)
 		return &team.ID
 	}
-	src, dst, disabled := newTeam("source", true), newTeam("destination", true), newTeam("disabled", false)
+	src, dst := newTeam("source"), newTeam("destination")
 	add := func(name, platform string, teamID *uint, verified bool) *fleet.Host {
 		h := newTestHostWithPlatform(t, ds, name, platform, teamID)
 		nanoEnrollAndSetHostMDMData(t, ds, h, false)
@@ -64,12 +59,11 @@ func testAppleMobileConditionalAccessTransfer(t *testing.T, ds *Datastore) {
 	mac := add("mac", "darwin", src, true)
 	unverified := add("unverified", "ios", src, false)
 	disconnected := add("disconnected", "ipados", src, true)
-	fromDisabled := add("from-disabled", "ios", disabled, true)
 	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", disconnected.UUID)
 	require.NoError(t, err)
 	require.NoError(t, ds.SetHostConditionalAccessStatus(ctx, phone.ID, true, true))
 
-	ids := []uint{phone.ID, tablet.ID, mac.ID, unverified.ID, disconnected.ID, fromDisabled.ID}
+	ids := []uint{phone.ID, tablet.ID, mac.ID, unverified.ID, disconnected.ID}
 	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(dst, ids).WithBatchSize(2)))
 	var retained []uint
 	require.NoError(t, sqlx.SelectContext(ctx, ds.reader(ctx), &retained, "SELECT host_id FROM microsoft_compliance_partner_host_statuses ORDER BY host_id"))
@@ -87,7 +81,9 @@ func testAppleMobileConditionalAccessTransfer(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(nil, []uint{phone.ID})))
 	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", phone.UUID)
 	require.NoError(t, err)
-	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(disabled, []uint{tablet.ID})))
+	cfg.Integrations.EntraConditionalAccess.EnableIOSIPadOS = false
+	require.NoError(t, ds.SaveAppConfig(ctx, cfg))
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(src, []uint{tablet.ID})))
 	_, err = ds.LoadHostConditionalAccessStatus(ctx, tablet.ID)
 	require.True(t, fleet.IsNotFound(err))
 	rows, err = ds.ListAppleMobileConditionalAccessHosts(ctx, 0, 10)
@@ -142,11 +138,11 @@ func testAppleMobileConditionalAccess(t *testing.T, ds *Datastore) {
 	require.Len(t, next, 1)
 	require.Equal(t, tablet.ID, next[0].HostID)
 	require.False(t, next[0].ConnectedToFleet)
-	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &next[0].HostConditionalAccessStatus, false, true))
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &next[0].HostConditionalAccessStatus, false, false))
 	reported := list(0, 10)
 	require.Len(t, reported, 2)
 	require.False(t, *reported[1].Managed)
-	require.True(t, *reported[1].Compliant)
+	require.False(t, *reported[1].Compliant)
 	require.Nil(t, reported[1].LastMDMCheckIn)
 
 	_, err := ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", phone.UUID)
@@ -159,7 +155,7 @@ func testAppleMobileConditionalAccess(t *testing.T, ds *Datastore) {
 	// An in-flight response must not settle a new registration after a wipe.
 	_, err = ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "new-id", upn, true)
 	require.NoError(t, err)
-	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &revoked[0].HostConditionalAccessStatus, false, true))
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &revoked[0].HostConditionalAccessStatus, false, false))
 	latest := list(0, 10)
 	require.Len(t, latest, 2)
 	require.Equal(t, "new-id", latest[0].DeviceID)
@@ -183,10 +179,10 @@ func testAppleMobileConditionalAccess(t *testing.T, ds *Datastore) {
 	require.Len(t, wiped, 1)
 	require.Equal(t, tablet.ID, wiped[0].HostID)
 	require.False(t, wiped[0].ConnectedToFleet)
-	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &wiped[0].HostConditionalAccessStatus, false, true))
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &wiped[0].HostConditionalAccessStatus, false, false))
 	reported = list(phone.ID, 10)
 	require.False(t, *reported[0].Managed)
-	require.True(t, *reported[0].Compliant)
+	require.False(t, *reported[0].Compliant)
 }
 
 func testConditionalAccessSetup(t *testing.T, ds *Datastore) {

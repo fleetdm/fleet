@@ -542,6 +542,8 @@ func testConditionalAccessStatistics(t *testing.T, ds *Datastore) {
 	assert.True(t, shouldSend)
 	assert.False(t, stats.ConditionalAccessEnabled)
 	assert.False(t, stats.EntraConditionalAccessConfigured)
+	assert.False(t, stats.EntraConditionalAccessIOSIPadOSEnabled)
+	assert.False(t, stats.EntraConditionalAccessAdditionalChecksRequired)
 
 	markStatisticsStale(t, ctx, ds)
 
@@ -612,7 +614,8 @@ func testConditionalAccessStatistics(t *testing.T, ds *Datastore) {
 
 	markStatisticsStale(t, ctx, ds)
 
-	// Mark setup done
+	cfg.Integrations.EntraConditionalAccess = fleet.EntraConditionalAccessSettings{EnableIOSIPadOS: true, RequireAdditionalChecks: true}
+	require.NoError(t, ds.SaveAppConfig(ctx, cfg))
 	err = ds.ConditionalAccessMicrosoftMarkSetupDone(ctx)
 	require.NoError(t, err)
 
@@ -620,6 +623,8 @@ func testConditionalAccessStatistics(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	assert.True(t, shouldSend)
 	assert.True(t, stats.EntraConditionalAccessConfigured)
+	assert.True(t, stats.EntraConditionalAccessIOSIPadOSEnabled)
+	assert.True(t, stats.EntraConditionalAccessAdditionalChecksRequired)
 
 	markStatisticsStale(t, ctx, ds)
 

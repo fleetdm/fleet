@@ -38,75 +38,60 @@ func appleMobileOSVersion(version string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(version, "iOS "), "iPadOS ")
 }
 
-// Enrollment determines management independently of the selected checks.
-// A missing value cannot satisfy an enabled check.
-func appleMobileCompliant(h *fleet.AppleMobileConditionalAccessHost, cfg *fleet.TeamConfigLite, now time.Time) bool {
-	checks := cfg.Integrations.AppleMobileCompliance
-	if checks == nil {
-		return true
+// Enrolled devices pass by default. With additional checks enabled, missing
+// evidence for any of the three requirements fails compliance.
+func appleMobileCompliant(h *fleet.AppleMobileConditionalAccessHost, additionalChecks bool, mdm *fleet.TeamMDM, now time.Time) bool {
+	if !h.ConnectedToFleet || !additionalChecks {
+		return h.ConnectedToFleet
 	}
-	if checks.RequireLostModeDisabled && (h.LostModeEnabled == nil || *h.LostModeEnabled) {
+	if h.LastMDMCheckIn == nil || h.LastMDMCheckIn.After(now) || now.Sub(*h.LastMDMCheckIn) > 24*time.Hour {
 		return false
 	}
-	if hours := checks.MaxMDMCheckInHours; hours > 0 {
-		if h.LastMDMCheckIn == nil || h.LastMDMCheckIn.After(now) || now.Sub(*h.LastMDMCheckIn) > time.Duration(hours)*time.Hour {
-			return false
-		}
+	if h.LostModeEnabled == nil || *h.LostModeEnabled || mdm == nil {
+		return false
 	}
-	if checks.RequireMinimumOSVersion {
-		updates := cfg.MDM.IOSUpdates
-		if h.Platform == "ipados" {
-			updates = cfg.MDM.IPadOSUpdates
-		}
-		minimum := updates.MinimumVersion.Value
-		if updates.EnforcesLatestVersion() {
-			// The latest eligible version is hardware-specific.
-			minimum = h.TargetOSVersion
-		}
-		if _, err := fleet.VersionToSemverVersion(minimum); err != nil {
-			return false
-		}
-		return fleet.IsAtLeastVersion(appleMobileOSVersion(h.OSVersion), minimum)
+	updates := mdm.IOSUpdates
+	if h.Platform == "ipados" {
+		updates = mdm.IPadOSUpdates
 	}
-	return true
+	minimum := updates.MinimumVersion.Value
+	if updates.EnforcesLatestVersion() {
+		// The latest eligible version is hardware-specific.
+		minimum = h.TargetOSVersion
+	}
+	if _, err := fleet.VersionToSemverVersion(minimum); err != nil {
+		return false
+	}
+	return fleet.IsAtLeastVersion(appleMobileOSVersion(h.OSVersion), minimum)
 }
 
-// Load settings once per page. Unassigned stores both its mobile compliance
-// and OS update settings in the global configuration.
-func (svc *Service) appleMobileComplianceConfigs(ctx context.Context, hosts []fleet.AppleMobileConditionalAccessHost) (map[uint]*fleet.TeamConfigLite, error) {
-	configs := make(map[uint]*fleet.TeamConfigLite)
+// Only the OS update target varies by fleet. Unassigned uses the global targets.
+func (svc *Service) appleMobileOSSettings(ctx context.Context, ac *fleet.AppConfig, hosts []fleet.AppleMobileConditionalAccessHost) (map[uint]*fleet.TeamMDM, error) {
+	if !ac.Integrations.EntraConditionalAccess.RequireAdditionalChecks {
+		return nil, nil
+	}
+	settings := map[uint]*fleet.TeamMDM{
+		0: {IOSUpdates: ac.MDM.IOSUpdates, IPadOSUpdates: ac.MDM.IPadOSUpdates},
+	}
 	var ids []uint
 	for i := range hosts {
-		id := hosts[i].TeamID
-		if id == nil {
-			if configs[0] != nil {
-				continue
+		if id := hosts[i].TeamID; id != nil {
+			if _, ok := settings[*id]; !ok {
+				settings[*id] = nil
+				ids = append(ids, *id)
 			}
-			ac, err := svc.ds.AppConfig(ctx)
-			if err != nil {
-				return nil, ctxerr.Wrap(ctx, err, "load Unassigned compliance settings")
-			}
-			configs[0] = &fleet.TeamConfigLite{
-				Integrations: fleet.TeamIntegrations{
-					AppleMobileCompliance: ac.Integrations.AppleMobileCompliance,
-				},
-				MDM: fleet.TeamMDM{IOSUpdates: ac.MDM.IOSUpdates, IPadOSUpdates: ac.MDM.IPadOSUpdates},
-			}
-		} else if _, ok := configs[*id]; !ok {
-			configs[*id] = nil
-			ids = append(ids, *id)
 		}
 	}
 	if len(ids) > 0 {
 		teams, err := svc.ds.TeamLitesByIDs(ctx, ids)
 		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "load fleet compliance settings")
+			return nil, ctxerr.Wrap(ctx, err, "load fleet OS update settings")
 		}
 		for _, team := range teams {
-			configs[team.ID] = &team.Config
+			settings[team.ID] = &team.Config.MDM
 		}
 	}
-	return configs, nil
+	return settings, nil
 }
 
 // SyncAppleMobileConditionalAccess evaluates every verified registration.
@@ -121,11 +106,19 @@ func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error 
 		if err != nil || integration == nil {
 			return err
 		}
+		ac, err := svc.ds.AppConfig(ctx)
+		if err != nil {
+			return err
+		}
+		entra := ac.Integrations.EntraConditionalAccess
+		if !entra.EnableIOSIPadOS {
+			return firstErr
+		}
 		hosts, err := svc.ds.ListAppleMobileConditionalAccessHosts(ctx, after, batchSize)
 		if err != nil {
 			return err
 		}
-		configs, err := svc.appleMobileComplianceConfigs(ctx, hosts)
+		settings, err := svc.appleMobileOSSettings(ctx, ac, hosts)
 		if err != nil {
 			return err
 		}
@@ -139,12 +132,8 @@ func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error 
 			if h.TeamID != nil {
 				teamID = *h.TeamID
 			}
-			cfg := configs[teamID]
-			if cfg == nil || cfg.Integrations.AppleMobileCompliance == nil || !cfg.Integrations.AppleMobileCompliance.Enabled {
-				continue
-			}
 			managed := h.ConnectedToFleet
-			compliant := appleMobileCompliant(h, cfg, now)
+			compliant := appleMobileCompliant(h, entra.RequireAdditionalChecks, settings[teamID], now)
 			if h.Managed != nil && *h.Managed == managed && h.Compliant != nil && *h.Compliant == compliant {
 				continue
 			}

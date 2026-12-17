@@ -1217,7 +1217,7 @@ func (cmd *GenerateGitopsCommand) generateIntegrations(filePath string, integrat
 		if !cmd.AppConfig.License.IsPremium() {
 			delete(result, "google_workspace")
 			delete(result, "google_conditional_access")
-			delete(result, "apple_mobile_compliance")
+			delete(result, "entra_conditional_access")
 		}
 	} else {
 		result = result["team_integrations"].(map[string]interface{})

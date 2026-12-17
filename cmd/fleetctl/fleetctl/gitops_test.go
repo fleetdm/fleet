@@ -38,7 +38,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/fleetdm/fleet/v4/server/test"
-	"github.com/ghodss/yaml"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -3117,6 +3116,9 @@ func TestGitOpsBasicGlobalAndTeam(t *testing.T) {
 		},
 	)
 	setupEmptyGitOpsMocks(ds)
+	ds.ConditionalAccessMicrosoftGetFunc = func(context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+		return &fleet.ConditionalAccessMicrosoftIntegration{SetupDone: true}, nil
+	}
 
 	// Mock appConfig
 	savedAppConfig := &fleet.AppConfig{}
@@ -3325,9 +3327,9 @@ policies:
 agent_options:
 org_settings:
   integrations:
-    apple_mobile_compliance:
-      enabled: true
-      max_mdm_check_in_hours: 24
+    entra_conditional_access:
+      enable_ios_ipados: true
+      require_additional_checks: true
   server_settings:
     server_url: $FLEET_SERVER_URL
   org_info:
@@ -3361,11 +3363,6 @@ policies:
 agent_options:
 name: ${TEST_TEAM_NAME}
 settings:
-  integrations:
-    apple_mobile_compliance:
-      enabled: true
-      require_minimum_os_version: true
-      require_lost_mode_disabled: true
   secrets:
     - secret: ${TEST_SECRET}
 software:
@@ -3431,18 +3428,13 @@ software:
 	// Real run
 	require.Zero(t, syncs.calls.Load(), "dry runs must not trigger mobile sync")
 	_ = runAppForTest(t, []string{"gitops", "-f", globalFile.Name(), "-f", teamFile.Name()})
-	require.Equal(t, int32(2), syncs.calls.Load(), "one trigger each for Unassigned and the new fleet")
+	require.Equal(t, int32(1), syncs.calls.Load(), "only global settings trigger mobile sync")
 	assert.Equal(t, orgName, savedAppConfig.OrgInfo.OrgName)
 	assert.Equal(t, fleetServerURL, savedAppConfig.ServerSettings.ServerURL)
 	assert.Len(t, enrolledSecrets, 1)
 	require.NotNil(t, savedTeam)
 	assert.Equal(t, teamName, savedTeam.Name)
-	require.Equal(t, &fleet.AppleMobileCompliance{Enabled: true, MaxMDMCheckInHours: 24}, savedAppConfig.Integrations.AppleMobileCompliance)
-	require.Equal(t, &fleet.AppleMobileCompliance{
-		Enabled:                 true,
-		RequireMinimumOSVersion: true,
-		RequireLostModeDisabled: true,
-	}, savedTeam.Config.Integrations.AppleMobileCompliance)
+	require.Equal(t, fleet.EntraConditionalAccessSettings{EnableIOSIPadOS: true, RequireAdditionalChecks: true}, savedAppConfig.Integrations.EntraConditionalAccess)
 	require.Len(t, enrolledTeamSecrets, 1)
 	assert.Equal(t, secret, enrolledTeamSecrets[0].Secret)
 
@@ -3480,25 +3472,8 @@ software:
 		return nil
 	}
 	// Real run, deleting other teams
-	// Removing the check settings in GitOps resets both scopes.
-	for _, file := range []*os.File{globalFile, teamFile} {
-		data, err := os.ReadFile(file.Name())
-		require.NoError(t, err)
-		var spec map[string]any
-		require.NoError(t, yaml.Unmarshal(data, &spec))
-		for _, key := range []string{"org_settings", "settings"} {
-			if settings, ok := spec[key].(map[string]any); ok {
-				delete(settings, "integrations")
-			}
-		}
-		data, err = yaml.Marshal(spec)
-		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(file.Name(), data, 0o600))
-	}
 	_ = runAppForTest(t, []string{"gitops", "-f", globalFile.Name(), "-f", teamFile.Name(), "--delete-other-fleets"})
-	require.Equal(t, &fleet.AppleMobileCompliance{}, savedAppConfig.Integrations.AppleMobileCompliance)
-	require.Equal(t, &fleet.AppleMobileCompliance{}, savedTeam.Config.Integrations.AppleMobileCompliance)
-	require.Equal(t, int32(2), syncs.calls.Load(), "disabling mobile reporting should not trigger an upload")
+	require.Equal(t, int32(1), syncs.calls.Load(), "unchanged settings should not trigger a sync")
 	assert.True(t, ds.ListTeamsFuncInvoked)
 	assert.True(t, ds.DeleteTeamFuncInvoked)
 }

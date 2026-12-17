@@ -125,6 +125,9 @@ org_settings:
     certificates_idp_client_ids:
     certificates_idp_introspection_urls:
     conditional_access_enabled: true
+    entra_conditional_access:
+      enable_ios_ipados: false
+      require_additional_checks: false
     google_calendar:
     - api_key_json: # TODO: Add your Google Calendar API key JSON here
       domain: fleetdm.com

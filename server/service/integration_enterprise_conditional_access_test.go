@@ -273,41 +273,43 @@ const (
 	otherTestEntraTenantID           = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 )
 
-func (s *integrationEnterpriseTestSuite) TestAppleMobileComplianceSettings() {
+func (s *integrationEnterpriseTestSuite) TestEntraConditionalAccessSettings() {
 	t := s.T()
 	ctx := t.Context()
-	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "Apple mobile checks"})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, s.ds.DeleteTeam(context.Background(), team.ID)) })
-	teamURL := fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID)
 	const configURL = "/api/latest/fleet/config"
-	getChecks := func(url string) *fleet.AppleMobileCompliance {
-		if url == configURL {
-			var res appConfigResponse
-			s.DoJSON("GET", url, nil, http.StatusOK, &res)
-			return res.Integrations.AppleMobileCompliance
-		}
-		var res teamResponse
-		s.DoJSON("GET", url, nil, http.StatusOK, &res)
-		require.NotNil(t, res.Team)
-		return res.Team.Config.Integrations.AppleMobileCompliance
+	const activity = "edited_conditional_access_integration_microsoft"
+	const settings = `{"enable_ios_ipados":true,"require_additional_checks":true}`
+	payload := []byte(`{"integrations":{"entra_conditional_access":` + settings + `}}`)
+	getSettings := func() fleet.EntraConditionalAccessSettings {
+		var res appConfigResponse
+		s.DoJSON("GET", configURL, nil, http.StatusOK, &res)
+		return res.Integrations.EntraConditionalAccess
 	}
 
-	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"apple_mobile_compliance":{"enabled":true,"max_mdm_check_in_hours":12}}}`), http.StatusOK)
-	s.DoRaw("PATCH", teamURL, []byte(`{"integrations":{"apple_mobile_compliance":{"enabled":true,"require_lost_mode_disabled":true}}}`), http.StatusOK)
-	require.Equal(t, &fleet.AppleMobileCompliance{Enabled: true, MaxMDMCheckInHours: 12}, getChecks(configURL))
-	require.Equal(t, &fleet.AppleMobileCompliance{Enabled: true, RequireLostModeDisabled: true}, getChecks(teamURL))
+	require.NoError(t, s.ds.ConditionalAccessMicrosoftDelete(ctx))
+	require.Zero(t, getSettings())
+	s.DoRaw("PATCH", configURL, payload, http.StatusUnprocessableEntity)
+	require.NoError(t, s.ds.ConditionalAccessMicrosoftCreateIntegration(ctx, testEntraTenantID, "test-secret"))
+	t.Cleanup(func() { require.NoError(t, s.ds.ConditionalAccessMicrosoftDelete(context.Background())) })
+	s.DoRaw("PATCH", configURL, payload, http.StatusUnprocessableEntity)
+	require.NoError(t, s.ds.ConditionalAccessMicrosoftMarkSetupDone(ctx))
+	s.DoRaw("PATCH", configURL, payload, http.StatusOK)
+	expected := fleet.EntraConditionalAccessSettings{EnableIOSIPadOS: true, RequireAdditionalChecks: true}
+	require.Equal(t, expected, getSettings())
+	id := s.lastActivityOfTypeMatches(activity, settings, 0)
 
-	for _, url := range []string{teamURL, configURL} {
-		// Omitting the object on PATCH leaves existing checks intact.
-		previous := getChecks(url)
-		s.DoRaw("PATCH", url, []byte(`{"integrations":{"conditional_access_enabled":false}}`), http.StatusOK)
-		require.Equal(t, previous, getChecks(url))
-		s.DoRaw("PATCH", url, []byte(`{"integrations":{"apple_mobile_compliance":{"enabled":true,"require_minimum_os_version":true}}}`), http.StatusOK)
-		require.Equal(t, &fleet.AppleMobileCompliance{Enabled: true, RequireMinimumOSVersion: true}, getChecks(url))
-		s.DoRaw("PATCH", url, []byte(`{"integrations":{"apple_mobile_compliance":{}}}`), http.StatusOK)
-		require.Equal(t, &fleet.AppleMobileCompliance{}, getChecks(url))
+	for _, unchanged := range []string{string(payload), `{"integrations":{}}`, `{"integrations":{"entra_conditional_access":null}}`} {
+		s.DoRaw("PATCH", configURL, []byte(unchanged), http.StatusOK)
+		require.Equal(t, expected, getSettings())
+		s.lastActivityOfTypeMatches(activity, settings, id)
 	}
+
+	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"require_additional_checks":false}}}`), http.StatusOK)
+	require.Equal(t, fleet.EntraConditionalAccessSettings{EnableIOSIPadOS: true}, getSettings())
+	s.lastActivityOfTypeMatches(activity, `{"enable_ios_ipados":true,"require_additional_checks":false}`, 0)
+	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":false}}}`), http.StatusOK)
+	require.Zero(t, getSettings())
+	s.lastActivityOfTypeMatches(activity, `{"enable_ios_ipados":false,"require_additional_checks":false}`, 0)
 }
 
 func (s *integrationEnterpriseTestSuite) TestConditionalAccessBasicSetup() {
