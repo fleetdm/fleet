@@ -11629,13 +11629,6 @@
       "description": "YubiKey Manager CLI is a command-line tool for configuring YubiKey security keys."
     },
     {
-      "name": "Zappy",
-      "slug": "zappy/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.blackbeltlabs.Zappy",
-      "description": "Zappy is a screen capture tool for remote teams."
-    },
-    {
       "name": "Zeal",
       "slug": "zeal/windows",
       "platform": "windows",
