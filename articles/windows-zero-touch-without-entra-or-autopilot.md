@@ -39,9 +39,9 @@ Choose the fleet new computers should join, then set up what happens on first bo
 
 Learn more in the [Windows and Linux setup experience guide](https://fleetdm.com/guides/windows-linux-setup-experience).
 
-## Step 2: Build the provisioning package
+## Step 2: Build the zero-touch folder
 
-Follow the provisioning package guide from [Create the provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#create-the-provisioning-package) through [Export the package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#export-the-package).
+Follow the provisioning package guide's [Build the zero-touch folder](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#build-the-zero-touch-folder).
 
 ## Step 3: Create an Unattend.xml file
 
