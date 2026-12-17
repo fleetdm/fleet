@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
@@ -21,6 +22,7 @@ func TestConditionalAccess(t *testing.T) {
 		{"Hosts", testConditionalAccessHosts},
 		{"DeviceIDOneHost", testConditionalAccessDeviceIDOneHost},
 		{"AppleMobile", testAppleMobileConditionalAccess},
+		{"AppleMobileTransfer", testAppleMobileConditionalAccessTransfer},
 	}
 
 	for _, c := range cases {
@@ -31,6 +33,65 @@ func TestConditionalAccess(t *testing.T) {
 			c.fn(t, ds)
 		})
 	}
+}
+
+func testAppleMobileConditionalAccessTransfer(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	cfg, err := ds.AppConfig(ctx)
+	require.NoError(t, err)
+	cfg.ServerSettings.ServerURL = "https://fleet.example.com"
+	cfg.Integrations.ConditionalAccessEnabled = optjson.SetBool(true)
+	require.NoError(t, ds.SaveAppConfig(ctx, cfg))
+	newTeam := func(name string, enabled bool) *uint {
+		team := &fleet.Team{Name: name}
+		team.Config.Integrations.ConditionalAccessEnabled = optjson.SetBool(enabled)
+		team, err := ds.NewTeam(ctx, team)
+		require.NoError(t, err)
+		return &team.ID
+	}
+	src, dst, disabled := newTeam("source", true), newTeam("destination", true), newTeam("disabled", false)
+	add := func(name, platform string, teamID *uint, verified bool) *fleet.Host {
+		h := newTestHostWithPlatform(t, ds, name, platform, teamID)
+		nanoEnrollAndSetHostMDMData(t, ds, h, false)
+		_, err := ds.CreateHostConditionalAccessStatus(ctx, h.ID, h.UUID, "test@example.com", verified)
+		require.NoError(t, err)
+		return h
+	}
+	phone := add("phone", "ios", src, true)
+	tablet := add("tablet", "ipados", nil, true)
+	mac := add("mac", "darwin", src, true)
+	unverified := add("unverified", "ios", src, false)
+	disconnected := add("disconnected", "ipados", src, true)
+	fromDisabled := add("from-disabled", "ios", disabled, true)
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", disconnected.UUID)
+	require.NoError(t, err)
+	require.NoError(t, ds.SetHostConditionalAccessStatus(ctx, phone.ID, true, true))
+
+	ids := []uint{phone.ID, tablet.ID, mac.ID, unverified.ID, disconnected.ID, fromDisabled.ID}
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(dst, ids).WithBatchSize(2)))
+	var retained []uint
+	require.NoError(t, sqlx.SelectContext(ctx, ds.reader(ctx), &retained, "SELECT host_id FROM microsoft_compliance_partner_host_statuses ORDER BY host_id"))
+	require.Equal(t, []uint{phone.ID, tablet.ID}, retained)
+
+	// The already reported phone needs no duplicate upload. The iPad is still pending.
+	pending, err := ds.ListPendingAppleMobileConditionalAccessHosts(ctx, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.Equal(t, tablet.UUID, pending[0].DeviceID)
+	require.Equal(t, dst, pending[0].TeamID)
+
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(nil, []uint{phone.ID})))
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", phone.UUID)
+	require.NoError(t, err)
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(disabled, []uint{tablet.ID})))
+	_, err = ds.LoadHostConditionalAccessStatus(ctx, tablet.ID)
+	require.True(t, fleet.IsNotFound(err))
+	pending, err = ds.ListPendingAppleMobileConditionalAccessHosts(ctx, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.Equal(t, phone.UUID, pending[0].DeviceID)
+	require.Nil(t, pending[0].TeamID)
+	require.False(t, pending[0].ConnectedToFleet)
 }
 
 func testAppleMobileConditionalAccess(t *testing.T, ds *Datastore) {
