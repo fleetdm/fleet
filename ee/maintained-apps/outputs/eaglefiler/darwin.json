@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.9.22",
+      "version": "1.9.23",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.c-command.EagleFiler';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.c-command.EagleFiler' AND version_compare(bundle_short_version, '1.9.22') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.c-command.EagleFiler' AND version_compare(bundle_short_version, '1.9.23') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.c-command.EagleFiler' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://c-command.com/downloads/EagleFiler-1.9.22.dmg",
+      "installer_url": "https://c-command.com/downloads/EagleFiler-1.9.23.dmg",
       "install_script_ref": "c2685324",
       "uninstall_script_ref": "968e823b",
-      "sha256": "de2b9b58b9e29df0bf2af3622bb59b06876aabec4afa6a9e56df6ebc2af0df01",
+      "sha256": "02275d7a8ffb7f6b764ed30c21f44c82f9b32a7bd4cd2a26a038a42a9016ee9e",
       "default_categories": [
         "Productivity"
       ]

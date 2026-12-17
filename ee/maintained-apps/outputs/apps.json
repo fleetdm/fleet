@@ -16,6 +16,13 @@
       "description": "010 Editor is a toolkit for working with text and binary data."
     },
     {
+      "name": "1Password CLI",
+      "slug": "1password-cli/windows",
+      "platform": "windows",
+      "unique_identifier": "1Password CLI",
+      "description": "1Password CLI is a command-line tool for accessing and managing 1Password items and secrets."
+    },
+    {
       "name": "1Password",
       "slug": "1password/darwin",
       "platform": "darwin",
@@ -5759,7 +5766,7 @@
       "name": "Loom",
       "slug": "loom/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.loom.desktop",
+      "unique_identifier": "com.loom.desktop.native",
       "description": "Loom is screen and video recording software."
     },
     {

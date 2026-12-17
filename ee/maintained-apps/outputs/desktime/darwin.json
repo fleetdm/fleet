@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.4.0",
+      "version": "6.5.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.desktime.DeskTime';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.desktime.DeskTime' AND version_compare(bundle_short_version, '6.4.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.desktime.DeskTime' AND version_compare(bundle_short_version, '6.5.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.desktime.DeskTime' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://desktime.com/storage/updates/electro-builder-auto-updater/stable/DeskTime-6.4.0-arm64.dmg",
+      "installer_url": "https://desktime.com/storage/updates/electro-builder-auto-updater/stable/DeskTime-6.5.1-arm64.dmg",
       "install_script_ref": "239afab7",
       "uninstall_script_ref": "9cdb25de",
-      "sha256": "8a697758665f3206adf580e4d82062518d1d15395a0306312201299f5b9cf2bd",
+      "sha256": "497dcf0e1dfdc9bd5ea674fce691f20c9ed7f347e1575ecbc53641312ff3c46c",
       "default_categories": [
         "Productivity"
       ]

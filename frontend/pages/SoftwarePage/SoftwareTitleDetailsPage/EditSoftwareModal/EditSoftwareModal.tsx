@@ -305,7 +305,7 @@ const EditSoftwareModal = ({
 
       notify.success(
         <>
-          Successfully edited <b>{softwareInstaller.name}</b>.
+          Successfully edited <b>{displayName}</b>.
           {formData.selfService
             ? " The end user can install from Fleet Desktop."
             : ""}
