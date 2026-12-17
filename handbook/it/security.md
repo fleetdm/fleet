@@ -261,11 +261,12 @@ We do not apply ultra restrictive Data Loss Prevention style policies to our dev
 
 
 **Why?**
-* Every Fleetie has a Managed Apple Account for work. Fleet-issued Macs should be signed in to iCloud with your Managed Apple Account, and a policy in Fleet checks this. You can still use a personal Apple Account for the App Store. We allow iCloud Drive, including Desktop and Documents sync, so Fleeties can [collaborate on Keynote presentations](https://fleetdm.com/handbook/company/communications#collaborating-on-keynote-presentations) and use other apps that store files in iCloud.
+* Every Fleetie has a Managed Apple Account for work. Fleet-issued Macs should be signed in to iCloud with your Managed Apple Account, and a policy in Fleet checks this. You can still use a personal Apple Account for the App Store. We allow iCloud Drive so Fleeties can [collaborate on Keynote presentations](https://fleetdm.com/handbook/company/communications#collaborating-on-keynote-presentations) and use other apps that store files in iCloud.
+* Desktop and Documents sync is turned off unless the Mac's primary iCloud account is your Managed Apple Account. This keeps work files out of personal iCloud accounts. A dynamic label, `Macs signed in to iCloud with a Managed Apple Account`, removes the restriction once the Mac signs in with a Managed Apple Account.
 
 **User experience impact**
 
-* iCloud Drive, including Desktop and Documents sync, is permitted. Keep company documents in our Google Drive so the rest of Fleet can find them and you don't lose them if your laptop has an issue.
+* iCloud Drive is permitted. Desktop and Documents sync is permitted only after you sign in to iCloud with your Managed Apple Account. Keep company documents in our Google Drive so the rest of Fleet can find them and you don't lose them if your laptop has an issue.
 
 
 #### Miscellaneous security settings
