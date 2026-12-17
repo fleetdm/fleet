@@ -4253,7 +4253,12 @@ func testSkippedAndroidSetupAppWaitsUntilSent(t *testing.T, ds *Datastore) {
 	require.Len(t, setupAppsByHostID[host.Host.ID], 1)
 	require.Equal(t, "com.example.skipped", setupAppsByHostID[host.Host.ID][0].AdamID)
 
-	// once the reconciler sends it, the next status report for that version should pick it up
+	// once the reconciler sends it, the next status report for that version should pick it up, and its install should
+	// start then rather than at enrollment, so it isn't failed for taking too long before the device had it
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE host_vpp_software_installs SET created_at = NOW() - INTERVAL 2 DAY WHERE command_uuid = 'setup-skipped'`)
+		return err
+	})
 	err = ds.SetAndroidAppInstallPendingApplyConfig(ctx, host.Host.UUID, "com.example.skipped", 7)
 	require.NoError(t, err)
 	pending, err = ds.ListHostMDMAndroidVPPAppsPendingInstallWithVersion(ctx, host.Host.UUID, 6)
@@ -4263,6 +4268,22 @@ func testSkippedAndroidSetupAppWaitsUntilSent(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
 	require.Equal(t, "7", pending[0].AssociatedEventID)
+	require.NotNil(t, pending[0].CreatedAt)
+	require.WithinDuration(t, time.Now(), *pending[0].CreatedAt, time.Hour)
+
+	// a configuration change sent after that should keep when the install started
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE host_vpp_software_installs SET created_at = NOW() - INTERVAL 2 DAY WHERE command_uuid = 'setup-skipped'`)
+		return err
+	})
+	err = ds.SetAndroidAppInstallPendingApplyConfig(ctx, host.Host.UUID, "com.example.skipped", 8)
+	require.NoError(t, err)
+	pending, err = ds.ListHostMDMAndroidVPPAppsPendingInstallWithVersion(ctx, host.Host.UUID, 8)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.Equal(t, "8", pending[0].AssociatedEventID)
+	require.NotNil(t, pending[0].CreatedAt)
+	require.Less(t, *pending[0].CreatedAt, time.Now().Add(-24*time.Hour))
 
 	// one failed before it was sent, e.g. by the device being deleted, should still be listed as failed
 	err = ds.InsertAndroidSetupExperienceSoftwareInstall(ctx, &fleet.HostAndroidVPPSoftwareInstall{

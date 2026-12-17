@@ -2884,6 +2884,8 @@ UPDATE
 SET
 	verification_at = NULL,
 	verification_command_uuid = NULL,
+	-- a setup experience app skipped at enrollment is first sent now, so its install starts now, not at enrollment
+	host_vpp_software_installs.created_at = IF(host_vpp_software_installs.associated_event_id IS NULL, CURRENT_TIMESTAMP, host_vpp_software_installs.created_at),
 	associated_event_id = ?
 WHERE
 	h.uuid = ? AND
