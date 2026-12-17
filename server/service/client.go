@@ -2786,6 +2786,9 @@ func (c *Client) DoGitOps(
 		if conditionalAccessEnabled, ok := integrations.(map[string]interface{})["conditional_access_enabled"]; !ok || conditionalAccessEnabled == nil {
 			integrations.(map[string]interface{})["conditional_access_enabled"] = false
 		}
+		if integrations.(map[string]any)["apple_mobile_compliance"] == nil {
+			integrations.(map[string]any)["apple_mobile_compliance"] = map[string]any{}
+		}
 		if idpURLs, ok := integrations.(map[string]any)["certificates_idp_introspection_urls"]; !ok || idpURLs == nil {
 			integrations.(map[string]any)["certificates_idp_introspection_urls"] = []any{}
 		}
@@ -3110,6 +3113,9 @@ func (c *Client) DoGitOps(
 			if !ok {
 				return nil, errors.New("settings.integrations.conditional_access_enabled config is not a bool")
 			}
+		}
+		if integrations.(map[string]any)["apple_mobile_compliance"] == nil {
+			integrations.(map[string]any)["apple_mobile_compliance"] = map[string]any{}
 		}
 
 		team["mdm"] = map[string]interface{}{}

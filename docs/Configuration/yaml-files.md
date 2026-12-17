@@ -1407,6 +1407,30 @@ integrations:
   conditional_access_enabled: true
 ```
 
+#### apple_mobile_compliance
+
+_Available in Fleet Premium._
+
+For Microsoft Entra, configure the same iOS and iPadOS checks in **Policies > Automations > Conditional access** or in `settings.integrations` for a fleet. Use `org_settings.integrations` for Unassigned.
+
+```yaml
+settings:
+  integrations:
+    conditional_access_enabled: true
+    apple_mobile_compliance:
+      require_minimum_os_version: false
+      require_lost_mode_disabled: false
+      max_mdm_check_in_hours: 0
+```
+
+All checks default to off. With conditional access enabled and a verified Entra registration, Fleet reports the device as compliant when all selected checks pass. With no checks selected, this includes unenrolled devices. Fleet reports MDM enrollment separately as the management state.
+
+- `require_minimum_os_version` checks the fleet's iOS or iPadOS update target immediately, even before its deadline. For `latest`, Fleet uses the target for that device.
+- `require_lost_mode_disabled` checks that Lost Mode is off.
+- `max_mdm_check_in_hours` accepts a whole number of hours from 1 to 65535. Set it to 0 to disable this check.
+
+Missing data fails the corresponding enabled check. Fleet evaluates the latest available data every five minutes and sends changes to Microsoft. Device inventory can take longer to refresh.
+
 #### google_calendar
 
 For "All fleets" (`org_settings`):

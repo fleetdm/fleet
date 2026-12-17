@@ -3817,23 +3817,9 @@ func (svc *Service) processScriptsForNewlyFailingPolicies(
 func (svc *Service) conditionalAccessConfiguredAndEnabledForTeam(ctx context.Context, hostTeamID *uint) (
 	integration *fleet.ConditionalAccessMicrosoftIntegration, enabledForTeam bool, err error,
 ) {
-	// Conditional access is a Fleet Premium feature. Gate on the current license
-	// tier so that an integration left over from a previous Premium license
-	// (e.g. after a downgrade or expiry) doesn't keep the feature active.
-	if !license.IsPremium(ctx) {
-		return nil, false, nil
-	}
-
-	// Check if the integration is fully configured.
-	integration, err = svc.ds.ConditionalAccessMicrosoftGet(ctx)
-	if err != nil {
-		if fleet.IsNotFound(err) {
-			return nil, false, nil
-		}
-		return nil, false, ctxerr.Wrap(ctx, err, "failed to load the integration")
-	}
-	if !integration.SetupDone {
-		return nil, false, nil
+	integration, err = svc.configuredMicrosoftConditionalAccess(ctx)
+	if err != nil || integration == nil {
+		return nil, false, err
 	}
 
 	if hostTeamID == nil {
@@ -4003,7 +3989,7 @@ func (svc *Service) setHostConditionalAccess(
 		osName = "windows"
 	case "ios", "ipados":
 		osName = "iOS" // Intune groups iOS and iPadOS under one platform.
-		osVersion = strings.TrimPrefix(strings.TrimPrefix(osVersion, "iOS "), "iPadOS ")
+		osVersion = appleMobileOSVersion(osVersion)
 	default:
 		return ctxerr.Errorf(ctx, "unsupported Microsoft conditional access platform %q", hostPlatform)
 	}
@@ -4096,7 +4082,7 @@ func (svc *Service) setHostConditionalAccess(
 	}
 
 	if fleet.IsAppleMobilePlatform(hostPlatform) {
-		return svc.ds.ConfirmAppleMobileConditionalAccess(ctx, hostConditionalAccessStatus, managed)
+		return svc.ds.ConfirmAppleMobileConditionalAccess(ctx, hostConditionalAccessStatus, managed, compliant)
 	}
 	if err := svc.ds.SetHostConditionalAccessStatus(ctx, hostID, managed, compliant); err != nil {
 		return ctxerr.Wrap(ctx, err, "set conditional access status on datastore")

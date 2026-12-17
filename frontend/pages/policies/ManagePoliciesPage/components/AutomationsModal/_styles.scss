@@ -26,4 +26,16 @@
     border-top: 1px solid $ui-fleet-black-10;
     margin: 0;
   }
+
+  &__mobile-checks {
+    display: flex;
+    flex-direction: column;
+    gap: $pad-medium;
+    margin-top: $pad-medium;
+
+    h3 {
+      font-size: $small;
+      margin: 0;
+    }
+  }
 }

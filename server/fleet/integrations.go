@@ -21,7 +21,8 @@ type TeamIntegrations struct {
 	Zendesk        []*TeamZendeskIntegration      `json:"zendesk"`
 	GoogleCalendar *TeamGoogleCalendarIntegration `json:"google_calendar"`
 	// ConditionalAccessEnabled indicates whether the conditional access feature is enabled on this team.
-	ConditionalAccessEnabled optjson.Bool `json:"conditional_access_enabled,omitempty"`
+	ConditionalAccessEnabled optjson.Bool           `json:"conditional_access_enabled,omitempty"`
+	AppleMobileCompliance    *AppleMobileCompliance `json:"apple_mobile_compliance,omitempty"`
 }
 
 // Copy returns a deep copy of TeamIntegrations
@@ -58,6 +59,9 @@ func (ti TeamIntegrations) Copy() TeamIntegrations {
 
 	// Copy ConditionalAccessEnabled
 	result.ConditionalAccessEnabled = ti.ConditionalAccessEnabled
+	if ti.AppleMobileCompliance != nil {
+		result.AppleMobileCompliance = new(*ti.AppleMobileCompliance)
+	}
 
 	return result
 }
@@ -507,6 +511,8 @@ type Integrations struct {
 	CertificatesDisableHostEndUserBinding optjson.Bool `json:"certificates_disable_host_end_user_binding"`
 	// ConditionalAccessEnabled indicates whether conditional access is enabled/disabled for "No team".
 	ConditionalAccessEnabled optjson.Bool `json:"conditional_access_enabled"`
+	// AppleMobileCompliance applies to Unassigned hosts.
+	AppleMobileCompliance *AppleMobileCompliance `json:"apple_mobile_compliance,omitempty"`
 }
 
 // CheckCertIdPIntrospection enforces the IdP allowlists against one request whose credentials have

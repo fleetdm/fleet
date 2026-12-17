@@ -62,8 +62,9 @@ const PROVIDER_PLATFORMS: Record<
   { icons: IconNames[]; tip: string }
 > = {
   "microsoft-entra": {
-    icons: ["darwin", "windows"],
-    tip: "Supported for macOS and Windows",
+    icons: ["darwin", "windows", "ios", "ipados"],
+    tip:
+      "Supported for macOS and Windows. iOS and iPadOS require a verified Entra registration and an iOS partner policy.",
   },
   okta: {
     icons: ["darwin", "windows"],

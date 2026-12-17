@@ -1295,6 +1295,13 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	}
 
 	var conditionalAccessNoTeamUpdated bool
+	// An explicitly supplied object replaces all checks, just as on a named fleet.
+	if checks := newAppConfig.Integrations.AppleMobileCompliance; checks != nil {
+		if !lic.IsPremium() && *checks != (fleet.AppleMobileCompliance{}) {
+			return nil, fleet.ErrMissingLicense
+		}
+		appConfig.Integrations.AppleMobileCompliance = checks
+	}
 	if newAppConfig.Integrations.ConditionalAccessEnabled.Set {
 		if err := fleet.ValidateConditionalAccessIntegration(ctx, svc, appConfig.ConditionalAccess, oldConditionalAccessEnabled.Value, newAppConfig.Integrations.ConditionalAccessEnabled.Value); err != nil {
 			return nil, err
