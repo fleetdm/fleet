@@ -6,7 +6,11 @@ import Button from "components/buttons/Button";
 import Modal from "components/Modal";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
-import { IConfig, isConditionalAccessConfigured } from "interfaces/config";
+import {
+  IConfig,
+  isConditionalAccessConfigured,
+  isEntraConditionalAccessConfigured,
+} from "interfaces/config";
 import { ITeamIntegrations } from "interfaces/integration";
 import { API_NO_TEAM_ID, ITeamConfig } from "interfaces/team";
 import configAPI from "services/entities/config";
@@ -101,10 +105,10 @@ const AutomationsModal = ({
     setShowPreviewCalendarEvent(!showPreviewCalendarEvent);
 
   const isCAConfigured = isConditionalAccessConfigured(globalConfig);
-  const isCAEnabled =
-    (teamIdForApi === API_NO_TEAM_ID
-      ? globalConfig?.integrations.conditional_access_enabled
-      : teamConfig?.integrations.conditional_access_enabled) ?? false;
+  const caSettings =
+    teamIdForApi === API_NO_TEAM_ID
+      ? globalConfig?.integrations
+      : teamConfig?.integrations;
 
   const conditionalAccessProviderText = isPremiumTier
     ? "Okta or Microsoft Entra"
@@ -169,6 +173,7 @@ const AutomationsModal = ({
               .update({
                 integrations: {
                   conditional_access_enabled: caData.enabled,
+                  apple_mobile_compliance: caData.checks,
                 },
               })
               .then(updateGlobalConfigCache)
@@ -189,6 +194,7 @@ const AutomationsModal = ({
         }
         if (caData) {
           integrations.conditional_access_enabled = caData.enabled;
+          integrations.apple_mobile_compliance = caData.checks;
         }
 
         const teamPayload: Partial<IUpdateTeamFormData> = { integrations };
@@ -288,7 +294,12 @@ const AutomationsModal = ({
                 <ConditionalAccessModal
                   ref={conditionalAccessFormRef}
                   configured={isCAConfigured}
-                  enabled={isCAEnabled}
+                  enabled={caSettings?.conditional_access_enabled ?? false}
+                  entraConfigured={
+                    !!isPremiumTier &&
+                    isEntraConditionalAccessConfigured(globalConfig)
+                  }
+                  checks={caSettings?.apple_mobile_compliance}
                   gitOpsModeEnabled={gitOpsModeEnabled}
                   providerText={conditionalAccessProviderText}
                 />

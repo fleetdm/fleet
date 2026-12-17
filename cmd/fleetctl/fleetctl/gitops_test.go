@@ -38,6 +38,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/ghodss/yaml"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -3308,6 +3309,9 @@ queries:
 policies:
 agent_options:
 org_settings:
+  integrations:
+    apple_mobile_compliance:
+      max_mdm_check_in_hours: 24
   server_settings:
     server_url: $FLEET_SERVER_URL
   org_info:
@@ -3341,6 +3345,10 @@ policies:
 agent_options:
 name: ${TEST_TEAM_NAME}
 settings:
+  integrations:
+    apple_mobile_compliance:
+      require_minimum_os_version: true
+      require_lost_mode_disabled: true
   secrets:
     - secret: ${TEST_SECRET}
 software:
@@ -3410,6 +3418,11 @@ software:
 	assert.Len(t, enrolledSecrets, 1)
 	require.NotNil(t, savedTeam)
 	assert.Equal(t, teamName, savedTeam.Name)
+	require.Equal(t, &fleet.AppleMobileCompliance{MaxMDMCheckInHours: 24}, savedAppConfig.Integrations.AppleMobileCompliance)
+	require.Equal(t, &fleet.AppleMobileCompliance{
+		RequireMinimumOSVersion: true,
+		RequireLostModeDisabled: true,
+	}, savedTeam.Config.Integrations.AppleMobileCompliance)
 	require.Len(t, enrolledTeamSecrets, 1)
 	assert.Equal(t, secret, enrolledTeamSecrets[0].Secret)
 
@@ -3447,7 +3460,24 @@ software:
 		return nil
 	}
 	// Real run, deleting other teams
+	// Removing the check settings in GitOps resets both scopes.
+	for _, file := range []*os.File{globalFile, teamFile} {
+		data, err := os.ReadFile(file.Name())
+		require.NoError(t, err)
+		var spec map[string]any
+		require.NoError(t, yaml.Unmarshal(data, &spec))
+		for _, key := range []string{"org_settings", "settings"} {
+			if settings, ok := spec[key].(map[string]any); ok {
+				delete(settings, "integrations")
+			}
+		}
+		data, err = yaml.Marshal(spec)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(file.Name(), data, 0o600))
+	}
 	_ = runAppForTest(t, []string{"gitops", "-f", globalFile.Name(), "-f", teamFile.Name(), "--delete-other-fleets"})
+	require.Equal(t, &fleet.AppleMobileCompliance{}, savedAppConfig.Integrations.AppleMobileCompliance)
+	require.Equal(t, &fleet.AppleMobileCompliance{}, savedTeam.Config.Integrations.AppleMobileCompliance)
 	assert.True(t, ds.ListTeamsFuncInvoked)
 	assert.True(t, ds.DeleteTeamFuncInvoked)
 }

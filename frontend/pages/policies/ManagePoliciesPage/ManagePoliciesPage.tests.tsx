@@ -242,6 +242,7 @@ describe("ManagePoliciesPage - fleet's own policies", () => {
   ) => {
     const config = createMockConfig({
       partnerships: { enable_primo: isPrimo },
+      conditional_access: undefined,
     });
     mockServer.use(
       // The first matching handler wins, so overrides go first.
@@ -352,6 +353,27 @@ describe("ManagePoliciesPage - fleet's own policies", () => {
       ).toBeDisabled()
     );
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+  });
+
+  it("opens mobile checks for Entra without any fleet policies", async () => {
+    const { user } = renderPage(INHERITED_ONLY_FLEET_ID, false, [
+      getConfigHandler(), // Microsoft Entra connected
+      http.get(baseUrl("/policies"), () => HttpResponse.json({ policies: [] })),
+      http.get(baseUrl("/policies/count"), () =>
+        HttpResponse.json({ count: 0 })
+      ),
+    ]);
+
+    const button = () =>
+      screen.getByRole("button", { name: /Manage automations/i });
+    await waitFor(() => expect(button()).toBeEnabled());
+    await user.click(button());
+    await user.click(
+      await screen.findByRole("switch", { name: "Conditional access" })
+    );
+    expect(
+      await screen.findByText("iOS and iPadOS compliance checks")
+    ).toBeVisible();
   });
 
   it("enables Manage automations and delete for a fleet with its own policies", async () => {

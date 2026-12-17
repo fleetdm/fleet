@@ -47,12 +47,24 @@ type HostConditionalAccessStatus struct {
 	UpdateCreateTimestamps
 }
 
+// AppleMobileCompliance is shared by fleet settings and the Unassigned
+// configuration. A zero value means no optional compliance checks.
+type AppleMobileCompliance struct {
+	RequireMinimumOSVersion bool `json:"require_minimum_os_version"`
+	// Zero disables the check. Only an actual MDM check-in counts.
+	MaxMDMCheckInHours      uint16 `json:"max_mdm_check_in_hours"`
+	RequireLostModeDisabled bool   `json:"require_lost_mode_disabled"`
+}
+
 // AppleMobileConditionalAccessHost combines the last reported Microsoft status
 // with the current MDM enrollment of an iPhone or iPad.
 type AppleMobileConditionalAccessHost struct {
 	HostConditionalAccessStatus
-	Platform         string    `db:"platform"`
-	TeamID           *uint     `db:"team_id"`
-	ConnectedToFleet bool      `db:"connected_to_fleet"`
-	LastCheckInTime  time.Time `db:"last_check_in_time"`
+	Platform         string     `db:"platform"`
+	TeamID           *uint      `db:"team_id"`
+	ConnectedToFleet bool       `db:"connected_to_fleet"`
+	LastCheckInTime  time.Time  `db:"last_check_in_time"`
+	LastMDMCheckIn   *time.Time `db:"last_mdm_check_in"`
+	LostModeEnabled  *bool      `db:"is_mdm_lost_mode_enabled"`
+	TargetOSVersion  string     `db:"target_os_version"`
 }

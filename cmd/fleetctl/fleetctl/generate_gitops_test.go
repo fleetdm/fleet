@@ -1491,6 +1491,25 @@ func configureFMAManifestServer(t *testing.T) {
 	dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_BASE_URL", manifestServer.URL, t)
 }
 
+func TestGenerateGitopsAppleMobileCompliance(t *testing.T) {
+	cfg, err := (&MockClient{}).GetAppConfig()
+	require.NoError(t, err)
+	cmd := &GenerateGitopsCommand{AppConfig: cfg}
+	checks := &fleet.AppleMobileCompliance{MaxMDMCheckInHours: 24, RequireMinimumOSVersion: true}
+	for _, integrations := range []*GlobalOrTeamIntegrations{
+		{GlobalIntegrations: &fleet.Integrations{AppleMobileCompliance: checks}},
+		{TeamIntegrations: &fleet.TeamIntegrations{AppleMobileCompliance: checks}},
+	} {
+		result, err := cmd.generateIntegrations("example.yml", integrations)
+		require.NoError(t, err)
+		require.Equal(t, map[string]any{
+			"require_minimum_os_version": true,
+			"max_mdm_check_in_hours":     float64(24),
+			"require_lost_mode_disabled": false,
+		}, result["apple_mobile_compliance"])
+	}
+}
+
 func TestGenerateGitops(t *testing.T) {
 	configureFMAManifestServer(t)
 	fleetClient := &MockClient{}

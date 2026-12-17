@@ -3143,8 +3143,21 @@ _Available in Fleet Premium._
 | google_calendar | array  | See [`integrations.google_calendar`](#integrations-google-calendar). |
 | google_workspace | array | See [`integrations.google_workspace`](#integrations-google-workspace). |
 | google_conditional_access | object | See [`integrations.google_conditional_access`](#integrations-google-conditional-access). |
+| apple_mobile_compliance | object | Checks for Unassigned iPhones and iPads. See [`integrations.apple_mobile_compliance`](#integrations-apple-mobile-compliance). |
 
 <br/>
+
+##### integrations.apple_mobile_compliance
+
+**Available in Fleet Premium.** Microsoft Entra conditional access uses these checks for registered iPhones and iPads. Set this object on a fleet or in the global config for Unassigned. On PATCH, omit the object to preserve the existing checks, or send `{}` to turn all checks off.
+
+| Name | Type | Description |
+|---|---|---|
+| require_minimum_os_version | boolean | Check the fleet's iOS or iPadOS update target immediately. Defaults to `false`. |
+| require_lost_mode_disabled | boolean | Require Lost Mode to be off. Defaults to `false`. |
+| max_mdm_check_in_hours | integer | Maximum age of an MDM check-in in hours (1–65535). Defaults to `0` (disabled). |
+
+Missing data fails the corresponding enabled check. With no checks enabled, Fleet reports compliant even if the device is unenrolled. Fleet reports MDM management separately.
 
 ##### integrations.jira
 
@@ -17829,6 +17842,7 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
 | zendesk         | array  | See [`integrations.zendesk`](#integrations-zendesk2).                 |
 | google_calendar | array  | See [`integrations.google_calendar`](#integrations-google-calendar2). |
 | conditional_access_enabled | boolean | **Available in Fleet Premium.** Whether to block third party app sign-ins on hosts failing policies. Must have Microsoft Entra or Okta connected and configured in global config. |
+| apple_mobile_compliance | object | See [`integrations.apple_mobile_compliance`](#integrations-apple-mobile-compliance). |
 | certificates_idp_introspection_urls | array | **Available in Fleet Premium.** Allowlist of OAuth 2.0 token introspection URLs that the [Request certificate](#request-certificate) endpoint accepts in `idp_oauth_url`. Each entry must be an absolute `https` URL without embedded credentials and is matched exactly. While empty, requests that include IdP credentials are rejected. When it has entries, `idp_oauth_url`, `idp_token`, and `idp_client_id` are required on every certificate request. |
 | certificates_idp_client_ids | array | **Available in Fleet Premium.** Optional allowlist of OAuth client IDs that the [Request certificate](#request-certificate) endpoint accepts in `idp_client_id`. When it has entries, `idp_client_id` must match one of them. Requires `certificates_idp_introspection_urls` to have entries. |
 | certificates_disable_host_end_user_binding | boolean | By default, a [Request certificate](#request-certificate) call authenticated with an [HTTP signature](#example-http-signature) must carry a CSR whose email and UPN match the end user Fleet has recorded for that host (the IdP username from SCIM or end user authentication, compared case-insensitively), and hosts with no recorded end user are rejected. Set to `true` to turn this check off. Requests authenticated with an API token are unaffected. Defaults to `false`. |

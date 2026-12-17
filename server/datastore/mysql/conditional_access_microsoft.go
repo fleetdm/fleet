@@ -263,34 +263,37 @@ const (
 	appleMobileEnrolled = `hm.host_id IS NOT NULL AND COALESCE(nes.enabled, 0) = 1 AND wipe.id IS NULL`
 )
 
-func (ds *Datastore) ListPendingAppleMobileConditionalAccessHosts(ctx context.Context, afterHostID uint, limit int) ([]fleet.AppleMobileConditionalAccessHost, error) {
+func (ds *Datastore) ListAppleMobileConditionalAccessHosts(ctx context.Context, afterHostID uint, limit int) ([]fleet.AppleMobileConditionalAccessHost, error) {
 	var hosts []fleet.AppleMobileConditionalAccessHost
 	err := sqlx.SelectContext(ctx, ds.reader(ctx), &hosts, `
 		SELECT s.host_id, s.device_id, s.user_principal_name, s.managed, s.compliant, s.updated_at,
 			h.team_id, h.platform, h.os_version, hdn.display_name,
 			COALESCE(nst.seen_time, nes.created_at, h.created_at) AS last_check_in_time,
+			nst.seen_time AS last_mdm_check_in, v.is_mdm_lost_mode_enabled,
+			COALESCE(u.target_os_version, '') AS target_os_version,
 			(`+appleMobileEnrolled+`) AS connected_to_fleet
 		FROM microsoft_compliance_partner_host_statuses s
 		JOIN hosts h ON h.id = s.host_id
 		JOIN host_display_names hdn ON hdn.host_id = h.id
 		`+appleMobileEnrollmentJoins+`
 		LEFT JOIN nano_seen_times nst ON nst.id = nes.id
+		LEFT JOIN host_mdm_apple_device_vitals v ON v.host_uuid = h.uuid
+		LEFT JOIN host_mdm_apple_os_updates u ON u.host_uuid = h.uuid
 		WHERE s.host_id > ? AND `+appleMobileRegistration+`
-		HAVING NOT (managed <=> connected_to_fleet AND compliant <=> connected_to_fleet)
 		ORDER BY s.host_id LIMIT ?`, fleet.MDMAppleStatusAcknowledged, afterHostID, limit)
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "list pending Apple mobile conditional access hosts")
+		return nil, ctxerr.Wrap(ctx, err, "list Apple mobile conditional access hosts")
 	}
 	return hosts, nil
 }
 
-func (ds *Datastore) ConfirmAppleMobileConditionalAccess(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed bool) error {
+func (ds *Datastore) ConfirmAppleMobileConditionalAccess(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed, compliant bool) error {
 	// Registration can change while Microsoft processes the upload. Leave a
 	// replacement row pending rather than acknowledging it with the old result.
 	_, err := ds.writer(ctx).ExecContext(ctx, `
 		UPDATE microsoft_compliance_partner_host_statuses SET managed = ?, compliant = ?
 		WHERE host_id = ? AND device_id = ? AND user_principal_name = ? AND verified = 1 AND updated_at = ?`,
-		managed, managed, status.HostID, status.DeviceID, status.UserPrincipalName, status.UpdatedAt)
+		managed, compliant, status.HostID, status.DeviceID, status.UserPrincipalName, status.UpdatedAt)
 	return ctxerr.Wrap(ctx, err, "confirm Apple mobile conditional access")
 }
 

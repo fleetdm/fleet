@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 	"uuid"
 
@@ -14,33 +15,148 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// SyncAppleMobileConditionalAccess runs from the premium scheduler. iPhones and
-// iPads don't run fleetd, so no osquery policy report triggers their first sync.
-func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error {
+// Desktop policy reports and mobile sync require a current Premium license
+// and a fully provisioned Microsoft connection.
+func (svc *Service) configuredMicrosoftConditionalAccess(ctx context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
 	if !license.IsPremium(ctx) {
-		return nil
+		return nil, nil
 	}
+	integration, err := svc.ds.ConditionalAccessMicrosoftGet(ctx)
+	if err != nil {
+		if fleet.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, ctxerr.Wrap(ctx, err, "failed to load the integration")
+	}
+	if integration == nil || !integration.SetupDone {
+		return nil, nil
+	}
+	return integration, nil
+}
+
+func appleMobileOSVersion(version string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(version, "iOS "), "iPadOS ")
+}
+
+// Enrollment determines management independently of the selected checks.
+// A missing value cannot satisfy an enabled check.
+func appleMobileCompliant(h *fleet.AppleMobileConditionalAccessHost, cfg *fleet.TeamConfigLite, now time.Time) bool {
+	checks := cfg.Integrations.AppleMobileCompliance
+	if checks == nil {
+		return true
+	}
+	if checks.RequireLostModeDisabled && (h.LostModeEnabled == nil || *h.LostModeEnabled) {
+		return false
+	}
+	if hours := checks.MaxMDMCheckInHours; hours > 0 {
+		if h.LastMDMCheckIn == nil || h.LastMDMCheckIn.After(now) || now.Sub(*h.LastMDMCheckIn) > time.Duration(hours)*time.Hour {
+			return false
+		}
+	}
+	if checks.RequireMinimumOSVersion {
+		updates := cfg.MDM.IOSUpdates
+		if h.Platform == "ipados" {
+			updates = cfg.MDM.IPadOSUpdates
+		}
+		minimum := updates.MinimumVersion.Value
+		if updates.EnforcesLatestVersion() {
+			// The latest eligible version is hardware-specific.
+			minimum = h.TargetOSVersion
+		}
+		if _, err := fleet.VersionToSemverVersion(minimum); err != nil {
+			return false
+		}
+		return fleet.IsAtLeastVersion(appleMobileOSVersion(h.OSVersion), minimum)
+	}
+	return true
+}
+
+// Load settings once per page. Unassigned stores both its conditional access
+// and OS update settings in the global configuration.
+func (svc *Service) appleMobileComplianceConfigs(ctx context.Context, hosts []fleet.AppleMobileConditionalAccessHost) (map[uint]*fleet.TeamConfigLite, error) {
+	configs := make(map[uint]*fleet.TeamConfigLite)
+	var ids []uint
+	for i := range hosts {
+		id := hosts[i].TeamID
+		if id == nil {
+			if configs[0] != nil {
+				continue
+			}
+			ac, err := svc.ds.AppConfig(ctx)
+			if err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "load Unassigned compliance settings")
+			}
+			configs[0] = &fleet.TeamConfigLite{
+				Integrations: fleet.TeamIntegrations{
+					ConditionalAccessEnabled: ac.Integrations.ConditionalAccessEnabled,
+					AppleMobileCompliance:    ac.Integrations.AppleMobileCompliance,
+				},
+				MDM: fleet.TeamMDM{IOSUpdates: ac.MDM.IOSUpdates, IPadOSUpdates: ac.MDM.IPadOSUpdates},
+			}
+		} else if _, ok := configs[*id]; !ok {
+			configs[*id] = nil
+			ids = append(ids, *id)
+		}
+	}
+	if len(ids) > 0 {
+		teams, err := svc.ds.TeamLitesByIDs(ctx, ids)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "load fleet compliance settings")
+		}
+		for _, team := range teams {
+			configs[team.ID] = &team.Config
+		}
+	}
+	return configs, nil
+}
+
+// SyncAppleMobileConditionalAccess evaluates every verified registration.
+// A fleet setting or the age of a check-in can change without a device event.
+func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error {
 	ctx = ctxdb.RequirePrimary(ctx, true)
 	const batchSize = 100
 	var after uint
 	var firstErr error
 	for {
-		hosts, err := svc.ds.ListPendingAppleMobileConditionalAccessHosts(ctx, after, batchSize)
+		integration, err := svc.configuredMicrosoftConditionalAccess(ctx)
+		if err != nil || integration == nil {
+			return err
+		}
+		hosts, err := svc.ds.ListAppleMobileConditionalAccessHosts(ctx, after, batchSize)
 		if err != nil {
 			return err
 		}
-		// Wait for the asynchronous Microsoft receipts before releasing the
-		// schedule lock. One failure must not prevent other hosts from syncing.
+		configs, err := svc.appleMobileComplianceConfigs(ctx, hosts)
+		if err != nil {
+			return err
+		}
+		// Wait for Microsoft receipts before releasing the schedule lock.
 		var uploads errgroup.Group
 		uploads.SetLimit(10)
+		now := time.Now()
 		for i := range hosts {
 			h := &hosts[i]
+			var teamID uint
+			if h.TeamID != nil {
+				teamID = *h.TeamID
+			}
+			cfg := configs[teamID]
+			if cfg == nil || !cfg.Integrations.ConditionalAccessEnabled.Value {
+				continue
+			}
+			managed := h.ConnectedToFleet
+			compliant := appleMobileCompliant(h, cfg, now)
+			if h.Managed != nil && *h.Managed == managed && h.Compliant != nil && *h.Compliant == compliant {
+				continue
+			}
 			uploads.Go(func() error {
-				if err := svc.syncAppleMobileConditionalAccessHost(ctx, h); err != nil {
+				ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+				defer cancel()
+				err := svc.setHostConditionalAccess(ctx, integration, h.Platform, &h.HostConditionalAccessStatus, managed, compliant, h.LastCheckInTime, nil)
+				if err != nil {
 					svc.logger.ErrorContext(ctx, "sync Microsoft conditional access", "host_id", h.HostID, "err", err)
-					return err
 				}
-				return nil
+				return err
 			})
 		}
 		if err := uploads.Wait(); err != nil && firstErr == nil {
@@ -54,18 +170,6 @@ func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error 
 		}
 		after = hosts[len(hosts)-1].HostID
 	}
-}
-
-func (svc *Service) syncAppleMobileConditionalAccessHost(ctx context.Context, h *fleet.AppleMobileConditionalAccessHost) error {
-	integration, enabled, err := svc.conditionalAccessConfiguredAndEnabledForTeam(ctx, h.TeamID)
-	if err != nil || !enabled || integration == nil {
-		return err
-	}
-	// For iOS and iPadOS, active Fleet MDM enrollment is the sole compliance check.
-	managed := h.ConnectedToFleet
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
-	return svc.setHostConditionalAccess(ctx, integration, h.Platform, &h.HostConditionalAccessStatus, managed, managed, h.LastCheckInTime, nil)
 }
 
 type conditionalAccessMicrosoftCreateRequest struct {

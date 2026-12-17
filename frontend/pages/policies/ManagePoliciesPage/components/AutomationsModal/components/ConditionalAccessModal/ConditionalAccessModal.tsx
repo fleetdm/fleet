@@ -6,9 +6,12 @@ import React, {
 } from "react";
 
 import CustomLink from "components/CustomLink";
+import Checkbox from "components/forms/fields/Checkbox";
+import InputField from "components/forms/fields/InputField";
 import Slider from "components/forms/fields/Slider";
 import InfoBanner from "components/InfoBanner/InfoBanner";
 import { AppContext } from "context/app";
+import { IAppleMobileCompliance } from "interfaces/integration";
 import PATHS from "router/paths";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
 
@@ -16,10 +19,13 @@ import { IAutomationFormHandle } from "../../types";
 
 export interface IConditionalAccessModalData {
   enabled: boolean;
+  checks?: IAppleMobileCompliance;
 }
 
 interface IConditionalAccessModalProps {
   configured: boolean;
+  entraConfigured: boolean;
+  checks?: IAppleMobileCompliance;
   enabled: boolean;
   gitOpsModeEnabled?: boolean;
   providerText: string;
@@ -32,6 +38,8 @@ const ConditionalAccessModal = forwardRef<
   (
     {
       configured,
+      entraConfigured,
+      checks,
       enabled,
       gitOpsModeEnabled = false,
       providerText,
@@ -41,11 +49,57 @@ const ConditionalAccessModal = forwardRef<
     const { isGlobalAdmin } = useContext(AppContext);
 
     const [formEnabled, setFormEnabled] = useState(enabled);
+    const [requireOS, setRequireOS] = useState(
+      checks?.require_minimum_os_version ?? false
+    );
+    const [requireLostModeDisabled, setRequireLostModeDisabled] = useState(
+      checks?.require_lost_mode_disabled ?? false
+    );
+    const [requireCheckIn, setRequireCheckIn] = useState(
+      !!checks?.max_mdm_check_in_hours
+    );
+    const [hours, setHours] = useState(
+      String(checks?.max_mdm_check_in_hours || 24)
+    );
+    const [hoursError, setHoursError] = useState("");
+    const checkInHours = requireCheckIn ? Number(hours) : 0;
+    const checksChanged =
+      requireOS !== !!checks?.require_minimum_os_version ||
+      requireLostModeDisabled !== !!checks?.require_lost_mode_disabled ||
+      checkInHours !== (checks?.max_mdm_check_in_hours ?? 0);
+    const showChecks = configured && entraConfigured && formEnabled;
 
     useImperativeHandle(ref, () => ({
-      getFormData: () => (configured ? { enabled: formEnabled } : null),
-      validate: () => true,
-      isDirty: () => configured && formEnabled !== enabled,
+      getFormData: () =>
+        configured
+          ? {
+              enabled: formEnabled,
+              checks:
+                showChecks && checksChanged
+                  ? {
+                      require_minimum_os_version: requireOS,
+                      max_mdm_check_in_hours: checkInHours,
+                      require_lost_mode_disabled: requireLostModeDisabled,
+                    }
+                  : undefined,
+            }
+          : null,
+      validate: () => {
+        if (
+          showChecks &&
+          requireCheckIn &&
+          (!Number.isInteger(checkInHours) ||
+            checkInHours < 1 ||
+            checkInHours > 65535)
+        ) {
+          setHoursError("Enter a whole number of hours from 1 to 65535.");
+          return false;
+        }
+        return true;
+      },
+      isDirty: () =>
+        configured &&
+        (formEnabled !== enabled || (showChecks && checksChanged)),
     }));
 
     return (
@@ -78,12 +132,67 @@ const ConditionalAccessModal = forwardRef<
         )}
         {configured && (
           <Slider
+            ariaLabel="Conditional access"
             value={formEnabled}
             onChange={() => setFormEnabled(!formEnabled)}
             inactiveText="Disabled"
             activeText="Enabled"
             disabled={gitOpsModeEnabled}
           />
+        )}
+        {showChecks && (
+          <div className="automations-modal__mobile-checks">
+            <h3>iOS and iPadOS compliance checks</h3>
+            <p>
+              Fleet reports MDM enrollment separately. With no checks selected,
+              Microsoft Entra receives a compliant status even for unenrolled
+              devices. A device must pass every selected check.
+            </p>
+            <Checkbox
+              name="require_minimum_os_version"
+              ariaLabel="Require the minimum OS version"
+              value={requireOS}
+              onChange={setRequireOS}
+              disabled={gitOpsModeEnabled}
+              helpText="Uses the OS update target for this fleet immediately, even before the update deadline. A missing target fails this check."
+            >
+              Require the minimum OS version
+            </Checkbox>
+            <Checkbox
+              name="require_lost_mode_disabled"
+              ariaLabel="Require Lost Mode to be off"
+              value={requireLostModeDisabled}
+              onChange={setRequireLostModeDisabled}
+              disabled={gitOpsModeEnabled}
+            >
+              Require Lost Mode to be off
+            </Checkbox>
+            <Checkbox
+              name="require_recent_mdm_check_in"
+              ariaLabel="Require a recent MDM check-in"
+              value={requireCheckIn}
+              onChange={setRequireCheckIn}
+              disabled={gitOpsModeEnabled}
+            >
+              Require a recent MDM check-in
+            </Checkbox>
+            {requireCheckIn && (
+              <InputField
+                name="max_mdm_check_in_hours"
+                label="Maximum hours since last MDM check-in"
+                type="number"
+                value={hours}
+                onChange={(value: string) => {
+                  setHours(value);
+                  setHoursError("");
+                }}
+                disabled={gitOpsModeEnabled}
+                error={hoursError}
+                min={1}
+                max={65535}
+              />
+            )}
+          </div>
         )}
       </div>
     );

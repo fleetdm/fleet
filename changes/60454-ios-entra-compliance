@@ -1,1 +1,1 @@
-- Added Microsoft Entra conditional access reporting for iPhones and iPads with a verified Entra device registration in Fleet. Fleet reports these hosts as compliant while they're enrolled in Fleet MDM and reports them as noncompliant after unenrollment.
+- Added optional Microsoft Entra compliance checks for registered iPhones and iPads in Policies > Automations and GitOps. Fleet reports MDM enrollment separately. With all checks off, Fleet reports registered devices as compliant even after unenrollment.
