@@ -1961,14 +1961,18 @@ func orbitAction(c *cli.Context) error {
 	addSubsystem(&g, &gate, "osqueryd extension runner", table.NewRunner(r.ExtensionSocketPath(), extensionOpts...), hostManagement)
 
 	if c.Bool("fleet-desktop") {
+		var desktopClientCertPath, desktopClientKeyPath string
+		if fleetClientCrt != nil {
+			desktopClientCertPath, desktopClientKeyPath = fleetClientCertPath, fleetClientKeyPath
+		}
 		desktopRunner := newDesktopRunner(
 			desktopPath,
 			fleetURL,
 			c.String("fleet-certificate"),
 			c.Bool("insecure"),
 			trw,
-			fleetClientCertPath,
-			fleetClientKeyPath,
+			desktopClientCertPath,
+			desktopClientKeyPath,
 			c.String("fleet-desktop-alternative-browser-host"),
 			opt.RootDirectory,
 			c.String("root-dir"),
