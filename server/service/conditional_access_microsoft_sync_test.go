@@ -37,10 +37,8 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := fleet.AppleMobileConditionalAccessHost{
-				HostConditionalAccessStatus: fleet.HostConditionalAccessStatus{
-					HostID: 42, DeviceID: "test-device", UserPrincipalName: "user@example.com",
-					DisplayName: "Test", OSVersion: tc.version,
-				},
+				HostID: 42, DeviceID: "test-device", UserPrincipalName: "user@example.com",
+				DisplayName: "Test", OSVersion: tc.version,
 				TeamID: tc.team, Platform: tc.platform, ConnectedToFleet: tc.managed,
 				LastCheckInTime: time.Now().Add(-time.Hour),
 			}
@@ -73,7 +71,7 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 					assert.Equal(t, "18.2", body["osVersion"])
 					assert.Equal(t, h.DeviceID, body["deviceId"])
 					assert.Equal(t, h.UserPrincipalName, body["userPrincipalName"])
-					assert.Equal(t, float64(h.LastCheckInTime.Unix()), body["lastCheckInTime"])
+					assert.InDelta(t, h.LastCheckInTime.Unix(), body["lastCheckInTime"], 0)
 					assert.Equal(t, tc.managed, body["deviceManagementState"])
 					assert.Equal(t, tc.managed, body["compliant"])
 					if uploads.Add(1) == 1 {
