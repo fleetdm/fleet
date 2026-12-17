@@ -14,8 +14,6 @@ This guide is for devices that don't join Microsoft Entra ID during setup. If yo
 
 > **Warning:** The package in the folder contains your enroll secret. Keep the folder and the USB drive with IT, and rotate the enroll secret if the folder leaves your control.
 
-<!-- TODO: If fleetctl encrypts the .ppkg, say so here and explain how to get the password. -->
-
 
 ## Build the zero-touch package
 
@@ -60,7 +58,7 @@ Follow these steps before the device boots into Windows for the first time.
 
 ### Easy mode
 
-1. Run `easy-install.cmd` to copy the files where they need to go and power off the device. TODO: what do users need to type at the prompt to run this? `./`?
+1. Run `easy-install.cmd` to copy the files where they need to go and power off the device.
 
 
 ### Manual mode
