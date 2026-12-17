@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/jmoiron/sqlx"
@@ -19,6 +20,7 @@ func TestConditionalAccess(t *testing.T) {
 		{"Setup", testConditionalAccessSetup},
 		{"Hosts", testConditionalAccessHosts},
 		{"DeviceIDOneHost", testConditionalAccessDeviceIDOneHost},
+		{"AppleMobile", testAppleMobileConditionalAccess},
 	}
 
 	for _, c := range cases {
@@ -29,6 +31,88 @@ func TestConditionalAccess(t *testing.T) {
 			c.fn(t, ds)
 		})
 	}
+}
+
+func testAppleMobileConditionalAccess(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	const upn = "test@example.com"
+	add := func(name, platform, user string, verified bool) *fleet.Host {
+		h := newTestHostWithPlatform(t, ds, name, platform, nil)
+		_, err := ds.CreateHostConditionalAccessStatus(ctx, h.ID, h.UUID, user, verified)
+		require.NoError(t, err)
+		return h
+	}
+	phone := add("phone", "ios", upn, true)
+	tablet := add("tablet", "ipados", upn, true)
+	add("unverified", "ios", upn, false)
+	add("no-user", "ios", "", true)
+	add("mac", "darwin", upn, true)
+	add("pc", "windows", upn, true)
+	add("tv", "tvos", upn, true)
+
+	nanoEnroll(t, ds, phone, false)
+	checkIn := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	setNanoSeenTime(t, ds, phone.UUID, checkIn)
+	for _, h := range []*fleet.Host{phone, tablet} {
+		require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "https://mdm.example.com", true, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone))
+	}
+	pending := func(after uint, limit int) []fleet.AppleMobileConditionalAccessHost {
+		rows, err := ds.ListPendingAppleMobileConditionalAccessHosts(ctx, after, limit)
+		require.NoError(t, err)
+		return rows
+	}
+	first := pending(0, 1)
+	require.Len(t, first, 1)
+	require.Equal(t, phone.ID, first[0].HostID)
+	require.True(t, checkIn.Equal(first[0].LastCheckInTime))
+	require.True(t, first[0].ConnectedToFleet)
+	require.Nil(t, first[0].Compliant)
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &first[0].HostConditionalAccessStatus, true))
+
+	// host_mdm.enrolled alone is insufficient without an active Fleet enrollment.
+	next := pending(phone.ID, 10)
+	require.Len(t, next, 1)
+	require.Equal(t, tablet.ID, next[0].HostID)
+	require.False(t, next[0].ConnectedToFleet)
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &next[0].HostConditionalAccessStatus, false))
+	require.Empty(t, pending(0, 10))
+
+	_, err := ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", phone.UUID)
+	require.NoError(t, err)
+	revoked := pending(0, 10)
+	require.Len(t, revoked, 1)
+	require.False(t, revoked[0].ConnectedToFleet)
+	require.True(t, *revoked[0].Compliant)
+
+	// An in-flight response must not settle a new registration after a wipe.
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "new-id", upn, true)
+	require.NoError(t, err)
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &revoked[0].HostConditionalAccessStatus, false))
+	latest := pending(0, 10)
+	require.Len(t, latest, 1)
+	require.Equal(t, "new-id", latest[0].DeviceID)
+	require.Nil(t, latest[0].Compliant)
+
+	// A wipe can be acknowledged without a checkout. The iPad's old enrollment
+	// still looks active in both host_mdm and nano_enrollments.
+	nanoEnroll(t, ds, tablet, false)
+	active := pending(phone.ID, 10)
+	require.Len(t, active, 1)
+	require.True(t, active[0].ConnectedToFleet)
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &active[0].HostConditionalAccessStatus, true))
+	_, err = ds.writer(ctx).ExecContext(ctx, "INSERT INTO nano_commands (command_uuid, request_type, command) VALUES ('wipe-ipad', 'EraseDevice', '<?xml />')")
+	require.NoError(t, err)
+	_, err = ds.writer(ctx).ExecContext(ctx, "INSERT INTO host_mdm_actions (host_id, wipe_ref) VALUES (?, 'wipe-ipad')", tablet.ID)
+	require.NoError(t, err)
+	require.Empty(t, pending(phone.ID, 10), "a pending command has not wiped the device")
+	_, err = ds.writer(ctx).ExecContext(ctx, "INSERT INTO nano_command_results (id, command_uuid, status, result) VALUES (?, 'wipe-ipad', ?, '<?xml />')", tablet.UUID, fleet.MDMAppleStatusAcknowledged)
+	require.NoError(t, err)
+	wiped := pending(phone.ID, 10)
+	require.Len(t, wiped, 1)
+	require.Equal(t, tablet.ID, wiped[0].HostID)
+	require.False(t, wiped[0].ConnectedToFleet)
+	require.NoError(t, ds.ConfirmAppleMobileConditionalAccess(ctx, &wiped[0].HostConditionalAccessStatus, false))
+	require.Empty(t, pending(phone.ID, 10))
 }
 
 func testConditionalAccessSetup(t *testing.T, ds *Datastore) {
