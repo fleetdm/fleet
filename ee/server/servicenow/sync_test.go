@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"github.com/WatchBeam/clock"
+	"github.com/fleetdm/fleet/v4/server/datastore/cached_mysql"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
 	"github.com/fleetdm/fleet/v4/server/service/externalsvc"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/jmoiron/sqlx"
@@ -147,6 +149,43 @@ func TestSync(t *testing.T) {
 			c.fn(t, setup(t, ds))
 		})
 	}
+}
+
+// This server's app config cache and a replica that is behind both still
+// have the old connection. The sync must not go on writing to it.
+func TestSyncStaleConnection(t *testing.T) {
+	opts := &testing_utils.DatastoreTestOptions{DummyReplica: true, UniqueTestName: "servicenow_sync_stale_connection"}
+	e := setup(t, mysqltest.CreateMySQLDSWithOptions(t, opts))
+	// The test saves the connection past this cache, as a save on another Fleet server does.
+	cached := cached_mysql.New(e.ds, cached_mysql.WithAppConfigExpiration(time.Hour))
+	e.syncer.ds = cached
+	e.hosts("host", 4*batchSize)
+	// The first sync reads everything from the primary. Only a later one uses the replica.
+	e.sync()
+	e.sql(`UPDATE hosts SET os_version = 'macOS 15.2'`)
+	opts.RunReplication("hosts", "servicenow_hosts", "servicenow_integrations", "app_config_json")
+	_, err := cached.AppConfig(t.Context())
+	require.NoError(t, err)
+
+	other := newFakeServiceNow(t)
+	changed := false
+	e.sn.resetLog()
+	e.sn.set(func() {
+		e.sn.onWrite = func() {
+			if !changed {
+				changed = true
+				e.connect(other.URL, fakeAPIKey)
+			}
+		}
+	})
+	e.sync()
+	assert.LessOrEqual(t, len(e.sn.written()), parallelRequests)
+	assert.Empty(t, other.cis())
+
+	e.sn.resetLog()
+	e.sync()
+	assert.Empty(t, e.sn.written())
+	assert.Len(t, other.cis(), 4*batchSize)
 }
 
 func testComputers(t *testing.T, e *env) {

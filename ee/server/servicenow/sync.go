@@ -62,11 +62,10 @@ func NewSyncer(ds fleet.Datastore, newActivity fleet.NewActivityFunc, logger *sl
 // A run has no time limit: it ends when every host was looked at. Each batch
 // saves what it sent, so a run that stops early is continued by the next one.
 func (s *Syncer) Sync(ctx context.Context) error {
-	cfg, err := s.ds.AppConfig(ctx)
+	conn, err := connection(ctx, s.ds)
 	if err != nil {
-		return ctxerr.Wrap(ctx, err, "get app config")
+		return err
 	}
-	conn := cfg.Integrations.ServiceNow
 	if conn == nil {
 		return ctxerr.Wrap(ctx, s.ds.DeleteServiceNowHosts(ctx), "delete servicenow hosts")
 	}
@@ -228,14 +227,24 @@ func (r *run) eachBatch(ctx context.Context) error {
 	return listErr
 }
 
+// connection reads the connection as last saved: from the primary, and not
+// from the app config cache, which a save on another Fleet server doesn't clear.
+func connection(ctx context.Context, ds fleet.Datastore) (*fleet.ServiceNowIntegration, error) {
+	cfg, err := ds.AppConfig(ctxdb.BypassCachedMysql(ctxdb.RequirePrimary(ctx, true), true))
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get app config")
+	}
+	return cfg.Integrations.ServiceNow, nil
+}
+
 // Checked during the run so nothing else is written to an instance the admin
 // disconnected or replaced.
 func connectionChanged(ctx context.Context, ds fleet.Datastore, url string) error {
-	cfg, err := ds.AppConfig(ctx)
+	conn, err := connection(ctx, ds)
 	if err != nil {
-		return ctxerr.Wrap(ctx, err, "get app config")
+		return err
 	}
-	if conn := cfg.Integrations.ServiceNow; conn == nil || conn.URL != url {
+	if conn == nil || conn.URL != url {
 		return errConnectionChanged
 	}
 	return nil

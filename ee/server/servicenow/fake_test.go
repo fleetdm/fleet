@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,13 +80,18 @@ func newFakeServiceNow(t *testing.T) *fakeServiceNow {
 	})
 	f.Server = httptest.NewTLSServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Close)
+	return f
+}
 
+func TestMain(m *testing.M) {
 	// Fleet's HTTP clients are built on http.DefaultTransport, so that's where the
 	// test certificate (shared by all httptest TLS servers) has to be trusted.
-	origTransport := http.DefaultTransport
-	http.DefaultTransport = f.Client().Transport
-	t.Cleanup(func() { http.DefaultTransport = origTransport })
-	return f
+	// Once for the package: tests with a database run in parallel.
+	srv := httptest.NewTLSServer(nil)
+	http.DefaultTransport = srv.Client().Transport
+	code := m.Run()
+	srv.Close()
+	os.Exit(code)
 }
 
 func (f *fakeServiceNow) insert(table string, values map[string]string) map[string]string {
