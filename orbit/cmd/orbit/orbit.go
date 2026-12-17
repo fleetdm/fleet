@@ -886,6 +886,8 @@ func orbitAction(c *cli.Context) error {
 	var updater *update.Updater
 	var updateRunner *update.Runner
 	var osqueryVersion string
+	// Whether the early update check got through: Windows zero-touch checks again before its sign-in page if it didn't.
+	var earlyUpdateChecked bool
 	// Each branch below calls these: after the early update check where there is one, and before anything that can retry forever.
 	restrictWindowsEnrollSecretFile := func() {
 		if runtime.GOOS == "windows" && enrollSecretPath != "" {
@@ -966,6 +968,7 @@ func orbitAction(c *cli.Context) error {
 		if err != nil {
 			log.Info().Err(err).Msg("early update check failed")
 		}
+		earlyUpdateChecked = err == nil
 		if didUpdate && !c.Bool("dev-mode") {
 			log.Info().Msg("exiting due to successful early update")
 			return nil
@@ -1552,7 +1555,7 @@ func orbitAction(c *cli.Context) error {
 		},
 	)
 
-	startZeroTouch(c, fleetURL, orbitClient, updateRunner, trw, deviceClient, &zeroTouchRunner, &gate)
+	startZeroTouch(c, fleetURL, orbitClient, updateRunner, earlyUpdateChecked, trw, deviceClient, &zeroTouchRunner, &gate)
 	gate.ready = zeroTouchGateReady(windowsZeroTouch, zeroTouchRunner.Load())
 
 	// If the server can't be reached, we want to fail quickly on any blocking network calls
@@ -2116,7 +2119,7 @@ func orbitAction(c *cli.Context) error {
 // every Windows device: the runner also resumes cleanup that a restart interrupted, even if fleetd was reinstalled without the
 // zero-touch flag since. It does nothing on a device that never ran zero-touch.
 func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.OrbitClient, updateRunner *update.Runner,
-	trw *token.ReadWriter, deviceClient *fleetclient.DeviceClient, runner *atomic.Pointer[zerotouch.Runner], gate *hostManagementGate,
+	earlyUpdateChecked bool, trw *token.ReadWriter, deviceClient *fleetclient.DeviceClient, runner *atomic.Pointer[zerotouch.Runner], gate *hostManagementGate,
 ) {
 	if runtime.GOOS != "windows" {
 		return
@@ -2136,7 +2139,7 @@ func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.Or
 			orbitClient.SetOnEndUserAuthRequired(r.FleetWontHold)
 			orbitClient.SetAsksForWindowsZeroTouchHold(r.AsksForHold)
 		}, setupPageURL, orbitClient.TriggerOrbitRestart,
-		c.Bool("disable-setup-experience")); err != nil {
+		c.Bool("disable-setup-experience"), earlyUpdateChecked, c.Bool("dev-mode")); err != nil {
 		log.Error().Err(err).Msg("start windows zero-touch")
 	}
 }

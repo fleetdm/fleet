@@ -114,6 +114,14 @@ background:#fff;color:#192147"><div style="max-width:32em;text-align:center"><p 
 ready</p><p>Connecting to your organization. Make sure this computer is connected to the internet. If this takes more than
 a few minutes, contact your IT team.</p></div></body></html>"#;
 
+/// Shown in place of the waiting page while fleetd checks for its own update before the sign-in page: an update restarts
+/// fleetd, which mustn't happen once the end user is signing in.
+const UPDATING_PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>Fleet</title></head>
+<body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font:16px 'Segoe UI',sans-serif;
+background:#fff;color:#192147"><div style="max-width:32em;text-align:center"><p style="font-size:24px">Checking for
+updates</p><p>Getting the latest setup software for this computer. This can take a few minutes. Keep this computer on and
+connected to the internet.</p></div></body></html>"#;
+
 /// fleetd's view configuration (orbit/pkg/zerotouch ViewConfig).
 #[derive(Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -125,6 +133,8 @@ struct ViewConfig {
     close: bool,
     /// Show the waiting page, also after another page: Fleet doesn't hold the host, so no sign-in page can work.
     waiting: bool,
+    /// While no page is configured, show the updating page rather than the waiting page.
+    updating: bool,
 }
 
 enum Mode {
@@ -155,6 +165,8 @@ struct View {
     /// Whether the next retry loads the configured page again, rather than reloading the page shown.
     renavigate: bool,
     waiting: bool,
+    /// Whether the local page shown is the updating page.
+    updating: bool,
     started: Instant,
     failed_at: Option<Instant>,
 }
@@ -368,6 +380,7 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
             blocked: None,
             renavigate: false,
             waiting: false,
+            updating: false,
             started: Instant::now(),
             failed_at: None,
         })
@@ -772,6 +785,7 @@ enum Action {
     Reload,
     Navigate(String),
     ShowWaiting,
+    ShowUpdating,
 }
 
 /// Follows fleetd's configuration: navigates when the page changes, and closes when asked. WebView2 is called after the
@@ -806,11 +820,13 @@ fn poll() {
                     let (url, latest_url) = (canonical_url(&config.url), canonical_url(&config.latest_url));
                     let next = next_page(&url, &latest_url, &view.current, &view.page, view.navigation.is_some());
                     if config.waiting || (config.url.is_empty() && view.current.is_empty()) {
-                        if !view.waiting {
+                        let updating = config.updating && !config.waiting;
+                        if !view.waiting || view.updating != updating {
                             view.waiting = true;
+                            view.updating = updating;
                             view.current.clear();
                             view.failed_at = None;
-                            Action::ShowWaiting
+                            if updating { Action::ShowUpdating } else { Action::ShowWaiting }
                         } else {
                             Action::None
                         }
@@ -855,6 +871,7 @@ fn poll() {
             Action::Reload => webview.Reload(),
             Action::Navigate(url) => webview.Navigate(&HSTRING::from(url.as_str())),
             Action::ShowWaiting => webview.NavigateToString(&HSTRING::from(WAITING_PAGE)),
+            Action::ShowUpdating => webview.NavigateToString(&HSTRING::from(UPDATING_PAGE)),
         }
     };
     if let Err(e) = result {

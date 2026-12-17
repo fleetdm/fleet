@@ -52,6 +52,10 @@ type Runner struct {
 	localHashes    map[string][]byte
 	mu             sync.Mutex
 	OsqueryVersion string
+	// actionMu serializes UpdateAction.
+	actionMu sync.Mutex
+	// held reports whether Execute skips its update checks for now, see SetHold.
+	held func() bool
 }
 
 // AddRunnerOptTarget adds the given target to the RunnerOptions.Targets.
@@ -193,6 +197,21 @@ func randomizeDuration(maxTime time.Duration) (time.Duration, error) {
 	return time.Duration(nBig.Int64()), nil
 }
 
+// SetHold sets what tells Execute to skip its update checks for now: an update ends Execute, which restarts orbit. The early
+// update check at orbit's start and direct calls to UpdateAction aren't held.
+func (r *Runner) SetHold(held func() bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.held = held
+}
+
+func (r *Runner) updatesHeld() bool {
+	r.mu.Lock()
+	held := r.held
+	r.mu.Unlock()
+	return held != nil && held()
+}
+
 // Execute begins a loop checking for updates.
 func (r *Runner) Execute() error {
 	// Randomize the initial interval so that all agents don't synchronize their updates
@@ -216,6 +235,11 @@ func (r *Runner) Execute() error {
 			return nil
 		case <-ticker.C:
 			ticker.Reset(r.opt.CheckInterval)
+
+			if r.updatesHeld() {
+				log.Debug().Msg("update check skipped, updates are held")
+				continue
+			}
 
 			if r.opt.SignaturesExpiredAtStartup {
 				if r.updater.SignaturesExpired() {
@@ -244,6 +268,10 @@ func (r *Runner) Execute() error {
 // NOTE: If it returns (true, non-nil error) then it means some target/s
 // were successfully upgraded and some failed to upgrade.
 func (r *Runner) UpdateAction() (bool, error) {
+	// Callers on other goroutines (Windows zero-touch checks before its sign-in page) mustn't download a target twice at once.
+	r.actionMu.Lock()
+	defer r.actionMu.Unlock()
+
 	if err := r.updater.UpdateMetadata(); err != nil {
 		// Consider this a non-fatal error since it will be common to be offline
 		// or otherwise unable to retrieve the metadata.

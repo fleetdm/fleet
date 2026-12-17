@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -303,4 +304,19 @@ func TestTargetNeedsUpdate(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestExecuteSkipsHeldUpdates(t *testing.T) {
+	var holdChecks atomic.Int32
+	// Without an updater, a check that isn't skipped panics.
+	r := &Runner{opt: RunnerOptions{CheckInterval: time.Millisecond}, cancel: make(chan struct{}, 1)}
+	r.SetHold(func() bool {
+		holdChecks.Add(1)
+		return true
+	})
+	done := make(chan error, 1)
+	go func() { done <- r.Execute() }()
+	require.Eventually(t, func() bool { return holdChecks.Load() >= 3 }, 5*time.Second, time.Millisecond)
+	r.Interrupt(nil)
+	require.NoError(t, <-done)
 }

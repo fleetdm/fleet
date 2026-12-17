@@ -10,7 +10,7 @@ import (
 func decideWindowsZeroTouch(string, bool) bool { return false }
 
 func startWindowsZeroTouch(string, string, zerotouch.Client, *update.Runner, func(*zerotouch.Runner), func() (string, error),
-	func(string), bool,
+	func(string), bool, bool, bool,
 ) error {
 	return nil
 }
